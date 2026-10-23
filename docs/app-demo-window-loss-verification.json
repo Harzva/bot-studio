@@ -1,9 +1,9 @@
 {
-  "at": "2026-10-23T07:52:51.139140+00:00",
+  "at": "2026-10-23T13:11:24.742917+00:00",
   "status": "latest-native-mainline-controlled-tests-passed-awaiting-live-slot",
-  "baseCommit": "47200fa22968a4c55bbd7d15b520e0e86ba3ff25",
+  "baseCommit": "e26d15e7311cc579c11aa7f5b533b5752f29d4ea",
   "worktree": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-app-demo-window-loss-mainline",
-  "hostVersion": "0.14.0 (integration version unchanged; final version pending coordination)",
+  "hostVersion": "0.14.1 (installed baseline; final capture integration version pending coordination)",
   "pluginVersion": "0.2.1",
   "candidateRelease": {
     "schema": 1,
@@ -31,17 +31,18 @@
   "publicRelease": "v0.2.0; candidate URL is planned, not yet published",
   "checks": {
     "integratedRecordingDemoPluginRooms": {
-      "pass": 274,
+      "pass": 572,
       "fail": 0,
       "skip": 0,
-      "result": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-mainline-tests-88nw8woz/result.json",
-      "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-mainline-tests-88nw8woz/tests.log",
+      "result": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-0141-tests-gariqxr2/result.json",
+      "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-0141-tests-gariqxr2/tests.log",
+      "scope": "recording, demo, capture plugin, room, SuperTerminal host/tools and complete UI guard",
       "liveCapture": false
     },
     "uiBaseline": {
-      "protectedFiles": 340,
-      "sha256": "cad4857a2b1b775d23197ffb72fdfbd6d8919ff2b6249e08b87a1d20d5d682d8",
-      "rendererAndCompanyCodeUnchanged": true
+      "protectedFiles": 348,
+      "sha256": "b732d615cbf1f3aec0a3fa0507c8f36873ff7337be31d2a6e5525515a164a3e6",
+      "rendererSuperterminalAndCompanyCodeUnchanged": true
     },
     "finalLocalArchiveAdmission": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/release-candidate-v021/admission.json",
     "publicSourceRepack": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/public-source-preparation/receipt.json",
@@ -72,7 +73,7 @@
     "full npm regression rerun"
   ],
   "next": [
-    "Preserve current SUPERTERMINAL installation/GUI reservation; old42e25136 archive approval does not apply to newa42fb9fb owner.",
+    "Previous a42fb9fb installation reservation released at10:49Z; current SUPERTERMINAL-HISTORY owner8930cff0 holds the GUI/install slot with a real package acceptance pipeline. Await release; do not reuse old archive approval.",
     "Align final host integration with latest released native mainline when coordinated; keep all concurrent features.",
     "Perform actual selected-window-close and second own/external five-step recordings, inspect real media and UI, then publish/admit exact0.2.1 and formal host candidate."
   ],
@@ -145,5 +146,45 @@
       "After the canonical installation coordination window is released, run a real exact-target close and inspect retained media, no later clicks, truthful incomplete status and no publication.",
       "Complete the second five-step own/external runs against the actual candidate; camera hardware is available but PIP remains separate."
     ]
+  },
+  "previous0140Integration": {
+    "at": "2026-10-23T07:52:51.139140+00:00",
+    "baseCommit": "47200fa22968a4c55bbd7d15b520e0e86ba3ff25",
+    "hostVersion": "0.14.0 (integration version unchanged; final version pending coordination)",
+    "checks": {
+      "integratedRecordingDemoPluginRooms": {
+        "pass": 572,
+        "fail": 0,
+        "skip": 0,
+        "result": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-0141-tests-gariqxr2/result.json",
+        "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-0141-tests-gariqxr2/tests.log",
+        "scope": "recording, demo, capture plugin, room, SuperTerminal host/tools and complete UI guard",
+        "liveCapture": false
+      },
+      "uiBaseline": {
+        "protectedFiles": 348,
+        "sha256": "b732d615cbf1f3aec0a3fa0507c8f36873ff7337be31d2a6e5525515a164a3e6",
+        "rendererSuperterminalAndCompanyCodeUnchanged": true
+      },
+      "finalLocalArchiveAdmission": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/release-candidate-v021/admission.json",
+      "publicSourceRepack": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/public-source-preparation/receipt.json",
+      "originalBaseBuild": {
+        "sourceSha256": "c3b28a789409dea9e43cce037a0625650d0ee0a209836074498c4f7cafcfd2dc",
+        "asarSha256": "26729043256df717210f9c23c5e1dd9a31b184e762b3ce21bf8a316f30d2987a",
+        "result": "/Volumes/酷狼/构建产物/OpenBot/runs/window-loss-host-build-d8p3eyh5/result.json",
+        "currentMainlineBuild": false,
+        "releaseCheckResult": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/release-check-full-result.json",
+        "releaseCheckPassed": true,
+        "dmgSha256": "e9a4a3790291f75bcba06bd4bb4896c6a77ba876ed57b7e9d2a280f0a6d40794",
+        "captureImplementationBundled": false,
+        "downloadUrlPresentButNotPublished": true
+      },
+      "publicSourceTests": {
+        "pass": 44,
+        "fail": 0,
+        "skip": 0,
+        "result": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/public-source-preparation/tests-result.json"
+      }
+    }
   }
 }

@@ -9,14 +9,14 @@ const HTML = 'renderer/index.html';
 const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
-// Registered after combined source interaction and independent visual acceptance.
-// Evidence: research/zhitro-integration-20261023/ui-baseline-review.json in the workspace root.
-// Headless renderer interaction + native CXLuna design review. Real App/package acceptance remains a separate gate.
+// Registered after actual source Electron interactions and native CXLuna review.
+// Evidence: superterminal-mainline-install-20261023/ui-baseline-review.json on the verified Benchmark volume.
+// Third-party CLI faint-text limitation is recorded; exact packaged acceptance remains a separate gate.
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261023-company-pane-reviewed",
-  "uiSourceCommit": "00311b2a0728d4e73f6967d2a62764812062fc57",
-  "kernelSourceCommit": "99b8cfa4f5fe4d68cb78381f50e3295c466dfe4b",
-  "installedSourceSha256": "04bc549bd11700b8b69cea4d4e1f5fc82657938a8856491d4b8cf2b1ddf965ea"
+  "id": "openbot-native-ui-20261023-superterminal-company-reviewed",
+  "uiSourceCommit": "16f8997c81712b8bfb19c8fa70ad1e0d11895340",
+  "kernelSourceCommit": "47200fa22968a4c55bbd7d15b520e0e86ba3ff25",
+  "installedSourceSha256": "db020ad9cb347144895d1a9d3f0a0529d61ff26a444d6d9ca260b8d4c10e1ef1"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -360,7 +360,15 @@ const FILES = Object.freeze([
   "vendor/game-market/packages/sealed-bid-0.1.0.tgz",
   "vendor/game-market/packages/zuma-0.1.0.tgz",
   "renderer/openbot-company-data.js",
-  "renderer/openbot-company-data.css"
+  "renderer/openbot-company-data.css",
+  "renderer/openbot-superterminal.js",
+  "renderer/openbot-superterminal.css",
+  "renderer/vendor/xterm/xterm.js",
+  "renderer/vendor/xterm/xterm.css",
+  "renderer/vendor/xterm/addon-fit.js",
+  "renderer/vendor/xterm/XTERM-LICENSE.txt",
+  "renderer/vendor/xterm/ADDON-FIT-LICENSE.txt",
+  "renderer/vendor/xterm/PROVENANCE.json"
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);

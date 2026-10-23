@@ -25,6 +25,9 @@ function mainHost(overrides = {}) {
   const executionHost = { describe: () => ({ id: 'trusted-host' }), requireCapability: capability => assert.equal(capability, 'agent-tools') };
   const context = vm.createContext({
     crypto, toolLib, executionHost, Object, Promise, setTimeout, clearTimeout, approvals,
+    require: require('node:module').createRequire(path.join(__dirname, '../main.js')),
+    superterminalHost() { throw new Error('This workspace approval fixture does not open personal terminals'); },
+    superterminalChanged() {},
     assertExecutionOpen() {}, win: { isDestroyed: () => false },
     executionTarget: run => ({ hostId: run.hostId }),
     toolHistory: { record: event => audit.push(clone(event)) },

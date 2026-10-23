@@ -2169,3 +2169,16 @@ canonical原路径已更新并普通启动（PID96174/parent1、无测试参数�
 当前实际桌面源码为work/native-magpie-release/codex/magpie-release-20261023，产品冻结9c7c3b1、source cd9b42b9…b33bba、ASAR58d0089f…379a、UI149/1inline a60e2b4f…76af。正式/Applications兼容链接与原12Bot/12消息、7空间/17工程绑定保持；备份保留。业务DB完整schema/7表全部行相同，仅2个SQLite头计数字段变；索引严格全等检查失败保留，另核2367文件/固定2根仅扫描观测4列变化，其余身份/内容/路径/修订/绑定保持。不能称两DB字节一致。
 
 完整npm核心986+27TAP1847pass/0fail/2既有skip；实际包Magpie20/API17/Team16/Feishu23项分别通过，模型网关与飞书SDK为受控替身，DSH插件/宿主为真实。正式完整76147项包、691依赖、签名和只读DMG一致；原release-check对canonical再验。测试中首次API/Team退出延迟、外置HFS+图标失败/慢构建、严格SQLite失败均保留，未宣称根因已全部修复。构建按记录例外使用单次内部APFS staging，永久DMG/证据仍在酷狼；Mac arm64/ad-hoc未公证。原openbot-consolidated/76e2a05的并行TeamCLI全部保留，未隐式合入。完整机器回执见magpie-upgrade-verification.json，外部E=/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023。
+
+
+## 2026-10-23 — SuperTerminal 合流到 Zhitro 主线
+
+用户授权在 Zhitro 交付并释放窗口后完成正式安装。新隔离树从干净原生主线47200fa建立，普通 merge 纳入基础插件2d32704；冲突按最新package/lock与renderer资源逐项解决，版本0.14.1，原Zhitro专属85文件逐字保留。主线与正式App在新候选通过前保持0.14.0。目标验收和后续实际交付以[合流记录](superterminal-mainline-integration.md)为准；并行历史增强、办公室、Android/Hub/云服务与用户资料不在本次源编辑范围。
+
+## 2026-10-23 — SuperTerminal 0.14.1 正式安装完成
+
+组合产品合并16f8997、构建冻结c99b59b；900运行文件source75054d20、ASAR8fcd1bd6、UI348/1inline/114资源b732d615已对应正式 `/Users/mac/Applications/OpenBot.app`。完整npm回归通过，后续仅更新经视觉复核的UI描述符；基线268。源码和实际包分别通过终端30/原生36/团队16，包40图与正式5图有界复核；原浏览器空态与上游CLI次要文字对比度P2记录保留，不称全APP所有状态验收。主线保留Zhitro和已有功能，未合并独立历史增强等并行WIP。
+
+旧App退出延迟证据保留；用户同意强制退出前旧进程已完成归档，因此本任务没有发信号或强退。正常备份后安装0.14.1，普通启动71368、重启73581均正常退出且归档完整，最终普通打开81128。12BOT/12消息及原配置/profile/任务/legacy保留；最终JSON文件再次核验。静止业务DB七表schema/所有行相同，仅SQLite两个头计数21→23；索引21798文件/17根/21807位置无增删，2367文件和固定2根只有扫描四列变化，独立裁决通过，不称字节全等。
+
+完整备份 `~/Library/Application Support/OpenBot Backups/20261023101859565-superterminal-916d7e67`，永久DMG在酷狼0.14.1目录，SHAad036f1c。真实profile保留插件未安装/未自动启用、团队未配置的原状态；入口设置→应用连接→DSH SuperTerminal。Mac arm64/ad-hoc未公证；未发起GitHub或云发布。详见[合流记录](superterminal-mainline-integration.md)与[机器回执](superterminal-mainline-verification.json)。
