@@ -2,7 +2,7 @@
   "schema": 1,
   "task": "Mac embedded browser OCR redundancy",
   "date": "2026-10-23",
-  "status": "source-verified-package-in-progress",
+  "status": "candidate-verified-electron-interaction-pending",
   "baseCommit": "c99b59ba7960e3b57a9c8c533c48a114f3dc9b67",
   "branch": "codex/browser-ocr-20261023",
   "sourceSha256": "97c31a553b8faa7317ed1fcf7f3da3fa7fb08ed56a67d475f128bb83443b8f76",
@@ -56,10 +56,22 @@
         "diagnostic/summary.json"
       ],
       "failure": "120-second watchdog; extended run ABORTED in ExternalExecutor.close/external-browser cleanup. Same unchanged path reproduces on base c99b59ba; exact timing precursor unproven."
+    },
+    "packagedHelper": {
+      "passed": true,
+      "log": "packaged-helper.json",
+      "appLaunched": false,
+      "engine": "actual packaged JS and unpacked Apple Vision executable",
+      "helperSha256": "e0fe5bd287996bd27010ecac63dad425a9462d9b7ba7b4a67151e1078c7a1f1f",
+      "firstAttempts": [
+        "packaged-helper.log",
+        "packaged-helper-internal.log"
+      ],
+      "firstAttemptResult": "Both timed out at unchanged 15s limit during concurrent signing; exact precursor unproven. Subsequent package-default-path call passed, as did identical internal helper via production recognizer in 584ms."
     }
   },
   "limitations": [
-    "Actual packaged Electron WebContents interaction and full-App U01–U08 visual acceptance pending: shared GUI/install reservation belongs to SUPERTERMINAL-MAINLINE-INSTALL-20261023.",
+    "Actual packaged Electron WebContents interaction and full-App U01–U08 visual acceptance pending: shared GUI/install reservation remains held by another task; latest owner SUPERTERMINAL-HISTORY-FORMAL-20261023, nonce 8930cff0-d6b9-475e-bcea-b9a0b741f9c8 (supersedes the earlier owner after its recorded release).",
     "No Windows, Linux, remote-node, external-account, CAPTCHA or older-macOS compatibility acceptance.",
     "OCR labels are untrusted page data; text bounds do not prove interactivity. Animations may conservatively invalidate the observation."
   ],
@@ -69,5 +81,52 @@
     "launches": [],
     "effects": [],
     "failure": "Unintentionally selected GUI test failed pre-launch source identity check; removed from selection and own batch terminated."
+  },
+  "implementationCommit": "a0562e2",
+  "uiBaseline": {
+    "protectedFiles": 348,
+    "sha256": "b732d615cbf1f3aec0a3fa0507c8f36873ff7337be31d2a6e5525515a164a3e6",
+    "log": "final-ui-baseline.log",
+    "fullAppVisualAccepted": false
+  },
+  "build": {
+    "status": "verified",
+    "run": "/Volumes/酷狼/构建产物/OpenBot/runs/build.TI1wu8",
+    "logs": [
+      "build.log",
+      "build-02.log",
+      "build-03.log"
+    ],
+    "resumeScript": "resume-build.sh",
+    "notes": [
+      "First icon attempt on external temporary directory hung; own helper stopped, retry used per-run internal icon temporary directory.",
+      "Helper pre-signing corrected before manifest; reused owned immutable source snapshot and already-installed production dependency closure after source fingerprint equality check."
+    ],
+    "app": "/Volumes/酷狼/构建产物/OpenBot/runs/build.TI1wu8/output/OpenBot-darwin-arm64/OpenBot.app",
+    "dmg": "/Volumes/酷狼/构建产物/OpenBot/releases/0.14.1/build.TI1wu8/OpenBot-0.14.1-arm64.dmg",
+    "dmgSha256": "019c6f84cb23805fbc78eed631b36e26370cef633c84156aded2fbe16c4d2edf",
+    "sourceFiles": 902,
+    "dependencyFiles": 70223,
+    "productionSha256": "d6f81be99d894261003821e015733da36fe6fa67bea4328b483ef8eee02721a0",
+    "nativeHelpers": {
+      "native/browser-ocr": "e0fe5bd287996bd27010ecac63dad425a9462d9b7ba7b4a67151e1078c7a1f1f"
+    },
+    "releaseCheck": "release-check.json",
+    "asarSha256": "9eb8cabaf9f53ec115fdc15cc0ef7897f418be0d5fa22dd0180ce45cef2c2b9b",
+    "signature": "ad-hoc; not notarized",
+    "dependencyCount": 697
+  },
+  "completedAt": "2026-10-23T11:42:10.744472+00:00",
+  "evidenceHashes": {
+    "final-related-tap-02.log": "d7b69240254378806a89ecec624b26632a612724abe023221c774c61433e08ee",
+    "core-related-02.log": "09322d3dc89c2bec6e48ec56179455a46b999c21bf5a79c9a8a783081bab9492",
+    "release-unit.log": "7a68a8acc72cc23d6dac4c6a31383a719e4bf98e7f150c5a9cede96099baace0",
+    "headless-01/result.json": "91e017c9a83520857af031fdbbf4dcf76796435e5ddcf80df88a9de0aaf31042",
+    "headless-01/review.md": "7af23f6579f5038092833435239e504aa142baa33f3dee037d13c4111c2121d3",
+    "headless-signed/result.json": "91e017c9a83520857af031fdbbf4dcf76796435e5ddcf80df88a9de0aaf31042",
+    "packaged-helper.json": "0676a49ea785f944b4ce31158be606713637667d9ebb452839382a89dd1c4cc8",
+    "release-check.json": "394ef565736e588d9a6014bb14a81eea0997cb1204a50cc9722c872eab15f68b",
+    "diagnostic/summary.json": "9cfd1dfe0691e31a6e1becd2755c470679322b940d2aa98b6e6c69da841d7d8c",
+    "final-ui-baseline.log": "6e13905c9df7fc598ad7c8f78fd0be9fb3b16cc8b7c573a34af7b8a6a287acfc"
   }
 }
