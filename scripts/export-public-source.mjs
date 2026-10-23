@@ -56,6 +56,13 @@ function selected(name) {
 function portableTest(name, text, changes) {
   let next = text;
   if (name.startsWith('test/')) {
+    // Synthetic filesystem/host tests must also run on CI and other Macs.
+    // Only relocate their scratch directory; retain all lifecycle, permission,
+    // digest and publication assertions. Local source keeps its volume policy.
+    if (['test/app-demo-artifacts.test.js', 'test/app-demo-host.test.js', 'test/app-demo-plugin.test.js'].includes(name)) {
+      next = next.replace(/const (?:VOLUME|volume|info) = [\s\S]*?const parent = [^\n]+;/,
+        `const fixtureRoot = fs.realpathSync(process.env.OPENBOT_TEST_ARTIFACTS_DIR || require('node:os').tmpdir());\nassert(path.isAbsolute(fixtureRoot));\nconst parent = path.join(fixtureRoot, ${JSON.stringify(path.basename(name, '.test.js') + '-fixtures')});`);
+    }
     // Fixed private acceptance locations are not distributable launch targets.
     // Keep every identity/hash assertion while relocating these test-only paths.
     next = next.replace(/(['"])\/Users\/mac\/WorkBuddy\/2026-10-18-01-38-45([^'"\n]*)\1/g,
