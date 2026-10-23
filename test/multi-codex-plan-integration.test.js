@@ -102,7 +102,7 @@ test('same manager exposes one classified list, denies native plan login, and si
     list: async () => ({ homes: f.homes.map(home => ({ ...home, origin: 'created', available: true })) }),
     resolveHome: async id => f.homes.find(home => home.id === id), close: async () => {} };
   const pool = { status: () => [], close: async () => {}, login: async () => { calls.push('login'); }, readAccount: async () => { calls.push('read'); } };
-  const manager = new MultiCodexHomeManager({ bridge, pool, plan: () => f.host, getState: () => ({ bots: [] }) });
+  const manager = new MultiCodexHomeManager({ bridge, pool, resolveBinary: () => process.execPath, plan: () => f.host, getState: () => ({ bots: [] }) });
   const status = (await manager.action('status')).status;
   assert.deepEqual(status.homes.map(home => home.authKind), ['chatgpt-plan', 'native-codex']);
   assert.equal((await manager.choices()).length, 2);

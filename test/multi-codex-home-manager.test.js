@@ -26,7 +26,8 @@ async function fixture(t) {
     close: async () => { calls.push(['close']); } };
   const state = { bots: [{ id: 'bot-local', name: 'Local Codex', executionLocation: 'local', model: 'previous-model' },
     { id: 'bot-node', name: 'Remote', executionLocation: 'node' }, { id: 'bot-remote', executionLocation: 'remote' }] };
-  const manager = new MultiCodexHomeManager({ bridge, pool, runtime: { activeForHome: id => id === homeId ? active : 0, closeAll: async () => { calls.push(['runtime-close']); } },
+  const manager = new MultiCodexHomeManager({ bridge, pool, resolveBinary: () => process.execPath,
+    runtime: { activeForHome: id => id === homeId ? active : 0, closeAll: async () => { calls.push(['runtime-close']); } },
     getState: () => state, bindingForBot: () => ({ executorId: 'legacy', transport: null, model: 'previous-model', revision: 3 }),
     bindBot: async request => { bindings.push(request); return { binding: { executorId: request.executorId, transport: request.transport, codexHomeId: request.codexHomeId, revision: 4 } }; },
     isBotBusy: () => busy, beforeMutation: () => { mutationChecks++; }, onChanged: () => changed.push('changed') });
@@ -38,6 +39,8 @@ test('status reads real vendored registry while leaving account processes and lo
   const x = await fixture(t), before = structuredClone(x.state);
   const status = await x.manager.action('status');
   assert.equal(status.ok, true); assert.equal(status.status.available, true);
+  assert.deepEqual(status.status.runtime, { available: true, path: fs.realpathSync(process.execPath), source: 'local-cli' });
+  assert.equal(status.status.version, '0.3.0-alpha.1', 'This version belongs only to the Home manager.');
   assert.equal(status.status.homes.length, 1); assert.equal(status.status.homes[0].id, x.homeId);
   assert.deepEqual(status.status.servers, []); assert.deepEqual(status.status.runs, [{ homeId: x.homeId, active: 0 }]);
   assert.deepEqual(status.status.bots.map(b => b.id), ['bot-local']);
@@ -45,6 +48,31 @@ test('status reads real vendored registry while leaving account processes and lo
   assert.deepEqual(x.state, before);
   await x.manager.action('scan');
   assert.deepEqual(x.calls, [['status']]); assert.equal(x.mutationChecks(), 0);
+});
+
+test('missing execution binary still permits Home management but blocks native runtime and binding', { skip: !supported }, async t => {
+  const x = await fixture(t);
+  x.manager.resolveBinary = () => '';
+  const status = (await x.manager.action('status')).status;
+  assert.equal(status.available, true); assert.deepEqual(status.runtime, { available: false });
+  assert.equal(status.homes.length, 1);
+  assert.deepEqual(await x.manager.choices(), []);
+  await x.manager.action('scan');
+  const plan = (await x.manager.action('plan', { kind: 'create', alias: '@without-runtime' })).plan;
+  const created = await x.manager.action('apply', { planId: plan.id });
+  assert(created.homeId);
+  for (const action of ['start','refreshAccount','login','bind']) {
+    const input = action === 'bind' ? { botId: 'bot-local', homeId: x.homeId, expectedRevision: 3 } :
+      { homeId: x.homeId, ...(action === 'login' ? { type: 'chatgptDeviceCode' } : {}) };
+    await assert.rejects(x.manager.action(action, input), { code: 'CODEX_RUNTIME_UNAVAILABLE' });
+  }
+  assert.equal(x.calls.some(call => ['start','readAccount','login'].includes(call[0])), false);
+  assert.equal(x.bindings.length, 0);
+  await x.manager.action('stop', { homeId: x.homeId });
+  await x.manager.action('cancelLogin', { homeId: x.homeId });
+  assert(x.calls.some(call => call[0] === 'stop')); assert(x.calls.some(call => call[0] === 'cancelLogin'));
+  x.manager.resolveBinary = () => { throw new Error('synthetic resolver failure'); };
+  assert.deepEqual(await x.manager.runtimeStatus(), { available: false });
 });
 
 test('explicit bind resolves real Home then calls the sole executor binding writer with bounded fields', { skip: !supported }, async t => {

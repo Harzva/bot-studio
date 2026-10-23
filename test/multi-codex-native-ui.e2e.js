@@ -409,6 +409,8 @@ async function closeOwnedApp(phase) {
   await openApps();
   let status = await homeStatus();
   assert.equal(status.available, true, 'Vendored Home registry CLI must be available in the real app.');
+  assert.equal(status.runtime.available, true, 'The separate Codex execution program must be detected.');
+  assert.equal(status.runtime.path, codexBin, 'Status must report the same actual binary selected for account servers.');
   assert.equal(status.registryPath, registryPath, 'CODEXHOME_REGISTRY must select the owned registry.');
   assert.deepEqual(status.homes, []); assert.deepEqual(status.servers, []);
   assert.equal(fs.existsSync(registryPath), false, 'A read-only empty registry check must not create a user account.');
@@ -658,6 +660,7 @@ async function closeOwnedApp(phase) {
   await openApps();
   const restartedStatus = await homeStatus();
   assert.equal(restartedStatus.registryPath, registryPath);
+  assert.equal(restartedStatus.runtime.available, true); assert.equal(restartedStatus.runtime.path, codexBin);
   assert.deepEqual(fs.readFileSync(registryPath), registryBytes, 'Restart must retain the same registry.');
   assert.deepEqual(restartedStatus.homes.map(home => ({ id: home.id, path: home.path })).sort((a, b) => a.id.localeCompare(b.id)),
     status.homes.map(home => ({ id: home.id, path: home.path })).sort((a, b) => a.id.localeCompare(b.id)));

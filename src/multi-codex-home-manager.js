@@ -1,6 +1,8 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const { CodexHomeBridge, homeDescriptor } = require('./codexhome-bridge');
 const { CodexHomeServerPool } = require('./codex-home-servers');
 const fail = (code, message) => Object.assign(new Error(message), { code });
@@ -17,10 +19,30 @@ class MultiCodexHomeManager {
     this.pool = pool || new CodexHomeServerPool({ resolveHome: id => this.bridge.resolveHome(id), resolveBinary,
       ...(env ? { envFactory: () => env } : {}), assertOpen,
       prepareRuntime: id => this.prepareRuntime(id), onChanged: () => this.changed() });
+    this.resolveBinary = resolveBinary || (() => this.pool.resolveBinary?.());
     this.closed = false; this.loginStarting = new Set(); this.homeUsers = new Map();
   }
   check() { this.assertOpen(); if (this.closed) throw fail('CODEXHOME_CLOSED', 'Codex Home 管理器已关闭。'); }
   changed() { try { this.onChanged(); } catch (_) {} }
+  async runtimeStatus() {
+    // Directory management is bundled; execution uses the same installed
+    // binary resolver as the account pool. Status never starts that binary.
+    try {
+      const value = await this.resolveBinary();
+      const selected = typeof value === 'string' ? value : value?.path;
+      if (!selected || !path.isAbsolute(selected)) return { available: false };
+      const binary = fs.realpathSync(selected);
+      fs.accessSync(binary, fs.constants.X_OK);
+      if (!fs.statSync(binary).isFile()) return { available: false };
+      const source = /\/ChatGPT\.app\//.test(binary) ? 'chatgpt-desktop' :
+        /\/Codex\.app\//.test(binary) ? 'codex-desktop' : 'local-cli';
+      return { available: true, path: binary, source };
+    } catch (_) { return { available: false }; }
+  }
+  async assertRuntime() {
+    const runtime = await this.runtimeStatus(); this.check();
+    if (!runtime.available) throw fail('CODEX_RUNTIME_UNAVAILABLE', '未找到可用的 Codex 程序；安装后可登录、绑定和执行任务。');
+  }
   authorization() {
     if (!this.planHost && this.planProvider) this.planHost = this.planProvider();
     return this.planHost;
@@ -56,7 +78,7 @@ class MultiCodexHomeManager {
   }
   async choices() {
     this.check();
-    if (!this.bridge.available()) return [];
+    if (!this.bridge.available() || !(await this.runtimeStatus()).available) return [];
     const { homes } = await this.bridge.list(); this.check();
     const choices = [];
     for (const row of homes.filter(value => value.available)) {
@@ -94,7 +116,8 @@ class MultiCodexHomeManager {
       } catch (error) { return { ...home, authKind: 'unavailable', planEligible: false, authError: { code: error.code || 'CHATGPT_STORE_UNAVAILABLE' } }; }
     }));
     this.check();
-    return { available, version: '0.3.0-alpha.1', registryPath: this.bridge.registryPath, homes,
+    const runtime = await this.runtimeStatus(); this.check();
+    return { available, version: '0.3.0-alpha.1', runtime, registryPath: this.bridge.registryPath, homes,
       plan: { available: plan.available && plan.ok !== false, ...(plan.error ? { error: plan.error } : {}) },
       servers: this.pool.status(), bots: this.botRows(),
       runs: homes.map(home => ({ homeId: home.id, active: this.activeForHome(home.id) })),
@@ -116,17 +139,17 @@ class MultiCodexHomeManager {
       case 'scan': return { ok: true, candidates: await this.bridge.scan() };
       case 'plan': result = { plan: await this.bridge.plan(input) }; break;
       case 'apply': result = await this.bridge.apply(input.planId); break;
-      case 'start': result = { server: await this.pool.start(input.homeId) }; break;
+      case 'start': await this.assertRuntime(); result = { server: await this.pool.start(input.homeId) }; break;
       case 'stop':
         if (this.activeForHome(input.homeId)) throw fail('CODEX_HOME_BUSY', '此 Home 正在执行任务或使用终端，请先停止任务并关闭相关终端。');
         await this.pool.stop(input.homeId); result = {}; break;
       case 'refreshAccount':
-        await this.assertNative(input.homeId); result = await this.pool.readAccount(input.homeId); break;
+        await this.assertNative(input.homeId); await this.assertRuntime(); result = await this.pool.readAccount(input.homeId); break;
       case 'login':
         if (this.activeForHome(input.homeId)) throw fail('CODEX_HOME_BUSY', '此 Home 正在执行任务或使用终端，请完成或关闭后再登录。');
         if (this.loginStarting.has(input.homeId)) throw fail('CODEX_LOGIN_BUSY', '此 Home 正在发起登录。');
         this.loginStarting.add(input.homeId);
-        try { await this.assertNative(input.homeId); result = { login: await this.pool.login(input.homeId, { type: input.type }) }; }
+        try { await this.assertNative(input.homeId); await this.assertRuntime(); result = { login: await this.pool.login(input.homeId, { type: input.type }) }; }
         finally { this.loginStarting.delete(input.homeId); }
         break;
       case 'cancelLogin': await this.assertNative(input.homeId); result = await this.pool.cancelLogin(input.homeId); break;
@@ -151,7 +174,7 @@ class MultiCodexHomeManager {
         const bot = this.getState?.().bots?.find(row => row.id === input.botId);
         if (!bot || ['node', 'remote'].includes(bot.executionLocation)) throw fail('CODEX_HOME_BOT_INVALID', '请选择本机个人 BOT。');
         if (this.isBotBusy(bot.id)) throw fail('CODEX_HOME_BOT_BUSY', 'BOT 正在执行任务，请先完成或停止。');
-        await this.resolveHome(input.homeId); this.check(); this.beforeMutation();
+        await this.resolveHome(input.homeId); await this.assertRuntime(); this.check(); this.beforeMutation();
         result = await this.bindBot({ botId: bot.id, executorId: 'agent:codex', transport: 'appserver',
           codexHomeId: input.homeId, expectedRevision: input.expectedRevision,
           model: input.model || '', requestId: crypto.randomUUID() });
