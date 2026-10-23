@@ -179,8 +179,8 @@
     "test:company-collection": "node --test test/company-collection.test.mjs test/company-kit.test.mjs test/company-vendor/*.test.cjs",
     "build:company-kit": "node scripts/build-company-kit.mjs",
     "test:superterminal": "node --test test/superterminal-host.test.js test/superterminal-tools.test.js test/superterminal-runtime.test.js test/node-pty-asar-compat.test.js test/superterminal-gui-window.test.js",
-    "test:multi-codex-home": "node --test test/codexhome-bridge.test.js test/codexhome-distribution.test.js test/codex-home-servers.test.js test/codex-home-runtime.test.js test/multi-codex-home-manager.test.js test/multi-codex-binding.test.js test/multi-codex-main-boundary.test.js test/multi-codex-terminal.test.js test/multi-codex-thread-profiles.test.js",
-    "test:multi-codex-home-ui": "node test/multi-codex-home-ui.e2e.js && node test/multi-codex-controls-ui.e2e.js",
+    "test:multi-codex-home": "node --test test/codexhome-bridge.test.js test/codexhome-distribution.test.js test/codex-home-servers.test.js test/codex-home-runtime.test.js test/multi-codex-home-manager.test.js test/multi-codex-binding.test.js test/multi-codex-main-boundary.test.js test/multi-codex-terminal.test.js test/multi-codex-thread-profiles.test.js test/chatgpt-plan-auth.test.js test/chatgpt-plan-config.test.js test/multi-codex-plan-integration.test.js",
+    "test:multi-codex-home-ui": "node test/multi-codex-home-ui.e2e.js && node test/multi-codex-controls-ui.e2e.js && node test/multi-codex-plan-ui.e2e.js",
     "test:multi-codex-home-real": "OPENBOT_RUN_REAL_CODEX_HOME_SERVERS=1 node --test test/multi-codex-real-server.test.js",
     "test:chatgpt-plan-auth": "node --test test/chatgpt-plan-auth.test.js"
   },

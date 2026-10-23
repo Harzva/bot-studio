@@ -6,12 +6,17 @@ const log = value => { if (process.env.FAKE_HOME_LOG) fs.appendFileSync(process.
 log({ pid: process.pid, argv: process.argv.slice(2), env: Object.fromEntries(['CODEX_HOME', 'CODEX_SQLITE_HOME', 'CODEX_CONFIG_OVERRIDE', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'CODEX_ACCESS_TOKEN', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'PATH'].map(key => [key, process.env[key] || null])) });
 const send = message => { try { process.stdout.write(JSON.stringify(message) + '\n'); } catch (_) {} };
 const notify = (method, params) => send({ method, params });
+let configReads = 0;
 readline.createInterface({ input: process.stdin }).on('line', line => {
   const message = JSON.parse(line);
   if (message.id == null) return;
   log({ method: message.method, params: message.params });
   const result = value => send({ id: message.id, result: value });
   if (message.method === 'initialize') result({ userAgent: 'codex/0.163.0' });
+  else if (message.method === 'config/read') {
+    if (process.env.FAKE_CONFIG_MODE === 'hang') return;
+    result(require('./codex-plan-config-response.cjs')(++configReads));
+  }
   else if (message.method === 'account/read') {
     if (mode === 'exit') return process.exit(1);
     const reply = () => result({ account: { type: 'chatgpt', email: 'fixture@example.com', planType: 'plus', accessToken: 'FAKE_TOKEN_SECRET' }, requiresOpenaiAuth: true, refreshToken: 'FAKE_REFRESH_SECRET' });

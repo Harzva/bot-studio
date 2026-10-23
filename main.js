@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, screen, ipcMain, dialog, protocol, session, Notification, nativeTheme, powerMonitor, desktopCapturer, systemPreferences, nativeImage } = require('electron');
+const { app, BrowserWindow, Menu, shell, screen, ipcMain, dialog, protocol, session, Notification, nativeTheme, powerMonitor, desktopCapturer, systemPreferences, nativeImage, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Readable } = require('node:stream');
@@ -143,7 +143,7 @@ let multiCodexHomeManager, codexHomeRuntime;
 function codexHomesRuntime() {
   if (!codexHomeRuntime) codexHomeRuntime = new (require('./src/codex-home-runtime').CodexHomeRuntime)({
     dir: path.join(app.getPath('userData'), 'codex-home-sessions'),
-    resolveHome: id => multiCodexHomes().resolveHome(id), assertOpen: assertExecutionOpen });
+    resolveHome: id => multiCodexHomes().resolveHome(id), prepareRuntime: id => multiCodexHomes().prepareRuntime(id), assertOpen: assertExecutionOpen });
   return codexHomeRuntime;
 }
 function multiCodexBotBusy(id) {
@@ -164,6 +164,19 @@ function multiCodexHomes() {
       sendWorkbench('state:changed', currentState);
       return result;
     }, assertOpen: assertExecutionOpen, beforeMutation: settingsCommitContext.assertCurrent,
+    plan: () => new (require('./src/chatgpt-plan-host').ChatGPTPlanHost)({
+      directory: app.getPath('userData') + '.chatgpt-plan', safeStorage,
+      managedRoot: multiCodexHomeManager.bridge.managedRoot,
+      resolveHome: id => multiCodexHomeManager.bridge.resolveHome(id),
+      assertOpen: assertExecutionOpen, beforeMutation: settingsCommitContext.assertCurrent,
+      isHomeBusy: id => multiCodexHomeManager.activeForHome(id) > 0 || multiCodexHomeManager.pool.status().some(row => row.id === id && row.state !== 'stopped'),
+      stopHome: async id => {
+        const bots = (currentState?.bots || []).filter(bot => executorService.binding(bot.id)?.codexHomeId === id);
+        const results = await Promise.allSettled([codexHomeRuntime?.stopHome(id), multiCodexHomeManager.pool.stop(id),
+          ...bots.map(bot => superterminalManager?.disposeBot(bot.id))]);
+        if (results.some(result => result.status === 'rejected')) throw Object.assign(new Error('对应账号的请求未全部停止。'), { code: 'CHATGPT_REQUEST_STOP_FAILED' });
+      }, openExternal: url => { assertExecutionOpen(); return shell.openExternal(url); },
+      onChanged: () => sendWorkbench('multi-codex-home:changed', {}) }),
     onChanged: () => sendWorkbench('multi-codex-home:changed', {}) });
   return multiCodexHomeManager;
 }
@@ -173,6 +186,8 @@ async function terminalCodexHome(botId) {
   const reservation = multiCodexHomes().reserveHome(binding.codexHomeId);
   try {
     const home = await multiCodexHomes().resolveHome(binding.codexHomeId);
+    const authorization = await multiCodexHomes().describeHome(binding.codexHomeId, home);
+    if (authorization.authKind !== 'native-codex') throw Object.assign(new Error('订阅授权用于 BOT 与工程任务；Codex 终端需原生登录 Home。'), { code: 'CHATGPT_TERMINAL_UNSUPPORTED' });
     if (home.identity !== binding.codexHomeIdentity) throw Object.assign(new Error('Codex Home 已变化，请重新绑定。'), { code: 'CODEX_HOME_CHANGED' });
     const stamp = JSON.stringify(binding);
     return { ...home, release: reservation.release, guard: () => {

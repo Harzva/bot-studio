@@ -94,12 +94,14 @@ test('action rejects accessors before reading caller-supplied field values', asy
 });
 
 test('explicit login admission prevents task resolution while starting and while native login remains pending', { skip: !supported }, async t => {
-  const x = await fixture(t); let release, loginCalls = 0;
+  const x = await fixture(t); let release, entered, loginCalls = 0;
   const pending = new Promise(resolve => { release = resolve; });
-  x.pool.login = async () => { loginCalls++; await pending; return { loginId: 'fixture-only', type: 'chatgptDeviceCode' }; };
+  const started = new Promise(resolve => { entered = resolve; });
+  x.pool.login = async () => { loginCalls++; entered(); await pending; return { loginId: 'fixture-only', type: 'chatgptDeviceCode' }; };
   const login = x.manager.action('login', { homeId: x.homeId, type: 'chatgptDeviceCode' });
   await assert.rejects(async () => x.manager.resolveHome(x.homeId), { code: 'CODEX_LOGIN_BUSY' });
   await assert.rejects(x.manager.action('login', { homeId: x.homeId, type: 'chatgptDeviceCode' }), { code: 'CODEX_LOGIN_BUSY' });
+  await started;
   assert.equal(loginCalls, 1);
   x.pool.status = () => [{ id: x.homeId, state: 'running', login: { status: 'pending' } }];
   release(); assert.equal((await login).ok, true);

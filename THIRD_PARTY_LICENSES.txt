@@ -508,3 +508,9 @@ CodexHome Manager 0.3.0-alpha.1 (MIT)
 - Source revision 17d3d2b960a82f523137d5f61d54a00d084176c1.
 - Bundled CLI, original license and provenance: vendor/codexhome-manager/.
 - Used through its JSON CLI; OpenBot does not rewrite its registry or copy credentials.
+
+jose 6.2.12 (MIT)
+- https://github.com/panva/jose
+- Copyright (c) 2018 Filip Skokan.
+- Used for official OpenID Connect JWT/JWKS validation. The original MIT notice
+  is retained in the bundled node_modules/jose/LICENSE.md.

@@ -16,6 +16,8 @@
     unsubscribe: null,
     plan: null,
     planSignature: '',
+    planModels: Object.create(null),
+    planSignOutConfirm: Object.create(null),
     bindingDrafts: Object.create(null),
     loginHints: Object.create(null),
     message: '',
@@ -124,6 +126,34 @@
       CODEX_LOGIN_BROWSER_FAILED: [
         '浏览器未能打开登录页，登录已取消。请检查默认浏览器后重试。',
         'The sign-in page could not be opened, so sign-in was canceled. Check your default browser and try again.'
+      ],
+      CHATGPT_PLAN_NOT_ENABLED: [
+        '此账号尚未允许使用 ChatGPT 订阅。请明确同意后再刷新模型。',
+        'This account has not allowed ChatGPT plan use. Give explicit consent before refreshing models.'
+      ],
+      CHATGPT_SIGN_IN_REQUIRED: [
+        'ChatGPT 授权需要续期或重新登录。',
+        'ChatGPT authorization needs renewal or sign-in.'
+      ],
+      CHATGPT_LOGIN_NOT_PENDING: [
+        '当前没有等待中的 ChatGPT 登录。',
+        'There is no pending ChatGPT sign-in to cancel.'
+      ],
+      CHATGPT_MODEL_LIST_INVALID: [
+        'ChatGPT 未返回可用的模型列表。',
+        'ChatGPT did not return a usable model list.'
+      ],
+      CHATGPT_HOME_HAS_NATIVE_AUTH: [
+        '此 Home 已有原生 Codex 认证；请勿切换其认证方式。',
+        'This Home already has native Codex authentication and cannot switch authentication modes.'
+      ],
+      CHATGPT_HOME_NOT_EMPTY: [
+        'ChatGPT 订阅只能关联到新建且未使用的空 Home。',
+        'ChatGPT plan can only be attached to a newly created, unused empty Home.'
+      ],
+      CHATGPT_HOME_ALREADY_ATTACHED: [
+        '此 Home 已关联到另一个 ChatGPT 账号。',
+        'This Home is already associated with another ChatGPT account.'
       ]
     };
     if (code && known[code]) return tr(known[code][0], known[code][1]);
@@ -528,14 +558,51 @@
     var configText = home.hasConfig === true
       ? tr('Codex 配置存在。', 'Codex configuration found.')
       : tr('未发现 Codex 配置。', 'No Codex configuration found.');
-    facts.textContent = authText + ' ' + configText;
+    var authKind = home.authKind || 'native-codex';
+    var authSource = planLoginPending(home)
+      ? tr('认证来源：ChatGPT 订阅（登录等待中）', 'Authentication: ChatGPT plan (sign-in pending)')
+      : authKind === 'chatgpt-plan'
+      ? tr('认证来源：ChatGPT 订阅', 'Authentication: ChatGPT plan')
+      : authKind === 'unavailable'
+        ? tr('认证来源不可用；不会回退到原生登录。', 'Authentication is unavailable; native sign-in will not be used as a fallback.')
+        : tr('认证来源：原生 Codex Home', 'Authentication: native Codex Home');
+    facts.textContent = authSource + ' · ' + authText + ' ' + configText;
     append(row, heading, path, facts);
+
+    var loginOutcome = renderPlanLoginOutcome(home);
+    if (loginOutcome) row.appendChild(loginOutcome);
 
     var server = findServer(home.id);
     var serverBlock = renderServer(home, server);
     row.appendChild(serverBlock);
+    if (authKind === 'chatgpt-plan' || planLoginPending(home)) row.appendChild(renderPlanControls(home));
     row.appendChild(renderBinding(home, index));
     return row;
+  }
+
+  function planLoginPending(home) {
+    var status = String(home && home.planLogin && home.planLogin.status || '');
+    return status === 'awaiting-browser' || status === 'finishing';
+  }
+
+  function renderPlanLoginOutcome(home) {
+    var login = home && home.planLogin;
+    var status = String(login && login.status || '');
+    if (!['completed', 'failed', 'canceled'].includes(status)) return null;
+    var message;
+    if (status === 'completed') {
+      message = tr('最近一次 ChatGPT 登录已完成；实际用量只会在 BOT 任务完成后标记为已验证。',
+        'The latest ChatGPT sign-in completed. Actual use is verified only after a BOT task completes.');
+    } else if (status === 'canceled') {
+      message = tr('最近一次 ChatGPT 登录已取消。', 'The latest ChatGPT sign-in was canceled.');
+    } else {
+      var failure = login.error ? errorText(login.error, tr('未知错误', 'unknown error')) : tr('未知错误', 'unknown error');
+      message = tr('最近一次 ChatGPT 登录未完成：{error}', 'The latest ChatGPT sign-in did not complete: {error}', { error: failure });
+    }
+    var outcome = node('p', 'multi-home-plan-login-outcome', message);
+    outcome.dataset.state = status === 'failed' ? 'error' : status === 'completed' ? 'ready' : 'idle';
+    outcome.setAttribute('role', status === 'failed' ? 'alert' : 'status');
+    return outcome;
   }
 
   function findServer(homeId) {
@@ -561,8 +628,11 @@
 
   function renderServer(home, server) {
     var block = node('section', 'multi-home-server');
+    var authKind = home.authKind || 'native-codex';
+    var planHome = authKind === 'chatgpt-plan' || planLoginPending(home);
+    var unavailable = authKind === 'unavailable';
     var top = node('div', 'multi-home-server-top');
-    var title = node('h6', '', tr('Home 账号 App Server', 'Home account App Server'));
+    var title = node('h6', '', tr('Home App Server', 'Home App Server'));
     var statusText = serverState(server);
     var status = node('span', 'multi-home-server-state', serverStateLabel(statusText));
     status.dataset.state = statusText === 'running' ? 'ready'
@@ -573,7 +643,8 @@
     if (statusText === 'running' && server && server.pid) {
       block.appendChild(node('p', 'multi-home-server-meta', tr('进程 ID：{pid}', 'PID: {pid}', { pid: server.pid })));
     }
-    var account = server && server.account;
+    var nativeHome = authKind === 'native-codex' && !planLoginPending(home);
+    var account = nativeHome && server && server.account;
     if (account && typeof account === 'object') {
       var accountParts = [];
       if (account.email) accountParts.push(String(account.email));
@@ -581,40 +652,56 @@
       else accountParts.push(tr('账号信息已检查', 'Account details checked'));
       if (account.planType) accountParts.push(tr('方案：{plan}', 'Plan: {plan}', { plan: account.planType }));
       block.appendChild(node('p', 'multi-home-account', tr('账号：{account}', 'Account: {account}', { account: accountParts.join(' · ') })));
-    } else if (statusText === 'running') {
+    } else if (nativeHome && statusText === 'running') {
       block.appendChild(node('p', 'multi-home-server-meta', tr('账号尚未检查。', 'Account has not been checked.')));
     }
     if (server && server.error) block.appendChild(node('p', 'multi-home-inline-error', safeText(server.error)));
     var actions = node('div', 'multi-home-actions');
-    var available = !(state.status && state.status.available === false) && home.available !== false;
+    var available = !unavailable && !(state.status && state.status.available === false) && home.available !== false;
     var transitioning = statusText === 'starting' || statusText === 'stopping';
     if (statusText === 'running') {
       var stop = button(tr('停止服务', 'Stop server'), 'stop', 'danger', 'server-stop-' + home.id);
       stop._mcDisabled = function () { return statusText !== 'running'; };
       stop.addEventListener('click', function () { mutate('stop', { homeId: home.id }, tr('正在停止 App Server…', 'Stopping the App Server…'), tr('App Server 已停止。', 'App Server stopped.')); });
       actions.appendChild(stop);
-    } else {
+    } else if (unavailable) {
+      actions.appendChild(node('span', 'multi-home-server-meta', tr(
+        '认证模块不可用；无法启动此 Home。', 'Authentication is unavailable; this Home cannot be started.'
+      )));
+    } else if (!planHome) {
       var start = button(tr('启动服务', 'Start server'), 'start', 'primary', 'server-start-' + home.id);
       start._mcDisabled = function () { return !available || transitioning; };
       start.title = available ? '' : tr('需要可用的 Codex CLI 和 Home 路径。', 'A usable Codex CLI and Home path are required.');
       start.addEventListener('click', function () { mutate('start', { homeId: home.id }, tr('正在启动 App Server…', 'Starting the App Server…'), tr('App Server 已启动。', 'App Server started.')); });
       actions.appendChild(start);
+    } else {
+      actions.appendChild(node('span', 'multi-home-server-meta', tr(
+        planLoginPending(home) ? 'ChatGPT 登录完成前，BOT 任务保持暂停。' : '服务由此 Home 的 BOT 任务按需启动。',
+        planLoginPending(home) ? 'BOT tasks stay paused until ChatGPT sign-in finishes.' : 'The server starts when a BOT runs a task with this Home.'
+      )));
     }
-    var checkAccount = button(tr('检查账号', 'Check account'), 'refresh-account', '', 'account-check-' + home.id);
-    checkAccount._mcDisabled = function () { return statusText !== 'running'; };
-    checkAccount.addEventListener('click', function () { mutate('refreshAccount', { homeId: home.id }, tr('正在读取账号信息…', 'Reading account details…'), tr('账号信息已刷新。', 'Account details refreshed.')); });
-    actions.appendChild(checkAccount);
+    if (unavailable) {
+      actions.appendChild(node('span', 'multi-home-inline-error', tr(
+        '认证模块不可用；已禁用运行、绑定和登录。',
+        'Authentication is unavailable. Run, bind and sign-in actions are disabled.'
+      )));
+    } else if (nativeHome) {
+      var checkAccount = button(tr('检查账号', 'Check account'), 'refresh-account', '', 'account-check-' + home.id);
+      checkAccount._mcDisabled = function () { return statusText !== 'running'; };
+      checkAccount.addEventListener('click', function () { mutate('refreshAccount', { homeId: home.id }, tr('正在读取账号信息…', 'Reading account details…'), tr('账号信息已刷新。', 'Account details refreshed.')); });
+      actions.appendChild(checkAccount);
+    }
     if (transitioning) actions.appendChild(node('span', 'multi-home-pending', statusStateDescription(statusText)));
     block.appendChild(actions);
 
-    var login = server && server.login;
+    var login = nativeHome && server && server.login;
     var loginState = String(login && login.status || 'idle').toLowerCase();
     var hint = state.loginHints[home.id];
     if (['completed', 'failed', 'canceled', 'idle'].includes(loginState) && hint) {
       if (loginState !== 'idle') delete state.loginHints[home.id];
       hint = null;
     }
-    if (loginState !== 'idle' || hint) {
+    if (nativeHome && (loginState !== 'idle' || hint)) {
       var loginBlock = node('div', 'multi-home-login-state');
       var loginLabel = loginState === 'pending' || (hint && loginState === 'idle')
         ? tr('等待完成登录', 'Waiting for sign-in')
@@ -643,41 +730,257 @@
       block.appendChild(loginBlock);
     }
 
-    var loginControls = node('div', 'multi-home-login-controls');
-    var loginType = document.createElement('select');
-    loginType.className = 'multi-home-compact-select';
-    loginType.dataset.mcLoginType = home.id;
-    loginType.dataset.mcFocusKey = 'login-type-' + home.id;
-    loginType._mcDisabled = function () { return !['idle', 'completed', 'failed', 'canceled'].includes(loginState); };
-    loginType.setAttribute('aria-label', tr('登录方式', 'Sign-in method'));
-    loginType.append(makeOption('', tr('选择登录方式', 'Choose sign-in method')),
-      makeOption('chatgpt', tr('ChatGPT 登录', 'ChatGPT sign-in')),
-      makeOption('chatgptDeviceCode', tr('设备码登录', 'Device code sign-in')));
-    loginType.addEventListener('change', updateControls);
-    var signIn = button(tr('开始登录', 'Sign in'), 'login', '', 'login-start-' + home.id);
-    signIn._mcDisabled = function () {
-      return !(state.status && state.status.available === true) || home.available === false ||
-        !['idle', 'completed', 'failed', 'canceled'].includes(loginState) || !loginType.value;
-    };
-    signIn.addEventListener('click', function () {
-      if (!loginType.value) {
-        setMessage(tr('先选择一种登录方式。', 'Choose a sign-in method first.'), 'error');
-        loginType.focus();
-        return;
-      }
-      var type = loginType.value;
-      mutate('login', { homeId: home.id, type: type }, tr('正在启动登录…', 'Starting sign-in…'), tr('登录已启动，请在打开的页面完成操作。', 'Sign-in started. Complete it in the opened page.'), function (result) {
-        var loginResult = result.login || {};
-        state.loginHints[home.id] = {
-          type: type,
-          userCode: safeText(loginResult.userCode),
-          verificationUrl: type === 'chatgptDeviceCode' ? safeText(loginResult.verificationUrl) : ''
-        };
+    if (nativeHome) {
+      var loginControls = node('div', 'multi-home-login-controls');
+      var loginType = document.createElement('select');
+      loginType.className = 'multi-home-compact-select';
+      loginType.dataset.mcLoginType = home.id;
+      loginType.dataset.mcFocusKey = 'login-type-' + home.id;
+      loginType._mcDisabled = function () { return !['idle', 'completed', 'failed', 'canceled'].includes(loginState); };
+      loginType.setAttribute('aria-label', tr('登录方式', 'Sign-in method'));
+      loginType.append(makeOption('', tr('选择登录方式', 'Choose sign-in method')),
+        makeOption('chatgpt', tr('ChatGPT 登录', 'ChatGPT sign-in')),
+        makeOption('chatgptDeviceCode', tr('设备码登录', 'Device code sign-in')));
+      loginType.addEventListener('change', updateControls);
+      var signIn = button(tr('开始登录', 'Sign in'), 'login', '', 'login-start-' + home.id);
+      signIn._mcDisabled = function () {
+        return !(state.status && state.status.available === true) || home.available === false ||
+          !['idle', 'completed', 'failed', 'canceled'].includes(loginState) || !loginType.value;
+      };
+      signIn.addEventListener('click', function () {
+        if (!loginType.value) {
+          setMessage(tr('先选择一种登录方式。', 'Choose a sign-in method first.'), 'error');
+          loginType.focus();
+          return;
+        }
+        var type = loginType.value;
+        mutate('login', { homeId: home.id, type: type }, tr('正在启动登录…', 'Starting sign-in…'), tr('登录已启动，请在打开的页面完成操作。', 'Sign-in started. Complete it in the opened page.'), function (result) {
+          var loginResult = result.login || {};
+          state.loginHints[home.id] = {
+            type: type,
+            userCode: safeText(loginResult.userCode),
+            verificationUrl: type === 'chatgptDeviceCode' ? safeText(loginResult.verificationUrl) : ''
+          };
+        });
       });
-    });
-    append(loginControls, loginType, signIn);
-    block.appendChild(loginControls);
+      append(loginControls, loginType, signIn);
+      if (home.planEligible === true && home.hasAuth !== true && home.available !== false &&
+          state.status && state.status.plan && state.status.plan.available === true) {
+        var planSignIn = button(tr('Continue with ChatGPT', 'Continue with ChatGPT'), 'plan-sign-in', '', 'plan-sign-in-' + home.id);
+        planSignIn.addEventListener('click', function () {
+          mutate('planSignIn', { homeId: home.id }, tr('正在打开 ChatGPT 登录…', 'Opening ChatGPT sign-in…'),
+            tr('请在浏览器中完成 ChatGPT 登录。', 'Complete ChatGPT sign-in in your browser.'));
+        });
+        loginControls.appendChild(planSignIn);
+      }
+      if (nativeHome) block.appendChild(loginControls);
+      if (nativeHome && home.hasAuth === true && home.planEligible === true &&
+          state.status && state.status.plan && state.status.plan.available === true) {
+        block.appendChild(node('p', 'multi-home-plan-note', tr(
+          '此 Home 已有原生认证，不能改用 ChatGPT 订阅。',
+          'This Home already has native credentials and cannot switch to ChatGPT plan.'
+        )));
+      }
+    }
     return block;
+  }
+
+  function planModelKey(home) {
+    var account = home && home.planAccount;
+    return String(home && home.id || '') + '|' + String(account && account.id || '');
+  }
+
+  function planModelsFor(home) {
+    var key = planModelKey(home);
+    return key && state.planModels[key] && Array.isArray(state.planModels[key].models)
+      ? state.planModels[key].models : [];
+  }
+
+  function planStatusLabel(account) {
+    if (!account) return tr('尚未关联 ChatGPT 账号。', 'No ChatGPT account is associated yet.');
+    var label = account.label || account.email || '';
+    var identity = label ? tr('账号：{identity}', 'Account: {identity}', { identity: label }) : '';
+    var stateText;
+    switch (account.status) {
+      case 'connected': stateText = account.requiresSignIn
+        ? account.planEnabled === true
+          ? tr('需要重新登录', 'Sign-in required')
+          : tr('需要允许使用 ChatGPT 订阅', 'ChatGPT plan permission is required')
+        : account.planEnabled ? tr('已授权使用 ChatGPT 订阅', 'Authorized to use ChatGPT plan')
+          : tr('已授权身份；尚未允许使用订阅', 'Identity authorized; plan use is not enabled'); break;
+      case 'incomplete': stateText = tr('授权未完成', 'Authorization incomplete'); break;
+      case 'signed-out': stateText = tr('已退出登录', 'Signed out'); break;
+      case 'expired': stateText = tr('授权已过期', 'Authorization expired'); break;
+      case 'signing-out': stateText = tr('正在安全退出…', 'Signing out…'); break;
+      case 'unavailable': stateText = tr('授权状态不可用', 'Authorization status unavailable'); break;
+      default: stateText = tr('授权状态未知', 'Authorization status unknown');
+    }
+    var parts = [identity, stateText].filter(Boolean);
+    if (account.verifiedUseAt) parts.push(tr('已验证完成调用', 'Completed use verified'));
+    else if (account.status === 'connected') parts.push(tr('尚无已验证的完成调用', 'No completed use has been verified'));
+    if (account.remoteRevocationConfirmed === false) parts.push(tr(
+      '远端撤销未确认；本地凭据已退出。',
+      'Remote revocation was not confirmed; local credentials are signed out.'
+    ));
+    return parts.join(' · ');
+  }
+
+  function renderPlanControls(home) {
+    var block = node('section', 'multi-home-plan-auth');
+    var title = node('h6', '', tr('ChatGPT 订阅', 'ChatGPT plan'));
+    var account = home.planAccount || null;
+    var login = home.planLogin || null;
+    var loginStatus = String(login && login.status || 'idle');
+    block.appendChild(title);
+    block.appendChild(node('p', 'multi-home-plan-account', planStatusLabel(account)));
+
+    if (loginStatus === 'awaiting-browser' || loginStatus === 'finishing') {
+      block.appendChild(node('p', 'multi-home-plan-pending', tr(
+        loginStatus === 'finishing' ? '正在完成 ChatGPT 授权…' : '等待在浏览器中完成 ChatGPT 登录。',
+        loginStatus === 'finishing' ? 'Finishing ChatGPT authorization…' : 'Waiting for ChatGPT sign-in in your browser.'
+      )));
+      var cancel = button(tr('取消登录', 'Cancel sign-in'), 'plan-cancel-sign-in', 'danger', 'plan-cancel-' + home.id);
+      cancel.addEventListener('click', function () {
+        mutate('planCancelSignIn', { homeId: home.id }, tr('正在取消登录…', 'Canceling sign-in…'),
+          tr('ChatGPT 登录已取消。', 'ChatGPT sign-in canceled.'));
+      });
+      block.appendChild(cancel);
+    } else if (!state.status || !state.status.plan || state.status.plan.available !== true) {
+      block.appendChild(node('p', 'multi-home-inline-error', tr(
+        'ChatGPT 订阅授权模块不可用。原生 Codex 登录不会作为回退。',
+        'ChatGPT plan authorization is unavailable. Native Codex sign-in is not used as a fallback.'
+      )));
+    } else {
+      var connectedAccount = !!account && account.status === 'connected';
+      var connected = connectedAccount && account.requiresSignIn !== true;
+      var canUse = connected && account.planEnabled === true;
+      var canManageAccount = !!account && account.status !== 'signed-out' && account.status !== 'signing-out';
+      var needsPlanConsent = connectedAccount && account.planEnabled !== true;
+      if (!account || ['incomplete', 'signed-out', 'expired'].includes(account.status) ||
+          (account.requiresSignIn === true && !needsPlanConsent)) {
+        var signIn = button(tr('Continue with ChatGPT', 'Continue with ChatGPT'), 'plan-sign-in', '', 'plan-sign-in-' + home.id);
+        signIn._mcDisabled = function () { return home.available === false || state.status.plan.available !== true; };
+        signIn.addEventListener('click', function () {
+          mutate('planSignIn', { homeId: home.id }, tr('正在打开 ChatGPT 登录…', 'Opening ChatGPT sign-in…'),
+            tr('请在浏览器中完成 ChatGPT 登录。', 'Complete ChatGPT sign-in in your browser.'));
+        });
+        block.appendChild(signIn);
+      }
+      if (needsPlanConsent) {
+        block.appendChild(node('p', 'multi-home-plan-note', tr(
+          '此 ChatGPT 账号已连接，但尚未允许订阅调用。明确同意前不会使用订阅或读取模型。',
+          'This ChatGPT account is connected, but plan access has not been allowed. Subscription requests and model lists stay disabled until you consent.'
+        )));
+        var consent = button(tr('允许使用 ChatGPT 订阅', 'Allow ChatGPT plan use'), 'plan-enable-use', 'primary', 'plan-consent-' + home.id);
+        consent._mcDisabled = function () { return home.available === false || state.status.plan.available !== true; };
+        consent.addEventListener('click', function () {
+          mutate('planSignIn', { homeId: home.id, consent: true }, tr('正在更新订阅许可…', 'Updating plan consent…'),
+            tr('请在浏览器中确认 ChatGPT 订阅许可。', 'Confirm ChatGPT plan access in your browser.'));
+        });
+        block.appendChild(consent);
+      }
+      if (canManageAccount) {
+        var signOut = button(tr('退出 ChatGPT 账号', 'Sign out of ChatGPT'), 'plan-sign-out', 'danger', 'plan-sign-out-' + home.id);
+        signOut.addEventListener('click', function () {
+          state.planSignOutConfirm[home.id] = true;
+          renderHomes();
+        });
+        block.appendChild(signOut);
+      }
+      if (account && account.status === 'connected' && account.welcomeSeen === false) {
+        var welcome = node('div', 'multi-home-plan-welcome');
+        welcome.setAttribute('role', 'note');
+        welcome.appendChild(node('p', '', tr(
+          canUse
+            ? '此 Home 的 BOT 请求会使用你的 ChatGPT plan / credits。已授权不等于调用已验证；只有任务完成后才记录已验证使用。'
+            : '再次同意启用后，此 Home 的 BOT 请求会使用你的 ChatGPT plan / credits。授权和模型列表不代表调用已验证。',
+          canUse
+            ? 'BOT requests from this Home use your ChatGPT plan / credits. Authorization alone does not verify a model call; only a completed task does.'
+            : 'After you consent to enable plan use, BOT requests from this Home use your ChatGPT plan / credits. Authorization and model lists do not verify a call.'
+        )));
+        var welcomeActions = node('div', 'multi-home-plan-actions');
+        var acknowledge = button(tr('知道了', 'Got it'), 'plan-acknowledge', '', 'plan-acknowledge-' + home.id);
+        acknowledge.addEventListener('click', function () {
+          mutate('planAcknowledge', { homeId: home.id }, tr('正在保存确认…', 'Saving acknowledgment…'),
+            tr('订阅说明已确认。', 'Plan notice acknowledged.'));
+        });
+        var welcomeUsage = button(tr('管理用量', 'Manage usage'), 'plan-usage', '', 'plan-usage-' + home.id);
+        welcomeUsage.addEventListener('click', openPlanUsage);
+        welcomeActions.append(acknowledge, welcomeUsage);
+        welcome.appendChild(welcomeActions);
+        block.appendChild(welcome);
+      } else if (account && account.remoteRevocationConfirmed === false) {
+        var revokeHelp = node('p', 'multi-home-plan-revocation', tr(
+          '远端撤销尚未确认。可在 ChatGPT 用量设置查看账号状态。',
+          'Remote revocation was not confirmed. Check the account in ChatGPT usage settings.'
+        ));
+        block.appendChild(revokeHelp);
+      }
+      if (account && account.status !== 'signed-out' && account.status !== 'signing-out') {
+        var actions = node('div', 'multi-home-plan-actions');
+        if (!(account.status === 'connected' && account.welcomeSeen === false)) {
+          var usage = button(tr('管理用量', 'Manage usage'), 'plan-usage', '', 'plan-usage-' + home.id);
+          usage.addEventListener('click', openPlanUsage);
+          actions.appendChild(usage);
+        }
+        if (canUse) {
+          var refreshModels = button(tr('刷新订阅模型', 'Refresh plan models'), 'plan-models', '', 'plan-models-' + home.id);
+          refreshModels.addEventListener('click', function () { refreshPlanModels(home); });
+          actions.appendChild(refreshModels);
+          var models = planModelsFor(home);
+          block.appendChild(actions);
+          block.appendChild(node('p', 'multi-home-plan-model-state', models.length
+            ? tr('模型列表已读取 {count} 项。', '{count} models loaded.', { count: models.length })
+            : tr('尚未读取此账号的模型列表。', 'Models have not been loaded for this account.')));
+        } else block.appendChild(actions);
+      }
+      if (account && account.status === 'signed-out' && account.remoteRevocationConfirmed === false) {
+        var signedOutActions = node('div', 'multi-home-plan-actions');
+        var signedOutUsage = button(tr('管理用量', 'Manage usage'), 'plan-usage', '', 'plan-usage-' + home.id);
+        signedOutUsage.addEventListener('click', openPlanUsage);
+        signedOutActions.appendChild(signedOutUsage);
+        block.appendChild(signedOutActions);
+      }
+    }
+
+    if (state.planSignOutConfirm[home.id]) {
+      var confirmation = node('div', 'multi-home-plan-signout-confirm');
+      confirmation.setAttribute('role', 'group');
+      confirmation.setAttribute('aria-label', tr('确认退出 ChatGPT 账号', 'Confirm ChatGPT sign-out'));
+      confirmation.appendChild(node('p', '', tr(
+        '退出会停止此账号关联的任务，并尝试撤销远端授权。',
+        'Signing out stops tasks linked to this account and attempts to revoke remote authorization.'
+      )));
+      var confirmActions = node('div', 'multi-home-plan-actions');
+      var cancelConfirm = button(tr('取消', 'Cancel'), 'plan-sign-out-cancel', '', 'plan-signout-cancel-' + home.id);
+      cancelConfirm.addEventListener('click', function () { delete state.planSignOutConfirm[home.id]; renderHomes(); });
+      var confirmSignOut = button(tr('确认退出', 'Confirm sign out'), 'plan-sign-out-confirm', 'danger', 'plan-signout-confirm-' + home.id);
+      confirmSignOut.addEventListener('click', function () {
+        delete state.planSignOutConfirm[home.id];
+        mutate('planSignOut', { homeId: home.id }, tr('正在安全退出 ChatGPT…', 'Signing out of ChatGPT…'),
+          tr('已从本机退出 ChatGPT。', 'Signed out of ChatGPT on this device.'));
+      });
+      confirmActions.append(cancelConfirm, confirmSignOut);
+      confirmation.appendChild(confirmActions);
+      block.appendChild(confirmation);
+    }
+    return block;
+  }
+
+  function openPlanUsage() {
+    mutate('planUsage', {}, tr('正在打开 ChatGPT 用量设置…', 'Opening ChatGPT usage settings…'),
+      tr('ChatGPT 用量设置已打开。', 'ChatGPT usage settings opened.'));
+  }
+
+  function refreshPlanModels(home) {
+    if (state.busy || !home || !home.planAccount || home.planAccount.status !== 'connected' || home.planAccount.planEnabled !== true) return;
+    mutate('planModels', { homeId: home.id }, tr('正在读取订阅模型…', 'Reading ChatGPT plan models…'),
+      tr('订阅模型已刷新。', 'Plan models refreshed.'), function (result) {
+        var models = Array.isArray(result.models) ? result.models : [];
+        state.planModels[planModelKey(home)] = { models: models.filter(function (model) {
+          return model && typeof model.id === 'string' && model.id && typeof model.name === 'string' && model.name;
+        }) };
+      });
   }
 
   function statusStateDescription(status) {
@@ -688,6 +991,12 @@
 
   function renderBinding(home, index) {
     var block = node('section', 'multi-home-binding');
+    var authKind = home.authKind || 'native-codex';
+    var planHome = authKind === 'chatgpt-plan';
+    var unavailable = authKind === 'unavailable' || planLoginPending(home);
+    var planModels = planHome ? planModelsFor(home) : [];
+    var planCanSelect = planHome && home.planAccount && home.planAccount.status === 'connected' &&
+      home.planAccount.planEnabled === true && state.status && state.status.plan && state.status.plan.available === true;
     var title = node('h6', '', tr('BOT 绑定', 'BOT binding'));
     block.appendChild(title);
     var bots = state.status && Array.isArray(state.status.bots) ? state.status.bots : [];
@@ -701,7 +1010,7 @@
     select.id = 'multi-codex-home-bot-' + index;
     select.dataset.mcBindBot = home.id;
     select.dataset.mcFocusKey = 'bind-bot-' + home.id;
-    select._mcDisabled = function () { return bots.length === 0; };
+    select._mcDisabled = function () { return bots.length === 0 || unavailable; };
     select.setAttribute('aria-label', tr('选择本机 BOT', 'Choose a local BOT'));
     select.appendChild(makeOption('', tr('选择 BOT…', 'Choose a BOT…')));
     bots.forEach(function (bot) {
@@ -713,18 +1022,42 @@
     var draft = state.bindingDrafts[home.id] || { botId: '', model: '' };
     if (draft.botId && bots.some(function (bot) { return bot && bot.id === draft.botId; })) select.value = draft.botId;
     if (!bots.length) block.appendChild(node('p', 'multi-home-bound-list', tr('没有可绑定的本机 BOT。', 'No local BOTs are available to bind.')));
-    var model = document.createElement('input');
-    model.type = 'text';
+    if (planLoginPending(home)) block.appendChild(node('p', 'multi-home-inline-error', tr(
+      'ChatGPT 登录完成前暂停此 Home 的 BOT 绑定。', 'BOT binding is paused until ChatGPT sign-in finishes.'
+    )));
+    var model = document.createElement(planHome ? 'select' : 'input');
+    if (!planHome) model.type = 'text';
     model.id = 'multi-codex-home-model-' + index;
     model.dataset.mcBindModel = home.id;
     model.dataset.mcFocusKey = 'bind-model-' + home.id;
-    model._mcDisabled = function () { return bots.length === 0; };
-    model.autocomplete = 'off';
-    model.placeholder = tr('留空使用 Home 默认模型', 'Leave empty for the Home default');
-    model.setAttribute('aria-label', tr('可选模型', 'Optional model'));
-    model.value = draft.model || '';
+    model._mcDisabled = function () { return bots.length === 0 || unavailable || planHome && !planCanSelect; };
+    if (planHome) {
+      model.dataset.mcPlanModelSelect = home.id;
+      model.setAttribute('aria-label', tr('ChatGPT 订阅模型', 'ChatGPT plan model'));
+      model.appendChild(makeOption('', planCanSelect
+        ? tr('选择此账号的模型…', 'Choose a model from this account…')
+        : tr('先读取此账号的模型列表', 'Refresh this account’s model list first')));
+      planModels.forEach(function (item) {
+        model.appendChild(makeOption(item.id, item.name + (item.name === item.id ? '' : ' · ' + item.id)));
+      });
+      var selectedBot = bots.find(function (bot) { return bot && bot.id === select.value; });
+      var savedModel = draft.model || (selectedBot && selectedBot.binding && selectedBot.binding.codexHomeId === home.id
+        ? selectedBot.binding.model || '' : '');
+      if (savedModel && planModels.length && !planModels.some(function (item) { return item.id === savedModel; })) {
+        var preserved = makeOption(savedModel, tr('当前已保存模型（不在刷新列表中）：{model}',
+          'Saved model (not in refreshed list): {model}', { model: savedModel }));
+        preserved.disabled = true;
+        model.appendChild(preserved);
+      }
+      if (savedModel && Array.prototype.some.call(model.options, function (option) { return option.value === savedModel; })) model.value = savedModel;
+    } else {
+      model.autocomplete = 'off';
+      model.placeholder = tr('留空使用 Home 默认模型', 'Leave empty for the Home default');
+      model.setAttribute('aria-label', tr('可选模型', 'Optional model'));
+      model.value = draft.model || '';
+    }
     var selectField = field(select.id, tr('本机 BOT', 'Local BOT'), select);
-    var modelField = field(model.id, tr('模型（可选）', 'Model (optional)'), model);
+    var modelField = field(model.id, planHome ? tr('ChatGPT 订阅模型', 'ChatGPT plan model') : tr('模型（可选）', 'Model (optional)'), model);
     append(fields, selectField, modelField);
     block.appendChild(fields);
     var preview = node('div', 'multi-home-bind-preview');
@@ -745,26 +1078,30 @@
         return;
       }
       preview.hidden = false;
-      var modelName = model.value.trim() || tr('Home 默认模型', 'Home default model');
-      previewText.textContent = tr(
-        '确认后，{bot} 将改用此 Home 的 Codex 执行器，并重置当前执行会话。模型：{model}。',
-        'Confirming switches {bot} to a Codex executor using this Home and resets its current execution session. Model: {model}.',
-        { bot: selected.name || selected.id, model: modelName }
-      );
+      var modelName = model.value.trim() || (planHome ? tr('尚未选择', 'Not selected') : tr('Home 默认模型', 'Home default model'));
+      previewText.textContent = planHome
+        ? tr('确认后，{bot} 将使用此 Home 的 ChatGPT 订阅与所选模型，并重置当前执行会话。模型：{model}。',
+          'Confirming switches {bot} to this Home’s ChatGPT plan and selected model, then resets its current execution session. Model: {model}.',
+          { bot: selected.name || selected.id, model: modelName })
+        : tr('确认后，{bot} 将改用此 Home 的 Codex 执行器，并重置当前执行会话。模型：{model}。',
+          'Confirming switches {bot} to a Codex executor using this Home and resets its current execution session. Model: {model}.',
+          { bot: selected.name || selected.id, model: modelName });
       var sameBinding = selected.binding && selected.binding.codexHomeId === home.id && (selected.binding.model || '') === model.value.trim();
-      bindButton.disabled = !!state.busy || !home.available || !state.status || state.status.available !== true ||
+      var validPlanModel = !planHome || planCanSelect && planModels.some(function (item) { return item.id === model.value; });
+      bindButton.disabled = !!state.busy || unavailable || !validPlanModel || !home.available || !state.status || state.status.available !== true ||
         !!selected.busy || sameBinding || !Number.isInteger(selected.binding && selected.binding.revision);
       bindButton._mcDisabled = function () {
         var latestBot = bots.find(function (bot) { return bot && bot.id === select.value; });
         if (!latestBot) return true;
         var unchanged = latestBot.binding && latestBot.binding.codexHomeId === home.id && (latestBot.binding.model || '') === model.value.trim();
-        return !home.available || !state.status || state.status.available !== true || !!latestBot.busy || unchanged ||
+        var selectedPlanModel = !planHome || planCanSelect && planModels.some(function (item) { return item.id === model.value; });
+        return unavailable || !selectedPlanModel || !home.available || !state.status || state.status.available !== true || !!latestBot.busy || unchanged ||
           !Number.isInteger(latestBot.binding && latestBot.binding.revision);
       };
       if (selected.busy) previewText.textContent += ' ' + tr('此 BOT 正在运行，暂时无法切换。', 'This BOT is busy and cannot be switched now.');
     }
     select.addEventListener('change', updatePreview);
-    model.addEventListener('input', updatePreview);
+    model.addEventListener(planHome ? 'change' : 'input', updatePreview);
     bindButton.addEventListener('click', function () {
       var selected = bots.find(function (bot) { return bot && bot.id === select.value; });
       if (!selected || !Number.isInteger(selected.binding && selected.binding.revision)) return;

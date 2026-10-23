@@ -11,11 +11,12 @@ const token = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,240}$/.t
 // Durable receipts contain native identity only. A pending dispatch survives a
 // restart as unknown and can only be discarded by an explicit reset.
 class CodexHomeRuntime {
-  constructor({ dir, resolveHome, runTurn = runCodexWorkspaceTurn, assertOpen = () => {} } = {}) {
+  constructor({ dir, resolveHome, prepareRuntime, runTurn = runCodexWorkspaceTurn, assertOpen = () => {} } = {}) {
     if (!path.isAbsolute(dir || '') || typeof resolveHome !== 'function' || typeof runTurn !== 'function' || typeof assertOpen !== 'function') throw fail('CODEX_RUNTIME_HOST_REQUIRED');
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.dir = fs.realpathSync(dir); this.file = path.join(this.dir, 'codex-home-sessions.json');
-    Object.assign(this, { resolveHome, runTurn, assertOpen });
+    if (prepareRuntime !== undefined && typeof prepareRuntime !== 'function') throw fail('CODEX_RUNTIME_HOST_REQUIRED');
+    Object.assign(this, { resolveHome, prepareRuntime, runTurn, assertOpen });
     this.active = new Map(); this.resetting = new Set(); this.resettingBots = new Set(); this.stoppingHomes = new Map(); this.saved = {}; this.closed = false; this.fault = false;
     try {
       const stat = fs.lstatSync(this.file);
@@ -86,6 +87,8 @@ class CodexHomeRuntime {
     const home = validateCodexHome(resolved);
     if (home.id !== id || opts.codexHome && (opts.codexHome.path !== home.path || opts.codexHome.identity !== home.identity || opts.codexHome.credentialStore !== home.credentialStore)) throw fail('CODEX_HOME_CHANGED');
     if (opts.codexHomeIdentity !== undefined && opts.codexHomeIdentity !== home.identity) throw fail('CODEX_HOME_CHANGED');
+    const runtimeAuthorization = this.prepareRuntime ? require('./codex-plan-runtime').planRuntime(await this.prepareRuntime(id), home) : null;
+    guard(); runtimeAuthorization?.guard();
     const bin = fs.realpathSync(opts.bin), cwd = fs.realpathSync(opts.cwd);
     const previous = op.key ? this.saved[op.key] : null;
     if (previous && (previous.homeId !== id || previous.homeIdentity !== home.identity || previous.home !== home.path || previous.bin !== bin || previous.cwd !== cwd || previous.botId !== opts.botId)) throw fail('CODEX_SESSION_ENVIRONMENT_CHANGED');
@@ -102,7 +105,8 @@ class CodexHomeRuntime {
       attachedSession = result.sessionId; attachedEnvironment = result.environmentIdentity; attached = true;
     };
     try {
-      const result = await this.runTurn({ ...opts, bin, cwd, codexHome: home, signal: op.controller.signal, beforeExecute: guard,
+      const result = await this.runTurn({ ...opts, bin, cwd, codexHome: home, runtimeAuthorization, signal: op.controller.signal,
+        beforeExecute: () => { guard(); runtimeAuthorization?.guard(); },
         continuation: !op.key && opts.externalContinuation ? opts.continuation : undefined,
         previousLink: previous ? { nativeSessionId: previous.nativeSessionId, nativeEnvironmentIdentity: previous.nativeEnvironmentIdentity }
           : !op.key && opts.externalContinuation ? opts.previousLink : undefined,

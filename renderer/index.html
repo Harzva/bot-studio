@@ -923,6 +923,13 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
               <button type="button" id="chat-history-latest" hidden data-i18n-zh="回到最新" data-i18n-en="Back to latest">回到最新</button>
             </div>
             <div class="chat-input-bar">
+              <div class="chat-plan-usage" id="chat-plan-usage" role="status" aria-live="polite" aria-atomic="true" hidden>
+                <span id="chat-plan-usage-label"></span>
+                <div class="chat-plan-usage-actions">
+                  <button type="button" id="chat-plan-usage-manage" data-chat-plan-action="usage"></button>
+                  <button type="button" id="chat-plan-usage-cancel" data-chat-plan-action="cancel" hidden></button>
+                </div>
+              </div>
               <div class="composer">
                 <button type="button" class="app-observation-button" id="app-observe-button" aria-label="附加界面截图" title="附加界面截图" aria-haspopup="dialog" aria-expanded="false" aria-controls="app-observation-menu" data-i18n-aria-label-zh="附加界面截图" data-i18n-aria-label-en="Attach a screenshot" data-i18n-title-zh="附加界面截图" data-i18n-title-en="Attach a screenshot">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7.5h3l1.4-2h7.2l1.4 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>

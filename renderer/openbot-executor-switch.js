@@ -20,6 +20,9 @@
   var selectedId = '';
   var selectedTransport = '';
   var modelDrafts = Object.create(null);
+  var planModelDrafts = Object.create(null);
+  var planModelCache = Object.create(null);
+  var planHomeInfo = null;
   var activeOptionId = '';
   var loading = false;
   var actionBusy = false;
@@ -40,6 +43,14 @@
   var latestTriggerKey = '';
   var reviewRunId = null;
   var subscribed = false;
+  var planIndicator = null;
+  var planIndicatorLabel = null;
+  var planUsageButton = null;
+  var planCancelButton = null;
+  var planIndicatorKey = '';
+  var planIndicatorRequest = 0;
+  var planIndicatorBusy = false;
+  var planIndicatorSubscribed = false;
 
   var logoFiles = {
     dsh: 'dsh.svg', pi: 'pi.svg', legacy: 'legacy.svg', codex: 'codex.svg',
@@ -230,6 +241,284 @@
     updateTrigger(bot);
   }
 
+  function planHomeIdForBot(bot) {
+    var binding = bot && bot.executorBinding || {};
+    var transport = binding.transport || bot && bot.agent && bot.agent.transport || '';
+    if (!bot || executorIdForBot(bot) !== 'agent:codex' || transport !== 'appserver') return '';
+    return String(binding.codexHomeId || bot.agent && bot.agent.codexHomeId || '');
+  }
+
+  function planHomeIdForSelection(row, transport) {
+    var binding = snapshot && snapshot.binding;
+    if (!row || row.id !== 'agent:codex' || transport !== 'appserver' || !binding ||
+        binding.executorId !== row.id || binding.transport !== 'appserver') return '';
+    return String(binding.codexHomeId || '');
+  }
+
+  function planContextKey(homeId, accountId) {
+    return String(homeId || '') + '|' + String(accountId || '');
+  }
+
+  function planContextForSelection(row, transport) {
+    var homeId = planHomeIdForSelection(row, transport);
+    if (!homeId) return null;
+    if (!bridge || typeof bridge.multiCodexHomeAction !== 'function') return null;
+    var info = planHomeInfo && planHomeInfo.homeId === homeId ? planHomeInfo : null;
+    if (!info) return { homeId: homeId, loading: true, authKind: 'checking' };
+    if (info.planLogin && ['awaiting-browser', 'finishing'].includes(info.planLogin.status)) {
+      return { homeId: homeId, authKind: 'pending', loading: false, planLogin: info.planLogin };
+    }
+    if (info.authKind === 'native-codex') return null;
+    if (info.authKind === 'chatgpt-plan') {
+      var account = info.account || null;
+      return {
+        homeId: homeId,
+        account: account,
+        accountId: account && account.id || '',
+        authKind: 'chatgpt-plan',
+        available: info.planAvailable === true,
+        enabled: info.planAvailable === true && !!account && account.status === 'connected' &&
+          account.requiresSignIn !== true && account.planEnabled === true,
+        status: account && account.status || '',
+        loading: false
+      };
+    }
+    return { homeId: homeId, authKind: 'unavailable', loading: false };
+  }
+
+  function currentPlanModelContext() {
+    var row = selectedRow();
+    var context = planContextForSelection(row, selectedTransport);
+    return context && context.authKind === 'chatgpt-plan' && context.enabled
+      ? context : null;
+  }
+
+  function planModelCacheFor(context) {
+    if (!context || !context.accountId) return null;
+    return planModelCache[planContextKey(context.homeId, context.accountId)] || null;
+  }
+
+  function planModelDraftKey(context) {
+    return context ? planContextKey(context.homeId, context.accountId) : '';
+  }
+
+  function refreshBoundPlanModels() {
+    var context = currentPlanModelContext();
+    if (!context || !context.homeId || !context.accountId || !bridge ||
+        typeof bridge.multiCodexHomeAction !== 'function') return;
+    var key = planContextKey(context.homeId, context.accountId);
+    var record = planModelCache[key] || { models: null, loading: false, error: '' };
+    if (record.loading) return;
+    record.loading = true;
+    record.error = '';
+    planModelCache[key] = record;
+    var request = (record.request || 0) + 1;
+    record.request = request;
+    renderSettings();
+    Promise.resolve().then(function () {
+      return bridge.multiCodexHomeAction({ action: 'planModels', input: { homeId: context.homeId } });
+    }).then(function (result) {
+      if (!result || result.ok !== true || !Array.isArray(result.models)) {
+        throw new Error(result && (result.message || result.code) || 'CHATGPT_MODEL_LIST_INVALID');
+      }
+      var models = result.models.filter(function (item) {
+        return item && typeof item.id === 'string' && item.id && typeof item.name === 'string' && item.name;
+      });
+      if (record.request !== request) return;
+      record.models = models;
+      record.error = '';
+    }).catch(function (error) {
+      if (record.request !== request) return;
+      record.error = String(error && error.message || 'CHATGPT_MODEL_LIST_FAILED');
+    }).finally(function () {
+      if (record.request !== request) return;
+      record.loading = false;
+      renderSettings();
+      if (els.submit) els.submit.disabled = !canSwitchCurrent();
+    });
+  }
+
+  function onPlanModelChange() {
+    var context = currentPlanModelContext();
+    var record = planModelCacheFor(context);
+    var value = String(els.planModelSelect && els.planModelSelect.value || '');
+    if (!context || !record || !Array.isArray(record.models) ||
+        (value && !record.models.some(function (item) { return item.id === value; }))) return;
+    planModelDrafts[planModelDraftKey(context)] = value;
+    renderStatus();
+    if (els.submit) els.submit.disabled = !canSwitchCurrent();
+  }
+
+  function setPlanIndicator(message, state, hasAccount, pending) {
+    if (!planIndicator || !planIndicatorLabel) return;
+    planIndicator.hidden = false;
+    planIndicator.dataset.state = state || 'idle';
+    planIndicatorLabel.textContent = message || '';
+    if (planUsageButton) {
+      planUsageButton.hidden = !hasAccount;
+      planUsageButton.disabled = planIndicatorBusy;
+      planUsageButton.textContent = t('管理用量', 'Manage usage');
+    }
+    if (planCancelButton) {
+      planCancelButton.hidden = !pending;
+      planCancelButton.disabled = planIndicatorBusy;
+      planCancelButton.textContent = t('取消登录', 'Cancel sign-in');
+    }
+  }
+
+  function planIdentity(account) { return account && (account.label || account.email) || ''; }
+
+  function updatePlanIndicator(bot, force) {
+    planIndicator = root.document.getElementById('chat-plan-usage');
+    planIndicatorLabel = root.document.getElementById('chat-plan-usage-label');
+    planUsageButton = root.document.getElementById('chat-plan-usage-manage');
+    planCancelButton = root.document.getElementById('chat-plan-usage-cancel');
+    if (!planIndicator || !planIndicatorLabel) return;
+    if (!callbacks.isChatView || callbacks.isChatView() !== true) {
+      planIndicatorRequest += 1;
+      planIndicatorKey = '';
+      planHomeInfo = null;
+      planIndicator.hidden = true;
+      if (opened) render();
+      return;
+    }
+    var homeId = planHomeIdForBot(bot);
+    if (!homeId || !bridge || typeof bridge.multiCodexHomeAction !== 'function') {
+      planIndicatorRequest += 1;
+      planIndicatorKey = '';
+      planHomeInfo = null;
+      planIndicator.hidden = true;
+      if (opened) render();
+      return;
+    }
+    var key = String(bot.id) + '|' + homeId;
+    if (!force && key === planIndicatorKey && planHomeInfo && planHomeInfo.homeId === homeId) return;
+    planIndicatorKey = key;
+    var request = ++planIndicatorRequest;
+    setPlanIndicator(t('正在读取 ChatGPT 订阅状态…', 'Checking ChatGPT subscription status…'), 'idle', false, false);
+    Promise.resolve().then(function () {
+      return bridge.multiCodexHomeAction({ action: 'status', input: {} });
+    }).then(function (result) {
+      if (request !== planIndicatorRequest || planIndicatorKey !== key) return;
+      if (!result || result.ok !== true || !result.status) {
+        planHomeInfo = { homeId: homeId, authKind: 'unavailable' };
+        setPlanIndicator(t('无法读取此 Home 的认证状态。', 'Could not read this Home’s authentication status.'), 'error', false, false);
+        if (opened) render();
+        return;
+      }
+      var home = (result.status.homes || []).find(function (item) { return item && item.id === homeId; });
+      if (!home) {
+        planHomeInfo = { homeId: homeId, authKind: 'unavailable' };
+        setPlanIndicator(t('订阅状态不可用；不会改用原生账号。', 'Subscription status is unavailable; native account sign-in is not a fallback.'), 'error', false, false);
+        if (opened) render();
+        return;
+      }
+      var loginPending = !!home.planLogin && ['awaiting-browser', 'finishing'].includes(home.planLogin.status);
+      if (home.authKind !== 'chatgpt-plan') {
+        planHomeInfo = { homeId: homeId, authKind: home.authKind || 'native-codex', planLogin: home.planLogin || null };
+        if (loginPending) {
+          setPlanIndicator(home.planLogin.status === 'finishing'
+            ? t('正在完成 ChatGPT 授权…', 'Finishing ChatGPT authorization…')
+            : t('等待在浏览器中完成 ChatGPT 登录。', 'Waiting for ChatGPT sign-in in your browser.'), 'pending', false, true);
+        } else if (home.authKind === 'unavailable') {
+          setPlanIndicator(t('订阅状态不可用；不会改用原生账号。', 'Subscription status is unavailable; native account sign-in is not a fallback.'), 'error', false, false);
+        } else {
+          planIndicator.hidden = true;
+        }
+        if (opened) render();
+        return;
+      }
+      if (!result.status.plan || result.status.plan.available !== true) {
+        planHomeInfo = { homeId: homeId, authKind: 'unavailable', planLogin: home.planLogin || null };
+        setPlanIndicator(t('订阅状态不可用；不会改用原生账号。', 'Subscription status is unavailable; native account sign-in is not a fallback.'), 'error', false, false);
+        if (opened) render();
+        return;
+      }
+      var account = home.planAccount || null;
+      var pending = loginPending;
+      planHomeInfo = {
+        homeId: homeId,
+        authKind: 'chatgpt-plan',
+        account: account,
+        planLogin: home.planLogin || null,
+        planAvailable: !!(result.status.plan && result.status.plan.available === true)
+      };
+      var message;
+      var state = 'idle';
+      if (pending) {
+        message = home.planLogin.status === 'finishing'
+          ? t('正在完成 ChatGPT 授权…', 'Finishing ChatGPT authorization…')
+          : t('等待在浏览器中完成 ChatGPT 登录。', 'Waiting for ChatGPT sign-in in your browser.');
+        state = 'pending';
+      } else if (!account) {
+        message = t('此 Home 尚未关联 ChatGPT 账号。', 'No ChatGPT account is associated with this Home.');
+      } else {
+        var identity = planIdentity(account);
+        if (account.status === 'connected' && account.requiresSignIn !== true && account.planEnabled === true) {
+          message = t('使用 ChatGPT 订阅', 'Using ChatGPT subscription') + (identity ? ' · ' + identity : '');
+          state = 'ready';
+        } else if (account.status === 'connected' && account.requiresSignIn !== true) {
+          message = t('需允许使用 ChatGPT 订阅', 'Consent needed to use ChatGPT plan') + (identity ? ' · ' + identity : '');
+        } else if (account.status === 'signed-out') {
+          message = t('ChatGPT 账号已退出。', 'ChatGPT account is signed out.');
+        } else if (account.status === 'expired' || account.requiresSignIn === true) {
+          message = t('ChatGPT 授权需要重新登录。', 'ChatGPT authorization needs sign-in.');
+        } else if (account.status === 'signing-out') {
+          message = t('正在安全退出 ChatGPT…', 'Signing out of ChatGPT safely…');
+          state = 'pending';
+        } else {
+          message = t('ChatGPT 授权状态不可用。', 'ChatGPT authorization is unavailable.');
+          state = 'error';
+        }
+        if (account.remoteRevocationConfirmed === false) {
+          message += ' ' + t('远端撤销未确认。', 'Remote revocation was not confirmed.');
+          state = 'error';
+        }
+      }
+      setPlanIndicator(message, state, true, pending);
+      if (opened) render();
+    }).catch(function () {
+      if (request !== planIndicatorRequest || planIndicatorKey !== key) return;
+      planHomeInfo = { homeId: homeId, authKind: 'unavailable' };
+      setPlanIndicator(t('无法读取此 Home 的认证状态。', 'Could not read this Home’s authentication status.'), 'error', false, false);
+      if (opened) render();
+    });
+  }
+
+  function invokePlanIndicatorAction(action) {
+    if (planIndicatorBusy || !bridge || typeof bridge.multiCodexHomeAction !== 'function') return;
+    var bot = activeBot();
+    var homeId = planHomeIdForBot(bot);
+    if (!homeId) return;
+    var input = action === 'planUsage' ? {} : { homeId: homeId };
+    planIndicatorBusy = true;
+    setPlanIndicator(action === 'planUsage'
+      ? t('正在打开 ChatGPT 用量设置…', 'Opening ChatGPT usage settings…')
+      : t('正在取消 ChatGPT 登录…', 'Canceling ChatGPT sign-in…'), 'pending', true, action === 'planCancelSignIn');
+    Promise.resolve().then(function () {
+      return bridge.multiCodexHomeAction({ action: action, input: input });
+    }).then(function (result) {
+      if (!result || result.ok !== true) throw new Error(result && (result.message || result.code) || 'CHATGPT_ACTION_FAILED');
+      if (action === 'planUsage') setPlanIndicator(t('ChatGPT 用量设置已打开。', 'ChatGPT usage settings opened.'), 'ready', true, false);
+      else setPlanIndicator(t('ChatGPT 登录已取消。', 'ChatGPT sign-in canceled.'), 'idle', true, false);
+      updatePlanIndicator(activeBot(), true);
+    }).catch(function (error) {
+      setPlanIndicator(String(error && error.message || t('操作未完成。', 'The action did not complete.')), 'error', true, action === 'planCancelSignIn');
+    }).finally(function () {
+      planIndicatorBusy = false;
+      if (planUsageButton) planUsageButton.disabled = false;
+      if (planCancelButton) planCancelButton.disabled = false;
+    });
+  }
+
+  function bindPlanIndicatorActions() {
+    planUsageButton = root.document.getElementById('chat-plan-usage-manage');
+    planCancelButton = root.document.getElementById('chat-plan-usage-cancel');
+    if (!planUsageButton || !planCancelButton) return;
+    planUsageButton.addEventListener('click', function () { invokePlanIndicatorAction('planUsage'); });
+    planCancelButton.addEventListener('click', function () { invokePlanIndicatorAction('planCancelSignIn'); });
+  }
+
   function activeSession(token, requestedBotId) {
     var current = activeBot();
     return opened && token === epoch && botId === requestedBotId && current && current.id === requestedBotId;
@@ -344,8 +633,29 @@
     model.addEventListener('input', onModelInput);
     modelGroup.appendChild(modelLabel);
     modelGroup.appendChild(model);
+    var planModelSelect = make('select', 'ob-executor-switch-select ob-executor-switch-plan-model');
+    planModelSelect.id = 'ob-executor-switch-plan-model';
+    planModelSelect.dataset.executorSwitchPlanModel = 'true';
+    planModelSelect.hidden = true;
+    planModelSelect.addEventListener('change', onPlanModelChange);
+    modelGroup.appendChild(planModelSelect);
+    var planModelState = make('p', 'ob-executor-switch-plan-model-state');
+    planModelState.hidden = true;
+    planModelState.setAttribute('role', 'status');
+    planModelState.setAttribute('aria-live', 'polite');
+    modelGroup.appendChild(planModelState);
+    var planModelRefresh = make('button', 'ob-executor-switch-text-button ob-executor-switch-plan-model-refresh', t('刷新订阅模型', 'Refresh plan models'));
+    planModelRefresh.type = 'button';
+    planModelRefresh.dataset.executorSwitchPlanModelRefresh = 'true';
+    planModelRefresh.hidden = true;
+    planModelRefresh.addEventListener('click', refreshBoundPlanModels);
+    modelGroup.appendChild(planModelRefresh);
     els.modelGroup = modelGroup;
     els.model = model;
+    els.modelLabel = modelLabel;
+    els.planModelSelect = planModelSelect;
+    els.planModelState = planModelState;
+    els.planModelRefresh = planModelRefresh;
     settings.appendChild(modelGroup);
     dialog.appendChild(settings);
 
@@ -845,25 +1155,111 @@
     els.transport.disabled = actionBusy || loading;
 
     var showModel = hasModelInput(row, selectedTransport) && !isAcpSelection(row, selectedTransport);
+    var planContext = showModel ? planContextForSelection(row, selectedTransport) : null;
     els.modelGroup.hidden = !showModel;
     if (showModel) {
-      var keyForModel = modelKey(row.id, selectedTransport);
-      var modelValue = Object.prototype.hasOwnProperty.call(modelDrafts, keyForModel)
-        ? modelDrafts[keyForModel] : seedModel(row, selectedTransport);
-      if (els.model.dataset.renderKey !== keyForModel || els.model.value !== modelValue) {
-        els.model.value = modelValue;
-        els.model.dataset.renderKey = keyForModel;
+      var planPicker = !!planContext;
+      els.model.hidden = planPicker;
+      els.planModelSelect.hidden = !planPicker;
+      els.planModelState.hidden = !planPicker;
+      els.planModelRefresh.hidden = !planPicker || planContext.authKind !== 'chatgpt-plan';
+      if (planPicker) {
+        els.modelLabel.htmlFor = els.planModelSelect.id;
+        els.modelLabel.textContent = t('ChatGPT 订阅模型', 'ChatGPT plan model');
+        var cache = planModelCacheFor(planContext);
+        var modelOptions = cache && Array.isArray(cache.models) ? cache.models : null;
+        var contextKey = planContextKey(planContext.homeId, planContext.accountId || '');
+        var binding = snapshot && snapshot.binding;
+        var savedPlanModel = binding && binding.model != null ? String(binding.model) : '';
+        var optionSignature = JSON.stringify({ context: contextKey, authKind: planContext.authKind,
+          enabled: planContext.enabled === true, models: modelOptions, saved: savedPlanModel });
+        if (els.planModelSelect.dataset.renderKey !== optionSignature) {
+          var options = root.document.createDocumentFragment();
+          var placeholder = root.document.createElement('option');
+          placeholder.value = '';
+          placeholder.textContent = planContext.authKind === 'checking'
+            ? t('正在读取 Home 授权状态…', 'Checking Home authorization…')
+            : planContext.authKind === 'pending'
+              ? t('等待完成 ChatGPT 登录', 'Waiting for ChatGPT sign-in')
+              : planContext.authKind === 'unavailable'
+                ? t('订阅状态不可用', 'Plan status unavailable')
+                : !planContext.enabled
+                  ? t('先在 Codex 多账号中启用此订阅', 'Enable this plan in Codex Accounts first')
+                  : !modelOptions
+                    ? t('先刷新此账号的模型列表', 'Refresh this account’s model list first')
+                    : t('选择此账号的模型…', 'Choose a model from this account…');
+          options.appendChild(placeholder);
+          if (Array.isArray(modelOptions)) {
+            if (savedPlanModel && !modelOptions.some(function (item) { return item.id === savedPlanModel; })) {
+              var savedOption = root.document.createElement('option');
+              savedOption.value = savedPlanModel;
+              savedOption.textContent = t('已保存模型（不在当前列表中）：{model}',
+                'Saved model (not in the current list): {model}', { model: savedPlanModel });
+              savedOption.disabled = true;
+              options.appendChild(savedOption);
+            }
+            modelOptions.forEach(function (item) {
+              var option = root.document.createElement('option');
+              option.value = item.id;
+              option.textContent = item.name + (item.name === item.id ? '' : ' · ' + item.id);
+              options.appendChild(option);
+            });
+          }
+          els.planModelSelect.replaceChildren(options);
+          var draftKey = planModelDraftKey(planContext);
+          var draft = draftKey && Object.prototype.hasOwnProperty.call(planModelDrafts, draftKey)
+            ? planModelDrafts[draftKey] : '';
+          var selectedValue = modelOptions && draft && modelOptions.some(function (item) { return item.id === draft; })
+            ? draft : (modelOptions && savedPlanModel && modelOptions.some(function (item) { return item.id === savedPlanModel; })
+              ? savedPlanModel : (savedPlanModel && modelOptions && !modelOptions.some(function (item) { return item.id === savedPlanModel; })
+                ? savedPlanModel : ''));
+          els.planModelSelect.value = selectedValue;
+          els.planModelSelect.dataset.renderKey = optionSignature;
+        }
+        els.planModelSelect.disabled = actionBusy || loading || !planContext.enabled ||
+          !Array.isArray(modelOptions) || modelOptions.length === 0;
+        els.planModelRefresh.disabled = actionBusy || loading || !planContext.enabled || !!(cache && cache.loading);
+        els.planModelRefresh.textContent = cache && cache.loading
+          ? t('正在读取…', 'Reading…') : t('刷新订阅模型', 'Refresh plan models');
+        var modelState;
+        if (planContext.authKind === 'checking') modelState = t('正在读取 Home 授权状态。', 'Checking Home authorization.');
+        else if (planContext.authKind === 'pending') modelState = t('ChatGPT 登录仍在等待中；模型不可用。', 'ChatGPT sign-in is still pending; models are unavailable.');
+        else if (planContext.authKind === 'unavailable') modelState = t('订阅状态不可用；不会改用原生账号或其他模型来源。', 'Plan status is unavailable; native account or other model sources are not used as a fallback.');
+        else if (!planContext.account || planContext.account.status !== 'connected' || planContext.account.requiresSignIn === true) {
+          modelState = t('请先在 Codex 多账号中完成 ChatGPT 登录。', 'Complete ChatGPT sign-in in Codex Accounts first.');
+        } else if (!planContext.enabled) modelState = t('此账号尚未允许使用 ChatGPT 订阅；同意前不会读取模型。', 'This account has not consented to plan use; models stay unread until you consent.');
+        else if (cache && cache.loading) modelState = t('正在读取此账号的模型列表…', 'Reading this account’s model list…');
+        else if (cache && cache.error) modelState = t('模型列表刷新失败（{code}）。可重试。', 'Model refresh failed ({code}). You can retry.', { code: cache.error });
+        else if (!modelOptions) modelState = t('模型列表尚未读取；请明确刷新。', 'Models have not been read. Refresh explicitly.');
+        else if (!modelOptions.length) modelState = t('此账号没有提供可选模型。', 'This account returned no selectable models.');
+        else modelState = t('已读取 {count} 个模型；顺序来自此账号。', '{count} models loaded in the order returned by this account.', { count: modelOptions.length });
+        var identity = planContext.account && (planContext.account.label || planContext.account.email);
+        els.planModelState.textContent = (identity ? t('账号：{identity} · ', 'Account: {identity} · ', { identity: identity }) : '') + modelState;
+      } else {
+        els.modelLabel.htmlFor = els.model.id;
+        els.modelLabel.textContent = t('模型 ID', 'Model ID');
+        var keyForModel = modelKey(row.id, selectedTransport);
+        var modelValue = Object.prototype.hasOwnProperty.call(modelDrafts, keyForModel)
+          ? modelDrafts[keyForModel] : seedModel(row, selectedTransport);
+        if (els.model.dataset.renderKey !== keyForModel || els.model.value !== modelValue) {
+          els.model.value = modelValue;
+          els.model.dataset.renderKey = keyForModel;
+        }
+        var required = row.kind === 'api';
+        els.model.required = required;
+        els.model.placeholder = required
+          ? t('输入当前 API 配置中的模型 ID', 'Enter a model ID from the current API configuration')
+          : (row.id === 'agent:codex' && selectedTransport === 'appserver'
+            ? t('留空沿用 Home 默认模型', 'Leave empty for the Home default')
+            : t('留空以使用此协议的默认模型', 'Leave empty to use this protocol’s default model'));
+        els.model.setAttribute('aria-required', required ? 'true' : 'false');
+        els.model.disabled = actionBusy || loading;
       }
-      var required = row.kind === 'api';
-      els.model.required = required;
-      els.model.placeholder = required
-        ? t('输入当前 API 配置中的模型 ID', 'Enter a model ID from the current API configuration')
-        : (row.id === 'agent:codex' && selectedTransport === 'appserver'
-          ? t('留空沿用 Home 默认模型', 'Leave empty for the Home default')
-          : t('留空以使用此协议的默认模型', 'Leave empty to use this protocol’s default model'));
-      els.model.setAttribute('aria-required', required ? 'true' : 'false');
-      els.model.disabled = actionBusy || loading;
     } else {
+      els.model.hidden = false;
+      els.planModelSelect.hidden = true;
+      els.planModelState.hidden = true;
+      els.planModelRefresh.hidden = true;
       els.model.required = false;
       els.model.removeAttribute('aria-required');
       els.model.disabled = true;
@@ -1406,9 +1802,19 @@
       render();
       return;
     }
+    var planContext = planContextForSelection(row, transport);
+    var planCache = planModelCacheFor(planContext);
+    var planModelValue = String(els.planModelSelect && els.planModelSelect.value || '');
+    if (planContext && (planContext.authKind !== 'chatgpt-plan' || !planContext.enabled ||
+        !planCache || !Array.isArray(planCache.models) ||
+        !planCache.models.some(function (item) { return item.id === planModelValue; }))) {
+      actionError = t('请先确认此 Home 的订阅许可并刷新可用模型。', 'Confirm this Home’s plan access and refresh its available models first.');
+      render();
+      return;
+    }
     var model = isAcpSelection(row, transport)
       ? currentAcpModelValue()
-      : (modelSupports(row, transport) ? String(els.model.value || '').trim() : '');
+      : (planContext ? planModelValue : (modelSupports(row, transport) ? String(els.model.value || '').trim() : ''));
     if (row.kind === 'api' && !model) {
       actionError = t('请输入当前 API 配置使用的模型 ID。', 'Enter the model ID used by the current API configuration.');
       render();
@@ -1463,6 +1869,14 @@
     var targetTransport = row.kind === 'native' ? selectedTransport : '';
     if (needsCodexHome(row, targetTransport)) return false;
     var sameBinding = binding.executorId === row.id && String(binding.transport || '') === String(targetTransport);
+    var planContext = planContextForSelection(row, targetTransport);
+    if (planContext) {
+      var planCache = planModelCacheFor(planContext);
+      var planModel = String(els.planModelSelect && els.planModelSelect.value || '');
+      if (planContext.authKind !== 'chatgpt-plan' || !planContext.enabled || !planCache ||
+          !Array.isArray(planCache.models) || !planCache.models.some(function (item) { return item.id === planModel; })) return false;
+      return !(sameBinding && String(binding.model || '') === planModel);
+    }
     if (isAcpSelection(row, targetTransport)) {
       if (!sameBinding) return true;
       var acpModel = currentAcpModelValue();
@@ -1511,6 +1925,7 @@
   }
 
   function onStateChanged() {
+    updatePlanIndicator(activeBot(), true);
     if (!opened || loading || actionBusy) return;
     var token = epoch;
     var requestedBotId = botId;
@@ -1531,6 +1946,7 @@
       modelDrafts = Object.create(null);
     }
     if (!bot || !header || !bridge || !callbacks.isChatView || callbacks.isChatView() !== true) {
+      updatePlanIndicator(bot, false);
       if (trigger && trigger.isConnected) trigger.remove();
       trigger = null;
       latestTriggerKey = '';
@@ -1538,6 +1954,7 @@
     }
     botId = nextId;
     mountTrigger(bot);
+    updatePlanIndicator(bot, false);
   }
 
   function init(options) {
@@ -1546,6 +1963,7 @@
     bridge = callbacks.bridge || root.grokbot || null;
     if (!bridge || typeof bridge.listExecutors !== 'function') return;
     initialized = true;
+    bindPlanIndicatorActions();
     makeDialog();
     root.document.addEventListener('keydown', onDialogKeydown, true);
     root.document.addEventListener('focusin', onDocumentFocus, true);
@@ -1558,6 +1976,10 @@
     if (!subscribed && typeof bridge.onStateChanged === 'function') {
       subscribed = true;
       bridge.onStateChanged(onStateChanged);
+    }
+    if (!planIndicatorSubscribed && typeof bridge.onMultiCodexHomeChanged === 'function') {
+      planIndicatorSubscribed = true;
+      bridge.onMultiCodexHomeChanged(function () { updatePlanIndicator(activeBot(), true); });
     }
   }
 
