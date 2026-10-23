@@ -68,9 +68,24 @@ function verifyPackagedCandidate(source) {
   assert.match(expectedAsarSha256, /^[a-f0-9]{64}$/, 'Packaged acceptance requires an explicit expected ASAR SHA-256.');
   assert(candidateApp.endsWith('.app'), 'Packaged candidate must be an App bundle.');
   assert.notEqual(candidateApp, '/Users/mac/Applications/OpenBot.app', 'The canonical installed App is never a candidate.');
-  assert(candidateApp.startsWith(workspaceRoot + path.sep) || candidateApp.startsWith('/Volumes/酷狼/构建产物/OpenBot/') ||
-    candidateApp.startsWith('/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/'),
-  'Packaged candidate must belong to an owned task build or evidence tree.');
+  const ownedArtifactTree = candidateApp.startsWith(workspaceRoot + path.sep) ||
+    candidateApp.startsWith('/Volumes/酷狼/构建产物/OpenBot/') ||
+    candidateApp.startsWith('/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/');
+  if (!ownedArtifactTree) {
+    // Reuse the existing strict private-staging admission used by the other
+    // packaged UI suites. The parent verifies the complete copy manifest;
+    // this additionally pins the private root, exact App, source and ASAR.
+    assert.equal(process.env.OPENBOT_MULTI_CODEX_HOME_ACCEPTANCE, '1',
+      'Private staging requires the explicit multi-Home task mode.');
+    assert.match(process.env.OPENBOT_SUPERTERMINAL_RELEASE_BUILD_ROOT || '',
+      /^\/private\/tmp\/openbot-superterminal-build-[A-Za-z0-9_-]{1,120}$/,
+      'Internal acceptance requires the fixed private staging root.');
+    const admission = require('./superterminal-mainline-acceptance');
+    assert.equal(admission.taskOwner, expectedOwner);
+    const staged = admission.validateTaskCandidate(candidateApp, evidence, root);
+    assert.equal(staged.sourceSha256, source.sourceSha256);
+    assert.equal(staged.asarSha256, expectedAsarSha256);
+  }
   const appStat = fs.lstatSync(candidateApp);
   assert(appStat.isDirectory() && !appStat.isSymbolicLink() && fs.realpathSync(candidateApp) === candidateApp,
     'Packaged candidate must be a physical owned directory.');
