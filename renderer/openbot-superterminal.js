@@ -24,6 +24,8 @@
     pollTimer: 0,
     pollRequest: 0,
     polling: false,
+    historyTimer: 0,
+    historyExpanded: false,
     resizeObserver: null,
     configDirty: false,
     configSaved: null,
@@ -291,6 +293,48 @@
     els.output.setAttribute('aria-live', 'off');
     append(outputFrame, outputHeader, els.outputBlank, els.output);
 
+    els.historyDetails = node('details', 'superterminal-history');
+    els.historyDetails.id = 'superterminal-command-history';
+    els.historySummary = node('summary', 'superterminal-history-summary');
+    els.historyTitle = node('span', '', tr('命令历史', 'Command history'));
+    els.historyCount = node('span', 'superterminal-history-count', '');
+    append(els.historySummary, els.historyTitle, els.historyCount);
+    var historyPanel = node('div', 'superterminal-history-panel');
+    var historyTop = node('div', 'superterminal-history-top');
+    els.historyNote = node('p', 'superterminal-history-note', tr(
+      '重跑会在此终端的当前目录发送一条已完成的单行命令；需要空闲提示符。',
+      'Run again sends a completed single-line command in this terminal’s current directory and requires an idle prompt.'
+    ));
+    els.historyRefresh = button('superterminal-history-refresh', tr('刷新', 'Refresh'), 'history-refresh');
+    append(historyTop, els.historyNote, els.historyRefresh);
+    var historyFilters = node('div', 'superterminal-history-filters');
+    els.historySearch = document.createElement('input');
+    els.historySearch.id = 'superterminal-history-search';
+    els.historySearch.type = 'search';
+    els.historySearch.autocomplete = 'off';
+    els.historySearch.maxLength = 160;
+    els.historySearch.placeholder = tr('搜索命令和输出…', 'Search commands and output…');
+    els.historySearch.setAttribute('aria-label', tr('搜索命令历史', 'Search command history'));
+    els.historyFilter = makeSelect('superterminal-history-filter');
+    els.historyFilter.setAttribute('aria-label', tr('按状态筛选命令历史', 'Filter command history by status'));
+    [
+      ['all', tr('全部状态', 'All statuses')],
+      ['succeeded', tr('已完成', 'Succeeded')],
+      ['failed', tr('失败', 'Failed')],
+      ['running', tr('运行中', 'Running')],
+      ['interrupted', tr('已中断', 'Interrupted')]
+    ].forEach(function (item) { els.historyFilter.appendChild(option(item[0], item[1], false)); });
+    append(historyFilters, els.historySearch, els.historyFilter);
+    els.historyStatus = node('p', 'superterminal-history-status');
+    els.historyStatus.id = 'superterminal-history-status';
+    els.historyStatus.setAttribute('role', 'status');
+    els.historyStatus.setAttribute('aria-live', 'polite');
+    els.historyList = node('ol', 'superterminal-history-list');
+    els.historyList.id = 'superterminal-history-list';
+    els.historyList.setAttribute('aria-label', tr('命令历史记录', 'Command history records'));
+    append(historyPanel, historyTop, historyFilters, els.historyStatus, els.historyList);
+    append(els.historyDetails, els.historySummary, historyPanel);
+
     var controlRow = node('div', 'superterminal-control-row');
     var leaseGroup = node('div', 'superterminal-lease-actions');
     els.takeControl = button('superterminal-take-control', tr('接管输入', 'Take control'), 'take-control');
@@ -319,7 +363,7 @@
     els.commandNote.id = 'superterminal-command-note';
 
     append(els.dialog, dialogHeader, toolbar, els.cwd, els.tabs, els.dialogMessage, els.empty,
-      outputFrame, controlRow, els.commandNote);
+      outputFrame, els.historyDetails, controlRow, els.commandNote);
     host.appendChild(els.dialog);
     if (typeof root.ResizeObserver === 'function') {
       state.resizeObserver = new root.ResizeObserver(function () {
@@ -346,8 +390,16 @@
       stopPoll();
     });
     els.dialog.addEventListener('close', onDialogClose);
+    els.historyDetails.addEventListener('toggle', onHistoryToggle);
+    els.historyRefresh.addEventListener('click', function () { loadCommandHistory(currentSession(), true); });
+    els.historySearch.addEventListener('input', function () { renderCommandHistory(currentSession()); });
+    els.historyFilter.addEventListener('change', function () { renderCommandHistory(currentSession()); });
+    els.historyList.addEventListener('click', onHistoryActionClick);
     els.botSelect.addEventListener('change', function () { selectBot(els.botSelect.value); });
-    els.launcherSelect.addEventListener('change', function () { updateDialogControls(); });
+    els.launcherSelect.addEventListener('change', function () {
+      if (state.activeContext) state.activeContext.launcherExplicit = true;
+      updateDialogControls();
+    });
     els.newTerminal.addEventListener('click', openTerminal);
     els.tabs.addEventListener('click', onTabClick);
     els.tabs.addEventListener('keydown', onTabKeydown);
@@ -711,6 +763,8 @@
 
   function selectBot(botId) {
     if (!state.dialogOpen) return;
+    stopHistoryPoll();
+    invalidateAllHistoryRequests();
     stopPoll();
     state.pollRequest++;
     state.botRequest++;
@@ -718,10 +772,18 @@
     state.activeTerminalId = '';
     state.currentSessionId = '';
     state.activeContext = state.botId ? contextFor(state.botId) : null;
+    if (state.activeContext) {
+      state.activeContext.launcherExplicit = false;
+      state.activeContext.settingsLoading = true;
+      state.activeContext.settingsLoaded = false;
+      state.activeContext.settingsError = '';
+      els.launcherSelect.value = '';
+    }
     renderSessions(state.activeContext);
     updateDialogControls();
     if (state.activeContext) {
       refreshTerminals(state.activeContext, state.botRequest, true);
+      refreshBotTerminalSettings(state.activeContext, state.botRequest);
     } else {
       els.cwd.textContent = '';
       setDialogMessage('', 'idle');
@@ -730,9 +792,50 @@
 
   function contextFor(botId) {
     if (!state.contexts[botId]) state.contexts[botId] = {
-      botId: botId, sessions: [], selectedId: '', cwd: '', generation: 0, listBusy: false, listError: ''
+      botId: botId, sessions: [], selectedId: '', cwd: '', generation: 0, listBusy: false, listError: '',
+      terminalSettings: null, settingsLoading: false, settingsLoaded: false, settingsError: '', settingsRequest: 0,
+      launcherExplicit: false
     };
     return state.contexts[botId];
+  }
+
+  function refreshBotTerminalSettings(context, generation) {
+    if (!context || !state.dialogOpen) return Promise.resolve();
+    var request = ++context.settingsRequest;
+    context.settingsLoading = true;
+    context.settingsLoaded = false;
+    updateDialogControls();
+    return invoke(context.botId, 'settings', {}).then(function (result) {
+      resultOrThrow(result, tr('无法读取此 Bot 的终端设置。', 'Could not read this Bot’s terminal settings.'));
+      if (!isTerminalVisible() || state.activeContext !== context || generation !== state.botRequest || request !== context.settingsRequest) return;
+      if (!result.settings || typeof result.settings !== 'object') throw new Error(tr('Bot 终端设置返回格式无效。', 'The Bot terminal settings response is invalid.'));
+      context.terminalSettings = result.settings;
+      context.settingsError = '';
+      context.settingsLoaded = true;
+      context.settingsLoading = false;
+      applyBotLauncherDefault(context);
+    }).catch(function (error) {
+      if (!isTerminalVisible() || state.activeContext !== context || generation !== state.botRequest || request !== context.settingsRequest) return;
+      context.terminalSettings = null;
+      context.settingsError = error && error.message ? error.message : tr('无法读取此 Bot 的终端设置。', 'Could not read this Bot’s terminal settings.');
+      context.settingsLoaded = true;
+      context.settingsLoading = false;
+      applyBotLauncherDefault(context);
+      setDialogMessage(tr('未能读取 Bot 专属启动器默认值，暂用全局默认值。', 'Could not read this Bot’s launcher default; using the global default.'), 'error');
+    }).then(function () {
+      if (isTerminalVisible() && state.activeContext === context && generation === state.botRequest && request === context.settingsRequest) {
+        updateDialogControls();
+      }
+    });
+  }
+
+  function applyBotLauncherDefault(context) {
+    if (!context || context.launcherExplicit) return;
+    var desired = context.terminalSettings && context.terminalSettings.defaultLauncher ||
+      state.status && state.status.settings && state.status.settings.defaultLauncher || '';
+    if (desired && Array.prototype.some.call(els.launcherSelect.options, function (item) { return item.value === desired; })) {
+      els.launcherSelect.value = desired;
+    }
   }
 
   function refreshTerminals(context, generation, announce) {
@@ -801,6 +904,14 @@
       draft: '',
       readOffset: 0,
       readPending: false,
+      historyRecords: [],
+      historyStatus: 'idle',
+      historyReason: '',
+      historyTruncated: false,
+      historyTotal: 0,
+      historyLoading: false,
+      historyLoaded: false,
+      historyRequest: 0,
       terminal: null,
       terminalElement: null,
       fitAddon: null,
@@ -816,8 +927,13 @@
   function updateLauncherChoices(launchers) {
     if (Array.isArray(launchers)) {
       if (state.status) state.status.launchers = launchers;
-      fillLauncherOptions(els.launcherSelect, launchers, els.launcherSelect.value || (state.status && state.status.settings && state.status.settings.defaultLauncher), false);
+      var context = state.activeContext;
+      var selectedLauncher = context && context.launcherExplicit ? els.launcherSelect.value :
+        context && context.terminalSettings && context.terminalSettings.defaultLauncher ||
+        (state.status && state.status.settings && state.status.settings.defaultLauncher);
+      fillLauncherOptions(els.launcherSelect, launchers, selectedLauncher, false);
       fillLauncherOptions(els.defaultLauncher, launchers, state.configDirty ? els.defaultLauncher.value : (state.status && state.status.settings && state.status.settings.defaultLauncher), true);
+      applyBotLauncherDefault(context);
     }
   }
 
@@ -835,8 +951,7 @@
     state.busy = 'open';
     setDialogMessage(tr('正在打开终端…', 'Opening terminal…'), 'pending');
     updateDialogControls();
-    var settings = state.status.settings || { rows: 24, cols: 100 };
-    invoke(context.botId, 'open', { requestId: requestId, launcher: launcher, rows: settings.rows, cols: settings.cols }).then(function (result) {
+    invoke(context.botId, 'open', { requestId: requestId, launcher: launcher }).then(function (result) {
       resultOrThrow(result, tr('无法打开终端。', 'Could not open the terminal.'));
       if (!isTerminalVisible() || state.activeContext !== context || generation !== state.botRequest) return;
       var session = newSession(context.botId, result);
@@ -868,6 +983,7 @@
       els.tabs.hidden = true;
       els.cwd.textContent = context && context.cwd ? tr('工作目录：{cwd}', 'Working directory: {cwd}', { cwd: context.cwd }) : '';
       resetOutput(null);
+      renderHistoryForSession(null);
       state.activeTerminalId = '';
       state.currentSessionId = '';
       updateDialogControls();
@@ -926,6 +1042,9 @@
   }
 
   function selectSession(context, terminalId, preserveFocus) {
+    var previousSession = context && context.sessions.find(function (item) { return item.id === state.currentSessionId; });
+    stopHistoryPoll();
+    if (previousSession && previousSession.id !== terminalId) invalidateHistoryRequest(previousSession);
     stopPoll();
     state.pollRequest++;
     context.selectedId = terminalId || '';
@@ -943,12 +1062,14 @@
     if (!session) {
       els.command.value = '';
       resetOutput(null);
+      renderHistoryForSession(null);
       renderControlState(null);
       return;
     }
     els.cwd.textContent = context.cwd ? tr('工作目录：{cwd}', 'Working directory: {cwd}', { cwd: context.cwd }) : '';
     els.command.value = session.draft || '';
     updateOutput(session, false);
+    renderHistoryForSession(session);
     renderControlState(session);
     if (!preserveFocus) setDialogMessage('', 'idle');
     updateDialogControls();
@@ -1171,9 +1292,7 @@
     els.stop.textContent = settled ? tr('关闭终端', 'Close terminal') : tr('停止终端', 'Stop terminal');
     els.command.disabled = !hasSession || !session.lease || session.writeUnknown || session.state !== 'running' || busy || !!state.busy;
     els.send.disabled = !hasSession || !session.lease || session.writeUnknown || session.state !== 'running' || busy || !!state.busy || !els.command.value.trim();
-    els.commandNote.textContent = session && session.lease
-      ? tr('已接管输入：可在上方终端交互，下方输入框可选用于单条命令。', 'You control input: interact in the terminal above, or use the field below for a single command.')
-      : tr('先接管输入再使用终端。读取输出不会自动取得控制。', 'Take control before using the terminal. Reading output never takes control.');
+    els.commandNote.textContent = terminalCommandNote(session);
   }
 
   function updateDialogControls() {
@@ -1181,13 +1300,15 @@
     var context = state.activeContext;
     var session = context && context.sessions.find(function (item) { return item.id === context.selectedId; });
     if (session) updateTerminalInput(session);
-    if (session) updateTerminalInput(session);
     var launchers = state.status && state.status.launchers || [];
     var available = launchers.some(function (item) { return item && item.id === els.launcherSelect.value && item.available === true; });
     els.botSelect.disabled = !state.bots.length || !!state.busy;
     els.dialogClose.disabled = !!state.busy;
-    els.launcherSelect.disabled = !state.status || !state.status.enabled || !!state.busy || !context;
-    els.newTerminal.disabled = !context || !state.status || !state.status.enabled || !available || !!state.busy || (context.sessions.length >= 12);
+    els.launcherSelect.disabled = !state.status || !state.status.enabled || !!state.busy || !context || !!(context && context.settingsLoading);
+    els.newTerminal.disabled = !context || !state.status || !state.status.enabled || !available || !!state.busy ||
+      !!context.settingsLoading || !context.settingsLoaded || (context.sessions.length >= 12);
+    els.newTerminal.title = context && context.settingsLoading
+      ? tr('正在读取此 Bot 的终端默认设置。', 'Reading this Bot’s terminal defaults.') : '';
     els.takeControl.hidden = !session || !!session.lease || ['running', 'cleanup-error', 'disconnected'].indexOf(session.state) < 0;
     els.takeControl.disabled = !session || !!session.busy || !!state.busy;
     els.stop.hidden = !session;
@@ -1195,15 +1316,501 @@
     els.stop.textContent = session && session.state === 'exited' ? tr('关闭终端', 'Close terminal') : tr('停止终端', 'Stop terminal');
     els.command.disabled = !session || !session.lease || session.writeUnknown || session.state !== 'running' || !!session.busy || !!state.busy;
     els.send.disabled = !session || !session.lease || session.writeUnknown || session.state !== 'running' || !!session.busy || !!state.busy || !els.command.value.trim();
-    els.commandNote.textContent = session && session.lease
-      ? tr('已接管输入：可在上方终端交互，下方输入框可选用于单条命令。', 'You control input: interact in the terminal above, or use the field below for a single command.')
-      : tr('先接管输入再使用终端。读取输出不会自动取得控制。', 'Take control before using the terminal. Reading output never takes control.');
+    els.commandNote.textContent = terminalCommandNote(session);
     els.commandForm.hidden = !session;
     els.commandNote.hidden = !session;
+    updateHistoryActionControls(session);
     if (session) {
       els.terminalState.textContent = terminalStateLabel(session.state);
       els.terminalState.dataset.state = stateToken(session.state);
     }
+  }
+
+  function terminalCommandNote(session) {
+    if (!session) return '';
+    if (session.state === 'exited') {
+      return tr('Shell 已结束；可查看终端输出和命令历史，但不能再发送输入。', 'Shell has ended. You can inspect terminal output and command history, but cannot send input.');
+    }
+    if (session.writeUnknown) {
+      return tr('输入状态不确定，已暂停发送。请检查终端后重新接管；命令不会自动重发。', 'Input is paused because delivery is uncertain. Inspect the terminal and take control again; commands are never retried automatically.');
+    }
+    if (session.lease && session.state === 'running') {
+      return tr('已接管输入：可在上方终端交互，下方输入框可选用于单条命令。', 'You control input: interact in the terminal above, or use the field below for a single command.');
+    }
+    if (session.state !== 'running') {
+      return tr('终端当前状态为 {state}，暂不可发送输入。', 'Input is unavailable while the terminal is {state}.', { state: terminalStateLabel(session.state) });
+    }
+    return tr('先接管输入再使用终端。读取输出不会自动取得控制。', 'Take control before using the terminal. Reading output never takes control.');
+  }
+
+  function onHistoryToggle() {
+    if (!els.historyDetails || els.historyDetails.hidden) return;
+    state.historyExpanded = !!els.historyDetails.open;
+    stopHistoryPoll();
+    var session = currentSession();
+    if (!state.historyExpanded) {
+      if (session) invalidateHistoryRequest(session);
+      return;
+    }
+    if (session) loadCommandHistory(session);
+  }
+
+  function renderHistoryForSession(session) {
+    if (!els.historyDetails) return;
+    if (!session) {
+      stopHistoryPoll();
+      state.historyExpanded = false;
+      els.historyDetails.open = false;
+      els.historyDetails.hidden = true;
+      els.historyCount.textContent = '';
+      els.historyStatus.textContent = '';
+      els.historyList.replaceChildren();
+      els.historySearch.value = '';
+      els.historyFilter.value = 'all';
+      return;
+    }
+    els.historyDetails.hidden = false;
+    els.historyDetails.open = state.historyExpanded;
+    if (session.launcher !== 'shell') {
+      session.historyStatus = 'unsupported';
+      session.historyReason = tr('命令历史仅适用于 Shell 终端。', 'Command history is available for Shell terminals only.');
+      session.historyLoaded = true;
+      session.historyRecords = [];
+      session.historyTotal = 0;
+      session.historyTruncated = false;
+    }
+    renderCommandHistory(session);
+    updateHistoryActionControls(session);
+    if (state.historyExpanded && session.launcher === 'shell') {
+      if (!session.historyLoaded) loadCommandHistory(session);
+      else scheduleHistoryPoll(session);
+    }
+  }
+
+  function updateHistoryActionControls(session) {
+    if (!els.historyDetails) return;
+    els.historyDetails.hidden = !session;
+    if (!session) return;
+    var shell = session.launcher === 'shell';
+    var unsupported = session.historyStatus === 'unsupported';
+    els.historyRefresh.hidden = !shell || unsupported;
+    els.historyRefresh.disabled = !!session.historyLoading;
+    els.historySearch.hidden = !shell || unsupported;
+    els.historyFilter.hidden = !shell || unsupported;
+    if (!shell || unsupported) {
+      els.historyNote.textContent = session.historyReason || tr('命令历史仅适用于 Shell 终端。', 'Command history is available for Shell terminals only.');
+      els.historyNote.dataset.state = 'unsupported';
+    } else {
+      els.historyNote.textContent = tr(
+        '重跑会在此终端的当前目录提示符发送已完成的单行命令；需要接管输入、空闲提示符，且没有待提交的输入。',
+        'Run again submits a completed single-line command in this terminal’s current directory. Take control first; the prompt must be idle with no partially typed input.'
+      );
+      els.historyNote.dataset.state = 'idle';
+    }
+    Array.prototype.forEach.call(els.historyList.querySelectorAll('[data-history-action]'), function (action) {
+      var record = findHistoryRecord(session, action.dataset.commandId);
+      if (action.dataset.historyAction === 'copy') {
+        action.disabled = !record || !!record.commandTruncated;
+      } else if (action.dataset.historyAction === 'rerun') {
+        action.disabled = !canRerunHistoryRecord(session, record);
+      }
+    });
+  }
+
+  function onHistoryActionClick(event) {
+    var action = event.target.closest('[data-history-action]');
+    if (!action || action.disabled) return;
+    var session = currentSession();
+    var record = session && findHistoryRecord(session, action.dataset.commandId);
+    if (!session || !record || action.dataset.commandId !== record.id) return;
+    if (action.dataset.historyAction === 'copy') copyHistoryCommand(record);
+    else if (action.dataset.historyAction === 'rerun') rerunHistoryCommand(session, record);
+  }
+
+  function findHistoryRecord(session, id) {
+    if (!session || !Array.isArray(session.historyRecords)) return null;
+    return session.historyRecords.find(function (record) { return record && record.id === id; }) || null;
+  }
+
+  function canRerunHistoryRecord(session, record) {
+    return !!(session && record && session.launcher === 'shell' &&
+      session.historyStatus === 'ready' &&
+      ['succeeded', 'failed'].indexOf(record.status) >= 0 &&
+      typeof record.command === 'string' && record.command.trim() && !record.commandTruncated &&
+      !/[\x00-\x1f\x7f]/.test(record.command) &&
+      session.lease && !session.writeUnknown && session.state === 'running' && !session.busy && !state.busy &&
+      Number.isSafeInteger(session.nextSequence) && session.pendingInputChars === 0 &&
+      currentSession() === session && !String(els.command.value || '').trim());
+  }
+
+  function copyHistoryCommand(record) {
+    if (!record || record.commandTruncated || typeof record.command !== 'string') return;
+    var clipboard = root.navigator && root.navigator.clipboard;
+    var copied = clipboard && typeof clipboard.writeText === 'function'
+      ? Promise.resolve().then(function () { return clipboard.writeText(record.command); }).catch(function () { return copyWithExecCommand(record.command); })
+      : Promise.resolve().then(function () { return copyWithExecCommand(record.command); });
+    copied.then(function () {
+      setDialogMessage(tr('命令已复制。', 'Command copied.'), 'ok');
+    }).catch(function () {
+      setDialogMessage(tr('无法复制命令。请手动选择命令文本。', 'Could not copy the command. Select the command text manually.'), 'error');
+    });
+  }
+
+  function copyWithExecCommand(value) {
+    if (!document.execCommand) return Promise.reject(new Error('Clipboard unavailable'));
+    var active = document.activeElement;
+    var field = document.createElement('textarea');
+    field.value = value;
+    field.setAttribute('readonly', 'readonly');
+    field.className = 'superterminal-copy-buffer';
+    document.body.appendChild(field);
+    field.select();
+    var copied = false;
+    try { copied = document.execCommand('copy'); } catch (_) { copied = false; }
+    field.remove();
+    if (active && active.isConnected && typeof active.focus === 'function') active.focus();
+    return copied ? Promise.resolve() : Promise.reject(new Error('Clipboard copy failed'));
+  }
+
+  function rerunHistoryCommand(session, record) {
+    if (!canRerunHistoryRecord(session, record)) return;
+    session.busy = 'rerun';
+    updateDialogControls();
+    setDialogMessage(tr('正在当前终端重新运行命令…', 'Running the command again in this terminal…'), 'pending');
+    queueHistoryRerun(session, record.id).then(function (sent) {
+      if (sent && currentSession() === session) {
+        setDialogMessage(tr('命令已发送到当前终端。', 'Command sent to the current terminal.'), 'ok');
+      } else if (!session.writeUnknown && currentSession() === session) {
+        setDialogMessage(tr('终端状态已变化，未重新运行命令。', 'The terminal state changed; the command was not rerun.'), 'error');
+      }
+    }).then(function () {
+      if (session.busy === 'rerun') session.busy = '';
+      updateTerminalInput(session);
+      updateDialogControls();
+    });
+  }
+
+  function queueHistoryRerun(session, commandId) {
+    var lease = session.lease;
+    var terminalId = session.id;
+    var task = session.writeQueue.then(function () {
+      if (!queuedInputAllowed(session, terminalId, lease)) return false;
+      if (!Number.isSafeInteger(session.nextSequence)) {
+        lockInput(session, tr('输入顺序未知，命令未重跑。请重新接管后检查终端。', 'The input sequence is unknown, so the command was not rerun. Take control again and inspect the terminal.'));
+        return false;
+      }
+      var sequence = session.nextSequence;
+      return invoke(session.botId, 'rerun', {
+        terminalId: terminalId,
+        commandId: commandId,
+        lease: lease,
+        sequence: sequence
+      }).then(function (result) {
+        resultOrThrow(result, tr('无法重新运行命令。', 'Could not rerun the command.'));
+        if (!Number.isSafeInteger(result.nextSequence) || result.nextSequence <= sequence) {
+          throw new Error(tr('终端未返回有效的输入顺序。', 'The terminal returned an invalid input sequence.'));
+        }
+        if (session.lease !== lease || session.id !== terminalId) return false;
+        session.nextSequence = result.nextSequence;
+        return true;
+      }).catch(function (error) {
+        lockInput(session, error && error.message
+          ? error.message + ' ' + tr('请检查终端后重新接管；命令不会自动重发。', 'Inspect the terminal, then take control again; the command will not be retried.')
+          : undefined);
+        return false;
+      });
+    });
+    session.writeQueue = task.then(function () {});
+    return task;
+  }
+
+  function renderCommandHistory(session) {
+    if (!els.historyDetails || !els.historyList || !session) return;
+    var shell = session.launcher === 'shell';
+    var unavailable = !shell || session.historyStatus === 'unsupported';
+    els.historyRefresh.hidden = unavailable;
+    els.historyRefresh.disabled = !!session.historyLoading;
+    els.historySearch.hidden = unavailable;
+    els.historyFilter.hidden = unavailable;
+    if (unavailable) {
+      els.historyNote.textContent = session.historyReason || tr('命令历史仅适用于 Shell 终端。', 'Command history is available for Shell terminals only.');
+      els.historyStatus.textContent = session.historyReason || tr('此启动器不提供命令历史。', 'Command history is unavailable for this launcher.');
+      els.historyStatus.dataset.state = 'unsupported';
+      els.historyCount.textContent = tr('不可用', 'Unavailable');
+      els.historyList.replaceChildren();
+      return;
+    }
+    els.historyNote.textContent = tr(
+      '重跑会在此终端的当前目录提示符发送已完成的单行命令；需要接管输入、空闲提示符，且没有待提交的输入。',
+      'Run again submits a completed single-line command in this terminal’s current directory. Take control first; the prompt must be idle with no partially typed input.'
+    );
+    els.historyNote.dataset.state = 'idle';
+    if (session.historyStatus === 'loading' && !session.historyLoaded) {
+      els.historyStatus.textContent = tr('正在读取最近的命令…', 'Loading recent commands…');
+      els.historyStatus.dataset.state = 'loading';
+      els.historyCount.textContent = tr('读取中', 'Loading');
+      return;
+    }
+    if (session.historyStatus === 'starting' && !session.historyLoaded) {
+      els.historyStatus.textContent = session.historyReason || tr('正在等待 Shell 开始记录命令。', 'Waiting for the Shell to start recording commands.');
+      els.historyStatus.dataset.state = 'loading';
+      els.historyCount.textContent = tr('启动中', 'Starting');
+      els.historyList.replaceChildren();
+      return;
+    }
+    if (session.historyStatus === 'idle') {
+      els.historyStatus.textContent = tr('展开此区域以读取最近的命令。', 'Expand this section to load recent commands.');
+      els.historyStatus.dataset.state = 'idle';
+      els.historyCount.textContent = '';
+      els.historyList.replaceChildren();
+      return;
+    }
+
+    var records = Array.isArray(session.historyRecords) ? session.historyRecords : [];
+    var query = String(els.historySearch.value || '').trim().toLocaleLowerCase();
+    var filter = els.historyFilter.value || 'all';
+    var shown = records.filter(function (record) {
+      if (filter !== 'all' && record.status !== filter) return false;
+      if (!query) return true;
+      return (String(record.command || '') + '\n' + String(record.output || '')).toLocaleLowerCase().indexOf(query) >= 0;
+    });
+    var listScrollTop = els.historyList.scrollTop;
+    var expandedOutput = Object.create(null);
+    Array.prototype.forEach.call(els.historyList.querySelectorAll('li[data-command-id]'), function (item) {
+      var outputDetails = item.querySelector('.superterminal-history-output-details');
+      if (outputDetails && outputDetails.open) expandedOutput[item.dataset.commandId] = true;
+    });
+    var total = Number.isSafeInteger(session.historyTotal) && session.historyTotal >= 0 ? session.historyTotal : records.length;
+    els.historyCount.textContent = total > records.length
+      ? tr('{count} / 共 {total} 条', '{count} of {total}', { count: records.length, total: total })
+      : tr('保留 {count} 条', '{count} retained', { count: records.length });
+    var statusText = '';
+    var statusState = 'ready';
+    if (session.historyStatus === 'loading') {
+      statusText = tr('正在刷新；保留上次读取的记录。', 'Refreshing; keeping the last loaded records.');
+      statusState = 'loading';
+    } else if (session.historyStatus === 'starting') {
+      statusText = session.historyReason || tr('正在等待 Shell 开始记录命令。', 'Waiting for the Shell to start recording commands.');
+      statusState = 'loading';
+    } else if (session.historyStatus === 'error') {
+      statusText = tr('{reason} 已保留上次读取的记录。', '{reason} The last loaded records are preserved.', {
+        reason: session.historyReason || tr('无法刷新命令历史。', 'Could not refresh command history.')
+      });
+      statusState = 'error';
+    } else if (session.historyStatus === 'unavailable') {
+      statusText = session.historyReason || tr('此 Shell 未提供命令记录；终端仍可正常使用。', 'Command recording is unavailable in this Shell; terminal access remains available.');
+      statusState = 'unsupported';
+    } else if (session.historyStatus === 'ended') {
+      statusText = tr('Shell 已结束；以下为保留的命令记录。', 'The Shell has ended; retained command records are shown below.');
+      statusState = 'idle';
+    } else if (!records.length) {
+      statusText = tr('尚无命令记录。通过下方输入框或终端提示符发送的命令会显示在这里。', 'No command records yet. Commands sent from the field or shell prompt will appear here.');
+    } else if (!shown.length) {
+      statusText = tr('没有匹配的命令。', 'No matching commands.');
+    } else if (shown.length !== records.length) {
+      statusText = tr('显示 {shown} / {total} 条保留记录。', 'Showing {shown} of {total} retained records.', { shown: shown.length, total: records.length });
+    } else if (session.historyTruncated || total > records.length) {
+      statusText = tr('仅显示最近 {count} 条；搜索只筛选这些保留记录。', 'Showing the latest {count}; search filters only these retained records.', { count: records.length });
+    } else {
+      statusText = tr('共 {count} 条命令记录。', '{count} command records.', { count: records.length });
+    }
+    els.historyStatus.textContent = statusText;
+    els.historyStatus.dataset.state = statusState;
+    els.historyList.replaceChildren();
+    if (!shown.length && records.length) {
+      els.historyList.appendChild(node('li', 'superterminal-history-empty', tr('没有匹配的命令。', 'No matching commands.')));
+    } else {
+      shown.forEach(function (record) { els.historyList.appendChild(renderHistoryRecord(session, record)); });
+    }
+    Array.prototype.forEach.call(els.historyList.querySelectorAll('li[data-command-id]'), function (item) {
+      var outputDetails = item.querySelector('.superterminal-history-output-details');
+      if (outputDetails && expandedOutput[item.dataset.commandId]) outputDetails.open = true;
+    });
+    els.historyList.scrollTop = listScrollTop;
+    updateHistoryActionControls(session);
+  }
+
+  function renderHistoryRecord(session, record) {
+    var item = node('li', 'superterminal-history-item');
+    item.dataset.commandId = record.id;
+    var top = node('div', 'superterminal-history-record-top');
+    var state = node('span', 'superterminal-history-record-state', historyStateLabel(record.status));
+    state.dataset.state = stateToken(record.status);
+    var details = [];
+    var started = formatHistoryTimestamp(record.startedAt);
+    if (started) details.push(started);
+    if (Number.isFinite(record.durationMs) && record.durationMs >= 0) details.push(formatDuration(record.durationMs));
+    if (Number.isInteger(record.exitCode)) details.push(tr('退出码 {code}', 'Exit {code}', { code: record.exitCode }));
+    var meta = node('span', 'superterminal-history-record-meta', details.join(' · '));
+    var actions = node('div', 'superterminal-history-actions');
+    var copy = button('', tr('复制', 'Copy'), 'history-copy');
+    copy.dataset.historyAction = 'copy';
+    copy.dataset.commandId = record.id;
+    copy.setAttribute('aria-label', tr('复制命令', 'Copy command'));
+    copy.title = record.commandTruncated
+      ? tr('命令已截断，无法复制完整内容。', 'The command is truncated and cannot be copied in full.')
+      : tr('复制完整命令', 'Copy full command');
+    var rerun = button('', tr('重跑', 'Run again'), 'history-rerun');
+    rerun.dataset.historyAction = 'rerun';
+    rerun.dataset.commandId = record.id;
+    rerun.setAttribute('aria-label', tr('在当前终端重跑单行命令', 'Rerun the single-line command in this terminal'));
+    rerun.title = tr('在当前目录的空闲 Shell 提示符运行单行命令。', 'Run the single-line command at an idle Shell prompt in the current directory.');
+    append(actions, copy, rerun);
+    append(top, state, meta, actions);
+    var command = node('code', 'superterminal-history-command', String(record.command || ''));
+    var commandBlock = node('div', 'superterminal-history-command-block');
+    commandBlock.appendChild(command);
+    if (record.commandTruncated) commandBlock.appendChild(node('span', 'superterminal-history-truncated', tr('命令已截断；不能复制或重跑。', 'Command truncated; copy and rerun are unavailable.')));
+    item.appendChild(top);
+    item.appendChild(commandBlock);
+    var output = typeof record.output === 'string' ? record.output : '';
+    if (output) {
+      var retainedOutput = cleanHistoryOutput(output);
+      var preview = retainedOutput.trim();
+      if (preview.length > 120) preview = preview.slice(0, 120).replace(/\s+$/, '') + '…';
+      var outputDetails = node('details', 'superterminal-history-output-details');
+      var outputSummary = node('summary', '');
+      var outputLabel = node('span', '', tr('输出', 'Output'));
+      var outputSnippet = node('span', 'superterminal-history-output-snippet', preview || tr('无可显示文本', 'No printable text'));
+      append(outputSummary, outputLabel, outputSnippet);
+      if (record.outputTruncated) {
+        outputSummary.appendChild(node('span', 'superterminal-history-output-truncated', tr('已截断', 'Truncated')));
+      }
+      outputDetails.appendChild(outputSummary);
+      outputDetails.appendChild(node('pre', 'superterminal-history-output-full', retainedOutput));
+      item.appendChild(outputDetails);
+    }
+    return item;
+  }
+
+  function cleanHistoryOutput(value) {
+    return String(value || '')
+      .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
+      .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '�');
+  }
+
+  function historyStateLabel(value) {
+    var labels = {
+      succeeded: tr('已完成', 'Succeeded'),
+      failed: tr('失败', 'Failed'),
+      running: tr('运行中', 'Running'),
+      interrupted: tr('已中断', 'Interrupted')
+    };
+    return labels[value] || String(value || tr('未知', 'Unknown'));
+  }
+
+  function formatHistoryTimestamp(value) {
+    if (value === undefined || value === null || value === '') return '';
+    var date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return '';
+    try { return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(date); }
+    catch (_) { return date.toLocaleTimeString(); }
+  }
+
+  function formatDuration(value) {
+    if (value < 1000) return tr('<1s', '<1s');
+    var seconds = value / 1000;
+    var displayed = seconds < 10 ? seconds.toFixed(1) : Math.round(seconds);
+    return tr('{seconds}s', '{seconds}s', { seconds: displayed });
+  }
+
+  function loadCommandHistory(session) {
+    if (!session || session.launcher !== 'shell' || !state.historyExpanded || !els.historyDetails.open ||
+        !isTerminalVisible() || currentSession() !== session || !state.activeContext) return Promise.resolve(false);
+    if (session.historyLoading) return Promise.resolve(false);
+    var context = state.activeContext;
+    var botRequest = state.botRequest;
+    var request = ++session.historyRequest;
+    session.historyLoading = true;
+    session.historyStatus = 'loading';
+    session.historyReason = '';
+    renderCommandHistory(session);
+    return invoke(session.botId, 'commands', { terminalId: session.id, lastN: 50 }).then(function (result) {
+      resultOrThrow(result, tr('无法读取命令历史。', 'Could not load command history.'));
+      if (!historyRequestCurrent(request, botRequest, context, session)) return false;
+      if (!result || result.terminalId !== session.id) {
+        throw new Error(tr('命令历史与当前终端不匹配。', 'The command history does not match the selected terminal.'));
+      }
+      var status = result.status || 'ready';
+      if (status === 'unsupported') {
+        session.historyStatus = 'unsupported';
+        session.historyReason = String(result.reason || tr('此 Shell 环境未提供命令历史。', 'Command history is unavailable for this Shell environment.'));
+        session.historyRecords = [];
+        session.historyTotal = 0;
+        session.historyTruncated = false;
+        session.historyLoaded = true;
+        return false;
+      }
+      if (!Array.isArray(result.records)) throw new Error(tr('命令历史返回格式无效。', 'The command history response is invalid.'));
+      session.historyRecords = result.records.filter(function (record) {
+        return record && typeof record.id === 'string' && typeof record.command === 'string';
+      });
+      session.historyTotal = Number.isSafeInteger(result.total) && result.total >= 0 ? result.total : session.historyRecords.length;
+      session.historyTruncated = result.truncated === true;
+      session.historyReason = String(result.reason || '');
+      if (['ready', 'starting', 'unavailable', 'ended'].indexOf(status) < 0) {
+        throw new Error(String(result.reason || tr('命令历史暂不可用。', 'Command history is temporarily unavailable.')));
+      }
+      session.historyStatus = status;
+      if (status !== 'starting') session.historyLoaded = true;
+      return status === 'ready' || status === 'ended';
+    }).catch(function (error) {
+      if (!historyRequestCurrent(request, botRequest, context, session)) return false;
+      session.historyStatus = 'error';
+      session.historyReason = error && error.message ? error.message : tr('无法读取命令历史。', 'Could not load command history.');
+      return false;
+    }).then(function (loaded) {
+      if (session.historyRequest !== request) return loaded;
+      session.historyLoading = false;
+      if (historyRequestCurrent(request, botRequest, context, session)) {
+        renderCommandHistory(session);
+        updateHistoryActionControls(session);
+        if (session.historyStatus === 'ready' || session.historyStatus === 'starting') scheduleHistoryPoll(session);
+      }
+      return loaded;
+    });
+  }
+
+  function historyRequestCurrent(request, botRequest, context, session) {
+    return isTerminalVisible() && state.historyExpanded && els.historyDetails.open &&
+      session.historyRequest === request && botRequest === state.botRequest &&
+      state.activeContext === context && context.selectedId === session.id && currentSession() === session &&
+      context.sessions.indexOf(session) >= 0;
+  }
+
+  function scheduleHistoryPoll(session) {
+    stopHistoryPoll();
+    if (!session || ['ready', 'starting'].indexOf(session.historyStatus) < 0 || !state.historyExpanded || !els.historyDetails.open ||
+        !isTerminalVisible() || currentSession() !== session) return;
+    state.historyTimer = root.setTimeout(function () {
+      state.historyTimer = 0;
+      if (!els.historyDetails.open || !state.historyExpanded || currentSession() !== session) return;
+      if (els.historySearch === document.activeElement || els.historyFilter === document.activeElement ||
+          els.historyList.contains(document.activeElement)) {
+        scheduleHistoryPoll(session);
+        return;
+      }
+      loadCommandHistory(session);
+    }, 2500);
+  }
+
+  function stopHistoryPoll() {
+    if (state.historyTimer) root.clearTimeout(state.historyTimer);
+    state.historyTimer = 0;
+  }
+
+  function invalidateHistoryRequest(session) {
+    if (!session) return;
+    session.historyRequest++;
+    session.historyLoading = false;
+    if (session.historyStatus === 'loading') session.historyStatus = session.historyLoaded ? 'ready' : 'idle';
+  }
+
+  function invalidateAllHistoryRequests() {
+    Object.keys(state.contexts).forEach(function (botId) {
+      state.contexts[botId].sessions.forEach(invalidateHistoryRequest);
+    });
   }
 
   function setDialogMessage(value, tone) {
@@ -1215,6 +1822,10 @@
     state.dialogRequest++;
     state.botRequest++;
     state.pollRequest++;
+    state.historyExpanded = false;
+    if (els.historyDetails) els.historyDetails.open = false;
+    stopHistoryPoll();
+    invalidateAllHistoryRequests();
     stopPoll();
     Object.keys(state.contexts).forEach(function (botId) {
       state.contexts[botId].sessions.forEach(updateTerminalInput);

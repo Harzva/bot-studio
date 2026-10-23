@@ -1,20 +1,22 @@
 {
   "repository": "https://github.com/Harzva/dsh-superterminal",
   "commit": "1a313755ed1cd8e8c0d678b3e6ff939ee2e3d1d3",
-  "version": "0.1.0-alpha.17",
+  "version": "0.1.0-alpha.18",
   "files": {
-    "shell-integration.mjs": "26b45cb603e94e254e374643f4794c73b13c972c64ef10bc330c7ba8c956122a",
+    "shell-integration.mjs": "eba9a4a9600c88ce92a110f981d2d1f63f49f684c62ee104fa910accff97b4a7",
     "cli-state.mjs": "0e27ad6f1948917538132c64738c4180e0966032587caf5841a897b3f5945a8f",
     "terminals.mjs": "e44d79a7a8dfc4a5c517bff04329744cbf5deacd5f6a993a937c40f3802ae6af",
-    "command-journal.mjs": "690805d252e30710387bfcddff22bc36a96e5ed68ddfb0a0ff3dbc5fab7f4529",
+    "command-journal.mjs": "f719bfa191a383a8492839d841b8ee9efaf3f93ee410891fa1db62cb9e5afa65",
     "pty-compat.mjs": "3675596d758d591b0aa70286c5c70e969bedd221a906a6a2fbecf95abf8e7e2c",
     "bash-preexec.mjs": "ea4d9d77c1490be717375a14f324419e512623c173120425621f785828013f62",
-    "remote.mjs": "393238550023bbdda9d4a179206e4f8065310eae6ba9ba70f9a7097dda83428b"
+    "remote.mjs": "9df9a6c765ab52167f0cec69ee21340ba8cbb0ecd303ad2413ddf2610715ae37"
   },
   "localImportCommit": "5e5366ae82959820899d5aa52980329096bb58e9",
   "adapterFiles": {
-    "scoped-core.mjs": "2b21c62f1ee46445a96b9759a0acc37d1ce112280dd83b00abf5b5a4abdf6729",
-    "package.json": "4435ce3e96db4374bb19891607bd604bb2baa76c114b101618586ebfb92b08cf",
+    "scoped-core.mjs": "da991fb33b1626847fea49b91e921909479320ca1bc8b577f2e30462f5c0d17a",
+    "package.json": "2657d9dc940d0a0a819f6a57c2755d1af63082fa9de32d682fb4029626eea9a3",
     "LICENSE": "deda20c08ab7d915fe11dbb958bdbe1f3a64951926be84b49990f5e92c99c95e"
-  }
+  },
+  "baseVersion": "0.1.0-alpha.17",
+  "localChanges": "Command query/replay, prompt input fences and per-BOT settings. No Warp implementation code copied."
 }

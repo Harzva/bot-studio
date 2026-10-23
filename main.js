@@ -3111,7 +3111,7 @@ function registerIpc() {
   handle('superterminal:invoke', async (_event, input) => {
     try {
       if (!input || Object.keys(input).some(key => !['botId', 'operation', 'args'].includes(key)) ||
-          !['list', 'open', 'read', 'claim', 'write', 'resize', 'close'].includes(input.operation)) {
+          !['list', 'open', 'read', 'claim', 'write', 'resize', 'close', 'commands', 'rerun', 'settings', 'settingsUpdate'].includes(input.operation)) {
         throw Object.assign(new Error('终端请求无效。'), { code: 'TERMINAL_INVALID' });
       }
       const scope = superterminalScope(input.botId);
