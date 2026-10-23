@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const {installLocalDshBundle} = require('../src/local-dsh-bundle');
-const realSource=require('node:path').join(require('node:os').tmpdir(), 'openbot-public-acceptance', "experiments/dsh-magpie-ecosystem/dsh-x-magpie-0.7.2.tgz");
+const realSource=path.join(__dirname,'../vendor/dsh-magpie-openbot/vendor/dsh-x-magpie-0.7.2.tgz');
 function setup(t) { const root=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'dsh-admission-')); t.after(()=>{function unlock(dir){fs.chmodSync(dir,0o700);for(const n of fs.readdirSync(dir)){const p=path.join(dir,n);if(fs.lstatSync(p).isDirectory())unlock(p);}}unlock(root);fs.rmSync(root,{recursive:true,force:true});}); return root; }
 function archive(name,type='0',content='') {
  const h=Buffer.alloc(512); h.write(name); h.write('0000644\0',100); h.write('0000000\0',108); h.write('0000000\0',116); h.write(Buffer.byteLength(content).toString(8).padStart(11,'0')+'\0',124); h.fill(32,148,156); h.write(type,156); h.write('ustar\0',257); let sum=0; for(const b of h) sum+=b; h.write(sum.toString(8).padStart(6,'0')+'\0 ',148); return zlib.gzipSync(Buffer.concat([h,Buffer.from(content),Buffer.alloc((512-Buffer.byteLength(content)%512)%512),Buffer.alloc(1024)]));

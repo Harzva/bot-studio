@@ -67,7 +67,7 @@ function portableTest(name, text, changes) {
       (_, quote, relative) => `require('node:path').join(require('node:os').tmpdir(), 'openbot-public-acceptance', ${JSON.stringify(relative)})`);
     if (name === 'test/project-collaboration-ui.e2e.js') next = next.replace(/require\(['"]\/Users\/[^'"\n]+\/node_modules\/playwright-core['"]\)/g, "require('playwright-core')");
     if (name === 'test/local-dsh-bundle.test.js') next = next.replace(/const realSource='[^'\n]+';/,
-      "const realSource=path.join(__dirname,'../vendor/dsh-x-magpie-0.7.2.tgz');");
+      "const realSource=path.join(__dirname,'../vendor/dsh-magpie-openbot/vendor/dsh-x-magpie-0.7.2.tgz');");
     if (name === 'test/probe-cfg.js') next = next.replace(/const root = path.resolve\('\/Users\/[^'\n]+'\);/,
       "const root = path.resolve(__dirname, '..');");
     next = next.replace(/process\.env\.AWESOME_REPO \|\| '\/Users\/[^'\n]+\/awesome-bot'/g,
