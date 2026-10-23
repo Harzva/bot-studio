@@ -12,10 +12,11 @@ const { _electron } = require('playwright-core');
 const { more } = require('./ui-helpers');
 const { seed, write, until, sleep, gracefulClose } = require('./org-chart-fixtures');
 const { fingerprint } = require('../src/build-fingerprint');
+const officePage = require('./office-page-harness');
 
 const root = path.resolve(__dirname, '..');
 const sourceStart = fingerprint(root);
-const harnessFiles = ['test/bot-dashboard.e2e.js', 'test/org-chart-fixtures.js', 'test/ui-helpers.js'];
+const harnessFiles = ['test/bot-dashboard.e2e.js', 'test/org-chart-fixtures.js', 'test/ui-helpers.js', 'test/office-page-harness.js'];
 const harnessHashes = () => Object.fromEntries(harnessFiles.map(file => [file,
   crypto.createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex')]));
 const harnessStart = harnessHashes();
@@ -28,6 +29,7 @@ if (selectedApp && fs.existsSync('/Users/mac/Applications/OpenBot.app') &&
   throw new Error('Candidate path resolves to the canonical App');
 }
 const output = path.resolve(process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-dashboard-evidence-')));
+const officeIdentity = officePage.admit(selectedApp,output,root,process.env.OPENBOT_E2E_APP);
 const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-dashboard-owned-'));
 const home = path.join(owned, 'data'), userHome = path.join(owned, 'user');
 const checks = [], screenshots = [], layouts = [], identities = [], teardown = [], errors = [], requests = [], snapshots = [], delayedResponses = [];
@@ -113,10 +115,12 @@ async function settleSpace(selection, runId) {
   }, 'space run ' + runId);
 }
 async function launch(label) {
-  const env = { ...process.env };
+  officePage.admit(selectedApp,output,root,process.env.OPENBOT_E2E_APP);
+  let env = { ...process.env };
   for (const key of Object.keys(env)) if (/^(?:OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) ||
       ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME'].includes(key)) delete env[key];
   Object.assign(env, { HOME: userHome, OPENBOT_USERDATA: home, PATH: '/usr/bin:/bin' });
+  if(officePage.isOffice(selectedApp))env=officePage.environment({owned,home,userHome});
   const executable = selectedApp && path.join(selectedApp, 'Contents/MacOS/OpenBot');
   app = await _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 35000 });
   page = await app.firstWindow(); page.setDefaultTimeout(12000); page.on('pageerror', error => errors.push(error.message));
@@ -136,7 +140,7 @@ async function launch(label) {
 async function close() {
   if (!app) return;
   const closing = app; app = null; page = null;
-  try { teardown.push(await gracefulClose(closing, output)); }
+  try { teardown.push(officePage.isOffice(selectedApp)?await officePage.close(closing,output,home):await gracefulClose(closing, output)); }
   catch (error) { teardown.push(error.quitProof || { graceful: false, error: error.message }); throw error; }
 }
 
@@ -422,6 +426,7 @@ async function releaseDashboardResponse() {
     let ownedProfileRemoved = false;
     if (!failure && teardown.length && teardown.every(item => item.graceful && item.exitCode === 0 && item.signalCode === null)) {
       try {
+        if(officePage.isOffice(selectedApp))officePage.assertArchives(teardown,home);
         assert(owned.startsWith(path.join(os.tmpdir(), 'openbot-dashboard-owned-')));
         assert(fs.lstatSync(owned).isDirectory() && !fs.lstatSync(owned).isSymbolicLink());
         for (const ended of teardown) { assert(Number.isInteger(ended.pid) && ended.pid > 0); let gone = false; try { process.kill(ended.pid, 0); } catch (error) { if (error.code === 'ESRCH') gone = true; else throw error; } assert(gone, 'owned App must exit before cleanup'); }
@@ -432,7 +437,7 @@ async function releaseDashboardResponse() {
       sourceFrozen: fingerprint(root).sourceSha256 === sourceStart.sourceSha256, harnessFilesSha256: harnessStart,
       harnessFrozen: JSON.stringify(harnessHashes()) === JSON.stringify(harnessStart), syntheticFixture: true, home,
       checks, screenshots, layouts, identities, teardown, rendererErrors: errors, modelRequestCount: requests.length, requests,
-      snapshots, delayedResponses, ownedProfileRemoved, error: failure?.stack || null, installed: false, packaged: Boolean(selectedApp), candidateApp: selectedApp || null });
+      snapshots, delayedResponses, ownedProfileRemoved, error: failure?.stack || null, installed: false, packaged: Boolean(selectedApp), candidateApp: selectedApp || null, candidateIdentity: officeIdentity || null });
     console.log('Evidence: ' + output); if (failure) process.exitCode = 1;
   }
 })();

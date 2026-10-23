@@ -9,15 +9,17 @@ const { _electron } = require('playwright-core');
 const { more } = require('./ui-helpers');
 const { fingerprint } = require('../src/build-fingerprint');
 const { seed, write, until, sleep, gracefulClose } = require('./org-chart-fixtures');
+const officePage = require('./office-page-harness');
 
 const root = path.resolve(__dirname, '..'), sourceStart = fingerprint(root);
-const harnessFiles = ['test/org-chart.e2e.js', 'test/org-chart-fixtures.js'];
+const harnessFiles = ['test/org-chart.e2e.js', 'test/org-chart-fixtures.js', 'test/office-page-harness.js'];
 const harnessHashes = () => Object.fromEntries(harnessFiles.map(file => [file, crypto.createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex')]));
 const harnessStart = harnessHashes();
 const selectedApp = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
 if (selectedApp && (!selectedApp.endsWith('.app') || selectedApp === '/Users/mac/Applications/OpenBot.app')) throw new Error('Use a distinct owned candidate App, never canonical/default data');
 if (selectedApp && fs.existsSync('/Users/mac/Applications/OpenBot.app') && fs.realpathSync(selectedApp) === fs.realpathSync('/Users/mac/Applications/OpenBot.app')) throw new Error('Candidate path resolves to the canonical App');
 const output = path.resolve(process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-org-chart-evidence-')));
+const officeIdentity = officePage.admit(selectedApp,output,root,process.env.OPENBOT_E2E_APP);
 const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-org-chart-owned-'));
 const home = path.join(owned, 'data'), userHome = path.join(owned, 'user');
 const checks = [], screenshots = [], identities = [], teardown = [], errors = [], requests = [];
@@ -39,9 +41,11 @@ async function invoke(method, value) {
 }
 async function capture(name) { await sleep(160); await page.screenshot({ path: path.join(output, name + '.png') }); screenshots.push(name + '.png'); }
 async function launch(label) {
-  const env = { ...process.env };
+  officePage.admit(selectedApp,output,root,process.env.OPENBOT_E2E_APP);
+  let env = { ...process.env };
   for (const key of Object.keys(env)) if (/^(?:OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) || ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME'].includes(key)) delete env[key];
   Object.assign(env, { HOME: userHome, OPENBOT_USERDATA: home, PATH: '/usr/bin:/bin' });
+  if(officePage.isOffice(selectedApp))env=officePage.environment({owned,home,userHome});
   const executable = selectedApp && path.join(selectedApp, 'Contents/MacOS/OpenBot');
   app = await _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 35000 });
   page = await app.firstWindow(); page.setDefaultTimeout(12000); page.on('pageerror', error => errors.push(error.message));
@@ -61,7 +65,7 @@ async function launch(label) {
 async function close() {
   if (!app) return;
   const closing = app; app = null; page = null;
-  try { teardown.push(await gracefulClose(closing, output)); }
+  try { teardown.push(officePage.isOffice(selectedApp)?await officePage.close(closing,output,home):await gracefulClose(closing, output)); }
   catch (error) { teardown.push(error.quitProof || { graceful: false, error: error.message }); throw error; }
 }
 async function openGraph() {
@@ -193,6 +197,7 @@ async function chooseGraph() { await page.locator(UI.chartMode).click(); await p
     let ownedProfileRemoved = false;
     if (!failure && teardown.length && teardown.every(item => item.graceful && item.exitCode === 0 && item.signalCode === null)) {
       try {
+        if(officePage.isOffice(selectedApp))officePage.assertArchives(teardown,home);
         assert(owned.startsWith(path.join(os.tmpdir(), 'openbot-org-chart-owned-')));
         assert(fs.lstatSync(owned).isDirectory() && !fs.lstatSync(owned).isSymbolicLink());
         fs.rmSync(owned, { recursive: true, force: false }); ownedProfileRemoved = true;
@@ -200,7 +205,7 @@ async function chooseGraph() { await page.locator(UI.chartMode).click(); await p
     }
     write(path.join(output, 'verification.json'), { ok: !failure, sourceRoot: root, sourceSha256: sourceStart.sourceSha256, sourceFrozen: fingerprint(root).sourceSha256 === sourceStart.sourceSha256,
       harnessFilesSha256: harnessStart, harnessFrozen: JSON.stringify(harnessHashes()) === JSON.stringify(harnessStart), syntheticFixture: true, home, checks, screenshots, identities, teardown, rendererErrors: errors, modelRequestCount: requests.length, requests,
-      ownedProfileRemoved, error: failure?.stack || null, installed: false, packaged: Boolean(selectedApp), candidateApp: selectedApp || null });
+      ownedProfileRemoved, error: failure?.stack || null, installed: false, packaged: Boolean(selectedApp), candidateApp: selectedApp || null, candidateIdentity: officeIdentity || null });
     console.log('Evidence: ' + output); if (failure) process.exitCode = 1;
   }
 })();
