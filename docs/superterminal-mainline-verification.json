@@ -1,0 +1,324 @@
+{
+  "schema": "openbot.superterminal-mainline-verification/1",
+  "ok": true,
+  "recordedAt": "2026-10-23T10:43:42.803313+00:00",
+  "status": "installed-and-verified",
+  "taskOwner": {
+    "owner": "SUPERTERMINAL-MAINLINE-INSTALL-20261023",
+    "nonce": "a42fb9fb-1ce8-4a6d-a5d8-adfc84326ad5"
+  },
+  "canonicalApp": "/Users/mac/Applications/OpenBot.app",
+  "version": "0.14.1",
+  "sourceMergedToMainline": true,
+  "canonicalInstalled": true,
+  "source": {
+    "baseCommit": "47200fa22968a4c55bbd7d15b520e0e86ba3ff25",
+    "terminalInputCommit": "2d3270412557bdecb51fcd5072e38946b1327297",
+    "mergeCommit": "16f8997c81712b8bfb19c8fa70ad1e0d11895340",
+    "buildCommit": "c99b59ba7960e3b57a9c8c533c48a114f3dc9b67",
+    "sourceSha256": "75054d2067615105d4d5b220bc19da42489fe70959b6ee6941ec91d46c55b63c",
+    "runtimeFileCount": 900,
+    "laterChanges": "Documentation only; final equality and delivery HEAD recorded in external completion receipt."
+  },
+  "package": {
+    "asarSha256": "8fcd1bd6633db4c58bc22ee8b573d17e3ce0c12e293660ad71fba353e9eadda3",
+    "uiBaseline": {
+      "ok": true,
+      "schema": 2,
+      "id": "openbot-native-ui-20261023-superterminal-company-reviewed",
+      "uiSourceCommit": "16f8997c81712b8bfb19c8fa70ad1e0d11895340",
+      "kernelSourceCommit": "47200fa22968a4c55bbd7d15b520e0e86ba3ff25",
+      "installedSourceSha256": "db020ad9cb347144895d1a9d3f0a0529d61ff26a444d6d9ca260b8d4c10e1ef1",
+      "protectedFiles": 348,
+      "inlineStyleBlocks": 1,
+      "externalResourceTags": 114,
+      "protectedSha256": "b732d615cbf1f3aec0a3fa0507c8f36873ff7337be31d2a6e5525515a164a3e6"
+    },
+    "completeManifest": {
+      "sha256": "ae2a2200d0617d79d81ca5d421ebef623067ba58a164f02eb46cf9c6a4c11c14",
+      "entries": 77293,
+      "files": 70525,
+      "symlinks": 14,
+      "bytes": 1319059454
+    },
+    "dmg": "/Volumes/酷狼/构建产物/OpenBot/releases/0.14.1/openbot-superterminal-build-xvyhbgum/OpenBot-0.14.1-arm64.dmg",
+    "dmgSha256": "ad036f1c7b4d3715a966c52b4e15710c22ddcd21fcf645effa2f2afeda5024c6",
+    "platform": "macOS arm64",
+    "signing": "ad-hoc; not notarized",
+    "publicReleasePerformed": false
+  },
+  "validation": {
+    "fullNpmTestPassed": true,
+    "fullNpmTestSourceSha256": "ebe065908ef10da02b333074d59f75d407345f366c4d3e54924fe62eb679c071",
+    "onlyRuntimeDeltaAfterFullNpmTest": [
+      "renderer/ui-baseline.json"
+    ],
+    "uiBaselineTests": 268,
+    "sourceChecks": {
+      "superterminal": 30,
+      "nativeUI": 36,
+      "company": 16
+    },
+    "actualPackagedChecks": {
+      "superterminal": 30,
+      "nativeUI": 36,
+      "company": 16
+    },
+    "packageScreenshotsReviewed": 40,
+    "formalScreenshotsReviewed": 5,
+    "realPTYAndXtermExercised": true,
+    "realProviderAuthenticationTested": false,
+    "fullAppAllStateCoverage": false,
+    "formalVisualDecision": "No new blocking finding in the bounded installed-state captures; existing P2 findings remain on record.",
+    "carriedForwardFindings": [
+      {
+        "id": "V-P2-01",
+        "summary": "Harvis Space empty-browser title/helper contrast on the near-black preview pane.",
+        "status": "Previously recorded; not retested or resolved by this review."
+      },
+      {
+        "id": "V-P2-02",
+        "summary": "Dim Codex ANSI startup supporting text and selected cue; attribution to OpenBot is uncertain.",
+        "status": "Previously recorded; not retested or resolved by this review."
+      }
+    ]
+  },
+  "lifecycle": {
+    "initialLaunchPid": 71368,
+    "restartPid": 73581,
+    "finalOrdinaryPid": 81128,
+    "finalParentPid": 1,
+    "userData": "/Users/mac/Library/Application Support/openbot",
+    "normalRestartAndQuietQuits": true,
+    "recoveryArchivesComplete": true,
+    "forceExitPerformed": false,
+    "oldExitIncident": "Normal quit initially timed out; old process later exited and archived before the authorized force exception was used. Exact cause remains unknown."
+  },
+  "data": {
+    "backupDirectory": "/Users/mac/Library/Application Support/OpenBot Backups/20261023101859565-superterminal-916d7e67",
+    "previousAppBackup": "/Users/mac/Library/Application Support/OpenBot Backups/20261023101859565-superterminal-916d7e67/OpenBot-0.14.0-previous.backup-bundle",
+    "originalRollbackBundle": "/Users/mac/Library/Application Support/OpenBot Backups/20261023101859565-superterminal-916d7e67/OpenBot-original.rollback-bundle",
+    "homes": [
+      {
+        "home": "/Users/mac/Library/Application Support/openbot",
+        "botsBefore": 12,
+        "botsAfter": 12,
+        "messagesBefore": 12,
+        "messagesAfter": 12,
+        "protectedFilesChecked": 10
+      },
+      {
+        "home": "/Users/mac/Library/Application Support/grok-bot-desktop",
+        "botsBefore": 0,
+        "botsAfter": 0,
+        "messagesBefore": 0,
+        "messagesAfter": 0,
+        "protectedFilesChecked": 55
+      }
+    ],
+    "cliSiblings": [
+      {
+        "root": "/Users/mac/Library/Application Support/openbot.terminal-homes",
+        "existed": false
+      },
+      {
+        "root": "/Users/mac/Library/Application Support/grok-bot-desktop.terminal-homes",
+        "existed": false
+      }
+    ],
+    "allOriginalBotFieldsAndMessagesRetained": true,
+    "businessDatabase": {
+      "allTablesAndRowsUnchanged": true,
+      "tableCount": 7,
+      "byteDifferences": [
+        27,
+        95
+      ],
+      "headerCounters": {
+        "fileChangeCounter": {
+          "before": 21,
+          "after": 23
+        },
+        "versionValidFor": {
+          "before": 21,
+          "after": 23
+        }
+      }
+    },
+    "fileIndex": {
+      "files": 21798,
+      "roots": 17,
+      "locations": 21807,
+      "addedOrDeletedRows": 0,
+      "modifiedFileRows": 2367,
+      "changedRoots": [
+        {
+          "rootKeySha256": "64ab7db1f898a6f1cba2bf005b092840bd725e2a6fb451dcc2466f479a6023a4",
+          "generationBefore": 1477,
+          "generationAfter": 1503,
+          "files": 537
+        },
+        {
+          "rootKeySha256": "7e6588655d208b5fdf904535fce4419d4ceb357cd3ed51b11cf71b17e903a5bd",
+          "generationBefore": 1483,
+          "generationAfter": 1509,
+          "files": 1830
+        }
+      ],
+      "changedColumns": [
+        "files.seen",
+        "files.updated_at",
+        "roots.scan_generation",
+        "roots.updated_at"
+      ],
+      "allOtherColumnsAndLocationRowsUnchanged": true
+    },
+    "allDatabaseBytesEqual": false,
+    "verificationWroteLiveData": false,
+    "realProfilePluginState": "uninstalled; not automatically enabled",
+    "realProfileTeamState": "service address unconfigured; no configuration change"
+  },
+  "limits": [
+    "Local personal BOT terminals only; remote/node and group/team terminals are outside scope.",
+    "CLI authentication and model controls remain inside each CLI; detected binary does not prove account or model access.",
+    "Separate CLI HOME is not an OS sandbox.",
+    "Independent terminal-history/command-block work and other parallel WIP are not included.",
+    "No public GitHub release or cloud deployment by this task."
+  ],
+  "evidence": [
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/delivery-input.json",
+      "sha256": "5958460fce7972d71322dfa164f98edcf61a63484a9224477d5d3dfd078ebd74"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/source-regressions.json",
+      "sha256": "bf2fb5bc7153dd4f44d6b026015e16849ae008b9b8becc4c744824091c8c9f6d"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/source-freeze.json",
+      "sha256": "5c8d7822c0ce348b1646fa6c3fc8c067e0a066e819760d3aa98d968ecd92324d"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/post-integrity.json",
+      "sha256": "79ec0dad4a7c5b555f625e4623485ba27175134c3350f57fd9eda5ee6630c2b5"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/dmg-verification.json",
+      "sha256": "ad9ddae2987d56b82cf3fa4a25dc5d854d3935e763af57c2060797f86ea5e196"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/backup-summary.json",
+      "sha256": "417747d9a18fa6e7cab7171d289e78fa85aed28dcdf2450adfc111f150da4840"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/installation.json",
+      "sha256": "eff20c916d922ebd17f11d6f527646ebfcaf8be975a4ced6b317e5e47998b9a3"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/canonical-normal-quit.json",
+      "sha256": "64992e4c7ff7464f980855beff122ee22aecec82a574fb0cd3ec59475cb019e0"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/installed-verification.json",
+      "sha256": "46d5d0c19d4b0b02e22ae2685f351aa831808dde9164e08793b6f60f7426818e"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/canonical-restart-quit.json",
+      "sha256": "d85f68ef0a4fcc36ea946eb6ef5ab533c842aba2247fd0f0c47698d5da4b8d3a"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/restarted-verification.json",
+      "sha256": "36dd3f7d8e73d4de8c59dbabee2a639c7496be2adfa30ac2acabcf8e1d2ea2c7"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/canonical-data-check-quit.json",
+      "sha256": "0280b13dc538a3091ec8f020d6c87f0b463241c95fb2ebe0408580fffb07a13d"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/sqlite-difference-investigation-quiet.json",
+      "sha256": "486a2e415a99e8ea59925b9e605c26b8ad0cce692916185f7bb38b07bf14ce06"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/data-preservation-acceptance.json",
+      "sha256": "f741effdddd90298592a5125f49e11da637e7c06f16d6e4662b9aca7f1a1dc6d"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/normal-final-identity.json",
+      "sha256": "e6167c7c91cbfb64eb560baf930d97bad8fb891b24b2f00a97277caa94bd118f"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/final-business-preservation.json",
+      "sha256": "fa6728fd7a8db88066d76aadb126f747a69c5ab050c0aebeacd50923aa6627a3"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/formal-ui-review/formal-ui-acceptance.json",
+      "sha256": "24ab3465878e3f6292bd98b93b91023dc0604b0e0c99d1c94000ef228a7824d2"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/formal-ui-review/sha256-manifest.json",
+      "sha256": "1d705e5747549fed54c03935077aaaef063f02f754f5a4fbc876c06f84e2476f"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/lifecycle-complete-before-docs.json",
+      "sha256": "5f0c6cc5cee77bfe5893466a63bfabcfa658334e903b5d97ee91f69acd1c317b"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/user-force-exit-authorization.json",
+      "sha256": "985d33e63568573479f9891561bfa220bc28432cfd89795d15a3b2cfaaaa521a"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/native-quit-delayed-observation.json",
+      "sha256": "63a939ea3836250e7a7deb9642f26564f395abdc88935edcc5d87c7c8e2e791f"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/gates/source-regressions.json",
+      "sha256": "f8bef4f5b5c5f0bfa8108599ec591d90ff5bf83ec8f035de5d0f2d5dc48dd361",
+      "gate": "source-regressions"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/gates/source-ui.json",
+      "sha256": "bfbd0b6b27ddd792a50d07444c656c38257260f8c78f71c345546814a9b9b458",
+      "gate": "source-ui"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/gates/packageSuperterminalUI.json",
+      "sha256": "f20a56fe729a676664f4bd9fe9b5c65121124709a540e2a27fe9ab4e96a99e40",
+      "gate": "packageSuperterminalUI"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/gates/packageCompanyUI.json",
+      "sha256": "c40e6a015c42169b52846be50532c0813456974125e4bcb180b9484dc6feee5f",
+      "gate": "packageCompanyUI"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/gates/nativeUI.json",
+      "sha256": "27bfe7c50526b6058bc3e207437be8858f04d329cbd84c9755f270997c575cf6",
+      "gate": "nativeUI"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/gates/visual.json",
+      "sha256": "9b1782aa99ff1fcc39025f1dddc1b9ee4aca7b74189d4db20e4ff6fc000d211d",
+      "gate": "visual"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/gates/release.json",
+      "sha256": "4420b24d7cd1611dd8eace74ee5c28cfe99a0e595b2aa27cbc98b616976a32ae",
+      "gate": "release"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/gates/dmg.json",
+      "sha256": "a8548facaf4dab80ba2836ce7fe3be6d6edff03563da9975fcfef93d21014238",
+      "gate": "dmg"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/gates/postIntegrity.json",
+      "sha256": "28ea778d35f485d9860b4684628e4c0fba5a3f2e3f25cb5a74e399cb56bd364e",
+      "gate": "postIntegrity"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023/gates/uiBaseline.json",
+      "sha256": "a59f59520fa83ca0a4b3d045bd1b7bc9bc7a7507c7afe1971e1569962d4d75d4",
+      "gate": "uiBaseline"
+    }
+  ]
+}

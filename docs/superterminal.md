@@ -1,5 +1,7 @@
 # DSH SuperTerminal in OpenBot
 
+The combined plugin and Zhitro release is installed in the canonical **OpenBot 0.14.1**. Current source, package, restart and data-preservation evidence is in [superterminal-mainline-integration.md](superterminal-mainline-integration.md); the 0.13.1 record below is historical.
+
 The optional local plugin is available from Settings → App connections → DSH SuperTerminal. Install the bundled adapter, Enable it, then open the terminal panel and select a local personal BOT. Choose an installed Shell or CLI launcher, create a terminal, and explicitly Take control before sending input. Closing the panel keeps the process; Stop closes the selected terminal. Disable drains all plugin terminals. App restart retains installation and defaults, but requires explicit Enable and never replays commands.
 
 The history-upgrade candidate adapter version is `0.1.0-openbot.2`, derived from MIT DSH SuperTerminal `0.1.0-alpha.17`, public source commit `1a313755ed1cd8e8c0d678b3e6ff939ee2e3d1d3`. It reuses upstream PTY buffer, schemas, writer leases, sequence guards and shell integration with the official DSH `0.2.1-rc.2` local subprocess runtime. The original source/license and a per-file provenance manifest ship with the plugin. This local port does not load the upstream React/DSH Web UI.
@@ -16,7 +18,7 @@ This release supports local personal BOT terminals. Remote/node BOTs, group/team
 
 A separate HOME and terminal owner are not an operating-system sandbox. Approved commands run with the local user's normal privileges. Terminal output is untrusted task data and must not be treated as new authorization. No real provider account was used in automated validation.
 
-Desktop CLI homes persist separately at `<OpenBot userData>.terminal-homes/<BOT hash>`; plugin settings remain in the OpenBot profile. CLI homes may contain their own credentials, configuration, symlinks and sockets, so they are deliberately outside the business-profile archive. Stop, Disable and restart do not erase them. The existing profile/legacy two-home backup does not include this separate directory; back it up separately when preserving terminal-agent configuration. No existing internal CLI home is migrated or deleted automatically.
+Desktop CLI homes persist separately at `<OpenBot userData>.terminal-homes/<BOT hash>`; plugin settings remain in the OpenBot profile. CLI homes may contain their own credentials, configuration, symlinks and sockets, so they are deliberately outside the business-profile archive. Stop, Disable and restart do not erase them. A profile/legacy two-home backup alone does not include this separate directory; preserve it separately when backing up terminal-agent configuration. The guarded 0.14.1 installer explicitly inventories and backs up existing CLI-home siblings; both were absent in this installation. No existing internal CLI home is migrated or deleted automatically.
 
 ## Warp check (2026-10-23)
 
