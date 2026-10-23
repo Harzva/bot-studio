@@ -171,7 +171,7 @@
     "test:app-observation": "node --test test/app-observation.test.js test/app-observation-macos.test.js test/capture-workspace-authority.test.js",
     "test:app-observation-ui": "node test/app-observation.e2e.js",
     "build:recording-helper": "node scripts/build-recording-helper.js",
-    "test:app-recording": "node --test test/app-recording.test.js test/app-recording-native.test.js test/app-recording-reservation.test.js",
+    "test:app-recording": "node --test test/app-recording.test.js test/app-recording-native.test.js test/app-recording-reservation.test.js test/app-recording-partial.test.js",
     "test:app-recording-ui": "node test/app-recording.e2e.js",
     "test:desktop-capture-plugin": "node --test test/desktop-capture-plugin-manager.test.js test/desktop-capture-bundle.test.js test/desktop-capture-download.test.js test/main-capture-profile.test.js",
     "test:room-capture": "node --test test/game-room-capture.test.js test/game-room-recording-host.test.js test/game-room-recording-history.test.js",

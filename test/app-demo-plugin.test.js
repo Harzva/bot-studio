@@ -34,7 +34,7 @@ async function fixture(t, { version = '0.2.0', code } = {}) {
   fs.writeFileSync(path.join(pkg, 'host.cjs'), code || fs.readFileSync(path.join(source, 'host.cjs')));
   for (const file of ['app-observation-macos.cjs', 'app-recording-native.cjs']) fs.copyFileSync(path.join(source, 'lib', file), path.join(pkg, 'lib', file));
   fs.writeFileSync(path.join(pkg, 'native/recording-helper'), 'fixture capture helper: NOT EXECUTABLE MEDIA');
-  if (version === '0.2.0') fs.writeFileSync(path.join(pkg, 'native/demo-ax-helper'), 'fixture AX helper: MUST NOT EXECUTE');
+  if (['0.2.0', '0.2.1'].includes(version)) fs.writeFileSync(path.join(pkg, 'native/demo-ax-helper'), 'fixture AX helper: MUST NOT EXECUTE');
   fs.writeFileSync(path.join(pkg, 'demo/index.mjs'), `import fs from 'node:fs';fs.writeFileSync(${JSON.stringify(lazyMarker)},'fixture lazy import');
 export class AXClient {};
 export const createAXAdapters=()=>{},validateTarget=()=>{},createRunner=()=>{},validatePlan=()=>{},hashPlan=()=>{},
@@ -44,15 +44,15 @@ createFilePersistence=()=>{},createRecordingAdapter=()=>{},segmentsFromDirector=
   const release = { schema: 1, id: 'desktop-capture', packageName: '@openbot/dsh-desktop-capture', version, platform: 'darwin', arch: 'arm64', minimumMacOS: 15,
     asset: { url: null, bytes: bytes.length, sha256: sha(bytes) }, bundleSha256: rt.fingerprintBundle(pkg, { version }).sha256,
     helper: { relativePath: 'native/recording-helper', sha256: sha(fs.readFileSync(path.join(pkg, 'native/recording-helper'))) },
-    ...(version === '0.2.0' ? { demoHelper: { relativePath: 'native/demo-ax-helper', sha256: sha(fs.readFileSync(path.join(pkg, 'native/demo-ax-helper'))) } } : {}) };
+    ...(['0.2.0', '0.2.1'].includes(version) ? { demoHelper: { relativePath: 'native/demo-ax-helper', sha256: sha(fs.readFileSync(path.join(pkg, 'native/demo-ax-helper'))) } } : {}) };
   const manager = opts => new DesktopCapturePluginManager({ home, release, hostOptions: { electron: {}, getWindow: () => null }, ...opts });
   const installed = m => m.receipt.bundlePath;
   return { root, pkg, home, release, archive, lazyMarker, manager, installed };
 }
 
-test('exact 0.2.0 admission seals only both pinned helpers, and demo loads only explicitly', async t => {
-  const f = await fixture(t), m = f.manager();
-  await m.importFile(f.archive); assert.equal(m.status().version, '0.2.0'); assert.equal(fs.existsSync(f.lazyMarker), false);
+for (const version of ['0.2.0', '0.2.1']) test(`exact ${version} admission seals only both pinned helpers, and demo loads only explicitly`, async t => {
+  const f = await fixture(t, { version }), m = f.manager();
+  await m.importFile(f.archive); assert.equal(m.status().version, version); assert.equal(fs.existsSync(f.lazyMarker), false);
   const bundle = f.installed(m);
   for (const file of ['native/recording-helper', 'native/demo-ax-helper']) assert.equal(fs.statSync(path.join(bundle, file)).mode & 0o777, 0o500);
   assert.equal(fs.statSync(path.join(bundle, 'demo/index.mjs')).mode & 0o777, 0o400);
@@ -66,9 +66,9 @@ test('exact 0.2.0 admission seals only both pinned helpers, and demo loads only 
   await m.close();
 });
 
-test('catalog version is an exact choice; 0.2.0 requires the exact AX helper pin', async t => {
-  const f = await fixture(t);
-  for (const change of [{ version: '^0.2.0' }, { version: '0.2.1' }, { demoHelper: undefined },
+for (const version of ['0.2.0', '0.2.1']) test(`catalog version is an exact choice; ${version} requires the exact AX helper pin`, async t => {
+  const f = await fixture(t, { version });
+  for (const change of [{ version: '^0.2.0' }, { version: '0.2.2' }, { demoHelper: undefined },
     { demoHelper: { relativePath: 'native/other', sha256: 'a'.repeat(64) } }])
     assert.throws(() => f.manager({ release: { ...f.release, ...change } }), { code: 'CAPTURE_PLUGIN_RELEASE' });
   const bad = f.manager({ release: { ...f.release, demoHelper: { ...f.release.demoHelper, sha256: '0'.repeat(64) } } });
@@ -172,6 +172,6 @@ test('actual host import/enable/lazy component import creates no child or permis
 
 test('candidate package includes pure demo modules and exact helper source/header/binary', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(source, 'package.json')));
-  assert.equal(manifest.version, '0.2.0');
+  assert.equal(manifest.version, '0.2.1');
   for (const entry of ['demo/**/*.mjs', 'demo/action/LibprocBridge.h', 'native/demo-ax.swift', 'native/demo-ax-helper']) assert(manifest.files.includes(entry));
 });

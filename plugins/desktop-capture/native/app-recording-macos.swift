@@ -19,6 +19,8 @@ func emit(_ value: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: value) else { return }
     FileHandle.standardOutput.write(data + Data([10]))
 }
+func targetLost() -> NSError { NSError(domain: "OpenBotRecording", code: 2, userInfo: [NSLocalizedDescriptionKey: "所选原始窗口已消失"]) }
+func isTargetLost(_ error: Error) -> Bool { let e = error as NSError; return e.domain == "OpenBotRecording" && e.code == 2 }
 func failure(_ message: String) -> NSError { NSError(domain: "OpenBotRecording", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
 
 func processBirth(_ pid: Int32) -> Double? {
@@ -134,6 +136,8 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
     var started = false
     var stopReason = "manual"
     var terminalError: Error?
+    var retainingTargetLoss = false
+    var finishing = false
     var watchdog: Task<Void, Never>?
     var signalSources: [DispatchSourceSignal] = []
     var startTime = Date()
@@ -149,22 +153,38 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
             if state.0.insert(url.path).inserted { state.1 += ((try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0) }
         }.1
     }
-    func validate() throws {
+    var frozenTarget: [String: Any]? {
+        guard let windowId = request.windowId, let pid = request.pid, let bundle = frozenBundle, let birth = frozenBirth else { return nil }
+        return ["windowId": windowId, "pid": pid, "bundle": bundle, "launchDate": birth]
+    }
+    func validatePermissions() throws {
         guard CGPreflightScreenCaptureAccess(), AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             throw failure("需要屏幕录制和麦克风权限；请在系统设置授权后重试")
         }
+    }
+    func validate() throws {
+        try validatePermissions()
         if let id = request.windowId {
             guard let pid = request.pid, let bundle = frozenBundle ?? request.bundle, let birth = frozenBirth ?? request.launchDate,
-                  let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated,
-                  (app.bundleIdentifier ?? "") == bundle, let actualBirth = processBirth(pid),
-                  abs(actualBirth - birth) < 0.000001,
-                  let windows = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]],
-                  windows.contains(where: { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value == id && ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid }) else {
-                throw failure("所选应用窗口已关闭或身份已改变")
-            }
+                  let windows = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] else { throw failure("无法确认所选窗口身份") }
+            let sameId = windows.filter { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value == id }
+            let app = NSRunningApplication(processIdentifier: pid)
+            let actualBirth = processBirth(pid)
+            // An extant/reused process or window must match before missing can be trusted.
+            if let app, !app.isTerminated {
+                guard (app.bundleIdentifier ?? "") == bundle, let actualBirth, abs(actualBirth - birth) < 0.000001 else { throw failure("所选应用身份已改变") }
+            } else if actualBirth != nil { throw failure("无法确认所选应用身份") }
+            if sameId.isEmpty { throw targetLost() }
+            guard let app, !app.isTerminated, sameId.count == 1,
+                  (sameId[0][kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid else { throw failure("所选窗口身份已改变") }
         } else if let id = request.displayId {
             guard NSScreen.screens.contains(where: { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == id }) else { throw failure("所选屏幕已断开") }
         } else { throw failure("录屏目标无效") }
+    }
+    // Only draining already-owned bytes may bypass the now-missing window check.
+    func validateFinalization() throws {
+        do { try validate() }
+        catch { if !retainingTargetLoss || !isTargetLost(error) { throw error } }
     }
     func run() async {
         do {
@@ -241,7 +261,11 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
                     let line = String(data: buffer[..<end], encoding: .utf8) ?? ""
                     buffer.removeSubrange(...end)
                     Task { @MainActor in
-                        if line == "stop" { await self.stop("manual") }
+                        if line == "target-lost" {
+                            do { try self.validate(); await self.fail(failure("目标丢失提示未经原生确认")) }
+                            catch { await self.fail(error) }
+                        }
+                        else if line == "stop" { await self.stop("manual") }
                         else { await self.stop("cancelled", cancelled: true) }
                     }
                 }
@@ -271,7 +295,7 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
 
     func stop(_ reason: String, cancelled: Bool = false) async {
         if completed { return }
-        if cancelled { terminalError = failure("录屏已取消"); exporter?.cancelExport() }
+        if cancelled { retainingTargetLoss = false; terminalError = failure("录屏已取消"); exporter?.cancelExport() }
         if stopping { return }
         stopping = true; stopReason = reason; watchdog?.cancel()
         Task { @MainActor in
@@ -291,14 +315,50 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
         }
     }
     func fail(_ error: Error) async {
-        terminalError = error
-        if stream == nil { completeError(error) } else { await stop("error") }
+        guard !completed else { return }
+        // Stream failure can race the 200ms identity watchdog. Independently inspect
+        // the original identity instead of trusting the stream's error text.
+        var cause = error
+        if started && !retainingTargetLoss && terminalError == nil {
+            do { try validate() } catch { cause = error }
+        }
+        if started && isTargetLost(cause) && terminalError == nil && frozenTarget != nil {
+            retainingTargetLoss = true; stopReason = "target-lost"
+            await stop("target-lost"); return
+        }
+        // Do not let the stream's expected stop callback destroy a safe drain.
+        if retainingTargetLoss {
+            do { try validateFinalization() } catch { retainingTargetLoss = false; terminalError = error }
+            if terminalError == nil { return }
+        } else { terminalError = cause }
+        if stream == nil { completeError(cause) } else { await stop("error") }
     }
     func completeError(_ error: Error) {
-        guard !completed else { return }; completed = true; watchdog?.cancel(); exportWatchdog?.cancel(); exporter?.cancelExport()
+        guard !completed else { return }
+        if started && terminalError == nil && frozenTarget != nil && !retainingTargetLoss {
+            do { try validate() } catch { if isTargetLost(error) { retainingTargetLoss = true; stopReason = "target-lost" } }
+        }
+        completed = true; watchdog?.cancel(); exportWatchdog?.cancel(); exporter?.cancelExport()
+        if retainingTargetLoss {
+            // A failed/timeout drain preserves evidence only, never playable media.
+            do { try validateFinalization() } catch { retainingTargetLoss = false }
+            if retainingTargetLoss { emitTargetLoss(mediaState: "unusable"); return }
+        }
         for file in [video, rawVideo, systemFile] { try? FileManager.default.removeItem(at: file) }
         for index in 0..<6 { try? FileManager.default.removeItem(at: directory.appendingPathComponent("frame-\(index).jpg")) }
         emit(["type": "error", "message": error.localizedDescription]); exit(1)
+    }
+    func emitTargetLoss(mediaState: String, videoInfo: [String: Any]? = nil) {
+        // Empty encoder placeholders carry no captured evidence and would make the
+        // strict positive-byte manifest reject otherwise useful retained inputs.
+        for file in [video, rawVideo, systemFile] {
+            if let attrs = try? FileManager.default.attributesOfItem(atPath: file.path),
+               attrs[.type] as? FileAttributeType == .typeRegular,
+               (attrs[.size] as? NSNumber)?.int64Value == 0 { try? FileManager.default.removeItem(at: file) }
+        }
+        var value: [String: Any] = ["type": "target-lost", "mediaState": mediaState, "target": frozenTarget ?? [:]]
+        if let videoInfo { value["video"] = videoInfo }
+        emit(value); exit(1)
     }
     nonisolated func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of outputType: SCStreamOutputType) {
         if outputType == .screen { videoClock.observe(sampleBuffer) }
@@ -308,7 +368,7 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
     nonisolated func recordingOutputDidStartRecording(_ recordingOutput: SCRecordingOutput) {
         Task { @MainActor in
             do { try self.validate() } catch { await self.fail(error); return }
-            self.started = true; self.startTime = Date(); emit(["type": "started"])
+            self.started = true; self.startTime = Date(); var ack: [String: Any] = ["type": "started"]; if let target = self.frozenTarget { ack["target"] = target }; emit(ack)
         }
     }
     nonisolated func recordingOutput(_ recordingOutput: SCRecordingOutput, didFailWithError error: Error) {
@@ -360,8 +420,12 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
         exportWatchdog = Task { @MainActor in
             while !Task.isCancelled {
                 do { try await Task.sleep(nanoseconds: 200_000_000) } catch { return }
-                do { try self.validate(); if self.diskBytes() > 128 * 1024 * 1024 { throw failure("录屏临时文件超过128MiB") } }
-                catch { self.terminalError = error; exporter.cancelExport(); return }
+                do { try self.validateFinalization(); if self.diskBytes() > 128 * 1024 * 1024 { throw failure("录屏临时文件超过128MiB") } }
+                catch {
+                    if self.started && isTargetLost(error) && self.terminalError == nil {
+                        self.retainingTargetLoss = true; self.stopReason = "target-lost"
+                    } else { self.retainingTargetLoss = false; self.terminalError = error; exporter.cancelExport(); return }
+                }
             }
         }
         defer { exportWatchdog?.cancel(); self.exporter = nil }
@@ -371,11 +435,15 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
         try FileManager.default.removeItem(at: rawVideo); try FileManager.default.removeItem(at: systemFile)
     }
     func finish() async {
+        guard !finishing && !completed else { return }; finishing = true
         do {
             beginAudioStop()
             let systemPTS = try await audioStop?.value
             if let error = terminalError { throw error }
-            try validate()
+            do { try validateFinalization() } catch {
+                if started && isTargetLost(error) && terminalError == nil { retainingTargetLoss = true; stopReason = "target-lost" }
+                else { throw error }
+            }
             if request.windowId != nil {
                 guard let audioPTS = systemPTS ?? nil, let videoPTS = videoClock.value() else { throw failure("音视频缺少共同host时间戳") }
                 try await mixSystemAudio(systemPTS: audioPTS, videoPTS: videoPTS)
@@ -417,9 +485,13 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
                 frames.append(["path": file.path, "atSeconds": max(0, actual.seconds)])
             }
             guard !frames.isEmpty else { throw failure("未能抽取有效视频帧") }
-            try validate()
+            do { try validateFinalization() } catch {
+                if started && isTargetLost(error) && terminalError == nil { retainingTargetLoss = true; stopReason = "target-lost" }
+                else { throw error }
+            }
             if let error = terminalError { throw error }
             guard !completed else { return }; completed = true
+            if retainingTargetLoss { emitTargetLoss(mediaState: "partial", videoInfo: ["name": "recording.mp4", "width": Int(size.width), "height": Int(size.height), "durationSeconds": duration]); return }
             emit(["type": "finished", "result": ["videoPath": video.path, "width": Int(size.width), "height": Int(size.height), "durationSeconds": duration, "frames": frames, "audio": ["system": true, "microphone": true], "audioSampleCounts": ["system": evidence.0, "microphone": evidence.1], "audioSampleDurationSeconds": ["system": evidence.2, "microphone": evidence.3], "audioTrackCount": audio.count, "systemAudioScope": "system-wide", "stopReason": stopReason]])
             exit(0)
         } catch { completeError(error) }

@@ -55,6 +55,10 @@ async function fixture(t, options = {}) {
       o.signal.addEventListener('abort', () => { void cancel().catch(() => {}); }, { once: true });
       nativeSession = { targetName: 'Fixture', finished, cancel, stop: async () => {
         events.push('record-stop');
+        if (options.nativeStopFailure) {
+          const error = Object.assign(Error('Fixture finalized media failure'), { code: 'APP_RECORDING_TARGET_LOST' });
+          reject(error); return finished;
+        }
         const videoPath = path.join(o.outputDir, 'recording.mp4'), framePath = path.join(o.outputDir, 'frame.jpg');
         fs.writeFileSync(videoPath, Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(128)]));
         fs.writeFileSync(framePath, Buffer.from([255, 216, 255, 1]));
@@ -71,7 +75,7 @@ async function fixture(t, options = {}) {
   const components = { ...actual, AXClient: FakeAX,
     discoverTools: async () => ({ voices: ['Fixture'] }),
     createAXAdapters: ({ client }) => { assert(client instanceof FakeAX); return {
-      target: { validate: async () => ({ status: 'pass', identity: target, evidence: { fixture: true } }) },
+      target: { validate: async () => ({ status: options.loseTargetAfterAction && events.includes('action') ? 'fail' : 'pass', identity: target, evidence: { fixture: true } }) },
       checks: { evaluate: async () => ({ status: 'pass', evidence: { fixture: true } }) },
       action: { execute: async (action, ctx) => {
         events.push('action'); await options.action?.(ctx.signal);
@@ -139,6 +143,24 @@ for (const source of ['app', 'application']) test(`complete ${source} lifecycle 
   assert.equal(f.host.busy, false); assert.equal(f.recording.active, null);
   await assert.rejects(f.turn.run(f.args(p), f.context(p)), { code: 'APP_DEMO_INVALID' });
   assert.equal(f.events.filter(e => e === 'action').length, 1);
+});
+
+for (const loseTargetAfterAction of [false, true]) test(`failed media after physical close cannot export or publish; target lost=${loseTargetAfterAction}`, async t => {
+  const f = await fixture(t, { source: 'application', nativeStopFailure: true, loseTargetAfterAction }), p = await f.prepared();
+  await assert.rejects(f.turn.run(f.args(p), f.context(p)), /演示已停止/);
+  const run = path.join(f.store.workDir('a'), 'app-demos', p.contract.runId);
+  const state = JSON.parse(fs.readFileSync(path.join(run, 'director.json')));
+  assert.equal(state.status, 'paused');
+  assert.equal(state.reason, loseTargetAfterAction ? 'target_changed' : 'capture_media_incomplete');
+  assert.equal(state.capture.status, 'stopped'); assert.equal(state.capture.publishable, false);
+  assert.equal(state.capture.stopEvidence.physicalClosure.captureClosed, true);
+  assert.equal(state.capture.stopEvidence.mediaError.code, 'APP_RECORDING_TARGET_LOST');
+  assert.equal(f.cards.length, 0); assert(!f.events.includes('export')); assert.equal(f.recording.status('a').recent, null);
+  assert.equal(f.host.busy, false); assert.equal(f.recording.active, null);
+  assert.equal(fs.readdirSync(path.join(f.root, 'director-state', '.locks')).length, 0);
+  assert.throws(() => f.turn.assertSuccessfulExecution(), { code: 'APP_DEMO_INCOMPLETE' });
+  const next = await f.recording.start('b'); await f.turn.close();
+  assert.equal(f.recording.active.recordingId, next.recordingId); await f.recording.cancel('b', next.recordingId);
 });
 
 test('unverified external activation records the attempt and starts no recording or action', async t => {

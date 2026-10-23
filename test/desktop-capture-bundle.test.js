@@ -38,7 +38,7 @@ async function runtime(t, entry, root, observe) {
 test('npm pack has only the public whitelist, real signed arm64 helpers, and no host-private paths', t => {
   const { info, filename } = archive(t);
   const manifest = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json')));
-  assert.equal(manifest.name, '@openbot/dsh-desktop-capture'); assert.equal(manifest.version, '0.2.0'); assert.equal(manifest.license, 'MIT');
+  assert.equal(manifest.name, '@openbot/dsh-desktop-capture'); assert.equal(manifest.version, '0.2.1'); assert.equal(manifest.license, 'MIT');
   // Independent reviewed pack boundary: do not trust manifest globs to admit
   // arbitrary new files, tests, or native binaries without updating this test.
   const expected = new Set([
@@ -67,7 +67,7 @@ test('npm pack has only the public whitelist, real signed arm64 helpers, and no 
 test('actual admitted bundle loads through real Cordis Loader and DSH tool returns readable persisted image bytes', async t => {
   const { filename } = archive(t), root = temp(t);
   const { installLocalDshBundle } = require('../src/local-dsh-bundle');
-  const receipt = await installLocalDshBundle({ sourcePath: filename, storeRoot: path.join(root, 'store'), expectedPackageName: '@openbot/dsh-desktop-capture', expectedVersion: '0.2.0' });
+  const receipt = await installLocalDshBundle({ sourcePath: filename, storeRoot: path.join(root, 'store'), expectedPackageName: '@openbot/dsh-desktop-capture', expectedVersion: '0.2.1' });
   assert.deepEqual(receipt.requiredServices, ['tools', 'desktopCapture']);
   assert.equal(require('@openbot/bot-agent-runtime').fingerprintBundle(receipt.bundlePath).sha256, receipt.bundleSha256);
   const sharp = require('sharp');

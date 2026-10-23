@@ -10,7 +10,8 @@ const { fetchDesktopCapture } = require('./desktop-capture-download');
 const MAX = 32 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const PACKAGE = '@openbot/dsh-desktop-capture';
-const VERSIONS = new Set(['0.1.1', '0.2.0']);
+const DEMO_VERSIONS = new Set(['0.2.0', '0.2.1']);
+const VERSIONS = new Set(['0.1.1', ...DEMO_VERSIONS]);
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -60,9 +61,9 @@ function treeDigest(root, helpers) {
 }
 function releaseValid(r) {
   if (!r || r.schema !== 1 || r.id !== 'desktop-capture' || r.packageName !== PACKAGE || !VERSIONS.has(r.version) || r.platform !== 'darwin' || r.arch !== 'arm64' || r.minimumMacOS !== 15 || !digest(r.bundleSha256) || r.helper?.relativePath !== 'native/recording-helper' || !digest(r.helper.sha256) || !digest(r.asset?.sha256) || !Number.isSafeInteger(r.asset.bytes) || r.asset.bytes < 1 || r.asset.bytes > MAX) fail('CAPTURE_PLUGIN_RELEASE', '截图录屏插件发行信息无效。');
-  if (r.version === '0.2.0' && (r.demoHelper?.relativePath !== 'native/demo-ax-helper' || !digest(r.demoHelper.sha256))) fail('CAPTURE_PLUGIN_RELEASE', '演示插件发行信息缺少可信原生组件。');
+  if (DEMO_VERSIONS.has(r.version) && (r.demoHelper?.relativePath !== 'native/demo-ax-helper' || !digest(r.demoHelper.sha256))) fail('CAPTURE_PLUGIN_RELEASE', '演示插件发行信息缺少可信原生组件。');
 }
-function pinnedHelpers(release) { return [release.helper, ...(release.version === '0.2.0' ? [release.demoHelper] : [])]; }
+function pinnedHelpers(release) { return [release.helper, ...(DEMO_VERSIONS.has(release.version) ? [release.demoHelper] : [])]; }
 function downloadUrl(value, original) {
   const u = new URL(value);
   if (u.protocol !== 'https:' || u.username || u.password || u.port && u.port !== '443' || /^(localhost|127\.|\[|0\.0\.0\.0)/i.test(u.hostname)) fail('CAPTURE_PLUGIN_DOWNLOAD_URL', '下载地址必须使用可信 HTTPS。');
@@ -242,7 +243,7 @@ class DesktopCapturePluginManager {
         if (typeof plugin.createHostCapture !== 'function') fail('CAPTURE_PLUGIN_COMPONENT', '插件缺少截图录屏入口。');
         this.instance = await plugin.createHostCapture(this.hostOptions);
         if (!this.instance?.capture || !this.instance?.recording || typeof this.instance.close !== 'function' ||
-            (this.release.version === '0.2.0' && typeof this.instance.loadDemoComponents !== 'function')) fail('CAPTURE_PLUGIN_COMPONENT', '插件截图录屏组件不完整。');
+            (DEMO_VERSIONS.has(this.release.version) && typeof this.instance.loadDemoComponents !== 'function')) fail('CAPTURE_PLUGIN_COMPONENT', '插件截图录屏组件不完整。');
         if (this.closed) fail('CAPTURE_PLUGIN_CLOSED', '截图录屏插件已关闭。');
         this.persist(receipt, true); this.state = 'enabled'; this.message = ''; return this.status();
       } catch (error) { await this.closeInstance(); throw error; }
@@ -254,7 +255,7 @@ class DesktopCapturePluginManager {
   }
   backend() { if (!this.instance || this.state !== 'enabled') fail('CAPTURE_PLUGIN_NOT_ENABLED', '请先在应用连接中安装并启用截图录屏插件。'); return this.instance; }
   async demoRuntime() {
-    if (this.release.version !== '0.2.0') fail('CAPTURE_PLUGIN_DEMO_UNAVAILABLE', '当前插件版本不包含演示组件，请显式安装已核验的新版本。');
+    if (!DEMO_VERSIONS.has(this.release.version)) fail('CAPTURE_PLUGIN_DEMO_UNAVAILABLE', '当前插件版本不包含演示组件，请显式安装已核验的新版本。');
     const instance = this.backend(), receipt = this.receipt, capture = instance.capture;
     const bundle = receipt?.bundlePath, id = bundle && path.basename(path.dirname(bundle));
     const catalog = JSON.stringify(this.release);

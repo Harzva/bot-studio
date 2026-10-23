@@ -8,6 +8,9 @@ const SOURCES = ['app', 'application', 'screen'];
 const MAX_VIDEO = 128 * 1024 * 1024;
 const MAX_FRAME = 1024 * 1024;
 const SCHEME = 'openbot-recording';
+const PARTIAL_FILES = /^(?:recording\.mp4|window-input\.mp4|system-input\.m4a|frame-[0-5]\.jpg)$/;
+const boundedError = error => ({ code: /^[A-Z0-9_]{1,80}$/.test(error?.code || '') ? error.code : 'APP_RECORDING_FAILED',
+  message: String(error?.message || '录制失败').replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 500) });
 const SCOPE_KEYS = ['spaceId', 'hallId', 'matchId', 'viewBotId', 'initiatorBotId'];
 const failure = (code, message) => Object.assign(new Error(message), { code });
 const check = (condition, message = '录制资料无效') => { if (!condition) throw failure('APP_RECORDING_INVALID', message); };
@@ -96,16 +99,34 @@ class AppRecording {
     return error?.code === 'APP_RECORDING_CLOSE_FAILED' || error?.processStillRunning === true ||
       !!(this.backend.active || this.backend.blocked || this.backend.sessionChild);
   }
+  _mediaStatus(record) {
+    return { physicalClosure: !!(record.captureClosed && record.startSettled && !record.cleanupUnconfirmed),
+      mediaState: record.saved ? 'complete' : record.partial?.mediaState || 'unusable', publishable: !!record.saved,
+      ...(record.mediaError ? { mediaError: { ...record.mediaError,
+        ...(record.partialSealError ? { partialSealError: { ...record.partialSealError } } : {}) } } : {}),
+      ...(record.partial ? { partialSummary: { stopReason: 'target-lost', fileCount: record.partial.files.length,
+        bytes: record.partial.files.reduce((total, file) => total + file.size, 0) } } : {}) };
+  }
   _remember(record) {
-    this.terminal.set(record.recordingId, { botId: record.botId, scope: record.scope, cancelled: record.cancelled });
+    this.terminal.set(record.recordingId, { botId: record.botId, scope: record.scope, cancelled: record.cancelled,
+      ...this._mediaStatus(record) });
     while (this.terminal.size > 1000) this.terminal.delete(this.terminal.keys().next().value);
+  }
+  _discard(record) {
+    try { fs.rmSync(record.directory, { recursive: true, force: true }); }
+    catch (error) {
+      // Failed deletion cannot change physical closure or replace the primary media failure.
+      record.mediaError ||= boundedError(failure('APP_RECORDING_DISCARD_FAILED', '失败录制的私有资料未能清理'));
+      if (!this.errors.has(record.botId)) this.errors.set(record.botId, record.mediaError.message);
+    }
   }
   _settled(record) {
     if (record.cleanupUnconfirmed) { record.state = 'stopping'; return; }
-    if (!record.captureClosed || !record.startSettled) return;
-    record.state = 'closed'; this._remember(record);
+    if (!record.captureClosed || !record.startSettled || (record.session && !record.finalizationSettled)) return;
+    record.state = 'closed';
+    if (!record.saved && !record.preserved && !record.held) this._discard(record);
+    this._remember(record);
     if (!record.held && this.active === record) this.active = null;
-    if (!record.saved && !record.held) fs.rmSync(record.directory, { recursive: true, force: true });
   }
   _reserve(botId, { source = 'application', scope, held = true } = {}) {
     this.assertBot(botId);
@@ -139,7 +160,7 @@ class AppRecording {
   // Trusted host lifecycle seam: acknowledges a reserved identity separately
   // from native ready, so cancelling a pending start can drain that exact record.
   async startControlled(botId, options = {}) {
-    const { source = 'app', targetId, maxDurationSeconds = 180, signal, guard = () => {} } = options;
+    const { source = 'app', targetId, maxDurationSeconds = 180, signal, guard = () => {}, cleanupGuard = guard } = options;
     let record;
     try {
       this.assertBot(botId);
@@ -153,21 +174,21 @@ class AppRecording {
       error.recordingNotStarted = true; throw error;
     }
     const cleanup = this._cleanupCapability(record);
-    const ready = this._startRecord(record, { source, targetId, maxDurationSeconds, signal, guard });
+    const ready = this._startRecord(record, { source, targetId, maxDurationSeconds, signal, guard, cleanupGuard });
     return Object.freeze({ ready, cleanup });
   }
   async startReserved(botId, recordingId, options = {}) {
     this.assertBot(botId);
     const record = this._owned(botId, recordingId);
     check(record.held && record.state === 'reserved' && !record.consumed && !record.cancelled, '录制预留已失效或已使用');
-    const { targetId, maxDurationSeconds = 180, signal, guard = () => {}, source = 'application', scope = record.scope } = options;
+    const { targetId, maxDurationSeconds = 180, signal, guard = () => {}, source = 'application', scope = record.scope, cleanupGuard = guard } = options;
     check(source === 'application' && ID.test(targetId || ''), '房间录制必须绑定观战窗口');
     check(Number.isInteger(maxDurationSeconds) && maxDurationSeconds >= 1 && maxDurationSeconds <= 180);
     check(sameScope(roomScope(scope, botId), record.scope), '录制 scope 与预留不一致');
     this._authorizeScope(botId, record.scope);
-    return this._startRecord(record, { source, targetId, maxDurationSeconds, signal, guard });
+    return this._startRecord(record, { source, targetId, maxDurationSeconds, signal, guard, cleanupGuard });
   }
-  _startRecord(record, { source, targetId, maxDurationSeconds, signal, guard }) {
+  _startRecord(record, { source, targetId, maxDurationSeconds, signal, guard, cleanupGuard }) {
     const { botId, directory } = record;
     record.consumed = true; record.startSettled = false; record.captureClosed = false; record.state = 'starting';
     const combined = signal ? AbortSignal.any([signal, record.controller.signal]) : record.controller.signal;
@@ -177,20 +198,32 @@ class AppRecording {
       await guard(); this._authorizeScope(botId, record.scope);
       if (combined.aborted || record.cancelled || this.active !== record) throw failure('ABORTED', '录制已取消');
     };
+    const cleanupLive = async () => {
+      this.assertBot(botId); this._authorizeScope(botId, record.scope);
+      if (combined.aborted || record.cancelled || this.active !== record) throw failure('ABORTED', '录制已取消');
+      await cleanupGuard(); this._authorizeScope(botId, record.scope);
+      if (combined.aborted || record.cancelled || this.active !== record) throw failure('ABORTED', '录制已取消');
+    };
     record.startDone = (async () => {
       let backendCalled = false;
       try {
         await live(); backendCalled = true;
-        const session = await this.backend.start({ source, targetId, outputDir: directory, maxDurationSeconds, signal: combined, guard: live, recordingId: record.recordingId, ...(record.scope ? { scope: record.scope } : {}) });
+        const session = await this.backend.start({ source, targetId, outputDir: directory, maxDurationSeconds, signal: combined, guard: live, cleanupGuard: cleanupLive, recordingId: record.recordingId, ...(record.scope ? { scope: record.scope } : {}) });
         record.session = session;
+        record.target = session.target ? structuredClone(session.target) : undefined;
         record.targetName = String(session.targetName || record.targetName).slice(0, 200);
         record.state = record.cancelled ? 'stopping' : 'recording';
         record.done = session.finished.then(result => {
           record.captureClosed = true; return this._finish(record, result, live);
-        }, e => {
-          record.cleanupUnconfirmed = this._uncertain(e); record.captureClosed = !record.cleanupUnconfirmed; throw e;
-        }).catch(e => { this.errors.set(botId, e.message || '录制失败'); throw e; })
-          .finally(() => this._settled(record));
+        }, async e => {
+          record.cleanupUnconfirmed = this._uncertain(e); record.captureClosed = !record.cleanupUnconfirmed;
+          if (record.captureClosed && e?.code === 'APP_RECORDING_TARGET_LOST' && e.partialMedia && !record.cancelled && !combined.aborted) {
+            try { await cleanupLive(); this._sealPartial(record, e.partialMedia); }
+            catch (error) { record.partialSealError = boundedError({ code: error?.code, message: '部分录制私有资料校验或封存失败' }); }
+          }
+          throw e;
+        }).catch(e => { record.mediaError = boundedError(e); this.errors.set(botId, e.message || '录制失败'); throw e; })
+          .finally(() => { record.finalizationSettled = true; this._settled(record); });
         record.done.catch(() => {});
         if (combined.aborted || record.cancelled) {
           try { await session.cancel(); }
@@ -200,10 +233,76 @@ class AppRecording {
         return { ok: true, ...this._public(record) };
       } catch (e) {
         if (!record.session) { record.cleanupUnconfirmed = backendCalled && this._uncertain(e); record.captureClosed = !record.cleanupUnconfirmed; }
-        this.errors.set(botId, e.message || '录制失败'); throw e;
+        record.mediaError = boundedError(e); this.errors.set(botId, e.message || '录制失败'); throw e;
       } finally { record.startSettled = true; this._settled(record); }
     })();
     record.startDone.catch(() => {}); return record.startDone;
+  }
+  _verifyPartial(directory, value, expectedTarget, sealed = false) {
+    check(value && value.schemaVersion === 1 && value.stopReason === 'target-lost' &&
+      ['partial', 'unusable'].includes(value.mediaState) && value.publishable === false, '部分录制清单无效');
+    const target = value.target;
+    check(target && Number.isSafeInteger(target.windowId) && target.windowId > 0 && Number.isSafeInteger(target.pid) && target.pid > 0 &&
+      typeof target.bundle === 'string' && target.bundle.length <= 256 &&
+      Number.isFinite(target.launchDate) && target.launchDate > 0, '部分录制目标身份无效');
+    if (expectedTarget) check(['windowId', 'pid', 'bundle', 'launchDate'].every(key => target[key] === expectedTarget[key]), '部分录制目标身份不一致');
+    check(Array.isArray(value.files) && value.files.length <= 9 && (value.mediaState !== 'partial' || value.files.length > 0));
+    const seen = new Set(), files = []; let total = 0;
+    for (const file of value.files) {
+      check(file && typeof file.name === 'string' && PARTIAL_FILES.test(file.name) && !seen.has(file.name) &&
+        Number.isSafeInteger(file.size) && file.size > 0 && typeof file.sha256 === 'string' && /^[a-f0-9]{64}$/.test(file.sha256), '部分录制文件描述无效');
+      seen.add(file.name); total += file.size; check(total <= MAX_VIDEO, '部分录制超过128MiB');
+      const opened = this._open(directory, file.name, file.name.endsWith('.jpg') ? MAX_FRAME : MAX_VIDEO);
+      try {
+        check(opened.size === file.size, '部分录制文件大小不一致');
+        const before = fs.fstatSync(opened.fd), hash = crypto.createHash('sha256'), buffer = Buffer.alloc(64 * 1024);
+        check(before.nlink === 1 && (typeof process.getuid !== 'function' || before.uid === process.getuid()), '部分录制文件所有权无效');
+        let position = 0, bytes;
+        while ((bytes = fs.readSync(opened.fd, buffer, 0, buffer.length, position)) > 0) { position += bytes; check(position <= file.size); hash.update(buffer.subarray(0, bytes)); }
+        const after = fs.fstatSync(opened.fd), named = fs.lstatSync(path.join(directory, file.name));
+        check(named.isFile() && !named.isSymbolicLink() && named.dev === after.dev && named.ino === after.ino &&
+          named.nlink === 1 && after.nlink === 1 && named.size === after.size && after.uid === before.uid, '部分录制文件身份已改变');
+        check(position === file.size && before.size === after.size && before.mtimeMs === after.mtimeMs &&
+          hash.digest('hex') === file.sha256, '部分录制文件摘要不一致');
+        fs.fchmodSync(opened.fd, 0o600); fs.fsyncSync(opened.fd);
+      } finally { fs.closeSync(opened.fd); }
+      files.push({ name: file.name, size: file.size, sha256: file.sha256 });
+    }
+    check(fs.readdirSync(directory).every(name => seen.has(name) || (sealed && name === 'partial-recording.json')), '部分录制目录含未声明文件');
+    let video;
+    if (value.video !== undefined) {
+      check(value.mediaState === 'partial', '不可用素材不能声明可播放视频');
+      const v = value.video;
+      check(v && v.name === 'recording.mp4' && seen.has(v.name) && Number.isInteger(v.width) && v.width > 0 && v.width <= 4096 &&
+        Number.isInteger(v.height) && v.height > 0 && v.height <= 4096 && Number.isFinite(v.durationSeconds) && v.durationSeconds > 0 && v.durationSeconds <= 180);
+      video = { name: v.name, width: v.width, height: v.height, durationSeconds: v.durationSeconds };
+    }
+    check(value.mediaState !== 'partial' || (video && files.some(file => /^frame-[0-5]\.jpg$/.test(file.name))), '部分视频缺少已验证画面');
+    return { schemaVersion: 1, stopReason: 'target-lost', mediaState: value.mediaState, publishable: false,
+      target: Object.fromEntries(['windowId', 'pid', 'bundle', 'launchDate'].map(key => [key, target[key]])), files, ...(video ? { video } : {}) };
+  }
+  _sealPartial(record, value) {
+    // Cleanup authority permits sealing already-captured bytes, never new capture or publication.
+    check(record.target && !record.cancelled && record.captureClosed && this.getBot(record.botId)?.executionLocation !== 'node' && this.getBot(record.botId));
+    this._authorizeScope(record.botId, record.scope);
+    const directory = this._directory(record.recordingId), partial = this._verifyPartial(directory, value, record.target);
+    const saved = { botId: record.botId, recordingId: record.recordingId, ...(record.scope ? { scope: record.scope } : {}), partialMedia: partial };
+    const fd = fs.openSync(path.join(directory, 'partial-recording.json'), fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
+    try { fs.writeFileSync(fd, JSON.stringify(saved)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    const dirfd = fs.openSync(directory, fs.constants.O_RDONLY);
+    try { fs.fsyncSync(dirfd); } finally { fs.closeSync(dirfd); }
+    record.partial = partial; record.preserved = true;
+  }
+  _partialStatus(botId, recordingId) {
+    const directory = this._directory(recordingId), opened = this._open(directory, 'partial-recording.json', 16384);
+    let saved;
+    try { saved = JSON.parse(fs.readFileSync(opened.fd, 'utf8')); } finally { fs.closeSync(opened.fd); }
+    check(saved.botId === botId && saved.recordingId === recordingId, '录制不属于此 Bot');
+    if (saved.scope !== undefined) saved.scope = roomScope(saved.scope, botId);
+    const partial = this._verifyPartial(directory, saved.partialMedia, undefined, true);
+    return { ok: true, recordingId, state: 'closed', captureClosed: true, startSettled: true,
+      ...this._mediaStatus({ captureClosed: true, startSettled: true, partial,
+        mediaError: { code: 'APP_RECORDING_TARGET_LOST', message: '原录制目标已消失' } }), ...(saved.scope ? { scope: { ...saved.scope } } : {}) };
   }
   async _finish(record, result, guard) {
     await guard(); check(!record.cancelled, '录制已取消');
@@ -247,12 +346,16 @@ class AppRecording {
     this.assertOpen(); check(ID.test(recordingId || ''));
     if (this.active?.recordingId === recordingId) {
       const record = this._owned(botId, recordingId);
-      return { ok: true, ...this._public(record), state: record.captureClosed && record.startSettled && record.state !== 'reserved' && !record.cleanupUnconfirmed ? 'closed' : record.state,
-        captureClosed: !!record.captureClosed, startSettled: !!record.startSettled };
+      return { ok: true, ...this._public(record), state: record.captureClosed && record.startSettled && record.state !== 'reserved' && !record.cleanupUnconfirmed && (!record.session || record.finalizationSettled) ? 'closed' : record.state,
+        captureClosed: !!record.captureClosed, startSettled: !!record.startSettled, ...this._mediaStatus(record) };
     }
     const terminal = this.terminal.get(recordingId);
-    if (terminal) { check(terminal.botId === botId, '录制不属于此 Bot'); return { ok: true, recordingId, state: 'closed', captureClosed: true, startSettled: true, ...(terminal.scope ? { scope: { ...terminal.scope } } : {}) }; }
-    return { ok: true, ...this.getMetadata(botId, recordingId), state: 'closed', captureClosed: true, startSettled: true };
+    if (terminal) { check(terminal.botId === botId, '录制不属于此 Bot'); const { botId: _owner, cancelled: _cancelled, ...status } = terminal;
+      return { ok: true, recordingId, state: 'closed', captureClosed: true, startSettled: true, ...structuredClone(status) }; }
+    try { return this._partialStatus(botId, recordingId); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    return { ok: true, ...this.getMetadata(botId, recordingId), state: 'closed', captureClosed: true, startSettled: true,
+      physicalClosure: true, mediaState: 'complete', publishable: true };
   }
   // Trusted host capability for draining one acknowledged recording after turn
   // revocation or shutdown. It grants no start, capture, read or other-record access.
@@ -269,7 +372,7 @@ class AppRecording {
     const status = () => {
       const closed = record.captureClosed && record.startSettled && record.state === 'closed' && !record.cleanupUnconfirmed;
       return { ok: true, recordingId, state: closed ? 'closed' : record.state,
-        captureClosed: !!record.captureClosed, startSettled: !!record.startSettled };
+        captureClosed: !!record.captureClosed, startSettled: !!record.startSettled, ...this._mediaStatus(record) };
     };
     return Object.freeze({
       recordingId, botId,
@@ -294,16 +397,22 @@ class AppRecording {
     const { recordingId } = record;
     check(this.active === record, '录制预留身份已改变');
     check(record.state === 'closed' && record.startSettled && record.captureClosed && !record.cleanupUnconfirmed, '录制尚未确认物理结束，保留全局锁');
+    if (!record.saved && !record.preserved) this._discard(record);
     this._remember(record); this.active = null;
-    if (!record.saved) fs.rmSync(record.directory, { recursive: true, force: true });
-    return { ok: true, recordingId, state: 'closed' };
+    return { ok: true, recordingId, state: 'closed', captureClosed: true, startSettled: true, ...this._mediaStatus(record) };
   }
   async stop(botId, recordingId) {
     this.assertOpen(); check(ID.test(recordingId || ''));
     const record = this.active;
     if (!record || record.recordingId !== recordingId) {
       const terminal = this.terminal.get(recordingId);
+      if (terminal) check(terminal.botId === botId, '录制不属于此 Bot');
       if (terminal?.cancelled) { check(terminal.botId === botId, '录制不属于此 Bot'); return { ok: true, recordingId, cancelled: true }; }
+      if (terminal?.mediaError) throw failure(terminal.mediaError.code, terminal.mediaError.message);
+      if (!terminal) {
+        let partial; try { partial = this._partialStatus(botId, recordingId); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+        if (partial) throw failure(partial.mediaError.code, partial.mediaError.message);
+      }
       return { ok: true, ...this._metadata(botId, recordingId).metadata };
     }
     check(record.botId === botId, '录制不属于此 Bot');
@@ -319,7 +428,11 @@ class AppRecording {
       if (record.state === 'closed') return record.done || { ok: true, recordingId, cancelled: record.cancelled };
       await record.startDone; record.state = 'stopping';
       try { await record.session.stop(); return await record.done; }
-      catch (e) { if (!record.captureClosed || this._uncertain(e)) { record.cleanupUnconfirmed = true; record.captureClosed = false; } throw e; }
+      catch (e) {
+        if (!record.captureClosed || this._uncertain(e)) { record.cleanupUnconfirmed = true; record.captureClosed = false; }
+        else await record.done?.catch(() => {}); // Seal failed media before exact release can run.
+        throw e;
+      }
       finally { this._settled(record); }
     })();
     record.stopDone.catch(() => { record.stopDone = null; }); return record.stopDone;

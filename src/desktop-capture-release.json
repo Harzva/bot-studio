@@ -2,19 +2,19 @@
   "schema": 1,
   "id": "desktop-capture",
   "packageName": "@openbot/dsh-desktop-capture",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "platform": "darwin",
   "arch": "arm64",
   "minimumMacOS": 15,
   "asset": {
-    "url": "https://github.com/Harzva/dsh-desktop-capture/releases/download/v0.2.0/openbot-dsh-desktop-capture-0.2.0.tgz",
-    "sha256": "7e6175638dd9a6bed6fd1df4ddf7a81ece5d580d3d4d9d38dd91d16e1c2386b9",
-    "bytes": 225317
+    "url": "https://github.com/Harzva/dsh-desktop-capture/releases/download/v0.2.1/openbot-dsh-desktop-capture-0.2.1.tgz",
+    "sha256": "dae354655ad5b623a49590842d1d0874ff3a9ccdc0afece303b5d18e1a5d898b",
+    "bytes": 235795
   },
-  "bundleSha256": "58eb399dad9bf1484874260ad686764969067655ddccee71210dad09a74dcaa2",
+  "bundleSha256": "bd6fed41c0ce8e14d61df9904c2de9ba20f58d4b5e7236625d08167c69c7be10",
   "helper": {
     "relativePath": "native/recording-helper",
-    "sha256": "207f285511ac3be9ae0e3cbea0d9ccb577e7a8a16fa85abd64bcf5354e342d21"
+    "sha256": "5f397507462ea26f2d6310c317e8c25e88c091fdfdcd08ba8dd6f22bb3b765ef"
   },
   "demoHelper": {
     "relativePath": "native/demo-ax-helper",

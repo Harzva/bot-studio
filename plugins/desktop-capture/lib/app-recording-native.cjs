@@ -3,10 +3,17 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
+const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { StringDecoder } = require('node:string_decoder');
 const err = (code, message) => Object.assign(new Error(message), { code });
 const limit = 128 * 1024 * 1024;
+const targetKeys = ['bundle', 'launchDate', 'pid', 'windowId'];
+const validTarget = target => target && Object.keys(target).sort().join() === targetKeys.join() &&
+  Number.isSafeInteger(target.windowId) && target.windowId > 0 && Number.isSafeInteger(target.pid) && target.pid > 0 &&
+  typeof target.bundle === 'string' && target.bundle.length <= 256 && Number.isFinite(target.launchDate) && target.launchDate > 0;
+const sameTarget = (a, b) => validTarget(a) && validTarget(b) && targetKeys.every(key => a[key] === b[key]);
+const targetCheckFailure = error => ['APP_RECORDING_TARGET_CLOSED', 'APP_OBSERVATION_UNAVAILABLE', 'TARGET_CLOSED'].includes(error?.code);
 class MacRecordingBackend {
   constructor({ electron, capture, getWindow, helperPath, platform = process.platform, release = os.release(), spawnProcess = spawn, closeTimeout = 6000 } = {}) {
     Object.assign(this, { electron, capture, getWindow, platform, release, spawnProcess, closeTimeout });
@@ -31,7 +38,7 @@ class MacRecordingBackend {
     if (!status.supported) throw err('APP_RECORDING_UNSUPPORTED', status.message);
     if (status.screenPermission !== 'granted' || status.microphonePermission !== 'granted') throw err('APP_RECORDING_PERMISSION_REQUIRED', '请在系统设置中允许屏幕录制和麦克风权限');
   }
-  async start({ source, targetId, outputDir, maxDurationSeconds = 180, signal, guard = () => {} } = {}) {
+  async start({ source, targetId, outputDir, maxDurationSeconds = 180, signal, guard = () => {}, cleanupGuard } = {}) {
     if (!['app', 'application', 'screen'].includes(source) || (source !== 'application' && targetId !== undefined) ||
         !path.isAbsolute(outputDir || '') || !Number.isFinite(maxDurationSeconds) || maxDurationSeconds <= 0 || maxDurationSeconds > 180) throw err('APP_RECORDING_INVALID', '录屏参数无效');
     if (this.active) throw err('APP_RECORDING_BUSY', '已有录屏正在进行');
@@ -73,7 +80,7 @@ class MacRecordingBackend {
       request.outputDir = directory;
       await check();
       child = this.spawnProcess(this.helperPath, [JSON.stringify(request)], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
-      return await this._session(child, { directory, maxDurationSeconds, check, signal, targetName });
+      return await this._session(child, { directory, maxDurationSeconds, check, cleanupGuard, signal, targetName, request });
     } catch (error) {
       if (child && this.sessionChild === child) { try { child.kill('SIGKILL'); } catch {} }
       if (!this.sessionChild) this.active = false;
@@ -86,9 +93,19 @@ class MacRecordingBackend {
     if (this.currentSession) await this.currentSession.cancel();
     if (this.sessionChild || this.blocked) throw err('APP_RECORDING_CLOSE_FAILED', '录屏进程尚未确认关闭');
   }
-  _session(child, { directory, maxDurationSeconds, check, signal, targetName }) {
+  _session(child, { directory, maxDurationSeconds, check, cleanupGuard, signal, targetName, request }) {
     this.sessionChild = child;
     let resolveStart, rejectStart, resolveEnd, rejectEnd, started = false, result, failure, settled = false, cancelRequested = false, closed = false;
+    let targetLostRequested = false, partialResult, frozenTarget;
+    if (validTarget({ windowId: request.windowId, pid: request.pid, bundle: request.bundle, launchDate: request.launchDate })) {
+      frozenTarget = Object.freeze({ windowId: request.windowId, pid: request.pid, bundle: request.bundle, launchDate: request.launchDate });
+    }
+    const cleanupCheck = async () => {
+      if (signal?.aborted) throw err('ABORTED', '录屏已取消');
+      if (typeof cleanupGuard !== 'function') throw err('APP_RECORDING_PROTOCOL', '缺少录屏封存权限守卫');
+      await cleanupGuard(); this._permissions();
+      if (signal?.aborted) throw err('ABORTED', '录屏已取消');
+    };
     let buffer = '', outputBytes = 0, stderrBytes = 0, checking = false, stopSent = false, terminating = false;
     const decoder = new StringDecoder('utf8'), timers = [];
     const ready = new Promise((yes, no) => { resolveStart = yes; rejectStart = no; });
@@ -103,6 +120,16 @@ class MacRecordingBackend {
       timers.push(setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, Math.min(4000, this.closeTimeout * 2 / 3)));
       timers.push(setTimeout(() => finish(closed ? err('APP_RECORDING_TIMEOUT', '录屏结果校验超时') : err('APP_RECORDING_CLOSE_FAILED', '录屏进程未能结束')), this.closeTimeout));
     };
+    const drainTargetLoss = async cause => {
+      if (!started || !request.windowId || !targetCheckFailure(cause) || typeof cleanupGuard !== 'function') return terminate(cause);
+      try { await cleanupCheck(); } catch (error) { return terminate(error); }
+      if (settled || terminating || closed || targetLostRequested) return;
+      targetLostRequested = true;
+      // The native side must confirm missing original identity, then immediately stop
+      // both streams. This hint never authorizes continued capture or retargeting.
+      try { child.stdin.write('target-lost\n'); } catch (error) { return terminate(error); }
+      timers.push(setTimeout(() => terminate(err('APP_RECORDING_TIMEOUT', '目标窗口丢失后的录屏结束超时')), 95000));
+    };
     const abort = () => { cancelRequested = true; terminate(err('ABORTED', '录屏已取消')); };
     const finish = cause => {
       if (settled) return;
@@ -113,18 +140,19 @@ class MacRecordingBackend {
     };
     const session = {
       finished, targetName,
+      get target() { return frozenTarget; },
       stop: () => {
         if (!settled && !stopSent) { stopSent = true; child.stdin.write('stop\n'); timers.push(setTimeout(() => terminate(err('APP_RECORDING_TIMEOUT', '录屏结束超时')), 95000)); }
         return finished;
       },
-      cancel: async () => { if (!settled) abort(); await finished.catch(error => { if (error.code === 'APP_RECORDING_CLOSE_FAILED' && !closed) throw error; }); }
+      cancel: async () => { if (!settled && !targetLostRequested && !partialResult) abort(); await finished.catch(error => { if (error.code === 'APP_RECORDING_CLOSE_FAILED' && !closed) throw error; }); }
     };
     this.currentSession = session;
     const interval = setInterval(async () => {
-      if (checking || settled || result) return;
+      if (checking || settled || result || closed) return;
       checking = true;
-      try { await check(); const file = path.join(directory, 'recording.mp4'); const stat = await fsp.lstat(file).catch(() => null); if (stat?.size > limit) throw err('APP_RECORDING_LIMIT', '录屏超过128MiB'); }
-      catch (error) { terminate(error); } finally { checking = false; }
+      try { if (targetLostRequested || partialResult) await cleanupCheck(); else await check(); const file = path.join(directory, 'recording.mp4'); const stat = await fsp.lstat(file).catch(() => null); if (stat?.size > limit) throw err('APP_RECORDING_LIMIT', '录屏超过128MiB'); }
+      catch (error) { await drainTargetLoss(error); } finally { checking = false; }
     }, 750);
     timers.push(setTimeout(() => { if (!started) terminate(err('APP_RECORDING_TIMEOUT', '录屏启动超时')); }, 20000));
     timers.push(setTimeout(() => terminate(err('APP_RECORDING_TIMEOUT', '录屏超时未结束')), maxDurationSeconds * 1000 + 120000));
@@ -140,8 +168,23 @@ class MacRecordingBackend {
         const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);
         try {
           const value = JSON.parse(line);
-          if (value.type === 'started' && !started && !result && !failure) { started = true; resolveStart(session); }
-          else if (value.type === 'finished' && started && !result && !failure) result = value.result;
+          if (value.type === 'started' && !started && !result && !failure) {
+            if (request.windowId && value.target !== undefined) {
+              if (!validTarget(value.target) || value.target.windowId !== request.windowId || value.target.pid !== request.pid ||
+                  (frozenTarget && !sameTarget(frozenTarget, value.target))) throw err('APP_RECORDING_PROTOCOL', '录屏原始目标身份无效');
+              frozenTarget = Object.freeze({ ...value.target });
+            }
+            started = true; resolveStart(session);
+          }
+          else if (value.type === 'finished' && started && !result && !partialResult && !failure && !targetLostRequested) result = value.result;
+          else if (value.type === 'target-lost' && started && !result && !partialResult && !failure && frozenTarget &&
+                   sameTarget(frozenTarget, value.target) && ['partial', 'unusable'].includes(value.mediaState) &&
+                   Object.keys(value).every(key => ['type', 'mediaState', 'target', 'video'].includes(key))) {
+            partialResult = value;
+            // Already draining: never turn this terminal event into generic cancel.
+            targetLostRequested = true;
+            timers.push(setTimeout(() => terminate(err('APP_RECORDING_TIMEOUT', '录屏进程未关闭')), this.closeTimeout));
+          }
           else if (value.type === 'error') terminate(err('APP_RECORDING_FAILED', String(value.message || '系统录屏失败').slice(0, 1000)));
           else throw err('APP_RECORDING_PROTOCOL', '录屏协议顺序无效');
         } catch (error) { terminate(error.code ? error : err('APP_RECORDING_PROTOCOL', '录屏进程返回无效数据')); }
@@ -153,6 +196,13 @@ class MacRecordingBackend {
       if (settled) return;
       try {
         if (failure) throw failure;
+        if (partialResult) {
+          if (cancelRequested || code !== 1 || buffer.trim()) throw err('APP_RECORDING_PROTOCOL', '录屏部分结果未正常关闭');
+          await cleanupCheck();
+          const partialMedia = await this._validatePartial(partialResult, directory, frozenTarget);
+          await cleanupCheck();
+          throw Object.assign(err('APP_RECORDING_TARGET_LOST', '所选原始窗口已消失，录屏未完成'), { partialMedia });
+        }
         if (cancelRequested || code !== 0 || !started || !result || buffer.trim()) throw err('APP_RECORDING_FAILED', '录屏未正常完成');
         await check(); await this._validateResult(result, directory); await check(); finish();
       } catch (error) { finish(error); }
@@ -160,6 +210,42 @@ class MacRecordingBackend {
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) abort();
     return ready;
+  }
+  async _validatePartial(value, directory, target) {
+    if (!sameTarget(value.target, target)) throw err('APP_RECORDING_PROTOCOL', '录屏部分结果身份无效');
+    const video = value.video;
+    if (value.mediaState === 'partial') {
+      if (!video || Object.keys(video).sort().join() !== 'durationSeconds,height,name,width' || video.name !== 'recording.mp4' ||
+          !Number.isInteger(video.width) || video.width <= 0 || video.width > 4096 ||
+          !Number.isInteger(video.height) || video.height <= 0 || video.height > 4096 ||
+          !Number.isFinite(video.durationSeconds) || video.durationSeconds <= 0 || video.durationSeconds > 180) throw err('APP_RECORDING_PROTOCOL', '录屏部分视频无效');
+    } else if (video !== undefined) throw err('APP_RECORDING_PROTOCOL', '不可用录屏不得声明可播放视频');
+    const root = await fsp.lstat(directory);
+    if (!root.isDirectory() || root.isSymbolicLink() || await fsp.realpath(directory) !== directory) throw err('APP_RECORDING_PROTOCOL', '录屏部分目录无效');
+    const names = (await fsp.readdir(directory)).sort();
+    if (names.length > 9 || names.some(name => !/^(?:recording\.mp4|window-input\.mp4|system-input\.m4a|frame-[0-5]\.jpg)$/.test(name))) throw err('APP_RECORDING_PROTOCOL', '录屏部分文件名无效');
+    if (value.mediaState === 'partial' && (!names.includes('recording.mp4') || !names.some(name => /^frame-[0-5]\.jpg$/.test(name)))) throw err('APP_RECORDING_PROTOCOL', '录屏部分缺少解码帧证据');
+    const files = []; let totalBytes = 0;
+    for (const name of names) {
+      const handle = await fsp.open(path.join(directory, name), fs.constants.O_RDWR | fs.constants.O_NOFOLLOW);
+      try {
+        const before = await handle.stat();
+        totalBytes += before.size;
+        if (!before.isFile() || before.nlink !== 1 || !Number.isSafeInteger(before.size) || before.size <= 0 || totalBytes > limit) throw err('APP_RECORDING_LIMIT', '录屏部分文件为空或过大');
+        await handle.chmod(0o600); await handle.sync();
+        const hash = crypto.createHash('sha256'), buffer = Buffer.alloc(65536); let offset = 0;
+        while (offset < before.size) {
+          const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, before.size - offset), offset);
+          if (!bytesRead) throw err('APP_RECORDING_PROTOCOL', '录屏部分文件读取不完整');
+          hash.update(buffer.subarray(0, bytesRead)); offset += bytesRead;
+        }
+        const after = await handle.stat(), named = await fsp.lstat(path.join(directory, name));
+        if (after.size !== before.size || after.mtimeMs !== before.mtimeMs || named.isSymbolicLink() || named.ino !== after.ino || named.dev !== after.dev) throw err('APP_RECORDING_PROTOCOL', '录屏部分文件在封存时改变');
+        files.push({ name, size: before.size, sha256: hash.digest('hex') });
+      } finally { await handle.close(); }
+    }
+    return { schemaVersion: 1, stopReason: 'target-lost', mediaState: value.mediaState, publishable: false,
+      target: { ...target }, files, ...(video ? { video: { ...video } } : {}) };
   }
   async _validateResult(result, directory) {
     if (!Number.isInteger(result.width) || result.width <= 0 || result.width > 4096 || !Number.isInteger(result.height) || result.height <= 0 || result.height > 4096 ||

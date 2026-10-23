@@ -1,6 +1,6 @@
 # Desktop capture for DSH
 
-`@openbot/dsh-desktop-capture` 0.2.0 is an optional MIT-licensed device plugin. It provides real desktop screenshots and bounded MP4 recordings with system-wide sound and microphone audio. The initial native package supports Apple Silicon and macOS 15 or newer. It contains no camera implementation.
+`@openbot/dsh-desktop-capture` 0.2.1 is an optional MIT-licensed device plugin. It provides real desktop screenshots and bounded MP4 recordings with system-wide sound and microphone audio. The initial native package supports Apple Silicon and macOS 15 or newer. It contains no camera implementation.
 
 Installing or importing the package does not capture content, request OS permissions, or compile native code. A user must grant screen recording and microphone access to the actual device host in macOS Settings before recording. Missing permission fails explicitly. Window capture stays bound to the selected process identity and window; a closed target fails without switching to another source.
 
@@ -62,3 +62,7 @@ The package has no install/postinstall lifecycle hook. The explicit `files` list
 
 
 Maintainers run `npm test` from a Git checkout. It preserves the original host/tool boundary tests and adds component import/lifecycle, build-command and native-protocol client tests. Fixtures use a private child of the standard OS temporary directory by default; set `OPENBOT_DEMO_TEST_TMPDIR` to an existing absolute directory to choose another fixture parent. The tests do not activate real targets, capture media or run the production AX helper. When the built demo helper is present, a separate artifact case verifies its Mach-O arm64 structure and, on macOS, its strict code signature. A source-only Git checkout skips that one case with an explicit build-required reason while running all pure tests. Run `npm run build:demo-native` before release artifact verification; exact archive/helper SHA admission remains the release catalog's responsibility. Tests are shipped in the public Git repository and intentionally excluded from the lean downloadable plugin archive. There are no install/postinstall test or build hooks.
+
+## Interrupted target recordings
+
+A verified original window disappearing may preserve private, incomplete media after confirmed process exit. The backend rejects with `APP_RECORDING_TARGET_LOST`; its `partialMedia` describes verified files and explicitly sets `publishable: false`. The host must independently verify and keep this evidence separate from completed recordings. A playable partial requires successful finalization and a decoded preview; other retained evidence is `unusable`. Unknown closure remains fenced. Permissions, process/window identity changes and cancellation do not qualify. No automatic source switch or completed film is produced.

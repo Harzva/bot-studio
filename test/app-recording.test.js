@@ -36,6 +36,11 @@ test('real recording service persists separate bounded media and attaches timest
   assert.equal(service.status('b').active.targetName, 'Safari');
   const result = await service.stop('a', started.recordingId);
   assert.equal(result.frameCount, 2); assert.equal(service.status('a').active, null);
+  const exact = service.statusExact('a', started.recordingId);
+  assert.equal(exact.mediaState, 'complete'); assert.equal(exact.publishable, true); assert.equal(exact.physicalClosure, true);
+  const reopened = new AppRecording({ root, backend: { status: () => ({ supported: true }) }, getBot: id => id === 'a' ? { id } : null });
+  assert.equal(reopened.statusExact('a', started.recordingId).mediaState, 'complete');
+  assert.equal(reopened.statusExact('a', started.recordingId).publishable, true);
   assert.equal(fs.statSync(path.join(root, started.recordingId, 'video.mp4')).mode & 0o777, 0o600);
   const messages = service.attach('a', started.recordingId, [{ role: 'user', content: 'what changed?' }]);
   assert.equal(messages[0].content.filter(x => x.type === 'image_url').length, 2);

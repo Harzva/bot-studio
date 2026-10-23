@@ -211,3 +211,140 @@ test('backend.close can cancel while readiness is pending', async t => {
   await backend.close(); await assert.rejects(pending, { code: 'ABORTED' });
   assert.equal(backend.active, false); await backend.close();
 });
+
+const frozen = state => ({ windowId: state.request.windowId, pid: state.request.pid, bundle: state.request.bundle, launchDate: state.request.launchDate });
+async function partialOutput(state, overrides = {}) {
+  await fs.writeFile(path.join(state.request.outputDir, 'recording.mp4'), 'retained-video');
+  await fs.writeFile(path.join(state.request.outputDir, 'frame-0.jpg'), 'decoded-frame');
+  return { type: 'target-lost', target: frozen(state), mediaState: 'partial',
+    video: { name: 'recording.mp4', width: 640, height: 480, durationSeconds: 1.25 }, ...overrides };
+}
+const applicationOptions = outputDir => ({ source: 'application', targetId: 'opaque', outputDir, cleanupGuard: async () => {} });
+test('native-confirmed target loss rejects only after close with independently hashed private partial', async t => {
+  const { backend, state, outputDir } = await fixture(t);
+  const session = await backend.start(applicationOptions(outputDir));
+  assert.deepEqual(session.target, frozen(state)); assert.equal(Object.isFrozen(session.target), true);
+  state.targetValid = false;
+  const child = state.children[0]; child.json(await partialOutput(state));
+  let settled = false; session.finished.catch(() => { settled = true; });
+  await new Promise(resolve => setImmediate(resolve)); assert.equal(settled, false);
+  child.emit('close', 1);
+  await assert.rejects(session.finished, error => {
+    assert.equal(error.code, 'APP_RECORDING_TARGET_LOST');
+    const partial = error.partialMedia; assert.equal(partial.publishable, false); assert.equal(partial.mediaState, 'partial');
+    assert.deepEqual(partial.target, session.target); assert.equal(partial.files.length, 2);
+    for (const file of partial.files) {
+      assert.equal(file.size, file.name === 'recording.mp4' ? 14 : 13);
+      assert.equal(file.sha256, require('node:crypto').createHash('sha256').update(file.name === 'recording.mp4' ? 'retained-video' : 'decoded-frame').digest('hex'));
+    }
+    assert.equal(Object.hasOwn(partial.video, 'path'), false); return true;
+  });
+  assert.equal(backend.active, false); assert.deepEqual(child.commands, []);
+  assert.equal((await fs.stat(path.join(outputDir, 'recording.mp4'))).mode & 0o777, 0o600);
+});
+test('backend target guard race requests native-verified drain and cleanup cancel does not destroy it', async t => {
+  const { backend, state, outputDir } = await fixture(t);
+  let targetClosed = false;
+  const session = await backend.start({ ...applicationOptions(outputDir), guard: async () => {
+    if (targetClosed) throw Object.assign(Error('target unavailable'), { code: 'APP_OBSERVATION_UNAVAILABLE' });
+  } });
+  targetClosed = true;
+  await new Promise(resolve => setTimeout(resolve, 825));
+  const child = state.children[0]; assert.deepEqual(child.commands, ['target-lost\n']);
+  const cleanup = session.cancel();
+  child.json(await partialOutput(state)); child.emit('close', 1);
+  await cleanup; await assert.rejects(session.finished, { code: 'APP_RECORDING_TARGET_LOST' });
+  assert.deepEqual(child.commands, ['target-lost\n']);
+});
+test('unusable native target-loss evidence preserves raw bytes without inventing a video', async t => {
+  const { backend, state, outputDir } = await fixture(t);
+  const session = await backend.start(applicationOptions(outputDir));
+  await fs.writeFile(path.join(outputDir, 'window-input.mp4'), 'unfinalized-input');
+  state.children[0].json({ type: 'target-lost', mediaState: 'unusable', target: frozen(state) });
+  state.children[0].emit('close', 1);
+  await assert.rejects(session.finished, error => {
+    assert.equal(error.code, 'APP_RECORDING_TARGET_LOST'); assert.equal(error.partialMedia.mediaState, 'unusable');
+    assert.equal(error.partialMedia.video, undefined); assert.deepEqual(error.partialMedia.files.map(file => file.name), ['window-input.mp4']); return true;
+  });
+});
+test('partial terminal rejects identity reuse, missing decoded frame, untrusted names and arbitrary helper metadata', async t => {
+  for (const kind of ['identity', 'missing-frame', 'path', 'extra', 'video', 'symlink', 'hardlink', 'empty', 'limit', 'bad-exit']) {
+    const { backend, state, outputDir } = await fixture(t);
+    const session = await backend.start(applicationOptions(outputDir));
+    const value = await partialOutput(state);
+    if (kind === 'identity') value.target.launchDate++;
+    if (kind === 'missing-frame') await fs.unlink(path.join(outputDir, 'frame-0.jpg'));
+    if (kind === 'path') await fs.writeFile(path.join(outputDir, 'private.txt'), 'not allowlisted');
+    if (kind === 'extra') value.files = [{ name: '../arbitrary', sha256: '0'.repeat(64), size: 1 }];
+    if (kind === 'video') value.video.name = '../elsewhere.mp4';
+    if (kind === 'symlink' || kind === 'hardlink') {
+      await fs.unlink(path.join(outputDir, 'frame-0.jpg'));
+      if (kind === 'symlink') await fs.symlink(path.join(outputDir, 'recording.mp4'), path.join(outputDir, 'frame-0.jpg'));
+      else await fs.link(path.join(outputDir, 'recording.mp4'), path.join(outputDir, 'frame-0.jpg'));
+    }
+    if (kind === 'empty') await fs.truncate(path.join(outputDir, 'recording.mp4'), 0);
+    if (kind === 'limit') await fs.truncate(path.join(outputDir, 'recording.mp4'), 128 * 1024 * 1024);
+    state.children[0].json(value); state.children[0].emit('close', kind === 'bad-exit' ? 0 : 1);
+    await assert.rejects(session.finished, error => { assert.equal(error.partialMedia, undefined); return true; });
+  }
+});
+test('permissions, authorization revocation, explicit abort and malformed protocol never become safe partial', async t => {
+  for (const kind of ['permission', 'authority', 'abort', 'protocol']) {
+    const { backend, state, outputDir } = await fixture(t);
+    let authorized = true; const controller = new AbortController();
+    const session = await backend.start({ ...applicationOptions(outputDir), signal: controller.signal,
+      cleanupGuard: async () => { if (!authorized) throw Object.assign(Error('revoked'), { code: 'REVOKED' }); } });
+    const value = await partialOutput(state);
+    if (kind === 'permission') state.permissions.screen = 'denied';
+    if (kind === 'authority') authorized = false;
+    if (kind === 'abort') controller.abort();
+    if (kind === 'protocol') state.children[0].stdout.write('invalid\n');
+    else state.children[0].json(value);
+    state.children[0].emit('close', 1);
+    await assert.rejects(session.finished, error => { assert.equal(error.partialMedia, undefined); return true; });
+  }
+});
+test('native drain without physical close remains fenced and never exposes partial evidence', async t => {
+  const { backend, state, outputDir } = await fixture(t, { ignoreClose: true, closeTimeout: 30 });
+  const session = await backend.start(applicationOptions(outputDir));
+  state.children[0].json(await partialOutput(state));
+  await assert.rejects(session.finished, error => { assert.equal(error.code, 'APP_RECORDING_CLOSE_FAILED'); assert.equal(error.partialMedia, undefined); return true; });
+  assert.equal(backend.active, true); assert.equal(backend.blocked, true);
+  state.children[0].emit('close', null); assert.equal(backend.active, false);
+});
+test('own-app native ready ack freezes full identity and mismatching ack fails closed', async t => {
+  for (const mismatch of [false, true]) {
+    const { backend, state, outputDir } = await fixture(t, { holdStart: true });
+    const pending = backend.start({ source: 'app', outputDir, cleanupGuard: async () => {} });
+    while (!state.children.length) await new Promise(resolve => setImmediate(resolve));
+    state.children[0].json({ type: 'started', target: { windowId: mismatch ? 999 : 123, pid: process.pid, bundle: 'openbot', launchDate: 1234.5 } });
+    if (mismatch) await assert.rejects(pending, { code: 'APP_RECORDING_PROTOCOL' });
+    else { const session = await pending; assert.equal(session.target.bundle, 'openbot'); await session.cancel(); }
+  }
+});
+
+test('ambiguous hint still requires native confirmation and generic authorization failures cancel', async t => {
+  for (const nativeRefusal of [false, true]) {
+    const { backend, state, outputDir } = await fixture(t);
+    let failGuard = false;
+    const session = await backend.start({ ...applicationOptions(outputDir), guard: async () => {
+      if (failGuard) throw Object.assign(Error('guard failed'), { code: nativeRefusal ? 'APP_OBSERVATION_UNAVAILABLE' : 'REVOKED' });
+    } });
+    failGuard = true;
+    if (nativeRefusal) {
+      await new Promise(resolve => setTimeout(resolve, 825));
+      assert.deepEqual(state.children[0].commands, ['target-lost\n']);
+      state.children[0].json({ type: 'error', message: 'Native identity reused or target still present' });
+    }
+    await assert.rejects(session.finished, error => { assert.equal(error.partialMedia, undefined); return true; });
+    assert.equal(state.children[0].commands.includes('cancel\n'), true);
+    if (!nativeRefusal) assert.equal(state.children[0].commands.includes('target-lost\n'), false);
+  }
+});
+test('explicit abort during native-confirmed terminal drain still cancels and suppresses partial', async t => {
+  const { backend, state, outputDir } = await fixture(t); const controller = new AbortController();
+  const session = await backend.start({ ...applicationOptions(outputDir), signal: controller.signal });
+  state.children[0].json(await partialOutput(state)); controller.abort();
+  await assert.rejects(session.finished, error => { assert.equal(error.code, 'ABORTED'); assert.equal(error.partialMedia, undefined); return true; });
+  assert.equal(state.children[0].commands.includes('cancel\n'), true);
+});

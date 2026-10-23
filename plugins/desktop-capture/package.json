@@ -1,6 +1,6 @@
 {
   "name": "@openbot/dsh-desktop-capture",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Host-injected desktop screenshots and system-audio/microphone recording for DSH",
   "license": "MIT",
   "type": "module",
