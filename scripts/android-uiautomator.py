@@ -49,21 +49,39 @@ def main():
         raise ValueError('Unsafe text target')
     # app_current() may pick a secondary virtual display on Huawei devices.
     # Match the host's physical/default display and owner-user policy exactly.
-    focus = device.shell(['dumpsys', 'window', 'displays']).output
-    blocks = re.split(r'(?=Display: mDisplayId=)', focus)
-    default_display = next((block for block in blocks if re.match(r'Display: mDisplayId=0(?:\s|$)', block)), '')
-    current = re.search(r'mCurrentFocus=Window\{[^\n]*?\su(\d+)\s([\w.]+)/', default_display)
-    if not current or current.group(1) != '0' or current.group(2) != expected['package']:
-        raise ValueError('Default-display foreground changed')
-    live()
-    # Instance index chooses exactly the observed node among matching fields.
-    matches = [n for n in nodes[:index] if all(n.get(k, '') == node.get(k, '') for k in ('class', 'resource-id', 'text', 'content-desc', 'package'))]
-    target = device(className=node.get('class'), resourceId=node.get('resource-id', ''), text=node.get('text', ''), description=node.get('content-desc', ''), packageName=node.get('package'), instance=len(matches))
+    def verify_foreground():
+        live()
+        focus = device.shell(['dumpsys', 'window', 'displays']).output
+        blocks = re.split(r'(?=Display: mDisplayId=)', focus)
+        default_display = next((block for block in blocks if re.match(r'Display: mDisplayId=0(?:\s|$)', block)), '')
+        current = re.search(r'mCurrentFocus=Window\{[^\n]*?\su(\d+)\s([\w.]+)/', default_display)
+        if not current or current.group(1) != '0' or current.group(2) != expected['package']:
+            raise ValueError('Default-display foreground changed')
+        live()
+    verify_foreground()
+    # XML serializes null text/description/resource-id as empty strings. Sending
+    # those as UiSelector constraints excludes null AccessibilityNodeInfo values.
+    # Keep exact XML identity checks above; omit only empty transport constraints.
+    fields = {'className': 'class', 'packageName': 'package',
+              'resourceId': 'resource-id', 'text': 'text', 'description': 'content-desc'}
+    selector = {key: node.get(attribute) for key, attribute in fields.items() if node.get(attribute)}
+    if not selector.get('className') or not selector.get('packageName'):
+        raise ValueError('Unsafe text target')
+    transport_matches = [candidate for candidate in nodes
+                         if all(candidate.get(fields[key], '') == value for key, value in selector.items())]
+    if len(transport_matches) != 1:
+        raise ValueError('Text transport selector ambiguous')
+    target = device(**selector)
     # Public set_text uses jsonrpc_call, which transparently restarts and retries
     # HTTPError/UiAutomationNotConnectedError in 3.5.0. Mutations must NEVER replay.
     # This version-pinned transport sends exactly one setText request.
     from uiautomator2.core import _jsonrpc_call
     live()
+    count = _jsonrpc_call(device._dev, device._device_server_port, 'count', [target.selector], 10, False)
+    live()
+    if type(count) is not int or count != 1:
+        raise ValueError('Text transport selector ambiguous')
+    verify_foreground()
     _jsonrpc_call(device._dev, device._device_server_port, 'setText', [target.selector, request['text']], 10, False)
     print(json.dumps({'ok': True}))
 
@@ -79,7 +97,7 @@ if __name__ == '__main__':
             'Invalid fixed worker request', 'Phone lease stopped before dispatch',
             'Text target disappeared', 'Text target changed or ambiguous',
             'Checkout boundary', 'Unrelated overlay', 'Text target changed',
-            'Unsafe text target', 'Default-display foreground changed',
+            'Unsafe text target', 'Default-display foreground changed', 'Text transport selector ambiguous',
         }
         message = str(error) if str(error) in safe_messages else 'Phone text operation failed'
         print(json.dumps({'error': type(error).__name__, 'message': message}), file=sys.stderr)

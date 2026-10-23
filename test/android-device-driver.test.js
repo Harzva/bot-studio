@@ -64,6 +64,8 @@ u2.connect_usb = lambda serial: Device()
 core = types.ModuleType('uiautomator2.core')
 calls = []
 def send(*args):
+    if args[2] == 'count': return 1
+    assert 'description' not in args[3][0] and 'instance' not in args[3][0]
     calls.append(args)
     assert args[2] == 'setText' and args[3][1] == '北京美食'
 core._jsonrpc_call = send
@@ -76,7 +78,42 @@ def execute():
 execute()
 assert len(calls) == 1
 calls.clear()
+# Empty native text and description can both be null despite XML empty strings.
+xml = xml.replace('text="搜索"', 'text=""')
+request['target']['text'] = ''
+def empty_text_send(*args):
+    if args[2] == 'count': return 1
+    assert 'text' not in args[3][0] and 'description' not in args[3][0]
+    assert 'instance' not in args[3][0]
+    calls.append(args)
+core._jsonrpc_call = empty_text_send
+execute()
+assert len(calls) == 1
+calls.clear()
+# Exact bounds validation picks one target, but the omitted transport fields
+# would match another node with different bounds/text/description: refuse.
+original_xml = xml
+xml = xml.replace('</hierarchy>', '<node text="different" content-desc="different" resource-id="search" package="com.android.settings" class="android.widget.AutoCompleteTextView" bounds="[0,200][100,300]" password="false" /></hierarchy>')
+try:
+    execute()
+    raise AssertionError('expected broad XML selector rejection')
+except ValueError as error:
+    assert str(error) == 'Text transport selector ambiguous'
+assert len(calls) == 0
+xml = original_xml
+# The server can see a duplicate outside this XML: its count must also be one.
+def ambiguous_server(*args):
+    assert args[2] == 'count'
+    return 2
+core._jsonrpc_call = ambiguous_server
+try:
+    execute()
+    raise AssertionError('expected server selector rejection')
+except ValueError as error:
+    assert str(error) == 'Text transport selector ambiguous'
+assert len(calls) == 0
 def uncertain(*args):
+    if args[2] == 'count': return 1
     calls.append(args)
     raise RuntimeError('response lost after action')
 core._jsonrpc_call = uncertain
@@ -98,6 +135,7 @@ with tempfile.NamedTemporaryFile() as marker:
 assert len(calls) == 0
 request.pop('stopPath')
 def private_failure(*args):
+    if args[2] == 'count': return 1
     raise RuntimeError('北京美食 private selector')
 core._jsonrpc_call = private_failure
 sys.stdin = io.TextIOWrapper(io.BytesIO(json.dumps(request).encode()))
