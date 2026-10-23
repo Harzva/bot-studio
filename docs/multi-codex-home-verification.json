@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "updatedAt": "2026-10-23T14:57:52.895901+00:00",
+  "updatedAt": "2026-10-23T14:59:47.572383+00:00",
   "status": "source-accepted-build-pending",
   "owner": "MULTI-CODEX-HOME-20261023",
   "source": {
     "root": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-multi-codex-home-20261023",
-    "commit": "3852ea0539ca35c0c16a53931c82236315eaf0e3",
-    "sourceSha256": "eb9b03735cf2eb1c9c25ecb031b2bd65ca8b5a83a091dfe2bab91c962fd95e15",
+    "commit": "3da2655afd398830933e31bc2543124c0376e072",
+    "sourceSha256": "7231010b1095127ec8912491e24dc3bc0e6234414a95370361797294e53e7f66",
     "runtimeFileCount": 928,
     "originalBaseCommit": "e26d15e7311cc579c11aa7f5b533b5752f29d4ea",
     "acceptedNativeMainlineMerged": "134e3acee79adb81b7c720fb74753e36ac0a3233",
@@ -95,7 +95,9 @@
         "native-source-05",
         "native-source-06",
         "native-source-07"
-      ]
+      ],
+      "sourceSha256": "eb9b03735cf2eb1c9c25ecb031b2bd65ca8b5a83a091dfe2bab91c962fd95e15",
+      "postAcceptanceRuntimeChange": "Only scripts/check-ui-baseline.js and renderer/ui-baseline.json registration; reviewed application behavior and UI assets unchanged."
     },
     "uiBaselineRegistration": {
       "ok": true,

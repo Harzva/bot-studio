@@ -279,8 +279,17 @@ async function previewAndApplyCreate(alias, label) {
   const expectedPath = path.join(homeRoot, alias);
   assert(pathText.includes(expectedPath), 'Create preview must show its exact isolated path.');
   assert.equal(fs.existsSync(expectedPath), false, 'Create preview must not create a Home before confirmation.');
+  const planPreview = page.locator('#multi-codex-home-plan-preview');
+  await planPreview.scrollIntoViewIfNeeded();
+  const confirmButton = planPreview.locator('[data-mc-action="apply-plan"]');
+  await confirmButton.scrollIntoViewIfNeeded();
+  assert(await confirmButton.isVisible(), 'The preview confirmation must be visible in its screenshot.');
+  const confirmBounds = await confirmButton.boundingBox();
+  const viewportHeight = await page.evaluate(() => innerHeight);
+  assert(confirmBounds && confirmBounds.y >= 0 && confirmBounds.y + confirmBounds.height <= viewportHeight,
+    'The preview confirmation must fit within the captured viewport.');
   await capture(`U0${rowCount + 2}-${alias}-create-preview`);
-  await page.locator('[data-mc-action="apply-plan"]').click();
+  await confirmButton.click();
   await until(async () => (await page.locator('#multi-codex-home-list .multi-home-row').count()) === rowCount + 1, alias + ' create apply');
   const status = await homeStatus();
   const home = status.homes.find(item => item.alias === '@' + alias);
@@ -469,7 +478,26 @@ async function closeOwnedApp(phase) {
     await page.locator('.bot-item[data-id="mch_writing"]').waitFor({ state: 'attached' });
     await page.bringToFront();
     await (await app.browserWindow(page)).evaluate(window => window.setSize(1440, 960));
-    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const nativeAppearance = await until(async () => {
+      const value = await page.evaluate(() => window.grokbot.getAppearance());
+      return value?.effective ? value : null;
+    }, phase + ' native appearance');
+    assert(['light', 'dark'].includes(nativeAppearance.effective),
+      'The real native appearance must report a concrete effective theme before media is emulated.');
+    await page.emulateMedia({ colorScheme: nativeAppearance.effective, reducedMotion: 'reduce' });
+    const rendererAppearance = await until(async () => {
+      const value = await page.evaluate(() => ({
+        selected: document.querySelector('#set-theme')?.value,
+        dark: matchMedia('(prefers-color-scheme: dark)').matches,
+        background: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
+      }));
+      return value.selected === nativeAppearance.theme && value.dark === (nativeAppearance.effective === 'dark') && value.background ? value : null;
+    }, phase + ' renderer media matching native appearance');
+    assert.equal(rendererAppearance.selected, nativeAppearance.theme,
+      'The renderer preference must match the real persisted native preference.');
+    const appearance = { nativeAppearance, rendererAppearance,
+      rendererMediaSource: 'Playwright colorScheme matched to native getAppearance().effective' };
+    check('App ' + phase + ' renderer media matches native ' + nativeAppearance.effective + ' appearance', appearance);
     const runtime = await app.evaluate(({ app }) => ({
       packaged: app.isPackaged, appPath: app.getAppPath(), userData: app.getPath('userData'),
       home: process.env.HOME, nodeHome: process.getBuiltinModule('node:os').homedir(), registry: process.env.CODEXHOME_REGISTRY,
@@ -480,7 +508,8 @@ async function closeOwnedApp(phase) {
     assert.equal(runtime.userData, profile); assert.equal(runtime.home, systemHome); assert.equal(runtime.nodeHome, systemHome);
     assert.equal(runtime.registry, registryPath); assert.equal(runtime.codexBinary, codexBin);
     report.runtime ||= runtime;
-    report.launches.push({ phase, pid: app.process().pid, runtime }); saveReport();
+    report.launches.push({ phase, pid: app.process().pid, runtime, appearance }); saveReport();
+    return appearance;
   }
   await launchOwnedApp('initial');
 
@@ -493,9 +522,20 @@ async function closeOwnedApp(phase) {
   assert.deepEqual(status.homes, []); assert.deepEqual(status.servers, []);
   assert.equal(fs.existsSync(registryPath), false, 'A read-only empty registry check must not create a user account.');
   assert.equal(fs.existsSync(path.join(userHome, '.codexhome', 'registry.json')), false, 'No default real-user registry may be touched.');
+  const homeTitle = page.locator('#multi-codex-home-title');
+  const emptyHomeState = page.locator('#multi-codex-home-list .multi-home-empty');
+  await homeTitle.scrollIntoViewIfNeeded();
+  await emptyHomeState.scrollIntoViewIfNeeded();
+  const titleBounds = await homeTitle.boundingBox();
+  const emptyBounds = await emptyHomeState.boundingBox();
+  const viewportHeight = await page.evaluate(() => innerHeight);
+  assert(titleBounds && titleBounds.y >= 0 && titleBounds.y + titleBounds.height <= viewportHeight &&
+    emptyBounds && emptyBounds.y >= 0 && emptyBounds.y + emptyBounds.height <= viewportHeight,
+  'The empty Home registry screenshot must include both the Codex accounts title and empty state.');
   await capture('U01-app-connections-light');
   check('App Connections reads the isolated empty registry without starting a server or login', {
-    available: status.available, registryPath: status.registryPath, homes: status.homes.length, servers: status.servers.length
+    available: status.available, registryPath: status.registryPath, homes: status.homes.length, servers: status.servers.length,
+    screenshotViewport: { title: titleBounds, emptyState: emptyBounds }
   });
 
   const firstHome = await previewAndApplyCreate('research', 'Research Home');
@@ -550,8 +590,8 @@ async function closeOwnedApp(phase) {
       const box = row.getBoundingClientRect(); return { left: box.left, right: box.right, width: box.width };
     }) }));
   assert(compactLayout.homeRows.length === 3 && compactLayout.homeRows.every(row => row.width > 0 && row.right <= compactLayout.viewportWidth + 2),
-    'Compact Home cards must remain within the App window.');
-  check('Dark compact App Connections keeps all three Home cards inside the viewport', compactLayout);
+    'Compact Home cards must remain within the App window width.');
+  check('Dark compact App Connections: all three Home cards fit compact width', compactLayout);
 
   const managedHomes = [firstHome, secondHome];
   for (const home of managedHomes) {
@@ -570,7 +610,11 @@ async function closeOwnedApp(phase) {
   });
   await setTheme('light');
   await setWindowSize(1440, 960);
-  await capture('U06-two-official-app-servers-light');
+  for (const home of managedHomes) {
+    const row = page.locator('.multi-home-row[data-home-id="' + home.id + '"]');
+    await row.scrollIntoViewIfNeeded();
+    await capture('U06-' + home.alias.slice(1) + '-server-light');
+  }
 
   for (const home of managedHomes) {
     verifyReservation();
@@ -586,7 +630,11 @@ async function closeOwnedApp(phase) {
   assert.equal(fs.existsSync(path.join(secondHome.path, 'auth.json')), false);
   await setTheme('dark');
   await setWindowSize(970, 740);
-  await capture('U07-empty-account-refresh-dark');
+  for (const home of managedHomes) {
+    const row = page.locator('.multi-home-row[data-home-id="' + home.id + '"]');
+    await row.scrollIntoViewIfNeeded();
+    await capture('U07-' + home.alias.slice(1) + '-empty-account-dark');
+  }
   check('Account refresh leaves both empty file-store Homes signed out and makes no login or model request', {
     homes: managedHomes.map(home => home.id), accountState: status.servers.map(server => ({ id: server.id, account: server.account, login: server.login?.status || 'idle' })),
     loginActions: report.multiCodexActions.filter(call => call.action === 'login').length,
@@ -735,6 +783,9 @@ async function closeOwnedApp(phase) {
   const authorizationFile = path.join(profile + '.chatgpt-plan', 'accounts.enc');
   const authorizationDigest = crypto.createHash('sha256').update(fs.readFileSync(authorizationFile)).digest('hex');
   const beforeRestart = await appCall('loadState');
+  const nativeAppearanceBeforeRestart = await page.evaluate(() => window.grokbot.getAppearance());
+  assert.equal(nativeAppearanceBeforeRestart.theme, 'dark', 'The last native appearance selection must be dark before restart.');
+  assert.equal(nativeAppearanceBeforeRestart.effective, 'dark', 'The native effective appearance must be dark before restart.');
   const bindings = beforeRestart.bots.map(bot => ({ id: bot.id, binding: bot.executorBinding }));
   const initialPid = app.process().pid;
   await closeOwnedApp('before-restart');
@@ -742,7 +793,17 @@ async function closeOwnedApp(phase) {
     pid: initialPid, authorizationWriterReleased: true, ownedServersExited: true,
     businessArchive: report.archive.preservedArchive, credentialsExcluded: true
   });
-  await launchOwnedApp('restart');
+  const restartAppearance = await launchOwnedApp('restart');
+  assert.equal(restartAppearance.nativeAppearance.theme, nativeAppearanceBeforeRestart.theme,
+    'A real App restart must preserve the persisted native theme preference.');
+  assert.equal(restartAppearance.nativeAppearance.effective, nativeAppearanceBeforeRestart.effective,
+    'A real App restart must preserve the native effective theme.');
+  check('Actual App restart preserves native appearance before matching renderer media', {
+    beforeRestart: nativeAppearanceBeforeRestart,
+    afterRestart: restartAppearance.nativeAppearance,
+    rendererAppearance: restartAppearance.rendererAppearance,
+    rendererMediaSource: restartAppearance.rendererMediaSource
+  });
   assert.notEqual(app.process().pid, initialPid, 'Restart must use a new actual Electron process.');
   await openApps();
   const restartedStatus = await homeStatus();
