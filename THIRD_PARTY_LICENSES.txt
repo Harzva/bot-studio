@@ -497,3 +497,8 @@ xterm.js terminal renderer
 - Exact distribution files, original notices and package integrity:
   renderer/vendor/xterm/{XTERM-LICENSE.txt,ADDON-FIT-LICENSE.txt,PROVENANCE.json}.
 - https://github.com/xtermjs/xterm.js
+
+node-pty 1.2.0-beta.15 (MIT)
+The release snapshot applies a verified two-line ASAR helper-path compatibility fix.
+Original and patched SHA-256 values and exact substitutions: src/node-pty-asar-compat.js.
+Upstream package license is preserved in the bundled node_modules/node-pty directory.

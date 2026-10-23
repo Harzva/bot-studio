@@ -79,6 +79,13 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
     }
   }
   const dshRuntime = pkg.dependencies?.['@openbot/bot-agent-runtime'] ? verifyDshDistribution(asar, archive, build, pkg) : undefined;
+  if (build.files['src/node-pty-asar-compat.js']) {
+    const compat = require('../src/node-pty-asar-compat');
+    if (build.productionDependencies['node_modules/node-pty']?.version !== compat.version ||
+        build.productionFiles['node_modules/node-pty/lib/unixTerminal.js'] !== compat.patchedSha256) {
+      throw new Error('Packaged node-pty is missing its reviewed physical-ASAR path fix');
+    }
+  }
   for (const [name, digest] of Object.entries(build.productionFiles)) {
     if (hash(asar.extractFile(archive, name)) !== digest) throw new Error('Packaged dependency digest mismatch: ' + name);
   }

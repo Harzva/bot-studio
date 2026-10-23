@@ -31,3 +31,7 @@ The Electron distribution must unpack the complete `vendor/dsh-superterminal-ope
 Plugin state rejects symlink directories/files and nonregular or oversized settings files. Disk revisions/settings are rechecked before writes. Concurrent disable/close share one cleanup; disabling drains resources even if settings persistence fails. These checks do not claim protection against a malicious process running as the same OS user.
 
 External-HOME regression evidence: `/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023/backend-external-home-tests.tap`. Tests use owned temporary directories, actual PTYs, an owned socket and synthetic SQLite/profile archives; external state is retained while an internal business-profile symlink still rejects.
+
+## Packaged PTY compatibility
+
+The pinned node-pty 1.2.0-beta.15 dependency rewrites an already unpacked ASAR path twice. `scripts/prepare-node-pty.js` applies the exact version/SHA-verified substitution from `src/node-pty-asar-compat.js` only inside the fresh build snapshot, before production dependency fingerprinting. Release checks require its patched SHA. The runtime never edits the signed bundle or shared development dependencies. The regression proves an actual PTY spawn fails before this fix and produces output after it from an `app.asar.unpacked` directory.

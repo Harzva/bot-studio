@@ -176,7 +176,7 @@
     "test:desktop-capture-plugin": "node --test test/desktop-capture-plugin-manager.test.js test/desktop-capture-bundle.test.js test/desktop-capture-download.test.js test/main-capture-profile.test.js",
     "test:room-capture": "node --test test/game-room-capture.test.js test/game-room-recording-host.test.js test/game-room-recording-history.test.js",
     "test:app-demo": "node --test test/app-demo-*.test.js test/demo-foreground.test.mjs",
-    "test:superterminal": "node --test test/superterminal-host.test.js test/superterminal-tools.test.js test/superterminal-runtime.test.js"
+    "test:superterminal": "node --test test/superterminal-host.test.js test/superterminal-tools.test.js test/superterminal-runtime.test.js test/node-pty-asar-compat.test.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",
