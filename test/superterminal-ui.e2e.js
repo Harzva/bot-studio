@@ -116,6 +116,7 @@ const evidence = {
   isolatedProfiles: [],
   checks: [],
   screenshots: [],
+  terminalOpenDiagnostics: [],
   rendererHttpRequests: [],
   rendererErrors: [],
   sessions: [],
@@ -181,6 +182,54 @@ function inspectTerminalHomeBoundary(profile) {
     owner: stat && stat.uid, mode: stat && (stat.mode & 0o777).toString(8),
     realpathMatches: !!stat && fs.realpathSync(root) === root
   };
+}
+
+async function captureTerminalOpenFailure(page, botId, label) {
+  const diagnostic = { label, at: new Date().toISOString(), screenshot: path.join(output, 'terminal-open-failure-' + label + '.png') };
+  const attempt = async operation => {
+    try { return await operation(); }
+    catch (error) { return { captureError: error.message || String(error) }; }
+  };
+  diagnostic.dom = await attempt(() => page.evaluate(() => {
+    const dialog = document.querySelector('#superterminal-dialog');
+    const message = document.querySelector('#superterminal-dialog-message');
+    const button = document.querySelector('#superterminal-new');
+    const tabs = document.querySelector('#superterminal-terminal-tabs');
+    const empty = document.querySelector('#superterminal-empty');
+    const describe = element => element ? {
+      text: (element.innerText || element.textContent || '').trim().slice(0, 5000),
+      state: element.dataset && element.dataset.state || '', role: element.getAttribute('role'),
+      ariaLive: element.getAttribute('aria-live'), hidden: !!element.hidden,
+      disabled: !!element.disabled, open: !!element.open, visible: !!element.getClientRects().length
+    } : null;
+    return {
+      dialog: describe(dialog), dialogText: (dialog && dialog.innerText || '').trim().slice(0, 8000),
+      message: describe(message), newButton: describe(button), tabs: describe(tabs),
+      tabCount: document.querySelectorAll('#superterminal-terminal-tabs [role="tab"]').length,
+      empty: describe(empty), selectedBot: document.querySelector('#superterminal-bot-select')?.value || '',
+      launcher: document.querySelector('#superterminal-launcher-select')?.value || ''
+    };
+  }));
+  diagnostic.screenshotError = await attempt(async () => {
+    await page.locator('#superterminal-dialog').screenshot({ path: diagnostic.screenshot });
+    evidence.screenshots.push(path.basename(diagnostic.screenshot));
+    return null;
+  });
+  diagnostic.statusAfterUiFailure = await attempt(() => page.evaluate(() => window.grokbot.superterminalStatus()));
+  diagnostic.listAfterUiFailure = await attempt(() => page.evaluate(id =>
+    window.grokbot.superterminalInvoke({ botId: id, operation: 'list', args: {} }), botId));
+  diagnostic.requestId = 'e2e-diagnostic-' + crypto.randomUUID();
+  diagnostic.directOpen = await attempt(() => page.evaluate(({ id, requestId }) => Promise.race([
+    window.grokbot.superterminalInvoke({ botId: id, operation: 'open', args: { requestId, launcher: 'shell', rows: 25, cols: 100 } }),
+    new Promise(resolve => setTimeout(() => resolve({ timedOut: true }), 15000))
+  ]), { id: botId, requestId: diagnostic.requestId }));
+  diagnostic.statusAfterDirectOpen = await attempt(() => page.evaluate(() => window.grokbot.superterminalStatus()));
+  diagnostic.listAfterDirectOpen = await attempt(() => page.evaluate(id =>
+    window.grokbot.superterminalInvoke({ botId: id, operation: 'list', args: {} }), botId));
+  evidence.terminalOpenDiagnostics.push(diagnostic);
+  console.error('SUPERTERMINAL_OPEN_DIAGNOSTIC ' + JSON.stringify({ label, dom: diagnostic.dom,
+    directOpen: diagnostic.directOpen, statusAfterDirectOpen: diagnostic.statusAfterDirectOpen }));
+  return diagnostic;
 }
 
 function findSymlinksByName(root, name) {
@@ -337,7 +386,11 @@ async function firstPass() {
     await page.locator('#superterminal-new:enabled').waitFor();
     await page.locator('#superterminal-launcher-select').selectOption('shell');
     await page.locator('#superterminal-new').click();
-    await page.locator('#superterminal-terminal-tabs [role="tab"]').first().waitFor();
+    try { await page.locator('#superterminal-terminal-tabs [role="tab"]').first().waitFor(); }
+    catch (error) {
+      await captureTerminalOpenFailure(page, profile.botId, 'zh-light');
+      throw error;
+    }
     await page.locator('#superterminal-take-control:visible').waitFor();
     const launcherHome = inspectTerminalHomeBoundary(profile);
     evidence.isolatedProfiles.find(item => item.botId === profile.botId).launcherHomeBoundary = launcherHome;
