@@ -2201,3 +2201,15 @@ Company kit: /Volumes/酷狼/构建产物/OpenBot/releases/team-sso-20261023/Ope
 命令历史/搜索/显式重跑和每BOT默认设置已合原生主线并安装正式OpenBot。构建冻结7b8ef976，source bd1bf9af、ASAR cf4f9eb4；后续仅交付文档。实际包终端36/原生36/团队16和MCP18；DSH/Pi/legacy37次真实模型以900运行文件与699完整依赖字节不变桥接，不称最终包重复请求。源码分次988核心/2538TAP/3skip，原失败保留，不称单次npm全绿。包44图引用/42唯一SHA及正式4图有界Luna复核。
 
 正常安装、普通启动39124、重启42890和最终再打开45675验收完成。无强退；12BOT/12消息及保护资料保留，数据库七表全部行相同、索引只有已裁决扫描元数据变化。真实profile插件未安装/未自动启用；完整备份和永久DMG保留。详见[历史增强用法与边界](superterminal-history.md)和[机器回执](superterminal-history-verification.json)。办公室、多Codex、SSO等独立WIP未覆盖，不称完整第三方插件市场。
+
+## 2026-10-23 — LAN employee passwords and account administration candidate
+
+Merged released native 134e3ace/0.14.3 into the existing SSO candidate before implementation. Added mail-free employee number/password login, verified-email self-service credentials, local operator bootstrap/recovery, account-admin employee creation/reset, team-admin-scoped assignment and optional verified email binding. Temporary credentials expire after seven days and require a change before business access. Stable identity and existing teams survive binding. Legacy email-only services retain their login flow.
+
+Feature commit 38fc646; product and packaging freeze 67d7c26dc308738c1e998faabcb4054aa11a838e. Desktop source e0f1b9fa6198d02cd4ab482f01b0887b53a2ff07f7b9dec1e1d0b50895eb8e59 covers 904 files. UI348/1inline/114 resources: 97e0693317197b08cd032f31bfaa93ec450ef9bfea48d32260da868bf81b68ba. Only the two human-team protected assets changed; the other 346 retain native 0.14.3 bytes. Component review is not full Electron/package acceptance.
+
+Validation: all configured human-team suites 164 passed; collection/kit/vendor HTTP/web-console 14 passed; after archive metadata correction, extracted kit closure and real CLI/OIDC/team/assets smoke 1 passed (overlaps the 14). Employee headless UI 31, SSO UI 35 and selected baseline guards 12 passed. Initial focus-fixture and Mac metadata failures are retained with their corrections. No whole-repository npm or full-app acceptance claim. Details: [verification receipt](team-employees-verification.json).
+
+Company source kit: /Volumes/酷狼/构建产物/OpenBot/releases/employee-login-20261023/OpenBot-company-kit-employees-67d7c26.tar.gz; SHA256 a297cd970add2ee4497771091df9b6f6c1fce76c95db510ba1e8e40d8d7f333d; 108944 bytes. All 54 manifest source files match the frozen commit; all 56 archive files including generated package/manifest are accounted for. Dependencies must be prepared separately before offline deployment. Real company DNS/CA/separate machines were not deployed.
+
+Source and service-kit candidate only: no Mac App/DMG build, canonical merge/install, real-profile or production-service changes. The other MULTI-CODEX-HOME task retains the aa272 GUI/install reservation. Later integration must use the then-current mainline, preserve parallel WIP and repeat actual package/install acceptance. The independent browser data console keeps email login; this employee UI is in the desktop app.
