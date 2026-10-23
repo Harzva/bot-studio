@@ -463,8 +463,10 @@ async function closeOwnedApp(phase) {
       if (/^https?:/i.test(request.url())) { report.rendererRequests.push(request.url()); saveReport(); }
     });
     await page.locator('#chat-input').waitFor();
-    await page.locator('.bot-item[data-id="mch_research"]').waitFor();
-    await page.locator('.bot-item[data-id="mch_writing"]').waitFor();
+    // A restart restores the Projects navigation, where the loaded BOT list is
+    // intentionally hidden. Its attached rows establish renderer-state readiness.
+    await page.locator('.bot-item[data-id="mch_research"]').waitFor({ state: 'attached' });
+    await page.locator('.bot-item[data-id="mch_writing"]').waitFor({ state: 'attached' });
     await page.bringToFront();
     await (await app.browserWindow(page)).evaluate(window => window.setSize(1440, 960));
     await page.emulateMedia({ reducedMotion: 'reduce' });
