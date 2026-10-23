@@ -1,0 +1,155 @@
+{
+  "schema": 1,
+  "updatedAt": "2026-10-23T13:31:20.693Z",
+  "status": "source-integrated-native-acceptance-pending",
+  "owner": "MULTI-CODEX-HOME-20261023",
+  "source": {
+    "root": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-multi-codex-home-20261023",
+    "commit": "04c806117eb370c4afefcabfbb1d5c4c2ff4114e",
+    "sourceSha256": "9435556780c5ddb9cc2fcfebb9dddaa31af8d419b6113b6f7a299453690afeea",
+    "runtimeFileCount": 921,
+    "originalBaseCommit": "e26d15e7311cc579c11aa7f5b533b5752f29d4ea",
+    "acceptedNativeMainlineMerged": "7b8ef976cf8b692f165ff1e538994d8a1264342d",
+    "mergeCommit": "52d3c869a56f5bc419289168172633fc8924056c",
+    "appVersionCurrentlyInherited": "0.14.3"
+  },
+  "sourceMergedToSharedMainline": false,
+  "newAppBuilt": false,
+  "canonicalInstalled": false,
+  "implemented": [
+    "One settings entry for isolated native Codex Homes and app-owned ChatGPT authorization",
+    "Per-Home account server lifecycle and BOT/project-session binding; native Home terminal leases",
+    "Encrypted ChatGPT sidecar, consent and account-specific models; stable continuation identity and per-Home revocation",
+    "Bearer-free effective-config admission before token injection; fixed provider and rechecks before attach",
+    "Unknown native outcome blocks replay; completion receipt alone marks subscription usage verified",
+    "Preserved 0.14.3 terminal history, search, explicit rerun and per-BOT defaults"
+  ],
+  "validation": {
+    "fullNpm": {
+      "sourceCommit": "ce6f3f66d5e66161749f7bd4b42715bf6d15ec36",
+      "exitCode": 0,
+      "corePassed": 988,
+      "coreTotal": 988,
+      "tapGroups": 44,
+      "tapPassed": 2654,
+      "tapFailed": 0,
+      "tapSkipped": 3,
+      "completedAt": "2026-10-23T13:10:21Z",
+      "laterChanges": "UI consent/error copy and native acceptance harness, then preserved 0.14.3 history integration; affected tests run separately"
+    },
+    "historyMerge": {
+      "sourceCommit": "52d3c869a56f5bc419289168172633fc8924056c",
+      "superterminalPassed": 40,
+      "multiCodexHomePassed": 115,
+      "completedAt": "2026-10-23T13:26:57.415Z"
+    },
+    "headlessUI": {
+      "homeChecks": 27,
+      "controlChecks": 7,
+      "planChecks": 29,
+      "scope": "Synthetic Chromium component fixtures; not a real App or package acceptance"
+    },
+    "realEmptyHomes": {
+      "success": true,
+      "binarySha256": "248ff9873b6fb35124a86bdffa013a09e1bd17f106385124e3dda73e9eb157ad",
+      "distinctProcesses": 2,
+      "completedAt": "2026-10-23T13:24:34.767Z",
+      "scope": {
+        "realOfficialProcesses": true,
+        "realLogin": false,
+        "realAuthenticatedAccount": false,
+        "modelRequest": false,
+        "userHomeRead": false,
+        "install": false
+      }
+    },
+    "independentPlanRuntime": {
+      "accepted": true,
+      "testedCommit": "ce6f3f66d5e66161749f7bd4b42715bf6d15ec36",
+      "scope": "Actual official binary and product client; synthetic bearer, network denied, no turn/start; implicit Home/project MCP rejected before token injection"
+    },
+    "nativeUIAndAppRestart": "Prepared; not yet run",
+    "uiBaselineRegistration": "Pending actual source UI acceptance; existing guard not bypassed"
+  },
+  "limits": [
+    "Real two-account OAuth and authenticated inference are not tested.",
+    "Real Electron safeStorage, App restart and packaged UI are pending.",
+    "ChatGPT-plan interactive SuperTerminal is intentionally unsupported; native Codex Home terminals are supported.",
+    "Model enumeration does not prove quota or successful use; no quota/reset is inferred.",
+    "Source, package and canonical installation remain separate acceptance gates."
+  ],
+  "pending": [
+    "Acquire a fresh released GUI/install window, preserving other owners and newest native mainline.",
+    "Run real source Electron UI and synthetic encrypted-account normal restart; obtain Luna visual review.",
+    "Register the reviewed UI baseline, build on Kulang, verify actual package and DMG.",
+    "Complete authorized canonical backup/install/restart/data-preservation acceptance.",
+    "Complete actual user OAuth and subscription conversation acceptance with explicit account interaction."
+  ],
+  "evidence": [
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/full-regression-integrated-exit.json",
+      "sha256": "a36d4dcbfd08897b0c71a4cbff5d59ae405ce461e43af1d08ff70ed3812892ed",
+      "bytes": 520
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/full-regression-integrated.log",
+      "sha256": "afab0521e29a3f4f121498c130d5f0a96be6d1ced95e66c0189f62371e64322d",
+      "bytes": 772650
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/history-merge-regression-exit.json",
+      "sha256": "7617e08007b7153ca7d64e548a227312dec97d64b9dad94edbc16d24d97a019b",
+      "bytes": 561
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/history-merge-superterminal.tap",
+      "sha256": "efa20b1c978bbb0587493a9684dfe3d9445f9de03198e0f9e65a328d8015b7ac",
+      "bytes": 9353
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/history-merge-multi-codex-home.tap",
+      "sha256": "6c61e3b41f3ad0da45787a8aa97e29f00836feeb37e8537a5ff2c2dc7c12f7bd",
+      "bytes": 29199
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/plan-preflight-regression-1.tap",
+      "sha256": "f1e55e4cd7bbbab60c1c545b5eb29392278b458c9c9d2c226012ee72dffffba7",
+      "bytes": 29187
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/independent-client-review-accepted.json",
+      "sha256": "366a8d9034d8da05dbd30bbde0bd2a2654ff6e418f74fb3e127aba057ddec16f",
+      "bytes": 1346
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/real-servers/real-servers-integrated.tap",
+      "sha256": "3affcae3105662c7ff08e05ce798fa9ce86756ac5628144788caafbe2fd07acd",
+      "bytes": 631
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/real-servers/run-FT4YM7/receipt.json",
+      "sha256": "c91eb216c4c5b1681421fe5b32725cd1c4efe1c09013a7a83668912174691cf9",
+      "bytes": 5541
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/ui-component/summary.json",
+      "sha256": "d37bc49053fcecc10b6a1ef0e87b4ef422b06a978d5f701d6087aa82f252e68a",
+      "bytes": 2400
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/ui-component/plan-ui/controls-regression-final-2/verification.json",
+      "sha256": "d29a0c8d2b5ed1c519523f9c92d4e157b98aa6ef704e362780b667de6b803b1a",
+      "bytes": 796
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/ui-component/plan-ui/consent-preflight-semantic-final-20261023/verification.json",
+      "sha256": "3dece6df20f9dc700712f19615763dd466631025d511a2290723de16dba432eb",
+      "bytes": 4262
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/fixture-retention-receipt.json",
+      "sha256": "f56f2867d6450580517fbb7a302f4527d51b4f6b805efd3538e03247157789b4",
+      "bytes": 4585
+    }
+  ]
+}
