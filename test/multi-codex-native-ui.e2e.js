@@ -133,6 +133,9 @@ const homeRoot = profile + '.codex-homes';
 const registryPath = path.join(userHome, '.codexhome', 'registry.json');
 const importedHome = path.join(ownedRun.owned, 'synthetic-import-home');
 fs.mkdirSync(importedHome, { mode: 0o700 });
+// Import admits an existing Codex Home, not an arbitrary empty directory.
+const importedConfiguration = 'model = "fixture-model"\n';
+fs.writeFileSync(path.join(importedHome, 'config.toml'), importedConfiguration, { mode: 0o600 });
 fs.mkdirSync(path.dirname(registryPath), { recursive: true, mode: 0o700 });
 assert.equal(fs.existsSync(path.join(importedHome, 'auth.json')), false);
 
@@ -523,6 +526,7 @@ async function closeOwnedApp(phase) {
   status = await homeStatus();
   const imported = status.homes.find(home => home.alias === '@synthetic-import');
   assert(imported); assert.equal(imported.path, importedHome); assert.equal(imported.hasAuth, false);
+  assert.equal(fs.readFileSync(path.join(importedHome, 'config.toml'), 'utf8'), importedConfiguration);
   assert.equal(fs.existsSync(path.join(imported.path, 'auth.json')), false);
   check('An owned synthetic empty Home imports only after preview and retains no auth file', {
     homeId: imported.id, path: imported.path, hasAuth: imported.hasAuth, available: imported.available
