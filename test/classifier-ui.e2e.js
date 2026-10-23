@@ -8,6 +8,9 @@ const { fingerprint } = require('../src/build-fingerprint');
 const root = path.resolve(__dirname, '..');
 const out = path.resolve(process.env.OPENBOT_CLASSIFIER_EVIDENCE || path.join(root, 'verification', 'classifier-ui'));
 const selectedApp = process.env.OPENBOT_JEV_APP;
+const officePage = require('./office-page-harness'), officeMode = officePage.isOffice(selectedApp);
+if(process.env.OPENBOT_OFFICE_FORMAL_ACCEPTANCE==='1')assert(officeMode,'Office regression requires the exact literal Office candidate');
+if(officeMode){assert.equal(process.env.OPENBOT_OFFICE_FORMAL_ACCEPTANCE,'1','Explicit Office package mode required');officePage.admit(selectedApp,out,root,selectedApp);assert(!process.argv.includes('--live-key-stdin'),'Office regression uses disclosed local fixtures, not live JEV credentials');}
 const appPath = selectedApp ? fs.realpathSync(selectedApp) : null;
 const executable = appPath ? path.join(appPath, 'Contents/MacOS/OpenBot') : process.env.OPENBOT_JEV_ELECTRON || require('electron');
 function candidate() {
@@ -41,9 +44,11 @@ const home = path.join(owned, 'data'), userHome = path.join(owned, 'user');
 fs.mkdirSync(home, { mode: 0o700 }); fs.mkdirSync(userHome, { mode: 0o700 }); fs.mkdirSync(out, { recursive: true });
 const liveKey = process.argv.includes('--live-key-stdin') ? fs.readFileSync(0, 'utf8').trim() : '';
 const report = { ok: false, source: fingerprint().sourceSha256, packaged: !!appPath, candidateBuild, liveJev: !!liveKey, checks: [], screenshots: [], errors: [], exits: [] };
-const env = { ...process.env };
+const env = officeMode ? officePage.environment({owned,home,userHome}) : { ...process.env };
+if(!officeMode){
 for (const key of Object.keys(env)) if (/^(OPENBOT_|GROKBOT_)|API_KEY|TOKEN|SECRET|PASSWORD/.test(key) || ['NODE_OPTIONS','ELECTRON_RUN_AS_NODE','CODEX_HOME','CLAUDE_CONFIG_DIR','KIMI_HOME'].includes(key)) delete env[key];
 Object.assign(env, { HOME: userHome, OPENBOT_USERDATA: home, CODEX_HOME: path.join(userHome, '.codex'), PATH: '/usr/bin:/bin' });
+}
 let app, page, failure, localModelCalls = 0;
 const server = http.createServer(async (req, res) => {
   let body = ''; for await (const chunk of req) body += chunk;
@@ -119,7 +124,8 @@ async function close() {
   try {
     const receipt = await require('./unified-ui-archive-helper').preserveProfileArchive({ home, output: out, pid });
     assert.equal(receipt.ok, true);
-    assert(['complete', 'unused'].includes(receipt.status.status), 'Shutdown archive must be confirmed');
+    if(officeMode)officePage.assertArchive(receipt,pid,home);
+    else assert(['complete', 'unused'].includes(receipt.status.status), 'Shutdown archive must be confirmed');
     if (receipt.status.status === 'complete') assert.equal(receipt.copiedVerification.valid, true);
     (report.profileArchives ||= []).push(receipt);
     writeReport();
@@ -127,6 +133,7 @@ async function close() {
 }
 async function launch(language = 'zh-CN') {
   fs.writeFileSync(path.join(home, 'ui-appearance.json'), JSON.stringify({ schema: 1, theme: 'light', language }), { mode: 0o600 });
+  if(officeMode)officePage.admit(selectedApp,out,root,selectedApp);
   assert.deepEqual(candidate(), candidateBuild);
   app = await _electron.launch({ executablePath: executable, args: appPath ? [] : [root], cwd: root, env, timeout: 45000 });
   page = await app.firstWindow(); page.setDefaultTimeout(12000); page.on('pageerror', e => report.errors.push(e.message));
@@ -308,6 +315,7 @@ async function fakeProvider() {
     writeReport();
     if (report.ok && !app && report.profileArchives?.length && report.profileArchives.every(receipt => receipt.ok)) {
       try {
+        if(officeMode){assert.equal(report.exits.length,2);assert.equal(report.profileArchives.length,2);report.profileArchives.forEach((a,i)=>officePage.assertArchive(a,report.exits[i].pid,home));}
         fs.rmSync(owned, { recursive: true, force: true });
         report.profileRetained = false;
       } catch (error) { recordFailure(error, 'owned profile cleanup'); }

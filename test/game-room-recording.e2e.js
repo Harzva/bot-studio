@@ -15,6 +15,10 @@ const {gracefulClose,until,sleep}=require('./org-chart-fixtures');
 const {preserveProfileArchive}=require('./unified-ui-archive-helper');
 const harness=require('./full-integration-candidate-helper');
 const officeHarness=require('./office-plazas-candidate-helper');
+const officePage=require('./office-page-harness'),officeMode=officePage.isOffice(process.env.OPENBOT_GAME_ROOM_APP);
+if(process.env.OPENBOT_OFFICE_FORMAL_ACCEPTANCE==='1')assert(officeMode,'Office room regression requires the exact literal Office candidate');
+if(officeMode)assert.equal(process.env.OPENBOT_OFFICE_FORMAL_ACCEPTANCE,'1','Explicit Office package mode required');
+if(officeMode)assert(process.env.OPENBOT_GAME_ROOM_UI_REVIEW!=='1'&&!process.env.OPENBOT_NATIVE_ROOM_DIAGNOSTIC_HELPER,'Office package regression must run the full real catalog/helper scenario');
 const root=path.resolve(__dirname,'..'),volume='/Volumes/酷狼',base=(process.env.OPENBOT_GAME_ROOM_APP===officeHarness.candidateApp?officeHarness.evidenceRoot:harness.evidenceRoot)+'/game-room-capture';
 assert.equal(execFileSync('/usr/sbin/diskutil',['info','-plist',volume],{encoding:'utf8'}).match(/<key>VolumeUUID<\/key>\s*<string>([^<]+)/)?.[1],'E5044FBA-A5A7-3437-8953-7D9124EB9EBC','real 酷狼 mount required');
 const uiReview=process.env.OPENBOT_GAME_ROOM_UI_REVIEW==='1';
@@ -23,6 +27,7 @@ const source=fingerprint(root).sourceSha256;assert.equal(process.env.OPENBOT_GAM
 harness.validateFullIntegrationOutput(base);
 fs.mkdirSync(base,{recursive:true,mode:0o700});
 const out=process.env.OPENBOT_GAME_ROOM_EVIDENCE?path.resolve(process.env.OPENBOT_GAME_ROOM_EVIDENCE):fs.mkdtempSync(path.join(base,'run-'));
+if(officeMode)officePage.admit(process.env.OPENBOT_GAME_ROOM_APP,out,root,process.env.OPENBOT_GAME_ROOM_APP);
 harness.validateFullIntegrationOutput(out);
 if(fs.existsSync(path.join(out,'report.json')))throw Error('Use fresh evidence directory');
 fs.mkdirSync(out,{recursive:true,mode:0o700});
@@ -130,14 +135,43 @@ async function installDiagnosticSpawnHook(){
   write({event:'installed-before-plugin-enable',helperPath,helperSha256,originalSha256});
  },{helperPath,helperSha256,diagnosticOut,originalSha256:catalog.helper.sha256});
 }
-async function plugin(enableOnly=false){let status=(await invoke('capturePluginStatus')).status;if(!enableOnly){assert.equal(status.state,'not-installed');if(process.env.OPENBOT_CAPTURE_PLUGIN_INSTALL==='download'){await invoke('capturePluginDownload');}else{assert(process.env.OPENBOT_CAPTURE_PLUGIN_BUNDLE,'Set exact catalog-pinned OPENBOT_CAPTURE_PLUGIN_BUNDLE or OPENBOT_CAPTURE_PLUGIN_INSTALL=download');const bundle=fs.realpathSync(process.env.OPENBOT_CAPTURE_PLUGIN_BUNDLE);const catalog=require('../src/desktop-capture-release.json');assert.equal(crypto.createHash('sha256').update(fs.readFileSync(bundle)).digest('hex'),catalog.asset.sha256);await electron.evaluate(({dialog},file)=>{globalThis.__originalImport=dialog.showOpenDialog;dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]});},bundle);try{await invoke('capturePluginImport');}finally{await electron.evaluate(({dialog})=>{dialog.showOpenDialog=globalThis.__originalImport;delete globalThis.__originalImport;});}}status=(await invoke('capturePluginStatus')).status;assert.equal(status.enabled,false);assert.equal(status.version,'0.1.1');}await invoke('capturePluginSetEnabled',{enabled:true});const capability=await invoke('appRecordingStatus',{botId:'a'});assert.equal(capability.supported,true);assert.equal(capability.screenPermission,'granted');assert.equal(capability.microphonePermission,'granted');check('catalog-pinned real v0.1.1 plugin explicitly enabled with existing permissions');}
-async function launch(){if(candidate)assert.deepEqual(harness.validateFullIntegrationCandidate(candidate,out,root),candidateIdentity);electron=await _electron.launch({executablePath:candidate?path.join(candidate,'Contents/MacOS/OpenBot'):require('electron'),args:candidate?[]:[root],cwd:root,env,timeout:45000});for(const [kind,stream]of [['stdout',electron.process().stdout],['stderr',electron.process().stderr]])stream?.on('data',chunk=>fs.appendFileSync(path.join(out,'owned-app-'+kind+'.log'),chunk));page=await electron.firstWindow();page.setDefaultTimeout(15000);page.on('pageerror',error=>evidence.errors.push(error.message));await page.locator('#chat-input').waitFor({state:'attached'});await(await electron.browserWindow(page)).evaluate(w=>w.setSize(1440,960));const identity=await electron.evaluate(({app})=>({root:app.getAppPath(),data:app.getPath('userData'),pid:process.pid,packaged:app.isPackaged}));assert.equal(identity.data,data);assert.equal(identity.root,candidate?path.join(candidate,'Contents/Resources/app.asar'):root);evidence.identities.push(identity);}
+async function plugin(enableOnly=false){
+ const catalog=require('../src/desktop-capture-release.json');
+ let status=(await invoke('capturePluginStatus')).status;
+ if(!enableOnly){
+  assert.equal(status.state,'not-installed');
+  if(process.env.OPENBOT_CAPTURE_PLUGIN_INSTALL==='download')await invoke('capturePluginDownload');
+  else{
+   assert(process.env.OPENBOT_CAPTURE_PLUGIN_BUNDLE,'Set exact catalog-pinned OPENBOT_CAPTURE_PLUGIN_BUNDLE or OPENBOT_CAPTURE_PLUGIN_INSTALL=download');
+   const bundle=fs.realpathSync(process.env.OPENBOT_CAPTURE_PLUGIN_BUNDLE);
+   assert.equal(crypto.createHash('sha256').update(fs.readFileSync(bundle)).digest('hex'),catalog.asset.sha256);
+   await electron.evaluate(({dialog},file)=>{globalThis.__originalImport=dialog.showOpenDialog;dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]});},bundle);
+   try{await invoke('capturePluginImport');}finally{await electron.evaluate(({dialog})=>{dialog.showOpenDialog=globalThis.__originalImport;delete globalThis.__originalImport;});}
+  }
+  status=(await invoke('capturePluginStatus')).status;
+  const stateFile=path.join(data,'desktop-capture-plugin/state.json'),installedState=JSON.parse(fs.readFileSync(stateFile));
+  assert.match(installedState.bundleId,/^[a-f0-9-]{36}$/);
+  const bundleBase=path.join(data,'desktop-capture-plugin/bundles',installedState.bundleId),receipt=JSON.parse(fs.readFileSync(path.join(bundleBase,'receipt.json'))),bundle=path.join(bundleBase,'bundle');
+  assert.equal(receipt.bundlePath,bundle);assert.equal(fs.realpathSync(bundle),bundle);
+  const manifest=JSON.parse(fs.readFileSync(path.join(bundle,'package.json'))),helper=path.join(bundle,catalog.helper.relativePath);
+  assert.equal(fs.realpathSync(helper),helper);assert(fs.lstatSync(helper).isFile());
+  const recordingHelperSha256=crypto.createHash('sha256').update(fs.readFileSync(helper)).digest('hex');
+  require('./office-room-catalog-contract').assertInstalledRoomCapture({status,catalog,receipt,manifest,recordingHelperSha256,downloaded:process.env.OPENBOT_CAPTURE_PLUGIN_INSTALL==='download',officeMode});
+  evidence.pluginAcceptance={catalog,installedVersion:status.version,installedState:status.state,installedBundleSha256:receipt.bundleSha256,recordingHelperSha256,downloaded:process.env.OPENBOT_CAPTURE_PLUGIN_INSTALL==='download',downloadedBytes:status.bytes};
+ }
+ await invoke('capturePluginSetEnabled',{enabled:true});
+ const capability=await invoke('appRecordingStatus',{botId:'a'});
+ assert.equal(capability.supported,true);assert.equal(capability.screenPermission,'granted');assert.equal(capability.microphonePermission,'granted');
+ if(evidence.pluginAcceptance)evidence.pluginAcceptance.permissions={screen:capability.screenPermission,microphone:capability.microphonePermission};
+ check('catalog-pinned real v'+catalog.version+' plugin explicitly enabled with existing permissions');
+}
+async function launch(){if(officeMode)officePage.admit(candidate,out,root,candidate);if(candidate)assert.deepEqual(harness.validateFullIntegrationCandidate(candidate,out,root),candidateIdentity);electron=await _electron.launch({executablePath:candidate?path.join(candidate,'Contents/MacOS/OpenBot'):require('electron'),args:candidate?[]:[root],cwd:root,env,timeout:45000});for(const [kind,stream]of [['stdout',electron.process().stdout],['stderr',electron.process().stderr]])stream?.on('data',chunk=>fs.appendFileSync(path.join(out,'owned-app-'+kind+'.log'),chunk));page=await electron.firstWindow();page.setDefaultTimeout(15000);page.on('pageerror',error=>evidence.errors.push(error.message));await page.locator('#chat-input').waitFor({state:'attached'});await(await electron.browserWindow(page)).evaluate(w=>w.setSize(1440,960));const identity=await electron.evaluate(({app})=>({root:app.getAppPath(),data:app.getPath('userData'),pid:process.pid,packaged:app.isPackaged}));assert.equal(identity.data,data);assert.equal(identity.root,candidate?path.join(candidate,'Contents/Resources/app.asar'):root);evidence.identities.push(identity);}
 async function quit(){
  if(!electron)return;
  const child=electron.process(),proof=await gracefulClose(electron,out,{timeoutMs:60000});electron=null;page=null;
  const item={pid:child.pid,code:child.exitCode,signal:child.signalCode,proof};evidence.exits.push(item);writeEvidence();
  const archive=await preserveProfileArchive({home:data,output:out,pid:child.pid});
- assert.equal(archive.status.status,'complete');assert.equal(archive.status.parent.pid,child.pid);item.archive=archive.status;archives.push(archive);
+ if(officeMode)officePage.assertArchive(archive,child.pid,data);assert.equal(archive.status.status,'complete');assert.equal(archive.status.parent.pid,child.pid);item.archive=archive.status;archives.push(archive);
 }
 function writeEvidence(){evidence.ok=!failure;evidence.failure=failure?.stack;evidence.archives=archives;evidence.candidateIdentity=candidateIdentity;evidence.ownedRemoved=!fs.existsSync(owned);fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(evidence,null,2));}
 
