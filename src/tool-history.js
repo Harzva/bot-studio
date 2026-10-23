@@ -94,7 +94,7 @@ class ToolHistory {
       if (Number.isSafeInteger(value) && value >= 0) e[key] = value;
     }
     if (event.ok != null) e.ok = !!event.ok;
-    if (event.args) e.args = cleanArgs(event.args);
+    if (event.args) e.args = event.name === 'terminal_manage' ? cleanArgs({ operation: event.args.operation }) : cleanArgs(event.args);
     this.data.events.push(e); this.persist(); return e;
   }
   status(id, status) {

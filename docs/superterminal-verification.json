@@ -1,0 +1,166 @@
+{
+  "schema": "openbot.superterminal-candidate-delivery/1",
+  "ok": true,
+  "status": "candidate-accepted-formal-integration-deferred",
+  "at": "2026-10-23T03:40:30.011599+00:00",
+  "requestedOutcomeFullyDelivered": false,
+  "candidateAccepted": true,
+  "canonicalInstalled": false,
+  "sourceMergedToMainline": false,
+  "publicReleaseCreated": false,
+  "installationAuthorizedByThisReceipt": false,
+  "plugin": {
+    "id": "dsh-superterminal",
+    "adapterVersion": "0.1.0-openbot.1",
+    "upstreamVersion": "0.1.0-alpha.17",
+    "upstreamCommit": "1a313755ed1cd8e8c0d678b3e6ff939ee2e3d1d3",
+    "scope": "Local personal BOT terminals; DSH/Pi/legacy tool loops and existing native MCP bridges; Primary identity for global plugin mutation; explicit approval for terminal mutation.",
+    "notIncluded": [
+      "SSH",
+      "remote or node BOT terminals",
+      "group/team-space terminals",
+      "upstream AI discussions/handoffs",
+      "automatic CLI authentication or model profile override"
+    ]
+  },
+  "build": {
+    "version": "0.13.1",
+    "baseCommit": "99b8cfa4f5fe4d68cb78381f50e3295c466dfe4b",
+    "buildCommit": "e8cafcfc74093cd2379033178f18db325595d458",
+    "sourceTree": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-superterminal-plugin-20261023",
+    "sourceSha256": "90a7879e1de8f8a771e2f32ad0cfb79ce3c159d7edeabf31a9c4bd6a5bd7872e",
+    "sourceFiles": 855,
+    "asarSha256": "8ecdca28111b61f6166301f4d0a8422cff7ac82044b81786b9d6db63260acf71",
+    "productionSha256": "d6f81be99d894261003821e015733da36fe6fa67bea4328b483ef8eee02721a0",
+    "candidateApp": "/private/tmp/openbot-superterminal-build-16kilfpp/output/OpenBot-darwin-arm64/OpenBot.app",
+    "signature": "ad-hoc; not notarized",
+    "uiBaseline": {
+      "ok": true,
+      "schema": 2,
+      "id": "openbot-native-ui-20261023-superterminal-reviewed",
+      "uiSourceCommit": "ee0c4ff9ea2d7a94ebb82b3f715c5eefa69e4f59",
+      "kernelSourceCommit": "99b8cfa4f5fe4d68cb78381f50e3295c466dfe4b",
+      "installedSourceSha256": "04bc549bd11700b8b69cea4d4e1f5fc82657938a8856491d4b8cf2b1ddf965ea",
+      "protectedFiles": 346,
+      "inlineStyleBlocks": 1,
+      "externalResourceTags": 112,
+      "protectedSha256": "ed9f96565b2c6d6ab5da0005fa313b80ca6a2bd2ed91c6ea07a30c5311abb2fb"
+    },
+    "completeManifest": {
+      "sha256": "b6f0a5b1c5d45cc04a9951bc08f40772951a68d0d7f78d66960ec929ce2ef723",
+      "entries": 77264,
+      "files": 70501,
+      "symlinks": 14,
+      "bytes": 1309033479
+    },
+    "candidateManifestFile": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023/tooling-preparation/candidate-manifest.json",
+    "candidateManifestFileSha256": "7a46be1c1a6fc307aa106dd08db3d82733295f11396d1212655bda558562ead5",
+    "dmg": "/Volumes/酷狼/构建产物/OpenBot/releases/0.13.1/openbot-superterminal-build-16kilfpp/OpenBot-0.13.1-arm64.dmg",
+    "dmgSha256": "2cd85f738e2b89ccd09c25116cc9d40b6d5f65ce8cb73445127a635949c1a993",
+    "dmgBytes": 750938153
+  },
+  "validation": {
+    "finalTargetedTests": 36,
+    "sourceUiChecks": 30,
+    "actualPackageUiChecks": 30,
+    "independentPackageScreenshots": 6,
+    "fullRegressionRerunAfterFinalRuntimeChange": false,
+    "models": "Scripted model replies; real PTY execution. Codex only unauthenticated first-run screen, no login/prompt.",
+    "harnessAfterPackageRun": "Added ownership check; synthetic guard cases and actual prelaunch refusal passed without GUI or runtime changes."
+  },
+  "gates": [
+    {
+      "kind": "source-regressions",
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023/gates/source-regressions.json",
+      "sha256": "2c7bba1d8011f17737be79e8a06d12badf6700a6ed907120ba1861eb2f8e1ecf",
+      "accepted": true
+    },
+    {
+      "kind": "source-ui",
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023/gates/source-ui.json",
+      "sha256": "efbdd7d3e71033bc37a3c5b864cea2ac4423d911305100a4e722ecd32470bb93",
+      "accepted": true
+    },
+    {
+      "kind": "packageSuperterminalUI",
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023/gates/packageSuperterminalUI.json",
+      "sha256": "6dbeab02553dd929e6b8f875cf4be3ab7a26a81291f817bd7db44723fa2ea156",
+      "accepted": true
+    },
+    {
+      "kind": "visual",
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023/gates/visual.json",
+      "sha256": "880c163c571630137cd6530807ef34668c2c2e9e35bad323982f4eabfa107b84",
+      "accepted": true
+    },
+    {
+      "kind": "release",
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023/gates/release.json",
+      "sha256": "05af7030b0456c92c85b32eb8ac5e509d83e6058a722f69f97e51144a3517c94",
+      "accepted": true
+    },
+    {
+      "kind": "dmg",
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023/gates/dmg.json",
+      "sha256": "a69aca8a0bc121fda6bc6dce5a939977eaf6de16e7173cf8b0482d49d6c07aca",
+      "accepted": true
+    },
+    {
+      "kind": "postIntegrity",
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023/gates/postIntegrity.json",
+      "sha256": "8e6f044efdeebe83fa2d56b049f57aa4b9714ac511fe52ab83cdf3ca11ec8be2",
+      "accepted": true
+    },
+    {
+      "kind": "uiBaseline",
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023/gates/uiBaseline.json",
+      "sha256": "6100588a03e6253bfe61102f650c57c2b8997c9c02c5401a7c6e2c546774cc2c",
+      "accepted": true
+    }
+  ],
+  "deferredBecause": {
+    "owner": "ZHITRO-NATIVE-INTEGRATION-20261023",
+    "nonce": "4a305bdc-5cd6-4ffb-999f-09b37505cfef",
+    "explicitUserTakeover": true,
+    "evidence": [
+      {
+        "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023/installation-window-superseded.json",
+        "sha256": "ec05d24797c97ecb67b5ea7debd7bdf2298ba92a4e92e3ecbda5e1d6dd49a707"
+      }
+    ],
+    "next": "After active owner release, narrow-merge onto then-current native baseline, retain Zhitro/newer version, review combined UI and rebuild/retest. Never install this 0.13.1 over a newer App.",
+    "installerInputFrozen": false,
+    "currentFileModified": false,
+    "canonicalHomeTouched": false
+  },
+  "handoffEvidence": [
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023/integration-overlap.json",
+      "sha256": "a2af2fd62ee8fe4222e154e25139066d398d437103deaa306d4c64dfb40f6f6f"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023/gui-coordination-guard.json",
+      "sha256": "bf34a745ac479932151abe4bcceeb6ff9d33e35a10bb828da09adc445cf44081"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023/upstream-verification.json",
+      "sha256": "4af468b03af2968e30cfbbd5845b9e069e24f5c29b6baff8e1d4f86abfd2307b"
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023/vendor-verification/verification.json",
+      "sha256": "73924f549fbeafdec3aba43e30600698adef6a5c4ccfea8cabb90d6770de9f47"
+    }
+  ],
+  "storage": {
+    "permanent": "Verified Kulang volume E5044FBA-A5A7-3437-8953-7D9124EB9EBC",
+    "temporaryBuild": "/private/tmp/openbot-superterminal-build-16kilfpp",
+    "exceptionReceipt": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023/build-storage-exception.json",
+    "candidateRetained": true
+  },
+  "limitations": [
+    "Formal installation, normal real-profile restart and data-preservation acceptance have not been performed by this task.",
+    "Package GUI completed before discovery of user-authorized takeover; no exclusive GUI ownership claim.",
+    "Screenshots crop feature cards/dialogs; full-page layout outside capture.",
+    "Separate CLI HOME is not an OS sandbox and is outside business-profile backups."
+  ]
+}

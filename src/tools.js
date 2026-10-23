@@ -92,6 +92,7 @@ const TOOLS = [
   require('./app-observation-tools').createAppObservationTool(),
   ...createAppDemoTools({ RISK, failure }),
   ...createSettingsTools({ RISK, failure }),
+  ...require('./superterminal-tools').createSuperterminalTools({ RISK, failure }),
   ...createRsiTools({ RISK, failure }),
   {
     name: 'app_connections_list',
@@ -1248,6 +1249,7 @@ function addUsage(total, next) {
 function publicArgs(name, args, secrets) {
   // The unified adapter transports JSON as text for CLI/ACP schema parity.
   // Never persist that payload (credentials, files or private configuration).
+  if (name === 'terminal_manage') return { operation: args.operation, json: '[终端参数未保存]' };
   if (name === 'settings_manage') return { actionId: typeof args.actionId === 'string' ? args.actionId.slice(0, 200) : '', json: '[内容未保存]' };
   const safe = name.startsWith('browser_') ? publicBrowserData(args) : args;
   const clean = scrubSecrets(redact(safe), secrets);
