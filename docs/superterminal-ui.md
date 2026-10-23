@@ -63,3 +63,22 @@ Candidate mode requires an owned bundle under the external build-output tree,
 checks the executable and ASAR hashes, and compares the packaged source
 fingerprint and UI baseline with this checkout. The installed
 `/Users/mac/Applications/OpenBot.app` path is explicitly rejected.
+
+For an explicitly approved private APFS staging run, set
+`OPENBOT_SUPERTERMINAL_EXPECTED_BUILD_ROOT` to the exact physical directory at
+`/private/tmp/openbot-superterminal-build-<unique>` and place the candidate
+strictly beneath it. The test requires that root to be a real, symlink-free
+directory owned by the current user with mode `0700`, requires the exact ASAR
+SHA-256, and repeats all source, UI-baseline, and release checks. For example:
+
+```sh
+OPENBOT_SUPERTERMINAL_EXPECTED_BUILD_ROOT=/private/tmp/openbot-superterminal-build-UNIQUE_ID \
+OPENBOT_SUPERTERMINAL_CANDIDATE_APP=/private/tmp/openbot-superterminal-build-UNIQUE_ID/output/OpenBot-darwin-arm64/OpenBot.app \
+OPENBOT_SUPERTERMINAL_EXPECTED_ASAR_SHA256=<64-character-sha256> \
+node test/superterminal-ui.e2e.js
+```
+
+The internal staging route does not accept arbitrary `/private/tmp` paths; its
+candidate must be a strict child of the exact expected root. The installed App
+remains forbidden, and both routes keep the ASAR, source fingerprint,
+UI-baseline, and release checks.

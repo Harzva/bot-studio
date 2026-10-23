@@ -16,6 +16,8 @@ const harness = require('./full-integration-candidate-helper');
 const root = path.resolve(__dirname, '..');
 const evidenceRoot = '/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023';
 const officialAppPath = '/Users/mac/Applications/OpenBot.app';
+const externalBuildRoot = '/Volumes/酷狼/构建产物';
+const internalBuildRootPrefix = '/private/tmp/openbot-superterminal-build-';
 
 function validateCandidateApp() {
   const selected = process.env.OPENBOT_SUPERTERMINAL_CANDIDATE_APP || '';
@@ -24,8 +26,22 @@ function validateCandidateApp() {
   assert.equal(selected, path.resolve(selected), 'Candidate App path must be normalized.');
   assert.notEqual(selected, officialAppPath, 'The installed OpenBot App is forbidden.');
   assert(!selected.startsWith(officialAppPath + path.sep), 'The installed OpenBot App is forbidden.');
-  const buildRoot = '/Volumes/酷狼/构建产物/';
-  assert(selected.startsWith(buildRoot) && selected !== buildRoot, 'Candidate App must live under the owned external build output.');
+  let buildRoot;
+  if (selected.startsWith(externalBuildRoot + path.sep)) {
+    buildRoot = externalBuildRoot;
+  } else {
+    const expectedBuildRoot = process.env.OPENBOT_SUPERTERMINAL_EXPECTED_BUILD_ROOT || '';
+    assert(path.isAbsolute(expectedBuildRoot), 'Set the exact absolute OPENBOT_SUPERTERMINAL_EXPECTED_BUILD_ROOT for internal staging.');
+    assert.equal(expectedBuildRoot, path.resolve(expectedBuildRoot), 'Expected build root must be normalized.');
+    assert.match(expectedBuildRoot, /^\/private\/tmp\/openbot-superterminal-build-[A-Za-z0-9_-]{1,120}$/, 'Internal build root must match the fixed private staging prefix.');
+    buildRoot = expectedBuildRoot;
+    assert(selected.startsWith(buildRoot + path.sep), 'Internal candidate App must be a strict child of the exact expected build root.');
+    const rootStat = fs.lstatSync(buildRoot);
+    assert(rootStat.isDirectory() && !rootStat.isSymbolicLink(), 'Expected internal build root must be a real directory.');
+    assert.equal(fs.realpathSync(buildRoot), buildRoot, 'Expected internal build root must be its real physical path.');
+    assert.equal(rootStat.uid, process.getuid(), 'Expected internal build root must be owned by the current user.');
+    assert.equal(rootStat.mode & 0o7777, 0o700, 'Expected internal build root must have mode 0700.');
+  }
 
   function checkedPath(filename, kind) {
     let cursor = path.parse(filename).root;
@@ -36,7 +52,9 @@ function validateCandidateApp() {
       const isFinal = cursor === filename;
       if (!isFinal || kind === 'directory') assert(stat.isDirectory(), 'Expected an owned candidate directory: ' + cursor);
       if (isFinal && kind === 'file') assert(stat.isFile(), 'Expected a regular candidate file: ' + cursor);
-      if (cursor.startsWith(buildRoot.slice(0, -1))) assert.equal(stat.uid, process.getuid(), 'Candidate path must be owned by the current user: ' + cursor);
+      if (cursor === buildRoot || cursor.startsWith(buildRoot + path.sep)) {
+        assert.equal(stat.uid, process.getuid(), 'Candidate path must be owned by the current user: ' + cursor);
+      }
     }
     return fs.lstatSync(filename);
   }
