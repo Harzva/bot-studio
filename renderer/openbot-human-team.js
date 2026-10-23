@@ -43,6 +43,24 @@
   var ssoStarting = false;
   var ssoCancelling = false;
   var ssoFlow = null;
+  var authCapabilitiesEpoch = 0;
+  var authCapabilitiesKey = null;
+  var authCapabilities = { passwordLogin: true, emailLogin: false, emailBinding: false };
+  var authCapabilitiesLoaded = false;
+  var authCapabilitiesLoading = false;
+  var authCapabilitiesError = '';
+  var authMode = 'employee';
+  var accountPanel = '';
+  var employees = [];
+  var employeesLoaded = false;
+  var employeesLoading = false;
+  var employeesError = '';
+  var employeesTruncated = false;
+  var employeeListEpoch = 0;
+  var employeeResetTarget = '';
+  var employeeAssignmentOperationId = '';
+  var employeeAssignmentSignature = '';
+  var employeeBindingPendingEmail = '';
   var localBotList = [];
   var localBotsLoaded = false;
   var localBotsError = '';
@@ -83,20 +101,33 @@
       ZW_CANCELLED: tr('收集已暂停或登录状态已变化。', 'Collection paused or your sign-in changed.'),
       ZW_NO_VISIBLE_MESSAGES: tr('这条会话没有可收集的用户或助手文字。', 'This conversation has no collectable user or assistant text.'),
       ZW_OUTBOX_FULL: tr('本机同步队列已满，请先处理现有记录。', 'The local sync queue is full. Resolve existing records first.'),
-      HT_AUTH_REQUIRED: tr('登录状态已失效，请重新验证邮箱登录。', 'Your sign-in expired. Verify your email and sign in again.'),
-      HT_CLIENT_AUTH_REQUIRED: tr('登录状态已失效，请重新验证邮箱登录。', 'Your sign-in expired. Verify your email and sign in again.'),
+      HT_AUTH_REQUIRED: tr('登录状态已失效，请重新登录。', 'Your sign-in expired. Please sign in again.'),
+      HT_CLIENT_AUTH_REQUIRED: tr('登录状态已失效，请重新登录。', 'Your sign-in expired. Please sign in again.'),
+      HT_INVALID_CREDENTIALS: tr('工号或密码错误，请重试。', 'Employee number or password is incorrect. Try again.'),
+      HT_PASSWORD_POLICY: tr('密码需为 12–128 个字符。', 'Passwords must be 12–128 characters.'),
+      HT_PASSWORD_CHANGE_REQUIRED: tr('请先修改临时密码，再继续使用团队。', 'Change your temporary password before continuing.'),
+      HT_TEMPORARY_PASSWORD_EXPIRED: tr('临时密码已过期，请联系团队管理员重置。', 'The temporary password expired. Ask your team admin to reset it.'),
+      HT_EMPLOYEE_EXISTS: tr('这个员工号已被使用，请换一个员工号。', 'That employee number is already in use. Choose another.'),
+      HT_EMPLOYEE_NOT_FOUND: tr('没有找到该员工，请刷新列表后重试。', 'Employee not found. Refresh the list and try again.'),
+      HT_ACCOUNT_ADMIN_REQUIRED: tr('只有账号管理员可以管理员工账号。', 'Only an account admin can manage employee accounts.'),
+      HT_EMAIL_ALREADY_BOUND: tr('这个账号已绑定邮箱。', 'This account already has a bound email.'),
+      HT_EMAIL_IN_USE: tr('这个邮箱已关联其他账号，请换一个邮箱。', 'This email is already linked to another account. Use a different email.'),
+      HT_EMAIL_VERIFICATION_FAILED: tr('邮箱验证码无效或已过期，请检查后重试。', 'The email code is invalid or expired. Check it and try again.'),
+      HT_CREDENTIALS_ALREADY_SET: tr('这个账号已经设置了员工号和密码。', 'Employee credentials are already set for this account.'),
+      HT_EMPLOYEE_INVALID_INPUT: tr('员工号或姓名格式无效，请检查后重试。', 'Employee number or name is invalid. Check the fields and try again.'),
+      HT_EMPLOYEE_RATE_LIMIT: tr('操作过于频繁，请稍后再试。', 'Too many attempts. Try again later.'),
       HT_INVITE_USED: tr('这个邀请码已经使用，请向管理员申请新的邀请。', 'This invite code has already been used. Ask the admin for a new invite.'),
       HT_INVITE_INVALID: tr('邀请码已失效，请核对代码或联系管理员重新邀请。', 'This invite code has expired or is invalid. Check it or ask the admin for a new invite.'),
       HT_FORBIDDEN: tr('当前账号没有执行此操作或访问此内容的权限。', 'Your account is not allowed to perform this action or access this content.'),
       HT_STALE_REVISION: tr('团队信息已变化，请刷新后重新检查再试。', 'The team changed. Refresh, review the latest details, then try again.'),
       HT_CLIENT_NETWORK: tr('无法连接团队服务，请检查网络和服务地址后重试。', 'Could not reach the team service. Check the network and service addresses, then try again.'),
-      HT_MAIL_UNAVAILABLE: tr('验证码邮件未能发送，请稍后重试或联系团队管理员检查发信服务。', 'The verification email could not be sent. Try again later or ask the team admin to check mail delivery.'),
-      HT_SSO_UNAVAILABLE: tr('公司单点登录暂时不可用，请重试或使用邮箱登录。', 'Company sign-in is temporarily unavailable. Retry or use email sign-in.'),
+      HT_MAIL_UNAVAILABLE: tr('邮箱验证暂不可用，请联系管理员检查邮件服务。', 'Email verification is unavailable. Ask the admin to check the mail service.'),
+      HT_SSO_UNAVAILABLE: tr('公司单点登录暂时不可用，请重试或使用其他登录方式。', 'Company sign-in is temporarily unavailable. Retry or use another sign-in method.'),
       HT_SSO_EXPIRED: tr('公司登录请求已过期，请重新开始。', 'The company sign-in request expired. Start again.'),
       HT_SSO_CANCELLED: tr('公司登录已取消。', 'Company sign-in was cancelled.'),
       HT_SSO_DENIED: tr('公司账号未获准登录此团队。', 'The company account was not approved for this team.'),
       HT_SSO_PENDING: tr('请在浏览器中完成公司登录。', 'Complete company sign-in in the browser.'),
-      HT_SSO_BROWSER_FAILED: tr('无法打开公司登录浏览器，请重试或使用邮箱登录。', 'The company sign-in browser could not be opened. Retry or use email sign-in.'),
+      HT_SSO_BROWSER_FAILED: tr('无法打开公司登录浏览器，请重试或使用其他登录方式。', 'The company sign-in browser could not be opened. Retry or use another sign-in method.'),
       HT_IDENTITY_UNAVAILABLE: tr('身份服务暂时无法连接，请检查网络后重试。', 'The identity service is unavailable. Check the network and try again.'),
       HT_CLIENT_NOT_CONFIGURED: tr('请先配置身份服务和团队节点地址。', 'Configure both the identity service and team node addresses first.'),
       HT_EXECUTOR_UNAVAILABLE: tr('所选成员的本机执行器当前不可用，群聊 AI 代班未启动；部门建议会独立使用主脑的私密调用。', 'The selected member’s local executor is unavailable, so group AI did not start. Department suggestions use a separate private call to the main Bot.'),
@@ -148,13 +179,32 @@
     dom.status.dataset.tone = statusTone;
     dom.status.hidden = !statusMessage;
   }
+  function isAccountAdmin() {
+    return !!(model.status && model.status.signedIn && model.status.user && model.status.user.isAccountAdmin === true);
+  }
+  function accountMenuMarkup(user) {
+    var items = [];
+    if (user && user.isAccountAdmin === true) items.push('<button type="button" data-account-action="employees" data-focus-key="account-employees">' + esc(tr('员工管理', 'Employee management')) + '</button>');
+    if (user && user.accountType === 'email' && user.hasPassword === false && authCapabilitiesLoaded && authCapabilities.passwordLogin) items.push('<button type="button" data-account-action="set-credentials" data-focus-key="account-set-credentials">' + esc(tr('设置工号和密码', 'Set employee number and password')) + '</button>');
+    if (user && user.accountType === 'employee' && !user.email) {
+      if (authCapabilities.emailBinding) items.push('<button type="button" data-account-action="bind-email" data-focus-key="account-bind-email">' + esc(tr('绑定邮箱', 'Bind email')) + '</button>');
+      else items.push('<button type="button" disabled aria-describedby="ht-email-binding-unavailable">' + esc(tr('绑定邮箱', 'Bind email')) + '</button><p id="ht-email-binding-unavailable" class="ht-account-note">' + esc(tr('邮箱服务尚未配置，工号密码仍可使用。', 'Email service is not configured. Employee password sign-in remains available.')) + '</p>');
+    }
+    if (user && user.hasPassword === true && user.mustChangePassword !== true) items.push('<button type="button" data-account-action="change-password" data-focus-key="account-change-password">' + esc(tr('修改密码', 'Change password')) + '</button>');
+    if (!items.length) items.push('<p class="ht-account-note">' + esc(tr('此账号没有其他可用设置。', 'No additional account settings are available.')) + '</p>');
+    return items.join('');
+  }
   function updateHeader() {
-    if (!dom.account || !dom.signOut) return;
-    var account = model.state && model.state.account;
+    if (!dom.accountMenu || !dom.signOut) return;
     var user = model.status && model.status.user;
-    var current = account || user;
-    dom.account.textContent = current ? [current.name, current.email].filter(Boolean).join(' · ') : '';
-    dom.account.hidden = !current;
+    var current = user || (model.state && model.state.account);
+    var summary = current ? [current.name, current.email || current.employeeNumber].filter(Boolean).join(' · ') : '';
+    dom.accountMenu.hidden = !current;
+    if (!current) dom.accountMenu.open = false;
+    if (dom.accountSummary && dom.accountSummary.textContent !== summary) dom.accountSummary.textContent = summary;
+    if (dom.accountSummary) dom.accountSummary.setAttribute('aria-label', current ? tr('账户选项：', 'Account options: ') + summary : tr('账户选项', 'Account options'));
+    var menuHTML = current ? accountMenuMarkup(current) : '';
+    if (dom.accountActions && dom.accountActions.innerHTML !== menuHTML) dom.accountActions.innerHTML = menuHTML;
     dom.signOut.hidden = !(model.status && model.status.signedIn);
   }
   function currentState() { return model.state || { account: null, teams: [], departments: [], members: [], rooms: [], transfers: [] }; }
@@ -251,10 +301,23 @@
       return !node.hidden && node.offsetParent !== null;
     });
   }
+  function applyBusyState() {
+    if (!dom.content) return;
+    Array.prototype.forEach.call(dom.content.querySelectorAll('[data-lock-on-busy] input, [data-lock-on-busy] textarea, [data-lock-on-busy] select'), function (node) {
+      if (actionBusy && !node.disabled) {
+        node.disabled = true;
+        node.dataset.disabledByBusy = 'true';
+      } else if (!actionBusy && node.dataset.disabledByBusy === 'true') {
+        node.disabled = false;
+        delete node.dataset.disabledByBusy;
+      }
+    });
+  }
   function setBusy(busy) {
     actionBusy = !!busy;
     if (dom.content) dom.content.setAttribute('aria-busy', String(actionBusy));
-    Array.prototype.forEach.call(dom.content ? dom.content.querySelectorAll('[data-submit]') : [], function (button) { button.disabled = actionBusy; });
+    Array.prototype.forEach.call(dom.content ? dom.content.querySelectorAll('[data-submit]') : [], function (button) { button.disabled = actionBusy || button.dataset.unavailable === 'true'; });
+    applyBusyState();
   }
   function connectionMarkup() {
     var status = model.status || {};
@@ -335,6 +398,63 @@
       ssoProvidersError = '';
     }
     if (nextKey && !ssoProvidersLoaded && !ssoProvidersLoading) loadSSOProviders(ticket, false);
+  }
+  function resetAuthCapabilities() {
+    authCapabilitiesEpoch++;
+    authCapabilitiesKey = null;
+    authCapabilities = { passwordLogin: true, emailLogin: false, emailBinding: false };
+    authCapabilitiesLoaded = false;
+    authCapabilitiesLoading = false;
+    authCapabilitiesError = '';
+    authMode = 'employee';
+  }
+  function loadAuthCapabilities(ticket, configKey) {
+    if (!live(ticket) || !model.status || !model.status.configured || authCapabilitiesLoading || authCapabilitiesLoaded) return Promise.resolve(null);
+    var request = ++authCapabilitiesEpoch;
+    authCapabilitiesLoading = true;
+    authCapabilitiesError = '';
+    render();
+    return call('authCapabilities', {}).then(function (response) {
+      if (!live(ticket) || request !== authCapabilitiesEpoch || configKey !== authCapabilitiesKey) return response;
+      authCapabilities = {
+        passwordLogin: response.passwordLogin !== false,
+        emailLogin: response.emailLogin === true,
+        emailBinding: response.emailBinding === true
+      };
+      authCapabilitiesLoaded = true;
+      authCapabilitiesError = '';
+      if (!authCapabilities.passwordLogin && authCapabilities.emailLogin) authMode = 'email';
+      else if (!authCapabilities.emailLogin && authMode === 'email') authMode = 'employee';
+      return response;
+    }).catch(function () {
+      if (live(ticket) && request === authCapabilitiesEpoch && configKey === authCapabilitiesKey) {
+        authCapabilities = { passwordLogin: true, emailLogin: false, emailBinding: false };
+        authCapabilitiesLoaded = false;
+        authCapabilitiesError = tr('无法检查身份服务的登录方式。', 'Could not check identity-service sign-in methods.');
+        if (authMode === 'email') authMode = 'employee';
+      }
+      return null;
+    }).finally(function () {
+      if (request === authCapabilitiesEpoch && configKey === authCapabilitiesKey) {
+        authCapabilitiesLoading = false;
+        if (live(ticket)) render();
+      }
+    });
+  }
+  function syncAuthCapabilities(ticket, status) {
+    var nextKey = status && status.configured
+      ? value(status.identityURL) + '\u0000' + value(status.nodeURL)
+      : '';
+    if (nextKey !== authCapabilitiesKey) {
+      authCapabilitiesEpoch++;
+      authCapabilitiesKey = nextKey;
+      authCapabilities = { passwordLogin: true, emailLogin: false, emailBinding: false };
+      authCapabilitiesLoaded = false;
+      authCapabilitiesLoading = false;
+      authCapabilitiesError = '';
+      authMode = 'employee';
+    }
+    if (nextKey && !authCapabilitiesLoaded && !authCapabilitiesLoading) loadAuthCapabilities(ticket, nextKey);
   }
   function ssoMarkup() {
     if (!ssoProvidersLoading && !ssoProvidersError && !ssoProviders.length && !ssoStarting && !ssoCancelling && !ssoFlow) return '';
@@ -472,31 +592,274 @@
       throw error;
     });
   }
+  function authModeMarkup() {
+    var capabilityNote = '';
+    if (authCapabilitiesError) {
+      capabilityNote = '<div class="ht-auth-capability" role="status"><span>' + esc(authCapabilitiesError) + '</span><button class="ht-button ht-quiet" type="button" data-action="retry-auth-capabilities" data-focus-key="retry-auth-capabilities">' + esc(tr('重试', 'Retry')) + '</button></div>';
+    } else if (authCapabilitiesLoading) {
+      capabilityNote = '<p class="ht-auth-capability" role="status">' + esc(tr('正在检查身份服务的登录方式…', 'Checking identity-service sign-in methods…')) + '</p>';
+    } else if (!authCapabilities.passwordLogin && authCapabilities.emailLogin) {
+      capabilityNote = '<p class="ht-auth-capability" role="status">' + esc(tr('需升级身份服务才能启用工号密码登录。', 'Upgrade the identity service to enable employee-password sign-in.')) + '</p>';
+    } else if (!authCapabilities.passwordLogin && !authCapabilities.emailLogin) {
+      capabilityNote = '<p class="ht-auth-capability" role="status">' + esc(tr('此身份服务没有可用的登录方式，请联系管理员。', 'This identity service has no available sign-in method. Contact the admin.')) + '</p>';
+    } else if (!authCapabilities.emailLogin) {
+      capabilityNote = '<p class="ht-auth-capability" role="status">' + esc(tr('邮箱验证码登录/自助注册暂不可用；请联系管理员配置邮件服务。工号密码登录已启用。', 'Email sign-in and self-service registration are unavailable. Ask the admin to configure mail; employee password sign-in is enabled.')) + '</p>';
+    }
+    var emailLabel = authCapabilitiesLoading ? tr('邮箱登录（检查中）', 'Email sign-in (checking)') : tr('邮箱验证码登录/注册', 'Email code sign-in / register');
+    return '<div class="ht-auth-mode-group" role="group" aria-label="' + esc(tr('登录方式', 'Sign-in method')) + '">' +
+      '<button type="button" class="ht-auth-mode' + (authMode === 'employee' ? ' is-active' : '') + '" data-auth-mode="employee" aria-pressed="' + String(authMode === 'employee') + '" data-focus-key="auth-mode-employee"' + (authCapabilities.passwordLogin ? '' : ' disabled') + '>' + esc(tr('工号和密码', 'Employee number and password')) + '</button>' +
+      '<button type="button" class="ht-auth-mode' + (authMode === 'email' ? ' is-active' : '') + '" data-auth-mode="email" aria-pressed="' + String(authMode === 'email') + '" data-focus-key="auth-mode-email"' + (authCapabilities.emailLogin ? '' : ' disabled') + '>' + esc(emailLabel) + '</button>' +
+      '</div>' +
+      capabilityNote;
+  }
+  function employeeAuthForm() {
+    if (!authCapabilities.passwordLogin) return '<p class="ht-help" role="status">' + esc(authCapabilities.emailLogin ? tr('需升级身份服务才能启用工号密码登录。', 'Upgrade the identity service to enable employee-password sign-in.') : tr('此身份服务没有可用的登录方式，请联系管理员。', 'This identity service has no available sign-in method. Contact the admin.')) + '</p>';
+    return '<form class="ht-auth-form" data-form="auth-password" data-lock-on-busy>' +
+      '<label class="ht-field"><span>' + esc(tr('员工号', 'Employee number')) + '</span><input name="employeeNumber" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="1" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" data-focus-key="auth-employee-number" value="' + esc(inputValue('authEmployeeNumber')) + '"></label>' +
+      '<label class="ht-field"><span>' + esc(tr('密码', 'Password')) + '</span><input name="password" type="password" autocomplete="current-password" required minlength="12" maxlength="128" data-focus-key="auth-password"></label>' +
+      '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-focus-key="auth-password-submit" data-submit>' + esc(tr('登录', 'Sign in')) + '</button></div>' +
+      '<p class="ht-help">' + esc(tr('工号密码在团队身份服务内验证，不需要邮箱。', 'Employee credentials are verified by the team identity service and do not require email.')) + '</p>' +
+    '</form>';
+  }
+  function emailAuthForm() {
+    var email = inputValue('email');
+    var codeReady = !!(email && draft.otpSentEmail === email);
+    return '<form class="ht-auth-form" data-form="auth" data-lock-on-busy>' +
+      '<label class="ht-field"><span>' + esc(tr('邮箱', 'Email')) + '</span><input name="email" type="email" inputmode="email" autocomplete="email" required maxlength="254" data-focus-key="auth-email" value="' + esc(email) + '"></label>' +
+      (codeReady ? '<label class="ht-field"><span>' + esc(tr('邮箱验证码', 'Email code')) + '</span><input name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" required maxlength="12" data-focus-key="auth-otp" value="' + esc(inputValue('otp')) + '"></label>' +
+        '<label class="ht-field"><span>' + esc(tr('显示名称（可选）', 'Display name (optional)')) + '</span><input name="name" type="text" autocomplete="name" maxlength="120" data-focus-key="auth-name" value="' + esc(inputValue('name')) + '"></label>' +
+        '<p class="ht-help">' + esc(tr('验证码已发送到此邮箱。验证通过后可创建邮箱账号。', 'A code was sent to this email. Verifying it can create an email account.')) + '</p>' : '') +
+      '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-auth-submit="' + (codeReady ? 'signIn' : 'sendCode') + '" data-focus-key="auth-submit" data-submit>' + esc(codeReady ? tr('验证并登录', 'Verify and sign in') : tr('发送验证码', 'Send code')) + '</button>' +
+        (codeReady ? '<button class="ht-button ht-quiet" type="button" data-action="resend-code" data-focus-key="auth-resend">' + esc(tr('重新发送', 'Send again')) + '</button>' : '') +
+      '</div>' +
+    '</form>';
+  }
   function authMarkup() {
     var status = model.status || {};
     var configured = !!status.configured;
-    var email = inputValue('email');
-    var codeReady = !!(email && draft.otpSentEmail === email);
+    var method = authMode === 'email' && authCapabilities.emailLogin ? emailAuthForm() : employeeAuthForm();
     return '<section class="ht-auth">' +
       '<div class="ht-auth-copy"><h2>' + esc(configured ? tr('登录团队账号', 'Sign in to your team') : tr('先配置团队服务', 'Configure the team service first')) + '</h2>' +
-        '<p>' + esc(configured ? tr('登录账号决定你的团队成员身份。这里不会按邮箱域名推断团队权限。', 'Your verified account determines team membership. Team access is never inferred from an email domain.') : tr('服务地址由你或团队部署者提供；首次使用不会填入示例地址。', 'Use addresses supplied by your team or service operator. No example addresses are prefilled.')) + '</p>' +
+        '<p>' + esc(configured ? tr('工号密码、已验证邮箱和公司单点登录均由团队身份服务验证；团队权限不按邮箱域名推断。', 'Employee credentials, verified email and company sign-in are checked by the team identity service. Team access is never inferred from an email domain.') : tr('服务地址由你或团队部署者提供；首次使用不会填入示例地址。', 'Use addresses supplied by your team or service operator. No example addresses are prefilled.')) + '</p>' +
       '</div>' +
-      (configured ? '<div class="ht-auth-methods">' + ssoMarkup() + '<form class="ht-auth-form" data-form="auth">' +
-        '<label class="ht-field"><span>' + esc(tr('邮箱', 'Email')) + '</span><input name="email" type="email" inputmode="email" autocomplete="email" required maxlength="254" data-focus-key="auth-email" value="' + esc(email) + '"></label>' +
-        (codeReady ? '<label class="ht-field"><span>' + esc(tr('邮箱验证码', 'Email code')) + '</span><input name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" required maxlength="12" data-focus-key="auth-otp" value="' + esc(inputValue('otp')) + '"></label>' +
-          '<label class="ht-field"><span>' + esc(tr('显示名称（可选）', 'Display name (optional)')) + '</span><input name="name" type="text" autocomplete="name" maxlength="120" data-focus-key="auth-name" value="' + esc(inputValue('name')) + '"></label>' +
-          '<p class="ht-help">' + esc(tr('验证码已发送到此邮箱。', 'A verification code was sent to this email.')) + '</p>' : '') +
-        '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-auth-submit="' + (codeReady ? 'signIn' : 'sendCode') + '" data-focus-key="auth-submit" data-submit>' + esc(codeReady ? tr('验证并登录', 'Verify and sign in') : tr('发送验证码', 'Send code')) + '</button>' +
-          (codeReady ? '<button class="ht-button ht-quiet" type="button" data-action="resend-code" data-focus-key="auth-resend">' + esc(tr('重新发送', 'Send again')) + '</button>' : '') +
-        '</div>' +
-      '</form></div>' : '<p class="ht-help">' + esc(tr('展开“连接设置”填写两项服务地址，然后保存。', 'Open Connection settings, enter both service addresses, and save.')) + '</p>') +
+      (configured ? '<div class="ht-auth-methods">' + authModeMarkup() + ssoMarkup() + method + '</div>' : '<p class="ht-help">' + esc(tr('展开“连接设置”填写两项服务地址，然后保存。', 'Open Connection settings, enter both service addresses, and save.')) + '</p>') +
     '</section>';
+  }
+  function accountPanelHeading(title, description) {
+    return '<div class="ht-account-page-heading"><button type="button" class="ht-button ht-quiet" data-action="back-account" data-focus-key="account-back">' + esc(tr('返回团队', 'Back to team')) + '</button><div><h2>' + esc(title) + '</h2><p>' + esc(description) + '</p></div></div>';
+  }
+  function renderPasswordPanel(forced) {
+    var title = forced ? tr('先修改临时密码', 'Change your temporary password') : tr('修改密码', 'Change password');
+    var description = forced ? tr('这是管理员发放的临时密码。修改后才能进入团队。', 'An admin issued this temporary password. Change it before entering the team.') : tr('修改后将继续使用当前账号和团队成员身份。', 'You will remain signed in with the same account and team membership.');
+    return '<section class="ht-account-page ht-password-page" data-account-panel="change-password">' +
+      (forced ? '<div class="ht-account-page-heading"><div><h2>' + esc(title) + '</h2><p>' + esc(description) + '</p></div></div>' : accountPanelHeading(title, description)) +
+      '<form class="ht-account-form" data-form="change-password" data-lock-on-busy>' +
+        '<label class="ht-field"><span>' + esc(tr('当前密码', 'Current password')) + '</span><input name="currentPassword" type="password" autocomplete="current-password" required maxlength="128" data-focus-key="account-current-password"></label>' +
+        '<label class="ht-field"><span>' + esc(tr('新密码', 'New password')) + '</span><input name="newPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128" data-focus-key="account-new-password"></label>' +
+        '<label class="ht-field"><span>' + esc(tr('确认新密码', 'Confirm new password')) + '</span><input name="confirmPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128" data-focus-key="account-confirm-password"></label>' +
+        '<p class="ht-help">' + esc(tr('密码需为 12–128 个字符。提交后请妥善保管。', 'Use 12–128 characters and keep the new password safe.')) + '</p>' +
+        '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-submit>' + esc(forced ? tr('保存并继续', 'Save and continue') : tr('保存新密码', 'Save new password')) + '</button>' +
+          (forced ? '' : '<button class="ht-button ht-quiet" type="button" data-action="back-account" data-focus-key="account-cancel">' + esc(tr('取消', 'Cancel')) + '</button>') +
+        '</div>' +
+      '</form></section>';
+  }
+  function renderCredentialSetupPanel() {
+    var user = model.status && model.status.user || {};
+    if (user.accountType !== 'email' || user.hasPassword !== false || !authCapabilitiesLoaded || !authCapabilities.passwordLogin) {
+      return '<section class="ht-account-page" data-account-panel="set-credentials">' + accountPanelHeading(tr('设置工号和密码', 'Set employee number and password'), tr('此账号当前不可设置员工凭据。', 'Employee credentials cannot be set for this account.')) + '</section>';
+    }
+    return '<section class="ht-account-page" data-account-panel="set-credentials">' +
+      accountPanelHeading(tr('设置工号和密码', 'Set employee number and password'), tr('这会在同一邮箱账号上增加工号登录，不会更换账号或团队成员身份。', 'Add employee-number sign-in to this email account. Your account and team membership stay the same.')) +
+      '<form class="ht-account-form" data-form="set-credentials" data-lock-on-busy>' +
+        '<label class="ht-field"><span>' + esc(tr('员工号', 'Employee number')) + '</span><input name="employeeNumber" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="1" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" data-focus-key="credentials-employee-number" value="' + esc(inputValue('credentialsEmployeeNumber')) + '"></label>' +
+        '<label class="ht-field"><span>' + esc(tr('新密码', 'New password')) + '</span><input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="128" data-focus-key="credentials-password"></label>' +
+        '<label class="ht-field"><span>' + esc(tr('确认新密码', 'Confirm new password')) + '</span><input name="confirmPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128" data-focus-key="credentials-confirm-password"></label>' +
+        '<p class="ht-help">' + esc(tr('工号需为 1–64 个英文字母、数字、点、下划线或连字符，保存时会规范为小写。密码需为 12–128 个字符。', 'Use 1–64 ASCII letters, numbers, dots, underscores or hyphens for the employee number; it is normalized to lowercase. Passwords must be 12–128 characters.')) + '</p>' +
+        '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-submit>' + esc(tr('保存凭据', 'Save credentials')) + '</button><button class="ht-button ht-quiet" type="button" data-action="back-account" data-focus-key="account-cancel">' + esc(tr('取消', 'Cancel')) + '</button></div>' +
+      '</form></section>';
+  }
+  function renderEmailBindingPanel() {
+    var user = model.status && model.status.user || {};
+    if (user.accountType !== 'employee' || user.email) {
+      return '<section class="ht-account-page" data-account-panel="bind-email">' + accountPanelHeading(tr('绑定邮箱', 'Bind email'), tr('此账号当前不可绑定新邮箱。', 'A new email cannot be bound to this account.')) + '</section>';
+    }
+    if (!authCapabilities.emailBinding) {
+      return '<section class="ht-account-page" data-account-panel="bind-email">' + accountPanelHeading(tr('绑定邮箱', 'Bind email'), tr('邮件服务尚未配置；员工号和密码仍可使用。', 'Email service is not configured. Employee number and password remain available.')) + '<p class="ht-account-note">' + esc(authCapabilitiesError || tr('请联系团队管理员启用邮件服务后再绑定邮箱。', 'Ask the team admin to enable mail before binding an email.')) + '</p></section>';
+    }
+    if (!employeeBindingPendingEmail) {
+      return '<section class="ht-account-page" data-account-panel="bind-email">' +
+        accountPanelHeading(tr('绑定邮箱', 'Bind email'), tr('首次绑定需要验证邮箱。绑定会保留当前账号和团队成员身份。', 'Verify the email to bind it. Your account and team membership will remain the same.')) +
+        '<form class="ht-account-form" data-form="request-email-binding" data-lock-on-busy>' +
+          '<label class="ht-field"><span>' + esc(tr('邮箱', 'Email')) + '</span><input name="email" type="email" inputmode="email" autocomplete="email" required maxlength="254" data-focus-key="binding-email" value="' + esc(inputValue('bindingEmail')) + '"></label>' +
+          '<label class="ht-field"><span>' + esc(tr('当前密码', 'Current password')) + '</span><input name="currentPassword" type="password" autocomplete="current-password" required maxlength="128" data-focus-key="binding-current-password"></label>' +
+          '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-submit>' + esc(tr('发送验证邮件', 'Send verification email')) + '</button><button class="ht-button ht-quiet" type="button" data-action="back-account" data-focus-key="account-cancel">' + esc(tr('取消', 'Cancel')) + '</button></div>' +
+        '</form></section>';
+    }
+    return '<section class="ht-account-page" data-account-panel="bind-email">' +
+      accountPanelHeading(tr('确认邮箱绑定', 'Confirm email binding'), tr('请查看邮箱验证码，并再次输入当前密码确认绑定。', 'Check your email code, then re-enter your current password to confirm.')) +
+      '<form class="ht-account-form" data-form="confirm-email-binding" data-lock-on-busy>' +
+        '<label class="ht-field"><span>' + esc(tr('待绑定邮箱', 'Email to bind')) + '</span><input name="email" type="email" autocomplete="email" readonly value="' + esc(employeeBindingPendingEmail) + '"></label>' +
+        '<label class="ht-field"><span>' + esc(tr('邮箱验证码', 'Email code')) + '</span><input name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" required maxlength="12" data-focus-key="binding-otp" value="' + esc(inputValue('bindingOtp')) + '"></label>' +
+        '<label class="ht-field"><span>' + esc(tr('当前密码', 'Current password')) + '</span><input name="currentPassword" type="password" autocomplete="current-password" required maxlength="128" data-focus-key="binding-confirm-password"></label>' +
+        '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-submit>' + esc(tr('验证并绑定', 'Verify and bind')) + '</button><button class="ht-button ht-quiet" type="button" data-action="restart-email-binding" data-focus-key="binding-restart">' + esc(tr('更换邮箱', 'Choose another email')) + '</button></div>' +
+      '</form></section>';
+  }
+  function renderEmployeeAssignment() {
+    var employeeOptions = employees.filter(isManagedEmployeeRecord);
+    var allTeams = teams();
+    var teamList = allTeams.filter(isAdmin);
+    var selectedNumber = inputValue('employeeAssignmentEmployeeNumber', employeeOptions[0] && employeeOptions[0].employeeNumber || '');
+    var requestedTeamId = inputValue('employeeAssignmentTeamId', selectedTeamId || '');
+    var requestedTeamAllowed = teamList.some(function (team) { return team.id === requestedTeamId; });
+    var teamIdForAssignment = requestedTeamAllowed ? requestedTeamId : (teamList[0] && teamList[0].id || '');
+    var departmentList = teamDepartments(teamIdForAssignment);
+    var selectedDepartments = Array.isArray(draft.employeeAssignmentDepartmentIds) ? draft.employeeAssignmentDepartmentIds : [];
+    var canAssign = employeeOptions.length > 0 && teamList.length > 0 && !employeesLoading;
+    return '<details class="ht-advanced ht-employee-details" data-detail-key="employee-assign"><summary>' + esc(tr('分配员工到团队', 'Assign an employee to a team')) + '</summary>' +
+      (!teamList.length ? '<p class="ht-help">' + esc(allTeams.length ? tr('你目前不是任何团队的管理员；请返回团队页面创建一个你管理的团队，或联系团队管理员。', 'You do not administer any team. Create a team you administer or contact a team admin before assigning employees.') : tr('请先返回团队页面创建一个你管理的团队，然后再分配员工。', 'Return to the team page and create a team you administer before assigning employees.')) + '</p>' : '') +
+      '<form class="ht-employee-form" data-form="assign-employee" data-lock-on-busy>' +
+        '<label class="ht-field"><span>' + esc(tr('员工', 'Employee')) + '</span><select name="employeeNumber" data-change="employee-assignment-employee" data-focus-key="assignment-employee"' + (employeeOptions.length ? '' : ' disabled') + '>' +
+          (employeeOptions.length ? employeeOptions.map(function (employee) { return '<option value="' + esc(employee.employeeNumber) + '"' + (employee.employeeNumber === selectedNumber ? ' selected' : '') + '>' + esc(employee.name + ' · ' + employee.employeeNumber) + '</option>'; }).join('') : '<option value="">' + esc(employeesLoading ? tr('正在读取员工…', 'Loading employees…') : tr('没有可分配的员工', 'No employees to assign')) + '</option>') +
+        '</select></label>' +
+        '<label class="ht-field"><span>' + esc(tr('团队', 'Team')) + '</span><select name="teamId" data-change="employee-assignment-team" data-focus-key="assignment-team"' + (teamList.length ? '' : ' disabled') + '>' +
+          (teamList.length ? teamList.map(function (team) { return '<option value="' + esc(team.id) + '"' + (team.id === teamIdForAssignment ? ' selected' : '') + '>' + esc(team.name) + '</option>'; }).join('') : '<option value="">' + esc(allTeams.length ? tr('没有可管理的团队', 'No team you administer') : tr('尚无团队', 'No teams yet')) + '</option>') +
+        '</select></label>' +
+        (departmentList.length ? '<fieldset class="ht-member-choice"><legend>' + esc(tr('部门（可选）', 'Departments (optional)')) + '</legend>' + departmentList.map(function (department) { return '<label class="ht-check"><input type="checkbox" name="departmentIds" value="' + esc(department.id) + '"' + (selectedDepartments.indexOf(department.id) >= 0 ? ' checked' : '') + '><span>' + esc(department.name) + '</span></label>'; }).join('') + '</fieldset>' : '<p class="ht-help">' + esc(tr('该团队没有部门；员工会先加入团队总群。', 'This team has no departments. The employee will join the team-wide group.')) + '</p>') +
+        '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-submit' + (canAssign ? '' : ' data-unavailable="true" disabled') + '>' + esc(tr('分配员工', 'Assign employee')) + '</button></div>' +
+      '</form></details>';
+  }
+  function isManagedEmployeeRecord(employee) {
+    return !!employee && typeof employee === 'object' && employee.accountType === 'employee' && employee.isAccountAdmin !== true && employee.canResetPassword === true && typeof employee.employeeNumber === 'string' && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(employee.employeeNumber);
+  }
+  function renderEmployeeResetPanel() {
+    if (!employeeResetTarget) return '';
+    var employee = employees.filter(function (item) { return item && item.employeeNumber === employeeResetTarget; })[0];
+    if (!employee || employee.canResetPassword !== true || employee.isAccountAdmin === true) return '';
+    return '<section class="ht-employee-reset ht-section"><h3>' + esc(tr('重置 ', 'Reset password for ') + employee.name) + '</h3>' +
+      '<form class="ht-employee-form" data-form="reset-employee-password" data-lock-on-busy>' +
+        '<label class="ht-field"><span>' + esc(tr('新临时密码', 'New temporary password')) + '</span><input name="newPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128" data-focus-key="employee-reset-new-password"></label>' +
+        '<label class="ht-field"><span>' + esc(tr('确认新密码', 'Confirm new password')) + '</span><input name="confirmPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128" data-focus-key="employee-reset-confirm-password"></label>' +
+        '<label class="ht-field"><span>' + esc(tr('管理员当前密码', 'Admin current password')) + '</span><input name="adminPassword" type="password" autocomplete="current-password" required maxlength="128" data-focus-key="employee-reset-admin-password"></label>' +
+        '<p class="ht-help">' + esc(tr('下次登录时员工必须修改临时密码。自助邮箱账号和管理员账号不能从此处重置。', 'The employee must change this temporary password at next sign-in. Self-service email accounts and admin accounts cannot be reset here.')) + '</p>' +
+        '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-submit>' + esc(tr('重置密码', 'Reset password')) + '</button><button class="ht-button ht-quiet" type="button" data-action="cancel-employee-reset" data-focus-key="employee-reset-cancel">' + esc(tr('取消', 'Cancel')) + '</button></div>' +
+      '</form></section>';
+  }
+  function renderEmployeeAdminPanel() {
+    if (!isAccountAdmin()) return '<section class="ht-account-page">' + accountPanelHeading(tr('员工管理', 'Employee management'), tr('只有账号管理员可以访问。', 'Only an account admin can access this page.')) + '</section>';
+    var list = employees.filter(isManagedEmployeeRecord).map(function (employee) {
+      var emailState = employee.email ? (employee.emailVerified ? tr('已验证邮箱：', 'Verified email: ') : tr('邮箱未验证：', 'Unverified email: ')) + employee.email : tr('未绑定邮箱', 'No email bound');
+      var passwordState = employee.mustChangePassword ? '<span class="ht-employee-state">' + esc(tr('首次登录需改密', 'Password change required')) + '</span>' : '';
+      var reset = employee.canResetPassword === true && employee.isAccountAdmin !== true ? '<button class="ht-button ht-quiet" type="button" data-action="reset-employee" data-employee-number="' + esc(employee.employeeNumber) + '" data-focus-key="reset-' + esc(employee.employeeNumber) + '">' + esc(tr('重置密码', 'Reset password')) + '</button>' : '';
+      return '<article class="ht-employee-row"><div class="ht-employee-main"><h4>' + esc(employee.name || employee.employeeNumber || tr('员工', 'Employee')) + '</h4><p><span class="ht-employee-number">' + esc(employee.employeeNumber || '') + '</span><span>' + esc(emailState) + '</span></p>' + (passwordState ? '<div class="ht-employee-states">' + passwordState + '</div>' : '') + '</div><div class="ht-list-end">' + reset + '</div></article>';
+    }).join('');
+    return '<section class="ht-account-page ht-employee-admin" data-account-panel="employees">' +
+      accountPanelHeading(tr('员工管理', 'Employee management'), tr('创建普通员工、分配团队和重置临时密码。员工账号不会获得管理员权限。', 'Create standard employee accounts, assign teams and reset temporary passwords. Employee accounts never receive admin privileges.')) +
+      '<div class="ht-employee-admin-toolbar"><p class="ht-help">' + esc(teams().filter(isAdmin).length ? tr('创建与分配分开保存；分配失败时可重试，不会重复创建员工。这里只显示你管理的团队。', 'Creation and assignment are separate. You can retry a failed assignment without creating the employee again. Only teams you administer are available here.') : (teams().length ? tr('你不是任何团队的管理员；请先创建一个你管理的团队，或联系团队管理员。', 'You do not administer any team. Create a team you administer or contact a team admin first.') : tr('当前没有团队。先返回团队页面创建一个你管理的团队，再分配员工。', 'There are no teams yet. Return to the team page and create one you administer before assigning employees.'))) + '</p><button class="ht-button ht-quiet" type="button" data-action="refresh-employees" data-focus-key="refresh-employees"' + (employeesLoading ? ' disabled' : '') + '>' + esc(employeesLoading ? tr('正在刷新…', 'Refreshing…') : tr('刷新列表', 'Refresh list')) + '</button></div>' +
+      '<details class="ht-advanced ht-employee-details" data-detail-key="employee-create"><summary>' + esc(tr('创建员工', 'Create employee')) + '</summary>' +
+        '<form class="ht-employee-form" data-form="create-employee" data-lock-on-busy>' +
+          '<label class="ht-field"><span>' + esc(tr('员工号', 'Employee number')) + '</span><input name="employeeNumber" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="1" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" data-focus-key="employee-create-number" value="' + esc(inputValue('employeeCreateNumber')) + '"></label>' +
+          '<label class="ht-field"><span>' + esc(tr('姓名', 'Name')) + '</span><input name="name" type="text" autocomplete="name" required maxlength="120" data-focus-key="employee-create-name" value="' + esc(inputValue('employeeCreateName')) + '"></label>' +
+          '<label class="ht-field"><span>' + esc(tr('临时密码', 'Temporary password')) + '</span><input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="128" data-focus-key="employee-create-password"></label>' +
+          '<label class="ht-field"><span>' + esc(tr('确认临时密码', 'Confirm temporary password')) + '</span><input name="confirmPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128" data-focus-key="employee-create-confirm"></label>' +
+          '<p class="ht-help">' + esc(tr('不需要邮箱。首次使用此临时密码登录后，员工必须先修改密码。员工号保存时规范为小写。', 'No email is required. The employee must change this temporary password at first sign-in. Employee numbers are normalized to lowercase.')) + '</p>' +
+          '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-submit>' + esc(tr('创建员工', 'Create employee')) + '</button></div>' +
+        '</form></details>' +
+      renderEmployeeAssignment() +
+      '<section class="ht-section ht-employee-list"><div class="ht-section-head"><h3>' + esc(tr('员工账号', 'Employee accounts')) + '</h3><span class="ht-count">' + employees.length + '</span></div>' +
+        (employeesLoading && !employeesLoaded ? '<p class="ht-help" role="status">' + esc(tr('正在读取员工列表…', 'Loading employees…')) + '</p>' : employeesError ? '<div class="ht-error-block" role="alert"><p class="ht-error-copy">' + esc(employeesError) + '</p><button class="ht-button ht-quiet" type="button" data-action="refresh-employees" data-focus-key="retry-employees">' + esc(tr('重试', 'Retry')) + '</button></div>' : (employeesTruncated ? '<p class="ht-help ht-employee-truncated" role="status">' + esc(tr('当前仅显示前 500 个员工账号；此处暂不支持搜索或浏览更多账号。', 'Only the first 500 employee accounts are shown. Search and browsing additional accounts are not available here.')) + '</p>' : '') + (list ? '<div class="ht-employee-list-items">' + list + '</div>' : '<p class="ht-empty-line">' + esc(tr('还没有管理员创建的员工账号。', 'No admin-created employee accounts yet.')) + '</p>')) +
+      '</section>' + renderEmployeeResetPanel() +
+    '</section>';
+  }
+  function focusAccountPanel() {
+    var target = dom.content && (dom.content.querySelector('[data-focus-key="account-back"]') || dom.content.querySelector('input:not([disabled]), button:not([disabled])'));
+    if (target && typeof target.focus === 'function') target.focus();
+  }
+  function loadEmployees() {
+    if (!open || accountPanel !== 'employees' || !isAccountAdmin() || employeesLoading) return Promise.resolve(null);
+    var ticket = lifeEpoch;
+    var request = ++employeeListEpoch;
+    employeesLoading = true;
+    employeesError = '';
+    employeesTruncated = false;
+    render();
+    return call('listEmployees', {}).then(function (response) {
+      if (!live(ticket) || request !== employeeListEpoch || accountPanel !== 'employees') return response;
+      employees = Array.isArray(response.employees) ? response.employees.filter(isManagedEmployeeRecord).slice(0, 500) : [];
+      employeesTruncated = response.truncated === true;
+      employeesLoaded = true;
+      employeesError = '';
+      return response;
+    }).catch(function (error) {
+      if (live(ticket) && request === employeeListEpoch && accountPanel === 'employees') employeesError = safeError(error);
+      return null;
+    }).finally(function () {
+      if (request === employeeListEpoch) {
+        employeesLoading = false;
+        if (live(ticket) && accountPanel === 'employees') render();
+      }
+    });
+  }
+  function openAccountPanel(panel) {
+    if (!open || !model.status || !model.status.signedIn || actionBusy) return;
+    var user = model.status.user || {};
+    if (panel === 'employees' && !isAccountAdmin()) return;
+    if (panel === 'change-password' && user.hasPassword !== true) return;
+    if (panel === 'set-credentials' && !(user.accountType === 'email' && user.hasPassword === false && authCapabilitiesLoaded && authCapabilities.passwordLogin)) return;
+    if (panel === 'bind-email' && !(user.accountType === 'employee' && !user.email && authCapabilities.emailBinding)) return;
+    accountPanel = panel;
+    employeeResetTarget = '';
+    if (panel !== 'employees') {
+      employeeListEpoch++;
+      employeesLoading = false;
+    }
+    if (panel !== 'bind-email') {
+      employeeBindingPendingEmail = '';
+      delete draft.bindingOtp;
+      delete draft.bindingEmail;
+    }
+    closeConnectionSettings();
+    if (dom.accountMenu) dom.accountMenu.open = false;
+    setStatus('', '');
+    render();
+    focusAccountPanel();
+    if (panel === 'employees') loadEmployees();
+  }
+  function backAccountPanel() {
+    accountPanel = '';
+    employeeListEpoch++;
+    employeesLoading = false;
+    employeeResetTarget = '';
+    employeeAssignmentOperationId = '';
+    employeeAssignmentSignature = '';
+    employeeBindingPendingEmail = '';
+    delete draft.bindingOtp;
+    delete draft.bindingEmail;
+    setStatus('', '');
+    render();
+    if (dom.accountSummary) dom.accountSummary.focus();
+  }
+  function handleAccountMenuClick(event) {
+    var target = event.target && event.target.closest ? event.target.closest('[data-account-action]') : null;
+    if (!target || !dom.accountActions.contains(target) || target.disabled) return;
+    openAccountPanel(target.dataset.accountAction);
+  }
+  function renderAccountPanel() {
+    if (accountPanel === 'employees') return renderEmployeeAdminPanel();
+    if (accountPanel === 'change-password') return renderPasswordPanel(false);
+    if (accountPanel === 'set-credentials') return renderCredentialSetupPanel();
+    if (accountPanel === 'bind-email') return renderEmailBindingPanel();
+    return '<section class="ht-account-page">' + accountPanelHeading(tr('账户设置', 'Account settings'), '') + '</section>';
   }
   function renderMain() {
     if (!model.status) return '<div class="ht-loading" role="status">' + esc(tr('正在检查团队服务…', 'Checking the team service…')) + '</div>';
     var main = '';
     if (!model.status.signedIn) {
       main = authMarkup();
+    } else if (model.status.user && model.status.user.mustChangePassword === true) {
+      main = renderPasswordPanel(true);
+      return main;
+    } else if (accountPanel) {
+      return connectionMarkup() + renderAccountPanel();
     } else if (!model.state) {
       main = '<div class="ht-loading" role="status">' + esc(stateLoading ? tr('正在读取团队状态…', 'Loading team state…') : tr('团队状态尚未读取。', 'Team state has not loaded.')) +
         (!stateLoading ? '<button type="button" class="ht-button ht-quiet" data-action="retry-state" data-focus-key="retry-state">' + esc(tr('重试', 'Retry')) + '</button>' : '') + '</div>';
@@ -784,7 +1147,8 @@
     if (statusMessage) setStatus(statusMessage, statusTone);
     updateHeader();
     restoreFocus(focus);
-    Array.prototype.forEach.call(dom.content.querySelectorAll('[data-submit]'), function (button) { button.disabled = actionBusy; });
+    Array.prototype.forEach.call(dom.content.querySelectorAll('[data-submit]'), function (button) { button.disabled = actionBusy || button.dataset.unavailable === 'true'; });
+    applyBusyState();
     if (activePane === 'chat') dom.content.scrollTop = 0;
     else if (dom.content.scrollHeight >= mainScroll) dom.content.scrollTop = mainScroll;
     var nextMessages = dom.content.querySelector('.ht-messages');
@@ -799,14 +1163,16 @@
     overlay.hidden = true;
     overlay.setAttribute('aria-hidden', 'true');
     overlay.innerHTML = '<section class="ht-window" role="dialog" aria-modal="true" aria-labelledby="ht-title" aria-describedby="ht-subtitle" tabindex="-1">' +
-      '<header class="ht-header"><div class="ht-heading"><h1 id="ht-title">真人团队</h1><p id="ht-subtitle">团队、部门工作空间与群聊</p></div><div class="ht-header-actions"><span class="ht-account" hidden></span><button type="button" class="ht-button ht-sign-out" hidden>退出登录</button><button type="button" class="ht-close" aria-label="关闭真人团队" title="关闭">×</button></div></header>' +
+      '<header class="ht-header"><div class="ht-heading"><h1 id="ht-title">真人团队</h1><p id="ht-subtitle">团队、部门工作空间与群聊</p></div><div class="ht-header-actions"><details class="ht-account-menu" hidden><summary class="ht-account"></summary><div class="ht-account-popover" role="group" aria-label="账户选项" data-account-actions></div></details><button type="button" class="ht-button ht-sign-out" hidden>退出登录</button><button type="button" class="ht-close" aria-label="关闭真人团队" title="关闭">×</button></div></header>' +
       '<div class="ht-status" role="status" aria-live="polite" hidden></div><main class="ht-content"></main></section>';
     root.document.body.appendChild(overlay);
     dom.overlay = overlay;
     dom.dialog = overlay.querySelector('.ht-window');
     dom.content = overlay.querySelector('.ht-content');
     dom.status = overlay.querySelector('.ht-status');
-    dom.account = overlay.querySelector('.ht-account');
+    dom.accountMenu = overlay.querySelector('.ht-account-menu');
+    dom.accountSummary = overlay.querySelector('.ht-account');
+    dom.accountActions = overlay.querySelector('[data-account-actions]');
     dom.signOut = overlay.querySelector('.ht-sign-out');
     dom.close = overlay.querySelector('.ht-close');
     dom.dialog.querySelector('#ht-title').textContent = tr('真人团队', 'Human team');
@@ -816,6 +1182,7 @@
     dom.signOut.textContent = tr('退出登录', 'Sign out');
     dom.close.addEventListener('click', closeDialog);
     dom.signOut.addEventListener('click', signOut);
+    dom.accountActions.addEventListener('click', handleAccountMenuClick);
     overlay.addEventListener('click', function (event) { if (event.target === overlay) closeDialog(); });
     dom.content.addEventListener('click', handleClick);
     dom.content.addEventListener('change', handleChange);
@@ -836,10 +1203,29 @@
       var wasSignedIn = !!(model.status && model.status.signedIn);
       model.status = status;
       syncSSOProviders(ticket, status);
+      syncAuthCapabilities(ticket, status);
       if (!status.signedIn) {
         model.state = null;
         model.messages = null;
         messagesRoomId = '';
+        accountPanel = '';
+        employeeListEpoch++;
+        employeesLoading = false;
+        employeesLoaded = false;
+        employees = [];
+        employeesError = '';
+        employeesTruncated = false;
+        employeeResetTarget = '';
+        employeeBindingPendingEmail = '';
+        if (wasSignedIn) authMode = 'employee';
+      } else if (status.user && status.user.mustChangePassword === true) {
+        model.state = null;
+        model.messages = null;
+        messagesRoomId = '';
+      } else if (accountPanel === 'employees' && !isAccountAdmin()) {
+        accountPanel = '';
+        employeeListEpoch++;
+        employeesLoading = false;
       }
       updateHeader();
       if ((!status.signedIn && wasSignedIn !== !!status.signedIn) || (model.state && previousStatus !== JSON.stringify(status))) render();
@@ -900,6 +1286,7 @@
     return refreshStatus(ticket).then(function (status) {
       if (!live(ticket)) return status;
       if (!status.signedIn) { render(); return status; }
+      if (status.user && status.user.mustChangePassword === true) { render(); return status; }
       return refreshState(ticket, { force: force }).then(function () {
         if (activePane === 'chat' && selectedRoomId) return refreshMessages(selectedRoomId, ticket, { force: force });
         return null;
@@ -1022,6 +1409,210 @@
       return refreshAll(ticket, true);
     }).catch(function (error) { if (live(ticket)) setStatus(safeError(error), 'error'); }).finally(function () { if (live(ticket)) setBusy(false); });
   }
+  function clearPasswordFields(form) {
+    if (!form) return;
+    Array.prototype.forEach.call(form.querySelectorAll('input[type="password"]'), function (input) { input.value = ''; });
+  }
+  function validEmployeeNumber(input) { return /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value(input)); }
+  function validPassword(input) { return typeof input === 'string' && input.length >= 12 && input.length <= 128; }
+  function applyReturnedStatus(response) {
+    var next = response && response.status && typeof response.status.signedIn === 'boolean' ? response.status : response;
+    if (next && typeof next.signedIn === 'boolean') model.status = next;
+    updateHeader();
+  }
+  function signInPassword(form) {
+    closeConnectionSettings();
+    var data = new root.FormData(form);
+    var employeeNumber = value(data.get('employeeNumber')).trim();
+    var password = value(data.get('password'));
+    clearPasswordFields(form);
+    if (!validEmployeeNumber(employeeNumber)) { setStatus(tr('员工号需为 1–64 个英文字母、数字、点、下划线或连字符。', 'Employee number must contain 1–64 ASCII letters, numbers, dots, underscores or hyphens.'), 'error'); return Promise.resolve(); }
+    if (!validPassword(password)) { setStatus(tr('密码需为 12–128 个字符。', 'Passwords must be 12–128 characters.'), 'error'); return Promise.resolve(); }
+    draft.authEmployeeNumber = employeeNumber.toLowerCase();
+    var ticket = lifeEpoch;
+    setBusy(true);
+    return cancelSSOFlow({ render: true }).then(function () {
+      if (!live(ticket)) return null;
+      return call('signInPassword', { employeeNumber: employeeNumber.toLowerCase(), password: password });
+    }).then(function (response) {
+      if (!live(ticket) || !response) return;
+      accountPanel = '';
+      authMode = 'employee';
+      model.state = null;
+      applyReturnedStatus(response);
+      var returnedStatus = response && response.status && typeof response.status.signedIn === 'boolean' ? response.status : response;
+      var mustChange = !!(returnedStatus && returnedStatus.user && returnedStatus.user.mustChangePassword === true);
+      setStatus(mustChange ? tr('登录成功，请先修改临时密码。', 'Sign-in succeeded. Change your temporary password first.') : tr('已登录。', 'Signed in.'), 'ok');
+      return refreshAll(ticket, true);
+    }).catch(function (error) { if (live(ticket)) setStatus(safeError(error), 'error'); }).finally(function () { if (live(ticket)) setBusy(false); });
+  }
+  function changePassword(form) {
+    var data = new root.FormData(form);
+    var currentPassword = value(data.get('currentPassword'));
+    var newPassword = value(data.get('newPassword'));
+    var confirmPassword = value(data.get('confirmPassword'));
+    clearPasswordFields(form);
+    if (!validPassword(newPassword)) { setStatus(safeError({ code: 'HT_PASSWORD_POLICY' }), 'error'); return Promise.resolve(); }
+    if (newPassword !== confirmPassword) { setStatus(tr('两次输入的新密码不一致，请重新输入。', 'The new passwords do not match. Enter them again.'), 'error'); var next = form.querySelector('[name="newPassword"]'); if (next) next.focus(); return Promise.resolve(); }
+    if (!currentPassword) { setStatus(tr('请输入当前密码。', 'Enter your current password.'), 'error'); return Promise.resolve(); }
+    var ticket = lifeEpoch;
+    setBusy(true);
+    return call('changePassword', { currentPassword: currentPassword, newPassword: newPassword }).then(function (response) {
+      if (!live(ticket)) return response;
+      applyReturnedStatus(response);
+      accountPanel = '';
+      setStatus(tr('密码已更新。', 'Password updated.'), 'ok');
+      return refreshAll(ticket, true);
+    }).catch(function (error) { if (live(ticket)) setStatus(safeError(error), 'error'); }).finally(function () { if (live(ticket)) setBusy(false); });
+  }
+  function setEmployeeCredentials(form) {
+    if (!authCapabilitiesLoaded || !authCapabilities.passwordLogin) {
+      clearPasswordFields(form);
+      setStatus(tr('此身份服务不支持设置工号密码，请联系管理员升级服务。', 'This identity service does not support employee-password setup. Ask the admin to upgrade it.'), 'error');
+      return Promise.resolve(null);
+    }
+    var data = new root.FormData(form);
+    var employeeNumber = value(data.get('employeeNumber')).trim();
+    var password = value(data.get('password'));
+    var confirmPassword = value(data.get('confirmPassword'));
+    clearPasswordFields(form);
+    if (!validEmployeeNumber(employeeNumber)) { setStatus(tr('员工号需为 1–64 个英文字母、数字、点、下划线或连字符。', 'Employee number must contain 1–64 ASCII letters, numbers, dots, underscores or hyphens.'), 'error'); return Promise.resolve(); }
+    if (!validPassword(password)) { setStatus(safeError({ code: 'HT_PASSWORD_POLICY' }), 'error'); return Promise.resolve(); }
+    if (password !== confirmPassword) { setStatus(tr('两次输入的密码不一致，请重新输入。', 'The passwords do not match. Enter them again.'), 'error'); return Promise.resolve(); }
+    var normalized = employeeNumber.toLowerCase();
+    draft.credentialsEmployeeNumber = normalized;
+    var ticket = lifeEpoch;
+    setBusy(true);
+    return call('setEmployeeCredentials', { employeeNumber: normalized, password: password }).then(function (response) {
+      if (!live(ticket)) return response;
+      applyReturnedStatus(response);
+      accountPanel = '';
+      setStatus(tr('工号和密码已添加到当前邮箱账号。', 'Employee credentials were added to this email account.'), 'ok');
+      return refreshAll(ticket, true);
+    }).catch(function (error) { if (live(ticket)) setStatus(safeError(error), 'error'); }).finally(function () { if (live(ticket)) setBusy(false); });
+  }
+  function requestEmailBinding(form) {
+    var data = new root.FormData(form);
+    var email = value(data.get('email')).trim();
+    var currentPassword = value(data.get('currentPassword'));
+    clearPasswordFields(form);
+    if (!email) { setStatus(tr('请输入要绑定的邮箱。', 'Enter the email address to bind.'), 'error'); return Promise.resolve(); }
+    if (!currentPassword) { setStatus(tr('请输入当前密码。', 'Enter your current password.'), 'error'); return Promise.resolve(); }
+    draft.bindingEmail = email;
+    var ticket = lifeEpoch;
+    setBusy(true);
+    return call('requestEmailBinding', { email: email, currentPassword: currentPassword }).then(function (response) {
+      if (!live(ticket)) return response;
+      employeeBindingPendingEmail = email;
+      draft.bindingOtp = '';
+      setStatus(tr('验证邮件已发送。请查看邮箱。', 'Verification email sent. Check your inbox.'), 'ok');
+      render();
+      var code = dom.content.querySelector('[data-focus-key="binding-otp"]');
+      if (code) code.focus();
+      return response;
+    }).catch(function (error) { if (live(ticket)) setStatus(safeError(error), 'error'); }).finally(function () { if (live(ticket)) setBusy(false); });
+  }
+  function confirmEmailBinding(form) {
+    var data = new root.FormData(form);
+    var email = value(data.get('email')).trim();
+    var otp = value(data.get('otp')).trim();
+    var currentPassword = value(data.get('currentPassword'));
+    clearPasswordFields(form);
+    if (!email || email !== employeeBindingPendingEmail || !otp) { setStatus(tr('请输入待绑定邮箱收到的验证码。', 'Enter the code sent to the email being bound.'), 'error'); return Promise.resolve(); }
+    if (!currentPassword) { setStatus(tr('请输入当前密码。', 'Enter your current password.'), 'error'); return Promise.resolve(); }
+    draft.bindingOtp = otp;
+    var ticket = lifeEpoch;
+    setBusy(true);
+    return call('confirmEmailBinding', { email: email, otp: otp, currentPassword: currentPassword }).then(function (response) {
+      if (!live(ticket)) return response;
+      applyReturnedStatus(response);
+      accountPanel = '';
+      employeeBindingPendingEmail = '';
+      delete draft.bindingEmail;
+      delete draft.bindingOtp;
+      setStatus(tr('邮箱已绑定到当前员工账号。', 'Email was bound to the current employee account.'), 'ok');
+      return refreshAll(ticket, true);
+    }).catch(function (error) { if (live(ticket)) setStatus(safeError(error), 'error'); }).finally(function () { if (live(ticket)) setBusy(false); });
+  }
+  function createEmployee(form) {
+    if (!isAccountAdmin()) return Promise.resolve(null);
+    var data = new root.FormData(form);
+    var rawNumber = value(data.get('employeeNumber')).trim();
+    var name = value(data.get('name')).trim();
+    var password = value(data.get('password'));
+    var confirmPassword = value(data.get('confirmPassword'));
+    clearPasswordFields(form);
+    if (!validEmployeeNumber(rawNumber)) { setStatus(tr('员工号需为 1–64 个英文字母、数字、点、下划线或连字符。', 'Employee number must contain 1–64 ASCII letters, numbers, dots, underscores or hyphens.'), 'error'); return Promise.resolve(); }
+    if (!name) { setStatus(tr('请输入员工姓名。', 'Enter the employee name.'), 'error'); return Promise.resolve(); }
+    if (!validPassword(password)) { setStatus(safeError({ code: 'HT_PASSWORD_POLICY' }), 'error'); return Promise.resolve(); }
+    if (password !== confirmPassword) { setStatus(tr('两次输入的临时密码不一致，请重新输入。', 'The temporary passwords do not match. Enter them again.'), 'error'); return Promise.resolve(); }
+    var employeeNumber = rawNumber.toLowerCase();
+    draft.employeeCreateNumber = employeeNumber;
+    draft.employeeCreateName = name;
+    var ticket = lifeEpoch;
+    setBusy(true);
+    return call('createEmployee', { employeeNumber: employeeNumber, name: name, password: password }).then(function (response) {
+      if (!live(ticket)) return response;
+      var employee = response.employee || { employeeNumber: employeeNumber, name: name };
+      draft.employeeAssignmentEmployeeNumber = employee.employeeNumber || employeeNumber;
+      if (!draft.employeeAssignmentTeamId && selectedTeamId) draft.employeeAssignmentTeamId = selectedTeamId;
+      draft.employeeAssignmentDepartmentIds = [];
+      employeeAssignmentOperationId = '';
+      employeeAssignmentSignature = '';
+      employeesLoaded = false;
+      setStatus(tr('员工已创建。可单独分配团队；员工首次登录必须修改临时密码。', 'Employee created. Assign a team separately if needed. The employee must change the temporary password at first sign-in.'), 'ok');
+      var createDetails = dom.content.querySelector('[data-detail-key="employee-create"]');
+      var assignDetails = dom.content.querySelector('[data-detail-key="employee-assign"]');
+      if (createDetails) createDetails.open = false;
+      if (assignDetails) assignDetails.open = true;
+      return loadEmployees().then(function () { return response; });
+    }).catch(function (error) { if (live(ticket)) { setStatus(safeError(error), 'error'); render(); } }).finally(function () { if (live(ticket)) setBusy(false); });
+  }
+  function assignEmployee(form) {
+    if (!isAccountAdmin()) return Promise.resolve(null);
+    var data = new root.FormData(form);
+    var employeeNumber = value(data.get('employeeNumber')).trim();
+    var teamId = value(data.get('teamId')).trim();
+    var departmentIds = Array.prototype.map.call(form.querySelectorAll('input[name="departmentIds"]:checked'), function (input) { return input.value; }).sort();
+    if (!employeeNumber || !teamId || !teamById(teamId) || !isAdmin(teamById(teamId))) { setStatus(tr('请选择员工和你管理的有效团队。', 'Choose an employee and a valid team you administer.'), 'error'); return Promise.resolve(); }
+    var signature = JSON.stringify({ teamId: teamId, employeeNumber: employeeNumber, departmentIds: departmentIds });
+    if (signature !== employeeAssignmentSignature || !employeeAssignmentOperationId) {
+      employeeAssignmentSignature = signature;
+      employeeAssignmentOperationId = operationId();
+    }
+    var ticket = lifeEpoch;
+    setBusy(true);
+    return call('assignEmployee', { teamId: teamId, employeeNumber: employeeNumber, departmentIds: departmentIds, operationId: employeeAssignmentOperationId }).then(function (response) {
+      if (!live(ticket)) return response;
+      employeeAssignmentOperationId = '';
+      employeeAssignmentSignature = '';
+      draft.employeeAssignmentDepartmentIds = [];
+      setStatus(tr('员工已分配到所选团队和部门。', 'Employee assigned to the selected team and departments.'), 'ok');
+      return refreshAll(ticket, true).then(function () { return response; });
+    }).catch(function (error) { if (live(ticket)) { setStatus(safeError(error), 'error'); render(); } }).finally(function () { if (live(ticket)) setBusy(false); });
+  }
+  function resetEmployeePassword(form) {
+    if (!isAccountAdmin()) return Promise.resolve(null);
+    var employeeNumber = employeeResetTarget;
+    var data = new root.FormData(form);
+    var newPassword = value(data.get('newPassword'));
+    var confirmPassword = value(data.get('confirmPassword'));
+    var adminPassword = value(data.get('adminPassword'));
+    clearPasswordFields(form);
+    if (!employeeNumber) { setStatus(tr('请选择要重置的员工。', 'Choose an employee to reset.'), 'error'); return Promise.resolve(); }
+    if (!validPassword(newPassword)) { setStatus(safeError({ code: 'HT_PASSWORD_POLICY' }), 'error'); return Promise.resolve(); }
+    if (newPassword !== confirmPassword) { setStatus(tr('两次输入的新密码不一致，请重新输入。', 'The new passwords do not match. Enter them again.'), 'error'); return Promise.resolve(); }
+    if (!adminPassword) { setStatus(tr('请输入管理员当前密码。', 'Enter the admin current password.'), 'error'); return Promise.resolve(); }
+    var ticket = lifeEpoch;
+    setBusy(true);
+    return call('resetEmployeePassword', { employeeNumber: employeeNumber, newPassword: newPassword, adminPassword: adminPassword }).then(function (response) {
+      if (!live(ticket)) return response;
+      employeeResetTarget = '';
+      setStatus(tr('员工密码已重置；下次登录必须修改临时密码。', 'Employee password reset. The employee must change the temporary password at next sign-in.'), 'ok');
+      employeesLoaded = false;
+      return loadEmployees().then(function () { return response; });
+    }).catch(function (error) { if (live(ticket)) { setStatus(safeError(error), 'error'); render(); } }).finally(function () { if (live(ticket)) setBusy(false); });
+  }
   function signOut() {
     if (!open || actionBusy) return;
     var ticket = lifeEpoch;
@@ -1075,7 +1666,15 @@
       }).catch(function (error) { if (live(ticket)) setStatus(safeError(error), 'error'); }).finally(function () { if (live(ticket)) setBusy(false); });
       return;
     }
+    if (kind === 'auth-password') { signInPassword(form); return; }
     if (kind === 'auth') { submitAuth(form); return; }
+    if (kind === 'change-password') { changePassword(form); return; }
+    if (kind === 'set-credentials') { setEmployeeCredentials(form); return; }
+    if (kind === 'request-email-binding') { requestEmailBinding(form); return; }
+    if (kind === 'confirm-email-binding') { confirmEmailBinding(form); return; }
+    if (kind === 'create-employee') { createEmployee(form); return; }
+    if (kind === 'assign-employee') { assignEmployee(form); return; }
+    if (kind === 'reset-employee-password') { resetEmployeePassword(form); return; }
     if (kind === 'create-team') {
       var name = value(data.get('name')).trim();
       if (!name) { setStatus(tr('请输入团队名称。', 'Enter a team name.'), 'error'); return; }
@@ -1200,6 +1799,12 @@
       if (draft.otpSentEmail && draft.otpSentEmail !== target.value.trim()) delete draft.otpSentEmail;
     } else if (focusKey === 'auth-otp') draft.otp = target.value;
     else if (focusKey === 'auth-name') draft.name = target.value;
+    else if (focusKey === 'auth-employee-number') draft.authEmployeeNumber = target.value;
+    else if (focusKey === 'credentials-employee-number') draft.credentialsEmployeeNumber = target.value;
+    else if (focusKey === 'binding-email') draft.bindingEmail = target.value;
+    else if (focusKey === 'binding-otp') draft.bindingOtp = target.value;
+    else if (focusKey === 'employee-create-number') draft.employeeCreateNumber = target.value;
+    else if (focusKey === 'employee-create-name') draft.employeeCreateName = target.value;
     else if (focusKey === 'create-team-name') draft.createTeamName = target.value;
     else if (focusKey === 'team-goal') draft.recommendGoal = target.value;
     else if (focusKey === 'department-name') draft.departmentName = target.value;
@@ -1245,8 +1850,26 @@
       model.selectedLocalBotId = target.value;
       return;
     }
+    if (target.dataset.change === 'employee-assignment-team') {
+      var previousAssignmentTeam = draft.employeeAssignmentTeamId || selectedTeamId || '';
+      draft.employeeAssignmentTeamId = target.value;
+      if (previousAssignmentTeam !== target.value) draft.employeeAssignmentDepartmentIds = [];
+      setStatus('', '');
+      render();
+      return;
+    }
+    if (target.dataset.change === 'employee-assignment-employee') {
+      draft.employeeAssignmentEmployeeNumber = target.value;
+      setStatus('', '');
+      return;
+    }
     if (target.matches('input[name="departmentIds"]')) {
       var inviteForm = target.closest('form[data-form="create-invite"]');
+      var assignmentForm = target.closest('form[data-form="assign-employee"]');
+      if (assignmentForm) {
+        draft.employeeAssignmentDepartmentIds = Array.prototype.map.call(assignmentForm.querySelectorAll('input[name="departmentIds"]:checked'), function (input) { return input.value; });
+        return;
+      }
       draft.inviteDepartments = inviteForm ? Array.prototype.map.call(inviteForm.querySelectorAll('input[name="departmentIds"]:checked'), function (input) { return input.value; }) : [];
       return;
     }
@@ -1282,6 +1905,62 @@
     var target = event.target && event.target.closest ? event.target.closest('button') : null;
     if (!target || !dom.content.contains(target)) return;
     if (actionBusy) return;
+    if (target.dataset.authMode) {
+      if (target.dataset.authMode === 'email' && !authCapabilities.emailLogin) return;
+      if (target.dataset.authMode === 'employee' && !authCapabilities.passwordLogin) return;
+      authMode = target.dataset.authMode === 'email' ? 'email' : 'employee';
+      setStatus('', '');
+      render();
+      var firstInput = dom.content.querySelector(authMode === 'email' ? '[data-focus-key="auth-email"]' : '[data-focus-key="auth-employee-number"]');
+      if (firstInput) firstInput.focus();
+      return;
+    }
+    if (target.dataset.action === 'back-account') { backAccountPanel(); return; }
+    if (target.dataset.action === 'retry-auth-capabilities') {
+      if (!authCapabilitiesKey || !model.status || !model.status.configured || authCapabilitiesLoading) return;
+      authCapabilitiesLoaded = false;
+      authCapabilitiesError = '';
+      loadAuthCapabilities(lifeEpoch, authCapabilitiesKey);
+      return;
+    }
+    if (target.dataset.action === 'refresh-employees') {
+      if (!isAccountAdmin()) return;
+      employeesLoaded = false;
+      employeesError = '';
+      loadEmployees();
+      return;
+    }
+    if (target.dataset.action === 'reset-employee') {
+      if (!isAccountAdmin()) return;
+      var resetTarget = value(target.dataset.employeeNumber);
+      var resetEmployee = employees.filter(function (employee) { return employee && employee.employeeNumber === resetTarget && employee.canResetPassword === true && employee.isAccountAdmin !== true; })[0];
+      if (!resetEmployee) return;
+      employeeResetTarget = resetTarget;
+      setStatus('', '');
+      render();
+      var resetPasswordInput = dom.content.querySelector('[data-focus-key="employee-reset-new-password"]');
+      if (resetPasswordInput) resetPasswordInput.focus();
+      return;
+    }
+    if (target.dataset.action === 'cancel-employee-reset') {
+      var cancelledResetTarget = employeeResetTarget;
+      employeeResetTarget = '';
+      setStatus('', '');
+      render();
+      var resetButtons = dom.content.querySelectorAll('[data-action="reset-employee"]');
+      var resetButton = Array.prototype.filter.call(resetButtons, function (button) { return button.dataset.employeeNumber === cancelledResetTarget; })[0];
+      if (resetButton) resetButton.focus();
+      return;
+    }
+    if (target.dataset.action === 'restart-email-binding') {
+      employeeBindingPendingEmail = '';
+      delete draft.bindingOtp;
+      setStatus('', '');
+      render();
+      var bindingEmailInput = dom.content.querySelector('[data-focus-key="binding-email"]');
+      if (bindingEmailInput) bindingEmailInput.focus();
+      return;
+    }
     if (target.dataset.ssoProvider) { startSSO(target.dataset.ssoProvider); return; }
     if (target.dataset.action === 'retry-sso-providers') { loadSSOProviders(lifeEpoch, true); return; }
     if (target.dataset.action === 'cancel-sso') {
@@ -1453,6 +2132,7 @@
     open = true;
     lifeEpoch++;
     resetSSOProviders();
+    authMode = 'employee';
     statusEpoch++;
     stateEpoch++;
     messageEpoch++;

@@ -75,7 +75,7 @@ export function createSSOProviders(configs, { requestTimeoutMs = 10000 } = {}) {
         const claims = decodeJwt(tokens.idToken);
         if (claims.iss !== config.issuer || typeof claims.sub !== 'string' || !claims.sub || claims.sub.length > 255 ||
             claims.email_verified !== true || typeof claims.email !== 'string' || claims.email.length > 254 ||
-            !/^[^@\s]+@[^@\s]+$/.test(claims.email) ||
+            !/^[^@\s]+@[^@\s]+$/.test(claims.email) || claims.email.toLowerCase().endsWith('@employees.invalid') ||
             (claims.azp !== undefined && claims.azp !== config.clientId) ||
             (Array.isArray(claims.aud) && claims.aud.length > 1 && claims.azp !== config.clientId)) return null;
         const email = claims.email.toLowerCase();

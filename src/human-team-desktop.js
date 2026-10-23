@@ -115,6 +115,9 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
     if(action==='status'){await restore();schedule();return client.status();}
     if(action==='configure'){cancel();const stopped=client.cancelSSO?.();await collection.cancel();await stopped;return client.configure(value);}
     if(action==='sendCode'){ssoEpoch++;return client.sendCode(value);}
+    if(action==='authCapabilities')return client.authCapabilities();
+    if(['listEmployees','createEmployee','resetEmployeePassword','requestEmailBinding'].includes(action))return client[action](value);
+    if(action==='assignEmployee')return business('addEmployee',value);
     if(action==='ssoProviders')return client.ssoProviders();
     if(action==='startSSO'){
       if(typeof openExternal!=='function')throw failure('HT_SSO_BROWSER_FAILED');
@@ -136,6 +139,10 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
       return result;
     }
     if(action==='signIn'){ssoEpoch++;await client.cancelSSO?.();await collection.cancel();const result=await client.signIn(value);cancel();schedule();void poll();return result;}
+    if(['signInPassword','changePassword','setEmployeeCredentials','confirmEmailBinding'].includes(action)){
+      cancel();proposals.clear();const stopped=client.cancelSSO?.();await collection.cancel();await stopped;
+      const result=await client[action](value);schedule();void poll();return result;
+    }
     if(action==='signOut'){cancel();proposals.clear();const stopped=client.cancelSSO?.();await collection.cancel();await stopped;return client.signOut();}
     if(collection.supports(action))return collection.handle(action,value);
     if(action==='localBots'){

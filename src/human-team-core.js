@@ -7,6 +7,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { atomicWrite, openUnifiedThreadStore } = require('./unified-thread-store');
 const { acquireNodeInstanceLock } = require('./node-instance-lock');
+const { checkedPrincipal, normalizeEmployeeNumber } = require('./human-team-principal');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const uid = prefix => prefix + crypto.randomBytes(12).toString('hex');
@@ -56,13 +57,16 @@ async function openHumanTeamCore({ dir, clock = Date.now, executorAvailable = ()
     const events=authorityEvents;authorityEvents=[];
     for(const event of events){try{onAuthorityChanged(event);}catch(_){/* Epoch checks remain authoritative even if cancellation delivery fails. */}}
   }
+  function accountRecord(principal) {
+    const id='account_'+hash([principal.issuer,principal.id]).slice(0,32);
+    return {id,issuer:principal.issuer,subject:principal.id,email:principal.email,name:text(principal.name||principal.employeeNumber||principal.email,120),accountType:principal.accountType,employeeNumber:principal.employeeNumber,botId:'personbot_'+hash(id).slice(0,24)};
+  }
   function account(principal) {
     if(closed||sealed)fail('HT_RECOVERY_REQUIRED','团队服务不可用');
-    if(!principal||principal.emailVerified!==true||!principal.issuer||!principal.id||!principal.sessionId)fail('HT_AUTH_REQUIRED','请先验证邮箱并登录');
-    const id='account_'+hash([principal.issuer,principal.id]).slice(0,32);
-    const record={id,issuer:String(principal.issuer),subject:String(principal.id),email:text(principal.email,254),name:text(principal.name||principal.email,120),botId:'personbot_'+hash(id).slice(0,24)};
+    principal=checkedPrincipal(principal);
+    const record=accountRecord(principal),id=record.id;
     const old=data.accounts.find(row=>row.id===id);
-    if(!old||old.name!==record.name||old.email!==record.email){const next=clone(data);if(old)Object.assign(next.accounts.find(row=>row.id===id),record);else next.accounts.push(record);save(next);}
+    if(!old||old.name!==record.name||old.email!==record.email||old.accountType!==record.accountType||old.employeeNumber!==record.employeeNumber){const next=clone(data);if(old)Object.assign(next.accounts.find(row=>row.id===id),record);else next.accounts.push(record);save(next);}
     presence.set(id,{at:clock(),sessionId:principal.sessionId});return record;
   }
   const getTeam=(state,id)=>state.teams.find(t=>t.id===id)||fail('HT_NOT_FOUND','团队不存在');
@@ -111,6 +115,28 @@ async function openHumanTeamCore({ dir, clock = Date.now, executorAvailable = ()
     for(const departmentId of departmentIds){const d=next.departments.find(d=>d.id===departmentId&&d.teamId===teamId);if(!d)fail('HT_FORBIDDEN','部门不属于该团队');if(!next.spaceMembers.some(sm=>sm.departmentId===d.id&&sm.memberId===m.id&&sm.active))next.spaceMembers.push({id:uid('participant_'),departmentId:d.id,memberId:m.id,joinedSeq:++next.sequence,active:true});}
     return m;
   }
+  function authorizeEmployeeAssignment(principal,teamId){
+    principal=checkedPrincipal(principal);
+    if(principal.isAccountAdmin!==true)fail('HT_FORBIDDEN','需要账号管理员权限');
+    const me=account(principal);admin(data,teamId,me.id);return me;
+  }
+  // Trusted host-only entry point. dispatch never accepts a target identity.
+  function assignEmployee(principal,value,trustedEmployee){
+    input(value,['teamId','departmentIds','operationId']);
+    const me=authorizeEmployeeAssignment(principal,value.teamId),departmentIds=ids(value.departmentIds===undefined?[]:value.departmentIds);
+    if(!trustedEmployee||trustedEmployee.issuer!==principal.issuer||trustedEmployee.accountType!=='employee'||trustedEmployee.isAccountAdmin!==false)fail('HT_FORBIDDEN','仅能分配本身份服务的普通员工');
+    const target=checkedPrincipal({...trustedEmployee,sessionId:'membership-assignment'},{allowPasswordChange:true});
+    const who=accountRecord(target);
+    // Bind a durable receipt to the resolved identity, not merely a mutable name.
+    const result=operation(me.id,'assignEmployee',{...value,departmentIds,employeeId:target.id,employeeNumber:normalizeEmployeeNumber(target.employeeNumber)},next=>{
+      admin(next,value.teamId,me.id);
+      const old=next.accounts.find(row=>row.id===who.id);
+      if(old)Object.assign(old,who);else next.accounts.push(who);
+      const membership=addMember(next,value.teamId,who,departmentIds);changed(next,value.teamId);
+      return {teamId:value.teamId,memberId:membership.id};
+    });
+    return {ok:true,result};
+  }
   function department(next,me,value){
     admin(next,value.teamId,me.id);const team=getTeam(next,value.teamId);
     const memberIds=ids(value.memberIds||[member(next,team.id,me.id).id]);
@@ -134,7 +160,7 @@ async function openHumanTeamCore({ dir, clock = Date.now, executorAvailable = ()
     const teams=data.teams.filter(t=>teamIds.has(t.id));
     const departmentIds=new Set(data.spaceMembers.filter(sm=>sm.active&&memberships.some(m=>m.id===sm.memberId)).map(sm=>sm.departmentId));
     const departments=data.departments.filter(d=>teamIds.has(d.teamId)&&(departmentIds.has(d.id)||getTeam(data,d.teamId).adminId===me.id));
-    return {ok:true,account:{id:me.id,name:me.name,email:me.email,botId:me.botId},teams:clone(teams),departments:clone(departments),members:data.members.filter(m=>m.active&&teamIds.has(m.teamId)).map(m=>({id:m.id,teamId:m.teamId,accountId:m.accountId,name:data.accounts.find(a=>a.id===m.accountId)?.name||'成员',role:getTeam(data,m.teamId).adminId===m.accountId?'admin':'member',botId:m.botId,departmentIds:data.spaceMembers.filter(sm=>sm.memberId===m.id&&sm.active).map(sm=>sm.departmentId)})),rooms:clone(data.rooms.filter(r=>teamIds.has(r.teamId)&&(!r.departmentId||departmentIds.has(r.departmentId)))),transfers:clone(data.transfers.filter(t=>teamIds.has(t.teamId)&&(t.createdBy===me.id||t.targetAccountId===me.id)))};
+    return {ok:true,account:{id:me.id,name:me.name,email:me.email,accountType:me.accountType,employeeNumber:me.employeeNumber,botId:me.botId},teams:clone(teams),departments:clone(departments),members:data.members.filter(m=>m.active&&teamIds.has(m.teamId)).map(m=>({id:m.id,teamId:m.teamId,accountId:m.accountId,name:data.accounts.find(a=>a.id===m.accountId)?.name||'成员',employeeNumber:data.accounts.find(a=>a.id===m.accountId)?.employeeNumber||null,role:getTeam(data,m.teamId).adminId===m.accountId?'admin':'member',botId:m.botId,departmentIds:data.spaceMembers.filter(sm=>sm.memberId===m.id&&sm.active).map(sm=>sm.departmentId)})),rooms:clone(data.rooms.filter(r=>teamIds.has(r.teamId)&&(!r.departmentId||departmentIds.has(r.departmentId)))),transfers:clone(data.transfers.filter(t=>teamIds.has(t.teamId)&&(t.createdBy===me.id||t.targetAccountId===me.id)))};
   }
   function messages(me,value){
     const scope=roomScope(data,value.roomId,me.id);
@@ -247,7 +273,7 @@ async function openHumanTeamCore({ dir, clock = Date.now, executorAvailable = ()
     save(next);
   }
   flushOutbox();
-  return {dispatch,beginAI,finishAI,rejectRun,account,close:async()=>{closed=true;await lock.release();},get revision(){return data.revision;}};
+  return {dispatch,beginAI,finishAI,rejectRun,account,authorizeEmployeeAssignment,assignEmployee,close:async()=>{closed=true;await lock.release();},get revision(){return data.revision;}};
   } catch(error) {await lock.release();throw error;}
 }
 module.exports={openHumanTeamCore};

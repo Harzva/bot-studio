@@ -23,5 +23,5 @@
     "web/console.js": "1dd8c8511dffe358be917e7381db08bbaa8f6b0e2bda43d4271c4d541a56c867",
     "web/console.html": "cc5ae0931512316c4615a42dec52b7cc08ba4ca1bf78b6af8f203b98ed345a0f"
   },
-  "adaptation": "Shared authoritative human-team core and in-process HTTP mounting; original service preserved."
+  "adaptation": "Shared authoritative human-team core and in-process HTTP mounting; shared verified-email/employee principal validation (including required-password-change rejection). Original upstream hashes above remain provenance, not hashes of adapted runtime files."
 }

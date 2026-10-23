@@ -3,14 +3,11 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const path = require('node:path');
 const { openHumanTeamCore } = require('./human-team-core');
-const ACTIONS = new Set(['state','messages','createTeam','createDepartment','createInvite','previewInvite','acceptInvite','revokeInvite','removeMember','setDepartmentMembers','transferAdmin','acceptTransfer','cancelTransfer','sendMessage','setTakeover','requestAI','registerDevice','claimAI','completeAI']);
+const { checkedPrincipal, principalFromSession, normalizeEmployeeNumber } = require('./human-team-principal');
+const ACTIONS = new Set(['state','messages','createTeam','createDepartment','createInvite','previewInvite','acceptInvite','revokeInvite','removeMember','setDepartmentMembers','transferAdmin','acceptTransfer','cancelTransfer','sendMessage','setTakeover','requestAI','registerDevice','claimAI','completeAI','addEmployee']);
 const error = (code, status = 400) => Object.assign(new Error(code), { code, status });
 const samePrincipal = (a,b) => a && b && a.issuer === b.issuer && a.id === b.id && a.sessionId === b.sessionId;
 const grantKey = (roomId,accountId) => JSON.stringify([roomId,accountId]);
-function checkedPrincipal(value) {
-  if (!value || value.emailVerified !== true || !['issuer','id','email','sessionId'].every(k => typeof value[k] === 'string' && value[k].length > 0)) throw error('HT_AUTH_REQUIRED',401);
-  return value;
-}
 async function readBody(req) {
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) throw error('HT_JSON_REQUIRED',415);
   if (Number(req.headers['content-length']) > 65536) { req.resume(); throw error('HT_BODY_TOO_LARGE',413); }
@@ -31,28 +28,46 @@ async function readBody(req) {
     req.on('aborted', () => reject(error('HT_REQUEST_FAILED')));
   });
 }
-function createRemoteVerifier(identityURL) {
+function identityOrigin(identityURL) {
   const url = new URL(identityURL);
   if (!['http:','https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw error('HT_INVALID_IDENTITY_URL');
   if (url.protocol !== 'https:' && !['127.0.0.1','localhost','[::1]'].includes(url.hostname)) throw error('HT_IDENTITY_HTTPS_REQUIRED');
-  const issuer = url.origin;
+  return url.origin;
+}
+async function identityJSON(response) {
+  if(Number(response.headers.get('content-length'))>65536){await response.body?.cancel();throw error('HT_IDENTITY_RESPONSE_INVALID',503);}
+  const reader=response.body?.getReader();if(!reader)throw error('HT_IDENTITY_RESPONSE_INVALID',503);
+  const chunks=[];let size=0;
+  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>65536){await reader.cancel();throw error('HT_IDENTITY_RESPONSE_INVALID',503);}chunks.push(value);}}
+  finally{reader.releaseLock();}
+  try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw error('HT_IDENTITY_RESPONSE_INVALID',503);}
+}
+function createRemoteVerifier(identityURL) {
+  const issuer = identityOrigin(identityURL);
   return async headers => {
     // Identity receives only this credential; never business request bodies or cookies.
     const authorization = headers.get('authorization');
     if (!authorization) return null;
     const response = await fetch(`${issuer}/api/auth/get-session`, { headers: { authorization }, redirect: 'manual', signal: AbortSignal.timeout(5000) });
-    if (response.status !== 200) return null;
-    let size = 0, chunks = [];
-    for await (const chunk of response.body) { size += chunk.length; if (size > 65536) { await response.body.cancel().catch(()=>{}); throw error('HT_IDENTITY_RESPONSE_INVALID',503); } chunks.push(chunk); }
-    const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if (value?.user?.emailVerified !== true || !value.session?.id || !value.user?.id || !value.user.email || Date.parse(value.session.expiresAt) <= Date.now() || !Number.isFinite(Date.parse(value.session.expiresAt))) return null;
-    return { issuer, id:value.user.id, email:value.user.email, name:value.user.name || value.user.email, sessionId:value.session.id, emailVerified:true };
+    if (response.status !== 200) {await response.body?.cancel();return null;}
+    return principalFromSession(issuer,await identityJSON(response));
+  };
+}
+function createRemoteEmployeeResolver(identityURL){
+  const issuer=identityOrigin(identityURL);
+  return async(authorization,employeeNumber)=>{
+    try{
+      const response=await fetch(issuer+'/api/auth/employees/admin/get',{method:'POST',headers:{authorization,origin:issuer,'content-type':'application/json'},body:JSON.stringify({employeeNumber}),redirect:'error',signal:AbortSignal.timeout(5000)});
+      if(!response.ok){await response.body?.cancel();throw error(response.status===404?'HT_EMPLOYEE_NOT_FOUND':response.status===403?'HT_FORBIDDEN':'HT_IDENTITY_UNAVAILABLE',response.status===404?404:response.status===403?403:503);}
+      return await identityJSON(response);
+    }catch(cause){if(typeof cause.code==='string'&&cause.code.startsWith('HT_'))throw cause;throw error('HT_IDENTITY_UNAVAILABLE',503);}
   };
 }
 
-async function createHumanTeamServer({ dir, identityURL, verify, host='127.0.0.1', port=0, allowedOrigins=[], executeAI, executorAvailable=()=>false, companyData=true, publicOrigin }) {
+async function createHumanTeamServer({ dir, identityURL, verify, resolveEmployee, host='127.0.0.1', port=0, allowedOrigins=[], executeAI, executorAvailable=()=>false, companyData=true, publicOrigin }) {
   const verifySession = verify || (identityURL && createRemoteVerifier(identityURL));
   if (typeof verifySession !== 'function') throw error('HT_IDENTITY_REQUIRED');
+  const employeeResolver=resolveEmployee||(identityURL&&createRemoteEmployeeResolver(identityURL));
   const origins = new Set(allowedOrigins);
   const grants = new Map(), jobs = new Map(), bindings = new Map(), devices = new Map();
   let closing = false, assets = null;
@@ -163,7 +178,22 @@ async function createHumanTeamServer({ dir, identityURL, verify, host='127.0.0.1
       if (closing) throw error('HT_CLOSED',503);
       const action = match[1];
       let result;
-      if (['registerDevice','claimAI','completeAI'].includes(action)) {
+      if(action==='addEmployee'){
+        fields(value,['teamId','employeeNumber','departmentIds','operationId']);
+        let employeeNumber;try{employeeNumber=normalizeEmployeeNumber(value.employeeNumber);}catch{throw error('HT_INVALID_INPUT');}
+        core.authorizeEmployeeAssignment(current,value.teamId);
+        if(typeof employeeResolver!=='function')throw error('HT_IDENTITY_UNAVAILABLE',503);
+        const resolved=await employeeResolver(req.headers.authorization,employeeNumber);
+        const latest=await authenticate(req.headers.authorization);
+        if(!samePrincipal(latest,current))throw error('HT_AUTH_REQUIRED',401);
+        if(closing)throw error('HT_CLOSED',503);
+        // Only the trusted lookup supplies the target; request fields cannot override it.
+        if(resolved?.ok!==true||!resolved.employee||resolved.employee.accountType!=='employee'||resolved.employee.isAccountAdmin!==false)throw error('HT_FORBIDDEN',403);
+        let actual;try{actual=normalizeEmployeeNumber(resolved.employee.employeeNumber);}catch{throw error('HT_IDENTITY_RESPONSE_INVALID',503);}
+        if(actual!==employeeNumber)throw error('HT_IDENTITY_RESPONSE_INVALID',503);
+        let target;try{target=checkedPrincipal({...resolved.employee,issuer:identityURL?identityOrigin(identityURL):latest.issuer,sessionId:'membership-assignment'},{allowPasswordChange:true});}catch{throw error('HT_IDENTITY_RESPONSE_INVALID',503);}
+        result=core.assignEmployee(latest,{teamId:value.teamId,departmentIds:value.departmentIds===undefined?[]:value.departmentIds,operationId:value.operationId},target);
+      } else if (['registerDevice','claimAI','completeAI'].includes(action)) {
         result=await remoteAction(principal,action,value);
       } else if (action === 'requestAI') {
         if(jobs.size>=32)throw error('HT_AI_BUSY',429);

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {createServer} from 'node:http';
@@ -65,7 +65,46 @@ async function portableSSO(t,kit,work){
     client?.close();await team?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));identity?.close();
   }
 }
-test('center kit is byte-verified, boots shared team/assets and real SSO identity, and persists receipts',{timeout:30000},async t=>{
+async function portableEmployees(kit,work){
+  // portableSSO installed only a link to the existing locked dependencies. This
+  // smoke executes the extracted CLI/modules; it does not test a fresh npm install.
+  const probe=createServer();await new Promise(resolve=>probe.listen(0,'127.0.0.1',resolve));const port=probe.address().port;await new Promise(resolve=>probe.close(resolve));
+  const origin=`http://127.0.0.1:${port}`,data=path.join(work,'kit-employee-identity'),file=path.join(work,'kit-employee-bootstrap.json');
+  const secret='portable-employee-cli-private-secret-long32',temporary='Portable-initial-password-2026!',password='Portable-admin-password-2026!',employeePassword='Portable-employee-password-2026!';
+  const env={...process.env,MAIL_PROVIDER:'none',BETTER_AUTH_SECRET:secret,BETTER_AUTH_URL:origin};
+  for(const name of Object.keys(env))if(/^(SMTP_|AGENTLY_|OPENBOT_SSO_CONFIG$|BETTER_AUTH_TRUSTED_ORIGINS$)/.test(name))delete env[name];
+  fs.writeFileSync(file,JSON.stringify({employeeNumber:'kit.admin',name:'Portable administrator',password:temporary}),{mode:0o600});
+  const output=execFileSync(process.execPath,[path.join(kit,'services/team-identity/manage-employees.mjs'),'bootstrap-admin','--data',data,'--file',file],{cwd:kit,env,encoding:'utf8',timeout:15000});
+  assert.deepEqual(JSON.parse(output),{ok:true,employeeNumber:'kit.admin',mustChangePassword:true});assert.equal(output.includes(temporary),false);
+  const child=spawn(process.execPath,[path.join(kit,'services/team-identity/cli.mjs'),'--data',data,'--host','127.0.0.1','--port',String(port)],{cwd:kit,env,stdio:['ignore','pipe','pipe']});
+  let stdout='',stderr='',service;
+  const exited=new Promise(resolve=>child.once('exit',(code,signal)=>resolve({code,signal})));
+  try{
+    await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('packaged employee identity did not start')),15000);child.stdout.on('data',chunk=>{stdout+=chunk;if(stdout.includes('OpenBot identity listening')){clearTimeout(timer);resolve();}});child.stderr.on('data',chunk=>{stderr+=chunk;});child.once('error',error=>{clearTimeout(timer);reject(error);});child.once('exit',()=>{clearTimeout(timer);reject(Error('packaged identity exited before readiness'));});});
+    const auth=async(route,body,token)=>{const response=await fetch(origin+'/api/auth'+route,{method:body===undefined?'GET':'POST',headers:{...(body===undefined?{}:{origin,'content-type':'application/json'}),...(token?{authorization:'Bearer '+token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});assert.equal(response.status,200,await response.clone().text());return {body:await response.json(),token:response.headers.get('set-auth-token')};};
+    assert.deepEqual((await auth('/employees/capabilities')).body,{ok:true,passwordLogin:true,emailLogin:false,emailBinding:false});
+    const adminFirst=await auth('/employees/sign-in',{employeeNumber:'kit.admin',password:temporary});assert.equal(adminFirst.body.user.mustChangePassword,true);assert.equal(adminFirst.body.user.email,null);
+    const admin=await auth('/employees/change-password',{currentPassword:temporary,newPassword:password},adminFirst.token);assert.equal(admin.body.user.id,adminFirst.body.user.id);assert.equal(admin.body.user.isAccountAdmin,true);
+    const created=await auth('/employees/admin/create',{employeeNumber:'KIT.001',name:'Portable employee',password:temporary},admin.token);assert.equal(created.body.employee.isAccountAdmin,false);
+    const {createHumanTeamServer}=require(path.join(kit,'src/human-team-server.js'));
+    const options={dir:path.join(work,'kit-employee-business'),identityURL:origin};service=await createHumanTeamServer(options);
+    const call=async(token,action,value={})=>{const response=await fetch(service.url+'/api/human-team/'+action,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(value)});return {status:response.status,body:await response.json()};};
+    const team=await call(admin.token,'createTeam',{name:'Portable employee team',operationId:'portable_employee_team'});assert.equal(team.status,200);const teamId=team.body.result.teamId;
+    const assigned=await call(admin.token,'addEmployee',{teamId,employeeNumber:'kit.001',departmentIds:[],operationId:'portable_employee_assign'});assert.equal(assigned.status,200);
+    const first=await auth('/employees/sign-in',{employeeNumber:'kit.001',password:temporary});assert.equal((await call(first.token,'state')).status,401);
+    const ready=await auth('/employees/change-password',{currentPassword:temporary,newPassword:employeePassword},first.token);assert.equal(ready.body.user.id,created.body.employee.id);assert.equal(ready.body.user.email,null);assert.equal(ready.body.user.mustChangePassword,false);
+    const before=await call(ready.token,'state');assert.equal(before.status,200);assert.equal(before.body.teams[0].id,teamId);assert.equal(before.body.account.employeeNumber,'kit.001');
+    const session=(await auth('/get-session',undefined,ready.token)).body;assert.ok(session.session.id);assert.equal(session.user.email,null);
+    await service.close();service=await createHumanTeamServer(options);
+    const after=await call(ready.token,'state');assert.equal(after.status,200);assert.equal(after.body.account.id,before.body.account.id);assert.equal(after.body.teams[0].id,teamId);
+    assert.equal((await auth('/get-session',undefined,ready.token)).body.session.id,session.session.id,'business restart retains the real identity session');
+    for(const value of [secret,temporary,password,employeePassword])assert.equal((stdout+stderr).includes(value),false);
+  }finally{
+    await service?.close();if(child.exitCode===null&&child.signalCode===null)child.kill('SIGTERM');
+    const result=await Promise.race([exited,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error('packaged daemon did not stop')),10000);timer.unref();})]);assert.equal(result.code,0);
+  }
+}
+test('center kit is byte-verified, boots shared team/assets, real SSO and no-mail employees, and persists receipts',{timeout:60000},async t=>{
   const work=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-center-kit-')),out=path.join(work,'kit'),unpacked=path.join(work,'unpacked');
   let service; t.after(async()=>{await service?.close();fs.rmSync(work,{recursive:true,force:true});});
   const built=JSON.parse(execFileSync(process.execPath,[path.join(root,'scripts/build-company-kit.mjs'),out],{encoding:'utf8'}));
@@ -77,6 +116,7 @@ test('center kit is byte-verified, boots shared team/assets and real SSO identit
   const examples=Object.keys(manifest.files).filter(file=>file.startsWith('deploy/company/sso/'));
   assert.ok(examples.length>0,'private SSO deployment examples ship in the verified runtime closure');
   assert.ok(examples.some(file=>/example/.test(file)),'SSO examples are identifiable without containing live secrets');
+  for(const file of ['services/team-identity/employees.mjs','services/team-identity/manage-employees.mjs','src/human-team-principal.js','docs/team-employees-lan.md','deploy/company/employees/identity.env.example','deploy/company/employees/Caddyfile.example','deploy/company/employees/bootstrap-admin.example.json'])assert.ok(Object.hasOwn(manifest.files,file),`missing packaged employee dependency: ${file}`);
   const {createHumanTeamServer}=require(path.join(kit,'src/human-team-server.js'));
   const principal={issuer:'https://fixture.example.test',id:'alice',email:'alice@example.test',name:'Alice',sessionId:'isolated-fixture',emailVerified:true};
   const options={dir:path.join(work,'data'),verify:async h=>h.get('authorization')==='Bearer owned-fixture'?principal:null};
@@ -90,4 +130,5 @@ test('center kit is byte-verified, boots shared team/assets and real SSO identit
   const records=(await call('/api/assets/search',{teamId,query:'Receipt'})).records;assert.equal(records.length,1);
   const consolePage=await fetch(service.url+'/teams/'+teamId+'/console/');assert.equal(consolePage.status,200);assert.match(await consolePage.text(),/console.js/);
   await portableSSO(t,kit,work);
+  await portableEmployees(kit,work);
 });

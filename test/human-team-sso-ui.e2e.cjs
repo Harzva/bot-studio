@@ -68,6 +68,7 @@ async function createFixture(browser, options = {}) {
     window.bridge = { humanTeam(action, payload) {
       fixture.calls.push({ action, payload: payload || {} });
       if (action === 'status') return Promise.resolve(fixture.clone(fixture.status));
+      if (action === 'authCapabilities') return Promise.resolve({ ok:true, passwordLogin:true, emailLogin:true, emailBinding:false });
       if (action === 'ssoProviders') {
         if (fixture.providerFailures > 0) { fixture.providerFailures--; return Promise.resolve({ ok:false, code:'HT_SSO_UNAVAILABLE' }); }
         if (fixture.deferFirstProviders && fixture.calls.filter(call => call.action === 'ssoProviders').length === 1) return new Promise(resolve => fixture.providerResolvers.push(resolve));
@@ -118,6 +119,12 @@ async function createFixture(browser, options = {}) {
       await page.waitForSelector('.ht-sso-error');
     }
   }
+  if (!options.deferFirstProviders) {
+    check('Opening the dialog initially focuses Close after authentication UI settles', await page.evaluate(() => document.activeElement.matches('.ht-close')));
+  }
+  await page.locator('[data-auth-mode="email"]').click();
+  await page.waitForSelector('[name="email"]');
+  await page.locator('.ht-close').focus();
   return page;
 }
 
@@ -165,9 +172,8 @@ async function testConfirmationPage(browser) {
     check('Configured team login uses a general title and keeps email below company provider choices', await page.locator('.ht-auth-copy h2').innerText() === '登录团队账号' && await page.locator('.ht-auth-form').count() === 1 && await page.locator('label:has-text("邮箱") input[name="email"]').count() === 1 && await page.locator('.ht-sso').evaluate((node) => node.compareDocumentPosition(document.querySelector('.ht-auth-form')) & Node.DOCUMENT_POSITION_FOLLOWING));
     check('Provider list is capped at eight and provider names are text, not markup', await page.locator('[data-sso-provider]').count() === 8 && await page.locator('.ht-sso img').count() === 0 && await page.locator('.ht-sso-provider').last().innerText().then((text) => text.includes('<img') && text.includes('&')));
     check('Login state is compact and uses the existing surface without a shadowed nested card', await page.locator('.ht-sso').evaluate((node) => getComputedStyle(node).boxShadow === 'none' && getComputedStyle(node).borderRadius === '0px') && await page.locator('.ht-auth-methods').count() === 1);
-    check('Opening the dialog places focus on Close and keyboard focus remains inside', await page.evaluate(() => document.activeElement.matches('.ht-close')));
     await page.keyboard.press('Tab');
-    check('Tab remains within the human-team dialog', await page.evaluate(() => document.querySelector('[role="dialog"]').contains(document.activeElement)));
+    check('Tab remains within the human-team dialog when starting from Close', await page.evaluate(() => document.querySelector('[role="dialog"]').contains(document.activeElement)));
     await capture(page, 'sso-providers-zh-light-1440.png');
     await page.evaluate(() => OpenBotHumanTeam.refresh());
     await page.waitForTimeout(80);
