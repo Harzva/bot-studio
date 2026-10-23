@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "source": "Zhitro Wave company-assets0.6.1",
+  "sourceRelative": "../../zhitro-wave/service",
+  "license": "OpenBot project LICENSE",
+  "originalFilesSha256": {
+    "src/overview-view.cjs": "d6ed367cf0fdafb905f3e96be5843e2f69f813ed69e69f8d132624c935d07836",
+    "src/openbot-host.cjs": "1495e1ccbfc01b32cb711074c38c264c8bd7f4cd217b902abb504a1bde8a2373",
+    "src/machine-access.cjs": "274cf0382b17b1bd0ed80f1dc8fb6660b3c7f418eb9984bbc9576e1a91533f66",
+    "src/web-console.cjs": "8b79932b20a22ab9c6f6b99b6c32304be7f6a5b279a0dcfbf11a9c20e9cbf830",
+    "src/team-console.cjs": "b83e68d699f0a488f160d64c706be5c2aa7ee344dfc1d993337bff7b96884399",
+    "src/protocol.cjs": "733c22709a3b83a9164dbb5ce461e6caebf4693f179ff5fc21beb6c51d415e2c",
+    "src/server.cjs": "8d88c17e4f01fac3d7586d9a77e1e7428208c819e9fd48aada29fa6c203b7dd7",
+    "src/store.cjs": "1b27cc949ed6ab7797ebe7ccd62bf88e02c77ce60c73bd76890263bf8eb3fd6b",
+    "src/source-reader.cjs": "cd4e9a66854fba5737a2fbe5842a00744c54b95f886e7e3ba7f0c2b5ff73897f",
+    "src/peer-agent.cjs": "f5ebabad3edaa40615214a661508cbdf37ca0f940d1edf4eafaffc396e494ba2",
+    "src/overview.cjs": "b2ba5839b2f50e628814b9f93c97a5b2292e81ccb78a589e432236909cf801eb",
+    "src/peer-relay.cjs": "35f1b91830761e743336a85f8ef5b7c60ebd360e28b425af7a7ea2ac0799df19",
+    "src/peer-agent-cli.cjs": "cd7da22230172471a1a4d0ee805cdd488cbd5f42700192ebbe8bb74efe55ae5e",
+    "src/cli.cjs": "ebee446cd1813c18599c366cad6c0a330d01011185ba5fbf10171c0597bd9375",
+    "src/skill-evidence.cjs": "dea2567badec0ffc0d8d032fabed627b5e3528949b5b5cf3a3c5ae83e61a9f0a",
+    "src/sync-client.cjs": "2872bd76de5d31264514fa53c6dc76fe9e167002cb6572e517b3f7928f0a4bd4",
+    "web/console.js": "1dd8c8511dffe358be917e7381db08bbaa8f6b0e2bda43d4271c4d541a56c867",
+    "web/console.html": "cc5ae0931512316c4615a42dec52b7cc08ba4ca1bf78b6af8f203b98ed345a0f"
+  },
+  "adaptation": "Shared authoritative human-team core and in-process HTTP mounting; original service preserved."
+}

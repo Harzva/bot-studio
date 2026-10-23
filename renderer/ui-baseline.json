@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "openbot-native-ui-20261023-app-demo-mainline-reviewed",
-  "uiSourceCommit": "a3b37a900916f2d605e7feed0b0a977bd99742c9",
-  "kernelSourceCommit": "8b696c6a6a76601b911a9e1cd5c3bb0ed26907a4",
-  "installedSourceSha256": "cd9b42b9b8babc1c0bc49e2a27e473b7c698d1a92a4113e34f2370ff0bf33bba",
+  "id": "openbot-native-ui-20261023-company-pane-reviewed",
+  "uiSourceCommit": "00311b2a0728d4e73f6967d2a62764812062fc57",
+  "kernelSourceCommit": "99b8cfa4f5fe4d68cb78381f50e3295c466dfe4b",
+  "installedSourceSha256": "04bc549bd11700b8b69cea4d4e1f5fc82657938a8856491d4b8cf2b1ddf965ea",
   "files": {
     "renderer/openbot-local-discovery.js": "dce89f01b42f26e16ddc2108359193efbd60493269d2cea2d57c3afdad11ce9c",
     "renderer/openbot-local-discovery.css": "47ce14d4ab61922bc2f820627b972637a5bca80248e84f8d0fb4cb237b9223a6",
@@ -279,7 +279,7 @@
     "renderer/openbot-game-space.css": "4940aa5177a81a7318874d4d2f776c022184bee0a54d4de85c0746cceb83ffd1",
     "renderer/openbot-game-space.js": "fd0331f4008ef1cb2d0059d93904b54a4b501a2ed451ed085fdb17b19a22c0ba",
     "renderer/openbot-human-team.css": "fe36722bdd74c94c47fab76aad4fea45246523434977c295aef5d84f9d65a9c8",
-    "renderer/openbot-human-team.js": "fc7e22636dcaa0e3a5637a31071ca2df19ca3c22fd7a507014354e19b4d8558f",
+    "renderer/openbot-human-team.js": "d7122f607971587ff0245a0b41b6078258cb720067ecb1ce2cfc10cd115d4026",
     "renderer/openbot-jev.css": "cba8f1ad726fb0e9e0d826deb10f56d79f5f0ca2cf1ea7ead38545b60c21bcce",
     "renderer/openbot-jev.js": "bf7bab138c335b8ea37f3f437988e88ea43294f6b8094db2476360d413df4a67",
     "renderer/openbot-project-watch.css": "c5979a45849316298abf190fcb7d7a146980d95b4a266d54e740d6431108f395",
@@ -326,7 +326,7 @@
     "vendor/fleet-market/templates/test-author/1.0.0.json": "4d36b047bafc378a89b8ce97e9b8b1509e0c47db4dea98de339b106e45335474",
     "vendor/fleet-market/templates/ui-critic/1.0.0.json": "4e0dca2ef5f71dc41eef75ea5a525eaa26d2543d2cfc7c96ef26e0916d6f6afa",
     "vendor/fleet-market/templates/writer/1.0.0.json": "11173d50169404d66c82456e58a4da1b5d9db8f3366c254604f1e9229b821969",
-    "vendor/game-market/catalog.json": "497c958bd25889c9b0fbad3c410c8c9dea7ac6a58121305a0673cdf72bf1ec56",
+    "vendor/game-market/catalog.json": "280bbd21357b65cef9f0a6ba932d6266af329a063e00828a937a1f0a9eb26b3b",
     "vendor/game-market/icons/caravan.svg": "709ad12ac1fe2f3ed3bb519bd8cb38949a13f36545fcd3317e8bfc26ca83ad55",
     "vendor/game-market/icons/doudizhu.svg": "640d7dcd7c455d39c2bed204c5374316160dcc3da86616cfe37536672e40edf0",
     "vendor/game-market/icons/lantern-watch.svg": "cd9dc50bb1056901465650b1c08dd7ee3c627825d9b1e7a614f351194ff740ea",
@@ -342,7 +342,9 @@
     "vendor/game-market/packages/mahjong-0.1.0.tgz": "65dad755758ad1a826898a72e68f426b187d2933bcd0a346adef3093a3e9da7d",
     "vendor/game-market/packages/rails-0.1.0.tgz": "52f0a7297323f0f0f94e86489d22fa6c91f1b745e8f2dae8bf49f686cd2c4d49",
     "vendor/game-market/packages/sealed-bid-0.1.0.tgz": "bca6eb775906644f1a1216a7283908d2a0c856fbdc23e56b398de816378b74d3",
-    "vendor/game-market/packages/zuma-0.1.0.tgz": "c067f6353e293e2105147d2d10d1c24842aa0e4ac0af231d77b6c448c778a91f"
+    "vendor/game-market/packages/zuma-0.1.0.tgz": "c067f6353e293e2105147d2d10d1c24842aa0e4ac0af231d77b6c448c778a91f",
+    "renderer/openbot-company-data.js": "4c00d3f7bf9acd061eb5d60f77f88018596418d01b988057ef3cf42fe216a510",
+    "renderer/openbot-company-data.css": "5258a94dd9c0126666f69adced7937731e3cbf24e58b605129c21bcbaf3b5276"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
@@ -351,7 +353,7 @@
   },
   "externalResources": {
     "file": "renderer/index.html",
-    "tags": 107,
-    "sha256": "a30be9e5824de77669d7cb0a112694c5b4bb53bd0b9a099671a867b4c93296fc"
+    "tags": 109,
+    "sha256": "92ad6f073521b6817e5c751c82a67bc84353c0eb1eb34dc22a89b2f3db0c4da7"
   }
 }
