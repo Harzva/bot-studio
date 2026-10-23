@@ -32,6 +32,14 @@
 
 不包含团队/远程 BOT 执行、SSH、跨重启终端恢复或任意第三方插件市场。现有“应用连接”中的可选插件入口与 BOT 工具桥已接通；更广泛的市场仍需独立注册/分发协议。
 
+## 本地候选交接
+
+产品增量提交 `8118e6d`，独立 UI 基线登记提交 `6d7f8cf`。当前共享主线已前进到 Zhitro 的 `10a61ef`；本分支未覆盖该主线。基础接入 owner 的完整候选现为 `2d32704`，本历史增量从其产品提交 `e8cafcf` 分支，合入时应保留该 owner 后续增加的 GUI 安装锁检查与验收记录。
+
+验证原始记录在 `/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-20261023`：插件 201 项中 200 通过、1 项原有跳过；OpenBot 终端专项 37/37、工具运行时闭环 4/4、相关权限与 PTY 回归 37/37。UI 守卫通过；266 项基线测试首轮仅旧基线名称断言失败，修正该断言后定向复测通过，其余 265 项原先已通过。保留失败日志，不把分次验证称作一次全量绿灯。
+
+下一步正式集成应从届时最新原生主线窄合基础插件和本历史增量，重新登记合并后的 UI 摘要、使用 `build-on-kulang.sh` 构建，并在安装窗口 owner 释放后验收实际包、备份资料及正式安装。这里的 DSH alpha.18 压缩包供原生 DSH 插件使用，不能用作 OpenBot 的完整 App 安装包。
+
 ## Warp 参考
 
 Warp 官方源码已下载，固定提交 `1e6c3ae465d6a925a9b97ae03877aaadd159b8f1`，用于参考命令分块与搜索行为。其 `warpui`/`warpui_core` 为 MIT，其他代码为 AGPL-3.0；本增量没有复制 Warp 实现代码。DSH 上游 MIT 来源及逐文件摘要保留在 `vendor/dsh-superterminal-openbot/provenance-alpha17.json`，升级后摘要在 `provenance.json`。

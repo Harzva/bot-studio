@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "completedAt": "2026-10-23T03:56:24.716073+00:00",
+  "status": "candidate verified; formal integration and App acceptance pending",
+  "nativeBaseCommit": "e8cafcf",
+  "productCommit": "8118e6d730837df5f6f90faf6cfbcf8b44fda80b",
+  "reviewedUiCommit": "6d7f8cf422dfd79a750a1618ea81fc8440b418d4",
+  "pluginCommit": "c6864b9f2686806dfbcfb1ce605c611a9fb39fe0",
+  "adapterVersion": "0.1.0-openbot.2",
+  "pluginVersion": "0.1.0-alpha.18",
+  "sourceSha256": "c0ef8f9139d921d2c7a25b02fdc267273197aa04b75e5963dcaca5c90fb19839",
+  "sourceFileCount": 856,
+  "pluginPackage": {
+    "package": "/Volumes/酷狼/构建产物/DSH-SuperTerminal/20261023-openbot/release-alpha18/harzva-dsh-terminal-0.1.0-alpha.18.tgz",
+    "sha256": "522f4006f7d537ed8b912fb201a671df7324aba52512c34b9e49c58bae49c0c7",
+    "bytes": 343025,
+    "files": 25
+  },
+  "tests": {
+    "pluginSource": {
+      "pass": 200,
+      "skip": 1,
+      "fail": 0
+    },
+    "actualPackedPluginPty": {
+      "pass": 1,
+      "fail": 0
+    },
+    "nativeTerminal": {
+      "pass": 37,
+      "fail": 0,
+      "includes": [
+        "host",
+        "history",
+        "tools",
+        "4 runtime bridge tests"
+      ]
+    },
+    "agentBridgeRerun": {
+      "pass": 4,
+      "fail": 0,
+      "overlap": "included in nativeTerminal; separate evidence, not additional coverage",
+      "runtime": [
+        "DSH",
+        "Pi",
+        "legacy/API",
+        "native MCP"
+      ],
+      "model": "controlled replies; no subscription account calls",
+      "terminal": "real PTY"
+    },
+    "relatedRegressions": {
+      "pass": 37,
+      "fail": 0
+    },
+    "uiBaselineGuard": "passed",
+    "uiBaselineSuite": {
+      "firstRun": {
+        "pass": 265,
+        "fail": 1
+      },
+      "failure": "old baseline ID literal",
+      "repair": "updated literal; one targeted retest passed; original logs retained"
+    },
+    "visual": {
+      "mode": "headless browsers with actual components/CSS and mocked privileged bridges",
+      "nativeVariants": 3,
+      "pluginVariants": 2,
+      "reviewer": "native cxluna (gpt-6-luna, max)",
+      "foregroundAppAcceptance": false
+    }
+  },
+  "evidenceRoot": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-20261023",
+  "evidenceSha256": {
+    "plugin-release-tests.log": "fc30a755a18cd73b573d872a4141fc6a7682d875cbe31a576896ac667084fa27",
+    "plugin-packed-real-replay.log": "63a9370eab67e5afec3121dba3a11b60235d31a21b674da83bebbee8495014c8",
+    "native-final-tests-2.log": "f4dd046cbeded916c6aef18c9622820b85db2d55a11d19b8ba0c64dd9c91912b",
+    "native-agent-history.log": "6a55c39bbbb6e951d562c8541e8947c52f9070f1ed86dbab4356f6ab9fc606e3",
+    "native-regressions.log": "bbf6a2209a155716cf6bcee021aaafe6f387e2521b3f5a82fdd44a27374117bd",
+    "ui-baseline-final.log": "1908d05838c1f95f3777d3ad55ffa8523155f238ff99eb6f249bb6b227148fc4",
+    "ui-baseline-tests.log": "55265b282a3e4601771abded667f16ce9554fa4ba1d5332b9de7f4cf15656cd1",
+    "ui-baseline-metadata-retest.log": "cec44ff89bb9565f7e08431e0861260d4dfcdb86dd05511f6e512fe6efde2c2b",
+    "history-ui/history-ui-result.json": "e2d6b985d0d127adec232665b888055e9d10f6601fda015c185e9a58b42fbb30",
+    "history-ui-upstream/history-ui-result.json": "3062f00e0328f2508ad94783087e974b9d1de68b1ba22f5d3862fe49dfc16370"
+  },
+  "warp": {
+    "commit": "1e6c3ae465d6a925a9b97ae03877aaadd159b8f1",
+    "sourcePath": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/references/warp-superterminal-20261023",
+    "implementationCopied": false
+  },
+  "pending": [
+    "Narrowly integrate base plugin and history into latest native mainline, preserving Zhitro and other WIP",
+    "Build via build-on-kulang.sh and perform actual App UI/PTY acceptance",
+    "Canonical install and real-data verification after current installation owner releases window"
+  ],
+  "boundaries": [
+    "Local personal BOTs with supported tool bridges only; no team/remote/SSH adapter",
+    "Command records are bounded per live PTY; no cross-restart history",
+    "Optional App Connections plugin entry; no general third-party marketplace",
+    "No canonical App, real user home or shared mainline modified; no public release"
+  ]
+}

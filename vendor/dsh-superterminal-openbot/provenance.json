@@ -1,6 +1,5 @@
 {
   "repository": "https://github.com/Harzva/dsh-superterminal",
-  "commit": "1a313755ed1cd8e8c0d678b3e6ff939ee2e3d1d3",
   "version": "0.1.0-alpha.18",
   "files": {
     "shell-integration.mjs": "eba9a4a9600c88ce92a110f981d2d1f63f49f684c62ee104fa910accff97b4a7",
@@ -18,5 +17,8 @@
     "LICENSE": "deda20c08ab7d915fe11dbb958bdbe1f3a64951926be84b49990f5e92c99c95e"
   },
   "baseVersion": "0.1.0-alpha.17",
-  "localChanges": "Command query/replay, prompt input fences and per-BOT settings. No Warp implementation code copied."
+  "localChanges": "Command query/replay, prompt input fences and per-BOT settings. No Warp implementation code copied.",
+  "baseCommit": "1a313755ed1cd8e8c0d678b3e6ff939ee2e3d1d3",
+  "localPluginCommit": "c6864b9f2686806dfbcfb1ce605c611a9fb39fe0",
+  "distribution": "local candidate; not published"
 }
