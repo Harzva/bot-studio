@@ -2,7 +2,7 @@
 
 本模块为 OpenBot 管理的 Codex Home 添加官方 ChatGPT plan 授权。用户在 OpenBot 点击 **Continue with ChatGPT**，在系统浏览器完成 OpenAI 同意页；凭据由 OpenBot 自己保存，不读取或复制 Codex/ChatGPT 桌面应用的凭据。
 
-当前交付是可独立测试的 OAuth、加密存储和 Home 关联模块。尚未接入 main/preload/renderer，不代表正式 App 已支持登录。统一入口和执行接线由 MULTI-CODEX-HOME 任务拥有，采用同一个 `#multi-codex-home-section`、上游 Home 注册表和 ExecutorService 绑定；不得另建登录卡片或第二个 Home 注册表。Google、Kimi、WorkBuddy 不在此次范围。
+OAuth、加密存储和 Home 关联模块通过主进程宿主接入统一账号入口。统一入口和执行接线采用同一个 `#multi-codex-home-section`、上游 Home 注册表和 ExecutorService 绑定；不得另建登录卡片或第二个 Home 注册表。模块及公共接线的自动回归不能替代实际 App、用户 OAuth、订阅推理和正常重启验收。Google、Kimi、WorkBuddy 不在此次范围。
 
 ## 主进程接口
 
@@ -76,7 +76,7 @@ plan Home 禁止走 native `account/login/start`、读取本机登录或继承�
 
 加入 validator 和新增固定开关后的 `protocol-4gikre` 在四个实际 Codex 进程中通过两轮“无 bearer 准入 → 合成 bearer 复核”，每轮配置 identity 一致；两项宿主 MCP 均能启动且没有 bearer，子 shell 没有 bearer，67 个 Home 文件无令牌落盘或快照。反例 `protocol-m4oZdq` 使用合并的 Home/项目 MCP 和 shell set，仅启动一个不含 bearer 的检查进程便被 `CHATGPT_CONFIG_UNSAFE` 阻断，没有 thread/turn，也没有注入 bearer。这验证独立模块与真实 binary，公共客户端接线仍须单独验收。
 
-主线合入后仍须分别完成：宿主 IPC/账号入口集成；源码实际 Electron 和 CX Luna 目标页复核；基线更新；酷狼构建及实际包验收；窗口释放后的主线/安装资料核验；真实用户授权、实际订阅推理、正常退出后继续使用。不得将夹具、版本号或另一个候选的测试扩大为这些验收已完成。
+正式交付须分别证明：宿主 IPC/账号入口集成；源码实际 Electron 和 CX Luna 目标页复核；基线更新；酷狼构建及实际包验收；窗口释放后的主线/安装资料核验；真实用户授权、实际订阅推理、正常退出后继续使用。不得将夹具、版本号或另一个候选的测试扩大为这些验收已完成。实际完成范围以绑定源码与产物摘要的交付回执为准。
 
 实现使用现有 MIT `jose@6.2.12` 并将其声明为直接依赖。未复制或嵌入有 NonCommercial 限制的 `@siwc/local`。
 
