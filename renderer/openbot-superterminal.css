@@ -91,7 +91,7 @@
 .superterminal-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:end;gap:9px;min-width:0}
 .superterminal-toolbar .superterminal-field{display:grid;gap:4px;min-width:0;color:var(--text-2);font-size:11px;font-weight:500;line-height:1.4}
 .superterminal-location{margin:0;color:var(--text-3);font-size:10.5px;line-height:1.4;overflow-wrap:anywhere}
-.superterminal-tabs{display:flex;align-items:center;gap:5px;min-width:0;overflow-x:auto;padding:2px 1px}
+.superterminal-tabs{display:flex;flex-shrink:0;align-items:center;gap:5px;min-width:0;overflow-x:auto;padding:2px 1px}
 .superterminal-tab{flex:0 0 auto;max-width:220px;min-height:27px;padding:4px 9px;border:1px solid var(--settings-line,var(--border-soft));border-radius:6px;background:transparent;color:var(--text-2);font:inherit;font-size:10.5px;line-height:1.35;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;cursor:pointer}
 .superterminal-tab:hover{background:var(--bg-hover);color:var(--text)}
 .superterminal-tab[aria-selected="true"]{border-color:color-mix(in srgb,var(--accent) 48%,var(--settings-line,var(--border-soft)));background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--text)}
@@ -101,7 +101,7 @@
 .superterminal-dialog-message[data-state="pending"]{color:var(--text-2)}
 .superterminal-empty{display:grid;place-items:center;min-height:96px;margin:0;padding:18px;border:1px dashed var(--settings-line,var(--border-soft));border-radius:8px;color:var(--text-3);font-size:11.5px;line-height:1.5;text-align:center}
 .superterminal-empty[hidden],.superterminal-output-blank[hidden]{display:none}
-.superterminal-output-frame{display:flex;flex:1 1 auto;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border:1px solid var(--settings-line,var(--border-soft));border-radius:8px;background:#11151b}
+.superterminal-output-frame{display:flex;flex:1 0 auto;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border:1px solid var(--settings-line,var(--border-soft));border-radius:8px;background:#11151b}
 .superterminal-output-header{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:28px;padding:5px 9px;border-bottom:1px solid rgb(255 255 255 / 9%);color:#a9b5c4;font-size:10px;line-height:1.4}
 .superterminal-terminal-state{color:#c2ccda;font-weight:600}
 .superterminal-terminal-state[data-state="running"]{color:#63d7a4}
@@ -123,6 +123,46 @@
 .superterminal-command-form input{flex:1;min-width:0;background:var(--bg);font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
 .superterminal-command-form input::placeholder{color:var(--text-3);opacity:1}
 .superterminal-command-note{margin:0;color:var(--text-3);font-size:10px;line-height:1.4;overflow-wrap:anywhere}
+.superterminal-history{min-width:0;border:1px solid var(--settings-line,var(--border-soft));border-radius:7px;background:var(--settings-control,var(--mac-control));color:var(--text)}
+.superterminal-history[hidden]{display:none}
+.superterminal-history>summary{display:flex;align-items:center;justify-content:space-between;gap:9px;min-height:31px;padding:5px 9px;color:var(--text-2);font-size:11px;font-weight:550;line-height:1.4;cursor:pointer;list-style:disclosure-closed inside}
+.superterminal-history[open]>summary{border-bottom:1px solid var(--settings-line,var(--border-soft));list-style:disclosure-open inside}
+.superterminal-history>summary:hover{color:var(--text)}
+.superterminal-history>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:5px}
+.superterminal-history-count{flex:0 0 auto;color:var(--text-3);font-size:10px;font-weight:500;white-space:nowrap}
+.superterminal-history-panel{display:grid;gap:7px;min-width:0;padding:8px}
+.superterminal-history-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;min-width:0}
+.superterminal-history-note{flex:1;min-width:0;margin:1px 0 0;color:var(--text-3);font-size:10px;line-height:1.45;overflow-wrap:anywhere}
+.superterminal-history-note[data-state="unsupported"]{color:var(--text-2)}
+.superterminal-history-top>.btn{flex:0 0 auto;min-height:25px;padding:3px 8px;font-size:10.5px}
+.superterminal-history-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,180px);gap:7px;min-width:0}
+.superterminal-history-filters input,.superterminal-history-filters select{box-sizing:border-box;width:100%;min-width:0;min-height:29px;padding:5px 8px;border:1px solid var(--settings-line,var(--border-soft));border-radius:6px;background:var(--bg);color:var(--text);font:inherit;font-size:11px;line-height:1.35}
+.superterminal-history-filters input::placeholder{color:var(--text-3);opacity:1}
+.superterminal-history-status{margin:0;color:var(--text-3);font-size:10px;line-height:1.4;overflow-wrap:anywhere}
+.superterminal-history-status[data-state="loading"]{color:var(--text-2)}
+.superterminal-history-status[data-state="error"]{color:var(--danger)}
+.superterminal-history-status[data-state="unsupported"]{color:var(--text-2)}
+.superterminal-history-list{display:grid;gap:0;max-height:min(24vh,220px);min-width:0;margin:0;padding:0;overflow:auto;list-style:none;overscroll-behavior:contain;scrollbar-color:var(--text-3) transparent;scrollbar-width:thin}
+.superterminal-history-item{display:grid;gap:5px;min-width:0;padding:8px 2px;border-top:1px solid var(--settings-line,var(--border-soft))}
+.superterminal-history-record-top{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 9px;min-width:0}
+.superterminal-history-record-state{color:var(--text-2);font-size:10px;font-weight:600;line-height:1.3}
+.superterminal-history-record-state[data-state="succeeded"]{color:var(--ok)}
+.superterminal-history-record-state[data-state="failed"],.superterminal-history-record-state[data-state="error"]{color:var(--danger)}
+.superterminal-history-record-state[data-state="running"]{color:var(--accent)}
+.superterminal-history-record-meta{min-width:0;color:var(--text-3);font-size:9.5px;line-height:1.3;overflow-wrap:anywhere}
+.superterminal-history-actions{display:flex;align-items:center;gap:5px}
+.superterminal-history-actions>.btn{min-height:24px;padding:3px 7px;font-size:10px}
+.superterminal-history-command-block{display:grid;gap:4px;min-width:0;padding:6px 8px;border:1px solid var(--settings-line,var(--border-soft));border-radius:5px;background:var(--bg)}
+.superterminal-history-command{min-width:0;color:var(--text);font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.superterminal-history-truncated{color:var(--text-3);font-size:9.5px;line-height:1.35}
+.superterminal-history-output-details{min-width:0;border-top:1px solid var(--settings-line,var(--border-soft));color:var(--text-3)}
+.superterminal-history-output-details>summary{display:flex;align-items:center;gap:6px;min-width:0;padding:4px 8px;font-size:9.5px;line-height:1.4;cursor:pointer;list-style:disclosure-closed inside}
+.superterminal-history-output-details[open]>summary{list-style:disclosure-open inside}
+.superterminal-history-output-snippet{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:10px/1.4 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
+.superterminal-history-output-full{max-height:160px;margin:0;padding:5px 8px;overflow:auto;color:var(--text-3);font:10px/1.45 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;overscroll-behavior:contain}
+.superterminal-history-output-truncated{flex:0 0 auto;color:var(--text-3);font-size:9px}
+.superterminal-history-empty{padding:10px 2px;border-top:1px solid var(--settings-line,var(--border-soft));color:var(--text-3);font-size:10.5px;line-height:1.4}
+.superterminal-copy-buffer{position:fixed;top:0;left:-9999px;width:1px;height:1px;opacity:0}
 
 @media(max-width:680px){
   #set-panel-apps #superterminal-section{padding:12px}
@@ -138,5 +178,9 @@
   .superterminal-lease-actions{flex-wrap:wrap}
   .superterminal-command-form{width:100%}
   .superterminal-output{height:min(42vh,420px);min-height:170px}
+  .superterminal-history-filters{grid-template-columns:minmax(0,1fr)}
+  .superterminal-history-list{max-height:min(28vh,200px)}
+  .superterminal-history-record-top{grid-template-columns:auto minmax(0,1fr)}
+  .superterminal-history-actions{grid-column:1/-1;justify-content:flex-end}
 }
 @media(prefers-reduced-motion:reduce){.superterminal-dialog *{scroll-behavior:auto}}

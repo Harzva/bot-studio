@@ -25,6 +25,7 @@ _dsh_command_precmd() {
     builtin printf '\033]777;dsh-command;%s;%s;D;%s\007' "$_DSH_COMMAND_NONCE" "$_DSH_COMMAND_SEQUENCE" "$_dsh_result"
   fi
   _DSH_COMMAND_ACTIVE=0
+  builtin printf '\033]777;dsh-command;%s;%s;I;\007' "$_DSH_COMMAND_NONCE" "$_DSH_COMMAND_SEQUENCE"
   return 0
 }
 _dsh_command_preexec() {

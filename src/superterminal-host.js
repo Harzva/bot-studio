@@ -20,6 +20,14 @@ function validateSettings(input) {
   if(!Number.isInteger(input.rows)||input.rows<2||input.rows>500 || !Number.isInteger(input.cols)||input.cols<10||input.cols>1000 || !Object.hasOwn(LAUNCHERS,input.defaultLauncher)) throw fail('INVALID_SETTINGS','Invalid terminal rows, columns or launcher');
   return {rows:input.rows,cols:input.cols,defaultLauncher:input.defaultLauncher};
 }
+function validateBotSettings(input = {}) {
+  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length > 32) throw fail('INVALID_SETTINGS', 'Invalid BOT terminal defaults');
+  return Object.fromEntries(Object.entries(input).map(([key, value]) => {
+    if (!/^[a-f0-9]{64}$/.test(key)) throw fail('INVALID_SETTINGS', 'Invalid BOT settings identity');
+    return [key, validateSettings(value)];
+  }));
+}
+const botKey = id => createHash('sha256').update(id).digest('hex');
 function createSuperterminalHost({home, terminalHomeRoot, assertOpen = () => {}, resolveCodexHomeForBot,
   resolveCodexBinary = () => executable('codex')}) {
   if(!path.isAbsolute(home || '')) throw new Error('SuperTerminal requires an absolute host home');
@@ -27,7 +35,7 @@ function createSuperterminalHost({home, terminalHomeRoot, assertOpen = () => {},
   const externalRoot=terminalHomeRoot===undefined?null:path.resolve(terminalHomeRoot);
   const directory=path.join(home,'plugins','dsh-superterminal');
   const settingsFile=path.join(directory,'settings.json');
-  let state={installed:false,enabled:false,revision:0,settings:{...DEFAULTS}}, error=null, closed=false, draining=false;
+  let state={installed:false,enabled:false,revision:0,settings:{...DEFAULTS},botSettings:{}}, error=null, closed=false, draining=false;
   let core, runtime, runtimeFork, adapter, integration, pending=0, initialization, drainPromise, epoch=0;
   const owners=new Map();
   function storageDirectory(target, create=false) {
@@ -67,19 +75,19 @@ function createSuperterminalHost({home, terminalHomeRoot, assertOpen = () => {},
   try {
     const saved=readSaved();
     if(typeof saved.installed!=='boolean'||typeof saved.enabled!=='boolean'||!Number.isSafeInteger(saved.revision)||saved.revision<0) throw new Error('Invalid state');
-    state={installed:saved.installed,enabled:false,revision:saved.revision,settings:validateSettings(saved.settings)};
+    state={installed:saved.installed,enabled:false,revision:saved.revision,settings:validateSettings(saved.settings),botSettings:validateBotSettings(saved.botSettings)};
   } catch(e) { if(e.code!=='ENOENT') error='Saved SuperTerminal settings are invalid; repair or remove its settings file before changing the plugin'; }
   function check(options={}) { assertOpen(); if(closed) throw fail('HOST_CLOSED','SuperTerminal host is closed'); options.signal?.throwIfAborted(); options.guard?.(); }
   function persist(next) {
     if(error) throw fail('INVALID_STATE',error);
     storageDirectory(directory,true);
-    try{const saved=readSaved();if(saved.revision!==state.revision||saved.installed!==state.installed||JSON.stringify(saved.settings)!==JSON.stringify(state.settings))throw fail('REVISION_CONFLICT','Plugin settings changed on disk; reopen the host');}catch(e){if(e.code!=='ENOENT'||state.revision!==0)throw e;}
+    try{const saved=readSaved();if(saved.revision!==state.revision||saved.installed!==state.installed||JSON.stringify(saved.settings)!==JSON.stringify(state.settings)||JSON.stringify(validateBotSettings(saved.botSettings))!==JSON.stringify(state.botSettings))throw fail('REVISION_CONFLICT','Plugin settings changed on disk; reopen the host');}catch(e){if(e.code!=='ENOENT'||state.revision!==0)throw e;}
     const tmp=path.join(directory,`.settings-${randomUUID()}.json`);
     try {fs.writeFileSync(tmp,JSON.stringify(next,null,2)+'\n',{mode:0o600,flag:'wx'});fs.renameSync(tmp,settingsFile);} finally {try{fs.unlinkSync(tmp)}catch{}}
     state=next;
   }
   function catalog() {return Object.entries(LAUNCHERS).map(([id,command])=>({id,label:id==='shell'?'Shell':id,available:!!(id==='codex'?resolveCodexBinary():executable(command))}));}
-  async function status() {return {...state,settings:{...state.settings},launchers:catalog(),activeTerminals:core?[...core.owners.values()].reduce((n,s)=>n+[...s.entries.values()].filter(e=>!e.settled).length,0):0,backend:'DSH local PTY',version:'0.1.0-openbot.1',upstreamVersion:'0.1.0-alpha.17',error,closing:draining};}
+  async function status() {const {botSettings,...publicState}=state;return {...publicState,settings:{...state.settings},launchers:catalog(),activeTerminals:core?[...core.owners.values()].reduce((n,s)=>n+[...s.entries.values()].filter(e=>!e.settled).length,0):0,backend:'DSH local PTY',version:'0.1.0-openbot.2',upstreamVersion:'0.1.0-alpha.18',error,closing:draining};}
   async function initialize() {
     if(core) return;
     if(initialization) return initialization;
@@ -168,9 +176,24 @@ function createSuperterminalHost({home, terminalHomeRoot, assertOpen = () => {},
     async configure(input={}) {check();if(!state.installed)throw fail('NOT_INSTALLED','Install SuperTerminal first');if(input.expectedRevision!==state.revision)throw fail('REVISION_CONFLICT','Terminal settings changed; refresh before saving');if(Object.keys(input).some(k=>!['expectedRevision','rows','cols','defaultLauncher'].includes(k)))throw fail('INVALID_SETTINGS','Unknown terminal setting');const settings=validateSettings({...state.settings,...input});persist({...state,settings,revision:state.revision+1});return status();},
     async invoke(scope,operation,args={},options={}) {
       check(options);if(!state.installed||!state.enabled||draining)throw fail('DISABLED','Install and enable SuperTerminal first');
-      if(!['list','open','read','claim','write','resize','close'].includes(operation))throw fail('INVALID_OPERATION','Unsupported terminal operation');
+      if(!['list','open','read','claim','write','resize','close','commands','rerun','settings','settingsUpdate'].includes(operation))throw fail('INVALID_OPERATION','Unsupported terminal operation');
       if(!scope||typeof scope.botId!=='string'||!scope.botId||scope.botId.length>256||!path.isAbsolute(scope.cwd||''))throw fail('INVALID_SCOPE','A trusted BOT workspace is required');
       if(!args||typeof args!=='object'||Array.isArray(args))throw fail('INVALID_INPUT','Terminal arguments must be an object');
+      const settingsKey=botKey(scope.botId);
+      if(operation==='settings'||operation==='settingsUpdate') {
+        const settings=state.botSettings[settingsKey]||state.settings;
+        if(operation==='settings') {
+          if(Object.keys(args).length)throw fail('INVALID_INPUT','Settings takes no arguments');
+          return {revision:state.revision,settings:{...settings}};
+        }
+        if(Object.keys(args).some(k=>!['expectedRevision','rows','cols','defaultLauncher'].includes(k)))throw fail('INVALID_SETTINGS','Unknown BOT terminal setting');
+        if(args.expectedRevision!==state.revision)throw fail('REVISION_CONFLICT','Settings changed; read settings before saving');
+        const updated=validateSettings({...settings,...args});
+        const botSettings=validateBotSettings({...state.botSettings,[settingsKey]:updated});
+        check(options);
+        persist({...state,revision:state.revision+1,botSettings});
+        return {revision:state.revision,settings:{...updated}};
+      }
       pending++;
       try {
         await initialize();check(options);if(!state.enabled||draining)throw fail('DISABLED','SuperTerminal is stopping');
@@ -179,12 +202,13 @@ function createSuperterminalHost({home, terminalHomeRoot, assertOpen = () => {},
         if(!owner){owner={id:scope.botId,cwd:scope.cwd,controller:new AbortController(),openGuards:new Map()};owners.set(scope.botId,owner);}
         if(operation==='list'){if(Object.keys(args).length)throw fail('INVALID_INPUT','List takes no arguments');return {terminals:[...core.owned(owner).entries.values()].filter(e=>!e.dismissed).map(e=>core.summary(e)),launchers:catalog(),cwd:owner.cwd};}
         if(operation==='open') {
-          args={rows:state.settings.rows,cols:state.settings.cols,launcher:state.settings.defaultLauncher,...args};
+          const defaults=state.botSettings[settingsKey]||state.settings;
+          args={rows:defaults.rows,cols:defaults.cols,launcher:defaults.defaultLauncher,...args};
           if(!Object.hasOwn(LAUNCHERS,args.launcher)||args.remote)throw fail('INVALID_LAUNCHER','Select an available local launcher');
           owner.openGuards.set(args.requestId,options.guard);
           try{return await core.open(owner,args,options.signal)}finally{owner.openGuards.delete(args.requestId);}
         }
-        return await core[operation](owner,args,options.signal);
+        return await core[operation](owner,args,options.signal,options.guard);
       } catch(e) {if(e.name==='AbortError'||e.code)throw e;throw fail('TERMINAL_ERROR',String(e.message||'Terminal operation failed').slice(0,400));} finally{pending--;}
     },
     disposeBot,
