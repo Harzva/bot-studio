@@ -51,6 +51,7 @@ function mainHandlers(globals) {
   return vm.runInNewContext(browserFiles + source.slice(directoryStart, directoryEnd) + finish + source.slice(start, end) + source.slice(launchStart, launchEnd) + source.slice(chatStart, chatEnd) +
     '\n({botApiSettings, botHealthPlan, browserToolOptions, runDesktopToolChat, stageDesktopTerminal, chat: handlers.get("llm:chat")});', {
     // Capture is outside this fixture: disable its adapter, prompts and media history.
+    bindAppDemoTurn: () => null, appDemoDependencies: () => ({}), closeAppDemoTurn: async () => {},
     appObservationDeps: () => ({}), appObservationStatus: () => ({ supported: false }),
     appObservationPrompt: () => [], appObservationHistory: () => [], appRecordingHistory: () => [],
     desktopCompanion:null, companionOutcomes:new Map(), organization: require('../src/organization'), delegation: require('../src/delegation'), handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,

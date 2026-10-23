@@ -24,7 +24,7 @@ const EXT_KIND = {
   mp3: 'audio', wav: 'audio', m4a: 'audio', ogg: 'audio', oga: 'audio',
   flac: 'audio', aac: 'audio', opus: 'audio',
   pdf: 'pdf',
-  txt: 'text', log: 'text', json: 'text', csv: 'text', tsv: 'text',
+  txt: 'text', srt: 'text', log: 'text', json: 'text', csv: 'text', tsv: 'text',
   yml: 'text', yaml: 'text', toml: 'text', ini: 'text', conf: 'text',
   js: 'text', mjs: 'text', cjs: 'text', ts: 'text', tsx: 'text', jsx: 'text',
   py: 'text', rb: 'text', go: 'text', rs: 'text', java: 'text', kt: 'text',

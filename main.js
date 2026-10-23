@@ -211,6 +211,7 @@ let desktopTools = null;
 let currentState = { bots: [] };
 let appObservation;
 let appRecording;
+let appDemoHost;
 let gameRoomRecordingHost;
 let gameRoomRecordingHostPromise;
 
@@ -219,7 +220,9 @@ function capturePlugins() {
   if (!capturePluginManager) capturePluginManager = new (require('./src/desktop-capture-plugin-manager').DesktopCapturePluginManager)({
     home: path.join(app.getPath('userData'), 'desktop-capture-plugin'),
     release: require('./src/desktop-capture-release.json'),
-    hostOptions: { electron: { app, screen, systemPreferences, desktopCapturer, nativeImage }, getWindow: () => win, getRecordingWindow: () => gameRoomRecordingHost?.recordingWindow() || win }
+    hostOptions: { electron: { app, screen, systemPreferences, desktopCapturer, nativeImage }, getWindow: () => win, getRecordingWindow: () => gameRoomRecordingHost?.recordingWindow() || win,
+      isDemoBusy: () => !!appDemoHost?.busy,
+      closeDemo: async () => { const host = appDemoHost; if (host) { await host.close(); if (appDemoHost === host) appDemoHost = null; } } }
   });
   return capturePluginManager;
 }
@@ -254,9 +257,37 @@ async function getGameRoomRecordingHost() {
   return gameRoomRecordingHostPromise;
 }
 async function stopAppRecording(botId,recordingId) {
+  if (appDemoHost?.ownsRecording(botId, recordingId)) return appDemoHost.stopRecording(botId, recordingId);
   if (gameRoomRecordingHost && appRecording?.active?.scope && appRecording.active.recordingId === recordingId)
     return gameRoomRecordingHost.stop(botId,recordingId,appRecording.active.scope.hallId);
   return appRecordingService().stop(botId,recordingId);
+}
+function bindAppDemoTurn(botId, { turnId, signal, guard }) {
+  const plugin = capturePlugins().status();
+  if (!plugin.enabled || plugin.version !== '0.2.0') return null;
+  const bot = botById(botId);
+  if (!bot || ['node', 'remote'].includes(bot.executionLocation)) return null;
+  const signature = value => JSON.stringify([value?.id, value?.executionLocation, value?.settingsRevision, value?.permissionRevision, value?.workspaceBinding]);
+  const expected = signature(bot);
+  const assertTurn = () => { guard(); if (signature(botById(botId)) !== expected) throw Object.assign(new Error('演示Bot权限或配置已变化'), { code: 'SETTINGS_CHANGED' }); };
+  if (!appDemoHost) appDemoHost = require('./src/app-demo-host').createAppDemoHost({
+    store, recording: appRecordingService(), stateRoot: path.join(app.getPath('userData'), 'app-demo-state'),
+    getRuntime: () => capturePlugins().demoRuntime(),
+    ownWindowBinding: require('./src/app-demo-own-window').createOwnWindowBinding({ app, getWindow: () => win,
+      getRecordingWindow: () => gameRoomRecordingHost?.recordingWindow() || win }),
+    presentFile: (id, name) => { const resolved = fileViewerLib.resolveSpaceFile(store, id, name);
+      sendWorkbench('file:card', { botId: id, name: resolved.name, kind: resolved.kind }); return { ok: true }; },
+    onChanged: event => sendWorkbench('tool:event', { type: 'progress', name: 'app_demo_run', botId: event.botId, runId: event.turnId,
+      summary: ({ inspecting: '正在观察演示应用', inspected: '等待演示方案', prepared: '演示方案待批准', activating: '正在将所选应用窗口切到前台', recording: '正在演示并录制', exporting: '正在生成配音和成片', completed: '演示视频已保存', cancelled: '演示已停止', failed: '演示未完成', 'cleanup-unconfirmed': '正在核查演示资源退出状态' })[event.stage] || event.stage })
+  });
+  return appDemoHost.bindTurn({ botId, turnId, signal, guard: assertTurn });
+}
+function appDemoDependencies(turn) {
+  return turn ? { appDemoPrepare: (args, context) => turn.prepare(args, context), appDemoPreview: args => turn.preview(args), appDemoRun: (args, context) => turn.run(args, context) } : {};
+}
+async function closeAppDemoTurn(turn, controller) {
+  try { await turn?.close(); }
+  catch (error) { controller.cleanupError = error; throw error; }
 }
 function appObservationService() {
   if (!appObservation) appObservation = new (require('./src/app-observation').AppObservation)({
@@ -1353,6 +1384,11 @@ function changeScreenControl(botId, action) {
 function requestToolPermission(req, run, signal, assertAllowed = () => {}) {
   assertAllowed();
   executionHost.requireCapability('agent-tools', executionTarget(run));
+  const approvalArgs = req.name === 'app_demo_run'
+    ? toolLib.redactDemoApprovalArgs(req.args, toolLib.redact) : toolLib.redact(req.args);
+  const approvalDesc = req.name === 'app_demo_run'
+    ? '已固定的应用演示方案（以下为脱敏后的完整合同；执行使用原宿主冻结方案）：\n' + JSON.stringify(approvalArgs.hostVerification, null, 2)
+    : req.desc;
   const screenBotId = req.name.startsWith('screen_') ? req.args.botId : undefined;
   let target = {};
   if (screenBotId) {
@@ -1397,8 +1433,8 @@ function requestToolPermission(req, run, signal, assertAllowed = () => {}) {
     approvals.set(id, { runId: run.id, finish });
     if (signal) { signal.addEventListener('abort', stop, { once: true }); if (signal.aborted) { stop(); return; } }
     timer = setTimeout(() => finish(false, '授权等待超时'), 120000);
-    sendWorkbench('tool:approval', { name: req.name, title: req.title, summary: req.summary, risk: req.risk, desc: req.desc,
-      args: toolLib.redact(req.args), ...link, id, runId: run.id, botId: run.botId });
+    sendWorkbench('tool:approval', { name: req.name, title: req.title, summary: req.summary, risk: req.risk, desc: approvalDesc,
+      args: approvalArgs, ...link, id, runId: run.id, botId: run.botId });
   });
 }
 
@@ -1792,6 +1828,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
   screenClaims.set(bot.id, streamId);
   const observations = new Map();
   const touched = new Set([bot.id]);
+  const demoTurn = bindAppDemoTurn(bot.id, { turnId: streamId, signal: controller.signal, guard });
   const sendEvent = ev => {
     if (!desktopTurnCanPublish(controller)) return;
     try {
@@ -1805,6 +1842,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
     try {
       guard();
       if (screens.status(bot.id).running) screenRunHolds.touch(streamId, bot.id);
+      const browserOptions = browserToolOptions({ run, signal: controller.signal, actionTask, observations, touched, guard, onEvent: sendEvent, trackDependency: turn?.trackDependency });
       const output = await executionHost.runAgentTask({
         messages: [{ role: 'system', content: '你在 OpenBot 中执行用户明确交办的任务。当前机器人 ID：' + bot.id +
           '；主机器人 ID：' + currentState.primaryBotId + '。使用工具前先确认对象。屏幕是独立浏览器，不是完整操作系统。' +
@@ -1814,7 +1852,9 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
           '只有工具确认成功才可宣称完成；需要授权时等待界面操作。' +
           '本次由宿主固定的操作上限与核查条件：' + JSON.stringify(contract) + '。预算耗尽不等于任务完成；不可通过换调用ID或重试提高上限。' +
           organization.instructions(currentState, bot, true) }, ...req.messages],
-        ...browserToolOptions({ run, signal: controller.signal, actionTask, observations, touched, guard, onEvent: sendEvent, trackDependency: turn?.trackDependency }),
+        ...browserOptions,
+        allowedTools: [...browserOptions.allowedTools, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : [])],
+        deps: { ...browserOptions.deps, ...appDemoDependencies(demoTurn) },
         maxImages: req.appRecordingHistory?.length ? 6 : undefined,
         appRecordingTimeoutMs: 180000,
         ...(turn ? { trackDependency: turn.trackDependency } : {}),
@@ -1832,6 +1872,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
       const completion = await checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations,
         assertScope: id => { guard(); desktopTools.assertScope(bot.id, id); }, signal: controller.signal, trackDependency: turn?.trackDependency });
       guard();
+      demoTurn?.assertSuccessfulExecution();
       const runDone = ['done', 'task-complete'].includes(output.stop);
       controller.companionResult = runDone && !['unknown', 'unmet'].includes(completion.status) ? 'done' : 'interrupted';
       actionLedger.finish(actionTask.id, { status: !runDone ? 'stopped' : ['unknown', 'unmet'].includes(completion.status) ? 'needs-review' : 'done', completion });
@@ -1864,6 +1905,8 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
       throw error;
     } finally {
       controller.signal.removeEventListener('abort', stopChildren);
+      try { await closeAppDemoTurn(demoTurn, controller); }
+      catch (_) { /* Recorded below as an unconfirmed cleanup, never release the screen claim. */ }
       try { if (turn) await turn.drainDependencies(); }
       catch (error) { controller.cleanupError = error; }
       finishCompanionRun(streamId, controller);
@@ -1873,6 +1916,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
         for (const [id, owner] of screenClaims) if (owner === streamId) screenClaims.delete(id);
         screenRunHolds.release(streamId);
       }
+      if (demoTurn && controller.cleanupError) throw controller.cleanupError;
     }
   })());
   return { ok: true, streamId };
@@ -2236,6 +2280,7 @@ function launchDesktopChat(event, r, bot, turn) {
       }
     };
     const settingsRun = { id: streamId, botId: bot.id, hostId: executionHost.describe().id };
+    const demoTurn = bindAppDemoTurn(bot.id, { turnId: streamId, signal: controller.signal, guard: settingsGuard });
 
     controller.execution = trackExecution((async () => {
       try {
@@ -2245,10 +2290,10 @@ function launchDesktopChat(event, r, bot, turn) {
         settingsGuard();
         const out = await executionHost.runAgentTask({
           botId: bot.id, context: { botId: bot.id, runId: streamId },
-          allowedTools: [...SETTINGS_TOOL_NAMES, 'app_observe', ...(pluginProfile.allowedTools || [])], maxSteps: 8, beforeModel: settingsGuard,
+          allowedTools: [...SETTINGS_TOOL_NAMES, 'app_observe', ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || [])], maxSteps: 8, beforeModel: settingsGuard,
           maxImages: r.appRecordingHistory?.length ? 6 : undefined,
           appRecordingTimeoutMs: 180000,
-          deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }) },
+          deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...appDemoDependencies(demoTurn) },
           approve: request => requestToolPermission(request, settingsRun, request.signal || controller.signal, settingsGuard),
           onEvent: event => settingsToolEvent(event, { botId: bot.id, runId: streamId }),
           ...(turn ? { trackDependency: turn.trackDependency } : {}),
@@ -2265,6 +2310,7 @@ function launchDesktopChat(event, r, bot, turn) {
           }
         }, driver.id, executionTarget(r));
         settingsGuard();
+        demoTurn?.assertSuccessfulExecution();
         toolHistory.finish(streamId, { status: out.stop === 'done' ? 'done' : 'failed', stop: out.stop, usage: out.usage, steps: out.steps });
         if (out.stop !== 'done') throw Object.assign(new Error('本轮对话未完成，请核对执行记录'), { code: 'CHAT_INCOMPLETE' });
         stageDesktopTerminal(event, controller, 'llm:done', {
@@ -2274,7 +2320,7 @@ function launchDesktopChat(event, r, bot, turn) {
             model: api.model
         }, 'completed');
       } catch (e) {
-        if (controller.settingsReceipt && desktopTurnCanPublish(controller)) {
+        if (controller.settingsReceipt && !['APP_DEMO_INCOMPLETE', 'AGENT_CLEANUP_FAILED'].includes(e.code) && desktopTurnCanPublish(controller)) {
           toolHistory.finish(streamId, { status: 'done', stop: 'settings-committed' });
           stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: controller.settingsReceipt, model: api.model }, 'completed');
           return;
@@ -2292,7 +2338,8 @@ function launchDesktopChat(event, r, bot, turn) {
         }
         throw e;
       } finally {
-        finishCompanionRun(streamId, controller);
+        try { await closeAppDemoTurn(demoTurn, controller); }
+        finally { finishCompanionRun(streamId, controller); }
       }
     })());
 
@@ -5264,6 +5311,7 @@ app.on('before-quit', (event) => {
     // aggregate without allowing an early rejection to become unhandled.
     steeringCleanup?.catch(() => {});
     try {
+      await appDemoHost?.close();
       if (gameRoomRecordingHostPromise) await gameRoomRecordingHostPromise.then(host => host.close(), () => undefined);
       await appRecording?.close();
       await capturePluginManager?.close();
