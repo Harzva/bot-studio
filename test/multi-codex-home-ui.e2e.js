@@ -50,7 +50,9 @@ async function init(page, locale = 'zh') {
       locale: language,
       calls: [],
       failNext: '',
-      status: { available: false, version: '', registryPath: '/tmp/openbot-test/codex-homes.json', homes: [], servers: [], bots: [] },
+      status: { available: false, version: '', registryPath: '/tmp/openbot-test/codex-homes.json',
+        runtime: { available: true, path: '/tmp/openbot-test/bin/codex', source: 'local-cli' },
+        homes: [], servers: [], bots: [] },
       changed: null
     };
     window.OpenBotI18n = {
@@ -166,7 +168,7 @@ async function init(page, locale = 'zh') {
     await page.route('**/*', route => route.abort());
     await init(page);
 
-    check('Unavailable Codex CLI is stated without starting a process', await page.locator('#multi-codex-home-status').innerText() === 'Codex CLI 不可用' &&
+    check('Unavailable CodexHome Manager is stated without starting a process', await page.locator('#multi-codex-home-status').innerText() === 'CodexHome Manager 不可用' &&
       await page.evaluate(() => fixture.calls.every(item => item.action === 'status')));
     check('Empty Homes state directs to the single create/import editor', (await page.locator('#multi-codex-home-list').innerText()).includes('创建或导入 Home'));
     await shot(page, '01-empty-zh-light-1440');
@@ -177,6 +179,7 @@ async function init(page, locale = 'zh') {
 
     const populated = {
       available: true, version: '0.1.0-fixture', registryPath: '/tmp/openbot-test/codex-homes.json',
+      runtime: { available: true, path: '/tmp/openbot-test/bin/codex', source: 'local-cli' },
       homes: [{ id: 'home_primary', alias: 'research', label: 'Research Home with a long label to wrap across the narrow content column',
         path: '/Users/fixture/Library/Application Support/OpenBot/Codex Homes/Research Home', available: true,
         hasAuth: true, hasConfig: true, origin: 'import' }],
@@ -189,6 +192,11 @@ async function init(page, locale = 'zh') {
     };
     await page.evaluate(status => emitCodexHomeStatus(status), populated);
     await waitFor(page, () => document.querySelectorAll('#multi-codex-home-list .multi-home-row').length === 1, 'populated Home row');
+    check('Manager version and detected Codex runtime are labeled separately',
+      await page.locator('#multi-codex-home-status').innerText() === 'CodexHome Manager 0.1.0-fixture' &&
+      (await page.locator('.multi-home-meta').innerText()).includes('Codex runtime detected: local Codex CLI') &&
+      (await page.locator('.multi-home-meta').innerText()).includes('/tmp/openbot-test/bin/codex') &&
+      !(await page.locator('#multi-codex-home-status').innerText()).includes('Codex CLI 0.1.0-fixture'));
     check('Auth file presence is explicitly not treated as signed-in status', (await page.locator('.multi-home-facts').innerText()).includes('sign-in is not confirmed') &&
       !(await page.locator('#multi-codex-home-section').innerText()).includes('synthetic@example.invalid'));
     check('BOT binding starts unselected and shows the full Home path', await page.locator('[data-mc-bind-bot]').inputValue() === '' &&
@@ -292,6 +300,79 @@ async function init(page, locale = 'zh') {
       (await page.locator('#multi-codex-home-list').innerText()).includes('Authentication file exists') &&
       (await page.locator('#multi-codex-home-list').innerText()).includes('Codex configuration found'));
 
+    const runtimeMissing = await page.evaluate(() => {
+      const status = structuredClone(fixture.status);
+      status.runtime = { available: false };
+      status.plan = { available: true };
+      const planHome = status.homes.find(home => home.id === 'home_created');
+      if (planHome) { planHome.hasAuth = false; planHome.planEligible = true; }
+      const primary = status.servers.find(server => server.id === 'home_primary');
+      if (primary) {
+        primary.state = 'running';
+        primary.pid = 4312;
+        primary.login = { status: 'pending' };
+      }
+      return status;
+    });
+    await page.evaluate(status => emitCodexHomeStatus(status), runtimeMissing);
+    await waitFor(page, () => document.querySelector('#multi-codex-home-meta')?.textContent.includes('No Codex runtime detected'), 'missing Codex runtime prerequisite');
+    check('CodexHome Manager version and missing runtime are reported separately',
+      await page.locator('#multi-codex-home-status').innerText() === 'CodexHome Manager 0.1.0-fixture' &&
+      (await page.locator('#multi-codex-home-meta').innerText()).includes('Install Codex CLI or Codex desktop') &&
+      (await page.locator('#multi-codex-home-meta').innerText()).includes('Home management remains available') &&
+      !(await page.locator('#multi-codex-home-status').innerText()).includes('Codex CLI 0.1.0-fixture'));
+    check('Missing runtime disables native start and login',
+      await page.locator('[data-mc-action="start"]').count() > 0 &&
+      await page.locator('[data-mc-action="start"]').evaluateAll(buttons => buttons.every(button => button.disabled)) &&
+      await page.locator('[data-mc-action="login"]').count() > 0 &&
+      await page.locator('[data-mc-action="login"]').evaluateAll(buttons => buttons.every(button => button.disabled)) &&
+      await page.locator('[data-mc-login-type]').evaluateAll(selects => selects.length > 0 && selects.every(select => select.disabled)));
+    check('Missing runtime disables native account checks',
+      await page.locator('[data-mc-action="refresh-account"]').count() > 0 &&
+      await page.locator('[data-mc-action="refresh-account"]').evaluateAll(buttons => buttons.every(button => button.disabled)));
+    check('Missing runtime disables BOT binding',
+      await page.locator('[data-mc-bind-bot]').evaluateAll(selects => selects.length > 0 && selects.every(select => select.disabled)));
+    check('Plan OAuth remains available because it does not require the Codex runtime',
+      await page.locator('[data-mc-action="plan-sign-in"]').isEnabled());
+    check('A running server can still stop and a pending native login can still be canceled',
+      await page.locator('[data-mc-action="stop"]').isEnabled() &&
+      await page.locator('[data-mc-action="cancel-login"]').isEnabled());
+    await shot(page, '09-runtime-missing-en-dark-980');
+    await page.locator('[data-mc-action="cancel-login"]').click();
+    await waitFor(page, () => document.querySelector('.multi-home-login-copy')?.textContent === 'Sign-in canceled.', 'cancel pending native login without runtime');
+    await page.locator('[data-mc-action="stop"]').click();
+    await waitFor(page, () => document.querySelector('.multi-home-server-state')?.textContent === 'Stopped', 'stop running Home without runtime');
+    check('Stop and cancel actions remain callable without a Codex runtime',
+      await page.evaluate(() => fixture.calls.some(item => item.action === 'stop') && fixture.calls.some(item => item.action === 'cancelLogin')));
+
+    const editor = page.locator('.multi-home-editor');
+    if (!await editor.evaluate(element => element.open)) await editor.locator('summary').click();
+    await page.locator('#multi-codex-home-kind').selectOption('create');
+    await page.locator('#multi-codex-home-alias').fill('offline-create');
+    await page.locator('#multi-codex-home-label').fill('Runtime Missing Home');
+    await page.getByRole('button', { name: 'Preview changes' }).click();
+    await waitFor(page, () => document.querySelector('#multi-codex-home-plan-preview')?.hidden === false, 'create preview without runtime');
+    check('Create preview remains available without a Codex runtime',
+      await page.evaluate(() => fixture.calls.some(item => item.action === 'plan' && item.input.kind === 'create')) &&
+      await page.locator('[data-mc-action="apply-plan"]').isEnabled());
+    await page.locator('#multi-codex-home-kind').selectOption('import');
+    await page.locator('#multi-codex-home-alias').fill('offline-import');
+    await page.locator('#multi-codex-home-label').fill('Runtime Missing Import');
+    await page.getByRole('button', { name: 'Find existing Homes' }).click();
+    await page.waitForSelector('#multi-codex-home-candidate');
+    await page.locator('#multi-codex-home-candidate').selectOption('0');
+    await page.getByRole('button', { name: 'Preview changes' }).click();
+    await waitFor(page, () => document.querySelector('#multi-codex-home-plan-preview')?.hidden === false, 'import preview without runtime');
+    check('Import scan and preview remain available without a Codex runtime',
+      await page.evaluate(() => fixture.calls.some(item => item.action === 'scan') &&
+        fixture.calls.some(item => item.action === 'plan' && item.input.kind === 'import')) &&
+      (await page.locator('.multi-home-plan-summary').innerText()).includes('/Users/fixture/Library/Application Support/Codex Homes/Long Folder Name/Legacy Integration Home'));
+
+    await page.evaluate(() => {
+      const status = structuredClone(fixture.status);
+      status.runtime = { available: true, path: '/tmp/openbot-test/bin/codex', source: 'local-cli' };
+      emitCodexHomeStatus(status);
+    });
     const beforeError = await page.evaluate(() => JSON.parse(JSON.stringify(fixture.status)));
     beforeError.error = { code: 'CODEX_HOME_BUSY', message: '此 Home 正在执行任务或使用终端。' };
     await page.evaluate(status => emitCodexHomeStatus(status), beforeError);
@@ -314,6 +395,7 @@ async function init(page, locale = 'zh') {
     await init(chinesePage, 'zh');
     const chineseError = {
       available: false, version: '', error: { code: 'CODEX_LOGIN_BUSY', message: 'CODEX_LOGIN_BUSY' },
+      runtime: { available: true, path: '/tmp/openbot-test/bin/codex', source: 'local-cli' },
       homes: [{ id: 'home_error', alias: 'retry', label: '需要检查的 Home', path: '/Users/fixture/Codex Homes/Needs Review', available: true, hasAuth: true, hasConfig: false }],
       servers: [{ id: 'home_error', state: 'failed', pid: null, account: null, login: { status: 'failed' } }], bots: [], runs: []
     };
@@ -323,6 +405,21 @@ async function init(page, locale = 'zh') {
       await chinesePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth) &&
       (await chinesePage.locator('.multi-home-meta').innerText()).includes('另一个 Home 正在登录'));
     await shot(chinesePage, '08-errors-zh-dark-980');
+
+    const chineseRuntimeMissing = structuredClone(chineseError);
+    chineseRuntimeMissing.available = true;
+    chineseRuntimeMissing.version = '0.1.0-fixture';
+    delete chineseRuntimeMissing.error;
+    chineseRuntimeMissing.runtime = { available: false };
+    chineseRuntimeMissing.homes[0].hasAuth = false;
+    chineseRuntimeMissing.servers[0].state = 'stopped';
+    await chinesePage.evaluate(status => emitCodexHomeStatus(status), chineseRuntimeMissing);
+    await waitFor(chinesePage, () => document.querySelector('#multi-codex-home-meta')?.textContent.includes('未检测到 Codex 运行时'), 'Chinese missing-runtime prerequisite');
+    check('Chinese status keeps the manager version separate and states the missing runtime prerequisite',
+      await chinesePage.locator('#multi-codex-home-status').innerText() === 'CodexHome Manager 0.1.0-fixture' &&
+      (await chinesePage.locator('#multi-codex-home-meta').innerText()).includes('安装 Codex CLI 或 Codex 桌面版') &&
+      !(await chinesePage.locator('#multi-codex-home-status').innerText()).includes('Codex CLI 0.1.0-fixture'));
+    await shot(chinesePage, '10-runtime-missing-zh-dark-980');
 
     check('Keyboard focus has a visible outline on controls', await page.locator('#multi-codex-home-kind').evaluate(element => {
       element.focus();

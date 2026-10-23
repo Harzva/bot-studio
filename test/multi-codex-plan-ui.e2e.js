@@ -59,6 +59,7 @@ function initialStatus() {
     available: true,
     version: '0.3.0-fixture',
     registryPath: '/tmp/openbot-plan-ui/codex-homes.json',
+    runtime: { available: true, path: '/tmp/openbot-plan-ui/bin/codex', source: 'local-cli' },
     plan: { available: true },
     homes: [{ id: 'home_plan_01', alias: 'planhome', label: 'ChatGPT Plan Home',
       path: '/tmp/openbot-plan-ui/managed/planhome', available: true, hasAuth: false, hasConfig: false,
@@ -214,7 +215,7 @@ function initialStatus() {
       };
     }, initialStatus());
     await page.addScriptTag({ content: read('renderer/openbot-multi-codex-home.js') });
-    await waitFor(page, () => document.querySelector('#multi-codex-home-status')?.textContent.includes('Codex CLI 0.3.0-fixture'), 'initial Home status');
+    await waitFor(page, () => document.querySelector('#multi-codex-home-status')?.textContent.includes('CodexHome Manager 0.3.0-fixture'), 'initial Home status');
     const home = page.locator('#multi-codex-home-list .multi-home-row');
     await home.waitFor({ state: 'visible' });
     check('English/light UI shows one empty plan-eligible Home and a separate ChatGPT continue action',
@@ -293,7 +294,7 @@ function initialStatus() {
       delete status.error;
       fixture.emit(status);
     });
-    await waitFor(page, () => document.querySelector('#multi-codex-home-status')?.textContent.includes('Codex CLI'), 'clear synthetic configuration error');
+    await waitFor(page, () => document.querySelector('#multi-codex-home-status')?.textContent.includes('CodexHome Manager'), 'clear synthetic configuration error');
 
     await page.evaluate(() => fixture.replaceHome({ hasAuth: true, authKind: 'native-codex', planEligible: true,
       planLogin: { status: 'idle' }, planAccount: undefined }));

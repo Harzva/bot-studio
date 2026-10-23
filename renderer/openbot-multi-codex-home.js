@@ -162,11 +162,43 @@
       CHATGPT_CONFIG_CHANGED: [
         '检查后，Home 或项目配置发生变化。任务未发送；请检查 Home 和项目配置后重试。',
         'The Home or project configuration changed after the check. The task was not sent; check the Home and project configuration, then retry.'
+      ],
+      CODEX_RUNTIME_UNAVAILABLE: [
+        '未检测到 Codex 运行时。安装 Codex CLI 或 Codex 桌面版后重试。',
+        'No Codex runtime was detected. Install Codex CLI or Codex desktop, then retry.'
       ]
     };
     if (code && known[code]) return tr(known[code][0], known[code][1]);
     if (message && message !== code) return message;
     return code || fallback || tr('本机 Codex 操作失败。', 'The local Codex operation failed.');
+  }
+
+  function codexRuntimeAvailable() {
+    return !!(state.status && state.status.runtime && state.status.runtime.available === true);
+  }
+
+  function codexRuntimeMissingText() {
+    return tr(
+      '未检测到 Codex 运行时。安装 Codex CLI 或 Codex 桌面版后，才能启动 App Server、原生登录、检查账号和绑定 BOT；Home 管理仍可使用。',
+      'No Codex runtime detected. Install Codex CLI or Codex desktop to start App Servers, use native sign-in/account checks, and bind Bots. Home management remains available.'
+    );
+  }
+
+  function codexRuntimeSourceLabel(source) {
+    switch (source) {
+      case 'chatgpt-desktop': return tr('ChatGPT 桌面版', 'ChatGPT desktop');
+      case 'codex-desktop': return tr('Codex 桌面版', 'Codex desktop');
+      case 'local-cli': return tr('本机 Codex CLI', 'local Codex CLI');
+      default: return tr('来源未提供', 'source not reported');
+    }
+  }
+
+  function codexRuntimeSummary(runtime) {
+    if (!runtime || runtime.available !== true) return codexRuntimeMissingText();
+    var summary = tr('已检测到 Codex 运行时：{source}', 'Codex runtime detected: {source}', {
+      source: codexRuntimeSourceLabel(runtime.source)
+    });
+    return runtime.path ? summary + ' · ' + String(runtime.path) : summary;
   }
 
   function setMessage(value, tone) {
@@ -468,12 +500,12 @@
       els.status.textContent = tr('需要处理', 'Needs attention');
       els.status.dataset.state = 'error';
     } else if (status.available === false) {
-      els.status.textContent = tr('Codex CLI 不可用', 'Codex CLI unavailable');
+      els.status.textContent = tr('CodexHome Manager 不可用', 'CodexHome Manager unavailable');
       els.status.dataset.state = 'error';
     } else if (status.available === true) {
       els.status.textContent = status.version
-        ? tr('Codex CLI {version}', 'Codex CLI {version}', { version: status.version })
-        : tr('Codex CLI 可用', 'Codex CLI available');
+        ? tr('CodexHome Manager {version}', 'CodexHome Manager {version}', { version: status.version })
+        : tr('CodexHome Manager 可用', 'CodexHome Manager available');
       els.status.dataset.state = 'ready';
     } else {
       els.status.textContent = tr('状态已读取', 'Status read');
@@ -481,6 +513,7 @@
     }
     var meta = [];
     if (status.registryPath) meta.push(tr('Home 注册表：{path}', 'Home registry: {path}', { path: status.registryPath }));
+    meta.push(codexRuntimeSummary(status.runtime));
     if (status.error) meta.push(errorText(status.error, tr('Codex Home 状态异常。', 'Codex Home status needs attention.')));
     els.meta.textContent = meta.join(' · ');
     renderHomes();
@@ -665,7 +698,8 @@
     }
     if (server && server.error) block.appendChild(node('p', 'multi-home-inline-error', safeText(server.error)));
     var actions = node('div', 'multi-home-actions');
-    var available = !unavailable && !(state.status && state.status.available === false) && home.available !== false;
+    var runtimeReady = codexRuntimeAvailable();
+    var available = runtimeReady && !unavailable && !(state.status && state.status.available === false) && home.available !== false;
     var transitioning = statusText === 'starting' || statusText === 'stopping';
     if (statusText === 'running') {
       var stop = button(tr('停止服务', 'Stop server'), 'stop', 'danger', 'server-stop-' + home.id);
@@ -679,7 +713,8 @@
     } else if (!planHome) {
       var start = button(tr('启动服务', 'Start server'), 'start', 'primary', 'server-start-' + home.id);
       start._mcDisabled = function () { return !available || transitioning; };
-      start.title = available ? '' : tr('需要可用的 Codex CLI 和 Home 路径。', 'A usable Codex CLI and Home path are required.');
+      start.title = !runtimeReady ? codexRuntimeMissingText()
+        : available ? '' : tr('需要可用的 Codex CLI 和 Home 路径。', 'A usable Codex CLI and Home path are required.');
       start.addEventListener('click', function () { mutate('start', { homeId: home.id }, tr('正在启动 App Server…', 'Starting the App Server…'), tr('App Server 已启动。', 'App Server started.')); });
       actions.appendChild(start);
     } else {
@@ -695,7 +730,7 @@
       )));
     } else if (nativeHome) {
       var checkAccount = button(tr('检查账号', 'Check account'), 'refresh-account', '', 'account-check-' + home.id);
-      checkAccount._mcDisabled = function () { return statusText !== 'running'; };
+      checkAccount._mcDisabled = function () { return statusText !== 'running' || !codexRuntimeAvailable(); };
       checkAccount.addEventListener('click', function () { mutate('refreshAccount', { homeId: home.id }, tr('正在读取账号信息…', 'Reading account details…'), tr('账号信息已刷新。', 'Account details refreshed.')); });
       actions.appendChild(checkAccount);
     }
@@ -744,7 +779,9 @@
       loginType.className = 'multi-home-compact-select';
       loginType.dataset.mcLoginType = home.id;
       loginType.dataset.mcFocusKey = 'login-type-' + home.id;
-      loginType._mcDisabled = function () { return !['idle', 'completed', 'failed', 'canceled'].includes(loginState); };
+      loginType._mcDisabled = function () {
+        return !codexRuntimeAvailable() || !['idle', 'completed', 'failed', 'canceled'].includes(loginState);
+      };
       loginType.setAttribute('aria-label', tr('登录方式', 'Sign-in method'));
       loginType.append(makeOption('', tr('选择登录方式', 'Choose sign-in method')),
         makeOption('chatgpt', tr('ChatGPT 登录', 'ChatGPT sign-in')),
@@ -752,7 +789,7 @@
       loginType.addEventListener('change', updateControls);
       var signIn = button(tr('开始登录', 'Sign in'), 'login', '', 'login-start-' + home.id);
       signIn._mcDisabled = function () {
-        return !(state.status && state.status.available === true) || home.available === false ||
+        return !codexRuntimeAvailable() || !(state.status && state.status.available === true) || home.available === false ||
           !['idle', 'completed', 'failed', 'canceled'].includes(loginState) || !loginType.value;
       };
       signIn.addEventListener('click', function () {
@@ -1001,7 +1038,8 @@
     var block = node('section', 'multi-home-binding');
     var authKind = home.authKind || 'native-codex';
     var planHome = authKind === 'chatgpt-plan';
-    var unavailable = authKind === 'unavailable' || planLoginPending(home);
+    var runtimeMissing = !codexRuntimeAvailable();
+    var unavailable = authKind === 'unavailable' || planLoginPending(home) || runtimeMissing;
     var planModels = planHome ? planModelsFor(home) : [];
     var planCanSelect = planHome && home.planAccount && home.planAccount.status === 'connected' &&
       home.planAccount.planEnabled === true && state.status && state.status.plan && state.status.plan.available === true;
@@ -1030,6 +1068,10 @@
     var draft = state.bindingDrafts[home.id] || { botId: '', model: '' };
     if (draft.botId && bots.some(function (bot) { return bot && bot.id === draft.botId; })) select.value = draft.botId;
     if (!bots.length) block.appendChild(node('p', 'multi-home-bound-list', tr('没有可绑定的本机 BOT。', 'No local BOTs are available to bind.')));
+    if (runtimeMissing) block.appendChild(node('p', 'multi-home-inline-error', tr(
+      '绑定 BOT 需要已安装的 Codex 运行时。',
+      'BOT binding requires an installed Codex runtime.'
+    )));
     if (planLoginPending(home)) block.appendChild(node('p', 'multi-home-inline-error', tr(
       'ChatGPT 登录完成前暂停此 Home 的 BOT 绑定。', 'BOT binding is paused until ChatGPT sign-in finishes.'
     )));
