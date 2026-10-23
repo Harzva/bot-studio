@@ -76,6 +76,8 @@ provider、受控 shell 环境和宿主明确配置的 MCP；关闭配置探测�
 - OpenBot 自己取得的 ChatGPT OAuth 令牌由 Electron `safeStorage` 加密，保存于
   `<profile>.chatgpt-plan/`。加密不可用或已有存储损坏时停止授权操作，没有明文
   降级。令牌只在主进程及受控子进程内使用，不进入 renderer IPC、业务状态或日志。
+  尚未保存授权时，查看 Home 列表不探测或初始化钥匙串；此时仅表示支持授权流程，
+  加密状态仍为 `unchecked`。用户明确登录时才检查系统加密能力，失败则不创建授权文件。
 - Home 中的 SQLite、临时套接字和原生 helper 链接属于 Codex，位于业务 profile
   归档之外。OpenBot 业务归档不包含 Home 或 ChatGPT 授权 sidecar；账号备份需要
   单独处理，`safeStorage` 加密数据也不能视为可直接跨机器迁移的明文凭据。

@@ -118,7 +118,9 @@ class MultiCodexHomeManager {
     this.check();
     const runtime = await this.runtimeStatus(); this.check();
     return { available, version: '0.3.0-alpha.1', runtime, registryPath: this.bridge.registryPath, homes,
-      plan: { available: plan.available && plan.ok !== false, ...(plan.error ? { error: plan.error } : {}) },
+      plan: { available: plan.available && plan.ok !== false,
+        ...(['unchecked', 'available', 'unavailable'].includes(plan.encryption) ? { encryption: plan.encryption } : {}),
+        ...(plan.error ? { error: plan.error } : {}) },
       servers: this.pool.status(), bots: this.botRows(),
       runs: homes.map(home => ({ homeId: home.id, active: this.activeForHome(home.id) })),
       ...(error ? { error } : {}) };

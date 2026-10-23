@@ -125,6 +125,10 @@ assert.equal(evidenceStat.uid, process.getuid());
 const ownedRun = fullHarness.createIsolatedUiHome('ob-multi-codex-native-');
 const profile = ownedRun.profile;
 const userHome = ownedRun.env.HOME;
+// macOS secure storage belongs to the logged-in OS user, independently of the
+// test's business profile and every native-agent credential/config directory.
+const systemHome = fs.realpathSync(os.homedir());
+assert.notEqual(systemHome, userHome);
 const homeRoot = profile + '.codex-homes';
 const registryPath = path.join(userHome, '.codexhome', 'registry.json');
 const importedHome = path.join(ownedRun.owned, 'synthetic-import-home');
@@ -163,7 +167,8 @@ const report = {
   mode: sourceMode ? 'source-electron-native-ipc' : 'packaged-electron-native-ipc', candidate: candidateIdentity,
   source: { sourceSha256: sourceStart.sourceSha256, sourceFileCount: Object.keys(sourceStart.files).length, stable: null },
   appServer: { executable: codexBin, executableSha256: codexBinSha256, authentication: 'empty managed Homes; file credential store; no login or turn' },
-  isolation: { profile, home: userHome, managedHomeRoot: homeRoot, registryPath, importedHome,
+  isolation: { profile, home: userHome, osSecurityHome: systemHome, managedHomeRoot: homeRoot, registryPath, importedHome,
+    hostConstructorFixtureEnvironment: true, unrelatedAgentDiscoveryFixtureEnvironment: true,
     rendererNetworkBlocked: true, appServerMethodAllowlist: ['initialize', 'initialized', 'account/read'] },
   guiReservation: [initialReservation], checks: [], screenshots: [], multiCodexActions: [],
   rendererRequests: [], rendererErrors: [], serverPids: [], launches: [], lifecycles: [], archive: null, cleanup: {}, failure: null,
@@ -331,9 +336,11 @@ async function closeOwnedApp(phase) {
 (async () => {
   verifyFrozen();
   assert.equal(fs.realpathSync(ownedRun.owned), ownedRun.owned, 'Isolated fixture root must be physical.');
-  const env = { ...ownedRun.env, USERPROFILE: userHome, LANG: 'en_US.UTF-8', TZ: 'Asia/Shanghai',
-    OPENBOT_USERDATA: profile, OPENBOT_CODEX_HISTORY_SOURCES: '[]', CODEXHOME_REGISTRY: registryPath,
+  const env = { ...ownedRun.env, HOME: systemHome, USERPROFILE: userHome, LANG: 'en_US.UTF-8', TZ: 'Asia/Shanghai',
+    OPENBOT_USERDATA: profile, OPENBOT_CODEX_HISTORY_SOURCES: '[]', OPENBOT_AGENT_HISTORY_SOURCES: '[]',
+    OPENBOT_DISCOVERY_AGENT_HOMES_JSON: '[]', CODEXHOME_REGISTRY: registryPath, CODEXHOME_PATHS: homeRoot,
     OPENBOT_CODEX_APP_SERVER_BIN: codexBin };
+  const agentEnvironment = { ...env, HOME: userHome, PATH: ownedRun.env.PATH };
   report.environment = { HOME: env.HOME, OPENBOT_USERDATA: env.OPENBOT_USERDATA,
     CODEXHOME_REGISTRY: env.CODEXHOME_REGISTRY, OPENBOT_CODEX_APP_SERVER_BIN: env.OPENBOT_CODEX_APP_SERVER_BIN,
     PATH: env.PATH };
@@ -343,9 +350,47 @@ async function closeOwnedApp(phase) {
     verifyReservation(); verifyFrozen(); cleanupAllowed = false;
     app = await _electron.launch({ executablePath: executable, args: sourceMode ? [root] : [], cwd: root, env, timeout: 45000 });
     app.process().stderr?.on('data', () => {}); // Credential-bearing diagnostics are not retained.
-    const probeInstalled = await app.evaluate(async ({ app, ipcMain, session }) => {
+    const probeInstalled = await app.evaluate(async ({ app, ipcMain, session }, isolation) => {
       const nativeRequire = process.getBuiltinModule('node:module').createRequire(app.getAppPath() + '/package.json');
+      const assert = nativeRequire('node:assert/strict');
+      const managerModule = nativeRequire('./src/multi-codex-home-manager');
+      const Manager = managerModule.MultiCodexHomeManager;
+      globalThis.__multiCodexEnvironment = { managers: [], children: [], scans: 0, forbiddenInspectorCalls: 0 };
+      managerModule.MultiCodexHomeManager = class extends Manager {
+        constructor(options) {
+          // Use the real implementation with its supported environment inputs;
+          // only Electron keeps the actual OS home for native Keychain access.
+          super({ ...options, userHome: isolation.home, env: isolation.env,
+            registryPath: isolation.registry, managedRoot: isolation.managedRoot });
+          globalThis.__multiCodexEnvironment.managers.push({ userHome: this.bridge.userHome,
+            registry: this.bridge.registryPath, managedRoot: this.bridge.managedRoot });
+        }
+      };
+      const agents = nativeRequire('./src/agents');
+      const detectAgents = agents.detectAgents;
+      agents.detectAgents = options => detectAgents({ ...options, pathEnv: isolation.env.PATH });
+      const { AgentWorkspace } = nativeRequire('./src/agent-workspace/index.cjs');
+      const scan = AgentWorkspace.prototype.scan;
+      AgentWorkspace.prototype.scan = function() {
+        this.env = { ...isolation.env }; globalThis.__multiCodexEnvironment.scans++;
+        return scan.call(this);
+      };
+      AgentWorkspace.prototype.inspect = async function() {
+        globalThis.__multiCodexEnvironment.forbiddenInspectorCalls++;
+        throw new Error('Unrelated native agent inspection is outside Home acceptance.');
+      };
       const { CodexAppServerClient } = nativeRequire('./src/codex-app-server');
+      const initialize = CodexAppServerClient.prototype._initialize;
+      CodexAppServerClient.prototype._initialize = function() {
+        assert.equal(this.env.HOME, isolation.home);
+        assert.equal(this.env.USERPROFILE, isolation.home);
+        assert(this.env.CODEX_HOME.startsWith(isolation.managedRoot + '/'));
+        assert.equal(this.env.CODEX_SQLITE_HOME, this.env.CODEX_HOME);
+        assert(this.launchArgs.includes('cli_auth_credentials_store="file"'));
+        globalThis.__multiCodexEnvironment.children.push({ home: this.env.HOME, codexHome: this.env.CODEX_HOME,
+          sqliteHome: this.env.CODEX_SQLITE_HOME, fileCredentialStore: true });
+        return initialize.call(this);
+      };
       const { ChatGPTPlanAuth } = nativeRequire('./src/chatgpt-plan-auth');
       globalThis.__multiCodexPlanRequests = [];
       ChatGPTPlanAuth.prototype.request = async function(url) {
@@ -383,7 +428,7 @@ async function closeOwnedApp(phase) {
         return original.call(this, event, request);
       });
       return true;
-    });
+    }, { home: userHome, registry: registryPath, managedRoot: homeRoot, env: agentEnvironment });
     assert.equal(probeInstalled, true);
     page = await app.firstWindow();
     page.setDefaultTimeout(20000);
@@ -404,7 +449,7 @@ async function closeOwnedApp(phase) {
     }));
     assert.equal(runtime.packaged, !sourceMode);
     assert.equal(runtime.appPath, sourceMode ? root : path.join(candidateApp, 'Contents/Resources/app.asar'));
-    assert.equal(runtime.userData, profile); assert.equal(runtime.home, userHome); assert.equal(runtime.nodeHome, userHome);
+    assert.equal(runtime.userData, profile); assert.equal(runtime.home, systemHome); assert.equal(runtime.nodeHome, systemHome);
     assert.equal(runtime.registry, registryPath); assert.equal(runtime.codexBinary, codexBin);
     report.runtime ||= runtime;
     report.launches.push({ phase, pid: app.process().pid, runtime }); saveReport();
@@ -634,6 +679,11 @@ async function closeOwnedApp(phase) {
   assert(protocol.filter(call => call.method === 'initialize').length === 2);
   assert(protocol.filter(call => call.method === 'account/read').length === 2);
   assert(protocol.every(call => ['initialize', 'initialized', 'account/read'].includes(call.method)));
+  report.isolation.observed = await app.evaluate(() => globalThis.__multiCodexEnvironment);
+  assert.equal(report.isolation.observed.managers.length, 1);
+  assert.equal(report.isolation.observed.children.length, 2);
+  assert.equal(report.isolation.observed.forbiddenInspectorCalls, 0);
+  assert(report.isolation.observed.managers.every(row => row.userHome === userHome && row.registry === registryPath && row.managedRoot === homeRoot));
   report.appServer.protocol = protocol;
   report.multiCodexActions = calls;
   assert.equal(calls.some(call => ['login', 'planSignIn', 'planModels', 'planUsage', 'planSignOut'].includes(call.action)), false);
@@ -689,9 +739,14 @@ async function closeOwnedApp(phase) {
   await capture('U11-restarted-encrypted-plan-account');
   const restartObserved = await app.evaluate(() => ({
     protocol: globalThis.__multiCodexProtocol || [], planRequests: globalThis.__multiCodexPlanRequests || [],
-    network: globalThis.__multiCodexBlockedRequests || [], actions: globalThis.__multiCodexHomeActions || []
+    network: globalThis.__multiCodexBlockedRequests || [], actions: globalThis.__multiCodexHomeActions || [],
+    environment: globalThis.__multiCodexEnvironment
   }));
   assert.deepEqual(restartObserved.protocol, []);
+  assert.deepEqual(restartObserved.environment.children, []);
+  assert.equal(restartObserved.environment.forbiddenInspectorCalls, 0);
+  assert.equal(restartObserved.environment.managers.length, 1);
+  assert.equal(restartObserved.environment.managers[0].userHome, userHome);
   assert.deepEqual(restartObserved.planRequests, []); assert.deepEqual(restartObserved.network, []);
   assert.deepEqual(report.rendererRequests, []); assert.deepEqual(report.rendererErrors, []);
   assert(restartObserved.actions.every(call => call.action === 'status'), 'Restart only reads the existing Home list.');

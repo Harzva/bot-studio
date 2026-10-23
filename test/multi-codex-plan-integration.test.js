@@ -66,11 +66,17 @@ function hostFixture(t, options = {}) {
 
 test('read-only Home projection creates no credentials; encrypted association survives host restart', async t => {
   const f = hostFixture(t);
-  assert.equal((await f.host.snapshot()).available, true);
+  let keychainChecks = 0;
+  f.config.safeStorage.isEncryptionAvailable = () => { keychainChecks++; return true; };
+  const unopened = await f.host.snapshot();
+  assert.equal(unopened.available, true); assert.equal(unopened.encryption, 'unchecked');
   assert.equal((await f.host.describeHome(f.homes[0].id)).planEligible, true);
+  assert.equal(keychainChecks, 0, 'Reading an unused Home must not initialize or prompt for the keychain.');
   assert.equal(fs.existsSync(f.config.directory), false);
   assert.equal((await f.host.prepareRuntime(f.homes[0].id)).authKind, 'native-codex');
-  await f.seed(); const before = await f.host.prepareRuntime(f.homes[0].id);
+  await f.seed(); assert(keychainChecks > 0, 'Explicit creation must check real secure-storage availability.');
+  assert.equal((await f.host.snapshot()).encryption, 'available');
+  const before = await f.host.prepareRuntime(f.homes[0].id);
   const display = await f.host.describeHome(f.homes[0].id);
   assert.equal(display.authKind, 'chatgpt-plan'); assert.equal(display.planAccount.verifiedUseAt, null);
   assert.doesNotMatch(JSON.stringify(display), /BEARER|clientId|synthetic-subject/);
@@ -91,7 +97,8 @@ test('missing association and unavailable encryption fail closed without a nativ
   await assert.rejects(restarted.prepareRuntime(f.homes[0].id), { code: 'CHATGPT_STORE_UNAVAILABLE' });
   assert.equal(fs.existsSync(f.host.store.file), false);
   const other = hostFixture(t); other.config.safeStorage.isEncryptionAvailable = () => false;
-  assert.equal((await other.host.describeHome(other.homes[0].id)).planEligible, false);
+  assert.equal((await other.host.describeHome(other.homes[0].id)).planEligible, true);
+  assert.equal((await other.host.snapshot()).encryption, 'unchecked');
   await assert.rejects(other.host.signIn(other.homes[0].id), { code: 'CHATGPT_STORE_UNAVAILABLE' });
   assert.equal(fs.existsSync(other.config.directory), false);
 });

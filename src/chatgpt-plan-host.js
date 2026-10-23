@@ -23,8 +23,13 @@ class ChatGPTPlanHost {
     this.homes = new ChatGPTPlanHomes({ auth: this.auth, managedRoot, resolveHome, beforeMutation, isHomeBusy, stopHome,
       assertOpen: () => this.check() });
   }
+  supportsEncryption() {
+    // Capability only: probing the macOS keychain may prompt or block the main
+    // thread. A read-only native Home list must not initialize secure storage.
+    return ['isEncryptionAvailable', 'encryptString', 'decryptString'].every(key => typeof this.safeStorage[key] === 'function');
+  }
   encryption() {
-    if (!this.safeStorage.isEncryptionAvailable()) throw failure('CHATGPT_STORE_UNAVAILABLE');
+    if (!this.supportsEncryption() || !this.safeStorage.isEncryptionAvailable()) throw failure('CHATGPT_STORE_UNAVAILABLE');
   }
   check() {
     const allowed = this.assertOpen();
@@ -63,14 +68,15 @@ class ChatGPTPlanHost {
   async snapshot() {
     try {
       const loaded = await this.load();
-      return { available: this.safeStorage.isEncryptionAvailable(), ...(loaded ? this.auth.snapshot() : { accounts: [], login: { status: 'idle' } }) };
-    } catch (error) { return { available: false, ...this.auth.snapshot(), error: error.code || 'CHATGPT_STORE_UNAVAILABLE' }; }
+      return { available: this.supportsEncryption(), encryption: loaded ? 'available' : 'unchecked',
+        ...(loaded ? this.auth.snapshot() : { accounts: [], login: { status: 'idle' } }) };
+    } catch (error) { return { available: false, encryption: 'unavailable', ...this.auth.snapshot(), error: error.code || 'CHATGPT_STORE_UNAVAILABLE' }; }
   }
   async describeHome(homeId, home) {
     const loaded = await this.load();
     const described = loaded ? await this.homes.describeHome(homeId) : { authKind: 'native-codex', home: home || await this.homes.resolve(homeId) };
     let planEligible = false;
-    if (described.authKind === 'native-codex' && this.safeStorage.isEncryptionAvailable()) {
+    if (described.authKind === 'native-codex' && this.supportsEncryption()) {
       try { this.homes.freshHome(described.home); planEligible = true; } catch (_) {}
     }
     const snapshot = this.auth.snapshot();
