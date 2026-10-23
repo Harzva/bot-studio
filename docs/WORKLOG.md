@@ -2182,3 +2182,10 @@ canonical原路径已更新并普通启动（PID96174/parent1、无测试参数�
 旧App退出延迟证据保留；用户同意强制退出前旧进程已完成归档，因此本任务没有发信号或强退。正常备份后安装0.14.1，普通启动71368、重启73581均正常退出且归档完整，最终普通打开81128。12BOT/12消息及原配置/profile/任务/legacy保留；最终JSON文件再次核验。静止业务DB七表schema/所有行相同，仅SQLite两个头计数21→23；索引21798文件/17根/21807位置无增删，2367文件和固定2根只有扫描四列变化，独立裁决通过，不称字节全等。
 
 完整备份 `~/Library/Application Support/OpenBot Backups/20261023101859565-superterminal-916d7e67`，永久DMG在酷狼0.14.1目录，SHAad036f1c。真实profile保留插件未安装/未自动启用、团队未配置的原状态；入口设置→应用连接→DSH SuperTerminal。Mac arm64/ad-hoc未公证；未发起GitHub或云发布。详见[合流记录](superterminal-mainline-integration.md)与[机器回执](superterminal-mainline-verification.json)。
+
+
+## SuperTerminal 历史增强 0.14.3 正式交付（2026-10-23）
+
+命令历史/搜索/显式重跑和每BOT默认设置已合原生主线并安装正式OpenBot。构建冻结7b8ef976，source bd1bf9af、ASAR cf4f9eb4；后续仅交付文档。实际包终端36/原生36/团队16和MCP18；DSH/Pi/legacy37次真实模型以900运行文件与699完整依赖字节不变桥接，不称最终包重复请求。源码分次988核心/2538TAP/3skip，原失败保留，不称单次npm全绿。包44图引用/42唯一SHA及正式4图有界Luna复核。
+
+正常安装、普通启动39124、重启42890和最终再打开45675验收完成。无强退；12BOT/12消息及保护资料保留，数据库七表全部行相同、索引只有已裁决扫描元数据变化。真实profile插件未安装/未自动启用；完整备份和永久DMG保留。详见[历史增强用法与边界](superterminal-history.md)和[机器回执](superterminal-history-verification.json)。办公室、多Codex、SSO等独立WIP未覆盖，不称完整第三方插件市场。
