@@ -22,7 +22,7 @@
       "repository": null,
       "publication": "local-catalog-unpublished",
       "provenance": {
-        "sourceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-game-space",
+        "sourceRoot": "workspace:work/native-game-space",
         "head": "2ab79ea7fa0f78943320b71ee07db87f649a3254",
         "sourceDirty": true,
         "originalFiles": {
@@ -52,7 +52,7 @@
       "repository": null,
       "publication": "local-catalog-unpublished",
       "provenance": {
-        "sourceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-game-space",
+        "sourceRoot": "workspace:work/native-game-space",
         "head": "2ab79ea7fa0f78943320b71ee07db87f649a3254",
         "sourceDirty": true,
         "originalFiles": {
@@ -82,7 +82,7 @@
       "repository": null,
       "publication": "local-catalog-unpublished",
       "provenance": {
-        "sourceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-game-space",
+        "sourceRoot": "workspace:work/native-game-space",
         "head": "2ab79ea7fa0f78943320b71ee07db87f649a3254",
         "sourceDirty": true,
         "originalFiles": {
@@ -112,7 +112,7 @@
       "repository": null,
       "publication": "local-catalog-unpublished",
       "provenance": {
-        "sourceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-caravan-space",
+        "sourceRoot": "workspace:work/native-caravan-space",
         "head": "1de62390dcbac39d6d0993a71e844b983bdf65fd",
         "sourceDirty": true,
         "originalFiles": {
@@ -143,7 +143,7 @@
       "repository": null,
       "publication": "local-catalog-unpublished",
       "provenance": {
-        "sourceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-game-quire",
+        "sourceRoot": "workspace:work/native-game-quire",
         "head": "1de62390dcbac39d6d0993a71e844b983bdf65fd",
         "sourceDirty": true,
         "originalFiles": {
@@ -173,7 +173,7 @@
       "repository": null,
       "publication": "local-catalog-unpublished",
       "provenance": {
-        "sourceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-game-rails",
+        "sourceRoot": "workspace:work/native-game-rails",
         "head": "1de62390dcbac39d6d0993a71e844b983bdf65fd",
         "sourceDirty": true,
         "originalFiles": {
@@ -205,7 +205,7 @@
       "repository": null,
       "publication": "local-catalog-unpublished",
       "provenance": {
-        "sourceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-game-space",
+        "sourceRoot": "workspace:work/native-game-space",
         "head": "2ab79ea7fa0f78943320b71ee07db87f649a3254",
         "sourceDirty": true,
         "originalFiles": {

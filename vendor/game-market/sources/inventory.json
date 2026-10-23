@@ -2,7 +2,7 @@
   {
     "id": "doudizhu",
     "name": "斗地主",
-    "source": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-game-space/src/game-plugin/games/doudizhu/game.json",
+    "source": "workspace:work/native-game-space/src/game-plugin/games/doudizhu/game.json",
     "sourceDirty": true,
     "package": "doudizhu-0.1.0.tgz",
     "sha256": "8e87640024656f3a809078cee9c0502a6bb3821a0fc785762bfc0e27d8c8b80b",
@@ -11,7 +11,7 @@
   {
     "id": "mahjong",
     "name": "麻将",
-    "source": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-game-space/src/game-plugin/games/mahjong/game.json",
+    "source": "workspace:work/native-game-space/src/game-plugin/games/mahjong/game.json",
     "sourceDirty": true,
     "package": "mahjong-0.1.0.tgz",
     "sha256": "65dad755758ad1a826898a72e68f426b187d2933bcd0a346adef3093a3e9da7d",
@@ -20,7 +20,7 @@
   {
     "id": "sealed-bid",
     "name": "暗标拍卖会",
-    "source": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-game-space/src/game-plugin/games/sealed-bid/game.json",
+    "source": "workspace:work/native-game-space/src/game-plugin/games/sealed-bid/game.json",
     "sourceDirty": true,
     "package": "sealed-bid-0.1.0.tgz",
     "sha256": "bca6eb775906644f1a1216a7283908d2a0c856fbdc23e56b398de816378b74d3",
@@ -29,7 +29,7 @@
   {
     "id": "caravan",
     "name": "驿路通商",
-    "source": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-caravan-space/src/game-plugin/games/caravan/game.json",
+    "source": "workspace:work/native-caravan-space/src/game-plugin/games/caravan/game.json",
     "sourceDirty": true,
     "package": "caravan-0.1.0.tgz",
     "sha256": "876201e7c6835534e83b21dc9b70ddf2b20212f696822043edcece779256a16d",
@@ -38,7 +38,7 @@
   {
     "id": "lantern-watch",
     "name": "灯塔守夜",
-    "source": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-game-quire/src/game-plugin/games/lantern-watch/game.json",
+    "source": "workspace:work/native-game-quire/src/game-plugin/games/lantern-watch/game.json",
     "sourceDirty": true,
     "package": "lantern-watch-0.1.0.tgz",
     "sha256": "73c8c04049d0eb6c9859c18efec73739c39a865a7200fdf8f2820e0b64b6f6c1",
@@ -47,7 +47,7 @@
   {
     "id": "rails",
     "name": "铁道计划",
-    "source": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-game-rails/src/game-rails/game.json",
+    "source": "workspace:work/native-game-rails/src/game-rails/game.json",
     "sourceDirty": true,
     "package": "rails-0.1.0.tgz",
     "sha256": "52f0a7297323f0f0f94e86489d22fa6c91f1b745e8f2dae8bf49f686cd2c4d49",
@@ -56,7 +56,7 @@
   {
     "id": "magictower",
     "name": "魔塔·救公主",
-    "source": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-game-space/plugins/magic-tower/game.json",
+    "source": "workspace:work/native-game-space/plugins/magic-tower/game.json",
     "sourceDirty": true,
     "package": "magictower-0.1.0.tgz",
     "sha256": "730030f72c4c6c938b0037a12271f33d3fc57c043484375410c6d2140e4f4181",

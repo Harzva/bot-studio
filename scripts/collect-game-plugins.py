@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Freeze known game outputs; never modify their source worktrees."""
 from pathlib import Path
-import gzip, hashlib, io, json, subprocess, tarfile
+import gzip, hashlib, io, json, subprocess, tarfile, os
 
-ROOT = Path('/Users/mac/WorkBuddy/2026-10-18-01-38-45')
+ROOT = Path(os.environ['OPENBOT_GAME_SOURCE_WORKSPACE']).resolve()
+if not ROOT.is_dir(): raise RuntimeError('Set OPENBOT_GAME_SOURCE_WORKSPACE to the source workspace')
 DEST = Path(__file__).resolve().parents[1] / 'vendor' / 'game-market'
 DEST.mkdir(exist_ok=True)
 for name in ('packages', 'icons', 'sources'):
@@ -96,7 +97,7 @@ for game,root,descfile,kind,minseats,maxseats,assets,name in specs:
     (DEST/'icons'/f'{game}.svg').write_bytes(icon)
     for licensing in ('renderer/assets/game/LICENSES.md','README.md'):
         if (root/licensing).exists():files['UPSTREAM-'+Path(licensing).name]=read(root,licensing)
-    provenance={'sourceRoot':str(root),'head':git(root,'rev-parse','HEAD'),'sourceDirty':bool(git(root,'status','--porcelain')),'originalFiles':originals,'snapshot':'stable two-read per file; independent copy, source not modified'}
+    provenance={'sourceRoot':'workspace:'+str(root.relative_to(ROOT)),'head':git(root,'rev-parse','HEAD'),'sourceDirty':bool(git(root,'status','--porcelain')),'originalFiles':originals,'snapshot':'stable two-read per file; independent copy, source not modified'}
     descriptor={'schema':'openbot.game-package/1','gameId':game,'name':name,'version':'0.1.0','rulesVersion':rules,'seats':{'min':minseats,'max':maxseats},'adapter':'adapter.cjs','view':'ui/view.json','license':'MIT','controller':'rules-baseline','isolation':'trusted-node-code-not-os-sandbox','upstreamUIIncluded':kind=='tower'}
     files['game.json']=(json.dumps(descriptor,ensure_ascii=False,indent=2)+'\n').encode()
     files['ui/view.json']=json.dumps({'schema':'openbot.game-view/1','renderer':'host-rules-preview','gameId':game,'assets':'assets/','standalone': 'ui/index.html' if kind=='tower' else None}).encode()
@@ -117,7 +118,7 @@ for game,root,descfile,kind,minseats,maxseats,assets,name in specs:
     package=f'{game}-0.1.0.tgz'
     (DEST/'packages'/package).write_bytes(archive)
     entries.append({'id':game,'name':name,'version':'0.1.0','rulesVersion':rules,'seats':descriptor['seats'],'packageName':'@openbot-games/'+game,'packageFile':'packages/'+package,'packageSha256':digest(archive),'downloadBytes':len(archive),'installedBytes':sum(map(len,files.values())),'files':len(files),'icon':'icons/'+game+'.svg','license':'MIT','repository':None,'publication':'local-catalog-unpublished','provenance':provenance})
-    inventory.append({'id':game,'name':name,'source':str(root/descfile),'sourceDirty':provenance['sourceDirty'],'package':package,'sha256':digest(archive),'files':len(files)})
+    inventory.append({'id':game,'name':name,'source':'workspace:'+str((root/descfile).relative_to(ROOT)),'sourceDirty':provenance['sourceDirty'],'package':package,'sha256':digest(archive),'files':len(files)})
 (DEST/'catalog.json').write_text(json.dumps({'schema':'openbot.game-market/1','version':1,'entries':entries},ensure_ascii=False,indent=2)+'\n')
 (DEST/'sources'/'inventory.json').write_text(json.dumps(inventory,ensure_ascii=False,indent=2)+'\n')
 print(json.dumps(inventory,ensure_ascii=False,indent=2))

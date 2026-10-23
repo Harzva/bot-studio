@@ -56,6 +56,10 @@ function selected(name) {
 function portableTest(name, text, changes) {
   let next = text;
   if (name.startsWith('test/')) {
+    // Fixed private acceptance locations are not distributable launch targets.
+    // Keep every identity/hash assertion while relocating these test-only paths.
+    next = next.replace(/(['"])\/Users\/mac\/WorkBuddy\/2026-10-18-01-38-45([^'"\n]*)\1/g,
+      (_, quote, suffix) => `require('node:path').join(require('node:os').tmpdir(), 'openbot-public-acceptance', ${JSON.stringify(suffix.replace(/^\//,''))})`);
     // Historical acceptance paths are not distribution inputs. Preserve package
     // identity checks while relocating their fixture paths to an isolated temp
     // root. Never apply these transformations to shipped application code.
