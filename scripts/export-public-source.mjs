@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 const ROOT_FILES = new Set(['.gitattributes', '.gitignore', 'main.js', 'preload.js', 'package.json', 'package-lock.json',
   'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'README.md', 'README.zh-CN.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CHANGELOG.md',
   'desktop-runtime/PROTOCOL.md', 'build/icon.icns', 'build/icon.png', 'roles/supervisor.fleet.json', '.github/workflows/pages.yml', 'docs/app-logo-sources.md']);
-const PREFIXES = ['src/', 'node/', 'desktop-runtime/', 'renderer/', 'vendor/', 'cloud-resources/', 'deploy/', 'test/', 'scripts/', 'website/', 'services/team-identity/'];
+const PREFIXES = ['src/', 'node/', 'desktop-runtime/', 'renderer/', 'vendor/', 'cloud-resources/', 'deploy/', 'test/', 'scripts/', 'website/', 'services/team-identity/', 'plugins/desktop-capture/'];
 // Keep the optional client/channel adapters and the frozen mobile shell together
 // with their server contracts. Never select builds or private integration state.
 const INTEGRATION_FILES = new Set(['integrations/THIRD_PARTY_NOTICES.txt',
@@ -30,7 +30,7 @@ const RUNTIME_PATHS = {
   desktop: ['main.js', 'preload.js', 'package.json', 'package-lock.json', 'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'src', 'renderer', 'node', 'cloud-resources', 'vendor'],
   node: ['package.json', 'package-lock.json', 'src', 'node', 'vendor']
 };
-const TEXT = /(?:\.(?:[cm]?js|jsx|tsx?|json|md|txt|sh|py|java|xml|html|css|yml|yaml|svg|mts|conf|service|example|dockerignore)|(?:^|\/)Dockerfile|(?:^|\/)\.(?:gitignore|gitattributes))$/i;
+const TEXT = /(?:\.(?:[cm]?js|jsx|tsx?|json|md|txt|sh|py|java|xml|html|css|swift|jxa|yml|yaml|svg|mts|conf|service|example|dockerignore)|(?:^|\/)Dockerfile|(?:^|\/)\.(?:gitignore|gitattributes))$/i;
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');
 function stop(code, details) { const e = new Error(code); e.code = code; e.details = details; throw e; }
 function git(source, args) { return execFileSync('git', ['-C', source, ...args], { maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' }); }
