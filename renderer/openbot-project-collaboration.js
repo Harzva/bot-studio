@@ -114,6 +114,11 @@
     };
     var drafts = { createGoal: '', createCriteria: '', createOwner: '', delegateGoal: '', delegateBot: '', message: '' };
     var teamSelection = Object.create(null);
+    var watchController = null;
+    var onOpenProjectWatch = typeof options.onOpenProjectWatch === 'function' ? options.onOpenProjectWatch : function () {};
+    var onOpenWatchEvent = function (event) {
+      if (watchController) watchController.openProject(event && event.detail);
+    };
 
     function currentScope() {
       var value = null;
@@ -226,6 +231,16 @@
       if (record.start !== null && typeof target.setSelectionRange === 'function') {
         try { target.setSelectionRange(record.start, record.end); } catch (_) { }
       }
+    }
+    function alignInScrollContainer(container, target, topInset) {
+      if (!container || !target) return;
+      var containerRect = container.getBoundingClientRect();
+      var targetRect = target.getBoundingClientRect();
+      var visibleTop = containerRect.top + container.clientTop;
+      var delta = targetRect.top - visibleTop - (topInset || 0);
+      if (Math.abs(delta) < 1) return;
+      var maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+      container.scrollTop = Math.max(0, Math.min(maxScroll, container.scrollTop + delta));
     }
     function replaceMount(mount, next) {
       if (!mount) return;
@@ -489,6 +504,24 @@
       state.status = '';
       state.error = '';
       renderAll();
+    }
+    function handleProjectWatchOpen(target) {
+      var scope = currentScope();
+      if (!scope || !target || String(target.spaceId || '') !== scope.spaceId ||
+          (target.scopeRevision !== undefined && String(target.scopeRevision) !== String(scope.scopeRevision)) || !target.projectId) return;
+      var projectId = String(target.projectId);
+      if (projectId !== state.selectedProjectId) {
+        state.selectedProjectId = projectId;
+        state.selectedBotId = '';
+        state.tab = 'tasks';
+        invalidateForSelection();
+      } else {
+        state.tab = 'tasks';
+        renderAll();
+      }
+      onOpenProjectWatch({ spaceId: scope.spaceId, scopeRevision: scope.scopeRevision, projectId: projectId, watchId: target.watchId || null });
+      if (enabled) refreshAll();
+      else enableFeature();
     }
     async function selectProject(projectId) {
       projectId = String(projectId || '');
@@ -905,7 +938,11 @@
       var form = el('form', 'opc-create-form');
       var heading = el('div', 'opc-section-heading-row');
       heading.append(el('h3', '', tr('新建任务', 'Create a task')));
-      heading.append(button(tr('取消', 'Cancel'), 'opc-link-button', function () { state.showCreate = false; renderAll(); }, 'cancel-new-task'));
+      heading.append(button(tr('取消', 'Cancel'), 'opc-link-button', function () {
+        state.showCreate = false;
+        renderAll();
+        restoreFocus(engineeringMount, { key: 'open-create-task', start: null, end: null });
+      }, 'cancel-new-task'));
       var owner = field('select', 'create-task-owner', 'opc-control');
       owner.setAttribute('aria-label', tr('任务负责人 BOT', 'Task owner BOT'));
       var ownerOptions = bots().map(function (bot) { return { value: refId(bot), label: bot.name || refId(bot) }; });
@@ -934,13 +971,21 @@
       }
       var section = el('section', 'opc-project-main');
       section.append(projectSummary(project));
+      var watchMount = el('div', 'opc-project-watch-mount');
+      section.append(watchMount);
       var tabs = taskTabs(); section.append(tabs);
       if (state.tab === 'members') section.append(memberList());
       else {
         var taskHeading = el('div', 'opc-section-heading-row opc-task-heading');
         taskHeading.append(el('h3', '', tr('任务', 'Tasks')));
-        var newTask = button(tr('新建任务', 'New task'), 'opc-button opc-primary', function () { var form = section.querySelector('.opc-create-form'); if (form) { form.hidden = false; restoreFocus(section, { key: 'create-task-goal', start: null, end: null }); } }, 'open-create-task');
-        newTask.addEventListener('click', function () { state.showCreate = true; });
+        var newTask = button(tr('新建任务', 'New task'), 'opc-button opc-primary', function () {
+          var form = section.querySelector('.opc-create-form');
+          if (!form) return;
+          state.showCreate = true;
+          form.hidden = false;
+          alignInScrollContainer(section, form.querySelector('.opc-section-heading-row'), 8);
+          restoreFocus(section, { key: 'create-task-goal', start: null, end: null });
+        }, 'open-create-task');
         taskHeading.append(newTask); section.append(taskHeading);
         var createForm = createTaskForm(); createForm.hidden = !state.showCreate; section.append(createForm);
         section.append(taskTable());
@@ -962,6 +1007,18 @@
       layout.append(renderTaskChat());
       container.append(layout);
       replaceMount(engineeringMount, container);
+      if (watchController) {
+        var watchMount = engineeringMount.querySelector('.opc-project-watch-mount');
+        if (!watchMount || !state.selectedProjectId || !state.project) watchController.unmount();
+        else {
+          var summary = projectFor(state.selectedProjectId);
+          watchController.mount(watchMount, {
+            projectId: state.selectedProjectId,
+            projectName: summary && (summary.name || summary.id) || '',
+            bots: bots(), tasks: tasks(), rootBudget: null
+          });
+        }
+      }
     }
     function renderTaskChat() {
       var panel = el('aside', 'opc-task-chat');
@@ -1128,6 +1185,7 @@
       state.selectedBotId = '';
       clearAllData();
       state.status = ''; state.statusTone = ''; state.error = '';
+      if (watchController) watchController.handleScopeChange();
       renderAll();
       if (enabled) refreshAll();
     }
@@ -1136,13 +1194,19 @@
       destroyed = true;
       generation++; securityEpoch++;
       unsubscribeChanges();
+      root.removeEventListener('openbot-project-watch-open', onOpenWatchEvent);
+      if (watchController) watchController.destroy();
       clearAllData();
       if (engineeringMount) engineeringMount.replaceChildren();
       if (chatMount) chatMount.replaceChildren();
       engineeringMount = null; chatMount = null;
     }
+    if (root.OpenBotProjectWatch && typeof root.OpenBotProjectWatch.create === 'function') {
+      watchController = root.OpenBotProjectWatch.create({ bridge: bridge, getScope: getScope, onOpenProjectWatch: handleProjectWatchOpen });
+      root.addEventListener('openbot-project-watch-open', onOpenWatchEvent);
+    }
     scopeKey = currentKey();
-    return { mountEngineering: mountEngineering, mountChatCard: mountChatCard, handleScopeChange: handleScopeChange, destroy: destroy };
+    return { mountEngineering: mountEngineering, mountChatCard: mountChatCard, handleScopeChange: handleScopeChange, destroy: destroy, openProjectWatch: handleProjectWatchOpen };
   }
 
   root.OpenBotProjectCollaboration = { create: create };

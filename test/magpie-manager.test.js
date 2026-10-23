@@ -33,3 +33,36 @@ test('invalid gateway and changed installed bundle fail without a running servic
  const rt=require('@openbot/bot-agent-runtime');m.data.installed.bundleSha256=rt.fingerprintBundle(m.data.installed.bundlePath).sha256;
  await assert.rejects(m.enable(),{code:'MAGPIE_UNSUPPORTED'});assert.equal(m.status().status.installed.verifiedOriginal,false);
 });
+
+test('Agent settings approval drives original Magpie services and the same human configuration', async t=>{
+ const {createOwnerSettingsActions}=require('../src/agent-settings-owner-actions');
+ const {createAgentSettingsService}=require('../src/agent-settings-service');
+ const {createSettingsCommitContext}=require('../src/agent-settings-commit-context');
+ const ctx=createSettingsCommitContext();let approved=true,calls=0;
+ const home=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'magpie-agent-parity-'))),config=new Config(home);
+ const manager=new MagpieManager({home,config,assertOpen:()=>ctx.assertCurrent()});
+ const server=http.createServer((req,res)=>{calls++;res.setHeader('content-type','application/json');res.end(JSON.stringify({data:[{id:'subscription/test-model'}]}));});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ t.after(async()=>{await manager.close();await new Promise(r=>server.close(r));removeOwned(home);fs.rmSync(home,{recursive:true,force:true});});
+ const state={primaryBotId:'owner',bots:[{id:'owner'},{id:'worker'}]},reviews=[];
+ const invoke=async(channel,input)=>{const op=channel.slice(7);return op==='install'?manager.install({sourcePath:archive}):manager[op==='status'?'refresh':op](input);};
+ invoke.supports=c=>['status','install','configure','enable','disable','sync','useModel'].some(op=>c==='magpie:'+op);
+ invoke.withContext=(bound,...args)=>ctx.run(bound,()=>invoke(...args));
+ const ownerAction=createOwnerSettingsActions({invoke,getState:()=>state,config});
+ const service=createAgentSettingsService({getState:()=>state,ownerAction,approve:async detail=>{reviews.push(detail);return approved;}});
+ const actor=service.depsFor({botId:'owner',spaceId:null});
+ const action=(id,args={})=>actor.settingsAction({actionId:'magpie.'+id,args});
+ const discovered=await actor.settingsDescribe({actionId:'magpie.configure'});assert.equal(discovered.items[0].status,'requires-user');
+ await assert.rejects(service.depsFor({botId:'worker',spaceId:null}).settingsAction({actionId:'magpie.status'}),{code:'SETTINGS_SCOPE_DENIED'});
+ approved=false;await assert.rejects(action('install'),{code:'SETTINGS_APPROVAL_DENIED'});assert.equal(manager.status().status.installed,null);
+ approved=true;await action('install');await action('configure',{gatewayUrl:`http://127.0.0.1:${server.address().port}`,apiKey:'OWNED_SECRET'});
+ assert.equal(manager.data.apiKey,'OWNED_SECRET');assert(!JSON.stringify(reviews).includes('OWNED_SECRET'));
+ await action('enable');assert.equal(calls,0);await action('sync');assert.equal(calls,2);
+ const status=await action('status');assert.equal(status.status.state,'active');assert.equal(status.status.models[0].id,'subscription/test-model');assert(!JSON.stringify(status).includes('OWNED_SECRET'));
+ const result=await action('use-model',{modelId:'subscription/test-model'});assert.equal(config.effective(result.profileId).model,'subscription/test-model');
+ await action('disable');assert.equal(manager.status().status.enabled,false);
+ // Queued writes must recheck their own actor after waiting, not the preceding caller's context.
+ let release;manager.queue=new Promise(r=>release=r);const pending=action('configure',{apiKey:'LATE_SECRET'});
+ await new Promise(r=>setImmediate(r));state.primaryBotId='worker';release();
+ await assert.rejects(pending,{code:'SETTINGS_SCOPE_DENIED'});assert.equal(manager.data.apiKey,'OWNED_SECRET');
+});

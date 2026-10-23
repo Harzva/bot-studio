@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 const ROOT_FILES = new Set(['.gitattributes', '.gitignore', 'main.js', 'preload.js', 'package.json', 'package-lock.json',
   'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'README.md', 'README.zh-CN.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CHANGELOG.md',
   'desktop-runtime/PROTOCOL.md', 'build/icon.icns', 'build/icon.png', 'roles/supervisor.fleet.json', '.github/workflows/pages.yml', 'docs/app-logo-sources.md']);
-const PREFIXES = ['src/', 'node/', 'desktop-runtime/', 'renderer/', 'vendor/', 'cloud-resources/', 'deploy/', 'test/', 'scripts/', 'website/'];
+const PREFIXES = ['src/', 'node/', 'desktop-runtime/', 'renderer/', 'vendor/', 'cloud-resources/', 'deploy/', 'test/', 'scripts/', 'website/', 'services/team-identity/', 'plugins/desktop-capture/'];
 // Keep the optional client/channel adapters and the frozen mobile shell together
 // with their server contracts. Never select builds or private integration state.
 const INTEGRATION_FILES = new Set(['integrations/THIRD_PARTY_NOTICES.txt',
@@ -18,18 +18,19 @@ const INTEGRATION_FILES = new Set(['integrations/THIRD_PARTY_NOTICES.txt',
   'integrations/android-preview/src/com/openbot/preview/MainActivity.java', 'integrations/android-preview/verify-config.py',
   'integrations/android-preview/web/app.js', 'integrations/android-preview/web/index.html', 'integrations/android-preview/web/styles.css',
   'integrations/channels/delivery-store.mjs', 'integrations/channels/feishu.mjs', 'integrations/channels/weixin.mjs',
+  'integrations/teamai/package.json', 'integrations/teamai/package-lock.json', 'integrations/teamai/PROVENANCE.json', 'integrations/teamai/TEAMAI-LICENSE.txt',
   'integrations/client.mjs', 'integrations/mcp.mjs', 'integrations/package-lock.json', 'integrations/package.json']);
 const PRODUCT_DOCS = new Set(['quickstart', 'local-mode', 'execution-hosts', 'phone-link-status', 'agent-workspace',
   'cloud-onboarding', 'agent-runtime', 'dsh-runtime-integration', 'external-integrations', 'app-authorizations',
   'meta-profile', 'upgrading', 'self-host', 'computer-tools', 'cloud-desktop', 'chat-navigation-polish',
-  'browser-workbench', 'interface-language', 'chat-drafts', 'appearance', 'bot-settings', 'consolidation', 'workspaces-and-human-teams', 'ui-acceptance-checklist'].map(name => `docs/${name}.md`));
+  'browser-workbench', 'interface-language', 'chat-drafts', 'appearance', 'bot-settings', 'consolidation', 'workspaces-and-human-teams', 'ui-acceptance-checklist', 'company-pilot', 'human-team', 'human-team-workspaces'].map(name => `docs/${name}.md`));
 // Add only screenshots explicitly reviewed for the current product snapshot.
 const APPROVED_SCREENSHOTS = new Set(['website/public/screens/chat.png', 'website/public/screens/matrix.png']);
 const RUNTIME_PATHS = {
   desktop: ['main.js', 'preload.js', 'package.json', 'package-lock.json', 'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'src', 'renderer', 'node', 'cloud-resources', 'vendor'],
   node: ['package.json', 'package-lock.json', 'src', 'node', 'vendor']
 };
-const TEXT = /(?:\.(?:[cm]?js|jsx|tsx?|json|md|txt|sh|py|java|xml|html|css|yml|yaml|svg|mts|conf|service|example|dockerignore)|(?:^|\/)Dockerfile|(?:^|\/)\.(?:gitignore|gitattributes))$/i;
+const TEXT = /(?:\.(?:[cm]?js|jsx|tsx?|json|md|txt|sh|py|java|xml|html|css|swift|jxa|yml|yaml|svg|mts|conf|service|example|dockerignore)|(?:^|\/)Dockerfile|(?:^|\/)\.(?:gitignore|gitattributes))$/i;
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');
 function stop(code, details) { const e = new Error(code); e.code = code; e.details = details; throw e; }
 function git(source, args) { return execFileSync('git', ['-C', source, ...args], { maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' }); }
@@ -55,6 +56,17 @@ function selected(name) {
 function portableTest(name, text, changes) {
   let next = text;
   if (name.startsWith('test/')) {
+    // Synthetic filesystem/host tests must also run on CI and other Macs.
+    // Only relocate their scratch directory; retain all lifecycle, permission,
+    // digest and publication assertions. Local source keeps its volume policy.
+    if (['test/app-demo-artifacts.test.js', 'test/app-demo-host.test.js', 'test/app-demo-plugin.test.js'].includes(name)) {
+      next = next.replace(/const (?:VOLUME|volume|info) = [\s\S]*?const parent = [^\n]+;/,
+        `const fixtureRoot = fs.realpathSync(process.env.OPENBOT_TEST_ARTIFACTS_DIR || require('node:os').tmpdir());\nassert(path.isAbsolute(fixtureRoot));\nconst parent = path.join(fixtureRoot, ${JSON.stringify(path.basename(name, '.test.js') + '-fixtures')});`);
+    }
+    // Fixed private acceptance locations are not distributable launch targets.
+    // Keep every identity/hash assertion while relocating these test-only paths.
+    next = next.replace(/(['"])\/Users\/mac\/WorkBuddy\/2026-10-18-01-38-45([^'"\n]*)\1/g,
+      (_, quote, suffix) => `require('node:path').join(require('node:os').tmpdir(), 'openbot-public-acceptance', ${JSON.stringify(suffix.replace(/^\//,''))})`);
     // Historical acceptance paths are not distribution inputs. Preserve package
     // identity checks while relocating their fixture paths to an isolated temp
     // root. Never apply these transformations to shipped application code.
@@ -62,7 +74,7 @@ function portableTest(name, text, changes) {
       (_, quote, relative) => `require('node:path').join(require('node:os').tmpdir(), 'openbot-public-acceptance', ${JSON.stringify(relative)})`);
     if (name === 'test/project-collaboration-ui.e2e.js') next = next.replace(/require\(['"]\/Users\/[^'"\n]+\/node_modules\/playwright-core['"]\)/g, "require('playwright-core')");
     if (name === 'test/local-dsh-bundle.test.js') next = next.replace(/const realSource='[^'\n]+';/,
-      "const realSource=path.join(__dirname,'../vendor/dsh-x-magpie-0.7.2.tgz');");
+      "const realSource=path.join(__dirname,'../vendor/dsh-magpie-openbot/vendor/dsh-x-magpie-0.7.2.tgz');");
     if (name === 'test/probe-cfg.js') next = next.replace(/const root = path.resolve\('\/Users\/[^'\n]+'\);/,
       "const root = path.resolve(__dirname, '..');");
     next = next.replace(/process\.env\.AWESOME_REPO \|\| '\/Users\/[^'\n]+\/awesome-bot'/g,

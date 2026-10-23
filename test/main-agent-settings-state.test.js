@@ -45,6 +45,7 @@ function mainFixture(t, startingState = initialState()) {
   const settingsCommitContext = createSettingsCommitContext();
   const context = vm.createContext({ currentState: copy(startingState), settingsCommitContext, profileWriteBlocked:false,
     protectExecutorState: require('../src/executor-state').protectExecutorState,
+    pruneMarketInstalled: require('../src/market-installed').pruneMarketInstalled,
     app: { getPath: () => home }, assertExecutionOpen() {}, assertOrgWorkspaceCompatibility() {},
     mergeTaskResults, validBotId, protectWorkspaceBindings, normalizeHiddenBotIds, normalizePrimary, isDeepStrictEqual,
     protectRendererBotSettings, protectRendererPreferences, streams: new Map(),

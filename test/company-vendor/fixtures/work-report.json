@@ -1,0 +1,29 @@
+{
+  "schema": "openbot.company-source/1",
+  "deviceId": "replace_with_registered_device_id",
+  "sourceId": "openbot-work-reports",
+  "sourceType": "openbot-work-report",
+  "nativeId": "synthetic-report-20261022",
+  "revision": 1,
+  "kind": "work-report",
+  "title": "合成示例：需求梳理日报",
+  "visibility": "private",
+  "coverage": { "status": "complete" },
+  "work": {
+    "schema": "openbot.work-entry/1",
+    "project": "合成项目：公司知识库",
+    "period": {
+      "start": "2026-10-22T01:00:00.000Z",
+      "end": "2026-10-22T09:00:00.000Z"
+    },
+    "summary": "整理需求、资料来源和验收清单，形成待业务负责人确认的方案。",
+    "outcomes": ["完成需求文档草稿，列出三项待确认范围。"],
+    "issues": ["尚缺业务案例，当前不能判断方案是否满足现场流程。"],
+    "nextSteps": ["与业务负责人逐项核对需求和验收条件。"],
+    "reportedStatus": "completed",
+    "acceptance": {
+      "status": "awaiting-review",
+      "note": "仅为本人汇报完成，等待业务验收；未证明工具执行或实际交付成功。"
+    }
+  }
+}

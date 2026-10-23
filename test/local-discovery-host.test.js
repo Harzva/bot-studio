@@ -1,0 +1,118 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const { LocalDiscoveryHost, mergeRecommendations } = require('../src/local-discovery-host');
+const { scanLocalDiscovery } = require('../src/local-discovery');
+const { validateRecommendations, SCHEMA_VERSION } = require('../src/discovery-profile');
+const scope = Object.freeze({ spaceId: 'personal', scopeRevision: 1 });
+const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a; reject=b; }); return { promise, resolve, reject }; };
+function planFor(request) {
+  const input = typeof request === 'string' ? JSON.parse(request) : request;
+  const projects = input.metadata.projects, evidenceRefs = [...new Set(projects.flatMap(p => p.evidenceRefs))];
+  return { schemaVersion: SCHEMA_VERSION, workspaces: [{ id:'workspace_business',name:'业务',projectIds:projects.map(p=>p.id),botIds:['bot_existing','bot_draft'],evidenceRefs,reason:'真实发现项目' }], bots:[{id:'bot_draft',name:'工程师',role:'工程交付',action:'create',projectIds:projects.map(p=>p.id),skillIds:[],evidenceRefs,reason:'建议职责'}], skills:[], continuity:[] };
+}
+async function fixture(t, options={}) {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(),'openbot-discovery-host-'));
+  t.after(async()=>{await options.cleanup?.();await fs.rm(base,{recursive:true,force:true});});
+  const root=path.join(base,'selected'), dir=path.join(base,'state'); await fs.mkdir(root);
+  const write=async(name,body='')=>{ const file=path.join(root,name);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,body); };
+  const calls=[];
+  const deps={dir,authorize:s=>s.spaceId==='personal'&&s.scopeRevision===1,getBots:()=>[{id:'bot_existing',name:'已有助手',apiKey:'PRIVATE_BOT_KEY',model:'deepseek-flash',harness:'dsh'}],analyze:async request=>{calls.push(request);return JSON.stringify(planFor(request.messages[1].content));},apply:async()=>({status:'complete'}),...options};
+  const host=new LocalDiscoveryHost(deps);
+  return {base,root,dir,write,calls,deps,host};
+}
+async function ready(f) { await f.host.chooseRoots(scope,[f.root]); f.host.scan(scope);await f.host.job;assert.equal(f.host.state(scope).status,'scanned');f.host.analyze(scope);await f.host.job;assert.equal(f.host.state(scope).status,'ready');return f.host.state(scope); }
+
+test('real scanner + DSH callback produces evidence-bound proposal without raw bodies or credentials',async t=>{
+  const f=await fixture(t);await f.write('app/package.json',JSON.stringify({name:'Example',description:'PRIVATE_DESCRIPTION',apiKey:'PRIVATE_MANIFEST_KEY',scripts:{start:'PRIVATE_SCRIPT'}}));await f.write('app/README.md','# Application\nPRIVATE_README_BODY');await f.write('app/AGENTS.md','PRIVATE_RULE_BODY');await f.write('app/.env','PRIVATE_ENV');
+  const state=await ready(f);assert.equal(state.inventory.projects.length,1);assert.equal(state.generation.model,'deepseek-flash');assert.equal(state.generation.harness,'dsh');assert.equal(f.calls.length,1);
+  assert.equal(validateRecommendations(state.proposal,{inventory:state.inventory,existingBots:f.deps.getBots()}).valid,true);
+  const request=JSON.stringify(f.calls[0].messages);assert.doesNotMatch(request,/PRIVATE_|\/selected\/app|checkoutIdentities|gitCommonDir|canonicalPath/);assert.match(request,/bot_existing/);
+  const exported=f.host.export(scope);assert.equal(JSON.parse(exported.json).inventory.projects.length,1);
+});
+test('empty scan does not call a model; invalid reference retries are bounded and never ready',async t=>{
+  const empty=await fixture(t);await empty.host.chooseRoots(scope,[empty.root]);empty.host.scan(scope);await empty.host.job;assert.throws(()=>empty.host.analyze(scope),e=>e.code==='DISCOVERY_EMPTY');assert.equal(empty.calls.length,0);
+  let attempts=0;const invalid=await fixture(t,{analyze:async request=>{attempts++;const plan=planFor(request.messages[1].content);plan.workspaces[0].projectIds=['project_invented'];return JSON.stringify(plan);}});await invalid.write('package.json','{"name":"app"}');await invalid.host.chooseRoots(scope,[invalid.root]);invalid.host.scan(scope);await invalid.host.job;invalid.host.analyze(scope);await invalid.host.job;
+  const state=invalid.host.state(scope);assert.equal(attempts,2);assert.equal(state.status,'failed');assert.equal(state.error.code,'DISCOVERY_MODEL_INVALID');assert.equal(state.proposal,null);assert.throws(()=>invalid.host.apply(scope,{}),e=>e.code==='DISCOVERY_NO_PROPOSAL');
+});
+test('one valid correction after strict schema failure succeeds using same callback',async t=>{
+  let attempts=0;const f=await fixture(t,{analyze:async request=>{attempts++;const plan=planFor(request.messages[1].content);if(attempts===1)plan.shell='echo malicious';else {assert.equal(request.messages.length,4);assert.match(request.messages[3].content,/unknown field shell/);}return JSON.stringify(plan);}});await f.write('package.json','{"name":"app"}');await ready(f);assert.equal(attempts,2);
+});
+test('scan state can be polled, rejects concurrent work, cancels and persists aborted inventory',async t=>{
+  const wait=deferred(), started=deferred();const f=await fixture(t,{scanner:async options=>{started.resolve(options);await wait.promise;return {schemaVersion:'openbot.local-discovery/1',id:'scan_cancelled',projects:[],evidence:[],skills:[],memorySources:[],agentSources:[],status:options.signal.aborted?'aborted':'complete',coverage:{complete:false}};}});
+  await f.host.chooseRoots(scope,[f.root]);const initial=f.host.scan(scope);assert.equal(initial.status,'scanning');const args=await started.promise;assert.deepEqual(args.roots,[await fs.realpath(f.root)]);assert.equal(f.host.state(scope).status,'scanning');assert.throws(()=>f.host.scan(scope),e=>e.code==='DISCOVERY_BUSY');
+  f.host.cancel(scope);assert.equal(args.signal.aborted,true);wait.resolve();await f.host.job;assert.equal(f.host.state(scope).status,'cancelled');const reloaded=new LocalDiscoveryHost(f.deps);assert.equal(reloaded.state(scope).status,'cancelled');assert.equal(reloaded.state(scope).inventory.status,'aborted');
+});
+test('restart marks interrupted phases failed without pretending apply finished',async t=>{
+  for(const phase of ['scanning','analyzing','applying']) {const f=await fixture(t);await f.host.chooseRoots(scope,[f.root]);f.host.data.status=phase;f.host.data.application={status:'partial',receipt:'saved-step'};f.host.save();const reloaded=new LocalDiscoveryHost(f.deps);const state=reloaded.state(scope);assert.equal(state.status,'failed');assert.equal(state.error.code,'DISCOVERY_INTERRUPTED');assert.equal(state.application.receipt,'saved-step');}
+});
+test('native selected paths are canonicalized, scope checked, and root replacement prevents scanning',async t=>{
+  let scans=0;const f=await fixture(t,{scanner:async options=>{scans++;return scanLocalDiscovery(options);}});await f.write('app/package.json','{"name":"app"}');
+  assert.throws(()=>f.host.state({...scope,spaceId:'business'}),e=>e.code==='DISCOVERY_SCOPE');await f.host.chooseRoots(scope,[f.root,f.root]);assert.equal(f.host.state(scope).roots.length,1);
+  await fs.rename(f.root,path.join(f.base,'old-selected'));await fs.mkdir(f.root);f.host.scan(scope);await f.host.job;assert.equal(scans,0);assert.equal(f.host.state(scope).error.code,'DISCOVERY_ROOT_CHANGED');
+});
+test('apply freezes caller proposal and retries keep profile id and proposal stable',async t=>{
+  const applied=[];const wait=deferred();let attempts=0;const f=await fixture(t,{apply:async args=>{applied.push(args);attempts++;if(attempts===1){await wait.promise;throw Object.assign(new Error('interrupted'),{code:'TEST_INTERRUPTED'});}return {status:'complete',idempotencyKey:args.profileId};}});await f.write('app/package.json','{"name":"app"}');const generated=await ready(f);const edited=structuredClone(generated.proposal);const expected=structuredClone(edited);
+  f.host.apply(scope,edited);edited.workspaces[0].name='caller mutation';wait.resolve();await f.host.job;assert.equal(f.host.state(scope).status,'failed');assert.deepEqual(applied[0].proposal,expected);
+  f.host.apply(scope,f.host.state(scope).proposal);await f.host.job;assert.equal(f.host.state(scope).status,'applied');assert.equal(applied[0].profileId,applied[1].profileId);assert.deepEqual(applied[0].proposal,applied[1].proposal);
+});
+test('binding verifies scanned checkout identity and cannot bind replacement or outside roots',async t=>{
+  const f=await fixture(t);await f.write('app/package.json','{"name":"app"}');const state=await ready(f);const project=state.inventory.projects[0];const bound=[];const workspace={bindRoot:async(args,selected)=>{bound.push({args,selected});return {ok:true};}};
+  await f.host.bindDiscoveredRoot({workspace,spaceId:'business',scopeRevision:1,projectId:'created_project',scanProject:project,operationId:'bind_1'});assert.equal(bound[0].selected,project.canonicalPath);
+  await fs.rename(project.canonicalPath,path.join(f.root,'saved'));await fs.mkdir(project.canonicalPath);await assert.rejects(f.host.bindDiscoveredRoot({workspace,scanProject:project}),e=>e.code==='DISCOVERY_PROJECT_CHANGED');assert.equal(bound.length,1);
+  await assert.rejects(f.host.bindDiscoveredRoot({workspace,scanProject:{...project,canonicalPath:f.base}}),e=>e.code==='DISCOVERY_ROOT_SCOPE');
+});
+test('multi-batch merge maps new bot, existing bot, skill and continuity references consistently',()=>{
+  const plan=(n)=>({schemaVersion:SCHEMA_VERSION,workspaces:[{id:'w'+n,name:'共同空间',projectIds:['p'+n],botIds:['draft'+n,'existing'],evidenceRefs:['e'+n],reason:'group'}],bots:[{id:'draft'+n,name:'工程师',role:'engineer',action:'create',projectIds:['p'+n],skillIds:['skill'],evidenceRefs:['e'+n],reason:'engineer'},{id:'existing',name:'existing',role:'review',action:'reuse',existingBotId:'existing',projectIds:['p'+n],skillIds:[],evidenceRefs:['e'+n],reason:'reuse'}],skills:[{id:'skill',projectIds:['p'+n],botIds:['draft'+n,'existing'],evidenceRefs:['e'+n],reason:'skill'}],continuity:[{id:'c'+n,projectId:'p'+n,sourceId:'source'+n,mode:'reference',botId:'draft'+n,evidenceRefs:['e'+n],reason:'source'}]});
+  const merged=mergeRecommendations([plan(1),plan(2)]);assert.equal(merged.workspaces.length,1);assert.equal(merged.bots.length,2);const draft=merged.bots.find(b=>b.action==='create');assert.deepEqual(merged.workspaces[0].botIds,[draft.id,'existing']);assert.deepEqual(draft.projectIds,['p1','p2']);assert.deepEqual(merged.skills[0].botIds,[draft.id,'existing']);assert.ok(merged.continuity.every(c=>c.botId===draft.id));
+  assert.equal(validateRecommendations(merged,{inventory:{projects:[{id:'p1'},{id:'p2'}],skills:[{id:'skill'}],memorySources:[{id:'source1'},{id:'source2'}],evidence:[{id:'e1'},{id:'e2'}]},existingBots:[{id:'existing'}]}).valid,true);
+});
+test('failed rescan invalidates previous inventory and proposal so it cannot initialize stale projects',async t=>{
+  const f=await fixture(t);await f.write('package.json','{"name":"app"}');await ready(f);f.host.scanner=async()=>{throw new Error('disk unavailable');};f.host.scan(scope);await f.host.job;
+  const state=f.host.state(scope);assert.equal(state.status,'failed');assert.equal(state.inventory,null);assert.equal(state.proposal,null);assert.throws(()=>f.host.apply(scope,{}),e=>e.code==='DISCOVERY_NO_PROPOSAL');
+});
+test('cancelled model response cannot publish a usable proposal or trigger correction retries',async t=>{
+  const arrived=deferred(),response=deferred();let calls=0;const f=await fixture(t,{analyze:async request=>{calls++;arrived.resolve(request);return response.promise;}});await f.write('package.json','{"name":"app"}');await f.host.chooseRoots(scope,[f.root]);f.host.scan(scope);await f.host.job;f.host.analyze(scope);const request=await arrived.promise;f.host.cancel(scope);response.resolve(JSON.stringify(planFor(request.messages[1].content)));await f.host.job;
+  const state=f.host.state(scope);assert.equal(state.status,'cancelled');assert.equal(state.proposal,null);assert.equal(state.profileId,null);assert.equal(calls,1);assert.throws(()=>f.host.apply(scope,{}),e=>e.code==='DISCOVERY_NO_PROPOSAL');
+});
+test('selected apply proposal is persisted before any external apply step begins',async t=>{
+  let f;f=await fixture(t,{apply:async args=>{const saved=JSON.parse(await fs.readFile(path.join(f.dir,'discovery.json'),'utf8'));assert.equal(saved.status,'applying');assert.deepEqual(saved.proposal,args.proposal);return {status:'complete'};}});await f.write('package.json','{"name":"app"}');const state=await ready(f);const revised=structuredClone(state.proposal);revised.workspaces[0].name='用户修订名称';f.host.apply(scope,revised);await f.host.job;assert.equal(f.host.state(scope).status,'applied');
+});
+test('cancelled apply retains completed receipts and stable retry identity',async t=>{
+  const arrived=deferred(),release=deferred(),receipts=new Map();let attempts=0;const f=await fixture(t,{apply:async args=>{attempts++;if(attempts===1){receipts.set(args.profileId,{status:'complete',receipt:'created-once'});arrived.resolve(args);await release.promise;}return receipts.get(args.profileId);}});await f.write('package.json','{"name":"app"}');const state=await ready(f);f.host.apply(scope,state.proposal);const first=await arrived.promise;f.host.cancel(scope);release.resolve();await f.host.job;
+  assert.equal(f.host.state(scope).status,'cancelled');assert.equal(f.host.state(scope).application.receipt,'created-once');const restarted=new LocalDiscoveryHost(f.deps);restarted.apply(scope,restarted.state(scope).proposal);await restarted.job;assert.equal(restarted.state(scope).status,'applied');assert.equal(restarted.state(scope).profileId,first.profileId);assert.equal(receipts.size,1);
+});
+test('partial scan retains explicit incomplete coverage when generation succeeds',async t=>{
+  const f=await fixture(t,{scanner:args=>scanLocalDiscovery({...args,limits:{maxDepth:0}})});await f.write('package.json','{"name":"visible"}');await f.write('deeper/hidden/package.json','{"name":"unvisited"}');const state=await ready(f);assert.equal(state.inventory.status,'partial');assert.equal(state.inventory.coverage.complete,false);assert.ok(state.inventory.coverage.limitsReached.includes('maxDepth'));assert.equal(state.inventory.projects.length,1);assert.equal(state.proposal.workspaces[0].projectIds.length,1);
+});
+test('real scanner and model batches preserve all projects across a batch boundary',async t=>{
+  const f=await fixture(t);for(let i=0;i<31;i++)await f.write(`project-${String(i).padStart(2,'0')}/package.json`,JSON.stringify({name:`project-${i}`}));const state=await ready(f);assert.equal(f.calls.length,2);assert.equal(state.generation.batches,2);assert.equal(state.inventory.projects.length,31);assert.equal(state.proposal.workspaces.length,1);assert.equal(state.proposal.workspaces[0].projectIds.length,31);assert.equal(state.proposal.bots.length,1);assert.equal(state.proposal.bots[0].projectIds.length,31);
+});
+test('explicit home indexes reach the model without home paths, private memory or configuration bodies',async t=>{
+  const f=await fixture(t);await f.write('package.json','{"name":"app"}');const home=path.join(f.base,'agent-home');await fs.mkdir(path.join(home,'skills','tool'),{recursive:true});await fs.writeFile(path.join(home,'MEMORY.md'),'PRIVATE_MEMORY_BODY');await fs.writeFile(path.join(home,'config.toml'),'token="PRIVATE_HOME_KEY"');await fs.writeFile(path.join(home,'skills/tool/SKILL.md'),'PRIVATE_SKILL_BODY');f.host.agentHomes=[{path:home,runtime:'codex'}];const state=await ready(f);assert.equal(state.inventory.agentSources.length,1);
+  const input=JSON.parse(f.calls[0].messages[1].content);assert.equal(input.globalMetadata.memorySources.length,1);assert.equal(input.globalMetadata.skills.length,1);assert.equal(input.globalMetadata.agentSources.length,1);assert.doesNotMatch(JSON.stringify(input),/PRIVATE_|agent-home|checkoutIdentities|canonicalPath/);
+});
+for (const interruption of ['failure','cancel']) test(`unfinished application ${interruption} freezes proposal across restart and blocks replacement discovery`,async t=>{
+  const {DiscoveryApplication}=require('../src/discovery-application');const {UnifiedWorkspaceService}=require('../src/unified-workspace-service');const {openOrgWorkspaceService}=require('../src/org-workspace-service');const {BotCreationService}=require('../src/bot-creation-service');
+  let state={bots:[{id:'bot_existing',name:'Existing',model:'deepseek-flash',harness:'dsh',agent:null,executionLocation:'local'}]},application,workspace,organization,first=true,host;let createdCalls=0;
+  const f=await fixture(t,{getBots:()=>state.bots,apply:input=>application.apply(input),cleanup:async()=>{await workspace?.close();await organization?.close();}});host=f.host;await f.write('app/package.json','{"name":"Actual application project"}');
+  const creation=new BotCreationService({getState:()=>state,commitState:next=>{state=next;return {ok:true};},executorCatalog:{preflight:async({executorId,model})=>({id:executorId,model,agent:null,harness:'dsh',transport:'api'})}});
+  const openServices=async()=>{
+    organization=await openOrgWorkspaceService({home:path.join(f.base,'org'),getBots:()=>state.bots,getPrimaryBotId:()=> 'bot_existing',runText:async()=>{throw new Error('No model allowed');}});
+    workspace=new UnifiedWorkspaceService({dir:path.join(f.base,'workspace'),getSnapshot:()=>({...organization.state(),bots:state.bots,legacyTasks:[]}),getBot:({botId})=>state.bots.find(bot=>bot.id===botId),getLegacyMessages:()=>[],describeExecution:()=>{throw new Error('No execution allowed');},execute:()=>{throw new Error('No execution allowed');},fileOptions:{watch:false}});await workspace.files.ready();
+    application=new DiscoveryApplication({workspace,organization,dir:path.join(f.base,'application-journals'),authorize:()=>true,getBots:()=>state.bots,createBot:input=>{createdCalls++;return creation.create(input);},bindRoot:async input=>{
+      if(first){first=false;if(interruption==='cancel'){host.cancel(scope);throw Object.assign(new Error('Cancelled after durable project steps'),{code:'DA_ABORTED'});}throw Object.assign(new Error('Unavailable after durable project steps'),{code:'OWNED_BIND_FAILURE'});}
+      return host.bindDiscoveredRoot({...input,workspace});
+    }});
+  };
+  await openServices();const initial=await ready(f);host.apply(scope,initial.proposal);await host.job;
+  assert.equal(host.state(scope).error.code,interruption==='cancel'?'DA_ABORTED':'OWNED_BIND_FAILURE',JSON.stringify(host.state(scope).error));assert.equal(host.state(scope).status,interruption==='cancel'?'cancelled':'failed');assert.equal(host.state(scope).applyStarted,true);assert.notEqual(host.state(scope).application?.status,'complete');assert.equal(state.bots.length,2);assert.equal(organization.state().spaces.length,1);
+  const frozen=host.state(scope);const files=await fs.readdir(path.join(f.base,'application-journals'));const journal=JSON.parse(await fs.readFile(path.join(f.base,'application-journals',files.find(name=>name.endsWith('.json'))),'utf8'));assert.ok(Object.values(journal.steps).filter(step=>step.status==='done').length>=4);
+  await workspace.close();await organization.close();await openServices();host=new LocalDiscoveryHost(f.deps);assert.equal(host.state(scope).applyStarted,true);assert.equal(host.state(scope).profileId,frozen.profileId);assert.deepEqual(host.state(scope).proposal,frozen.proposal);
+  await assert.rejects(host.chooseRoots(scope,[f.root]),error=>error.code==='DISCOVERY_APPLY_PENDING');assert.throws(()=>host.scan(scope),error=>error.code==='DISCOVERY_APPLY_PENDING');assert.throws(()=>host.analyze(scope),error=>error.code==='DISCOVERY_APPLY_PENDING');const changed=structuredClone(frozen.proposal);changed.workspaces[0].name='Different plan';assert.throws(()=>host.apply(scope,changed),error=>error.code==='DA_PLAN_CONFLICT');assert.deepEqual(host.state(scope).proposal,frozen.proposal);
+  host.apply(scope,host.state(scope).proposal);await host.job;assert.equal(host.state(scope).status,'applied');assert.equal(host.state(scope).application.status,'complete');assert.equal(state.bots.length,2);assert.equal(organization.state().spaces.length,1);assert.equal(createdCalls,1);
+  host.scan(scope);await host.job;assert.equal(host.state(scope).status,'scanned');assert.equal(host.state(scope).applyStarted,false);assert.equal(host.state(scope).application,null);
+});

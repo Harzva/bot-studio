@@ -9,7 +9,8 @@ const { validBotId, writeJson } = require('./persistence');
 const { readProfileFile, MAX_PROFILE_BYTES } = require('./meta-profile-host');
 const { normalizeBotSettings } = require('./workspace-bot-instance');
 
-const SCHEMA = 'openbot.bot-class-assets/1';
+const LEGACY_SCHEMA = 'openbot.bot-class-assets/1';
+const SCHEMA = 'openbot.bot-class-assets/2';
 const FILE_NAME = 'bot-class-assets.json';
 const LIMITS = Object.freeze({ classes: 500, versions: 32, knowledge: 32, title: 120,
   text: 8000, releaseBytes: 96 * 1024, bytes: MAX_PROFILE_BYTES });
@@ -65,30 +66,39 @@ function releaseDigest(botId, version, content) {
 }
 function normalizeDocument(input) {
   const raw = object(input, ['schema', 'revision', 'records']);
-  if (raw.schema !== SCHEMA) invalid('不支持这个类共享资产存储版本。');
+  if (![SCHEMA, LEGACY_SCHEMA].includes(raw.schema)) invalid('不支持这个类共享资产存储版本。');
+  const legacy = raw.schema === LEGACY_SCHEMA;
   const documentRevision = revision(raw.revision), seen = new Set();
   let totalRevision = 0;
   const records = array(raw.records, LIMITS.classes, '类共享资产记录').map(value => {
-    const record = object(value, ['botId', 'revision', 'latestVersion', 'releases']), botId = id(record.botId);
+    const record = object(value, legacy ? ['botId', 'revision', 'latestVersion', 'releases'] :
+      ['botId', 'revision', 'latestVersion', 'defaultVersion', 'releases']), botId = id(record.botId);
     if (seen.has(botId)) invalid('Bot 类共享资产身份重复。');
     seen.add(botId);
     const recordRevision = revision(record.revision, 1), latestVersion = revision(record.latestVersion, 1);
     const releases = array(record.releases, LIMITS.versions, '类共享资产版本').map((value, index) => {
-      const item = object(value, ['version', 'digest', 'revoked', 'knowledge', 'skills']);
+      const item = object(value, legacy ? ['version', 'digest', 'revoked', 'knowledge', 'skills'] :
+        ['version', 'digest', 'revoked', 'optional', 'knowledge', 'skills']);
       const version = revision(item.version, 1);
-      if (version !== index + 1 || typeof item.revoked !== 'boolean') invalid('类共享资产版本关系无效。');
+      if (version !== index + 1 || typeof item.revoked !== 'boolean' || (!legacy && typeof item.optional !== 'boolean')) invalid('类共享资产版本关系无效。');
       const content = normalizeContent({ knowledge: item.knowledge, skills: item.skills });
       const digest = releaseDigest(botId, version, content);
       if (typeof item.digest !== 'string' || item.digest !== digest) invalid('类共享资产内容指纹不一致。');
-      return { version, digest, revoked: item.revoked, ...content };
+      return { version, digest, revoked: item.revoked, optional: legacy ? false : item.optional, ...content };
     });
     if (!releases.length || latestVersion !== releases.length ||
         recordRevision !== releases.length + releases.filter(item => item.revoked).length || recordRevision > documentRevision) {
       invalid('类共享资产目录版本关系无效。');
     }
+    // Reading v1 projects its old latest-or-zero selection policy in memory.
+    // No file is rewritten until the next explicit mutation commits v2.
+    const defaultVersion = legacy ? (releases.at(-1).revoked ? 0 : latestVersion) : revision(record.defaultVersion);
+    const lastDefault = releases.findLast(item => !item.optional);
+    if (defaultVersion !== (lastDefault?.version || 0) &&
+        !(defaultVersion === 0 && lastDefault?.revoked)) invalid('类共享资产默认版本关系无效。');
     totalRevision += recordRevision;
     if (!Number.isSafeInteger(totalRevision)) invalid('类共享资产总版本无效。');
-    return { botId, revision: recordRevision, latestVersion, releases };
+    return { botId, revision: recordRevision, latestVersion, defaultVersion, releases };
   });
   if (totalRevision !== documentRevision) invalid('类共享资产存储版本关系无效。');
   return { schema: SCHEMA, revision: documentRevision, records };
@@ -195,9 +205,9 @@ function createBotClassAssetsStore({ home, assertOpen = () => {}, persist = writ
   }
   function find(botId) { return state.records.find(item => item.botId === botId); }
   function catalogProjection(botId, record) {
-    return { botId, revision: record?.revision || 0, latestVersion: record?.latestVersion || 0,
+    return { botId, revision: record?.revision || 0, latestVersion: record?.latestVersion || 0, defaultVersion: record?.defaultVersion || 0,
       releases: (record?.releases || []).map(item => ({ version: item.version, digest: item.digest,
-        revoked: item.revoked, skillCount: item.skills.length, knowledgeCount: item.knowledge.length })) };
+        revoked: item.revoked, optional: item.optional, skillCount: item.skills.length, knowledgeCount: item.knowledge.length })) };
   }
   function catalog(botId) { ready(); id(botId); return catalogProjection(botId, find(botId)); }
   function release(input) {
@@ -208,17 +218,20 @@ function createBotClassAssetsStore({ home, assertOpen = () => {}, persist = writ
     if (item.revoked) fail('CLASS_ASSETS_REVOKED', '这个 Bot 类共享资产版本已撤回，请明确选择可用版本。');
     return { botId, ...clone(item) };
   }
-  function publish(input) {
+  function publishRelease(input, optional) {
     ready(); const raw = object(input, ['botId', 'expectedRevision', 'knowledge', 'skills']);
     const botId = id(raw.botId), expectedRevision = revision(raw.expectedRevision), current = find(botId);
     if (expectedRevision !== (current?.revision || 0)) fail('STALE_REVISION', '类共享资产目录已变化，请重新读取。');
     if (!current && state.records.length >= LIMITS.classes || current && current.releases.length >= LIMITS.versions) invalid('类共享资产数量或版本数量已达上限。');
     const content = normalizeContent({ knowledge: raw.knowledge, skills: raw.skills }), version = (current?.latestVersion || 0) + 1;
-    const item = { version, digest: releaseDigest(botId, version, content), revoked: false, ...content };
-    const record = { botId, revision: (current?.revision || 0) + 1, latestVersion: version, releases: [...(current?.releases || []), item] };
+    const item = { version, digest: releaseDigest(botId, version, content), revoked: false, optional, ...content };
+    const record = { botId, revision: (current?.revision || 0) + 1, latestVersion: version, defaultVersion: optional ? (current?.defaultVersion || 0) : version,
+      releases: [...(current?.releases || []), item] };
     commit(current ? state.records.map(value => value === current ? record : value) : [...state.records, record]);
     return { ...catalogProjection(botId, record), version, release: { botId, ...clone(item) }, committed: true };
   }
+  function publish(input) { return publishRelease(input, false); }
+  function publishOptional(input) { return publishRelease(input, true); }
   function withdraw(input) {
     ready(); const raw = object(input, ['botId', 'expectedRevision', 'version']);
     const botId = id(raw.botId), expectedRevision = revision(raw.expectedRevision), version = revision(raw.version, 1), current = find(botId);
@@ -231,7 +244,7 @@ function createBotClassAssetsStore({ home, assertOpen = () => {}, persist = writ
     commit(state.records.map(value => value === current ? record : value));
     return { ...catalogProjection(botId, record), version, committed: true };
   }
-  return Object.freeze({ catalog, release, publish, withdraw, assertIntact: ready,
+  return Object.freeze({ catalog, release, publish, publishOptional, withdraw, assertIntact: ready,
     get revision() { ready(); return state.revision; },
     close() { closed = true; } });
 }

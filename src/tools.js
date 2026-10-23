@@ -24,6 +24,8 @@ const fleetHygiene = require('./fleet-hygiene');
 const viewer = require('./file-viewer');
 const { accumulateUsage, normalizeUsage } = require('./usage-accounting');
 const { createSettingsTools } = require('./agent-settings-tools');
+const { createRsiTools, RSI_TOOL_NAMES } = require('./rsi-tools');
+const { createAppDemoTools, validateDemoRun, freezeDemoContract, encodeDemoPrepareFeedback, redactDemoApprovalArgs } = require('./app-demo-tools');
 const { publicBrowserData } = require('./browser-url');
 
 const LIMITS = {
@@ -87,7 +89,10 @@ function redact(value, depth) {
  * run 返回任意可 JSON 化的数据；抛错就当成「工具失败」，由循环包成错误结果。
  */
 const TOOLS = [
+  require('./app-observation-tools').createAppObservationTool(),
+  ...createAppDemoTools({ RISK, failure }),
   ...createSettingsTools({ RISK, failure }),
+  ...createRsiTools({ RISK, failure }),
   {
     name: 'app_connections_list',
     title: '查看已授权应用',
@@ -1194,6 +1199,31 @@ function appConnectionFeedback(payload, name, secrets) {
 }
 
 function encodeResult(ok, payload, secrets, details) {
+  if (ok && details?.appDemoFeedback) {
+    try { return encodeDemoPrepareFeedback(payload, details.appDemoFeedback, value => scrubSecrets(redact(value), secrets)); }
+    catch (_) { return JSON.stringify({ ok: false, error: '演示准备结果无法安全投影；未返回可操作候选。' }); }
+  }
+  if (ok && details?.settingsFeedback) {
+    const data = scrubSecrets(redact(payload), secrets);
+    // Secret field *schemas* are public, fixed code. Restore only schemas from
+    // our reviewed directory, never a schema/value supplied by an adapter or
+    // caller. Generic redaction would otherwise erase apiKey's definition and
+    // deeply nested enums before a new Agent can discover the action contract.
+    if (payload?.schema === 'openbot.agent-settings-capabilities/1' && Array.isArray(data.items)) {
+      const { describeRoute } = require('./agent-settings-adapter');
+      data.items.forEach((item, index) => {
+        if (payload.items?.[index]?.argsSchema) item.argsSchema = describeRoute(item.id, TOOLS);
+      });
+    }
+    const encoded = JSON.stringify({ ok: true, data });
+    if (encoded.length <= 16384) return encoded;
+    // Do not slice serialized JSON, lose a committed receipt, or suggest that
+    // an oversized result authorizes repeating a mutation.
+    return JSON.stringify({ ok: true, data: { resultTruncated: true, readbackRequired: true,
+      ...(typeof payload?.committed === 'boolean' ? { committed: payload.committed } : {}),
+      ...(typeof payload?.readbackAction === 'string' ? { readbackAction: payload.readbackAction } : {}),
+      message: '设置结果超过16KiB；请缩小查询或分页回读。不能据此确认全部结果，也不要重复写入。' } });
+  }
   const body = ok ? { ok: true, data: payload === undefined ? null : payload } : { ok: false, error: String(payload || '执行失败') };
   if (!ok && details && details.data && details.data.actionApplied) {
     body.actionApplied = true;
@@ -1216,6 +1246,9 @@ function addUsage(total, next) {
 }
 
 function publicArgs(name, args, secrets) {
+  // The unified adapter transports JSON as text for CLI/ACP schema parity.
+  // Never persist that payload (credentials, files or private configuration).
+  if (name === 'settings_manage') return { actionId: typeof args.actionId === 'string' ? args.actionId.slice(0, 200) : '', json: '[内容未保存]' };
   const safe = name.startsWith('browser_') ? publicBrowserData(args) : args;
   const clean = scrubSecrets(redact(safe), secrets);
   if (name === 'screen_type' && Object.hasOwn(clean, 'text')) clean.text = '[已隐藏输入内容]';
@@ -1271,8 +1304,12 @@ function createToolPolicy(opts) {
   const maxSteps = Math.floor(boundedNumber(o.maxSteps, LIMITS.maxSteps, 1, 32));
   const maxErrors = Math.floor(boundedNumber(o.maxErrors, LIMITS.maxErrors, 1, 10));
   const repeatLimit = Math.floor(boundedNumber(o.repeatLimit, LIMITS.repeatLimit, 2, 100));
-  const maxImages = Math.floor(boundedNumber(o.maxImages, LIMITS.maxImages, 1, LIMITS.maxImages));
+  // Ordinary screen turns retain two images. A host-attached recording can
+  // explicitly retain its six bounded frames instead of silently losing four.
+  const maxImages = Math.floor(boundedNumber(o.maxImages, LIMITS.maxImages, 1, 6));
   const toolTimeoutMs = boundedNumber(o.toolTimeoutMs, LIMITS.toolTimeoutMs, 1, 300000);
+  const recordingTimeoutMs = boundedNumber(o.appRecordingTimeoutMs, toolTimeoutMs, 1, 180000);
+  const demoTimeoutMs = boundedNumber(o.appDemoTimeoutMs, 300000, 1, 600000);
   const modelTimeoutMs = boundedNumber(o.modelTimeoutMs, LIMITS.modelTimeoutMs, 1, 600000);
   const approvalTimeoutMs = boundedNumber(o.approvalTimeoutMs, LIMITS.approvalTimeoutMs, 1, 600000);
   const allowed = Array.isArray(o.allowedTools) ? new Set(o.allowedTools.map(normalizeName)) : null;
@@ -1287,6 +1324,10 @@ function createToolPolicy(opts) {
   const registry = new Map([...boundTools, ...extraTools].map(tool => [tool.name, tool]));
   const available = [...boundTools, ...extraTools].filter((tool) => {
     if (!browserToolEnabled(tool) || (allowed && !allowed.has(tool.name))) return false;
+    if (tool.name === 'app_observe') return typeof deps.appObserve === 'function';
+    if (tool.name === 'app_demo_prepare') return typeof deps.appDemoPrepare === 'function';
+    if (tool.name === 'app_demo_run') return typeof deps.appDemoRun === 'function';
+    if (RSI_TOOL_NAMES.includes(tool.name) && typeof deps.rsiInvoke !== 'function') return false;
     if (tool.name === 'app_connections_list' || tool.name === 'app_connection_call') {
       const method = tool.name === 'app_connections_list' ? 'listForBot' : 'call';
       return typeof o.context?.botId === 'string' && !!o.context.botId && typeof o.context?.appConnections?.[method] === 'function';
@@ -1367,6 +1408,12 @@ function createToolPolicy(opts) {
       const browserInput = BROWSER_INPUT_TYPES.has(name);
       const screenInput = /^screen_(click|type|key|scroll)$/.test(name) || name === 'desktop_launch' || browserInput;
       rememberSecrets(args, secrets);
+      if (name === 'settings_manage' && typeof args.json === 'string' && args.json.length <= 65536) {
+        try { JSON.parse(args.json, (key, value) => {
+          if (/api.?key|secret|password|authorization|credential|token/i.test(key) && typeof value === 'string' && value) secrets.add(value);
+          return value;
+        }); } catch (_) {}
+      }
       if (name === 'screen_type' && typeof args.text === 'string') secrets.add(args.text);
       if (['browser_fill', 'browser_select'].includes(name) && typeof args.value === 'string' && args.value) secrets.add(args.value);
       if (name === 'browser_dialog' && typeof args.promptText === 'string' && args.promptText) secrets.add(args.promptText);
@@ -1402,24 +1449,36 @@ function createToolPolicy(opts) {
           outcome = { ok: false, error: '该操作本轮已被拒绝，不能再次请求或执行，请改用其它方式。', code: 'ALREADY_DENIED' };
           emit({ type: 'denied', id: callId, name, reason: outcome.error });
         } else {
-          let decision = { ok: true }, supervisionContract;
+          let decision = { ok: true }, supervisionContract, demoContract, demoPreviewError;
           if (name === 'supervision_start' && typeof deps.supervisionPreview === 'function') {
             try { supervisionContract = await deps.supervisionPreview(args); }
             catch (error) { decision = { ok: false, reason: error.message }; }
           }
+          if (name === 'app_demo_run') {
+            try {
+              validateDemoRun(args);
+              if (typeof deps.appDemoPreview !== 'function') throw failure('缺少宿主演示审批预览，未执行', 'APP_DEMO_PREVIEW_REQUIRED');
+              const previewArgs = Object.freeze({ ...args });
+              demoContract = freezeDemoContract(await bounded(signal => deps.appDemoPreview(previewArgs, { ...(o.context || {}), callId, toolName: name, signal }), o.signal, toolTimeoutMs, '准备演示审批合同', o.trackDependency), args);
+            } catch (error) {
+              if (error.code === 'ABORTED') throw error;
+              demoPreviewError = error;
+              decision = { ok: false, reason: error.message };
+            }
+          }
           if (decision.ok && tool.risk !== RISK.safe && tool.delegatedSettings !== true) {
-            decision = await requestApproval(o.approve, { id: callId, name, title: tool.title, args: supervisionContract ? { ...args, hostVerification: supervisionContract } : args, risk: tool.risk, desc: tool.desc + (supervisionContract ? '\n宿主验收合同（每轮及完成前重复）：\n' + JSON.stringify(supervisionContract, null, 2) : ''), summary }, o.signal, approvalTimeoutMs, o.trackDependency);
+            decision = await requestApproval(o.approve, { id: callId, name, title: tool.title, args: demoContract ? { ...args, hostVerification: demoContract } : supervisionContract ? { ...args, hostVerification: supervisionContract } : args, risk: tool.risk, desc: tool.desc + (supervisionContract ? '\n宿主验收合同（每轮及完成前重复）：\n' + JSON.stringify(supervisionContract, null, 2) : '') + (demoContract ? '\n本次固定演示合同（完整内容；执行前及每步重验）：\n' + JSON.stringify(demoContract, null, 2) : ''), summary }, o.signal, approvalTimeoutMs, o.trackDependency);
             approvalId = decision.approvalId;
             emit({ type: 'approval', id: callId, name, ok: decision.ok, reason: decision.reason || '', risk: tool.risk, ...(approvalId ? { approvalId } : {}) });
           }
           if (!decision.ok) {
             denied.add(sig);
             emit({ type: 'denied', id: callId, name, reason: decision.reason });
-            outcome = { ok: false, error: '用户没有同意这次操作（' + decision.reason + '），不要重试同一件事，换别的方式或直接问用户。', code: 'DENIED' };
+            outcome = { ok: false, error: demoPreviewError ? '演示审批合同不可用，未执行：' + decision.reason : '用户没有同意这次操作（' + decision.reason + '），不要重试同一件事，换别的方式或直接问用户。', code: demoPreviewError?.code || 'DENIED' };
           } else {
             if (screenInput) screenInputs.add(args.botId);
-            const context = { ...(o.context || {}), callId, toolName: name, ...(approvalId ? { approvalId } : {}), ...(supervisionContract ? { supervisionContract } : {}), ...(o.actionAuthority ? { actionAuthority: o.actionAuthority } : {}), trackDependency: o.trackDependency };
-            try { outcome = await execute(tool, args, deps, o.signal, toolTimeoutMs, context); }
+            const context = { ...(o.context || {}), callId, toolName: name, ...(approvalId ? { approvalId } : {}), ...(supervisionContract ? { supervisionContract } : {}), ...(demoContract ? { demoContract, approvalId } : {}), ...(o.actionAuthority ? { actionAuthority: o.actionAuthority } : {}), trackDependency: o.trackDependency };
+            try { outcome = await execute(tool, args, deps, o.signal, tool.name === 'app_demo_run' ? demoTimeoutMs : tool.name === 'app_observe' && ['record','record-room'].includes(args.action) ? recordingTimeoutMs : toolTimeoutMs, context); }
             catch (error) {
               if (error.actionApplied) {
                 calls.push({ id: callId, name, ok: false, code: error.code || 'ABORTED', args: publicArgs(name, args, secrets), summary: scrubSecrets(summary, secrets), actionApplied: true });
@@ -1430,7 +1489,7 @@ function createToolPolicy(opts) {
           }
         }
       }
-      if (outcome.ok && (name.startsWith('screen_') || name.startsWith('desktop_'))) {
+      if (outcome.ok && (name === 'app_observe' || name.startsWith('screen_') || name.startsWith('desktop_'))) {
         try {
           const image = observation(outcome.data);
           if (image) {
@@ -1550,7 +1609,9 @@ async function execute(tool, args, deps, signal, timeoutMs, context) {
         data: data.actionApplied ? { ...data, requiresObservation: true } : data };
     }
     return queriedTask ? { ok: true, data: projectTaskQueryResult(data), taskQuery: true }
-      : { ok: true, data, ...(['app_connections_list', 'app_connection_call'].includes(tool.name) ? { appConnectionFeedback: tool.name } : {}) };
+      : { ok: true, data, ...(tool.name === 'settings_manage' ? { settingsFeedback: true } : {}),
+        ...(tool.name === 'app_demo_prepare' ? { appDemoFeedback: args.action } : {}),
+        ...(['app_connections_list', 'app_connection_call'].includes(tool.name) ? { appConnectionFeedback: tool.name } : {}) };
   } catch (error) {
     if (actionState.actionApplied) error.actionApplied = true;
     if (error.code === 'ABORTED') throw error;
@@ -1561,7 +1622,7 @@ async function execute(tool, args, deps, signal, timeoutMs, context) {
 
 module.exports = {
   LIMITS, RISK, RISK_TEXT, TOOLS, getTool, toolSchemas, needsApproval, summarizeCall,
-  runToolLoop, normalizeReply, parseArgs, missingRequired, invalidArgs, encodeResult, redact,
+  runToolLoop, normalizeReply, parseArgs, missingRequired, invalidArgs, encodeResult, redact, redactDemoApprovalArgs,
   // Internal driver seam: shared policy prevents alternate runtimes bypassing
   // approvals, audit events, deadlines, redaction or screen observation rules.
   createToolPolicy, bounded, checkAbort, failure, compactBrowserSnapshot

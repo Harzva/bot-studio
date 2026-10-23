@@ -1,0 +1,45 @@
+{
+  "schema": "openbot.game/1",
+  "gameId": "doudizhu",
+  "name": "斗地主",
+  "nameEn": "Doudizhu",
+  "icon": "assets/game/icons/doudizhu.svg",
+  "rulesVersion": "doudizhu/1",
+  "rulesDoc": "src/game-plugin/README.md",
+  "seats": {
+    "min": 3,
+    "max": 3
+  },
+  "teams": "two-sides",
+  "observation": {
+    "mode": "private",
+    "playerPerspective": true,
+    "hidden": [
+      "otherHands",
+      "bottomCards",
+      "seed"
+    ],
+    "public": [
+      "handCount",
+      "plays",
+      "bids",
+      "multiplier"
+    ]
+  },
+  "registration": {
+    "autoSeats": 3
+  },
+  "engine": "builtin",
+  "entry": {
+    "view": "doudizhu-table",
+    "ui": "renderer/openbot-game-space.js#renderDoudizhuTable"
+  },
+  "assets": "assets/game/poker",
+  "benchmark": {
+    "scoreKind": "units",
+    "zeroSum": true,
+    "scoring": "landlord +/-2x, farmers -/+1x"
+  },
+  "summary": "无人叫分时自动确定庄家；牌型、炸弹/春天翻倍与地主农民结算固定。",
+  "summaryEn": "If everyone passes, the dealer is assigned automatically; patterns, bomb/spring doubling and landlord scoring are pinned."
+}

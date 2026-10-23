@@ -17,6 +17,7 @@ const { normalize: normalizeBoardCanvas } = require('./board-layout');
 const botScope = require('./bot-scope');
 const { normalizeSidebarPreferences } = require('./sidebar-preferences');
 
+const { pruneMarketInstalled } = require('./market-installed');
 const VERSION = 3;
 
 function safeName(name) {
@@ -35,6 +36,7 @@ class Store {
     const result = readJson(this.file, null, (d) => d && Array.isArray(d.bots));
     this.lastError = result.warning;
     if(result.value) result.value.bots=result.value.bots.map(b=>({...b,supervisionEnabled:b.supervisionEnabled===true}));
+    if (result.value) result.value.marketInstalled = pruneMarketInstalled(result.value.marketInstalled, result.value.bots);
     return result.value ? { ...normalizeSidebarPreferences(), ...result.value } : result.value;
   }
 
@@ -42,14 +44,17 @@ class Store {
     if (!state || !Array.isArray(state.bots)) {
       return { ok: false, message: '数据结构不对' };
     }
+    let payload;
+    let writeAttempted = false;
     try {
       fs.mkdirSync(this.dir, { recursive: true });
-      const payload = {
+      payload = {
         version: VERSION,
         savedAt: Date.now(),
         agentWorkspaceRevision: Number.isSafeInteger(state.agentWorkspaceRevision) && state.agentWorkspaceRevision >= 0 ? state.agentWorkspaceRevision : 0,
         ownerSettingsRevision: Number.isSafeInteger(state.ownerSettingsRevision) && state.ownerSettingsRevision >= 0 ? state.ownerSettingsRevision : 0,
         settingsPreferencesRevision: Number.isSafeInteger(state.settingsPreferencesRevision) && state.settingsPreferencesRevision >= 0 ? state.settingsPreferencesRevision : 0,
+        marketInstalled: pruneMarketInstalled(state.marketInstalled, state.bots),
         bots: state.bots.map(bot => bot ? { ...bot, ...(Object.hasOwn(bot,'tags') ? {tags:botScope.normalizeTags(bot.tags)} : {}), ...(Object.hasOwn(bot,'roleLabelOverrides') ? {roleLabelOverrides:normalizeRoleLabels(bot.roleLabelOverrides)} : {}) } : bot),
         activeId: state.activeId || null,
         primaryBotId: state.bots.some(b => b.id === state.primaryBotId) ? state.primaryBotId : (state.bots[0] && state.bots[0].id) || null,
@@ -74,9 +79,17 @@ class Store {
       };
       if (state.bots.some((b) => !b || !validBotId(b.id))) throw new Error('机器人 ID 无效');
       if (new Set(state.bots.map((b) => b.id)).size !== state.bots.length) throw new Error('机器人 ID 重复');
+      writeAttempted = true;
       writeJson(this.file, payload);
       return { ok: true, path: this.file };
     } catch (e) {
+      // Only an exact readback of this attempted payload proves commit.
+      if (writeAttempted && payload) {
+        try {
+          if (JSON.stringify(JSON.parse(fs.readFileSync(this.file, 'utf8'))) === JSON.stringify(payload))
+            return { ok: true, path: this.file, warning: '数据已保存；后续文件检查未完成，请核对数据目录。' };
+        } catch (_) {}
+      }
       return { ok: false, ...(e.code ? { code: e.code } : {}), message: e.message };
     }
   }

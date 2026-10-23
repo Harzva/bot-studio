@@ -30,6 +30,16 @@ function capabilityMatrix({ adapterId, transport, spec, result }) {
   const state = result?.adapterState, negotiated = state?.capabilities;
   const created = Boolean(result?.sessionId || typeof result?.text === 'string' && result.text.trim());
   const observed = (supported, evidence) => ({ supported, evidence });
+  if (transport === 'appserver') return {
+    adapterId, transport,
+    create: { declared: Boolean(spec?.appserver), observed: observed(created ? true : null, created ? 'codex-thread-response' : 'not-confirmed') },
+    list: { declared: true, observed: observed(null, 'requires-live-query'), available: false },
+    inspect: { declared: true, observed: observed(true, 'local-provenance'), available: true },
+    resume: { declared: true, observed: observed(result?.resumed === true ? true : null, result?.resumed ? 'codex-thread-resume-response' : 'not-yet-resumed'), available: Boolean(result?.sessionId) },
+    cancel: { declared: true, observed: observed(null, 'requires-cancel-test'), available: true },
+    modelReport: { declared: null, observed: observed(Boolean(result?.reportedModel), 'actual-model-unavailable; thread-configuration-recorded-separately') },
+    contextReport: { declared: null, observed: observed(false, 'native-history-owned-by-codex; current-submission-manifest-only') }
+  };
   return {
     adapterId, transport,
     create: { declared: Boolean(transport === 'acp' ? spec?.acp : spec?.cli), observed: observed(created ? true : null, created ? 'native-session-or-completed-output' : 'not-confirmed') },

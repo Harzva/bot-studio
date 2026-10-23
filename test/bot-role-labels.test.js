@@ -7,7 +7,7 @@ const {snapshotBotSettings,normalizeBotSettings,openWorkspaceBotInstances}=requi
 function home(t){const dir=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'bot-labels-'));fs.chmodSync(dir,0o700);t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;}
 test('cosmetic labels resolve language-specific overrides, global and built-ins, including browser parity',()=>{
  const state={botRoleLabels:{primary:{en:'Coordinator'},member:{zh:'同伴'}}},bot={roleLabelOverrides:{primary:{zh:'主脑'}}};
- assert.equal(resolveRoleLabel(state,bot,'primary','zh'),'主脑');assert.equal(resolveRoleLabel(state,bot,'primary','en'),'Coordinator');assert.equal(resolveRoleLabel(state,bot,'leader','en'),'Group lead');assert.equal(resolveRoleLabel({},null,'primary','en'),'Memory BOT');
+ assert.equal(resolveRoleLabel(state,bot,'primary','zh'),'主脑');assert.equal(resolveRoleLabel(state,bot,'primary','en'),'Coordinator');assert.equal(resolveRoleLabel(state,bot,'leader','en'),'Group lead');assert.equal(resolveRoleLabel({},null,'primary','en'),'Primary BOT');
  const context=vm.createContext({});vm.runInContext(fs.readFileSync(require.resolve('../src/bot-role-labels'),'utf8'),context);assert.equal(vm.runInContext("OpenBotRoleLabels.resolveRoleLabel({botRoleLabels:{member:{en:'Peer'}}},{},'member','en')",context),'Peer');
 });
 test('strict data validation rejects unknown keys/accessors/control text and permits clearing inheritance',()=>{

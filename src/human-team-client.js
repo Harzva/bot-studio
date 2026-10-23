@@ -1,0 +1,91 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const ACTIONS = new Set(['state','messages','createTeam','createDepartment','createInvite','previewInvite','acceptInvite','revokeInvite','removeMember','setDepartmentMembers','transferAdmin','acceptTransfer','cancelTransfer','sendMessage','setTakeover','requestAI','registerDevice','claimAI','completeAI']);
+const failure = code => Object.assign(new Error(code),{code});
+function origin(value) {
+  if(typeof value !== 'string' || !value) throw failure('HT_CLIENT_INVALID_URL');
+  let url;try{url=new URL(value);}catch{throw failure('HT_CLIENT_INVALID_URL');}
+  if(url.username||url.password||url.pathname!=='/'||url.search||url.hash||!['https:','http:'].includes(url.protocol))throw failure('HT_CLIENT_INVALID_URL');
+  if(url.protocol==='http:'&&!['127.0.0.1','[::1]'].includes(url.hostname))throw failure('HT_CLIENT_HTTPS_REQUIRED');
+  // WHATWG canonicalization must not turn an alternate numeric spelling into loopback.
+  if(url.protocol==='http:'&&!/^http:\/\/(?:127\.0\.0\.1|\[::1\])(?::\d+)?\/?$/i.test(value))throw failure('HT_CLIENT_HTTPS_REQUIRED');
+  return url.origin;
+}
+class HumanTeamClient {
+  #dir;#file;#encrypt;#decrypt;#persistSession;#fetch;#settings;#token=null;#generation=0;#queue=Promise.resolve();#controllers=new Set();#closed=false;
+  constructor({dir,encrypt,decrypt,persistSession=true,fetch=globalThis.fetch}) {
+    if(!path.isAbsolute(dir||'')||(persistSession&&(typeof encrypt!=='function'||typeof decrypt!=='function'))||typeof persistSession!=='boolean'||typeof fetch!=='function')throw failure('HT_CLIENT_INVALID_OPTIONS');
+    this.#persistSession=persistSession;
+    this.#dir=dir;this.#file=path.join(dir,'settings.json');this.#encrypt=encrypt;this.#decrypt=decrypt;this.#fetch=fetch;
+    fs.mkdirSync(dir,{recursive:true,mode:0o700});
+    const folder=fs.lstatSync(dir);if(!folder.isDirectory()||folder.isSymbolicLink()||(typeof process.getuid==='function'&&folder.uid!==process.getuid())||(folder.mode&0o077))throw failure('HT_CLIENT_UNSAFE_STORE');
+    this.#settings={schema:'openbot.human-team-client/1',identityURL:null,nodeURL:null};
+    try{
+      const fd=fs.openSync(this.#file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
+      let value;
+      try{const st=fs.fstatSync(fd);if(!st.isFile()||st.nlink!==1||(typeof process.getuid==='function'&&st.uid!==process.getuid())||(st.mode&0o077)||st.size>65536)throw failure('HT_CLIENT_UNSAFE_STORE');value=JSON.parse(fs.readFileSync(fd,'utf8'));}finally{fs.closeSync(fd);}
+      if(value.schema!=='openbot.human-team-client/1'||!value.identityURL||!value.nodeURL||Object.keys(value).some(k=>!['schema','identityURL','nodeURL','credential'].includes(k)))throw failure('HT_CLIENT_UNSAFE_STORE');
+      this.#settings={schema:value.schema,identityURL:origin(value.identityURL),nodeURL:origin(value.nodeURL)};
+      if(value.credential!==undefined&&persistSession){
+        if(typeof value.credential!=='string'||!value.credential||value.credential.length>32768||!/^[A-Za-z0-9+/]+={0,2}$/.test(value.credential))throw failure('HT_CLIENT_UNSAFE_STORE');
+        const token=decrypt(Buffer.from(value.credential,'base64'));
+        if(typeof token!=='string'||!token.includes('.')||!/^[^\s]{1,8192}$/.test(token))throw failure('HT_CLIENT_UNSAFE_STORE');
+        this.#token=token;this.#settings.credential=value.credential;
+      }
+    }catch(cause){if(cause.code!=='ENOENT')throw failure('HT_CLIENT_UNSAFE_STORE');}
+  }
+  #assertOpen(){if(this.#closed)throw failure('HT_CLIENT_CLOSED');}
+  #snapshot(){this.#assertOpen();if(!this.#settings.identityURL||!this.#settings.nodeURL)throw failure('HT_CLIENT_NOT_CONFIGURED');return {identityURL:this.#settings.identityURL,nodeURL:this.#settings.nodeURL,token:this.#token,generation:this.#generation};}
+  #persist(settings,token){
+    this.#assertOpen();const temp=this.#file+'.'+crypto.randomBytes(8).toString('hex')+'.tmp';let fd;
+    try{fd=fs.openSync(temp,fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL,0o600);fs.writeFileSync(fd,JSON.stringify(settings));fs.fsyncSync(fd);fs.closeSync(fd);fd=undefined;fs.renameSync(temp,this.#file);}
+    catch{if(fd!==undefined)fs.closeSync(fd);try{fs.unlinkSync(temp);}catch{}throw failure('HT_CLIENT_SAVE_FAILED');}
+    this.#settings=settings;this.#token=token;this.#generation++;
+  }
+  #serial(fn){const result=this.#queue.then(()=>{this.#assertOpen();return fn();});this.#queue=result.catch(()=>{});return result;}
+  #invalidate(snapshot){if(!this.#closed&&snapshot.generation===this.#generation&&snapshot.token===this.#token&&this.#token){const {credential,...settings}=this.#settings;this.#persist(settings,null);}}
+  async #http(url,{body,token}={}) {
+    this.#assertOpen();const controller=new AbortController();this.#controllers.add(controller);const timer=setTimeout(()=>controller.abort(),15000);
+    try{
+      const response=await this.#fetch(url,{method:body===undefined?'GET':'POST',redirect:'error',signal:controller.signal,headers:{...(body===undefined?{}:{'content-type':'application/json',...(new URL(url).pathname.startsWith('/api/auth/')?{origin:new URL(url).origin}:{})}),...(token?{authorization:`Bearer ${token}`}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+      if(Number(response.headers.get('content-length'))>2*1024*1024)throw failure('HT_CLIENT_RESPONSE_TOO_LARGE');
+      let size=0,chunks=[];
+      if(response.body)for await(const chunk of response.body){size+=chunk.length;if(size>2*1024*1024)throw failure('HT_CLIENT_RESPONSE_TOO_LARGE');chunks.push(chunk);}
+      let data;try{data=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw failure('HT_CLIENT_INVALID_RESPONSE');}
+      if(!response.ok){const code=typeof data?.code==='string'&&/^HT_[A-Z_]{1,64}$/.test(data.code)?data.code:response.status===401?'HT_CLIENT_AUTH_REQUIRED':'HT_CLIENT_REQUEST_FAILED';throw Object.assign(failure(code),{status:response.status});}
+      return {data,headers:response.headers};
+    }catch(cause){if(cause?.code?.startsWith('HT_CLIENT_')||(Number.isInteger(cause?.status)&&/^HT_[A-Z_]{1,64}$/.test(cause?.code)))throw cause;throw failure(this.#closed?'HT_CLIENT_CLOSED':'HT_CLIENT_NETWORK');}
+    finally{clearTimeout(timer);this.#controllers.delete(controller);}
+  }
+  async #session(snapshot,token=snapshot.token){
+    if(!token)return null;
+    let data;try{({data}=await this.#http(snapshot.identityURL+'/api/auth/get-session',{token}));}
+    catch(cause){if(cause.status===401)return null;throw cause;}
+    if(data===null)return null;
+    if(data?.user?.emailVerified!==true||!['id','email'].every(k=>typeof data.user[k]==='string'&&data.user[k])||typeof data.session?.id!=='string'||!data.session.id||!Number.isFinite(Date.parse(data.session.expiresAt))||Date.parse(data.session.expiresAt)<=Date.now())return null;
+    return {issuer:snapshot.identityURL,id:data.user.id,email:data.user.email,name:data.user.name||data.user.email,sessionId:data.session.id,emailVerified:true};
+  }
+  configure({identityURL,nodeURL}) {return this.#serial(()=>{if(this.#token)throw failure('HT_CLIENT_SIGN_OUT_REQUIRED');const settings={schema:'openbot.human-team-client/1',identityURL:origin(identityURL),nodeURL:origin(nodeURL)};this.#persist(settings,null);return {ok:true,configured:true,identityURL:settings.identityURL,nodeURL:settings.nodeURL,signedIn:false};});}
+  sendCode({email}) {return this.#serial(async()=>{const s=this.#snapshot();if(typeof email!=='string'||email.length>254)throw failure('HT_CLIENT_INVALID_INPUT');await this.#http(s.identityURL+'/api/auth/email-otp/send-verification-otp',{body:{email,type:'sign-in'}});return {ok:true};});}
+  signIn({email,otp,name}) {return this.#serial(async()=>{
+    const s=this.#snapshot();if(typeof email!=='string'||email.length>254||typeof otp!=='string'||otp.length>12||(name!==undefined&&(typeof name!=='string'||name.length>120)))throw failure('HT_CLIENT_INVALID_INPUT');
+    const response=await this.#http(s.identityURL+'/api/auth/sign-in/email-otp',{body:{email,otp,...(name===undefined?{}:{name})}});
+    const token=response.headers.get('set-auth-token');if(!token?.includes('.')||!/^[^\s]{1,8192}$/.test(token))throw failure('HT_CLIENT_INVALID_RESPONSE');
+    const principal=await this.#session(s,token);if(!principal)throw failure('HT_CLIENT_AUTH_REQUIRED');
+    if(this.#persistSession){
+      let encrypted;try{encrypted=this.#encrypt(token);if(!Buffer.isBuffer(encrypted)||!encrypted.length||encrypted.length>24576)throw Error();}catch{throw failure('HT_CLIENT_ENCRYPTION_FAILED');}
+      this.#persist({...this.#settings,credential:encrypted.toString('base64')},token);
+    }else{const {credential,...settings}=this.#settings;this.#persist(settings,token);}
+    return {ok:true,configured:true,identityURL:s.identityURL,nodeURL:s.nodeURL,signedIn:true,user:{id:principal.id,name:principal.name,email:principal.email}};
+  });}
+  async status(){this.#assertOpen();if(!this.#settings.identityURL)return {ok:true,configured:false,signedIn:false};const s=this.#snapshot(),principal=await this.#session(s);if(s.generation!==this.#generation)return this.status();if(!principal)this.#invalidate(s);return {ok:true,configured:true,identityURL:s.identityURL,nodeURL:s.nodeURL,signedIn:Boolean(principal),...(principal?{user:{id:principal.id,name:principal.name,email:principal.email}}:{})};}
+  async principal(){const s=this.#snapshot(),principal=await this.#session(s);if(s.generation!==this.#generation)throw failure('HT_CLIENT_SESSION_CHANGED');if(!principal){this.#invalidate(s);throw failure('HT_CLIENT_AUTH_REQUIRED');}return principal;}
+  // Trusted main-process integration only. Never register this method as renderer IPC.
+  authorization(){const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');return 'Bearer '+s.token;}
+  async request(action,input={}){if(!ACTIONS.has(action))throw failure('HT_CLIENT_INVALID_ACTION');const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');try{const data=(await this.#http(s.nodeURL+'/api/human-team/'+action,{body:input,token:s.token})).data;if(s.generation!==this.#generation)throw failure('HT_CLIENT_SESSION_CHANGED');return data;}catch(cause){if(cause.status===401)this.#invalidate(s);throw cause;}}
+  signOut(){return this.#serial(async()=>{const s=this.#snapshot();if(s.token)await this.#http(s.identityURL+'/api/auth/sign-out',{body:{},token:s.token});const {credential,...settings}=this.#settings;this.#persist(settings,null);return {ok:true,configured:true,identityURL:s.identityURL,nodeURL:s.nodeURL,signedIn:false};});}
+  close(){this.#closed=true;for(const controller of this.#controllers)controller.abort();this.#controllers.clear();this.#token=null;}
+}
+module.exports={HumanTeamClient};

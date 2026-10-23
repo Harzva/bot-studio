@@ -156,7 +156,8 @@ function viewFixture() {
   messages.root = true; input.placeholder = '发一句话';
   const current = { id:'new', botId:'worker', text:'', queuedCorrection:true }, other = { id:'other', botId:'other', text:'' };
   const pending = { worker:current, other };
-  const context = { tr, nativeBrowserBotId:null, state:{activeId:'worker',showProgress:true}, correctionDrafts:{}, document:{createElement: tag => new Element(tag)},
+  // Capture UI synchronization is outside this steering/status DOM fixture.
+  const context = { syncAppObservationUi() {}, tr, nativeBrowserBotId:null, state:{activeId:'worker',showProgress:true}, correctionDrafts:{}, document:{createElement: tag => new Element(tag)},
     $: selector => ({'#messages':messages,'#chat-input':input,'#btn-send':button,'#native-browser-toggle':browserButton,'#native-browser-once':browserChoice})[selector],
     activeBot: () => ({id:context.state.activeId,toolsEnabled:true}), activePending: () => pending[context.state.activeId], pendingFor: id => pending[id] || null,
     refreshBoard() {}, scrollChat() {}, appendMsg: (role,text) => { const node = new Element('div'); node.className = 'msg '+role; node.textContent = text; messages.appendChild(node); return node; }

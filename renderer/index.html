@@ -3,18 +3,23 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self' openbot-recording:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'">
 <title>OpenBot</title>
 <script src="openbot-i18n.js"></script>
 <link rel="stylesheet" href="openbot-agent-workspace.css">
 <link rel="stylesheet" href="openbot-org-workspaces.css">
 <link rel="stylesheet" href="openbot-team-mode.css">
+<link rel="stylesheet" href="openbot-game-space.css">
+<link rel="stylesheet" href="openbot-game-benchmark.css">
+<link rel="stylesheet" href="openbot-human-team.css">
+<link rel="stylesheet" href="openbot-company-data.css">
 <link rel="stylesheet" href="openbot-meetings.css">
 <link rel="stylesheet" href="openbot-market.css">
 <link rel="stylesheet" href="openbot-org-chart.css">
 <link rel="stylesheet" href="openbot-bot-dashboard.css">
 <link rel="stylesheet" href="openbot-chat-handoffs.css">
 <link rel="stylesheet" href="openbot-chat-message-actions.css">
+<link rel="stylesheet" href="openbot-app-accounts.css">
 <style>
 :root{
   --bg:#0e1014; --bg-side:#14171c; --bg-panel:#181c22; --bg-hover:#1f242c; --bg-active:#232a34;
@@ -783,6 +788,24 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 .tool-approval-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}
 .tool-approval-actions .btn{font-size:11.5px;padding:6px 9px;border-radius:8px}
 .tool-approval-result{font-size:11px;color:var(--text-3);margin-top:7px}
+.tool-approval-demo{margin-top:9px;padding-top:8px;border-top:1px solid var(--border-soft);min-width:0}
+.tool-approval-demo-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px}
+.tool-approval-demo-meta-item{min-width:0;font-size:12px;line-height:1.45;color:var(--text-2);overflow-wrap:anywhere}
+.tool-approval-demo-meta-item-wide{grid-column:1/-1}
+.tool-approval-demo-meta-item strong{font-weight:600;color:var(--text);margin-right:4px}
+.tool-approval-demo-steps-heading{display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px 10px;margin-top:8px;font-size:11.5px;line-height:1.45;color:var(--text-3)}
+.tool-approval-demo-steps-heading strong{font-weight:600;color:var(--text-2)}
+.tool-approval-demo-steps{max-height:min(34vh,280px);overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;margin-top:7px;padding:0 6px 0 0;border-top:1px solid var(--border-soft)}
+.tool-approval-demo-step{padding:8px 0;border-bottom:1px solid var(--border-soft);min-width:0}
+.tool-approval-demo-step:last-child{border-bottom:0}
+.tool-approval-demo-step-title{font-size:12px;font-weight:600;line-height:1.45;color:var(--text)}
+.tool-approval-demo-row{display:grid;grid-template-columns:84px minmax(0,1fr);gap:6px;margin-top:4px;font-size:12px;line-height:1.5;min-width:0}
+.tool-approval-demo-label{color:var(--text-3)}
+.tool-approval-demo-value{min-width:0;color:var(--text-2);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+.tool-approval-demo-advanced{margin-top:7px;font-size:11px;color:var(--text-3)}
+.tool-approval-demo-advanced summary{cursor:pointer;color:var(--text-2)}
+.tool-approval-demo-advanced pre{max-height:min(35vh,260px);overflow:auto;margin:5px 0 0;background:#08080a;border:1px solid var(--border-soft);border-radius:7px;padding:7px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:10.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text-2)}
+@media(max-width:560px){.tool-approval-demo-meta{grid-template-columns:minmax(0,1fr)}.tool-approval-demo-row{grid-template-columns:72px minmax(0,1fr)}}
 .tool-event{align-self:flex-start;max-width:100%;font-size:11.5px;color:var(--text-3);padding:4px 0;line-height:1.5}
 .tool-event strong{color:var(--text-2);font-weight:600}
 .tool-event-owner{color:var(--text-3)}
@@ -811,6 +834,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-role-label-settings.css">
 <link rel="stylesheet" href="openbot-bot-service.css">
 <link rel="stylesheet" href="openbot-interconnect.css">
+<link rel="stylesheet" href="openbot-jev.css">
 <link rel="stylesheet" href="openbot-feishu.css">
 <link rel="stylesheet" href="openbot-magpie.css">
 <link rel="stylesheet" href="openbot-board.css">
@@ -821,9 +845,13 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-dark-theme.css">
 <link rel="stylesheet" href="openbot-avatar-theme.css">
 <link rel="stylesheet" href="openbot-unified-workspace.css">
+<link rel="stylesheet" href="openbot-local-discovery.css">
 <link rel="stylesheet" href="openbot-project-collaboration.css">
+<link rel="stylesheet" href="openbot-project-watch.css">
 <link rel="stylesheet" href="openbot-executor-picker.css">
 <link rel="stylesheet" href="openbot-executor-switch.css">
+<link rel="stylesheet" href="openbot-app-observation.css">
+<link rel="stylesheet" href="openbot-app-recording.css">
 <script src="openbot-theme.js" defer></script>
 </head>
 <body>
@@ -893,9 +921,38 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
             </div>
             <div class="chat-input-bar">
               <div class="composer">
+                <button type="button" class="app-observation-button" id="app-observe-button" aria-label="附加界面截图" title="附加界面截图" aria-haspopup="dialog" aria-expanded="false" aria-controls="app-observation-menu" data-i18n-aria-label-zh="附加界面截图" data-i18n-aria-label-en="Attach a screenshot" data-i18n-title-zh="附加界面截图" data-i18n-title-en="Attach a screenshot">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7.5h3l1.4-2h7.2l1.4 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+                </button>
+                <section class="app-observation-menu" id="app-observation-menu" role="dialog" aria-labelledby="app-observation-menu-title" aria-describedby="app-observation-menu-hint" hidden>
+                  <header class="app-observation-menu-header"><div><strong id="app-observation-menu-title" data-i18n-zh="截图并发送给当前 Bot" data-i18n-en="Capture and send to this Bot">截图并发送给当前 Bot</strong><p id="app-observation-menu-hint" data-i18n-zh="选择来源后将立即发送当前草稿。" data-i18n-en="Choose a source to send your current draft right away.">选择来源后将立即发送当前草稿。</p></div><button type="button" class="app-observation-menu-close" id="app-observation-menu-close" aria-label="关闭截图来源菜单" title="关闭" data-i18n-aria-label-zh="关闭截图来源菜单" data-i18n-aria-label-en="Close screenshot sources" data-i18n-title-zh="关闭" data-i18n-title-en="Close">×</button></header>
+                  <div class="app-observation-mode" role="radiogroup" aria-label="选择截图或录制" data-i18n-aria-label-zh="选择截图或录制" data-i18n-aria-label-en="Choose screenshot or recording">
+                    <button type="button" class="app-observation-mode-option" role="radio" aria-checked="true" data-observation-mode="capture" data-i18n-zh="截图" data-i18n-en="Screenshot">截图</button>
+                    <button type="button" class="app-observation-mode-option" role="radio" aria-checked="false" data-observation-mode="record" data-i18n-zh="录制" data-i18n-en="Recording">录制</button>
+                  </div>
+                  <p class="app-observation-audio" id="app-observation-audio" hidden><span aria-hidden="true">✓</span> <span data-i18n-zh="系统声音" data-i18n-en="System audio">系统声音</span><span aria-hidden="true"> · ✓</span> <span data-i18n-zh="麦克风" data-i18n-en="Microphone">麦克风</span><span data-i18n-zh="（均已启用）" data-i18n-en=" (both enabled)">（均已启用）</span></p>
+                  <div class="app-observation-source-list" role="group" aria-label="截图来源" data-i18n-aria-label-zh="截图来源" data-i18n-aria-label-en="Screenshot sources">
+                    <button type="button" class="app-observation-source" data-observation-source="app">
+                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M2.5 7h15M5 5.3h.01M7.5 5.3h.01" stroke-linecap="round"/></svg><span class="app-observation-source-copy"><strong data-source-title></strong><small data-source-description></small></span>
+                    </button>
+                    <button type="button" class="app-observation-source" data-observation-source="application">
+                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="4.5" y="3.5" width="12" height="10" rx="1.8"/><path d="M2.5 6v9a2 2 0 0 0 2 2h9M8 8.5h5M8 11h3" stroke-linecap="round"/></svg><span class="app-observation-source-copy"><strong data-source-title></strong><small data-source-description></small></span>
+                    </button>
+                    <button type="button" class="app-observation-source" data-observation-source="screen">
+                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2.5" y="3" width="15" height="11" rx="1.7"/><path d="M7 17h6M10 14v3M6 8.5h8" stroke-linecap="round"/></svg><span class="app-observation-source-copy"><strong data-source-title></strong><small data-source-description></small></span>
+                    </button>
+                  </div>
+                  <section class="app-observation-application-pane" id="app-observation-application-pane" aria-labelledby="app-observation-application-title" hidden>
+                    <header class="app-observation-application-header"><button type="button" class="app-observation-application-back" id="app-observation-application-back" aria-label="返回截图来源" title="返回" data-i18n-aria-label-zh="返回截图来源" data-i18n-aria-label-en="Back to screenshot sources" data-i18n-title-zh="返回" data-i18n-title-en="Back">‹</button><strong id="app-observation-application-title" data-i18n-zh="选择应用窗口" data-i18n-en="Choose an application window">选择应用窗口</strong><button type="button" class="app-observation-application-refresh" id="app-observation-application-refresh" data-i18n-zh="刷新" data-i18n-en="Refresh">刷新</button></header>
+                    <div class="app-observation-application-targets" id="app-observation-application-targets" role="group" aria-label="可用的应用窗口" data-i18n-aria-label-zh="可用的应用窗口" data-i18n-aria-label-en="Available application windows"></div>
+                    <p class="app-observation-application-status" id="app-observation-application-status" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+                  </section>
+                  <div class="app-observation-menu-footer"><p id="app-observation-menu-status" role="status" aria-live="polite" aria-atomic="true" hidden></p><button type="button" class="app-observation-permissions" id="app-observation-permissions" hidden data-i18n-zh="设置屏幕录制权限" data-i18n-en="Set Screen Recording permission">设置屏幕录制权限</button></div>
+                </section>
                 <textarea id="chat-input" placeholder="发一句话，试试这个机器人" rows="1" data-i18n-placeholder-zh="发一句话，试试这个机器人" data-i18n-placeholder-en="Send a message to this Bot"></textarea>
                 <button class="send-btn" id="btn-send" aria-label="发送" title="发送（Enter）" data-i18n-aria-label-zh="发送" data-i18n-aria-label-en="Send" data-i18n-title-zh="发送（Enter）" data-i18n-title-en="Send (Enter)"></button>
               </div>
+              <p class="app-observation-feedback" id="app-observation-feedback" role="status" aria-live="polite" aria-atomic="true" hidden></p>
               <div class="composer-tools" role="toolbar" aria-label="输入与阅读布局" data-i18n-aria-label-zh="输入与阅读布局" data-i18n-aria-label-en="Input and reading layout">
                 <div class="composer-tools-actions"><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false" data-i18n-zh="展开输入" data-i18n-en="Expand input">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复" data-i18n-title-zh="临时收起左右侧栏，退出后恢复" data-i18n-title-en="Temporarily hide both sidebars; restore them when you leave" data-i18n-zh="专注对话" data-i18n-en="Focus on chat">专注对话</button><button type="button" class="hidden" id="native-browser-toggle" hidden aria-pressed="false"></button></div>
                 <span class="composer-hint" data-i18n-zh="Enter 发送 · Shift+Enter 换行" data-i18n-en="Enter to send · Shift+Enter for a new line">Enter 发送 · Shift+Enter 换行</span>
@@ -1041,7 +1098,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           <header class="role-label-block-heading"><div><h5 id="role-label-global-heading" data-i18n-zh="全局默认" data-i18n-en="Global defaults">全局默认</h5><p data-i18n-zh="留空时使用内置称呼。" data-i18n-en="Blank fields use the built-in names.">留空时使用内置称呼。</p></div></header>
           <div class="role-label-grid" role="group" aria-label="全局默认称呼" data-i18n-aria-label-zh="全局默认称呼" data-i18n-aria-label-en="Global role labels">
             <span class="role-label-grid-heading" data-i18n-zh="职责" data-i18n-en="Role">职责</span><span class="role-label-grid-heading" data-i18n-zh="简体中文" data-i18n-en="Chinese">简体中文</span><span class="role-label-grid-heading">English</span>
-            <div class="role-label-role" data-i18n-zh="主 BOT" data-i18n-en="Memory BOT">主 BOT</div><input class="t role-label-input" id="set-role-label-primary-zh" data-role-label-global="primary:zh" maxlength="40" aria-label="主 BOT 的中文称呼" data-i18n-aria-label-zh="主 BOT 的中文称呼" data-i18n-aria-label-en="Memory BOT label in Chinese"><input class="t role-label-input" id="set-role-label-primary-en" data-role-label-global="primary:en" maxlength="40" aria-label="主 BOT 的英文称呼" data-i18n-aria-label-zh="主 BOT 的英文称呼" data-i18n-aria-label-en="Memory BOT label in English">
+            <div class="role-label-role" data-i18n-zh="主 BOT" data-i18n-en="Primary BOT">主 BOT</div><input class="t role-label-input" id="set-role-label-primary-zh" data-role-label-global="primary:zh" maxlength="40" aria-label="主 BOT 的中文称呼" data-i18n-aria-label-zh="主 BOT 的中文称呼" data-i18n-aria-label-en="Primary BOT label in Chinese"><input class="t role-label-input" id="set-role-label-primary-en" data-role-label-global="primary:en" maxlength="40" aria-label="主 BOT 的英文称呼" data-i18n-aria-label-zh="主 BOT 的英文称呼" data-i18n-aria-label-en="Primary BOT label in English">
             <div class="role-label-role" data-i18n-zh="组长" data-i18n-en="Group lead">组长</div><input class="t role-label-input" id="set-role-label-leader-zh" data-role-label-global="leader:zh" maxlength="40" aria-label="组长的中文称呼" data-i18n-aria-label-zh="组长的中文称呼" data-i18n-aria-label-en="Group lead label in Chinese"><input class="t role-label-input" id="set-role-label-leader-en" data-role-label-global="leader:en" maxlength="40" aria-label="组长的英文称呼" data-i18n-aria-label-zh="组长的英文称呼" data-i18n-aria-label-en="Group lead label in English">
             <div class="role-label-role" data-i18n-zh="成员 BOT" data-i18n-en="Member BOT">成员 BOT</div><input class="t role-label-input" id="set-role-label-member-zh" data-role-label-global="member:zh" maxlength="40" aria-label="成员 BOT 的中文称呼" data-i18n-aria-label-zh="成员 BOT 的中文称呼" data-i18n-aria-label-en="Member BOT label in Chinese"><input class="t role-label-input" id="set-role-label-member-en" data-role-label-global="member:en" maxlength="40" aria-label="成员 BOT 的英文称呼" data-i18n-aria-label-zh="成员 BOT 的英文称呼" data-i18n-aria-label-en="Member BOT label in English">
           </div>
@@ -1051,17 +1108,18 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           <header class="role-label-block-heading"><div><h5 id="role-label-bot-heading" data-i18n-zh="此 BOT 的称呼" data-i18n-en="This BOT’s labels">此 BOT 的称呼</h5><p data-i18n-zh="填写需要覆盖的语言；清空字段会继承全局默认。" data-i18n-en="Enter only languages to override; blank fields inherit global defaults.">填写需要覆盖的语言；清空字段会继承全局默认。</p></div></header>
           <div class="role-label-grid" role="group" aria-label="单个 BOT 称呼覆盖" data-i18n-aria-label-zh="单个 BOT 称呼覆盖" data-i18n-aria-label-en="Per-BOT role label overrides">
             <span class="role-label-grid-heading" data-i18n-zh="职责" data-i18n-en="Role">职责</span><span class="role-label-grid-heading" data-i18n-zh="简体中文" data-i18n-en="Chinese">简体中文</span><span class="role-label-grid-heading">English</span>
-            <div class="role-label-role" data-i18n-zh="主 BOT" data-i18n-en="Memory BOT">主 BOT</div><input class="t role-label-input" id="set-role-label-bot-primary-zh" data-role-label-bot="primary:zh" maxlength="40" aria-label="此 BOT 的主 BOT 中文称呼"><input class="t role-label-input" id="set-role-label-bot-primary-en" data-role-label-bot="primary:en" maxlength="40" aria-label="此 BOT 的主 BOT 英文称呼">
+            <div class="role-label-role" data-i18n-zh="主 BOT" data-i18n-en="Primary BOT">主 BOT</div><input class="t role-label-input" id="set-role-label-bot-primary-zh" data-role-label-bot="primary:zh" maxlength="40" aria-label="此 BOT 的主 BOT 中文称呼"><input class="t role-label-input" id="set-role-label-bot-primary-en" data-role-label-bot="primary:en" maxlength="40" aria-label="此 BOT 的主 BOT 英文称呼">
             <div class="role-label-role" data-i18n-zh="组长" data-i18n-en="Group lead">组长</div><input class="t role-label-input" id="set-role-label-bot-leader-zh" data-role-label-bot="leader:zh" maxlength="40" aria-label="此 BOT 的组长中文称呼"><input class="t role-label-input" id="set-role-label-bot-leader-en" data-role-label-bot="leader:en" maxlength="40" aria-label="此 BOT 的组长英文称呼">
             <div class="role-label-role" data-i18n-zh="成员 BOT" data-i18n-en="Member BOT">成员 BOT</div><input class="t role-label-input" id="set-role-label-bot-member-zh" data-role-label-bot="member:zh" maxlength="40" aria-label="此 BOT 的成员中文称呼"><input class="t role-label-input" id="set-role-label-bot-member-en" data-role-label-bot="member:en" maxlength="40" aria-label="此 BOT 的成员英文称呼">
           </div>
-          <div class="role-label-actions"><button type="button" class="btn primary" id="set-role-label-bot-save" data-i18n-zh="保存称呼" data-i18n-en="Save labels">保存称呼</button><details class="role-label-reset-menu"><summary data-i18n-zh="恢复…" data-i18n-en="Restore…">恢复…</summary><div class="role-label-reset-options"><button type="button" class="btn" data-role-label-reset="primary" data-i18n-zh="主 BOT：恢复继承" data-i18n-en="Memory BOT: inherit">主 BOT：恢复继承</button><button type="button" class="btn" data-role-label-reset="leader" data-i18n-zh="组长：恢复继承" data-i18n-en="Group lead: inherit">组长：恢复继承</button><button type="button" class="btn" data-role-label-reset="member" data-i18n-zh="成员 BOT：恢复继承" data-i18n-en="Member BOT: inherit">成员 BOT：恢复继承</button></div></details><span class="role-label-status" id="set-role-label-bot-status" role="status" aria-live="polite"></span></div>
+          <div class="role-label-actions"><button type="button" class="btn primary" id="set-role-label-bot-save" data-i18n-zh="保存称呼" data-i18n-en="Save labels">保存称呼</button><details class="role-label-reset-menu"><summary data-i18n-zh="恢复…" data-i18n-en="Restore…">恢复…</summary><div class="role-label-reset-options"><button type="button" class="btn" data-role-label-reset="primary" data-i18n-zh="主 BOT：恢复继承" data-i18n-en="Primary BOT: inherit">主 BOT：恢复继承</button><button type="button" class="btn" data-role-label-reset="leader" data-i18n-zh="组长：恢复继承" data-i18n-en="Group lead: inherit">组长：恢复继承</button><button type="button" class="btn" data-role-label-reset="member" data-i18n-zh="成员 BOT：恢复继承" data-i18n-en="Member BOT: inherit">成员 BOT：恢复继承</button></div></details><span class="role-label-status" id="set-role-label-bot-status" role="status" aria-live="polite"></span></div>
         </section>
       </div>
     </section>
     <section class="settings-section" aria-labelledby="set-appearance-heading"><h4 id="set-appearance-heading" data-i18n-zh="外观" data-i18n-en="Appearance">外观</h4><div class="settings-group">
       <div class="setting-row" data-setting="主题" data-setting-control="set-theme" data-setting-keywords="外观 黑色 深色 浅色 系统 theme dark light"><div class="setting-copy"><label for="set-theme" data-i18n-zh="主题" data-i18n-en="Theme">主题</label><p id="set-theme-status" role="status" aria-live="polite" data-i18n-zh="立即生效，并记住本机选择。" data-i18n-en="Applies immediately and remembers this device&#x27;s choice.">立即生效，并记住本机选择。</p></div><select class="t" id="set-theme" aria-describedby="set-theme-status" disabled><option value="system" data-i18n-zh="跟随系统" data-i18n-en="Follow system">跟随系统</option><option value="light" data-i18n-zh="浅色" data-i18n-en="Light">浅色</option><option value="dark" data-i18n-zh="深色" data-i18n-en="Dark">深色</option></select></div>
       <div class="setting-row" data-setting="语言" data-setting-control="set-language" data-setting-keywords="语言 language English 中文 restart 重启"><div class="setting-copy"><label for="set-language" data-i18n-zh="语言" data-i18n-en="Language">语言</label><p id="set-language-status" role="status" aria-live="polite" data-i18n-zh="保存在本机，重启 OpenBot 后生效。" data-i18n-en="Saved on this device. Restart OpenBot to apply.">保存在本机，重启 OpenBot 后生效。</p></div><select class="t" id="set-language" aria-describedby="set-language-status" disabled><option value="system" data-i18n-zh="跟随系统" data-i18n-en="Follow system">跟随系统</option><option value="zh-CN" data-i18n-zh="简体中文" data-i18n-en="Chinese (Simplified)">简体中文</option><option value="en">English</option></select></div>
+      <div class="setting-row chat-typography-setting" data-setting="聊天文字" data-setting-control="set-chat-font" data-setting-keywords="外观 聊天 字体 字号 文字 font family size"><div class="setting-copy"><span class="setting-label" id="set-chat-typography-label" data-i18n-zh="聊天文字" data-i18n-en="Chat text">聊天文字</span><p id="set-chat-typography-status" role="status" aria-live="polite" data-i18n-zh="字体和字号立即应用于对话正文与输入框。" data-i18n-en="Font and size apply immediately to messages and the composer.">字体和字号立即应用于对话正文与输入框。</p></div><div class="chat-typography-controls" role="group" aria-labelledby="set-chat-typography-label"><select class="t" id="set-chat-font" aria-label="字体" aria-describedby="set-chat-typography-status" data-i18n-aria-label-zh="字体" data-i18n-aria-label-en="Font" disabled><option value="system" selected data-i18n-zh="系统默认" data-i18n-en="System default">系统默认</option><option value="pingfang" data-i18n-zh="苹方" data-i18n-en="PingFang SC">苹方</option><option value="serif" data-i18n-zh="宋体" data-i18n-en="Serif">宋体</option><option value="mono" data-i18n-zh="等宽" data-i18n-en="Monospace">等宽</option></select><select class="t" id="set-chat-font-size" aria-label="字号" aria-describedby="set-chat-typography-status" data-i18n-aria-label-zh="字号" data-i18n-aria-label-en="Text size" disabled><option value="13" data-i18n-zh="13 像素" data-i18n-en="13 px">13 像素</option><option value="14" selected data-i18n-zh="14 像素" data-i18n-en="14 px">14 像素</option><option value="15" data-i18n-zh="15 像素" data-i18n-en="15 px">15 像素</option><option value="16" data-i18n-zh="16 像素" data-i18n-en="16 px">16 像素</option><option value="18" data-i18n-zh="18 像素" data-i18n-en="18 px">18 像素</option><option value="20" data-i18n-zh="20 像素" data-i18n-en="20 px">20 像素</option></select></div></div>
     </div></section>
     <section class="settings-section" aria-labelledby="set-chat-heading"><h4 id="set-chat-heading" data-i18n-zh="聊天" data-i18n-en="Chat">聊天</h4><div class="settings-group">
       <label class="setting-row preference-switch" data-setting="显示执行进度" data-setting-control="set-show-progress" data-setting-keywords="聊天 状态 任务 progress"><span class="preference-switch-main"><span class="preference-switch-title" id="set-progress-label" data-i18n-zh="显示执行进度" data-i18n-en="Show execution progress">显示执行进度</span><span class="preference-switch-note" id="set-progress-note" data-i18n-zh="在对话中显示简短的执行状态。关闭后仍显示错误、审批和最终回复。" data-i18n-en="Show brief execution status in chat. Errors, approvals and final replies remain visible when this is off.">在对话中显示简短的执行状态。关闭后仍显示错误、审批和最终回复。</span></span><input type="checkbox" role="switch" id="set-show-progress" aria-labelledby="set-progress-label" aria-describedby="set-progress-note"></label>
@@ -1085,7 +1143,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       </nav>
       <p class="apps-target"><span data-i18n-zh="桌面主 Bot" data-i18n-en="Desktop Main Bot">桌面主 Bot</span> <strong id="apps-primary-name"></strong></p>
       <p class="apps-empty" id="apps-empty" hidden data-i18n-zh="先设置主 Bot 才能连接 Telegram；飞书连接可单独指定 BOT。" data-i18n-en="Set a Main Bot to connect Telegram. Each Feishu connection can select its own BOT.">先设置主 Bot 才能连接 Telegram；飞书连接可单独指定 BOT。</p>
-      <section class="bot-service" id="bot-service-settings" tabindex="-1" aria-labelledby="bot-service-title" data-setting="BOT 服务发布" data-setting-control="bot-service-refresh" data-setting-keywords="BOT API MCP 本机服务 发布 调用者 token 凭据 配额 端口 连接 bot api local service publish caller token credential quota port">
+      <section class="bot-service" id="bot-service-settings" tabindex="-1" aria-labelledby="bot-service-title" data-setting="BOT 服务发布" data-setting-control="bot-service-refresh" data-setting-keywords="BOT API MCP AG-UI 观察 本机服务 发布 调用者 token 凭据 配额 端口 连接 bot api local service publish caller token credential quota port observe">
         <header class="bot-service-heading">
           <div>
             <h3 id="bot-service-title" data-i18n-zh="对外提供 BOT 服务" data-i18n-en="Provide a BOT service">对外提供 BOT 服务</h3>
@@ -1111,6 +1169,13 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
               <button type="button" class="btn primary" id="bot-service-start" data-bot-service-action data-action="start" data-i18n-zh="启动服务" data-i18n-en="Start service">启动服务</button>
               <button type="button" class="btn" id="bot-service-stop" data-bot-service-action data-action="stop" hidden data-i18n-zh="停止服务" data-i18n-en="Stop service">停止服务</button>
             </div>
+          </div>
+          <div class="bot-service-agui-row">
+            <label class="bot-service-readonly" for="bot-service-agui-enabled">
+              <input type="checkbox" id="bot-service-agui-enabled" data-bot-service-action data-action="configure-agui" data-disabled-state="true" aria-describedby="bot-service-agui-note" disabled>
+              <span data-i18n-zh="启用 AG-UI 观察接口" data-i18n-en="Enable AG-UI observation">启用 AG-UI 观察接口</span>
+            </label>
+            <span class="bot-service-field-note" id="bot-service-agui-note" data-i18n-zh="只观察已通过 API / MCP 提交的任务；不接收新任务。" data-i18n-en="Observes tasks already submitted through API / MCP; does not accept new tasks.">只观察已通过 API / MCP 提交的任务；不接收新任务。</span>
           </div>
           <div class="bot-service-base-row">
             <span data-i18n-zh="服务地址" data-i18n-en="Service address">服务地址</span>
@@ -1146,9 +1211,10 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         </section>
 
         <details class="bot-service-guide">
-          <summary data-i18n-zh="API / MCP 调用说明" data-i18n-en="API / MCP usage">API / MCP 调用说明</summary>
+          <summary data-i18n-zh="API / MCP 与 AG-UI 说明" data-i18n-en="API / MCP and AG-UI usage">API / MCP 与 AG-UI 说明</summary>
           <div class="bot-service-guide-body">
             <p data-i18n-zh="API 客户端向发布页显示的 API 地址发送请求，并将调用者令牌放在 Authorization: Bearer 请求头中。MCP 客户端使用对应的 MCP 地址；具体客户端配置以客户端说明为准。" data-i18n-en="Send API requests to the API address shown for a publication and put the caller token in an Authorization: Bearer header. Point MCP clients to the matching MCP address; follow the client’s configuration instructions.">API 客户端向发布页显示的 API 地址发送请求，并将调用者令牌放在 Authorization: Bearer 请求头中。MCP 客户端使用对应的 MCP 地址；具体客户端配置以客户端说明为准。</p>
+            <p data-i18n-zh="API / MCP 用于提交或取消任务；AG-UI 仅观察已提交的任务。" data-i18n-en="Use API / MCP to submit or cancel tasks. AG-UI only observes tasks already submitted.">API / MCP 用于提交或取消任务；AG-UI 仅观察已提交的任务。</p>
             <p data-i18n-zh="不要把令牌放进 URL、本地存储或前端代码。小程序等远程客户端应通过自己的后端保存凭据并转发请求；本机地址不能作为公网地址使用。此入口不外发私人记忆或文件，也不开放 BOT 工具。" data-i18n-en="Never put tokens in URLs, local storage, or frontend code. Remote clients such as mini programs should store credentials on their own backend and forward requests there; a local address is not a public endpoint. This service does not expose private memories, files, or BOT tools.">不要把令牌放进 URL、本地存储或前端代码。小程序等远程客户端应通过自己的后端保存凭据并转发请求；本机地址不能作为公网地址使用。此入口不外发私人记忆或文件，也不开放 BOT 工具。</p>
           </div>
         </details>
@@ -1164,6 +1230,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         </dialog>
       </section>
       <article class="apps-card" id="magpie-interconnect-section" data-app="magpie" data-setting="DSH 插件 Magpie" data-setting-keywords="magpie dsh 插件 模型 同步 gateway"><div id="magpie-root"></div></article>
+      <section class="jev-settings" id="jev-settings" aria-labelledby="jev-title" data-setting="分类器辅助判断" data-setting-control="jev-scope" data-setting-keywords="分类器 辅助判断 JEV Typesafe TierFlow TierSense classifier classification memory routing difficulty quality"></section>
       <h3 class="apps-channel-heading" id="apps-channels-heading" tabindex="-1" data-setting="消息渠道" data-setting-keywords="消息渠道 Telegram 微信 飞书 messaging channels Telegram WeChat Feishu" data-i18n-zh="消息渠道" data-i18n-en="Messaging channels">消息渠道</h3>
       <div class="apps-grid">
         <article class="apps-card" data-app="telegram" data-setting="Telegram" data-setting-control="apps-telegram" data-setting-keywords="apps application 应用 连接 消息 主Bot telegram">
@@ -1458,12 +1525,35 @@ node integrations/channels/weixin.mjs login</code></pre>
 </div>
 
 <div id="toast" role="status" aria-live="polite"></div>
+<aside class="app-recording-status" id="app-recording-status" role="region" aria-label="应用录制状态" data-i18n-aria-label-zh="应用录制状态" data-i18n-aria-label-en="App recording status" hidden>
+  <div class="app-recording-status-copy">
+    <div class="app-recording-status-heading"><span class="app-recording-indicator" id="app-recording-indicator" aria-hidden="true"></span><strong id="app-recording-status-title"></strong><time id="app-recording-duration" aria-label="录制时长" data-i18n-aria-label-zh="录制时长" data-i18n-aria-label-en="Recording duration">00:00</time></div>
+    <p id="app-recording-status-detail"></p>
+    <p class="app-recording-audio-status" id="app-recording-audio-status"><span aria-hidden="true">✓</span> <span data-i18n-zh="系统声音" data-i18n-en="System audio">系统声音</span><span aria-hidden="true"> · ✓</span> <span data-i18n-zh="麦克风" data-i18n-en="Microphone">麦克风</span></p>
+    <p class="app-recording-status-message" id="app-recording-status-message" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+  </div>
+  <div class="app-recording-status-actions">
+    <button type="button" class="app-recording-stop" id="app-recording-stop" data-i18n-zh="停止录制" data-i18n-en="Stop recording">停止录制</button>
+    <button type="button" class="app-recording-secondary" id="app-recording-preview" hidden data-i18n-zh="预览" data-i18n-en="Preview">预览</button>
+    <button type="button" class="app-recording-send" id="app-recording-send" hidden></button>
+  </div>
+</aside>
+<dialog class="app-recording-preview-dialog" id="app-recording-preview-dialog" aria-labelledby="app-recording-preview-title">
+  <header class="app-recording-preview-header"><strong id="app-recording-preview-title"></strong><button type="button" id="app-recording-preview-close" class="app-recording-preview-close" aria-label="关闭录制预览" data-i18n-aria-label-zh="关闭录制预览" data-i18n-aria-label-en="Close recording preview">×</button></header>
+  <p id="app-recording-preview-status" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+  <button type="button" class="app-recording-secondary app-recording-retry" id="app-recording-preview-retry" hidden data-i18n-zh="重新读取" data-i18n-en="Reload">重新读取</button>
+  <video id="app-recording-video" controls playsinline preload="metadata"></video>
+  <footer><button type="button" class="app-recording-send" id="app-recording-preview-send" hidden></button></footer>
+</dialog>
 <span id="bot-name-help" class="ob-canvas-sr" data-i18n-zh="名称最多 20 个字符。Enter 保存，Esc 取消；点击其他位置也会保存。名称不能为空。" data-i18n-en="Names can have up to 20 characters and cannot be empty. Enter saves, Esc cancels. Clicking elsewhere also saves.">名称最多 20 个字符。Enter 保存，Esc 取消；点击其他位置也会保存。名称不能为空。</span>
 
 <script src="../src/bot-directory-context.js"></script>
 <script src="../src/context.js"></script>
 <script src="openbot-app-catalog.js"></script>
+<script src="openbot-app-accounts.js"></script>
+<script src="openbot-app-account-host.js"></script>
 <script src="openbot-interconnect.js"></script>
+<script src="openbot-jev.js"></script>
 <script src="openbot-feishu.js"></script>
 <script src="openbot-magpie.js"></script>
 <script src="openbot-bot-service.js"></script>
@@ -1500,9 +1590,17 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-bot-dashboard.js"></script>
 <script src="openbot-org-workspaces.js"></script>
 <script src="openbot-team-mode.js"></script>
+<script src="openbot-game-art.js"></script>
+<script src="openbot-game-benchmark.js"></script>
+<script src="openbot-game-space.js"></script>
+<script src="openbot-company-data.js"></script>
+<script src="openbot-human-team.js"></script>
+<script src="openbot-local-discovery.js"></script>
 <script src="openbot-unified-workspace.js"></script>
+<script src="openbot-project-watch.js"></script>
 <script src="openbot-project-collaboration.js"></script>
 <script src="openbot-meetings.js"></script>
+<script src="openbot-game-market.js"></script>
 <script src="openbot-market.js"></script>
 <script src="../src/bot-scope.js"></script>
 <script src="openbot-browser.js"></script>
@@ -1510,6 +1608,8 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-desktop.js"></script>
 <script src="openbot-executor-picker.js"></script>
 <script src="openbot-executor-switch.js"></script>
+<script src="openbot-app-observation.js"></script>
+<script src="openbot-app-recording.js"></script>
 
 <script>
 (function(){
@@ -1583,6 +1683,9 @@ var unread = {};     // botId -> 从渠道进来的未读条数
 /* 每个 bot 自己的一轮执行；切换 bot 只切换可见 turn，不中止其它 bot。 */
 var pendingByBot = Object.create(null);
 var personalComposer = null; // Session-only DOM ownership; never included in saved state.
+var appObservationUi = null;
+var appRecordingUi = null;
+function syncAppObservationUi(){if(appRecordingUi)appRecordingUi.sync();if(appObservationUi)appObservationUi.sync();}
 function personalComposerKey(botId){return botId ? JSON.stringify(['personal',String(botId)]) : null;}
 function syncPersonalComposer(bot){
   if(!personalComposer)return;
@@ -2842,10 +2945,13 @@ function renderSidebar(){
       ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'list', active:b.id===state.activeId })
       : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
     var tags = botTagsFor(b).slice(0,3).map(function(tag){ return '<span class="bot-type-tag" data-tag-type="'+esc(tag.type || 'custom')+'">'+esc(tag.label || '')+'</span>'; }).join('');
+    var relationsLabel = tr("工程与文件", "Projects and files");
     return '<div class="'+cls+'" data-id="'+esc(b.id)+'">'
       + ("<button type=\"button\" class=\"bot-select\" aria-label=\"" + tr("切换到 ", "Switch to "))+esc(b.name)+'" title="'+esc(b.name)+'"></button>'+botAvatarStack(b,avatar,true)
       + '<div class="meta"><div class="bname">'+botNameMarkup(b)+(b.id===state.primaryBotId?primaryMarkHtml():'')+'</div>'+(tags?("<div class=\"bot-type-tags\" title=\"" + tr("类型与所属空间", "Types and Spaces") + "\">")+tags+'</div>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
       + dot
+      + '<button type="button" class="bot-association-menu-trigger" data-ouw-bot-relations-menu-id="'+esc(b.id)+'" aria-label="'+esc(relationsLabel)+'" title="'+esc(relationsLabel)+'" aria-haspopup="menu" aria-expanded="false">⋯</button>'
+      + '<div class="bot-relations-menu" role="menu" aria-label="'+esc(relationsLabel)+'" hidden><button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-ouw-bot-relations="'+esc(b.id)+'">'+esc(relationsLabel)+'</button></div>'
       + '</div>';
   }).join('');
   if (projection.mode === 'space' && !bots.length){
@@ -2865,6 +2971,7 @@ function renderSidebar(){
       + '</div>';
   }
   var list = $('#bot-list');
+  closeBotRelationsMenus(false);
   list.innerHTML = html;
   var hiddenToggle = $('#btn-hidden-bots');
   if (hiddenToggle){
@@ -2881,12 +2988,105 @@ function renderSidebar(){
       selectVisibleBot(el.dataset.id);
     });
   });
+  Array.prototype.forEach.call(list.querySelectorAll('[data-ouw-bot-relations-menu-id]'), function(trigger){
+    trigger.addEventListener('click', function(event){
+      event.preventDefault(); event.stopPropagation();
+      var row = trigger.closest('.bot-item');
+      var menu = row && row.querySelector('.bot-relations-menu');
+      if (!menu) return;
+      if (menu.hidden) openBotRelationsMenu(menu, trigger);
+      else closeBotRelationsMenu(menu, trigger, true);
+    });
+    trigger.addEventListener('keydown', function(event){
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp'){
+        event.preventDefault();
+        var row = trigger.closest('.bot-item');
+        var menu = row && row.querySelector('.bot-relations-menu');
+        if (menu) openBotRelationsMenu(menu, trigger);
+      }
+    });
+  });
+  Array.prototype.forEach.call(list.querySelectorAll('[data-ouw-bot-relations]'), function(action){
+    action.addEventListener('click', function(event){
+      event.preventDefault(); event.stopPropagation();
+      var row = action.closest('.bot-item');
+      var menu = row && row.querySelector('.bot-relations-menu');
+      var trigger = row && row.querySelector('[data-ouw-bot-relations-menu-id]');
+      if (menu) closeBotRelationsMenu(menu, trigger, false);
+      if (!unifiedWorkspaceController) initUnifiedWorkspace();
+      if (unifiedWorkspaceController && typeof unifiedWorkspaceController.openBotRelations === 'function'){
+        unifiedWorkspaceController.openBotRelations(action.dataset.ouwBotRelations);
+      }
+    });
+  });
   bindBotNames(list);
   var workButton = list.querySelector('[data-open-jarvis-work]');
   if (workButton) workButton.addEventListener('click', function(){ openOrgDrawer(); });
   var spaceButton = list.querySelector('[data-open-space-mode]');
   if (spaceButton) spaceButton.addEventListener('click', function(){ openSpaceModeMenu($('#space-mode-trigger') || $('#btn-more')); });
   refreshPresence();
+}
+
+function openBotRelationsMenu(menu, trigger){
+  if (!menu || !trigger) return;
+  closeBotRelationsMenus(false);
+  var sidebar = $('#sidebar'), compactSidebar = sidebar && sidebar.dataset.compact === 'true';
+  var row = trigger.closest('.bot-item');
+  if (compactSidebar){
+    menu.style.position = 'fixed';
+    menu.style.left = '0px';
+    menu.style.right = 'auto';
+    menu.style.top = '0px';
+  }
+  menu.hidden = false;
+  if (compactSidebar && row){
+    var sidebarRect = sidebar.getBoundingClientRect();
+    var rowRect = row.getBoundingClientRect();
+    var menuRect = menu.getBoundingClientRect();
+    var maxLeft = Math.max(8, window.innerWidth - menuRect.width - 8);
+    var left = Math.min(sidebarRect.right + 4, maxLeft);
+    var maxTop = Math.max(8, window.innerHeight - menuRect.height - 8);
+    menu.style.left = Math.round(left) + 'px';
+    menu.style.top = Math.round(Math.max(8, Math.min(rowRect.top, maxTop))) + 'px';
+  }
+  trigger.setAttribute('aria-expanded','true');
+  menu.__ouwTrigger = trigger;
+  menu.__ouwOutside = function(event){
+    if (!menu.contains(event.target) && event.target !== trigger) closeBotRelationsMenu(menu,trigger,false);
+  };
+  menu.__ouwKeydown = function(event){
+    if (event.key === 'Escape'){
+      event.preventDefault();
+      closeBotRelationsMenu(menu,trigger,true);
+    } else if (event.key === 'Tab') closeBotRelationsMenu(menu,trigger,false);
+  };
+  document.addEventListener('pointerdown',menu.__ouwOutside);
+  menu.addEventListener('keydown',menu.__ouwKeydown);
+  var item = menu.querySelector('[role="menuitem"]');
+  if (item) item.focus();
+}
+
+function closeBotRelationsMenu(menu, trigger, restoreFocus){
+  if (!menu) return;
+  menu.hidden = true;
+  menu.style.removeProperty('position');
+  menu.style.removeProperty('left');
+  menu.style.removeProperty('right');
+  menu.style.removeProperty('top');
+  if (trigger) trigger.setAttribute('aria-expanded','false');
+  if (menu.__ouwOutside) document.removeEventListener('pointerdown',menu.__ouwOutside);
+  if (menu.__ouwKeydown) menu.removeEventListener('keydown',menu.__ouwKeydown);
+  menu.__ouwOutside = null;
+  menu.__ouwKeydown = null;
+  if (restoreFocus && trigger && trigger.isConnected) trigger.focus();
+}
+
+function closeBotRelationsMenus(restoreFocus){
+  var list = $('#bot-list');
+  if (!list) return;
+  Array.prototype.forEach.call(list.querySelectorAll('.bot-relations-menu:not([hidden])'),function(menu){
+    closeBotRelationsMenu(menu,menu.__ouwTrigger || menu.closest('.bot-item') && menu.closest('.bot-item').querySelector('[data-ouw-bot-relations-menu-id]'),restoreFocus);
+  });
 }
 
 function selectVisibleBot(id){
@@ -3077,6 +3277,8 @@ function renderHeader(){
     + (state.botMode === 'space' ? '' : ("<button class=\"more-item\" id=\"btn-ctx\" role=\"menuitem\">" + tr("上下文", "Context") + "</button>"))
     + ("<button class=\"more-item\" id=\"btn-org-chart\" role=\"menuitem\">" + tr("组织架构", "Organization") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-team-mode\" role=\"menuitem\">" + tr("本人 / AI 接班", "Human / AI handoff") + "</button>")
+    + ("<button class=\"more-item\" id=\"btn-game-space\" role=\"menuitem\">" + tr("游戏空间", "Game space") + "</button>")
+    + ("<button class=\"more-item\" id=\"btn-human-team\" role=\"menuitem\">" + tr("真人团队", "People & teams") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-bot-dashboard\" role=\"menuitem\">" + tr("数据面板", "Dashboard") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-meetings\" role=\"menuitem\">" + tr("会议室", "Meeting room") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-market\" role=\"menuitem\">" + tr("市场", "Market") + "</button>")
@@ -3173,6 +3375,14 @@ function renderHeader(){
   $('#btn-team-mode').addEventListener('click', function(){
     setMoreMenu(false, false);
     window.OpenBotTeamMode.open({opener:$('#btn-more')});
+  });
+  $('#btn-human-team').addEventListener('click', function(){
+    setMoreMenu(false, false);
+    window.OpenBotHumanTeam.open({opener:$('#btn-more')});
+  });
+  $('#btn-game-space').addEventListener('click', function(){
+    setMoreMenu(false, false);
+    window.OpenBotGameSpace.open({opener:$('#btn-more')});
   });
   $('#btn-bot-dashboard').addEventListener('click', function(){
     setMoreMenu(false, false);
@@ -3465,6 +3675,7 @@ function renderChat(){
     appendToolUi(b);
     ensurePendingUi(activePending());
     refreshChatHandoffs();
+    if (appObservationUi) appObservationUi.renderHistory(b);
     window.OpenBotChatLayout.afterChatRender(b);
     return;
   }
@@ -3486,6 +3697,7 @@ function renderChat(){
       }).catch(function(e){ toast(tr("打不开这个文件：", "Couldn't open this file: ") + ((e && e.message) || e)); });
     });
   });
+  if (appObservationUi) appObservationUi.renderHistory(b);
   appendToolUi(b);
   ensurePendingUi(activePending());
   refreshChatHandoffs();
@@ -3570,13 +3782,21 @@ function appendToolUi(b, target){
     card.dataset.approvalId = req.id;
     card.dataset.approvalBot = owner.id;
     var stateText = req.state === 'allowed' ? tr("已允许", "Allowed") : req.state === 'denied' ? tr("已拒绝", "Denied") : req.state === 'cancelled' ? tr("已停止", "Stopped") : '';
-    var argsText = state.showToolDetails === true && req.args != null ? JSON.stringify(sanitizeApprovalArgs(req.args), null, 2) : '';
+    var isAppDemoApproval = req.name === 'app_demo_run';
+    var appDemoContract = isAppDemoApproval ? (req.appDemoContract || appDemoApprovalContract(req)) : null;
+    var argsText = !isAppDemoApproval && state.showToolDetails === true && req.args != null ? JSON.stringify(sanitizeApprovalArgs(req.args), null, 2) : '';
     var resultText = state.showToolDetails === true && req.result ? ' · '+esc(req.result) : '';
     var approvalTaskId = queuedApprovalTaskId(req);
     var ownerText = owner.id !== b.id ? ("<div class=\"tool-approval-owner\">" + tr("执行 Bot · ", "Worker Bot · "))+esc(owner.name)+'</div>' : '';
-    card.innerHTML = ownerText + '<div class="tool-approval-title">'+esc(req.title || tr("工具执行需要授权", "Tool execution needs approval"))+'</div>'
-      + '<div class="tool-approval-summary">'+esc(req.summary || tr("这一步会调用一个工具。", "This step will call a tool."))+'</div>'
-      + (req.risk ? ("<div class=\"tool-approval-risk\">" + tr("风险：", "Risk: "))+esc(req.risk)+'</div>' : '')
+    var approvalTitle = isAppDemoApproval ? tr("录制并执行应用演示", "Review app demo plan") : (req.title || tr("工具执行需要授权", "Tool execution needs approval"));
+    var approvalSummary = isAppDemoApproval
+      ? tr("请核对完整分镜和录制设置，再决定是否开始。", "Review every step and recording setting before deciding whether to start.")
+      : (req.summary || tr("这一步会调用一个工具。", "This step will call a tool."));
+    var approvalRisk = isAppDemoApproval && req.risk === 'confirm' ? tr("需你授权后才会开始", "Your approval is required before it starts") : req.risk;
+    card.innerHTML = ownerText + '<div class="tool-approval-title">'+esc(approvalTitle)+'</div>'
+      + '<div class="tool-approval-summary">'+esc(approvalSummary)+'</div>'
+      + (isAppDemoApproval ? renderAppDemoApprovalReview(appDemoContract) : '')
+      + (approvalRisk ? ("<div class=\"tool-approval-risk\">" + tr("风险：", "Risk: "))+esc(approvalRisk)+'</div>' : '')
       + (argsText ? ("<details class=\"tool-approval-details\" open><summary>" + tr("查看本次参数", "View parameters") + "</summary><pre>")+esc(argsText)+'</pre></details>' : '')
       + (stateText ? '<div class="tool-approval-result">'+esc(stateText)+resultText+'</div>' : '<div class="tool-approval-actions"><button class="btn primary" data-approval-allow="'+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+("\">" + tr("允许一次", "Allow once") + "</button><button class=\"btn\" data-approval-deny=\"")+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+("\">" + tr("拒绝", "Deny") + "</button><button class=\"btn danger\" data-approval-stop=\"")+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+'" data-approval-task="'+esc(approvalTaskId)+("\">" + tr("停止本轮", "Stop this run") + "</button></div>"));
     box.appendChild(card);
@@ -3617,6 +3837,157 @@ function sanitizeApprovalArgs(value, key){
   var out = {};
   Object.keys(value).slice(0,40).forEach(function(k){ out[k] = sanitizeApprovalArgs(value[k], k); });
   return out;
+}
+
+function appDemoApprovalContract(req){
+  if (!req || req.name !== 'app_demo_run' || !req.args || typeof req.args !== 'object') return null;
+  var raw = req.args.hostVerification;
+  if (!raw || typeof raw !== 'object') return null;
+  var contract;
+  try {
+    var encoded = JSON.stringify(raw);
+    if (!encoded || encoded.length > 262144) return null;
+    contract = JSON.parse(encoded);
+  } catch (_) { return null; }
+  var plan = contract.plan;
+  if (contract.schema !== 1 || !['app','application'].includes(contract.source)
+    || !contract.audio || contract.audio.system !== true || contract.audio.microphone !== true
+    || typeof contract.voice !== 'string' || !contract.voice.trim()
+    || !Number.isInteger(contract.rate) || contract.rate < 80 || contract.rate > 300
+    || !plan || !plan.target || !Number.isInteger(plan.maxRecordingSeconds)
+    || plan.maxRecordingSeconds < 1 || plan.maxRecordingSeconds > 180
+    || !Array.isArray(plan.steps) || plan.steps.length < 1 || plan.steps.length > 30) return null;
+  if (contract.foreground !== undefined) {
+    var foreground = contract.foreground;
+    var externalWindow = contract.source === 'application';
+    if (!foreground || typeof foreground !== 'object'
+      || Object.keys(foreground).sort().join(',') !== 'maxAttempts,required,timing'
+      || typeof foreground.required !== 'boolean' || foreground.required !== externalWindow
+      || foreground.timing !== 'before-recording' || !Number.isInteger(foreground.maxAttempts)
+      || foreground.maxAttempts !== (externalWindow ? 1 : 0)) return null;
+  }
+  if (contract.controls !== undefined && (!Array.isArray(contract.controls) || contract.controls.some(function(control){
+    return !control || typeof control.id !== 'string' || !control.id || typeof control.role !== 'string'
+      || ['title','description'].some(function(key){ return control[key] !== undefined && (typeof control[key] !== 'string' || control[key].length > 256); });
+  }))) return null;
+  var properties = ['exists','enabled','focused','selected','value','title'];
+  function validCondition(condition){
+    if (!condition || condition.kind !== 'ax' || !condition.locator || typeof condition.locator.id !== 'string' || !condition.locator.id
+      || !properties.includes(condition.property) || !Object.prototype.hasOwnProperty.call(condition,'equals')) return false;
+    return ['exists','enabled','focused','selected'].includes(condition.property)
+      ? typeof condition.equals === 'boolean' : typeof condition.equals === 'string';
+  }
+  var valid = plan.steps.every(function(step){
+    if (!step || typeof step.narration !== 'string' || !step.action || !step.action.locator || typeof step.action.locator.id !== 'string'
+      || !step.action.locator.id || !validCondition(step.precondition) || !validCondition(step.expected)) return false;
+    if (!['press','click','type','scroll'].includes(step.action.type)) return false;
+    if (step.action.type === 'type' && typeof step.action.text !== 'string') return false;
+    if (step.action.type === 'scroll' && (![step.action.deltaX,step.action.deltaY].every(Number.isFinite))) return false;
+    return step.holdMs === undefined || (Number.isInteger(step.holdMs) && step.holdMs >= 0 && step.holdMs <= 30000);
+  });
+  return valid ? contract : null;
+}
+
+function appDemoText(value){
+  if (typeof value === 'string') return value;
+  if (typeof value === 'boolean') return value ? tr('是','Yes') : tr('否','No');
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return tr('（未提供）','(not provided)');
+}
+
+function appDemoPropertyLabel(property){
+  var labels = { exists:tr('存在','Exists'), enabled:tr('可用','Enabled'), focused:tr('已聚焦','Focused'), selected:tr('已选中','Selected'), value:tr('值','Value'), title:tr('标题','Title') };
+  return labels[property] || String(property || '');
+}
+
+function appDemoConditionHtml(condition, locatorLabel, label){
+  var value = appDemoText(condition.equals);
+  return '<div class="tool-approval-demo-row"><span class="tool-approval-demo-label">'+esc(label)+'</span><span class="tool-approval-demo-value">'
+    +esc(locatorLabel)+' · '+esc(appDemoPropertyLabel(condition.property))+' = '+esc(value)+'</span></div>';
+}
+
+function appDemoHoldLabel(step){
+  var ms = Number.isInteger(step.holdMs) ? step.holdMs : 0;
+  if (!ms) return tr('无额外停留','No extra hold');
+  var seconds = ms / 1000;
+  var formatted = Number.isInteger(seconds) ? String(seconds) : String(Number(seconds.toFixed(3)));
+  return tr('停留 '+formatted+' 秒（'+ms+' 毫秒）','Hold for '+formatted+' s ('+ms+' ms)');
+}
+
+function appDemoActionText(action, locatorLabel){
+  if (action.type === 'press') return tr('按下控件 ','Press control ')+locatorLabel;
+  if (action.type === 'click') return tr('点击控件 ','Click control ')+locatorLabel;
+  if (action.type === 'type') return tr('在控件 ','Type into control ')+locatorLabel+tr(' 输入：',' with text: ')+action.text;
+  return tr('在控件 ','Scroll control ')+locatorLabel+tr(' 滚动：水平 ',' · horizontal ')+String(action.deltaX)+tr('，垂直 ',' · vertical ')+String(action.deltaY);
+}
+
+function appDemoRoleLabel(role){
+  var normalized = String(role || '').replace(/^AX/i,'').replace(/[^a-z]/gi,'').toLowerCase();
+  var labels = {
+    button:tr('按钮','Button'), textarea:tr('文本框','Text area'), textfield:tr('文本输入框','Text field'),
+    securetextfield:tr('密码输入框','Secure text field'), checkbox:tr('复选框','Checkbox'), radiobutton:tr('单选按钮','Radio button'),
+    popupbutton:tr('弹出按钮','Pop-up button'), combobox:tr('组合框','Combo box'), menubutton:tr('菜单按钮','Menu button'),
+    menuitem:tr('菜单项','Menu item'), slider:tr('滑块','Slider'), tab:tr('标签页','Tab'), link:tr('链接','Link'),
+    table:tr('表格','Table'), row:tr('行','Row'), statictext:tr('文本','Text'), image:tr('图像','Image'),
+    group:tr('分组','Group'), window:tr('窗口','Window')
+  };
+  return labels[normalized] || '';
+}
+
+function appDemoStepHtml(step, index, controlsById){
+  var locators = [];
+  function locatorLabel(locator){
+    var id = locator.id;
+    var pos = locators.indexOf(id);
+    if (pos < 0) { pos = locators.length; locators.push(id); }
+    var fallback = tr('控件 '+String.fromCharCode(65+pos),'Control '+String.fromCharCode(65+pos));
+    var control = controlsById && Object.prototype.hasOwnProperty.call(controlsById,id) ? controlsById[id] : null;
+    if (!control) return fallback;
+    var title = typeof control.title === 'string' ? control.title.trim() : '';
+    var description = typeof control.description === 'string' ? control.description.trim() : '';
+    var role = appDemoRoleLabel(control.role);
+    var readable = title || description;
+    if (title && description && title !== description) readable += ' · '+description;
+    if (readable) return readable+(role ? ' · '+role : '');
+    return role ? role+' · '+fallback : fallback;
+  }
+  var actionTarget = locatorLabel(step.action.locator);
+  var beforeTarget = locatorLabel(step.precondition.locator);
+  var afterTarget = locatorLabel(step.expected.locator);
+  var narration = step.narration || tr('（未提供旁白）','(No narration provided)');
+  return '<article class="tool-approval-demo-step" data-app-demo-step="'+(index+1)+'"><div class="tool-approval-demo-step-title">'
+    +esc(tr('步骤 '+(index+1),'Step '+(index+1)))+'</div>'
+    +'<div class="tool-approval-demo-row"><span class="tool-approval-demo-label">'+esc(tr('操作','Action'))+'</span><span class="tool-approval-demo-value">'+esc(appDemoActionText(step.action,actionTarget))+'</span></div>'
+    +appDemoConditionHtml(step.precondition,beforeTarget,tr('执行前','Before'))
+    +appDemoConditionHtml(step.expected,afterTarget,tr('预期结果','Expected'))
+    +'<div class="tool-approval-demo-row"><span class="tool-approval-demo-label">'+esc(tr('停留时间','Hold'))+'</span><span class="tool-approval-demo-value">'+esc(appDemoHoldLabel(step))+'</span></div>'
+    +'<div class="tool-approval-demo-row"><span class="tool-approval-demo-label">'+esc(tr('旁白','Narration'))+'</span><span class="tool-approval-demo-value">'+esc(narration)+'</span></div></article>';
+}
+
+function renderAppDemoApprovalReview(contract){
+  if (!contract) return '<div class="tool-approval-risk" data-app-demo-review="invalid">'+esc(tr('无法核验完整的应用演示方案；请拒绝或停止本次请求。','The complete app demo plan could not be verified. Decline or stop this request.'))+'</div>';
+  var sourceName = typeof contract.targetName === 'string' && contract.targetName.trim() ? contract.targetName.trim() : '';
+  if (!sourceName) sourceName = contract.source === 'app' ? 'OpenBot' : tr('所选应用','Selected application');
+  var targetName = contract.source === 'app'
+    ? sourceName+tr('（当前应用窗口）',' (current app window)')
+    : sourceName+tr('（应用窗口）',' (application window)');
+  var rawContract = JSON.stringify(contract,null,2);
+  var controlsById = Object.create(null);
+  (Array.isArray(contract.controls) ? contract.controls : []).forEach(function(control){ controlsById[control.id] = control; });
+  var planHtml = contract.plan.steps.map(function(step,index){ return appDemoStepHtml(step,index,controlsById); }).join('');
+  var foregroundHtml = contract.source === 'application' && contract.foreground && contract.foreground.required === true
+    ? '<div class="tool-approval-demo-meta-item tool-approval-demo-meta-item-wide"><strong>'+esc(tr('窗口前台','Window focus'))+'</strong>'+esc(tr('开始前会将所选应用窗口切到前台（仅尝试一次；无法确认焦点时会停止录制）','The selected application window is brought forward once before recording; recording stops if focus cannot be verified.'))+'</div>'
+    : '';
+  return '<section class="tool-approval-demo" data-app-demo-review="ready" aria-label="'+esc(tr('应用演示方案审阅','App demo plan review'))+'">'
+    +'<div class="tool-approval-demo-meta">'
+    +'<div class="tool-approval-demo-meta-item"><strong>'+esc(tr('来源与目标','Source and target'))+'</strong>'+esc(targetName)+'</div>'
+    +'<div class="tool-approval-demo-meta-item"><strong>'+esc(tr('最长录制','Recording limit'))+'</strong>'+esc(tr('最多 '+contract.plan.maxRecordingSeconds+' 秒','Up to '+contract.plan.maxRecordingSeconds+' s'))+'</div>'
+    +'<div class="tool-approval-demo-meta-item"><strong>'+esc(tr('录制音轨','Audio'))+'</strong>'+esc(tr('✓ 系统声音 · ✓ 麦克风','✓ System audio · ✓ Microphone'))+'</div>'
+    +'<div class="tool-approval-demo-meta-item"><strong>'+esc(tr('配音','Voice'))+'</strong>'+esc(contract.voice)+esc(tr(' · 语速 ',' · Rate '))+esc(String(contract.rate))+'</div>'
+    +foregroundHtml
+    +'</div><div class="tool-approval-demo-steps-heading"><strong>'+esc(tr('完整分镜 · '+contract.plan.steps.length+' 步','Complete plan · '+contract.plan.steps.length+' steps'))+'</strong><span>'+esc(tr('在列表内滚动查看全部','Scroll within the list to review all steps'))+'</span></div>'
+    +'<div class="tool-approval-demo-steps" data-app-demo-steps aria-label="'+esc(tr('全部分镜步骤','All demo steps'))+'">'+planHtml+'</div>'
+    +'<details class="tool-approval-demo-advanced"><summary>'+esc(tr('查看完整宿主合同（高级）','View full host contract (advanced)'))+'</summary><pre>'+esc(rawContract)+'</pre></details></section>';
 }
 
 function bindToolUi(box, b){
@@ -3838,7 +4209,7 @@ function syncNativeBrowserChoice(){
   button.setAttribute('title',hint);button.setAttribute('aria-description',hint);
   if(once){once.checked=selected;once.disabled=button.disabled;once.setAttribute('title',hint);once.setAttribute('aria-description',hint);}
 }
-function updateActiveBusy(){ setBusy(activePending()); syncNativeBrowserChoice(); }
+function updateActiveBusy(){ setBusy(activePending()); syncNativeBrowserChoice(); syncAppObservationUi(); }
 
 function showNoEngineNotice(bot){
   var message = bridge
@@ -3920,7 +4291,8 @@ function sendMessage(){
   if (personalComposer.ready(personalComposerKey(bot.id))) input.focus();
 }
 
-function sendBotMessage(botId,value,composerLease){
+window.OpenBotRoomRecordingSend = function(botId,text,composerLease,metadata) { return sendBotMessage(botId,text,composerLease,metadata); };
+function sendBotMessage(botId,value,composerLease,attachment){
   var bot = botById(botId), text = String(value || '').trim();
   var previous = pendingFor(botId);
   if (!text || !bot) return false;
@@ -3928,9 +4300,34 @@ function sendBotMessage(botId,value,composerLease){
   if (previous && (!bridge || typeof bridge.steerChat !== 'function')) { toast(tr("请先停止当前回复", "Stop the current reply first")); return false; }
   if (state.activeId === botId) window.OpenBotChatLayout.followLatest(true);
   delete boardNotices[botId];
-  bot.messages.push({id:'msg_user_'+now().toString(36)+'_'+Math.random().toString(36).slice(2,10), role:'user', text:text, ts:now()});
+  var userMessage = {id:'msg_user_'+now().toString(36)+'_'+Math.random().toString(36).slice(2,10), role:'user', text:text, ts:now()};
+  if (attachment && /^[a-f0-9]{32}$/.test(String(attachment.recordingId || '')) &&
+      Number.isFinite(Number(attachment.at)) && Number.isInteger(Number(attachment.width)) && Number(attachment.width) > 0 &&
+      Number.isInteger(Number(attachment.height)) && Number(attachment.height) > 0 &&
+      Number.isFinite(Number(attachment.durationSeconds)) && Number(attachment.durationSeconds) >= 0 && Number(attachment.durationSeconds) <= 180 &&
+      Number.isFinite(Number(attachment.bytes)) && Number(attachment.bytes) >= 0 && Number(attachment.bytes) <= 134217728 &&
+      attachment.audio && attachment.audio.system === true && attachment.audio.microphone === true &&
+      ['app','application','screen'].indexOf(attachment.source) >= 0){
+    userMessage.appRecording={recordingId:String(attachment.recordingId),at:Number(attachment.at),width:Number(attachment.width),height:Number(attachment.height),
+      source:attachment.source,durationSeconds:Number(attachment.durationSeconds),bytes:Number(attachment.bytes),audio:{system:true,microphone:true}};
+    if(typeof attachment.targetName==='string'&&attachment.targetName.trim())userMessage.appRecording.targetName=attachment.targetName.trim().slice(0,120);
+    if(Number.isInteger(Number(attachment.frameCount))&&Number(attachment.frameCount)>=0)userMessage.appRecording.frameCount=Number(attachment.frameCount);
+    if(typeof attachment.stopReason==='string'&&attachment.stopReason.trim())userMessage.appRecording.stopReason=attachment.stopReason.trim().slice(0,100);
+  }else if (attachment && /^[a-f0-9]{32}$/.test(String(attachment.captureId || '')) &&
+      Number.isFinite(Number(attachment.at)) && Number.isInteger(Number(attachment.width)) && Number(attachment.width) > 0 &&
+      Number.isInteger(Number(attachment.height)) && Number(attachment.height) > 0){
+    var observationSource=['app','application','screen'].indexOf(attachment.source)>=0?attachment.source:'app';
+    userMessage.appObservation = {captureId:String(attachment.captureId),at:Number(attachment.at),width:Number(attachment.width),height:Number(attachment.height),source:observationSource};
+    if(typeof attachment.targetName==='string'&&attachment.targetName.trim())userMessage.appObservation.targetName=attachment.targetName.trim().slice(0,120);
+  }
+  bot.messages.push(userMessage);
   save();
-  if (state.activeId === botId) appendMsg('user', text);
+  var chatIndex = bot.messages.length - 1;
+  if (state.activeId === botId) {
+    var userBubble = appendMsg('user', text);
+    if (userBubble) userBubble.dataset.chatIndex = String(chatIndex);
+  }
+  if (state.activeId === botId && appObservationUi) appObservationUi.renderHistory(bot);
   if (previous) queueCorrection(bot,previous,text,composerLease);
   else if (botLive(bot)) startReal(bot, text);
   else showNoEngineNotice(bot);
@@ -6556,7 +6953,7 @@ function publishRoleLabelState(){window.OpenBotRoleLabelState={botRoleLabels:nor
 function roleLabelFor(bot,role,language){
   var api=roleLabelApi();
   if(api&&typeof api.resolveRoleLabel==='function')return api.resolveRoleLabel(state,bot,role,language||roleLabelLanguage());
-  var builtin={primary:{zh:'主 BOT',en:'Memory BOT'},leader:{zh:'组长',en:'Group lead'},member:{zh:'成员 BOT',en:'Member BOT'}};
+  var builtin={primary:{zh:'主 BOT',en:'Primary BOT'},leader:{zh:'组长',en:'Group lead'},member:{zh:'成员 BOT',en:'Member BOT'}};
   return builtin[role]&&builtin[role][language||roleLabelLanguage()]||role;
 }
 window.OpenBotRoleLabelFor=roleLabelFor;
@@ -7166,6 +7563,7 @@ function closeSettings(){
 
 function renderAppConnections(){
   if(window.OpenBotAppCatalog){var grid=$('#set-panel-apps .apps-grid');window.OpenBotAppCatalog.mount(grid);window.OpenBotAppCatalog.applyExistingLogos(grid);}
+  if(window.OpenBotAppAccountHost)window.OpenBotAppAccountHost.update({bots:state.bots,channelStatus:chStatus,bridge:bridge,openTelegram:configureAppTelegram});
   var target=botById(state.primaryBotId),name=$('#apps-primary-name'),status=$('#apps-telegram-status'),button=$('#apps-telegram');
   if (!name || !status || !button) return;
   name.textContent=target?target.name:tr("尚未设置主 Bot", "No Main Bot selected");
@@ -7187,8 +7585,8 @@ function renderAppConnections(){
   status.textContent=text;status.dataset.state=tone;
 }
 
-function configureAppTelegram(){
-  var target=botById(state.primaryBotId);
+function configureAppTelegram(accountId){
+  var target=botById(typeof accountId==='string'?accountId:state.primaryBotId);
   if(!target||!bridge||!bridge.bindChannel)return;
   window.OpenBotChatLayout.exitFocus();
   closeSettings();closeOrgDrawer();state.activeId=target.id;state.configOpen=true;renderAll();
@@ -7496,6 +7894,7 @@ function syncProjectCollaboration(){
   if(!projectCollaborationController){
     projectCollaborationController=window.OpenBotProjectCollaboration.create({bridge:bridge,getScope:unifiedWorkspaceScope,
       onNavigate:function(target){setProjectCollaborationOpen(false);if(unifiedWorkspaceController&&target.projectId){unifiedWorkspaceController.setView('projects');unifiedWorkspaceController.open({type:'Project',id:target.projectId});}},
+      onOpenProjectWatch:function(target){setProjectCollaborationOpen(true);if(projectCollaborationController&&target&&target.projectId)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{projectId:target.projectId});},
       onOpenBot:function(botId){setProjectCollaborationOpen(false);selectVisibleBot(botId);}
     });
     var entry=document.getElementById('project-collaboration-entry');
@@ -7548,6 +7947,7 @@ function renderAll(){
   if (state.botMode === 'space') state.view='chat';
   var projection = botScopeProjection();
   if (state.botMode === 'space') state.activeId = projection.activeBotId || null;
+  syncAppObservationUi();
   document.body.dataset.view = state.view;
   document.body.dataset.historySide = state.chatHistorySide === 'right' ? 'right' : 'left';
   if(state.view!=='chat' && window.OpenBotChatLayout)window.OpenBotChatLayout.exitFocus();
@@ -7978,6 +8378,7 @@ function showToolApproval(req){
   if (!req || !req.id) return;
   var botId = req.botId || (activeBot() && activeBot().id);
   if (!botId) return;
+  var demoContract = appDemoApprovalContract(req);
   var list = toolApprovalsByBot[botId] || (toolApprovalsByBot[botId] = []);
   var hit = list.filter(function(x){ return x.id === req.id; })[0];
   var link = {
@@ -7989,9 +8390,13 @@ function showToolApproval(req){
     for (var k in req) hit[k] = req[k];
     for (var lk in link) hit[lk] = link[lk];
     hit.args = sanitizeApprovalArgs(req.args);
+    if (req.name) hit.name = req.name;
+    if (req.name === 'app_demo_run') hit.appDemoContract = demoContract;
   }
   else {
-    list.push(Object.assign(link, { title:req.title || tr("工具执行需要授权", "Tool execution needs approval"), summary:req.summary || '', args:sanitizeApprovalArgs(req.args), risk:req.risk || '', state:'pending' }));
+    list.push(Object.assign(link, { name:req.name || '', appDemoContract:demoContract,
+      title:req.title || tr("工具执行需要授权", "Tool execution needs approval"), summary:req.summary || '',
+      args:sanitizeApprovalArgs(req.args), risk:req.risk || '', state:'pending' }));
   }
   advanceBrainActivity(botId, Object.assign({},req,{type:'approval-pending'}));
   syncBrainActivity();
@@ -8689,7 +9094,7 @@ function init(){
   if (agentsBtn) agentsBtn.addEventListener('click', openAgents);
   initAgentWorkspace();
   window.OpenBotMeetings.init({bridge:bridge});
-  window.OpenBotMarket.init({bridge:bridge, openBot:function(botId){ selectVisibleBot(botId); }});
+  window.OpenBotMarket.init({bridge:bridge, getScope:unifiedWorkspaceScope, openBot:function(botId){ selectVisibleBot(botId); }});
   window.OpenBotOrgWorkspaces.init({bridge:bridge,onStateChange:onInlineOrganizationState,onSelectionChange:onInlineSelection,onOpenBot:function(botId){
     if(!botById(botId))return;
     state.view='chat';
@@ -8703,6 +9108,7 @@ function init(){
       if(selection)window.OpenBotOrgWorkspaces.select(selection);
     }).catch(function(error){toast(error.message || tr('无法打开工作空间','Could not open Spaces'));});
   }});
+  window.OpenBotHumanTeam.init({bridge:bridge});
   $('#task-cancel').addEventListener('click', closeTaskModal);
   $('#task-start').addEventListener('click', submitTask);
   $('#task-mask').addEventListener('click', function(e){ if (e.target === this) closeTaskModal(); });
@@ -8738,6 +9144,38 @@ function init(){
     }
   });
   personalComposer=window.OpenBotComposerDrafts.create($('#chat-input'),{resize:window.OpenBotChatLayout.resize});
+  if (window.OpenBotAppRecording){
+    appRecordingUi=window.OpenBotAppRecording.create({
+      bridge:bridge,input:$('#chat-input'),statusNode:$('#app-recording-status'),stopButton:$('#app-recording-stop'),
+      previewButton:$('#app-recording-preview'),sendButton:$('#app-recording-send'),titleNode:$('#app-recording-status-title'),
+      durationNode:$('#app-recording-duration'),detailNode:$('#app-recording-status-detail'),messageNode:$('#app-recording-status-message'),audioNode:$('#app-recording-audio-status'),
+      dialog:$('#app-recording-preview-dialog'),dialogTitle:$('#app-recording-preview-title'),dialogClose:$('#app-recording-preview-close'),
+      dialogStatus:$('#app-recording-preview-status'),dialogRetry:$('#app-recording-preview-retry'),video:$('#app-recording-video'),dialogSend:$('#app-recording-preview-send'),
+      getSelectedBotId:function(){return state.activeId||state.primaryBotId||(state.bots[0]&&state.bots[0].id)||null;},getBotName:function(id){var bot=botById(id);return bot&&bot.name||'';},
+      hasSentRecording:function(id,recordingId){var bot=botById(id);return !!(bot&&Array.isArray(bot.messages)&&bot.messages.some(function(message){return message&&message.role==='user'&&message.appRecording&&String(message.appRecording.recordingId)===String(recordingId);}));},
+      composerReady:function(id){return !!personalComposer&&personalComposer.ready(personalComposerKey(id));},
+      readComposer:function(id){return personalComposer&&personalComposer.ready(personalComposerKey(id))?String($('#chat-input').value||''):null;},
+      takeComposer:function(id){return personalComposer&&personalComposer.take(personalComposerKey(id));},
+      restoreComposer:function(lease){return personalComposer&&personalComposer.restore(lease);},
+      send:sendBotMessage,translate:tr,onChange:function(){syncAppObservationUi();}
+    });
+    if(bridge.onGameRoomRecordingChanged)bridge.onGameRoomRecordingChanged(function(){ appRecordingUi.sync(); });
+  }
+  if (window.OpenBotAppObservation){
+    appObservationUi=window.OpenBotAppObservation.create({
+      bridge:bridge,button:$('#app-observe-button'),menu:$('#app-observation-menu'),feedback:$('#app-observation-feedback'),input:$('#chat-input'),
+      recording:appRecordingUi,
+      menuStatus:$('#app-observation-menu-status'),permissionsButton:$('#app-observation-permissions'),menuCloseButton:$('#app-observation-menu-close'),
+      applicationPane:$('#app-observation-application-pane'),applicationTargets:$('#app-observation-application-targets'),applicationStatus:$('#app-observation-application-status'),
+      applicationBackButton:$('#app-observation-application-back'),applicationRefreshButton:$('#app-observation-application-refresh'),
+      getActiveBotId:function(){var bot=activeBot();return bot&&state.botMode!=='space'&&state.view==='chat'?bot.id:null;},
+      getBotMode:function(){return state.botMode;},getView:function(){return state.view;},
+      isPending:function(id){return !!pendingFor(id);},composerReady:function(id){return !!personalComposer&&personalComposer.ready(personalComposerKey(id));},
+      takeComposer:function(id){return personalComposer&&personalComposer.take(personalComposerKey(id));},
+      restoreComposer:function(lease){return personalComposer&&personalComposer.restore(lease);},
+      send:sendBotMessage,translate:tr
+    });
+  }
   window.OpenBotDialogs.init();
   initRoleLabelSettings();
   window.OpenBotCloud.init({bridge:bridge,onAdvanced:openNode});

@@ -7,7 +7,7 @@ const fs = require('fs'), path = require('path'), os = require('os'), http = req
 const { _electron } = require('playwright-core');
 const root = path.resolve(__dirname, '..');
 const OUT = process.env.OPENBOT_E2E_OUT || path.join(root, '..', 'native-mainline-evidence', '20261021-supervisor-market', 'visual');
-const AWESOME = process.env.AWESOME_REPO || require('node:path').resolve(__dirname, '../../awesome-bot');
+const AWESOME = process.env.AWESOME_REPO || require('node:path').join(require('node:os').tmpdir(), 'openbot-public-acceptance', "awesome-bot");
 const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-visual-'));
 const home = path.join(owned, 'home');
 fs.mkdirSync(home, { recursive: true }); fs.mkdirSync(OUT, { recursive: true });

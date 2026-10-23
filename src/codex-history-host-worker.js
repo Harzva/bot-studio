@@ -2,7 +2,9 @@
 
 const { parentPort, workerData } = require('node:worker_threads');
 const { createCodexHistoryAdapter } = require('./codex-history/index.cjs');
-const adapter = createCodexHistoryAdapter({ homes: workerData.homes, snapshotRoot: workerData.snapshotRoot });
+const adapter = workerData.homes.some(home => home.runtime)
+  ? require('./agent-history-adapter').createAgentHistoryAdapter({ homes: workerData.homes, snapshotRoot: workerData.snapshotRoot })
+  : createCodexHistoryAdapter({ homes: workerData.homes, snapshotRoot: workerData.snapshotRoot });
 let queue = Promise.resolve();
 parentPort.on('message', message => {
   queue = queue.then(async () => {
@@ -17,7 +19,7 @@ parentPort.on('message', message => {
       if (Buffer.byteLength(JSON.stringify(result)) > 8 * 1024 * 1024) throw Object.assign(new Error('本页历史过大，请减少分页大小'), { code: 'CODEX_HISTORY_PAGE_TOO_LARGE' });
       parentPort.postMessage({ id, result });
     } catch (error) {
-      parentPort.postMessage({ id, error: { code: error.code || 'CODEX_HISTORY_FAILED', message: error.code?.startsWith('CODEX_HISTORY_') ? error.message : '无法读取 Codex 历史，请检查来源是否可用' } });
+      parentPort.postMessage({ id, error: { code: error.code || 'CODEX_HISTORY_FAILED', message: error.code?.startsWith('CODEX_HISTORY_') ? error.message : '无法读取智能体历史，请检查来源格式与状态' } });
     }
   }).catch(() => {});
 });

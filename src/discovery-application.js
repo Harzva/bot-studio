@@ -1,0 +1,157 @@
+'use strict';
+// Explicit owner apply only. Steps are durable and independently retryable;
+// an interrupted plan never rolls back objects created by other authorities.
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+const path = require('node:path');
+const { sha } = require('./unified-provenance');
+const { atomicWrite } = require('./unified-thread-store');
+const { validateRecommendations } = require('./discovery-profile');
+const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
+const clone = value => structuredClone(value);
+const token = (...parts) => sha(parts).slice(0, 48);
+const operation = (...parts) => 'discovery_' + token(...parts);
+const within = (file, root) => file === root || file.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+function privateDirectory(dir) {
+  if (!path.isAbsolute(dir || '')) fail('DA_HOST_REQUIRED', '应用日志需要绝对私有目录');
+  fs.mkdirSync(dir, { mode: 0o700, recursive: true });
+  const stat = fs.lstatSync(dir);
+  if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid() || stat.mode & 0o077) fail('DA_UNSAFE_JOURNAL', '应用日志目录不是本人私有目录');
+}
+class DiscoveryApplication {
+  constructor({ workspace, organization, createBot, getBots, dir, authorize, bindRoot = null }) {
+    if (!workspace || typeof organization?.createSpace !== 'function' || [createBot, getBots, authorize].some(fn => typeof fn !== 'function') || bindRoot !== null && typeof bindRoot !== 'function') fail('DA_HOST_REQUIRED', '应用需要宿主创建和授权接口');
+    privateDirectory(dir);
+    Object.assign(this, { workspace, organization, createBot, getBots, dir, authorize, bindRoot });
+    this.queue = Promise.resolve();
+  }
+  apply(input) {
+    // Freeze caller data before queueing; only the cancellation signal is live.
+    let copied;
+    try {
+      copied = { ...clone({ profileId: input.profileId, inventory: input.inventory, proposal: input.proposal, scope: input.scope }), signal: input.signal };
+    } catch (_) { return Promise.reject(Object.assign(new Error('应用参数必须为数据'), { code: 'DA_INVALID_INPUT' })); }
+    const work = this.queue.catch(() => {}).then(() => this.perform(copied));
+    this.queue = work.catch(() => {});
+    return work;
+  }
+  async guard(input) {
+    if (input.signal?.aborted) fail('DA_ABORTED', '应用已取消；已完成步骤仍然保留');
+    if (await this.authorize({ scope: input.scope, profileId: input.profileId, inventory: input.inventory, proposal: input.proposal }) !== true) fail('DA_SCOPE_DENIED', '应用授权已失效');
+    if (input.signal?.aborted) fail('DA_ABORTED', '应用已取消；已完成步骤仍然保留');
+  }
+  read(file) {
+    let stat;
+    try { stat = fs.lstatSync(file); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.uid !== process.getuid() || stat.mode & 0o077 || stat.size > 20 * 1024 * 1024) fail('DA_UNSAFE_JOURNAL', '应用日志不可安全读取');
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    try { return JSON.parse(fs.readFileSync(fd, 'utf8')); } finally { fs.closeSync(fd); }
+  }
+  async perform(input) {
+    const { profileId, inventory, proposal, scope } = input;
+    if (typeof profileId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(profileId) || !scope || scope.spaceId !== 'personal' || !Number.isSafeInteger(scope.scopeRevision) || scope.scopeRevision < 0 || inventory?.status === 'aborted' || !Array.isArray(inventory?.projects) || inventory.projects.some(project => typeof project?.id !== 'string' || typeof project?.name !== 'string' || !project.name.trim()) || !Array.isArray(inventory?.roots) || inventory.roots.length > 64 || inventory.roots.some(root => !path.isAbsolute(root || '')) || Buffer.byteLength(JSON.stringify([inventory, proposal])) > 16 * 1024 * 1024) fail('DA_INVALID_INPUT', '应用需要完整个人扫描、计划与当前空间');
+    await this.guard(input);
+    const validation = validateRecommendations(proposal, { inventory, existingBots: await this.getBots() });
+    if (!validation.valid || !proposal.workspaces.length || proposal.workspaces.some(space => !space.botIds.length)) fail('DA_INVALID_PROPOSAL', validation.errors.join('; ') || '每个空间至少需要一个 BOT');
+    const file = path.join(this.dir, 'apply-' + token(profileId) + '.json');
+    const digest = sha({ profileId, inventory, proposal, spaceId: scope.spaceId });
+    let journal = this.read(file);
+    if (journal && (journal.schemaVersion !== 'openbot.discovery-application/1' || journal.planDigest !== digest)) fail('DA_PLAN_CONFLICT', '此 Profile 已冻结另一份应用计划');
+    if (journal && (!journal.steps || typeof journal.steps !== 'object' || Array.isArray(journal.steps))) fail('DA_JOURNAL_RECOVERY_REQUIRED', '应用日志步骤缺失，请核查保留记录');
+    journal ||= { schemaVersion: 'openbot.discovery-application/1', profileId, planDigest: digest, status: 'running', steps: {}, lastError: null };
+    const save = () => atomicWrite(file, journal);
+    const step = async (key, run) => {
+      await this.guard(input);
+      if (journal.steps[key]?.status === 'done') return clone(journal.steps[key].result);
+      journal.steps[key] = { status: 'running' }; journal.status = 'running'; journal.lastError = null; save();
+      const result = await run();
+      // Record completed side effects even if the owner changes scope while
+      // the host call runs. Reauthorization gates the next action and response.
+      journal.steps[key] = { status: 'done', result: clone(result) }; save();
+      await this.guard(input);
+      return result;
+    };
+    const mapping = { bots: Object.create(null), workspaces: Object.create(null), projects: Object.create(null) }, entities = { bots: [], workspaces: [], projects: [], roots: [] }, warnings = [];
+    try {
+      save();
+      const botLookup = new Map((await this.getBots()).map(bot => [bot.id, bot]));
+      const referencedBots = new Set(proposal.workspaces.flatMap(group => group.botIds));
+      for (const bot of proposal.bots.filter(row => referencedBots.has(row.id))) {
+        const result = await step('bot:' + bot.id, async () => {
+          if (bot.action === 'reuse') {
+            if (!botLookup.has(bot.existingBotId)) fail('DA_BOT_UNAVAILABLE', '选定的 BOT 已不可用');
+            return { botId: bot.existingBotId, reused: true };
+          }
+          // Host wraps BotCreationService to set the DeepSeek provider before
+          // acknowledging. Default creation leaves all tools disabled.
+          const created = await this.createBot({ name: bot.name.trim().slice(0, 40), executorId: 'dsh', model: 'deepseek-flash', persona: bot.role,
+            requestId: operation(profileId, 'bot', bot.id) });
+          if (created?.ok !== true || typeof created.botId !== 'string') fail('DA_BOT_CREATE_FAILED', 'BOT 创建未确认');
+          return { botId: created.botId, reused: false };
+        });
+        mapping.bots[bot.id] = result.botId;
+      }
+      const currentBots = await this.getBots();
+      for (const group of proposal.workspaces) {
+        const memberBotIds = group.botIds.map(id => mapping.bots[id] || id);
+        if (memberBotIds.some(id => !currentBots.some(bot => bot.id === id))) fail('DA_BOT_UNAVAILABLE', '空间成员 BOT 已不可用');
+        const created = await step('space:' + group.id, async () => {
+          const requestId = operation(profileId, 'space', group.id);
+          const state = await this.organization.createSpace({ name: group.name, leaderBotId: memberBotIds[0], memberBotIds, requestId });
+          const expectedPrefix = 'space_req_' + crypto.createHash('sha256').update(JSON.stringify(requestId)).digest('hex').slice(0, 32) + '_';
+          const space = state?.spaces?.find(space => space.id.startsWith(expectedPrefix));
+          if (!space) fail('DA_SPACE_CREATE_FAILED', '工作空间创建未确认');
+          return space;
+        });
+        this.workspace.state({ spaceId: created.id, scopeRevision: scope.scopeRevision });
+        mapping.workspaces[group.id] = created.id; entities.workspaces.push(created);
+        for (const id of memberBotIds) if (!mapping.bots[id] && !proposal.bots.some(bot => bot.id === id)) mapping.bots[id] = id;
+        for (const scanId of group.projectIds) {
+          const scanProject = inventory.projects.find(project => project.id === scanId);
+          const key = group.id + ':' + scanId;
+          const project = await step('project:' + key, () => {
+            const result = this.workspace.command({ spaceId: created.id, scopeRevision: scope.scopeRevision, action: 'createProject',
+              operationId: operation(profileId, 'project', group.id, scanId), name: scanProject.name.slice(0, 160),
+              description: '从已选择的本机目录初始化。项目归属待确认。' });
+            if (result?.ok !== true || result.entity?.type !== 'Project') fail('DA_PROJECT_CREATE_FAILED', '项目创建未确认');
+            return result.entity;
+          });
+          this.workspace.read(created.id, 'Project', project.id);
+          (mapping.projects[scanId] ||= []).push({ workspaceId: group.id, spaceId: created.id, projectId: project.id });
+          entities.projects.push(project);
+          await step('owner:' + key, () => {
+            const result = this.workspace.command({ spaceId: created.id, scopeRevision: scope.scopeRevision, action: 'relate',
+              operationId: operation(profileId, 'owner', group.id, scanId), subjectRef: this.workspace.botReference(created.id, memberBotIds[0]),
+              predicate: 'bot_owns_project', objectRef: { type: 'Project', id: project.id } });
+            return { relationId: result.entity.id };
+          });
+          const bindingPath = scanProject.canonicalPath || scanProject.checkoutPaths?.[0];
+          if (bindingPath && this.bindRoot && inventory.roots.some(root => within(bindingPath, root))) {
+            const bound = await step('root:' + key, async () => { const receipt = await this.bindRoot({ scope, spaceId: created.id, scopeRevision: scope.scopeRevision,
+              projectId: project.id, scanProject: clone(scanProject), inventory: clone(inventory), operationId: operation(profileId, 'root', group.id, scanId), signal: input.signal });
+              if (!(receipt?.entity || receipt)?.id) fail('DA_ROOT_BIND_FAILED', '文件根绑定未确认');
+              return receipt; });
+            if (!(bound?.entity || bound)?.id) fail('DA_ROOT_BIND_FAILED', '文件根绑定未确认');
+            entities.roots.push(bound.entity || bound);
+          } else warnings.push({ scanProjectId: scanId, projectId: project.id, code: 'ROOT_NOT_BOUND' });
+        }
+      }
+      const allBots = await this.getBots();
+      for (const id of new Set(Object.values(mapping.bots))) {
+        const bot = allBots.find(bot => bot.id === id);
+        if (!bot) fail('DA_BOT_UNAVAILABLE', '已应用 BOT 当前不可用');
+        // Never return state, credentials, private messages or mutable BOT bodies.
+        entities.bots.push({ id: bot.id, name: bot.name, reused: proposal.bots.some(row => row.action === 'reuse' && row.id === id) });
+      }
+      await this.guard(input);
+      journal.status = 'complete'; journal.lastError = null; journal.mapping = mapping; save();
+      return { ok: true, status: 'complete', profileId, mapping, entities, warnings, journalRef: file,
+        deferredRecommendations: { skills: clone(proposal.skills), continuity: clone(proposal.continuity) } };
+    } catch (error) {
+      journal.status = error.code === 'DA_ABORTED' ? 'interrupted' : 'failed';
+      journal.lastError = { code: /^[A-Z0-9_]{1,100}$/.test(error.code || '') ? error.code : 'DA_APPLY_FAILED' }; save();
+      throw Object.assign(error, { profileId, journalRef: file });
+    }
+  }
+}
+module.exports = { DiscoveryApplication };

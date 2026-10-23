@@ -1,0 +1,266 @@
+{
+  "schema": "openbot.game-market/1",
+  "version": 1,
+  "entries": [
+    {
+      "id": "doudizhu",
+      "name": "斗地主",
+      "version": "0.1.0",
+      "rulesVersion": "doudizhu/1",
+      "seats": {
+        "min": 3,
+        "max": 3
+      },
+      "packageName": "@openbot-games/doudizhu",
+      "packageFile": "packages/doudizhu-0.1.0.tgz",
+      "packageSha256": "8e87640024656f3a809078cee9c0502a6bb3821a0fc785762bfc0e27d8c8b80b",
+      "downloadBytes": 240339,
+      "installedBytes": 633757,
+      "files": 71,
+      "icon": "icons/doudizhu.svg",
+      "license": "MIT",
+      "repository": null,
+      "publication": "local-catalog-unpublished",
+      "provenance": {
+        "sourceRoot": "workspace:work/native-game-space",
+        "head": "2ab79ea7fa0f78943320b71ee07db87f649a3254",
+        "sourceDirty": true,
+        "originalFiles": {
+          "src/game-plugin/games/doudizhu/game.json": "8b50c65278a1be15b7a739380e9da7a83c84a7809a4fd3cca489329d3c61c58f",
+          "src/game-plugin/engine.cjs": "b12318acc43c3260ad49f4af736f67d40317534f0d2935b541687afda4820dc8"
+        },
+        "snapshot": "stable two-read per file; independent copy, source not modified"
+      }
+    },
+    {
+      "id": "mahjong",
+      "name": "麻将",
+      "version": "0.1.0",
+      "rulesVersion": "mahjong/1",
+      "seats": {
+        "min": 4,
+        "max": 4
+      },
+      "packageName": "@openbot-games/mahjong",
+      "packageFile": "packages/mahjong-0.1.0.tgz",
+      "packageSha256": "65dad755758ad1a826898a72e68f426b187d2933bcd0a346adef3093a3e9da7d",
+      "downloadBytes": 67540,
+      "installedBytes": 568940,
+      "files": 51,
+      "icon": "icons/mahjong.svg",
+      "license": "MIT",
+      "repository": null,
+      "publication": "local-catalog-unpublished",
+      "provenance": {
+        "sourceRoot": "workspace:work/native-game-space",
+        "head": "2ab79ea7fa0f78943320b71ee07db87f649a3254",
+        "sourceDirty": true,
+        "originalFiles": {
+          "src/game-plugin/games/mahjong/game.json": "06b396e2fd1441cf4c2f730cef9563cabc78de94c4ec17c95e0e4b1dcc586b10",
+          "src/game-plugin/engine.cjs": "b12318acc43c3260ad49f4af736f67d40317534f0d2935b541687afda4820dc8"
+        },
+        "snapshot": "stable two-read per file; independent copy, source not modified"
+      }
+    },
+    {
+      "id": "sealed-bid",
+      "name": "暗标拍卖会",
+      "version": "0.1.0",
+      "rulesVersion": "sealed-bid/1",
+      "seats": {
+        "min": 2,
+        "max": 6
+      },
+      "packageName": "@openbot-games/sealed-bid",
+      "packageFile": "packages/sealed-bid-0.1.0.tgz",
+      "packageSha256": "bca6eb775906644f1a1216a7283908d2a0c856fbdc23e56b398de816378b74d3",
+      "downloadBytes": 21537,
+      "installedBytes": 50156,
+      "files": 21,
+      "icon": "icons/sealed-bid.svg",
+      "license": "MIT",
+      "repository": null,
+      "publication": "local-catalog-unpublished",
+      "provenance": {
+        "sourceRoot": "workspace:work/native-game-space",
+        "head": "2ab79ea7fa0f78943320b71ee07db87f649a3254",
+        "sourceDirty": true,
+        "originalFiles": {
+          "src/game-plugin/games/sealed-bid/game.json": "c527dc3eb42e26186706ce1cbe18162b88f8b91c916b42c4ed67737b078b48c8",
+          "src/game-plugin/games/sealed-bid/engine.cjs": "b7efd2f24d09b29b39bc0067d9bae6ea14dfa32de8ce5f83e78f16ae97acb440"
+        },
+        "snapshot": "stable two-read per file; independent copy, source not modified"
+      }
+    },
+    {
+      "id": "caravan",
+      "name": "驿路通商",
+      "version": "0.1.0",
+      "rulesVersion": "caravan/1",
+      "seats": {
+        "min": 3,
+        "max": 5
+      },
+      "packageName": "@openbot-games/caravan",
+      "packageFile": "packages/caravan-0.1.0.tgz",
+      "packageSha256": "876201e7c6835534e83b21dc9b70ddf2b20212f696822043edcece779256a16d",
+      "downloadBytes": 24748,
+      "installedBytes": 62049,
+      "files": 22,
+      "icon": "icons/caravan.svg",
+      "license": "MIT",
+      "repository": null,
+      "publication": "local-catalog-unpublished",
+      "provenance": {
+        "sourceRoot": "workspace:work/native-caravan-space",
+        "head": "1de62390dcbac39d6d0993a71e844b983bdf65fd",
+        "sourceDirty": true,
+        "originalFiles": {
+          "src/game-plugin/games/caravan/game.json": "9b013aa2364952a68db71771affd4a189fd13122561a5381b091ccbc5c766b59",
+          "src/game-plugin/games/caravan/engine.cjs": "d20fa7e06a33a5b54581bd549d82babdcfc20be8d612a2e21429d2a3f15d9d71",
+          "src/game-plugin/games/caravan/map.cjs": "7467e31a5e3c1f9525b77c5ae795fc32f25741452fbf9724070f4e08038cd68d"
+        },
+        "snapshot": "stable two-read per file; independent copy, source not modified"
+      }
+    },
+    {
+      "id": "lantern-watch",
+      "name": "灯塔守夜",
+      "version": "0.1.0",
+      "rulesVersion": "lantern-watch/1",
+      "seats": {
+        "min": 3,
+        "max": 6
+      },
+      "packageName": "@openbot-games/lantern-watch",
+      "packageFile": "packages/lantern-watch-0.1.0.tgz",
+      "packageSha256": "73c8c04049d0eb6c9859c18efec73739c39a865a7200fdf8f2820e0b64b6f6c1",
+      "downloadBytes": 20953,
+      "installedBytes": 50941,
+      "files": 21,
+      "icon": "icons/lantern-watch.svg",
+      "license": "MIT",
+      "repository": null,
+      "publication": "local-catalog-unpublished",
+      "provenance": {
+        "sourceRoot": "workspace:work/native-game-quire",
+        "head": "1de62390dcbac39d6d0993a71e844b983bdf65fd",
+        "sourceDirty": true,
+        "originalFiles": {
+          "src/game-plugin/games/lantern-watch/game.json": "8c6b2e4de21d9c551794f4505815d2035732b3125617ee96c075ae8278080d53",
+          "src/game-plugin/games/lantern-watch/engine.cjs": "cac8fb99aba23709a50fe2e81dc4175c951d1ad7057e22db4b9f2c7604141a6a"
+        },
+        "snapshot": "stable two-read per file; independent copy, source not modified"
+      }
+    },
+    {
+      "id": "rails",
+      "name": "铁道计划",
+      "version": "0.1.0",
+      "rulesVersion": "1.0.0",
+      "seats": {
+        "min": 2,
+        "max": 4
+      },
+      "packageName": "@openbot-games/rails",
+      "packageFile": "packages/rails-0.1.0.tgz",
+      "packageSha256": "52f0a7297323f0f0f94e86489d22fa6c91f1b745e8f2dae8bf49f686cd2c4d49",
+      "downloadBytes": 24339,
+      "installedBytes": 64364,
+      "files": 29,
+      "icon": "icons/rails.svg",
+      "license": "MIT",
+      "repository": null,
+      "publication": "local-catalog-unpublished",
+      "provenance": {
+        "sourceRoot": "workspace:work/native-game-rails",
+        "head": "1de62390dcbac39d6d0993a71e844b983bdf65fd",
+        "sourceDirty": true,
+        "originalFiles": {
+          "src/game-rails/game.json": "c66f5917ead336d0a79a48b609e8d0259df817a5bcde34c2fd2ff69376b056ec",
+          "src/game-rails/engine.cjs": "69c5ab2f62bf2a2e256999664a8206f4cb5923e85218ced55e3a0b373683f2d3",
+          "src/game-rails/map-data.cjs": "1c41b623624e8ed43b6cca09fd31c0b24a1557e31caa506c46f9e9150f9d9455",
+          "src/game-rails/policy-baseline.cjs": "e198cadb08ad6579f715febf65aed9547958e86cce6be4ddc5789ce6b4075aa2"
+        },
+        "snapshot": "stable two-read per file; independent copy, source not modified"
+      }
+    },
+    {
+      "id": "magictower",
+      "name": "魔塔·救公主",
+      "version": "0.1.0",
+      "rulesVersion": "mt1",
+      "seats": {
+        "min": 1,
+        "max": 1
+      },
+      "packageName": "@openbot-games/magictower",
+      "packageFile": "packages/magictower-0.1.0.tgz",
+      "packageSha256": "730030f72c4c6c938b0037a12271f33d3fc57c043484375410c6d2140e4f4181",
+      "downloadBytes": 38535,
+      "installedBytes": 104492,
+      "files": 18,
+      "icon": "icons/magictower.svg",
+      "license": "MIT",
+      "repository": null,
+      "publication": "local-catalog-unpublished",
+      "provenance": {
+        "sourceRoot": "workspace:work/native-game-space",
+        "head": "2ab79ea7fa0f78943320b71ee07db87f649a3254",
+        "sourceDirty": true,
+        "originalFiles": {
+          "plugins/magic-tower/game.json": "41f9991e0c8666d7013c571f9b3068293f31b3fedf602140f49af3fa53754c53",
+          "plugins/magic-tower/engine.cjs": "40f5154bc7ee60e730b1cbe2068ed3918e2bc0b0ff28b1e923e75d3bc7e09c39",
+          "plugins/magic-tower/policy-baseline.cjs": "608c355b9d48a0f70020315449893356227d6f7093617c6ae3c47f196be0599e"
+        },
+        "snapshot": "stable two-read per file; independent copy, source not modified"
+      }
+    },
+    {
+      "id": "zuma",
+      "name": "祖玛·遗迹弹珠",
+      "version": "0.1.0",
+      "rulesVersion": "zuma/1",
+      "seats": {
+        "min": 1,
+        "max": 1
+      },
+      "packageName": "@openbot-games/zuma",
+      "packageFile": "packages/zuma-0.1.0.tgz",
+      "packageSha256": "c067f6353e293e2105147d2d10d1c24842aa0e4ac0af231d77b6c448c778a91f",
+      "downloadBytes": 24663,
+      "installedBytes": 76973,
+      "files": 28,
+      "icon": "icons/zuma.svg",
+      "license": "MIT",
+      "repository": null,
+      "publication": "local-catalog-unpublished",
+      "provenance": {
+        "sourceRoot": "/Volumes/酷狼/构建产物/OpenBot-Games/20261022T153633Z-5da98336215d49cda6c4a4b3c856d405/zuma/0.1.0",
+        "sourceArchive": "openbot-dsh-game-zuma-0.1.0.tgz",
+        "sourceArchiveBytes": 21354,
+        "sourceArchiveSha256": "342301c3c26919310eed6ad84e78b6ff765f9dfd25b99da54a0df0cf05082d89",
+        "deliveryManifestSha256": "f9f66e569a68cc47b0457ab1525eb47e1fba292415d0d1f4666e6a1b7f424a18",
+        "originalFiles": {
+          "LICENSE": "f36e3000fac0c98e7f7b7a453a01ecf34394fbba14bcdfb24db5a75428cd67ef",
+          "OPEN_SOURCE.md": "3f98dc9262b76d05eb405101395db5a6ef9733d82d9918a4f81509f3751b592d",
+          "README.md": "465e2604c5824ef84a7d0c5609321202a0156b5fa239e1ebe74f49d43c37d6cb",
+          "assets/LICENSES.md": "a67636a48f5238ef63ffe1fca1ac1f0f62f78e807211708768f2df347b73949c",
+          "assets/manifest.json": "6a6f068f174ed81339cd22dafac60f140ec7fd83b7806623ffd33d1351951a4b",
+          "benchmark/run.cjs": "f38a9e9e3025d8cbc4e09b0a27415af3c58dab87ef9ca9fa3f4ac1e23cb21478",
+          "cordis.patch.yml": "1dd350bcaebdad67f1e296259dd387811cfa7d833dea7b06d2ed148e193d8cdf",
+          "engine.js": "09a58e9e4239dc307ebfb217f4e3b5f54ef3d8b879e849ec142ee9d67404609f",
+          "game.json": "55975182c4157ed910e61a4b93d427dd51345078597dc08ef5f22b014ee5e05c",
+          "package.json": "340b98ce876824ea472fffea98571fbc95fa626b9fc1fb2a4508a2d8ec16fc52",
+          "plugin.mjs": "4ef763e90b0b7f42f51ff87e97089912f59ae7c8c093b77060c05abd8d8f8f0c",
+          "server.cjs": "f74d917762eda8b43cfdc1afed8c1b468b1ed7a114a6f8649cd8ad7e7b1a9364",
+          "test/engine.test.cjs": "d7ba37dc029136025fb079e9263f0a64eb56344cf100ae58893d10075bfd4926",
+          "ui/app.js": "b4b0b65cf912336bebdfcd0c92eaee42aa67757d93dcffcbaf4a64ff67c27866",
+          "ui/index.html": "a3889778992defdfe51e4de2c12e0f701a480ba136af0863390977fbf9ff4d8f",
+          "ui/style.css": "fcee46e72c1166272665b840dbfafe419eccab377685ec08a67da36c724f69ef"
+        },
+        "snapshot": "fixed frozen delivery only; upstream bytes preserved; rules-preview adapter only"
+      }
+    }
+  ]
+}

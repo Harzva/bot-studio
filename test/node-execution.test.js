@@ -50,7 +50,7 @@ async function boot(options = {}) {
   const bound = await server.listen(0, '127.0.0.1');
   const call = async (method, route, body, token = runtime.token) => {
     const response = await fetch('http://127.0.0.1:' + bound.port + '/api/v1/execution/' + route,
-      { method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      { method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Connection: 'close' },
         body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: response.status, body: await response.json() };
   };

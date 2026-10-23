@@ -4,8 +4,12 @@ const path = require('path');
 const { readJson, writeJson } = require('./persistence');
 const THEMES = new Set(['system', 'light', 'dark']);
 const LANGUAGES = new Set(['system', 'zh-CN', 'en']);
+const CHAT_FONTS = new Set(['system', 'pingfang', 'serif', 'mono']);
+const CHAT_FONT_SIZES = new Set([13, 14, 15, 16, 18, 20]);
 const valid = value => value && value.schema === 1 && THEMES.has(value.theme) &&
-  (value.language === undefined || LANGUAGES.has(value.language));
+  (value.language === undefined || LANGUAGES.has(value.language)) &&
+  (value.chatFont === undefined || CHAT_FONTS.has(value.chatFont)) &&
+  (value.chatFontSize === undefined || CHAT_FONT_SIZES.has(value.chatFontSize));
 
 // This is a device preference, separate from Bot identities and model credentials.
 class Appearance {
@@ -16,6 +20,8 @@ class Appearance {
     this.warning = loaded.warning;
     this.systemLanguage = /^zh\b|^zh[-_]/i.test(options.systemLocale || 'zh-CN') ? 'zh-CN' : 'en';
     this.language = loaded.value.language || 'system';
+    this.chatFont = loaded.value.chatFont || 'system';
+    this.chatFontSize = loaded.value.chatFontSize || 14;
     this.activeLanguage = this.resolvedLanguage();
     this.nativeTheme.themeSource = loaded.value.theme;
   }
@@ -23,6 +29,7 @@ class Appearance {
   view() {
     return { theme: this.nativeTheme.themeSource, effective: this.nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
       language: this.language, effectiveLanguage: this.resolvedLanguage(), activeLanguage: this.activeLanguage,
+      chatFont: this.chatFont, chatFontSize: this.chatFontSize,
       requiresRestart: this.activeLanguage !== this.resolvedLanguage() };
   }
 
@@ -40,18 +47,29 @@ class Appearance {
     return this.save(this.nativeTheme.themeSource, language);
   }
 
-  save(theme, language) {
+  setChatTypography(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value) ||
+        !CHAT_FONTS.has(value.chatFont) || !CHAT_FONT_SIZES.has(value.chatFontSize)) {
+      return { ok: false, message: this.text('请选择支持的聊天字体和字号。', 'Choose a supported chat font and size.'), ...this.view() };
+    }
+    return this.save(this.nativeTheme.themeSource, this.language, value.chatFont, value.chatFontSize);
+  }
+
+  save(theme, language, chatFont = this.chatFont, chatFontSize = this.chatFontSize) {
     try {
-      writeJson(this.file, { schema: 1, theme, language });
+      writeJson(this.file, { schema: 1, theme, language, chatFont, chatFontSize });
     } catch (_) {
       // The shared atomic writer can throw after rename (for example chmod).
       // Confirm the actual file before claiming the requested value was lost.
       const actual = readJson(this.file, null, valid);
-      if (actual.warning || !actual.value || actual.value.theme !== theme || actual.value.language !== language) {
+      if (actual.warning || !actual.value || actual.value.theme !== theme || actual.value.language !== language ||
+          actual.value.chatFont !== chatFont || actual.value.chatFontSize !== chatFontSize) {
         return { ok: false, message: this.text('外观偏好保存失败，请检查数据目录权限与磁盘空间。', 'Could not save appearance preferences. Check storage permissions and free space.'), ...this.view() };
       }
     }
     this.language = language;
+    this.chatFont = chatFont;
+    this.chatFontSize = chatFontSize;
     this.nativeTheme.themeSource = theme;
     return { ok: true, ...this.view() };
   }

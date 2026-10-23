@@ -65,6 +65,19 @@ test('ordinary CLI invocations preserve their original argv and accept explicit 
   for (const event of f.events()) assert.deepEqual(event.argv, ['exec', '--json', '-']);
 });
 
+test('the settings bridge keeps its own name in Codex, Claude and ACP provider adapters', async t => {
+  const f = fixture(t), servers = bridge().map(server => ({ ...server, name: 'openbot_settings' }));
+  await runAgent({ ...f.options, spec: fakeSpec('codex'), mcpServers: servers });
+  assert.match(f.events().at(-1).argv.at(-1), /^mcp_servers\.openbot_settings=/);
+  await runAgent({ ...f.options, spec: fakeSpec('claude'), mcpServers: servers });
+  const argv = f.events().at(-1).argv;
+  assert.deepEqual(Object.keys(JSON.parse(argv[argv.indexOf('--mcp-config') + 1]).mcpServers), ['openbot_settings']);
+  await f.runtime().run({ ...f.options, spec: fakeSpec('opencode'), sessionKey: 'owned:settings', transport: 'acp', mcpServers: servers });
+  assert.deepEqual(f.events().find(event => event.method === 'session/new').params.mcpServers, normalizeMcpServers(servers));
+  const index = fs.readFileSync(path.join(f.dir, 'agent-sessions.json'), 'utf8');
+  assert(!index.includes('owned-test-lease-A')); assert(!index.includes('openbot_settings'));
+});
+
 test('unsupported adapters and invalid bridge configurations fail before spawning a process', async t => {
   const f = fixture(t);
   const spawn = () => { assert.fail('invalid configuration must not spawn'); };

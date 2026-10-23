@@ -52,6 +52,9 @@ function fixture(t, { bound = false, existing = false, completion = 'confirmed',
     events.push({ channel, payload: clone(payload), durable: disk.load() });
   } };
   const context = vm.createContext({ currentState: clone(initial), AbortController, Date, Set, Map,
+    // Capture is outside this fixture: disable its adapter, prompts and media history.
+    appObservationDeps: () => ({}), appObservationStatus: () => ({ supported: false }),
+    appObservationPrompt: () => [], appObservationHistory: () => [], appRecordingHistory: () => [],
     ...binding, store, streams: new Map(), toolRuns: new Map(), screenClaims: new Map(),
     agents: { getSpec: id => id === 'codex' ? { id: 'codex' } : null, composePrompt: value => value },
     executionHost: { describe: () => ({ id: HOST }), requireCapability() {},

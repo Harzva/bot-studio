@@ -218,7 +218,7 @@ test('the actual delegated browser options neither advertise nor bind settings o
 
 test('all settings definitions are static first-party tools and advertise no actor, role, approval or host context fields', () => {
   const tools = SETTINGS_TOOL_NAMES.map(name => TOOLS.find(tool => tool.name === name));
-  assert.equal(tools.length, 9);
+  assert.equal(tools.length, 10);
   assert(tools.some(tool => tool.name === 'settings_shared'));
   assert(tools.some(tool => tool.name === 'settings_files'));
   for (const tool of tools) {
@@ -230,6 +230,34 @@ test('all settings definitions are static first-party tools and advertise no act
     }
   }
 });
+
+for (const engine of ['dsh', 'pi', 'legacy']) {
+  test(engine + ': a single settings_manage tool discovers, commits and reads durable configuration', { timeout }, async t => {
+    const f = await fixture(t);
+    const managed = (actionId, args = {}) => call('settings_manage', { actionId, json: JSON.stringify(args) });
+    const model = modelScript([
+      reply(managed('settings.describe', { actionId: 'class.update' })),
+      request => {
+        const discovery = toolOutputs(request).at(-1).data;
+        assert.equal(discovery.entrypoint.tool, 'settings_manage');
+        assert.equal(discovery.items[0].argsSchema.properties.expectedRevision.type, 'integer');
+        return reply(managed('class.read', { botId: 'worker' }));
+      },
+      reply(managed('class.update', { botId: 'worker', expectedRevision: 0, patch: { name: 'Unified ' + engine } })),
+      reply(managed('class.read', { botId: 'worker' })),
+      request => {
+        assert.equal(toolOutputs(request).at(-1).data.profile.name, 'Unified ' + engine);
+        return { message: { content: 'Verified unified settings.' } };
+      }
+    ]);
+    const out = await f.run(engine, model, undefined, { allowedTools: ['settings_manage'] });
+    assert.equal(out.stop, 'done'); assert.equal(out.calls.length, 4);
+    assert(out.calls.every(call => call.ok));
+    assert.deepEqual(model.seen[0].tools.map(t => t.function.name), ['settings_manage']);
+    assert.equal(f.store.load().bots.find(b => b.id === 'worker').name, 'Unified ' + engine);
+    assert(out.calls.every(call => call.args.json === '[内容未保存]'));
+  });
+}
 
 for (const waitKind of ['network', 'dialog']) {
   test('commit context rejects a real protected synchronous write after ' + waitKind + ' await revokes the service-bound actor', async t => {

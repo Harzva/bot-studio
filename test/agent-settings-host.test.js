@@ -78,6 +78,18 @@ test('real workspace adapters save only the selected instance and retain omitted
   await assert.rejects(lead.settingsUpdate({ target: 'instance', spaceId: f.B.id, botId: 'worker', expectedRevision: 1, patch: { name: 'Cross-space' } }), { code: 'SETTINGS_SCOPE_DENIED' });
 });
 
+test('a tool cancellation can shorten the host lifetime but cannot revive an already canceled turn', async t => {
+  const f = await fixture(t), hostAbort = new AbortController(), toolAbort = new AbortController();
+  const deps = f.deps('brain', null, { signal: hostAbort.signal });
+  toolAbort.abort();
+  await assert.rejects(deps.settingsUpdate({ target: 'preferences', expectedRevision: 0, patch: { showProgress: false } },
+    { signal: toolAbort.signal }), { code: 'ABORTED' });
+  hostAbort.abort();
+  await assert.rejects(deps.settingsUpdate({ target: 'preferences', expectedRevision: 0, patch: { showProgress: false } },
+    { signal: new AbortController().signal, runId: 'fake' }), { code: 'ABORTED' });
+  assert.equal(f.commits.length, 0);
+});
+
 test('async host guard rechecks role changes and tool context cannot replace trusted execution context', async t => {
   const f = await fixture(t), gate = deferred(); let reached = false;
   const deps = f.deps('lead', f.A.id, { runId: 'trusted', hostBeforeCommit: async () => { reached = true; await gate.promise; } });

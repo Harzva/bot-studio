@@ -1,9 +1,10 @@
 'use strict';
+const { manageSettings, MAX_JSON_BYTES } = require('./agent-settings-adapter');
 
 // These are host-authorized configuration operations, not generic IPC or
 // filesystem access. The dependency is bound to the actual executing actor.
 const SETTINGS_TOOL_NAMES = Object.freeze(['settings_describe', 'settings_read', 'settings_update',
-  'settings_import', 'settings_plugins', 'settings_memory', 'settings_shared', 'settings_files', 'settings_action']);
+  'settings_import', 'settings_plugins', 'settings_memory', 'settings_shared', 'settings_files', 'settings_action', 'settings_manage']);
 const target = { type: 'string', enum: ['class', 'instance', 'workspace', 'preferences'] };
 const text = { type: 'string', maxLength: 200 };
 const revision = { type: 'integer', minimum: 0 };
@@ -22,10 +23,10 @@ function createSettingsTools({ RISK, failure }) {
     }
   });
   const destination = { target, botId: text, spaceId: text };
-  return [
+  const definitions = [
     definition('settings_describe', '查看可管理的设置',
-      '查看当前身份可用的设置能力、字段和限制；指定actionId读取该操作的参数结构；domain=targets分页列出实际可管理的Bot类、空间和实例ID。Bot是类，空间中的Bot是独立实例；组长只管理当前空间实例，主脑可管理全部。参数不能授予身份。',
-      { domain: text, actionId: text, offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 20 } }, [], 'settingsDescribe', true),
+      '用户要求任何设置时先用query按中英文关键词查找入口，会返回能力、参数结构、限制及回读动作；也可指定actionId精确查询。domain=targets分页列出可管理的Bot类、空间和实例ID。主BOT可管理全局设置；组长只管理本空间实例。unsupported表示尚未接入，不能声称已完成。修改后检查实际回读值和requiresRestart，不能把保存成功当作已经生效。参数不能授予身份。',
+      { domain: text, actionId: text, query: text, offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 20 } }, [], 'settingsDescribe', true),
     definition('settings_read', '读取配置定义',
       '读取Bot类、空间实例、空间Profile或用户偏好的配置投影和版本。没有密钥、聊天、私有文件或其他Bot记忆。先读取版本再修改。',
       destination, ['target'], 'settingsRead', true),
@@ -61,6 +62,13 @@ function createSettingsTools({ RISK, failure }) {
       '调用settings_describe列出的明确actionId。覆盖连接、执行器、偏好和组织设置等；不是任意IPC。凭据、宿主、授权和删除操作保留宿主批准及既有完整性限制。',
       { actionId: text, args: { type: 'object' } }, ['actionId'], 'settingsAction')
   ];
+  definitions.push({ name: 'settings_manage', title: '统一管理 OpenBot 设置', risk: RISK.confirm, delegatedSettings: true,
+    desc: '所有设置的统一入口。先 actionId=settings.describe，json 为包含 query 中英文搜索词或 actionId 的 JSON 对象文本；返回能力、参数、权限与限制。按查询到的动作 ID 调用，参数写入 json，不重复传动作固定的 target/action。主 BOT（Primary BOT）按宿主身份管理全局设置；模型参数不能授予权限。修改前读版本、修改后核对实际回读及 requiresRestart；unsupported 不能声称完成。凭据或授权仍走现有用户批准。最大64KiB，较大配置可用已支持的URL导入。',
+    params: { type: 'object', properties: { actionId: text, json: { type: 'string', maxLength: MAX_JSON_BYTES,
+      description: '动作参数的 JSON 对象文本，省略等同 {}。字段结构通过 settings.describe 精确查询动作 ID。' } },
+      required: ['actionId'], additionalProperties: false },
+    run: (args, deps, context) => manageSettings(args, deps, context, definitions) });
+  return definitions;
 }
 
 module.exports = { SETTINGS_TOOL_NAMES, createSettingsTools };

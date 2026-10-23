@@ -1,0 +1,13 @@
+{
+  "schema": "openbot.team-console/1",
+  "title": "智拓巨浪团队总控台",
+  "stewardName": "总控台管家BOT",
+  "workspaceRefs": [
+    { "id": "sample-workspace-delivery", "name": "示例：交付工作空间" },
+    { "id": "sample-workspace-knowledge", "name": "示例：知识工作空间" }
+  ],
+  "pages": {
+    "displayEntry": "web/index.html",
+    "adminEntry": "web/admin.html"
+  }
+}

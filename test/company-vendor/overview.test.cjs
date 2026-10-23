@@ -1,0 +1,71 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {fixture,workRecord}=require('./helpers.cjs');
+const {normalizeRecord}=require('../../vendor/zhitro-wave/src/protocol.cjs');
+const entry=(record,operationId,status='pending')=>{const normalized=normalizeRecord(record);return {operationId,kind:normalized.kind,bytes:Buffer.byteLength(JSON.stringify(normalized)),status};};
+const beat=(f,p,deviceId,sequence,entries=[],extra={})=>f.call(p,'heartbeat',{deviceId,sequence,sync:{activity:'idle',entries,...extra}});
+test('online people and Macs are distinct; server heartbeat expiry, replays and restarts preserve correct states',async t=>{
+  let now=Date.parse('2026-10-22T00:00:00.000Z');const f=await fixture(t,{clock:()=>new Date(now).toISOString()});
+  f.join(f.charlie);
+  const a=f.call(f.alice,'registerDevice',{deviceId:'mac_a',label:'Alice Mac A',platform:'macOS'}).deviceId;
+  const a2=f.call(f.alice,'registerDevice',{deviceId:'mac_a2',label:'Alice Mac B',platform:'macOS'}).deviceId;
+  const b=f.call(f.bob,'registerDevice',{deviceId:'mac_b',label:'Bob Mac',platform:'macOS'}).deviceId;
+  let view=f.call(f.alice,'overview',{scope:'company'});assert.equal(view.devices.neverSeen,4);assert.equal(view.employees.members,3);assert.equal(view.progress.percent,null);
+  beat(f,f.alice,a,1);beat(f,f.alice,a2,1);beat(f,f.bob,b,1);
+  view=f.call(f.alice,'overview',{scope:'company'});assert.equal(view.devices.onlineMacs,3);assert.equal(view.employees.withOnlineMacs,2);assert.equal(view.devices.unknownPlatform,1);
+  now+=90001;beat(f,f.alice,a,2);beat(f,f.alice,a2,2);
+  assert.equal(beat(f,f.bob,b,1).ignored,true);
+  view=f.call(f.alice,'overview',{scope:'company'});assert.equal(view.devices.onlineMacs,2);assert.equal(view.employees.withOnlineMacs,1);assert.equal(view.devices.offline,1);assert.equal(view.devices.neverSeen,1);
+  await f.restart();assert.equal(f.call(f.alice,'overview',{scope:'company'}).devices.offline,1);
+  f.call(f.alice,'registerDevice',{deviceId:'mac_a',operationId:'register-again'});
+  assert.equal(f.call(f.alice,'overview',{scope:'company'}).devices.onlineMacs,2);
+});
+test('progress follows durable receipts rather than self-reported success and resolves lost acknowledgements without a new heartbeat',async t=>{
+  const f=await fixture(t),one=f.record(),two=f.record({nativeId:'second'}),entries=[entry(one,'upload-one','confirmed'),entry(two,'upload-two','pending')];
+  beat(f,f.alice,f.deviceId,1,entries);
+  let view=f.call(f.alice,'overview');assert.equal(view.progress.confirmed,0);assert.equal(view.progress.unknown,1);assert.equal(view.progress.percent,0);
+  const ack=f.call(f.alice,'putSource',{record:one,operationId:'upload-one'});
+  view=f.call(f.alice,'overview');assert.equal(view.progress.confirmed,1);assert.equal(view.progress.percent,50);assert.equal(view.progress.confirmedBytes,ack.bytes);
+  f.call(f.alice,'putSource',{record:one,operationId:'upload-one'});assert.equal(f.call(f.alice,'overview').progress.confirmed,1);
+  beat(f,f.alice,f.deviceId,2,entries,{activity:'uploading',activeOperationId:'upload-two'});
+  view=f.call(f.alice,'overview');assert.equal(view.progress.uploading,1);assert.equal(view.progress.pending,0);
+  const wrong=structuredClone(entries);wrong[0].bytes++;
+  assert.throws(()=>beat(f,f.alice,f.deviceId,3,wrong),{code:'ZW_STATUS_RECEIPT_MISMATCH'});
+  assert.equal(f.call(f.alice,'overview').progress.confirmed,1);
+  const other=f.call(f.alice,'registerDevice',{deviceId:'other'}).deviceId;
+  beat(f,f.alice,other,1,[entries[0]]);assert.equal(f.call(f.alice,'overview').deviceRows.find(row=>row.deviceId===other).progress.confirmed,0);
+  const changed=f.record({nativeId:'late-metadata'}),declared={...entry(changed,'late-metadata'),kind:'memory',bytes:1};
+  beat(f,f.alice,f.deviceId,4,[declared]);f.call(f.alice,'putSource',{record:changed,operationId:'late-metadata'});
+  view=f.call(f.alice,'overview');assert.equal(view.progress.confirmed,1);assert.equal(view.progress.metadataMismatches,1);assert(view.progress.totalBytes>1);
+});
+test('unknown denominators, stale in-flight work and failures are explicit and heartbeat traffic does not consume operation receipts',async t=>{
+  let now=Date.parse('2026-10-22T00:00:00.000Z');const f=await fixture(t,{clock:()=>new Date(now).toISOString()});
+  const audit=f.call(f.alice,'audit').events.length;
+  const entries=[{operationId:'legacy',kind:null,bytes:null,status:'confirmed'},entry(f.record(),'blocked','rejected'),entry(f.record({nativeId:'third'}),'active')];
+  for(let sequence=1;sequence<=30;sequence++)beat(f,f.alice,f.deviceId,sequence,entries,{activity:'uploading',activeOperationId:'active'});
+  assert.equal(f.call(f.alice,'audit').events.length,audit);
+  let view=f.call(f.alice,'overview');assert.equal(view.progress.unknownByteItems,1);assert.equal(view.progress.bytePercent,null);assert.equal(view.progress.rejected,1);assert.equal(view.progress.uploading,1);
+  now+=90001;view=f.call(f.alice,'overview');assert.equal(view.progress.uploading,0);assert.equal(view.progress.pending,1);assert.equal(view.progress.unknown,1);
+  assert.equal(view.progress.total,view.progress.confirmed+view.progress.pending+view.progress.uploading+view.progress.rejected+view.progress.unknown);
+});
+test('six data classes count current records, preserve raw-content privacy and obey company/self access and revocation',async t=>{
+  const f=await fixture(t),kinds=['chat','memory','rules','skill','work-record','work-report'];
+  for(const kind of kinds){const record=kind.startsWith('work-')?workRecord(f.deviceId,{kind,nativeId:kind}):f.record({kind,nativeId:kind,title:'PRIVATE_OVERVIEW_TITLE',messages:[{id:'m',role:kind==='chat'?'user':'document',text:'PRIVATE_OVERVIEW_BODY'}]});f.call(f.alice,'putSource',{record});}
+  let view=f.call(f.alice,'overview',{scope:'company'});assert.deepEqual(view.dataTypes.map(row=>row.records),[1,1,1,1,1,1]);
+  assert.doesNotMatch(JSON.stringify(view),/PRIVATE_OVERVIEW_TITLE|PRIVATE_OVERVIEW_BODY|messages|nativeId/);
+  assert.throws(()=>f.call(f.bob,'overview',{scope:'company'}),{code:'ZW_REVIEWER_REQUIRED'});
+  assert.equal(f.call(f.bob,'overview').devices.registered,0);assert(f.call(f.bob,'overview').dataTypes.every(row=>row.records===0));
+  assert.throws(()=>f.call(f.charlie,'overview',{scope:'company'}),{code:'ZW_FORBIDDEN'});
+  f.call(f.alice,'revokeDevice',{deviceId:f.deviceId});
+  view=f.call(f.alice,'overview',{scope:'company'});assert.equal(view.devices.registered,0);assert(view.dataTypes.every(row=>row.records===0));
+  assert.throws(()=>beat(f,f.alice,f.deviceId,1),{code:'ZW_DEVICE_UNAVAILABLE'});
+});
+test('foreign heartbeats and client timestamps cannot spoof presence; member rejoin does not inherit old status',async t=>{
+  const f=await fixture(t),deviceId=f.call(f.bob,'registerDevice',{deviceId:'bob_mac',platform:'macOS'}).deviceId;
+  assert.throws(()=>beat(f,f.alice,deviceId,1),{code:'ZW_DEVICE_UNAVAILABLE'});
+  assert.throws(()=>f.call(f.bob,'heartbeat',{deviceId,sequence:1,sync:{activity:'idle',entries:[]},receivedAt:'2099-01-01'}),{code:'ZW_INVALID_FIELDS'});
+  beat(f,f.bob,deviceId,1);const member=f.team(f.bob,'state').members.find(row=>row.accountId===f.team(f.bob,'state').account.id);
+  f.team(f.alice,'removeMember',{teamId:f.teamId,memberId:member.id});assert.equal(f.call(f.alice,'overview',{scope:'company'}).devices.onlineMacs,0);
+  f.join(f.bob);assert.throws(()=>beat(f,f.bob,deviceId,2),{code:'ZW_DEVICE_UNAVAILABLE'});
+  f.call(f.bob,'registerDevice',{deviceId:'bob_mac'});const row=f.call(f.bob,'overview').deviceRows[0];assert.equal(row.status,'never-seen');assert.equal(row.platform,'unknown');
+});

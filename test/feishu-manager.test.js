@@ -291,3 +291,26 @@ test('Feishu publication rejects executor drift while retaining its separate gat
   bot.harness = 'legacy'; bot.executorState = { status: 'unknown', runId: 'personal-private-run' };
   assert.equal(f.manager.host.availability(bot), '', 'private chat outcome must not become the external gateway authority');
 });
+
+test('Agent-started connection outlives the settings turn while pending startup is canceled before opening a socket', async t => {
+  const { createSettingsCommitContext } = require('../src/agent-settings-commit-context');
+  const context = createSettingsCommitContext();
+  const f = await fixture(t, { beforeMutation: context.assertCurrent }), id = await f.save();
+  const controller = new AbortController(), ctx = { signal: controller.signal, assertAuthorized() {} };
+  await context.run(ctx, () => f.manager.connect({ id }));
+  controller.abort();
+  await f.receive(event('after-settings-turn'));
+  await until(() => f.replies.length === 1);
+  assert.equal(f.manager.status().connections[0].state, 'connected');
+  await f.manager.disconnect({ id });
+  const next = new AbortController(); let release, started;
+  const gate = new Promise(resolve => { release = resolve; });
+  const entered = new Promise(resolve => { started = resolve; });
+  const modules = f.manager.modules.bind(f.manager);
+  f.manager.modules = async () => { started(); await gate; return modules(); };
+  const pending = context.run({ signal: next.signal, assertAuthorized() {} }, () => f.manager.connect({ id }));
+  const rejected = assert.rejects(pending, { code: 'FEISHU_CONNECTION_FAILED' });
+  await entered; next.abort(); release(); await rejected;
+  assert.equal(f.sockets.length, 1, 'canceled startup must not open a second socket');
+  assert.equal(f.manager.entry(id).run, null);
+});

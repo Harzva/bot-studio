@@ -1,4 +1,5 @@
 'use strict';
+const { assertAppObservationAuthority, claimAppObservationAuthority } = require('./app-observation-tools');
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -8,7 +9,8 @@ const agents = require('./agents');
 const { ExecutorCatalog } = require('./executor-catalog');
 const { createOpenBotBridge } = require('./agent-workspace/openbot-bridge.cjs');
 const { fail } = require('./agent-workspace/store.cjs');
-const { hasWorkspaceBinding, assertWorkspaceBrowserAuthority, claimWorkspaceBrowserAuthority } = require('./agent-workspace-binding');
+const { hasWorkspaceBinding, assertWorkspaceBrowserAuthority, claimWorkspaceBrowserAuthority,
+  assertWorkspaceSettingsAuthority, claimWorkspaceSettingsAuthority } = require('./agent-workspace-binding');
 const { portableProfile, validatePortableProfile } = require('./agent-workspace-portable');
 const { unknownQuota, summarizeQuota } = require('./agent-workspace/quota.cjs');
 
@@ -91,7 +93,7 @@ class AgentWorkspaceService {
             assertPinnedExecutable();
             agents.checkBeforeExecute({ signal: original.signal, beforeExecute: options.beforeExecute });
           },
-          ...(original.workspaceBrowserAuthority ? { mcpServers: agents.normalizeMcpServers(original.mcpServers) } : {}) }, link);
+          ...(original.workspaceBrowserAuthority || original.workspaceSettingsAuthority || original.workspaceAppObservationAuthority ? { mcpServers: agents.normalizeMcpServers(original.mcpServers), ...(original.workspaceSettingsAuthority ? { nativeSettingsSessionIdentity: original.nativeSettingsSessionIdentity } : {}), ...(original.workspaceAppObservationAuthority ? { appObservationSessionIdentity: original.appObservationSessionIdentity } : {}) } : {}) }, link);
       }
     });
     this.workspace = this.bridge.workspace;
@@ -162,10 +164,20 @@ class AgentWorkspaceService {
     const id = typeof hostBotOrId === 'string' ? hostBotOrId : hostBotOrId?.id;
     const { host, bot } = this._bound(id);
     const authority = request.workspaceBrowserAuthority;
+    const grantedServers = agents.normalizeMcpServers(request.mcpServers);
+    if (new Set(grantedServers.map(s => s.name)).size !== grantedServers.length || grantedServers.some(s => !['openbot_settings', 'openbot_browser', 'app_observation'].includes(s.name))) throw fail('WORKSPACE_MCP_AUTHORITY_REQUIRED', '工具桥重复或包含未授权入口');
+    const observationServers = grantedServers.filter(s => s.name === 'app_observation');
+    if (request.workspaceAppObservationAuthority !== undefined) assertAppObservationAuthority(host, request.workspaceAppObservationAuthority, { ...request, mcpServers: observationServers });
     if (authority !== undefined) assertWorkspaceBrowserAuthority(host, authority, request);
+    if (request.workspaceSettingsAuthority !== undefined) {
+      if (authority !== undefined) throw fail('WORKSPACE_SETTINGS_AUTHORITY_REQUIRED', '设置与浏览器授权不能混用');
+      assertWorkspaceSettingsAuthority(host, request.workspaceSettingsAuthority, agents.normalizeMcpServers(request.mcpServers).filter(s => s.name === 'openbot_settings'));
+    }
     if (request.mcpServers !== undefined) {
       const servers = agents.normalizeMcpServers(request.mcpServers);
-      if (servers.length && !authority) throw fail('WORKSPACE_BROWSER_AUTHORITY_REQUIRED', '智能体浏览器工具需要本轮宿主授权');
+      if (observationServers.length && !request.workspaceAppObservationAuthority) throw fail('APP_OBSERVATION_AUTHORITY_REQUIRED', '图片工具需要本轮宿主授权');
+      if (servers.some(server => server.name === 'openbot_settings') && !request.workspaceSettingsAuthority) throw fail('WORKSPACE_SETTINGS_AUTHORITY_REQUIRED', '统一设置工具需要本轮宿主授权');
+      if (servers.some(server => server.name === 'openbot_browser') && !authority) throw fail('WORKSPACE_BROWSER_AUTHORITY_REQUIRED', '智能体浏览器工具需要本轮宿主授权');
     }
     if ([request.spec?.id, request.agentId].some(id => id && id !== bot.binding.agentId) ||
       (request.transport && request.transport !== bot.binding.transport) || (request.mode === 'browser' && !authority)) {
@@ -463,6 +475,8 @@ class AgentWorkspaceService {
       const host = this._bound(options.botId).host;
       claimWorkspaceBrowserAuthority(host, options.workspaceBrowserAuthority, options);
     }
+    if (options.workspaceSettingsAuthority) claimWorkspaceSettingsAuthority(this._bound(options.botId).host, options.workspaceSettingsAuthority, agents.normalizeMcpServers(options.mcpServers).filter(s => s.name === 'openbot_settings'));
+    if (options.workspaceAppObservationAuthority) claimAppObservationAuthority(this._bound(options.botId).host, options.workspaceAppObservationAuthority, { ...options, mcpServers: agents.normalizeMcpServers(options.mcpServers).filter(s => s.name === 'app_observation') });
     this.active.add(options.botId);
     try {
       const result = await this.original.run(options, () => this.bridge.run(options.botId, {
