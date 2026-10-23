@@ -6,3 +6,5 @@ for(const candidate of ['/Users/mac/Applications/OpenBot.app','/Applications/Ope
 }
 test('reject mismatched checkout before any candidate launch',()=>assert.throws(()=>validate(candidateApp,evidenceRoot+'/guard-test','/other/source')));
 test('reject external evidence destination before any candidate launch',()=>assert.throws(()=>validate(candidateApp,'/private/tmp/other-evidence',sourceRoot)));
+
+test('reject evidence traversal alias before any candidate launch',()=>assert.throws(()=>validate(candidateApp,evidenceRoot+'/../outside',sourceRoot),/absolute and normalized/));

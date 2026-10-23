@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "openbot-native-ui-20261023-app-demo-mainline-reviewed",
-  "uiSourceCommit": "a3b37a900916f2d605e7feed0b0a977bd99742c9",
-  "kernelSourceCommit": "8b696c6a6a76601b911a9e1cd5c3bb0ed26907a4",
-  "installedSourceSha256": "cd9b42b9b8babc1c0bc49e2a27e473b7c698d1a92a4113e34f2370ff0bf33bba",
+  "id": "openbot-native-ui-20261023-office-plazas-reviewed",
+  "uiSourceCommit": "e56d6bddb069ffe9a05a0fdb711542e994886642",
+  "kernelSourceCommit": "99b8cfa4f5fe4d68cb78381f50e3295c466dfe4b",
+  "installedSourceSha256": "1649b2211b8d93b17fe3fd349e44de2842f44a69a582e39b6b75251cad0014a6",
   "files": {
     "renderer/openbot-local-discovery.js": "dce89f01b42f26e16ddc2108359193efbd60493269d2cea2d57c3afdad11ce9c",
     "renderer/openbot-local-discovery.css": "47ce14d4ab61922bc2f820627b972637a5bca80248e84f8d0fb4cb237b9223a6",
@@ -342,7 +342,11 @@
     "vendor/game-market/packages/mahjong-0.1.0.tgz": "65dad755758ad1a826898a72e68f426b187d2933bcd0a346adef3093a3e9da7d",
     "vendor/game-market/packages/rails-0.1.0.tgz": "52f0a7297323f0f0f94e86489d22fa6c91f1b745e8f2dae8bf49f686cd2c4d49",
     "vendor/game-market/packages/sealed-bid-0.1.0.tgz": "bca6eb775906644f1a1216a7283908d2a0c856fbdc23e56b398de816378b74d3",
-    "vendor/game-market/packages/zuma-0.1.0.tgz": "c067f6353e293e2105147d2d10d1c24842aa0e4ac0af231d77b6c448c778a91f"
+    "vendor/game-market/packages/zuma-0.1.0.tgz": "c067f6353e293e2105147d2d10d1c24842aa0e4ac0af231d77b6c448c778a91f",
+    "renderer/openbot-habblaud-office.css": "24e4f766e4fd985bd511e7ef6d54f5c33a83a896a34a6c3d8781a867468c51c7",
+    "renderer/plugins/habblaud/runtime.js": "24cafc35afbe7887ac57cc96fd840374ead90d33eef6b6c983a239b9cb2ac825",
+    "renderer/openbot-habblaud-projection.js": "20c6a1777661541fb72704a59afec5862c8af81d34f6e6f7b892656ee622e9c1",
+    "renderer/openbot-habblaud-office.js": "fdece9912e715312ce042ce16e344d594ea7c69e89b38bd401581b645b25595f"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
@@ -351,7 +355,7 @@
   },
   "externalResources": {
     "file": "renderer/index.html",
-    "tags": 107,
-    "sha256": "a30be9e5824de77669d7cb0a112694c5b4bb53bd0b9a099671a867b4c93296fc"
+    "tags": 111,
+    "sha256": "171ae0824c084c5b36d77478b6c38c86465d9c4e1e545ff8f09bbab33fe87132"
   }
 }

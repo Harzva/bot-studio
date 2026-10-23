@@ -350,7 +350,11 @@ const EXPECTED_ADDITIONS = Object.freeze([
   "vendor/game-market/packages/mahjong-0.1.0.tgz",
   "vendor/game-market/packages/rails-0.1.0.tgz",
   "vendor/game-market/packages/sealed-bid-0.1.0.tgz",
-  "vendor/game-market/packages/zuma-0.1.0.tgz"
+  "vendor/game-market/packages/zuma-0.1.0.tgz",
+  "renderer/openbot-habblaud-office.css",
+  "renderer/plugins/habblaud/runtime.js",
+  "renderer/openbot-habblaud-projection.js",
+  "renderer/openbot-habblaud-office.js"
 ]);
 const descriptorPath = 'renderer/ui-baseline.json';
 const approved = JSON.parse(fs.readFileSync(path.join(root, descriptorPath), 'utf8'));
@@ -374,7 +378,7 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('draft snapshot validates its schema2 mechanism; this is not visual approval', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, 'openbot-native-ui-20261023-app-demo-mainline-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 338); assert.equal(result.externalResourceTags, 107);
+  assert.equal(result.id, 'openbot-native-ui-20261023-office-plazas-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 342); assert.equal(result.externalResourceTags, 111);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
@@ -461,8 +465,8 @@ test('CLI fails closed with a relative filename and no source contents when the 
 });
 
 // Explicit literals remain independent from the mutable descriptor under test.
-test('retains all149 legacy paths and exactly189 reviewed additions',()=>{
- assert.equal(EXPECTED_LEGACY.length,149);assert.equal(EXPECTED_ADDITIONS.length,189);
+test('retains all149 legacy paths and exactly193 reviewed additions',()=>{
+ assert.equal(EXPECTED_LEGACY.length,149);assert.equal(EXPECTED_ADDITIONS.length,193);
  assert.deepEqual(Object.keys(approved.files),[...EXPECTED_LEGACY,...EXPECTED_ADDITIONS]);
 });
 for(const file of EXPECTED_ADDITIONS)test('rejects changed addition: '+file,t=>{

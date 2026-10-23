@@ -8,7 +8,7 @@ function physical(file,directory){const s=fs.lstatSync(file);assert(!s.isSymboli
 function directories(file){let p='/';for(const part of file.slice(1).split('/')){p=path.join(p,part);physical(p,true);}}
 function validate(candidate,output,root){
  assert.equal(candidate,candidateApp,'Only this round’s exact owned candidate is admitted');assert.equal(root,sourceRoot);
- assert(output.startsWith(evidenceRoot+'/'));directories(candidate);directories(output);
+ assert.equal(output,path.resolve(output),'evidence must be absolute and normalized');assert(output.startsWith(evidenceRoot+'/'));directories(root);directories(candidate);directories(output);
  const stat=physical(identityFile,false);assert.equal(stat.mode&0o777,0o600);assert.equal(stat.uid,process.getuid());assert.equal(stat.nlink,1);assert(stat.size>0&&stat.size<16384);
  const identity=JSON.parse(fs.readFileSync(identityFile,'utf8'));
  assert.equal(identity.sourceRoot,root);assert.equal(identity.candidateApp,candidateApp);
