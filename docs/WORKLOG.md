@@ -2174,3 +2174,11 @@ canonical原路径已更新并普通启动（PID96174/parent1、无测试参数�
 ## 2026-10-23 — SuperTerminal 合流到 Zhitro 主线
 
 用户授权在 Zhitro 交付并释放窗口后完成正式安装。新隔离树从干净原生主线47200fa建立，普通 merge 纳入基础插件2d32704；冲突按最新package/lock与renderer资源逐项解决，版本0.14.1，原Zhitro专属85文件逐字保留。主线与正式App在新候选通过前保持0.14.0。目标验收和后续实际交付以[合流记录](superterminal-mainline-integration.md)为准；并行历史增强、办公室、Android/Hub/云服务与用户资料不在本次源编辑范围。
+
+## 2026-10-23 — Mac 内置浏览器 OCR 冗余候选
+
+从原生主线c99b59ba建立独立codex/browser-ocr-20261023。新增Apple Vision离线中英文识别与screen_ocr只读工具，支持文字筛选和Retina视口换算；点击继续使用screen_click、原审批/队列/账本。OCR观察绑定屏幕代次、文档/输入/画面修订、30秒有效期与PNG摘要，点击前再核像素；取消、接管和页面变化拒绝旧定位。没有新增renderer入口或替换原生UI。
+
+105项相关TAP、163项核心、25项发布回归通过；真实Vision+无头Chromium本地Canvas共12项通过，1×/2×、重复中文按钮、浅深色截图由CXLuna复核。完整npm回归未通过：watchdog超时与external-browser清理ABORTED可在原基线复现，确切时序诱因仍未证明。曾误选桌面GUI测试，但源码摘要校验在启动前拒绝，launches/effects为空，已停止该批次并修正测试范围。
+
+本次为独立候选。正式App、真实home、共享主线和生产服务未由本任务替换或重启。实际Electron包交互与U01–U08全页验收仍待共享GUI窗口释放，不将无头网页截图称作App已验收。构建中修正helper预签名顺序，防止深签名后摘要不一致。具体产物状态、边界与证据见[browser-ocr-verification.json](browser-ocr-verification.json)，协议见[browser-ocr.md](browser-ocr.md)。

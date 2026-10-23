@@ -31,6 +31,9 @@ node scripts/sync-market-resources.js --check
 SNAP=$(mktemp -d "${TMPDIR:-/tmp}/openbot-src.XXXXXX")
 cp main.js preload.js package.json package-lock.json LICENSE THIRD_PARTY_LICENSES.txt "$SNAP"/
 cp -R src renderer node scripts cloud-resources vendor "$SNAP"/
+mkdir -p "$SNAP/native"
+cp native/browser-ocr.swift "$SNAP/native/"
+CLANG_MODULE_CACHE_PATH="$BUILD_ROOT/ocr-module-cache" node "$SNAP/scripts/build-browser-ocr.js" "$SNAP/native/browser-ocr"
 # Package the existing Feishu transport closure without unrelated integrations.
 mkdir -p "$SNAP/integrations/channels"
 cp integrations/client.mjs "$SNAP/integrations/"

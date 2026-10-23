@@ -118,8 +118,8 @@ async function run() {
   });
   await test('selfOnly接收Bot即使成为primary也不能跨屏或取得组织文件依赖', async f => {
     f.state.primaryBotId = 'worker'; const deps = f.tools.depsFor('worker', new Map(), new Set(), { selfOnly: true });
-    assert.deepEqual(Object.keys(deps).sort(), ['browserAct', 'browserFiles', 'browserSnapshot', 'browserTabs', 'screenAct', 'screenCapture', 'screenOpen']);
-    for (const [method, args] of [['screenOpen', ['brain', 'https://owned.invalid']], ['screenCapture', ['brain']], ['screenAct', ['brain', { type: 'click' }]]]) {
+    assert.deepEqual(Object.keys(deps).sort(), ['browserAct', 'browserFiles', 'browserSnapshot', 'browserTabs', 'screenAct', 'screenCapture', 'screenOcr', 'screenOpen']);
+    for (const [method, args] of [['screenOpen', ['brain', 'https://owned.invalid']], ['screenCapture', ['brain']], ['screenOcr', ['brain', '保存']], ['screenAct', ['brain', { type: 'click' }]]]) {
       await assert.rejects(deps[method](...args, {}), e => e.code === 'SCOPE_DENIED');
     }
     assert.equal(f.navigations.length, 0); assert.equal(f.inputs.length, 0);

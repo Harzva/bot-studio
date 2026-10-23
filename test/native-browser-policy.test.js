@@ -34,7 +34,7 @@ async function fixture(t, options = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'openbot-native-policy-'));
   const state = { primaryBotId: 'owned_brain', bots: [{ id: 'owned_brain' }, { id: BOT, toolsEnabled: true }] };
   const inputs = [], observations = new Map(), touched = new Set();
-  const manager = new ScreenManager({ dir, postInputFrameWaitMs: 1000, createWindow: () => fakeWindow(inputs) });
+  const manager = new ScreenManager({ dir, recognizeText: options.recognizeText, postInputFrameWaitMs: 1000, createWindow: () => fakeWindow(inputs) });
   const screens = new BrowserScreenDriver({ manager });
   const host = new LocalExecutionHost({ dir, screenDriver: screens });
   const ledger = new ActionLedger(dir);
@@ -168,4 +168,47 @@ test('permission revocation during approval is rechecked before any native input
   const result = await pending;
   assert.equal(result.result.structuredContent.code, 'SCREEN_PERMISSION_DENIED');
   assert.equal(f.inputs.length, 0); assert.equal(f.ledger.inspect(f.task.id).reservations.length, 0);
+});
+
+
+test('OCR travels through the real private MCP bridge, preserving observation ID, approval and action budget', async t => {
+  let approvals = 0;
+  const f = await fixture(t, { approve: async () => { approvals++; return true; }, recognizeText: async () => ({
+    engine: 'apple-vision', width: 1280, height: 820,
+    blocks: [{ text: 'Save', confidence: .98, bounds: { x: .1, y: .2, width: .1, height: .05 } }]
+  }) });
+  const x = client(t, f.bridge); await x.initialize();
+  const tools = (await x.rpc('tools/list')).result.tools;
+  assert(tools.some(tool => tool.name === 'screen_ocr'));
+  const read = await x.call('screen_ocr', { text: 'Save' });
+  assert.notEqual(read.result.isError, true, JSON.stringify(read));
+  const data = read.result.structuredContent.data;
+  assert.equal(data.ocr.blocks[0].text, 'Save'); assert(data.observationId);
+  assert.equal(read.result.content.filter(item => item.type === 'image').length, 1);
+  assert.equal(approvals, 0); assert.equal(f.inputs.length, 0);
+  const applied = await x.call('screen_click', { x: 192, y: 184, observationId: data.observationId });
+  assert.notEqual(applied.result.isError, true, JSON.stringify(applied));
+  assert.equal(approvals, 1);
+  assert.equal(f.inputs.filter(event => event.type === 'mouseDown').length, 1);
+  assert.equal(f.ledger.inspect(f.task.id).reservations.length, 1);
+  await x.call('screen_ocr');
+  const extra = await x.call('screen_click', { x: 192, y: 184, observationId: data.observationId });
+  assert.equal(extra.result.structuredContent.code, 'ACTION_BUDGET_EXCEEDED');
+  assert.equal(f.inputs.filter(event => event.type === 'mouseDown').length, 1);
+});
+
+
+test('OCR feedback remains valid JSON over MCP with long page URL/title and many recognized blocks', async t => {
+  const f = await fixture(t, { recognizeText: async () => ({ engine: 'apple-vision', width: 1280, height: 820,
+    blocks: Array.from({length: 100}, (_, i) => ({ text: 'Label ' + i + 'x'.repeat(50), confidence: .98,
+      bounds: { x: .1, y: .2, width: .1, height: .05 } })) }) });
+  const wc = f.screens._manager.sessions.get(BOT).win.webContents;
+  wc.getURL = () => 'https://owned.invalid/' + 'x'.repeat(1800);
+  wc.emit('page-title-updated', {}, 'x'.repeat(8000));
+  const x = client(t, f.bridge); await x.initialize();
+  const read = await x.call('screen_ocr');
+  assert.notEqual(read.result.isError, true, JSON.stringify(read));
+  const data = read.result.structuredContent.data;
+  assert(data.observationId); assert(data.ocr.blocks.length); assert(data.ocr.truncated);
+  assert(read.result.content.find(item => item.type === 'text').text.length < 4000);
 });

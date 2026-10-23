@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "task": "Mac embedded browser OCR redundancy",
+  "date": "2026-10-23",
+  "status": "source-verified-package-in-progress",
+  "baseCommit": "c99b59ba7960e3b57a9c8c533c48a114f3dc9b67",
+  "branch": "codex/browser-ocr-20261023",
+  "sourceSha256": "97c31a553b8faa7317ed1fcf7f3da3fa7fb08ed56a67d475f128bb83443b8f76",
+  "evidenceRoot": "/Volumes/酷狼/Benchmark/OpenBot/runs/browser-ocr-20261023",
+  "scope": {
+    "platform": "macOS local embedded browser",
+    "engine": "Apple Vision offline",
+    "input": "existing screen_click approval/queue/ledger",
+    "rendererChanged": false,
+    "canonicalAppReplaced": false,
+    "canonicalAppRestarted": false,
+    "realUserHomeModified": false
+  },
+  "tests": {
+    "relatedTap": {
+      "passed": 105,
+      "failed": 0,
+      "log": "final-related-tap-02.log"
+    },
+    "coreRelated": {
+      "passed": 163,
+      "failed": 0,
+      "log": "core-related-02.log"
+    },
+    "releaseUnit": {
+      "passed": 25,
+      "failed": 0,
+      "log": "release-unit.log",
+      "note": "Includes helper packing/hash/execute-permission/manifest rejection assertions."
+    },
+    "headless": {
+      "passed": 12,
+      "failed": 0,
+      "log": "headless-01/result.json",
+      "engine": "real Apple Vision",
+      "backend": "real headless Chromium, controlled local canvas fixture",
+      "electronAppAccepted": false,
+      "visualReview": "headless-01/review.md",
+      "signedHelperRerun": {
+        "passed": 12,
+        "failed": 0,
+        "log": "headless-signed/result.json",
+        "electronAppAccepted": false
+      }
+    },
+    "fullRegression": {
+      "passed": false,
+      "logs": [
+        "full-regression.log",
+        "full-regression-extended.log",
+        "diagnostic/summary.json"
+      ],
+      "failure": "120-second watchdog; extended run ABORTED in ExternalExecutor.close/external-browser cleanup. Same unchanged path reproduces on base c99b59ba; exact timing precursor unproven."
+    }
+  },
+  "limitations": [
+    "Actual packaged Electron WebContents interaction and full-App U01–U08 visual acceptance pending: shared GUI/install reservation belongs to SUPERTERMINAL-MAINLINE-INSTALL-20261023.",
+    "No Windows, Linux, remote-node, external-account, CAPTCHA or older-macOS compatibility acceptance.",
+    "OCR labels are untrusted page data; text bounds do not prove interactivity. Animations may conservatively invalidate the observation."
+  ],
+  "testSelectionIncident": {
+    "log": "openbot-worker-cu-evidence-hDriZp/worker-computer-use-receipt.json",
+    "selectedExecutable": null,
+    "launches": [],
+    "effects": [],
+    "failure": "Unintentionally selected GUI test failed pre-launch source identity check; removed from selection and own batch terminated."
+  }
+}
