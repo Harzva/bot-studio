@@ -249,9 +249,14 @@ async function openApps() {
   await page.locator('#set-panel-apps').waitFor({ state: 'visible' });
   await until(async () => (await page.locator('#multi-codex-home-status').innerText()).length > 0, 'Codex Home status');
 }
+async function openHomeEditor() {
+  const editor = page.locator('.multi-home-editor');
+  if (!(await editor.evaluate(element => element.open))) await editor.locator('summary').click();
+  await page.locator('#multi-codex-home-kind').waitFor({ state: 'visible' });
+}
 async function previewAndApplyCreate(alias, label) {
   const rowCount = await page.locator('#multi-codex-home-list .multi-home-row').count();
-  await page.locator('#multi-home-editor summary, .multi-home-editor > summary').first().click();
+  await openHomeEditor();
   await page.locator('#multi-codex-home-kind').selectOption('create');
   await page.locator('#multi-codex-home-alias').fill(alias);
   await page.locator('#multi-codex-home-label').fill(label);
@@ -493,7 +498,7 @@ async function closeOwnedApp(phase) {
 
   await setTheme('dark');
   await setWindowSize(970, 740);
-  await page.locator('.multi-home-editor > summary').click();
+  await openHomeEditor();
   await page.locator('#multi-codex-home-kind').selectOption('import');
   await page.locator('#multi-codex-home-alias').fill('synthetic-import');
   await page.locator('#multi-codex-home-label').fill('Synthetic import Home');
