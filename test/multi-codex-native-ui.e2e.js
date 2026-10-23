@@ -705,7 +705,7 @@ async function closeOwnedApp(phase) {
     failure ||= error; report.failure ||= { message: error.message, stack: error.stack }; report.status = 'failed';
   }
   try {
-    if (cleanupAllowed && ownedRun && fs.existsSync(ownedRun.owned)) {
+    if (!failure && cleanupAllowed && ownedRun && fs.existsSync(ownedRun.owned)) {
       fullHarness.removeOwnedUiHome(ownedRun.owned);
       report.cleanup.ownedProfileRemoved = !fs.existsSync(ownedRun.owned);
     } else if (ownedRun && fs.existsSync(ownedRun.owned)) {
