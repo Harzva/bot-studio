@@ -13,7 +13,12 @@ const PROVIDER_ARGS = Object.freeze([
   '-c', 'model_providers.openai_chatgpt_plan.env_key="ACCESS_TOKEN"',
   '-c', 'model_providers.openai_chatgpt_plan.wire_api="responses"',
   '-c', 'model_providers.openai_chatgpt_plan.requires_openai_auth=false',
-  '-c', 'model_providers.openai_chatgpt_plan.supports_websockets=false'
+  '-c', 'model_providers.openai_chatgpt_plan.supports_websockets=false',
+  // Installed Codex captures its own environment into shell_snapshots before
+  // ordinary tool environment filtering. An OAuth bearer must never land there.
+  '-c', 'features.shell_snapshot=false',
+  '-c', 'features.shell_snapshot_v2=false',
+  '-c', 'shell_environment_policy={inherit="all",ignore_default_excludes=false,filters={ACCESS_TOKEN="exclude"},experimental_use_profile=false}'
 ]);
 
 // There is no Home registry here. The pinned upstream registry remains the

@@ -44,6 +44,8 @@
 
 **prepareRuntime 的结果只留在主进程。** 先清除环境中的外部凭据/配置覆盖，再显式加入 `runtime.env`。只将固定 providerArgs 交给 App Server，不接受 renderer 任意 env/argv/base URL。初始化使用该对象的 clientInfo，`name=OpenBot` 与首次注册的 `agent_name_hint=OpenBot` 一致。
 
+plan 专用启动参数同时禁用 `shell_snapshot` / `shell_snapshot_v2`，并在子命令环境中排除 `ACCESS_TOKEN`。本机实际 Codex 0.163.0-alpha.11.2 的默认 shell 快照曾在隔离试验中写出合成令牌；仅加 shell 环境过滤不足以阻止快照在过滤前落盘。不要移除这些参数或仅依据官方 provider 示例忽略这一实测边界。保留 `CODEX_HOME` / `CODEX_SQLITE_HOME` 等隔离变量，避免子命令回到默认 Home。MCP 子进程的显式环境也不得复制 OAuth bearer，不能将 `ACCESS_TOKEN` 加入 MCP 的 `env_vars` 或 HTTP header 环境映射。
+
 每次 task turn 使用新子进程即可获得最新令牌。持久会话身份加入 `authKind` 和 `authorizationIdentity`；后者不含旋转 token，也不会随正常续期变化。用户改变账号、Home 或认证方式时不得悄悄接续旧账号的任务。每次派发/审批使用 guard；最后只接受真实 completed 事件。已经派发但没有终态证据时保持现有 unknown-outcome 规则，不自动重试任务。
 
 plan Home 禁止走 native `account/login/start`、读取本机登录或继承其他账号。SuperTerminal 未接同一显式 plan provider/lease 前必须明确拒绝。Home 后续出现 `auth.json` 时阻止执行，不读取或覆盖该文件。
@@ -60,8 +62,12 @@ plan Home 禁止走 native `account/login/start`、读取本机登录或继承�
 
 运行 `npm run test:chatgpt-plan-auth`。测试包含真实 loopback HTTP 回调、RSA/JWKS 验签和实际私有磁盘存储；OpenAI HTTP 与加密密钥为受控夹具，**不是实际用户 OAuth、Electron safeStorage 或真实付费推理**。覆盖 PKCE/state/nonce/issuer/audience、身份不符、加密重启、旋转并发、取消、退出、存储故障、Home 替换/污染、稳定运行身份和近到期阻断。
 
+另以本机实际 Codex 0.163.0-alpha.11.2（SHA256 `248ff9873b6fb35124a86bdffa013a09e1bd17f106385124e3dda73e9eb157ad`）做网络隔离、合成凭据的 App Server 试验：`initialize` 和 `thread/start` 在两个独立进程均选中固定 provider；普通 `command/exec` 子 shell 及两个 stdio MCP 子进程均没有 `ACCESS_TOKEN`；退出后检查 69 个 Home 文件未含合成令牌，且无 shell 快照。`command/exec` 仅运行固定的变量存在性判断，并在外层禁止网络的 Seatbelt 内避免嵌套 Seatbelt；业务 thread 保持 workspace-write。未发送 `turn/start`，空 thread 尚无 rollout，因此不能据此宣称真实推理或已有对话续用完成。完整回执在本轮外置证据 `protocol-7t74Zz/receipt.json`，原快照泄漏的失败回执也保留。
+
 主线合入后仍须分别完成：宿主 IPC/账号入口集成；源码实际 Electron 和 CX Luna 目标页复核；基线更新；酷狼构建及实际包验收；窗口释放后的主线/安装资料核验；真实用户授权、实际订阅推理、正常退出后继续使用。不得将夹具、版本号或另一个候选的测试扩大为这些验收已完成。
 
 实现使用现有 MIT `jose@6.2.12` 并将其声明为直接依赖。未复制或嵌入有 NonCommercial 限制的 `@siwc/local`。
 
 官方协议来源：[Sign in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)、[Accounts and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)、[Codex App Server](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server)、[Models and inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)、[UI/UX guidelines](https://developers.openai.com/siwc/ui-ux-guidelines)。
+
+Codex 环境设置来源：[Configuration Reference](https://learn.chatgpt.com/docs/config-file/config-reference)；实际二进制行为须随升级复验。
