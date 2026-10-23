@@ -10,11 +10,11 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 // Registered after actual source Electron interactions and native CXLuna review.
-// Evidence: superterminal-history-install-20261023/ui-baseline-review.json on the verified Benchmark volume.
+// Evidence: superterminal-history-install-20261023/ui-baseline-review-02.json on the verified Benchmark volume.
 // Third-party CLI faint-text limitation is recorded; exact packaged acceptance remains a separate gate.
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261023-terminal-history-company-reviewed",
-  "uiSourceCommit": "8ce7a9868125e22b208651b954147ee38d8abf78",
+  "id": "openbot-native-ui-20261023-terminal-history-tabs-reviewed",
+  "uiSourceCommit": "4d4ea32a5b7110ad5848610d1d4e414fece66787",
   "kernelSourceCommit": "e26d15e7311cc579c11aa7f5b533b5752f29d4ea",
   "installedSourceSha256": "75054d2067615105d4d5b220bc19da42489fe70959b6ee6941ec91d46c55b63c"
 });
