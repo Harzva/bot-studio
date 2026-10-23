@@ -382,7 +382,7 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('draft snapshot validates its schema2 mechanism; this is not visual approval', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, 'openbot-native-ui-20261023-superterminal-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 346); assert.equal(result.externalResourceTags, 112);
+  assert.equal(result.id, 'openbot-native-ui-20261023-superterminal-history-headless'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 346); assert.equal(result.externalResourceTags, 112);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));

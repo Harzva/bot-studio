@@ -1,7 +1,7 @@
 {
   "schema": 2,
-  "id": "openbot-native-ui-20261023-superterminal-reviewed",
-  "uiSourceCommit": "ee0c4ff9ea2d7a94ebb82b3f715c5eefa69e4f59",
+  "id": "openbot-native-ui-20261023-superterminal-history-headless",
+  "uiSourceCommit": "8118e6d730837df5f6f90faf6cfbcf8b44fda80b",
   "kernelSourceCommit": "99b8cfa4f5fe4d68cb78381f50e3295c466dfe4b",
   "installedSourceSha256": "04bc549bd11700b8b69cea4d4e1f5fc82657938a8856491d4b8cf2b1ddf965ea",
   "files": {
@@ -343,8 +343,8 @@
     "vendor/game-market/packages/rails-0.1.0.tgz": "52f0a7297323f0f0f94e86489d22fa6c91f1b745e8f2dae8bf49f686cd2c4d49",
     "vendor/game-market/packages/sealed-bid-0.1.0.tgz": "bca6eb775906644f1a1216a7283908d2a0c856fbdc23e56b398de816378b74d3",
     "vendor/game-market/packages/zuma-0.1.0.tgz": "c067f6353e293e2105147d2d10d1c24842aa0e4ac0af231d77b6c448c778a91f",
-    "renderer/openbot-superterminal.js": "d6cb49da5f410dd20a2cbcfaaa15cfc31b55f414fdac0b968846b68aee4f299f",
-    "renderer/openbot-superterminal.css": "2d81c14d12c6b7a10a6f7264316c83a540476af95c726b55fa7af655d3eabe63",
+    "renderer/openbot-superterminal.js": "54c20e999f412c97e3bee746d20895e5aa3b1c2a54059e7763e0e2fb985688e1",
+    "renderer/openbot-superterminal.css": "f1c5e0514abd758c28e0444374a4bcb4e583ae84e575e105212f49ad0950fac1",
     "renderer/vendor/xterm/xterm.js": "14903579ff54664cd72f8e8699e6961a6272c21863ec1c3b118cdc8af5d4a972",
     "renderer/vendor/xterm/xterm.css": "854a7c0fb70e8b1a083c16797ab827299fb18744f5ad34f227b48337e33293c6",
     "renderer/vendor/xterm/addon-fit.js": "ba3ea256ce0620a0992a197d6c9baea64823fc93d8da07a9e366ca9943c18527",

@@ -9,11 +9,12 @@ const HTML = 'renderer/index.html';
 const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
-// Registered after combined source interaction and independent visual acceptance.
-// Evidence: /Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023/ui-baseline-registration.json.
+// History delta reviewed through headless actual-renderer interactions and native cxluna visual review.
+// Evidence: /Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-20261023/history-ui/history-ui-result.json.
+// Full packaged App acceptance for this delta remains pending; inherited native baseline is preserved.
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261023-superterminal-reviewed",
-  "uiSourceCommit": "ee0c4ff9ea2d7a94ebb82b3f715c5eefa69e4f59",
+  "id": "openbot-native-ui-20261023-superterminal-history-headless",
+  "uiSourceCommit": "8118e6d730837df5f6f90faf6cfbcf8b44fda80b",
   "kernelSourceCommit": "99b8cfa4f5fe4d68cb78381f50e3295c466dfe4b",
   "installedSourceSha256": "04bc549bd11700b8b69cea4d4e1f5fc82657938a8856491d4b8cf2b1ddf965ea"
 });
