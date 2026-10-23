@@ -2182,3 +2182,16 @@ canonical原路径已更新并普通启动（PID96174/parent1、无测试参数�
 旧App退出延迟证据保留；用户同意强制退出前旧进程已完成归档，因此本任务没有发信号或强退。正常备份后安装0.14.1，普通启动71368、重启73581均正常退出且归档完整，最终普通打开81128。12BOT/12消息及原配置/profile/任务/legacy保留；最终JSON文件再次核验。静止业务DB七表schema/所有行相同，仅SQLite两个头计数21→23；索引21798文件/17根/21807位置无增删，2367文件和固定2根只有扫描四列变化，独立裁决通过，不称字节全等。
 
 完整备份 `~/Library/Application Support/OpenBot Backups/20261023101859565-superterminal-916d7e67`，永久DMG在酷狼0.14.1目录，SHAad036f1c。真实profile保留插件未安装/未自动启用、团队未配置的原状态；入口设置→应用连接→DSH SuperTerminal。Mac arm64/ad-hoc未公证；未发起GitHub或云发布。详见[合流记录](superterminal-mainline-integration.md)与[机器回执](superterminal-mainline-verification.json)。
+
+
+## 2026-10-23 — Team SSO / LAN Keycloak candidate
+
+Implemented optional OIDC company login on the e26d15e native mainline baseline, preserving email OTP and existing membership. Reused pinned Better Auth OAuth core and jose; system-browser approval is bound to the initiating host, and tokens remain outside browser/renderer IPC. Added Keycloak/PostgreSQL/Caddy examples, private config loading, LAN CA guidance and portable company-kit closure.
+
+Frozen product/baseline commit: 98ee4996cf72687e984d12d2ac13bb69bcc46f52; desktop source 3c3e293b630d46aaa7d44709743c1051241d1a3dbe71c336558996c6f9d63a60 (901 files). Native CXLuna reviewed 31 headless component checks; only the two human-team renderer files changed, with the other 346 protected files, inline styles and resource tags retained. UI registration explicitly does not claim full Electron/package acceptance.
+
+Validation: 46 SSO identity; 39 client/host (30 SSO +9 legacy); 39 remaining human-team; 5 final collection/extracted-kit; 31 UI; 9 selected guard tests; 12 deployment configuration checks. Initial parallel aggregate had two failures during external-disk contention; raw failure retained, final five collection/kit checks passed serially on frozen code. The vendor-wide aggregate is not reported as passed.
+
+Company kit: /Volumes/酷狼/构建产物/OpenBot/releases/team-sso-20261023/OpenBot-company-kit-sso-98ee499.tar.gz; SHA256 9dc50fe4e0db8968b264463f9f97fd4e195e8c728c1c6b661d1ac868317eec4f; 47 manifest files match source after tar extraction. Receipt: docs/team-sso-verification.json; external evidence /Volumes/酷狼/Benchmark/OpenBot/runs/team-sso-20261023. No real Keycloak containers/company DNS/CA/SMTP/multi-Mac SSO, full native candidate, canonical merge/install, user home or cloud service changes. Other owner retains GUI/install window8930; candidate remains on codex/team-sso-20261023 for narrow integration.
+
+收尾只读核对：原生主线已推进7b8ef976cf8b692f165ff1e538994d8a1264342d，正式App仍为已观察75054d20来源，本候选未合入。后续保留SuperTerminal历史UI及最新基线，只窄合SSO两文件摘要。U01–U08记录位于team-sso-ui-review.json；既有登录弹窗下方留白继承自基线、不阻断SSO，U07保留完整App复核pending，不把组件检查宣称全APP通过。
