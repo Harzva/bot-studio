@@ -26,7 +26,12 @@ The [dsh-plugin catalog](https://github.com/dushaobindoudou/dsh-plugin/blob/main
 
 `npm run test:superterminal` covers the actual PTY, actor/lease/sequence boundaries, cancellation and cleanup, settings revision/persistence, all three tool-loop runtimes and the native MCP transport. Model replies in those tests are controlled fixtures; PTY command execution and file/output verification are real. `node test/superterminal-ui.e2e.js` is the source-Electron interaction/visual test. Final evidence and deployment status are recorded separately; a source test is not an installed-App acceptance claim.
 
-## Accepted candidate and formal integration status (2026-10-23)
+## Historical 0.13.1 candidate (2026-10-23)
+
+The user has since authorized a fresh integration into the completed Zhitro
+0.14.0 mainline. Current combined-source and installation evidence is tracked in
+[`superterminal-mainline-integration.md`](superterminal-mainline-integration.md).
+The following is the preserved earlier candidate record.
 
 The signed OpenBot **0.13.1 candidate** is accepted for the plugin scope above.
 It has **not** replaced `/Users/mac/Applications/OpenBot.app` and has not been

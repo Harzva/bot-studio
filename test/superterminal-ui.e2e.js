@@ -84,9 +84,13 @@ function validateCandidateApp() {
   return { app: selected, sourceSha256: source.sourceSha256, asarSha256, version: build.version };
 }
 
-const initialGuiWindow = verifyGuiWindow();
-assert(initialGuiWindow.reserved && initialGuiWindow.owner === 'SUPERTERMINAL-HISTORY-FORMAL-20261023',
-  'This history acceptance requires its own coordinated GUI/install reservation.');
+function verifyHistoryGuiWindow() {
+  const reservation = verifyGuiWindow();
+  assert(reservation.reserved && reservation.owner === 'SUPERTERMINAL-HISTORY-FORMAL-20261023',
+    'This history acceptance requires its own coordinated GUI/install reservation.');
+  return reservation;
+}
+const initialGuiWindow = verifyHistoryGuiWindow();
 const candidateBuild = validateCandidateApp();
 
 function verifyEvidenceVolume() {
@@ -122,6 +126,7 @@ const evidence = {
   isolatedProfiles: [],
   checks: [],
   screenshots: [],
+  screenshotMetadata: [],
   terminalOpenDiagnostics: [],
   rendererHttpRequests: [],
   rendererErrors: [],
@@ -138,6 +143,32 @@ function check(name, passed, details) {
   }
   evidence.checks.push({ name, ...(details ? { details } : {}) });
   console.log('PASS ' + name);
+}
+
+async function captureFullViewport(page, filename, label) {
+  await page.waitForTimeout(120);
+  await page.screenshot({ path: path.join(output, filename) });
+  evidence.screenshots.push(filename);
+  const viewport = await page.evaluate(() => ({
+    width: innerWidth,
+    height: innerHeight,
+    dpr: devicePixelRatio,
+    language: document.documentElement.lang,
+    theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+    settingsTab: document.querySelector('#set-tab-apps')?.getAttribute('aria-selected') === 'true'
+  }));
+  evidence.screenshotMetadata.push({ file: filename, captureScope: 'full-renderer-viewport', label, ...viewport });
+}
+
+async function captureElementCrop(page, selector, filename, label) {
+  await page.locator(selector).screenshot({ path: path.join(output, filename) });
+  evidence.screenshots.push(filename);
+  const viewport = await page.evaluate(() => ({
+    width: innerWidth, height: innerHeight, dpr: devicePixelRatio,
+    language: document.documentElement.lang,
+    theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  }));
+  evidence.screenshotMetadata.push({ file: filename, captureScope: 'element-crop', element: selector, label, ...viewport });
 }
 
 function seedProfile(appearance, suffix) {
@@ -273,7 +304,8 @@ function ancestorNamed(file, name, boundary) {
 }
 
 async function launch(profile, label, size) {
-  evidence.guiLaunchWindows.push({ label, at: new Date().toISOString(), ...verifyGuiWindow() });
+  const reservation = verifyHistoryGuiWindow();
+  evidence.guiLaunchWindows.push({ label, ...reservation });
   const executablePath = candidateBuild ? path.join(candidateBuild.app, 'Contents/MacOS/OpenBot') : require('electron');
   const app = await _electron.launch({ executablePath, args: candidateBuild ? [] : [root], cwd: root, env: profile.env, timeout: 45000 });
   try {
@@ -349,8 +381,8 @@ async function firstPass() {
     check('Vendored xterm and fit addon load as renderer globals', await page.evaluate(() =>
       typeof window.Terminal === 'function' && typeof window.FitAddon?.FitAddon === 'function'));
     check('Initial plugin status is read without installation or enablement', await page.locator('#superterminal-status').innerText().then(text => text.includes('未安装')));
-    await page.locator('#superterminal-section').screenshot({ path: path.join(output, '01-zh-light-settings.png') });
-    evidence.screenshots.push('01-zh-light-settings.png');
+    await captureFullViewport(page, '01-zh-light-settings-full-window.png', 'settings/apps/zh-CN/light/uninstalled');
+    await captureElementCrop(page, '#superterminal-section', '01-zh-light-settings.png', 'settings/apps/zh-CN/light/uninstalled/card-crop');
 
     await page.locator('#superterminal-install').click();
     await page.locator('#superterminal-enable:visible').waitFor();
@@ -382,8 +414,8 @@ async function firstPass() {
       const value = await window.grokbot.superterminalStatus();
       return value.ok && value.status.enabled && value.status.installed;
     }));
-    await page.locator('#superterminal-section').screenshot({ path: path.join(output, '02-zh-light-enabled-settings.png') });
-    evidence.screenshots.push('02-zh-light-enabled-settings.png');
+    await captureFullViewport(page, '02-zh-light-enabled-settings-full-window.png', 'settings/apps/zh-CN/light/enabled');
+    await captureElementCrop(page, '#superterminal-section', '02-zh-light-enabled-settings.png', 'settings/apps/zh-CN/light/enabled/card-crop');
     await page.locator('#superterminal-open').click();
     await page.locator('#superterminal-dialog[open]').waitFor();
     await page.waitForFunction(() => document.querySelectorAll('#superterminal-bot-select option').length >= 2);
@@ -429,8 +461,8 @@ async function firstPass() {
       return value.ok && value.data.includes('SUPERTERMINAL_E2E_OWNED') && value.data.includes('<script>window.__superterminalInjected = true</script>');
     }, { botId: profile.botId, terminalId });
     await page.waitForTimeout(800);
-    await page.locator('.superterminal-dialog').screenshot({ path: path.join(output, '03-zh-light-terminal-output.png') });
-    evidence.screenshots.push('03-zh-light-terminal-output.png');
+    await captureFullViewport(page, '03-zh-light-terminal-output-full-window.png', 'superterminal/zh-CN/light/running-output');
+    await captureElementCrop(page, '.superterminal-dialog', '03-zh-light-terminal-output.png', 'superterminal/zh-CN/light/running-output/dialog-crop');
     const xtermSurface = await page.evaluate(() => {
       const output = document.querySelector('#superterminal-terminal-output');
       return { xtermRoot: !!output.querySelector('.xterm'), scriptNode: !!output.querySelector('script'), injected: window.__superterminalInjected === true };
@@ -529,8 +561,8 @@ async function englishDarkCompactPass() {
         x: rect.x, right: rect.right };
     });
     evidence.compactLayout = layout;
-    await page.locator('#superterminal-section').screenshot({ path: path.join(output, '04-en-dark-980-settings.png') });
-    evidence.screenshots.push('04-en-dark-980-settings.png');
+    await captureFullViewport(page, '04-en-dark-980-settings-full-window.png', 'settings/apps/en/dark/980/uninstalled');
+    await captureElementCrop(page, '#superterminal-section', '04-en-dark-980-settings.png', 'settings/apps/en/dark/980/uninstalled/card-crop');
     check('Dark 980px settings card fits without horizontal overflow', layout.lang === 'en' && layout.background === '#1d1d1d' &&
       layout.cardWidth > 0 && layout.cardScrollWidth <= layout.cardClientWidth + 1 && layout.x >= 0 && layout.right <= layout.viewport + 1, layout);
     await page.locator('#superterminal-install').click();
@@ -602,8 +634,8 @@ async function englishDarkCompactPass() {
     evidence.compactTerminalLayout = terminalViewport;
     // Give xterm a render frame after the PTY read confirms the bytes arrived.
     await page.waitForTimeout(300);
-    await page.locator('.superterminal-dialog').screenshot({ path: path.join(output, '05-en-dark-980-interactive-terminal.png') });
-    evidence.screenshots.push('05-en-dark-980-interactive-terminal.png');
+    await captureFullViewport(page, '05-en-dark-980-interactive-terminal-full-window.png', 'superterminal/en/dark/980/interactive-shell');
+    await captureElementCrop(page, '.superterminal-dialog', '05-en-dark-980-interactive-terminal.png', 'superterminal/en/dark/980/interactive-shell/dialog-crop');
     check('English dark 980px xterm pane fits and renders an interactive PTY', terminalViewport.viewport === 980 &&
       terminalViewport.width > 0 && terminalViewport.height >= 170 && terminalViewport.xterm && !terminalViewport.overflow, terminalViewport);
     await page.waitForTimeout(800);
@@ -663,8 +695,8 @@ async function englishDarkCompactPass() {
       delete codexStartupEvidence.output;
       evidence.codexStartupAttempt = { terminalId: codexTerminalId, testProcessCodexHome: profile.env.CODEX_HOME,
         ...codexStartupEvidence, loginInitiated: false, promptSent: false };
-      await page.locator('.superterminal-dialog').screenshot({ path: path.join(output, '06-en-dark-980-codex-startup.png') });
-      evidence.screenshots.push('06-en-dark-980-codex-startup.png');
+      await captureFullViewport(page, '06-en-dark-980-codex-startup-full-window.png', 'superterminal/en/dark/980/codex-first-run-unauthenticated');
+      await captureElementCrop(page, '.superterminal-dialog', '06-en-dark-980-codex-startup.png', 'superterminal/en/dark/980/codex-first-run-unauthenticated/dialog-crop');
       let codexStopPassed = false;
       if (codexStartupEvidence.state === 'running') {
         const takeControl = page.locator('#superterminal-take-control:visible');
