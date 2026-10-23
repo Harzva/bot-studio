@@ -166,7 +166,7 @@ const report = {
   isolation: { profile, home: userHome, managedHomeRoot: homeRoot, registryPath, importedHome,
     rendererNetworkBlocked: true, appServerMethodAllowlist: ['initialize', 'initialized', 'account/read'] },
   guiReservation: [initialReservation], checks: [], screenshots: [], multiCodexActions: [],
-  rendererRequests: [], rendererErrors: [], serverPids: [], archive: null, cleanup: {}, failure: null,
+  rendererRequests: [], rendererErrors: [], serverPids: [], launches: [], lifecycles: [], archive: null, cleanup: {}, failure: null,
   startedAt: new Date().toISOString()
 };
 function saveReport() { fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 }); }
@@ -295,6 +295,39 @@ let failure;
 let serverPids = [];
 let cleanupAllowed = false;
 
+async function closeOwnedApp(phase) {
+  const closing = app;
+  if (!closing) return;
+  app = null; page = null;
+  const pid = closing.process().pid;
+  const quit = await gracefulClose(closing, evidence, { timeoutMs: 60000 });
+  report.shutdown = quit;
+  assert.equal(quit.graceful, true);
+  assert.equal(closing.process().exitCode, 0);
+  assert.equal(closing.process().signalCode, null);
+  ownedArchive = await preserveProfileArchive({ home: profile, output: evidence, pid });
+  report.archive = ownedArchive;
+  assert.equal(ownedArchive.ok, true);
+  assert.equal(ownedArchive.status.status, 'complete', 'A complete business archive is required before restart or cleanup.');
+  assert.equal(ownedArchive.copiedVerification.valid, true);
+  const manifest = JSON.parse(fs.readFileSync(path.join(ownedArchive.preservedArchive, 'manifest.json'), 'utf8'));
+  assert.deepEqual(manifest.sources.map(source => source.path), [profile], 'Only the business profile is archived.');
+  assert(manifest.files.every(file => !/(?:^|\/)accounts\.enc$|\.codex-homes\/|\.chatgpt-plan\//.test(file.path)),
+    'Codex Homes and encrypted OAuth sidecar must stay outside the business-profile archive.');
+  ownedArchive.credentialsExcluded = true;
+  for (const serverPid of serverPids) {
+    await until(async () => {
+      try { process.kill(serverPid, 0); return false; }
+      catch (error) { if (error.code === 'ESRCH') return true; throw error; }
+    }, 'owned Codex App Server ' + serverPid + ' shutdown', 12000);
+  }
+  assert.equal(fs.existsSync(path.join(profile + '.chatgpt-plan', '.node-instance.lock')), false,
+    'Normal App exit must release the authorization sidecar writer lock.');
+  report.lifecycles.push({ phase, pid, quit, archive: ownedArchive, authorizationWriterReleased: true });
+  cleanupAllowed = true;
+  saveReport();
+}
+
 (async () => {
   verifyFrozen();
   assert.equal(fs.realpathSync(ownedRun.owned), ownedRun.owned, 'Isolated fixture root must be physical.');
@@ -306,65 +339,72 @@ let cleanupAllowed = false;
     PATH: env.PATH };
   saveReport();
   const executable = sourceMode ? require('electron') : candidateIdentity.executable;
-  app = await _electron.launch({ executablePath: executable, args: sourceMode ? [root] : [], cwd: root, env, timeout: 45000 });
-  app.process().stderr?.on('data', () => {}); // Credential-bearing diagnostics are not retained.
-  page = await app.firstWindow();
-  page.setDefaultTimeout(20000);
-  page.on('pageerror', error => { report.rendererErrors.push(String(error.message || error)); saveReport(); });
-  page.on('request', request => {
-    if (/^https?:/i.test(request.url())) { report.rendererRequests.push(request.url()); saveReport(); }
-  });
-  await page.locator('#chat-input').waitFor();
-  const probeInstalled = await app.evaluate(({ app, ipcMain }) => {
-    const handlers = ipcMain._invokeHandlers;
-    const original = handlers instanceof Map && handlers.get('multi-codex-home:action');
-    if (typeof original !== 'function') throw new Error('The real Home IPC handler is unavailable.');
-    globalThis.__multiCodexHomeActions = [];
-    handlers.set('multi-codex-home:action', function(event, request) {
-      globalThis.__multiCodexHomeActions.push(JSON.parse(JSON.stringify(request || {})));
-      if (['login', 'planSignIn', 'planModels', 'planUsage', 'planSignOut'].includes(request?.action)) {
-        throw new Error('Authentication or remote account action is outside this synthetic acceptance.');
+  async function launchOwnedApp(phase) {
+    verifyReservation(); verifyFrozen(); cleanupAllowed = false;
+    app = await _electron.launch({ executablePath: executable, args: sourceMode ? [root] : [], cwd: root, env, timeout: 45000 });
+    app.process().stderr?.on('data', () => {}); // Credential-bearing diagnostics are not retained.
+    const probeInstalled = await app.evaluate(async ({ app, ipcMain, session }) => {
+      const nativeRequire = process.getBuiltinModule('node:module').createRequire(app.getAppPath() + '/package.json');
+      const { CodexAppServerClient } = nativeRequire('./src/codex-app-server');
+      const { ChatGPTPlanAuth } = nativeRequire('./src/chatgpt-plan-auth');
+      globalThis.__multiCodexPlanRequests = [];
+      ChatGPTPlanAuth.prototype.request = async function(url) {
+        globalThis.__multiCodexPlanRequests.push(String(url));
+        throw new Error('Remote ChatGPT account requests are outside this synthetic acceptance.');
+      };
+      const write = CodexAppServerClient.prototype.write;
+      globalThis.__multiCodexProtocol = [];
+      CodexAppServerClient.prototype.write = function(message) {
+        const method = message.method;
+        globalThis.__multiCodexProtocol.push({ method, pid: this.child?.pid || null });
+        if (!['initialize', 'initialized', 'account/read'].includes(method)) throw new Error('Unexpected Codex RPC during empty-account acceptance: ' + method);
+        return write.call(this, message);
+      };
+      globalThis.__multiCodexBlockedRequests = [];
+      session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+        globalThis.__multiCodexBlockedRequests.push(details.url);
+        callback({ cancel: true });
+      });
+      const deadline = Date.now() + 20000;
+      while (Date.now() < deadline && !ipcMain._invokeHandlers?.has('multi-codex-home:action')) {
+        await new Promise(resolve => setTimeout(resolve, 25));
       }
-      return original.call(this, event, request);
+      const handlers = ipcMain._invokeHandlers;
+      const original = handlers instanceof Map && handlers.get('multi-codex-home:action');
+      if (typeof original !== 'function') throw new Error('The real Home IPC handler is unavailable.');
+      globalThis.__multiCodexHomeActions = [];
+      handlers.set('multi-codex-home:action', function(event, request) {
+        globalThis.__multiCodexHomeActions.push(JSON.parse(JSON.stringify(request || {})));
+        if (['login', 'planSignIn', 'planModels', 'planUsage', 'planSignOut'].includes(request?.action)) {
+          throw new Error('Authentication or remote account action is outside this synthetic acceptance.');
+        }
+        return original.call(this, event, request);
+      });
+      return true;
     });
-    const nativeRequire = process.getBuiltinModule('node:module').createRequire(app.getAppPath() + '/package.json');
-    const { CodexAppServerClient } = nativeRequire('./src/codex-app-server');
-    const { ChatGPTPlanAuth } = nativeRequire('./src/chatgpt-plan-auth');
-    globalThis.__multiCodexPlanRequests = [];
-    ChatGPTPlanAuth.prototype.request = async function(url) {
-      globalThis.__multiCodexPlanRequests.push(String(url));
-      throw new Error('Remote ChatGPT account requests are outside this synthetic acceptance.');
-    };
-    const write = CodexAppServerClient.prototype.write;
-    globalThis.__multiCodexProtocol = [];
-    CodexAppServerClient.prototype.write = function(message) {
-      const method = message.method;
-      globalThis.__multiCodexProtocol.push({ method, pid: this.child?.pid || null });
-      if (!['initialize', 'initialized', 'account/read'].includes(method)) throw new Error('Unexpected Codex RPC during empty-account acceptance: ' + method);
-      return write.call(this, message);
-    };
-    return true;
-  });
-  assert.equal(probeInstalled, true);
-  await app.evaluate(({ session }) => {
-    globalThis.__multiCodexBlockedRequests = [];
-    session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
-      globalThis.__multiCodexBlockedRequests.push(details.url);
-      callback({ cancel: true });
+    assert.equal(probeInstalled, true);
+    page = await app.firstWindow();
+    page.setDefaultTimeout(20000);
+    page.on('pageerror', error => { report.rendererErrors.push(String(error.message || error)); saveReport(); });
+    page.on('request', request => {
+      if (/^https?:/i.test(request.url())) { report.rendererRequests.push(request.url()); saveReport(); }
     });
-  });
-  await (await app.browserWindow(page)).evaluate(window => window.setSize(1440, 960));
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  const runtime = await app.evaluate(({ app }) => ({
-    packaged: app.isPackaged, appPath: app.getAppPath(), userData: app.getPath('userData'),
-    home: process.env.HOME, nodeHome: process.getBuiltinModule('node:os').homedir(), registry: process.env.CODEXHOME_REGISTRY,
-    codexBinary: process.env.OPENBOT_CODEX_APP_SERVER_BIN
-  }));
-  assert.equal(runtime.packaged, !sourceMode);
-  assert.equal(runtime.appPath, sourceMode ? root : path.join(candidateApp, 'Contents/Resources/app.asar'));
-  assert.equal(runtime.userData, profile); assert.equal(runtime.home, userHome); assert.equal(runtime.nodeHome, userHome);
-  assert.equal(runtime.registry, registryPath); assert.equal(runtime.codexBinary, codexBin);
-  report.runtime = runtime; saveReport();
+    await page.locator('#chat-input').waitFor();
+    await (await app.browserWindow(page)).evaluate(window => window.setSize(1440, 960));
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const runtime = await app.evaluate(({ app }) => ({
+      packaged: app.isPackaged, appPath: app.getAppPath(), userData: app.getPath('userData'),
+      home: process.env.HOME, nodeHome: process.getBuiltinModule('node:os').homedir(), registry: process.env.CODEXHOME_REGISTRY,
+      codexBinary: process.env.OPENBOT_CODEX_APP_SERVER_BIN
+    }));
+    assert.equal(runtime.packaged, !sourceMode);
+    assert.equal(runtime.appPath, sourceMode ? root : path.join(candidateApp, 'Contents/Resources/app.asar'));
+    assert.equal(runtime.userData, profile); assert.equal(runtime.home, userHome); assert.equal(runtime.nodeHome, userHome);
+    assert.equal(runtime.registry, registryPath); assert.equal(runtime.codexBinary, codexBin);
+    report.runtime ||= runtime;
+    report.launches.push({ phase, pid: app.process().pid, runtime }); saveReport();
+  }
+  await launchOwnedApp('initial');
 
   await openApps();
   let status = await homeStatus();
@@ -601,6 +641,57 @@ let cleanupAllowed = false;
   report.authentication = { loginActions: 0, modelTurns: 0,
     checkedHomes: managedHomes.map(home => home.id), importedHomeAccountRead: false,
     authFiles: [firstHome.path, secondHome.path, importedHome].map(home => ({ path: home, exists: fs.existsSync(path.join(home, 'auth.json')) })) };
+
+  const registryBytes = fs.readFileSync(registryPath);
+  const authorizationFile = path.join(profile + '.chatgpt-plan', 'accounts.enc');
+  const authorizationDigest = crypto.createHash('sha256').update(fs.readFileSync(authorizationFile)).digest('hex');
+  const beforeRestart = await appCall('loadState');
+  const bindings = beforeRestart.bots.map(bot => ({ id: bot.id, binding: bot.executorBinding }));
+  const initialPid = app.process().pid;
+  await closeOwnedApp('before-restart');
+  check('Normal App exit completes its archive and releases the encrypted authorization writer before restart', {
+    pid: initialPid, authorizationWriterReleased: true, ownedServersExited: true,
+    businessArchive: report.archive.preservedArchive, credentialsExcluded: true
+  });
+  await launchOwnedApp('restart');
+  assert.notEqual(app.process().pid, initialPid, 'Restart must use a new actual Electron process.');
+  await openApps();
+  const restartedStatus = await homeStatus();
+  assert.equal(restartedStatus.registryPath, registryPath);
+  assert.deepEqual(fs.readFileSync(registryPath), registryBytes, 'Restart must retain the same registry.');
+  assert.deepEqual(restartedStatus.homes.map(home => ({ id: home.id, path: home.path })).sort((a, b) => a.id.localeCompare(b.id)),
+    status.homes.map(home => ({ id: home.id, path: home.path })).sort((a, b) => a.id.localeCompare(b.id)));
+  assert.deepEqual(restartedStatus.servers, [], 'Restart must not automatically start account servers.');
+  const restartedPlan = restartedStatus.homes.find(home => home.id === planHome.id);
+  assert.equal(restartedPlan.authKind, 'chatgpt-plan');
+  assert.equal(restartedPlan.planAccount.id, encryption.accountId);
+  assert.equal(restartedPlan.planAccount.email, 'synthetic@example.test');
+  assert.equal(restartedPlan.planAccount.verifiedUseAt, null);
+  assert.equal(crypto.createHash('sha256').update(fs.readFileSync(authorizationFile)).digest('hex'), authorizationDigest,
+    'Read-only restart must not rewrite encrypted authorization.');
+  assert.doesNotMatch(JSON.stringify(restartedStatus), /SYNTHETIC-NATIVE|accessToken|refreshToken|clientId|synthetic-native-ui-subject/);
+  const afterRestart = await appCall('loadState');
+  assert.deepEqual(afterRestart.bots.map(bot => ({ id: bot.id, binding: bot.executorBinding })), bindings);
+  const restartedRow = page.locator('.multi-home-row[data-home-id="' + planHome.id + '"]');
+  await until(async () => await restartedRow.locator('.multi-home-plan-account').count() === 1, 'restarted native encrypted account');
+  assert.equal(await restartedRow.locator('[data-mc-action="login-browser"]').count(), 0);
+  assert.equal(await restartedRow.locator('.multi-home-plan-welcome').count(), 1);
+  await setWindowSize(1100, 820);
+  await restartedRow.scrollIntoViewIfNeeded();
+  await capture('U11-restarted-encrypted-plan-account');
+  const restartObserved = await app.evaluate(() => ({
+    protocol: globalThis.__multiCodexProtocol || [], planRequests: globalThis.__multiCodexPlanRequests || [],
+    network: globalThis.__multiCodexBlockedRequests || [], actions: globalThis.__multiCodexHomeActions || []
+  }));
+  assert.deepEqual(restartObserved.protocol, []);
+  assert.deepEqual(restartObserved.planRequests, []); assert.deepEqual(restartObserved.network, []);
+  assert.deepEqual(report.rendererRequests, []); assert.deepEqual(report.rendererErrors, []);
+  assert(restartObserved.actions.every(call => call.action === 'status'), 'Restart only reads the existing Home list.');
+  report.restart = { initialPid, restartedPid: app.process().pid, sameProfile: true, sameRegistry: true,
+    sameHomes: true, sameBotBindings: true, encryptedAuthorizationUnchanged: true,
+    sameAccountId: encryption.accountId, nativeFallback: false, observed: restartObserved,
+    scope: 'Real Electron process restart and safeStorage decryption of synthetic authorization; no real OAuth, model call or filled-session continuation.' };
+  check('The same actual App restarts with the encrypted account, Home and BOT bindings and makes no account or model request', report.restart);
   report.ok = true; report.status = 'accepted'; report.finishedAt = new Date().toISOString(); saveReport();
 })().catch(error => {
   failure = error;
@@ -609,34 +700,7 @@ let cleanupAllowed = false;
   try { saveReport(); } catch (_) {}
 }).finally(async () => {
   try {
-    if (app) {
-      const closing = app; app = null;
-      const pid = closing.process().pid;
-      const quit = await gracefulClose(closing, evidence, { timeoutMs: 60000 });
-      report.shutdown = quit;
-      if (ownedRun && fs.existsSync(profile)) {
-        ownedArchive = await preserveProfileArchive({ home: profile, output: evidence, pid });
-        report.archive = ownedArchive;
-        assert.equal(ownedArchive.ok, true);
-        if (ownedArchive.status.status === 'complete') {
-          assert.equal(ownedArchive.copiedVerification.valid, true);
-          const manifest = JSON.parse(fs.readFileSync(path.join(ownedArchive.preservedArchive, 'manifest.json'), 'utf8'));
-          assert.deepEqual(manifest.sources.map(source => source.path), [profile], 'Only the business profile is archived.');
-          assert(manifest.files.every(file => !/(?:^|\/)accounts\.enc$|\.codex-homes\/|\.chatgpt-plan\//.test(file.path)),
-            'Codex Homes and encrypted OAuth sidecar must stay outside the business-profile archive.');
-          report.archive.credentialsExcluded = true;
-        }
-      }
-      for (const serverPid of serverPids) {
-        let running = true;
-        try { process.kill(serverPid, 0); } catch (error) { if (error.code === 'ESRCH') running = false; else throw error; }
-        if (running) {
-          await until(async () => { try { process.kill(serverPid, 0); return false; } catch (error) { return error.code === 'ESRCH'; } },
-            'owned Codex App Server ' + serverPid + ' shutdown', 12000);
-        }
-      }
-      cleanupAllowed = quit.graceful === true && ownedArchive?.ok === true;
-    }
+    if (app) await closeOwnedApp('final');
   } catch (error) {
     failure ||= error; report.failure ||= { message: error.message, stack: error.stack }; report.status = 'failed';
   }
