@@ -524,3 +524,10 @@ UI基线openbot-native-ui-20261019-chat-appearance，保护摘要faf39146…；
 当前实际桌面源码为work/native-magpie-release/codex/magpie-release-20261023，产品冻结9c7c3b1、source cd9b42b9…b33bba、ASAR58d0089f…379a、UI149/1inline a60e2b4f…76af。正式/Applications兼容链接与原12Bot/12消息、7空间/17工程绑定保持；备份保留。业务DB完整schema/7表全部行相同，仅2个SQLite头计数字段变；索引严格全等检查失败保留，另核2367文件/固定2根仅扫描观测4列变化，其余身份/内容/路径/修订/绑定保持。不能称两DB字节一致。
 
 完整npm核心986+27TAP1847pass/0fail/2既有skip；实际包Magpie20/API17/Team16/Feishu23项分别通过，模型网关与飞书SDK为受控替身，DSH插件/宿主为真实。正式完整76147项包、691依赖、签名和只读DMG一致；原release-check对canonical再验。测试中首次API/Team退出延迟、外置HFS+图标失败/慢构建、严格SQLite失败均保留，未宣称根因已全部修复。构建按记录例外使用单次内部APFS staging，永久DMG/证据仍在酷狼；Mac arm64/ad-hoc未公证。原openbot-consolidated/76e2a05的并行TeamCLI全部保留，未隐式合入。完整机器回执见magpie-upgrade-verification.json，外部E=/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023。
+
+
+## SuperTerminal 历史增强 0.14.3 正式交付（2026-10-23）
+
+命令历史/搜索/显式重跑和每BOT默认设置已合原生主线并安装正式OpenBot。构建冻结7b8ef976，source bd1bf9af、ASAR cf4f9eb4；后续仅交付文档。实际包终端36/原生36/团队16和MCP18；DSH/Pi/legacy37次真实模型以900运行文件与699完整依赖字节不变桥接，不称最终包重复请求。源码分次988核心/2538TAP/3skip，原失败保留，不称单次npm全绿。包44图引用/42唯一SHA及正式4图有界Luna复核。
+
+正常安装、普通启动39124、重启42890和最终再打开45675验收完成。无强退；12BOT/12消息及保护资料保留，数据库七表全部行相同、索引只有已裁决扫描元数据变化。真实profile插件未安装/未自动启用；完整备份和永久DMG保留。详见[历史增强用法与边界](superterminal-history.md)和[机器回执](superterminal-history-verification.json)。办公室、多Codex、SSO等独立WIP未覆盖，不称完整第三方插件市场。
