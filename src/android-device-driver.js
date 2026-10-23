@@ -39,6 +39,9 @@ function parseTree(xml) {
   if (!elements.length) fail('Android tree unavailable');
   return elements;
 }
+function policyLocked(policy) {
+  return /(?:mShowingLockscreen|isStatusBarKeyguard|mKeyguardShowing|showingLockscreen)=true/.test(policy) || /KeyguardServiceDelegate[\s\S]{0,1500}?\bshowing=true/.test(policy) || /KeyguardStateMonitor[\s\S]{0,1500}?\bmIsShowing=true/.test(policy);
+}
 function foregroundIdentity(focus) {
   const displayBlocks = focus.split(/(?=Display: mDisplayId=)/);
   const defaultDisplay = displayBlocks.find(b => /^Display: mDisplayId=0(?:\s|$)/.test(b)) || (displayBlocks.length === 1 ? focus : '');
@@ -55,6 +58,9 @@ function createAndroidDeviceDriver({ adbPath = process.env.OPENBOT_ADB_PATH || p
     return raw.split(/\r?\n/).slice(1).filter(l => /^\S+\s+(?:device|offline|unauthorized)\b/.test(l)).map(line => { const [serial, state] = line.split(/\s+/); return { serial, state, name: /\bmodel:(\S+)/.exec(line)?.[1]?.replace(/_/g, ' ') || 'Android' }; });
   }
   async function observe(serial, { screenshot = true, signal } = {}) {
+    const pausedLock = () => ({ locked: true, foregroundUser: 0, elements: [], overlay: false });
+    const initialPolicy = await adb(serial, ['shell', 'dumpsys', 'window', 'policy'], { signal });
+    if (policyLocked(initialPolicy)) return pausedLock();
     const focus = await adb(serial, ['shell', 'dumpsys', 'window', 'displays'], { signal });
     const { foregroundPackage, foregroundUser } = foregroundIdentity(focus);
     const remotePath = '/sdcard/openbot-window-' + crypto.randomUUID() + '.xml';
@@ -73,6 +79,8 @@ function createAndroidDeviceDriver({ adbPath = process.env.OPENBOT_ADB_PATH || p
       if (data && (data.length < 24 || data.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a')) fail('Android screenshot unavailable');
       if (data) { width = data.readUInt32BE(16); height = data.readUInt32BE(20); }
       const finalFocus = await adb(serial, ['shell', 'dumpsys', 'window', 'displays'], { signal });
+      const finalPolicy = await adb(serial, ['shell', 'dumpsys', 'window', 'policy'], { signal });
+      if (policyLocked(finalPolicy)) return pausedLock();
       const finalIdentity = foregroundIdentity(finalFocus);
       if (finalIdentity.foregroundPackage !== foregroundPackage || finalIdentity.foregroundUser !== foregroundUser) fail('Android foreground changed during capture; pixels discarded');
       const packages = new Set(elements.map(e => e.packageName).filter(Boolean));
@@ -103,7 +111,7 @@ function createAndroidDeviceDriver({ adbPath = process.env.OPENBOT_ADB_PATH || p
     }
     if (action === 'type') {
       if (typeof p.text !== 'string' || p.text.length > 1000 || !Number.isInteger(p.elementIndex)) fail('Invalid Android text target');
-      return runner(pythonPath, [path.join(__dirname, '..', 'scripts', 'android-uiautomator.py')], { input: JSON.stringify({ serial, action, ...p, ...(options.stopPath ? { stopPath: options.stopPath } : {}) }), timeout: 30000, signal: options.signal, drainOnAbort: true });
+      return runner(pythonPath, ['-c', fs.readFileSync(path.join(__dirname, 'android-uiautomator.py'), 'utf8')], { input: JSON.stringify({ serial, action, ...p, ...(options.stopPath ? { stopPath: options.stopPath } : {}) }), timeout: 30000, signal: options.signal, drainOnAbort: true });
     }
     fail('Unsupported Android action');
   }

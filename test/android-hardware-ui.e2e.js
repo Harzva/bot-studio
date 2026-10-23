@@ -4,15 +4,80 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
+const crypto = require('node:crypto');
 const { _electron } = require('playwright-core');
 const { Store } = require('../src/store');
+const { fingerprint } = require('../src/build-fingerprint');
 const harness = require('./full-integration-candidate-helper');
 const { gracefulClose } = require('./org-chart-fixtures');
 
 const root = path.resolve(__dirname, '..');
 const evidenceParent = '/Volumes/酷狼/Benchmark/OpenBot/runs/android-connector-20261023-89611934';
-assert(fs.statSync(evidenceParent).isDirectory(), 'The supplied evidence directory must exist');
-const out = fs.mkdtempSync(path.join(evidenceParent, 'android-hardware-ui-'));
+const canonicalApp = '/Users/mac/Applications/OpenBot.app';
+const selectedApp = process.env.OPENBOT_E2E_APP ? path.resolve(process.env.OPENBOT_E2E_APP) : null;
+const appPath = selectedApp ? fs.realpathSync(selectedApp) : null;
+const sourceIdentity = fingerprint(root);
+function verifyPackagedApp() {
+  if (!appPath) return null;
+  assert.equal(selectedApp, appPath, 'Packaged App cannot be reached through a symlink or alias');
+  assert.notEqual(appPath, canonicalApp, 'Never launch the canonical App');
+  if (fs.existsSync(canonicalApp)) assert.notEqual(appPath, fs.realpathSync(canonicalApp), 'Never launch an alias of the canonical App');
+  const rootStat = fs.lstatSync(appPath);
+  assert(rootStat.isDirectory() && !rootStat.isSymbolicLink() && rootStat.uid === process.getuid(), 'Packaged App must be an owned directory');
+  assert(appPath.endsWith('.app'), 'OPENBOT_E2E_APP must select an App bundle');
+  const executable = path.join(appPath, 'Contents/MacOS/OpenBot');
+  const archive = path.join(appPath, 'Contents/Resources/app.asar');
+  for (const file of [executable, archive]) {
+    const stat = fs.lstatSync(file);
+    assert(stat.isFile() && !stat.isSymbolicLink() && stat.uid === process.getuid() && fs.realpathSync(file) === file,
+      'Packaged App files must be owned regular files without aliases');
+  }
+  fs.accessSync(executable, fs.constants.X_OK);
+
+  // Reuse the strict full-integration verifier for its exact frozen artifact.
+  // This App is built from native-full-integration, whereas this UI harness is
+  // intentionally hosted by native-android-phone.
+  if (appPath === harness.candidateApp) {
+    return harness.validateFullIntegrationCandidate(appPath, harness.evidenceRoot, harness.sourceRoot);
+  }
+  const tempRoots = new Set([fs.realpathSync(os.tmpdir()), '/private/tmp']);
+  const inTempBuild = Array.from(tempRoots).some(tempRoot => {
+    const relativeTemp = path.relative(tempRoot, appPath);
+    return !relativeTemp.startsWith('..' + path.sep) && relativeTemp !== '..' &&
+      /^openbot-build\.[A-Za-z0-9]+\/output\/OpenBot-darwin-arm64\/OpenBot\.app$/.test(relativeTemp);
+  });
+  const inEvidence = appPath.startsWith(evidenceParent + path.sep);
+  const inResearch = appPath.startsWith(path.resolve(root, '..', 'research') + path.sep);
+  const inBuildVolume = appPath.startsWith('/Volumes/酷狼/构建产物/OpenBot/');
+  assert(inTempBuild || inEvidence || inResearch || inBuildVolume,
+    'Only an owned task candidate or build output may be launched');
+
+  const asar = require('@electron/asar');
+  const build = JSON.parse(asar.extractFile(archive, 'build-info.json').toString());
+  const pkg = JSON.parse(asar.extractFile(archive, 'package.json').toString());
+  assert.equal(build.version, require('../package.json').version);
+  assert.equal(pkg.version, build.version);
+  assert.equal(build.sourceSha256, sourceIdentity.sourceSha256, 'Packaged source must match this checkout');
+  assert.deepEqual(build.files, sourceIdentity.files, 'Packaged source files must match this checkout');
+  return { app: appPath, version: build.version, sourceSha256: build.sourceSha256,
+    asarSha256: crypto.createHash('sha256').update(fs.readFileSync(archive)).digest('hex') };
+}
+const candidateBuild = verifyPackagedApp();
+function assertCandidateSealed() {
+  assert.deepEqual(fingerprint(root), sourceIdentity, 'Source inputs must remain unchanged during acceptance');
+  if (appPath) assert.deepEqual(verifyPackagedApp(), candidateBuild, 'Packaged candidate must remain unchanged');
+}
+const evidenceRootStat = fs.lstatSync(evidenceParent);
+assert(evidenceRootStat.isDirectory() && !evidenceRootStat.isSymbolicLink() && fs.realpathSync(evidenceParent) === evidenceParent,
+  'The supplied evidence directory must be a real directory');
+let out;
+if (process.env.OPENBOT_E2E_OUT) {
+  out = path.resolve(process.env.OPENBOT_E2E_OUT);
+  assert.equal(path.dirname(out), evidenceParent, 'OPENBOT_E2E_OUT must be a fresh directory under the supplied evidence root');
+  assert(!fs.existsSync(out), 'OPENBOT_E2E_OUT must be new for this run');
+  fs.mkdirSync(out, { mode: 0o700 });
+} else out = fs.mkdtempSync(path.join(evidenceParent, 'android-hardware-ui-'));
 const isolated = harness.createIsolatedUiHome('openbot-android-hardware-ui-');
 const { owned, profile, env } = isolated;
 const primary = { id: 'phone_ui_primary', name: '桌面主 Bot', avatar: 'pal-sprout', color: '#5b8cff', model: 'fixture-model',
@@ -30,8 +95,9 @@ const devices = [
     grants: [{ botId: primary.id, packages: ['com.android.settings'] }] }
 ];
 const bots = [{ id: primary.id, name: primary.name }, { id: worker.id, name: worker.name }];
-const report = { ok: false, evidenceType: 'source-electron-with-explicit-IPC-fixtures', sourceRoot: root,
-  evidenceDirectory: out, isolatedProfile: profile, fixtureNotice: 'All phone rows are synthetic test fixtures; no adb call or phone operation ran.',
+const report = { ok: false, evidenceType: appPath ? 'packaged-electron-with-explicit-IPC-fixtures' : 'source-electron-with-explicit-IPC-fixtures', sourceRoot: root,
+  evidenceDirectory: out, isolatedProfile: profile, selectedApp: appPath, candidateBuild, packaged: !!appPath,
+  fixtureNotice: 'All phone rows are synthetic test fixtures; no adb call or phone operation ran.',
   screenshots: [], checks: [], ipcCalls: [] };
 let app, page, failure;
 function check(name, condition) { assert.ok(condition, name); report.checks.push(name); console.log('PASS | ' + name); }
@@ -59,11 +125,22 @@ async function openApps() {
 }
 
 async function run() {
-  app = await _electron.launch({ executablePath: require('electron'), args: [root], cwd: root,
+  assertCandidateSealed();
+  app = await _electron.launch({ executablePath: appPath ? path.join(appPath, 'Contents/MacOS/OpenBot') : require('electron'),
+    args: appPath ? [] : [root], cwd: root,
     env: { ...env, OPENBOT_USERDATA: profile, PATH: '/usr/bin:/bin', LANG: 'zh_CN.UTF-8', TZ: 'Asia/Shanghai' }, timeout: 45000 });
   page = await app.firstWindow(); page.setDefaultTimeout(10000);
   page.on('pageerror', error => { (report.pageErrors ||= []).push(error.message); });
   await page.locator('#chat-input').waitFor({ state: 'attached' });
+  const identity = await app.evaluate(({ app }) => ({ appPath: app.getAppPath(), userData: app.getPath('userData'), home: process.env.HOME,
+    executable: process.execPath, version: app.getVersion(), packaged: app.isPackaged }));
+  assert.equal(identity.userData, profile, 'Electron uses only the isolated UI profile');
+  assert.equal(identity.home, env.HOME, 'Electron HOME remains isolated');
+  assert.equal(identity.packaged, !!appPath, 'The selected launch mode must match Electron package identity');
+  assert.equal(identity.appPath, appPath ? path.join(appPath, 'Contents/Resources/app.asar') : root);
+  assert.equal(identity.version, candidateBuild ? candidateBuild.version : require('../package.json').version);
+  if (appPath) assert.equal(fs.realpathSync(identity.executable), path.join(appPath, 'Contents/MacOS/OpenBot'));
+  report.identity = identity;
   await (await app.browserWindow(page)).evaluate(win => win.setSize(1440, 940));
   await page.emulateMedia({ colorScheme: null, reducedMotion: 'reduce' });
   await waitFor(() => page.locator('#set-theme').isEnabled(), 'theme preference ready');
@@ -210,6 +287,8 @@ async function run() {
   report.ipcCalls = await app.evaluate(() => global.__androidUiFixture.calls);
   report.pageErrors = report.pageErrors || [];
   check('No renderer errors occurred during the UI interactions', report.pageErrors.length === 0);
+  assertCandidateSealed();
+  report.finalSourceSha256 = fingerprint(root).sourceSha256;
   report.ok = true;
 }
 
@@ -224,6 +303,8 @@ async function close() {
 }
 
 run().catch(error => { failure = error; report.error = { message: error.message, stack: error.stack }; }).finally(async () => {
+  try { assertCandidateSealed(); report.finalSourceSha256 = fingerprint(root).sourceSha256; }
+  catch (error) { report.sourceSealError = { message: error.message, stack: error.stack }; failure ||= error; }
   try { await close(); } catch (error) { report.teardownError = { message: error.message, stack: error.stack }; failure ||= error; }
   console.log(JSON.stringify(report, null, 2));
   if (failure || report.teardownError) process.exitCode = 1;

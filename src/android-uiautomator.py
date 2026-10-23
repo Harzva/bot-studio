@@ -51,6 +51,12 @@ def main():
     # Match the host's physical/default display and owner-user policy exactly.
     def verify_foreground():
         live()
+        policy = device.shell(['dumpsys', 'window', 'policy']).output
+        live()
+        if (re.search(r'(?:mShowingLockscreen|isStatusBarKeyguard|mKeyguardShowing|showingLockscreen)=true', policy)
+                or re.search(r'KeyguardServiceDelegate[\s\S]{0,1500}?\bshowing=true', policy)
+                or re.search(r'KeyguardStateMonitor[\s\S]{0,1500}?\bmIsShowing=true', policy)):
+            raise ValueError('Phone is locked')
         focus = device.shell(['dumpsys', 'window', 'displays']).output
         blocks = re.split(r'(?=Display: mDisplayId=)', focus)
         default_display = next((block for block in blocks if re.match(r'Display: mDisplayId=0(?:\s|$)', block)), '')
@@ -97,7 +103,7 @@ if __name__ == '__main__':
             'Invalid fixed worker request', 'Phone lease stopped before dispatch',
             'Text target disappeared', 'Text target changed or ambiguous',
             'Checkout boundary', 'Unrelated overlay', 'Text target changed',
-            'Unsafe text target', 'Default-display foreground changed', 'Text transport selector ambiguous',
+            'Unsafe text target', 'Default-display foreground changed', 'Text transport selector ambiguous', 'Phone is locked',
         }
         message = str(error) if str(error) in safe_messages else 'Phone text operation failed'
         print(json.dumps({'error': type(error).__name__, 'message': message}), file=sys.stderr)
