@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "openbot-native-ui-20261023-app-demo-mainline-reviewed",
-  "uiSourceCommit": "a3b37a900916f2d605e7feed0b0a977bd99742c9",
-  "kernelSourceCommit": "8b696c6a6a76601b911a9e1cd5c3bb0ed26907a4",
-  "installedSourceSha256": "cd9b42b9b8babc1c0bc49e2a27e473b7c698d1a92a4113e34f2370ff0bf33bba",
+  "id": "openbot-native-ui-20261023-superterminal-reviewed",
+  "uiSourceCommit": "ee0c4ff9ea2d7a94ebb82b3f715c5eefa69e4f59",
+  "kernelSourceCommit": "99b8cfa4f5fe4d68cb78381f50e3295c466dfe4b",
+  "installedSourceSha256": "04bc549bd11700b8b69cea4d4e1f5fc82657938a8856491d4b8cf2b1ddf965ea",
   "files": {
     "renderer/openbot-local-discovery.js": "dce89f01b42f26e16ddc2108359193efbd60493269d2cea2d57c3afdad11ce9c",
     "renderer/openbot-local-discovery.css": "47ce14d4ab61922bc2f820627b972637a5bca80248e84f8d0fb4cb237b9223a6",
@@ -342,7 +342,15 @@
     "vendor/game-market/packages/mahjong-0.1.0.tgz": "65dad755758ad1a826898a72e68f426b187d2933bcd0a346adef3093a3e9da7d",
     "vendor/game-market/packages/rails-0.1.0.tgz": "52f0a7297323f0f0f94e86489d22fa6c91f1b745e8f2dae8bf49f686cd2c4d49",
     "vendor/game-market/packages/sealed-bid-0.1.0.tgz": "bca6eb775906644f1a1216a7283908d2a0c856fbdc23e56b398de816378b74d3",
-    "vendor/game-market/packages/zuma-0.1.0.tgz": "c067f6353e293e2105147d2d10d1c24842aa0e4ac0af231d77b6c448c778a91f"
+    "vendor/game-market/packages/zuma-0.1.0.tgz": "c067f6353e293e2105147d2d10d1c24842aa0e4ac0af231d77b6c448c778a91f",
+    "renderer/openbot-superterminal.js": "d6cb49da5f410dd20a2cbcfaaa15cfc31b55f414fdac0b968846b68aee4f299f",
+    "renderer/openbot-superterminal.css": "2d81c14d12c6b7a10a6f7264316c83a540476af95c726b55fa7af655d3eabe63",
+    "renderer/vendor/xterm/xterm.js": "14903579ff54664cd72f8e8699e6961a6272c21863ec1c3b118cdc8af5d4a972",
+    "renderer/vendor/xterm/xterm.css": "854a7c0fb70e8b1a083c16797ab827299fb18744f5ad34f227b48337e33293c6",
+    "renderer/vendor/xterm/addon-fit.js": "ba3ea256ce0620a0992a197d6c9baea64823fc93d8da07a9e366ca9943c18527",
+    "renderer/vendor/xterm/XTERM-LICENSE.txt": "b569f629d00f2626a8100df2a1798210535621e42164dfd426a6fe5aac7b0ccd",
+    "renderer/vendor/xterm/ADDON-FIT-LICENSE.txt": "e256f01188af527e4d06d21d06fbf785ae9c50d4b328bf03cbe0ba7f0aa4228f",
+    "renderer/vendor/xterm/PROVENANCE.json": "9b76fbde87dec398cbb327383764d755e1e176c03364f656396c268ab6368b0f"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
@@ -351,7 +359,7 @@
   },
   "externalResources": {
     "file": "renderer/index.html",
-    "tags": 107,
-    "sha256": "a30be9e5824de77669d7cb0a112694c5b4bb53bd0b9a099671a867b4c93296fc"
+    "tags": 112,
+    "sha256": "715656f611d54d82d8e5d39f3ed0338bb5495af47691309022505521f11d9125"
   }
 }
