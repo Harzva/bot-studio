@@ -154,6 +154,14 @@
       CHATGPT_HOME_ALREADY_ATTACHED: [
         '此 Home 已关联到另一个 ChatGPT 账号。',
         'This Home is already associated with another ChatGPT account.'
+      ],
+      CHATGPT_CONFIG_UNSAFE: [
+        '此 Home 或项目配置不符合 ChatGPT 订阅执行要求。任务未发送；请检查 Home 和项目配置后重试。',
+        'The Home or project configuration does not meet ChatGPT plan execution requirements. The task was not sent; check the Home and project configuration, then retry.'
+      ],
+      CHATGPT_CONFIG_CHANGED: [
+        '检查后，Home 或项目配置发生变化。任务未发送；请检查 Home 和项目配置后重试。',
+        'The Home or project configuration changed after the check. The task was not sent; check the Home and project configuration, then retry.'
       ]
     };
     if (code && known[code]) return tr(known[code][0], known[code][1]);

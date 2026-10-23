@@ -250,6 +250,51 @@ function initialStatus() {
       await home.locator('.multi-home-plan-account').count() === 0 &&
       await page.evaluate(() => !fixture.status.homes[0].planAccount));
 
+    await page.evaluate(() => fixture.replaceHome({ planLogin: { status: 'idle' } }));
+    await page.locator('[data-mc-action="refresh"]').click();
+    await waitFor(page, () => document.querySelector('#multi-codex-home-message')?.textContent.includes('Status refreshed'), 'clear prior login result before config error');
+    await page.evaluate(code => {
+      fixture.locale = 'en'; OpenBotI18n.locale = 'en';
+      const status = structuredClone(fixture.status);
+      status.error = { code };
+      fixture.emit(status);
+    }, 'CHATGPT_CONFIG_UNSAFE');
+    await waitFor(page, () => document.querySelector('#multi-codex-home-meta')?.textContent.includes('does not meet ChatGPT plan execution requirements'), 'unsafe plan config error in English');
+    const unsafeEnglish = await page.locator('#multi-codex-home-meta').innerText();
+    await shot(page, 'preflight-config-unsafe-en-dark-980x720.png');
+    await page.evaluate(() => {
+      fixture.locale = 'zh'; OpenBotI18n.locale = 'zh';
+      fixture.emit(fixture.status);
+    });
+    await waitFor(page, () => document.querySelector('#multi-codex-home-meta')?.textContent.includes('任务未发送'), 'unsafe plan config error in Chinese');
+    const unsafeChinese = await page.locator('#multi-codex-home-meta').innerText();
+    await page.evaluate(() => {
+      const status = structuredClone(fixture.status);
+      status.error = { code: 'CHATGPT_CONFIG_CHANGED' };
+      fixture.emit(status);
+    });
+    await waitFor(page, () => document.querySelector('#multi-codex-home-meta')?.textContent.includes('检查后'), 'changed plan config error in Chinese');
+    const changedChinese = await page.locator('#multi-codex-home-meta').innerText();
+    await page.evaluate(() => {
+      fixture.locale = 'en'; OpenBotI18n.locale = 'en';
+      fixture.emit(fixture.status);
+    });
+    await waitFor(page, () => document.querySelector('#multi-codex-home-meta')?.textContent.includes('configuration changed after the check'), 'changed plan config error in English');
+    const changedEnglish = await page.locator('#multi-codex-home-meta').innerText();
+    check('Plan configuration preflight errors give bilingual retry guidance and state that no task was sent',
+      unsafeEnglish.includes('does not meet ChatGPT plan execution requirements') &&
+      unsafeEnglish.includes('task was not sent') &&
+      unsafeChinese.includes('检查 Home 和项目配置后重试') && unsafeChinese.includes('任务未发送') &&
+      changedEnglish.includes('configuration changed after the check') && changedEnglish.includes('task was not sent') &&
+      changedChinese.includes('检查 Home 和项目配置后重试') && changedChinese.includes('任务未发送') &&
+      !unsafeEnglish.includes('CHATGPT_CONFIG_UNSAFE') && !changedEnglish.includes('CHATGPT_CONFIG_CHANGED'));
+    await page.evaluate(() => {
+      const status = structuredClone(fixture.status);
+      delete status.error;
+      fixture.emit(status);
+    });
+    await waitFor(page, () => document.querySelector('#multi-codex-home-status')?.textContent.includes('Codex CLI'), 'clear synthetic configuration error');
+
     await page.evaluate(() => fixture.replaceHome({ hasAuth: true, authKind: 'native-codex', planEligible: true,
       planLogin: { status: 'idle' }, planAccount: undefined }));
     check('A Home with native auth cannot start ChatGPT plan sign-in',
@@ -358,12 +403,54 @@ function initialStatus() {
     check('The composer can cancel pending ChatGPT sign-in and returns to the bound account state',
       await page.locator('#chat-plan-usage-cancel').isHidden() &&
       await page.locator('#chat-plan-usage-label').innerText().then(value => value.includes('Plan Alpha')));
+    await page.evaluate(() => fixture.replaceHome({ planLogin: { status: 'completed', attemptId: 'attempt_fixture_03' },
+      planAccount: { ...fixture.status.homes[0].planAccount, requiresSignIn: true, planEnabled: false } }));
+    await waitFor(page, () => document.querySelector('#chat-plan-usage-label')?.textContent.includes('Allow ChatGPT plan use in Codex Accounts'), 'composer missing plan consent');
+    const composerMissingScope = await page.locator('#chat-plan-usage-label').innerText();
+    await page.locator('[data-mc-action="refresh"]').click();
+    await waitFor(page, () => document.querySelector('#multi-codex-home-message')?.textContent.includes('Status refreshed'), 'clear prior composer action before missing-scope screenshot');
+    await shot(page, 'composer-missing-scope-en-light-980x720.png');
+    await page.evaluate(() => fixture.replaceHome({ planAccount: { ...fixture.status.homes[0].planAccount,
+      status: 'expired', requiresSignIn: true, planEnabled: false } }));
+    await waitFor(page, () => document.querySelector('#chat-plan-usage-label')?.textContent.includes('authorization has expired'), 'composer expired account state');
+    const composerExpired = await page.locator('#chat-plan-usage-label').innerText();
+    await page.evaluate(() => fixture.replaceHome({ planAccount: { ...fixture.status.homes[0].planAccount,
+      status: 'signed-out', requiresSignIn: false, planEnabled: false } }));
+    await waitFor(page, () => document.querySelector('#chat-plan-usage-label')?.textContent.includes('account is signed out'), 'composer signed-out account state');
+    const composerSignedOut = await page.locator('#chat-plan-usage-label').innerText();
+    check('The composer distinguishes missing plan consent from expired and signed-out accounts',
+      composerMissingScope.includes('Allow ChatGPT plan use in Codex Accounts') &&
+      !composerMissingScope.includes('needs sign-in') &&
+      composerExpired.includes('authorization has expired') && composerSignedOut.includes('account is signed out'));
+    await page.evaluate(() => fixture.replaceHome({ planAccount: { ...fixture.status.homes[0].planAccount,
+      status: 'connected', requiresSignIn: false, planEnabled: true } }));
+    await waitFor(page, () => document.querySelector('#chat-plan-usage-label')?.textContent.includes('Using ChatGPT subscription'), 'composer restored authorized state');
     const modelsBeforeGenericPicker = await page.evaluate(() => fixture.calls.filter(item => item.action === 'planModels').length);
     await page.locator('[data-chat-plan-action="usage"]').click();
     await waitFor(page, () => fixture.calls.some(item => item.action === 'planUsage'), 'composer manage usage');
     await page.locator('[data-executor-switch-trigger]').click();
     await page.locator('[data-executor-switch-overlay]').waitFor({ state: 'visible' });
     await waitFor(page, () => !document.querySelector('[data-executor-switch-plan-model]').hidden, 'generic plan model picker');
+    await page.evaluate(() => fixture.replaceHome({ planAccount: { ...fixture.status.homes[0].planAccount,
+      requiresSignIn: true, planEnabled: false } }));
+    await waitFor(page, () => document.querySelector('.ob-executor-switch-plan-model-state')?.textContent.includes('Allow ChatGPT plan use in Codex Accounts first'), 'generic model missing plan consent');
+    const modelMissingScope = await page.locator('.ob-executor-switch-plan-model-state').innerText();
+    await shot(page, 'model-missing-scope-en-light-980x720.png');
+    await page.evaluate(() => fixture.replaceHome({ planAccount: { ...fixture.status.homes[0].planAccount,
+      status: 'expired', requiresSignIn: true, planEnabled: false } }));
+    await waitFor(page, () => document.querySelector('.ob-executor-switch-plan-model-state')?.textContent.includes('authorization has expired'), 'generic model expired account state');
+    const modelExpired = await page.locator('.ob-executor-switch-plan-model-state').innerText();
+    await page.evaluate(() => fixture.replaceHome({ planAccount: { ...fixture.status.homes[0].planAccount,
+      status: 'signed-out', requiresSignIn: false, planEnabled: false } }));
+    await waitFor(page, () => document.querySelector('.ob-executor-switch-plan-model-state')?.textContent.includes('account is signed out'), 'generic model signed-out account state');
+    const modelSignedOut = await page.locator('.ob-executor-switch-plan-model-state').innerText();
+    check('The generic model explanation distinguishes missing consent from expired and signed-out accounts',
+      modelMissingScope.includes('Allow ChatGPT plan use in Codex Accounts first') &&
+      !modelMissingScope.includes('Complete ChatGPT sign-in') &&
+      modelExpired.includes('authorization has expired') && modelSignedOut.includes('account is signed out'));
+    await page.evaluate(() => fixture.replaceHome({ planAccount: { ...fixture.status.homes[0].planAccount,
+      status: 'connected', requiresSignIn: false, planEnabled: true } }));
+    await waitFor(page, () => document.querySelector('.ob-executor-switch-plan-model-state')?.textContent.includes('Models have not been read. Refresh explicitly.'), 'generic model restored authorized state');
     check('Generic executor switching does not read models automatically and isolates its own Home/account cache',
       await page.evaluate(() => fixture.calls.filter(item => item.action === 'planModels').length) === modelsBeforeGenericPicker &&
       await page.locator('[data-executor-switch-plan-model]').isDisabled());

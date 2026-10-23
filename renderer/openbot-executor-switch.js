@@ -457,11 +457,14 @@
         if (account.status === 'connected' && account.requiresSignIn !== true && account.planEnabled === true) {
           message = t('使用 ChatGPT 订阅', 'Using ChatGPT subscription') + (identity ? ' · ' + identity : '');
           state = 'ready';
-        } else if (account.status === 'connected' && account.requiresSignIn !== true) {
-          message = t('需允许使用 ChatGPT 订阅', 'Consent needed to use ChatGPT plan') + (identity ? ' · ' + identity : '');
+        } else if (account.status === 'connected' && account.planEnabled !== true) {
+          message = t('需允许使用 ChatGPT 订阅；请前往 Codex 多账号补充许可。',
+            'Allow ChatGPT plan use in Codex Accounts before using this subscription.') + (identity ? ' · ' + identity : '');
         } else if (account.status === 'signed-out') {
           message = t('ChatGPT 账号已退出。', 'ChatGPT account is signed out.');
-        } else if (account.status === 'expired' || account.requiresSignIn === true) {
+        } else if (account.status === 'expired') {
+          message = t('ChatGPT 授权已过期，请重新登录。', 'ChatGPT authorization has expired. Sign in again.');
+        } else if (account.requiresSignIn === true) {
           message = t('ChatGPT 授权需要重新登录。', 'ChatGPT authorization needs sign-in.');
         } else if (account.status === 'signing-out') {
           message = t('正在安全退出 ChatGPT…', 'Signing out of ChatGPT safely…');
@@ -1225,7 +1228,15 @@
         if (planContext.authKind === 'checking') modelState = t('正在读取 Home 授权状态。', 'Checking Home authorization.');
         else if (planContext.authKind === 'pending') modelState = t('ChatGPT 登录仍在等待中；模型不可用。', 'ChatGPT sign-in is still pending; models are unavailable.');
         else if (planContext.authKind === 'unavailable') modelState = t('订阅状态不可用；不会改用原生账号或其他模型来源。', 'Plan status is unavailable; native account or other model sources are not used as a fallback.');
-        else if (!planContext.account || planContext.account.status !== 'connected' || planContext.account.requiresSignIn === true) {
+        else if (!planContext.account) modelState = t('此 Home 尚未关联 ChatGPT 账号。', 'No ChatGPT account is associated with this Home.');
+        else if (planContext.account.status === 'signed-out') {
+          modelState = t('ChatGPT 账号已退出；请前往 Codex 多账号重新登录。', 'The ChatGPT account is signed out. Sign in again in Codex Accounts.');
+        } else if (planContext.account.status === 'expired') {
+          modelState = t('ChatGPT 授权已过期；请前往 Codex 多账号重新登录。', 'ChatGPT authorization has expired. Sign in again in Codex Accounts.');
+        } else if (planContext.account.status === 'connected' && planContext.account.planEnabled !== true) {
+          modelState = t('需允许使用 ChatGPT 订阅；请前往 Codex 多账号补充许可，同意前不会读取模型。',
+            'Allow ChatGPT plan use in Codex Accounts first; models stay unread until you consent.');
+        } else if (planContext.account.status !== 'connected' || planContext.account.requiresSignIn === true) {
           modelState = t('请先在 Codex 多账号中完成 ChatGPT 登录。', 'Complete ChatGPT sign-in in Codex Accounts first.');
         } else if (!planContext.enabled) modelState = t('此账号尚未允许使用 ChatGPT 订阅；同意前不会读取模型。', 'This account has not consented to plan use; models stay unread until you consent.');
         else if (cache && cache.loading) modelState = t('正在读取此账号的模型列表…', 'Reading this account’s model list…');
