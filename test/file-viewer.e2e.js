@@ -90,6 +90,7 @@ fs.writeFileSync(path.join(ud, 'bots.json'), JSON.stringify({ version: 3, bots, 
 async function poll(fn) { for (let i = 0; i < 150; i++) { if (await fn()) return; await new Promise(r => setTimeout(r, 100)); } throw Error('Timed out'); }
 
 async function launch() {
+  require('./consolidation-candidate-helper').assertOfficeRegressionLaunch(selectedApp,out,root,process.argv[2]);
   validate();
   const env = { ...process.env, OPENBOT_USERDATA: ud };
   delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;

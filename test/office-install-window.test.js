@@ -18,6 +18,12 @@ test('absent reservation permits the ordinary isolated acceptance path', t => {
   const f = fixture(t); fs.rmSync(f.lockPath, { recursive: true });
   assert.deepEqual(assertOfficeInstallWindow(sourceRoot, { lockPath: f.lockPath, env: {} }), { reserved: false });
 });
+for (const env of [{ OPENBOT_OFFICE_INSTALL_NONCE: nonce }, { OPENBOT_OFFICE_FORMAL_ACCEPTANCE: '1' }]) {
+  test('a vanished expected reservation cannot fall back to an unreserved GUI launch: ' + Object.keys(env)[0], t => {
+    const f = fixture(t); fs.rmSync(f.lockPath, { recursive: true });
+    assert.throws(() => assertOfficeInstallWindow(sourceRoot, { lockPath: f.lockPath, env }), /disappeared/);
+  });
+}
 test('exact Office owner, private physical file and explicit UUID admit the reserved window without mutation', t => {
   const f = fixture(t), before = fs.readFileSync(f.file);
   assert.deepEqual(assertOfficeInstallWindow(sourceRoot, f.options), { reserved: true, owner: ownerName, nonce });

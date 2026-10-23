@@ -395,6 +395,7 @@ async function inspectRuntime(label) {
  identities.push({label,...actual,sourceSha256:info.runtime.build.sourceSha256});
 }
 async function launch(label) {
+ require('./consolidation-candidate-helper').assertOfficeRegressionLaunch(selectedApp,output,root,process.env.OPENBOT_E2E_APP);
  if(installedAuthorization)validateInstalledAuthorization();
  if(unifiedCandidate)validateUnifiedCandidate();
  if(fullIdentity)assert.deepEqual(fullHarness.validateFullIntegrationCandidate(process.env.OPENBOT_E2E_APP,output,root),fullIdentity);

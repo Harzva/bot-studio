@@ -1,0 +1,71 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { createSuperterminalHost } = require('../src/superterminal-host');
+const { createSuperterminalDependency } = require('../src/superterminal-tools');
+const { createDshHost } = require('../src/dsh-host');
+const { createNativeSettingsTools } = require('../src/native-settings-tools');
+const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
+const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
+async function setup(t) {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ob-terminal-runtime-')));
+  const workspace = path.join(home, 'workspace'); fs.mkdirSync(workspace);
+  const host = createSuperterminalHost({home}), approvals = [];
+  await host.install(); await host.enable();
+  const invoke = createSuperterminalDependency({host:()=>host,scope:()=>({botId:'worker',cwd:workspace}),isPrimary:()=>false,guard:()=>{},approve:r=>{approvals.push(r.operation||r.args.operation);return true;}});
+  t.after(async()=>{await host.close();fs.rmSync(home,{recursive:true,force:true});});
+  return {home,workspace,host,invoke,approvals};
+}
+const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
+for (const engine of ['legacy', 'dsh', 'pi']) {
+  test(engine + ' real runtime routes model tool calls through approval to PTY and returns actual output', {timeout:45000}, async t => {
+    const f = await setup(t), runtime = createDshHost({rootDir:path.join(f.home,'dsh')});
+    let step = 0, callNumber = 0, terminalId, lease, seenOutput = '', readAttempts = 0;
+    const model = async request => {
+      assert(request.tools.some(tool=>tool.function.name==='terminal_manage'));
+      const last = request.messages.filter(m=>m.role==='tool').at(-1);
+      const feedback = last && JSON.parse(last.content); if (feedback) assert.equal(feedback.ok,true,JSON.stringify(feedback));
+      let operation, args = {};
+      switch (step++) {
+        case 0: operation='open';args={requestId:'model-open',launcher:'shell'};break;
+        case 1: terminalId=feedback.data.id;operation='claim';args={terminalId,viewerId:'model-'+engine};break;
+        case 2: lease=feedback.data.lease;operation='write';args={terminalId,lease,sequence:feedback.data.nextSequence,data:'printf "REAL_%s\\n" "MODEL_LOOP"; printf ok > proof.txt\r'};break;
+        case 3:
+          for(let i=0;i<80&&!fs.existsSync(path.join(f.workspace,'proof.txt'));i++)await sleep(25);
+          assert.equal(fs.readFileSync(path.join(f.workspace,'proof.txt'),'utf8'),'ok');
+          operation='read';args={terminalId,offset:0};break;
+        case 4:
+          seenOutput += feedback.data.data;
+          // The file witness and PTY consumer settle independently. Follow the
+          // returned cursor until the actual output arrives, without retyping.
+          if (!/REAL_MODEL_LOOP\r?\n/.test(seenOutput) && readAttempts++ < 40) {
+            await sleep(25); step--; operation='read';args={terminalId,offset:feedback.data.nextOffset};break;
+          }
+          assert.match(seenOutput,/REAL_MODEL_LOOP\r?\n/);operation='close';args={terminalId,lease};break;
+        default: return {message:{role:'assistant',content:'Terminal result verified.'}};
+      }
+      return {message:{role:'assistant',content:'',tool_calls:[{id:'call-'+(++callNumber),type:'function',function:{name:'terminal_manage',arguments:JSON.stringify({operation,json:JSON.stringify(args)})}}]}};
+    };
+    const result = await runtime.runAgentTools({botId:'worker',context:{botId:'worker',runId:'terminal-runtime'},messages:[{role:'user',content:'Run a local terminal verification.'}],allowedTools:['terminal_manage'],maxSteps:50,callModel:model,deps:{terminalInvoke:f.invoke}},engine);
+    assert.equal(result.stop,'done');assert.match(result.text,/verified/);
+    assert.deepEqual(f.approvals,['open','claim','write','close']);assert.equal((await f.host.status()).activeTerminals,0);
+  });
+}
+test('native MCP exposes terminal tool only with host dependency and returns actual state', {timeout:20000}, async t=>{
+  const f=await setup(t);
+  const bridge=await createNativeSettingsTools({botId:'worker',runId:'native-terminal',guard:()=>{},nodePath:process.execPath,getDeps:()=>({terminalInvoke:f.invoke}),sessionScope:{botId:'worker'}});
+  const server=bridge.mcpServers[0];
+  const client=new Client({name:'owned-terminal-test',version:'1'},{capabilities:{}});
+  const transport=new StdioClientTransport({command:server.command,args:server.args,env:{...process.env,...Object.fromEntries(server.env.map(({name,value})=>[name,value]))},stderr:'pipe'});
+  t.after(async()=>{await client.close();await bridge.close();});
+  await client.connect(transport);
+  assert((await client.listTools()).tools.some(tool=>tool.name==='terminal_manage'));
+  const response=await client.callTool({name:'terminal_manage',arguments:{operation:'status'}});
+  const body=JSON.parse(response.content.find(part=>part.type==='text').text);
+  assert.equal(body.ok,true);assert.equal(body.data.installed,true);assert.equal(body.data.enabled,true);
+  const denied=await client.callTool({name:'terminal_manage',arguments:{operation:'configure',json:'{"expectedRevision":2,"rows":33}'}});
+  assert.match(JSON.stringify(denied),/TERMINAL_FORBIDDEN/);
+});

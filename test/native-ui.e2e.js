@@ -10,23 +10,40 @@ const {gracefulClose}=require('./org-chart-fixtures');
 const {revealInspector}=require('./ui-helpers');
 const {preserveProfileArchive}=require('./unified-ui-archive-helper');
 const {fingerprint}=require('../src/build-fingerprint');
+const admission=require('./superterminal-mainline-acceptance');
 const repo=path.resolve(__dirname,'..'),appPath=process.argv[2]?path.resolve(process.argv[2]):'';
+const taskMode=admission.enabled(),taskCandidateApp=process.env.OPENBOT_SUPERTERMINAL_RELEASE_CANDIDATE_APP||'';
 const officeCandidate=appPath===officeHarness.candidateApp;
-if(officeCandidate)assertOfficeInstallWindow(repo);
-const out=path.resolve(process.env.OPENBOT_NATIVE_EVIDENCE||fs.mkdtempSync(path.join(os.tmpdir(),'openbot-native-ui-evidence-')));
-if(!appPath||appPath===fullHarness.candidateApp)fullHarness.validateFullIntegrationOutput(out);
-if(process.env.OPENBOT_NATIVE_EVIDENCE){assert(path.isAbsolute(process.env.OPENBOT_NATIVE_EVIDENCE));fs.mkdirSync(path.dirname(out),{recursive:true,mode:0o700});fs.mkdirSync(out,{recursive:false,mode:0o700});}
+const officeMode=officeCandidate||process.env.OPENBOT_OFFICE_FORMAL_ACCEPTANCE==='1';
+assert(!(officeMode&&taskMode),'Office and SuperTerminal acceptance modes cannot share admission or nonces');
+if(officeMode){
+  assert.equal(repo,officeHarness.sourceRoot,'Office source acceptance requires its exact checkout');
+  assert(!appPath||officeCandidate,'Office mode admits only source or the exact Office candidate');
+  assert(process.env.OPENBOT_NATIVE_EVIDENCE,'Office acceptance needs explicit evidence');
+  assertOfficeInstallWindow(repo);
+}
+const out=taskMode?admission.createEvidenceOutput('native-ui-'):
+  path.resolve(process.env.OPENBOT_NATIVE_EVIDENCE||fs.mkdtempSync(path.join(os.tmpdir(),'openbot-native-ui-evidence-')));
+if(officeMode)require('./company-candidate-helper').validateFullIntegrationOutput(out);
+if(!taskMode&&!officeMode&&(!appPath||appPath===fullHarness.candidateApp))fullHarness.validateFullIntegrationOutput(out);
+if(!taskMode&&process.env.OPENBOT_NATIVE_EVIDENCE){assert(path.isAbsolute(process.env.OPENBOT_NATIVE_EVIDENCE));fs.mkdirSync(path.dirname(out),{recursive:true,mode:0o700});fs.mkdirSync(out,{recursive:false,mode:0o700});}
 const allowedApps=['native-build-final','native-build-ui-polish'].map(generation=>path.resolve(repo,'../research/consolidation-20261022',generation,'output/OpenBot-darwin-arm64/OpenBot.app')).concat(fullHarness.candidateApp,officeHarness.candidateApp);
-if(appPath===fullHarness.candidateApp)assert(fullHarness.validateFullIntegrationCandidate(process.argv[2],out,repo));
-if(appPath){assert(allowedApps.includes(appPath),'Only exact final or UI polish candidate paths may run');assert(process.env.OPENBOT_NATIVE_EVIDENCE,'Packaged run needs a fresh explicit evidence directory');}
+if(!taskMode&&appPath===fullHarness.candidateApp)assert(fullHarness.validateFullIntegrationCandidate(process.argv[2],out,repo));
+if(appPath&&!taskMode){assert(allowedApps.includes(appPath),'Only exact final or UI polish candidate paths may run');assert(process.env.OPENBOT_NATIVE_EVIDENCE,'Packaged run needs a fresh explicit evidence directory');}
+if(taskMode&&appPath)assert.equal(appPath,taskCandidateApp,'Only the exact task-owned candidate path may run.');
+function verifyGuiReservation(){
+  if(officeMode)return assertOfficeInstallWindow(repo);
+  return taskMode?admission.verifyTaskGuiReservation():require('./superterminal-gui-window').verifyGuiWindow();
+}
 function validateNativeCandidate(){
   if(!appPath)return null;
   if(officeCandidate){
     assertOfficeInstallWindow(repo);
     return {...officeHarness.validate(process.argv[2],out,repo),version:require('../package.json').version};
   }
-  return validateConsolidatedCandidate(appPath,out,repo);
+  return taskMode?admission.validateTaskCandidate(appPath,out,repo):validateConsolidatedCandidate(appPath,out,repo);
 }
+const verifyCandidate=validateNativeCandidate;
 const sourceStart=fingerprint(repo),candidateIdentity=validateNativeCandidate();
 if(appPath)assert(candidateIdentity,'Final candidate must pass source/UI/ASAR/release verification');
 const {owned,profile:data,env:isolated}=fullHarness.createIsolatedUiHome('ob-native-');
@@ -38,7 +55,7 @@ fs.writeFileSync(path.join(data,'config.json'),JSON.stringify({apiKey:'',baseUrl
 // Allowlist rather than inheriting account credentials, proxies, agent homes or endpoints.
 const env={...isolated,PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8',TZ:process.env.TZ||'UTC'};
 const mainStderr=[];
-const errors=[],requests=[],checks=[],screenshots=[],identities=[],teardown=[],profileArchives=[];let app,page,failure;
+const errors=[],requests=[],checks=[],screenshots=[],identities=[],teardown=[],profileArchives=[],guiReservations=[];let app,page,failure;
 const sourceSealed=()=>assert.deepEqual(fingerprint(repo),sourceStart,'Product source changed during acceptance; freeze and rerun');
 async function close(){if(!app)return;const closing=app,ownedPid=closing.process().pid;app=null;page=null;try{teardown.push(await gracefulClose(closing,out,{timeoutMs:60000}));const startedAt=new Date().toISOString();try{const receipt=await preserveProfileArchive({home:data,output:out,pid:ownedPid});const result=receipt.status;if(appPath)assert.equal(result.status,'complete');profileArchives.push({ok:receipt.ok,home:data,helperAbsent:true,startedAt,finishedAt:new Date().toISOString(),result,receipt});}catch(error){profileArchives.push({ok:false,startedAt,finishedAt:new Date().toISOString(),code:error.code,message:error.message});throw error;}}catch(error){if(error.quitProof)teardown.push(error.quitProof);throw error;}}
 const check=(name,ok)=>{assert.ok(ok,name);checks.push(name);console.log('PASS '+name);};
@@ -57,7 +74,10 @@ async function focusMore(selector){
 async function moreAction(selector){await focusMore(selector);await page.keyboard.press('Enter');}
 async function replaceComposer(text){const input=page.locator('#chat-input');await input.click();await input.press('Meta+A');await input.press('Backspace');if(text)await page.keyboard.insertText(text);assert.equal(await input.inputValue(),text,'owned keyboard replacement must set exact composer text');}
 async function launch(){
-  sourceSealed();if(appPath)assert(validateNativeCandidate());
+  sourceSealed();
+  const reservation=verifyGuiReservation();
+  guiReservations.push(reservation);
+  if(appPath)assert.deepEqual(verifyCandidate(),candidateIdentity);
   app=await _electron.launch({executablePath:appPath?path.join(appPath,'Contents/MacOS/OpenBot'):require('electron'),args:appPath?[]:[repo],cwd:repo,env,timeout:45000});
   app.process().stderr?.on('data',chunk=>mainStderr.push(String(chunk)));
   try { page=await app.firstWindow(); } catch(error) {
@@ -131,6 +151,22 @@ async function launch(){
     await page.click('#set-tab-'+tab);await page.locator('#set-panel-'+tab).waitFor({state:'visible'});
     check('Settings '+tab+' navigation selects the real tab panel',await page.locator('#set-tab-'+tab).getAttribute('aria-selected')==='true');
     await shot('settings-'+tab+'-light');
+    if(tab==='apps'){
+      const appsContext=await page.evaluate(()=>{
+        const panel=document.querySelector('#set-panel-apps');
+        const magpie=document.querySelector('#magpie-interconnect-section');
+        const terminal=document.querySelector('#superterminal-section');
+        return {panelContainsMagpie:!!panel&&panel.contains(magpie),panelContainsSuperTerminal:!!panel&&panel.contains(terminal),
+          magpieBeforeSuperTerminal:!!magpie&&!!terminal&&!!(magpie.compareDocumentPosition(terminal)&Node.DOCUMENT_POSITION_FOLLOWING)};
+      });
+      check('App Connections keeps the existing Magpie card and SuperTerminal card in the same ordered settings page',
+        appsContext.panelContainsMagpie&&appsContext.panelContainsSuperTerminal&&appsContext.magpieBeforeSuperTerminal);
+      await page.locator('#magpie-interconnect-section').scrollIntoViewIfNeeded();
+      await shot('settings-app-connections-magpie-context-light');
+      await page.locator('#superterminal-section').scrollIntoViewIfNeeded();
+      await page.locator('#superterminal-status').waitFor({state:'visible'});
+      await shot('settings-app-connections-superterminal-context-light');
+    }
   }
   await page.click('#set-tab-model');await page.locator('#set-profile').selectOption('');await page.waitForFunction(()=>!document.querySelector('#set-profile').disabled);await page.click('#set-close');
   check('Global settings keeps the draft and restores the visible More trigger after a header redraw',await page.locator('#chat-input').inputValue()==='这是一条未发送的草稿。'&&await page.locator('#btn-more').evaluate(e=>document.activeElement===e));await replaceComposer('');
@@ -174,10 +210,10 @@ async function launch(){
   check('Memory and workspace content survive an actual app restart',await page.locator('#mem-profile').inputValue()==='回复简洁，重要事项分条说明。'&&await page.locator('.space-item').filter({hasText:'今日安排.md'}).count()===1&&await page.locator('.space-item').filter({hasText:'每周五复盘本周进度'}).count()===1);
   const identity=await app.evaluate(({app})=>({version:app.getVersion(),packaged:app.isPackaged,appPath:app.getAppPath(),userData:app.getPath('userData')}));
   check('Acceptance uses isolated data with no exceptions or external requests',identity.userData===data&&!errors.length&&!requests.length);
-  sourceSealed();if(appPath)assert.deepEqual(validateNativeCandidate(),candidateIdentity);
+  sourceSealed();if(appPath)assert.deepEqual(verifyCandidate(),candidateIdentity);
 })().catch(async e=>{failure={message:e.message,stack:e.stack};console.error(e);if(page){await page.screenshot({path:path.join(out,'failure.png')}).catch(()=>{});failure.ui=await page.evaluate(()=>({bodyClasses:document.body.className,bodyDataset:{...document.body.dataset},activeId:document.activeElement?.id,visibleBackButtons:Array.from(document.querySelectorAll('button')).filter(e=>e.checkVisibility?.()&&/返回|Back|关闭|Close/.test(e.textContent||e.getAttribute('aria-label')||'')).map(e=>({id:e.id,text:e.textContent})),chatView:document.querySelector('#chat-view')?.outerHTML.slice(0,200)})).catch(()=>null);}process.exitCode=1;}).finally(async()=>{
   fs.writeFileSync(path.join(out,'teardown-start.json'),JSON.stringify({owned,data,teardown,profileArchives,failure},null,2));
-  try{await close();sourceSealed();if(appPath)assert.deepEqual(validateNativeCandidate(),candidateIdentity);}catch(error){failure=failure||{message:error.message,stack:error.stack};process.exitCode=1;}
+  try{await close();sourceSealed();if(appPath)assert.deepEqual(verifyCandidate(),candidateIdentity);}catch(error){failure=failure||{message:error.message,stack:error.stack};process.exitCode=1;}
   try{if(!failure){assert(profileArchives.length&&profileArchives.every(p=>p.ok&&p.helperAbsent));fullHarness.removeOwnedUiHome(owned);}}catch(error){failure={message:error.message,stack:error.stack};process.exitCode=1;}
-  fs.writeFileSync(path.join(out,'native-ui-verification.json'),JSON.stringify({ok:!failure,temporaryProfileRemoved:!fs.existsSync(owned),selectedApp:appPath||null,packaged:Boolean(appPath),normalQuit:teardown,checks,identities,candidateIdentity,sourceSha256:sourceStart.sourceSha256,screenshots,teardown,profileArchives,errors,requests,failure,fixture:'Five isolated sample bots and seeded layout-only conversation; owned environment HOME/Node home/CODEX/XDG and userData; Electron OS-reported appHome observed separately, not an OS sandbox; no real credentials, sent tasks, or user files',coverageLimit:'Broad navigation and listed assertions only; screenshots require visual review. No full P01-P30 or theme/size/language matrix claim.'},null,2)+'\n',{flag:'wx',mode:0o600});
+  fs.writeFileSync(path.join(out,'native-ui-verification.json'),JSON.stringify({ok:!failure,temporaryProfileRemoved:!fs.existsSync(owned),selectedApp:appPath||null,packaged:Boolean(appPath),normalQuit:teardown,checks,identities,candidateIdentity,sourceSha256:sourceStart.sourceSha256,screenshots,guiReservations,teardown,profileArchives,errors,requests,failure,fixture:'Five isolated sample bots and seeded layout-only conversation; owned environment HOME/Node home/CODEX/XDG and userData; Electron OS-reported appHome observed separately, not an OS sandbox; no real credentials, sent tasks, or user files',coverageLimit:'Broad navigation and listed assertions only; screenshots require visual review. No full P01-P30 or theme/size/language matrix claim.'},null,2)+'\n',{flag:'wx',mode:0o600});
 });

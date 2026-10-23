@@ -139,6 +139,24 @@ function jevAdvice() {
 }
 const { createMagpieHost } = require('./vendor/dsh-magpie-openbot');
 let magpieManager;
+let superterminalManager;
+function superterminalHost() {
+  if (!superterminalManager) superterminalManager = require('./src/superterminal-host').createSuperterminalHost({
+    home: path.join(app.getPath('userData'), 'superterminal'),
+    terminalHomeRoot: app.getPath('userData') + '.terminal-homes', assertOpen: assertExecutionOpen });
+  return superterminalManager;
+}
+function superterminalScope(botId, scope = {}) {
+  assertExecutionOpen();
+  const bot = botById(botId);
+  if (!validBotId(botId) || !bot || scope.spaceId || (scope.mode && scope.mode !== 'private') ||
+      ['node', 'remote'].includes(bot.executionLocation) || isNodeBot(botId)) {
+    throw Object.assign(new Error('当前仅支持本机个人 BOT 的终端；没有回退到其他工作空间。'), { code: 'TERMINAL_SCOPE' });
+  }
+  return { botId, cwd: store.ensureSpace(botId) };
+}
+function superterminalChanged() { sendWorkbench('superterminal:changed', {}); }
+
 function magpieConnections() {
   if (!magpieManager) magpieManager = withMagpieAvailabilityCache(createMagpieHost({ home: app.getPath('userData'), config, assertOpen: () => { assertExecutionOpen(); settingsCommitContext.assertCurrent(); } }));
   return magpieManager;
@@ -728,7 +746,7 @@ function settingsDependencies(botId, scope, hostContext) {
     ...hostContext, hostBeforeCommit: async () => { assertExecutionOpen(); await hostContext.guard?.(); }
   });
   const run = Object.freeze({ id: hostContext.runId, botId, hostId: executionHost.describe().id });
-  return { ...settings, approveTool: async request => {
+  const dependencies = { ...settings, approveTool: async request => {
     const assertAllowed = () => {
       assertExecutionOpen(); toolLib.checkAbort(hostContext.signal); toolLib.checkAbort(request.signal);
       // Workspace guards include awaits for memory and plugin revisions. The
@@ -744,6 +762,20 @@ function settingsDependencies(botId, scope, hostContext) {
     await hostContext.guard?.(); assertAllowed();
     return result;
   } };
+  dependencies.terminalInvoke = require('./src/superterminal-tools').createSuperterminalDependency({
+    host: superterminalHost, scope: () => superterminalScope(botId, scope),
+    isPrimary: () => primaryIdentity(currentState).primaryBotId === botId,
+    guard: () => {
+      assertExecutionOpen();
+      const result = (hostContext.assertCurrent || hostContext.guard)?.();
+      if (result && typeof result.then === 'function') {
+        result.catch(() => {});
+        throw Object.assign(new Error('当前工作空间尚未接通同步终端授权。'), { code: 'TERMINAL_SCOPE' });
+      }
+    },
+    approve: dependencies.approveTool, signal: hostContext.signal, changed: superterminalChanged
+  });
+  return dependencies;
 }
 
 function commitAgentSettingsState(next, ctx = {}) {
@@ -1284,7 +1316,11 @@ function resetDeletedAgentSessions() {
 
 function replaceCurrentState(next) {
   const previousPrimary = currentState.primaryBotId;
+  const removedTerminalBots = superterminalManager ? currentState.bots.filter(old => !next.bots.some(bot => bot.id === old.id && bot.executionLocation === old.executionLocation)) : [];
   currentState = next;
+  for (const bot of removedTerminalBots) trackExecution(superterminalManager.disposeBot(bot.id)).catch(error => {
+    console.warn('[superterminal] BOT terminal cleanup failed: ' + error.code);
+  });
   cancelInvalidToolRuns(previousPrimary);
   cancelDeletedBotTasks();
   resetDeletedAgentSessions();
@@ -1666,7 +1702,7 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
       ...(run.parentRunId ? { parentRunId: run.parentRunId, parentTaskId: run.parentTaskId, dispatchApprovalId: run.dispatchApprovalId } : {}) },
     actionAuthority,
     afterAction: ({ signal: operationSignal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations, assertScope, signal: operationSignal, trackDependency }),
-    allowedTools: selfOnly ? delegation.BROWSER_TOOLS : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES,'app_observe'] : toolLib.TOOLS.filter(tool=>!tool.name.startsWith('desktop_')&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
+    allowedTools: selfOnly ? delegation.BROWSER_TOOLS : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES,'app_observe','terminal_manage'] : toolLib.TOOLS.filter(tool=>!tool.name.startsWith('desktop_')&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
     deps: { ...(!selfOnly ? { ...appObservationDeps(run.botId, { signal, guard }), ...settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run }) } : {}), ...fileDeps },
     approve: request => requestToolPermission(request, run, request.signal || signal, () => {
       guard(); toolLib.checkAbort(signal);
@@ -2291,7 +2327,7 @@ function launchDesktopChat(event, r, bot, turn) {
         settingsGuard();
         const out = await executionHost.runAgentTask({
           botId: bot.id, context: { botId: bot.id, runId: streamId },
-          allowedTools: [...SETTINGS_TOOL_NAMES, 'app_observe', ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || [])], maxSteps: 8, beforeModel: settingsGuard,
+          allowedTools: [...SETTINGS_TOOL_NAMES, 'app_observe', 'terminal_manage', ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || [])], maxSteps: 8, beforeModel: settingsGuard,
           maxImages: r.appRecordingHistory?.length ? 6 : undefined,
           appRecordingTimeoutMs: 180000,
           deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...appDemoDependencies(demoTurn) },
@@ -2940,7 +2976,7 @@ function stampName() {
 
 function profileIdle({ marketCommit = false } = {}) {
   if (!marketCommit && marketFleetService?.isBusy()) return false;
-  return !executionClosing && !appRecording?.active && !capturePluginManager?.busy() && !gameRoomRecordingHost?.coordinator?.active && !gameSpaceService?.isBusy() && !gameMarket?.isBusy() && !projectWatchDesktop?.isBusy() && !(typeof localDiscoveryHost !== 'undefined' && localDiscoveryHost?.job) && !projectCollaborationHost?.isBusy() && !magpieManager?.isBusy() && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
+  return !executionClosing && !appRecording?.active && !capturePluginManager?.busy() && !gameRoomRecordingHost?.coordinator?.active && !gameSpaceService?.isBusy() && !gameMarket?.isBusy() && !projectWatchDesktop?.isBusy() && !(typeof localDiscoveryHost !== 'undefined' && localDiscoveryHost?.job) && !projectCollaborationHost?.isBusy() && !magpieManager?.isBusy() && !superterminalManager?.isBusy() && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
     !(desktopSteering && desktopSteering.snapshot().lanes.some(lane => lane.activeStreamId || lane.pendingStreamId || lane.blocked)) &&
     !hub.chains.size && !hub.turns.size && !hub.pendingBindings.size && !cloudOnboarding?.active &&
     !board.list().some(t => ['queued', 'running'].includes(t.status) || t.remoteCancelPending || ['sending', 'unknown'].includes(t.remoteSubmission));
@@ -3061,6 +3097,31 @@ function registerIpc() {
       assertExecutionOpen();
       return await service.handle(request.action, request.input || {});
     } catch (error) { return { ok: false, code: error.code || 'HT_UNAVAILABLE', message: error.message || uiText('团队服务暂不可用', 'Team service is unavailable') }; }
+  });
+  for (const operation of ['status', 'install', 'enable', 'disable', 'configure']) {
+    handle('superterminal:' + operation, async (_event, input) => {
+      try {
+        assertExecutionOpen();
+        if (operation !== 'configure' && input !== undefined) throw Object.assign(new Error('此操作不接受参数。'), { code: 'TERMINAL_INVALID' });
+        const status = await superterminalHost()[operation](input);
+        if (operation !== 'status') superterminalChanged();
+        return { ok: true, status };
+      } catch (error) { return { ok: false, code: error.code || 'TERMINAL_FAILED', message: error.message || '终端插件操作失败。' }; }
+    });
+  }
+  handle('superterminal:invoke', async (_event, input) => {
+    try {
+      if (!input || Object.keys(input).some(key => !['botId', 'operation', 'args'].includes(key)) ||
+          !['list', 'open', 'read', 'claim', 'write', 'resize', 'close'].includes(input.operation)) {
+        throw Object.assign(new Error('终端请求无效。'), { code: 'TERMINAL_INVALID' });
+      }
+      const scope = superterminalScope(input.botId);
+      const result = await superterminalHost().invoke(scope, input.operation, input.args || {}, { guard: () => {
+        const current = superterminalScope(input.botId);
+        if (current.cwd !== scope.cwd) throw Object.assign(new Error('工作目录已改变。'), { code: 'TERMINAL_SCOPE_CHANGED' });
+      } });
+      return { ...result, ok: true };
+    } catch (error) { return { ok: false, code: error.code || 'TERMINAL_FAILED', message: error.message || '终端操作失败。' }; }
   });
   handle('magpie:install', async (_event, input) => {
     assertExecutionOpen();
@@ -5388,7 +5449,7 @@ app.on('before-quit', (event) => {
         return;
       }
     }
-    const cleanup = [gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
+    const cleanup = [gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect(),
       orgWorkspaceServicePromise && orgWorkspaceServicePromise.then(service => service.close(), () => undefined),
       meetingServicePromise && meetingServicePromise.then(service => service.close(), () => undefined), steeringCleanup];

@@ -142,6 +142,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
 }
 
 async function launch(label) {
+  require('./consolidation-candidate-helper').assertOfficeRegressionLaunch(selectedApp,output,root,process.env.OPENBOT_E2E_APP);
   const env = { ...process.env };
   for (const key of Object.keys(env)) if (/^(?:OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) ||
     ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME'].includes(key)) delete env[key];

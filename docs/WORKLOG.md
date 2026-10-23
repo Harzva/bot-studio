@@ -2174,3 +2174,7 @@ canonical原路径已更新并普通启动（PID96174/parent1、无测试参数�
 ## 2026-10-23 — 完整 Agent 大厅修正（源码，原生验收待续）
 
 独立 native-office-plazas 从 28429ba 继续；大厅改为统一声明目录19项，BOT入住与完整目录分离。修复切换绑定/共享连接后的旧健康回包，以及场景首帧全景覆盖大厅定位。办公室专项66、配置/设置55通过（有重叠），10张浏览器隔离图经原生CXLuna复核。真实App测试在另一owner的安装/GUI锁前拒绝；没有新建安装包或更新正式App，UI基线未提前登记。完整范围、夹具限制与后续步骤见 [office-catalog-correction.md](office-catalog-correction.md) 和机器回执。
+
+## 2026-10-23 — SuperTerminal 合流到 Zhitro 主线
+
+用户授权在 Zhitro 交付并释放窗口后完成正式安装。新隔离树从干净原生主线47200fa建立，普通 merge 纳入基础插件2d32704；冲突按最新package/lock与renderer资源逐项解决，版本0.14.1，原Zhitro专属85文件逐字保留。主线与正式App在新候选通过前保持0.14.0。目标验收和后续实际交付以[合流记录](superterminal-mainline-integration.md)为准；并行历史增强、办公室、Android/Hub/云服务与用户资料不在本次源编辑范围。

@@ -14,7 +14,12 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 function assertOfficeInstallWindow(root, { lockPath = installWindow, env = process.env } = {}) {
   let directory;
   try { directory = fs.lstatSync(lockPath); }
-  catch (error) { if (error.code === 'ENOENT') return { reserved: false }; throw error; }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    assert(!env.OPENBOT_OFFICE_INSTALL_NONCE && env.OPENBOT_OFFICE_FORMAL_ACCEPTANCE !== '1',
+      'Expected Office installation/GUI reservation disappeared; stop before launch');
+    return { reserved: false };
+  }
   assert(directory.isDirectory() && !directory.isSymbolicLink() && fs.realpathSync(lockPath) === lockPath,
     'Shared installation/GUI reservation must be a physical directory');
   assert.equal(root, sourceRoot, 'Reservation belongs to the exact Office formal source tree');

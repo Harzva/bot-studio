@@ -14,7 +14,8 @@ const {Store}=require('../src/store'),{Config}=require('../src/config'),{fingerp
 const {gracefulClose,until,sleep}=require('./org-chart-fixtures');
 const {preserveProfileArchive}=require('./unified-ui-archive-helper');
 const harness=require('./full-integration-candidate-helper');
-const root=path.resolve(__dirname,'..'),volume='/Volumes/酷狼',base=harness.evidenceRoot+'/game-room-capture';
+const officeHarness=require('./office-plazas-candidate-helper');
+const root=path.resolve(__dirname,'..'),volume='/Volumes/酷狼',base=(process.env.OPENBOT_GAME_ROOM_APP===officeHarness.candidateApp?officeHarness.evidenceRoot:harness.evidenceRoot)+'/game-room-capture';
 assert.equal(execFileSync('/usr/sbin/diskutil',['info','-plist',volume],{encoding:'utf8'}).match(/<key>VolumeUUID<\/key>\s*<string>([^<]+)/)?.[1],'E5044FBA-A5A7-3437-8953-7D9124EB9EBC','real 酷狼 mount required');
 const uiReview=process.env.OPENBOT_GAME_ROOM_UI_REVIEW==='1';
 assert(!uiReview||!process.env.OPENBOT_NATIVE_ROOM_DIAGNOSTIC_HELPER,'focused UI review cannot use a diagnostic helper');

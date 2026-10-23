@@ -3,7 +3,39 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const {fingerprint}=require('../src/build-fingerprint');
 const {checkUiBaseline}=require('../scripts/check-ui-baseline');
 const sha=file=>crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+function validateOfficeRegressionCandidate(candidate, output, root) {
+ const office=require('./office-plazas-candidate-helper');
+ if(candidate!==office.candidateApp)return false;
+ require('./office-install-window').assertOfficeInstallWindow(root);
+ assert.equal(root,office.sourceRoot,'Office regression source must be the exact checkout');
+ assert.equal(typeof output,'string','Office regression evidence output required');
+ assert.equal(output,path.resolve(output),'Office regression evidence must be absolute and normalized');
+ assert(output.startsWith(office.evidenceRoot+path.sep),'Office regression evidence must stay in this round');
+ // Some historical suites require their final output to be absent. Verify its
+ // existing ancestors without creating it; the launch recheck verifies it once
+ // that suite has created it. The shared package parent must already exist.
+ let cursor=path.parse(output).root,existing=cursor,missing=false;
+ for(const part of output.slice(cursor.length).split(path.sep)){
+  cursor=path.join(cursor,part);let stat;
+  try{stat=fs.lstatSync(cursor);}catch(error){if(error.code==='ENOENT'){missing=true;continue;}throw error;}
+  assert(!missing,'Office evidence appeared below an absent ancestor');
+  assert(stat.isDirectory()&&!stat.isSymbolicLink()&&fs.realpathSync(cursor)===cursor,'Office evidence cannot follow links or aliases');
+  if(cursor===office.evidenceRoot||cursor.startsWith(office.evidenceRoot+path.sep))assert.equal(stat.uid,process.getuid(),'Office evidence directory owner');
+  existing=cursor;
+ }
+ assert(existing.startsWith(office.evidenceRoot+path.sep),'Create the private Office package evidence parent before admission');
+ const identity=office.validate(candidate,existing,root);
+ return {app:identity.app,version:require('../package.json').version,sourceSha256:identity.sourceSha256,asarSha256:identity.asarSha256};
+}
+function assertOfficeRegressionLaunch(candidate, output, root, requested=candidate) {
+ const office=require('./office-plazas-candidate-helper');
+ if(candidate!==office.candidateApp)return false;
+ assert.equal(requested,office.candidateApp,'Office launch requires the exact literal candidate path');
+ return validateOfficeRegressionCandidate(candidate,output,root);
+}
 function validateConsolidatedCandidate(candidate, output, root=path.resolve(__dirname,'..')) {
+ const office=validateOfficeRegressionCandidate(candidate,output,root);
+ if(office)return office;
  const full = require('./full-integration-candidate-helper').validateFullIntegrationCandidate(candidate, output, root);
  if (full) return full;
  const evidence=path.resolve(root,'../research/consolidation-20261022');
@@ -31,4 +63,4 @@ function validateConsolidatedCandidate(candidate, output, root=path.resolve(__di
  require('../scripts/release-check').verifyPackagedApp(asar,archive,build,pkg,require('../package-lock.json'));
  return {app:expected,version:pkg.version,sourceSha256:source.sourceSha256,asarSha256:identity.asarSha256};
 }
-module.exports={validateConsolidatedCandidate};
+module.exports={validateConsolidatedCandidate,validateOfficeRegressionCandidate,assertOfficeRegressionLaunch};

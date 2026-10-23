@@ -10,6 +10,8 @@ const http=require('node:http');
 const { _electron } = require('playwright-core');
 const { fingerprint } = require('../src/build-fingerprint');
 const { write, until, sleep, gracefulClose } = require('./org-chart-fixtures');
+const { preserveProfileArchive } = require('./unified-ui-archive-helper');
+const uiHomes = require('./full-integration-candidate-helper');
 const root = path.resolve(__dirname, '..');
 const volume = execFileSync('/usr/sbin/diskutil', ['info', '/Volumes/酷狼'], {encoding:'utf8'});
 assert.match(volume, /E5044FBA-A5A7-3437-8953-7D9124EB9EBC/);
@@ -19,13 +21,13 @@ require('./office-install-window').assertOfficeInstallWindow(root);
 const output = path.resolve(process.env.OPENBOT_E2E_OUT || path.join('/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023', 'e2e-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex')));
 assert(output.startsWith('/Volumes/酷狼/'), 'Evidence must use the verified external volume');
 assert(!fs.existsSync(output), 'Use a unique evidence directory');
-fs.mkdirSync(output, {recursive:true});
+fs.mkdirSync(output, {recursive:true,mode:0o700});
 const candidate=process.env.OPENBOT_E2E_APP ? require('./office-plazas-candidate-helper').validate(process.env.OPENBOT_E2E_APP,output,root) : null;
 const owned = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'openbot-habblaud-owned-'));
 const home = path.join(owned, 'data'), userHome = path.join(owned, 'user');
 fs.mkdirSync(userHome, {recursive:true});
-const sourceStart = fingerprint(root), checks = [], screenshots = [], errors = [], requests = [], teardown = [];
-const harnessPaths=['test/habblaud-office.e2e.js','test/office-plazas.e2e.js','test/office-plazas-candidate-helper.js','test/org-chart-fixtures.js','test/office-install-window.js'];
+const sourceStart = fingerprint(root), checks = [], screenshots = [], errors = [], requests = [], teardown = [], profileArchives = [], guiReservations = [];
+const harnessPaths=['test/habblaud-office.e2e.js','test/office-plazas.e2e.js','test/office-plazas-candidate-helper.js','test/org-chart-fixtures.js','test/office-install-window.js','test/unified-ui-archive-helper.js','test/full-integration-candidate-helper.js'];
 const harnessFiles=()=>Object.fromEntries(harnessPaths.map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')]));
 const harnessHash = () => crypto.createHash('sha256').update(JSON.stringify(harnessFiles())).digest('hex');
 const harnessStartFiles=harnessFiles();
@@ -44,6 +46,24 @@ async function current() {return page.evaluate(() => window.__officeWorlds.lengt
 async function renderer(fn,arg) {return page.evaluate(({source,arg})=>window.__officeFixture.run(source,arg),{source:fn.toString(),arg});}
 async function chatIs(id) {await until(() => renderer(id => state.activeId===id && state.view==='chat' && document.querySelector('#org-drawer').classList.contains('hidden'),id), 'actual chat '+id);assert((await page.locator('#bot-header').innerText()).includes(bots.find(bot=>bot.id===id).name));}
 async function fixtureState(value) {return renderer(value => {Object.assign(state,value); renderOrgDrawer();},value);}
+function verifyLaunch() {
+  guiReservations.push(require('./office-install-window').assertOfficeInstallWindow(root));
+  assert.deepEqual(fingerprint(root),sourceStart,'Source changed before Office launch');
+  if(candidate)assert.deepEqual(require('./office-plazas-candidate-helper').validate(process.env.OPENBOT_E2E_APP,output,root),candidate);
+}
+async function closeOffice() {
+  if(!app)return;
+  const closing=app,pid=closing.process().pid;app=null;page=null;
+  try {
+    teardown.push(await gracefulClose(closing,output,{timeoutMs:60000}));
+    const receipt=await preserveProfileArchive({home,output,pid});
+    assert.equal(receipt.ok,true);
+    assert(candidate?receipt.status.status==='complete':['complete','unused'].includes(receipt.status.status));
+    if(receipt.status.status==='complete')assert.equal(receipt.status.parent.pid,pid);
+    profileArchives.push(receipt);
+  } catch(error) {if(error.quitProof)teardown.push(error.quitProof);throw error;}
+}
+
 (async () => {
  try {
   if(process.env.OPENBOT_E2E_SUITE==='office-plazas'){
@@ -51,9 +71,12 @@ async function fixtureState(value) {return renderer(value => {Object.assign(stat
    await new Promise(resolve=>fixtureServer.listen(0,'127.0.0.1',resolve));
    write(path.join(home,'config.json'),{apiKey:'OWNED_OFFICE_SWITCH_KEY',baseUrl:'http://127.0.0.1:'+fixtureServer.address().port+'/v1',model:'owned-no-network',profiles:[],activeProfileId:''});
   }
-  const env={...process.env};
-  for(const key of Object.keys(env)) if(/^(?:OPENBOT_|GROKBOT_)/.test(key)||/API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key)||['NODE_OPTIONS','ELECTRON_RUN_AS_NODE','CODEX_HOME','CLAUDE_CONFIG_DIR','KIMI_HOME'].includes(key)) delete env[key];
-  Object.assign(env,{HOME:userHome,OPENBOT_USERDATA:home,PATH:'/usr/bin:/bin'});
+  const env={HOME:userHome,OPENBOT_USERDATA:home,PATH:'/usr/bin:/bin',LANG:'zh_CN.UTF-8',TZ:'Asia/Shanghai'};
+  for(const [key,name] of Object.entries({CODEX_HOME:'codex',CLAUDE_CONFIG_DIR:'claude',KIMI_HOME:'kimi',XDG_CONFIG_HOME:'config',XDG_DATA_HOME:'share',XDG_CACHE_HOME:'cache',XDG_STATE_HOME:'state',TMPDIR:'tmp'})){
+    env[key]=path.join(owned,name);fs.mkdirSync(env[key],{mode:0o700});
+  }
+  env.CODEX_CONFIG=path.join(env.CODEX_HOME,'config.toml');
+  verifyLaunch();
   app=await _electron.launch({executablePath:candidate?candidate.executable:require('electron'),args:candidate?[]:[root],cwd:root,env,timeout:35000});
   for(const stream of ['stdout','stderr']) app.process()[stream]?.on('data',data=>fs.appendFileSync(path.join(output,'main-'+stream+'.log'),data));
   page=await app.firstWindow(); page.setDefaultTimeout(10000);
@@ -244,7 +267,8 @@ async function fixtureState(value) {return renderer(value => {Object.assign(stat
   if(process.env.OPENBOT_E2E_SUITE==='office-plazas') await require('./office-plazas.e2e.js')({page,app,renderer,office,canvasPixels,current,capture,pass,output,bots,write,sleep,until});
   const language=await page.evaluate(()=>window.grokbot.setLanguage('en'));assert.equal(language.ok,true);
   assert.equal(language.requiresRestart,true);
-  teardown.push(await gracefulClose(app,output,{timeoutMs:50000}));app=null;
+  await closeOffice();
+  verifyLaunch();
   app=await _electron.launch({executablePath:candidate?candidate.executable:require('electron'),args:candidate?[]:[root],cwd:root,env,timeout:35000});
   for(const stream of ['stdout','stderr']) app.process()[stream]?.on('data',data=>fs.appendFileSync(path.join(output,'main-'+stream+'.log'),data));
   page=await app.firstWindow();page.setDefaultTimeout(10000);
@@ -275,11 +299,12 @@ async function fixtureState(value) {return renderer(value => {Object.assign(stat
   pass('zero renderer errors, zero outbound requests, unchanged source and harness fingerprints');
  } catch(error) {failure=error;console.error(error.stack);if(page)try{await capture('failure');}catch(_){} }
  finally {
-  if(app)try{teardown.push(await gracefulClose(app,output,{timeoutMs:50000}));}catch(error){teardown.push(error.quitProof||{graceful:false,error:error.message});failure=failure||error;}
+  if(app)try{await closeOffice();}catch(error){failure=failure||error;}
   if(fixtureServer)await new Promise(resolve=>fixtureServer.close(resolve));
   const sourceEnd=fingerprint(root);
   if(!failure && sourceEnd.sourceSha256!==sourceStart.sourceSha256) failure=new Error('Source changed during teardown; rerun frozen snapshot');
-  write(path.join(output,'verification.json'),{ok:!failure,failure:failure&&{message:failure.message,stack:failure.stack},root,ownedHome:userHome,userData:home,identity,englishIdentity,candidate,fixtureDocument,sourceStart,sourceEnd,harnessStartFiles,harnessEndFiles:harnessFiles(),harnessStart,harnessEnd:harnessHash(),checks,screenshots,errors,requests,loopbackRequests,teardown,fixtureNotes:['Eight synthetic Bots, no user data','Presence fixture inputs use real presenceFor/summarize','Test-only closure access hook injected into unchanged HTML for fixture inputs; navigation/runtime behavior is actual product','Space creation uses actual owner API; exceptional membership/mode/removal states are renderer fixtures','Visibility events are labeled fixture events if automation keeps document.hidden false during actual native hide','Plaza availability display states are explicit renderer fixtures; actual officeAvailability IPC is recorded separately','Actual unified executor picker switches DSH to Pi and back before display fixtures; only one real pre-switch office:availability response delivery is delayed, with original contents retained','Owned loopback API config satisfies switch preflight; zero HTTP requests to its server is required','No external models or services']});
+  if(!failure)try{assert.equal(profileArchives.length,2);uiHomes.removeOwnedUiHome(owned);}catch(error){failure=error;}
+  write(path.join(output,'verification.json'),{ok:!failure,ownedProfilesRemoved:!fs.existsSync(owned),profileArchives,guiReservations,failure:failure&&{message:failure.message,stack:failure.stack},root,ownedHome:userHome,userData:home,identity,englishIdentity,candidate,fixtureDocument,sourceStart,sourceEnd,harnessStartFiles,harnessEndFiles:harnessFiles(),harnessStart,harnessEnd:harnessHash(),checks,screenshots,errors,requests,loopbackRequests,teardown,fixtureNotes:['Eight synthetic Bots, no user data','Presence fixture inputs use real presenceFor/summarize','Test-only closure access hook injected into unchanged HTML for fixture inputs; navigation/runtime behavior is actual product','Space creation uses actual owner API; exceptional membership/mode/removal states are renderer fixtures','Visibility events are labeled fixture events if automation keeps document.hidden false during actual native hide','Plaza availability display states are explicit renderer fixtures; actual officeAvailability IPC is recorded separately','Actual unified executor picker switches DSH to Pi and back before display fixtures; only one real pre-switch office:availability response delivery is delayed, with original contents retained','Owned loopback API config satisfies switch preflight; zero HTTP requests to its server is required','No external models or services']});
   console.log('EVIDENCE '+output);process.exitCode=failure?1:0;
  }
 })();
