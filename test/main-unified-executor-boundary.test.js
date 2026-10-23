@@ -4,13 +4,15 @@ const fs = require('node:fs'), path = require('node:path'), vm = require('node:v
 const { ExecutorCatalog } = require('../src/executor-catalog');
 const { ExecutorService } = require('../src/executor-service');
 const { ExecutorDispatch } = require('../src/executor-dispatch');
+const { ThreadExecutionProfiles } = require('../src/thread-execution-profiles');
 const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 async function fixture(status = 'idle', engine = 'dsh', harness = 'dsh') {
   let state = { bots: [{ id: 'writer', ...(harness == null ? {} : {harness}), model: 'owned', executorState: { status, ...(status !== 'idle' ? {runId:'old'} : {}) } }] }, starts = 0;
   const dispatch = new ExecutorDispatch();
   const service = new ExecutorService({ catalog: new ExecutorCatalog(), getState: () => state,
     commitState: next => {state=next;return {ok:true};}, authorize:()=>true, checkpoint:()=>({owned:true}) });
-  const context = { path, app:{getPath:()=>'/tmp/owned-unified-boundary'}, unifiedWorkspaceServicePromise:null,
+  const context = { path, app:{getPath:()=>'/tmp/owned-unified-boundary'}, unifiedWorkspaceServicePromise:null, unifiedThreadExecutionProfiles:null,
+    ThreadExecutionProfiles, executorCatalog:new ExecutorCatalog(),
     assertExecutionOpen(){},getOrgWorkspaceService:async()=>({state:()=>({spaces:[],instances:[]})}),getTeamModeService:async()=>({}),
     isNodeBot:()=>false,hasWorkspaceBinding:()=>false,agentDriver:require('../src/agent-driver'),executionHost:{describe:()=>({id:'local'})},unifiedDigest:()=> 'owned',
     botApiSettings:()=>({model:'owned'}),config:{effective:()=>({})},botById:()=>state.bots[0],
@@ -31,10 +33,17 @@ test('personal unified API rejects descriptor engine mismatch before provider di
  const f=await fixture('idle','pi');await assert.rejects(f.run(),{code:'EXECUTOR_BINDING_CHANGED'});assert.equal(f.starts,0);
 });
 test('profile import stays blocked while project collaboration is initializing or running',()=>{
- const start=source.indexOf('function profileIdle()'),end=source.indexOf('function profileRevision()',start);let busy=true;
- const context={executionClosing:false,projectCollaborationHost:{isBusy:()=>busy},magpieManager:null,supervisor:null,botServiceManager:null,feishuManager:null,
+ const start=source.indexOf('function profileIdle('),end=source.indexOf('function profileRevision()',start);let busy=true;
+ const context={executionClosing:false,appRecording:null,capturePluginManager:null,gameRoomRecordingHost:null,marketFleetService:null,gameSpaceService:null,gameMarket:null,projectWatchDesktop:null,projectCollaborationHost:{isBusy:()=>busy},magpieManager:null,supervisor:null,botServiceManager:null,feishuManager:null,
  streams:new Map(),toolRuns:new Map(),screenClaims:new Map(),healthChecks:new Map(),executions:new Set(),desktopSteering:null,hub:{chains:new Map(),turns:new Map(),pendingBindings:new Map()},cloudOnboarding:null,board:{list:()=>[]}};
  vm.createContext(context);vm.runInContext(source.slice(start,end),context);assert.equal(context.profileIdle(),false);busy=false;assert.equal(context.profileIdle(),true);
+ context.projectWatchDesktop={isBusy:()=>true};assert.equal(context.profileIdle(),false);
+ context.projectWatchDesktop=null;
+ for(const name of ['gameSpaceService','gameMarket','marketFleetService']){
+   context[name]={isBusy:()=>true};assert.equal(context.profileIdle(),false,name+' must block profile replacement');
+   assert.equal(context.profileIdle({marketCommit:true}),name==='marketFleetService','market commit only excludes its own pending write');
+   context[name]=null;
+ }
 });
 
 test('an existing API Bot without explicit harness describes the actual default driver', async()=>{

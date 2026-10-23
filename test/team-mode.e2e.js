@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const fullHarness = require('./full-integration-candidate-helper');
 // Actual source Electron + preload + Team/Organization services + DSH.
 // Only the model endpoint is an owned loopback fixture; never a real provider.
 const assert = require('node:assert/strict');
@@ -80,6 +81,9 @@ const finalOutput = path.join(finalRoot,'team-packaged');
 const installedSourceSha256 = 'cd2203f01f03dd7416408bc7e7b1367a8ca494c652c3c05100804d075bddb734';
 const installedAsarSha256 = '245b8f54df0b71550d814a283d3a1ba99ececd244b0d6f89095fd60fbfc48543';
 const output = path.resolve(process.env.OPENBOT_E2E_OUT || (unifiedCandidate ? path.join(unifiedEvidenceRoot, 'packaged-team') : selectedApp===finalCandidate?finalOutput:selectedApp===delegatedCandidate?delegatedOutput:selectedApp===combinedCandidate?combinedOutput:selectedApp===canonicalApp?path.join(installationRoot,'installed-final'):path.join(evidenceRoot,selectedApp?'packaged':'source')));
+if(!selectedApp||selectedApp===fullHarness.candidateApp)fullHarness.validateFullIntegrationOutput(output);
+const fullIdentity=selectedApp===fullHarness.candidateApp?fullHarness.validateFullIntegrationCandidate(process.env.OPENBOT_E2E_APP,output,root):null;
+if(selectedApp===fullHarness.candidateApp)assert(fullIdentity,'Use the exact literal full-integration candidate path');
 function validateInstalledAuthorization() {
  const expectedMarker=path.join(installationRoot,'authorization.json');
  const marker=process.env.OPENBOT_E2E_INSTALLED_APPROVAL;
@@ -179,8 +183,8 @@ if(process.argv.includes('--validate-only')){
  process.stdout.write(JSON.stringify({ok:true,validationOnly:true,launched:false,selectedApp:selectedApp||null,output,unifiedCandidate,installed:!!installedAuthorization,installedAuthorization})+'\n');
  process.exit(0);
 }
-const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-team-owned-')));
-const home = path.join(owned, 'data'), userHome = path.join(owned, 'user');
+const {owned,profile:home,env}=fullHarness.createIsolatedUiHome('openbot-team-owned-');
+const userHome=env.HOME;
 const checks = [], screenshots = [], errors = [], requests = [], teardown = [], identities = [];
 let app, page, server, failure, ownedDataRemoved = false;
 let botPreservation = null;
@@ -393,8 +397,7 @@ async function inspectRuntime(label) {
 async function launch(label) {
  if(installedAuthorization)validateInstalledAuthorization();
  if(unifiedCandidate)validateUnifiedCandidate();
- const env={...process.env};for(const key of Object.keys(env))if(/^(?:OPENBOT_|GROKBOT_)/.test(key)||/API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key)||['NODE_OPTIONS','ELECTRON_RUN_AS_NODE','CODEX_HOME','CLAUDE_CONFIG_DIR','KIMI_HOME'].includes(key))delete env[key];
- Object.assign(env,{OPENBOT_USERDATA:home,HOME:userHome,CODEX_HOME:path.join(userHome,'.codex'),PATH:'/usr/bin:/bin'});
+ if(fullIdentity)assert.deepEqual(fullHarness.validateFullIntegrationCandidate(process.env.OPENBOT_E2E_APP,output,root),fullIdentity);
  app=await _electron.launch({executablePath:executable||require('electron'),args:executable?[]:[root],cwd:root,env,timeout:35000});
  page=await app.firstWindow();page.setDefaultTimeout(9000);page.on('pageerror',e=>errors.push(e.message));
  await page.locator('#chat-input').waitFor();await(await app.browserWindow(page)).evaluate(win=>win.setSize(1380,920));
@@ -487,9 +490,7 @@ async function close() {
     // Failure cleanup is limited to this launch's owned fixture process. It is
     // always recorded as failed, never converted to a successful graceful quit.
     if (child.exitCode === null && child.signalCode === null) {
-      entry.forcedFailureCleanup = true; entry.processSignalSent = true; child.kill('SIGKILL');
-      await exited;
-      entry.failureCleanupExitCode = child.exitCode; entry.failureCleanupSignalCode = child.signalCode;
+      entry.failedProcessPreserved = true;
     }
     throw error;
   }
@@ -621,7 +622,7 @@ async function workflow() {
  await until(async()=>(await page.locator('#team-chat-messages').innerText()).includes(humanMessage),'human UI message');
  await sleep(200);assert.equal(requests.length,humanRequests);assert.equal(await page.locator('.team-chat-message-text b').count(),0);
  await page.locator('#team-chat-composer').fill('TEAM_GROUP_QUESTION');await page.locator('#team-chat-send-ai').click();
- group=await until(async()=>{const view=accepted(await invoke('orgWorkspaceView',{spaceId:a,botId:'worker',mode:'group'}));return view.messages.some(message=>message.role==='assistant'&&message.text.includes('TEAM_GROUP_REPLY'))&&view;},'actual Bot group reply');
+ group=await until(async()=>{const view=accepted(await invoke('orgWorkspaceView',{spaceId:a,botId:'worker',mode:'group'}));return view.messages.some(message=>message.role==='assistant'&&message.text.includes('TEAM_GROUP_REPLY'))&&view;},'actual Bot group reply',45000); // Covers the pinned DSH 30s initialization budget before the first model callback.
  const assistant=group.messages.find(message=>message.role==='assistant'&&message.text.includes('TEAM_GROUP_REPLY'));assert.equal(assistant.speakerBotId,'worker');
  await until(async()=>(await page.locator('.team-chat-message-assistant').innerText()).includes('TEAM_GROUP_REPLY'),'visible AI source');
  assert((await page.locator('.team-chat-message-assistant .team-chat-message-meta').innerText()).includes('AI'));
@@ -714,10 +715,11 @@ async function workflow() {
   }
  }
  finally {
+  write(path.join(output,'teardown-start.json'),{owned,home,teardown,error:failure?.stack});
   try { await close(); } catch(error) { failure ||= error; }
   if(server) { server.closeAllConnections(); await new Promise(resolve=>server.close(resolve)); }
   if(!failure && teardown.length && teardown.every(entry=>entry.graceful && entry.profileArchive?.ok)) {
-   try { fs.rmSync(owned,{recursive:true,force:true}); ownedDataRemoved=!fs.existsSync(owned); }
+   try { fullHarness.removeOwnedUiHome(owned); ownedDataRemoved=!fs.existsSync(owned); }
    catch(error) { failure ||= error; }
   }
   write(path.join(output,'verification.json'),{ok:!failure,sourceRoot:root,sourceSha256:sourceStart.sourceSha256,sourceFrozen:fingerprint(root).sourceSha256===sourceStart.sourceSha256,home,checks,screenshots,identities,teardown,rendererErrors:errors,modelRequestCount:requests.length,externalModelRequests:0,modelRequests:requests.map(({messages,model,path,stream,closed})=>({messages,model,path,stream,closed})),botPreservation,ownedDataRemoved,error:failure?.stack||null,installed:!!installedAuthorization,installedAuthorizationMarker:installedAuthorization?.authorizationMarkerPath||null,installedAuthorization,packaged:Boolean(selectedApp),candidateApp:installedAuthorization?null:selectedApp||null,installedApp:installedAuthorization?canonicalApp:null});

@@ -66,6 +66,21 @@ async function fixture(t, options = {}) {
   const dispatch = new ExecutorDispatch();
   const sandbox = {
     fs, path, crypto, Buffer, console, process, AbortController, Set, Map, SETTINGS_TOOL_NAMES, OWNER_SETTING_CHANNELS, SUPERVISION_TOOLS,
+    // runAgentChat resolves this local dependency before entering the owned
+    // native runner. Keep the seam explicit; never load an unreviewed module or
+    // start a real CLI from this routing/lifecycle fixture.
+    require: id => {
+      assert.equal(id, './src/dsh-module');
+      return { resolveDshNodeExecutable: () => process.execPath };
+    },
+    // Capture is outside this fixture: disable its adapter, prompts and media history.
+    appObservationDeps: () => ({}), appObservationStatus: () => ({ supported: false }),
+    appObservationPrompt: () => [], appObservationHistory: () => [], appRecordingHistory: () => [],
+    // The optional demo plugin is disabled in this routing/lifecycle fixture,
+    // matching capture above; main now binds and closes its optional turn too.
+    bindAppDemoTurn: () => null,
+    appDemoDependencies: turn => { assert.equal(turn, null); return {}; },
+    closeAppDemoTurn: async turn => { assert.equal(turn, null); },
     ownerSettingHandlers: new Map(),
     // An installed supervisor participates in state replacement as well as stop.
     supervisor: options.supervisor ? { syncAuthority() {}, ...options.supervisor } : null,
@@ -205,8 +220,9 @@ test('actual API correction requires explicit stop and review, preserves input, 
   assert.equal(f.modelCalls[0].onDelta, undefined, 'chatOnce never installs an unguarded streaming delta callback');
   assert.equal(f.sandbox.desktopTurnCanPublish(oldController), true, 'refusal leaves the active task current');
   assert.equal(f.agentCalls[0].maxSteps, 8);
-  assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), SETTINGS_TOOL_NAMES);
+  assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, 'app_observe']);
   assert.equal(typeof f.agentCalls[0].deps.settingsDescribe, 'function');
+  assert.equal(f.agentCalls[0].deps.appObserve, undefined, 'capture adapter remains disabled in routing fixture');
   const disk = JSON.parse(fs.readFileSync(path.join(f.dir, 'coord', 'desktop-steering.json')));
   assert.equal(disk.records.length, 1); assert.equal(f.bot.messages.at(-1).kind, undefined);
   assert.equal(JSON.parse(fs.readFileSync(f.store.file)).bots[0].messages.at(-1).id, 'api-source-new');
@@ -264,7 +280,11 @@ test('actual native entry suppresses stale delta/status/done and waits for the r
   const f = await fixture(t, { bot: { agent: { id: 'fixture-native' } }, runNativeTask: async () => {
     if (++count === 1) { entered.resolve(); return gate.promise; } return { text: 'new native result' };
   } });
-  await f.chat(f.request('native-old')); await entered.promise;
+  await f.chat(f.request('native-old'));
+  await Promise.race([entered.promise, f.terminal('native-old').then(record => {
+    assert.fail('native execution terminated before the owned runner entered: ' + JSON.stringify({ record,
+      outputs: f.outputs.filter(output => output.streamId === 'native-old') }));
+  })]);
   f.appendUser('native-source-new', 'native correction');
   assert.equal((await f.steer(f.request('native-new', { expectedStreamId: 'native-old' }))).code, 'STEERING_REVIEW_REQUIRED');
   assert.equal(f.nativeCalls[0].signal.aborted, false);

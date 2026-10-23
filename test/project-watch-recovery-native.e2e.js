@@ -1,0 +1,75 @@
+'use strict';
+// C04: a verified, isolated Electron process dies during a real HTTP request.
+// The normal application restore must reconcile the same persisted work.
+const assert = require('node:assert/strict');
+const h = require('./project-watch-native.e2e');
+const focus = key => h.page.locator(`[data-pw-focus="${key}"]`);
+async function runRecovery() {
+  h.report.boundaryScenario = 'C04-real-Electron-SIGKILL-and-same-profile-recovery';
+  await h.startModelFixture(); await h.launchApp('recovery-before-crash'); await h.seedHostFacts();
+  await h.chooseOwnedSpace(h.seeded.space.id); await h.enableFromEngineering();
+  await h.ensureEngineering(h.seeded.alpha.id); await focus('open-watch-form').click();
+  await focus('mode-advance').check(); await focus('supervisorBotId').selectOption(h.leadId);
+  await focus('objective').fill('原任务受理不明时停止自动执行，核查同一任务与预算，不能重复派发。');
+  for (const task of h.seeded.alphaTasks) await focus('task-' + task.id).check();
+  for (const id of [h.devId, h.qaId]) await focus('member-' + id).check();
+  await h.page.locator('.pw-advanced > summary').click(); await focus('restartAllowed').check();
+  h.setModelDelay(30000); await focus('start-project-watch').click();
+  await h.waitForPage(() => h.modelEntries.length === 1 && !h.modelEntries[0].completed, 'planning request is in flight', 30000);
+  const before = (await h.watchState(h.seeded.alpha.id)).watch;
+  assert.equal(before.budget.modelRequests, 1); assert.equal(Object.keys(before.actions).length, 1);
+  const beforeWorkspace = await h.runBridge('unifiedWorkspaceState', await h.currentScope());
+  const beforeRoot = beforeWorkspace.tasks.find(task => task.id === h.seeded.leadTask.id);
+  const originalRunIds = beforeRoot.asyncTeam.runIds.slice();
+  assert.equal(originalRunIds.length, 1);
+  const originalAction = Object.values(before.actions)[0];
+  assert.equal(originalAction.rootId, beforeRoot.id);
+  assert.equal(beforeRoot.asyncTeam.requestId, originalAction.requestId);
+  await h.crashOwnedApp('C04-plan-request-dispatched-before-response');
+  await h.waitForPage(() => h.modelEntries[0].completed, 'server finishes original response after process crash', 45000, 500);
+  h.setModelDelay(0);
+  await h.launchApp('recovery-same-profile-after-SIGKILL'); await h.chooseOwnedSpace(h.seeded.space.id);
+  await h.ensureEngineering(h.seeded.alpha.id);
+  const recovered = await h.waitForPage(async () => { const w = (await h.watchState(h.seeded.alpha.id)).watch; return w?.status === 'needs_user' && w; }, 'unknown execution requires human decision', 30000);
+  assert.equal(recovered.id, before.id); assert.equal(recovered.budget.modelRequests, 1);
+  assert.deepEqual(Object.keys(recovered.actions), Object.keys(before.actions));
+  assert.equal(h.modelEntries.length, 1);
+  const scope = await h.currentScope(), workspace = await h.runBridge('unifiedWorkspaceState', scope);
+  const root = workspace.tasks.find(t => t.id === h.seeded.leadTask.id), next = workspace.tasks.find(t => t.id === h.seeded.devTask.id);
+  assert.equal(next.asyncTeam == null, true);
+  assert.deepEqual(root.asyncTeam.runIds, originalRunIds, 'recovery must retain the exact original Run identity');
+  assert.equal(root.asyncTeam.requestId, originalAction.requestId);
+  assert.equal(root.asyncTeam.executionOutcomes[originalRunIds[0]], 'unknown', 'the root-owned execution ledger must record the original dispatched Run as unknown');
+  assert.deepEqual(root.asyncTeam.usage, { model: 1, tools: 0 });
+  assert.equal(root.asyncTeam.summaryRef == null, true);
+  assert.equal(workspace.tasks.filter(task => task.asyncParent?.rootId === root.id || task.parentWorkTaskId === root.id).length, 0);
+  // hasUnknown is coordinator.inspect's computed projection, not a required
+  // stored root field. Verify the guarded facade's authoritative unknown view.
+  const projected = (await h.runBridge('projectCollaboration', { method: 'read', ...scope, projectId: h.seeded.alpha.id, botId: h.leadId })).value;
+  const unknownTask = projected.tasks.find(task => task.id === root.id);
+  assert.equal(unknownTask.business.code, 'unknown');
+  assert.equal(unknownTask.runtime.code, 'unknown');
+  assert.equal(unknownTask.handoff.code, 'unknown');
+  assert.deepEqual(unknownTask.runIds, originalRunIds);
+  assert.equal(unknownTask.resultRefs.length, 0);
+  await h.setNativeWindowSize(980, 720); await h.screenshot('recovery-unknown-same-task-no-replay-zh-light-980');
+  h.check('C04-real-process-crash-restores-same-watch-action-budget-and-unknown-original-run', { watchId: before.id, beforeActionIds: Object.keys(before.actions), afterActionIds: Object.keys(recovered.actions), decision: recovered.decision, originalTaskId: root.id, runIds: root.asyncTeam.runIds, executionOutcomes: root.asyncTeam.executionOutcomes, projectedUnknown: { business: unknownTask.business.code, runtime: unknownTask.runtime.code, handoff: unknownTask.handoff.code }, originalRequestId: originalAction.requestId, budget: recovered.budget, providerRequests: 1 });
+  await focus('stop-watch').click();
+  await h.waitForPage(async () => (await h.watchState(h.seeded.alpha.id)).watch.status === 'stopped', 'human stops uncertain watch via actual UI', 15000);
+  await h.closeAndArchive('recovery-normal-close-after-human-stop');
+  await h.launchApp('recovery-normal-reopen-after-stop'); await h.chooseOwnedSpace(h.seeded.space.id);
+  await h.ensureEngineering(h.seeded.alpha.id); await h.page.waitForTimeout(2500);
+  const terminal = (await h.watchState(h.seeded.alpha.id)).watch;
+  assert.equal(terminal.id, before.id); assert.equal(terminal.status, 'stopped');
+  assert.equal(terminal.budget.modelRequests, 1); assert.equal(h.modelEntries.length, 1);
+  assert.deepEqual(Object.keys(terminal.actions), Object.keys(before.actions));
+  const finalWorkspace = await h.runBridge('unifiedWorkspaceState', await h.currentScope());
+  const finalRoot = finalWorkspace.tasks.find(task => task.id === root.id);
+  assert.deepEqual(finalRoot.asyncTeam.runIds, originalRunIds);
+  assert.equal(finalRoot.asyncTeam.requestId, originalAction.requestId);
+  assert.equal(finalRoot.asyncTeam.executionOutcomes[originalRunIds[0]], 'unknown');
+  assert.equal(finalWorkspace.tasks.find(task => task.id === next.id).asyncTeam == null, true);
+  await h.screenshot('recovery-human-stopped-survives-normal-restart');
+  h.check('C04-human-stop-normal-archive-and-second-restart-do-not-replay-uncertain-work', { watchId: terminal.id, status: terminal.status, providerRequests: 1, budget: terminal.budget });
+}
+void h.runHarness(runRecovery, { expectedRequests: 1 });

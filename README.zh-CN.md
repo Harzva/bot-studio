@@ -12,7 +12,7 @@ OpenBot 为每个 Bot 保留稳定的身份、模型、记忆和工作记录。�
 
 日常界面保持对话和必要进度，工具细节与高级设置按需展开。审批、停止和浏览器接管始终可访问。
 
-> **开发预览 · 0.12.0 统一源码。** OpenBot 正在持续迭代。已提供的安装包及其发布说明、校验值以 [Releases](https://github.com/Harzva/openbot/releases) 为准；1.0 正式版尚未发布。
+> **试点预览 · 0.14.0 收集与同步。** OpenBot 正在持续迭代。已提供的安装包及其发布说明、校验值以 [Releases](https://github.com/Harzva/openbot/releases) 为准；1.0 正式版尚未发布。
 
 ## 为什么使用 OpenBot
 

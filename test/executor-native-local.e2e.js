@@ -28,7 +28,8 @@ async function bootstrap() {
   for (const file of [home, bins, path.join(home, 'tmp'), path.join(home, 'cache'), path.join(home, '.codex'), path.join(home, '.claude')]) mkdir(file);
   const manifest = { output, owned, home, bins, binaries: {
     codex: fs.realpathSync(process.env.OPENBOT_NATIVE_LOCAL_CODEX),
-    claude: fs.realpathSync(process.env.OPENBOT_NATIVE_LOCAL_CLAUDE)
+    claude: fs.realpathSync(process.env.OPENBOT_NATIVE_LOCAL_CLAUDE ||
+      require('node:path').join(require('node:os').tmpdir(), 'openbot-public-acceptance', "experiments/openbot-memory-handoff/.tools/claude/node_modules/@anthropic-ai/claude-code-darwin-arm64/claude"))
   } };
   write(path.join(output, 'manifest.json'), manifest);
   // Symlinks only: no executable wrappers, changed argv, custom spec or fake

@@ -1,4 +1,5 @@
 'use strict';
+const fullHarness = require('./full-integration-candidate-helper');
 // Owned Electron process only: real renderer/IPC/manager/gateway/executor, SDK module boundary fake.
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), http = require('node:http');
@@ -33,6 +34,9 @@ if (appPath && !consolidatedCandidate && !temporaryCandidate && (![candidate, co
   throw new Error('Refusing unowned app: only source or the exact task evidence candidate may run. Canonical OpenBot.app is forbidden.');
 }
 const out = path.resolve(process.env.OPENBOT_E2E_OUT || (temporaryCandidate ? path.join(evidenceRoot, 'package-feishu') : appPath === finalCandidate ? finalOutput : appPath === delegatedCandidate ? delegatedOutput : appPath === combinedCandidate ? combinedOutput : fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-feishu-ui-'))));
+if(!appPath||appPath===fullHarness.candidateApp)fullHarness.validateFullIntegrationOutput(out);
+const fullIdentity=appPath===fullHarness.candidateApp?fullHarness.validateFullIntegrationCandidate(process.env.OPENBOT_E2E_APP,out,root):null;
+if(appPath===fullHarness.candidateApp)assert(fullIdentity,'Use the exact literal full-integration candidate path');
 const sourceSha256 = fingerprint().sourceSha256;
 function validateTemporaryCandidate() {
   if (!temporaryCandidate) return;
@@ -92,15 +96,29 @@ if ([combinedCandidate,delegatedCandidate,finalCandidate].includes(appPath)) {
 if(process.argv.includes('--validate-only')) {
   console.log(JSON.stringify({ok:true,validationOnly:true,launched:false,selectedApp:appPath||null,output:out}));process.exit(0);
 }
-const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'owned-feishu-ui-')));
-const home = path.join(owned, 'data'), userHome = path.join(owned, 'user'), codexHome = path.join(userHome, '.codex');
-for (const directory of [home, userHome, codexHome]) fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+const {owned,profile:home,env}=fullHarness.createIsolatedUiHome('owned-feishu-ui-');
+const userHome=env.HOME,codexHome=env.CODEX_HOME;
 const evidence = { ok: false, packaged: Boolean(appPath), candidateApp: appPath || null, sourceSha256,
   checks: [], screenshots: [], identities: [], exits: [], teardown: [], errors: [], liveProvider: false, sdkBoundaryFake: true };
 const secret = 'OWNED_FEISHU_FIXTURE_SECRET_NEVER_DISPLAY';
 const calls = [];
 const fullReply = '飞书测试回复：OWNED_FEISHU_HELLO\n' + '完整结果'.repeat(620);
 let app, page, failure;
+async function status(){ const value=await page.evaluate(()=>window.grokbot.feishuStatus()); assert.equal(value.ok,true); assert(Array.isArray(value.connections)); return value; }
+async function openFeishuEditor(){
+ const editor=page.locator('#feishu-account-editor');
+ await editor.waitFor({state:'visible'});
+ if(await editor.getAttribute('open')===null)await page.locator('#feishu-account-editor > summary').click();
+ await page.locator('#feishu-name').waitFor({state:'visible'});
+}
+async function publicFeishuAccount(id){
+ const roster=page.locator('.apps-card[data-app="feishu"] [data-testid="app-account-list"]');
+ await roster.waitFor({state:'visible'});
+ if(await roster.getAttribute('open')===null)await roster.locator(':scope > [data-testid="app-account-list-summary"]').click();
+ if(id===null)await roster.locator('[data-testid="app-account-add"]').click();
+ else {assert.match(id,/^[A-Za-z0-9_-]+$/);await roster.locator('[data-testid="app-account-manage"][data-account-id="'+id+'"]').click();}
+ await page.locator('#feishu-name').waitFor({state:'visible'});
+}
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(fn, label, maximum = 15000) { const end = Date.now() + maximum;
   do { const result = await fn(); if (result) return result; await wait(60); } while (Date.now() < end);
@@ -118,11 +136,6 @@ const provider = http.createServer(async (req, res) => {
       usage: { prompt_tokens: 8, completion_tokens: 4, total_tokens: 12 } }));
   } catch (error) { evidence.errors.push(error.message); res.writeHead(500); res.end(); }
 });
-const env = { ...process.env };
-for (const key of Object.keys(env)) if (/^(?:OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) ||
-  ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME'].includes(key)) delete env[key];
-Object.assign(env, { OPENBOT_USERDATA: home, HOME: userHome, CODEX_HOME: codexHome, PATH: '/usr/bin:/bin' });
-const status = () => page.evaluate(() => window.grokbot.feishuStatus());
 async function fakeState() { return app.evaluate(() => ({ sockets: globalThis.__ownedFeishu.sockets.length,
   replies: globalThis.__ownedFeishu.replies, probes: globalThis.__ownedFeishu.probes, closes: globalThis.__ownedFeishu.closes })); }
 async function setTheme(theme) {
@@ -133,6 +146,7 @@ async function setTheme(theme) {
   await until(() => page.evaluate(value => matchMedia('(prefers-color-scheme: ' + value + ')').matches, theme), theme + ' renderer media');
 }
 async function launch() {
+  if(fullIdentity)assert.deepEqual(fullHarness.validateFullIntegrationCandidate(process.env.OPENBOT_E2E_APP,out,root),fullIdentity);
   assert.equal(fingerprint().sourceSha256, sourceSha256); validateTemporaryCandidate();
   app = await _electron.launch({ executablePath: appPath ? path.join(appPath, 'Contents/MacOS/OpenBot') : require('electron'),
     args: appPath ? [] : [root], cwd: root, env, timeout: 45000 });
@@ -178,9 +192,11 @@ async function launch() {
     assert.equal(identity.executable,path.join(appPath,'Contents','MacOS','OpenBot'));
     assert.equal(identity.version,temporaryCandidate?require('../package.json').version:appPath===finalCandidate?'0.10.31':'0.10.30');assert.equal(identity.runtime.appVersion,identity.version);assert.equal(identity.runtime.build.status,'manifest-recorded');
   }
+  if(fullIdentity){assert.equal(identity.path,path.join(appPath,'Contents/Resources/app.asar'));assert.equal(identity.executable,path.join(appPath,'Contents/MacOS/OpenBot'));assert.equal(identity.version,fullIdentity.version);assert.equal(identity.runtime.appVersion,identity.version);assert.equal(identity.runtime.build.status,'manifest-recorded');}
   evidence.identities.push(identity);
   await appAction(page, '#btn-settings'); await page.locator('#set-tab-apps').click();
   await page.locator('#feishu-interconnect-section').waitFor();
+  await openFeishuEditor();
 }
 async function shot(name, target = '#feishu-interconnect-section') {
   assert.equal(await page.locator('#feishu-app-secret').inputValue(), '');
@@ -220,7 +236,7 @@ async function closeApp() {
     await closing.close();
   } catch (error) {
     entry.error = error.message;
-    if (child.exitCode === null && child.signalCode === null) { entry.signalSent = true; entry.forcedFailureCleanup = true; child.kill('SIGKILL'); await exited; }
+    entry.failedProcessPreserved=child.exitCode===null&&child.signalCode===null;
     throw error;
   }
 }
@@ -298,11 +314,11 @@ async function fill(name, appId) {
     await page.locator('#feishu-disconnect').click();
     await until(async () => (await status()).connections[0].state === 'disconnected', 'disconnect');
     check('Disconnect closes SDK transport', (await fakeState()).closes >= 1);
-    await page.locator('#feishu-add-connection').click(); await fill('Second owned connection', 'cli_fedcba9876543210');
+    await publicFeishuAccount(null); await fill('Second owned connection', 'cli_fedcba9876543210');
     await page.locator('#feishu-save').click();
     const second = await until(async () => (await status()).connections.find(value => value.appId === 'cli_fedcba9876543210'), 'second save');
     check('Multiple connections preserve their own app IDs', (await status()).connections.length === 2);
-    await page.locator('#feishu-connection-list').selectOption(first.id);
+    await publicFeishuAccount(first.id);
     check('Selecting existing connection loads its saved fields with secret empty', await page.locator('#feishu-app-id').inputValue() === 'cli_0123456789abcdef' && await page.locator('#feishu-app-secret').inputValue() === '');
     await app.evaluate(() => { globalThis.__ownedFeishu.failAuth = true; });
     await page.locator('#feishu-probe').click();
@@ -325,7 +341,7 @@ async function fill(name, appId) {
     await shot('feishu-en-dark-980-actions', '.feishu-actions');
     await page.locator('#feishu-guide > summary').click();
     await shot('feishu-en-dark-980-bottom', '#feishu-guide');
-    await page.locator('#feishu-connection-list').selectOption(second.id); await page.locator('#feishu-remove').click();
+    await publicFeishuAccount(second.id); await page.locator('#feishu-remove').click();
     await until(async () => (await status()).connections.length === 1, 'remove');
     check('Removing one connection preserves another', (await status()).connections[0].id === first.id);
     check('API model and local-agent setup each have one application-page entrance',
@@ -342,11 +358,13 @@ async function fill(name, appId) {
     check('No renderer or fixture errors observed', evidence.errors.length === 0);
   } catch (error) { failure = error; evidence.failure = { message: error.message, stack: error.stack }; console.error(error.stack); }
   finally {
+    fs.writeFileSync(path.join(out,'teardown-start.json'),JSON.stringify({owned,home,evidence,error:failure?.stack},null,2));
     await closeApp().catch(error => { evidence.errors.push(error.message); failure ||= error; });
     provider.closeAllConnections(); await new Promise(resolve => provider.close(resolve));
     evidence.fixtureCalls = calls.length; evidence.sourceAfter = fingerprint().sourceSha256;
     evidence.ok = !failure && evidence.sourceAfter === sourceSha256;
-    fs.rmSync(owned, { recursive: true, force: true }); evidence.profileRemoved = !fs.existsSync(home);
+    if(evidence.ok&&evidence.teardown.length&&evidence.teardown.every(entry=>entry.graceful&&entry.profileArchive?.ok))try{fullHarness.removeOwnedUiHome(owned);}catch(error){evidence.ok=false;evidence.cleanupError=error.message;}
+    evidence.profileRemoved = !fs.existsSync(home);
     evidence.processesStopped = evidence.exits.length === evidence.identities.length;
     fs.writeFileSync(path.join(out, 'verification.json'), JSON.stringify(evidence, null, 2) + '\n');
     console.log(JSON.stringify({ ok: evidence.ok, checks: evidence.checks.length, output: out }));

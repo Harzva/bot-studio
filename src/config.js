@@ -178,6 +178,12 @@ class Config {
       };
     }
     if (profileId !== undefined && profileId !== '') throw configError('API 配置 ID 无效', 'PROFILE_NOT_FOUND');
+    return this.effectiveDefault();
+  }
+
+  // An explicit legacy connection reference must not follow a later change
+  // to activeProfileId. Credentials remain in the original configuration.
+  effectiveDefault() {
     const envKey = process.env.OPENBOT_API_KEY || process.env.XAI_API_KEY || process.env.GROK_API_KEY || '';
     const storedKey = this.data.apiKey || '';
     const apiKey = storedKey || envKey;

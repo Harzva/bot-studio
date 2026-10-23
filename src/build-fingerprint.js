@@ -22,6 +22,8 @@ function fingerprint(base = root, kind = 'desktop', { rejectSymlinks = false } =
   // Older fixture/distribution schemas without the dependency retain their digest.
   if (kind === 'desktop' && pkg.dependencies?.['@larksuiteoapi/node-sdk']) paths = [...paths,
     'integrations/client.mjs', 'integrations/channels/feishu.mjs', 'integrations/channels/delivery-store.mjs'];
+  // Optional TeamAI source CLI metadata is shipped, never its mutable node_modules.
+  if (fs.existsSync(path.join(base, 'integrations/teamai/package.json'))) paths = [...paths, ...['package.json','package-lock.json','PROVENANCE.json','TEAMAI-LICENSE.txt'].map(n => 'integrations/teamai/' + n)];
   const files = {};
   const visit = name => {
     const target = path.join(base, name);

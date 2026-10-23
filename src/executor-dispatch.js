@@ -5,6 +5,14 @@ const { validateApiResult } = require('./delegation');
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const combinedSignal = (lease, local) => local && local !== lease ? AbortSignal.any([lease, local]) : lease;
 
+function assertExecutorExecutable(identity) {
+  try {
+    const stat = fs.statSync(identity.path);
+    if (!stat.isFile() || fs.realpathSync(identity.path) !== identity.path ||
+        ['dev', 'ino', 'size', 'mtimeMs'].some(key => stat[key] !== identity[key])) throw new Error('Changed executable');
+  } catch (_) { throw fail('EXECUTOR_EXECUTABLE_CHANGED', '执行程序已变化，请重新检查'); }
+}
+
 /** All three API adapters return createToolPolicy.finish(), not the provider's
  * finish_reason or Pi's private stopReason. Only these public completion states
  * may cross the durable completion boundary. Task-specific tool and delivery
@@ -61,13 +69,7 @@ class ExecutorDispatch {
           options.transport !== prepared.transport || (options.model || '') !== (prepared.agent?.model || '')) {
         throw fail('EXECUTOR_BINDING_CHANGED', '本机执行器与本轮绑定不一致');
       }
-      let stat;
-      try { stat = fs.statSync(identity.path); }
-      catch (_) { throw fail('EXECUTOR_EXECUTABLE_CHANGED', '执行程序已变化，请重新检查'); }
-      if (!stat.isFile() || fs.realpathSync(identity.path) !== identity.path ||
-          ['dev', 'ino', 'size', 'mtimeMs'].some(key => stat[key] !== identity[key])) {
-        throw fail('EXECUTOR_EXECUTABLE_CHANGED', '执行程序已变化，请重新检查');
-      }
+      assertExecutorExecutable(identity);
       return options.beforeExecute?.();
     };
     guard();
@@ -75,4 +77,4 @@ class ExecutorDispatch {
       ...(options.sessionKey ? { sessionKey: options.sessionKey + ':executor:' + lease.binding.executorId + ':' + lease.binding.generation } : {}) };
   }
 }
-module.exports = { ExecutorDispatch, validateApiExecutorResult };
+module.exports = { ExecutorDispatch, validateApiExecutorResult, assertExecutorExecutable };

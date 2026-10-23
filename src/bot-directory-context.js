@@ -41,7 +41,7 @@
       role: id(b.id) && id(b.id) === primaryId ? 'primary' : 'bot',
       title: text(b.title, 80) || null, description: text(b.description, 120) || null, model: text(b.model, 96) || null,
       harness: text(b.harness, 48) || null,
-      executor: native ? { kind: 'native', agentId: id(agent.id), transport: agent.transport === 'acp' ? 'acp' : 'cli' } : { kind: 'api' },
+      executor: native ? { kind: 'native', agentId: id(agent.id), transport: agent.transport === 'appserver' && agent.id === 'codex' ? 'appserver' : agent.transport === 'acp' ? 'acp' : 'cli' } : { kind: 'api' },
       configuredExecutionLocation: configured, nodeHostId: targetId,
       configuredPermissions: { screen: b.toolsEnabled === true, container: b.containerEnabled === true },
       originHost: host(b.originHost), configuredHost: host(target) };

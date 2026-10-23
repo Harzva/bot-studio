@@ -28,9 +28,10 @@ function privateJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 function validate(data) {
-  exact(data, ['version', 'port', 'publications']);
+  exact(data, ['version', 'port', 'publications', 'agUiEnabled']);
   if (data.version !== 1 || !Number.isInteger(data.port) || data.port < 1024 || data.port > 65535 ||
-      !Array.isArray(data.publications) || data.publications.length > 100) throw Error('schema');
+      !Array.isArray(data.publications) || data.publications.length > 100 ||
+      data.agUiEnabled !== undefined && typeof data.agUiEnabled !== 'boolean') throw Error('schema');
   const ids = new Set(), bots = new Set(), grants = new Set();
   for (const p of data.publications) {
     exact(p, ['id', 'botId', 'name', 'grants']);
@@ -51,12 +52,12 @@ function validate(data) {
 }
 
 class BotServiceManager {
-  constructor({ home, getState, config, bindingForBot, assertOpen = () => {}, loadModule = () => import('@openbot/bot-service') }) {
+  constructor({ home, getState, config, bindingForBot, assertOpen = () => {}, beforeMutation = () => {}, loadModule = () => import('@openbot/bot-service') }) {
     if (!path.isAbsolute(home) || typeof getState !== 'function') fail('INVALID_HOST', '服务需要可信宿主。');
     if (bindingForBot !== undefined && typeof bindingForBot !== 'function') fail('INVALID_HOST', '执行器绑定检查需要可信宿主。');
     this.home = path.join(home, 'bot-service'); this.getState = getState; this.config = config;
     this.bindingForBot = bindingForBot;
-    this.assertOpen = assertOpen; this.loadModule = loadModule;
+    this.assertOpen = assertOpen; this.beforeMutation = beforeMutation; this.loadModule = loadModule;
     this.file = path.join(this.home, 'settings.json'); this.configFile = path.join(this.home, 'service.json');
     this.data = { version: 1, port: 4818, publications: [] };
     this.queue = Promise.resolve(); this.pending = 0; this.closed = false; this.error = ''; this.storageError = false;
@@ -73,7 +74,7 @@ class BotServiceManager {
   }
   serialized(fn) {
     this.pending++;
-    const next = this.queue.then(() => { this.ready(); return fn(); }).finally(() => { this.pending--; });
+    const next = this.queue.then(() => { this.ready(); this.beforeMutation(); return fn(); }).finally(() => { this.pending--; });
     this.queue = next.catch(() => {}); return next;
   }
   availability(bot) {
@@ -114,6 +115,7 @@ class BotServiceManager {
     return p;
   }
   commit(next) {
+    this.beforeMutation();
     validate(next); privateDirectory(this.home);
     try { writeJson(this.file, next); this.data = next; }
     catch (_) { fail('STATE_WRITE_FAILED', '服务配置保存失败，请检查目录后重试。'); }
@@ -142,18 +144,23 @@ class BotServiceManager {
   status() {
     const bots = this.bots(), url = this.server?.url || '';
     const jobs = this.gateway?.data.jobs || this.lastRecent;
-    return { ok: true, running: Boolean(this.server), port: this.data.port, url, error: this.error,
+    return { ok: true, running: Boolean(this.server), port: this.data.port, url, error: this.error, agUiEnabled: this.data.agUiEnabled === true,
       bots, metrics: this.service?.metrics() || this.lastMetrics || { requests: 0, failures: 0, inFlight: 0, lastAccessAt: null },
       publications: this.data.publications.map(p => ({ id: p.id, botId: p.botId,
         name: bots.find(b => b.id === p.botId)?.name || p.name, available: bots.some(b => b.id === p.botId && b.available),
         apiUrl: url ? url + '/v1/bots/' + p.id : '', mcpUrl: url ? url + '/mcp/' + p.id : '',
+        agUiUrl: url && this.data.agUiEnabled === true ? url + '/v1/bots/' + p.id + '/ag-ui/observe' : '',
         grants: p.grants.map(({ tokenHash, ...g }) => ({ ...g })),
         recent: jobs.filter(j => j.botId === p.botId).slice(-10).reverse().map(j => ({ id: j.id, status: j.status, createdAt: j.createdAt, updatedAt: j.updatedAt })) })) };
   }
   configure(input) { return this.serialized(() => {
-    exact(input, ['port']);
-    if (this.server) fail('STOP_REQUIRED', '请先停止服务，再修改监听端口。');
-    this.commit({ ...this.data, port: input.port }); return this.status();
+    exact(input, ['port', 'agUiEnabled']);
+    if (!Object.keys(input).length || Object.hasOwn(input, 'agUiEnabled') && typeof input.agUiEnabled !== 'boolean') fail('INVALID_ARGUMENT', '服务设置无效。');
+    if (this.server) fail('STOP_REQUIRED', '请先停止服务，再修改服务设置。');
+    const next = { ...this.data };
+    if (Object.hasOwn(input, 'port')) next.port = input.port;
+    if (Object.hasOwn(input, 'agUiEnabled')) { if (input.agUiEnabled) next.agUiEnabled = true; else delete next.agUiEnabled; }
+    this.commit(next); return this.status();
   }); }
   publish(input) { return this.serialized(async () => {
     exact(input, ['botId']); const bot = this.requireBot(input.botId);
@@ -166,10 +173,11 @@ class BotServiceManager {
   }); }
   credentialFile(id) { return path.join(this.home, 'credentials', id + '.token'); }
   async writeServiceConfig() {
+    this.beforeMutation();
     privateDirectory(this.home);
     writeJson(this.configFile, { version: 1,
       listen: { host: '127.0.0.1', port: this.data.port, allowedHosts: ['127.0.0.1', 'localhost'], allowedOrigins: [] },
-      stateDir: './state', publications: this.data.publications.map(p => ({ id: p.id, botId: p.botId,
+      stateDir: './state', agUi: { enabled: this.data.agUiEnabled === true }, publications: this.data.publications.map(p => ({ id: p.id, botId: p.botId,
         name: p.name, tenantId: 'desktop', backend: { type: 'openbot', url: ORIGIN } })),
       grants: this.data.publications.flatMap(p => p.grants.map(g => ({ id: g.id, publicationId: p.id,
         tokenHash: g.tokenHash, scopes: g.scopes, requestsPerMinute: g.requestsPerMinute,
@@ -221,14 +229,14 @@ class BotServiceManager {
     exact(input, ['grantId']);
     const p = this.data.publications.find(p => p.grants.some(g => g.id === input.grantId));
     if (!p) fail('GRANT_NOT_FOUND', '调用凭据不存在或已经撤销。');
-    const gateway = await this.ensureGateway();
+    const gateway = await this.ensureGateway(); this.beforeMutation();
     if (gateway.data.bindings.some(b => b.id === input.grantId && b.enabled)) gateway.revoke(input.grantId);
     const next = structuredClone(this.data);
     next.publications.find(pub => pub.id === p.id).grants = p.grants.filter(g => g.id !== input.grantId);
     this.commit(next); await this.refresh(); return this.status();
   }); }
   remove(input) { return this.serialized(async () => {
-    exact(input, ['publicationId']); const p = this.publication(input.publicationId), gateway = await this.ensureGateway();
+    exact(input, ['publicationId']); const p = this.publication(input.publicationId), gateway = await this.ensureGateway(); this.beforeMutation();
     for (const g of p.grants) if (gateway.data.bindings.some(b => b.id === g.id && b.enabled)) gateway.revoke(g.id);
     this.commit({ ...this.data, publications: this.data.publications.filter(pub => pub.id !== p.id) });
     await this.refresh(); return this.status();
@@ -238,9 +246,9 @@ class BotServiceManager {
     if (!this.data.publications.length) fail('PUBLICATION_REQUIRED', '请先选择一个 Bot 创建发布。');
     let service, server;
     try {
-      const gateway = await this.ensureGateway();
-      this.ready(); const mod = await this.loadModule(); this.ready(); await this.writeServiceConfig(); this.ready();
-      const validated = await mod.loadConfig(this.configFile); this.ready();
+      const gateway = await this.ensureGateway(); this.beforeMutation();
+      this.ready(); const mod = await this.loadModule(); this.ready(); this.beforeMutation(); await this.writeServiceConfig(); this.ready(); this.beforeMutation();
+      const validated = await mod.loadConfig(this.configFile); this.ready(); this.beforeMutation();
       service = await mod.createService(validated, { openbotRequest: async (ctx, route, method, body) => {
         this.ready(); ctx.assertAuthorized(); this.requireBot(ctx.publication.botId);
         const binding = gateway.authenticate(ctx.grant.upstream.token);
@@ -251,7 +259,7 @@ class BotServiceManager {
         if (match && !match[2] && method === 'GET') return gateway.get(binding, decodeURIComponent(match[1]), { userId: ctx.grant.upstream.userId });
         fail('INVALID_ROUTE', '无效服务操作。');
       } });
-      this.ready(); server = await mod.createBotServer({ service }); this.ready();
+      this.ready(); this.beforeMutation(); server = await mod.createBotServer({ service }); this.ready(); this.beforeMutation();
       this.server = server; this.service = service; this.error = '';
       return this.status();
     } catch (error) {

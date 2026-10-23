@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { DatabaseSync } = require('node:sqlite');
+const { openSqliteReader } = require('./unified-sqlite-reader');
 const { createWorkspaceArchive, verifyArchive } = require('./unified-workspace-recovery');
 const { atomicWrite } = require('./unified-thread-store');
 const { sha } = require('./unified-provenance');
@@ -172,12 +172,13 @@ function businessInventory(home) {
     const target=path.join(home,relative),stat=fs.lstatSync(target);
     if(stat.isSymbolicLink()||!stat.isFile()&&!stat.isDirectory())fail('UW_PROFILE_UNSAFE_SOURCE','业务资料包含不支持的链接或特殊文件：'+relative);
     if(stat.isDirectory()){for(const name of fs.readdirSync(target).sort())walk(relative+'/'+name);return;}
-    if(/-(?:wal|shm)$/.test(relative))return;
+    if(/-(?:wal|shm|journal)$/.test(relative))return;
     const fd=fs.openSync(target,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW),header=Buffer.alloc(16);let isSqlite;
     try{isSqlite=fs.readSync(fd,header,0,16,0)===16&&header.toString('binary')==='SQLite format 3\0';}finally{fs.closeSync(fd);}
     if(isSqlite){
-      const db=new DatabaseSync(target,{readOnly:true});let version;
-      try{version=db.prepare('PRAGMA user_version').get().user_version;}finally{db.close();}
+      let reader,version;
+      try{reader=openSqliteReader(target);}catch(error){error.message='SQLite preflight '+relative+': '+error.message;throw error;}
+      try{version=reader.database.prepare('PRAGMA user_version').get().user_version;}finally{reader.close();}
       if(VERSIONS[relative]&&!VERSIONS[relative].includes(version))fail('UW_PROFILE_SCHEMA_UNSUPPORTED','工作空间数据库版本不可用：'+relative);
       // Other SQLite files are opaque application artifacts, archived with
       // their observed schema, never opened by our workspace model/migrations.

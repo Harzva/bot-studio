@@ -27,7 +27,7 @@ function code(expected) { return error => error.code === expected; }
 
 test('opening and reading an unpublished class is read-only and exposes no storage path', t => {
   const dir = home(t), store = createBotClassAssetsStore({ home: dir });
-  assert.deepEqual(store.catalog('analyst'), { botId: 'analyst', revision: 0, latestVersion: 0, releases: [] });
+  assert.deepEqual(store.catalog('analyst'), { botId: 'analyst', revision: 0, latestVersion: 0, defaultVersion: 0, releases: [] });
   assert.equal(store.release({ botId: 'analyst', version: 0 }), null);
   assert.doesNotThrow(() => store.assertIntact());
   assert.deepEqual(fs.readdirSync(dir), []);
@@ -91,7 +91,7 @@ test('class catalogs are independent while all records persist in one organizati
   const reopened = createBotClassAssetsStore({ home: dir });
   assert.equal(reopened.release({ botId: 'reviewer', version: 1 }).knowledge[0].text, 'Approved general method review');
   assert.deepEqual(reopened.catalog('analyst').releases[0], { version: 1,
-    digest: reopened.release({ botId: 'analyst', version: 1 }).digest, revoked: false, skillCount: 1, knowledgeCount: 1 });
+    digest: reopened.release({ botId: 'analyst', version: 1 }).digest, revoked: false, optional: false, skillCount: 1, knowledgeCount: 1 });
 });
 
 test('reopen retains withdrawal, versions and private ordinary main/backup files', t => {

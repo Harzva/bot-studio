@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createAgentSettingsService, SETTINGS_CAPABILITIES } = require('../src/agent-settings-service');
+const { SETTINGS_CATALOG } = require('../src/agent-settings-catalog');
 const { snapshotBotSettings } = require('../src/workspace-bot-instance');
 const { defaultProfile } = require('../src/workspace-meta-profile');
 const clone = value => structuredClone(value);
@@ -301,6 +302,15 @@ test('plugin writes use official SHA256 profile revisions or explicit null, neve
 test('capability registry is finite, paginated, and distinguishes unsupported host operations from denied authority', async () => {
   const f = fixture(), lead = f.deps('lead', 'A');
   assert.equal(new Set(SETTINGS_CAPABILITIES.map(item => item.id)).size, SETTINGS_CAPABILITIES.length);
+  for (const definition of SETTINGS_CATALOG.filter(item => item.id.startsWith('magpie.'))) {
+    const matches = SETTINGS_CAPABILITIES.filter(item => item.id === definition.id);
+    assert.equal(matches.length, 1);
+    assert.deepEqual(matches[0], { id: definition.id, domain: definition.domain, operation: definition.operation,
+      sensitive: definition.sensitive, title: definition.title, access: 'primary', adapter: 'ownerAction' });
+  }
+  assert.deepEqual(SETTINGS_CAPABILITIES.find(item => item.id === 'magpie.install'), {
+    id: 'magpie.install', domain: 'connections', operation: 'write', access: 'primary', adapter: 'ownerAction', sensitive: true
+  });
   const read = await lead.settingsDescribe({ domain: 'bot' });
   assert(read.items.find(item => item.id === 'class.update').status === 'denied');
   assert(read.items.find(item => item.id === 'bot.create').status === 'unsupported');

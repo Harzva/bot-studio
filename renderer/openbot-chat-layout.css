@@ -1,12 +1,13 @@
 /* Readable conversation and long dictation drafts. */
+:root{--ob-chat-font-family:inherit;--ob-chat-font-size:14px}
 #messages{max-width:900px;padding:24px clamp(16px,2.8vw,32px) 16px;min-height:96px;gap:20px;scrollbar-gutter:stable}
-.msg{font-size:16px;line-height:1.62;overflow-wrap:anywhere}
+.msg{font-family:var(--ob-chat-font-family,inherit);font-size:var(--ob-chat-font-size,14px);line-height:1.62;overflow-wrap:anywhere}
 .msg.bot{max-width:100%}
 .msg.user{max-width:min(92%,78ch);padding:10px 14px}
 .msg .meta{font-size:12px;line-height:1.4}
 .chat-input-bar{max-width:900px;display:flex;flex-direction:column;gap:7px;padding:10px clamp(16px,2.8vw,32px) 18px}
 .composer{min-width:0;border-radius:12px;padding:8px 10px 8px 16px;gap:12px}
-.composer #chat-input{min-width:0;min-height:44px;max-height:min(180px,30vh);font-size:16px;line-height:1.7;padding:8px 0;overflow-y:hidden;scrollbar-gutter:stable}
+.composer #chat-input{min-width:0;min-height:44px;max-height:min(180px,30vh);font-family:var(--ob-chat-font-family,inherit);font-size:var(--ob-chat-font-size,14px);line-height:1.7;padding:8px 0;overflow-y:hidden;scrollbar-gutter:stable}
 .composer-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px;color:var(--text-3)}
 .composer-tools-actions{display:flex;gap:4px;flex-shrink:0}
 .composer-tools button{font:inherit;font-size:12px;color:var(--text-2);border:0;border-radius:5px;background:transparent;padding:5px 7px;cursor:pointer;white-space:nowrap}

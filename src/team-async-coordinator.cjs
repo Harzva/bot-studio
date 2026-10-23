@@ -208,7 +208,7 @@ function createTeamAsyncCoordinator(deps) {
         new Set(candidates.map(candidate => candidate.id)).size !== candidates.length) fail('TA_INVALID_MEMBERS');
     const selectedPolicy = policy(input.policy, ceilings), grantRef = copy(input.grantRef), contextRefs = copy(input.contextRefs || []);
     if (!grantRef || !Array.isArray(contextRefs)) fail('TA_GRANT_REQUIRED');
-    const requestDigest = hash({ goal, acceptanceCriteria, leaderRef, candidates, selectedPolicy, grantRef, contextRefs, actorRef: ctx.actorRef, projectId, ...(existing ? { taskId: existing.id, bindingRevision: input.expectedRevision } : {}) });
+    const requestDigest = hash({ ...(input.projectWatch ? { projectWatch: input.projectWatch } : {}), goal, acceptanceCriteria, leaderRef, candidates, selectedPolicy, grantRef, contextRefs, actorRef: ctx.actorRef, projectId, ...(existing ? { taskId: existing.id, bindingRevision: input.expectedRevision } : {}) });
     let prior;
     try { prior = get(ctx.spaceId, 'WorkTask', rootId); } catch (error) { if (error.code !== 'NOT_FOUND') throw error; }
     if (prior && (!existing || prior.asyncTeam)) {
@@ -218,7 +218,7 @@ function createTeamAsyncCoordinator(deps) {
     }
     const participantSnapshots = participants(ctx, leaderRef, candidates);
     const startedAt = now(), root = { ...(existing ? fields(existing) : {}), type: 'WorkTask', id: rootId, goal, primaryProjectId: projectId, status: 'running', ownerBotRef: leaderRef,
-      acceptanceCriteria, asyncTeam: { schema: SCHEMA, requestId, requestDigest, grantRef, grantHistory: { [hash(grantRef)]: copy(grantRef) }, leaderRef,
+      acceptanceCriteria, asyncTeam: { ...(input.projectWatch ? { projectWatch: copy(input.projectWatch) } : {}), schema: SCHEMA, requestId, requestDigest, grantRef, grantHistory: { [hash(grantRef)]: copy(grantRef) }, leaderRef,
         memberRefs: candidates, participantSnapshots, policy: selectedPolicy, contextRefs, taskRevision: 1, contextRevision: 1, generation: 1, phase: 'planning', sealed: false,
         startedAt, deadlineAt: startedAt + selectedPolicy.wallMs, memberDeadlineAt: startedAt + selectedPolicy.wallMs - selectedPolicy.summaryReserveMs,
         usage: { model: 0, tools: 0 }, driverToken, runIds: [], previousRunIds: [], batchId: null, waitSet: [], continuation: null } };
@@ -249,6 +249,7 @@ function createTeamAsyncCoordinator(deps) {
     if (attempt.usage[kind] >= perRun || state.usage[kind] >= perRoot) fail('TA_BUDGET_EXHAUSTED');
     const ordinal = attempt.usage[kind] + 1, requestId = id('ta_call', run.id, attempt.generation, kind, ordinal);
     if (attempt.reservations.includes(requestId)) fail('TA_DUPLICATE_CALL');
+    deps.reserveUsage?.({ ctx: runtime.ctx, root, run, kind: kind === 'tools' ? 'tool' : 'model', usageId: requestId });
     attempt.reservations.push(requestId); attempt.usage[kind]++; state.usage[kind]++;
     const intent = { rootRef: ref(root), runRef: ref(run), requestId, generation: attempt.generation, purpose: kind, payloadDigest: hash(payload) };
     apply(runtime.ctx, root, 'reserve:' + requestId, [put(root, root), put(run, run)], [prepare(requestId, 'team-' + kind, intent),
@@ -439,6 +440,7 @@ function createTeamAsyncCoordinator(deps) {
   }
   function enqueue(ctx, root, run) {
     if (active.has(run.id)) return;
+    permit('dispatch', ctx, root, run);
     const controller = new AbortController(), runtime = { ctx: copy(ctx), rootId: root.id, runId: run.id, controller,
       contextRevision: root.asyncTeam.contextRevision, uncertain: false };
     active.set(run.id, runtime);
@@ -765,7 +767,13 @@ function createTeamAsyncCoordinator(deps) {
     }
     return { activeRunIds: [...active.keys()], requiresReview: active.size > 0 };
   }
-  return { submit, submitExisting, inspect, advance, recover, amend, accept, acknowledgePartial, refreshAuthorization,
+  function executionProjection({ spaceId, projectId }) {
+    return db.listEntities({ spaceId, type: 'Run' }).filter(run => run.projectRef?.id === projectId && run.asyncAttempt && (active.has(run.id) || ['queued', 'running', 'needs_review', 'interrupted'].includes(run.status))).map(run => ({
+      runId: run.id, rootId: run.asyncAttempt.rootId, generation: run.asyncAttempt.generation,
+      status: run.status, active: active.has(run.id), unknown: run.status === 'running' && !active.has(run.id) || run.outcomeUnknown === true || run.asyncAttempt.error?.outcomeUnknown === true
+    }));
+  }
+  return { executionProjection, submit, submitExisting, inspect, advance, recover, amend, accept, acknowledgePartial, refreshAuthorization,
     isBusy: () => active.size > 0 || timers.size > 0,
     cancel: (ctx, rootId, requestId) => seal(ctx, rootId, requestId, 'cancel'),
     takeover: (ctx, rootId, requestId) => seal(ctx, rootId, requestId, 'takeover'), close,

@@ -19,6 +19,7 @@ const sdk = Promise.all(['@modelcontextprotocol/sdk/client/index.js', '@modelcon
   .map(name => import(pathToFileURL(serviceRequire.resolve(name)).href)));
 const options = { timeout: 15000 };
 const terminal = new Set(['done', 'failed', 'canceled', 'interrupted']);
+const aguiSdk = import('@ag-ui/client');
 const listen = (server, port = 0) => new Promise((resolve, reject) => {
   server.once('error', reject);
   server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(server.address().port); });
@@ -336,4 +337,69 @@ test('published API binding drift cancels its isolated session without using per
   assert.equal(f.manager.availability(bot),'');
   f.manager.bindingForBot=async value=>catalog.bindingForBot(value);
   assert.equal(f.manager.availability(bot),'EXECUTOR_BINDING_CHANGED','asynchronous routing checks fail closed');
+});
+
+test('Agent-started API service keeps serving after its settings turn ends', options, async t => {
+  const { createSettingsCommitContext } = require('../src/agent-settings-commit-context');
+  const context = createSettingsCommitContext();
+  const f = await fixture(t, { beforeMutation: context.assertCurrent }), pub = await f.publish();
+  const grant = await f.grant(pub), controller = new AbortController();
+  await context.run({ signal: controller.signal, assertAuthorized() {} }, () => f.manager.start());
+  controller.abort();
+  const root = '/v1/bots/' + pub;
+  const sent = await f.api(grant.token, 'POST', root + '/requests', request('after-settings-turn'));
+  assert.equal(sent.status, 200);
+  assert.equal((await f.done(grant.token, root, sent.body.request.id)).request.status, 'done');
+});
+
+async function observeOfficial(f, publication, token, handle) {
+  const { HttpAgent } = await aguiSdk, events = [];
+  const agent = new HttpAgent({ url: f.manager.status().url + '/v1/bots/' + publication + '/ag-ui/observe', headers: { Authorization: 'Bearer ' + token }, threadId: 'desktop-test', initialMessages: [] });
+  await agent.runAgent({ runId: 'observe-' + Date.now(), forwardedProps: { openbot: { operation: 'observe', requestHandle: handle } } }, { onEvent: ({ event }) => events.push(event) });
+  return events;
+}
+
+test('AG-UI owner switch defaults off, persists, requires stop and can clear its backwards-compatible setting', options, async t => {
+  const f = await fixture(t), publication = await f.publish(), grant = await f.grant(publication);
+  assert.equal(f.manager.status().agUiEnabled, false);
+  assert.equal(f.manager.status().publications[0].agUiUrl, '');
+  await f.manager.configure({ agUiEnabled: true });
+  const saved = f.newManager(); assert.equal(saved.status().agUiEnabled, true); await saved.close();
+  await f.manager.start();
+  assert.match(f.manager.status().publications[0].agUiUrl, /\/ag-ui\/observe$/);
+  await assert.rejects(f.manager.configure({ agUiEnabled: false }), { code: 'STOP_REQUIRED' });
+  await f.manager.stop(); await f.manager.configure({ agUiEnabled: false });
+  assert.equal(Object.hasOwn(JSON.parse(fs.readFileSync(f.manager.file)), 'agUiEnabled'), false);
+  await f.manager.start();
+  const response = await fetch(f.manager.status().url + '/v1/bots/' + publication + '/ag-ui/observe', { method: 'POST', headers: { Authorization: 'Bearer ' + grant.token, 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(response.status, 404); await response.arrayBuffer();
+});
+
+test('packaged service AG-UI adapter reuses actual desktop Gateway/executor receipt without private context', options, async t => {
+  const f = await fixture(t), publication = await f.publish(), grant = await f.grant(publication);
+  await f.manager.configure({ agUiEnabled: true }); await f.manager.start();
+  const accepted = await f.api(grant.token, 'POST', '/v1/bots/' + publication + '/requests', request('agui-one'));
+  const events = await observeOfficial(f, publication, grant.token, accepted.body.request.id);
+  assert.deepEqual(events.at(-1).outcome, { type: 'success' });
+  assert.match(events.filter(e => e.type === 'TEXT_MESSAGE_CONTENT').map(e => e.delta).join(''), /FIXTURE_RESULT/);
+  const duplicate = await f.api(grant.token, 'POST', '/v1/bots/' + publication + '/requests', request('agui-one'));
+  assert.equal(duplicate.body.duplicate, true); assert.equal(f.calls.length, 1);
+  const text = JSON.stringify(f.calls) + JSON.stringify(events);
+  assert.equal(/PRIVATE_DESKTOP|PRIVATE_SHARED|OTHER_BOT_PRIVATE/.test(text), false);
+  assert.equal(JSON.stringify(events).includes('ext_'), false);
+});
+
+test('AG-UI cancellation comes from original authority; restarting the manager never replays it', { timeout: 20000 }, async t => {
+  const f = await fixture(t), publication = await f.publish(), grant = await f.grant(publication);
+  await f.manager.configure({ agUiEnabled: true }); await f.manager.start();
+  const accepted = await f.api(grant.token, 'POST', '/v1/bots/' + publication + '/requests', request('cancel-agui', 'SLOW_AGUI'));
+  await until(() => f.slow.length, 'original model entered');
+  const observing = observeOfficial(f, publication, grant.token, accepted.body.request.id);
+  await delay(80);
+  const canceled = await f.api(grant.token, 'POST', '/v1/bots/' + publication + '/requests/' + accepted.body.request.id + '/cancel', {});
+  assert.equal(canceled.body.request.status, 'canceled');
+  assert.deepEqual((await observing).at(-1).outcome, { type: 'cancelled' });
+  await f.manager.stop(); await f.manager.start();
+  assert.deepEqual((await observeOfficial(f, publication, grant.token, accepted.body.request.id)).at(-1).outcome, { type: 'cancelled' });
+  assert.equal(f.calls.length, 1);
 });

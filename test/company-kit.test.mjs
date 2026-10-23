@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url),root=path.resolve(import.meta.dirname,'..');
+test('center kit is portable, byte-verified, boots the shared team/assets service and persists receipts',{timeout:30000},async t=>{
+  const work=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-center-kit-')),out=path.join(work,'kit'),unpacked=path.join(work,'unpacked');
+  let service; t.after(async()=>{await service?.close();fs.rmSync(work,{recursive:true,force:true});});
+  const built=JSON.parse(execFileSync(process.execPath,[path.join(root,'scripts/build-company-kit.mjs'),out],{encoding:'utf8'}));
+  assert.equal(crypto.createHash('sha256').update(fs.readFileSync(built.archive)).digest('hex'),built.sha256);
+  fs.mkdirSync(unpacked);execFileSync('/usr/bin/tar',['-xzf',built.archive,'-C',unpacked]);const kit=path.join(unpacked,'kit');
+  const manifest=JSON.parse(fs.readFileSync(path.join(kit,'MANIFEST.json')));assert.equal(manifest.version,require('../package.json').version);
+  for(const [file,sha]of Object.entries(manifest.files)){assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(kit,file))).digest('hex'),sha);assert.doesNotMatch(file,/node_modules|\.sqlite|auth\.json/);}
+  const {createHumanTeamServer}=require(path.join(kit,'src/human-team-server.js'));
+  const principal={issuer:'https://fixture.example.test',id:'alice',email:'alice@example.test',name:'Alice',sessionId:'isolated-fixture',emailVerified:true};
+  const options={dir:path.join(work,'data'),verify:async h=>h.get('authorization')==='Bearer owned-fixture'?principal:null};
+  service=await createHumanTeamServer(options);
+  const call=async(route,data)=>{const response=await fetch(service.url+route,{method:'POST',headers:{authorization:'Bearer owned-fixture','content-type':'application/json'},body:JSON.stringify(data)});assert.equal(response.status,200);return response.json();};
+  const teamId=(await call('/api/human-team/createTeam',{name:'Portable center',operationId:'create_kit_team'})).result.teamId;
+  const deviceId=(await call('/api/assets/registerDevice',{teamId,deviceId:'portable_device',operationId:'register_device'})).deviceId;
+  const record={schema:'openbot.company-source/1',deviceId,sourceId:'openbot-native',nativeId:'one_thread',revision:1,kind:'chat',title:'Kit smoke',visibility:'team',messages:[{id:'message_1',role:'user',text:'Receipt persists after normal restart.'}],coverage:{status:'complete'}};
+  assert.equal((await call('/api/assets/putSource',{teamId,record,operationId:'upload_kit_record'})).committed,true);
+  await service.close();service=await createHumanTeamServer(options);
+  const records=(await call('/api/assets/search',{teamId,query:'Receipt'})).records;assert.equal(records.length,1);
+  const consolePage=await fetch(service.url+'/teams/'+teamId+'/console/');assert.equal(consolePage.status,200);assert.match(await consolePage.text(),/console.js/);
+});

@@ -92,6 +92,8 @@ function toMcpResult(value) {
 
 async function createComputerToolBridge(options) {
   const o = options || {};
+  const serverName = o.serverName === undefined ? 'openbot_browser' : o.serverName;
+  if (!['openbot_browser', 'openbot_settings', 'app_observation'].includes(serverName)) throw failure('BRIDGE_BAD_OPTIONS');
   if (!path.isAbsolute(o.nodePath || '') || typeof o.call !== 'function' || !Array.isArray(o.tools) || !o.tools.length || o.tools.length > 64) throw failure('BRIDGE_BAD_OPTIONS');
   if (o.signal && o.signal.aborted) throw failure('ABORTED');
   const tools = [], byName = new Map();
@@ -134,7 +136,7 @@ async function createComputerToolBridge(options) {
       const versions = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'];
       state.connection.initialized = true;
       return send(socket, resultReply(id, { protocolVersion: versions.includes(request.params.protocolVersion) ? request.params.protocolVersion : '2025-03-26',
-        capabilities: { tools: {} }, serverInfo: { name: 'openbot_browser', version: '1.0.0' } }));
+        capabilities: { tools: {} }, serverInfo: { name: serverName, version: '1.0.0' } }));
     }
     if (request.method === 'ping') return send(socket, resultReply(id, {}));
     if (!state.connection.initialized) return send(socket, errorReply(id, -32002, 'Server not initialized'));
@@ -245,7 +247,7 @@ async function createComputerToolBridge(options) {
     if (o.signal && o.signal.aborted) { await close(); throw failure('ABORTED'); }
     const nodeEnv = Array.isArray(o.nodeEnv) ? o.nodeEnv : Object.entries(o.nodeEnv || {}).map(([name, value]) => ({ name, value }));
     if (nodeEnv.some(entry => !object(entry) || typeof entry.name !== 'string' || typeof entry.value !== 'string' || Object.values(ENV).includes(entry.name))) throw failure('BRIDGE_BAD_ENV');
-    return { mcpServers: [{ name: 'openbot_browser', command: o.nodePath, args: [proxyPath],
+    return { mcpServers: [{ name: serverName, command: o.nodePath, args: [proxyPath],
       env: [...nodeEnv.map(entry => ({ name: entry.name, value: entry.value })), { name: ENV.endpoint, value: endpoint }, { name: ENV.key, value: key }] }],
       get closed() { return closed; }, close, drain: () => queue };
   } catch (error) {

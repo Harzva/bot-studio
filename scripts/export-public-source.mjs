@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 const ROOT_FILES = new Set(['.gitattributes', '.gitignore', 'main.js', 'preload.js', 'package.json', 'package-lock.json',
   'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'README.md', 'README.zh-CN.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CHANGELOG.md',
   'desktop-runtime/PROTOCOL.md', 'build/icon.icns', 'build/icon.png', 'roles/supervisor.fleet.json', '.github/workflows/pages.yml', 'docs/app-logo-sources.md']);
-const PREFIXES = ['src/', 'node/', 'desktop-runtime/', 'renderer/', 'vendor/', 'cloud-resources/', 'deploy/', 'test/', 'scripts/', 'website/'];
+const PREFIXES = ['src/', 'node/', 'desktop-runtime/', 'renderer/', 'vendor/', 'cloud-resources/', 'deploy/', 'test/', 'scripts/', 'website/', 'services/team-identity/'];
 // Keep the optional client/channel adapters and the frozen mobile shell together
 // with their server contracts. Never select builds or private integration state.
 const INTEGRATION_FILES = new Set(['integrations/THIRD_PARTY_NOTICES.txt',
@@ -18,11 +18,12 @@ const INTEGRATION_FILES = new Set(['integrations/THIRD_PARTY_NOTICES.txt',
   'integrations/android-preview/src/com/openbot/preview/MainActivity.java', 'integrations/android-preview/verify-config.py',
   'integrations/android-preview/web/app.js', 'integrations/android-preview/web/index.html', 'integrations/android-preview/web/styles.css',
   'integrations/channels/delivery-store.mjs', 'integrations/channels/feishu.mjs', 'integrations/channels/weixin.mjs',
+  'integrations/teamai/package.json', 'integrations/teamai/package-lock.json', 'integrations/teamai/PROVENANCE.json', 'integrations/teamai/TEAMAI-LICENSE.txt',
   'integrations/client.mjs', 'integrations/mcp.mjs', 'integrations/package-lock.json', 'integrations/package.json']);
 const PRODUCT_DOCS = new Set(['quickstart', 'local-mode', 'execution-hosts', 'phone-link-status', 'agent-workspace',
   'cloud-onboarding', 'agent-runtime', 'dsh-runtime-integration', 'external-integrations', 'app-authorizations',
   'meta-profile', 'upgrading', 'self-host', 'computer-tools', 'cloud-desktop', 'chat-navigation-polish',
-  'browser-workbench', 'interface-language', 'chat-drafts', 'appearance', 'bot-settings', 'consolidation', 'workspaces-and-human-teams', 'ui-acceptance-checklist'].map(name => `docs/${name}.md`));
+  'browser-workbench', 'interface-language', 'chat-drafts', 'appearance', 'bot-settings', 'consolidation', 'workspaces-and-human-teams', 'ui-acceptance-checklist', 'company-pilot', 'human-team', 'human-team-workspaces'].map(name => `docs/${name}.md`));
 // Add only screenshots explicitly reviewed for the current product snapshot.
 const APPROVED_SCREENSHOTS = new Set(['website/public/screens/chat.png', 'website/public/screens/matrix.png']);
 const RUNTIME_PATHS = {
@@ -55,6 +56,10 @@ function selected(name) {
 function portableTest(name, text, changes) {
   let next = text;
   if (name.startsWith('test/')) {
+    // Fixed private acceptance locations are not distributable launch targets.
+    // Keep every identity/hash assertion while relocating these test-only paths.
+    next = next.replace(/(['"])\/Users\/mac\/WorkBuddy\/2026-10-18-01-38-45([^'"\n]*)\1/g,
+      (_, quote, suffix) => `require('node:path').join(require('node:os').tmpdir(), 'openbot-public-acceptance', ${JSON.stringify(suffix.replace(/^\//,''))})`);
     // Historical acceptance paths are not distribution inputs. Preserve package
     // identity checks while relocating their fixture paths to an isolated temp
     // root. Never apply these transformations to shipped application code.

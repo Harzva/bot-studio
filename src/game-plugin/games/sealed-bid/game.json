@@ -1,0 +1,46 @@
+{
+  "schema": "openbot.game/1",
+  "gameId": "sealed-bid",
+  "name": "暗标拍卖会",
+  "nameEn": "Sealed-Bid Auction",
+  "icon": "assets/game/icons/sealed-bid.svg",
+  "rulesVersion": "sealed-bid/1",
+  "rulesDoc": "docs/game-sealed-bid.md",
+  "seats": {
+    "min": 2,
+    "max": 6
+  },
+  "teams": "free-for-all",
+  "observation": {
+    "mode": "private",
+    "playerPerspective": true,
+    "hidden": [
+      "purse",
+      "favouredFamily",
+      "remainingSilver"
+    ],
+    "public": [
+      "lot",
+      "highBid",
+      "spending",
+      "lotsWon",
+      "withdrawn"
+    ]
+  },
+  "registration": {
+    "autoSeats": null
+  },
+  "engine": "engine.cjs",
+  "entry": {
+    "view": "sealed-bid-table",
+    "ui": "renderer/openbot-game-space.js#renderSealedBidTable"
+  },
+  "assets": "assets/game/lots",
+  "benchmark": {
+    "scoreKind": "points",
+    "zeroSum": false,
+    "scoring": "value+set-bonus"
+  },
+  "summary": "8 件藏品；底价公开，钱袋与门类偏好私有；同门三件额外 +6。",
+  "summaryEn": "8 lots; bases are public while purses and favoured families are private; three of one family pay +6."
+}

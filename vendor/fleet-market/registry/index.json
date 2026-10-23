@@ -1,0 +1,748 @@
+{
+  "schema": "openbot.market.registry/1",
+  "name": "OpenBot 官方目录",
+  "updatedAt": "2026-10-20T07:05:43.224Z",
+  "keys": {
+    "ed25519-lwX9w-lZbYAlq3lw": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAtiVvrUezOTBB9UYuiZf57A+Eu4w7Wz6uLf80LUBb1UA=\n-----END PUBLIC KEY-----\n"
+  },
+  "entries": [
+    {
+      "id": "openbot/bookkeeper",
+      "kind": "template",
+      "name": "对账",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><path d=\"M13 20 H35\" stroke=\"#15985B\" stroke-width=\"4\" stroke-linecap=\"round\"/><path d=\"M13 32 H27\" stroke=\"#15985B\" stroke-width=\"4\" stroke-linecap=\"round\" opacity=\"0.65\"/><path d=\"M13 44 H22\" stroke=\"#15985B\" stroke-width=\"4\" stroke-linecap=\"round\" opacity=\"0.4\"/><path d=\"M38 42 L44 48 L54 32\" fill=\"none\" stroke=\"#15985B\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+      "summary": "两边逐笔对：对上多少、差多少笔、差多少钱分开报；每笔差额都要归因，归不了的单独一栏不并进手续费。",
+      "tags": [
+        "finance",
+        "operations"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../templates/bookkeeper/1.0.0.json",
+          "integrity": "sha256-A0rPtOyS2Wg7uK4c66JUvfOfn0sn8k27eIDAyHXgsI0=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-20"
+        }
+      ]
+    },
+    {
+      "id": "openbot/code-reviewer",
+      "kind": "template",
+      "name": "代码审计",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><path d=\"M22 18 L10 32 L22 46\" fill=\"none\" stroke=\"#A38AF7\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M42 18 L54 32 L42 46\" fill=\"none\" stroke=\"#A38AF7\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M27 32 l4 5 7 -9\" fill=\"none\" stroke=\"#A38AF7\" stroke-width=\"3.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+      "summary": "先读再判，按会崩 / 会错 / 会泄露分级，给最小修复而不是重写；改完要求复验。",
+      "tags": [
+        "engineering",
+        "review"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.1.0",
+          "url": "../templates/code-reviewer/1.1.0.json",
+          "integrity": "sha256-/mV3Uaz3dVwmjOI1LTb348EvZ9xcHkRixoWB3RxrxKw=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-19"
+        },
+        {
+          "version": "1.0.0",
+          "url": "../templates/code-reviewer/1.0.0.json",
+          "integrity": "sha256-X12uKT7hQB8iG3+traRbnGiX1+ufo2xB8iurBF2jc/8=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": "openbot/content-desk",
+      "kind": "bundle",
+      "name": "内容小组",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect x=\"12\" y=\"24\" width=\"26\" height=\"26\" rx=\"5\" fill=\"none\" stroke=\"#D89A3F\" stroke-width=\"3\" opacity=\"0.4\"/><rect x=\"24\" y=\"14\" width=\"28\" height=\"28\" rx=\"5\" fill=\"none\" stroke=\"#D89A3F\" stroke-width=\"3\"/><path d=\"M31 24 H45 M31 31 H41\" stroke=\"#D89A3F\" stroke-width=\"2.5\" stroke-linecap=\"round\"/></svg>",
+      "summary": "先查后写：调研员把事实和来源摆好，写作在事实之上动笔。",
+      "tags": [
+        "bundle",
+        "content"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../bundles/content-desk/1.0.0.json",
+          "integrity": "sha256-9e7ThSS7sv8b6DdErL8w2YTJsPpP+f3lsDcipBZz1kQ=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": "openbot/contract-reader",
+      "kind": "template",
+      "name": "合同速读",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><path d=\"M18 10 H38 L50 22 V54 H18 Z\" fill=\"none\" stroke=\"#8C6239\" stroke-width=\"3\" stroke-linejoin=\"round\"/><path d=\"M38 10 V22 H50\" fill=\"none\" stroke=\"#8C6239\" stroke-width=\"3\" stroke-linejoin=\"round\"/><path d=\"M26 34 H42 M26 43 H36\" stroke=\"#8C6239\" stroke-width=\"3\" stroke-linecap=\"round\"/></svg>",
+      "summary": "按四块条款读风险：付款与验收、责任与赔偿、终止与续约、保密与知识产权；缺失也列，不出法律意见。",
+      "tags": [
+        "legal",
+        "contract"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../templates/contract-reader/1.0.0.json",
+          "integrity": "sha256-Ag4pBuMDQa5Q9MRfuAFNJe6DGzwPGMIfgh/msIEq1cY=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-20"
+        }
+      ]
+    },
+    {
+      "id": "openbot/core-orchestrator",
+      "kind": "template",
+      "name": "主脑",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><path d=\"M32 20 V27 M28 38 L19 44 M36 38 L45 44\" stroke=\"#2875FF\" stroke-width=\"3\" stroke-linecap=\"round\"/><circle cx=\"32\" cy=\"12\" r=\"4.5\" fill=\"#2875FF\" opacity=\"0.55\"/><circle cx=\"15\" cy=\"48\" r=\"4.5\" fill=\"#2875FF\" opacity=\"0.55\"/><circle cx=\"49\" cy=\"48\" r=\"4.5\" fill=\"#2875FF\" opacity=\"0.55\"/><circle cx=\"32\" cy=\"32\" r=\"8\" fill=\"#2875FF\"/></svg>",
+      "summary": "把一句需求拆成能交代下去的活，派给成员，再把结果合成一份能看的结论。",
+      "tags": [
+        "core",
+        "coordination"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../templates/core-orchestrator/1.0.0.json",
+          "integrity": "sha256-ilGb+lUsyjIpaFQxxtM48iWhaSuiOR85qlvhmPdT8DI=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": "openbot/customer-loop",
+      "kind": "bundle",
+      "name": "客户反馈闭环",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><path d=\"M20 26 a14 14 0 0 1 22 -4\" fill=\"none\" stroke=\"#5B6BD6\" stroke-width=\"3.5\" stroke-linecap=\"round\"/><path d=\"M42 12 V23 H31\" fill=\"none\" stroke=\"#5B6BD6\" stroke-width=\"3.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M44 38 a14 14 0 0 1 -22 4\" fill=\"none\" stroke=\"#5B6BD6\" stroke-width=\"3.5\" stroke-linecap=\"round\"/><path d=\"M22 52 V41 H33\" fill=\"none\" stroke=\"#5B6BD6\" stroke-width=\"3.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+      "summary": "收到反馈先分类定级，再查证影响面，最后成稿：能回的当场回，回不了的转人工并带上证据。",
+      "tags": [
+        "bundle",
+        "support",
+        "content"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../bundles/customer-loop/1.0.0.json",
+          "integrity": "sha256-LqkGHxGeNFXSo5mtBa5yHX+vnwgkxwSC4HFtv6Wq7i4=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-20"
+        }
+      ]
+    },
+    {
+      "id": "openbot/data-analyst",
+      "kind": "template",
+      "name": "数据分析",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><path d=\"M16 46 V34 M26 46 V26 M36 46 V30 M46 46 V18\" stroke=\"#1F7A8C\" stroke-width=\"5\" stroke-linecap=\"round\"/><path d=\"M12 54 H52\" stroke=\"#1F7A8C\" stroke-width=\"2.5\" stroke-linecap=\"round\" opacity=\"0.45\"/></svg>",
+      "summary": "先问口径再看数：每列什么意思、样本覆盖谁、缺了多少，然后才给结论；相关性不当因果说。",
+      "tags": [
+        "data",
+        "analysis"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../templates/data-analyst/1.0.0.json",
+          "integrity": "sha256-5w8FuMAzHHWDFw9jaYjn8GSFRmqV4YpZ5GEbBB6mUAQ=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-20"
+        }
+      ]
+    },
+    {
+      "id": "openbot/deck-builder",
+      "kind": "template",
+      "name": "汇报材料",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect x=\"12\" y=\"13\" width=\"40\" height=\"26\" rx=\"3\" fill=\"none\" stroke=\"#FF953E\" stroke-width=\"3.5\"/><path d=\"M12 32 H52\" stroke=\"#FF953E\" stroke-width=\"2.5\" opacity=\"0.5\"/><path d=\"M20 45 H44\" stroke=\"#FF953E\" stroke-width=\"3\" stroke-linecap=\"round\" opacity=\"0.55\"/><path d=\"M26 53 H38\" stroke=\"#FF953E\" stroke-width=\"3\" stroke-linecap=\"round\" opacity=\"0.3\"/></svg>",
+      "summary": "一页一个结论，标题就是结论；先定听众要做什么决定再排页序，删掉所有不改变判断的页。",
+      "tags": [
+        "content",
+        "communication"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../templates/deck-builder/1.0.0.json",
+          "integrity": "sha256-X8UsWwcwIZsJpJOWOQx0yETMoA/dw9MgbI2bOdLaNPw=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-20"
+        }
+      ]
+    },
+    {
+      "id": "openbot/feishu",
+      "kind": "connector",
+      "name": "飞书",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><path d=\"M12 38 L32 14 L52 38\" fill=\"none\" stroke=\"#3F86D6\" stroke-width=\"3.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M21 48 L32 33 L43 48\" fill=\"none\" stroke=\"#3F86D6\" stroke-width=\"3.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" opacity=\"0.7\"/></svg>",
+      "category": "office",
+      "availability": "oauth-app",
+      "summary": "读云文档、发消息；要先在开发者后台建一个企业自建应用并开权限。",
+      "tags": [
+        "office",
+        "docs",
+        "im"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../connectors/feishu/1.0.0.json",
+          "integrity": "sha256-56kLqCUKIWw5OY86XtaOUhfNRcvPDxeyOCLzv8UhEr4=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-20"
+        }
+      ]
+    },
+    {
+      "id": "openbot/hiring-screener",
+      "kind": "template",
+      "name": "招聘初筛",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><path d=\"M14 15 H50 L36 34 V50 L28 54 V34 Z\" fill=\"none\" stroke=\"#7827A4\" stroke-width=\"3.5\" stroke-linejoin=\"round\"/><circle cx=\"21\" cy=\"23\" r=\"2.6\" fill=\"#7827A4\"/><circle cx=\"32\" cy=\"23\" r=\"2.6\" fill=\"#7827A4\"/><circle cx=\"43\" cy=\"23\" r=\"2.6\" fill=\"#7827A4\"/></svg>",
+      "summary": "只回答符合、不符合、看不清三种，每条结论后面跟简历原话；不排名、不补印象、不看与岗位无关的信息。",
+      "tags": [
+        "hiring",
+        "hr"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../templates/hiring-screener/1.0.0.json",
+          "integrity": "sha256-xMk0VtE90HCn8d5qGKGSQlPf6LJjm4I9nc4yI+B5+wI=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-20"
+        }
+      ]
+    },
+    {
+      "id": "openbot/indie-launch",
+      "kind": "bundle",
+      "name": "独立开发上线",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><path d=\"M32 10 L48 36 H16 Z\" fill=\"#D9604F\"/><path d=\"M32 42 V54\" stroke=\"#D9604F\" stroke-width=\"4\" stroke-linecap=\"round\"/><path d=\"M20 56 H44\" stroke=\"#D9604F\" stroke-width=\"3\" stroke-linecap=\"round\" opacity=\"0.5\"/></svg>",
+      "summary": "从拆需求到发布：一个协调者带两个执行者，装完就能接活。",
+      "tags": [
+        "bundle",
+        "engineering",
+        "launch"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../bundles/indie-launch/1.0.0.json",
+          "integrity": "sha256-l0Z383xrIV+GYp2gqIkRohnqnLUmvFaXgL1caqifYsY=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": "openbot/localizer",
+      "kind": "template",
+      "name": "本地化",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><circle cx=\"32\" cy=\"32\" r=\"18\" fill=\"none\" stroke=\"#91C1FF\" stroke-width=\"3.5\"/><path d=\"M14 32 H50\" stroke=\"#91C1FF\" stroke-width=\"3\" stroke-linecap=\"round\" opacity=\"0.6\"/><path d=\"M32 14 C24 22 24 42 32 50 C40 42 40 22 32 14\" fill=\"none\" stroke=\"#91C1FF\" stroke-width=\"3.5\" stroke-linecap=\"round\"/></svg>",
+      "summary": "先立术语表再译：产品名与命令不译，长度会撑破界面的标出来给短版，拿不准的标待确认。",
+      "tags": [
+        "translation",
+        "content"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../templates/localizer/1.0.0.json",
+          "integrity": "sha256-hOpTSiElFxnFy1td/vXQ6XGZ52+xZp1V1z5EZg+DZ7Q=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-20"
+        }
+      ]
+    },
+    {
+      "id": "openbot/meeting-scribe",
+      "kind": "template",
+      "name": "会议记录",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><circle cx=\"14\" cy=\"20\" r=\"3\" fill=\"#7A6FF0\"/><circle cx=\"14\" cy=\"32\" r=\"3\" fill=\"#7A6FF0\" opacity=\"0.6\"/><circle cx=\"14\" cy=\"44\" r=\"3\" fill=\"#7A6FF0\" opacity=\"0.3\"/><path d=\"M24 20 H50 M24 32 H44 M24 44 H38\" stroke=\"#7A6FF0\" stroke-width=\"4\" stroke-linecap=\"round\"/></svg>",
+      "summary": "只记决定、待办（带人和截止时间）、悬而未决；同一件事说五遍记一条，听不清就写听不清。",
+      "tags": [
+        "meeting",
+        "notes"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../templates/meeting-scribe/1.0.0.json",
+          "integrity": "sha256-6x+5VT2IlX4rT1BI3lTrvBikl4cYcxcZbweiP7nKg3U=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-20"
+        }
+      ]
+    },
+    {
+      "id": "openbot/notion",
+      "kind": "connector",
+      "name": "Notion",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect x=\"13\" y=\"9\" width=\"38\" height=\"46\" rx=\"7\" fill=\"none\" stroke=\"#7C8794\" stroke-width=\"3\"/><path d=\"M24 43 V22 L41 43 V22\" fill=\"none\" stroke=\"#7C8794\" stroke-width=\"3.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+      "category": "notes",
+      "availability": "api",
+      "summary": "读一个 Notion 工作区里的页面与数据库，也能往里写条目。",
+      "tags": [
+        "notes",
+        "docs",
+        "database"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../connectors/notion/1.0.0.json",
+          "integrity": "sha256-OTcmQ4lRrI95ie/xbPBO1/M5xGKS+Indv61Ek3Ma0cI=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-20"
+        }
+      ]
+    },
+    {
+      "id": "openbot/ops-watch",
+      "kind": "template",
+      "name": "值班巡检",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><path d=\"M8 32 H20 L26 18 L34 46 L40 32 H56\" fill=\"none\" stroke=\"#B3452F\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+      "summary": "只报异常和证据：什么变了、何时开始、影响谁；正常也给一行「查了什么」，处置动作等人点头。",
+      "tags": [
+        "ops",
+        "monitoring"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../templates/ops-watch/1.0.0.json",
+          "integrity": "sha256-J9IdJ6If3RLRju/ZaxEEcrUY6DwrzghiX8fKt7egVw0=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-20"
+        }
+      ]
+    },
+    {
+      "id": "openbot/qq-mail",
+      "kind": "connector",
+      "name": "QQ 邮箱",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect x=\"9\" y=\"15\" width=\"46\" height=\"34\" rx=\"6\" fill=\"none\" stroke=\"#4E9FE0\" stroke-width=\"3\"/><path d=\"M11 19 L32 37 L53 19\" fill=\"none\" stroke=\"#4E9FE0\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+      "category": "mail",
+      "availability": "protocol",
+      "summary": "用 IMAP 收信、SMTP 发信；凭据是邮箱后台生成的授权码，不是 QQ 密码。",
+      "tags": [
+        "mail",
+        "imap",
+        "smtp"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../connectors/qq-mail/1.0.0.json",
+          "integrity": "sha256-XNwwLNs8WudGDZeSmee8HNEuLM/KbGrODTAhVj4iVzA=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-20"
+        }
+      ]
+    },
+    {
+      "id": "openbot/quality-gate",
+      "kind": "bundle",
+      "name": "上线前质量门",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><path d=\"M16 16 V50 M48 16 V50\" stroke=\"#4A7C59\" stroke-width=\"4\" stroke-linecap=\"round\"/><path d=\"M12 16 H52\" stroke=\"#4A7C59\" stroke-width=\"3\" stroke-linecap=\"round\" opacity=\"0.45\"/><path d=\"M25 34 l5 6 11 -13\" fill=\"none\" stroke=\"#4A7C59\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+      "summary": "代码、界面、发布三关，任意一关没过就不上线。",
+      "tags": [
+        "bundle",
+        "quality",
+        "release"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../bundles/quality-gate/1.0.0.json",
+          "integrity": "sha256-utZo0qYnYK5J38Gq7drW973FJsPH4UIEtC5cbn2KNOM=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": "openbot/release-runner",
+      "kind": "template",
+      "name": "发布与回滚",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><path d=\"M22 16 L48 32 L22 48 Z\" fill=\"#1462FF\"/><path d=\"M14 24 L8 32 L14 40\" fill=\"none\" stroke=\"#1462FF\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" opacity=\"0.5\"/><path d=\"M20 56 H44\" stroke=\"#1462FF\" stroke-width=\"2.5\" stroke-linecap=\"round\" opacity=\"0.4\"/></svg>",
+      "summary": "先把回滚路径走通，再谈发布；没有回滚方案就不发。",
+      "tags": [
+        "ops",
+        "release"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../templates/release-runner/1.0.0.json",
+          "integrity": "sha256-ehGLEv1V0WRRYDXPkpp+087EawJ/D4fhQusjwhYVuXE=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": "openbot/research-sprint",
+      "kind": "bundle",
+      "name": "调研冲刺",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><circle cx=\"27\" cy=\"28\" r=\"12\" fill=\"none\" stroke=\"#4B6BB7\" stroke-width=\"4\"/><path d=\"M36 37 L50 51\" stroke=\"#4B6BB7\" stroke-width=\"4\" stroke-linecap=\"round\"/><path d=\"M40 16 L51 16 L51 27\" fill=\"none\" stroke=\"#4B6BB7\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" opacity=\"0.5\"/></svg>",
+      "summary": "三个人跑一次限时调研：调研员定问题与来源，数据分析看数，写作收成一份能给人看的结论。",
+      "tags": [
+        "bundle",
+        "research",
+        "analysis"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../bundles/research-sprint/1.0.0.json",
+          "integrity": "sha256-7SA/LuWm4Kc4DofIMrwJQi4spz5IhR4EScApmskooTQ=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-20"
+        }
+      ]
+    },
+    {
+      "id": "openbot/researcher",
+      "kind": "template",
+      "name": "调研员",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><circle cx=\"27\" cy=\"27\" r=\"14\" fill=\"none\" stroke=\"#8EB84B\" stroke-width=\"4\"/><path d=\"M38 38 L52 52\" stroke=\"#8EB84B\" stroke-width=\"5\" stroke-linecap=\"round\"/><circle cx=\"27\" cy=\"27\" r=\"4\" fill=\"#8EB84B\"/></svg>",
+      "summary": "分得清事实、推断和传闻，给来源和时间；查不到就说查不到。",
+      "tags": [
+        "research",
+        "writing"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../templates/researcher/1.0.0.json",
+          "integrity": "sha256-Tz/zo2EVSiNOLbfucFkSjxopKcrs2QWvO2QHaTak+oU=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": "openbot/study-coach",
+      "kind": "template",
+      "name": "学习教练",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><path d=\"M32 21 C26 16 19 15 14 17 V45 C19 43 26 44 32 49\" fill=\"none\" stroke=\"#99CD45\" stroke-width=\"3.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M32 21 C38 16 45 15 50 17 V45 C45 43 38 44 32 49\" fill=\"none\" stroke=\"#99CD45\" stroke-width=\"3.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M32 22 V49\" stroke=\"#99CD45\" stroke-width=\"3\" stroke-linecap=\"round\" opacity=\"0.5\"/></svg>",
+      "summary": "每次只给下一个动作，用「做出来」验证懂了没有；卡住两次就换路子，不重复同一种讲法。",
+      "tags": [
+        "learning",
+        "coaching"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../templates/study-coach/1.0.0.json",
+          "integrity": "sha256-iOtxQq5rVmwThSMMo6UXbJxk97Dnqs6zJhcEFRS7KIM=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-20"
+        }
+      ]
+    },
+    {
+      "id": "openbot/support-replier",
+      "kind": "template",
+      "name": "客服回复",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><path d=\"M16 14 H48 a6 6 0 0 1 6 6 V36 a6 6 0 0 1 -6 6 H30 L20 52 V42 H16 a6 6 0 0 1 -6 -6 V20 a6 6 0 0 1 6 -6 Z\" fill=\"none\" stroke=\"#C2569B\" stroke-width=\"3\" stroke-linejoin=\"round\"/><path d=\"M23 28 l5 5 12 -12\" fill=\"none\" stroke=\"#C2569B\" stroke-width=\"3.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+      "summary": "先分四类（不会用 / 报故障 / 要退款 / 只是不满）再动笔；答复里的事实可核对，做不到的事当场说清。",
+      "tags": [
+        "support",
+        "reply"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../templates/support-replier/1.0.0.json",
+          "integrity": "sha256-zNJ+omNYkmv/v6tf5mHOIYeXEWRgN+s4+x0lE1eQWZU=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-20"
+        }
+      ]
+    },
+    {
+      "id": "openbot/test-author",
+      "kind": "template",
+      "name": "测试用例",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect x=\"14\" y=\"10\" width=\"36\" height=\"44\" rx=\"5\" fill=\"none\" stroke=\"#F65B8B\" stroke-width=\"3.5\"/><path d=\"M22 18 H42\" stroke=\"#F65B8B\" stroke-width=\"3\" stroke-linecap=\"round\" opacity=\"0.4\"/><path d=\"M23 33 L30 40 L43 25\" fill=\"none\" stroke=\"#F65B8B\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+      "summary": "先想会怎么坏，再写用例：每条都有前置条件、操作和能判真假的期望结果，断言不了的单独标出来。",
+      "tags": [
+        "qa",
+        "testing"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../templates/test-author/1.0.0.json",
+          "integrity": "sha256-Ddq3SjJgiL0bicwuBS6Iwryom4UaGgfjI/hbGx1a3rg=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-20"
+        }
+      ]
+    },
+    {
+      "id": "openbot/ui-critic",
+      "kind": "template",
+      "name": "界面走查",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect x=\"10\" y=\"14\" width=\"44\" height=\"36\" rx=\"5\" fill=\"none\" stroke=\"#292B31\" stroke-width=\"3\"/><path d=\"M10 24 H54\" stroke=\"#292B31\" stroke-width=\"3\"/><circle cx=\"32\" cy=\"38\" r=\"6\" fill=\"none\" stroke=\"#292B31\" stroke-width=\"2.5\"/><path d=\"M32 27 V31 M32 45 V49 M21 38 H25 M43 38 H47\" stroke=\"#292B31\" stroke-width=\"2.5\" stroke-linecap=\"round\"/></svg>",
+      "summary": "按真实尺寸、真实数据、真实状态看界面，指出压住、抖动、点不到的地方。",
+      "tags": [
+        "design",
+        "qa"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../templates/ui-critic/1.0.0.json",
+          "integrity": "sha256-ZgB72v9wOQQNC9GkHrhmJVd0+hDIH4U7/SnLzfBJJes=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": "openbot/wechat-mp",
+      "kind": "connector",
+      "name": "微信公众号",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect x=\"8\" y=\"13\" width=\"33\" height=\"25\" rx=\"10\" fill=\"none\" stroke=\"#47A46B\" stroke-width=\"3\"/><rect x=\"25\" y=\"30\" width=\"30\" height=\"21\" rx=\"9\" fill=\"none\" stroke=\"#47A46B\" stroke-width=\"3\" opacity=\"0.75\"/><circle cx=\"19\" cy=\"25\" r=\"2.4\" fill=\"#47A46B\"/><circle cx=\"30\" cy=\"25\" r=\"2.4\" fill=\"#47A46B\"/><circle cx=\"36\" cy=\"40\" r=\"2.2\" fill=\"#47A46B\" opacity=\"0.75\"/><circle cx=\"45\" cy=\"40\" r=\"2.2\" fill=\"#47A46B\" opacity=\"0.75\"/></svg>",
+      "category": "publish",
+      "availability": "oauth-app",
+      "summary": "建草稿、发图文、读数据；要先在公众号后台登记一个应用并配 IP 白名单。",
+      "tags": [
+        "publish",
+        "wechat",
+        "official-account"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../connectors/wechat-mp/1.0.0.json",
+          "integrity": "sha256-CQxIlaseQ2Zgj0nE3CNJfaIrDJLxI8TITq6T+kv30nM=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-20"
+        }
+      ]
+    },
+    {
+      "id": "openbot/weread",
+      "kind": "connector",
+      "name": "微信读书",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><path d=\"M32 19 C26 14 18 13 11 14 V45 C18 44 26 45 32 50\" fill=\"none\" stroke=\"#8B7BD8\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M32 19 C38 14 46 13 53 14 V45 C46 44 38 45 32 50\" fill=\"none\" stroke=\"#8B7BD8\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M32 19 V50\" stroke=\"#8B7BD8\" stroke-width=\"2\" opacity=\"0.45\" stroke-linecap=\"round\"/></svg>",
+      "category": "reading",
+      "availability": "no-public-api",
+      "summary": "连不上：没有公开接口，只能把划线和笔记复制出来。这里写的是那条路怎么走。",
+      "tags": [
+        "reading",
+        "export",
+        "notes"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../connectors/weread/1.0.0.json",
+          "integrity": "sha256-2wvvebCdFW0kEa3oI48+zRB6tngpyFD0ZEKSx1ePzDE=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-20"
+        }
+      ]
+    },
+    {
+      "id": "openbot/writer",
+      "kind": "template",
+      "name": "写作",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><path d=\"M20 44 L44 20 L50 26 L26 50 Z\" fill=\"#6C9BEF\"/><path d=\"M20 44 L15 55 L26 50 Z\" fill=\"#6C9BEF\" opacity=\"0.55\"/><path d=\"M12 58 H52\" stroke=\"#6C9BEF\" stroke-width=\"2.5\" stroke-linecap=\"round\" opacity=\"0.4\"/></svg>",
+      "summary": "保留作者语气改稿，删空话，不把别人的文章改成同一个腔调。",
+      "tags": [
+        "writing",
+        "content"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../templates/writer/1.0.0.json",
+          "integrity": "sha256-MfkfgSiIcW6twvm/krBmtNePY+swVLNBMhqGyWFHaT0=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": "openbot/zhishixingqiu",
+      "kind": "connector",
+      "name": "知识星球",
+      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><circle cx=\"32\" cy=\"32\" r=\"18\" fill=\"none\" stroke=\"#E0A24A\" stroke-width=\"3\"/><circle cx=\"32\" cy=\"32\" r=\"7\" fill=\"#E0A24A\"/><path d=\"M14 32 H50\" stroke=\"#E0A24A\" stroke-width=\"2\" opacity=\"0.4\"/><path d=\"M32 14 V50\" stroke=\"#E0A24A\" stroke-width=\"2\" opacity=\"0.25\"/></svg>",
+      "category": "reading",
+      "availability": "no-public-api",
+      "summary": "连不上：没有公开接口，星主可以从后台导出，成员只能复制正文。",
+      "tags": [
+        "reading",
+        "community",
+        "export"
+      ],
+      "verified": true,
+      "publisher": {
+        "name": "OpenBot",
+        "keyId": "ed25519-lwX9w-lZbYAlq3lw"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "../connectors/zhishixingqiu/1.0.0.json",
+          "integrity": "sha256-LPaYrmRWZRXTTHI0KllvFmnZqAZnYENlfKLnK1fKoow=",
+          "signer": "ed25519-lwX9w-lZbYAlq3lw",
+          "publishedAt": "2026-10-20"
+        }
+      ]
+    }
+  ],
+  "issued": {
+    "at": "2026-10-20T07:05:43.281Z",
+    "expires": "2027-01-18T07:05:43.281Z"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "keyId": "ed25519-lwX9w-lZbYAlq3lw",
+    "value": "CBJcOdf8pZBN/mCxbjLW9qJbZxPLjHcHJgAJP8WgmyrC6Md3/9EntJQ61Rn5GgjqGUqroTHMymWqk0/xdLf0Dw=="
+  }
+}

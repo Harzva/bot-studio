@@ -73,8 +73,10 @@ function openDb(home, name, shape, maxVersion, snapshotRoot, retries = 2) {
     // these owned copies; the source directory is never opened by SQLite.
     db = new DatabaseSync(copy, { readOnly: true, enableExtensions: false });
     db.exec('PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=100; BEGIN');
-    const migration = db.prepare('SELECT MAX(version) AS version, MIN(success) AS success FROM _sqlx_migrations').get();
-    if (!migration || !migration.version || migration.version > maxVersion || migration.success !== 1) fail('CODEX_HISTORY_UNSUPPORTED_SCHEMA');
+    if (maxVersion !== null) {
+      const migration = db.prepare('SELECT MAX(version) AS version, MIN(success) AS success FROM _sqlx_migrations').get();
+      if (!migration || !migration.version || migration.version > maxVersion || migration.success !== 1) fail('CODEX_HISTORY_UNSUPPORTED_SCHEMA');
+    }
     for (const [table, fields] of Object.entries(shape)) {
       const columns = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name));
       if (fields.some(field => !columns.has(field))) fail('CODEX_HISTORY_UNSUPPORTED_SCHEMA');
@@ -337,4 +339,4 @@ function createCodexHistoryAdapter({ homes = [], snapshotRoot } = {}) {
   }
   return Object.freeze({ discoverSources, listProjects, listThreads, readThread });
 }
-module.exports = { createCodexHistoryAdapter };
+module.exports = { createCodexHistoryAdapter, readOnlyFiles: Object.freeze({ ownedFile, safeRead, stamp, openDb }) };

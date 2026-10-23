@@ -1,0 +1,92 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { UnifiedWorkspaceService } = require('../src/unified-workspace-service');
+const { openOrgWorkspaceService } = require('../src/org-workspace-service');
+const { openTeamModeService } = require('../src/team-mode-service');
+const { TeamAsyncService } = require('../src/team-async-service');
+const { createBotRuntimeGate, keyForWorkspaceBot } = require('../src/bot-runtime-gate');
+async function fixture(t, { guard = () => true, reserve = () => ({ reserved: true }), respond } = {}) {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'watch-fence-'))), calls = [], reservations = [];
+  const bots = ['lead', 'dev'].map(id => ({ id, name: id, model: 'fixture', providerId: 'fixture', messages: [], files: [], skills: [] }));
+  const org = await openOrgWorkspaceService({ home: path.join(home, 'org'), getBots: () => bots, getPrimaryBotId: () => 'lead', runText: async () => { throw Error('UNRESTRICTED'); } });
+  const space = org.createSpace({ name: 'fixture', leaderBotId: 'lead', memberBotIds: ['lead', 'dev'] }).spaces.at(-1);
+  // Explicitly authorize this space instance, independently of the BOT class.
+  const leadInstance = org.instance({ spaceId: space.id, botId: 'lead' });
+  org.saveInstance({ spaceId: space.id, botId: 'lead', expectedRevision: leadInstance.revision, patch: { toolsEnabled: true } });
+  const team = await openTeamModeService({ home: path.join(home, 'team'), getOrgService: async () => org });
+  for (const bot of bots) await team.saveEmployee({ botId: bot.id, mode: 'ai', name: bot.name, expectedRevision: (await team.state()).revision });
+  const workspaceConfig = { dir: path.join(home, 'workspace'), startupSpaceIds: [space.id], getSnapshot: () => ({ bots, ...org.state(), legacyTasks: [] }), getBot: input => org.unifiedContext(input), getLegacyMessages: () => [], describeExecution: () => ({}), execute: async () => { throw Error('UNRESTRICTED'); }, fileOptions: { watch: false } };
+  const workspace = new UnifiedWorkspaceService(workspaceConfig);
+  await workspace.files.ready(); workspace.state({ spaceId: space.id, scopeRevision: 0 });
+  let n = 0;
+  const command = (action, input) => workspace.command({ action, spaceId: space.id, scopeRevision: 0, operationId: 'seed-' + ++n, ...input });
+  const project = command('createProject', { name: 'Project' }).entity;
+  for (const bot of bots) command('relate', { subjectRef: workspace.botReference(space.id, bot.id), predicate: bot.id === 'lead' ? 'bot_owns_project' : 'bot_participates_project', objectRef: { type: 'Project', id: project.id } });
+  const task = command('createTask', { primaryProjectId: project.id, goal: 'Analyze', acceptanceCriteria: 'Human review', ownerBotRef: workspace.botReference(space.id, 'lead') }).entity;
+  const gate = createBotRuntimeGate();
+  const service = new TeamAsyncService({ workspace, team, artifactRoot: path.join(home, 'artifacts'), runtimeGate: gate,
+    getApi: () => ({ apiKey: 'fake-only', model: 'fake-only' }), watchGuard: guard, watchReserve: input => { reservations.push(input); return reserve(input); },
+    chatOnce: async input => { calls.push(input); return respond ? respond(input) : { text: input.messages[0].content.includes('Return only JSON') ? JSON.stringify({ assignments: [{ memberId: workspace.botReference(space.id, 'dev').id, goal: 'Analyze' }] }) : 'Draft result' }; } });
+  const binding = { watchId: 'watch_fixture', generation: 1, requestId: 'action_fixture', actionKey: 'action_fixture', taskId: task.id };
+  const input = { action: 'submitExisting', spaceId: space.id, projectId: project.id, taskId: task.id, expectedRevision: task.revision, requestId: binding.requestId, leaderBotId: 'lead', memberBotIds: ['dev'] };
+  binding.submission = { spaceId: input.spaceId, projectId: input.projectId, taskId: input.taskId, expectedRevision: input.expectedRevision, leaderBotId: input.leaderBotId, memberBotIds: input.memberBotIds, contextRefs: [] };
+  t.after(async () => { await service.close(); await workspace.close(); await team.close(); await org.close(); fs.rmSync(home, { recursive: true, force: true }); });
+  return { workspaceConfig, home, org, bots, team, workspace, service, gate, space, project, task, binding, input, calls, reservations, submit: () => service.withProjectWatchSubmission(binding, () => service.command(input)) };
+}
+
+const { createProjectCollaborationHost } = require('../src/project-collaboration-host');
+const { createProjectSupervisorHost } = require('../src/project-supervisor-host');
+const { ProjectWatchService } = require('../src/project-watch-service');
+test('watch root records a real member artifact tool, follow-up model usage, and original human acceptance references', async t => {
+  let core, host, f;
+  const draftText = 'Approved fixture analysis\nEvidence: synthetic project facts.\n';
+  f = await fixture(t, { guard: input => { host.assertExecution(input); return core.assertExecution(input); }, reserve: input => core.reserveUsage(input), respond: input => {
+    const system = input.messages[0].content;
+    if (system.includes('Return only JSON')) return { text: JSON.stringify({ assignments: [{ memberId: f.workspace.botReference(f.space.id, 'dev').id, goal: 'Write the approved draft artifact' }] }) };
+    if (system.includes('Summarize')) return { text: 'Final draft evidence: ' + JSON.parse(input.messages[1].content).results[0].content };
+    const toolResult = input.messages.find(message => message.role === 'tool');
+    if (toolResult) return { text: 'Confirmed draft receipt: ' + toolResult.content };
+    const tool_calls = [{ id: 'create-approved-draft', type: 'function', function: { name: 'create_artifact', arguments: JSON.stringify({ name: 'approved-analysis.txt', content: draftText }) } }];
+    return { text: '', tool_calls, message: { role: 'assistant', content: '', tool_calls } };
+  } });
+  f.bots[0].supervisionEnabled = true; f.bots[0].toolsEnabled = true;
+  const facade = createProjectCollaborationHost({ getWorkspace: async () => f.workspace, getTeamAsync: async () => f.service, assertOpen() {} });
+  await facade.enable(true); t.after(() => facade.close());
+  let clock = Date.now();
+  host = createProjectSupervisorHost({ getWorkspace: async () => f.workspace, getProjectCollaboration: () => facade, getTeamAsync: () => f.service, getState: () => ({ bots: f.bots }), getWatch: input => f.workspace.repository.getEntity({ spaceId: input.spaceId, ref: { type: 'ProjectWatch', id: input.watchId } }), getApi: () => ({ apiKey: 'fake', model: 'fake' }), now: () => clock });
+  core = new ProjectWatchService({ repository: f.workspace.repository, host, spaceIds: () => [f.space.id], now: () => clock });
+  t.after(() => core.close());
+  const selection = { spaceId: f.space.id, projectId: f.project.id };
+  const prepared = await host.prepareCreate({ ...selection, supervisorBotId: 'lead', mode: 'advance', objective: 'Produce an approved analysis draft', taskIds: [f.task.id], memberBotIds: ['dev'], intervalMs: 1, expiresAt: clock + 600000, restartAllowed: true, rootBudget: { modelRequests: 4, toolCalls: 1 } });
+  const watch = await core.create(prepared); await core.tick(); await f.service.core.waitIdle();
+  const root = f.workspace.read(f.space.id, 'WorkTask', f.task.id);
+  assert.equal(root.asyncTeam.phase, 'awaiting_review'); assert.equal(f.calls.length, 4);
+  const usage = core.state(selection).watch.budget;
+  assert.equal(usage.modelRequests, 4); assert.equal(usage.toolCalls, 1);
+  assert.deepEqual(f.reservations.map(r => r.kind), ['model', 'model', 'tool', 'model', 'model']);
+  const member = root.asyncTeam.runIds.map(id => f.workspace.read(f.space.id, 'Run', id)).find(run => run.asyncAttempt.kind === 'member');
+  assert.equal(member.asyncAttempt.usage.model, 2); assert.equal(member.asyncAttempt.usage.tools, 1);
+  assert.equal(member.asyncAttempt.artifacts.length, 1);
+  const receipt = member.asyncAttempt.artifacts[0], file = f.workspace.read(f.space.id, 'FileRef', receipt.fileId), binding = f.workspace.read(f.space.id, 'RootBinding', receipt.rootId);
+  assert.equal(file.digest, receipt.digest); assert.equal(binding.authorizationRef.nativeId, member.id);
+  assert.ok(binding.canonicalPath.startsWith(f.service.artifactRoot + path.sep));
+  assert.equal(fs.readFileSync(path.join(binding.canonicalPath, receipt.name), 'utf8'), draftText);
+  const inspected = await f.service.command({ action: 'artifact', ...selection, rootId: root.id, runId: member.id, fileId: file.id });
+  assert.equal(inspected.text, draftText); assert.equal(inspected.digest, receipt.digest);
+  const produced = f.workspace.repository.queryRelations({ spaceId: f.space.id, ref: { type: 'FileRef', id: file.id }, predicate: 'file_produced_by_task' });
+  assert.ok(produced.some(relation => relation.objectRef.id === member.taskRef.id));
+  const originalResult = await facade.call('result', selection, { taskId: root.id });
+  assert.match(originalResult.text, /approved-analysis.txt/); assert.ok(originalResult.text.includes(receipt.digest));
+  assert.equal(originalResult.ref.runId, root.asyncTeam.summaryRef.runId); assert.equal(originalResult.digest, root.asyncTeam.summaryRef.digest);
+  const snapshot = await host.observe(core.state(selection).watch); assert.equal(snapshot.tasks.find(task => task.id === root.id).executionSettled, true);
+  await facade.call('command', selection, { action: 'acceptTask', taskId: root.id, expectedRevision: root.revision, operationId: 'human-artifact-review', criteriaSatisfied: true, expectedRunId: originalResult.ref.runId, summaryDigest: originalResult.digest });
+  const accepted = f.workspace.read(f.space.id, 'WorkTask', root.id);
+  assert.equal(accepted.status, 'completed'); assert.equal(accepted.asyncTeam.acceptance.summaryRef.digest, originalResult.digest);
+  assert.equal(accepted.asyncTeam.acceptance.summaryRef.runId, originalResult.ref.runId);
+  clock += 2; await core.tick(); assert.equal(core.state(selection).watch.status, 'completed');
+  assert.equal(f.calls.length, 4); assert.equal(core.state(selection).watch.budget.toolCalls, 1);
+});

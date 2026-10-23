@@ -14,10 +14,7 @@ function defaultHomes(env = process.env, home = os.homedir()) {
     if (!Array.isArray(selected) || selected.length > 16 || selected.some(value => typeof value !== 'string' || !path.isAbsolute(value) || value.includes('\0'))) throw failure('CODEX_HISTORY_INVALID_SOURCES', 'Codex 历史来源配置无效');
     return selected.map(value => ({ path: value, label: 'Codex · ' + path.basename(value) }));
   }
-  const homes = [];
-  if (env.CODEX_HOME && path.isAbsolute(env.CODEX_HOME)) homes.push({ path: env.CODEX_HOME, label: 'Codex · ' + path.basename(env.CODEX_HOME) });
-  homes.push({ path: path.join(home, '.codex'), label: 'Codex · .codex' });
-  return homes;
+  return require('./codex-homes').localCodexHomes(env, home);
 }
 
 function request(input) {
@@ -44,7 +41,7 @@ function request(input) {
 // by the host, never by renderer IPC. SQLite and rollout reads run off-main.
 class CodexHistoryService {
   constructor({ homes = defaultHomes(), authorize, timeoutMs = 15000, workerFile = path.join(__dirname, 'codex-history-host-worker.js') } = {}) {
-    if (typeof authorize !== 'function' || !Array.isArray(homes) || homes.length > 16 || homes.some(home => !path.isAbsolute(home?.path || '') || home.path.includes('\0'))) throw failure('CODEX_HISTORY_HOST_REQUIRED', '缺少历史来源宿主');
+    if (typeof authorize !== 'function' || !Array.isArray(homes) || homes.length > 32 || homes.some(home => !path.isAbsolute(home?.path || '') || home.path.includes('\0'))) throw failure('CODEX_HISTORY_HOST_REQUIRED', '缺少历史来源宿主');
     this.homes = structuredClone(homes); this.authorize = authorize; this.timeoutMs = timeoutMs; this.workerFile = workerFile;
     this.sequence = 0; this.pending = new Map(); this.worker = null; this.closed = false; this.stopping = new Set();
   }
@@ -102,6 +99,22 @@ class CodexHistoryService {
     this.closed = true;
     if (this.worker) this.stopWorker(this.worker, failure('CODEX_HISTORY_CLOSED', '历史读取已关闭'));
     await Promise.all([...this.stopping]);
+  }
+  // Host-only execution locator. Renderer receives opaque source IDs, never a
+  // selectable credential directory. A successful read proves the thread exists
+  // in precisely this admitted store before the owner binds native execution.
+  async executionSource(input) {
+    const result = await this.read({ ...input, action: 'thread', limit: 1 });
+    const source = this.homes.find(entry => {
+      try { return 'codex-source-' + require('node:crypto').createHash('sha256').update(fs.realpathSync(entry.path)).digest('hex').slice(0, 32) === input.sourceId; }
+      catch (_) { return false; }
+    });
+    if (!source || result.readOnly !== true || result.thread?.sourceId !== input.sourceId || result.thread?.id !== input.threadId || !result.thread.nativeId || !path.isAbsolute(result.thread.cwd || '')) throw failure('CODEX_HISTORY_SOURCE_MISMATCH', '无法核对原生会话来源');
+    const home = fs.realpathSync(source.path), stat = fs.statSync(home);
+    if (!stat.isDirectory() || stat.uid !== process.getuid()) throw failure('CODEX_HISTORY_UNSAFE_SOURCE', '原生会话来源不可用');
+    return { sourceId: input.sourceId, sourceThreadId: input.threadId, nativeThreadId: result.thread.nativeId,
+      cwd: fs.realpathSync(result.thread.cwd), home, homeIdentity: [stat.dev, stat.ino].join(':'),
+      model: result.thread.model || null };
   }
 }
 

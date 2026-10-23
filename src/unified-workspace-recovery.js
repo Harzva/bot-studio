@@ -8,6 +8,7 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { DatabaseSync, backup } = require('node:sqlite');
+const { openSqliteReader } = require('./unified-sqlite-reader');
 const ARCHIVE_SCHEMA = 'openbot.workspace-archive/1';
 const MIGRATION_SCHEMA = 'openbot.workspace-migration/1';
 const METADATA_TYPES = new Set(['Space','BotInstanceRef','Project','WorkTask','Thread','Run','NativeSessionLink','RootBinding','FileRef','Relation','ActivityEvent','ContextSnapshot']);
@@ -110,7 +111,7 @@ async function inventory(source) {
       if (source.includePaths.some(name => !names.includes(name))) fail('SOURCE_MISSING', 'An explicitly selected source entry is missing.');
       // The selected root database's WAL remains part of the consistency proof,
       // even though callers select only the database's authoritative filename.
-      names = names.filter(name => source.includePaths.includes(name) || /-(?:wal|shm)$/.test(name) && sql.has(name.replace(/-(?:wal|shm)$/, '')));
+      names = names.filter(name => source.includePaths.includes(name) || /-(?:wal|shm|journal)$/.test(name) && sql.has(name.replace(/-(?:wal|shm|journal)$/, '')));
     }
     for (const name of names) {
       const rel = prefix ? prefix + '/' + name : name; relative(rel);
@@ -119,16 +120,16 @@ async function inventory(source) {
       if (!stat.isFile() || stat.nlink !== 1) fail('UNSAFE_PATH','Special files and hardlinks are not supported.');
       // SHM is a transient lock/index, never application data. WAL is hashed for
       // fence consistency and merged into the backup by SQLite's backup API.
-      const base = rel.replace(/-(?:wal|shm)$/,'');
-      if (base !== rel && sql.has(base)) { if (rel.endsWith('-wal') && stat.size > 0) result.files.push({ relativePath:rel, kind:'sqlite-wal', ...(await hashFile(file)) }); continue; }
+      const base = rel.replace(/-(?:wal|shm|journal)$/,'');
+      if (base !== rel && sql.has(base)) { if (!rel.endsWith('-shm') && stat.size > 0) result.files.push({ relativePath:rel, kind:rel.endsWith('-wal')?'sqlite-wal':'sqlite-journal', ...(await hashFile(file)) }); continue; }
       const config = sql.get(rel), header = sqliteHeader(file);
       if (header && !config) fail('UNDECLARED_SQLITE','A SQLite file needs an explicit supported schema declaration.');
       if (config && !header) fail('INVALID_SQLITE','Declared SQLite file is not a SQLite database.');
       let userVersion;
       if (config) {
-        const database = new DatabaseSync(file,{readOnly:true});
-        try { userVersion = database.prepare('PRAGMA user_version').get().user_version; if(!config.userVersions.includes(userVersion))fail('UNSUPPORTED_SCHEMA','SQLite source schema is outside the explicit supported window.'); }
-        finally { database.close(); }
+        const reader = openSqliteReader(file);
+        try { userVersion = reader.database.prepare('PRAGMA user_version').get().user_version; if(!config.userVersions.includes(userVersion))fail('UNSUPPORTED_SCHEMA','SQLite source schema is outside the explicit supported window.'); }
+        finally { reader.close(); }
       }
       result.files.push({ relativePath:rel, kind:config?'sqlite':'file', ...(config?{userVersion}:{}), ...(await hashFile(file)) });
     }
@@ -176,12 +177,12 @@ async function createWorkspaceArchive({destination,sources,withWriteFence,kind='
         const source=sources[i],prefix='data/'+source.name;fs.mkdirSync(path.join(stage,prefix),{mode:0o700});manifest.directories.push(prefix);
         for(const directory of before[i].directories){const rel=prefix+'/'+directory;fs.mkdirSync(path.join(stage,rel),{recursive:true,mode:0o700});manifest.directories.push(rel);}
         for(const entry of before[i].files){
-          if(entry.kind==='sqlite-wal')continue;assertHeld();
+          if(entry.kind==='sqlite-wal'||entry.kind==='sqlite-journal')continue;assertHeld();
           const rel=prefix+'/'+entry.relativePath,from=path.join(source.path,entry.relativePath),to=path.join(stage,rel);
           if(fault)await fault({phase:'before-copy',relativePath:rel});
           if(entry.kind==='sqlite'){
-            const database=new DatabaseSync(from,{readOnly:true});
-            try{await backup(database,to);}finally{database.close();}
+            const reader=openSqliteReader(from);
+            try{await backup(reader.database,to);}finally{reader.close();}
             fs.chmodSync(to,0o600);const fd=fs.openSync(to,'r');try{fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
             const check=new DatabaseSync(to,{readOnly:true});try{if(check.prepare('PRAGMA quick_check').get().quick_check!=='ok')fail('INVALID_SQLITE','SQLite backup verification failed.');}finally{check.close();}
             // Read-only validation may materialize empty WAL/SHM for WAL-mode

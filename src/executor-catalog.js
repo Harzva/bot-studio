@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const builtin = require('./agents');
+const { codexAppServerBinary } = require('./codex-app-server-runtime');
 const { describeAgentDriver } = require('./agent-driver');
 const { compatibilityFor, assertHostCompatible } = require('./agent-adapter-package');
 const fail = (code, message) => Object.assign(new Error(message), { code });
@@ -22,6 +23,11 @@ const initialTransport = spec => spec.acp ? 'acp' : 'cli';
 const oldTransport = spec => spec?.defaultTransport || (spec?.cli ? 'cli' : 'acp');
 const nativeName = spec => spec.id === 'pi' ? 'Pi CLI' : spec.name;
 function nativeCapabilities(spec, transport) {
+  if (spec.id === 'codex' && transport === 'appserver') return {
+    modelSelection: 'thread-config', modelSelectionSupported: true, modelDiscovery: 'appserver-model-list',
+    tools: 'native-policy', mcp: 'native-config', resume: 'native-thread-resume', cancel: 'turn-interrupt-and-process-stop',
+    authentication: 'native-config', protocolVerification: 'unprobed'
+  };
   const cliModel = spec.id === 'codex' || (spec.adapter?.capabilities.models === 'cli-flag' && !!spec.adapter.modelFlag);
   const sessions = transport === 'acp' && spec.adapter?.capabilities.sessions !== 'oneshot';
   const mcp = transport === 'acp'
@@ -112,9 +118,9 @@ class ExecutorCatalog {
     return freeze({ id, kind: 'native', name: nativeName(spec), description: spec.desc || '', transport,
       ...(spec.adapter ? { package: { version: spec.adapter.packageVersion || null, source: spec.adapter.source || null,
         logo: spec.adapter.logo || { builtinId: 'generic' }, compatibility: compatibilityFor(spec.adapter), verification: 'unverified' } } : {}),
-      transports: { cli: !!spec.cli, acp: !!spec.acp }, authentication: 'unknown', verification: 'declared',
+      transports: { cli: !!spec.cli, acp: !!spec.acp, ...(spec.id === 'codex' && spec.appserver ? { appserver: true } : {}) }, authentication: 'unknown', verification: 'declared',
       capabilities: nativeCapabilities(spec, transport),
-      transportCapabilities: Object.fromEntries(['cli', 'acp'].filter(key => spec[key]).map(key => [key, nativeCapabilities(spec, key)])) });
+      transportCapabilities: Object.fromEntries(['cli', 'acp', ...(spec.id === 'codex' ? ['appserver'] : [])].filter(key => spec[key]).map(key => [key, nativeCapabilities(spec, key)])) });
   }
 
   async list() {
@@ -134,6 +140,8 @@ class ExecutorCatalog {
       })
     ] });
   }
+
+  appServerAvailable() { return Boolean(codexAppServerBinary(this.env)); }
 
   async preflight(request, { purpose = 'create', bot } = {}) {
     // Capture caller data before discovery, so a queued mutation cannot change
@@ -168,11 +176,15 @@ class ExecutorCatalog {
     const id = input.executorId.slice(6), spec = structuredClone(this.runtime.getSpec(id));
     assertHostCompatible(spec.adapter);
     const transport = input.transport ?? bound?.transport ?? initialTransport(spec);
-    if (!['cli', 'acp'].includes(transport) || !spec[transport]) throw fail('AGENT_TRANSPORT_UNSUPPORTED', '这个执行器未提供所选传输方式');
+    if (!['cli', 'acp', ...(id === 'codex' ? ['appserver'] : [])].includes(transport) || !spec[transport]) throw fail('AGENT_TRANSPORT_UNSUPPORTED', '这个执行器未提供所选传输方式');
+    if (transport === 'appserver' && purpose !== 'run') throw fail('AGENT_TRANSPORT_UNSUPPORTED', '请在工程的新建任务会话中选择 Codex 持续会话');
     const capabilities = nativeCapabilities(spec, transport);
     if (model && transport !== 'acp' && !capabilities.modelSelectionSupported) throw fail('BOT_EXECUTOR_MODEL_UNSUPPORTED', '这个执行器沿用本机模型配置');
     if (model && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(model)) throw fail('EXECUTOR_REQUEST_INVALID', '本机模型名称无效');
-    const [found] = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter, catalog: [spec] });
+    const selectedBinary = transport === 'appserver' ? codexAppServerBinary(this.env) : null;
+    if (transport === 'appserver' && !selectedBinary) throw fail('BOT_EXECUTOR_UNAVAILABLE', '未检测到 Codex App Server，请安装 Codex 桌面端或 CLI');
+    const [found] = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter,
+      catalog: [selectedBinary ? { ...spec, bin: selectedBinary } : spec] });
     if (JSON.stringify(this.runtime.getSpec(id)) !== JSON.stringify(spec)) throw fail('EXECUTOR_CATALOG_CHANGED', '执行器目录已变化，请刷新后重试');
     if (found?.id !== id || found.installed !== true || typeof found.path !== 'string' || !path.isAbsolute(found.path)) {
       throw fail('BOT_EXECUTOR_UNAVAILABLE', '未检测到这个执行器，请先安装后刷新');

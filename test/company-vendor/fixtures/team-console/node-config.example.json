@@ -1,0 +1,9 @@
+{
+  "url": "https://company-center.example.test",
+  "teamId": "replace_with_team_id",
+  "deviceId": "replace_with_registered_device_id",
+  "secretFile": "/absolute/private/openbot-node.key",
+  "shares": [
+    { "workspaceId": "replace_with_managed_scope_id", "root": "/absolute/company-work-folder" }
+  ]
+}

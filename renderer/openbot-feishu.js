@@ -20,6 +20,7 @@
   var els = {};
   var state = {
     loaded: false,
+    accountError: '',
     busy: false,
     mode: null,
     selectedId: null,
@@ -364,6 +365,7 @@
     var dirty = isDirty();
     state.snapshot = next;
     state.loaded = true;
+    state.accountError = '';
     var nextId = null;
     if (options.preferredId && connectionByIdIn(next, options.preferredId)) nextId = options.preferredId;
     else if (priorId && connectionByIdIn(next, priorId)) nextId = priorId;
@@ -377,6 +379,10 @@
       renderBotOptions(els.botId.value);
       render();
     }
+    publishAccounts();
+  }
+  function publishAccounts() {
+    root.document.dispatchEvent(new root.CustomEvent('openbot:feishu-accounts'));
   }
   function connectionByIdIn(snapshot, id) {
     return !!(snapshot && snapshot.connections.some(function (connection) { return connection.id === id; }));
@@ -430,6 +436,8 @@
         else setMessage('', 'idle');
       }
     } catch (error) {
+      state.accountError = tr('连接状态读取失败，请刷新重试。', 'Could not read connection status. Refresh to try again.');
+      publishAccounts();
       if (!silent) {
         state.loaded = false;
         els.status.textContent = tr('状态不可用', 'Status unavailable');
@@ -570,6 +578,43 @@
     setMessage('', 'idle');
   }
 
+  function accountEditor() {
+    var editor = byId('feishu-account-editor');
+    if (editor) editor.open = true;
+    return editor;
+  }
+  function accountGuard() {
+    if (state.busy || !state.loaded || state.accountError) throw new Error(tr('连接状态尚未就绪，请稍后重试。', 'Connection status is not ready. Try again shortly.'));
+    if (isDirty()) {
+      accountEditor();
+      throw Object.assign(new Error('Unsaved edits'), { code: 'ACCOUNT_UNSAVED_CHANGES' });
+    }
+  }
+  root.OpenBotFeishuAccounts = Object.freeze({
+    snapshot: function () {
+      return { loaded: state.loaded, error: state.accountError,
+        connections: state.snapshot ? state.snapshot.connections.map(function (connection) {
+          return { id: connection.id, name: connection.name, appId: connection.appId,
+            state: state.accountError ? 'unknown' : connection.state };
+        }) : [] };
+    },
+    open: function (id) {
+      accountGuard();
+      if (!connectionById(id)) throw new Error(tr('此连接已不存在，请刷新。', 'This connection no longer exists. Refresh the list.'));
+      accountEditor();
+      els.connectionList.value = id;
+      selectConnection();
+      els.name.focus();
+      return true;
+    },
+    add: function () {
+      accountGuard();
+      accountEditor();
+      startNewConnection();
+      return true;
+    }
+  });
+
   function statusForRecent(value) {
     var status = String(value || '');
     var labels = {
@@ -688,6 +733,19 @@
     els.requestFullText = byId('feishu-request-full-text');
     els.copyResult = byId('feishu-copy-result');
     els.copyStatus = byId('feishu-copy-status');
+
+    // The account roster is the single connection picker. Keep its existing
+    // fields and handlers for compatibility, without a second visible picker.
+    var layout = els.form.closest('.feishu-layout');
+    if (layout && root.OpenBotAppAccounts) {
+      var editor = element('details', 'app-account-editor');
+      editor.id = 'feishu-account-editor';
+      editor.appendChild(element('summary', '', tr('连接设置', 'Connection settings')));
+      layout.parentNode.insertBefore(editor, layout);
+      editor.appendChild(layout);
+      layout.classList.add('has-account-list');
+      layout.querySelector('.feishu-connections').hidden = true;
+    }
 
     els.refresh.addEventListener('click', refreshStatus);
     els.add.addEventListener('click', startNewConnection);

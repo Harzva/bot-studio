@@ -117,7 +117,8 @@ for (const key of Object.keys(env)) {
 }
 Object.assign(env, {
   OPENBOT_USERDATA: profile,
-  OPENBOT_CODEX_HISTORY_SOURCES: JSON.stringify(homes)
+  OPENBOT_CODEX_HISTORY_SOURCES: JSON.stringify(homes),
+    OPENBOT_AGENT_HISTORY_SOURCES: JSON.stringify(homes.map(home => ({runtime:'codex',path:home,label:'Codex · '+path.basename(home)})))
 });
 
 let app;
@@ -128,7 +129,7 @@ let corruptSourceBackup = null;
 
 async function installHistoryProbe() {
   const result = await app.evaluate(({ ipcMain }) => {
-    const channel = 'unified-workspace:codex-history';
+    const channel = 'unified-workspace:agent-history';
     const handlers = ipcMain && ipcMain._invokeHandlers;
     const original = handlers && handlers.get(channel);
     if (!handlers || typeof handlers.set !== 'function' || typeof original !== 'function') return { ok: false, error: 'history IPC handler map is unavailable' };
@@ -368,7 +369,7 @@ async function waitForHistoryCalls(predicate, options = {}) {
     if (!selectedApp) assert.equal(report.runtimeInfo.runtime.build.sourceSha256, sourceStart.sourceSha256, 'source renderer must match the source fingerprint at fixture start');
     await enterProjects();
     assert.deepEqual(await historyCalls(), [], 'default projects navigation must make zero Codex-history IPC requests');
-    const defaultOptInButton = page.getByRole('button', { name: 'Connect Codex history' });
+    const defaultOptInButton = page.getByRole('button', { name: 'Connect agent histories' });
     await defaultOptInButton.waitFor();
     assert.equal(await page.locator('.ouw-codex-source-group').count(), 0, 'default opt-in view must not expose Codex sources');
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -376,17 +377,17 @@ async function waitForHistoryCalls(predicate, options = {}) {
     report.defaultOptInScreenshot = path.join(evidence, 'codex-history-default-opt-in-en.png');
     await page.screenshot({ path: report.defaultOptInScreenshot, fullPage: false });
     report.screenshots.push(report.defaultOptInScreenshot);
-    report.defaultOptInState = { historyCallsBeforeOptIn: 0, visibleHistorySources: 0, action: 'Connect Codex history', viewport: [1280, 800] };
+    report.defaultOptInState = { historyCallsBeforeOptIn: 0, visibleHistorySources: 0, action: 'Connect agent histories', viewport: [1280, 800] };
     writeReport();
     pass('CH07-history-is-explicit-opt-in', { historyCallsBeforeOptIn: 0, visibleHistorySources: 0,
-      defaultAction: 'Connect Codex history', screenshot: report.defaultOptInScreenshot });
+      defaultAction: 'Connect agent histories', screenshot: report.defaultOptInScreenshot });
 
     await holdNextHistorySources();
-    await page.getByRole('button', { name: 'Connect Codex history' }).click();
+    await page.getByRole('button', { name: 'Connect agent histories' }).click();
     await waitForHistoryCalls(calls => calls.filter(item => item.action === 'sources').length === 1);
-    await page.getByRole('button', { name: 'Hide Codex history' }).waitFor();
-    await page.getByRole('button', { name: 'Hide Codex history' }).click();
-    await page.getByRole('button', { name: 'Connect Codex history' }).waitFor();
+    await page.getByRole('button', { name: 'Hide agent histories' }).waitFor();
+    await page.getByRole('button', { name: 'Hide agent histories' }).click();
+    await page.getByRole('button', { name: 'Connect agent histories' }).waitFor();
     const optedOutState = await page.evaluate(async () => {
       const state = await window.grokbot.unifiedWorkspaceState({ spaceId: 'personal', scopeRevision: 1 });
       return state.preferences?.codexHistoryEnabled === false;
@@ -398,7 +399,7 @@ async function waitForHistoryCalls(predicate, options = {}) {
     assert.equal((await historyCalls()).filter(item => item.action === 'projects').length, 0, 'a stale source result must not start project reads');
     assert.deepEqual((await historyCalls()).map(item => item.action), ['sources'], 'the delayed response is the only request before reopening');
 
-    await page.getByRole('button', { name: 'Connect Codex history' }).click();
+    await page.getByRole('button', { name: 'Connect agent histories' }).click();
     await waitForPagePredicate(() => document.querySelectorAll('.ouw-codex-source-group').length === 2 && document.querySelectorAll('.ouw-codex-project-open').length === 2);
     const sourceReadsBeforeOptOutRace = (await historyCalls()).filter(item => item.action === 'sources').length;
     await app.evaluate(() => {
@@ -408,14 +409,14 @@ async function waitForHistoryCalls(predicate, options = {}) {
     await triggerOptOutRaceStateRefresh('before-save-ack');
     const staleState = await waitForOptOutRaceHeld('state');
     assert.equal(staleState.codexHistoryEnabled, true, 'the delayed state response must carry the old opted-in value');
-    await page.getByRole('button', { name: 'Hide Codex history' }).click();
+    await page.getByRole('button', { name: 'Hide agent histories' }).click();
     await waitForOptOutRaceHeld('save');
     await releaseOptOutRace('state');
     await page.waitForTimeout(500);
     assert.equal((await historyCalls()).filter(item => item.action === 'sources').length, sourceReadsBeforeOptOutRace,
       'a delayed old opted-in state must not reopen history reads while opt-out persistence is pending');
     await releaseOptOutRace('save');
-    await page.getByRole('button', { name: 'Connect Codex history' }).waitFor();
+    await page.getByRole('button', { name: 'Connect agent histories' }).waitFor();
     await page.waitForTimeout(250);
     assert.equal((await historyCalls()).filter(item => item.action === 'sources').length, sourceReadsBeforeOptOutRace,
       'a stale state response must not reopen history reads after the opt-out save finishes');
@@ -425,7 +426,7 @@ async function waitForHistoryCalls(predicate, options = {}) {
     });
     assert.equal(optOutRaceSaved, true, 'the raced opt-out should persist false');
     pass('CH11-stale-opted-in-state-during-pending-opt-out', { staleStateValue: true, additionalHistoryReads: 0, persistedOptOut: true });
-    await page.getByRole('button', { name: 'Connect Codex history' }).click();
+    await page.getByRole('button', { name: 'Connect agent histories' }).click();
     await waitForPagePredicate(() => document.querySelectorAll('.ouw-codex-source-group').length === 2 && document.querySelectorAll('.ouw-codex-project-open').length === 2);
     const sourceReadsBeforeAckFirstRace = (await historyCalls()).filter(item => item.action === 'sources').length;
     await app.evaluate(() => {
@@ -435,10 +436,10 @@ async function waitForHistoryCalls(predicate, options = {}) {
     await triggerOptOutRaceStateRefresh('after-save-ack');
     const staleStateAfterAck = await waitForOptOutRaceHeld('state');
     assert.equal(staleStateAfterAck.codexHistoryEnabled, true);
-    await page.getByRole('button', { name: 'Hide Codex history' }).click();
+    await page.getByRole('button', { name: 'Hide agent histories' }).click();
     await waitForOptOutRaceHeld('save');
     await releaseOptOutRace('save');
-    await page.getByRole('button', { name: 'Connect Codex history' }).waitFor();
+    await page.getByRole('button', { name: 'Connect agent histories' }).waitFor();
     await releaseOptOutRace('state');
     await page.waitForTimeout(500);
     assert.equal((await historyCalls()).filter(item => item.action === 'sources').length, sourceReadsBeforeAckFirstRace,
@@ -449,7 +450,7 @@ async function waitForHistoryCalls(predicate, options = {}) {
     });
     assert.equal(optOutAfterLateState, true);
     pass('CH12-stale-opted-in-state-after-opt-out-ack', { staleStateValue: true, additionalHistoryReads: 0, persistedOptOut: true });
-    await page.getByRole('button', { name: 'Connect Codex history' }).click();
+    await page.getByRole('button', { name: 'Connect agent histories' }).click();
     await waitForPagePredicate(() => document.querySelectorAll('.ouw-codex-source-group').length === 2 && document.querySelectorAll('.ouw-codex-project-open').length === 2);
     const initialSources = await page.locator('.ouw-codex-source-group').evaluateAll(nodes => nodes.map(node => ({
       id: node.dataset.ouwCodexSource,
@@ -474,8 +475,8 @@ async function waitForHistoryCalls(predicate, options = {}) {
     await closeAndWaitForArchive();
     await launchOwnedApp();
     await enterProjects();
-    await waitForPagePredicate(() => document.querySelectorAll('.ouw-codex-source-group').length === 2);
-    assert.equal(await page.getByRole('button', { name: '关闭 Codex 历史展示' }).count(), 1, 'saved opt-in should restore history after restart');
+    await waitForPagePredicate(() => document.querySelectorAll('.ouw-codex-source-group').length === 2 && document.querySelectorAll('.ouw-codex-project-open').length === 2);
+    assert.equal(await page.getByRole('button', { name: '关闭智能体历史展示' }).count(), 1, 'saved opt-in should restore history after restart');
     const chineseVisualVariants = await captureHistoryVisualMatrix('zh-CN');
     pass('CH09-enabled-preference-restart-and-zh-matrix', { historyVisibleAfterRestart: true, chineseScreenshots: chineseVisualVariants.map(item => item.screenshot) });
 
@@ -485,7 +486,7 @@ async function waitForHistoryCalls(predicate, options = {}) {
     await closeAndWaitForArchive();
     await launchOwnedApp();
     await enterProjects();
-    await waitForPagePredicate(() => document.querySelectorAll('.ouw-codex-source-group').length === 2);
+    await waitForPagePredicate(() => document.querySelectorAll('.ouw-codex-source-group').length === 2 && document.querySelectorAll('.ouw-codex-project-open').length === 2);
     const sources = await page.locator('.ouw-codex-source-group').evaluateAll(nodes => nodes.map(node => ({
       id: node.dataset.ouwCodexSource,
       label: node.querySelector('.ouw-codex-source-label')?.textContent || '',
@@ -596,14 +597,14 @@ async function waitForHistoryCalls(predicate, options = {}) {
     await page.locator('.ouw-close-button').click();
     await page.waitForFunction(() => !document.body.classList.contains('ouw-detail-open'));
     const historyRequestCountBeforeHide = (await historyCalls()).length;
-    await page.getByRole('button', { name: 'Hide Codex history' }).click();
-    await page.getByRole('button', { name: 'Connect Codex history' }).waitFor();
+    await page.getByRole('button', { name: 'Hide agent histories' }).click();
+    await page.getByRole('button', { name: 'Connect agent histories' }).waitFor();
     assert.equal(await page.locator('.ouw-codex-source-group').count(), 0, 'opting out should immediately remove historical sources from view');
     assert.equal((await historyCalls()).length, historyRequestCountBeforeHide, 'opting out should not issue more history reads');
     await closeAndWaitForArchive();
     await launchOwnedApp();
     await enterProjects();
-    await page.getByRole('button', { name: 'Connect Codex history' }).waitFor();
+    await page.getByRole('button', { name: 'Connect agent histories' }).waitFor();
     assert.deepEqual(await historyCalls(), [], 'saved opt-out must survive restart without discovering or reading history');
     const finalPreference = await page.evaluate(async () => {
       const state = await window.grokbot.unifiedWorkspaceState({ spaceId: 'personal', scopeRevision: 1 });
@@ -614,7 +615,7 @@ async function waitForHistoryCalls(predicate, options = {}) {
 
     // Damage one owned fixture only, then exercise discovery through the real
     // source-refresh control and restore the exact original bytes afterward.
-    await page.getByRole('button', { name: 'Connect Codex history' }).click();
+    await page.getByRole('button', { name: 'Connect agent histories' }).click();
     await waitForPagePredicate(() => document.querySelectorAll('.ouw-codex-source-group').length === 2 && document.querySelectorAll('.ouw-codex-project-open').length === 2);
     const damagedHomeSource = sources.find(source => source.fullLabel.includes('owned-codex-home-a'));
     assert(damagedHomeSource, 'the first owned Codex home should remain identifiable by its accessible source label');

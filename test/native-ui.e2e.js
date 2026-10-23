@@ -1,23 +1,24 @@
 'use strict';
+const fullHarness = require('./full-integration-candidate-helper');
 // Actual Electron, isolated sample identities, no model credentials or external services.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
 const {_electron}=require('playwright-core');
 const {validateConsolidatedCandidate}=require('./consolidation-candidate-helper');
 const {gracefulClose}=require('./org-chart-fixtures');
 const {revealInspector}=require('./ui-helpers');
-const {waitForProfileArchive}=require('../src/unified-workspace-profile');
+const {preserveProfileArchive}=require('./unified-ui-archive-helper');
 const {fingerprint}=require('../src/build-fingerprint');
 const repo=path.resolve(__dirname,'..'),appPath=process.argv[2]?path.resolve(process.argv[2]):'';
 const out=path.resolve(process.env.OPENBOT_NATIVE_EVIDENCE||fs.mkdtempSync(path.join(os.tmpdir(),'openbot-native-ui-evidence-')));
-if(process.env.OPENBOT_NATIVE_EVIDENCE){assert(path.isAbsolute(process.env.OPENBOT_NATIVE_EVIDENCE));fs.mkdirSync(out,{recursive:false,mode:0o700});}
-const allowedApps=['native-build-final','native-build-ui-polish'].map(generation=>path.resolve(repo,'../research/consolidation-20261022',generation,'output/OpenBot-darwin-arm64/OpenBot.app'));
+if(!appPath||appPath===fullHarness.candidateApp)fullHarness.validateFullIntegrationOutput(out);
+if(process.env.OPENBOT_NATIVE_EVIDENCE){assert(path.isAbsolute(process.env.OPENBOT_NATIVE_EVIDENCE));fs.mkdirSync(path.dirname(out),{recursive:true,mode:0o700});fs.mkdirSync(out,{recursive:false,mode:0o700});}
+const allowedApps=['native-build-final','native-build-ui-polish'].map(generation=>path.resolve(repo,'../research/consolidation-20261022',generation,'output/OpenBot-darwin-arm64/OpenBot.app')).concat(fullHarness.candidateApp);
+if(appPath===fullHarness.candidateApp)assert(fullHarness.validateFullIntegrationCandidate(process.argv[2],out,repo));
 if(appPath){assert(allowedApps.includes(appPath),'Only exact final or UI polish candidate paths may run');assert(process.env.OPENBOT_NATIVE_EVIDENCE,'Packaged run needs a fresh explicit evidence directory');}
 const sourceStart=fingerprint(repo),candidateIdentity=appPath?validateConsolidatedCandidate(appPath,out,repo):null;
 if(appPath)assert(candidateIdentity,'Final candidate must pass source/UI/ASAR/release verification');
-const owned=fs.mkdtempSync('/private/tmp/ob-native-');
-const data=path.join(owned,'data'),userHome=path.join(owned,'home');
-const isolated={HOME:userHome,OPENBOT_USERDATA:data,CODEX_HOME:path.join(owned,'codex'),XDG_CONFIG_HOME:path.join(owned,'config'),XDG_DATA_HOME:path.join(owned,'share'),XDG_CACHE_HOME:path.join(owned,'cache'),XDG_STATE_HOME:path.join(owned,'state'),CLAUDE_CONFIG_DIR:path.join(owned,'claude'),KIMI_HOME:path.join(owned,'kimi'),TMPDIR:path.join(owned,'tmp')};
-for(const directory of Object.values(isolated))fs.mkdirSync(directory,{recursive:true,mode:0o700});
+const {owned,profile:data,env:isolated}=fullHarness.createIsolatedUiHome('ob-native-');
+const userHome=isolated.HOME;
 const bots=[['HarvisBrain','orbit'],['资料伙伴','pal-sprout'],['写作伙伴','pal-strawberry'],['执行伙伴','pal-jelly'],['审阅伙伴','pal-ink']].map(([name,avatar],i)=>({id:'native_'+i,name,avatar,color:'#5b8cff',model:'',toolsEnabled:false,temperature:.7,messages:[],files:[],skills:[],persona:'',channels:{},memory:{profile:'',journal:[]}}));
 bots[0].messages=[{role:'user',text:'帮我整理今天的工作。'},{role:'bot',text:'可以把任务交给我，也可以在工作区查看每位伙伴。\n\n先从你最想完成的一件事开始。'}];
 fs.writeFileSync(path.join(data,'bots.json'),JSON.stringify({version:6,bots,activeId:'native_0',primaryBotId:'native_0',orgMinimal:true,configOpen:false,view:'chat',companionMode:'natural',shared:{files:[],skills:[]}}));
@@ -27,7 +28,7 @@ const env={...isolated,PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8',TZ:process.env.TZ
 const mainStderr=[];
 const errors=[],requests=[],checks=[],screenshots=[],identities=[],teardown=[],profileArchives=[];let app,page,failure;
 const sourceSealed=()=>assert.deepEqual(fingerprint(repo),sourceStart,'Product source changed during acceptance; freeze and rerun');
-async function close(){if(!app)return;const closing=app;app=null;page=null;try{teardown.push(await gracefulClose(closing,out,{timeoutMs:60000}));const startedAt=new Date().toISOString();try{const result=await waitForProfileArchive({home:data,archiveRoot:data+'.unified-recovery',timeoutMs:30000});if(appPath)assert.equal(result.status,'complete');profileArchives.push({ok:true,home:data,helperAbsent:true,startedAt,finishedAt:new Date().toISOString(),result});}catch(error){profileArchives.push({ok:false,startedAt,finishedAt:new Date().toISOString(),code:error.code,message:error.message});throw error;}}catch(error){if(error.quitProof)teardown.push(error.quitProof);throw error;}}
+async function close(){if(!app)return;const closing=app,ownedPid=closing.process().pid;app=null;page=null;try{teardown.push(await gracefulClose(closing,out,{timeoutMs:60000}));const startedAt=new Date().toISOString();try{const receipt=await preserveProfileArchive({home:data,output:out,pid:ownedPid});const result=receipt.status;if(appPath)assert.equal(result.status,'complete');profileArchives.push({ok:receipt.ok,home:data,helperAbsent:true,startedAt,finishedAt:new Date().toISOString(),result,receipt});}catch(error){profileArchives.push({ok:false,startedAt,finishedAt:new Date().toISOString(),code:error.code,message:error.message});throw error;}}catch(error){if(error.quitProof)teardown.push(error.quitProof);throw error;}}
 const check=(name,ok)=>{assert.ok(ok,name);checks.push(name);console.log('PASS '+name);};
 const saved=()=>JSON.parse(fs.readFileSync(path.join(data,'bots.json'),'utf8'));
 async function shot(name){await page.waitForTimeout(160);await page.screenshot({path:path.join(out,name+'.png')});screenshots.push({file:name+'.png',...await page.evaluate(()=>({viewport:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},language:document.documentElement.lang,theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}))});}
@@ -79,13 +80,13 @@ async function launch(){
   const visibleMenuIds=await page.locator('#more-menu .more-item:visible:not(:disabled)').evaluateAll(items=>items.map(element=>element.id));
   const visitedMenuIds=[];await page.keyboard.press('Home');
   for(let index=0;index<visibleMenuIds.length;index++){visitedMenuIds.push(await page.evaluate(()=>document.activeElement.id));await page.keyboard.press('ArrowDown');}
-  assert.deepEqual(visibleMenuIds,['btn-task','btn-jarvis-toggle','btn-space-mode','btn-ctx','btn-org-chart','btn-team-mode','btn-bot-dashboard','btn-meetings','btn-market','menu-cloud','menu-agents','menu-app-settings']);
+  assert.deepEqual(visibleMenuIds,['btn-task','btn-jarvis-toggle','btn-space-mode','btn-ctx','btn-org-chart','btn-team-mode','btn-game-space','btn-human-team','btn-bot-dashboard','btn-meetings','btn-market','menu-cloud','menu-agents','menu-app-settings']);
   assert.equal(await page.locator('#menu-hide-bot').isDisabled(),true);
   assert(!visitedMenuIds.includes('menu-hide-bot'),'disabled primary hide action must not receive menu focus');
   check('Work-drawer keyboard navigation skips hidden Bot settings and reaches every visible global action',await page.locator('#toggle-config').isHidden()&&visibleMenuIds.includes('menu-app-settings')&&JSON.stringify(visitedMenuIds)===JSON.stringify(visibleMenuIds));
   await page.keyboard.press('Escape');await page.click('#org-close');
   await page.locator('#btn-more').press('ArrowDown');await shot('harvis-menu');
-  check('More menu labels and global actions stay visible at useful target widths',await page.locator('#more-menu .more-item').evaluateAll(items=>items.length===14&&items.every(e=>{const range=document.createRange();range.selectNodeContents(e.querySelector('.ob-action-label')||e);const rect=e.getBoundingClientRect();return e.textContent.trim().length>0&&rect.width>=180&&rect.left>=0&&rect.right<=innerWidth&&rect.top>=0&&rect.bottom<=innerHeight&&range.getBoundingClientRect().height<28;}))&&await page.locator('#menu-cloud').isVisible()&&await page.locator('#menu-agents').isVisible()&&await page.locator('#menu-app-settings').isVisible());
+  check('More menu labels and global actions stay visible at useful target widths',await page.locator('#more-menu .more-item').evaluateAll(items=>items.length===16&&items.every(e=>{const range=document.createRange();range.selectNodeContents(e.querySelector('.ob-action-label')||e);const rect=e.getBoundingClientRect();return e.textContent.trim().length>0&&rect.width>=180&&rect.left>=0&&rect.right<=innerWidth&&rect.top>=0&&rect.bottom<=innerHeight&&range.getBoundingClientRect().height<28;}))&&await page.locator('#menu-cloud').isVisible()&&await page.locator('#menu-agents').isVisible()&&await page.locator('#menu-app-settings').isVisible());
   await focusMore('#toggle-config');check('Menu keyboard navigation reaches Bot settings',await page.locator('#toggle-config').evaluate(e=>document.activeElement===e));
   await moreAction('#btn-ctx');await page.waitForSelector('#ctx-mask:not(.hidden)');await page.keyboard.press('Escape');
   check('Closing context restores focus to the real More trigger',await page.locator('#btn-more').evaluate(e=>document.activeElement===e));
@@ -146,7 +147,7 @@ async function launch(){
   const ordinaryMenuCount=await page.locator('#more-menu .more-item').count();
   await page.keyboard.press('Escape');
   await page.click('[data-view="board"]');
-  check('Leaving Jarvis mode restores the ordinary sidebar and current eleven-action menu while its matrix stays quiet',await page.locator('#sidebar').isVisible()&&ordinaryMenuCount===11&&await page.locator('#btn-more').isHidden());
+  check('Leaving Jarvis mode restores the ordinary sidebar and current thirteen-action menu while its matrix stays quiet',await page.locator('#sidebar').isVisible()&&ordinaryMenuCount===13&&await page.locator('#btn-more').isHidden());
   await page.click('[data-view="chat"]');
   const worker=page.locator('#bot-list .bot-item[data-id="native_1"] .bot-select');await worker.focus();await worker.press('Enter');
   const modeDraft='模式切换期间保留这条未发送的草稿。';await replaceComposer(modeDraft);
@@ -163,7 +164,8 @@ async function launch(){
   check('Acceptance uses isolated data with no exceptions or external requests',identity.userData===data&&!errors.length&&!requests.length);
   sourceSealed();if(appPath)assert.deepEqual(validateConsolidatedCandidate(appPath,out,repo),candidateIdentity);
 })().catch(async e=>{failure={message:e.message,stack:e.stack};console.error(e);if(page){await page.screenshot({path:path.join(out,'failure.png')}).catch(()=>{});failure.ui=await page.evaluate(()=>({bodyClasses:document.body.className,bodyDataset:{...document.body.dataset},activeId:document.activeElement?.id,visibleBackButtons:Array.from(document.querySelectorAll('button')).filter(e=>e.checkVisibility?.()&&/返回|Back|关闭|Close/.test(e.textContent||e.getAttribute('aria-label')||'')).map(e=>({id:e.id,text:e.textContent})),chatView:document.querySelector('#chat-view')?.outerHTML.slice(0,200)})).catch(()=>null);}process.exitCode=1;}).finally(async()=>{
+  fs.writeFileSync(path.join(out,'teardown-start.json'),JSON.stringify({owned,data,teardown,profileArchives,failure},null,2));
   try{await close();sourceSealed();if(appPath)assert.deepEqual(validateConsolidatedCandidate(appPath,out,repo),candidateIdentity);}catch(error){failure=failure||{message:error.message,stack:error.stack};process.exitCode=1;}
-  try{if(!failure){assert(profileArchives.length&&profileArchives.every(p=>p.ok&&p.helperAbsent));fs.rmSync(owned,{recursive:true});}}catch(error){failure={message:error.message,stack:error.stack};process.exitCode=1;}
+  try{if(!failure){assert(profileArchives.length&&profileArchives.every(p=>p.ok&&p.helperAbsent));fullHarness.removeOwnedUiHome(owned);}}catch(error){failure={message:error.message,stack:error.stack};process.exitCode=1;}
   fs.writeFileSync(path.join(out,'native-ui-verification.json'),JSON.stringify({ok:!failure,temporaryProfileRemoved:!fs.existsSync(owned),selectedApp:appPath||null,packaged:Boolean(appPath),normalQuit:teardown,checks,identities,candidateIdentity,sourceSha256:sourceStart.sourceSha256,screenshots,teardown,profileArchives,errors,requests,failure,fixture:'Five isolated sample bots and seeded layout-only conversation; owned environment HOME/Node home/CODEX/XDG and userData; Electron OS-reported appHome observed separately, not an OS sandbox; no real credentials, sent tasks, or user files',coverageLimit:'Broad navigation and listed assertions only; screenshots require visual review. No full P01-P30 or theme/size/language matrix claim.'},null,2)+'\n',{flag:'wx',mode:0o600});
 });

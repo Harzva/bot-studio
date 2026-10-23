@@ -8,6 +8,7 @@ const { primaryIdentity } = require('./primary-identity');
 const { normalizeHiddenBotIds } = require('./bot-scope');
 const { safeName } = require('./store');
 const { normalizeBotSettings, LIMITS: PROFILE_LIMITS } = require('./workspace-bot-instance');
+const { SETTINGS_CATALOG, settingDefinition, validateSettingArgs } = require('./agent-settings-catalog');
 
 function fixedSet(values) {
   const set = new Set(values);
@@ -15,6 +16,8 @@ function fixedSet(values) {
   return Object.freeze(set);
 }
 const OWNER_SETTING_CHANNELS = fixedSet([
+  ...SETTINGS_CATALOG.map(entry => entry.channel),
+  'magpie:status', 'magpie:install', 'magpie:configure', 'magpie:enable', 'magpie:disable', 'magpie:sync', 'magpie:useModel',
   'config:get', 'config:profile-upsert', 'config:profile-select', 'config:set', 'llm:test', 'llm:summarize',
   'node:get', 'node:set', 'node:test', 'agents:list', 'agents:workspace-snapshot', 'agents:workspace-configure', 'agents:workspace-onboard',
   'channel:status', 'channel:bind', 'channel:unbind', 'channel:access', 'channel:set-access',
@@ -29,6 +32,9 @@ const UNSUPPORTED = Object.freeze({
   'state.reset': '重置私有资料没有 Agent 可逆事务，未开放。'
 });
 const CHANNELS = Object.freeze({
+  'magpie.status': ['magpie:status'], 'magpie.install': ['magpie:install'],
+  'magpie.configure': ['magpie:configure'], 'magpie.enable': ['magpie:enable'],
+  'magpie.disable': ['magpie:disable'], 'magpie.sync': ['magpie:sync'], 'magpie.use-model': ['magpie:useModel'],
   'connections.list': ['config:get'], 'connections.upsert': ['config:profile-upsert'],
   'connections.select': ['config:profile-select'], 'connections.test': ['llm:test'],
   'connections.models': ['llm:test'], 'connections.summary-model': ['config:set'],
@@ -59,6 +65,11 @@ const filenameArg = () => stringArg('文件名，不接受绝对路径、目录�
 const entryChoice = { anyOf: [{ required: ['id'] }, { required: ['name'] }] };
 const fileEntry = () => ({ botId: botArg(), id: stringArg('Bot 文件目录中的条目标识。', 80), name: filenameArg() });
 const OWNER_ACTION_ARGUMENTS = Object.freeze({
+  'magpie.status': argumentShape(),
+  'magpie.install': argumentShape(),
+  'magpie.configure': argumentShape({ gatewayUrl: stringArg('本机HTTP网关根地址，例如http://127.0.0.1:3425；不能包含路径或凭据。', 2048), apiKey: stringArg('用户明确提供的Magpie网关密钥；不读取或返回订阅登录。', 16384) }, [], { minProperties: 1 }),
+  'magpie.enable': argumentShape(), 'magpie.disable': argumentShape(), 'magpie.sync': argumentShape(),
+  'magpie.use-model': argumentShape({ modelId: stringArg('已同步的精确模型ID；仅创建连接，不切换其他BOT。', 160) }, ['modelId']),
   'connections.list': argumentShape(),
   'connections.upsert': argumentShape({ id: { ...stringArg('新建或更新的连接 ID。', 64), pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
     name: stringArg('连接显示名称。', 80), baseUrl: stringArg('HTTP(S) API 地址，不能含凭据、查询参数或片段。', 2048),
@@ -289,6 +300,9 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
   }
   function reason(actionId) {
     if (typeof actionId !== 'string') return '未知设置意图，不能直接调用 IPC。';
+    const definition = settingDefinition(actionId);
+    if (definition) return [definition, ...(definition.readback ? [settingDefinition(definition.readback)] : [])]
+      .every(entry => entry && hasChannel(entry.channel)) ? '' : '当前宿主没有接入这项设置及其回读入口。';
     if (Object.hasOwn(UNSUPPORTED, actionId)) return UNSUPPORTED[actionId];
     if (Object.hasOwn(CHANNELS, actionId)) {
       const missing = CHANNELS[actionId].filter(channel => !hasChannel(channel));
@@ -308,11 +322,55 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
     return '';
   }
   async function action(actionId, args = {}, ctx = {}) {
-    if (typeof actionId !== 'string' || !Object.hasOwn(CHANNELS, actionId) && !DIRECT.has(actionId) && !Object.hasOwn(UNSUPPORTED, actionId)) fail('SETTINGS_INVALID', '未知设置意图，不能直接调用 IPC。');
+    if (typeof actionId !== 'string' || !settingDefinition(actionId) && !Object.hasOwn(CHANNELS, actionId) && !DIRECT.has(actionId) && !Object.hasOwn(UNSUPPORTED, actionId)) fail('SETTINGS_INVALID', '未知设置意图，不能直接调用 IPC。');
     const unavailable = reason(actionId); if (unavailable) fail('SETTINGS_UNAVAILABLE', unavailable);
     guard(ctx);
+    const definition = settingDefinition(actionId);
+    if (definition) {
+      validateSettingArgs(definition, args);
+      // Catalog routes keep the same endpoint and credential restrictions as
+      // the public Magpie adapter, while retaining normal settings readback.
+      if (actionId === 'magpie.configure') {
+        if (args.gatewayUrl !== undefined) {
+          url(args.gatewayUrl); const u = new URL(args.gatewayUrl);
+          if (u.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname) || u.pathname !== '/') fail('SETTINGS_INVALID', '仅支持本机HTTP网关根地址。');
+        }
+        if (args.apiKey !== undefined) text(args.apiKey, 16384, '网关密钥', true);
+      }
+      if (actionId === 'magpie.use-model') text(args.modelId, 160, '模型ID');
+      if (args.botId !== undefined) bot(args.botId);
+      const params = definition.argument ? [args[definition.argument]] : Object.keys(args).length ? [clone(args)] : [];
+      const result = await call(definition.channel, params, ctx, definition.operation === 'write');
+      if (!definition.readback || result?.ok === false || result?.accessRevoked || result?.cancelled) return result;
+      const readArgs = Object.fromEntries((definition.readbackFields || []).map(key => [key, args[key]]));
+      try {
+        const readback = await action(definition.readback, readArgs, ctx);
+        if (readback?.ok === false) return { ...result, committed: true, readbackRequired: true, readbackAction: definition.readback };
+        return { ...result, committed: true, readbackAction: definition.readback, readback };
+      } catch (_) {
+        // Once the write has committed, a failed read must not invite the model
+        // to repeat a publication, restart a service or overwrite a newer value.
+        try { guard(ctx); } catch (_) { return { ok: true, committed: true, accessRevoked: true, readbackRequired: true }; }
+        return { ...result, committed: true, readbackRequired: true, readbackAction: definition.readback };
+      }
+    }
     // Top-level key sets are checked independently for every reviewed intent.
     switch (actionId) {
+      case 'magpie.status': plain(args, []); return call('magpie:status', [], ctx);
+      case 'magpie.install': plain(args, []); return call('magpie:install', [{ kind: 'bundled' }], ctx, true);
+      case 'magpie.enable': case 'magpie.disable': case 'magpie.sync':
+        plain(args, []); return call('magpie:' + actionId.split('.')[1], [], ctx, true);
+      case 'magpie.configure': {
+        plain(args, ['gatewayUrl', 'apiKey']);
+        if (!Object.keys(args).length) fail('SETTINGS_INVALID', '请指定要修改的网关配置。');
+        if (args.gatewayUrl !== undefined) {
+          url(args.gatewayUrl); const u = new URL(args.gatewayUrl);
+          if (u.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname) || u.pathname !== '/') fail('SETTINGS_INVALID', '仅支持本机HTTP网关根地址。');
+        }
+        if (args.apiKey !== undefined) text(args.apiKey, 16384, '网关密钥', true);
+        return call('magpie:configure', [{ ...args }], ctx, true);
+      }
+      case 'magpie.use-model': plain(args, ['modelId'], ['modelId']); text(args.modelId, 160, '模型ID'); return call('magpie:useModel', [{ ...args }], ctx, true);
       case 'connections.list': plain(args, []); return call('config:get', [], ctx);
       case 'connections.upsert': {
         plain(args, ['id', 'name', 'baseUrl', 'apiKey', 'model', 'clearKey'], ['id']); connectionId(args.id);
@@ -531,9 +589,13 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
     }
   }
   Object.defineProperties(action, { supports: { value: actionId => typeof actionId === 'string' && !reason(actionId) },
-    reason: { value: reason }, describe: { value: actionId => typeof actionId === 'string' && Object.hasOwn(OWNER_ACTION_ARGUMENTS, actionId) ? clone(OWNER_ACTION_ARGUMENTS[actionId]) : null },
-    supportedActions: { get: () => [...Object.keys(CHANNELS), ...DIRECT].filter(actionId => !reason(actionId)) } });
+    reason: { value: reason }, describe: { value: describeOwnerSettingsAction },
+    supportedActions: { get: () => [...SETTINGS_CATALOG.map(entry => entry.id), ...Object.keys(CHANNELS), ...DIRECT].filter(actionId => !reason(actionId)) } });
   return action;
 }
 
-module.exports = { OWNER_SETTING_CHANNELS, createOwnerSettingsActions };
+function describeOwnerSettingsAction(actionId) {
+  return settingDefinition(actionId) ? clone(settingDefinition(actionId).argsSchema)
+    : typeof actionId === 'string' && Object.hasOwn(OWNER_ACTION_ARGUMENTS, actionId) ? clone(OWNER_ACTION_ARGUMENTS[actionId]) : null;
+}
+module.exports = { OWNER_SETTING_CHANNELS, createOwnerSettingsActions, describeOwnerSettingsAction };

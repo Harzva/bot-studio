@@ -1,5 +1,5 @@
 #set-panel-apps .apps-feishu-card{
-  grid-column:1/-1;
+  grid-column:auto;
   min-height:0;
   padding:14px;
 }
@@ -9,11 +9,12 @@
   display:flex;
   align-items:center;
   justify-content:space-between;
-  gap:12px;
+  flex-wrap:wrap;
+  gap:6px;
   min-width:0;
 }
-#set-panel-apps .apps-feishu-card .feishu-title-row h3{font-size:14px}
-#set-panel-apps .apps-feishu-card .feishu-header-actions{display:flex;align-items:center;gap:8px}
+#set-panel-apps .apps-feishu-card .feishu-title-row h3{flex:1 1 40px;min-width:40px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+#set-panel-apps .apps-feishu-card .feishu-header-actions{display:flex;align-items:center;flex:0 1 auto;flex-wrap:wrap;gap:6px;min-width:0}
 #set-panel-apps .apps-feishu-card .feishu-header-actions .btn{min-height:27px;padding:4px 9px;font-size:11.5px}
 #set-panel-apps .feishu-message{
   min-height:18px;
@@ -33,6 +34,9 @@
   gap:16px;
   min-width:0;
 }
+#set-panel-apps .apps-feishu-card .feishu-layout.has-account-list{grid-template-columns:minmax(0,1fr)}
+#set-panel-apps .apps-feishu-card .feishu-fields{grid-template-columns:minmax(0,1fr)}
+#set-panel-apps .apps-feishu-card .feishu-field-wide{grid-column:auto}
 #set-panel-apps .feishu-connections{
   display:grid;
   gap:8px;
