@@ -46,6 +46,8 @@
 
 plan 专用启动参数同时禁用 `shell_snapshot` / `shell_snapshot_v2`，并在子命令环境中排除 `ACCESS_TOKEN`。本机实际 Codex 0.163.0-alpha.11.2 的默认 shell 快照曾在隔离试验中写出合成令牌；仅加 shell 环境过滤不足以阻止快照在过滤前落盘。不要移除这些参数或仅依据官方 provider 示例忽略这一实测边界。保留 `CODEX_HOME` / `CODEX_SQLITE_HOME` 等隔离变量，避免子命令回到默认 Home。MCP 子进程的显式环境也不得复制 OAuth bearer，不能将 `ACCESS_TOKEN` 加入 MCP 的 `env_vars` 或 HTTP header 环境映射。
 
+**固定 CLI 参数不等于完全隔离已有配置。** 实测 `-c 'mcp_servers={}'` 会保留 Home 的隐式 MCP；shell policy 的 inline table 也会保留底层 `set`。运行宿主应先启动不含 bearer 的检查进程，在 `initialize` 后、任何 thread 操作前用 `config/read({includeLayers:false,cwd})` 读取实际合并配置。只准入固定 provider、关闭的快照、预期 shell 策略和本次宿主 MCP；拒绝额外 MCP、凭据环境映射、shell set、替代 provider auth/URL/header 等覆盖。再启动令牌进程，重核配置及 `thread/start`、`thread/resume`、`thread/fork` 的 `modelProvider`，不匹配则在 `turn/start` 前关闭。此检查由通用运行接线拥有；Home adapter 的物理身份 guard 不能替代它。不得把读取原始 Home config 或空 table CLI 覆盖当作合并配置的核验。
+
 每次 task turn 使用新子进程即可获得最新令牌。持久会话身份加入 `authKind` 和 `authorizationIdentity`；后者不含旋转 token，也不会随正常续期变化。用户改变账号、Home 或认证方式时不得悄悄接续旧账号的任务。每次派发/审批使用 guard；最后只接受真实 completed 事件。已经派发但没有终态证据时保持现有 unknown-outcome 规则，不自动重试任务。
 
 plan Home 禁止走 native `account/login/start`、读取本机登录或继承其他账号。SuperTerminal 未接同一显式 plan provider/lease 前必须明确拒绝。Home 后续出现 `auth.json` 时阻止执行，不读取或覆盖该文件。
@@ -63,6 +65,8 @@ plan Home 禁止走 native `account/login/start`、读取本机登录或继承�
 运行 `npm run test:chatgpt-plan-auth`。测试包含真实 loopback HTTP 回调、RSA/JWKS 验签和实际私有磁盘存储；OpenAI HTTP 与加密密钥为受控夹具，**不是实际用户 OAuth、Electron safeStorage 或真实付费推理**。覆盖 PKCE/state/nonce/issuer/audience、身份不符、加密重启、旋转并发、取消、退出、存储故障、Home 替换/污染、稳定运行身份和近到期阻断。
 
 另以本机实际 Codex 0.163.0-alpha.11.2（SHA256 `248ff9873b6fb35124a86bdffa013a09e1bd17f106385124e3dda73e9eb157ad`）做网络隔离、合成凭据的 App Server 试验：`initialize` 和 `thread/start` 在两个独立进程均选中固定 provider；普通 `command/exec` 子 shell 及两个 stdio MCP 子进程均没有 `ACCESS_TOKEN`；退出后检查 69 个 Home 文件未含合成令牌，且无 shell 快照。`command/exec` 仅运行固定的变量存在性判断，并在外层禁止网络的 Seatbelt 内避免嵌套 Seatbelt；业务 thread 保持 workspace-write。未发送 `turn/start`，空 thread 尚无 rollout，因此不能据此宣称真实推理或已有对话续用完成。完整回执在本轮外置证据 `protocol-7t74Zz/receipt.json`，原快照泄漏的失败回执也保留。
+
+配置覆盖补测保留正反例：`protocol-VMSVzE` 证明 Home MCP 的显式 `env_vars` 会收到合成 bearer；`protocol-6UyS9M` 证明空 MCP table 未清除它；`protocol-pVzYig` 证明 shell `set` 仍存在（注入的是另一个固定夹具值，不是 bearer）；`protocol-RfZ2nz` 证明只有旧版 `include_only` 时新过滤策略仍有效。`protocol-so9tSQ` 则在完全不注入 bearer 的实际进程中成功读取合并 Home、已信任项目 `.codex/config.toml` 和宿主 CLI 的配置，等待 1.5 秒没有 MCP 启动。未改本机系统层配置，也未把这些探针等同于完整产品准入实现或实际 OAuth 验收。
 
 主线合入后仍须分别完成：宿主 IPC/账号入口集成；源码实际 Electron 和 CX Luna 目标页复核；基线更新；酷狼构建及实际包验收；窗口释放后的主线/安装资料核验；真实用户授权、实际订阅推理、正常退出后继续使用。不得将夹具、版本号或另一个候选的测试扩大为这些验收已完成。
 
