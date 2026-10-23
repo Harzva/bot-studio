@@ -361,10 +361,6 @@ async function closeOwnedApp(phase) {
         return write.call(this, message);
       };
       globalThis.__multiCodexBlockedRequests = [];
-      session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
-        globalThis.__multiCodexBlockedRequests.push(details.url);
-        callback({ cancel: true });
-      });
       const deadline = Date.now() + 20000;
       while (Date.now() < deadline && !ipcMain._invokeHandlers?.has('multi-codex-home:action')) {
         await new Promise(resolve => setTimeout(resolve, 25));
@@ -372,6 +368,12 @@ async function closeOwnedApp(phase) {
       const handlers = ipcMain._invokeHandlers;
       const original = handlers instanceof Map && handlers.get('multi-codex-home:action');
       if (typeof original !== 'function') throw new Error('The real Home IPC handler is unavailable.');
+      // Creating a Chromium session before startup preflight would lock its databases.
+      // IPC registration proves that the real profile preflight has finished.
+      session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+        globalThis.__multiCodexBlockedRequests.push(details.url);
+        callback({ cancel: true });
+      });
       globalThis.__multiCodexHomeActions = [];
       handlers.set('multi-codex-home:action', function(event, request) {
         globalThis.__multiCodexHomeActions.push(JSON.parse(JSON.stringify(request || {})));
