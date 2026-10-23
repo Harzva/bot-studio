@@ -10,9 +10,9 @@ const { syncBuiltinESMExports } = require('node:module');
 const { DesktopCapturePluginManager } = require('../src/desktop-capture-plugin-manager');
 const { resolveDshRuntimeModule } = require('../src/dsh-module');
 const source = path.resolve(__dirname, '../plugins/desktop-capture');
-const info = cp.execFileSync('/usr/sbin/diskutil', ['info', '-plist', '/Volumes/酷狼'], { encoding: 'utf8' });
-assert.match(info, /<key>VolumeUUID<\/key>\s*<string>E5044FBA-A5A7-3437-8953-7D9124EB9EBC<\/string>/);
-const parent = '/Volumes/酷狼/构建产物/OpenBot/app-demo-plugin-fixtures';
+const fixtureRoot = fs.realpathSync(process.env.OPENBOT_TEST_ARTIFACTS_DIR || require('node:os').tmpdir());
+assert(path.isAbsolute(fixtureRoot));
+const parent = path.join(fixtureRoot, 'app-demo-plugin-fixtures');
 fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 function cleanup(dir) {

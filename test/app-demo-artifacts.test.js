@@ -9,12 +9,9 @@ const { execFileSync } = require('node:child_process');
 const { Store } = require('../src/store');
 const viewer = require('../src/file-viewer');
 const { publishDemoArtifacts, LIMITS } = require('../src/app-demo-artifacts');
-const VOLUME = '/Volumes/酷狼';
-const UUID = 'E5044FBA-A5A7-3437-8953-7D9124EB9EBC';
-const volumeInfo = execFileSync('/usr/sbin/diskutil', ['info', '-plist', VOLUME], { encoding: 'utf8' });
-assert.match(volumeInfo, new RegExp('<key>VolumeUUID</key>\\s*<string>' + UUID + '</string>'));
-assert.match(volumeInfo, /<key>MountPoint<\/key>\s*<string>\/Volumes\/酷狼<\/string>/);
-const parent = path.join(VOLUME, '构建产物/OpenBot/app-demo-artifacts-fixtures');
+const fixtureRoot = fs.realpathSync(process.env.OPENBOT_TEST_ARTIFACTS_DIR || require('node:os').tmpdir());
+assert(path.isAbsolute(fixtureRoot));
+const parent = path.join(fixtureRoot, 'app-demo-artifacts-fixtures');
 fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 function fixture(t) {
