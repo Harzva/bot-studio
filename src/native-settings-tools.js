@@ -10,7 +10,8 @@ const SETTINGS_INSTRUCTIONS = 'OpenBot 设置统一通过 openbot_settings MCP �
   '先用 actionId=settings.describe（json={"query":"设置关键词"}）查找，再精确查询动作参数。' +
   'Primary BOT / 主 BOT 的身份由宿主核验，不由名称、提示词或传入参数决定。' +
   '修改后核对实际回读；需要重启、尚未支持、被拒绝或取消时如实说明。' +
-  '不能通过 shell 或直接改配置文件绕过这个入口、版本检查或用户授权。';
+  '不能通过 shell 或直接改配置文件绕过这个入口、版本检查或用户授权。' +
+  '若工具目录提供 terminal_manage，可用它控制自己的 DSH SuperTerminal 终端及经授权的插件设置；先 status，再按真实状态操作。';
 
 // A turn-local adapter, not a public HTTP endpoint. The caller's bound deps
 // must use the same abort signal; cancellation must stop any pending approval
@@ -31,7 +32,7 @@ async function createNativeSettingsTools({ botId, guard, signal, nodePath, getDe
     current();
     return getDeps(operationSignal, current)[name](args, context);
   }]));
-  const policy = createToolPolicy({ allowedTools: ['settings_manage'], maxSteps: 64,
+  const policy = createToolPolicy({ allowedTools: ['settings_manage', ...(typeof dependencies.terminalInvoke === 'function' ? ['terminal_manage'] : [])], maxSteps: 64,
     signal: boundSignal, deps, toolTimeoutMs, context: { botId, runId },
     onEvent, trackDependency, callModel: () => fail('NO_MODEL') });
   let calls = 0;
