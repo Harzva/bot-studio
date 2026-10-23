@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "updatedAt": "2026-10-23T14:59:47.572383+00:00",
-  "status": "source-accepted-build-pending",
+  "updatedAt": "2026-10-23T15:29:52.129076+00:00",
+  "status": "source-accepted-build-running",
   "owner": "MULTI-CODEX-HOME-20261023",
   "source": {
     "root": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-multi-codex-home-20261023",
@@ -11,7 +11,8 @@
     "originalBaseCommit": "e26d15e7311cc579c11aa7f5b533b5752f29d4ea",
     "acceptedNativeMainlineMerged": "134e3acee79adb81b7c720fb74753e36ac0a3233",
     "mergeCommit": "52d3c869a56f5bc419289168172633fc8924056c",
-    "appVersionPlanned": "0.14.4"
+    "appVersionPlanned": "0.14.4",
+    "frozenBuildCommit": "30d93d786b86cb14bfc52b4103db7a4fc17cee97"
   },
   "sourceMergedToSharedMainline": false,
   "newAppBuilt": false,
@@ -149,6 +150,32 @@
       "multiHomePassed": 116,
       "superterminalPassed": 40,
       "fullNpmRepeated": false
+    },
+    "nativeExactFrozenCandidate": {
+      "accepted": true,
+      "attempt": "native-source-09",
+      "sourceCommit": "30d93d786b86cb14bfc52b4103db7a4fc17cee97",
+      "sourceSha256": "7231010b1095127ec8912491e24dc3bc0e6234414a95370361797294e53e7f66",
+      "checks": 22,
+      "screenshots": 14,
+      "actualAppProcesses": 2,
+      "normalExits": 2,
+      "completeBusinessArchives": 2,
+      "realElectronSafeStorage": true,
+      "accountFixture": "synthetic",
+      "realOAuth": false,
+      "modelRequest": false,
+      "persistedDarkAppearanceAfterRestart": true,
+      "credentialSidecarsExcludedFromBusinessArchives": true,
+      "nativeCxlunaReviewedImages": 14,
+      "P0": 0,
+      "P1": 0,
+      "limits": [
+        "This compact scrolled frame shows only the Research Home row, not all Home rows at once. U06/U07 provide separate per-Home run-state views, so this does not leave the requested running-state comparison uncovered.",
+        "Project and Agent pickers are closed; the screenshot verifies the selected values but does not visually show their option lists. The harness checks record the catalog and selected choice. An expanded-menu capture is only needed if the option list itself must be reviewed pixel-by-pixel.",
+        "The image shows the final dark appearance, not the restart event. The restart/PID and before-after native theme evidence is in multi-codex-native-ui.json.",
+        "At 980x740, the long Home path and picker labels are ellipsized/truncated in form controls. U04’s change preview displays its destination path separately; no overlapping controls or blocked primary action was visible."
+      ]
     }
   },
   "limits": [
@@ -323,6 +350,26 @@
       "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/codex-native-login-20261023/independent-source08-accepted.json",
       "sha256": "1ef35670ba7c563ebc8f13750b6403c23b91ec35ad68ea83c178f327e9e0ed7c",
       "bytes": 4432
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/native-source-09/multi-codex-native-ui.json",
+      "sha256": "b8ae7d0005a3532519983a398e476575e6a92e7790c1963187f5cd9e3965e430",
+      "bytes": 144084
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/native-source-09/parent-execution-review.json",
+      "sha256": "ad1f94d82f37e5dc31d3c113555018535f47476aeb4613c2843d4644cc55f92a",
+      "bytes": 2813
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/native-source-09/visual-review.json",
+      "sha256": "158880107c9e117f23d97226cc0863ded7b18e17b488eb77ee4c2830308f2eaf",
+      "bytes": 14513
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/native-source-09/parent-visual-review.json",
+      "sha256": "9471fbda76c32febd8c8632b1cb778b3d6c9bd4df9701376b9940c14e794ae2c",
+      "bytes": 2264
     }
   ],
   "guiReservation": {

@@ -2223,3 +2223,8 @@ BOT 绑定读回及归档排除检查，尚待 GUI 窗口运行。当前没有�
 在本任务独占窗口 aa272aa6 中，source08 的 19 项真实 Electron 检查及两次正常退出、完整业务归档通过。实际创建/导入 Home、两个官方 App Server、两个 BOT 分别绑定、项目执行器选择、safeStorage 合成账号加解密和新进程重启后读回均已验证。版本探测也显式隔离到测试 Home；此前脚本与测试环境失败保留。12 图待最终视觉复核，尚无 0.14.4 新包/正式安装；不把合成授权验收当作真实 OAuth 或订阅推理。
 
 source08 的12图已获有界Luna接受；视口未覆盖部分Home行和紧凑选择器省略限制保留，未声称全App状态。UI基线保留原348路径并新增2个Home资产，共350文件/1内联样式/116资源。注册后守卫270、多Home116、超级终端40通过；版本探测54+执行器23与此前完整npm分层留证。待生成实际0.14.4候选。
+
+
+### 2026-10-23 Multi-Codex exact-source capture follow-up
+
+While the original full Kulang build continued, the strengthened native harness was executed on frozen source `7231010b1095127ec8912491e24dc3bc0e6234414a95370361797294e53e7f66` at `30d93d7`: 22 checks and 14 screenshots passed. Two actual Electron processes exited normally and produced verified 36/38-file business archives; both official empty-Home server processes exited. Synthetic encrypted account, registry and BOT bindings persisted, and the restarted renderer matched the saved native dark preference. Native CXLuna reviewed every screenshot and found no P0/P1 defect in the bounded views; compact truncation, closed menus and screenshot-only event limits remain explicit. Parent rechecked the archive contents, absence of credential sidecars, process exit and all image hashes. Evidence: `native-source-09` under the task evidence root. Actual package, DMG and canonical install acceptance remain pending; no real OAuth/model-use claim. This entry changes documentation only.
