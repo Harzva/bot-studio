@@ -536,6 +536,14 @@ async function firstPass() {
         evidenceRoot: path.join(output, 'real-model-runtime'), providerHome: path.join(process.env.HOME, 'Library/Application Support/openbot') });
       check('Actual App modules run DSH, Pi and API BOT terminal/settings tasks with the configured real model', evidence.realModelRuntime.ok);
     }
+    if (candidateBuild) {
+      evidence.packagedMcp = await session.app.evaluate(async ({ app }, { helper, evidenceRoot }) => {
+        const load = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
+        return load(helper).runPackagedMcpAcceptance({ moduleRoot: app.getAppPath(), evidenceRoot });
+      }, { helper: path.join(root, 'test/superterminal-packaged-mcp.e2e.js'),
+        evidenceRoot: path.join(evidenceRoot, 'packaged-mcp-' + Date.now()) });
+      check('Actual packaged native MCP runs isolated settings and real PTY search/rerun/close', evidence.packagedMcp.ok, evidence.packagedMcp);
+    }
     evidence.firstSourceIdentity = session.identity;
   } finally {
     const receipt = await closeAndArchive(session, 'zh-light');
@@ -639,6 +647,12 @@ async function englishDarkCompactPass() {
     await captureElementCrop(page, '.superterminal-dialog', '05-en-dark-980-interactive-terminal.png', 'superterminal/en/dark/980/interactive-shell/dialog-crop');
     check('English dark 980px xterm pane fits and renders an interactive PTY', terminalViewport.viewport === 980 &&
       terminalViewport.width > 0 && terminalViewport.height >= 170 && terminalViewport.xterm && !terminalViewport.overflow, terminalViewport);
+    await page.locator('#superterminal-command-history > summary').click();
+    await page.locator('#superterminal-history-refresh').click();
+    await page.waitForTimeout(350);
+    await captureFullViewport(page, '05b-en-dark-980-history-full-window.png', 'superterminal/en/dark/980/history-expanded');
+    await captureElementCrop(page, '.superterminal-dialog', '05b-en-dark-980-history.png', 'superterminal/en/dark/980/history-expanded/dialog-crop');
+    await page.locator('#superterminal-command-history > summary').click();
     await page.waitForTimeout(800);
     await page.locator('#superterminal-stop:enabled').click();
     await page.locator('#superterminal-dialog-message[data-state="ok"]').filter({ hasText: 'Terminal stopped' }).waitFor();
