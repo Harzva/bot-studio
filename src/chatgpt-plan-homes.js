@@ -18,6 +18,14 @@ const PROVIDER_ARGS = Object.freeze([
   // ordinary tool environment filtering. An OAuth bearer must never land there.
   '-c', 'features.shell_snapshot=false',
   '-c', 'features.shell_snapshot_v2=false',
+  '-c', 'features.hooks=false',
+  '-c', 'features.plugins=false',
+  '-c', 'features.remote_plugin=false',
+  '-c', 'features.apps=false',
+  '-c', 'features.multi_agent=false',
+  '-c', 'features.skill_mcp_dependency_install=false',
+  '-c', 'allow_login_shell=false',
+  '-c', 'analytics.enabled=false',
   '-c', 'shell_environment_policy={inherit="all",ignore_default_excludes=false,filters={ACCESS_TOKEN="exclude"},experimental_use_profile=false}'
 ]);
 
