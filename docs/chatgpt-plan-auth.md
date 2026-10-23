@@ -74,7 +74,7 @@ plan Home 禁止走 native `account/login/start`、读取本机登录或继承�
 
 配置覆盖补测保留正反例：`protocol-VMSVzE` 证明 Home MCP 的显式 `env_vars` 会收到合成 bearer；`protocol-6UyS9M` 证明空 MCP table 未清除它；`protocol-pVzYig` 证明 shell `set` 仍存在（注入的是另一个固定夹具值，不是 bearer）；`protocol-RfZ2nz` 证明只有旧版 `include_only` 时新过滤策略仍有效。`protocol-so9tSQ` 则在完全不注入 bearer 的实际进程中成功读取合并 Home、已信任项目 `.codex/config.toml` 和宿主 CLI 的配置，等待 1.5 秒没有 MCP 启动。未改本机系统层配置，也未把这些探针等同于完整产品准入实现或实际 OAuth 验收。
 
-加入 validator 和新增固定开关后的 `protocol-4gikre` 在四个实际 Codex 进程中通过两轮“无 bearer 准入 → 合成 bearer 复核”，每轮配置 identity 一致；两项宿主 MCP 均能启动且没有 bearer，子 shell 没有 bearer，Home 无令牌落盘或快照。反例 `protocol-m4oZdq` 使用合并的 Home/项目 MCP 和 shell set，仅启动一个不含 bearer 的检查进程便被 `CHATGPT_CONFIG_UNSAFE` 阻断，没有 thread/turn，也没有注入 bearer。这验证独立模块与真实 binary，公共客户端接线仍须单独验收。
+加入 validator 和新增固定开关后的 `protocol-4gikre` 在四个实际 Codex 进程中通过两轮“无 bearer 准入 → 合成 bearer 复核”，每轮配置 identity 一致；两项宿主 MCP 均能启动且没有 bearer，子 shell 没有 bearer，67 个 Home 文件无令牌落盘或快照。反例 `protocol-m4oZdq` 使用合并的 Home/项目 MCP 和 shell set，仅启动一个不含 bearer 的检查进程便被 `CHATGPT_CONFIG_UNSAFE` 阻断，没有 thread/turn，也没有注入 bearer。这验证独立模块与真实 binary，公共客户端接线仍须单独验收。
 
 主线合入后仍须分别完成：宿主 IPC/账号入口集成；源码实际 Electron 和 CX Luna 目标页复核；基线更新；酷狼构建及实际包验收；窗口释放后的主线/安装资料核验；真实用户授权、实际订阅推理、正常退出后继续使用。不得将夹具、版本号或另一个候选的测试扩大为这些验收已完成。
 
