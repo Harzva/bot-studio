@@ -64,6 +64,13 @@
     var code = error && typeof error.code === 'string' ? error.code : '';
     if (!/^HT_[A-Z0-9_]{1,64}$/.test(code) && error && typeof error.message === 'string' && /^HT_[A-Z0-9_]{1,64}$/.test(error.message)) code = error.message;
     var messages = {
+      ZW_SOURCE_CHANGED: tr('资料已变化，请重新预览后再确认。', 'The record changed. Preview it again before confirming.'),
+      ZW_PREVIEW_STALE: tr('预览已过期，请重新预览。', 'This preview expired. Preview the record again.'),
+      ZW_FORBIDDEN: tr('当前账号已不在这个团队或没有权限，请刷新团队信息。', 'Your account is no longer a member or lacks access. Refresh the team.'),
+      ZW_DEVICE_REVOKED: tr('这台设备的同步权限已被撤销，请联系团队管理员。', 'Sync access for this device was revoked. Contact your team admin.'),
+      ZW_CANCELLED: tr('收集已暂停或登录状态已变化。', 'Collection paused or your sign-in changed.'),
+      ZW_NO_VISIBLE_MESSAGES: tr('这条会话没有可收集的用户或助手文字。', 'This conversation has no collectable user or assistant text.'),
+      ZW_OUTBOX_FULL: tr('本机同步队列已满，请先处理现有记录。', 'The local sync queue is full. Resolve existing records first.'),
       HT_AUTH_REQUIRED: tr('登录状态已失效，请重新验证邮箱登录。', 'Your sign-in expired. Verify your email and sign in again.'),
       HT_CLIENT_AUTH_REQUIRED: tr('登录状态已失效，请重新验证邮箱登录。', 'Your sign-in expired. Verify your email and sign in again.'),
       HT_INVITE_USED: tr('这个邀请码已经使用，请向管理员申请新的邀请。', 'This invite code has already been used. Ask the admin for a new invite.'),
@@ -149,6 +156,23 @@
   function ownTeamMembership() {
     var current = account();
     return current && selectedTeamId ? members().filter(function (member) { return member.teamId === selectedTeamId && member.accountId === current.id; })[0] || null : null;
+  }
+  function canUseCompanyData(team) {
+    return !!(open && model.status && model.status.signedIn && model.state && team && team.id === selectedTeamId && myMember(team.id));
+  }
+  function companyDataContext() {
+    var team = selectedTeam();
+    if (!canUseCompanyData(team)) return null;
+    var current = account();
+    return {
+      sessionId: lifeEpoch,
+      accountId: current && current.id || '',
+      teamId: team.id,
+      teamName: team.name,
+      departments: teamDepartments(team.id).map(function (department) { return { id: department.id, name: department.name }; }),
+      call: call,
+      errorText: safeError
+    };
   }
   function teamDepartments(teamId) { return departments().filter(function (department) { return department.teamId === teamId; }); }
   function teamRooms(teamId) { return rooms().filter(function (room) { return room.teamId === teamId; }).sort(function (a, b) { return Number(!!a.departmentId) - Number(!!b.departmentId); }); }
@@ -283,6 +307,7 @@
         renderInviteAccept() + '</div>';
     }
     var team = selectedTeam();
+    if (activePane === 'collection' && !canUseCompanyData(team)) activePane = 'team';
     var adminText = isAdmin(team) ? tr('管理员', 'Admin') : tr('成员', 'Member');
     return '<div class="ht-team-app" data-active-pane="' + esc(activePane) + '">' +
       '<div class="ht-team-toolbar"><label class="ht-team-picker"><span>' + esc(tr('当前团队', 'Current team')) + '</span><select data-change="team" data-focus-key="team-picker">' + teamList.map(function (item) { return '<option value="' + esc(item.id) + '"' + (item.id === selectedTeamId ? ' selected' : '') + '>' + esc(item.name) + '</option>'; }).join('') + '</select></label>' +
@@ -291,6 +316,7 @@
       '</div>' +
       '<div class="ht-layout"><nav class="ht-nav" aria-label="' + esc(tr('团队页面', 'Team pages')) + '">' +
         paneButton('team', tr('团队与部门', 'Team and departments')) + paneButton('members', tr('成员与邀请', 'Members and invites')) + paneButton('chat', tr('群聊', 'Group chat')) +
+        (canUseCompanyData(team) ? paneButton('collection', tr('团队资料', 'Team records')) : '') +
       '</nav><section class="ht-pane" aria-live="polite">' + renderPane(team) + '</section></div>' +
       '</div>';
   }
@@ -300,6 +326,7 @@
   function renderPane(team) {
     if (activePane === 'members') return renderMembersPane(team);
     if (activePane === 'chat') return renderChatPane(team);
+    if (activePane === 'collection') return '<div class="ht-pane-content"><div class="ht-company-data-mount" data-company-data-mount></div></div>';
     return renderTeamPane(team);
   }
   function renderTeamPane(team) {
@@ -538,6 +565,10 @@
     });
     dom.content.innerHTML = renderMain();
     dom.content.dataset.pane = activePane;
+    if (root.OpenBotCompanyData && typeof root.OpenBotCompanyData.mount === 'function') {
+      var companyDataMount = dom.content.querySelector('[data-company-data-mount]');
+      root.OpenBotCompanyData.mount(companyDataMount, companyDataMount ? companyDataContext() : null);
+    }
     Array.prototype.forEach.call(dom.content.querySelectorAll('details[data-detail-key]'), function (details) {
       if (Object.prototype.hasOwnProperty.call(detailsState, details.dataset.detailKey)) details.open = detailsState[details.dataset.detailKey];
     });
@@ -1220,6 +1251,7 @@
     stateLoading = false;
     messageLoading = false;
     composing = false;
+    if (root.OpenBotCompanyData && typeof root.OpenBotCompanyData.mount === 'function') root.OpenBotCompanyData.mount(null, null);
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
     if (dom.overlay) { dom.overlay.hidden = true; dom.overlay.setAttribute('aria-hidden', 'true'); }
     setStatus('', '');

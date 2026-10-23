@@ -1,0 +1,7 @@
+# Replace these names with the two real DNS names before running Caddy.
+identity.example.com {
+    reverse_proxy 127.0.0.1:4319
+}
+team.example.com {
+    reverse_proxy 127.0.0.1:4320
+}

@@ -1,6 +1,7 @@
 'use strict';
 const http = require('node:http');
 const crypto = require('node:crypto');
+const path = require('node:path');
 const { openHumanTeamCore } = require('./human-team-core');
 const ACTIONS = new Set(['state','messages','createTeam','createDepartment','createInvite','previewInvite','acceptInvite','revokeInvite','removeMember','setDepartmentMembers','transferAdmin','acceptTransfer','cancelTransfer','sendMessage','setTakeover','requestAI','registerDevice','claimAI','completeAI']);
 const error = (code, status = 400) => Object.assign(new Error(code), { code, status });
@@ -49,12 +50,12 @@ function createRemoteVerifier(identityURL) {
   };
 }
 
-async function createHumanTeamServer({ dir, identityURL, verify, host='127.0.0.1', port=0, allowedOrigins=[], executeAI, executorAvailable=()=>false }) {
+async function createHumanTeamServer({ dir, identityURL, verify, host='127.0.0.1', port=0, allowedOrigins=[], executeAI, executorAvailable=()=>false, companyData=true, publicOrigin }) {
   const verifySession = verify || (identityURL && createRemoteVerifier(identityURL));
   if (typeof verifySession !== 'function') throw error('HT_IDENTITY_REQUIRED');
   const origins = new Set(allowedOrigins);
   const grants = new Map(), jobs = new Map(), bindings = new Map(), devices = new Map();
-  let closing = false;
+  let closing = false, assets = null;
   function localAvailability(accountId,botId) { return bindings.has(grantKey(accountId,botId)) || (typeof executeAI === 'function' && executorAvailable(accountId,botId) === true); }
   function availability(accountId,botId) { return localAvailability(accountId,botId) || [...devices.values()].some(d=>d.accountId===accountId&&d.botId===botId&&d.expiresAt>Date.now()); }
   function authorityChanged(event) {
@@ -143,6 +144,7 @@ async function createHumanTeamServer({ dir, identityURL, verify, host='127.0.0.1
     finally{job.cleanup();}
   }
   const server = http.createServer(async (req,res) => {
+    if (assets && !closing && !String(req.url).startsWith('/api/human-team/')) { assets.handleRequest(req,res); return; }
     res.setHeader('content-type','application/json; charset=utf-8');
     res.setHeader('cache-control','no-store');
     res.setHeader('x-content-type-options','nosniff');
@@ -171,6 +173,7 @@ async function createHumanTeamServer({ dir, identityURL, verify, host='127.0.0.1
         result = {ok:true,run:publicRun,duplicate:Boolean(begun.duplicate)};
       } else {
         result = core.dispatch(principal,action,value);
+        if (assets && action === 'removeMember') assets.store.revokeRemovedMemberNodes(principal,value.teamId,result.result.memberId);
         if (action === 'setTakeover' && value.enabled === true && !result.result?.duplicate) {
           const account = core.account(principal), state = core.dispatch(principal,'state',{});
           const room = state.rooms.find(row => row.id === value.roomId);
@@ -186,8 +189,12 @@ async function createHumanTeamServer({ dir, identityURL, verify, host='127.0.0.1
     }
   });
   server.requestTimeout = 15000; server.headersTimeout = 10000;
-  try { await new Promise((resolve,reject) => {server.once('error',reject);server.listen(port,host,resolve);}); }
-  catch (cause) {await core.close();throw cause;}
+  try {
+    if(publicOrigin && (new URL(publicOrigin).protocol!=='https:' || new URL(publicOrigin).origin!==publicOrigin)) throw error('HT_INVALID_PUBLIC_ORIGIN');
+    if(companyData) assets=await require('../vendor/zhitro-wave/src/server.cjs').createService({dir:path.join(dir,'company-data'),openbotRoot:path.resolve(__dirname,'..'),identityURL,verify:verifySession,core,listen:false,allowedOrigins,serviceOrigin:()=>publicOrigin||`http://${host==='::1'?'[::1]':host}:${server.address().port}`});
+    await new Promise((resolve,reject) => {server.once('error',reject);server.listen(port,host,resolve);});
+  }
+  catch (cause) {await assets?.close();await core.close();throw cause;}
   const address = server.address(), url = `http://${address.family === 'IPv6'?'['+address.address+']':address.address}:${address.port}`;
   let closePromise;
   return {url,address,core,
@@ -200,7 +207,7 @@ async function createHumanTeamServer({ dir, identityURL, verify, host='127.0.0.1
     close() {
       if (closePromise) return closePromise;
       closing = true;grants.clear();for (const job of jobs.values()) job.controller.abort();
-      closePromise = (async () => {await Promise.allSettled([...jobs.values()].map(job=>job.promise));await new Promise(resolve=>{server.close(resolve);server.closeIdleConnections();});await core.close();bindings.clear();devices.clear();})();
+      closePromise = (async () => {await Promise.allSettled([...jobs.values()].map(job=>job.promise));await assets?.close();await new Promise(resolve=>{server.close(resolve);server.closeIdleConnections();});await core.close();bindings.clear();devices.clear();})();
       return closePromise;
     },
   };

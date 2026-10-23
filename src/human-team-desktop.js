@@ -5,6 +5,7 @@ const crypto=require('node:crypto');
 const {atomicWrite}=require('./unified-thread-store');
 const {HumanTeamClient}=require('./human-team-client');
 const {createHumanTeamServer}=require('./human-team-server');
+const {createCollectionDesktop}=require('./zhitro-wave-desktop');
 const digest=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const failure=(code,message)=>Object.assign(new Error(message||code),{code});
 const PUBLIC_ACTIONS=new Set(['state','messages','createTeam','createDepartment','createInvite','previewInvite','acceptInvite','revokeInvite','removeMember','setDepartmentMembers','transferAdmin','acceptTransfer','cancelTransfer','sendMessage','setTakeover','requestAI']);
@@ -17,12 +18,13 @@ function readPrivate(file){
 function origin(value){const url=new URL(value);if(url.username||url.password||url.search||url.hash||url.pathname!=='/'||!['http:','https:'].includes(url.protocol)||url.protocol==='http:'&&!['127.0.0.1','[::1]','localhost'].includes(url.hostname))throw failure('HT_INVALID_URL','请输入 HTTPS 服务地址；本机服务可使用 HTTP');return url.origin;}
 
 /** Desktop owns tokens and model bindings. The renderer sees only public projections. */
-async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,getBots,getPrimaryBotId,getProjects=async()=>[],model,client:providedClient,createServer=createHumanTeamServer,pollMs=3000}){
+async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,getBots,getPrimaryBotId,getProjects=async()=>[],model,client:providedClient,createServer=createHumanTeamServer,pollMs=3000,collectionOptions={}}){
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
   const st=fs.lstatSync(dir);if(!st.isDirectory()||st.isSymbolicLink()||st.mode&0o077||st.uid!==process.getuid())throw failure('HT_UNSAFE_STORE','团队目录必须为当前用户私有');
   const file=path.join(dir,'desktop.json');let settings=readPrivate(file)||{schema:1,localNode:null,bindings:{}};
   if(settings.schema!==1||!settings.bindings||typeof settings.bindings!=='object')throw failure('HT_RECOVERY_REQUIRED','团队连接资料需要核查');
   const client=providedClient||new HumanTeamClient({dir:path.join(dir,'client'),encrypt,decrypt,persistSession});
+  const collection=createCollectionDesktop({...collectionOptions,dir:path.join(dir,'collection'),client,getBots});
   let server=null,opening=null,closed=false,generation=0,polling=false,timer=null;
   const active=new Map(),proposals=new Map();
   const save=next=>{atomicWrite(file,next);settings=next;};
@@ -111,10 +113,11 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
       const started=await ensureServer(value.identityURL);return {ok:true,result:{nodeURL:started.url}};
     }
     if(action==='status'){await restore();schedule();return client.status();}
-    if(action==='configure'){cancel();return client.configure(value);}
+    if(action==='configure'){cancel();await collection.cancel();return client.configure(value);}
     if(action==='sendCode')return client.sendCode(value);
-    if(action==='signIn'){const result=await client.signIn(value);cancel();schedule();void poll();return result;}
-    if(action==='signOut'){cancel();proposals.clear();return client.signOut();}
+    if(action==='signIn'){await collection.cancel();const result=await client.signIn(value);cancel();schedule();void poll();return result;}
+    if(action==='signOut'){cancel();proposals.clear();await collection.cancel();return client.signOut();}
+    if(collection.supports(action))return collection.handle(action,value);
     if(action==='localBots'){
       const {binding}=await ownBinding();return {ok:true,bots:getBots().filter(b=>model.available(b.id)).map(b=>({id:b.id,name:b.name})),boundBotId:binding?.botId||null};
     }
@@ -139,6 +142,6 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
     if(!PUBLIC_ACTIONS.has(action))throw failure('HT_INVALID_ACTION','不支持的团队操作');
     const result=await business(action,value);if(action==='setTakeover'){schedule();void poll();}return result;
   }
-  return {handle,client,async close(){if(closed)return;closed=true;cancel();clearInterval(timer);client.close();if(opening)await opening.catch(()=>{});if(server)await server.close();await model.close?.();}};
+  return {handle,client,async close(){if(closed)return;closed=true;cancel();clearInterval(timer);await collection.close();client.close();if(opening)await opening.catch(()=>{});if(server)await server.close();await model.close?.();}};
 }
 module.exports={createHumanTeamDesktop};
