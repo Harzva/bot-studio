@@ -9,14 +9,14 @@ const HTML = 'renderer/index.html';
 const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
-// Registered after actual source Electron interactions and native CXLuna review.
-// Evidence: superterminal-mainline-install-20261023/ui-baseline-review.json on the verified Benchmark volume.
-// Third-party CLI faint-text limitation is recorded; exact packaged acceptance remains a separate gate.
+// SSO component registered after 31 headless production-renderer interactions and native CXLuna visual review.
+// Evidence: team-sso-20261023/ui-baseline-review.json on the verified Benchmark volume.
+// Preserves the other 346 protected files; full Electron/package/install acceptance is still a separate gate.
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261023-superterminal-company-reviewed",
-  "uiSourceCommit": "16f8997c81712b8bfb19c8fa70ad1e0d11895340",
-  "kernelSourceCommit": "47200fa22968a4c55bbd7d15b520e0e86ba3ff25",
-  "installedSourceSha256": "db020ad9cb347144895d1a9d3f0a0529d61ff26a444d6d9ca260b8d4c10e1ef1"
+  "id": "openbot-native-ui-20261023-team-sso-component-reviewed",
+  "uiSourceCommit": "c8a1ae5b248bcb78a745007975c75b8cbe18298e",
+  "kernelSourceCommit": "e26d15e7311cc579c11aa7f5b533b5752f29d4ea",
+  "installedSourceSha256": "75054d2067615105d4d5b220bc19da42489fe70959b6ee6941ec91d46c55b63c"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
