@@ -6,6 +6,23 @@ const { fingerprint, hash } = require('./build-manifest');
 const { checkUiBaseline } = require('./check-ui-baseline');
 const root = path.resolve(__dirname, '..');
 
+function verifyCodexHomeDistribution(asar, archive, build) {
+  const base = 'vendor/codexhome-manager/';
+  const provenance = JSON.parse(asar.extractFile(archive, base + 'PROVENANCE.json').toString('utf8'));
+  if (provenance.repository !== 'https://github.com/Harzva/codexhome-manager' ||
+      provenance.commit !== '17d3d2b960a82f523137d5f61d54a00d084176c1' ||
+      provenance.binary !== 'bin/darwin-arm64/codexhome') throw new Error('Unsupported CodexHome provenance');
+  const name = base + provenance.binary;
+  if (!asar.statFile(archive, name).unpacked) throw new Error('CodexHome executable is not physically unpacked');
+  const physical = path.join(archive + '.unpacked', name), stat = fs.lstatSync(physical);
+  if (!stat.isFile() || stat.isSymbolicLink() || fs.realpathSync(physical) !== physical || !(stat.mode & 0o111)) {
+    throw new Error('CodexHome executable must be a physical executable regular file');
+  }
+  const digest = hash(fs.readFileSync(physical));
+  if (digest !== build.files[name] || digest !== provenance.sha256) throw new Error('CodexHome executable digest mismatch');
+  return { version: provenance.version, sha256: digest, unpacked: true };
+}
+
 function verifyDshDistribution(asar, archive, build, pkg = {}) {
   const required = [
     'node_modules/@openbot/bot-agent-runtime/package.json',
@@ -79,6 +96,7 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
     }
   }
   const dshRuntime = pkg.dependencies?.['@openbot/bot-agent-runtime'] ? verifyDshDistribution(asar, archive, build, pkg) : undefined;
+  const codexHome = build.files['vendor/codexhome-manager/PROVENANCE.json'] ? verifyCodexHomeDistribution(asar, archive, build) : undefined;
   if (build.files['src/node-pty-asar-compat.js']) {
     const compat = require('../src/node-pty-asar-compat');
     if (build.productionDependencies['node_modules/node-pty']?.version !== compat.version ||
@@ -104,7 +122,8 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
       if (!build.productionDependencies[base]) throw new Error('Unexpected dependency found in release app: ' + base);
     }
   }
-  return { dependencyCount: Object.keys(build.productionDependencies).length, productionSha256: build.productionSha256, ...(dshRuntime ? { dshRuntime } : {}) };
+  return { dependencyCount: Object.keys(build.productionDependencies).length, productionSha256: build.productionSha256,
+    ...(dshRuntime ? { dshRuntime } : {}), ...(codexHome ? { codexHome } : {}) };
 }
 
 async function main() {
@@ -145,4 +164,4 @@ async function main() {
     sourceSha256: build.sourceSha256, capturePlugin, uiBaseline, ...dependencies, dmgSha256: dmg ? hash(fs.readFileSync(dmg)) : null, signature: 'ad-hoc; not notarized' }, null, 2));
 }
 if (require.main === module) main().catch((e) => { console.error(e.message); process.exitCode = 1; });
-module.exports = { verifyPackagedApp, verifyDshDistribution };
+module.exports = { verifyPackagedApp, verifyDshDistribution, verifyCodexHomeDistribution };

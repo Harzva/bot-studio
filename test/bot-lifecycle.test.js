@@ -12,6 +12,7 @@ function helpers(board, state, extras = {}) {
   const start = source.indexOf('\nfunction cancelInvalidToolRuns('), end = source.indexOf('\nfunction changeScreenControl(', start);
   return vm.runInNewContext(source.slice(start, end) + '\n({replaceCurrentState, assertTaskBot});', {
     board, currentState: state, streams: new Map(), toolRuns: new Map(), healthChecks: new Map(), agentRuntime: null,
+    codexHomeRuntime: null, trackExecution: pending => pending,
     supervisor: null, botServiceManager: null, feishuManager: null, superterminalManager: null, sessionBotId, console: { warn() {} }, ...extras
   });
 }
@@ -99,17 +100,21 @@ async function run() {
     h.replaceCurrentState({ primaryBotId: 'survivor', bots: [{ id: 'survivor' }] });
     assert.deepEqual(reset.sort(), ['desktop:queued', 'desktop:victim', 'oneshot:victim', 'telegram:victim:123']);
   });
-  await test('删除或切换执行位置关闭该Bot终端，主角色切换保留终端', async () => {
-    const disposed = [];
+  await test('删除或切换执行位置关闭该Bot终端和Codex Home会话，主角色切换保留', async () => {
+    const disposed = [], resetHomes = [];
     const h = helpers(null, { primaryBotId: 'a', bots: [{ id: 'a', executionLocation: 'local' }, { id: 'b', executionLocation: 'local' }] }, {
-      superterminalManager: { disposeBot: async id => { disposed.push(id); } }, trackExecution: pending => pending
+      superterminalManager: { disposeBot: async id => { disposed.push(id); } },
+      codexHomeRuntime: { resetBot: async id => { resetHomes.push(id); } }
     });
     h.replaceCurrentState({ primaryBotId: 'b', bots: [{ id: 'a', executionLocation: 'local' }, { id: 'b', executionLocation: 'local' }] });
     assert.deepEqual(disposed, []);
+    assert.deepEqual(resetHomes, []);
     h.replaceCurrentState({ primaryBotId: 'b', bots: [{ id: 'a', executionLocation: 'node' }, { id: 'b', executionLocation: 'local' }] });
     assert.deepEqual(disposed, ['a']);
+    assert.deepEqual(resetHomes, ['a']);
     h.replaceCurrentState({ primaryBotId: 'a', bots: [{ id: 'a', executionLocation: 'node' }] });
     assert.deepEqual(disposed, ['a', 'b']);
+    assert.deepEqual(resetHomes, ['a', 'b']);
   });
   return results;
 }

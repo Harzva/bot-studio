@@ -9,7 +9,7 @@ const fail = () => Object.assign(new Error('任务执行来源无效'), { code: 
 function projectExecution(value) {
   if (!value || value.schema !== 1 || !id(value.runId) || !id(value.executorId) ||
       !Number.isSafeInteger(value.generation) || value.generation < 0 ||
-      ![null, 'cli', 'acp'].includes(value.transport)) return null;
+      ![null, 'cli', 'acp', ...(value.executorId === 'agent:codex' ? ['appserver'] : [])].includes(value.transport)) return null;
   const result = { schema: 1, runId: value.runId, executorId: value.executorId,
     transport: value.transport, generation: value.generation };
   for (const key of ['adapterVersion', 'agentVersion']) {

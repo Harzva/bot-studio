@@ -1,0 +1,583 @@
+#!/usr/bin/env node
+'use strict';
+
+// Real source/packaged Electron acceptance for the Codex Home settings flow.
+// Uses only an isolated profile and empty owned Homes. Never begins sign-in or
+// sends a model turn. This file is intentionally prepared but not auto-run.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { _electron } = require('playwright-core');
+const { fingerprint } = require('../src/build-fingerprint');
+const { checkUiBaseline } = require('../scripts/check-ui-baseline');
+const fullHarness = require('./full-integration-candidate-helper');
+const { gracefulClose } = require('./org-chart-fixtures');
+const { preserveProfileArchive } = require('./unified-ui-archive-helper');
+const { verifyGuiWindow } = require('./superterminal-gui-window');
+
+const root = path.resolve(__dirname, '..');
+const workspaceRoot = path.resolve(root, '../..');
+const sourceMode = process.argv.includes('--source');
+const candidateApp = process.env.OPENBOT_MULTI_CODEX_NATIVE_APP
+  ? path.resolve(process.env.OPENBOT_MULTI_CODEX_NATIVE_APP) : '';
+const candidateIdentityFile = process.env.OPENBOT_MULTI_CODEX_NATIVE_IDENTITY
+  ? path.resolve(process.env.OPENBOT_MULTI_CODEX_NATIVE_IDENTITY) : '';
+const expectedAsarSha256 = process.env.OPENBOT_MULTI_CODEX_NATIVE_EXPECTED_ASAR_SHA256 || '';
+const expectedOwner = 'MULTI-CODEX-HOME-20261023';
+const expectedNonce = process.env.OPENBOT_SUPERTERMINAL_GUI_LOCK_NONCE || '';
+const evidenceRoot = '/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023';
+const nonce = crypto.randomUUID();
+const evidence = process.env.OPENBOT_MULTI_CODEX_NATIVE_EVIDENCE
+  ? path.resolve(process.env.OPENBOT_MULTI_CODEX_NATIVE_EVIDENCE)
+  : path.join(evidenceRoot, `native-${sourceMode ? 'source' : 'candidate'}-${nonce}`);
+const defaultCodexBin = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex';
+const requestedCodexBin = process.env.OPENBOT_CODEX_APP_SERVER_BIN || defaultCodexBin;
+const uiText = (zh, en) => en;
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+assert(sourceMode || candidateApp, 'Run with --source, or provide an exact packaged candidate and identity.');
+assert(!sourceMode || (!candidateApp && !candidateIdentityFile && !expectedAsarSha256),
+  'Source mode cannot silently ignore packaged candidate inputs.');
+assert(expectedNonce, 'Set OPENBOT_SUPERTERMINAL_GUI_LOCK_NONCE to the nonce issued for this GUI reservation.');
+assert.match(expectedNonce, /^[a-f0-9-]{36}$/i, 'A UUID GUI reservation nonce is required.');
+assert(!expectedNonce.toLowerCase().startsWith('8930cff0'), 'The existing 8930cff0 GUI reservation cannot authorize this run.');
+assert.equal(evidence, path.resolve(evidence), 'Evidence directory must be normalized.');
+assert(evidence === evidenceRoot || evidence.startsWith(evidenceRoot + path.sep), 'Evidence must stay in the task evidence tree.');
+assert(!fs.existsSync(evidence), 'Evidence output must be fresh.');
+
+function verifyReservation() {
+  const reservation = verifyGuiWindow({ expectedNonce });
+  assert.equal(reservation.reserved, true, 'The coordinated GUI reservation must exist before Electron launches.');
+  assert.equal(reservation.owner, expectedOwner, 'A foreign GUI reservation cannot authorize this test.');
+  assert.notEqual(reservation.owner, '8930cff0', 'The current foreign GUI owner is not this test.');
+  return reservation;
+}
+
+function regularFile(file, label) {
+  assert(path.isAbsolute(file) && path.resolve(file) === file, label + ' must be an absolute normalized path.');
+  const stat = fs.lstatSync(file);
+  assert(stat.isFile() && !stat.isSymbolicLink(), label + ' must be a regular non-symlink file.');
+  assert.equal(fs.realpathSync(file), file, label + ' must not follow an alias.');
+  return stat;
+}
+
+function verifyPackagedCandidate(source) {
+  assert(candidateApp && candidateIdentityFile, 'Packaged acceptance requires explicit candidate and identity paths.');
+  assert.match(expectedAsarSha256, /^[a-f0-9]{64}$/, 'Packaged acceptance requires an explicit expected ASAR SHA-256.');
+  assert(candidateApp.endsWith('.app'), 'Packaged candidate must be an App bundle.');
+  assert.notEqual(candidateApp, '/Users/mac/Applications/OpenBot.app', 'The canonical installed App is never a candidate.');
+  assert(candidateApp.startsWith(workspaceRoot + path.sep) || candidateApp.startsWith('/Volumes/酷狼/构建产物/OpenBot/') ||
+    candidateApp.startsWith('/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/'),
+  'Packaged candidate must belong to an owned task build or evidence tree.');
+  const appStat = fs.lstatSync(candidateApp);
+  assert(appStat.isDirectory() && !appStat.isSymbolicLink() && fs.realpathSync(candidateApp) === candidateApp,
+    'Packaged candidate must be a physical owned directory.');
+  assert.equal(appStat.uid, process.getuid());
+  const identityStat = regularFile(candidateIdentityFile, 'candidate identity');
+  assert.equal(identityStat.uid, process.getuid());
+  assert.equal(identityStat.mode & 0o777, 0o600, 'Candidate identity must be private.');
+  assert.equal(identityStat.nlink, 1, 'Candidate identity must have one link.');
+  const identity = JSON.parse(fs.readFileSync(candidateIdentityFile, 'utf8'));
+  assert.equal(identity.candidateApp, candidateApp);
+  assert.equal(identity.sourceRoot, root);
+  assert.equal(identity.sourceSha256, source.sourceSha256);
+  assert.equal(identity.asarSha256, expectedAsarSha256, 'Candidate receipt must match the explicit expected ASAR hash.');
+  const archive = path.join(candidateApp, 'Contents/Resources/app.asar');
+  const executable = path.join(candidateApp, 'Contents/MacOS/OpenBot');
+  regularFile(archive, 'candidate ASAR'); regularFile(executable, 'candidate executable');
+  fs.accessSync(executable, fs.constants.X_OK);
+  const actualAsarSha256 = crypto.createHash('sha256').update(fs.readFileSync(archive)).digest('hex');
+  assert.equal(actualAsarSha256, expectedAsarSha256, 'Packaged App ASAR must match the explicit expected hash.');
+  const asar = require('@electron/asar');
+  const build = JSON.parse(asar.extractFile(archive, 'build-info.json').toString());
+  const packageJson = require('../package.json');
+  assert.equal(identity.version, packageJson.version);
+  assert.equal(build.version, packageJson.version);
+  assert.equal(build.product, packageJson.productName);
+  assert.equal(build.sourceSha256, source.sourceSha256);
+  assert.deepEqual(build.files, source.files);
+  const baseline = checkUiBaseline(root);
+  assert.deepEqual(build.uiBaseline, baseline, 'Packaged acceptance requires a passing current UI baseline.');
+  assert.equal(identity.uiProtectedSha256, baseline.protectedSha256);
+  const release = require('../scripts/release-check').verifyPackagedApp(
+    asar, archive, build, packageJson, require('../package-lock.json'));
+  return { app: candidateApp, executable, sourceSha256: source.sourceSha256, asarSha256: actualAsarSha256, release };
+}
+
+const sourceStart = fingerprint(root, 'desktop', { rejectSymlinks: true });
+const candidateIdentity = sourceMode ? null : verifyPackagedCandidate(sourceStart);
+const initialReservation = verifyReservation();
+const codexStat = fs.statSync(requestedCodexBin);
+assert(codexStat.isFile(), 'Selected Codex App Server binary must be an existing regular file.');
+fs.accessSync(requestedCodexBin, fs.constants.X_OK);
+const codexBin = fs.realpathSync(requestedCodexBin);
+const codexBinSha256 = crypto.createHash('sha256').update(fs.readFileSync(codexBin)).digest('hex');
+
+fs.mkdirSync(path.dirname(evidence), { recursive: true, mode: 0o700 });
+fs.mkdirSync(evidence, { mode: 0o700 });
+fs.chmodSync(evidence, 0o700);
+const evidenceStat = fs.lstatSync(evidence);
+assert(evidenceStat.isDirectory() && !evidenceStat.isSymbolicLink() && fs.realpathSync(evidence) === evidence);
+assert.equal(evidenceStat.uid, process.getuid());
+
+const ownedRun = fullHarness.createIsolatedUiHome('ob-multi-codex-native-');
+const profile = ownedRun.profile;
+const userHome = ownedRun.env.HOME;
+const homeRoot = profile + '.codex-homes';
+const registryPath = path.join(userHome, '.codexhome', 'registry.json');
+const importedHome = path.join(ownedRun.owned, 'synthetic-import-home');
+fs.mkdirSync(importedHome, { mode: 0o700 });
+fs.mkdirSync(path.dirname(registryPath), { recursive: true, mode: 0o700 });
+assert.equal(fs.existsSync(path.join(importedHome, 'auth.json')), false);
+
+const botSpecs = [
+  { id: 'mch_research', name: 'Research BOT', avatar: 'orbit', homeAlias: '@research' },
+  { id: 'mch_writing', name: 'Writing BOT', avatar: 'nook', homeAlias: '@writing' }
+];
+const bots = botSpecs.map(bot => ({
+  id: bot.id, name: bot.name, avatar: bot.avatar, color: '#4b89dc', harness: 'legacy', providerId: '', model: '',
+  temperature: 0.4, toolsEnabled: false, containerEnabled: false, executionLocation: 'local',
+  agent: { id: 'codex', name: 'Codex', transport: 'cli', acpSupported: false, model: '' },
+  executorBinding: { schema: 1, executorId: 'agent:codex', transport: 'cli', model: '', revision: 0, generation: 0 },
+  executorState: { status: 'idle' }, persona: '', messages: [], files: [], skills: [], channels: {},
+  memory: { profile: '', journal: [] }, createdAt: 1761000000000
+}));
+const { Store } = require('../src/store');
+const seedResult = new Store(profile).save({
+  bots, activeId: botSpecs[0].id, primaryBotId: botSpecs[0].id, configOpen: false, botMode: 'all', activeSpaceId: '',
+  view: 'chat', sidebarViews: ['bots', 'projects', 'files'], sidebarSwitchStyle: 'tabs', showProgress: true,
+  showToolDetails: false, showBotInteractions: true, chatHistorySide: 'left', companionMode: 'quiet',
+  boardLayout: 'grid', boardDrafts: {}, shared: { files: [], skills: [] }
+});
+assert.equal(seedResult.ok, true, 'The isolated profile must seed only two owned local Bots.');
+fs.writeFileSync(path.join(profile, 'config.json'), JSON.stringify({
+  apiKey: '', baseUrl: '', model: '', profiles: [], activeProfileId: ''
+}), { mode: 0o600 });
+fs.writeFileSync(path.join(profile, 'ui-appearance.json'), JSON.stringify({ schema: 1, theme: 'light', language: 'en' }), { mode: 0o600 });
+
+const reportPath = path.join(evidence, 'multi-codex-native-ui.json');
+const report = {
+  schema: 'openbot.multi-codex-native-ui-e2e/1', ok: false, status: 'running', evidenceDirectory: evidence,
+  mode: sourceMode ? 'source-electron-native-ipc' : 'packaged-electron-native-ipc', candidate: candidateIdentity,
+  source: { sourceSha256: sourceStart.sourceSha256, sourceFileCount: Object.keys(sourceStart.files).length, stable: null },
+  appServer: { executable: codexBin, executableSha256: codexBinSha256, authentication: 'empty managed Homes; file credential store; no login or turn' },
+  isolation: { profile, home: userHome, managedHomeRoot: homeRoot, registryPath, importedHome,
+    rendererNetworkBlocked: true, appServerMethodAllowlist: ['initialize', 'initialized', 'account/read'] },
+  guiReservation: [initialReservation], checks: [], screenshots: [], multiCodexActions: [],
+  rendererRequests: [], rendererErrors: [], serverPids: [], archive: null, cleanup: {}, failure: null,
+  startedAt: new Date().toISOString()
+};
+function saveReport() { fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 }); }
+function check(name, evidenceValue) {
+  report.checks.push({ name, ok: true, evidence: evidenceValue }); saveReport(); console.log('PASS ' + name);
+}
+function verifyFrozen() {
+  const current = fingerprint(root, 'desktop', { rejectSymlinks: true });
+  assert.equal(current.sourceSha256, sourceStart.sourceSha256, 'Source tree changed during native acceptance.');
+  if (!sourceMode) assert.deepEqual(verifyPackagedCandidate(current), candidateIdentity, 'Packaged candidate identity changed.');
+  return current;
+}
+async function until(predicate, label, timeoutMs = 25000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = await predicate();
+    if (value) return value;
+    if (page) await page.waitForTimeout(100); else await wait(100);
+  }
+  throw new Error('Timed out waiting for ' + label + ' after ' + timeoutMs + 'ms.');
+}
+async function capture(name) {
+  verifyReservation(); verifyFrozen();
+  await page.waitForTimeout(160);
+  const file = name + '.png';
+  await page.screenshot({ path: path.join(evidence, file), fullPage: true, animations: 'disabled' });
+  const dimensions = await page.evaluate(() => ({
+    viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio },
+    document: { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight },
+    theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+    colorScheme: getComputedStyle(document.documentElement).colorScheme,
+    page: location.protocol + '//' + location.host + location.pathname
+  }));
+  report.screenshots.push({ file, ...dimensions }); saveReport();
+}
+async function setWindowSize(width, height) {
+  await (await app.browserWindow(page)).evaluate((window, size) => window.setSize(size.width, size.height), { width, height });
+  await page.waitForTimeout(180);
+}
+async function setTheme(theme) {
+  assert(['light', 'dark'].includes(theme), 'Native UI acceptance only selects explicit light and dark themes.');
+  await page.locator('#set-tab-general').click();
+  await page.locator('#set-panel-general').waitFor({ state: 'visible' });
+  const picker = page.locator('#set-theme');
+  await until(async () => !(await picker.isDisabled()), 'native appearance preferences');
+  await picker.selectOption(theme);
+  const appearance = await until(async () => {
+    const value = await page.evaluate(() => ({
+      selected: document.querySelector('#set-theme')?.value,
+      dark: matchMedia('(prefers-color-scheme: dark)').matches,
+      background: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
+    }));
+    return value.selected === theme && value.dark === (theme === 'dark') ? value : null;
+  }, theme + ' theme application');
+  assert(appearance.background, 'The selected native theme must expose its active background token.');
+  check('Native appearance preference applies the ' + theme + ' theme', appearance);
+  await page.locator('#set-tab-apps').click();
+  await page.locator('#set-panel-apps').waitFor({ state: 'visible' });
+}
+async function homeStatus() {
+  const result = await page.evaluate(() => window.grokbot.multiCodexHomeAction({ action: 'status', input: {} }));
+  assert.equal(result?.ok, true, 'Real Home status IPC must succeed: ' + JSON.stringify(result));
+  return result.status;
+}
+async function appCall(method, input) {
+  return page.evaluate(async ({ method, input }) => {
+    try { return await window.grokbot[method](input); }
+    catch (error) { return { rejected: true, code: error.code || '', message: error.message || String(error) }; }
+  }, { method, input });
+}
+async function openApps() {
+  await page.locator('#btn-settings').click();
+  await page.locator('#set-mask').waitFor({ state: 'visible' });
+  await page.locator('#set-tab-apps').click();
+  await page.locator('#set-panel-apps').waitFor({ state: 'visible' });
+  await until(async () => (await page.locator('#multi-codex-home-status').innerText()).length > 0, 'Codex Home status');
+}
+async function previewAndApplyCreate(alias, label) {
+  const rowCount = await page.locator('#multi-codex-home-list .multi-home-row').count();
+  await page.locator('#multi-home-editor summary, .multi-home-editor > summary').first().click();
+  await page.locator('#multi-codex-home-kind').selectOption('create');
+  await page.locator('#multi-codex-home-alias').fill(alias);
+  await page.locator('#multi-codex-home-label').fill(label);
+  await page.getByRole('button', { name: 'Preview changes' }).click();
+  await until(async () => !(await page.locator('#multi-codex-home-plan-preview').evaluate(element => element.hidden)), alias + ' preview');
+  const pathText = await page.locator('.multi-home-plan-summary').innerText();
+  const expectedPath = path.join(homeRoot, alias);
+  assert(pathText.includes(expectedPath), 'Create preview must show its exact isolated path.');
+  assert.equal(fs.existsSync(expectedPath), false, 'Create preview must not create a Home before confirmation.');
+  await capture(`U0${rowCount + 2}-${alias}-create-preview`);
+  await page.locator('[data-mc-action="apply-plan"]').click();
+  await until(async () => (await page.locator('#multi-codex-home-list .multi-home-row').count()) === rowCount + 1, alias + ' create apply');
+  const status = await homeStatus();
+  const home = status.homes.find(item => item.alias === '@' + alias);
+  assert(home, 'Created Home must appear in real registry-backed status.');
+  assert.equal(home.path, expectedPath);
+  assert.equal(fs.existsSync(path.join(home.path, 'auth.json')), false, 'Created Home must have no auth file.');
+  assert.equal(path.dirname(home.path), homeRoot, 'Managed Homes must default to profile + .codex-homes.');
+  return home;
+}
+async function bindBot(home, bot) {
+  const row = page.locator('.multi-home-row[data-home-id="' + home.id + '"]');
+  const selector = row.locator('[data-mc-bind-bot]');
+  await selector.selectOption(bot.id);
+  await until(async () => row.locator('.multi-home-bind-preview').evaluate(element => !element.hidden), bot.name + ' binding preview');
+  assert((await row.locator('.multi-home-bind-preview-copy').innerText()).includes(bot.name));
+  assert((await row.locator('.multi-home-bind-preview-copy').innerText()).includes('Home default model'));
+  await row.locator('[data-mc-action="bind"]').click();
+  await until(async () => (await row.locator('.multi-home-bound-list').innerText()).includes(bot.name), bot.name + ' binding');
+  const state = await appCall('loadState');
+  assert(!state?.rejected, 'The real profile state must remain readable after binding.');
+  const savedBot = state.bots.find(item => item.id === bot.id);
+  assert.equal(savedBot.executorBinding.codexHomeId, home.id);
+  assert.equal(savedBot.executorBinding.transport, 'appserver');
+  assert.equal(savedBot.agent.codexHomeId, home.id);
+  check('Selected ' + bot.name + ' is durably bound to ' + home.alias, {
+    botId: bot.id, homeId: home.id, transport: savedBot.executorBinding.transport,
+    revision: savedBot.executorBinding.revision, model: savedBot.executorBinding.model
+  });
+}
+
+let app = null;
+let page = null;
+let ownedArchive;
+let failure;
+let serverPids = [];
+
+(async () => {
+  verifyFrozen();
+  assert.equal(fs.realpathSync(ownedRun.owned), ownedRun.owned, 'Isolated fixture root must be physical.');
+  const env = { ...ownedRun.env, USERPROFILE: userHome, LANG: 'en_US.UTF-8', TZ: 'Asia/Shanghai',
+    OPENBOT_USERDATA: profile, OPENBOT_CODEX_HISTORY_SOURCES: '[]', CODEXHOME_REGISTRY: registryPath,
+    OPENBOT_CODEX_APP_SERVER_BIN: codexBin };
+  report.environment = { HOME: env.HOME, OPENBOT_USERDATA: env.OPENBOT_USERDATA,
+    CODEXHOME_REGISTRY: env.CODEXHOME_REGISTRY, OPENBOT_CODEX_APP_SERVER_BIN: env.OPENBOT_CODEX_APP_SERVER_BIN,
+    PATH: env.PATH };
+  saveReport();
+  const executable = sourceMode ? require('electron') : candidateIdentity.executable;
+  app = await _electron.launch({ executablePath: executable, args: sourceMode ? [root] : [], cwd: root, env, timeout: 45000 });
+  app.process().stderr?.on('data', () => {}); // Credential-bearing diagnostics are not retained.
+  page = await app.firstWindow();
+  page.setDefaultTimeout(20000);
+  page.on('pageerror', error => { report.rendererErrors.push(String(error.message || error)); saveReport(); });
+  page.on('request', request => {
+    if (/^https?:/i.test(request.url())) { report.rendererRequests.push(request.url()); saveReport(); }
+  });
+  await page.locator('#chat-input').waitFor();
+  const probeInstalled = await app.evaluate(({ app, ipcMain }) => {
+    const handlers = ipcMain._invokeHandlers;
+    const original = handlers instanceof Map && handlers.get('multi-codex-home:action');
+    if (typeof original !== 'function') throw new Error('The real Home IPC handler is unavailable.');
+    globalThis.__multiCodexHomeActions = [];
+    handlers.set('multi-codex-home:action', function(event, request) {
+      globalThis.__multiCodexHomeActions.push(JSON.parse(JSON.stringify(request || {})));
+      return original.call(this, event, request);
+    });
+    const nativeRequire = process.getBuiltinModule('node:module').createRequire(app.getAppPath() + '/package.json');
+    const { CodexAppServerClient } = nativeRequire('./src/codex-app-server');
+    const write = CodexAppServerClient.prototype.write;
+    globalThis.__multiCodexProtocol = [];
+    CodexAppServerClient.prototype.write = function(message) {
+      const method = message.method;
+      globalThis.__multiCodexProtocol.push({ method, pid: this.child?.pid || null });
+      if (!['initialize', 'initialized', 'account/read'].includes(method)) throw new Error('Unexpected Codex RPC during empty-account acceptance: ' + method);
+      return write.call(this, message);
+    };
+    return true;
+  });
+  assert.equal(probeInstalled, true);
+  await app.evaluate(({ session }) => {
+    globalThis.__multiCodexBlockedRequests = [];
+    session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+      globalThis.__multiCodexBlockedRequests.push(details.url);
+      callback({ cancel: true });
+    });
+  });
+  await (await app.browserWindow(page)).evaluate(window => window.setSize(1440, 960));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const runtime = await app.evaluate(({ app }) => ({
+    packaged: app.isPackaged, appPath: app.getAppPath(), userData: app.getPath('userData'),
+    home: process.env.HOME, nodeHome: process.getBuiltinModule('node:os').homedir(), registry: process.env.CODEXHOME_REGISTRY,
+    codexBinary: process.env.OPENBOT_CODEX_APP_SERVER_BIN
+  }));
+  assert.equal(runtime.packaged, !sourceMode);
+  assert.equal(runtime.appPath, sourceMode ? root : path.join(candidateApp, 'Contents/Resources/app.asar'));
+  assert.equal(runtime.userData, profile); assert.equal(runtime.home, userHome); assert.equal(runtime.nodeHome, userHome);
+  assert.equal(runtime.registry, registryPath); assert.equal(runtime.codexBinary, codexBin);
+  report.runtime = runtime; saveReport();
+
+  await openApps();
+  let status = await homeStatus();
+  assert.equal(status.available, true, 'Vendored Home registry CLI must be available in the real app.');
+  assert.equal(status.registryPath, registryPath, 'CODEXHOME_REGISTRY must select the owned registry.');
+  assert.deepEqual(status.homes, []); assert.deepEqual(status.servers, []);
+  assert.equal(fs.existsSync(registryPath), false, 'A read-only empty registry check must not create a user account.');
+  assert.equal(fs.existsSync(path.join(userHome, '.codexhome', 'registry.json')), false, 'No default real-user registry may be touched.');
+  await capture('U01-app-connections-light');
+  check('App Connections reads the isolated empty registry without starting a server or login', {
+    available: status.available, registryPath: status.registryPath, homes: status.homes.length, servers: status.servers.length
+  });
+
+  const firstHome = await previewAndApplyCreate('research', 'Research Home');
+  const secondHome = await previewAndApplyCreate('writing', 'Writing Home');
+  assert.equal(fs.existsSync(path.join(firstHome.path, 'auth.json')), false);
+  assert.equal(fs.existsSync(path.join(secondHome.path, 'auth.json')), false);
+  assert.equal(fs.existsSync(path.join(importedHome, 'auth.json')), false);
+  status = await homeStatus();
+  assert.deepEqual(status.homes.map(home => home.alias).sort(), ['@research', '@writing']);
+  assert.equal(path.dirname(firstHome.path), homeRoot); assert.equal(path.dirname(secondHome.path), homeRoot);
+  assert.equal(fs.existsSync(path.join(profile, '..', path.basename(profile) + '.codex-homes')), true);
+  check('Two managed Homes are real, separate, empty credential stores under profile + .codex-homes', {
+    managedHomeRoot: homeRoot, homes: status.homes.map(home => ({ id: home.id, alias: home.alias, path: home.path, hasAuth: home.hasAuth }))
+  });
+
+  await setTheme('dark');
+  await setWindowSize(970, 740);
+  await page.locator('.multi-home-editor > summary').click();
+  await page.locator('#multi-codex-home-kind').selectOption('import');
+  await page.locator('#multi-codex-home-alias').fill('synthetic-import');
+  await page.locator('#multi-codex-home-label').fill('Synthetic import Home');
+  await page.locator('#multi-codex-home-path').fill(importedHome);
+  await page.getByRole('button', { name: 'Preview changes' }).click();
+  await until(async () => !(await page.locator('#multi-codex-home-plan-preview').evaluate(element => element.hidden)), 'import preview');
+  assert((await page.locator('.multi-home-plan-summary').innerText()).includes(importedHome));
+  assert.equal(fs.existsSync(path.join(importedHome, 'auth.json')), false);
+  await capture('U04-synthetic-import-preview-dark-compact');
+  await page.locator('[data-mc-action="apply-plan"]').click();
+  await until(async () => (await page.locator('#multi-codex-home-list .multi-home-row').count()) === 3, 'synthetic Home import');
+  status = await homeStatus();
+  const imported = status.homes.find(home => home.alias === '@synthetic-import');
+  assert(imported); assert.equal(imported.path, importedHome); assert.equal(imported.hasAuth, false);
+  assert.equal(fs.existsSync(path.join(imported.path, 'auth.json')), false);
+  check('An owned synthetic empty Home imports only after preview and retains no auth file', {
+    homeId: imported.id, path: imported.path, hasAuth: imported.hasAuth, available: imported.available
+  });
+
+  await page.locator('[data-mc-action="refresh"]').click();
+  await until(async () => (await page.locator('#multi-codex-home-message').innerText()).includes('Status refreshed'), 'manual status refresh');
+  status = await homeStatus();
+  assert.equal(status.servers.length, 0, 'Refresh status must not start any account server.');
+  check('Explicit Refresh reads registry status without starting account processes', {
+    actions: report.multiCodexActions.filter(call => call.action === 'status').length,
+    servers: status.servers.length
+  });
+
+  await capture('U05-homes-dark-compact');
+  const compactLayout = await page.evaluate(() => ({ viewportWidth: innerWidth,
+    pageWidth: document.documentElement.scrollWidth,
+    homeRows: Array.from(document.querySelectorAll('#multi-codex-home-list .multi-home-row')).map(row => {
+      const box = row.getBoundingClientRect(); return { left: box.left, right: box.right, width: box.width };
+    }) }));
+  assert(compactLayout.homeRows.length === 3 && compactLayout.homeRows.every(row => row.width > 0 && row.right <= innerWidth + 2),
+    'Compact Home cards must remain within the App window.');
+  check('Dark compact App Connections keeps all three Home cards inside the viewport', compactLayout);
+
+  const managedHomes = [firstHome, secondHome];
+  for (const home of managedHomes) {
+    verifyReservation(); verifyFrozen();
+    const row = page.locator('.multi-home-row[data-home-id="' + home.id + '"]');
+    await row.locator('[data-mc-action="start"]').click();
+    await until(async () => (await row.locator('.multi-home-server-state').innerText()) === 'Running', home.alias + ' App Server');
+    status = await homeStatus();
+    const running = status.servers.find(server => server.id === home.id);
+    assert.equal(running?.state, 'running'); assert(Number.isInteger(running.pid) && running.pid > 0);
+    assert.equal(running.login?.status || 'idle', 'idle');
+    serverPids.push(running.pid); report.serverPids = serverPids.slice(); saveReport();
+  }
+  check('Both fresh managed Homes start independent official Codex App Servers without sign-in', {
+    serverPids: serverPids.slice(), homes: managedHomes.map(home => home.id), importedHomeStarted: false
+  });
+  await setTheme('light');
+  await setWindowSize(1440, 960);
+  await capture('U06-two-official-app-servers-light');
+
+  for (const home of managedHomes) {
+    verifyReservation();
+    const row = page.locator('.multi-home-row[data-home-id="' + home.id + '"]');
+    await row.locator('[data-mc-action="refresh-account"]').click();
+    await until(async () => (await page.locator('#multi-codex-home-message').innerText()).includes('Account details refreshed'), home.alias + ' account read');
+    status = await homeStatus();
+    const server = status.servers.find(item => item.id === home.id);
+    assert(server && server.state === 'running' && server.account === null);
+    assert.equal(server.login?.status || 'idle', 'idle');
+  }
+  assert.equal(fs.existsSync(path.join(firstHome.path, 'auth.json')), false);
+  assert.equal(fs.existsSync(path.join(secondHome.path, 'auth.json')), false);
+  await setTheme('dark');
+  await setWindowSize(970, 740);
+  await capture('U07-empty-account-refresh-dark');
+  check('Account refresh leaves both empty file-store Homes signed out and makes no login or model request', {
+    homes: managedHomes.map(home => home.id), accountState: status.servers.map(server => ({ id: server.id, account: server.account, login: server.login?.status || 'idle' })),
+    loginActions: report.multiCodexActions.filter(call => call.action === 'login').length,
+    rendererRequests: report.rendererRequests.length
+  });
+  assert.equal(report.multiCodexActions.some(call => call.action === 'login'), false, 'No login IPC may run in this acceptance.');
+  assert.equal(report.rendererRequests.length, 0, 'No renderer HTTP request may leave the isolated app.');
+
+  await bindBot(firstHome, botSpecs[0]);
+  await bindBot(secondHome, botSpecs[1]);
+  const boundState = await appCall('loadState');
+  assert.equal(boundState.bots.find(bot => bot.id === botSpecs[0].id).executorBinding.codexHomeId, firstHome.id);
+  assert.equal(boundState.bots.find(bot => bot.id === botSpecs[1].id).executorBinding.codexHomeId, secondHome.id);
+  await page.locator('#set-close').click();
+  await until(async () => !(await page.locator('#set-mask').isVisible()), 'settings close');
+
+  const projectResult = await page.evaluate(async operationId => window.grokbot.unifiedWorkspaceCommand({
+    spaceId: 'personal', scopeRevision: 1, operationId, action: 'createProject',
+    name: 'Owned multi-Codex project', description: 'Synthetic acceptance project; no task execution.'
+  }), 'multi-codex-native:' + crypto.randomUUID());
+  assert.equal(projectResult?.ok, true, 'An owned project fixture must be created through the real Unified Workspace API.');
+  const projectId = projectResult.entity?.id;
+  assert(projectId);
+  const scope = { spaceId: 'personal', scopeRevision: 1 };
+  const catalog = await page.evaluate(scope => window.grokbot.unifiedWorkspaceThreadExecutors(scope), scope);
+  assert.equal(catalog?.ok, true, 'Real thread execution catalog IPC must succeed.');
+  const homeChoices = catalog.choices.filter(choice => choice.id.startsWith('codex-home:'));
+  assert.deepEqual(homeChoices.map(choice => choice.id).sort(), [firstHome, secondHome, imported].map(home => 'codex-home:' + home.id).sort());
+  assert(homeChoices.every(choice => choice.available === true));
+  check('Actual main-process thread catalog includes every registered Codex Home choice', {
+    choices: homeChoices.map(choice => ({ id: choice.id, label: choice.label, available: choice.available }))
+  });
+
+  await page.locator('[data-ouw-view="projects"]').click();
+  await until(async () => await page.locator('[data-ouw-project-id="' + projectId + '"]').count() === 1, 'owned project navigation');
+  await page.locator('[data-ouw-new-task-thread="true"]').click();
+  await page.locator('[data-ouw-thread-create-form="true"]').waitFor({ state: 'visible' });
+  const projectPicker = page.locator('[data-ouw-thread-project-choice="true"]');
+  await projectPicker.selectOption(projectId);
+  const executionPicker = page.locator('[data-ouw-thread-executor-choice="true"]');
+  await until(async () => await executionPicker.locator('option[value^="codex-home:"]').count() === 3, 'thread Home picker choices');
+  await executionPicker.selectOption('codex-home:' + firstHome.id);
+  assert.equal(await executionPicker.inputValue(), 'codex-home:' + firstHome.id);
+  await capture('U08-unified-workspace-thread-home-picker-compact');
+  check('New thread project and execution pickers select the owned project and its Codex Home', {
+    projectId, projectName: await projectPicker.locator('option:checked').innerText(),
+    choiceId: await executionPicker.inputValue(), choiceLabel: await executionPicker.locator('option:checked').innerText()
+  });
+
+  const pageNetwork = await app.evaluate(() => globalThis.__multiCodexBlockedRequests || []);
+  assert.deepEqual(report.rendererRequests, []); assert.deepEqual(pageNetwork, []);
+  const calls = await app.evaluate(() => globalThis.__multiCodexHomeActions || []);
+  const protocol = await app.evaluate(() => globalThis.__multiCodexProtocol || []);
+  assert(calls.filter(call => call.action === 'start').length === 2, 'The probe must observe both real server starts.');
+  assert(protocol.filter(call => call.method === 'initialize').length === 2);
+  assert(protocol.filter(call => call.method === 'account/read').length === 2);
+  assert(protocol.every(call => ['initialize', 'initialized', 'account/read'].includes(call.method)));
+  report.appServer.protocol = protocol;
+  report.multiCodexActions = calls;
+  assert.equal(calls.some(call => call.action === 'login'), false);
+  assert.equal(calls.some(call => call.action === 'start' && call.input?.homeId === imported.id), false,
+    'The imported Home must not use the system credential store.');
+  assert.equal(calls.some(call => call.action === 'refreshAccount' && call.input?.homeId === imported.id), false,
+    'Account refresh is limited to the empty managed file-store Homes.');
+  assert.equal(calls.some(call => call.action === 'login' || call.action === 'refreshAccount' && !managedHomes.some(home => home.id === call.input?.homeId)), false);
+  assert.equal(report.rendererErrors.length, 0, 'No renderer exception is allowed.');
+  report.multiCodexActions = calls;
+  report.network = { rendererRequests: report.rendererRequests, blockedMainRequests: pageNetwork };
+  report.authentication = { loginActions: 0, modelTurns: 0,
+    checkedHomes: managedHomes.map(home => home.id), importedHomeAccountRead: false,
+    authFiles: [firstHome.path, secondHome.path, importedHome].map(home => ({ path: home, exists: fs.existsSync(path.join(home, 'auth.json')) })) };
+  report.ok = true; report.status = 'accepted'; report.finishedAt = new Date().toISOString(); saveReport();
+})().catch(error => {
+  failure = error;
+  report.failure = { message: error.message, stack: error.stack };
+  report.status = 'failed';
+  try { saveReport(); } catch (_) {}
+}).finally(async () => {
+  try {
+    if (app) {
+      const closing = app; app = null;
+      const pid = closing.process().pid;
+      const quit = await gracefulClose(closing, evidence, { timeoutMs: 60000 });
+      report.shutdown = quit;
+      if (ownedRun && fs.existsSync(profile)) {
+        ownedArchive = await preserveProfileArchive({ home: profile, output: evidence, pid });
+        report.archive = ownedArchive;
+        assert.equal(ownedArchive.ok, true);
+        if (ownedArchive.status.status === 'complete') {
+          assert.equal(ownedArchive.copiedVerification.valid, true);
+          const archivedHomes = path.join(ownedArchive.preservedArchive, 'data/profile.codex-homes');
+          assert.equal(fs.existsSync(archivedHomes), false, 'Managed Codex Homes must stay outside the business-profile archive.');
+        }
+      }
+      for (const serverPid of serverPids) {
+        let running = true;
+        try { process.kill(serverPid, 0); } catch (error) { if (error.code === 'ESRCH') running = false; else throw error; }
+        if (running) {
+          await until(async () => { try { process.kill(serverPid, 0); return false; } catch (error) { return error.code === 'ESRCH'; } },
+            'owned Codex App Server ' + serverPid + ' shutdown', 12000);
+        }
+      }
+    }
+  } catch (error) {
+    failure ||= error; report.failure ||= { message: error.message, stack: error.stack }; report.status = 'failed';
+  }
+  try {
+    if (ownedRun && fs.existsSync(ownedRun.owned)) {
+      fullHarness.removeOwnedUiHome(ownedRun.owned);
+      report.cleanup.ownedProfileRemoved = !fs.existsSync(ownedRun.owned);
+    }
+  } catch (error) { failure ||= error; report.failure ||= { message: error.message, stack: error.stack }; report.status = 'failed'; }
+  try {
+    const sourceEnd = fingerprint(root, 'desktop', { rejectSymlinks: true });
+    report.source.sourceSha256End = sourceEnd.sourceSha256;
+    report.source.stable = sourceEnd.sourceSha256 === sourceStart.sourceSha256;
+    assert.equal(report.source.stable, true, 'Source changed during native acceptance.');
+  } catch (error) { failure ||= error; report.failure ||= { message: error.message, stack: error.stack }; report.status = 'failed'; }
+  report.ok = !failure && report.status === 'accepted'; report.status = report.ok ? 'accepted' : 'failed';
+  report.finishedAt = new Date().toISOString();
+  try { saveReport(); } catch (error) { failure ||= error; }
+  if (failure) { console.error(failure.stack || failure); process.exitCode = 1; }
+  else console.log(JSON.stringify({ ok: true, evidence, checks: report.checks.length, screenshots: report.screenshots.length,
+    sourceSha256: sourceStart.sourceSha256, archive: report.archive?.status?.status || null }, null, 2));
+});

@@ -502,3 +502,9 @@ node-pty 1.2.0-beta.15 (MIT)
 The release snapshot applies a verified two-line ASAR helper-path compatibility fix.
 Original and patched SHA-256 values and exact substitutions: src/node-pty-asar-compat.js.
 Upstream package license is preserved in the bundled node_modules/node-pty directory.
+
+CodexHome Manager 0.3.0-alpha.1 (MIT)
+- https://github.com/Harzva/codexhome-manager
+- Source revision 17d3d2b960a82f523137d5f61d54a00d084176c1.
+- Bundled CLI, original license and provenance: vendor/codexhome-manager/.
+- Used through its JSON CLI; OpenBot does not rewrite its registry or copy credentials.

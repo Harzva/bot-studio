@@ -86,7 +86,7 @@ async function fixture(t, options = {}) {
     supervisor: options.supervisor ? { syncAuthority() {}, ...options.supervisor } : null,
     // Production declares these bindings before state replacement. Inactive
     // services are null; omitting either makes optional chaining throw in the VM.
-    botServiceManager: null, feishuManager: null,
+    botServiceManager: null, feishuManager: null, codexHomeRuntime: null,
     currentState: state, store, executionClosing: false, profileWriteBlocked: false,
     unifiedProfileShutdownFence: false, inFlightWorkbenchIpc: new Set(),
     win: { isDestroyed: () => false, webContents: sender }, ipcMain: { handle: (channel, handler) => ipc.set(channel, handler) },

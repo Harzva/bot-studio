@@ -12,7 +12,7 @@ const ENGLISH_BUILTIN_DESCRIPTIONS = Object.freeze({
   dsh: 'Default executor',
   pi: 'Optional executor',
   legacy: 'Original tool loop',
-  'agent:codex': 'One-shot exec calls in the Codex workspace-write sandbox, using local approval settings',
+  'agent:codex': 'App Server: persistent Home session; Codex CLI: one-shot calls.',
   'agent:claude': 'Official Anthropic coding CLI with stream-json events; permissions follow the CLI configuration',
   'agent:gemini': 'Google open-source CLI; this preset uses one-shot calls; permissions follow the CLI configuration',
   'agent:kimi': 'Kimi Code; new Bots default to public ACP, while the original CLI entry point remains available; permissions follow the CLI configuration',

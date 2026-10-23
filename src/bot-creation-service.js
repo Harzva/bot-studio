@@ -26,7 +26,7 @@ class BotCreationService {
     return work;
   }
   input(value) {
-    const allowed = ['name', 'executorId', 'model', 'persona', 'color', 'avatar', 'requestId'];
+    const allowed = ['name', 'executorId', 'model', 'persona', 'color', 'avatar', 'requestId', 'transport', 'codexHomeId'];
     if (!value || Object.getPrototypeOf(value) !== Object.prototype || Reflect.ownKeys(value).some(key =>
       typeof key !== 'string' || !allowed.includes(key) || !Object.hasOwn(Object.getOwnPropertyDescriptor(value, key), 'value'))) {
       throw fail('BOT_CREATION_INVALID', '创建参数不完整或包含未知字段');
@@ -42,6 +42,10 @@ class BotCreationService {
       copy.requestId !== undefined && !/^[A-Za-z0-9_-]{1,100}$/.test(copy.requestId) ||
       copy.color !== undefined && !/^#[a-f0-9]{6}$/i.test(copy.color) ||
       copy.avatar !== undefined && !/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(copy.avatar)) throw fail('BOT_CREATION_INVALID', '名称、执行器或外观参数无效');
+    if ((copy.transport !== undefined || copy.codexHomeId !== undefined) &&
+        (copy.executorId !== 'agent:codex' || copy.transport !== 'appserver' || !/^[a-f0-9]{12}$/.test(copy.codexHomeId || ''))) {
+      throw fail('BOT_CREATION_INVALID', '只有明确绑定 Home 的 Codex 创建请求可指定 App Server');
+    }
     copy.name = copy.name.trim();
     return copy;
   }
@@ -58,7 +62,9 @@ class BotCreationService {
     let { state, prior } = read();
     if (prior) return { ok: true, botId: prior.id, state: structuredClone(state), reused: true };
     const prepared = await this.executors.preflight({ executorId: input.executorId,
-      ...(input.model !== undefined ? { model: input.model } : {}) }, { purpose: 'create' });
+      ...(input.model !== undefined ? { model: input.model } : {}),
+      ...(input.transport !== undefined ? { transport: input.transport } : {}),
+      ...(input.codexHomeId !== undefined ? { codexHomeId: input.codexHomeId } : {}) }, { purpose: 'create' });
     const { agent, model, harness } = prepared;
     ({ state, prior } = read()); // Preserve owner changes made during discovery.
     if (prior) return { ok: true, botId: prior.id, state: structuredClone(state), reused: true };
@@ -70,7 +76,8 @@ class BotCreationService {
       supervisionEnabled: false, toolsEnabled: false, containerEnabled: false, permissionRevision: 0, settingsRevision: 0,
       executionLocation: 'local', channels: { telegram: { connected: false, token: '' } },
       executorBinding: { schema: 1, executorId: prepared.id, transport: prepared.transport,
-        model: agent ? agent.model : model, revision: 0, generation: 0 },
+        model: agent ? agent.model : model,
+        ...(prepared.codexHome ? { codexHomeId: prepared.codexHome.id, codexHomeIdentity: prepared.codexHome.identity } : {}), revision: 0, generation: 0 },
       messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, summary: null, createdAt: Date.now(),
       ...(requestId ? { creationRequest: { id: requestId, digest } } : {}) };
     this.ensureSpace(id);

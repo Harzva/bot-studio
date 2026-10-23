@@ -139,10 +139,54 @@ function jevAdvice() {
 const { createMagpieHost } = require('./vendor/dsh-magpie-openbot');
 let magpieManager;
 let superterminalManager;
+let multiCodexHomeManager, codexHomeRuntime;
+function codexHomesRuntime() {
+  if (!codexHomeRuntime) codexHomeRuntime = new (require('./src/codex-home-runtime').CodexHomeRuntime)({
+    dir: path.join(app.getPath('userData'), 'codex-home-sessions'),
+    resolveHome: id => multiCodexHomes().resolveHome(id), assertOpen: assertExecutionOpen });
+  return codexHomeRuntime;
+}
+function multiCodexBotBusy(id) {
+  return Array.from(streams.values()).some(stream => stream.botId === id) || toolRuns.has(id) || healthChecks.has(id) ||
+    !!board?.list().some(task => task.botId === id && (['queued', 'running'].includes(task.status) ||
+      task.remoteCancelPending || ['sending', 'unknown'].includes(task.remoteSubmission)));
+}
+function multiCodexHomes() {
+  if (!multiCodexHomeManager) multiCodexHomeManager = new (require('./src/multi-codex-home-manager').MultiCodexHomeManager)({
+    home: app.getPath('userData'), runtime: {
+      activeForHome: id => codexHomeRuntime?.activeForHome(id) || 0,
+      closeAll: () => codexHomeRuntime?.closeAll()
+    }, getState: () => currentState,
+    resolveBinary: () => require('./src/codex-app-server-runtime').codexAppServerBinary(process.env),
+    bindingForBot: bot => executorService.binding(bot.id), isBotBusy: multiCodexBotBusy,
+    bindBot: async request => {
+      const result = await executorService.switch(request);
+      sendWorkbench('state:changed', currentState);
+      return result;
+    }, assertOpen: assertExecutionOpen, beforeMutation: settingsCommitContext.assertCurrent,
+    onChanged: () => sendWorkbench('multi-codex-home:changed', {}) });
+  return multiCodexHomeManager;
+}
+async function terminalCodexHome(botId) {
+  const binding = executorService.binding(botId);
+  if (!binding.codexHomeId) return null;
+  const reservation = multiCodexHomes().reserveHome(binding.codexHomeId);
+  try {
+    const home = await multiCodexHomes().resolveHome(binding.codexHomeId);
+    if (home.identity !== binding.codexHomeIdentity) throw Object.assign(new Error('Codex Home 已变化，请重新绑定。'), { code: 'CODEX_HOME_CHANGED' });
+    const stamp = JSON.stringify(binding);
+    return { ...home, release: reservation.release, guard: () => {
+      assertExecutionOpen();
+      if (JSON.stringify(executorService.binding(botId)) !== stamp) throw Object.assign(new Error('BOT 的 Codex Home 已改变。'), { code: 'CODEX_HOME_CHANGED' });
+    } };
+  } catch (error) { reservation.release(); throw error; }
+}
 function superterminalHost() {
   if (!superterminalManager) superterminalManager = require('./src/superterminal-host').createSuperterminalHost({
     home: path.join(app.getPath('userData'), 'superterminal'),
-    terminalHomeRoot: app.getPath('userData') + '.terminal-homes', assertOpen: assertExecutionOpen });
+    terminalHomeRoot: app.getPath('userData') + '.terminal-homes', assertOpen: assertExecutionOpen,
+    resolveCodexHomeForBot: terminalCodexHome,
+    resolveCodexBinary: () => require('./src/codex-app-server-runtime').codexAppServerBinary(process.env) });
   return superterminalManager;
 }
 function superterminalScope(botId, scope = {}) {
@@ -1111,18 +1155,30 @@ async function getUnifiedWorkspaceService() {
         if (options.thread.executionBinding) {
           const binding = options.thread.executionBinding;
           const prepared = await executorCatalog.preflight({ executorId: binding.executorId,
-            transport: binding.transport, model: binding.model }, { purpose: 'run', bot: options.bot });
+            transport: binding.transport, model: binding.model,
+            ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}) }, { purpose: 'run', bot: options.bot });
           const beforeThreadNative = () => { options.beforeExecute(); assertExecutorExecutable(prepared.executableIdentity); };
           beforeThreadNative();
-          if (binding.transport === 'appserver') return trackExecution(require('./src/codex-workspace-executor').runCodexWorkspaceTurn({
-            ...nativeOptions, bin: prepared.executableIdentity.path, beforeExecute: beforeThreadNative,
-            continuation: options.thread.nativeContinuation || null, previousLink: options.previousNativeLink || null }));
+          if (binding.transport === 'appserver') {
+            const threadOptions = { ...nativeOptions, bin: prepared.executableIdentity.path, beforeExecute: beforeThreadNative,
+              continuation: options.thread.nativeContinuation || null, previousLink: options.previousNativeLink || null };
+            if (prepared.codexHome) return trackExecution(codexHomesRuntime().runThread({ ...threadOptions, sessionKey: undefined,
+              codexHome: prepared.codexHome, codexHomeIdentity: binding.codexHomeIdentity }));
+            return trackExecution(require('./src/codex-workspace-executor').runCodexWorkspaceTurn(threadOptions));
+          }
           return trackExecution(agentRuntime.run({ ...nativeOptions, bin: prepared.executableIdentity.path, beforeExecute: beforeThreadNative }));
         }
         // Personal bindings retain their existing credential/adapter policy.
         // Scoped instances use the explicitly resolved instance configuration;
         // no personal chat, memory or native session is reused.
         if (options.spaceId === 'personal') return trackExecution(executionHost.runNativeTask(nativeOptions));
+        if (nativeOptions.transport === 'appserver') {
+          const prepared = await executorCatalog.preflight({ executorId: 'agent:codex', transport: 'appserver',
+            model: options.bot.agent?.model, codexHomeId: options.bot.executorBinding?.codexHomeId }, { purpose: 'run', bot: options.bot });
+          if (!prepared.codexHome) throw Object.assign(new Error('请为此工作空间 BOT 明确绑定 Codex Home。'), { code: 'CODEX_HOME_REQUIRED' });
+          return trackExecution(codexHomesRuntime().run({ ...nativeOptions, bin: prepared.executableIdentity.path,
+            codexHome: prepared.codexHome, codexHomeIdentity: options.bot.executorBinding.codexHomeIdentity }));
+        }
         return trackExecution(agentRuntime.run(nativeOptions));
       },
       onChanged: payload => sendWorkbench('unified-workspace:changed', payload)
@@ -1134,6 +1190,7 @@ async function getUnifiedWorkspaceService() {
 
 function threadExecutionProfiles() {
   if (!unifiedThreadExecutionProfiles) unifiedThreadExecutionProfiles = new ThreadExecutionProfiles({ config, executorCatalog,
+    getCodexHomes: () => multiCodexHomes().choices(),
     getDefaultModel: effective => {
       const candidates = [...currentState.bots].sort((a, b) => (b.id === currentState.primaryBotId ? 1 : 0) - (a.id === currentState.primaryBotId ? 1 : 0));
       const bot = candidates.find(item => !item.agent?.id && !['node', 'remote'].includes(item.executionLocation) &&
@@ -1315,8 +1372,12 @@ function resetDeletedAgentSessions() {
 
 function replaceCurrentState(next) {
   const previousPrimary = currentState.primaryBotId;
+  const removedCodexBots = codexHomeRuntime ? currentState.bots.filter(old => !next.bots.some(bot => bot.id === old.id && bot.executionLocation === old.executionLocation)) : [];
   const removedTerminalBots = superterminalManager ? currentState.bots.filter(old => !next.bots.some(bot => bot.id === old.id && bot.executionLocation === old.executionLocation)) : [];
   currentState = next;
+  for (const bot of removedCodexBots) trackExecution(codexHomeRuntime.resetBot(bot.id)).catch(error => {
+    console.warn('[codex-home] BOT session cleanup failed: ' + error.code);
+  });
   for (const bot of removedTerminalBots) trackExecution(superterminalManager.disposeBot(bot.id)).catch(error => {
     console.warn('[superterminal] BOT terminal cleanup failed: ' + error.code);
   });
@@ -1480,10 +1541,10 @@ function botHealthPlan(bot) {
   if (bot.toolsEnabled !== true && bot.agent && bot.agent.id) {
     const spec = agents.getSpec(bot.agent.id);
     if (!spec) throw new Error('找不到绑定的智能体，请重新选择');
-    const transport = bot.agent.transport === 'acp' ? 'acp' : 'cli';
+    const transport = bot.agent.transport || spec.defaultTransport || (spec.cli ? 'cli' : 'acp');
     return {
       identity: { harness: spec.id + ':' + transport, engineVersion: require('./package.json').version, adapterVersion: '0.1.0',
-        providerId: spec.id, baseUrl: spec.bin, model: bot.agent.model || '执行器默认模型', apiKey: '' },
+        providerId: spec.id + (bot.executorBinding?.codexHomeId ? ':' + bot.executorBinding.codexHomeId : ''), baseUrl: spec.bin, model: bot.agent.model || '执行器默认模型', apiKey: '' },
       probe: async ({ signal }) => {
         const nonce = 'OB_HEALTH_' + crypto.randomBytes(6).toString('hex');
         const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-health-'));
@@ -2017,7 +2078,7 @@ async function runAgentChat(event, streamId, r, turn) {
   const id = String(r.agent.id);
   const spec = agents.getSpec(id);
   if (!spec) throw new Error('未知的智能体：' + id);
-  if (r.agent.transport != null && !['cli', 'acp'].includes(r.agent.transport)) throw Object.assign(new Error('不支持的智能体协议'), { code: 'AGENT_TRANSPORT_UNSUPPORTED' });
+  if (r.agent.transport != null && !['cli', 'acp', ...(id === 'codex' ? ['appserver'] : [])].includes(r.agent.transport)) throw Object.assign(new Error('不支持的智能体协议'), { code: 'AGENT_TRANSPORT_UNSUPPORTED' });
   const transport = r.agent.transport || spec.defaultTransport || (spec.cli ? 'cli' : 'acp');
   const sender = event.sender;
   const controller = turn ? turn.controller : new AbortController();
@@ -2200,8 +2261,10 @@ function runNativeBrowserChat(event, streamId, req, bot, turn) {
           guard, selfOnly: true, onEvent, trackDependency: turn?.trackDependency }),
           ...(turn ? { trackDependency: turn.trackDependency } : {}) } });
       guard();
-      const out = await executionHost.runNativeTask({ sessionKey: 'browser:' + bot.id, botId: bot.id, spec,
-        transport: bot.agent.transport === 'acp' ? 'acp' : 'cli', model: bot.agent.model,
+      // The browser bridge has per-turn authority. Keep its native connection
+      // fresh; the host transcript below carries conversational context.
+      const out = await executionHost.runNativeTask({ ...(bot.agent.transport === 'appserver' ? {} : { sessionKey: 'browser:' + bot.id }), botId: bot.id, spec,
+        transport: bot.agent.transport || spec.defaultTransport || (spec.cli ? 'cli' : 'acp'), model: bot.agent.model,
         mcpServers: bridge.mcpServers, cwd: store.ensureSpace(bot.id), signal: controller.signal, beforeExecute: guard,
         ...(workspaceBrowserAuthority ? { workspaceBrowserAuthority, hostId: host.id, screenDriverId } : {}),
         timeoutMs: 180000, onPermission: (params, operation) => requestAgentPermission(params, run, operation?.signal || controller.signal),
@@ -2975,6 +3038,7 @@ function stampName() {
 
 function profileIdle({ marketCommit = false } = {}) {
   if (!marketCommit && marketFleetService?.isBusy()) return false;
+  if (typeof multiCodexHomeManager !== 'undefined' && multiCodexHomeManager?.isBusy()) return false;
   return !executionClosing && !appRecording?.active && !capturePluginManager?.busy() && !gameRoomRecordingHost?.coordinator?.active && !gameSpaceService?.isBusy() && !gameMarket?.isBusy() && !projectWatchDesktop?.isBusy() && !(typeof localDiscoveryHost !== 'undefined' && localDiscoveryHost?.job) && !projectCollaborationHost?.isBusy() && !magpieManager?.isBusy() && !superterminalManager?.isBusy() && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
     !(desktopSteering && desktopSteering.snapshot().lanes.some(lane => lane.activeStreamId || lane.pendingStreamId || lane.blocked)) &&
     !hub.chains.size && !hub.turns.size && !hub.pendingBindings.size && !cloudOnboarding?.active &&
@@ -3121,6 +3185,31 @@ function registerIpc() {
       } });
       return { ...result, ok: true };
     } catch (error) { return { ok: false, code: error.code || 'TERMINAL_FAILED', message: error.message || '终端操作失败。' }; }
+  });
+  handle('multi-codex-home:action', async (_event, request) => {
+    try {
+      assertExecutionOpen();
+      if (!request || typeof request.action !== 'string' || Object.keys(request).some(key => !['action', 'input'].includes(key))) {
+        throw Object.assign(new Error('Codex Home 请求无效。'), { code: 'CODEXHOME_INVALID_INPUT' });
+      }
+      if (request.action === 'chooseImport') {
+        if (request.input && Object.keys(request.input).length) throw Object.assign(new Error('选择目录不接受参数。'), { code: 'CODEXHOME_INVALID_INPUT' });
+        const picked = await dialog.showOpenDialog(win, { title: '选择已有 Codex Home', properties: ['openDirectory', 'showHiddenFiles'] });
+        assertExecutionOpen();
+        return { ok: true, ...(picked.canceled ? { cancelled: true } : { path: picked.filePaths[0] }) };
+      }
+      const result = await multiCodexHomes().action(request.action, request.input || {});
+      if (request.action === 'login' && ['chatgpt', 'chatgptDeviceCode'].includes(result.login?.type)) {
+        // The account client already validates the official HTTPS auth URL.
+        // Only the explicit login action may open it; polling never does.
+        try { await shell.openExternal(result.login.authUrl || result.login.verificationUrl); }
+        catch (_) {
+          await multiCodexHomes().pool.cancelLogin(request.input?.homeId).catch(() => multiCodexHomes().pool.stop(request.input?.homeId));
+          throw Object.assign(new Error('浏览器未能打开，已取消此次登录。请检查默认浏览器后重试，或使用设备码登录。'), { code: 'CODEX_LOGIN_BROWSER_FAILED' });
+        }
+      }
+      return result;
+    } catch (error) { return { ok: false, code: error.code || 'CODEXHOME_FAILED', message: error.message || 'Codex Home 操作未完成。' }; }
   });
   handle('magpie:install', async (_event, input) => {
     assertExecutionOpen();
@@ -3572,6 +3661,7 @@ function registerIpc() {
     try {
       const keys = new Set(['desktop:' + botId, ...agentRuntime.sessionKeys()]);
       await Promise.all(Array.from(keys).filter(key => sessionBotId(key) === botId).map(key => agentRuntime.reset(key)));
+      await codexHomeRuntime?.resetBot(botId);
       return { ok: true, message: '执行会话已重置；下一轮使用新会话' };
     }
     catch (e) { return { ok: false, message: e.message }; }
@@ -3612,9 +3702,8 @@ function registerIpc() {
     const spec = apiTarget ? null : agents.getSpec(agentId);
     if (!apiTarget && !spec) return { ok: false, message: '先选一个本机智能体（点侧栏「接入本机智能体」）' };
 
-    if (!apiTarget && r.transport != null && !['cli', 'acp'].includes(r.transport)) return { ok: false, code: 'AGENT_TRANSPORT_UNSUPPORTED', message: '不支持的智能体协议' };
-    const transport = r.transport === 'acp' ? 'acp' : r.transport === 'cli' ? 'cli' :
-      (hasWorkspaceBinding(bot) ? bot.agent.transport : spec?.defaultTransport || (spec?.cli ? 'cli' : 'acp'));
+    if (!apiTarget && r.transport != null && !['cli', 'acp', ...(agentId === 'codex' ? ['appserver'] : [])].includes(r.transport)) return { ok: false, code: 'AGENT_TRANSPORT_UNSUPPORTED', message: '不支持的智能体协议' };
+    const transport = r.transport || bot.agent?.transport || spec?.defaultTransport || (spec?.cli ? 'cli' : 'acp');
     if (!apiTarget && transport === 'cli' && !spec.cli) return { ok: false, code: 'AGENT_TRANSPORT_UNSUPPORTED', message: spec.name + ' 仅支持 ACP 方式' };
     if (!apiTarget && transport === 'acp' && !spec.acp) {
       return { ok: false, message: spec.name + ' 没有 ACP 模式，改用 CLI 派单' };
@@ -4915,7 +5004,7 @@ app.whenReady().then(async () => {
   });
   secrets = settingsCommitContext.protect(new Secrets(app.getPath('userData')), ['set', 'remove']);
   agentAdapterStore = new AgentAdapterStore({ dir: path.join(app.getPath('userData'), 'agent-adapters'), runtime: agents });
-  executorCatalog = new ExecutorCatalog({ resolveApiBinding: bot => ({
+  executorCatalog = new ExecutorCatalog({ resolveCodexHome: id => multiCodexHomes().resolveHome(id), resolveApiBinding: bot => ({
     executorId: agentDriver.describeAgentDriver(bot.harness || undefined).id,
     model: botApiSettings(bot, config.effective(bot.providerId)).model
   }), checkApi: (input, { purpose, bot }) => {
@@ -4988,6 +5077,8 @@ app.whenReady().then(async () => {
     closeSessions: async id => {
       const keys = agentRuntime.sessionKeys();
       for (const key of keys) if (sessionBotId(key) === id) await agentRuntime.reset(key);
+      await codexHomeRuntime?.resetBot(id);
+      await superterminalManager?.disposeBot(id);
     },
     reviewOutcome: (botId, request) => desktopSteering.reviewInterrupted(botId, request.runId),
     projectBinding: (bot, prepared) => {
@@ -5032,7 +5123,7 @@ app.whenReady().then(async () => {
       if (!spec) return Promise.reject(new Error('找不到绑定的本机智能体'));
       executionHost.requireCapability('native-agent');
       const run = { id: 'channel_' + crypto.randomUUID(), botId: bot.id, hostId: executionHost.describe().id,
-        engine: spec.id + ':' + (bot.agent.transport === 'acp' ? 'acp' : 'cli') };
+        engine: spec.id + ':' + (bot.agent.transport || spec.defaultTransport || (spec.cli ? 'cli' : 'acp')) };
       toolHistory.begin({ ...run, model: bot.agent.model });
       try {
         const result = await executionHost.runNativeTask({ botId: bot.id, sessionKey: 'telegram:' + bot.id + ':' + chatId,
@@ -5101,6 +5192,12 @@ app.whenReady().then(async () => {
       } };
       const bot = currentState.bots.find(value => value.id === options.botId);
       assertWorkspaceDispatch(bot);
+      if (guarded.transport === 'appserver') {
+        const lease = executorDispatch.current(options.botId);
+        if (hasWorkspaceBinding(bot) || !lease?.prepared.codexHome) throw Object.assign(new Error('请先在应用连接中为此 BOT 绑定 Codex Home。'), { code: 'CODEX_HOME_REQUIRED' });
+        return codexHomesRuntime().run({ ...guarded, codexHome: lease.prepared.codexHome,
+          codexHomeIdentity: lease.binding.codexHomeIdentity });
+      }
       if (hasWorkspaceBinding(bot)) return agentWorkspace.run(guarded);
       return options.sessionKey ? agentRuntime.run(guarded) : agentRuntime.runOnce({ ...guarded, sessionKey: 'oneshot:' + guarded.botId });
     } });
@@ -5427,7 +5524,9 @@ app.on('before-quit', (event) => {
       }
     }
     const cleanup = [gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
-      cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect(),
+      cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(),
+      multiCodexHomeManager ? multiCodexHomeManager.close() : codexHomeRuntime?.closeAll(),
+      agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect(),
       orgWorkspaceServicePromise && orgWorkspaceServicePromise.then(service => service.close(), () => undefined),
       meetingServicePromise && meetingServicePromise.then(service => service.close(), () => undefined), steeringCleanup];
     const results = await Promise.allSettled(cleanup.filter(Boolean));

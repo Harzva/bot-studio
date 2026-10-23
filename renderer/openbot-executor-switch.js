@@ -129,12 +129,13 @@
     return shortNames[id] || id || t('执行器', 'Executor');
   }
 
+  var builtInCodexCliDescription = '一次性 exec 调用，使用 Codex workspace-write 沙箱；批准策略沿用本机配置';
   var catalogDescriptionCopy = {
     dsh: ['默认执行器', 'Default executor'],
     pi: ['可选执行器', 'Optional executor'],
     legacy: ['原有工具循环', 'Original tool loop'],
-    'agent:codex': ['一次性 exec 调用，使用 Codex workspace-write 沙箱；批准策略沿用本机配置',
-      'One-shot exec calls in the Codex workspace-write sandbox, using local approval settings'],
+    'agent:codex': ['App Server 使用 Home 持续会话；Codex CLI 为一次性调用。',
+      'App Server: persistent Home session; Codex CLI: one-shot calls.'],
     'agent:claude': ['Anthropic 官方编码 CLI，stream-json 事件流；权限由该 CLI 自身配置管理',
       'Official Anthropic coding CLI with stream-json events; permissions follow the CLI configuration'],
     'agent:gemini': ['Google 开源 CLI；此预设使用一次性命令行调用；权限由该 CLI 自身配置管理',
@@ -175,6 +176,9 @@
       : root.document.documentElement.lang === 'en';
     // Localize only exact built-in catalog copy; native/custom executor
     // descriptions remain exactly as supplied by their catalog entry.
+    if (row && row.id === 'agent:codex' && description === builtInCodexCliDescription && copy) {
+      return isEnglish ? copy[1] : copy[0];
+    }
     return isEnglish && copy && description === copy[0] ? copy[1] : description;
   }
 
@@ -569,7 +573,15 @@
   function transportLabel(value) {
     if (value === 'acp') return 'ACP';
     if (value === 'cli') return 'CLI';
+    if (value === 'appserver') return 'App Server';
     return value;
+  }
+
+  function needsCodexHome(row, transport) {
+    if (!row || row.id !== 'agent:codex' || transport !== 'appserver') return false;
+    var binding = snapshot && snapshot.binding;
+    return !(binding && binding.executorId === row.id && binding.transport === 'appserver' &&
+      typeof binding.codexHomeId === 'string' && binding.codexHomeId);
   }
 
   function modelKey(id, transport) { return id + '|' + (transport || ''); }
@@ -846,7 +858,9 @@
       els.model.required = required;
       els.model.placeholder = required
         ? t('输入当前 API 配置中的模型 ID', 'Enter a model ID from the current API configuration')
-        : t('留空以使用此协议的默认模型', 'Leave empty to use this protocol’s default model');
+        : (row.id === 'agent:codex' && selectedTransport === 'appserver'
+          ? t('留空沿用 Home 默认模型', 'Leave empty for the Home default')
+          : t('留空以使用此协议的默认模型', 'Leave empty to use this protocol’s default model'));
       els.model.setAttribute('aria-required', required ? 'true' : 'false');
       els.model.disabled = actionBusy || loading;
     } else {
@@ -998,6 +1012,9 @@
     var busy = !!(snapshot && snapshot.busy);
     var binding = snapshot && snapshot.binding;
     var currentName = binding ? executorName(binding.executorId, activeBot()) : t('当前执行器', 'Current executor');
+    if (binding && String(binding.executorId || '').indexOf('agent:') === 0 && binding.transport) {
+      currentName += ' · ' + transportLabel(binding.transport);
+    }
     var summary = '';
     if (loading && !snapshot) summary = t('正在读取执行器和本轮状态…', 'Loading executors and turn status…');
     else if (!snapshot) summary = t('当前执行器状态无法读取。重试后再继续。', 'The current executor state could not be read. Retry before continuing.');
@@ -1052,9 +1069,12 @@
     els.footerNote.textContent = status === 'running'
       ? t('停止后仍需单独确认切换。', 'Stop first, then confirm the switch separately.')
       : status === 'unknown' ? t('先记录人工核对结果。', 'Record a human review before switching.')
-        : (row && row.available !== true ? t('此程序尚未检测到。', 'This program was not detected.')
-          : (row && binding && isAcpSelection(row, selectedTransport) && !isBoundAcpSelection(row, selectedTransport)
-            ? t('先切换到此 ACP 执行器，之后再明确初始化。', 'Switch to this ACP executor first, then initialize it explicitly.') : ''));
+        : (needsCodexHome(row, selectedTransport) ? t('请先在「Codex 多账号」中为此 Bot 绑定一个 Home。', 'Bind a Home to this Bot in Codex Accounts before switching to App Server.')
+          : (row && row.id === 'agent:codex' && selectedTransport === 'appserver'
+            ? t('App Server 使用此 Bot 绑定 Home 的持续会话；留空模型沿用该 Home 的默认模型。切换不会启动新一轮。', 'App Server uses this Bot’s persistent Home session. An empty model keeps that Home’s default; switching does not start a turn.')
+            : (row && row.available !== true ? t('此程序尚未检测到。', 'This program was not detected.')
+              : (row && binding && isAcpSelection(row, selectedTransport) && !isBoundAcpSelection(row, selectedTransport)
+                ? t('先切换到此 ACP 执行器，之后再明确初始化。', 'Switch to this ACP executor first, then initialize it explicitly.') : ''))));
     keepFocusInsideDialog();
   }
 
@@ -1381,6 +1401,11 @@
     var binding = snapshot && snapshot.binding;
     if (!row || !binding || row.available !== true || currentStatus() !== 'idle' || snapshot.busy === true) return;
     var transport = row.kind === 'native' ? selectedTransport : '';
+    if (needsCodexHome(row, transport)) {
+      actionError = t('请先在「Codex 多账号」中为此 Bot 绑定一个 Home。', 'Bind a Home to this Bot in Codex Accounts before switching to App Server.');
+      render();
+      return;
+    }
     var model = isAcpSelection(row, transport)
       ? currentAcpModelValue()
       : (modelSupports(row, transport) ? String(els.model.value || '').trim() : '');
@@ -1399,6 +1424,7 @@
       requestId: requestId
     };
     if (transport) request.transport = transport;
+    if (row.id === 'agent:codex' && transport === 'appserver' && binding.executorId === 'agent:codex' && binding.codexHomeId) request.codexHomeId = binding.codexHomeId;
     if (model) request.model = model;
     perform('switchExecutor', request, t('执行器已切换。没有启动新一轮执行。', 'Executor switched. No new turn was started.'), function (result) {
       if (result.binding) {
@@ -1435,6 +1461,7 @@
     if (!row || row.available !== true || !binding || status !== 'idle' || snapshot.busy === true ||
         loading || actionBusy || !Number.isSafeInteger(binding.revision)) return false;
     var targetTransport = row.kind === 'native' ? selectedTransport : '';
+    if (needsCodexHome(row, targetTransport)) return false;
     var sameBinding = binding.executorId === row.id && String(binding.transport || '') === String(targetTransport);
     if (isAcpSelection(row, targetTransport)) {
       if (!sameBinding) return true;

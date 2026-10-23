@@ -20,7 +20,8 @@ function validateSettings(input) {
   if(!Number.isInteger(input.rows)||input.rows<2||input.rows>500 || !Number.isInteger(input.cols)||input.cols<10||input.cols>1000 || !Object.hasOwn(LAUNCHERS,input.defaultLauncher)) throw fail('INVALID_SETTINGS','Invalid terminal rows, columns or launcher');
   return {rows:input.rows,cols:input.cols,defaultLauncher:input.defaultLauncher};
 }
-function createSuperterminalHost({home, terminalHomeRoot, assertOpen = () => {}}) {
+function createSuperterminalHost({home, terminalHomeRoot, assertOpen = () => {}, resolveCodexHomeForBot,
+  resolveCodexBinary = () => executable('codex')}) {
   if(!path.isAbsolute(home || '')) throw new Error('SuperTerminal requires an absolute host home');
   if(terminalHomeRoot!==undefined&&(typeof terminalHomeRoot!=='string'||!path.isAbsolute(terminalHomeRoot)||terminalHomeRoot.includes('\0')))throw fail('UNSAFE_STORAGE','Terminal home root must be an absolute host path');
   const externalRoot=terminalHomeRoot===undefined?null:path.resolve(terminalHomeRoot);
@@ -77,7 +78,7 @@ function createSuperterminalHost({home, terminalHomeRoot, assertOpen = () => {}}
     try {fs.writeFileSync(tmp,JSON.stringify(next,null,2)+'\n',{mode:0o600,flag:'wx'});fs.renameSync(tmp,settingsFile);} finally {try{fs.unlinkSync(tmp)}catch{}}
     state=next;
   }
-  function catalog() {return Object.entries(LAUNCHERS).map(([id,command])=>({id,label:id==='shell'?'Shell':id,available:!!executable(command)}));}
+  function catalog() {return Object.entries(LAUNCHERS).map(([id,command])=>({id,label:id==='shell'?'Shell':id,available:!!(id==='codex'?resolveCodexBinary():executable(command))}));}
   async function status() {return {...state,settings:{...state.settings},launchers:catalog(),activeTerminals:core?[...core.owners.values()].reduce((n,s)=>n+[...s.entries.values()].filter(e=>!e.settled).length,0):0,backend:'DSH local PTY',version:'0.1.0-openbot.1',upstreamVersion:'0.1.0-alpha.17',error,closing:draining};}
   async function initialize() {
     if(core) return;
@@ -98,8 +99,19 @@ function createSuperterminalHost({home, terminalHomeRoot, assertOpen = () => {}}
     const signal=AbortSignal.any([entry.controller.signal,owner.controller.signal,...(requestSignal?[requestSignal]:[])]);
     const verify=()=>{check({signal,guard:entry.guard});core.current(owner);if(!state.enabled||draining)throw fail('DISABLED','SuperTerminal is disabled');};
     try {
-      verify(); if(!fs.statSync(owner.cwd).isDirectory())throw fail('INVALID_CWD','BOT workspace is not a directory'); const command=executable(LAUNCHERS[entry.launcher]);
+      verify(); if(!fs.statSync(owner.cwd).isDirectory())throw fail('INVALID_CWD','BOT workspace is not a directory');
+      const selectedHome=entry.launcher==='codex'&&resolveCodexHomeForBot?await resolveCodexHomeForBot(owner.id):null;
+      if(selectedHome)entry.codexHomeLease=selectedHome;
+      if(entry.launcher==='codex'&&resolveCodexHomeForBot)verify();
+      const command=entry.launcher==='codex'?resolveCodexBinary():executable(LAUNCHERS[entry.launcher]);
       if(!command) throw fail('LAUNCHER_MISSING','Selected terminal launcher is not installed');
+      const verifyHome=()=>{
+        if(!selectedHome)return;
+        selectedHome.guard?.();
+        const descriptor=require('./codex-workspace-executor').validateCodexHome(selectedHome);
+        if(descriptor.identity!==selectedHome.identity)throw fail('CODEX_HOME_CHANGED','Selected Codex Home changed');
+      };
+      verifyHome();
       const isolatedHome=path.join(externalRoot||path.join(directory,'bot-homes'),createHash('sha256').update(owner.id).digest('hex'));
       terminalDirectory(isolatedHome,true);
       // DSH env is an overlay; explicitly unset inherited credentials and shell hooks.
@@ -110,14 +122,20 @@ function createSuperterminalHost({home, terminalHomeRoot, assertOpen = () => {}}
         entry.shellIntegration=await integration(command,[],{environment:{HOME:isolatedHome}});
         entry.commands=entry.shellIntegration.journal; argv=entry.shellIntegration.argv;Object.assign(env,entry.shellIntegration.env);
       }
-      if(entry.launcher==='codex') {env.CODEX_HOME=path.join(isolatedHome,'.codex');terminalDirectory(env.CODEX_HOME,true);env.CODEX_SQLITE_HOME=env.CODEX_HOME;argv.push('-c','cli_auth_credentials_store="file"');}
-      verify();terminalDirectory(isolatedHome);if(env.CODEX_HOME)terminalDirectory(env.CODEX_HOME);
+      if(entry.launcher==='codex') {
+        env.CODEX_HOME=selectedHome?selectedHome.path:path.join(isolatedHome,'.codex');
+        if(!selectedHome)terminalDirectory(env.CODEX_HOME,true);
+        env.CODEX_SQLITE_HOME=env.CODEX_HOME;
+        if(!selectedHome||selectedHome.credentialStore==='file')argv.push('-c','cli_auth_credentials_store="file"');
+      }
+      verify();verifyHome();terminalDirectory(isolatedHome);if(env.CODEX_HOME&&!selectedHome)terminalDirectory(env.CODEX_HOME);
       entry.handle=await runtime.spawnTerminal({argv,cwd:owner.cwd,env,rows:entry.rows,cols:entry.cols,terminalType:'xterm-256color',graceMs:600,signal});
-      verify();entry.handle=adapter(entry.handle);entry.state='running';entry.consume=core.consume(entry);
-      entry.completion=entry.handle.done.then(async outcome=>{entry.exitCode=outcome.exitCode??null;await core.settle(entry)},async()=>{entry.state='error';await core.settle(entry)});
+      verify();verifyHome();entry.handle=adapter(entry.handle);entry.state='running';entry.consume=core.consume(entry);
+      entry.completion=entry.handle.done.then(async outcome=>{entry.exitCode=outcome.exitCode??null;await core.settle(entry)},async()=>{entry.state='error';await core.settle(entry)})
+        .finally(()=>{entry.codexHomeLease?.release?.();delete entry.codexHomeLease;});
       void entry.completion.catch(()=>{entry.state='cleanup-error'});
       return core.summary(entry);
-    } catch(e) {entry.state='error';await core.settle(entry);core.owners.get(owner)?.entries.delete(entry.id);throw e;}
+    } catch(e) {entry.state='error';await core.settle(entry);entry.codexHomeLease?.release?.();delete entry.codexHomeLease;core.owners.get(owner)?.entries.delete(entry.id);throw e;}
     finally {delete entry.guard}
   }
   async function disposeBot(botId) {

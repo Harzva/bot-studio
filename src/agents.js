@@ -34,7 +34,7 @@ const CATALOG = [
     site: 'https://github.com/openai/codex',
     cli: { args: ['exec', '--json', '--skip-git-repo-check', '--sandbox', 'workspace-write', '--color', 'never', '-'], stdin: true },
     acp: null,
-    appserver: { args: ['app-server'], note: 'Codex 自己的 app-server 协议（非 ACP），下一轮接' }
+    appserver: { args: ['app-server'], note: 'Codex 原生 App Server；支持独立 Home 与持续会话' }
   },
   {
     id: 'claude',
@@ -1129,6 +1129,7 @@ module.exports = {
   checkBeforeExecute,
   normalizeMcpServers,
   assertMcpSupport,
+  appendMcpArgs,
   AcpClient,
   createProcessOwner,
   hasOwnedProcesses,

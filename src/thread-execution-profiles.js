@@ -8,8 +8,9 @@ const fail = (code, message) => { throw Object.assign(new Error(message), { code
 // A Thread freezes a portable execution selection, never a credential or an
 // executable supplied by the renderer. Connections remain config-owned.
 class ThreadExecutionProfiles {
-  constructor({ config, executorCatalog, getDefaultModel = () => '', agents = runtime }) {
-    Object.assign(this, { config, executorCatalog, getDefaultModel, agents });
+  constructor({ config, executorCatalog, getDefaultModel = () => '', getCodexHomes = async () => [], agents = runtime }) {
+    Object.assign(this, { config, executorCatalog, getDefaultModel, getCodexHomes, agents });
+    this.codexHomes = new Map(); this.catalogGeneration = 0;
   }
   api(binding) {
     const effective = binding.providerSource === 'profile' ? this.config.effective(binding.providerId) : this.config.effectiveDefault();
@@ -19,6 +20,14 @@ class ThreadExecutionProfiles {
   }
   choice(choiceId = 'default') {
     if (typeof choiceId !== 'string') fail('UW_THREAD_EXECUTOR_INVALID', '请选择有效的智能体');
+    if (choiceId.startsWith('codex-home:')) {
+      const home = this.codexHomes.get(choiceId.slice(11));
+      const spec = this.agents.getSpec('codex');
+      if (!home || !spec?.appserver) fail('CODEX_HOME_UNAVAILABLE', '此 Codex Home 不可用，请刷新后重新选择');
+      return { schema: 1, kind: 'thread-execution', choiceId, executorId: 'agent:codex',
+        label: 'Codex · ' + home.label, providerSource: null, providerId: '', model: '',
+        transport: 'appserver', definitionDigest: sha(spec), codexHomeId: home.id, codexHomeIdentity: home.identity };
+    }
     if (choiceId === 'codex-appserver') {
       const spec = this.agents.getSpec('codex');
       if (!spec?.appserver) fail('UW_THREAD_EXECUTOR_INVALID', 'Codex 持续会话不可用');
@@ -63,10 +72,16 @@ class ThreadExecutionProfiles {
     const spec = this.agents.getSpec(binding.executorId.slice(6));
     if (!spec || sha(spec) !== binding.definitionDigest) fail('EXECUTOR_CATALOG_CHANGED', '此会话的智能体适配配置已变化，请核对后新建会话');
     if (!spec[binding.transport]) fail('AGENT_TRANSPORT_UNSUPPORTED', '此会话使用的智能体协议已不可用');
+    if (binding.codexHomeId !== undefined && (spec.id !== 'codex' || binding.transport !== 'appserver' ||
+        !/^[a-f0-9]{12}$/.test(binding.codexHomeId) || !/^\d+:\d+$/.test(binding.codexHomeIdentity || ''))) fail('CODEX_HOME_INVALID', '此会话的 Codex Home 绑定无效');
     return { ...common, harness: '', providerId: '', model: spec.id,
-      agent: { id: spec.id, name: binding.label, transport: binding.transport, model: binding.model } };
+      agent: { id: spec.id, name: binding.label, transport: binding.transport, model: binding.model,
+        ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}) },
+      ...(binding.codexHomeId ? { executorBinding: { schema: 1, executorId: binding.executorId, transport: binding.transport,
+        model: binding.model, revision: 0, generation: 0, codexHomeId: binding.codexHomeId, codexHomeIdentity: binding.codexHomeIdentity } } : {}) };
   }
   async catalog() {
+    const generation = ++this.catalogGeneration;
     const choices = [];
     const addApi = id => {
       try {
@@ -86,6 +101,22 @@ class ThreadExecutionProfiles {
     if (this.agents.getSpec('codex')?.appserver) choices.push({ id: 'codex-appserver', label: 'Codex · 持续会话',
       kind: 'native', available: appServerAvailable,
       ...(appServerAvailable ? {} : { reason: '未检测到本机 Codex' }) });
+    let homes;
+    try { homes = await this.getCodexHomes(); }
+    catch (_) {
+      if (generation === this.catalogGeneration) this.codexHomes = new Map();
+      choices.push({ id: 'codex-homes-unavailable', label: 'Codex 多账号', kind: 'native', available: false,
+        reason: 'Codex Home 列表暂不可用，请在应用连接中检查并刷新' });
+      return { defaultChoiceId: 'default', choices };
+    }
+    const nextHomes = new Map();
+    for (const home of homes) {
+      if (!/^[a-f0-9]{12}$/.test(home?.id) || !/^\d+:\d+$/.test(home.identity || '')) continue;
+      nextHomes.set(home.id, { ...home });
+      choices.push({ id: 'codex-home:' + home.id, label: 'Codex · ' + home.label, kind: 'native',
+        available: appServerAvailable, ...(appServerAvailable ? {} : { reason: '未检测到本机 Codex' }) });
+    }
+    if (generation === this.catalogGeneration) this.codexHomes = nextHomes;
     return { defaultChoiceId: 'default', choices };
   }
 }

@@ -3,11 +3,28 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn: spawnChild } = require('node:child_process');
-const { checkBeforeExecute } = require('./agents');
+const { checkBeforeExecute, normalizeMcpServers, appendMcpArgs } = require('./agents');
 
 const token = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,240}$/.test(value);
 const failure = (code, extra = {}) => Object.assign(new Error(code), { code, ...extra });
 const READ_METHODS = new Set(['model/list', 'account/rateLimits/read', 'thread/list', 'thread/read', 'thread/loaded/list', 'thread/turns/list', 'thread/items/list']);
+const safeText = (value, max = 240) => typeof value === 'string' && value.length <= max && !/[\x00-\x1f\x7f]/.test(value);
+const PLAN_TYPES = new Set(['free', 'go', 'plus', 'pro', 'prolite', 'promax', 'team', 'self_serve_business_prolite', 'self_serve_business_usage_based', 'business', 'ent26', 'enterprise_cbp_automation', 'enterprise_cbp_usage_based', 'enterprise', 'edu', 'edu_plus', 'edu_pro', 'unknown']);
+function sanitizeAccount(result) {
+  if (!result || typeof result !== 'object' || !Object.hasOwn(result, 'account') || typeof result.requiresOpenaiAuth !== 'boolean') throw failure('CODEX_ACCOUNT_INVALID');
+  const account = result?.account;
+  if (account != null && !['chatgpt', 'apiKey'].includes(account.type)) throw failure('CODEX_ACCOUNT_INVALID');
+  return { account: account == null ? null : { type: account.type,
+    ...(account.type === 'chatgpt' && safeText(account.email, 320) && /^[^\s@]+@[^\s@]+$/.test(account.email) ? { email: account.email } : {}),
+    ...(account.type === 'chatgpt' && PLAN_TYPES.has(account.planType) ? { planType: account.planType } : {}) },
+    requiresOpenaiAuth: result?.requiresOpenaiAuth === true };
+}
+function officialLoginUrl(value) {
+  if (!safeText(value, 16384)) throw failure('CODEX_LOGIN_URL_INVALID');
+  let url; try { url = new URL(value); } catch (_) { throw failure('CODEX_LOGIN_URL_INVALID'); }
+  if (url.protocol !== 'https:' || !['auth.openai.com', 'chatgpt.com'].includes(url.hostname) || url.username || url.password || url.port) throw failure('CODEX_LOGIN_URL_INVALID');
+  return url.href;
+}
 const APPROVAL_METHODS = new Set(['item/commandExecution/requestApproval', 'item/fileChange/requestApproval']);
 const sandboxPolicy = cwd => ({ type: 'workspaceWrite', writableRoots: [cwd], networkAccess: false,
   excludeTmpdirEnvVar: true, excludeSlashTmp: true });
@@ -17,10 +34,14 @@ const sandboxPolicy = cwd => ({ type: 'workspaceWrite', writableRoots: [cwd], ne
 // replay, fresh fallback or retry is permitted after uncertain dispatch.
 class CodexAppServerClient {
   constructor({ bin = 'codex', cwd = process.cwd(), env = process.env, spawn = spawnChild,
-    onPermission, beforeExecute, timeoutMs = 180000, requestTimeoutMs = 15000, killGraceMs = 350,
+    onPermission, onAccountNotification, beforeExecute, credentialStore, mcpServers, timeoutMs = 180000, requestTimeoutMs = 15000, killGraceMs = 350,
     maxLineBytes = 4 * 1024 * 1024, maxOutputBytes = 8 * 1024 * 1024 } = {}) {
-    Object.assign(this, { bin, env, spawn, onPermission, beforeExecute, timeoutMs, requestTimeoutMs,
+    Object.assign(this, { bin, env, spawn, onPermission, onAccountNotification, beforeExecute, timeoutMs, requestTimeoutMs,
       killGraceMs, maxLineBytes, maxOutputBytes });
+    if (credentialStore !== undefined && credentialStore !== 'file') throw failure('CODEX_CREDENTIAL_STORE_INVALID');
+    this.launchArgs = ['app-server'];
+    if (credentialStore === 'file') this.launchArgs.push('-c', 'cli_auth_credentials_store="file"');
+    appendMcpArgs(this.launchArgs, { id: 'codex' }, normalizeMcpServers(mcpServers));
     this.cwd = fs.realpathSync(path.resolve(cwd));
     if (!fs.statSync(this.cwd).isDirectory()) throw failure('CODEX_CWD_INVALID');
     this.pending = new Map(); this.nextId = 1; this.buffer = ''; this.thread = null;
@@ -44,7 +65,7 @@ class CodexAppServerClient {
   async _initialize() {
     this.guard();
     try {
-      this.child = this.spawn(this.bin, ['app-server'], { cwd: this.cwd, env: this.env,
+      this.child = this.spawn(this.bin, [...this.launchArgs], { cwd: this.cwd, env: this.env,
         detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
       this.processClosed = new Promise(resolve => this.child.once('close', () => { this.childClosed = true; resolve(); }));
       this.child.on('error', () => this.fail(failure('CODEX_PROCESS_FAILED')));
@@ -77,6 +98,26 @@ class CodexAppServerClient {
     if (!READ_METHODS.has(method)) return Promise.reject(failure('CODEX_READ_ONLY_METHOD_REQUIRED'));
     if (!this.ready) return Promise.reject(failure('CODEX_NOT_INITIALIZED'));
     return this._request(method, params, options);
+  }
+  async readAccount() {
+    await this.initialize(); this.guard();
+    return sanitizeAccount(await this._request('account/read', { refreshToken: false }));
+  }
+  async login({ type } = {}) {
+    if (!['chatgpt', 'chatgptDeviceCode'].includes(type)) throw failure('CODEX_LOGIN_TYPE_INVALID');
+    await this.initialize(); this.guard();
+    const result = await this._request('account/login/start', { type });
+    if (result?.type !== type || !token(result.loginId)) throw failure('CODEX_LOGIN_INVALID');
+    if (type === 'chatgpt') return { type, loginId: result.loginId, authUrl: officialLoginUrl(result.authUrl) };
+    if (!safeText(result.userCode, 64) || !/^[A-Za-z0-9-]{4,64}$/.test(result.userCode)) throw failure('CODEX_LOGIN_INVALID');
+    return { type, loginId: result.loginId, verificationUrl: officialLoginUrl(result.verificationUrl), userCode: result.userCode };
+  }
+  async cancelLogin(loginId) {
+    if (!token(loginId)) throw failure('CODEX_LOGIN_INVALID');
+    await this.initialize(); this.guard();
+    const result = await this._request('account/login/cancel', { loginId });
+    if (!['canceled', 'notFound'].includes(result?.status)) throw failure('CODEX_LOGIN_CANCEL_INVALID');
+    return { status: result.status };
   }
   _request(method, params = {}, { timeoutMs = this.requestTimeoutMs, signal } = {}) {
     return new Promise((resolve, reject) => {
@@ -212,6 +253,22 @@ class CodexAppServerClient {
       ...(active?.usage ? { usage: active.usage } : {}) };
   }
   notification(message) {
+    if (['account/updated', 'account/login/completed'].includes(message.method)) {
+      const params = message.params || {};
+      let event;
+      if (message.method === 'account/login/completed' && token(params.loginId) && typeof params.success === 'boolean') {
+        event = { method: message.method, loginId: params.loginId, success: params.success,
+          ...(params.success ? {} : { error: 'CODEX_LOGIN_FAILED' }) };
+      } else if (message.method === 'account/updated') {
+        event = { method: message.method,
+          authMode: ['chatgpt', 'apikey', 'chatgptAuthTokens'].includes(params.authMode) ? params.authMode : null,
+          ...(PLAN_TYPES.has(params.planType) ? { planType: params.planType } : {}) };
+      }
+      if (event && this.onAccountNotification && !this.closed && !this.closing) {
+        try { this.onAccountNotification(event); } catch (_) {} // Host observers cannot corrupt transport.
+      }
+      return;
+    }
     const active = this.active;
     if (!active || active.terminal || active.aborting) return;
     const params = message.params || {};
@@ -387,4 +444,4 @@ class CodexAppServerClient {
   }
 }
 
-module.exports = { CodexAppServerClient };
+module.exports = { CodexAppServerClient, sanitizeAccount, officialLoginUrl };
