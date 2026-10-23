@@ -182,6 +182,7 @@ function seedProfile(appearance, suffix) {
   }) + '\n', { mode: 0o600 });
   const botId = 'superterminal_owned_' + suffix;
   const remoteId = 'superterminal_remote_' + suffix;
+  const peerId = 'superterminal_peer_' + suffix;
   const terminalHomeRoot = isolated.profile + '.terminal-homes';
   const bot = {
     id: botId, name: '终端验收伙伴 ' + suffix, avatar: 'pal-sprout', color: '#5b8cff',
@@ -198,12 +199,12 @@ function seedProfile(appearance, suffix) {
     model: 'owned-offline-model', apiKey: 'OWNED_OFFLINE_NEVER_CALL'
   }).ok, true);
   new Store(isolated.profile).save({
-    bots: [bot, remote], primaryBotId: botId, activeId: botId, view: 'chat', configOpen: false,
+    bots: [bot, { ...bot, id: peerId, name: '另一位本机伙伴 ' + suffix }, remote], primaryBotId: botId, activeId: botId, view: 'chat', configOpen: false,
     orgMinimal: false, shared: { files: [], skills: [] }
   });
   evidence.isolatedProfiles.push({ profile: isolated.profile, testProcessCodexHome: isolated.env.CODEX_HOME,
     terminalHomeRoot, theme: appearance.theme, language: appearance.language, botId });
-  return { ...isolated, terminalHomeRoot, botId, remoteId };
+  return { ...isolated, terminalHomeRoot, botId, peerId, remoteId };
 }
 
 function inspectTerminalHomeBoundary(profile) {
@@ -420,7 +421,7 @@ async function firstPass() {
     await page.locator('#superterminal-dialog[open]').waitFor();
     await page.waitForFunction(() => document.querySelectorAll('#superterminal-bot-select option').length >= 2);
     const botOptions = await page.locator('#superterminal-bot-select option').evaluateAll(options => options.map(option => option.value));
-    check('Terminal picker contains local personal Bots and excludes remote nodes', botOptions.length === 2 && botOptions.includes(profile.botId) && !botOptions.includes(profile.remoteId), botOptions);
+    check('Terminal picker contains local personal Bots and excludes remote nodes', botOptions.length === 3 && botOptions.includes(profile.botId) && botOptions.includes(profile.peerId) && !botOptions.includes(profile.remoteId), botOptions);
     const personalDefaults = await page.evaluate(async ({ botId, otherBotId }) => {
       const before = await window.grokbot.superterminalInvoke({ botId, operation: 'settings', args: {} });
       const changed = await window.grokbot.superterminalInvoke({ botId, operation: 'settingsUpdate', args: {
@@ -429,8 +430,8 @@ async function firstPass() {
       const own = await window.grokbot.superterminalInvoke({ botId, operation: 'settings', args: {} });
       const other = await window.grokbot.superterminalInvoke({ botId: otherBotId, operation: 'settings', args: {} });
       return { changed, own, other };
-    }, { botId: profile.botId, otherBotId: botOptions.find(id => id !== profile.botId) });
-    check('Real IPC saves only the selected BOT’s terminal defaults', personalDefaults.changed.ok &&
+    }, { botId: profile.botId, otherBotId: profile.peerId });
+    check('Real IPC saves only the selected BOT’s terminal defaults', personalDefaults.changed.ok && personalDefaults.own.ok && personalDefaults.other.ok &&
       personalDefaults.own.settings.rows === 31 && personalDefaults.own.settings.cols === 110 &&
       personalDefaults.other.settings.rows === 25 && personalDefaults.other.settings.cols === 100, personalDefaults);
     await page.locator('#superterminal-bot-select').selectOption(profile.botId);
@@ -483,8 +484,8 @@ async function firstPass() {
     }, { botId: profile.botId, terminalId });
     check('Real App history search and one visible rerun produce exactly two completed blocks', true);
     await page.locator('#superterminal-history-refresh').click();
-    await page.locator('.superterminal-dialog').screenshot({ path: path.join(output, '03b-zh-light-history-rerun.png') });
-    evidence.screenshots.push('03b-zh-light-history-rerun.png');
+    await captureFullViewport(page, '03b-zh-light-history-rerun-full-window.png', 'superterminal/zh-CN/light/history-rerun');
+    await captureElementCrop(page, '.superterminal-dialog', '03b-zh-light-history-rerun.png', 'superterminal/zh-CN/light/history-rerun/dialog-crop');
     await page.locator('#superterminal-command-history > summary').click();
     await page.locator('#superterminal-stop:enabled').click();
     await page.locator('#superterminal-dialog-message[data-state="ok"]').filter({ hasText: '终端已停止' }).waitFor();
