@@ -15,7 +15,10 @@ const harness = require('./full-integration-candidate-helper');
 const { verifyGuiWindow } = require('./superterminal-gui-window');
 
 const root = path.resolve(__dirname, '..');
-const evidenceRoot = '/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-history-install-20261023';
+const multiHomeMode = process.env.OPENBOT_MULTI_CODEX_HOME_ACCEPTANCE === '1';
+const acceptanceOwner = multiHomeMode ? 'MULTI-CODEX-HOME-20261023' : 'SUPERTERMINAL-HISTORY-FORMAL-20261023';
+const evidenceRoot = '/Volumes/酷狼/Benchmark/OpenBot/runs/' +
+  (multiHomeMode ? 'multi-codex-home-20261023' : 'superterminal-history-install-20261023');
 const officialAppPath = '/Users/mac/Applications/OpenBot.app';
 const externalBuildRoot = '/Volumes/酷狼/构建产物';
 const internalBuildRootPrefix = '/private/tmp/openbot-superterminal-build-';
@@ -86,8 +89,8 @@ function validateCandidateApp() {
 
 function verifyHistoryGuiWindow() {
   const reservation = verifyGuiWindow();
-  assert(reservation.reserved && reservation.owner === 'SUPERTERMINAL-HISTORY-FORMAL-20261023',
-    'This history acceptance requires its own coordinated GUI/install reservation.');
+  assert(reservation.reserved && reservation.owner === acceptanceOwner,
+    'This terminal acceptance requires its own coordinated GUI/install reservation.');
   return reservation;
 }
 const initialGuiWindow = verifyHistoryGuiWindow();

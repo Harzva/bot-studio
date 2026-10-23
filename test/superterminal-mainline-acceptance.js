@@ -10,11 +10,15 @@ const { execFileSync } = require('node:child_process');
 const { verifyGuiWindow } = require('./superterminal-gui-window');
 
 const historyMode = process.env.OPENBOT_SUPERTERMINAL_HISTORY_ACCEPTANCE === '1';
-const taskOwner = historyMode ? 'SUPERTERMINAL-HISTORY-FORMAL-20261023' : 'SUPERTERMINAL-MAINLINE-INSTALL-20261023';
-const evidenceRoot = '/Volumes/酷狼/Benchmark/OpenBot/runs/' +
-  (historyMode ? 'superterminal-history-install-20261023' : 'superterminal-mainline-install-20261023');
+const multiHomeMode = process.env.OPENBOT_MULTI_CODEX_HOME_ACCEPTANCE === '1';
+assert([historyMode, multiHomeMode, process.env.OPENBOT_SUPERTERMINAL_MAINLINE_ACCEPTANCE === '1'].filter(Boolean).length <= 1,
+  'Choose exactly one acceptance task; a foreign task mode cannot authorize this run.');
+const taskOwner = multiHomeMode ? 'MULTI-CODEX-HOME-20261023' :
+  historyMode ? 'SUPERTERMINAL-HISTORY-FORMAL-20261023' : 'SUPERTERMINAL-MAINLINE-INSTALL-20261023';
+const evidenceRoot = '/Volumes/酷狼/Benchmark/OpenBot/runs/' + (multiHomeMode ? 'multi-codex-home-20261023' :
+  historyMode ? 'superterminal-history-install-20261023' : 'superterminal-mainline-install-20261023');
 const canonicalApp = '/Users/mac/Applications/OpenBot.app';
-const enabled = () => historyMode || process.env.OPENBOT_SUPERTERMINAL_MAINLINE_ACCEPTANCE === '1';
+const enabled = () => multiHomeMode || historyMode || process.env.OPENBOT_SUPERTERMINAL_MAINLINE_ACCEPTANCE === '1';
 
 function verifyEvidenceVolume() {
   const info = execFileSync('/usr/sbin/diskutil', ['info', '/Volumes/酷狼'], { encoding: 'utf8' });
