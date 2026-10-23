@@ -15,7 +15,7 @@ const harness = require('./full-integration-candidate-helper');
 const { verifyGuiWindow } = require('./superterminal-gui-window');
 
 const root = path.resolve(__dirname, '..');
-const evidenceRoot = '/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023';
+const evidenceRoot = '/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-history-install-20261023';
 const officialAppPath = '/Users/mac/Applications/OpenBot.app';
 const externalBuildRoot = '/Volumes/酷狼/构建产物';
 const internalBuildRootPrefix = '/private/tmp/openbot-superterminal-build-';
@@ -85,6 +85,8 @@ function validateCandidateApp() {
 }
 
 const initialGuiWindow = verifyGuiWindow();
+assert(initialGuiWindow.reserved && initialGuiWindow.owner === 'SUPERTERMINAL-HISTORY-FORMAL-20261023',
+  'This history acceptance requires its own coordinated GUI/install reservation.');
 const candidateBuild = validateCandidateApp();
 
 function verifyEvidenceVolume() {
@@ -387,6 +389,18 @@ async function firstPass() {
     await page.waitForFunction(() => document.querySelectorAll('#superterminal-bot-select option').length >= 2);
     const botOptions = await page.locator('#superterminal-bot-select option').evaluateAll(options => options.map(option => option.value));
     check('Terminal picker contains local personal Bots and excludes remote nodes', botOptions.length === 2 && botOptions.includes(profile.botId) && !botOptions.includes(profile.remoteId), botOptions);
+    const personalDefaults = await page.evaluate(async ({ botId, otherBotId }) => {
+      const before = await window.grokbot.superterminalInvoke({ botId, operation: 'settings', args: {} });
+      const changed = await window.grokbot.superterminalInvoke({ botId, operation: 'settingsUpdate', args: {
+        expectedRevision: before.revision, rows: 31, cols: 110, defaultLauncher: 'shell'
+      } });
+      const own = await window.grokbot.superterminalInvoke({ botId, operation: 'settings', args: {} });
+      const other = await window.grokbot.superterminalInvoke({ botId: otherBotId, operation: 'settings', args: {} });
+      return { changed, own, other };
+    }, { botId: profile.botId, otherBotId: botOptions.find(id => id !== profile.botId) });
+    check('Real IPC saves only the selected BOT’s terminal defaults', personalDefaults.changed.ok &&
+      personalDefaults.own.settings.rows === 31 && personalDefaults.own.settings.cols === 110 &&
+      personalDefaults.other.settings.rows === 25 && personalDefaults.other.settings.cols === 100, personalDefaults);
     await page.locator('#superterminal-bot-select').selectOption(profile.botId);
     await page.locator('#superterminal-new:enabled').waitFor();
     await page.locator('#superterminal-launcher-select').selectOption('shell');
@@ -422,6 +436,24 @@ async function firstPass() {
       return { xtermRoot: !!output.querySelector('.xterm'), scriptNode: !!output.querySelector('script'), injected: window.__superterminalInjected === true };
     });
     check('Real PTY output passes through xterm without interpreting markup', xtermSurface.xtermRoot && !xtermSurface.scriptNode && !xtermSurface.injected, xtermSurface);
+    await page.locator('#superterminal-command-history > summary').click();
+    await page.locator('#superterminal-history-search').fill('SUPERTERMINAL_E2E_OWNED');
+    await page.locator('#superterminal-history-filter').selectOption('succeeded');
+    await page.locator('#superterminal-history-list li[data-command-id]').first().waitFor();
+    const historyCommand = await page.locator('#superterminal-history-list li[data-command-id]').first().getAttribute('data-command-id');
+    await page.locator('#superterminal-history-search').blur();
+    await page.locator(`#superterminal-history-list [data-command-id="${historyCommand}"] [data-history-action="rerun"]`).click();
+    await page.waitForFunction(async ({ botId, terminalId }) => {
+      const value = await window.grokbot.superterminalInvoke({ botId, operation: 'commands', args: {
+        terminalId, query: 'SUPERTERMINAL_E2E_OWNED', status: 'succeeded', lastN: 50
+      } });
+      return value.ok && value.records.length === 2;
+    }, { botId: profile.botId, terminalId });
+    check('Real App history search and one visible rerun produce exactly two completed blocks', true);
+    await page.locator('#superterminal-history-refresh').click();
+    await page.locator('.superterminal-dialog').screenshot({ path: path.join(output, '03b-zh-light-history-rerun.png') });
+    evidence.screenshots.push('03b-zh-light-history-rerun.png');
+    await page.locator('#superterminal-command-history > summary').click();
     await page.locator('#superterminal-stop:enabled').click();
     await page.locator('#superterminal-dialog-message[data-state="ok"]').filter({ hasText: '终端已停止' }).waitFor();
     await page.waitForFunction(async ({ botId }) => {
@@ -461,6 +493,16 @@ async function firstPass() {
     const persisted = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
     check('Plugin settings persist in isolated app data after explicit disable', persisted.installed && !persisted.enabled &&
       persisted.settings.rows === 25 && persisted.settings.cols === 100 && persisted.settings.defaultLauncher === 'shell', persisted);
+    check('Per-BOT defaults persist separately from global defaults',
+      Object.values(persisted.botSettings).some(settings => settings.rows === 31 && settings.cols === 110));
+    if (process.env.OPENBOT_SUPERTERMINAL_REAL_MODELS === '1') {
+      evidence.realModelRuntime = await session.app.evaluate(async ({ app }, { helper, evidenceRoot, providerHome }) => {
+        const load = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
+        return load(helper).runLiveTerminalAcceptance({ moduleRoot: app.getAppPath(), evidenceRoot, providerHome });
+      }, { helper: path.join(root, 'test/superterminal-live-runtime.e2e.js'),
+        evidenceRoot: path.join(output, 'real-model-runtime'), providerHome: path.join(process.env.HOME, 'Library/Application Support/openbot') });
+      check('Actual App modules run DSH, Pi and API BOT terminal/settings tasks with the configured real model', evidence.realModelRuntime.ok);
+    }
     evidence.firstSourceIdentity = session.identity;
   } finally {
     const receipt = await closeAndArchive(session, 'zh-light');

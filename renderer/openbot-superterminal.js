@@ -1400,6 +1400,12 @@
     if (!shell || unsupported) {
       els.historyNote.textContent = session.historyReason || tr('命令历史仅适用于 Shell 终端。', 'Command history is available for Shell terminals only.');
       els.historyNote.dataset.state = 'unsupported';
+    } else if (session.historyStatus === 'ended') {
+      els.historyNote.textContent = tr(
+        'Shell 已结束；可查看保留记录或复制完整命令，无法重跑。',
+        'The Shell has ended. You can inspect retained records and copy complete commands; rerun is unavailable.'
+      );
+      els.historyNote.dataset.state = 'ended';
     } else {
       els.historyNote.textContent = tr(
         '重跑会在此终端的当前目录提示符发送已完成的单行命令；需要接管输入、空闲提示符，且没有待提交的输入。',
@@ -1540,11 +1546,19 @@
       els.historyList.replaceChildren();
       return;
     }
-    els.historyNote.textContent = tr(
-      '重跑会在此终端的当前目录提示符发送已完成的单行命令；需要接管输入、空闲提示符，且没有待提交的输入。',
-      'Run again submits a completed single-line command in this terminal’s current directory. Take control first; the prompt must be idle with no partially typed input.'
-    );
-    els.historyNote.dataset.state = 'idle';
+    if (session.historyStatus === 'ended') {
+      els.historyNote.textContent = tr(
+        'Shell 已结束；可查看保留记录或复制完整命令，无法重跑。',
+        'The Shell has ended. You can inspect retained records and copy complete commands; rerun is unavailable.'
+      );
+      els.historyNote.dataset.state = 'ended';
+    } else {
+      els.historyNote.textContent = tr(
+        '重跑会在此终端的当前目录提示符发送已完成的单行命令；需要接管输入、空闲提示符，且没有待提交的输入。',
+        'Run again submits a completed single-line command in this terminal’s current directory. Take control first; the prompt must be idle with no partially typed input.'
+      );
+      els.historyNote.dataset.state = 'idle';
+    }
     if (session.historyStatus === 'loading' && !session.historyLoaded) {
       els.historyStatus.textContent = tr('正在读取最近的命令…', 'Loading recent commands…');
       els.historyStatus.dataset.state = 'loading';

@@ -9,7 +9,7 @@ const { execFileSync } = require('node:child_process');
 const { chromium } = require('playwright-core');
 
 const root = path.resolve(__dirname, '..');
-const evidenceRoot = '/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-20261023/history-ui';
+const evidenceRoot = '/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-history-install-20261023/history-ui';
 const runLogs = [];
 const layoutEvidence = [];
 const records = [
@@ -208,6 +208,10 @@ async function runVariant(browser, variant) {
     if (variant.endedShell) {
       assert.match(await page.locator('#superterminal-history-status').innerText(), /ended|结束/);
       assert.equal(await page.locator('[data-history-action="rerun"][data-command-id="ok"]').isDisabled(), true);
+      const endedHistoryNote = await page.locator('.superterminal-history-note').innerText();
+      assert.match(endedHistoryNote, /ended|结束/);
+      assert.match(endedHistoryNote, /copy|复制/);
+      assert.doesNotMatch(endedHistoryNote, /run again|take control|重跑会|接管输入/i);
       assert.match(await page.locator('#superterminal-command-note').innerText(), /ended|结束/);
       await page.screenshot({ path: path.join(evidenceRoot, 'native-history-' + suffix + '-ended.png'), fullPage: false });
     } else {

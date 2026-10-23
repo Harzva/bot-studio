@@ -83,4 +83,32 @@ test('native MCP exposes terminal tool only with host dependency and returns act
   assert.equal(JSON.parse(configured.content.find(part=>part.type==='text').text).data.settings.rows,37);
   const denied=await client.callTool({name:'terminal_manage',arguments:{operation:'configure',json:'{"expectedRevision":2,"rows":33}'}});
   assert.match(JSON.stringify(denied),/TERMINAL_FORBIDDEN/);
+  const call=async(operation,args={})=>{
+    const response=await client.callTool({name:'terminal_manage',arguments:{operation,json:JSON.stringify(args)}});
+    const result=JSON.parse(response.content.find(part=>part.type==='text').text);
+    assert.equal(result.ok,true,JSON.stringify(result));return result.data;
+  };
+  const terminal=await call('open',{requestId:'mcp-live-pty',launcher:'shell'});
+  assert.equal(terminal.rows,37,'MCP-created terminal uses this BOT’s saved settings');
+  const control=await call('claim',{terminalId:terminal.id,viewerId:'native-mcp'});
+  const until=async predicate=>{
+    for(let i=0;i<100;i++){
+      const snapshot=await call('commands',{terminalId:terminal.id,lastN:50});
+      if(predicate(snapshot))return snapshot;
+      await sleep(30);
+    }
+    assert.fail('MCP terminal command journal did not settle');
+  };
+  await until(snapshot=>snapshot.status==='ready');
+  const command='printf "MCP_%s\\n" PROOF; printf x >> mcp-proof.txt';
+  const written=await call('write',{terminalId:terminal.id,lease:control.lease,sequence:control.nextSequence,data:command+'\r'});
+  const first=await until(snapshot=>snapshot.records[0]?.status==='succeeded');
+  const found=await call('commands',{terminalId:terminal.id,query:'MCP_PROOF',status:'succeeded'});
+  assert.equal(found.records.length,1);
+  await call('rerun',{terminalId:terminal.id,commandId:first.records[0].id,lease:control.lease,sequence:written.nextSequence});
+  await until(snapshot=>snapshot.records.filter(record=>record.status==='succeeded').length===2);
+  assert.equal(fs.readFileSync(path.join(f.workspace,'mcp-proof.txt'),'utf8'),'xx');
+  await call('close',{terminalId:terminal.id,lease:control.lease});
+  assert.equal((await f.host.status()).activeTerminals,0);
+  assert.throws(()=>process.kill(terminal.pid,0));
 });
