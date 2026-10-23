@@ -293,6 +293,7 @@ let page = null;
 let ownedArchive;
 let failure;
 let serverPids = [];
+let cleanupAllowed = false;
 
 (async () => {
   verifyFrozen();
@@ -321,10 +322,19 @@ let serverPids = [];
     globalThis.__multiCodexHomeActions = [];
     handlers.set('multi-codex-home:action', function(event, request) {
       globalThis.__multiCodexHomeActions.push(JSON.parse(JSON.stringify(request || {})));
+      if (['login', 'planSignIn', 'planModels', 'planUsage', 'planSignOut'].includes(request?.action)) {
+        throw new Error('Authentication or remote account action is outside this synthetic acceptance.');
+      }
       return original.call(this, event, request);
     });
     const nativeRequire = process.getBuiltinModule('node:module').createRequire(app.getAppPath() + '/package.json');
     const { CodexAppServerClient } = nativeRequire('./src/codex-app-server');
+    const { ChatGPTPlanAuth } = nativeRequire('./src/chatgpt-plan-auth');
+    globalThis.__multiCodexPlanRequests = [];
+    ChatGPTPlanAuth.prototype.request = async function(url) {
+      globalThis.__multiCodexPlanRequests.push(String(url));
+      throw new Error('Remote ChatGPT account requests are outside this synthetic acceptance.');
+    };
     const write = CodexAppServerClient.prototype.write;
     globalThis.__multiCodexProtocol = [];
     CodexAppServerClient.prototype.write = function(message) {
@@ -505,7 +515,71 @@ let serverPids = [];
     choiceId: await executionPicker.inputValue(), choiceLabel: await executionPicker.locator('option:checked').innerText()
   });
 
+  await page.locator('[data-ouw-thread-create-form="true"] .ouw-close-form').click();
+  await openApps();
+  const planHome = await previewAndApplyCreate('plan-fixture', 'Synthetic ChatGPT Home');
+  const encryption = await app.evaluate(async ({ app, safeStorage }, rawHome) => {
+    const nativeRequire = process.getBuiltinModule('node:module').createRequire(app.getAppPath() + '/package.json');
+    const fs = process.getBuiltinModule('node:fs');
+    const { homeDescriptor } = nativeRequire('./src/codexhome-bridge');
+    const { ChatGPTPlanHost } = nativeRequire('./src/chatgpt-plan-host');
+    const managedRoot = app.getPath('userData') + '.codex-homes';
+    const home = homeDescriptor(rawHome, managedRoot), destination = app.getPath('userData') + '.chatgpt-plan';
+    const directory = destination + '-synthetic-staging';
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('Electron safeStorage is unavailable.');
+    if (fs.existsSync(directory) || fs.existsSync(destination)) throw new Error('Synthetic authorization requires an untouched owned sidecar.');
+    const create = () => new ChatGPTPlanHost({ directory, safeStorage, managedRoot,
+      resolveHome: async id => id === home.id ? home : null,
+      openExternal: async () => { throw new Error('No real login is authorized by this fixture.'); },
+      fetchImpl: async () => { throw new Error('No network is authorized by this fixture.'); } });
+    const first = create(); let reopened;
+    try {
+      await first.load(true);
+      first.auth.commit({ ...first.auth.state, selectedAccountId: 'cccccccccccc', accounts: [{ id: 'cccccccccccc',
+        clientId: 'oaiapp_synthetic_native_ui', subject: 'synthetic-native-ui-subject', issuer: 'https://auth.openai.com', authEpoch: 1,
+        status: 'connected', planEnabled: true, scopes: ['resource.invoke', 'chatgpt.tokens.use.direct'],
+        tokens: { accessToken: 'SYNTHETIC-NATIVE-UI-NOT-A-CREDENTIAL', idToken: 'SYNTHETIC-ID', refreshToken: null,
+          expiresAt: Date.now() + 3600000, earliestRefreshAt: Date.now() + 3300000 },
+        homeBinding: { codexHomeId: home.id, codexHomeIdentity: home.identity },
+        email: 'synthetic@example.test', label: 'Synthetic acceptance account', welcomeSeen: false }] });
+      const encrypted = fs.readFileSync(first.store.file, 'utf8');
+      if (/SYNTHETIC|synthetic@example/.test(encrypted)) throw new Error('Synthetic authorization was stored in plaintext.');
+      await first.close();
+      reopened = create();
+      const status = await reopened.describeHome(home.id);
+      if (status.authKind !== 'chatgpt-plan' || status.planAccount?.email !== 'synthetic@example.test') throw new Error('safeStorage roundtrip failed.');
+      await reopened.close();
+      // Publish the completed closed fixture atomically. The product's polling
+      // host must never observe another writer's half-created credential store.
+      fs.renameSync(directory, destination);
+      return { nativeSafeStorage: true, ciphertextOnly: true, reopenedHost: true,
+        accountId: status.planAccount.id, homeId: home.id, verifiedUseAt: status.planAccount.verifiedUseAt,
+        scope: 'Synthetic encrypted account reopened by the real host; no OAuth or inference.' };
+    } finally { await reopened?.close(); await first.close(); }
+  }, planHome);
+  assert.equal(encryption.verifiedUseAt, null);
+  await page.locator('[data-mc-action="refresh"]').click();
+  const planRow = page.locator('.multi-home-row[data-home-id="' + planHome.id + '"]');
+  await until(async () => (await planRow.locator('.multi-home-plan-account').count()) === 1, 'native safeStorage account projection');
+  status = await homeStatus();
+  const associated = status.homes.find(home => home.id === planHome.id);
+  assert.equal(associated.authKind, 'chatgpt-plan'); assert.equal(associated.planAccount.verifiedUseAt, null);
+  assert.doesNotMatch(JSON.stringify(status), /SYNTHETIC-NATIVE|accessToken|refreshToken|clientId|synthetic-native-ui-subject/);
+  assert.equal(await planRow.locator('[data-mc-action="login-browser"]').count(), 0);
+  assert.equal(await planRow.locator('.multi-home-plan-welcome').count(), 1);
+  await setTheme('light');
+  await setWindowSize(1100, 820);
+  await planRow.scrollIntoViewIfNeeded();
+  await capture('U09-native-safestorage-plan-account-light');
+  await setTheme('dark');
+  await setWindowSize(970, 740);
+  await planRow.scrollIntoViewIfNeeded();
+  await capture('U10-native-safestorage-plan-account-dark-compact');
+  check('Actual Electron safeStorage and the same Home IPC project a synthetic subscription without native-login fallback', encryption);
+  report.planAuthorization = encryption;
+
   const pageNetwork = await app.evaluate(() => globalThis.__multiCodexBlockedRequests || []);
+  assert.deepEqual(await app.evaluate(() => globalThis.__multiCodexPlanRequests || []), []);
   assert.deepEqual(report.rendererRequests, []); assert.deepEqual(pageNetwork, []);
   const calls = await app.evaluate(() => globalThis.__multiCodexHomeActions || []);
   const protocol = await app.evaluate(() => globalThis.__multiCodexProtocol || []);
@@ -515,7 +589,7 @@ let serverPids = [];
   assert(protocol.every(call => ['initialize', 'initialized', 'account/read'].includes(call.method)));
   report.appServer.protocol = protocol;
   report.multiCodexActions = calls;
-  assert.equal(calls.some(call => call.action === 'login'), false);
+  assert.equal(calls.some(call => ['login', 'planSignIn', 'planModels', 'planUsage', 'planSignOut'].includes(call.action)), false);
   assert.equal(calls.some(call => call.action === 'start' && call.input?.homeId === imported.id), false,
     'The imported Home must not use the system credential store.');
   assert.equal(calls.some(call => call.action === 'refreshAccount' && call.input?.homeId === imported.id), false,
@@ -546,8 +620,11 @@ let serverPids = [];
         assert.equal(ownedArchive.ok, true);
         if (ownedArchive.status.status === 'complete') {
           assert.equal(ownedArchive.copiedVerification.valid, true);
-          const archivedHomes = path.join(ownedArchive.preservedArchive, 'data/profile.codex-homes');
-          assert.equal(fs.existsSync(archivedHomes), false, 'Managed Codex Homes must stay outside the business-profile archive.');
+          const manifest = JSON.parse(fs.readFileSync(path.join(ownedArchive.preservedArchive, 'manifest.json'), 'utf8'));
+          assert.deepEqual(manifest.sources.map(source => source.path), [profile], 'Only the business profile is archived.');
+          assert(manifest.files.every(file => !/(?:^|\/)accounts\.enc$|\.codex-homes\/|\.chatgpt-plan\//.test(file.path)),
+            'Codex Homes and encrypted OAuth sidecar must stay outside the business-profile archive.');
+          report.archive.credentialsExcluded = true;
         }
       }
       for (const serverPid of serverPids) {
@@ -558,14 +635,17 @@ let serverPids = [];
             'owned Codex App Server ' + serverPid + ' shutdown', 12000);
         }
       }
+      cleanupAllowed = quit.graceful === true && ownedArchive?.ok === true;
     }
   } catch (error) {
     failure ||= error; report.failure ||= { message: error.message, stack: error.stack }; report.status = 'failed';
   }
   try {
-    if (ownedRun && fs.existsSync(ownedRun.owned)) {
+    if (cleanupAllowed && ownedRun && fs.existsSync(ownedRun.owned)) {
       fullHarness.removeOwnedUiHome(ownedRun.owned);
       report.cleanup.ownedProfileRemoved = !fs.existsSync(ownedRun.owned);
+    } else if (ownedRun && fs.existsSync(ownedRun.owned)) {
+      report.cleanup.retainedForInspection = ownedRun.owned;
     }
   } catch (error) { failure ||= error; report.failure ||= { message: error.message, stack: error.stack }; report.status = 'failed'; }
   try {
