@@ -49,7 +49,18 @@
       "sourceSha256": "c3b28a789409dea9e43cce037a0625650d0ee0a209836074498c4f7cafcfd2dc",
       "asarSha256": "26729043256df717210f9c23c5e1dd9a31b184e762b3ce21bf8a316f30d2987a",
       "result": "/Volumes/酷狼/构建产物/OpenBot/runs/window-loss-host-build-d8p3eyh5/result.json",
-      "currentMainlineBuild": false
+      "currentMainlineBuild": false,
+      "releaseCheckResult": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/release-check-full-result.json",
+      "releaseCheckPassed": true,
+      "dmgSha256": "e9a4a3790291f75bcba06bd4bb4896c6a77ba876ed57b7e9d2a280f0a6d40794",
+      "captureImplementationBundled": false,
+      "downloadUrlPresentButNotPublished": true
+    },
+    "publicSourceTests": {
+      "pass": 44,
+      "fail": 0,
+      "skip": 0,
+      "result": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/public-source-preparation/tests-result.json"
     }
   },
   "notClaimed": [
