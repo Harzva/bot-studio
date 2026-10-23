@@ -12,6 +12,7 @@ const { Config } = require('../src/config');
 const { gracefulClose } = require('./org-chart-fixtures');
 const { preserveProfileArchive } = require('./unified-ui-archive-helper');
 const harness = require('./full-integration-candidate-helper');
+const { verifyGuiWindow } = require('./superterminal-gui-window');
 
 const root = path.resolve(__dirname, '..');
 const evidenceRoot = '/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-plugin-20261023';
@@ -83,6 +84,7 @@ function validateCandidateApp() {
   return { app: selected, sourceSha256: source.sourceSha256, asarSha256, version: build.version };
 }
 
+const initialGuiWindow = verifyGuiWindow();
 const candidateBuild = validateCandidateApp();
 
 function verifyEvidenceVolume() {
@@ -112,6 +114,8 @@ const evidence = {
   runtime: candidateBuild ? 'verified packaged candidate App; real main/preload IPC; real bundled DSH local PTY'
     : 'source Electron; real main/preload IPC; real bundled DSH local PTY',
   packagedCandidate: candidateBuild,
+  initialGuiWindow,
+  guiLaunchWindows: [],
   networkObservation: 'Playwright page HTTP(S) requests only; child process traffic is not monitored.',
   isolatedProfiles: [],
   checks: [],
@@ -267,6 +271,7 @@ function ancestorNamed(file, name, boundary) {
 }
 
 async function launch(profile, label, size) {
+  evidence.guiLaunchWindows.push({ label, at: new Date().toISOString(), ...verifyGuiWindow() });
   const executablePath = candidateBuild ? path.join(candidateBuild.app, 'Contents/MacOS/OpenBot') : require('electron');
   const app = await _electron.launch({ executablePath, args: candidateBuild ? [] : [root], cwd: root, env: profile.env, timeout: 45000 });
   try {

@@ -82,3 +82,18 @@ The internal staging route does not accept arbitrary `/private/tmp` paths; its
 candidate must be a strict child of the exact expected root. The installed App
 remains forbidden, and both routes keep the ASAR, source fingerprint,
 UI-baseline, and release checks.
+
+## Shared GUI reservation
+
+Before preflight and immediately before each Electron launch, the test checks
+`/Users/mac/Applications/.OpenBot.canonical-install.lock`. If it exists, the
+coordinated owner must pass the exact current nonce through
+`OPENBOT_SUPERTERMINAL_GUI_LOCK_NONCE`; missing or changed ownership stops the
+run before launch. Do not copy another task's nonce to bypass coordination.
+The test never acquires or replaces a reservation. An absent reservation is
+recorded as unreserved, not as exclusive ownership.
+
+The guard was added after the successful packaged run discovered a concurrent
+user-authorized takeover. Its synthetic cases and an actual prelaunch refusal
+were verified without opening any GUI; the earlier package screenshots/checks
+remain evidence of that run, not a rerun of this later harness-only guard.
