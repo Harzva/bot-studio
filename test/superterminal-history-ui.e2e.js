@@ -158,7 +158,19 @@ async function runVariant(browser, variant) {
 
     const after = await page.locator('.superterminal-output-frame').evaluate(element => element.getBoundingClientRect().height);
     assert.equal(after, before, 'Expanding history must not collapse the live output viewport.');
-    layoutEvidence.push({ variant: suffix, outputHeightBeforeExpansion: before, outputHeightAfterExpansion: after });
+    const tabsLayout = await page.locator('.superterminal-tabs').evaluate(element => {
+      const container = element.getBoundingClientRect();
+      const tab = element.querySelector('.superterminal-tab')?.getBoundingClientRect();
+      return {
+        containerHeight: container.height,
+        tabHeight: tab?.height ?? 0,
+        visibleTabHeight: tab ? Math.max(0, Math.min(tab.bottom, container.bottom) - Math.max(tab.top, container.top)) : 0,
+        flexShrink: getComputedStyle(element).flexShrink
+      };
+    });
+    assert(tabsLayout.tabHeight >= 26 && tabsLayout.visibleTabHeight >= tabsLayout.tabHeight - 1,
+      'The session tab must remain fully visible while history is expanded: ' + JSON.stringify(tabsLayout));
+    layoutEvidence.push({ variant: suffix, outputHeightBeforeExpansion: before, outputHeightAfterExpansion: after, tabsLayout });
     assert.equal(await page.locator('#superterminal-history-list li[data-command-id]').count(), 7);
     await page.screenshot({ path: path.join(evidenceRoot, 'native-history-' + suffix + '-expanded.png'), fullPage: false });
     await page.locator('.superterminal-dialog').evaluate(dialog => {

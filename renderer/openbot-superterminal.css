@@ -91,7 +91,7 @@
 .superterminal-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:end;gap:9px;min-width:0}
 .superterminal-toolbar .superterminal-field{display:grid;gap:4px;min-width:0;color:var(--text-2);font-size:11px;font-weight:500;line-height:1.4}
 .superterminal-location{margin:0;color:var(--text-3);font-size:10.5px;line-height:1.4;overflow-wrap:anywhere}
-.superterminal-tabs{display:flex;align-items:center;gap:5px;min-width:0;overflow-x:auto;padding:2px 1px}
+.superterminal-tabs{display:flex;flex-shrink:0;align-items:center;gap:5px;min-width:0;overflow-x:auto;padding:2px 1px}
 .superterminal-tab{flex:0 0 auto;max-width:220px;min-height:27px;padding:4px 9px;border:1px solid var(--settings-line,var(--border-soft));border-radius:6px;background:transparent;color:var(--text-2);font:inherit;font-size:10.5px;line-height:1.35;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;cursor:pointer}
 .superterminal-tab:hover{background:var(--bg-hover);color:var(--text)}
 .superterminal-tab[aria-selected="true"]{border-color:color-mix(in srgb,var(--accent) 48%,var(--settings-line,var(--border-soft)));background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--text)}

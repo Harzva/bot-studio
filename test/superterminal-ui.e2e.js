@@ -145,6 +145,17 @@ function check(name, passed, details) {
   console.log('PASS ' + name);
 }
 
+async function assertExpandedHistoryTabs(page, label) {
+  const layout = await page.locator('.superterminal-tabs').evaluate(element => {
+    const box = element.getBoundingClientRect();
+    const tab = element.querySelector('.superterminal-tab')?.getBoundingClientRect();
+    return { containerHeight: box.height, tabHeight: tab?.height ?? 0,
+      visibleTabHeight: tab ? Math.max(0, Math.min(tab.bottom, box.bottom) - Math.max(tab.top, box.top)) : 0 };
+  });
+  check(label + ' session tab remains fully visible with history expanded',
+    layout.tabHeight >= 26 && layout.visibleTabHeight >= layout.tabHeight - 1, layout);
+}
+
 async function captureFullViewport(page, filename, label) {
   await page.waitForTimeout(120);
   await page.screenshot({ path: path.join(output, filename) });
@@ -484,6 +495,7 @@ async function firstPass() {
     }, { botId: profile.botId, terminalId });
     check('Real App history search and one visible rerun produce exactly two completed blocks', true);
     await page.locator('#superterminal-history-refresh').click();
+    await assertExpandedHistoryTabs(page, 'Chinese light');
     await captureFullViewport(page, '03b-zh-light-history-rerun-full-window.png', 'superterminal/zh-CN/light/history-rerun');
     await captureElementCrop(page, '.superterminal-dialog', '03b-zh-light-history-rerun.png', 'superterminal/zh-CN/light/history-rerun/dialog-crop');
     await page.locator('#superterminal-command-history > summary').click();
@@ -650,6 +662,7 @@ async function englishDarkCompactPass() {
     await page.locator('#superterminal-command-history > summary').click();
     await page.locator('#superterminal-history-refresh').click();
     await page.waitForTimeout(350);
+    await assertExpandedHistoryTabs(page, 'English dark 980px');
     await captureFullViewport(page, '05b-en-dark-980-history-full-window.png', 'superterminal/en/dark/980/history-expanded');
     await captureElementCrop(page, '.superterminal-dialog', '05b-en-dark-980-history.png', 'superterminal/en/dark/980/history-expanded/dialog-crop');
     await page.locator('#superterminal-command-history > summary').click();
