@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "updatedAt": "2026-10-23T13:31:20.693Z",
+  "updatedAt": "2026-10-23T13:42:04.527Z",
   "status": "source-integrated-native-acceptance-pending",
   "owner": "MULTI-CODEX-HOME-20261023",
   "source": {
     "root": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-multi-codex-home-20261023",
-    "commit": "04c806117eb370c4afefcabfbb1d5c4c2ff4114e",
-    "sourceSha256": "9435556780c5ddb9cc2fcfebb9dddaa31af8d419b6113b6f7a299453690afeea",
+    "commit": "d0598026368768d567ba41fdbfd074555c2413b3",
+    "sourceSha256": "2ae830b5c1263907a2fc23ccc6c2ac564f8d415de7f357de69dc565949c7a097",
     "runtimeFileCount": 921,
     "originalBaseCommit": "e26d15e7311cc579c11aa7f5b533b5752f29d4ea",
     "acceptedNativeMainlineMerged": "7b8ef976cf8b692f165ff1e538994d8a1264342d",
@@ -65,11 +65,26 @@
     },
     "independentPlanRuntime": {
       "accepted": true,
-      "testedCommit": "ce6f3f66d5e66161749f7bd4b42715bf6d15ec36",
-      "scope": "Actual official binary and product client; synthetic bearer, network denied, no turn/start; implicit Home/project MCP rejected before token injection"
+      "testedCommit": "d0598026368768d567ba41fdbfd074555c2413b3",
+      "scope": "Actual official binary and product client; synthetic bearer, network denied, no turn/start; implicit Home/project MCP rejected before token injection",
+      "versions": [
+        "0.163.0",
+        "0.163.0"
+      ]
     },
     "nativeUIAndAppRestart": "Prepared; not yet run",
-    "uiBaselineRegistration": "Pending actual source UI acceptance; existing guard not bypassed"
+    "uiBaselineRegistration": "Pending actual source UI acceptance; existing guard not bypassed",
+    "productPrefixResume": {
+      "passed": 62,
+      "failed": 0,
+      "sourceCommit": "d0598026368768d567ba41fdbfd074555c2413b3",
+      "scope": "OpenBot-prefixed version, conservative old/unknown versions and plan integration; no populated real-thread claim"
+    },
+    "deliveryPreparation": {
+      "checks": 36,
+      "passed": true,
+      "draftDisabled": true
+    }
   },
   "limits": [
     "Real two-account OAuth and authenticated inference are not tested.",
@@ -150,6 +165,26 @@
       "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/fixture-retention-receipt.json",
       "sha256": "f56f2867d6450580517fbb7a302f4527d51b4f6b805efd3538e03247157789b4",
       "bytes": 4585
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/product-prefix-resume-regression.tap",
+      "sha256": "cabb9d1d151fe9dc1070177506e342b373cc782041b722a8b3655678a60c8dfc",
+      "bytes": 11513
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/independent-client-review-d059802-accepted.json",
+      "sha256": "e26db47b0aef476fd65b07af34ae1d9791933e75ccba6eb2432b5fcf0d103ed5",
+      "bytes": 1853
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/tooling-preparation/preparation-tests.json",
+      "sha256": "c471b4a4d26e65ea2ae76c51ee87955170680d73bd6a628798df2f7c2d48ddff",
+      "bytes": 5234
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/tooling-preparation/parent-review.json",
+      "sha256": "680783f96b5cd595994ad6001a55f4c31cdb455235043b5c8eee6a7c3c3a6f27",
+      "bytes": 3221
     }
   ]
 }
