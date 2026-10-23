@@ -1,5 +1,7 @@
 'use strict';
 const fullHarness = require('./full-integration-candidate-helper');
+const officeHarness = require('./office-plazas-candidate-helper');
+const {assertOfficeInstallWindow} = require('./office-install-window');
 // Actual Electron, isolated sample identities, no model credentials or external services.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
 const {_electron}=require('playwright-core');
@@ -9,13 +11,23 @@ const {revealInspector}=require('./ui-helpers');
 const {preserveProfileArchive}=require('./unified-ui-archive-helper');
 const {fingerprint}=require('../src/build-fingerprint');
 const repo=path.resolve(__dirname,'..'),appPath=process.argv[2]?path.resolve(process.argv[2]):'';
+const officeCandidate=appPath===officeHarness.candidateApp;
+if(officeCandidate)assertOfficeInstallWindow(repo);
 const out=path.resolve(process.env.OPENBOT_NATIVE_EVIDENCE||fs.mkdtempSync(path.join(os.tmpdir(),'openbot-native-ui-evidence-')));
 if(!appPath||appPath===fullHarness.candidateApp)fullHarness.validateFullIntegrationOutput(out);
 if(process.env.OPENBOT_NATIVE_EVIDENCE){assert(path.isAbsolute(process.env.OPENBOT_NATIVE_EVIDENCE));fs.mkdirSync(path.dirname(out),{recursive:true,mode:0o700});fs.mkdirSync(out,{recursive:false,mode:0o700});}
-const allowedApps=['native-build-final','native-build-ui-polish'].map(generation=>path.resolve(repo,'../research/consolidation-20261022',generation,'output/OpenBot-darwin-arm64/OpenBot.app')).concat(fullHarness.candidateApp);
+const allowedApps=['native-build-final','native-build-ui-polish'].map(generation=>path.resolve(repo,'../research/consolidation-20261022',generation,'output/OpenBot-darwin-arm64/OpenBot.app')).concat(fullHarness.candidateApp,officeHarness.candidateApp);
 if(appPath===fullHarness.candidateApp)assert(fullHarness.validateFullIntegrationCandidate(process.argv[2],out,repo));
 if(appPath){assert(allowedApps.includes(appPath),'Only exact final or UI polish candidate paths may run');assert(process.env.OPENBOT_NATIVE_EVIDENCE,'Packaged run needs a fresh explicit evidence directory');}
-const sourceStart=fingerprint(repo),candidateIdentity=appPath?validateConsolidatedCandidate(appPath,out,repo):null;
+function validateNativeCandidate(){
+  if(!appPath)return null;
+  if(officeCandidate){
+    assertOfficeInstallWindow(repo);
+    return {...officeHarness.validate(process.argv[2],out,repo),version:require('../package.json').version};
+  }
+  return validateConsolidatedCandidate(appPath,out,repo);
+}
+const sourceStart=fingerprint(repo),candidateIdentity=validateNativeCandidate();
 if(appPath)assert(candidateIdentity,'Final candidate must pass source/UI/ASAR/release verification');
 const {owned,profile:data,env:isolated}=fullHarness.createIsolatedUiHome('ob-native-');
 const userHome=isolated.HOME;
@@ -45,7 +57,7 @@ async function focusMore(selector){
 async function moreAction(selector){await focusMore(selector);await page.keyboard.press('Enter');}
 async function replaceComposer(text){const input=page.locator('#chat-input');await input.click();await input.press('Meta+A');await input.press('Backspace');if(text)await page.keyboard.insertText(text);assert.equal(await input.inputValue(),text,'owned keyboard replacement must set exact composer text');}
 async function launch(){
-  sourceSealed();if(appPath)assert(validateConsolidatedCandidate(appPath,out,repo));
+  sourceSealed();if(appPath)assert(validateNativeCandidate());
   app=await _electron.launch({executablePath:appPath?path.join(appPath,'Contents/MacOS/OpenBot'):require('electron'),args:appPath?[]:[repo],cwd:repo,env,timeout:45000});
   app.process().stderr?.on('data',chunk=>mainStderr.push(String(chunk)));
   try { page=await app.firstWindow(); } catch(error) {
@@ -162,10 +174,10 @@ async function launch(){
   check('Memory and workspace content survive an actual app restart',await page.locator('#mem-profile').inputValue()==='回复简洁，重要事项分条说明。'&&await page.locator('.space-item').filter({hasText:'今日安排.md'}).count()===1&&await page.locator('.space-item').filter({hasText:'每周五复盘本周进度'}).count()===1);
   const identity=await app.evaluate(({app})=>({version:app.getVersion(),packaged:app.isPackaged,appPath:app.getAppPath(),userData:app.getPath('userData')}));
   check('Acceptance uses isolated data with no exceptions or external requests',identity.userData===data&&!errors.length&&!requests.length);
-  sourceSealed();if(appPath)assert.deepEqual(validateConsolidatedCandidate(appPath,out,repo),candidateIdentity);
+  sourceSealed();if(appPath)assert.deepEqual(validateNativeCandidate(),candidateIdentity);
 })().catch(async e=>{failure={message:e.message,stack:e.stack};console.error(e);if(page){await page.screenshot({path:path.join(out,'failure.png')}).catch(()=>{});failure.ui=await page.evaluate(()=>({bodyClasses:document.body.className,bodyDataset:{...document.body.dataset},activeId:document.activeElement?.id,visibleBackButtons:Array.from(document.querySelectorAll('button')).filter(e=>e.checkVisibility?.()&&/返回|Back|关闭|Close/.test(e.textContent||e.getAttribute('aria-label')||'')).map(e=>({id:e.id,text:e.textContent})),chatView:document.querySelector('#chat-view')?.outerHTML.slice(0,200)})).catch(()=>null);}process.exitCode=1;}).finally(async()=>{
   fs.writeFileSync(path.join(out,'teardown-start.json'),JSON.stringify({owned,data,teardown,profileArchives,failure},null,2));
-  try{await close();sourceSealed();if(appPath)assert.deepEqual(validateConsolidatedCandidate(appPath,out,repo),candidateIdentity);}catch(error){failure=failure||{message:error.message,stack:error.stack};process.exitCode=1;}
+  try{await close();sourceSealed();if(appPath)assert.deepEqual(validateNativeCandidate(),candidateIdentity);}catch(error){failure=failure||{message:error.message,stack:error.stack};process.exitCode=1;}
   try{if(!failure){assert(profileArchives.length&&profileArchives.every(p=>p.ok&&p.helperAbsent));fullHarness.removeOwnedUiHome(owned);}}catch(error){failure={message:error.message,stack:error.stack};process.exitCode=1;}
   fs.writeFileSync(path.join(out,'native-ui-verification.json'),JSON.stringify({ok:!failure,temporaryProfileRemoved:!fs.existsSync(owned),selectedApp:appPath||null,packaged:Boolean(appPath),normalQuit:teardown,checks,identities,candidateIdentity,sourceSha256:sourceStart.sourceSha256,screenshots,teardown,profileArchives,errors,requests,failure,fixture:'Five isolated sample bots and seeded layout-only conversation; owned environment HOME/Node home/CODEX/XDG and userData; Electron OS-reported appHome observed separately, not an OS sandbox; no real credentials, sent tasks, or user files',coverageLimit:'Broad navigation and listed assertions only; screenshots require visual review. No full P01-P30 or theme/size/language matrix claim.'},null,2)+'\n',{flag:'wx',mode:0o600});
 });

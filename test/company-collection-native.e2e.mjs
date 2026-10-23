@@ -10,8 +10,7 @@ const {preserveProfileArchive}=require('./unified-ui-archive-helper'),{more}=req
 const helper=require('./company-candidate-helper');
 const packaged=process.env.OPENBOT_COMPANY_APP,output=process.env.OPENBOT_COMPANY_EVIDENCE;
 assert(output&&path.isAbsolute(output));fs.mkdirSync(output,{recursive:true,mode:0o700});
-const lock='/Users/mac/Applications/.OpenBot.canonical-install.lock';
-if(fs.existsSync(lock)){const owner=JSON.parse(fs.readFileSync(path.join(lock,'owner.json')));assert.equal(owner.owner,'ZHITRO-NATIVE-INTEGRATION-20261023','Respect other installation owner');assert.equal(owner.nonce,process.env.OPENBOT_COMPANY_INSTALL_NONCE);}
+require('./office-install-window').assertOfficeInstallWindow(root);
 const candidate=packaged?helper.validateCompanyCandidate(packaged,output,root):null;
 const isolated=helper.createIsolatedUiHome('ob-company-native-'),data=isolated.profile,owned=isolated.owned;
 const codexHome=makeCodex(owned,6),original=sourceHashes(codexHome);
