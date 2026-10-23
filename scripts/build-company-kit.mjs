@@ -18,5 +18,6 @@ const hashes={};for(const file of files.sort()){const bytes=fs.readFileSync(path
 const pkg=JSON.parse(fs.readFileSync(path.join(root,'package.json')));
 fs.writeFileSync(path.join(out,'package.json'),JSON.stringify({name:'openbot-company-node',version:pkg.version,private:true,engines:{node:'>=22.19.0'},scripts:{'install:identity':'npm ci --prefix services/team-identity --ignore-scripts --engine-strict --no-audit --no-fund',start:'node node/human-team.js'}},null,2)+'\n');
 fs.writeFileSync(path.join(out,'MANIFEST.json'),JSON.stringify({schema:1,version:pkg.version,files:hashes,scope:'team business node; employee password, optional email/OIDC identity; LAN and Keycloak examples; no credentials or employee data'},null,2)+'\n');
-const archive=out+'.tar.gz';execFileSync('/usr/bin/tar',['-czf',archive,'-C',path.dirname(out),path.basename(out)]);
+// macOS copyfile metadata is not part of the portable runtime closure.
+const archive=out+'.tar.gz';execFileSync('/usr/bin/tar',['-czf',archive,'-C',path.dirname(out),path.basename(out)],{env:{...process.env,COPYFILE_DISABLE:'1'}});
 console.log(JSON.stringify({archive,sha256:crypto.createHash('sha256').update(fs.readFileSync(archive)).digest('hex'),fileCount:files.length}));

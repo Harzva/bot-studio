@@ -111,6 +111,8 @@ test('center kit is byte-verified, boots shared team/assets, real SSO and no-mai
   assert.equal(crypto.createHash('sha256').update(fs.readFileSync(built.archive)).digest('hex'),built.sha256);
   fs.mkdirSync(unpacked);execFileSync('/usr/bin/tar',['-xzf',built.archive,'-C',unpacked]);const kit=path.join(unpacked,'kit');
   const manifest=JSON.parse(fs.readFileSync(path.join(kit,'MANIFEST.json')));assert.equal(manifest.version,require('../package.json').version);
+  const archiveFiles=execFileSync('/usr/bin/tar',['-tzf',built.archive],{encoding:'utf8'}).trim().split('\n').filter(file=>!file.endsWith('/'));
+  assert.deepEqual(archiveFiles.sort(),Object.keys(manifest.files).concat('MANIFEST.json','package.json').map(file=>'kit/'+file).sort(),'portable archive contains only its declared source closure, without OS metadata or private files');
   for(const [file,sha]of Object.entries(manifest.files)){assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(kit,file))).digest('hex'),sha);assert.doesNotMatch(file,/node_modules|\.sqlite|auth\.json/);}
   for(const file of ['sso-config.mjs','sso-provider.mjs','sso-bridge.mjs','sso-page.mjs'].map(name=>'services/team-identity/'+name).concat('docs/team-sso-lan.md'))assert.ok(Object.hasOwn(manifest.files,file),`missing packaged SSO dependency: ${file}`);
   const examples=Object.keys(manifest.files).filter(file=>file.startsWith('deploy/company/sso/'));
