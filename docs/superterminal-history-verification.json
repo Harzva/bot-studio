@@ -1,102 +1,56 @@
 {
-  "schemaVersion": 1,
-  "completedAt": "2026-10-23T03:56:24.716073+00:00",
-  "status": "candidate verified; formal integration and App acceptance pending",
-  "nativeBaseCommit": "e8cafcf",
-  "productCommit": "8118e6d730837df5f6f90faf6cfbcf8b44fda80b",
-  "reviewedUiCommit": "6d7f8cf422dfd79a750a1618ea81fc8440b418d4",
-  "pluginCommit": "c6864b9f2686806dfbcfb1ce605c611a9fb39fe0",
-  "adapterVersion": "0.1.0-openbot.2",
-  "pluginVersion": "0.1.0-alpha.18",
-  "sourceSha256": "c0ef8f9139d921d2c7a25b02fdc267273197aa04b75e5963dcaca5c90fb19839",
-  "sourceFileCount": 856,
-  "pluginPackage": {
-    "package": "/Volumes/酷狼/构建产物/DSH-SuperTerminal/20261023-openbot/release-alpha18/harzva-dsh-terminal-0.1.0-alpha.18.tgz",
-    "sha256": "522f4006f7d537ed8b912fb201a671df7324aba52512c34b9e49c58bae49c0c7",
-    "bytes": 343025,
-    "files": 25
+  "ok": true,
+  "at": "2026-10-23T13:48:55.518134+00:00",
+  "version": "0.14.3",
+  "buildSourceHead": "7b8ef976cf8b692f165ff1e538994d8a1264342d",
+  "sourceSha256": "bd1bf9af756aff6dca929ab833df53dce0a01ab3bb194f5b252f41f368088d77",
+  "asarSha256": "cf4f9eb4245355d616ec982297a7d8d12d85cc3055fb290e971914d04597a80a",
+  "uiProtectedSha256": "35b28d098125b0f45335df878575adea04aa5727433228fb93ade67959d75139",
+  "canonicalApp": "/Users/mac/Applications/OpenBot.app",
+  "canonicalInstalled": true,
+  "normalRestartAndDataPreservationAccepted": true,
+  "finalPid": 45675,
+  "backupDirectory": "/Users/mac/Library/Application Support/OpenBot Backups/20261023133001529-superterminal-a15c6884",
+  "realProfilePlugin": "uninstalled; no automatic enablement",
+  "fullAppAllStateCoverage": false,
+  "realModelRequests": {
+    "count": 37,
+    "dsh": 14,
+    "pi": 12,
+    "legacy": 11,
+    "finalPackageNewRequests": 0,
+    "basis": "900 runtime files and complete 699 production dependency/file closure unchanged"
   },
-  "tests": {
-    "pluginSource": {
-      "pass": 200,
-      "skip": 1,
-      "fail": 0
-    },
-    "actualPackedPluginPty": {
-      "pass": 1,
-      "fail": 0
-    },
-    "nativeTerminal": {
-      "pass": 37,
-      "fail": 0,
-      "includes": [
-        "host",
-        "history",
-        "tools",
-        "4 runtime bridge tests"
-      ]
-    },
-    "agentBridgeRerun": {
-      "pass": 4,
-      "fail": 0,
-      "overlap": "included in nativeTerminal; separate evidence, not additional coverage",
-      "runtime": [
-        "DSH",
-        "Pi",
-        "legacy/API",
-        "native MCP"
-      ],
-      "model": "controlled replies; no subscription account calls",
-      "terminal": "real PTY"
-    },
-    "relatedRegressions": {
-      "pass": 37,
-      "fail": 0
-    },
-    "uiBaselineGuard": "passed",
-    "uiBaselineSuite": {
-      "firstRun": {
-        "pass": 265,
-        "fail": 1
-      },
-      "failure": "old baseline ID literal",
-      "repair": "updated literal; one targeted retest passed; original logs retained"
-    },
-    "visual": {
-      "mode": "headless browsers with actual components/CSS and mocked privileged bridges",
-      "nativeVariants": 3,
-      "pluginVariants": 2,
-      "reviewer": "native cxluna (gpt-6-luna, max)",
-      "foregroundAppAcceptance": false
-    }
+  "allDatabaseBytesEqual": false,
+  "singleWholeNpmGreen": false,
+  "forceQuitPerformed": false,
+  "publicReleasePerformed": false,
+  "evidenceRoot": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-history-install-20261023",
+  "evidence": {
+    "source-freeze-02.json": "97d153459dc8a845740efe02e514b825d9409a5aa079dabfee371c904b42f5e0",
+    "source-regressions.json": "730c6974bc595443bb74b684e6abf34c52421d9ad727bdb5269c63d29cc87968",
+    "package-execution-parent-review.json": "a8a0f7d3dd76107d6facf1e6cae2dabdf66bd584e40cf69275314f10b44b2a07",
+    "package-visual-parent-review.json": "a9c39b1356e447ff8e781d5dc16d331840ec4d2214496a61e1a340fd87bc2898",
+    "runtime-zero-change-bridge.json": "fa616ba83dbf3b52dedec8db4b66438e92f4b202c1d6047ce5c01d60d8121874",
+    "release-final.json": "1ed88ab38b934edc94e7413e2a094c1a392fcfa8bd9e6a431a8b70f37b4bfd9f",
+    "dmg-verification.json": "29ffbe56ef3139f668eccda23e4deb0aeacb5c9d2bb15886f18da91f825eab77",
+    "post-integrity.json": "972b8da25179cd4e611cfacf92d1f5f41fcac2f995625b776968da2e212ca34a",
+    "installation.json": "2ad6c500be18357ee73d525e8ee4866fe5b608886b94a90138e3ad033c4c4a93",
+    "backup-summary.json": "fc69dfcc106e5313162e547c72abcaa3f00145981b6f88598480fecfb1bce93c",
+    "canonical-normal-quit.json": "f87692c24b943a3d5643837c73077feaef31f218de368ab7c90e32a9b19102d4",
+    "installed-verification.json": "cf66a99aef13d479ae3df67c5b9431b826427b059894d7e24eba1ac50bc536b4",
+    "canonical-restart-quit.json": "85b0db87447e52a0180239307921a1384bbd5338ea32aed9017bc9484bde7f86",
+    "restarted-verification.json": "542b871ada1544f914ce34ee563458ab8487dce87e49f11bbc92ca31e4c14c3b",
+    "canonical-data-check-quit.json": "adf78cb040a81591bd381da0fb791c1a46d69441f0900cba7556da75312b90b7",
+    "data-preservation-acceptance.json": "eff7db85f82302ec361745946a35e6c8652bd2c11d975c1e19dda4047f910b8f",
+    "normal-final-identity.json": "589fcb9016892e15de5c9f8872227a128a3f850cf4d0409737d1ae989a52ef4d",
+    "final-business-preservation.json": "8c6a92d72a2e2145e5a8f55b6336745994209119d17d4b2f2931ab39b69bdffd",
+    "formal-ui-parent-review.json": "92a11b93a336903b8f7787a20a2052e7d4e9af2f57c6d88d548812b9e728630b",
+    "formal-ui-visual-review.json": "3ec318c93c917ae3b003c0ee9f31a4f92876277b8d188f11bcacd9ed341fe595",
+    "menu-quit-observer-repair-review.json": "474997f3a8e1d1bfd3132e53841abd8bad2844d8ac7937e09e65f19e7bd71d8c",
+    "launchservices-cleanup.json": "276423cb20fcc30591e2bd1edcae3c1a9135e4c6f9cc54d984036e434577d832",
+    "lifecycle-complete-before-docs.json": "7e846919007922c320e7e24c7ff4377993eb83eec06b89dedd7a30de804ff6c4"
   },
-  "evidenceRoot": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-20261023",
-  "evidenceSha256": {
-    "plugin-release-tests.log": "fc30a755a18cd73b573d872a4141fc6a7682d875cbe31a576896ac667084fa27",
-    "plugin-packed-real-replay.log": "63a9370eab67e5afec3121dba3a11b60235d31a21b674da83bebbee8495014c8",
-    "native-final-tests-2.log": "f4dd046cbeded916c6aef18c9622820b85db2d55a11d19b8ba0c64dd9c91912b",
-    "native-agent-history.log": "6a55c39bbbb6e951d562c8541e8947c52f9070f1ed86dbab4356f6ab9fc606e3",
-    "native-regressions.log": "bbf6a2209a155716cf6bcee021aaafe6f387e2521b3f5a82fdd44a27374117bd",
-    "ui-baseline-final.log": "1908d05838c1f95f3777d3ad55ffa8523155f238ff99eb6f249bb6b227148fc4",
-    "ui-baseline-tests.log": "55265b282a3e4601771abded667f16ce9554fa4ba1d5332b9de7f4cf15656cd1",
-    "ui-baseline-metadata-retest.log": "cec44ff89bb9565f7e08431e0861260d4dfcdb86dd05511f6e512fe6efde2c2b",
-    "history-ui/history-ui-result.json": "e2d6b985d0d127adec232665b888055e9d10f6601fda015c185e9a58b42fbb30",
-    "history-ui-upstream/history-ui-result.json": "3062f00e0328f2508ad94783087e974b9d1de68b1ba22f5d3862fe49dfc16370"
-  },
-  "warp": {
-    "commit": "1e6c3ae465d6a925a9b97ae03877aaadd159b8f1",
-    "sourcePath": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/references/warp-superterminal-20261023",
-    "implementationCopied": false
-  },
-  "pending": [
-    "Narrowly integrate base plugin and history into latest native mainline, preserving Zhitro and other WIP",
-    "Build via build-on-kulang.sh and perform actual App UI/PTY acceptance",
-    "Canonical install and real-data verification after current installation owner releases window"
-  ],
-  "boundaries": [
-    "Local personal BOTs with supported tool bridges only; no team/remote/SSH adapter",
-    "Command records are bounded per live PTY; no cross-restart history",
-    "Optional App Connections plugin entry; no general third-party marketplace",
-    "No canonical App, real user home or shared mainline modified; no public release"
-  ]
+  "closeoutReceipt": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-history-install-20261023/completion.json",
+  "lockReleaseReceipt": "/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-history-install-20261023/lock-release.json"
 }

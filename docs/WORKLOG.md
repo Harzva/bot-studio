@@ -2211,3 +2211,9 @@ Home 身份变化、未知结果、正在登录及活跃终端均有执行边界
 原生验收脚本已准备实际 Electron 正常退出→同一 profile 重启→加密授权、Home、
 BOT 绑定读回及归档排除检查，尚待 GUI 窗口运行。当前没有新包、正式安装或 UI 基线
 登记；阶段与逐 SHA 证据见 [机器回执](multi-codex-home-verification.json)。
+
+## SuperTerminal 历史增强 0.14.3 正式交付（2026-10-23）
+
+命令历史/搜索/显式重跑和每BOT默认设置已合原生主线并安装正式OpenBot。构建冻结7b8ef976，source bd1bf9af、ASAR cf4f9eb4；后续仅交付文档。实际包终端36/原生36/团队16和MCP18；DSH/Pi/legacy37次真实模型以900运行文件与699完整依赖字节不变桥接，不称最终包重复请求。源码分次988核心/2538TAP/3skip，原失败保留，不称单次npm全绿。包44图引用/42唯一SHA及正式4图有界Luna复核。
+
+正常安装、普通启动39124、重启42890和最终再打开45675验收完成。无强退；12BOT/12消息及保护资料保留，数据库七表全部行相同、索引只有已裁决扫描元数据变化。真实profile插件未安装/未自动启用；完整备份和永久DMG保留。详见[历史增强用法与边界](superterminal-history.md)和[机器回执](superterminal-history-verification.json)。办公室、多Codex、SSO等独立WIP未覆盖，不称完整第三方插件市场。
