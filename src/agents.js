@@ -496,9 +496,9 @@ function redactAgentError(text) {
 function normalizeMcpServers(value) {
   const invalid = () => { throw Object.assign(new Error('受控工具配置无效'), { code: 'BAD_AGENT_MCP_CONFIG' }); };
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 2) return invalid();
+  if (!Array.isArray(value) || value.length > 3) return invalid();
   const names = value.map(s => s?.name);
-  if (new Set(names).size !== names.length || (names.length === 2 && names.slice().sort().join(',') !== 'app_observation,openbot_settings')) return invalid();
+  if (new Set(names).size !== names.length || (names.includes('openbot_browser') && names.length !== 1)) return invalid();
   const plain = v => v && typeof v === 'object' && !Array.isArray(v) &&
     (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
   const string = (v, limit) => typeof v === 'string' && v.length <= limit && !v.includes('\0') &&
@@ -506,7 +506,7 @@ function normalizeMcpServers(value) {
     !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(v);
   return Array.from(value, server => {
     if (!plain(server) || Object.keys(server).some(k => !['name', 'command', 'args', 'env'].includes(k)) ||
-        !['openbot_browser', 'openbot_settings', 'app_observation'].includes(server.name) || !string(server.command, 4096) || !path.isAbsolute(server.command) ||
+        !['openbot_browser', 'openbot_settings', 'app_observation', 'android_phone'].includes(server.name) || !string(server.command, 4096) || !path.isAbsolute(server.command) ||
         !Array.isArray(server.args) || server.args.length > 32 || ![...server.args].every(v => string(v, 4096)) ||
         (server.env !== undefined && (!Array.isArray(server.env) || server.env.length > 32))) return invalid();
     const seen = new Set();

@@ -53,6 +53,8 @@ function mainHandlers(globals) {
     // Capture is outside this fixture: disable its adapter, prompts and media history.
     bindAppDemoTurn: () => null, appDemoDependencies: () => ({}), closeAppDemoTurn: async () => {},
     appObservationDeps: () => ({}), appObservationStatus: () => ({ supported: false }),
+    androidPhoneDeps: () => ({}), androidPhoneTurns: new Map(), closeAndroidPhoneTurn: async () => {},
+    bindAndroidPhoneTurn: () => ({ invoke: async () => { throw new Error('Phone tools outside routing fixture'); }, close: async () => {} }),
     appObservationPrompt: () => [], appObservationHistory: () => [], appRecordingHistory: () => [],
     desktopCompanion:null, companionOutcomes:new Map(), organization: require('../src/organization'), delegation: require('../src/delegation'), handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,
     botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process, assertWorkspaceDispatch, recordBotCall() {},
@@ -230,7 +232,7 @@ async function run() {
     assert.deepEqual(f.calls, [{ botId: f.bot.id, source: 'chat' }]);
     assert.equal(f.requests[0].stream, false);
     assert.equal(f.agentCalls[0].maxSteps, 8);
-    assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, 'app_observe']);
+    assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, 'app_observe', 'phone_observe', 'phone_act']);
     assert.equal(typeof f.agentCalls[0].deps.settingsDescribe, 'function');
     assert.equal(f.agentCalls[0].deps.appObserve, undefined, 'capture adapter remains disabled in routing fixture');
     assert.equal(f.settingsCalls[0].botId, f.bot.id); assert.equal(f.settingsCalls[0].scope.spaceId, null);
@@ -242,7 +244,7 @@ async function run() {
     const controller = new AbortController(), run = { id: 'owned_tool_scope', botId: f.bot.id };
     const input = { run, signal: controller.signal, actionTask: { id: 'owned_action' }, observations: new Map(), touched: new Set() };
     const direct = f.browserToolOptions(input);
-    assert.deepEqual(Array.from(direct.allowedTools), [...require('../src/delegation').BROWSER_TOOLS, ...SETTINGS_TOOL_NAMES, 'app_observe']);
+    assert.deepEqual(Array.from(direct.allowedTools), [...require('../src/delegation').BROWSER_TOOLS, ...SETTINGS_TOOL_NAMES, 'app_observe', 'phone_observe', 'phone_act']);
     assert.equal(typeof direct.deps.settingsDescribe, 'function');
     assert.equal(direct.deps.appObserve, undefined, 'capture adapter remains disabled in routing fixture');
     const calls = f.settingsCalls.length, delegated = f.browserToolOptions({ ...input, selfOnly: true });

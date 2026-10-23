@@ -169,7 +169,9 @@ class AgentRuntime {
       ? require('./app-observation-tools').appObservationSessionIdentity(opts.appObservationSessionIdentity, mcpServers.filter(s => s.name === 'app_observation')) : null;
     const settingsIdentity = opts.nativeSettingsSessionIdentity
       ? require('./native-settings-tools').nativeSettingsSessionIdentity(opts.nativeSettingsSessionIdentity, mcpServers.filter(s => s.name === 'openbot_settings')) : null;
-    const stableServers = mcpServers.map(s => s.name === 'app_observation' && observationIdentity ? observationIdentity : s.name === 'openbot_settings' && settingsIdentity ? settingsIdentity : s);
+    const phoneIdentity = opts.androidPhoneSessionIdentity
+      ? require('./android-device-tools').androidPhoneSessionIdentity(opts.androidPhoneSessionIdentity, mcpServers.filter(s => s.name === 'android_phone')) : null;
+    const stableServers = mcpServers.map(s => s.name === 'app_observation' && observationIdentity ? observationIdentity : s.name === 'openbot_settings' && settingsIdentity ? settingsIdentity : s.name === 'android_phone' && phoneIdentity ? phoneIdentity : s);
     const mcpTransportKey = crypto.createHash('sha256').update(JSON.stringify(mcpServers)).digest('hex');
     const provider = crypto.createHash('sha256').update(JSON.stringify(stable({ spec, bin, transport, cwd, executableIdentity, credentialContext,
       ...(mcpServers.length ? { mcpServers: stableServers } : {}) }))).digest('hex');
@@ -188,7 +190,7 @@ class AgentRuntime {
     // A new settings or observation lease requires a new client connection. Preserve the
     // saved ACP session and reload it with the new bridge; never reuse a client
     // holding a dead socket or old credential. Stable identity never grants tools.
-    if (state && (observationIdentity || settingsIdentity) && state.mcpTransportKey !== mcpTransportKey) {
+    if (state && (observationIdentity || settingsIdentity || phoneIdentity) && state.mcpTransportKey !== mcpTransportKey) {
       await state.client.close(); this.sessions.delete(sessionKey); state = null;
     }
     if (signal.aborted) throw stopped();

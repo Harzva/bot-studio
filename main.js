@@ -289,6 +289,43 @@ async function closeAppDemoTurn(turn, controller) {
   try { await turn?.close(); }
   catch (error) { controller.cleanupError = error; throw error; }
 }
+// Device identity and grants stay in the desktop host; models receive opaque IDs.
+let androidPhoneHost;
+const androidPhoneTurns = new Map();
+function androidPhoneService() {
+  if (!androidPhoneHost) androidPhoneHost = require('./src/android-device-host').createAndroidDeviceHost({
+    statePath: path.join(app.getPath('userData'), 'android-phone', 'devices.json'),
+    botExists: id => !!botById(id), onEvent: event => sendWorkbench('android-phone:changed', event)
+  });
+  return androidPhoneHost;
+}
+function bindAndroidPhoneTurn(botId, { runId, signal, guard = () => {} }) {
+  const bot = botById(botId);
+  const signature = value => JSON.stringify([value?.id, value?.agent, value?.permissionRevision, value?.settingsRevision, value?.executionLocation, value?.workspaceBinding]);
+  const expected = signature(bot);
+  const live = () => {
+    guard(); toolLib.checkAbort(signal);
+    const current = botById(botId);
+    if (!current || current.executionLocation === 'node' || expected !== signature(current)) throw Object.assign(new Error('手机执行权限或Bot配置已变化'), { code: 'PHONE_AUTHORITY_REVOKED' });
+  };
+  live();
+  return androidPhoneService().bindTurn({ botId, runId, signal, guard: live });
+}
+function androidPhoneDeps(botId, options) {
+  let turn = androidPhoneTurns.get(options.runId);
+  if (!turn) { turn = bindAndroidPhoneTurn(botId, options); androidPhoneTurns.set(options.runId, turn); }
+  return { phoneInvoke: (args, context) => turn.invoke(args, context) };
+}
+async function closeAndroidPhoneTurn(runId, controller) {
+  const turn = androidPhoneTurns.get(runId);
+  if (!turn) return;
+  try { await turn.close(); androidPhoneTurns.delete(runId); }
+  catch (cause) {
+    const error = Object.assign(new Error('手机回合尚未确认退出，请先停止并核查设备占用', { cause }), { code: 'AGENT_CLEANUP_FAILED' });
+    if (controller) controller.cleanupError = error;
+    throw error;
+  }
+}
 function appObservationService() {
   if (!appObservation) appObservation = new (require('./src/app-observation').AppObservation)({
     root: path.join(app.getPath('userData'), 'app-observations'), getWindow: () => win,
@@ -1665,8 +1702,8 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
       ...(run.parentRunId ? { parentRunId: run.parentRunId, parentTaskId: run.parentTaskId, dispatchApprovalId: run.dispatchApprovalId } : {}) },
     actionAuthority,
     afterAction: ({ signal: operationSignal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations, assertScope, signal: operationSignal, trackDependency }),
-    allowedTools: selfOnly ? delegation.BROWSER_TOOLS : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES,'app_observe'] : toolLib.TOOLS.filter(tool=>!tool.name.startsWith('desktop_')&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
-    deps: { ...(!selfOnly ? { ...appObservationDeps(run.botId, { signal, guard }), ...settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run }) } : {}), ...fileDeps },
+    allowedTools: selfOnly ? delegation.BROWSER_TOOLS : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES,'app_observe','phone_observe','phone_act'] : toolLib.TOOLS.filter(tool=>!tool.name.startsWith('desktop_')&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
+    deps: { ...(!selfOnly ? { ...appObservationDeps(run.botId, { signal, guard }), ...androidPhoneDeps(run.botId, { runId: run.id, signal, guard }), ...settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run }) } : {}), ...fileDeps },
     approve: request => requestToolPermission(request, run, request.signal || signal, () => {
       guard(); toolLib.checkAbort(signal);
       if (request.name.startsWith('screen_') || request.name.startsWith('browser_')) assertScope(request.args.botId);
@@ -1909,6 +1946,8 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
       catch (_) { /* Recorded below as an unconfirmed cleanup, never release the screen claim. */ }
       try { if (turn) await turn.drainDependencies(); }
       catch (error) { controller.cleanupError = error; }
+      try { await closeAndroidPhoneTurn(run.id, controller); }
+      catch (error) { controller.cleanupError = error; }
       finishCompanionRun(streamId, controller);
       if (toolRuns.get(bot.id) === run) toolRuns.delete(bot.id);
       closeBrowserFileRun(run.id);
@@ -1916,7 +1955,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
         for (const [id, owner] of screenClaims) if (owner === streamId) screenClaims.delete(id);
         screenRunHolds.release(streamId);
       }
-      if (demoTurn && controller.cleanupError) throw controller.cleanupError;
+      if ((demoTurn || androidPhoneTurns.has(run.id)) && controller.cleanupError) throw controller.cleanupError;
     }
   })());
   return { ok: true, streamId };
@@ -2010,7 +2049,7 @@ async function runAgentChat(event, streamId, r, turn) {
   }
 
   controller.execution = trackExecution((async () => {
-    let settingsBridge, workspaceSettingsAuthority, observationBridge;
+    let settingsBridge, workspaceSettingsAuthority, observationBridge, phoneBridge;
     try {
       guard();
       const { resolveDshNodeExecutable } = require('./src/dsh-module');
@@ -2040,7 +2079,16 @@ async function runAgentChat(event, streamId, r, turn) {
           guard, signal: controller.signal, nodePath: resolveDshNodeExecutable() || process.execPath,
           onEvent: event => settingsToolEvent(event, { botId, runId: streamId }) });
       }
-      const mcpServers = [...(settingsBridge?.mcpServers || []), ...(observationBridge?.mcpServers || [])];
+      if (settingsSupported) {
+        phoneBridge = await require('./src/android-device-tools').createNativeAndroidPhoneTools({ botId, runId: streamId,
+          turn: bindAndroidPhoneTurn(botId, { runId: streamId, signal: controller.signal, guard }), guard,
+          signal: controller.signal, nodePath: resolveDshNodeExecutable() || process.execPath,
+          approve: request => requestToolPermission(request, run, request.signal || controller.signal, guard),
+          abortRun: () => controller.abort(), onEvent: event => settingsToolEvent(event, { botId, runId: streamId }) });
+      }
+      const mcpServers = [...(settingsBridge?.mcpServers || []), ...(observationBridge?.mcpServers || []), ...(phoneBridge?.mcpServers || [])];
+      const workspaceAndroidPhoneAuthority = phoneBridge && hasWorkspaceBinding(botById(botId))
+        ? require('./src/android-device-tools').createAndroidPhoneAuthority({ bot: botById(botId), mcpServers: phoneBridge.mcpServers, signal: phoneBridge.authoritySignal, guard }) : undefined;
       const workspaceAppObservationAuthority = observationBridge && hasWorkspaceBinding(botById(botId))
         ? require('./src/app-observation-tools').createAppObservationAuthority({ bot: botById(botId), mcpServers: observationBridge.mcpServers, signal: observationBridge.authoritySignal, guard }) : undefined;
       guard();
@@ -2054,6 +2102,8 @@ async function runAgentChat(event, streamId, r, turn) {
         ...(workspaceSettingsAuthority ? { workspaceSettingsAuthority } : {}),
         ...(settingsBridge ? { nativeSettingsSessionIdentity: settingsBridge.sessionIdentity } : {}),
         ...(observationBridge ? { appObservationSessionIdentity: observationBridge.sessionIdentity } : {}),
+        ...(phoneBridge ? { androidPhoneSessionIdentity: phoneBridge.sessionIdentity } : {}),
+        ...(workspaceAndroidPhoneAuthority ? { workspaceAndroidPhoneAuthority } : {}),
         ...(workspaceAppObservationAuthority ? { workspaceAppObservationAuthority } : {}),
         cwd,
         signal: controller.signal,
@@ -2072,6 +2122,7 @@ async function runAgentChat(event, streamId, r, turn) {
       }, executionTarget(run));
       await settingsBridge?.close();
       await observationBridge?.close();
+      await phoneBridge?.close();
       guard();
       toolHistory.finish(streamId, { status: 'done' });
       stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: out.text, usage: null, model: out.model }, 'completed');
@@ -2089,9 +2140,11 @@ async function runAgentChat(event, streamId, r, turn) {
       }
       throw e;
     } finally {
-      await observationBridge?.close();
-      await settingsBridge?.close();
-      finishCompanionRun(streamId, controller);
+      try {
+        try { await phoneBridge?.close(); } catch (error) { controller.cleanupError = error; throw error; } finally {
+          try { await observationBridge?.close(); } finally { await settingsBridge?.close(); }
+        }
+      } finally { finishCompanionRun(streamId, controller); }
     }
   })());
 
@@ -2290,10 +2343,10 @@ function launchDesktopChat(event, r, bot, turn) {
         settingsGuard();
         const out = await executionHost.runAgentTask({
           botId: bot.id, context: { botId: bot.id, runId: streamId },
-          allowedTools: [...SETTINGS_TOOL_NAMES, 'app_observe', ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || [])], maxSteps: 8, beforeModel: settingsGuard,
+          allowedTools: [...SETTINGS_TOOL_NAMES, 'app_observe', 'phone_observe', 'phone_act', ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || [])], maxSteps: 8, beforeModel: settingsGuard,
           maxImages: r.appRecordingHistory?.length ? 6 : undefined,
           appRecordingTimeoutMs: 180000,
-          deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...appDemoDependencies(demoTurn) },
+          deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...androidPhoneDeps(bot.id, { runId: streamId, signal: controller.signal, guard: settingsGuard }), ...appDemoDependencies(demoTurn) },
           approve: request => requestToolPermission(request, settingsRun, request.signal || controller.signal, settingsGuard),
           onEvent: event => settingsToolEvent(event, { botId: bot.id, runId: streamId }),
           ...(turn ? { trackDependency: turn.trackDependency } : {}),
@@ -2339,7 +2392,7 @@ function launchDesktopChat(event, r, bot, turn) {
         throw e;
       } finally {
         try { await closeAppDemoTurn(demoTurn, controller); }
-        finally { finishCompanionRun(streamId, controller); }
+        finally { try { await closeAndroidPhoneTurn(streamId, controller); } finally { finishCompanionRun(streamId, controller); } }
       }
     })());
 
@@ -3037,8 +3090,8 @@ function registerIpc() {
     return ipcMain.handle(channel, (event, ...args) => {
     if (!win || win.isDestroyed() || event.sender !== win.webContents ||
         (event.senderFrame && event.senderFrame !== win.webContents.mainFrame)) throw new Error('拒绝非工作台窗口的请求');
-    if (unifiedProfileShutdownFence || (executionClosing && !['llm:abort','task:cancel','screen:close','org-workspaces:stop','team-mode:task-stop','unified-workspace:stop','unified-workspace:cancel-search'].includes(channel))) assertExecutionOpen();
-    if (profileWriteBlocked && !['app:info', 'appearance:get', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop', 'team-mode:task-stop', 'unified-workspace:cancel-search', 'unified-workspace:stop'].includes(channel)) assertExecutionOpen();
+    if (unifiedProfileShutdownFence || (executionClosing && !['android-phone:stop','llm:abort','task:cancel','screen:close','org-workspaces:stop','team-mode:task-stop','unified-workspace:stop','unified-workspace:cancel-search'].includes(channel))) assertExecutionOpen();
+    if (profileWriteBlocked && !['android-phone:stop', 'app:info', 'appearance:get', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop', 'team-mode:task-stop', 'unified-workspace:cancel-search', 'unified-workspace:stop'].includes(channel)) assertExecutionOpen();
     if (['llm:chat', 'llm:steer', 'llm:test', 'llm:summarize', 'agents:health-check', 'task:dispatch',
       'screen:open', 'screen:act', 'screen:describe', 'channel:bind', 'channel:probe'].includes(channel)) assertExecutionOpen();
     const result = handler(event, ...args);
@@ -3631,6 +3684,19 @@ function registerIpc() {
       properties: ['openFile'], filters: [{ name: 'DSH plugin package', extensions: ['tgz'] }] });
     if (!picked.canceled && picked.filePaths[0]) { assertExecutionOpen(); await manager.importFile(picked.filePaths[0]); }
   }));
+  handle('android-phone:list', async () => ({ ok: true, ...await androidPhoneService().list(),
+    bots: (currentState.bots || []).filter(bot => bot.executionLocation !== 'node').map(({ id, name }) => ({ id, name })) }));
+  handle('android-phone:grant', async (_event, req) => {
+    if (!req || !botById(req.botId) || botById(req.botId).executionLocation === 'node' ||
+        typeof req.deviceId !== 'string' || typeof req.enabled !== 'boolean' || !Array.isArray(req.packages) ||
+        req.packages.length > 20 || req.packages.some(name => typeof name !== 'string' || name.length > 200 || !/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+$/.test(name))) throw Object.assign(new Error('手机授权参数无效'), { code: 'PHONE_INVALID_GRANT' });
+    return androidPhoneService().grant({ deviceId: req.deviceId, botId: req.botId, packages: [...new Set(req.packages)], enabled: req.enabled });
+  });
+  handle('android-phone:stop', (_event, req) => {
+    if (!req || typeof req.deviceId !== 'string') throw Object.assign(new Error('手机停止目标无效'), { code: 'PHONE_INVALID_DEVICE' });
+    return androidPhoneService().stop({ deviceId: req.deviceId });
+  });
+  handle('hardware:inventory', () => require('./src/hardware-inventory').createInventoryReader()(executionHost.describe()));
   handle('app-observation:status', (_event, req) => { assertExecutionOpen(); return appObservationStatus(req?.botId); });
   const recordingRequest = async (req, operation, requiresCapture = false) => {
     try {

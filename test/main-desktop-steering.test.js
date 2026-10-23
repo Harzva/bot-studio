@@ -75,6 +75,8 @@ async function fixture(t, options = {}) {
     },
     // Capture is outside this fixture: disable its adapter, prompts and media history.
     appObservationDeps: () => ({}), appObservationStatus: () => ({ supported: false }),
+    androidPhoneDeps: () => ({}), androidPhoneTurns: new Map(), closeAndroidPhoneTurn: async () => {},
+    bindAndroidPhoneTurn: () => ({ invoke: async () => { throw new Error('Phone tools outside routing fixture'); }, close: async () => {} }),
     appObservationPrompt: () => [], appObservationHistory: () => [], appRecordingHistory: () => [],
     // The optional demo plugin is disabled in this routing/lifecycle fixture,
     // matching capture above; main now binds and closes its optional turn too.
@@ -220,7 +222,7 @@ test('actual API correction requires explicit stop and review, preserves input, 
   assert.equal(f.modelCalls[0].onDelta, undefined, 'chatOnce never installs an unguarded streaming delta callback');
   assert.equal(f.sandbox.desktopTurnCanPublish(oldController), true, 'refusal leaves the active task current');
   assert.equal(f.agentCalls[0].maxSteps, 8);
-  assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, 'app_observe']);
+  assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, 'app_observe', 'phone_observe', 'phone_act']);
   assert.equal(typeof f.agentCalls[0].deps.settingsDescribe, 'function');
   assert.equal(f.agentCalls[0].deps.appObserve, undefined, 'capture adapter remains disabled in routing fixture');
   const disk = JSON.parse(fs.readFileSync(path.join(f.dir, 'coord', 'desktop-steering.json')));

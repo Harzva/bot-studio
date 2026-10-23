@@ -1,6 +1,7 @@
 'use strict';
 const { assertAppObservationAuthority, claimAppObservationAuthority } = require('./app-observation-tools');
 
+const { assertAndroidPhoneAuthority, claimAndroidPhoneAuthority } = require('./android-device-tools');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -93,7 +94,7 @@ class AgentWorkspaceService {
             assertPinnedExecutable();
             agents.checkBeforeExecute({ signal: original.signal, beforeExecute: options.beforeExecute });
           },
-          ...(original.workspaceBrowserAuthority || original.workspaceSettingsAuthority || original.workspaceAppObservationAuthority ? { mcpServers: agents.normalizeMcpServers(original.mcpServers), ...(original.workspaceSettingsAuthority ? { nativeSettingsSessionIdentity: original.nativeSettingsSessionIdentity } : {}), ...(original.workspaceAppObservationAuthority ? { appObservationSessionIdentity: original.appObservationSessionIdentity } : {}) } : {}) }, link);
+          ...(original.workspaceBrowserAuthority || original.workspaceSettingsAuthority || original.workspaceAppObservationAuthority || original.workspaceAndroidPhoneAuthority ? { mcpServers: agents.normalizeMcpServers(original.mcpServers), ...(original.workspaceSettingsAuthority ? { nativeSettingsSessionIdentity: original.nativeSettingsSessionIdentity } : {}), ...(original.workspaceAppObservationAuthority ? { appObservationSessionIdentity: original.appObservationSessionIdentity } : {}), ...(original.workspaceAndroidPhoneAuthority ? { androidPhoneSessionIdentity: original.androidPhoneSessionIdentity } : {}) } : {}) }, link);
       }
     });
     this.workspace = this.bridge.workspace;
@@ -165,7 +166,10 @@ class AgentWorkspaceService {
     const { host, bot } = this._bound(id);
     const authority = request.workspaceBrowserAuthority;
     const grantedServers = agents.normalizeMcpServers(request.mcpServers);
-    if (new Set(grantedServers.map(s => s.name)).size !== grantedServers.length || grantedServers.some(s => !['openbot_settings', 'openbot_browser', 'app_observation'].includes(s.name))) throw fail('WORKSPACE_MCP_AUTHORITY_REQUIRED', '工具桥重复或包含未授权入口');
+    if (new Set(grantedServers.map(s => s.name)).size !== grantedServers.length || grantedServers.some(s => !['openbot_settings', 'openbot_browser', 'app_observation', 'android_phone'].includes(s.name))) throw fail('WORKSPACE_MCP_AUTHORITY_REQUIRED', '工具桥重复或包含未授权入口');
+    const phoneServers = grantedServers.filter(s => s.name === 'android_phone');
+    if (request.workspaceAndroidPhoneAuthority !== undefined) assertAndroidPhoneAuthority(host, request.workspaceAndroidPhoneAuthority, { ...request, mcpServers: phoneServers });
+    if (phoneServers.length && !request.workspaceAndroidPhoneAuthority) throw fail('PHONE_AUTHORITY_REQUIRED', '手机工具需要本轮宿主授权');
     const observationServers = grantedServers.filter(s => s.name === 'app_observation');
     if (request.workspaceAppObservationAuthority !== undefined) assertAppObservationAuthority(host, request.workspaceAppObservationAuthority, { ...request, mcpServers: observationServers });
     if (authority !== undefined) assertWorkspaceBrowserAuthority(host, authority, request);
@@ -477,6 +481,7 @@ class AgentWorkspaceService {
     }
     if (options.workspaceSettingsAuthority) claimWorkspaceSettingsAuthority(this._bound(options.botId).host, options.workspaceSettingsAuthority, agents.normalizeMcpServers(options.mcpServers).filter(s => s.name === 'openbot_settings'));
     if (options.workspaceAppObservationAuthority) claimAppObservationAuthority(this._bound(options.botId).host, options.workspaceAppObservationAuthority, { ...options, mcpServers: agents.normalizeMcpServers(options.mcpServers).filter(s => s.name === 'app_observation') });
+    if (options.workspaceAndroidPhoneAuthority) claimAndroidPhoneAuthority(this._bound(options.botId).host, options.workspaceAndroidPhoneAuthority, { ...options, mcpServers: agents.normalizeMcpServers(options.mcpServers).filter(s => s.name === 'android_phone') });
     this.active.add(options.botId);
     try {
       const result = await this.original.run(options, () => this.bridge.run(options.botId, {

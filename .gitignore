@@ -14,3 +14,4 @@ verification/
 
 __pycache__/
 .codex/supervisor/
+.phone-venv/

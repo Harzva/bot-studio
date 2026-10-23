@@ -93,7 +93,7 @@ function toMcpResult(value) {
 async function createComputerToolBridge(options) {
   const o = options || {};
   const serverName = o.serverName === undefined ? 'openbot_browser' : o.serverName;
-  if (!['openbot_browser', 'openbot_settings', 'app_observation'].includes(serverName)) throw failure('BRIDGE_BAD_OPTIONS');
+  if (!['openbot_browser', 'openbot_settings', 'app_observation', 'android_phone'].includes(serverName)) throw failure('BRIDGE_BAD_OPTIONS');
   if (!path.isAbsolute(o.nodePath || '') || typeof o.call !== 'function' || !Array.isArray(o.tools) || !o.tools.length || o.tools.length > 64) throw failure('BRIDGE_BAD_OPTIONS');
   if (o.signal && o.signal.aborted) throw failure('ABORTED');
   const tools = [], byName = new Map();
