@@ -9,7 +9,11 @@
   var stateEpoch = 0;
   var messageEpoch = 0;
   var catalogEpoch = 0;
+  var ssoProvidersEpoch = 0;
+  var ssoFlowEpoch = 0;
   var pollTimer = null;
+  var ssoPollTimer = null;
+  var ssoStartPromise = null;
   var focusBefore = null;
   var composing = false;
   var actionBusy = false;
@@ -31,6 +35,14 @@
   var catalogLoaded = false;
   var catalogLoading = false;
   var catalogError = '';
+  var ssoProviderKey = null;
+  var ssoProviders = [];
+  var ssoProvidersLoaded = false;
+  var ssoProvidersLoading = false;
+  var ssoProvidersError = '';
+  var ssoStarting = false;
+  var ssoCancelling = false;
+  var ssoFlow = null;
   var localBotList = [];
   var localBotsLoaded = false;
   var localBotsError = '';
@@ -79,6 +91,12 @@
       HT_STALE_REVISION: tr('团队信息已变化，请刷新后重新检查再试。', 'The team changed. Refresh, review the latest details, then try again.'),
       HT_CLIENT_NETWORK: tr('无法连接团队服务，请检查网络和服务地址后重试。', 'Could not reach the team service. Check the network and service addresses, then try again.'),
       HT_MAIL_UNAVAILABLE: tr('验证码邮件未能发送，请稍后重试或联系团队管理员检查发信服务。', 'The verification email could not be sent. Try again later or ask the team admin to check mail delivery.'),
+      HT_SSO_UNAVAILABLE: tr('公司单点登录暂时不可用，请重试或使用邮箱登录。', 'Company sign-in is temporarily unavailable. Retry or use email sign-in.'),
+      HT_SSO_EXPIRED: tr('公司登录请求已过期，请重新开始。', 'The company sign-in request expired. Start again.'),
+      HT_SSO_CANCELLED: tr('公司登录已取消。', 'Company sign-in was cancelled.'),
+      HT_SSO_DENIED: tr('公司账号未获准登录此团队。', 'The company account was not approved for this team.'),
+      HT_SSO_PENDING: tr('请在浏览器中完成公司登录。', 'Complete company sign-in in the browser.'),
+      HT_SSO_BROWSER_FAILED: tr('无法打开公司登录浏览器，请重试或使用邮箱登录。', 'The company sign-in browser could not be opened. Retry or use email sign-in.'),
       HT_IDENTITY_UNAVAILABLE: tr('身份服务暂时无法连接，请检查网络后重试。', 'The identity service is unavailable. Check the network and try again.'),
       HT_CLIENT_NOT_CONFIGURED: tr('请先配置身份服务和团队节点地址。', 'Configure both the identity service and team node addresses first.'),
       HT_EXECUTOR_UNAVAILABLE: tr('所选成员的本机执行器当前不可用，群聊 AI 代班未启动；部门建议会独立使用主脑的私密调用。', 'The selected member’s local executor is unavailable, so group AI did not start. Department suggestions use a separate private call to the main Bot.'),
@@ -263,24 +281,215 @@
     var details = dom.content && dom.content.querySelector('[data-connection-details]');
     if (details) details.open = false;
   }
+  function clearSSOPollTimer() {
+    if (ssoPollTimer) { root.clearTimeout(ssoPollTimer); ssoPollTimer = null; }
+  }
+  function resetSSOProviders() {
+    ssoProvidersEpoch++;
+    ssoProviderKey = null;
+    ssoProviders = [];
+    ssoProvidersLoaded = false;
+    ssoProvidersLoading = false;
+    ssoProvidersError = '';
+  }
+  function loadSSOProviders(ticket, retry) {
+    if (!live(ticket) || !model.status || !model.status.configured || model.status.signedIn) return Promise.resolve(null);
+    if (ssoProvidersLoading || (ssoProvidersLoaded && !retry)) return Promise.resolve(null);
+    var request = ++ssoProvidersEpoch;
+    var configKey = ssoProviderKey;
+    ssoProvidersLoading = true;
+    ssoProvidersError = '';
+    render();
+    return call('ssoProviders', {}).then(function (response) {
+      if (!live(ticket) || request !== ssoProvidersEpoch || configKey !== ssoProviderKey) return response;
+      ssoProviders = (Array.isArray(response.providers) ? response.providers : []).filter(function (provider) {
+        return provider && typeof provider.id === 'string' && provider.id.trim() && typeof provider.name === 'string' && provider.name.trim();
+      }).slice(0, 8).map(function (provider) { return { id: provider.id, name: provider.name }; });
+      ssoProvidersLoaded = true;
+      ssoProvidersError = '';
+      return response;
+    }).catch(function (error) {
+      if (live(ticket) && request === ssoProvidersEpoch && configKey === ssoProviderKey) {
+        ssoProviders = [];
+        ssoProvidersLoaded = true;
+        ssoProvidersError = safeError(error);
+      }
+      return null;
+    }).finally(function () {
+      if (request === ssoProvidersEpoch && configKey === ssoProviderKey) {
+        ssoProvidersLoading = false;
+        if (live(ticket)) render();
+      }
+    });
+  }
+  function syncSSOProviders(ticket, status) {
+    var nextKey = status && status.configured && !status.signedIn
+      ? value(status.identityURL) + '\u0000' + value(status.nodeURL)
+      : '';
+    if (nextKey !== ssoProviderKey) {
+      ssoProvidersEpoch++;
+      ssoProviderKey = nextKey;
+      ssoProviders = [];
+      ssoProvidersLoaded = false;
+      ssoProvidersLoading = false;
+      ssoProvidersError = '';
+    }
+    if (nextKey && !ssoProvidersLoaded && !ssoProvidersLoading) loadSSOProviders(ticket, false);
+  }
+  function ssoMarkup() {
+    if (!ssoProvidersLoading && !ssoProvidersError && !ssoProviders.length && !ssoStarting && !ssoCancelling && !ssoFlow) return '';
+    var providers = ssoProviders.map(function (provider, index) {
+      return '<button class="ht-button ht-sso-provider" type="button" data-sso-provider="' + esc(provider.id) + '" data-focus-key="sso-provider-' + index + '" aria-label="' + esc(tr('使用 ' + provider.name + ' 登录', 'Continue with ' + provider.name)) + '">' + esc(provider.name) + '</button>';
+    }).join('');
+    var state = '';
+    if (ssoProvidersLoading) state = '<p class="ht-help" role="status">' + esc(tr('正在读取公司登录方式…', 'Loading company sign-in options…')) + '</p>';
+    else if (ssoProvidersError) state = '<div class="ht-sso-error" role="alert"><p class="ht-error-copy">' + esc(ssoProvidersError) + '</p><button class="ht-button ht-quiet" type="button" data-action="retry-sso-providers" data-focus-key="retry-sso-providers">' + esc(tr('重试', 'Retry')) + '</button></div>';
+    var pending = '';
+    if (ssoStarting || ssoCancelling) {
+      pending = '<p class="ht-help" role="status">' + esc(ssoCancelling ? tr('正在取消公司登录…', 'Cancelling company sign-in…') : tr('正在打开公司登录…', 'Opening company sign-in…')) + '</p>';
+    } else if (ssoFlow) {
+      pending = '<div class="ht-sso-pending" aria-live="polite"><p class="ht-help">' + esc(tr('请在浏览器中完成登录，并输入此应用显示的 6 位确认码。', 'Finish sign-in in the browser and enter the six-digit confirmation code shown in this app.')) + '</p><output class="ht-sso-code" aria-label="' + esc(tr('应用中的确认码', 'Confirmation code shown in this app')) + '">' + esc(ssoFlow.confirmationCode) + '</output><button class="ht-button ht-quiet" type="button" data-action="cancel-sso" data-focus-key="cancel-sso">' + esc(tr('取消公司登录', 'Cancel company sign-in')) + '</button></div>';
+    }
+    return '<section class="ht-sso" aria-labelledby="ht-sso-title" aria-busy="' + String(ssoProvidersLoading || ssoStarting || ssoCancelling) + '"><h3 id="ht-sso-title">' + esc(tr('公司单点登录', 'Company single sign-on')) + '</h3>' +
+      (providers ? '<div class="ht-sso-providers">' + providers + '</div>' : '') + state + pending + '</section>';
+  }
+  function isCurrentSSO(ticket, request) { return live(ticket) && request === ssoFlowEpoch; }
+  function scheduleSSOPoll(ticket, request) {
+    clearSSOPollTimer();
+    ssoPollTimer = root.setTimeout(function () {
+      ssoPollTimer = null;
+      pollSSO(ticket, request);
+    }, 2000);
+  }
+  function finishSSO(status, ticket, request) {
+    if (!isCurrentSSO(ticket, request)) return Promise.resolve(status);
+    clearSSOPollTimer();
+    ssoFlow = null;
+    ssoStarting = false;
+    ssoFlowEpoch++;
+    model.status = status;
+    model.state = null;
+    model.messages = null;
+    messagesRoomId = '';
+    updateHeader();
+    setStatus(tr('公司账号已登录。', 'Company account signed in.'), 'ok');
+    render();
+    return refreshAll(ticket, true);
+  }
+  function pollSSO(ticket, request) {
+    if (!isCurrentSSO(ticket, request) || !ssoFlow) return Promise.resolve(null);
+    return call('pollSSO', {}).then(function (response) {
+      if (!isCurrentSSO(ticket, request)) return response;
+      if (response.pending === true) { scheduleSSOPoll(ticket, request); return response; }
+      if (response.configured && response.signedIn && response.user) return finishSSO(response, ticket, request);
+      var error = new Error('HT_SSO_UNAVAILABLE');
+      error.code = 'HT_SSO_UNAVAILABLE';
+      throw error;
+    }).catch(function (error) {
+      if (!isCurrentSSO(ticket, request)) return null;
+      var code = error && (error.code || error.message);
+      if (code === 'HT_SSO_PENDING') { scheduleSSOPoll(ticket, request); return null; }
+      clearSSOPollTimer();
+      ssoFlow = null;
+      ssoStarting = false;
+      ssoFlowEpoch++;
+      setStatus(safeError(error), 'error');
+      render();
+      return null;
+    });
+  }
+  function startSSO(providerId) {
+    if (!open || actionBusy || ssoStarting || ssoCancelling || ssoFlow) return Promise.resolve(null);
+    var ticket = lifeEpoch;
+    var request = ++ssoFlowEpoch;
+    ssoStarting = true;
+    setStatus('', '');
+    render();
+    var startPromise = call('startSSO', { providerId: providerId }).then(function (response) {
+      if (!isCurrentSSO(ticket, request)) return response;
+      var code = value(response.confirmationCode);
+      if (response.pending !== true || !/^\d{6}$/.test(code)) {
+        var error = new Error('HT_SSO_UNAVAILABLE');
+        error.code = 'HT_SSO_UNAVAILABLE';
+        throw error;
+      }
+      ssoStarting = false;
+      ssoFlow = { providerId: providerId, confirmationCode: code, expiresAt: value(response.expiresAt) };
+      render();
+      var cancel = dom.content && dom.content.querySelector('[data-action="cancel-sso"]');
+      if (cancel) cancel.focus();
+      scheduleSSOPoll(ticket, request);
+      return response;
+    }).catch(function (error) {
+      if (isCurrentSSO(ticket, request)) {
+        ssoStarting = false;
+        ssoFlow = null;
+        ssoFlowEpoch++;
+        setStatus(safeError(error), 'error');
+        render();
+      }
+      return null;
+    });
+    ssoStartPromise = startPromise;
+    startPromise.then(function () { if (ssoStartPromise === startPromise) ssoStartPromise = null; });
+    return startPromise;
+  }
+  function cancelSSOFlow(options) {
+    options = options || {};
+    var hadWork = !!(ssoFlow || ssoStarting || ssoStartPromise);
+    if (!hadWork) return Promise.resolve(null);
+    var ticket = lifeEpoch;
+    var request = ++ssoFlowEpoch;
+    var startPromise = ssoStartPromise;
+    clearSSOPollTimer();
+    ssoFlow = null;
+    ssoStarting = false;
+    ssoCancelling = true;
+    if (options.render !== false && live(ticket)) render();
+    var cancel = function () { return call('cancelSSO', {}); };
+    var pending = startPromise ? Promise.resolve(startPromise).catch(function () {}).then(cancel) : cancel();
+    return pending.then(function (response) {
+      if (request === ssoFlowEpoch) {
+        ssoCancelling = false;
+        if (live(ticket) && options.message) setStatus(options.message, 'ok');
+        if (live(ticket) && options.render !== false) {
+          render();
+          if (options.focusAfter) {
+            var focusTarget = dom.content && (dom.content.querySelector('[data-sso-provider]') || dom.content.querySelector('[data-focus-key="auth-email"]'));
+            if (focusTarget) focusTarget.focus();
+          }
+        }
+      }
+      return response;
+    }).catch(function (error) {
+      if (request === ssoFlowEpoch) {
+        ssoCancelling = false;
+        if (live(ticket)) {
+          setStatus(safeError(error), 'error');
+          if (options.render !== false) render();
+        }
+      }
+      throw error;
+    });
+  }
   function authMarkup() {
     var status = model.status || {};
     var configured = !!status.configured;
     var email = inputValue('email');
     var codeReady = !!(email && draft.otpSentEmail === email);
     return '<section class="ht-auth">' +
-      '<div class="ht-auth-copy"><h2>' + esc(configured ? tr('使用已验证邮箱登录', 'Sign in with a verified email') : tr('先配置团队服务', 'Configure the team service first')) + '</h2>' +
+      '<div class="ht-auth-copy"><h2>' + esc(configured ? tr('登录团队账号', 'Sign in to your team') : tr('先配置团队服务', 'Configure the team service first')) + '</h2>' +
         '<p>' + esc(configured ? tr('登录账号决定你的团队成员身份。这里不会按邮箱域名推断团队权限。', 'Your verified account determines team membership. Team access is never inferred from an email domain.') : tr('服务地址由你或团队部署者提供；首次使用不会填入示例地址。', 'Use addresses supplied by your team or service operator. No example addresses are prefilled.')) + '</p>' +
       '</div>' +
-      (configured ? '<form class="ht-auth-form" data-form="auth">' +
+      (configured ? '<div class="ht-auth-methods">' + ssoMarkup() + '<form class="ht-auth-form" data-form="auth">' +
         '<label class="ht-field"><span>' + esc(tr('邮箱', 'Email')) + '</span><input name="email" type="email" inputmode="email" autocomplete="email" required maxlength="254" data-focus-key="auth-email" value="' + esc(email) + '"></label>' +
         (codeReady ? '<label class="ht-field"><span>' + esc(tr('邮箱验证码', 'Email code')) + '</span><input name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" required maxlength="12" data-focus-key="auth-otp" value="' + esc(inputValue('otp')) + '"></label>' +
           '<label class="ht-field"><span>' + esc(tr('显示名称（可选）', 'Display name (optional)')) + '</span><input name="name" type="text" autocomplete="name" maxlength="120" data-focus-key="auth-name" value="' + esc(inputValue('name')) + '"></label>' +
           '<p class="ht-help">' + esc(tr('验证码已发送到此邮箱。', 'A verification code was sent to this email.')) + '</p>' : '') +
-        '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-auth-submit="' + (codeReady ? 'signIn' : 'sendCode') + '" data-submit>' + esc(codeReady ? tr('验证并登录', 'Verify and sign in') : tr('发送验证码', 'Send code')) + '</button>' +
+        '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-auth-submit="' + (codeReady ? 'signIn' : 'sendCode') + '" data-focus-key="auth-submit" data-submit>' + esc(codeReady ? tr('验证并登录', 'Verify and sign in') : tr('发送验证码', 'Send code')) + '</button>' +
           (codeReady ? '<button class="ht-button ht-quiet" type="button" data-action="resend-code" data-focus-key="auth-resend">' + esc(tr('重新发送', 'Send again')) + '</button>' : '') +
         '</div>' +
-      '</form>' : '<p class="ht-help">' + esc(tr('展开“连接设置”填写两项服务地址，然后保存。', 'Open Connection settings, enter both service addresses, and save.')) + '</p>') +
+      '</form></div>' : '<p class="ht-help">' + esc(tr('展开“连接设置”填写两项服务地址，然后保存。', 'Open Connection settings, enter both service addresses, and save.')) + '</p>') +
     '</section>';
   }
   function renderMain() {
@@ -626,6 +835,7 @@
       var previousStatus = JSON.stringify(model.status);
       var wasSignedIn = !!(model.status && model.status.signedIn);
       model.status = status;
+      syncSSOProviders(ticket, status);
       if (!status.signedIn) {
         model.state = null;
         model.messages = null;
@@ -779,7 +989,10 @@
     if (!email) { setStatus(tr('请输入邮箱。', 'Enter an email address.'), 'error'); return Promise.resolve(); }
     var ticket = lifeEpoch;
     setBusy(true);
-    return call('sendCode', { email: email }).then(function () {
+    return cancelSSOFlow({ render: true }).then(function () {
+      if (!live(ticket)) return null;
+      return call('sendCode', { email: email });
+    }).then(function (response) {
       if (!live(ticket)) return;
       draft.otpSentEmail = email;
       draft.otp = '';
@@ -798,7 +1011,10 @@
     if (!email || !otp) { setStatus(tr('邮箱和验证码不能为空。', 'Email and code are required.'), 'error'); return Promise.resolve(); }
     var ticket = lifeEpoch;
     setBusy(true);
-    return call('signIn', { email: email, otp: otp, name: name }).then(function () {
+    return cancelSSOFlow({ render: true }).then(function () {
+      if (!live(ticket)) return null;
+      return call('signIn', { email: email, otp: otp, name: name });
+    }).then(function (response) {
       if (!live(ticket)) return;
       delete draft.otp;
       delete draft.otpSentEmail;
@@ -810,7 +1026,10 @@
     if (!open || actionBusy) return;
     var ticket = lifeEpoch;
     setBusy(true);
-    call('signOut').then(function () {
+    cancelSSOFlow({ render: true }).then(function () {
+      if (!live(ticket)) return null;
+      return call('signOut');
+    }).then(function (response) {
       if (!live(ticket)) return;
       model.state = null;
       model.messages = null;
@@ -843,9 +1062,12 @@
       var nodeURL = value(data.get('nodeURL')).trim();
       var ticket = lifeEpoch;
       setBusy(true);
-      call('configure', { identityURL: identityURL, nodeURL: nodeURL }).then(function () {
+      cancelSSOFlow({ render: true }).then(function () {
+        if (!live(ticket)) return null;
+        return call('configure', { identityURL: identityURL, nodeURL: nodeURL });
+      }).then(function (response) {
         if (!live(ticket)) return;
-        connectionOpen = false;
+        closeConnectionSettings();
         delete draft.identityURL;
         delete draft.nodeURL;
         setStatus(tr('服务地址已保存。', 'Service addresses saved.'), 'ok');
@@ -1060,6 +1282,12 @@
     var target = event.target && event.target.closest ? event.target.closest('button') : null;
     if (!target || !dom.content.contains(target)) return;
     if (actionBusy) return;
+    if (target.dataset.ssoProvider) { startSSO(target.dataset.ssoProvider); return; }
+    if (target.dataset.action === 'retry-sso-providers') { loadSSOProviders(lifeEpoch, true); return; }
+    if (target.dataset.action === 'cancel-sso') {
+      cancelSSOFlow({ render: true, focusAfter: true, message: tr('公司登录已取消。', 'Company sign-in was cancelled.') }).catch(function () {});
+      return;
+    }
     if (target.dataset.pane) {
       if (activePane !== target.dataset.pane) setStatus('', '');
       activePane = target.dataset.pane;
@@ -1224,6 +1452,7 @@
     focusBefore = options.opener && options.opener.isConnected ? options.opener : root.document.activeElement;
     open = true;
     lifeEpoch++;
+    resetSSOProviders();
     statusEpoch++;
     stateEpoch++;
     messageEpoch++;
@@ -1241,6 +1470,7 @@
   }
   function closeDialog() {
     if (!open) return;
+    cancelSSOFlow({ render: false }).catch(function () {});
     open = false;
     lifeEpoch++;
     catalogEpoch++;

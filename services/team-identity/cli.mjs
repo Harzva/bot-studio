@@ -6,6 +6,7 @@ import { toNodeHandler } from 'better-auth/node';
 import { createIdentityService } from './index.mjs';
 import { createSMTPDelivery } from './smtp.mjs';
 import { createAgentlyDelivery } from './agently.mjs';
+import { loadSSOConfig } from './sso-config.mjs';
 
 const { values } = parseArgs({ options: {
   host: { type: 'string', default: '127.0.0.1' }, port: { type: 'string', default: '4319' },
@@ -22,7 +23,8 @@ try {
   const baseURL = process.env.BETTER_AUTH_URL || `http://${hostURL}:${port}`;
   const trustedOrigins = (process.env.BETTER_AUTH_TRUSTED_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean);
   identity = await createIdentityService({ dir: resolve(values.data), baseURL,
-    secret: process.env.BETTER_AUTH_SECRET, sendOTP: delivery.sendOTP, trustedOrigins });
+    secret: process.env.BETTER_AUTH_SECRET, sendOTP: delivery.sendOTP, trustedOrigins,
+    ssoProviders: loadSSOConfig(process.env.OPENBOT_SSO_CONFIG) });
   const server = createServer(toNodeHandler(identity));
   server.requestTimeout = 30_000;
   server.headersTimeout = 15_000;
@@ -32,6 +34,6 @@ try {
   server.on('error', () => { console.error('Identity HTTP server failed'); stop(); });
 } catch {
   identity?.close(); delivery?.close();
-  console.error('Identity startup failed: check private secret, mail provider configuration, URL and data directory');
+  console.error('Identity startup failed: check private secret, mail provider, SSO configuration, URL and data directory');
   process.exitCode = 1;
 }
