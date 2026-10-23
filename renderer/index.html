@@ -787,6 +787,24 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 .tool-approval-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}
 .tool-approval-actions .btn{font-size:11.5px;padding:6px 9px;border-radius:8px}
 .tool-approval-result{font-size:11px;color:var(--text-3);margin-top:7px}
+.tool-approval-demo{margin-top:9px;padding-top:8px;border-top:1px solid var(--border-soft);min-width:0}
+.tool-approval-demo-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px}
+.tool-approval-demo-meta-item{min-width:0;font-size:12px;line-height:1.45;color:var(--text-2);overflow-wrap:anywhere}
+.tool-approval-demo-meta-item-wide{grid-column:1/-1}
+.tool-approval-demo-meta-item strong{font-weight:600;color:var(--text);margin-right:4px}
+.tool-approval-demo-steps-heading{display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px 10px;margin-top:8px;font-size:11.5px;line-height:1.45;color:var(--text-3)}
+.tool-approval-demo-steps-heading strong{font-weight:600;color:var(--text-2)}
+.tool-approval-demo-steps{max-height:min(34vh,280px);overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;margin-top:7px;padding:0 6px 0 0;border-top:1px solid var(--border-soft)}
+.tool-approval-demo-step{padding:8px 0;border-bottom:1px solid var(--border-soft);min-width:0}
+.tool-approval-demo-step:last-child{border-bottom:0}
+.tool-approval-demo-step-title{font-size:12px;font-weight:600;line-height:1.45;color:var(--text)}
+.tool-approval-demo-row{display:grid;grid-template-columns:84px minmax(0,1fr);gap:6px;margin-top:4px;font-size:12px;line-height:1.5;min-width:0}
+.tool-approval-demo-label{color:var(--text-3)}
+.tool-approval-demo-value{min-width:0;color:var(--text-2);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+.tool-approval-demo-advanced{margin-top:7px;font-size:11px;color:var(--text-3)}
+.tool-approval-demo-advanced summary{cursor:pointer;color:var(--text-2)}
+.tool-approval-demo-advanced pre{max-height:min(35vh,260px);overflow:auto;margin:5px 0 0;background:#08080a;border:1px solid var(--border-soft);border-radius:7px;padding:7px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:10.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text-2)}
+@media(max-width:560px){.tool-approval-demo-meta{grid-template-columns:minmax(0,1fr)}.tool-approval-demo-row{grid-template-columns:72px minmax(0,1fr)}}
 .tool-event{align-self:flex-start;max-width:100%;font-size:11.5px;color:var(--text-3);padding:4px 0;line-height:1.5}
 .tool-event strong{color:var(--text-2);font-weight:600}
 .tool-event-owner{color:var(--text-3)}
@@ -3785,13 +3803,21 @@ function appendToolUi(b, target){
     card.dataset.approvalId = req.id;
     card.dataset.approvalBot = owner.id;
     var stateText = req.state === 'allowed' ? tr("已允许", "Allowed") : req.state === 'denied' ? tr("已拒绝", "Denied") : req.state === 'cancelled' ? tr("已停止", "Stopped") : '';
-    var argsText = state.showToolDetails === true && req.args != null ? JSON.stringify(sanitizeApprovalArgs(req.args), null, 2) : '';
+    var isAppDemoApproval = req.name === 'app_demo_run';
+    var appDemoContract = isAppDemoApproval ? (req.appDemoContract || appDemoApprovalContract(req)) : null;
+    var argsText = !isAppDemoApproval && state.showToolDetails === true && req.args != null ? JSON.stringify(sanitizeApprovalArgs(req.args), null, 2) : '';
     var resultText = state.showToolDetails === true && req.result ? ' · '+esc(req.result) : '';
     var approvalTaskId = queuedApprovalTaskId(req);
     var ownerText = owner.id !== b.id ? ("<div class=\"tool-approval-owner\">" + tr("执行 Bot · ", "Worker Bot · "))+esc(owner.name)+'</div>' : '';
-    card.innerHTML = ownerText + '<div class="tool-approval-title">'+esc(req.title || tr("工具执行需要授权", "Tool execution needs approval"))+'</div>'
-      + '<div class="tool-approval-summary">'+esc(req.summary || tr("这一步会调用一个工具。", "This step will call a tool."))+'</div>'
-      + (req.risk ? ("<div class=\"tool-approval-risk\">" + tr("风险：", "Risk: "))+esc(req.risk)+'</div>' : '')
+    var approvalTitle = isAppDemoApproval ? tr("录制并执行应用演示", "Review app demo plan") : (req.title || tr("工具执行需要授权", "Tool execution needs approval"));
+    var approvalSummary = isAppDemoApproval
+      ? tr("请核对完整分镜和录制设置，再决定是否开始。", "Review every step and recording setting before deciding whether to start.")
+      : (req.summary || tr("这一步会调用一个工具。", "This step will call a tool."));
+    var approvalRisk = isAppDemoApproval && req.risk === 'confirm' ? tr("需你授权后才会开始", "Your approval is required before it starts") : req.risk;
+    card.innerHTML = ownerText + '<div class="tool-approval-title">'+esc(approvalTitle)+'</div>'
+      + '<div class="tool-approval-summary">'+esc(approvalSummary)+'</div>'
+      + (isAppDemoApproval ? renderAppDemoApprovalReview(appDemoContract) : '')
+      + (approvalRisk ? ("<div class=\"tool-approval-risk\">" + tr("风险：", "Risk: "))+esc(approvalRisk)+'</div>' : '')
       + (argsText ? ("<details class=\"tool-approval-details\" open><summary>" + tr("查看本次参数", "View parameters") + "</summary><pre>")+esc(argsText)+'</pre></details>' : '')
       + (stateText ? '<div class="tool-approval-result">'+esc(stateText)+resultText+'</div>' : '<div class="tool-approval-actions"><button class="btn primary" data-approval-allow="'+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+("\">" + tr("允许一次", "Allow once") + "</button><button class=\"btn\" data-approval-deny=\"")+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+("\">" + tr("拒绝", "Deny") + "</button><button class=\"btn danger\" data-approval-stop=\"")+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+'" data-approval-task="'+esc(approvalTaskId)+("\">" + tr("停止本轮", "Stop this run") + "</button></div>"));
     box.appendChild(card);
@@ -3832,6 +3858,157 @@ function sanitizeApprovalArgs(value, key){
   var out = {};
   Object.keys(value).slice(0,40).forEach(function(k){ out[k] = sanitizeApprovalArgs(value[k], k); });
   return out;
+}
+
+function appDemoApprovalContract(req){
+  if (!req || req.name !== 'app_demo_run' || !req.args || typeof req.args !== 'object') return null;
+  var raw = req.args.hostVerification;
+  if (!raw || typeof raw !== 'object') return null;
+  var contract;
+  try {
+    var encoded = JSON.stringify(raw);
+    if (!encoded || encoded.length > 262144) return null;
+    contract = JSON.parse(encoded);
+  } catch (_) { return null; }
+  var plan = contract.plan;
+  if (contract.schema !== 1 || !['app','application'].includes(contract.source)
+    || !contract.audio || contract.audio.system !== true || contract.audio.microphone !== true
+    || typeof contract.voice !== 'string' || !contract.voice.trim()
+    || !Number.isInteger(contract.rate) || contract.rate < 80 || contract.rate > 300
+    || !plan || !plan.target || !Number.isInteger(plan.maxRecordingSeconds)
+    || plan.maxRecordingSeconds < 1 || plan.maxRecordingSeconds > 180
+    || !Array.isArray(plan.steps) || plan.steps.length < 1 || plan.steps.length > 30) return null;
+  if (contract.foreground !== undefined) {
+    var foreground = contract.foreground;
+    var externalWindow = contract.source === 'application';
+    if (!foreground || typeof foreground !== 'object'
+      || Object.keys(foreground).sort().join(',') !== 'maxAttempts,required,timing'
+      || typeof foreground.required !== 'boolean' || foreground.required !== externalWindow
+      || foreground.timing !== 'before-recording' || !Number.isInteger(foreground.maxAttempts)
+      || foreground.maxAttempts !== (externalWindow ? 1 : 0)) return null;
+  }
+  if (contract.controls !== undefined && (!Array.isArray(contract.controls) || contract.controls.some(function(control){
+    return !control || typeof control.id !== 'string' || !control.id || typeof control.role !== 'string'
+      || ['title','description'].some(function(key){ return control[key] !== undefined && (typeof control[key] !== 'string' || control[key].length > 256); });
+  }))) return null;
+  var properties = ['exists','enabled','focused','selected','value','title'];
+  function validCondition(condition){
+    if (!condition || condition.kind !== 'ax' || !condition.locator || typeof condition.locator.id !== 'string' || !condition.locator.id
+      || !properties.includes(condition.property) || !Object.prototype.hasOwnProperty.call(condition,'equals')) return false;
+    return ['exists','enabled','focused','selected'].includes(condition.property)
+      ? typeof condition.equals === 'boolean' : typeof condition.equals === 'string';
+  }
+  var valid = plan.steps.every(function(step){
+    if (!step || typeof step.narration !== 'string' || !step.action || !step.action.locator || typeof step.action.locator.id !== 'string'
+      || !step.action.locator.id || !validCondition(step.precondition) || !validCondition(step.expected)) return false;
+    if (!['press','click','type','scroll'].includes(step.action.type)) return false;
+    if (step.action.type === 'type' && typeof step.action.text !== 'string') return false;
+    if (step.action.type === 'scroll' && (![step.action.deltaX,step.action.deltaY].every(Number.isFinite))) return false;
+    return step.holdMs === undefined || (Number.isInteger(step.holdMs) && step.holdMs >= 0 && step.holdMs <= 30000);
+  });
+  return valid ? contract : null;
+}
+
+function appDemoText(value){
+  if (typeof value === 'string') return value;
+  if (typeof value === 'boolean') return value ? tr('是','Yes') : tr('否','No');
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return tr('（未提供）','(not provided)');
+}
+
+function appDemoPropertyLabel(property){
+  var labels = { exists:tr('存在','Exists'), enabled:tr('可用','Enabled'), focused:tr('已聚焦','Focused'), selected:tr('已选中','Selected'), value:tr('值','Value'), title:tr('标题','Title') };
+  return labels[property] || String(property || '');
+}
+
+function appDemoConditionHtml(condition, locatorLabel, label){
+  var value = appDemoText(condition.equals);
+  return '<div class="tool-approval-demo-row"><span class="tool-approval-demo-label">'+esc(label)+'</span><span class="tool-approval-demo-value">'
+    +esc(locatorLabel)+' · '+esc(appDemoPropertyLabel(condition.property))+' = '+esc(value)+'</span></div>';
+}
+
+function appDemoHoldLabel(step){
+  var ms = Number.isInteger(step.holdMs) ? step.holdMs : 0;
+  if (!ms) return tr('无额外停留','No extra hold');
+  var seconds = ms / 1000;
+  var formatted = Number.isInteger(seconds) ? String(seconds) : String(Number(seconds.toFixed(3)));
+  return tr('停留 '+formatted+' 秒（'+ms+' 毫秒）','Hold for '+formatted+' s ('+ms+' ms)');
+}
+
+function appDemoActionText(action, locatorLabel){
+  if (action.type === 'press') return tr('按下控件 ','Press control ')+locatorLabel;
+  if (action.type === 'click') return tr('点击控件 ','Click control ')+locatorLabel;
+  if (action.type === 'type') return tr('在控件 ','Type into control ')+locatorLabel+tr(' 输入：',' with text: ')+action.text;
+  return tr('在控件 ','Scroll control ')+locatorLabel+tr(' 滚动：水平 ',' · horizontal ')+String(action.deltaX)+tr('，垂直 ',' · vertical ')+String(action.deltaY);
+}
+
+function appDemoRoleLabel(role){
+  var normalized = String(role || '').replace(/^AX/i,'').replace(/[^a-z]/gi,'').toLowerCase();
+  var labels = {
+    button:tr('按钮','Button'), textarea:tr('文本框','Text area'), textfield:tr('文本输入框','Text field'),
+    securetextfield:tr('密码输入框','Secure text field'), checkbox:tr('复选框','Checkbox'), radiobutton:tr('单选按钮','Radio button'),
+    popupbutton:tr('弹出按钮','Pop-up button'), combobox:tr('组合框','Combo box'), menubutton:tr('菜单按钮','Menu button'),
+    menuitem:tr('菜单项','Menu item'), slider:tr('滑块','Slider'), tab:tr('标签页','Tab'), link:tr('链接','Link'),
+    table:tr('表格','Table'), row:tr('行','Row'), statictext:tr('文本','Text'), image:tr('图像','Image'),
+    group:tr('分组','Group'), window:tr('窗口','Window')
+  };
+  return labels[normalized] || '';
+}
+
+function appDemoStepHtml(step, index, controlsById){
+  var locators = [];
+  function locatorLabel(locator){
+    var id = locator.id;
+    var pos = locators.indexOf(id);
+    if (pos < 0) { pos = locators.length; locators.push(id); }
+    var fallback = tr('控件 '+String.fromCharCode(65+pos),'Control '+String.fromCharCode(65+pos));
+    var control = controlsById && Object.prototype.hasOwnProperty.call(controlsById,id) ? controlsById[id] : null;
+    if (!control) return fallback;
+    var title = typeof control.title === 'string' ? control.title.trim() : '';
+    var description = typeof control.description === 'string' ? control.description.trim() : '';
+    var role = appDemoRoleLabel(control.role);
+    var readable = title || description;
+    if (title && description && title !== description) readable += ' · '+description;
+    if (readable) return readable+(role ? ' · '+role : '');
+    return role ? role+' · '+fallback : fallback;
+  }
+  var actionTarget = locatorLabel(step.action.locator);
+  var beforeTarget = locatorLabel(step.precondition.locator);
+  var afterTarget = locatorLabel(step.expected.locator);
+  var narration = step.narration || tr('（未提供旁白）','(No narration provided)');
+  return '<article class="tool-approval-demo-step" data-app-demo-step="'+(index+1)+'"><div class="tool-approval-demo-step-title">'
+    +esc(tr('步骤 '+(index+1),'Step '+(index+1)))+'</div>'
+    +'<div class="tool-approval-demo-row"><span class="tool-approval-demo-label">'+esc(tr('操作','Action'))+'</span><span class="tool-approval-demo-value">'+esc(appDemoActionText(step.action,actionTarget))+'</span></div>'
+    +appDemoConditionHtml(step.precondition,beforeTarget,tr('执行前','Before'))
+    +appDemoConditionHtml(step.expected,afterTarget,tr('预期结果','Expected'))
+    +'<div class="tool-approval-demo-row"><span class="tool-approval-demo-label">'+esc(tr('停留时间','Hold'))+'</span><span class="tool-approval-demo-value">'+esc(appDemoHoldLabel(step))+'</span></div>'
+    +'<div class="tool-approval-demo-row"><span class="tool-approval-demo-label">'+esc(tr('旁白','Narration'))+'</span><span class="tool-approval-demo-value">'+esc(narration)+'</span></div></article>';
+}
+
+function renderAppDemoApprovalReview(contract){
+  if (!contract) return '<div class="tool-approval-risk" data-app-demo-review="invalid">'+esc(tr('无法核验完整的应用演示方案；请拒绝或停止本次请求。','The complete app demo plan could not be verified. Decline or stop this request.'))+'</div>';
+  var sourceName = typeof contract.targetName === 'string' && contract.targetName.trim() ? contract.targetName.trim() : '';
+  if (!sourceName) sourceName = contract.source === 'app' ? 'OpenBot' : tr('所选应用','Selected application');
+  var targetName = contract.source === 'app'
+    ? sourceName+tr('（当前应用窗口）',' (current app window)')
+    : sourceName+tr('（应用窗口）',' (application window)');
+  var rawContract = JSON.stringify(contract,null,2);
+  var controlsById = Object.create(null);
+  (Array.isArray(contract.controls) ? contract.controls : []).forEach(function(control){ controlsById[control.id] = control; });
+  var planHtml = contract.plan.steps.map(function(step,index){ return appDemoStepHtml(step,index,controlsById); }).join('');
+  var foregroundHtml = contract.source === 'application' && contract.foreground && contract.foreground.required === true
+    ? '<div class="tool-approval-demo-meta-item tool-approval-demo-meta-item-wide"><strong>'+esc(tr('窗口前台','Window focus'))+'</strong>'+esc(tr('开始前会将所选应用窗口切到前台（仅尝试一次；无法确认焦点时会停止录制）','The selected application window is brought forward once before recording; recording stops if focus cannot be verified.'))+'</div>'
+    : '';
+  return '<section class="tool-approval-demo" data-app-demo-review="ready" aria-label="'+esc(tr('应用演示方案审阅','App demo plan review'))+'">'
+    +'<div class="tool-approval-demo-meta">'
+    +'<div class="tool-approval-demo-meta-item"><strong>'+esc(tr('来源与目标','Source and target'))+'</strong>'+esc(targetName)+'</div>'
+    +'<div class="tool-approval-demo-meta-item"><strong>'+esc(tr('最长录制','Recording limit'))+'</strong>'+esc(tr('最多 '+contract.plan.maxRecordingSeconds+' 秒','Up to '+contract.plan.maxRecordingSeconds+' s'))+'</div>'
+    +'<div class="tool-approval-demo-meta-item"><strong>'+esc(tr('录制音轨','Audio'))+'</strong>'+esc(tr('✓ 系统声音 · ✓ 麦克风','✓ System audio · ✓ Microphone'))+'</div>'
+    +'<div class="tool-approval-demo-meta-item"><strong>'+esc(tr('配音','Voice'))+'</strong>'+esc(contract.voice)+esc(tr(' · 语速 ',' · Rate '))+esc(String(contract.rate))+'</div>'
+    +foregroundHtml
+    +'</div><div class="tool-approval-demo-steps-heading"><strong>'+esc(tr('完整分镜 · '+contract.plan.steps.length+' 步','Complete plan · '+contract.plan.steps.length+' steps'))+'</strong><span>'+esc(tr('在列表内滚动查看全部','Scroll within the list to review all steps'))+'</span></div>'
+    +'<div class="tool-approval-demo-steps" data-app-demo-steps aria-label="'+esc(tr('全部分镜步骤','All demo steps'))+'">'+planHtml+'</div>'
+    +'<details class="tool-approval-demo-advanced"><summary>'+esc(tr('查看完整宿主合同（高级）','View full host contract (advanced)'))+'</summary><pre>'+esc(rawContract)+'</pre></details></section>';
 }
 
 function bindToolUi(box, b){
@@ -8222,6 +8399,7 @@ function showToolApproval(req){
   if (!req || !req.id) return;
   var botId = req.botId || (activeBot() && activeBot().id);
   if (!botId) return;
+  var demoContract = appDemoApprovalContract(req);
   var list = toolApprovalsByBot[botId] || (toolApprovalsByBot[botId] = []);
   var hit = list.filter(function(x){ return x.id === req.id; })[0];
   var link = {
@@ -8233,9 +8411,13 @@ function showToolApproval(req){
     for (var k in req) hit[k] = req[k];
     for (var lk in link) hit[lk] = link[lk];
     hit.args = sanitizeApprovalArgs(req.args);
+    if (req.name) hit.name = req.name;
+    if (req.name === 'app_demo_run') hit.appDemoContract = demoContract;
   }
   else {
-    list.push(Object.assign(link, { title:req.title || tr("工具执行需要授权", "Tool execution needs approval"), summary:req.summary || '', args:sanitizeApprovalArgs(req.args), risk:req.risk || '', state:'pending' }));
+    list.push(Object.assign(link, { name:req.name || '', appDemoContract:demoContract,
+      title:req.title || tr("工具执行需要授权", "Tool execution needs approval"), summary:req.summary || '',
+      args:sanitizeApprovalArgs(req.args), risk:req.risk || '', state:'pending' }));
   }
   advanceBrainActivity(botId, Object.assign({},req,{type:'approval-pending'}));
   syncBrainActivity();

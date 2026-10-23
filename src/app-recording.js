@@ -133,14 +133,28 @@ class AppRecording {
     check(record?.recordingId === recordingId && record.botId === botId, '没有属于此 Bot 的对应进行中录制'); return record;
   }
   async start(botId, options = {}) {
+    const started = await this.startControlled(botId, options);
+    return started.ready;
+  }
+  // Trusted host lifecycle seam: acknowledges a reserved identity separately
+  // from native ready, so cancelling a pending start can drain that exact record.
+  async startControlled(botId, options = {}) {
     const { source = 'app', targetId, maxDurationSeconds = 180, signal, guard = () => {} } = options;
-    this.assertBot(botId);
-    check(SOURCES.includes(source) && (source === 'application' ? ID.test(targetId || '') : targetId === undefined));
-    check(Number.isInteger(maxDurationSeconds) && maxDurationSeconds >= 1 && maxDurationSeconds <= 180);
-    if (signal?.aborted) throw failure('ABORTED', '录制已取消');
-    await guard(); this.assertBot(botId);
-    const record = this._reserve(botId, { source, held: false });
-    return this._startRecord(record, { source, targetId, maxDurationSeconds, signal, guard });
+    let record;
+    try {
+      this.assertBot(botId);
+      check(SOURCES.includes(source) && (source === 'application' ? ID.test(targetId || '') : targetId === undefined));
+      check(Number.isInteger(maxDurationSeconds) && maxDurationSeconds >= 1 && maxDurationSeconds <= 180);
+      if (signal?.aborted) throw failure('ABORTED', '录制已取消');
+      await guard(); this.assertBot(botId);
+      record = this._reserve(botId, { source, held: false });
+    } catch (error) {
+      // No native backend has been called in this preparation block.
+      error.recordingNotStarted = true; throw error;
+    }
+    const cleanup = this._cleanupCapability(record);
+    const ready = this._startRecord(record, { source, targetId, maxDurationSeconds, signal, guard });
+    return Object.freeze({ ready, cleanup });
   }
   async startReserved(botId, recordingId, options = {}) {
     this.assertBot(botId);
@@ -239,6 +253,37 @@ class AppRecording {
     const terminal = this.terminal.get(recordingId);
     if (terminal) { check(terminal.botId === botId, '录制不属于此 Bot'); return { ok: true, recordingId, state: 'closed', captureClosed: true, startSettled: true, ...(terminal.scope ? { scope: { ...terminal.scope } } : {}) }; }
     return { ok: true, ...this.getMetadata(botId, recordingId), state: 'closed', captureClosed: true, startSettled: true };
+  }
+  // Trusted host capability for draining one acknowledged recording after turn
+  // revocation or shutdown. It grants no start, capture, read or other-record access.
+  claimCleanup(botId, recordingId) {
+    this.assertBot(botId);
+    const record = this._owned(botId, recordingId);
+    this._authorizeScope(botId, record.scope);
+    check(record.session && record.startSettled && record.state === 'recording' && !record.cancelled && !record.cleanupUnconfirmed,
+      '清理凭据只能绑定已确认开始的录制');
+    return this._cleanupCapability(record);
+  }
+  _cleanupCapability(record) {
+    const { botId, recordingId } = record;
+    const status = () => {
+      const closed = record.captureClosed && record.startSettled && record.state === 'closed' && !record.cleanupUnconfirmed;
+      return { ok: true, recordingId, state: closed ? 'closed' : record.state,
+        captureClosed: !!record.captureClosed, startSettled: !!record.startSettled };
+    };
+    return Object.freeze({
+      recordingId, botId,
+      statusExact: status,
+      cancel: async () => {
+        if (status().state === 'closed') return { ...status(), cancelled: !!record.cancelled };
+        check(this.active === record, '精确录制清理身份已变化');
+        return this._cancelRecord(record);
+      },
+      release: () => {
+        check(status().state === 'closed', '录制尚未确认物理结束');
+        return this.active === record ? this._releaseRecord(record) : status();
+      }
+    });
   }
   release(botId, recordingId) {
     this.assertOpen();

@@ -35,11 +35,21 @@ async function runtime(t, entry, root, observe) {
   t.after(async () => { ctx.loader.remove(id); await ctx.loader.await(); for (const fiber of fibers.reverse()) await fiber.dispose(); });
   return { ctx, service, execute: (args, signal = new AbortController().signal) => ctx.tools.execute({ name: 'app_observe', callId: 'capture-test', arguments: args, signal }) };
 }
-test('npm pack has only the public whitelist, real signed arm64 helper, and no host-private paths', t => {
+test('npm pack has only the public whitelist, real signed arm64 helpers, and no host-private paths', t => {
   const { info, filename } = archive(t);
   const manifest = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json')));
-  assert.equal(manifest.name, '@openbot/dsh-desktop-capture'); assert.equal(manifest.version, '0.1.1'); assert.equal(manifest.license, 'MIT');
-  const expected = new Set(['package.json', ...manifest.files]);
+  assert.equal(manifest.name, '@openbot/dsh-desktop-capture'); assert.equal(manifest.version, '0.2.0'); assert.equal(manifest.license, 'MIT');
+  // Independent reviewed pack boundary: do not trust manifest globs to admit
+  // arbitrary new files, tests, or native binaries without updating this test.
+  const expected = new Set([
+    'package.json', 'index.mjs', 'host.cjs', 'cordis.patch.yml', 'README.md', 'LICENSE',
+    'lib/app-observation-macos.cjs', 'lib/app-observation-macos.jxa', 'lib/app-recording-native.cjs',
+    'native/app-recording-macos.swift', 'native/recording-helper', 'native/demo-ax.swift', 'native/demo-ax-helper',
+    'scripts/build-native.cjs', 'scripts/build-demo-native.cjs', 'examples/host.mjs',
+    'demo/index.mjs', 'demo/action/index.mjs', 'demo/action/LibprocBridge.h',
+    'demo/adapters/index.mjs', 'demo/adapters/persistence.mjs', 'demo/adapters/recording.mjs',
+    'demo/director/index.mjs', 'demo/narration/index.mjs', 'demo/narration/process.mjs'
+  ]);
   assert.deepEqual(info.files.map(f => f.path).sort(), [...expected].sort());
   assert.ok(fs.statSync(filename).size > 1000);
   for (const file of info.files) {
@@ -47,14 +57,17 @@ test('npm pack has only the public whitelist, real signed arm64 helper, and no h
     const bytes = fs.readFileSync(path.join(pluginRoot, file.path));
     assert.equal(/\/Users\/|WorkBuddy|\.codex-managed|BEGIN PRIVATE KEY|sk-[A-Za-z0-9]{24}/.test(bytes.toString('utf8')), false, file.path);
   }
-  const helper = path.join(pluginRoot, 'native/recording-helper');
-  const native = fs.readFileSync(helper); assert.equal(native.readUInt32LE(0), 0xfeedfacf); assert.equal(native.readUInt32LE(4), 0x100000c);
-  if (process.platform === 'darwin') { const signed = spawnSync('/usr/bin/codesign', ['--verify', '--strict', helper], { encoding: 'utf8' }); assert.equal(signed.status, 0, signed.stderr); }
+  for (const name of ['native/recording-helper', 'native/demo-ax-helper']) {
+    const helper = path.join(pluginRoot, name), native = fs.readFileSync(helper);
+    assert.equal(native.readUInt32LE(0), 0xfeedfacf, name + ' must be a real 64-bit Mach-O');
+    assert.equal(native.readUInt32LE(4), 0x100000c, name + ' must target arm64');
+    if (process.platform === 'darwin') { const signed = spawnSync('/usr/bin/codesign', ['--verify', '--strict', helper], { encoding: 'utf8' }); assert.equal(signed.status, 0, name + ': ' + signed.stderr); }
+  }
 });
 test('actual admitted bundle loads through real Cordis Loader and DSH tool returns readable persisted image bytes', async t => {
   const { filename } = archive(t), root = temp(t);
   const { installLocalDshBundle } = require('../src/local-dsh-bundle');
-  const receipt = await installLocalDshBundle({ sourcePath: filename, storeRoot: path.join(root, 'store'), expectedPackageName: '@openbot/dsh-desktop-capture', expectedVersion: '0.1.1' });
+  const receipt = await installLocalDshBundle({ sourcePath: filename, storeRoot: path.join(root, 'store'), expectedPackageName: '@openbot/dsh-desktop-capture', expectedVersion: '0.2.0' });
   assert.deepEqual(receipt.requiredServices, ['tools', 'desktopCapture']);
   assert.equal(require('@openbot/bot-agent-runtime').fingerprintBundle(receipt.bundlePath).sha256, receipt.bundleSha256);
   const sharp = require('sharp');

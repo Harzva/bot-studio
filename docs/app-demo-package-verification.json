@@ -1,0 +1,117 @@
+{
+  "at": "2026-10-22T22:47:24.571140+00:00",
+  "status": "independent package accepted; current-mainline merge and canonical installation pending",
+  "source": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-app-demo-host",
+  "sourceSHA256": "4fc99e9bf9d07db5992c3bdb6a7484c6fe93c3a0ade5610905cbf9b24968fbaf",
+  "asarSHA256": "812061ba49928aa040b582807aed54ff43dc6c951b4644d76c8a624541359ece",
+  "buildReceipt": "/Volumes/酷狼/构建产物/OpenBot/app-demo-release-20261023/host-app-build-2e7wn99m/receipt.json",
+  "releaseCheck": "/Volumes/酷狼/构建产物/OpenBot/app-demo-release-20261023/host-app-build-2e7wn99m/release-check.json",
+  "archive": {
+    "ok": true,
+    "sourceApp": "/private/tmp/obdemo-build-bvv57zfe/output/OpenBot-darwin-arm64/OpenBot.app",
+    "archive": "/Volumes/酷狼/构建产物/OpenBot/app-demo-release-20261023/host-app-build-2e7wn99m/OpenBot-app-demo-0.13.0-4fc99e9b-arm64.tar.gz",
+    "archiveSHA256": "0fd494bc6185ce559945e89b66538a0a19ea061f505437fc457d3b9c5de1664a",
+    "archiveBytes": 433218828,
+    "entryCount": 77279,
+    "manifestSHA256": "94910b791596abd9c09dfb227b28d68b6510aa8202669cbf5c7a56039271fa52",
+    "verified": "Every tar member path/type/mode/file hash or symlink target matches source App; strict signature before/after; no archive extraction or notarization claim",
+    "seconds": 72.37422895431519
+  },
+  "regressionSummary": "/Volumes/酷狼/构建产物/OpenBot/app-demo-release-20261023/regression-summary.json",
+  "corePass": 986,
+  "remainingGroups": 41,
+  "pass": 2427,
+  "skip": 3,
+  "guardPass": 258,
+  "buildFocusedPass": 25,
+  "publicPluginVersion": "0.2.0",
+  "publicRelease": "https://github.com/Harzva/dsh-desktop-capture/releases/tag/v0.2.0",
+  "runs": [
+    {
+      "run": "/Volumes/酷狼/构建产物/OpenBot/app-demo-formal-host/run-6JlEgU",
+      "receipt": "/Volumes/酷狼/构建产物/OpenBot/app-demo-formal-host/run-6JlEgU/receipt.json",
+      "receiptSHA256": "06a0b372218424f5ea5cad5440f80e39a9d273ab77cedd848c0eb19f7e6937f3",
+      "captureSource": "app",
+      "pluginInstallMode": "download",
+      "hostPID": 67098,
+      "target": {
+        "bundleId": "app.openbot.desktop",
+        "pid": 67098,
+        "processBirth": "1792708498.673269",
+        "windowId": 124040
+      },
+      "steps": 2,
+      "allStepsVerified": true,
+      "recording": {
+        "width": 1440,
+        "height": 940,
+        "durationSeconds": 9.576666666666666,
+        "audioSampleCounts": {
+          "microphone": 456192,
+          "system": 468480
+        },
+        "systemAudioScope": "system-wide"
+      },
+      "film": {
+        "path": "/Volumes/酷狼/构建产物/OpenBot/app-demo-formal-host/run-6JlEgU/demo/export/film.mp4",
+        "sha256": "f6ad1b1972f2b354b1ec1006a4674f246facb18068f102f0d92281fadd4e3859"
+      },
+      "decodeExit": 0,
+      "decodeStderr": "",
+      "exitMilliseconds": 918,
+      "visualReview": "/Volumes/酷狼/构建产物/OpenBot/app-demo-formal-host/run-6JlEgU/visual-review.json",
+      "visualSHA256": "302a0bf015b89ed40691bd3caf3d41d9299a899c1f128d55180d01994d253e80",
+      "mediaVerification": "/Volumes/酷狼/构建产物/OpenBot/app-demo-formal-host/run-6JlEgU/media-preservation-passthrough.json",
+      "mediaVerificationSHA256": "ec0fe12d9541d82b18aa18ac4a1312ce6c047c2c2ba5c24e9fdb59078f1b62a5",
+      "privateProfilePreserved": "/Volumes/酷狼/构建产物/OpenBot/app-demo-formal-host/run-6JlEgU/profile-preservation.json",
+      "privateProfileRemoved": true
+    },
+    {
+      "run": "/Volumes/酷狼/构建产物/OpenBot/app-demo-formal-host/run-y2lgvj",
+      "receipt": "/Volumes/酷狼/构建产物/OpenBot/app-demo-formal-host/run-y2lgvj/receipt.json",
+      "receiptSHA256": "33593645b9d8a381f983a49b2c0f87479894cfdde895a8ae9a754362aabe32ae",
+      "captureSource": "application",
+      "pluginInstallMode": "import",
+      "hostPID": 69886,
+      "target": {
+        "bundleId": "com.apple.calculator",
+        "pid": 69872,
+        "processBirth": "1792708671.983404",
+        "windowId": 124061
+      },
+      "steps": 4,
+      "allStepsVerified": true,
+      "recording": {
+        "width": 230,
+        "height": 408,
+        "durationSeconds": 19.726666666666667,
+        "audioSampleCounts": {
+          "system": 951360,
+          "microphone": 944128
+        },
+        "systemAudioScope": "system-wide"
+      },
+      "film": {
+        "path": "/Volumes/酷狼/构建产物/OpenBot/app-demo-formal-host/run-y2lgvj/demo/export/film.mp4",
+        "sha256": "8d99c0e598099e6e6d3e2b9793555448cd8e2ba53ba430aaf21b389197f076e7"
+      },
+      "decodeExit": 0,
+      "decodeStderr": "",
+      "exitMilliseconds": 989,
+      "visualReview": "/Volumes/酷狼/构建产物/OpenBot/app-demo-formal-host/run-y2lgvj/visual-review.json",
+      "visualSHA256": "5c87ab85003a81584a60fe73571af9836914f0583bed509359d829df16d29985",
+      "mediaVerification": "/Volumes/酷狼/构建产物/OpenBot/app-demo-formal-host/run-y2lgvj/media-diagnostic-ti5ppou1/corrected-media-preservation.json",
+      "mediaVerificationSHA256": "60b50d330fcee7ae2f1a13ca65d7011754a4e65caca859a4e07f7db013369a89",
+      "privateProfilePreserved": "/Volumes/酷狼/构建产物/OpenBot/app-demo-formal-host/run-y2lgvj/profile-preservation.json",
+      "privateProfileRemoved": true
+    }
+  ],
+  "limits": [
+    "These two packaged runs use loopback model decisions and test-clicked approval; prior real-provider source runs remain separately documented.",
+    "Visual samples are sparse; external samples show0/1/123 and do not show12. Native checks verify all4 steps.",
+    "No listening or exact narration-sync assessment. System audio is system-wide.",
+    "Original external video hash failure retained: default verifier dropped4 output frames; explicit passthrough/demux verified all289 packets/frames and924 original PCM blocks. No media changed.",
+    "Independent local arm64/ad-hoc App, not notarized; no canonical App/home/installation-lock changes.",
+    "Single recorder at15fps target/max-long-edge1920. Multi-record/FPS/resolution not implemented; camera user-deferred."
+  ]
+}

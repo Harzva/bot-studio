@@ -10,12 +10,12 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 // Registered after combined source interaction and independent visual acceptance.
-// Evidence: research/full-integration-20261023/ui-baseline-registration.json in the workspace root.
+// Evidence: research/app-demo-20261022/mainline-ui-baseline-registration.json in the workspace root.
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261023-full-integration-form-visibility",
-  "uiSourceCommit": "a22c9e9a0799c840874905694fc77f3a89381fa5",
-  "kernelSourceCommit": "ee80c1b61476ea7571cdc30bd9696fa9d81a9b98",
-  "installedSourceSha256": "6c7b61d7d3fab05eb226c7354fa72776bd3a33e04d9c45c474f1f707a49d0f7d"
+  "id": "openbot-native-ui-20261023-app-demo-mainline-reviewed",
+  "uiSourceCommit": "a3b37a900916f2d605e7feed0b0a977bd99742c9",
+  "kernelSourceCommit": "8b696c6a6a76601b911a9e1cd5c3bb0ed26907a4",
+  "installedSourceSha256": "cd9b42b9b8babc1c0bc49e2a27e473b7c698d1a92a4113e34f2370ff0bf33bba"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.

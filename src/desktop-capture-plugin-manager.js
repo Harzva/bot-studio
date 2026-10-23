@@ -10,7 +10,7 @@ const { fetchDesktopCapture } = require('./desktop-capture-download');
 const MAX = 32 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const PACKAGE = '@openbot/dsh-desktop-capture';
-const VERSION = '0.1.1';
+const VERSIONS = new Set(['0.1.1', '0.2.0']);
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -39,7 +39,8 @@ function removeOwned(dir) {
 }
 // The synchronous startup check uses the runtime's documented byte fingerprint format.
 // Enable/install additionally ask the real imported runtime to verify it independently.
-function treeDigest(root) {
+function treeDigest(root, helpers) {
+  const executables = new Set(helpers.map(helper => helper.relativePath));
   const h = crypto.createHash('sha256'); let count = 0, bytes = 0;
   function walk(dir, prefix = '') {
     const st = fs.lstatSync(dir);
@@ -50,7 +51,7 @@ function treeDigest(root) {
       if (++count > 4000) fail('CAPTURE_PLUGIN_CHANGED', '插件文件过多。');
       if (s.isDirectory() && !s.isSymbolicLink()) { h.update(`d:${Buffer.byteLength(rel)}:${rel}\n`); walk(file, rel); }
       else {
-        regular(file); const mode = s.mode & 0o777; if ((bytes += s.size) > MAX || (rel === 'native/recording-helper' ? ![0o400, 0o500].includes(mode) : mode !== 0o400)) fail('CAPTURE_PLUGIN_CHANGED', '插件文件权限或大小无效。');
+        regular(file); const mode = s.mode & 0o777; if ((bytes += s.size) > MAX || (executables.has(rel) ? ![0o400, 0o500].includes(mode) : mode !== 0o400)) fail('CAPTURE_PLUGIN_CHANGED', '插件文件权限或大小无效。');
         const b = fs.readFileSync(file); h.update(`f:${Buffer.byteLength(rel)}:${rel}:${b.length}:`); h.update(b);
       }
     }
@@ -58,8 +59,10 @@ function treeDigest(root) {
   walk(root); return h.digest('hex');
 }
 function releaseValid(r) {
-  if (!r || r.schema !== 1 || r.id !== 'desktop-capture' || r.packageName !== PACKAGE || r.version !== VERSION || r.platform !== 'darwin' || r.arch !== 'arm64' || r.minimumMacOS !== 15 || !digest(r.bundleSha256) || r.helper?.relativePath !== 'native/recording-helper' || !digest(r.helper.sha256) || !digest(r.asset?.sha256) || !Number.isSafeInteger(r.asset.bytes) || r.asset.bytes < 1 || r.asset.bytes > MAX) fail('CAPTURE_PLUGIN_RELEASE', '截图录屏插件发行信息无效。');
+  if (!r || r.schema !== 1 || r.id !== 'desktop-capture' || r.packageName !== PACKAGE || !VERSIONS.has(r.version) || r.platform !== 'darwin' || r.arch !== 'arm64' || r.minimumMacOS !== 15 || !digest(r.bundleSha256) || r.helper?.relativePath !== 'native/recording-helper' || !digest(r.helper.sha256) || !digest(r.asset?.sha256) || !Number.isSafeInteger(r.asset.bytes) || r.asset.bytes < 1 || r.asset.bytes > MAX) fail('CAPTURE_PLUGIN_RELEASE', '截图录屏插件发行信息无效。');
+  if (r.version === '0.2.0' && (r.demoHelper?.relativePath !== 'native/demo-ax-helper' || !digest(r.demoHelper.sha256))) fail('CAPTURE_PLUGIN_RELEASE', '演示插件发行信息缺少可信原生组件。');
 }
+function pinnedHelpers(release) { return [release.helper, ...(release.version === '0.2.0' ? [release.demoHelper] : [])]; }
 function downloadUrl(value, original) {
   const u = new URL(value);
   if (u.protocol !== 'https:' || u.username || u.password || u.port && u.port !== '443' || /^(localhost|127\.|\[|0\.0\.0\.0)/i.test(u.hostname)) fail('CAPTURE_PLUGIN_DOWNLOAD_URL', '下载地址必须使用可信 HTTPS。');
@@ -94,7 +97,7 @@ class DesktopCapturePluginManager {
     } catch (error) { this.receipt = null; this.state = 'failed'; this.message = error.message; }
   }
   status() {
-    return { state: this.state, installed: !!this.receipt, enabled: !!this.instance && this.state === 'enabled', version: VERSION, downloadAvailable: !!this.release.asset.url, bytes: this.bytes, totalBytes: this.totalBytes, message: this.message, canUninstall: !!this.receipt && !this.busy() && this.state !== 'downloading' };
+    return { state: this.state, installed: !!this.receipt, enabled: !!this.instance && this.state === 'enabled', version: this.release.version, downloadAvailable: !!this.release.asset.url, bytes: this.bytes, totalBytes: this.totalBytes, message: this.message, canUninstall: !!this.receipt && !this.busy() && this.state !== 'downloading' };
   }
   busy() { const r = this.instance?.recording; return !!(this.instance?.busy || r?.active || r?.blocked); }
   serial(fn) {
@@ -128,18 +131,20 @@ class DesktopCapturePluginManager {
     const base = path.join(this.store, id), bundle = path.join(base, 'bundle');
     const st = fs.lstatSync(base); if (!st.isDirectory() || st.isSymbolicLink() || fs.realpathSync(base) !== base || st.mode & 0o077) fail('CAPTURE_PLUGIN_STORAGE', '插件安装路径无效。');
     const r = readJson(path.join(base, 'receipt.json'));
-    if (r.schema !== 1 || r.packageName !== PACKAGE || r.version !== VERSION || r.bundlePath !== bundle || r.bundleSha256 !== this.release.bundleSha256 || typeof r.entry !== 'string') fail('CAPTURE_PLUGIN_CHANGED', '插件安装收据与发行版本不符。');
-    if (treeDigest(bundle) !== this.release.bundleSha256) fail('CAPTURE_PLUGIN_CHANGED', '插件文件校验失败。');
+    if (r.schema !== 1 || r.packageName !== PACKAGE || r.version !== this.release.version || r.bundlePath !== bundle || r.bundleSha256 !== this.release.bundleSha256 || typeof r.entry !== 'string') fail('CAPTURE_PLUGIN_CHANGED', '插件安装收据与发行版本不符。');
+    if (treeDigest(bundle, pinnedHelpers(this.release)) !== this.release.bundleSha256) fail('CAPTURE_PLUGIN_CHANGED', '插件文件校验失败。');
     const manifest = readJson(path.join(bundle, 'package.json'));
-    if (manifest.name !== PACKAGE || manifest.version !== VERSION || manifest.exports?.['./host'] !== './host.cjs') fail('CAPTURE_PLUGIN_CHANGED', '插件缺少宿主组件。');
+    if (manifest.name !== PACKAGE || manifest.version !== this.release.version || manifest.exports?.['./host'] !== './host.cjs') fail('CAPTURE_PLUGIN_CHANGED', '插件缺少宿主组件。');
     regular(path.join(bundle, 'host.cjs'));
-    const helper = path.join(bundle, this.release.helper.relativePath); regular(helper);
-    if (sha(fs.readFileSync(helper)) !== this.release.helper.sha256) fail('CAPTURE_PLUGIN_CHANGED', '录屏组件校验失败。');
+    for (const pin of pinnedHelpers(this.release)) {
+      const helper = path.join(bundle, pin.relativePath); regular(helper);
+      if (sha(fs.readFileSync(helper)) !== pin.sha256) fail('CAPTURE_PLUGIN_CHANGED', '原生组件校验失败。');
+    }
     return r;
   }
   async verifyRuntime(receipt) {
     const rt = await import(resolveDshRuntimeModule('@openbot/bot-agent-runtime'));
-    const actual = rt.fingerprintBundle(receipt.bundlePath, { version: VERSION });
+    const actual = rt.fingerprintBundle(receipt.bundlePath, { version: this.release.version });
     if (actual.packageName !== PACKAGE || actual.sha256 !== this.release.bundleSha256) fail('CAPTURE_PLUGIN_CHANGED', '插件运行时校验失败。');
     return rt;
   }
@@ -150,13 +155,12 @@ class DesktopCapturePluginManager {
     const rt = await import(resolveDshRuntimeModule('@openbot/bot-agent-runtime'));
     let receipt;
     try {
-      receipt = await installLocalDshBundle({ sourcePath, storeRoot: this.store, runtimeModule: rt, expectedPackageName: PACKAGE, expectedVersion: VERSION, expectedSourceSha256: this.release.asset.sha256 });
+      receipt = await installLocalDshBundle({ sourcePath, storeRoot: this.store, runtimeModule: rt, expectedPackageName: PACKAGE, expectedVersion: this.release.version, expectedSourceSha256: this.release.asset.sha256 });
       this.verifySync(path.basename(path.dirname(receipt.bundlePath))); await this.verifyRuntime(receipt);
       if (this.closed) fail('CAPTURE_PLUGIN_CLOSED', '截图录屏插件已关闭。');
       this.verifySync(path.basename(path.dirname(receipt.bundlePath)));
-      const helper = path.join(receipt.bundlePath, this.release.helper.relativePath);
-      // Admission seals every file 0400; only the pinned native helper is executable.
-      fs.chmodSync(helper, 0o500);
+      // Admission seals every file 0400; only this release's exact pinned helpers execute.
+      for (const pin of pinnedHelpers(this.release)) fs.chmodSync(path.join(receipt.bundlePath, pin.relativePath), 0o500);
       this.persist(receipt); this.receipt = receipt; this.state = 'installed'; this.message = '';
       return this.status();
     } catch (error) { if (receipt) removeOwned(path.dirname(receipt.bundlePath)); throw error; }
@@ -231,13 +235,14 @@ class DesktopCapturePluginManager {
       const receipt = this.verifySync(path.basename(path.dirname(this.receipt.bundlePath))); await this.verifyRuntime(receipt);
       if (this.closed) fail('CAPTURE_PLUGIN_CLOSED', '截图录屏插件已关闭。');
       this.verifySync(path.basename(path.dirname(receipt.bundlePath)));
-      fs.chmodSync(path.join(receipt.bundlePath, this.release.helper.relativePath), 0o500);
+      for (const pin of pinnedHelpers(this.release)) fs.chmodSync(path.join(receipt.bundlePath, pin.relativePath), 0o500);
       const requirePlugin = createRequire(path.join(receipt.bundlePath, 'package.json'));
       try {
         const plugin = requirePlugin('./host.cjs');
         if (typeof plugin.createHostCapture !== 'function') fail('CAPTURE_PLUGIN_COMPONENT', '插件缺少截图录屏入口。');
         this.instance = await plugin.createHostCapture(this.hostOptions);
-        if (!this.instance?.capture || !this.instance?.recording || typeof this.instance.close !== 'function') fail('CAPTURE_PLUGIN_COMPONENT', '插件截图录屏组件不完整。');
+        if (!this.instance?.capture || !this.instance?.recording || typeof this.instance.close !== 'function' ||
+            (this.release.version === '0.2.0' && typeof this.instance.loadDemoComponents !== 'function')) fail('CAPTURE_PLUGIN_COMPONENT', '插件截图录屏组件不完整。');
         if (this.closed) fail('CAPTURE_PLUGIN_CLOSED', '截图录屏插件已关闭。');
         this.persist(receipt, true); this.state = 'enabled'; this.message = ''; return this.status();
       } catch (error) { await this.closeInstance(); throw error; }
@@ -248,6 +253,37 @@ class DesktopCapturePluginManager {
     if (this.receipt) for (const key of Object.keys(require.cache)) if (key.startsWith(this.receipt.bundlePath + path.sep)) delete require.cache[key];
   }
   backend() { if (!this.instance || this.state !== 'enabled') fail('CAPTURE_PLUGIN_NOT_ENABLED', '请先在应用连接中安装并启用截图录屏插件。'); return this.instance; }
+  async demoRuntime() {
+    if (this.release.version !== '0.2.0') fail('CAPTURE_PLUGIN_DEMO_UNAVAILABLE', '当前插件版本不包含演示组件，请显式安装已核验的新版本。');
+    const instance = this.backend(), receipt = this.receipt, capture = instance.capture;
+    const bundle = receipt?.bundlePath, id = bundle && path.basename(path.dirname(bundle));
+    const catalog = JSON.stringify(this.release);
+    const helperPath = path.join(bundle, this.release.demoHelper.relativePath);
+    const guard = () => {
+      if (this.closed || this.instance !== instance || instance.capture !== capture || this.state !== 'enabled' || this.receipt !== receipt ||
+          this.receipt?.bundlePath !== bundle || JSON.stringify(this.release) !== catalog)
+        fail('CAPTURE_PLUGIN_NOT_ENABLED', '演示所属的插件实例已关闭或改变。');
+      const persisted = readJson(this.file);
+      if (persisted.schema !== 1 || persisted.enabled !== true || persisted.bundleId !== id)
+        fail('CAPTURE_PLUGIN_CHANGED', '演示插件启用收据已改变。');
+      this.verifySync(id); // Synchronous full tree + both exact helper SHA pins.
+      for (const pin of pinnedHelpers(this.release)) {
+        if ((regular(path.join(bundle, pin.relativePath)).mode & 0o777) !== 0o500)
+          fail('CAPTURE_PLUGIN_CHANGED', '演示所需原生组件执行权限已改变。');
+      }
+    };
+    guard();
+    if (typeof instance.loadDemoComponents !== 'function') fail('CAPTURE_PLUGIN_COMPONENT', '插件缺少演示组件入口。');
+    const loaded = await instance.loadDemoComponents();
+    guard();
+    if (!loaded || loaded.helperPath !== helperPath || !loaded.components || typeof loaded.components !== 'object' ||
+        ['AXClient', 'createAXAdapters', 'validateTarget', 'createRunner', 'validatePlan', 'hashPlan',
+          'createFilePersistence', 'createRecordingAdapter', 'segmentsFromDirector', 'exportNarration', 'discoverTools']
+          .some(name => typeof loaded.components[name] !== 'function'))
+      fail('CAPTURE_PLUGIN_COMPONENT', '插件演示组件或原生路径不完整。');
+    // Main-host-only capability. Absolute helper paths never enter a model/tool result.
+    return { components: loaded.components, helperPath, capture, guard };
+  }
   uninstall() {
     return this.serial(async () => {
       if (this.busy()) fail('CAPTURE_PLUGIN_BUSY', '请先停止录屏，再卸载插件。');

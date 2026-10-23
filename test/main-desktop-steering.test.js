@@ -76,6 +76,11 @@ async function fixture(t, options = {}) {
     // Capture is outside this fixture: disable its adapter, prompts and media history.
     appObservationDeps: () => ({}), appObservationStatus: () => ({ supported: false }),
     appObservationPrompt: () => [], appObservationHistory: () => [], appRecordingHistory: () => [],
+    // The optional demo plugin is disabled in this routing/lifecycle fixture,
+    // matching capture above; main now binds and closes its optional turn too.
+    bindAppDemoTurn: () => null,
+    appDemoDependencies: turn => { assert.equal(turn, null); return {}; },
+    closeAppDemoTurn: async turn => { assert.equal(turn, null); },
     ownerSettingHandlers: new Map(),
     // An installed supervisor participates in state replacement as well as stop.
     supervisor: options.supervisor ? { syncAuthority() {}, ...options.supervisor } : null,

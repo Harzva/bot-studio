@@ -64,6 +64,41 @@ test('single global active recording and stop idempotence', async t => {
   const first = await f.service.stop('a', started.recordingId), second = await f.service.stop('a', started.recordingId);
   assert.deepEqual(second, first); assert.equal(f.calls, 1);
 });
+test('acknowledged exact cleanup survives revoked turn and cannot affect a later recording', async t => {
+  const f = fixture(t), first = await f.service.start('a');
+  assert.throws(() => f.service.claimCleanup('b', first.recordingId), /属于/);
+  const cleanup = f.service.claimCleanup('a', first.recordingId);
+  f.service.assertOpen = () => { throw Error('turn closed'); };
+  f.bots.delete('a');
+  await assert.rejects(f.service.cancel('a', first.recordingId), /turn closed/);
+  await cleanup.cancel(); assert.equal(cleanup.statusExact().state, 'closed'); cleanup.release();
+  f.service.assertOpen = () => {};
+  const next = await f.service.start('b'), cancelled = f.cancelled;
+  await cleanup.cancel(); cleanup.release();
+  assert.equal(f.service.active.recordingId, next.recordingId);
+  assert.equal(f.cancelled, cancelled);
+});
+test('cleanup capability cannot be minted from an unstarted reservation', async t => {
+  const f = fixture(t);
+  f.service.authorizeScope = () => true;
+  const reserved = f.service.reserve('a', { scope: { spaceId: 's', hallId: 'h', matchId: 'm', viewBotId: 'b', initiatorBotId: 'a' } });
+  assert.throws(() => f.service.claimCleanup('a', reserved.recordingId), /已确认开始/);
+  await f.service.cancel('a', reserved.recordingId);
+  f.service.release('a', reserved.recordingId);
+});
+test('uncertain physical close retains exact cleanup and blocks a newer recording', async t => {
+  const f = fixture(t), first = await f.service.start('a');
+  const cleanup = f.service.claimCleanup('a', first.recordingId);
+  f.service.active.cleanupUnconfirmed = true;
+  f.backend.active = true; // The native process still exists after the abort.
+  f.backend.close = async () => { throw Object.assign(Error('still running'), { code: 'APP_RECORDING_CLOSE_FAILED' }); };
+  await assert.rejects(cleanup.cancel(), /still running/);
+  assert.notEqual(cleanup.statusExact().state, 'closed');
+  assert.throws(() => cleanup.release(), /物理结束/);
+  await assert.rejects(f.service.start('b'), { code: 'APP_RECORDING_BUSY' });
+  f.backend.close = async () => { f.backend.active = false; };
+  await cleanup.cancel(); cleanup.release(); assert.equal(f.service.active, null);
+});
 test('switching to a remote Bot keeps the global stop target available', async t => {
   const f = fixture(t), started = await f.service.start('a');
   const status = f.service.status('remote');
