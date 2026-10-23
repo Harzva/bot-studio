@@ -1748,19 +1748,39 @@ var projectOffice = window.OpenBotHabblaudProjection && window.OpenBotHabblaudPr
 var officeAvailability = null;
 var officeAvailabilityRead = null;
 var officeAvailabilityReadAt = 0;
+var officeAvailabilityEpoch = 0;
+function officeBindingSignature(bots){ return window.OpenBotHabblaudProjection ? window.OpenBotHabblaudProjection.bindingSignature(bots) : ''; }
+function invalidateOfficeAvailability(nextBots){
+  officeAvailabilityEpoch += 1;
+  // Keep unaffected bindings and the directory. A shared connection change
+  // retains only resolved hall identity, never its old model/health/quota.
+  if(officeAvailability)officeAvailability=Object.assign({},officeAvailability,{bots:(officeAvailability.bots||[]).flatMap(function(route){
+    var previous=state.bots.find(function(bot){return bot.id===route.botId;});
+    var next=Array.isArray(nextBots)?nextBots.find(function(bot){return bot.id===route.botId;}):previous;
+    if(!previous||!next)return [];
+    if(Array.isArray(nextBots)&&officeBindingSignature([previous])===officeBindingSignature([next]))return [route];
+    if(Array.isArray(nextBots)&&(next.harness||(next.agent&&next.agent.id)||previous.harness||(previous.agent&&previous.agent.id)))return [];
+    return [{botId:route.botId,bindingRevision:Number.isSafeInteger(next.settingsRevision)&&next.settingsRevision>=0?next.settingsRevision:0,
+      harnessId:route.harnessId,harnessName:route.harnessName}];
+  })});
+  officeAvailabilityReadAt=0;
+}
 function refreshOfficeAvailability(force){
   var drawer = $('#org-drawer');
   if (!window.grokbot || typeof window.grokbot.officeAvailability !== 'function' || document.hidden || !drawer || drawer.classList.contains('hidden') || orgTab !== 'office') return;
   if (officeAvailabilityRead || (!force && Date.now() - officeAvailabilityReadAt < 5000)) return;
   officeAvailabilityReadAt = Date.now();
+  var epoch=officeAvailabilityEpoch;
   officeAvailabilityRead = window.grokbot.officeAvailability().then(function(next){
+    if(epoch!==officeAvailabilityEpoch)return;
     officeAvailability = next && Array.isArray(next.bots) ? next : null;
     // Re-project against the current membership, never the scope at request time.
     if (!drawer.classList.contains('hidden') && orgTab === 'office') renderOrgDrawer();
   }).catch(function(){
+    if(epoch!==officeAvailabilityEpoch)return;
     officeAvailability = null;
     if (!drawer.classList.contains('hidden') && orgTab === 'office') renderOrgDrawer();
-  }).finally(function(){officeAvailabilityRead=null;});
+  }).finally(function(){officeAvailabilityRead=null;if(epoch!==officeAvailabilityEpoch)refreshOfficeAvailability(true);});
 }
 var boardNotices = Object.create(null);
 state.boardCanvas = window.OpenBotCanvasLayout.normalize(null,[]);
@@ -2206,6 +2226,8 @@ function applyConfigView(raw){
   if (Array.isArray(view.profiles) && next.activeProfileId && !next.profiles.some(function(p){ return p.id === next.activeProfileId; })) next.activeProfileId = '';
   cfg = next;
   state.bots.forEach(function(b){ invalidateRuntimeHealth(b, tr("模型配置已变化，请重新检测", "Model configuration changed. Check again.")); });
+  invalidateOfficeAvailability();
+  renderOrgDrawer();
   return cfg;
 }
 function profileById(id){
@@ -8493,6 +8515,7 @@ function showToolEvent(ev){
 
 function applyRemoteState(next){
   if (!next || !Array.isArray(next.bots)) return;
+  if(officeBindingSignature(state.bots)!==officeBindingSignature(next.bots))invalidateOfficeAvailability(next.bots);
   var previous = state.activeId;
   var previousView = state.view;
   var previousConfigOpen = state.configOpen;
@@ -8617,7 +8640,7 @@ function renderOrgDrawer(){
         availability:officeAvailability,
         locale:window.OpenBotI18n && window.OpenBotI18n.locale});
       var officeVisibleIds = new Set(officeSnapshot.agents.map(function(agent){return agent.id;}));
-      var officeVisibleHarnesses = new Set(officeSnapshot.agents.map(function(agent){return agent.openbot.harnessId;}));
+      var officeVisibleHarnesses = new Set(officeSnapshot.rooms.map(function(room){return room.openbot.harnessId;}));
       var scopedAvailability = officeAvailability ? {observedAt:officeAvailability.observedAt,
         bots:(officeAvailability.bots||[]).filter(function(bot){return officeVisibleIds.has(bot.botId);}),
         harnesses:(officeAvailability.harnesses||[]).filter(function(harness){return officeVisibleHarnesses.has(harness.id);}),
@@ -9010,6 +9033,7 @@ function wireBridge(){
   if (bridge.onToolEvent) bridge.onToolEvent(function(ev){ showToolEvent(ev); });
   if (bridge.onScreenUpdate) bridge.onScreenUpdate(function(update){ applyScreenUpdate(update); });
   if (bridge.onStateChanged) bridge.onStateChanged(function(next){ applyRemoteState(next); });
+  if (bridge.onConfigChanged) bridge.onConfigChanged(function(next){ applyConfigView(next); });
 
   // files_present：bot 把空间文件递给你。卡片作为持久消息落盘（渲染层是
   // bots.json 的写入方，主进程只推送、不代写消息，避免两边互相覆盖）。

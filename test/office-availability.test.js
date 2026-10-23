@@ -6,6 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { officeAvailability, withMagpieAvailabilityCache } = require('../src/office-availability');
+const { ExecutorCatalog } = require('../src/executor-catalog');
+const agents = require('../src/agents');
 const { configRevision } = require('../src/agent-workspace-service');
 const { normalizeCodexQuota } = require('../src/agent-workspace/quota.cjs');
 const { createMagpieHost } = require('../vendor/dsh-magpie-openbot/src/host');
@@ -114,10 +116,10 @@ test('actual IPC handler and preload entry only read caches; no lifecycle or sca
   const f = fixture(); let handler, healthReads = 0, cacheReads = 0;
   const forbidden = () => { throw Error('active operation'); };
   const context = { officeAvailability, handle: (channel, fn) => { assert.equal(channel, 'office:availability'); handler = fn; },
-    currentState: f.options.getState(), executorCatalog: { bindingForBot: f.options.bindingForBot, describe: f.options.describeHarness },
+    currentState: f.options.getState(), executorCatalog: { bindingForBot: f.options.bindingForBot, describe: f.options.describeHarness, describeAll: () => new ExecutorCatalog().describeAll() },
     runtimeHealth: { inspect: () => { healthReads++; return receipt('unknown'); }, check: forbidden },
     botHealthPlan: () => ({ identity: {}, probe: forbidden }),
-    agentWorkspace: { snapshot: forbidden, refresh: forbidden, _ensure: forbidden, workspace: {
+    agentWorkspace: { detected: null, snapshot: forbidden, refresh: forbidden, _ensure: forbidden, workspace: {
       snapshot: () => { cacheReads++; return f.workspace; }, contextKey: () => 'local-context-a', scan: forbidden } },
     magpieManager: { peekStatus: () => ({ state: 'stopped' }), refresh: forbidden, invoke: forbidden } };
   vm.runInNewContext(main.slice(start, end), context);
@@ -151,4 +153,69 @@ test('available quota alone never claims verified model health or turns the ligh
   const bot = officeAvailability(options).bots[2];
   assert.equal(bot.quota.state, 'available'); assert.equal(bot.health.state, 'unknown');
   assert.equal(bot.light, 'unknown'); assert.equal(bot.reason, 'quota-available');
+});
+
+function fullDirectoryFixture() {
+  const f=fixture(),specs=structuredClone(agents.CATALOG);
+  const runtime={CATALOG:specs,getSpec:id=>specs.find(spec=>spec.id===id),detectAgents:()=>{throw Error('passive office must not detect agents');}};
+  const catalog=new ExecutorCatalog({runtime});
+  f.options.getHarnessCatalog=()=>catalog.describeAll();
+  return {...f,catalog,specs};
+}
+test('all admitted halls appear with zero BOTs and no detection, including later approved adapters',()=>{
+  const f=fullDirectoryFixture();f.options.getState=()=>({bots:[]});
+  const before=officeAvailability(f.options);assert.equal(before.bots.length,0);
+  assert.deepEqual(before.harnesses.map(row=>row.id),f.catalog.describeAll().map(row=>row.id));
+  f.specs.push({id:'office-approved',name:'Office Approved Harness',bin:'never-run',cli:{args:[],stdin:true}});
+  const after=officeAvailability(f.options);assert.equal(after.harnesses.length,before.harnesses.length+1);
+  assert.equal(after.harnesses.at(-1).id,'agent:office-approved');
+  assert.ok(after.harnesses.every(row=>row.readiness==='unknown'&&row.configured==='unknown'));
+});
+test('API and native Pi keep separate halls; only cached native installation facts are projected',()=>{
+  const f=fullDirectoryFixture();let reads=0;
+  f.options.getAgentDetection=()=>{reads++;return [{id:'pi',installed:false,path:'/Users/private/bin',apiKey:'SECRET'},
+    {id:'codex',installed:true,path:'/Volumes/private',version:'private-version'}];};
+  const result=officeAvailability(f.options),halls=new Map(result.harnesses.map(row=>[row.id,row]));
+  assert.equal(reads,1);assert.equal(halls.get('pi').installed,'yes');assert.equal(halls.get('agent:pi').installed,'no');
+  assert.equal(halls.get('agent:codex').installed,'yes');assert.equal(halls.get('agent:kimi').installed,'unknown');
+  assert.equal(halls.get('agent:pi').readiness,'unknown');assert.equal(halls.get('agent:codex').readiness,'unknown');
+  assert.ok(!JSON.stringify(result.harnesses).includes('private'));assert.ok(!JSON.stringify(result.harnesses).includes('SECRET'));
+});
+test('bound BOTs and quota/health cannot manufacture configured or ready halls',()=>{
+  const f=fullDirectoryFixture(),first=officeAvailability(f.options);
+  assert.equal(first.bots.find(row=>row.botId==='native').quota.state,'depleted');
+  assert.equal(first.harnesses.find(row=>row.id==='agent:codex').configured,'unknown');
+  assert.equal(first.harnesses.find(row=>row.id==='dsh').configured,'unknown');
+  f.options.getHarnessCatalog=()=>f.catalog.describeAll().map(row=>({...row,configured:row.id==='pi'?false:row.id==='dsh'?true:undefined,available:true,readiness:'ready',apiKey:'SECRET'}));
+  const next=officeAvailability(f.options);assert.deepEqual(next.bots,first.bots);
+  assert.equal(next.harnesses.find(row=>row.id==='pi').configured,'no');
+  assert.equal(next.harnesses.find(row=>row.id==='dsh').configured,'yes');
+  assert.ok(next.harnesses.every(row=>row.readiness==='unknown'));
+  assert.ok(!JSON.stringify(next).includes('SECRET'));
+});
+test('catalog failures have a safe binding-only fallback; explicit empty catalog stays empty',()=>{
+  const f=fullDirectoryFixture();f.options.getHarnessCatalog=()=>{throw Error('https://private/token=SECRET');};
+  const fallback=officeAvailability(f.options);assert.deepEqual(fallback.harnesses.map(row=>row.id),['dsh','agent:codex']);
+  assert.ok(fallback.harnesses.every(row=>row.configured==='unknown'));
+  f.options.getHarnessCatalog=()=>[];assert.deepEqual(officeAvailability(f.options).harnesses,[]);
+  f.options.getHarnessCatalog=()=>f.catalog.describeAll();f.options.getAgentDetection=()=>{throw Error('SECRET');};
+  assert.ok(officeAvailability(f.options).harnesses.filter(row=>row.kind==='native').every(row=>row.installed==='unknown'));
+});
+test('hall metadata is strictly whitelisted and invalid IDs/kind mismatches are omitted',()=>{
+  const f=fullDirectoryFixture();f.options.getHarnessCatalog=()=>[
+    {id:'dsh',name:'DeepSeek Harness',kind:'api',url:'https://private',apiKey:'SECRET',configured:'yes'},
+    {id:'dsh',name:'duplicate',kind:'api'}, {id:'agent:good',name:'/Users/private',kind:'native'},
+    {id:'agent:wrong-kind',kind:'api'}, {id:'https://private',kind:'native'}];
+  const rows=officeAvailability(f.options).harnesses;
+  assert.deepEqual(rows.map(row=>row.id),['dsh','agent:good']);assert.equal(rows[1].name,'agent:good');
+  assert.deepEqual(Object.keys(rows[0]).sort(),['id','name','kind','installed','configured','readiness'].sort());
+  assert.ok(!JSON.stringify(rows).includes('SECRET'));assert.ok(!JSON.stringify(rows).includes('/Users'));
+});
+
+test('every BOT route carries the current safe settings revision without changing availability semantics',()=>{
+  const f=fixture();
+  for(const [value,expected] of [[undefined,0],[-1,0],[1.5,0],['2',0],[Number.MAX_SAFE_INTEGER+1,0],[0,0],[42,42]]){
+    f.a.settingsRevision=value;const row=officeAvailability(f.options).bots[0];
+    assert.equal(row.bindingRevision,expected);assert.equal(row.light,'off');assert.equal(row.reason,'health-unavailable');
+  }
 });

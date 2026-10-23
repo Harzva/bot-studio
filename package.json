@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.13.1",
+  "version": "0.13.2",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
@@ -177,7 +177,7 @@
     "test:room-capture": "node --test test/game-room-capture.test.js test/game-room-recording-host.test.js test/game-room-recording-history.test.js",
     "build:habblaud-office": "node scripts/build-habblaud-office.js",
     "test:habblaud-office": "node --test test/habblaud-projection.test.js test/habblaud-runtime.test.js && node test/habblaud-office.e2e.js",
-    "test:office-plazas": "node --test test/office-availability.test.js test/habblaud-projection.test.js test/habblaud-runtime.test.js test/office-plazas-candidate-helper.test.js",
+    "test:office-plazas": "node --test test/executor-catalog.test.js test/office-config-notifications.test.js test/office-availability-renderer.test.js test/office-availability.test.js test/habblaud-projection.test.js test/habblaud-runtime.test.js test/office-plazas-candidate-helper.test.js",
     "test:app-demo": "node --test test/app-demo-*.test.js test/demo-foreground.test.mjs"
   },
   "devDependencies": {

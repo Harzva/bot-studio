@@ -58,18 +58,40 @@ function magpieView(value) {
     state: ['active', 'pending', 'failed', 'stopped'].includes(value?.state) ? value.state : 'unknown',
     modelCount: Number.isSafeInteger(value?.modelCount) && value.modelCount >= 0 ? value.modelCount : 0 };
 }
+const evidenceState = value => value === true || value === 'yes' ? 'yes'
+  : value === false || value === 'no' ? 'no' : 'unknown';
+function harnessesView(catalog, detection) {
+  const rows = new Map();
+  for (const descriptor of catalog) {
+    const id = label(descriptor?.id), kind = descriptor?.kind;
+    if (!id || !/^(?:[a-z0-9][a-z0-9_-]{0,79}|agent:[a-z0-9][a-z0-9_-]{0,79})$/.test(id) ||
+        !['api', 'native'].includes(kind) || (kind === 'native') !== id.startsWith('agent:') || rows.has(id)) continue;
+    const found = kind === 'native' && detection.find(row => row?.id === id.slice(6));
+    rows.set(id, { id, name: label(descriptor.name) || id, kind,
+      installed: kind === 'api' ? 'yes' : evidenceState(found?.installed),
+      // A saved BOT binding is occupancy, not credential/configuration evidence.
+      // Only the host may supply this explicit cached configuration fact.
+      configured: evidenceState(descriptor.configured),
+      // Installation and declared capabilities cannot prove login/protocol/run readiness.
+      readiness: 'unknown' });
+  }
+  return [...rows.values()];
+}
 /** All dependencies read local saved/cache state; no probes or lifecycle calls. */
 function officeAvailability({ getState, bindingForBot, describeHarness, inspectHealth,
-  getWorkspaceSnapshot = () => null, contextForAgent = () => null, peekMagpie = () => null, now = Date.now } = {}) {
+  getWorkspaceSnapshot = () => null, contextForAgent = () => null, peekMagpie = () => null,
+  getHarnessCatalog, getAgentDetection = () => null, now = Date.now } = {}) {
   const observed = now();
   let workspace, magpie;
   try { workspace = getWorkspaceSnapshot(); } catch (_) { workspace = null; }
   try { magpie = peekMagpie(); } catch (_) { magpie = null; }
+  const boundDescriptions = [];
   const bots = (getState()?.bots || []).map(bot => {
     let binding, description, receipt;
     try { binding = bindingForBot(bot); description = describeHarness(binding.executorId); } catch (_) {}
     const harnessId = label(binding?.executorId) || 'unknown';
     const harnessName = label(description?.name) || harnessId;
+    if (description && binding) boundDescriptions.push({ ...description, id: binding.executorId });
     const model = label(binding?.model) || null;
     // Existing native health fingerprints omit account/context and cannot prove
     // availability for one account. Keep those receipts unknown until scoped.
@@ -81,11 +103,17 @@ function officeAvailability({ getState, bindingForBot, describeHarness, inspectH
     try { quota = binding?.executorId === 'agent:codex' ? quotaView(bot, workspace, contextForAgent, observed) : unknownQuota(); }
     catch (_) { quota = unknownQuota(); }
     const [light, reason] = binding ? lamp(health, quota) : ['unknown', 'binding-unavailable'];
-    return { botId: bot.id, harnessId, harnessName, model, health, quota, light, reason };
+    return { botId: bot.id, bindingRevision: Number.isSafeInteger(bot.settingsRevision) && bot.settingsRevision >= 0 ? bot.settingsRevision : 0,
+      harnessId, harnessName, model, health, quota, light, reason };
   });
+  let catalog, detection;
+  try { catalog = typeof getHarnessCatalog === 'function' ? getHarnessCatalog() : null; } catch (_) {}
+  try { detection = getAgentDetection(); } catch (_) {}
+  // Compatibility fallback for older callers only. Production supplies the full
+  // admitted catalog; an explicitly empty catalog stays empty, even with BOTs.
+  if (!Array.isArray(catalog)) catalog = boundDescriptions;
   return { observedAt: time(observed), bots,
-    harnesses: [...new Map(bots.filter(bot => bot.harnessId !== 'unknown').map(bot =>
-      [bot.harnessId, { id: bot.harnessId, name: bot.harnessName }])).values()], magpie: magpieView(magpie) };
+    harnesses: harnessesView(catalog, Array.isArray(detection) ? detection : []), magpie: magpieView(magpie) };
 }
 // Observe only operations explicitly requested through the existing Magpie host.
 // Keeping this adapter here preserves the byte-pinned upstream host untouched.

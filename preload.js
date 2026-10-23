@@ -117,6 +117,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   humanTeam: (action, input = {}) => ipcRenderer.invoke('human-team:action', { action, input }),
 
   getConfig: () => ipcRenderer.invoke('config:get'),
+  onConfigChanged: (cb) => subscribe('config:changed', cb),
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
   profileUpsert: (patch) => ipcRenderer.invoke('config:profile-upsert', patch),
   profileSelect: (id) => ipcRenderer.invoke('config:profile-select', id),

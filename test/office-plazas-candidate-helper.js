@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),crypto=require('node:crypto');
-const candidateApp='/private/tmp/openbot-office-plazas-20261023/candidate/OpenBot.app';
+const candidateApp='/private/tmp/openbot-office-plazas-20261023/catalog-candidate/OpenBot.app';
 const sourceRoot='/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-office-plazas';
 const evidenceRoot='/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023';
 const identityFile=path.dirname(candidateApp)+'/candidate-identity.json';

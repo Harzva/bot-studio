@@ -2169,3 +2169,8 @@ canonical原路径已更新并普通启动（PID96174/parent1、无测试参数�
 当前实际桌面源码为work/native-magpie-release/codex/magpie-release-20261023，产品冻结9c7c3b1、source cd9b42b9…b33bba、ASAR58d0089f…379a、UI149/1inline a60e2b4f…76af。正式/Applications兼容链接与原12Bot/12消息、7空间/17工程绑定保持；备份保留。业务DB完整schema/7表全部行相同，仅2个SQLite头计数字段变；索引严格全等检查失败保留，另核2367文件/固定2根仅扫描观测4列变化，其余身份/内容/路径/修订/绑定保持。不能称两DB字节一致。
 
 完整npm核心986+27TAP1847pass/0fail/2既有skip；实际包Magpie20/API17/Team16/Feishu23项分别通过，模型网关与飞书SDK为受控替身，DSH插件/宿主为真实。正式完整76147项包、691依赖、签名和只读DMG一致；原release-check对canonical再验。测试中首次API/Team退出延迟、外置HFS+图标失败/慢构建、严格SQLite失败均保留，未宣称根因已全部修复。构建按记录例外使用单次内部APFS staging，永久DMG/证据仍在酷狼；Mac arm64/ad-hoc未公证。原openbot-consolidated/76e2a05的并行TeamCLI全部保留，未隐式合入。完整机器回执见magpie-upgrade-verification.json，外部E=/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023。
+
+
+## 2026-10-23 — 完整 Agent 大厅修正（源码，原生验收待续）
+
+独立 native-office-plazas 从 28429ba 继续；大厅改为统一声明目录19项，BOT入住与完整目录分离。修复切换绑定/共享连接后的旧健康回包，以及场景首帧全景覆盖大厅定位。办公室专项66、配置/设置55通过（有重叠），10张浏览器隔离图经原生CXLuna复核。真实App测试在另一owner的安装/GUI锁前拒绝；没有新建安装包或更新正式App，UI基线未提前登记。完整范围、夹具限制与后续步骤见 [office-catalog-correction.md](office-catalog-correction.md) 和机器回执。

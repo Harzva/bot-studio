@@ -6,12 +6,17 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
+const http=require('node:http');
 const { _electron } = require('playwright-core');
 const { fingerprint } = require('../src/build-fingerprint');
 const { write, until, sleep, gracefulClose } = require('./org-chart-fixtures');
 const root = path.resolve(__dirname, '..');
 const volume = execFileSync('/usr/sbin/diskutil', ['info', '/Volumes/酷狼'], {encoding:'utf8'});
 assert.match(volume, /E5044FBA-A5A7-3437-8953-7D9124EB9EBC/);
+// This suite shows and focuses native windows. Run it outside the shared
+// canonical installation/GUI window; hiding after launch would be too late.
+const installWindow='/Users/mac/Applications/.OpenBot.canonical-install.lock';
+if(fs.existsSync(installWindow)) throw new Error('Native Office acceptance is deferred while the shared installation/GUI window is reserved: '+installWindow);
 const output = path.resolve(process.env.OPENBOT_E2E_OUT || path.join('/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023', 'e2e-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex')));
 assert(output.startsWith('/Volumes/酷狼/'), 'Evidence must use the verified external volume');
 assert(!fs.existsSync(output), 'Use a unique evidence directory');
@@ -26,7 +31,8 @@ const harnessFiles=()=>Object.fromEntries(harnessPaths.map(file=>[file,crypto.cr
 const harnessHash = () => crypto.createHash('sha256').update(JSON.stringify(harnessFiles())).digest('hex');
 const harnessStartFiles=harnessFiles();
 const harnessStart = harnessHash();
-let app, page, identity, englishIdentity, fixtureDocument, failure;
+let app, page, identity, englishIdentity, fixtureDocument, failure, fixtureServer;
+const loopbackRequests=[];
 const statuses = ['idle','queued','thinking','working','waiting','done','error','interrupted'];
 const bots = statuses.map((status, i) => ({id:'office-bot-' + i, name:['值班助手','规划伙伴','思考伙伴','执行伙伴','审批伙伴','完成伙伴','排障伙伴','中断伙伴'][i], harness:i<4?'dsh':'pi', avatar:['orbit','wink','nook','sprout','pebble','peek','orbit','wink'][i], color:['#54bff3','#a38af7','#ff953e','#99cd45','#ffce48','#49cfd6','#e57676','#aca3d9'][i], model:'owned-no-network', providerId:'', toolsEnabled:false, containerEnabled:false, skills:[], messages:[], files:[], memory:{profile:'',journal:[]}, createdAt:1}));
 write(path.join(home,'bots.json'), {version:3,bots,primaryBotId:bots[0].id,activeId:bots[0].id,botMode:'all',activeSpaceId:'',configOpen:false,view:'chat',shared:{skills:[],files:[]}});
@@ -41,6 +47,11 @@ async function chatIs(id) {await until(() => renderer(id => state.activeId===id 
 async function fixtureState(value) {return renderer(value => {Object.assign(state,value); renderOrgDrawer();},value);}
 (async () => {
  try {
+  if(process.env.OPENBOT_E2E_SUITE==='office-plazas'){
+   fixtureServer=http.createServer((req,res)=>{loopbackRequests.push({method:req.method,url:req.url});res.writeHead(500,{'Content-Type':'application/json'});res.end(JSON.stringify({error:'Unexpected model/network request: switching must not invoke a model'}));});
+   await new Promise(resolve=>fixtureServer.listen(0,'127.0.0.1',resolve));
+   write(path.join(home,'config.json'),{apiKey:'OWNED_OFFICE_SWITCH_KEY',baseUrl:'http://127.0.0.1:'+fixtureServer.address().port+'/v1',model:'owned-no-network',profiles:[],activeProfileId:''});
+  }
   const env={...process.env};
   for(const key of Object.keys(env)) if(/^(?:OPENBOT_|GROKBOT_)/.test(key)||/API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key)||['NODE_OPTIONS','ELECTRON_RUN_AS_NODE','CODEX_HOME','CLAUDE_CONFIG_DIR','KIMI_HOME'].includes(key)) delete env[key];
   Object.assign(env,{HOME:userHome,OPENBOT_USERDATA:home,PATH:'/usr/bin:/bin'});
@@ -85,7 +96,11 @@ async function fixtureState(value) {return renderer(value => {Object.assign(stat
    const original=window.OpenBotHabblaudRuntime;
    if (!original) throw new Error('Runtime missing before instrumentation');
    window.OpenBotHabblaudRuntime={...original,createWorld(canvas,store){
-    const world=original.createWorld(canvas,store), entry={world,canvas,store,destroyed:false,suspensions:[],options:[]};
+    const world=original.createWorld(canvas,store), entry={world,canvas,store,destroyed:false,suspensions:[],options:[],selections:[],publications:[]};
+    const select=world.select.bind(world);world.select=(selection,options)=>{entry.selections.push({kind:'select',selection:{...selection},options,at:Date.now()});return select(selection,options);};
+    if(typeof world.focusRoom==='function'){const focusRoom=world.focusRoom.bind(world);world.focusRoom=id=>{entry.selections.push({kind:'focusRoom',selection:{type:'room',id},at:Date.now()});return focusRoom(id);};}
+    const publish=store.__officeOriginalPublish||store.publish.bind(store);store.__officeOriginalPublish=publish;
+    store.publish=snapshot=>{entry.publications.push({at:Date.now(),agents:(snapshot.agents||[]).map(agent=>({id:agent.id,roomId:agent.roomId,avatar:agent.openbot?.avatar,harnessId:agent.openbot?.harnessId}))});return publish(snapshot);};
     const destroy=world.destroy.bind(world); world.destroy=()=>{entry.destroyed=true;return destroy();};
     const setOptions=world.setOptions.bind(world);world.setOptions=value=>{entry.options.push(value);return setOptions(value);};
     const suspend=world.setSuspended.bind(world);world.setSuspended=value=>{entry.suspensions.push(value);return suspend(value);};
@@ -169,10 +184,10 @@ async function fixtureState(value) {return renderer(value => {Object.assign(stat
   await page.keyboard.press('Enter'); await chatIs('office-bot-4');
   pass('keyboard focus and Enter on a Bot row open the correct chat');
   await office();
-  const point=await page.evaluate(()=>window.__officeWorlds.at(-1).world.screenPositionOf('office-bot-3'));
+  const point=await page.evaluate(()=>window.__officeWorlds.at(-1).world.screenPositionOf('office-bot-5'));
   assert(point,'actor must have a visible hit point');
   const rect=await page.locator('#org-body canvas').boundingBox();
-  await page.mouse.click(rect.x+point.x,rect.y+point.y+8); await chatIs('office-bot-3');
+  await page.mouse.click(rect.x+point.x,rect.y+point.y+8); await chatIs('office-bot-5');
   pass('actual procedural canvas actor hit opens its matching Bot chat');
   await office();
   let prior=await current();
@@ -253,6 +268,7 @@ async function fixtureState(value) {return renderer(value => {Object.assign(stat
   await page.locator('#org-close').click();
   assert.equal(await page.locator('#org-body canvas').count(),0);
   pass('actual language preference reload renders English office controls and long synthetic Bot name');
+  assert.deepEqual(loopbackRequests,[],'executor switching must not make even a loopback model call');
   assert.deepEqual(errors,[],'no renderer page errors');
   assert.deepEqual(requests.filter(request=>/^(?:https?|wss?):/.test(request.url)),[],'office requires no outbound network');
   assert.equal(fingerprint(root).sourceSha256,sourceStart.sourceSha256,'source changed during acceptance; rerun frozen snapshot');
@@ -261,9 +277,10 @@ async function fixtureState(value) {return renderer(value => {Object.assign(stat
  } catch(error) {failure=error;console.error(error.stack);if(page)try{await capture('failure');}catch(_){} }
  finally {
   if(app)try{teardown.push(await gracefulClose(app,output,{timeoutMs:50000}));}catch(error){teardown.push(error.quitProof||{graceful:false,error:error.message});failure=failure||error;}
+  if(fixtureServer)await new Promise(resolve=>fixtureServer.close(resolve));
   const sourceEnd=fingerprint(root);
   if(!failure && sourceEnd.sourceSha256!==sourceStart.sourceSha256) failure=new Error('Source changed during teardown; rerun frozen snapshot');
-  write(path.join(output,'verification.json'),{ok:!failure,failure:failure&&{message:failure.message,stack:failure.stack},root,ownedHome:userHome,userData:home,identity,englishIdentity,candidate,fixtureDocument,sourceStart,sourceEnd,harnessStartFiles,harnessEndFiles:harnessFiles(),harnessStart,harnessEnd:harnessHash(),checks,screenshots,errors,requests,teardown,fixtureNotes:['Eight synthetic Bots, no user data','Presence fixture inputs use real presenceFor/summarize','Test-only closure access hook injected into unchanged HTML for fixture inputs; navigation/runtime behavior is actual product','Space creation uses actual owner API; exceptional membership/mode/removal states are renderer fixtures','Visibility events are labeled fixture events if automation keeps document.hidden false during actual native hide','Plaza availability display states are explicit renderer fixtures; actual officeAvailability IPC is recorded separately','No external models or services']});
+  write(path.join(output,'verification.json'),{ok:!failure,failure:failure&&{message:failure.message,stack:failure.stack},root,ownedHome:userHome,userData:home,identity,englishIdentity,candidate,fixtureDocument,sourceStart,sourceEnd,harnessStartFiles,harnessEndFiles:harnessFiles(),harnessStart,harnessEnd:harnessHash(),checks,screenshots,errors,requests,loopbackRequests,teardown,fixtureNotes:['Eight synthetic Bots, no user data','Presence fixture inputs use real presenceFor/summarize','Test-only closure access hook injected into unchanged HTML for fixture inputs; navigation/runtime behavior is actual product','Space creation uses actual owner API; exceptional membership/mode/removal states are renderer fixtures','Visibility events are labeled fixture events if automation keeps document.hidden false during actual native hide','Plaza availability display states are explicit renderer fixtures; actual officeAvailability IPC is recorded separately','Actual unified executor picker switches DSH to Pi and back before display fixtures; only one real pre-switch office:availability response delivery is delayed, with original contents retained','Owned loopback API config satisfies switch preflight; zero HTTP requests to its server is required','No external models or services']});
   console.log('EVIDENCE '+output);process.exitCode=failure?1:0;
  }
 })();

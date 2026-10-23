@@ -123,6 +123,15 @@ class ExecutorCatalog {
       transportCapabilities: Object.fromEntries(['cli', 'acp', ...(spec.id === 'codex' ? ['appserver'] : [])].filter(key => spec[key]).map(key => [key, nativeCapabilities(spec, key)])) });
   }
 
+  // Declaration-only inventory for passive surfaces. Unlike list(), this never
+  // discovers executables, asks for versions, checks authentication, or scans files.
+  describeAll() {
+    return freeze([
+      ...API.map(row => this.describe(row.id)),
+      ...this.runtime.CATALOG.map(spec => this.describe('agent:' + spec.id))
+    ]);
+  }
+
   async list() {
     // Derive rows from the admitted catalog, never from arbitrary discovery IDs.
     const specs = structuredClone(this.runtime.CATALOG);

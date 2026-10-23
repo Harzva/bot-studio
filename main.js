@@ -3411,10 +3411,20 @@ function registerIpc() {
 
   handle('config:set', (_e, patch) => {
     const p = patch || {};
-    return p.profileId ? config.upsertProfile({ ...p, id: p.profileId }) : config.set(p);
+    const result = p.profileId ? config.upsertProfile({ ...p, id: p.profileId }) : config.set(p);
+    if (result?.ok === true) sendWorkbench('config:changed', config.view());
+    return result;
   });
-  handle('config:profile-upsert', (_e, patch) => config.upsertProfile(patch || {}));
-  handle('config:profile-select', (_e, id) => config.selectProfile(String(id || '')));
+  handle('config:profile-upsert', (_e, patch) => {
+    const result = config.upsertProfile(patch || {});
+    if (result?.ok === true) sendWorkbench('config:changed', config.view());
+    return result;
+  });
+  handle('config:profile-select', (_e, id) => {
+    const result = config.selectProfile(String(id || ''));
+    if (result?.ok === true) sendWorkbench('config:changed', config.view());
+    return result;
+  });
 
   handle('llm:test', async (_e, request) => {
     const eff = config.effective(request?.profileId);
@@ -3508,6 +3518,8 @@ function registerIpc() {
     getState: () => currentState,
     bindingForBot: bot => executorCatalog.bindingForBot(bot),
     describeHarness: id => executorCatalog.describe(id),
+    getHarnessCatalog: () => executorCatalog.describeAll(),
+    getAgentDetection: () => agentWorkspace?.detected,
     inspectHealth: bot => runtimeHealth.inspect(botHealthPlan(bot).identity),
     // Read existing saved observations only: no _ensure, scan, or refresh.
     getWorkspaceSnapshot: () => agentWorkspace?.workspace.snapshot(),

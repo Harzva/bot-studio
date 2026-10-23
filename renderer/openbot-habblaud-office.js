@@ -20,7 +20,13 @@
       routeReady: 'Available', quotaAvailable: 'Quota available', quotaUnknown: 'Quota unknown',
       quotaLow: 'Low quota', quotaDepleted: 'Quota exhausted', routeUnavailable: 'Route unavailable',
       bindingUnavailable: 'No route bound', checking: 'Checking', stale: 'Last check expired', notChecked: 'Not checked',
-      healthy: 'Connection healthy', unknown: 'Availability unknown', checked: 'Checked', observed: 'Quota observed'
+      healthy: 'Connection healthy', unknown: 'Availability unknown', checked: 'Checked', observed: 'Quota observed',
+      halls: 'Halls', hallsLabel: 'Browse Agent halls', hallsTitle: 'Agent halls', hallsNote: 'Hall setup is separate from each Bot’s route quota.',
+      hallSearch: 'Search halls', hallSearchLabel: 'Search all Agent halls', hallCount: 'halls', hallEmpty: 'No halls are available in this scope.',
+      hallNoMatch: 'No matching halls.', hallClose: 'Close hall directory', hallTypeApi: 'API', hallTypeNative: 'Native', hallTypeUnknown: 'Type unknown',
+      installed: 'Installed', notInstalled: 'Not installed', installUnknown: 'Install status unknown',
+      configured: 'Configured', notConfigured: 'Not configured', configUnknown: 'Configuration unknown', readinessUnknown: 'Readiness unknown',
+      noBots: 'No Bots', bot: 'Bot'
     } : {
       zoomOut: '缩小', zoomIn: '放大', fit: '显示整个广场', canvas: 'Habblaud Harness 广场。选择 Bot 可打开对应会话。',
       bots: 'Harness 房屋中的 Bot', listHeading: '已入驻 Bot', empty: '当前范围内没有可见 Bot。',
@@ -30,7 +36,13 @@
       routeReady: '可用', quotaAvailable: '额度可用', quotaUnknown: '额度未知',
       quotaLow: '额度偏低', quotaDepleted: '额度已耗尽', routeUnavailable: '路由不可用',
       bindingUnavailable: '未绑定路由', checking: '检查中', stale: '上次检查已过期', notChecked: '尚未检查',
-      healthy: '连接正常', unknown: '可用性未知', checked: '检查时间', observed: '额度更新时间'
+      healthy: '连接正常', unknown: '可用性未知', checked: '检查时间', observed: '额度更新时间',
+      halls: '大厅', hallsLabel: '浏览 Agent 大厅', hallsTitle: 'Agent 大厅', hallsNote: '大厅配置状态与单个 Bot 的路由额度分开显示。',
+      hallSearch: '搜索大厅', hallSearchLabel: '搜索全部 Agent 大厅', hallCount: '个大厅', hallEmpty: '当前范围内没有可用大厅。',
+      hallNoMatch: '没有匹配的大厅。', hallClose: '关闭大厅目录', hallTypeApi: 'API', hallTypeNative: '本机', hallTypeUnknown: '类型未知',
+      installed: '已安装', notInstalled: '未安装', installUnknown: '安装状态未知',
+      configured: '已配置', notConfigured: '未配置', configUnknown: '配置状态未知', readinessUnknown: '可用状态未知',
+      noBots: '未入驻 Bot', bot: '个 Bot'
     };
   }
   function agentIdSet(snapshot) {
@@ -40,6 +52,29 @@
     });
     return ids;
   }
+  function roomsOf(snapshot) {
+    return snapshot && Array.isArray(snapshot.rooms) ? snapshot.rooms.filter(function (room) {
+      return room && typeof room.id === 'string' && room.id.length > 0;
+    }) : [];
+  }
+  function roomIdSet(snapshot) { return new Set(roomsOf(snapshot).map(function (room) { return room.id; })); }
+  function selectedAgent(snapshot) {
+    var agents = snapshot && Array.isArray(snapshot.agents) ? snapshot.agents : [];
+    return agents.find(function (agent) { return agent && agent.openbot && agent.openbot.selected; }) || null;
+  }
+  function roomForAgent(snapshot, agent) {
+    if (!agent) return null;
+    var rooms = roomsOf(snapshot);
+    var direct = typeof agent.roomId === 'string' && rooms.find(function (room) { return room.id === agent.roomId; });
+    if (direct) return direct.id;
+    var harnessId = agent.openbot && agent.openbot.harnessId;
+    if (typeof harnessId !== 'string' || !harnessId) return null;
+    var matching = rooms.find(function (room) {
+      return room.openbot && room.openbot.harnessId === harnessId;
+    }) || rooms.find(function (room) { return room.id === 'harness:' + harnessId; });
+    return matching ? matching.id : null;
+  }
+  function selectedAgentRoom(snapshot) { return roomForAgent(snapshot, selectedAgent(snapshot)); }
   function sameScope(a, b) { return String(a || 'global') === String(b || 'global'); }
   function safePresence(agent) {
     var status = agent && agent.openbot && agent.openbot.status;
@@ -99,6 +134,7 @@
     container.innerHTML = '<section class="ob-habblaud-office">'
       + '<div class="ob-habblaud-toolbar" role="group" aria-label="Office controls">'
       + '<div class="ob-habblaud-wordmark">Habblaud</div>'
+      + '<button type="button" class="ob-habblaud-halls-toggle" data-office-halls aria-expanded="false" aria-controls="office-hall-directory"></button>'
       + '<div class="ob-habblaud-plazas" role="group">'
       + '<button type="button" data-office-plaza="harness"></button>'
       + '<button type="button" data-office-plaza="models"></button>'
@@ -110,6 +146,13 @@
       + '<button type="button" data-habblaud-action="zoom-in"></button>'
       + '</div></div>'
       + '<div class="ob-habblaud-stage" data-office-view="harness"><canvas class="ob-habblaud-canvas" tabindex="0"></canvas>'
+      + '<section class="ob-habblaud-hall-directory" id="office-hall-directory" data-office-hall-directory hidden aria-label="Agent halls">'
+      + '<header class="ob-habblaud-hall-header"><div><h3></h3><p></p></div><button type="button" data-office-halls-close></button></header>'
+      + '<label class="ob-habblaud-hall-search"><span class="ob-habblaud-visually-hidden"></span><input type="search" data-office-hall-search autocomplete="off" spellcheck="false"></label>'
+      + '<div class="ob-habblaud-hall-results" data-office-hall-results role="status" aria-live="polite"></div>'
+      + '<ul class="ob-habblaud-hall-list" data-office-hall-list></ul>'
+      + '<div class="ob-habblaud-hall-empty" data-office-hall-empty role="status" aria-live="polite" hidden></div>'
+      + '</section>'
       + '<section class="ob-habblaud-model-plaza" hidden aria-label="Assigned model workstations">'
       + '<header class="ob-habblaud-model-header"><div><h3></h3><p></p></div></header>'
       + '<div class="ob-habblaud-model-groups"></div>'
@@ -134,6 +177,16 @@
       empty: view.querySelector('.ob-habblaud-empty'),
       plazaNav: view.querySelector('.ob-habblaud-plazas'),
       plazaButtons: view.querySelectorAll('button[data-office-plaza]'),
+      hallsButton: view.querySelector('[data-office-halls]'),
+      hallDirectory: view.querySelector('[data-office-hall-directory]'),
+      hallTitle: view.querySelector('.ob-habblaud-hall-header h3'),
+      hallNote: view.querySelector('.ob-habblaud-hall-header p'),
+      hallClose: view.querySelector('[data-office-halls-close]'),
+      hallSearchLabel: view.querySelector('.ob-habblaud-hall-search span'),
+      hallSearch: view.querySelector('[data-office-hall-search]'),
+      hallResults: view.querySelector('[data-office-hall-results]'),
+      hallList: view.querySelector('[data-office-hall-list]'),
+      hallEmpty: view.querySelector('[data-office-hall-empty]'),
       gamesButton: view.querySelector('[data-office-games]'),
       modelPanel: view.querySelector('.ob-habblaud-model-plaza'),
       modelHeading: view.querySelector('.ob-habblaud-model-header h3'),
@@ -141,6 +194,7 @@
       modelGroups: view.querySelector('.ob-habblaud-model-groups'),
       modelEmpty: view.querySelector('.ob-habblaud-model-empty'),
       rows: new Map(),
+      hallRows: new Map(),
       groups: new Map()
     };
   }
@@ -151,6 +205,22 @@
     state.view.setAttribute('aria-label', isEnglish ? 'Habblaud office' : 'Habblaud 办公室');
     state.controls.setAttribute('aria-label', isEnglish ? 'Office controls' : '办公室控制');
     state.plazaNav.setAttribute('aria-label', isEnglish ? 'Choose a plaza' : '选择广场');
+    var roomCount = roomsOf(state.store && state.store.snapshot).length;
+    state.hallsButton.textContent = labels.halls + ' ' + roomCount;
+    state.hallsButton.setAttribute('aria-label', labels.hallsLabel + ', ' + roomCount + ' ' + labels.hallCount);
+    state.hallsButton.title = state.hallsButton.getAttribute('aria-label');
+    state.hallsButton.setAttribute('aria-expanded', state.hallDirectory.hidden ? 'false' : 'true');
+    state.hallTitle.textContent = labels.hallsTitle;
+    state.hallNote.textContent = labels.hallsNote;
+    state.hallClose.textContent = '×';
+    state.hallClose.setAttribute('aria-label', labels.hallClose);
+    state.hallClose.title = labels.hallClose;
+    state.hallSearchLabel.textContent = labels.hallSearchLabel;
+    state.hallSearch.setAttribute('aria-label', labels.hallSearchLabel);
+    state.hallSearch.placeholder = labels.hallSearch;
+    state.hallList.setAttribute('aria-label', labels.hallsTitle);
+    state.hallDirectory.setAttribute('aria-label', labels.hallsTitle);
+    state.hallEmpty.textContent = roomCount ? labels.hallNoMatch : labels.hallEmpty;
     state.gamesButton.hidden = typeof state.options.onOpenGames !== 'function';
     state.view.querySelector('[data-habblaud-action="zoom-out"]').textContent = '−';
     state.view.querySelector('[data-habblaud-action="zoom-out"]').setAttribute('aria-label', labels.zoomOut);
@@ -292,6 +362,66 @@
     pauseAfter(state, delay);
   }
 
+  function selectHall(state, roomId, options) {
+    options = options || {};
+    if (!state.world || typeof state.world.select !== 'function' || !state.roomIds.has(roomId)) return false;
+    state.roomSelection = roomId;
+    state.lastInteractionAt = Date.now();
+    if (options.userInitiated) state.userNavigated = true;
+    if (state.plaza === 'models' && options.deferWhenHidden) {
+      state.pendingHallFocus = roomId;
+      updateHallSelection(state);
+      return true;
+    }
+    if (state.options.reducedMotion && state.motionSuspended && typeof state.world.setSuspended === 'function') {
+      state.world.setSuspended(false);
+      state.motionSuspended = false;
+    }
+    state.suppressSelectionCallback = true;
+    try { state.world.select({ type: 'room', id: roomId }, { focus: true }); }
+    finally { state.suppressSelectionCallback = false; }
+    state.pendingHallFocus = null;
+    updateHallSelection(state);
+    if (state.options.reducedMotion) pauseAfter(state, 600);
+    return true;
+  }
+
+  function focusInitialHall(state, snapshot) {
+    var roomId = selectedAgentRoom(snapshot) || (roomsOf(snapshot)[0] && roomsOf(snapshot)[0].id);
+    if (!roomId || !selectHall(state, roomId, { deferWhenHidden: true })) return null;
+    return roomId;
+  }
+
+  function refocusInitialHallAfterFirstFrame(state, roomId, world) {
+    if (!roomId || typeof window !== 'object' || typeof window.requestAnimationFrame !== 'function') return;
+    // The Habblaud runtime frames the complete building on its first initialized
+    // RAF. A focus requested during mount can be overwritten by that overview.
+    // Re-apply the room focus after that frame, unless the user has started
+    // navigating or opened the directory in the meantime.
+    window.requestAnimationFrame(function () {
+      window.requestAnimationFrame(function () {
+        if (sessions.get(state.container) !== state || state.world !== world) return;
+        if (!state.roomIds.has(roomId) || state.roomSelection !== roomId || state.userNavigated || !state.hallDirectory.hidden || state.plaza !== 'harness') return;
+        selectHall(state, roomId);
+      });
+    });
+  }
+
+  function setHallDirectory(state, open, restoreFocus) {
+    state.hallDirectory.hidden = !open;
+    state.hallsButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+      state.hallsButton.classList.add('is-active');
+      state.hallSearch.focus();
+    } else {
+      state.hallsButton.classList.remove('is-active');
+      if (restoreFocus) {
+        state.hallsButton.focus();
+        if (state.pendingHallFocus && state.roomIds.has(state.pendingHallFocus)) selectHall(state, state.pendingHallFocus);
+      }
+    }
+  }
+
   function createWorld(state) {
     var runtime = typeof window === 'object' ? window.OpenBotHabblaudRuntime : null;
     if (!runtime || typeof runtime.createWorld !== 'function') throw new Error('Habblaud runtime is unavailable');
@@ -312,25 +442,30 @@
     if (typeof state.world.onSelect === 'function') {
       state.offSelect = state.world.onSelect(function (selection) {
         var id = selection && selection.type === 'agent' ? selection.id : null;
+        state.roomSelection = selection && selection.type === 'room' && state.roomIds.has(selection.id) ? selection.id : null;
         state.worldSelection = id && state.agentIds.has(id) ? id : null;
         updateRowSelection(state);
+        updateHallSelection(state);
         if (!state.suppressSelectionCallback && state.worldSelection && typeof state.options.onSelectBot === 'function') {
           state.options.onSelectBot(state.worldSelection);
         }
       });
     }
     state.canvas.dataset.reducedMotion = state.options.reducedMotion ? 'true' : 'false';
+    var focusedInitialHall = focusInitialHall(state, state.store.snapshot);
+    refocusInitialHallAfterFirstFrame(state, focusedInitialHall, state.world);
     if (state.plaza === 'models') {
       if (typeof state.world.setSuspended === 'function') {
         state.world.setSuspended(true);
         state.motionSuspended = true;
       }
-    } else pauseAfter(state, 60);
+    } else pauseAfter(state, focusedInitialHall && state.options.reducedMotion ? 500 : 60);
   }
 
   function setPlaza(state, plaza) {
     if (plaza !== 'harness' && plaza !== 'models') return;
     if (state.plaza === plaza) return;
+    if (plaza === 'models' && !state.hallDirectory.hidden) setHallDirectory(state, false, false);
     state.plaza = plaza;
     renderLabels(state);
     renderAgents(state, state.store.snapshot);
@@ -343,6 +478,7 @@
     } else {
       if (state.motionSuspended) state.world.setSuspended(false);
       state.motionSuspended = false;
+      if (state.pendingHallFocus && state.roomIds.has(state.pendingHallFocus)) selectHall(state, state.pendingHallFocus);
       syncMotion(state, !!state.options.reducedMotion);
     }
   }
@@ -422,6 +558,114 @@
       if (row.li !== nextRow) list.insertBefore(row.li, nextRow);
       nextRow = row.li.nextElementSibling;
     });
+  }
+
+  function hallKindLabel(hall, labels) {
+    var kind = hall && hall.openbot && hall.openbot.kind;
+    return kind === 'api' ? labels.hallTypeApi : kind === 'native' ? labels.hallTypeNative : labels.hallTypeUnknown;
+  }
+
+  function catalogState(value, yes, no, unknown) {
+    return value === 'yes' ? yes : value === 'no' ? no : unknown;
+  }
+
+  function hallOccupancy(hall, labels, isEnglish) {
+    var count = hall && hall.openbot && hall.openbot.occupants;
+    if (!Number.isSafeInteger(count) || count < 0) return isEnglish ? 'Occupancy unknown' : '入住人数未知';
+    if (count === 0) return labels.noBots;
+    return isEnglish ? count + (count === 1 ? ' Bot' : ' Bots') : count + ' ' + labels.bot;
+  }
+
+  function hallSearchText(hall, labels, isEnglish) {
+    var meta = hall && hall.openbot || {};
+    return [hall && hall.name, hall && hall.id, meta.harnessId, hallKindLabel(hall, labels), catalogState(meta.installed, labels.installed, labels.notInstalled, labels.installUnknown),
+      catalogState(meta.configured, labels.configured, labels.notConfigured, labels.configUnknown), labels.readinessUnknown,
+      hallOccupancy(hall, labels, isEnglish)].join(' ').toLocaleLowerCase(isEnglish ? 'en' : 'zh-CN');
+  }
+
+  function buildHallRow(state, hall) {
+    var li = document.createElement('li');
+    li.className = 'ob-habblaud-hall-item';
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ob-habblaud-hall';
+    button.setAttribute('data-office-hall', hall.id);
+    var heading = document.createElement('span');
+    heading.className = 'ob-habblaud-hall-name';
+    var occupancy = document.createElement('span');
+    occupancy.className = 'ob-habblaud-hall-occupancy';
+    var meta = document.createElement('span');
+    meta.className = 'ob-habblaud-hall-meta';
+    button.appendChild(heading);
+    button.appendChild(occupancy);
+    button.appendChild(meta);
+    li.appendChild(button);
+    var row = { li: li, button: button, heading: heading, occupancy: occupancy, meta: meta, hall: hall };
+    state.hallRows.set(hall.id, row);
+    return row;
+  }
+
+  function updateHallSelection(state) {
+    state.hallRows.forEach(function (row, id) {
+      row.button.setAttribute('aria-pressed', state.roomSelection === id ? 'true' : 'false');
+      row.button.classList.toggle('is-selected', state.roomSelection === id);
+    });
+  }
+
+  function renderHalls(state, snapshot) {
+    var labels = copy(state.options);
+    var isEnglish = english(state.options);
+    var halls = roomsOf(snapshot);
+    var query = String(state.hallSearch.value || '').trim().toLocaleLowerCase(isEnglish ? 'en' : 'zh-CN');
+    var visible = halls.filter(function (hall) { return !query || hallSearchText(hall, labels, isEnglish).indexOf(query) >= 0; });
+    var visibleIds = new Set(halls.map(function (hall) { return hall.id; }));
+    var active = document.activeElement;
+    var focusedHall = state.view.contains(active) && active && active.matches && active.matches('[data-office-hall]') ? active : null;
+    state.hallRows.forEach(function (row, id) {
+      if (visibleIds.has(id)) return;
+      row.li.remove();
+      state.hallRows.delete(id);
+    });
+    var matchedIds = new Set(visible.map(function (hall) { return hall.id; }));
+    state.hallRows.forEach(function (row, id) { if (!matchedIds.has(id)) row.li.remove(); });
+    var rows = visible.map(function (hall) {
+      var row = state.hallRows.get(hall.id) || buildHallRow(state, hall);
+      var meta = hall.openbot || {};
+      var name = String(hall.name || hall.id);
+      var kind = hallKindLabel(hall, labels);
+      var installed = catalogState(meta.installed, labels.installed, labels.notInstalled, labels.installUnknown);
+      var configured = catalogState(meta.configured, labels.configured, labels.notConfigured, labels.configUnknown);
+      var occupancy = hallOccupancy(hall, labels, isEnglish);
+      var readiness = labels.readinessUnknown;
+      row.hall = hall;
+      row.heading.textContent = name;
+      row.heading.title = name;
+      row.occupancy.textContent = occupancy;
+      row.meta.textContent = [kind, installed].join(' · ');
+      row.button.setAttribute('data-harness-id', typeof meta.harnessId === 'string' ? meta.harnessId : '');
+      row.button.setAttribute('data-office-kind', typeof meta.kind === 'string' ? meta.kind : 'unknown');
+      row.button.setAttribute('data-office-installed', typeof meta.installed === 'string' ? meta.installed : 'unknown');
+      row.button.setAttribute('data-office-configured', typeof meta.configured === 'string' ? meta.configured : 'unknown');
+      row.button.setAttribute('data-office-readiness', typeof meta.readiness === 'string' ? meta.readiness : 'unknown');
+      row.button.setAttribute('data-office-occupants', Number.isSafeInteger(meta.occupants) && meta.occupants >= 0 ? String(meta.occupants) : 'unknown');
+      var accessibleSummary = name + '. ' + kind + '. ' + installed + '. ' + configured + '. ' + readiness + '. ' + occupancy;
+      row.button.setAttribute('aria-label', accessibleSummary);
+      row.button.title = accessibleSummary;
+      return row;
+    });
+    placeRows(state, rows, state.hallList);
+    state.hallResults.textContent = isEnglish
+      ? visible.length + ' of ' + halls.length + ' halls'
+      : '显示 ' + visible.length + ' / ' + halls.length + ' 个大厅';
+    state.hallEmpty.hidden = visible.length > 0;
+    state.hallEmpty.textContent = halls.length ? labels.hallNoMatch : labels.hallEmpty;
+    if (focusedHall && focusedHall.isConnected && document.activeElement !== focusedHall) {
+      try { focusedHall.focus({ preventScroll: true }); }
+      catch (_) { focusedHall.focus(); }
+    } else if (focusedHall && !focusedHall.isConnected && !state.hallDirectory.hidden) {
+      state.hallSearch.focus();
+    }
+    updateHallSelection(state);
   }
 
   function renderAgents(state, snapshot) {
@@ -527,6 +771,7 @@
       var action = event.target && event.target.closest ? event.target.closest('[data-habblaud-action]') : null;
       if (action && state.view.contains(action)) {
         if (!state.world) return;
+        state.userNavigated = true;
         resumeForInteraction(state);
         if (action.dataset.habblaudAction === 'zoom-out') state.world.zoomBy(0.82);
         else if (action.dataset.habblaudAction === 'zoom-in') state.world.zoomBy(1.22);
@@ -535,7 +780,31 @@
       }
       var plaza = event.target && event.target.closest ? event.target.closest('button[data-office-plaza]') : null;
       if (plaza && state.view.contains(plaza)) {
+        state.userNavigated = true;
         setPlaza(state, plaza.getAttribute('data-office-plaza'));
+        return;
+      }
+      var hallsButton = event.target && event.target.closest ? event.target.closest('button[data-office-halls]') : null;
+      if (hallsButton && state.view.contains(hallsButton)) {
+        state.userNavigated = true;
+        if (state.plaza !== 'harness') setPlaza(state, 'harness');
+        setHallDirectory(state, state.hallDirectory.hidden, false);
+        return;
+      }
+      var hallsClose = event.target && event.target.closest ? event.target.closest('[data-office-halls-close]') : null;
+      if (hallsClose && state.view.contains(hallsClose)) {
+        setHallDirectory(state, false, true);
+        return;
+      }
+      var hall = event.target && event.target.closest ? event.target.closest('button[data-office-hall]') : null;
+      if (hall && state.view.contains(hall)) {
+        var roomId = hall.getAttribute('data-office-hall');
+        if (state.plaza !== 'harness') setPlaza(state, 'harness');
+        if (selectHall(state, roomId, { userInitiated: true })) {
+          setHallDirectory(state, false, false);
+          try { state.canvas.focus({ preventScroll: true }); }
+          catch (_) { state.canvas.focus(); }
+        }
         return;
       }
       var games = event.target && event.target.closest ? event.target.closest('[data-office-games]') : null;
@@ -547,7 +816,19 @@
       if (row && state.view.contains(row)) selectFromList(state, row.getAttribute('data-office-actor'));
     };
     container.addEventListener('click', state.onClick);
-    state.onCanvasInteraction = function () { resumeForInteraction(state); };
+    state.onHallSearch = function () { state.userNavigated = true; renderHalls(state, state.store.snapshot); };
+    state.hallSearch.addEventListener('input', state.onHallSearch);
+    state.onHallKeyDown = function (event) {
+      if (event.key === 'Escape' && !state.hallDirectory.hidden) {
+        event.preventDefault();
+        setHallDirectory(state, false, true);
+      }
+    };
+    state.hallDirectory.addEventListener('keydown', state.onHallKeyDown);
+    state.onCanvasInteraction = function (event) {
+      if (event && (event.type === 'pointerdown' || event.type === 'wheel' || event.type === 'keydown')) state.userNavigated = true;
+      resumeForInteraction(state);
+    };
     state.onAvatarReady = function () { redrawAfterResize(state); };
     state.canvas.addEventListener('habblaud-avatar-ready', state.onAvatarReady);
     ['pointerdown', 'pointermove', 'wheel', 'keydown'].forEach(function (type) {
@@ -576,8 +857,13 @@
     state.options = options || {};
     state.scopeKey = state.options.scopeKey || 'global';
     state.agentIds = agentIdSet(snapshot);
+    state.roomIds = roomIdSet(snapshot);
     state.plaza = 'harness';
     state.worldSelection = null;
+    state.roomSelection = null;
+    state.pendingHallFocus = null;
+    state.activeAgentRoomId = selectedAgentRoom(snapshot);
+    state.userNavigated = false;
     state.motionTimer = null;
     state.motionSuspended = false;
     state.lastInteractionAt = 0;
@@ -591,6 +877,7 @@
     sessions.set(container, state);
     bindEvents(container, state);
     renderLabels(state);
+    renderHalls(state, snapshot);
     renderAgents(state, snapshot);
     createWorld(state);
     return true;
@@ -602,15 +889,29 @@
     var nextOptions = options || state.options;
     var previousPreference = !!state.options.reducedMotion;
     var nextIds = agentIdSet(snapshot);
+    var nextRoomIds = roomIdSet(snapshot);
+    var nextActiveRoom = selectedAgentRoom(snapshot);
+    var previousActiveRoom = state.activeAgentRoomId;
+    var hadRooms = state.roomIds.size > 0;
     var removedAgent = false;
+    var removedRoom = false;
     state.agentIds.forEach(function (id) { if (!nextIds.has(id)) removedAgent = true; });
-    var recreate = removedAgent || !sameScope(state.scopeKey, nextOptions.scopeKey);
+    state.roomIds.forEach(function (id) { if (!nextRoomIds.has(id)) removedRoom = true; });
+    var recreate = removedAgent || removedRoom || !sameScope(state.scopeKey, nextOptions.scopeKey);
     state.options = nextOptions;
     state.scopeKey = nextOptions.scopeKey || 'global';
     state.agentIds = nextIds;
-    if (recreate) state.worldSelection = null;
+    state.roomIds = nextRoomIds;
+    state.activeAgentRoomId = nextActiveRoom;
+    if (!nextRoomIds.has(state.roomSelection)) state.roomSelection = null;
+    if (!nextRoomIds.has(state.pendingHallFocus)) state.pendingHallFocus = null;
+    if (recreate) {
+      state.worldSelection = null;
+      state.roomSelection = null;
+    }
     state.store.snapshot = snapshot || null;
     renderLabels(state);
+    renderHalls(state, snapshot);
     renderAgents(state, snapshot);
     if (typeof window === 'object' && window.OpenBotHabblaudRuntime) {
       var runtime = window.OpenBotHabblaudRuntime;
@@ -626,6 +927,16 @@
       if (state.world && typeof state.world.setOptions === 'function') {
         state.world.setOptions({ liveliness: state.options.reducedMotion ? 'calm' : 'normal' });
       }
+      var hallToFocus = nextActiveRoom && nextActiveRoom !== previousActiveRoom ? nextActiveRoom : null;
+      if (!hallToFocus && !hadRooms && nextRoomIds.size > 0 && !state.userNavigated && !state.roomSelection) {
+        var firstHall = roomsOf(snapshot)[0];
+        hallToFocus = firstHall ? firstHall.id : null;
+      }
+      if (hallToFocus) {
+        if (state.hallDirectory.contains(document.activeElement)) state.pendingHallFocus = hallToFocus;
+        else if (state.plaza === 'harness') selectHall(state, hallToFocus);
+        else state.pendingHallFocus = hallToFocus;
+      }
       syncMotion(state, previousPreference);
     }
     return true;
@@ -636,6 +947,8 @@
     var state = sessions.get(container);
     if (!state) return false;
     container.removeEventListener('click', state.onClick);
+    state.hallSearch.removeEventListener('input', state.onHallSearch);
+    state.hallDirectory.removeEventListener('keydown', state.onHallKeyDown);
     ['pointerdown', 'pointermove', 'wheel', 'keydown'].forEach(function (type) {
       state.canvas.removeEventListener(type, state.onCanvasInteraction);
     });
@@ -645,6 +958,7 @@
     document.removeEventListener('visibilitychange', state.onVisibilityChange);
     destroyWorld(state);
     state.rows.clear();
+    state.hallRows.clear();
     sessions.delete(container);
     container.innerHTML = '';
     return true;
