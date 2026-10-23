@@ -16,6 +16,7 @@ export class CommandJournal {
     this.reason = reason
     this.createdAt = Date.now()
     this.sequence = 0
+    this.promptRevision = 0
     this.records = []
     this.active = null
     this.pending = ''
@@ -76,6 +77,7 @@ export class CommandJournal {
       this.status = 'unavailable'; this.reason = '当前 Shell 配置与命令记录不兼容，终端仍可正常使用'; return
     }
     if (this.status !== 'ready') return
+    if (type === 'I' && sequence === this.sequence && !this.active && parts.length === 6) { this.promptRevision++; return }
     if (type === 'P' && sequence === 0 && this.active && parts.length === 6) { this.active.prompt = true; return }
     if (type === 'C' && sequence === this.sequence + 1 && parts.length === 7 && /^[01]$/.test(parts[5])
       && /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(parts[6]) && parts[6].length <= 10924) {
@@ -86,7 +88,7 @@ export class CommandJournal {
       if (!command.trim()) return
       this.finishCommand()
       this.sequence = sequence
-      const record = { id: randomUUID(), command: cleanCommand(command), commandTruncated: parts[5] === '1',
+      const record = { id: randomUUID(), command: cleanCommand(command), commandTruncated: parts[5] === '1' || cleanCommand(command) !== command,
         output: '', outputTruncated: false, startedAt: Date.now(), finishedAt: null, durationMs: null, exitCode: null, status: 'running' }
       this.records.push(record)
       this.memory += Buffer.byteLength(record.command)

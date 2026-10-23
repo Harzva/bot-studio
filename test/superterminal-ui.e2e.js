@@ -13,21 +13,16 @@ const { gracefulClose } = require('./org-chart-fixtures');
 const { preserveProfileArchive } = require('./unified-ui-archive-helper');
 const harness = require('./full-integration-candidate-helper');
 const { verifyGuiWindow } = require('./superterminal-gui-window');
-const admission = require('./superterminal-mainline-acceptance');
 
 const root = path.resolve(__dirname, '..');
-const evidenceRoot = '/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-mainline-install-20261023';
+const evidenceRoot = '/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-history-install-20261023';
 const officialAppPath = '/Users/mac/Applications/OpenBot.app';
 const externalBuildRoot = '/Volumes/酷狼/构建产物';
 const internalBuildRootPrefix = '/private/tmp/openbot-superterminal-build-';
-const taskMode = admission.enabled();
 
 function validateCandidateApp() {
-  const selected = taskMode
-    ? process.env.OPENBOT_SUPERTERMINAL_RELEASE_CANDIDATE_APP || ''
-    : process.env.OPENBOT_SUPERTERMINAL_CANDIDATE_APP || '';
+  const selected = process.env.OPENBOT_SUPERTERMINAL_CANDIDATE_APP || '';
   if (!selected) return null;
-  if (taskMode) return admission.validateTaskCandidate(selected, null, root);
   assert(path.isAbsolute(selected), 'Candidate App path must be explicit and absolute.');
   assert.equal(selected, path.resolve(selected), 'Candidate App path must be normalized.');
   assert.notEqual(selected, officialAppPath, 'The installed OpenBot App is forbidden.');
@@ -89,7 +84,13 @@ function validateCandidateApp() {
   return { app: selected, sourceSha256: source.sourceSha256, asarSha256, version: build.version };
 }
 
-const initialGuiWindow = taskMode ? admission.verifyTaskGuiReservation() : verifyGuiWindow();
+function verifyHistoryGuiWindow() {
+  const reservation = verifyGuiWindow();
+  assert(reservation.reserved && reservation.owner === 'SUPERTERMINAL-HISTORY-FORMAL-20261023',
+    'This history acceptance requires its own coordinated GUI/install reservation.');
+  return reservation;
+}
+const initialGuiWindow = verifyHistoryGuiWindow();
 const candidateBuild = validateCandidateApp();
 
 function verifyEvidenceVolume() {
@@ -108,11 +109,9 @@ function verifyEvidenceVolume() {
   }
 }
 
-if (!taskMode) verifyEvidenceVolume();
-const output = taskMode
-  ? admission.createEvidenceOutput('source-ui-')
-  : path.join(evidenceRoot, 'source-ui-' + new Date().toISOString().replace(/[:.]/g, '-') + '-' + process.pid);
-if (!taskMode) fs.mkdirSync(output, { mode: 0o700 });
+verifyEvidenceVolume();
+const output = path.join(evidenceRoot, 'source-ui-' + new Date().toISOString().replace(/[:.]/g, '-') + '-' + process.pid);
+fs.mkdirSync(output, { mode: 0o700 });
 
 const evidence = {
   schema: 'openbot.superterminal-source-ui/1',
@@ -144,6 +143,17 @@ function check(name, passed, details) {
   }
   evidence.checks.push({ name, ...(details ? { details } : {}) });
   console.log('PASS ' + name);
+}
+
+async function assertExpandedHistoryTabs(page, label) {
+  const layout = await page.locator('.superterminal-tabs').evaluate(element => {
+    const box = element.getBoundingClientRect();
+    const tab = element.querySelector('.superterminal-tab')?.getBoundingClientRect();
+    return { containerHeight: box.height, tabHeight: tab?.height ?? 0,
+      visibleTabHeight: tab ? Math.max(0, Math.min(tab.bottom, box.bottom) - Math.max(tab.top, box.top)) : 0 };
+  });
+  check(label + ' session tab remains fully visible with history expanded',
+    layout.tabHeight >= 26 && layout.visibleTabHeight >= layout.tabHeight - 1, layout);
 }
 
 async function captureFullViewport(page, filename, label) {
@@ -183,6 +193,7 @@ function seedProfile(appearance, suffix) {
   }) + '\n', { mode: 0o600 });
   const botId = 'superterminal_owned_' + suffix;
   const remoteId = 'superterminal_remote_' + suffix;
+  const peerId = 'superterminal_peer_' + suffix;
   const terminalHomeRoot = isolated.profile + '.terminal-homes';
   const bot = {
     id: botId, name: '终端验收伙伴 ' + suffix, avatar: 'pal-sprout', color: '#5b8cff',
@@ -199,12 +210,12 @@ function seedProfile(appearance, suffix) {
     model: 'owned-offline-model', apiKey: 'OWNED_OFFLINE_NEVER_CALL'
   }).ok, true);
   new Store(isolated.profile).save({
-    bots: [bot, remote], primaryBotId: botId, activeId: botId, view: 'chat', configOpen: false,
+    bots: [bot, { ...bot, id: peerId, name: '另一位本机伙伴 ' + suffix }, remote], primaryBotId: botId, activeId: botId, view: 'chat', configOpen: false,
     orgMinimal: false, shared: { files: [], skills: [] }
   });
   evidence.isolatedProfiles.push({ profile: isolated.profile, testProcessCodexHome: isolated.env.CODEX_HOME,
     terminalHomeRoot, theme: appearance.theme, language: appearance.language, botId });
-  return { ...isolated, terminalHomeRoot, botId, remoteId };
+  return { ...isolated, terminalHomeRoot, botId, peerId, remoteId };
 }
 
 function inspectTerminalHomeBoundary(profile) {
@@ -305,7 +316,7 @@ function ancestorNamed(file, name, boundary) {
 }
 
 async function launch(profile, label, size) {
-  const reservation = taskMode ? admission.verifyTaskGuiReservation() : verifyGuiWindow();
+  const reservation = verifyHistoryGuiWindow();
   evidence.guiLaunchWindows.push({ label, ...reservation });
   const executablePath = candidateBuild ? path.join(candidateBuild.app, 'Contents/MacOS/OpenBot') : require('electron');
   const app = await _electron.launch({ executablePath, args: candidateBuild ? [] : [root], cwd: root, env: profile.env, timeout: 45000 });
@@ -421,7 +432,19 @@ async function firstPass() {
     await page.locator('#superterminal-dialog[open]').waitFor();
     await page.waitForFunction(() => document.querySelectorAll('#superterminal-bot-select option').length >= 2);
     const botOptions = await page.locator('#superterminal-bot-select option').evaluateAll(options => options.map(option => option.value));
-    check('Terminal picker contains local personal Bots and excludes remote nodes', botOptions.length === 2 && botOptions.includes(profile.botId) && !botOptions.includes(profile.remoteId), botOptions);
+    check('Terminal picker contains local personal Bots and excludes remote nodes', botOptions.length === 3 && botOptions.includes(profile.botId) && botOptions.includes(profile.peerId) && !botOptions.includes(profile.remoteId), botOptions);
+    const personalDefaults = await page.evaluate(async ({ botId, otherBotId }) => {
+      const before = await window.grokbot.superterminalInvoke({ botId, operation: 'settings', args: {} });
+      const changed = await window.grokbot.superterminalInvoke({ botId, operation: 'settingsUpdate', args: {
+        expectedRevision: before.revision, rows: 31, cols: 110, defaultLauncher: 'shell'
+      } });
+      const own = await window.grokbot.superterminalInvoke({ botId, operation: 'settings', args: {} });
+      const other = await window.grokbot.superterminalInvoke({ botId: otherBotId, operation: 'settings', args: {} });
+      return { changed, own, other };
+    }, { botId: profile.botId, otherBotId: profile.peerId });
+    check('Real IPC saves only the selected BOT’s terminal defaults', personalDefaults.changed.ok && personalDefaults.own.ok && personalDefaults.other.ok &&
+      personalDefaults.own.settings.rows === 31 && personalDefaults.own.settings.cols === 110 &&
+      personalDefaults.other.settings.rows === 25 && personalDefaults.other.settings.cols === 100, personalDefaults);
     await page.locator('#superterminal-bot-select').selectOption(profile.botId);
     await page.locator('#superterminal-new:enabled').waitFor();
     await page.locator('#superterminal-launcher-select').selectOption('shell');
@@ -457,6 +480,25 @@ async function firstPass() {
       return { xtermRoot: !!output.querySelector('.xterm'), scriptNode: !!output.querySelector('script'), injected: window.__superterminalInjected === true };
     });
     check('Real PTY output passes through xterm without interpreting markup', xtermSurface.xtermRoot && !xtermSurface.scriptNode && !xtermSurface.injected, xtermSurface);
+    await page.locator('#superterminal-command-history > summary').click();
+    await page.locator('#superterminal-history-search').fill('SUPERTERMINAL_E2E_OWNED');
+    await page.locator('#superterminal-history-filter').selectOption('succeeded');
+    await page.locator('#superterminal-history-list li[data-command-id]').first().waitFor();
+    const historyCommand = await page.locator('#superterminal-history-list li[data-command-id]').first().getAttribute('data-command-id');
+    await page.locator('#superterminal-history-search').blur();
+    await page.locator(`#superterminal-history-list [data-command-id="${historyCommand}"] [data-history-action="rerun"]`).click();
+    await page.waitForFunction(async ({ botId, terminalId }) => {
+      const value = await window.grokbot.superterminalInvoke({ botId, operation: 'commands', args: {
+        terminalId, query: 'SUPERTERMINAL_E2E_OWNED', status: 'succeeded', lastN: 50
+      } });
+      return value.ok && value.records.length === 2;
+    }, { botId: profile.botId, terminalId });
+    check('Real App history search and one visible rerun produce exactly two completed blocks', true);
+    await page.locator('#superterminal-history-refresh').click();
+    await assertExpandedHistoryTabs(page, 'Chinese light');
+    await captureFullViewport(page, '03b-zh-light-history-rerun-full-window.png', 'superterminal/zh-CN/light/history-rerun');
+    await captureElementCrop(page, '.superterminal-dialog', '03b-zh-light-history-rerun.png', 'superterminal/zh-CN/light/history-rerun/dialog-crop');
+    await page.locator('#superterminal-command-history > summary').click();
     await page.locator('#superterminal-stop:enabled').click();
     await page.locator('#superterminal-dialog-message[data-state="ok"]').filter({ hasText: '终端已停止' }).waitFor();
     await page.waitForFunction(async ({ botId }) => {
@@ -496,6 +538,24 @@ async function firstPass() {
     const persisted = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
     check('Plugin settings persist in isolated app data after explicit disable', persisted.installed && !persisted.enabled &&
       persisted.settings.rows === 25 && persisted.settings.cols === 100 && persisted.settings.defaultLauncher === 'shell', persisted);
+    check('Per-BOT defaults persist separately from global defaults',
+      Object.values(persisted.botSettings).some(settings => settings.rows === 31 && settings.cols === 110));
+    if (process.env.OPENBOT_SUPERTERMINAL_REAL_MODELS === '1') {
+      evidence.realModelRuntime = await session.app.evaluate(async ({ app }, { helper, evidenceRoot, providerHome }) => {
+        const load = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
+        return load(helper).runLiveTerminalAcceptance({ moduleRoot: app.getAppPath(), evidenceRoot, providerHome });
+      }, { helper: path.join(root, 'test/superterminal-live-runtime.e2e.js'),
+        evidenceRoot: path.join(output, 'real-model-runtime'), providerHome: path.join(process.env.HOME, 'Library/Application Support/openbot') });
+      check('Actual App modules run DSH, Pi and API BOT terminal/settings tasks with the configured real model', evidence.realModelRuntime.ok);
+    }
+    if (candidateBuild) {
+      evidence.packagedMcp = await session.app.evaluate(async ({ app }, { helper, evidenceRoot }) => {
+        const load = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
+        return load(helper).runPackagedMcpAcceptance({ moduleRoot: app.getAppPath(), evidenceRoot });
+      }, { helper: path.join(root, 'test/superterminal-packaged-mcp.e2e.js'),
+        evidenceRoot: path.join(evidenceRoot, 'packaged-mcp-' + Date.now()) });
+      check('Actual packaged native MCP runs isolated settings and real PTY search/rerun/close', evidence.packagedMcp.ok, evidence.packagedMcp);
+    }
     evidence.firstSourceIdentity = session.identity;
   } finally {
     const receipt = await closeAndArchive(session, 'zh-light');
@@ -599,6 +659,13 @@ async function englishDarkCompactPass() {
     await captureElementCrop(page, '.superterminal-dialog', '05-en-dark-980-interactive-terminal.png', 'superterminal/en/dark/980/interactive-shell/dialog-crop');
     check('English dark 980px xterm pane fits and renders an interactive PTY', terminalViewport.viewport === 980 &&
       terminalViewport.width > 0 && terminalViewport.height >= 170 && terminalViewport.xterm && !terminalViewport.overflow, terminalViewport);
+    await page.locator('#superterminal-command-history > summary').click();
+    await page.locator('#superterminal-history-refresh').click();
+    await page.waitForTimeout(350);
+    await assertExpandedHistoryTabs(page, 'English dark 980px');
+    await captureFullViewport(page, '05b-en-dark-980-history-full-window.png', 'superterminal/en/dark/980/history-expanded');
+    await captureElementCrop(page, '.superterminal-dialog', '05b-en-dark-980-history.png', 'superterminal/en/dark/980/history-expanded/dialog-crop');
+    await page.locator('#superterminal-command-history > summary').click();
     await page.waitForTimeout(800);
     await page.locator('#superterminal-stop:enabled').click();
     await page.locator('#superterminal-dialog-message[data-state="ok"]').filter({ hasText: 'Terminal stopped' }).waitFor();

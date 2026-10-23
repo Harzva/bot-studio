@@ -2195,3 +2195,9 @@ Validation: 46 SSO identity; 39 client/host (30 SSO +9 legacy); 39 remaining hum
 Company kit: /Volumes/酷狼/构建产物/OpenBot/releases/team-sso-20261023/OpenBot-company-kit-sso-98ee499.tar.gz; SHA256 9dc50fe4e0db8968b264463f9f97fd4e195e8c728c1c6b661d1ac868317eec4f; 47 manifest files match source after tar extraction. Receipt: docs/team-sso-verification.json; external evidence /Volumes/酷狼/Benchmark/OpenBot/runs/team-sso-20261023. No real Keycloak containers/company DNS/CA/SMTP/multi-Mac SSO, full native candidate, canonical merge/install, user home or cloud service changes. Other owner retains GUI/install window8930; candidate remains on codex/team-sso-20261023 for narrow integration.
 
 收尾只读核对：原生主线已推进7b8ef976cf8b692f165ff1e538994d8a1264342d，正式App仍为已观察75054d20来源，本候选未合入。后续保留SuperTerminal历史UI及最新基线，只窄合SSO两文件摘要。U01–U08记录位于team-sso-ui-review.json；既有登录弹窗下方留白继承自基线、不阻断SSO，U07保留完整App复核pending，不把组件检查宣称全APP通过。
+
+## SuperTerminal 历史增强 0.14.3 正式交付（2026-10-23）
+
+命令历史/搜索/显式重跑和每BOT默认设置已合原生主线并安装正式OpenBot。构建冻结7b8ef976，source bd1bf9af、ASAR cf4f9eb4；后续仅交付文档。实际包终端36/原生36/团队16和MCP18；DSH/Pi/legacy37次真实模型以900运行文件与699完整依赖字节不变桥接，不称最终包重复请求。源码分次988核心/2538TAP/3skip，原失败保留，不称单次npm全绿。包44图引用/42唯一SHA及正式4图有界Luna复核。
+
+正常安装、普通启动39124、重启42890和最终再打开45675验收完成。无强退；12BOT/12消息及保护资料保留，数据库七表全部行相同、索引只有已裁决扫描元数据变化。真实profile插件未安装/未自动启用；完整备份和永久DMG保留。详见[历史增强用法与边界](superterminal-history.md)和[机器回执](superterminal-history-verification.json)。办公室、多Codex、SSO等独立WIP未覆盖，不称完整第三方插件市场。
