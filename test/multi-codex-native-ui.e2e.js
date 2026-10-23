@@ -304,12 +304,13 @@ async function closeOwnedApp(phase) {
   const closing = app;
   if (!closing) return;
   app = null; page = null;
-  const pid = closing.process().pid;
+  const child = closing.process();
+  const pid = child.pid;
   const quit = await gracefulClose(closing, evidence, { timeoutMs: 60000 });
   report.shutdown = quit;
   assert.equal(quit.graceful, true);
-  assert.equal(closing.process().exitCode, 0);
-  assert.equal(closing.process().signalCode, null);
+  assert.equal(child.exitCode, 0);
+  assert.equal(child.signalCode, null);
   ownedArchive = await preserveProfileArchive({ home: profile, output: evidence, pid });
   report.archive = ownedArchive;
   assert.equal(ownedArchive.ok, true);
@@ -355,7 +356,7 @@ async function closeOwnedApp(phase) {
       const assert = nativeRequire('node:assert/strict');
       const managerModule = nativeRequire('./src/multi-codex-home-manager');
       const Manager = managerModule.MultiCodexHomeManager;
-      globalThis.__multiCodexEnvironment = { managers: [], children: [], scans: 0, forbiddenInspectorCalls: 0 };
+      globalThis.__multiCodexEnvironment = { managers: [], children: [], versionProbes: [], scans: 0, forbiddenInspectorCalls: 0 };
       managerModule.MultiCodexHomeManager = class extends Manager {
         constructor(options) {
           // Use the real implementation with its supported environment inputs;
@@ -368,7 +369,14 @@ async function closeOwnedApp(phase) {
       };
       const agents = nativeRequire('./src/agents');
       const detectAgents = agents.detectAgents;
-      agents.detectAgents = options => detectAgents({ ...options, pathEnv: isolation.env.PATH });
+      agents.detectAgents = async options => {
+        const detected = await detectAgents({ ...options, pathEnv: isolation.env.PATH, env: isolation.env });
+        globalThis.__multiCodexEnvironment.versionProbes.push(...detected.filter(agent => agent.installed).map(agent => ({
+          path: agent.path, version: agent.version, home: isolation.env.HOME,
+          userProfile: isolation.env.USERPROFILE, scope: 'Real --version child using the explicit fixture environment'
+        })));
+        return detected;
+      };
       const { AgentWorkspace } = nativeRequire('./src/agent-workspace/index.cjs');
       const scan = AgentWorkspace.prototype.scan;
       AgentWorkspace.prototype.scan = function() {
@@ -682,6 +690,9 @@ async function closeOwnedApp(phase) {
   report.isolation.observed = await app.evaluate(() => globalThis.__multiCodexEnvironment);
   assert.equal(report.isolation.observed.managers.length, 1);
   assert.equal(report.isolation.observed.children.length, 2);
+  assert(report.isolation.observed.versionProbes.length >= 2, 'Binding must exercise real Codex version probes.');
+  assert(report.isolation.observed.versionProbes.every(row => row.path === codexBin && row.version &&
+    row.home === userHome && row.userProfile === userHome), 'Version probes must use the fixture Home.');
   assert.equal(report.isolation.observed.forbiddenInspectorCalls, 0);
   assert(report.isolation.observed.managers.every(row => row.userHome === userHome && row.registry === registryPath && row.managedRoot === homeRoot));
   report.appServer.protocol = protocol;
@@ -744,6 +755,8 @@ async function closeOwnedApp(phase) {
   }));
   assert.deepEqual(restartObserved.protocol, []);
   assert.deepEqual(restartObserved.environment.children, []);
+  assert(restartObserved.environment.versionProbes.every(row => row.path === codexBin &&
+    row.home === userHome && row.userProfile === userHome));
   assert.equal(restartObserved.environment.forbiddenInspectorCalls, 0);
   assert.equal(restartObserved.environment.managers.length, 1);
   assert.equal(restartObserved.environment.managers[0].userHome, userHome);
