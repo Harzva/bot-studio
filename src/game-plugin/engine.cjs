@@ -151,7 +151,7 @@ function rawActions(s) {
   for(const cards of g.values())actions.push({type:'discard',card:cards[0],label:'打 '+tileLabel(cards[0])});
   return actions;
 }
-const legalActions = s => rawActions(s).map((action,i)=>({...action,id:'a'+i}));
+const legalActions = s => rawActions(s).map((action,i)=>action.id?action:{...action,id:'a'+i});
 function settle(s,winner,from=null) {
   let winnerBotIds,scores;
   if(s.game==='doudizhu') {

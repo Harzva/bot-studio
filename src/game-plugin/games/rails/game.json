@@ -1,0 +1,37 @@
+{
+  "schema": "openbot.game/1",
+  "gameId": "rails",
+  "name": "铁道计划",
+  "nameEn": "Rails",
+  "icon": "assets/game/icons/rails.svg",
+  "rulesVersion": "rails/1",
+  "rulesDoc": "src/game-rails/RULES.md",
+  "seats": {
+    "min": 2,
+    "max": 4
+  },
+  "teams": "free-for-all",
+  "observation": {
+    "mode": "private",
+    "playerPerspective": true,
+    "public": [
+      "market",
+      "routes",
+      "trains",
+      "scores"
+    ]
+  },
+  "registration": {
+    "autoSeats": null
+  },
+  "engine": "engine.cjs",
+  "entry": {
+    "view": "rails-table"
+  },
+  "benchmark": {
+    "scoreKind": "points",
+    "zeroSum": false
+  },
+  "summary": "18 城 33 线；20 节火车；完成任务票、连通城市并争夺最长铁路奖励。",
+  "summaryEn": "Connect cities using trains and tickets."
+}

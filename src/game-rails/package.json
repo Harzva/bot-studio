@@ -1,0 +1,9 @@
+{
+  "name": "@openbot/dsh-game-rails",
+  "version": "0.1.0",
+  "description": "DSH action plugin for the deterministic Rails (铁道计划) rules kernel",
+  "license": "MIT",
+  "type": "module",
+  "exports": "./plugin.mjs",
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

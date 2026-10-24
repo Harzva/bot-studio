@@ -65,9 +65,9 @@ test('the kernel publishes exactly the pinned rule numbers', () => {
 
 test('registry exposes every registered game with its own seat rule', () => {
   const games = registry.list();
-  assert.deepEqual(games.map(game => game.id), ['doudizhu', 'mahjong', 'sealed-bid']);
-  assert.deepEqual(games.map(game => [game.minSeats, game.maxSeats]), [[3, 3], [4, 4], [2, 6]]);
-  assert.deepEqual(games.map(game => game.autoSeats), [3, 4, null]);
+  assert.deepEqual(games.map(game => game.id), ['doudizhu','mahjong','sealed-bid','rails','tycoon','caravan','lantern-watch']);
+  assert.deepEqual(games.map(game => [game.minSeats, game.maxSeats]), [[3, 3], [4, 4], [2, 6], [2, 4], [2, 4], [3, 5], [3, 6]]);
+  assert.deepEqual(games.map(game => game.autoSeats), [3, 4, null, null, null, null, null]);
   assert.equal(registry.bySeats(3).id, 'doudizhu');
   assert.equal(registry.bySeats(4).id, 'mahjong');
   assert.equal(registry.bySeats(5), null, 'seat count alone never decides a game');
@@ -82,7 +82,7 @@ test('registry exposes every registered game with its own seat rule', () => {
 test('a malformed game descriptor fails closed instead of disappearing', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ob-game-registry-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  for (const gameId of ['doudizhu', 'mahjong', 'sealed-bid']) fs.cpSync(path.join(GAMES_DIR, gameId), path.join(dir, gameId), { recursive: true });
+  for (const gameId of ['doudizhu','mahjong','sealed-bid','rails','tycoon','caravan','lantern-watch']) fs.cpSync(path.join(GAMES_DIR, gameId), path.join(dir, gameId), { recursive: true });
   assert.equal(createRegistry({ dir }).get('sealed-bid').id, 'sealed-bid');
   const file = path.join(dir, 'sealed-bid', 'game.json');
   const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -257,7 +257,7 @@ test('the host seats a sealed-bid table from the registry, not from the seat cou
   assert.equal(two.halls.at(-1).game, 'sealed-bid');
   assert.deepEqual(two.halls.at(-1).botIds, ['a', 'b']);
   assert.equal(two.halls.at(-1).rulesVersion, 'sealed-bid/1');
-  assert.equal(two.games.length, 3);
+  assert.deepEqual(two.games.map(game => game.id), ['doudizhu', 'mahjong', 'sealed-bid', 'rails', 'tycoon', 'caravan', 'lantern-watch']);
   assert.equal(two.games.find(game => game.id === 'sealed-bid').maxSeats, 6);
   // Backwards compatibility: an omitted gameId still resolves through the
   // per-game default declared in the descriptor.
@@ -311,11 +311,11 @@ test('a five-seat auction runs through the host, keeps halls isolated and suppor
   assert.deepEqual(full.result, done.result);
 
   // Local benchmark attributes the round to its actual rule version.
-  const standings = f.service.benchmark({ source: 'local', game: 'sealed-bid', dimension: 'users' });
+  const standings = f.service.benchmark({ source: 'local', game: 'sealed-bid', dimension: 'users', communication: 'table-talk' });
   assert.equal(standings.matches, 1);
   assert.equal(standings.participations, 5);
   assert.equal(standings.rows[0].played >= 1, true);
-  assert.equal(f.service.benchmark({ source: 'local', game: 'all', dimension: 'users' }).matches, 1);
+  assert.equal(f.service.benchmark({ source: 'local', game: 'all', dimension: 'users', communication: 'table-talk' }).matches, 1);
 });
 
 test('model decisions for the auction still pass host validation and pause on bad input', async t => {

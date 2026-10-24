@@ -5,18 +5,30 @@ const {resolveDshNodeExecutable}=require('./dsh-module');
 const engine=require('./game-plugin/engine.cjs');
 
 function createGameRunner({home,callModel}) {
-  // Extract only this reviewed entry from ASAR; never accept a renderer path.
-  const bytes=fs.readFileSync(path.join(__dirname,'game-plugin/plugin.mjs'));
-  const sha=crypto.createHash('sha256').update(bytes).digest('hex');
-  const dir=path.join(home,'plugin-'+sha), modulePath=path.join(dir,'plugin.mjs');
-  fs.mkdirSync(dir,{recursive:true,mode:0o700});
-  if(fs.existsSync(modulePath)) {
-    const stat=fs.lstatSync(modulePath);
-    if(stat.isSymbolicLink()||!stat.isFile()||!fs.readFileSync(modulePath).equals(bytes))throw new Error('游戏插件快照不一致');
-  }else fs.writeFileSync(modulePath,bytes,{mode:0o400,flag:'wx'});
-  const catalog=[{id:'openbot.game-space',version:'0.1.0',modulePath,capabilities:[{id:'game.turn',title:'Game turn',tools:['game_play']}]}];
+  const snapshots=new Map();
+  const identities=Object.freeze({
+    rails: {id:'openbot.game-rails',name:'@openbot/dsh-game-rails',file:'game-rails/plugin.mjs'},
+    tycoon: {id:'openbot.game-tycoon',name:'@openbot/dsh-game-tycoon',file:'game-tycoon/plugin.mjs'}
+  });
+  function snapshot(gameId) {
+    const plugin=Object.hasOwn(identities,gameId)?identities[gameId]:{id:'openbot.game-space',name:'@openbot/dsh-game-space',file:'game-plugin/plugin.mjs'};
+    if(snapshots.has(plugin.id))return snapshots.get(plugin.id);
+    // Only host-declared source files are extracted; the renderer cannot name paths.
+    const bytes=fs.readFileSync(path.join(__dirname,plugin.file));
+    const sha=crypto.createHash('sha256').update(bytes).digest('hex');
+    const dir=path.join(home,'plugin-'+sha),modulePath=path.join(dir,'plugin.mjs');
+    fs.mkdirSync(dir,{recursive:true,mode:0o700});
+    if(fs.existsSync(modulePath)) {
+      const stat=fs.lstatSync(modulePath);
+      if(stat.isSymbolicLink()||!stat.isFile()||!fs.readFileSync(modulePath).equals(bytes))throw new Error('游戏插件快照不一致');
+    }else fs.writeFileSync(modulePath,bytes,{mode:0o400,flag:'wx'});
+    const value={plugin,catalog:[{id:plugin.id,version:'0.1.0',modulePath,capabilities:[{id:'game.turn',title:'Game turn',tools:['game_play']}]}]};
+    snapshots.set(plugin.id,value);return value;
+  }
   return async ({hall,match,chat=[],signal,guard}) => {
     guard();
+    if(hall.game&&hall.game!==match.game)throw new Error('Game identity changed');
+    const {plugin,catalog}=snapshot(match.game);
     const botId=match.botIds[match.current],actions=engine.legalActions(match),turnRef=crypto.randomUUID();
     const runtime=await import('@openbot/bot-agent-runtime');
     const rootDir=path.join(home,'runtimes',hall.id);
@@ -44,7 +56,7 @@ function createGameRunner({home,callModel}) {
     guard();
     if(result.dsh?.pluginCalls!==1||result.calls.length!==1||!result.calls[0].ok||!receipt||receipt.turnRef!==turnRef||receipt.botId!==botId)
       throw Object.assign(new Error('DSH 未返回唯一有效游戏动作，牌局已暂停'),{code:'GAME_DECISION_INVALID'});
-    return {actionId:receipt.actionId,...(receipt.speech?{speech:receipt.speech}:{}),evidence:{engine:'dsh',plugin:'@openbot/dsh-game-space@0.1.0',pluginCalls:result.dsh.pluginCalls,controller:hall.controller,...(modelId?{modelId}:{})}};
+    return {actionId:receipt.actionId,...(receipt.speech?{speech:receipt.speech}:{}),evidence:{engine:'dsh',plugin:plugin.name+'@0.1.0',pluginCalls:result.dsh.pluginCalls,controller:hall.controller,...(modelId?{modelId}:{})}};
   };
 }
 module.exports={createGameRunner};

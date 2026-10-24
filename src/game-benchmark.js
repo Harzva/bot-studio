@@ -45,7 +45,7 @@ function localRecords(halls){
   const records=[];
   for(const hall of halls)for(const round of hall.rounds){
     if(!round.result)continue;
-    const winners=new Set(round.result.winnerBotIds||[]),draw=winners.size===0;
+    const winners=new Set(round.result.winnerBotIds||[]),draw=winners.size===0,drawn=new Set(round.result.drawBotIds||[]);
     const participants=hall.botIds.map(botId=>{
       // Rank actual game runtime, not the Bot's unrelated chat harness setting.
       const events=round.events.filter(e=>e.botId===botId);
@@ -55,7 +55,7 @@ function localRecords(halls){
       return {botId,user:{id:'local-user',name:'本机用户',avatar:'peek',color:'#7b718d',logo:''},
         harness:proven?{id:'dsh',name:'DSH',logo:logo('dsh')}:null,
         model:modelId?{id:modelId,name:modelId,logo:modelLogo(modelId)}:null,
-        outcome:draw?'draw':winners.has(botId)?'win':'loss',score:round.result.scores?.[botId]||0};
+        outcome:draw?(drawn.size&&!drawn.has(botId)?'loss':'draw'):winners.has(botId)?'win':'loss',score:round.result.scores?.[botId]||0};
     });
     records.push({id:round.id,game:hall.game,rulesVersion:LOCAL_GAMES[hall.game]?.rulesVersion||'unknown',source:'local',communication:hall.communication||'silent',participants});
   }

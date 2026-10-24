@@ -1,0 +1,45 @@
+{
+  "schema": "openbot.game/1",
+  "gameId": "lantern-watch",
+  "name": "灯塔守夜",
+  "nameEn": "Lantern Watch",
+  "icon": "assets/game/icons/lantern-watch.svg",
+  "rulesVersion": "lantern-watch/1",
+  "rulesDoc": "docs/game-lantern-watch.md",
+  "seats": {
+    "min": 3,
+    "max": 6
+  },
+  "teams": "free-for-all",
+  "observation": {
+    "mode": "private",
+    "playerPerspective": true,
+    "hidden": [
+      "deployments",
+      "lampCounts",
+      "stormTower"
+    ],
+    "public": [
+      "candidates",
+      "neededPerTower",
+      "scores",
+      "watchman"
+    ]
+  },
+  "registration": {
+    "autoSeats": null
+  },
+  "engine": "engine.cjs",
+  "entry": {
+    "view": "lantern-watch-table",
+    "ui": "renderer/openbot-game-space.js#renderLanternWatchTable"
+  },
+  "assets": "assets/game/towers",
+  "benchmark": {
+    "scoreKind": "points",
+    "zeroSum": false,
+    "scoring": "守住得 1 分，失守只有守夜人得 1 分"
+  },
+  "summary": "每轮公开 3 座候选塔；每人 2 盏灯布防；守夜人暗选风暴落点，守住则全员得 1 分。",
+  "summaryEn": "Three candidate towers are public each round; everyone places two lamps; the watchman secretly picks the storm tower, and holding it scores a point for all."
+}
