@@ -320,7 +320,9 @@ async function initializeDesktopPlugins() {
       nativeTerminal:nativeSuperterminalHost(),resolveTerminalScope:superterminalScope,
       resolveBot:id=>{assertExecutionOpen();const bot=botById(id);return !!bot&&!['node','remote'].includes(bot.executionLocation);},
       execPath:require('./src/dsh-module').resolveDshNodeExecutable()||process.execPath,
-      fetch:(url,options)=>net.fetch(url,options),assertOpen:assertExecutionOpen,
+      // Node fetch exposes manual 3xx responses for per-hop publisher checks;
+      // Electron net.fetch rejects these redirects before they can be admitted.
+      assertOpen:assertExecutionOpen,
       onChanged:()=>{sendWorkbench('desktop-plugin:changed',{});superterminalChanged();},
       approve:async (proposal,context)=>{
         const verbs={install:'安装',update:'更新',rollback:'回退',enable:'启用',disable:'停用',uninstall:'卸载'};
