@@ -77,11 +77,14 @@ function svgImage(canvas: HTMLCanvasElement, agent: OfficeAgent, state: string):
   }
   const reducedMotion = canvas.dataset.reducedMotion === 'true';
   const avatar = agent.openbot?.avatar || agent.id;
-  const key = [avatar, state, reducedMotion ? 'off' : 'auto'].join('\u001f');
+  const agentAvatars = (window as unknown as { OpenBotAgentAvatars?: { ids: readonly string[] } }).OpenBotAgentAvatars;
+  const dark = window.matchMedia?.('(prefers-color-scheme: dark)').matches === true;
+  const raster = agentAvatars?.ids.includes(avatar) ? `assets/agent-hud/${avatar.slice(6)}-${dark ? 'dark' : 'light'}.png` : null;
+  const key = [avatar, state, reducedMotion ? 'off' : 'auto', dark ? 'dark' : 'light'].join('\u001f');
   const cached = cache.get(key);
   if (cached) return cached;
-  const svg = svgFor(agent, state, reducedMotion);
-  if (!svg) return null;
+  const svg = raster ? null : svgFor(agent, state, reducedMotion);
+  if (!raster && !svg) return null;
   const image = document.createElement('img') as AvatarImage;
   image.decoding = 'async';
   image.setAttribute('alt', '');
@@ -93,7 +96,7 @@ function svgImage(canvas: HTMLCanvasElement, agent: OfficeAgent, state: string):
     image.__obFailed = true;
     canvas.dispatchEvent(new Event('habblaud-avatar-ready'));
   };
-  image.setAttribute('src', `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+  image.setAttribute('src', raster || `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg!)}`);
   cache.set(key, image);
   return image;
 }
