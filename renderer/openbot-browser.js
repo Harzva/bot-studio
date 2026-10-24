@@ -460,9 +460,14 @@
       var element = root.document.querySelector(selector);
       return !!(element && !element.classList.contains('hidden') && !element.hasAttribute('hidden') && element.getAttribute('aria-hidden') !== 'true');
     }
+    function recordingPreviewOpen() {
+      var dialog = root.document.getElementById('app-recording-preview-dialog');
+      return !!(dialog && dialog.open === true);
+    }
     function embedBlocked() {
       var space = root.document.getElementById('space-view');
       if (space && (space.classList.contains('hidden') || space.hasAttribute('hidden'))) return true;
+      if (recordingPreviewOpen()) return true;
       return ['#modal-mask', '#set-mask', '#ctx-mask', '#agent-mask', '#task-mask', '#node-mask', '#org-drawer'].some(visibleElement);
     }
     function canEmbed() { return !root.document.hidden && !embedBlocked(); }
@@ -870,12 +875,20 @@
       onScroll = function () { if (isHuman() && embedWanted) scheduleEmbed(); };
       root.addEventListener('scroll', onScroll, true);
       if (typeof root.MutationObserver === 'function') {
-        overlayObserver = new root.MutationObserver(function () { if (!destroyed && isHuman() && embedWanted) syncEmbed(); });
-        var embedWatch = [root.document.body, root.document.getElementById('space-view'), '#modal-mask', '#set-mask', '#ctx-mask', '#agent-mask', '#task-mask', '#node-mask', '#org-drawer']
+        var recordingPreviewDialog = root.document.getElementById('app-recording-preview-dialog');
+        overlayObserver = new root.MutationObserver(function (records) {
+          if (destroyed || !isHuman()) return;
+          var previewChanged = !!(recordingPreviewDialog && records && records.some(function (record) {
+            return record.target === recordingPreviewDialog && record.attributeName === 'open';
+          }));
+          if (previewChanged && !recordingPreviewDialog.open && !state.recordingActive && !state.remote && hasSession()) embedWanted = true;
+          if (embedWanted || previewChanged) syncEmbed();
+        });
+        var embedWatch = [root.document.body, root.document.getElementById('space-view'), recordingPreviewDialog, '#modal-mask', '#set-mask', '#ctx-mask', '#agent-mask', '#task-mask', '#node-mask', '#org-drawer']
           .map(function (target) { return typeof target === 'string' ? root.document.querySelector(target) : target; })
           .filter(Boolean);
         embedWatch.forEach(function (target) {
-          overlayObserver.observe(target, { attributes:true, attributeFilter:['class', 'hidden', 'aria-hidden', 'data-view'] });
+          overlayObserver.observe(target, { attributes:true, attributeFilter:['class', 'hidden', 'aria-hidden', 'data-view', 'open'] });
         });
       }
       onVisibility = function () {

@@ -4,6 +4,9 @@
 // OpenBot, a native browser window, the capture helper, or a real recording.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const Browser = require('../renderer/openbot-browser.js');
 const AppRecording = require('../renderer/openbot-app-recording.js');
 
@@ -23,6 +26,83 @@ function metadata(recordingId, audio, source = 'application') {
     recordingId, at: 1_729_740_000_000, width: 1280, height: 720,
     source, durationSeconds: 14, bytes: 4096, audio,
     audioMode: audio.microphone ? 'system-and-microphone' : 'system'
+  };
+}
+
+async function settleRenderer() {
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+}
+
+function browserMountFixture() {
+  const observers = [];
+  function element() {
+    const attributes = Object.create(null);
+    const classes = new Set();
+    return {
+      hidden: false, disabled: false, value: '', textContent: '', dataset: {}, style: {}, open: false,
+      classList: {
+        contains(name) { return classes.has(name); },
+        toggle(name, value) { if (value) classes.add(name); else classes.delete(name); }
+      },
+      listeners: Object.create(null),
+      addEventListener(name, callback) { this.listeners[name] = callback; },
+      removeEventListener(name) { delete this.listeners[name]; },
+      setAttribute(name, value) { attributes[name] = String(value); },
+      getAttribute(name) { return attributes[name] || null; },
+      hasAttribute(name) { return Object.prototype.hasOwnProperty.call(attributes, name); },
+      removeAttribute(name) { delete attributes[name]; },
+      focus() {}, querySelector() { return null; }, querySelectorAll() { return []; }, contains() { return false; },
+      replaceChildren() {}, append() {}, getBoundingClientRect() { return { left:20, top:40, right:620, bottom:440 }; }
+    };
+  }
+  class FakeMutationObserver {
+    constructor(callback) { this.callback = callback; this.targets = []; observers.push(this); }
+    observe(target, options) { this.targets.push({ target, options }); }
+    disconnect() { this.targets = []; }
+    change(target, attributeName) { this.callback([{ target, attributeName }]); }
+  }
+  const selectors = [
+    '[data-browser-address]', '[data-browser-tabs]', '[data-browser-stage]', '[data-browser-preview]',
+    '[data-browser-preview-image]', '[data-browser-empty]', '[data-browser-empty-copy]', '[data-browser-preview-note]',
+    '[data-browser-embed-host]', '[data-browser-dialog]', '[data-browser-dialog-message]', '[data-browser-error]',
+    '[data-browser-subtitle]', '[data-browser-runtime-mark]', '[data-browser-runtime-label]', '[data-browser-state-label]',
+    '[data-browser-foot-note]', '[data-browser-watch]', '[data-browser-takeover]', '[data-browser-return]',
+    '[data-browser-fallback]', '[data-browser-files]', '[data-browser-files-count]', '[data-browser-file-list]',
+    '[data-browser-remote-input]', '[data-browser-remote-field]', '[data-browser-remote-send]', '[data-browser-more]',
+    '[data-browser-more-menu]', '[data-browser-record]', '[data-browser-record-audio]', '[data-browser-record-note]',
+    '[data-browser-record-setup]', '[data-browser-upload]'
+  ];
+  const refs = Object.fromEntries(selectors.map(selector => [selector, element()]));
+  const host = element();
+  host.getAttribute = name => name === 'data-bot-id' ? 'bot-1' : null;
+  host.querySelector = selector => refs[selector] || null;
+  host.querySelectorAll = () => [];
+  const previewDialog = element();
+  const body = element();
+  const document = {
+    body, hidden: false, activeElement: null, documentElement: { clientWidth:1280, clientHeight:820 },
+    querySelector() { return null; },
+    getElementById(id) { return id === 'app-recording-preview-dialog' ? previewDialog : null; },
+    createElement() { return element(); }, addEventListener() {}, removeEventListener() {}
+  };
+  const window = {
+    document, innerWidth:1280, innerHeight:820, MutationObserver:FakeMutationObserver,
+    addEventListener() {}, removeEventListener() {}
+  };
+  const context = { window, document, URL, setTimeout, clearTimeout };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../renderer/openbot-browser.js'), 'utf8'), context, { filename:'openbot-browser.js' });
+  const embedded = [];
+  let recordingActive = false;
+  const bridge = {
+    screenStatus: async () => ({ ok:true, owner:'human', running:true, recordingActive, url:'https://example.test/', previewDataUrl:'data:image/png;base64,AA==' }),
+    browserEmbed: async (_botId, payload) => { embedded.push(payload.visible); return { ok:true, embedded:payload.visible }; }
+  };
+  const controller = window.OpenBotBrowser.mount(host, { botId:'bot-1', bridge, recording:{ startBrowser:async () => { recordingActive = true; } } });
+  return {
+    controller, embedded, observers, previewDialog,
+    recordButton:refs['[data-browser-record]'],
+    setRecordingActive(value) { recordingActive = !!value; }
   };
 }
 
@@ -46,6 +126,51 @@ test('recording state prevents embedded-browser and unsafe recording eligibility
   assert.deepEqual(Browser.browserRecordingReadiness({ running: true, url: 'https://example.test/', owner: 'agent' }), { ready: false, reason: 'takeover-required' });
   assert.deepEqual(Browser.browserRecordingReadiness({ running: true, url: 'https://example.test/', owner: 'human', recordingActive: true }), { ready: false, reason: 'recording-active' });
   assert.equal(Browser.browserRecordingReadiness({ running: true, url: 'https://example.test/', owner: 'human' }).ready, true);
+});
+
+test('opening recording preview hides the native browser view and closing it restores human control', async t => {
+  const fixture = browserMountFixture();
+  t.after(() => fixture.controller.destroy());
+  const observer = fixture.observers.find(item => item.targets.some(target => target.target === fixture.previewDialog));
+  assert.ok(observer, 'the browser visibility observer watches the recording preview dialog');
+  assert.ok(observer.targets.find(target => target.target === fixture.previewDialog).options.attributeFilter.includes('open'));
+
+  await settleRenderer();
+  assert.deepEqual(fixture.embedded, [true], 'human-owned browser starts embedded');
+
+  fixture.previewDialog.open = true;
+  observer.change(fixture.previewDialog, 'open');
+  await settleRenderer();
+  assert.deepEqual(fixture.embedded, [true, false], 'the component requests hiding the embedded browser behind the HTML preview');
+
+  fixture.previewDialog.open = false;
+  observer.change(fixture.previewDialog, 'open');
+  await settleRenderer();
+  assert.deepEqual(fixture.embedded, [true, false, true], 'closing preview restores the same human-owned browser');
+});
+
+test('browser recording stopped while preview is open is re-embedded after preview closes', async t => {
+  const fixture = browserMountFixture();
+  t.after(() => fixture.controller.destroy());
+  const observer = fixture.observers.find(item => item.targets.some(target => target.target === fixture.previewDialog));
+  await settleRenderer();
+  assert.deepEqual(fixture.embedded, [true]);
+
+  fixture.recordButton.listeners.click();
+  await settleRenderer();
+  assert.equal(fixture.controller.state().recordingActive, true);
+
+  fixture.previewDialog.open = true;
+  observer.change(fixture.previewDialog, 'open');
+  fixture.setRecordingActive(false);
+  await fixture.controller.refresh();
+  assert.equal(fixture.controller.state().recordingActive, false);
+  assert.deepEqual(fixture.embedded, [true], 'a stopped browser stays hidden while the preview dialog is open');
+
+  fixture.previewDialog.open = false;
+  observer.change(fixture.previewDialog, 'open');
+  await settleRenderer();
+  assert.deepEqual(fixture.embedded, [true, true], 'closing the preview requests the human-owned browser again after recording cleared embed intent');
 });
 
 test('fake bridge starts a system-only browser clip, exposes stop/preview/save, and reports picker cancel', async t => {
