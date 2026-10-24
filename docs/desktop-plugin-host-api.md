@@ -1,10 +1,34 @@
-# Desktop plugin Host API v1 — implementation in progress
+# Desktop plugin Host API v1 — OpenBot 1.0.0
 
-The stable-kernel branch is based on the delivered OpenBot 0.14.4 UI and core.
-The new modules below are now composed into the candidate main/preload and
-capture/terminal managers. The installed 0.14.4 remains unchanged and is not an
-independently updatable desktop-plugin host. A new host build must be frozen after that wiring;
-we cannot retrofit new API code into the existing 0.14.4 ASAR identity.
+OpenBot 1.0.0 establishes desktop Host API 1.0.0. The core, original UI,
+user data, native authority and cancellation stay in the host; compatible desktop
+features are distributed through signed, independently versioned plugins.
+Capture 0.3.1 and SuperTerminal 0.2.1 are publicly released and installed locally,
+initially disabled. Open Settings → App Connections → Desktop Plugins to enable,
+check updates or roll back. Installation never starts a recording or terminal.
+
+Ordinary feature changes should target the plugin contract. Core 1.x still needs
+patches for security, data correctness, OS/ABI changes or missing host authority;
+this is a stable API commitment, not a promise that the core binary never changes.
+The existing merged desktop functions and Agent HUD avatars are retained. Separate
+IME/reply speech, ESP32 voice and media enhancements remain independent work;
+no experimental branch has replaced the personal desktop core.
+
+Release evidence is in `research/stable-kernel-20261024/` in the workspace:
+`package-checklist.json`, `package-evidence-bridge.json`, `release-check.json`,
+`installation.json`, `formal-plugin-installation.json` and `formal-startup.json`.
+Final package source: `59c5c9ccecf438682aa275f01c150bf02b079139cec4139dabdafc49a4041361`.
+ASAR: `0ab5cd5c0a86fa0906332f5f1c06b256e29db6f1934b31ea057120ca8f2d8564`. Mac arm64, ad-hoc signed; not notarized.
+
+The bounded core check includes real chat/file reading and permission cancellation,
+actual plugin update/rollback on an unchanged final ASAR, native broker status,
+normal quit/reopen and preserved data. Unaffected previous-package evidence is
+explicitly bridged by 1335 unchanged runtime files; main.js only changed the plugin
+network transport. Worker crash tests use actual subprocesses with a typed native
+broker double. This is not a claim that every App or media scenario passed.
+Known limits remain: permission-card/event-text P2 presentation issues, partial
+Panel JSON viewport, unfinished window-loss/Calculator narration evidence, and
+unimplemented PiP/multi-recording/fps-resolution selection.
 
 ## Boundary
 
@@ -63,9 +87,9 @@ New admission needs an unexpired catalog. Offline use of an already admitted
 version verifies its original signature at admission time, current accepted
 revocation policy, compatibility, receipt, manifest and complete bundle bytes.
 Expiry alone does not break an installed offline plugin. Updated revocation
-policy is enforced by the store. The candidate embeds only the publisher public key and scoped catalog endpoint.
+policy is enforced by the store. The host embeds only the publisher public key and scoped catalog endpoint.
 The private Ed25519 key stays outside the source tree in an owner-only publisher
-directory. Public publication and frozen-package acceptance remain outstanding.
+directory. Public catalog and archive byte verification are recorded in the release evidence.
 
 ## Updates and recovery
 
@@ -99,84 +123,24 @@ publish successful results. Failed physical cleanup stays failed and can be
 retried. Repeated failures request safe start for that version without deleting
 chats or plugin files. No automatic command replay or crash-restart loop exists.
 
-## Evidence and remaining closure
+## Production adapters
 
-`npm run test:desktop-plugins` exercises signed admission, real child processes,
-typed brokers, exact version update/rollback, interrupted journal recovery,
-failed health, timeout/cancel, owned process cleanup, cross-BOT handles, transport
-trust and data retention in isolated internal-disk homes. Those are foundation
-checks; fixture plugins do not replace production-plugin or packaged-App evidence.
+Capture runs in a separate Node worker. Host-minted jobs bind BOT, contribution,
+process epoch and signed release. The host checks scope and permissions before
+native operations and after awaits, and owns physical helper cleanup. Only the
+matching media job may attach a result. The published package excludes legacy
+host entrypoints and Electron classes. Native handles remain host-owned.
 
-Capture and terminal production composition, generic UI/tool/approval adapters,
-and read-only legacy settings preservation are implemented in the candidate.
-Remaining closure: publish compatible independently signed packages/catalogs;
-verify actual capture and terminal upgrade/rollback on **one new frozen host**;
-then perform the bounded core chat/file/permission/cancel/restart checklist and
-formal backup/install. Existing media limitations remain classified separately.
-The delivered 0.14.4 App and real profiles are unchanged during this work.
+The SuperTerminal worker owns history filtering/search and contribution policy.
+A typed host broker retains PTY/workspace/lease checks on each operation. The
+native backend is currently reserved for the `superterminal` identity; it is not
+a shared PTY service for arbitrary plugins. Live PTYs block switching; repeated
+Enable does not restart a healthy worker. Source checks include real owned PTY
+cleanup; packaged GUI checks use a read-only broker query, not a new shell job.
 
-The SuperTerminal worker candidate is now in `plugins/superterminal/`. Its
-command-history search/filter executes in the independent process. A typed
-native broker retains reviewed PTY/lease/workspace behavior and rechecks host
-permission guards on every operation and after awaits. Idle backend leases can
-drain during update, while live PTYs block switching. This broker currently
-reserves its native backend for the `superterminal` plugin identity; it is not a
-generic shared-PTY service for arbitrary plugins. Source checks exercised the
-actual worker bytes in an admitted fixture with a native-host double. Production composition and an actual owned PTY test now pass: install/enable,
-open/claim/write, repeated Enable without restart, and physical closure after
-the core admission gate closes. Public package and frozen-App evidence remain pending.
-
-For the one-time legacy-to-v1 migration, prepare compatible signed plugin
-artifacts before replacing the formal host. A failed download must leave the
-current host and legacy plugin usable. Preserve settings/media in the full
-profile backup; do not reinterpret a legacy receipt as a v1 publisher signature.
-
-
-## Capture source adapter (0.3.0 candidate)
-
-`desktop-plugin-capture-host.js` now supplies a host-only facade over the isolated
-worker. Each operation consumes one host-minted job bound to the BOT, manifest
-contribution, process epoch and exact signed release digest. The host checks the
-live permission guard before and after native work. Worker acknowledgements are
-insufficient: screenshot pixels and native recording sessions must have been
-produced by that job and remain host objects. Application-list filtering may
-remove entries but cannot invent or change the host-enumerated window records.
-Recording guards outlive the short start IPC call, while disable/update fences
-still invalidate the package generation. No capture command is replayed.
-
-Reviewed existing platform identity/capture/recording wrappers and the approved
-plan/anti-replay state machine are now host source under `src/desktop-native/`.
-`provenance.json` records the original hashes. The native Swift/JXA helpers remain
-optional signed package files, and exact helper paths are injected by the host.
-Timing validation stays host-owned; narration/encoder policy stays in the optional
-package and executes through `desktop-plugin-helper.js` in an owned process group.
-The helper receives only the particular host-created media request. Main worker
-IPC never receives private media paths. Returned paths and structure are checked
-before the existing AppDemo hash/copy publication boundary. Node/helper process
-isolation still does not defend against arbitrary same-user filesystem attacks.
-
-The actual npm candidate excludes `host.cjs`, Electron classes and legacy demo
-entry/approval files. A sealed admission with an ephemeral test signing key ran
-the **actual packaged narration helper** to inventory the local voice/FFmpeg
-installation, then confirmed physical exit. This is not a narrated film, actual
-App recording, production signature or public release check. Source checks use
-native-host doubles for capture/recording, actual worker processes for IPC, and
-actual owned helper/descendant processes for cleanup. The first missing-OS fixture
-failure, npm basename over-inclusion and fixed-tool-path failure remain in research
-receipts; no failed result was rewritten as success.
-
-Production composition must provide the real OS identity to store/service and
-inject BOT identity from `AppRecording.active.botId` at its trusted backend adapter
-(the native legacy owned-window request schema is deliberately unchanged).
-AppObservation and AppDemo now forward their host context to the future adapter.
-The candidate main.js now initializes the v1 composition and does not load the
-old capture manager. It starts enabled workers without replaying commands; optional
-store failures retain files and expose an error while ordinary chat can start.
-The formal installed App has not yet been replaced. Never instantiate legacy and
-v1 capture runtimes together. Only after signed
-packages are staged, compose main/preload/UI, freeze one new host and complete the
-bounded K4 checks. No formal App or real profile was changed by this source work.
-
+Main initializes only the v1 plugin host and reads legacy metadata without loading
+legacy JavaScript. Optional store failure keeps original files and reports an
+error while ordinary chat starts. Plugin failure never authorizes command replay.
 
 ## Production lifecycle and migration
 
