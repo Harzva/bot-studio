@@ -704,6 +704,7 @@ function buildMenu() {
     },
     {
       label: uiText("窗口", "Window"),
+      ...(process.platform === 'darwin' ? { role: 'window' } : {}),
       submenu: [
         { role: 'minimize', label: uiText("最小化", "Minimize") },
         { role: 'zoom', label: uiText("缩放", "Zoom") },
