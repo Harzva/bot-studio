@@ -1,4 +1,81 @@
-# 云端桌面部署
+# 云端共享桌面部署
+
+默认部署直接使用一台 Debian 12+ 或 Ubuntu 22.04+ Linux 主机：一个 `openbot-node.service`、一个 `openbot-desktops.service` 管理进程，每 Bot 按需启动独立 Xvfb 显示和浏览器会话。软件和工作文件共用宿主机，不创建 VM、容器或每 Bot systemd 服务。旧容器入口保留为显式选择的 [Legacy Docker 模板](#legacy-docker)。
+
+## 默认原生安装
+
+OpenBot 的云端新建向导通过已核验 SSH 连接检查主机、展示部署计划、传入逐文件 SHA-256 清单，然后执行本目录的 `install.py`。安装器仅支持新主机；已有 OpenBot 目录、服务、同名用户或 UID/GID 10001、占用端口时拒绝覆盖。该脚本接收向导内部请求，不是从网页复制后直接执行的通用安装脚本。已有生产节点需单独审核升级流程。
+
+主机须预先从可信软件源安装 Node.js 22.19.0+、npm、Python 3、systemd 和 apt；不下载或执行远程 shell 安装脚本。向导要求 `/proc/meminfo` 中的 `MemAvailable` 至少 512 MiB、可用磁盘至少 10 GiB；不再要求固定 5 GiB 总内存。这只是安装前的基础余量，不代表任意网页或多个 Chrome 同时运行的容量保证，实际并发应另行测量。安装准备在宿主机执行 apt，增加 Xvfb、xfwm4 窗口管理器、X11 工具、按需使用的 Thunar 文件管理器、Mousepad 文本编辑器和字体。每 Bot 图形会话默认仅启动 Xvfb 和窗口管理器，不常驻桌面背景、面板、应用启动器或文件管理器；浏览器及文件应用在使用时启动。Debian 使用系统 `chromium` 和 `chromium-sandbox`；Ubuntu 使用发布源码锁定的 `playwright-core@1.62.1` 本地 CLI 下载 Chromium，避免 Ubuntu 的 snap 包入口。
+
+`npm ci --omit=dev --ignore-scripts --engine-strict` 和浏览器下载均以专用非 root `openbot` 用户运行。Ubuntu 的浏览器下载完成后，源码和浏览器目录交还 root 所有，再由已锁定版本的 CLI 安装浏览器系统依赖。服务本身始终以 `openbot` 运行。启动服务前必须通过一次真实的非 root、启用沙箱的 Chromium 启动探测；主机内核或 AppArmor 策略不支持时安装停止，保留私有日志，不自动改全局 userns/sysctl 或禁用浏览器沙箱。
+
+安装中保留 `verify → image → configure → service` 进度契约；`image` 现在代表宿主依赖与浏览器准备。apt、npm、浏览器安装均纳入可取消的进程组和日志。所有依赖先执行 APT 模拟计划，出现已有包升级或移除即拒绝。Ubuntu 通过固定版本 Playwright 的 dry-run 记录实际依赖参数，严格识别后交给同一个模拟/安装函数，不执行任意输出字符串。真实安装保留 `--no-upgrade`、`--no-remove` 和 `NEEDRESTART_MODE=l`；模拟与安装之间不是原子事务，其他同时执行的 APT 工作仍可能改变系统状态，不能据此保证零升级或所有依赖维护脚本都不影响服务。源码、依赖和浏览器树显式修正公共读取/执行权限，避免 SSH 的 `umask 077` 阻止非 root 服务读取；凭据配置继续保持 0600。取消或断线后保留已写内容和失败日志，后续向导拒绝覆盖半成品，需管理员核查。
+
+## 路径与共享范围
+
+| 路径 | 用途 |
+| --- | --- |
+| `/opt/openbot/releases/<release>`、`/opt/openbot/current` | 已校验源码、锁定依赖和当前版本链接 |
+| `/opt/openbot/browsers` | Ubuntu 的发布版本 Chromium；Debian 使用系统浏览器 |
+| `/var/lib/openbot` | Node 身份、密钥配置、Bot 列表和浏览器资料 |
+| `/var/lib/openbot-desktops/<botId>` | 每 Bot 图形会话的 home 和用户配置 |
+| `/var/lib/openbot-workspace` | 所有 Bot 共用的宿主工作文件 |
+| `/run/openbot-desktops/<sha256(botId)前32位>.sock` | 每 Bot 独立控制 socket |
+| `/etc/openbot/desktop.json`、`node.env` | 受信任路由和服务环境 |
+| `/var/lib/openbot-deploy/<jobId>.*` | root 私有状态、命令日志、运行版本和软件包清单 |
+
+每 Bot 的显示、会话身份、浏览器资料和控制租约独立，工作文件共用；这不是恶意代码或用户之间的 OS 安全隔离。两个服务使用同一个非 root 用户，图形应用能够访问该用户可读的宿主文件。不要据此承诺 Node 密钥与图形应用之间的容器级隔离。不会开放 VNC、CDP 或公网桌面端口；Node 仅监听 `127.0.0.1:4718`，App 继续通过 SSH 隧道及现有 Token/授权连接。
+
+## 服务与配置
+
+安装器将 [openbot-node-native.service](../node/openbot-node-native.service) 安装为 `openbot-node.service`，并安装 [openbot-desktops.service](openbot-desktops.service)。默认配置示例：
+
+```json
+{
+  "version": 1,
+  "acceptanceVersion": "linux-desktop-v1",
+  "runtimes": {
+    "writer_a": { "socketPath": "/run/openbot-desktops/15849009e3c9b885077f9b740c9c5a1e.sock" },
+    "writer_b": { "socketPath": "/run/openbot-desktops/a480724a096329c883add96be4107b69.sock" }
+  }
+}
+```
+
+向导以 Bot ID 的 UTF-8 SHA-256 十六进制摘要前 32 位生成 socket 文件名，使最长 Bot ID 也保持短路径；Bot 身份仍由配置键和运行时握手核验。`OPENBOT_DESKTOP_HOME=/var/lib/openbot-desktops` 时，每 Bot home 直接位于该根目录下的 `<botId>`，不额外插入一层 `home`。
+
+该文件为专用用户所有、0600 普通文件，`/etc/openbot` 为 root 所有且仅允许专用组读取/进入。Bot ID 必须与 Node 的已配置 Bot 一致。`acceptanceVersion` 启用现有协议门槛；它本身不是主机验收证明。仍须实时健康及身份检查、逐 Bot `desktopEnabled:true` 权限，以及输入版本、控制租约和审批核验。更新 Bot 路由后须由管理员审核配置并重启桌面管理服务，不能假定新 Bot 自动生成图形环境。
+
+默认服务环境包含以下路径，可用独立目录进行手动候选验收：
+
+```sh
+OPENBOT_NODE_EXECUTABLE=/usr/local/bin/node
+OPENBOT_DATA_DIR=/var/lib/openbot
+OPENBOT_BROWSER_EXECUTABLE=/usr/bin/chromium
+OPENBOT_DESKTOP_CONFIG=/etc/openbot/desktop.json
+OPENBOT_DESKTOP_HOME=/var/lib/openbot-desktops
+OPENBOT_DESKTOP_WORKSPACE=/var/lib/openbot-workspace
+OPENBOT_DESKTOP_CHROMIUM=/usr/bin/chromium
+```
+
+临时目录默认 `/tmp`，管理进程在其中建立 0700 的独立会话目录。若指定 `OPENBOT_DESKTOP_TMP`，使用短绝对路径（例如 `/run/openbot-desktops/tmp`），由专用用户所有且为 0700。过长路径会超过 Chromium 的 Unix singleton socket 限制，运行时会以 `DESKTOP_TEMP_PATH_TOO_LONG` 明确拒绝。浏览器冷启动单独允许最长 30 秒的控制通道等待，普通截图和输入仍沿用原有超时；超时结果未知时不自动重试动作。
+
+Node 通过 [run-native.sh](../node/run-native.sh) 以独占 home 锁启动 `node/index.js serve --home ... --host 127.0.0.1 --port 4718 --with-browser --browser ... --with-desktop --desktop-config ...`。默认 `--no-channels` 保留向导已有行为；运行消息通道的节点需按自身维护流程调整。两个原生服务均不设置 `PrivateTmp`、私有根或网络命名空间，以保留共享 X11 socket、宿主软件和文件。关闭图形桌面停止该 Bot 的进程，但保留 home 和共享工作文件；停止整个服务会清理其控制组内进程。
+
+## 核查与验收
+
+```sh
+sudo systemctl status openbot-desktops.service openbot-node.service
+sudo journalctl -u openbot-desktops.service -u openbot-node.service --since today
+```
+
+root 私有的 `<jobId>.runtime.json` 记录 Node、Playwright、实际浏览器版本和沙箱启动探测结果；`<jobId>.packages.tsv` 记录系统软件包版本。Debian 系统包随仓库更新，不能仅凭发行号宣称浏览器字节固定。完成后核对发布 SHA 清单、配置和实际进程，不以服务 active 或 ping 成功代替图形验收。
+
+在独立候选 Node home 和至少两个验收 Bot 上验证：各自真实图形会话与浏览器资料；共享文件双向可见；接管/交还、权限撤销和租约失效；取消、关闭、重新打开及服务重启清理。禁止用生产 home 进行隔离验收。现有协议见 [PROTOCOL.md](../../desktop-runtime/PROTOCOL.md)，以下 Docker 章节只适用于主动选择容器的旧部署。
+
+---
+
+## Legacy Docker
 
 本目录提供 OpenBot 0.10.12 候选中每 Bot 一个 Linux 桌面 sidecar 的 Docker 构建和启动入口。Node 保留模型、审批、动作账本和控制租约；sidecar 只运行该 Bot 的图形应用。用户操作见 [cloud-desktop.md](../../docs/cloud-desktop.md)，内部协议见 [PROTOCOL.md](../../desktop-runtime/PROTOCOL.md)。
 

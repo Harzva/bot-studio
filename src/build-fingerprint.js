@@ -4,8 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const root = path.resolve(__dirname, '..');
-const DESKTOP_PATHS = Object.freeze(['main.js', 'preload.js', 'package.json', 'package-lock.json', 'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'src', 'renderer', 'node', 'cloud-resources']);
-const NODE_PATHS = Object.freeze(['package.json', 'package-lock.json', 'src', 'node']);
+const DESKTOP_PATHS = Object.freeze(['main.js', 'preload.js', 'package.json', 'package-lock.json', 'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'src', 'renderer', 'node', 'desktop-runtime', 'cloud-resources']);
+const NODE_PATHS = Object.freeze(['package.json', 'package-lock.json', 'src', 'node', 'desktop-runtime']);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
 // Desktop's input order and aggregate are the existing build-manifest format.

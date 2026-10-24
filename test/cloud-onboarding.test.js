@@ -87,8 +87,21 @@ test('packaged installer resources are byte-identical to canonical source and ex
  for(const area of ['node','desktop'])for(const name of fs.readdirSync(path.join(root,'deploy',area))){if(name==='__pycache__')continue;assert(fs.readFileSync(path.join(root,'deploy',area,name)).equals(fs.readFileSync(path.join(root,'cloud-resources',area,name))),area+'/'+name);}
  assert(!fs.existsSync(path.join(root,'cloud-resources/desktop/__pycache__')));
 });
-test('node source payload carries the original lock and pinned Docker assets, never desktop data',async()=>{
- const f=fixture();let payload;try{f.manager.run=runProcess;payload=await f.manager.payload();assert(payload.bytes.length>0);const names=Object.keys(payload.files);for(const name of ['package-lock.json','src/tools.js','node/index.js','deploy/node/seccomp_profile.json'])assert(names.includes(name));assert(!names.some(n=>/^(config|bots|secrets)\.json$|node_modules|userData/.test(n)));assert(!payload.bytes.includes(Buffer.from(secret)));const lock=JSON.parse(fs.readFileSync(path.join(payload.temp,'source/package-lock.json')));assert.equal(lock.version,require('../package.json').version);
+test('node source payload carries the original lock and native shared desktop assets, never desktop data',async()=>{
+ const f=fixture();let payload;try{f.manager.run=runProcess;payload=await f.manager.payload();assert(payload.bytes.length>0);const names=Object.keys(payload.files);for(const name of ['package-lock.json','src/tools.js','node/index.js','deploy/node/run-native.sh','deploy/node/openbot-node-native.service','deploy/desktop/openbot-desktops.service','desktop-runtime/shared-host.js','desktop-runtime/config.js'])assert(names.includes(name));assert(!names.some(n=>/^(config|bots|secrets)\.json$|node_modules|userData/.test(n)));assert(!payload.bytes.includes(Buffer.from(secret)));const lock=JSON.parse(fs.readFileSync(path.join(payload.temp,'source/package-lock.json')));assert.equal(lock.version,require('../package.json').version);
  const listed=await runProcess('/usr/bin/tar',['-tzf',path.join(payload.temp,'source.tgz')]);assert.equal(listed.code,0);const archived=listed.stdout.trim().split('\n').filter(n=>!n.endsWith('/')).map(n=>n.replace(/^\.\//,''));assert.deepEqual(archived.sort(),names.sort());assert(!archived.some(n=>n.split('/').some(p=>p.startsWith('._'))),'AppleDouble metadata must never enter the install manifest');
  }finally{if(payload)fs.rmSync(payload.temp,{recursive:true,force:true});await f.cleanup();}
+});
+
+// The selection and connection limits share the existing 50-profile capacity.
+test('shared host plan accepts many Bots without per-Bot machines and rejects over-limit selections',async()=>{
+ const rows=Array.from({length:50},(_,i)=>({...material.bots.bots[0],id:'bot_'+i}));
+ const f=fixture({getMaterial:ids=>({bots:{version:3,bots:rows.filter(b=>ids.includes(b.id))},config:material.config})});
+ try{const i=await f.manager.inspect({target:'owned-server'});const ids=rows.map(b=>b.id);const plan=f.manager.prepare({inspectionId:i.id,botIds:ids,copyModels:true});assert.equal(plan.bots.length,50);assert(plan.changes.some(v=>v.includes('共享')));assert(!plan.changes.some(v=>/镜像|容器/.test(v)));assert.throws(()=>f.manager.prepare({inspectionId:i.id,botIds:[...ids,'extra'],copyModels:true}),e=>e.code==='BOT_SELECTION_REQUIRED');}
+ finally{await f.cleanup();}
+});
+
+test('both source fingerprints include the shared desktop runtime and config dependency',()=>{
+ const {fingerprint}=require('../src/build-fingerprint');
+ for(const scope of ['desktop','node']){const value=fingerprint(root,scope);assert(value.files['desktop-runtime/shared-host.js']);assert(value.files['desktop-runtime/config.js']);assert(value.files['desktop-runtime/linux-desktop.js']);}
 });

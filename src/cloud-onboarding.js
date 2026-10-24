@@ -83,19 +83,19 @@ class CloudOnboarding {
     this.assertOpen();const inspected=this.inspections.get(request.inspectionId);
     if(!inspected || inspected.expires<Date.now() || !inspected.data.ready)fail('环境检查未通过或已过期，请重新检查','INSPECTION_REQUIRED');
     if(request.copyModels!==true)fail('需要明确同意把所选 Bot 的模型连接复制到这台服务器','MODEL_COPY_REQUIRED');
-    if(!Array.isArray(request.botIds)||request.botIds.length<1||request.botIds.length>2||new Set(request.botIds).size!==request.botIds.length)fail('请选择一至两个已配置模型与工具权限的执行 Bot','BOT_SELECTION_REQUIRED');
+    if(!Array.isArray(request.botIds)||request.botIds.length<1||request.botIds.length>50||new Set(request.botIds).size!==request.botIds.length)fail('请选择 1 至 50 个已配置模型与工具权限的执行 Bot','BOT_SELECTION_REQUIRED');
     const material=this.getMaterial(request.botIds),id=crypto.randomBytes(16).toString('hex');
     const plan={id,target:inspected.target,hostId:inspected.data.facts.hostId,expires:Date.now()+10*60*1000,botIds:request.botIds.slice(),material,materialHash:hash(JSON.stringify(material)),consumed:false};
     this.plans.set(id,plan);
-    return {ok:true,id,target:plan.target,hostname:inspected.data.facts.hostname,bots:material.bots.bots.map(b=>({id:b.id,name:b.name,model:b.model,harness:b.harness})),changes:['专用 openbot 用户（UID/GID 10001）','/opt/openbot、/etc/openbot、/var/lib/openbot 与私有部署日志','固定版本浏览器镜像与 openbot-node.service','仅服务器 127.0.0.1:4718；本机通过 SSH 隧道连接'],resources:'2 CPU、4 GiB 内存；最多两个执行任务',modelCredentialsCopied:true};
+    return {ok:true,id,target:plan.target,hostname:inspected.data.facts.hostname,bots:material.bots.bots.map(b=>({id:b.id,name:b.name,model:b.model,harness:b.harness})),changes:['专用 openbot 用户（UID/GID 10001）','共享系统软件与工作目录，每个 Bot 独立虚拟桌面和浏览器资料','原生 Node 服务与一个桌面管理服务，浏览器按需启动','仅服务器 127.0.0.1:4718；本机通过 SSH 隧道连接'],resources:'所有 Bot 共享主机资源；实际并发取决于可用内存与任务负载',modelCredentialsCopied:true};
   }
   async payload() {
     const temp=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-node-source-'));fs.chmodSync(temp,0o700);const stage=path.join(temp,'source');fs.mkdirSync(stage);
     const files={};
     const copy=(source,name)=>{const s=fs.lstatSync(source);if(s.isSymbolicLink())fail('安装源码不能包含符号链接');if(s.isDirectory()){fs.mkdirSync(path.join(stage,name),{recursive:true});for(const child of fs.readdirSync(source).sort())copy(path.join(source,child),path.posix.join(name,child));}else if(s.isFile()){const b=fs.readFileSync(source);fs.mkdirSync(path.dirname(path.join(stage,name)),{recursive:true});fs.writeFileSync(path.join(stage,name),b);files[name]=hash(b);}};
-    for(const name of ['src','node'])copy(path.join(this.root,name),name);
+    for(const name of ['src','node','desktop-runtime'])copy(path.join(this.root,name),name);
     for(const name of ['LICENSE','THIRD_PARTY_LICENSES.txt'])copy(path.join(this.root,name),name);
-    copy(path.join(this.resources,'npm-package.json'),'package.json');copy(path.join(this.resources,'npm-lock.json'),'package-lock.json');copy(path.join(this.resources,'node'),'deploy/node');copy(path.join(this.resources,'vendor'),'vendor');
+    copy(path.join(this.resources,'npm-package.json'),'package.json');copy(path.join(this.resources,'npm-lock.json'),'package-lock.json');copy(path.join(this.resources,'node'),'deploy/node');copy(path.join(this.resources,'desktop'),'deploy/desktop');copy(path.join(this.resources,'vendor'),'vendor');
     // BSD tar otherwise emits AppleDouble files for macOS provenance xattrs,
     // which are not source files and must not enter the verified manifest.
     const archive=path.join(temp,'source.tgz'),metadata=process.platform==='darwin'?['--no-mac-metadata','--no-xattrs']:[];

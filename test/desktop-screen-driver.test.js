@@ -293,6 +293,34 @@ test('desktop action parsing uses a bounded X11 list and dimensions',()=>{
   assert.throws(()=>parseAction({type:'type',text:'hi',command:'sh'}),{code:'BAD_ACTION'});
 });
 
+test('cold application launch has a separate bounded deadline from ordinary requests', async t => {
+  const dir = fs.realpathSync(fs.mkdtempSync('/tmp/ob-launch-')), socketPath = path.join(dir, 's.sock');
+  const timers = new Set();
+  let launches = 0;
+  const server = http.createServer((req, res) => {
+    if (req.url === '/launch') launches++;
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      res.end(JSON.stringify({ ok: true }));
+    }, 250);
+    timers.add(timer);
+  });
+  await new Promise(resolve => server.listen(socketPath, resolve));
+  t.after(async () => {
+    for (const timer of timers) clearTimeout(timer);
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const client = new DesktopRuntimeClient({ socketPath, botId: 'alpha', timeoutMs: 100, launchTimeoutMs: 1500 });
+  assert.equal((await client.request('/launch', { app: 'browser' })).ok, true);
+  await assert.rejects(client.request('/health'), { code: 'DESKTOP_TIMEOUT' });
+  const bounded = new DesktopRuntimeClient({ socketPath, botId: 'alpha', launchTimeoutMs: 100 });
+  await assert.rejects(bounded.request('/launch', { app: 'browser' }), { code: 'DESKTOP_TIMEOUT' });
+  assert.equal(launches, 2, 'neither successful nor timed out launch is retried');
+  await Promise.all([client.shutdown(), bounded.shutdown()]);
+});
+
 test('lost reset ACK disables input until exact-session close reconciles runtime generation',async t=>{
   let lose=true;
   const {driver,backends}=await fixture(t,{clientFactory:config=>{

@@ -16,6 +16,7 @@ RUN npm ci --omit=dev --ignore-scripts --engine-strict --no-audit --no-fund \
     && npm cache clean --force
 COPY src ./src
 COPY node ./node
+COPY desktop-runtime ./desktop-runtime
 COPY LICENSE THIRD_PARTY_LICENSES.txt ./
 COPY deploy/node/entrypoint.sh /usr/local/bin/openbot-node
 RUN groupadd --gid 10001 openbot \

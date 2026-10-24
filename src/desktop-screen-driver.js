@@ -93,13 +93,13 @@ class DesktopScreenDriver {
       capabilities: ['capture', 'input', 'preview', 'takeover', 'desktop-open', 'desktop-launch', 'desktop-files'],
       viewport: VIEWPORT, apps: APPS, keys: KEYS,
       reason: available ? '' : this.stopped ? '桌面驱动已关闭' : !this.accepted ? '完整桌面尚未通过发行验收' :
-        (entries[0]?.blocked ? entries[0]?.reason : entries[0]?.closeFailure?.message || entries[0]?.reason) || '没有配置独立桌面容器',
+        (entries[0]?.blocked ? entries[0]?.reason : entries[0]?.closeFailure?.message || entries[0]?.reason) || '没有配置虚拟桌面',
       resources: this.resources() };
   }
   _entry(botId) {
     if (!validBotId(botId)) throw fail('机器人 ID 无效', 'BAD_BOT_ID');
     const entry = this.entries.get(botId);
-    if (!entry) throw fail('这个 Bot 没有配置独立桌面容器', 'DESKTOP_NOT_CONFIGURED');
+    if (!entry) throw fail('这个 Bot 没有配置虚拟桌面', 'DESKTOP_NOT_CONFIGURED');
     return entry;
   }
   _target(options = {}) {
