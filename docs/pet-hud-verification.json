@@ -1,0 +1,50 @@
+{
+  "scope": "Independent source candidate; no shared mainline, full App, package or formal install acceptance",
+  "baseCommit": "134e3acee79adb81b7c720fb74753e36ac0a3233",
+  "productCommit": "b33b73d248ff028b1144281bf1fbe6807c5b55a1",
+  "branch": "codex/pet-hud-20261024",
+  "evidenceRoot": "/Volumes/酷狼/Benchmark/OpenBot/runs/pet-hud-20261024",
+  "unitTests": {
+    "passed": 15,
+    "evidence": "unit-tests.tap"
+  },
+  "nativeElectron": {
+    "checks": 10,
+    "evidence": "native-07/verification.json",
+    "host": "hidden, prohibited activation, isolated synthetic profile",
+    "includes": "real native move events, four edge bounds, IPC/actions, keyboard, failure recovery, restart, light/dark, Chinese/English"
+  },
+  "visualReview": "visual-review.json",
+  "changedProtectedFiles": [
+    "renderer/desktop-pet.css",
+    "renderer/desktop-pet.html",
+    "renderer/desktop-pet.js"
+  ],
+  "unchangedProtectedFiles": 345,
+  "productFiles": {
+    "src/companion-window.js": "e27af92bd216898e81500e636bcee0b1b96e9ddbd8c86ee3897c0effb07a9257",
+    "src/companion-preload.js": "20def74b7e4ca622de26145dc381a541da801b1adf4a514222bccf3c5816d52f",
+    "renderer/desktop-pet.css": "8030a913fc58bc88ce55fe517ca2f0b08bcc1d05f5cbea12a67cd970ead3c6f6",
+    "renderer/desktop-pet.html": "414384778b0581d7c83eeae05040466ecbd3a39fbdcf1677de73a70776ded102",
+    "renderer/desktop-pet.js": "3fb6381b1dd16b6aeea280d19faffb74408d1444a556a612be8d16bece0d9df3"
+  },
+  "notRun": [
+    "Physical mouse drag on desktop",
+    "Full App end-to-end",
+    "Package build/DMG",
+    "Formal installation"
+  ],
+  "integrationOwner": "OPENBOT-UNIFIED-CAPTURE",
+  "failuresRetained": [
+    "native-01",
+    "native-02",
+    "native-03",
+    "native-05"
+  ],
+  "baselineTests": {
+    "passed": 268,
+    "evidence": "baseline-tests.tap",
+    "initialFailure": "baseline-initial-failure.json"
+  },
+  "visualBridge": "Renderer files unchanged between visually reviewed native-06 and final native-07; final host change corrects multiple-run counts and is unit/native tested."
+}

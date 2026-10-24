@@ -5,26 +5,59 @@ const {summarize} = require('../renderer/openbot-presence');
 const {normalizeMode} = require('../renderer/openbot-companion');
 const {characters} = require('../renderer/openbot-characters');
 const AVATARS = new Set(['orbit','sprout','pebble','wink','luma','nook','peek',...characters.map(c=>'pal-'+c.id)]);
-const SIZE = {width:230,height:276};
-
-function clampBounds(bounds, displays) {
-  const areas = displays.map(d=>d.workArea);
-  if (!areas.length) return {...SIZE,x:20,y:20};
-  const b = bounds && Number.isFinite(bounds.x) && Number.isFinite(bounds.y) ? bounds : null;
-  const area = (b && areas.find(a=>b.x+SIZE.width>a.x && b.x<a.x+a.width && b.y+SIZE.height>a.y && b.y<a.y+a.height)) || areas[0];
-  return {...SIZE,x:Math.round(Math.max(area.x,Math.min(b?b.x:area.x+area.width-SIZE.width-24,area.x+Math.max(0,area.width-SIZE.width)))),y:Math.round(Math.max(area.y,Math.min(b?b.y:area.y+area.height-SIZE.height-24,area.y+Math.max(0,area.height-SIZE.height))))};
+const EDGES = new Set(['free','top','bottom','left','right']);
+const SNAP_DISTANCE = 28;
+function petSize(edge, expanded) {
+  const vertical = edge === 'left' || edge === 'right';
+  return vertical ? {width:expanded?300:180,height:expanded?360:264} : {width:400,height:expanded?280:148};
 }
+function workArea(bounds, displays) {
+  const areas = displays.map(d=>d.workArea).filter(a=>a && a.width>0 && a.height>0);
+  if (!areas.length) return {x:0,y:0,width:1280,height:800};
+  if (!bounds || !Number.isFinite(bounds.x) || !Number.isFinite(bounds.y)) return areas[0];
+  const width=Number.isFinite(bounds.width)?bounds.width:400, height=Number.isFinite(bounds.height)?bounds.height:148;
+  return areas.find(a=>bounds.x+width>a.x && bounds.x<a.x+a.width && bounds.y+height>a.y && bounds.y<a.y+a.height) || areas[0];
+}
+function clampBounds(bounds, displays, size=petSize('free',false)) {
+  const area=workArea(bounds,displays), width=Math.min(size.width,area.width), height=Math.min(size.height,area.height);
+  const valid=bounds && Number.isFinite(bounds.x) && Number.isFinite(bounds.y);
+  return {width,height,
+    x:Math.round(Math.max(area.x,Math.min(valid?bounds.x:area.x+area.width-width-24,area.x+area.width-width))),
+    y:Math.round(Math.max(area.y,Math.min(valid?bounds.y:area.y+area.height-height-24,area.y+area.height-height)))};
+}
+function dockBounds(bounds, displays, edge='free', expanded=false) {
+  const area=workArea(bounds,displays), size=petSize(edge,expanded);
+  const next=clampBounds(bounds,displays,size);
+  if(edge==='left')next.x=area.x;
+  if(edge==='right')next.x=area.x+area.width-next.width;
+  if(edge==='top')next.y=area.y;
+  if(edge==='bottom')next.y=area.y+area.height-next.height;
+  return next;
+}
+function nearestEdge(bounds, displays) {
+  const a=workArea(bounds,displays);
+  const distances=[['left',Math.abs(bounds.x-a.x)],['right',Math.abs(bounds.x+bounds.width-a.x-a.width)],['top',Math.abs(bounds.y-a.y)],['bottom',Math.abs(bounds.y+bounds.height-a.y-a.height)]];
+  distances.sort((a,b)=>a[1]-b[1]);
+  return distances[0][1]<=SNAP_DISTANCE ? distances[0][0] : 'free';
+}
+function sameBounds(a,b){return a && b && ['x','y','width','height'].every(k=>a[k]===b[k]);}
 
 // Explicit projection: never send messages, credentials, files or task arguments.
 function companionView(state, tasks, live, approvals, outcomes) {
-  const bots = (state && state.bots) || [];
-  const bot = bots.find(b=>b.id===state.activeId) || bots.find(b=>b.id===state.primaryBotId) || bots[0];
-  if (!bot) return {bot:null,presence:{status:'idle',label:'先认识一个伙伴',activeCount:0},mode:normalizeMode(state && state.companionMode)};
-  const runs = Array.from(live.entries()).filter(([,c])=>c.botId===bot.id && !c.signal.aborted);
-  const waiting = runs.some(([,c])=>c.companionWaiting) || Array.from(approvals.values()).some(a=>runs.some(([id])=>id===a.runId));
-  const pending = runs.length ? {id:runs[0][0],text:runs.some(([,c])=>c.companionReceived)?' ':''} : null;
-  const presence = summarize(bot.id,{tasks,pending,approvals:waiting?[{state:'pending'}]:[],outcome:outcomes.get(bot.id)});
-  return {bot:{id:bot.id,name:String(bot.name||'OpenBot').slice(0,60),avatar:AVATARS.has(bot.avatar)?bot.avatar:'orbit',color:/^#[0-9a-f]{6}$/i.test(bot.color)?bot.color:'#5b8cff'},presence,mode:normalizeMode(state.companionMode)};
+  state=state||{};tasks=tasks||[];
+  const bots=state.bots||[];
+  const bot=bots.find(b=>b.id===state.activeId)||bots.find(b=>b.id===state.primaryBotId)||bots[0];
+  if(!bot)return {bot:null,presence:{status:'idle',label:'先认识一个伙伴',activeCount:0},activity:{activeCount:0,waitingCount:0,taskCount:0},mode:normalizeMode(state.companionMode)};
+  const runs=Array.from(live.entries()).filter(([,c])=>c.botId===bot.id && !c.signal.aborted);
+  const waitingRuns=new Set(runs.filter(([,c])=>c.companionWaiting).map(([id])=>id));
+  for(const approval of approvals.values())if(runs.some(([id])=>id===approval.runId))waitingRuns.add(approval.runId);
+  const pending=runs.length?{id:runs[0][0],text:runs.some(([,c])=>c.companionReceived)?' ':''}:null;
+  const presence=summarize(bot.id,{tasks,pending,approvals:waitingRuns.size?[{state:'pending'}]:[],outcome:outcomes.get(bot.id)});
+  // Several live turns can belong to the selected Bot. The existing summary uses one
+  // representative turn; retain its semantics while avoiding a single-turn undercount.
+  presence.activeCount+=Math.max(0,runs.length-1);
+  const activity={activeCount:presence.activeCount,waitingCount:waitingRuns.size,taskCount:tasks.filter(t=>t && t.botId===bot.id && ['running','queued'].includes(t.status)).length};
+  return {bot:{id:bot.id,name:String(bot.name||'OpenBot').slice(0,60),avatar:AVATARS.has(bot.avatar)?bot.avatar:'orbit',color:/^#[0-9a-f]{6}$/i.test(bot.color)?bot.color:'#5b8cff'},presence,activity,mode:normalizeMode(state.companionMode)};
 }
 
 class DesktopCompanion {
@@ -32,44 +65,82 @@ class DesktopCompanion {
     Object.assign(this,options);
     this.file=path.join(this.dir,'companion-window.json');
     const saved=readJson(this.file,{},v=>v && typeof v==='object' && !Array.isArray(v)).value;
-    this.enabled=saved.enabled===true;this.bounds=saved.bounds;this.window=null;this.disposing=false;this.signature='';
-    const handle=(channel,fn)=>this.ipcMain.handle(channel,(event)=>{
-      if (!this.window || this.window.isDestroyed() || event.sender!==this.window.webContents ||
-        (event.senderFrame && event.senderFrame!==this.window.webContents.mainFrame)) throw new Error('拒绝非伙伴窗口的请求');
-      return fn();
+    this.enabled=saved.enabled===true;this.bounds=saved.bounds;this.compactBounds=null;this.edge=EDGES.has(saved.edge)?saved.edge:'free';this.expanded=false;
+    this.window=null;this.disposing=false;this.signature='';
+    const handle=(channel,fn)=>this.ipcMain.handle(channel,(event,...args)=>{
+      if(!this.window||this.window.isDestroyed()||event.sender!==this.window.webContents||
+        (event.senderFrame&&event.senderFrame!==this.window.webContents.mainFrame))throw new Error('拒绝非伙伴窗口的请求');
+      return fn(...args);
     });
-    handle('companion:pet-state',()=>this.getView());
-    handle('companion:pet-open',()=>{const view=this.getView();this.openMain(view.bot && view.bot.id);return {ok:true};});
+    handle('companion:pet-state',()=>this.view());
+    handle('companion:pet-open',()=>{const view=this.getView();this.openMain(view.bot&&view.bot.id);return {ok:true};});
     handle('companion:pet-hide',()=>this.setEnabled(false));
+    handle('companion:pet-dock',edge=>this.setDock(edge));
+    handle('companion:pet-expand',expanded=>this.setExpanded(expanded));
+    this.displayChanged=()=>{
+      if(this.compactBounds)this.compactBounds=dockBounds(this.compactBounds,this.screen.getAllDisplays(),this.edge,false);
+      if(this.window&&!this.window.isDestroyed())this.applyLayout(this.compactBounds||this.bounds);
+    };
+    for(const event of ['display-added','display-removed','display-metrics-changed'])this.screen.on?.(event,this.displayChanged);
   }
   status(){return {enabled:this.enabled,available:true};}
-  persist(){writeJson(this.file,{enabled:this.enabled,bounds:this.bounds});}
+  view(){return {...this.getView(),layout:{edge:this.edge,expanded:this.expanded,orientation:['left','right'].includes(this.edge)?'vertical':'horizontal'}};}
+  persist(){writeJson(this.file,{enabled:this.enabled,bounds:this.compactBounds||this.bounds,edge:this.edge});}
   restore(){if(this.enabled)this.create();}
+  applyLayout(bounds){
+    this.bounds=dockBounds(bounds,this.screen.getAllDisplays(),this.edge,this.expanded);
+    if(this.window&&!this.window.isDestroyed()&&!sameBounds(this.window.getBounds(),this.bounds))this.window.setBounds(this.bounds);
+    this.refresh();
+  }
+  setDock(edge){
+    if(!EDGES.has(edge))throw new Error('无效的停靠方向');
+    const previous={edge:this.edge,bounds:this.bounds,compactBounds:this.compactBounds};
+    const bounds=this.compactBounds||(this.window&&!this.window.isDestroyed()?this.window.getBounds():this.bounds);
+    this.edge=edge;
+    this.compactBounds=this.expanded?dockBounds(bounds,this.screen.getAllDisplays(),edge,false):null;
+    this.bounds=dockBounds(bounds,this.screen.getAllDisplays(),edge,this.expanded);
+    // Persist before changing the native window so an IO failure leaves it unchanged.
+    try{this.persist();}catch(error){Object.assign(this,previous);throw error;}
+    try{this.applyLayout(this.bounds);}catch(error){
+      Object.assign(this,previous);try{this.persist();}catch(_){}throw error;
+    }
+    return this.view();
+  }
+  setExpanded(expanded){
+    if(typeof expanded!=='boolean')throw new Error('展开状态必须是布尔值');
+    if(expanded!==this.expanded){
+      const previous={expanded:this.expanded,bounds:this.bounds,compactBounds:this.compactBounds};
+      const anchor=this.compactBounds||this.bounds;
+      this.compactBounds=expanded?{...this.bounds}:null;this.expanded=expanded;
+      try{this.applyLayout(anchor);}catch(error){Object.assign(this,previous);throw error;}
+    }
+    return this.view();
+  }
   setEnabled(value){
-    if (typeof value!=='boolean') throw new Error('伙伴开关必须是布尔值');
-    if (!value && this.window && !this.window.isDestroyed()) this.bounds=clampBounds(this.window.getBounds(),this.screen.getAllDisplays());
+    if(typeof value!=='boolean')throw new Error('伙伴开关必须是布尔值');
+    if(!value&&this.window&&!this.window.isDestroyed())this.bounds=dockBounds(this.compactBounds||this.window.getBounds(),this.screen.getAllDisplays(),this.edge,false);
     const previous=this.enabled;this.enabled=value;
     try{this.persist();}catch(e){this.enabled=previous;throw e;}
-    try { if(value)this.create();else if(this.window&&!this.window.isDestroyed())this.window.destroy(); }
+    try{if(value)this.create();else if(this.window&&!this.window.isDestroyed())this.window.destroy();}
     catch(e){this.enabled=previous;try{this.persist();}catch(_){}throw e;}
     this.changed(this.status());return this.status();
   }
   create(){
     if(this.window&&!this.window.isDestroyed()){this.window.showInactive();return;}
-    const bounds=clampBounds(this.bounds,this.screen.getAllDisplays());
-    const w=new this.BrowserWindow({...bounds,title:this.language==='en'?'OpenBot Companion':'OpenBot 桌面伙伴',frame:false,transparent:true,backgroundColor:'#00000000',resizable:false,maximizable:false,minimizable:false,fullscreenable:false,skipTaskbar:true,alwaysOnTop:true,show:false,hasShadow:false,webPreferences:{preload:path.join(this.root,'src','companion-preload.js'),contextIsolation:true,nodeIntegration:false,sandbox:true,partition:'openbot-desktop-companion'}});
+    this.expanded=false;this.compactBounds=null;this.bounds=dockBounds(this.bounds,this.screen.getAllDisplays(),this.edge,false);
+    const w=new this.BrowserWindow({...this.bounds,title:this.language==='en'?'OpenBot Companion':'OpenBot 桌面伙伴',frame:false,transparent:true,backgroundColor:'#00000000',resizable:false,maximizable:false,minimizable:false,fullscreenable:false,skipTaskbar:true,alwaysOnTop:true,show:false,hasShadow:false,webPreferences:{preload:path.join(this.root,'src','companion-preload.js'),contextIsolation:true,nodeIntegration:false,sandbox:true,partition:'openbot-desktop-companion'}});
     this.window=w;this.signature='';
     w.webContents.setWindowOpenHandler(()=>({action:'deny'}));
     w.webContents.on('will-navigate',e=>e.preventDefault());
     w.once('ready-to-show',()=>{if(this.enabled&&!w.isDestroyed())w.showInactive();});
     w.webContents.on('did-finish-load',()=>this.refresh());
     w.on('move',()=>{
+      if(sameBounds(w.getBounds(),this.bounds))return;
       clearTimeout(this.moveTimer);
       this.moveTimer=setTimeout(()=>{
-        if(w.isDestroyed())return;
-        const safe=clampBounds(w.getBounds(),this.screen.getAllDisplays());
-        this.bounds=safe;
-        if(w.getBounds().x!==safe.x||w.getBounds().y!==safe.y)w.setPosition(safe.x,safe.y);
+        if(w.isDestroyed()||sameBounds(w.getBounds(),this.bounds))return;
+        const bounds=w.getBounds();this.compactBounds=null;this.edge=nearestEdge(bounds,this.screen.getAllDisplays());
+        this.applyLayout(bounds);
         try{this.persist();}catch(_){}
       },350);
     });
@@ -77,15 +148,20 @@ class DesktopCompanion {
       clearInterval(this.timer);clearTimeout(this.moveTimer);this.window=null;
       if(this.enabled&&!this.disposing){this.enabled=false;try{this.persist();}catch(_){}this.changed(this.status());}
     });
-    w.loadFile(path.join(this.root,'renderer','desktop-pet.html'), {query:{uiLanguage:this.language==='en'?'en':'zh-CN'}});
+    w.loadFile(path.join(this.root,'renderer','desktop-pet.html'),{query:{uiLanguage:this.language==='en'?'en':'zh-CN'}});
     this.timer=setInterval(()=>this.refresh(),750);this.timer.unref();
   }
   refresh(){
     if(!this.window||this.window.isDestroyed())return;
-    const view=this.getView(),key=JSON.stringify(view);
+    const view=this.view(),key=JSON.stringify(view);
     if(key===this.signature)return;
     this.signature=key;this.window.webContents.send('companion:pet-update',view);
   }
-  dispose(){if(this.window&&!this.window.isDestroyed()){this.bounds=clampBounds(this.window.getBounds(),this.screen.getAllDisplays());try{this.persist();}catch(_){}}this.disposing=true;clearInterval(this.timer);clearTimeout(this.moveTimer);if(this.window&&!this.window.isDestroyed())this.window.destroy();}
+  dispose(){
+    if(this.window&&!this.window.isDestroyed()){this.bounds=dockBounds(this.compactBounds||this.window.getBounds(),this.screen.getAllDisplays(),this.edge,false);try{this.persist();}catch(_){}}
+    this.disposing=true;clearInterval(this.timer);clearTimeout(this.moveTimer);
+    for(const event of ['display-added','display-removed','display-metrics-changed'])this.screen.removeListener?.(event,this.displayChanged);
+    if(this.window&&!this.window.isDestroyed())this.window.destroy();
+  }
 }
-module.exports={DesktopCompanion,companionView,clampBounds};
+module.exports={DesktopCompanion,companionView,clampBounds,dockBounds,nearestEdge,petSize};

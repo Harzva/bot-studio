@@ -44,6 +44,8 @@ function ownedWindow() {
 }
 function fixture(t) {
   const state = metadata(), root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'owned-window-test-'));
+  let acknowledgeRecorderSpawn;
+  const recorderSpawned = new Promise(resolve => { acknowledgeRecorderSpawn = resolve; });
   const helper = path.join(root, 'helper'); fs.writeFileSync(helper, 'fixture', { mode: 0o700 });
   Object.assign(state, { permission: 'granted', microphone: 'denied', recorders: [], screenFallbacks: 0 });
   const electron = { systemPreferences: { getMediaAccessStatus: kind => kind === 'screen' ? state.permission : state.microphone },
@@ -79,11 +81,12 @@ function fixture(t) {
         if (String(chunk) === 'cancel\n') setImmediate(() => child.emit('close', 1));
       });
       child.kill = () => setImmediate(() => child.emit('close', 1));
-      state.recorders.push(child); setImmediate(() => { if (!state.holdReady) child.json({ type: 'started', target: child.target() }); }); return child;
+      state.recorders.push(child); acknowledgeRecorderSpawn(child);
+      setImmediate(() => { if (!state.holdReady) child.json({ type: 'started', target: child.target() }); }); return child;
     } });
   const output = () => fs.mkdtempSync(path.join(root, 'output-'));
   t.after(async () => { await backend.close(); await capture.close(); fs.rmSync(root, { recursive: true, force: true }); });
-  return { capture, backend, state, output };
+  return { capture, backend, state, output, recorderSpawned };
 }
 
 test('real JXA owned-query returns exact same-process microsecond identity; list still excludes own process', () => {
@@ -190,7 +193,10 @@ test('cancelling owned start before native-ready drains only its acknowledged ch
   const f = fixture(t), { window } = ownedWindow(), controller = new AbortController(); f.state.holdReady = true;
   const pending = f.backend.startOwnedWindow(window, { outputDir: f.output(), audioMode: 'system', signal: controller.signal });
   const rejected = assert.rejects(pending, { code: 'ABORTED' });
-  for (let index = 0; !f.state.recorders.length && index < 1000; index++) await new Promise(resolve => setImmediate(resolve));
+  // Wait for the actual mock spawn, rather than a number of event-loop turns:
+  // filesystem preparation can outlast those turns on the external test volume.
+  const child = await f.recorderSpawned;
+  assert.equal(child, f.state.recorders[0]);
   assert.equal(f.state.recorders.length, 1); controller.abort(); await rejected;
   assert.deepEqual(f.state.recorders[0].commands, ['cancel\n']); assert.equal(f.backend.active, false);
 });
