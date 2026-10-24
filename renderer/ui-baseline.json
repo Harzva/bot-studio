@@ -1,8 +1,8 @@
 {
   "schema": 2,
-  "id": "openbot-native-ui-20261025-mobile-web-reviewed",
-  "uiSourceCommit": "39ac7c57a578937586fe5f751a9d1c031569e5ef",
-  "kernelSourceCommit": "7b1c69d9e71e323afca66e5c63248e8dd0c743fe",
+  "id": "openbot-native-ui-20261025-shared-cloud-reviewed",
+  "uiSourceCommit": "bf4699e2618f3aef3689bc7c90a5d84a4095bcd3",
+  "kernelSourceCommit": "cc94e5c707e6d3b4c611b7c1b0f38521f01666f2",
   "installedSourceSha256": "59c5c9ccecf438682aa275f01c150bf02b079139cec4139dabdafc49a4041361",
   "files": {
     "renderer/openbot-local-discovery.js": "dce89f01b42f26e16ddc2108359193efbd60493269d2cea2d57c3afdad11ce9c",
@@ -71,7 +71,7 @@
     "renderer/openbot-composer-drafts.js": "4b00987f82001e8261c6a3e693eb5d7c90279e4f7fb3d95cd675f091d380f4ef",
     "renderer/openbot-computer-capabilities.js": "99c6262a370ebdd0e20841f99acc15168329baf6caff065d9aec7a178d66f135",
     "renderer/openbot-cloud.css": "1a3a24f5afc1c666bb71af337867f8a75fe3f21f528129362e33aad0eb5dc6c0",
-    "renderer/openbot-cloud.js": "92de0370bff9c01c9baf5bab61349ed05eefe685f878c2bdbaa5527db0dee2a7",
+    "renderer/openbot-cloud.js": "1b28d2ed36f4c2841c482c66379c1b6a6f7672826b1f706491412c09d759671e",
     "renderer/openbot-companion.css": "a3aee3c8825a74680b97bf82e2e3cb55fc558cb1767d58e404b4517c55300fd3",
     "renderer/openbot-companion.js": "dd4d9316b464572081dc61ef8548b7b9e863a40f6e1d32fbb09cc45f8b326cfa",
     "renderer/openbot-dialogs.js": "b330d7f8a54ddf3733e42a3eaabf7b36c286b52e19d52fe6f831cd46e92e5735",

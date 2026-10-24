@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "sourceCommit": "bf4699e2618f3aef3689bc7c90a5d84a4095bcd3",
+  "priorBaseline": "openbot-native-ui-20261025-mobile-web-reviewed",
+  "baseline": "openbot-native-ui-20261025-shared-cloud-reviewed",
+  "scope": "Production cloud wizard markup, CSS and JS in a hidden Electron BrowserWindow, controlled bridge; not full App or live-cloud UI acceptance.",
+  "reviewer": {
+    "role": "cxluna",
+    "model": "gpt-6-luna",
+    "reasoning": "max"
+  },
+  "checksPassed": 36,
+  "evidenceDirectory": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/cloud-shared-desktops-20261025/ui",
+  "receiptSha256": "95ece168061f3388ed06b9c61d4f9c8b8167048c07c2d1403001be8b0025557d",
+  "sourceFiles": {
+    "renderer/openbot-cloud.js": "1b28d2ed36f4c2841c482c66379c1b6a6f7672826b1f706491412c09d759671e",
+    "renderer/index.html": "1c88f1fad3054e78362c68b6308e735c69059a8d03e55e525a3f6092b662327b",
+    "test/cloud-shared-ui.e2e.js": "6f44478405c01c290e365a4ce3622878da804ec7cb895088ad66a23b35e4b74e"
+  },
+  "cloudMarkupSha256": "65ae33390761459be1eb6dc07bf9dc4582704bcbf82bc16dc5a6cdd83025af87",
+  "upstreamMergePreservedReviewedMarkup": true,
+  "viewports": {
+    "zhDark1440": {
+      "viewport": {
+        "width": 1440,
+        "height": 908
+      },
+      "modal": {
+        "left": 390,
+        "right": 1050,
+        "top": 20,
+        "bottom": 888,
+        "width": 660,
+        "height": 868
+      },
+      "cloudBody": {
+        "clientWidth": 602,
+        "scrollWidth": 602,
+        "clientHeight": 697,
+        "scrollHeight": 1161
+      },
+      "colors": {
+        "modal": "rgb(43, 43, 43)",
+        "page": "rgb(29, 29, 29)"
+      }
+    },
+    "enLight980": {
+      "viewport": {
+        "width": 980,
+        "height": 788
+      },
+      "modal": {
+        "left": 160,
+        "right": 820,
+        "top": 20,
+        "bottom": 768,
+        "width": 660,
+        "height": 748
+      },
+      "cloudBody": {
+        "clientWidth": 602,
+        "scrollWidth": 602,
+        "clientHeight": 578,
+        "scrollHeight": 1132
+      },
+      "colors": {
+        "modal": "rgb(255, 255, 255)",
+        "page": "rgb(255, 255, 255)"
+      }
+    }
+  },
+  "limitations": [
+    "No full app shell, preload/main IPC, SSH, model provider, real user data or live Linux host. Screenshots are focused wizard fixture evidence, not full-app or live-cloud acceptance. The stopped-error screen retains the prior “Deploying node” heading/progress bar; the red status message explicitly instructs a server review before retrying.",
+    "Scrolled intermediate view can hide actions; confirmation is fully visible at the end.",
+    "Prior mobile-web UI review is inherited; this task did not re-review unrelated screens.",
+    "Canonical App and user profile are not replaced by this candidate baseline."
+  ],
+  "screenshots": {
+    "cloud-shared-1440-dark-zh-preflight.png": "e0d437a903a9826eddea595db0a88ef773e315e4d69fad51235680271a186dbb",
+    "cloud-shared-980-light-en-review-actions.png": "47168c4799acac217b7266345b46ee5f201f0a67aadf429245d44405ee992e3f",
+    "cloud-shared-980-light-en-review.png": "21f32ee560e0e877e1390a469c4e5b4e16cf8a131647443936e970dcbc3b8209",
+    "cloud-shared-1440-dark-zh-review-scope.png": "120eec6c0269ff6a06836b70e81fba5d9925970f122f9bc40147ccce387e41c4",
+    "cloud-shared-980-light-en-choose.png": "7b79a354192a929266d91317ff3bf527fb32ece93f602ed44e6ec1ddb151048b",
+    "cloud-shared-1440-dark-zh-progress.png": "b99d52880e749f33d9691f7d0c7f20f5ddb12bc8b10499589643f2aef665c86b",
+    "cloud-shared-1440-dark-zh-review-actions.png": "120eec6c0269ff6a06836b70e81fba5d9925970f122f9bc40147ccce387e41c4",
+    "cloud-shared-1440-dark-zh-stopped-error.png": "a7434b20785bcd8ca7db42972353daf33b7dc4c3c8436d516b184b1a04d3656a",
+    "cloud-shared-980-light-en-preflight.png": "f6f4a834aa57039f2d54e97061d505517b8e1ba497f929c04259564f44a5569e",
+    "cloud-shared-1440-dark-zh-review.png": "2fd17872dc2e565692805b6c95b78b82ee7de8bef2c114b8337d6ec502d3b22b",
+    "cloud-shared-980-light-en-progress.png": "c4a097f3643b78dd7b948cc42f38169a0b38b60afc54d2196e6adccffc7b77fb",
+    "cloud-shared-980-light-en-stopped-error.png": "21b1964296412b309a0ad04469dd7f61deb22eed17d625042adebde8486967e7",
+    "cloud-shared-980-light-en-review-scope.png": "331a831486200431d879bf93ee4474ded151ecba6e66fb57ff13f7c04444a9ce",
+    "cloud-shared-1440-dark-zh-choose.png": "08f0093216823c2df70501464a8f421b717cb6d83efec222c77accf88217e92c"
+  }
+}
