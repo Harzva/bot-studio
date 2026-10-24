@@ -38,6 +38,7 @@
     var modeGroup=menu&&menu.querySelector('.app-observation-mode');
     var recording=options.recording,menuTitle=menu&&menu.querySelector('#app-observation-menu-title'),menuHint=menu&&menu.querySelector('#app-observation-menu-hint');
     var applicationTitle=menu&&menu.querySelector('#app-observation-application-title'),audioSummary=menu&&menu.querySelector('#app-observation-audio');
+    var audioModeControl=null,audioModeSelect=null,selectedAudioMode='system-and-microphone';
     var sourceList=menu&&menu.querySelector('.app-observation-source-list');
     var sourceButtons=menu?Array.prototype.slice.call(menu.querySelectorAll('[data-observation-source]')):[];
     var inFlight=false,recordStartBusy=false,statusBusy=false,permissionsBusy=false,menuOpen=false,applicationPickerOpen=false,applicationListBusy=false,lastBotId=null,selectionVersion=0,menuEpoch=0,statusRequestEpoch=0,applicationEpoch=0,menuBotId=null,operation='capture';
@@ -48,8 +49,8 @@
 
     function tr(zh,en){return options.translate?options.translate(zh,en):zh;}
     function activeBotId(){var value=options.getActiveBotId&&options.getActiveBotId();return value?String(value):null;}
-    function operationTitle(){return operation==='record'?tr('录制并发送给原 Bot','Record and send to the original Bot'):tr('截图并发送给当前 Bot','Capture and send to this Bot');}
-    function operationHint(){return operation==='record'?tr('录制结束后可预览，再发送给开始录制的 Bot。','Preview the recording before sending it to the Bot that started it.'):tr('选择来源后将立即发送当前草稿。','Choose a source to send your current draft right away.');}
+    function operationTitle(){return operation==='record'?tr('录制界面','Record a screen or app'):tr('截图并发送给当前 Bot','Capture and send to this Bot');}
+    function operationHint(){return operation==='record'?tr('录制最长 3 分钟；停止后可预览、保存，或发送给开始录制的 Bot。','Record up to 3 minutes. Stop to preview, save or send it to the Bot that started it.'):tr('选择来源后将立即发送当前草稿。','Choose a source to send your current draft right away.');}
     function sourceTitle(source){
       if(source==='previous-app')return tr('上一个应用','Previous app');
       if(source==='screen')return tr('当前屏幕','Current screen');
@@ -90,14 +91,14 @@
     function recordingPermissions(status){
       return {screen:permissionGranted(status&&status.screenPermission),microphone:permissionGranted(status&&status.microphonePermission)};
     }
-    function recordingReady(status){
+    function recordingReady(status,audioMode){
       if(!status||status.supported!==true||status.available===false)return false;
       var permissions=recordingPermissions(status);
-      return permissions.screen&&permissions.microphone;
+      return permissions.screen&&(audioMode==='system'||permissions.microphone);
     }
-    function recordingPermissionNeeded(status){
+    function recordingPermissionNeeded(status,audioMode){
       var permissions=recordingPermissions(status);
-      return !permissions.screen||!permissions.microphone;
+      return !permissions.screen||(audioMode!=='system'&&!permissions.microphone);
     }
     function menuActiveRecording(){var current=recording&&recording.currentActive?recording.currentActive():null;return current||lastStatus&&lastStatus.active||null;}
     function pluginApiAvailable(){return !!(options.bridge&&typeof options.bridge.capturePluginStatus==='function');}
@@ -113,6 +114,18 @@
       var digits=index===0||bytes>=100?0:(bytes>=10?1:2);
       return bytes.toFixed(digits)+' '+units[index];
     }
+    function ensureAudioModeControl(){
+      if(audioModeControl||!menu||!audioSummary||typeof document==='undefined')return audioModeControl;
+      audioModeControl=document.createElement('label');audioModeControl.className='app-observation-audio-choice';audioModeControl.hidden=true;
+      var label=document.createElement('span');label.textContent=tr('音频','Audio');
+      audioModeSelect=document.createElement('select');audioModeSelect.setAttribute('aria-label',tr('录制音频','Recording audio'));
+      [['system-and-microphone',tr('系统声音和麦克风','System audio and microphone')],['system',tr('仅系统声音','System audio only')]].forEach(function(option){var item=document.createElement('option');item.value=option[0];item.textContent=option[1];audioModeSelect.appendChild(item);});
+      audioModeSelect.value=selectedAudioMode;
+      audioModeSelect.addEventListener('change',function(){selectedAudioMode=audioModeSelect.value==='system'?'system':'system-and-microphone';renderMenuStatus();});
+      audioModeControl.appendChild(label);audioModeControl.appendChild(audioModeSelect);
+      audioSummary.insertAdjacentElement('afterend',audioModeControl);
+      return audioModeControl;
+    }
     function makePluginButton(action,label){
       var item=document.createElement('button');item.type='button';item.className='app-observation-plugin-action';item.dataset.pluginAction=action;item.dataset.pluginControl=action;item.textContent=label;
       item.addEventListener('click',function(){handlePluginAction(item.dataset.pluginAction||action);});
@@ -124,7 +137,7 @@
       pluginTitle=document.createElement('strong');pluginTitle.id='app-observation-plugin-title';pluginTitle.className='app-observation-plugin-title';
       pluginTitle.textContent=tr('屏幕与应用采集插件','Screen and app capture plugin');
       pluginCopy=document.createElement('p');pluginCopy.className='app-observation-plugin-copy';
-      pluginCopy.textContent=tr('截取当前 OpenBot、选定应用窗口或整个屏幕，也可录制；录制包含系统声音与麦克风。','Capture OpenBot, an application window, or the whole screen, or record with system audio and microphone.');
+      pluginCopy.textContent=tr('截取当前 OpenBot、选定应用窗口或整个屏幕，也可录制最多 3 分钟的片段。','Capture OpenBot, an application window, or the whole screen, or record clips up to 3 minutes.');
       pluginDetails=document.createElement('p');pluginDetails.className='app-observation-plugin-details';
       pluginProgress=document.createElement('progress');pluginProgress.className='app-observation-plugin-progress';pluginProgress.max=100;pluginProgress.hidden=true;
       pluginProgress.setAttribute('aria-label',tr('插件下载进度','Plugin download progress'));
@@ -338,9 +351,17 @@
     }
     function handlePluginAction(action){performPluginAction(action);}
     function applyOperationCopy(){
+      ensureAudioModeControl();
       if(menuTitle)menuTitle.textContent=operationTitle();
       if(menuHint)menuHint.textContent=operationHint();
-      if(audioSummary)audioSummary.hidden=operation!=='record';
+      if(audioSummary){
+        audioSummary.hidden=operation!=='record';
+        audioSummary.textContent=selectedAudioMode==='system'
+          ? tr('系统声音会录入；麦克风未启用。','System audio will be captured; microphone is off.')
+          : tr('系统声音和麦克风会录入。','System audio and microphone will be captured.');
+      }
+      if(audioModeControl)audioModeControl.hidden=operation!=='record';
+      if(audioModeSelect)audioModeSelect.disabled=recordStartBusy||permissionsBusy||!!menuActiveRecording();
       if(menuCloseButton){
         menuCloseButton.setAttribute('aria-label',operation==='record'?tr('关闭录制来源菜单','Close recording sources'):tr('关闭截图来源菜单','Close screenshot sources'));
         menuCloseButton.title=tr('关闭','Close');
@@ -484,7 +505,7 @@
       if(pluginManaged()&&!pluginEnabled())return false;
       if(operation==='record'){
         var active=menuActiveRecording();
-        return recordingReady(status)&&!active&&!(options.isPending&&options.isPending(menuBotId||activeBotId()));
+        return recordingReady(status,selectedAudioMode)&&!active&&!(options.isPending&&options.isPending(menuBotId||activeBotId()));
       }
       if(!status||status.supported!==true)return false;
       if(source==='app')return true;
@@ -497,10 +518,11 @@
         if(active)return tr('已有录制正在进行；停止后才能开始下一段。','A recording is active. Stop it before starting another.');
         if(!status||status.supported!==true)return safeText(status&&status.message,300)||tr('此 Bot 暂不支持应用录制。','App recording is not supported for this Bot.');
         if(!permissions.screen)return safeText(status.screenPermission&&status.screenPermission.message,220)||tr('需要屏幕录制权限。','Screen Recording permission is required.');
-        if(!permissions.microphone)return safeText(status.microphonePermission&&status.microphonePermission.message,220)||tr('需要麦克风权限。','Microphone permission is required.');
-        if(source==='app')return tr('录制 OpenBot 当前窗口，并包含系统声音和麦克风。','Record the current OpenBot window with system audio and microphone.');
-        if(source==='application')return tr('选择一个应用窗口，录制时包含系统声音和麦克风。','Choose an application window; recording includes system audio and microphone.');
-        return tr('录制鼠标所在显示器，包含系统声音和麦克风。','Record the display under your pointer with system audio and microphone.');
+        if(selectedAudioMode!=='system'&&!permissions.microphone)return safeText(status.microphonePermission&&status.microphonePermission.message,220)||tr('所选音频模式需要麦克风权限。','The selected audio mode needs Microphone permission.');
+        var audioCopy=selectedAudioMode==='system'?tr('仅系统声音，不请求麦克风权限。','System audio only; no microphone permission is requested.'):tr('系统声音和麦克风。','System audio and microphone.');
+        if(source==='app')return tr('录制 OpenBot 当前窗口；','Record the current OpenBot window; ')+audioCopy;
+        if(source==='application')return tr('选择一个应用窗口；','Choose an application window; ')+audioCopy;
+        return tr('录制鼠标所在显示器；','Record the display under your pointer; ')+audioCopy;
       }
       var permission=permissionState(status),entryMessage=entry&&safeText(entry.message,300);
       if(source==='app')return tr('截取 OpenBot 当前窗口。','Capture the current OpenBot window.');
@@ -523,10 +545,10 @@
       }
       var loading=statusBusy,recordMode=operation==='record',unsupported=!!(lastStatus&&lastStatus.supported===false),permission=permissionState(lastStatus),permissionMessage=permission.message;
       var permissions=recordingPermissions(lastStatus),active=recordMode&&menuActiveRecording();
-      var anyPermission=recordMode?recordingPermissionNeeded(lastStatus):permission.required;
-      if(recordMode&&!permissions.screen&&!permissions.microphone)permissionMessage=tr('录制需要屏幕录制权限和麦克风权限。','Recording requires Screen Recording and Microphone permissions.');
+      var anyPermission=recordMode?recordingPermissionNeeded(lastStatus,selectedAudioMode):permission.required;
+      if(recordMode&&!permissions.screen&&selectedAudioMode!=='system'&&!permissions.microphone)permissionMessage=tr('录制需要屏幕录制权限和麦克风权限。','Recording requires Screen Recording and Microphone permissions.');
       else if(recordMode&&!permissions.screen&&!permissionMessage)permissionMessage=safeText(lastStatus&&lastStatus.screenPermission&&lastStatus.screenPermission.message,300);
-      else if(recordMode&&!permissions.microphone&&!permissionMessage)permissionMessage=safeText(lastStatus&&lastStatus.microphonePermission&&lastStatus.microphonePermission.message,300);
+      else if(recordMode&&selectedAudioMode!=='system'&&!permissions.microphone&&!permissionMessage)permissionMessage=safeText(lastStatus&&lastStatus.microphonePermission&&lastStatus.microphonePermission.message,300);
       sourceButtons.forEach(function(sourceButton){
         var source=sourceButton.dataset.observationSource,entry=statusEntry(lastStatus,source);
         var isAvailable=sourceAvailable(lastStatus,source);
@@ -545,7 +567,7 @@
       if(permissionsButton){
         permissionsButton.hidden=!anyPermission||unsupported;
         permissionsButton.disabled=loading||permissionsBusy||!options.bridge||typeof options.bridge[recordMode?'openAppRecordingPermissions':'openAppCapturePermissions']!=='function';
-        permissionsButton.textContent=recordMode?tr('设置屏幕录制与麦克风权限','Set Screen Recording and Microphone permissions'):tr('设置屏幕录制权限','Set Screen Recording permission');
+        permissionsButton.textContent=recordMode&&selectedAudioMode!=='system'?tr('设置屏幕录制与麦克风权限','Set Screen Recording and Microphone permissions'):tr('设置屏幕录制权限','Set Screen Recording permission');
       }
       if(loading){setMenuMessage(recordMode?tr('正在检查录制权限与来源…','Checking recording permissions and sources…'):tr('正在检查可用的截图来源…','Checking available screenshot sources…'),false);return;}
       if(statusError){setMenuMessage(statusError,true);return;}
@@ -655,22 +677,44 @@
       }
     }
 
-    function openMenu(){
+    function openMenu(initialMode){
       sync();
-      if(!button||button.disabled||!menu)return;
+      if(!button||button.disabled||button.hidden||!menu)return Promise.resolve(false);
+      if(menuOpen){if(initialMode==='record')switchOperation('record',true);return Promise.resolve(true);}
       var botId=activeBotId();
-      if(!botId)return;
-      operation='capture';statusRequestEpoch++;applyOperationCopy();
+      if(!botId)return Promise.resolve(false);
+      operation=initialMode==='record'?'record':'capture';statusRequestEpoch++;applyOperationCopy();
       menuOpen=true;menuBotId=botId;menuEpoch++;var epoch=menuEpoch;button.setAttribute('aria-expanded','true');menu.hidden=false;
       lastStatus=null;statusError='';statusBusy=true;pluginView='flow';pluginStatusError='';pluginStatusLoading=false;
       if(pluginManaged()){pluginStatus=null;ensurePluginUi();}
       renderMenuStatus();sync();
       var version=selectionVersion;
       var load=pluginManaged()?refreshPluginStatus(false):loadMenuStatus(botId,version,epoch);
-      load.then(function(){
+      return load.then(function(){
         if(!menuOpen||!currentSelection(botId,version)||menuEpoch!==epoch)return;
         if(document.activeElement===button){if(pluginManaged())focusPluginPrimary();else{var first=sourceButtons.find(function(item){return !item.disabled;});if(first)first.focus({preventScroll:true});}}
+        return true;
       });
+    }
+
+    function openRecordingMenu(){
+      sync();
+      if(menuOpen){switchOperation('record',true);return Promise.resolve(true);}
+      if(!button||!menu)return Promise.resolve(false);
+      if(button.hidden){
+        var chatTab=document.querySelector('.view-tab[data-view="chat"]');
+        if(!chatTab||chatTab.classList.contains('active'))return Promise.resolve(false);
+        chatTab.click();
+        return new Promise(function(resolve){setTimeout(function(){
+          sync();
+          if(!button||button.hidden||button.disabled){resolve(false);return;}
+          button.focus({preventScroll:true});
+          openMenu('record').then(resolve);
+        },0);});
+      }
+      if(button.disabled)return Promise.resolve(false);
+      button.focus({preventScroll:true});
+      return openMenu('record');
     }
 
     function switchOperation(next,focus){
@@ -754,7 +798,7 @@
       var target=safeText(selectedTargetName,220),draft=String(input&&input.value||'');
       closeMenu(false);recordStartBusy=true;showFeedback('',false);sync();
       try{
-        await recording.start(botId,source,targetId,target,draft);
+        await recording.start(botId,source,targetId,target,draft,selectedAudioMode);
         showFeedback('',false);
         if(recording.focusStop)recording.focusStop();
       }catch(error){
@@ -774,7 +818,7 @@
       permissionsBusy=true;setMenuMessage(tr('正在打开屏幕录制权限设置…','Opening Screen Recording settings…'),false);sync();renderMenuStatus();
       var operationError='';
       try{
-        var result=operation==='record'&&recording?await recording.openPermissions(botId):await options.bridge.openAppCapturePermissions();
+        var result=operation==='record'&&recording?await recording.openPermissions(botId,selectedAudioMode):await options.bridge.openAppCapturePermissions();
         if(!result||result.ok!==true)operationError=safeText(result&&result.message,300)||tr('无法打开屏幕录制权限设置。','Could not open Screen Recording settings.');
       }catch(error){operationError=String(error&&error.message||error||tr('无法打开屏幕录制权限设置。','Could not open Screen Recording settings.'));}
       finally{
@@ -819,7 +863,7 @@
       if(event.key==='Tab')setTimeout(function(){if(menuOpen&&!menu.contains(document.activeElement)&&document.activeElement!==button)closeMenu(false);},0);
     }
 
-    if(button)button.addEventListener('click',function(){if(menuOpen)closeMenu(false);else openMenu();});
+    if(button)button.addEventListener('click',function(){if(menuOpen)closeMenu(false);else openMenu('capture');});
     if(menu){
       menu.addEventListener('keydown',onMenuKeydown);
       menu.addEventListener('focusout',function(){setTimeout(function(){if(menuOpen&&!menu.contains(document.activeElement)&&document.activeElement!==button)closeMenu(false);},0);});
@@ -837,7 +881,7 @@
       if(menuOpen&&menu&&!menu.contains(event.target)&&button&&!button.contains(event.target))closeMenu(false);
     });
     sync();
-    return Object.freeze({sync:sync,renderHistory:renderHistory});
+    return Object.freeze({sync:sync,renderHistory:renderHistory,openRecordingMenu:openRecordingMenu});
   }
 
   return Object.freeze({create:create});

@@ -43,6 +43,58 @@
         "ace2": "",
         "qr": ""
       }
+    },
+    "rails": {
+      "author": "OpenBot 原创绘制（脚本组合基础几何图元）",
+      "method": "original vector art composed from primitive shapes; no bitmap wrap, no third-party art",
+      "license": "MIT",
+      "designNotes": "renderer/assets/game/rails/README.md",
+      "icons": [
+        "icons/rails.svg"
+      ]
+    },
+    "tycoon": {
+      "author": "OpenBot 原创绘制（棋盘格/骰子/代币为 DOM 渲染，图标为原创 SVG）",
+      "method": "original vector art; DOM-rendered board pieces from theme variables",
+      "license": "MIT",
+      "icons": [
+        "icons/tycoon.svg"
+      ]
+    },
+    "caravan": {
+      "description": "Original hand-authored vector goods cards and card back for Caravan Routes.",
+      "author": "OpenBot contributors",
+      "license": "MIT",
+      "method": "Original hand-authored flat vector, no raster or font conversion.",
+      "files": [
+        "caravan/tea.svg",
+        "caravan/silk.svg",
+        "caravan/porcelain.svg",
+        "caravan/jade.svg",
+        "caravan/camel.svg",
+        "caravan/back.svg"
+      ],
+      "icons": [
+        "icons/caravan.svg"
+      ]
+    },
+    "lantern-watch": {
+      "description": "Original hand-authored vector artwork for the Lantern Watch game: four stone lighthouses, one oil lamp and one storm cloud.",
+      "author": "OpenBot contributors",
+      "license": "MIT",
+      "generator": "scripts/game-lantern-watch-art.js",
+      "method": "Every shape, gradient and size is defined in the generator script; re-running it reproduces byte-identical files.",
+      "icons": [
+        "icons/lantern-watch.svg"
+      ],
+      "files": [
+        "towers/north.svg",
+        "towers/east.svg",
+        "towers/south.svg",
+        "towers/west.svg",
+        "towers/lamp.svg",
+        "towers/storm.svg"
+      ]
     }
   },
   "files": {
@@ -657,6 +709,144 @@
       "bytes": 695,
       "license": "MIT",
       "source": "original"
+    },
+    "rails/ticket.svg": {
+      "sha256": "656df5b732520f981c650e0bd3e5cfb48b412140fdc217c303f761d7854b1965",
+      "bytes": 657,
+      "license": "MIT",
+      "method": "original script-composed vector primitives (see rails/README.md)"
+    },
+    "rails/train-black.svg": {
+      "sha256": "e99317971ac8c9eb87057b84b6f6fb983efb7cded7df2c5d94c12cf74860fac0",
+      "bytes": 890,
+      "license": "MIT",
+      "method": "original script-composed vector primitives (see rails/README.md)"
+    },
+    "rails/train-blue.svg": {
+      "sha256": "ed66535cfa965fe69c48c73270dc792f61e16a0fac9542fa93f5597b92ff07a1",
+      "bytes": 890,
+      "license": "MIT",
+      "method": "original script-composed vector primitives (see rails/README.md)"
+    },
+    "rails/train-green.svg": {
+      "sha256": "6cb53bb4817de5bf8abcdcdd4d0194b877d01c6d2fee353871071afff7b57fc1",
+      "bytes": 890,
+      "license": "MIT",
+      "method": "original script-composed vector primitives (see rails/README.md)"
+    },
+    "rails/train-loc.svg": {
+      "sha256": "ab5f9d0dc9573a335a71c37479df353688c99a43db9331a488d5f23cf77129f7",
+      "bytes": 989,
+      "license": "MIT",
+      "method": "original script-composed vector primitives (see rails/README.md)"
+    },
+    "rails/train-orange.svg": {
+      "sha256": "632d5b7d1c74c3406c1c1b02becf36652921b0c6e88f813f1cffab065b118b79",
+      "bytes": 890,
+      "license": "MIT",
+      "method": "original script-composed vector primitives (see rails/README.md)"
+    },
+    "rails/train-piece.svg": {
+      "sha256": "26e52783d258d3785838485f61324e063a8d8d4701dd7a1f66b8f5fe9a933950",
+      "bytes": 463,
+      "license": "MIT",
+      "method": "original script-composed vector primitives (see rails/README.md)"
+    },
+    "rails/train-purple.svg": {
+      "sha256": "026ad2463fd83f558b20c8b75ff91bb2b0e8e68620ba4f40b935523ff1f37748",
+      "bytes": 890,
+      "license": "MIT",
+      "method": "original script-composed vector primitives (see rails/README.md)"
+    },
+    "rails/train-red.svg": {
+      "sha256": "bf4f4127440538ac43f4de3b3ecf0bbaa9f4ff77f30d031177812afdba65fcf9",
+      "bytes": 890,
+      "license": "MIT",
+      "method": "original script-composed vector primitives (see rails/README.md)"
+    },
+    "rails/train-white.svg": {
+      "sha256": "63d211563e207d0fdf9c81624015be143f88148b88b770c0f40839f8723a1726",
+      "bytes": 890,
+      "license": "MIT",
+      "method": "original script-composed vector primitives (see rails/README.md)"
+    },
+    "rails/train-yellow.svg": {
+      "sha256": "4d6c422b0f8604c59c6412457a8c0187f42fd6d060fb58e5138e9297b81d5cbb",
+      "bytes": 890,
+      "license": "MIT",
+      "method": "original script-composed vector primitives (see rails/README.md)"
+    },
+    "caravan/tea.svg": {
+      "sha256": "7c2c0a0b335e38735460822a684b45d09e73e574a3724513dedb54958ea77c62",
+      "bytes": 644,
+      "license": "MIT",
+      "source": "original"
+    },
+    "caravan/silk.svg": {
+      "sha256": "3bed2ad445eb4c93e043d93c195f6f1bbe712484737f57e613418b98219f9d76",
+      "bytes": 684,
+      "license": "MIT",
+      "source": "original"
+    },
+    "caravan/porcelain.svg": {
+      "sha256": "269733bb141f1a5312f40f885a7233b9bf465fc55a90b1efed9979889268d2b4",
+      "bytes": 616,
+      "license": "MIT",
+      "source": "original"
+    },
+    "caravan/jade.svg": {
+      "sha256": "e7ced3e51650d5f1a6c2b993c045a85adf3607acc1fd5badb4808ebd87141e2c",
+      "bytes": 643,
+      "license": "MIT",
+      "source": "original"
+    },
+    "caravan/camel.svg": {
+      "sha256": "e4f287dff027fa522ceaff0d088a363badf1cc3a8b639fba25e7b7ed7840328b",
+      "bytes": 765,
+      "license": "MIT",
+      "source": "original"
+    },
+    "caravan/back.svg": {
+      "sha256": "553a1b6bb21014ad51bccae91a34fb30372f2cfdeb5a20debbf49fe54a833f17",
+      "bytes": 614,
+      "license": "MIT",
+      "source": "original"
+    },
+    "towers/north.svg": {
+      "sha256": "742f630377afdb4751ea7abb1de33a7a110a78aa974766b00b23ba7c35b04e0a",
+      "bytes": 1274,
+      "license": "MIT",
+      "source": "original"
+    },
+    "towers/east.svg": {
+      "sha256": "edb08bd7e8de03021a16d5db032a70207f3177b8d43bb697361ecf3edfc63e95",
+      "bytes": 1274,
+      "license": "MIT",
+      "source": "original"
+    },
+    "towers/south.svg": {
+      "sha256": "287bf314790dc0f9dbbbc35abc84528244ca954d74cfee072d566aad5ae5bff9",
+      "bytes": 1274,
+      "license": "MIT",
+      "source": "original"
+    },
+    "towers/west.svg": {
+      "sha256": "5e58d90c465280b966900fb99e8aca5dfa8057c6b4d8251e395652b30a36b8db",
+      "bytes": 1274,
+      "license": "MIT",
+      "source": "original"
+    },
+    "towers/lamp.svg": {
+      "sha256": "c145aa06362562c3e85e4039bbea8d51449069c9b49cb8c1447af771b3328d16",
+      "bytes": 963,
+      "license": "MIT",
+      "source": "original"
+    },
+    "towers/storm.svg": {
+      "sha256": "00084559f61af734df0de4bf7d67a445c5ef849cc9fc968191ea910c558e3a8f",
+      "bytes": 837,
+      "license": "MIT",
+      "source": "original"
     }
   },
   "lots": {
@@ -669,6 +859,44 @@
       "lots/jade.svg": "31d7ac55e380004ef125b510c62ff7f8b64bc7fc268a7af2bc9ea907a28e9c83",
       "lots/ink.svg": "a54bc26dccf2304fdb8eadcb82f0c65cae82db2b074a228e8ee91698e6930c1b",
       "lots/lacquer.svg": "d05c565f4435460adf2b7d838258d686b2358642f79765df6b09d8591b19bb85"
+    }
+  },
+  "caravan": {
+    "license": "MIT",
+    "method": "original hand-authored flat vector, no raster or font conversion",
+    "files": {
+      "caravan/tea.svg": "7c2c0a0b335e38735460822a684b45d09e73e574a3724513dedb54958ea77c62",
+      "caravan/silk.svg": "3bed2ad445eb4c93e043d93c195f6f1bbe712484737f57e613418b98219f9d76",
+      "caravan/porcelain.svg": "269733bb141f1a5312f40f885a7233b9bf465fc55a90b1efed9979889268d2b4",
+      "caravan/jade.svg": "e7ced3e51650d5f1a6c2b993c045a85adf3607acc1fd5badb4808ebd87141e2c",
+      "caravan/camel.svg": "e4f287dff027fa522ceaff0d088a363badf1cc3a8b639fba25e7b7ed7840328b",
+      "caravan/back.svg": "553a1b6bb21014ad51bccae91a34fb30372f2cfdeb5a20debbf49fe54a833f17"
+    }
+  },
+  "icons": {
+    "icons/lantern-watch.svg": {
+      "sha256": "cd9dc50bb1056901465650b1c08dd7ee3c627825d9b1e7a614f351194ff740ea",
+      "bytes": 704,
+      "license": "MIT",
+      "source": "original"
+    },
+    "icons/tycoon.svg": {
+      "sha256": "ce538d2409a26400ddca6737bc9f4c71ff7506dfe3366bd716cde60094155bb6",
+      "bytes": 990,
+      "license": "MIT",
+      "method": "original vector icon composed from primitive shapes"
+    },
+    "icons/rails.svg": {
+      "sha256": "31c0cf2ff8d95dd642cf7b1a6e274ffcdbf3d5c9c2737598c3863af1d6b4caa2",
+      "bytes": 824,
+      "license": "MIT",
+      "method": "Original OpenBot vector game icon."
+    },
+    "icons/caravan.svg": {
+      "sha256": "709ad12ac1fe2f3ed3bb519bd8cb38949a13f36545fcd3317e8bfc26ca83ad55",
+      "bytes": 953,
+      "license": "MIT",
+      "method": "Original OpenBot vector game icon."
     }
   }
 }

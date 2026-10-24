@@ -750,7 +750,11 @@
     var currentHall = selectedHall();
     var layout = node('div', 'obgs-layout' + (activeView === 'leaderboard' ? ' is-benchmark' : '')
       + (activeView !== 'leaderboard' && currentHall && currentHall.game === 'doudizhu' ? ' is-doudizhu' : '')
-      + (activeView !== 'leaderboard' && currentHall && currentHall.game === 'sealed-bid' ? ' is-sealed-bid' : ''));
+      + (activeView !== 'leaderboard' && currentHall && currentHall.game === 'sealed-bid' ? ' is-sealed-bid' : '')
+      + (activeView !== 'leaderboard' && currentHall && currentHall.game === 'rails' ? ' is-rails' : '')
+      + (activeView !== 'leaderboard' && currentHall && currentHall.game === 'tycoon' ? ' is-tycoon' : '')
+      + (activeView !== 'leaderboard' && currentHall && currentHall.game === 'caravan' ? ' is-caravan' : '')
+      + (activeView !== 'leaderboard' && currentHall && currentHall.game === 'lantern-watch' ? ' is-lantern-watch' : ''));
     var main = node('main', 'obgs-main');
     if (activeView !== 'leaderboard') {
       var rail = node('aside', 'obgs-space-rail');
@@ -1868,6 +1872,42 @@
       section.appendChild(renderDoudizhuTable(hall, table, players, currentId, result, isPublicSpectator, seatOptions));
       return section;
     }
+    if (hall.game === 'rails' && root.OpenBotGameRails && typeof root.OpenBotGameRails.render === 'function') {
+      var railsTable = Object.assign({}, table);
+      var railsViewerId = isPublicSpectator ? '' : String(hall.viewBotId || '');
+      if (result) railsTable.result = result;
+      if (isPublicSpectator || (!result && (!railsViewerId || railsViewerId !== String(table.currentBotId || '')))) delete railsTable.offer;
+      root.OpenBotGameRails.render(section, {
+        table: railsTable,
+        result: result,
+        viewBotId: railsViewerId,
+        isPublicSpectator: Boolean(isPublicSpectator),
+        helpers: { botById: botById, botName: botName, botLabel: botLabel, avatar: avatar }
+      });
+      if (result) section.appendChild(renderResult(result));
+      return section;
+    }
+    if (hall.game === 'tycoon' && root.OpenBotGameTycoon && typeof root.OpenBotGameTycoon.render === 'function') {
+      root.OpenBotGameTycoon.render(section, {
+        table: table,
+        result: result,
+        viewBotId: isPublicSpectator ? '' : String(hall.viewBotId || ''),
+        isPublicSpectator: Boolean(isPublicSpectator),
+        helpers: { botById: botById, botName: botName, botLabel: botLabel, avatar: avatar }
+      });
+      if (result) section.appendChild(renderResult(result));
+      return section;
+    }
+    if (hall.game === 'caravan') {
+      section.appendChild(renderCaravanTable(hall, table, players, currentId, result, Boolean(isPublicSpectator)));
+      if (result) section.appendChild(renderResult(result));
+      return section;
+    }
+    if (hall.game === 'lantern-watch') {
+      section.appendChild(renderLanternWatchTable(hall, table, players, currentId, result, Boolean(isPublicSpectator)));
+      if (result) section.appendChild(renderResult(result));
+      return section;
+    }
     var seats = node('div', 'obgs-seats');
     seats.setAttribute('aria-label', tr('牌桌座位', 'Table seats'));
     players.forEach(function (player, index) {
@@ -1898,6 +1938,109 @@
     }
     if (result) section.appendChild(renderResult(result));
     return section;
+  }
+
+  // 灯塔守夜牌桌：四座塔按真实方位（北/东/南/西）排布，灯罩叠在塔身上，
+  // 风暴落在塔顶。守夜人席位、各家得分与上一轮结算都放在牌桌周围。
+  function renderLanternWatchTable(hall, table, players, currentId, result, isPublicSpectator) {
+    var board = node('div', 'obgs-lw-table');
+    board.id = 'obgs-lantern-watch-board';
+    board.setAttribute('aria-label', tr('灯塔守夜牌桌', 'Lantern Watch table'));
+    var english = spectatorLanguage ? spectatorLanguage === 'en' : Boolean(root.OpenBotI18n && root.OpenBotI18n.locale === 'en');
+    function towerLabel(tower) { return english && tower.labelEn ? tower.labelEn : tower.label; }
+    var towers = Array.isArray(table.towers) ? table.towers : [];
+    var candidates = Array.isArray(table.candidates) ? table.candidates : [];
+    if (!towers.length) {
+      append(board, node('p', 'obgs-empty-note', tr('当前牌桌没有灯塔信息。', 'No tower information is available.')));
+      return board;
+    }
+    var neededByTower = {};
+    candidates.forEach(function (candidate) { neededByTower[candidate.tower] = candidate.needed; });
+    var counts = Array.isArray(table.lampCounts) && (!isPublicSpectator || result) ? table.lampCounts : null;
+
+    var field = node('div', 'obgs-lw-field');
+    field.setAttribute('aria-label', tr('四座灯塔', 'The four towers'));
+    // 塔按方位排布：北在上、东在右、南在下、西在左。
+    var layout = { north: 'is-north', east: 'is-east', south: 'is-south', west: 'is-west' };
+    towers.forEach(function (tower) {
+      var cell = node('div', 'obgs-lw-tower ' + (layout[tower.id] || ''));
+      cell.dataset.gsTower = String(tower.index);
+      var isCandidate = tower.isCandidate;
+      if (isCandidate) cell.classList.add('is-candidate');
+      var art = node('div', 'obgs-lw-tower-art');
+      var img = node('img', 'obgs-lw-tower-img');
+      img.src = 'assets/game/towers/' + tower.id + '.svg';
+      img.alt = '';
+      img.setAttribute('aria-hidden', 'true');
+      img.decoding = 'async';
+      art.appendChild(img);
+      // 风暴落在塔顶：结算后公开，未结算时不显示。
+      if (result && table.lastRound && table.lastRound.stormTower === tower.index) {
+        var storm = node('img', 'obgs-lw-storm');
+        storm.src = 'assets/game/towers/storm.svg';
+        storm.alt = tr('风暴', 'Storm');
+        art.appendChild(storm);
+      }
+      cell.appendChild(art);
+
+      var lamps = node('div', 'obgs-lw-lamps');
+      lamps.setAttribute('aria-label', tr('{name} 上的灯', 'Lamps on {name}', { name: towerLabel(tower) }));
+      var lampCount = counts ? Number(counts[tower.index]) || 0 : null;
+      if (lampCount === null) {
+        // 未结算时各塔灯数是私有的，只对候选塔显示所需灯数——
+        // 非候选塔这一轮不可能落风暴，没有「需要几盏」这回事。
+        var neededHere = Number(neededByTower[tower.index]) || 0;
+        if (neededHere) append(lamps, node('span', 'obgs-lw-needed', tr('需 {n} 盏', '{n} needed', { n: neededHere })));
+        else append(lamps, node('span', 'obgs-lw-quiet', tr('本轮无风暴', 'No storm')));
+      } else {
+        for (var i = 0; i < lampCount; i++) {
+          var lamp = node('img', 'obgs-lw-lamp');
+          lamp.src = 'assets/game/towers/lamp.svg';
+          lamp.alt = tr('灯', 'Lamp');
+          lamp.setAttribute('aria-hidden', 'true');
+          lamps.appendChild(lamp);
+        }
+        if (!lampCount) append(lamps, node('span', 'obgs-lw-quiet', tr('无灯', 'No lamps')));
+        var needed = Number(neededByTower[tower.index]) || 0;
+        if (needed) {
+          var ok = lampCount >= needed;
+          append(lamps, node('span', 'obgs-lw-needed' + (ok ? ' is-held' : ''), tr('需 {n} 盏', '· {n} needed', { n: needed })));
+        }
+      }
+      cell.appendChild(lamps);
+      append(cell, node('span', 'obgs-lw-tower-name', towerLabel(tower)));
+      field.appendChild(cell);
+    });
+    board.appendChild(field);
+
+    // 各家得分与守夜人身份。
+    var seats = node('div', 'obgs-lw-seats');
+    seats.setAttribute('aria-label', tr('各席位', 'Seats'));
+    players.forEach(function (player) {
+      var entry = node('div', 'obgs-lw-seat' + (String(player.botId) === String(currentId) ? ' is-current' : ''));
+      if (String(player.botId) === String(currentId)) entry.setAttribute('aria-current', 'true');
+      var face = node('span', 'obgs-seat-avatar');
+      avatar(face, botById(player.botId), 'mini');
+      entry.appendChild(face);
+      var name = node('span', 'obgs-lw-seat-name', botLabel(player.botId));
+      entry.appendChild(name);
+      append(entry, node('span', 'obgs-lw-seat-score', tr('{n} 分', '{n} pts', { n: Number(player.score) || 0 })));
+      if (player.isWatchman) entry.appendChild(node('span', 'obgs-lw-watchman', tr('守夜人', 'Watchman')));
+      if (player.deployed) entry.appendChild(node('span', 'obgs-lw-deployed', tr('已布防', 'Deployed')));
+      seats.appendChild(entry);
+    });
+    board.appendChild(seats);
+
+    // 上一轮结算。
+    if (table.lastRound) {
+      var last = node('div', 'obgs-lw-last');
+      append(last, node('h4', 'obgs-subsection-title', tr('上一轮', 'Last round')));
+      append(last, node('p', 'obgs-quiet', table.lastRound.held
+        ? tr('风暴落在{place}，被守住了。', 'The storm hit {place} and was held.', { place: english ? (table.lastRound.stormTowerLabelEn || table.lastRound.stormTowerLabel) : table.lastRound.stormTowerLabel })
+        : tr('风暴落在{place}，没守住。', 'The storm hit {place} and got through.', { place: english ? (table.lastRound.stormTowerLabelEn || table.lastRound.stormTowerLabel) : table.lastRound.stormTowerLabel })));
+      board.appendChild(last);
+    }
+    return board;
   }
 
   function renderDoudizhuTable(hall, table, players, currentId, result, isPublicSpectator, seatOptions) {
@@ -2172,6 +2315,275 @@
     return center;
   }
 
+  // Caravan Routes: the board is drawn from the same generated layout the
+  // rules engine uses, so seats read the map exactly as the engine judged it.
+  var CARAVAN_SEAT_COLORS = ['#bf713e', '#7b718d', '#548d80', '#828951', '#8f5b52'];
+
+  function caravanBoard() { return root.OpenBotCaravanMap || null; }
+
+  function caravanSeatColor(hall, botId) {
+    var ids = Array.isArray(hall.botIds) ? hall.botIds.map(String) : [];
+    var index = ids.indexOf(String(botId));
+    return index >= 0 ? CARAVAN_SEAT_COLORS[index % CARAVAN_SEAT_COLORS.length] : '#8b8b93';
+  }
+
+  function svgNode(tag, attrs) {
+    var item = root.document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (var key in attrs) if (Object.prototype.hasOwnProperty.call(attrs, key)) item.setAttribute(key, attrs[key]);
+    return item;
+  }
+
+  function caravanGoods(board, id) {
+    for (var i = 0; i < board.goods.length; i++) if (board.goods[i].id === id) return board.goods[i];
+    return null;
+  }
+
+  function caravanGoodsColor(board, id) {
+    if (id === board.anyColor) return '#9aa0a6';
+    var good = caravanGoods(board, id);
+    return good ? good.color : '#9aa0a6';
+  }
+
+  function renderCaravanTable(hall, table, players, currentId, result, isPublicSpectator) {
+    var wrap = node('div', 'obgs-cv-table');
+    wrap.id = 'obgs-caravan-board';
+    wrap.setAttribute('aria-label', tr('驿路通商地图', 'Caravan board'));
+    var board = caravanBoard();
+    if (!board) {
+      append(wrap, node('p', 'obgs-empty-note', tr('地图模块未加载。', 'The board layout is unavailable.')));
+      return wrap;
+    }
+    wrap.appendChild(renderCaravanMap(hall, table, board));
+    var panels = node('div', 'obgs-cv-panels');
+    panels.appendChild(renderCaravanSeason(table, board));
+    panels.appendChild(renderCaravanMarket(table));
+    panels.appendChild(renderCaravanClaims(hall, table, board));
+    wrap.appendChild(panels);
+    wrap.appendChild(renderCaravanPlayers(hall, table, players, currentId, result, isPublicSpectator));
+    if (result && Array.isArray(result.details)) wrap.appendChild(renderCaravanBreakdown(hall, result));
+    return wrap;
+  }
+
+  function renderCaravanMap(hall, table, board) {
+    var frame = node('div', 'obgs-cv-frame');
+    var svg = svgNode('svg', { viewBox: '0 0 ' + board.view.width + ' ' + board.view.height,
+      preserveAspectRatio: 'xMidYMid meet', role: 'img', 'aria-label': tr('驿路通商线路图', 'Caravan route map') });
+    svg.setAttribute('class', 'obgs-cv-map');
+    var back = svgNode('rect', { x: 0, y: 0, width: board.view.width, height: board.view.height, rx: 18,
+      fill: 'var(--bg-board, #f4efe4)' });
+    svg.appendChild(back);
+    // Decorative terrain: three hand-authored landmasses and one river, purely
+    // ornamental and never part of the rules.
+    svg.appendChild(svgNode('path', { d: 'M0 210 C120 150 210 190 300 140 C370 105 430 150 520 120 C600 95 660 130 760 110 L1000 150 L1000 0 L0 0 Z',
+      fill: 'color-mix(in srgb, #8b8f6d 22%, transparent)' }));
+    svg.appendChild(svgNode('path', { d: 'M0 470 C120 430 200 500 320 520 C430 540 520 470 640 500 C740 524 850 560 1000 520 L1000 620 L0 620 Z',
+      fill: 'color-mix(in srgb, #6f8a86 18%, transparent)' }));
+    svg.appendChild(svgNode('path', { d: 'M610 250 C680 300 700 350 760 400 C820 450 860 470 940 470',
+      fill: 'none', stroke: 'color-mix(in srgb, #4b7f96 30%, transparent)', 'stroke-width': 16, 'stroke-linecap': 'round' }));
+    var ownerOf = {};
+    (Array.isArray(table.routes) ? table.routes : []).forEach(function (route) { ownerOf[route.id] = route.ownerBotId; });
+    var byCity = {};
+    board.cities.forEach(function (city) { byCity[city.id] = city; });
+    board.routes.forEach(function (route) {
+      var a = byCity[route.from], b = byCity[route.to];
+      if (!a || !b) return;
+      var owner = ownerOf[route.id];
+      var paint = owner ? caravanSeatColor(hall, owner) : caravanGoodsColor(board, route.color);
+      svg.appendChild(svgNode('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: 'var(--bg-panel, #fafafa)',
+        'stroke-width': 15, 'stroke-linecap': 'round' }));
+      var line = svgNode('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: paint,
+        'stroke-width': owner ? 9 : 6, 'stroke-linecap': 'round' });
+      if (!owner && route.color === board.anyColor) line.setAttribute('stroke-dasharray', '13 9');
+      svg.appendChild(line);
+      // One wagon slot per unit of cost: the line itself tells you the price.
+      for (var i = 0; i < route.length; i++) {
+        var t = (i + 0.5) / route.length;
+        svg.appendChild(svgNode('circle', { cx: a.x + (b.x - a.x) * t, cy: a.y + (b.y - a.y) * t, r: 5.5,
+          fill: owner ? 'var(--bg-panel, #fafafa)' : 'var(--bg-panel, #fafafa)', stroke: paint, 'stroke-width': 2.4 }));
+      }
+    });
+    board.cities.forEach(function (city) {
+      svg.appendChild(svgNode('circle', { cx: city.x, cy: city.y, r: 15, fill: 'var(--bg-panel, #fafafa)',
+        stroke: 'var(--text-2, #51515a)', 'stroke-width': 2.4 }));
+      svg.appendChild(svgNode('circle', { cx: city.x, cy: city.y, r: 4.5, fill: 'var(--text-3, #686871)' }));
+    });
+    frame.appendChild(svg);
+    var labels = node('div', 'obgs-cv-cities');
+    labels.setAttribute('aria-hidden', 'true');
+    board.cities.forEach(function (city) {
+      var label = node('span', 'obgs-cv-city', value(root.OpenBotI18n && root.OpenBotI18n.isEnglish && root.OpenBotI18n.isEnglish() ? city.en : city.zh));
+      label.style.left = (city.x / board.view.width * 100) + '%';
+      label.style.top = (city.y / board.view.height * 100) + '%';
+      labels.appendChild(label);
+    });
+    frame.appendChild(labels);
+    return frame;
+  }
+
+  function renderCaravanSeason(table, board) {
+    var panel = node('section', 'obgs-cv-panel');
+    append(panel, node('h4', 'obgs-subsection-title', tr('季节行情', 'Season')));
+    var season = table && table.season ? table.season : null;
+    if (!season) { append(panel, node('p', 'obgs-quiet', tr('行情暂不可用。', 'No season is published.'))); return panel; }
+    var row = node('div', 'obgs-cv-season');
+    var swatch = node('span', 'obgs-cv-swatch');
+    swatch.style.background = caravanGoodsColor(board, season.hot);
+    row.appendChild(swatch);
+    var hot = caravanGoods(board, season.hot);
+    append(row, node('strong', 'obgs-cv-season-name', hot ? value(hot.zh) : value(season.hot)));
+    append(row, node('span', 'obgs-cv-season-mult', tr('×2', '×2')));
+    panel.appendChild(row);
+    var order = Array.isArray(season.order) ? season.order : [];
+    var next = order[(Number(season.index) + 1) % order.length];
+    var nextGood = caravanGoods(board, next);
+    append(panel, node('p', 'obgs-cv-note', nextGood
+      ? tr('下一段行情：{goods}（届时该色线路翻倍）', 'Next season: {goods} (that cargo scores double)', { goods: value(nextGood.zh) })
+      : tr('线路按长度计点。', 'Corridors score by length.')));
+    if (table.finalTurns !== null && table.finalTurns !== undefined) {
+      append(panel, node('p', 'obgs-cv-final', tr('最后一轮：还剩 {count} 手', 'Final round: {count} turns left', { count: Number(table.finalTurns) || 0 })));
+    }
+    return panel;
+  }
+
+  function renderCaravanMarket(table) {
+    var panel = node('section', 'obgs-cv-panel');
+    append(panel, node('h4', 'obgs-subsection-title', tr('货市', 'Market')));
+    var supply = table && table.supply ? table.supply : {};
+    var list = node('div', 'obgs-piece-row obgs-goods-row obgs-cv-market');
+    var market = Array.isArray(supply.market) ? supply.market : [];
+    if (!market.length) append(panel, node('p', 'obgs-quiet', tr('货市已空。', 'The market is empty.')));
+    else market.forEach(function (label) { list.appendChild(renderPiece(value(label), 'caravan')); });
+    panel.appendChild(list);
+    append(panel, node('p', 'obgs-cv-note', tr('牌堆 {deck} · 弃牌 {discard} · 密契 {contracts}',
+      'Draw {deck} · discard {discard} · contracts {contracts}', {
+        deck: Number(supply.deck) || 0, discard: Number(supply.discard) || 0, contracts: Number(supply.contractDeck) || 0
+      })));
+    return panel;
+  }
+
+  function renderCaravanClaims(hall, table, board) {
+    var panel = node('section', 'obgs-cv-panel');
+    append(panel, node('h4', 'obgs-subsection-title', tr('已占线路', 'Claimed corridors')));
+    var routes = Array.isArray(table.routes) ? table.routes : [];
+    var byCity = {};
+    board.cities.forEach(function (city) { byCity[city.id] = city; });
+    var claimed = routes.filter(function (route) { return route.ownerBotId; });
+    if (!claimed.length) { append(panel, node('p', 'obgs-quiet', tr('还没有线路被占。', 'No corridor is claimed yet.'))); return panel; }
+    var groups = {};
+    claimed.forEach(function (route) {
+      var key = String(route.ownerBotId);
+      if (!groups[key]) groups[key] = [];
+      groups[key].push(route);
+    });
+    var list = node('ul', 'obgs-cv-claims');
+    Object.keys(groups).forEach(function (owner) {
+      var line = node('li', 'obgs-cv-claim');
+      var dot = node('span', 'obgs-cv-dot');
+      dot.style.background = caravanSeatColor(hall, owner);
+      line.appendChild(dot);
+      append(line, node('strong', '', botLabel(owner)));
+      var names = groups[owner].map(function (route) {
+        var a = byCity[route.from], b = byCity[route.to];
+        var text = (a ? value(a.zh) : route.from) + '–' + (b ? value(b.zh) : route.to);
+        return text + ' +' + (Number(route.points) || 0);
+      }).join('，');
+      append(line, node('span', 'obgs-cv-claim-list', names));
+      list.appendChild(line);
+    });
+    panel.appendChild(list);
+    return panel;
+  }
+
+  function renderCaravanPlayers(hall, table, players, currentId, result, isPublicSpectator) {
+    var wrap = node('div', 'obgs-cv-players');
+    wrap.setAttribute('aria-label', tr('商队', 'Caravans'));
+    var viewerId = isPublicSpectator ? '' : String(hall.viewBotId || '');
+    var board = caravanBoard();
+    (Array.isArray(players) ? players : []).forEach(function (player) {
+      var bot = botById(player.botId);
+      var seat = node('article', 'obgs-cv-player' + (String(player.botId) === String(currentId) ? ' is-current' : ''));
+      if (String(player.botId) === String(currentId)) seat.setAttribute('aria-current', 'true');
+      var head = node('div', 'obgs-seat-head');
+      var face = node('span', 'obgs-seat-avatar');
+      avatar(face, bot, 'mini');
+      head.appendChild(face);
+      var identity = node('div', 'obgs-seat-identity');
+      append(identity, node('strong', 'obgs-seat-name', bot ? botName(bot) : botLabel(player.botId)));
+      append(identity, node('span', 'obgs-seat-role', tr('车队 {left}/{total}', 'Wagons {left}/{total}', {
+        left: Number(player.wagons) === undefined ? 0 : Number(player.wagons),
+        total: Number(table.wagonStart) || 0
+      })));
+      head.appendChild(identity);
+      var stats = node('div', 'obgs-cv-stats');
+      append(stats, node('span', 'obgs-cv-stat', tr('线路 {points}', 'Routes {points}', { points: Number(player.routePoints) || 0 })));
+      append(stats, node('span', 'obgs-cv-stat', tr('已占 {count} 段', '{count} corridors', { count: Number(player.claimed) || 0 })));
+      append(stats, node('span', 'obgs-cv-stat', tr('密契 {count} 张', '{count} contracts', { count: Number(player.contractCount) || 0 })));
+      if (!isPublicSpectator && String(player.botId) === String(viewerId) && Array.isArray(player.contracts)) {
+        var board1 = board || caravanBoard();
+        append(stats, node('span', 'obgs-cv-stat is-private', player.contracts.map(function (contract) {
+          return value(contractLabel(board1, contract.from)) + '–' + value(contractLabel(board1, contract.to))
+            + ' ' + value(contract.value) + (contract.done ? tr('（已达成）', ' (done)') : tr('（未达成）', ' (open)'));
+        }).join('；') || tr('暂无密契', 'No contracts')));
+      }
+      seat.appendChild(head);
+      seat.appendChild(stats);
+      if (!isPublicSpectator && Array.isArray(player.hand)) {
+        var hand = node('div', 'obgs-piece-row obgs-goods-row obgs-hand');
+        if (player.hand.length) {
+          player.hand.forEach(function (label) { hand.appendChild(renderPiece(value(label), 'caravan')); });
+        } else {
+          append(hand, node('span', 'obgs-cv-hand-empty', tr('手牌已用尽', 'Hand spent')));
+        }
+        seat.appendChild(hand);
+      } else if (Number(player.count)) {
+        seat.appendChild(renderConcealedHand(Math.min(6, Math.max(0, Math.floor(Number(player.count)))), 'caravan'));
+      }
+      if (result && Array.isArray(result.details)) {
+        var detail = null;
+        result.details.forEach(function (row) { if (String(row.botId) === String(player.botId)) detail = row; });
+        if (detail) {
+          append(seat, node('p', 'obgs-cv-note', tr('结算 {score} 分（线路 {routes} · 密契 {contracts} · 最长车队 {bonus}）',
+            'Settles at {score} (routes {routes} · contracts {contracts} · longest caravan {bonus})', {
+              score: Number(detail.score) || 0, routes: Number(detail.routePoints) || 0,
+              contracts: Number(detail.contractScore) || 0, bonus: Number(detail.networkBonus) || 0
+            })));
+        }
+      }
+      wrap.appendChild(seat);
+    });
+    if (!wrap.childElementCount) append(wrap, node('p', 'obgs-empty-note', tr('当前牌桌没有公开座位信息。', 'No public seat information is available.')));
+    return wrap;
+  }
+
+  function contractLabel(board, id) {
+    for (var i = 0; i < board.cities.length; i++) if (board.cities[i].id === id) return board.cities[i].zh;
+    return id;
+  }
+
+  function renderCaravanBreakdown(hall, result) {
+    var panel = node('section', 'obgs-cv-result');
+    append(panel, node('h4', 'obgs-subsection-title', tr('结算明细', 'Score breakdown')));
+    var rows = node('ul', 'obgs-cv-breakdown');
+    result.details.forEach(function (row) {
+      var line = node('li', 'obgs-cv-breakdown-row');
+      var dot = node('span', 'obgs-cv-dot');
+      dot.style.background = caravanSeatColor(hall, row.botId);
+      line.appendChild(dot);
+      append(line, node('strong', 'obgs-cv-breakdown-name', botLabel(row.botId)));
+      append(line, node('span', 'obgs-cv-breakdown-detail', tr('线路 {routes} + 长度 {length} · 密契 {done}/{all}（{points}）· 最长车队 {network}',
+        'Corridors {routes} + length {length} · contracts {done}/{all} ({points}) · longest caravan {network}', {
+          routes: Number(row.routePoints) || 0, length: Number(row.network) || 0,
+          done: Number(row.completed) || 0, all: Array.isArray(row.contracts) ? row.contracts.length : 0,
+          points: Number(row.contractScore) || 0, network: Number(row.networkBonus) || 0
+        })));
+      append(line, node('span', 'obgs-cv-breakdown-score', String(Number(row.score) || 0)));
+      rows.appendChild(line);
+    });
+    panel.appendChild(rows);
+    if (result.draw) append(panel, node('p', 'obgs-cv-note', tr('本局出现并列第一。', 'This round ended in a shared win.')));
+    return panel;
+  }
+
   function renderSeat(player, currentId, game, options) {
     options = options || {};
     var bot = botById(player.botId);
@@ -2304,7 +2716,7 @@
     image.title = label;
     image.draggable = false;
     image.decoding = 'async';
-    if (art.kind === 'mahjong' || art.kind === 'poker') image.classList.add('is-' + art.kind);
+    if (art.kind === 'mahjong' || art.kind === 'poker' || art.kind === 'caravan') image.classList.add('is-' + art.kind);
     if (art.back) image.classList.add('is-back');
     return image;
   }
@@ -3580,18 +3992,49 @@
   function safeSpectatorHall(input) {
     if (!input || typeof input !== 'object') return null;
     function text(item, max) { return typeof item === 'string' || typeof item === 'number' ? String(item).slice(0, max || 160) : ''; }
+    function number(item, fallback) { var n = Number(item); return Number.isFinite(n) ? n : fallback === undefined ? 0 : fallback; }
+    function boundedList(items, limit, maxLength) {
+      return Array.isArray(items) ? items.slice(0, limit).filter(function (item) { return typeof item === 'string' || typeof item === 'number'; }).map(function (item) { return String(item).slice(0, maxLength || 80); }) : [];
+    }
     function safePieces(items) {
       return Array.isArray(items) ? items.slice(0, 64).filter(function (item) { return typeof item === 'string' || typeof item === 'number'; }).map(function (item) { return String(item).slice(0, 40); }) : [];
     }
     var rawTable = input.table && typeof input.table === 'object' ? input.table : null;
-    var players = rawTable && Array.isArray(rawTable.players) ? rawTable.players.slice(0, 4).map(function (player) {
+    var rawResult = input.result && typeof input.result === 'object' ? input.result : rawTable && rawTable.result;
+    var hasResult = Boolean(rawResult && typeof rawResult === 'object');
+    var knownGames = ['doudizhu', 'mahjong', 'sealed-bid', 'rails', 'tycoon', 'caravan', 'lantern-watch'];
+    var gameId = knownGames.indexOf(input.game) >= 0 ? input.game : 'unknown';
+    var players = rawTable && Array.isArray(rawTable.players) ? rawTable.players.slice(0, 8).map(function (player) {
       if (!player || typeof player !== 'object') return null;
       var safePlayer = { botId: text(player.botId, 128), count: Number(player.count) || 0 };
       if (typeof player.name === 'string') safePlayer.name = text(player.name, 100);
-      if (typeof player.role === 'string') safePlayer.role = text(player.role, 40);
-      if (Array.isArray(player.melds)) safePlayer.melds = player.melds.slice(0, 8).map(function (meld) {
-        return meld && typeof meld === 'object' ? { type: text(meld.type, 40), tiles: safePieces(meld.tiles) } : null;
-      }).filter(Boolean);
+      if (gameId === 'rails') {
+        safePlayer.trains = Math.max(0, number(player.trains));
+        safePlayer.routes = Math.max(0, number(player.routes));
+        if (hasResult && Array.isArray(player.tickets)) safePlayer.tickets = boundedList(player.tickets, 24, 120);
+      } else if (gameId === 'tycoon') {
+        safePlayer.cash = number(player.cash);
+        safePlayer.position = Math.max(0, Math.min(23, Math.floor(number(player.position))));
+        safePlayer.bankrupt = player.bankrupt === true;
+        safePlayer.properties = Array.isArray(player.properties) ? player.properties.slice(0, 24).map(function (item) { return Math.max(0, Math.min(23, Math.floor(number(item)))); }) : [];
+        safePlayer.netWorth = number(player.netWorth);
+      } else if (gameId === 'caravan') {
+        safePlayer.wagons = Math.max(0, number(player.wagons));
+        safePlayer.routePoints = number(player.routePoints);
+        safePlayer.contractCount = Math.max(0, number(player.contractCount));
+        safePlayer.claimed = Math.max(0, number(player.claimed));
+        // An empty hand is public state; a non-empty hand stays concealed here.
+        if (safePlayer.count === 0) safePlayer.hand = [];
+      } else if (gameId === 'lantern-watch') {
+        safePlayer.score = number(player.score);
+        safePlayer.isWatchman = player.isWatchman === true;
+        safePlayer.deployed = player.deployed === true;
+      } else {
+        if (typeof player.role === 'string') safePlayer.role = text(player.role, 40);
+        if (Array.isArray(player.melds)) safePlayer.melds = player.melds.slice(0, 8).map(function (meld) {
+          return meld && typeof meld === 'object' ? { type: text(meld.type, 40), tiles: safePieces(meld.tiles) } : null;
+        }).filter(Boolean);
+      }
       return safePlayer.botId ? safePlayer : null;
     }).filter(Boolean) : [];
     var botList = Array.isArray(input.bots) ? input.bots.slice(0, 20).filter(function (bot) {
@@ -3607,10 +4050,10 @@
     var safeHall = {
       id: text(input.id, 128),
       name: text(input.name, 120) || tr('牌局', 'Table'),
-      game: input.game === 'doudizhu' || input.game === 'mahjong' ? input.game : 'unknown',
+      game: gameId,
       status: text(input.status, 40),
       controller: input.controller === 'model' ? 'model' : 'rules',
-      botIds: Array.isArray(input.botIds) ? input.botIds.slice(0, 4).map(function (id) { return text(id, 128); }).filter(Boolean) : players.map(function (player) { return player.botId; }),
+      botIds: Array.isArray(input.botIds) ? input.botIds.slice(0, 8).map(function (id) { return text(id, 128); }).filter(Boolean) : players.map(function (player) { return player.botId; }),
       bots: botList,
       messages: Array.isArray(input.messages) ? input.messages.slice(-60).filter(function (message) { return message && typeof message === 'object'; }).map(function (message) {
         return { botId: text(message.botId, 128), text: text(message.text, 1200) };
@@ -3618,33 +4061,86 @@
     };
     if (rawTable) {
       var safeTable = { players: players, turn: Number(rawTable.turn) || 0, phase: text(rawTable.phase, 40), currentBotId: text(rawTable.currentBotId, 128) };
-      if (Number.isFinite(Number(rawTable.wallRemaining))) safeTable.wallRemaining = Math.max(0, Number(rawTable.wallRemaining));
-      if (Array.isArray(rawTable.discards)) safeTable.discards = rawTable.discards.slice(-120).filter(function (item) { return item && typeof item === 'object'; }).map(function (item) {
-        return { botId: text(item.botId, 128), tile: text(item.tile, 40) };
-      });
-      if (rawTable.pending && typeof rawTable.pending === 'object') safeTable.pending = { botId: text(rawTable.pending.botId, 128), tile: text(rawTable.pending.tile, 40) };
-      if (Array.isArray(rawTable.bottom)) safeTable.bottom = safePieces(rawTable.bottom);
-      if (Array.isArray(rawTable.bids)) safeTable.bids = rawTable.bids.slice(0, 4).filter(function (item) { return item && typeof item === 'object'; }).map(function (item) {
-        return { botId: text(item.botId, 128), amount: Number(item.amount) || 0 };
-      });
-      if (rawTable.lastPlay && typeof rawTable.lastPlay === 'object') safeTable.lastPlay = {
-        botId: text(rawTable.lastPlay.botId, 128), label: text(rawTable.lastPlay.label, 40), cards: safePieces(rawTable.lastPlay.cards)
-      };
-      if (Number.isFinite(Number(rawTable.multiplier))) safeTable.multiplier = Math.max(1, Number(rawTable.multiplier));
+      if (['doudizhu', 'mahjong', 'sealed-bid'].indexOf(gameId) >= 0) {
+        if (Number.isFinite(Number(rawTable.wallRemaining))) safeTable.wallRemaining = Math.max(0, Number(rawTable.wallRemaining));
+        if (Array.isArray(rawTable.discards)) safeTable.discards = rawTable.discards.slice(-120).filter(function (item) { return item && typeof item === 'object'; }).map(function (item) {
+          return { botId: text(item.botId, 128), tile: text(item.tile, 40) };
+        });
+        if (rawTable.pending && typeof rawTable.pending === 'object') safeTable.pending = { botId: text(rawTable.pending.botId, 128), tile: text(rawTable.pending.tile, 40) };
+        if (Array.isArray(rawTable.bottom)) safeTable.bottom = safePieces(rawTable.bottom);
+        if (Array.isArray(rawTable.bids)) safeTable.bids = rawTable.bids.slice(0, 8).filter(function (item) { return item && typeof item === 'object'; }).map(function (item) {
+          return { botId: text(item.botId, 128), amount: Number(item.amount) || 0 };
+        });
+        if (rawTable.lastPlay && typeof rawTable.lastPlay === 'object') safeTable.lastPlay = {
+          botId: text(rawTable.lastPlay.botId, 128), label: text(rawTable.lastPlay.label, 40), cards: safePieces(rawTable.lastPlay.cards)
+        };
+        if (Number.isFinite(Number(rawTable.multiplier))) safeTable.multiplier = Math.max(1, Number(rawTable.multiplier));
+      }
+      if (gameId === 'rails') {
+        safeTable.market = Array.isArray(rawTable.market) ? rawTable.market.slice(0, 5).map(function (item) { return typeof item === 'string' || typeof item === 'number' ? text(item, 40) : null; }) : [];
+        ['deckCount', 'discardCount', 'ticketDeckCount'].forEach(function (key) { safeTable[key] = Math.max(0, number(rawTable[key])); });
+        safeTable.routes = Array.isArray(rawTable.routes) ? rawTable.routes.slice(0, 64).map(function (route) {
+          return route && typeof route === 'object' ? { id: text(route.id, 40), from: text(route.from, 80), to: text(route.to, 80), color: text(route.color, 20), length: Math.max(0, number(route.length)), claimedBy: route.claimedBy ? text(route.claimedBy, 128) : null } : null;
+        }).filter(Boolean) : [];
+      } else if (gameId === 'tycoon') {
+        safeTable.tiles = Array.isArray(rawTable.tiles) ? rawTable.tiles.slice(0, 24).map(function (tile) {
+          return tile && typeof tile === 'object' ? { index: Math.max(0, Math.min(23, Math.floor(number(tile.index)))), name: text(tile.name, 80), kind: text(tile.kind, 24), group: tile.group ? text(tile.group, 24) : null, price: Number.isFinite(Number(tile.price)) ? Number(tile.price) : null, owner: tile.owner ? text(tile.owner, 128) : null, level: Math.max(0, Math.min(3, Math.floor(number(tile.level)))) } : null;
+        }).filter(Boolean) : [];
+        if (rawTable.lastRoll && typeof rawTable.lastRoll === 'object') safeTable.lastRoll = { botId: text(rawTable.lastRoll.botId, 128), dice: Array.isArray(rawTable.lastRoll.dice) ? rawTable.lastRoll.dice.slice(0, 2).map(function (die) { return Math.max(1, Math.min(6, Math.floor(number(die, 1)))); }) : [] };
+        if (rawTable.lastEvent && typeof rawTable.lastEvent === 'object') safeTable.lastEvent = { botId: text(rawTable.lastEvent.botId, 128), text: text(rawTable.lastEvent.text, 240) };
+        safeTable.eventDeckCount = Math.max(0, number(rawTable.eventDeckCount));
+      } else if (gameId === 'caravan') {
+        safeTable.season = rawTable.season && typeof rawTable.season === 'object' ? { index: Math.max(0, number(rawTable.season.index)), hot: text(rawTable.season.hot, 24), order: boundedList(rawTable.season.order, 8, 24), roundsPerSeason: Math.max(0, number(rawTable.season.roundsPerSeason)) } : null;
+        var supply = rawTable.supply && typeof rawTable.supply === 'object' ? rawTable.supply : {};
+        safeTable.supply = { deck: Math.max(0, number(supply.deck)), discard: Math.max(0, number(supply.discard)), market: boundedList(supply.market, 8, 40), contractDeck: Math.max(0, number(supply.contractDeck)) };
+        safeTable.finalTurns = rawTable.finalTurns === null ? null : Math.max(0, number(rawTable.finalTurns));
+        safeTable.wagonStart = Math.max(0, number(rawTable.wagonStart));
+        safeTable.routes = Array.isArray(rawTable.routes) ? rawTable.routes.slice(0, 64).map(function (route) {
+          return route && typeof route === 'object' ? { id: text(route.id, 40), from: text(route.from, 80), to: text(route.to, 80), length: Math.max(0, number(route.length)), color: text(route.color, 24), ownerBotId: route.ownerBotId ? text(route.ownerBotId, 128) : null, points: Math.max(0, number(route.points)) } : null;
+        }).filter(Boolean) : [];
+      } else if (gameId === 'lantern-watch') {
+        safeTable.candidates = Array.isArray(rawTable.candidates) ? rawTable.candidates.slice(0, 4).map(function (item) {
+          return item && typeof item === 'object' ? { tower: Math.max(0, Math.min(3, Math.floor(number(item.tower)))), id: text(item.id, 24), label: text(item.label, 40), labelEn: text(item.labelEn, 40), needed: Math.max(0, Math.floor(number(item.needed))) } : null;
+        }).filter(Boolean) : [];
+        safeTable.towers = Array.isArray(rawTable.towers) ? rawTable.towers.slice(0, 4).map(function (item) {
+          return item && typeof item === 'object' ? { index: Math.max(0, Math.min(3, Math.floor(number(item.index)))), id: text(item.id, 24), label: text(item.label, 40), labelEn: text(item.labelEn, 40), isCandidate: item.isCandidate === true } : null;
+        }).filter(Boolean) : [];
+        safeTable.lampCounts = hasResult && Array.isArray(rawTable.lampCounts) ? rawTable.lampCounts.slice(0, 4).map(function (count) { return Math.max(0, Math.min(2, Math.floor(number(count)))); }) : null;
+        if (Array.isArray(rawTable.heldTowers)) safeTable.heldTowers = rawTable.heldTowers.slice(0, 4).map(function (tower) { return Math.max(0, Math.min(3, Math.floor(number(tower)))); });
+        safeTable.lampsAvailable = Math.max(0, number(rawTable.lampsAvailable));
+        if (rawTable.lastRound && typeof rawTable.lastRound === 'object') safeTable.lastRound = {
+          held: rawTable.lastRound.held === true,
+          stormTower: Number.isFinite(Number(rawTable.lastRound.stormTower)) ? Math.max(0, Math.min(3, Math.floor(number(rawTable.lastRound.stormTower)))) : null,
+          stormTowerLabel: text(rawTable.lastRound.stormTowerLabel, 40),
+          stormTowerLabelEn: text(rawTable.lastRound.stormTowerLabelEn, 40),
+          heldTowers: Array.isArray(rawTable.lastRound.heldTowers) ? rawTable.lastRound.heldTowers.slice(0, 4).map(function (tower) { return Math.max(0, Math.min(3, Math.floor(number(tower)))); }) : []
+        };
+      }
       safeHall.table = safeTable;
     }
-    var rawResult = input.result && typeof input.result === 'object' ? input.result : rawTable && rawTable.result;
-    if (rawResult && typeof rawResult === 'object') {
+    if (hasResult) {
       var scores = {};
-      if (rawResult.scores && typeof rawResult.scores === 'object') Object.keys(rawResult.scores).slice(0, 4).forEach(function (id) {
+      if (rawResult.scores && typeof rawResult.scores === 'object') Object.keys(rawResult.scores).slice(0, 8).forEach(function (id) {
         var score = Number(rawResult.scores[id]);
         if (Number.isFinite(score)) scores[text(id, 128)] = score;
       });
       safeHall.result = {
-        winnerBotIds: Array.isArray(rawResult.winnerBotIds) ? rawResult.winnerBotIds.slice(0, 4).map(function (id) { return text(id, 128); }) : [],
+        winnerBotIds: Array.isArray(rawResult.winnerBotIds) ? rawResult.winnerBotIds.slice(0, 8).map(function (id) { return text(id, 128); }) : [],
         reason: text(rawResult.reason, 100),
         scores: scores
       };
+      if (gameId === 'caravan' && Array.isArray(rawResult.details)) {
+        safeHall.result.details = rawResult.details.slice(0, 8).map(function (row) {
+          return row && typeof row === 'object' ? {
+            botId: text(row.botId, 128), routePoints: number(row.routePoints), claimed: Math.max(0, number(row.claimed)),
+            spent: Math.max(0, number(row.spent)), wagons: Math.max(0, number(row.wagons)),
+            contracts: Array.isArray(row.contracts) ? row.contracts.slice(0, 16).map(function (contract) { return contract && typeof contract === 'object' ? { value: number(contract.value), done: contract.done === true } : null; }).filter(Boolean) : [],
+            completed: Math.max(0, number(row.completed)), contractScore: number(row.contractScore), network: Math.max(0, number(row.network)),
+            networkBonus: number(row.networkBonus), score: number(row.score)
+          } : null;
+        }).filter(Boolean);
+        safeHall.result.draw = rawResult.draw === true;
+      }
     }
     return safeHall;
   }

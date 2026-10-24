@@ -23,11 +23,24 @@
     entries['tiles:' + label] = { src: 'assets/game/mahjong/' + ['Ton','Nan','Shaa','Pei','Chun','Hatsu','Haku'][index] + '.svg', alt: label, kind: 'mahjong', back: false };
   });
   entries['tiles:■'] = { src: 'assets/game/mahjong/Back.svg', alt: '未公开的麻将牌', kind: 'mahjong', back: true };
+  // Rails: engine labels remain the keys, while vector cards supply their faces.
+  var railCards = { '红车皮': 'red', '橙车皮': 'orange', '黄车皮': 'yellow', '绿车皮': 'green', '蓝车皮': 'blue', '紫车皮': 'purple', '黑车皮': 'black', '白车皮': 'white' };
+  Object.keys(railCards).forEach(function (label) {
+    entries['rails:' + label] = { src: 'assets/game/rails/train-' + railCards[label] + '.svg', alt: label, kind: 'rails', back: false };
+  });
+  entries['rails:机车'] = { src: 'assets/game/rails/train-loc.svg', alt: '机车', kind: 'rails', back: false };
+  entries['rails:任务票'] = { src: 'assets/game/rails/ticket.svg', alt: '运输任务票', kind: 'rails', back: false };
+  entries['rails:车皮'] = { src: 'assets/game/rails/train-piece.svg', alt: '火车棋子', kind: 'rails', back: false };
   // Sealed-Bid Auction lots: one original vector motif per family, so a lot is
   // always recognisable as an object rather than a number.
   [['tea', '茶器'], ['silk', '绸缎'], ['porcelain', '瓷器'], ['jade', '玉器'], ['ink', '墨与砚'], ['lacquer', '漆器']].forEach(function (pair) {
     entries['lots:' + pair[0]] = { src: 'assets/game/lots/' + pair[0] + '.svg', alt: pair[1] + '藏品', kind: 'lot', back: false };
   });
+  // Caravan goods use the engine's public labels and include a real card back.
+  [['茶', 'tea'], ['丝', 'silk'], ['瓷', 'porcelain'], ['玉', 'jade'], ['驼票', 'camel']].forEach(function (pair) {
+    entries['caravan:' + pair[0]] = { src: 'assets/game/caravan/' + pair[1] + '.svg', alt: pair[0], kind: 'caravan', back: false };
+  });
+  entries['caravan:back'] = { src: 'assets/game/caravan/back.svg', alt: '未公开的货票', kind: 'caravan', back: true };
   Object.keys(entries).forEach(function (key) { Object.freeze(entries[key]); });
   Object.freeze(entries);
   var api = Object.freeze({

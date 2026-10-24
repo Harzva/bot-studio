@@ -7,7 +7,7 @@
   "arch": "arm64",
   "minimumMacOS": 15,
   "asset": {
-    "url": null,
+    "url": "https://github.com/Harzva/dsh-desktop-capture/releases/download/v0.2.2/openbot-dsh-desktop-capture-0.2.2.tgz",
     "sha256": "aa4228782b0a902f1fae5608337a3931ce05b32dcd4e9696461cf19c7c38f6da",
     "bytes": 240350
   },

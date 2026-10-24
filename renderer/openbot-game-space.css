@@ -519,6 +519,18 @@
   .obgs-layout.is-doudizhu .obgs-viewer-control,
   .obgs-layout.is-sealed-bid .obgs-viewer-control { margin-top: 4px; }
   .obgs-layout.is-doudizhu .obgs-hall-error { margin-top: 4px; padding: 4px 7px; font-size: 10.5px; line-height: 1.35; }
+  .obgs-layout.is-lantern-watch .obgs-space-rail { padding: 8px 7px; }
+  .obgs-layout.is-lantern-watch .obgs-rail-head { padding: 0 2px 6px; }
+  .obgs-layout.is-lantern-watch .obgs-space-item { padding: 7px 7px; }
+  .obgs-layout.is-lantern-watch .obgs-main { padding-top: 7px; padding-bottom: 8px; }
+  .obgs-layout.is-lantern-watch .obgs-view-nav { min-height: 30px; margin: -3px 0 5px; }
+  .obgs-layout.is-lantern-watch .obgs-view-tab { min-height: 29px; }
+  .obgs-layout.is-lantern-watch .obgs-workspace-head { gap: 8px; padding-bottom: 5px; }
+  .obgs-layout.is-lantern-watch .obgs-workspace-head .obgs-space-member-count,
+  .obgs-layout.is-lantern-watch .obgs-workspace-head .obgs-members { display: none; }
+  .obgs-layout.is-lantern-watch .obgs-space-copy { min-width: 0; flex: 1 1 auto; }
+  .obgs-layout.is-lantern-watch .obgs-workspace-head > .obgs-primary { min-height: 28px; padding: 4px 8px; }
+  .obgs-layout.is-lantern-watch .obgs-workspace-grid { gap: 4px; padding-top: 5px; }
   .obgs-layout.is-doudizhu .obgs-rules-note,
   .obgs-layout.is-sealed-bid .obgs-rules-note { margin-top: 4px; }
   .obgs-layout.is-doudizhu .obgs-rules-note summary,
@@ -1100,4 +1112,144 @@
   min-width: 108px;
   max-width: min(120px, calc(100% - 16px));
   transform: none;
+}
+
+/* Caravan Routes: route map first, then market/season panels and player rows. */
+.obgs-cv-table { min-width: 0; }
+.obgs-cv-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1000 / 620;
+  overflow: hidden;
+  border: 1px solid var(--border-soft, var(--border, #d3d3d9));
+  border-radius: 10px;
+  background: var(--bg-board, #f4efe4);
+}
+.obgs-cv-map { display: block; width: 100%; height: 100%; }
+.obgs-cv-cities { position: absolute; inset: 0; pointer-events: none; }
+.obgs-cv-city {
+  position: absolute;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--bg-panel, #fafafa) 80%, transparent);
+  color: var(--text-2, #51515a);
+  font-size: 9.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+  transform: translate(-50%, 11px);
+}
+.obgs-cv-panels {
+  display: grid;
+  margin-top: 9px;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(178px, 1fr));
+}
+.obgs-cv-panel {
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--border-soft, var(--border, #d3d3d9));
+  border-radius: 7px;
+  background: var(--bg, #fff);
+}
+.obgs-cv-season { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+.obgs-cv-swatch { width: 12px; height: 12px; flex: 0 0 auto; border-radius: 3px; border: 1px solid color-mix(in srgb, var(--text-3, #686871) 40%, transparent); }
+.obgs-cv-season-name { color: var(--text, #222226); font-weight: 600; }
+.obgs-cv-season-mult { color: var(--accent, #0866d5); font-variant-numeric: tabular-nums; }
+.obgs-cv-note { margin: 4px 0 0; color: var(--text-3, #686871); font-size: 9.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.obgs-cv-final { margin: 4px 0 0; color: var(--danger, #c0392b); font-size: 9.5px; }
+.obgs-goods-row { flex-wrap: wrap; gap: 3px; }
+.obgs-goods-row > .obgs-card { width: 30px; height: 42px; }
+.obgs-cv-hand-empty { font-size: 11px; line-height: 42px; color: var(--text-3, var(--text-2, #8a8a93)); }
+.obgs-cv-market { margin-top: 2px; }
+.obgs-cv-claims { display: grid; margin: 4px 0 0; padding: 0; gap: 3px; list-style: none; }
+.obgs-cv-claim { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; color: var(--text-3, #686871); font-size: 9.5px; }
+.obgs-cv-dot { width: 9px; height: 9px; flex: 0 0 auto; border-radius: 50%; }
+.obgs-cv-claim-list { overflow-wrap: anywhere; }
+.obgs-cv-players { display: grid; margin-top: 9px; gap: 6px; }
+.obgs-cv-player {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 9px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-soft, var(--border, #d3d3d9));
+  border-radius: 7px;
+  background: var(--bg, #fff);
+}
+.obgs-cv-player.is-current { border-color: color-mix(in srgb, var(--accent, #0866d5) 55%, var(--border, #d3d3d9)); background: color-mix(in srgb, var(--accent-soft, #e7effb) 42%, var(--bg, #fff)); }
+.obgs-cv-player .obgs-seat-avatar { width: 22px; height: 22px; flex-basis: 22px; }
+.obgs-cv-player .obgs-seat-name { font-size: 10.5px; }
+.obgs-cv-player .obgs-seat-role { font-size: 9px; }
+.obgs-cv-stats { display: flex; flex-wrap: wrap; gap: 3px 8px; color: var(--text-3, #686871); font-size: 9.5px; font-variant-numeric: tabular-nums; }
+.obgs-cv-stat.is-private { color: var(--text-2, #51515a); }
+.obgs-cv-result { margin-top: 9px; padding-top: 7px; border-top: 1px solid color-mix(in srgb, var(--border, #d3d3d9) 75%, transparent); }
+.obgs-cv-breakdown { display: grid; margin: 4px 0 0; padding: 0; gap: 0; list-style: none; }
+.obgs-cv-breakdown-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 4px 0; border-bottom: 1px solid var(--border-soft, var(--border, #d3d3d9)); }
+.obgs-cv-breakdown-row:last-child { border-bottom: 0; }
+.obgs-cv-breakdown-name { color: var(--text, #222226); font-size: 10.5px; font-weight: 600; }
+.obgs-cv-breakdown-detail { color: var(--text-3, #686871); font-size: 9px; line-height: 1.45; overflow-wrap: anywhere; }
+.obgs-cv-breakdown-score { margin-inline-start: auto; color: var(--text, #222226); font-size: 14px; font-variant-numeric: tabular-nums; }
+@media (max-width: 1050px) {
+  .obgs-cv-panels { grid-template-columns: repeat(auto-fit, minmax(158px, 1fr)); }
+  .obgs-goods-row > .obgs-card { width: 27px; height: 38px; }
+  .obgs-cv-city { font-size: 8.5px; }
+}
+
+/* Lantern Watch table: keep the four landmarks in their actual compass positions. */
+.obgs-lw-table { display: grid; gap: 10px; }
+.obgs-lw-field {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(84px, 1fr));
+  grid-template-rows: repeat(3, auto);
+  gap: 6px;
+  align-items: end;
+  justify-items: center;
+  padding: 8px;
+  border: 1px solid var(--border-soft, var(--border, #d3d3d9));
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(32, 48, 74, .07), rgba(32, 48, 74, .02));
+}
+.obgs-lw-tower { display: grid; gap: 3px; justify-items: center; }
+.obgs-lw-tower.is-north { grid-area: 1 / 2; }
+.obgs-lw-tower.is-east { grid-area: 2 / 3; align-self: center; }
+.obgs-lw-tower.is-south { grid-area: 3 / 2; }
+.obgs-lw-tower.is-west { grid-area: 2 / 1; align-self: center; }
+.obgs-lw-tower-art { position: relative; display: block; line-height: 0; }
+.obgs-lw-tower-img { display: block; width: 62px; height: 62px; }
+.obgs-lw-tower.is-candidate .obgs-lw-tower-img { filter: drop-shadow(0 0 6px rgba(255, 207, 107, .5)); }
+.obgs-lw-storm { position: absolute; inset-block-start: -12px; inset-inline-end: -14px; width: 34px; height: 32px; }
+.obgs-lw-lamps { display: flex; min-height: 20px; align-items: center; gap: 3px; }
+.obgs-lw-lamp { width: 15px; height: 15px; }
+.obgs-lw-needed,
+.obgs-lw-quiet { color: var(--text-3, #686871); font-size: 10px; white-space: nowrap; }
+.obgs-lw-needed.is-held { color: var(--ok, #237344); font-weight: 600; }
+.obgs-lw-tower-name { color: var(--text-3, #686871); font-size: 11px; }
+.obgs-lw-seats { display: flex; flex-wrap: wrap; gap: 5px; }
+.obgs-lw-seat {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  border: 1px solid var(--border-soft, var(--border, #d3d3d9));
+  border-radius: 8px;
+  font-size: 11px;
+}
+.obgs-lw-seat.is-current {
+  border-color: var(--accent, #0866d5);
+  background: color-mix(in srgb, var(--accent-soft, #e7effb) 55%, var(--bg, #fff));
+}
+.obgs-lw-seat-score { font-variant-numeric: tabular-nums; }
+.obgs-lw-watchman { padding: 1px 5px; border-radius: 999px; background: var(--accent-soft, #e7effb); color: var(--text-2, #51515a); }
+.obgs-lw-deployed { color: var(--text-3, #686871); }
+.obgs-lw-last { display: grid; gap: 3px; }
+
+@media (max-width: 1050px) {
+  .obgs-lw-field { grid-template-columns: repeat(3, minmax(50px, 1fr)); gap: 3px; padding: 4px; }
+  .obgs-lw-tower { gap: 1px; }
+  .obgs-lw-tower-img { width: 38px; height: 38px; }
+  .obgs-lw-lamp { width: 11px; height: 11px; }
+  .obgs-lw-lamps { min-height: 16px; }
+  .obgs-lw-table { gap: 7px; }
 }
