@@ -68,7 +68,9 @@
 
     action.hidden = false;
     if (controlId) {
-      action.setAttribute('href', 'openbot-recording:stop?controlId=' + controlId);
+      // A regular local navigation reaches the host's will-navigate guard.
+      // Custom media protocols may be handled before that event is emitted.
+      action.setAttribute('href', './browser-recording-controls.html?stopControlId=' + controlId);
       action.setAttribute('aria-disabled', phase === 'stopping' ? 'true' : 'false');
       if (phase === 'recording' && params.get('audioMode') === 'system-and-microphone') {
         detail.textContent = language === 'en' ? 'System audio and microphone · Up to 3 minutes' : '系统声音和麦克风 · 最长 3 分钟';

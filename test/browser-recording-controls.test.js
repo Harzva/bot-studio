@@ -3,6 +3,8 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const { EventEmitter } = require('node:events');
+const { pathToFileURL } = require('node:url');
+const controlURL = pathToFileURL(path.join(__dirname, '../renderer/browser-recording-controls.html')).href;
 const turn = () => new Promise(resolve => setImmediate(resolve));
 function fixture() {
   const hosts = [], views = [];
@@ -32,7 +34,7 @@ function fixture() {
 test('only the current trusted toolbar can stop; remote or stale pages cannot', async () => {
   const f = fixture(); let stopped = 0;
   const lease = await f.wrapper.beginRecordingPresentation('human', { onStop: () => { stopped++; }, appearance: { theme: 'light', language: 'en' } });
-  const query = f.host.loads.at(-1).query, link = 'openbot-recording:stop?controlId=' + query.controlId;
+  const query = f.host.loads.at(-1).query, link = controlURL + '?stopControlId=' + query.controlId;
   assert.equal(query.phase, 'starting'); assert.equal(query.lang, 'en'); assert.equal(query.theme, 'light');
   assert.equal(f.page.bounds.y, 48); lease.validate();
   assert.equal(f.click(f.page.webContents, link), true); await turn(); assert.equal(stopped, 0);
@@ -42,7 +44,7 @@ test('only the current trusted toolbar can stop; remote or stale pages cannot', 
   lease.release();
   const next = await f.wrapper.beginRecordingPresentation('human', { onStop: () => { stopped += 10; } });
   f.click(f.host.webContents, link); await turn(); assert.equal(stopped, 1);
-  f.click(f.host.webContents, 'openbot-recording:stop?controlId=' + f.host.loads.at(-1).query.controlId);
+  f.click(f.host.webContents, controlURL + '?stopControlId=' + f.host.loads.at(-1).query.controlId);
   await turn(); assert.equal(stopped, 11); next.release(); await f.wrapper.close();
 });
 test('agent presentation stays noninteractive and does not expose a human toolbar', async () => {

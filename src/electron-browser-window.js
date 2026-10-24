@@ -3,6 +3,7 @@
 const { EventEmitter } = require('events');
 const path = require('path');
 const crypto = require('crypto');
+const { pathToFileURL } = require('node:url');
 const { clean, publicURL } = require('./browser-page');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const allowed = url => {
@@ -24,13 +25,15 @@ function createElectronBrowserWindow(botId, { dir, viewport = { width: 1280, hei
   let current, parent = host, bounds = { x: 0, y: 0, ...viewport }, closing = false, finished = false, backend;
   let presentationRevision = 0, recordingControls = null;
   const controlHeight = 48;
+  const controlFile = path.join(__dirname, '../renderer/browser-recording-controls.html');
+  const controlURL = pathToFileURL(controlFile).href;
   // This WebContents belongs only to the local toolbar. Remote pages live in
   // separate WebContentsViews and never receive its stop capability.
   host.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   host.webContents.on('will-navigate', (event, legacyURL) => {
     event.preventDefault();
     const controls = recordingControls;
-    if (!controls || (event.url || legacyURL) !== 'openbot-recording:stop?controlId=' + controls.id ||
+    if (!controls || (event.url || legacyURL) !== controlURL + '?stopControlId=' + controls.id ||
         controls.actor !== 'human' || controls.revision !== presentationRevision || controls.pending) return;
     controls.pending = true;
     Promise.resolve().then(() => controls.onStop?.()).catch(() => {
@@ -44,7 +47,7 @@ function createElectronBrowserWindow(botId, { dir, viewport = { width: 1280, hei
     if (recordingControls !== controls || host.isDestroyed()) return;
     if (!['starting', 'recording', 'stopping', 'error'].includes(phase)) fail('BAD_RECORDING_STATE', '录制状态无效');
     const appearance = controls.appearance || {};
-    await host.loadFile(path.join(__dirname, '../renderer/browser-recording-controls.html'), { query: {
+    await host.loadFile(controlFile, { query: {
       phase, controlId: controls.id, lang: appearance.language === 'en' ? 'en' : 'zh',
       audioMode: controls.audioMode === 'system-and-microphone' ? 'system-and-microphone' : 'system',
       theme: appearance.theme === 'light' ? 'light' : 'dark'
