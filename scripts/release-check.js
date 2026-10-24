@@ -84,6 +84,13 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
     fs.accessSync(path.join(archive + '.unpacked', name), fs.constants.X_OK);
   }
   const packedPkg = JSON.parse(asar.extractFile(archive, 'package.json').toString('utf8'));
+  if (build.files['src/desktop-plugin-worker.js']) {
+    for (const name of ['src/desktop-plugin-worker.js', 'src/desktop-plugin-contract.js']) {
+      const physical = path.join(archive + '.unpacked', name);
+      if (!asar.statFile(archive, name).unpacked || fs.lstatSync(physical).isSymbolicLink() ||
+          hash(fs.readFileSync(physical)) !== build.files[name]) throw new Error('Desktop plugin worker closure is not physically unpacked: ' + name);
+    }
+  }
   if (packedPkg.name !== pkg.name || packedPkg.version !== pkg.version || packedPkg.main !== pkg.main ||
       JSON.stringify(packedPkg.dependencies || {}) !== JSON.stringify(pkg.dependencies || {}) ||
       JSON.stringify(packedPkg.optionalDependencies || {}) !== JSON.stringify(pkg.optionalDependencies || {})) {

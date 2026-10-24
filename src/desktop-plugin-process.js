@@ -3,6 +3,8 @@
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { fork } = require('node:child_process');
+const { fileURLToPath } = require('node:url');
+const { resolveDshRuntimeModule } = require('./dsh-module');
 const { canonical, digest, plain, fields, validateManifest, validateValue } = require('./desktop-plugin-contract');
 const failure = (message, code = 'DESKTOP_PLUGIN_PROCESS') => Object.assign(new Error(message), { code });
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a;reject=b; }); promise.catch(()=>{}); return { promise, resolve, reject }; };
@@ -27,7 +29,9 @@ function launchDesktopPlugin({ record, epoch, broker = {}, isCurrent, execPath =
   let phase='starting', stopPromise, fault, outputBytes=0, groupClosed=false;
   const env = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LANG: 'en_US.UTF-8', ELECTRON_RUN_AS_NODE: '1' };
   // Explicitly omit parent credentials, NODE_OPTIONS, NODE_PATH and CLI homes.
-  const child = fork(path.join(__dirname, 'desktop-plugin-worker.js'), [], {
+  // The pinned plain-Node child cannot read Electron's virtual ASAR filesystem.
+  const workerPath = fileURLToPath(resolveDshRuntimeModule(path.join(__dirname, 'desktop-plugin-worker.js')));
+  const child = fork(workerPath, [], {
     execPath, execArgv: ['--no-addons','--max-old-space-size=192'], env,
     cwd: record.receipt.bundlePath, detached: process.platform !== 'win32',
     serialization: 'json', stdio: ['ignore','pipe','pipe','ipc']

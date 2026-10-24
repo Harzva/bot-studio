@@ -7,6 +7,10 @@ import { packager } from '@electron/packager';
 
 const lockName = 'integrations/teamai/package-lock.json';
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+export const desktopAsarOptions = Object.freeze({
+  unpackDir: '{node_modules,vendor/dsh-superterminal-openbot,vendor/codexhome-manager/bin,native}',
+  unpack: '**/src/{desktop-plugin-worker,desktop-plugin-contract}.js',
+});
 
 // Packager drops installation lockfiles at every depth. This optional backend's
 // lock is a fingerprinted distribution input, so restore only that exact file
@@ -34,7 +38,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     dir: snapshot, name, out, electronVersion, extendInfo,
     platform: 'darwin', arch: 'arm64', icon: path.resolve('build/icon.icns'),
     appBundleId: 'app.openbot.desktop', appVersion: JSON.parse(fs.readFileSync(path.join(snapshot, 'package.json'))).version,
-    asar: { unpackDir: '{node_modules,vendor/dsh-superterminal-openbot,vendor/codexhome-manager/bin,native}' }, prune: false,
+    asar: desktopAsarOptions, prune: false,
     ...(electronZipDir ? { electronZipDir } : {}),
     ignore: ['^/dist', '^/scripts', '^/build/', '^/test', '^/docs', '^/work', '^/outputs', '^/\\.git', '\\.DS_Store'],
     afterCopy: [preserveTeamLock(snapshot)],
