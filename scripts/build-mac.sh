@@ -38,7 +38,7 @@ CLANG_MODULE_CACHE_PATH="$BUILD_ROOT/ocr-module-cache" node "$SNAP/scripts/build
 # Package the existing Feishu transport closure without unrelated integrations.
 mkdir -p "$SNAP/integrations/channels"
 cp integrations/client.mjs "$SNAP/integrations/"
-cp integrations/channels/feishu.mjs integrations/channels/delivery-store.mjs "$SNAP/integrations/channels/"
+cp integrations/channels/feishu.mjs integrations/channels/feishu-phone.mjs integrations/channels/delivery-store.mjs "$SNAP/integrations/channels/"
 mkdir -p "$SNAP/integrations/teamai"
 cp integrations/teamai/package.json integrations/teamai/package-lock.json integrations/teamai/PROVENANCE.json integrations/teamai/TEAMAI-LICENSE.txt "$SNAP/integrations/teamai/"
 node "$SNAP/scripts/check-ui-baseline.js"

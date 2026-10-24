@@ -2262,3 +2262,7 @@ Source and service-kit candidate only: no Mac App/DMG build, canonical merge/ins
 本次为独立候选。正式App、真实home、共享主线和生产服务未由本任务替换或重启。实际Electron包交互与U01–U08全页验收仍待共享GUI窗口释放，不将无头网页截图称作App已验收。构建中修正helper预签名顺序，防止深签名后摘要不一致。具体产物状态、边界与证据见[browser-ocr-verification.json](browser-ocr-verification.json)，协议见[browser-ocr.md](browser-ocr.md)。
 
 候选App/DMG已构建并通过release-check：902源码文件、70223依赖文件／697依赖、UI348、ad-hoc签名与DMG校验通过。source `97c31a553b8faa7317ed1fcf7f3da3fa7fb08ed56a67d475f128bb83443b8f76`；DMG `019c6f84cb23805fbc78eed631b36e26370cef633c84156aded2fbe16c4d2edf`。实际包内JS调用解包helper已识别三行中英文；签名并行期间两次15秒超时原日志保留，随后包内默认路径成功，确切时序诱因未证明。未启动候选App，实际Electron交互仍待验。
+
+## 2026-10-23 — 飞书电话提醒源码候选
+
+基于正式ad34688独立native-feishu-phone，复用官方SDK与DeliveryStore，增加本机个人Bot电话提醒工具、绑定/名单/配置修订校验、持久去重和独立CLI。原renderer不变，未知结果不补拨，不将API受理当作接听。真实home未配置飞书，未实拨、未构建安装，MAGPIE安装窗口保持。详情及待验边界见[feishu-phone.md](feishu-phone.md)。

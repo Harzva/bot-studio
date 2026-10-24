@@ -16,7 +16,7 @@ function event(id, user = 'ou_alice', chat = 'chat1', extra = {}) {
 }
 async function fixture(t, overrides = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'owned-feishu-manager-'));
-  const f = { home, calls: [], replies: [], sockets: [], slow: [], managers: [] };
+  const f = { home, calls: [], replies: [], phones: [], notifications: [], sockets: [], slow: [], managers: [] };
   const model = http.createServer(async (req, res) => {
     const parts = []; for await (const p of req) parts.push(p);
     const body = JSON.parse(Buffer.concat(parts)); f.calls.push(body);
@@ -37,7 +37,10 @@ async function fixture(t, overrides = {}) {
     Client: class {
       constructor(options) { this.options = options;
         this.auth = { v3: { tenantAccessToken: { internal: async () => ({ code: 0, tenant_access_token: 'PRIVATE_TOKEN' }) } } };
-        this.im = { message: { reply: async params => { assert.equal(options.httpInstance !== undefined, true); f.replies.push(params); return { code: 0 }; } } };
+        this.im = { message: {
+          create: async params => { f.notifications.push(params); await f.afterNotification?.(); return { code: 0, data: { message_id: 'om_notification' } }; },
+          urgentPhone: async params => { f.phones.push(params); return { code: 0, data: { invalid_user_id_list: [] } }; },
+          reply: async params => { assert.equal(options.httpInstance !== undefined, true); f.replies.push(params); return { code: 0 }; } } };
       }
     },
     WSClient: class {
@@ -63,6 +66,38 @@ async function fixture(t, overrides = {}) {
   });
   return f;
 }
+
+test('phone manager scopes application and recipients, requires connected state, and persists dedup across restart', async t => {
+  const f = await fixture(t), id = await f.save();
+  const targets = f.manager.phoneTargets('support');
+  assert.equal(f.manager.phoneTargets('other').connections.length, 0);
+  assert(!JSON.stringify(targets).includes(secret));
+  const args = { connectionId: id, connectionRevision: targets.connections[0].connectionRevision,
+    requestId: 'phone-request-001', recipientOpenId: 'ou_alice', text: 'fixture reminder' };
+  await assert.rejects(f.manager.phoneNotify(args, { botId: 'support' }), { code: 'HTTP_403' });
+  await f.manager.connect({ id });
+  await assert.rejects(f.manager.phoneNotify(args, { botId: 'other' }), { code: 'FEISHU_PHONE_BOT_DENIED' });
+  await assert.rejects(f.manager.phoneNotify({ ...args, connectionRevision: 'changed' }, { botId: 'support' }), { code: 'FEISHU_PHONE_CONNECTION_CHANGED' });
+  await assert.rejects(f.manager.phoneNotify({ ...args, recipientOpenId: 'ou_unknown' }, { botId: 'support' }), { code: 'FEISHU_PHONE_RECIPIENT_DENIED' });
+  const result = await f.manager.phoneNotify(args, { botId: 'support' });
+  assert.equal(result.status, 'accepted'); assert.equal(f.phones.length, 1);
+  assert.equal(f.notifications.length, 1); assert.equal(f.calls.length, 0);
+  await f.manager.close(); f.manager = f.newManager(); await f.manager.connect({ id });
+  assert.equal((await f.manager.phoneNotify(args, { botId: 'support' })).duplicate, true);
+  assert.equal(f.phones.length, 1); assert.equal(f.notifications.length, 1);
+});
+
+test('disconnect while notification is in flight fences phone stage', async t => {
+  const f = await fixture(t), id = await f.save(); await f.manager.connect({ id });
+  const connectionRevision = f.manager.phoneTargets('support').connections[0].connectionRevision;
+  let stopping;
+  f.afterNotification = () => { stopping = f.manager.disconnect({ id }); };
+  const result = await f.manager.phoneNotify({ connectionId: id, connectionRevision,
+    requestId: 'phone-request-stop', recipientOpenId: 'ou_alice', text: 'fixture reminder' }, { botId: 'support' });
+  await stopping;
+  assert.equal(result.status, 'interrupted'); assert.equal(result.messageId, 'om_notification');
+  assert.equal(f.notifications.length, 1); assert.equal(f.phones.length, 0);
+});
 
 test('private settings, explicit allowlist, no autostart, probe leaks no credentials', async t => {
   const f = await fixture(t);

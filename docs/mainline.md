@@ -531,3 +531,7 @@ UI基线openbot-native-ui-20261019-chat-appearance，保护摘要faf39146…；
 命令历史/搜索/显式重跑和每BOT默认设置已合原生主线并安装正式OpenBot。构建冻结7b8ef976，source bd1bf9af、ASAR cf4f9eb4；后续仅交付文档。实际包终端36/原生36/团队16和MCP18；DSH/Pi/legacy37次真实模型以900运行文件与699完整依赖字节不变桥接，不称最终包重复请求。源码分次988核心/2538TAP/3skip，原失败保留，不称单次npm全绿。包44图引用/42唯一SHA及正式4图有界Luna复核。
 
 正常安装、普通启动39124、重启42890和最终再打开45675验收完成。无强退；12BOT/12消息及保护资料保留，数据库七表全部行相同、索引只有已裁决扫描元数据变化。真实profile插件未安装/未自动启用；完整备份和永久DMG保留。详见[历史增强用法与边界](superterminal-history.md)和[机器回执](superterminal-history-verification.json)。办公室、多Codex、SSO等独立WIP未覆盖，不称完整第三方插件市场。
+
+## 2026-10-23 — 飞书电话提醒源码候选
+
+基于正式ad34688独立native-feishu-phone，复用官方SDK与DeliveryStore，增加本机个人Bot电话提醒工具、绑定/名单/配置修订校验、持久去重和独立CLI。原renderer不变，未知结果不补拨，不将API受理当作接听。真实home未配置飞书，未实拨、未构建安装，MAGPIE安装窗口保持。详情及待验边界见[feishu-phone.md](feishu-phone.md)。
