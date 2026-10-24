@@ -152,7 +152,7 @@ for (const bound of [false, true]) test('the actual desktop native chat injects 
     executionTarget: () => ({}),
     executionHost: { requireCapability() {}, describe: () => ({ id: 'local' }), async runNativeTask(request) {
       server = request.mcpServers[0]; assert.equal(server.name, 'openbot_settings');
-      if (bound) bindings.assertWorkspaceSettingsAuthority(f.state.bots[0], request.workspaceSettingsAuthority, request.mcpServers);
+      if (bound) bindings.assertWorkspaceSettingsAuthority(f.state.bots[0], request.workspaceSettingsAuthority, request.mcpServers.filter(server => server.name === 'openbot_settings'));
       else assert.equal(request.workspaceSettingsAuthority, undefined);
       assert.match(request.prompt, /Primary BOT/);
       const x = client(t, { mcpServers: request.mcpServers }); await x.initialize();
@@ -162,6 +162,7 @@ for (const bound of [false, true]) test('the actual desktop native chat injects 
     currentState: f.state, organization: { instructions: () => '' }, store: f.store, streams,
     botById: id => f.state.bots.find(bot => bot.id === id),
     appObservationStatus: () => ({ supported: false }), appObservationPrompt: () => [],
+    bindAndroidPhoneTurn: () => ({ invoke: async () => { throw new Error('This settings fixture must not invoke phone tools'); }, close: async () => {} }),
     hasWorkspaceBinding: bindings.hasWorkspaceBinding, createWorkspaceSettingsAuthority: bindings.createWorkspaceSettingsAuthority,
     assertWorkspaceSettingsAuthority: bindings.assertWorkspaceSettingsAuthority,
     settingsDependencies: (botId, scope, ctx) => f.host.depsFor({ botId, spaceId: scope.spaceId }, ctx),

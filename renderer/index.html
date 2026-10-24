@@ -20,6 +20,7 @@
 <link rel="stylesheet" href="openbot-chat-handoffs.css">
 <link rel="stylesheet" href="openbot-chat-message-actions.css">
 <link rel="stylesheet" href="openbot-app-accounts.css">
+<link rel="stylesheet" href="openbot-hardware-catalog.css">
 <style>
 :root{
   --bg:#0e1014; --bg-side:#14171c; --bg-panel:#181c22; --bg-hover:#1f242c; --bg-active:#232a34;
@@ -1562,6 +1563,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="../src/bot-directory-context.js"></script>
 <script src="../src/context.js"></script>
 <script src="openbot-app-catalog.js"></script>
+<script src="openbot-hardware-catalog.js"></script>
 <script src="openbot-app-accounts.js"></script>
 <script src="openbot-app-account-host.js"></script>
 <script src="openbot-interconnect.js"></script>
@@ -7633,6 +7635,7 @@ function closeSettings(){
 
 function renderAppConnections(){
   if(window.OpenBotAppCatalog){var grid=$('#set-panel-apps .apps-grid');window.OpenBotAppCatalog.mount(grid);window.OpenBotAppCatalog.applyExistingLogos(grid);}
+  if(window.OpenBotHardwareCatalog)window.OpenBotHardwareCatalog.mount($('#set-panel-apps'));
   if(window.OpenBotAppAccountHost)window.OpenBotAppAccountHost.update({bots:state.bots,channelStatus:chStatus,bridge:bridge,openTelegram:configureAppTelegram});
   var target=botById(state.primaryBotId),name=$('#apps-primary-name'),status=$('#apps-telegram-status'),button=$('#apps-telegram');
   if (!name || !status || !button) return;

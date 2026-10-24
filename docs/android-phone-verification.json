@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "kind": "source-ui-baseline-registration",
+  "reviewedSourceCommit": "b54cda609b197845daf09f0ce0f8ae91942cf1da",
+  "installedSourceSha256": "04bc549bd11700b8b69cea4d4e1f5fc82657938a8856491d4b8cf2b1ddf965ea",
+  "evidenceDirectory": "/Volumes/酷狼/Benchmark/OpenBot/runs/android-connector-20261023-89611934",
+  "baseline": {
+    "ok": true,
+    "schema": 2,
+    "id": "openbot-native-ui-20261023-android-phone-reviewed",
+    "uiSourceCommit": "b54cda609b197845daf09f0ce0f8ae91942cf1da",
+    "kernelSourceCommit": "b54cda609b197845daf09f0ce0f8ae91942cf1da",
+    "installedSourceSha256": "04bc549bd11700b8b69cea4d4e1f5fc82657938a8856491d4b8cf2b1ddf965ea",
+    "protectedFiles": 340,
+    "inlineStyleBlocks": 1,
+    "externalResourceTags": 109,
+    "protectedSha256": "69aa29a603253a5a769f16e2f332f8aa97b27c9c1277a3feab111c7bbdb6a7ad"
+  },
+  "preservation": {
+    "priorProtectedFiles": 338,
+    "priorFileHashesPreserved": true,
+    "inlineStylesUnchanged": {
+      "file": "renderer/index.html",
+      "blocks": 1,
+      "sha256": "f6a34e1aa6201ca7cadc9a97416824be30ac26cc6feb56a12dc17e2eb7460852"
+    },
+    "externalResourcesBefore": 107,
+    "externalResourcesAfter": 109,
+    "addedFiles": {
+      "renderer/openbot-hardware-catalog.js": "966de2115776b14d49006176d69cb86e8688b7e8504fff9f04b359433bfa4d16",
+      "renderer/openbot-hardware-catalog.css": "0d168452a64ea0c30f28b2aff97878331eeb1dba63bb300b59d07de9716c44c6"
+    }
+  },
+  "sourceUI": {
+    "report": "/Volumes/酷狼/Benchmark/OpenBot/runs/android-connector-20261023-89611934/android-hardware-ui-Hpuc5X/report.json",
+    "checks": 20,
+    "realDeviceOperations": false,
+    "boundary": "Source Electron with explicit IPC fixtures. Parent reports independent CXLuna visual acceptance; this registration does not replace packaged interaction acceptance."
+  },
+  "tests": {
+    "baselineUnit": {
+      "passed": 258,
+      "failed": 0,
+      "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/android-connector-20261023-89611934/ui-baseline-unit.log"
+    },
+    "hardwareMutationCases": {
+      "passed": 2,
+      "failed": 0,
+      "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/android-connector-20261023-89611934/ui-baseline-hardware-negative.log"
+    },
+    "fullNpm": {
+      "singleCleanInvocation": false,
+      "originalLog": "/Volumes/酷狼/Benchmark/OpenBot/runs/android-connector-20261023-89611934/npm-test.log",
+      "originalOutcome": "Stopped at human-team; four files failed to import missing better-auth before assertions. Earlier groups succeeded.",
+      "dependencyRecovery": "/Volumes/酷狼/Benchmark/OpenBot/runs/android-connector-20261023-89611934/npm-dependency-reuse.json",
+      "resumedLog": "/Volumes/酷狼/Benchmark/OpenBot/runs/android-connector-20261023-89611934/npm-test-resume.log",
+      "resumedOutcome": "All11 remaining original groups from human-team through android-phone completed, zero failures/cancellations; one existing team-cli skip."
+    }
+  },
+  "releaseBoundary": {
+    "installed": false,
+    "builtArtifactAcceptancePending": true,
+    "note": "This document registers reviewed source UI only. Later build/source/ASAR/DMG evidence is recorded separately in the evidence directory. Formal App, mainline and real user data were not modified."
+  }
+}

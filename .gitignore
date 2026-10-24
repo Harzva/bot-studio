@@ -17,3 +17,4 @@ __pycache__/
 
 /native/browser-ocr
 /native/.swift-module-cache/
+.phone-venv/

@@ -90,6 +90,7 @@ function redact(value, depth) {
  */
 const TOOLS = [
   require('./app-observation-tools').createAppObservationTool(),
+  ...require('./android-device-tools').createAndroidDeviceTools(),
   ...createAppDemoTools({ RISK, failure }),
   ...createSettingsTools({ RISK, failure }),
   ...require('./superterminal-tools').createSuperterminalTools({ RISK, failure }),
@@ -1247,6 +1248,21 @@ function encodeResult(ok, payload, secrets, details) {
     body.requiresObservation = true;
     body.code = details.code || 'OBSERVATION_FAILED';
   }
+  if (details?.phoneFeedback) {
+    const clean = scrubSecrets(redact(body), secrets);
+    if (ok && clean.data && typeof clean.data === 'object') {
+      for (const key of ['elements', 'devices']) {
+        if (!Array.isArray(clean.data[key])) continue;
+        const total = clean.data[key].length;
+        while (clean.data[key].length && JSON.stringify(clean).length > LIMITS.maxResultChars - 100) clean.data[key].pop();
+        if (clean.data[key].length < total) { clean.data[key + 'Truncated'] = true; clean.data[key + 'Total'] = total; }
+      }
+    }
+    if (JSON.stringify(clean).length <= LIMITS.maxResultChars) return JSON.stringify(clean);
+    return JSON.stringify({ ok, data: { observationId: payload?.observationId, dimensions: payload?.dimensions,
+      foregroundPackage: payload?.foregroundPackage, action: payload?.action, requiresObservation: true,
+      resultTruncated: true, message: '手机回执过长，需重新观察；不要重复已经发出的动作。' } });
+  }
   let text;
   try {
     const clean = ok && details?.appConnectionFeedback
@@ -1344,6 +1360,7 @@ function createToolPolicy(opts) {
     if (!browserToolEnabled(tool) || (allowed && !allowed.has(tool.name))) return false;
     if (tool.name === 'screen_ocr') return typeof deps.screenOcr === 'function' && process.platform === 'darwin' && o.context?.screenDriverId !== 'linux-desktop';
     if (tool.name === 'app_observe') return typeof deps.appObserve === 'function';
+    if (tool.name === 'phone_observe' || tool.name === 'phone_act') return typeof deps.phoneInvoke === 'function';
     if (tool.name === 'app_demo_prepare') return typeof deps.appDemoPrepare === 'function';
     if (tool.name === 'app_demo_run') return typeof deps.appDemoRun === 'function';
     if (RSI_TOOL_NAMES.includes(tool.name) && typeof deps.rsiInvoke !== 'function') return false;
@@ -1373,6 +1390,7 @@ function createToolPolicy(opts) {
   const calls = [], denied = new Set();
   // A fresh model reply may act again after seeing the previous input's image.
   const screenInputs = new Set();
+  const phoneInputs = new Set();
   // A model ending its batch does not make an unobserved input safe to repeat.
   const missingObservations = new Set();
   let steps = 0, errors = 0, lastSig = '', repeats = 0, text = '', usage = null, stop = 'done';
@@ -1413,6 +1431,7 @@ function createToolPolicy(opts) {
         return { id: raw && raw.id || 'call_' + step + '_' + index, type: 'function', function: { name: String(fn.name || ''), arguments: typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments || {}) } };
       });
       screenInputs.clear();
+      phoneInputs.clear();
       messages.push({ role: 'assistant', content: reply.content || '', tool_calls: batch, ...reasoning });
       observations = [];
       return batch;
@@ -1433,7 +1452,7 @@ function createToolPolicy(opts) {
           return value;
         }); } catch (_) {}
       }
-      if (name === 'screen_type' && typeof args.text === 'string') secrets.add(args.text);
+      if ((name === 'screen_type' || name === 'phone_act' && args.action === 'type') && typeof args.text === 'string') secrets.add(args.text);
       if (['browser_fill', 'browser_select'].includes(name) && typeof args.value === 'string' && args.value) secrets.add(args.value);
       if (name === 'browser_dialog' && typeof args.promptText === 'string' && args.promptText) secrets.add(args.promptText);
       const summary = extraNames.has(name) ? '正在调用 ' + oneLine(tool.title, 80) : summarizeCall(name, args);
@@ -1464,6 +1483,8 @@ function createToolPolicy(opts) {
           outcome = { ok: false, error: '[OBSERVATION_REQUIRED] 本批次已向此浏览器发送输入；请先查看新页面观察，再在下一轮决定是否需要继续操作。', code: 'OBSERVATION_REQUIRED' };
         } else if (screenInput && missingObservations.has(args.botId)) {
           outcome = { ok: false, error: '[SCREEN_NEEDS_OBSERVATION] 上次动作已发出，尚未取得有效新观察；先调用 browser_snapshot 或 screen_capture 核查，再决定下一步，勿直接重复动作。', code: 'SCREEN_NEEDS_OBSERVATION' };
+        } else if (name === 'phone_act' && phoneInputs.has(args.deviceId)) {
+          outcome = { ok: false, code: 'PHONE_OBSERVATION_REQUIRED', error: '本批次已操作此手机；先查看新画面，再决定下一步。' };
         } else if (denied.has(sig)) {
           outcome = { ok: false, error: '该操作本轮已被拒绝，不能再次请求或执行，请改用其它方式。', code: 'ALREADY_DENIED' };
           emit({ type: 'denied', id: callId, name, reason: outcome.error });
@@ -1496,6 +1517,7 @@ function createToolPolicy(opts) {
             outcome = { ok: false, error: demoPreviewError ? '演示审批合同不可用，未执行：' + decision.reason : '用户没有同意这次操作（' + decision.reason + '），不要重试同一件事，换别的方式或直接问用户。', code: demoPreviewError?.code || 'DENIED' };
           } else {
             if (screenInput) screenInputs.add(args.botId);
+            if (name === 'phone_act') phoneInputs.add(args.deviceId);
             const context = { ...(o.context || {}), callId, toolName: name, ...(approvalId ? { approvalId } : {}), ...(supervisionContract ? { supervisionContract } : {}), ...(demoContract ? { demoContract, approvalId } : {}), ...(o.actionAuthority ? { actionAuthority: o.actionAuthority } : {}), trackDependency: o.trackDependency };
             try { outcome = await execute(tool, args, deps, o.signal, tool.name === 'app_demo_run' ? demoTimeoutMs : tool.name === 'app_observe' && ['record','record-room'].includes(args.action) ? recordingTimeoutMs : toolTimeoutMs, context); }
             catch (error) {
@@ -1508,11 +1530,11 @@ function createToolPolicy(opts) {
           }
         }
       }
-      if (outcome.ok && (name === 'app_observe' || name.startsWith('screen_') || name.startsWith('desktop_'))) {
+      if (outcome.ok && (name === 'app_observe' || name.startsWith('phone_') || name.startsWith('screen_') || name.startsWith('desktop_'))) {
         try {
           const image = observation(outcome.data);
           if (image) {
-            observations.push({ url: image, metadata: redact(outcome.data) });
+            observations.push({ url: image, metadata: name.startsWith('phone_') ? JSON.parse(encodeResult(true, outcome.data, secrets, { phoneFeedback: true })).data : redact(outcome.data) });
             missingObservations.delete(args.botId);
           } else if (screenInput && outcome.data && outcome.data.actionApplied) {
             outcome = { ok: false, code: 'OBSERVATION_FAILED', error: '动作已发出，但未取得有效新画面；请先截图核查，勿直接重复动作。', data: { ...outcome.data, requiresObservation: true } };
@@ -1535,6 +1557,7 @@ function createToolPolicy(opts) {
       // The shared driver return and audit must receive intact text with known
       // secrets removed too; only model feedback applies the character budget.
       if (outcome.ok && outcome.taskQuery) outcome.data = scrubSecrets(redact(outcome.data), secrets);
+      if (name === 'phone_observe' || name === 'phone_act') outcome.phoneFeedback = true;
       const content = encodeResult(outcome.ok, outcome.ok ? outcome.data : outcome.error, secrets, outcome);
       messages.push({ role: 'tool', tool_call_id: callId, content });
       calls.push({ id: callId, name, ok: outcome.ok, code: outcome.code || '', args: publicArgs(name, args, secrets), summary: scrubSecrets(summary, secrets), actionApplied: !!(outcome.data && outcome.data.actionApplied) });
