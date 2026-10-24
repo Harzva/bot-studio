@@ -10,12 +10,12 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 // Registered after actual source Electron interactions and native CXLuna review.
-// Evidence: docs/cloud-shared-ui-review.json; prior mobile-web baseline retained.
+// Evidence: docs/cloud-shared-ui-review.json and docs/cloud-hosts-ui-review.json; prior mobile-web baseline retained.
 // installedSourceSha256 records prior installed provenance, not this uninstalled candidate.
 // Captured viewport and selector-label limits are recorded; packaged acceptance remains a separate gate.
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261025-shared-cloud-reviewed",
-  "uiSourceCommit": "bf4699e2618f3aef3689bc7c90a5d84a4095bcd3",
+  "id": "openbot-native-ui-20261025-shared-cloud-multihost-reviewed",
+  "uiSourceCommit": "5db5e9d21e77967cef4955aaa311f7de16992da4",
   "kernelSourceCommit": "cc94e5c707e6d3b4c611b7c1b0f38521f01666f2",
   "installedSourceSha256": "59c5c9ccecf438682aa275f01c150bf02b079139cec4139dabdafc49a4041361"
 });

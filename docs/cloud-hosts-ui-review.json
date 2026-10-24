@@ -1,0 +1,105 @@
+{
+  "ok": true,
+  "subject": "Saved cloud hosts and per-Bot execution location UI",
+  "fixture": {
+    "command": "node test/cloud-hosts-ui.e2e.js",
+    "kind": "Hidden Electron BrowserWindow over production renderer/index.html with controlled in-memory bridge and two synthetic hosts/Bots.",
+    "passedChecks": 12,
+    "checks": [
+      "Bot setting offers local, default and each saved host",
+      "English execution-location control remains within the 980 px window",
+      "default Bot binding passes empty hostId with the current settings revision",
+      "host B connect failure stays scoped while host A remains visibly connected",
+      "selected host B connects with its lower epoch instead of being rejected by host A epoch",
+      "test connection is scoped to the selected saved host",
+      "changing the default leaves a Bot pinned to host B unchanged",
+      "Add host opens the existing cloud wizard",
+      "explicit Bot host binding stores the selected host ID",
+      "binding rejection stays visible and does not replace the saved host selection",
+      "switching to local persists through saveState and keeps the prior host pin",
+      "hidden fixture makes no network requests or renderer exceptions"
+    ],
+    "limits": "The bridge responses are fixtures. This verifies renderer interactions and IPC-shaped bridge arguments/error states; it does not verify main-process IPC authorization, backend persistence, or live host availability. No external network, SSH, real profile, or visible application window was used."
+  },
+  "sourceFiles": {
+    "renderer/index.html": "0b16cb1e05bdbe391c105315b4ffb53e56f0c743fb25a80d2975c19c77502da9",
+    "test/cloud-hosts-ui.e2e.js": "9f12135afb399962d380701fb6c6049933f76a8dc9927f95289c87ec4bfe552d"
+  },
+  "evidence": {
+    "receipt": "research/cloud-shared-desktops-20261025/ui/cloud-hosts-ui-receipt.json",
+    "screenshots": {
+      "cloud-hosts-bot-location-dark-zh.png": {
+        "sha256": "166718e0bb69c2c96b363a1a57059967f9431e1ab1e74a7663c2941f7ef7b959",
+        "width": 1440,
+        "height": 908,
+        "path": "research/cloud-shared-desktops-20261025/ui/cloud-hosts-bot-location-dark-zh.png"
+      },
+      "cloud-hosts-bot-location-light-en-980.png": {
+        "sha256": "c853957964d1d73076f1c105150ab284ca539243056e8610eff0a7079244faa8",
+        "width": 980,
+        "height": 788,
+        "path": "research/cloud-shared-desktops-20261025/ui/cloud-hosts-bot-location-light-en-980.png"
+      },
+      "cloud-hosts-node-dialog-dark-zh.png": {
+        "sha256": "bd994641759421fbd9fcac6a1f64151504b642e1345e450a82da928e59204f22",
+        "width": 1440,
+        "height": 908,
+        "path": "research/cloud-shared-desktops-20261025/ui/cloud-hosts-node-dialog-dark-zh.png"
+      }
+    },
+    "linuxFrames": {
+      "A-default-one.png": {
+        "sha256": "58976482d0d2373c7ecf136725b1ae607bf1a2650ada5b986d78cf930380b8ce",
+        "width": 1280,
+        "height": 820,
+        "path": "research/cloud-shared-desktops-20261025/two-host/A-default-one.png",
+        "observation": "Uniform black (RGB 0,0,0) across the full frame; no desktop or application content visible."
+      },
+      "B-override.png": {
+        "sha256": "58976482d0d2373c7ecf136725b1ae607bf1a2650ada5b986d78cf930380b8ce",
+        "width": 1280,
+        "height": 820,
+        "path": "research/cloud-shared-desktops-20261025/two-host/B-override.png",
+        "observation": "Uniform black (RGB 0,0,0) across the full frame; no desktop or application content visible."
+      },
+      "A-after-B-stopped.png": {
+        "sha256": "58976482d0d2373c7ecf136725b1ae607bf1a2650ada5b986d78cf930380b8ce",
+        "width": 1280,
+        "height": 820,
+        "path": "research/cloud-shared-desktops-20261025/two-host/A-after-B-stopped.png",
+        "observation": "Uniform black (RGB 0,0,0) across the full frame; no desktop or application content visible."
+      }
+    }
+  },
+  "visualReview": {
+    "fixtureViewports": [
+      {
+        "width": 1440,
+        "height": 908,
+        "theme": "dark",
+        "language": "zh-CN"
+      },
+      {
+        "width": 980,
+        "height": 788,
+        "theme": "light",
+        "language": "en"
+      }
+    ],
+    "observations": [
+      "Dark Chinese Bot settings image shows the execution-location row at the lower edge of the scrollable right panel; the native select is partly below the captured frame.",
+      "Light English 980 px image shows the entire execution-location select and explanatory text inside the right panel. The select value is ellipsized to fit its width; the explanatory text wraps, and the page has no horizontal overflow.",
+      "Dark Chinese cloud-host dialog is centered and fits the captured frame. The saved-host selector, Make default and Add host buttons, host URL/token fields, selected-host connection status, and vertical scrolling are visible."
+    ],
+    "compactControlBounds": {
+      "width": 980,
+      "bodyScrollWidth": 980,
+      "left": 773,
+      "right": 954,
+      "panelLeft": 694,
+      "panelRight": 980
+    },
+    "linuxFrameObservation": "All three supplied 1280×820 Linux frames have identical SHA-256 and are uniform black. They contain no visible taskbar, application, desktop, or Bot content. They do not provide visual evidence of route, host identity, or continued availability."
+  },
+  "preservation": "The earlier 36-check cloud wizard fixture and docs/cloud-shared-ui-review.json were left intact. Historical failed UI evidence remains preserved."
+}
