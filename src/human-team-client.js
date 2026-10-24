@@ -47,7 +47,7 @@ class HumanTeamClient {
   #serial(fn){const result=this.#queue.then(()=>{this.#assertOpen();return fn();});this.#queue=result.catch(()=>{});return result;}
   #invalidate(snapshot){if(!this.#closed&&snapshot.generation===this.#generation&&snapshot.token===this.#token&&this.#token){const {credential,...settings}=this.#settings;this.#persist(settings,null);}}
   async #http(url,{body,token}={}) {
-    this.#assertOpen();const controller=new AbortController();this.#controllers.add(controller);const timer=setTimeout(()=>controller.abort(),15000);
+    this.#assertOpen();const controller=new AbortController();this.#controllers.add(controller);const timer=setTimeout(()=>controller.abort(),new URL(url).pathname==='/api/human-team/teamResources'?125000:15000);
     try{
       const response=await this.#fetch(url,{method:body===undefined?'GET':'POST',redirect:'error',signal:controller.signal,headers:{...(body===undefined?{}:{'content-type':'application/json',...(new URL(url).pathname.startsWith('/api/auth/')?{origin:new URL(url).origin}:{})}),...(token?{authorization:`Bearer ${token}`}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
       if(Number(response.headers.get('content-length'))>2*1024*1024)throw failure('HT_CLIENT_RESPONSE_TOO_LARGE');
@@ -84,7 +84,7 @@ class HumanTeamClient {
   async principal(){const s=this.#snapshot(),principal=await this.#session(s);if(s.generation!==this.#generation)throw failure('HT_CLIENT_SESSION_CHANGED');if(!principal){this.#invalidate(s);throw failure('HT_CLIENT_AUTH_REQUIRED');}return principal;}
   // Trusted main-process integration only. Never register this method as renderer IPC.
   authorization(){const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');return 'Bearer '+s.token;}
-  async request(action,input={}){if(!ACTIONS.has(action))throw failure('HT_CLIENT_INVALID_ACTION');const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');try{const data=(await this.#http(s.nodeURL+'/api/human-team/'+action,{body:input,token:s.token})).data;if(s.generation!==this.#generation)throw failure('HT_CLIENT_SESSION_CHANGED');return data;}catch(cause){if(cause.status===401)this.#invalidate(s);throw cause;}}
+  async request(action,input={}){if(!ACTIONS.has(action)&&action!=='teamResources')throw failure('HT_CLIENT_INVALID_ACTION');const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');try{const data=(await this.#http(s.nodeURL+'/api/human-team/'+action,{body:input,token:s.token})).data;if(s.generation!==this.#generation)throw failure('HT_CLIENT_SESSION_CHANGED');return data;}catch(cause){if(cause.status===401)this.#invalidate(s);throw cause;}}
   signOut(){return this.#serial(async()=>{const s=this.#snapshot();if(s.token)await this.#http(s.identityURL+'/api/auth/sign-out',{body:{},token:s.token});const {credential,...settings}=this.#settings;this.#persist(settings,null);return {ok:true,configured:true,identityURL:s.identityURL,nodeURL:s.nodeURL,signedIn:false};});}
   close(){this.#closed=true;for(const controller of this.#controllers)controller.abort();this.#controllers.clear();this.#token=null;}
 }

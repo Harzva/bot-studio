@@ -1,0 +1,100 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto');
+const {spawn}=require('node:child_process');
+const {createHumanTeamServer}=require('../src/human-team-server');
+const {createTeamLocalBots}=require('../src/team-local-bots');
+const {requester}=require('../node/team-space-cli');
+const hash=x=>crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
+const person=id=>({issuer:'https://identity.fixture.test',id,email:id+'@example.test',emailVerified:true,sessionId:'session-'+id});
+async function fixture(t,options={}){
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'team-host-')),p=person('employee'),q=person('colleague');
+ const server=await createHumanTeamServer({dir:path.join(root,'server'),verify:async h=>({'Bearer employee':p,'Bearer colleague':q})[h.get('authorization')],...options});
+ let local;const locals=[];
+ t.after(async()=>{await local?.close();for(const other of locals)await other.close();await server.close();fs.rmSync(root,{recursive:true,force:true});});
+ const create=(principal,name)=>server.core.dispatch(principal,'createTeam',{name,operationId:name.replaceAll(' ','_')}).result.teamId;
+ const a=create(p,'Company A'),b=create(p,'Company B'),request=requester(server.url,'employee',new AbortController().signal),sent=[];
+ local=createTeamLocalBots({dir:path.join(root,'employee-local'),request:async(action,input)=>{sent.push(structuredClone({action,input}));return request(action,input);}});
+ return {root,p,q,server,a,b,request,sent,local,locals,shared:(teamId,action,input={})=>request('teamResources',{teamId,action,input}),call:(teamId,action,input={})=>local.handle({teamId,action,input})};
+}
+test('real HTTP: multiple local Bots, explicit publication and pinned use never store private Bots on company server',async t=>{
+ const f=await fixture(t);
+ const bot=(await f.call(f.a,'createBot',{name:'private-secret-name',persona:'private-secret-persona',knowledge:[{id:'note',title:'private',content:'private-secret-knowledge'}],operationId:'create'})).bot;
+ const second=(await f.call(f.a,'createBot',{name:'another',operationId:'create2'})).bot;assert.notEqual(bot.id,second.id);
+ assert.doesNotMatch(JSON.stringify(f.sent),/private-secret/);
+ await assert.rejects(f.shared(f.a,'createBot',{name:'must remain local',operationId:'deny'}),{code:'HT_LOCAL_ONLY'});
+ const ca=await f.call(f.a,'catalog'),cb=await f.call(f.b,'catalog');assert.equal(ca.bots.length,2);assert.equal(cb.bots.length,0);assert.notEqual(ca.avatar.classId,cb.avatar.classId);assert.notEqual(ca.avatar.brainInstanceId,cb.avatar.brainInstanceId);
+ const fields={name:'reviewed template',persona:'public role',skills:[{id:'review',name:'Review',description:'Review the supplied text.'}],knowledge:[],requiredPermissions:['workspace.read']};
+ const pub={botId:bot.id,expectedRevision:bot.revision,fields,operationId:'publish'};
+ const template=(await f.call(f.a,'publishTemplate',pub)).template;
+ assert.equal((await f.call(f.a,'publishTemplate',pub)).duplicate,true);
+ assert.doesNotMatch(JSON.stringify(f.sent.filter(r=>r.action==='teamResources')),/private-secret|"botId"/);
+ const persisted=fs.readFileSync(path.join(f.root,'server','team-spaces',hash(f.a),'market','bot-market.json'),'utf8');assert.doesNotMatch(persisted,/private-secret/);assert.deepEqual(JSON.parse(persisted).bots,[]);
+ await assert.rejects(f.shared(f.b,'getTemplate',{templateId:template.id,version:1}),{code:'HT_NOT_FOUND'});
+ const created=(await f.call(f.a,'instantiateTemplate',{templateId:template.id,version:1,operationId:'use'})).bot;assert.notEqual(created.id,bot.id);assert.deepEqual(created.grantedPermissions,[]);assert.deepEqual(created.runtimeCapabilities,[]);assert.equal(created.templateOrigin.sha256,template.sha256);
+ const v2=(await f.call(f.a,'publishTemplate',{...pub,fields:{...fields,name:'v2'},templateId:template.id,expectedTemplateVersion:1,operationId:'publish2'})).template;
+ assert.equal(v2.version,2);assert.equal((await f.call(f.a,'getBot',{botId:created.id})).bot.templateOrigin.version,1);
+ await assert.rejects(f.call(f.b,'getBot',{botId:bot.id}),{code:'HT_NOT_FOUND'});
+ const invite=f.server.core.dispatch(f.p,'createInvite',{teamId:f.a,operationId:'invite'}).result;
+ f.server.core.dispatch(f.q,'acceptInvite',{code:invite.code,operationId:'join'});
+ const other=createTeamLocalBots({dir:path.join(f.root,'colleague-local'),request:requester(f.server.url,'colleague',new AbortController().signal)});f.locals.push(other);
+ const colleague=(await other.handle({teamId:f.a,action:'instantiateTemplate',input:{templateId:template.id,version:1,operationId:'use'}})).bot;assert.notEqual(colleague.id,created.id);assert.equal(colleague.name,fields.name);
+ await assert.rejects(other.handle({teamId:f.b,action:'listBots'}),{code:'HT_FORBIDDEN'});
+});
+test('resources are previewed and explicitly applied locally; stale, symlink and cross-team references fail closed',async t=>{
+ const f=await fixture(t),bot=(await f.call(f.a,'createBot',{name:'local',operationId:'create'})).bot;
+ await f.shared(f.a,'catalog');
+ const stage=path.join(f.root,'server','team-spaces',hash(f.a),'stage'),skill=path.join(stage,'.teamai/skills/review/SKILL.md');fs.mkdirSync(path.dirname(skill),{recursive:true});fs.writeFileSync(skill,'Review provided copy.');
+ const preview=await f.shared(f.a,'previewResources'),entry=preview.entries[0];
+ const apply={botId:bot.id,expectedRevision:1,resourceId:entry.id,digest:preview.digest,sha256:entry.sha256,operationId:'apply'};
+ const applied=await f.call(f.a,'applyResource',apply);assert.equal(applied.bot.skills[0].description,'Review provided copy.');
+ assert.equal((await f.call(f.a,'applyResource',apply)).duplicate,true);
+ fs.writeFileSync(skill,'Changed after preview');await assert.rejects(f.call(f.a,'applyResource',{...apply,operationId:'stale'}),{code:'HT_RESOURCE_STALE'});
+ fs.unlinkSync(skill);fs.symlinkSync(path.join(f.root,'server/teams.json'),skill);await assert.rejects(f.shared(f.a,'previewResources'),{code:'HT_UNSAFE_RESOURCE'});
+});
+test('repository operations serialize, cancel on role changes, and never expose backend paths/output',async t=>{
+ let finish,started;const gate=new Promise(resolve=>{started=resolve;});const repos={};
+ const f=await fixture(t,{teamRepositories:repos,runTeamCLI:async(input,options)=>{started();return new Promise(resolve=>{finish=()=>resolve({ok:true,backend:{name:'fixture',version:'1'},stdout:'private /path secret'});options.signal.addEventListener('abort',()=>resolve({ok:false,error:'CANCELLED'}),{once:true});});}});
+ repos[f.a]={repo:'https://example.test/team.git'};
+ const pending=f.shared(f.a,'syncRepository');await gate;
+ await assert.rejects(f.shared(f.a,'syncRepository'),{code:'HT_TEAM_BUSY'});
+ const invite=f.server.core.dispatch(f.p,'createInvite',{teamId:f.a,operationId:'invite'}).result;
+ f.server.core.dispatch(f.q,'acceptInvite',{code:invite.code,operationId:'join'});
+ await assert.rejects(pending,{code:'HT_AUTHORITY_CHANGED'});finish();
+});
+test('public CLI uses authenticated API and explicit local directory',async t=>{
+ const f=await fixture(t),input=path.join(f.root,'input.json');fs.writeFileSync(input,JSON.stringify({name:'CLI local',operationId:'cli-create'}));
+ const result=await new Promise(resolve=>{let stdout='',stderr='';const child=spawn(process.execPath,[path.join(__dirname,'../node/index.js'),'team','space','createBot','--url',f.server.url,'--team-id',f.a,'--local-dir',path.join(f.root,'cli-local'),'--input-file',input],{env:{...process.env,OPENBOT_TEAM_SESSION_TOKEN:'employee'},stdio:['ignore','pipe','pipe']});child.stdout.on('data',b=>stdout+=b);child.stderr.on('data',b=>stderr+=b);child.on('close',code=>resolve({code,stdout,stderr}));});
+ assert.equal(result.code,0,result.stderr);assert.equal(JSON.parse(result.stdout).bot.name,'CLI local');assert.equal((await f.shared(f.a,'listTemplates')).templates.length,0);
+});
+test('admin reads another employee local Bot over live HTTP relay, without cloud persistence or cross-company access',async t=>{
+ const f=await fixture(t),invite=f.server.core.dispatch(f.p,'createInvite',{teamId:f.a,operationId:'invite'}).result;
+ f.server.core.dispatch(f.q,'acceptInvite',{code:invite.code,operationId:'join'});
+ const request=requester(f.server.url,'colleague',new AbortController().signal),other=createTeamLocalBots({dir:path.join(f.root,'colleague'),request});f.locals.push(other);
+ await assert.rejects(request('teamResources',{teamId:f.a,action:'syncRepository',input:{}}),{code:'HT_FORBIDDEN'});
+ const target=f.server.core.teamAuthority(f.q,{teamId:f.a}).memberId;
+ const bot=(await other.handle({teamId:f.a,action:'createBot',input:{name:'local-vertical-secret',persona:'only on the employee device',operationId:'create'}})).bot;
+ await assert.rejects(f.shared(f.a,'requestBotRead',{targetMemberId:target}),{code:'HT_DEVICE_OFFLINE'});
+ await other.serveReads();
+ await assert.rejects(request('teamResources',{teamId:f.a,action:'requestBotRead',input:{targetMemberId:target}}),{code:'HT_FORBIDDEN'});
+ await assert.rejects(f.shared(f.b,'requestBotRead',{targetMemberId:target}),{code:'HT_FORBIDDEN'});
+ const read=(await f.shared(f.a,'requestBotRead',{targetMemberId:target,botId:bot.id})).read;
+ await other.serveReads();
+ const result=(await f.shared(f.a,'getBotRead',{readId:read.readId})).read;assert.equal(result.status,'done');assert.equal(result.bots[0].persona,bot.persona);
+ const meta=path.join(f.root,'server','team-spaces',hash(f.a),'market','bot-market.json');assert.equal(fs.existsSync(meta),false,'no published templates or private profile persistence');
+ f.server.core.dispatch(f.p,'removeMember',{teamId:f.a,memberId:target,operationId:'remove'});
+ await assert.rejects(f.shared(f.a,'getBotRead',{readId:read.readId}),{code:'HT_NOT_FOUND'});
+});
+test('session revocation while resolving department Bot references prevents committing the department',async t=>{
+ let verified=0;const f=await fixture(t,{verify:async()=>++verified<3?person('employee'):null});
+ const avatar=f.server.core.teamAuthority(f.p,{teamId:f.a}).botId;
+ const response=await fetch(f.server.url+'/api/human-team/createDepartment',{method:'POST',headers:{authorization:'Bearer employee','content-type':'application/json'},body:JSON.stringify({teamId:f.a,name:'Revoked request',operationId:'revoked',botRefs:[{id:avatar,name:'avatar'}]})});
+ assert.equal(response.status,401);assert.equal(f.server.core.dispatch(f.p,'state',{}).departments.length,0);
+});
+test('sign out and sign in to the same account cancels an older local mutation before commit',async t=>{
+ const f=await fixture(t);let epoch=0,entered,release,first=true;
+ const began=new Promise(r=>entered=r),gate=new Promise(r=>release=r);
+ const local=createTeamLocalBots({dir:path.join(f.root,'session-local'),getEpoch:()=>epoch,request:async(...args)=>{const result=await f.request(...args);if(first){first=false;entered();await gate;}return result;}});f.locals.push(local);
+ const pending=local.handle({teamId:f.a,action:'createBot',input:{name:'old login operation',operationId:'old'}});
+ await began;epoch++;release();await assert.rejects(pending,{code:'HT_CANCELLED'});
+ assert.deepEqual((await local.handle({teamId:f.a,action:'listBots'})).bots,[]);
+});

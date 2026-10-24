@@ -298,7 +298,7 @@
   }
   function renderTeamApp() {
     var teamList = teams();
-    if (!selectedTeamId || !teamById(selectedTeamId)) selectedTeamId = teamList.length ? teamList[0].id : '';
+    if (!selectedTeamId || !teamById(selectedTeamId)) selectTeam(teamList.length ? teamList[0].id : '');
     setDefaultRoom(selectedTeamId);
     if (!teamList.length) {
       return '<div class="ht-empty-start"><h2>' + esc(tr('还没有加入团队', 'No team yet')) + '</h2>' +
@@ -647,7 +647,7 @@
       if (!live(ticket) || request !== stateEpoch) return next;
       var before = JSON.stringify(model.state);
       model.state = next;
-      if (!teams().some(function (team) { return team.id === selectedTeamId; })) selectedTeamId = teams()[0] ? teams()[0].id : '';
+      if (!teams().some(function (team) { return team.id === selectedTeamId; })) selectTeam(teams()[0] ? teams()[0].id : '');
       setDefaultRoom(selectedTeamId);
       updateHeader();
       stateLoading = false;
@@ -709,30 +709,49 @@
   }
   function loadLocalBots() {
     var ticket = lifeEpoch;
+    var requestedTeam = selectedTeamId;
     localBotsError = '';
     render();
-    call('localBots').then(function (response) {
-      if (!live(ticket)) return;
+    call('localBots', { teamId: requestedTeam }).then(function (response) {
+      if (!live(ticket) || requestedTeam !== selectedTeamId) return;
       localBotList = Array.isArray(response.bots) ? response.bots : [];
       model.localBoundBotId = response.boundBotId || '';
       localBotsLoaded = true;
       localBotsError = '';
       render();
     }).catch(function (error) {
-      if (!live(ticket)) return;
+      if (!live(ticket) || requestedTeam !== selectedTeamId) return;
       localBotsError = safeError(error);
       render();
     });
+  }
+  function selectTeam(teamId) {
+    if (teamId === selectedTeamId) return;
+    selectedTeamId = teamId;
+    localBotsLoaded = false;
+    localBotsError = '';
+    localBotList = [];
+    model.localBoundBotId = '';
+    model.selectedLocalBotId = '';
+    catalogEpoch++;
+    catalogLoaded = false;
+    catalogLoading = false;
+    catalogProjects = [];
+    catalogBots = [];
+    catalogError = '';
+    proposals = [];
+    proposalDrafts = Object.create(null);
   }
   function loadCatalog() {
     if (!open || catalogLoading) return Promise.resolve(null);
     var ticket = lifeEpoch;
     var request = ++catalogEpoch;
+    var requestedTeam = selectedTeamId;
     catalogLoading = true;
     catalogError = '';
     render();
-    return call('catalog').then(function (response) {
-      if (!live(ticket) || request !== catalogEpoch) return response;
+    return call('catalog', { teamId: requestedTeam }).then(function (response) {
+      if (!live(ticket) || request !== catalogEpoch || requestedTeam !== selectedTeamId) return response;
       catalogProjects = Array.isArray(response.projects) ? response.projects.filter(function (item) { return item && typeof item.id === 'string' && typeof item.name === 'string' && item.name.trim(); }) : [];
       catalogBots = Array.isArray(response.bots) ? response.bots.filter(function (item) { return item && typeof item.id === 'string' && typeof item.name === 'string' && item.name.trim(); }) : [];
       catalogLoaded = true;
@@ -859,7 +878,7 @@
       if (!name) { setStatus(tr('请输入团队名称。', 'Enter a team name.'), 'error'); return; }
       mutate('createTeam', { name: name, operationId: operationId() }, tr('团队和团队总群已创建。', 'The team and its group were created.'), function (response) {
         var result = response.result || {};
-        if (result.teamId) selectedTeamId = result.teamId;
+        if (result.teamId) selectTeam(result.teamId);
         if (result.roomId) selectedRoomId = result.roomId;
         draft.createTeamName = '';
       });
@@ -995,7 +1014,7 @@
     if (!target) return;
     if (target.dataset.change === 'team') {
       setStatus('', '');
-      selectedTeamId = target.value;
+      selectTeam(target.value);
       selectedRoomId = '';
       model.messages = null;
       messagesRoomId = '';
@@ -1111,14 +1130,14 @@
     if (target.dataset.action === 'bind-local-bot') {
       var botId = model.selectedLocalBotId || '';
       if (!botId) { setStatus(tr('请先选择本机 Bot。', 'Choose a local Bot first.'), 'error'); return; }
-      mutate('bindLocalBot', { botId: botId }, tr('本机 Bot 已绑定到本人。', 'Local Bot bound to your account.'));
+      mutate('bindLocalBot', { teamId: selectedTeamId, botId: botId }, tr('本机 Bot 已绑定到本人。', 'Local Bot bound to your account.'));
       return;
     }
     if (target.dataset.action === 'accept-invite') {
       if (!invitePreview || !invitePreview.code) { setStatus(tr('请先预览有效的邀请码。', 'Preview a valid invite first.'), 'error'); return; }
       mutate('acceptInvite', { code: invitePreview.code, operationId: operationId() }, tr('已加入团队。', 'You joined the team.'), function (response) {
         var result = response.result || {};
-        if (result.teamId) selectedTeamId = result.teamId;
+        if (result.teamId) selectTeam(result.teamId);
         activePane = 'team';
         invitePreview = null;
         draft.inviteCode = '';

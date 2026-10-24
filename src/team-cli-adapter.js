@@ -155,13 +155,22 @@ async function run(input, options = {}) {
     taskHome = privateDirectory(stateRoot, 'home');
   } else taskHome = cwd; // --version exits before loading config; creates nothing.
   const env = executionEnvironment(taskHome, options.env);
+  let command = process.execPath, prefix = [];
+  let backendEntry = backend.entry;
+  if (options.fileFence) {
+    const fenced = require('./team-cli-file-fence').fencedCommand({workspace:request.workspace, backend:backend.entry, ...options.fileFence});
+    command = fenced.command; prefix = fenced.prefix;
+    backendEntry = fs.realpathSync(backend.entry);
+    env.TMPDIR = privateDirectory(request.workspace, '.tmp');
+    env.TMP = env.TEMP = env.TMPDIR;
+  }
   const timeoutMs = options.timeoutMs ?? 120000;
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1) throw failure('INVALID_ARGUMENT', '超时配置无效。');
   const maxBytes = options.maxBytes ?? 2 * 1024 * 1024;
   return new Promise((resolve, reject) => {
     let stdout = '', stderr = '', bytes = 0, stopped = null, killTimer;
     const detached = process.platform !== 'win32';
-    const child = spawn(process.execPath, [backend.entry, ...request.argv], { cwd, env, shell: false,
+    const child = spawn(command, [...prefix, backendEntry, ...request.argv], { cwd, env, shell: false,
       detached, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     function signal(sig) {
       try { if (detached && child.pid) process.kill(-child.pid, sig); else child.kill(sig); }

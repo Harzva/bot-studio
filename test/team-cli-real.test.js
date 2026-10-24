@@ -8,14 +8,15 @@ const { spawnSync } = require('node:child_process');
 const { run, RUNTIME } = require('../src/team-cli-adapter');
 
 const installed = fs.existsSync(path.join(RUNTIME, 'node_modules/teamai-cli/dist/index.js'));
-test('pinned TeamAI: init, list, preview, delivery, update and workspace separation', {
-  skip: !installed ? 'optional backend not installed; run npm run team:install' : process.platform === 'win32' ? 'POSIX Git fixture' : false,
+for(const fenced of [false,true]) test('pinned TeamAI: init, list, preview, delivery, update and workspace separation'+(fenced?' with macOS file fence':''), {
+  skip: !installed ? 'optional backend not installed; run npm run team:install' : process.platform === 'win32' ? 'POSIX Git fixture' : fenced&&process.platform!=='darwin'?'macOS file fence':false,
   timeout: 90000
 }, async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-team-real-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const workspace = path.join(root, 'workspace'), remote = path.join(root, 'remote.git'), bin = path.join(root, 'provider-fixture');
+  const workspace = path.join(root, 'workspace'), remote = path.join(fenced?path.join(workspace,'.openbot-team'):root, 'remote.git'), bin = path.join(fenced?path.join(workspace,'.openbot-team'):root, 'provider-fixture');
   for (const dir of [workspace, bin, path.join(workspace, '.teamai')]) fs.mkdirSync(dir, { recursive: true });
+  if(fenced)fs.writeFileSync(path.join(workspace,'.gitignore'),'.openbot-team/\n');
   const url = 'https://github.com/openbot-local-fixture/team-cli-proof.git';
   function git(args, cwd = workspace) {
     const r = spawnSync('/usr/bin/git', args, { cwd, encoding: 'utf8', env: { ...process.env,
@@ -58,7 +59,7 @@ toolPaths:
   git(['push', '-q', remote, 'main']);
   const env = { ...process.env, PATH: bin + path.delimiter + process.env.PATH };
   const call = async (action, extra = {}) => {
-    const result = await run({ action, workspace, ...extra }, { env, timeoutMs: 30000 });
+    const result = await run({ action, workspace, ...extra }, { env, timeoutMs: 30000,...(fenced?{fileFence:{storageRoot:root}}:{}) });
     assert.equal(result.ok, true, JSON.stringify(result)); return result;
   };
   const initialized = await call('init', { repo: '.', agent: 'openbot' });
