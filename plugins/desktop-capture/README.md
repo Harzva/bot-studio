@@ -1,3 +1,15 @@
+# Host API 1 source candidate (0.3.0)
+
+This version is a source candidate for the new OpenBot desktop plugin host. It is not compatible with the legacy exact-version capture loader in OpenBot 0.14.4 and is not yet a published release.
+
+The signed manifest describes a separate Node worker. The package no longer exports or ships `host.cjs`, the Electron platform classes, or the approval/director runtime. OpenBot owns those native identity and authorization primitives. The worker receives bounded JSON and one-shot host jobs; windows, image objects, private media paths, approval records and output destinations stay in the host. Narration and encoder composition run in a separately owned helper process. The host verifies the immutable admitted bundle, helper hashes and returned artifact paths before its existing artifact publication checks.
+
+Run `npm run build:native`, `npm run build:demo-native` as needed, then `npm run build:desktop-manifest` to update native helper pins. `npm pack` refreshes the manifest pins. Sign and admit the resulting immutable archive through the Host API 1 catalog; do not overwrite an admitted version. Node process separation provides fault isolation for trusted publishers, not an OS sandbox against malicious same-user code.
+
+Legacy source/test files remain in the repository for reference; they are excluded from the 0.3.0 archive. The historical usage notes below describe the prior host injection interface. Production host wiring, signed public release and a bounded same-host update/rollback check are still pending.
+
+---
+
 # Desktop capture for DSH
 
 `@openbot/dsh-desktop-capture` 0.2.2 is an optional MIT-licensed device plugin. It provides real desktop screenshots and bounded MP4 recordings with system-wide sound and optional microphone audio. The initial native package supports Apple Silicon and macOS 15 or newer. It contains no camera implementation.

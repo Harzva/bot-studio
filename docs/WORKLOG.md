@@ -2284,3 +2284,17 @@ Production capture/terminal migration, generic UI/tool adapters, trust provision
 ## 2026-10-24 — Terminal worker and typed broker source candidate
 
 Added independently versioned SuperTerminal worker/manifest source, moving history search/filter to the child. Typed broker keeps PTY/workspace/writer leases in the existing trusted native adapter, scoped to the superterminal identity. Added host invocation guards, idle-vs-active resource accounting and bounded nullable schema alternatives.30 affected contract/process/service/terminal checks passed; actual production worker bytes ran in an admitted fixture with a native-host double. This is not actual PTY, packaged-App or publication evidence. Main/UI wiring and all K4 final delivery remain pending. No formal App/profile mutation.
+
+
+### Stable kernel capture boundary — source checkpoint, 2026-10-24
+
+Added BOT/contribution/release-bound single-use capture jobs, actual worker facade,
+host-owned native/approval primitives, isolated narration helper, and 0.3.0
+candidate packaging without a main-process plugin entry. Existing AppObservation
+and AppDemo propagate trusted context; production main composition is still pending.
+79 affected source checks passed in one run; five helper checks passed again after
+adding the existing per-user FFmpeg location to a fixed scrubbed environment.
+Actual sealed npm package/voice-helper smoke passed (184 installed voices, helper
+closed); first fixture/package/tool-path failures retained. UI396/131 unchanged.
+This is not formal capture/PTY/App or public-release acceptance. See
+`docs/desktop-plugin-host-api.md` and research stable-kernel receipts in parent workspace.

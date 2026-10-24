@@ -127,3 +127,47 @@ For the one-time legacy-to-v1 migration, prepare compatible signed plugin
 artifacts before replacing the formal host. A failed download must leave the
 current host and legacy plugin usable. Preserve settings/media in the full
 profile backup; do not reinterpret a legacy receipt as a v1 publisher signature.
+
+
+## Capture source adapter (0.3.0 candidate)
+
+`desktop-plugin-capture-host.js` now supplies a host-only facade over the isolated
+worker. Each operation consumes one host-minted job bound to the BOT, manifest
+contribution, process epoch and exact signed release digest. The host checks the
+live permission guard before and after native work. Worker acknowledgements are
+insufficient: screenshot pixels and native recording sessions must have been
+produced by that job and remain host objects. Application-list filtering may
+remove entries but cannot invent or change the host-enumerated window records.
+Recording guards outlive the short start IPC call, while disable/update fences
+still invalidate the package generation. No capture command is replayed.
+
+Reviewed existing platform identity/capture/recording wrappers and the approved
+plan/anti-replay state machine are now host source under `src/desktop-native/`.
+`provenance.json` records the original hashes. The native Swift/JXA helpers remain
+optional signed package files, and exact helper paths are injected by the host.
+Timing validation stays host-owned; narration/encoder policy stays in the optional
+package and executes through `desktop-plugin-helper.js` in an owned process group.
+The helper receives only the particular host-created media request. Main worker
+IPC never receives private media paths. Returned paths and structure are checked
+before the existing AppDemo hash/copy publication boundary. Node/helper process
+isolation still does not defend against arbitrary same-user filesystem attacks.
+
+The actual npm candidate excludes `host.cjs`, Electron classes and legacy demo
+entry/approval files. A sealed admission with an ephemeral test signing key ran
+the **actual packaged narration helper** to inventory the local voice/FFmpeg
+installation, then confirmed physical exit. This is not a narrated film, actual
+App recording, production signature or public release check. Source checks use
+native-host doubles for capture/recording, actual worker processes for IPC, and
+actual owned helper/descendant processes for cleanup. The first missing-OS fixture
+failure, npm basename over-inclusion and fixed-tool-path failure remain in research
+receipts; no failed result was rewritten as success.
+
+Production composition must provide the real OS identity to store/service and
+inject BOT identity from `AppRecording.active.botId` at its trusted backend adapter
+(the native legacy owned-window request schema is deliberately unchanged).
+AppObservation and AppDemo now forward their host context to the future adapter.
+The old capture manager still runs in the current main.js; replacing that loading
+path is required before claiming the installed application has worker isolation.
+Never instantiate the old and new capture runtimes together. Only after signed
+packages are staged, compose main/preload/UI, freeze one new host and complete the
+bounded K4 checks. No formal App or real profile was changed by this source work.

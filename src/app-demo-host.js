@@ -99,7 +99,7 @@ function createAppDemoHost({ store, recording, ownWindowBinding, stateRoot, getR
       check(['app', 'application'].includes(args.source) && (args.source === 'application' ? /^[a-f0-9]{32}$/.test(args.targetId || '') : args.targetId === undefined), '请选择明确的演示来源');
       active = s; s.stage = 'inspecting'; s.source = args.source; s.targetId = args.targetId; notify();
       try {
-        await live(); s.runtime = await getRuntime(); await live();
+        await live(); s.runtime = await getRuntime({botId,turnId,signal:s.signal,guard:live}); await live();
         const c = s.runtime.components;
         s.client = new c.AXClient({ binary: s.runtime.helperPath });
         const probe = await s.client.probe({ signal: s.signal });
@@ -287,7 +287,7 @@ function createAppDemoHost({ store, recording, ownWindowBinding, stateRoot, getR
           try {
             await live();
             if (args.action === 'status') return { ok: true, status: s.stage, runId: s.runId || null, recordingId: s.capture?.recordingId || null };
-            if (args.action === 'list-apps') { const runtime = await getRuntime(); await live(); return await runtime.capture.listApplications({ signal: s.signal, guard: live }); }
+            if (args.action === 'list-apps') { const runtime = await getRuntime({botId,turnId,signal:s.signal,guard:live}); await live(); return await runtime.capture.listApplications({ botId, signal: s.signal, guard: live }); }
             if (args.action === 'inspect') return await inspect(args);
             if (args.action === 'plan') return await plan(args);
             fail('APP_DEMO_INVALID', '未知演示准备操作');

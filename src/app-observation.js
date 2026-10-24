@@ -44,8 +44,8 @@ class AppObservation {
       // Native capture cannot be cancelled, so late results are discarded. Keep
       // the capture lock until the underlying operation settles, even on timeout.
       const pending = Promise.resolve().then(async () => source === 'app'
-        ? this.captureSelf(win, { signal: captureSignal })
-        : this.captureExternal(source, { targetId, signal: captureSignal, guard })).finally(() => { this.busy = false; });
+        ? this.captureSelf(win, { botId, signal: captureSignal, guard })
+        : this.captureExternal(source, { botId, targetId, signal: captureSignal, guard })).finally(() => { this.busy = false; });
       const captured = await Promise.race([pending, new Promise((_, reject) => {
         timer = setTimeout(() => {
           reject(Object.assign(new Error('界面截图超时，请重试'), { code: 'APP_OBSERVATION_TIMEOUT' }));

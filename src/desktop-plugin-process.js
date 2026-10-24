@@ -3,7 +3,7 @@
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { fork } = require('node:child_process');
-const { canonical, plain, fields, validateManifest, validateValue } = require('./desktop-plugin-contract');
+const { canonical, digest, plain, fields, validateManifest, validateValue } = require('./desktop-plugin-contract');
 const failure = (message, code = 'DESKTOP_PLUGIN_PROCESS') => Object.assign(new Error(message), { code });
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a;reject=b; }); promise.catch(()=>{}); return { promise, resolve, reject }; };
 async function bounded(promise, ms, label) {
@@ -88,6 +88,7 @@ function launchDesktopPlugin({ record, epoch, broker = {}, isCurrent, execPath =
       const input=validateValue(spec.input,m.input);
       c.guard();
       const context=Object.freeze({scope:c.scope,signal:c.abort.signal,pluginId:manifest.id,epoch,
+        contributionId:c.contribution,releaseDigest:digest(record.release),
         assertCurrent(){if(!live()||c.abort.signal.aborted||calls.get(m.call)!==c)throw failure('Broker invocation revoked','DESKTOP_PLUGIN_CANCELLED');c.guard();},
         own(close,{busy=()=>true}={}){
           if(typeof close!=='function'||typeof busy!=='function')throw failure('Resource cleanup and busy check are required');
@@ -142,7 +143,7 @@ function launchDesktopPlugin({ record, epoch, broker = {}, isCurrent, execPath =
         const id=crypto.randomUUID(),abort=new AbortController();
         const cancel=()=>{const e=failure('Invocation cancelled','DESKTOP_PLUGIN_CANCELLED');try{send('cancel',{id});}catch{}stop(e).catch(()=>{});};
         const timer=setTimeout(()=>{const e=failure('Plugin invocation timed out','DESKTOP_PLUGIN_TIMEOUT');crash(e);},timeoutMs);
-        calls.set(id,{resolve,reject,abort,timer,scope:hostScope,capabilities:[...command.capabilities],signal:abortSignal,cancel,requests:new Set(),guard});
+        calls.set(id,{resolve,reject,abort,timer,scope:hostScope,contribution,capabilities:[...command.capabilities],signal:abortSignal,cancel,requests:new Set(),guard});
         abortSignal?.addEventListener('abort',cancel,{once:true});
         try{send('invoke',{id,method:command.method,input:args});}catch(e){crash(e);}
       });

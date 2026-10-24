@@ -53,6 +53,13 @@ function createDesktopPluginService({store,broker={},host={},launch=launchDeskto
     return {pluginId:id,target:key,previous:p.active,revision:state.revision,digest:digest(record.release),capabilities:[...record.release.manifest.capabilities],rollback};
   }
   return service=Object.freeze({
+    // Host adapters only: this verified generation must never cross renderer IPC.
+    binding(id){
+      const p=store.view().plugins[id];
+      if(!p?.active||!current(id,p.active,p.epoch)||instances.get(id)?.worker.status().phase!=='ready')throw fail('Plugin is disabled','DESKTOP_PLUGIN_DISABLED');
+      const record=store.verify(p.active);
+      return {pluginId:id,epoch:p.epoch,releaseDigest:digest(record.release),record};
+    },
     list(){
       const state=store.view();
       return {revision:state.revision,plugins:Object.entries(state.plugins).map(([id,p])=>{
