@@ -2270,3 +2270,12 @@ Source and service-kit candidate only: no Mac App/DMG build, canonical merge/ins
 ## 2026-10-23 — 飞书电话提醒源码候选
 
 基于正式ad34688独立native-feishu-phone，复用官方SDK与DeliveryStore，增加本机个人Bot电话提醒工具、绑定/名单/配置修订校验、持久去重和独立CLI。原renderer不变，未知结果不补拨，不将API受理当作接听。真实home未配置飞书，未实拨、未构建安装，MAGPIE安装窗口保持。详情及待验边界见[feishu-phone.md](feishu-phone.md)。
+
+
+## 2026-10-24 — Stable kernel plugin foundation (not delivered)
+
+From unified325561a, the isolated stable-kernel tree adds a v1 data-only manifest and typed broker contract; Ed25519 publisher catalog verification; bounded transport; immutable DSH admission with durable active/previous journal, approval revision and rollback; real child-process isolation, cancellation, resource ownership and cleanup; safe-start, uninstall registration and scoped contribution listing. Downloaded plugin code is not required into the host. It remains trusted Node code, not an OS sandbox.
+
+Foundation40 tests passed, followed by20 affected process/service tests after least-privilege tightening, including one new check:41 distinct checks across runs, not one41-test run. UI396/131 protected digest ac4a0dba unchanged and guard passed. Initial fixture cleanup hang and invalid package-relative fixture entry were corrected; original failed/unknown results retained. Actual CXF architecture discussion completed; additional code review timed out without a result and is not counted as passed. Exact logs and hashes: root research/stable-kernel-20261024/foundation-verification.json.
+
+Production capture/terminal migration, generic UI/tool adapters, trust provisioning/public catalog, legacy migration and one new frozen-package check remain outstanding. The new host API is not present in the installed0.14.4 App. No mainline merge, GUI, build, installation or real-profile mutation in this phase. See desktop-plugin-host-api.md.

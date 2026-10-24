@@ -1,0 +1,113 @@
+# Desktop plugin Host API v1 — implementation in progress
+
+The stable-kernel branch is based on the delivered OpenBot 0.14.4 UI and core.
+The new modules below are not yet wired into the production capture/terminal
+managers or settings UI. They do not make the installed 0.14.4 an independently
+updatable desktop-plugin host. A new host build must be frozen after that wiring;
+we cannot retrofit new API code into the existing 0.14.4 ASAR identity.
+
+## Boundary
+
+The host owns BOT identity, workspace/permission checks, user approval, task
+cancellation, media attachments, persisted plugin state, native handles and UI.
+Plugins run in separate Node processes. Their `createPlugin({apiVersion})` export
+returns `invoke(method, input, context)`, with optional `health()` and `close()`.
+Preparation and health receive no broker. An invocation receives a signal and
+`context.call(service, input)`. It never receives an Electron object or a host
+function serialized as code. The host validates the contribution input and both
+directions of each broker operation. Broker requests require both a manifest
+capability and the current host invocation's explicit capability approval.
+
+This is **fault isolation, not an OS security sandbox**. Publisher-authorized
+JavaScript still runs as the local user. Child environment credentials and Node
+injection variables are omitted, native addons are disabled, memory/output/IPC
+are bounded, but those restrictions do not make malicious Node code safe. Only
+trusted signed publishers may supply executable plugins. Native PTY/Electron
+operations remain in reviewed host brokers. Native helpers must match their
+signed manifest digest and remain owned by host cleanup.
+
+`desktop-plugin-resources.js` retains host-only objects behind random handles.
+Handles bind plugin ID, process epoch, resource kind and BOT ID. A new epoch or
+another BOT cannot use them. Host adapters must call `assertCurrent()` immediately
+before side effects and after awaits, observe cancellation, and register physical
+cleanup with `own()`. A worker result is not proof that native cleanup completed.
+
+## Manifest and catalog
+
+Manifest schema: `openbot.desktop-plugin/1`; host API version: `1.0.0`.
+`desktop-plugin-contract.js` is the executable schema. All top-level fields are
+required: `id`, `name`, semantic `version`, non-wildcard `hostApi`, `platforms`,
+`architectures`, `minimumOS`, `runtime`, built relative JavaScript `entry`,
+`dataVersion`, `capabilities`, `contributions`, and `nativeHelpers`.
+
+Runtime is `node-process` with an explicit Node semver range and
+`nativeAddons:false`. Contributions are data-only tools, actions, settings and
+panels; each declares a stable ID, title, method, input schema and capabilities.
+Inputs use a bounded JSON-schema subset with enumerated object properties and
+`additionalProperties:false`. No HTML, script strings, arbitrary renderer module
+imports or executable validation expressions are accepted. The renderer and
+scoped tool registration still need their production adapters before K1 closes.
+
+Catalog schema: `openbot.desktop-plugin-catalog/1`. An Ed25519 signature covers
+canonical JSON `{schema,keyId,payload}`. The trust record binds key, publisher,
+channel, plugin IDs and HTTPS artifact origins. Payload carries a monotonic
+sequence, issue/expiry times, releases, minimum versions and exact revoked
+identities. A release signs its manifest, package name, archive size/SHA and DSH
+bundle SHA. The downloader checks all redirects, length and digest; the existing
+DSH installer validates and seals a built package without executing it.
+
+New admission needs an unexpired catalog. Offline use of an already admitted
+version verifies its original signature at admission time, current accepted
+revocation policy, compatibility, receipt, manifest and complete bundle bytes.
+Expiry alone does not break an installed offline plugin. Updated revocation
+policy is enforced by the store. Production trust provisioning, publishing and
+catalog refresh wiring are outstanding; no production signing key is embedded
+in these test fixtures.
+
+## Updates and recovery
+
+`desktop-plugin-store.js` keeps immutable `id@version@bundleSHA` versions and an
+owner-locked, revisioned state file. Commits use temporary owner-only files,
+file fsync, atomic rename and directory fsync. State edits outside the writer
+and stale approval revisions are refused. Approval binds the exact release
+digest, capability list and operation, not merely a visible version label.
+
+`desktop-plugin-service.js` serializes lifecycle mutations. It refuses an update
+while that plugin has active calls or resources; the user first stops/disables
+its work. The transition journal then records prior active/previous pointers,
+enabled intent, candidate and new epoch. Candidate preparation runs without
+privileged broker access; old runtime cleanup precedes commit. Only after durable
+active/previous commit and known-good finalization can the worker receive work.
+
+Failure restores the previous version and enabled intent, starting only an idle
+runtime. Restart recovers an unfinished prepared/committed journal to the prior
+pointer. It never repeats a user tool call, shell write, click or recording start.
+Rollback requires an explicit known-good target and new approval. Data schema
+changes are refused until a separate backup/migration/recovery protocol exists.
+User data is never removed as a side effect of update or rollback.
+Uninstall disables and physically closes that plugin, then removes its executable
+registration. Previously verified packages remain an inactive recovery cache;
+using them again requires fresh activation approval. A future cache-purge action
+must be distinct from removal of the user's media/settings.
+
+Each invocation has a deadline and generation fence. Cancel/crash/hang closes
+the worker process group and its registered native resources; late IPC cannot
+publish successful results. Failed physical cleanup stays failed and can be
+retried. Repeated failures request safe start for that version without deleting
+chats or plugin files. No automatic command replay or crash-restart loop exists.
+
+## Evidence and remaining closure
+
+`npm run test:desktop-plugins` exercises signed admission, real child processes,
+typed brokers, exact version update/rollback, interrupted journal recovery,
+failed health, timeout/cancel, owned process cleanup, cross-BOT handles, transport
+trust and data retention in isolated internal-disk homes. Those are foundation
+checks; fixture plugins do not replace production-plugin or packaged-App evidence.
+
+Remaining K1–K4 work: connect the current capture and terminal features to these
+boundaries; publish compatible independently signed packages/catalogs; implement
+the host's generic UI/tool/approval adapters and legacy migration;
+verify actual capture and terminal upgrade/rollback on **one new frozen host**;
+then perform the bounded core chat/file/permission/cancel/restart checklist and
+formal backup/install. Existing media limitations remain classified separately.
+The delivered 0.14.4 App and real profiles are unchanged during this work.
