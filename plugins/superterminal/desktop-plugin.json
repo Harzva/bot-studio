@@ -2,7 +2,7 @@
   "schema": "openbot.desktop-plugin/1",
   "id": "superterminal",
   "name": "DSH SuperTerminal",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "hostApi": "^1.0.0",
   "platforms": [
     "darwin"

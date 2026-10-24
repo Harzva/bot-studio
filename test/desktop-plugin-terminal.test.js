@@ -28,6 +28,7 @@ test('production terminal worker bytes run from an admitted fixture against a na
   const context={scope:{botId:'one',cwd},capabilities:['terminal.read']};
   const result=await service.invoke('superterminal','terminal.commands',{terminalId:'term1',query:'hello',status:'succeeded'},context);
   assert.deepEqual(result.records.map(r=>r.id),['cmd1']);assert.deepEqual(lastInput,{terminalId:'term1'});assert.equal(result.total,2);assert.equal(service.list().plugins[0].runtime.activeResources,0);
+  const width=await service.invoke('superterminal','terminal.commands',{terminalId:'term1',query:'ＨＥＬＬＯ'},context);assert.deepEqual(width.records.map(r=>r.id),['cmd1']);
   cwd='/different/bot';await assert.rejects(service.invoke('superterminal','terminal.commands',{terminalId:'term1'},context),{code:'DESKTOP_PLUGIN_TERMINAL_SCOPE'});
   await service.close();assert.equal(closed,1);
 });

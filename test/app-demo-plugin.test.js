@@ -10,10 +10,8 @@ const { syncBuiltinESMExports } = require('node:module');
 const { DesktopCapturePluginManager } = require('../src/desktop-capture-plugin-manager');
 const { resolveDshRuntimeModule } = require('../src/dsh-module');
 const source = path.resolve(__dirname, '../plugins/desktop-capture');
-const info = cp.execFileSync('/usr/sbin/diskutil', ['info', '-plist', '/Volumes/酷狼'], { encoding: 'utf8' });
-assert.match(info, /<key>VolumeUUID<\/key>\s*<string>E5044FBA-A5A7-3437-8953-7D9124EB9EBC<\/string>/);
-const parent = '/Volumes/酷狼/构建产物/OpenBot/app-demo-plugin-fixtures';
-fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
+const parent = fs.realpathSync(require('node:os').tmpdir());
+assert(!parent.startsWith('/Volumes/'), 'App demo fixtures require internal-disk TMPDIR');
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 function cleanup(dir) {
   fs.chmodSync(dir, 0o700);
@@ -170,8 +168,11 @@ test('actual host import/enable/lazy component import creates no child or permis
   } finally { for (const method of Object.keys(original)) cp[method] = original[method]; syncBuiltinESMExports(); }
 });
 
-test('candidate package includes pure demo modules and exact helper source/header/binary', () => {
+test('v1 candidate packages only optional helpers/narration and leaves authority modules in the host', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(source, 'package.json')));
-  assert.equal(manifest.version, '0.2.2');
-  for (const entry of ['demo/**/*.mjs', 'demo/action/LibprocBridge.h', 'native/demo-ax.swift', 'native/demo-ax-helper']) assert(manifest.files.includes(entry));
+  const desktop=JSON.parse(fs.readFileSync(path.join(source,'desktop-plugin.json')));
+  assert.equal(manifest.version, desktop.version);assert.equal(desktop.hostApi,'^1.0.0');
+  for (const entry of ['./demo/narration/*.mjs', './helpers/narration.mjs', './demo/action/LibprocBridge.h', './native/demo-ax.swift', './native/demo-ax-helper']) assert(manifest.files.includes(entry));
+  for(const entry of ['host.cjs','./host.cjs','demo/**/*.mjs','./demo/**/*.mjs'])assert(!manifest.files.includes(entry));
+  assert(fs.existsSync(path.join(source,'../../src/desktop-native/demo/director/index.mjs')));
 });

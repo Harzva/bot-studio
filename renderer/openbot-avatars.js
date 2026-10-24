@@ -9,7 +9,9 @@
   var LEGACY_IDS=['orbit','sprout','pebble','wink','luma','nook','peek'];
   var family=root.OpenBotCharacters;
   var FAMILY_IDS=family?family.characters.map(function(c){return 'pal-'+c.id;}):[];
-  var IDS=LEGACY_IDS.concat(FAMILY_IDS);
+  var agents=root.OpenBotAgentAvatars;
+  var AGENT_IDS=agents?agents.ids:[];
+  var IDS=LEGACY_IDS.concat(FAMILY_IDS,AGENT_IDS);
   var META={
     peek:{name:tr('门门','Peek'),desc:tr('躲在门后，也一直在你身边','Hiding behind the door, always by your side'),tone:'#2878f2'},
     orbit:{name:tr('环环','Orbit'),desc:tr('安静听你说，认真把事做好','Listens quietly and takes care of the details'),tone:'#719be9'},
@@ -20,6 +22,7 @@
     nook:{name:tr('角角','Nook'),desc:tr('安安静静，给想法留个小窝','A quiet corner for your ideas'),tone:'#a39aca'}
   };
   if(family)family.characters.forEach(function(c){META['pal-'+c.id]={name:c.name,desc:c.note,tone:c.color};});
+  if(agents)agents.characters.forEach(function(c){META[c.id]={name:c.name,desc:tr('本地 Agent 头像','Local Agent avatar'),tone:'#719be9'};});
   // One stylesheet per window, not one repeated 8 KB style block per icon.
   if(family && !document.getElementById('openbot-character-styles')){
     var style=document.createElement('style');style.id='openbot-character-styles';style.textContent=family.css;document.head.appendChild(style);
@@ -39,12 +42,16 @@
     opts=opts||{};var key=normalize(id),size=['list','header','picker','companion','mini','office','peer','task-peer'].indexOf(opts.size)>=0?opts.size:'list';
     var display=displayFor(key),isFamily=FAMILY_IDS.indexOf(display)>=0;
     var graphic=isFamily?family.svg(display.slice(4),{state:familyState(opts.pose),withStyle:false}):'<img src="assets/openbot-mark.svg" alt="">';
+    if(AGENT_IDS.indexOf(key)>=0){
+      var asset='assets/agent-hud/'+key.slice(6);
+      graphic='<img class="ob-agent-light" src="'+asset+'-light.png" alt="" draggable="false"><img class="ob-agent-dark" src="'+asset+'-dark.png" alt="" draggable="false">';
+    }
     return '<span class="avatar ob-avatar ob-avatar--'+display+' ob-avatar--'+size+(isFamily?' ob-avatar--family':'')+(opts.active?' is-selected':'')+'" data-avatar="'+key+'" data-display-avatar="'+display+'" data-expression="'+expression(opts.pose)+'" style="--ob-accent:'+safeTone(tone,key)+'" aria-hidden="true">'+graphic+'</span>';
   }
   function picker(current,tone){
     var selected=displayFor(current);
     function options(ids){return ids.map(function(id){var meta=META[id],pressed=id===selected;return '<button type="button" class="avatar-option'+(pressed?' selected':'')+'" data-avatar="'+id+'" style="--ob-accent:'+safeTone(tone,id)+'" aria-label="'+tr('选择'+meta.name+'：'+meta.desc, 'Choose '+meta.name+': '+meta.desc)+'" aria-pressed="'+pressed+'" title="'+meta.name+' · '+meta.desc+'">'+markup(id,tone,{size:'picker',active:pressed})+'<span class="avatar-option-copy"><span class="avatar-option-name">'+meta.name+'</span></span></button>';}).join('');}
-    return '<div class="avatar-family-options" role="group" aria-label="'+tr('伙伴角色','Companion characters')+'">'+options(FAMILY_IDS)+'</div>';
+    return '<div class="avatar-family-options" role="group" aria-label="'+tr('机器人头像','Bot avatars')+'">'+(AGENT_IDS.length?'<div class="avatar-group-label">'+tr('Agent 机器人','Agent robots')+'</div>'+options(AGENT_IDS):'')+'<div class="avatar-group-label">'+tr('伙伴角色','Companion characters')+'</div>'+options(FAMILY_IDS)+'</div>';
   }
   function setExpression(element,value){
     if(!element)return;

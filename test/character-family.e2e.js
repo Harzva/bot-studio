@@ -14,7 +14,7 @@ let browser;
   <link rel="stylesheet" href="${url('openbot-macos.css')}"><link rel="stylesheet" href="${url('openbot-avatars.css')}">
   <style>body{margin:0;padding:28px;font:14px/1.5 -apple-system,sans-serif;background:var(--bg);color:var(--text)}h1{font-size:24px;margin:0 0 20px}h2{font-size:16px;margin:24px 0 12px}.family{display:grid;grid-template-columns:repeat(6,1fr);gap:18px}.item{text-align:center}.item>.ob-avatar{width:94px;height:94px}.item strong{display:block;margin-top:6px;font-weight:500}.states{display:grid;grid-template-columns:repeat(8,1fr);gap:12px}.states .ob-avatar{width:66px;height:66px}.states span.label{display:block;font-size:12px;color:var(--text-2)}.small{display:flex;gap:20px;flex-wrap:wrap}.legacy{display:flex;gap:16px}.legacy .ob-avatar{width:40px;height:40px}#all-states{display:none}#outside{position:absolute;top:4000px}</style>
   <h1>OpenBot · 32 位伙伴</h1><div id="family" class="family"></div><h2>任务状态</h2><div id="states" class="states"></div><h2>侧栏尺寸 · 32 px</h2><div id="small" class="small"></div><h2>经典角色</h2><div id="legacy" class="legacy"></div><div id="all-states"></div><div id="outside"></div>
-  <script src="${url('openbot-produce-characters.js')}"></script><script src="${url('openbot-characters.js')}"></script><script src="${url('openbot-avatars.js')}"></script></html>`;
+  <script src="${url('openbot-produce-characters.js')}"></script><script src="${url('openbot-characters.js')}"></script><script src="${url('openbot-agent-avatars.js')}"></script><script src="${url('openbot-avatars.js')}"></script></html>`;
   const fixture=path.join(out,'characters.html');fs.writeFileSync(fixture,html);
   browser=await chromium.launch({headless:true,executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
   const page=await browser.newPage({viewport:{width:1120,height:1250},deviceScaleFactor:2});
@@ -33,7 +33,7 @@ let browser;
     const migrationStable=['alpha','bot_123','legacy',''].every(value=>{let hash=7;for(let i=0;i<value.length;i++)hash=(hash*31+value.charCodeAt(i))>>>0;return a.defaultForId(value)===(value?old[hash%7]:'orbit');});
     return {ids:a.ids,family:a.familyIds,legacy:a.legacyIds,migrationStable,firstNew:a.newForIndex(0),oldIndex:a.defaultForIndex(8),inlineStyles:document.querySelectorAll('.ob-avatar style').length};
   });
-  check('Thirty-two family identities extend seven preserved legacy identities',info.ids.length===39&&info.family.length===32&&info.legacy.length===7);
+  check('Twenty Agent and thirty-two family identities extend seven preserved legacy identities',info.ids.length===59&&info.family.length===32&&info.legacy.length===7);
   check('Legacy migration hash and indexed defaults remain stable',info.migrationStable&&info.oldIndex==='sprout');
   check('New identities have a separate default',info.firstNew==='pal-peek');
   check('All inline icons share one stylesheet',info.inlineStyles===0&&await page.locator('#openbot-character-styles').count()===1);

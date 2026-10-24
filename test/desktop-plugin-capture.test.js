@@ -36,6 +36,7 @@ test('capture manifest exposes bounded JSON operations, not host paths or Electr
 });
 test('actual capture worker bytes preserve host image identity and filter enumerated application data',async t=>{
   const s=await setup(t);assert.deepEqual((await s.host.capture.listApplications({...options,query:'calc'})).applications,[application]);
+  assert.deepEqual((await s.host.capture.listApplications({...options,query:'ＣＡＬＣ'})).applications,[application]);
   assert.deepEqual((await s.host.capture.listApplications({...options,query:'other'})).applications,[]);
   const result=await s.host.capture.capture('application',{...options,targetId});assert.equal(result.image,s.image);assert.equal(s.captures,1);
   const own=await s.host.captureSelf({},options);assert.equal(own.image,s.image);assert.equal(s.captures,2);

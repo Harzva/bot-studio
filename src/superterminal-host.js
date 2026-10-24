@@ -168,11 +168,19 @@ function createSuperterminalHost({home, terminalHomeRoot, assertOpen = () => {},
     })();
     try{await drainPromise}finally{draining=false;drainPromise=null}
   }
+  // Cleanup must remain available after the desktop admission gate closes.
+  // Only the trusted plugin lifecycle broker receives this method.
+  async function suspend() {
+    epoch++;let saveError;
+    try{if(state.enabled)persist({...state,enabled:false,revision:state.revision+1});}catch(e){saveError=e;state={...state,enabled:false};}
+    await drain();if(saveError)throw saveError;return status();
+  }
   return {
     status,
     async install() {check();if(state.installed)return status();const provenance=JSON.parse(fs.readFileSync(path.join(VENDOR,'provenance.json'),'utf8'));for(const [name,digest] of Object.entries(provenance.files)){if(createHash('sha256').update(fs.readFileSync(path.join(VENDOR,'upstream',name))).digest('hex')!==digest)throw fail('PLUGIN_INTEGRITY','Bundled terminal module verification failed');}for(const [name,digest] of Object.entries(provenance.adapterFiles)){if(createHash('sha256').update(fs.readFileSync(path.join(VENDOR,name))).digest('hex')!==digest)throw fail('PLUGIN_INTEGRITY','Bundled terminal adapter verification failed');}persist({...state,installed:true,enabled:false,revision:state.revision+1});return status();},
     async enable(options={}) {check(options);const startEpoch=epoch;if(!state.installed)throw fail('NOT_INSTALLED','Install SuperTerminal first');if(draining)throw fail('BUSY','SuperTerminal is stopping');await initialize();check(options);if(startEpoch!==epoch)throw fail('CANCELLED','Plugin activation was cancelled');if(draining)throw fail('BUSY','SuperTerminal is stopping');if(!state.enabled)persist({...state,enabled:true,revision:state.revision+1});return status();},
-    async disable() {check();epoch++;let saveError;try{if(state.enabled)persist({...state,enabled:false,revision:state.revision+1});}catch(e){saveError=e;state={...state,enabled:false};}await drain();if(saveError)throw saveError;return status();},
+    async disable() {check();return suspend();},
+    suspend,
     async configure(input={}) {check();if(!state.installed)throw fail('NOT_INSTALLED','Install SuperTerminal first');if(input.expectedRevision!==state.revision)throw fail('REVISION_CONFLICT','Terminal settings changed; refresh before saving');if(Object.keys(input).some(k=>!['expectedRevision','rows','cols','defaultLauncher'].includes(k)))throw fail('INVALID_SETTINGS','Unknown terminal setting');const settings=validateSettings({...state.settings,...input});persist({...state,settings,revision:state.revision+1});return status();},
     async invoke(scope,operation,args={},options={}) {
       check(options);if(!state.installed||!state.enabled||draining)throw fail('DISABLED','Install and enable SuperTerminal first');

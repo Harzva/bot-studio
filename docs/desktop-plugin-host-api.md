@@ -1,9 +1,9 @@
 # Desktop plugin Host API v1 — implementation in progress
 
 The stable-kernel branch is based on the delivered OpenBot 0.14.4 UI and core.
-The new modules below are not yet wired into the production capture/terminal
-managers or settings UI. They do not make the installed 0.14.4 an independently
-updatable desktop-plugin host. A new host build must be frozen after that wiring;
+The new modules below are now composed into the candidate main/preload and
+capture/terminal managers. The installed 0.14.4 remains unchanged and is not an
+independently updatable desktop-plugin host. A new host build must be frozen after that wiring;
 we cannot retrofit new API code into the existing 0.14.4 ASAR identity.
 
 ## Boundary
@@ -46,8 +46,10 @@ panels; each declares a stable ID, title, method, input schema and capabilities.
 Inputs use a bounded JSON-schema subset with enumerated object properties and
 `additionalProperties:false`, plus up to four bounded `anyOf` alternatives for
 typed nullable values. No HTML, script strings, arbitrary renderer module
-imports or executable validation expressions are accepted. The renderer and
-scoped tool registration still need their production adapters before K1 closes.
+imports or executable validation expressions are accepted. The generic `desktop_plugin` tool and trusted renderer contribution bridge
+register these four data surfaces. Every invocation binds a BOT workspace, exact
+release and process epoch before approval; version/identity changes invalidate it.
+Existing capture jobs and command reruns retain their richer dedicated tool flows.
 
 Catalog schema: `openbot.desktop-plugin-catalog/1`. An Ed25519 signature covers
 canonical JSON `{schema,keyId,payload}`. The trust record binds key, publisher,
@@ -61,9 +63,9 @@ New admission needs an unexpired catalog. Offline use of an already admitted
 version verifies its original signature at admission time, current accepted
 revocation policy, compatibility, receipt, manifest and complete bundle bytes.
 Expiry alone does not break an installed offline plugin. Updated revocation
-policy is enforced by the store. Production trust provisioning, publishing and
-catalog refresh wiring are outstanding; no production signing key is embedded
-in these test fixtures.
+policy is enforced by the store. The candidate embeds only the publisher public key and scoped catalog endpoint.
+The private Ed25519 key stays outside the source tree in an owner-only publisher
+directory. Public publication and frozen-package acceptance remain outstanding.
 
 ## Updates and recovery
 
@@ -120,8 +122,9 @@ permission guards on every operation and after awaits. Idle backend leases can
 drain during update, while live PTYs block switching. This broker currently
 reserves its native backend for the `superterminal` plugin identity; it is not a
 generic shared-PTY service for arbitrary plugins. Source checks exercised the
-actual worker bytes in an admitted fixture with a native-host double. Main/UI
-wiring, actual PTY delivery and public signed package are still pending.
+actual worker bytes in an admitted fixture with a native-host double. Production composition and an actual owned PTY test now pass: install/enable,
+open/claim/write, repeated Enable without restart, and physical closure after
+the core admission gate closes. Public package and frozen-App evidence remain pending.
 
 For the one-time legacy-to-v1 migration, prepare compatible signed plugin
 artifacts before replacing the formal host. A failed download must leave the
@@ -166,8 +169,42 @@ Production composition must provide the real OS identity to store/service and
 inject BOT identity from `AppRecording.active.botId` at its trusted backend adapter
 (the native legacy owned-window request schema is deliberately unchanged).
 AppObservation and AppDemo now forward their host context to the future adapter.
-The old capture manager still runs in the current main.js; replacing that loading
-path is required before claiming the installed application has worker isolation.
-Never instantiate the old and new capture runtimes together. Only after signed
+The candidate main.js now initializes the v1 composition and does not load the
+old capture manager. It starts enabled workers without replaying commands; optional
+store failures retain files and expose an error while ordinary chat can start.
+The formal installed App has not yet been replaced. Never instantiate legacy and
+v1 capture runtimes together. Only after signed
 packages are staged, compose main/preload/UI, freeze one new host and complete the
 bounded K4 checks. No formal App or real profile was changed by this source work.
+
+
+## Production lifecycle and migration
+
+`desktop-plugin-manager` is shared by UI and tool adapters. Preparation stages
+verified bytes without executing a command and returns a five-minute, one-use
+proposal. The explicit confirmation consumes that exact version/capability/state
+proposal; cancellation, changed state or a replayed nonce cannot activate it.
+Catalog discovery and downloads observe cancellation and normal quit. Repeated
+Enable preserves a healthy worker and live PTY. UI/network errors never reset
+the user's plugin store.
+
+The legacy detector reads only bounded regular metadata; it never imports old
+JavaScript. Original terminal defaults, per-BOT settings, recording media and
+legacy bundles stay at their existing paths. A detected legacy install is shown
+as requiring a compatible signed package, not as an admitted v1 installation.
+Installation starts disabled and enabling remains explicit. Before formal host
+replacement, stage the required signed artifacts and preserve a full profile/App
+backup so any failed download leaves the old App usable. No destructive plugin
+data migration is currently allowed.
+
+## Publisher operations
+
+`scripts/desktop-plugin-release.cjs pack SOURCE OUTPUT URL_PREFIX` produces an
+npm archive, checks its manifest/helper bytes and emits a release descriptor.
+Run the package's reviewed manifest builder first; packing itself ignores scripts.
+`sign KEY TRUST SEQUENCE OUTPUT RELEASE_JSON...` signs a bounded-lived catalog
+only when the private key matches the host's public trust record. It performs no
+upload or installation. Never commit private keys or rewrite a published version.
+Catalogs expire within 31 days; publish a higher sequence to renew or revoke.
+Expiry stops new admission while already admitted versions remain usable offline.
+Keep the signed descriptors and original archives for rollback.

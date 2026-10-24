@@ -129,6 +129,9 @@ contextBridge.exposeInMainWorld('grokbot', {
   testConnection: (request) => ipcRenderer.invoke('llm:test', request),
 
   capturePluginStatus: () => ipcRenderer.invoke('capture-plugin:status'),
+  desktopPluginAction: request => ipcRenderer.invoke('desktop-plugin:action', request),
+  desktopPluginContribution: request => ipcRenderer.invoke('desktop-plugin:contribution', request),
+  onDesktopPluginChanged: cb => subscribe('desktop-plugin:changed', cb),
   capturePluginDownload: () => ipcRenderer.invoke('capture-plugin:download'),
   capturePluginCancelDownload: () => ipcRenderer.invoke('capture-plugin:cancel-download'),
   capturePluginImport: () => ipcRenderer.invoke('capture-plugin:import'),

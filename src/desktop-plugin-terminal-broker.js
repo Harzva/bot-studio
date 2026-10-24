@@ -16,7 +16,7 @@ function createDesktopTerminalBroker({native,resolveScope}={}){
     if(!owners.has(key)){
       // The lease owns backend initialization as well as native PTYs. An idle
       // initialized backend drains during update without appearing as live work.
-      const close=ctx.own(async()=>{await native.disable();owners.delete(key);},{busy:()=>native.isBusy()});owners.set(key,close);
+      const close=ctx.own(async()=>{await (native.suspend?native.suspend():native.disable());owners.delete(key);},{busy:()=>native.isBusy()});owners.set(key,close);
     }
     if(!(await native.status()).installed){checkedScope(ctx);await native.install();}
     checkedScope(ctx);if(!(await native.status()).enabled)await native.enable({signal:ctx.signal,guard:()=>checkedScope(ctx)});

@@ -61,10 +61,11 @@ test('real engine consumes only projected snapshots, renders frames and releases
   const localImage = () => ({...target(),complete:false,naturalWidth:0,naturalHeight:0,
     setAttribute(name,value){
       if(name==='alt'){assert.equal(value,'');return;}
-      assert.equal(name,'src');assert.match(value,/^data:image\/svg\+xml;charset=utf-8,/,'only inline local SVG decoding is permitted');
+      assert.equal(name,'src');assert.match(value,/^(?:data:image\/svg\+xml;charset=utf-8,|assets\/agent-hud\/openai-(?:light|dark)\.png$)/,'only inline SVG or the admitted local test PNG is permitted');
       localSvgLoads.push(value);this.src=value;this.localSvg=true;this.complete=true;this.naturalWidth=52;this.naturalHeight=52;this.onload?.();
     }});
-  const sandbox = { ...target(), console: { error: (...args) => errors.push(args), warn() {}, log() {} },
+  let darkMode=false;
+  const sandbox = { ...target(), matchMedia:()=>({matches:darkMode}), console: { error: (...args) => errors.push(args), warn() {}, log() {} },
     AbortController, Event, Date:TestDate, Uint8ClampedArray, performance: { now: () => 0 },
     document: { ...target(), hidden: false, createElement(tag){if(tag==='img')return localImage();assert.equal(tag,'canvas');return canvas();}, activeElement: null },
     innerWidth: 1100, innerHeight: 720, devicePixelRatio: 1,
@@ -74,6 +75,7 @@ test('real engine consumes only projected snapshots, renders frames and releases
     localStorage: { getItem(key) { storageKeys.push(key); return null; }, setItem(key) { storageKeys.push(key); } },
     setTimeout, clearTimeout,
   };
+  sandbox.OpenBotAgentAvatars=require('../renderer/openbot-agent-avatars');
   sandbox.OpenBotAvatars={displayFor:id=>id,defaultForId:()=> 'pal-orbit',meta:{}};
   sandbox.OpenBotCharacters={svg(id){avatarRequests.push(id);return '<svg xmlns="http://www.w3.org/2000/svg" width="52" height="52"><circle cx="26" cy="26" r="20"/></svg>';}};
   sandbox.window = sandbox;
@@ -96,11 +98,18 @@ test('real engine consumes only projected snapshots, renders frames and releases
   for (let i = 2; i < 60; i++) frame(i * 100);
     assert.equal(surface.dataset.officeActorRenderer,'openbot-svg');
     assert(localSvgLoads.length>0);assert(svgDraws.length>0);assert(avatarRequests.includes('orbit'));
+  snapshot.agents[0].openbot.avatar='agent-openai';
+  for(const listener of listeners)listener(snapshot);
+  for(let i=60;i<65;i++)frame(i*100);
+  assert(localSvgLoads.includes('assets/agent-hud/openai-light.png'));
+  assert(!avatarRequests.includes('agent-openai'),'Agent robot must not silently become Peek');
+  darkMode=true;frame(6500);
+  assert(localSvgLoads.includes('assets/agent-hud/openai-dark.png'),'theme changes refresh the office image cache');
   world.select({ type: 'agent', id: 'bot1' });
   world.focusRoom('r'); world.overview();
   world.setSuspended(true); assert.equal(frames.size, 0);
   world.setSuspended(false); assert.equal(frames.size, 1);
-  runtime.setLocale('en'); frame(6100);
+  runtime.setLocale('en'); frame(6600);
   world.destroy();
   await Promise.resolve();
   assert.deepEqual(errors, [], JSON.stringify(errors));

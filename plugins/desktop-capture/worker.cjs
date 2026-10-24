@@ -5,8 +5,9 @@ exports.createPlugin=async()=>({
   async invoke(method,input,context){
     if(!['applications','screenshot','record','demo-prepare','voices','narrate'].includes(method))throw new Error('Unknown capture method');
     if(method!=='applications')return context.call('capture.'+method,input);
-    const result=await context.call('capture.applications',{}),query=input.query?.trim().toLocaleLowerCase();
-    return {...result,applications:result.applications.filter(app=>!query||(app.name+' '+app.windowTitle).toLocaleLowerCase().includes(query))};
+    const search=value=>value.normalize('NFKC').toLocaleLowerCase();
+    const result=await context.call('capture.applications',{}),query=input.query&&search(input.query.trim());
+    return {...result,applications:result.applications.filter(app=>!query||search(app.name+' '+app.windowTitle).includes(query))};
   },
   async close(){}
 });

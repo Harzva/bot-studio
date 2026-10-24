@@ -113,6 +113,8 @@ function createDesktopPluginService({store,broker={},host={},launch=launchDeskto
       const p=store.view().plugins[id];if(!p?.active)throw fail('Plugin is not installed');
       const request={kind:enabled?'enable':'disable',pluginId:id,revision:store.view().revision,target:p.active};
       if(!await authorize(request,approval))throw fail('Plugin state change was not approved','DESKTOP_PLUGIN_APPROVAL');
+      // Repeated Enable must not restart a healthy worker or close its live PTY.
+      if(enabled&&p.enabled&&!p.safeMode&&instances.get(id)?.worker.status().phase==='ready')return service.list();
       store.setEnabled(id,enabled);
       try{enabled?await start(id):await stop(id);}finally{emit();}return service.list();
     });},

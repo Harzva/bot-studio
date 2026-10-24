@@ -12767,11 +12767,14 @@ var OpenBotHabblaudRuntime = (() => {
     }
     const reducedMotion2 = canvas2.dataset.reducedMotion === "true";
     const avatar = agent.openbot?.avatar || agent.id;
-    const key = [avatar, state, reducedMotion2 ? "off" : "auto"].join("");
+    const agentAvatars = window.OpenBotAgentAvatars;
+    const dark = window.matchMedia?.("(prefers-color-scheme: dark)").matches === true;
+    const raster = agentAvatars?.ids.includes(avatar) ? `assets/agent-hud/${avatar.slice(6)}-${dark ? "dark" : "light"}.png` : null;
+    const key = [avatar, state, reducedMotion2 ? "off" : "auto", dark ? "dark" : "light"].join("");
     const cached = cache3.get(key);
     if (cached) return cached;
-    const svg = svgFor(agent, state, reducedMotion2);
-    if (!svg) return null;
+    const svg = raster ? null : svgFor(agent, state, reducedMotion2);
+    if (!raster && !svg) return null;
     const image = document.createElement("img");
     image.decoding = "async";
     image.setAttribute("alt", "");
@@ -12783,7 +12786,7 @@ var OpenBotHabblaudRuntime = (() => {
       image.__obFailed = true;
       canvas2.dispatchEvent(new Event("habblaud-avatar-ready"));
     };
-    image.setAttribute("src", `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+    image.setAttribute("src", raster || `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
     cache3.set(key, image);
     return image;
   }

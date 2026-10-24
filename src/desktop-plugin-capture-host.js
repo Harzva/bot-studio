@@ -30,7 +30,7 @@ function validateExport(request,result){
 
 /** Host-only compatibility facade. Jobs contain actual windows, native results,
  * approved output locations and guards; IPC receives only declared JSON. */
-function createDesktopCaptureHost({getService,resolveBot,nativeOptions={},createNative=createNativeCapture,startHelper=startDesktopNodeHelper}={}){
+function createDesktopCaptureHost({getService,resolveBot,nativeOptions={},createNative=createNativeCapture,startHelper=startDesktopNodeHelper,execPath=process.execPath}={}){
   if(typeof getService!=='function'||typeof resolveBot!=='function')throw new TypeError('Host service and BOT resolver required');
   const jobs=new Map(),generations=new Map();
   const binding=()=>getService().binding(PLUGIN);
@@ -125,13 +125,13 @@ function createDesktopCaptureHost({getService,resolveBot,nativeOptions={},create
       const guard=()=>{check(b,options.botId);if(options.signal?.aborted)throw fail('Demo cancelled');};
       return {capture:facade.capture,helperPath:result.helperPath,guard,components:{...result.components,
         discoverTools:({signal}={})=>call('voices',{}, {...options,signal:signal||options.signal},async(n,o,ctx,b)=>{
-          const value=await startHelper({record:b.record,id:'narration',input:{schema:1,operation:'voices',request:null},signal:o.signal,guard,own:ctx.own,timeoutMs:40000}).done;
+          const value=await startHelper({record:b.record,id:'narration',input:{schema:1,operation:'voices',request:null},signal:o.signal,guard,own:ctx.own,timeoutMs:40000,execPath}).done;
           if(!Array.isArray(value?.voices)||value.voices.length>1000||value.voices.some(v=>typeof v!=='string'||v.length>100))throw fail('Invalid voice inventory');return value;
         }),
         exportNarration:(request,{signal}={})=>{
           const frozen=snapshot(request);
           return call('narrate',{}, {...options,signal:signal||options.signal},async(n,o,ctx,b)=>{
-            const result=await startHelper({record:b.record,id:'narration',input:{schema:1,operation:'narrate',request:frozen},signal:o.signal,guard,own:ctx.own}).done;
+            const result=await startHelper({record:b.record,id:'narration',input:{schema:1,operation:'narrate',request:frozen},signal:o.signal,guard,own:ctx.own,execPath}).done;
             return validateExport(frozen,result);
           });
         }

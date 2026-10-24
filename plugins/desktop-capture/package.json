@@ -1,6 +1,6 @@
 {
   "name": "@openbot/dsh-desktop-capture",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Optional isolated desktop capture worker for OpenBot Host API 1",
   "license": "MIT",
   "type": "module",

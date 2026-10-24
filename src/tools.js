@@ -94,6 +94,7 @@ const TOOLS = [
   ...createAppDemoTools({ RISK, failure }),
   ...createSettingsTools({ RISK, failure }),
   ...require('./superterminal-tools').createSuperterminalTools({ RISK, failure }),
+  ...require('./desktop-plugin-contributions').createDesktopPluginTools({ RISK, failure }),
   ...createRsiTools({ RISK, failure }),
   {
     name: 'feishu_phone_targets', title: '查看飞书电话接收人', risk: RISK.safe,
@@ -1386,6 +1387,7 @@ function createToolPolicy(opts) {
     if (!browserToolEnabled(tool) || (allowed && !allowed.has(tool.name))) return false;
     if (tool.name === 'screen_ocr') return typeof deps.screenOcr === 'function' && process.platform === 'darwin' && o.context?.screenDriverId !== 'linux-desktop';
     if (tool.name === 'app_observe') return typeof deps.appObserve === 'function';
+    if (tool.name === 'desktop_plugin') return typeof deps.desktopPluginInvoke === 'function';
     if (tool.name === 'phone_observe' || tool.name === 'phone_act') return typeof deps.phoneInvoke === 'function';
     if (tool.name === 'app_demo_prepare') return typeof deps.appDemoPrepare === 'function';
     if (tool.name === 'app_demo_run') return typeof deps.appDemoRun === 'function';

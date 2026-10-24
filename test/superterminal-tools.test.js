@@ -71,3 +71,14 @@ test('tool policy uses bound host dependency and hides JSON payload from history
   assert.equal(JSON.parse(result.content).ok,true);assert.equal(f.approvals.length,1);
   assert.ok(!JSON.stringify(events).includes('PRIVATE_COMMAND'));
 });
+test('new plugin lifecycle asks once with the concrete version and keeps global primary scope',async()=>{
+  let executions=0;
+  const f=fixture({host:{manageLifecycle:async(operation,options)=>{
+    options.guard();assert.equal(operation,'enable');
+    if(await options.approve({token:'private',version:'0.2.0',capabilities:['terminal.read'],releaseDigest:'a'.repeat(64)})){options.guard();executions++;}
+    return {enabled:true};
+  }}});
+  await assert.rejects(f.invoke({operation:'enable'}),{code:'TERMINAL_FORBIDDEN'});
+  f.primary();assert.equal((await f.invoke({operation:'enable'})).enabled,true);
+  assert.equal(executions,1);assert.equal(f.approvals.length,1);assert.equal(f.approvals[0].args.version,'0.2.0');assert.equal(f.approvals[0].args.token,undefined);
+});

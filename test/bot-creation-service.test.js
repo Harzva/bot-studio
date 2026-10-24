@@ -111,3 +111,14 @@ test('initialized Kimi ACP Bot reaches the real persistent runtime with its own 
   const first = await runtime.run(opts), next = await runtime.run(opts);
   assert.equal(next.sessionId, first.sessionId); assert.equal(next.resumed, true); assert.match(next.text, /owned creation acceptance/);
 });
+
+test('Agent artwork defaults follow the trusted executor and explicit avatars remain unchanged', async t => {
+  const x = fixture(t), original = structuredClone(x.state().bots[0]);
+  for (const [executorId, expected] of [['agent:kimi','agent-kimi'], ['agent:copilot','agent-copilot'], ['agent:codebuddy','agent-codebuddy'], ['agent:cline','orbit'], ['dsh','agent-deepseek'], ['pi','agent-pi'], ['legacy','orbit']]) {
+    const result = await x.service.create({ name:executorId, executorId, ...(!executorId.startsWith('agent:') ? {model:'fixture/model'} : {}) });
+    assert.equal(result.state.bots.find(bot => bot.id === result.botId).avatar, expected);
+    assert.deepEqual(result.state.bots.find(bot => bot.id === original.id), original);
+  }
+  const result = await x.service.create({name:'Custom Kimi',executorId:'agent:kimi',avatar:'pal-sprout'});
+  assert.equal(result.state.bots.find(bot => bot.id === result.botId).avatar,'pal-sprout');
+});

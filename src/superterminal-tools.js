@@ -35,6 +35,18 @@ function createSuperterminalDependency({ host, scope, isPrimary, guard, approve,
     // Resolve before approval, then again before effects; a stale identity or
     // remote/group request cannot borrow a personal desktop directory.
     const bound = scope();
+    if (['install','enable','disable'].includes(operation) && typeof host().manageLifecycle === 'function') {
+      if (Object.keys(args).length) fail('TERMINAL_INVALID', '此操作不接受额外参数。');
+      const live = () => { check(); const now=scope(); if(now.botId!==bound.botId||now.cwd!==bound.cwd)fail('TERMINAL_SCOPE_CHANGED','终端工作空间已变化。'); };
+      const result=await host().manageLifecycle(operation,{signal:currentSignal,guard:live,approve:async proposal=>{
+        if(typeof approve!=='function')fail('TERMINAL_APPROVAL_REQUIRED','缺少终端操作授权通道。');
+        const {token,...details}=proposal;
+        const answer=await approve({id:context.callId,name:'terminal_manage',title:'超级终端 · '+operation,risk:RISK_FOR_OPERATION(operation),
+          desc:'将对这份已核验的插件版本执行操作。',summary:'超级终端 · '+operation,args:details,signal:currentSignal});
+        live();return answer===true||answer?.ok===true;
+      }});
+      changed();live();return result;
+    }
     let replayCommand;
     if (operation === 'rerun') {
       const snapshot = await host().invoke(bound, 'commands', { terminalId: args.terminalId, lastN: 50 }, { signal: currentSignal, guard: check });

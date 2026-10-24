@@ -834,6 +834,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-quiet-ui.css">
 <link rel="stylesheet" href="openbot-interactions.css">
 <link rel="stylesheet" href="openbot-settings.css">
+<link rel="stylesheet" href="openbot-desktop-plugins.css">
 <link rel="stylesheet" href="openbot-role-label-settings.css">
 <link rel="stylesheet" href="openbot-bot-service.css">
 <link rel="stylesheet" href="openbot-interconnect.css">
@@ -1246,6 +1247,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       </section>
       <article class="apps-card" id="magpie-interconnect-section" data-app="magpie" data-setting="DSH 插件 Magpie" data-setting-keywords="magpie dsh 插件 模型 同步 gateway"><div id="magpie-root"></div></article>
       <article class="apps-card" id="multi-codex-home-section" data-app="multi-codex-home" data-setting="Codex 多账号" data-setting-keywords="codex home 多账号 登录 app server"><div id="multi-codex-home-root"></div></article>
+      <article class="apps-card apps-desktop-plugins" id="desktop-plugin-manager-section" data-app="desktop-plugins" data-setting="桌面插件" data-setting-keywords="桌面插件 desktop plugins SuperTerminal 截图录制 安装 更新 回退 启用 停用 卸载"><div id="desktop-plugins-root"></div></article>
       <article class="apps-card" id="superterminal-section" data-app="superterminal" data-setting="DSH SuperTerminal" data-setting-keywords="superterminal terminal PTY shell CLI 超级终端 插件"><div id="superterminal-root"></div></article>
       <section class="jev-settings" id="jev-settings" aria-labelledby="jev-title" data-setting="分类器辅助判断" data-setting-control="jev-scope" data-setting-keywords="分类器 辅助判断 JEV Typesafe TierFlow TierSense classifier classification memory routing difficulty quality"></section>
       <h3 class="apps-channel-heading" id="apps-channels-heading" tabindex="-1" data-setting="消息渠道" data-setting-keywords="消息渠道 Telegram 微信 飞书 messaging channels Telegram WeChat Feishu" data-i18n-zh="消息渠道" data-i18n-en="Messaging channels">消息渠道</h3>
@@ -1578,6 +1580,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="vendor/xterm/xterm.js"></script>
 <script src="vendor/xterm/addon-fit.js"></script>
 <script src="openbot-superterminal.js"></script>
+<script src="openbot-desktop-plugins.js"></script>
 <script src="openbot-hardware.js"></script>
 <script src="openbot-bot-service.js"></script>
 <script src="../src/delegation-graph.js"></script>
@@ -1585,6 +1588,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="../src/board-layout.js"></script>
 <script src="openbot-produce-characters.js"></script>
 <script src="openbot-characters.js"></script>
+<script src="openbot-agent-avatars.js"></script>
 <script src="openbot-avatars.js"></script>
 <script src="openbot-brain-view.js"></script>
 <script src="openbot-history-media.js"></script>
@@ -8191,6 +8195,7 @@ function renderModalAvatars(){
     el.addEventListener('click', function(){
       var selectedId = el.dataset.avatar;
       var pickerScroll = el.closest('.avatar-family-options').scrollTop;
+      creationAvatarManual = true;
       state.modalAvatar = window.OpenBotAvatars.normalize(selectedId);
       renderModalAvatars();
       var next = box.querySelector('.avatar-option[data-avatar="'+selectedId+'"]');
@@ -8200,6 +8205,8 @@ function renderModalAvatars(){
   });
 }
 
+var creationAvatarManual = false;
+var creationAvatarExecutor = '';
 var creationExecutors = [];
 var creationDefaultExecutorId = '';
 var creationModalEpoch = 0;
@@ -8241,6 +8248,13 @@ function creationExecutorMessage(executor){
 function updateCreationExecutorForm(){
   var select = $('#m-executor');
   var executor = creationExecutorById(select.value);
+  if (executor && creationAvatarExecutor !== executor.id){
+    creationAvatarExecutor = executor.id;
+    if (!creationAvatarManual && window.OpenBotAgentAvatars){
+      state.modalAvatar = window.OpenBotAgentAvatars.forExecutor(executor.id) || window.OpenBotAvatars.newForIndex(state.bots.length);
+      renderModalAvatars();
+    }
+  }
   var apiExecutor = isApiCreationExecutor(executor);
   var available = !!executor && executor.available === true;
   var note = $('#m-executor-note');
@@ -8314,6 +8328,8 @@ function loadCreationExecutors(modalEpoch){
 function openModal(){
   rememberFocus();
   creationModalEpoch += 1;
+  creationAvatarManual = false;
+  creationAvatarExecutor = '';
   creationExecutors = [];
   creationDefaultExecutorId = '';
   creationCatalogReady = false;

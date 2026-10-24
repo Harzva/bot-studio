@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, screen, ipcMain, dialog, protocol, session, Notification, nativeTheme, powerMonitor, desktopCapturer, systemPreferences, nativeImage, safeStorage } = require('electron');
+const { app, BrowserWindow, Menu, shell, screen, ipcMain, dialog, protocol, session, Notification, nativeTheme, powerMonitor, desktopCapturer, systemPreferences, nativeImage, safeStorage, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Readable } = require('node:stream');
@@ -141,6 +141,8 @@ function jevAdvice() {
 const { createMagpieHost } = require('./vendor/dsh-magpie-openbot');
 let magpieManager;
 let superterminalManager;
+let nativeSuperterminalManager;
+let desktopPluginHost;
 let multiCodexHomeManager, codexHomeRuntime;
 function codexHomesRuntime() {
   if (!codexHomeRuntime) codexHomeRuntime = new (require('./src/codex-home-runtime').CodexHomeRuntime)({
@@ -198,13 +200,17 @@ async function terminalCodexHome(botId) {
     } };
   } catch (error) { reservation.release(); throw error; }
 }
-function superterminalHost() {
-  if (!superterminalManager) superterminalManager = require('./src/superterminal-host').createSuperterminalHost({
+function nativeSuperterminalHost() {
+  if (!nativeSuperterminalManager) nativeSuperterminalManager = require('./src/superterminal-host').createSuperterminalHost({
     home: path.join(app.getPath('userData'), 'superterminal'),
     terminalHomeRoot: app.getPath('userData') + '.terminal-homes', assertOpen: assertExecutionOpen,
     resolveCodexHomeForBot: terminalCodexHome,
     resolveCodexBinary: () => require('./src/codex-app-server-runtime').codexAppServerBinary(process.env) });
-  return superterminalManager;
+  return nativeSuperterminalManager;
+}
+function superterminalHost() {
+  if (!desktopPluginHost) throw Object.assign(new Error('桌面插件正在初始化。'), {code:'DESKTOP_PLUGIN_UNAVAILABLE'});
+  return desktopPluginHost.terminal;
 }
 function superterminalScope(botId, scope = {}) {
   assertExecutionOpen();
@@ -304,14 +310,36 @@ let gameRoomRecordingHostPromise;
 
 let capturePluginManager;
 function capturePlugins() {
-  if (!capturePluginManager) capturePluginManager = new (require('./src/desktop-capture-plugin-manager').DesktopCapturePluginManager)({
-    home: path.join(app.getPath('userData'), 'desktop-capture-plugin'),
-    release: require('./src/desktop-capture-release.json'),
-    hostOptions: { electron: { app, screen, systemPreferences, desktopCapturer, nativeImage }, getWindow: () => win, getRecordingWindow: () => gameRoomRecordingHost?.recordingWindow() || win,
+  if (!desktopPluginHost) throw Object.assign(new Error('桌面插件正在初始化。'), {code:'DESKTOP_PLUGIN_UNAVAILABLE'});
+  return desktopPluginHost.capturePlugin;
+}
+async function initializeDesktopPlugins() {
+  const {createDesktopPluginHost,unavailableDesktopPluginHost}=require('./src/desktop-plugin-host');
+  try {
+    desktopPluginHost=await createDesktopPluginHost({home:app.getPath('userData'),trust:require('./src/desktop-plugin-trust.json'),
+      nativeTerminal:nativeSuperterminalHost(),resolveTerminalScope:superterminalScope,
+      resolveBot:id=>{assertExecutionOpen();const bot=botById(id);return !!bot&&!['node','remote'].includes(bot.executionLocation);},
+      execPath:require('./src/dsh-module').resolveDshNodeExecutable()||process.execPath,
+      fetch:(url,options)=>net.fetch(url,options),assertOpen:assertExecutionOpen,
+      onChanged:()=>{sendWorkbench('desktop-plugin:changed',{});superterminalChanged();},
+      approve:async (proposal,context)=>{
+        const verbs={install:'安装',update:'更新',rollback:'回退',enable:'启用',disable:'停用',uninstall:'卸载'};
+        const labels={'capture.observe':'读取屏幕和应用画面','capture.record':'录制屏幕及音频','capture.demo':'执行已批准的应用演示','capture.narrate':'生成配音成片','terminal.read':'读取终端输出','terminal.open':'打开本机终端','terminal.write':'操作本机终端','terminal.configure':'修改终端默认设置'};
+        const options={type:'question',title:'桌面插件',message:(verbs[proposal.action]||proposal.action)+' '+proposal.name+' '+proposal.version,
+          detail:'所需能力：\n'+proposal.capabilities.map(c=>labels[c]||c).join('\n'),buttons:['取消','确认'],defaultId:0,cancelId:0,signal:context.signal};
+        if(!win||win.isDestroyed())throw new Error('请在 OpenBot 窗口中确认插件操作。');
+        const result=await dialog.showMessageBox(win,options);assertExecutionOpen();return result.response===1;
+      },
+      nativeCaptureOptions: { electron: { app, screen, systemPreferences, desktopCapturer, nativeImage }, getWindow: () => win, getRecordingWindow: () => gameRoomRecordingHost?.recordingWindow() || win,
       isDemoBusy: () => !!appDemoHost?.busy || !!browserRecordingHost?.busy,
       closeDemo: async () => { await browserRecordingHost?.close(); const host = appDemoHost; if (host) { await host.close(); if (appDemoHost === host) appDemoHost = null; } } }
-  });
-  return capturePluginManager;
+    });
+    await desktopPluginHost.start();
+  } catch(error) {
+    try{await desktopPluginHost?.close();}catch(cleanup){throw new AggregateError([error,cleanup],'插件初始化与清理未完成');}
+    desktopPluginHost=unavailableDesktopPluginHost(error);
+  }
+  superterminalManager=desktopPluginHost.terminal;capturePluginManager=desktopPluginHost.capturePlugin;
 }
 function captureBackend() { return capturePlugins().backend(); }
 function recordingBackendStatus() {
@@ -323,10 +351,13 @@ function appRecordingService() {
     root: path.join(app.getPath('userData'), 'app-recordings'), getBot: id => botById(id), assertOpen: assertExecutionOpen,
     authorizeScope: (botId,scope) => gameRoomRecordingHost?.authorizeScope(botId,scope) === true,
     // Saved media remains available after the optional capture plugin is removed.
-    backend: { status: recordingBackendStatus, start: args => browserRecordingHost?.busy ? browserRecordingHost.startBackend(captureBackend().recording,args) : gameRoomRecordingHost ? gameRoomRecordingHost.startBackend(captureBackend().recording,args) : captureBackend().recording.start(args),
+    backend: { status: recordingBackendStatus, start: args => {
+      const owned={...args,botId:appRecording.active?.botId};
+      return browserRecordingHost?.busy ? browserRecordingHost.startBackend(captureBackend().recording,owned) : gameRoomRecordingHost ? gameRoomRecordingHost.startBackend(captureBackend().recording,owned) : captureBackend().recording.start(owned);
+    },
       get active() { return !!capturePluginManager?.instance?.recording.active; },
       get blocked() { return !!capturePluginManager?.instance?.recording.blocked; },
-      close: () => capturePluginManager?.instance?.recording.close() }
+      close: () => capturePluginManager?.instance?.close() }
   });
   return appRecording;
 }
@@ -358,7 +389,7 @@ async function stopAppRecording(botId,recordingId) {
 }
 function bindAppDemoTurn(botId, { turnId, signal, guard }) {
   const plugin = capturePlugins().status();
-  if (!plugin.enabled || !['0.2.0', '0.2.1', '0.2.2'].includes(plugin.version)) return null;
+  if (!plugin.enabled || !plugin.demoAvailable) return null;
   const bot = botById(botId);
   if (!bot || ['node', 'remote'].includes(bot.executionLocation)) return null;
   const signature = value => JSON.stringify([value?.id, value?.executionLocation, value?.settingsRevision, value?.permissionRevision, value?.workspaceBinding]);
@@ -366,7 +397,7 @@ function bindAppDemoTurn(botId, { turnId, signal, guard }) {
   const assertTurn = () => { guard(); if (signature(botById(botId)) !== expected) throw Object.assign(new Error('演示Bot权限或配置已变化'), { code: 'SETTINGS_CHANGED' }); };
   if (!appDemoHost) appDemoHost = require('./src/app-demo-host').createAppDemoHost({
     store, recording: appRecordingService(), stateRoot: path.join(app.getPath('userData'), 'app-demo-state'),
-    getRuntime: () => capturePlugins().demoRuntime(),
+    getRuntime: context => capturePlugins().demoRuntime(context),
     ownWindowBinding: require('./src/app-demo-own-window').createOwnWindowBinding({ app, getWindow: () => win,
       getRecordingWindow: () => gameRoomRecordingHost?.recordingWindow() || win }),
     presentFile: (id, name) => { const resolved = fileViewerLib.resolveSpaceFile(store, id, name);
@@ -465,7 +496,7 @@ function appObservationStatus(botId, captureRequired = true) {
 async function listAppCaptureTargets(botId, { signal, guard = () => {} } = {}) {
   appObservationService().assertBot(botId); await guard(); toolLib.checkAbort(signal);
   if (!appObservationStatus(botId).supported) throw Object.assign(new Error('当前环境不支持应用窗口截图'), { code: 'APP_OBSERVATION_UNAVAILABLE' });
-  const result = await captureBackend().capture.listApplications({ signal, guard });
+  const result = await captureBackend().capture.listApplications({ botId, signal, guard });
   appObservationService().assertBot(botId); await guard(); toolLib.checkAbort(signal);
   return result;
 }
@@ -906,6 +937,13 @@ function settingsDependencies(botId, scope, hostContext) {
       }
     },
     approve: dependencies.approveTool, signal: hostContext.signal, changed: superterminalChanged
+  });
+  dependencies.desktopPluginInvoke=require('./src/desktop-plugin-contributions').createDesktopPluginDependency({
+    host:()=>desktopPluginHost.contributions,scope:()=>superterminalScope(botId,scope),signal:hostContext.signal,
+    guard:()=>{
+      assertExecutionOpen();const result=(hostContext.assertCurrent||hostContext.guard)?.();
+      if(result&&typeof result.then==='function'){result.catch(()=>{});throw new Error('当前工作空间尚未接通同步插件授权。');}
+    },approve:dependencies.approveTool
   });
   return dependencies;
 }
@@ -1855,7 +1893,7 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
       ...(run.parentRunId ? { parentRunId: run.parentRunId, parentTaskId: run.parentTaskId, dispatchApprovalId: run.dispatchApprovalId } : {}) },
     actionAuthority,
     afterAction: ({ signal: operationSignal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations, assertScope, signal: operationSignal, trackDependency }),
-    allowedTools: selfOnly ? [...delegation.BROWSER_TOOLS, ...(run.nativeBrowser ? ['app_observe'] : [])] : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES,'app_observe','terminal_manage','phone_observe','phone_act',...FEISHU_PHONE_TOOLS] : toolLib.TOOLS.filter(tool=>!tool.name.startsWith('desktop_')&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
+    allowedTools: selfOnly ? [...delegation.BROWSER_TOOLS, ...(run.nativeBrowser ? ['app_observe'] : [])] : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES,'app_observe','terminal_manage','desktop_plugin','phone_observe','phone_act',...FEISHU_PHONE_TOOLS] : toolLib.TOOLS.filter(tool=>!tool.name.startsWith('desktop_')&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
     deps: { ...(!selfOnly ? { ...appObservationDeps(run.botId, { signal, guard }), ...androidPhoneDeps(run.botId, { runId: run.id, signal, guard }), ...settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run }) } : run.nativeBrowser ? appObservationDeps(run.botId, { signal, guard, browserOnly: true }) : {}), ...fileDeps },
     approve: request => requestToolPermission(request, run, request.signal || signal, () => {
       guard(); toolLib.checkAbort(signal);
@@ -2504,7 +2542,7 @@ function launchDesktopChat(event, r, bot, turn) {
         settingsGuard();
         const out = await executionHost.runAgentTask({
           botId: bot.id, context: { botId: bot.id, runId: streamId, feishuPhone: feishuPhoneForBot(bot.id) },
-          allowedTools: [...SETTINGS_TOOL_NAMES, 'app_observe', 'terminal_manage', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || [])], maxSteps: 8, beforeModel: settingsGuard,
+          allowedTools: [...SETTINGS_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || [])], maxSteps: 8, beforeModel: settingsGuard,
           maxImages: r.appRecordingHistory?.length ? 6 : undefined,
           appRecordingTimeoutMs: 180000,
           deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...androidPhoneDeps(bot.id, { runId: streamId, signal: controller.signal, guard: settingsGuard }), ...appDemoDependencies(demoTurn) },
@@ -3156,7 +3194,7 @@ function profileIdle({ marketCommit = false } = {}) {
   if (!marketCommit && marketFleetService?.isBusy()) return false;
   if (typeof multiCodexHomeManager !== 'undefined' && multiCodexHomeManager?.isBusy()) return false;
   if (browserRecordingHost?.busy) return false;
-  return !executionClosing && !appRecording?.active && !capturePluginManager?.busy() && !gameRoomRecordingHost?.coordinator?.active && !gameSpaceService?.isBusy() && !gameMarket?.isBusy() && !projectWatchDesktop?.isBusy() && !(typeof localDiscoveryHost !== 'undefined' && localDiscoveryHost?.job) && !projectCollaborationHost?.isBusy() && !magpieManager?.isBusy() && !superterminalManager?.isBusy() && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
+  return !executionClosing && !desktopPluginHost?.manager.busy() && !appRecording?.active && !capturePluginManager?.busy() && !gameRoomRecordingHost?.coordinator?.active && !gameSpaceService?.isBusy() && !gameMarket?.isBusy() && !projectWatchDesktop?.isBusy() && !(typeof localDiscoveryHost !== 'undefined' && localDiscoveryHost?.job) && !projectCollaborationHost?.isBusy() && !magpieManager?.isBusy() && !superterminalManager?.isBusy() && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
     !(desktopSteering && desktopSteering.snapshot().lanes.some(lane => lane.activeStreamId || lane.pendingStreamId || lane.blocked)) &&
     !hub.chains.size && !hub.turns.size && !hub.pendingBindings.size && !cloudOnboarding?.active &&
     !board.list().some(t => ['queued', 'running'].includes(t.status) || t.remoteCancelPending || ['sending', 'unknown'].includes(t.remoteSubmission));
@@ -3919,6 +3957,22 @@ function registerIpc() {
     try { assertExecutionOpen(); await operation(capturePlugins()); return { ok: true, status: capturePlugins().status() }; }
     catch (error) { return { ok: false, code: error.code || 'CAPTURE_PLUGIN_FAILED', message: error.message }; }
   };
+  handle('desktop-plugin:action', async (_event,request) => {
+    try { return {ok:true,...await require('./src/desktop-plugin-ui').desktopPluginAction(desktopPluginHost.manager,request,assertExecutionOpen)}; }
+    catch(error){return {ok:false,code:error.code||'DESKTOP_PLUGIN_FAILED',message:error.message};}
+  });
+  handle('desktop-plugin:contribution',async(_event,request)=>{
+    try{return {ok:true,...await require('./src/desktop-plugin-ui').desktopPluginContributionAction(request,{
+      contributions:desktopPluginHost.contributions,resolveScope:superterminalScope,assertOpen:assertExecutionOpen,
+      listBots:()=>currentState.bots.filter(b=>!['node','remote'].includes(b.executionLocation)&&!isNodeBot(b.id)).map(b=>({id:b.id,name:b.name||b.id})),
+      approve:async details=>{
+        if(!win||win.isDestroyed())throw new Error('请在 OpenBot 窗口中确认插件操作。');
+        const {signal}=details;const answer=await dialog.showMessageBox(win,{type:'question',title:'插件功能',message:details.title,
+          detail:'插件版本：'+details.version+'\n所需能力：'+details.capabilities.join('、')+'\n参数：\n'+JSON.stringify(details.input,null,2),buttons:['取消','执行'],defaultId:0,cancelId:0,signal});
+        assertExecutionOpen();return answer.response===1;
+      }
+    })};}catch(error){return {ok:false,code:error.code||'DESKTOP_PLUGIN_FAILED',message:error.message};}
+  });
   handle('capture-plugin:status', () => capturePluginOperation(() => {}));
   handle('capture-plugin:download', () => capturePluginOperation(manager => manager.download()));
   handle('capture-plugin:cancel-download', () => capturePluginOperation(manager => manager.cancelDownload()));
@@ -5571,6 +5625,7 @@ app.whenReady().then(async () => {
     getCompanion: () => ({ ...companionView(currentState, board ? board.tasks : [], streams, approvals, companionOutcomes), enabled: desktopCompanion.enabled }),
     changed: snapshot => sendWorkbench('hardware:changed', snapshot) });
   hardwareManager.start();
+  await initializeDesktopPlugins();
   registerIpc();
   const invokeOwnerSetting = (channel, ...args) => {
     assertExecutionOpen();
@@ -5661,7 +5716,7 @@ app.on('before-quit', (event) => {
       await browserRecordingHost?.close();
       if (gameRoomRecordingHostPromise) await gameRoomRecordingHostPromise.then(host => host.close(), () => undefined);
       await appRecording?.close();
-      await capturePluginManager?.close();
+      await desktopPluginHost?.close();
     } catch (error) {
       shutdownStarted = false;
       await dialog.showMessageBox({ type: 'error', title: 'OpenBot 暂未退出', message: '录制或采集插件尚未确认停止。', detail: '原资料保留，请稍后再次退出。\n' + error.message, buttons: ['知道了'] });

@@ -4,7 +4,8 @@ const {readJson,writeJson} = require('./persistence');
 const {summarize} = require('../renderer/openbot-presence');
 const {normalizeMode} = require('../renderer/openbot-companion');
 const {characters} = require('../renderer/openbot-characters');
-const AVATARS = new Set(['orbit','sprout','pebble','wink','luma','nook','peek',...characters.map(c=>'pal-'+c.id)]);
+const {ids:agentAvatarIds} = require('../renderer/openbot-agent-avatars');
+const AVATARS = new Set(['orbit','sprout','pebble','wink','luma','nook','peek',...characters.map(c=>'pal-'+c.id),...agentAvatarIds]);
 const EDGES = new Set(['free','top','bottom','left','right']);
 const SNAP_DISTANCE = 28;
 function petSize(edge, expanded) {
