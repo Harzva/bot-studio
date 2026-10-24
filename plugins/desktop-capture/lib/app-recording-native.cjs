@@ -10,6 +10,7 @@ const err = (code, message) => Object.assign(new Error(message), { code });
 const limit = 128 * 1024 * 1024;
 const DEFAULT_AUDIO_MODE = 'system-and-microphone';
 const AUDIO_MODES = ['system', DEFAULT_AUDIO_MODE];
+const OWNED_OPTIONS = new Set(['outputDir', 'audioMode', 'maxDurationSeconds', 'signal', 'guard', 'cleanupGuard', 'recordingId', 'scope']);
 const targetKeys = ['bundle', 'launchDate', 'pid', 'windowId'];
 const validTarget = target => target && Object.keys(target).sort().join() === targetKeys.join() &&
   Number.isSafeInteger(target.windowId) && target.windowId > 0 && Number.isSafeInteger(target.pid) && target.pid > 0 &&
@@ -40,7 +41,19 @@ class MacRecordingBackend {
     if (!status.supported) throw err('APP_RECORDING_UNSUPPORTED', status.message);
     if (status.screenPermission !== 'granted' || (audioMode === DEFAULT_AUDIO_MODE && status.microphonePermission !== 'granted')) throw err('APP_RECORDING_PERMISSION_REQUIRED', audioMode === 'system' ? '请在系统设置中允许屏幕与系统声音录制' : '请在系统设置中允许屏幕录制和麦克风权限');
   }
-  async start({ source, targetId, outputDir, audioMode = DEFAULT_AUDIO_MODE, maxDurationSeconds = 180, signal, guard = () => {}, cleanupGuard } = {}) {
+  start(options = {}) { return this.#start(options); }
+  async startOwnedWindow(window, options = {}) {
+    if (!options || typeof options !== 'object' || Array.isArray(options) ||
+        Reflect.ownKeys(options).some(key => !OWNED_OPTIONS.has(key)) ||
+        typeof this.capture?.resolveOwnedWindow !== 'function') throw err('APP_RECORDING_INVALID', '宿主窗口录屏参数无效');
+    // A private method argument, never a request field or exported Symbol, carries
+    // the trusted resolver. Ordinary start() cannot request an arbitrary window.
+    const captured = { ...options };
+    return this.#start({ ...captured, source: 'application' }, () => this.capture.resolveOwnedWindow(window, {
+      signal: captured.signal, guard: captured.guard
+    }));
+  }
+  async #start({ source, targetId, outputDir, audioMode = DEFAULT_AUDIO_MODE, maxDurationSeconds = 180, signal, guard = () => {}, cleanupGuard } = {}, ownedResolver) {
     if (!AUDIO_MODES.includes(audioMode) || !['app', 'application', 'screen'].includes(source) || (source !== 'application' && targetId !== undefined) ||
         !path.isAbsolute(outputDir || '') || !Number.isFinite(maxDurationSeconds) || maxDurationSeconds <= 0 || maxDurationSeconds > 180) throw err('APP_RECORDING_INVALID', '录屏参数无效');
     if (this.active) throw err('APP_RECORDING_BUSY', '已有录屏正在进行');
@@ -56,7 +69,9 @@ class MacRecordingBackend {
       await check();
       const request = { maxDurationSeconds, audioMode };
       if (source === 'application') {
-        const target = await this.capture.resolveRecordingTarget(targetId, { signal, guard });
+        const target = await (ownedResolver ? ownedResolver() : this.capture.resolveRecordingTarget(targetId, { signal, guard }));
+        if (ownedResolver && (!validTarget({ windowId: target?.windowId, pid: target?.app?.pid, bundle: target?.app?.bundle, launchDate: target?.app?.launchDate }) ||
+            target.app.pid !== this.capture.ownPid || typeof target.validate !== 'function')) throw err('APP_RECORDING_TARGET_CLOSED', '宿主窗口原生身份无效');
         Object.assign(request, { windowId: target.windowId, pid: target.app.pid, bundle: target.app.bundle, launchDate: target.app.launchDate });
         checkTarget = target.validate; targetName = target.app.name || '应用窗口';
       } else if (source === 'app') {
