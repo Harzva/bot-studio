@@ -55,6 +55,7 @@ function fixture(t, { bound = false, existing = false, completion = 'confirmed',
     // Capture is outside this fixture: disable its adapter, prompts and media history.
     appObservationDeps: () => ({}), appObservationStatus: () => ({ supported: false }),
     appObservationPrompt: () => [], appObservationHistory: () => [], appRecordingHistory: () => [],
+    browserRecordingHost: null,
     ...binding, store, streams: new Map(), toolRuns: new Map(), screenClaims: new Map(),
     agents: { getSpec: id => id === 'codex' ? { id: 'codex' } : null, composePrompt: value => value },
     executionHost: { describe: () => ({ id: HOST }), requireCapability() {},
@@ -77,6 +78,7 @@ function fixture(t, { bound = false, existing = false, completion = 'confirmed',
   // Exercise the real native-browser route and its real terminal publication
   // helpers. Only the reasoning/browser operation is replaced with owned I/O.
   vm.runInContext(segment('function botById(', '\nfunction assertExecutionOpen(') + '\n' +
+    segment('async function closeBrowserRecordingTurn(', '\n// Device identity') + '\n' +
     segment('function desktopTurnCanPublish(', '\nfunction publishDesktopCompletion(') + '\n' +
     segment('function nativeBrowserBridgeSupported(', '\nfunction launchDesktopChat('), context);
   return { context, disk, events, saveAttempts, taskFinishes, staleSnapshot, controller,

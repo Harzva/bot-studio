@@ -11,6 +11,7 @@ const { AgentWorkspaceService } = require('../src/agent-workspace-service');
 const { mergeTaskResults } = require('../src/state');
 const { validBotId } = require('../src/persistence');
 const { protectWorkspaceBindings } = require('../src/agent-workspace-binding');
+const { protectExecutorState } = require('../src/executor-state');
 const { normalizeHiddenBotIds } = require('../src/bot-scope');
 const { normalizePrimary } = require('../src/desktop-tools');
 const { protectRendererBotSettings, protectRendererPreferences } = require('../src/bot-settings-state');
@@ -27,7 +28,8 @@ function fixture() {
   const initial = { ownerSettingsRevision: 0, agentWorkspaceRevision: 4, settingsPreferencesRevision: 0,
     activeId: 'worker', primaryBotId: 'brain', hiddenBotIds: [], bots: [] };
   const ordinary = id => ({ id, name: id, avatar: 'pal-ink', model: '', providerId: '', harness: '',
-    persona: '', toolsEnabled: false, containerEnabled: false, permissionRevision: 0, settingsRevision: 0,
+    persona: '', toolsEnabled: false, containerEnabled: false, supervisionEnabled: false, desktopEnabled: false,
+    permissionRevision: 0, settingsRevision: 0,
     executionLocation: 'local', messages: [], files: [], skills: [],
     channels: { telegram: { connected: false, token: '' } }, memory: { profile: '', journal: [] }, agent: null });
   // Generate the authoritative agent projection with the real workspace
@@ -50,7 +52,7 @@ function fixture() {
   };
   const saves = [], pushes = [];
   const context = vm.createContext({ currentState: copy(initial), isDeepStrictEqual, mergeTaskResults,
-    validBotId, protectWorkspaceBindings, protectRendererBotSettings, protectRendererPreferences,
+    validBotId, protectExecutorState, protectWorkspaceBindings, protectRendererBotSettings, protectRendererPreferences,
     normalizeHiddenBotIds, normalizePrimary,
     store: { save(state) { saves.push(copy(state)); return { ok: true }; }, ensureSpace() {} },
     screenManager: { sessions: new Map() }, screens: { close() { throw new Error('No screen is open'); } },

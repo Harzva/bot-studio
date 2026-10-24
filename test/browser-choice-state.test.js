@@ -29,6 +29,7 @@ function fixture({ bound = false, language = 'zh' } = {}) {
   }
   const $ = selector => { if (!elements.has(selector)) elements.set(selector, new Element()); return elements.get(selector); };
   const context = vm.createContext({ b, $, activeBot: () => active, nativeBrowserBotId: null,
+    appRecordingUi: null, appObservationUi: null,
     pendingFor: id => pending.get(id), activePending: () => pending.get(active.id), setBusy() {},
     tr: (zh, en) => language === 'zh' ? zh : en, toast: value => notices.push(value),
     invalidateRuntimeHealth() {}, updateRuntimeHealthUi() {}, save() {}, flush: () => new Promise(() => {}),
@@ -36,7 +37,8 @@ function fixture({ bound = false, language = 'zh' } = {}) {
     bridge: { computerCapabilities(id) { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
       requests.push({ id, resolve, reject }); return promise; } }
   });
-  vm.runInContext(segment('function syncNativeBrowserChoice(){', '\nfunction showNoEngineNotice(') + '\n' +
+  vm.runInContext(segment('function syncAppObservationUi(){', '\n') + '\n' +
+    segment('function syncNativeBrowserChoice(){', '\nfunction showNoEngineNotice(') + '\n' +
     segment("  var capabilityBox = $('#computer-capabilities');", "  $('#cfg-harness').addEventListener('change',"), context);
   return { context, requests, rendered, notices, pending, b,
     button: $('#native-browser-toggle'), once: $('#native-browser-once'), box: $('#computer-capabilities'),
