@@ -380,7 +380,7 @@
     }
     function openCapturePluginSetup() {
       setMoreOpen(false, false);
-      var observation = root.appObservationUi;
+      var observation = options.captureUi;
       if (!observation || typeof observation.openRecordingMenu !== 'function') {
         setError(tr('请在聊天输入区的采集菜单中安装并启用屏幕与应用采集插件。','Install and enable the capture plugin from the chat composer capture menu.'));
         return Promise.resolve(false);

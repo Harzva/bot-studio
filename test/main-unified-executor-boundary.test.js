@@ -34,11 +34,13 @@ test('personal unified API rejects descriptor engine mismatch before provider di
 });
 test('profile import stays blocked while project collaboration is initializing or running',()=>{
  const start=source.indexOf('function profileIdle('),end=source.indexOf('function profileRevision()',start);let busy=true;
- const context={executionClosing:false,appRecording:null,capturePluginManager:null,gameRoomRecordingHost:null,marketFleetService:null,gameSpaceService:null,gameMarket:null,projectWatchDesktop:null,projectCollaborationHost:{isBusy:()=>busy},magpieManager:null,superterminalManager:null,supervisor:null,botServiceManager:null,feishuManager:null,
+ const context={executionClosing:false,appRecording:null,capturePluginManager:null,gameRoomRecordingHost:null,browserRecordingHost:null,marketFleetService:null,gameSpaceService:null,gameMarket:null,projectWatchDesktop:null,projectCollaborationHost:{isBusy:()=>busy},magpieManager:null,superterminalManager:null,supervisor:null,botServiceManager:null,feishuManager:null,
  streams:new Map(),toolRuns:new Map(),screenClaims:new Map(),healthChecks:new Map(),executions:new Set(),desktopSteering:null,hub:{chains:new Map(),turns:new Map(),pendingBindings:new Map()},cloudOnboarding:null,board:{list:()=>[]}};
  vm.createContext(context);vm.runInContext(source.slice(start,end),context);assert.equal(context.profileIdle(),false);busy=false;assert.equal(context.profileIdle(),true);
  context.projectWatchDesktop={isBusy:()=>true};assert.equal(context.profileIdle(),false);
  context.projectWatchDesktop=null;
+ context.browserRecordingHost={busy:true};assert.equal(context.profileIdle(),false,'browser recording setup must block profile replacement');
+ context.browserRecordingHost=null;
  for(const name of ['gameSpaceService','gameMarket','marketFleetService','superterminalManager']){
    context[name]={isBusy:()=>true};assert.equal(context.profileIdle(),false,name+' must block profile replacement');
    assert.equal(context.profileIdle({marketCommit:true}),name==='marketFleetService','market commit only excludes its own pending write');

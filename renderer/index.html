@@ -5205,6 +5205,7 @@ function rerenderScreenCard(b){
       bot:b,
       bridge:bridge,
       recording:appRecordingUi,
+      captureUi:appObservationUi,
       state:screenFor(b.id),
       onFallback:function(){ screenShowWindow(b, true); }
     });
@@ -5861,6 +5862,7 @@ function renderSpace(){
       bot:b,
       bridge:bridge,
       recording:appRecordingUi,
+      captureUi:appObservationUi,
       state:screenFor(b.id),
       onFallback:function(){ screenShowWindow(b, true); }
     });
