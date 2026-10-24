@@ -1,7 +1,8 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "1.0.0",
+  "version": "1.0.1",
+  "openbotMobileWeb": 1,
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",

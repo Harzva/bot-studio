@@ -1,0 +1,182 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+function extract(name, next, bindings) {
+  let start = main.indexOf('function ' + name + '(');
+  if (main.slice(start - 6, start) === 'async ') start -= 6;
+  const end = main.indexOf('\n' + next, start);
+  assert.ok(start >= 0 && end > start);
+  return vm.runInNewContext('(' + main.slice(start, end) + ')', bindings);
+}
+test('lazy manager uses sole live state, atomic host save order, actual desktop callbacks and quiet delta notification', async () => {
+  const events = [], changes = [], calls = [];
+  let options;
+  const manager = { status() { return { enabled: false, running: false }; } };
+  const bindings = { mobileWebManager: null, currentState: { bots: [{ id: 'a', messages: [] }] },
+    app: { getPath: () => '/owned/home' }, path, __dirname: '/owned/source',
+    require: name => {
+      if (name === './src/mobile-web-manager') return { createMobileWebManager(input) { options = input; return manager; } };
+      if (name === './src/context') return { assemble(bot, opts) { return { messages: [bot.id, opts] }; } };
+      throw new Error('Unexpected module ' + name);
+    },
+    sendWorkbench: (...args) => changes.push(args), assertExecutionOpen: () => events.push('assert'),
+    store: { save(next) { events.push('save'); assert.notEqual(bindings.currentState, next); return { ok: true }; } },
+    replaceCurrentState(next) { events.push('replace'); bindings.currentState = next; },
+    desktopContextOptions: bot => ({ hostId: bot.id }),
+    acceptDesktopChat: (...args) => calls.push(args), stopDesktopChat: stream => ({ stopped: stream }),
+    desktopSteering: { snapshot: () => ({ actual: true }) }
+  };
+  const get = extract('getMobileWebManager', 'async function handleMobileWebAction(', bindings);
+  assert.equal(get(), manager); assert.equal(get(), manager); assert.equal(options.getState(), bindings.currentState);
+  assert.equal(options.webRoot, '/owned/source/mobile-web');
+  assert.equal(manager.status().running, false); // Construction does not call start/restore or bind a socket.
+  options.hostOptions.onChange(); assert.equal(changes.length, 0);
+  const next = { bots: [{ id: 'a', messages: [{ text: 'mobile' }] }] };
+  options.hostOptions.saveState(next); assert.deepEqual(events, ['assert', 'save', 'replace']);
+  options.hostOptions.onChange(); options.hostOptions.onChange(); assert.equal(changes.length, 1);
+  assert.equal(changes[0][0], 'state:changed'); assert.equal(changes[0][1], next);
+  const authorize = () => {};
+  options.hostOptions.acceptChat('event', 'request', authorize); assert.deepEqual(calls, [['event', 'request', false, authorize]]);
+  assert.equal(options.hostOptions.stopChat('s').stopped, 's'); assert.equal(options.hostOptions.snapshot().actual, true);
+  assert.equal(options.hostOptions.prepareMessages(next.bots[0]).messages[0], 'a');
+  bindings.store.save = () => ({ ok: false });
+  options.hostOptions.saveState({ bots: [] }); assert.equal(bindings.currentState, next);
+});
+function actionFixture(overrides = {}) {
+  const calls = [], writes = [];
+  const manager = Object.fromEntries(['start', 'stop', 'pair', 'revoke', 'clearPairing'].map(method => [method, value => { calls.push([method, value]); return { ok: true }; }]));
+  manager.publicCertificate = () => Buffer.from('PUBLIC-DER');
+  const bindings = { require, validBotId: require('../src/persistence').validBotId,
+    assertExecutionOpen: () => {}, getMobileWebManager: () => manager,
+    dialog: { showSaveDialog: async () => ({ canceled: true }) }, win: {},
+    fs: { writeFileSync: (...args) => writes.push(args) }, ...overrides };
+  return { run: extract('handleMobileWebAction', 'async function stopDesktopChat(', bindings), calls, writes, bindings };
+}
+test('action dispatcher rejects paths, commands and extra fields before touching manager', async () => {
+  const f = actionFixture();
+  for (const request of [null, { action: 'start', input: { address: '127.0.0.1', port: 1234 } },
+    { action: 'start', input: { address: 'host; command' } }, { action: 'export-certificate', input: { path: '/tmp/escape' } },
+    { action: 'stop', input: { command: 'anything' } }, { action: 'pair', input: { botIds: ['../escape'] } },
+    { action: 'revoke', input: { deviceId: '../escape' } }, { action: '__proto__' }]) {
+    await assert.rejects(f.run(request), { code: 'MOBILE_INVALID' });
+  }
+  assert.equal(f.calls.length, 0); assert.equal(f.writes.length, 0);
+  await f.run({ action: 'start', input: { address: '192.168.1.2' } });
+  assert.equal(f.calls[0][0], 'start'); assert.equal(f.calls[0][1], '192.168.1.2');
+});
+test('stop and clear pairing remain callable while new start/pair admission is closed', async () => {
+  const f = actionFixture({ assertExecutionOpen() { throw Object.assign(new Error('closed'), { code: 'APP_SHUTTING_DOWN' }); } });
+  await f.run({ action: 'stop' }); await f.run({ action: 'clear-pairing' });
+  await assert.rejects(f.run({ action: 'start', input: { address: '192.168.1.2' } }), { code: 'APP_SHUTTING_DOWN' });
+  await assert.rejects(f.run({ action: 'pair', input: { botIds: ['a'] } }), { code: 'APP_SHUTTING_DOWN' });
+  assert.deepEqual(f.calls.map(row => row[0]), ['stop', 'clearPairing']);
+});
+test('certificate export writes only native-selected public DER; cancel writes nothing', async () => {
+  const f = actionFixture(); await f.run({ action: 'export-certificate' }); assert.equal(f.writes.length, 0);
+  f.bindings.dialog.showSaveDialog = async () => ({ canceled: false, filePath: '/user/chosen.cer' });
+  await f.run({ action: 'export-certificate' });
+  assert.equal(f.writes[0][0], '/user/chosen.cer'); assert.equal(f.writes[0][1].toString(), 'PUBLIC-DER');
+});
+test('shared stop awaits managed lane and preserves blocked cleanup; IPC and host use same function', async () => {
+  let stopped;
+  const stop = extract('stopDesktopChat', 'function registerIpc(', { supervisor: { stopRun() {} }, streams: new Map(),
+    desktopSteering: { snapshot: () => ({ records: [{ streamId: 'owned' }] }), async stop(id) { stopped = id; return [{ status: 'blocked', error: { code: 'AGENT_CLEANUP_FAILED' } }]; } } });
+  const result = await stop('owned'); assert.equal(stopped, 'owned'); assert.equal(result.ok, false); assert.equal(result.code, 'AGENT_CLEANUP_FAILED');
+  assert.match(main, /handle\('llm:abort', \(_e, streamId\) => stopDesktopChat\(streamId\)\)/);
+  assert.match(main, /event\.sender !== win\.webContents/);
+  assert.match(main, /handle\('mobile-web:action', async/);
+  assert.ok(main.indexOf('const mobileWebCleanup = mobileWebManager?.close();') < main.indexOf('await mobileWebCleanup;'));
+  assert.match(main, /await getMobileWebManager\(\)\.restore\(\)/);
+});
+test('actual mobile IPC wrapper rejects foreign windows/subframes and gates starts during shutdown', async () => {
+  const handlers = new Map(), webContents = { mainFrame: {} };
+  const f = actionFixture({ assertExecutionOpen() { throw Object.assign(new Error('closing'), { code: 'APP_SHUTTING_DOWN' }); } });
+  const bindings = { OWNER_SETTING_CHANNELS: new Set(), ownerSettingHandlers: new Map(),
+    ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
+    win: { isDestroyed: () => false, webContents }, unifiedProfileShutdownFence: false,
+    executionClosing: true, profileWriteBlocked: false, inFlightWorkbenchIpc: new Set(),
+    assertExecutionOpen: f.bindings.assertExecutionOpen,
+    handleMobileWebAction: f.run, getMobileWebManager: () => ({ status: () => ({ running: false }) }) };
+  const start = main.indexOf('function registerIpc() {');
+  const end = main.indexOf("  for (const operation of ['status', 'save', 'probe'", start);
+  vm.runInNewContext('(' + main.slice(start, end) + '\n})()', bindings);
+  const action = handlers.get('mobile-web:action');
+  assert.throws(() => action({ sender: {} }, { action: 'stop' }), /拒绝非工作台/);
+  assert.throws(() => action({ sender: webContents, senderFrame: {} }, { action: 'stop' }), /拒绝非工作台/);
+  const event = { sender: webContents, senderFrame: webContents.mainFrame };
+  assert.equal((await action(event, { action: 'stop' })).ok, true);
+  assert.equal((await action(event, { action: 'start', input: { address: '192.168.1.2' } })).code, 'APP_SHUTTING_DOWN');
+  assert.equal(bindings.inFlightWorkbenchIpc.size, 0);
+});
+function deferred() { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; }
+function admissionFixture(overrides = {}) {
+  let executor, launches = 0, sourceChecks = 0;
+  const bot = { id: 'a', messages: [{ id: 'user', role: 'user', text: 'hello' }] };
+  const bindings = { Buffer, crypto: require('node:crypto'), currentState: { bots: [bot] }, validBotId: () => true,
+    assertWorkspaceDispatch() {}, desktopChatSource() { sourceChecks++; return bot.messages[0]; },
+    botDirectoryContext: { prepend: messages => messages }, desktopContextOptions: () => ({}),
+    appObservationHistory: () => [], appRecordingHistory: () => [], isNodeBot: () => false, streams: new Map(),
+    desktopSteering: { ready: async () => {}, snapshot: () => ({ records: [] }),
+      async start(_request, run) { executor = run; return { status: 'queued', requestId: 'run', completion: Promise.resolve({ status: 'succeeded' }) }; } },
+    trackExecution: promise => promise.catch(() => {}), publishDesktopCompletion() {}, jevAdvice: () => ({ observeMessage() {} }),
+    assertDesktopTurn() {}, recordBotCall() {}, botById: () => bindings.currentState.bots[0],
+    executorService: { run: async (_request, callback) => callback({ bot, guard() {} }) }, executorDispatch: { withLease: async (_lease, callback) => callback() },
+    async launchDesktopChat(_event, _request, _bot, turn) {
+      launches++; turn.controller.execution = Promise.resolve();
+      turn.controller.desktopTerminal = { channel: 'llm:done', payload: { text: 'confirmed result' } };
+    },
+    desktopTurnCanPublish: () => true, stageDesktopTerminal() {}, store: { save: () => ({ ok: true }) },
+    replaceCurrentState: next => { bindings.currentState = next; }, ...overrides };
+  const accept = extract('acceptDesktopChat', 'function runLocalQueuedTask(', bindings);
+  const request = { botId: 'a', streamId: 'run', sourceMessageId: 'user', messages: [{ role: 'user', content: 'hello' }] };
+  return { bindings, request, accept, launches: () => launches, sourceChecks: () => sourceChecks,
+    run: () => executor({ controller: { signal: new AbortController().signal }, isCurrent: () => true, drainDependencies: async () => {} }) };
+}
+const denied = () => Object.assign(Error('revoked'), { code: 'MOBILE_UNAUTHORIZED', status: 401 });
+test('trusted mobile authorization runs before source validation and again after coordinator readiness', async () => {
+  const f = admissionFixture();
+  await assert.rejects(f.accept({}, f.request, false, () => { throw denied(); }), { code: 'MOBILE_UNAUTHORIZED' });
+  assert.equal(f.sourceChecks(), 0);
+  const ready = deferred(), entered = deferred(); let authorized = true;
+  f.bindings.desktopSteering.ready = async () => { entered.resolve(); await ready.promise; };
+  const starting = f.accept({}, f.request, false, () => { if (!authorized) throw denied(); });
+  await entered.promise; authorized = false; ready.resolve();
+  await assert.rejects(starting, { code: 'MOBILE_UNAUTHORIZED' }); assert.equal(f.launches(), 0);
+});
+test('revocation during coordinator admission prevents queued executor dispatch', async () => {
+  const f = admissionFixture(), entered = deferred(), release = deferred(); let authorized = true, executor;
+  const original = f.bindings.desktopSteering.start;
+  f.bindings.desktopSteering.start = async (request, run) => { executor = run; entered.resolve(); await release.promise; return original(request, run); };
+  const starting = f.accept({}, f.request, false, () => { if (!authorized) throw denied(); });
+  await entered.promise; authorized = false; release.resolve(); await starting;
+  assert.equal(typeof executor, 'function');
+  await assert.rejects(f.run(), { code: 'MOBILE_UNAUTHORIZED' }); assert.equal(f.launches(), 0);
+});
+test('revocation while acquiring an execution lease prevents model/tool launch', async () => {
+  const f = admissionFixture(), entered = deferred(), release = deferred(); let authorized = true;
+  f.bindings.executorService.run = async (_request, callback) => { entered.resolve(); await release.promise; return callback({}); };
+  await f.accept({}, f.request, false, () => { if (!authorized) throw denied(); });
+  const executing = f.run(); await entered.promise; authorized = false; release.resolve();
+  await assert.rejects(executing, { code: 'MOBILE_UNAUTHORIZED' }); assert.equal(f.launches(), 0);
+});
+test('ordinary desktop IPC cannot supply a trusted callback through request JSON', async () => {
+  const f = admissionFixture();
+  const accepted = await f.accept({}, { ...f.request, authorize() { throw Error('untrusted request field'); } });
+  assert.equal(accepted.ok, true); await f.run(); assert.equal(f.launches(), 1);
+  assert.equal(f.bindings.currentState.bots[0].messages.at(-1).text, 'confirmed result');
+});
+test('revocation after launch preserves an already-running desktop result', async () => {
+  const f = admissionFixture(), launched = deferred(), finish = deferred(); let authorized = true;
+  f.bindings.launchDesktopChat = async (_event, _request, _bot, turn) => {
+    turn.controller.execution = finish.promise;
+    turn.controller.desktopTerminal = { channel: 'llm:done', payload: { text: 'running result retained' } };
+    launched.resolve();
+  };
+  await f.accept({}, f.request, false, () => { if (!authorized) throw denied(); });
+  const executing = f.run(); await launched.promise; authorized = false; finish.resolve(); await executing;
+  assert.equal(f.bindings.currentState.bots[0].messages.at(-1).text, 'running result retained');
+});

@@ -835,6 +835,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-interactions.css">
 <link rel="stylesheet" href="openbot-settings.css">
 <link rel="stylesheet" href="openbot-desktop-plugins.css">
+<link rel="stylesheet" href="openbot-mobile-web.css">
 <link rel="stylesheet" href="openbot-role-label-settings.css">
 <link rel="stylesheet" href="openbot-bot-service.css">
 <link rel="stylesheet" href="openbot-interconnect.css">
@@ -1157,6 +1158,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         <a href="#apps-channels-heading" id="apps-path-channels" data-i18n-zh="消息渠道" data-i18n-en="Messaging channels">消息渠道</a>
       </nav>
       <p class="apps-target"><span data-i18n-zh="桌面主 Bot" data-i18n-en="Desktop Main Bot">桌面主 Bot</span> <strong id="apps-primary-name"></strong></p>
+      <article class="apps-card" id="mobile-web-section" data-app="mobile-web" data-setting="手机网页" data-setting-keywords="手机 网页 扫码 连接 局域网 mobile web phone QR"><div id="mobile-web-root"></div></article>
       <article class="apps-card" id="hardware-section" data-app="hardware" data-setting="USB 串口设备" data-setting-control="hardware-usb-refresh" data-setting-keywords="硬件 ESP32 USB 串口 设备 连接 状态 固件 PSRAM Flash Wi-Fi BLE probe hardware firmware"><div id="hardware-root"></div></article>
       <p class="apps-empty" id="apps-empty" hidden data-i18n-zh="先设置主 Bot 才能连接 Telegram；飞书连接可单独指定 BOT。" data-i18n-en="Set a Main Bot to connect Telegram. Each Feishu connection can select its own BOT.">先设置主 Bot 才能连接 Telegram；飞书连接可单独指定 BOT。</p>
       <section class="bot-service" id="bot-service-settings" tabindex="-1" aria-labelledby="bot-service-title" data-setting="BOT 服务发布" data-setting-control="bot-service-refresh" data-setting-keywords="BOT API MCP AG-UI 观察 本机服务 发布 调用者 token 凭据 配额 端口 连接 bot api local service publish caller token credential quota port observe">
@@ -1581,6 +1583,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="vendor/xterm/addon-fit.js"></script>
 <script src="openbot-superterminal.js"></script>
 <script src="openbot-desktop-plugins.js"></script>
+<script src="openbot-mobile-web.js"></script>
 <script src="openbot-hardware.js"></script>
 <script src="openbot-bot-service.js"></script>
 <script src="../src/delegation-graph.js"></script>
@@ -7672,6 +7675,7 @@ function restoreSidebarViewDefaults(){
   return commitSidebarPreferences({sidebarViews:SIDEBAR_VIEW_ORDER,sidebarSwitchStyle:'tabs'});
 }
 
+var disposeMobileWebSettings = null;
 function openSettings(section){
   rememberFocus();
   var target = activeBot();
@@ -7684,12 +7688,15 @@ function openSettings(section){
   syncDisplayPreferences();
   renderRoleLabelSettings();
   renderAppConnections();
+  if(disposeMobileWebSettings)disposeMobileWebSettings();
+  if(window.OpenBotMobileWeb)disposeMobileWebSettings=window.OpenBotMobileWeb.mount($('#mobile-web-root'),{currentBotId:settingsBotId});
   var primary = botById(state.primaryBotId);
   if (primary) loadChannelAccess(primary, true);
   $('#set-mask').classList.remove('hidden');
   window.OpenBotDialogs.settings(section, true);
 }
 function closeSettings(){
+  if(disposeMobileWebSettings){disposeMobileWebSettings();disposeMobileWebSettings=null;}
   $('#set-mask').classList.add('hidden');
   settingsBotId = null;
   settingsNewProfileId = null;
