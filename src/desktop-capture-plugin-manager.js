@@ -10,7 +10,7 @@ const { fetchDesktopCapture } = require('./desktop-capture-download');
 const MAX = 32 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const PACKAGE = '@openbot/dsh-desktop-capture';
-const DEMO_VERSIONS = new Set(['0.2.0', '0.2.1']);
+const DEMO_VERSIONS = new Set(['0.2.0', '0.2.1', '0.2.2']);
 const VERSIONS = new Set(['0.1.1', ...DEMO_VERSIONS]);
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };

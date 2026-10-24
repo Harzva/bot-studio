@@ -38,7 +38,7 @@ async function runtime(t, entry, root, observe) {
 test('npm pack has only the public whitelist, real signed arm64 helpers, and no host-private paths', t => {
   const { info, filename } = archive(t);
   const manifest = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json')));
-  assert.equal(manifest.name, '@openbot/dsh-desktop-capture'); assert.equal(manifest.version, '0.2.1'); assert.equal(manifest.license, 'MIT');
+  assert.equal(manifest.name, '@openbot/dsh-desktop-capture'); assert.equal(manifest.version, '0.2.2'); assert.equal(manifest.license, 'MIT');
   // Independent reviewed pack boundary: do not trust manifest globs to admit
   // arbitrary new files, tests, or native binaries without updating this test.
   const expected = new Set([
@@ -67,7 +67,7 @@ test('npm pack has only the public whitelist, real signed arm64 helpers, and no 
 test('actual admitted bundle loads through real Cordis Loader and DSH tool returns readable persisted image bytes', async t => {
   const { filename } = archive(t), root = temp(t);
   const { installLocalDshBundle } = require('../src/local-dsh-bundle');
-  const receipt = await installLocalDshBundle({ sourcePath: filename, storeRoot: path.join(root, 'store'), expectedPackageName: '@openbot/dsh-desktop-capture', expectedVersion: '0.2.1' });
+  const receipt = await installLocalDshBundle({ sourcePath: filename, storeRoot: path.join(root, 'store'), expectedPackageName: '@openbot/dsh-desktop-capture', expectedVersion: '0.2.2' });
   assert.deepEqual(receipt.requiredServices, ['tools', 'desktopCapture']);
   assert.equal(require('@openbot/bot-agent-runtime').fingerprintBundle(receipt.bundlePath).sha256, receipt.bundleSha256);
   const sharp = require('sharp');
@@ -102,6 +102,29 @@ test('DSH refuses path-only images and missing attachment storage; validates act
   assert.equal((await run.execute({ source: 'app' })).isError, true);
   const module = await import(pathToFileURL(path.join(pluginRoot, 'index.mjs')).href);
   assert.deepEqual(module.inject, ['tools', 'desktopCapture']);
+});
+test('public DSH tool forwards browser start and audio selection without allowing target or lifetime injection', async t => {
+  const root = temp(t), received = [], id = 'c'.repeat(32);
+  const run = await runtime(t, path.join(pluginRoot, 'index.mjs'), root, async args => {
+    received.push(args); return { ok: true, recordingId: id, state: 'recording', systemAudioScope: 'system-wide' };
+  });
+  for (const audioMode of ['system', 'system-and-microphone']) {
+    const args = { action: 'start-browser-recording', audioMode, maxDurationSeconds: 40 };
+    const value = await run.execute(args); assert.equal(value.isError, false, JSON.stringify(value));
+    assert.deepEqual(received.at(-1), args);
+  }
+  for (const extra of [{ maxDurationSeconds: 181 }, { maxDurationSeconds: 1.5 }, { audioMode: 'microphone' },
+    { source: 'screen' }, { targetId: 'a'.repeat(32) }, { botId: 'other' }, { signal: {} }, { captureId: 'a'.repeat(32) }]) {
+    const count = received.length;
+    assert.equal((await run.execute({ action: 'start-browser-recording', ...extra })).isError, true);
+    assert.equal(received.length, count);
+  }
+  const png = await require('sharp')({ create: { width: 2, height: 2, channels: 4, background: '#336699' } }).png().toBuffer();
+  run.service.observe = async args => { received.push(args); return { recordingId: id, dataUrl: 'data:image/png;base64,' + png.toString('base64') }; };
+  const args = { action: 'record', source: 'app', audioMode: 'system', durationSeconds: 1 };
+  assert.equal((await run.execute(args)).isError, false); assert.deepEqual(received.at(-1), args);
+  for (const bad of [{ source: 'app', audioMode: 'system' }, { action: 'record-room', hallId: 'room', audioMode: 'system' }])
+    assert.equal((await run.execute(bad)).isError, true);
 });
 test('standard example connects only provided device and real DSH attachment service', async t => {
   const root = temp(t), { Context } = await import('@deepseek-ai/cordis'), { default: Loader } = await import('@deepseek-ai/cordis-plugin-loader'), { default: Tools } = await import('@deepseek-ai/dsh-tools'), { default: Prompt } = await import('@deepseek-ai/dsh-system-prompt'), { default: Attachments } = await import('@deepseek-ai/dsh-attachment-local');
