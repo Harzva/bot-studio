@@ -333,7 +333,7 @@ function appRecordingService() {
 function browserRecordings() {
   assertExecutionOpen();
   if (!screenManager) throw Object.assign(new Error('浏览器尚未启动'), { code: 'BROWSER_RECORDING_UNAVAILABLE' });
-  if (!browserRecordingHost) browserRecordingHost = new (require('./src/browser-recording-host').BrowserRecordingHost)({ screens: screenManager, recording: appRecordingService() });
+  if (!browserRecordingHost) browserRecordingHost = new (require('./src/browser-recording-host').BrowserRecordingHost)({ screens: screenManager, recording: appRecordingService(), appearance: () => appearance.view() });
   return browserRecordingHost;
 }
 async function getGameRoomRecordingHost() {

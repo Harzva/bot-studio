@@ -34,7 +34,7 @@ final class RecordingDiagnostics: @unchecked Sendable {
     private var emitted = Set<String>()
     func mark(_ phase: String, sampleCount: Int? = nil) {
         lock.lock(); defer { lock.unlock() }
-        guard emitted.count < 16, emitted.insert(phase).inserted else { return }
+        guard emitted.count < 24, emitted.insert(phase).inserted else { return }
         var value: [String: Any] = ["schemaVersion": 1, "phase": phase,
             "elapsedMs": Int((DispatchTime.now().uptimeNanoseconds - origin) / 1_000_000)]
         if let sampleCount { value["sampleCount"] = sampleCount }
@@ -145,6 +145,7 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
 
 @available(macOS 15.0, *)
 @MainActor final class Recorder: NSObject, SCRecordingOutputDelegate, SCStreamDelegate, SCStreamOutput {
+    enum SystemCaptureState { case idle, starting, running, stopped }
     let request: Request
     nonisolated let audioEvidence = AudioEvidence()
     nonisolated let videoClock = VideoClock()
@@ -153,6 +154,7 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
     var output: SCRecordingOutput?
     var systemStream: SCStream?
     var systemAudio: SystemAudioFile?
+    var systemCaptureState = SystemCaptureState.idle
     var audioStop: Task<CMTime?, Error>?
     var exporter: AVAssetExportSession?
     var exportWatchdog: Task<Void, Never>?
@@ -171,7 +173,9 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
     init(_ request: Request) { self.request = request }
     var directory: URL { URL(fileURLWithPath: request.outputDir, isDirectory: true) }
     var video: URL { directory.appendingPathComponent("recording.mp4") }
-    var rawVideo: URL { request.windowId == nil ? video : directory.appendingPathComponent("window-input.mp4") }
+    // Keep the existing private input name for partial-evidence compatibility.
+    // Every source now has a separate destination for an actual bounded export.
+    var rawVideo: URL { directory.appendingPathComponent("window-input.mp4") }
     var systemFile: URL { directory.appendingPathComponent("system-input.m4a") }
     func diskBytes() -> Int64 {
         [video, rawVideo, systemFile].reduce(into: (Set<String>(), Int64(0))) { state, url in
@@ -272,13 +276,17 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
             try stream.addRecordingOutput(output)
             recordingDiagnostics.mark("streams-configured")
             installControl()
-            if let systemStream {
-                try await startCapture(systemStream, kind: "system")
-                recordingDiagnostics.mark("system-start-returned")
-            }
             try await startCapture(stream, kind: "video")
             recordingDiagnostics.mark("video-start-returned")
-            if stopping { try? await stream.stopCapture() }
+            // A silent system output can leave its start completion pending.
+            // Start window video first so didStart can make playback controls usable.
+            guard !stopping, !completed else { return }
+            if let systemStream {
+                systemCaptureState = .starting
+                try await startCapture(systemStream, kind: "system")
+                systemCaptureState = .running
+                recordingDiagnostics.mark("system-start-returned")
+            }
         } catch { await fail(error) }
     }
     func startCapture(_ stream: SCStream, kind: String) async throws {
@@ -330,7 +338,7 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
                     await self.stop("time-limit"); return
                 }
                 // Leave finalization headroom under the hard 128 MiB result cap.
-                if self.diskBytes() >= (self.request.windowId == nil ? 120 : 56) * 1024 * 1024 {
+                if self.diskBytes() >= 56 * 1024 * 1024 {
                     await self.stop("size-limit"); return
                 }
             }
@@ -354,7 +362,23 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
     func beginAudioStop() {
         guard audioStop == nil else { return }
         audioStop = Task {
-            try await self.systemStream?.stopCapture()
+            guard let systemStream = self.systemStream else { return nil }
+            switch self.systemCaptureState {
+            case .idle:
+                recordingDiagnostics.mark("system-stop-before-ready")
+                throw failure("全系统声音尚未开始采集，录屏未保存")
+            case .starting:
+                // Do not await a start continuation that may never fire. Request
+                // stop, then reject finalization; the host still requires child close.
+                recordingDiagnostics.mark("system-stop-before-ready")
+                systemStream.stopCapture { _ in }
+                throw failure("全系统声音启动未完成，录屏未保存")
+            case .running:
+                try await systemStream.stopCapture()
+                self.systemCaptureState = .stopped
+            case .stopped:
+                throw failure("全系统声音已停止，无法重复结束录屏")
+            }
             return try await self.systemAudio?.finish()
         }
     }
@@ -412,6 +436,7 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
     nonisolated func recordingOutputDidStartRecording(_ recordingOutput: SCRecordingOutput) {
         recordingDiagnostics.mark("recording-started")
         Task { @MainActor in
+            guard !self.stopping, !self.completed else { return }
             do { try self.validate() } catch { await self.fail(error); return }
             self.started = true; self.startTime = Date(); var ack: [String: Any] = ["type": "started"]; if let target = self.frozenTarget { ack["target"] = target }; emit(ack)
         }
@@ -427,12 +452,14 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
     }
     func mixSystemAudio(systemPTS: CMTime, videoPTS: CMTime) async throws {
         let raw = AVURLAsset(url: rawVideo), global = AVURLAsset(url: systemFile)
-        let duration = try await raw.load(.duration)
+        let duration = try boundedDuration(try await raw.load(.duration))
         let videos = try await raw.loadTracks(withMediaType: .video)
         let microphones = try await raw.loadTracks(withMediaType: .audio)
         let systems = try await global.loadTracks(withMediaType: .audio)
-        guard let sourceVideo = videos.first, let systemTrack = systems.first,
-              (request.capturesMicrophone ? !microphones.isEmpty : microphones.isEmpty) else { throw failure("窗口视频、全系统音轨或麦克风音轨与请求模式不一致") }
+        guard let sourceVideo = videos.first else { throw mediaFailure("media-video-missing", "窗口录屏输入缺少视频轨道") }
+        guard let systemTrack = systems.first else { throw mediaFailure("media-audio-missing", "全系统录音缺少音频轨道") }
+        if request.capturesMicrophone && microphones.isEmpty { throw mediaFailure("media-audio-missing", "窗口录屏输入缺少麦克风音频轨道") }
+        guard request.capturesMicrophone || microphones.isEmpty else { throw failure("窗口录屏输入包含未请求的麦克风音轨") }
         let composition = AVMutableComposition()
         guard let targetVideo = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw failure("无法建立视频轨道") }
         try targetVideo.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: sourceVideo, at: .zero)
@@ -459,9 +486,22 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
         try destination.insertTimeRange(CMTimeRange(start: CMTimeAdd(globalRange.start, sourceStart), duration: length), of: systemTrack, at: insertion)
         let parameter = AVMutableAudioMixInputParameters(track: destination); parameter.setVolume(1, at: .zero); parameters.append(parameter)
         let mix = AVMutableAudioMix(); mix.inputParameters = parameters
-        guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality) else { throw failure("无法建立混音导出器") }
+        try await exportBounded(composition, duration: duration, audioMix: mix)
+        try FileManager.default.removeItem(at: rawVideo); try FileManager.default.removeItem(at: systemFile)
+    }
+    func mediaFailure(_ phase: String, _ message: String) -> NSError {
+        recordingDiagnostics.mark(phase)
+        return failure(message)
+    }
+    func boundedDuration(_ duration: CMTime) throws -> CMTime {
+        guard duration.seconds.isFinite else { throw mediaFailure("media-duration-nonfinite", "录屏文件时长不是有效数值") }
+        guard duration.seconds > 0 else { throw mediaFailure("media-duration-empty", "录屏文件时长必须大于零") }
+        return CMTimeMinimum(duration, CMTime(seconds: min(180, request.maxDurationSeconds), preferredTimescale: 60000))
+    }
+    func exportBounded(_ asset: AVAsset, duration: CMTime, audioMix: AVAudioMix? = nil) async throws {
+        guard let exporter = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else { throw failure("无法建立录屏导出器") }
         self.exporter = exporter
-        exporter.audioMix = mix
+        exporter.audioMix = audioMix
         exporter.timeRange = CMTimeRange(start: .zero, duration: duration)
         exportWatchdog = Task { @MainActor in
             while !Task.isCancelled {
@@ -478,7 +518,6 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
         do { try await exporter.export(to: video, as: .mp4) }
         catch { throw terminalError ?? error }
         if let error = terminalError { throw error }
-        try FileManager.default.removeItem(at: rawVideo); try FileManager.default.removeItem(at: systemFile)
     }
     func finish() async {
         guard !finishing && !completed else { return }; finishing = true
@@ -493,12 +532,26 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
             if request.windowId != nil {
                 guard let audioPTS = systemPTS ?? nil, let videoPTS = videoClock.value() else { throw failure("音视频缺少共同host时间戳") }
                 try await mixSystemAudio(systemPTS: audioPTS, videoPTS: videoPTS)
+            } else {
+                let raw = AVURLAsset(url: rawVideo)
+                let rawDuration = try await raw.load(.duration)
+                let cappedDuration = try boundedDuration(rawDuration)
+                if CMTimeCompare(rawDuration, cappedDuration) > 0 {
+                    try await exportBounded(raw, duration: cappedDuration)
+                    try FileManager.default.removeItem(at: rawVideo)
+                } else {
+                    try FileManager.default.moveItem(at: rawVideo, to: video)
+                }
             }
             let asset = AVURLAsset(url: video)
             let duration = try await asset.load(.duration).seconds
             let tracks = try await asset.loadTracks(withMediaType: .video)
             let audio = try await asset.loadTracks(withMediaType: .audio)
-            guard let track = tracks.first, !audio.isEmpty, duration.isFinite, duration > 0, duration <= 180 else { throw failure("录屏文件缺少有效视频或音频") }
+            guard let track = tracks.first else { throw mediaFailure("media-video-missing", "录屏文件缺少视频轨道") }
+            guard !audio.isEmpty else { throw mediaFailure("media-audio-missing", "录屏文件缺少音频轨道") }
+            guard duration.isFinite else { throw mediaFailure("media-duration-nonfinite", "录屏文件时长不是有效数值") }
+            guard duration > 0 else { throw mediaFailure("media-duration-empty", "录屏文件时长必须大于零") }
+            guard duration <= min(180, request.maxDurationSeconds) else { throw mediaFailure("media-duration-overlimit", "录屏文件时长超过请求上限") }
             // Drain callbacks before asserting the explicitly requested sources.
             await withCheckedContinuation { continuation in audioQueue.async { continuation.resume() } }
             let evidence = audioEvidence.snapshot()

@@ -902,7 +902,7 @@ class ScreenManager {
       const holder = Symbol('browser-recording'), releaseHold = this.hold(botId, holder);
       let presentation;
       try {
-        presentation = s.win.beginRecordingPresentation(ticket.actor);
+        presentation = await s.win.beginRecordingPresentation(ticket.actor, { onStop: opts.onStop, appearance: opts.appearance, audioMode: opts.audioMode });
         s.recordingLease = holder;
         const documentRevision = s.documentRevision || 0;
         const navigationRevision = s.recordingNavigationRevision || 0;
@@ -922,6 +922,7 @@ class ScreenManager {
         await guard();
         return Object.freeze({ ok: true, window: presentation.window, pageId: presentation.pageId,
           screenId: s.screenId, generation: s.generation, guard,
+          setControlPhase: phase => presentation.setControlPhase?.(phase),
           release: () => { if (released) return; released = true; presentation.release();
             if (s.recordingLease === holder) s.recordingLease = null;
             releaseHold(); }

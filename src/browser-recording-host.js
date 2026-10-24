@@ -5,8 +5,8 @@ const failure = (code, message) => Object.assign(new Error(message), { code });
 // A browser presentation owns one exact AppRecording session. Pixels and audio
 // still come from the optional native plugin, never from a second recorder.
 class BrowserRecordingHost {
-  constructor({ screens, recording }) {
-    this.screens = screens; this.recording = recording; this.active = null;
+  constructor({ screens, recording, appearance = () => ({}) }) {
+    this.screens = screens; this.recording = recording; this.appearance = appearance; this.active = null;
   }
   get busy() { return !!this.active; }
   owns(botId, recordingId) {
@@ -17,6 +17,19 @@ class BrowserRecordingHost {
     run.cleanup.release(); run.lease.release();
     if (this.active === run) this.active = null;
     return true;
+  }
+  async _requestVisibleStop(run) {
+    if (this.active !== run || run.visibleStopPending) return;
+    run.visibleStopPending = true;
+    await run.lease?.setControlPhase?.('stopping');
+    try {
+      if (run.started) return await this.stop(run.botId, run.cleanup.recordingId);
+      return await this.close();
+    } catch (error) {
+      run.visibleStopPending = false;
+      if (this.active === run) await run.lease?.setControlPhase?.('error');
+      throw error;
+    }
   }
   async start(botId, { actor = 'human', audioMode = 'system', maxDurationSeconds = 180, signal, startSignal, guard = () => {} } = {}) {
     if (this.active) throw failure('APP_RECORDING_BUSY', '浏览器录制尚未结束');
@@ -37,13 +50,16 @@ class BrowserRecordingHost {
       const status = this.recording.status(botId);
       if (status.active) throw failure('APP_RECORDING_BUSY', '已有录制正在进行');
       await guard();
-      const lease = await this.screens.acquireRecordingLease(botId, { actor, signal, guard });
+      const lease = await this.screens.acquireRecordingLease(botId, { actor, signal, guard,
+        appearance: this.appearance(), audioMode, onStop: () => this._requestVisibleStop(run) });
       if (!lease.ok) throw failure(lease.code || 'BROWSER_RECORDING_UNAVAILABLE', lease.message);
       run.lease = lease;
       const controlled = await this.recording.startControlled(botId, { source: 'application', targetId: run.targetId,
         audioMode, maxDurationSeconds, signal, guard: lease.guard, cleanupGuard: guard });
       run.cleanup = controlled.cleanup;
       const started = await controlled.ready;
+      run.started = true;
+      await lease.setControlPhase?.('recording');
       // Keep the resource through media validation, including time/size limits.
       this.recording.getCompletion(botId, started.recordingId).then(
         () => this._releaseClosed(run), () => this._releaseClosed(run)

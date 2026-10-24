@@ -22,9 +22,37 @@ function createElectronBrowserWindow(botId, { dir, viewport = { width: 1280, hei
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
   const tabs = new Map();
   let current, parent = host, bounds = { x: 0, y: 0, ...viewport }, closing = false, finished = false, backend;
-  let presentationRevision = 0;
+  let presentationRevision = 0, recordingControls = null;
+  const controlHeight = 48;
+  // This WebContents belongs only to the local toolbar. Remote pages live in
+  // separate WebContentsViews and never receive its stop capability.
+  host.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  host.webContents.on('will-navigate', (event, legacyURL) => {
+    event.preventDefault();
+    const controls = recordingControls;
+    if (!controls || (event.url || legacyURL) !== 'openbot-recording:stop?controlId=' + controls.id ||
+        controls.actor !== 'human' || controls.revision !== presentationRevision || controls.pending) return;
+    controls.pending = true;
+    Promise.resolve().then(() => controls.onStop?.()).catch(() => {
+      if (recordingControls === controls) {
+        controls.pending = false;
+        renderRecordingControls(controls, 'error').catch(() => {});
+      }
+    });
+  });
+  const renderRecordingControls = async (controls, phase) => {
+    if (recordingControls !== controls || host.isDestroyed()) return;
+    if (!['starting', 'recording', 'stopping', 'error'].includes(phase)) fail('BAD_RECORDING_STATE', '录制状态无效');
+    const appearance = controls.appearance || {};
+    await host.loadFile(path.join(__dirname, '../renderer/browser-recording-controls.html'), { query: {
+      phase, controlId: controls.id, lang: appearance.language === 'en' ? 'en' : 'zh',
+      audioMode: controls.audioMode === 'system-and-microphone' ? 'system-and-microphone' : 'system',
+      theme: appearance.theme === 'light' ? 'light' : 'dark'
+    } });
+  };
   const endRecordingPresentation = () => {
     presentationRevision++;
+    recordingControls = null;
     if (!host.isDestroyed()) { host.setIgnoreMouseEvents(false); host.setFocusable(true); }
   };
   let resolveClosed;
@@ -134,10 +162,21 @@ function createElectronBrowserWindow(botId, { dir, viewport = { width: 1280, hei
   // Trusted main-process seam. An agent may present its page for recording,
   // but the visible window stays noninteractive until explicit human takeover.
   // This is separate from show(), which remains a human-control operation.
-  wrapper.beginRecordingPresentation = actor => {
+  wrapper.beginRecordingPresentation = async (actor, controlsOptions = {}) => {
     if (!['agent', 'human'].includes(actor)) fail('BAD_ACTOR', '录制操作者无效');
     live(); wrapper.hide();
     const tab = current, revision = presentationRevision;
+    const controls = recordingControls = { revision, actor, id: crypto.randomBytes(16).toString('hex'), appearance: controlsOptions.appearance, audioMode: controlsOptions.audioMode,
+      onStop: controlsOptions.onStop, pending: false };
+    // Only explicit human takeover enables both page input and the local stop
+    // toolbar. Agent presentations retain the existing noninteractive boundary.
+    if (actor === 'human') {
+      try {
+        await renderRecordingControls(controls, 'starting');
+        bounds = { x: 0, y: controlHeight, width: viewport.width, height: Math.max(1, viewport.height - controlHeight) };
+        mount(tab, host, bounds);
+      } catch (error) { wrapper.hide(); throw error; }
+    }
     if (actor === 'agent') { host.setIgnoreMouseEvents(true, { forward: true }); host.setFocusable(false); host.showInactive(); }
     else host.show();
     const mediaId = host.getMediaSourceId();
@@ -149,6 +188,7 @@ function createElectronBrowserWindow(botId, { dir, viewport = { width: 1280, hei
     };
     try { validate(); } catch (error) { wrapper.hide(); throw error; }
     return Object.freeze({ window: host, pageId: tab.id, validate,
+      setControlPhase: phase => actor === 'human' ? renderRecordingControls(controls, phase) : Promise.resolve(),
       release: () => {
         if (released) return; released = true;
         // Never hide or remount a window that a newer control operation owns.

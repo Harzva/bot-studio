@@ -79,7 +79,8 @@ function fixture(t) {
     else record.completion.resolve({ ok: true, recordingId: record.recordingId, stopReason: record.stopReason || 'manual', audio: { system: true, microphone: false } });
   };
   const startReady = async (options = {}) => {
-    const pending = host.start('a', options); await until(() => state.records.length > 0);
+    const previousCount = state.records.length;
+    const pending = host.start('a', options); await until(() => state.records.length > previousCount);
     const record = state.records.at(-1); ready(record); return { result: await pending, record };
   };
   t.after(async () => {
@@ -138,6 +139,25 @@ test('manual stop holds the browser lease and shared recording ownership until p
   assert.equal(f.host.busy, false); assert.equal(f.state.leases[0].released, true);
   assert.ok(f.state.events.indexOf('physical-close') < f.state.events.indexOf('record-release'));
   assert.ok(f.state.events.indexOf('record-release') < f.state.events.indexOf('lease-release'));
+});
+test('visible toolbar stops its exact recording once and stale controls cannot stop a replacement', async t => {
+  const f = fixture(t), { record } = await f.startReady();
+  const control = f.state.leases[0].options.onStop;
+  const stopping = control(); await tick(); await control();
+  assert.equal(record.stopCalls, 1); assert.equal(f.state.leases[0].released, false);
+  f.closePhysical(record); await stopping;
+  const next = await f.startReady(); await control();
+  assert.equal(next.record.stopCalls, 0); f.closePhysical(next.record); await tick();
+});
+test('visible toolbar cancels startup and waits for physical closure before releasing its window', async t => {
+  const f = fixture(t), pending = f.host.start('a');
+  const rejected = assert.rejects(pending, { code: 'ABORTED' });
+  await until(() => f.state.records.length === 1);
+  const record = f.state.records[0], stopping = f.state.leases[0].options.onStop();
+  await until(() => record.cancelCalls > 0);
+  assert.equal(f.host.busy, true); assert.equal(f.state.leases[0].released, false);
+  f.closePhysical(record, fail('ABORTED')); await stopping; await rejected;
+  assert.equal(f.host.busy, false); assert.equal(f.state.leases[0].released, true);
 });
 test('cancel while native readiness is pending waits for that exact recorder to physically close', async t => {
   const f = fixture(t), controller = new AbortController(), pending = f.host.start('a', { signal: controller.signal });

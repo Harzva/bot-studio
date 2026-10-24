@@ -4,6 +4,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
 const { MacRecordingBackend } = require('../plugins/desktop-capture/lib/app-recording-native.cjs');
 const prefix = 'OPENBOT_RECORDING_DIAGNOSTIC ';
 function session(t) {
@@ -94,4 +97,58 @@ test('native stderr byte cap remains enforced without exposing raw output', asyn
     assert.doesNotMatch(error.message, /private/); return true;
   });
   assert.deepEqual(f.logs, []);
+});
+test('video ready with system start pending stays cancellable and waits for physical close', async t => {
+  const f = session(t);
+  f.diagnostic({ phase: 'video-start-completed', elapsedMs: 100 });
+  f.child.stdout.write('{"type":"started"}\n');
+  f.diagnostic({ phase: 'system-start-requested', elapsedMs: 105 });
+  const active = await f.ready;
+  let cancelled = false; const closing = active.cancel().then(() => { cancelled = true; });
+  await Promise.resolve(); assert.equal(cancelled, false); assert.equal(f.backend.sessionChild, f.child);
+  assert.deepEqual(f.child.commands, ['cancel\n']);
+  f.diagnostic({ phase: 'system-stop-before-ready', elapsedMs: 110 });
+  // A native error while cancelling cannot turn this into success or release ownership.
+  f.child.stdout.write('{"type":"error","message":"全系统声音启动未完成，录屏未保存"}\n');
+  await Promise.resolve(); assert.equal(cancelled, false); assert.equal(f.backend.active, true);
+  f.child.emit('close', 1); await closing;
+  await assert.rejects(active.finished, { code: 'ABORTED' });
+  assert.equal(f.backend.sessionChild, null); assert.deepEqual(f.logs, []);
+});
+test('distinct native media validation diagnostics survive failure without inventing a finished result', async t => {
+  for (const phase of ['media-video-missing', 'media-audio-missing', 'media-duration-nonfinite', 'media-duration-empty', 'media-duration-overlimit', 'system-stop-before-ready']) {
+    await t.test(phase, async sub => {
+      const f = session(sub);
+      f.child.stdout.write('{"type":"started"}\n'); const active = await f.ready;
+      if (phase === 'system-stop-before-ready') {
+        active.stop().catch(() => {});
+        assert.deepEqual(f.child.commands, ['stop\n']);
+      }
+      f.diagnostic({ phase, elapsedMs: 200 });
+      f.child.stdout.write('{"type":"error","message":"fixture media validation failed"}\n');
+      let settled = false; active.finished.finally(() => { settled = true; }).catch(() => {});
+      await Promise.resolve(); assert.equal(settled, false); assert.equal(f.backend.sessionChild, f.child);
+      f.child.emit('close', 1);
+      const expected = { schemaVersion: 1, events: [{ phase, elapsedMs: 200 }] };
+      await assert.rejects(active.finished, error => {
+        assert.equal(error.code, 'APP_RECORDING_FAILED'); assert.deepEqual(error.recordingDiagnostics, expected); return true;
+      });
+      assert.deepEqual(f.logs, [`OPENBOT_RECORDING_FAILED ${JSON.stringify(expected)}\n`]);
+    });
+  }
+});
+test('host independently rejects final media exceeding its requested duration under 180s', async t => {
+  const backend = new MacRecordingBackend();
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'recording-duration-fixture-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const videoPath = path.join(directory, 'recording.mp4'), frame = path.join(directory, 'frame-0.jpg');
+  await fs.writeFile(videoPath, 'protocol-only-video'); await fs.writeFile(frame, 'protocol-only-frame');
+  const result = { videoPath, width: 320, height: 240, durationSeconds: 1.01,
+    audioMode: 'system', audio: { system: true, microphone: false }, systemAudioScope: 'system-wide',
+    audioSampleCounts: { system: 48000, microphone: 0 }, audioSampleDurationSeconds: { system: 1, microphone: 0 },
+    audioTrackCount: 1, stopReason: 'time-limit', frames: [{ path: frame, atSeconds: 0 }] };
+  await backend._validateResult(result, directory, 'system', 2);
+  await backend._validateResult({ ...result, durationSeconds: 1 }, directory, 'system', 1);
+  await assert.rejects(backend._validateResult(result, directory, 'system', 1), { code: 'APP_RECORDING_PROTOCOL' });
+  await assert.rejects(backend._validateResult({ ...result, durationSeconds: 180.211 }, directory, 'system', 180), { code: 'APP_RECORDING_PROTOCOL' });
 });

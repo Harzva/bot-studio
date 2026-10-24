@@ -21,7 +21,8 @@ const DIAGNOSTIC_PREFIX = 'OPENBOT_RECORDING_DIAGNOSTIC ';
 const DIAGNOSTIC_PHASES = new Set(['content-requested', 'content-ready', 'streams-configured',
   'system-start-requested', 'system-start-completed', 'system-start-failed', 'system-start-returned',
   'video-start-requested', 'video-start-completed', 'video-start-failed', 'video-start-returned',
-  'recording-started', 'first-system-audio', 'first-microphone', 'first-video']);
+  'recording-started', 'first-system-audio', 'first-microphone', 'first-video', 'system-stop-before-ready',
+  'media-video-missing', 'media-audio-missing', 'media-duration-nonfinite', 'media-duration-empty', 'media-duration-overlimit']);
 function diagnosticEvent(line) {
   if (!line.startsWith(DIAGNOSTIC_PREFIX) || line.length > 512) return;
   try {
@@ -143,13 +144,14 @@ class MacRecordingBackend {
     let buffer = '', outputBytes = 0, stderrBytes = 0, checking = false, stopSent = false, terminating = false;
     const decoder = new StringDecoder('utf8'), timers = [];
     const stderrDecoder = new StringDecoder('utf8'), diagnosticEvents = [], diagnosticPhases = new Set();
-    let stderrBuffer = '', timeoutLogged = false;
-    const withTimeoutDiagnostics = cause => {
-      if (cause.code !== 'APP_RECORDING_TIMEOUT') return cause;
+    let stderrBuffer = '', diagnosticLogged = false;
+    const withFailureDiagnostics = cause => {
+      if (!['APP_RECORDING_TIMEOUT', 'APP_RECORDING_FAILED'].includes(cause.code)) return cause;
       cause.recordingDiagnostics = { schemaVersion: 1, events: diagnosticEvents.map(event => ({ ...event })) };
-      if (!timeoutLogged) {
-        timeoutLogged = true;
-        process.stderr.write(`OPENBOT_RECORDING_TIMEOUT ${JSON.stringify(cause.recordingDiagnostics)}\n`);
+      if (!diagnosticLogged) {
+        diagnosticLogged = true;
+        const label = cause.code === 'APP_RECORDING_TIMEOUT' ? 'OPENBOT_RECORDING_TIMEOUT' : 'OPENBOT_RECORDING_FAILED';
+        process.stderr.write(`${label} ${JSON.stringify(cause.recordingDiagnostics)}\n`);
       }
       return cause;
     };
@@ -157,7 +159,7 @@ class MacRecordingBackend {
     const finished = new Promise((yes, no) => { resolveEnd = yes; rejectEnd = no; });
     finished.catch(() => {});
     const terminate = cause => {
-      failure ||= withTimeoutDiagnostics(cause);
+      failure ||= withFailureDiagnostics(cause);
       if (terminating || settled) return;
       terminating = true;
       if (!stopSent) { stopSent = true; try { child.stdin.write('cancel\n'); } catch {} }
@@ -265,7 +267,7 @@ class MacRecordingBackend {
           throw Object.assign(err('APP_RECORDING_TARGET_LOST', '所选原始窗口已消失，录屏未完成'), { partialMedia });
         }
         if (cancelRequested || code !== 0 || !started || !result || buffer.trim()) throw err('APP_RECORDING_FAILED', '录屏未正常完成');
-        await check(); await this._validateResult(result, directory, request.audioMode); await check(); finish();
+        await check(); await this._validateResult(result, directory, request.audioMode, maxDurationSeconds); await check(); finish();
       } catch (error) { finish(error); }
     });
     signal?.addEventListener('abort', abort, { once: true });
@@ -308,10 +310,10 @@ class MacRecordingBackend {
     return { schemaVersion: 1, stopReason: 'target-lost', mediaState: value.mediaState, publishable: false,
       target: { ...target }, files, ...(video ? { video: { ...video } } : {}) };
   }
-  async _validateResult(result, directory, audioMode = DEFAULT_AUDIO_MODE) {
+  async _validateResult(result, directory, audioMode = DEFAULT_AUDIO_MODE, maxDurationSeconds = 180) {
     const microphone = audioMode === DEFAULT_AUDIO_MODE;
     if (!Number.isInteger(result.width) || result.width <= 0 || result.width > 4096 || !Number.isInteger(result.height) || result.height <= 0 || result.height > 4096 ||
-        !Number.isFinite(result.durationSeconds) || result.durationSeconds <= 0 || result.durationSeconds > 180 ||
+        !Number.isFinite(result.durationSeconds) || result.durationSeconds <= 0 || result.durationSeconds > Math.min(180, maxDurationSeconds) ||
         !AUDIO_MODES.includes(audioMode) || (result.audioMode === undefined ? DEFAULT_AUDIO_MODE : result.audioMode) !== audioMode ||
         result.audio?.system !== true || result.audio?.microphone !== microphone || result.systemAudioScope !== 'system-wide' ||
         !Number.isSafeInteger(result.audioSampleCounts?.system) || result.audioSampleCounts.system <= 0 ||
