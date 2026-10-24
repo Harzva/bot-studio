@@ -59,11 +59,18 @@ function launchDesktopPlugin({ record, epoch, broker = {}, isCurrent, execPath =
     phase='stopping'; ready.reject(reason);cancelCalls(reason);
     stopPromise=(async()=>{
       if(child.connected){try{send('close');}catch{}}
-      try{await bounded(Promise.race([ack.promise,exited.promise]),shutdownMs,'Plugin shutdown timed out');}catch{}
+      // A close acknowledgement is not a reaped process. On macOS, signalling
+      // a group containing only an unreaped zombie returns EPERM (even for our
+      // own child). Wait for the child exit event before killing descendants;
+      // an unresponsive child still follows the bounded escalation below.
+      let reaped=false;
+      try{await bounded(exited.promise,shutdownMs,'Plugin shutdown timed out');reaped=true;}catch{}
       // Kill any plugin-spawned descendants even if the plugin itself exited.
       if(!groupClosed){
-        signal('SIGTERM');
-        try{await bounded(exited.promise,shutdownMs,'Plugin did not exit');}catch{signal('SIGKILL');await bounded(exited.promise,shutdownMs,'Plugin could not be killed');}
+        if(!reaped){
+          signal('SIGTERM');
+          try{await bounded(exited.promise,shutdownMs,'Plugin did not exit');}catch{signal('SIGKILL');await bounded(exited.promise,shutdownMs,'Plugin could not be killed');}
+        }
         signal('SIGKILL');groupClosed=true;
       }
       const errors=[];

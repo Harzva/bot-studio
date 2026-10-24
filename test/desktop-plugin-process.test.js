@@ -59,6 +59,20 @@ test('a crashed worker fails its call without terminating the host',async t=>{
   const f=await setup(t,'exports.createPlugin=async()=>({invoke:async()=>process.exit(9)});');
   await assert.rejects(f.p.invoke('example.read',{},approval),{code:'DESKTOP_PLUGIN_EXIT'});await f.p.stop();assert.equal(f.failures.length,1);
 });
+test('graceful close reaps the worker before signalling its process group',async t=>{
+  const f=await setup(t,'exports.createPlugin=async()=>({invoke:async()=>null});');
+  await f.p.ready;
+  const original=process.kill;let prematureTerm=0;
+  process.kill=function(pid,sig){
+    if(pid===-f.p.pid&&sig==='SIGTERM'){
+      prematureTerm++;throw Object.assign(new Error('Darwin zombie group: kill EPERM'),{code:'EPERM'});
+    }
+    return original.call(process,pid,sig);
+  };
+  try{assert.equal((await f.p.stop()).closed,true);assert.equal(prematureTerm,0);}
+  finally{process.kill=original;}
+  assert.throws(()=>process.kill(f.p.pid,0),{code:'ESRCH'});
+});
 test('startup health failure and startup hang never admit work',async t=>{
   for(const code of ['throw new Error("bad startup");','exports.createPlugin=async()=>new Promise(()=>{});']){
     const f=await setup(t,code,{startupMs:80});await assert.rejects(f.p.ready);await f.p.stop();assert.equal(f.p.status().phase,'stopped');

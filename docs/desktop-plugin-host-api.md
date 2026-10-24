@@ -107,9 +107,9 @@ failed health, timeout/cancel, owned process cleanup, cross-BOT handles, transpo
 trust and data retention in isolated internal-disk homes. Those are foundation
 checks; fixture plugins do not replace production-plugin or packaged-App evidence.
 
-Remaining K1–K4 work: connect the current capture and terminal features to these
-boundaries; publish compatible independently signed packages/catalogs; implement
-the host's generic UI/tool/approval adapters and legacy migration;
+Capture and terminal production composition, generic UI/tool/approval adapters,
+and read-only legacy settings preservation are implemented in the candidate.
+Remaining closure: publish compatible independently signed packages/catalogs;
 verify actual capture and terminal upgrade/rollback on **one new frozen host**;
 then perform the bounded core chat/file/permission/cancel/restart checklist and
 formal backup/install. Existing media limitations remain classified separately.

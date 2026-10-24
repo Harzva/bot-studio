@@ -10,13 +10,13 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 // Registered after actual source Electron interactions and native CXLuna review.
-// Evidence: docs/unified-ui-baseline-review.json and actual source-window captures on the verified Benchmark volume.
+// Evidence: docs/stable-kernel-ui-review.json and actual source-window captures on the internal SSD.
 // Captured viewport and selector-label limits are recorded; packaged acceptance remains a separate gate.
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261024-unified-capture-reviewed",
-  "uiSourceCommit": "2d2b7423649be4d2ee69f47f1b6fa36bf50e5303",
-  "kernelSourceCommit": "134e3acee79adb81b7c720fb74753e36ac0a3233",
-  "installedSourceSha256": "bd1bf9af756aff6dca929ab833df53dce0a01ab3bb194f5b252f41f368088d77"
+  "id": "openbot-native-ui-20261024-stable-plugins-reviewed",
+  "uiSourceCommit": "fde4236832dda3ec046b7ce91aa55c44889ac0f1",
+  "kernelSourceCommit": "325561a86a08008b2f88194aa139ca3106e6f62f",
+  "installedSourceSha256": "21303d440becd2227851403be5da124d021b3f65e36f60e6f06af85a8a4c4f7a"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -416,7 +416,52 @@ const FILES = Object.freeze([
   "renderer/openbot-hardware-catalog.js",
   "renderer/openbot-hardware.css",
   "renderer/openbot-hardware.js",
-  "renderer/plugins/habblaud/runtime.js"
+  "renderer/plugins/habblaud/runtime.js",
+  "renderer/assets/agent-hud/README.md",
+  "renderer/assets/agent-hud/SHA256SUMS.txt",
+  "renderer/assets/agent-hud/antigravity-dark.png",
+  "renderer/assets/agent-hud/antigravity-light.png",
+  "renderer/assets/agent-hud/claude-dark.png",
+  "renderer/assets/agent-hud/claude-light.png",
+  "renderer/assets/agent-hud/codebuddy-dark.png",
+  "renderer/assets/agent-hud/codebuddy-light.png",
+  "renderer/assets/agent-hud/copilot-dark.png",
+  "renderer/assets/agent-hud/copilot-light.png",
+  "renderer/assets/agent-hud/cursor-dark.png",
+  "renderer/assets/agent-hud/cursor-light.png",
+  "renderer/assets/agent-hud/deepseek-dark.png",
+  "renderer/assets/agent-hud/deepseek-light.png",
+  "renderer/assets/agent-hud/devin-dark.png",
+  "renderer/assets/agent-hud/devin-light.png",
+  "renderer/assets/agent-hud/glm-dark.png",
+  "renderer/assets/agent-hud/glm-light.png",
+  "renderer/assets/agent-hud/grok-bot-dark.png",
+  "renderer/assets/agent-hud/grok-bot-light.png",
+  "renderer/assets/agent-hud/grok-dark.png",
+  "renderer/assets/agent-hud/grok-light.png",
+  "renderer/assets/agent-hud/hermes-dark.png",
+  "renderer/assets/agent-hud/hermes-light.png",
+  "renderer/assets/agent-hud/kimi-dark.png",
+  "renderer/assets/agent-hud/kimi-light.png",
+  "renderer/assets/agent-hud/openai-dark.png",
+  "renderer/assets/agent-hud/openai-light.png",
+  "renderer/assets/agent-hud/openclaw-dark.png",
+  "renderer/assets/agent-hud/openclaw-light.png",
+  "renderer/assets/agent-hud/opencode-dark.png",
+  "renderer/assets/agent-hud/opencode-light.png",
+  "renderer/assets/agent-hud/pi-dark.png",
+  "renderer/assets/agent-hud/pi-light.png",
+  "renderer/assets/agent-hud/qoder-dark.png",
+  "renderer/assets/agent-hud/qoder-light.png",
+  "renderer/assets/agent-hud/qwen-dark.png",
+  "renderer/assets/agent-hud/qwen-light.png",
+  "renderer/assets/agent-hud/workbuddy-dark.png",
+  "renderer/assets/agent-hud/workbuddy-light.png",
+  "renderer/assets/agent-hud/zcode-dark.png",
+  "renderer/assets/agent-hud/zcode-light.png",
+  "renderer/openbot-agent-avatars.js",
+  "renderer/openbot-desktop-plugins.css",
+  "renderer/openbot-desktop-plugins.js"
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);

@@ -1,0 +1,244 @@
+{
+  "at": "2026-10-24T10:10:17.983589+00:00",
+  "scope": "Combined source UI baseline only; packaged and shutdown acceptance are separate.",
+  "sourceCommit": "fde4236832dda3ec046b7ce91aa55c44889ac0f1",
+  "retainedProtectedFiles": 396,
+  "addedFiles": [
+    "renderer/assets/agent-hud/README.md",
+    "renderer/assets/agent-hud/SHA256SUMS.txt",
+    "renderer/assets/agent-hud/antigravity-dark.png",
+    "renderer/assets/agent-hud/antigravity-light.png",
+    "renderer/assets/agent-hud/claude-dark.png",
+    "renderer/assets/agent-hud/claude-light.png",
+    "renderer/assets/agent-hud/codebuddy-dark.png",
+    "renderer/assets/agent-hud/codebuddy-light.png",
+    "renderer/assets/agent-hud/copilot-dark.png",
+    "renderer/assets/agent-hud/copilot-light.png",
+    "renderer/assets/agent-hud/cursor-dark.png",
+    "renderer/assets/agent-hud/cursor-light.png",
+    "renderer/assets/agent-hud/deepseek-dark.png",
+    "renderer/assets/agent-hud/deepseek-light.png",
+    "renderer/assets/agent-hud/devin-dark.png",
+    "renderer/assets/agent-hud/devin-light.png",
+    "renderer/assets/agent-hud/glm-dark.png",
+    "renderer/assets/agent-hud/glm-light.png",
+    "renderer/assets/agent-hud/grok-bot-dark.png",
+    "renderer/assets/agent-hud/grok-bot-light.png",
+    "renderer/assets/agent-hud/grok-dark.png",
+    "renderer/assets/agent-hud/grok-light.png",
+    "renderer/assets/agent-hud/hermes-dark.png",
+    "renderer/assets/agent-hud/hermes-light.png",
+    "renderer/assets/agent-hud/kimi-dark.png",
+    "renderer/assets/agent-hud/kimi-light.png",
+    "renderer/assets/agent-hud/openai-dark.png",
+    "renderer/assets/agent-hud/openai-light.png",
+    "renderer/assets/agent-hud/openclaw-dark.png",
+    "renderer/assets/agent-hud/openclaw-light.png",
+    "renderer/assets/agent-hud/opencode-dark.png",
+    "renderer/assets/agent-hud/opencode-light.png",
+    "renderer/assets/agent-hud/pi-dark.png",
+    "renderer/assets/agent-hud/pi-light.png",
+    "renderer/assets/agent-hud/qoder-dark.png",
+    "renderer/assets/agent-hud/qoder-light.png",
+    "renderer/assets/agent-hud/qwen-dark.png",
+    "renderer/assets/agent-hud/qwen-light.png",
+    "renderer/assets/agent-hud/workbuddy-dark.png",
+    "renderer/assets/agent-hud/workbuddy-light.png",
+    "renderer/assets/agent-hud/zcode-dark.png",
+    "renderer/assets/agent-hud/zcode-light.png",
+    "renderer/openbot-agent-avatars.js",
+    "renderer/openbot-desktop-plugins.css",
+    "renderer/openbot-desktop-plugins.js"
+  ],
+  "protectedFiles": 441,
+  "externalTags": 134,
+  "interaction": "Parent actual CUA: terminal enable reviewed/confirmed, BOT-scoped Terminal panel approved and returned actual native state; selected Codex avatar and switched dark theme.",
+  "visualReview": {
+    "scope": "Read-only visual review of supplied source Electron captures; no GUI operation performed by reviewer.",
+    "capture_context": {
+      "provided_by_parent": "Source Electron 1.0.0, PID 50453, isolated profile.",
+      "image_size_px": "1280x820",
+      "review_method": "Direct pixel inspection with an independent cxluna second review."
+    },
+    "images": {
+      "chat.png": {
+        "visible": [
+          "Light chat view with the main Bot avatar in the header, center empty state, and left Bot list.",
+          "Bottom message composer and primary send control are visible."
+        ],
+        "avatar_visibility": "Visible in the chat header, empty state, and sidebar; no visible obstruction. Per parent context, this capture uses an invalid seed ID normalized by the legacy fallback, so it is not evidence that the newly selected Codex avatar is applied.",
+        "readability_and_occlusion": "No meaningful text or control occlusion observed.",
+        "unknown": [
+          "This capture does not show Settings or the desktop plugin card."
+        ],
+        "severity": []
+      },
+      "plugin-enable-review.png": {
+        "visible": [
+          "Centered DSH SuperTerminal enable approval dialog over dimmed App Connections settings.",
+          "Operation, target/current version 0.2.0, four user-readable requested-feature lines, and Cancel/Confirm Enable controls are visible."
+        ],
+        "avatar_visibility": "No avatar is visible in the settings/approval view; avatar visibility cannot be assessed from this capture.",
+        "readability_and_occlusion": "Dialog content and actions are readable. The pointer is near the dialog's left edge by the current-version row and does not cover the label or value. Underlying settings are dimmed as expected.",
+        "unknown": [
+          "A Home/status line above the card is cut off by the viewport; the full line cannot be read."
+        ],
+        "severity": []
+      },
+      "plugin-result.png": {
+        "visible": [
+          "Desktop plugins card lists DSH Desktop Capture disabled and DSH SuperTerminal enabled, with current and available versions and lifecycle actions.",
+          "The expanded feature area shows Terminal · Panel, a selected Bot, JSON parameters, the Run button, completion status, and the top of a plain-text result block."
+        ],
+        "avatar_visibility": "No avatar is visible in the settings/feature view. The selected Bot is shown by name in the selector; there is no avatar in this control.",
+        "readability_and_occlusion": "Settings card and controls are readable. The result block continues below the 820 px capture edge, so the returned value is not fully visible. A pointer is over the feature selector's blank area without covering its label.",
+        "unknown": [
+          "The screenshot does not establish whether the complete result is readable after scrolling."
+        ],
+        "severity": [
+          "P2: result content is cropped at the bottom of the capture; retake after scrolling the settings panel down to show the whole result block."
+        ]
+      },
+      "current-settings.png": {
+        "visible": [
+          "Settings is open on the already-selected General tab. The left navigation, top-right close control, center panel, and right scrollbar are visible.",
+          "The center panel is at its upper scroll position; Side view controls and the start of Bot role labels are visible."
+        ],
+        "avatar_visibility": "No avatar is visible in this Settings view.",
+        "readability_and_occlusion": "The selected General tab and settings controls are readable. The pointer rests inside the selected General tab without obscuring its label.",
+        "unknown": [
+          "Settings content below the visible lower edge is not shown."
+        ],
+        "window_coordinates_px": {
+          "selected_general_tab_center": [
+            110,
+            200
+          ],
+          "app_connections_tab_center": [
+            100,
+            273
+          ],
+          "close_settings_center": [
+            1244,
+            34
+          ],
+          "safe_scroll_target_in_content": [
+            900,
+            680
+          ],
+          "visible_scrollbar_thumb_y_range": [
+            4,
+            287
+          ]
+        },
+        "severity": []
+      },
+      "avatar-picker-light.png": {
+        "visible": [
+          "Light chat view with the avatar picker open for 稳定内核检查.",
+          "The bottom-right blue 啵啵 tile has the selected background; the visible header, sidebar, and empty-state avatars are also blue."
+        ],
+        "avatar_visibility": "Several avatars are visible and unobstructed. The selected tile is clearly blue 啵啵.",
+        "readability_and_occlusion": "Visible tile labels and selected state are readable. The picker has a scrollbar and only a subset of avatars is shown.",
+        "unknown": [
+          "This is the earlier picker state; it does not visually identify the subsequently selected Codex avatar."
+        ],
+        "severity": []
+      },
+      "avatar-chat-light.png": {
+        "visible": [
+          "Light chat view after the parent-reported CUA selection of Codex.",
+          "A green avatar appears consistently in the chat header, selected Bot row, and center empty state; the other Bot row retains a blue avatar."
+        ],
+        "avatar_visibility": "The current green avatar is visible in all three primary locations and is not obscured.",
+        "readability_and_occlusion": "The Bot row, header, empty state, and composer are readable. Pointer is away from the avatar locations.",
+        "unknown": [
+          "This image alone does not label the green avatar; the paired dark picker shows Codex selected with a matching green avatar."
+        ],
+        "severity": []
+      },
+      "current-theme-menu.png": {
+        "visible": [
+          "Settings General is open and scrolled to theme/language/chat controls.",
+          "The theme selector is focused but collapsed, displaying 浅色; no native popup or theme options are visible."
+        ],
+        "avatar_visibility": "No avatar is visible in this Settings view.",
+        "readability_and_occlusion": "The focused selector and its current value are readable; no text is covered.",
+        "unknown": [
+          "No coordinate for the dark option can be derived because the menu is not open in this capture."
+        ],
+        "window_coordinates_px": {
+          "theme_selector_center": [
+            981,
+            376
+          ],
+          "safe_blank_content_to_defocus": [
+            700,
+            300
+          ],
+          "app_connections_tab_center": [
+            100,
+            273
+          ]
+        },
+        "severity": []
+      },
+      "avatar-chat-dark.png": {
+        "visible": [
+          "Dark chat view with the same green avatar visible in the header, selected Bot row, and center empty state.",
+          "The second Bot row shows a different yellow avatar."
+        ],
+        "avatar_visibility": "The green avatar is consistently visible and unobstructed across the chat view.",
+        "readability_and_occlusion": "Dark theme controls and labels remain readable; the cursor does not cover the avatar or text.",
+        "unknown": [],
+        "severity": []
+      },
+      "avatar-picker-dark.png": {
+        "visible": [
+          "Dark avatar picker is open for 稳定内核检查.",
+          "In the Agent 机器人 list, the Codex tile has a highlighted selection background and a clearly readable label; its green avatar matches the chat avatar."
+        ],
+        "avatar_visibility": "The selected Codex avatar and label are visible and unobstructed.",
+        "readability_and_occlusion": "Selected state, label, and other visible choices are readable in dark theme. The bottom row is partly cut off by the picker viewport, but the selected Codex tile is not affected.",
+        "unknown": [],
+        "severity": []
+      },
+      "plugin-result-dark.png": {
+        "visible": [
+          "Dark App Connections settings show the Terminal · 面板 feature, selected Bot, JSON parameter editor, Run control, and completion status.",
+          "The scrollable JSON result displays launcher records including Shell and codex with available=true.",
+          "The DSH SuperTerminal card below shows enabled status, version 0.2.0, and Disable/Open Bot Terminal actions."
+        ],
+        "avatar_visibility": "No avatar is visible in this Settings view.",
+        "readability_and_occlusion": "The dark settings text and controls are legible. The result pane has its own scrollbar and only part of the JSON is visible; the page itself is also scrolled so the feature label begins at the top edge.",
+        "unknown": [
+          "The full JSON result is not visible in one frame; additional output is inside the result pane's scroll area."
+        ],
+        "severity": [
+          "P2: result content is visible and scrollable, but the complete JSON cannot be inspected from this capture without scrolling inside the output pane."
+        ]
+      }
+    },
+    "overall": {
+      "P1": [],
+      "P2": [
+        "plugin-result.png: the desktop plugin area and the start of the result block are visible, but the return value is cropped at the capture edge.",
+        "plugin-result-dark.png: scrolling exposes the feature UI, a portion of the JSON result, and the enabled SuperTerminal card; the JSON result itself remains scrollable and is not fully visible in one frame."
+      ],
+      "next_capture": "Dark avatar-picker/chat captures visually confirm the selected Codex tile and matching applied avatar. The plugin result is visible in dark mode but needs scrolling inside its output pane to inspect remaining JSON. In current-theme-menu.png, the collapsed theme selector is centered at about x=981,y=376; the dark-option coordinate cannot be determined from that capture. Use Escape or click blank content at about x=700,y=300 to dismiss/defocus."
+    }
+  },
+  "screenshots": {
+    "avatar-chat-light.png": "9bb79764502734520d73e0b605391fca0e47dabf875db10310459d1f03b8ae8c",
+    "avatar-picker-light.png": "184d2464eaf5e8904f8412a62f39bb5849a75e45f6f1fc859d66c8929cf8d2fe",
+    "current-settings.png": "63e856540ac2f3819b5da98a9fa774589c42ff6daca71ad28dc4f12f40d7014f",
+    "plugin-result.png": "04e058997027f3f11c524039e92485322e1245c3e0e1f753fd64490e6f60b5cf",
+    "plugin-enable-review.png": "4462a657594f23848d02a1375a5f9c040c78b4bde7f913a5662284ff47150888",
+    "current-theme-menu.png": "b1f3d45b712ebe0301bf9c94859577018bf90542aab772d4568a688bccb445bd",
+    "avatar-chat-dark.png": "87eb45b13a1073ec4c7729f0803a444524922adbce3c2cb21a7e588e5a64e1ea",
+    "plugin-result-dark.png": "c685b1ac992469efe9cc09df68d0f0930cd60caa7604ef213b3f30496c90313d",
+    "avatar-picker-dark.png": "110dec4914628e92e2888550f62159995ea80e5af44abe4cbad56b50bb9b9e69",
+    "chat.png": "0683a8d0d36d9ebd3c9e05028603580e517a4887c9c6287507ee7d85eb1c4820"
+  },
+  "knownFailure": "First normal quit failed with Darwin zombie process-group EPERM; second normal quit exited0. Regression23 passed after reap-before-signal fix; actual fixed-package check remains required."
+}

@@ -408,7 +408,52 @@ const EXPECTED_ADDITIONS = Object.freeze([
   "renderer/openbot-hardware-catalog.js",
   "renderer/openbot-hardware.css",
   "renderer/openbot-hardware.js",
-  "renderer/plugins/habblaud/runtime.js"
+  "renderer/plugins/habblaud/runtime.js",
+  "renderer/assets/agent-hud/README.md",
+  "renderer/assets/agent-hud/SHA256SUMS.txt",
+  "renderer/assets/agent-hud/antigravity-dark.png",
+  "renderer/assets/agent-hud/antigravity-light.png",
+  "renderer/assets/agent-hud/claude-dark.png",
+  "renderer/assets/agent-hud/claude-light.png",
+  "renderer/assets/agent-hud/codebuddy-dark.png",
+  "renderer/assets/agent-hud/codebuddy-light.png",
+  "renderer/assets/agent-hud/copilot-dark.png",
+  "renderer/assets/agent-hud/copilot-light.png",
+  "renderer/assets/agent-hud/cursor-dark.png",
+  "renderer/assets/agent-hud/cursor-light.png",
+  "renderer/assets/agent-hud/deepseek-dark.png",
+  "renderer/assets/agent-hud/deepseek-light.png",
+  "renderer/assets/agent-hud/devin-dark.png",
+  "renderer/assets/agent-hud/devin-light.png",
+  "renderer/assets/agent-hud/glm-dark.png",
+  "renderer/assets/agent-hud/glm-light.png",
+  "renderer/assets/agent-hud/grok-bot-dark.png",
+  "renderer/assets/agent-hud/grok-bot-light.png",
+  "renderer/assets/agent-hud/grok-dark.png",
+  "renderer/assets/agent-hud/grok-light.png",
+  "renderer/assets/agent-hud/hermes-dark.png",
+  "renderer/assets/agent-hud/hermes-light.png",
+  "renderer/assets/agent-hud/kimi-dark.png",
+  "renderer/assets/agent-hud/kimi-light.png",
+  "renderer/assets/agent-hud/openai-dark.png",
+  "renderer/assets/agent-hud/openai-light.png",
+  "renderer/assets/agent-hud/openclaw-dark.png",
+  "renderer/assets/agent-hud/openclaw-light.png",
+  "renderer/assets/agent-hud/opencode-dark.png",
+  "renderer/assets/agent-hud/opencode-light.png",
+  "renderer/assets/agent-hud/pi-dark.png",
+  "renderer/assets/agent-hud/pi-light.png",
+  "renderer/assets/agent-hud/qoder-dark.png",
+  "renderer/assets/agent-hud/qoder-light.png",
+  "renderer/assets/agent-hud/qwen-dark.png",
+  "renderer/assets/agent-hud/qwen-light.png",
+  "renderer/assets/agent-hud/workbuddy-dark.png",
+  "renderer/assets/agent-hud/workbuddy-light.png",
+  "renderer/assets/agent-hud/zcode-dark.png",
+  "renderer/assets/agent-hud/zcode-light.png",
+  "renderer/openbot-agent-avatars.js",
+  "renderer/openbot-desktop-plugins.css",
+  "renderer/openbot-desktop-plugins.js"
 ]);
 const descriptorPath = 'renderer/ui-baseline.json';
 const approved = JSON.parse(fs.readFileSync(path.join(root, descriptorPath), 'utf8'));
@@ -432,7 +477,7 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('draft snapshot validates its schema2 mechanism; this is not visual approval', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, 'openbot-native-ui-20261024-unified-capture-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 396); assert.equal(result.externalResourceTags, 131);
+  assert.equal(result.id, 'openbot-native-ui-20261024-stable-plugins-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 441); assert.equal(result.externalResourceTags, 134);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
@@ -519,8 +564,8 @@ test('CLI fails closed with a relative filename and no source contents when the 
 });
 
 // Explicit literals remain independent from the mutable descriptor under test.
-test('retains all149 legacy paths and exactly247 reviewed additions',()=>{
- assert.equal(EXPECTED_LEGACY.length,149);assert.equal(EXPECTED_ADDITIONS.length,247);
+test('retains all149 legacy paths and exactly292 reviewed additions',()=>{
+ assert.equal(EXPECTED_LEGACY.length,149);assert.equal(EXPECTED_ADDITIONS.length,292);
  assert.deepEqual(Object.keys(approved.files),[...EXPECTED_LEGACY,...EXPECTED_ADDITIONS]);
 });
 for(const file of EXPECTED_ADDITIONS)test('rejects changed addition: '+file,t=>{

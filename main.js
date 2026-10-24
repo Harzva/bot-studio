@@ -5718,6 +5718,7 @@ app.on('before-quit', (event) => {
       await appRecording?.close();
       await desktopPluginHost?.close();
     } catch (error) {
+      console.error('Desktop plugin shutdown failed', error);
       shutdownStarted = false;
       await dialog.showMessageBox({ type: 'error', title: 'OpenBot 暂未退出', message: '录制或采集插件尚未确认停止。', detail: '原资料保留，请稍后再次退出。\n' + error.message, buttons: ['知道了'] });
       return;
