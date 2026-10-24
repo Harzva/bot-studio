@@ -117,6 +117,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   humanTeam: (action, input = {}) => ipcRenderer.invoke('human-team:action', { action, input }),
 
   getConfig: () => ipcRenderer.invoke('config:get'),
+  onConfigChanged: (cb) => subscribe('config:changed', cb),
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
   profileUpsert: (patch) => ipcRenderer.invoke('config:profile-upsert', patch),
   profileSelect: (id) => ipcRenderer.invoke('config:profile-select', id),
@@ -163,6 +164,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   onboardAgentWorkspace: (request) => ipcRenderer.invoke('agents:workspace-onboard', request || {}),
   refreshAgentWorkspace: (request) => ipcRenderer.invoke('agents:workspace-refresh', request || {}),
   configureAgentWorkspace: (request) => ipcRenderer.invoke('agents:workspace-configure', request || {}),
+  officeAvailability: () => ipcRenderer.invoke('office:availability'),
   runtimeHealth: (botId) => ipcRenderer.invoke('agents:health', botId),
   checkRuntimeHealth: (botId) => ipcRenderer.invoke('agents:health-check', botId),
   resetAgentSession: (botId) => ipcRenderer.invoke('agents:reset-session', botId),

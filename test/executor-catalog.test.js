@@ -23,10 +23,10 @@ function fixture(t, extra = []) {
   return { catalog, runtime, dir, binary, specs, scan: fn => { scan = fn; } };
 }
 
-test('the unified directory preserves all 19 IDs and separate Pi identities without claiming account verification', async t => {
+test('the unified directory preserves every admitted ID and separate Pi identities without claiming account verification', async t => {
   const x = fixture(t), listing = await x.catalog.list();
   assert.equal(listing.defaultExecutorId, 'dsh');
-  assert.equal(listing.executors.length, 19);
+  assert.equal(listing.executors.length, listing.executors.filter(row => row.kind === 'api').length + x.runtime.CATALOG.length);
   assert.deepEqual(listing.executors.slice(0, 3).map(row => row.id), ['dsh', 'pi', 'legacy']);
   assert.equal(listing.executors.find(row => row.id === 'pi').kind, 'api');
   assert.equal(listing.executors.find(row => row.id === 'pi').name, 'Pi Agent Core');
@@ -279,4 +279,29 @@ test('an in-flight list uses an immutable descriptor and discovery-spec snapshot
   x.scan(undefined);
   const pi = await x.catalog.preflight({ executorId: 'agent:pi' });
   assert.equal(pi.agent.name, 'Pi CLI');
+});
+
+test('describeAll is a frozen declaration-only complete directory with zero detection or filesystem scanning', t => {
+  const x = fixture(t); let detects = 0;
+  x.runtime.detectAgents = () => { detects++; throw new Error('must not detect/version-probe'); };
+  const saved = Object.fromEntries(['readdirSync','realpathSync','statSync','accessSync'].map(key=>[key,fs[key]]));
+  try {
+    for (const key of Object.keys(saved)) fs[key] = () => { throw new Error('must not scan files: '+key); };
+    const rows = x.catalog.describeAll();
+    assert.equal(detects,0); assert.equal(rows.filter(row=>row.kind==='native').length,x.specs.length);
+    assert.deepEqual(rows.filter(row=>row.kind==='native').map(row=>row.id),x.specs.map(spec=>'agent:'+spec.id));
+    assert.equal(rows.find(row=>row.id==='pi').kind,'api'); assert.equal(rows.find(row=>row.id==='agent:pi').kind,'native');
+    assert.ok(rows.every(row=>row.available===undefined&&row.detection===undefined));
+    assert.throws(()=>rows.push({}),TypeError); assert.throws(()=>{rows[0].name='changed';},TypeError);
+  } finally { for (const [key,value] of Object.entries(saved)) fs[key]=value; }
+});
+test('describeAll reflects later admitted runtime adapters and list retains its explicit detection behavior', async t => {
+  const x=fixture(t),before=x.catalog.describeAll();
+  x.specs.push({id:'new-approved',name:'Approved Adapter',bin:'must-not-probe',cli:{args:[],stdin:true}});
+  const after=x.catalog.describeAll();
+  assert.equal(after.length,before.length+1);assert.equal(after.at(-1).id,'agent:new-approved');
+  let scans=0;x.scan(async({catalog})=>{scans++;return catalog.map(spec=>({id:spec.id,installed:false}));});
+  const listed=await x.catalog.list();assert.equal(scans,1);
+  assert.deepEqual(listed.executors.map(row=>row.id),after.map(row=>row.id));
+  assert.ok(listed.executors.filter(row=>row.kind==='native').every(row=>row.available===false));
 });

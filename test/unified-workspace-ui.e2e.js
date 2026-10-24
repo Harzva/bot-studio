@@ -138,6 +138,7 @@ function captureProcessOutput(processHandle) {
 }
 
 async function launchOwnedApp() {
+  require('./consolidation-candidate-helper').assertOfficeRegressionLaunch(selectedApp,evidence,root,process.env.OPENBOT_UNIFIED_UI_APP);
   app = await _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 45000 });
   processExit = new Promise(resolve => app.process().once('exit', (code, signal) => resolve({ code, signal })));
   captureProcessOutput(app.process());

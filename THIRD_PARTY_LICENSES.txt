@@ -486,6 +486,15 @@ Game SVG artwork (game material preview)
   Copyright (c) 2026 OpenBot contributors. Full notice in renderer/assets/game/LICENSES.md.
 - Imported originals, transformations and SHA-256: renderer/assets/game/manifest.json.
   License and source details: renderer/assets/game/LICENSES.md.
+
+
+Habblaud pixel office engine v1.0.3 (MIT)
+Source: https://github.com/marmottajr/habblaud
+Pinned revision: faa1a012b5fbf632c66dc6801c5383e53a542406
+Copyright (c) 2026 Márcio Junior
+Full license, source hashes, compile adapters and integration notes are retained
+in vendor/habblaud/LICENSE, SOURCE-MANIFEST.json and README.md.
+
 DSH SuperTerminal local adapter
 - MIT DSH SuperTerminal 0.1.0-alpha.17, source and license retained in
   vendor/dsh-superterminal-openbot/upstream and vendor/dsh-superterminal-openbot/LICENSE.

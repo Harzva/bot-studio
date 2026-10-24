@@ -10,12 +10,23 @@ const {preserveProfileArchive}=require('./unified-ui-archive-helper'),{more}=req
 const helper=require('./company-candidate-helper');
 const admission=require('./superterminal-mainline-acceptance'),taskMode=admission.enabled();
 const taskCandidate=process.env.OPENBOT_SUPERTERMINAL_RELEASE_CANDIDATE_APP||'';
+const officeCandidate=process.env.OPENBOT_COMPANY_APP===helper.candidateApp;
+const officeMode=officeCandidate||process.env.OPENBOT_OFFICE_FORMAL_ACCEPTANCE==='1';
+assert(!(officeMode&&taskMode),'Office and SuperTerminal acceptance modes cannot share admission or nonces');
+if(officeMode){
+  assert.equal(root,helper.sourceRoot,'Office source acceptance requires its exact checkout');
+  assert(!process.env.OPENBOT_COMPANY_APP||officeCandidate,'Office mode admits only source or the exact Office candidate');
+  require('./office-install-window').assertOfficeInstallWindow(root);
+}
 if(taskMode&&process.env.OPENBOT_COMPANY_APP)assert.equal(process.env.OPENBOT_COMPANY_APP,taskCandidate,'Task mode accepts only the exact task-owned candidate.');
 const packaged=taskMode?taskCandidate:process.env.OPENBOT_COMPANY_APP;
 const output=taskMode?admission.createEvidenceOutput(packaged?'company-packaged-ui-':'company-source-ui-'):process.env.OPENBOT_COMPANY_EVIDENCE;
-assert(output&&path.isAbsolute(output));if(!taskMode)fs.mkdirSync(output,{recursive:true,mode:0o700});
+assert(output&&path.isAbsolute(output));
+if(officeMode)helper.validateFullIntegrationOutput(output);
+if(!taskMode)fs.mkdirSync(output,{recursive:true,mode:0o700});
 const lock='/Users/mac/Applications/.OpenBot.canonical-install.lock';
 function verifyGuiReservation(){
+  if(officeMode)return require('./office-install-window').assertOfficeInstallWindow(root);
   if(taskMode)return admission.verifyTaskGuiReservation();
   if(fs.existsSync(lock)){const owner=JSON.parse(fs.readFileSync(path.join(lock,'owner.json')));assert.equal(owner.owner,'ZHITRO-NATIVE-INTEGRATION-20261023','Respect other installation owner');assert.equal(owner.nonce,process.env.OPENBOT_COMPANY_INSTALL_NONCE);return {owner:owner.owner,nonce:owner.nonce};}
   return {reserved:false};
@@ -35,7 +46,7 @@ const click=action=>page.locator('[data-company-action="'+action+'"]').click();
 async function shot(name){await page.waitForTimeout(150);const file=path.join(output,name+'.png');await page.screenshot({path:file});screenshots.push(file);screenshotMetadata.push({file,captureScope:'full-renderer-viewport',label:name,...await page.evaluate(()=>({viewport:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},language:document.documentElement.lang,theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}))});}
 function receipt(){fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({ok:!failure,sourceSha256:frozen.sourceSha256,candidate,scope:packaged?'actual-owned-package+real-IPC+loopback-identity':'source-Electron+real-IPC+loopback-identity',checks,screenshots,screenshotMetadata,guiReservations,teardown,errors,failure:failure?.message,ownedDirectory:owned,profile:data},null,2)+'\n',{mode:0o600});}
 async function closeApp(){if(!app)return;const closing=app,pid=closing.process().pid;teardown.push(await gracefulClose(closing,output,{timeoutMs:60000}));app=null;page=null;const archive=await preserveProfileArchive({home:data,output,pid});assert(archive.ok);assert(['complete','unused'].includes(archive.status.status));if(archive.status.status==='complete')assert(archive.copiedVerification.valid);teardown.push({archive});receipt();}
-async function launch(){assert.deepEqual(fingerprint(root),frozen);guiReservations.push(verifyGuiReservation());if(packaged)validateCandidate();app=await _electron.launch({executablePath:packaged?path.join(packaged,'Contents/MacOS/OpenBot'):require('electron'),args:packaged?[]:[root],cwd:root,env:{...isolated.env,PATH:'/usr/bin:/bin',LANG:'zh_CN.UTF-8',TZ:'Asia/Shanghai'},timeout:45000});page=await app.firstWindow();page.setDefaultTimeout(20000);page.on('pageerror',e=>errors.push(e.message));await page.waitForSelector('#btn-more');const dimensions=taskMode?{width:1440,height:940}:{width:1280,height:900};await(await app.browserWindow(page)).evaluate((w,size)=>w.setSize(size.width,size.height),dimensions);check('private profile selected',await app.evaluate(({app})=>app.getPath('userData'))===data);await more(page,'#btn-human-team');await page.locator('#human-team-dialog:not([hidden])').waitFor();}
+async function launch(){assert.deepEqual(fingerprint(root),frozen);guiReservations.push(verifyGuiReservation());if(packaged)validateCandidate();app=await _electron.launch({executablePath:packaged?path.join(packaged,'Contents/MacOS/OpenBot'):require('electron'),args:packaged?[]:[root],cwd:root,env:{...isolated.env,PATH:'/usr/bin:/bin',LANG:'zh_CN.UTF-8',TZ:'Asia/Shanghai'},timeout:45000});page=await app.firstWindow();page.setDefaultTimeout(20000);page.on('pageerror',e=>errors.push(e.message));await page.waitForSelector('#btn-more');const dimensions=(taskMode||officeMode)?{width:1440,height:940}:{width:1280,height:900};await(await app.browserWindow(page)).evaluate((w,size)=>w.setSize(size.width,size.height),dimensions);check('private profile selected',await app.evaluate(({app})=>app.getPath('userData'))===data);await more(page,'#btn-human-team');await page.locator('#human-team-dialog:not([hidden])').waitFor();}
 async function login(){await page.locator('[data-form="auth"] [name="email"]').fill('alice@example.test');await page.locator('[data-form="auth"] [type="submit"]').click();await page.locator('[name="otp"]').waitFor();await page.locator('[name="otp"]').fill(identity.getOtpForTest('alice@example.test'));await page.locator('[data-form="auth"] [name="name"]').fill('Alice');await page.locator('[data-form="auth"] [type="submit"]').click();}
 async function ipc(action,input={}){const response=await page.evaluate(([action,input])=>window.grokbot.humanTeam(action,input),[action,input]);assert(response.ok!==false,JSON.stringify(response));return response.result||response;}
 try{

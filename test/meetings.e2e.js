@@ -12,9 +12,10 @@ const { seed, write, until, sleep, gracefulClose } = require('./org-chart-fixtur
 const { more } = require('./ui-helpers');
 const { fingerprint } = require('../src/build-fingerprint');
 const { normalizeDocument } = require('../src/meeting-service');
+const officePage = require('./office-page-harness');
 
 const root = path.resolve(__dirname, '..'), sourceStart = fingerprint(root);
-const harnessFiles = ['test/meetings.e2e.js', 'test/org-chart-fixtures.js', 'test/ui-helpers.js'];
+const harnessFiles = ['test/meetings.e2e.js', 'test/org-chart-fixtures.js', 'test/ui-helpers.js', 'test/office-page-harness.js'];
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');
 const fileSha = file => sha(fs.readFileSync(file));
 const harnessHashes = () => Object.fromEntries(harnessFiles.map(file => [file, fileSha(path.join(root, file))]));
@@ -28,6 +29,7 @@ if (selectedApp && (!selectedApp.endsWith('.app') || selectedApp === canonical |
 const asar = selectedApp && path.join(selectedApp, 'Contents/Resources/app.asar');
 const asarStart = asar ? fileSha(asar) : null;
 const output = path.resolve(process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-meetings-evidence-')));
+const officeIdentity = officePage.admit(selectedApp,output,root,process.env.OPENBOT_E2E_APP);
 const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-meetings-owned-'));
 const home = path.join(owned, 'data'), userHome = path.join(owned, 'user');
 const downloads = path.join(output, 'owned-downloads');
@@ -134,10 +136,12 @@ async function installDownloadObserver(label) {
 }
 async function downloadEntries() { return app.evaluate(() => globalThis.__meetingDownloads.entries); }
 async function launch(label) {
-  const env = { ...process.env };
+  officePage.admit(selectedApp,output,root,process.env.OPENBOT_E2E_APP);
+  let env = { ...process.env };
   for (const key of Object.keys(env)) if (/^(?:OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) ||
       ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME'].includes(key)) delete env[key];
   Object.assign(env, { HOME: userHome, OPENBOT_USERDATA: home, PATH: '/usr/bin:/bin' });
+  if(officePage.isOffice(selectedApp))env=officePage.environment({owned,home,userHome});
   const executable = selectedApp && path.join(selectedApp, 'Contents/MacOS/OpenBot');
   app = await _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 35000 });
   page = await app.firstWindow(); page.setDefaultTimeout(12000); page.on('pageerror', error => errors.push(error.message));
@@ -167,7 +171,7 @@ async function close(label) {
   }
   app = null; page = null;
   try {
-    const proof = await gracefulClose(closing, output);
+    const proof = officePage.isOffice(selectedApp)?await officePage.close(closing,output,home):await gracefulClose(closing, output);
     teardown.push({ label, ...proof });
     write(path.join(output, 'lifecycle-' + childPid + '.json'), { label, ...proof });
   } catch (error) {
@@ -568,6 +572,7 @@ let seedIds = [];
     let ownedProfileRemoved = false;
     if (!failure && teardown.length && teardown.every(item => item.graceful && item.exitCode === 0 && item.signalCode === null)) {
       try {
+        if(officePage.isOffice(selectedApp))officePage.assertArchives(teardown,home);
         assert(owned.startsWith(path.join(os.tmpdir(), 'openbot-meetings-owned-')));
         assert(fs.lstatSync(owned).isDirectory() && !fs.lstatSync(owned).isSymbolicLink());
         fs.rmSync(owned, { recursive: true, force: false }); ownedProfileRemoved = true;
@@ -581,7 +586,7 @@ let seedIds = [];
       checks, screenshots, layouts, identities, teardown, rendererErrors: errors, modelRequestCount: requests.length,
       requests, snapshots, delayedResponses, recoveryFixtures, downloadObservers, downloadedFiles, ownedProfileRemoved,
       error: failure?.stack || null, modelFixtureError: modelFixtureError?.stack || null,
-      installed: false, packaged: Boolean(selectedApp), candidateApp: selectedApp || null });
+      installed: false, packaged: Boolean(selectedApp), candidateApp: selectedApp || null, candidateIdentity: officeIdentity || null });
     console.log('Evidence: ' + output); if (failure) process.exitCode = 1;
   }
 })();

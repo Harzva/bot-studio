@@ -238,6 +238,7 @@ async function setNativeWindowSize(width, height) {
 }
 
 async function launchApp(label) {
+  require('./consolidation-candidate-helper').assertOfficeRegressionLaunch(selectedApp,evidence,root,process.env.OPENBOT_PROJECT_UI_APP);
   app = await _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 45000 });
   appExit = new Promise(resolve => app.process().once('exit', (code, signal) => resolve({ code, signal, label })));
   page = await app.firstWindow();

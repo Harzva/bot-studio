@@ -1,5 +1,7 @@
 'use strict';
 const fullHarness = require('./full-integration-candidate-helper');
+const officeHarness = require('./office-plazas-candidate-helper');
+const {assertOfficeInstallWindow} = require('./office-install-window');
 // Actual Electron, isolated sample identities, no model credentials or external services.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
 const {_electron}=require('playwright-core');
@@ -11,18 +13,38 @@ const {fingerprint}=require('../src/build-fingerprint');
 const admission=require('./superterminal-mainline-acceptance');
 const repo=path.resolve(__dirname,'..'),appPath=process.argv[2]?path.resolve(process.argv[2]):'';
 const taskMode=admission.enabled(),taskCandidateApp=process.env.OPENBOT_SUPERTERMINAL_RELEASE_CANDIDATE_APP||'';
+const officeCandidate=appPath===officeHarness.candidateApp;
+const officeMode=officeCandidate||process.env.OPENBOT_OFFICE_FORMAL_ACCEPTANCE==='1';
+assert(!(officeMode&&taskMode),'Office and SuperTerminal acceptance modes cannot share admission or nonces');
+if(officeMode){
+  assert.equal(repo,officeHarness.sourceRoot,'Office source acceptance requires its exact checkout');
+  assert(!appPath||officeCandidate,'Office mode admits only source or the exact Office candidate');
+  assert(process.env.OPENBOT_NATIVE_EVIDENCE,'Office acceptance needs explicit evidence');
+  assertOfficeInstallWindow(repo);
+}
 const out=taskMode?admission.createEvidenceOutput('native-ui-'):
   path.resolve(process.env.OPENBOT_NATIVE_EVIDENCE||fs.mkdtempSync(path.join(os.tmpdir(),'openbot-native-ui-evidence-')));
-if(!taskMode&&(!appPath||appPath===fullHarness.candidateApp))fullHarness.validateFullIntegrationOutput(out);
+if(officeMode)require('./company-candidate-helper').validateFullIntegrationOutput(out);
+if(!taskMode&&!officeMode&&(!appPath||appPath===fullHarness.candidateApp))fullHarness.validateFullIntegrationOutput(out);
 if(!taskMode&&process.env.OPENBOT_NATIVE_EVIDENCE){assert(path.isAbsolute(process.env.OPENBOT_NATIVE_EVIDENCE));fs.mkdirSync(path.dirname(out),{recursive:true,mode:0o700});fs.mkdirSync(out,{recursive:false,mode:0o700});}
-const allowedApps=['native-build-final','native-build-ui-polish'].map(generation=>path.resolve(repo,'../research/consolidation-20261022',generation,'output/OpenBot-darwin-arm64/OpenBot.app')).concat(fullHarness.candidateApp);
+const allowedApps=['native-build-final','native-build-ui-polish'].map(generation=>path.resolve(repo,'../research/consolidation-20261022',generation,'output/OpenBot-darwin-arm64/OpenBot.app')).concat(fullHarness.candidateApp,officeHarness.candidateApp);
 if(!taskMode&&appPath===fullHarness.candidateApp)assert(fullHarness.validateFullIntegrationCandidate(process.argv[2],out,repo));
 if(appPath&&!taskMode){assert(allowedApps.includes(appPath),'Only exact final or UI polish candidate paths may run');assert(process.env.OPENBOT_NATIVE_EVIDENCE,'Packaged run needs a fresh explicit evidence directory');}
 if(taskMode&&appPath)assert.equal(appPath,taskCandidateApp,'Only the exact task-owned candidate path may run.');
-const verifyCandidate=()=>taskMode&&appPath===taskCandidateApp
-  ?admission.validateTaskCandidate(appPath,out,repo)
-  :validateConsolidatedCandidate(appPath,out,repo);
-const sourceStart=fingerprint(repo),candidateIdentity=appPath?verifyCandidate():null;
+function verifyGuiReservation(){
+  if(officeMode)return assertOfficeInstallWindow(repo);
+  return taskMode?admission.verifyTaskGuiReservation():require('./superterminal-gui-window').verifyGuiWindow();
+}
+function validateNativeCandidate(){
+  if(!appPath)return null;
+  if(officeCandidate){
+    assertOfficeInstallWindow(repo);
+    return {...officeHarness.validate(process.argv[2],out,repo),version:require('../package.json').version};
+  }
+  return taskMode?admission.validateTaskCandidate(appPath,out,repo):validateConsolidatedCandidate(appPath,out,repo);
+}
+const verifyCandidate=validateNativeCandidate;
+const sourceStart=fingerprint(repo),candidateIdentity=validateNativeCandidate();
 if(appPath)assert(candidateIdentity,'Final candidate must pass source/UI/ASAR/release verification');
 const {owned,profile:data,env:isolated}=fullHarness.createIsolatedUiHome('ob-native-');
 const userHome=isolated.HOME;
@@ -53,7 +75,7 @@ async function moreAction(selector){await focusMore(selector);await page.keyboar
 async function replaceComposer(text){const input=page.locator('#chat-input');await input.click();await input.press('Meta+A');await input.press('Backspace');if(text)await page.keyboard.insertText(text);assert.equal(await input.inputValue(),text,'owned keyboard replacement must set exact composer text');}
 async function launch(){
   sourceSealed();
-  const reservation=taskMode?admission.verifyTaskGuiReservation():require('./superterminal-gui-window').verifyGuiWindow();
+  const reservation=verifyGuiReservation();
   guiReservations.push(reservation);
   if(appPath)assert.deepEqual(verifyCandidate(),candidateIdentity);
   app=await _electron.launch({executablePath:appPath?path.join(appPath,'Contents/MacOS/OpenBot'):require('electron'),args:appPath?[]:[repo],cwd:repo,env,timeout:45000});

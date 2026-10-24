@@ -27,6 +27,7 @@ const gateway=http.createServer(async(req,res)=>{
 async function status(){return page.evaluate(()=>window.grokbot.magpieStatus());}
 async function shot(name,target='#magpie-title'){await page.locator(target).scrollIntoViewIfNeeded();assert.equal(await page.locator('#magpie-api-key').inputValue(),'');assert.ok(!(await page.locator('body').innerText()).includes(secret));await page.screenshot({path:path.join(out,name+'.png')});receipt.screenshots.push(name+'.png');}
 async function launch(){if(fullIdentity)assert.deepEqual(fullHarness.validateFullIntegrationCandidate(candidate,out,root),fullIdentity);
+ require('./consolidation-candidate-helper').assertOfficeRegressionLaunch(candidate,out,root,process.env.OPENBOT_E2E_APP);
  app=await _electron.launch({executablePath:candidate?path.join(candidate,'Contents/MacOS/OpenBot'):require('electron'),args:candidate?[]:[root],cwd:root,env,timeout:45000});app.process().once('exit',(code,signal)=>receipt.exits.push({code,signal}));
  const identity=await app.evaluate(({app})=>({pid:process.pid,executable:process.execPath,path:app.getAppPath(),home:app.getPath('userData'),packaged:app.isPackaged,version:app.getVersion(),userHome:process.env.HOME}));
  assert.equal(identity.home,home);assert.equal(identity.userHome,userHome);assert.equal(identity.packaged,!!candidate);assert.equal(identity.version,require('../package.json').version);

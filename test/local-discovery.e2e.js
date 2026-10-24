@@ -267,6 +267,7 @@ async function run() {
   await setAppearance('light','en');
   await until(() => JSON.parse(fs.readFileSync(path.join(profile,'ui-appearance.json'))).language === 'en','language preference committed');
   report.restartQuit = await gracefulClose(app,output,{timeoutMs:45000}); app = null;
+  require('./consolidation-candidate-helper').assertOfficeRegressionLaunch(selectedApp,output,root,process.argv[2]);
   app = await _electron.launch({executablePath:executable || require('electron'),args:executable?[]:[root],cwd:root,env,timeout:45000});
   app.process().stderr.on('data',chunk => { if(stderr.join('').length < 200000) stderr.push(String(chunk)); });
   page = await app.firstWindow(); page.setDefaultTimeout(15000);

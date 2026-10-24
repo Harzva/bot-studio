@@ -149,6 +149,7 @@ async function capture(label) {
   snapshots.push({label,rows:await page.locator('[data-chat-handoff]').evaluateAll(nodes=>nodes.map(node=>({id:node.dataset.chatHandoff,direction:node.dataset.direction,text:node.textContent}))) });
 }
 async function launch() {
+  require('./consolidation-candidate-helper').assertOfficeRegressionLaunch(selected,output,root,process.env.OPENBOT_E2E_APP);
   const env = { ...process.env };
   for (const key of Object.keys(env)) if (/^(?:OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) || ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE','CLAUDE_CONFIG_DIR','KIMI_HOME'].includes(key)) delete env[key];
   Object.assign(env,{OPENBOT_USERDATA:data,HOME:userHome,CODEX_HOME:path.join(userHome,'.codex'),CLAUDE_CONFIG_DIR:path.join(userHome,'.claude'),KIMI_HOME:path.join(userHome,'.kimi'),PATH:'/usr/bin:/bin'});
