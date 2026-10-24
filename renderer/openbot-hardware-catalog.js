@@ -179,12 +179,12 @@
     area.id = 'hardware-phone-panel';
     var heading = el(doc, 'div', 'hardware-phone-heading');
     var title = el(doc, 'h3', '', tr(doc, 'Android 手机', 'Android phones'));
-    var refresh = el(doc, 'button', 'btn hardware-phone-refresh', tr(doc, '刷新', 'Refresh'));
+    var refresh = el(doc, 'button', 'btn hardware-phone-refresh', tr(doc, '刷新 Android', 'Refresh Android'));
     refresh.type = 'button'; refresh.id = 'hardware-phone-refresh';
     refresh.setAttribute('aria-label', tr(doc, '刷新 Android 手机列表', 'Refresh Android phone list'));
     var status = el(doc, 'p', 'hardware-phone-status', tr(doc,
-      '选择“刷新”后查找 USB 连接的 Android 手机。发现设备不代表已授权 Bot 操作。',
-      'Select Refresh to discover USB-connected Android phones. Discovery does not authorize Bot control.'));
+      '选择“刷新 Android”后查找 USB 连接的手机。发现设备不代表已授权 Bot 操作。',
+      'Select Refresh Android to discover USB-connected phones. Discovery does not authorize Bot control.'));
     status.id = 'hardware-phone-status';
     status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); status.setAttribute('aria-atomic', 'true');
     var list = el(doc, 'div', 'hardware-phone-list');
@@ -342,10 +342,10 @@
           if (!result || result.ok !== true) throw Error(result && result.message || tr(doc, '停止请求未完成。', 'Stop request did not complete.'));
           if (result.draining === false) device.busy = false;
           feedback.set(device.id, result.draining === true
-            ? tr(doc, '已请求停止，任务正在收尾；刷新后确认状态。', 'Stop requested; the task is finishing. Refresh to confirm its state.')
+            ? tr(doc, '已请求停止，任务正在收尾；刷新 Android 手机列表后确认状态。', 'Stop requested; the task is finishing. Refresh the Android phone list to confirm its state.')
             : result.draining === false
               ? tr(doc, '已请求停止。', 'Stop requested.')
-              : tr(doc, '已发送停止请求；刷新后确认状态。', 'Stop request sent. Refresh to confirm its state.'));
+              : tr(doc, '已发送停止请求；刷新 Android 手机列表后确认状态。', 'Stop request sent. Refresh the Android phone list to confirm its state.'));
         } catch (error) {
           feedback.set(device.id, tr(doc, '停止失败：', 'Stop failed: ') + String(error && error.message || error));
         } finally {
@@ -369,7 +369,7 @@
     function renderDevices() {
       list.replaceChildren();
       state.devices.forEach(function (device) { list.append(renderDevice(device)); });
-      if (state.hasResult && !state.devices.length) list.append(el(doc, 'p', 'hardware-phone-empty', tr(doc, '未发现 Android 手机。检查 USB 调试后可再次刷新。', 'No Android phones found. Check USB debugging and refresh again.')));
+      if (state.hasResult && !state.devices.length) list.append(el(doc, 'p', 'hardware-phone-empty', tr(doc, '未发现 Android 手机。检查 USB 调试后可再次刷新 Android。', 'No Android phones found. Check USB debugging and refresh Android again.')));
       if (state.hasResult && state.devices.length && !state.bots.length) list.append(el(doc, 'p', 'hardware-phone-empty', tr(doc, '没有可授权的本机 Bot。', 'No local Bots are available for phone access.')));
     }
     refresh.addEventListener('click', async function () {
@@ -378,7 +378,7 @@
         status.textContent = tr(doc, '当前桌面版无法发现 Android 手机。', 'Android phone discovery is unavailable in this desktop build.');
         status.dataset.state = 'error'; return;
       }
-      state.pending = true; refresh.disabled = true; refresh.textContent = tr(doc, '查找中…', 'Searching…');
+      state.pending = true; refresh.disabled = true; refresh.textContent = tr(doc, '正在查找 Android…', 'Searching for Android…');
       area.setAttribute('aria-busy', 'true'); status.dataset.state = 'pending';
       try {
         var result = normalizePhoneList(await bridge.androidPhoneList());
@@ -393,10 +393,10 @@
       } catch (error) {
         state.stale = state.hasResult;
         var detail = String(error && error.message || error || tr(doc, '未知错误', 'Unknown error'));
-        status.textContent = tr(doc, '刷新失败：', 'Refresh failed: ') + detail + (state.hasResult ? tr(doc, ' 显示的是上次读取结果。', ' Showing the previous result.') : '');
+        status.textContent = tr(doc, 'Android 刷新失败：', 'Android refresh failed: ') + detail + (state.hasResult ? tr(doc, ' 显示的是上次读取结果。', ' Showing the previous result.') : '');
         status.dataset.state = 'error'; renderDevices();
       } finally {
-        state.pending = false; refresh.disabled = false; refresh.textContent = tr(doc, '刷新', 'Refresh');
+        state.pending = false; refresh.disabled = false; refresh.textContent = tr(doc, '刷新 Android', 'Refresh Android');
         area.removeAttribute('aria-busy');
       }
     });
@@ -421,6 +421,8 @@
     section.append(summary);
     mountAndroidPhones(doc, section);
     mountInventory(doc, section);
+    var usbHardware = panel.querySelector('#hardware-section');
+    if (usbHardware) section.append(usbHardware);
     var plans = el(doc, 'details', 'hardware-plans apps-guide');
     var plansSummary = el(doc, 'summary');
     plansSummary.append(el(doc, 'span', '', '接入计划'), el(doc, 'span', 'hardware-plan-count', entries.length + ' 项待加入'));

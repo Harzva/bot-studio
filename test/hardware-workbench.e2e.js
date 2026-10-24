@@ -110,6 +110,8 @@ async function openHardware(page) {
   await page.waitForFunction(() => !document.querySelector('#workspace').classList.contains('hidden'));
   await page.click('#btn-settings');
   await page.locator('#set-tab-apps').click();
+  await page.locator('#apps-hardware-open').waitFor();
+  await page.locator('#apps-hardware-open').click();
   await page.locator('#hardware-title').waitFor();
   await page.waitForFunction(() => window.__fixture.hardwareStatusCalls > 0 &&
     !document.querySelector('#hardware-message').textContent.includes('正在读取'));
@@ -117,8 +119,16 @@ async function openHardware(page) {
 
 async function captureWorkbench(page, prefix) {
   await page.waitForTimeout(260);
+  await page.locator('#apps-hardware-open').evaluate(element => element.scrollIntoView({ block: 'start', behavior: 'instant' }));
   await page.screenshot({ path: path.join(evidence, prefix + '-full.png'), fullPage: false });
+  await page.setViewportSize({ width: 1440, height: 1600 });
+  await page.locator('#apps-hardware-open').evaluate(element => element.scrollIntoView({ block: 'start', behavior: 'instant' }));
+  await page.locator('#apps-hardware').screenshot({ path: path.join(evidence, prefix + '-hardware-group.png') });
+  await page.locator('#hardware-phone-panel').screenshot({ path: path.join(evidence, prefix + '-android-section.png') });
+  await page.locator('.hardware-host').screenshot({ path: path.join(evidence, prefix + '-host-inventory.png') });
+  await page.locator('.hardware-plans').screenshot({ path: path.join(evidence, prefix + '-access-plan.png') });
   await page.locator('#hardware-section').screenshot({ path: path.join(evidence, prefix + '-hardware-card.png') });
+  await page.setViewportSize({ width: 1440, height: 900 });
 }
 
 async function run() {
@@ -130,6 +140,19 @@ async function run() {
   await openHardware(page);
 
   assert.equal(await page.locator('#set-panel-apps').isVisible(), true);
+  assert.equal(await page.locator('#hardware-phone-panel').isVisible(), true, 'Android controls should be visible in the expanded Hardware devices group');
+  assert.equal(await page.locator('#hardware-refresh').isVisible(), true, 'read-only local inventory control should remain visible');
+  assert.equal(await page.locator('#apps-hardware-open').isVisible(), true, 'Hardware devices group heading should remain visible');
+  assert.equal(await page.locator('#hardware-section').evaluate(element => element.closest('#apps-hardware') !== null), true,
+    'USB serial card should live in the unified Hardware devices group');
+  assert.equal(await page.locator('#apps-hardware').evaluate(element => element.compareDocumentPosition(document.querySelector('#apps-software-title')) & Node.DOCUMENT_POSITION_FOLLOWING ? true : false), true,
+    'Hardware devices should precede Software apps');
+  assert.equal(await page.locator('#hardware-phone-refresh').innerText(), '刷新 Android');
+  assert.equal(await page.locator('#hardware-usb-refresh').innerText(), '刷新 USB 串口');
+  assert.equal(await page.locator('#hardware-refresh').innerText(), '查看设备');
+  assert.match(await page.locator('#apps-hardware').innerText(), /这台设备的硬件/);
+  assert.match(await page.locator('.hardware-plans > summary').innerText(), /接入计划[\s\S]*5 项待加入/);
+  assert.equal(await page.locator('#hardware-title').innerText(), 'USB 串口设备');
   assert.equal(await page.locator('#hardware-status').getAttribute('data-state'), 'connected');
   assert.match(await page.locator('#hardware-section').innerText(), /形象同步未接通，待设备协议验证/);
   assert.match(await page.locator('#hardware-section').innerText(), /当前屏幕动画未同步到设备/);
@@ -213,6 +236,7 @@ async function run() {
     route: 'Settings → App connections',
     checks: [
       'Full renderer page loads with local fixture APIs and opens Settings → App connections.',
+      'USB serial hardware is grouped under Hardware devices; Android discovery, read-only local inventory, and access plans remain, with distinct Android and USB refresh labels.',
       'Image sync copy describes an unconnected state pending protocol verification; screen animation and voice remain explicitly not connected.',
       'State, IP and SRAM use separate non-live observation times with the shared timestamp as fallback; an absent address renders as not read.',
       ...(optionalSnapshot ? ['Supplied normalized snapshot is rendered without copying its JSON into the test fixture or report.'] : [])

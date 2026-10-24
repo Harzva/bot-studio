@@ -99,7 +99,8 @@ async function run() {
   browser = await chromium.launch({ headless: true, executablePath });
   const page = await pageFor('zh-CN', 1440, 940);
 
-  assert.equal(await page.locator('#hardware-title').innerText(), '已连接硬件');
+  assert.equal(await page.locator('#hardware-title').innerText(), 'USB 串口设备');
+  assert.equal(await page.locator('#hardware-usb-refresh').innerText(), '刷新 USB 串口');
   assert.match(await page.locator('#hardware-status').innerText(), /1 个已连接/, await page.locator('#hardware-message').innerText());
   assert.match(await page.locator('#hardware-section').innerText(), /HarvisBrain/);
   assert.match(await page.locator('#hardware-section').innerText(), /当前目标 Bot/);
@@ -233,7 +234,8 @@ async function run() {
   record('1440px, 980px, 560px, and dark-mode fixture layouts render without overflow');
 
   const en = await pageFor('en', 1440, 940);
-  assert.equal(await en.locator('#hardware-title').innerText(), 'Connected hardware');
+  assert.equal(await en.locator('#hardware-title').innerText(), 'USB serial devices');
+  assert.equal(await en.locator('#hardware-usb-refresh').innerText(), 'Refresh USB serial');
   assert.match(await en.locator('#hardware-section').innerText(), /Current target Bot/);
   assert.match(await en.locator('#hardware-section').innerText(), /Follow desktop companion \(default\)/);
   assert.match(await en.locator('#hardware-section').innerText(), /Image sync is not connected; device protocol verification is pending/);

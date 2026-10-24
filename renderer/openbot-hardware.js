@@ -541,7 +541,7 @@
     if (els.refresh) {
       els.refresh.disabled = !!state.busy || !!(snapshot && snapshot.checking);
       els.refresh.textContent = state.busy === 'refresh' || state.busy === 'status' || (snapshot && snapshot.checking)
-        ? tr('正在刷新 USB…', 'Refreshing USB…') : tr('刷新 USB', 'Refresh USB');
+        ? tr('正在刷新 USB 串口…', 'Refreshing USB serial…') : tr('刷新 USB 串口', 'Refresh USB serial');
     }
     if (els.checkedAt) {
       els.checkedAt.textContent = snapshot && finiteNumber(snapshot.checkedAt) !== null
@@ -573,12 +573,12 @@
     icon(mark);
     var heading = node('div', 'hardware-heading');
     var titleRow = node('div', 'hardware-title-row');
-    var title = node('h3', '', tr('已连接硬件', 'Connected hardware'));
+    var title = node('h3', '', tr('USB 串口设备', 'USB serial devices'));
     title.id = 'hardware-title';
     els.status = node('span', 'hardware-status', tr('尚未读取', 'Not checked'));
     els.status.id = 'hardware-status';
     els.status.dataset.state = 'idle';
-    els.refresh = button(tr('刷新 USB', 'Refresh USB'), 'refresh', 'hardware-usb-refresh');
+    els.refresh = button(tr('刷新 USB 串口', 'Refresh USB serial'), 'refresh', 'hardware-usb-refresh');
     els.refresh.setAttribute('aria-label', tr('刷新 USB 串口设备', 'Refresh USB serial devices'));
     var statusWrap = node('div', 'hardware-status-wrap');
     append(statusWrap, els.status, els.refresh);

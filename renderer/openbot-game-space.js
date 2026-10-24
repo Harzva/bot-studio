@@ -2827,12 +2827,18 @@
     };
   }
 
+  function roomRecordingRenderState() {
+    return JSON.stringify([recordingStatus, recordingStatusLoaded, recordingStatusError,
+      recordingBots, recordingActive, recordingRecent, recordingRecords, recordingPluginStatus]);
+  }
+
   function acceptRoomRecordingStatus(raw, fallback) {
     if (!raw || typeof raw !== 'object') return false;
+    var previousRenderState = roomRecordingRenderState();
     if (raw.ok === false) {
       recordingStatusError = recordingText(raw.message, 320) || tr('无法读取房间录制状态。', 'Could not read game-room recording status.');
       recordingStatusLoaded = true;
-        if (isOpen) render();
+      if (isOpen && roomRecordingRenderState() !== previousRenderState) render();
       return false;
     }
     var next = raw.status && typeof raw.status === 'object' ? raw.status : raw;
@@ -2860,7 +2866,9 @@
       if (queryBotId && Object.prototype.hasOwnProperty.call(next, 'recent') && !recordingRecent && recordingRecords.length) recordingRecent = recordingRecords[0];
     }
     if (next.plugin || next.capturePlugin) recordingPluginStatus = next.plugin || next.capturePlugin;
-    if (isOpen) render();
+    // Unchanged one-second polls must not replace an open native select/menu.
+    // Actual capability, ownership and recording changes still render promptly.
+    if (isOpen && roomRecordingRenderState() !== previousRenderState) render();
     ensureRoomRecordingPoll();
     return true;
   }
@@ -2886,10 +2894,11 @@
       return result;
     } catch (error) {
       if (requestId !== recordingRequestId) return null;
+      var previousRenderState = roomRecordingRenderState();
       recordingStatusLoaded = true;
       recordingStatusError = recordingText(error && error.message || String(error), 320) || tr('无法读取房间录制状态。', 'Could not read game-room recording status.');
-      if (isOpen) render();
-        ensureRoomRecordingPoll();
+      if (isOpen && roomRecordingRenderState() !== previousRenderState) render();
+      ensureRoomRecordingPoll();
       return null;
     }
   }
