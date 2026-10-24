@@ -14,6 +14,9 @@ struct Request: Decodable {
     let bundle: String?
     let launchDate: Double?
     let maxDurationSeconds: Double
+    let audioMode: String?
+    var effectiveAudioMode: String { audioMode ?? "system-and-microphone" }
+    var capturesMicrophone: Bool { effectiveAudioMode == "system-and-microphone" }
 }
 func emit(_ value: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: value) else { return }
@@ -158,8 +161,8 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
         return ["windowId": windowId, "pid": pid, "bundle": bundle, "launchDate": birth]
     }
     func validatePermissions() throws {
-        guard CGPreflightScreenCaptureAccess(), AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
-            throw failure("需要屏幕录制和麦克风权限；请在系统设置授权后重试")
+        guard CGPreflightScreenCaptureAccess(), (!request.capturesMicrophone || AVCaptureDevice.authorizationStatus(for: .audio) == .authorized) else {
+            throw failure(request.capturesMicrophone ? "需要屏幕录制和麦克风权限；请在系统设置授权后重试" : "需要屏幕与系统声音录制权限；请在系统设置授权后重试")
         }
     }
     func validate() throws {
@@ -189,6 +192,7 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
     func run() async {
         do {
             umask(0o077)
+            guard ["system", "system-and-microphone"].contains(request.effectiveAudioMode) else { throw failure("录屏音频模式无效") }
             if let pid = request.pid, let app = NSRunningApplication(processIdentifier: pid) {
                 frozenBundle = request.bundle ?? app.bundleIdentifier ?? ""
                 frozenBirth = request.launchDate ?? processBirth(pid)
@@ -216,7 +220,7 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
             config.queueDepth = 8
             config.capturesAudio = request.windowId == nil
             config.excludesCurrentProcessAudio = false
-            config.captureMicrophone = true
+            config.captureMicrophone = request.capturesMicrophone
             config.showsCursor = true
             let recordingConfig = SCRecordingOutputConfiguration()
             recordingConfig.outputURL = rawVideo
@@ -240,7 +244,7 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
                 self.systemStream = audioStream; self.systemAudio = audioFile
                 try audioStream.addStreamOutput(audioFile, type: .audio, sampleHandlerQueue: audioQueue)
             }
-            try stream.addStreamOutput(self, type: .microphone, sampleHandlerQueue: audioQueue)
+            if request.capturesMicrophone { try stream.addStreamOutput(self, type: .microphone, sampleHandlerQueue: audioQueue) }
             try stream.addRecordingOutput(output)
             installControl()
             try await systemStream?.startCapture()
@@ -386,7 +390,8 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
         let videos = try await raw.loadTracks(withMediaType: .video)
         let microphones = try await raw.loadTracks(withMediaType: .audio)
         let systems = try await global.loadTracks(withMediaType: .audio)
-        guard let sourceVideo = videos.first, let systemTrack = systems.first, !microphones.isEmpty else { throw failure("混音缺少窗口视频、麦克风或全系统音轨") }
+        guard let sourceVideo = videos.first, let systemTrack = systems.first,
+              (request.capturesMicrophone ? !microphones.isEmpty : microphones.isEmpty) else { throw failure("窗口视频、全系统音轨或麦克风音轨与请求模式不一致") }
         let composition = AVMutableComposition()
         guard let targetVideo = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw failure("无法建立视频轨道") }
         try targetVideo.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: sourceVideo, at: .zero)
@@ -453,10 +458,11 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
             let tracks = try await asset.loadTracks(withMediaType: .video)
             let audio = try await asset.loadTracks(withMediaType: .audio)
             guard let track = tracks.first, !audio.isEmpty, duration.isFinite, duration > 0, duration <= 180 else { throw failure("录屏文件缺少有效视频或音频") }
-            // Drain callbacks queued before finalization before asserting both sources.
+            // Drain callbacks before asserting the explicitly requested sources.
             await withCheckedContinuation { continuation in audioQueue.async { continuation.resume() } }
             let evidence = audioEvidence.snapshot()
-            guard evidence.0 > 0, evidence.1 > 0, evidence.2 > 0, evidence.3 > 0 else { throw failure("系统声音或麦克风未产生有效音频样本，录屏未保存") }
+            guard evidence.0 > 0, evidence.2 > 0,
+                  (request.capturesMicrophone ? evidence.1 > 0 && evidence.3 > 0 : evidence.1 == 0 && evidence.3 == 0) else { throw failure("音频样本与请求模式不一致，录屏未保存") }
             let size = try await track.load(.naturalSize)
             let attrs = try FileManager.default.attributesOfItem(atPath: video.path)
             guard (attrs[.size] as? NSNumber)?.intValue ?? Int.max <= 128 * 1024 * 1024 else { throw failure("录屏文件超过128MiB") }
@@ -492,7 +498,7 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
             if let error = terminalError { throw error }
             guard !completed else { return }; completed = true
             if retainingTargetLoss { emitTargetLoss(mediaState: "partial", videoInfo: ["name": "recording.mp4", "width": Int(size.width), "height": Int(size.height), "durationSeconds": duration]); return }
-            emit(["type": "finished", "result": ["videoPath": video.path, "width": Int(size.width), "height": Int(size.height), "durationSeconds": duration, "frames": frames, "audio": ["system": true, "microphone": true], "audioSampleCounts": ["system": evidence.0, "microphone": evidence.1], "audioSampleDurationSeconds": ["system": evidence.2, "microphone": evidence.3], "audioTrackCount": audio.count, "systemAudioScope": "system-wide", "stopReason": stopReason]])
+            emit(["type": "finished", "result": ["videoPath": video.path, "width": Int(size.width), "height": Int(size.height), "durationSeconds": duration, "frames": frames, "audioMode": request.effectiveAudioMode, "audio": ["system": true, "microphone": request.capturesMicrophone], "audioSampleCounts": ["system": evidence.0, "microphone": evidence.1], "audioSampleDurationSeconds": ["system": evidence.2, "microphone": evidence.3], "audioTrackCount": audio.count, "systemAudioScope": "system-wide", "stopReason": stopReason]])
             exit(0)
         } catch { completeError(error) }
     }

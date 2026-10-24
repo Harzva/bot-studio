@@ -8,6 +8,8 @@ const { spawn } = require('node:child_process');
 const { StringDecoder } = require('node:string_decoder');
 const err = (code, message) => Object.assign(new Error(message), { code });
 const limit = 128 * 1024 * 1024;
+const DEFAULT_AUDIO_MODE = 'system-and-microphone';
+const AUDIO_MODES = ['system', DEFAULT_AUDIO_MODE];
 const targetKeys = ['bundle', 'launchDate', 'pid', 'windowId'];
 const validTarget = target => target && Object.keys(target).sort().join() === targetKeys.join() &&
   Number.isSafeInteger(target.windowId) && target.windowId > 0 && Number.isSafeInteger(target.pid) && target.pid > 0 &&
@@ -33,26 +35,26 @@ class MacRecordingBackend {
       microphonePermission: this.platform === 'darwin' ? this.electron.systemPreferences.getMediaAccessStatus('microphone') : 'unsupported',
       ...(!supported ? { message: this.blocked ? '录屏进程尚未确认关闭，已阻止开始新录屏' : '录屏需要 macOS 15+ 和已安装的录屏组件' } : {}) };
   }
-  _permissions() {
+  _permissions(audioMode = DEFAULT_AUDIO_MODE) {
     const status = this.status();
     if (!status.supported) throw err('APP_RECORDING_UNSUPPORTED', status.message);
-    if (status.screenPermission !== 'granted' || status.microphonePermission !== 'granted') throw err('APP_RECORDING_PERMISSION_REQUIRED', '请在系统设置中允许屏幕录制和麦克风权限');
+    if (status.screenPermission !== 'granted' || (audioMode === DEFAULT_AUDIO_MODE && status.microphonePermission !== 'granted')) throw err('APP_RECORDING_PERMISSION_REQUIRED', audioMode === 'system' ? '请在系统设置中允许屏幕与系统声音录制' : '请在系统设置中允许屏幕录制和麦克风权限');
   }
-  async start({ source, targetId, outputDir, maxDurationSeconds = 180, signal, guard = () => {}, cleanupGuard } = {}) {
-    if (!['app', 'application', 'screen'].includes(source) || (source !== 'application' && targetId !== undefined) ||
+  async start({ source, targetId, outputDir, audioMode = DEFAULT_AUDIO_MODE, maxDurationSeconds = 180, signal, guard = () => {}, cleanupGuard } = {}) {
+    if (!AUDIO_MODES.includes(audioMode) || !['app', 'application', 'screen'].includes(source) || (source !== 'application' && targetId !== undefined) ||
         !path.isAbsolute(outputDir || '') || !Number.isFinite(maxDurationSeconds) || maxDurationSeconds <= 0 || maxDurationSeconds > 180) throw err('APP_RECORDING_INVALID', '录屏参数无效');
     if (this.active) throw err('APP_RECORDING_BUSY', '已有录屏正在进行');
-    this._permissions();
+    this._permissions(audioMode);
     this.active = true;
     let child, checkTarget = async () => {}, directory, targetName;
     try {
       const check = async () => {
         if (signal?.aborted) throw err('ABORTED', '录屏已取消');
-        await guard(); this._permissions(); await checkTarget();
+        await guard(); this._permissions(audioMode); await checkTarget();
         if (signal?.aborted) throw err('ABORTED', '录屏已取消');
       };
       await check();
-      const request = { maxDurationSeconds };
+      const request = { maxDurationSeconds, audioMode };
       if (source === 'application') {
         const target = await this.capture.resolveRecordingTarget(targetId, { signal, guard });
         Object.assign(request, { windowId: target.windowId, pid: target.app.pid, bundle: target.app.bundle, launchDate: target.app.launchDate });
@@ -103,7 +105,7 @@ class MacRecordingBackend {
     const cleanupCheck = async () => {
       if (signal?.aborted) throw err('ABORTED', '录屏已取消');
       if (typeof cleanupGuard !== 'function') throw err('APP_RECORDING_PROTOCOL', '缺少录屏封存权限守卫');
-      await cleanupGuard(); this._permissions();
+      await cleanupGuard(); this._permissions(request.audioMode);
       if (signal?.aborted) throw err('ABORTED', '录屏已取消');
     };
     let buffer = '', outputBytes = 0, stderrBytes = 0, checking = false, stopSent = false, terminating = false;
@@ -204,7 +206,7 @@ class MacRecordingBackend {
           throw Object.assign(err('APP_RECORDING_TARGET_LOST', '所选原始窗口已消失，录屏未完成'), { partialMedia });
         }
         if (cancelRequested || code !== 0 || !started || !result || buffer.trim()) throw err('APP_RECORDING_FAILED', '录屏未正常完成');
-        await check(); await this._validateResult(result, directory); await check(); finish();
+        await check(); await this._validateResult(result, directory, request.audioMode); await check(); finish();
       } catch (error) { finish(error); }
     });
     signal?.addEventListener('abort', abort, { once: true });
@@ -247,14 +249,16 @@ class MacRecordingBackend {
     return { schemaVersion: 1, stopReason: 'target-lost', mediaState: value.mediaState, publishable: false,
       target: { ...target }, files, ...(video ? { video: { ...video } } : {}) };
   }
-  async _validateResult(result, directory) {
+  async _validateResult(result, directory, audioMode = DEFAULT_AUDIO_MODE) {
+    const microphone = audioMode === DEFAULT_AUDIO_MODE;
     if (!Number.isInteger(result.width) || result.width <= 0 || result.width > 4096 || !Number.isInteger(result.height) || result.height <= 0 || result.height > 4096 ||
         !Number.isFinite(result.durationSeconds) || result.durationSeconds <= 0 || result.durationSeconds > 180 ||
-        result.audio?.system !== true || result.audio?.microphone !== true || result.systemAudioScope !== 'system-wide' ||
+        !AUDIO_MODES.includes(audioMode) || (result.audioMode === undefined ? DEFAULT_AUDIO_MODE : result.audioMode) !== audioMode ||
+        result.audio?.system !== true || result.audio?.microphone !== microphone || result.systemAudioScope !== 'system-wide' ||
         !Number.isSafeInteger(result.audioSampleCounts?.system) || result.audioSampleCounts.system <= 0 ||
-        !Number.isSafeInteger(result.audioSampleCounts?.microphone) || result.audioSampleCounts.microphone <= 0 ||
+        !Number.isSafeInteger(result.audioSampleCounts?.microphone) || (microphone ? result.audioSampleCounts.microphone <= 0 : result.audioSampleCounts.microphone !== 0) ||
         !Number.isFinite(result.audioSampleDurationSeconds?.system) || result.audioSampleDurationSeconds.system <= 0 ||
-        !Number.isFinite(result.audioSampleDurationSeconds?.microphone) || result.audioSampleDurationSeconds.microphone <= 0 ||
+        !Number.isFinite(result.audioSampleDurationSeconds?.microphone) || (microphone ? result.audioSampleDurationSeconds.microphone <= 0 : result.audioSampleDurationSeconds.microphone !== 0) ||
         !Number.isInteger(result.audioTrackCount) || result.audioTrackCount < 1 || !['manual', 'time-limit', 'size-limit'].includes(result.stopReason) ||
         !Array.isArray(result.frames) || result.frames.length < 1 || result.frames.length > 6) throw err('APP_RECORDING_PROTOCOL', '录屏结果无效');
     let previousTime = -1;

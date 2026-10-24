@@ -5,6 +5,8 @@ const crypto = require('node:crypto');
 const { Readable } = require('node:stream');
 const ID = /^[a-f0-9]{32}$/;
 const SOURCES = ['app', 'application', 'screen'];
+const DEFAULT_AUDIO_MODE = 'system-and-microphone';
+const AUDIO_MODES = ['system', DEFAULT_AUDIO_MODE];
 const MAX_VIDEO = 128 * 1024 * 1024;
 const MAX_FRAME = 1024 * 1024;
 const SCHEME = 'openbot-recording';
@@ -14,6 +16,18 @@ const boundedError = error => ({ code: /^[A-Z0-9_]{1,80}$/.test(error?.code || '
 const SCOPE_KEYS = ['spaceId', 'hallId', 'matchId', 'viewBotId', 'initiatorBotId'];
 const failure = (code, message) => Object.assign(new Error(message), { code });
 const check = (condition, message = '录制资料无效') => { if (!condition) throw failure('APP_RECORDING_INVALID', message); };
+function audioMode(value = DEFAULT_AUDIO_MODE) {
+  check(AUDIO_MODES.includes(value), '录制音频模式无效'); return value;
+}
+function checkAudio(result, expectedMode) {
+  const mode = audioMode(expectedMode), microphone = mode === DEFAULT_AUDIO_MODE;
+  check(result && (result.audioMode === undefined ? DEFAULT_AUDIO_MODE : result.audioMode) === mode && result.audio?.system === true &&
+    result.audio?.microphone === microphone && result.systemAudioScope === 'system-wide', '录制音频与请求模式不一致');
+  if (!microphone) check(Number.isSafeInteger(result.audioSampleCounts?.system) && result.audioSampleCounts.system > 0 &&
+    result.audioSampleCounts?.microphone === 0 && Number.isFinite(result.audioSampleDurationSeconds?.system) &&
+    result.audioSampleDurationSeconds.system > 0 && result.audioSampleDurationSeconds?.microphone === 0 &&
+    Number.isInteger(result.audioTrackCount) && result.audioTrackCount > 0, '系统音频缺少有效样本或混入麦克风');
+}
 
 function roomScope(scope, botId) {
   check(scope && typeof scope === 'object' && !Array.isArray(scope) && Object.keys(scope).length === SCOPE_KEYS.length &&
@@ -68,7 +82,7 @@ class AppRecording {
   _public(record) {
     if (!record) return null;
     const { recordingId, botId, source, targetName, startedAt, state } = record;
-    return { recordingId, botId, ownerBotId: botId, source, targetName, startedAt, state: state === 'reserved' ? 'starting' : state, ...(record.scope ? { scope: { ...record.scope }, kind: 'game-room' } : {}), ...(record.cleanupUnconfirmed ? { cleanupUnconfirmed: true } : {}) };
+    return { recordingId, botId, ownerBotId: botId, source, audioMode: record.audioMode, targetName, startedAt, state: state === 'reserved' ? 'starting' : state, ...(record.scope ? { scope: { ...record.scope }, kind: 'game-room' } : {}), ...(record.cleanupUnconfirmed ? { cleanupUnconfirmed: true } : {}) };
   }
   status(botId) {
     this.assertOpen();
@@ -100,7 +114,7 @@ class AppRecording {
       !!(this.backend.active || this.backend.blocked || this.backend.sessionChild);
   }
   _mediaStatus(record) {
-    return { physicalClosure: !!(record.captureClosed && record.startSettled && !record.cleanupUnconfirmed),
+    return { audioMode: record.audioMode ?? DEFAULT_AUDIO_MODE, physicalClosure: !!(record.captureClosed && record.startSettled && !record.cleanupUnconfirmed),
       mediaState: record.saved ? 'complete' : record.partial?.mediaState || 'unusable', publishable: !!record.saved,
       ...(record.mediaError ? { mediaError: { ...record.mediaError,
         ...(record.partialSealError ? { partialSealError: { ...record.partialSealError } } : {}) } } : {}),
@@ -128,26 +142,27 @@ class AppRecording {
     this._remember(record);
     if (!record.held && this.active === record) this.active = null;
   }
-  _reserve(botId, { source = 'application', scope, held = true } = {}) {
+  _reserve(botId, { source = 'application', scope, held = true, audioMode: mode = DEFAULT_AUDIO_MODE } = {}) {
     this.assertBot(botId);
     if (this.active) throw this._busy();
+    mode = audioMode(mode);
     const status = this.backend.status();
     if (!status.supported) throw failure('APP_RECORDING_UNAVAILABLE', status.message || '当前环境不支持录制');
-    if (status.screenPermission !== 'granted' || status.microphonePermission !== 'granted') {
-      throw failure('APP_RECORDING_PERMISSION_REQUIRED', '请先允许屏幕与系统声音录制及麦克风访问');
+    if (status.screenPermission !== 'granted' || (mode === DEFAULT_AUDIO_MODE && status.microphonePermission !== 'granted')) {
+      throw failure('APP_RECORDING_PERMISSION_REQUIRED', mode === 'system' ? '请先允许屏幕与系统声音录制' : '请先允许屏幕与系统声音录制及麦克风访问');
     }
     const authorizedScope = held ? roomScope(scope, botId) : undefined;
     this._authorizeScope(botId, authorizedScope);
     this._root();
     const recordingId = crypto.randomBytes(16).toString('hex'), directory = path.join(this.root, recordingId);
     fs.mkdirSync(directory, { mode: 0o700 });
-    const record = { recordingId, botId, scope: authorizedScope, held, source, targetName: source === 'app' ? 'OpenBot' : '',
+    const record = { recordingId, botId, scope: authorizedScope, held, source, audioMode: mode, targetName: source === 'app' ? 'OpenBot' : '',
       startedAt: this.now(), state: 'reserved', directory, controller: new AbortController(), session: null,
       done: null, startDone: null, cancelled: false, captureClosed: true, startSettled: true, consumed: false };
     this.active = record; this.errors.delete(botId); return record;
   }
   // Host-authorized scope only. This reserves the existing global active slot synchronously.
-  reserve(botId, { scope } = {}) { return { ok: true, ...this._public(this._reserve(botId, { scope })) }; }
+  reserve(botId, { scope, audioMode: mode = DEFAULT_AUDIO_MODE } = {}) { return { ok: true, ...this._public(this._reserve(botId, { scope, audioMode: mode })) }; }
   _owned(botId, recordingId) {
     check(ID.test(recordingId || ''));
     const record = this.active;
@@ -160,7 +175,7 @@ class AppRecording {
   // Trusted host lifecycle seam: acknowledges a reserved identity separately
   // from native ready, so cancelling a pending start can drain that exact record.
   async startControlled(botId, options = {}) {
-    const { source = 'app', targetId, maxDurationSeconds = 180, signal, guard = () => {}, cleanupGuard = guard } = options;
+    const { source = 'app', targetId, audioMode: mode = DEFAULT_AUDIO_MODE, maxDurationSeconds = 180, signal, guard = () => {}, cleanupGuard = guard } = options;
     let record;
     try {
       this.assertBot(botId);
@@ -168,7 +183,7 @@ class AppRecording {
       check(Number.isInteger(maxDurationSeconds) && maxDurationSeconds >= 1 && maxDurationSeconds <= 180);
       if (signal?.aborted) throw failure('ABORTED', '录制已取消');
       await guard(); this.assertBot(botId);
-      record = this._reserve(botId, { source, held: false });
+      record = this._reserve(botId, { source, held: false, audioMode: mode });
     } catch (error) {
       // No native backend has been called in this preparation block.
       error.recordingNotStarted = true; throw error;
@@ -183,6 +198,7 @@ class AppRecording {
     check(record.held && record.state === 'reserved' && !record.consumed && !record.cancelled, '录制预留已失效或已使用');
     const { targetId, maxDurationSeconds = 180, signal, guard = () => {}, source = 'application', scope = record.scope, cleanupGuard = guard } = options;
     check(source === 'application' && ID.test(targetId || ''), '房间录制必须绑定观战窗口');
+    check(audioMode(options.audioMode === undefined ? record.audioMode : options.audioMode) === record.audioMode, '录制音频模式与预留不一致');
     check(Number.isInteger(maxDurationSeconds) && maxDurationSeconds >= 1 && maxDurationSeconds <= 180);
     check(sameScope(roomScope(scope, botId), record.scope), '录制 scope 与预留不一致');
     this._authorizeScope(botId, record.scope);
@@ -208,7 +224,7 @@ class AppRecording {
       let backendCalled = false;
       try {
         await live(); backendCalled = true;
-        const session = await this.backend.start({ source, targetId, outputDir: directory, maxDurationSeconds, signal: combined, guard: live, cleanupGuard: cleanupLive, recordingId: record.recordingId, ...(record.scope ? { scope: record.scope } : {}) });
+        const session = await this.backend.start({ source, targetId, audioMode: record.audioMode, outputDir: directory, maxDurationSeconds, signal: combined, guard: live, cleanupGuard: cleanupLive, recordingId: record.recordingId, ...(record.scope ? { scope: record.scope } : {}) });
         record.session = session;
         record.target = session.target ? structuredClone(session.target) : undefined;
         record.targetName = String(session.targetName || record.targetName).slice(0, 200);
@@ -286,7 +302,7 @@ class AppRecording {
     check(record.target && !record.cancelled && record.captureClosed && this.getBot(record.botId)?.executionLocation !== 'node' && this.getBot(record.botId));
     this._authorizeScope(record.botId, record.scope);
     const directory = this._directory(record.recordingId), partial = this._verifyPartial(directory, value, record.target);
-    const saved = { botId: record.botId, recordingId: record.recordingId, ...(record.scope ? { scope: record.scope } : {}), partialMedia: partial };
+    const saved = { botId: record.botId, recordingId: record.recordingId, audioMode: record.audioMode, ...(record.scope ? { scope: record.scope } : {}), partialMedia: partial };
     const fd = fs.openSync(path.join(directory, 'partial-recording.json'), fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
     try { fs.writeFileSync(fd, JSON.stringify(saved)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
     const dirfd = fs.openSync(directory, fs.constants.O_RDONLY);
@@ -301,12 +317,12 @@ class AppRecording {
     if (saved.scope !== undefined) saved.scope = roomScope(saved.scope, botId);
     const partial = this._verifyPartial(directory, saved.partialMedia, undefined, true);
     return { ok: true, recordingId, state: 'closed', captureClosed: true, startSettled: true,
-      ...this._mediaStatus({ captureClosed: true, startSettled: true, partial,
+      ...this._mediaStatus({ audioMode: audioMode(saved.audioMode), captureClosed: true, startSettled: true, partial,
         mediaError: { code: 'APP_RECORDING_TARGET_LOST', message: '原录制目标已消失' } }), ...(saved.scope ? { scope: { ...saved.scope } } : {}) };
   }
   async _finish(record, result, guard) {
     await guard(); check(!record.cancelled, '录制已取消');
-    check(result && result.audio?.system === true && result.audio?.microphone === true && result.systemAudioScope === 'system-wide', '全系统声音或麦克风未成功录制');
+    checkAudio(result, record.audioMode);
     check(Number.isFinite(result.durationSeconds) && result.durationSeconds > 0 && result.durationSeconds <= 200);
     check(Number.isInteger(result.width) && result.width > 0 && Number.isInteger(result.height) && result.height > 0);
     check(Array.isArray(result.frames) && result.frames.length >= 1 && result.frames.length <= 6);
@@ -334,7 +350,7 @@ class AppRecording {
     await guard(); check(!record.cancelled, '录制已取消');
     const metadata = { recordingId: record.recordingId, at: record.startedAt, source: record.source,
       targetName: String(result.targetName || record.targetName).slice(0, 200), width: result.width, height: result.height,
-      durationSeconds: result.durationSeconds, bytes, audio: { system: true, microphone: true },
+      durationSeconds: result.durationSeconds, bytes, audioMode: record.audioMode, audio: { system: true, microphone: record.audioMode === DEFAULT_AUDIO_MODE },
       systemAudioScope: result.systemAudioScope,
       audioSampleCounts: result.audioSampleCounts, audioSampleDurationSeconds: result.audioSampleDurationSeconds, audioTrackCount: result.audioTrackCount,
       ...(record.scope ? { scope: { ...record.scope } } : {}), frameCount: frameTimes.length, stopReason: String(result.stopReason || 'manual').slice(0, 40) };
@@ -482,7 +498,8 @@ class AppRecording {
       check(saved.botId === botId && saved.recordingId === id && SOURCES.includes(saved.source), '录制不属于当前 Bot');
       if (saved.scope !== undefined) { saved.scope = roomScope(saved.scope, botId); this._authorizeScope(botId, saved.scope); }
       check(Array.isArray(saved.frameTimes) && saved.frameTimes.length >= 1 && saved.frameTimes.length <= 6 && saved.frameCount === saved.frameTimes.length);
-      check(saved.audio?.system === true && saved.audio?.microphone === true && saved.systemAudioScope === 'system-wide' && Number.isFinite(saved.durationSeconds));
+      checkAudio(saved, audioMode(saved.audioMode));
+      check(Number.isFinite(saved.durationSeconds));
       const { botId: _owner, frameTimes, ...metadata } = saved;
       return { directory, metadata, frameTimes };
     } catch (e) {
