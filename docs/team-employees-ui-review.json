@@ -1,0 +1,178 @@
+{
+  "reviewId": "team-employees-ui-review",
+  "candidate": {
+    "sourceHead": "6ff6ba0 with uncommitted scoped UI changes",
+    "rendererSha256": "08d11fd94d6cc6a46e035270b841d90e4c0d58b97293472f760878611df66f7c",
+    "stylesheetSha256": "e3f5a8d9283cf19d8161ca21c65b8ee5604b7ef05c9a6f584cfd59c23b1fa637",
+    "e2eSha256": "8a52690b016f47102fe8e875522f55ee08c839875073eea94f84d75630ab4e5d",
+    "hashSource": "/Volumes/酷狼/Benchmark/OpenBot/runs/employee-login-20261023/ui/employee-ui-evidence.json#/sourceHashes"
+  },
+  "scope": {
+    "status": "isolated_component_only",
+    "included": [
+      "Production human-team renderer and stylesheet in a 980px headless Chromium fixture",
+      "Employee-number/password login and email-code mode switching",
+      "Legacy email-only capability fallback, capability retry, and credential-setup gating",
+      "Forced password change, email credential setup and email binding panels",
+      "Account-admin list and truncation notice, employee create, team/department assignment limited to administered teams, and reset interactions"
+    ],
+    "excluded": [
+      "Full OpenBot application acceptance across all released pages",
+      "Live identity/team service persistence and server authorization",
+      "Electron GUI, installed app, and packaged artifact acceptance",
+      "Touch-device and narrow mobile acceptance"
+    ],
+    "overallAcceptance": "partial",
+    "fullAppAcceptance": "pending",
+    "electronAcceptance": "not_run",
+    "finalPackageAcceptance": "pending"
+  },
+  "automatedEvidence": {
+    "employeeUiResult": "/Volumes/酷狼/Benchmark/OpenBot/runs/employee-login-20261023/ui/employee-ui-evidence.json",
+    "employeeUiStatus": "passed",
+    "employeeUiPassedChecks": 31,
+    "employeeUiErrors": [],
+    "previousSsoRegressionResult": "/Volumes/酷狼/Benchmark/OpenBot/runs/employee-login-20261023/ui-sso-regression-focus-corrected/human-team-sso-ui-results.json",
+    "previousSsoRegressionStatus": "passed",
+    "previousSsoRegressionPassedChecks": 35,
+    "previousSsoRegressionErrors": [],
+    "note": "Both runs use the production renderer and CSS with mock IPC. The final SSO run checks that opening the dialog initially focuses Close after auth UI settles, then verifies Tab containment. These runs verify component behavior and request shape, not live service behavior."
+  },
+  "screenshots": [
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/employee-login-20261023/ui/employee-login-zh-light-980.png",
+      "view": "Employee login; Chinese; light; 980x820 fixture",
+      "observation": "The established modal contains the configured-service row, a two-column intro and login form, employee number/password fields, and a short unavailable-email explanation. The form is visible without clipping."
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/employee-login-20261023/ui/employee-login-legacy-email-only-zh-light-980.png",
+      "view": "Legacy email-only identity service; Chinese; light; 980x820 fixture",
+      "observation": "Email sign-in is selected automatically, the employee-password option is visibly disabled, and a short note says the identity service must be upgraded to enable employee passwords."
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/employee-login-20261023/ui/employee-login-capability-retry-zh-light-980.png",
+      "view": "Identity capability lookup failure; Chinese; light; 980x820 fixture",
+      "observation": "The employee sign-in form remains available while a neutral capability-check message sits beside a visible Retry action; the message does not promise which methods are available."
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/employee-login-20261023/ui/employee-account-mail-unavailable-zh-light-980.png",
+      "view": "Signed-in employee account menu; Chinese; light; 980x820 fixture",
+      "observation": "The account menu keeps Bind email disabled and shows the mail-service explanation while Change password remains available."
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/employee-login-20261023/ui/employee-forced-password-change-zh-light-980.png",
+      "view": "Forced temporary-password change; Chinese; light; 980x820 fixture",
+      "observation": "The header says sign-in succeeded; the page explains the temporary-password requirement and presents current, new, and confirmation fields before team access."
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/employee-login-20261023/ui/employee-login-en-dark-email-mode-980.png",
+      "view": "Email-code sign-in mode; English; dark; 980x820 fixture",
+      "observation": "The same two-mode control is present in dark appearance; the employee-number option remains visible while the email field and Send code action occupy the form area."
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/employee-login-20261023/ui/employee-bind-email-confirm-zh-light-980.png",
+      "view": "Confirm email binding; Chinese; light; 980x820 fixture",
+      "observation": "The pending address is read-only; code and current-password fields lead to one primary confirmation action with a secondary option to choose another address."
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/employee-login-20261023/ui/employee-admin-list-zh-light-980.png",
+      "view": "Employee management list; Chinese; light; 980x820 fixture",
+      "observation": "Create and assignment are collapsed sections above a single ordinary-employee row with its number, email state, and reset action."
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/employee-login-20261023/ui/employee-admin-member-only-teams-zh-light-980.png",
+      "view": "Account admin who belongs only to a team as a member; Chinese; light; 980x820 fixture",
+      "observation": "The employee list remains accessible, assignment shows no available team, and the page explains that the account must create or administer a team before assigning staff."
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/employee-login-20261023/ui/employee-admin-truncated-list-zh-light-980.png",
+      "view": "Truncated employee list; Chinese; light; 980x820 fixture",
+      "observation": "The list count is 500; a compact notice states that only the first 500 accounts are shown and that this view does not support search or browsing additional accounts."
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/employee-login-20261023/ui/employee-admin-created-zh-light-980.png",
+      "view": "Created employee and assignment controls; Chinese; light; 980x820 fixture",
+      "observation": "The assignment section is open with an employee selector, only a team administered by the current account, an optional department checkbox, one Assign action, and the created employee row marked for first-login password change."
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/employee-login-20261023/ui/employee-admin-en-dark-980.png",
+      "view": "Employee management; English; dark; 980x820 fixture",
+      "observation": "The translated admin panel retains the same section order and row layout with readable labels and controls against the dark surface."
+    }
+  ],
+  "U01": {
+    "status": "not_applicable",
+    "reason": "These account screens do not show BOT delegation, partner, task, or task-status relationships."
+  },
+  "U02": {
+    "status": "pass_within_scope",
+    "evidence": [
+      "Each login method has one submit action; email binding uses separate request and confirmation steps.",
+      "Employee management keeps creation, assignment, and reset as distinct actions and avoids duplicating a created employee after an assignment retry.",
+      "Legacy email-only service capability selects only its supported login and hides employee credential setup."
+    ],
+    "limit": "Applies only to the employee and account screens listed in this review."
+  },
+  "U03": {
+    "status": "pass_within_scope",
+    "evidence": [
+      "Employee management is in the account menu, while the infrequent create and assignment forms are collapsed until requested.",
+      "The primary submit action is visually distinct from secondary cancellation or back actions."
+    ],
+    "limit": "Touch and mobile layouts were not tested."
+  },
+  "U04": {
+    "status": "partial",
+    "subchecks": {
+      "avatarsAndRoleBadges": {
+        "status": "not_applicable",
+        "reason": "These screens contain no avatars or BOT responsibility badges."
+      },
+      "keyboardFocus": {
+        "status": "pass_within_scope",
+        "evidence": "The employee interaction run verifies focus moves to the account page Back action and Escape closes the page and returns focus to its opener; the final SSO regression verifies initial dialog focus on Close after auth UI settles and Tab containment."
+      }
+    },
+    "limit": "Keyboard Enter submission was not separately exercised in the employee forms."
+  },
+  "U05": {
+    "status": "pass_within_scope",
+    "evidence": [
+      "The forced temporary-password page is shown before team-state loading and names the required next action.",
+      "Mail unavailability remains visible; employee-password login continues to work in the fixture.",
+      "Legacy email-only capabilities disable employee-password login with an upgrade notice; an uncertain capability lookup gives neutral copy and an explicit retry.",
+      "Admin assignment failure remains actionable and retries with the same operation ID; reset success states the next-login password requirement."
+    ],
+    "limit": "Failure and success responses are mock IPC responses; live service behavior is not established."
+  },
+  "U06": {
+    "status": "pass_within_scope",
+    "evidence": [
+      "Employee creation and team assignment use one form each, separated so assignment can be retried without creating the employee again.",
+      "Email binding displays one step at a time and requires a separate confirmation with a code and current password.",
+      "Password entry uses password controls, autocomplete hints, policy text, and confirmation fields."
+    ]
+  },
+  "U07": {
+    "status": "partial",
+    "evidence": [
+      "The inspected 980px captures use the established modal surface, semantic colors, alignment, and separators without nested cards or decorative shadows.",
+      "The login, forced-change, binding, list, and admin states remain within the 720px modal height; employee administration scrolls within the existing content area."
+    ],
+    "followUp": "A full-app review of shared dialog sizing and all unrelated renderer panes remains pending; this component review does not register full-app UI acceptance."
+  },
+  "U08": {
+    "status": "partial",
+    "verified": [
+      "Employee and email mode switching, sign-in, forced change, email binding, employee create, assignment retry, and admin reset via production renderer with mock IPC.",
+      "Admin employee lists and assignment choices exclude email accounts, account admins, and records without admin reset authority, even if those records appear in the list response.",
+      "Legacy email-only login and credential-setup gating, capability-check retry, team-admin-only assignment, 500-record truncation notice, and generic host/client auth-required messages.",
+      "Account-panel focus placement, Escape close and focus return, plus retained SSO keyboard and cancellation regression."
+    ],
+    "pending": [
+      "Enter-key form submission in each employee form.",
+      "Live server polling, persistence, authorization, deleted accounts, and full-app empty/error states outside these fixtures.",
+      "Touch-device behavior and frozen installed-app validation."
+    ]
+  }
+}

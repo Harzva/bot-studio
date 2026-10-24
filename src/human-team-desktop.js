@@ -19,7 +19,7 @@ function readPrivate(file){
 function origin(value){const url=new URL(value);if(url.username||url.password||url.search||url.hash||url.pathname!=='/'||!['http:','https:'].includes(url.protocol)||url.protocol==='http:'&&!['127.0.0.1','[::1]','localhost'].includes(url.hostname))throw failure('HT_INVALID_URL','请输入 HTTPS 服务地址；本机服务可使用 HTTP');return url.origin;}
 
 /** Desktop owns tokens and model bindings. The renderer sees only public projections. */
-async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,getBots,getPrimaryBotId,getProjects=async()=>[],model,client:providedClient,createServer=createHumanTeamServer,pollMs=3000,collectionOptions={}}){
+async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,getBots,getPrimaryBotId,getProjects=async()=>[],model,client:providedClient,createServer=createHumanTeamServer,pollMs=3000,collectionOptions={},openExternal}){
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
   const st=fs.lstatSync(dir);if(!st.isDirectory()||st.isSymbolicLink()||st.mode&0o077||st.uid!==process.getuid())throw failure('HT_UNSAFE_STORE','团队目录必须为当前用户私有');
   const file=path.join(dir,'desktop.json');let settings=readPrivate(file)||{schema:1,localNode:null,bindings:{}};
@@ -33,10 +33,10 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
     if(!binding||binding.memberId!==memberId||!model.available(binding.botId))throw failure('HT_EXECUTOR_UNAVAILABLE','请先为本团队显式选择本机模型连接');
     return model.run({botId:binding.botId,teamId,memberId,teamBotId:botId,context,signal,scopeKey:'local:'+teamId+':'+botId});
   }});
-  let server=null,opening=null,closed=false,generation=0,polling=false,timer=null;
+  let server=null,opening=null,closed=false,generation=0,ssoEpoch=0,polling=null,timer=null,closing=null;
   const active=new Map(),proposals=new Map();
   const save=next=>{atomicWrite(file,next);settings=next;};
-  const cancel=()=>{generation++;localBots.cancel();for(const controller of active.values())controller.abort();};
+  const cancel=()=>{generation++;ssoEpoch++;localBots.cancel();for(const controller of active.values())controller.abort();};
   async function ensureServer(identityURL,port=0){
     const identity=origin(identityURL);
     if(server){if(settings.localNode.identityURL!==identity)throw failure('HT_NODE_IN_USE','请先重启应用再更换本机团队身份服务');return server;}
@@ -76,20 +76,29 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
     if(captured!==generation)throw failure('HT_CANCELLED','登录状态已改变，请刷新后核对操作结果');
     const remaining={...settings.pendingOperations};delete remaining[key];save({...settings,pendingOperations:remaining});return response;
   }
-  async function poll(){
-    if(closed||polling)return;polling=true;const captured=generation;
+  function poll(){
+    if(closed||polling)return polling;
+    polling=pollOnce().finally(()=>{polling=null;});
+    return polling;
+  }
+  async function pollOnce(){
+    const captured=generation;
     try{
       const {id:owner}=await ownBinding();
-      await localBots.serveReads();
+      if(captured!==generation||closed)return;
+      // Profile relay availability must not prevent an independently authorized AI job.
+      await localBots.serveReads().catch(()=>{});
       if(captured!==generation||closed)return;
       for(const configured of Object.values(settings.bindings).filter(b=>b.accountId===owner)){
+        if(captured!==generation||closed)return;
         const owned=await ownBinding(configured.teamId).catch(error=>{if(error.code==='HT_FORBIDDEN')return null;throw error;});
         if(!owned)continue;
-        const {principal,id,binding}=owned;if(!binding||!model.available(binding.botId)||captured!==generation)continue;
+        const {principal,id,binding}=owned;if(!binding||!model.available(binding.botId)||captured!==generation||closed)continue;
         const teamId=binding.teamId;
         await client.request('registerDevice',{teamId,deviceId:binding.deviceId});
+        if(captured!==generation||closed)return;
         const response=await client.request('claimAI',{teamId,deviceId:binding.deviceId}),job=response.job;
-        if(!job?.runId||captured!==generation)continue;
+        if(!job?.runId||captured!==generation||closed)continue;
         if(job.teamId!==teamId||job.memberId!==binding.memberId||job.botId!==binding.teamBotId)throw failure('HT_AI_CLAIM_INVALID');
         const controller=new AbortController();active.set(job.runId,controller);
         const heartbeat=setInterval(()=>{if(captured===generation&&!closed)void client.request('registerDevice',{teamId,deviceId:binding.deviceId}).catch(()=>controller.abort());},10000);
@@ -102,7 +111,6 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
         finally{clearInterval(heartbeat);active.delete(job.runId);}
       }
     }catch(_){/* Disconnected peers stay unavailable; polling never signs in or enables AI. */}
-    finally{polling=false;}
   }
   function schedule(){if(!timer&&!closed){timer=setInterval(()=>{void poll();},pollMs);timer.unref?.();}}
   async function recommend(value){
@@ -141,10 +149,37 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
       const started=await ensureServer(value.identityURL);return {ok:true,result:{nodeURL:started.url}};
     }
     if(action==='status'){await restore();schedule();return client.status();}
-    if(action==='configure'){cancel();await collection.cancel();return client.configure(value);}
-    if(action==='sendCode')return client.sendCode(value);
-    if(action==='signIn'){await collection.cancel();const result=await client.signIn(value);cancel();schedule();void poll();return result;}
-    if(action==='signOut'){cancel();proposals.clear();await collection.cancel();return client.signOut();}
+    if(action==='configure'){cancel();const stopped=client.cancelSSO?.();await collection.cancel();await stopped;return client.configure(value);}
+    if(action==='sendCode'){ssoEpoch++;return client.sendCode(value);}
+    if(action==='authCapabilities')return client.authCapabilities();
+    if(['listEmployees','createEmployee','resetEmployeePassword','requestEmailBinding'].includes(action))return client[action](value);
+    if(action==='assignEmployee')return business('addEmployee',value);
+    if(action==='ssoProviders')return client.ssoProviders();
+    if(action==='startSSO'){
+      if(typeof openExternal!=='function')throw failure('HT_SSO_BROWSER_FAILED');
+      const captured=ssoEpoch;
+      const started=await client.beginSSO(value);
+      if(closed||captured!==ssoEpoch)throw failure('HT_SSO_CANCELLED');
+      try{await openExternal(started.authorizationURL);}catch{
+        // A cancelled browser attempt must never revoke a newer pending login.
+        if(closed||captured!==ssoEpoch)throw failure('HT_SSO_CANCELLED');
+        await client.cancelSSO();throw failure('HT_SSO_BROWSER_FAILED');
+      }
+      if(closed||captured!==ssoEpoch)throw failure('HT_SSO_CANCELLED');
+      return {ok:true,pending:true,confirmationCode:started.confirmationCode,expiresAt:started.expiresAt};
+    }
+    if(action==='cancelSSO'){ssoEpoch++;return client.cancelSSO();}
+    if(action==='pollSSO'){
+      const result=await client.pollSSO();
+      if(result.signedIn){await collection.cancel();cancel();schedule();void poll();}
+      return result;
+    }
+    if(action==='signIn'){ssoEpoch++;await client.cancelSSO?.();await collection.cancel();const result=await client.signIn(value);cancel();schedule();void poll();return result;}
+    if(['signInPassword','changePassword','setEmployeeCredentials','confirmEmailBinding'].includes(action)){
+      cancel();proposals.clear();const stopped=client.cancelSSO?.();await collection.cancel();await stopped;
+      const result=await client[action](value);schedule();void poll();return result;
+    }
+    if(action==='signOut'){cancel();proposals.clear();const stopped=client.cancelSSO?.();await collection.cancel();await stopped;return client.signOut();}
     if(collection.supports(action))return collection.handle(action,value);
     if(action==='teamLocalBot')return localBots.handle(value);
     if(action==='teamResources')return client.request(action,value);
@@ -179,6 +214,18 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
     if(!PUBLIC_ACTIONS.has(action))throw failure('HT_INVALID_ACTION','不支持的团队操作');
     const result=await business(action,value);if(action==='setTakeover'){schedule();void poll();}return result;
   }
-  return {handle,client,async close(){if(closed)return;closed=true;cancel();clearInterval(timer);await collection.close();client.close();await localBots.close();if(opening)await opening.catch(()=>{});if(server)await server.close();await model.close?.();}};
+  return {handle,client,close(){
+    if(closing)return closing;
+    closed=true;cancel();clearInterval(timer);
+    closing=(async()=>{
+      const stopped=client.cancelSSO?.();
+      await collection.close();await stopped;await localBots.close();await model.close?.();
+      // Drain the acknowledged poll before closing its client or backing service.
+      // Aborting a fetch alone does not mean the remote identity request has finished.
+      await polling;client.close();
+      if(opening)await opening.catch(()=>{});if(server)await server.close();
+    })();
+    return closing;
+  }};
 }
 module.exports={createHumanTeamDesktop};

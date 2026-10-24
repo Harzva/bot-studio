@@ -1,8 +1,18 @@
-# Team email identity service
+# Team email and OIDC identity service
 
-`services/team-identity/index.mjs` exports asynchronous `createIdentityService({dir, baseURL, secret, sendOTP, trustedOrigins?})`. It returns `{auth, handler, verify, close}`. `handler(Request)` returns Better Auth's standard `Response`. `verify(Headers)` checks the current database session on every call and returns `null` for absent, invalid, expired, revoked or unverified sessions. Its verified principal is `{issuer,id,email,name,sessionId,emailVerified:true}`; it never includes the session token. Integration must fail closed on thrown infrastructure errors, and must never accept a client-supplied principal.
+`services/team-identity/index.mjs` exports asynchronous `createIdentityService({dir, baseURL, secret, sendOTP, trustedOrigins?, ssoProviders?})`. It returns `{auth, handler, verify, close}`. `handler(Request)` wraps Better Auth with the optional desktop SSO bridge. `verify(Headers)` checks the current database session on every call and returns `null` for absent, invalid, expired, revoked or unverified sessions. Its verified principal is `{issuer,id,email,name,sessionId,emailVerified:true}`; it never includes the session token. Integration must fail closed on thrown infrastructure errors, and must never accept a client-supplied principal.
 
-The authority persists only identity records in its separate `identity.sqlite`: users, accounts, sessions, verification hashes and rate-limit counters. It has no membership, chat, workspace, project, memory, file, model credential or task storage. The issuer is the normalized configured origin. Keep issuer, database and private secret stable across restarts; `(issuer,id)` is the identity key. Do not merge accounts based on display names or infer team membership from email domains. Self-hosted and official issuers are independent; federation is not implemented.
+The authority persists only identity records in its separate `identity.sqlite`: users, accounts, sessions, verification hashes and rate-limit counters. It has no membership, chat, workspace, project, memory, file, model credential or task storage. The issuer is the normalized configured origin. Keep issuer, database and private secret stable across restarts; `(issuer,id)` is the identity key. Do not merge accounts based on display names or infer team membership from email domains. Separate OpenBot authorities remain independent; configured company IdPs can authenticate to this authority through OIDC.
+
+## Optional company SSO
+
+Set `OPENBOT_SSO_CONFIG` to an absolute private JSON file owned by the identity service user (mode 0600, regular file, no links). Its `providers` array accepts up to eight entries with `id`, `name`, `issuer`, `clientId`, `clientSecret`, optional `allowedEmailDomains` and `tokenEndpointAuth` (`client_secret_basic` by default). The [LAN deployment guide](team-sso-lan.md) includes a Keycloak/Compose example and certificate instructions. Omitting this setting preserves email-only operation; SMTP is still required.
+
+The server uses the pinned Better Auth OAuth core for authorization-code/PKCE exchange and ID-token verification, plus `jose` for remote JWK loading and strict audience/time checks. Discovery is lazy and bounded so an unavailable IdP does not prevent email login. Issuer, signature, audience, nonce, expiry, subject and boolean verified email are required. External account IDs are namespaced by issuer and subject. Verified equal-email linking retains existing members; unverified local accounts cannot be linked. IdP access/refresh/ID tokens are never persisted.
+
+The desktop starts `/api/auth/team-sso/start` with a SHA-256 challenge and keeps the verifier private. The system browser follows a one-use launch URL, performs OIDC, and explicitly approves by entering the six-digit code shown only in the app. The browser receives no OpenBot session cookie or bearer. Cookie binding, state, PKCE, nonce, exact Origin, CSRF, five code attempts and a five-minute deadline protect approval. Only a verifier-authenticated poll receives the signed bearer, once. Pending sessions expire or are revoked on cancellation; the received session lasts up to seven days. Direct public social sign-in and account-link endpoints are blocked in favor of this flow.
+
+Closing the dialog, changing configuration or choosing email cancels the desktop flow. The main process opens the validated same-origin URL and stores the token only in memory; renderer IPC receives provider names, a pending confirmation code and ordinary account state. Sign-out revokes the OpenBot session, not the company-wide IdP login. Group sync, SCIM and IdP back-channel logout are not part of this implementation.
 
 ## Install and run
 
@@ -43,7 +53,7 @@ Migrations run through `(await auth.$context).runMigrations()`, which delegates 
 
 ## Dependencies and evidence
 
-Registry versions checked and pinned on 2026-10-22: Better Auth **1.7.12 (MIT)** and Nodemailer **10.2.0 (MIT-0)**. `package-lock.json` pins the transitive tree; local `.npmrc` disables auto-installation of optional framework peer packages. Install ran with `--ignore-scripts` and npm reported zero vulnerabilities for the 23-package tree.
+Better Auth and its published `@better-auth/core` are pinned to **1.7.12 (MIT)**, `jose` to **6.2.13 (MIT)** and Nodemailer to **10.2.0 (MIT-0)**. The direct core/jose declarations reuse the existing locked transitive versions. `package-lock.json` pins the tree; local `.npmrc` disables optional framework peer auto-installation. Installation uses `--ignore-scripts`.
 
 Authoritative implementation references: [SQLite adapter](https://better-auth.com/docs/adapters/sqlite), [Email OTP](https://better-auth.com/docs/plugins/email-otp), [signed bearer](https://better-auth.com/docs/plugins/bearer), [rate limiting](https://better-auth.com/docs/concepts/rate-limit), [Nodemailer SMTP](https://nodemailer.com/smtp). Installed implementation was inspected for migration API and bearer handling.
 

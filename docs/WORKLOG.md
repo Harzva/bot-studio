@@ -2212,6 +2212,18 @@ Home 身份变化、未知结果、正在登录及活跃终端均有执行边界
 BOT 绑定读回及归档排除检查，尚待 GUI 窗口运行。当前没有新包、正式安装或 UI 基线
 登记；阶段与逐 SHA 证据见 [机器回执](multi-codex-home-verification.json)。
 
+## 2026-10-23 — Team SSO / LAN Keycloak candidate
+
+Implemented optional OIDC company login on the e26d15e native mainline baseline, preserving email OTP and existing membership. Reused pinned Better Auth OAuth core and jose; system-browser approval is bound to the initiating host, and tokens remain outside browser/renderer IPC. Added Keycloak/PostgreSQL/Caddy examples, private config loading, LAN CA guidance and portable company-kit closure.
+
+Frozen product/baseline commit: 98ee4996cf72687e984d12d2ac13bb69bcc46f52; desktop source 3c3e293b630d46aaa7d44709743c1051241d1a3dbe71c336558996c6f9d63a60 (901 files). Native CXLuna reviewed 31 headless component checks; only the two human-team renderer files changed, with the other 346 protected files, inline styles and resource tags retained. UI registration explicitly does not claim full Electron/package acceptance.
+
+Validation: 46 SSO identity; 39 client/host (30 SSO +9 legacy); 39 remaining human-team; 5 final collection/extracted-kit; 31 UI; 9 selected guard tests; 12 deployment configuration checks. Initial parallel aggregate had two failures during external-disk contention; raw failure retained, final five collection/kit checks passed serially on frozen code. The vendor-wide aggregate is not reported as passed.
+
+Company kit: /Volumes/酷狼/构建产物/OpenBot/releases/team-sso-20261023/OpenBot-company-kit-sso-98ee499.tar.gz; SHA256 9dc50fe4e0db8968b264463f9f97fd4e195e8c728c1c6b661d1ac868317eec4f; 47 manifest files match source after tar extraction. Receipt: docs/team-sso-verification.json; external evidence /Volumes/酷狼/Benchmark/OpenBot/runs/team-sso-20261023. No real Keycloak containers/company DNS/CA/SMTP/multi-Mac SSO, full native candidate, canonical merge/install, user home or cloud service changes. Other owner retains GUI/install window8930; candidate remains on codex/team-sso-20261023 for narrow integration.
+
+收尾只读核对：原生主线已推进7b8ef976cf8b692f165ff1e538994d8a1264342d，正式App仍为已观察75054d20来源，本候选未合入。后续保留SuperTerminal历史UI及最新基线，只窄合SSO两文件摘要。U01–U08记录位于team-sso-ui-review.json；既有登录弹窗下方留白继承自基线、不阻断SSO，U07保留完整App复核pending，不把组件检查宣称全APP通过。
+
 ## SuperTerminal 历史增强 0.14.3 正式交付（2026-10-23）
 
 命令历史/搜索/显式重跑和每BOT默认设置已合原生主线并安装正式OpenBot。构建冻结7b8ef976，source bd1bf9af、ASAR cf4f9eb4；后续仅交付文档。实际包终端36/原生36/团队16和MCP18；DSH/Pi/legacy37次真实模型以900运行文件与699完整依赖字节不变桥接，不称最终包重复请求。源码分次988核心/2538TAP/3skip，原失败保留，不称单次npm全绿。包44图引用/42唯一SHA及正式4图有界Luna复核。
@@ -2228,3 +2240,15 @@ source08 的12图已获有界Luna接受；视口未覆盖部分Home行和紧凑�
 ### 2026-10-23 Multi-Codex exact-source capture follow-up
 
 While the original full Kulang build continued, the strengthened native harness was executed on frozen source `7231010b1095127ec8912491e24dc3bc0e6234414a95370361797294e53e7f66` at `30d93d7`: 22 checks and 14 screenshots passed. Two actual Electron processes exited normally and produced verified 36/38-file business archives; both official empty-Home server processes exited. Synthetic encrypted account, registry and BOT bindings persisted, and the restarted renderer matched the saved native dark preference. Native CXLuna reviewed every screenshot and found no P0/P1 defect in the bounded views; compact truncation, closed menus and screenshot-only event limits remain explicit. Parent rechecked the archive contents, absence of credential sidecars, process exit and all image hashes. Evidence: `native-source-09` under the task evidence root. Actual package, DMG and canonical install acceptance remain pending; no real OAuth/model-use claim. This entry changes documentation only.
+
+## 2026-10-23 — LAN employee passwords and account administration candidate
+
+Merged released native 134e3ace/0.14.3 into the existing SSO candidate before implementation. Added mail-free employee number/password login, verified-email self-service credentials, local operator bootstrap/recovery, account-admin employee creation/reset, team-admin-scoped assignment and optional verified email binding. Temporary credentials expire after seven days and require a change before business access. Stable identity and existing teams survive binding. Legacy email-only services retain their login flow.
+
+Feature commit 38fc646; product and packaging freeze 67d7c26dc308738c1e998faabcb4054aa11a838e. Desktop source e0f1b9fa6198d02cd4ab482f01b0887b53a2ff07f7b9dec1e1d0b50895eb8e59 covers 904 files. UI348/1inline/114 resources: 97e0693317197b08cd032f31bfaa93ec450ef9bfea48d32260da868bf81b68ba. Only the two human-team protected assets changed; the other 346 retain native 0.14.3 bytes. Component review is not full Electron/package acceptance.
+
+Validation: all configured human-team suites 164 passed; collection/kit/vendor HTTP/web-console 14 passed; after archive metadata correction, extracted kit closure and real CLI/OIDC/team/assets smoke 1 passed (overlaps the 14). Employee headless UI 31, SSO UI 35 and selected baseline guards 12 passed. Initial focus-fixture and Mac metadata failures are retained with their corrections. No whole-repository npm or full-app acceptance claim. Details: [verification receipt](team-employees-verification.json).
+
+Company source kit: /Volumes/酷狼/构建产物/OpenBot/releases/employee-login-20261023/OpenBot-company-kit-employees-67d7c26.tar.gz; SHA256 a297cd970add2ee4497771091df9b6f6c1fce76c95db510ba1e8e40d8d7f333d; 108944 bytes. All 54 manifest source files match the frozen commit; all 56 archive files including generated package/manifest are accounted for. Dependencies must be prepared separately before offline deployment. Real company DNS/CA/separate machines were not deployed.
+
+Source and service-kit candidate only: no Mac App/DMG build, canonical merge/install, real-profile or production-service changes. The other MULTI-CODEX-HOME task retains the aa272 GUI/install reservation. Later integration must use the then-current mainline, preserve parallel WIP and repeat actual package/install acceptance. The independent browser data console keeps email login; this employee UI is in the desktop app.

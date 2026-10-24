@@ -1,0 +1,18 @@
+# Run Caddy on the SAME Linux host as Docker and the two OpenBot services.
+# Replace names and certificate paths. The chain must be trusted by clients.
+login.company.internal {
+    tls /etc/openbot/tls/company-chain.pem /etc/openbot/tls/company-key.pem
+    reverse_proxy 127.0.0.1:8180 {
+        header_up X-Forwarded-Proto https
+        header_up X-Forwarded-Host {host}
+        header_up X-Forwarded-Port 443
+    }
+}
+identity.company.internal {
+    tls /etc/openbot/tls/company-chain.pem /etc/openbot/tls/company-key.pem
+    reverse_proxy 127.0.0.1:4319
+}
+team.company.internal {
+    tls /etc/openbot/tls/company-chain.pem /etc/openbot/tls/company-key.pem
+    reverse_proxy 127.0.0.1:4320
+}

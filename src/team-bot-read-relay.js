@@ -2,6 +2,7 @@
 // In-memory, profile-only relay. No filesystem, credentials, tools or commands.
 const crypto=require('node:crypto');
 const {PERMISSIONS}=require('./team-bot-market');
+const {checkedPrincipal}=require('./human-team-principal');
 const ACTIONS=Object.freeze(['registerBotDevice','listBotDevices','requestBotRead','claimBotRead','completeBotRead','getBotRead']);
 const fail=(code)=>{throw Object.assign(new Error(code),{code});};
 const copy=v=>structuredClone(v);
@@ -33,8 +34,7 @@ function createTeamBotReadRelay({authorize,clock=Date.now}={}){
  function purge(){const now=clock();for(const [key,d]of devices)if(d.expiresAt<=now)devices.delete(key);for(const [key,r]of reads)if(r.expiresAt<=now)reads.delete(key);}
  function authority(principal,teamId){
   if(closed)fail('HT_CLOSED');id(teamId);
-  if(!principal||principal.emailVerified!==true||typeof principal.sessionId!=='string'||!principal.sessionId)fail('HT_AUTH_REQUIRED');
-  const a=authorize(principal,teamId);
+  const a=authorize(checkedPrincipal(principal),teamId);
   if(!a||a.then||a.teamId!==teamId||!validId(a.memberId)||!validId(a.accountId)||!['admin','member'].includes(a.role)||!Array.isArray(a.members))fail('HT_FORBIDDEN');
   purge();return a;
  }

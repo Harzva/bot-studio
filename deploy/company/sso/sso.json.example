@@ -1,0 +1,13 @@
+{
+  "providers": [
+    {
+      "id": "company",
+      "name": "公司账号",
+      "issuer": "https://login.company.internal/realms/openbot",
+      "clientId": "openbot-team",
+      "clientSecret": "REPLACE_WITH_RANDOM_OIDC_CLIENT_SECRET",
+      "tokenEndpointAuth": "client_secret_basic",
+      "allowedEmailDomains": ["company.example"]
+    }
+  ]
+}

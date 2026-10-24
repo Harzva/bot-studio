@@ -1,0 +1,146 @@
+{
+  "reviewId": "team-sso-ui-review",
+  "candidate": {
+    "commit": "98ee499",
+    "rendererSha256": "8be831ec6c4684347f0ed787d63adc53a7d7ce0c467c23e080c1d4a6b887f81f",
+    "stylesheetSha256": "372f44e7d1be86c2290634faf19a03831a70796cc792c6fbe43319724c295ed8",
+    "hashSource": "/Volumes/酷狼/Benchmark/OpenBot/runs/team-sso-20261023/ui/human-team-sso-ui-results.json#/files"
+  },
+  "scope": {
+    "status": "isolated_component_only",
+    "included": [
+      "Production human-team renderer login dialog in a headless browser fixture",
+      "Server-rendered browser SSO confirmation page in a headless browser fixture"
+    ],
+    "excluded": [
+      "Full OpenBot application and all released pages",
+      "Complete Electron GUI acceptance",
+      "Final installed application/package acceptance",
+      "Native browser route submission against a live identity service",
+      "Touch-device and mobile acceptance"
+    ],
+    "overallAcceptance": "partial",
+    "fullAppAcceptance": "pending",
+    "electronAcceptance": "not_run",
+    "finalPackageAcceptance": "pending"
+  },
+  "automatedEvidence": {
+    "result": "/Volumes/酷狼/Benchmark/OpenBot/runs/team-sso-20261023/ui/human-team-sso-ui-results.json",
+    "status": "passed",
+    "passedChecks": 31,
+    "checkListReference": "#/checks",
+    "errors": [],
+    "note": "These checks cover the isolated renderer component and server-rendered confirmation page only; they do not establish full-app, Electron, or package acceptance."
+  },
+  "screenshots": [
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/team-sso-20261023/ui/sso-providers-zh-light-1440.png",
+      "view": "Login dialog; Chinese; light; 1440x900",
+      "observation": "Shows the generic 登录团队账号 heading, company provider choices, and the email form below."
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/team-sso-20261023/ui/sso-pending-zh-light-1440.png",
+      "view": "Login dialog; SSO pending; Chinese; light; 1440x900",
+      "observation": "Shows the app confirmation code, browser instruction, and visible cancel action."
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/team-sso-20261023/ui/sso-browser-error-zh-light-1440.png",
+      "view": "Login dialog; browser-launch error; Chinese; light; 1440x900",
+      "observation": "Shows the error while retaining the email form and provider choices."
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/team-sso-20261023/ui/sso-provider-error-zh-light-1440.png",
+      "view": "Login dialog; provider-load error; Chinese; light; 1440x900",
+      "observation": "Shows an inline error and retry action while the email path remains available."
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/team-sso-20261023/ui/sso-en-dark-980.png",
+      "view": "Login dialog; English; dark; 980x760",
+      "observation": "Shows Sign in to your team, long provider labels, and the email form within the viewport."
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/team-sso-20261023/ui/browser-confirm-en-light.png",
+      "view": "Browser confirmation; English; light; 980x760",
+      "observation": "Shows the confirmation identity/code entry with approval and secondary cancel actions."
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/team-sso-20261023/ui/browser-confirm-en-dark.png",
+      "view": "Browser confirmation; English; dark; 980x760",
+      "observation": "Shows the same confirmation content in dark appearance."
+    }
+  ],
+  "U01": {
+    "status": "not_applicable",
+    "reason": "These SSO login and browser confirmation screens contain no delegation, task assignment, participant, or task-status rows to group."
+  },
+  "U02": {
+    "status": "pass_within_scope",
+    "evidence": [
+      "The login screenshot presents distinct company-provider choices and one email sign-in form.",
+      "The confirmation page presents separate approve and deny decisions; the 31-check result verifies both decisions are represented."
+    ],
+    "limit": "Applies only to the two SSO screens listed above."
+  },
+  "U03": {
+    "status": "pass_within_scope",
+    "evidence": [
+      "Provider options are arranged in a compact two-column grid; the automated check verifies the list is capped at eight.",
+      "The email action remains below the provider choices, and pending SSO keeps cancel visible."
+    ],
+    "limit": "No touch-device behavior or other application screens were reviewed."
+  },
+  "U04": {
+    "status": "partial",
+    "subchecks": {
+      "avatarsAndRoleBadges": {
+        "status": "not_applicable",
+        "reason": "The reviewed SSO screens show no avatars or team responsibility badges."
+      },
+      "keyboardFocus": {
+        "status": "pass_within_scope",
+        "evidence": "The 31-check result verifies dialog focus placement, Tab containment, and focus return after SSO cancellation or Escape."
+      }
+    }
+  },
+  "U05": {
+    "status": "pass_within_scope",
+    "evidence": [
+      "Login and email actions remain visible; SSO cancellation is visible while pending.",
+      "Browser confirmation exposes approve and deny actions.",
+      "Provider-load and browser-launch failures remain visible with retry or email fallback available."
+    ],
+    "limit": "The confirmation form was structurally checked in a fixture; live service authorization was not exercised."
+  },
+  "U06": {
+    "status": "pass_within_scope",
+    "evidence": [
+      "The login dialog contains one email form; the 31-check result asserts its presence below company providers.",
+      "The browser confirmation uses one code entry target with distinct approve and deny decisions; no duplicate configuration editor is shown."
+    ],
+    "limit": "This does not review configuration forms elsewhere in the full application."
+  },
+  "U07": {
+    "status": "pending",
+    "comparison": {
+      "baselineScreenshot": "/Volumes/酷狼/Benchmark/OpenBot/runs/team-sso-20261023/ui/baseline-email-login-zh-light.png",
+      "candidateScreenshot": "/Volumes/酷狼/Benchmark/OpenBot/runs/team-sso-20261023/ui/sso-providers-zh-light-1440.png",
+      "observation": "Both 1440x900 captures show the same centered 980x720 dialog bounds. The email-only baseline has more unused space below its form; the candidate's provider rows move the email form down and consume some of that area. The candidate does not add dialog height or new lower whitespace.",
+      "origin": "inherited",
+      "blocksCurrentSSOOperation": false,
+      "blockingEvidence": "All provider choices, the email field, and the send-code action are visible in the candidate capture; the pending-state capture also shows the confirmation code and cancel action without clipping."
+    },
+    "followUp": "Keep the U07 disposition pending for a bounded review of the shared human-team dialog sizing across email-only, provider, pending, error, and other pane states; decide whether the inherited minimum height should change only after checking those states in the complete application.",
+    "baselineRegistrationBoundary": "candidate_component_only; this comparison does not establish full-app acceptance"
+  },
+  "U08": {
+    "status": "partial",
+    "verified": [
+      "Dialog focus placement, Tab containment, Escape close, opener focus restoration, and pending SSO cancellation.",
+      "Email and SSO flow state, retry, pending, cancellation, and failure behavior in the fixture."
+    ],
+    "pending": [
+      "Submitting approve or deny through the live browser route and identity service.",
+      "Full-app menus, avatars, task navigation, real-time refresh, deletion, and empty states outside the SSO component."
+    ]
+  }
+}

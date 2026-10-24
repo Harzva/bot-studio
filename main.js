@@ -894,6 +894,7 @@ function getHumanTeamDesktop() {
       getApi: bot => botApiSettings(bot, config.effective(bot.providerId)),
       assertOpen: assertExecutionOpen, env: process.env });
     return createHumanTeamDesktop({ dir, model, persistSession: false,
+      openExternal: url => shell.openExternal(url),
       getBots: () => currentState.bots,
       getPrimaryBotId: () => currentState.primaryBotId,
       getProjects: async () => (await getUnifiedWorkspaceService()).state({ spaceId: 'personal', scopeRevision: 0 }).projects.filter(project => !project.archivedAt && !project.deletedAt)

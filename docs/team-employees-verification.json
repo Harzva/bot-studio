@@ -1,0 +1,137 @@
+{
+  "schema": 1,
+  "feature": "LAN employee number/password and controlled employee administration",
+  "status": "source_and_service_kit_candidate_verified",
+  "recordedAt": "2026-10-23T14:59:34.104907+00:00",
+  "branch": "codex/team-sso-20261023",
+  "sourceDirectory": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-team-sso-20261023",
+  "nativeBaseCommit": "134e3acee79adb81b7c720fb74753e36ac0a3233",
+  "featureCommit": "38fc646c991390c327f491cfdbd0dc9af43486ff",
+  "frozenProductAndPackagingCommit": "67d7c26dc308738c1e998faabcb4054aa11a838e",
+  "desktopSourceSha256": "e0f1b9fa6198d02cd4ab482f01b0887b53a2ff07f7b9dec1e1d0b50895eb8e59",
+  "desktopRuntimeFiles": 904,
+  "uiBaseline": {
+    "ok": true,
+    "schema": 2,
+    "id": "openbot-native-ui-20261023-team-employees-component-reviewed",
+    "uiSourceCommit": "38fc646c991390c327f491cfdbd0dc9af43486ff",
+    "kernelSourceCommit": "134e3acee79adb81b7c720fb74753e36ac0a3233",
+    "installedSourceSha256": "bd1bf9af756aff6dca929ab833df53dce0a01ab3bb194f5b252f41f368088d77",
+    "protectedFiles": 348,
+    "inlineStyleBlocks": 1,
+    "externalResourceTags": 114,
+    "protectedSha256": "97e0693317197b08cd032f31bfaa93ec450ef9bfea48d32260da868bf81b68ba"
+  },
+  "artifact": {
+    "ok": true,
+    "verifiedAt": "2026-10-23T14:55:58.176233+00:00",
+    "archive": "/Volumes/\u9177\u72fc/\u6784\u5efa\u4ea7\u7269/OpenBot/releases/employee-login-20261023/OpenBot-company-kit-employees-67d7c26.tar.gz",
+    "sha256": "a297cd970add2ee4497771091df9b6f6c1fce76c95db510ba1e8e40d8d7f333d",
+    "bytes": 108944,
+    "sourceCommit": "67d7c26dc308738c1e998faabcb4054aa11a838e",
+    "manifestFilesVerifiedAgainstFrozenCommit": 54,
+    "allArchiveFilesAccountedFor": 56,
+    "noLinksOrTraversalOrMacMetadata": true,
+    "extractedDirectory": "/Volumes/\u9177\u72fc/Benchmark/OpenBot/runs/employee-login-20261023/artifact-check-sm0n7t0k/OpenBot-company-kit-employees-67d7c26",
+    "runtimeEvidence": "final-portable-closure-test.log: extracted kit employee CLI + SSO/team/assets restart; shipping source files match frozen commit",
+    "installedDependencyClosure": "not_bundled; tests reuse pinned installed identity dependencies",
+    "macAppBuilt": false
+  },
+  "tests": [
+    {
+      "name": "humanTeam",
+      "passed": 164,
+      "failed": 0,
+      "scope": "All configured human-team suites, including employees, legacy email and OIDC/SSO; serial",
+      "log": "/Volumes/\u9177\u72fc/Benchmark/OpenBot/runs/employee-login-20261023/final-human-team-regression.log",
+      "sha256": "c8bcced8b163eeec03b20f3e2783f4d29f07147a8218e452cf1d3d402df2e901"
+    },
+    {
+      "name": "company",
+      "passed": 14,
+      "failed": 0,
+      "scope": "Collection, extracted kit, vendor HTTP and browser email console; serial",
+      "log": "/Volumes/\u9177\u72fc/Benchmark/OpenBot/runs/employee-login-20261023/final-company-regression.log",
+      "sha256": "0644c363bfc9fca9683043b324bae5613e5906f599a83d1ac9fcae440d0020ff"
+    },
+    {
+      "name": "portableArchiveClosure",
+      "passed": 1,
+      "failed": 0,
+      "scope": "After archive metadata fix: exact entry closure, extracted employee CLI/bootstrap/login/change/create/assign, business restart and real fixture OIDC/team/assets",
+      "log": "/Volumes/\u9177\u72fc/Benchmark/OpenBot/runs/employee-login-20261023/final-portable-closure-test.log",
+      "sha256": "86c426c6e93373f4da72832b2c389751985e4a34318bc20dc42f1b9cc14b8fa1"
+    },
+    {
+      "name": "uiBaselineGuard",
+      "passed": 12,
+      "failed": 0,
+      "scope": "Selected metadata/allowlist/resource checks plus both changed human-team assets",
+      "log": "/Volumes/\u9177\u72fc/Benchmark/OpenBot/runs/employee-login-20261023/ui-baseline-tests.log",
+      "sha256": "bdc3a9ad78f70066d9d79366c7fbaca2e19e8be0edc79b446c8a29381c92b56c"
+    },
+    {
+      "name": "employeeUI",
+      "passed": 31,
+      "failed": 0,
+      "scope": "Headless Chromium with production renderer/CSS and mock IPC; native cxluna visual review; not full Electron/live-server integration",
+      "result": "/Volumes/\u9177\u72fc/Benchmark/OpenBot/runs/employee-login-20261023/ui/employee-ui-evidence.json",
+      "sha256": "38c01a3c77eda72c94843b242f808e91a53bb5a72ee19402f975a4099a09d710"
+    },
+    {
+      "name": "ssoUI",
+      "passed": 35,
+      "failed": 0,
+      "scope": "Headless Chromium with production renderer/CSS and mock IPC; native cxluna visual review; not full Electron/live-server integration",
+      "result": "/Volumes/\u9177\u72fc/Benchmark/OpenBot/runs/employee-login-20261023/ui-sso-regression-focus-corrected/human-team-sso-ui-results.json",
+      "sha256": "b952ec19cf129e7fe85eac4aec057aecde6b59a8d5216bc49ebfab6501dc91a3"
+    }
+  ],
+  "testCountsOverlap": true,
+  "nodeVersion": "v22.22.3",
+  "implemented": [
+    "Employee number/password authentication without mail or external IdP",
+    "Verified email self-registration; credentials can then be added to the same identity",
+    "Local operator bootstrap/recovery using private file and exclusive daemon lock",
+    "Account-admin creation without email; seven-day temporary passwords require change before business access",
+    "Assignment requires account-admin and target-team-admin authority and binds issuer plus stable user ID",
+    "Password reset requires admin password, revokes old employee sessions and requires first-login change",
+    "Optional first email binding uses current password and real OTP, retaining identity and teams",
+    "Legacy email-only capability fallback and existing OIDC retained",
+    "Host-only session acceptance and late-response cleanup; actual desktop configuration does not persist credentials"
+  ],
+  "reviewEvidence": {
+    "component": "docs/team-employees-ui-review.json",
+    "baseline": "/Volumes/\u9177\u72fc/Benchmark/OpenBot/runs/employee-login-20261023/ui-baseline-review.json",
+    "protocol": "test/human-team-employees-identity.test.mjs",
+    "authorization": "test/human-team-employees-business.test.mjs",
+    "sessionRaces": "test/human-team-employees-client.test.mjs",
+    "operatorCLI": "test/human-team-employees-cli.test.mjs"
+  },
+  "retainedIntermediateFailures": [
+    {
+      "path": "/Volumes/\u9177\u72fc/Benchmark/OpenBot/runs/employee-login-20261023/ui/human-team-sso-ui-failure.json",
+      "reason": "Fixture adaptation initially invalidated the old focus assumption; final fixture checks actual initial focus before switching modes, then Tab containment separately"
+    },
+    {
+      "path": "/Volumes/\u9177\u72fc/Benchmark/OpenBot/runs/employee-login-20261023/artifact-verification-first-failure.json",
+      "reason": "First tar carried undeclared Mac metadata; retained outside releases; scoped copyfile suppression and full closure regression passed"
+    }
+  ],
+  "knownBoundaries": [
+    "Isolated loopback acceptance; real company DNS/CA/firewall and separate devices not deployed",
+    "Source kit excludes Node, Caddy and node_modules: prepare target dependencies before importing into offline LAN",
+    "Desktop component and live HTTP host/service tests are separate; no full Electron/package end-to-end run",
+    "No Mac App/DMG built, canonical mainline merge, formal install or real-profile changes",
+    "Independent browser data console retains email login; employee/password UI is in the desktop",
+    "List displays at most 500 ordinary admin-created accounts; no search or pagination UI",
+    "Mail binding and self-registration require reachable real mail delivery; MAIL_PROVIDER=none explicitly disables them",
+    "No Feishu/WeChat provider or organization-directory import added"
+  ],
+  "coordination": {
+    "otherOwner": "MULTI-CODEX-HOME-20261023",
+    "reservationNonce": "aa272aa6-4e8e-4414-9307-741cbc051db1",
+    "reservationReceipt": "/Volumes/\u9177\u72fc/Benchmark/OpenBot/runs/multi-codex-home-20261023/gui-window-acquired.json",
+    "instruction": "Recheck latest canonical source/App and exclusive GUI/install window before narrow integration; preserve parallel WIP; do not transplant this descriptor over a newer baseline"
+  }
+}

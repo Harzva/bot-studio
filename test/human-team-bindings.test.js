@@ -4,6 +4,19 @@ const {createHumanTeamServer}=require('../src/human-team-server');
 const {createHumanTeamDesktop}=require('../src/human-team-desktop');
 const {atomicWrite}=require('../src/unified-thread-store');
 const principal={issuer:'https://fixture.example.test',id:'human',email:'human@example.test',emailVerified:true,sessionId:'session'};
+test('desktop close drains the current identity request and sends no subsequent poll requests',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'identity-poll-drain-'));fs.chmodSync(dir,0o700);
+ let resolvePrincipal,markEntered;
+ const pending=new Promise(r=>{resolvePrincipal=r;}),entered=new Promise(r=>{markEntered=r;}),events=[];
+ const client={signIn:async()=>({ok:true}),principal:async()=>{markEntered();const value=await pending;events.push('identity-finished');return value;},request:async()=>{throw Error('closed poll must not continue');},close(){events.push('client-closed');}};
+ const app=await createHumanTeamDesktop({dir,client,getBots:()=>[],model:{available:()=>false},pollMs:100000});
+ t.after(async()=>{resolvePrincipal(principal);await app.close();fs.rmSync(dir,{recursive:true,force:true});});
+ await app.handle('signIn',{});await entered;
+ let finished=false;const closing=app.close().then(()=>{finished=true;});
+ await new Promise(setImmediate);assert.equal(finished,false);assert.deepEqual(events,[]);
+ resolvePrincipal(principal);await closing;
+ assert.deepEqual(events,['identity-finished','client-closed']);
+});
 test('actual HTTP device registration and claiming cannot cross teams for the same human',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'identity-device-'));
  const server=await createHumanTeamServer({dir,verify:async headers=>headers.get('authorization')==='Bearer fixture'?principal:null});

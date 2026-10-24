@@ -67,6 +67,19 @@ test('relay does not accept actor fields, async authorizers or unverified caller
  assert.throws(()=>f.call('bob','registerBotDevice',{deviceId:'d',teamId:'team_b'}),{code:'HT_INVALID_INPUT'});
  const asyncRelay=createTeamBotReadRelay({authorize:async()=>({})});assert.throws(()=>asyncRelay.dispatch(f.p('bob'),{teamId:'team_a',action:'registerBotDevice',input:{deviceId:'d'}}),{code:'HT_FORBIDDEN'});asyncRelay.close();f.relay.close();assert.ok(ACTIONS.includes('getBotRead'));
 });
+test('verified employee sessions without email can serve reads but initial-password sessions cannot',()=>{
+ const f=fixture();
+ const employee={...f.p('bob'),accountType:'employee',employeeNumber:'bob001',email:null,emailVerified:false,mustChangePassword:false};
+ f.call(employee,'registerBotDevice',{deviceId:'employee_device'});
+ const request=f.call('admin','requestBotRead',{targetMemberId:'team_a_bob'}).read;
+ const claim=f.call(employee,'claimBotRead',{deviceId:'employee_device'}).read;
+ assert.equal(claim.readId,request.readId);
+ f.call(employee,'completeBotRead',{deviceId:'employee_device',readId:request.readId,nonce:claim.nonce,bots:[f.bot()]});
+ assert.equal(f.call('admin','getBotRead',{readId:request.readId}).read.status,'done');
+ assert.throws(()=>f.call({...employee,mustChangePassword:true},'registerBotDevice',{deviceId:'initial_password'}),{code:'HT_AUTH_REQUIRED'});
+ assert.throws(()=>f.call({...employee,employeeNumber:undefined},'registerBotDevice',{deviceId:'missing_identity'}),{code:'HT_AUTH_REQUIRED'});
+ f.relay.close();
+});
 test('target device can report a bounded unavailable profile without storing partial content',()=>{
  const f=fixture();f.call('bob','registerBotDevice',{deviceId:'device_bob'});
  const req=f.call('admin','requestBotRead',{targetMemberId:'team_a_bob'}).read,claim=f.call('bob','claimBotRead',{deviceId:'device_bob'}).read;

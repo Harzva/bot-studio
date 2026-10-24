@@ -1,0 +1,152 @@
+{
+  "schema": 1,
+  "recordedAt": "2026-10-23T13:23:38.952Z",
+  "status": "candidate-implementation-verified",
+  "scope": "OIDC SSO plus preserved email login and LAN Keycloak deployment kit",
+  "source": {
+    "baseCommit": "e26d15e7311cc579c11aa7f5b533b5752f29d4ea",
+    "branch": "codex/team-sso-20261023",
+    "frozenCommit": "98ee4996cf72687e984d12d2ac13bb69bcc46f52",
+    "desktopSourceSha256": "3c3e293b630d46aaa7d44709743c1051241d1a3dbe71c336558996c6f9d63a60",
+    "desktopSourceFiles": 901
+  },
+  "tests": {
+    "ssoIdentity": {
+      "passed": 46,
+      "log": "sso-identity-boundary-tests.log"
+    },
+    "ssoClientAndLegacyClientHost": {
+      "passed": 39,
+      "newSSO": 30,
+      "legacy": 9,
+      "log": "sso-client-queue-regression-tests.log"
+    },
+    "remainingHumanTeamRegression": {
+      "passed": 39,
+      "log": "team-legacy-regression.log"
+    },
+    "collectionAndExtractedKit": {
+      "passed": 5,
+      "log": "company-final-regression.log"
+    },
+    "productionComponentUI": {
+      "passed": 31,
+      "result": "ui/human-team-sso-ui-results.json"
+    },
+    "selectedBaselineGuards": {
+      "passed": 9,
+      "log": "ui-baseline-tests.log"
+    },
+    "deploymentConfiguration": {
+      "checks": 12,
+      "result": "deployment-config-check.json"
+    }
+  },
+  "initialParallelRegression": {
+    "status": "failed-and-stopped",
+    "log": "company-regression.log",
+    "failures": [
+      "team source share assertion (0 rather than 1) after 205 seconds",
+      "HT_IDENTITY_UNAVAILABLE after 106 seconds"
+    ],
+    "context": "Other builds and test files were concurrently writing the external mechanical disk; processes were observed waiting in uninterruptible I/O. Root cause not independently proven.",
+    "resolution": "Final five collection/kit tests passed on frozen code with --test-concurrency=1 in 33.3 seconds. Vendor-wide aggregate was not claimed as passed."
+  },
+  "ui": {
+    "baseline": {
+      "ok": true,
+      "schema": 2,
+      "id": "openbot-native-ui-20261023-team-sso-component-reviewed",
+      "uiSourceCommit": "c8a1ae5b248bcb78a745007975c75b8cbe18298e",
+      "kernelSourceCommit": "e26d15e7311cc579c11aa7f5b533b5752f29d4ea",
+      "installedSourceSha256": "75054d2067615105d4d5b220bc19da42489fe70959b6ee6941ec91d46c55b63c",
+      "protectedFiles": 348,
+      "inlineStyleBlocks": 1,
+      "externalResourceTags": 114,
+      "protectedSha256": "dde82458ef008538e2cdea16570efde935608201e90a0d388100bbe2bd05b075"
+    },
+    "changed": [
+      {
+        "file": "renderer/openbot-human-team.css",
+        "before": "fe36722bdd74c94c47fab76aad4fea45246523434977c295aef5d84f9d65a9c8",
+        "after": "372f44e7d1be86c2290634faf19a03831a70796cc792c6fbe43319724c295ed8"
+      },
+      {
+        "file": "renderer/openbot-human-team.js",
+        "before": "d7122f607971587ff0245a0b41b6078258cb720067ecb1ce2cfc10cd115d4026",
+        "after": "8be831ec6c4684347f0ed787d63adc53a7d7ce0c467c23e080c1d4a6b887f81f"
+      }
+    ],
+    "preservedProtectedFiles": 346,
+    "inlineStylesUnchanged": true,
+    "externalResourcesUnchanged": true,
+    "reviewer": "native cxluna",
+    "scope": "isolated production renderer component and server-rendered confirmation page; not packaged App acceptance",
+    "simplificationChecklist": {
+      "record": "docs/team-sso-ui-review.json",
+      "status": "partial",
+      "U07": {
+        "status": "pending",
+        "comparison": {
+          "baselineScreenshot": "/Volumes/酷狼/Benchmark/OpenBot/runs/team-sso-20261023/ui/baseline-email-login-zh-light.png",
+          "candidateScreenshot": "/Volumes/酷狼/Benchmark/OpenBot/runs/team-sso-20261023/ui/sso-providers-zh-light-1440.png",
+          "observation": "Both 1440x900 captures show the same centered 980x720 dialog bounds. The email-only baseline has more unused space below its form; the candidate's provider rows move the email form down and consume some of that area. The candidate does not add dialog height or new lower whitespace.",
+          "origin": "inherited",
+          "blocksCurrentSSOOperation": false,
+          "blockingEvidence": "All provider choices, the email field, and the send-code action are visible in the candidate capture; the pending-state capture also shows the confirmation code and cancel action without clipping."
+        },
+        "followUp": "Keep the U07 disposition pending for a bounded review of the shared human-team dialog sizing across email-only, provider, pending, error, and other pane states; decide whether the inherited minimum height should change only after checking those states in the complete application.",
+        "baselineRegistrationBoundary": "candidate_component_only; this comparison does not establish full-app acceptance"
+      },
+      "fullAppChecklistPassed": false
+    }
+  },
+  "artifact": {
+    "path": "/Volumes/酷狼/构建产物/OpenBot/releases/team-sso-20261023/OpenBot-company-kit-sso-98ee499.tar.gz",
+    "sha256": "9dc50fe4e0db8968b264463f9f97fd4e195e8c728c1c6b661d1ac868317eec4f",
+    "bytes": 98971,
+    "files": 47,
+    "allManifestFilesMatchFrozenSource": true
+  },
+  "boundaries": [
+    "SSO identity proof does not grant team membership",
+    "Verified equal-email account linking retains existing team identity; unverified local email is refused",
+    "Issuer and subject namespace prevents identity reuse after IdP replacement",
+    "System browser receives no OpenBot bearer/session cookie; renderer receives no verifier/flow URL/token",
+    "Code, state, nonce, PKCE, signature, issuer, audience, CSRF, origin, expiry, replay, cancellation and stale-result paths tested",
+    "Provider access/refresh/ID tokens are not persisted; desktop bearer is memory-only"
+  ],
+  "notVerified": [
+    "Actual Keycloak/PostgreSQL container startup (Docker unavailable)",
+    "Company DNS, private CA, SMTP and physical multi-Mac SSO deployment",
+    "Full source Electron, packaged desktop App and formal installation for this candidate"
+  ],
+  "notIncluded": [
+    "Direct SAML client",
+    "SCIM/group provisioning",
+    "IdP back-channel logout"
+  ],
+  "canonicalState": {
+    "modified": false,
+    "installedApp": "/Users/mac/Applications/OpenBot.app",
+    "observedVersion": "0.14.1",
+    "observedSourceSha256": "75054d2067615105d4d5b220bc19da42489fe70959b6ee6941ec91d46c55b63c",
+    "installationWindowOwner": "SUPERTERMINAL-HISTORY-FORMAL",
+    "nonce": "8930cff0-d6b9-475e-bcea-b9a0b741f9c8",
+    "mainlineObservedAtFinalCheck": "7b8ef976cf8b692f165ff1e538994d8a1264342d",
+    "mainlineObservationNote": "Mainline advanced during work; candidate is not merged and must preserve the new SuperTerminal history baseline during integration.",
+    "observedAt": "2026-10-23T13:26:22.496Z"
+  },
+  "evidenceDirectory": "/Volumes/酷狼/Benchmark/OpenBot/runs/team-sso-20261023",
+  "integration": {
+    "candidateOnly": true,
+    "featureCommit": "c8a1ae5b248bcb78a745007975c75b8cbe18298e",
+    "componentBaselineCommit": "98ee4996cf72687e984d12d2ac13bb69bcc46f52",
+    "instructions": [
+      "Integrate the feature as a narrow change onto the latest native mainline; do not replace renderer trees.",
+      "Preserve the newer SuperTerminal history UI entries and guard provenance; merge only the two reviewed SSO renderer digests into a newly reviewed combined baseline.",
+      "Do not treat the component-only baseline as full native or packaged App acceptance. Use an isolated profile after the current owner releases the GUI/install window.",
+      "Pair the new desktop build with the SSO-capable identity service; existing installed desktop has only email login."
+    ]
+  }
+}
