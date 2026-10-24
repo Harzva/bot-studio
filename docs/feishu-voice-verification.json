@@ -1,0 +1,189 @@
+{
+  "status": "live-web-pilot-awaiting-user-microphone-and-webhook",
+  "baseCommit": "76e2a05bddadc4871835d5aa6bff9d75a9b14776",
+  "publicUrl": "https://wave.sh.cn/voice/",
+  "sourceManifest": {
+    "integrations/voice-call/host.cjs": "838dac359ceec0d344186e80f4edfb221369e7baa2dae74e3cd97d788db0a393",
+    "integrations/voice-call/openbot-voice.locations.conf": "44c57540c34512f66d8035fce2f6c956fc733b19ef2a41b5444b773a7158f907",
+    "integrations/voice-call/server.cjs": "22c6e8549308d8ca944f5a397fc951cdb495268ffa2a765e918fdb4f2e7d681d",
+    "integrations/voice-call/start.cjs": "d49f16f95f026057251dbae442f416390c4b529f6425e48b2705efda1b0822b9",
+    "integrations/voice-call/web/admin.html": "9d8302529388168cf03454c95d8479499dab4476466581d59b675e53f5250f69",
+    "integrations/voice-call/web/admin.js": "76f3674d75089d1fa2c91f226f7dcfa12693673e7d6d9e03f4f61cfd67a7344f",
+    "integrations/voice-call/web/app.js": "fa3e012734837759df00f6ed94905f1921621cc7a1360be6dd1a598203200301",
+    "integrations/voice-call/web/call.html": "d45e1f55bc9f1353845e12be9771f5bc1bddf914901f04f9348148e045ff34ee",
+    "integrations/voice-call/web/style.css": "9f6ae90c3488df1bbfa676c335498595aa5f0bd0141e8aa46b76bf05a45fd03c"
+  },
+  "verification": {
+    "apiTests": {
+      "pass": 11,
+      "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-feishu-voice/api-tests-final5.log"
+    },
+    "browserWorkflow": {
+      "pass": 9,
+      "speech": "test substitutes",
+      "bot": "test substitute",
+      "evidence": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-feishu-voice/ui-final3/result.json"
+    },
+    "regression": {
+      "pass": 32,
+      "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-feishu-voice/regression.log"
+    },
+    "realModel": {
+      "ok": true,
+      "botId": "wave_brain",
+      "botName": "HarvisBrain",
+      "provider": "configured DeepSeek",
+      "scope": "real model text only; microphone, speech synthesis and Feishu not exercised",
+      "turns": [
+        {
+          "index": 0,
+          "status": "done",
+          "elapsedMs": 1611,
+          "text": "你好，校验数字 7392 已记下。"
+        },
+        {
+          "index": 1,
+          "status": "done",
+          "elapsedMs": 1242,
+          "text": "7392"
+        }
+      ],
+      "sourceUnchanged": true,
+      "before": {
+        "bots.json": "6bace4ed018e050989d4e987bb24d7810939b0a21be6e3e5e9fa3cc3cbe429f6",
+        "config.json": "f5d6045233deddceb73871ce9d770e8a7c05c9da383a80582befa7f60843ce9b"
+      },
+      "after": {
+        "bots.json": "6bace4ed018e050989d4e987bb24d7810939b0a21be6e3e5e9fa3cc3cbe429f6",
+        "config.json": "f5d6045233deddceb73871ce9d770e8a7c05c9da383a80582befa7f60843ce9b"
+      },
+      "elapsedMs": 3035
+    },
+    "publicRoundtrip": {
+      "checks": [
+        {
+          "path": "/voice/",
+          "status": 200,
+          "sha256": "d45e1f55bc9f1353845e12be9771f5bc1bddf914901f04f9348148e045ff34ee"
+        },
+        {
+          "path": "/voice/app.js",
+          "status": 200,
+          "sha256": "fa3e012734837759df00f6ed94905f1921621cc7a1360be6dd1a598203200301"
+        },
+        {
+          "path": "/voice/style.css",
+          "status": 200,
+          "sha256": "9f6ae90c3488df1bbfa676c335498595aa5f0bd0141e8aa46b76bf05a45fd03c"
+        },
+        {
+          "path": "/voice/api/info",
+          "unauthorizedStatus": 401
+        },
+        {
+          "publicAdminProxied": false
+        }
+      ],
+      "realModel": true,
+      "realMicrophone": false,
+      "realFeishu": false,
+      "botName": "HarvisBrain",
+      "reply": "你好，公网网页通话链路连通性验证已收到。",
+      "elapsedMs": 1350,
+      "ok": true
+    },
+    "uiReview": {
+      "executor": "native cxluna",
+      "model": "gpt-6-luna",
+      "reasoning": "max",
+      "screenshots": 8,
+      "blockers": 0,
+      "scope": "ui-final3 source screenshots; mock speech and Bot"
+    },
+    "uiBaseline": "149 files + 1 inline block unchanged"
+  },
+  "notVerified": [
+    "real microphone recognition and TTS",
+    "physical mobile browser",
+    "real Feishu webhook delivery",
+    "full duplex voice barge-in",
+    "auto restart after Mac sleep or reboot"
+  ],
+  "deployment": {
+    "run": "20261023-feishu-voice",
+    "site": "/etc/nginx/sites-enabled/wave.sh.cn",
+    "snippet": "/etc/nginx/snippets/openbot-voice.locations.conf",
+    "beforeSha256": "2fcd3afc91f5c33928356d6660d16cf29ea628a34aa39bdad62350632b15f51d",
+    "afterSha256": "ec80eff877ef071931dac7995287dd48e86bc00deeece874ba5ecb60a7f4fb86",
+    "snippetSha256": "44c57540c34512f66d8035fce2f6c956fc733b19ef2a41b5444b773a7158f907",
+    "before": {
+      "/": {
+        "exit": 0,
+        "sha256": "34b99f1ca61416dd79c60e66da8ce7a97903657892d34a56a074af9cc0d9120f",
+        "bytes": 2144
+      },
+      "/openbot/": {
+        "exit": 0,
+        "sha256": "51be163201ee2d74e860bfb4fbf1aa4e2ddd2e160aa47bac57f522f63f33f064",
+        "bytes": 189146
+      },
+      "/portrait/": {
+        "exit": 0,
+        "sha256": "c8220f9965bdcccce0666d372c75f7d87fd475ce138aac58e4b391c29aabf2c1",
+        "bytes": 6572
+      },
+      "/ningxia/": {
+        "exit": 0,
+        "sha256": "0f9ac02aa783c1d2f9d3bca3e5cb00f34fc8b6965ee11cb0724a317f9f98933d",
+        "bytes": 4360
+      },
+      "nginxPid": "712506",
+      "containers": [
+        "c311677d15e4852e463fb5cf1bea2e07a52e5331353909bf05e7e62dd653ed61 openbot-node",
+        "d3fc3725760308e99135cbf4d840a3e57b56ccea1f30981dd11c290cf0289963 openbot-weixin-verify",
+        "030e0e8f868fb09e2059e37c90449f93aa9df86ce5a0e155656e3383d47a4fee julang-fast-lane",
+        "92c5a2d72c18d8e3f8d1cb8202181b5cbc7e055662c465cd2b09e8abfadf7ec5 wave-erp-erp-1",
+        "fe8bb09be1f21174b1edb8d9e426a22f80122af1f7c481996bf788f7408d548d ecommerce-infoflow-agent-paid-worker-1",
+        "448bfe505761d4e54275be297b8d3b481a94ad9addde7afd714ae34d2206177d ecommerce-infoflow-agent-agent-1",
+        "9f39ffbfdcc6efaca62fb7a769c5ea063baa476fcfedb29d9ebbe4a0a0f8e2a5 zhiming-agent-site"
+      ]
+    },
+    "after": {
+      "/": {
+        "exit": 0,
+        "sha256": "34b99f1ca61416dd79c60e66da8ce7a97903657892d34a56a074af9cc0d9120f",
+        "bytes": 2144
+      },
+      "/openbot/": {
+        "exit": 0,
+        "sha256": "51be163201ee2d74e860bfb4fbf1aa4e2ddd2e160aa47bac57f522f63f33f064",
+        "bytes": 189146
+      },
+      "/portrait/": {
+        "exit": 0,
+        "sha256": "c8220f9965bdcccce0666d372c75f7d87fd475ce138aac58e4b391c29aabf2c1",
+        "bytes": 6572
+      },
+      "/ningxia/": {
+        "exit": 0,
+        "sha256": "0f9ac02aa783c1d2f9d3bca3e5cb00f34fc8b6965ee11cb0724a317f9f98933d",
+        "bytes": 4360
+      },
+      "nginxPid": "712506",
+      "containers": [
+        "c311677d15e4852e463fb5cf1bea2e07a52e5331353909bf05e7e62dd653ed61 openbot-node",
+        "d3fc3725760308e99135cbf4d840a3e57b56ccea1f30981dd11c290cf0289963 openbot-weixin-verify",
+        "030e0e8f868fb09e2059e37c90449f93aa9df86ce5a0e155656e3383d47a4fee julang-fast-lane",
+        "92c5a2d72c18d8e3f8d1cb8202181b5cbc7e055662c465cd2b09e8abfadf7ec5 wave-erp-erp-1",
+        "fe8bb09be1f21174b1edb8d9e426a22f80122af1f7c481996bf788f7408d548d ecommerce-infoflow-agent-paid-worker-1",
+        "448bfe505761d4e54275be297b8d3b481a94ad9addde7afd714ae34d2206177d ecommerce-infoflow-agent-agent-1",
+        "9f39ffbfdcc6efaca62fb7a769c5ea063baa476fcfedb29d9ebbe4a0a0f8e2a5 zhiming-agent-site"
+      ]
+    },
+    "unchangedOtherPathsAndIdentities": true,
+    "publicVoice": "https://wave.sh.cn/voice/",
+    "privateUpstream": "127.0.0.1:14838"
+  },
+  "desktopAppInstalled": false,
+  "oldPhoneBuzzCandidate": "836a5a3 remains a separate reminder-only candidate"
+}
