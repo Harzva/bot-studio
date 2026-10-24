@@ -26,6 +26,24 @@ func targetLost() -> NSError { NSError(domain: "OpenBotRecording", code: 2, user
 func isTargetLost(_ error: Error) -> Bool { let e = error as NSError; return e.domain == "OpenBotRecording" && e.code == 2 }
 func failure(_ message: String) -> NSError { NSError(domain: "OpenBotRecording", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
 
+// Bounded, content-free diagnostics. Each phase is emitted once across all queues;
+// elapsed time is relative and sample counts describe only the first valid buffer.
+final class RecordingDiagnostics: @unchecked Sendable {
+    private let lock = NSLock()
+    private let origin = DispatchTime.now().uptimeNanoseconds
+    private var emitted = Set<String>()
+    func mark(_ phase: String, sampleCount: Int? = nil) {
+        lock.lock(); defer { lock.unlock() }
+        guard emitted.count < 16, emitted.insert(phase).inserted else { return }
+        var value: [String: Any] = ["schemaVersion": 1, "phase": phase,
+            "elapsedMs": Int((DispatchTime.now().uptimeNanoseconds - origin) / 1_000_000)]
+        if let sampleCount { value["sampleCount"] = sampleCount }
+        guard let data = try? JSONSerialization.data(withJSONObject: value) else { return }
+        FileHandle.standardError.write(Data("OPENBOT_RECORDING_DIAGNOSTIC ".utf8) + data + Data([10]))
+    }
+}
+let recordingDiagnostics = RecordingDiagnostics()
+
 func processBirth(_ pid: Int32) -> Double? {
     var info = proc_bsdinfo()
     let count = Int32(MemoryLayout<proc_bsdinfo>.size)
@@ -51,6 +69,7 @@ final class AudioEvidence: @unchecked Sendable {
               let description = CMAudioFormatDescriptionGetStreamBasicDescription(format),
               description.pointee.mSampleRate.isFinite, description.pointee.mSampleRate > 0 else { return }
         let duration = Double(CMSampleBufferGetNumSamples(sample)) / description.pointee.mSampleRate
+        recordingDiagnostics.mark(isMicrophone ? "first-microphone" : "first-system-audio", sampleCount: CMSampleBufferGetNumSamples(sample))
         lock.lock(); defer { lock.unlock() }
         if isMicrophone { microphone += CMSampleBufferGetNumSamples(sample); if duration.isFinite && duration > 0 { microphoneSeconds += duration } }
         else { system += CMSampleBufferGetNumSamples(sample); if duration.isFinite && duration > 0 { systemSeconds += duration } }
@@ -70,6 +89,9 @@ final class VideoClock: @unchecked Sendable {
               let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
               let status = attachments.first?[.status] as? Int, status == SCFrameStatus.complete.rawValue else { return }
         lock.lock(); defer { lock.unlock() }; if first == nil { first = time }
+        if CMSampleBufferIsValid(sample), CMSampleBufferDataIsReady(sample), CMSampleBufferGetNumSamples(sample) > 0 {
+            recordingDiagnostics.mark("first-video", sampleCount: CMSampleBufferGetNumSamples(sample))
+        }
     }
     func value() -> CMTime? { lock.lock(); defer { lock.unlock() }; return first }
 }
@@ -200,7 +222,9 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
             try validate()
             guard request.maxDurationSeconds > 0, request.maxDurationSeconds <= 180,
                   directory.path.hasPrefix("/"), !FileManager.default.fileExists(atPath: video.path) else { throw failure("录屏输出或时限无效") }
+            recordingDiagnostics.mark("content-requested")
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+            recordingDiagnostics.mark("content-ready")
             try validate()
             let filter: SCContentFilter
             let frame: CGRect
@@ -246,11 +270,27 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
             }
             if request.capturesMicrophone { try stream.addStreamOutput(self, type: .microphone, sampleHandlerQueue: audioQueue) }
             try stream.addRecordingOutput(output)
+            recordingDiagnostics.mark("streams-configured")
             installControl()
-            try await systemStream?.startCapture()
-            try await stream.startCapture()
+            if let systemStream {
+                try await startCapture(systemStream, kind: "system")
+                recordingDiagnostics.mark("system-start-returned")
+            }
+            try await startCapture(stream, kind: "video")
+            recordingDiagnostics.mark("video-start-returned")
             if stopping { try? await stream.stopCapture() }
         } catch { await fail(error) }
+    }
+    func startCapture(_ stream: SCStream, kind: String) async throws {
+        recordingDiagnostics.mark("\(kind)-start-requested")
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            stream.startCapture { error in
+                // Log on the native completion queue before resuming MainActor.
+                recordingDiagnostics.mark("\(kind)-start-\(error == nil ? "completed" : "failed")")
+                if let error { continuation.resume(throwing: error) }
+                else { continuation.resume() }
+            }
+        }
     }
     func installControl() {
         // EOF closes collection if the parent dies; commands and input are bounded.
@@ -370,6 +410,7 @@ final class SystemAudioFile: NSObject, SCStreamOutput, @unchecked Sendable {
         else if outputType == .microphone { audioEvidence.add(sampleBuffer, microphone: true) }
     }
     nonisolated func recordingOutputDidStartRecording(_ recordingOutput: SCRecordingOutput) {
+        recordingDiagnostics.mark("recording-started")
         Task { @MainActor in
             do { try self.validate() } catch { await self.fail(error); return }
             self.started = true; self.startTime = Date(); var ack: [String: Any] = ["type": "started"]; if let target = self.frozenTarget { ack["target"] = target }; emit(ack)

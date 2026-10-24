@@ -148,9 +148,15 @@
 .obgt-token-avatar {
   position: relative;
   display: inline-flex;
+  width: 24px;
+  height: 24px;
   z-index: 1;
+  overflow: hidden;
   transform: scale(0.82);
 }
+.obgt-token-avatar .ob-avatar { width: 100%; height: 100%; }
+.obgt-token-avatar .ob-avatar svg,
+.obgt-token-avatar .ob-avatar img { display: block; width: 100%; height: 100%; }
 .obgt-token-ring {
   position: absolute;
   width: 22px;

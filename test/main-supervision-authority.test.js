@@ -47,7 +47,8 @@ test('supervision tool whitelist is additional to personal scope without broaden
  const block=slice('    allowedTools: selfOnly ?', '\n    deps: { ...(!selfOnly');
  const expression=block.slice(block.indexOf(':')+1).trim().replace(/,$/,'');
  const toolLib={TOOLS:[{name:'bots_list'},{name:'tasks_dispatch'},...SUPERVISION_TOOLS.map(name=>({name}))]};
- const evaluate=run=>vm.runInNewContext('('+expression+')',{run,selfOnly:false,currentState:{primaryBotId:'brain'},delegation:{BROWSER_TOOLS:['browser_snapshot']},SETTINGS_TOOL_NAMES:['settings_describe'],toolLib,SUPERVISION_TOOLS});
+ const phoneTools=vm.runInNewContext(source.match(/const FEISHU_PHONE_TOOLS = (\[[^;]+\]);/)[1]);
+ const evaluate=run=>vm.runInNewContext('('+expression+')',{run,selfOnly:false,currentState:{primaryBotId:'brain'},delegation:{BROWSER_TOOLS:['browser_snapshot']},SETTINGS_TOOL_NAMES:['settings_describe'],FEISHU_PHONE_TOOLS:phoneTools,toolLib,SUPERVISION_TOOLS});
  const ordinary=evaluate({botId:'owner'});assert(!ordinary.includes('bots_list'));assert(!ordinary.includes('supervision_start'));
  const granted=evaluate({botId:'owner',supervisionScope:{}});assert(granted.includes('supervision_start'));assert(!granted.includes('tasks_dispatch'));
  assert(!evaluate({botId:'brain'}).includes('supervision_start'));

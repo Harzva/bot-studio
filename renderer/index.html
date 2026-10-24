@@ -5204,6 +5204,7 @@ function rerenderScreenCard(b){
     view.__openbotBrowserController = window.OpenBotBrowser.mount(view.querySelector('[data-openbot-browser]'), {
       bot:b,
       bridge:bridge,
+      recording:appRecordingUi,
       state:screenFor(b.id),
       onFallback:function(){ screenShowWindow(b, true); }
     });
@@ -5859,6 +5860,7 @@ function renderSpace(){
     el.__openbotBrowserController = window.OpenBotBrowser.mount(el.querySelector('[data-openbot-browser]'), {
       bot:b,
       bridge:bridge,
+      recording:appRecordingUi,
       state:screenFor(b.id),
       onFallback:function(){ screenShowWindow(b, true); }
     });

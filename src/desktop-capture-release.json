@@ -8,13 +8,13 @@
   "minimumMacOS": 15,
   "asset": {
     "url": "https://github.com/Harzva/dsh-desktop-capture/releases/download/v0.2.2/openbot-dsh-desktop-capture-0.2.2.tgz",
-    "sha256": "aa4228782b0a902f1fae5608337a3931ce05b32dcd4e9696461cf19c7c38f6da",
-    "bytes": 240350
+    "sha256": "93cd86700545b0fd90b4f63631e79c2740db8c5ef062d4c135895ebe4a9d634a",
+    "bytes": 245452
   },
-  "bundleSha256": "c652ea1c4f1590cc854b956b24ab4e5a2731443fdf93498e484ffd518b9274b2",
+  "bundleSha256": "dde6b413c281d6d4e935d5c0bb305fad1f824aa7e6e5a8feffc6ba402dc4e681",
   "helper": {
     "relativePath": "native/recording-helper",
-    "sha256": "ceda4708eec8441f9a482467d6c1720990f5f2c276f876944c4235a4ff2875f5"
+    "sha256": "58061db6eec3f9936bea03bb52f80c77f8cac56aed1d6aca7e8ef4c702026c23"
   },
   "demoHelper": {
     "relativePath": "native/demo-ax-helper",

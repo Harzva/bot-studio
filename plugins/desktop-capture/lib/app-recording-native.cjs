@@ -17,6 +17,23 @@ const validTarget = target => target && Object.keys(target).sort().join() === ta
   typeof target.bundle === 'string' && target.bundle.length <= 256 && Number.isFinite(target.launchDate) && target.launchDate > 0;
 const sameTarget = (a, b) => validTarget(a) && validTarget(b) && targetKeys.every(key => a[key] === b[key]);
 const targetCheckFailure = error => ['APP_RECORDING_TARGET_CLOSED', 'APP_OBSERVATION_UNAVAILABLE', 'TARGET_CLOSED'].includes(error?.code);
+const DIAGNOSTIC_PREFIX = 'OPENBOT_RECORDING_DIAGNOSTIC ';
+const DIAGNOSTIC_PHASES = new Set(['content-requested', 'content-ready', 'streams-configured',
+  'system-start-requested', 'system-start-completed', 'system-start-failed', 'system-start-returned',
+  'video-start-requested', 'video-start-completed', 'video-start-failed', 'video-start-returned',
+  'recording-started', 'first-system-audio', 'first-microphone', 'first-video']);
+function diagnosticEvent(line) {
+  if (!line.startsWith(DIAGNOSTIC_PREFIX) || line.length > 512) return;
+  try {
+    const value = JSON.parse(line.slice(DIAGNOSTIC_PREFIX.length));
+    if (!value || typeof value !== 'object' || Array.isArray(value) || value.schemaVersion !== 1 ||
+        !DIAGNOSTIC_PHASES.has(value.phase) || !Number.isSafeInteger(value.elapsedMs) || value.elapsedMs < 0 || value.elapsedMs > 3600000 ||
+        Object.keys(value).some(key => !['schemaVersion', 'phase', 'elapsedMs', 'sampleCount'].includes(key))) return;
+    const sample = value.phase.startsWith('first-');
+    if (sample ? !Number.isSafeInteger(value.sampleCount) || value.sampleCount < 1 || value.sampleCount > 1000000 : value.sampleCount !== undefined) return;
+    return { phase: value.phase, elapsedMs: value.elapsedMs, ...(sample ? { sampleCount: value.sampleCount } : {}) };
+  } catch {} // Unrecognized native stderr is never copied into an error or log.
+}
 class MacRecordingBackend {
   constructor({ electron, capture, getWindow, helperPath, platform = process.platform, release = os.release(), spawnProcess = spawn, closeTimeout = 6000 } = {}) {
     Object.assign(this, { electron, capture, getWindow, platform, release, spawnProcess, closeTimeout });
@@ -125,11 +142,22 @@ class MacRecordingBackend {
     };
     let buffer = '', outputBytes = 0, stderrBytes = 0, checking = false, stopSent = false, terminating = false;
     const decoder = new StringDecoder('utf8'), timers = [];
+    const stderrDecoder = new StringDecoder('utf8'), diagnosticEvents = [], diagnosticPhases = new Set();
+    let stderrBuffer = '', timeoutLogged = false;
+    const withTimeoutDiagnostics = cause => {
+      if (cause.code !== 'APP_RECORDING_TIMEOUT') return cause;
+      cause.recordingDiagnostics = { schemaVersion: 1, events: diagnosticEvents.map(event => ({ ...event })) };
+      if (!timeoutLogged) {
+        timeoutLogged = true;
+        process.stderr.write(`OPENBOT_RECORDING_TIMEOUT ${JSON.stringify(cause.recordingDiagnostics)}\n`);
+      }
+      return cause;
+    };
     const ready = new Promise((yes, no) => { resolveStart = yes; rejectStart = no; });
     const finished = new Promise((yes, no) => { resolveEnd = yes; rejectEnd = no; });
     finished.catch(() => {});
     const terminate = cause => {
-      failure ||= cause;
+      failure ||= withTimeoutDiagnostics(cause);
       if (terminating || settled) return;
       terminating = true;
       if (!stopSent) { stopSent = true; try { child.stdin.write('cancel\n'); } catch {} }
@@ -153,7 +181,11 @@ class MacRecordingBackend {
       settled = true;
       if (!closed) { this.blocked = true; this.active = true; }
       timers.forEach(clearTimeout); clearInterval(interval); signal?.removeEventListener('abort', abort);
-      if (cause) { rejectStart(cause); rejectEnd(cause); } else resolveEnd(result);
+      if (cause) {
+        // A close failure can supersede timeout, but must retain its safe evidence.
+        if (failure?.recordingDiagnostics) cause.recordingDiagnostics = failure.recordingDiagnostics;
+        rejectStart(cause); rejectEnd(cause);
+      } else resolveEnd(result);
     };
     const session = {
       finished, targetName,
@@ -175,7 +207,19 @@ class MacRecordingBackend {
     timers.push(setTimeout(() => terminate(err('APP_RECORDING_TIMEOUT', '录屏超时未结束')), maxDurationSeconds * 1000 + 120000));
     child.stdin.on('error', () => {});
     child.on('error', error => terminate(err('APP_RECORDING_HELPER_FAILED', error.message)));
-    child.stderr.on('data', chunk => { stderrBytes += chunk.length; if (stderrBytes > 65536) terminate(err('APP_RECORDING_PROTOCOL', '录屏进程输出过大')); });
+    child.stderr.on('data', chunk => {
+      stderrBytes += chunk.length;
+      if (stderrBytes > 65536) return terminate(err('APP_RECORDING_PROTOCOL', '录屏进程输出过大'));
+      stderrBuffer += stderrDecoder.write(chunk);
+      let end;
+      while ((end = stderrBuffer.indexOf('\n')) >= 0) {
+        const line = stderrBuffer.slice(0, end); stderrBuffer = stderrBuffer.slice(end + 1);
+        const event = diagnosticEvent(line);
+        if (event && !diagnosticPhases.has(event.phase) && diagnosticEvents.length < DIAGNOSTIC_PHASES.size) {
+          diagnosticPhases.add(event.phase); diagnosticEvents.push(event);
+        }
+      }
+    });
     child.stdout.on('data', chunk => {
       outputBytes += chunk.length;
       if (outputBytes > 65536) return terminate(err('APP_RECORDING_PROTOCOL', '录屏进程输出过大'));
