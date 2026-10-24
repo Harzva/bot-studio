@@ -460,14 +460,15 @@
       var element = root.document.querySelector(selector);
       return !!(element && !element.classList.contains('hidden') && !element.hasAttribute('hidden') && element.getAttribute('aria-hidden') !== 'true');
     }
-    function recordingPreviewOpen() {
-      var dialog = root.document.getElementById('app-recording-preview-dialog');
-      return !!(dialog && dialog.open === true);
+    function browserBlockingDialogs() {
+      return ['app-recording-preview-dialog', 'openbot-game-space-dialog'].map(function (id) {
+        return root.document.getElementById(id);
+      }).filter(Boolean);
     }
     function embedBlocked() {
       var space = root.document.getElementById('space-view');
       if (space && (space.classList.contains('hidden') || space.hasAttribute('hidden'))) return true;
-      if (recordingPreviewOpen()) return true;
+      if (browserBlockingDialogs().some(function (dialog) { return dialog.open === true; })) return true;
       return ['#modal-mask', '#set-mask', '#ctx-mask', '#agent-mask', '#task-mask', '#node-mask', '#org-drawer'].some(visibleElement);
     }
     function canEmbed() { return !root.document.hidden && !embedBlocked(); }
@@ -875,21 +876,40 @@
       onScroll = function () { if (isHuman() && embedWanted) scheduleEmbed(); };
       root.addEventListener('scroll', onScroll, true);
       if (typeof root.MutationObserver === 'function') {
-        var recordingPreviewDialog = root.document.getElementById('app-recording-preview-dialog');
+        var observedBrowserDialogs = [];
+        function observeBrowserDialogs() {
+          browserBlockingDialogs().forEach(function (dialog) {
+            if (observedBrowserDialogs.indexOf(dialog) >= 0) return;
+            observedBrowserDialogs.push(dialog);
+            overlayObserver.observe(dialog, { attributes:true, attributeFilter:['open'] });
+          });
+        }
         overlayObserver = new root.MutationObserver(function (records) {
           if (destroyed || !isHuman()) return;
-          var previewChanged = !!(recordingPreviewDialog && records && records.some(function (record) {
-            return record.target === recordingPreviewDialog && record.attributeName === 'open';
+          observeBrowserDialogs();
+          var browserDialogs = browserBlockingDialogs();
+          var dialogChanged = !!(records && records.some(function (record) {
+            if (browserDialogs.indexOf(record.target) >= 0 && record.attributeName === 'open') return true;
+            return record.type === 'childList' && record.target === root.document.body
+              && browserDialogs.some(function (dialog) { return dialog.open === true; });
           }));
-          if (previewChanged && !recordingPreviewDialog.open && !state.recordingActive && !state.remote && hasSession()) embedWanted = true;
-          if (embedWanted || previewChanged) syncEmbed();
+          var dialogClosed = !!(records && records.some(function (record) {
+            return browserDialogs.indexOf(record.target) >= 0 && record.attributeName === 'open' && record.target.open !== true;
+          }));
+          if (dialogClosed && !state.recordingActive && !state.remote && hasSession()) embedWanted = true;
+          if (embedWanted || dialogChanged) syncEmbed();
         });
-        var embedWatch = [root.document.body, root.document.getElementById('space-view'), recordingPreviewDialog, '#modal-mask', '#set-mask', '#ctx-mask', '#agent-mask', '#task-mask', '#node-mask', '#org-drawer']
+        var embedWatch = [root.document.body, root.document.getElementById('space-view')].concat(browserBlockingDialogs(), ['#modal-mask', '#set-mask', '#ctx-mask', '#agent-mask', '#task-mask', '#node-mask', '#org-drawer'])
           .map(function (target) { return typeof target === 'string' ? root.document.querySelector(target) : target; })
           .filter(Boolean);
         embedWatch.forEach(function (target) {
-          overlayObserver.observe(target, { attributes:true, attributeFilter:['class', 'hidden', 'aria-hidden', 'data-view', 'open'] });
+          overlayObserver.observe(target, {
+            attributes:true,
+            attributeFilter:['class', 'hidden', 'aria-hidden', 'data-view', 'open'],
+            childList:target === root.document.body
+          });
         });
+        observeBrowserDialogs();
       }
       onVisibility = function () {
         if (destroyed) return;

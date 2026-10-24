@@ -60,7 +60,8 @@ function browserMountFixture() {
     constructor(callback) { this.callback = callback; this.targets = []; observers.push(this); }
     observe(target, options) { this.targets.push({ target, options }); }
     disconnect() { this.targets = []; }
-    change(target, attributeName) { this.callback([{ target, attributeName }]); }
+    change(target, attributeName) { this.callback([{ target, attributeName, type:'attributes' }]); }
+    notify(records) { this.callback(records); }
   }
   const selectors = [
     '[data-browser-address]', '[data-browser-tabs]', '[data-browser-stage]', '[data-browser-preview]',
@@ -79,11 +80,17 @@ function browserMountFixture() {
   host.querySelector = selector => refs[selector] || null;
   host.querySelectorAll = () => [];
   const previewDialog = element();
+  const gameSpaceDialog = element();
+  let gameSpaceDialogAttached = false;
   const body = element();
   const document = {
     body, hidden: false, activeElement: null, documentElement: { clientWidth:1280, clientHeight:820 },
     querySelector() { return null; },
-    getElementById(id) { return id === 'app-recording-preview-dialog' ? previewDialog : null; },
+    getElementById(id) {
+      if (id === 'app-recording-preview-dialog') return previewDialog;
+      if (id === 'openbot-game-space-dialog' && gameSpaceDialogAttached) return gameSpaceDialog;
+      return null;
+    },
     createElement() { return element(); }, addEventListener() {}, removeEventListener() {}
   };
   const window = {
@@ -100,9 +107,15 @@ function browserMountFixture() {
   };
   const controller = window.OpenBotBrowser.mount(host, { botId:'bot-1', bridge, recording:{ startBrowser:async () => { recordingActive = true; } } });
   return {
-    controller, embedded, observers, previewDialog,
+    controller, embedded, observers, previewDialog, gameSpaceDialog, body,
     recordButton:refs['[data-browser-record]'],
-    setRecordingActive(value) { recordingActive = !!value; }
+    setRecordingActive(value) { recordingActive = !!value; },
+    openGameSpaceDialog() {
+      gameSpaceDialogAttached = true;
+      gameSpaceDialog.open = true;
+      const bodyObserver = observers.find(observer => observer.targets.some(target => target.target === body));
+      bodyObserver.notify([{ type:'childList', target:body, addedNodes:[gameSpaceDialog], removedNodes:[] }]);
+    }
   };
 }
 
@@ -147,6 +160,28 @@ test('opening recording preview hides the native browser view and closing it res
   observer.change(fixture.previewDialog, 'open');
   await settleRenderer();
   assert.deepEqual(fixture.embedded, [true, false, true], 'closing preview restores the same human-owned browser');
+});
+
+test('opening the Game spaces dialog hides the native browser view and closing it restores human control', async t => {
+  const fixture = browserMountFixture();
+  t.after(() => fixture.controller.destroy());
+  const observer = fixture.observers.find(item => item.targets.some(target => target.target === fixture.previewDialog));
+  assert.ok(observer, 'the browser visibility observer watches browser dialogs');
+  assert.equal(observer.targets.find(target => target.target === fixture.body)?.options.childList, true);
+  await settleRenderer();
+  assert.deepEqual(fixture.embedded, [true], 'human-owned browser starts embedded');
+
+  fixture.openGameSpaceDialog();
+  await settleRenderer();
+  assert.ok(observer.targets.some(target => target.target === fixture.gameSpaceDialog && target.options.attributeFilter.includes('open')),
+    'the newly appended Game spaces dialog is watched for close');
+  await settleRenderer();
+  assert.deepEqual(fixture.embedded, [true, false], 'the component requests hiding the embedded browser behind Game spaces');
+
+  fixture.gameSpaceDialog.open = false;
+  observer.change(fixture.gameSpaceDialog, 'open');
+  await settleRenderer();
+  assert.deepEqual(fixture.embedded, [true, false, true], 'closing Game spaces restores the same human-owned browser');
 });
 
 test('browser recording stopped while preview is open is re-embedded after preview closes', async t => {
