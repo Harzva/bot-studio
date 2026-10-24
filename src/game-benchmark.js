@@ -57,14 +57,14 @@ function localRecords(halls){
         model:modelId?{id:modelId,name:modelId,logo:modelLogo(modelId)}:null,
         outcome:draw?'draw':winners.has(botId)?'win':'loss',score:round.result.scores?.[botId]||0};
     });
-    records.push({id:round.id,game:hall.game,rulesVersion:LOCAL_GAMES[hall.game]?.rulesVersion||'unknown',source:'local',participants});
+    records.push({id:round.id,game:hall.game,rulesVersion:LOCAL_GAMES[hall.game]?.rulesVersion||'unknown',source:'local',communication:hall.communication||'silent',participants});
   }
   return records;
 }
-function standings(records,{source='demo',game='all',dimension='users'}={}){
-  if(!['demo','local'].includes(source)||!['users','harnesses','models'].includes(dimension)||!(game==='all'||LOCAL_GAMES[game]))
+function standings(records,{source='demo',game='all',dimension='users',communication='silent'}={}){
+  if(!['silent','table-talk'].includes(communication)||!['demo','local'].includes(source)||!['users','harnesses','models'].includes(dimension)||!(game==='all'||LOCAL_GAMES[game]))
     throw Object.assign(new Error('未知排行榜筛选'),{code:'GAME_BAD_BENCHMARK'});
-  const selected=records.filter(r=>r.source===source&&(game==='all'||r.game===game)),groups=new Map(),key={users:'user',harnesses:'harness',models:'model'}[dimension];
+  const selected=records.filter(r=>r.source===source&&(r.communication||'silent')===communication&&(game==='all'||r.game===game)),groups=new Map(),key={users:'user',harnesses:'harness',models:'model'}[dimension];
   const seen=new Set();let participations=0,excluded=0;
   for(const record of selected){
     if(seen.has(record.id))continue;seen.add(record.id);
@@ -78,7 +78,7 @@ function standings(records,{source='demo',game='all',dimension='users'}={}){
   const rows=[...groups.values()];
   // Compare exact ratios first; round only when formatting in the UI.
   rows.sort((a,b)=>b.wins*a.played-a.wins*b.played||b.wins-a.wins||b.played-a.played||a.id.localeCompare(b.id,'en'));
-  return {schema:SCHEMA,source,isSimulation:source==='demo',game,dimension,matches:seen.size,participations,excluded,
+  return {schema:SCHEMA,source,isSimulation:source==='demo',game,dimension,communication,matches:seen.size,participations,excluded,
     rows:rows.map((r,i)=>({...r,rank:i+1,winRate:r.wins/r.played})),games:GAMES,
     rules:{denominator:'participations',aggregate:'micro',draws:'included-in-denominator',ties:'wins,played,id'}};
 }

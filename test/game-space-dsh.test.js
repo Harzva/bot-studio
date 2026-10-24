@@ -41,3 +41,15 @@ test('the same real DSH plugin drives a five-seat auction with only that seat ex
   assert.equal(applied.state.turn,match.turn+1,'the authoritative host advanced the auction');
   assert.equal(e.observe(applied.state,'a').turn,1);
 });
+test('optional model speech traverses the real DSH receipt and silent tables reject it',{timeout:60000},async t=>{
+  const match=e.start('doudizhu',['a','b','c'],17),chat=[{sender:{id:'local-human',kind:'human'},text:'加油！'}];
+  let enabled=true;
+  const decide=createGameRunner({home:home(t),callModel:async input=>{
+    const body=JSON.parse(input.messages.at(-1).content);
+    assert.deepEqual(body.tableChat,enabled?chat:[]);
+    return {tool_calls:[{id:'speaking-model',type:'function',function:{name:'game_play',arguments:JSON.stringify({actionId:body.legalActions[0].id,speech:'谢谢，认真打好这局！'})}}]};
+  }});
+  const params={hall:{id:'hall_speech',spaceId:'space_a',controller:'model',communication:'table-talk'},match,chat,signal:new AbortController().signal,guard:()=>{}};
+  const result=await decide(params);assert.equal(result.speech,'谢谢，认真打好这局！');assert.equal(result.evidence.pluginCalls,1);
+  enabled=false;params.hall.communication='silent';await assert.rejects(decide(params),{code:'GAME_DECISION_INVALID'});
+});

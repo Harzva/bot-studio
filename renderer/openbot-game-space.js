@@ -25,6 +25,21 @@
   var replayTurn = 0;
   var replayData = null;
   var activeView = 'leaderboard';
+  var activeChatChannel = 'table';
+  var chatPanelState = 'auto';
+  var chatOpenedAt = 0;
+  var chatComposingKey = '';
+  var chatFocusMessageId = '';
+  var chatFocusComposerKey = '';
+  var speechRefreshTimer = null;
+  var speechAnimatedIds = new Set();
+  var chatReadMessageIds = Object.create(null);
+  var chatScrollState = Object.create(null);
+  var chatFollowLatest = Object.create(null);
+  var chatDrafts = Object.create(null);
+  var chatPending = Object.create(null);
+  var chatErrors = Object.create(null);
+  var chatRetries = Object.create(null);
   var viewBotByHall = Object.create(null);
   var pendingModelHallId = '';
   var busyAction = '';
@@ -80,7 +95,8 @@
     hallName: '',
     hallBotIds: [],
     gameId: 'doudizhu',
-    controller: 'rules'
+    controller: 'rules',
+    communication: 'table-talk'
   };
 
   function tr(zh, en, params) {
@@ -128,6 +144,83 @@
   function botId(bot) { return bot && bot.id !== undefined && bot.id !== null ? String(bot.id) : ''; }
   function botName(bot) { return value(bot && bot.name, botId(bot) || tr('未知 BOT', 'Unknown BOT')); }
   function safeColor(color) { return /^#[0-9a-f]{6}$/i.test(String(color || '')) ? String(color) : ''; }
+
+  function normalizeChat(raw) {
+    raw = raw && typeof raw === 'object' ? raw : {};
+    var lobbies = raw.lobbies && typeof raw.lobbies === 'object' ? raw.lobbies : {};
+    var tables = raw.tables && typeof raw.tables === 'object' ? raw.tables : {};
+    return {
+      schema: raw.schema === 'openbot.game-chat/1' ? raw.schema : 'openbot.game-chat/1',
+      revision: Number.isSafeInteger(raw.revision) ? raw.revision : 0,
+      self: raw.self && typeof raw.self === 'object' ? raw.self : { id: 'local-human', name: '我', kind: 'human' },
+      limits: raw.limits && typeof raw.limits === 'object' ? raw.limits : { humanText: 280, botText: 80, retainedPerChannel: 200 },
+      lobbies: lobbies,
+      tables: tables
+    };
+  }
+
+  function chatMessages(channel, scopeId) {
+    var chat = state && state.chat;
+    if (!chat || !scopeId) return [];
+    var source = channel === 'table' ? chat.tables : chat.lobbies;
+    var list = source && Array.isArray(source[String(scopeId)]) ? source[String(scopeId)] : [];
+    return list.filter(function (message) {
+      return message && message.channel === channel && message.id !== undefined && message.sender
+        && typeof message.sender.id === 'string' && typeof message.text === 'string';
+    });
+  }
+
+  function chatScopeKey(channel, spaceId, hallId) {
+    return channel === 'table' ? 'table:' + String(hallId || '') : 'lobby:' + String(spaceId || '');
+  }
+
+  function chatScopeMessages(channel, spaceId, hallId) {
+    return chatMessages(channel, channel === 'table' ? hallId : spaceId);
+  }
+
+  function chatScopeIsRendered(channel, scopeKey, spaceId, hallId) {
+    if (!isOpen || activeView !== 'hall' || !isChatPanelVisible()) return false;
+    var currentSpace = selectedSpace();
+    if (!currentSpace || String(currentSpace.id) !== String(spaceId)) return false;
+    var currentHall = selectedHall();
+    var renderedChannel = currentHall ? activeChatChannel : 'lobby';
+    var renderedScopeKey = chatScopeKey(renderedChannel, String(currentSpace.id), currentHall ? String(currentHall.id) : '');
+    if (renderedChannel !== channel || renderedScopeKey !== scopeKey) return false;
+    return channel !== 'table' || (currentHall && String(currentHall.id) === String(hallId));
+  }
+
+  function unreadCount(channel, spaceId, hallId) {
+    var key = chatScopeKey(channel, spaceId, hallId);
+    var seen = chatReadMessageIds[key] || Object.create(null);
+    return chatScopeMessages(channel, spaceId, hallId).filter(function (message) {
+      return message.sender.kind !== 'human' && !seen[String(message.id)];
+    }).length;
+  }
+
+  function markChatRead(channel, spaceId, hallId, messages) {
+    var key = chatScopeKey(channel, spaceId, hallId);
+    var seen = chatReadMessageIds[key] || (chatReadMessageIds[key] = Object.create(null));
+    (messages || chatScopeMessages(channel, spaceId, hallId)).forEach(function (message) {
+      if (message && message.id !== undefined) seen[String(message.id)] = true;
+    });
+  }
+
+  function seedChatReadState() {
+    if (!state || !state.chat) return;
+    Object.keys(state.chat.lobbies || {}).forEach(function (spaceId) { markChatRead('lobby', spaceId, '', state.chat.lobbies[spaceId]); });
+    Object.keys(state.chat.tables || {}).forEach(function (hallId) { markChatRead('table', '', hallId, state.chat.tables[hallId]); });
+  }
+
+  function isNarrowChatLayout() {
+    try { return Boolean(root.matchMedia && root.matchMedia('(max-width: 1380px)').matches); }
+    catch (_) { return false; }
+  }
+
+  function isChatPanelVisible() {
+    return chatPanelState === 'open' || (chatPanelState === 'auto' && !isNarrowChatLayout());
+  }
+
+  function chatTextLength(text) { return Array.from(String(text || '')).length; }
 
   function readSkinPreference() {
     try {
@@ -284,6 +377,7 @@
     });
     dialog.addEventListener('close', onClosed);
     dialog.addEventListener('keydown', trapTab);
+    dialog.addEventListener('scroll', onChatScroll, true);
     dialog.addEventListener('click', onClick);
     dialog.addEventListener('input', onInput);
     dialog.addEventListener('compositionstart', onCompositionStart);
@@ -296,6 +390,22 @@
 
   function trapTab(event) {
     if (!dialog) return;
+    var composer = event.target && event.target.closest ? event.target.closest('[data-gs-chat-composer]') : null;
+    if (composer && event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+      event.preventDefault();
+      var form = composer.closest('form');
+      if (form && typeof form.requestSubmit === 'function') form.requestSubmit();
+      return;
+    }
+    var chatTab = event.target && event.target.closest ? event.target.closest('[data-gs-chat-channel]') : null;
+    if (chatTab && dialog.contains(chatTab) && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(event.key) >= 0) {
+      var chatTabs = Array.prototype.filter.call(dialog.querySelectorAll('[data-gs-chat-channel]'), function (item) { return !item.disabled; });
+      var chatIndex = chatTabs.indexOf(chatTab);
+      var nextChatIndex = event.key === 'Home' ? 0 : event.key === 'End' ? chatTabs.length - 1
+        : (chatIndex + (event.key === 'ArrowRight' ? 1 : chatTabs.length - 1)) % chatTabs.length;
+      if (chatTabs[nextChatIndex]) { event.preventDefault(); chatTabs[nextChatIndex].click(); }
+      return;
+    }
     var viewTab = event.target && event.target.closest ? event.target.closest('[data-gs-view]') : null;
     if (viewTab && dialog.contains(viewTab) && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(event.key) >= 0) {
       var tabs = Array.prototype.slice.call(dialog.querySelectorAll('[data-gs-view]'));
@@ -317,8 +427,11 @@
   function onClosed() {
     isOpen = false;
     composingSearchKey = '';
+    chatComposingKey = '';
     if (root.OpenBotGameBenchmark && typeof root.OpenBotGameBenchmark.cancelComposition === 'function') root.OpenBotGameBenchmark.cancelComposition();
     replayId += 1;
+    if (speechRefreshTimer) root.clearTimeout(speechRefreshTimer);
+    speechRefreshTimer = null;
     pendingModelHallId = '';
     if (typeof unsubscribe === 'function') {
       try { unsubscribe(); } catch (_) { }
@@ -354,7 +467,8 @@
       bots: Array.isArray(raw.bots) ? raw.bots.filter(function (bot) { return bot && bot.id !== undefined; }) : [],
       spaces: Array.isArray(raw.spaces) ? raw.spaces.filter(function (space) { return space && space.id !== undefined; }) : [],
       games: Array.isArray(raw.games) ? raw.games.filter(function (game) { return game && game.id !== undefined; }) : [],
-      halls: Array.isArray(raw.halls) ? raw.halls.filter(function (hall) { return hall && hall.id !== undefined; }) : []
+      halls: Array.isArray(raw.halls) ? raw.halls.filter(function (hall) { return hall && hall.id !== undefined; }) : [],
+      chat: normalizeChat(raw.chat)
     };
   }
 
@@ -449,6 +563,7 @@
     if (state && next.revision < state.revision) return false;
     var changedRevision = state && next.revision !== state.revision;
     state = next;
+    if (activeView !== 'hall' || !isOpen) seedChatReadState();
     if (changedRevision && root.OpenBotGameBenchmark && typeof root.OpenBotGameBenchmark.invalidate === 'function') root.OpenBotGameBenchmark.invalidate();
     stateError = '';
     var space = selectedSpace();
@@ -516,12 +631,120 @@
 
   function buttonBusy() { return Boolean(busyAction); }
 
+  function captureChatScrollState() {
+    if (!dialog) return;
+    var log = dialog.querySelector('.obgs-chat-log');
+    if (!log) return;
+    var key = log.dataset.gsChatScopeKey;
+    if (chatFollowLatest[key]) {
+      chatScrollState[key] = { top: 0, stickToBottom: true };
+      return;
+    }
+    var gap = log.scrollHeight - log.scrollTop - log.clientHeight;
+    chatScrollState[key] = { top: log.scrollTop, stickToBottom: gap <= 34 };
+  }
+
+  function restoreChatScrollState() {
+    if (!dialog) return;
+    var log = dialog.querySelector('.obgs-chat-log');
+    if (!log || !isChatPanelVisible()) return;
+    var key = log.dataset.gsChatScopeKey;
+    var saved = chatScrollState[key];
+    if (saved && !saved.stickToBottom) log.scrollTop = saved.top;
+    else log.scrollTop = log.scrollHeight;
+    var gap = log.scrollHeight - log.scrollTop - log.clientHeight;
+    chatScrollState[key] = { top: log.scrollTop, stickToBottom: gap <= 34 };
+    delete chatFollowLatest[key];
+    if (chatScrollState[key].stickToBottom) {
+      markChatRead(log.dataset.gsChatChannel, log.dataset.gsChatSpaceId, log.dataset.gsChatHallId, chatMessages(log.dataset.gsChatChannel, log.dataset.gsChatChannel === 'table' ? log.dataset.gsChatHallId : log.dataset.gsChatSpaceId));
+      var latestButton = dialog.querySelector('.obgs-chat-latest');
+      if (latestButton) latestButton.remove();
+    }
+  }
+
+  function onChatScroll(event) {
+    var log = event.target;
+    if (!log || !log.classList || !log.classList.contains('obgs-chat-log')) return;
+    var gap = log.scrollHeight - log.scrollTop - log.clientHeight;
+    var atBottom = gap <= 34;
+    chatScrollState[log.dataset.gsChatScopeKey] = { top: log.scrollTop, stickToBottom: atBottom };
+    if (atBottom && isChatPanelVisible() && log.dataset.gsChatChannel === activeChatChannel) {
+      var messages = chatMessages(log.dataset.gsChatChannel, log.dataset.gsChatChannel === 'table' ? log.dataset.gsChatHallId : log.dataset.gsChatSpaceId);
+      markChatRead(log.dataset.gsChatChannel, log.dataset.gsChatSpaceId, log.dataset.gsChatHallId, messages);
+      var latestButton = dialog.querySelector('.obgs-chat-latest');
+      if (latestButton) latestButton.remove();
+    }
+    updateChatUnreadBadges();
+  }
+
+  function updateChatUnreadBadges() {
+    if (!dialog) return;
+    var space = selectedSpace();
+    var hall = selectedHall();
+    var spaceId = space ? String(space.id) : '';
+    var hallId = hall ? String(hall.id) : '';
+    var tableUnread = hall ? unreadCount('table', spaceId, hallId) : 0;
+    var lobbyUnread = space ? unreadCount('lobby', spaceId, '') : 0;
+    var tabs = dialog.querySelectorAll('[data-gs-chat-channel]');
+    Array.prototype.forEach.call(tabs, function (tab) {
+      var count = tab.dataset.gsChatChannel === 'table' ? tableUnread : lobbyUnread;
+      var badge = tab.querySelector('.obgs-chat-unread');
+      if (!badge) return;
+      badge.textContent = count ? String(count) : '';
+      badge.hidden = !count;
+      tab.setAttribute('aria-label', (tab.dataset.gsChatChannel === 'table' ? tr('牌桌', 'Table') : tr('大厅', 'Lobby')) + (count ? tr('，{count} 条未读', ', {count} unread', { count: count }) : ''));
+    });
+    var toggleBadge = dialog.querySelector('.obgs-chat-toggle-count');
+    if (toggleBadge) {
+      var total = tableUnread + lobbyUnread;
+      toggleBadge.textContent = total ? String(total) : '';
+      toggleBadge.hidden = !total;
+    }
+  }
+
+  function restorePendingChatFocus() {
+    if (!dialog) return;
+    if (chatFocusComposerKey) {
+      var composerKey = chatFocusComposerKey;
+      chatFocusComposerKey = '';
+      root.setTimeout(function () {
+        var controls = dialog && dialog.querySelectorAll('[data-gs-focus-key]');
+        if (!controls) return;
+        for (var i = 0; i < controls.length; i++) {
+          if (controls[i].dataset.gsFocusKey === composerKey && !controls[i].disabled) {
+            controls[i].focus();
+            try { controls[i].setSelectionRange(controls[i].value.length, controls[i].value.length); } catch (_) { }
+            return;
+          }
+        }
+      }, 0);
+    }
+    if (chatFocusMessageId) {
+      var messageId = chatFocusMessageId;
+      chatFocusMessageId = '';
+      root.setTimeout(function () {
+        var messages = dialog && dialog.querySelectorAll('.obgs-chat-message[data-gs-chat-message-id]');
+        if (!messages) return;
+        for (var i = 0; i < messages.length; i++) {
+          if (messages[i].dataset.gsChatMessageId !== messageId) continue;
+          var target = messages[i];
+          try { target.scrollIntoView({ block: 'nearest' }); } catch (_) { }
+          target.classList.add('is-focused');
+          try { target.focus({ preventScroll: true }); } catch (_) { target.focus(); }
+          root.setTimeout(function () { target.classList.remove('is-focused'); }, 1800);
+          return;
+        }
+      }, 0);
+    }
+  }
+
   function render() {
     if (!body) return;
     // State refreshes can arrive while an IME candidate is open. Keep the
     // focused input node alive until compositionend so the candidate window,
     // caret, and uncommitted text remain attached to the same control.
-    if (composingSearchKey) return;
+    if (composingSearchKey || chatComposingKey) return;
+    captureChatScrollState();
     if (dialog) dialog.dataset.view = activeView;
     var focus = focusRecord();
     var currentHall = selectedHall();
@@ -539,6 +762,9 @@
     layout.appendChild(main);
     body.replaceChildren(layout);
     restoreFocus(focus);
+    restoreChatScrollState();
+    restorePendingChatFocus();
+    updateChatUnreadBadges();
   }
 
   function renderSpaceRail(host) {
@@ -726,7 +952,14 @@
       append(noHall, node('p', '', games().map(function (meta) {
         return tr('{game} 需要 {seats}', '{game} uses {seats}', { game: gameLabel(meta.id), seats: gameSeatsText(meta) });
       }).join('；') || tr('选择游戏后即可创建牌局。', 'Choose a game to create a table.')));
-      detail.appendChild(noHall);
+      var noHallLayout = node('div', 'obgs-table-social-layout');
+      noHallLayout.dataset.gsChatState = chatPanelState;
+      var noHallColumn = node('div', 'obgs-game-column');
+      noHall.appendChild(renderChatToggle());
+      noHallColumn.appendChild(noHall);
+      noHallLayout.appendChild(noHallColumn);
+      noHallLayout.appendChild(renderChatPanel(String(space.id), null));
+      detail.appendChild(noHallLayout);
     }
     grid.appendChild(detail);
     host.appendChild(grid);
@@ -912,6 +1145,26 @@
     controllerField.appendChild(controllerLabel);
     controllerField.appendChild(controller);
     form.appendChild(controllerField);
+    var communicationField = node('fieldset', 'obgs-communication-choice');
+    append(communicationField, node('legend', '', tr('桌内交流', 'Table chat')));
+    [
+      ['table-talk', tr('允许聊天', 'Allow chat')],
+      ['silent', tr('安静对局', 'Quiet table')]
+    ].forEach(function (entry) {
+      var option = node('label', 'obgs-communication-option');
+      var radio = node('input', '');
+      radio.type = 'radio';
+      radio.name = 'obgs-hall-communication';
+      radio.value = entry[0];
+      radio.checked = drafts.communication === entry[0];
+      radio.dataset.gsDraft = 'communication';
+      setFocusKey(radio, 'hall-communication-' + entry[0]);
+      append(option, radio);
+      append(option, node('span', '', entry[1]));
+      communicationField.appendChild(option);
+    });
+    form.appendChild(communicationField);
+    append(form, node('p', 'obgs-form-note', tr('设置在创建后固定；安静对局不纳入允许聊天的排行榜。', 'This choice stays fixed for the table. Quiet-table results are ranked separately from games with chat.')));
     append(form, node('p', 'obgs-form-note', drafts.controller === 'model'
       ? tr('模型牌局只会在你确认启动后发起调用。', 'Model calls start only after you confirm the table start.')
       : tr('规则 BOT 完全在本机按规则推进，不调用模型。', 'Rules BOTs play locally and do not call a model.')));
@@ -1162,6 +1415,7 @@
     append(meta, renderGameLabel(hall.game));
     append(meta, statusBadge(hall.status));
     append(meta, node('span', 'obgs-controller-label', controllerLabel(hall.controller)));
+    append(meta, node('span', 'obgs-communication-label', communicationLabel(hall)));
     if (hall.game === 'mahjong' && hall.controller === 'rules') {
       append(meta, node('span', 'obgs-spectator-note', tr('观战 · BOT 自动对局', 'Spectating · BOTs play automatically')));
     }
@@ -1171,6 +1425,7 @@
     append(actions, hallAction(hall));
     var recordingButton = roomRecordingEntryButton(hall);
     if (recordingButton) actions.appendChild(recordingButton);
+    if (!replayOpen) actions.appendChild(renderChatToggle());
     if (Array.isArray(hall.rounds) && hall.rounds.length) {
       var replayButton = button(replayOpen ? tr('退出回放', 'Exit replay') : tr('回放', 'Replay'), 'toggle-replay', 'obgs-text-button', buttonBusy());
       replayButton.id = 'obgs-replay-toggle';
@@ -1204,19 +1459,232 @@
       host.appendChild(node('p', 'obgs-loading', tr('正在读取回放…', 'Loading replay…')));
       return;
     }
+    var socialLayout = node('div', 'obgs-table-social-layout');
+    socialLayout.dataset.gsChatState = chatPanelState;
+    var gameColumn = node('div', 'obgs-game-column');
     if (replayOpen && replayData && !replayData.table) {
-      host.appendChild(node('p', 'obgs-empty-note', tr('这个回合没有可显示的公开牌桌快照。', 'No public table snapshot is available for this turn.')));
+      gameColumn.appendChild(node('p', 'obgs-empty-note', tr('这个回合没有可显示的公开牌桌快照。', 'No public table snapshot is available for this turn.')));
     } else if (!table) {
       var waiting = node('div', 'obgs-empty-state obgs-table-empty');
       append(waiting, node('h4', '', hall.status === 'running' ? tr('牌局正在准备', 'Preparing the table') : tr('牌局尚未开始', 'Table has not started')));
       append(waiting, node('p', '', hall.status === 'running'
         ? tr('等待本机牌局状态更新。', 'Waiting for the local table state.')
         : tr('开始后会显示当前座位、手牌数量与牌局事件。', 'Seats, hand counts, and table events appear after the game starts.')));
-      host.appendChild(waiting);
+      gameColumn.appendChild(waiting);
     } else {
-      host.appendChild(renderBoard(hall, table, result, replayOpen));
+      gameColumn.appendChild(renderBoard(hall, table, result, replayOpen));
     }
-    host.appendChild(renderMessages(messages));
+    if (messages && messages.length) gameColumn.appendChild(renderMessages(messages));
+    socialLayout.appendChild(gameColumn);
+    if (!replayOpen) socialLayout.appendChild(renderChatPanel(String(hall.spaceId), hall));
+    host.appendChild(socialLayout);
+  }
+
+  function renderChatPanel(spaceId, hall) {
+    var channel = hall ? activeChatChannel : 'lobby';
+    var hallId = hall ? String(hall.id) : '';
+    var scopeId = channel === 'table' ? hallId : String(spaceId || '');
+    var scopeKey = chatScopeKey(channel, spaceId, hallId);
+    var messages = chatScopeMessages(channel, spaceId, hallId);
+    var savedScroll = chatScrollState[scopeKey];
+    // A newly opened chat and a chat already following the latest message both
+    // start at the bottom. Mark those messages read before building the badges
+    // so the unread action cannot flash for a frame while scroll is restored.
+    if (isChatPanelVisible() && channel === activeChatChannel && (!savedScroll || savedScroll.stickToBottom)) {
+      markChatRead(channel, String(spaceId || ''), hallId, messages);
+    }
+    var limits = state && state.chat && state.chat.limits ? state.chat.limits : {};
+    var maxText = Number(channel === 'table' ? limits.humanText : limits.humanText) || 280;
+    var disabledReason = !hall && channel === 'table' ? tr('先选择一张牌桌。', 'Select a table first.')
+      : channel === 'table' && hall && hall.communication !== 'table-talk' ? tr('本桌为安静对局，未开放聊天。', 'Chat is disabled for this quiet table.') : '';
+    var panel = node('aside', 'obgs-chat-panel');
+    panel.id = 'obgs-chat-panel';
+    panel.setAttribute('aria-label', tr('游戏聊天', 'Game chat'));
+    var tabs = node('nav', 'obgs-chat-tabs');
+    tabs.setAttribute('role', 'tablist');
+    tabs.setAttribute('aria-label', tr('聊天频道', 'Chat channels'));
+    [
+      { id: 'table', label: tr('牌桌', 'Table'), disabled: !hall },
+      { id: 'lobby', label: tr('大厅', 'Lobby'), disabled: false }
+    ].forEach(function (entry) {
+      var tab = button('', 'select-chat-channel', 'obgs-chat-tab' + (channel === entry.id ? ' is-selected' : ''), entry.disabled);
+      tab.id = entry.id === 'table' ? 'obgs-chat-channel-table' : 'obgs-chat-channel-lobby';
+      tab.dataset.gsChatChannel = entry.id;
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', channel === entry.id ? 'true' : 'false');
+      tab.setAttribute('tabindex', channel === entry.id ? '0' : '-1');
+      setFocusKey(tab, 'chat-tab-' + entry.id);
+      append(tab, node('span', '', entry.label));
+      var badge = node('span', 'obgs-chat-unread');
+      var unread = hall || entry.id === 'lobby' ? unreadCount(entry.id, String(spaceId || ''), hallId) : 0;
+      badge.textContent = unread ? String(unread) : '';
+      badge.hidden = !unread;
+      badge.setAttribute('aria-hidden', 'true');
+      tab.appendChild(badge);
+      tabs.appendChild(tab);
+    });
+    panel.appendChild(tabs);
+
+    var log = node('ol', 'obgs-chat-log');
+    log.id = 'obgs-chat-log';
+    log.setAttribute('aria-label', channel === 'table' ? tr('牌桌聊天记录', 'Table chat history') : tr('大厅聊天记录', 'Lobby chat history'));
+    log.dataset.gsChatChannel = channel;
+    log.dataset.gsChatScopeKey = scopeKey;
+    log.dataset.gsChatSpaceId = String(spaceId || '');
+    log.dataset.gsChatHallId = hallId;
+    var visibleMessages = messages.slice(-200);
+    if (!visibleMessages.length) {
+      var empty = node('li', 'obgs-chat-empty', disabledReason || (channel === 'table'
+        ? tr('牌桌里还没有聊天。', 'No one has chatted at this table yet.')
+        : tr('大厅里还没有聊天。', 'No one has chatted in this lobby yet.')));
+      log.appendChild(empty);
+    } else {
+      visibleMessages.forEach(function (message) {
+        var row = node('li', 'obgs-chat-message');
+        row.dataset.gsChatMessageId = String(message.id);
+        row.dataset.gsChatSenderId = String(message.sender.id);
+        row.dataset.gsChatSenderSource = String(message.sender.source || '');
+        row.dataset.gsChatSenderKind = String(message.sender.kind || '');
+        row.tabIndex = -1;
+        var author = node('div', 'obgs-chat-author');
+        append(author, node('strong', 'obgs-chat-name', chatSenderName(message.sender)));
+        var senderKind = chatSenderKind(message.sender);
+        if (senderKind) append(author, node('span', 'obgs-chat-kind', senderKind));
+        append(row, author);
+        append(row, node('p', 'obgs-chat-text', message.text));
+        log.appendChild(row);
+      });
+    }
+    panel.appendChild(log);
+
+    var unread = unreadCount(channel, String(spaceId || ''), hallId);
+    if (unread) {
+      var latest = button(tr('{count} 条新消息 · 回到最新', '{count} new messages · Jump to latest', { count: unread }), 'chat-latest', 'obgs-chat-latest');
+      latest.setAttribute('aria-label', tr('滚动到最新聊天消息', 'Scroll to the latest chat message'));
+      panel.appendChild(latest);
+    }
+
+    var quick = node('div', 'obgs-chat-quick');
+    quick.setAttribute('aria-label', tr('快捷短句', 'Quick phrases'));
+    [
+      tr('这手打得漂亮！', 'Nice move!'),
+      tr('轮到你啦', 'Your turn.'),
+      tr('慢慢来，稳住。', 'Take your time.')
+    ].forEach(function (entry, index) {
+      var phrase = button(entry, 'quick-chat', 'obgs-chat-phrase', Boolean(disabledReason || chatPending[scopeKey]));
+      phrase.dataset.gsQuickText = entry;
+      phrase.dataset.gsChatIndex = String(index);
+      quick.appendChild(phrase);
+    });
+    panel.appendChild(quick);
+
+    var form = node('form', 'obgs-chat-composer-form');
+    form.dataset.gsChatForm = 'true';
+    form.dataset.gsChatScopeKey = scopeKey;
+    var composerLabel = node('label', 'obgs-chat-composer-label', tr('发送消息', 'Message'));
+    composerLabel.htmlFor = 'obgs-chat-composer';
+    form.appendChild(composerLabel);
+    var composerRow = node('div', 'obgs-chat-composer-row');
+    var composer = node('textarea', 'obgs-chat-composer');
+    composer.id = 'obgs-chat-composer';
+    composer.rows = 2;
+    composer.value = chatDrafts[scopeKey] || '';
+    composer.maxLength = maxText * 2;
+    composer.disabled = Boolean(disabledReason || chatPending[scopeKey]);
+    composer.placeholder = disabledReason || tr('说点什么…', 'Say something…');
+    composer.setAttribute('aria-label', channel === 'table' ? tr('发送牌桌消息', 'Send a table message') : tr('发送大厅消息', 'Send a lobby message'));
+    composer.dataset.gsChatComposer = 'true';
+    composer.dataset.gsChatScopeKey = scopeKey;
+    composer.dataset.gsChatChannel = channel;
+    setFocusKey(composer, 'chat-composer-' + scopeKey);
+    composerRow.appendChild(composer);
+    var send = node('button', 'obgs-primary obgs-chat-send', chatPending[scopeKey] ? tr('发送中…', 'Sending…') : tr('发送', 'Send'));
+    send.id = 'obgs-chat-send';
+    send.type = 'submit';
+    send.disabled = Boolean(disabledReason || chatPending[scopeKey] || !String(composer.value).trim() || chatTextLength(composer.value) > maxText);
+    setFocusKey(send, 'chat-send-' + scopeKey);
+    composerRow.appendChild(send);
+    form.appendChild(composerRow);
+    var composerFooter = node('div', 'obgs-chat-composer-footer');
+    var count = node('span', 'obgs-chat-count' + (chatTextLength(composer.value) > maxText ? ' is-over-limit' : ''), chatTextLength(composer.value) + ' / ' + maxText);
+    count.dataset.gsChatCount = 'true';
+    composerFooter.appendChild(count);
+    if (disabledReason) append(composerFooter, node('span', 'obgs-chat-disabled-note', disabledReason));
+    else append(composerFooter, node('span', 'obgs-chat-limit-note', tr('最多 {count} 个字符', 'Up to {count} characters', { count: maxText })));
+    form.appendChild(composerFooter);
+    if (chatPending[scopeKey]) append(form, node('p', 'obgs-chat-status', tr('正在发送…', 'Sending…')));
+    if (chatErrors[scopeKey]) {
+      var error = node('div', 'obgs-chat-error');
+      error.setAttribute('role', 'alert');
+      append(error, node('span', '', chatErrors[scopeKey]));
+      var retry = button(tr('重试', 'Retry'), 'retry-chat', 'obgs-text-button');
+      retry.dataset.gsChatScopeKey = scopeKey;
+      retry.disabled = Boolean(chatPending[scopeKey]);
+      error.appendChild(retry);
+      form.appendChild(error);
+    }
+    panel.appendChild(form);
+    return panel;
+  }
+
+  function chatSenderKind(sender) {
+    if (!sender || sender.kind === 'human' || (state && state.chat && state.chat.self && sender.id === state.chat.self.id)) return '';
+    if (sender.source === 'model') return tr('模型', 'Model');
+    if (sender.source === 'rules') return tr('预设台词', 'Preset line');
+    return tr('BOT', 'BOT');
+  }
+
+  function chatSenderName(sender) {
+    if (!sender) return tr('未知 BOT', 'Unknown BOT');
+    if (sender.kind === 'human' || (state && state.chat && state.chat.self && sender.id === state.chat.self.id)) return tr('我', 'Me');
+    return sender.name || botLabel(sender.id);
+  }
+
+  function renderChatToggle() {
+    var buttonNode = button('', 'toggle-chat', 'obgs-text-button obgs-chat-toggle');
+    buttonNode.id = 'obgs-chat-toggle';
+    buttonNode.setAttribute('aria-expanded', isChatPanelVisible() ? 'true' : 'false');
+    setFocusKey(buttonNode, 'chat-toggle');
+    append(buttonNode, node('span', '', isChatPanelVisible() ? tr('收起聊天', 'Hide chat') : tr('打开聊天', 'Open chat')));
+    var space = selectedSpace();
+    var hall = selectedHall();
+    var count = node('span', 'obgs-chat-toggle-count');
+    count.textContent = String((hall ? unreadCount('table', String(space && space.id || ''), String(hall.id)) : 0)
+      + (space ? unreadCount('lobby', String(space.id), '') : 0));
+    count.hidden = count.textContent === '0';
+    buttonNode.appendChild(count);
+    return buttonNode;
+  }
+
+  function recentTableSpeech(hall, table, isReplay) {
+    var messagesByBot = Object.create(null);
+    if (!hall || !table || isReplay || hall.status === 'finished' || hall.communication !== 'table-talk') {
+      if (speechRefreshTimer) root.clearTimeout(speechRefreshTimer);
+      speechRefreshTimer = null;
+      return messagesByBot;
+    }
+    var rounds = Array.isArray(hall.rounds) ? hall.rounds : [];
+    var currentRound = rounds.length ? rounds[rounds.length - 1] : null;
+    var roundId = String(currentRound && currentRound.id !== undefined ? currentRound.id : table.roundId || '');
+    if (!roundId) return messagesByBot;
+    var ids = Array.isArray(hall.botIds) ? hall.botIds.map(String)
+      : (Array.isArray(table.players) ? table.players.map(function (player) { return String(player.botId); }) : []);
+    var now = Date.now();
+    var nearestExpiry = 0;
+    chatMessages('table', hall.id).forEach(function (message) {
+      var createdAt = Number(message.createdAt);
+      var senderId = String(message.sender.id);
+      if (message.sender.kind !== 'bot' || ids.indexOf(senderId) < 0 || String(message.roundId || '') !== roundId
+        || !Number.isFinite(createdAt) || createdAt <= chatOpenedAt || createdAt > now || now - createdAt >= 7000) return;
+      if (!messagesByBot[senderId] || Number(messagesByBot[senderId].createdAt) < createdAt) messagesByBot[senderId] = message;
+      var expiry = createdAt + 7000;
+      if (!nearestExpiry || expiry < nearestExpiry) nearestExpiry = expiry;
+    });
+    if (speechRefreshTimer) root.clearTimeout(speechRefreshTimer);
+    speechRefreshTimer = nearestExpiry
+      ? root.setTimeout(function () { speechRefreshTimer = null; if (isOpen) render(); }, Math.max(20, nearestExpiry - now + 20))
+      : null;
+    return messagesByBot;
   }
 
   function renderViewerPicker(hall) {
@@ -1375,18 +1843,37 @@
     }
 
     var players = Array.isArray(table.players) ? table.players : [];
+    var speechByBot = recentTableSpeech(hall, table, isReplay);
+    var tableMessages = chatScopeMessages('table', hall.spaceId, hall.id);
+    function seatOptions(player, extra) {
+      var id = String(player && player.botId !== undefined ? player.botId : '');
+      var options = Object.assign({
+        speech: speechByBot[id] || null,
+        hasChat: !isReplay && tableMessages.some(function (message) { return message.sender.id === id; }),
+        hasSpeechSlot: !isReplay && hall.status !== 'finished' && hall.communication !== 'silent' && tableMessages.some(function (message) {
+          return message.sender.kind === 'bot' && message.sender.id === id;
+        }),
+        isReplay: isReplay,
+        tableId: String(hall.id),
+        spaceId: String(hall.spaceId)
+      }, extra || {});
+      return options;
+    }
     if (hall.game === 'sealed-bid') {
-      section.appendChild(renderSealedBidTable(hall, table, players, currentId, result));
+      section.appendChild(renderSealedBidTable(hall, table, players, currentId, result, seatOptions));
       if (result) section.appendChild(renderResult(result));
       return section;
     }
     if (hall.game === 'doudizhu') {
-      section.appendChild(renderDoudizhuTable(hall, table, players, currentId, result, isPublicSpectator));
+      section.appendChild(renderDoudizhuTable(hall, table, players, currentId, result, isPublicSpectator, seatOptions));
       return section;
     }
     var seats = node('div', 'obgs-seats');
     seats.setAttribute('aria-label', tr('牌桌座位', 'Table seats'));
-    players.forEach(function (player) { seats.appendChild(renderSeat(player, currentId, hall.game)); });
+    players.forEach(function (player, index) {
+      var position = index % 2 === 0 ? 'left' : 'right';
+      seats.appendChild(renderSeat(player, currentId, hall.game, seatOptions(player, { position: position })));
+    });
     if (!players.length) append(seats, node('p', 'obgs-empty-note', tr('当前牌桌没有公开座位信息。', 'No public seat information is available.')));
     section.appendChild(seats);
 
@@ -1413,7 +1900,7 @@
     return section;
   }
 
-  function renderDoudizhuTable(hall, table, players, currentId, result, isPublicSpectator) {
+  function renderDoudizhuTable(hall, table, players, currentId, result, isPublicSpectator, seatOptions) {
     var board = node('div', 'obgs-dz-table');
     board.id = 'obgs-doudizhu-board';
     board.setAttribute('aria-label', tr('斗地主三方牌桌', 'Three-player Doudizhu table'));
@@ -1436,10 +1923,17 @@
     var leftPlayer = ordered[(viewerIndex + 1) % ordered.length];
     var rightPlayer = ordered[(viewerIndex + 2) % ordered.length];
     var ownPlayer = ordered[viewerIndex];
+    var leftOptions = seatOptions(leftPlayer, { position: 'left', revealHand: Boolean(result) });
+    var rightOptions = seatOptions(rightPlayer, { position: 'right', revealHand: Boolean(result) });
+    var ownOptions = seatOptions(ownPlayer, { position: 'bottom', isViewer: true, revealHand: true });
+    if (leftOptions.speech || rightOptions.speech) {
+      board.classList.add('has-top-speech', 'has-side-speech');
+    }
     var top = node('div', 'obgs-dz-top');
-    top.appendChild(renderSeat(leftPlayer, currentId, 'doudizhu', { position: 'left', revealHand: Boolean(result) }));
+    top.appendChild(renderSeat(leftPlayer, currentId, 'doudizhu', leftOptions));
 
     var center = node('section', 'obgs-dz-center');
+    if (leftOptions.speech || rightOptions.speech) center.classList.add('has-side-speech');
     center.setAttribute('aria-label', tr('底牌与最近出牌', 'Bottom cards and last play'));
     var centerHead = node('div', 'obgs-dz-center-head');
     var bottom = node('div', 'obgs-dz-bottom-cards');
@@ -1484,11 +1978,11 @@
     }
     center.appendChild(play);
     top.appendChild(center);
-    top.appendChild(renderSeat(rightPlayer, currentId, 'doudizhu', { position: 'right', revealHand: Boolean(result) }));
+    top.appendChild(renderSeat(rightPlayer, currentId, 'doudizhu', rightOptions));
     board.appendChild(top);
 
     var bottomSeat = node('div', 'obgs-dz-bottom-seat');
-    bottomSeat.appendChild(renderSeat(ownPlayer, currentId, 'doudizhu', { position: 'bottom', isViewer: true, revealHand: true }));
+    bottomSeat.appendChild(renderSeat(ownPlayer, currentId, 'doudizhu', ownOptions));
     board.appendChild(bottomSeat);
     return board;
   }
@@ -1503,7 +1997,7 @@
     })[count] || ['left', 'top-left', 'top-center', 'top-right', 'right'];
   }
 
-  function renderSealedBidTable(hall, table, players, currentId, result) {
+  function renderSealedBidTable(hall, table, players, currentId, result, seatOptions) {
     var board = node('div', 'obgs-sb-table');
     board.id = 'obgs-sealed-bid-board';
     board.setAttribute('aria-label', tr('暗标拍卖会牌桌', 'Sealed-bid auction table'));
@@ -1531,18 +2025,20 @@
     others.forEach(function (player, index) {
       var position = pose[index] || pose[pose.length - 1];
       placed[position] = true;
-      grid.appendChild(renderAuctionSeat(player, currentId, position, String(player.botId) === String(viewerId), table));
+      grid.appendChild(renderAuctionSeat(player, currentId, position, String(player.botId) === String(viewerId), table, seatOptions(player)));
     });
     var center = renderAuctionLot(table, hall);
     center.dataset.gsSeatPosition = 'center';
     grid.appendChild(center);
     var own = node('div', 'obgs-sb-bottom');
-    own.appendChild(renderAuctionSeat(ordered[viewerIndex], currentId, 'bottom', true, table));
+    var ownOptions = seatOptions(ordered[viewerIndex]);
+    own.appendChild(renderAuctionSeat(ordered[viewerIndex], currentId, 'bottom', true, table, ownOptions));
     grid.appendChild(own);
     board.appendChild(grid);
     if (!placed['top-center'] && !placed['left'] && !placed['right']) {
       // Two-seat tables still need an opponent; ensure the ring never collapses.
-      var fallback = renderAuctionSeat(ordered[(viewerIndex + 1) % ordered.length], currentId, 'top-center', false, table);
+      var fallbackPlayer = ordered[(viewerIndex + 1) % ordered.length];
+      var fallback = renderAuctionSeat(fallbackPlayer, currentId, 'top-center', false, table, seatOptions(fallbackPlayer));
       grid.appendChild(fallback);
     }
     var awards = Array.isArray(table.awards) ? table.awards : [];
@@ -1576,17 +2072,18 @@
     return board;
   }
 
-  function renderAuctionSeat(player, currentId, position, isViewer, table) {
+  function renderAuctionSeat(player, currentId, position, isViewer, table, options) {
+    options = Object.assign({}, options || {}, { position: position });
     var bot = botById(player.botId);
     var seat = node('article', 'obgs-sb-seat is-position-' + position
       + (String(player.botId) === String(currentId) ? ' is-current' : '')
       + (player.passed ? ' is-out' : ''));
+    if (options.hasSpeechSlot && position !== 'bottom') seat.classList.add('has-speech-slot');
+    if (options.speech && String(options.speech.sender && options.speech.sender.id) === String(player.botId)) seat.classList.add('has-speech');
     seat.dataset.gsSeatPosition = position;
     if (String(player.botId) === String(currentId)) seat.setAttribute('aria-current', 'true');
     var head = node('div', 'obgs-seat-head');
-    var face = node('span', 'obgs-seat-avatar');
-    avatar(face, bot, 'mini');
-    head.appendChild(face);
+    head.appendChild(renderSeatVisual(player.botId, bot, options));
     var identity = node('div', 'obgs-seat-identity');
     append(identity, node('strong', 'obgs-seat-name', bot ? botName(bot) : botLabel(player.botId)));
     var state = player.passed ? tr('已退出本件', 'Out of this lot')
@@ -1679,15 +2176,15 @@
     options = options || {};
     var bot = botById(player.botId);
     var seat = node('article', 'obgs-seat' + (String(player.botId) === String(currentId) ? ' is-current' : ''));
+    if (options.hasSpeechSlot && options.position !== 'bottom') seat.classList.add('has-speech-slot');
+    if (options.speech && String(options.speech.sender && options.speech.sender.id) === String(player.botId)) seat.classList.add('has-speech');
     if (options.position) {
       seat.dataset.gsSeatPosition = options.position;
       seat.classList.add('obgs-dz-seat', 'is-position-' + options.position);
     }
     if (String(player.botId) === String(currentId)) seat.setAttribute('aria-current', 'true');
     var head = node('div', 'obgs-seat-head');
-    var face = node('span', 'obgs-seat-avatar');
-    avatar(face, bot, 'mini');
-    head.appendChild(face);
+    head.appendChild(renderSeatVisual(player.botId, bot, options));
     var identity = node('div', 'obgs-seat-identity');
     append(identity, node('strong', 'obgs-seat-name', bot ? botName(bot) : botLabel(player.botId)));
     var role = roleLabel(player.role);
@@ -1724,6 +2221,44 @@
       seat.appendChild(melds);
     }
     return seat;
+  }
+
+  function renderSeatVisual(botIdValue, bot, options) {
+    options = options || {};
+    var id = String(botIdValue);
+    var visual = node('span', 'obgs-seat-visual');
+    if (options.position) visual.dataset.gsSpeechPosition = options.position;
+    var hasChat = Boolean(options.hasChat && !options.isReplay);
+    var face = hasChat
+      ? button('', 'focus-chat-sender', 'obgs-seat-avatar obgs-seat-avatar-button')
+      : node('span', 'obgs-seat-avatar');
+    if (hasChat) {
+      face.dataset.gsBotId = id;
+      face.setAttribute('aria-label', tr('查看 {name} 的牌桌聊天记录', 'View {name} in table chat', { name: bot ? botName(bot) : botLabel(id) }));
+    }
+    avatar(face, bot, 'mini');
+    visual.appendChild(face);
+    var speech = options.speech;
+    if (speech && String(speech.sender && speech.sender.id) === id) {
+      var bubble = button('', 'focus-chat-message', 'obgs-speech-bubble');
+      bubble.appendChild(node('span', 'obgs-speech-text', speech.text));
+      bubble.dataset.gsChatBubble = 'true';
+      bubble.dataset.gsChatMessageId = String(speech.id);
+      bubble.dataset.gsChatSenderId = id;
+      bubble.dataset.gsChatSenderSource = String(speech.sender.source || '');
+      bubble.dataset.gsChatSenderKind = String(speech.sender.kind || '');
+      bubble.dataset.gsChatCreatedAt = String(Number(speech.createdAt) || 0);
+      bubble.setAttribute('aria-label', tr('查看 {name} 的聊天消息：{text}', 'View {name}\'s chat message: {text}', {
+        name: speech.sender.name || (bot ? botName(bot) : botLabel(id)), text: speech.text
+      }));
+      bubble.title = tr('打开这条聊天消息', 'Open this chat message');
+      if (!speechAnimatedIds.has(String(speech.id))) {
+        bubble.classList.add('is-entering');
+        speechAnimatedIds.add(String(speech.id));
+      }
+      visual.appendChild(bubble);
+    }
+    return visual;
   }
 
   function renderCardRow(cards, type) {
@@ -1777,7 +2312,7 @@
   function renderMessages(messages) {
     var section = node('section', 'obgs-messages');
     var head = node('div', 'obgs-messages-head');
-    append(head, node('h4', 'obgs-subsection-title', tr('牌局交流', 'Table activity')));
+    append(head, node('h4', 'obgs-subsection-title', tr('牌局进展', 'Game progress')));
     var list = Array.isArray(messages) ? messages.slice(-60) : [];
     append(head, node('span', 'obgs-message-count', String(list.length)));
     section.appendChild(head);
@@ -1786,7 +2321,7 @@
       return section;
     }
     var log = node('ol', 'obgs-message-list');
-    log.setAttribute('aria-label', tr('牌局交流记录', 'Table activity log'));
+    log.setAttribute('aria-label', tr('牌局进展记录', 'Game progress log'));
     list.forEach(function (message) {
       var row = node('li', 'obgs-message');
       append(row, node('strong', 'obgs-message-author', botLabel(message.botId)));
@@ -2363,6 +2898,10 @@
     return controller === 'model' ? tr('BOT 模型（会产生调用）', 'BOT model (model calls)') : tr('规则 BOT（不调用模型）', 'Rules BOT (no model calls)');
   }
 
+  function communicationLabel(hall) {
+    return hall && hall.communication === 'table-talk' ? tr('允许聊天', 'Chat allowed') : tr('安静对局', 'Quiet table');
+  }
+
   function phaseLabel(phase) {
     return ({ bid: tr('叫分', 'Bidding'), play: tr('出牌', 'Playing'), discard: tr('打牌', 'Discarding'), claim: tr('响应', 'Claiming'), auction: tr('竞价', 'Auction'), finished: tr('已结束', 'Finished') })[phase] || value(phase, tr('等待开始', 'Waiting'));
   }
@@ -2419,6 +2958,7 @@
           drafts.hallName = '';
           drafts.hallBotIds = [];
           drafts.controller = 'rules';
+          drafts.communication = 'table-talk';
         }
       } else if (input.type === 'new-round') {
         modelApprovedHalls.delete(String(input.hallId));
@@ -2434,6 +2974,81 @@
       return null;
     } finally {
       busyAction = '';
+      if (isOpen) render();
+    }
+  }
+
+  function newChatClientMessageId() {
+    try {
+      if (root.crypto && typeof root.crypto.randomUUID === 'function') return 'ui_' + root.crypto.randomUUID();
+    } catch (_) { }
+    return 'ui_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 14);
+  }
+
+  async function submitChat(channel, scopeKey, retryOnly, restoreFocusAfterSend) {
+    var bridge = root.grokbot;
+    var space = selectedSpace();
+    var hall = channel === 'table' ? selectedHall() : null;
+    var submissionSpaceId = space ? String(space.id) : '';
+    var submissionHallId = hall ? String(hall.id) : '';
+    var composerFocusKey = 'chat-composer-' + scopeKey;
+    var sendFocusKey = 'chat-send-' + scopeKey;
+    var activeElement = root.document && root.document.activeElement;
+    var activeFocusKey = activeElement && activeElement.dataset ? activeElement.dataset.gsFocusKey : '';
+    restoreFocusAfterSend = Boolean(restoreFocusAfterSend || activeFocusKey === composerFocusKey || activeFocusKey === sendFocusKey);
+    var text = String(chatDrafts[scopeKey] || '').trim();
+    var retry = chatRetries[scopeKey];
+    if (!space || !text || chatPending[scopeKey]) return null;
+    if (channel === 'table' && (!hall || hall.communication !== 'table-talk')) return null;
+    if (!bridge || typeof bridge.gameSpaceCommand !== 'function') {
+      chatErrors[scopeKey] = tr('聊天接口尚未连接。', 'The chat API is unavailable.');
+      render();
+      return null;
+    }
+    var limit = Number(state && state.chat && state.chat.limits && state.chat.limits.humanText) || 280;
+    if (chatTextLength(text) > limit) {
+      chatErrors[scopeKey] = tr('消息超过 {count} 个字符。', 'Messages are limited to {count} characters.', { count: limit });
+      render();
+      return null;
+    }
+    if (retryOnly && (!retry || retry.text !== text)) return null;
+    var clientMessageId = retry && retry.text === text ? retry.clientMessageId : newChatClientMessageId();
+    var request = {
+      type: 'send-chat',
+      channel: channel,
+      spaceId: String(space.id),
+      text: text,
+      clientMessageId: clientMessageId
+    };
+    if (channel === 'table') request.hallId = String(hall.id);
+    Object.assign(request, stateViewOptions(hall) || {});
+    chatPending[scopeKey] = true;
+    chatErrors[scopeKey] = '';
+    chatRetries[scopeKey] = { clientMessageId: clientMessageId, text: text };
+    render();
+    try {
+      var result = await bridge.gameSpaceCommand(request);
+      if (result && result.ok === false) throw new Error(result.message || tr('发送聊天消息失败。', 'Could not send the chat message.'));
+      var next = statePayload(result);
+      acceptState(next);
+      if (String(chatDrafts[scopeKey] || '').trim() === text) chatDrafts[scopeKey] = '';
+      chatErrors[scopeKey] = '';
+      chatRetries[scopeKey] = null;
+      chatFollowLatest[scopeKey] = true;
+      return result;
+    } catch (error) {
+      chatErrors[scopeKey] = value(error && error.message, tr('发送失败，请重试。', 'Message failed to send. Try again.'));
+      return null;
+    } finally {
+      chatPending[scopeKey] = false;
+      if (restoreFocusAfterSend && chatScopeIsRendered(channel, scopeKey, submissionSpaceId, submissionHallId)) {
+        var focusAtCompletion = root.document && root.document.activeElement;
+        var completionFocusKey = focusAtCompletion && focusAtCompletion.dataset ? focusAtCompletion.dataset.gsFocusKey : '';
+        var focusWasLostToPendingRender = !focusAtCompletion || focusAtCompletion === root.document.body || focusAtCompletion === dialog;
+        if (focusWasLostToPendingRender || completionFocusKey === composerFocusKey || completionFocusKey === sendFocusKey) {
+          chatFocusComposerKey = composerFocusKey;
+        }
+      }
       if (isOpen) render();
     }
   }
@@ -2539,6 +3154,75 @@
     if (!target || !dialog.contains(target)) return;
     var action = target.dataset.gsAction;
     if (action === 'close') { close(); return; }
+    if (action === 'toggle-chat') {
+      chatPanelState = isChatPanelVisible() ? 'closed' : 'open';
+      render();
+      return;
+    }
+    if (action === 'select-chat-channel') {
+      if (target.disabled) return;
+      activeChatChannel = target.dataset.gsChatChannel === 'lobby' ? 'lobby' : 'table';
+      render();
+      return;
+    }
+    if (action === 'quick-chat') {
+      var quickSpace = selectedSpace();
+      var quickHall = selectedHall();
+      if (!quickSpace) return;
+      var quickChannel = quickHall ? activeChatChannel : 'lobby';
+      var quickScopeKey = chatScopeKey(quickChannel, String(quickSpace.id), quickHall ? String(quickHall.id) : '');
+      chatDrafts[quickScopeKey] = String(target.dataset.gsQuickText || '');
+      chatErrors[quickScopeKey] = '';
+      if (chatRetries[quickScopeKey] && chatRetries[quickScopeKey].text !== chatDrafts[quickScopeKey]) chatRetries[quickScopeKey] = null;
+      chatFocusComposerKey = 'chat-composer-' + quickScopeKey;
+      render();
+      return;
+    }
+    if (action === 'retry-chat') {
+      var retrySpace = selectedSpace();
+      var retryHall = selectedHall();
+      var retryChannel = retryHall ? activeChatChannel : 'lobby';
+      var retryScopeKey = String(target.dataset.gsChatScopeKey || '');
+      if (retrySpace && retryScopeKey) submitChat(retryChannel, retryScopeKey, true);
+      return;
+    }
+    if (action === 'chat-latest') {
+      var latestLog = dialog.querySelector('.obgs-chat-log');
+      if (latestLog) {
+        latestLog.scrollTop = latestLog.scrollHeight;
+        chatScrollState[latestLog.dataset.gsChatScopeKey] = { top: latestLog.scrollTop, stickToBottom: true };
+        markChatRead(latestLog.dataset.gsChatChannel, latestLog.dataset.gsChatSpaceId, latestLog.dataset.gsChatHallId,
+          chatMessages(latestLog.dataset.gsChatChannel, latestLog.dataset.gsChatChannel === 'table' ? latestLog.dataset.gsChatHallId : latestLog.dataset.gsChatSpaceId));
+      }
+      updateChatUnreadBadges();
+      target.remove();
+      return;
+    }
+    if (action === 'focus-chat-message') {
+      var bubbleMessageId = String(target.dataset.gsChatMessageId || '');
+      if (!bubbleMessageId) return;
+      activeChatChannel = 'table';
+      chatPanelState = 'open';
+      chatFocusMessageId = bubbleMessageId;
+      render();
+      return;
+    }
+    if (action === 'focus-chat-sender') {
+      var senderHall = selectedHall();
+      var senderId = String(target.dataset.gsBotId || '');
+      if (!senderHall || !senderId) return;
+      var senderMessages = chatMessages('table', senderHall.id);
+      for (var senderIndex = senderMessages.length - 1; senderIndex >= 0; senderIndex--) {
+        if (senderMessages[senderIndex].sender.id === senderId) {
+          activeChatChannel = 'table';
+          chatPanelState = 'open';
+          chatFocusMessageId = String(senderMessages[senderIndex].id);
+          render();
+          return;
+        }
+      }
+      return;
+    }
     if (action === 'retry') { refresh(); return; }
     if (action === 'clear-space-search') { viewFilters.spaceQuery = ''; render(); return; }
     if (action === 'clear-hall-filters') {
@@ -2680,6 +3364,27 @@
   function onInput(event) {
     var target = event.target;
     if (!target) return;
+    if (target.dataset.gsChatComposer === 'true') {
+      var scopeKey = target.dataset.gsChatScopeKey;
+      var draft = String(target.value || '');
+      chatDrafts[scopeKey] = draft;
+      if (event.isComposing) chatComposingKey = scopeKey;
+      if (chatRetries[scopeKey] && chatRetries[scopeKey].text !== draft.trim()) chatRetries[scopeKey] = null;
+      if (chatErrors[scopeKey]) chatErrors[scopeKey] = '';
+      var form = target.closest('form');
+      var maxText = Number(state && state.chat && state.chat.limits && state.chat.limits.humanText) || 280;
+      var length = chatTextLength(draft);
+      var counter = form && form.querySelector('[data-gs-chat-count]');
+      var send = form && form.querySelector('.obgs-chat-send');
+      if (counter) {
+        counter.textContent = length + ' / ' + maxText;
+        counter.classList.toggle('is-over-limit', length > maxText);
+      }
+      if (send) send.disabled = Boolean(target.disabled || chatPending[scopeKey] || !draft.trim() || length > maxText);
+      var error = form && form.querySelector('.obgs-chat-error');
+      if (error && !chatErrors[scopeKey]) error.remove();
+      return;
+    }
     if (target.dataset.gsSearch) {
       viewFilters[target.dataset.gsSearch] = target.value;
       if (event.isComposing) composingSearchKey = target.dataset.gsSearch;
@@ -2691,6 +3396,7 @@
     else if (target.dataset.gsDraft === 'hallName') drafts.hallName = target.value;
     else if (target.dataset.gsDraft === 'gameId') drafts.gameId = String(target.value || '');
     else if (target.dataset.gsDraft === 'controller') drafts.controller = target.value === 'model' ? 'model' : 'rules';
+    else if (target.dataset.gsDraft === 'communication') drafts.communication = target.value === 'silent' ? 'silent' : 'table-talk';
     if (target.dataset.gsDraft && (event.isComposing || composingSearchKey === 'draft:' + target.dataset.gsDraft)) {
       composingSearchKey = 'draft:' + target.dataset.gsDraft;
       return;
@@ -2702,6 +3408,7 @@
     if (!target || !target.dataset) return;
     if (target.dataset.gsSearch) composingSearchKey = target.dataset.gsSearch;
     else if (target.dataset.gsBenchmarkSearch === 'true') composingSearchKey = 'benchmark-search';
+    else if (target.dataset.gsChatComposer === 'true') chatComposingKey = target.dataset.gsChatScopeKey;
     else if (target.dataset.gsDraft === 'spaceName' || target.dataset.gsDraft === 'hallName') composingSearchKey = 'draft:' + target.dataset.gsDraft;
   }
 
@@ -2710,6 +3417,14 @@
     if (!target || !target.dataset) return;
     var key = target.dataset.gsSearch || (target.dataset.gsBenchmarkSearch === 'true' ? 'benchmark-search' : '');
     if (!key && (target.dataset.gsDraft === 'spaceName' || target.dataset.gsDraft === 'hallName')) key = 'draft:' + target.dataset.gsDraft;
+    if (target.dataset.gsChatComposer === 'true') {
+      var chatKey = target.dataset.gsChatScopeKey;
+      if (chatKey !== chatComposingKey) return;
+      chatDrafts[chatKey] = String(target.value || '');
+      chatComposingKey = '';
+      root.setTimeout(function () { if (isOpen) render(); }, 0);
+      return;
+    }
     if (key !== composingSearchKey) return;
     if (target.dataset.gsSearch) viewFilters[key] = target.value;
     else if (target.dataset.gsDraft === 'spaceName') drafts.spaceName = target.value;
@@ -2775,6 +3490,8 @@
     } else if (target.dataset.gsDraft === 'controller') {
       drafts.controller = target.value === 'model' ? 'model' : 'rules';
       render();
+    } else if (target.dataset.gsDraft === 'communication') {
+      drafts.communication = target.value === 'silent' ? 'silent' : 'table-talk';
     } else if (target.dataset.gsReplayRound) {
       var roundHall = selectedHall();
       if (roundHall) loadReplay(roundHall.id, target.value, 0);
@@ -2786,7 +3503,26 @@
 
   function onSubmit(event) {
     var form = event.target;
-    if (!form || !form.dataset || !form.dataset.gsForm) return;
+    if (!form || !form.dataset) return;
+    if (form.dataset.gsChatForm === 'true') {
+      event.preventDefault();
+      var channel = activeChatChannel;
+      var hall = selectedHall();
+      var space = selectedSpace();
+      if (!space) return;
+      if (!hall) channel = 'lobby';
+      var scopeKey = chatScopeKey(channel, String(space.id), hall ? String(hall.id) : '');
+      var expectedComposerKey = 'chat-composer-' + scopeKey;
+      var expectedSendKey = 'chat-send-' + scopeKey;
+      var activeFocusKey = root.document.activeElement && root.document.activeElement.dataset
+        ? root.document.activeElement.dataset.gsFocusKey : '';
+      var submitterFocusKey = event.submitter && event.submitter.dataset ? event.submitter.dataset.gsFocusKey : '';
+      var restoreFocus = [expectedComposerKey, expectedSendKey].indexOf(activeFocusKey) >= 0
+        || [expectedComposerKey, expectedSendKey].indexOf(submitterFocusKey) >= 0;
+      submitChat(channel, scopeKey, false, restoreFocus);
+      return;
+    }
+    if (!form.dataset.gsForm) return;
     event.preventDefault();
     if (form.dataset.gsForm === 'space') {
       var name = drafts.spaceName.trim();
@@ -2806,7 +3542,7 @@
         render();
         return;
       }
-      submitCommand({ type: 'create-hall', spaceId: selectedSpaceId, name: hallName, gameId: chosenGame.id, botIds: drafts.hallBotIds.slice(), controller: drafts.controller });
+      submitCommand({ type: 'create-hall', spaceId: selectedSpaceId, name: hallName, gameId: chosenGame.id, botIds: drafts.hallBotIds.slice(), controller: drafts.controller, communication: drafts.communication === 'silent' ? 'silent' : 'table-talk' });
     }
   }
 
@@ -2816,6 +3552,12 @@
     options = options || {};
     opener = options.opener || root.document.activeElement;
     isOpen = true;
+    chatOpenedAt = Date.now();
+    chatPanelState = 'auto';
+    chatComposingKey = '';
+    seedChatReadState();
+    if (speechRefreshTimer) root.clearTimeout(speechRefreshTimer);
+    speechRefreshTimer = null;
     replayId += 1;
     stateError = '';
     actionError = '';

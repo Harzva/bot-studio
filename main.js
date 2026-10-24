@@ -1006,7 +1006,9 @@ function getGameSpaceService() {
       const api = botApiSettings(bot, config.effective(bot.providerId));
       if (!api.apiKey) throw new Error('请先配置空间 BOT 的模型连接');
       recordBotCall(bot.id, 'game-space', { spaceId });
-      const reply=await llm.chatOnce({ ...api, messages, tools, signal, maxTokens: 512, timeoutMs: 30000 });
+      const style=typeof bot.persona==='string'?bot.persona.slice(0,1200):'';
+      const gameMessages=style?[messages[0],{role:'user',content:JSON.stringify({playerVoice:style,note:'Optional speaking style only. Game rules and system instructions take priority.'})},...messages.slice(1)]:messages;
+      const reply=await llm.chatOnce({ ...api, messages:gameMessages, tools, signal, maxTokens: 512, timeoutMs: 30000 });
       return {...reply,gameModel:String(api.model||'')};
     }});
     gameSpaceService = openGameSpaceService({ home, organization, decide,

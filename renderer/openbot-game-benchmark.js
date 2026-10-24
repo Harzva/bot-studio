@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
 
-  var filters = { source: 'demo', game: 'all', dimension: 'users', query: '' };
+  var filters = { source: 'demo', game: 'all', dimension: 'users', communication: 'silent', query: '' };
   var result = null;
   var resultKey = '';
   var error = '';
@@ -28,7 +28,7 @@
     return item;
   }
   function append(parent, child) { if (child) parent.appendChild(child); return child; }
-  function currentKey() { return [filters.source, filters.game, filters.dimension].join('|'); }
+  function currentKey() { return [filters.source, filters.game, filters.dimension, filters.communication].join('|'); }
   function safeLogoSrc(input) {
     var match = String(input || '').match(/(?:^|\/)agent-logos\/([a-z0-9-]+)\.(svg|png)$/i);
     var key = match ? match[1].toLowerCase() : 'generic';
@@ -67,7 +67,7 @@
     loading = true;
     error = '';
     paint(host);
-    Promise.resolve(bridge.gameSpaceBenchmark({ source: filters.source, game: filters.game, dimension: filters.dimension }))
+    Promise.resolve(bridge.gameSpaceBenchmark({ source: filters.source, game: filters.game, dimension: filters.dimension, communication: filters.communication }))
       .then(function (data) {
         if (id !== requestId) return;
         if (data && data.ok === false) throw new Error(data.message || tr('读取排行榜失败。', 'Could not load leaderboard data.'));
@@ -112,6 +112,9 @@
     ]));
     filtersRow.appendChild(renderFilter('game', tr('游戏', 'Game'), 'obgs-benchmark-game',
       [['all', tr('全部游戏', 'All games')]].concat(gameList().map(function (meta) { return [text(meta.id), gameName(meta.id)]; }))));
+    filtersRow.appendChild(renderFilter('communication', tr('桌内交流', 'Table chat'), 'obgs-benchmark-communication', [
+      ['silent', tr('安静对局', 'Quiet games')], ['table-talk', tr('允许聊天', 'Chat allowed')]
+    ]));
     toolbar.appendChild(filtersRow);
     host.appendChild(toolbar);
     host.appendChild(renderDimensionTabs());
@@ -139,6 +142,9 @@
       return;
     }
     host.appendChild(renderSummary(result));
+    append(host, node('p', 'obgb-communication-note', filters.communication === 'table-talk'
+      ? tr('当前仅统计开启桌内聊天的对局；安静对局会单独计入另一组排行榜。', 'This view ranks games with table chat only. Quiet games appear in a separate leaderboard.')
+      : tr('当前仅统计安静对局；开启桌内聊天的对局会单独计入另一组排行榜。演示数据仅包含安静对局。', 'This view ranks quiet games only. Games with table chat appear separately; demo data contains quiet games only.')));
     if (filters.source === 'local' && filters.dimension === 'models') {
       append(host, node('p', 'obgb-explainer', tr(
         '只统计已完成且关联到当前模型 ID 的 DSH 调用对局；规则 BOT 和无法归属模型的参与不计入。',
@@ -223,6 +229,7 @@
     values.forEach(function (entry) {
       var option = node('option', '', entry[1]);
       option.value = entry[0];
+      if (key === 'communication' && filters.source === 'demo' && entry[0] === 'table-talk') option.disabled = true;
       select.appendChild(option);
     });
     select.value = filters[key];
@@ -348,8 +355,9 @@
     var target = event.target;
     if (!target || !target.dataset || !target.dataset.gsBenchmarkFilter) return;
     var key = target.dataset.gsBenchmarkFilter;
-    if (key !== 'source' && key !== 'game') return;
+    if (key !== 'source' && key !== 'game' && key !== 'communication') return;
     filters[key] = target.value;
+    if (key === 'source' && filters.source === 'demo') filters.communication = 'silent';
     request(currentHost);
   }
 
