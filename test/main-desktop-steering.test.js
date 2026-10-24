@@ -84,6 +84,7 @@ async function fixture(t, options = {}) {
     bindAppDemoTurn: () => null,
     appDemoDependencies: turn => { assert.equal(turn, null); return {}; },
     closeAppDemoTurn: async turn => { assert.equal(turn, null); },
+    browserRecordingHost: null, closeBrowserRecordingTurn: async () => {},
     ownerSettingHandlers: new Map(),
     // An installed supervisor participates in state replacement as well as stop.
     supervisor: options.supervisor ? { syncAuthority() {}, ...options.supervisor } : null,

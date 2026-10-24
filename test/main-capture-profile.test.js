@@ -10,7 +10,7 @@ const last = source.indexOf('function profileRevision()', first);
 assert(first >= 0 && last > first);
 function fixture() {
   const context = { executionClosing: false, marketFleetService:null, gameSpaceService:null, gameMarket:null, gameRoomRecordingHost:null, projectWatchDesktop:null, appRecording: null, capturePluginManager: null,
-    localDiscoveryHost: null, projectCollaborationHost: null, magpieManager: null, superterminalManager: null, supervisor: null,
+    browserRecordingHost: null, localDiscoveryHost: null, projectCollaborationHost: null, magpieManager: null, superterminalManager: null, supervisor: null,
     botServiceManager: null, feishuManager: null, desktopSteering: null, cloudOnboarding: null,
     streams: new Set(), toolRuns: new Set(), screenClaims: new Set(), healthChecks: new Set(), executions: new Set(),
     hub: { chains: new Set(), turns: new Set(), pendingBindings: new Set() }, board: { list: () => [] } };
@@ -30,6 +30,11 @@ test('capture backend pending work prevents replacement even after the recording
   f.appRecording = { active: null }; f.capturePluginManager = { busy: () => busy };
   assert.equal(f.profileIdle(), false);
   busy = false; assert.equal(f.profileIdle(), true);
+});
+test('browser presentation reservation blocks profile replacement even before recorder readiness', () => {
+  const f = fixture(); f.browserRecordingHost = { busy: true };
+  assert.equal(f.profileIdle(), false); assert.equal(f.profileIdle({ marketCommit: true }), false);
+  f.browserRecordingHost.busy = false; assert.equal(f.profileIdle(), true);
 });
 test('capture idleness does not bypass discovery or existing execution gates', () => {
   const f = fixture(); f.capturePluginManager = { busy: () => false };

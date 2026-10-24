@@ -120,3 +120,30 @@ test('remote download hash mismatch is rejected before the save picker or any wr
   assert.equal((await f.request('browser:save-download', { artifactId: 'artifact_owned' })).code, 'BROWSER_DOWNLOAD_CHANGED');
   assert.equal(f.saves.length, 0); assert.equal(fs.existsSync(path.join(f.dir, 'picker-saved.txt')), false);
 });
+
+test('layout updates and detach preserve the recorder-owned presentation but reject stale targets', async () => {
+  const handlers = new Map(), sessions = new Map();
+  let hidden = 0, embedded = 0;
+  const state = { ok: true, running: true, owner: 'human', generation: 4, inputRevision: 2 };
+  const session = { visible: true, win: { embed() { embedded++; }, hide() { hidden++; } } };
+  sessions.set('a', session);
+  const workbench = registerBrowserWorkbench({ handle: (name, fn) => handlers.set(name, fn),
+    screens: { status: () => ({ ...state }) }, manager: { sessions },
+    getWindow: () => ({ isDestroyed: () => false, getContentBounds: () => ({ width: 800, height: 600 }), webContents: { getZoomFactor: () => 1 } }),
+    bot() {}, isRemote: () => false, assertTarget() {}, assertOpen() {}, audit() {}, dialog: {} });
+  const embed = values => handlers.get('browser:embed')({}, { botId: 'a', generation: 4, inputRevision: 2,
+    bounds: { x: 0, y: 0, width: 500, height: 400 }, ...values });
+  assert.equal((await embed()).embedded, true); assert.equal(embedded, 1);
+  session.recordingLease = {}; state.owner = 'agent';
+  workbench.detachAll(); assert.equal(hidden, 0); assert.equal(session.visible, true);
+  for (const visible of [true, false]) {
+    const result = await embed({ visible });
+    assert.equal(result.ok, true); assert.equal(result.recordingActive, true); assert.equal(result.embedded, false);
+  }
+  assert.equal(embedded, 1); assert.equal(hidden, 0);
+  assert.equal((await embed({ generation: 3 })).code, 'STALE_SCREEN');
+  delete session.recordingLease;
+  assert.equal((await embed()).code, 'SCREEN_NOT_TAKEN_OVER');
+  state.owner = 'human'; assert.equal((await embed()).embedded, true);
+  workbench.detachAll(); assert.equal(hidden, 1); assert.equal(session.visible, false);
+});

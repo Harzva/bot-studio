@@ -53,6 +53,30 @@ test('a different Bot cannot stop or read a recording', async t => {
   await service.stop('a', started.recordingId);
   assert.throws(() => service.read('b', started.recordingId), /不属于/);
 });
+test('export reads only finalized owned MP4 bytes and rejects unfinished, foreign, replaced and truncated media', async t => {
+  const f = fixture(t), started = await f.service.start('a');
+  assert.throws(() => f.service.readVideoForExport('a', started.recordingId));
+  const result = await f.service.stop('a', started.recordingId);
+  const exported = f.service.readVideoForExport('a', started.recordingId);
+  assert.equal(exported.bytes.length, result.bytes); assert.equal(exported.bytes.toString('ascii', 4, 8), 'ftyp');
+  assert.match(exported.sha256, /^[a-f0-9]{64}$/);
+  assert.throws(() => f.service.readVideoForExport('b', started.recordingId), /不属于/);
+  const file = path.join(f.root, started.recordingId, 'video.mp4'), original = file + '.original';
+  fs.renameSync(file, original); fs.symlinkSync(original, file);
+  assert.throws(() => f.service.readVideoForExport('a', started.recordingId));
+  fs.unlinkSync(file); fs.writeFileSync(file, exported.bytes.subarray(0, 12));
+  assert.throws(() => f.service.readVideoForExport('a', started.recordingId));
+});
+
+test('browser recording tool accepts only bounded audio/duration options and cannot supply a target window', async () => {
+  const tool = createAppObservationTool(), calls = [], deps = { appObserve: async args => { calls.push(args); return { ok: true }; } };
+  await tool.run({ action: 'start-browser-recording' }, deps);
+  await tool.run({ action: 'start-browser-recording', audioMode: 'system', maxDurationSeconds: 180 }, deps);
+  for (const value of [{ source: 'screen' }, { targetId: 'a'.repeat(32) }, { windowId: 123 }, { botId: 'other' }, { audioMode: 'silent' }, { maxDurationSeconds: 181 }, { maxDurationSeconds: 0 }, { maxDurationSeconds: 2.5 }]) {
+    await assert.rejects(tool.run({ action: 'start-browser-recording', ...value }, deps), { code: 'INVALID_PARAMS' });
+  }
+  assert.equal(calls.length, 2);
+});
 test('missing microphone permission prevents process launch and never downgrades to silent video', async t => {
   const f = fixture(t, { permission: 'denied' });
   await assert.rejects(f.service.start('a'), { code: 'APP_RECORDING_PERMISSION_REQUIRED' }); assert.equal(f.calls, 0);

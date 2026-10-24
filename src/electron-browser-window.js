@@ -22,6 +22,11 @@ function createElectronBrowserWindow(botId, { dir, viewport = { width: 1280, hei
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
   const tabs = new Map();
   let current, parent = host, bounds = { x: 0, y: 0, ...viewport }, closing = false, finished = false, backend;
+  let presentationRevision = 0;
+  const endRecordingPresentation = () => {
+    presentationRevision++;
+    if (!host.isDestroyed()) { host.setIgnoreMouseEvents(false); host.setFocusable(true); }
+  };
   let resolveClosed;
   const closed = new Promise(resolve => { resolveClosed = resolve; });
   const live = () => {
@@ -65,7 +70,7 @@ function createElectronBrowserWindow(botId, { dir, viewport = { width: 1280, hei
       event.preventDefault?.();
     };
     for (const event of ['will-navigate', 'will-frame-navigate', 'will-redirect']) wc.on(event, denyNavigation);
-    for (const name of ['did-navigate', 'did-navigate-in-page', 'did-frame-navigate', 'page-title-updated',
+    for (const name of ['did-start-navigation', 'did-navigate', 'did-navigate-in-page', 'did-frame-navigate', 'page-title-updated',
       'did-start-loading', 'did-stop-loading', 'did-finish-load', 'did-fail-load', 'render-process-gone']) {
       wc.on(name, (...args) => { if (current === tab) events.emit(name, ...args); });
     }
@@ -119,12 +124,38 @@ function createElectronBrowserWindow(botId, { dir, viewport = { width: 1280, hei
   wrapper.loadURL = url => live().loadURL(url);
   wrapper.isDestroyed = () => closing && tabs.size === 0;
   wrapper.whenClosed = () => closed;
-  wrapper.embed = (target, area) => { live(); host.hide(); parent = target; bounds = area; mount(current, parent, bounds); return { embedded: true }; };
+  wrapper.embed = (target, area) => { live(); endRecordingPresentation(); host.hide(); parent = target; bounds = area; mount(current, parent, bounds); return { embedded: true }; };
   wrapper.hide = () => {
     if (closing) return;
+    endRecordingPresentation();
     parent = host; bounds = { x: 0, y: 0, ...viewport }; mount(current, parent, bounds); host.hide();
   };
   wrapper.show = () => { wrapper.hide(); host.show(); };
+  // Trusted main-process seam. An agent may present its page for recording,
+  // but the visible window stays noninteractive until explicit human takeover.
+  // This is separate from show(), which remains a human-control operation.
+  wrapper.beginRecordingPresentation = actor => {
+    if (!['agent', 'human'].includes(actor)) fail('BAD_ACTOR', '录制操作者无效');
+    live(); wrapper.hide();
+    const tab = current, revision = presentationRevision;
+    if (actor === 'agent') { host.setIgnoreMouseEvents(true, { forward: true }); host.setFocusable(false); host.showInactive(); }
+    else host.show();
+    const mediaId = host.getMediaSourceId();
+    let released = false;
+    const validate = () => {
+      if (released || closing || presentationRevision !== revision || current !== tab || tab.parent !== host || parent !== host ||
+          tab.wc.isDestroyed() || host.isDestroyed() || !host.isVisible() || host.isMinimized() || host.getMediaSourceId() !== mediaId)
+        fail('BROWSER_RECORDING_TARGET_CHANGED', '录制的浏览器窗口或标签页已变化');
+    };
+    try { validate(); } catch (error) { wrapper.hide(); throw error; }
+    return Object.freeze({ window: host, pageId: tab.id, validate,
+      release: () => {
+        if (released) return; released = true;
+        // Never hide or remount a window that a newer control operation owns.
+        if (!closing && presentationRevision === revision) wrapper.hide();
+      }
+    });
+  };
   wrapper.close = () => {
     if (!closing) {
       closing = true;
@@ -138,7 +169,7 @@ function createElectronBrowserWindow(botId, { dir, viewport = { width: 1280, hei
     return closed;
   };
   wrapper.destroy = wrapper.close;
-  host.on('close', event => { if (!closing) { event.preventDefault(); host.hide(); wrapper.emit('hidden'); } });
+  host.on('close', event => { if (!closing) { event.preventDefault(); endRecordingPresentation(); host.hide(); wrapper.emit('hidden'); } });
   Object.defineProperty(wrapper, 'browserView', { get: () => current?.view });
   try {
     createTab();

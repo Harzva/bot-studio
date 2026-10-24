@@ -532,6 +532,16 @@ class AppRecording {
     if (expectedScope !== undefined) check(sameScope(roomScope(expectedScope, botId), metadata.scope), '录像不属于指定 Bot 和房间 scope');
     return structuredClone(metadata);
   }
+  readVideoForExport(botId, recordingId) {
+    const { directory, metadata } = this._metadata(botId, recordingId);
+    const opened = this._open(directory, 'video.mp4', MAX_VIDEO);
+    try {
+      check(opened.size === metadata.bytes, '录像文件大小已变化');
+      const bytes = fs.readFileSync(opened.fd);
+      check(bytes.toString('ascii', 4, 8) === 'ftyp', '录制文件不是 MP4');
+      return { bytes, sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
+    } finally { fs.closeSync(opened.fd); }
+  }
   describe(botId, recordingId, options) { return this.getMetadata(botId, recordingId, options); }
   readFrame(botId, recordingId, frameIndex = 0) {
     const { directory, metadata, frameTimes } = this._metadata(botId, recordingId);

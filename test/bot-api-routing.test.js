@@ -52,6 +52,7 @@ function mainHandlers(globals) {
     '\n({botApiSettings, botHealthPlan, browserToolOptions, runDesktopToolChat, stageDesktopTerminal, chat: handlers.get("llm:chat")});', {
     // Capture is outside this fixture: disable its adapter, prompts and media history.
     bindAppDemoTurn: () => null, appDemoDependencies: () => ({}), closeAppDemoTurn: async () => {},
+    browserRecordingHost: null, closeBrowserRecordingTurn: async () => {},
     appObservationDeps: () => ({}), appObservationStatus: () => ({ supported: false }),
     FEISHU_PHONE_TOOLS: ['feishu_phone_targets', 'feishu_phone_notify'], feishuPhoneForBot: () => undefined,
     androidPhoneDeps: () => ({}), androidPhoneTurns: new Map(), closeAndroidPhoneTurn: async () => {},

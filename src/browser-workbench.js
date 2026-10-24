@@ -13,6 +13,9 @@ function registerBrowserWorkbench({ handle, screens, manager, getWindow, bot, is
   let embeddedBot = null;
   const detach = id => {
     const session = manager.sessions.get(id);
+    // The native recorder owns presentation until physical shutdown; automatic
+    // workbench layout/visibility updates must not remount or hide that window.
+    if (session?.recordingLease) { if (embeddedBot === id) embeddedBot = null; return; }
     if (session?.win?.hide) session.win.hide();
     if (session) session.visible = false;
     if (embeddedBot === id) embeddedBot = null;
@@ -58,6 +61,11 @@ function registerBrowserWorkbench({ handle, screens, manager, getWindow, bot, is
   }));
   handle('browser:embed', safe((_event, request = {}) => {
     const id = String(request.botId || ''); bot(id);
+    if (manager.sessions.get(id)?.recordingLease) {
+      const current = validate(id, request);
+      if (embeddedBot === id) embeddedBot = null;
+      return { ...current, ok: true, embedded: false, recordingActive: true };
+    }
     if (request.visible === false) { detach(id); return { ok: true, embedded: false }; }
     if (isRemote(id)) return { ok: false, code: 'REMOTE_BROWSER_VIEW', message: '节点浏览器通过远端画面接管' };
     const current = human(id, request), session = manager.sessions.get(id), window = getWindow();

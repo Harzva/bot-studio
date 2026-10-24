@@ -156,7 +156,7 @@
     "test:ag-ui-service-ui": "node test/ag-ui-service.e2e.js",
     "test:app-accounts": "node --test test/app-account-host.test.js",
     "test:app-accounts-ui": "node test/app-accounts.e2e.js",
-    "test:game-space": "node --test test/game-space.test.js test/game-space-dsh.test.js test/main-game-space.test.js test/game-art.test.js test/game-benchmark.test.js test/game-sealed-bid.test.js",
+    "test:game-space": "node --test test/game-space.test.js test/game-space-dsh.test.js test/main-game-space.test.js test/game-art.test.js test/game-benchmark.test.js test/game-sealed-bid.test.js test/game-rails.test.js test/game-rails-dsh.test.js test/game-tycoon.test.js test/game-tycoon-dsh.test.js test/game-caravan.test.js test/game-lantern-watch.test.js test/game-lantern-watch-dsh.test.js test/game-social.test.js",
     "test:game-space-ui": "node test/game-space.e2e.js",
     "test:game-sealed-bid-ui": "node test/game-sealed-bid-ui.e2e.js",
     "game:lab": "node scripts/game-space-lab.js",
@@ -173,7 +173,7 @@
     "test:app-observation": "node --test test/app-observation.test.js test/app-observation-macos.test.js test/capture-workspace-authority.test.js",
     "test:app-observation-ui": "node test/app-observation.e2e.js",
     "build:recording-helper": "node scripts/build-recording-helper.js",
-    "test:app-recording": "node --test test/app-recording.test.js test/app-recording-native.test.js test/app-recording-reservation.test.js test/app-recording-partial.test.js",
+    "test:app-recording": "node --test test/app-recording.test.js test/app-recording-native.test.js test/app-recording-reservation.test.js test/app-recording-partial.test.js && npm run test:browser-recording",
     "test:app-recording-ui": "node test/app-recording.e2e.js",
     "test:desktop-capture-plugin": "node --test test/desktop-capture-plugin-manager.test.js test/desktop-capture-bundle.test.js test/desktop-capture-download.test.js test/main-capture-profile.test.js",
     "test:room-capture": "node --test test/game-room-capture.test.js test/game-room-recording-host.test.js test/game-room-recording-history.test.js",
@@ -188,7 +188,13 @@
     "test:android-phone": "node --test test/android-device-driver.test.js test/android-device-host.test.js test/android-device-tools.test.js test/hardware-inventory.test.js",
     "build:habblaud-office": "node scripts/build-habblaud-office.js",
     "test:habblaud-office": "node --test test/habblaud-projection.test.js test/habblaud-runtime.test.js && node test/habblaud-office.e2e.js",
-    "test:office-plazas": "node --test test/executor-catalog.test.js test/office-config-notifications.test.js test/office-availability-renderer.test.js test/office-availability.test.js test/habblaud-projection.test.js test/habblaud-runtime.test.js test/office-plazas-candidate-helper.test.js"
+    "test:office-plazas": "node --test test/executor-catalog.test.js test/office-config-notifications.test.js test/office-availability-renderer.test.js test/office-availability.test.js test/habblaud-projection.test.js test/habblaud-runtime.test.js test/office-plazas-candidate-helper.test.js",
+    "test:game-rails-ui": "node test/game-rails.e2e.js",
+    "test:game-tycoon-ui": "node test/game-tycoon.e2e.js",
+    "test:game-caravan-ui": "node test/game-caravan-ui.e2e.js",
+    "test:game-lantern-watch-ui": "node test/game-lantern-watch.e2e.js",
+    "test:game-social-ui": "node test/game-social.e2e.js",
+    "test:browser-recording": "node --test --test-concurrency=1 test/browser-recording-host.test.js test/browser-recording-lease.test.js test/browser-recording-main-scope.test.js test/app-recording-owned-window.test.js test/browser-recording-ui.test.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

@@ -332,6 +332,11 @@ class ScreenManager {
       win.webContents.on('did-navigate', pageChanged);
       win.webContents.on('did-navigate-in-page', pageChanged);
       win.webContents.on('browser-page-changed', pageChanged);
+      // Invalidate recording authority before the next top-level document can
+      // paint, including reloads that keep the same URL. Subframe loading is normal.
+      win.webContents.on('did-start-navigation', (event, _url, _inPlace, mainFrame) => {
+        if ((event?.isMainFrame ?? mainFrame) === true) s.recordingNavigationRevision = (s.recordingNavigationRevision || 0) + 1;
+      });
     } catch (e) {}
     try { this._secureWindow(win, s); } catch (e) {
       return { error: '虚拟屏幕安全策略初始化失败' };
@@ -779,7 +784,7 @@ class ScreenManager {
     const identity = { botId: id, screenId: 'screen_' + id, generation: this.generations.get(id) || 0 };
     if (!s || s.closed) return { ok: true, running: false, ...identity, owner: 'agent', viewport: VIEWPORT };
     return {
-      ok: true, running: true, ...identity, owner: s.owner, visible: s.visible,
+      ok: true, running: true, ...identity, owner: s.owner, visible: s.visible, recordingActive: !!s.recordingLease,
       inputRevision: s.inputRevision, observedRevision: s.observedRevision, paintSequence: s.paintSequence,
       url: s.url, title: s.title, shots: s.shots, lastShot: s.lastShot, lastAt: s.lastAt,
       lastError: s.lastError, loading: s.loading, pending: s.pending, viewport: VIEWPORT
@@ -883,6 +888,47 @@ class ScreenManager {
   }
 
   resources() { return this.resourcePool.resources(); }
+  // The returned capability never leaves the main process. Its lifetime is
+  // independent of the action queue so Play/Stop can execute during capture.
+  async acquireRecordingLease(botId, opts = {}) {
+    const s = this.sessions.get(botId);
+    if (!s || s.closed) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: '请先打开要录制的浏览器页面' };
+    return this._enqueue(s, opts, async ticket => {
+      this._guard(s, ticket, true);
+      await opts.guard?.();
+      this._guard(s, ticket, true);
+      if (s.recordingLease) throw this._failure('APP_RECORDING_BUSY', '这个浏览器窗口正在录制');
+      if (typeof s.win.beginRecordingPresentation !== 'function') throw this._failure('BROWSER_RECORDING_UNAVAILABLE', '当前浏览器不支持窗口录制');
+      const holder = Symbol('browser-recording'), releaseHold = this.hold(botId, holder);
+      let presentation;
+      try {
+        presentation = s.win.beginRecordingPresentation(ticket.actor);
+        s.recordingLease = holder;
+        const documentRevision = s.documentRevision || 0;
+        const navigationRevision = s.recordingNavigationRevision || 0;
+        const checkDocument = () => {
+          if ((s.documentRevision || 0) !== documentRevision || (s.recordingNavigationRevision || 0) !== navigationRevision)
+            throw this._failure('BROWSER_RECORDING_TARGET_CHANGED', '录制期间页面已导航或标签页已切换');
+        };
+        let released = false;
+        const guard = async () => {
+          if (released) throw this._failure('BROWSER_RECORDING_TARGET_CHANGED', '浏览器录制绑定已结束');
+          this._guard(s, ticket, true);
+          checkDocument();
+          presentation.validate(); await opts.guard?.();
+          this._guard(s, ticket, true); presentation.validate();
+          checkDocument();
+        };
+        await guard();
+        return Object.freeze({ ok: true, window: presentation.window, pageId: presentation.pageId,
+          screenId: s.screenId, generation: s.generation, guard,
+          release: () => { if (released) return; released = true; presentation.release();
+            if (s.recordingLease === holder) s.recordingLease = null;
+            releaseHold(); }
+        });
+      } catch (error) { presentation?.release(); if (s.recordingLease === holder) s.recordingLease = null; releaseHold(); throw error; }
+    }, false);
+  }
   hold(botId, holderId) { return this.resourcePool.hold(botId, holderId); }
   whenClosed(botId) { return this.resourcePool.whenClosed(botId); }
   closeAndWait(botId) { return this.resourcePool.closeAndWait(botId); }
