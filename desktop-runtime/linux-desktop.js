@@ -55,6 +55,7 @@ class LinuxDesktop {
     this.clipboard = null;
     this.browser = null;
     this.browserStarting = null;
+    this.lastBrowserClose = null;
     this.sessionDir = null;
     this.sessionMarker = null;
     this.env = null;
@@ -142,6 +143,7 @@ class LinuxDesktop {
     if (!this.available) fail('桌面运行时需要 Linux 与完整桌面组件', 'DESKTOP_RUNTIME_UNAVAILABLE');
     if (this.sessionDir) await this.close();
     this.stopping = false;
+    this.lastBrowserClose = null;
     await fsp.mkdir(this.home, { recursive: true, mode: 0o700 });
     const homeStat = await fsp.lstat(this.home);
     if (!homeStat.isDirectory() || homeStat.isSymbolicLink()) fail('桌面 home 必须为私有目录', 'BAD_DESKTOP_HOME');
@@ -261,6 +263,15 @@ class LinuxDesktop {
     } else if (action.type === 'type') {
       if (this.clipboard) await this.settle(this.clipboard);
       aborted(signal);
+      // ASCII key events stay ordered with preceding focus/select shortcuts.
+      // Chromium clipboard reads are asynchronous and can otherwise append
+      // a URL before the omnibox selection has settled on a busy desktop.
+      if (action.text.length <= 1024 && /^[\x20-\x7e]+$/.test(action.text)) {
+        await this.command('xdotool', ['type', '--clearmodifiers', '--delay', '1', '--file', '-'], {
+          signal, state, input: Buffer.from(action.text, 'ascii'), timeout: 10000
+        });
+        return {};
+      }
       state.dispatched = true;
       this.clipboard = this.child('xclip', ['-selection', 'clipboard', '-in', '-quiet'], {
         input: Buffer.from(action.text, 'utf8'), persistent: true
@@ -334,16 +345,45 @@ class LinuxDesktop {
     await this.command('xdotool', ['keyup', 'Shift_L', 'Shift_R', 'Control_L', 'Control_R', 'Alt_L', 'Alt_R', 'Super_L', 'Super_R',
       'mouseup', '1', 'mouseup', '2', 'mouseup', '3'], { timeout: 2000 });
   }
-  async close() {
-    this.stopping = true;
-    this.interrupt();
-    // Keep X11 and D-Bus available while Chromium flushes its persistent
-    // profile. Disconnecting them first can turn an orderly close into a crash.
-    if (this.browser) {
-      const browser = this.browser;
+  async closeBrowser() {
+    const browser = this.browser;
+    if (!browser || browser.exitCode != null || browser.signalCode) return;
+    const current = this.processIdentity(browser.pid);
+    if (browser.desktopIdentity && current?.starttime !== browser.desktopIdentity.starttime) return;
+    // Ask the WM to close only this tracked browser's windows. Chromium can
+    // delay cookie writes; SIGTERM alone may leave its newest profile state
+    // unflushed and restore stale tabs on the next open.
+    try {
+      const result = await this.command('xdotool', ['search', '--all', '--onlyvisible', '--pid', String(browser.pid),
+        '--class', '[Cc]hrom|[Gg]oogle-chrome'], { timeout: 2000 });
+      const windows = [...new Set(result.stdout.trim().split('\n').filter(id => /^\d+$/.test(id)))];
+      const deadline = Date.now() + 2000;
+      for (const window of windows) {
+        if (browser.exitCode != null || browser.signalCode || Date.now() >= deadline) break;
+        // Older xdotool windowclose calls XDestroyWindow, bypassing profile
+        // shutdown. This private DISPLAY is closing; focus the exact owned XID
+        // and let xfwm4 deliver its normal Alt+F4 close request instead.
+        await this.command('xdotool', ['windowactivate', '--sync', window, 'key', '--clearmodifiers', 'alt+F4'], {
+          timeout: Math.max(100, deadline - Date.now())
+        });
+      }
+    } catch (_) { /* A vanished window or unresponsive WM uses the bounded fallback. */ }
+    await Promise.race([browser.result.catch(() => {}), wait(2500)]);
+    let signalFallback = false;
+    if (browser.exitCode == null && !browser.signalCode) {
+      signalFallback = true;
       this.kill(browser);
       await Promise.race([browser.result.catch(() => {}), wait(750)]);
     }
+    this.lastBrowserClose = { method: signalFallback ? 'signal-fallback' : 'window-manager',
+      normalExitConfirmed: !signalFallback && browser.exitCode === 0 && !browser.signalCode,
+      exitCode: browser.exitCode, signal: browser.signalCode || null };
+  }
+  async close() {
+    this.stopping = true;
+    this.interrupt();
+    // Keep X11 and D-Bus available until Chromium has flushed its profile.
+    await this.closeBrowser();
     for (const child of this.children) this.kill(child);
     // Daemonized D-Bus/browser descendants inherit only this session's random
     // marker. Shared UID, names, DISPLAY numbers and PPIDs are not ownership.
@@ -387,23 +427,29 @@ class LinuxDesktop {
     const end = Date.now() + 2500;
     let signal = 'SIGTERM';
     for (;;) {
-      const owned = await this.ownedProcesses();
-      if (!owned.length) return;
-      if (Date.now() >= end) fail('桌面进程仍未退出，关闭结果未确认', 'DESKTOP_CLOSE_UNCONFIRMED');
-      for (const { pid, starttime } of owned) {
-        const current = this.processIdentity(pid, true);
-        if (!current || current.zombie || current.starttime !== starttime) continue;
-        // Revalidate the marker too: a process may exec into another session.
-        try {
-          const env = fs.readFileSync(path.join(this.procRoot, String(pid), 'environ'), 'utf8');
-          if (!env.split('\0').includes(SESSION_MARKER + '=' + this.sessionMarker)) continue;
-          if (this.processIdentity(pid, true)?.starttime !== starttime) continue;
-          this.signalProcess(pid, signal);
-        } catch (error) {
-          if (!['ENOENT', 'ESRCH'].includes(error.code)) throw Object.assign(new Error('无法终止已归属桌面进程，关闭结果未确认'), {
-            code: 'DESKTOP_CLOSE_UNCONFIRMED', cause: error
-          });
+      try {
+        const owned = await this.ownedProcesses();
+        if (!owned.length) return;
+        if (Date.now() >= end) fail('桌面进程仍未退出，关闭结果未确认', 'DESKTOP_CLOSE_UNCONFIRMED');
+        for (const { pid, starttime } of owned) {
+          const current = this.processIdentity(pid, true);
+          if (!current || current.zombie || current.starttime !== starttime) continue;
+          try {
+            // Revalidate marker and starttime directly before signaling.
+            const env = fs.readFileSync(path.join(this.procRoot, String(pid), 'environ'), 'utf8');
+            if (!env.split('\0').includes(SESSION_MARKER + '=' + this.sessionMarker)) continue;
+            if (this.processIdentity(pid, true)?.starttime !== starttime) continue;
+            this.signalProcess(pid, signal);
+          } catch (error) { if (!['ENOENT', 'ESRCH'].includes(error.code)) throw error; }
         }
+      } catch (error) {
+        // Exiting sandbox processes can briefly deny /proc reads. Observe
+        // again within the same deadline; never signal an uncertain PID.
+        if (Date.now() < end) { await wait(50); continue; }
+        if (error.code === 'DESKTOP_CLOSE_UNCONFIRMED') throw error;
+        throw Object.assign(new Error('无法核对桌面进程归属，关闭结果未确认'), {
+          code: 'DESKTOP_CLOSE_UNCONFIRMED', cause: error
+        });
       }
       await wait(signal === 'SIGTERM' ? 750 : 50);
       signal = 'SIGKILL';

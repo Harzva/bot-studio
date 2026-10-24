@@ -18,7 +18,7 @@ function fixture() {
   const connection = { connected: true, host: { id: 'owned_host' }, epoch: 3 };
   const mutations = [], events = [], handlers = new Map();
   const globals = {
-    remoteTaskProjection: new RemoteTaskProjection(), currentState: state, tasksLib,
+    remoteTaskProjection: new RemoteTaskProjection(), currentState: state, tasksLib, supervisor: null,
     remoteExecution: { status: () => connection },
     board: { list: () => local, get: id => local.find(task => task.id === id),
       cancel: id => { mutations.push(['cancel', id]); return { ok: true }; },

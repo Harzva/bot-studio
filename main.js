@@ -235,6 +235,8 @@ function feishuConnections() {
   return feishuManager;
 }
 const { RemoteExecution } = require('./src/remote-execution');
+const { RemoteExecutionPool } = require('./src/remote-execution-pool');
+const cloudHostBindings = require('./src/cloud-host-bindings');
 // Supplied only to local personal runs. Remote Feishu messages keep their text-only gateway.
 function feishuPhoneForBot(botId) {
   return { targets: () => feishuConnections().phoneTargets(botId),
@@ -614,11 +616,9 @@ const viewerTokens = fileViewerLib.createTokenStore();
 // process, never from renderer-supplied claims or another Bot's private state.
 function desktopContextOptions(bot, task) {
   const local = executionHost ? executionHost.describe() : {};
-  const remote = remoteExecution ? remoteExecution.status() : null;
   const hosts = [local];
-  if (remote && remote.connected && remote.host) hosts.push({ ...remote.host,
-    platform: remote.runtime && remote.runtime.platform || remote.host.platform,
-    connection: 'remote' });
+  for (const remote of remoteExecution?.status().nodes || []) if (remote.connected && remote.host) hosts.push({ ...remote.host,
+    platform: remote.runtime && remote.runtime.platform || remote.host.platform, connection: 'remote' });
   return {
     directory: { bots: currentState.bots || [], primaryBotId: currentState.primaryBotId, hosts },
     runtime: { runtimeId: desktopRuntimeInfo && desktopRuntimeInfo.runtimeId,
@@ -1536,6 +1536,13 @@ function saveRendererState(incoming) {
     state = protectWorkspaceBindings(state, currentState);
     state = protectRendererBotSettings(state, currentState).state;
     state = protectRendererPreferences(state, currentState).state;
+    // Host assignment is checked by node:bind-bot; stale renderer saves cannot undo it.
+    state.bots = state.bots.map(bot => {
+      const previous = currentState.bots.find(value => value.id === bot.id);
+      const next = { ...bot }; delete next.nodeHostId;
+      if (previous?.nodeHostId) next.nodeHostId = previous.nodeHostId;
+      return next;
+    });
   }
   catch (error) {
     sendWorkbench('state:changed', currentState);
@@ -1810,18 +1817,21 @@ function workbenchBrowserScreens(items) {
   // The existing screen channel and renderer cache are browser-only. Desktop
   // state uses its own IPC/cache, including when both drivers share a Bot.
   return items.filter(item => isNodeBot(item.botId) &&
+    (!item.hostId || item.hostId === remoteExecution.resolvedBotHost(item.botId)) &&
     (!item.screenDriverId || item.screenDriverId === 'chromium-browser')).map(item => ({ ...item, remote: true }));
 }
 
 async function workbenchScreenList() {
   const local = screens.list().filter(item => !isNodeBot(item.botId));
-  if (remoteExecution?.status().connected) {
-    try { return [...local, ...workbenchBrowserScreens(await remoteExecution.screens())]; }
-    catch (_) {}
+  let remote = [];
+  if (remoteExecution?.status().anyConnected) {
+    try { remote = workbenchBrowserScreens(await remoteExecution.screens()); } catch (_) {}
   }
-  return [...local, ...currentState.bots.filter(bot => bot.executionLocation === 'node').map(bot => ({ botId: bot.id, remote: true,
-    running: false, connected: false, owner: 'human', screenId: '', hostId: '', generation: 0, inputRevision: 0,
-    error: '执行节点未连接，请到节点设置中连接' }))];
+  const reported = new Set(remote.map(item => item.botId));
+  const missing = currentState.bots.filter(bot => bot.executionLocation === 'node' && !reported.has(bot.id)).map(bot => ({ botId: bot.id, remote: true,
+    running: false, connected: false, owner: 'human', screenId: '', hostId: remoteExecution?.resolvedBotHost(bot.id) || '', generation: 0, inputRevision: 0,
+    error: '此 Bot 所属主机未连接或未报告屏幕，请到节点设置中核查' }));
+  return [...local, ...remote, ...missing];
 }
 
 // Display only: this view cannot restore a runner or deliver a result.
@@ -3068,9 +3078,10 @@ function getVault() {
   return vaultCache;
 }
 
-function nodeClient(override) {
-  if (!override && cloudOnboarding) cloudOnboarding.guard(config.nodeConfig().url);
-  return new NodeClient({ ...config.nodeConfig(override), timeout: 6000 });
+function nodeClient(override, nodeId) {
+  const selected = config.nodeConfig(override, nodeId);
+  if (cloudOnboarding) cloudOnboarding.guard(selected.url, selected.id);
+  return new NodeClient({ ...selected, timeout: 6000 });
 }
 
 function cloudChoices() {
@@ -3100,14 +3111,23 @@ function cloudMaterial(ids) {
     config:{profiles,activeProfileId:profiles[0].id}};
 }
 async function cloudConnect(result) {
-  if (board.list().some(t=>t.executorKind==='remote' && (['queued','running'].includes(t.status)||t.remoteCancelPending||['sending','unknown'].includes(t.remoteSubmission)) && t.remoteExecution?.hostId!==result.hostId)) return {ok:false,message:'原节点仍有执行或待核查任务，请先连接原节点处理后再切换'};
+  const changingIds = result.bots.filter(remote => botById(remote.id)).map(remote => remote.id);
+  const bindingStamp = () => JSON.stringify(changingIds.map(id => { const b=botById(id);return [id,b?.executionLocation,b?.nodeHostId||'',b?.settingsRevision||0]; }));
+  const expectedBindings = bindingStamp();
+  const check = await cloudHostBindings.prepareHostChange({ state: () => currentState, config, remote: remoteExecution, tasks: () => board.list(), localScreen: id => screens.status(id), botIds: changingIds });
+  check();
   for (const remote of result.bots) {
     const local=currentState.bots.find(b=>b.id===remote.id);
     if (local?.nodeHostId && local.nodeHostId!==result.hostId) return {ok:false,message:'同 ID Bot 已绑定另一节点，未覆盖身份'};
-    if (board.list().some(t=>t.botId===remote.id && t.executorKind!=='remote' && ['queued','running'].includes(t.status))) return {ok:false,message:'所选 Bot 仍有任务，请先停止或等待'};
+    if (board.list().some(t=>t.botId===remote.id && cloudHostBindings.pending(t))) return {ok:false,message:'所选 Bot 仍有任务，请先停止或等待'};
   }
-  const saved=config.setNode({url:result.url,token:result.token});if(saved.ok===false)return saved;
-  try { await remoteExecution.connect(); } catch(error) { return {ok:false,message:'连接已保存；执行会话未建立：'+error.message}; }
+  if (board.list().some(t=>t.executorKind==='remote' && t.remoteExecution?.hostId===result.hostId && cloudHostBindings.pending(t))) return {ok:false,message:'目标主机仍有任务或待核查结果，请先处理后再重新连接'};
+  const existing=config.nodeConfigs().find(n=>n.hostId===result.hostId || !n.hostId&&n.url===result.url);
+  const saved=config.upsertNode({id:existing?.id||result.hostId,hostId:result.hostId,name:result.name,url:result.url,token:result.token});if(saved.ok===false)return saved;
+  try { await remoteExecution.connect(saved.nodeId); } catch(error) { return {ok:false,message:'连接已保存；执行会话未建立：'+error.message}; }
+  if(bindingStamp()!==expectedBindings)return {ok:false,message:'Bot 绑定在连接期间发生变化，请重新核查后选择'};
+  const finalCheck = await cloudHostBindings.prepareHostChange({ state: () => currentState, config, remote: remoteExecution, tasks: () => board.list(), localScreen: id => screens.status(id), botIds: changingIds });
+  finalCheck();
   const next=JSON.parse(JSON.stringify(currentState));
   for (const remote of result.bots) {
     let bot=next.bots.find(b=>b.id===remote.id);
@@ -3118,12 +3138,12 @@ async function cloudConnect(result) {
       next.bots.push(bot);
     }
     if ((bot.toolsEnabled===true)!==(remote.toolsEnabled===true)) bot.permissionRevision=nextPermissionRevision(bot);
-    bot.executionLocation='node';bot.nodeHostId=result.hostId;bot.toolsEnabled=remote.toolsEnabled===true;
+    bot.executionLocation='node';bot.nodeHostId=bot.nodeHostId||(config.nodeView().hostId===result.hostId?'':result.hostId);bot.toolsEnabled=remote.toolsEnabled===true;
   }
   const applied=applyImportedState(next);
-  if (!applied.ok) { await remoteExecution.disconnect(); return applied; }
+  if (!applied.ok) { await remoteExecution.disconnect(saved.nodeId); return applied; }
   sendWorkbench('state:changed',currentState);
-  return {ok:true};
+  return {ok:true,nodeId:saved.nodeId};
 }
 
 function fleetBundle(mode) {
@@ -3502,12 +3522,12 @@ function registerIpc() {
   handle('computer:capabilities', (_event, botId) => {
     const bot = botById(botId);
     if (!bot) throw new Error('找不到这个机器人');
-    const node = isNodeBot(botId), remote = node ? remoteExecution?.status() : null;
+    const node = isNodeBot(botId), remote = node ? remoteExecution?.statusForBot(botId) : null;
     const remoteBot = remote?.bots?.find(value => value.id === bot.id);
     const host = node ? { ...(remote?.host || {}), connected: remote?.connected === true, kind: 'node',
       available: remote?.connected === true && remote?.host?.available !== false } : executionHost.describe();
     const drivers = node ? remoteBot?.screenDrivers || [] : host.screenDrivers;
-    return require('./src/computer-capabilities').describeComputerCapabilities({ bot, host,
+    return require('./src/computer-capabilities').describeComputerCapabilities({ bot: node ? { ...bot, nodeHostId: remoteExecution?.resolvedBotHost(botId) || '' } : bot, host,
       screenDriver: node ? drivers.find(driver => driver.kind === 'browser' && driver.hostId === host.id) : screens.describe(),
       screenDrivers: drivers, remoteBot, cliBridgeSupported: nativeBrowserBridgeSupported(bot),
       workspaceBrowserSupported: hasWorkspaceBinding(bot) && nativeBrowserBridgeSupported(bot) });
@@ -4337,7 +4357,7 @@ function registerIpc() {
     try { assertExecutionOpen(); return await fn(req || {}); }
     catch(error) {
       let message=String(error.message || '云端操作没有完成');
-      const hidden=[config.nodeConfig().token,...(config.data.profiles || []).map(p=>p.apiKey),config.data.apiKey].filter(Boolean);
+      const hidden=[...config.nodeConfigs().map(n=>n.token),...(config.data.profiles || []).map(p=>p.apiKey),config.data.apiKey].filter(Boolean);
       for(const value of hidden)for(const secret of [String(value),encodeURIComponent(String(value))])message=message.split(secret).join('[redacted]');
       return {ok:false,code:error.code || 'CLOUD_SETUP_FAILED',message};
     }
@@ -4350,20 +4370,59 @@ function registerIpc() {
   handle('cloud:review', cloudHandle(req => cloudOnboarding.review(req)));
   handle('cloud:finish', cloudHandle(req => cloudOnboarding.finish(req)));
   handle('cloud:cancel', cloudHandle(() => cloudOnboarding.cancel()));
-  handle('node:get', () => config.nodeView());
+  handle('node:get', (_e, req) => config.nodeView(req?.nodeId));
 
-  handle('node:set', async (_e, patch) => {
-    const result = config.setNode(patch);
-    if (result.ok !== false && remoteExecution) await remoteExecution.disconnect();
+  const hostChange = botIds => cloudHostBindings.prepareHostChange({ state: () => currentState, config,
+    remote: remoteExecution, tasks: () => board.list(), localScreen: id => screens.status(id), botIds });
+  const publishHostChange = () => {
+    remoteTaskProjection.clear();
+    sendWorkbench('node:execution-status', remoteExecution.status());
+    sendWorkbench('state:changed', currentState);
+    sendWorkbench('task:snapshot', { epoch: remoteExecution.status().epoch });
+    workbenchScreenList().then(list => sendWorkbench('screen:update', { screens: list })).catch(() => {});
+  };
+  handle('node:set', cloudHandle(async patch => {
+    const selected = config.nodeView(patch.id);
+    const affected = currentState.bots.filter(bot => bot.executionLocation === 'node' &&
+      remoteExecution.resolvedBotHost(bot.id) === (selected.hostId || remoteExecution.status().nodes.find(n=>n.id===selected.id)?.hostId || '')).map(bot => bot.id);
+    const check = await hostChange(affected); check();
+    const allowed = Object.fromEntries(['id','url','token','clearToken','vaultDir','device'].filter(key => Object.hasOwn(patch,key)).map(key => [key,patch[key]]));
+    const result = config.setNode(allowed);
+    if (result.ok !== false) { if(result.nodeId || selected.id) await remoteExecution.disconnect(result.nodeId || selected.id); publishHostChange(); }
     return result;
-  });
-  handle('node:execution-connect', () => remoteExecution.connect());
+  }));
+  handle('node:default', cloudHandle(async req => {
+    const affected = currentState.bots.filter(bot => bot.executionLocation === 'node' && !bot.nodeHostId).map(bot => bot.id);
+    const check = await hostChange(affected); check();
+    const result = config.setDefaultNode(req.nodeId);
+    if (result.ok !== false) publishHostChange();
+    return result;
+  }));
+  handle('node:bind-bot', cloudHandle(async req => {
+    const original = botById(req.botId);
+    if (!original || (original.settingsRevision || 0) !== req.expectedRevision) throw Object.assign(new Error('Bot 配置已变化，请重新读取'), { code: 'CLOUD_BINDING_CHANGED' });
+    if (typeof req.hostId !== 'string') throw Object.assign(new Error('请选择默认主机或指定主机'), { code: 'INVALID_HOST' });
+    const check = await hostChange([req.botId]); check();
+    const next = cloudHostBindings.boundState(currentState, req.botId, req.hostId, remoteExecution);
+    const result = applyImportedState(next);
+    if (result.ok !== false) publishHostChange();
+    return { ...result, ...(result.ok !== false ? { state: currentState } : {}) };
+  }));
+  handle('node:execution-connect', cloudHandle(async req => {
+    const result = await remoteExecution.connect(req.nodeId);
+    const selected = result.selectedStatus, saved = config.nodeView(selected.nodeId);
+    if (!saved.hostId) {
+      const pinned = config.upsertNode({ id: saved.id, hostId: selected.host.id, name: selected.host.name || saved.name });
+      if (pinned.ok === false) { await remoteExecution.disconnect(saved.id); return pinned; }
+    }
+    return { ...remoteExecution.status(), selectedNodeId: selected.nodeId };
+  }));
   handle('node:execution-status', () => remoteExecution.status());
-  handle('node:execution-disconnect', () => remoteExecution.disconnect());
+  handle('node:execution-disconnect', cloudHandle(req => remoteExecution.disconnect(req.nodeId)));
 
   handle('node:test', async (_e, req) => {
     const r = req || {};
-    const client = nodeClient({ url: r.url, token: r.token });
+    const client = nodeClient({ url: r.url, token: r.token }, r.nodeId);
     const ping = await client.ping();
     if (!ping.ok) return ping;
     const health = await client.health();
@@ -4382,15 +4441,15 @@ function registerIpc() {
     };
   });
 
-  handle('node:push-fleet', async () => {
-    const client = nodeClient();
+  handle('node:push-fleet', async (_e, req) => {
+    const client = nodeClient(undefined, req?.nodeId);
     const r = await client.importFleet(fleetBundle('config'), 'merge');
     if (!r.ok) return r;
     return { ok: true, report: r.report };
   });
 
-  handle('node:pull-fleet', async () => {
-    const client = nodeClient();
+  handle('node:pull-fleet', async (_e, req) => {
+    const client = nodeClient(undefined, req?.nodeId);
     const got = await client.exportFleet('config');
     if (!got.ok) return got;
     const result = fleetLib.importBundle(got.bundle, currentState, { strategy: 'merge' });
@@ -5598,7 +5657,7 @@ app.whenReady().then(async () => {
   browserTaskFiles = new BrowserTaskFiles({ store, screens, getState: () => currentState,
     saveState: () => store.save(currentState),
     publish: () => sendWorkbench('state:changed', currentState) });
-  remoteExecution = new RemoteExecution({ getClient: () => nodeClient(), getBotHost:id=>currentState.bots.find(b=>b.id===id)?.nodeHostId || '', getTasks: () => board.list(), saveTasks: () => board.save(),
+  remoteExecution = new RemoteExecutionPool({ getNodes: () => config.nodeConfigs(), getDefaultNodeId: () => config.nodeView().defaultNodeId, getClient: id => nodeClient(undefined, id), getBotHost:id=>{const bot=currentState.bots.find(b=>b.id===id);return bot?.executionLocation==='node' ? bot.nodeHostId || '' : null;}, getTasks: () => board.list(), saveTasks: () => board.save(),
     prepareAttachments: (task, { signal }) => {
       assertExecutionOpen(); toolLib.checkAbort(signal);
       return readTaskAttachments({ store, state: currentState, botId: task.botId, attach: task.attach || [] });
@@ -5628,14 +5687,14 @@ app.whenReady().then(async () => {
       if (channel === 'execution:reset' || channel === 'execution:tasks') {
         updateRemoteTaskProjection(payload);
       } else if (channel === 'execution:identity') {
-        const status = remoteExecution.status();
-        if (status.connected && payload.epoch === status.epoch && payload.hostId === status.host?.id) sendWorkbench('node:execution-status', status);
+        const status = remoteExecution.statusForHost(payload.hostId);
+        if (status.connected && payload.epoch === status.epoch && payload.hostId === status.host?.id) sendWorkbench('node:execution-status', remoteExecution.status());
       } else if (channel === 'screen:update') {
         const items = Array.isArray(payload.screens) ? payload.screens : [payload.screen || payload];
         sendWorkbench(channel, { screens: workbenchBrowserScreens(items) });
       } else if (isNodeBot(payload.botId)) sendWorkbench(channel, payload);
     },
-    onStatus: status => { remoteTaskProjection.clear(); sendWorkbench('task:snapshot', { epoch: status.epoch });
+    onStatus: status => { if (status.changedHostId) remoteTaskProjection.clear(status.changedHostId); sendWorkbench('task:snapshot', { epoch: status.epoch });
       sendWorkbench('node:execution-status', status); workbenchScreenList().then(list => sendWorkbench('screen:update', { screens: list })).catch(() => {}); } });
   cloudOnboarding = new CloudOnboarding({root:app.getAppPath(),dir:app.getPath('userData'),config,
     getMaterial:cloudMaterial,getChoices:cloudChoices,onConnect:cloudConnect,
@@ -5853,7 +5912,7 @@ app.on('before-quit', (event) => {
     const cleanup = [hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(),
       multiCodexHomeManager ? multiCodexHomeManager.close() : codexHomeRuntime?.closeAll(),
-      agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect(),
+      agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnectAll(),
       orgWorkspaceServicePromise && orgWorkspaceServicePromise.then(service => service.close(), () => undefined),
       meetingServicePromise && meetingServicePromise.then(service => service.close(), () => undefined), steeringCleanup];
     const results = await Promise.allSettled(cleanup.filter(Boolean));

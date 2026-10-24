@@ -73,11 +73,14 @@ class NodeClient {
     this.urlError = norm.ok ? '' : norm.message;
     this.token = String(o.token || '');
     this.timeout = Number.isFinite(Number(o.timeout)) && Number(o.timeout) > 0 ? Number(o.timeout) : DEFAULT_TIMEOUT;
+    this.launchTimeout = Number.isFinite(Number(o.launchTimeout)) && Number(o.launchTimeout) > 0
+      ? Math.min(60000, Number(o.launchTimeout)) : 40000;
     this.fetchImpl = o.fetch || fetchNetwork;
   }
 
   async _req(method, p, body, opts) {
     const o = opts || {};
+    const timeout = o.timeout || this.timeout;
     if (!this.url) return { ok: false, message: this.urlError || '节点地址无效' };
     if (!this.fetchImpl) return { ok: false, message: '当前运行环境没有 fetch，无法连接节点' };
     const token = o.token === undefined ? this.token : String(o.token || '');
@@ -96,9 +99,9 @@ class NodeClient {
       const deadline = new Promise((_, reject) => {
         timer = setTimeout(() => {
           timedOut = true;
-          reject(new Error('节点没有响应（超时 ' + this.timeout + 'ms）'));
+          reject(new Error('节点没有响应（超时 ' + timeout + 'ms）'));
           controller.abort();
-        }, this.timeout);
+        }, timeout);
       });
       const request = async () => {
         const res = await this.fetchImpl(joinUrl(this.url, p), {
@@ -152,7 +155,7 @@ class NodeClient {
       return await Promise.race([request(), deadline]);
     } catch (e) {
       const aborted = e && (e.name === 'AbortError' || e.code === 'ABORT_ERR');
-      return { ok: false, message: redact(timedOut || aborted ? '节点没有响应（超时 ' + this.timeout + 'ms）' : '连不上节点：' + describeNetworkError(e), tokens) };
+      return { ok: false, message: redact(timedOut || aborted ? '节点没有响应（超时 ' + timeout + 'ms）' : '连不上节点：' + describeNetworkError(e), tokens) };
     } finally {
       clearTimeout(timer);
       // Do not let a broken server's cancellation delay the timeout result.
@@ -190,7 +193,12 @@ class NodeClient {
   executionApprove(sessionId, id, allow) { return this._req('POST', '/api/v1/execution/approvals', { sessionId, id, decision: allow ? 'approve' : 'deny' }); }
   executionScreens() { return this._req('GET', '/api/v1/execution/screens'); }
   executionAudit(botId) { return this._req('GET', '/api/v1/execution/audit?botId=' + encodeURIComponent(botId) + '&limit=100'); }
-  executionScreen(botId, operation, body) { return this._req('POST', '/api/v1/execution/screens/' + encodeURIComponent(botId) + '/' + operation, body); }
+  executionScreen(botId, operation, body) {
+    // A cold desktop Chromium launch can use the runtime's 30-second budget.
+    // Ordinary health, capture and input requests retain the short deadline.
+    return this._req('POST', '/api/v1/execution/screens/' + encodeURIComponent(botId) + '/' + operation,
+      body, operation === 'launch' ? { timeout: this.launchTimeout } : undefined);
+  }
 
   exportFleet(mode) {
     return this._req('GET', '/api/v1/fleet' + (mode ? '?mode=' + encodeURIComponent(mode) : ''));

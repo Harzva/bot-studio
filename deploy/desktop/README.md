@@ -10,6 +10,8 @@ OpenBot 的云端新建向导通过已核验 SSH 连接检查主机、展示部�
 
 `npm ci --omit=dev --ignore-scripts --engine-strict` 和浏览器下载均以专用非 root `openbot` 用户运行。Ubuntu 的浏览器下载完成后，源码和浏览器目录交还 root 所有，再由已锁定版本的 CLI 安装浏览器系统依赖。服务本身始终以 `openbot` 运行。启动服务前必须通过一次真实的非 root、启用沙箱的 Chromium 启动探测；主机内核或 AppArmor 策略不支持时安装停止，保留私有日志，不自动改全局 userns/sysctl 或禁用浏览器沙箱。
 
+SSH 会话必须与 PID 1 的原生服务处于同一网络命名空间。向导在预检中核对 `/proc/self/ns/net` 与 `/proc/1/ns/net`，不同或无法核对时拒绝安装；否则 SSH 隧道和安装健康检查中的 `127.0.0.1:4718` 会指向不同回环网络。已有 Headscale/Tailscale 网络本身不需要移除，但特殊 SSH namespace 拓扑需要单独核对 Node 的监听与访问路径。本安装器不自动创建 namespace、代理或开放额外监听端口。
+
 安装中保留 `verify → image → configure → service` 进度契约；`image` 现在代表宿主依赖与浏览器准备。apt、npm、浏览器安装均纳入可取消的进程组和日志。所有依赖先执行 APT 模拟计划，出现已有包升级或移除即拒绝。Ubuntu 通过固定版本 Playwright 的 dry-run 记录实际依赖参数，严格识别后交给同一个模拟/安装函数，不执行任意输出字符串。真实安装保留 `--no-upgrade`、`--no-remove` 和 `NEEDRESTART_MODE=l`；模拟与安装之间不是原子事务，其他同时执行的 APT 工作仍可能改变系统状态，不能据此保证零升级或所有依赖维护脚本都不影响服务。源码、依赖和浏览器树显式修正公共读取/执行权限，避免 SSH 的 `umask 077` 阻止非 root 服务读取；凭据配置继续保持 0600。取消或断线后保留已写内容和失败日志，后续向导拒绝覆盖半成品，需管理员核查。
 
 ## 路径与共享范围

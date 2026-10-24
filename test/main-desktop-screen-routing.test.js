@@ -14,7 +14,7 @@ test('real main list and live events keep two drivers of one Bot out of the brow
   const local = { botId: 'local', screenId: 'local-browser' };
   const events = [];
   const globals = { currentState: { bots: [bot] }, isNodeBot: id => id === bot.id,
-    screens: { list: () => [local] }, remoteExecution: { status: () => ({ connected: true }), screens: async () => [browser, desktop, other] },
+    screens: { list: () => [local] }, remoteExecution: { status: () => ({ connected: true, anyConnected: true }), resolvedBotHost: () => 'owned_host', screens: async () => [browser, desktop, other] },
     sendWorkbench: (channel, payload) => events.push({ channel, payload }) };
   const start = source.indexOf('function workbenchBrowserScreens(');
   const end = source.indexOf('\nfunction ', source.indexOf('async function workbenchScreenList(', start));

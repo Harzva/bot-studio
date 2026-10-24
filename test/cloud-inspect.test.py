@@ -4,7 +4,7 @@ from unittest.mock import patch
 SCRIPT=pathlib.Path(__file__).resolve().parents[1]/'deploy/desktop/inspect.py'
 
 class InspectMemoryTests(unittest.TestCase):
-    def inspect_memory(self, memory):
+    def inspect_memory(self, memory, namespaces=('net:[1]','net:[1]')):
         module=runpy.run_path(str(SCRIPT))
         module['inspect'].__globals__['version_of_node']=lambda:(22,19,0)
         module['inspect'].__globals__['command']=lambda args:True
@@ -14,7 +14,8 @@ class InspectMemoryTests(unittest.TestCase):
             if str(file)=='/etc/machine-id':return 'owned-inspect-machine'
             raise AssertionError(file)
         with patch('pathlib.Path.read_text',read),patch('pathlib.Path.read_bytes',return_value=b'owned-inspect-machine'),patch('pathlib.Path.exists',lambda file:str(file)=='/run/systemd/system'),patch('pathlib.Path.is_symlink',return_value=False),patch('os.uname',return_value=types.SimpleNamespace(nodename='owned-host',machine='x86_64')),patch('os.geteuid',return_value=0),patch('shutil.which',return_value='/usr/bin/owned'),patch('shutil.disk_usage',return_value=types.SimpleNamespace(free=20*1024**3)):
-            return module['inspect']()
+            with patch('os.readlink',side_effect=namespaces):
+                return module['inspect']()
     def memory_check(self,result):
         return next(check for check in result['checks'] if check['name']=='至少 512 MiB 当前可用内存')
     def test_511_mib_available_is_rejected_even_on_large_total_memory(self):
@@ -36,5 +37,16 @@ class InspectMemoryTests(unittest.TestCase):
         self.assertEqual(result['facts']['memoryGiB'],8.0)
         self.assertIsNone(result['facts']['availableMemoryMiB'])
         self.assertFalse(self.memory_check(result)['ok'])
+
+    def test_ssh_in_another_network_namespace_refuses_before_installation(self):
+        result=self.inspect_memory('MemTotal: 8388608 kB\nMemAvailable: 7340032 kB\n',('net:[2]','net:[1]'))
+        self.assertTrue(result['ok']);self.assertFalse(result['ready'])
+        self.assertFalse(result['facts']['sameNetworkNamespace'])
+        self.assertFalse(next(c for c in result['checks'] if c['name']=='SSH 与主机服务网络一致')['ok'])
+
+    def test_unknown_network_namespace_is_not_assumed_reachable(self):
+        result=self.inspect_memory('MemTotal: 8388608 kB\nMemAvailable: 7340032 kB\n',OSError('unavailable'))
+        self.assertTrue(result['ok']);self.assertFalse(result['ready'])
+        self.assertFalse(result['facts']['sameNetworkNamespace'])
 
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -52,6 +52,7 @@
     "test:node-browser": "node test/node-browser-window.test.js",
     "test:remote-node": "node test/remote-node.e2e.js",
     "test:cloud-onboarding": "node --test test/cloud-onboarding.test.js test/cloud-native-deploy.test.js && python3 test/cloud-installer.test.py && python3 test/cloud-inspect.test.py",
+    "test:cloud-hosts": "node --test test/remote-execution-pool.test.js test/cloud-host-bindings.test.js test/main-cloud-host-routing.test.js test/remote-task-projection.test.js test/main-task-projection.test.js test/main-computer-capabilities.test.js",
     "test:cloud-shared-ui": "node test/cloud-shared-ui.e2e.js",
     "test:integrations": "node --test test/external-gateway.test.js test/external-mcp.test.mjs test/external-mcp-gateway.e2e.mjs test/external-channels.test.mjs test/integration-cli.test.js",
     "test:node-lifecycle": "node --test test/primary-identity.test.js test/node-instance-lock.test.js test/node-cli-lifecycle.test.js test/node-server-shutdown.test.js test/node-runtime-shutdown.test.js",

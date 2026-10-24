@@ -79,8 +79,19 @@ test('SSH diagnostics never return raw stderr and process execution is bounded a
  await assert.rejects(runProcess(process.execPath,['-e','setInterval(()=>{},1000)'],{timeout:40}),e=>e.code==='CLOUD_TIMEOUT');
  await assert.rejects(runProcess(process.execPath,['-e','process.stdout.write("x".repeat(2*1024*1024));setInterval(()=>{},1000)']),e=>e.code==='OUTPUT_LIMIT');
 });
-test('switching SSH targets cannot interrupt an executing or unreconciled node',async()=>{
- const f=fixture({canReplaceTunnel:()=>false});try{f.manager.tunnel={target:'old-node',url:'http://127.0.0.1:27118',live:true,child:{kill(){}}};assert.equal((await f.manager.startTunnel('old-node')).url,f.manager.tunnel.url);await assert.rejects(f.manager.startTunnel('other-node'),e=>e.code==='CLOUD_BUSY');assert.equal(f.calls.length,0);assert.equal(f.manager.tunnel.target,'old-node');}finally{await f.cleanup();}
+test('existing SSH hosts retain separate tunnels and guard checks the requested host only',async()=>{
+ const f=fixture({canReplaceTunnel:()=>false});let killed=[];
+ try{
+  const a={target:'node-a',url:'http://127.0.0.1:27118',live:true,machine:'a'.repeat(64),child:{kill(){killed.push('a');}}};
+  const b={target:'node-b',url:'http://127.0.0.1:27119',live:true,machine:'b'.repeat(64),child:{kill(){killed.push('b');}}};
+  f.manager.tunnels.set(a.target,a);f.manager.tunnels.set(b.target,b);f.manager.tunnel=b;
+  f.manager.saved.tunnels=[a,b].map(({target,url,machine})=>({target,url,machine}));
+  assert.equal((await f.manager.startTunnel('node-a',a.machine)).url,a.url);
+  assert.equal((await f.manager.startTunnel('node-b',b.machine)).url,b.url);
+  assert.deepEqual(killed,[]);assert.equal(f.calls.length,0);
+  b.live=false;f.manager.guard(a.url);assert.throws(()=>f.manager.guard(b.url),e=>e.code==='TUNNEL_DISCONNECTED');
+  await assert.rejects(f.manager.startTunnel('node-a','c'.repeat(64)),e=>e.code==='HOST_CHANGED');
+ }finally{await f.cleanup();}assert.deepEqual(killed.sort(),['a','b']);
 });
 test('packaged installer resources are byte-identical to canonical source and exclude compiled Python files',()=>{
  for(const [source,name] of [['package.json','npm-package.json'],['package-lock.json','npm-lock.json']])assert(fs.readFileSync(path.join(root,source)).equals(fs.readFileSync(path.join(root,'cloud-resources',name))));
@@ -104,4 +115,31 @@ test('shared host plan accepts many Bots without per-Bot machines and rejects ov
 test('both source fingerprints include the shared desktop runtime and config dependency',()=>{
  const {fingerprint}=require('../src/build-fingerprint');
  for(const scope of ['desktop','node']){const value=fingerprint(root,scope);assert(value.files['desktop-runtime/shared-host.js']);assert(value.files['desktop-runtime/config.js']);assert(value.files['desktop-runtime/linux-desktop.js']);}
+});
+
+test('reused local tunnel ports cannot send a saved host token to another SSH target',async()=>{
+ const f=fixture();let clients=0;
+ try{
+  const url='http://127.0.0.1:27118';
+  f.config.upsertNode({id:'a',hostId:'host_a',url,token:'only_for_A'});
+  f.manager.saved.tunnels=[{nodeId:'a',hostId:'host_a',target:'ssh-a',url,machine:'a'.repeat(64)}];
+  f.manager.tunnels.set('ssh-b',{target:'ssh-b',url,machine:'b'.repeat(64),hostId:'host_b',live:true,child:{kill(){}}});
+  f.manager.clientFactory=()=>{clients++;throw Error('must not send credential');};
+  assert.throws(()=>f.manager.guard(url,'a'),e=>e.code==='TUNNEL_DISCONNECTED');
+  await assert.rejects(f.manager.review({url,token:''}),e=>e.code==='TUNNEL_DISCONNECTED');
+  await assert.rejects(f.manager.review({url:url+'/node',token:''}),e=>e.code==='TUNNEL_DISCONNECTED');
+  assert.equal(clients,0);
+ }finally{await f.cleanup();}
+});
+
+test('fresh reviewed tunnel may replace its own old port but never another machine',async()=>{
+ const f=fixture();
+ try{
+  const old='http://127.0.0.1:27118',next='http://127.0.0.1:27119';
+  f.config.upsertNode({id:'a',hostId:'host_a',url:next,token:'only_for_A'});
+  f.manager.saved.tunnels=[{nodeId:'a',hostId:'host_a',target:'ssh-a',url:old,machine:'a'.repeat(64)}];
+  const live={target:'ssh-a',url:next,machine:'a'.repeat(64),hostId:'host_a',live:true,child:{kill(){}}};
+  f.manager.tunnels.set('ssh-a',live);assert.doesNotThrow(()=>f.manager.guard(next,'a'));
+  live.machine='b'.repeat(64);assert.throws(()=>f.manager.guard(next,'a'),e=>e.code==='TUNNEL_DISCONNECTED');
+ }finally{await f.cleanup();}
 });

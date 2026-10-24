@@ -1,0 +1,72 @@
+'use strict';
+const test = require('node:test'), assert = require('node:assert/strict');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
+const { Config } = require('../src/config');
+const cloudHostBindings = require('../src/cloud-host-bindings');
+const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cloud-host-main-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const config = new Config(dir);
+  for (const id of ['a', 'b']) config.upsertNode({ id, hostId: 'host_' + id, url: 'https://' + id + '.example', token: 'private_' + id });
+  const handlers = new Map(), tasks = [], calls = [];
+  const statuses = new Map(['a', 'b'].map(id => [id, { ok: true, nodeId: id, connected: true, epoch: 1, host: { id: 'host_' + id }, bots: [{ id: 'worker', available: true, toolsEnabled: true }], screenDrivers: [] }]));
+  const context = { config, cloudHostBindings, cloudOnboarding: {}, assertExecutionOpen() {},
+    currentState: { bots: [{ id: 'worker', executionLocation: 'node', nodeHostId: '', settingsRevision: 0, toolsEnabled: true }] },
+    screens: { status: () => ({ running: false }) },
+    board: { list: () => tasks }, remoteTaskProjection: { clear() {} },
+    sendWorkbench() {}, workbenchScreenList: async () => [],
+    handle: (name, fn) => handlers.set(name, fn) };
+  const selected = () => statuses.get(config.nodeView().defaultNodeId);
+  context.botById = id => context.currentState.bots.find(bot => bot.id === id);
+  context.applyImportedState = next => { context.currentState = next; return { ok: true }; };
+  context.remoteExecution = { status: () => ({ ...selected(), nodes: [...statuses.values()], defaultNodeId: config.nodeView().defaultNodeId }),
+    statusForBot: id => statuses.get((context.botById(id).nodeHostId || selected().host.id).slice(-1)),
+    statusForHost: hostId => [...statuses.values()].find(item => item.host.id === hostId) || { connected: false },
+    resolvedBotHost: id => context.botById(id)?.nodeHostId || selected().host.id,
+    connect: async id => { calls.push(['connect', id]); return { selectedStatus: statuses.get(id || config.nodeView().defaultNodeId) }; },
+    disconnect: async id => { calls.push(['disconnect', id]); return { ok: true }; },
+    screen: async () => ({ ok: true, running: false }) };
+  const start = source.indexOf('  const cloudHandle = fn =>'), end = source.indexOf("  handle('node:test'", start);
+  assert(start > 0 && end > start); vm.runInNewContext(source.slice(start, end), context);
+  const bindStart = source.indexOf('async function cloudConnect('), bindEnd = source.indexOf('\nfunction fleetBundle(', bindStart);
+  assert(bindStart > 0 && bindEnd > bindStart); vm.runInNewContext(source.slice(bindStart, bindEnd), context);
+  return { config, context, tasks, calls, statuses, invoke: (name, value) => handlers.get(name)({}, value),
+    connect: result => context.cloudConnect(result) };
+}
+test('actual main connects and edits the selected host without disconnecting another host', async t => {
+  const f = fixture(t);
+  assert.equal((await f.invoke('node:execution-connect', { nodeId: 'b' })).ok, true);
+  assert.equal((await f.invoke('node:set', { id: 'b', url: 'https://b.example', token: 'new_b', hostId: 'spoofed' })).ok, true);
+  assert.deepEqual(f.calls, [['connect', 'b'], ['disconnect', 'b']]);
+  assert.equal(f.config.nodeConfig().token, 'private_a'); assert.equal(f.config.nodeConfig({}, 'b').hostId, 'host_b');
+});
+test('actual main rejects default changes while inheriting Bot has pending work', async t => {
+  const f = fixture(t); f.tasks.push({ botId: 'worker', status: 'done', remoteCancelPending: true });
+  assert.equal((await f.invoke('node:default', { nodeId: 'b' })).code, 'CLOUD_BOT_BUSY');
+  assert.equal(f.config.nodeView().defaultNodeId, 'a'); f.tasks.length = 0;
+  assert.equal((await f.invoke('node:default', { nodeId: 'b' })).ok, true);
+  assert.equal(f.config.nodeView().defaultNodeId, 'b'); assert.deepEqual(f.calls, []);
+});
+test('actual main applies explicit/default Bot host choices with revision fencing', async t => {
+  const f = fixture(t);
+  assert.equal((await f.invoke('node:bind-bot', { botId: 'worker', hostId: 'host_b', expectedRevision: 0 })).ok, true);
+  assert.equal(f.context.currentState.bots[0].nodeHostId, 'host_b');
+  assert.equal((await f.invoke('node:bind-bot', { botId: 'worker', hostId: '', expectedRevision: 0 })).code, 'CLOUD_BINDING_CHANGED');
+  assert.equal((await f.invoke('node:bind-bot', { botId: 'worker', hostId: '', expectedRevision: 1 })).ok, true);
+  assert.equal(f.context.currentState.bots[0].nodeHostId, '');
+});
+
+test('connection wizard cannot bypass an inherited Bot open-screen fence', async t => {
+  const f = fixture(t), before = JSON.stringify(f.config.data);
+  f.statuses.get('a').screenDrivers = [{ id: 'linux-desktop' }];
+  f.context.remoteExecution.screen = async () => ({ ok: true, running: true });
+  await assert.rejects(f.connect({ hostId: 'host_b', url: 'https://b.example', token: 'new_b', bots: [{ id: 'worker', toolsEnabled: true }] }), { code: 'CLOUD_SCREEN_OPEN' });
+  assert.equal(JSON.stringify(f.config.data), before); assert.deepEqual(f.calls, []);
+});
+
+test('connection wizard keeps default-host Bots inherited and cannot overwrite a concurrent host choice', async t => {
+  const f = fixture(t), request = { hostId: 'host_a', url: 'https://a.example', token: 'private_a', bots: [{ id: 'worker', toolsEnabled: true }] };
+  assert.equal((await f.connect(request)).ok, true); assert.equal(f.context.currentState.bots[0].nodeHostId, '');
+  f.context.remoteExecution.connect = async () => { f.context.currentState.bots[0].nodeHostId = 'host_b'; };
+  assert.equal((await f.connect(request)).ok, false); assert.equal(f.context.currentState.bots[0].nodeHostId, 'host_b');
+});

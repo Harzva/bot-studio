@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
+const { DesktopRuntime } = require('../desktop-runtime/runtime');
 const { LinuxDesktop, guiEnvironment, linuxComponentsAvailable, SESSION_MARKER } = require('../desktop-runtime/linux-desktop');
 
 function directory(t) {
@@ -14,7 +15,7 @@ function directory(t) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
-function processes({ invalidDisplay = false, failDisplay = false, failBrowser = false, windowDelay = 0, failWindow = false } = {}) {
+function processes({ invalidDisplay = false, failDisplay = false, failBrowser = false, windowDelay = 0, failWindow = false, failCloseWindow = false, blockTyping = false, typingDelay = 0, clipboardText = '' } = {}) {
   const calls = [], events = [];
   let sequence = 1000000, display = 110;
   const spawnProcess = (file, args, options) => {
@@ -24,6 +25,7 @@ function processes({ invalidDisplay = false, failDisplay = false, failBrowser = 
     child.stdio = [child.stdin, child.stdout, child.stderr, ...(options.stdio.length === 4 ? [new PassThrough()] : [])];
     const call = { file, args, options: { ...options, env: { ...options.env } }, child, signals: [] };
     calls.push(call);
+    child.stdin.on('data', data => { call.input = (call.input || '') + data.toString(); });
     const exit = (code, signal = null) => {
       if (child.exitCode != null || child.signalCode) return;
       child.exitCode = code; child.signalCode = signal;
@@ -37,8 +39,19 @@ function processes({ invalidDisplay = false, failDisplay = false, failBrowser = 
       } else if (file === 'Xvfb') {
         if (failDisplay) exit(1);
         else child.stdio[3].write(invalidDisplay ? 'bad-display\n' : String(display++) + '\n');
+      } else if (file === 'xclip' && args.includes('-out')) {
+        child.stdout.write(clipboardText); exit(0);
       } else if (file === 'xdotool') {
-        if (args[0] === 'search') {
+        if (args[0] === 'type') {
+          if (!blockTyping) setTimeout(() => exit(0), typingDelay);
+        } else if (args.includes('alt+F4')) {
+          events.push({ file: 'WM_CLOSE_KEY', args, env: options.env });
+          if (!failCloseWindow) {
+            const browser = calls.find(call => call.file === '/test/chromium' && call.options.env.HOME === options.env.HOME && call.child.exitCode == null && !call.child.signalCode);
+            if (browser) { browser.child.exitCode = 0; browser.child.emit('exit', 0, null); browser.child.emit('close', 0, null); }
+          }
+          exit(failCloseWindow ? 1 : 0);
+        } else if (args[0] === 'search') {
           setTimeout(() => { if (!failWindow) child.stdout.write('12345\n'); exit(failWindow ? 1 : 0); }, windowDelay);
         } else exit(0);
       } else if (file === 'dbus-daemon') child.stdout.write('unix:path=/private/session-bus\n');
@@ -144,7 +157,7 @@ test('browser is lazy, concurrent/repeated launch reuses one process and profile
   const previousMarker = a.sessionMarker;
   await a.close();
   assert.equal(b.browser.exitCode, null);
-  assert(browsers.find(call => call.options.env.HOME === a.home).signals.length >= 1);
+  assert.equal(browsers.find(call => call.options.env.HOME === a.home).child.exitCode, 0);
   assert.equal(browsers.find(call => call.options.env.HOME === b.home).signals.length, 0);
   await a.start();
   assert.notEqual(a.sessionMarker, previousMarker);
@@ -334,8 +347,8 @@ test('long temporary roots fail diagnostically before GUI spawn and remove sessi
 });
 
 
-test('close lets Chromium exit while X11 and private D-Bus are still alive', async t => {
-  const root = directory(t), fixture = processes();
+test('close fallback lets Chromium exit while X11 and private D-Bus are still alive', async t => {
+  const root = directory(t), fixture = processes({ failCloseWindow: true });
   const a = backend(root, 'a', fixture);
   await a.start(); await a.launch('browser');
   await a.close();
@@ -343,4 +356,106 @@ test('close lets Chromium exit while X11 and private D-Bus are still alive', asy
   const xserver = fixture.events.findIndex(item => item.file === 'Xvfb');
   const dbus = fixture.events.findIndex(item => item.file === 'dbus-daemon');
   assert(browser >= 0 && xserver > browser && dbus > browser);
+  assert.equal(a.lastBrowserClose.method, 'signal-fallback');
+  assert.equal(a.lastBrowserClose.normalExitConfirmed, false);
+});
+
+
+test('normal browser close uses only its own PID/class WM windows and avoids TERM', async t => {
+  const root = directory(t), fixture = processes();
+  const a = backend(root, 'a', fixture);
+  await a.start(); await a.launch('browser');
+  const browser = a.browser;
+  await a.close();
+  const wm = fixture.events.find(item => item.file === 'WM_CLOSE_KEY');
+  assert(wm);
+  const search = fixture.calls.find(call => call.file === 'xdotool' && call.args[0] === 'search' && !call.args.includes('--sync'));
+  assert.deepEqual(search.args, ['search', '--all', '--onlyvisible', '--pid', String(browser.pid), '--class', '[Cc]hrom|[Gg]oogle-chrome']);
+  assert.deepEqual(wm.args, ['windowactivate', '--sync', '12345', 'key', '--clearmodifiers', 'alt+F4']);
+  assert.equal(wm.env.DISPLAY, a.env?.DISPLAY || fixture.calls.find(call => call.file === 'xfwm4').options.env.DISPLAY);
+  assert.equal(browser.exitCode, 0);
+  assert.equal(a.lastBrowserClose.method, 'window-manager');
+  assert.equal(a.lastBrowserClose.normalExitConfirmed, true);
+  assert(!fixture.events.some(item => item.file === '/test/chromium'));
+  assert(fixture.events.findIndex(item => item.file === 'WM_CLOSE_KEY') < fixture.events.findIndex(item => item.file === 'Xvfb'));
+});
+
+
+test('ASCII URL typing sends ordered key events without an asynchronous clipboard paste', async t => {
+  const root = directory(t), fixture = processes();
+  const a = backend(root, 'a', fixture);
+  t.after(() => a.close());
+  await a.start();
+  const text = 'http://127.0.0.1:1234/state?bot=A&value=$literal';
+  const state = { dispatched: false };
+  await a.act({ type: 'type', text }, { state });
+  const typed = fixture.calls.find(call => call.file === 'xdotool' && call.args[0] === 'type');
+  assert(typed);
+  assert.equal(typed.input, text);
+  assert(typed.args.includes('--file'));
+  assert(!typed.args.includes(text));
+  assert.equal(state.dispatched, true);
+  assert(!fixture.calls.some(call => call.file === 'xclip'));
+});
+
+
+test('ASCII typing waits for command completion and cancelled dispatched text stays unknown', async t => {
+  const root = directory(t), fixture = processes({ blockTyping: true });
+  const a = backend(root, 'a', fixture);
+  const runtime = new DesktopRuntime({ botId: 'bot_A', backend: a });
+  t.after(() => runtime.shutdown());
+  const opened = await runtime.open({ botId: 'bot_A' });
+  const old = { botId: 'bot_A', sessionId: opened.sessionId, runtimeGeneration: opened.runtimeGeneration };
+  let done = false;
+  const pending = runtime.mutate({ ...old, requestId: 'ascii_cancel_001', action: { type: 'type', text: 'http://example.invalid/' } }, 'act');
+  pending.then(() => { done = true; });
+  for (let i = 0; i < 20 && !fixture.calls.some(call => call.file === 'xdotool' && call.args[0] === 'type'); i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(done, false);
+  const reset = runtime.reset(old);
+  const receipt = await pending;
+  assert.equal(receipt.actionApplied, true);
+  assert.equal(receipt.actionOutcome, 'unknown');
+  await reset;
+  assert.throws(() => runtime.mutate({ ...old, requestId: 'ascii_stale_001', action: { type: 'key', key: 'Enter' } }, 'act'), { code: 'DESKTOP_GENERATION_STALE' });
+});
+
+for (const text of ['x'.repeat(1025), '中文\nEnglish\n']) {
+  test('long ASCII and multiline Unicode retain clipboard delivery: ' + text.length + ' chars', async t => {
+    const root = directory(t), fixture = processes({ clipboardText: text });
+    const a = backend(root, 'a', fixture);
+    t.after(() => a.close());
+    await a.start();
+    await a.act({ type: 'type', text }, { state: {} });
+    assert(!fixture.calls.some(call => call.file === 'xdotool' && call.args[0] === 'type'));
+    const copy = fixture.calls.find(call => call.file === 'xclip' && call.args.includes('-in'));
+    assert.equal(copy.input, text);
+    assert(fixture.calls.some(call => call.file === 'xdotool' && call.args.includes('ctrl+v')));
+  });
+}
+
+
+test('transient uncertain process scan retries observation without signaling unknown ownership', async () => {
+  const signals = [];
+  const a = new LinuxDesktop({ signalProcess: (...args) => signals.push(args) });
+  a.sessionMarker = 'mine';
+  let scans = 0;
+  a.ownedProcesses = async () => {
+    if (++scans === 1) throw Object.assign(new Error('exiting sandbox denied read'), { code: 'DESKTOP_CLOSE_UNCONFIRMED' });
+    return [];
+  };
+  await a.closeOrphans();
+  assert.equal(scans, 2);
+  assert.deepEqual(signals, []);
+});
+
+test('persistent unknown process ownership remains unconfirmed and retains session marker', async () => {
+  const signals = [];
+  const a = new LinuxDesktop({ signalProcess: (...args) => signals.push(args) });
+  a.sessionMarker = 'mine';
+  a.ownedProcesses = async () => { throw Object.assign(new Error('read denied'), { code: 'DESKTOP_CLOSE_UNCONFIRMED' }); };
+  const started = Date.now();
+  await assert.rejects(a.closeOrphans(), { code: 'DESKTOP_CLOSE_UNCONFIRMED' });
+  assert(Date.now() - started < 5000);
+  assert.equal(a.sessionMarker, 'mine');
+  assert.deepEqual(signals, []);
 });

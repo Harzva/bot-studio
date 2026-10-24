@@ -33,6 +33,13 @@ def inspect():
         facts['npm']=bool(shutil.which('npm')) and command(['npm','--version'])
         facts['nativeTools']=all(shutil.which(name) for name in ['apt-get','runuser','flock'])
         facts['deploymentMode']='shared-host'
+        # Native systemd services use PID 1's network. SSH forwarding and the
+        # installer's localhost health probe must address that same loopback.
+        try:
+            current_network=os.readlink('/proc/self/ns/net')
+            service_network=os.readlink('/proc/1/ns/net')
+            facts['sameNetworkNamespace']=bool(re.fullmatch(r'net:\[\d+\]',current_network)) and current_network==service_network
+        except OSError: facts['sameNetworkNamespace']=False
         facts.update(memory_facts(pathlib.Path('/proc/meminfo').read_text()))
         facts['freeDiskGiB']=round(shutil.disk_usage('/var/lib').free/1024**3,1)
         facts['existingNode']=any(pathlib.Path(p).exists() or pathlib.Path(p).is_symlink() for p in ['/opt/openbot','/etc/openbot','/var/lib/openbot','/var/lib/openbot-desktops','/var/lib/openbot-workspace','/run/openbot-desktops','/etc/systemd/system/openbot-node.service','/etc/systemd/system/openbot-desktops.service'])
@@ -46,6 +53,7 @@ def inspect():
           {'name':'管理员权限（root 或免密 sudo）','ok':facts['sudo']},
           {'name':'已安装 Node.js 22.19.0+ 与 npm','ok':node_version>=(22,19,0) and facts['npm']},
           {'name':'原生安装工具（apt-get、runuser、flock）','ok':facts['nativeTools']},
+          {'name':'SSH 与主机服务网络一致','ok':facts['sameNetworkNamespace']},
           {'name':'至少 512 MiB 当前可用内存','ok':facts['availableMemoryMiB'] is not None and facts['availableMemoryMiB']>=512},
           {'name':'至少 10 GiB 可用磁盘','ok':facts['freeDiskGiB']>=10},
           {'name':'没有已有或未完成的 OpenBot 安装','ok':not facts['existingNode']}
