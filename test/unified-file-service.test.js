@@ -111,6 +111,25 @@ test('root-level file notifications reconcile only those leaves; a later full sc
   await f.service.startIndex(f.scope);
   assert.equal((await f.search('missed event marker')).items.length, 1);
 });
+test('full reconciliation detects equal-size writes and keeps an unchanged revision stable', async t => {
+  const f = await fixture(t);
+  f.write('a.txt', 'old same-size marker'); f.write('b.txt', 'other marker');
+  await f.service.startIndex(f.scope);
+  const original = (await f.search('old same-size marker')).items[0];
+  const page = await f.search('marker', { limit: 1 }); assert(page.cursor);
+  const signature = () => { const stat = fs.statSync(path.join(f.root, 'a.txt'), { bigint: true }); return [stat.size, stat.mtimeNs, stat.ctimeNs, stat.mode].join(':'); };
+  const before = signature();
+  f.write('a.txt', 'new same-size marker');
+  t.diagnostic('equal-size filesystem signatures collided: ' + (before === signature()));
+  const changed = await f.service.startIndex(f.scope);
+  const updated = (await f.search('new same-size marker')).items[0];
+  assert.equal(updated.fileId, original.fileId); assert(updated.revision > original.revision);
+  assert.equal((await f.search('old same-size marker')).items.length, 0);
+  await assert.rejects(f.search('marker', { limit: 1, cursor: page.cursor }), { code: 'CURSOR_STALE' });
+  const stable = await f.service.startIndex(f.scope);
+  assert.equal(stable.coverage.indexRevision, changed.coverage.indexRevision);
+  assert.equal((await f.search('new same-size marker')).items[0].revision, updated.revision);
+});
 test('root directory and ignore notifications retain full reconciliation and stable descendant identities', async t => {
   const f = await fixture(t);
   f.write('folder/child.txt', 'directory rename marker');

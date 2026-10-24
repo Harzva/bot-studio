@@ -71,6 +71,15 @@ index.function('uw_alive', id => { const token=cancellations.get(id); if (token 
 const rootKey = root => root.spaceId + '\0' + root.id;
 const identity = stat => [stat.dev, stat.ino, stat.birthtimeNs || stat.birthtimeMs].join(':');
 const signature = stat => [stat.size, stat.mtimeNs, stat.ctimeNs, stat.mode].join(':');
+function coarseTimestampOverlap(row, stat) {
+  // HFS+ reports both times at whole-second precision. An observation made in
+  // that same second cannot rule out a later equal-size write with the same
+  // signature. Recheck through that window; subsequent stable scans retain
+  // the metadata-only fast path.
+  const second = 1000000000n;
+  return row && stat.mtimeNs % second === 0n && stat.ctimeNs % second === 0n &&
+    row.updated_at < Number(stat.ctimeNs / 1000000n) + 1000;
+}
 const inside = (root, file) => file === root || file.startsWith(root + path.sep);
 const emit = event => parentPort.postMessage({ event });
 function checkRoot(root, create = false) {
@@ -192,6 +201,7 @@ async function indexRoot(root, watch, changedPaths, cancellation) {
     prepared(identities, 'UPDATE roots SET status=?,scan_generation=?,coverage=? WHERE root_key=?').run(retainCoverage?'ready':'indexing',generation,retainCoverage?prior.coverage:JSON.stringify(counts),key);
     const rules=ignoreRules(root);
     let parents=[''], rootLeaves=null;
+    const notifiedPaths = new Set(Array.isArray(changedPaths) ? changedPaths : []);
     if(prior?.updated_at&&Array.isArray(changedPaths)&&changedPaths.length&&changedPaths.length<=100&&!changedPaths.some(p=>/(^|\/)(?:\.gitignore|\.ignore|\.openbotignore)$/.test(p))){
       parents=[...new Set(changedPaths.map(p=>{if(typeof p!=='string'||path.isAbsolute(p)||p.split(/[\\/]/).includes('..'))fail('PATH_OUTSIDE_ROOT');const parent=path.posix.dirname(p);return parent==='.'?'':parent;}))];
       parents=parents.filter(p=>!parents.some(other=>other!==p&&(!other||p.startsWith(other+'/'))));
@@ -224,6 +234,7 @@ async function indexRoot(root, watch, changedPaths, cancellation) {
         const relative = parent ? parent + '/' + entry.name : entry.name;
         const kind = entry.isSymbolicLink() ? 'symlink' : entry.isDirectory() ? 'directory' : entry.isFile() ? 'file' : 'unsupported';
         if (excluded(relative, kind, localRules)) { counts.ignored++; excludedPaths.push(relative); continue; }
+        const observedAt = Date.now();
         let stat; try { stat = fs.lstatSync(path.join(root.path, relative), { bigint: true }); } catch { counts.unstable++; continue; }
         if (kind === 'directory') { counts.directories++; stack.push({parent:relative,rules:localRules}); }
         else { counts.discovered++; if (kind === 'symlink') counts.symlinkCount++; }
@@ -238,7 +249,15 @@ async function indexRoot(root, watch, changedPaths, cancellation) {
           const candidates = prepared(identities, 'SELECT * FROM files WHERE root_key=? AND identity=? AND deleted_at IS NULL').all(key, inode);
           if (candidates.length === 1 && !fs.existsSync(path.join(root.path, candidates[0].relative_path))) row = candidates[0];
         }
-        const changed = !row || row.signature !== sig || row.relative_path !== relative;
+        let changed = !row || row.signature !== sig || row.relative_path !== relative;
+        let verifiedRead;
+        if (!changed && kind === 'file' && row.content_digest &&
+            (notifiedPaths.has(relative) || coarseTimestampOverlap(row, stat))) {
+          // Explicit leaf notifications and ambiguous coarse timestamps must
+          // compare bytes before deciding that the cached revision is current.
+          try { verifiedRead = readPinned(root, relative, stat); changed = verifiedRead.digest !== row.content_digest; }
+          catch { changed = true; }
+        }
         if (changed || row?.excluded_at != null) markChanged();
         const revision = row ? row.revision + (changed ? 1 : 0) : 1, fileId = row?.file_id || 'file_' + crypto.randomUUID();
         let contentDigest = row?.content_digest || null,contentStatus=row?.content_status||null;
@@ -248,7 +267,7 @@ async function indexRoot(root, watch, changedPaths, cancellation) {
           if (changed || !cached || cached.revision !== revision) {
             prepared(index, 'DELETE FROM contents WHERE file_id=?').run(fileId);
             try {
-              const read = readPinned(root, relative, stat); contentDigest = read.digest;
+              const read = verifiedRead || readPinned(root, relative, stat); contentDigest = read.digest;
               // Also covers a rebuilt content cache whose FileRefs survived.
               markChanged();
               const inserted=prepared(index, 'INSERT INTO contents(file_id,root_key,relative_path,revision,text) VALUES(?,?,?,?,?)').run(fileId,key,relative,revision,zlib.deflateRawSync(read.text,{level:1}));
@@ -265,10 +284,10 @@ async function indexRoot(root, watch, changedPaths, cancellation) {
         if (!changed && row.excluded_at == null && row.parent_path === parent && row.kind === kind && row.content_digest === contentDigest && row.content_status === contentStatus && row.name_fold === nameFold) {
           // An unchanged scan only advances reconciliation bookkeeping. Avoid
           // rewriting every searchable column and its indexes on each pass.
-          prepared(identities, 'UPDATE files SET seen=?,updated_at=? WHERE file_id=?').run(generation,Date.now(),fileId);
+          prepared(identities, 'UPDATE files SET seen=?,updated_at=? WHERE file_id=?').run(generation,observedAt,fileId);
         } else {
           prepared(identities, `INSERT INTO files(file_id,root_key,relative_path,parent_path,identity,kind,revision,signature,content_digest,seen,deleted_at,created_at,updated_at,name_fold,content_status) VALUES(?,?,?,?,?,?,?,?,?,?,NULL,?,?,?,?)
-            ON CONFLICT(file_id) DO UPDATE SET relative_path=excluded.relative_path,parent_path=excluded.parent_path,kind=excluded.kind,revision=excluded.revision,signature=excluded.signature,content_digest=excluded.content_digest,seen=excluded.seen,excluded_at=NULL,updated_at=excluded.updated_at,name_fold=excluded.name_fold,content_status=excluded.content_status`).run(fileId,key,relative,parent,inode,kind,revision,sig,contentDigest,generation,row?.created_at || at,Date.now(),nameFold,contentStatus);
+            ON CONFLICT(file_id) DO UPDATE SET relative_path=excluded.relative_path,parent_path=excluded.parent_path,kind=excluded.kind,revision=excluded.revision,signature=excluded.signature,content_digest=excluded.content_digest,seen=excluded.seen,excluded_at=NULL,updated_at=excluded.updated_at,name_fold=excluded.name_fold,content_status=excluded.content_status`).run(fileId,key,relative,parent,inode,kind,revision,sig,contentDigest,generation,row?.created_at || at,observedAt,nameFold,contentStatus);
         }
         if (changed) prepared(identities, 'INSERT OR IGNORE INTO locations VALUES(?,?,?,?)').run(fileId, revision, relative, Date.now());
         if (++processed % 50 === 0) {
@@ -416,14 +435,16 @@ async function resolveFile(input) {
   const root=input.roots[0];checkRoot(root);const key=rootKey(root);
   const lookup=()=>prepared(identities, 'SELECT * FROM files WHERE root_key=? AND file_id=? AND deleted_at IS NULL AND excluded_at IS NULL').get(key,input.fileId);
   let row=lookup();if(!row)fail('FILE_NOT_FOUND');
-  let refresh=false;
-  try {const stat=fs.statSync(safePath(root,row.relative_path),{bigint:true});refresh=identity(stat)!==row.identity||signature(stat)!==row.signature;}
+  let refresh=false,sameIdentityAtPath=false;
+  try {const stat=fs.statSync(safePath(root,row.relative_path),{bigint:true});sameIdentityAtPath=identity(stat)===row.identity;refresh=!sameIdentityAtPath||signature(stat)!==row.signature;
+    if(!refresh&&row.content_digest)refresh=readPinned(root,row.relative_path,stat).digest!==row.content_digest;}
   catch {refresh=true;}
-  if(refresh){if(coverage(root).status==='paused')fail('INDEX_PAUSED','Resume this root before reconciling a changed file identity.');await indexRoot(root,input.watch);row=lookup();if(!row)fail('FILE_NOT_FOUND');}
+  if(refresh){if(coverage(root).status==='paused')fail('INDEX_PAUSED','Resume this root before reconciling a changed file identity.');await indexRoot(root,input.watch,sameIdentityAtPath?[row.relative_path]:undefined);row=lookup();if(!row)fail('FILE_NOT_FOUND');}
   if(row.kind!=='file')fail('FILE_UNSUPPORTED');
   const stat=fs.statSync(safePath(root,row.relative_path),{bigint:true});
   if(identity(stat)!==row.identity||signature(stat)!==row.signature)fail('FILE_REVISION_CHANGED');
   if(!(Number(stat.mode)&0o444))fail('FILE_UNREADABLE');
+  if(row.content_digest&&readPinned(root,row.relative_path,stat).digest!==row.content_digest)fail('FILE_REVISION_CHANGED');
   return {...fileResult(root,row),filesystemIdentity:row.identity,filesystemSignature:row.signature,identityVerified:true,observedAt:Date.now()};
 }
 async function handle(method,input,cancellation) {
