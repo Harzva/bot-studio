@@ -10,13 +10,13 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 // Registered after actual source Electron interactions and native CXLuna review.
-// Evidence: superterminal-history-install-20261023/ui-baseline-review-02.json on the verified Benchmark volume.
-// Third-party CLI faint-text limitation is recorded; exact packaged acceptance remains a separate gate.
+// Evidence: multi-codex-home-20261023/ui-baseline-review.json on the verified Benchmark volume.
+// Captured viewport and selector-label limits are recorded; packaged acceptance remains a separate gate.
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261023-terminal-history-tabs-reviewed",
-  "uiSourceCommit": "4d4ea32a5b7110ad5848610d1d4e414fece66787",
-  "kernelSourceCommit": "e26d15e7311cc579c11aa7f5b533b5752f29d4ea",
-  "installedSourceSha256": "75054d2067615105d4d5b220bc19da42489fe70959b6ee6941ec91d46c55b63c"
+  "id": "openbot-native-ui-20261023-multi-codex-home-reviewed",
+  "uiSourceCommit": "3852ea0539ca35c0c16a53931c82236315eaf0e3",
+  "kernelSourceCommit": "134e3acee79adb81b7c720fb74753e36ac0a3233",
+  "installedSourceSha256": "bd1bf9af756aff6dca929ab833df53dce0a01ab3bb194f5b252f41f368088d77"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -368,7 +368,9 @@ const FILES = Object.freeze([
   "renderer/vendor/xterm/addon-fit.js",
   "renderer/vendor/xterm/XTERM-LICENSE.txt",
   "renderer/vendor/xterm/ADDON-FIT-LICENSE.txt",
-  "renderer/vendor/xterm/PROVENANCE.json"
+  "renderer/vendor/xterm/PROVENANCE.json",
+  "renderer/openbot-multi-codex-home.js",
+  "renderer/openbot-multi-codex-home.css"
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);

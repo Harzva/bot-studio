@@ -3,12 +3,45 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn: spawnChild } = require('node:child_process');
-const { checkBeforeExecute } = require('./agents');
+const { checkBeforeExecute, normalizeMcpServers, appendMcpArgs } = require('./agents');
 
 const token = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,240}$/.test(value);
 const failure = (code, extra = {}) => Object.assign(new Error(code), { code, ...extra });
 const READ_METHODS = new Set(['model/list', 'account/rateLimits/read', 'thread/list', 'thread/read', 'thread/loaded/list', 'thread/turns/list', 'thread/items/list']);
+const safeText = (value, max = 240) => typeof value === 'string' && value.length <= max && !/[\x00-\x1f\x7f]/.test(value);
+const PLAN_TYPES = new Set(['free', 'go', 'plus', 'pro', 'prolite', 'promax', 'team', 'self_serve_business_prolite', 'self_serve_business_usage_based', 'business', 'ent26', 'enterprise_cbp_automation', 'enterprise_cbp_usage_based', 'enterprise', 'edu', 'edu_plus', 'edu_pro', 'unknown']);
+function sanitizeAccount(result) {
+  if (!result || typeof result !== 'object' || !Object.hasOwn(result, 'account') || typeof result.requiresOpenaiAuth !== 'boolean') throw failure('CODEX_ACCOUNT_INVALID');
+  const account = result?.account;
+  if (account != null && !['chatgpt', 'apiKey'].includes(account.type)) throw failure('CODEX_ACCOUNT_INVALID');
+  return { account: account == null ? null : { type: account.type,
+    ...(account.type === 'chatgpt' && safeText(account.email, 320) && /^[^\s@]+@[^\s@]+$/.test(account.email) ? { email: account.email } : {}),
+    ...(account.type === 'chatgpt' && PLAN_TYPES.has(account.planType) ? { planType: account.planType } : {}) },
+    requiresOpenaiAuth: result?.requiresOpenaiAuth === true };
+}
+function officialLoginUrl(value) {
+  if (!safeText(value, 16384)) throw failure('CODEX_LOGIN_URL_INVALID');
+  let url; try { url = new URL(value); } catch (_) { throw failure('CODEX_LOGIN_URL_INVALID'); }
+  if (url.protocol !== 'https:' || !['auth.openai.com', 'chatgpt.com'].includes(url.hostname) || url.username || url.password || url.port) throw failure('CODEX_LOGIN_URL_INVALID');
+  return url.href;
+}
 const APPROVAL_METHODS = new Set(['item/commandExecution/requestApproval', 'item/fileChange/requestApproval']);
+const PLAN_PREFLIGHT = Symbol('plan-preflight');
+const TURN_ERROR_CODES = new Set(['contextWindowExceeded', 'sessionBudgetExceeded', 'usageLimitExceeded',
+  'rateLimitExceeded', 'flexUnavailable', 'serverOverloaded', 'cyberPolicy', 'misalignmentPolicyViolation',
+  'tooManyDenials', 'httpConnectionFailed', 'responseStreamConnectionFailed', 'internalServerError',
+  'unauthorized', 'badRequest', 'threadRollbackFailed', 'sandboxError', 'responseStreamDisconnected',
+  'responseTooManyFailedAttempts', 'activeTurnNotSteerable', 'other']);
+function safeTurnError(error) {
+  const info = error?.codexErrorInfo;
+  const code = typeof info === 'string' ? info : info && typeof info === 'object' &&
+    !Array.isArray(info) && Object.keys(info).length === 1 ? Object.keys(info)[0] : null;
+  if (!TURN_ERROR_CODES.has(code)) return null;
+  const status = typeof info === 'object' ? info[code]?.httpStatusCode : null;
+  // Provider messages/additionalDetails may contain credentials or request data.
+  // Preserve only the generated protocol's known enum and numeric HTTP status.
+  return { code, ...(Number.isInteger(status) && status >= 100 && status <= 599 ? { httpStatusCode: status } : {}) };
+}
 const sandboxPolicy = cwd => ({ type: 'workspaceWrite', writableRoots: [cwd], networkAccess: false,
   excludeTmpdirEnvVar: true, excludeSlashTmp: true });
 
@@ -17,10 +50,29 @@ const sandboxPolicy = cwd => ({ type: 'workspaceWrite', writableRoots: [cwd], ne
 // replay, fresh fallback or retry is permitted after uncertain dispatch.
 class CodexAppServerClient {
   constructor({ bin = 'codex', cwd = process.cwd(), env = process.env, spawn = spawnChild,
-    onPermission, beforeExecute, timeoutMs = 180000, requestTimeoutMs = 15000, killGraceMs = 350,
-    maxLineBytes = 4 * 1024 * 1024, maxOutputBytes = 8 * 1024 * 1024 } = {}) {
-    Object.assign(this, { bin, env, spawn, onPermission, beforeExecute, timeoutMs, requestTimeoutMs,
+    onPermission, onAccountNotification, beforeExecute, credentialStore, mcpServers, runtimeAuthorization, timeoutMs = 180000, requestTimeoutMs = 15000, killGraceMs = 350,
+    maxLineBytes = 4 * 1024 * 1024, maxOutputBytes = 8 * 1024 * 1024, [PLAN_PREFLIGHT]: planPreflight = false } = {}) {
+    Object.assign(this, { bin, env, spawn, onPermission, onAccountNotification, beforeExecute, timeoutMs, requestTimeoutMs,
       killGraceMs, maxLineBytes, maxOutputBytes });
+    if (credentialStore !== undefined && credentialStore !== 'file') throw failure('CODEX_CREDENTIAL_STORE_INVALID');
+    this.runtimeAuthorization = runtimeAuthorization ? require('./codex-plan-runtime').planRuntime(runtimeAuthorization, runtimeAuthorization.home) : null;
+    this.planPreflight = planPreflight;
+    if (this.runtimeAuthorization) {
+      if (credentialStore !== 'file' || env.CODEX_HOME !== this.runtimeAuthorization.home.path || env.CODEX_SQLITE_HOME !== this.runtimeAuthorization.home.path) throw failure('CHATGPT_RUNTIME_INVALID');
+      this.env = { ...env }; delete this.env.ACCESS_TOKEN;
+      if (!planPreflight) Object.assign(this.env, this.runtimeAuthorization.env);
+    }
+    this.launchArgs = ['app-server'];
+    if (credentialStore === 'file') this.launchArgs.push('-c', 'cli_auth_credentials_store="file"');
+    if (this.runtimeAuthorization) this.launchArgs.push(...this.runtimeAuthorization.providerArgs);
+    const trustedMcp = normalizeMcpServers(mcpServers);
+    this.trustedMcp = trustedMcp;
+    if (this.runtimeAuthorization) {
+      const secret = JSON.stringify(this.runtimeAuthorization.env.ACCESS_TOKEN).slice(1, -1);
+      if (trustedMcp.some(server => server.env.some(entry => entry.name.toUpperCase() === 'ACCESS_TOKEN')) ||
+          trustedMcp.length && JSON.stringify(trustedMcp).includes(secret)) throw failure('CHATGPT_MCP_CREDENTIAL_FORWARDING');
+    }
+    appendMcpArgs(this.launchArgs, { id: 'codex' }, trustedMcp);
     this.cwd = fs.realpathSync(path.resolve(cwd));
     if (!fs.statSync(this.cwd).isDirectory()) throw failure('CODEX_CWD_INVALID');
     this.pending = new Map(); this.nextId = 1; this.buffer = ''; this.thread = null;
@@ -32,6 +84,7 @@ class CodexAppServerClient {
   guard(signal, beforeExecute) {
     if (this.closed || this.closing || this.terminalError) throw this.terminalError || failure('CODEX_CLIENT_CLOSED');
     if (signal?.aborted) throw failure('ABORTED');
+    this.runtimeAuthorization?.guard();
     checkBeforeExecute({ signal, beforeExecute: this.beforeExecute });
     if (beforeExecute) checkBeforeExecute({ signal, beforeExecute });
   }
@@ -44,7 +97,18 @@ class CodexAppServerClient {
   async _initialize() {
     this.guard();
     try {
-      this.child = this.spawn(this.bin, ['app-server'], { cwd: this.cwd, env: this.env,
+      let expectedConfiguration;
+      if (this.runtimeAuthorization && !this.planPreflight) {
+        const preflight = new CodexAppServerClient({ bin: this.bin, cwd: this.cwd, env: this.env, spawn: this.spawn,
+          runtimeAuthorization: this.runtimeAuthorization, credentialStore: 'file', mcpServers: this.trustedMcp,
+          beforeExecute: this.beforeExecute, requestTimeoutMs: this.requestTimeoutMs, killGraceMs: this.killGraceMs,
+          maxLineBytes: this.maxLineBytes, maxOutputBytes: this.maxOutputBytes, [PLAN_PREFLIGHT]: true });
+        this.preflightClient = preflight;
+        try { await preflight.initialize(); expectedConfiguration = preflight.configIdentity; }
+        finally { await preflight.close(); this.preflightClient = null; }
+        this.guard();
+      }
+      this.child = this.spawn(this.bin, [...this.launchArgs], { cwd: this.cwd, env: this.env,
         detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
       this.processClosed = new Promise(resolve => this.child.once('close', () => { this.childClosed = true; resolve(); }));
       this.child.on('error', () => this.fail(failure('CODEX_PROCESS_FAILED')));
@@ -57,17 +121,30 @@ class CodexAppServerClient {
       this.child.stderr.on('data', () => {}); // Never retain credential-bearing stderr.
       this.child.stdout.setEncoding('utf8');
       this.child.stdout.on('data', chunk => this.consume(chunk));
-      const result = await this._request('initialize', { clientInfo: { name: 'openbot_native_session',
+      const result = await this._request('initialize', { clientInfo: this.runtimeAuthorization?.clientInfo || { name: 'openbot_native_session',
         title: 'OpenBot', version: '0.1.0' } });
       // Version is informational. Each operation validates its own response;
       // a version number alone does not prove native resume support.
-      const version = typeof result?.userAgent === 'string' && result.userAgent.match(/codex(?:[ -][A-Za-z]+)?[\/ ]+(\d+)\.(\d+)\.(\d+)/i);
+      // The server uses initialize.clientInfo.name as its product prefix (for
+      // example OpenBot/0.163.0-alpha.11.2). Parse only the first product/version,
+      // never a secondary OS or compatibility token later in the user agent.
+      const version = typeof result?.userAgent === 'string' && result.userAgent.match(/^[A-Za-z][A-Za-z0-9._-]*(?: [A-Za-z][A-Za-z0-9._-]*)?[\/ ]+(\d+)\.(\d+)\.(\d+)(?=[-+\s]|$)/);
       if (typeof result?.userAgent !== 'string' || !result.userAgent.length) throw failure('CODEX_INITIALIZE_INVALID');
       this.write({ method: 'initialized', params: {} });
       this.initialization = { version: version ? version.slice(1, 4).join('.') : null, transport: 'appserver' };
+      if (this.runtimeAuthorization) await this._checkPlanConfiguration(expectedConfiguration);
       this.ready = true;
       return this.initialization;
     } catch (error) { this.fail(error); await this.close(); throw error; }
+  }
+  async _checkPlanConfiguration(expected = this.configIdentity) {
+    this.guard();
+    const result = await this._request('config/read', { includeLayers: false, cwd: this.cwd });
+    this.guard();
+    const { identity } = require('./chatgpt-plan-config').assertPlanConfig(result, {
+      mcpServers: this.trustedMcp, home: this.runtimeAuthorization.home, cwd: this.cwd });
+    if (expected && expected !== identity) throw failure('CHATGPT_CONFIG_CHANGED');
+    this.configIdentity = identity;
   }
   write(message) {
     if (!this.child || this.closed || this.closing || this.terminalError) throw this.terminalError || failure('CODEX_CLIENT_CLOSED');
@@ -77,6 +154,29 @@ class CodexAppServerClient {
     if (!READ_METHODS.has(method)) return Promise.reject(failure('CODEX_READ_ONLY_METHOD_REQUIRED'));
     if (!this.ready) return Promise.reject(failure('CODEX_NOT_INITIALIZED'));
     return this._request(method, params, options);
+  }
+  async readAccount() {
+    if (this.runtimeAuthorization) throw failure('CHATGPT_NATIVE_LOGIN_DISABLED');
+    await this.initialize(); this.guard();
+    return sanitizeAccount(await this._request('account/read', { refreshToken: false }));
+  }
+  async login({ type } = {}) {
+    if (this.runtimeAuthorization) throw failure('CHATGPT_NATIVE_LOGIN_DISABLED');
+    if (!['chatgpt', 'chatgptDeviceCode'].includes(type)) throw failure('CODEX_LOGIN_TYPE_INVALID');
+    await this.initialize(); this.guard();
+    const result = await this._request('account/login/start', { type });
+    if (result?.type !== type || !token(result.loginId)) throw failure('CODEX_LOGIN_INVALID');
+    if (type === 'chatgpt') return { type, loginId: result.loginId, authUrl: officialLoginUrl(result.authUrl) };
+    if (!safeText(result.userCode, 64) || !/^[A-Za-z0-9-]{4,64}$/.test(result.userCode)) throw failure('CODEX_LOGIN_INVALID');
+    return { type, loginId: result.loginId, verificationUrl: officialLoginUrl(result.verificationUrl), userCode: result.userCode };
+  }
+  async cancelLogin(loginId) {
+    if (this.runtimeAuthorization) throw failure('CHATGPT_NATIVE_LOGIN_DISABLED');
+    if (!token(loginId)) throw failure('CODEX_LOGIN_INVALID');
+    await this.initialize(); this.guard();
+    const result = await this._request('account/login/cancel', { loginId });
+    if (!['canceled', 'notFound'].includes(result?.status)) throw failure('CODEX_LOGIN_CANCEL_INVALID');
+    return { status: result.status };
   }
   _request(method, params = {}, { timeoutMs = this.requestTimeoutMs, signal } = {}) {
     return new Promise((resolve, reject) => {
@@ -130,6 +230,7 @@ class CodexAppServerClient {
     } catch (error) { this.protocolBroken = true; this.fail(error); }
   }
   async attach({ mode = 'start', threadId, model, cwd = this.cwd } = {}) {
+    if (this.planPreflight) throw failure('CHATGPT_PREFLIGHT_ONLY');
     if (!['start', 'resume', 'fork'].includes(mode) || (mode !== 'start' && !token(threadId)) || (mode === 'start' && threadId)) throw failure('CODEX_ATTACH_INVALID');
     if (this.active || this.attaching || this.thread) throw failure('CODEX_CLIENT_BUSY');
     if (fs.realpathSync(path.resolve(cwd)) !== this.cwd) throw failure('CODEX_CWD_MISMATCH');
@@ -137,6 +238,7 @@ class CodexAppServerClient {
     this.attaching = true;
     try {
       await this.initialize(); this.guard();
+      if (this.runtimeAuthorization) await this._checkPlanConfiguration();
       // Both installed schemas were generated and inspected. Metadata-only
       // resume is present in 0.163; 0.149 must omit this newer parameter.
       const parts = this.initialization.version?.split('.').map(Number);
@@ -150,6 +252,7 @@ class CodexAppServerClient {
       // This identity came from this connection's successful attach response.
       // Even a later cwd/policy rejection must detach only this subscription.
       this.subscribedThreadId = native.id;
+      if (this.runtimeAuthorization && result.modelProvider !== 'openai_chatgpt_plan') throw failure('CHATGPT_PROVIDER_MISMATCH');
       if (fs.realpathSync(result.cwd || native.cwd) !== this.cwd ||
           fs.realpathSync(native.cwd) !== this.cwd) throw failure('CODEX_CWD_MISMATCH');
       if (result.approvalPolicy !== 'on-request' || result.approvalsReviewer !== 'user' || result.sandbox?.type !== 'workspaceWrite' || result.sandbox.networkAccess === true) throw failure('CODEX_POLICY_MISMATCH');
@@ -212,6 +315,22 @@ class CodexAppServerClient {
       ...(active?.usage ? { usage: active.usage } : {}) };
   }
   notification(message) {
+    if (['account/updated', 'account/login/completed'].includes(message.method)) {
+      const params = message.params || {};
+      let event;
+      if (message.method === 'account/login/completed' && token(params.loginId) && typeof params.success === 'boolean') {
+        event = { method: message.method, loginId: params.loginId, success: params.success,
+          ...(params.success ? {} : { error: 'CODEX_LOGIN_FAILED' }) };
+      } else if (message.method === 'account/updated') {
+        event = { method: message.method,
+          authMode: ['chatgpt', 'apikey', 'chatgptAuthTokens'].includes(params.authMode) ? params.authMode : null,
+          ...(PLAN_TYPES.has(params.planType) ? { planType: params.planType } : {}) };
+      }
+      if (event && this.onAccountNotification && !this.closed && !this.closing) {
+        try { this.onAccountNotification(event); } catch (_) {} // Host observers cannot corrupt transport.
+      }
+      return;
+    }
     const active = this.active;
     if (!active || active.terminal || active.aborting) return;
     const params = message.params || {};
@@ -242,6 +361,8 @@ class CodexAppServerClient {
     } else if (message.method === 'thread/tokenUsage/updated') {
       const usage = params.tokenUsage?.last;
       if (usage && typeof usage === 'object') active.usage = Object.fromEntries(Object.entries(usage).filter(([key, value]) => /Tokens$/.test(key) && Number.isSafeInteger(value) && value >= 0));
+    } else if (message.method === 'error') {
+      active.nativeError = safeTurnError(params.error);
     } else if (message.method === 'turn/completed') {
       if (!['completed', 'failed', 'interrupted'].includes(params.turn.status)) throw failure('CODEX_PROTOCOL_INVALID');
       for (const item of params.turn.items || []) {
@@ -252,7 +373,9 @@ class CodexAppServerClient {
       active.terminal = true;
       if (params.turn.status === 'completed') active.resolve({ text: active.text, ...this.evidence(active), nativeTurnStatus: 'completed' });
       else active.reject(failure(params.turn.status === 'interrupted' ? 'ABORTED' : 'CODEX_TURN_FAILED',
-        { outcomeUnknown: false, nativeEvidence: this.evidence(active), nativeTurnStatus: params.turn.status }));
+        { outcomeUnknown: false, nativeEvidence: this.evidence(active), nativeTurnStatus: params.turn.status,
+          ...(params.turn.status === 'failed' && (safeTurnError(params.turn.error) || active.nativeError)
+            ? { nativeError: safeTurnError(params.turn.error) || active.nativeError } : {}) }));
     }
     // Retryable error notifications alone are not a terminal receipt.
   }
@@ -335,6 +458,7 @@ class CodexAppServerClient {
   }
   async _close() {
     try {
+      await this.preflightClient?.close();
       if (this.ready && this.subscribedThreadId && !this.protocolBroken && !this.childClosed && this.child?.stdin.writable) {
         const active = this.active;
         if (active?.dispatched && active.turnId && !active.terminal && !active.interruptRequested) {
@@ -387,4 +511,4 @@ class CodexAppServerClient {
   }
 }
 
-module.exports = { CodexAppServerClient };
+module.exports = { CodexAppServerClient, sanitizeAccount, officialLoginUrl };

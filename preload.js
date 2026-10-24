@@ -222,6 +222,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   superterminalConfigure: input => ipcRenderer.invoke('superterminal:configure', input),
   superterminalInvoke: input => ipcRenderer.invoke('superterminal:invoke', input),
   onMagpieChanged: cb => subscribe('magpie:changed', cb),
+  multiCodexHomeAction: request => ipcRenderer.invoke('multi-codex-home:action', request),
+  onMultiCodexHomeChanged: cb => subscribe('multi-codex-home:changed', cb),
   magpieStatus: () => ipcRenderer.invoke('magpie:status'),
   magpieInstall: (input) => ipcRenderer.invoke('magpie:install', input),
   magpieConfigure: (input) => ipcRenderer.invoke('magpie:configure', input),

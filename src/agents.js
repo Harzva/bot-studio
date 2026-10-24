@@ -34,7 +34,7 @@ const CATALOG = [
     site: 'https://github.com/openai/codex',
     cli: { args: ['exec', '--json', '--skip-git-repo-check', '--sandbox', 'workspace-write', '--color', 'never', '-'], stdin: true },
     acp: null,
-    appserver: { args: ['app-server'], note: 'Codex 自己的 app-server 协议（非 ACP），下一轮接' }
+    appserver: { args: ['app-server'], note: 'Codex 原生 App Server；支持独立 Home 与持续会话' }
   },
   {
     id: 'claude',
@@ -248,7 +248,7 @@ function pickVersion(text) {
 }
 
 /** 跑一次 `bin --version`，超时就当拿不到版本（不影响「已安装」判定） */
-function probeVersion(bin, timeoutMs) {
+function probeVersion(bin, timeoutMs, env) {
   return new Promise((resolve) => {
     let done = false;
     let out = '';
@@ -260,7 +260,7 @@ function probeVersion(bin, timeoutMs) {
     };
     try {
       if (shuttingDown) return resolve('');
-      child = spawn(bin, ['--version'], { detached: !IS_WIN, stdio: ['ignore', 'pipe', 'pipe'] });
+      child = spawn(bin, ['--version'], { detached: !IS_WIN, stdio: ['ignore', 'pipe', 'pipe'], ...(env ? { env } : {}) });
       ownChild(child);
     } catch (e) {
       return resolve('');
@@ -277,14 +277,14 @@ function probeVersion(bin, timeoutMs) {
   });
 }
 
-/** 探测本机装了哪些智能体。pathEnv 可注入（测试用），默认进程 PATH。 */
+/** 探测本机装了哪些智能体。pathEnv 控制查找；env 可隔离版本探测子进程，默认继承当前环境。 */
 async function detectAgents(opts) {
   const o = opts || {};
   const pathEnv = o.pathEnv || process.env.PATH || '';
   const list = o.catalog || CATALOG;
   const res = await Promise.all(list.map(async (spec) => {
     const found = findBin(spec.bin, pathEnv);
-    const version = found ? await probeVersion(found, o.versionTimeout || 2500) : '';
+    const version = found ? await probeVersion(found, o.versionTimeout || 2500, o.env) : '';
     return {
       id: spec.id,
       name: spec.name,
@@ -1129,6 +1129,7 @@ module.exports = {
   checkBeforeExecute,
   normalizeMcpServers,
   assertMcpSupport,
+  appendMcpArgs,
   AcpClient,
   createProcessOwner,
   hasOwnedProcesses,

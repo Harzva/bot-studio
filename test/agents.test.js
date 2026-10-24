@@ -122,6 +122,25 @@ async function run() {
     assert.strictEqual(pickVersion(''), '');
   });
 
+  await check('探测：绝对路径版本子进程使用显式隔离环境且不修改父进程', async () => {
+    const bin = path.join(fake.dir, 'environment-agent');
+    const receipt = path.join(fake.dir, 'version-environment.json');
+    const home = path.join(fake.dir, 'isolated-home');
+    const before = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, PATH: process.env.PATH };
+    const expected = { HOME: home, USERPROFILE: home, CODEX_HOME: path.join(home, '.codex'),
+      CODEX_SQLITE_HOME: path.join(home, '.codex'), PATH: fake.dir };
+    fs.writeFileSync(bin, '#!' + NODE + '\n' +
+      'const fs = require("fs");\n' +
+      'fs.writeFileSync(' + JSON.stringify(receipt) + ', JSON.stringify(Object.fromEntries(' +
+      JSON.stringify(Object.keys(expected)) + '.map(k => [k, process.env[k]]))));\n' +
+      'console.log("environment-agent 2.3.4");\n', { mode: 0o755 });
+    const list = await detectAgents({ pathEnv: path.join(fake.dir, 'missing-path'), env: expected,
+      catalog: [{ ...fakeSpec, id: 'environment', bin }] });
+    assert.strictEqual(list[0].version, '2.3.4');
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(receipt, 'utf8')), expected);
+    assert.deepStrictEqual({ HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, PATH: process.env.PATH }, before);
+  });
+
   await check('探测：版本拿不到也不影响「已安装」', async () => {
     const slow = path.join(fake.dir, 'slow-agent');
     fs.writeFileSync(slow, '#!/bin/sh\nsleep 5\n', { mode: 0o755 });

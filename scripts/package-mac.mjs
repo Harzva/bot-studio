@@ -34,7 +34,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     dir: snapshot, name, out, electronVersion, extendInfo,
     platform: 'darwin', arch: 'arm64', icon: path.resolve('build/icon.icns'),
     appBundleId: 'app.openbot.desktop', appVersion: JSON.parse(fs.readFileSync(path.join(snapshot, 'package.json'))).version,
-    asar: { unpackDir: '{node_modules,vendor/dsh-superterminal-openbot}' }, prune: false,
+    asar: { unpackDir: '{node_modules,vendor/dsh-superterminal-openbot,vendor/codexhome-manager/bin}' }, prune: false,
     ...(electronZipDir ? { electronZipDir } : {}),
     ignore: ['^/dist', '^/scripts', '^/build/', '^/test', '^/docs', '^/work', '^/outputs', '^/\\.git', '\\.DS_Store'],
     afterCopy: [preserveTeamLock(snapshot)],

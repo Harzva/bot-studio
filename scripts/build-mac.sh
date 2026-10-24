@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 
 # Stop before mutating build resources if this checkout regressed the approved UI.
 node scripts/check-ui-baseline.js
+node scripts/check-codexhome.js
 node scripts/sync-market-resources.js --check
 
 APP_NAME="OpenBot"
@@ -38,6 +39,7 @@ cp integrations/channels/feishu.mjs integrations/channels/delivery-store.mjs "$S
 mkdir -p "$SNAP/integrations/teamai"
 cp integrations/teamai/package.json integrations/teamai/package-lock.json integrations/teamai/PROVENANCE.json integrations/teamai/TEAMAI-LICENSE.txt "$SNAP/integrations/teamai/"
 node "$SNAP/scripts/check-ui-baseline.js"
+node "$SNAP/scripts/check-codexhome.js"
 node "$SNAP/scripts/sync-market-resources.js" --check
 # 只在快照中从 lockfile 安装生产依赖；禁止生命周期脚本，也不触及工作区的 Electron。
 # 不能直接复制工作区 node_modules，否则会把开发依赖或未锁定的本地修改带进产物。

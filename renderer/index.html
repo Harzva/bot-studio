@@ -837,6 +837,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-jev.css">
 <link rel="stylesheet" href="openbot-feishu.css">
 <link rel="stylesheet" href="openbot-magpie.css">
+<link rel="stylesheet" href="openbot-multi-codex-home.css">
 <link rel="stylesheet" href="vendor/xterm/xterm.css">
 <link rel="stylesheet" href="openbot-superterminal.css">
 <link rel="stylesheet" href="openbot-board.css">
@@ -922,6 +923,13 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
               <button type="button" id="chat-history-latest" hidden data-i18n-zh="回到最新" data-i18n-en="Back to latest">回到最新</button>
             </div>
             <div class="chat-input-bar">
+              <div class="chat-plan-usage" id="chat-plan-usage" role="status" aria-live="polite" aria-atomic="true" hidden>
+                <span id="chat-plan-usage-label"></span>
+                <div class="chat-plan-usage-actions">
+                  <button type="button" id="chat-plan-usage-manage" data-chat-plan-action="usage"></button>
+                  <button type="button" id="chat-plan-usage-cancel" data-chat-plan-action="cancel" hidden></button>
+                </div>
+              </div>
               <div class="composer">
                 <button type="button" class="app-observation-button" id="app-observe-button" aria-label="附加界面截图" title="附加界面截图" aria-haspopup="dialog" aria-expanded="false" aria-controls="app-observation-menu" data-i18n-aria-label-zh="附加界面截图" data-i18n-aria-label-en="Attach a screenshot" data-i18n-title-zh="附加界面截图" data-i18n-title-en="Attach a screenshot">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7.5h3l1.4-2h7.2l1.4 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
@@ -1232,6 +1240,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         </dialog>
       </section>
       <article class="apps-card" id="magpie-interconnect-section" data-app="magpie" data-setting="DSH 插件 Magpie" data-setting-keywords="magpie dsh 插件 模型 同步 gateway"><div id="magpie-root"></div></article>
+      <article class="apps-card" id="multi-codex-home-section" data-app="multi-codex-home" data-setting="Codex 多账号" data-setting-keywords="codex home 多账号 登录 app server"><div id="multi-codex-home-root"></div></article>
       <article class="apps-card" id="superterminal-section" data-app="superterminal" data-setting="DSH SuperTerminal" data-setting-keywords="superterminal terminal PTY shell CLI 超级终端 插件"><div id="superterminal-root"></div></article>
       <section class="jev-settings" id="jev-settings" aria-labelledby="jev-title" data-setting="分类器辅助判断" data-setting-control="jev-scope" data-setting-keywords="分类器 辅助判断 JEV Typesafe TierFlow TierSense classifier classification memory routing difficulty quality"></section>
       <h3 class="apps-channel-heading" id="apps-channels-heading" tabindex="-1" data-setting="消息渠道" data-setting-keywords="消息渠道 Telegram 微信 飞书 messaging channels Telegram WeChat Feishu" data-i18n-zh="消息渠道" data-i18n-en="Messaging channels">消息渠道</h3>
@@ -1559,6 +1568,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-jev.js"></script>
 <script src="openbot-feishu.js"></script>
 <script src="openbot-magpie.js"></script>
+<script src="openbot-multi-codex-home.js"></script>
 <script src="vendor/xterm/xterm.js"></script>
 <script src="vendor/xterm/addon-fit.js"></script>
 <script src="openbot-superterminal.js"></script>
@@ -2155,6 +2165,22 @@ function chCount(b){
 function botHasAgent(b){ return !!(b && b.agent && b.agent.id); }
 function jarvisCanDispatch(b){ return !!(b && !botHasAgent(b) && b.toolsEnabled === true); }
 function isCodexCli(b){ return !!(b && b.agent && b.agent.id === 'codex' && b.agent.transport === 'cli'); }
+function agentTransportLabel(b){
+  if (!b || !b.agent) return '';
+  if (b.agent.id === 'codex' && b.agent.transport === 'appserver') return 'App Server';
+  return b.agent.transport === 'acp' ? 'ACP' : 'CLI';
+}
+function usesPersistentAgentSession(b){ return !!(b && b.agent && ['acp','appserver'].indexOf(b.agent.transport) >= 0); }
+function hasHostExecutorBinding(b){ return !!(b && ((b.executorBinding && b.executorBinding.schema === 1) || (b.agent && b.agent.id === 'codex' && b.agent.transport === 'appserver'))); }
+function openExecutorPickerForBot(b){
+  var current = activeBot();
+  if (!b || (current && current.id !== b.id) || !window.OpenBotExecutorSwitch || typeof window.OpenBotExecutorSwitch.open !== 'function'){
+    toast(tr("请在聊天窗口中打开执行器切换器来修改此绑定。", "Open the executor picker from the chat view to change this binding."));
+    return false;
+  }
+  window.OpenBotExecutorSwitch.open();
+  return true;
+}
 function normalizeProfile(p){
   if (!p || typeof p !== 'object' || !p.id) return null;
   return {
@@ -2221,7 +2247,13 @@ function runtimeHealthKey(b){
   var agent = b.agent && typeof b.agent === 'object' ? {
     id: String(b.agent.id || ''),
     transport: String(b.agent.transport || ''),
-    model: String(b.agent.model || '')
+    model: String(b.agent.model || ''),
+    codexHomeId: String(b.agent.codexHomeId || '')
+  } : null;
+  var binding = b.executorBinding && typeof b.executorBinding === 'object' ? {
+    codexHomeId: String(b.executorBinding.codexHomeId || ''),
+    codexHomeIdentity: String(b.executorBinding.codexHomeIdentity || ''),
+    generation: Number.isSafeInteger(b.executorBinding.generation) ? b.executorBinding.generation : null
   } : null;
   // Keep this key credential-free while still invalidating a receipt when the
   // selected profile, endpoint, model, harness, tools, or CLI transport moves.
@@ -2233,7 +2265,8 @@ function runtimeHealthKey(b){
     model: String(providerModelForBot(b) || ''),
     harness: String(b.harness || ''),
     toolsEnabled: b.toolsEnabled === true,
-    agent: agent
+    agent: agent,
+    executorBinding: binding
   });
 }
 function runtimeHealthEpochFor(id){ return runtimeHealthEpoch[id] || 0; }
@@ -2284,7 +2317,7 @@ function runtimeHealthModelText(b){
   return providerModelForBot(b) || tr("未填写模型", "No model specified");
 }
 function runtimeHealthHarnessText(b){
-  if (botHasAgent(b) && b.toolsEnabled !== true) return (b.agent.name || b.agent.id || tr("本机智能体", "Local agent")) + ' · ' + (b.agent.transport === 'acp' ? 'ACP' : 'CLI');
+  if (botHasAgent(b) && b.toolsEnabled !== true) return (b.agent.name || b.agent.id || tr("本机智能体", "Local agent")) + ' · ' + agentTransportLabel(b);
   if (b.harness === 'dsh') return runtimeDriverLabel('DeepSeek Harness', 'dsh');
   if (b.harness === 'pi') return runtimeDriverLabel('Pi Agent', 'pi');
   if (b.harness === 'legacy') return tr("OpenBot 工具循环", "OpenBot tool loop");
@@ -2560,14 +2593,15 @@ function normalizeBot(b){
   if (typeof b.memory.profile !== 'string') b.memory.profile = '';
   if (!Array.isArray(b.memory.journal)) b.memory.journal = [];
   if (b.summary && typeof b.summary.upTo !== 'number') b.summary = null;
-  // 绑了本机智能体：id 决定跑谁，transport 决定怎么跑（CLI 一次性 / ACP 服务）
+  // Preserve the host-owned transport and Codex Home selection across refresh.
   if (b.agent && typeof b.agent === 'object' && b.agent.id) {
     var acpSupported = b.agent.id === 'opencode' || b.agent.acpSupported === true;
     b.agent = {
       id: String(b.agent.id),
       name: String(b.agent.name || b.agent.id),
-      transport: b.agent.transport === 'acp' && acpSupported ? 'acp' : 'cli',
+      transport: b.agent.id === 'codex' && b.agent.transport === 'appserver' ? 'appserver' : b.agent.transport === 'acp' && acpSupported ? 'acp' : 'cli',
       acpSupported: acpSupported,
+      ...(b.agent.id === 'codex' && typeof b.agent.codexHomeId === 'string' && /^[a-f0-9]{12}$/.test(b.agent.codexHomeId) ? { codexHomeId: b.agent.codexHomeId } : {}),
       // Codex CLI 的可选执行器模型独立于 bot.model；传给主进程前只保留安全字符。
       model: sanitizeAgentModel(b.agent.model)
     };
@@ -2941,7 +2975,7 @@ function renderSidebar(){
   var html = bots.map(function(b){
     var cls = b.id===state.activeId ? 'bot-item active' : 'bot-item';
     var n = chCount(b);
-    var sub = (botHasAgent(b) ? b.agent.name + ' \u00b7 ' + (b.agent.transport === 'acp' ? 'ACP' : 'CLI') : modelLabel(providerModelForBot(b)))
+    var sub = (botHasAgent(b) ? b.agent.name + ' \u00b7 ' + agentTransportLabel(b) : modelLabel(providerModelForBot(b)))
       + (n ? ' \u00b7 ' + n + tr(" 个渠道", " channels") : '');
     // Space mode has no global-chat unread stream. Do not imply that a
     // global unread count belongs to the selected organization's conversation.
@@ -3234,7 +3268,7 @@ function renderHeader(){
   var badges = '<span class="badge ch'+(tgs.on?' ok':'')+'" id="tg-badge" title="'+esc(tgs.text)+'">Telegram '+esc(tgs.text)+'</span>';
   var live = botLive(b);
   var badgeTxt = botHasAgent(b)
-    ? (b.agent.name + ' \u00b7 ' + (b.agent.transport === 'acp' ? 'ACP' : 'CLI'))
+    ? (b.agent.name + ' \u00b7 ' + agentTransportLabel(b))
     : (live ? (modelLabel(providerModelForBot(b)) + tr(" · 已接入", " · Connected")) : tr("未接入", "Not connected"));
   var headerAvatar = window.OpenBotAvatars
     ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'header', active:true })
@@ -4642,9 +4676,9 @@ function refreshChannelStatus(){
 }
 
 function resetAgentSession(b){
-  if (!b || !b.agent || b.agent.transport !== 'acp') return;
+  if (!usesPersistentAgentSession(b)) return;
   if (!bridge || !bridge.resetAgentSession){
-    toast(tr("当前版本没有提供 ACP 会话重置接口", "This version has no ACP session reset interface"));
+    toast(tr("当前版本没有提供执行会话重置接口", "This version has no execution session reset interface"));
     return;
   }
   if (agentResetBusy[b.id]) return;
@@ -4652,10 +4686,14 @@ function resetAgentSession(b){
   var btn = $('#cfg-reset-session');
   var status = $('#agent-session-status');
   if (btn){ btn.disabled = true; btn.textContent = tr("重置中…", "Resetting…"); }
-  if (status) status.textContent = tr("正在重置 ACP 执行会话…", "Resetting ACP execution session…");
+  if (status) status.textContent = b.agent.transport === 'appserver'
+    ? tr("正在重置 App Server 执行会话…", "Resetting App Server execution session…")
+    : tr("正在重置 ACP 执行会话…", "Resetting ACP execution session…");
   bridge.resetAgentSession(b.id).then(function(r){
     if (!r || r.ok === false) throw new Error((r && r.message) || tr("重置失败", "Reset failed"));
-    agentSessionStatus[b.id] = r.message || tr("ACP 会话已重置，下次调用将新建会话", "ACP session reset. The next call will create a new session.");
+    agentSessionStatus[b.id] = r.message || (b.agent.transport === 'appserver'
+      ? tr("App Server 执行会话已重置；下一轮将创建新会话。", "App Server execution session reset; the next turn will create a new session.")
+      : tr("ACP 会话已重置，下次调用将新建会话", "ACP session reset. The next call will create a new session."));
     if (status) status.textContent = agentSessionStatus[b.id];
     toast(agentSessionStatus[b.id]);
   }).catch(function(e){
@@ -4664,7 +4702,7 @@ function resetAgentSession(b){
     toast(agentSessionStatus[b.id]);
   }).then(function(){
     agentResetBusy[b.id] = false;
-    if (btn){ btn.disabled = false; btn.textContent = tr("重置执行会话", "Reset execution session"); }
+    if (btn){ btn.disabled = false; btn.textContent = usesPersistentAgentSession(b) ? tr("重置执行会话", "Reset execution session") : tr("CLI 无连续会话", "CLI has no persistent session"); }
   });
 }
 
@@ -5188,19 +5226,25 @@ function renderConfig(){
     + botTagsEditorHtml(b)
     + (botHasAgent(b) && b.toolsEnabled !== true
         ? ("<div class=\"cfg-section\"><div class=\"cfg-title\">" + tr("智能体", "Agent") + "</div>")
-          + '<div class="conn-row"><span class="status on">'+esc(b.agent.name)+' · '+(b.agent.transport==='acp'?'ACP':'CLI')+'</span>'
-          + ("<button class=\"btn\" id=\"cfg-unbind\">" + tr("解除", "Unbind") + "</button></div>")
+          + '<div class="conn-row"><span class="status on">'+esc(b.agent.name)+' · '+agentTransportLabel(b)+'</span>'
+          + ("<button class=\"btn\" id=\"cfg-unbind\">" + (hasHostExecutorBinding(b) || b.agent.transport==='appserver' ? tr("切换执行器…", "Change executor…") : tr("解除", "Unbind")) + "</button></div>")
           + ("<label class=\"f\">" + tr("运行方式", "Execution mode") + "</label>")
           + '<select class="t" id="cfg-transport">'
           + '<option value="cli"'+(b.agent.transport==='cli'?' selected':'')+(">" + tr("CLI · 一次性调用，用完就退", "CLI · one call, then exit") + "</option>")
           + '<option value="acp"'+(b.agent.transport==='acp'?' selected':'')+(b.agent.acpSupported?'':' disabled')+(">" + tr("ACP · 复用/恢复会话（仅支持的智能体）", "ACP · reuse/recover session (supported agents only)") + "</option>")
+          + (b.agent.id === 'codex' ? '<option value="appserver"'+(b.agent.transport==='appserver'?' selected':'')+(">" + tr("App Server · 绑定 Home 的持续会话", "App Server · persistent session bound to a Home") + "</option>") : '')
           + '</select>'
           + (isCodexCli(b)
-              ? ("<div class=\"cfg-row agent-model-row\"><label class=\"f\" for=\"cfg-agent-model\">" + tr("执行器模型", "Executor model") + "</label><input class=\"t\" id=\"cfg-agent-model\" value=\"")+esc(b.agent.model || '')+("\" maxlength=\"120\" pattern=\"[A-Za-z0-9._:/@+-]*\" autocomplete=\"off\" placeholder=\"" + tr("留空沿用 Codex CLI 配置", "Leave blank to use Codex CLI configuration") + "\" aria-describedby=\"cfg-agent-model-note\"><div class=\"cfg-note\" id=\"cfg-agent-model-note\">" + tr("仅当前机器人、仅 Codex CLI 生效；留空沿用本机 CLI 配置，不会改模型 API 的模型名称。", "Applies only to this Bot's Codex CLI. Leave blank to use local CLI configuration; the API model name stays unchanged.") + "</div></div>")
+              ? ("<div class=\"cfg-row agent-model-row\"><label class=\"f\" for=\"cfg-agent-model\">" + tr("执行器模型", "Executor model") + "</label><input class=\"t\" id=\"cfg-agent-model\" value=\"")+esc(b.agent.model || '')+("\" maxlength=\"120\" pattern=\"[A-Za-z0-9._:/@+-]*\" autocomplete=\"off\""+(hasHostExecutorBinding(b)?' readonly':'')+" placeholder=\"" + tr("留空沿用 Codex CLI 配置", "Leave blank to use Codex CLI configuration") + "\" aria-describedby=\"cfg-agent-model-note\"><div class=\"cfg-note\" id=\"cfg-agent-model-note\">" + (hasHostExecutorBinding(b) ? tr("此执行器绑定由宿主管理；请使用执行器切换器更改模型。", "The host manages this executor binding. Change its model in the executor picker.") : tr("仅当前机器人、仅 Codex CLI 生效；留空沿用本机 CLI 配置，不会改模型 API 的模型名称。", "Applies only to this Bot's Codex CLI. Leave blank to use local CLI configuration; the API model name stays unchanged.")) + "</div></div>")
               : '')
-          + ("<div class=\"cfg-note\">" + tr("这一轮由本机智能体执行，不经过模型 API，也不需要 Key；工作目录是它自己的空间（spaces/", "This run uses a local agent without a model API or key. It works in its own directory (spaces/"))+esc(b.id)+(tr("/files）。CLI 每次调用后退出；ACP 仅在支持时复用/恢复会话。", "/files). CLI exits after each call; ACP reuses or recovers sessions only when supported.") + "</div>")
-          + '<div class="agent-session"><span class="status" id="agent-session-status">'+esc(agentSessionStatus[b.id] || (b.agent.transport==='acp' ? tr("ACP 会话状态：等待首次调用", "ACP session: waiting for the first call") : tr("CLI：一次性调用，不保留连续会话", "CLI: one call, without a persistent session")))+'</span>'
-          + '<button class="btn" id="cfg-reset-session"'+(b.agent.transport==='acp'?'':' disabled')+'>'+ (b.agent.transport==='acp' ? tr("重置执行会话", "Reset execution session") : tr("CLI 无连续会话", "CLI has no persistent session")) +'</button></div></div>'
+          + ("<div class=\"cfg-note\">" + (b.agent.transport==='appserver'
+              ? tr("Codex App Server 使用此 Bot 绑定的 Home 账号与持续会话；更改宿主绑定请使用执行器切换器。", "Codex App Server uses this Bot’s bound Home account and persistent session. Change the host-owned binding in the executor picker.")
+              : tr("这一轮由本机智能体执行，不经过模型 API，也不需要 Key；工作目录是它自己的空间（spaces/", "This run uses a local agent without a model API or key. It works in its own directory (spaces/")+esc(b.id)+tr("/files）。CLI 每次调用后退出；ACP 仅在支持时复用/恢复会话。", "/files). CLI exits after each call; ACP reuses or recovers sessions only when supported.")) + "</div>")
+          + '<div class="agent-session"><span class="status" id="agent-session-status">'+esc(agentSessionStatus[b.id] || (b.agent.transport==='appserver'
+              ? tr("App Server 会话：持续绑定到此 Home", "App Server session: persistent on this Home")
+              : b.agent.transport==='acp' ? tr("ACP 会话状态：等待首次调用", "ACP session: waiting for the first call")
+                : tr("CLI：一次性调用，不保留连续会话", "CLI: one call, without a persistent session")))+'</span>'
+          + '<button class="btn" id="cfg-reset-session"'+(usesPersistentAgentSession(b)?'':' disabled')+'>'+ (usesPersistentAgentSession(b) ? tr("重置执行会话", "Reset execution session") : tr("CLI 无连续会话", "CLI has no persistent session")) +'</button></div></div>'
         : ("<div class=\"cfg-section\"><div class=\"cfg-title\">" + tr("模型", "Model") + "</div>")
           + ("<label class=\"f\" for=\"cfg-model\">" + tr("模型名称", "Model name") + "</label><select class=\"t\" id=\"cfg-model\">")+options+'</select>'
           + '<input class="t model-custom'+(modelValue==='custom'?'':' hidden')+'" id="cfg-model-custom" value="'+esc(customModel || (modelValue==='custom' ? '' : ''))+("\" placeholder=\"" + tr("例如：gpt-4.1-mini", "e.g. gpt-4.1-mini") + "\" maxlength=\"120\"></div>")
@@ -5217,7 +5261,7 @@ function renderConfig(){
     + '<option value="pi"'+(b.harness==='pi'?' selected':'')+(">" + tr("Pi Agent · 辅助选项", "Pi Agent · optional") + "</option>")
     + '<option value="legacy"'+(b.harness==='legacy'?' selected':'')+(">" + tr("OpenBot 工具循环", "OpenBot tool loop") + "</option>")
     + (b.harness && ['dsh','pi','legacy'].indexOf(b.harness)<0 ? '<option value="'+esc(b.harness)+("\" selected>" + tr("未接入：", "Not connected: "))+esc(b.harness)+'</option>' : '')
-    + ("</select><div class=\"cfg-note\" id=\"cfg-harness-note\">" + tr("用于这个 Bot 的 API 聊天与工具任务，下次任务生效。默认使用独立的 DeepSeek Harness 环境；Pi Agent 为可选辅助。已绑定的 CLI / ACP 保持原有入口。", "Used for this Bot's API chat and tool tasks from the next task onward. Defaults to a separate DeepSeek Harness environment; Pi Agent is optional. Existing CLI / ACP bindings keep their own entry points.") + "</div></div>")
+    + ("</select><div class=\"cfg-note\" id=\"cfg-harness-note\">" + tr("用于这个 Bot 的 API 聊天与工具任务，下次任务生效。默认使用独立的 DeepSeek Harness 环境；Pi Agent 为可选辅助。已绑定的 CLI、ACP 或 App Server 保持原有入口。", "Used for this Bot's API chat and tool tasks from the next task onward. Defaults to a separate DeepSeek Harness environment; Pi Agent is optional. Existing CLI, ACP, and App Server bindings keep their own entry points.") + "</div></div>")
     + ("<div class=\"cfg-harness-row\"><label class=\"f\" for=\"cfg-execution-location\">" + tr("任务与屏幕位置", "Task and screen location") + "</label><select class=\"t\" id=\"cfg-execution-location\" aria-describedby=\"cfg-execution-location-note\">")
     + '<option value="local"'+(b.executionLocation !== 'node'?' selected':'')+(">" + tr("本机 Mac · 浏览器在这台电脑运行", "This Mac · browser runs on this computer") + "</option>")
     + '<option value="node"'+(b.executionLocation === 'node'?' selected':'')+(">" + tr("自建节点 · 服务器常驻运行", "Your node · runs on a server") + "</option>")
@@ -5319,13 +5363,29 @@ function renderConfig(){
   });
   var transportSel = $('#cfg-transport');
   if (transportSel) transportSel.addEventListener('change', function(e){
-    b.agent.transport = e.target.value === 'acp' ? 'acp' : 'cli';
+    var requestedTransport = e.target.value;
+    if (hasHostExecutorBinding(b)) {
+      e.target.value = b.agent.transport;
+      openExecutorPickerForBot(b);
+      return;
+    }
+    if (requestedTransport === 'appserver') {
+      e.target.value = b.agent.transport;
+      toast(tr("请先在「Codex 多账号」中为此 Bot 绑定一个 Home。", "Bind a Home to this Bot in Codex Accounts before selecting App Server."));
+      return;
+    }
+    b.agent.transport = requestedTransport === 'acp' ? 'acp' : 'cli';
     invalidateRuntimeHealth(b, tr("CLI/ACP 运行方式已变化，请重新检测", "CLI/ACP mode changed. Check again."));
     save(); renderConfig(); renderHeader();
     toast(tr("运行方式改为 ", "Execution mode changed to ") + (b.agent.transport === 'acp' ? 'ACP' : 'CLI'));
   });
   var agentModelInput = $('#cfg-agent-model');
   if (agentModelInput) agentModelInput.addEventListener('input', function(e){
+    if (hasHostExecutorBinding(b)) {
+      e.target.value = b.agent.model || '';
+      openExecutorPickerForBot(b);
+      return;
+    }
     var value = sanitizeAgentModel(e.target.value);
     if (e.target.value !== value) e.target.value = value;
     b.agent.model = value;
@@ -5335,11 +5395,15 @@ function renderConfig(){
   });
   var unbind = $('#cfg-unbind');
   if (unbind) unbind.addEventListener('click', function(){
+    if (hasHostExecutorBinding(b) || b.agent && b.agent.transport === 'appserver') {
+      openExecutorPickerForBot(b);
+      return;
+    }
     b.agent = null; invalidateRuntimeHealth(b, tr("运行方式已变化，请重新检测", "Execution mode changed. Check again.")); save(); renderAll();
     toast(tr("已解除智能体绑定，这个 bot 回到模型 API 模式", "Agent unbound. This Bot now uses the model API."));
   });
   var resetSession = $('#cfg-reset-session');
-  if (resetSession && b.agent && b.agent.transport === 'acp') resetSession.addEventListener('click', function(){ resetAgentSession(b); });
+  if (resetSession && usesPersistentAgentSession(b)) resetSession.addEventListener('click', function(){ resetAgentSession(b); });
   $('#cfg-persona').addEventListener('input', function(e){
     b.persona = e.target.value; save(); renderHeader();
   });
@@ -7230,15 +7294,15 @@ function settingsModelSource(b){
   if (!b){
     return { editable:false, required:true, value:'', note:tr("没有可保存的当前 Bot。请关闭后重新打开设置。", "No current Bot to save. Close and reopen Settings.") };
   }
-  // Main routes an agent-bound Bot through the local CLI/ACP only while tool
-  // execution is off. With tools enabled it still uses the API model, so the
-  // settings field must remain editable for that actual route.
+  // Main routes an agent-bound Bot through its local CLI, ACP, or App Server
+  // while tool execution is off. With tools enabled it still uses the API
+  // model, so the settings field must remain editable for that actual route.
   if (botHasAgent(b) && b.toolsEnabled !== true){
     return {
       editable:false,
       required:false,
       value:String((b.agent && b.agent.model) || ''),
-      note:tr("模型来自 ", "Model supplied by ")+String((b.agent && b.agent.name) || tr("本机智能体", "Local agent"))+' '+(b.agent && b.agent.transport === 'acp' ? 'ACP' : 'CLI')+tr("；此处不改 CLI 模型。", "; the CLI model is not changed here.")
+      note:tr("模型来自 ", "Model supplied by ")+String((b.agent && b.agent.name) || tr("本机智能体", "Local agent"))+' '+agentTransportLabel(b)+tr("；此处不改执行器或 API 模型。", "; this does not change the executor or API model.")
     };
   }
   var bound = b.providerId ? profileById(b.providerId) : null;

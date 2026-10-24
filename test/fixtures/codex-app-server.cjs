@@ -48,12 +48,17 @@ const emit = value => process.stdout.write(JSON.stringify(value) + '\n');
 const notify = (method, params) => emit({method,params});
 const final = status => notify('turn/completed',{threadId:tid,turn:{id:turnId,status,items:[]}});
 let approved = 0;
+let configReads = 0;
 readline.createInterface({input:process.stdin}).on('line',line=>{
  const m=JSON.parse(line); log({method:m.method,params:m.params});
  if(m.result && m.id===900){ if(m.result.decision==='accept') approved++; if(['approval','file-approval','decline','session-accept','stale-approval','pending-approval'].includes(mode)) { notify('item/agentMessage/delta',{threadId:tid,turnId,itemId:'a',delta:String(m.result.decision)});final('completed'); } return; }
  if(m.error && m.id===901){notify('item/agentMessage/delta',{threadId:tid,turnId,itemId:'a',delta:'refused'});final('completed');return;}
  const result=value=>emit({id:m.id,result:value});
- if(m.method==='initialize') return result({userAgent:mode==='old'?'codex-cli/0.149.0':'Codex Desktop/0.163.0-alpha.11'});
+ if(m.method==='initialize') return result({userAgent:process.env.FAKE_USER_AGENT || (mode==='old'?'codex-cli/0.149.0':process.argv.includes('model_provider="openai_chatgpt_plan"')?'OpenBot/0.163.0-alpha.11.2 (Mac OS)':'Codex Desktop/0.163.0-alpha.11')});
+ if(m.method==='config/read') {
+  if(process.env.FAKE_CONFIG_MODE==='hang')return;
+  return result(require('./codex-plan-config-response.cjs')(++configReads));
+ }
  if(m.method==='thread/resume' && mode==='unsupported-method')return emit({id:m.id,error:{code:-32601,message:'private'}});
  if(m.method==='thread/resume' && mode==='bad-param')return emit({id:m.id,error:{code:-32602,message:'private'}});
  if(m.method==='thread/resume' && mode==='busy')return emit({id:m.id,error:{code:-32000,message:'thread already has an active writer'}});
@@ -64,7 +69,9 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
  tid=m.method==='thread/resume'?m.params.threadId:'native-thread';
  if(mode==='wrong-thread') tid='imposter';
  const cwd=mode==='wrong-cwd'?'/tmp':m.params.cwd;
- return result({thread:{id:tid,cwd,forkedFromId:m.method==='thread/fork'?m.params.threadId:null},cwd,model:'verified-model',approvalPolicy:'on-request',approvalsReviewer:'user',sandbox:{type:mode==='bad-policy'?'dangerFullAccess':'workspaceWrite',networkAccess:false}});
+ return result({thread:{id:tid,cwd,forkedFromId:m.method==='thread/fork'?m.params.threadId:null},cwd,model:'verified-model',
+ modelProvider:mode==='wrong-provider'?'openai':process.argv.includes('model_provider="openai_chatgpt_plan"')?'openai_chatgpt_plan':'openai',
+ approvalPolicy:'on-request',approvalsReviewer:'user',sandbox:{type:mode==='bad-policy'?'dangerFullAccess':'workspaceWrite',networkAccess:false}});
  }
  if(m.method==='turn/start'){
  if(m.params.approvalPolicy!=='on-request'||m.params.sandboxPolicy.type!=='workspaceWrite'||m.params.sandboxPolicy.networkAccess!==false)process.exit(41);
@@ -78,6 +85,14 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
   if(['approval','file-approval','decline','session-accept','stale-approval','pending-approval'].includes(mode)) return emit({id:900,method:mode==='file-approval'?'item/fileChange/requestApproval':'item/commandExecution/requestApproval',params:{threadId:mode==='stale-approval'?'other':tid,turnId,itemId:'cmd',command:'test only'}});
   if(mode==='unsupported')return emit({id:901,method:'account/login',params:{}});
   if(mode==='failed')return final('failed');
+  if(['usage-limit','http-limit','unknown-error','retry-success','error-without-terminal'].includes(mode)) {
+    const error = { message:'SYNTHETIC-SECRET-MESSAGE', additionalDetails:'SYNTHETIC-SECRET-DETAILS',
+      codexErrorInfo: mode==='http-limit' ? {httpConnectionFailed:{httpStatusCode:429,secret:'SYNTHETIC-SECRET'}}
+        : mode==='unknown-error' ? 'SYNTHETIC-SECRET-ENUM' : 'usageLimitExceeded' };
+    notify('error',{threadId:tid,turnId,error,willRetry:mode==='retry-success'});
+    if(mode==='error-without-terminal')return;
+    if(mode!=='retry-success')return final('failed');
+  }
   if(mode==='interrupted')return final('interrupted');
   if(mode==='final-items')return notify('turn/completed',{threadId:tid,turn:{id:turnId,status:'completed',items:[{id:'a',type:'agentMessage',text:'final text'}]}});
   notify('turn/completed',{threadId:'other-thread',turn:{id:turnId,status:'completed',items:[]}});

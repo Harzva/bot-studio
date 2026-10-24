@@ -48,7 +48,9 @@ class ExecutorService {
     if (bot.executorBinding !== undefined) {
       const b = bot.executorBinding;
       if (!b || b.schema !== 1 || !identifier(b.executorId) || !revision(b.revision) || !revision(b.generation) ||
-          ![null, 'cli', 'acp'].includes(b.transport) || typeof b.model !== 'string') throw fail('EXECUTOR_BINDING_INVALID');
+          ![null, 'cli', 'acp', ...(b.executorId === 'agent:codex' ? ['appserver'] : [])].includes(b.transport) || typeof b.model !== 'string' ||
+          b.codexHomeId !== undefined && (b.executorId !== 'agent:codex' || b.transport !== 'appserver' || typeof b.codexHomeId !== 'string' || !/^[a-f0-9]{12}$/.test(b.codexHomeId) || typeof b.codexHomeIdentity !== 'string' || !/^\d+:\d+$/.test(b.codexHomeIdentity)) ||
+          b.codexHomeId === undefined && b.codexHomeIdentity !== undefined) throw fail('EXECUTOR_BINDING_INVALID');
       return clone(b);
     }
     const project = this.catalog.bindingForBot || require('./executor-catalog').executorBindingFromBot;
@@ -219,13 +221,15 @@ class ExecutorService {
     const identity = this._identity(bot), guard = () => this._guard(botId, identity, op, 'switch', request);
     guard();
     const prepared = await this.catalog.preflight({ executorId: request.executorId,
-      ...(request.model !== undefined ? { model: request.model } : {}), ...(request.transport !== undefined ? { transport: request.transport } : {}) }, { purpose: 'switch', bot: clone(bot) });
+      ...(request.model !== undefined ? { model: request.model } : {}), ...(request.transport !== undefined ? { transport: request.transport } : {}),
+      ...(request.codexHomeId !== undefined ? { codexHomeId: request.codexHomeId } : {}) }, { purpose: 'switch', bot: clone(bot) });
     guard();
     const files = snapshot(await this.checkpoint(clone(this._bot(botId)), { signal: op.controller.signal, guard })); guard();
     await this._drain(botId, op); guard();
     if (sync(this.isBusy(botId))) throw fail('EXECUTOR_BUSY');
     const nextBinding = { schema: 1, executorId: prepared.id, transport: prepared.transport || null,
-      model: prepared.agent ? prepared.agent.model || '' : prepared.model || '', revision: binding.revision + 1, generation: binding.generation + 1 };
+      model: prepared.agent ? prepared.agent.model || '' : prepared.model || '',
+      ...(prepared.codexHome ? { codexHomeId: prepared.codexHome.id, codexHomeIdentity: prepared.codexHome.identity } : {}), revision: binding.revision + 1, generation: binding.generation + 1 };
     const at = this.now();
     this._save(botId, current => {
       guard();
@@ -287,7 +291,8 @@ class ExecutorService {
       };
       guard();
       const prepared = await this.catalog.preflight({ executorId: binding.executorId, model: binding.model,
-        ...(binding.transport ? { transport: binding.transport } : {}) }, { purpose: 'run', bot: clone(bot) }); guard();
+        ...(binding.transport ? { transport: binding.transport } : {}),
+        ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}) }, { purpose: 'run', bot: clone(bot) }); guard();
       const before = snapshot(await this.checkpoint(clone(this._bot(botId)), { signal: op.controller.signal, guard })); guard();
       op.runId = options.runId || crypto.randomUUID();
       if (!identifier(op.runId)) throw fail('EXECUTOR_INVALID_INPUT');

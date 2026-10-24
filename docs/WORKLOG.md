@@ -2183,9 +2183,48 @@ canonical原路径已更新并普通启动（PID96174/parent1、无测试参数�
 
 完整备份 `~/Library/Application Support/OpenBot Backups/20261023101859565-superterminal-916d7e67`，永久DMG在酷狼0.14.1目录，SHAad036f1c。真实profile保留插件未安装/未自动启用、团队未配置的原状态；入口设置→应用连接→DSH SuperTerminal。Mac arm64/ad-hoc未公证；未发起GitHub或云发布。详见[合流记录](superterminal-mainline-integration.md)与[机器回执](superterminal-mainline-verification.json)。
 
+## 2026-10-23 — Codex 多 Home 独立接入
+
+从已核原生主线 e26d15e 建立独立 work/native-multi-codex-home-20261023。
+复用固定版 CodexHome Manager CLI，新增 Home 预览/创建/导入、独立账号 App Server、
+显式登录与取消、BOT 绑定、工程会话选择及 SuperTerminal Home 隔离。
+绑定与运行沿用 ExecutorService；账号服务不承担第二套任务调度。
+Home 身份变化、未知结果、正在登录及活跃终端均有执行边界。
+
+本记录仅说明源实现阶段；实际 App 视觉、打包、最新主线合流和正式安装尚未完成。
+另一 owner 持有 GUI/安装窗口期间仅进行无 GUI 验证，保留其后继主线与其他并行 WIP。
+使用、数据位置和测试边界见 [Codex 多账号](multi-codex-home.md)。
+
+同一入口已接入并行认证任务冻结的 app-owned ChatGPT OAuth / 加密存储 / Home
+关联模块，公共接线由本任务维护。原生 Home 与 ChatGPT 授权明确区分；账户状态、
+补充订阅许可、按账号读取模型、用量入口与退出操作均复用同一 Home 行和 BOT 绑定。
+订阅执行增加无令牌配置预检、正式进程配置重核、固定 provider 和逐 Home 撤销。
+配置和进程专项、完整回归及真实 App 验收以本轮最终机器回执为准；本段不表示已经
+完成真实 OAuth、订阅推理、打包或正式安装。
+
+产品冻结 ce6f3f6 已通过完整 npm test：988/988 核心，44 组 TAP 共 2654 通过、
+0 失败、3 既有跳过。后续授权提示语和原生验收脚本收尾后，在自有树合并已冻结的
+原生 0.14.3 / 7b8ef97，保留终端历史、搜索、显式重跑和每 BOT 默认设置；合并
+52d3c86 的终端 40 项与多 Home 115 项通过。真实官方 CLI 双空 Home 隔离重验通过，
+认证 owner 对实际公共客户端的合成令牌/受控 MCP 复核通过，均不含真实登录或推理。
+
+原生验收脚本已准备实际 Electron 正常退出→同一 profile 重启→加密授权、Home、
+BOT 绑定读回及归档排除检查，尚待 GUI 窗口运行。当前没有新包、正式安装或 UI 基线
+登记；阶段与逐 SHA 证据见 [机器回执](multi-codex-home-verification.json)。
 
 ## SuperTerminal 历史增强 0.14.3 正式交付（2026-10-23）
 
 命令历史/搜索/显式重跑和每BOT默认设置已合原生主线并安装正式OpenBot。构建冻结7b8ef976，source bd1bf9af、ASAR cf4f9eb4；后续仅交付文档。实际包终端36/原生36/团队16和MCP18；DSH/Pi/legacy37次真实模型以900运行文件与699完整依赖字节不变桥接，不称最终包重复请求。源码分次988核心/2538TAP/3skip，原失败保留，不称单次npm全绿。包44图引用/42唯一SHA及正式4图有界Luna复核。
 
 正常安装、普通启动39124、重启42890和最终再打开45675验收完成。无强退；12BOT/12消息及保护资料保留，数据库七表全部行相同、索引只有已裁决扫描元数据变化。真实profile插件未安装/未自动启用；完整备份和永久DMG保留。详见[历史增强用法与边界](superterminal-history.md)和[机器回执](superterminal-history-verification.json)。办公室、多Codex、SSO等独立WIP未覆盖，不称完整第三方插件市场。
+
+## 2026-10-23 — 多 Home 原生验收通过，待包验收
+
+在本任务独占窗口 aa272aa6 中，source08 的 19 项真实 Electron 检查及两次正常退出、完整业务归档通过。实际创建/导入 Home、两个官方 App Server、两个 BOT 分别绑定、项目执行器选择、safeStorage 合成账号加解密和新进程重启后读回均已验证。版本探测也显式隔离到测试 Home；此前脚本与测试环境失败保留。12 图待最终视觉复核，尚无 0.14.4 新包/正式安装；不把合成授权验收当作真实 OAuth 或订阅推理。
+
+source08 的12图已获有界Luna接受；视口未覆盖部分Home行和紧凑选择器省略限制保留，未声称全App状态。UI基线保留原348路径并新增2个Home资产，共350文件/1内联样式/116资源。注册后守卫270、多Home116、超级终端40通过；版本探测54+执行器23与此前完整npm分层留证。待生成实际0.14.4候选。
+
+
+### 2026-10-23 Multi-Codex exact-source capture follow-up
+
+While the original full Kulang build continued, the strengthened native harness was executed on frozen source `7231010b1095127ec8912491e24dc3bc0e6234414a95370361797294e53e7f66` at `30d93d7`: 22 checks and 14 screenshots passed. Two actual Electron processes exited normally and produced verified 36/38-file business archives; both official empty-Home server processes exited. Synthetic encrypted account, registry and BOT bindings persisted, and the restarted renderer matched the saved native dark preference. Native CXLuna reviewed every screenshot and found no P0/P1 defect in the bounded views; compact truncation, closed menus and screenshot-only event limits remain explicit. Parent rechecked the archive contents, absence of credential sidecars, process exit and all image hashes. Evidence: `native-source-09` under the task evidence root. Actual package, DMG and canonical install acceptance remain pending; no real OAuth/model-use claim. This entry changes documentation only.

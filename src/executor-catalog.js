@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const builtin = require('./agents');
+const { validateCodexHome } = require('./codex-workspace-executor');
 const { codexAppServerBinary } = require('./codex-app-server-runtime');
 const { describeAgentDriver } = require('./agent-driver');
 const { compatibilityFor, assertHostCompatible } = require('./agent-adapter-package');
@@ -49,7 +50,7 @@ function apiCapabilities() {
     authentication: 'api-config', protocolVerification: 'not-applicable' };
 }
 function requestCopy(value) {
-  const allowed = ['executorId', 'model', 'transport'];
+  const allowed = ['executorId', 'model', 'transport', 'codexHomeId'];
   if (!value || Object.getPrototypeOf(value) !== Object.prototype || Reflect.ownKeys(value).some(key =>
     typeof key !== 'string' || !allowed.includes(key) || !Object.hasOwn(Object.getOwnPropertyDescriptor(value, key), 'value'))) {
     throw fail('EXECUTOR_REQUEST_INVALID', '执行器参数包含未知或无效字段');
@@ -63,28 +64,31 @@ function requestCopy(value) {
     result[key] = value[key];
   }
   if (!result.executorId || result.executorId !== result.executorId.trim()) throw fail('EXECUTOR_REQUEST_INVALID', '请选择执行器');
+  if (result.codexHomeId !== undefined && result.codexHomeId !== '' && !/^[a-f0-9]{12}$/.test(result.codexHomeId)) throw fail('EXECUTOR_REQUEST_INVALID', 'Codex 账号标识无效');
   return result;
 }
 
-/** Portable projection only: no paths, secrets, commands or native session IDs. */
+/** Bounded host projection: no paths, secrets, commands or native session IDs. */
 function executorBindingFromBot(bot, { runtime = builtin, defaultEngine = 'dsh' } = {}) {
   if (!bot || typeof bot !== 'object') throw fail('EXECUTOR_REQUEST_INVALID', '没有指定 Bot');
   if (bot.agent?.id) {
     const spec = runtime.getSpec(bot.agent.id);
     return freeze({ executorId: 'agent:' + bot.agent.id, model: bot.agent.model || '',
-      transport: bot.agent.transport || oldTransport(spec) });
+      transport: bot.agent.transport || oldTransport(spec),
+      ...(bot.agent.id === 'codex' && bot.executorBinding?.codexHomeId ? { codexHomeId: bot.executorBinding.codexHomeId } : {}) });
   }
   return freeze({ executorId: bot.harness || defaultEngine, model: bot.model || '' });
 }
 
 class ExecutorCatalog {
-  constructor({ runtime = builtin, env = process.env, checkApi, resolveApiBinding } = {}) {
+  constructor({ runtime = builtin, env = process.env, checkApi, resolveApiBinding, resolveCodexHome } = {}) {
     if (!runtime || !Array.isArray(runtime.CATALOG) || typeof runtime.getSpec !== 'function' ||
       typeof runtime.detectAgents !== 'function' || (checkApi !== undefined && typeof checkApi !== 'function') ||
-      (resolveApiBinding !== undefined && typeof resolveApiBinding !== 'function')) {
+      (resolveApiBinding !== undefined && typeof resolveApiBinding !== 'function') ||
+      (resolveCodexHome !== undefined && typeof resolveCodexHome !== 'function')) {
       throw fail('HOST_REQUIRED', '执行器目录需要可信宿主');
     }
-    Object.assign(this, { runtime, env, checkApi, resolveApiBinding });
+    Object.assign(this, { runtime, env, checkApi, resolveApiBinding, resolveCodexHome });
   }
 
   bindingForBot(bot) {
@@ -101,7 +105,7 @@ class ExecutorCatalog {
     try { projected = requestCopy(resolved); }
     catch (_) { throw fail('EXECUTOR_BINDING_INVALID', '宿主 API 绑定无效'); }
     if (!API.some(row => row.id === projected.executorId) || projected.transport !== undefined ||
-        typeof projected.model !== 'string') throw fail('EXECUTOR_BINDING_INVALID', '宿主 API 绑定无效');
+        typeof projected.model !== 'string' || projected.codexHomeId !== undefined) throw fail('EXECUTOR_BINDING_INVALID', '宿主 API 绑定无效');
     return freeze({ executorId: projected.executorId, model: projected.model.trim() });
   }
 
@@ -149,6 +153,7 @@ class ExecutorCatalog {
     const input = requestCopy(request);
     if (!['create', 'switch', 'run'].includes(purpose)) throw fail('EXECUTOR_REQUEST_INVALID', '执行器预检用途无效');
     const description = this.describe(input.executorId);
+    if (input.codexHomeId !== undefined && input.executorId !== 'agent:codex') throw fail('CODEX_HOME_UNSUPPORTED', '只有 Codex 支持账号目录');
     let bound;
     if (purpose === 'run' && bot) {
       bound = this.bindingForBot(bot);
@@ -156,7 +161,8 @@ class ExecutorCatalog {
       if ((saved !== undefined && (!saved || saved.executorId !== bound.executorId ||
           saved.model !== bound.model || saved.transport !== null)) ||
         bound.executorId !== input.executorId || (input.transport !== undefined && input.transport !== bound.transport) ||
-        (input.model !== undefined && input.model.trim() !== bound.model.trim())) {
+        (input.model !== undefined && input.model.trim() !== bound.model.trim()) ||
+        (input.codexHomeId !== undefined && input.codexHomeId !== (bot.executorBinding?.codexHomeId || ''))) {
         throw fail('EXECUTOR_BINDING_CHANGED', '执行器绑定已变化，请重新开始本轮任务');
       }
     }
@@ -177,7 +183,15 @@ class ExecutorCatalog {
     assertHostCompatible(spec.adapter);
     const transport = input.transport ?? bound?.transport ?? initialTransport(spec);
     if (!['cli', 'acp', ...(id === 'codex' ? ['appserver'] : [])].includes(transport) || !spec[transport]) throw fail('AGENT_TRANSPORT_UNSUPPORTED', '这个执行器未提供所选传输方式');
-    if (transport === 'appserver' && purpose !== 'run') throw fail('AGENT_TRANSPORT_UNSUPPORTED', '请在工程的新建任务会话中选择 Codex 持续会话');
+    const homeId = input.codexHomeId === undefined && purpose === 'run' ? bot?.executorBinding?.codexHomeId : input.codexHomeId;
+    if (homeId && transport !== 'appserver') throw fail('CODEX_HOME_UNSUPPORTED', '独立 Codex 账号需要 App Server');
+    if (transport === 'appserver' && purpose !== 'run' && !homeId) throw fail('CODEX_HOME_REQUIRED', '请选择 Codex 账号目录');
+    let codexHome;
+    if (homeId) {
+      if (!this.resolveCodexHome) throw fail('CODEX_HOME_UNAVAILABLE', 'Codex 账号目录不可用');
+      codexHome = validateCodexHome(await this.resolveCodexHome(homeId));
+      if (codexHome.id !== homeId || purpose === 'run' && bot?.executorBinding?.codexHomeIdentity !== codexHome.identity) throw fail('CODEX_HOME_CHANGED', 'Codex 账号目录已变化，请重新接入');
+    }
     const capabilities = nativeCapabilities(spec, transport);
     if (model && transport !== 'acp' && !capabilities.modelSelectionSupported) throw fail('BOT_EXECUTOR_MODEL_UNSUPPORTED', '这个执行器沿用本机模型配置');
     if (model && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(model)) throw fail('EXECUTOR_REQUEST_INVALID', '本机模型名称无效');
@@ -202,8 +216,13 @@ class ExecutorCatalog {
       if (!stat.isFile()) throw new Error('Not an executable file');
       executableIdentity = { path: executablePath, dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs };
     } catch (_) { throw fail('BOT_EXECUTOR_UNAVAILABLE', '执行器已不可用，请刷新'); }
+    if (codexHome) {
+      const currentHome = validateCodexHome(await this.resolveCodexHome(homeId));
+      if (JSON.stringify(currentHome) !== JSON.stringify(codexHome)) throw fail('CODEX_HOME_CHANGED', 'Codex 账号目录已变化，请重新接入');
+    }
     return freeze({ id: input.executorId, kind: 'native', transport, harness: '',
-      agent: { id, name: nativeName(spec), transport, acpSupported: !!spec.acp, model },
+      agent: { id, name: nativeName(spec), transport, acpSupported: !!spec.acp, model, ...(codexHome ? { codexHomeId: codexHome.id } : {}) },
+      ...(codexHome ? { codexHome } : {}),
       model: id, capabilities, executableIdentity,
       provenance: { adapterVersion: spec.adapter?.packageVersion || require('../package.json').version,
         ...(typeof found.version === 'string' ? { agentVersion: found.version } : {}),

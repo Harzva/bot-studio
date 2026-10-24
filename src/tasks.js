@@ -74,6 +74,7 @@ function dispatchProvenance(input, strict) {
 
 function newTask(input) {
   const i = input || {};
+  if (i.transport === 'appserver' && i.agentId !== 'codex') throw Object.assign(new Error('App Server 仅支持 Codex'), { code: 'AGENT_TRANSPORT_UNSUPPORTED' });
   const task = {
     id: i.id || 'task_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     botId: String(i.botId || 'default'),
@@ -81,7 +82,7 @@ function newTask(input) {
     agentId: String(i.agentId || ''),
     agentName: String(i.agentName || i.agentId || ''),
     model: String(i.model || '').slice(0, 160),
-    transport: i.transport === 'node' ? 'node' : i.transport === 'api' ? 'api' : (i.transport === 'acp' ? 'acp' : 'cli'),
+    transport: i.transport === 'node' ? 'node' : i.transport === 'api' ? 'api' : (i.transport === 'appserver' && i.agentId === 'codex' ? 'appserver' : i.transport === 'acp' ? 'acp' : 'cli'),
     title: clip(oneLine(i.title, 60), 60) || '未命名任务',
     instruction: clip(String(i.instruction || '').trim(), LIMITS.maxInstruction),
     prompt: String(i.prompt || ''),

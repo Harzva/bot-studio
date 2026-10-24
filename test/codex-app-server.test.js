@@ -8,6 +8,16 @@ for(const [mode,expected] of [['before-response','early'],['final-items','final 
 test('approval receives native scope and requires explicit host accept',async()=>{let calls=0;const c=client('approval',{onPermission:async(p)=>{assert.equal(p.threadId,'native-thread');calls++;return {decision:'accept'};}});try{await c.attach();assert.equal((await c.runTurn({text:'bounded'})).text,'accept');assert.equal(calls,1);}finally{await c.close();}});
 for(const [mode,code] of [['resume-fail','CODEX_RPC_REJECTED'],['wrong-thread','CODEX_THREAD_IDENTITY_MISMATCH'],['wrong-cwd','CODEX_CWD_MISMATCH'],['bad-policy','CODEX_POLICY_MISMATCH']])test('attach refuses '+mode,async()=>{const c=client(mode);await assert.rejects(c.attach({mode:'resume',threadId:'old-thread'}),{code});assert.equal(c.thread,null);await c.close();});
 for(const [mode,code,unknown] of [['failed','CODEX_TURN_FAILED',false],['interrupted','ABORTED',false],['exit','CODEX_PROCESS_EXITED',true],['invalid','CODEX_PROTOCOL_INVALID',true],['hang','CODEX_TURN_TIMEOUT',true]])test('turn '+mode,async()=>{const c=client(mode,{timeoutMs:150});try{await c.attach();await assert.rejects(c.runTurn({text:'bounded'}),e=>e.code===code&&e.outcomeUnknown===unknown);}finally{await c.close();}});
+for (const [mode, expected] of [['usage-limit',{code:'usageLimitExceeded'}],['http-limit',{code:'httpConnectionFailed',httpStatusCode:429}],['unknown-error',undefined]]) test('failed turn keeps only safe structured error '+mode,async()=>{
+ const c=client(mode);try{await c.attach();await assert.rejects(c.runTurn({text:'bounded'}),error=>{
+  assert.equal(error.code,'CODEX_TURN_FAILED');assert.equal(error.outcomeUnknown,false);assert.deepEqual(error.nativeError,expected);
+  assert.doesNotMatch(JSON.stringify(error)+error.message,/SYNTHETIC-SECRET/);return true;
+ });}finally{await c.close();}
+});
+test('retry error is not a terminal receipt or a later successful result',async()=>{
+ const c=client('retry-success');try{await c.attach();const result=await c.runTurn({text:'bounded'});assert.equal(result.nativeTurnStatus,'completed');assert.equal(result.nativeError,undefined);}finally{await c.close();}
+ const d=client('error-without-terminal',{timeoutMs:150});try{await d.attach();await assert.rejects(d.runTurn({text:'bounded'}),{code:'CODEX_TURN_TIMEOUT',outcomeUnknown:true});}finally{await d.close();}
+});
 test('abort does not turn interrupt acknowledgement into success',async()=>{const c=client('hang'),ac=new AbortController();try{await c.attach();const run=c.runTurn({text:'bounded',signal:ac.signal});setTimeout(()=>ac.abort(),40);await assert.rejects(run,{code:'ABORTED',outcomeUnknown:true});}finally{await c.close();}});
 test('read-only public request cannot bypass dispatch',async()=>{const c=client();try{await c.initialize();assert.deepEqual(await c.request('model/list'),{data:[]});await assert.rejects(c.request('turn/start'),{code:'CODEX_READ_ONLY_METHOD_REQUIRED'});}finally{await c.close();}});
 test('fork separates new native identity',async()=>{const c=client();try{const r=await c.attach({mode:'fork',threadId:'old-thread'});assert.equal(r.threadId,'native-thread');assert.equal(r.sourceThreadId,'old-thread');assert.equal(r.resumed,false);}finally{await c.close();}});
@@ -29,9 +39,30 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 function traceFixture(t,mode='normal',extra={}) {
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-codex-close-')),log=dir+'/requests.jsonl';
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
-  const c=client(mode,{...extra,env:{...process.env,FAKE_MODE:mode,FAKE_LOG:log}});
+  const c=client(mode,{...extra,env:{...process.env,...extra.env,FAKE_MODE:mode,FAKE_LOG:log}});
   return {c,requests:()=>fs.existsSync(log)?fs.readFileSync(log,'utf8').trim().split('\n').filter(Boolean).map(JSON.parse):[]};
 }
+for (const mode of ['resume','fork']) test('OpenBot-prefixed 0.163 '+mode+' omits historical turns without claiming capability',async t=>{
+ const {c,requests}=traceFixture(t,'normal',{env:{FAKE_USER_AGENT:'OpenBot/0.163.0-alpha.11.2 (Mac OS 26; arm64)'}});
+ try{
+  await c.attach({mode,threadId:'original'});
+  assert.equal(c.initialization.version,'0.163.0');
+  assert.equal(requests().find(r=>r.method==='thread/'+mode).params.excludeTurns,true);
+  assert(!requests().some(r=>r.method==='turn/start'));
+ }finally{await c.close();}
+});
+for (const [userAgent,version] of [
+ ['OpenBot/0.149.0 (Mac OS)','0.149.0'],
+ ['Unknown (compat Codex/0.163.0)',null],
+ ['OpenBot/0.163.0invalid',null]
+]) test('resume remains conservative for '+userAgent,async t=>{
+ const {c,requests}=traceFixture(t,'old',{env:{FAKE_USER_AGENT:userAgent}});
+ try{
+  await c.attach({mode:'resume',threadId:'original'});
+  assert.equal(c.initialization.version,version);
+  assert.equal(Object.hasOwn(requests().find(r=>r.method==='thread/resume').params,'excludeTurns'),false);
+ }finally{await c.close();}
+});
 test('close detaches only its validated native identity, drains EOF, and never submits a turn',async t=>{
   const {c,requests}=traceFixture(t);await c.attach({mode:'fork',threadId:'original'});
   const evidence=await c.close();assert.deepEqual(evidence.unsubscribe,{status:'unsubscribed'});
