@@ -1440,7 +1440,16 @@ node integrations/channels/weixin.mjs login</code></pre>
     <div class="m-sub" id="node-sub" data-i18n-zh="节点使用自己的模型与浏览器，本机负责交办和接管。当前支持桌面客户端；共享仓库与配置包也可独立使用。" data-i18n-en="The node uses its own model and browser. This device assigns tasks and takes control. Desktop clients are supported; the shared vault and configuration packages also work independently.">节点使用自己的模型与浏览器，本机负责交办和接管。当前支持桌面客户端；共享仓库与配置包也可独立使用。</div>
     <div class="modal-body">
       <div class="node-sec">
-        <div class="node-hd" data-i18n-zh="连接节点" data-i18n-en="Connect node">连接节点</div>
+        <div class="node-hd" data-i18n-zh="云端主机" data-i18n-en="Cloud hosts">云端主机</div>
+        <div class="cfg-row" id="node-saved-host-row">
+          <label class="f" for="node-select" data-i18n-zh="已保存的主机" data-i18n-en="Saved hosts">已保存的主机</label>
+          <div class="btn-row">
+            <select class="t" id="node-select" aria-label="选择云端主机" data-i18n-aria-label-zh="选择云端主机" data-i18n-aria-label-en="Select cloud host"></select>
+            <button class="btn" id="node-make-default" data-i18n-zh="设为默认" data-i18n-en="Make default">设为默认</button>
+            <button class="btn" id="node-add-host" data-i18n-zh="添加主机…" data-i18n-en="Add host…">添加主机…</button>
+          </div>
+          <div class="cfg-note" id="node-default-note" role="status" aria-live="polite" data-i18n-zh="默认主机只影响尚未单独指定主机的 Bot；已固定主机的 Bot 不会跟随切换。" data-i18n-en="The default host affects only Bots without an explicit host. Bots pinned to a host stay there.">默认主机只影响尚未单独指定主机的 Bot；已固定主机的 Bot 不会跟随切换。</div>
+        </div>
         <div class="cfg-row"><label class="f" for="node-url" data-i18n-zh="节点地址" data-i18n-en="Node URL">节点地址</label><input class="t" id="node-url" placeholder="http://100.64.0.5:4718" inputmode="url" autocomplete="off"></div>
         <div class="cfg-row"><label class="f" for="node-token" data-i18n-zh="访问令牌" data-i18n-en="Access token">访问令牌</label><input class="t" type="password" id="node-token" placeholder="留空表示不改（节点上运行 node node/index.js token 查看）" autocomplete="off" data-i18n-placeholder-zh="留空表示不改（节点上运行 node node/index.js token 查看）" data-i18n-placeholder-en="Leave blank to keep it (run node node/index.js token on the node to view it)"></div>
         <div class="cfg-note hidden" id="node-ts"></div>
@@ -5265,7 +5274,128 @@ function botTagsEditorHtml(b){
   return ("<div class=\"cfg-section\" id=\"inspector-tags\"><div class=\"cfg-title\">" + tr("类型标签", "Type tags") + "</div><div class=\"bot-tag-editor\" id=\"cfg-tags\">")+chips+("</div><div class=\"bot-tag-add\"><select class=\"t\" id=\"cfg-tag-type\" aria-label=\"" + tr("标签类型", "Tag type") + "\"><option value=\"role\">" + tr("角色", "Role") + "</option><option value=\"style\">" + tr("风格", "Style") + "</option><option value=\"skill\">" + tr("技能", "Skill") + "</option><option value=\"custom\">" + tr("自定义", "Custom") + "</option></select><input class=\"t\" id=\"cfg-tag-label\" maxlength=\"40\" placeholder=\"" + tr("例如：研究、简洁、代码", "e.g. Research, concise, coding") + "\" aria-label=\"" + tr("标签名称", "Tag name") + "\" aria-describedby=\"cfg-tag-status\"><button type=\"button\" class=\"btn\" id=\"cfg-tag-add\">" + tr("添加", "Add") + "</button></div><div class=\"cfg-note bot-tag-feedback\" id=\"cfg-tag-status\" role=\"status\" aria-live=\"polite\" hidden></div><div class=\"cfg-note\">" + tr("空间所属标签由组织快照派生；修改标签不会改变成员关系。", "Space tags come from the organization snapshot. Editing tags does not change membership.") + "</div></div>");
 }
 
+var nodeBindingNoticeByBot = Object.create(null);
+function nodePoolRow(nodeId){
+  var rows=nodeInfo&&nodeInfo.execution&&Array.isArray(nodeInfo.execution.nodes)?nodeInfo.execution.nodes:[];
+  return rows.filter(function(row){return String(row.nodeId||row.id||'')===String(nodeId||'');})[0]||null;
+}
+function nodeSavedHostId(node){
+  var status=node&&nodePoolRow(node.id);
+  return String((node&&node.hostId)||(status&&(status.hostId||(status.host&&status.host.id)))||'');
+}
+function nodeHostCanRunBot(node,bot){
+  var status=node&&nodePoolRow(node.id),hostId=nodeSavedHostId(node);
+  var remoteBot=status&&Array.isArray(status.bots)?status.bots.filter(function(item){return item&&item.id===bot.id;})[0]:null;
+  return !!(hostId&&status&&status.connected===true&&remoteBot&&remoteBot.available===true&&remoteBot.toolsEnabled===true);
+}
+function nodeLocationBlocked(bot){
+  if(!bot)return '';
+  if(pendingFor(bot.id))return tr("这个 Bot 还有未完成的任务，请先处理。", "This Bot has pending work. Finish or resolve it before changing hosts.");
+  var pendingTask=(taskCache||[]).some(function(task){
+    return task&&task.botId===bot.id&&(taskActive(task)||task.remoteCancelPending===true||['sending','unknown'].indexOf(task.remoteSubmission)>=0);
+  });
+  if(pendingTask)return tr("这个 Bot 还有执行中或待核查的任务，请先处理。", "This Bot has a running or unresolved task. Finish or resolve it before changing hosts.");
+  var screen=screenFor(bot.id);
+  if(screen&&(screen.running||screen.windowVisible||screen.loading||screen.busy))return tr("请先关闭这个 Bot 的浏览器和虚拟桌面，再更换主机。", "Close this Bot's browser and virtual desktop before changing hosts.");
+  return '';
+}
+function applyBotExecutionLocation(bot,value){
+  if(!bot)return Promise.resolve(false);
+  var next=String(value||'local');
+  var current=bot.executionLocation==='node'?(bot.nodeHostId?'host:'+String(bot.nodeHostId):'node'):'local';
+  if(next===current)return Promise.resolve(true);
+  var blocked=nodeLocationBlocked(bot);
+  if(blocked){nodeBindingNoticeByBot[bot.id]={text:blocked,error:true};if(state.configOpen&&activeBot()&&activeBot().id===bot.id)renderConfig();return Promise.resolve(false);}
+  if(next!=='local'&&(bot.agent&&bot.agent.id||bot.workspaceBinding)){
+    nodeBindingNoticeByBot[bot.id]={text:tr("解除此 Bot 的智能体工作区绑定后，才能改用云端主机。", "Unbind this Bot's agent workspace before choosing a cloud host."),error:true};
+    if(state.configOpen&&activeBot()&&activeBot().id===bot.id)renderConfig();return Promise.resolve(false);
+  }
+  var targetNode=null,hostId='';
+  if(next==='node'){
+    targetNode=(nodeInfo.nodes||[]).filter(function(node){return node.id===nodeInfo.defaultNodeId;})[0]||null;
+    hostId='';
+  }else if(next.indexOf('host:')===0){
+    hostId=next.slice(5);
+    targetNode=(nodeInfo.nodes||[]).filter(function(node){return nodeSavedHostId(node)===hostId;})[0]||null;
+  }
+  if(next!=='local'&&(!targetNode||!nodeHostCanRunBot(targetNode,bot))){
+    nodeBindingNoticeByBot[bot.id]={text:tr("请先连接目标主机，并确认那里有同 ID 且已启用工具的 Bot。", "Connect the target host and confirm its same-ID Bot is available with tools enabled first."),error:true};
+    if(state.configOpen&&activeBot()&&activeBot().id===bot.id)renderConfig();return Promise.resolve(false);
+  }
+  var select=$('#cfg-execution-location'),note=$('#cfg-execution-location-note');
+  if(select)select.disabled=true;
+  if(note){note.classList.remove('error');note.textContent=tr("正在保存执行位置…", "Saving execution location…");}
+  var botId=bot.id;
+  return flush().then(function(saved){
+    if(saved&&saved.ok===false)throw new Error(saved.message||tr("无法保存现有 Bot 设置。", "Couldn't save the current Bot settings."));
+    var latest=botById(botId);if(!latest)throw new Error(tr("这个 Bot 已不存在。", "This Bot no longer exists."));
+    if(next==='local'){
+      var previous=latest.executionLocation;
+      latest.executionLocation='local';
+      clearScreenFrame(screenFor(botId),true);
+      scrSet({running:false,loading:false,busy:false,owner:'agent',windowVisible:false,remote:false},botId);
+      return flush().then(function(result){
+        if(result&&result.ok===false){latest.executionLocation=previous;throw new Error(result.message||tr("执行位置保存失败。", "Couldn't save the execution location."));}
+        nodeBindingNoticeByBot[botId]=null;
+        renderAll();toast(tr("已切换到本机 Mac 执行；主机固定记录保留。", "Switched to this Mac. The saved host pin is retained."));return true;
+      });
+    }
+    if(!bridge||typeof bridge.nodeBindBot!=='function')throw new Error(tr("当前桌面版本还没有主机绑定接口。", "This desktop version has no host binding interface."));
+    var latestRevision=Number.isSafeInteger(latest.settingsRevision)&&latest.settingsRevision>=0?latest.settingsRevision:0;
+    return bridge.nodeBindBot({botId:botId,hostId:hostId,expectedRevision:latestRevision}).then(function(result){
+      if(!result||result.ok===false)throw new Error(result&&result.message||tr("主机绑定失败。", "Couldn't change the Bot's host."));
+      nodeBindingNoticeByBot[botId]=null;
+      clearScreenFrame(screenFor(botId),true);
+      scrSet({running:false,loading:false,busy:false,owner:'agent',windowVisible:false,remote:true},botId);
+      if(result.state)applyRemoteState(result.state);else renderAll();
+      toast(next==='node'?tr("已绑定到默认主机", "Bot bound to the default host"):tr("已固定到所选主机", "Bot pinned to the selected host"));return true;
+    });
+  }).catch(function(error){
+    nodeBindingNoticeByBot[botId]={text:(error&&error.message)||String(error),error:true};
+    if(state.configOpen&&activeBot()&&activeBot().id===botId)renderConfig();
+    toast((error&&error.message)||tr("主机绑定失败。", "Couldn't change the Bot's host."));return false;
+  }).finally(function(){
+    var current=activeBot();if(state.configOpen&&current&&current.id===botId){var nextSelect=$('#cfg-execution-location');if(nextSelect)nextSelect.disabled=false;}
+  });
+}
+function botNodeLocationHtml(bot){
+  var nodes=nodeInfo&&Array.isArray(nodeInfo.nodes)?nodeInfo.nodes:[];
+  var defaultId=String(nodeInfo&&nodeInfo.defaultNodeId||'');
+  var defaultNode=nodes.filter(function(node){return node.id===defaultId;})[0]||null;
+  var selected=bot.executionLocation==='node'?(bot.nodeHostId?'host:'+String(bot.nodeHostId):'node'):'local';
+  var unsupported=!!(bot.agent&&bot.agent.id||bot.workspaceBinding);
+  var blocked=nodeLocationBlocked(bot),notice=nodeBindingNoticeByBot[bot.id];
+  var options=[];
+  function option(value,label,disabled){options.push('<option value="'+esc(value)+'"'+(selected===value?' selected':'')+(disabled?' disabled':'')+'>'+esc(label)+'</option>');}
+  option('local',tr("本机 Mac · 浏览器在这台电脑运行", "This Mac · browser runs on this computer"),!!blocked&&selected!=='local');
+  if(defaultNode){
+    var defaultReady=nodeHostCanRunBot(defaultNode,bot);
+    var defaultLabel=defaultNode.name||defaultNode.hostId||defaultNode.id;
+    option('node',tr("默认主机 · ", "Default host · ")+defaultLabel+(defaultReady?'':tr("（需连接并启用此 Bot）", " (connect it and enable this Bot)")),!!blocked&&selected!=='node'||unsupported||!defaultReady);
+  }else{
+    option('node',tr("默认主机 · 尚未添加", "Default host · not added"),true);
+  }
+  nodes.forEach(function(node){
+    var hostId=nodeSavedHostId(node);if(!hostId)return;
+    var ready=nodeHostCanRunBot(node,bot),label=node.name||node.hostId||node.id;
+    if(node.id===defaultId)label+=tr(" · 默认主机", " · default host");
+    if(!ready)label+=tr("（需连接并启用此 Bot）", " (connect it and enable this Bot)");
+    var value='host:'+hostId;
+    option(value,label,!!blocked&&selected!==value||unsupported||!ready);
+  });
+  if(selected.indexOf('host:')===0&&!options.some(function(markup){return markup.indexOf('value="'+esc(selected)+'"')>=0;})){
+    option(selected,tr("未找到已保存的主机 · ", "Saved host not found · ")+selected.slice(5),true);
+  }
+  var message=notice&&notice.text?notice.text:unsupported
+    ?tr("解除此 Bot 的智能体工作区绑定后，才能改用云端主机。", "Unbind this Bot's agent workspace before choosing a cloud host.")
+    :blocked||tr("默认主机只影响未单独指定主机的 Bot。更换主机前先结束任务并关闭浏览器和虚拟桌面；登录资料留在原主机，不会迁移。", "The default affects only Bots without a pinned host. Finish tasks and close browsers and virtual desktops before changing hosts. Browser profiles stay on the original host and are not migrated.");
+  return ("<div class=\"cfg-harness-row\"><label class=\"f\" for=\"cfg-execution-location\">"+tr("任务与屏幕位置", "Task and screen location")+"</label><select class=\"t\" id=\"cfg-execution-location\" aria-describedby=\"cfg-execution-location-note\">")
+    +options.join('')+("</select><div class=\"cfg-note"+(notice&&notice.error?' error':'')+"\" id=\"cfg-execution-location-note\" role=\"status\" aria-live=\"polite\">"+esc(message)+"</div></div>");
+}
+
 function renderConfig(){
+  if(bridge&&typeof bridge.nodeGet==='function'&&nodeInfo&&!nodeInfo.nodesLoaded&&!nodeInfo.nodesLoading)loadNodeCatalog(undefined,{quiet:true});
+  if(bridge&&typeof bridge.nodeExecutionStatus==='function'&&nodeInfo&&!nodeInfo.execution&&!nodeInfo.executionLoading)loadNodeExecution().catch(function(){});
   var b = activeBot();
   if (nativeBrowserBotId && nativeBrowserBotId !== b.id) nativeBrowserBotId = null;
   var p = $('#config-panel');
@@ -5328,10 +5458,7 @@ function renderConfig(){
     + '<option value="legacy"'+(b.harness==='legacy'?' selected':'')+(">" + tr("OpenBot 工具循环", "OpenBot tool loop") + "</option>")
     + (b.harness && ['dsh','pi','legacy'].indexOf(b.harness)<0 ? '<option value="'+esc(b.harness)+("\" selected>" + tr("未接入：", "Not connected: "))+esc(b.harness)+'</option>' : '')
     + ("</select><div class=\"cfg-note\" id=\"cfg-harness-note\">" + tr("用于这个 Bot 的 API 聊天与工具任务，下次任务生效。默认使用独立的 DeepSeek Harness 环境；Pi Agent 为可选辅助。已绑定的 CLI、ACP 或 App Server 保持原有入口。", "Used for this Bot's API chat and tool tasks from the next task onward. Defaults to a separate DeepSeek Harness environment; Pi Agent is optional. Existing CLI, ACP, and App Server bindings keep their own entry points.") + "</div></div>")
-    + ("<div class=\"cfg-harness-row\"><label class=\"f\" for=\"cfg-execution-location\">" + tr("任务与屏幕位置", "Task and screen location") + "</label><select class=\"t\" id=\"cfg-execution-location\" aria-describedby=\"cfg-execution-location-note\">")
-    + '<option value="local"'+(b.executionLocation !== 'node'?' selected':'')+(">" + tr("本机 Mac · 浏览器在这台电脑运行", "This Mac · browser runs on this computer") + "</option>")
-    + '<option value="node"'+(b.executionLocation === 'node'?' selected':'')+(">" + tr("自建节点 · 服务器常驻运行", "Your node · runs on a server") + "</option>")
-    + ("</select><div class=\"cfg-note\" id=\"cfg-execution-location-note\">" + tr("只影响派单和浏览器屏幕；聊天仍在当前桌面端。选择自建节点前，请先在高级设置里连接执行会话。", "Only affects delegated tasks and browser screens. Chat stays on this desktop. Connect an execution session in Advanced before choosing your node.") + "</div></div>")
+    + botNodeLocationHtml(b)
     + '<div id="computer-capabilities" class="cfg-note"></div>'
     + '<label class="tool-switch hidden" id="native-browser-choice" hidden><input type="checkbox" id="native-browser-once"><span class="tool-switch-main"><span class="tool-switch-title">'+tr('下一条消息使用浏览器','Use browser for the next message')+'</span><span class="tool-switch-note" id="native-browser-note">'+tr('仅当前 Bot 的下一条消息，发送后自动取消；动作仍按原规则审批。执行器自身权限由其配置管理。','Only this Bot’s next message; clears after sending. Action approvals still apply. The executor manages permissions for its own tools.')+'</span></span></label>'
     + runtimeHealthHtml(b)
@@ -5543,20 +5670,7 @@ function renderConfig(){
   });
   var locationSel = $('#cfg-execution-location');
   if (locationSel) locationSel.addEventListener('change', function(e){
-    var next = e.target.value === 'node' ? 'node' : 'local';
-    if (b.executionLocation !== next){
-      // A location switch creates a new execution origin. Drop the old
-      // preview before the next status arrives so a late local frame cannot
-      // appear as the node's screen (or the other way around).
-      clearScreenFrame(screenFor(b.id), true);
-      scrSet({ running:false, loading:false, busy:false, owner:'agent', windowVisible:false, remote:next === 'node' }, b.id);
-    }
-    b.executionLocation = next;
-    save();
-    renderConfig();
-    renderSidebar();
-    renderHeader();
-    toast(next === 'node' ? tr("已切换到自建节点；连接执行会话后才会派出任务", "Switched to your node. Connect an execution session to delegate tasks.") : tr("已切换到本机 Mac 执行", "Switched to execution on this Mac"));
+    applyBotExecutionLocation(b,e.target.value);
   });
   var healthBtn = $('#cfg-health-check');
   if (healthBtn) healthBtn.addEventListener('click', function(){ checkRuntimeHealth(b); });
@@ -6339,7 +6453,17 @@ function taskActive(t){ return t && (t.status === 'queued' || t.status === 'runn
 function taskViewBelongs(task){
   if (!task || task.readOnly !== true) return true;
   var bot = botById(task.botId);
-  return !!bot && bot.executionLocation === 'node' && bot.nodeHostId === task.hostId;
+  if(!bot||bot.executionLocation!=='node')return false;
+  var hostId=String(bot.nodeHostId||'');
+  if(!hostId){
+    var execution=nodeInfo&&nodeInfo.execution||{};
+    hostId=String(execution.defaultHostId||'');
+    if(!hostId){
+      var defaultNode=(nodeInfo&&nodeInfo.nodes||[]).filter(function(node){return node.id===(nodeInfo&&nodeInfo.defaultNodeId);})[0];
+      hostId=defaultNode?nodeSavedHostId(defaultNode):'';
+    }
+  }
+  return !!hostId&&hostId===task.hostId;
 }
 
 function queuedApprovalTaskId(req){
@@ -6677,7 +6801,8 @@ function onTaskSnapshot(){
 }
 
 /* ---------- 云上节点 / 共享仓库 / 配置包 ---------- */
-var nodeInfo = { cfg:null, vault:[], execution:null, local:null, localRequest:0 };
+var nodeInfo = { cfg:null, nodes:[], defaultNodeId:'', selectedNodeId:'', nodesLoaded:false, nodesLoading:false, nodesRequest:0,
+  vault:[], execution:null, executionLoading:false, executionRequest:0, local:null, localRequest:0 };
 var nodeExecutionSub = null;
 
 function desktopOnly(what){
@@ -6689,23 +6814,18 @@ function desktopOnly(what){
 function openNode(){
   rememberFocus();
   $('#node-mask').classList.remove('hidden');
-  $('#node-url').focus();
   $('#fleet-status').textContent = '';
   if (desktopOnly(tr("云上节点", "Cloud node"))){
     $('#node-status').textContent = tr("浏览器模式下只能看界面：节点连接、共享仓库与配置包都在桌面版里。", "Node connections, the shared vault and configuration packages require the desktop app. Browser mode only previews the interface.");
     return;
   }
   $('#node-status').textContent = tr("正在读取本机配置…", "Reading local configuration…");
-  bridge.nodeGet().then(function(n){
-    nodeInfo.cfg = n || {};
-    $('#node-url').value = (n && n.url) || '';
-    $('#node-token').value = '';
-    $('#node-status').textContent = (n && n.hasToken)
-      ? (tr("已保存令牌 ", "Saved token ") + n.tokenMasked + (n.url ? ' · ' + n.url : tr(" · 还没填地址", " · No URL entered yet")))
-      : tr("还没有配置节点。没有服务器也可以先用共享仓库与配置包。", "No node configured. You can still use the shared vault and configuration packages without a server.");
-    $('#node-status').classList.remove('error');
+  loadNodeCatalog(undefined,{quiet:false}).then(function(n){
+    $('#node-url').focus();
+    if(n)renderNodeExecutionStatus(nodeInfo.execution);
   }).catch(function(e){
     $('#node-status').textContent = tr("读取配置失败：", "Couldn't read configuration: ") + ((e && e.message) || e);
+    $('#node-status').classList.add('error');
   });
   loadNodeExecution();
   loadLocalRuntimeInfo();
@@ -6715,6 +6835,90 @@ function openNode(){
 }
 
 function closeNode(){ $('#node-mask').classList.add('hidden'); restoreFocus($('#btn-settings')); }
+
+function renderNodeHostSelector(){
+  var select=$('#node-select');if(!select)return;
+  var nodes=Array.isArray(nodeInfo.nodes)?nodeInfo.nodes:[];
+  select.replaceChildren();
+  if(!nodes.length){
+    var empty=document.createElement('option');empty.value='';empty.disabled=true;empty.selected=true;empty.textContent=tr("还没有已保存的主机", "No saved hosts yet");select.appendChild(empty);select.disabled=true;
+  }else{
+    select.disabled=false;
+    nodes.forEach(function(node){
+      var option=document.createElement('option');option.value=String(node.id||'');
+      var status=nodePoolRow(node.id),connected=!!(status&&status.connected===true);
+      option.textContent=String(node.name||node.hostId||node.id)+(node.id===nodeInfo.defaultNodeId?tr(" · 默认", " · default"):"")+(connected?tr(" · 已连接", " · connected"):tr(" · 未连接", " · not connected"));
+      select.appendChild(option);
+    });
+    var wanted=nodeInfo.selectedNodeId||nodeInfo.defaultNodeId||nodes[0].id;
+    select.value=nodes.some(function(node){return node.id===wanted;})?wanted:nodes[0].id;
+    nodeInfo.selectedNodeId=select.value;
+  }
+  var selected=nodes.filter(function(node){return node.id===nodeInfo.selectedNodeId;})[0]||null;
+  var makeDefault=$('#node-make-default');
+  if(makeDefault)makeDefault.disabled=!selected||selected.id===nodeInfo.defaultNodeId;
+  var defaultNote=$('#node-default-note');
+  if(defaultNote)defaultNote.textContent=nodes.length
+    ?tr("默认主机只影响尚未单独指定主机的 Bot；已固定主机的 Bot 不会跟随切换。", "The default host affects only Bots without an explicit host. Bots pinned to a host stay there.")
+    :tr("添加主机后，可以设定默认主机。没有明确固定主机的 Bot 才会跟随默认主机。", "Add a host to set a default. Only Bots without an explicit host follow it.");
+}
+
+function showSelectedNode(){
+  var node=nodeInfo.cfg||{};
+  $('#node-url').value=node.url||'';
+  $('#node-token').value='';
+  $('#node-token').placeholder=node.hasToken
+    ?tr("已保存令牌 ", "Saved token ")+node.tokenMasked+tr("；留空保留", "; leave blank to keep it")
+    :tr("节点访问令牌", "Node access token");
+  $('#node-status').textContent=node.id
+    ?(node.hasToken?tr("已保存令牌 ", "Saved token ")+node.tokenMasked+(node.url?' · '+node.url:''):tr("已保存主机", "Host saved")+(node.url?' · '+node.url:''))
+    :tr("还没有配置节点。没有服务器也可以先用共享仓库与配置包。", "No node configured. You can still use the shared vault and configuration packages without a server.");
+  $('#node-status').classList.remove('error');
+  renderNodeHostSelector();
+}
+
+function loadNodeCatalog(selectedId,options){
+  options=options||{};
+  if(!bridge||typeof bridge.nodeGet!=='function')return Promise.resolve(null);
+  var requested=selectedId!==undefined?String(selectedId||''):String(nodeInfo.selectedNodeId||nodeInfo.defaultNodeId||'');
+  var request=++nodeInfo.nodesRequest;nodeInfo.nodesLoading=true;
+  if(!options.quiet)$('#node-status').textContent=tr("正在读取已保存的主机…", "Reading saved hosts…");
+  return Promise.resolve(bridge.nodeGet(requested||undefined)).then(function(value){
+    if(request!==nodeInfo.nodesRequest)return null;
+    var result=value||{};
+    nodeInfo.cfg=result;nodeInfo.nodes=Array.isArray(result.nodes)?result.nodes:[];
+    nodeInfo.defaultNodeId=String(result.defaultNodeId||'');nodeInfo.selectedNodeId=String(result.id||'');nodeInfo.nodesLoaded=true;
+    showSelectedNode();
+    if(state.configOpen&&activeBot())renderConfig();
+    return result;
+  }).finally(function(){if(request===nodeInfo.nodesRequest)nodeInfo.nodesLoading=false;});
+}
+
+function selectNodeView(nodeId){
+  nodeInfo.selectedNodeId=String(nodeId||'');
+  loadNodeCatalog(nodeInfo.selectedNodeId,{quiet:false}).then(function(){loadNodeExecution();}).catch(function(error){
+    $('#node-status').textContent=tr("读取主机失败：", "Couldn't read host: ")+((error&&error.message)||error);$('#node-status').classList.add('error');
+  });
+}
+
+function makeNodeDefault(){
+  if(!nodeInfo.selectedNodeId||!bridge||typeof bridge.nodeDefault!=='function')return;
+  var button=$('#node-make-default');button.disabled=true;
+  Promise.resolve(bridge.nodeDefault(nodeInfo.selectedNodeId)).then(function(value){
+    if(!value||value.ok===false)throw new Error(value&&value.message||tr("无法更改默认主机", "Couldn't change the default host"));
+    nodeInfo.defaultNodeId=nodeInfo.selectedNodeId;
+    return loadNodeCatalog(nodeInfo.selectedNodeId,{quiet:true});
+  }).then(function(){return loadNodeExecution();}).then(function(){
+    toast(tr("默认主机已更改；单独指定主机的 Bot 保持不变", "Default host changed. Bots pinned to a host stay there."));
+  }).catch(function(error){
+    $('#node-status').textContent=(error&&error.message)||String(error);$('#node-status').classList.add('error');
+  }).finally(function(){renderNodeHostSelector();});
+}
+
+function openAddNodeWizard(){
+  if(window.OpenBotCloud&&typeof window.OpenBotCloud.open==='function')window.OpenBotCloud.open();
+  else $('#node-status').textContent=tr("云端向导尚未就绪。", "Cloud wizard is not ready.");
+}
 
 function runtimePrimaryText(info){
   if (info && info.primaryStatus === 'ready' && info.primaryBot && info.primaryBotId === info.primaryBot.id){
@@ -6727,7 +6931,8 @@ function runtimePrimaryText(info){
 function renderNodeRuntimeInfo(){
   var box = $('#node-runtime-info');
   if (!box) return;
-  var remote = nodeInfo.execution && nodeInfo.execution.connected === true ? nodeInfo.execution : null;
+  var remote = selectedNodeExecutionStatus();
+  if(!remote||remote.connected!==true)remote=null;
   var local = nodeInfo.local;
   var lines = [];
   function describe(label, info){
@@ -6743,7 +6948,7 @@ function renderNodeRuntimeInfo(){
     lines.push(label + tr("运行实例：", "Runtime instance: ") + String(runtime.runtimeId));
   }
   describe(tr("本机", "This device"), local);
-  if (remote) describe(tr("节点", "Node"), remote); else lines.push(tr("节点：未连接", "Node: not connected"));
+  if (remote) describe(tr("节点", "Node"), remote); else lines.push(tr("所选主机：未连接", "Selected host: not connected"));
   box.textContent = '';
   lines.forEach(function(text){ var line = document.createElement('div'); line.textContent = text; box.appendChild(line); });
 }
@@ -6754,33 +6959,61 @@ function loadLocalRuntimeInfo(){
   bridge.info().then(function(info){ if (nodeInfo.localRequest === request) applyAppInfo(info); }).catch(function(){});
 }
 
+function selectedNodeExecutionStatus(){
+  var execution=nodeInfo&&nodeInfo.execution;if(!execution)return null;
+  var selectedId=String(nodeInfo.selectedNodeId||execution.defaultNodeId||'');
+  if(execution.selectedNodeId===selectedId&&execution.selectedStatus)return execution.selectedStatus;
+  var rows=Array.isArray(execution.nodes)?execution.nodes:[];
+  var selected=rows.filter(function(row){return String(row.nodeId||row.id||'')===selectedId;})[0];
+  if(selected)return selected;
+  return rows.length?null:execution;
+}
+
+function nodeExecutionForBot(bot,result){
+  result=result||nodeInfo.execution||{};
+  if(!bot)return result;
+  var hostId=String(bot.nodeHostId||result.defaultHostId||'');
+  var rows=Array.isArray(result.nodes)?result.nodes:[];
+  var matched=rows.filter(function(row){return hostId&&String(row.hostId||(row.host&&row.host.id)||'')===hostId;})[0];
+  if(matched)return matched;
+  if(hostId)return {id:'',nodeId:'',hostId:hostId,available:false,connected:false,message:tr("找不到此 Bot 固定的主机执行状态。", "No execution status was found for this Bot's pinned host.")};
+  return result;
+}
+
 function renderNodeExecutionStatus(result){
   var status = $('#node-execution-status');
   var connect = $('#node-execution-connect');
   var disconnect = $('#node-execution-disconnect');
   if (!status || !connect || !disconnect) return;
-  var previous = nodeInfo.execution;
-  if (previous && result && Number.isSafeInteger(previous.epoch) && Number.isSafeInteger(result.epoch) &&
-      (result.epoch < previous.epoch || result.epoch === previous.epoch && (result.identityRevision || 0) < (previous.identityRevision || 0))) return;
-  nodeInfo.execution = result || null;
+  if(result&&Array.isArray(result.nodes))nodeInfo.execution=result;
+  else if(result&&result.selectedNodeId&&result.selectedStatus){
+    var previous=nodeInfo.execution||{},rows=Array.isArray(previous.nodes)?previous.nodes.slice():[];
+    var selectedIndex=rows.findIndex(function(row){return String(row.nodeId||row.id||'')===String(result.selectedNodeId);});
+    if(selectedIndex>=0)rows[selectedIndex]=Object.assign({},rows[selectedIndex],result.selectedStatus);
+    else rows.push(Object.assign({nodeId:result.selectedNodeId,id:result.selectedNodeId},result.selectedStatus));
+    nodeInfo.execution=Object.assign({},previous,result,{nodes:rows});
+  }else if(result)nodeInfo.execution=result;
+  else nodeInfo.execution=null;
+  renderNodeHostSelector();
+  var selected=selectedNodeExecutionStatus();
   renderNodeRuntimeInfo();
-  if (!result || result.available === false){
-    status.textContent = result && result.message ? result.message : tr("当前节点没有可用的浏览器执行能力。", "This node has no browser execution capability available.");
+  if (!selected || selected.available === false){
+    status.textContent = selected && selected.message ? selected.message : tr("所选主机没有可用的浏览器执行能力。", "The selected host has no browser execution capability available.");
     status.classList.add('error');
     connect.hidden = false;
     disconnect.hidden = true;
     return;
   }
   status.classList.remove('error');
-  var connected = result.connected === true || !!result.sessionId || (result.session && result.session.connected === true);
+  var connected = selected.connected === true || !!selected.sessionId || (selected.session && selected.session.connected === true);
   if (connected){
-    var host = result.host && (result.host.name || result.host.id) ? ' · '+(result.host.name || result.host.id) : '';
+    var host = selected.host && (selected.host.name || selected.host.id) ? ' · '+(selected.host.name || selected.host.id) : '';
     var localVersion = nodeInfo.local && nodeInfo.local.appVersion;
-    status.textContent = tr("✅ 执行会话已连接", "✅ Execution session connected")+host+tr(" · 本机 ", " · Local ")+(localVersion ? 'v'+localVersion : tr("版本未报告", "Version not reported"))+tr(" / 节点 ", " / Node ")+(result.appVersion ? 'v'+result.appVersion : tr("版本未报告", "Version not reported"));
+    status.textContent = tr("✅ 执行会话已连接", "✅ Execution session connected")+host+tr(" · 本机 ", " · Local ")+(localVersion ? 'v'+localVersion : tr("版本未报告", "Version not reported"))+tr(" / 节点 ", " / Node ")+(selected.appVersion ? 'v'+selected.appVersion : tr("版本未报告", "Version not reported"));
     connect.hidden = true;
     disconnect.hidden = false;
   } else {
-    status.textContent = result.message || tr("节点可用，但还没有连接执行会话。", "Node available; execution session not connected yet.");
+    status.textContent = selected.message || tr("所选主机尚未连接执行会话。", "The selected host has no execution session connected yet.");
     connect.hidden = false;
     disconnect.hidden = true;
   }
@@ -6788,33 +7021,50 @@ function renderNodeExecutionStatus(result){
 
 function loadNodeExecution(){
   var status = $('#node-execution-status');
-  if (!status) return;
+  if (!status) return Promise.resolve(null);
   if (!bridge || typeof bridge.nodeExecutionStatus !== 'function'){
     status.textContent = tr("当前桌面版本还没有远程执行会话接口。保存节点后可继续使用共享仓库。", "This desktop version has no remote execution session interface. You can still save a node and use the shared vault.");
-    return;
+    return Promise.resolve(null);
   }
+  var request=++nodeInfo.executionRequest;nodeInfo.executionLoading=true;
   status.textContent = tr("正在读取执行会话…", "Reading execution session…");
-  bridge.nodeExecutionStatus().then(renderNodeExecutionStatus).catch(function(e){
-    renderNodeExecutionStatus({ available:false, message:tr("读取执行会话失败：", "Couldn't read execution session: ")+((e && e.message) || e) });
-  });
+  return bridge.nodeExecutionStatus().then(function(value){
+    if(request!==nodeInfo.executionRequest)return value;
+    renderNodeExecutionStatus(value);return value;
+  }).catch(function(e){
+    if(request===nodeInfo.executionRequest)reportNodeExecutionActionError(nodeInfo.selectedNodeId,tr("读取执行会话失败：", "Couldn't read execution session: ")+((e && e.message) || e));
+    throw e;
+  }).finally(function(){if(request===nodeInfo.executionRequest)nodeInfo.executionLoading=false;});
+}
+
+function reportNodeExecutionActionError(nodeId,message){
+  var id=String(nodeId||nodeInfo.selectedNodeId||'');
+  var execution=nodeInfo.execution||{};
+  var rows=Array.isArray(execution.nodes)?execution.nodes:[];
+  var previous=rows.filter(function(row){return String(row.nodeId||row.id||'')===id;})[0]||
+    (String(execution.selectedNodeId||'')===id&&execution.selectedStatus)||{};
+  var failed=Object.assign({},previous,{id:id,nodeId:id,available:false,message:message});
+  renderNodeExecutionStatus({selectedNodeId:id,selectedStatus:failed});
 }
 
 function connectNodeExecution(){
   if (desktopOnly(tr("连接执行会话", "Connect execution session"))) return;
   if (!bridge || typeof bridge.nodeExecutionConnect !== 'function'){
-    renderNodeExecutionStatus({ available:false, message:tr("当前桌面版本还没有远程执行会话接口。", "This desktop version has no remote execution session interface.") });
+    reportNodeExecutionActionError(nodeInfo.selectedNodeId,tr("当前桌面版本还没有远程执行会话接口。", "This desktop version has no remote execution session interface."));
     return;
   }
   var button = $('#node-execution-connect');
   if (button){ button.disabled = true; button.textContent = tr("连接中…", "Connecting…"); }
   var status = $('#node-execution-status');
   if (status){ status.classList.remove('error'); status.textContent = tr("正在连接执行会话…", "Connecting execution session…"); }
-  bridge.nodeExecutionConnect().then(function(result){
+  var nodeId=String(nodeInfo.selectedNodeId||'');
+  if(!nodeId){if(button)button.disabled=false;return;}
+  bridge.nodeExecutionConnect(nodeId).then(function(result){
     if (!result || result.ok === false) throw new Error((result && result.message) || tr("节点没有接受执行会话", "The node did not accept the execution session"));
     renderNodeExecutionStatus(result);
     toast(tr("远程执行会话已连接", "Remote execution session connected"));
   }).catch(function(e){
-    renderNodeExecutionStatus({ available:false, message:tr("连接执行会话失败：", "Couldn't connect execution session: ")+((e && e.message) || e) });
+    reportNodeExecutionActionError(nodeId,tr("连接执行会话失败：", "Couldn't connect execution session: ")+((e && e.message) || e));
     toast((e && e.message) || tr("连接执行会话失败", "Couldn't connect execution session"));
   }).then(function(){ if (button){ button.disabled = false; button.textContent = tr("连接执行会话", "Connect execution session"); } });
 }
@@ -6823,12 +7073,13 @@ function disconnectNodeExecution(){
   if (!bridge || typeof bridge.nodeExecutionDisconnect !== 'function') return;
   var button = $('#node-execution-disconnect');
   if (button){ button.disabled = true; button.textContent = tr("断开中…", "Disconnecting…"); }
-  bridge.nodeExecutionDisconnect().then(function(result){
+  var nodeId=String(nodeInfo.selectedNodeId||'');
+  bridge.nodeExecutionDisconnect(nodeId).then(function(result){
     if (result && result.ok === false) throw new Error(result.message || tr("断开失败", "Couldn't disconnect"));
-    renderNodeExecutionStatus({ available:true, connected:false, message:tr("执行会话已断开；不会自动重放动作。", "Execution session disconnected. Actions will not replay automatically.") });
+    renderNodeExecutionStatus(result);
     toast(tr("远程执行会话已断开", "Remote execution session disconnected"));
   }).catch(function(e){
-    renderNodeExecutionStatus({ available:false, message:tr("断开失败：", "Couldn't disconnect: ")+((e && e.message) || e) });
+    reportNodeExecutionActionError(nodeId,tr("断开失败：", "Couldn't disconnect: ")+((e && e.message) || e));
     toast((e && e.message) || tr("断开失败", "Couldn't disconnect"));
   }).then(function(){ if (button){ button.disabled = false; button.textContent = tr("断开", "Disconnect"); } });
 }
@@ -6861,7 +7112,7 @@ function testNode(){
   btn.textContent = tr("连接中…", "Connecting…");
   $('#node-status').classList.remove('error');
   $('#node-status').textContent = tr("正在连接…", "Connecting…");
-  bridge.nodeTest({ url:url, token: token || undefined }).then(function(r){
+  bridge.nodeTest({ nodeId:nodeInfo.selectedNodeId||undefined, url:url, token: token || undefined }).then(function(r){
     if (!r || r.ok === false) throw new Error((r && r.message) || tr("连不上节点", "Couldn't reach node"));
     $('#node-status').innerHTML = (tr("✅ 已连接 ", "✅ Connected ") + "<b>") + esc(r.name || tr("节点", "Node")) + '</b> · ' + esc(r.bots) + tr(" 个机器人 · 渠道 ", " Bots · Channels: ")
       + esc((r.channels || []).length) + tr(" 个 · 共享文件 ", " · Shared files: ") + esc((r.vault && r.vault.files) || 0) + tr(" 个", "");
@@ -6879,14 +7130,14 @@ function saveNode(){
   if (desktopOnly(tr("保存节点", "Save node"))) return;
   var url = $('#node-url').value.trim();
   var token = $('#node-token').value.trim();
-  bridge.nodeSet({ url:url, token: token || undefined }).then(function(r){
+  bridge.nodeSet({ id:nodeInfo.selectedNodeId||undefined, url:url, token: token || undefined }).then(function(r){
     if (!r || r.ok === false) throw new Error((r && r.message) || tr("保存失败", "Save failed"));
-    nodeInfo.cfg = r;
     $('#node-token').value = '';
-    $('#node-status').textContent = r.url ? (tr("已保存 · ", "Saved · ") + r.url) : tr("已保存（还没填地址）", "Saved (no URL entered yet)");
-    toast(tr("节点配置已保存", "Node configuration saved"));
-    loadNodeExecution();
-    loadVault();
+    return loadNodeCatalog(r.nodeId||nodeInfo.selectedNodeId,{quiet:true}).then(function(){
+      $('#node-status').textContent = r.url ? (tr("已保存 · ", "Saved · ") + r.url) : tr("已保存（还没填地址）", "Saved (no URL entered yet)");
+      toast(tr("主机配置已保存", "Host settings saved"));
+      return Promise.all([loadNodeExecution(),loadVault()]);
+    });
   }).catch(function(e){
     $('#node-status').textContent = '❌ ' + ((e && e.message) || e);
     $('#node-status').classList.add('error');
@@ -7008,7 +7259,7 @@ function pushFleet(){
   if (desktopOnly(tr("推到节点", "Push to node"))) return;
   if (!nodeInfo.cfg || !nodeInfo.cfg.hasToken){ $('#fleet-status').textContent = tr("先在上面保存节点地址与令牌", "Save the node URL and token above first"); return; }
   $('#fleet-status').textContent = tr("正在推到节点…", "Pushing to node…");
-  bridge.nodePushFleet().then(function(r){
+  bridge.nodePushFleet(nodeInfo.selectedNodeId||undefined).then(function(r){
     if (!r || r.ok === false) throw new Error((r && r.message) || tr("推送失败", "Push failed"));
     $('#fleet-status').textContent = tr("已推到节点：", "Pushed to node: ") + fleetReportText(r.report);
     toast(tr("节点上的配置已更新", "Node configuration updated"));
@@ -7019,7 +7270,7 @@ function pullFleet(){
   if (desktopOnly(tr("从节点拉取", "Pull from node"))) return;
   if (!nodeInfo.cfg || !nodeInfo.cfg.hasToken){ $('#fleet-status').textContent = tr("先在上面保存节点地址与令牌", "Save the node URL and token above first"); return; }
   $('#fleet-status').textContent = tr("正在从节点拉取…", "Pulling from node…");
-  bridge.nodePullFleet().then(function(r){
+  bridge.nodePullFleet(nodeInfo.selectedNodeId||undefined).then(function(r){
     if (!r || r.ok === false) throw new Error((r && r.message) || tr("拉取失败", "Pull failed"));
     if (r.state) applySnapshot(r.state);
     renderAll();
@@ -9407,18 +9658,32 @@ function init(){
 
   $('#node-close').addEventListener('click', closeNode);
   $('#node-mask').addEventListener('click', function(e){ if (e.target === this) closeNode(); });
+  $('#node-select').addEventListener('change',function(e){selectNodeView(e.target.value);});
+  $('#node-make-default').addEventListener('click',makeNodeDefault);
+  $('#node-add-host').addEventListener('click',openAddNodeWizard);
   $('#node-test').addEventListener('click', testNode);
   $('#node-save').addEventListener('click', saveNode);
   $('#node-execution-connect').addEventListener('click', connectNodeExecution);
   $('#node-execution-disconnect').addEventListener('click', disconnectNodeExecution);
+  $('#cloud-mask').addEventListener('click',function(event){
+    if(event.target&&event.target.id==='cloud-done')setTimeout(function(){
+      if(!$('#node-mask').classList.contains('hidden')){
+        loadNodeCatalog(undefined,{quiet:true}).then(function(){return loadNodeExecution();}).catch(function(){});
+        var add=$('#node-add-host');if(add)add.focus({preventScroll:true});
+      }
+    },0);
+  });
   if (bridge && typeof bridge.onNodeExecutionStatus === 'function' && !nodeExecutionSub){
     var lastComputerReport = '';
     nodeExecutionSub = bridge.onNodeExecutionStatus(function(status){
+      nodeInfo.executionRequest++;
+      nodeInfo.executionLoading=false;
       renderNodeExecutionStatus(status);
       var bot = activeBot();
       if (!bot || bot.executionLocation !== 'node' || !refreshActiveComputerCapabilities) return;
-      var report = JSON.stringify([bot.id, status && status.connected, status && status.epoch,
-        status && status.host && status.host.id, status && status.bots && status.bots.find(function(row){return row.id === bot.id;})]);
+      var selectedStatus=nodeExecutionForBot(bot,status);
+      var report = JSON.stringify([bot.id, selectedStatus && selectedStatus.connected, selectedStatus && selectedStatus.epoch,
+        selectedStatus && selectedStatus.host && selectedStatus.host.id, selectedStatus && selectedStatus.bots && selectedStatus.bots.find(function(row){return row.id === bot.id;})]);
       if (report === lastComputerReport) return;
       lastComputerReport = report;
       refreshActiveComputerCapabilities();

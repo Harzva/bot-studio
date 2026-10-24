@@ -23,7 +23,7 @@ async function prepareHostChange({ state, config, remote, tasks, botIds, localSc
     const status = remote.statusForBot(id);
     if (!status.connected) continue;
     const row = status.bots.find(value => value.id === id);
-    const drivers = new Set((row?.screenDrivers || status.screenDrivers || []).map(driver => driver.id));
+    const drivers = new Set([...(status.screenDrivers || []), ...(row?.screenDrivers || [])].map(driver => driver.id));
     for (const screenDriverId of drivers) {
       const screen = await remote.screen(id, 'status', { screenDriverId });
       if (!screen.ok) fail('CLOUD_SCREEN_UNVERIFIED', '无法确认原主机的桌面状态，请核查后再更换主机');

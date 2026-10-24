@@ -26,6 +26,7 @@ const checkNames = [
   'Debian 12+ 或 Ubuntu 22.04+',
   '已安装 Node.js 22.19.0+ 与 npm',
   '原生安装工具（apt-get、runuser、flock）',
+  'SSH 与主机服务网络一致',
   '至少 512 MiB 当前可用内存',
   '至少 10 GiB 可用磁盘'
 ];
@@ -132,9 +133,9 @@ async function runLocale(page, win, locale, scheme, width, height, prefix, recor
   await page.locator('#cloud-deploy-options').waitFor({ state: 'visible' });
   const checkText = await page.locator('#cloud-checks').innerText();
   const expectedCheckLabels = locale === 'en'
-    ? ['Debian 12+ or Ubuntu 22.04+', 'Node.js 22.19.0+ and npm installed', 'Native installation tools (apt-get, runuser, flock)', 'At least 512 MiB of currently available memory', 'At least 10 GiB of free disk space']
+    ? ['Debian 12+ or Ubuntu 22.04+', 'Node.js 22.19.0+ and npm installed', 'Native installation tools (apt-get, runuser, flock)', 'SSH and host services use the same network', 'At least 512 MiB of currently available memory', 'At least 10 GiB of free disk space']
     : checkNames;
-  check(prefix + ' inspect shows the native-runtime preflight labels and explicit memory/disk admission checks', expectedCheckLabels.every(label => checkText.includes(label)));
+  check(prefix + ' inspect shows the SSH/host network match and native-runtime admission labels', expectedCheckLabels.every(label => checkText.includes(label)));
   check(prefix + ' preflight no longer mentions Docker', !/docker|容器|镜像/i.test(checkText));
   const geometryAfterInspect = await geometry(page);
   check(prefix + ' modal remains inside the viewport without horizontal content overflow',
