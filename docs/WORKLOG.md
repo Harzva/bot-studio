@@ -2252,3 +2252,13 @@ Validation: all configured human-team suites 164 passed; collection/kit/vendor H
 Company source kit: /Volumes/酷狼/构建产物/OpenBot/releases/employee-login-20261023/OpenBot-company-kit-employees-67d7c26.tar.gz; SHA256 a297cd970add2ee4497771091df9b6f6c1fce76c95db510ba1e8e40d8d7f333d; 108944 bytes. All 54 manifest source files match the frozen commit; all 56 archive files including generated package/manifest are accounted for. Dependencies must be prepared separately before offline deployment. Real company DNS/CA/separate machines were not deployed.
 
 Source and service-kit candidate only: no Mac App/DMG build, canonical merge/install, real-profile or production-service changes. The other MULTI-CODEX-HOME task retains the aa272 GUI/install reservation. Later integration must use the then-current mainline, preserve parallel WIP and repeat actual package/install acceptance. The independent browser data console keeps email login; this employee UI is in the desktop app.
+
+## 2026-10-23 — Mac 内置浏览器 OCR 冗余候选
+
+从原生主线c99b59ba建立独立codex/browser-ocr-20261023。新增Apple Vision离线中英文识别与screen_ocr只读工具，支持文字筛选和Retina视口换算；点击继续使用screen_click、原审批/队列/账本。OCR观察绑定屏幕代次、文档/输入/画面修订、30秒有效期与PNG摘要，点击前再核像素；取消、接管和页面变化拒绝旧定位。没有新增renderer入口或替换原生UI。
+
+105项相关TAP、163项核心、25项发布回归通过；真实Vision+无头Chromium本地Canvas共12项通过，1×/2×、重复中文按钮、浅深色截图由CXLuna复核。完整npm回归未通过：watchdog超时与external-browser清理ABORTED可在原基线复现，确切时序诱因仍未证明。曾误选桌面GUI测试，但源码摘要校验在启动前拒绝，launches/effects为空，已停止该批次并修正测试范围。
+
+本次为独立候选。正式App、真实home、共享主线和生产服务未由本任务替换或重启。实际Electron包交互与U01–U08全页验收仍待共享GUI窗口释放，不将无头网页截图称作App已验收。构建中修正helper预签名顺序，防止深签名后摘要不一致。具体产物状态、边界与证据见[browser-ocr-verification.json](browser-ocr-verification.json)，协议见[browser-ocr.md](browser-ocr.md)。
+
+候选App/DMG已构建并通过release-check：902源码文件、70223依赖文件／697依赖、UI348、ad-hoc签名与DMG校验通过。source `97c31a553b8faa7317ed1fcf7f3da3fa7fb08ed56a67d475f128bb83443b8f76`；DMG `019c6f84cb23805fbc78eed631b36e26370cef633c84156aded2fbe16c4d2edf`。实际包内JS调用解包helper已识别三行中英文；签名并行期间两次15秒超时原日志保留，随后包内默认路径成功，确切时序诱因未证明。未启动候选App，实际Electron交互仍待验。

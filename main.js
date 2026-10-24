@@ -2723,8 +2723,7 @@ async function runBrowserQueuedTask(task, ctx, { driver, callModel, api, run, gu
     const result = delegation.validateApiResult(output, 'browser');
     const runDone = ['done', 'task-complete'].includes(output.stop);
     const actionState = actionLedger.inspect(actionTask.id);
-    const readOnly = completion.status === 'not-required' && actionState.reservations.length === 0 &&
-      Array.isArray(output.calls) && output.calls.every(call => call.ok === true && ['screen_open', 'screen_capture', 'browser_snapshot', 'browser_tabs', 'browser_files', 'browser_wait'].includes(call.name));
+    const readOnly = delegation.isReadOnlyBrowserResult(output, completion, actionState);
     const confirmed = completion.status === 'confirmed' || readOnly;
     const observed = observations.has(task.botId);
     actionLedger.finish(actionTask.id, { status: !runDone ? 'stopped' : confirmed && observed ? 'done' : 'needs-review', completion });

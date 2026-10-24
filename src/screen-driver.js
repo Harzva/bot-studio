@@ -90,6 +90,11 @@ class BrowserScreenDriver {
     this._agentReady(options);
     return this._result(this._manager.capture(botId, options));
   }
+  ocr(botId, options) {
+    this._agentReady(options, true);
+    if (typeof this._manager.ocr !== 'function') fail('当前浏览器未提供OCR', 'OCR_UNAVAILABLE');
+    return this._result(this._manager.ocr(botId, options));
+  }
   agentCapture(botId, options) {
     this._agentReady(options, true);
     return typeof this._manager.agentCapture === 'function'

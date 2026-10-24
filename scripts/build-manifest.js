@@ -38,6 +38,7 @@ if (require.main === module) {
   const pkg = require('../package.json');
   fs.writeFileSync(path.join(root, 'build-info.json'), JSON.stringify({
     product: pkg.productName, version: pkg.version, builtAt: new Date().toISOString(),
+    nativeHelpers: { 'native/browser-ocr': hash(fs.readFileSync(path.join(root, 'native/browser-ocr'))) },
     platform: 'darwin', arch: 'arm64', signature: 'ad-hoc', uiBaseline: checkUiBaseline(root), ...fingerprint(), ...productionFingerprint()
   }, null, 2) + '\n');
 }

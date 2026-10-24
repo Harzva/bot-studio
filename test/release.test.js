@@ -119,6 +119,28 @@ async function run() {
       return Buffer.from(files[name]);
     }, listPackage: () => Object.keys(files).map((name) => '/' + name) };
     assert.strictEqual(verifyPackagedApp(asar, 'fixture', build, pkg, lock).dependencyCount, 2);
+    await temporary(async dir => {
+      const archive = path.join(dir, 'app.asar'), helper = 'native/browser-ocr', source = helper + '.swift';
+      files[source] = 'reviewed Swift source'; files[helper] = 'native executable';
+      build.files[source] = hash(files[source]); build.nativeHelpers = { [helper]: hash(files[helper]) };
+      files['build-info.json'] = JSON.stringify(build);
+      fs.mkdirSync(path.join(archive + '.unpacked', 'native'), { recursive: true });
+      const physical = path.join(archive + '.unpacked', helper);
+      fs.writeFileSync(physical, files[helper], { mode: 0o755 });
+      let unpacked = true; asar.statFile = () => ({ unpacked });
+      assert.strictEqual(verifyPackagedApp(asar, archive, build, pkg, lock).dependencyCount, 2);
+      unpacked = false;
+      assert.throws(() => verifyPackagedApp(asar, archive, build, pkg, lock), /OCR helper/);
+      unpacked = true; files[helper] = 'tampered';
+      assert.throws(() => verifyPackagedApp(asar, archive, build, pkg, lock), /OCR helper/);
+      files[helper] = 'native executable'; fs.chmodSync(physical, 0o644);
+      assert.throws(() => verifyPackagedApp(asar, archive, build, pkg, lock), /EACCES/);
+      delete build.nativeHelpers;
+      files['build-info.json'] = JSON.stringify(build);
+      assert.throws(() => verifyPackagedApp(asar, archive, build, pkg, lock), /OCR helper/);
+      delete build.files[source]; delete files[source]; delete files[helper]; delete asar.statFile;
+      files['build-info.json'] = JSON.stringify(build);
+    });
     build.uiBaseline = { id: 'approved-native-fixture' };
     files['build-info.json'] = JSON.stringify(build);
     assert.strictEqual(verifyPackagedApp(asar, 'fixture', build, pkg, lock).dependencyCount, 2);

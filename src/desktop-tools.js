@@ -356,6 +356,17 @@ class DesktopTools {
         return deps.screenAct(id, { type: 'launch', app }, ctx);
       },
       screenCapture: capture,
+      screenOcr: async (id, text, ctx) => {
+        if (text !== undefined && (typeof text !== 'string' || !text.trim() || text.length > 160)) fail('OCR筛选文字无效', 'BAD_ARGS');
+        beforeBrowser(id, ctx); claim(id, ctx);
+        if (self.nodeLocalExecution || target.hostId && !target.hostId.startsWith('local_') || process.platform !== 'darwin' || typeof selected().ocr !== 'function') {
+          fail('OCR首期仅支持Mac本机内置浏览器', 'OCR_UNAVAILABLE');
+        }
+        const shot = unwrap(await selected().ocr(id, { ...screenOptions(id, ctx), ocrText: text }));
+        beforeBrowser(id, ctx);
+        observations.set(id, { generation: shot.generation, inputRevision: shot.inputRevision });
+        return shot;
+      },
       screenAct: async (id, action, ctx) => {
         claim(id, ctx); check(ctx && ctx.signal);
         const authority = ctx && ctx.actionAuthority;
@@ -474,7 +485,7 @@ class DesktopTools {
         return self.presentFile(id, name);
       }
     };
-    return options.selfOnly ? Object.fromEntries((desktop ? ['desktopOpen', 'desktopLaunch', 'screenCapture', 'screenAct'] : ['screenOpen', 'screenCapture', 'screenAct', 'browserSnapshot', 'browserAct', 'browserTabs', 'browserFiles']).map(key => [key, deps[key]])) : deps;
+    return options.selfOnly ? Object.fromEntries((desktop ? ['desktopOpen', 'desktopLaunch', 'screenCapture', 'screenAct'] : ['screenOpen', 'screenCapture', 'screenOcr', 'screenAct', 'browserSnapshot', 'browserAct', 'browserTabs', 'browserFiles']).map(key => [key, deps[key]])) : deps;
   }
 }
 function pathName(file) { return require('path').basename(file); }

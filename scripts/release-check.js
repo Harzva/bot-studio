@@ -75,6 +75,14 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
     if (name === 'package.json' || name === 'package-lock.json') continue;
     if (hash(asar.extractFile(archive, name)) !== digest) throw new Error('Packaged source digest mismatch: ' + name);
   }
+  if (build.files['native/browser-ocr.swift']) {
+    const name = 'native/browser-ocr';
+    if (!build.nativeHelpers?.[name] || JSON.stringify(embedded.nativeHelpers) !== JSON.stringify(build.nativeHelpers) ||
+        !asar.statFile(archive, name).unpacked || hash(asar.extractFile(archive, name)) !== build.nativeHelpers[name]) {
+      throw new Error('Packaged OCR helper is missing, packed or mismatched');
+    }
+    fs.accessSync(path.join(archive + '.unpacked', name), fs.constants.X_OK);
+  }
   const packedPkg = JSON.parse(asar.extractFile(archive, 'package.json').toString('utf8'));
   if (packedPkg.name !== pkg.name || packedPkg.version !== pkg.version || packedPkg.main !== pkg.main ||
       JSON.stringify(packedPkg.dependencies || {}) !== JSON.stringify(pkg.dependencies || {}) ||

@@ -24,6 +24,7 @@ function fingerprint(base = root, kind = 'desktop', { rejectSymlinks = false } =
     'integrations/client.mjs', 'integrations/channels/feishu.mjs', 'integrations/channels/delivery-store.mjs'];
   // Optional TeamAI source CLI metadata is shipped, never its mutable node_modules.
   if (fs.existsSync(path.join(base, 'integrations/teamai/package.json'))) paths = [...paths, ...['package.json','package-lock.json','PROVENANCE.json','TEAMAI-LICENSE.txt'].map(n => 'integrations/teamai/' + n)];
+  if (kind === 'desktop' && fs.existsSync(path.join(base, 'native/browser-ocr.swift'))) paths = [...paths, 'native/browser-ocr.swift'];
   const files = {};
   const visit = name => {
     const target = path.join(base, name);

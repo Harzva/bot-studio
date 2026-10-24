@@ -10,9 +10,14 @@ const { instanceIdOf } = require('./task-instance');
 const FIELDS = ['version', 'kind', 'botId', 'providerId', 'model', 'harness', 'engineVersion', 'adapterVersion', 'temperature', 'fingerprint'];
 const BROWSER_FIELDS = [...FIELDS, 'mode', 'screenDriverId'];
 const DESKTOP_TOOLS = Object.freeze(['desktop_open', 'desktop_launch', 'screen_capture', 'screen_click', 'screen_type', 'screen_key', 'screen_scroll']);
-const BROWSER_TOOLS = Object.freeze(['screen_open', 'screen_capture', 'screen_click', 'screen_type', 'screen_key', 'screen_scroll',
+const BROWSER_TOOLS = Object.freeze(['screen_ocr', 'screen_open', 'screen_capture', 'screen_click', 'screen_type', 'screen_key', 'screen_scroll',
   'browser_snapshot', 'browser_click', 'browser_fill', 'browser_select', 'browser_wait',
   'browser_tabs', 'browser_tab', 'browser_dialog', 'browser_files', 'browser_upload']);
+function isReadOnlyBrowserResult(output, completion, actionState) {
+  return completion?.status === 'not-required' && actionState?.reservations?.length === 0 &&
+    Array.isArray(output?.calls) && output.calls.every(call => call.ok === true &&
+      ['screen_open', 'screen_capture', 'screen_ocr', 'browser_snapshot', 'browser_tabs', 'browser_files', 'browser_wait'].includes(call.name));
+}
 function fail(message, code) { throw Object.assign(new Error(message), { code }); }
 function validateApiExecution(value) {
   const fields = value && [2, 3].includes(value.version) ? BROWSER_FIELDS : FIELDS;
@@ -130,4 +135,4 @@ async function runApiDispatch(task, context, { api, driver, executionHost, llm, 
   check(signal);
   return { ...validateApiResult(result, mode), model: fixed.model };
 }
-module.exports = { planApiDispatch, resolveApiDispatch, runApiDispatch, validateApiExecution, validateApiResult, apiExecutionMode, apiTextConcurrencyKey, BROWSER_TOOLS, DESKTOP_TOOLS };
+module.exports = { isReadOnlyBrowserResult, planApiDispatch, resolveApiDispatch, runApiDispatch, validateApiExecution, validateApiResult, apiExecutionMode, apiTextConcurrencyKey, BROWSER_TOOLS, DESKTOP_TOOLS };
