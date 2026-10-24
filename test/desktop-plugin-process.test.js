@@ -89,3 +89,9 @@ test('a repeated broker request cannot repeat a host side effect',async t=>{
   // outcome permits executing its side effect twice.
   await new Promise(resolve=>setTimeout(resolve,30));await f.p.stop();assert.equal(effects,1);assert.equal(f.failures.length,1);
 });
+test('host permission changes reject late results even within the same plugin epoch',async t=>{
+  let allowed=true;
+  const f=await setup(t,'exports.createPlugin=async()=>({invoke:async()=>new Promise(r=>setTimeout(()=>r("late"),80))});');
+  await f.p.ready;const p=f.p.invoke('example.read',{}, {...approval,guard(){if(!allowed)throw Object.assign(new Error('permission changed'),{code:'BOT_CHANGED'});}});p.catch(()=>{});setTimeout(()=>allowed=false,20);
+  await assert.rejects(p,{code:'BOT_CHANGED'});await f.p.stop();
+});

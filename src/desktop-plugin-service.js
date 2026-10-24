@@ -81,7 +81,7 @@ function createDesktopPluginService({store,broker={},host={},launch=launchDeskto
       const {p,record}=selected(id,target),old=instances.get(id);
       // Do not interrupt an active recording/terminal behind a generic Update
       // click. Stop/disable is a separate explicit operation, then update.
-      if(old&&(old.worker.status().pending||old.worker.status().resources))throw fail('Stop this plugin’s active work before updating','DESKTOP_PLUGIN_BUSY');
+      if(old&&(old.worker.status().pending||old.worker.status().activeResources))throw fail('Stop this plugin’s active work before updating','DESKTOP_PLUGIN_BUSY');
       const j=store.begin(id,target,{expectedRevision:request.revision,approvedDigest:request.digest,capabilities:request.capabilities,rollback});
       let staged;
       try{

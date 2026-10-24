@@ -60,6 +60,12 @@ function relative(value) {
 function version(value) { if (typeof value !== 'string' || value.length > 64 || semver.valid(value) !== value) fail('An exact semantic plugin version is required'); return value; }
 function schema(value, depth = 0) {
   if (depth > 8) fail('Plugin schema is nested too deeply');
+  if (value?.anyOf !== undefined) {
+    fields(value,['anyOf','description'],['anyOf']);
+    if(!Array.isArray(value.anyOf)||value.anyOf.length<2||value.anyOf.length>4)fail('Invalid schema alternatives');
+    if(value.description!==undefined)text(value.description,600);
+    value.anyOf.forEach(child=>schema(child,depth+1));return value;
+  }
   fields(value, ['type', 'description', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'minimum', 'maximum', 'minLength', 'maxLength', 'minItems', 'maxItems'], ['type']);
   if (!['object', 'array', 'string', 'number', 'integer', 'boolean', 'null'].includes(value.type)) fail('Unsupported plugin schema type');
   if (value.description !== undefined) text(value.description, 600);
@@ -79,6 +85,7 @@ function schema(value, depth = 0) {
 function validateValue(spec, raw) {
   const value = plain(raw); canonical(value); schema(plain(spec));
   function visit(s, v) {
+    if(s.anyOf){for(const child of s.anyOf){try{visit(child,v);return;}catch{}}fail('Value does not match a schema alternative');}
     if (s.enum && !s.enum.some(x => Object.is(x, v))) fail('Value is outside the declared enum');
     switch (s.type) {
       case 'object':

@@ -2279,3 +2279,8 @@ From unified325561a, the isolated stable-kernel tree adds a v1 data-only manifes
 Foundation40 tests passed, followed by20 affected process/service tests after least-privilege tightening, including one new check:41 distinct checks across runs, not one41-test run. UI396/131 protected digest ac4a0dba unchanged and guard passed. Initial fixture cleanup hang and invalid package-relative fixture entry were corrected; original failed/unknown results retained. Actual CXF architecture discussion completed; additional code review timed out without a result and is not counted as passed. Exact logs and hashes: root research/stable-kernel-20261024/foundation-verification.json.
 
 Production capture/terminal migration, generic UI/tool adapters, trust provisioning/public catalog, legacy migration and one new frozen-package check remain outstanding. The new host API is not present in the installed0.14.4 App. No mainline merge, GUI, build, installation or real-profile mutation in this phase. See desktop-plugin-host-api.md.
+
+
+## 2026-10-24 — Terminal worker and typed broker source candidate
+
+Added independently versioned SuperTerminal worker/manifest source, moving history search/filter to the child. Typed broker keeps PTY/workspace/writer leases in the existing trusted native adapter, scoped to the superterminal identity. Added host invocation guards, idle-vs-active resource accounting and bounded nullable schema alternatives.30 affected contract/process/service/terminal checks passed; actual production worker bytes ran in an admitted fixture with a native-host double. This is not actual PTY, packaged-App or publication evidence. Main/UI wiring and all K4 final delivery remain pending. No formal App/profile mutation.

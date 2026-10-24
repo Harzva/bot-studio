@@ -44,7 +44,8 @@ Runtime is `node-process` with an explicit Node semver range and
 `nativeAddons:false`. Contributions are data-only tools, actions, settings and
 panels; each declares a stable ID, title, method, input schema and capabilities.
 Inputs use a bounded JSON-schema subset with enumerated object properties and
-`additionalProperties:false`. No HTML, script strings, arbitrary renderer module
+`additionalProperties:false`, plus up to four bounded `anyOf` alternatives for
+typed nullable values. No HTML, script strings, arbitrary renderer module
 imports or executable validation expressions are accepted. The renderer and
 scoped tool registration still need their production adapters before K1 closes.
 
@@ -111,3 +112,18 @@ verify actual capture and terminal upgrade/rollback on **one new frozen host**;
 then perform the bounded core chat/file/permission/cancel/restart checklist and
 formal backup/install. Existing media limitations remain classified separately.
 The delivered 0.14.4 App and real profiles are unchanged during this work.
+
+The SuperTerminal worker candidate is now in `plugins/superterminal/`. Its
+command-history search/filter executes in the independent process. A typed
+native broker retains reviewed PTY/lease/workspace behavior and rechecks host
+permission guards on every operation and after awaits. Idle backend leases can
+drain during update, while live PTYs block switching. This broker currently
+reserves its native backend for the `superterminal` plugin identity; it is not a
+generic shared-PTY service for arbitrary plugins. Source checks exercised the
+actual worker bytes in an admitted fixture with a native-host double. Main/UI
+wiring, actual PTY delivery and public signed package are still pending.
+
+For the one-time legacy-to-v1 migration, prepare compatible signed plugin
+artifacts before replacing the formal host. A failed download must leave the
+current host and legacy plugin usable. Preserve settings/media in the full
+profile backup; do not reinterpret a legacy receipt as a v1 publisher signature.

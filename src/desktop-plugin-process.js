@@ -86,11 +86,12 @@ function launchDesktopPlugin({ record, epoch, broker = {}, isCurrent, execPath =
     try {
       if(!live()||!c||c.abort.signal.aborted||!spec||!manifest.capabilities.includes(spec.capability)||!c.capabilities.includes(spec.capability))throw failure('Broker capability denied','DESKTOP_PLUGIN_DENIED');
       const input=validateValue(spec.input,m.input);
+      c.guard();
       const context=Object.freeze({scope:c.scope,signal:c.abort.signal,pluginId:manifest.id,epoch,
-        assertCurrent(){if(!live()||c.abort.signal.aborted||calls.get(m.call)!==c)throw failure('Broker invocation revoked','DESKTOP_PLUGIN_CANCELLED');},
-        own(close){
-          if(typeof close!=='function')throw failure('Resource cleanup is required');
-          const r={promise:null,close(){if(!this.promise)this.promise=Promise.resolve().then(close).then(()=>resources.delete(this),error=>{this.promise=null;throw error;});return this.promise;}};
+        assertCurrent(){if(!live()||c.abort.signal.aborted||calls.get(m.call)!==c)throw failure('Broker invocation revoked','DESKTOP_PLUGIN_CANCELLED');c.guard();},
+        own(close,{busy=()=>true}={}){
+          if(typeof close!=='function'||typeof busy!=='function')throw failure('Resource cleanup and busy check are required');
+          const r={promise:null,busy,close(){if(!this.promise)this.promise=Promise.resolve().then(close).then(()=>resources.delete(this),error=>{this.promise=null;throw error;});return this.promise;}};
           resources.add(r);if(!live()||c.abort.signal.aborted||calls.get(m.call)!==c)r.close().catch(()=>{});
           return ()=>r.close();
         }});
@@ -116,7 +117,7 @@ function launchDesktopPlugin({ record, epoch, broker = {}, isCurrent, execPath =
     const c=calls.get(m.id);if(!c)return;
     calls.delete(m.id);clearTimeout(c.timer);c.signal?.removeEventListener('abort',c.cancel);
     if(!live())c.reject(failure('Plugin generation changed','DESKTOP_PLUGIN_CANCELLED'));
-    else if(m.ok)c.resolve(m.value);
+    else if(m.ok){try{c.guard();c.resolve(m.value);}catch(e){c.reject(e);}}
     else c.reject(failure(String(m.value?.message||'Plugin failed').slice(0,500),String(m.value?.code||'DESKTOP_PLUGIN_FAILED').slice(0,100)));
   }
   child.on('message',message=>{try{receive(message);}catch(e){crash(e);}});
@@ -127,11 +128,12 @@ function launchDesktopPlugin({ record, epoch, broker = {}, isCurrent, execPath =
   try{send('init',{entry:path.join(record.receipt.bundlePath,manifest.entry)});}catch(e){crash(e);}
   const started=bounded(ready.promise,startupMs,'Plugin startup timed out').catch(async e=>{crash(e);try{await stop(e);}catch{}throw e;});started.catch(()=>{});
   return Object.freeze({ pid:child.pid,session,epoch,ready:started,stop,
-    status:()=>({phase,pending:calls.size,resources:resources.size,failed:!!fault}),
-    async invoke(contribution,input,{scope,capabilities=[],signal:abortSignal,timeoutMs=30000}={}){
+    status:()=>({phase,pending:calls.size,resources:resources.size,activeResources:[...resources].filter(r=>{try{return r.busy();}catch{return true;}}).length,failed:!!fault}),
+    async invoke(contribution,input,{scope,capabilities=[],signal:abortSignal,timeoutMs=30000,guard=()=>{}}={}){
       await started;
       if(!live())throw failure('Plugin is not active','DESKTOP_PLUGIN_DISABLED');
       const command=commands.get(contribution);
+      if(typeof guard!=='function')throw failure('Invalid host invocation guard');guard();
       if(!command||!Array.isArray(capabilities)||command.capabilities.some(c=>!capabilities.includes(c)))throw failure('Contribution is not approved','DESKTOP_PLUGIN_DENIED');
       if(!Number.isSafeInteger(timeoutMs)||timeoutMs<20||timeoutMs>300000||calls.size>=8)throw failure('Plugin invocation limit exceeded');
       const args=validateValue(command.input,input), hostScope=plain(scope);canonical(hostScope);
@@ -140,7 +142,7 @@ function launchDesktopPlugin({ record, epoch, broker = {}, isCurrent, execPath =
         const id=crypto.randomUUID(),abort=new AbortController();
         const cancel=()=>{const e=failure('Invocation cancelled','DESKTOP_PLUGIN_CANCELLED');try{send('cancel',{id});}catch{}stop(e).catch(()=>{});};
         const timer=setTimeout(()=>{const e=failure('Plugin invocation timed out','DESKTOP_PLUGIN_TIMEOUT');crash(e);},timeoutMs);
-        calls.set(id,{resolve,reject,abort,timer,scope:hostScope,capabilities:[...command.capabilities],signal:abortSignal,cancel,requests:new Set()});
+        calls.set(id,{resolve,reject,abort,timer,scope:hostScope,capabilities:[...command.capabilities],signal:abortSignal,cancel,requests:new Set(),guard});
         abortSignal?.addEventListener('abort',cancel,{once:true});
         try{send('invoke',{id,method:command.method,input:args});}catch(e){crash(e);}
       });
