@@ -10,11 +10,11 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 // Registered after actual source Electron interactions and native CXLuna review.
-// Evidence: multi-codex-home-20261023/ui-baseline-review.json on the verified Benchmark volume.
+// Evidence: docs/unified-ui-baseline-review.json and actual source-window captures on the verified Benchmark volume.
 // Captured viewport and selector-label limits are recorded; packaged acceptance remains a separate gate.
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261023-multi-codex-home-reviewed",
-  "uiSourceCommit": "3852ea0539ca35c0c16a53931c82236315eaf0e3",
+  "id": "openbot-native-ui-20261024-unified-capture-reviewed",
+  "uiSourceCommit": "2d2b7423649be4d2ee69f47f1b6fa36bf50e5303",
   "kernelSourceCommit": "134e3acee79adb81b7c720fb74753e36ac0a3233",
   "installedSourceSha256": "bd1bf9af756aff6dca929ab833df53dce0a01ab3bb194f5b252f41f368088d77"
 });
@@ -370,7 +370,53 @@ const FILES = Object.freeze([
   "renderer/vendor/xterm/ADDON-FIT-LICENSE.txt",
   "renderer/vendor/xterm/PROVENANCE.json",
   "renderer/openbot-multi-codex-home.js",
-  "renderer/openbot-multi-codex-home.css"
+  "renderer/openbot-multi-codex-home.css",
+  "renderer/assets/game/caravan/back.svg",
+  "renderer/assets/game/caravan/camel.svg",
+  "renderer/assets/game/caravan/jade.svg",
+  "renderer/assets/game/caravan/porcelain.svg",
+  "renderer/assets/game/caravan/silk.svg",
+  "renderer/assets/game/caravan/tea.svg",
+  "renderer/assets/game/icons/caravan.svg",
+  "renderer/assets/game/icons/lantern-watch.svg",
+  "renderer/assets/game/icons/rails.svg",
+  "renderer/assets/game/icons/tycoon.svg",
+  "renderer/assets/game/rails/README.md",
+  "renderer/assets/game/rails/ticket.svg",
+  "renderer/assets/game/rails/train-black.svg",
+  "renderer/assets/game/rails/train-blue.svg",
+  "renderer/assets/game/rails/train-green.svg",
+  "renderer/assets/game/rails/train-loc.svg",
+  "renderer/assets/game/rails/train-orange.svg",
+  "renderer/assets/game/rails/train-piece.svg",
+  "renderer/assets/game/rails/train-purple.svg",
+  "renderer/assets/game/rails/train-red.svg",
+  "renderer/assets/game/rails/train-white.svg",
+  "renderer/assets/game/rails/train-yellow.svg",
+  "renderer/assets/game/towers/east.svg",
+  "renderer/assets/game/towers/lamp.svg",
+  "renderer/assets/game/towers/north.svg",
+  "renderer/assets/game/towers/south.svg",
+  "renderer/assets/game/towers/storm.svg",
+  "renderer/assets/game/towers/west.svg",
+  "renderer/browser-recording-controls.css",
+  "renderer/browser-recording-controls.html",
+  "renderer/browser-recording-controls.js",
+  "renderer/openbot-game-caravan-map.js",
+  "renderer/openbot-game-rails-map.js",
+  "renderer/openbot-game-rails.css",
+  "renderer/openbot-game-rails.js",
+  "renderer/openbot-game-tycoon-map.js",
+  "renderer/openbot-game-tycoon.css",
+  "renderer/openbot-game-tycoon.js",
+  "renderer/openbot-habblaud-office.css",
+  "renderer/openbot-habblaud-office.js",
+  "renderer/openbot-habblaud-projection.js",
+  "renderer/openbot-hardware-catalog.css",
+  "renderer/openbot-hardware-catalog.js",
+  "renderer/openbot-hardware.css",
+  "renderer/openbot-hardware.js",
+  "renderer/plugins/habblaud/runtime.js"
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);

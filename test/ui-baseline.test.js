@@ -9,7 +9,7 @@ const { spawnSync } = require('node:child_process');
 const { checkUiBaseline } = require('../scripts/check-ui-baseline');
 
 const root = path.resolve(__dirname, '..');
-const TEMP_ROOT = path.join(root, '.tmp'); fs.mkdirSync(TEMP_ROOT, { recursive: true });
+const TEMP_ROOT = path.join(os.tmpdir(), 'openbot-ui-baseline-fixtures'); fs.mkdirSync(TEMP_ROOT, { recursive: true });
 const EXPECTED_LEGACY = Object.freeze([
   "renderer/openbot-local-discovery.js",
   "renderer/openbot-local-discovery.css",
@@ -362,7 +362,53 @@ const EXPECTED_ADDITIONS = Object.freeze([
   "renderer/vendor/xterm/ADDON-FIT-LICENSE.txt",
   "renderer/vendor/xterm/PROVENANCE.json",
   "renderer/openbot-multi-codex-home.js",
-  "renderer/openbot-multi-codex-home.css"
+  "renderer/openbot-multi-codex-home.css",
+  "renderer/assets/game/caravan/back.svg",
+  "renderer/assets/game/caravan/camel.svg",
+  "renderer/assets/game/caravan/jade.svg",
+  "renderer/assets/game/caravan/porcelain.svg",
+  "renderer/assets/game/caravan/silk.svg",
+  "renderer/assets/game/caravan/tea.svg",
+  "renderer/assets/game/icons/caravan.svg",
+  "renderer/assets/game/icons/lantern-watch.svg",
+  "renderer/assets/game/icons/rails.svg",
+  "renderer/assets/game/icons/tycoon.svg",
+  "renderer/assets/game/rails/README.md",
+  "renderer/assets/game/rails/ticket.svg",
+  "renderer/assets/game/rails/train-black.svg",
+  "renderer/assets/game/rails/train-blue.svg",
+  "renderer/assets/game/rails/train-green.svg",
+  "renderer/assets/game/rails/train-loc.svg",
+  "renderer/assets/game/rails/train-orange.svg",
+  "renderer/assets/game/rails/train-piece.svg",
+  "renderer/assets/game/rails/train-purple.svg",
+  "renderer/assets/game/rails/train-red.svg",
+  "renderer/assets/game/rails/train-white.svg",
+  "renderer/assets/game/rails/train-yellow.svg",
+  "renderer/assets/game/towers/east.svg",
+  "renderer/assets/game/towers/lamp.svg",
+  "renderer/assets/game/towers/north.svg",
+  "renderer/assets/game/towers/south.svg",
+  "renderer/assets/game/towers/storm.svg",
+  "renderer/assets/game/towers/west.svg",
+  "renderer/browser-recording-controls.css",
+  "renderer/browser-recording-controls.html",
+  "renderer/browser-recording-controls.js",
+  "renderer/openbot-game-caravan-map.js",
+  "renderer/openbot-game-rails-map.js",
+  "renderer/openbot-game-rails.css",
+  "renderer/openbot-game-rails.js",
+  "renderer/openbot-game-tycoon-map.js",
+  "renderer/openbot-game-tycoon.css",
+  "renderer/openbot-game-tycoon.js",
+  "renderer/openbot-habblaud-office.css",
+  "renderer/openbot-habblaud-office.js",
+  "renderer/openbot-habblaud-projection.js",
+  "renderer/openbot-hardware-catalog.css",
+  "renderer/openbot-hardware-catalog.js",
+  "renderer/openbot-hardware.css",
+  "renderer/openbot-hardware.js",
+  "renderer/plugins/habblaud/runtime.js"
 ]);
 const descriptorPath = 'renderer/ui-baseline.json';
 const approved = JSON.parse(fs.readFileSync(path.join(root, descriptorPath), 'utf8'));
@@ -386,7 +432,7 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('draft snapshot validates its schema2 mechanism; this is not visual approval', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, 'openbot-native-ui-20261023-multi-codex-home-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 350); assert.equal(result.externalResourceTags, 116);
+  assert.equal(result.id, 'openbot-native-ui-20261024-unified-capture-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 396); assert.equal(result.externalResourceTags, 131);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
@@ -473,8 +519,8 @@ test('CLI fails closed with a relative filename and no source contents when the 
 });
 
 // Explicit literals remain independent from the mutable descriptor under test.
-test('retains all149 legacy paths and exactly201 reviewed additions',()=>{
- assert.equal(EXPECTED_LEGACY.length,149);assert.equal(EXPECTED_ADDITIONS.length,201);
+test('retains all149 legacy paths and exactly247 reviewed additions',()=>{
+ assert.equal(EXPECTED_LEGACY.length,149);assert.equal(EXPECTED_ADDITIONS.length,247);
  assert.deepEqual(Object.keys(approved.files),[...EXPECTED_LEGACY,...EXPECTED_ADDITIONS]);
 });
 for(const file of EXPECTED_ADDITIONS)test('rejects changed addition: '+file,t=>{

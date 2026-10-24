@@ -1,0 +1,240 @@
+{
+  "schema": 1,
+  "at": "2026-10-24T05:46:17.171321+00:00",
+  "reviewedSource": {
+    "id": "openbot-native-ui-20261024-unified-capture-reviewed",
+    "uiSourceCommit": "2d2b7423649be4d2ee69f47f1b6fa36bf50e5303",
+    "kernelSourceCommit": "134e3acee79adb81b7c720fb74753e36ac0a3233",
+    "installedSourceSha256": "bd1bf9af756aff6dca929ab833df53dce0a01ab3bb194f5b252f41f368088d77"
+  },
+  "previousBaseline": {
+    "id": "openbot-native-ui-20261023-multi-codex-home-reviewed",
+    "uiSourceCommit": "3852ea0539ca35c0c16a53931c82236315eaf0e3",
+    "kernelSourceCommit": "134e3acee79adb81b7c720fb74753e36ac0a3233",
+    "installedSourceSha256": "bd1bf9af756aff6dca929ab833df53dce0a01ab3bb194f5b252f41f368088d77"
+  },
+  "oldProtectedFiles": 350,
+  "retainedOldPaths": 350,
+  "newProtectedFiles": [
+    "renderer/assets/game/caravan/back.svg",
+    "renderer/assets/game/caravan/camel.svg",
+    "renderer/assets/game/caravan/jade.svg",
+    "renderer/assets/game/caravan/porcelain.svg",
+    "renderer/assets/game/caravan/silk.svg",
+    "renderer/assets/game/caravan/tea.svg",
+    "renderer/assets/game/icons/caravan.svg",
+    "renderer/assets/game/icons/lantern-watch.svg",
+    "renderer/assets/game/icons/rails.svg",
+    "renderer/assets/game/icons/tycoon.svg",
+    "renderer/assets/game/rails/README.md",
+    "renderer/assets/game/rails/ticket.svg",
+    "renderer/assets/game/rails/train-black.svg",
+    "renderer/assets/game/rails/train-blue.svg",
+    "renderer/assets/game/rails/train-green.svg",
+    "renderer/assets/game/rails/train-loc.svg",
+    "renderer/assets/game/rails/train-orange.svg",
+    "renderer/assets/game/rails/train-piece.svg",
+    "renderer/assets/game/rails/train-purple.svg",
+    "renderer/assets/game/rails/train-red.svg",
+    "renderer/assets/game/rails/train-white.svg",
+    "renderer/assets/game/rails/train-yellow.svg",
+    "renderer/assets/game/towers/east.svg",
+    "renderer/assets/game/towers/lamp.svg",
+    "renderer/assets/game/towers/north.svg",
+    "renderer/assets/game/towers/south.svg",
+    "renderer/assets/game/towers/storm.svg",
+    "renderer/assets/game/towers/west.svg",
+    "renderer/browser-recording-controls.css",
+    "renderer/browser-recording-controls.html",
+    "renderer/browser-recording-controls.js",
+    "renderer/openbot-game-caravan-map.js",
+    "renderer/openbot-game-rails-map.js",
+    "renderer/openbot-game-rails.css",
+    "renderer/openbot-game-rails.js",
+    "renderer/openbot-game-tycoon-map.js",
+    "renderer/openbot-game-tycoon.css",
+    "renderer/openbot-game-tycoon.js",
+    "renderer/openbot-habblaud-office.css",
+    "renderer/openbot-habblaud-office.js",
+    "renderer/openbot-habblaud-projection.js",
+    "renderer/openbot-hardware-catalog.css",
+    "renderer/openbot-hardware-catalog.js",
+    "renderer/openbot-hardware.css",
+    "renderer/openbot-hardware.js",
+    "renderer/plugins/habblaud/runtime.js"
+  ],
+  "changedExisting": {
+    "renderer/openbot-browser.js": {
+      "before": "da1e133631c3c51fc742acb91800b1576d082c33b0b92c27e2eb4660d23e0623",
+      "after": "711fed7dc0ae4d71b2b22d217483e316a10e547965cf2beffea2ac282ba7b9d9"
+    },
+    "renderer/openbot-browser.css": {
+      "before": "ba5b593e2ba2b62d96fd75e6eeff2e22c7695bee306d7a0578787d0bd7391aa9",
+      "after": "1aa185700b07a0fa70554b05e0931c28e15e63936ac4cf514ab3201f5b415a20"
+    },
+    "renderer/desktop-pet.css": {
+      "before": "4340978271a55dbd40b530272293adb56fca25e42807ba1f0e8798eb6f77019b",
+      "after": "8030a913fc58bc88ce55fe517ca2f0b08bcc1d05f5cbea12a67cd970ead3c6f6"
+    },
+    "renderer/desktop-pet.html": {
+      "before": "0c0fadfa2567db90c8e7dcc5b6328a8cd7f3290d4cbd7c6b06778ed1584aae7a",
+      "after": "414384778b0581d7c83eeae05040466ecbd3a39fbdcf1677de73a70776ded102"
+    },
+    "renderer/desktop-pet.js": {
+      "before": "ef8a95c53c04b0072c8b4f0b1a5b663ea61a4e9c60c48dfd3b6febafba989e7d",
+      "after": "3fb6381b1dd16b6aeea280d19faffb74408d1444a556a612be8d16bece0d9df3"
+    },
+    "renderer/assets/game/LICENSES.md": {
+      "before": "3da0292398c2f27d928d24dbda9bbdbe3984d987e6b3960f207a2c12353dd64f",
+      "after": "76d305626a5d2eb75b75ddff88b82fbe8e1a647ae6e0e1740be89b41b55c89cd"
+    },
+    "renderer/assets/game/manifest.json": {
+      "before": "fd21d14d978422f97115bd6e0099ef6d83784acc066c70489ac659bbbc538d84",
+      "after": "ff0c2f48a9b252d97478f92575d788e900090f30fd6aaa193f40020941ffe672"
+    },
+    "renderer/game-room-viewer.html": {
+      "before": "1dfcc61f1655e12c643552a144067e299147f7b7acf73679d7a6f59eb3daa59e",
+      "after": "a0de5cd4f8c4bffa5df6b1f2fb735672afd0c3baa23813ac68fea7ccbed46474"
+    },
+    "renderer/openbot-app-observation.css": {
+      "before": "157075bc7d213176250b10e493cd4d4215b702206b4e6b47b685f3f77c98585e",
+      "after": "2bfa72ec68ee4874c235da66cf04742ed217188708d4f136a713bff2249005c2"
+    },
+    "renderer/openbot-app-observation.js": {
+      "before": "339f07a28257f69195d5a189c001edbedcefe0619f6b9455c470eae5cc05e77f",
+      "after": "439c7648e43819c7bb11723cdb999d23375ed2e8a150c0d24adeb4ec69c921fa"
+    },
+    "renderer/openbot-app-recording.js": {
+      "before": "bdd43991ed820634eea4063a300ab86ce7a05cd0ba599a1f25fd0beb7df27fba",
+      "after": "5d3adf644e9118cc53bb50c100c091d80ef9ce85a138233cc63b5168a0a694b0"
+    },
+    "renderer/openbot-game-art.js": {
+      "before": "a2e88402d1a17584518afb302f502398259ff17d7b90b8a334ae0a749120e7d4",
+      "after": "3247c152ec5482aa9d7657d955991e0a8940b762d6506abcaa45d06f9ca4f69e"
+    },
+    "renderer/openbot-game-benchmark.css": {
+      "before": "1f628ee56ba09b456dfbecb7ec93cda09b7dee895e43cf483d2dd0c277530a35",
+      "after": "05f44659626e60f23e8080a534d67f7694fd2de42f3db7d4be71f1ab46b1693d"
+    },
+    "renderer/openbot-game-benchmark.js": {
+      "before": "0d64ed4c8d38adeb974c0c80fd50a2fcea4a66efa6b2f0704ebb473ad111d15b",
+      "after": "2dffcdc178bf93dc118e84379a676c144946bde7b255b9f4e8077779a6b664aa"
+    },
+    "renderer/openbot-game-space.css": {
+      "before": "4940aa5177a81a7318874d4d2f776c022184bee0a54d4de85c0746cceb83ffd1",
+      "after": "a141dfb5e0904f02c164cd9bc866c6bc51078ec44c41d10f869ec126e7017d3c"
+    },
+    "renderer/openbot-game-space.js": {
+      "before": "fd0331f4008ef1cb2d0059d93904b54a4b501a2ed451ed085fdb17b19a22c0ba",
+      "after": "b89b285b4e3cfc801cf1152cbb7add69232b8c4e8b8cd69c40ddf4e32de1b9db"
+    },
+    "renderer/openbot-human-team.css": {
+      "before": "fe36722bdd74c94c47fab76aad4fea45246523434977c295aef5d84f9d65a9c8",
+      "after": "e3f5a8d9283cf19d8161ca21c65b8ee5604b7ef05c9a6f584cfd59c23b1fa637"
+    },
+    "renderer/openbot-human-team.js": {
+      "before": "d7122f607971587ff0245a0b41b6078258cb720067ecb1ce2cfc10cd115d4026",
+      "after": "538d8506968fb3b25bbec8edbdc1b1aedd62c05064a3aaadfc027e32892ece21"
+    },
+    "src/game-benchmark.js": {
+      "before": "58a310510abc1cc614706ec3860e5c5d054edd8f20c81c3567d8c1bb52bf1b58",
+      "after": "df82eb42aa9a318944fcde1525a32c6c0e0bd35d0a2696ecd694afa2bdc80667"
+    },
+    "src/game-registry.js": {
+      "before": "eb042e2666360aaab3550df73ce5b817668b85c25229421ac006f9efabd4a30b",
+      "after": "5a113ec1076033f7a816ea0945f646adbbfe9d17d6212a04f98baf70b9925b70"
+    }
+  },
+  "totalProtectedFiles": 396,
+  "inlineStyleBlocks": 1,
+  "externalResourceTags": 131,
+  "reviewer": "native cxluna /root/browser_capture_visual, bounded source-window review; parent integration and exact-byte approval",
+  "acceptedRepresentativeStates": [
+    "capture sources and system/system+mic selection",
+    "recording BOT and duration controls",
+    "multi-Codex Home preview",
+    "hardware settings group",
+    "office/model plaza",
+    "seven-game chooser and Rails public room",
+    "browser toolbar and saved movie preview",
+    "PetHUD floating/right/compact",
+    "first dynamic game dialog and restoration of browser"
+  ],
+  "notClaimed": [
+    "all App pages/themes/resolutions",
+    "real tenant SSO end-to-end",
+    "all hardware hotplug/physical commands",
+    "audio content subjective quality",
+    "final packaged host acceptance",
+    "camera PiP or multiple concurrent recordings"
+  ],
+  "remainingVisualObservation": "Game bottom task-selection overlay partially covers lower table area; primary map/cards and recording form remain visible. Low-priority existing observation.",
+  "failureHistory": "Early i3sWXK red timeout states, QrZJAY duration failure and so3tEJ toolbar/preview failures remain archived. Later VsZOxP and B99wBS independently demonstrate repaired paths; historical failures are not relabeled.",
+  "evidence": [
+    {
+      "directory": "/Volumes/酷狼/Benchmark/OpenBot/runs/unified-native-source-xKRI8P",
+      "sourceHead": "9a648749ddbd06fffa707f849a9d6538a321b05e",
+      "pictures": {
+        "01-chat-light.png": "6a3d619409344280b6c72284c4bf231e9523f051dd6336ccd49ca579da0cdc78",
+        "02-capture-plugin-menu.png": "e8b94d8723f7cdc3f3a12e62d11b0f40ddfc532ebfca9e2dff9c9c8f5f1d68d0",
+        "03-recording-sources.png": "36fca427e0b8e52d2b761dadfa6d2b3023526ab5f5bc36699cfab42272fa1b54",
+        "03b-recording-sources-ready.png": "273db5968a7c62ec257b77ce0e4d830ff0d209b156e3a2a190c06ad53ca0f80e",
+        "04-system-audio-selected.png": "46fffb4c30774a0ff1eecef30577eb92c5d935ae0eb778a2a4ed2ce54f1ea43f",
+        "05-app-connections-hardware.png": "5d42496764446c17fd2e3d8e4927bdd3a373fc0ce205fa8cf35b612dc05c10de",
+        "06-hardware-expanded.png": "33d4ae54ea69e894a74289b45d9d14b5e8e2b5267738090ec43025657b86b165",
+        "08-codex-homes.png": "d4bfc770b653ca3ce4f234605d6acc8ff0daf264bc8b450ac68cd8171f8f144f",
+        "09-home-preview.png": "58e757def9e45f5423faaf0fc967691c406be3ae90996262524488c7290679e0",
+        "10-home-created.png": "ab1ffbd503c7638e2e3d384d327aaa4aa15a03de012d3b6ab4b2c4037ab5b1e1",
+        "11-games-ranking.png": "8d9da38ee3b4f65f277de5f37154c06176ae714342982517c1d78f22aae7d0ea",
+        "12-seven-game-options.png": "5e785307db88f49916e5b994dbfe3faf9d8d7cd5104c319961824e9121993156",
+        "13-rails-draft.png": "0c0c720ad1fa2c78a07ffcd83e97ed3feb950f2f2f2726419842579bae5aa1ec",
+        "14-room-recording-form.png": "e34e736466fc1d7f2e8537a58f65d2478dcfb280fed8045e9839b5cefad8a00c"
+      }
+    },
+    {
+      "directory": "/Volumes/酷狼/Benchmark/OpenBot/runs/unified-native-source-i3sWXK",
+      "sourceHead": "8b5859d4f1323d8db1cd18e046d75b45cc23c517",
+      "pictures": {
+        "01-recording-owner-selected.png": "069d465e438cec668e7c072205b32f1795d3fced8c4d742e8664d968577ff885",
+        "02-public-spectator-start.png": "9bb672ab7ebe41595fc854c29bd6addaba457f7f4ad26e6877b3a9a6f261afb8",
+        "03-room-recording-start-timeout.png": "93ae509a3aa7da9395556d1c18f782c79f7d618d902b700b24f41c65795325a8",
+        "04-hardware-group.png": "166afca16c35a5adb8f73a231e63448001595e2d76ae25da7e59222df7e96a1c",
+        "05-settings-dark-zh-language-pending.png": "996f80c772dbc38638b42ebd62736945d80665b3b344689decbd5628cae3d29d",
+        "06-office-dark-zh.png": "500cb2ee6a590092da6087ee91ecdf4a8c24f16fcab0632a973c118b35cb1011",
+        "07-office-ready.png": "ff54d4fbc8f4209f073d0581b7922ba19134603953b6ba599acc71216b605c72",
+        "08-office-model-plaza.png": "8c66cb6e56654af54c96729750bddcbb21ad43003f0a065e064240d773dd3b4f",
+        "09-browser-recording-menu.png": "33b7fc394af869599fce95db9a153b1740a4d43c63b5b6c8742bc72e9ac26f66"
+      }
+    },
+    {
+      "directory": "/Volumes/酷狼/Benchmark/OpenBot/runs/unified-native-source-VsZOxP",
+      "sourceHead": "504fd84231c2051ebc38fd99f13cbd60ec27222b",
+      "pictures": {
+        "01-preview-overlay-fixed.png": "0a3e74d157b1952058ccdc3b0e367cec81c855e5282109da46c6582538455b6b",
+        "03-toolbar-recording.png": "3cec3fb29dd1ff6b10acfcea0a5c588b76513c6179ad8599ce41a4993a8ae77b",
+        "05-new-preview-playing.png": "2a14c06c318772316c72167871fb7d3d0a8979e48c310e44fc955da7a20464b6",
+        "06-preview-closed-browser-visible.png": "9faed8cdd40ad4d58e1936fcc4f32fd9113b095bcfad79b88523e51416ba8b54",
+        "07-companion-floating.png": "1219eda2d452e28756a406db7d72e6597b8d68dbf774c7f07e8ef85e2ac6f753",
+        "08-companion-right-expanded.png": "ac58c68119378c76e2f8e1ba0679d44abfed8bb1adad10dc3f4e5ae18af338e4",
+        "09-companion-right-compact.png": "bb56d3e60979cea5309423d42fd8230a1cd69f5927e99d15e0466ad0dc1cc92d",
+        "10-game-hall-from-browser.png": "263165bc68c01bb49162977afd1523c548bccc0bd84dfbd1be098ec369abbe5c",
+        "11-room-public-recording.png": "83ba77fdd9e760ba060e8234892183be1b196c7626da89b4b85083beecf74bdf",
+        "13-room-video-preview.png": "e95c839d95932c6ea191c3a9d0fa41ce3882800ee5d3ed31a8020f00bc386d3a"
+      }
+    },
+    {
+      "directory": "/Volumes/酷狼/Benchmark/OpenBot/runs/unified-native-source-B99wBS",
+      "sourceHead": "2d2b7423649be4d2ee69f47f1b6fa36bf50e5303",
+      "pictures": {
+        "01-first-game-open.png": "b177d4f411ca9dfa38c2e86f0ec99253ab40413ef914ac260de38766d89f2214",
+        "02-room-video-playing.png": "64529b58d396eb030d6223164ac5d8688372aab8918d9fc6249ec872ecf90e00",
+        "03-room-video-later.png": "2712aaa1dac491cdd41b7f99a93abcc233a555842cbfb16fa1f924116c826999",
+        "04-game-closed-browser-restored.png": "1aeb6d30fa9af7c45d3eaec3c487069ddfcea85332a0c9adc3b1433d2e471dd4"
+      }
+    }
+  ],
+  "finalActualModalAcceptance": "/Volumes/酷狼/Benchmark/OpenBot/runs/unified-native-source-B99wBS/game-dialog-acceptance.json",
+  "guardSemanticsUnchanged": true,
+  "testFixtureRoot": "single invocation TMPDIR; no global environment change",
+  "descriptorBytes": 44943
+}
