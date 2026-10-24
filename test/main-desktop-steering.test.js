@@ -163,6 +163,7 @@ async function fixture(t, options = {}) {
   vm.runInContext(slice('function finishCompanionRun(', '\nfunction openCompanionBot('), sandbox);
   vm.runInContext(slice('function browserToolOptions(', '\nfunction runApiQueuedTask(') + '\nthis.executionSet = executions;', sandbox);
   vm.runInContext(slice('  const handle = (channel, handler)', "  handle('app:info'," ) + '\nthis.secureHandle = handle;', sandbox);
+  vm.runInContext(slice('async function stopDesktopChat(', '\nfunction registerIpc('), sandbox);
   vm.runInContext(slice("  handle('llm:chat',", "\n  handle('llm:summarize',"), sandbox);
   const event = { sender, senderFrame: sender.mainFrame };
   t.after(async () => { await service.close().catch(() => {}); fs.rmSync(dir, { recursive: true, force: true }); });
@@ -225,7 +226,7 @@ test('actual API correction requires explicit stop and review, preserves input, 
   assert.equal(f.modelCalls[0].onDelta, undefined, 'chatOnce never installs an unguarded streaming delta callback');
   assert.equal(f.sandbox.desktopTurnCanPublish(oldController), true, 'refusal leaves the active task current');
   assert.equal(f.agentCalls[0].maxSteps, 8);
-  assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, 'app_observe', 'terminal_manage', 'phone_observe', 'phone_act', 'feishu_phone_targets', 'feishu_phone_notify']);
+  assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'phone_observe', 'phone_act', 'feishu_phone_targets', 'feishu_phone_notify']);
   assert.equal(typeof f.agentCalls[0].deps.settingsDescribe, 'function');
   assert.equal(f.agentCalls[0].deps.appObserve, undefined, 'capture adapter remains disabled in routing fixture');
   const disk = JSON.parse(fs.readFileSync(path.join(f.dir, 'coord', 'desktop-steering.json')));

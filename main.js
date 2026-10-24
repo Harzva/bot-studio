@@ -294,6 +294,7 @@ let actionLedger = null;
 let runtimeHealth = null;
 let desktopCompanion = null;
 let hardwareManager = null;
+let mobileWebManager = null;
 const companionOutcomes = new Map();
 const healthChecks = new Map();
 // Once exit starts, cleanup may be retried but new work requires a restart.
@@ -2602,7 +2603,7 @@ function launchDesktopChat(event, r, bot, turn) {
     return { ok: true, streamId };
 }
 
-async function acceptDesktopChat(event, request, steering = false) {
+async function acceptDesktopChat(event, request, steering = false, authorize = () => {}) {
   const r = { ...(request || {}) };
   const streamId = String(r.streamId || '');
   r.streamId = streamId;
@@ -2613,6 +2614,7 @@ async function acceptDesktopChat(event, request, steering = false) {
   if (!bot || !validBotId(r.botId)) throw new Error('找不到这个机器人');
   assertWorkspaceDispatch(bot);
   if (steering && isNodeBot(bot.id)) return { ok: false, code: 'STEERING_LOCAL_ONLY', message: '中途更正当前只适用于本机桌面对话，请先停止节点任务并核查结果。' };
+  authorize();
   const source = desktopChatSource(bot, r);
   // Only the saved user message may attach a host-owned capture. Never accept a
   // renderer-supplied path, data URL or another Bot's capture reference.
@@ -2636,9 +2638,11 @@ async function acceptDesktopChat(event, request, steering = false) {
   r.messages = botDirectoryContext.prepend(r.messages, bot, desktopContextOptions(bot));
   r.appObservationHistory = appObservationHistory(bot, r.messages);
   r.appRecordingHistory = appRecordingHistory(bot, r.messages);
+  authorize();
   if (isNodeBot(bot.id)) return launchDesktopChat(event, r, bot, null);
   if (!desktopSteering) throw Object.assign(new Error('桌面对话协调器尚未就绪'), { code: 'DESKTOP_UNAVAILABLE' });
   await desktopSteering.ready();
+  authorize();
   const priorIds = new Set([...streams.entries()].filter(([, controller]) => controller.botId === bot.id).map(([id]) => id));
   for (const record of desktopSteering.snapshot().records) {
     if (record.botId === bot.id && ['queued', 'running', 'superseding', 'canceling'].includes(record.status)) priorIds.add(record.streamId);
@@ -2671,6 +2675,7 @@ async function acceptDesktopChat(event, request, steering = false) {
     controller.botId = bot.id; controller.isCurrent = turn.isCurrent;
     try {
       assertDesktopTurn(controller);
+      authorize();
       if (steering && desktopChildDrainRequired(priorIds)) {
         controller.cleanupError = Object.assign(new Error('子任务退出仍未确认，未启动替代轮'), { code: 'AGENT_CLEANUP_FAILED' });
         throw Object.assign(new Error('子任务退出仍未确认，请先停止并核查子任务'), { code: 'STEERING_CHILD_DRAIN_REQUIRED' });
@@ -2683,6 +2688,7 @@ async function acceptDesktopChat(event, request, steering = false) {
       recordBotCall(bot.id, 'chat');
       await executorService.run({ botId: bot.id, runId: streamId, signal: controller.signal }, lease =>
         executorDispatch.withLease(lease, async () => {
+          authorize();
           await launchDesktopChat(event, r, botById(bot.id), turn);
           if (!controller.execution) throw Object.assign(new Error('未取得执行器真实完成状态'), { code: 'AGENT_CLEANUP_FAILED' });
           try { await controller.execution; }
@@ -3288,14 +3294,97 @@ async function importMetaProfile(req) {
   return { ok: true, state: currentState, report: planned.report, metaProfile: true };
 }
 
+function getMobileWebManager() {
+  if (!mobileWebManager) {
+    let publishedState = currentState;
+    mobileWebManager = require('./src/mobile-web-manager').createMobileWebManager({
+      home: app.getPath('userData'), webRoot: path.join(__dirname, 'mobile-web'),
+      getState: () => currentState,
+      changed: status => sendWorkbench('mobile-web:changed', status),
+      hostOptions: {
+        assertOpen: assertExecutionOpen,
+        saveState: next => {
+          assertExecutionOpen();
+          const saved = store.save(next);
+          if (saved.ok) replaceCurrentState(next);
+          return saved;
+        },
+        prepareMessages: bot => require('./src/context').assemble(bot, desktopContextOptions(bot)),
+        acceptChat: (event, req, authorize) => acceptDesktopChat(event, req, false, authorize),
+        stopChat: streamId => stopDesktopChat(streamId),
+        snapshot: () => desktopSteering.snapshot(),
+        onChange: () => {
+          if (publishedState !== currentState) {
+            publishedState = currentState;
+            sendWorkbench('state:changed', currentState);
+          }
+        }
+      }
+    });
+  }
+  return mobileWebManager;
+}
+
+async function handleMobileWebAction(request) {
+  const invalid = () => { throw Object.assign(new Error('手机连接参数无效。'), { code: 'MOBILE_INVALID' }); };
+  if (!request || typeof request !== 'object' || Array.isArray(request) ||
+      Object.keys(request).some(key => !['action', 'input'].includes(key))) invalid();
+  const fields = { start: ['address'], stop: [], pair: ['botIds'], revoke: ['deviceId'], 'clear-pairing': [], 'export-certificate': [] };
+  if (!Object.hasOwn(fields, request.action)) invalid();
+  const input = request.input === undefined ? {} : request.input;
+  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !fields[request.action].includes(key))) invalid();
+  if (request.action === 'start' && (typeof input.address !== 'string' || !require('node:net').isIPv4(input.address))) invalid();
+  if (request.action === 'pair' && (!Array.isArray(input.botIds) || !input.botIds.length || input.botIds.length > 100 || input.botIds.some(id => !validBotId(id)))) invalid();
+  if (request.action === 'revoke' && (typeof input.deviceId !== 'string' || input.deviceId.length > 160 || !/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(input.deviceId))) invalid();
+  if (!['stop', 'clear-pairing'].includes(request.action)) assertExecutionOpen();
+  const manager = getMobileWebManager();
+  switch (request.action) {
+    case 'start': return manager.start(input.address);
+    case 'stop': return manager.stop();
+    case 'pair': return manager.pair(input.botIds);
+    case 'revoke': return manager.revoke(input.deviceId);
+    case 'clear-pairing': return manager.clearPairing();
+    case 'export-certificate': {
+      const certificate = manager.publicCertificate();
+      const picked = await dialog.showSaveDialog(win, { title: '导出手机连接公开证书', defaultPath: 'OpenBot-Mobile-CA.cer',
+        filters: [{ name: '公开 CA 证书', extensions: ['cer'] }] });
+      if (picked.canceled || !picked.filePath) return { ok: true, canceled: true };
+      assertExecutionOpen();
+      fs.writeFileSync(picked.filePath, certificate, { mode: 0o600 });
+      return { ok: true };
+    }
+  }
+}
+
+async function stopDesktopChat(streamId) {
+  const id = String(streamId || '');
+  supervisor?.stopRun(id);
+  if (desktopSteering && desktopSteering.snapshot().records.some(record => record.streamId === id)) {
+    try {
+      const results = await desktopSteering.stop(id);
+      const blocked = results.find(result => result.status === 'blocked');
+      return blocked ? { ok: false, code: blocked.error?.code || 'AGENT_CLEANUP_FAILED', message: '执行器退出尚未确认，请核查后重启。' } : { ok: true };
+    } catch (error) {
+      return { ok: false, code: error.code || 'DESKTOP_STOP_FAILED', message: '停止记录无法安全保存，执行器退出尚未确认；请核查本机存储。' };
+    }
+  }
+  const controller = streams.get(id);
+  if (!controller) return { ok: false, code: 'STREAM_NOT_FOUND', message: '没有这个流' };
+  controller.abort();
+  if (controller.execution) await controller.execution.catch(error => {
+    if (error.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = error;
+  });
+  return controller.cleanupError ? { ok: false, code: 'AGENT_CLEANUP_FAILED', message: '执行器退出尚未确认，请核查后重启。' } : { ok: true };
+}
+
 function registerIpc() {
   const handle = (channel, handler) => {
     if (OWNER_SETTING_CHANNELS.has(channel)) ownerSettingHandlers.set(channel, handler);
     return ipcMain.handle(channel, (event, ...args) => {
     if (!win || win.isDestroyed() || event.sender !== win.webContents ||
         (event.senderFrame && event.senderFrame !== win.webContents.mainFrame)) throw new Error('拒绝非工作台窗口的请求');
-    if (unifiedProfileShutdownFence || (executionClosing && !['android-phone:stop','llm:abort','task:cancel','screen:close','org-workspaces:stop','team-mode:task-stop','unified-workspace:stop','unified-workspace:cancel-search'].includes(channel))) assertExecutionOpen();
-    if (profileWriteBlocked && !['android-phone:stop', 'app:info', 'appearance:get', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop', 'team-mode:task-stop', 'unified-workspace:cancel-search', 'unified-workspace:stop'].includes(channel)) assertExecutionOpen();
+    if (unifiedProfileShutdownFence || (executionClosing && !['mobile-web:action','android-phone:stop','llm:abort','task:cancel','screen:close','org-workspaces:stop','team-mode:task-stop','unified-workspace:stop','unified-workspace:cancel-search'].includes(channel))) assertExecutionOpen();
+    if (profileWriteBlocked && !['mobile-web:action', 'android-phone:stop', 'app:info', 'appearance:get', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop', 'team-mode:task-stop', 'unified-workspace:cancel-search', 'unified-workspace:stop'].includes(channel)) assertExecutionOpen();
     if (['llm:chat', 'llm:steer', 'llm:test', 'llm:summarize', 'agents:health-check', 'task:dispatch',
       'screen:open', 'screen:act', 'screen:describe', 'channel:bind', 'channel:probe'].includes(channel)) assertExecutionOpen();
     const result = handler(event, ...args);
@@ -3304,6 +3393,12 @@ function registerIpc() {
     return pending.finally(() => inFlightWorkbenchIpc.delete(pending));
     });
   };
+  handle('mobile-web:status', () => getMobileWebManager().status());
+  handle('mobile-web:action', async (_event, request) => {
+    try { return await handleMobileWebAction(request); }
+    catch (error) { return { ok: false, code: /^(?:MOBILE|APP|META_PROFILE)_[A-Z_]+$/.test(error.code || '') ? error.code : 'MOBILE_ACTION_FAILED',
+      message: '手机连接操作未完成，请检查连接状态后重试。' }; }
+  });
   for (const operation of ['status', 'save', 'probe', 'advise', 'clear', 'classifierSave', 'classifierRemove']) {
     handle('jev:' + operation, async (_event, input) => {
       try { assertExecutionOpen(); return await jevAdvice()[operation](input); }
@@ -4081,26 +4176,7 @@ function registerIpc() {
   handle('llm:chat', (event, req) => acceptDesktopChat(event, req));
   handle('llm:steer', (event, req) => acceptDesktopChat(event, req, true));
 
-  handle('llm:abort', async (_e, streamId) => {
-    const id = String(streamId || '');
-    supervisor?.stopRun(id);
-    if (desktopSteering && desktopSteering.snapshot().records.some(record => record.streamId === id)) {
-      try {
-        const results = await desktopSteering.stop(id);
-        const blocked = results.find(result => result.status === 'blocked');
-        return blocked ? { ok: false, code: blocked.error?.code || 'AGENT_CLEANUP_FAILED', message: '执行器退出尚未确认，请核查后重启。' } : { ok: true };
-      } catch (error) {
-        return { ok: false, code: error.code || 'DESKTOP_STOP_FAILED', message: '停止记录无法安全保存，执行器退出尚未确认；请核查本机存储。' };
-      }
-    }
-    const controller = streams.get(id);
-    if (!controller) return { ok: false, code: 'STREAM_NOT_FOUND', message: '没有这个流' };
-    controller.abort();
-    if (controller.execution) await controller.execution.catch(error => {
-      if (error.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = error;
-    });
-    return controller.cleanupError ? { ok: false, code: 'AGENT_CLEANUP_FAILED', message: '执行器退出尚未确认，请核查后重启。' } : { ok: true };
-  });
+  handle('llm:abort', (_e, streamId) => stopDesktopChat(streamId));
 
   handle('llm:summarize', async (_e, req) => {
     const r = req || {};
@@ -5671,6 +5747,7 @@ app.whenReady().then(async () => {
   buildMenu();
   createWindow();
   desktopCompanion.restore();
+  await getMobileWebManager().restore();
 
   // 上次绑定过的渠道：启动即恢复轮询（Token 在 secrets.json）
   if (prev && Array.isArray(prev.bots)) {
@@ -5690,6 +5767,8 @@ app.on('before-quit', (event) => {
   if (shutdownStarted) return;
   shutdownStarted = true;
   executionClosing = true;
+  const mobileWebCleanup = mobileWebManager?.close();
+  mobileWebCleanup?.catch(() => {});
   stopMeetingScheduleTimer();
   projectWatchDesktop?.close();
   if (desktopCompanion) desktopCompanion.dispose();
@@ -5714,6 +5793,7 @@ app.on('before-quit', (event) => {
     // aggregate without allowing an early rejection to become unhandled.
     steeringCleanup?.catch(() => {});
     try {
+      await mobileWebCleanup;
       await appDemoHost?.close();
       await browserRecordingHost?.close();
       if (gameRoomRecordingHostPromise) await gameRoomRecordingHostPromise.then(host => host.close(), () => undefined);

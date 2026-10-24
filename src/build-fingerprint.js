@@ -17,6 +17,13 @@ function fingerprint(base = root, kind = 'desktop', { rejectSymlinks = false } =
   // Legacy source fixtures have no bundled package. New distributions must hash
   // the portable archive as an input and must not silently omit a missing one.
   const pkg = JSON.parse(fs.readFileSync(path.join(base, 'package.json'), 'utf8'));
+  if (kind === 'desktop' && pkg.openbotMobileWeb === 1) {
+    for (const name of ['index.html', 'app.js', 'styles.css']) {
+      const file = path.join(base, 'mobile-web', name);
+      if (!fs.lstatSync(file).isFile()) throw new Error('Mobile web requires a regular asset: ' + name);
+    }
+    paths = [...paths, 'mobile-web'];
+  }
   if (fs.existsSync(path.join(base, 'vendor')) || /^file:vendor\//.test(pkg.dependencies?.['@openbot/bot-agent-runtime'] || '')) paths = [...paths, 'vendor'];
   // The desktop Feishu feature ships this exact existing transport closure.
   // Older fixture/distribution schemas without the dependency retain their digest.

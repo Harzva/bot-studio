@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "openbot-native-ui-20261024-stable-plugins-reviewed",
-  "uiSourceCommit": "fde4236832dda3ec046b7ce91aa55c44889ac0f1",
-  "kernelSourceCommit": "325561a86a08008b2f88194aa139ca3106e6f62f",
-  "installedSourceSha256": "21303d440becd2227851403be5da124d021b3f65e36f60e6f06af85a8a4c4f7a",
+  "id": "openbot-native-ui-20261025-mobile-web-reviewed",
+  "uiSourceCommit": "39ac7c57a578937586fe5f751a9d1c031569e5ef",
+  "kernelSourceCommit": "7b1c69d9e71e323afca66e5c63248e8dd0c743fe",
+  "installedSourceSha256": "59c5c9ccecf438682aa275f01c150bf02b079139cec4139dabdafc49a4041361",
   "files": {
     "renderer/openbot-local-discovery.js": "dce89f01b42f26e16ddc2108359193efbd60493269d2cea2d57c3afdad11ce9c",
     "renderer/openbot-local-discovery.css": "47ce14d4ab61922bc2f820627b972637a5bca80248e84f8d0fb4cb237b9223a6",
@@ -445,7 +445,12 @@
     "renderer/assets/agent-hud/zcode-light.png": "c09d532f1fb08120c6adcef9417e64f3e6db8b2e4a0874ba820086a2570b94bf",
     "renderer/openbot-agent-avatars.js": "acbd621017cdd8bac95801a6b841b450c5a8a3767375ec67879a5189dc7893bf",
     "renderer/openbot-desktop-plugins.css": "0078927994c8ecec1a565c8ff37a4794b1ce2155f8ccbe40995f39b741d63f17",
-    "renderer/openbot-desktop-plugins.js": "b1a7658a42701a7e7c6b9da41a68d61469afeec004efd74fac4592d9c5762836"
+    "renderer/openbot-desktop-plugins.js": "b1a7658a42701a7e7c6b9da41a68d61469afeec004efd74fac4592d9c5762836",
+    "renderer/openbot-mobile-web.js": "799274038cd08fc82f73d47bf88092d854ef0704aa7c2da3063c7fc44343e03b",
+    "renderer/openbot-mobile-web.css": "5dacd2041067ad4dfb54c00870e63a965a55104f08ab7a755016255f9cfc5d45",
+    "mobile-web/index.html": "a2ab8e7e9f091cac0a647bb8aa901747d257081b23db80f9c087a4eaa885971e",
+    "mobile-web/styles.css": "228b6604924102d0d8bec7934d57afc107e8c1abd900a033e2491ba133209b42",
+    "mobile-web/app.js": "40f8546c294abd2870ccd60d6e0f6bb0127b9e53a296b6be22c9cbfbddced5d1"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
@@ -454,7 +459,7 @@
   },
   "externalResources": {
     "file": "renderer/index.html",
-    "tags": 134,
-    "sha256": "17039326a222f40a9b8ab66e79aacbe1693dd5f172f06aa6da6792c92ef71200"
+    "tags": 136,
+    "sha256": "09904168e79d636df026c1d77711f490525f6f5e9d1433a9fc0ea14aa27aa147"
   }
 }
