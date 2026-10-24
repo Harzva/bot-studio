@@ -1,0 +1,57 @@
+{
+  "at": "2026-10-24T16:03:51.809828+00:00",
+  "sourceCommit": "39ac7c57a578937586fe5f751a9d1c031569e5ef",
+  "scope": "Actual source Electron settings and mobile browser target pages; not all-App or physical-phone acceptance",
+  "priorProtectedFilesRetainedByteIdentical": 441,
+  "addedProtectedFiles": [
+    "renderer/openbot-mobile-web.js",
+    "renderer/openbot-mobile-web.css",
+    "mobile-web/index.html",
+    "mobile-web/styles.css",
+    "mobile-web/app.js"
+  ],
+  "interactionEvidence": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/mobile-web-20261024/native-source-06/result.json",
+  "interactionChecks": 8,
+  "model": "Owned loopback buffered endpoint; no paid API",
+  "normalExitAndCompleteArchives": 2,
+  "visualReviewer": "Native cxluna role, gpt-6-luna/max; viewed supplied independent functionality captures",
+  "review": "Light Chinese1440, dark Chinese1440, dark English980 and mobile390. Target connection fields, scoped Bots, stop and revoke visible; no horizontal overflow. Unknown-message review action clear after 44px link-row fix.",
+  "limits": [
+    "Vertical scroll position, not entire settings page simultaneously visible",
+    "Existing adjacent hardware/software labels retain Chinese in English mode",
+    "Stop/revoke appear less prominent than primary QR button but remain discernible",
+    "No physical phone, keyboard-focus image, or whole-App reacceptance",
+    "Earlier dark-named04/05 captures were light from test media override; superseded by06",
+    "Earlier UI observer loop failure preserved; fixed with negative-control regression. Failed02/03 fixtures required force cleanup and are not counted as normal exits."
+  ],
+  "evidence": [
+    {
+      "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/mobile-web-20261024/native-source-06/desktop-off-light-zh-1440.png",
+      "sha256": "325484f5847602391f4893551a707707ec9a38b874c16ba6f98f8a3f2a11662c"
+    },
+    {
+      "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/mobile-web-20261024/native-source-06/desktop-certificate-light-zh-1440.png",
+      "sha256": "ad446d899d79239953f19a4395769ae0f64718da5c012fba1d492a9a53b66a4c"
+    },
+    {
+      "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/mobile-web-20261024/native-source-06/desktop-connected-dark-zh-1440.png",
+      "sha256": "cfd1166e217c6a28535e0ebbbda47c67094e77bfec02dc69449c3da234ce41eb"
+    },
+    {
+      "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/mobile-web-20261024/native-source-06/desktop-connected-dark-en-980.png",
+      "sha256": "108b6c07a1de7f9a8e6859de17f3e83ec91486b149a31456dea989fc8a39ef98"
+    },
+    {
+      "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/mobile-web-20261024/native-source-06/mobile-shared-history.png",
+      "sha256": "130c7d22c83e5ae8bda7ec46b059d4ccc4c63387e63df178fd1a063391bfba4f"
+    },
+    {
+      "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/mobile-web-20261024/browser-ui-final/03-unknown-not-delivered.png",
+      "sha256": "479a2a8061791e232fcfcb917bcd605165e0e8a5d49561bf858f242d17b52c49"
+    },
+    {
+      "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/mobile-web-20261024/browser-ui-final/04-dark-en-unknown.png",
+      "sha256": "65b5e5dc75ef8d43a46fe4ebf2694e882c5dfc65173671948ac0f64d81170b5c"
+    }
+  ]
+}

@@ -10,13 +10,13 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 // Registered after actual source Electron interactions and native CXLuna review.
-// Evidence: docs/stable-kernel-ui-review.json and actual source-window captures on the internal SSD.
+// Evidence: docs/mobile-web-ui-review.json and actual source-window captures on the internal SSD.
 // Captured viewport and selector-label limits are recorded; packaged acceptance remains a separate gate.
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261024-stable-plugins-reviewed",
-  "uiSourceCommit": "fde4236832dda3ec046b7ce91aa55c44889ac0f1",
-  "kernelSourceCommit": "325561a86a08008b2f88194aa139ca3106e6f62f",
-  "installedSourceSha256": "21303d440becd2227851403be5da124d021b3f65e36f60e6f06af85a8a4c4f7a"
+  "id": "openbot-native-ui-20261025-mobile-web-reviewed",
+  "uiSourceCommit": "39ac7c57a578937586fe5f751a9d1c031569e5ef",
+  "kernelSourceCommit": "7b1c69d9e71e323afca66e5c63248e8dd0c743fe",
+  "installedSourceSha256": "59c5c9ccecf438682aa275f01c150bf02b079139cec4139dabdafc49a4041361"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -461,7 +461,12 @@ const FILES = Object.freeze([
   "renderer/assets/agent-hud/zcode-light.png",
   "renderer/openbot-agent-avatars.js",
   "renderer/openbot-desktop-plugins.css",
-  "renderer/openbot-desktop-plugins.js"
+  "renderer/openbot-desktop-plugins.js",
+  "renderer/openbot-mobile-web.js",
+  "renderer/openbot-mobile-web.css",
+  "mobile-web/index.html",
+  "mobile-web/styles.css",
+  "mobile-web/app.js"
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
