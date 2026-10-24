@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "date": "2026-10-25",
-  "status": "candidate-verification-in-progress",
+  "status": "candidate-built-and-static-release-verified-with-known-limitations",
   "scope": "Shared native Linux hosts; per-Bot virtual desktops and browser profiles; default cloud host with per-Bot overrides; no per-Bot VM/container.",
   "sourceTree": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-cloud-shared-desktops-20261025",
-  "sourceCommit": "5db5e9d21e77967cef4955aaa311f7de16992da4",
+  "sourceCommit": "a7b10dac77c521a7bc281363cf78df9b54ce64f9",
   "architecture": {
     "desktop": "Xvfb auto display + private Xauthority/DBus + xfwm4 without compositor",
     "host": "One shared desktop manager with per-Bot sockets; shared CPU/RAM/software/workspace",
@@ -76,6 +76,26 @@
       "pass": 10,
       "fail": 0,
       "evidence": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/cloud-shared-desktops-20261025/host-binding-fence-final.log"
+    },
+    {
+      "name": "final per-host renderer ordering, screen state and i18n",
+      "pass": 51,
+      "fail": 0,
+      "evidence": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/cloud-shared-desktops-20261025/final-renderer-ordering-recheck.log",
+      "note": "Prior run failed an outdated disconnected-host copy expectation; earlier run also exposed the missing per-host status ordering guard. Both repaired before this run."
+    },
+    {
+      "name": "final pool snapshot ordering and multi-host integration",
+      "pass": 43,
+      "fail": 0,
+      "evidence": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/cloud-shared-desktops-20261025/final-pool-ordering-recheck.log"
+    },
+    {
+      "name": "final UI baseline mechanism",
+      "pass": 2,
+      "fail": 0,
+      "evidence": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/cloud-shared-desktops-20261025/final-baseline-mechanism.log",
+      "note": "Source metadata and independent resource guard; not packaged UI interaction acceptance."
     }
   ],
   "realLinux": {
@@ -107,7 +127,9 @@
       "unchangedExistingWaveContainers": 13
     },
     "loadLimit": "One active Chrome tested on ~1.7 GiB personal host; no concurrent multi-browser capacity promise",
-    "sourceProvenanceNote": "349/353 copied server files still match final source; four changed entries are desktop-side connection/binding code and package scripts. The actual Node and LinuxDesktop code hashes match. The locally loaded pool was hashed after execution; its observed mtime predates the run, but no require-time hash was captured."
+    "sourceProvenanceNote": "349/353 copied server files match final source; four changed entries are desktop-side connection/binding code and package scripts. The actual Node and LinuxDesktop code hashes match. The locally loaded pool was hashed after execution; its observed mtime predates the run, but no require-time hash was captured. A later local-only change added monotonic statusRevision snapshots; targeted routing and renderer regressions passed, and no second real-host run was performed for that metadata-only addition.",
+    "localPoolAtRunSha256": "d85577fc3181d31f13d60a0f46ce27c6fbac309058bde70fd250bdf7d32f6f52",
+    "finalLocalPoolSha256": "e08f9d2c69092a447fd66ed9a9b8bf5825488ac18c0041282ecb2d0a7a3ba4c5"
   },
   "limitations": [
     "Chromium main process closed with exit0 and synthetic Cookie persistence passed, but one disk profile.exit_type remained Crashed; normal profile-exit assertion is unresolved.",
@@ -116,7 +138,8 @@
     "Personal aliyun-ts SSH uses a separate network namespace; the ordinary native installer correctly refuses it. Acceptance used owned transient native units with the existing namespace. No production Node/model credentials were installed.",
     "Desktop isolation is screen/session isolation among trusted Bots sharing a Unix user, not kernel/container isolation.",
     "Two-host screenshots are identical empty desktop backgrounds; host distinction is established by protocol identities and independent file contents, not by image appearance.",
-    "Chinese Bot-setting screenshot partly clips the selector at the scrollable panel edge; English980px capture shows it within the panel. Hidden renderer fixtures do not establish packaged App or real-user interaction acceptance."
+    "Chinese Bot-setting screenshot partly clips the selector at the scrollable panel edge; English980px capture shows it within the panel. Hidden renderer fixtures do not establish packaged App or real-user interaction acceptance.",
+    "Final App is ad-hoc signed, not notarized and not installed; packaged GUI acceptance and production cloud deployment remain outside this candidate verification."
   ],
   "exception": {
     "kind": "User native-only requirement violated by one disposable dependency probe before correction",
@@ -135,10 +158,72 @@
       "role": "cxluna",
       "model": "gpt-6-luna",
       "reasoning": "max"
-    }
+    },
+    "reviewedRendererCommit": "a529970c3c67207e904f7895b019634bd6a64c99"
   },
-  "artifact": null,
+  "artifact": {
+    "ok": true,
+    "artifact": "signed-app-candidate",
+    "version": "1.0.1",
+    "app": "/Users/mac/Library/Caches/OpenBot/build-runs/cloud-shared-ordered-j7Nbet3t/openbot-build.eKj4pW/output/OpenBot-darwin-arm64/OpenBot.app",
+    "dmg": null,
+    "sourceSha256": "7667502981d29fa1a18e52e0ee872c2847c77b9455846b4b0caaadd644623b35",
+    "capturePlugin": {
+      "bundled": false,
+      "version": "0.2.2",
+      "downloadAvailable": true,
+      "assetSha256": "2220c2d8b1b2d13d001ae438f42cb3ff340442c6590d13c0452da312685c50b2"
+    },
+    "uiBaseline": {
+      "ok": true,
+      "schema": 2,
+      "id": "openbot-native-ui-20261025-shared-cloud-multihost-reviewed",
+      "uiSourceCommit": "a529970c3c67207e904f7895b019634bd6a64c99",
+      "kernelSourceCommit": "cc94e5c707e6d3b4c611b7c1b0f38521f01666f2",
+      "installedSourceSha256": "59c5c9ccecf438682aa275f01c150bf02b079139cec4139dabdafc49a4041361",
+      "protectedFiles": 446,
+      "inlineStyleBlocks": 1,
+      "externalResourceTags": 136,
+      "protectedSha256": "db4d9410821a775c80a9f6399ceeef86045c70693958c81b9a8713e5c41f0cfb"
+    },
+    "dependencyCount": 699,
+    "productionSha256": "162af4f0d449ab7c0dc30896d186c07aba14585b2cf011d34e478ab729b45b69",
+    "dshRuntime": {
+      "version": "0.6.0",
+      "unpacked": true,
+      "nodeVersion": "22.23.3"
+    },
+    "codexHome": {
+      "version": "codexhome 0.3.0-alpha.1",
+      "sha256": "86b509e6e441fc81ba39fb206a10492fe2a19e4422e922fb13b9e54f65e19b79",
+      "unpacked": true
+    },
+    "dmgSha256": null,
+    "signature": "ad-hoc; not notarized",
+    "asarSha256": "edc1dc89ff8ba28a5336a2b16395d77cefe957e1e173433bca5a526f60765d6a",
+    "sourceFileCount": 1358,
+    "releaseCheck": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/cloud-shared-desktops-20261025/release-check-final.json",
+    "buildLog": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/cloud-shared-desktops-20261025/build-final-ordered-app.log",
+    "packagedGUIAccepted": false,
+    "installed": false
+  },
   "canonicalAppReplaced": false,
   "canonicalUserProfileReplaced": false,
-  "notes": "Checks overlap and are separate runs; do not add counts into a single all-green suite. Failed attempts are retained in the evidence directory."
+  "notes": "Checks overlap and are separate runs; do not add counts into a single all-green suite. Failed attempts are retained in the evidence directory.",
+  "completedAt": "2026-10-24T23:59:23.009089+00:00",
+  "buildAttempts": [
+    {
+      "log": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/cloud-shared-desktops-20261025/build-final-app-attempt1.log",
+      "result": "Icon renderer exit timed out; no candidate produced."
+    },
+    {
+      "log": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/cloud-shared-desktops-20261025/build-final-app.log",
+      "result": "Intermediate signed App built; superseded by final pool/renderer status ordering correction."
+    },
+    {
+      "log": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/cloud-shared-desktops-20261025/build-final-ordered-app.log",
+      "result": "Final signed candidate built and static release check passed."
+    }
+  ],
+  "productionDeployment": false
 }

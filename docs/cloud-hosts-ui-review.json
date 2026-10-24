@@ -1,9 +1,13 @@
 {
   "ok": true,
-  "subject": "Saved cloud hosts and per-Bot execution location UI",
+  "subject": "Final saved cloud-host and per-Bot execution-location renderer review",
+  "sourceFiles": {
+    "renderer/index.html": "eeadf2829c4ade0ba3fbdb4161d42ae1de358ad0f73e9b79d374a3a855689503",
+    "test/cloud-hosts-ui.e2e.js": "9f12135afb399962d380701fb6c6049933f76a8dc9927f95289c87ec4bfe552d"
+  },
   "fixture": {
     "command": "node test/cloud-hosts-ui.e2e.js",
-    "kind": "Hidden Electron BrowserWindow over production renderer/index.html with controlled in-memory bridge and two synthetic hosts/Bots.",
+    "status": "passed",
     "passedChecks": 12,
     "checks": [
       "Bot setting offers local, default and each saved host",
@@ -19,32 +23,30 @@
       "switching to local persists through saveState and keeps the prior host pin",
       "hidden fixture makes no network requests or renderer exceptions"
     ],
-    "limits": "The bridge responses are fixtures. This verifies renderer interactions and IPC-shaped bridge arguments/error states; it does not verify main-process IPC authorization, backend persistence, or live host availability. No external network, SSH, real profile, or visible application window was used."
-  },
-  "sourceFiles": {
-    "renderer/index.html": "0b16cb1e05bdbe391c105315b4ffb53e56f0c743fb25a80d2975c19c77502da9",
-    "test/cloud-hosts-ui.e2e.js": "9f12135afb399962d380701fb6c6049933f76a8dc9927f95289c87ec4bfe552d"
+    "fixture": "Hidden Electron BrowserWindow loading production renderer/index.html with isolated in-memory bridge and two synthetic hosts/Bots.",
+    "scope": "Validates renderer event behavior, nodeId/hostId/settingsRevision bridge arguments, visible API error state, and Bot/default pin UI.",
+    "limits": "Bridge responses are fixtures. This does not verify main-process IPC authorization, backend persistence, or live host availability. No real user profile, external network, SSH, or visible App window was used."
   },
   "evidence": {
     "receipt": "research/cloud-shared-desktops-20261025/ui/cloud-hosts-ui-receipt.json",
     "screenshots": {
       "cloud-hosts-bot-location-dark-zh.png": {
-        "sha256": "166718e0bb69c2c96b363a1a57059967f9431e1ab1e74a7663c2941f7ef7b959",
+        "path": "research/cloud-shared-desktops-20261025/ui/cloud-hosts-bot-location-dark-zh.png",
+        "sha256": "0a8e06c4f2355e84fab7027a423c9e44077ff5c9b7ae1e48c452a53572ea33db",
         "width": 1440,
-        "height": 908,
-        "path": "research/cloud-shared-desktops-20261025/ui/cloud-hosts-bot-location-dark-zh.png"
+        "height": 908
       },
       "cloud-hosts-bot-location-light-en-980.png": {
-        "sha256": "c853957964d1d73076f1c105150ab284ca539243056e8610eff0a7079244faa8",
+        "path": "research/cloud-shared-desktops-20261025/ui/cloud-hosts-bot-location-light-en-980.png",
+        "sha256": "6e4476380371d494f65d3f43cde14b1e8b06112be3001125cadf9f269dc40c8a",
         "width": 980,
-        "height": 788,
-        "path": "research/cloud-shared-desktops-20261025/ui/cloud-hosts-bot-location-light-en-980.png"
+        "height": 788
       },
       "cloud-hosts-node-dialog-dark-zh.png": {
-        "sha256": "bd994641759421fbd9fcac6a1f64151504b642e1345e450a82da928e59204f22",
+        "path": "research/cloud-shared-desktops-20261025/ui/cloud-hosts-node-dialog-dark-zh.png",
+        "sha256": "d6a493b7790d8c31a31245b186e5f7ad4d43f95eb0129287e1c945f9304f8883",
         "width": 1440,
-        "height": 908,
-        "path": "research/cloud-shared-desktops-20261025/ui/cloud-hosts-node-dialog-dark-zh.png"
+        "height": 908
       }
     },
     "linuxFrames": {
@@ -88,7 +90,7 @@
     ],
     "observations": [
       "Dark Chinese Bot settings image shows the execution-location row at the lower edge of the scrollable right panel; the native select is partly below the captured frame.",
-      "Light English 980 px image shows the entire execution-location select and explanatory text inside the right panel. The select value is ellipsized to fit its width; the explanatory text wraps, and the page has no horizontal overflow.",
+      "Light English 980 px image shows the entire execution-location select and explanatory text inside the right panel. The selected value is ellipsized to fit its width; the explanatory text wraps, and the page has no horizontal overflow.",
       "Dark Chinese cloud-host dialog is centered and fits the captured frame. The saved-host selector, Make default and Add host buttons, host URL/token fields, selected-host connection status, and vertical scrolling are visible."
     ],
     "compactControlBounds": {
@@ -101,5 +103,9 @@
     },
     "linuxFrameObservation": "All three supplied 1280×820 Linux frames have identical SHA-256 and are uniform black. They contain no visible taskbar, application, desktop, or Bot content. They do not provide visual evidence of route, host identity, or continued availability."
   },
-  "preservation": "The earlier 36-check cloud wizard fixture and docs/cloud-shared-ui-review.json were left intact. Historical failed UI evidence remains preserved."
+  "preservation": {
+    "previousSuccessfulEvidence": "research/cloud-shared-desktops-20261025/ui/pre-final-refresh/",
+    "historicalFailure": "cloud-hosts-ui-failure.json retained; future failures are written with numeric suffixes.",
+    "existingCloudWizardReview": "docs/cloud-shared-ui-review.json and its 36-check result were left unchanged."
+  }
 }
