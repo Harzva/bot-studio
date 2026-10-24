@@ -93,6 +93,26 @@ test('two hosts connect simultaneously; default Bots share A and an override rou
   assert.throws(() => f.pool.plan('unknown'), error => error.code === 'REMOTE_DISCONNECTED');
 });
 
+test('pool snapshot revisions order default changes and added hosts without changing connection epochs', async t => {
+  const f = fixture(t);
+  const first = f.pool.status(), second = f.pool.status();
+  assert.equal(first.statusRevision, 1); assert.equal(second.statusRevision, 2);
+  const scoped = f.pool.statusForBot('default_one'), absent = f.pool.statusForHost('missing');
+  assert(scoped.statusRevision > second.statusRevision); assert(absent.statusRevision > scoped.statusRevision);
+  const connected = await f.pool.connect('host_a'), before = f.pool.status(), calls = f.calls.length, events = f.statuses.length;
+  assert(connected.statusRevision > absent.statusRevision); assert(before.statusRevision > connected.statusRevision);
+  f.setDefault('host_b');
+  const changed = f.pool.status();
+  assert(changed.statusRevision > before.statusRevision); assert.equal(changed.defaultNodeId, 'host_b');
+  assert.deepEqual(changed.nodes.map(n => n.epoch), before.nodes.map(n => n.epoch));
+  f.nodes.push({ id: 'host_c', hostId: 'host_c', name: 'C', url: 'http://127.0.0.1:4720', token: 'fixture_c' });
+  const added = f.pool.status();
+  assert(added.statusRevision > changed.statusRevision); assert.equal(added.nodes.length, 3);
+  assert.equal(before.nodes.length, 2, 'earlier snapshots retain their original host list');
+  assert.equal(f.calls.length, calls); assert.equal(f.statuses.length, events, 'reading snapshots does not publish connection events');
+  assert.equal(f.pool.statusForHost('host_a').epoch, before.nodes[0].epoch);
+});
+
 test('disconnecting one host leaves the other session, screens, and routing available', async t => {
   const f = fixture(t); await f.pool.connect('host_a'); await f.pool.connect('host_b'); await f.pool.disconnect('host_a');
   assert.equal(f.pool.status().connected, false); assert.equal(f.pool.status().anyConnected, true);

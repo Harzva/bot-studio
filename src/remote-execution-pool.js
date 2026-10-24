@@ -12,6 +12,7 @@ class RemoteExecutionPool {
     this.getNodes = getNodes; this.getDefaultNodeId = getDefaultNodeId; this.getClient = getClient;
     this.getBotHost = getBotHost; this.onEvent = onEvent; this.onStatus = onStatus; this.options = options;
     this.children = new Map(); this.claims = new Map(); this.lastHosts = new Map(); this.connecting = new Set();
+    this.statusRevision = 0;
   }
   _nodes() { return this.getNodes() || []; }
   _node(id) {
@@ -74,11 +75,12 @@ class RemoteExecutionPool {
     const nodes = this._nodes().map(node => this._status(node));
     const defaultNodeId = this.getDefaultNodeId(), selected = nodes.find(node => node.id === defaultNodeId);
     return { ...(selected || { ok: true, connected: false, epoch: 0, host: null, bots: [], screenDrivers: [], message: '尚未配置云端主机' }),
-      defaultNodeId, defaultHostId: selected?.hostId || '', nodes, anyConnected: nodes.some(node => node.connected) };
+      defaultNodeId, defaultHostId: selected?.hostId || '', nodes, anyConnected: nodes.some(node => node.connected),
+      statusRevision: ++this.statusRevision };
   }
   statusForHost(hostId) {
-    try { return this._status(this._nodeForHost(hostId)); }
-    catch (error) { return { ok: false, connected: false, epoch: 0, host: null, hostId: hostId || '', bots: [], screenDrivers: [], code: error.code, message: error.message }; }
+    try { return { ...this._status(this._nodeForHost(hostId)), statusRevision: ++this.statusRevision }; }
+    catch (error) { return { ok: false, connected: false, epoch: 0, host: null, hostId: hostId || '', bots: [], screenDrivers: [], code: error.code, message: error.message, statusRevision: ++this.statusRevision }; }
   }
   statusForBot(botId) { return this.statusForHost(this.resolvedBotHost(botId)); }
   async connect(id) {

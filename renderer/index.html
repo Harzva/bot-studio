@@ -6980,19 +6980,40 @@ function nodeExecutionForBot(bot,result){
   return result;
 }
 
+function newestNodeExecutionStatus(previous,next){
+  if(previous&&next&&Number.isSafeInteger(previous.epoch)&&Number.isSafeInteger(next.epoch)&&
+    (next.epoch<previous.epoch||next.epoch===previous.epoch&&(next.identityRevision||0)<(previous.identityRevision||0)))return previous;
+  return next;
+}
+
+function nodeExecutionWithRows(result,rows){
+  var defaultRow=rows.filter(function(row){return String(row.nodeId||row.id||'')===String(result.defaultNodeId||'');})[0];
+  var merged=Object.assign({},result,defaultRow||{},{nodes:rows,anyConnected:rows.some(function(row){return row.connected===true;})});
+  if(result.selectedNodeId)merged.selectedStatus=rows.filter(function(row){return String(row.nodeId||row.id||'')===String(result.selectedNodeId);})[0];
+  return merged;
+}
+
 function renderNodeExecutionStatus(result){
   var status = $('#node-execution-status');
   var connect = $('#node-execution-connect');
   var disconnect = $('#node-execution-disconnect');
   if (!status || !connect || !disconnect) return;
-  if(result&&Array.isArray(result.nodes))nodeInfo.execution=result;
+  if(result&&Array.isArray(result.nodes)){
+    var previous=nodeInfo.execution;
+    // Host membership and the default are one pool snapshot, separate from
+    // each host's connection epoch. A late action reply cannot undo either.
+    if(previous&&Number.isSafeInteger(previous.statusRevision)&&Number.isSafeInteger(result.statusRevision)&&result.statusRevision<previous.statusRevision)result=previous;
+    var olderRows=previous&&Array.isArray(previous.nodes)?previous.nodes:[];
+    var mergedRows=result.nodes.map(function(row){var id=String(row.nodeId||row.id||'');var before=olderRows.filter(function(old){return String(old.nodeId||old.id||'')===id;})[0];return newestNodeExecutionStatus(before,row);});
+    nodeInfo.execution=nodeExecutionWithRows(result,mergedRows);
+  }
   else if(result&&result.selectedNodeId&&result.selectedStatus){
     var previous=nodeInfo.execution||{},rows=Array.isArray(previous.nodes)?previous.nodes.slice():[];
     var selectedIndex=rows.findIndex(function(row){return String(row.nodeId||row.id||'')===String(result.selectedNodeId);});
-    if(selectedIndex>=0)rows[selectedIndex]=Object.assign({},rows[selectedIndex],result.selectedStatus);
+    if(selectedIndex>=0)rows[selectedIndex]=newestNodeExecutionStatus(rows[selectedIndex],Object.assign({},rows[selectedIndex],result.selectedStatus));
     else rows.push(Object.assign({nodeId:result.selectedNodeId,id:result.selectedNodeId},result.selectedStatus));
-    nodeInfo.execution=Object.assign({},previous,result,{nodes:rows});
-  }else if(result)nodeInfo.execution=result;
+    nodeInfo.execution=nodeExecutionWithRows(Object.assign({},previous,result),rows);
+  }else if(result)nodeInfo.execution=newestNodeExecutionStatus(nodeInfo.execution,result);
   else nodeInfo.execution=null;
   renderNodeHostSelector();
   var selected=selectedNodeExecutionStatus();
