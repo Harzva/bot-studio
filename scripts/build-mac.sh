@@ -63,9 +63,29 @@ mkdir -p "$OUT"
 
 # 本机已有 electron 的 zip 缓存时直接用，避免 @electron/get 联网校验 checksum（内网/离线会超时）
 ELECTRON_VER=$(node -p "require('./node_modules/electron/package.json').version")
-ZIP=$(find "$HOME/Library/Caches/electron" -maxdepth 2 -name "electron-v${ELECTRON_VER}-darwin-arm64.zip" 2>/dev/null | head -1)
+find_cached_electron_zip() {
+  local version="$1" cache_root candidate
+  shift
+  for cache_root in "$@"; do
+    [[ -d "$cache_root" ]] || continue
+    candidate=$(find "$cache_root" -maxdepth 2 -type f -name "electron-v${version}-darwin-arm64.zip" -print -quit)
+    if [[ -n "$candidate" ]]; then printf '%s' "$candidate"; return 0; fi
+  done
+  # No cached archive is normal: packager downloads into the managed cache.
+  return 0
+}
+ZIP=$(find_cached_electron_zip "$ELECTRON_VER" "${OPENBOT_ELECTRON_ZIP_DIR:-}" "${ELECTRON_CACHE:-}" "$HOME/Library/Caches/electron")
 ZIP_DIR=""
-[ -n "$ZIP" ] && ZIP_DIR="$(dirname "$ZIP")"
+if [[ -n "$ZIP" ]]; then
+  node - "$ZIP" <<'NODE'
+const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
+const zip = process.argv[2], expected = require('./node_modules/electron/checksums.json')[path.basename(zip)];
+if (!expected || crypto.createHash('sha256').update(fs.readFileSync(zip)).digest('hex') !== expected) {
+  throw new Error('Cached Electron archive does not match the installed package checksum');
+}
+NODE
+  ZIP_DIR="$(dirname "$ZIP")"
+fi
 
 # Packager clears its entire temp base at startup. Give this invocation its own
 # base so a parallel native build cannot delete an in-progress dependency copy.
