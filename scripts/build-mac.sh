@@ -74,9 +74,18 @@ find_cached_electron_zip() {
   # No cached archive is normal: packager downloads into the managed cache.
   return 0
 }
-ZIP=$(find_cached_electron_zip "$ELECTRON_VER" "${ELECTRON_CACHE:-}" "$HOME/Library/Caches/electron")
+ZIP=$(find_cached_electron_zip "$ELECTRON_VER" "${OPENBOT_ELECTRON_ZIP_DIR:-}" "${ELECTRON_CACHE:-}" "$HOME/Library/Caches/electron")
 ZIP_DIR=""
-[ -n "$ZIP" ] && ZIP_DIR="$(dirname "$ZIP")"
+if [[ -n "$ZIP" ]]; then
+  node - "$ZIP" <<'NODE'
+const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
+const zip = process.argv[2], expected = require('./node_modules/electron/checksums.json')[path.basename(zip)];
+if (!expected || crypto.createHash('sha256').update(fs.readFileSync(zip)).digest('hex') !== expected) {
+  throw new Error('Cached Electron archive does not match the installed package checksum');
+}
+NODE
+  ZIP_DIR="$(dirname "$ZIP")"
+fi
 
 # Packager clears its entire temp base at startup. Give this invocation its own
 # base so a parallel native build cannot delete an in-progress dependency copy.
