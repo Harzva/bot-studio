@@ -1,7 +1,7 @@
 {
   "schema": 2,
-  "id": "openbot-source-ui-20261025-workspace-resources-reviewed",
-  "uiSourceCommit": "1a2f7c168e4dc0fa0d0ddedbf3cd78d931f57c79",
+  "id": "openbot-source-ui-20261025-personal-benchmark-reviewed",
+  "uiSourceCommit": "3d1097442b98843f46290f31be0ac5bea2196dbb",
   "kernelSourceCommit": "7b1c69d9e71e323afca66e5c63248e8dd0c743fe",
   "installedSourceSha256": "59c5c9ccecf438682aa275f01c150bf02b079139cec4139dabdafc49a4041361",
   "files": {
@@ -451,8 +451,8 @@
     "mobile-web/index.html": "a2ab8e7e9f091cac0a647bb8aa901747d257081b23db80f9c087a4eaa885971e",
     "mobile-web/styles.css": "228b6604924102d0d8bec7934d57afc107e8c1abd900a033e2491ba133209b42",
     "mobile-web/app.js": "40f8546c294abd2870ccd60d6e0f6bb0127b9e53a296b6be22c9cbfbddced5d1",
-    "renderer/openbot-workspace-plan.js": "65860e209bb85ed58cf4cd249b48b8d3d20725701004fd8cb843aec260d841b9",
-    "renderer/openbot-workspace-plan.css": "357658bbc5fbb439b37dbe5f9a1d82a5db54e889498e27ac99da90b8a0310cf2"
+    "renderer/openbot-workspace-plan.js": "c1fdf7e5cf56d0bf949b8e7a1c283d8c18212df55513e35491bc4aa62fa042d2",
+    "renderer/openbot-workspace-plan.css": "5f5995d0f94c4919d107457cebc2451ceef2273ec47a2954e9baa6b2a8861eec"
   },
   "inlineStyles": {
     "file": "renderer/index.html",

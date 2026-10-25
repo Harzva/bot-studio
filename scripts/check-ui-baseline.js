@@ -13,8 +13,8 @@ const LIMIT = 8 * 1024 * 1024;
 // Evidence: docs/workspace-plan-ui-review.json; native Electron and packaged acceptance are pending.
 // Exact-instance navigation also has source tests. The prior installed-source hash remains provenance, not a new install claim.
 const APPROVED = Object.freeze({
-  "id": "openbot-source-ui-20261025-workspace-resources-reviewed",
-  "uiSourceCommit": "1a2f7c168e4dc0fa0d0ddedbf3cd78d931f57c79",
+  "id": "openbot-source-ui-20261025-personal-benchmark-reviewed",
+  "uiSourceCommit": "3d1097442b98843f46290f31be0ac5bea2196dbb",
   "kernelSourceCommit": "7b1c69d9e71e323afca66e5c63248e8dd0c743fe",
   "installedSourceSha256": "59c5c9ccecf438682aa275f01c150bf02b079139cec4139dabdafc49a4041361"
 });

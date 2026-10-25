@@ -235,5 +235,187 @@
       "No Electron IPC, native settings traversal, packaged App restart or real-user installation acceptance.",
       "The canonical GUI/install lock still belongs to CLOUD-SHARED-FORMAL-20261025; no takeover or canonical mutation occurred."
     ]
+  },
+  "personalBenchmarkExtension": {
+    "date": "2026-10-25",
+    "status": "source-browser-reviewed-native-pending",
+    "productCommit": "3d1097442b98843f46290f31be0ac5bea2196dbb",
+    "producerCommit": "c4055999114a630c1798df11f6340d2dbbc5862f",
+    "localEvidenceDirectory": "../../research/personal-benchmark-preview-20261025",
+    "scope": {
+      "level": "personal",
+      "teamDepartmentDeferred": true,
+      "cases": 7,
+      "proposedCriteria": 64,
+      "pendingHabits": 2,
+      "metricsWithoutBaseline": 14,
+      "futureRecordFields": 30,
+      "businessCasesExecuted": 0
+    },
+    "projection": {
+      "scope": "personal",
+      "ruleVersion": "personal-benchmark-20261025.2",
+      "sourcePlanSha256": "dace68b35c161910e8d61c9817bd7ae9e4663b9dd402e2df015a9a78a079c59e",
+      "benchmarkSha256": "39e10076c787621c490558af9618997e2524b89d03ebcfd610444b1e12dac8a8",
+      "roleCount": 9,
+      "caseCount": 7,
+      "criterionCount": 64,
+      "pendingHabitCount": 2,
+      "recordFields": 30,
+      "results": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "sourceFileContainsPrivateAudit": true,
+      "benchmarkExtractContainsRawAudit": false
+    },
+    "implementationSha256": {
+      "main.js": "44675a524b74dfae86b082f86ba2a74bec54da55595e15c8024ad1ec43b0a75c",
+      "src/workspace-plan-benchmark.js": "aa236cf8c78de1a5375ddc50070a736ff8d90eadd15d6eb93e67668a1331283c",
+      "src/workspace-plan-import.js": "d41dcb0a0d528f40f3e41236a4692334c14df4e84ce499794928d8f7aa3e33f1",
+      "src/workspace-plan-brief.js": "96e6b65f549be7c5cdeaf1bd19d63a7c74cdd001380e7b89a7144832e1e2e01c",
+      "renderer/openbot-workspace-plan.js": "c1fdf7e5cf56d0bf949b8e7a1c283d8c18212df55513e35491bc4aa62fa042d2",
+      "renderer/openbot-workspace-plan.css": "5f5995d0f94c4919d107457cebc2451ceef2273ec47a2954e9baa6b2a8861eec",
+      "test/workspace-plan.test.js": "5e15eb1d0974764a10266f19dfc7ca7bef36106cdbac80e41df63e1a2e87bcd4",
+      "test/workspace-plan-preview-server.js": "9917babfd167e611818a3d5a8be0af51f6fb98fab62bfc40197b239e992a5cf5"
+    },
+    "screenshots": [
+      {
+        "file": "benchmark-preview-light-1440.jpg",
+        "sha256": "119c2dca798d7019ed45bc83994dd46b1e20bd875dae5b5310b5f75284df2181",
+        "width": 1440,
+        "height": 1000
+      },
+      {
+        "file": "benchmark-excluded-role.jpg",
+        "sha256": "29c15fe30887c2016633718acb54d9f420bfc70c3ddc60bab795ab619ab3ef8e",
+        "width": 1280,
+        "height": 720
+      },
+      {
+        "file": "benchmark-initialized.jpg",
+        "sha256": "b27705ed55bbcf9004745b935e0f41c99a373f5a72308fdb305d8ab2236f98c0",
+        "width": 1280,
+        "height": 720
+      },
+      {
+        "file": "reviewed-update-receipt.jpg",
+        "sha256": "3dd1ee3b1098edfe9d9ade6a3bc629ea3f7c6a0af6524c54ca81a56f3968e660",
+        "width": 1280,
+        "height": 720
+      },
+      {
+        "file": "reviewed-director-criteria.jpg",
+        "sha256": "90bc57f69b61b5d0d3b7075716263afd0f368039da42349e2b8426d0815dc2fe",
+        "width": 1280,
+        "height": 720
+      },
+      {
+        "file": "reviewed-catalog-dark-980.jpg",
+        "sha256": "6e7d6a252a75819ca71bfdd7677cb93e72d87abc7c904318953333687cca573f",
+        "width": 980,
+        "height": 900
+      },
+      {
+        "file": "reviewed-bottom-scroll.jpg",
+        "sha256": "1e4e68da94826d88a3de4375fb81ad454beb58405d3fcb0d089e3891ec369799",
+        "width": 1280,
+        "height": 720
+      }
+    ],
+    "review": {
+      "visualReviewer": "native cxluna (gpt-6-luna, max)",
+      "functionalReviewer": "parent using IAB accessibility interactions and actual isolated disk stores",
+      "surfaces": [
+        "1440x1000 light Chinese preview",
+        "1280x720 light Chinese initialized/update/criteria",
+        "980x900 dark Chinese catalog"
+      ],
+      "findings": [
+        "Visible unrun cases, pending habits, unset baselines and no implicit execution.",
+        "Role-filtered short-drama cases are2/7; deselect warning verified by accessibility text, screenshot only shows unchecked role.",
+        "Successful benchmark update clears pending notice and disables update CTA.",
+        "New director criteria show versioned approval, minimum shot fields and adaptation review.",
+        "No horizontal overflow seen in reviewed images; content below current scroll position is clipped by scroll area above fixed footer.",
+        "Final bottom-scroll image shows scrollbar at bottom and all nine BOT cards above fixed footer; native CXLuna confirmed no bottom content obstruction."
+      ],
+      "browserFailureHistory": "Luna Chrome/Edge interactions timed out; parent completed required functional flow in IAB. Early existing-supplement-receipt.jpg retains the stale pending notice reproduction; reviewed-update-receipt.jpg shows final behavior."
+    },
+    "verification": {
+      "producer": {
+        "passed": 16,
+        "failed": 0,
+        "log": "producer-tests-r2.log"
+      },
+      "desktopAffected": {
+        "passed": 31,
+        "failed": 0,
+        "log": "desktop-benchmark-final.tap"
+      },
+      "backupExtension": {
+        "passed": 1,
+        "failed": 0,
+        "log": "benchmark-backup-test.tap"
+      },
+      "uiGuard": {
+        "passed": 3,
+        "failed": 0,
+        "log": "personal-benchmark-ui-guard.tap",
+        "protectedFiles": 448,
+        "resourceTags": 138
+      },
+      "freshInitialization": {
+        "status": "applied",
+        "initializedBotCount": 10,
+        "importedBotCount": 9,
+        "caseCount": 7,
+        "deselectWarningObserved": true,
+        "restoredBeforeInitialization": true,
+        "realModelsRun": false
+      },
+      "existingSupplement": "final-existing-browser/supplement-receipt.json",
+      "reviewedUpdate": {
+        "status": "updated",
+        "caseCount": 7,
+        "criterionCount": 64,
+        "ruleVersion": "personal-benchmark-20261025.2",
+        "botCount": 10,
+        "configByteIdentical": true,
+        "botsByteIdentical": true,
+        "sameBatch": true,
+        "historyPreserved": true,
+        "allPendingNotRun": true,
+        "consoleErrors": 0,
+        "sourceSha256": {
+          "renderer/openbot-workspace-plan.js": "c1fdf7e5cf56d0bf949b8e7a1c283d8c18212df55513e35491bc4aa62fa042d2",
+          "renderer/openbot-workspace-plan.css": "5f5995d0f94c4919d107457cebc2451ceef2273ec47a2954e9baa6b2a8861eec",
+          "src/workspace-plan-benchmark.js": "aa236cf8c78de1a5375ddc50070a736ff8d90eadd15d6eb93e67668a1331283c",
+          "src/workspace-plan-import.js": "d41dcb0a0d528f40f3e41236a4692334c14df4e84ce499794928d8f7aa3e33f1"
+        }
+      }
+    },
+    "remoteAuxiliaryReview": {
+      "route": "Wenxuan SSH / native Codex CLI",
+      "requestedModel": "gpt-6.1-sol",
+      "reasoningEffort": "medium",
+      "completed": true,
+      "toolExecutions": 0,
+      "receipt": "wenxuan-codex-connection-receipt.json",
+      "result": "wenxuan-codex-review-result.txt",
+      "adoption": "Five bounded suggestions adopted as proposed criteria; none constitute employee confirmation or business acceptance.",
+      "quotaQueriedSeparately": true
+    },
+    "limits": [
+      "No real business sample selected or business case executed; no scores, actual approvals or accepted personal habits.",
+      "Remote auxiliary review is assistant-side execution, not OpenBot BOT-to-remote-Codex integration acceptance.",
+      "No Electron IPC, packaged App, production reset or installed acceptance; formal App/profile/shared mainline unchanged.",
+      "Current canonical GUI/install owner changed during work to EXTERNAL-AGUI-LIVE-FORMAL-20261025; no takeover.",
+      "Prior failure receipts retained; current affected checks do not imply whole-product acceptance."
+    ]
   }
 }
