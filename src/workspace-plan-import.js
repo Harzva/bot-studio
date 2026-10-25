@@ -3,12 +3,14 @@
 // Local desktop-owner flow only. Recommendations are data, never executable
 // grants. Reuse the portable profile validator and its collision handling.
 const path = require('node:path');
+const fs = require('node:fs');
 const crypto = require('node:crypto');
 const meta = require('./meta-profile');
 const { validBotId } = require('./persistence');
-const { clone, hash, fail, read, write } = require('./workspace-plan-files');
+const { clone, hash, fail, read, write, lifecycleRoot } = require('./workspace-plan-files');
 const { normalizeBrief, briefFromWorkflow, legacyIdentity } = require('./workspace-plan-brief');
 const { inspectResources } = require('./workspace-plan-resources');
+const { normalizeBenchmark, benchmarkFromWorkflow } = require('./workspace-plan-benchmark');
 const FILE = 'workspace-plan-imports.json';
 const SCHEMA = 'openbot.workspace-plan-imports/1';
 const EXECUTORS = ['dsh', 'pi', 'agent:codex'];
@@ -36,7 +38,8 @@ function normalizeDraft(input, original) {
   });
   if (!bots.length || new Set(bots.map(b => b.roleId)).size !== bots.length || original && bots.length !== original.bots.length) fail('WORKSPACE_PLAN_INVALID', 'BOT 列表无效。');
   if (!bots.some(b => b.selected && b.roleId === input.leaderRoleId)) fail('WORKSPACE_PLAN_INVALID', '请选择一个已选 BOT 作为空间负责人。');
-  return { name: text(input.name, 120, '空间名称'), leaderRoleId: input.leaderRoleId, bots };
+  return { name: text(input.name, 120, '空间名称'), leaderRoleId: input.leaderRoleId, bots,
+    benchmarkPlan: normalizeBenchmark((original || input).benchmarkPlan, bots.map(b => b.roleId)) };
 }
 function adaptWorkflow(bundle) {
   if (bundle?.schemaVersion !== 'mate.workflow-plan/0.4') fail('WORKSPACE_PLAN_SCHEMA', '请选择 mate.workflow-plan/0.4 空间方案。');
@@ -50,7 +53,8 @@ function adaptWorkflow(bundle) {
       executorId: recommendation.primaryBinding, model: '', selected: true,
       reason: recommendation.why || role.reason || '', requirements: recommendation.requirements || [], brief: briefFromWorkflow(bundle, role) };
   });
-  return normalizeDraft({ name: text(String(bundle.subject || '我的'), 80, '方案名称') + ' 的 BOT 空间', leaderRoleId: bots[0]?.roleId, bots });
+  return normalizeDraft({ name: text(String(bundle.subject || '我的'), 80, '方案名称') + ' 的 BOT 空间', leaderRoleId: bots[0]?.roleId, bots,
+    benchmarkPlan: benchmarkFromWorkflow(bundle) });
 }
 function loadLedger(home) {
   const ledger = read(path.join(home, FILE), { schema: SCHEMA, batches: [] });
@@ -62,13 +66,16 @@ function loadLedger(home) {
         !b.botIds.every(validBotId) || new Set(b.botIds).size !== b.botIds.length || !Array.isArray(b.createdBots) ||
         b.createdBots.map(bot => bot.id).join('|') !== b.botIds.join('|') || !Array.isArray(b.createdProfiles) ||
         !b.createdProfiles.every(p => p.apiKey === '') || !b.draft || !b.sourceDraft) fail('WORKSPACE_PLAN_RECOVERY_REQUIRED', '空间导入所有权记录无效。');
-    normalizeDraft(b.draft, b.sourceDraft); ids.add(b.batchId);
+    normalizeDraft(b.draft, b.sourceDraft);
+    if (b.benchmarkHistory != null && (!Array.isArray(b.benchmarkHistory) || b.benchmarkHistory.length > 20)) fail('WORKSPACE_PLAN_RECOVERY_REQUIRED', '验收方案修订记录无效。');
+    ids.add(b.batchId);
   }
   return ledger;
 }
 function publicBatch(b) {
   return { batchId: b.batchId, sourceDigest: b.sourceDigest, status: b.status, name: b.draft.name,
-    spaceId: b.spaceId || null, botIds: b.botIds, backupPath: b.backupPath || null, draft: clone(b.draft) };
+    spaceId: b.spaceId || null, botIds: b.botIds, backupPath: b.backupPath || null, draft: clone(b.draft),
+    benchmarkRevision: b.benchmarkRevision || (b.draft.benchmarkPlan ? 1 : 0) };
 }
 function createWorkspacePlanImport({ home, getState, getConfig, commit, getOrganization, isIdle, reservedBotIds = () => [], getOpenedWorkspace = async () => null }) {
   const previews = new Map();
@@ -84,8 +91,13 @@ function createWorkspacePlanImport({ home, getState, getConfig, commit, getOrgan
       names.add(bot.name);
     }
     const previewToken = crypto.randomUUID();
-    previews.clear(); previews.set(previewToken, { draft: clone(draft), sourceDigest, revision: revision() });
+    // Resume the original durable proposal exactly, even when a re-export adds
+    // planning metadata. Applied batches opt in to that metadata separately.
+    previews.clear(); previews.set(previewToken, { draft: clone(prior?.status === 'initializing' ? prior.sourceDraft : draft),
+      sourceDigest, revision: revision(), priorBatchHash: prior ? hash(prior) : null });
     return { ok: true, previewToken, sourceDigest, draft: prior ? clone(prior.draft) : draft, existing: prior ? publicBatch(prior) : null,
+      benchmarkUpdate: prior?.status === 'applied' && draft.benchmarkPlan && hash(draft.benchmarkPlan) !== hash(prior.draft.benchmarkPlan || null)
+        ? { benchmarkPlan: clone(draft.benchmarkPlan) } : null,
       conflicts: [],
       warnings: [...nameWarnings, '初始化只创建所选角色，不会自动安装市场候选模板。', '导入后工具权限关闭，模型账户与本机 Codex 需在设置中显式连接。', '当前空间会话只支持 API BOT；Codex 配置会保留，可在独立 BOT 对话中连接使用。'] };
   }
@@ -157,6 +169,27 @@ function createWorkspacePlanImport({ home, getState, getConfig, commit, getOrgan
     const organization = await getOrganization(), workspace = await getOpenedWorkspace();
     return inspectResources({ batch, organization, state: getState(), config: getConfig(), workspace });
   }
-  return { preview, apply, inspect, list: () => ({ ok: true, batches: loadLedger(home).batches.map(publicBatch) }) };
+  function updateBenchmark(input) {
+    const p = previews.get(input?.previewToken);
+    if (!p || !p.draft.benchmarkPlan) fail('WORKSPACE_PLAN_STALE', '请重新导入并预览个人 Benchmark。');
+    if (!isIdle() || ['request.json', 'journal.json'].some(name => fs.existsSync(path.join(lifecycleRoot(home), name)))) {
+      fail('WORKSPACE_PLAN_BUSY', '请等待当前任务或空间重置完成，再补充验收方案。');
+    }
+    const ledger = loadLedger(home), batch = existing(ledger, p.sourceDigest);
+    if (!batch || batch.status !== 'applied') fail('WORKSPACE_PLAN_STALE', '空间状态已变化，请重新预览。');
+    const next = normalizeBenchmark(p.draft.benchmarkPlan, batch.draft.bots.map(b => b.roleId));
+    if (hash(next) === hash(batch.draft.benchmarkPlan || null)) return { ok: true, batch: publicBatch(batch), benchmarkUpdated: false, duplicate: true };
+    if (hash(batch) !== p.priorBatchHash || revision() !== p.revision) fail('WORKSPACE_PLAN_STALE', '预览后空间或验收方案已变化，请重新导入。');
+    const history = batch.benchmarkHistory || [];
+    if (history.length >= 20) fail('WORKSPACE_PLAN_LIMIT', '验收方案修订已达上限，请先保留并整理历史版本。');
+    history.push({ revision: batch.benchmarkRevision || (batch.draft.benchmarkPlan ? 1 : 0),
+      replacedAt: Date.now(), plan: clone(batch.draft.benchmarkPlan || null) });
+    batch.benchmarkHistory = history;
+    batch.benchmarkRevision = (batch.benchmarkRevision || (batch.draft.benchmarkPlan ? 1 : 0)) + 1;
+    batch.draft.benchmarkPlan = clone(next); batch.sourceDraft.benchmarkPlan = clone(next);
+    write(path.join(home, FILE), ledger);
+    return { ok: true, batch: publicBatch(batch), benchmarkUpdated: true };
+  }
+  return { preview, apply, inspect, updateBenchmark, list: () => ({ ok: true, batches: loadLedger(home).batches.map(publicBatch) }) };
 }
 module.exports = { createWorkspacePlanImport, adaptWorkflow, normalizeDraft, loadLedger, publicBatch, FILE, SCHEMA };

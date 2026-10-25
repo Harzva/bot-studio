@@ -37,6 +37,7 @@ const server = http.createServer(async (req, res) => {
       if (action === 'preview') result = importer.preview(bundle);
       else if (action === 'apply') result = await importer.apply(input);
       else if (action === 'inspect') result = await importer.inspect(input);
+      else if (action === 'update-benchmark') result = importer.updateBenchmark(input);
       else if (action === 'list') result = { ...importer.list(), pendingReset: reset.pending(), lastResult: reset.lastResult() };
       else if (action === 'reset-preview') result = reset.preview(input);
       else if (action === 'reset') {
@@ -75,5 +76,15 @@ const server = http.createServer(async (req, res) => {
     res.end(path.extname(file) === '.css' ? appearance(fs.readFileSync(file, 'utf8')) : fs.readFileSync(file));
   } catch (error) { log({ action: 'error', code: error.code, message: error.message }); res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ ok: false, code: error.code, message: error.message })); }
 });
-(async () => { await open(); server.listen(0, '127.0.0.1', () => { base = 'http://127.0.0.1:' + server.address().port; write(path.join(output, 'server.json'), { url: base, pid: process.pid, home, mode: 'source-browser-real-stores' }); console.log(base); }); })();
+(async () => {
+  await open();
+  const seed = process.env.OPENBOT_PLAN_PREVIEW_SEED;
+  if (seed) {
+    if (!path.isAbsolute(seed)) throw Error('Seed must be an explicit existing plan file.');
+    const preview = importer.preview(read(seed, null));
+    const applied = await importer.apply({ previewToken: preview.previewToken, draft: preview.draft });
+    log({ action: 'seed-previous-plan', batchId: applied.batch.batchId, botCount: state.bots.length });
+  }
+  server.listen(0, '127.0.0.1', () => { base = 'http://127.0.0.1:' + server.address().port; write(path.join(output, 'server.json'), { url: base, pid: process.pid, home, mode: 'source-browser-real-stores' }); console.log(base); });
+})().catch(error => { console.error(error); process.exitCode = 1; });
 process.on('SIGTERM', async () => { server.close(); if (organization) await organization.close(); process.exit(0); });

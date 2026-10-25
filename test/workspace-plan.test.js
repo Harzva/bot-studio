@@ -23,6 +23,22 @@ function bundle() {
       purpose: '整理获准的工作并交付结果', toolPermissions: ['all'], activation: 'enabled',
       executorRecommendation: { primaryBinding: executor, why: '职责匹配', requirements: ['先连接并验收'] } })) };
 }
+function benchmarkBundle() {
+  const source = bundle();
+  source.evidenceSources = [{ id: 'source_1', kind: 'selected-source-profile', sha256: 'a'.repeat(64) }]; source.profileEvidenceIds = [];
+  source.workflows = [{ id: 'delivery', name: '获准交付', steps: source.roles.map(r => ({ actor: r.id,
+    action: '核对', input: '获准版本', output: '带依据的产物', humanGate: '本人确认' })) }];
+  source.benchmarkPlan = { schemaVersion: 'mate.personal-benchmark/0.1', scope: 'personal', subject: source.subject,
+    profileDigest: 'a'.repeat(64), ruleVersion: 'test-v1', status: 'draft', sourceRefs: ['source_1', 'delivery:1'],
+    habits: [{ id: 'version', name: '版本核对', description: '待本人确认的工作偏好', confidence: 'proposed', sourceRefs: ['source_1'], status: 'needs-subject-confirmation' }],
+    cases: [{ id: 'personal_delivery', title: '一次获准交付', scenarioKind: 'workflow', workflowId: 'delivery', roleIds: source.roles.map(r => r.id),
+      sourceRefs: ['delivery:1'], confidence: 'workflow-proposal', task: '核对版本后交付', inputs: ['获准版本'], expectedOutputs: ['带依据的产物'], humanGates: ['本人确认'],
+      criteria: [{ id: 'version_match', label: '版本一致', check: '逐项核对产物引用与输入快照', evidence: ['输入摘要', '引用核对记录'], sourceRefs: ['delivery:1'], status: 'proposed' }],
+      metrics: [{ id: 'elapsed', label: '耗时', unit: 'seconds', baseline: null, target: null, status: 'needs-baseline' }],
+      status: 'not-run', approval: 'pending', sample: { status: 'not-selected', inputRefs: [], holdoutRefs: [] }, result: null }],
+    acceptancePolicy: { requiresHumanReview: true, missingEvidence: 'not-evaluated', noImplicitExecution: true }, recordFields: ['inputVersion', 'outputEvidence', 'reviewer'] };
+  return source;
+}
 async function fixture(t) {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'openbot-plan-'));
   const home = path.join(root, 'profile'); fs.mkdirSync(home, { mode: 0o700 });
@@ -54,6 +70,87 @@ test('preview allowlists recommendations without writes, audit data or executabl
   assert.equal(p.draft.bots.length, 3); assert.deepEqual(p.draft.bots.map(b => b.executorId), ['dsh', 'pi', 'agent:codex']);
   assert(!JSON.stringify(p).includes('MUST_NOT_COPY')); assert(!JSON.stringify(p).includes('toolPermissions'));
   assert(fs.readFileSync(path.join(f.home, 'bots.json')).equals(before)); assert.equal(loadLedger(f.home).batches.length, 0);
+});
+test('personal benchmark preview preserves case links without results, grants or changed import identity', async t => {
+  const f = await fixture(t), imp = f.importer(), before = fs.readFileSync(path.join(f.home, 'bots.json'));
+  const identity = imp.preview(bundle()).sourceDigest, source = benchmarkBundle();
+  source.benchmarkPlan.rawAudit = 'PRIVATE_BENCHMARK_BODY'; source.benchmarkPlan.cases[0].command = 'NEVER_EXECUTE';
+  const p = imp.preview(source);
+  assert.equal(p.sourceDigest, identity); assert.equal(p.draft.benchmarkPlan.cases[0].status, 'not-run');
+  assert.deepEqual(p.draft.benchmarkPlan.cases[0].roleIds, source.roles.map(r => r.id));
+  assert(!JSON.stringify(p).includes('PRIVATE_BENCHMARK_BODY')); assert(!JSON.stringify(p).includes('NEVER_EXECUTE'));
+  assert(fs.readFileSync(path.join(f.home, 'bots.json')).equals(before));
+  p.draft.benchmarkPlan.cases[0].result = { passed: true }; p.draft.benchmarkPlan.habits[0].status = 'confirmed';
+  const applied = await imp.apply({ previewToken: p.previewToken, draft: p.draft });
+  assert.equal(applied.batch.draft.benchmarkPlan.cases[0].result, null);
+  assert.equal(applied.batch.draft.benchmarkPlan.habits[0].status, 'needs-subject-confirmation');
+});
+test('personal benchmark rejects claimed results, broken references and incomplete evidence requirements', () => {
+  const corruptions = [
+    s => { s.benchmarkPlan.scope = 'team'; }, s => { s.benchmarkPlan.cases[0].result = { passed: true }; },
+    s => { s.benchmarkPlan.cases[0].metrics[0].baseline = 0; }, s => { s.benchmarkPlan.habits[0].status = 'confirmed'; },
+    s => { s.benchmarkPlan.cases[0].criteria[0].evidence = []; }, s => { s.benchmarkPlan.cases[0].roleIds.pop(); },
+    s => { s.benchmarkPlan.cases[0].sourceRefs = ['unknown']; }, s => { s.benchmarkPlan.subject = 'another-person'; },
+    s => { s.benchmarkPlan.cases[0].sample.inputRefs = ['/private/person']; },
+    s => { s.benchmarkPlan.acceptancePolicy.requiresHumanReview = false; },
+    s => { s.benchmarkPlan.cases[0].inputs[0] = '/Users/mac/private.txt'; },
+    s => { s.benchmarkPlan.cases[0].task = 'PRIVATE\nDOCUMENT BODY'; },
+    s => { s.benchmarkPlan.habits[0].description = 'file:///private/private.txt'; },
+    s => { s.benchmarkPlan.cases[0].habitRefs = ['unknown-preference']; },
+    s => { s.benchmarkPlan.profileDigest = 'b'.repeat(64); }
+  ];
+  for (const corrupt of corruptions) { const s = benchmarkBundle(); corrupt(s); assert.throws(() => adaptWorkflow(s), { code: 'WORKSPACE_PLAN_INVALID' }); }
+});
+test('applied space receives benchmark only through explicit revision-checked supplement with old settings preserved', async t => {
+  const f = await fixture(t), batch = await f.apply(), imp = f.importer();
+  const botBytes = fs.readFileSync(path.join(f.home, 'bots.json')), configBytes = fs.readFileSync(path.join(f.home, 'config.json'));
+  const ledgerBytes = fs.readFileSync(path.join(f.home, 'workspace-plan-imports.json'));
+  const p = imp.preview(benchmarkBundle());
+  assert.equal(p.existing.batchId, batch.batchId); assert.equal(p.existing.draft.benchmarkPlan, null);
+  assert(p.benchmarkUpdate); assert(fs.readFileSync(path.join(f.home, 'workspace-plan-imports.json')).equals(ledgerBytes));
+  p.benchmarkUpdate.benchmarkPlan.cases[0].title = 'FORGED';
+  const updated = imp.updateBenchmark({ previewToken: p.previewToken, benchmarkPlan: { result: 'FORGED' } });
+  assert.equal(updated.benchmarkUpdated, true); assert.equal(updated.batch.benchmarkRevision, 1);
+  assert.equal(updated.batch.draft.benchmarkPlan.cases[0].title, '一次获准交付');
+  assert(fs.readFileSync(path.join(f.home, 'bots.json')).equals(botBytes)); assert(fs.readFileSync(path.join(f.home, 'config.json')).equals(configBytes));
+  assert.deepEqual(updated.batch.botIds, batch.botIds); assert.equal(f.state.bots.length, 4);
+  assert.equal(imp.updateBenchmark({ previewToken: p.previewToken }).duplicate, true);
+  const next = benchmarkBundle(); next.benchmarkPlan.cases[0].title = '更新验收说明';
+  const changed = imp.preview(next); imp.updateBenchmark({ previewToken: changed.previewToken });
+  const record = loadLedger(f.home).batches[0]; assert.equal(record.benchmarkRevision, 2);
+  assert.equal(record.benchmarkHistory[1].plan.cases[0].title, '一次获准交付');
+});
+test('benchmark supplement refuses stale or resetting batches and preserves old revision', async t => {
+  const f = await fixture(t), batch = await f.apply(), imp = f.importer(), p = imp.preview(benchmarkBundle());
+  const ledger = loadLedger(f.home); ledger.batches[0].appliedAt += 1; write(path.join(f.home, 'workspace-plan-imports.json'), ledger);
+  assert.throws(() => imp.updateBenchmark({ previewToken: p.previewToken }), { code: 'WORKSPACE_PLAN_STALE' });
+  const fresh = imp.preview(benchmarkBundle()), reset = f.reset(), view = reset.preview({ batchId: batch.batchId });
+  reset.schedule({ resetToken: view.resetToken, confirmation: '确认重置这个空间' });
+  assert.throws(() => imp.updateBenchmark({ previewToken: fresh.previewToken }), { code: 'WORKSPACE_PLAN_BUSY' });
+  assert.equal(loadLedger(f.home).batches[0].draft.benchmarkPlan, null);
+});
+test('re-exported benchmark metadata does not prevent resuming original interrupted initialization', async t => {
+  const f = await fixture(t), imp = f.importer(), p = imp.preview(bundle()); f.failCreate();
+  await assert.rejects(imp.apply({ previewToken: p.previewToken, draft: p.draft }), /injected/);
+  const retry = f.importer(), enriched = retry.preview(benchmarkBundle());
+  assert.equal(enriched.existing.status, 'initializing'); assert.equal(enriched.benchmarkUpdate, null);
+  const result = await retry.apply({ previewToken: enriched.previewToken, draft: enriched.draft });
+  assert.equal(result.batch.status, 'applied'); assert.equal(result.batch.draft.benchmarkPlan, null); assert.equal(f.state.bots.length, 4);
+  const supplement = retry.preview(benchmarkBundle()); assert(supplement.benchmarkUpdate);
+});
+test('reset archive retains supplemented benchmark and prior revision without altering existing accounts', async t => {
+  const f = await fixture(t), batch = await f.apply(), imp = f.importer(), p = imp.preview(benchmarkBundle());
+  imp.updateBenchmark({ previewToken: p.previewToken });
+  const configBytes = fs.readFileSync(path.join(f.home, 'config.json'));
+  const reset = f.reset(), preview = reset.preview({ batchId: batch.batchId });
+  reset.schedule({ resetToken: preview.resetToken, confirmation: '确认重置这个空间' }); await f.close();
+  const receipt = await prepareWorkspacePlanReset({ home: f.home, isBoundaryHeld: () => true });
+  assert.equal(receipt.status, 'reset'); assert.equal((await verifyArchive({ archiveDirectory: receipt.backupPath })).valid, true);
+  const archived = read(path.join(receipt.backupPath, 'data/profile/workspace-plan-imports.json'), null).batches[0];
+  assert.equal(archived.draft.benchmarkPlan.cases[0].status, 'not-run');
+  assert.equal(archived.benchmarkRevision, 1); assert.equal(archived.benchmarkHistory[0].plan, null);
+  assert.equal(read(path.join(f.home, 'bots.json'), null).bots.length, 1);
+  assert(fs.readFileSync(path.join(f.home, 'config.json')).equals(configBytes));
 });
 test('resource brief keeps evidence and work inputs without importing skills, contents or read grants', async t => {
   const f = await fixture(t), imp = f.importer(), original = bundle(), first = imp.preview(original);

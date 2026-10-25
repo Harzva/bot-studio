@@ -57,6 +57,7 @@ function briefFromWorkflow(bundle, role) {
   return normalizeBrief({ firstResult: role.firstResult, confirmation: role.confirm, steps, skills, materials, sourceRefs: role.sourceRefs });
 }
 function legacyIdentity(draft) {
-  return { ...draft, bots: draft.bots.map(({ brief, ...bot }) => bot) };
+  const { benchmarkPlan, ...identity } = draft;
+  return { ...identity, bots: draft.bots.map(({ brief, ...bot }) => bot) };
 }
 module.exports = { normalizeBrief, briefFromWorkflow, legacyIdentity };

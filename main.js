@@ -4456,6 +4456,7 @@ function registerIpc() {
       const { importer, reset } = workspacePlans();
       if (action === 'list') return { ...importer.list(), pendingReset: reset.pending(), lastResult: reset.lastResult() };
       if (action === 'inspect') return await importer.inspect(input);
+      if (action === 'update-benchmark') return importer.updateBenchmark(input);
       if (action === 'apply') {
         const result = await importer.apply(input); sendWorkbench('org-workspaces:changed', {}); return result;
       }

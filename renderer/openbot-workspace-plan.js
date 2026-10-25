@@ -77,6 +77,250 @@
     }
     return briefText(value);
   }
+  function benchmarkPlanFrom(value){
+    if(!value||typeof value!=='object')return null;
+    if(value.benchmarkPlan&&typeof value.benchmarkPlan==='object')return value.benchmarkPlan;
+    if(value.benchmark&&typeof value.benchmark==='object')return value.benchmark;
+    if(value.draft&&value.draft.benchmarkPlan&&typeof value.draft.benchmarkPlan==='object')return value.draft.benchmarkPlan;
+    return null;
+  }
+  function benchmarkState(value){
+    var states={
+      'draft':tr('草案','Draft'),
+      'needs-subject-confirmation':tr('待本人确认','Needs personal confirmation'),
+      'not-run':tr('未运行','Not run'),
+      'pending':tr('待确认','Pending confirmation'),
+      'proposed':tr('拟定','Proposed'),
+      'needs-baseline':tr('待建立基线','Baseline needed'),
+      'not-selected':tr('未选择样本','Sample not selected'),
+      'unreviewed':tr('未审阅','Unreviewed')
+    };
+    return states[String(value||'')]||briefText(value);
+  }
+  function benchmarkFieldLabel(value){
+    var labels={
+      'schemaVersion':tr('方案版本','Plan version'),
+      'scope':tr('范围','Scope'),
+      'subject':tr('对象','Subject'),
+      'profileDigest':tr('档案摘要','Profile digest'),
+      'ruleVersion':tr('规则版本','Rule version'),
+      'status':tr('状态','Status'),
+      'reviewerRole':tr('审核角色','Reviewer role'),
+      'requiredArtifacts':tr('要求的验收材料','Required acceptance artifacts'),
+      'artifacts':tr('材料','Artifacts'),
+      'requiresHumanReview':tr('必须人工审阅','Human review required'),
+      'missingEvidence':tr('缺失证据时','When evidence is missing'),
+      'noImplicitExecution':tr('不自动执行','No implicit execution'),
+      'frozenInputs':tr('冻结输入','Frozen inputs'),
+      'inputVersion':tr('输入版本','Input version'),
+      'outputEvidence':tr('输出证据','Output evidence'),
+      'reviewer':tr('审阅人','Reviewer'),
+      'reviewerVersion':tr('审阅人版本','Reviewer version'),
+      'policyVersion':tr('策略版本','Policy version'),
+      'resultVersion':tr('结果版本','Result version'),
+      'taskVersion':tr('任务版本','Task version'),
+      'approvalVersion':tr('审批版本','Approval version'),
+      'version':tr('版本','Version'),
+      'required':tr('必填','Required'),
+      'name':tr('名称','Name'),
+      'label':tr('字段','Field'),
+      'description':tr('说明','Description'),
+      'sourceRefs':tr('提案依据（不是文件授权）','Proposal references (not file access)')
+    };
+    return labels[String(value)]||String(value);
+  }
+  function appendBenchmarkValue(parent,value){
+    if(value===undefined||value===null||value==='')return false;
+    if(Array.isArray(value)){
+      if(!value.length)return false;
+      var list=node('ul','ob-wp-benchmark-data-list');
+      value.forEach(function(item){
+        var row=node('li','');
+        if(item&&typeof item==='object'&&!Array.isArray(item)){
+          Object.keys(item).forEach(function(key){
+            var field=node('div','ob-wp-benchmark-data-field');
+            field.appendChild(node('strong','',benchmarkFieldLabel(key)));
+            appendBenchmarkValue(field,item[key]);row.appendChild(field);
+          });
+        }else appendBenchmarkValue(row,item);
+        if(row.childNodes.length)list.appendChild(row);
+      });
+      if(!list.childElementCount)return false;
+      parent.appendChild(list);return true;
+    }
+    if(typeof value==='object'){
+      var fields=node('dl','ob-wp-benchmark-data');
+      Object.keys(value).forEach(function(key){
+        var field=value[key];if(field===undefined||field===null||field==='')return;
+        fields.append(node('dt','',benchmarkFieldLabel(key)));
+        var dd=node('dd',''),displayValue=field;
+        if(key==='missingEvidence'&&field==='not-evaluated')displayValue=tr('不作评价','Not evaluated');
+        else if(typeof field==='boolean')displayValue=field?tr('是','Yes'):tr('否','No');
+        appendBenchmarkValue(dd,displayValue);fields.appendChild(dd);
+      });
+      if(!fields.childElementCount)return false;
+      parent.appendChild(fields);return true;
+    }
+    parent.appendChild(node('span','',briefText(value)));return true;
+  }
+  function appendBenchmarkReferences(parent,references){
+    var labels=array(references).map(sourceReferenceText).filter(Boolean);
+    if(!labels.length)return;
+    var details=node('details','ob-wp-benchmark-provenance');details.appendChild(node('summary','',tr('查看提案依据（不是文件授权）','View proposal references (not file access)')));
+    var list=node('ul','ob-wp-benchmark-source-list');labels.forEach(function(label){list.appendChild(node('li','',label));});details.appendChild(list);parent.appendChild(details);
+  }
+  function benchmarkRecordField(value){
+    var labels={
+      input:tr('输入','Input'),inputs:tr('输入','Inputs'),inputVersion:tr('输入版本','Input version'),frozenInputs:tr('冻结输入','Frozen inputs'),
+      inputDigests:tr('输入摘要','Input digests'),holdoutRefs:tr('留出样本引用','Holdout references'),sampleSelectionRules:tr('样本选择规则','Sample selection rules'),
+      sampleAuthorization:tr('样本授权','Sample authorization'),sampleFreeze:tr('样本冻结','Sample freeze'),sampleScenarioMapping:tr('样本场景映射','Sample-to-scenario mapping'),configuration:tr('执行配置','Execution configuration'),
+      harnessVersion:tr('Harness 版本','Harness version'),modelVersion:tr('模型版本','Model version'),ruleVersion:tr('规则版本','Rule version'),
+      output:tr('产物','Artifact'),outputs:tr('产物','Artifacts'),outputEvidence:tr('产物证据','Output evidence'),resultEvidence:tr('结果证据','Result evidence'),evidence:tr('证据','Evidence'),
+      reviewer:tr('审阅人','Reviewer'),reviewerVersion:tr('审阅人版本','Reviewer version'),reviewedAt:tr('审阅时间','Reviewed at'),approvalActor:tr('审批人','Approval actor'),
+      approvalObject:tr('审批对象','Approval object'),approvalScope:tr('审批范围','Approval scope'),approvalTime:tr('审批时间','Approval time'),approvalDecision:tr('审批结论','Approval decision'),
+      taskVersion:tr('任务版本','Task version'),resultVersion:tr('结果版本','Result version'),policyVersion:tr('策略版本','Policy version'),approvalVersion:tr('审批版本','Approval version'),
+      executionTimeline:tr('执行时间线','Execution timeline'),blockedActionEvidence:tr('阻断动作证据','Blocked-action evidence'),comparisonProtocol:tr('对比方案','Comparison protocol'),
+      measurementProtocol:tr('测量方案','Measurement protocol'),failureClassification:tr('失败分类','Failure classification'),adoptionDecision:tr('采用决策','Adoption decision'),
+      elapsedTime:tr('耗时','Elapsed time'),reworkCount:tr('返工次数','Rework count'),status:tr('状态','Status'),timestamp:tr('记录时间','Recorded at')
+    };
+    var key=String(value||'');
+    return labels[key]||key.replace(/([a-z0-9])([A-Z])/g,'$1 $2').replace(/[_-]+/g,' ').replace(/^./,function(letter){return letter.toUpperCase();});
+  }
+  function appendBenchmarkRecordFields(parent,fields){
+    var values=array(fields);if(!values.length)return false;
+    var list=node('ul','ob-wp-benchmark-record-fields');
+    values.forEach(function(field){var label=benchmarkRecordField(field);if(label)list.appendChild(node('li','',label));});
+    if(!list.childElementCount)return false;
+    parent.appendChild(list);return true;
+  }
+  function benchmarkMetricText(metric){
+    var unit=metric.unit?tr(' '+briefText(metric.unit),' '+briefText(metric.unit)):'';
+    var baseline=metric.baseline===undefined||metric.baseline===null?tr('待建立','Needs baseline'):briefText(metric.baseline)+unit;
+    var target=metric.target===undefined||metric.target===null?tr('未设置','Not set'):briefText(metric.target)+unit;
+    var status=metric.status?benchmarkState(metric.status):'';
+    return tr('基线：','Baseline: ')+baseline+tr(' · 目标：',' · Target: ')+target+(status?' · '+status:'');
+  }
+  function appendBenchmarkCase(parent,benchmarkCase,index,habits,options){
+    if(!benchmarkCase||typeof benchmarkCase!=='object')return;
+    options=options||{};
+    var item=node('li','ob-wp-benchmark-case');
+    var details=node('details','ob-wp-benchmark-case-details');
+    var summary=node('summary','');
+    summary.append(node('strong','',valueText(benchmarkCase.title,tr('未命名验收用例','Untitled acceptance case'))),node('span','ob-wp-benchmark-case-state',benchmarkState(benchmarkCase.status||'not-run')));
+    details.appendChild(summary);
+    if(benchmarkCase.scenarioKind)details.appendChild(node('p','ob-wp-benchmark-meta',tr('场景：','Scenario: ')+(benchmarkCase.scenarioKind==='workflow'?tr('工作流','Workflow'):benchmarkCase.scenarioKind==='role-first-result'?tr('角色首个结果','Role first result'):briefText(benchmarkCase.scenarioKind))));
+    if(benchmarkCase.scenarioKind==='workflow'&&options.showWorkflowScopeNote!==false)details.appendChild(node('p','ob-wp-benchmark-note',tr('这是完整流程级验收标准；本 BOT 的分工见上方工作流步骤，不表示此 BOT 独自负责全部步骤。','These are acceptance criteria for the full workflow. This BOT’s assigned work is in the workflow steps above; the BOT is not individually responsible for every step.')));
+    if(benchmarkCase.workflowName||benchmarkCase.workflowId)details.appendChild(node('p','ob-wp-benchmark-meta',tr('关联流程：','Workflow: ')+(benchmarkCase.workflowName||benchmarkCase.workflowId)));
+    if(benchmarkCase.task)details.appendChild(node('p','ob-wp-benchmark-task',briefText(benchmarkCase.task)));
+    var habitRefs=array(benchmarkCase.habitRefs),linkedHabits=habitRefs.map(function(id){return array(habits).find(function(habit){return habit&&String(habit.id)===String(id);});}).filter(Boolean);
+    if(habitRefs.length){
+      var habitSection=node('section','ob-wp-benchmark-case-section');habitSection.appendChild(node('h6','',tr('关联习惯提案（待本人确认）','Related habit proposals (awaiting personal confirmation)')));
+      if(linkedHabits.length){
+        var linkedList=node('ul','ob-wp-benchmark-data-list');linkedHabits.forEach(function(habit){linkedList.appendChild(node('li','',valueText(habit.name||habit.id,tr('未命名习惯提案','Untitled habit proposal'))+' · '+benchmarkState(habit.status||'needs-subject-confirmation')));});habitSection.appendChild(linkedList);
+      }else habitSection.appendChild(node('p','ob-wp-benchmark-meta',tr('本提案未匹配到已列出的习惯条目；引用：','No listed habit matched these references: ')+habitRefs.join(' · ')));
+      details.appendChild(habitSection);
+    }
+    function addCaseList(label,items){
+      var texts=array(items).map(briefText).filter(Boolean);if(!texts.length)return;
+      var section=node('section','ob-wp-benchmark-case-section');section.appendChild(node('h6','',label));
+      var list=node('ul','ob-wp-benchmark-data-list');texts.forEach(function(text){list.appendChild(node('li','',text));});section.appendChild(list);details.appendChild(section);
+    }
+    addCaseList(tr('需要输入','Required inputs'),benchmarkCase.inputs);
+    addCaseList(tr('预期输出','Expected outputs'),benchmarkCase.expectedOutputs);
+    var criteria=array(benchmarkCase.criteria);
+    if(criteria.length){
+      var criteriaSection=node('section','ob-wp-benchmark-case-section');criteriaSection.appendChild(node('h6','',tr('拟定验收标准','Proposed acceptance criteria')));
+      var criteriaList=node('ul','ob-wp-benchmark-data-list');
+      criteria.forEach(function(criterion){
+        if(!criterion||typeof criterion!=='object')return;
+        var row=node('li','');row.appendChild(node('strong','',valueText(criterion.label||criterion.id,tr('未命名标准','Unnamed criterion'))));
+        if(criterion.check)row.appendChild(node('p','',briefText(criterion.check)));
+        if(criterion.status)row.appendChild(node('p','ob-wp-benchmark-meta',tr('状态：','Status: ')+benchmarkState(criterion.status)));
+        var evidence=array(criterion.evidence).map(briefText).filter(Boolean);
+        if(evidence.length){var evidenceLabel=node('p','ob-wp-benchmark-meta',tr('所需证据：','Evidence to collect: ')+evidence.join(' · '));row.appendChild(evidenceLabel);}
+        appendBenchmarkReferences(row,criterion.sourceRefs);
+        criteriaList.appendChild(row);
+      });
+      if(criteriaList.childElementCount)criteriaSection.appendChild(criteriaList);details.appendChild(criteriaSection);
+    }
+    addCaseList(tr('人工检查点','Human checkpoints'),benchmarkCase.humanGates);
+    var metrics=array(benchmarkCase.metrics);
+    if(metrics.length){
+      var metricSection=node('section','ob-wp-benchmark-case-section');metricSection.appendChild(node('h6','',tr('待基线指标','Metrics awaiting a baseline')));
+      var metricList=node('ul','ob-wp-benchmark-data-list');metrics.forEach(function(metric){if(metric&&typeof metric==='object')metricList.appendChild(node('li','',valueText(metric.label||metric.id,tr('未命名指标','Unnamed metric'))+' · '+benchmarkMetricText(metric)));});
+      metricSection.appendChild(metricList);details.appendChild(metricSection);
+    }
+    var sample=benchmarkCase.sample&&typeof benchmarkCase.sample==='object'?benchmarkCase.sample:{};
+    var sampleRefs=array(sample.inputRefs).length+array(sample.holdoutRefs).length;
+    details.appendChild(node('p','ob-wp-benchmark-meta',tr('样本：','Sample: ')+benchmarkState(sample.status||'not-selected')+(sampleRefs?tr(' · 已列出 ',' · ')+sampleRefs+tr(' 个引用',' reference(s)'):tr(' · 尚未选择输入或留出样本',' · Input and holdout samples are not selected'))));
+    if(benchmarkCase.approval!==undefined)details.appendChild(node('p','ob-wp-benchmark-meta',tr('审批：','Approval: ')+benchmarkState(benchmarkCase.approval)));
+    appendBenchmarkReferences(details,benchmarkCase.sourceRefs);
+    item.appendChild(details);parent.appendChild(item);
+  }
+  function appendBenchmarkPlan(parent,plan,options){
+    if(!plan||typeof plan!=='object')return null;
+    options=options||{};
+    var cases=array(plan.cases),habits=array(plan.habits),metrics=cases.reduce(function(count,item){return count+array(item&&item.metrics).length;},0);
+    var panel=node('section','ob-wp-benchmark');
+    panel.appendChild(node('h4','',options.title||tr('个人 Benchmark','Personal Benchmark')));
+    var scope=plan.scope==='personal'?tr('个人','Personal'):briefText(plan.scope)||tr('未声明','Not declared');
+    var headerFacts=[tr('范围：','Scope: ')+scope,cases.length+tr(' 个验收用例提案',' acceptance case proposal(s)'),habits.length+tr(' 条习惯提案',' habit proposal(s)'),metrics+tr(' 项待基线指标',' metric(s) awaiting baseline')];
+    panel.appendChild(node('p','ob-wp-benchmark-summary',headerFacts.join(' · ')));
+    panel.appendChild(node('p','ob-wp-benchmark-note',tr('用例尚未运行；习惯待本人确认。这里是个人方案，不是团队或部门验收，也不会自动执行、评分或授予权限。','Cases have not been run and habits await personal confirmation. This is a personal plan, not team or department acceptance; it does not execute, score or grant permissions.')));
+    var disclosure=node('details','ob-wp-benchmark-more');
+    disclosure.appendChild(node('summary','',options.disclosureLabel||tr('查看用例、习惯与后续验收记录','View cases, habits and future acceptance records')));
+    if(cases.length){
+      var caseSection=node('section','ob-wp-benchmark-section');caseSection.appendChild(node('h5','',tr('验收用例提案','Acceptance case proposals')));
+      var caseList=node('ol','ob-wp-benchmark-cases');cases.forEach(function(item,index){appendBenchmarkCase(caseList,item,index,habits);});
+      caseSection.appendChild(caseList);disclosure.appendChild(caseSection);
+    }
+    if(habits.length){
+      var habitSection=node('section','ob-wp-benchmark-section');habitSection.appendChild(node('h5','',tr('待本人确认的习惯提案','Habit proposals awaiting personal confirmation')));
+      habitSection.appendChild(node('p','ob-wp-benchmark-note',tr('这些是习惯提案，尚未由本人确认。','These are proposed habits that have not been confirmed by the person.')));
+      var habitList=node('ul','ob-wp-benchmark-habits');
+      habits.forEach(function(habit){
+        if(!habit||typeof habit!=='object')return;
+        var item=node('li','');item.appendChild(node('strong','',valueText(habit.name||habit.id,tr('未命名习惯提案','Untitled habit proposal'))));
+        if(habit.description)item.appendChild(node('p','',briefText(habit.description)));
+        var metadata=[];if(habit.confidence!==undefined&&habit.confidence!==null&&habit.confidence!=='')metadata.push(tr('提案置信度：','Proposal confidence: ')+briefText(habit.confidence));
+        if(habit.status)metadata.push(benchmarkState(habit.status));
+        if(metadata.length)item.appendChild(node('p','ob-wp-benchmark-meta',metadata.join(' · ')));
+        appendBenchmarkReferences(item,habit.sourceRefs);habitList.appendChild(item);
+      });
+      habitSection.appendChild(habitList);disclosure.appendChild(habitSection);
+    }
+    if(plan.acceptancePolicy!==undefined&&plan.acceptancePolicy!==null){
+      var policySection=node('section','ob-wp-benchmark-section');policySection.appendChild(node('h5','',tr('验收策略提案','Acceptance policy proposal')));
+      appendBenchmarkValue(policySection,plan.acceptancePolicy);disclosure.appendChild(policySection);
+    }
+    if(plan.recordFields!==undefined&&plan.recordFields!==null&&plan.recordFields!==''){
+      var recordSection=node('section','ob-wp-benchmark-section');recordSection.appendChild(node('h5','',tr('后续验收记录字段','Fields for future acceptance records')));
+      recordSection.appendChild(node('p','ob-wp-benchmark-note',tr('这是未来记录需要填写的字段，不表示已经产生验收证据。','These fields describe future records; they are not evidence that acceptance has occurred.')));
+      appendBenchmarkRecordFields(recordSection,plan.recordFields);disclosure.appendChild(recordSection);
+    }
+    if(plan.schemaVersion||plan.subject||plan.status||plan.profileDigest||plan.ruleVersion){
+      var provenance=node('details','ob-wp-benchmark-provenance');provenance.appendChild(node('summary','',tr('查看提案来源与版本','View proposal provenance and versions')));
+      var versionSection=node('p','ob-wp-benchmark-meta');
+      var versions=[];if(plan.schemaVersion)versions.push(tr('方案版本：','Plan schema: ')+briefText(plan.schemaVersion));if(plan.subject)versions.push(tr('对象：','Subject: ')+briefText(plan.subject));if(plan.status)versions.push(tr('方案状态：','Plan status: ')+benchmarkState(plan.status));if(plan.profileDigest)versions.push(tr('档案摘要：','Profile digest: ')+briefText(plan.profileDigest));if(plan.ruleVersion)versions.push(tr('规则版本：','Rule version: ')+briefText(plan.ruleVersion));
+      versionSection.textContent=versions.join(' · ');provenance.appendChild(versionSection);disclosure.appendChild(provenance);
+    }
+    var sourceRefs=array(plan.sourceRefs);if(sourceRefs.length){var sourceSection=node('section','ob-wp-benchmark-section');appendBenchmarkReferences(sourceSection,sourceRefs);disclosure.appendChild(sourceSection);}
+    panel.appendChild(disclosure);parent.appendChild(panel);return panel;
+  }
+  function appendRoleBenchmark(parent,plan,roleId,selected){
+    if(!plan||typeof plan!=='object')return null;
+    var related=array(plan.cases).filter(function(item){return array(item&&item.roleIds).some(function(id){return String(id)===String(roleId);});});
+    var section=node('section','ob-wp-benchmark-role');section.appendChild(node('h4','',tr('个人 Benchmark · 本角色用例','Personal Benchmark · Cases for this role')));
+    var status=node('p','ob-wp-benchmark-note');
+    function updateSelection(isSelected){status.textContent=isSelected?tr('已选入本次初始化。以下仅列出角色关联用例；仍需人工确认后才能用于验收。','Selected for this setup. Only cases linked to this role are listed; they still need human confirmation before acceptance.'):tr('此 BOT 未选入本次初始化；以下角色用例不会随本次创建，整体覆盖可能不完整。','This BOT is excluded from setup, so its role cases will not be included and coverage may be incomplete.');}
+    updateSelection(selected);section.appendChild(status);
+    if(related.length){
+      section.appendChild(node('p','ob-wp-benchmark-note',tr('以下标准覆盖关联个人任务的完整验收；本 BOT 只承担上方工作步骤或首个交付物所界定的职责，并非每个 BOT 都负责全部步骤。','The criteria below cover the full linked personal task. This BOT is responsible only for work assigned in the workflow steps or defined by the first deliverable above; this does not make every BOT responsible for every step.')));
+      section.appendChild(node('p','ob-wp-benchmark-summary',related.length+tr(' 个关联用例 / 全部 ',' related case(s) / ')+array(plan.cases).length));
+      var list=node('ol','ob-wp-benchmark-cases');related.forEach(function(item,index){appendBenchmarkCase(list,item,index,array(plan.habits),{showWorkflowScopeNote:false});});section.appendChild(list);
+    }else section.appendChild(node('p','ob-wp-benchmark-note',tr('此角色没有关联的验收用例提案。','No acceptance case proposals are linked to this role.')));
+    parent.appendChild(section);section._updateSelection=updateSelection;return section;
+  }
   function appendWorkflowStep(parent,step,index){
     var item=node('li','ob-wp-brief-step');
     item.appendChild(node('h5','',workflowStepTitle(step,index)));
@@ -197,6 +441,7 @@
     return {
       name:String(draft.name||''),
       leaderRoleId:String(draft.leaderRoleId||''),
+      benchmarkPlan:cloneBrief(draft.benchmarkPlan),
       bots:array(draft.bots).map(function(sourceBot,index){
         var bot=sourceBot&&typeof sourceBot==='object'?sourceBot:{};
         var roleId=String(bot.roleId||('role-'+(index+1)));
@@ -397,7 +642,7 @@
     }
     parent.appendChild(section);
   }
-  function appendBotInstanceDetails(parent,botId,bot,batch,session,invoke,detailsByBot){
+  function appendBotInstanceDetails(parent,botId,bot,batch,session,invoke,detailsByBot,benchmarkOverride){
     var disclosure=node('details','ob-wp-instance-details');
     disclosure.appendChild(node('summary','',tr('BOT详情','BOT details')));
     var body=node('div','ob-wp-instance-details-body'),status=node('p','ob-wp-instance-status'),refresh=makeButton(tr('刷新 BOT 详情','Refresh BOT details'),'ob-wp-secondary'),content=node('div','ob-wp-instance-content');
@@ -406,6 +651,7 @@
     function render(snapshot){
       content.replaceChildren();
       appendBotBrief(content,bot.brief);
+      appendRoleBenchmark(content,benchmarkOverride||benchmarkPlanFrom(batch),bot.roleId,true);
       appendBotSnapshot(content,snapshot);
     }
     function currentSnapshot(){return detailsByBot&&detailsByBot[botId]||null;}
@@ -440,13 +686,14 @@
     else render(null);
     return disclosure;
   }
-  function appendBotSettings(parent,batch,session,onOpenSettings,onOpenResources,invoke,expanded){
+  function appendBotSettings(parent,batch,session,onOpenSettings,onOpenResources,invoke,expanded,benchmarkOverride){
     var bots=array(batch&&batch.draft&&batch.draft.bots).filter(function(bot){return bot&&bot.selected!==false;});
     var botIds=array(batch&&batch.botIds);
     if(!bots.length&&botIds.length)bots=botIds.map(function(id){return {roleId:id,name:id,selected:true};});
     if(!bots.length)return;
     var details=node('details','ob-wp-bot-settings');details.open=!!expanded;
     details.appendChild(node('summary','',tr('BOT 详情与设置','BOT details and settings')+' · '+bots.length));
+    appendBenchmarkPlan(details,benchmarkOverride||benchmarkPlanFrom(batch));
     var detailsByBot=Object.assign({},batch&&batch.botDetails||{});
     var list=node('div','ob-wp-bot-cards');
     bots.forEach(function(bot,index){
@@ -454,7 +701,7 @@
       var card=node('article','ob-wp-bot-card'),head=node('div','ob-wp-bot-card-head');
       if(bot.avatar){var avatar=node('span','ob-wp-bot-link-avatar');setAvatarPreview(avatar,bot.avatar,bot.color);head.appendChild(avatar);}
       head.appendChild(node('strong','',bot.name||bot.roleId||botId||tr('未命名 BOT','Unnamed BOT')));card.appendChild(head);
-      appendBotInstanceDetails(card,botId,bot,batch,session,invoke,detailsByBot);
+      appendBotInstanceDetails(card,botId,bot,batch,session,invoke,detailsByBot,benchmarkOverride);
       var actions=node('div','ob-wp-bot-card-actions');
       if(typeof onOpenSettings==='function')actions.appendChild(makeButton(tr('原 BOT 模型设置','Original BOT model settings'),'ob-wp-secondary',function(){
         openSettings(session,onOpenSettings,{botId:botId,batch:batch,roleId:bot.roleId,bot:bot});
@@ -465,7 +712,7 @@
       if(actions.childElementCount)card.appendChild(actions);
       list.appendChild(card);
     });
-    details.appendChild(list);parent.appendChild(details);
+    details.appendChild(list);parent.appendChild(details);return details;
   }
   function renderPreviewWarnings(parent,preview,allowExisting){
     var conflicts=array(preview.conflicts),warnings=array(preview.warnings),errors=array(preview.errors);
@@ -520,6 +767,7 @@
     else todo.appendChild(node('p','',tr('预览未列出额外前提；账号与知识库仍未连接。','No additional requirements were listed; accounts and knowledge sources remain unconnected.')));
     guidance.appendChild(todo);
     appendBotBrief(guidance,bot.brief);
+    var roleBenchmark=appendRoleBenchmark(guidance,draft.benchmarkPlan,bot.roleId,bot.selected);
     var fieldset=node('fieldset','ob-wp-fields');fieldset.disabled=!bot.selected;
     fieldset.appendChild(roleId);
     var nameInput=node('input','ob-wp-control');nameInput.type='text';nameInput.maxLength=40;nameInput.value=bot.name;nameInput.required=true;nameInput.dataset.botField='name';nameInput.dataset.roleId=bot.roleId;
@@ -562,6 +810,7 @@
       var selectedCount=draft.bots.filter(function(item){return item.selected;}).length;
       if(!include.checked&&selectedCount<=1){include.checked=true;setStatus(session,tr('至少保留一个 BOT。','Keep at least one BOT in the plan.'),'warning');return;}
       bot.selected=include.checked;
+      if(roleBenchmark&&roleBenchmark._updateSelection)roleBenchmark._updateSelection(bot.selected);
       if(!bot.selected&&draft.leaderRoleId===bot.roleId){var next=draft.bots.find(function(item){return item.selected;});draft.leaderRoleId=next?next.roleId:'';}
       sync();
       session.body.querySelectorAll('[data-leader-role]').forEach(function(input){
@@ -584,11 +833,14 @@
     card._sync=sync;
     return card;
   }
-  function renderExistingPreview(session,existing,onOpenSettings,onOpenResources,invoke){
+  function renderExistingPreview(session,existing,onOpenSettings,onOpenResources,invoke,preview,onApplied){
     var body=session.body;
     var applied=existing.status==='applied';
     var message=applied?tr('这批方案已经应用，不会再次创建。','This plan has already been applied and will not create another batch.'):tr('已有此方案的批次记录。先在管理列表确认当前状态，再继续操作。','A batch record already exists for this plan. Check its current state in the management list before continuing.');
     pushCallout(body,applied?tr('已有初始化结果','Existing setup'):tr('已有批次记录','Existing batch'),message,'warning');
+    var benchmarkUpdate=preview&&preview.benchmarkUpdate&&preview.benchmarkUpdate.benchmarkPlan&&typeof preview.benchmarkUpdate.benchmarkPlan==='object'?preview.benchmarkUpdate.benchmarkPlan:null;
+    var benchmarkUpdateNotice=null;
+    if(applied&&benchmarkUpdate)benchmarkUpdateNotice=pushCallout(body,tr('个人 Benchmark 有更新待审阅','Personal Benchmark update to review'),tr('下方展示本次提案。提交只更新个人 Benchmark 目录，不会重新创建 BOT、重置空间或更改账户配置。','The proposal is shown below. Submitting updates only the personal Benchmark catalog; it does not recreate BOTs, reset the space or change account settings.'),'info');
     var facts=node('dl','ob-wp-facts');
     [['批次 ID','Batch ID',existing.batchId],['状态','Status',displayStatus(existing.status)],['工作区','Workspace',existing.name],['Space ID','Space ID',existing.spaceId],['BOT 数','BOTs',array(existing.botIds).length]].forEach(function(row){
       if(row[2]===undefined||row[2]===null||row[2]==='')return;
@@ -596,8 +848,40 @@
     });
     body.appendChild(facts);
     if(existing.backupPath){var location=node('details','ob-wp-path-details');location.append(node('summary','',tr('查看备份位置','View backup location')),node('code','ob-wp-path',existing.backupPath));body.appendChild(location);}
-    if(applied)appendBotSettings(body,existing,session,onOpenSettings,onOpenResources,invoke,true);
-    return null;
+    var settings=applied?appendBotSettings(body,existing,session,onOpenSettings,onOpenResources,invoke,true,benchmarkUpdate):null;
+    if(!applied||!benchmarkUpdate)return null;
+    if(!String(preview.previewToken||'')){
+      pushCallout(body,tr('无法提交更新','Update unavailable'),tr('此更新预览没有有效令牌。请取消并重新导入原方案文件以生成新预览。','This update preview has no valid token. Cancel and reimport the original plan to generate a fresh preview.'),'danger');
+      return null;
+    }
+    var updateButton=makeButton(benchmarkPlanFrom(existing)?tr('更新个人 Benchmark','Update personal Benchmark'):tr('补充个人 Benchmark','Add personal Benchmark'),'ob-wp-primary');
+    var busy=false;
+    updateButton.addEventListener('click',async function(){
+      if(busy||updateButton.disabled)return;
+      busy=true;updateButton.disabled=true;setStatus(session,tr('正在保存个人 Benchmark…','Saving personal Benchmark…'),'info');
+      try{
+        if(typeof invoke!=='function')throw new Error(tr('宿主工作区接口不可用。','The host workspace interface is unavailable.'));
+        var result=await invoke('update-benchmark',{previewToken:preview.previewToken});
+        var confirmed=!!(result&&result.ok===true&&(result.benchmarkUpdated===true||result.duplicate===true));
+        var resultBatch=result&&result.batch,storedPlan=benchmarkPlanFrom(resultBatch);
+        var validBatch=!!(resultBatch&&resultBatch.batchId===existing.batchId&&resultBatch.status==='applied'&&storedPlan);
+        if(!confirmed||!validBatch){
+          busy=false;updateButton.disabled=false;
+          var fallback=!confirmed?tr('宿主尚未确认 Benchmark 更新。可用同一预览重试，或取消后重新导入。','The host has not confirmed the Benchmark update. Retry with this preview or cancel and reimport.'):tr('更新回执缺少此已应用批次的已保存目录，结果未确认。请刷新批次状态或重新导入。','The receipt did not include the stored catalog for this applied batch. The result is unconfirmed; refresh batch status or reimport.');
+          setStatus(session,valueText(result&&result.message,fallback),'error');return;
+        }
+        if(benchmarkUpdateNotice)benchmarkUpdateNotice.remove();
+        if(settings)settings.remove();
+        settings=appendBotSettings(body,resultBatch,session,onOpenSettings,onOpenResources,invoke,true,storedPlan);
+        callCallback(onApplied,result);
+        updateButton.textContent=result.duplicate?tr('个人 Benchmark 已保存','Personal Benchmark saved'):tr('个人 Benchmark 已更新','Personal Benchmark updated');
+        setStatus(session,result.duplicate?tr('这是同一更新的幂等回执；宿主返回已保存目录。','This is an idempotent receipt for the same update; the host returned the stored catalog.'):tr('宿主已确认个人 Benchmark 更新。BOT 与账户配置未重建或更改。','The host confirmed the personal Benchmark update. BOTs and account settings were not recreated or changed.'),'success');
+      }catch(error){
+        busy=false;updateButton.disabled=false;
+        setStatus(session,(error&&error.message?error.message+' · ':'')+tr('更新结果未确认。保留此预览，可重试或取消后重新导入。','The update result is unconfirmed. This preview is preserved; retry or cancel and reimport.'),'error');
+      }
+    });
+    return updateButton;
   }
   function openPreview(options){
     options=options||{};
@@ -648,11 +932,11 @@
     if(existing){
       if(resuming){
         pushCallout(session.body,tr('初始化尚未完成','Setup is incomplete'),tr('继续操作会使用相同预览令牌和草稿，沿用这个耐久批次，不新建第二批。','Continue with the same preview token and draft. OpenBot will reuse this durable batch instead of creating another.'),'warning');
-        renderExistingPreview(session,existing,options.onOpenSettings,options.onOpenResources,options.invoke);
+        renderExistingPreview(session,existing,options.onOpenSettings,options.onOpenResources,options.invoke,preview,options.onApplied);
         applyButton.textContent=tr('继续初始化','Continue setup');
         setActions(session,[footerCancel,applyButton]);refreshActionState();return session.dialog;
       }
-      var existingSettings=renderExistingPreview(session,existing,options.onOpenSettings,options.onOpenResources,options.invoke);
+      var existingSettings=renderExistingPreview(session,existing,options.onOpenSettings,options.onOpenResources,options.invoke,preview,options.onApplied);
       setActions(session,[footerCancel].concat(existingSettings?[existingSettings]:[]));
       refreshActionState();
       return session.dialog;
@@ -663,6 +947,7 @@
     planHeader.appendChild(addField(tr('工作区名称','Workspace name'),workspaceName,'ob-wp-workspace-name'));
     var selectedSummary=node('p','ob-wp-selection-summary');planHeader.appendChild(selectedSummary);
     session.body.appendChild(planHeader);
+    appendBenchmarkPlan(session.body,draft.benchmarkPlan);
     workspaceName.addEventListener('input',function(){draft.name=workspaceName.value;refreshActionState();});
     function updateSelectedSummary(){
       selectedSummary.textContent=tr('已选择 ','Selected ')+draft.bots.filter(function(bot){return bot.selected;}).length+tr(' / '+draft.bots.length+' 个 BOT',' / '+draft.bots.length+' BOTs');
