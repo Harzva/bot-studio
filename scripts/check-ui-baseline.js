@@ -10,13 +10,13 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 // Registered after actual source Electron interactions and native CXLuna review.
-// Evidence: docs/mobile-web-ui-review.json and actual source-window captures on the internal SSD.
+// Evidence: docs/external-agui-native-ui-review.json and actual source-window captures on the internal SSD.
 // Captured viewport and selector-label limits are recorded; packaged acceptance remains a separate gate.
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261025-mobile-web-reviewed",
-  "uiSourceCommit": "39ac7c57a578937586fe5f751a9d1c031569e5ef",
-  "kernelSourceCommit": "7b1c69d9e71e323afca66e5c63248e8dd0c743fe",
-  "installedSourceSha256": "59c5c9ccecf438682aa275f01c150bf02b079139cec4139dabdafc49a4041361"
+  "id": "openbot-native-ui-20261025-external-agui-reviewed",
+  "uiSourceCommit": "8bcd47834229f5413edc77b9443a5073151ed8a1",
+  "kernelSourceCommit": "cc94e5c707e6d3b4c611b7c1b0f38521f01666f2",
+  "installedSourceSha256": "97237893ae4121c510c3b8177eb06680f41723b2a25a7bb420db2cc0882e73bf"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -466,7 +466,9 @@ const FILES = Object.freeze([
   "renderer/openbot-mobile-web.css",
   "mobile-web/index.html",
   "mobile-web/styles.css",
-  "mobile-web/app.js"
+  "mobile-web/app.js",
+  "renderer/openbot-agui-connections.js",
+  "renderer/openbot-agui-connections.css"
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);

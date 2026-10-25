@@ -458,7 +458,9 @@ const EXPECTED_ADDITIONS = Object.freeze([
   "renderer/openbot-mobile-web.css",
   "mobile-web/index.html",
   "mobile-web/styles.css",
-  "mobile-web/app.js"
+  "mobile-web/app.js",
+  "renderer/openbot-agui-connections.js",
+  "renderer/openbot-agui-connections.css"
 ]);
 const descriptorPath = 'renderer/ui-baseline.json';
 const approved = JSON.parse(fs.readFileSync(path.join(root, descriptorPath), 'utf8'));
@@ -482,7 +484,7 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('draft snapshot validates its schema2 mechanism; this is not visual approval', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, 'openbot-native-ui-20261025-mobile-web-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 446); assert.equal(result.externalResourceTags, 136);
+  assert.equal(result.id, 'openbot-native-ui-20261025-external-agui-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 448); assert.equal(result.externalResourceTags, 138);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
@@ -497,7 +499,7 @@ test('a source copy without Git still verifies and permits new inline backend bi
   assert(!fs.existsSync(f.file('.git')));
 });
 
-for (const file of ['renderer/openbot-local-discovery.js', 'renderer/openbot-local-discovery.css', 'src/bot-role-labels.js', 'renderer/openbot-role-label-settings.css', 'renderer/openbot-executor-switch.js', 'renderer/openbot-executor-switch.css', 'renderer/openbot-team-mode.js', 'renderer/openbot-team-mode.css', 'renderer/openbot-bot-service.js', 'renderer/openbot-bot-service.css', 'src/chat-handoffs.js', 'renderer/openbot-chat-handoffs.js', 'renderer/openbot-chat-handoffs.css', 'renderer/openbot-avatar-theme.css', 'renderer/openbot-i18n.js', 'renderer/openbot-browser.js', 'renderer/openbot-browser.css', 'renderer/assets/app-logos/aliyundrive.png', 'renderer/assets/app-logos/baidu-netdisk.png', 'renderer/assets/app-logos/quark-drive.png', 'renderer/phone-connect.html', 'renderer/openbot-meetings.js', 'renderer/openbot-meetings.css', 'renderer/openbot-bot-dashboard.js', 'renderer/openbot-bot-dashboard.css', 'renderer/org-chart-model.js', 'renderer/openbot-org-chart.js', 'renderer/openbot-org-chart.css', 'renderer/openbot-org-workspaces.js', 'renderer/openbot-org-workspaces.css', 'renderer/openbot-agent-workspace.js', 'renderer/openbot-agent-workspace.css', 'renderer/openbot-quiet-ui.css', 'renderer/openbot-avatars.js', 'src/board-layout.js', 'src/bot-scope.js',
+for (const file of ['renderer/openbot-agui-connections.js', 'renderer/openbot-agui-connections.css', 'renderer/openbot-local-discovery.js', 'renderer/openbot-local-discovery.css', 'src/bot-role-labels.js', 'renderer/openbot-role-label-settings.css', 'renderer/openbot-executor-switch.js', 'renderer/openbot-executor-switch.css', 'renderer/openbot-team-mode.js', 'renderer/openbot-team-mode.css', 'renderer/openbot-bot-service.js', 'renderer/openbot-bot-service.css', 'src/chat-handoffs.js', 'renderer/openbot-chat-handoffs.js', 'renderer/openbot-chat-handoffs.css', 'renderer/openbot-avatar-theme.css', 'renderer/openbot-i18n.js', 'renderer/openbot-browser.js', 'renderer/openbot-browser.css', 'renderer/assets/app-logos/aliyundrive.png', 'renderer/assets/app-logos/baidu-netdisk.png', 'renderer/assets/app-logos/quark-drive.png', 'renderer/phone-connect.html', 'renderer/openbot-meetings.js', 'renderer/openbot-meetings.css', 'renderer/openbot-bot-dashboard.js', 'renderer/openbot-bot-dashboard.css', 'renderer/org-chart-model.js', 'renderer/openbot-org-chart.js', 'renderer/openbot-org-chart.css', 'renderer/openbot-org-workspaces.js', 'renderer/openbot-org-workspaces.css', 'renderer/openbot-agent-workspace.js', 'renderer/openbot-agent-workspace.css', 'renderer/openbot-quiet-ui.css', 'renderer/openbot-avatars.js', 'src/board-layout.js', 'src/bot-scope.js',
   'renderer/openbot-app-catalog.js', 'renderer/openbot-history-media.js', 'renderer/openbot-interactions.js', 'renderer/openbot-interactions.css', 'renderer/openbot-composer-drafts.js', 'renderer/openbot-computer-capabilities.js', 'renderer/openbot-desktop.js', 'renderer/openbot-desktop.css', 'renderer/assets/app-logos/telegram.svg', 'renderer/assets/app-logos/feishu.png', 'renderer/openbot-executor-picker.js', 'renderer/openbot-executor-picker.css', 'renderer/assets/agent-logos/codex.svg', 'renderer/assets/agent-logos/aider.png', 'renderer/assets/agent-logos/generic.svg', 'renderer/assets/agent-logos/manifest.json']) {
   test('rejects a changed native visual asset: ' + file, t => {
     const f = fixture(t); fs.appendFileSync(f.file(file), '\n/* owned old-UI replacement */\n');
@@ -570,7 +572,7 @@ test('CLI fails closed with a relative filename and no source contents when the 
 
 // Explicit literals remain independent from the mutable descriptor under test.
 test('retains all149 legacy paths and exactly292 reviewed additions',()=>{
- assert.equal(EXPECTED_LEGACY.length,149);assert.equal(EXPECTED_ADDITIONS.length,297);
+ assert.equal(EXPECTED_LEGACY.length,149);assert.equal(EXPECTED_ADDITIONS.length,299);
  assert.deepEqual(Object.keys(approved.files),[...EXPECTED_LEGACY,...EXPECTED_ADDITIONS]);
 });
 for(const file of EXPECTED_ADDITIONS)test('rejects changed addition: '+file,t=>{

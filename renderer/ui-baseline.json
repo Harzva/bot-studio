@@ -1,13 +1,13 @@
 {
   "schema": 2,
-  "id": "openbot-native-ui-20261025-mobile-web-reviewed",
-  "uiSourceCommit": "39ac7c57a578937586fe5f751a9d1c031569e5ef",
-  "kernelSourceCommit": "7b1c69d9e71e323afca66e5c63248e8dd0c743fe",
-  "installedSourceSha256": "59c5c9ccecf438682aa275f01c150bf02b079139cec4139dabdafc49a4041361",
+  "id": "openbot-native-ui-20261025-external-agui-reviewed",
+  "uiSourceCommit": "8bcd47834229f5413edc77b9443a5073151ed8a1",
+  "kernelSourceCommit": "cc94e5c707e6d3b4c611b7c1b0f38521f01666f2",
+  "installedSourceSha256": "97237893ae4121c510c3b8177eb06680f41723b2a25a7bb420db2cc0882e73bf",
   "files": {
     "renderer/openbot-local-discovery.js": "dce89f01b42f26e16ddc2108359193efbd60493269d2cea2d57c3afdad11ce9c",
     "renderer/openbot-local-discovery.css": "47ce14d4ab61922bc2f820627b972637a5bca80248e84f8d0fb4cb237b9223a6",
-    "renderer/openbot-executor-switch.js": "7d2824e56138c9587e4cfd1624fccab722862f7a11d5393e83f2a98c29ac0b5c",
+    "renderer/openbot-executor-switch.js": "5e2817e45135680e489bd5c281fcf2914a54f02e0d7aea5561b9eb91db3459b9",
     "renderer/openbot-executor-switch.css": "7a9f7cb67f665293f94bb085bf60a208ef4ff0387691a6d5ea10b864fb25ab1c",
     "renderer/openbot-feishu.js": "34749515ef1bce8844bc394bf12c0f85f22ec8209b318f0691889dcf69144785",
     "renderer/openbot-feishu.css": "5df68f1c64565d68186562c3dc7a96e75a3c5ff8e4144c326974e253ca81e9e6",
@@ -450,7 +450,9 @@
     "renderer/openbot-mobile-web.css": "5dacd2041067ad4dfb54c00870e63a965a55104f08ab7a755016255f9cfc5d45",
     "mobile-web/index.html": "a2ab8e7e9f091cac0a647bb8aa901747d257081b23db80f9c087a4eaa885971e",
     "mobile-web/styles.css": "228b6604924102d0d8bec7934d57afc107e8c1abd900a033e2491ba133209b42",
-    "mobile-web/app.js": "40f8546c294abd2870ccd60d6e0f6bb0127b9e53a296b6be22c9cbfbddced5d1"
+    "mobile-web/app.js": "40f8546c294abd2870ccd60d6e0f6bb0127b9e53a296b6be22c9cbfbddced5d1",
+    "renderer/openbot-agui-connections.js": "c4e9514eceae8c0ac67d7c850f84ec4ce7040bf67718dd5ddd881de7f74f7e23",
+    "renderer/openbot-agui-connections.css": "1baa316cd52d55a5647e59437368432e3aedec2a3bb63e8e2b429bd2562c1c0f"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
@@ -459,7 +461,7 @@
   },
   "externalResources": {
     "file": "renderer/index.html",
-    "tags": 136,
-    "sha256": "09904168e79d636df026c1d77711f490525f6f5e9d1433a9fc0ea14aa27aa147"
+    "tags": 138,
+    "sha256": "f8c57b4ae41c34b496ab3f8a65ebdc1d3e555ebee82e3f605df412a31ab947e9"
   }
 }
