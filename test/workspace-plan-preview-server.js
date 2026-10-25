@@ -36,6 +36,7 @@ const server = http.createServer(async (req, res) => {
       const { action, input } = JSON.parse(bytes); let result;
       if (action === 'preview') result = importer.preview(bundle);
       else if (action === 'apply') result = await importer.apply(input);
+      else if (action === 'inspect') result = await importer.inspect(input);
       else if (action === 'list') result = { ...importer.list(), pendingReset: reset.pending(), lastResult: reset.lastResult() };
       else if (action === 'reset-preview') result = reset.preview(input);
       else if (action === 'reset') {
@@ -55,7 +56,7 @@ const server = http.createServer(async (req, res) => {
       const script = `<script>
       const confirmPreviewReset=()=>new Promise(resolve=>{const modal=document.createElement('dialog');modal.setAttribute('aria-label','确认隔离演示重置');modal.innerHTML='<p>此演示将备份并重置隔离空间，真实 OpenBot 资料不受影响。</p><button autofocus data-cancel>取消演示重置</button> <button data-confirm>确认演示重置</button>';const finish=answer=>{modal.close();modal.remove();resolve(answer);};modal.querySelector('[data-cancel]').onclick=()=>finish(false);modal.querySelector('[data-confirm]').onclick=()=>finish(true);modal.oncancel=event=>{event.preventDefault();finish(false);};document.body.append(modal);modal.showModal();});
       const invoke=async(action,input={})=>{if(action==='reset'&&!await confirmPreviewReset())return {ok:false,canceled:true};return fetch('/plan',{method:'POST',headers:{'content-type':'application/json','x-preview-token':${JSON.stringify(token)}},body:JSON.stringify({action,input})}).then(r=>r.json());};
-      const options={invoke,onApplied:r=>{window.previewApplied=r;},onOpenSettings:({botId})=>{document.getElementById('preview-note').textContent='已选择 '+botId+' 的设置入口（浏览器展示）';},onContinueImport:()=>showPreview()};
+      const options={invoke,onApplied:r=>{window.previewApplied=r;},onOpenSettings:({botId})=>{document.getElementById('preview-note').textContent='已选择 '+botId+' 的设置入口（浏览器展示）';},onOpenResources:({botId,batch})=>{document.getElementById('preview-note').textContent='已选择 '+batch.name+' / '+botId+' 的空间资料与技能入口（浏览器展示）';},onContinueImport:()=>showPreview()};
       async function showPreview(){window.OpenBotWorkspacePlan.open({...options,preview:await invoke('preview')});}
       document.addEventListener('DOMContentLoaded',()=>{const bar=document.createElement('div');bar.style='position:fixed;z-index:9999;bottom:8px;left:8px;background:var(--bg-panel,#fff);color:var(--text,#111);padding:8px;border:1px solid #aaa;font:12px system-ui';bar.innerHTML='<span id="preview-note">源码浏览器演示 · 隔离资料 · 不执行模型</span> <button id="preview-open">导入方案预览</button> <button id="preview-manage">管理导入空间</button>';document.body.append(bar);document.getElementById('preview-open').onclick=showPreview;document.getElementById('preview-manage').onclick=()=>window.OpenBotWorkspacePlan.manage(options);showPreview();});
       </script>`;

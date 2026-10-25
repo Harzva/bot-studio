@@ -6996,6 +6996,12 @@ function workspacePlanOptions(){
       bridge.getConfig().then(function(c){applyConfigView(c);syncSettingsProfile(false);}).catch(function(e){profileStatus(e.message);});
     },
     onContinueImport: function(){importFleet();},
+    onOpenResources: function(selection){
+      if(window.OpenBotOrgWorkspaces&&window.OpenBotOrgWorkspaces.openAssetsFor){
+        return window.OpenBotOrgWorkspaces.openAssetsFor({spaceId:selection.batch.spaceId,botId:selection.botId});
+      }
+      toast(tr('空间资料面板尚未加载。','The space resources panel has not loaded.'));
+    },
     onOpenSettings: function(selection){
       var id=selection.botId||(selection.batch&&selection.batch.botIds&&selection.batch.botIds[0]);
       var selected=id&&botById(id);

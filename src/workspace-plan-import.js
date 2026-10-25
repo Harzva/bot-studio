@@ -7,6 +7,8 @@ const crypto = require('node:crypto');
 const meta = require('./meta-profile');
 const { validBotId } = require('./persistence');
 const { clone, hash, fail, read, write } = require('./workspace-plan-files');
+const { normalizeBrief, briefFromWorkflow, legacyIdentity } = require('./workspace-plan-brief');
+const { inspectResources } = require('./workspace-plan-resources');
 const FILE = 'workspace-plan-imports.json';
 const SCHEMA = 'openbot.workspace-plan-imports/1';
 const EXECUTORS = ['dsh', 'pi', 'agent:codex'];
@@ -29,7 +31,8 @@ function normalizeDraft(input, original) {
     return { roleId: bot.roleId, name: text(bot.name, 40, 'BOT 名称'), persona: text(bot.persona, 8000, '人设', true),
       avatar, color: bot.color, executorId: bot.executorId, model: text(bot.model || '', 120, '模型', true), selected: bot.selected,
       reason: text(source.reason || '', 3000, '推荐原因', true),
-      requirements: array(source.requirements || [], 20, '待配置项').map(item => text(item, 1000, '待配置项')) };
+      requirements: array(source.requirements || [], 20, '待配置项').map(item => text(item, 1000, '待配置项')),
+      brief: normalizeBrief(source.brief || {}) };
   });
   if (!bots.length || new Set(bots.map(b => b.roleId)).size !== bots.length || original && bots.length !== original.bots.length) fail('WORKSPACE_PLAN_INVALID', 'BOT 列表无效。');
   if (!bots.some(b => b.selected && b.roleId === input.leaderRoleId)) fail('WORKSPACE_PLAN_INVALID', '请选择一个已选 BOT 作为空间负责人。');
@@ -45,7 +48,7 @@ function adaptWorkflow(bundle) {
     return { roleId: role.id, name: role.name, persona: text(role.purpose, 4000, '职责'),
       avatar: ['orbit', 'pebble', 'luma', 'nook', 'sprout', 'peek', 'wink'][index % 7], color: '#5b8cff',
       executorId: recommendation.primaryBinding, model: '', selected: true,
-      reason: recommendation.why || role.reason || '', requirements: recommendation.requirements || [] };
+      reason: recommendation.why || role.reason || '', requirements: recommendation.requirements || [], brief: briefFromWorkflow(bundle, role) };
   });
   return normalizeDraft({ name: text(String(bundle.subject || '我的'), 80, '方案名称') + ' 的 BOT 空间', leaderRoleId: bots[0]?.roleId, bots });
 }
@@ -67,12 +70,12 @@ function publicBatch(b) {
   return { batchId: b.batchId, sourceDigest: b.sourceDigest, status: b.status, name: b.draft.name,
     spaceId: b.spaceId || null, botIds: b.botIds, backupPath: b.backupPath || null, draft: clone(b.draft) };
 }
-function createWorkspacePlanImport({ home, getState, getConfig, commit, getOrganization, isIdle, reservedBotIds = () => [] }) {
+function createWorkspacePlanImport({ home, getState, getConfig, commit, getOrganization, isIdle, reservedBotIds = () => [], getOpenedWorkspace = async () => null }) {
   const previews = new Map();
   const revision = () => hash([getState(), getConfig()]);
   function existing(ledger, digest) { return ledger.batches.findLast(b => b.sourceDigest === digest && b.status !== 'reset'); }
   function preview(bundle) {
-    const draft = adaptWorkflow(bundle), sourceDigest = hash(draft), prior = existing(loadLedger(home), sourceDigest);
+    const draft = adaptWorkflow(bundle), sourceDigest = hash(legacyIdentity(draft)), prior = existing(loadLedger(home), sourceDigest);
     const names = new Set(getState().bots.map(b => b.name)), nameWarnings = [];
     if (!prior) for (const bot of draft.bots) {
       const base = bot.name; let suffix = 2;
@@ -81,10 +84,10 @@ function createWorkspacePlanImport({ home, getState, getConfig, commit, getOrgan
       names.add(bot.name);
     }
     const previewToken = crypto.randomUUID();
-    previews.clear(); previews.set(previewToken, { draft, sourceDigest, revision: revision() });
+    previews.clear(); previews.set(previewToken, { draft: clone(draft), sourceDigest, revision: revision() });
     return { ok: true, previewToken, sourceDigest, draft: prior ? clone(prior.draft) : draft, existing: prior ? publicBatch(prior) : null,
       conflicts: [],
-      warnings: [...nameWarnings, '初始化只创建所选角色，不会自动安装市场候选模板。', '导入后工具权限关闭，模型账户与本机 Codex 需在设置中显式连接。', '当前空间群聊只支持 API BOT；Codex 配置会保留，可在 BOT 对话中连接使用。'] };
+      warnings: [...nameWarnings, '初始化只创建所选角色，不会自动安装市场候选模板。', '导入后工具权限关闭，模型账户与本机 Codex 需在设置中显式连接。', '当前空间会话只支持 API BOT；Codex 配置会保留，可在独立 BOT 对话中连接使用。'] };
   }
   async function apply(input) {
     const p = previews.get(input?.previewToken);
@@ -92,7 +95,7 @@ function createWorkspacePlanImport({ home, getState, getConfig, commit, getOrgan
     let ledger = loadLedger(home), batch = existing(ledger, p.sourceDigest);
     if (batch?.status === 'applied') return { ok: true, batch: publicBatch(batch), state: clone(getState()), duplicate: true };
     const draft = normalizeDraft(input.draft, p.draft);
-    if (batch && hash(draft) !== hash(batch.draft)) fail('WORKSPACE_PLAN_PENDING', '初始化尚未完成，请保留原设置重试。');
+    if (batch && hash(draft) !== hash(normalizeDraft(batch.draft, batch.sourceDraft))) fail('WORKSPACE_PLAN_PENDING', '初始化尚未完成，请保留原设置重试。');
     if (!isIdle()) fail('WORKSPACE_PLAN_BUSY', '请先停止任务、对话和检测，再初始化空间。');
     const organization = await getOrganization();
     // No await between the final revision check and the synchronous durable
@@ -148,6 +151,12 @@ function createWorkspacePlanImport({ home, getState, getConfig, commit, getOrgan
     write(path.join(home, FILE), ledger);
     return { ok: true, batch: publicBatch(batch), state: clone(getState()) };
   }
-  return { preview, apply, list: () => ({ ok: true, batches: loadLedger(home).batches.map(publicBatch) }) };
+  async function inspect(input) {
+    const batch = loadLedger(home).batches.find(b => b.batchId === input?.batchId);
+    if (!batch || batch.status !== 'applied') fail('WORKSPACE_PLAN_INVALID', '只能查看已初始化空间的当前实例配置。');
+    const organization = await getOrganization(), workspace = await getOpenedWorkspace();
+    return inspectResources({ batch, organization, state: getState(), config: getConfig(), workspace });
+  }
+  return { preview, apply, inspect, list: () => ({ ok: true, batches: loadLedger(home).batches.map(publicBatch) }) };
 }
 module.exports = { createWorkspacePlanImport, adaptWorkflow, normalizeDraft, loadLedger, publicBatch, FILE, SCHEMA };

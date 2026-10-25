@@ -15,6 +15,7 @@ const { createWorkspacePlanReset, prepareWorkspacePlanReset, loadResetSnapshot }
 const { assertWorkspaceDispatch } = require('../src/agent-workspace-binding');
 const { verifyArchive } = require('../src/unified-workspace-recovery');
 const { hash, write, read, lifecycleRoot } = require('../src/workspace-plan-files');
+const { directoryScope } = require('../src/workspace-plan-resources');
 const copy = value => JSON.parse(JSON.stringify(value));
 function bundle() {
   return { schemaVersion: 'mate.workflow-plan/0.4', subject: '示例团队', codexAudit: { secret: 'MUST_NOT_COPY' }, roles:
@@ -36,7 +37,7 @@ async function fixture(t) {
   const originalSpace = org.createSpace({ name: '原有空间', leaderBotId: 'owner', memberBotIds: ['owner'], requestId: 'existing-space' }).spaces[0];
   let idle = true, failCreate = false;
   const importer = () => createWorkspacePlanImport({ home, getState: () => state, getConfig: () => config, isIdle: () => idle,
-    getOrganization: async () => { const service = await openOrg(); return { createSpace(input) { if (failCreate) { failCreate = false; throw Error('injected after bot commit'); } return service.createSpace(input); } }; },
+    getOrganization: async () => { const service = await openOrg(); return { ...service, createSpace(input) { if (failCreate) { failCreate = false; throw Error('injected after bot commit'); } return service.createSpace(input); } }; },
     commit(next, nextConfig) { commitProfile(home, { state: next, configData: nextConfig }); state = next; config = nextConfig; } });
   const f = { home, root, importer, get state() { return state; }, set state(v) { state = v; }, get config() { return config; },
     get org() { return org; }, originalSpace, setIdle(v) { idle = v; }, failCreate() { failCreate = true; },
@@ -53,6 +54,50 @@ test('preview allowlists recommendations without writes, audit data or executabl
   assert.equal(p.draft.bots.length, 3); assert.deepEqual(p.draft.bots.map(b => b.executorId), ['dsh', 'pi', 'agent:codex']);
   assert(!JSON.stringify(p).includes('MUST_NOT_COPY')); assert(!JSON.stringify(p).includes('toolPermissions'));
   assert(fs.readFileSync(path.join(f.home, 'bots.json')).equals(before)); assert.equal(loadLedger(f.home).batches.length, 0);
+});
+test('resource brief keeps evidence and work inputs without importing skills, contents or read grants', async t => {
+  const f = await fixture(t), imp = f.importer(), original = bundle(), first = imp.preview(original);
+  const source = bundle(); source.roles[0].firstResult = '交付检查表'; source.roles[0].confirm = '本人批准';
+  source.roles[0].resourcePlan = { skills: [{ id: 'capability', name: '规格设计', summary: '待实现的能力', sourceRefs: ['ev_1'], content: 'PRIVATE_BODY' }],
+    materials: [{ id: 'material', name: '获准资料', description: '核对版本', sourceRefs: ['ev_1'], root: '/private/secret', content: 'PRIVATE_BODY' }],
+    fileAccess: { status: 'granted', requestedRoots: ['/private/secret'] } };
+  source.workflows = [{ id: 'flow', name: '交付流程', steps: [{ actor: 'role_0', action: '核对', input: '获准资料', output: '清单', humanGate: '本人批准' }] }];
+  source.dependencyEvidence = { skills: [{ id: 'candidate', name: '流程候选技能', summary: '仅为流程证据', presence: 'observed', sourceLevel: 'file-observed' }],
+    generatedWorkflows: [{ id: 'flow', reuseSkillRefs: ['candidate'] }] };
+  const preview = imp.preview(source), brief = preview.draft.bots[0].brief;
+  assert.equal(preview.sourceDigest, first.sourceDigest, 'resource-only enrichment must not duplicate a previously imported source');
+  assert.equal(brief.firstResult, '交付检查表'); assert.equal(brief.steps[0].input, '获准资料');
+  assert.deepEqual(brief.skills.map(s => s.scope), ['workflow', 'role']); assert.deepEqual(brief.skills[1].sourceRefs, ['ev_1']);
+  assert.deepEqual(brief.fileAccess, { status: 'unconfigured', requestedRoots: [] });
+  assert(!JSON.stringify(preview).includes('PRIVATE_BODY')); assert(!JSON.stringify(preview).includes('/private/secret'));
+  preview.draft.bots[0].brief.skills = [{ name: 'FORGED_READINESS' }];
+  const applied = await imp.apply({ previewToken: preview.previewToken, draft: preview.draft });
+  assert.equal(applied.batch.draft.bots[0].brief.skills.length, 2);
+  assert.deepEqual(f.state.bots.find(b => b.id === applied.batch.botIds[0]).skills, []);
+});
+test('resource inspection reports current space instance separately from original bot and omits bodies', async t => {
+  const f = await fixture(t), batch = await f.apply(), botId = batch.botIds[0], key = { spaceId: batch.spaceId, botId };
+  f.state.bots.find(b => b.id === botId).skills = [{ id: 'global', name: 'GLOBAL_PRIVATE_SKILL', desc: 'GLOBAL_BODY' }];
+  const record = f.org.instance(key);
+  f.org.saveInstance({ ...key, expectedRevision: record.revision, patch: { skills: [{ id: 'instance', name: '实例技能', desc: 'PRIVATE_SKILL_BODY' }] } });
+  f.org.instanceFiles({ action: 'write', ...key, name: '需求.txt', content: 'PRIVATE_FILE_BODY', expectedRevision: 0 });
+  const result = await f.importer().inspect({ batchId: batch.batchId }), details = result.botDetails[botId];
+  assert.equal(details.instanceId, record.instanceId); assert.equal(details.skills[0].name, '实例技能');
+  assert.equal(details.skills[0].source, 'instance'); assert.equal(details.skills[0].descriptionPresent, true);
+  assert.equal(details.files[0].name, '需求.txt'); assert.equal(details.directoryScope.status, 'not-inspected');
+  for (const sentinel of ['GLOBAL_PRIVATE_SKILL', 'GLOBAL_BODY', 'PRIVATE_SKILL_BODY', 'PRIVATE_FILE_BODY', 'SENTINEL_EXISTING_KEY']) assert(!JSON.stringify(result).includes(sentinel));
+  assert.match(result.botDetails[batch.botIds[2]].execution.unsupportedReason, /空间会话/);
+  await assert.rejects(f.importer().inspect({ batchId: 'missing' }), { code: 'WORKSPACE_PLAN_INVALID' });
+});
+test('directory summary separates direct and active project associations from unassociated space roots', () => {
+  const rows = { BotInstanceRef: [{ id: 'ref', botId: 'bot' }], Project: [{ id: 'active' }, { id: 'old', archivedAt: 1 }],
+    Thread: [{ botRef: { id: 'ref' }, primaryProjectId: 'old' }], RootBinding: [{ id: 'direct' }, { id: 'project' }, { id: 'archived' }] };
+  const relation = (predicate, type, subject, target) => ({ predicate, subjectRef: { type, id: subject }, objectRef: { id: target } });
+  const workspace = { repository: { listEntities: ({ type }) => rows[type] || [], queryRelations: () => [
+    relation('bot_owns_root', 'BotInstanceRef', 'ref', 'direct'), relation('bot_owns_project', 'BotInstanceRef', 'ref', 'active'),
+    relation('bot_owns_project', 'BotInstanceRef', 'ref', 'old'), relation('project_binds_root', 'Project', 'active', 'project'),
+    relation('project_binds_root', 'Project', 'old', 'archived')] }, publicRoot: r => ({ ...r, path: '/example/' + r.id, status: 'online' }) };
+  assert.deepEqual(directoryScope(workspace, 'space', 'bot').roots.map(r => r.association), ['direct', 'project', 'space-only']);
 });
 test('edited initialization preserves existing bots/config and imports inert mixed executors', async t => {
   const f = await fixture(t), original = copy(f.state.bots[0]), configuration = copy(f.config), imp = f.importer(), p = imp.preview(bundle());

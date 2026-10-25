@@ -49,7 +49,8 @@ function fixture(options = {}) {
     { version: 2, digest: 'digest-2', revoked: false, knowledgeCount: 2, skillCount: 2 }
   ] };
   const bridge = {
-    orgWorkspaceView() { return { messages: [], runs: [], memories: [] }; },
+    orgWorkspaceState() { return options.onState ? options.onState() : clone(options.navigationState || {}); },
+    orgWorkspaceView(input) { return { ...input, messages: [], runs: [], memories: [] }; },
     orgWorkspaceAssets(input) {
       calls.push({ kind: 'assets', input: clone(input) });
       if (options.onAssets) { const result = options.onAssets(input, calls); if (result !== undefined) return result; }
@@ -69,13 +70,13 @@ function fixture(options = {}) {
     }
   };
   const expose = `
-    root.__assetsTest = { setup: function(value){ bridge=value.bridge; open=true; lifeEpoch=1; view='chat'; model={revision:1,bots:[{id:'bot_a',name:'Bot A'}],spaces:[{id:'space_a',name:'A',leaderBotId:'bot_a',memberBotIds:['bot_a']}],instances:[{instanceId:'instance_00000000-0000-4000-8000-000000000000',spaceId:'space_a',botId:'bot_a',revision:3,name:'Bot A',avatar:'orbit',color:'#5b8cff',sharedAssets:{version:1,disabledSkillIds:['skill-old']},sharedAssetsLatestVersion:2,sharedAssetsUpdateAvailable:true}]}; current={spaceId:'space_a',botId:'bot_a',mode:'private'}; dom.main=value.main; dom.status=value.status; }, open:openAssetsPanel, close:closeAssetsPanel, cancel:function(){bindAssetVersion('');}, write:writeAssetFile, remove:removeAssetFile, snapshot:function(){return JSON.parse(JSON.stringify({ui:assetsUi,drafts:assetsDrafts}));} };
+    root.__assetsTest = { prepareNavigation: function(){ dom=Object.create(null);createModal();initialized=true; }, setup: function(value){ bridge=value.bridge; open=true; lifeEpoch=1; view='chat'; model={revision:1,bots:[{id:'bot_a',name:'Bot A'}],spaces:[{id:'space_a',name:'A',leaderBotId:'bot_a',memberBotIds:['bot_a']}],instances:[{instanceId:'instance_00000000-0000-4000-8000-000000000000',spaceId:'space_a',botId:'bot_a',revision:3,name:'Bot A',avatar:'orbit',color:'#5b8cff',sharedAssets:{version:1,disabledSkillIds:['skill-old']},sharedAssetsLatestVersion:2,sharedAssetsUpdateAvailable:true}]}; current={spaceId:'space_a',botId:'bot_a',mode:'private'}; dom.main=value.main; dom.status=value.status; }, open:openAssetsPanel, close:closeAssetsPanel, cancel:function(){bindAssetVersion('');}, write:writeAssetFile, remove:removeAssetFile, snapshot:function(){return JSON.parse(JSON.stringify({ui:assetsUi,drafts:assetsDrafts}));} };
   `;
   const window = { crypto: { randomUUID: () => '11111111-2222-4333-8444-555555555555' }, confirm: message => { confirms.push(message); return options.confirm ? options.confirm(message) : true; } };
   const context = vm.createContext({ window, document, setTimeout, clearTimeout, console });
   vm.runInContext(renderer.replace('  root.OpenBotOrgWorkspaces={', expose + '  root.OpenBotOrgWorkspaces={'), context, { filename: 'openbot-org-workspaces.js' });
   const editor = window.__assetsTest; editor.setup({ bridge, main, status });
-  return { editor, document, main, status, calls, confirms, type(selector, value) { const node = main.querySelector(selector); assert(node); node.value = value; (node.listeners.input || []).forEach(callback => callback({ target: node })); return node; }, click(node) { assert(node); assert.equal(node.disabled, false, 'a disabled control must not receive a user click'); (node.listeners.click || []).forEach(callback => callback({ target: node })); }, submit(form) { (form.listeners.submit || []).forEach(callback => callback({ preventDefault() {} })); } };
+  return { editor, api: window.OpenBotOrgWorkspaces, document, main, status, calls, confirms, type(selector, value) { const node = main.querySelector(selector); assert(node); node.value = value; (node.listeners.input || []).forEach(callback => callback({ target: node })); return node; }, click(node) { assert(node); assert.equal(node.disabled, false, 'a disabled control must not receive a user click'); (node.listeners.click || []).forEach(callback => callback({ target: node })); }, submit(form) { (form.listeners.submit || []).forEach(callback => callback({ preventDefault() {} })); } };
 }
 
 test('private assets panel loads class catalog and upgrade comparison without group files', async () => {
@@ -309,4 +310,35 @@ test('a trimmed new-file name can recover from a concurrent create without leavi
   assert.equal(f.main.querySelector('[data-assets-file-content]').value, 'SPACE_DRAFT');
   f.click(f.document.getElementById('org-workspaces-assets-conflict-save-draft')); await flush();
   assert.equal(f.calls.filter(call => call.kind === 'files' && call.input.action === 'write').length, 2);
+});
+
+
+function navigationState() {
+  return { revision: 1, bots: [{ id: 'bot_a', name: 'Bot A' }, { id: 'bot_b', name: 'Bot B' }],
+    spaces: [{ id: 'space_a', name: 'A', leaderBotId: 'bot_a', memberBotIds: ['bot_a', 'bot_b'] }], instances: [] };
+}
+test('imported-space resources navigation selects the exact non-leader instance after normal view loading', async () => {
+  const f = fixture({ navigationState: navigationState() }); f.editor.prepareNavigation();
+  await f.api.openAssetsFor({ spaceId: 'space_a', botId: 'bot_b' }); await flush();
+  assert.deepEqual(clone(f.api.getSelection()), { spaceId: 'space_a', botId: 'bot_b', mode: 'private' });
+  assert.equal(f.editor.snapshot().ui.botId, 'bot_b'); assert.equal(f.editor.snapshot().ui.open, true);
+  assert(f.calls.some(c => c.kind === 'files' && c.input.botId === 'bot_b' && c.input.spaceId === 'space_a'));
+});
+test('resources navigation cannot reopen after close or override a later user selection', async () => {
+  for (const action of ['close', 'select']) {
+    const pending = deferred(), f = fixture({ onState: () => pending.promise }); f.editor.prepareNavigation();
+    const open = f.api.openAssetsFor({ spaceId: 'space_a', botId: 'bot_b' });
+    if (action === 'close') f.api.close(); else f.api.select({ mode: 'group' });
+    pending.resolve(navigationState()); await open; await flush();
+    assert.equal(f.editor.snapshot().ui.open, false);
+    assert.equal(f.calls.filter(c => c.kind === 'files').length, 0);
+  }
+});
+test('a later resource navigation supersedes an earlier pending target', async () => {
+  const first = deferred(); let reads = 0;
+  const f = fixture({ onState: () => ++reads === 1 ? first.promise : navigationState() }); f.editor.prepareNavigation();
+  const old = f.api.openAssetsFor({ spaceId: 'space_a', botId: 'bot_a' });
+  await f.api.openAssetsFor({ spaceId: 'space_a', botId: 'bot_b' });
+  first.resolve(navigationState()); await old; await flush();
+  assert.equal(f.editor.snapshot().ui.botId, 'bot_b');
 });

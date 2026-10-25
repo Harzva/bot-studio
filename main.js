@@ -3220,6 +3220,7 @@ function workspacePlans() {
   if (!workspacePlanImport) workspacePlanImport = createWorkspacePlanImport({
     home: app.getPath('userData'), getState: () => currentState, getConfig: () => config.data,
     getOrganization: getOrgWorkspaceService, isIdle: profileIdle,
+    getOpenedWorkspace: async () => unifiedWorkspaceServicePromise ? await unifiedWorkspaceServicePromise : null,
     reservedBotIds: () => [...reservedBotIds(app.getPath('userData'), secrets.data, board.list()), ...retainedRecords(app.getPath('userData')).botIds],
     commit: (state, configData) => {
       assertExecutionOpen(); settingsCommitContext.assertCurrent();
@@ -4454,6 +4455,7 @@ function registerIpc() {
     try {
       const { importer, reset } = workspacePlans();
       if (action === 'list') return { ...importer.list(), pendingReset: reset.pending(), lastResult: reset.lastResult() };
+      if (action === 'inspect') return await importer.inspect(input);
       if (action === 'apply') {
         const result = await importer.apply(input); sendWorkbench('org-workspaces:changed', {}); return result;
       }

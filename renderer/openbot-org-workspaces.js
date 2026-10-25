@@ -31,6 +31,7 @@
   var open = false;
   var lifeEpoch = 0;
   var viewEpoch = 0;
+  var selectionEpoch = 0;
   var stateEpoch = 0;
   var composing = false;
   var refreshQueued = false;
@@ -1214,19 +1215,19 @@
     }).catch(function(error){setStatus(tr('记忆更新失败：',"Memory update failed: ")+safeText(error && error.message,error),'error');});
   }
   function selectSpace(id){
-    var space=spaceById(id);if(!space)return;rememberComposer();if(assetsUi.open)clearAssetsUi();captureProfileForm();if(profileUi.open&&profileUi.spaceId&&profileUi.draft)profileDrafts[profileUi.spaceId]=profileUi.draft;profileUi.open=false;profileUi.loading=false;profileUi.saving=false;profileUi.casConflict=false;profileTicket++;view='chat';syncViewSwitch();current={spaceId:space.id,botId:space.leaderBotId,mode:'group'};pane=null;showCreate=false;viewEpoch++;renderSpaces();renderMain();notifySelection();loadCurrentView(lifeEpoch);
+    var space=spaceById(id);if(!space)return;selectionEpoch++;rememberComposer();if(assetsUi.open)clearAssetsUi();captureProfileForm();if(profileUi.open&&profileUi.spaceId&&profileUi.draft)profileDrafts[profileUi.spaceId]=profileUi.draft;profileUi.open=false;profileUi.loading=false;profileUi.saving=false;profileUi.casConflict=false;profileTicket++;view='chat';syncViewSwitch();current={spaceId:space.id,botId:space.leaderBotId,mode:'group'};pane=null;showCreate=false;viewEpoch++;renderSpaces();renderMain();notifySelection();loadCurrentView(lifeEpoch);
   }
   function clearSelection(){
     // An empty or invalid persisted space must clear the old pane before the
     // host can render again. Keep its draft keyed to the old conversation,
     // but make every send/stop path fail closed against that old scope.
-    rememberComposer();if(assetsUi.open)clearAssetsUi();if(profileUi.open){captureProfileForm();if(profileUi.spaceId&&profileUi.draft)profileDrafts[profileUi.spaceId]=profileUi.draft;profileUi.open=false;profileUi.loading=false;profileUi.saving=false;profileUi.casConflict=false;profileTicket++;}view='chat';syncViewSwitch();current={spaceId:'',botId:'',mode:'group'};pane=null;showCreate=false;viewEpoch++;renderSpaces();renderMain();notifySelection();
+    selectionEpoch++;rememberComposer();if(assetsUi.open)clearAssetsUi();if(profileUi.open){captureProfileForm();if(profileUi.spaceId&&profileUi.draft)profileDrafts[profileUi.spaceId]=profileUi.draft;profileUi.open=false;profileUi.loading=false;profileUi.saving=false;profileUi.casConflict=false;profileTicket++;}view='chat';syncViewSwitch();current={spaceId:'',botId:'',mode:'group'};pane=null;showCreate=false;viewEpoch++;renderSpaces();renderMain();notifySelection();
   }
   function selectBot(id){
-    var space=currentSpace();if(!space||space.memberBotIds.indexOf(id)<0)return;rememberComposer();if(assetsUi.open)clearAssetsUi();current.botId=id;pane=null;viewEpoch++;renderSpaces();renderMain();notifySelection();loadCurrentView(lifeEpoch);
+    var space=currentSpace();if(!space||space.memberBotIds.indexOf(id)<0)return;selectionEpoch++;rememberComposer();if(assetsUi.open)clearAssetsUi();current.botId=id;pane=null;viewEpoch++;renderSpaces();renderMain();notifySelection();loadCurrentView(lifeEpoch);
   }
   function selectMode(mode){
-    if(mode!=='group'&&mode!=='private')return;rememberComposer();if(assetsUi.open)clearAssetsUi();current.mode=mode;pane=null;viewEpoch++;renderMain();notifySelection();loadCurrentView(lifeEpoch);
+    if(mode!=='group'&&mode!=='private')return;selectionEpoch++;rememberComposer();if(assetsUi.open)clearAssetsUi();current.mode=mode;pane=null;viewEpoch++;renderMain();notifySelection();loadCurrentView(lifeEpoch);
   }
   function notifySelection(){
     if(typeof onSelectionChange!=='function')return;
@@ -1390,8 +1391,21 @@
       if(options&&Object.prototype.hasOwnProperty.call(options,'botId')&&options.botId) dashboardQuery.botId=idFor(options.botId);
     }
     syncViewSwitch();open=true;lifeEpoch++;dashboardEpoch++;showCreate=false;pane=null;dashboardSnapshot=null;memoryUi={open:false,editor:null,access:null};clearAssetsUi();dom.overlay.hidden=false;dom.overlay.setAttribute('aria-hidden','false');
-    if(view==='dashboard'){renderMain();loadDashboardSnapshot(lifeEpoch);}else{renderSpaces();renderMain();loadState();}
+    var ready;if(view==='dashboard'){renderMain();ready=loadDashboardSnapshot(lifeEpoch);}else{renderSpaces();renderMain();ready=loadState();}
     setTimeout(function(){if(dom.close)dom.close.focus();},0);
+    return ready;
+  }
+  function openAssetsFor(options){
+    options=options||{};
+    var spaceId=idFor(options.spaceId),botId=idFor(options.botId);
+    var ready=openDialog({opener:options.opener,view:'chat'}),ticket=lifeEpoch,selectionTicket=selectionEpoch;
+    return Promise.resolve(ready).then(function(){
+      if(!open||ticket!==lifeEpoch||selectionTicket!==selectionEpoch)return;
+      var space=spaceById(spaceId);
+      if(!space||space.memberBotIds.indexOf(botId)<0){setStatus(tr('这个空间或 BOT 已不可用，请刷新导入空间列表。','This space or BOT is unavailable. Refresh imported spaces.'),'error');return;}
+      selectSpace(spaceId);selectBot(botId);selectMode('private');
+      if(current.spaceId===spaceId&&current.botId===botId&&current.mode==='private')openAssetsPanel();
+    });
   }
   function closeDialog(){
     if(inlineMounted){unmountInline();return;}
@@ -1412,7 +1426,7 @@
     if(bridge&&typeof bridge.onOrgWorkspaceChanged==='function'){try{unsubscribe=bridge.onOrgWorkspaceChanged(handleChanged);}catch(_){unsubscribe=null;}}
     return root.OpenBotOrgWorkspaces;
   }
-  root.OpenBotOrgWorkspaces={init:init,open:openDialog,close:closeDialog,mountInline:mountInline,unmountInline:unmountInline,
+  root.OpenBotOrgWorkspaces={init:init,open:openDialog,openAssetsFor:openAssetsFor,close:closeDialog,mountInline:mountInline,unmountInline:unmountInline,
     select:function(options){options=options||{};if(Object.prototype.hasOwnProperty.call(options,'spaceId')&&String(options.spaceId||'')!==current.spaceId){var requestedSpaceId=String(options.spaceId||'');if(requestedSpaceId&&spaceById(requestedSpaceId))selectSpace(requestedSpaceId);else clearSelection();}else if(options.botId&&options.botId!==current.botId)selectBot(options.botId);if(options.mode)selectMode(options.mode);},
     addMember:addMember,refresh:refreshSnapshot,getSnapshot:function(){return JSON.parse(JSON.stringify(model));},getSelection:function(){return {spaceId:current.spaceId,botId:current.botId,mode:current.mode};}};
 })(window);

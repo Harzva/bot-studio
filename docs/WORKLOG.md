@@ -2309,3 +2309,12 @@ Scoped reset requires range acknowledgement plus native confirmation, drains the
 102 related backend checks passed. The production renderer with real file/organization stores passed an isolated browser flow: nine BOTs created, same-plan reimport reused the batch, cancellation left ten total BOTs, confirmed reset verified a seven-file archive and left the original BOT with byte-identical config. Native CX Luna reviewed light/dark, Chinese/English and narrow/long-name views plus reset warning/cancel/result artifacts. Syntax and diff checks passed. Evidence and exact limitations: workspace-plan-ui-review.json.
 
 This is source/browser acceptance only. The browser fixture substitutes its own dialog and simulated restart for Electron IPC; installed App and real-user restart are not accepted. The canonical GUI/install lock remains owned by CLOUD-SHARED-FORMAL-20261025, so no App, home or shared-mainline mutation was attempted.
+
+
+### 2026-10-25 — Per-BOT resource detail extension
+
+The user requested each BOT’s needs, skills, materials and file-read scope be explicit. The producer now exports a safe resourcePlan from direct Profile relationships (three domain BOTs) or each role’s own workflow steps (six core/support BOTs); the import preserves this as planning metadata only. Workflow candidates remain separately labelled, and source references do not grant file access. Source-only enrichment retains the existing import digest to prevent duplicate batches.
+
+Applied-batch details inspect the actual space instance: skill provenance/shared version, file metadata, knowledge titles, execution/configuration status and registered directory relationships. Original BOT and instance settings are separately labelled. Directory service absence is unknown, not an empty grant; native CLI policy is not an OS sandbox. The existing assets panel now has exact space/BOT navigation with separate user-selection cancellation, verified for non-leaders, close, superseding and selection changes. No recommendation installs a skill or attaches a document.
+
+Current affected source checks:80/80 passed in resources-final.tap; producer9/9 passed in mate-resources-tests-final.log. The first targeted run retained three failures: normal-view navigation epoch cancellation, a shared in-process preview draft, and an inspection fixture exposing only createSpace. The navigation now uses its own selection epoch, previews hold a detached original draft, and the fixture exposes real read APIs. These source tests do not constitute installed/native acceptance.
