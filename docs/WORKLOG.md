@@ -2341,3 +2341,7 @@ focused 最终 52/52、宿主回归 135/135、UI 基线及相关回归 370/370 �
 source01/source05 调试器退出超过 60 秒及相关归档超时保留，最终 code 0 晚退不改记为期限内通过；source03 fixture/已 disposed 句柄失败也保留。正常运行结果不能覆盖旧失败，根因仍未证明。
 
 内盘候选包已通过 release-check（source9566dd4e、ASARd64a509d、707 依赖、448 UI 保护项、ad-hoc 未公证）。真实包 native-package01 通过 5 组/4 HTTP/0 renderer errors、正常退出归档，Luna 接受 10 张中文目标图。plain-package02 不带 debugger 的两次原生菜单退出及归档通过，历史与加密连接 SHA 不变；2.93/14.35 秒退出，原时限未延长。初次 plain-package01 的英文字面菜单 fixture 失败及未观察到退出原因的后续 PID 消失保留，不计正常退出。临时登记精确注销、GUI reservation 已释放。最终清单 external-agui-verification.json；未替换正式 App、真实 home 或生产服务。详情见 [external-agui.md](external-agui.md)。
+
+## 2026-10-26 workspace-plan candidate integration
+
+Merged delivered OpenBot 1.0.3 and the existing external-backup candidate into the owned workspace-plan branch. Resets now bind the shown backup root into confirmation, require configured external backup storage in the desktop, and hold storage identity checks through archive and journal writes. 69 reset/storage tests and 372 UI guards pass; 56 earlier focused integration checks pass. Combined renderer preview/details/9-BOT initialization reviewed by native cxluna using isolated headless Chrome. Bottom-scroll follow-up timed out and remains explicitly unverified in this composite run. No formal App install, live-profile reset, group Codex dispatch, enterprise brain deployment or production workflow acceptance is claimed.

@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "openbot-source-ui-20261026-workspace-integration-pending",
-  "uiSourceCommit": "16a4b3566b20e4781d7e42eae02e571fb0283d7d",
-  "kernelSourceCommit": "81b97309bc48ebdeddcd66bb7fc10fb0d36b13c1",
-  "installedSourceSha256": "792fc56b23c342418b8bf21ebf39896fe7b3d322d0026285c4ef2676f8b1ddf0",
+  "id": "openbot-source-ui-20261026-workspace-integration-reviewed",
+  "uiSourceCommit": "d59c24b19123bedc5fe89f6be3e97291b0d77d1a",
+  "kernelSourceCommit": "70f0c651e0eef63f3415eb941776d3d60db1867a",
+  "installedSourceSha256": "e30c5fd220b27cfdf50b76c99c80aa1b6d40dfc22658a6d358a30d89343411df",
   "files": {
     "renderer/openbot-local-discovery.js": "dce89f01b42f26e16ddc2108359193efbd60493269d2cea2d57c3afdad11ce9c",
     "renderer/openbot-local-discovery.css": "47ce14d4ab61922bc2f820627b972637a5bca80248e84f8d0fb4cb237b9223a6",
