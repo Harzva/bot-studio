@@ -149,6 +149,10 @@
       HT_NOT_FOUND: tr('团队内容已变化或不存在，请刷新后重试。', 'This team item changed or no longer exists. Refresh and try again.'),
       HT_CLIENT_SESSION_CHANGED: tr('登录状态已变化，请重新读取团队信息后继续。', 'Your sign-in changed. Reload the team state before continuing.'),
       HT_LIMIT: tr('已达到团队服务的数量上限。', 'The team service has reached an item limit.'),
+      HT_NETWORK_DEVICE_OFFLINE: tr('设备离线或未启用接收任务。', 'The device is offline or task execution is disabled.'),
+      HT_NETWORK_ACCOUNT_CHANGED: tr('请登录保存此连接时使用的 OpenBot 账号和服务。', 'Sign in to the OpenBot account and service used to save this connection.'),
+      HT_NETWORK_DEVICE_REVOKED: tr('此设备的连接已撤销。', 'This device connection was revoked.'),
+      HT_NETWORK_EXECUTOR_UNAVAILABLE: tr('目标设备的 Node 执行器尚未就绪。', 'The target Node executor is not ready.'),
       HT_INVALID_INPUT: tr('部分信息无效，请检查输入后重试。', 'Some input is invalid. Review it and try again.')
     };
     return messages[code] || tr('团队操作未完成，请检查连接、权限和输入后重试。', 'The team action did not complete. Check the connection, access and input, then try again.');
@@ -184,6 +188,11 @@
   }
   function accountMenuMarkup(user) {
     var items = [];
+    if (user && user.mustChangePassword !== true) {
+      var network = model.status && model.status.network;
+      var count = network && network.available ? (network.devices || []).filter(function (d) { return !d.revoked; }).length : null;
+      items.push('<button type="button" data-account-action="devices" data-focus-key="account-devices">' + esc(tr('我的设备', 'My devices') + (count === null ? '' : ' (' + count + ')')) + '</button>');
+    }
     if (user && user.isAccountAdmin === true) items.push('<button type="button" data-account-action="employees" data-focus-key="account-employees">' + esc(tr('员工管理', 'Employee management')) + '</button>');
     if (user && user.accountType === 'email' && user.hasPassword === false && authCapabilitiesLoaded && authCapabilities.passwordLogin) items.push('<button type="button" data-account-action="set-credentials" data-focus-key="account-set-credentials">' + esc(tr('设置工号和密码', 'Set employee number and password')) + '</button>');
     if (user && user.accountType === 'employee' && !user.email) {
@@ -844,6 +853,15 @@
     openAccountPanel(target.dataset.accountAction);
   }
   function renderAccountPanel() {
+    if (accountPanel === 'devices') {
+      var network = model.status && model.status.network;
+      var devices = network && network.available ? (network.devices || []).filter(function (d) { return !d.revoked; }) : [];
+      var online = devices.filter(function (d) { return d.online; }).length;
+      return '<section class="ht-account-page" data-account-panel="devices">' + accountPanelHeading(tr('我的设备', 'My devices'), tr('同一 OpenBot 账号下的设备。接收任务需在目标设备上启用。', 'Devices on this OpenBot account. Task execution must be enabled on the target device.')) +
+        '<p role="status">' + esc(network && network.available ? tr('共 ' + devices.length + ' 台，' + online + ' 台在线', devices.length + ' devices, ' + online + ' online') : tr('设备服务暂不可用，请检查团队服务是否已升级。', 'Device service is unavailable. Check that the team service has been upgraded.')) + '</p>' +
+        '<ul>' + devices.map(function (d) { return '<li><strong>' + esc(d.name) + '</strong> · ' + esc(({darwin:'macOS',win32:'Windows',linux:'Linux',ios:'iOS',android:'Android'})[d.platform] || d.platform) + ' · ' + esc(d.online ? tr('在线', 'Online') : tr('离线', 'Offline')) + (d.id === network.localDeviceId ? ' · ' + esc(tr('本机', 'This device')) : '') + ' · ' + esc(d.executor ? tr('可接收任务', 'Task execution enabled') : tr('控制端', 'Controller')) + (d.id === network.localDeviceId ? '' : (d.online && d.executor ? ' <button type="button" class="ht-button ht-quiet" data-action="connect-device" data-device-id="' + esc(d.id) + '">' + esc(tr('连接并导入 BOT', 'Connect and import bots')) + '</button>' : '') + ' <button type="button" class="ht-button ht-quiet" data-action="revoke-device" data-device-id="' + esc(d.id) + '">' + esc(tr('撤销连接', 'Revoke connection')) + '</button>') + '</li>'; }).join('') + '</ul>' +
+        '<button type="button" class="ht-button ht-quiet" data-action="refresh-devices">' + esc(tr('刷新设备', 'Refresh devices')) + '</button></section>';
+    }
     if (accountPanel === 'employees') return renderEmployeeAdminPanel();
     if (accountPanel === 'change-password') return renderPasswordPanel(false);
     if (accountPanel === 'set-credentials') return renderCredentialSetupPanel();
@@ -1935,6 +1953,23 @@
       return;
     }
     if (target.dataset.action === 'back-account') { backAccountPanel(); return; }
+    if (target.dataset.action === 'refresh-devices') { refreshStatus(lifeEpoch); return; }
+    if (target.dataset.action === 'connect-device') {
+      mutate('networkConnect', { deviceId: target.dataset.deviceId }, tr('设备已连接；可在 BOT 列表中使用导入的 BOT。', 'Device connected. Imported bots are available in the bot list.'));
+      return;
+    }
+    if (target.dataset.action === 'revoke-device') {
+      target.dataset.action = 'confirm-revoke-device';
+      target.textContent = tr('确认撤销此设备连接', 'Confirm revoking this device');
+      return;
+    }
+    if (target.dataset.action === 'confirm-revoke-device') {
+      var deviceId = target.dataset.deviceId;
+      var network = model.status && model.status.network;
+      if (!network || !network.available || deviceId === network.localDeviceId || !(network.devices || []).some(function (d) { return d.id === deviceId && !d.revoked; })) return;
+      mutate('networkRevoke', { deviceId: deviceId }, tr('设备连接已撤销。', 'Device connection revoked.'), function () { refreshStatus(lifeEpoch); });
+      return;
+    }
     if (target.dataset.action === 'retry-auth-capabilities') {
       if (!authCapabilitiesKey || !model.status || !model.status.configured || authCapabilitiesLoading) return;
       authCapabilitiesLoaded = false;

@@ -57,9 +57,10 @@ class HumanTeamClient {
     this.#assertOpen();const controller=new AbortController();this.#controllers.add(controller);const timer=setTimeout(()=>controller.abort(),new URL(url).pathname==='/api/human-team/teamResources'?125000:15000);let response;
     try{
       response=await this.#fetch(url,{method:body===undefined?'GET':'POST',redirect:'error',signal:signal?AbortSignal.any([controller.signal,signal]):controller.signal,headers:{...(body===undefined?{}:{'content-type':'application/json',...(new URL(url).pathname.startsWith('/api/auth/')?{origin:new URL(url).origin}:{})}),...(token?{authorization:`Bearer ${token}`}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
-      if(Number(response.headers.get('content-length'))>2*1024*1024)throw failure('HT_CLIENT_RESPONSE_TOO_LARGE');
+      const maxBytes=new URL(url).pathname.startsWith('/api/openbot-network/')?4*1024*1024+65536:2*1024*1024;
+      if(Number(response.headers.get('content-length'))>maxBytes)throw failure('HT_CLIENT_RESPONSE_TOO_LARGE');
       let size=0,chunks=[];
-      if(response.body)for await(const chunk of response.body){size+=chunk.length;if(size>2*1024*1024)throw failure('HT_CLIENT_RESPONSE_TOO_LARGE');chunks.push(chunk);}
+      if(response.body)for await(const chunk of response.body){size+=chunk.length;if(size>maxBytes)throw failure('HT_CLIENT_RESPONSE_TOO_LARGE');chunks.push(chunk);}
       let data;try{data=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw Object.assign(failure('HT_CLIENT_INVALID_RESPONSE'),response.ok?{}:{status:response.status});}
       if(!response.ok){const code=typeof data?.code==='string'&&/^HT_[A-Z_]{1,64}$/.test(data.code)?data.code:response.status===401?'HT_CLIENT_AUTH_REQUIRED':'HT_CLIENT_REQUEST_FAILED';throw Object.assign(failure(code),{status:response.status});}
       return {data,headers:response.headers};
@@ -131,6 +132,13 @@ class HumanTeamClient {
   cancelSSO(){this.#ssoEpoch++;return this.#sso.cancel();}
   async status(){this.#assertOpen();if(!this.#settings.identityURL)return {ok:true,configured:false,signedIn:false};const s=this.#snapshot(),principal=await this.#session(s);if(s.generation!==this.#generation)return this.status();if(!principal)this.#invalidate(s);return {ok:true,configured:true,identityURL:s.identityURL,nodeURL:s.nodeURL,signedIn:Boolean(principal),...(principal?{user:this.#publicUser(principal)}:{})};}
   async principal(){const s=this.#snapshot(),principal=await this.#session(s);if(s.generation!==this.#generation)throw failure('HT_CLIENT_SESSION_CHANGED');if(!principal){this.#invalidate(s);throw failure('HT_CLIENT_AUTH_REQUIRED');}if(principal.mustChangePassword)throw failure('HT_PASSWORD_CHANGE_REQUIRED');return principal;}
+  // Trusted main-process integration only. Never register this method as renderer IPC.
+  async network(action,input={},options={}){
+    if(!['register','list','revoke','offline','request','poll','complete','result'].includes(action))throw failure('HT_CLIENT_INVALID_ACTION');
+    const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');
+    try{const {data}=await this.#http(s.nodeURL+'/api/openbot-network/'+action,{body:input,token:s.token,signal:options.signal});if(s.generation!==this.#generation)throw failure('HT_CLIENT_SESSION_CHANGED');return data;}
+    catch(cause){if(cause.status===401)this.#invalidate(s);throw cause;}
+  }
   // Trusted main-process integration only. Never register this method as renderer IPC.
   authorization(){const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');return 'Bearer '+s.token;}
   async request(action,input={}){if(!ACTIONS.has(action)&&action!=='teamResources')throw failure('HT_CLIENT_INVALID_ACTION');const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');try{const data=(await this.#http(s.nodeURL+'/api/human-team/'+action,{body:input,token:s.token})).data;if(s.generation!==this.#generation)throw failure('HT_CLIENT_SESSION_CHANGED');return data;}catch(cause){if(cause.status===401)this.#invalidate(s);throw cause;}}

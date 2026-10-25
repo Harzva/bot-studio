@@ -3157,6 +3157,8 @@ function getVault() {
 
 function nodeClient(override, nodeId) {
   const selected = config.nodeConfig(override, nodeId);
+  const accountDevice = require('./src/device-network-node').accountDeviceNodeClient(selected, getHumanTeamDesktop);
+  if (accountDevice) return accountDevice;
   if (cloudOnboarding) cloudOnboarding.guard(selected.url, selected.id);
   return new NodeClient({ ...selected, timeout: 6000 });
 }
@@ -3521,6 +3523,11 @@ function registerIpc() {
       if (!request || typeof request.action !== 'string' || Object.keys(request).some(key => !['action', 'input'].includes(key))) throw Object.assign(new Error('团队请求无效'), { code: 'HT_INVALID_INPUT' });
       const service = await getHumanTeamDesktop();
       assertExecutionOpen();
+      if (request.action === 'networkConnect') {
+        const descriptor = await service.deviceDescriptor(request.input?.deviceId);
+        assertExecutionOpen();
+        return await cloudConnect(descriptor);
+      }
       return await service.handle(request.action, request.input || {});
     } catch (error) { return { ok: false, code: error.code || 'HT_UNAVAILABLE', message: error.message || uiText('团队服务暂不可用', 'Team service is unavailable') }; }
   });

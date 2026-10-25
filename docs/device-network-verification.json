@@ -1,0 +1,74 @@
+{
+  "status": "isolated-source-candidate-not-installed",
+  "baseCommit": "70f0c651e0eef63f3415eb941776d3d60db1867a",
+  "branch": "codex/device-network-20261026",
+  "recordedAt": "2026-10-25T17:19:51.450979+00:00",
+  "sourceRoot": "/Volumes/T7/OpenBot/build-runs/device-network-20261026/source",
+  "evidenceRoot": "/Volumes/T7/OpenBot/build-runs/device-network-20261026/evidence",
+  "checks": {
+    "networkIdentityDesktopTeamIPC": {
+      "pass": 27,
+      "fail": 0
+    },
+    "remoteExecution": {
+      "pass": 45,
+      "fail": 0
+    },
+    "remotePool": {
+      "pass": 13,
+      "fail": 0
+    },
+    "existingAccountUI": {
+      "pass": 31,
+      "fail": 0
+    },
+    "deviceUI": [
+      "light",
+      "dark"
+    ],
+    "uiBaseline": "expected refusal: changed human-team renderer pending native App visual review"
+  },
+  "limitations": [
+    "Controlled email delivery and model executor, no real account or model usage",
+    "Source browser UI, not installed Electron App acceptance",
+    "No Linux/public NAT deployment or mobile/WeChat client update",
+    "Managed build admission denied at 5 runs; archive authorization pending",
+    "JSON relay load and disconnect recovery not production-accepted"
+  ],
+  "retained": [
+    "source worktree and service dependencies",
+    "all evidence including first identity revocation failure",
+    "owned npm-cache and tmp; no shared build run removed"
+  ],
+  "fileSHA256": {
+    "main.js": "d6382e4d7c43172c05a2304367e4f8320a920cba3c45bd80f55cf0a931047186",
+    "renderer/openbot-human-team.js": "faeeee0226001c850143698682dfbefec78c2019a6e9648ce58e236b27ed7253",
+    "src/human-team-client.js": "f788e4175243f1d003f1af962082622e54ad6c262637de0347b67d0a2224630f",
+    "src/human-team-desktop.js": "a7d5812ec8e3e03abc5272e39b0db759f79cc9a746c6d69422353bdeff950464",
+    "src/human-team-server.js": "cc457a96b2595e617aa98e0bb5d9efd23b72435ea2c626120ac4e9d8a21598e5",
+    "services/device-network/cli.cjs": "2440b51eaec2be4ed7c511fad6286974b59d4b134ab6d60813a9ce87eafb89cf",
+    "src/device-network-client.js": "635becfb0a1f4e2f6e46995d017acb769ddefd503d8860e6dfc94593f61f30f3",
+    "src/device-network-desktop.js": "4fee6c80425a47b6916fd9de728e43f7b9d87b4a1f5c91caffb5bddc13ccd876",
+    "src/device-network-hub.js": "e367343b1b5fbad52be7f86362203f9fdf22295f01fe5e3d44f99d95a6dbed03",
+    "src/device-network-node.js": "0cfbbff3e302f5f90a8e71a06a78f3879fdb7a93b88cb9a50289dbb7ec69124d",
+    "src/device-network-protocol.js": "700167c0e3420d015507b20cce7b1823326801ab502ab8afff0a8b5dfc39cdec",
+    "test/device-network-identity.test.mjs": "ef7bb0704f61dadbc6b1e8bf671e6be7b6e6e9fe75a75f6c701c6f5d0c0fc0ec",
+    "test/device-network-main.test.js": "5e93a7f965726fe186f2aabc7f1953fa8202545cb565577881d750a84fbceb49",
+    "test/device-network-ui.e2e.cjs": "38d01ffbb7d67ee065a81b3897a330c2faa2747454ba1bd3ce7f2b11377f5eed",
+    "test/device-network.test.js": "0916138243759cea41ff09842432dbae964e14376f73a1d723a01e4996d752a2"
+  },
+  "evidenceSHA256": {
+    "verified-regression-bounded.log": "bfb8467824e37f7f1a5058c8b7c0c258cb3626eb57c2413c16a1c0cbdc2e70d8",
+    "remote-execution.log": "f6b29a32e5dbc74c98db0d04aa947977c5a66326c50d4af56effb5d9c2ed497b",
+    "remote-pool.log": "a17bf8baa46401d1e1fd315f6802ccce95f332a50df2ebf8c02ee8186f6ca8f8",
+    "account-ui.log": "76978a87badaaab03016a93c8086997b480dff6726ded1e9f7e36c63e02babb3",
+    "ui-final/result.json": "9413da498247c68752186d6040ddf3f9b6141144895602b85b6add693e25afee",
+    "ui-baseline-pending.log": "cc314dcde08d0b5b0f9330615894750de54ae77645aed3922dd44e86ef94c9c2",
+    "network-identity.log": "e03c12891d86bf8f0d1f136aacc2e2fae75b43bb37d4f4e0e9bac2927dec126e",
+    "account-ui-final.log": "76978a87badaaab03016a93c8086997b480dff6726ded1e9f7e36c63e02babb3"
+  },
+  "mainlineUnchanged": {
+    "head": "70f0c651e0eef63f3415eb941776d3d60db1867a",
+    "clean": true
+  }
+}
