@@ -1,0 +1,130 @@
+{
+  "schema": 1,
+  "date": "2026-10-25",
+  "status": "formal-app-installed-two-native-hosts-deployed-normal-restart-and-retention-verified",
+  "scope": "Actual OpenBot1.0.2 App installation, two formal native shared-desktop hosts, Wave Chrome closure and synthetic Cookie persistence, real-profile retention across normal App restart; personal interactive Chrome not run due capacity gate.",
+  "sourceCommit": "81b97309bc48ebdeddcd66bb7fc10fb0d36b13c1",
+  "app": {
+    "version": "1.0.2",
+    "canonicalPath": "/Users/mac/Applications/OpenBot.app",
+    "sourceSha256": "792fc56b23c342418b8bf21ebf39896fe7b3d322d0026285c4ef2676f8b1ddf0",
+    "asarSha256": "d5945f86468ac22ed4b0be29f47b31ce9b80853c818601dfecf04041058e2f02",
+    "uiProtectedSha256": "edead5e45a3fbb33875f505815f4898e476f0c36b32038c60e724c43d783222e",
+    "signature": "ad-hoc; not notarized",
+    "appOnly": true,
+    "newDmg": false,
+    "formalInstalled": true,
+    "staticAppAndDataBackupVerified": true,
+    "staticDataBytesModesLinksPreserved": true,
+    "originalBots": 12,
+    "originalMessages": 35,
+    "firstOrdinaryLaunchRetentionVerified": true,
+    "expectedCloudBindingChanges": 2,
+    "otherBotsPreserved": 10,
+    "legacy14718ConnectionPreserved": true,
+    "restartRestoresSSHTransportOnly": true,
+    "executionControlRequiresExplicitConnect": true,
+    "secondOrdinaryLaunchRetentionVerified": true,
+    "ordinaryRunningPidAtAcceptance": 13486,
+    "normalExitAndCompleteArchiveVerified": true
+  },
+  "hosts": [
+    {
+      "role": "default",
+      "sshTarget": "aliyun-ts",
+      "port": 4718,
+      "release": "1.0.2-24b84caab737",
+      "nodeService": "openbot-node.service",
+      "desktopService": "openbot-desktops.service",
+      "dedicatedUid": 10001,
+      "networkNamespace": "/run/netns/headscale-node",
+      "networkNamespacePreexisting": true,
+      "deploymentMethod": "reviewed dedicated formal native deployer",
+      "onboardingWizardSupportsNamespaceTopology": false,
+      "scoutBinding": "inherits default",
+      "formalBlankDesktopVerified": true,
+      "availableMemoryAfterBlankDesktopKiB": 597688,
+      "acceptanceMemoryReserveKiB": 614400,
+      "formalPerBotChromeStarted": false,
+      "chromeInteractionAcceptance": "not_run_resource_gate",
+      "chromeProfilePersistenceAcceptance": "not_run_resource_gate"
+    },
+    {
+      "role": "VerifyBot override",
+      "sshTarget": "wave-aliyun",
+      "port": 17418,
+      "release": "1.0.2-4ad1f689c549",
+      "nodeService": "openbot-shared-node.service",
+      "desktopService": "openbot-shared-desktops.service",
+      "dedicatedUid": 982,
+      "productionNode4718Preserved": true,
+      "separateNativeAccountPathsAndUnits": true,
+      "formalChromeSandboxEnabled": true,
+      "syntheticLoopbackCookiePersistedAfterFullClose": true,
+      "gracefulCloseProfileExitTypes": [
+        "Normal",
+        "Normal"
+      ],
+      "ownedGuiProcessesRemainingAfterAcceptance": 0,
+      "mainChromeExitCodeObserved": false
+    }
+  ],
+  "formalNativeArchitecture": {
+    "newVirtualMachines": 0,
+    "newContainers": 0,
+    "nativeServicesPerHost": 2,
+    "desktopManagerPerHost": 1,
+    "perBotXvfbAndPersistentBrowserProfile": true,
+    "softwareCpuMemoryAndWorkspaceSharedWithinHost": true,
+    "mutualTrustRequiredWithinHost": true,
+    "kernelOrContainerSecurityIsolationBetweenBots": false
+  },
+  "checks": {
+    "twoFormalHostExecutionSessions": true,
+    "desktopTargetHostIsolation": true,
+    "legal1280x820Captures": true,
+    "wrongHostRejectedBeforeAction": true,
+    "closingWaveDesktopPreservedPersonalDesktop": true,
+    "preexistingServiceAndContainerIdentitiesPreserved": true,
+    "appRestoredTwoAuthenticatedSSHTransports": true,
+    "tokensAndProfileContentsExportedToEvidence": false,
+    "modelTasksSubmitted": 0,
+    "realAccountLoginTested": false,
+    "externalWebsiteInteractionTested": false,
+    "dualHostChromeConcurrencyTested": false
+  },
+  "evidenceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/cloud-shared-desktops-20261025",
+  "evidence": {
+    "installation": "formal-install/installation.json",
+    "staticPackage": "formal-install/static-verification.json",
+    "firstRetention": "formal-install/lifecycle/verify-1792891548910-8122e26a.json",
+    "restoredTransports": "formal-install/restored-transports-1792891784640.json",
+    "personalDeployment": "formal-deploy/aliyun-deployment.json",
+    "waveDeployment": "formal-deploy/wave-deployment.json",
+    "formalTwoHostAcceptance": "formal-deploy/two-host-formal/acceptance.json",
+    "personalMemoryGate": "formal-deploy/two-host-formal/personal-blank-close-result.json",
+    "waveChromeAcceptance": "formal-deploy/acceptance/completion.json",
+    "secondRetention": "formal-install/lifecycle/verify-1792891804055-05339a35.json",
+    "normalExit": "formal-install/lifecycle/quit-exact-1792891738952-3db0ced3.json",
+    "secondOrdinaryLaunch": "formal-install/lifecycle/launch-1792891765744-6c3634d1.json"
+  },
+  "finalLifecycleCompletion": {
+    "evidence": "formal-install/completion.json",
+    "statusAtDocumentWrite": "passed-with-personal-Chrome-capacity-limit",
+    "finalOrdinaryRestartAndSecondRetentionClaimed": true,
+    "finalPidRecorded": true
+  },
+  "retainedFailures": [
+    "Earlier candidate, baseline regression and initial profile-exit caveats remain in docs/cloud-shared-desktops-verification.json and their original evidence.",
+    "Wave real acceptance observer failures remain in wave-real-result.json, wave-real-followup-result.json and wave-real-final-result.json; the later successful Cookie cycle does not rewrite them.",
+    "Personal formal Chrome was not launched because measured available memory was below the acceptance reserve; this is not a browser pass.",
+    "The historical two-host probe-container exception remains in the historical pilot receipt; no VM or container was created by this formal deployment.",
+    "First connection import rejected an expected-manifest ordering mismatch and fully rolled back; the narrow ordering fix and subsequent successful import retain original failure receipts."
+  ],
+  "limitations": [
+    "The generic native onboarding wizard still rejects the personal host SSH/PID1 namespace mismatch.",
+    "Authenticated SSH transport restoration is distinct from an explicitly connected execution control session.",
+    "Wave synthetic Cookie persistence is not real third-party login, full App, model-task or personal-host Chrome acceptance.",
+    "Bot/config/file retention checks before and after restart do not claim every transactional database row or all App behavior was tested."
+  ]
+}
