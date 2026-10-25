@@ -63,7 +63,18 @@ mkdir -p "$OUT"
 
 # 本机已有 electron 的 zip 缓存时直接用，避免 @electron/get 联网校验 checksum（内网/离线会超时）
 ELECTRON_VER=$(node -p "require('./node_modules/electron/package.json').version")
-ZIP=$(find "$HOME/Library/Caches/electron" -maxdepth 2 -name "electron-v${ELECTRON_VER}-darwin-arm64.zip" 2>/dev/null | head -1)
+find_cached_electron_zip() {
+  local version="$1" cache_root candidate
+  shift
+  for cache_root in "$@"; do
+    [[ -d "$cache_root" ]] || continue
+    candidate=$(find "$cache_root" -maxdepth 2 -type f -name "electron-v${version}-darwin-arm64.zip" -print -quit)
+    if [[ -n "$candidate" ]]; then printf '%s' "$candidate"; return 0; fi
+  done
+  # No cached archive is normal: packager downloads into the managed cache.
+  return 0
+}
+ZIP=$(find_cached_electron_zip "$ELECTRON_VER" "${ELECTRON_CACHE:-}" "$HOME/Library/Caches/electron")
 ZIP_DIR=""
 [ -n "$ZIP" ] && ZIP_DIR="$(dirname "$ZIP")"
 
