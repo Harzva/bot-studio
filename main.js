@@ -3341,7 +3341,7 @@ function workspacePlans() {
       sendWorkbench('state:changed', currentState);
     }
   });
-  if (!workspacePlanReset) workspacePlanReset = createWorkspacePlanReset({ home: app.getPath('userData'), isIdle: profileIdle });
+  if (!workspacePlanReset) workspacePlanReset = createWorkspacePlanReset({ home: app.getPath('userData'), isIdle: profileIdle, requireExternalBackup: true });
   return { importer: workspacePlanImport, reset: workspacePlanReset };
 }
 
@@ -5493,12 +5493,12 @@ app.whenReady().then(async () => {
   try {
     await prepareUnifiedProfile({ home: app.getPath('userData'),
       isBoundaryHeld: () => ownsInstanceLock && unifiedProfileStartupFence && !store && !shutdownStarted });
-    await prepareWorkspacePlanReset({ home: app.getPath('userData'),
+    await prepareWorkspacePlanReset({ home: app.getPath('userData'), requireExternalBackup: true,
       isBoundaryHeld: () => ownsInstanceLock && unifiedProfileStartupFence && !store && !shutdownStarted });
   } catch (error) {
     profileWriteBlocked = true;
     dialog.showErrorBox('OpenBot 资料需要核查 / Profile recovery required',
-      '备份、空间重置或版本检查未完成，尚未启动业务写入。请保留原目录与相邻的 .unified-recovery 恢复目录。\n' + error.message);
+      '备份、空间重置或版本检查未完成，尚未启动业务写入。请保留原资料目录、备份位置配置和对应恢复归档。\n' + error.message);
     unifiedProfileStartupFence = false; app.quit(); return;
   }
   unifiedProfileStartupFence = false;

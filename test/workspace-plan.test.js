@@ -353,3 +353,39 @@ test('adapter refuses unsupported schemas, executors and role identity collision
   const b = bundle(); b.roles[0].executorRecommendation.primaryBinding = 'agent:kimi'; assert.throws(() => adaptWorkflow(b));
   const c = bundle(); c.roles[1].id = c.roles[0].id; assert.throws(() => adaptWorkflow(c));
 });
+
+test('desktop reset refuses unconfigured storage before scheduling and uses the verified external root', async t => {
+  const f = await fixture(t), batch = await f.apply();
+  const reset = createWorkspacePlanReset({ home: f.home, isIdle: () => true, requireExternalBackup: true });
+  assert.throws(() => reset.preview({ batchId: batch.batchId }), { code: 'UW_BACKUP_STORAGE_UNAVAILABLE' });
+  assert.equal(reset.pending(), null);
+  const location = require('../src/unified-backup-location'), root = path.join(f.root, 'external');
+  fs.mkdirSync(root, { mode: 0o700 }); let available = true;
+  const assertCurrent = () => { if (!available) throw Object.assign(Error('disk disconnected'), { code: 'UW_BACKUP_STORAGE_UNAVAILABLE' }); return true; };
+  t.mock.method(location, 'resolveBackupLocation', (home, explicit) => {
+    assertCurrent(); assert.equal(home, f.home); if (explicit !== undefined) assert.equal(explicit, root);
+    return { home, root, configured: true, assertCurrent };
+  });
+  const p = reset.preview({ batchId: batch.batchId }); assert.equal(p.summary.backupRoot, root);
+  reset.schedule({ resetToken: p.resetToken, confirmation: '确认重置这个空间' }); await f.close();
+  const before = fs.readFileSync(path.join(f.home, 'bots.json')); available = false;
+  await assert.rejects(prepareWorkspacePlanReset({ home: f.home, isBoundaryHeld: () => true, requireExternalBackup: true }), { code: 'UW_BACKUP_STORAGE_UNAVAILABLE' });
+  assert.deepEqual(fs.readFileSync(path.join(f.home, 'bots.json')), before); assert.ok(reset.pending());
+  assert.equal(fs.existsSync(f.home + '.unified-recovery'), false);
+  available = true;
+  const r = await prepareWorkspacePlanReset({ home: f.home, isBoundaryHeld: () => true, requireExternalBackup: true });
+  assert.equal(r.status, 'reset'); assert.ok(r.backupPath.startsWith(root + '/'));
+  await verifyArchive({ archiveDirectory: r.backupPath });
+  assert.deepEqual(fs.readFileSync(path.join(r.backupPath, 'data/profile/bots.json')), before);
+  await f.reload(); assert.deepEqual(f.state.bots.map(b => b.id), ['owner']);
+});
+
+test('changing backup destination invalidates a previously shown reset confirmation', async t => {
+  const f = await fixture(t), batch = await f.apply(), location = require('../src/unified-backup-location');
+  let root = path.join(f.root, 'external-one');
+  t.mock.method(location, 'resolveBackupLocation', () => ({ home: f.home, root, configured: true, assertCurrent: () => true }));
+  const reset = createWorkspacePlanReset({ home: f.home, isIdle: () => true, requireExternalBackup: true });
+  const p = reset.preview({ batchId: batch.batchId }); root = path.join(f.root, 'external-two');
+  assert.throws(() => reset.schedule({ resetToken: p.resetToken, confirmation: '确认重置这个空间' }), { code: 'WORKSPACE_PLAN_STALE' });
+  assert.equal(reset.pending(), null);
+});

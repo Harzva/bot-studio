@@ -13,6 +13,13 @@ const { archiveAtBoundary } = require('./unified-workspace-profile');
 const { verifyArchive } = require('./unified-workspace-recovery');
 const { openSqliteReader } = require('./unified-sqlite-reader');
 const { acquireNodeInstanceLock } = require('./node-instance-lock');
+const backupLocation = require('./unified-backup-location');
+function resetStorage(home, requireExternalBackup) {
+  const location = backupLocation.resolveBackupLocation(home);
+  location.assertCurrent();
+  if (requireExternalBackup && !location.configured) fail('UW_BACKUP_STORAGE_UNAVAILABLE', '请先完成 T7 备份位置配置与迁移，再重置空间；尚未安排重启或删除资料。');
+  return { ...location, root: location.configured ? location.root : path.join(location.root, 'workspace-resets') };
+}
 const ORG = 'org-workspaces/organization-memory.json';
 const TARGETS = ['bots.json', 'bots.json.bak', ORG, FILE];
 const MAX_JOURNAL_BYTES = 128 * 1024 * 1024;
@@ -30,8 +37,9 @@ function assertHome(home) {
   if (!path.isAbsolute(home)) fail('WORKSPACE_PLAN_UNSAFE', '资料目录无效。');
   safe(home, true); safe(path.join(home, 'org-workspaces'), true);
 }
-function loadResetSnapshot(home, batchId) {
+function loadResetSnapshot(home, batchId, { requireExternalBackup = false } = {}) {
   assertHome(home);
+  const storage = resetStorage(home, requireExternalBackup);
   const ledger = loadLedger(home), batch = ledger.batches.find(b => b.batchId === batchId && b.status === 'applied');
   if (!batch) fail('WORKSPACE_PLAN_NOT_FOUND', '这个导入空间不存在或已重置。');
   const state = read(path.join(home, 'bots.json'), null), memory = normalizeSnapshot(read(path.join(home, ORG), null));
@@ -99,15 +107,15 @@ function loadResetSnapshot(home, batchId) {
   // Compare the exact affected records and all organization references again
   // after native confirmation and at startup. Unrelated chat UI may change.
   const fingerprint = hash({ batch, bots: state.bots.filter(b => ids.has(b.id)), primaryBotId: state.primaryBotId,
-    memory, legacyMemory, rooms, runs, tasks, unifiedTaskCount, externalReferences });
+    memory, legacyMemory, rooms, runs, tasks, unifiedTaskCount, externalReferences, backupRoot: storage.root });
   return { ledger, batch, state, memory, removed, conflicts: [...new Set(conflicts)], fingerprint,
     summary: { name: space.name, botCount: ids.size,
       messageCount: rooms.reduce((n, c) => n + c.messages.length, 0) + state.bots.filter(b => ids.has(b.id)).reduce((n, b) => n + (b.messages?.length || 0), 0),
       taskCount: tasks.length + runs.filter(r => r.kind !== 'human-message').length, unifiedTaskCount,
-      memoryCount: removed.size, backupRoot: path.join(home + '.unified-recovery', 'workspace-resets') } };
+      memoryCount: removed.size, backupRoot: storage.root } };
 }
 function pendingReset(home) { return read(path.join(lifecycleRoot(home), 'request.json'), null); }
-function createWorkspacePlanReset({ home, isIdle }) {
+function createWorkspacePlanReset({ home, isIdle, requireExternalBackup = false }) {
   const previews = new Map();
   return {
     pending: () => pendingReset(home),
@@ -115,12 +123,12 @@ function createWorkspacePlanReset({ home, isIdle }) {
     confirmationDetails(resetToken) {
       const preview = previews.get(resetToken);
       if (!preview) fail('WORKSPACE_PLAN_STALE', '重置预览已过期。');
-      const snapshot = loadResetSnapshot(home, preview.batchId);
+      const snapshot = loadResetSnapshot(home, preview.batchId, { requireExternalBackup });
       if (snapshot.fingerprint !== preview.fingerprint) fail('WORKSPACE_PLAN_STALE', '空间已变化，请重新预览。');
       return snapshot.summary;
     },
     preview({ batchId } = {}) {
-      const snapshot = loadResetSnapshot(home, batchId), resetToken = crypto.randomUUID();
+      const snapshot = loadResetSnapshot(home, batchId, { requireExternalBackup }), resetToken = crypto.randomUUID();
       assertCapacity(snapshot);
       if (!isIdle()) snapshot.conflicts.push('请先停止任务、对话和检测，再重置空间。');
       previews.clear(); previews.set(resetToken, { batchId, fingerprint: snapshot.fingerprint });
@@ -130,7 +138,7 @@ function createWorkspacePlanReset({ home, isIdle }) {
       const preview = previews.get(resetToken);
       if (!preview || confirmation !== '确认重置这个空间') fail('WORKSPACE_PLAN_CONFIRMATION', '请重新预览并明确确认重置这个空间。');
       if (!isIdle()) fail('WORKSPACE_PLAN_BUSY', '请先停止任务、对话和检测。');
-      const snapshot = loadResetSnapshot(home, preview.batchId);
+      const snapshot = loadResetSnapshot(home, preview.batchId, { requireExternalBackup });
       assertCapacity(snapshot);
       if (snapshot.fingerprint !== preview.fingerprint) fail('WORKSPACE_PLAN_STALE', '确认期间空间已变化，请重新预览重置范围。');
       if (snapshot.conflicts.length) fail('WORKSPACE_PLAN_CONFLICT', snapshot.conflicts.join('\n'));
@@ -163,26 +171,28 @@ async function recoverReset(home, isBoundaryHeld, fault) {
   sync(root); fs.unlinkSync(file); sync(root);
   return true;
 }
-async function prepareWorkspacePlanReset({ home, isBoundaryHeld, fault } = {}) {
+async function prepareWorkspacePlanReset({ home, isBoundaryHeld, fault, requireExternalBackup = false } = {}) {
   if (typeof isBoundaryHeld !== 'function' || !isBoundaryHeld()) fail('HOST_WRITE_FENCE_REQUIRED', '空间重置只能在启动写入之前执行。');
   assertHome(home);
   const root = lifecycleRoot(home);
   if (!safe(path.join(root, 'request.json')) && !safe(path.join(root, 'journal.json'))) return { status: 'none' };
+  const storage = resetStorage(home, requireExternalBackup), hostBoundary = isBoundaryHeld;
+  isBoundaryHeld = () => { storage.assertCurrent(); return hostBoundary(); };
   // Electron's singleton does not exclude the organization-memory CLI. Hold
   // its actual store locks until backup and every recovery write are complete.
   const locks = [];
   try {
     locks.push(await acquireNodeInstanceLock(home));
     locks.push(await acquireNodeInstanceLock(path.join(home, 'org-workspaces')));
-    return await prepareLockedReset({ home, isBoundaryHeld, fault });
+    return await prepareLockedReset({ home, isBoundaryHeld, fault, requireExternalBackup });
   } finally { for (const lock of locks.reverse()) await lock.release(); }
 }
-async function prepareLockedReset({ home, isBoundaryHeld, fault }) {
+async function prepareLockedReset({ home, isBoundaryHeld, fault, requireExternalBackup }) {
   if (await recoverReset(home, isBoundaryHeld, fault)) return { status: 'recovered' };
   const request = pendingReset(home);
   if (!request) return { status: 'none' };
   if (request.schema !== 'openbot.workspace-plan-reset-request/1' || !/^[a-f0-9]{64}$/.test(request.fingerprint || '')) fail('WORKSPACE_PLAN_RECOVERY_REQUIRED', '重置请求格式无效。');
-  const snapshot = loadResetSnapshot(home, request.batchId);
+  const snapshot = loadResetSnapshot(home, request.batchId, { requireExternalBackup });
   if (snapshot.fingerprint !== request.fingerprint || snapshot.conflicts.length) {
     // Do not brick an otherwise healthy profile after a changed preview.
     const root = lifecycleRoot(home);
@@ -192,7 +202,7 @@ async function prepareLockedReset({ home, isBoundaryHeld, fault }) {
   }
   const archive = await archiveAtBoundary({ home, phase: 'startup', kind: 'backup', archiveRoot: snapshot.summary.backupRoot, isBoundaryHeld, excludeOrganizationLock: true });
   await verifyArchive({ archiveDirectory: archive.archiveDirectory });
-  if (!isBoundaryHeld() || loadResetSnapshot(home, request.batchId).fingerprint !== snapshot.fingerprint) fail('WORKSPACE_PLAN_STALE', '备份期间空间发生变化，未重置。');
+  if (!isBoundaryHeld() || loadResetSnapshot(home, request.batchId, { requireExternalBackup }).fingerprint !== snapshot.fingerprint) fail('WORKSPACE_PLAN_STALE', '备份期间空间发生变化，未重置。');
   const ids = new Set(snapshot.batch.botIds), state = clone(snapshot.state), memory = clone(snapshot.memory), ledger = clone(snapshot.ledger);
   state.bots = state.bots.filter(b => !ids.has(b.id));
   if (ids.has(state.activeId)) state.activeId = state.primaryBotId;
