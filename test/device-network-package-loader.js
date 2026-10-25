@@ -18,7 +18,9 @@ function runtimeRoot(){
   const archive=path.join(app,'Contents/Resources/app.asar');
   const identity=JSON.parse(fs.readFileSync(path.join(root,'../evidence/package-identity.json')));
   assert.equal(identity.app,app);assert.equal(identity.sourceRoot,root);assert.equal(identity.releaseCheckPassed,true);
-  assert.equal(crypto.createHash('sha256').update(fs.readFileSync(archive)).digest('hex'),identity.asarSha256);
+  // Electron's patched fs treats the ASAR itself as a directory. Hash its raw
+  // bytes with original-fs, then use patched fs for files inside the archive.
+  assert.equal(crypto.createHash('sha256').update(require('original-fs').readFileSync(archive)).digest('hex'),identity.asarSha256);
   const build=JSON.parse(fs.readFileSync(path.join(archive,'build-info.json')));
   assert.equal(build.sourceSha256,require('../src/build-fingerprint').fingerprint(root).sourceSha256);
   assert.equal(build.sourceSha256,identity.sourceSha256);

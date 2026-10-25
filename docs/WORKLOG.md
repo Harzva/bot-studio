@@ -2311,3 +2311,10 @@ focused 最终 52/52、宿主回归 135/135、UI 基线及相关回归 370/370 �
 source01/source05 调试器退出超过 60 秒及相关归档超时保留，最终 code 0 晚退不改记为期限内通过；source03 fixture/已 disposed 句柄失败也保留。正常运行结果不能覆盖旧失败，根因仍未证明。
 
 内盘候选包已通过 release-check（source9566dd4e、ASARd64a509d、707 依赖、448 UI 保护项、ad-hoc 未公证）。真实包 native-package01 通过 5 组/4 HTTP/0 renderer errors、正常退出归档，Luna 接受 10 张中文目标图。plain-package02 不带 debugger 的两次原生菜单退出及归档通过，历史与加密连接 SHA 不变；2.93/14.35 秒退出，原时限未延长。初次 plain-package01 的英文字面菜单 fixture 失败及未观察到退出原因的后续 PID 消失保留，不计正常退出。临时登记精确注销、GUI reservation 已释放。最终清单 external-agui-verification.json；未替换正式 App、真实 home 或生产服务。详情见 [external-agui.md](external-agui.md)。
+
+
+## 2026-10-26 - Account-scoped device network signed candidate
+
+Isolated codex/device-network-20261026 implements device enrollment/presence, account isolation, revocation, outbound task relay and existing Node/cloudConnect integration. Source identity/IPC/team27, remote execution45, pool13 and account UI31 passed in separate runs; counts are not additive. Production-source UI matrix8 and baseline370 passed. Managed build.mnu7ma1a passed release-check with707 production dependencies, source SHA64cebc5a and ASAR f902df00. Actual ASAR modules in the signed candidate Electron Node mode passed8/8; ad-hoc, not notarized. No native GUI launch.
+
+Fixed cold Electron cache lookup; cache/fingerprint5 passed. A subsequent GitHub download timeout was resolved using a local ZIP matching package and official checksums. Failed runs were fully verified and archived, preserving logs and mappings. Package-test raw ASAR reading was corrected in the test-only adapter; the original failure remains. Mainline70f0c651 and installed App hashes are unchanged. ESP32 retains the GUI/runtime lock, so native clicks/normal quit/reopen, installation, real NAT/Linux deployment and mobile/WeChat remain unaccepted. See device-network.md and its verification/UI review receipts.

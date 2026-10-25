@@ -1,4 +1,4 @@
-# 同账号设备互联：隔离源码候选
+# 同账号设备互联：已构建的签名候选
 
 本候选基于 `70f0c651e0eef63f3415eb941776d3d60db1867a`，分支 `codex/device-network-20261026`。
 不代表正式 App、现有手机端、Aliyun、Wave 或 NAS 已升级。
@@ -56,4 +56,22 @@ Hub 是受信任中继，TLS 保护链路；这不是端到端加密。任务及
 
 受控测试的邮件发送和模型执行为替身；没有使用真实邮箱、模型费用、个人资料或生产节点。首次撤销状态测试暴露目录未重验设备凭据，现已修正，失败日志保留。
 
-尚待：正式 App 点击导入和任务面板验收、实际手机/微信身份接入、Linux/NAT 公网实机联调、断网恢复与负载验收、正式 App 视觉对照及 UI 基线审阅、打包安装。现有 UI 基线没有重写；新 renderer 会让原基线检查按预期拒绝。受管构建已达 5 个 run 的上限，需先核对已有 owner 的保留/释放决定，不能绕过守卫或删除他人失败证据。
+2026-10-26 候选打包完成，受管 run 为 `build.mnu7ma1a`。App 位于 `/Volumes/T7/OpenBot/build-runs/build.mnu7ma1a/output/OpenBot-darwin-arm64/OpenBot.app`，版本 1.0.3，仅 ad-hoc 签名，未公证、未安装。
+
+- 来源摘要：`64cebc5a4ec3eedc425d0b28010becb978ee69ad7c254abb13f09c06fbbcfd92`。
+- ASAR 摘要：`f902df008931f3b7b8e67c58ad060a3ce72520db126659c1698d4ee05061aa7a`。
+- `release-check --app-only` 通过：包内受管文件、707 项生产依赖、源摘要和签名一致。
+- 候选 App 以 `ELECTRON_RUN_AS_NODE=1` 读取实际 ASAR 模块，8/8 通过：账号隔离、撤销、真实 HTTP 反向通道、NodeRuntime 任务与去重、主进程接线等。这没有启动 App 窗口，不代表原生 GUI 验收。
+- 生产渲染器源码界面通过浅/深色 × 980/1440 宽度 × 中/英文共 8 组交互与截图检查；人工像素复核由本侧会话主代理完成，未调用 Luna。只有 `renderer/openbot-human-team.js` 的受保护摘要与审阅标识更新，其他 447 项、内联样式和外部资源引用未变。基线回归 370/370 通过；详见 `device-network-ui-review.json`。
+
+构建时修复了旧 Electron 缓存目录缺失导致严格 shell 提前退出的问题；缓存/指纹回归 5/5 通过。随后一次 GitHub 下载超时，通过复用同版 ZIP 解决，摘要同时对照安装依赖和官方 SHASUMS256。没有跳过包摘要验证。首次包内测试的 ASAR 原始字节读取方式已在测试适配器中修正，失败日志保留，App 无需重建。
+
+尚待：原生 App 点击导入、任务面板、正常退出与重开；实际手机/微信身份接入；Linux/NAT 公网实机联调；断网恢复和负载验收；正式安装与部署。共享 GUI/runtime 锁仍属于 `ESP32-ANIMATION-PTT-20261025`，本候选没有取用或移除该锁。正式 App、真实资料、主线和云端服务保持原状。
+
+## 构建保留清单
+
+所有证据在 `/Volumes/T7/OpenBot/build-runs/device-network-20261026/evidence/`，机器可读入口为 `device-network-verification.json`。
+
+- 用户指定的旧失败 run `build.1ppvt8g3` 已完整校验归档，403 个文件；本任务自身两次失败 run `build.g96d3z33`、`build.gmnqj2dp` 各 77,081 个文件也完整保留在 `/Volumes/T7/OpenBot/backups/build-archive/`。各有清单、SHA 和路径映射，仅在副本一致且无占用后移除原活动目录。
+- 保留源码 worktree、签名候选 App、构建及测试日志、原始失败记录、UI 截图和归档清单。其他四份受管 run 未改动；当前仍占用 5 个受管构建名额。
+- 成功 run 自动清除了自身 `icon-temp`；冻结源码快照 `tmp` 与缓存仍保留。完成后续原生验收和保留核对后，可释放本任务的成功构建 scratch、下载缓存、测试临时目录；不要将候选 App、失败归档或其他任务目录当作可自动删除项。

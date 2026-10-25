@@ -85,5 +85,11 @@
     "reason": "ESP32-ANIMATION-PTT-20261025 owns shared GUI/runtime lock",
     "lock": "/Users/mac/Applications/.OpenBot.canonical-install.lock"
   },
-  "fullAppAcceptance": false
+  "fullAppAcceptance": false,
+  "packagedArtifact": {
+    "app": "/Volumes/T7/OpenBot/build-runs/build.mnu7ma1a/output/OpenBot-darwin-arm64/OpenBot.app",
+    "asarSha256": "f902df008931f3b7b8e67c58ad060a3ce72520db126659c1698d4ee05061aa7a",
+    "releaseCheckPassed": true,
+    "nativeGUIAccepted": false
+  }
 }
