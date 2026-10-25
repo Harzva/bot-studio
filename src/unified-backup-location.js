@@ -47,11 +47,11 @@ function createBackupLocationResolver({ filesystem=fs, volumeInspector=inspectVo
       fail('无法安全读取位置配置（'+error.code+'）');
     }finally{if(fd!==undefined)filesystem.closeSync(fd);}
   }
-  function physicalDirectories(root,allowMissing=false) {
+  function physicalDirectories(root) {
     let current=path.parse(root).root;
     for(const name of root.split(path.sep).filter(Boolean)) {
       current=path.join(current,name);let stat;
-      try{stat=filesystem.lstatSync(current);}catch(error){if(allowMissing&&error.code==='ENOENT')return;fail('备份路径不可访问（'+error.code+'）：'+current);}
+      try{stat=filesystem.lstatSync(current);}catch(error){fail('备份路径不可访问（'+error.code+'）：'+current);}
       if(!stat.isDirectory()||stat.isSymbolicLink())fail('备份路径包含链接或非目录：'+current);
       if(current.startsWith(MOUNT_PATH+'/')&&stat.dev!==filesystem.lstatSync(MOUNT_PATH).dev)fail('备份路径跨越了固定 T7 卷');
       if(current===root&&root!==MOUNT_PATH&&(stat.uid!==uid()||(stat.mode&0o077)))fail('备份根目录必须是本人私有目录');
@@ -80,13 +80,15 @@ function createBackupLocationResolver({ filesystem=fs, volumeInspector=inspectVo
     if(archiveRoot!==undefined&&archiveRoot!==config.root)fail('显式归档目录不能绕过已配置的 T7 位置');
     const identity=volumeIdentity(true),signature=JSON.stringify(config);
     if(prior&&(prior.signature!==signature||JSON.stringify(prior.identity)!==JSON.stringify(identity)))fail('备份配置或挂载身份已改变');
-    physicalDirectories(config.root,true);
+    // Only a stopped-profile migration may create this root. Runtime must
+    // never recreate a missing external path after a disconnect.
+    physicalDirectories(config.root);
     const state=prior||{signature,identity};configured.set(home,state);
     function assertCurrent() {
       if(JSON.stringify(readConfig(home))!==state.signature)fail('备份位置配置已改变');
       const current=volumeIdentity(false);
       if(current.dev!==state.identity.dev||current.ino!==state.identity.ino)fail('T7 已断开或重新挂载');
-      physicalDirectories(config.root,true);return true;
+      physicalDirectories(config.root);return true;
     }
     return {home,root:config.root,configured:true,identity:{...identity},assertCurrent};
   }

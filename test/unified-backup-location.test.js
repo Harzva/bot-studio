@@ -10,6 +10,7 @@ function fixture(t){
  let info={mountPath:MOUNT_PATH,volumeUUID:VOLUME_UUID,filesystem:'apfs',device:'disk-test'},device=981,ino=2,inspections=0;
  const onFakeDisk=target=>typeof target==='string'&&!target.startsWith(base+'/')&&(target===MOUNT_PATH||target.startsWith(MOUNT_PATH+'/'));
  const mapped=target=>onFakeDisk(target)?disk+target.slice(MOUNT_PATH.length):target==='/Volumes'?path.dirname(disk):target;
+ fs.mkdirSync(mapped(config.root),{recursive:true,mode:0o700});
  const filesystem={...fs,openSync:(target,...args)=>fs.openSync(mapped(target),...args),lstatSync:target=>{
   const stat=fs.lstatSync(mapped(target));if(onFakeDisk(target)){Object.defineProperty(stat,'dev',{value:device});if(target===MOUNT_PATH)Object.defineProperty(stat,'ino',{value:ino});}return stat;
  }};
@@ -26,28 +27,28 @@ test('absent configuration preserves legacy default and explicit roots without i
 test('configured location validates pinned T7 without creating directories and rejects explicit root bypass',t=>{
  const f=fixture(t);f.write();const result=f.resolver.resolveBackupLocation(f.home);
  assert.equal(result.root,f.config.root);assert.equal(result.configured,true);assert.deepEqual(result.identity,{dev:981,ino:2,device:'disk-test'});
- assert.equal(result.assertCurrent(),true);assert.equal(fs.existsSync(f.mapped(f.config.root)),false);
+ assert.equal(result.assertCurrent(),true);assert.deepEqual(fs.readdirSync(f.mapped(f.config.root)),[]);
  assert.throws(()=>f.resolver.resolveBackupLocation(f.home,path.join(f.base,'internal')),{code:'UW_BACKUP_STORAGE_UNAVAILABLE'});
  assert.equal(f.resolver.resolveBackupLocation(f.home,f.config.root).root,f.config.root);
 });
 for(const [name,change] of [
  ['wrong UUID',info=>({...info,volumeUUID:'WRONG'})],['wrong filesystem',info=>({...info,filesystem:'exfat'})],
  ['wrong mount',info=>({...info,mountPath:'/Volumes/T7 1'})],['missing device',info=>({...info,device:''})]
-])test(name+' refuses configured storage before any root is created',t=>{
+])test(name+' refuses configured storage without changing its precreated root',t=>{
  const f=fixture(t);f.write();f.setInfo(change(f.getInfo()));assert.throws(()=>f.resolver.resolveBackupLocation(f.home),{code:'UW_BACKUP_STORAGE_UNAVAILABLE'});
- assert.equal(fs.existsSync(f.mapped(f.config.root)),false);assert.equal(fs.existsSync(f.home+'.unified-recovery'),false);
+ assert.deepEqual(fs.readdirSync(f.mapped(f.config.root)),[]);assert.equal(fs.existsSync(f.home+'.unified-recovery'),false);
 });
 test('a directory with the mount name on the parent filesystem is refused',t=>{
  const f=fixture(t);f.write();f.setDevice(fs.statSync(path.dirname(f.disk)).dev);
  assert.throws(()=>f.resolver.resolveBackupLocation(f.home),/未真实挂载/);assert.equal(f.inspections(),0);
 });
 test('a missing mount is refused without recreating its path',t=>{
- const f=fixture(t);f.write();fs.rmdirSync(f.disk);assert.throws(()=>f.resolver.resolveBackupLocation(f.home),{code:'UW_BACKUP_STORAGE_UNAVAILABLE'});assert.equal(fs.existsSync(f.disk),false);
+ const f=fixture(t);f.write();fs.rmSync(f.disk,{recursive:true});assert.throws(()=>f.resolver.resolveBackupLocation(f.home),{code:'UW_BACKUP_STORAGE_UNAVAILABLE'});assert.equal(fs.existsSync(f.disk),false);
 });
 for(const name of ['root','ancestor','mount'])test('symlink '+name+' cannot redirect configured writes',t=>{
  const f=fixture(t);f.write();const target=path.join(f.base,'redirect');fs.mkdirSync(target,{mode:0o700});
  const link=name==='mount'?f.disk:name==='ancestor'?f.mapped(MOUNT_PATH+'/OpenBot'):f.mapped(f.config.root);
- if(name==='mount')fs.rmdirSync(f.disk);else fs.mkdirSync(path.dirname(link),{recursive:true,mode:0o700});
+ fs.rmSync(link,{recursive:true});fs.mkdirSync(path.dirname(link),{recursive:true,mode:0o700});
  fs.symlinkSync(target,link);assert.throws(()=>f.resolver.resolveBackupLocation(f.home),{code:'UW_BACKUP_STORAGE_UNAVAILABLE'});assert.deepEqual(fs.readdirSync(target),[]);
 });
 for(const [name,change] of [
@@ -78,7 +79,7 @@ test('known T7 recovery root without its sidecar cannot let a fresh helper recre
 // the disposable TMPDIR. No test needs the real /Volumes/T7 recovery directory.
 test('startup and shutdown default roots use resolver; config stays outside payload and failed validation preserves source',async t=>{
  const f=fixture(t),profile=require('../src/unified-workspace-profile'),{DatabaseSync}=require('node:sqlite');
- const root=path.join(f.base,'external-recovery');let available=true,calls=0;
+ const root=path.join(f.base,'external-recovery');fs.mkdirSync(root,{mode:0o700});let available=true,calls=0;
  f.write();t.mock.method(location,'resolveBackupLocation',(home,explicit)=>{
   calls++;assert.equal(home,f.home);if(explicit!==undefined)assert.equal(explicit,root);
   if(!available)throw Object.assign(new Error('fixture disk disconnected; original retained'),{code:'UW_BACKUP_STORAGE_UNAVAILABLE'});
@@ -122,7 +123,7 @@ test('new resolver accepts the original UUID with new mount numbers while an exi
  f.setInfo({...f.getInfo(),volumeUUID:'WRONG'});assert.throws(()=>f.newResolver().resolveBackupLocation(f.home),/UUID 不符/);
 });
 test('complete checkpoint remains readable by a new attempt on the same UUID after device numbering changes',async t=>{
- const f=fixture(t),profile=require('../src/unified-workspace-profile'),root=path.join(f.base,'external');let identity={dev:19,ino:2,device:'old-disk'};
+ const f=fixture(t),profile=require('../src/unified-workspace-profile'),root=path.join(f.base,'external');fs.mkdirSync(root,{mode:0o700});let identity={dev:19,ino:2,device:'old-disk'};
  t.mock.method(location,'resolveBackupLocation',(home,explicit)=>({home,root,configured:true,identity:{...identity},assertCurrent:()=>true}));
  fs.writeFileSync(path.join(f.home,'bots.json'),'ORIGINAL');await profile.prepareUnifiedProfile({home:f.home,isBoundaryHeld:()=>true});
  const {DatabaseSync}=require('node:sqlite');fs.mkdirSync(path.join(f.home,'unified-workspace'));const db=new DatabaseSync(path.join(f.home,'unified-workspace/workspace.db'));db.exec('PRAGMA user_version=1');db.close();
@@ -133,4 +134,25 @@ test('complete checkpoint remains readable by a new attempt on the same UUID aft
  const completed=await profile.waitForProfileArchive({home:f.home});assert.equal(completed.status,'complete');
  assert.equal((await profile.prepareUnifiedProfile({home:f.home,isBoundaryHeld:()=>true})).status,'existing');
  assert.equal(fs.readFileSync(path.join(f.home,'bots.json'),'utf8'),'ORIGINAL');
+});
+test('configured missing root and a root removed during an active attempt are never recreated',t=>{
+ const f=fixture(t);f.write();const lease=f.resolver.resolveBackupLocation(f.home);fs.rmdirSync(f.mapped(f.config.root));
+ assert.throws(()=>lease.assertCurrent(),/备份路径不可访问/);
+ assert.throws(()=>f.newResolver().resolveBackupLocation(f.home),/备份路径不可访问/);
+ assert.equal(fs.existsSync(f.mapped(f.config.root)),false);assert.equal(fs.existsSync(f.home+'.unified-recovery'),false);
+});
+test('configured missing root rejects startup and shutdown before profile or archive paths are created',async t=>{
+ const f=fixture(t),profile=require('../src/unified-workspace-profile');f.write();fs.rmdirSync(f.mapped(f.config.root));fs.rmdirSync(f.home);
+ t.mock.method(location,'resolveBackupLocation',f.resolver.resolveBackupLocation);
+ await assert.rejects(profile.prepareUnifiedProfile({home:f.home,isBoundaryHeld:()=>true}),{code:'UW_BACKUP_STORAGE_UNAVAILABLE'});
+ await assert.rejects(profile.archiveUnifiedProfileOnClose({home:f.home,isBoundaryHeld:()=>true}),{code:'UW_BACKUP_STORAGE_UNAVAILABLE'});
+ await assert.rejects(profile.archiveUnifiedProfileOnClose({home:f.home,isBoundaryHeld:()=>true,afterExit:true}),{code:'UW_BACKUP_STORAGE_UNAVAILABLE'});
+ assert.equal(fs.existsSync(f.home),false);assert.equal(fs.existsSync(f.mapped(f.config.root)),false);assert.equal(fs.existsSync(f.home+'.unified-recovery'),false);
+});
+test('configured archive directory validation never calls mkdir for its recovery root',async t=>{
+ const f=fixture(t),profile=require('../src/unified-workspace-profile'),root=path.join(f.base,'external');fs.mkdirSync(root,{mode:0o700});
+ t.mock.method(location,'resolveBackupLocation',(home)=>({home,root,configured:true,identity:{dev:1,ino:2,device:'test'},assertCurrent:()=>true}));
+ const mkdir=fs.mkdirSync,roots=[];t.mock.method(fs,'mkdirSync',(target,...args)=>{if(target===root){roots.push(target);throw new Error('Configured recovery root must never be created at runtime');}return mkdir(target,...args);});
+ fs.writeFileSync(path.join(f.home,'bots.json'),'ORIGINAL');const result=await profile.prepareUnifiedProfile({home:f.home,isBoundaryHeld:()=>true});
+ assert.ok(result.marker.preUpgradeArchive.startsWith(root+'/'));assert.deepEqual(roots,[]);
 });

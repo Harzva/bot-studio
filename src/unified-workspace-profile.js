@@ -45,7 +45,7 @@ function parentAlive(parent) {
 function archiveDirectory(home,archiveRoot) {
   const location=backupLocation.resolveBackupLocation(home,archiveRoot),root=location.root;
   location.assertCurrent();
-  try{fs.mkdirSync(root,{recursive:true,mode:0o700});}catch(error){location.assertCurrent();throw error;}
+  if(!location.configured)fs.mkdirSync(root,{recursive:true,mode:0o700});
   location.assertCurrent();const stat=fs.lstatSync(root);
   if(!stat.isDirectory()||stat.isSymbolicLink()||stat.uid!==process.getuid()||(stat.mode&0o077))fail('UW_PROFILE_RECOVERY_REQUIRED','归档目录必须是本人私有目录');
   return fs.realpathSync(root);
