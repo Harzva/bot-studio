@@ -163,12 +163,14 @@ function readMarker(home) {
   let value;try{value=JSON.parse(fs.readFileSync(file,'utf8'));}catch(_){fail('UW_PROFILE_RECOVERY_REQUIRED','升级记录损坏，请保留资料并核查恢复目录');}
   if(value.schema!=='openbot.unified-profile/1')fail('UW_PROFILE_SCHEMA_UNSUPPORTED','此资料需要另一版本的 OpenBot');return value;
 }
-function businessInventory(home) {
+function businessInventory(home, { excludeOrganizationLock = false } = {}) {
   const names=fs.existsSync(home)?fs.readdirSync(home).sort():[];
   const excluded=names.filter(name=>RUNTIME_ENTRIES.has(name));
-  const includePaths=names.filter(name=>!RUNTIME_ENTRIES.has(name)&&name!==MARKER);
+  const includePaths=names.filter(name=>!RUNTIME_ENTRIES.has(name)&&name!==MARKER&&!(excludeOrganizationLock&&name==='.node-instance.lock'));
+  if(excludeOrganizationLock)excluded.push('.node-instance.lock','org-workspaces/.node-instance.lock');
   const sqlite=[],schemas={},revisions={};
   function walk(relative) {
+    if(excludeOrganizationLock&&['.node-instance.lock','org-workspaces/.node-instance.lock'].includes(relative))return;
     const target=path.join(home,relative),stat=fs.lstatSync(target);
     if(stat.isSymbolicLink()||!stat.isFile()&&!stat.isDirectory())fail('UW_PROFILE_UNSAFE_SOURCE','业务资料包含不支持的链接或特殊文件：'+relative);
     if(stat.isDirectory()){for(const name of fs.readdirSync(target).sort())walk(relative+'/'+name);return;}
@@ -189,17 +191,17 @@ function businessInventory(home) {
   includePaths.forEach(walk);
   return {includePaths,excluded,sqlite,schemas:{profile:'openbot-unified-compatible/1',...schemas},revisions};
 }
-async function archiveAtBoundary({home,phase,isBoundaryHeld,kind,archiveRoot}) {
+async function archiveAtBoundary({home,phase,isBoundaryHeld,kind,archiveRoot,excludeOrganizationLock=false}) {
   if(!path.isAbsolute(home)||!['startup','shutdown'].includes(phase)||typeof isBoundaryHeld!=='function'||isBoundaryHeld()!==true)fail('HOST_WRITE_FENCE_REQUIRED','必须由已停止业务写入的桌面宿主持有资料栅栏');
-  home=fs.realpathSync(home);const inventory=businessInventory(home);
+  home=fs.realpathSync(home);const inventory=businessInventory(home,{excludeOrganizationLock});
   if(!inventory.includePaths.length)return {empty:true,excluded:inventory.excluded};
   archiveRoot=archiveRoot||home+'.unified-recovery';fs.mkdirSync(archiveRoot,{recursive:true,mode:0o700});
   const epoch=crypto.randomUUID(),destination=path.join(archiveRoot,kind+'-'+Date.now()+'-'+epoch.slice(0,8));
   let held=true;
   try{
-    const result=await createWorkspaceArchive({destination,kind,sources:[{name:'profile',path:home,includePaths:inventory.includePaths,sqlite:inventory.sqlite}],
+    const result=await createWorkspaceArchive({destination,kind,sources:[{name:'profile',path:home,includePaths:inventory.includePaths,sqlite:inventory.sqlite,...(excludeOrganizationLock?{excludeOrganizationLock:true}:{})}],
       withWriteFence:async callback=>callback({epoch,assertHeld:()=>held&&isBoundaryHeld()===true,readState:()=>{
-        const current=businessInventory(home);
+        const current=businessInventory(home,{excludeOrganizationLock});
         return {epoch,schemas:current.schemas,revisions:{...current.revisions,selectedEntries:sha(current.includePaths)}};
       }})});
     return {...result,phase,excluded:inventory.excluded,selectedEntries:inventory.includePaths};

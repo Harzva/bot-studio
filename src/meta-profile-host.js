@@ -181,4 +181,4 @@ function reservedBotIds(home, secretData, tasks) {
   return Array.from(ids);
 }
 
-module.exports = { readProfileFile, reservedBotIds, retainedRecords, assertDshProfilesExportable, assertOrgWorkspaceCompatibility, MAX_PROFILE_BYTES };
+module.exports = { readBoundedJson, readProfileFile, reservedBotIds, retainedRecords, assertDshProfilesExportable, assertOrgWorkspaceCompatibility, MAX_PROFILE_BYTES };

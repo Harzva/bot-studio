@@ -2298,3 +2298,14 @@ Actual sealed npm package/voice-helper smoke passed (184 installed voices, helpe
 closed); first fixture/package/tool-path failures retained. UI396/131 unchanged.
 This is not formal capture/PTY/App or public-release acceptance. See
 `docs/desktop-plugin-host-api.md` and research stable-kernel receipts in parent workspace.
+
+
+## 2026-10-25 — Workspace plan preview and scoped reset candidate
+
+From cc94e5c, an isolated source candidate imports mate.workflow-plan/0.4 through the existing import entry, previews/edit-selects each BOT, preserves Codex/DSH/Pi choices and initializes a durable idempotent organization-space batch. Per-BOT settings retain exact identity; agent BOTs use the existing agent workspace card. Existing primary, accounts and configuration remain. New connections start empty and permissions off.
+
+Scoped reset requires range acknowledgement plus native confirmation, drains the App and runs before business stores under the startup fence and both organization locks. It verifies a complete private archive before removing only the batch-owned space/BOTs. Config, history and work files remain; cross-space references refuse reset. A bounded roll-forward journal includes bots.json.bak and supports crash recovery without reintroducing deleted BOTs.
+
+102 related backend checks passed. The production renderer with real file/organization stores passed an isolated browser flow: nine BOTs created, same-plan reimport reused the batch, cancellation left ten total BOTs, confirmed reset verified a seven-file archive and left the original BOT with byte-identical config. Native CX Luna reviewed light/dark, Chinese/English and narrow/long-name views plus reset warning/cancel/result artifacts. Syntax and diff checks passed. Evidence and exact limitations: workspace-plan-ui-review.json.
+
+This is source/browser acceptance only. The browser fixture substitutes its own dialog and simulated restart for Electron IPC; installed App and real-user restart are not accepted. The canonical GUI/install lock remains owned by CLOUD-SHARED-FORMAL-20261025, so no App, home or shared-mainline mutation was attempted.

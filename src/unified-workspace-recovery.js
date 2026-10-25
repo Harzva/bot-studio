@@ -97,7 +97,8 @@ function sourceConfig(sources) {
     });
     if (new Set(sqlite.map(entry => entry.relativePath)).size !== sqlite.length) fail('INVALID_ARGUMENT', 'Duplicate SQLite declaration.');
     if (includePaths && sqlite.some(entry => !includePaths.includes(entry.relativePath.split('/')[0]))) fail('INVALID_ARGUMENT', 'Declared SQLite files must be inside the selected entries.');
-    return { name: source.name, path: sourcePath, sqlite, ...(includePaths ? { includePaths } : {}) };
+    if(source.excludeOrganizationLock!==undefined&&typeof source.excludeOrganizationLock!=='boolean')fail('INVALID_ARGUMENT','Invalid organization lock exclusion.');
+    return { name: source.name, path: sourcePath, sqlite, ...(includePaths ? { includePaths } : {}), ...(source.excludeOrganizationLock?{excludeOrganizationLock:true}:{}) };
   });
   for (let i=0;i<normalized.length;i++) for(let j=i+1;j<normalized.length;j++) if(within(normalized[i].path,normalized[j].path)||within(normalized[j].path,normalized[i].path)) fail('UNSAFE_PATH','Source roots cannot overlap.');
   return normalized;
@@ -115,6 +116,8 @@ async function inventory(source) {
     }
     for (const name of names) {
       const rel = prefix ? prefix + '/' + name : name; relative(rel);
+      // These two fixed runtime lease files are not restorable business data.
+      if(source.excludeOrganizationLock&&['.node-instance.lock','org-workspaces/.node-instance.lock'].includes(rel))continue;
       const file = path.join(dir,name), stat = noLinks(file);
       if (stat.isDirectory()) { result.directories.push(rel); await walk(file,rel); continue; }
       if (!stat.isFile() || stat.nlink !== 1) fail('UNSAFE_PATH','Special files and hardlinks are not supported.');

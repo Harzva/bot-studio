@@ -855,6 +855,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-avatar-theme.css">
 <link rel="stylesheet" href="openbot-unified-workspace.css">
 <link rel="stylesheet" href="openbot-local-discovery.css">
+<link rel="stylesheet" href="openbot-workspace-plan.css">
 <link rel="stylesheet" href="openbot-project-collaboration.css">
 <link rel="stylesheet" href="openbot-project-watch.css">
 <link rel="stylesheet" href="openbot-executor-picker.css">
@@ -1348,6 +1349,7 @@ node integrations/channels/weixin.mjs login</code></pre>
       <section class="settings-section" aria-labelledby="set-migrate-heading"><h4 id="set-migrate-heading" data-i18n-zh="配置迁移" data-i18n-en="Configuration migration">配置迁移</h4><div class="settings-group">
         <div class="setting-row" data-setting="导出 Meta Profile" data-setting-control="set-fleet-export" data-setting-keywords="导出 export 迁移 profile 备份"><div class="setting-copy"><span class="setting-label" data-i18n-zh="导出 Meta Profile" data-i18n-en="Export Meta Profile">导出 Meta Profile</span><p data-i18n-zh="保存所有 Bot、人设、模型、Harness、权限及显示偏好。不含聊天、文件及连接密钥字段。" data-i18n-en="Save all Bots, personas, models, Harness settings, permissions and display preferences. Excludes chats, files and connection secrets.">保存所有 Bot、人设、模型、Harness、权限及显示偏好。不含聊天、文件及连接密钥字段。</p></div><button class="btn" id="set-fleet-export" aria-label="导出 Meta Profile" data-i18n-aria-label-zh="导出 Meta Profile" data-i18n-aria-label-en="Export Meta Profile" data-i18n-zh="导出" data-i18n-en="Export">导出</button></div>
         <div class="setting-row" data-setting="导入配置" data-setting-control="set-fleet-import" data-setting-keywords="导入 import 迁移 profile fleet"><div class="setting-copy"><span class="setting-label" data-i18n-zh="导入配置" data-i18n-en="Import configuration">导入配置</span><p data-i18n-zh="换机后恢复 Bot 配置；模型密钥与本机执行环境需要重新连接。兼容旧版配置包。" data-i18n-en="Restore Bot configuration on a new device. Reconnect model keys and local runtimes separately. Older configuration packages are supported.">换机后恢复 Bot 配置；模型密钥与本机执行环境需要重新连接。兼容旧版配置包。</p></div><button class="btn" id="set-fleet-import" aria-label="导入配置" data-i18n-aria-label-zh="导入配置" data-i18n-aria-label-en="Import configuration" data-i18n-zh="导入" data-i18n-en="Import">导入</button></div>
+        <div class="setting-row" data-setting="导入空间管理" data-setting-control="set-workspace-plans" data-setting-keywords="空间 preview 初始化 重置 reset 备份"><div class="setting-copy"><span class="setting-label" data-i18n-zh="导入空间" data-i18n-en="Imported workspaces">导入空间</span><p data-i18n-zh="查看导入的 BOT 设置；重置前核对范围并备份。" data-i18n-en="Review imported BOT settings. Review scope and back up before resetting.">查看导入的 BOT 设置；重置前核对范围并备份。</p></div><button class="btn" id="set-workspace-plans" data-i18n-zh="管理" data-i18n-en="Manage">管理</button></div>
       </div><p class="m-sub" id="meta-profile-status" role="status" aria-live="polite"></p></section>
     </div>
     </div>
@@ -1635,6 +1637,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-company-data.js"></script>
 <script src="openbot-human-team.js"></script>
 <script src="openbot-local-discovery.js"></script>
+<script src="openbot-workspace-plan.js"></script>
 <script src="openbot-unified-workspace.js"></script>
 <script src="openbot-project-watch.js"></script>
 <script src="openbot-project-collaboration.js"></script>
@@ -6984,12 +6987,45 @@ function exportFleet(){
   }).finally(function(){profileBusyState(false);});
 }
 
+function workspacePlanOptions(){
+  return {
+    invoke: function(action,input){return bridge.workspacePlan(action,input);},
+    onApplied: function(result){
+      if(result.state)applySnapshot(result.state);
+      renderAll();
+      bridge.getConfig().then(function(c){applyConfigView(c);syncSettingsProfile(false);}).catch(function(e){profileStatus(e.message);});
+    },
+    onContinueImport: function(){importFleet();},
+    onOpenSettings: function(selection){
+      var id=selection.botId||(selection.batch&&selection.batch.botIds&&selection.batch.botIds[0]);
+      var selected=id&&botById(id);
+      if(!selected){toast(tr('这个 BOT 已不存在，请刷新空间列表。','This BOT no longer exists. Refresh the space list.'));return;}
+      state.botMode='all';state.orgMinimal=false;state.activeId=id;save();renderAll();
+      if(selected.agent){
+        return Promise.resolve(openAgents()).then(function(){
+          var card=Array.from(document.querySelectorAll('#agent-mask [data-aw-bot]')).find(function(el){return el.dataset.awBot===id;});
+          if(!card)return;
+          var details=card.querySelector('details');if(details)details.open=true;
+          card.scrollIntoView({block:'nearest'});
+          var control=card.querySelector('[data-aw-rebind]')||card.querySelector('[data-aw-model]');if(control)control.focus();
+        });
+      }
+      openSettings('model');
+    }
+  };
+}
 function importFleet(){
   if (desktopOnly(tr("导入配置", "Import configuration")) || profileBusy) return;
   profileBusyState(true);profileStatus(tr("请选择配置文件，并核对导入摘要。", "Choose a configuration file and review the import summary."));
   bridge.importMetaProfile({}).then(function(r){
     if (!r || r.canceled) {profileStatus(tr("已取消导入，配置未改变。", "Import canceled. Configuration unchanged."));return;}
     if (r.ok === false) throw new Error((r && r.message) || tr("导入失败", "Import failed"));
+    if(r.workspacePlan){
+      closeSettings();
+      window.OpenBotWorkspacePlan.open(Object.assign(workspacePlanOptions(),{preview:r.workspacePlan}));
+      profileStatus(tr("空间方案已载入预览，尚未初始化。", "Workspace plan loaded for preview; not initialized yet."));
+      return;
+    }
     if (r.state) applySnapshot(r.state);
     renderAll();
     if(r.metaProfile){
@@ -9356,7 +9392,7 @@ function init(){
       restoreComposer:function(lease){return personalComposer&&personalComposer.restore(lease);},
       send:sendBotMessage,translate:tr,onChange:function(){syncAppObservationUi();}
     });
-    if(bridge.onGameRoomRecordingChanged)bridge.onGameRoomRecordingChanged(function(){ appRecordingUi.sync(); });
+    if(bridge&&bridge.onGameRoomRecordingChanged)bridge.onGameRoomRecordingChanged(function(){ appRecordingUi.sync(); });
   }
   if (window.OpenBotAppObservation){
     appObservationUi=window.OpenBotAppObservation.create({
@@ -9387,6 +9423,10 @@ function init(){
   $('#apps-telegram').addEventListener('click', configureAppTelegram);
   $('#set-fleet-export').addEventListener('click', exportFleet);
   $('#set-fleet-import').addEventListener('click', importFleet);
+  $('#set-workspace-plans').addEventListener('click', function(){
+    if(desktopOnly(tr('导入空间管理','Imported workspace management')))return;
+    closeSettings();window.OpenBotWorkspacePlan.manage(workspacePlanOptions());
+  });
   $('#set-desktop-companion').addEventListener('change', function(e){ setDesktopCompanionEnabled(e.target.checked); });
   $('#set-companion-mode').addEventListener('change', function(e){ setCompanionMode(e.target.value); });
   $('#s-history-side').addEventListener('change', function(e){

@@ -1,0 +1,213 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { Store } = require('../src/store');
+const { openOrgWorkspaceService } = require('../src/org-workspace-service');
+const { openOrgMemoryStore } = require('../src/org-memory-store');
+const { openUnifiedWorkspaceStore } = require('../src/unified-workspace-store');
+const { acquireNodeInstanceLock } = require('../src/node-instance-lock');
+const { commitProfile } = require('../src/meta-profile-transaction');
+const { createWorkspacePlanImport, adaptWorkflow, loadLedger } = require('../src/workspace-plan-import');
+const { createWorkspacePlanReset, prepareWorkspacePlanReset, loadResetSnapshot } = require('../src/workspace-plan-reset');
+const { assertWorkspaceDispatch } = require('../src/agent-workspace-binding');
+const { verifyArchive } = require('../src/unified-workspace-recovery');
+const { hash, write, read, lifecycleRoot } = require('../src/workspace-plan-files');
+const copy = value => JSON.parse(JSON.stringify(value));
+function bundle() {
+  return { schemaVersion: 'mate.workflow-plan/0.4', subject: '示例团队', codexAudit: { secret: 'MUST_NOT_COPY' }, roles:
+    ['dsh', 'pi', 'agent:codex'].map((executor, i) => ({ id: 'role_' + i, name: ['协调 BOT', '资料 BOT', '开发 BOT'][i],
+      purpose: '整理获准的工作并交付结果', toolPermissions: ['all'], activation: 'enabled',
+      executorRecommendation: { primaryBinding: executor, why: '职责匹配', requirements: ['先连接并验收'] } })) };
+}
+async function fixture(t) {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'openbot-plan-'));
+  const home = path.join(root, 'profile'); fs.mkdirSync(home, { mode: 0o700 });
+  let state = { bots: [{ id: 'owner', name: '原有主 BOT', harness: 'dsh', providerId: 'existing', model: 'model-existing', persona: 'KEEP',
+    toolsEnabled: false, containerEnabled: false, messages: [], files: [], skills: [], memory: { profile: '', journal: [] } }], primaryBotId: 'owner', activeId: 'owner', shared: { skills: [], files: [] } };
+  let config = { profiles: [{ id: 'existing', name: '原有模型', baseUrl: 'https://example.invalid/v1', model: 'model-existing', apiKey: 'SENTINEL_EXISTING_KEY' }], activeProfileId: 'existing' };
+  new Store(home).save(state); state = new Store(home).load(); write(path.join(home, 'config.json'), config);
+  let org;
+  const openOrg = async () => org ||= await openOrgWorkspaceService({ home: path.join(home, 'org-workspaces'), getBots: () => state.bots,
+    getPrimaryBotId: () => state.primaryBotId, runText: async () => { throw Error('NO_EXECUTION_AUTHORIZED'); } });
+  await openOrg();
+  const originalSpace = org.createSpace({ name: '原有空间', leaderBotId: 'owner', memberBotIds: ['owner'], requestId: 'existing-space' }).spaces[0];
+  let idle = true, failCreate = false;
+  const importer = () => createWorkspacePlanImport({ home, getState: () => state, getConfig: () => config, isIdle: () => idle,
+    getOrganization: async () => { const service = await openOrg(); return { createSpace(input) { if (failCreate) { failCreate = false; throw Error('injected after bot commit'); } return service.createSpace(input); } }; },
+    commit(next, nextConfig) { commitProfile(home, { state: next, configData: nextConfig }); state = next; config = nextConfig; } });
+  const f = { home, root, importer, get state() { return state; }, set state(v) { state = v; }, get config() { return config; },
+    get org() { return org; }, originalSpace, setIdle(v) { idle = v; }, failCreate() { failCreate = true; },
+    reset: () => createWorkspacePlanReset({ home, isIdle: () => idle }),
+    async apply() { const imp = importer(), preview = imp.preview(bundle()); const result = await imp.apply({ previewToken: preview.previewToken, draft: preview.draft }); return result.batch; },
+    async close() { if (org) { await org.close(); org = null; } },
+    async reload() { state = read(path.join(home, 'bots.json'), null); config = read(path.join(home, 'config.json'), null); await openOrg(); } };
+  t.after(async () => { await f.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  return f;
+}
+test('preview allowlists recommendations without writes, audit data or executable grants', async t => {
+  const f = await fixture(t), before = fs.readFileSync(path.join(f.home, 'bots.json'));
+  const p = f.importer().preview(bundle());
+  assert.equal(p.draft.bots.length, 3); assert.deepEqual(p.draft.bots.map(b => b.executorId), ['dsh', 'pi', 'agent:codex']);
+  assert(!JSON.stringify(p).includes('MUST_NOT_COPY')); assert(!JSON.stringify(p).includes('toolPermissions'));
+  assert(fs.readFileSync(path.join(f.home, 'bots.json')).equals(before)); assert.equal(loadLedger(f.home).batches.length, 0);
+});
+test('edited initialization preserves existing bots/config and imports inert mixed executors', async t => {
+  const f = await fixture(t), original = copy(f.state.bots[0]), configuration = copy(f.config), imp = f.importer(), p = imp.preview(bundle());
+  p.draft.bots[1].name = '知识管理员'; p.draft.bots[0].model = 'chosen-model'; p.draft.bots[2].model = 'chosen-codex';
+  const r = await imp.apply({ previewToken: p.previewToken, draft: p.draft });
+  assert.deepEqual(f.state.bots[0], original); assert.equal(f.state.primaryBotId, 'owner'); assert.equal(f.state.activeId, 'owner');
+  assert.deepEqual(f.config.profiles[0], configuration.profiles[0]); assert.equal(f.config.activeProfileId, configuration.activeProfileId);
+  assert.equal(f.config.profiles.at(-1).apiKey, '');
+  const [dsh, pi, codex] = r.batch.botIds.map(id => f.state.bots.find(b => b.id === id));
+  assert.equal(dsh.harness, 'dsh'); assert.equal(dsh.model, 'chosen-model'); assert.equal(pi.harness, 'pi'); assert.equal(pi.name, '知识管理员');
+  assert.equal(codex.agent.id, 'codex'); assert.equal(codex.agent.model, 'chosen-codex'); assert.equal(codex.agentWorkspaceNeedsSetup, true);
+  assert.throws(() => assertWorkspaceDispatch(codex), { code: 'AGENT_WORKSPACE_REBIND_REQUIRED' });
+  for (const b of [dsh, pi, codex]) { assert.equal(b.toolsEnabled, false); assert.equal(b.containerEnabled, false); assert.equal(b.supervisionEnabled, false); assert(!b.executorBinding); }
+  assert.equal(f.org.state().spaces.length, 2); assert.equal(r.batch.status, 'applied');
+});
+test('reimport and repeated submit return one persisted batch and space', async t => {
+  const f = await fixture(t), first = await f.apply();
+  await f.close(); await f.reload();
+  const imp = f.importer(), p = imp.preview(bundle()); assert.equal(p.existing.batchId, first.batchId);
+  const r = await imp.apply({ previewToken: p.previewToken, draft: p.draft });
+  assert.equal(r.duplicate, true); assert.equal(f.state.bots.length, 4); assert.equal(f.org.state().spaces.length, 2);
+});
+test('partial initialization resumes with the same bots and no duplicated providers', async t => {
+  const f = await fixture(t), imp = f.importer(), p = imp.preview(bundle()); f.failCreate();
+  await assert.rejects(imp.apply({ previewToken: p.previewToken, draft: p.draft }), /injected/);
+  assert.equal(f.state.bots.length, 4); assert.equal(loadLedger(f.home).batches[0].status, 'initializing');
+  await f.close(); await f.reload();
+  const resumed = f.importer(), preview = resumed.preview(bundle());
+  await resumed.apply({ previewToken: preview.previewToken, draft: preview.draft });
+  assert.equal(f.state.bots.length, 4); assert.equal(f.config.profiles.length, 2); assert.equal(f.org.state().spaces.length, 2);
+});
+test('stale preview, invalid edits and busy host never commit', async t => {
+  const f = await fixture(t), imp = f.importer(), p = imp.preview(bundle());
+  f.setIdle(false); await assert.rejects(imp.apply({ previewToken: p.previewToken, draft: p.draft }), { code: 'WORKSPACE_PLAN_BUSY' }); f.setIdle(true);
+  const invalid = copy(p.draft); invalid.bots[0].executorId = 'agent:kimi';
+  await assert.rejects(imp.apply({ previewToken: p.previewToken, draft: invalid }), { code: 'WORKSPACE_PLAN_INVALID' });
+  f.state.bots[0].name = 'changed'; await assert.rejects(imp.apply({ previewToken: p.previewToken, draft: p.draft }), { code: 'WORKSPACE_PLAN_STALE' });
+  assert.equal(loadLedger(f.home).batches.length, 0);
+});
+test('reset requires reviewed exact confirmation and refuses drift', async t => {
+  const f = await fixture(t), batch = await f.apply(), reset = f.reset(), preview = reset.preview({ batchId: batch.batchId });
+  assert.throws(() => reset.schedule({ resetToken: preview.resetToken }), { code: 'WORKSPACE_PLAN_CONFIRMATION' });
+  assert.equal(reset.pending(), null);
+  f.state.bots.at(-1).persona = 'edited'; write(path.join(f.home, 'bots.json'), f.state);
+  assert.throws(() => reset.schedule({ resetToken: preview.resetToken, confirmation: '确认重置这个空间' }), { code: 'WORKSPACE_PLAN_STALE' });
+});
+test('reset blocks cross-space membership and external memory grants', async t => {
+  const f = await fixture(t), batch = await f.apply();
+  const memory = f.org.memory({ spaceId: batch.spaceId, botId: batch.botIds[0], command: { type: 'remember', record: {
+    id: 'shared_memory', kind: 'shared', text: 'shared work', readerBotIds: [batch.botIds[0], 'owner'], writerBotIds: [batch.botIds[0]], allowedOrgSpaceIds: [batch.spaceId] } } });
+  assert(memory);
+  assert(loadResetSnapshot(f.home, batch.batchId).conflicts.some(c => c.includes('共享')));
+  f.org.createSpace({ name: '另一个空间', memberBotIds: [batch.botIds[0]], leaderBotId: batch.botIds[0], requestId: 'other' });
+  assert(loadResetSnapshot(f.home, batch.batchId).conflicts.some(c => c.includes('另一个空间')));
+});
+test('reset verifies full backup, preserves config/files/history and removes only owned identities', async t => {
+  const f = await fixture(t), batch = await f.apply();
+  const work = path.join(f.home, 'spaces', batch.botIds[0], 'files'); fs.mkdirSync(work, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(work, 'keep.txt'), 'KEEP_WORK', { mode: 0o600 });
+  const configBefore = fs.readFileSync(path.join(f.home, 'config.json'));
+  const oldOwner = copy(f.state.bots[0]), conversationBefore = fs.readFileSync(path.join(f.home, 'org-workspaces/conversations.json'));
+  const reset = f.reset(), preview = reset.preview({ batchId: batch.batchId });
+  reset.schedule({ resetToken: preview.resetToken, confirmation: '确认重置这个空间' }); await f.close();
+  const result = await prepareWorkspacePlanReset({ home: f.home, isBoundaryHeld: () => true });
+  assert.equal(result.status, 'reset'); await verifyArchive({ archiveDirectory: result.backupPath });
+  assert(fs.readFileSync(path.join(f.home, 'config.json')).equals(configBefore));
+  assert(fs.readFileSync(path.join(f.home, 'org-workspaces/conversations.json')).equals(conversationBefore));
+  assert.equal(fs.readFileSync(path.join(work, 'keep.txt'), 'utf8'), 'KEEP_WORK');
+  await f.reload(); assert.deepEqual(f.state.bots, [oldOwner]); assert.equal(f.org.state().spaces.length, 1);
+  assert.equal(f.org.state().spaces[0].id, f.originalSpace.id); assert.equal(loadLedger(f.home).batches[0].status, 'reset');
+  assert.equal(f.reset().pending(), null);
+  const archivedLedger = JSON.parse(fs.readFileSync(path.join(result.backupPath, 'data/profile/workspace-plan-imports.json')));
+  assert.equal(archivedLedger.batches[0].status, 'applied'); assert(!archivedLedger.pendingReset);
+  const newBatch = await f.apply(); assert.notEqual(newBatch.batchId, batch.batchId);
+  assert(newBatch.botIds.every(id => !batch.botIds.includes(id)));
+});
+test('backup failure prevents every destructive write', async t => {
+  const f = await fixture(t), batch = await f.apply(), reset = f.reset(), p = reset.preview({ batchId: batch.batchId });
+  reset.schedule({ resetToken: p.resetToken, confirmation: '确认重置这个空间' }); await f.close();
+  const before = fs.readFileSync(path.join(f.home, 'bots.json'));
+  fs.symlinkSync('/tmp', path.join(f.home, 'unsafe-link'));
+  await assert.rejects(prepareWorkspacePlanReset({ home: f.home, isBoundaryHeld: () => true }));
+  assert(fs.readFileSync(path.join(f.home, 'bots.json')).equals(before)); assert.equal(loadLedger(f.home).batches[0].status, 'applied');
+});
+test('reset respects the live organization lock and does not archive runtime leases', async t => {
+  const f = await fixture(t), batch = await f.apply(), reset = f.reset(), p = reset.preview({ batchId: batch.batchId });
+  reset.schedule({ resetToken: p.resetToken, confirmation: '确认重置这个空间' });
+  await assert.rejects(prepareWorkspacePlanReset({ home: f.home, isBoundaryHeld: () => true }), { code: 'NODE_HOME_LOCKED' });
+  assert.equal(f.state.bots.length, 4); await f.close();
+  const rootLock = await acquireNodeInstanceLock(f.home);
+  try { await assert.rejects(prepareWorkspacePlanReset({ home: f.home, isBoundaryHeld: () => true }), { code: 'NODE_HOME_LOCKED' }); }
+  finally { await rootLock.release(); }
+  const r = await prepareWorkspacePlanReset({ home: f.home, isBoundaryHeld: () => true });
+  const manifest = read(path.join(r.backupPath, 'manifest.json'), null);
+  assert(!manifest.files.some(file => file.path.endsWith('/.node-instance.lock')));
+  fs.writeFileSync(path.join(f.home, 'bots.json'), 'CORRUPT', { mode: 0o600 });
+  assert.deepEqual(new Store(f.home).load().bots.map(b => b.id), ['owner'], 'fallback cannot resurrect reset BOTs');
+});
+test('legacy root organization references prevent reset', async t => {
+  const f = await fixture(t), batch = await f.apply();
+  const legacy = await openOrgMemoryStore({ home: f.home, organization: { primaryBotId: 'owner', botIds: f.state.bots.map(b => b.id),
+    spaces: [{ id: 'legacy_space', name: 'Legacy space', leaderBotId: batch.botIds[0], memberBotIds: [batch.botIds[0]], groupConversationId: 'group:legacy_space' }] } });
+  try { assert(loadResetSnapshot(f.home, batch.batchId).conflicts.some(c => c.includes('兼容组织'))); } finally { await legacy.close(); }
+});
+test('personal project references block reset while automatic daily threads do not', async t => {
+  const f = await fixture(t), batch = await f.apply(), dir = path.join(f.home, 'unified-workspace');
+  fs.mkdirSync(dir, { mode: 0o700 });
+  const db = openUnifiedWorkspaceStore({ file: path.join(dir, 'workspace.db'), authorize: () => true });
+  const actorRef = { sourceType: 'human', storeId: 'local', nativeId: 'owner' };
+  const put = entity => db.putEntity({ spaceId: 'personal', operationId: 'put-' + entity.id, actorRef, entity });
+  try {
+    put({ type: 'BotInstanceRef', id: 'imported_ref', botId: batch.botIds[0], personalIdentityRef: { sourceType: 'bot', storeId: 'bots', nativeId: batch.botIds[0] } });
+    put({ type: 'Thread', id: 'daily', title: 'Daily', kind: 'daily', botRef: { type: 'BotInstanceRef', id: 'imported_ref' }, messageSourceRef: { sourceType: 'bot-messages', storeId: 'bots', nativeId: batch.botIds[0] } });
+    assert.deepEqual(loadResetSnapshot(f.home, batch.batchId).conflicts, []);
+    put({ type: 'Project', id: 'outside_project', name: 'Outside project', defaultBotRef: { type: 'BotInstanceRef', id: 'imported_ref' } });
+    assert(loadResetSnapshot(f.home, batch.batchId).conflicts.some(c => c.includes('个人空间')));
+  } finally { db.close(); }
+});
+test('name collisions are resolved in the visible preview and duplicate edited names are rejected', async t => {
+  const f = await fixture(t), b = bundle(); b.roles[0].name = '原有主 BOT';
+  const imp = f.importer(), p = imp.preview(b); assert.equal(p.draft.bots[0].name, '原有主 BOT 2');
+  p.draft.bots[1].name = p.draft.bots[0].name;
+  await assert.rejects(imp.apply({ previewToken: p.previewToken, draft: p.draft }), { code: 'WORKSPACE_PLAN_INVALID' });
+  assert.equal(loadLedger(f.home).batches.length, 0);
+});
+test('interrupted reset recovers its journal before reopening stores', async t => {
+  const f = await fixture(t), batch = await f.apply(), reset = f.reset(), p = reset.preview({ batchId: batch.batchId });
+  reset.schedule({ resetToken: p.resetToken, confirmation: '确认重置这个空间' }); await f.close();
+  await assert.rejects(prepareWorkspacePlanReset({ home: f.home, isBoundaryHeld: () => true, fault(name) { if (name === 'bots.json') throw Error('CRASH'); } }), /CRASH/);
+  assert(fs.existsSync(path.join(lifecycleRoot(f.home), 'journal.json')));
+  const r = await prepareWorkspacePlanReset({ home: f.home, isBoundaryHeld: () => true }); assert.equal(r.status, 'recovered');
+  await f.reload(); assert.equal(f.state.bots.length, 1); assert.equal(f.org.state().spaces.length, 1); assert.equal(loadLedger(f.home).batches[0].status, 'reset');
+});
+test('reset supports retained history larger than 16 MiB without a restart loop', async t => {
+  const f = await fixture(t), batch = await f.apply();
+  f.state.bots[0].messages = [{ role: 'user', text: 'x'.repeat(17 * 1024 * 1024) }];
+  write(path.join(f.home, 'bots.json'), f.state);
+  const reset = f.reset(), p = reset.preview({ batchId: batch.batchId });
+  reset.schedule({ resetToken: p.resetToken, confirmation: '确认重置这个空间' }); await f.close();
+  const r = await prepareWorkspacePlanReset({ home: f.home, isBoundaryHeld: () => true });
+  assert.equal(r.status, 'reset');
+  assert.equal(read(path.join(f.home, 'bots.json'), null).bots[0].messages[0].text.length, 17 * 1024 * 1024);
+  assert.equal(reset.pending(), null);
+});
+test('startup rejects missing write fence and cancels changed reset intent without deleting', async t => {
+  const f = await fixture(t), batch = await f.apply(), reset = f.reset(), p = reset.preview({ batchId: batch.batchId });
+  reset.schedule({ resetToken: p.resetToken, confirmation: '确认重置这个空间' }); await f.close();
+  await assert.rejects(prepareWorkspacePlanReset({ home: f.home, isBoundaryHeld: () => false }), { code: 'HOST_WRITE_FENCE_REQUIRED' });
+  f.state.bots.at(-1).persona = 'new work'; write(path.join(f.home, 'bots.json'), f.state);
+  const before = hash(read(path.join(f.home, 'bots.json'), null));
+  assert.equal((await prepareWorkspacePlanReset({ home: f.home, isBoundaryHeld: () => true })).status, 'cancelled');
+  assert.equal(hash(read(path.join(f.home, 'bots.json'), null)), before); assert.equal(reset.pending(), null);
+});
+test('adapter refuses unsupported schemas, executors and role identity collisions', () => {
+  assert.throws(() => adaptWorkflow({ ...bundle(), schemaVersion: 'openbot.meta-profile/1' }));
+  const b = bundle(); b.roles[0].executorRecommendation.primaryBinding = 'agent:kimi'; assert.throws(() => adaptWorkflow(b));
+  const c = bundle(); c.roles[1].id = c.roles[0].id; assert.throws(() => adaptWorkflow(c));
+});

@@ -1,0 +1,110 @@
+{
+  "schema": "openbot.workspace-plan-ui-review/1",
+  "date": "2026-10-25",
+  "baseCommit": "cc94e5c707e6d3b4c611b7c1b0f38521f01666f2",
+  "status": "source-browser-reviewed-native-pending",
+  "localEvidenceDirectory": "../../research/workspace-plan-preview-20261025",
+  "implementationSha256": {
+    "main.js": "b2f328b95b6c4f0c72c05ed23d9b41b2eb7c35f65a309fee505e5d351ff30c2d",
+    "preload.js": "f5ed22ed113ca9f5077ca4fd6831ef7a5dca827ebbbe39033b91801158d2f622",
+    "renderer/index.html": "a97567b5a8fb0cb2822984d0414f34db6bd8ae6e6320f34d3d4da9c68849a4be",
+    "renderer/openbot-workspace-plan.js": "e8a1a7cea527fb6a7b31953c046a2689f713d4efe3c3d9d9c679b462015e8b35",
+    "renderer/openbot-workspace-plan.css": "24da93c6654d050916442ee2264a99723bfeb95af5129d2b01f914890e8c7dc2",
+    "src/workspace-plan-import.js": "105ce2191f2002e8266d47f28bba1bc6dede6771a2ae3fb213f5dc4d0b483d40",
+    "src/workspace-plan-reset.js": "cec73049a5fa390f8672c3a5575539559d67fc425a51fa83db73802413429ceb",
+    "src/workspace-plan-files.js": "2a794a11b704e89f81f551ec1da3cfa71cd8d674057848d5c8dcc2e044f54236",
+    "test/workspace-plan-preview-server.js": "40bc84db5e19722eff81eb54cdf68e9296669aa0af367c84173450c38ac04d61"
+  },
+  "screenshots": [
+    {
+      "file": "luna-final-light-zh.png",
+      "sha256": "f96f0c2f95d8d8f4d9cc53fe8ae5afc5395a7c38d5e44ad62c0eb4c25f58b6b2"
+    },
+    {
+      "file": "luna-final-dark-en-long-name.png",
+      "sha256": "aea8e20f9a209ee2e10387597124bfeda3fd5c9369a5afa0a606f5ae5525f8dc"
+    },
+    {
+      "file": "complete-preview.png",
+      "sha256": "7aacf83a2d9f11585bc024317445487280de5d2666b30ab14a2d4122bc49417d"
+    },
+    {
+      "file": "complete-bot-settings.png",
+      "sha256": "305c73dbe06c4e6793a13fe87cb5655c5f8489059f779c16f2e05849d1a959d8"
+    },
+    {
+      "file": "complete-initialized.png",
+      "sha256": "8c7f920947e6d2bde4e22c9db14be99084bc39b72dfc1021dc970fdb3285bd07"
+    },
+    {
+      "file": "complete-reset-warning.png",
+      "sha256": "efa9f23b800fd8c0782df340b38474c56eebdfc59272d5c7ae177d0587cd3b37"
+    },
+    {
+      "file": "complete-reset-cancelled.png",
+      "sha256": "f4c6f68e049167753f63862d6bc728b5f9282e632e0b851bfb0f263d62274df2"
+    },
+    {
+      "file": "complete-reset-receipt.png",
+      "sha256": "18b06552de62cddf4c6d73cf280748d5b7d178f5a67635f5b341d4be60e551b0"
+    }
+  ],
+  "review": {
+    "visualReviewer": "native cxluna (gpt-6-luna, max)",
+    "surfaces": [
+      "1440x1000 light Chinese preview/settings/initialization/reset",
+      "980x900 dark English UI with long role name"
+    ],
+    "findings": [
+      "Preview keeps nine roles and Codex / DSH / Pi selections. Avatar click or Enter expands the same settings editor.",
+      "One initialize CTA; selected count and space leader visible. Long names and backup paths do not create horizontal overflow.",
+      "Escape restores focus to import trigger. Reset acknowledgement starts unchecked with disabled destructive CTA.",
+      "Cancelled reset shows informational cancellation, resets acknowledgement and leaves the profile unchanged.",
+      "Completed reset displays durable receipt and verified archive path."
+    ],
+    "postReviewTextCorrections": [
+      "Accept both canceled and cancelled host results.",
+      "Match input lengths to backend limits: name40/persona8000/model120/space120.",
+      "Per-BOT settings checks identity, routes agent BOTs to their existing agent workspace card, API BOTs to their model page."
+    ]
+  },
+  "verification": {
+    "backendTests": {
+      "passed": 102,
+      "failed": 0,
+      "log": "backend-verified-final.tap"
+    },
+    "browserStores": {
+      "directory": "real-browser-complete",
+      "initialBotCount": 1,
+      "initializedBotCount": 10,
+      "importedBotCount": 9,
+      "afterResetBotCount": 1,
+      "duplicateImportCreatesBots": false,
+      "cancelMutatesProfile": false,
+      "configHashUnchangedAfterReset": true,
+      "archiveVerified": true,
+      "archiveFiles": 7,
+      "pendingResetAfterCompletion": false,
+      "consoleErrors": 0
+    },
+    "syntax": [
+      "main.js",
+      "preload.js",
+      "renderer/openbot-workspace-plan.js",
+      "test/workspace-plan-preview-server.js",
+      "renderer/index.html inline scripts"
+    ],
+    "nativeConfirmation": "source inspected only; browser fixture uses an explicit dialog",
+    "restart": "real backend startup reset under synthetic boundary; no Electron process restart",
+    "settingsNavigation": "fixture callback verified bot_nuwa; production Codex/API routing source reviewed"
+  },
+  "limits": [
+    "No model execution, account connection or real task acceptance.",
+    "Current organization group chat supports API BOTs; Codex config is retained for individual BOT conversation binding.",
+    "Source browser screenshots do not prove native Electron IPC, packaged App, production restart or installed acceptance.",
+    "Canonical GUI/install reservation belongs to CLOUD-SHARED-FORMAL-20261025; this task did not acquire or modify it.",
+    "Formal App, real user profile, shared mainline and other worktrees were not changed.",
+    "Prior IAB confirm timed out before any reset request; preserved evidence in real-browser-verified. Full flow completed in Chrome with explicit fixture dialog."
+  ]
+}

@@ -285,6 +285,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   // Meta Profile 配置迁移（不带聊天、文件、学习记忆或专用凭据）。
   exportMetaProfile: () => ipcRenderer.invoke('meta-profile:export'),
   importMetaProfile: (req) => ipcRenderer.invoke('meta-profile:import', req),
+  workspacePlan: (action, input) => ipcRenderer.invoke('workspace-plan:action', action, input),
   // 市场：来源管理与 Bot 模板安装。
   gameMarketList: () => ipcRenderer.invoke('game-market:list'),
   gameMarketInstall: (req) => ipcRenderer.invoke('game-market:install', req),

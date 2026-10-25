@@ -66,6 +66,9 @@ const { createProjectCollaborationHost } = require('./src/project-collaboration-
 const { createProjectWatchDesktop } = require('./src/project-watch-desktop');
 const { sha: unifiedDigest } = require('./src/unified-provenance');
 const { prepareUnifiedProfile, archiveUnifiedProfileOnClose } = require('./src/unified-workspace-profile');
+const { createWorkspacePlanImport } = require('./src/workspace-plan-import');
+const { createWorkspacePlanReset, prepareWorkspacePlanReset } = require('./src/workspace-plan-reset');
+let workspacePlanImport, workspacePlanReset;
 let unifiedProfileStartupFence = false;
 let unifiedProfileShutdownFence = false;
 const inFlightWorkbenchIpc = new Set();
@@ -3212,6 +3215,24 @@ function profileRevision() {
   return crypto.createHash('sha256').update(JSON.stringify([currentState, config.data])).digest('hex');
 }
 
+function workspacePlans() {
+  assertExecutionOpen();
+  if (!workspacePlanImport) workspacePlanImport = createWorkspacePlanImport({
+    home: app.getPath('userData'), getState: () => currentState, getConfig: () => config.data,
+    getOrganization: getOrgWorkspaceService, isIdle: profileIdle,
+    reservedBotIds: () => [...reservedBotIds(app.getPath('userData'), secrets.data, board.list()), ...retainedRecords(app.getPath('userData')).botIds],
+    commit: (state, configData) => {
+      assertExecutionOpen(); settingsCommitContext.assertCurrent();
+      assertOrgWorkspaceCompatibility(app.getPath('userData'), state);
+      commitProfile(app.getPath('userData'), { state, configData });
+      config.data = configData; replaceCurrentState(state);
+      sendWorkbench('state:changed', currentState);
+    }
+  });
+  if (!workspacePlanReset) workspacePlanReset = createWorkspacePlanReset({ home: app.getPath('userData'), isIdle: profileIdle });
+  return { importer: workspacePlanImport, reset: workspacePlanReset };
+}
+
 function profileImportPlan(bundle, useImportedPrimary) {
   const records = retainedRecords(app.getPath('userData'));
   return metaProfile.planImport(bundle, currentState, config.data, { useImportedPrimary, applyPreferences: true,
@@ -3244,6 +3265,11 @@ async function importMetaProfile(req) {
     }
     try { bundle = readProfileFile(file); }
     catch (error) { return { ok: false, message: error.message }; }
+  }
+  // Space recommendations use an editable, inert preview through this entry.
+  if (bundle?.schemaVersion === 'mate.workflow-plan/0.4') {
+    try { return { ok: true, workspacePlan: workspacePlans().importer.preview(bundle) }; }
+    catch (error) { return { ok: false, code: error.code, message: error.message }; }
   }
   // The previous Fleet format remains available through this same entry.
   const legacy = typeof bundle?.schema === 'string' && bundle.schema.startsWith('openbot.fleet/');
@@ -4424,6 +4450,37 @@ function registerIpc() {
     }
   });
   handle('meta-profile:import', (_e, req) => importMetaProfile(req));
+  handle('workspace-plan:action', async (_event, action, input) => {
+    try {
+      const { importer, reset } = workspacePlans();
+      if (action === 'list') return { ...importer.list(), pendingReset: reset.pending(), lastResult: reset.lastResult() };
+      if (action === 'apply') {
+        const result = await importer.apply(input); sendWorkbench('org-workspaces:changed', {}); return result;
+      }
+      if (action === 'reset-preview') return reset.preview(input);
+      if (action === 'reset') {
+        const summary = reset.confirmationDetails(input?.resetToken);
+        const answer = await dialog.showMessageBox(win, { type: 'warning', title: '重置导入空间',
+          message: '确认重置“' + summary.name + '”？',
+          detail: 'OpenBot 将重启。完整备份校验成功后，才会移除此空间和本次新增的 ' + summary.botCount + ' 个 BOT。\n' +
+            summary.messageCount + ' 条消息、' + summary.taskCount + ' 条执行记录、' + summary.unifiedTaskCount + ' 项空间任务和 ' + summary.memoryCount + ' 条记忆会保留在备份中。\n' +
+            '原有空间、Codex / DSH / Pi 账户配置和工作文件保留。重新初始化需再次确认。\n备份位置：' + summary.backupRoot,
+          buttons: ['取消', '确认重置这个空间'], defaultId: 0, cancelId: 0, noLink: true });
+        assertExecutionOpen();
+        if (answer.response !== 1) return { ok: false, canceled: true };
+        const result = reset.schedule(input);
+        // Close admission immediately; normal shutdown drains accepted writes.
+        // The destructive commit happens only under the next startup fence.
+        executionClosing = true;
+        setTimeout(() => { app.relaunch(); app.quit(); }, 150);
+        return result;
+      }
+      throw Object.assign(new Error('不支持的空间方案操作。'), { code: 'WORKSPACE_PLAN_INVALID' });
+    } catch (error) {
+      if (error.code === 'META_PROFILE_RECOVERY_REQUIRED' || fs.existsSync(path.join(app.getPath('userData'), '.meta-profile-transaction.json'))) await blockProfileWrites();
+      return { ok: false, code: error.code || 'WORKSPACE_PLAN_FAILED', message: error.message };
+    }
+  });
   handle('fleet:export', (_e, opts) => {
     const mode = (opts && opts.mode) === 'full' ? 'full' : 'config';
     const bundle = fleetBundle(mode);
@@ -5254,10 +5311,12 @@ app.whenReady().then(async () => {
   try {
     await prepareUnifiedProfile({ home: app.getPath('userData'),
       isBoundaryHeld: () => ownsInstanceLock && unifiedProfileStartupFence && !store && !shutdownStarted });
+    await prepareWorkspacePlanReset({ home: app.getPath('userData'),
+      isBoundaryHeld: () => ownsInstanceLock && unifiedProfileStartupFence && !store && !shutdownStarted });
   } catch (error) {
     profileWriteBlocked = true;
     dialog.showErrorBox('OpenBot 资料需要核查 / Profile recovery required',
-      '升级前备份或版本检查未完成，尚未启动业务写入。请保留原目录与相邻的 .unified-recovery 恢复目录。\n' + error.message);
+      '备份、空间重置或版本检查未完成，尚未启动业务写入。请保留原目录与相邻的 .unified-recovery 恢复目录。\n' + error.message);
     unifiedProfileStartupFence = false; app.quit(); return;
   }
   unifiedProfileStartupFence = false;

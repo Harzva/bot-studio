@@ -24,6 +24,7 @@
     "node": "node node/index.js",
     "test:observation": "node test/screen-observation.e2e.js",
     "test:action-budget": "node test/action-budget.e2e.js",
+    "test:workspace-plan": "node --test test/workspace-plan.test.js",
     "test:prototype": "node test/prototype.e2e.js",
     "test:connections": "node test/connections.e2e.js",
     "test:fleet-hygiene": "node test/fleet-hygiene.e2e.js",
