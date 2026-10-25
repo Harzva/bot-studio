@@ -1,0 +1,130 @@
+{
+  "schema": 1,
+  "status": "formal-installed-and-accepted",
+  "recordedAt": "2026-10-25T02:55:06.013999+00:00",
+  "version": "1.0.3",
+  "buildHead": "c9232f90f2f3487204f375fa1f9d1c024aeb2a61",
+  "integratedHead": "5468d3fbf3114da729b8f569da52a5cb2fdb2cf5",
+  "sourceSha256": "e30c5fd220b27cfdf50b76c99c80aa1b6d40dfc22658a6d358a30d89343411df",
+  "asarSha256": "3d8d4456e7d4b5625b0cdd005930d78383ba8515a5cfd01a1000529cf554e557",
+  "uiProtectedSha256": "4a2e601a43f107c1f6117310b6fbffa31efb57bacbe3b4dc5f6fa11a85162159",
+  "canonicalApp": "/Users/mac/Applications/OpenBot.app",
+  "realModel": {
+    "provider": "DeepSeek",
+    "model": "deepseek-flash",
+    "hostCalls": 4,
+    "nativeCalls": 4,
+    "totalCalls": 8,
+    "providerReportedTokens": 1591,
+    "automaticRetries": 0,
+    "nativeSafeStorage": true,
+    "keychainPermission": "Manually granted by user",
+    "nativeRawResult": false,
+    "rawFailurePreserved": "Overbroad memory assertion rejected normal task journal append; independent source/ASAR/state review accepted exact expected append",
+    "zeroModelReopenPassed": true,
+    "crossBotAndTaskIsolationPassed": true
+  },
+  "regression": {
+    "combinedBackendPassed": 108,
+    "uiBaselinePassed": 370,
+    "formalToolsPassed": 27,
+    "cloudHeadlessPassed": 12,
+    "aguiHeadlessPassed": 1
+  },
+  "lifecycle": {
+    "nativeTargetUIAccepted": true,
+    "ordinaryLaunchAndNativeMenuQuitAccepted": true,
+    "archiveVerified": true,
+    "ordinaryReopenAccepted": true,
+    "finalProcess": {
+      "pid": 14136,
+      "parentPid": 1,
+      "started": "Sun Oct 25 02:53:31 2026",
+      "boot": "A78878A5-E38A-426E-9167-6EC78E58CD7D"
+    },
+    "twoAuthenticatedDescriptionGETsPassed": true
+  },
+  "retention": {
+    "bots": 12,
+    "messages": 35,
+    "allOriginalBotFieldsAndMessagesExact": true,
+    "presentDatabases": 3,
+    "databaseSchemaAndTypedRowsExact": true,
+    "credentialsPinsDefaultAndLegacyPreserved": true,
+    "strictWholeHomeBytesEqual": false,
+    "electronRuntimeStorageLogicalEqualityClaimed": false,
+    "oldArchives": 43,
+    "oldArchiveFiles": 6092,
+    "oldArchivePayloadsExact": true,
+    "originalRecoveryDuplicateMissingCause": "unknown",
+    "oldShutdownMetadataBytesNotRecovered": 604,
+    "newCompleteRecoverySnapshotVerified": true,
+    "newRecoverySnapshot": "/Users/mac/Library/Application Support/OpenBot Backups/20261025022142313-agui-1.0.3/openbot.unified-recovery-after-verified-quit"
+  },
+  "backup": "/Users/mac/Library/Application Support/OpenBot Backups/20261025022142313-agui-1.0.3",
+  "scope": [
+    "optional external AG-UI text execution via official HttpAgent",
+    "real LangGraph StateGraph/MemorySaver and real remote model tested",
+    "formal existing connections remain unchanged and AG-UI list empty",
+    "no general remote tool/computer-use grant, no claim every agent framework tested",
+    "Mac arm64, ad-hoc signed, not notarized; App-only delivery, no new DMG"
+  ],
+  "failuresPreserved": [
+    "isolated OS HOME Keychain unavailable before native-02 (zero model calls)",
+    "native-02 raw memory assertion false with independent acceptance",
+    "old canonical quit observer failed; later verified exit/archive, original60sObservationPassed remains false",
+    "first install disk-space failure before promotion; separate reviewed second attempt passed",
+    "historical recovery duplicate missing after install; original strict ENOENT retained, fresh verified current snapshot created",
+    "snapshot admission volume-path and directory-count defects corrected before first clone"
+  ],
+  "references": [
+    {
+      "file": "research/external-agui-live-20261025/formal-install/real-model-acceptance.json",
+      "sha256": "5b57c99df17e78e6f550c2e93def0b147f889e85f8f0a482a1aea63941a6d37a"
+    },
+    {
+      "file": "research/external-agui-live-20261025/formal-install/installation.json",
+      "sha256": "feba215f810c8e370271aaffbafa1e3c58ecf87109ab033598b75329a20f0fc3"
+    },
+    {
+      "file": "research/external-agui-live-20261025/formal-install/installed-native-ui-and-quit.json",
+      "sha256": "4c4e8bc243c10588b7dc763e34570c32a7097b5c7f68fc7483c0c1f083ccb1ac"
+    },
+    {
+      "file": "research/external-agui-live-20261025/formal-install/installed-quit-verification.json",
+      "sha256": "a5e14c547ea7a72a8e0f638417c4e4f24b47bc5aac2d654d5d40fb0d5b125a85"
+    },
+    {
+      "file": "research/external-agui-live-20261025/formal-install/retention-root-verdict.json",
+      "sha256": "16d554c1c2df7d1c7793251d676dcc50899b733385c7b7ea2f14a90d94e10108"
+    },
+    {
+      "file": "research/external-agui-live-20261025/formal-install/archive-backup-recovery-v2.json",
+      "sha256": "596400678d2de3275bce3e99accbdadd5a424c5db840ad3f575fe2bfda16f27b"
+    },
+    {
+      "file": "research/external-agui-live-20261025/formal-install/previous-app-backups-final-verification.json",
+      "sha256": "dcc4d709a802fcad602d9b895b694ff672ed2b49060bd4399e7b9c612cc7fe13"
+    },
+    {
+      "file": "research/external-agui-live-20261025/formal-install/ordinary-launch-installed-02.json",
+      "sha256": "10d60430c8b98eea2f06b4833c16a623489fabb7f3d942e3ab4998d50b85f830"
+    },
+    {
+      "file": "research/external-agui-live-20261025/formal-install/final-live-readback.json",
+      "sha256": "b203447440dfa6b9a0e202aba3fcb41587b86a431081fbbdf83dfa5d2ea6ca54"
+    },
+    {
+      "file": "research/external-agui-live-20261025/formal-install/candidate-registration-cleanup.json",
+      "sha256": "e3a9a67ae9e277af367eef60adba3bbedb191978d66c1ef1eae313e0ca38b0ec"
+    },
+    {
+      "file": "research/external-agui-live-20261025/formal-install/mainline-dependency-verification.json",
+      "sha256": "6fb698e270f85948b00df31c04d7aac1feff95d55f669394224ac86c10a720f0"
+    },
+    {
+      "file": "research/external-agui-live-20261025/formal-install/latest-mainline-merge.json",
+      "sha256": "3547c6e5b8079f5824c2145a0788f8ba564cff68c90e393921173822cdde59fa"
+    }
+  ]
+}
