@@ -1172,7 +1172,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         <p class="agui-connections-empty" id="agui-connections-empty" hidden data-i18n-zh="还没有已保存的 Agent 连接。" data-i18n-en="No Agent connections have been saved.">还没有已保存的 Agent 连接。</p>
         <div class="agui-connections-list" id="agui-connections-list" role="list" aria-label="外部 AG-UI 连接" data-i18n-aria-label-zh="外部 AG-UI 连接" data-i18n-aria-label-en="External AG-UI connections"></div>
         <details class="agui-connections-editor" id="agui-connections-editor">
-          <summary id="agui-connections-editor-summary" data-i18n-zh="添加外部 Agent" data-i18n-en="Add external Agent">添加外部 Agent</summary>
+          <summary id="agui-connections-editor-summary" hidden data-i18n-zh="添加外部 Agent" data-i18n-en="Add external Agent">添加外部 Agent</summary>
           <form id="agui-connections-form" novalidate>
             <input type="hidden" id="agui-connection-id" autocomplete="off">
             <div class="agui-connection-fields">
@@ -3076,7 +3076,7 @@ function renderSidebar(){
   var html = bots.map(function(b){
     var cls = b.id===state.activeId ? 'bot-item active' : 'bot-item';
     var n = chCount(b);
-    var sub = (botHasAgent(b) ? b.agent.name + ' \u00b7 ' + agentTransportLabel(b) : modelLabel(providerModelForBot(b)))
+    var sub = (isAguiBot(b) ? tr("AG-UI · 已绑定", "AG-UI · bound") : botHasAgent(b) ? b.agent.name + ' \u00b7 ' + agentTransportLabel(b) : modelLabel(providerModelForBot(b)))
       + (n ? ' \u00b7 ' + n + tr(" 个渠道", " channels") : '');
     // Space mode has no global-chat unread stream. Do not imply that a
     // global unread count belongs to the selected organization's conversation.

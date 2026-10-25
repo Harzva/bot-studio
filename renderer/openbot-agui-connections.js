@@ -83,6 +83,7 @@
     els.clearCredentialLabel.hidden = true;
     els.token.placeholder = t('输入 Bearer 令牌', 'Enter a Bearer token');
     els.summary.textContent = t('添加外部 Agent', 'Add external Agent');
+    els.summary.hidden = true;
     els.cancel.hidden = true;
     els.editor.open = !closeEditor;
     updateCredentialNote();
@@ -114,6 +115,7 @@
       ? t('留空保留已保存令牌', 'Leave blank to keep the saved token')
       : t('输入 Bearer 令牌', 'Enter a Bearer token');
     els.summary.textContent = t('编辑：{name}', 'Edit: {name}', { name: connection.name });
+    els.summary.hidden = false;
     els.cancel.hidden = false;
     els.editor.open = true;
     updateCredentialNote();
