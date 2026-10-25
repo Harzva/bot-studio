@@ -72,6 +72,13 @@ function dispatchProvenance(input, strict) {
     ...(input.delegatorBotName !== undefined ? { delegatorBotName: input.delegatorBotName.slice(0, 120) } : {}) };
 }
 
+function validateAguiExecution(value) {
+  if (!value || Object.getPrototypeOf(value) !== Object.prototype || Reflect.ownKeys(value).some(key => typeof key !== 'string' || !Object.hasOwn(Object.getOwnPropertyDescriptor(value, key), 'value')) || Object.keys(value).sort().join(',') !== 'id,revision' ||
+      typeof value.id !== 'string' || !/^[a-f0-9]{16}$/.test(value.id) || !Number.isSafeInteger(value.revision) || value.revision < 0 || value.revision >= Number.MAX_SAFE_INTEGER) {
+    throw Object.assign(new Error('外部任务执行归属无效'), { code: 'INVALID_AGUI_TASK' });
+  }
+  return { id: value.id, revision: value.revision };
+}
 function newTask(input) {
   const i = input || {};
   if (i.transport === 'appserver' && i.agentId !== 'codex') throw Object.assign(new Error('App Server 仅支持 Codex'), { code: 'AGENT_TRANSPORT_UNSUPPORTED' });
@@ -82,7 +89,7 @@ function newTask(input) {
     agentId: String(i.agentId || ''),
     agentName: String(i.agentName || i.agentId || ''),
     model: String(i.model || '').slice(0, 160),
-    transport: i.transport === 'node' ? 'node' : i.transport === 'api' ? 'api' : (i.transport === 'appserver' && i.agentId === 'codex' ? 'appserver' : i.transport === 'acp' ? 'acp' : 'cli'),
+    transport: i.transport === 'agui' ? 'agui' : i.transport === 'node' ? 'node' : i.transport === 'api' ? 'api' : (i.transport === 'appserver' && i.agentId === 'codex' ? 'appserver' : i.transport === 'acp' ? 'acp' : 'cli'),
     title: clip(oneLine(i.title, 60), 60) || '未命名任务',
     instruction: clip(String(i.instruction || '').trim(), LIMITS.maxInstruction),
     prompt: String(i.prompt || ''),
@@ -104,6 +111,11 @@ function newTask(input) {
   }
   // The durable task is also its execution instance, never another Bot identity.
   task.instanceId = task.id;
+  if (i.transport === 'agui' || i.executorKind === 'agui' || i.aguiExecution !== undefined) {
+    const descriptor = validateAguiExecution(i.aguiExecution);
+    if (i.executorKind !== 'agui' || i.transport !== 'agui' || task.agentId || task.model || i.apiExecution !== undefined || i.remoteExecution !== undefined || i.screenDriverId !== undefined || (i.mode !== undefined && i.mode !== 'text') || (i.attach && (!Array.isArray(i.attach) || i.attach.length))) throw Object.assign(new Error('外部任务仅支持文字'), { code: 'INVALID_AGUI_TASK' });
+    task.executorKind = 'agui'; task.aguiExecution = descriptor;
+  }
   if (i.remoteExecution !== undefined || i.executorKind === 'remote' || i.transport === 'node') {
     const descriptor = validateRemoteExecution(i.remoteExecution);
     if (i.executorKind !== 'remote' || i.transport !== 'node' || i.apiExecution !== undefined || task.agentId ||
@@ -161,6 +173,9 @@ function publicTask(t) {
   if (Array.isArray(t.browserArtifacts)) {
     const { artifactMetadata } = require('./browser-task-files');
     task.artifacts = t.browserArtifacts.slice(0, 40).map(artifactMetadata).filter(Boolean);
+  }
+  if (t.executorKind === 'agui' && t.transport === 'agui') {
+    try { const d = validateAguiExecution(t.aguiExecution); task.executorKind = 'agui'; task.aguiExecution = d; task.harness = 'agui:' + d.id; task.mode = 'text'; } catch (_) {}
   }
   if (t.executorKind === 'api' && t.transport === 'api') {
     try { const d = validateApiExecution(t.apiExecution); task.executorKind = 'api'; task.harness = d.harness; task.mode = d.version >= 2 ? d.mode : 'text'; } catch (_) {}
@@ -571,6 +586,7 @@ class TaskBoard {
 }
 
 module.exports = {
+  validateAguiExecution,
   composeSupervisionPrompt,
   LIMITS,
   STATUS_TEXT,

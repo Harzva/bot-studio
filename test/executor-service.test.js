@@ -255,3 +255,77 @@ test('completion-only adoption still fails on subsequent settings changes or hos
     acknowledgeAuthorityChange(() => ({ kind: 'settings-committed', settingsRevision: 1, receipt: 'Saved' })); return {};
   }), { code: 'EXECUTOR_DENIED' });
 });
+
+function aguiFixture(projectCompletion) {
+  const { ExecutorCatalog } = require('../src/executor-catalog');
+  let connection = { id: '0123456789abcdef', revision: 1, enabled: true, name: 'External' };
+  const catalog = new ExecutorCatalog({ listAguiConnections: () => [connection], resolveAguiConnection: () => connection });
+  const x = fixture({ catalog, projectCompletion });
+  return { ...x, connection: change => { connection = { ...connection, ...change }; },
+    bind: () => x.service.switch(request({ executorId: 'agui:' + connection.id })) };
+}
+
+test('AG-UI switch and revision guards isolate reconnects and allow switching away from disabled connections', async () => {
+  const x = aguiFixture();
+  await x.bind();
+  assert.deepEqual(x.service.binding('a'), { schema: 1, executorId: 'agui:0123456789abcdef', transport: 'agui', model: '', connectionId: '0123456789abcdef', connectionRevision: 1, revision: 1, generation: 1 });
+  assert.equal(x.bot('a').agent, null);
+  x.connection({ revision: 2 });
+  await assert.rejects(x.service.run({ botId: 'a' }), { code: 'AGUI_CONNECTION_CHANGED' });
+  assert.equal(x.bot('a').executorState.status, 'idle');
+  await x.service.switch(request({ executorId: 'agui:0123456789abcdef', expectedRevision: 1, requestId: 'rebind' }));
+  assert.equal(x.service.binding('a').connectionRevision, 2); assert.equal(x.service.binding('a').generation, 2);
+  x.connection({ enabled: false });
+  await x.service.switch(request({ executorId: 'pi', model: 'm', expectedRevision: 2, requestId: 'away' }));
+  assert.equal(x.service.binding('a').executorId, 'pi'); assert.equal(x.service.binding('a').connectionId, undefined);
+});
+
+test('AG-UI late success after connection mutation stays unknown and never projects history', async () => {
+  let projections = 0;
+  const x = aguiFixture(bot => { projections++; return { ...bot, aguiConversation: ['success'] }; });
+  await x.bind();
+  await assert.rejects(x.service.run({ botId: 'a' }, async () => {
+    x.connection({ enabled: false }); return { text: 'late' };
+  }), { code: 'AGUI_CONNECTION_UNAVAILABLE' });
+  assert.equal(projections, 0); assert.equal(x.bot('a').executorState.status, 'unknown'); assert.equal(x.bot('a').aguiConversation, undefined);
+});
+
+test('completion projection shares the successful receipt commit and fails closed on unsafe or asynchronous hooks', async () => {
+  for (const scenario of ['ok', 'id', 'authority', 'async', 'throw']) {
+    const x = aguiFixture((bot, result, receipt) => {
+      assert.equal(receipt.runId, 'chat-run'); assert.equal(result.text, 'answer');
+      if (scenario === 'async') return Promise.resolve(bot);
+      if (scenario === 'throw') throw new Error('projection failed');
+      return { ...bot, ...(scenario === 'id' ? { id: 'other' } : {}), ...(scenario === 'authority' ? { toolsEnabled: true } : {}), aguiConversation: [{ text: result.text, runId: receipt.runId }] };
+    });
+    await x.bind();
+    const before = x.commits(), work = x.service.run({ botId: 'a', runId: 'chat-run' }, async () => ({ text: 'answer' }));
+    if (scenario === 'ok') {
+      await work; assert.equal(x.commits() - before, 2); // running then receipt+history
+      assert.equal(x.bot('a').aguiConversation[0].runId, x.bot('a').executorState.receipt.runId);
+    } else {
+      await assert.rejects(work); assert.equal(x.bot('a').executorState.status, 'unknown'); assert.equal(x.bot('a').aguiConversation, undefined);
+    }
+  }
+});
+
+test('local AG-UI stop rejects a late transport result without claiming producer cancellation or history', async () => {
+  let projections = 0;
+  const x = aguiFixture(bot => { projections++; return { ...bot, aguiConversation: ['wrong'] }; });
+  await x.bind();
+  const started = deferred(), release = deferred();
+  const work = x.service.run({ botId: 'a', runId: 'stopped-agui' }, async () => { started.resolve(); await release.promise; return { text: 'late result' }; });
+  await started.promise;
+  const stopping = x.service.stop('a'); release.resolve();
+  await assert.rejects(work, { code: 'ABORTED' }); await stopping;
+  assert.equal(projections, 0); assert.equal(x.bot('a').executorState.status, 'unknown'); assert.equal(x.bot('a').aguiConversation, undefined);
+});
+
+test('AG-UI persisted binding cannot carry endpoint or credential fields', async () => {
+  const x = aguiFixture(); await x.bind();
+  for (const field of ['endpoint', 'token']) {
+    x.mutate(state => { state.bots[0].executorBinding[field] = 'private'; });
+    assert.throws(() => x.service.inspect('a'), { code: 'EXECUTOR_BINDING_INVALID' });
+    x.mutate(state => { delete state.bots[0].executorBinding[field]; });
+  }
+});

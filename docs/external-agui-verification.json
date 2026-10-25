@@ -1,0 +1,140 @@
+{
+  "schema": 1,
+  "status": "candidate-accepted",
+  "checkedAt": "2026-10-25T00:26:57.622854+00:00",
+  "base": "cc94e5c707e6d3b4c611b7c1b0f38521f01666f2",
+  "branch": "codex/external-agui-20261025",
+  "sourceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-external-agui-20261025",
+  "evidenceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/external-agui-20261025",
+  "plan": "proposal-v0.1.md",
+  "reviewDecisions": "decisions-v1.md",
+  "gates": {
+    "G1_protocol": {
+      "status": "pass",
+      "evidence": "agui-focused-native-fixes.tap",
+      "transportTests": 17,
+      "realHttp": true
+    },
+    "G2_host": {
+      "status": "pass",
+      "evidence": [
+        "agui-focused-native-fixes.tap",
+        "host-regression-r1.tap"
+      ],
+      "focusedTests": 52,
+      "regressionTests": 135,
+      "independentReview": "interop/parent-host-review.md",
+      "note": "Focused52 and regression135 suites overlap; counts are not added."
+    },
+    "G3_framework": {
+      "status": "pass",
+      "evidence": "interop/receipt.json",
+      "realFramework": "@langchain/langgraph 1.5.2",
+      "realModel": false,
+      "response": "deterministic synthetic"
+    },
+    "G3_ui": {
+      "status": "pass-with-bounded-scope",
+      "functionalEvidence": "native-source-04/result.json",
+      "finalSourceUiEvidence": [
+        "native-ui-en-01/result.json",
+        "native-ui-zh-01/result.json",
+        "native-ui-review-final.json"
+      ],
+      "reviewedSourcePngCount": 22,
+      "sourceUiSha256": "2e5909ebdc70a4e210c6adfa51fde7e554e7292a0fee6094f5bf9968b156f1f4",
+      "baselineEvidence": "ui-registration.json",
+      "baselineTests": 370,
+      "baselineTestEvidence": "ui-baseline-tests.tap",
+      "limits": "Target AG-UI pages only; mock keychain; no full-App/mobile/all-translation acceptance."
+    },
+    "G3_package": {
+      "status": "pass",
+      "identityEvidence": "package-identity.json",
+      "releaseEvidence": "release-check.json",
+      "nativeEvidence": "native-package-01/result.json",
+      "checks": 5,
+      "httpRequests": 4,
+      "rendererErrors": 0,
+      "normalExit": true,
+      "archiveEvidence": "native-package-01/profile-archive-52995.json",
+      "visualEvidence": "native-package-review.json",
+      "reviewedPackagePngCount": 10,
+      "limits": "Signed ad-hoc arm64 candidate; not notarized or installed as canonical. Packaged visual matrix is zh-CN only; source matrix includes en."
+    },
+    "G4_plain_lifecycle": {
+      "status": "pass",
+      "evidence": "plain-package-02/result.json",
+      "debuggerAttached": false,
+      "normalCycles": 2,
+      "cycles": [
+        {
+          "pid": 61339,
+          "exitCode": 0,
+          "quitElapsedMs": 2926,
+          "archiveElapsedMs": 648,
+          "archiveComplete": true
+        },
+        {
+          "pid": 61514,
+          "exitCode": 0,
+          "quitElapsedMs": 14347,
+          "archiveElapsedMs": 1174,
+          "archiveComplete": true
+        }
+      ],
+      "historyAndEncryptedCredentialsUnchanged": true,
+      "limits": "Same owned synthetic profile; no actual account. Durable history checks are not a network audit; original 30/60/60-second boundaries retained."
+    }
+  },
+  "limitations": [
+    "Pure text v1; tools, reasoning/step/subagent/chunk events, interrupts/resume and remote cancellation unsupported.",
+    "Independent candidate only; this task did not replace canonical App/home or production.",
+    "Actual Apple Keychain prompt behavior and real external model accounts were not exercised; native fixtures use mock keychain and synthetic SSE.",
+    "Real LangGraph interoperability uses deterministic synthetic replies, zero model calls; other frameworks need their own adapters and are not certified.",
+    "UI acceptance is limited to AG-UI target pages. Source en/zh matrices passed; packaged screenshots are zh-CN only.",
+    "Earlier debugger exit overruns are retained and their common root cause is not proved; current package and two plain cycles passed separately."
+  ],
+  "retainedFailures": [
+    "connections initial test cleanup hook order failed; fixed fixture cleanup then17/17",
+    "host-r1 no-token empty string contract failed; helper now omits token if absent",
+    "host-r2 restart test lacked host callback; corrected fixture then5/5",
+    "independent message-id collision repro admitted forged text; AGUI now rejects collision and independent repro confirms unknown/no history",
+    "native-source01 expected executor dialog auto-close incorrectly; fixture fixed. Debugger quit exceeded60s then exitednormally101s later; archive deadlinefailed, kept.",
+    "native-source02 found renderer API-key-only readiness blocked AGUI; botLive fixed. Normalexit+archivepassed.",
+    "companionView could show done before receipt/collisionfailed; now AGUI stream staysactive through settlement; verified error and no done onfailedcommit.",
+    "native-source03 all5functional groups passed; fixture expected missing normalized memory.journal and queried disposed Playwright process; fixture fixed, source04 completepass.",
+    "native-source05 final target UI functionality passed, debugger exit exceeded60s then exited later; original failed evidence retained.",
+    "plain-package01 native window appeared but runner recognized only English Quit. Exact Chinese normal Quit support added; original30s readiness failure retained. PID absent before manual cleanup; exit code/cause unobserved and no normal-exit claim. History/credential hashes unchanged; see post-failure-observation.json. Corrected fresh plain-package02 passed2 cycles."
+  ],
+  "artifact": {
+    "schema": 1,
+    "checkedAt": "2026-10-25T00:22:05.646Z",
+    "app": "/Users/mac/Library/Caches/OpenBot/build-runs/external-agui-20261025.mm9c0wyb/output/OpenBot-darwin-arm64/OpenBot.app",
+    "sourceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-external-agui-20261025",
+    "sourceCommit": "c5e0f1ed85f4e146d10afe890b5b7fefbacda97c",
+    "sourceSha256": "9566dd4e20731fcee61d36cb3e0c054f8c7192ec541777ec8ab6a52a934a03e6",
+    "asarSha256": "d64a509dcf08e26436806e3cab92b737fee6a01ec6c974f1825cd7da6dcd37b2",
+    "productionSha256": "40218b180501fb0e5a1e899c806897cb80eed6598dc31ab6a1bf75b6b2032c3a",
+    "uiBaseline": {
+      "ok": true,
+      "schema": 2,
+      "id": "openbot-native-ui-20261025-external-agui-reviewed",
+      "uiSourceCommit": "8bcd47834229f5413edc77b9443a5073151ed8a1",
+      "kernelSourceCommit": "cc94e5c707e6d3b4c611b7c1b0f38521f01666f2",
+      "installedSourceSha256": "97237893ae4121c510c3b8177eb06680f41723b2a25a7bb420db2cc0882e73bf",
+      "protectedFiles": 448,
+      "inlineStyleBlocks": 1,
+      "externalResourceTags": 138,
+      "protectedSha256": "8a0bb6f0cb52b2f02ea6efd83b735219dff78661bd40e3cbad0b97b7912e6ae3"
+    },
+    "signature": "ad-hoc; not notarized",
+    "releaseCheck": "release-check.json",
+    "canonicalModified": false
+  },
+  "cleanup": {
+    "runtime": "runtime-cleanup.json",
+    "guiReservationReleased": "gui-release.json",
+    "canonicalMutation": false
+  }
+}

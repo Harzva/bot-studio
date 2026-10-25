@@ -1,0 +1,123 @@
+{
+  "review": "frozen package external AG-UI target visual review",
+  "packageEvidence": {
+    "evidenceDirectory": "native-package-01/",
+    "appArtifact": "/Users/mac/Library/Caches/OpenBot/build-runs/external-agui-20261025.mm9c0wyb/output/OpenBot-darwin-arm64/OpenBot.app/Contents/Resources/app.asar",
+    "sourceSha256": "9566dd4e20731fcee61d36cb3e0c054f8c7192ec541777ec8ab6a52a934a03e6",
+    "pngCount": 10,
+    "reviewedPngCount": 10,
+    "nativeRun": {
+      "resultFile": "native-package-01/result.json",
+      "ok": true,
+      "checks": 5,
+      "httpRequestCount": 4,
+      "errors": [],
+      "rendererErrors": 0,
+      "gracefulExit": true,
+      "archive": "completed",
+      "fixture": "Synthetic Bots and local SSE; real Electron/IPC/store; mock keychain; no model."
+    }
+  },
+  "comparison": {
+    "acceptedSourceSha256": "2e5909ebdc70a4e210c6adfa51fde7e554e7292a0fee6094f5bf9968b156f1f4",
+    "result": "The package screenshots retain the previously accepted AG-UI connection, Bot creation/binding, chat, waiting-stop and unknown-review presentation. No regression is visible in the target areas. The saved-settings screenshot adds a concise connection-saved confirmation."
+  },
+  "acceptedScope": [
+    "This packaged source SHA's zh-CN AG-UI connection settings and saved-connection state at light 1440.",
+    "Executor candidate and New Bot selection states at light 1440.",
+    "AG-UI-bound Bot header/sidebar and two-turn chat at light 1440.",
+    "Waiting-stop and unresolved remote outcome review states at light 1440.",
+    "AG-UI settings, chat and review states in dark theme at 980 width."
+  ],
+  "images": [
+    {
+      "file": "connections-saved-light-zh-1440.png",
+      "region": "App settings > App connections > external AG-UI section",
+      "observation": "One Add connection action appears. A saved confirmation line is visible above the connection row. The row shows the connection name, loopback endpoint, Bearer saved, enabled state and Edit/Disable actions; no credential value is visible.",
+      "assessment": "Matches the accepted source layout; no duplicate add action or exposed secret is visible. The lower, unrelated settings content continues below the viewport."
+    },
+    {
+      "file": "executor-selected-light-zh-1440.png",
+      "region": "Executor selection dialog",
+      "observation": "The enabled AG-UI entry is highlighted with a check. The status line above still identifies OpenBot tool loop as the current idle executor.",
+      "uncertainty": "This frame shows the candidate-selection state and does not alone prove that the executor switch was committed. The created-Bot and chat screenshots separately show an AG-UI executor and bound state."
+    },
+    {
+      "file": "new-bot-selection-light-zh-1440.png",
+      "region": "New Bot dialog",
+      "observation": "The saved local AG-UI connection is selectable, with text explaining that the saved external Agent connection will be used. The dialog has one Create Bot action and no API-model or host-tool controls.",
+      "assessment": "Matches the accepted source target state; the modal content fits in the 1440 viewport."
+    },
+    {
+      "file": "new-bot-created-light-zh-1440.png",
+      "region": "Created Bot header, sidebar and empty chat",
+      "observation": "The header says External Agent · bound; the executor selector names the external AG-UI connection; the selected sidebar row says AG-UI · bound. The composer and empty-chat prompts are visible.",
+      "assessment": "Binding state is clear and does not imply a missing API model."
+    },
+    {
+      "file": "two-turn-chat-light-zh-1440.png",
+      "region": "Bound Bot chat",
+      "observation": "Two user turns and two confirmed replies are visible. Header and sidebar identify the Bot as AG-UI bound, and the executor selector names the local AG-UI connection. The composer remains visible.",
+      "assessment": "The two-turn conversation is readable without overlap. Test-fixture chat text includes the literal heading PRIVATE OLD CHAT alpha; it is visible transcript content, not a UI instruction."
+    },
+    {
+      "file": "waiting-stop-light-zh-1440.png",
+      "region": "Executor dialog during a held AG-UI request",
+      "observation": "The dialog says it is waiting for the external Agent, states that stopping the wait does not confirm the remote task stopped, and shows Stop waiting. The footer says switching still requires separate confirmation.",
+      "assessment": "The control and remote-state caveat are both visible in the first viewport."
+    },
+    {
+      "file": "unknown-review-light-zh-1440.png",
+      "region": "Unknown remote outcome review panel",
+      "observation": "The dialog states that local waiting stopped but remote completion is unconfirmed. The reason code, review-record field, confirmation checkbox and disabled Record result action are visible. The footer asks for manual review first.",
+      "assessment": "The required human review is explicit and no remote completion is claimed."
+    },
+    {
+      "file": "package-dark-zh-CN-980-settings.png",
+      "region": "Dark settings > App connections",
+      "observation": "The AG-UI heading, save confirmation, endpoint, Bearer-saved label, enabled state and actions fit at 980 width. The lower unrelated settings panel continues below the viewport.",
+      "assessment": "The target row is not horizontally clipped; text contrast and action boundaries remain readable."
+    },
+    {
+      "file": "package-dark-zh-CN-980-chat.png",
+      "region": "Dark 980 bound Bot chat and TaskBoard projection",
+      "observation": "The bound Bot header and executor selector remain visible. Two chat turns, confirmed replies, a completed task entry, a returned task result/attachment and the composer are visible.",
+      "assessment": "The chat content fits without horizontal clipping. Sidebar Bot names and AG-UI subtitles are ellipsized by the narrow width (for example, AG-UI · 已…). The AG-UI prefix remains visible; the full subtitle is not readable there."
+    },
+    {
+      "file": "package-dark-zh-CN-980-review.png",
+      "region": "Dark 980 executor dialog with unknown-review panel",
+      "observation": "The unresolved-result notice, reason code, review text area, confirmation checkbox, Record result control and dialog footer all fit in the viewport. The Record result control is disabled until review is entered/confirmed.",
+      "assessment": "No target review control is clipped. The review panel overlays the lower part of the executor list; the selected AG-UI row and manual-review requirements remain visible."
+    }
+  ],
+  "remainingLimitations": [
+    {
+      "severity": "minor",
+      "finding": "At dark 980 width, sidebar Bot names and AG-UI subtitles are shortened with ellipses. The AG-UI prefix and full bound state in the page header remain visible."
+    },
+    {
+      "severity": "evidence-limit",
+      "finding": "The executor-selected screenshot is a highlighted candidate frame while the status line still says OpenBot tool loop is current. Treat the created-Bot/chat frames and native run record as the completed binding evidence."
+    },
+    {
+      "severity": "scope-limit",
+      "finding": "This package evidence contains only zh-CN screenshots. It does not establish an English packaged UI matrix, full-App page coverage, or mobile/Android behavior."
+    },
+    {
+      "severity": "scope-limit",
+      "finding": "The native fixture uses local synthetic SSE and no model/real remote Agent. The successful requests verify the packaged UI and local transport path in this fixture, not a live external Agent deployment."
+    }
+  ],
+  "visualAcceptance": {
+    "accepted": true,
+    "scope": "The AG-UI package target states listed above, for source SHA 9566dd4e20731fcee61d36cb3e0c054f8c7192ec541777ec8ab6a52a934a03e6.",
+    "reason": "All 10 package PNGs were reviewed. The settings, saved connection, Bot binding, two-turn chat, stop-wait caveat and unknown-review interface remain consistent with the previously accepted source target visuals; dark 980 settings/chat/review show no target-control clipping. The native package run reports five checks, four requests, no errors, and graceful exit/archive.",
+    "notAccepted": [
+      "Full-App visual acceptance or baseline registration",
+      "English packaged UI matrix",
+      "Mobile/Android interface",
+      "Live external Agent/model integration"
+    ]
+  }
+}

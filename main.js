@@ -20,6 +20,11 @@ const { BrowserScreenDriver } = require('./src/screen-driver');
 const { LocalExecutionHost } = require('./src/execution-hosts');
 const agents = require('./src/agents');
 const { BotCreationService } = require('./src/bot-creation-service');
+const { AguiConnections } = require('./src/agui-connections');
+const { projectAguiCompletion, AGUI_DISCLOSURE } = require('./src/agui-conversation');
+const { executeAguiTurn } = require('./src/agui-host');
+let aguiConnections;
+const aguiConnectionInvalidations = new Map();
 const { ExecutorCatalog } = require('./src/executor-catalog');
 const { ExecutorService } = require('./src/executor-service');
 const { createTaskOrigin } = require('./src/executor-task-origin');
@@ -222,6 +227,7 @@ function superterminalScope(botId, scope = {}) {
       ['node', 'remote'].includes(bot.executionLocation) || isNodeBot(botId)) {
     throw Object.assign(new Error('当前仅支持本机个人 BOT 的终端；没有回退到其他工作空间。'), { code: 'TERMINAL_SCOPE' });
   }
+  if (/^agui:/.test(bot.executorBinding?.executorId || bot.harness || '')) throw Object.assign(new Error('外部 Agent 尚不支持宿主终端入口。'), { code: 'AGUI_ENTRY_UNSUPPORTED' });
   return { botId, cwd: store.ensureSpace(botId) };
 }
 function superterminalChanged() { sendWorkbench('superterminal:changed', {}); }
@@ -238,6 +244,8 @@ function feishuConnections() {
   return feishuManager;
 }
 const { RemoteExecution } = require('./src/remote-execution');
+const { RemoteExecutionPool } = require('./src/remote-execution-pool');
+const cloudHostBindings = require('./src/cloud-host-bindings');
 // Supplied only to local personal runs. Remote Feishu messages keep their text-only gateway.
 function feishuPhoneForBot(botId) {
   return { targets: () => feishuConnections().phoneTargets(botId),
@@ -617,11 +625,9 @@ const viewerTokens = fileViewerLib.createTokenStore();
 // process, never from renderer-supplied claims or another Bot's private state.
 function desktopContextOptions(bot, task) {
   const local = executionHost ? executionHost.describe() : {};
-  const remote = remoteExecution ? remoteExecution.status() : null;
   const hosts = [local];
-  if (remote && remote.connected && remote.host) hosts.push({ ...remote.host,
-    platform: remote.runtime && remote.runtime.platform || remote.host.platform,
-    connection: 'remote' });
+  for (const remote of remoteExecution?.status().nodes || []) if (remote.connected && remote.host) hosts.push({ ...remote.host,
+    platform: remote.runtime && remote.runtime.platform || remote.host.platform, connection: 'remote' });
   return {
     directory: { bots: currentState.bots || [], primaryBotId: currentState.primaryBotId, hosts },
     runtime: { runtimeId: desktopRuntimeInfo && desktopRuntimeInfo.runtimeId,
@@ -1209,6 +1215,7 @@ async function getUnifiedWorkspaceService() {
     const describeExecution = ({ spaceId, bot, thread }) => {
       if (!bot) throw Object.assign(new Error('BOT 已删除'), { code: 'UW_BOT_REVOKED' });
       if (isNodeBot(bot.id) || ['node', 'remote'].includes(bot.executionLocation)) throw Object.assign(new Error('此任务入口暂不支持远端执行器'), { code: 'UW_REMOTE_UNSUPPORTED' });
+      if (/^agui:/.test(bot.executorBinding?.executorId || bot.harness || '')) throw Object.assign(new Error('外部 Agent 尚不支持项目和统一工作空间入口。'), { code: 'AGUI_ENTRY_UNSUPPORTED' });
       const native = Boolean(bot.agent?.id || hasWorkspaceBinding(bot));
       const spec = native ? agents.getSpec(bot.agent?.id) : null;
       if (native && !spec) throw Object.assign(new Error('执行器配置不可用'), { code: 'UW_EXECUTOR_UNAVAILABLE' });
@@ -1248,6 +1255,7 @@ async function getUnifiedWorkspaceService() {
       },
       execute: async options => {
         assertExecutionOpen(); options.beforeExecute();
+        if (/^agui:/.test(options.bot.executorBinding?.executorId || options.bot.harness || '')) throw Object.assign(new Error('外部 Agent 尚不支持统一工作空间执行入口。'), { code: 'AGUI_ENTRY_UNSUPPORTED' });
         recordBotCall(options.bot.id, 'unified-workspace', { spaceId: options.spaceId, threadId: options.thread.id });
         const descriptor = options.descriptor;
         if (descriptor.transport === 'api') {
@@ -1539,6 +1547,13 @@ function saveRendererState(incoming) {
     state = protectWorkspaceBindings(state, currentState);
     state = protectRendererBotSettings(state, currentState).state;
     state = protectRendererPreferences(state, currentState).state;
+    // Host assignment is checked by node:bind-bot; stale renderer saves cannot undo it.
+    state.bots = state.bots.map(bot => {
+      const previous = currentState.bots.find(value => value.id === bot.id);
+      const next = { ...bot }; delete next.nodeHostId;
+      if (previous?.nodeHostId) next.nodeHostId = previous.nodeHostId;
+      return next;
+    });
   }
   catch (error) {
     sendWorkbench('state:changed', currentState);
@@ -1674,6 +1689,7 @@ function requestToolPermission(req, run, signal, assertAllowed = () => {}) {
 // Health is observed for one exact model/framework configuration. It never
 // grants permissions, supplies credentials to another Bot, or retries work.
 function botHealthPlan(bot) {
+  if (/^agui:/.test(bot?.executorBinding?.executorId || bot?.harness || '')) throw Object.assign(new Error('外部 Agent 尚不支持此连接自检；目录只表示已配置。'), { code: 'AGUI_ENTRY_UNSUPPORTED' });
   if (bot.toolsEnabled !== true && bot.agent && bot.agent.id) {
     const spec = agents.getSpec(bot.agent.id);
     if (!spec) throw new Error('找不到绑定的智能体，请重新选择');
@@ -1739,6 +1755,7 @@ const executionTarget = value => Object.fromEntries(['hostId', 'screenDriverId']
 // Resolve once per turn from saved Bot/profile state. Renderer payloads cannot
 // choose another model, and in-flight tool rounds keep this exact API target.
 function botApiSettings(bot, effective) {
+  if (/^agui:/.test(bot?.executorBinding?.executorId || bot?.harness || '')) throw Object.assign(new Error('外部 Agent 仅支持桌面文字对话和文字任务，此入口尚未接入。'), { code: 'AGUI_ENTRY_UNSUPPORTED' });
   if (bot.model != null && typeof bot.model !== 'string') {
     throw Object.assign(new Error('模型名称必须是文字'), { code: 'INVALID_MODEL' });
   }
@@ -1752,6 +1769,7 @@ function botApiSettings(bot, effective) {
 }
 
 function currentApiDispatch(bot) {
+  if (/^agui:/.test(bot?.executorBinding?.executorId || bot?.harness || '')) throw Object.assign(new Error('外部 Agent 仅支持独立文字任务，此工具派单入口尚未接入。'), { code: 'AGUI_ENTRY_UNSUPPORTED' });
   const effective = config.effective(bot.providerId);
   if (!effective.apiKey) throw Object.assign(new Error('接收 Bot 尚未配置模型凭据'), { code: 'NO_KEY' });
   const api = { ...botApiSettings(bot, effective), providerId: bot.providerId || effective.profileId || '' };
@@ -1785,6 +1803,7 @@ function beforeBrowserEnqueue(task) {
 function isNodeBot(botId) { return currentState.bots.some(bot => bot.id === botId && bot.executionLocation === 'node'); }
 function dispatchRemote(bot, request = {}, ctx = {}, delegator) {
   assertExecutionOpen();
+  if (/^agui:/.test(bot.executorBinding?.executorId || '') || /^agui:/.test(bot.harness || '')) throw Object.assign(new Error('外部 AG-UI 执行器不能改走节点派单，请先恢复本机位置并核查绑定。'), { code: 'AGUI_LOCAL_REQUIRED' });
   if (!remoteExecution) throw Object.assign(new Error('执行节点尚未连接'), { code: 'REMOTE_DISCONNECTED' });
   if (request.mode !== undefined && !['browser', 'desktop'].includes(request.mode)) throw Object.assign(new Error('节点 Bot 请使用浏览器或云桌面派单模式'), { code: 'REMOTE_MODE_UNSUPPORTED' });
   if (request.agentId || request.transport) throw Object.assign(new Error('节点任务使用节点自己的模型、内核和浏览器，暂不支持 CLI'), { code: 'REMOTE_MODE_UNSUPPORTED' });
@@ -1813,18 +1832,21 @@ function workbenchBrowserScreens(items) {
   // The existing screen channel and renderer cache are browser-only. Desktop
   // state uses its own IPC/cache, including when both drivers share a Bot.
   return items.filter(item => isNodeBot(item.botId) &&
+    (!item.hostId || item.hostId === remoteExecution.resolvedBotHost(item.botId)) &&
     (!item.screenDriverId || item.screenDriverId === 'chromium-browser')).map(item => ({ ...item, remote: true }));
 }
 
 async function workbenchScreenList() {
   const local = screens.list().filter(item => !isNodeBot(item.botId));
-  if (remoteExecution?.status().connected) {
-    try { return [...local, ...workbenchBrowserScreens(await remoteExecution.screens())]; }
-    catch (_) {}
+  let remote = [];
+  if (remoteExecution?.status().anyConnected) {
+    try { remote = workbenchBrowserScreens(await remoteExecution.screens()); } catch (_) {}
   }
-  return [...local, ...currentState.bots.filter(bot => bot.executionLocation === 'node').map(bot => ({ botId: bot.id, remote: true,
-    running: false, connected: false, owner: 'human', screenId: '', hostId: '', generation: 0, inputRevision: 0,
-    error: '执行节点未连接，请到节点设置中连接' }))];
+  const reported = new Set(remote.map(item => item.botId));
+  const missing = currentState.bots.filter(bot => bot.executionLocation === 'node' && !reported.has(bot.id)).map(bot => ({ botId: bot.id, remote: true,
+    running: false, connected: false, owner: 'human', screenId: '', hostId: remoteExecution?.resolvedBotHost(bot.id) || '', generation: 0, inputRevision: 0,
+    error: '此 Bot 所属主机未连接或未报告屏幕，请到节点设置中核查' }));
+  return [...local, ...remote, ...missing];
 }
 
 // Display only: this view cannot restore a runner or deliver a result.
@@ -2483,7 +2505,44 @@ function runNativeBrowserChat(event, streamId, req, bot, turn) {
   return { ok: true, streamId, computerUse: 'browser' };
 }
 
+function queueAguiConnectionInvalidation(connection) {
+  const key = connection.id + ':' + connection.revision;
+  if (!aguiConnectionInvalidations.has(key)) {
+    const pending = invalidateAguiConnection(connection).finally(() => aguiConnectionInvalidations.delete(key));
+    aguiConnectionInvalidations.set(key, pending);
+  }
+  return aguiConnectionInvalidations.get(key);
+}
+
+async function invalidateAguiConnection(connection) {
+  const ids = new Set((currentState?.bots || []).filter(bot => bot.executorBinding?.connectionId === connection.id &&
+    (bot.executorBinding.connectionRevision !== connection.revision || !connection.enabled)).map(bot => bot.id));
+  for (const [, controller] of streams) if (ids.has(controller.botId)) controller.abort();
+  for (const task of board?.list() || []) if (ids.has(task.botId) && ['queued', 'running'].includes(task.status)) board.cancel(task.id);
+  const stops = [];
+  for (const record of desktopSteering?.snapshot().records || []) if (ids.has(record.botId) && ['queued', 'running', 'superseding', 'canceling'].includes(record.status)) stops.push(desktopSteering.stop(record.streamId));
+  for (const id of ids) if (executorService) stops.push(executorService.stop(id));
+  await Promise.allSettled(stops);
+}
+
+function launchAguiDesktopChat(event, r, bot, turn) {
+  if (!turn) throw Object.assign(new Error('外部 Agent 需要宿主桌面对话通道。'), { code: 'AGUI_ENTRY_UNSUPPORTED' });
+  const lease = executorDispatch.current(bot.id), controller = turn.controller, streamId = r.streamId;
+  if (!lease || lease.prepared.kind !== 'agui' || typeof r.aguiText !== 'string') throw Object.assign(new Error('外部 Agent 缺少已保存的文字输入。'), { code: 'EXECUTOR_LEASE_REQUIRED' });
+  controller.isCurrent = turn.isCurrent; controller.botId = bot.id; controller.aguiManaged = true; streams.set(streamId, controller);
+  controller.execution = trackExecution((async () => {
+      const result = await executeAguiTurn({ bot, lease, connections: aguiConnections, dispatch: executorDispatch,
+        text: r.aguiText, signal: controller.signal, guard: () => assertDesktopTurn(controller),
+        onDelta: text => { if (desktopTurnCanPublish(controller) && !event.sender.isDestroyed()) event.sender.send('llm:delta', { streamId, text }); } });
+      assertDesktopTurn(controller); lease.guard();
+      stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: result.text, model: 'AG-UI' }, 'completed');
+      return result;
+  })());
+  return { ok: true, streamId };
+}
+
 function launchDesktopChat(event, r, bot, turn) {
+    if (/^agui:/.test(bot.executorBinding?.executorId || bot.harness || '')) return launchAguiDesktopChat(event, r, bot, turn);
     if (!bot.agent?.id && r.appRecordingHistory?.length) {
       r = { ...r, messages: r.messages.slice() };
       for (const ref of r.appRecordingHistory) {
@@ -2619,6 +2678,19 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
   if (steering && isNodeBot(bot.id)) return { ok: false, code: 'STEERING_LOCAL_ONLY', message: '中途更正当前只适用于本机桌面对话，请先停止节点任务并核查结果。' };
   authorize();
   const source = desktopChatSource(bot, r);
+  const agui = /^agui:/.test(bot.executorBinding?.executorId || bot.harness || '');
+  if (agui) {
+    if (isNodeBot(bot.id) || r.computerUse !== undefined || source.appObservation || source.appRecording ||
+        (Array.isArray(source.attach) && source.attach.length) || (Array.isArray(source.attachments) && source.attachments.length) ||
+        (Array.isArray(r.attach) && r.attach.length) || (Array.isArray(r.attachments) && r.attachments.length)) {
+      throw Object.assign(new Error('外部 Agent 首版仅支持纯文字，暂不支持附件、截图、录屏或电脑操作。'), { code: 'AGUI_TEXT_ONLY' });
+    }
+    r.aguiText = source.text;
+    r.messages = [{ role: 'user', content: source.text }];
+    r.agent = null;
+    delete r.appObservationId; delete r.appRecordingId;
+    delete r.appObservationHistory; delete r.appRecordingHistory;
+  } else {
   // Only the saved user message may attach a host-owned capture. Never accept a
   // renderer-supplied path, data URL or another Bot's capture reference.
   delete r.appObservationId;
@@ -2641,6 +2713,7 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
   r.messages = botDirectoryContext.prepend(r.messages, bot, desktopContextOptions(bot));
   r.appObservationHistory = appObservationHistory(bot, r.messages);
   r.appRecordingHistory = appRecordingHistory(bot, r.messages);
+  }
   authorize();
   if (isNodeBot(bot.id)) return launchDesktopChat(event, r, bot, null);
   if (!desktopSteering) throw Object.assign(new Error('桌面对话协调器尚未就绪'), { code: 'DESKTOP_UNAVAILABLE' });
@@ -2694,7 +2767,8 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
           authorize();
           await launchDesktopChat(event, r, botById(bot.id), turn);
           if (!controller.execution) throw Object.assign(new Error('未取得执行器真实完成状态'), { code: 'AGENT_CLEANUP_FAILED' });
-          try { await controller.execution; }
+          let executionResult;
+          try { executionResult = await controller.execution; }
           finally { await turn.drainDependencies(); }
           const terminal = controller.desktopTerminal;
           if (terminal?.channel !== 'llm:done' || terminal.notificationKind === 'blocked') throw Object.assign(new Error('本轮未取得可保存的终态'), { code: 'EXECUTOR_RESULT_UNCONFIRMED' });
@@ -2707,6 +2781,7 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
           const payload = terminal.payload, messageId = payload.messageId || 'msg_executor_' + streamId;
           const live = botById(bot.id);
           const existingMessage = (live.messages || []).find(row => row.id === messageId);
+          if (/^agui:/.test(lease.binding?.executorId || '') && existingMessage) throw Object.assign(new Error('本轮结果消息标识已存在，未将已有内容记为外部 Agent 结果。'), { code: 'AGUI_RESULT_COLLISION' });
           const message = { ...(existingMessage || { id: messageId,
             role: 'bot', text: payload.text || '', ts: Date.now(), model: payload.model, usage: payload.usage || null,
             kind: 'executor-result', runId: streamId }), requestId: r.requestId || streamId };
@@ -2716,9 +2791,11 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
           if (!saved.ok) throw Object.assign(new Error(saved.message), { code: 'EXECUTOR_RESULT_SAVE_FAILED' });
           replaceCurrentState(next);
           terminal.payload = { ...payload, messageId, message };
-          return { text: message.text, model: message.model };
+          return { ...(/^agui:/.test(lease.binding?.executorId || '') ? executionResult : {}), text: message.text, model: message.model };
         }));
+      if (controller.aguiManaged) controller.companionResult = 'done';
     } catch (error) {
+      if (controller.aguiManaged) controller.companionResult = 'failed';
       if (error.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = error;
       if (desktopTurnCanPublish(controller) && !controller.errorSent) {
         controller.errorSent = true;
@@ -2726,6 +2803,8 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
           controller.cleanupError ? 'blocked' : 'failed');
       }
       throw error;
+    } finally {
+      if (controller.aguiManaged) finishCompanionRun(streamId, controller);
     }
   };
   const receipt = await desktopSteering[steering ? 'steer' : 'start']({ botId: bot.id, streamId,
@@ -2741,6 +2820,14 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
 
 
 function runLocalQueuedTask(task, ctx) {
+  if (task.executorKind === 'agui' || task.transport === 'agui' || task.aguiExecution !== undefined) {
+    const descriptor = tasksLib.validateAguiExecution(task.aguiExecution);
+    if (task.executorKind !== 'agui' || task.transport !== 'agui' || task.agentId || task.model || task.attach?.length || task.apiExecution || task.remoteExecution) throw Object.assign(new Error('外部 Agent 任务描述无效。'), { code: 'INVALID_AGUI_TASK' });
+    const bot = botById(task.botId), lease = executorDispatch.current(task.botId);
+    if (!bot || !lease || lease.binding.connectionId !== descriptor.id || lease.binding.connectionRevision !== descriptor.revision) throw Object.assign(new Error('外部 Agent 任务绑定已变化。'), { code: 'EXECUTOR_BINDING_CHANGED' });
+    return executeAguiTurn({ bot, lease, connections: aguiConnections, dispatch: executorDispatch,
+      text: task.instruction, taskId: task.id, signal: ctx.signal, guard: () => assertTaskBot(task) });
+  }
   if (task.executorKind === 'api' || task.transport === 'api') return runApiQueuedTask(task, ctx);
   executionHost.requireCapability('native-agent', executionTarget(task));
   const spec = agents.getSpec(task.agentId);
@@ -3071,9 +3158,10 @@ function getVault() {
   return vaultCache;
 }
 
-function nodeClient(override) {
-  if (!override && cloudOnboarding) cloudOnboarding.guard(config.nodeConfig().url);
-  return new NodeClient({ ...config.nodeConfig(override), timeout: 6000 });
+function nodeClient(override, nodeId) {
+  const selected = config.nodeConfig(override, nodeId);
+  if (cloudOnboarding) cloudOnboarding.guard(selected.url, selected.id);
+  return new NodeClient({ ...selected, timeout: 6000 });
 }
 
 function cloudChoices() {
@@ -3103,14 +3191,24 @@ function cloudMaterial(ids) {
     config:{profiles,activeProfileId:profiles[0].id}};
 }
 async function cloudConnect(result) {
-  if (board.list().some(t=>t.executorKind==='remote' && (['queued','running'].includes(t.status)||t.remoteCancelPending||['sending','unknown'].includes(t.remoteSubmission)) && t.remoteExecution?.hostId!==result.hostId)) return {ok:false,message:'原节点仍有执行或待核查任务，请先连接原节点处理后再切换'};
+  for (const remote of result.bots) { const existing = botById(remote.id); if (existing) cloudHostBindings.assertCloudExecutor(existing); }
+  const changingIds = result.bots.filter(remote => botById(remote.id)).map(remote => remote.id);
+  const bindingStamp = () => JSON.stringify(changingIds.map(id => { const b=botById(id);return [id,b?.executionLocation,b?.nodeHostId||'',b?.settingsRevision||0]; }));
+  const expectedBindings = bindingStamp();
+  const check = await cloudHostBindings.prepareHostChange({ state: () => currentState, config, remote: remoteExecution, tasks: () => board.list(), localScreen: id => screens.status(id), botIds: changingIds, isBusy: cloudBotBusy });
+  check();
   for (const remote of result.bots) {
     const local=currentState.bots.find(b=>b.id===remote.id);
     if (local?.nodeHostId && local.nodeHostId!==result.hostId) return {ok:false,message:'同 ID Bot 已绑定另一节点，未覆盖身份'};
-    if (board.list().some(t=>t.botId===remote.id && t.executorKind!=='remote' && ['queued','running'].includes(t.status))) return {ok:false,message:'所选 Bot 仍有任务，请先停止或等待'};
+    if (board.list().some(t=>t.botId===remote.id && cloudHostBindings.pending(t))) return {ok:false,message:'所选 Bot 仍有任务，请先停止或等待'};
   }
-  const saved=config.setNode({url:result.url,token:result.token});if(saved.ok===false)return saved;
-  try { await remoteExecution.connect(); } catch(error) { return {ok:false,message:'连接已保存；执行会话未建立：'+error.message}; }
+  if (board.list().some(t=>t.executorKind==='remote' && t.remoteExecution?.hostId===result.hostId && cloudHostBindings.pending(t))) return {ok:false,message:'目标主机仍有任务或待核查结果，请先处理后再重新连接'};
+  const existing=config.nodeConfigs().find(n=>n.hostId===result.hostId || !n.hostId&&n.url===result.url);
+  const saved=config.upsertNode({id:existing?.id||result.hostId,hostId:result.hostId,name:result.name,url:result.url,token:result.token});if(saved.ok===false)return saved;
+  try { await remoteExecution.connect(saved.nodeId); } catch(error) { return {ok:false,message:'连接已保存；执行会话未建立：'+error.message}; }
+  if(bindingStamp()!==expectedBindings)return {ok:false,message:'Bot 绑定在连接期间发生变化，请重新核查后选择'};
+  const finalCheck = await cloudHostBindings.prepareHostChange({ state: () => currentState, config, remote: remoteExecution, tasks: () => board.list(), localScreen: id => screens.status(id), botIds: changingIds, isBusy: cloudBotBusy });
+  finalCheck();
   const next=JSON.parse(JSON.stringify(currentState));
   for (const remote of result.bots) {
     let bot=next.bots.find(b=>b.id===remote.id);
@@ -3121,12 +3219,18 @@ async function cloudConnect(result) {
       next.bots.push(bot);
     }
     if ((bot.toolsEnabled===true)!==(remote.toolsEnabled===true)) bot.permissionRevision=nextPermissionRevision(bot);
-    bot.executionLocation='node';bot.nodeHostId=result.hostId;bot.toolsEnabled=remote.toolsEnabled===true;
+    bot.executionLocation='node';bot.nodeHostId=bot.nodeHostId||(config.nodeView().hostId===result.hostId?'':result.hostId);bot.toolsEnabled=remote.toolsEnabled===true;
   }
-  const applied=applyImportedState(next);
-  if (!applied.ok) { await remoteExecution.disconnect(); return applied; }
+  const applied=applyImportedState(next, { allowLocationChange: true });
+  if (!applied.ok) { await remoteExecution.disconnect(saved.nodeId); return applied; }
   sendWorkbench('state:changed',currentState);
-  return {ok:true};
+  return {ok:true,nodeId:saved.nodeId};
+}
+
+function cloudBotBusy(id) {
+  return (typeof streams !== 'undefined' && [...streams.values()].some(controller => controller.botId === id)) ||
+    (typeof toolRuns !== 'undefined' && toolRuns.has(id)) || (typeof healthChecks !== 'undefined' && healthChecks.has(id)) ||
+    (botById(id)?.executionLocation !== 'node' && typeof executorService !== 'undefined' && !!executorService?.inspect(id).busy);
 }
 
 function fleetBundle(mode) {
@@ -3138,13 +3242,20 @@ function fleetBundle(mode) {
 }
 
 /** 导入结果落盘并让渠道跟着对齐（导入不等同于重启，运行中的渠道要立刻看到新配置） */
-function applyImportedState(next) {
+function applyImportedState(next, { allowLocationChange = false } = {}) {
   try {
     if (!next || !Array.isArray(next.bots) || next.bots.length > 500 || next.bots.some((b) => !b || !validBotId(b.id))) {
       return { ok: false, message: '配置包中的机器人数据无效' };
     }
-    next.bots.forEach((b) => store.ensureSpace(b.id));
-  } catch (e) { return { ok: false, message: '无法准备机器人空间：' + e.message }; }
+    next = protectExecutorState(next, currentState, { allowLocationChange });
+    next.bots.forEach((b) => {
+      if ((/^agui:/.test(b.executorBinding?.executorId || '') || /^agui:/.test(b.harness || '')) && b.executionLocation && b.executionLocation !== 'local') {
+        const old = currentState.bots.find(value => value.id === b.id);
+        if (!old || old.executionLocation !== b.executionLocation) throw Object.assign(new Error('外部 AG-UI 仅支持本机位置，未导入云执行绑定。'), { code: 'AGUI_LOCAL_REQUIRED' });
+      }
+      store.ensureSpace(b.id);
+    });
+  } catch (e) { return { ok: false, code: e.code, message: '无法准备机器人空间：' + e.message }; }
   normalizePrimary(next);
   const saved = store.save(next);
   if (!saved.ok) return { ok: false, message: saved.message };
@@ -3529,12 +3640,12 @@ function registerIpc() {
   handle('computer:capabilities', (_event, botId) => {
     const bot = botById(botId);
     if (!bot) throw new Error('找不到这个机器人');
-    const node = isNodeBot(botId), remote = node ? remoteExecution?.status() : null;
+    const node = isNodeBot(botId), remote = node ? remoteExecution?.statusForBot(botId) : null;
     const remoteBot = remote?.bots?.find(value => value.id === bot.id);
     const host = node ? { ...(remote?.host || {}), connected: remote?.connected === true, kind: 'node',
       available: remote?.connected === true && remote?.host?.available !== false } : executionHost.describe();
     const drivers = node ? remoteBot?.screenDrivers || [] : host.screenDrivers;
-    return require('./src/computer-capabilities').describeComputerCapabilities({ bot, host,
+    return require('./src/computer-capabilities').describeComputerCapabilities({ bot: node ? { ...bot, nodeHostId: remoteExecution?.resolvedBotHost(botId) || '' } : bot, host,
       screenDriver: node ? drivers.find(driver => driver.kind === 'browser' && driver.hostId === host.id) : screens.describe(),
       screenDrivers: drivers, remoteBot, cliBridgeSupported: nativeBrowserBridgeSupported(bot),
       workspaceBrowserSupported: hasWorkspaceBinding(bot) && nativeBrowserBridgeSupported(bot) });
@@ -3898,6 +4009,15 @@ function registerIpc() {
         ? uiText('适配包变更已保存，正常重启 OpenBot 后生效。当前任务继续使用原版本。', 'Adapter changes are saved and take effect after a normal OpenBot restart. Current tasks keep the previous version.') : '') } : result; }
     catch (error) { return { ok: false, code: error.code || 'AGENT_WORKSPACE_ERROR', message: error.message || '智能体工作空间暂不可用，请重试' }; }
   };
+  handle('agui-connections:status', () => workspaceRequest(() => ({ ok: true, connections: aguiConnections.list(), disclosure: AGUI_DISCLOSURE })));
+  handle('agui-connections:action', (_event, request) => workspaceRequest(async () => {
+    assertExecutionOpen(); settingsCommitContext.assertCurrent();
+    const result = request?.action === 'save' ? aguiConnections.save(request) : request?.action === 'disable' ? aguiConnections.disable(request) : null;
+    if (!result) throw Object.assign(new Error('外部连接操作无效。'), { code: 'AGUI_CONNECTION_INPUT_INVALID' });
+    await queueAguiConnectionInvalidation(result.connection);
+    sendWorkbench('state:changed', currentState);
+    return result;
+  }));
   handle('executors:list', () => workspaceRequest(() => executorCatalog.list()));
   handle('executors:inspect', (_event, botId) => workspaceRequest(() => ({ ok: true, ...executorService.inspect(botId) })));
   handle('executors:configuration', (_event, botId) => workspaceRequest(() => executorConfiguration.snapshot(botId)));
@@ -3992,12 +4112,28 @@ function registerIpc() {
     try { assertWorkspaceDispatch(bot, r); }
     catch (error) { return { ok: false, code: error.code, message: error.message }; }
     if (bot.executionLocation === 'node') {
+      if (/^agui:/.test(bot.executorBinding?.executorId || bot.harness || '')) return { ok: false, code: 'AGUI_ENTRY_UNSUPPORTED', message: '外部 Agent 暂不支持节点任务入口。' };
       try { return { ok: true, task: dispatchRemote(bot, r) }; }
       catch (error) { return { ok: false, code: error.code || 'REMOTE_TASK_UNAVAILABLE', message: error.message }; }
     }
 
     const instruction = String(r.instruction || '').trim();
     if (!instruction) return { ok: false, message: '先说清要它做什么' };
+
+    if (/^agui:/.test(bot.executorBinding?.executorId || bot.harness || '')) {
+      try {
+        if (r.agentId || r.transport && r.transport !== 'agui' || r.mode !== undefined && r.mode !== 'text' ||
+            r.computerUse !== undefined || r.attach !== undefined && (!Array.isArray(r.attach) || r.attach.length)) throw Object.assign(new Error('外部 Agent 仅支持无附件文字任务。'), { code: 'AGUI_TEXT_ONLY' });
+        const binding = executorService.binding(bot.id);
+        aguiConnections.assertCurrent(binding.connectionId, binding.connectionRevision);
+        const task = tasksLib.newTask({ botId: bot.id, botName: bot.name, title: r.title, instruction,
+          executorKind: 'agui', transport: 'agui', aguiExecution: { id: binding.connectionId, revision: binding.connectionRevision },
+          agentName: 'AG-UI', dispatchSource: 'user', hostId: executionHost.describe().id,
+          timeoutMs: Number(r.timeoutMs) || tasksLib.LIMITS.timeoutMs });
+        task.runId = task.id; task.prompt = task.instruction;
+        board.enqueue(task); return { ok: true, task: tasksLib.publicTask(task) };
+      } catch (error) { return { ok: false, code: error.code || 'AGUI_TASK_UNAVAILABLE', message: error.message }; }
+    }
 
     const agentId = String(r.agentId || (bot.agent && bot.agent.id) || '');
     const apiTarget = !agentId;
@@ -4210,6 +4346,7 @@ function registerIpc() {
     const texts = Array.isArray(r.messages) ? r.messages : [];
     if (!texts.length) return { ok: false, message: '没有需要摘要的内容' };
     const bot = r.botId ? desktopTools.bot(r.botId) : null;
+    if (/^agui:/.test(bot?.executorBinding?.executorId || bot?.harness || '')) return { ok: false, code: 'AGUI_ENTRY_UNSUPPORTED', message: '外部 Agent 历史仅由已确认的宿主回执管理，暂不支持模型摘要入口。' };
     const eff = config.effective(bot && bot.providerId);
     if (!eff.apiKey) return { ok: false, message: '未配置 API Key' };
 
@@ -4364,7 +4501,7 @@ function registerIpc() {
     try { assertExecutionOpen(); return await fn(req || {}); }
     catch(error) {
       let message=String(error.message || '云端操作没有完成');
-      const hidden=[config.nodeConfig().token,...(config.data.profiles || []).map(p=>p.apiKey),config.data.apiKey].filter(Boolean);
+      const hidden=[...config.nodeConfigs().map(n=>n.token),...(config.data.profiles || []).map(p=>p.apiKey),config.data.apiKey].filter(Boolean);
       for(const value of hidden)for(const secret of [String(value),encodeURIComponent(String(value))])message=message.split(secret).join('[redacted]');
       return {ok:false,code:error.code || 'CLOUD_SETUP_FAILED',message};
     }
@@ -4373,24 +4510,66 @@ function registerIpc() {
   handle('cloud:inspect', cloudHandle(req => cloudOnboarding.inspect(req)));
   handle('cloud:prepare', cloudHandle(req => cloudOnboarding.prepare(req)));
   handle('cloud:deploy', cloudHandle(req => cloudOnboarding.deploy(req)));
-  handle('cloud:tunnel', cloudHandle(req => cloudOnboarding.startTunnel(req.target)));
+  handle('cloud:tunnel', cloudHandle(req => cloudOnboarding.startTunnel({ target: req.target, remotePort: req.remotePort })));
   handle('cloud:review', cloudHandle(req => cloudOnboarding.review(req)));
   handle('cloud:finish', cloudHandle(req => cloudOnboarding.finish(req)));
   handle('cloud:cancel', cloudHandle(() => cloudOnboarding.cancel()));
-  handle('node:get', () => config.nodeView());
+  handle('node:get', (_e, req) => config.nodeView(req?.nodeId));
 
-  handle('node:set', async (_e, patch) => {
-    const result = config.setNode(patch);
-    if (result.ok !== false && remoteExecution) await remoteExecution.disconnect();
+  const hostChange = botIds => cloudHostBindings.prepareHostChange({ state: () => currentState, config,
+    remote: remoteExecution, tasks: () => board.list(), localScreen: id => screens.status(id), botIds,
+    isBusy: cloudBotBusy });
+  const publishHostChange = () => {
+    remoteTaskProjection.clear();
+    sendWorkbench('node:execution-status', remoteExecution.status());
+    sendWorkbench('state:changed', currentState);
+    sendWorkbench('task:snapshot', { epoch: remoteExecution.status().epoch });
+    workbenchScreenList().then(list => sendWorkbench('screen:update', { screens: list })).catch(() => {});
+  };
+  handle('node:set', cloudHandle(async patch => {
+    const selected = config.nodeView(patch.id);
+    const affected = currentState.bots.filter(bot => bot.executionLocation === 'node' &&
+      remoteExecution.resolvedBotHost(bot.id) === (selected.hostId || remoteExecution.status().nodes.find(n=>n.id===selected.id)?.hostId || '')).map(bot => bot.id);
+    const check = await hostChange(affected); check();
+    const allowed = Object.fromEntries(['id','url','token','clearToken','vaultDir','device'].filter(key => Object.hasOwn(patch,key)).map(key => [key,patch[key]]));
+    const result = config.setNode(allowed);
+    if (result.ok !== false) { if(result.nodeId || selected.id) await remoteExecution.disconnect(result.nodeId || selected.id); publishHostChange(); }
     return result;
-  });
-  handle('node:execution-connect', () => remoteExecution.connect());
+  }));
+  handle('node:default', cloudHandle(async req => {
+    const affected = currentState.bots.filter(bot => bot.executionLocation === 'node' && !bot.nodeHostId).map(bot => bot.id);
+    const check = await hostChange(affected); check();
+    const result = config.setDefaultNode(req.nodeId);
+    if (result.ok !== false) publishHostChange();
+    return result;
+  }));
+  handle('node:bind-bot', cloudHandle(async req => {
+    const original = botById(req.botId);
+    if (!original || (original.settingsRevision || 0) !== req.expectedRevision) throw Object.assign(new Error('Bot 配置已变化，请重新读取'), { code: 'CLOUD_BINDING_CHANGED' });
+    const local = req.executionLocation === 'local';
+    if ((req.executionLocation !== undefined && !local) || (local ? req.hostId !== undefined : typeof req.hostId !== 'string')) throw Object.assign(new Error('请选择本机、默认主机或指定主机'), { code: 'INVALID_HOST' });
+    if (!local) cloudHostBindings.assertCloudExecutor(original);
+    const check = await hostChange([req.botId]); check();
+    const next = local ? cloudHostBindings.localState(currentState, req.botId) : cloudHostBindings.boundState(currentState, req.botId, req.hostId, remoteExecution);
+    const result = applyImportedState(next, { allowLocationChange: true });
+    if (result.ok !== false) publishHostChange();
+    return { ...result, ...(result.ok !== false ? { state: currentState } : {}) };
+  }));
+  handle('node:execution-connect', cloudHandle(async req => {
+    const result = await remoteExecution.connect(req.nodeId);
+    const selected = result.selectedStatus, saved = config.nodeView(selected.nodeId);
+    if (!saved.hostId) {
+      const pinned = config.upsertNode({ id: saved.id, hostId: selected.host.id, name: selected.host.name || saved.name });
+      if (pinned.ok === false) { await remoteExecution.disconnect(saved.id); return pinned; }
+    }
+    return { ...remoteExecution.status(), selectedNodeId: selected.nodeId };
+  }));
   handle('node:execution-status', () => remoteExecution.status());
-  handle('node:execution-disconnect', () => remoteExecution.disconnect());
+  handle('node:execution-disconnect', cloudHandle(req => remoteExecution.disconnect(req.nodeId)));
 
   handle('node:test', async (_e, req) => {
     const r = req || {};
-    const client = nodeClient({ url: r.url, token: r.token });
+    const client = nodeClient({ url: r.url, token: r.token }, r.nodeId);
     const ping = await client.ping();
     if (!ping.ok) return ping;
     const health = await client.health();
@@ -4409,15 +4588,15 @@ function registerIpc() {
     };
   });
 
-  handle('node:push-fleet', async () => {
-    const client = nodeClient();
+  handle('node:push-fleet', async (_e, req) => {
+    const client = nodeClient(undefined, req?.nodeId);
     const r = await client.importFleet(fleetBundle('config'), 'merge');
     if (!r.ok) return r;
     return { ok: true, report: r.report };
   });
 
-  handle('node:pull-fleet', async () => {
-    const client = nodeClient();
+  handle('node:pull-fleet', async (_e, req) => {
+    const client = nodeClient(undefined, req?.nodeId);
     const got = await client.exportFleet('config');
     if (!got.ok) return got;
     const result = fleetLib.importBundle(got.bundle, currentState, { strategy: 'merge' });
@@ -5380,7 +5559,14 @@ app.whenReady().then(async () => {
   });
   secrets = settingsCommitContext.protect(new Secrets(app.getPath('userData')), ['set', 'remove']);
   agentAdapterStore = new AgentAdapterStore({ dir: path.join(app.getPath('userData'), 'agent-adapters'), runtime: agents });
-  executorCatalog = new ExecutorCatalog({ resolveCodexHome: id => multiCodexHomes().resolveHome(id), resolveApiBinding: bot => ({
+  aguiConnections = new AguiConnections({ directory: path.join(app.getPath('userData'), 'agui-connections'),
+    encrypt: text => { if (!safeStorage.isEncryptionAvailable()) throw Object.assign(new Error('安全存储不可用。'), { code: 'AGUI_CONNECTION_STORE_UNAVAILABLE' }); return safeStorage.encryptString(text); },
+    decrypt: bytes => { if (!safeStorage.isEncryptionAvailable()) throw Object.assign(new Error('安全存储不可用。'), { code: 'AGUI_CONNECTION_STORE_UNAVAILABLE' }); return safeStorage.decryptString(bytes); },
+    assertAllowed: () => { assertExecutionOpen(); settingsCommitContext.assertCurrent(); },
+    onChange: connection => { trackExecution(queueAguiConnectionInvalidation(connection)); sendWorkbench('agui-connections:changed', {}); } });
+  try { await aguiConnections.open(); } catch (error) { console.warn('外部 Agent 安全存储未就绪：' + error.code); }
+  executorCatalog = new ExecutorCatalog({ listAguiConnections: () => aguiConnections.ready ? aguiConnections.list() : [],
+    resolveAguiConnection: id => aguiConnections.describe(id), resolveCodexHome: id => multiCodexHomes().resolveHome(id), resolveApiBinding: bot => ({
     executorId: agentDriver.describeAgentDriver(bot.harness || undefined).id,
     model: botApiSettings(bot, config.effective(bot.providerId)).model
   }), checkApi: (input, { purpose, bot }) => {
@@ -5425,7 +5611,7 @@ app.whenReady().then(async () => {
   const executorFiles = createExecutorCheckpoint({ store, dir: path.join(app.getPath('userData'), 'executor-checkpoints') });
   const taskOrigin = createTaskOrigin({ getTask: id => board?.get(id),
     readProof: task => supervisor?.readOnlyReviewProof(task) || null });
-  executorService = new ExecutorService({ catalog: executorCatalog, getState: () => currentState,
+  executorService = new ExecutorService({ catalog: executorCatalog, projectCompletion: projectAguiCompletion, getState: () => currentState,
     describeReadOnlyRun: options => taskOrigin.describe(options),
     commitState: next => {
       assertExecutionOpen();
@@ -5460,7 +5646,8 @@ app.whenReady().then(async () => {
     projectBinding: (bot, prepared) => {
       const next = { ...bot, agent: prepared.agent, harness: prepared.harness, model: prepared.model,
         settingsRevision: (bot.settingsRevision || 0) + 1 };
-      if (!!bot.agent !== (prepared.kind === 'native') || bot.agent?.id !== prepared.agent?.id ||
+      if (prepared.kind === 'agui') { next.providerId = ''; next.model = ''; }
+      if (prepared.kind === 'agui' || !!bot.agent !== (prepared.kind === 'native') || bot.agent?.id !== prepared.agent?.id ||
           bot.agent?.transport !== prepared.agent?.transport) {
         next.toolsEnabled = false; next.containerEnabled = false;
         next.permissionRevision = nextPermissionRevision(bot);
@@ -5489,6 +5676,7 @@ app.whenReady().then(async () => {
     chatRunner: (options, engine) => { assertExecutionOpen(); return executionHost.runAgentTask(options, engine); },
     getApiSettings: botApiSettings,
     getContextOptions: bot => {
+      if (/^agui:/.test(bot.executorBinding?.executorId || bot.harness || '')) throw Object.assign(new Error('外部 Agent 尚不支持渠道聊天入口。'), { code: 'AGUI_ENTRY_UNSUPPORTED' });
       const options = desktopContextOptions(bot);
       options.directory.bots = [bot];
       options.directory.primaryBotId = bot.id === currentState.primaryBotId ? bot.id : null;
@@ -5638,7 +5826,10 @@ app.whenReady().then(async () => {
       }
       if (!task.hostId) return Promise.reject(Object.assign(new Error('任务缺少已核实的执行主机，未启动执行器'), { code: 'EXECUTION_TARGET_REQUIRED' }));
       const binding = executorService.binding(task.botId);
-      if (task.executorKind === 'api' || task.transport === 'api') {
+      if (task.executorKind === 'agui' || task.transport === 'agui' || task.aguiExecution !== undefined) {
+        const descriptor = tasksLib.validateAguiExecution(task.aguiExecution);
+        if (task.executorKind !== 'agui' || task.transport !== 'agui' || binding.executorId !== 'agui:' + descriptor.id || binding.connectionId !== descriptor.id || binding.connectionRevision !== descriptor.revision) throw Object.assign(new Error('外部任务绑定已变化。'), { code: 'EXECUTOR_BINDING_CHANGED' });
+      } else if (task.executorKind === 'api' || task.transport === 'api') {
         const current = currentApiDispatch(botById(task.botId));
         delegation.resolveApiDispatch(task, botById(task.botId), current.api, current.driver);
         if (binding.executorId !== current.driver.id) throw Object.assign(new Error('任务执行器与当前绑定不一致'), { code: 'EXECUTOR_BINDING_CHANGED' });
@@ -5660,7 +5851,7 @@ app.whenReady().then(async () => {
   browserTaskFiles = new BrowserTaskFiles({ store, screens, getState: () => currentState,
     saveState: () => store.save(currentState),
     publish: () => sendWorkbench('state:changed', currentState) });
-  remoteExecution = new RemoteExecution({ getClient: () => nodeClient(), getBotHost:id=>currentState.bots.find(b=>b.id===id)?.nodeHostId || '', getTasks: () => board.list(), saveTasks: () => board.save(),
+  remoteExecution = new RemoteExecutionPool({ getNodes: () => config.nodeConfigs(), getDefaultNodeId: () => config.nodeView().defaultNodeId, getClient: id => nodeClient(undefined, id), getBotHost:id=>{const bot=currentState.bots.find(b=>b.id===id);return bot?.executionLocation==='node' ? bot.nodeHostId || '' : null;}, getTasks: () => board.list(), saveTasks: () => board.save(),
     prepareAttachments: (task, { signal }) => {
       assertExecutionOpen(); toolLib.checkAbort(signal);
       return readTaskAttachments({ store, state: currentState, botId: task.botId, attach: task.attach || [] });
@@ -5690,14 +5881,14 @@ app.whenReady().then(async () => {
       if (channel === 'execution:reset' || channel === 'execution:tasks') {
         updateRemoteTaskProjection(payload);
       } else if (channel === 'execution:identity') {
-        const status = remoteExecution.status();
-        if (status.connected && payload.epoch === status.epoch && payload.hostId === status.host?.id) sendWorkbench('node:execution-status', status);
+        const status = remoteExecution.statusForHost(payload.hostId);
+        if (status.connected && payload.epoch === status.epoch && payload.hostId === status.host?.id) sendWorkbench('node:execution-status', remoteExecution.status());
       } else if (channel === 'screen:update') {
         const items = Array.isArray(payload.screens) ? payload.screens : [payload.screen || payload];
         sendWorkbench(channel, { screens: workbenchBrowserScreens(items) });
       } else if (isNodeBot(payload.botId)) sendWorkbench(channel, payload);
     },
-    onStatus: status => { remoteTaskProjection.clear(); sendWorkbench('task:snapshot', { epoch: status.epoch });
+    onStatus: status => { if (status.changedHostId) remoteTaskProjection.clear(status.changedHostId); sendWorkbench('task:snapshot', { epoch: status.epoch });
       sendWorkbench('node:execution-status', status); workbenchScreenList().then(list => sendWorkbench('screen:update', { screens: list })).catch(() => {}); } });
   cloudOnboarding = new CloudOnboarding({root:app.getAppPath(),dir:app.getPath('userData'),config,
     getMaterial:cloudMaterial,getChoices:cloudChoices,onConnect:cloudConnect,
@@ -5915,7 +6106,7 @@ app.on('before-quit', (event) => {
     const cleanup = [hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(),
       multiCodexHomeManager ? multiCodexHomeManager.close() : codexHomeRuntime?.closeAll(),
-      agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect(),
+      agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnectAll(),
       orgWorkspaceServicePromise && orgWorkspaceServicePromise.then(service => service.close(), () => undefined),
       meetingServicePromise && meetingServicePromise.then(service => service.close(), () => undefined), steeringCleanup];
     const results = await Promise.allSettled(cleanup.filter(Boolean));
@@ -5952,6 +6143,7 @@ app.on('before-quit', (event) => {
       return;
     } finally { clearTimeout(ipcDrainTimer); }
     try {
+      if (aguiConnections) await aguiConnections.close();
       // Chromium retains exclusive database locks until process shutdown.
       // Flush current sessions, then let an owned lease holder archive only
       // after normal app.quit releases all browser writers and their locks.

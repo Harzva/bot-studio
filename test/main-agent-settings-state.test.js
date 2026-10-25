@@ -269,3 +269,14 @@ test('actual primary:set human branch keeps its existing explicit UI route outsi
 });
 
 require('./role-label-renderer.test');
+
+test('fresh renderer snapshot cannot move an AG-UI Bot to cloud or rewrite its retained host pin', t => {
+  const initial = initialState(), bot = initial.bots.find(value => value.id === 'worker');
+  Object.assign(bot, { executionLocation: 'local', nodeHostId: 'retained-pin', harness: 'agui:0123456789abcdef', model: '', agent: null,
+    executorBinding: { schema: 1, executorId: 'agui:0123456789abcdef', transport: 'agui', model: '', connectionId: '0123456789abcdef', connectionRevision: 1, revision: 0, generation: 0 } });
+  const f = mainFixture(t, initial), incoming = copy(f.context.currentState);
+  incoming.bots.find(value => value.id === 'worker').executionLocation = 'node';
+  incoming.bots.find(value => value.id === 'worker').nodeHostId = 'injected-host';
+  const result = f.context.saveRendererState(incoming); assert.equal(result.ok, true);
+  const after = f.context.botById('worker'); assert.equal(after.executionLocation, 'local'); assert.equal(after.nodeHostId, 'retained-pin');
+});

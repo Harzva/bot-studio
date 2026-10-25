@@ -1,11 +1,15 @@
 # Desktop sidecar protocol 1
 
-One non-root sidecar owns exactly one Bot's Linux desktop. The trusted operator
-mounts its private Unix socket directory into the Node service; Node must not
-accept runtime addresses from model or renderer input. No public TCP listener,
-VNC server, host display, Docker socket, Node home or model credentials are
-present. GUI applications are mutually trusted within this one Bot container.
-Bot isolation is the container boundary, not X11 display numbers.
+One non-root shared-host supervisor manages multiple runtimes. Each runtime owns
+one Bot's X display, private application/browser home, and Unix socket. A socket
+is a routing endpoint, not a VM/container. Node and the supervisor read the same
+operator-owned mapping. Model and renderer requests cannot choose addresses.
+
+The OS, software and configured workspace are shared. Each display has its own
+Xauthority, D-Bus session, temporary directory and Chrome user-data-dir. These
+are session/lifecycle boundaries, not hostile-code or same-UID security isolation.
+No public desktop TCP listener, VNC or CDP endpoint is added. GUI process
+environments do not inherit Node/API credentials or SSH agents.
 
 `GET /health` returns `ok`, `protocol:1`, `available`, `botId`, `runtimeId`,
 `ready`, `sessionId`, `runtimeGeneration`, `viewport`, `width`, `height` and
@@ -15,18 +19,18 @@ session.
 
 All POST bodies require the exact `botId`. Except `/open`, they require the live
 `sessionId`. Input endpoints additionally require the current
-`runtimeGeneration`. Runtime identity is generated per process; session identity
+`runtimeGeneration`. Runtime identity is generated per Bot runtime; session identity
 changes on close/reopen. An endpoint's response includes these identities.
 
 | Endpoint | Additional fields | Result |
 | --- | --- | --- |
-| `/open` | optional `requestId` | Lazily starts X11, desktop panel and file manager; existing session is reused |
+| `/open` | optional `requestId` | Lazily starts Xvfb, private D-Bus and xfwm4; existing session is reused |
 | `/capture` | — | Full 1280×820 PNG `dataUrl`, `mimeType`, dimensions |
 | `/act` | `runtimeGeneration`, `requestId`, `action` | Bounded click, type, key or scroll |
 | `/launch` | `runtimeGeneration`, `requestId`, `app` | Fixed `editor`, `files`, or `browser` |
 | `/reset-input` (alias `/invalidate`) | `runtimeGeneration` | Invalidates immediately, cancels/drains old input, clears keys/clipboard, returns new generation |
-| `/close` | `runtimeGeneration` | Invalidates and drains, kills the desktop's process groups |
-| `/files` | — | Up to 1000 flat regular files under `/home/desktop/Workspace` |
+| `/close` | `runtimeGeneration` | Invalidates and drains, terminates only processes owned by this desktop session |
+| `/files` | — | Up to 1000 flat regular files under the configured shared workspace |
 | `/file/read` | `name` | At most 1 MiB, `dataBase64`, size and SHA-256 |
 | `/file/write` | `runtimeGeneration`, `requestId`, `name`, `dataBase64` | Imports at most 1 MiB using exclusive create; never overwrites |
 
@@ -50,4 +54,4 @@ UTF-8 text uses clipboard paste, not a full interactive Chinese IME. See
 `protocol.js` for the explicit key list. Requests cannot supply programs, argv,
 environment variables, filesystem paths, browser debugging ports or arbitrary
 shell commands. The browser is a GUI Chromium process with its own profile;
-first-batch browser cookies and profiles are not copied.
+the Node built-in browser profile is not copied or opened concurrently. Profiles persist after desktop close/reopen.

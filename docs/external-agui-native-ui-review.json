@@ -1,0 +1,129 @@
+{
+  "review": "external AG-UI native UI visual review",
+  "candidate": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-external-agui-20261025",
+  "sourceSha256": "2e5909ebdc70a4e210c6adfa51fde7e554e7292a0fee6094f5bf9968b156f1f4",
+  "scope": {
+    "included": [
+      "App connections settings for external AG-UI Agents",
+      "AG-UI executor selection and Bot creation/binding",
+      "Bound Bot chat, waiting-stop, and unknown-review UI",
+      "Native light 1440 and dark 980 screenshots in zh-CN and en"
+    ],
+    "notClaimed": [
+      "Full-App page-by-page acceptance",
+      "Mobile or Android acceptance",
+      "A live remote Agent/model integration; native runs used local synthetic SSE and no model"
+    ]
+  },
+  "nativeRuns": [
+    {
+      "id": "native-ui-en-01",
+      "locale": "en",
+      "resultFile": "native-ui-en-01/result.json",
+      "status": "pass",
+      "sourceSha256": "2e5909ebdc70a4e210c6adfa51fde7e554e7292a0fee6094f5bf9968b156f1f4",
+      "reviewedPngCount": 11,
+      "resultEvidence": "result.json reports ok=true, errors=[], a successful AG-UI request, and graceful Electron exit. Checks cover encrypted connection save with no credential echo/model request, real mouse Bot creation without model controls, and the native English UI matrix with Enter/Escape focus return.",
+      "fixture": "Synthetic Bots and local SSE; real Electron/IPC/store; mock keychain; no model."
+    },
+    {
+      "id": "native-ui-zh-01",
+      "locale": "zh-CN",
+      "resultFile": "native-ui-zh-01/result.json",
+      "status": "pass",
+      "sourceSha256": "2e5909ebdc70a4e210c6adfa51fde7e554e7292a0fee6094f5bf9968b156f1f4",
+      "reviewedPngCount": 11,
+      "resultEvidence": "result.json reports ok=true, errors=[], a successful AG-UI request, and graceful Electron exit. Checks cover encrypted connection save with no credential echo/model request, real mouse Bot creation without model controls, and the native zh-CN UI matrix with Enter/Escape focus return.",
+      "fixture": "Synthetic Bots and local SSE; real Electron/IPC/store; mock keychain; no model."
+    }
+  ],
+  "visualReview": {
+    "en": {
+      "connections-saved-light-en-1440.png": "The existing App connections content column contains one AG-UI section and one Add connection action. The saved row shows a name, loopback endpoint, Bearer saved, enabled state, and Edit/Disable actions; no credential value is visible.",
+      "executor-selected-light-en-1440.png": "The executor dialog highlights the enabled local AG-UI entry. Its current-status line still says OpenBot tool loop idle, so this frame documents the dialog candidate state and is not standalone proof that the switch was committed.",
+      "new-bot-selection-light-en-1440.png": "The New Bot dialog offers the saved external Agent executor with an explanatory line; no API model selector or host-tool controls are shown. One Create Bot action is visible.",
+      "new-bot-created-light-en-1440.png": "The created Bot header says External Agent · bound, the executor control names the external AG-UI connection, and its sidebar subtitle says AG-UI · bound. The composer and empty-chat state fit the page.",
+      "target-light-en-1440-settings.png": "AG-UI settings content is readable in light theme at 1440 width; the saved/disabled state and controls fit the central column.",
+      "target-light-en-1440-chat.png": "The bound Bot chat view retains the existing OpenBot layout and shows the AG-UI binding label without an API-model default.",
+      "target-light-en-1440-review.png": "The unknown-result review dialog shows the reason, review note, confirmation control, and record action within the viewport; keyboard focus is visible.",
+      "target-dark-en-980-settings.png": "The narrow dark settings view keeps the AG-UI row and actions within the viewport without horizontal clipping.",
+      "target-dark-en-980-chat.png": "The narrow dark chat layout remains readable. The sidebar subtitle is ellipsized to AG-UI · b… because of the narrow sidebar; the AG-UI prefix and bound header state remain visible.",
+      "target-dark-en-980-review.png": "The narrow dark review dialog fits the viewport and preserves readable review controls and focus indication.",
+      "waiting-stop-light-en-1440.png": "The waiting dialog visibly says stopping the wait does not confirm the remote task stopped; Stop waiting and the follow-up confirmation warning are both visible."
+    },
+    "zh-CN": {
+      "connections-saved-light-zh-1440.png": "应用连接页沿用现有内容列，AG-UI 区块只有一个添加连接入口。连接行显示名称、loopback endpoint、Bearer 已保存、已启用及编辑/停用操作；未显示凭据值。",
+      "executor-selected-light-zh-1440.png": "执行器弹层高亮已启用的本机 AG-UI 项；当前状态行仍显示 OpenBot tool loop · 空闲，因此该帧证明弹层候选态，不单独证明切换已经提交。",
+      "new-bot-selection-light-zh-1440.png": "新建机器人弹层可选择已保存的外部 Agent 连接，并说明会使用该连接；未出现 API 模型选择器或宿主工具控件，只有一个创建机器人动作。",
+      "new-bot-created-light-zh-1440.png": "新建后页头显示‘外部 Agent · 已绑定’，执行器控件显示外部 AG-UI，侧栏副标签为‘AG-UI · 已绑定’；输入框和空对话状态均在页面内。",
+      "target-light-zh-CN-1440-settings.png": "浅色 1440 设置页中的 AG-UI 状态和操作可读，位于现有内容列内。",
+      "target-light-zh-CN-1440-chat.png": "浅色 1440 对话页保留原布局，绑定状态使用 AG-UI 文案，没有 API 模型默认项。",
+      "target-light-zh-CN-1440-review.png": "unknown 人工核查弹层中的原因、核查记录、确认控件和记录操作均可见，键盘焦点轮廓清楚。",
+      "target-dark-zh-CN-980-settings.png": "深色 980 设置页中 AG-UI 行和操作未发生横向裁切。",
+      "target-dark-zh-CN-980-chat.png": "深色窄宽对话页可读；侧栏副标签因宽度缩略为‘AG-UI · 已…’，页头仍显示外部 Agent 绑定状态。",
+      "target-dark-zh-CN-980-review.png": "深色 980 核查弹层在视口内，核查控件和焦点轮廓可见。",
+      "waiting-stop-light-zh-1440.png": "等待弹层说明‘停止等待不会确认远端任务已停止’，停止等待按钮与切换仍需单独确认的说明均在首屏可见。"
+    }
+  },
+  "checklist": {
+    "U01": {
+      "status": "not-applicable",
+      "note": "本次目标截图不包含委派关系、伙伴任务列表或成员管理页。"
+    },
+    "U02": {
+      "status": "pass",
+      "note": "连接页新增态只显示一个添加入口；编辑 summary 只在编辑态显示。创建 Bot 弹层也只有一个创建动作。"
+    },
+    "U03": {
+      "status": "pass",
+      "note": "目标区域操作数量克制：连接行保留编辑/启停，新增入口明确；停止等待和人工核查等关键操作直接可见。"
+    },
+    "U04": {
+      "status": "partial",
+      "note": "Bot/Agent 绑定徽标和头像保持低调，焦点轮廓可见；本轮没有覆盖完整 App 的头像点击行为。"
+    },
+    "U05": {
+      "status": "pass",
+      "note": "保存/启停结果、停止等待、远端停止未确认的说明及 unknown 人工核查操作均有清楚可见状态；文案没有声称远端任务已停止。"
+    },
+    "U06": {
+      "status": "partial",
+      "note": "新增连接、保存结果和凭据不回显已由原生运行核验；本轮没有保存编辑表单展开态截图，因而不将整个表单生命周期记为视觉通过。当前目标截图未发现重复表单入口。"
+    },
+    "U07": {
+      "status": "pass",
+      "note": "AG-UI 区块沿用原内容列、对齐和细分隔线；浅/深主题及 1440/980 宽度未见装饰卡片堆叠或横向裁切。"
+    },
+    "U08": {
+      "status": "partial",
+      "note": "原生运行核验了新增入口真实鼠标可达、Enter/Escape 与焦点返回、发送至本地 SSE、停止等待和 unknown 核查路径；这不是完整 U08 全 App 菜单、删除 BOT 和所有实时焦点场景验收。"
+    }
+  },
+  "remainingFindings": [
+    {
+      "severity": "minor",
+      "location": "native-ui-en-01 and native-ui-zh-01, 980-width sidebar",
+      "finding": "AG-UI binding subtitle is truncated in the narrow sidebar (AG-UI · b… / AG-UI · 已…); the identifying AG-UI prefix and header binding state remain visible."
+    },
+    {
+      "severity": "scope-limit",
+      "location": "English-locale App connections screenshots",
+      "finding": "Some pre-existing non-AG-UI settings labels remain Chinese (including hardware/software sections). AG-UI target strings are English; this review does not claim full-App translation."
+    },
+    {
+      "severity": "evidence-limit",
+      "location": "executor-selected-light-* screenshots",
+      "finding": "The dialog frame shows the AG-UI candidate highlighted while its current-status line still names OpenBot tool loop as idle. Native result files separately verify creation and the AG-UI request; do not use this single frame as proof of a completed executor switch."
+    }
+  ],
+  "headlessEvidence": {
+    "directory": "headless-ui-01/",
+    "status": "pass",
+    "note": "Production renderer was exercised with a synthetic bridge; screenshots and test.log are supplemental only. Its initial pointer-center hit test found the existing new-Bot entry obscured by .side-section-head, so keyboard was used in that headless run. The later native runs independently verified real mouse creation, Enter/Escape, and focus return; this headless observation is not a native failure."
+  },
+  "baselineRegistration": {
+    "accepted": true,
+    "scope": "AG-UI target pages and states in the listed native screenshots, for source SHA 2e5909ebdc70a4e210c6adfa51fde7e554e7292a0fee6094f5bf9968b156f1f4 only.",
+    "reason": "The two blocking AG-UI presentation issues recorded in native-source-04 were corrected: the duplicate Add action is gone and the sidebar identifies AG-UI binding instead of implying that an API model is missing. Native English and zh-CN matrices both pass at light 1440 and dark 980 widths, with successful real-mouse Bot creation and keyboard focus-return evidence. No remaining AG-UI issue blocks this bounded target registration. This does not accept a full-App baseline, translation, mobile UI, or a frozen distributable."
+  }
+}

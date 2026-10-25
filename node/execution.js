@@ -96,12 +96,7 @@ function persistedEvent(event) {
 }
 
 function readDesktopConfig(file) {
-  if (typeof file !== 'string' || !path.isAbsolute(file)) fail('桌面配置必须是管理员提供的绝对路径', 'BAD_DESKTOP_CONFIG');
-  const stat = fs.lstatSync(file);
-  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 65536 || (stat.mode & 0o022)) fail('桌面配置须为不可被组或其他用户改写的普通文件', 'BAD_DESKTOP_CONFIG');
-  const value = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (!plain(value) || value.version !== 1 || !plain(value.runtimes) || Object.keys(value).some(key => !['version', 'runtimes', 'acceptanceVersion'].includes(key))) fail('桌面配置格式无效', 'BAD_DESKTOP_CONFIG');
-  return value;
+  return require('../desktop-runtime/config').readDesktopConfig(file);
 }
 
 class NodeExecution {

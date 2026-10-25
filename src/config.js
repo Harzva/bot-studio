@@ -8,6 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { readJson, writeJson } = require('./persistence');
 
 function mask(key) {
@@ -23,6 +24,7 @@ function nodeOrigin(value) {
     return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash ? url.origin : '';
   } catch (e) { return ''; }
 }
+const validNodeId = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value);
 
 function validProfileId(value) {
   return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(value) &&
@@ -90,67 +92,113 @@ class Config {
     };
   }
 
-  /** 云上节点 / 共享仓库：令牌只回掩码，明文留在主进程 */
-  nodeView() {
-    const n = this.data.node || {};
-    const token = String(n.token || '');
-    return {
-      url: String(n.url || ''),
-      hasToken: !!token,
-      tokenMasked: token ? mask(token) : '',
-      vaultDir: String(this.data.vaultDir || ''),
-      device: String(this.data.device || '')
-    };
-  }
-
-  /** 主进程内部使用 */
-  nodeConfig(override) {
-    const n = this.data.node || {};
-    const o = override || {};
-    const url = typeof o.url === 'string' ? o.url.trim() : String(n.url || '');
-    const explicit = typeof o.token === 'string' ? o.token.trim() : '';
-    // A blank token means keep the saved credential only at the same origin.
-    // Testing or saving another host must never disclose the old host's token.
-    const sameOrigin = nodeOrigin(url) && nodeOrigin(url) === nodeOrigin(n.url);
-    return { url, token: explicit || (!o.clearToken && sameOrigin ? String(n.token || '') : '') };
-  }
-
-  setNode(patch) {
-    const p = patch || {};
-    const before = JSON.parse(JSON.stringify(this.data));
-    const node = { ...(this.data.node || {}) };
-    if (typeof p.url === 'string') {
-      const v = p.url.trim();
-      if (!v) delete node.url;
-      else {
-        let u;
-        try { u = new URL(v); } catch (e) {
-          return { ok: false, message: '节点地址格式不对，例如 http://100.64.0.5:4718' };
-        }
-        if (!nodeOrigin(v)) {
-          return { ok: false, message: '节点地址只能是 http/https，且不能带账号、查询参数或片段' };
-        }
-        node.url = u.origin + u.pathname.replace(/\/+$/, '');
+  /** Legacy connections migrate in memory and are persisted by the next explicit write. */
+  nodeConfigs() {
+    if (this.data.nodes !== undefined) {
+      const nodes = this.data.nodes;
+      if (!Array.isArray(nodes) || nodes.length > 50 || nodes.some(n => !n || typeof n !== 'object' ||
+        !validNodeId(n.id) || n.hostId && !validNodeId(n.hostId)) || new Set(nodes.map(n => n.id)).size !== nodes.length ||
+        new Set(nodes.filter(n => n.hostId).map(n => n.hostId)).size !== nodes.filter(n => n.hostId).length) {
+        throw configError('云端主机配置身份重复或格式无效，请核查配置', 'INVALID_NODE_CONFIG');
       }
+      return nodes.map(n => ({ id: n.id, hostId: String(n.hostId || ''), name: String(n.name || n.hostId || n.id),
+        url: String(n.url || ''), token: String(n.token || '') }));
     }
-    if (nodeOrigin(node.url) !== nodeOrigin(before.node && before.node.url)) delete node.token;
-    if (typeof p.token === 'string') {
-      const v = p.token.trim();
-      if (v) node.token = v;
-      else if (p.clearToken) delete node.token;
-    }
-    this.data.node = node;
-    if (typeof p.vaultDir === 'string') {
-      const v = p.vaultDir.trim();
-      if (v) this.data.vaultDir = v;
-      else delete this.data.vaultDir;
-    }
-    if (typeof p.device === 'string' && p.device.trim()) this.data.device = p.device.trim().slice(0, 40);
+    const n = this.data.node;
+    return n && typeof n === 'object' && (n.url || n.token) ? [{ id: 'legacy', hostId: String(n.hostId || ''),
+      name: String(n.name || 'Cloud host'), url: String(n.url || ''), token: String(n.token || '') }] : [];
+  }
+
+  _defaultNodeId() {
+    const nodes = this.nodeConfigs();
+    return this.data.defaultNodeId || nodes[0]?.id || '';
+  }
+
+  _node(id) {
+    const selected = id === undefined || id === '' ? this._defaultNodeId() : id;
+    const node = this.nodeConfigs().find(n => n.id === selected);
+    if (!node && selected) throw configError('找不到这个云端主机', 'NODE_NOT_FOUND');
+    return node || { id: '', hostId: '', name: '', url: '', token: '' };
+  }
+
+  /** Safe selected view plus the saved hosts. Tokens never enter renderer data. */
+  nodeView(id) {
+    const safe = n => ({ id: n.id, hostId: n.hostId, name: n.name, url: n.url,
+      hasToken: !!n.token, tokenMasked: n.token ? mask(n.token) : '' });
+    return { ...safe(this._node(id)), defaultNodeId: this._defaultNodeId(), nodes: this.nodeConfigs().map(safe),
+      vaultDir: String(this.data.vaultDir || ''), device: String(this.data.device || '') };
+  }
+
+  /** Main process only. A test URL can borrow credentials only from its selected origin. */
+  nodeConfig(override, id) {
+    const o = override || {}, n = this._node(id === undefined ? o.id : id);
+    const url = typeof o.url === 'string' ? o.url.trim() : n.url;
+    const explicit = typeof o.token === 'string' ? o.token.trim() : '';
+    const sameOrigin = nodeOrigin(url) && nodeOrigin(url) === nodeOrigin(n.url);
+    return { id: n.id, hostId: n.hostId, name: n.name, url,
+      token: explicit || (!o.clearToken && sameOrigin ? n.token : '') };
+  }
+
+  _saveNodes(nodes, defaultNodeId, before, selectedId) {
+    this.data.nodes = nodes;
+    this.data.defaultNodeId = defaultNodeId;
+    // Keep the old on-disk reader contract while the authoritative list is nodes.
+    const selected = nodes.find(n => n.id === defaultNodeId);
+    this.data.node = selected ? { ...selected } : {};
     if (!this._write()) {
       this.data = before;
       return { ok: false, message: '配置保存失败，请检查数据目录的权限和磁盘空间' };
     }
-    return { ok: true, ...this.nodeView() };
+    return { ok: true, nodeId: selectedId || defaultNodeId, ...this.nodeView(selectedId) };
+  }
+
+  setNode(patch) { return this._setNode(patch || {}, false); }
+  upsertNode(patch) { return this._setNode(patch || {}, true); }
+
+  _setNode(p, upsert) {
+    const before = structuredClone(this.data), nodes = this.nodeConfigs();
+    if (!nodes.length && !upsert && !['id', 'hostId', 'name', 'url', 'token', 'clearToken'].some(key => Object.hasOwn(p, key))) {
+      if (typeof p.vaultDir === 'string') {
+        if (p.vaultDir.trim()) this.data.vaultDir = p.vaultDir.trim(); else delete this.data.vaultDir;
+      }
+      if (typeof p.device === 'string' && p.device.trim()) this.data.device = p.device.trim().slice(0, 40);
+      return this._saveNodes([], '', before, '');
+    }
+    const id = p.id || (upsert ? p.hostId : this._defaultNodeId()) || 'node_' + crypto.randomUUID();
+    if (!validNodeId(id)) return { ok: false, message: '云端主机 ID 无效' };
+    const old = nodes.find(n => n.id === id);
+    if (!old && nodes.length >= 50) return { ok: false, code: 'NODE_LIMIT', message: '最多保存 50 个云端主机' };
+    if (!old && !upsert && p.id) return { ok: false, code: 'NODE_NOT_FOUND', message: '找不到这个云端主机' };
+    const node = { id, hostId: '', name: 'Cloud host', url: '', token: '', ...old };
+    if (typeof p.hostId === 'string') {
+      if (!validNodeId(p.hostId)) return { ok: false, message: '云端执行主机身份无效' };
+      if (node.hostId && node.hostId !== p.hostId) return { ok: false, code: 'REMOTE_TARGET_MISMATCH', message: '已保存主机身份已变化，请新增主机并重新核查 Bot 归属' };
+      if (nodes.some(n => n.id !== id && n.hostId === p.hostId)) return { ok: false, code: 'DUPLICATE_NODE_HOST', message: '这个执行主机已经保存，请更新原有连接' };
+      node.hostId = p.hostId;
+    }
+    if (typeof p.name === 'string' && p.name.trim()) node.name = p.name.trim().slice(0, 120);
+    if (typeof p.url === 'string') {
+      const v = p.url.trim();
+      if (!v) node.url = '';
+      else {
+        if (!nodeOrigin(v)) return { ok: false, message: '节点地址只能是 http/https，且不能带账号、查询参数或片段' };
+        const u = new URL(v); node.url = u.origin + u.pathname.replace(/\/+$/, '');
+      }
+    }
+    if (nodeOrigin(node.url) !== nodeOrigin(old?.url)) node.token = '';
+    if (typeof p.token === 'string' && (p.token.trim() || p.clearToken)) node.token = p.token.trim();
+    if (!node.url) node.token = '';
+    if (old) nodes[nodes.indexOf(old)] = node; else nodes.push(node);
+    if (typeof p.vaultDir === 'string') {
+      if (p.vaultDir.trim()) this.data.vaultDir = p.vaultDir.trim(); else delete this.data.vaultDir;
+    }
+    if (typeof p.device === 'string' && p.device.trim()) this.data.device = p.device.trim().slice(0, 40);
+    return this._saveNodes(nodes, p.makeDefault === true || !this._defaultNodeId() ? id : this._defaultNodeId(), before, id);
+  }
+
+  setDefaultNode(id) {
+    if (!this.nodeConfigs().some(n => n.id === id)) return { ok: false, code: 'NODE_NOT_FOUND', message: '找不到这个云端主机' };
+    return this._saveNodes(this.nodeConfigs(), id, structuredClone(this.data), id);
   }
 
   _profiles() {

@@ -1,13 +1,13 @@
 {
   "schema": 2,
-  "id": "openbot-source-ui-20261025-personal-benchmark-reviewed",
-  "uiSourceCommit": "3d1097442b98843f46290f31be0ac5bea2196dbb",
-  "kernelSourceCommit": "7b1c69d9e71e323afca66e5c63248e8dd0c743fe",
-  "installedSourceSha256": "59c5c9ccecf438682aa275f01c150bf02b079139cec4139dabdafc49a4041361",
+  "id": "openbot-source-ui-20261026-workspace-integration-pending",
+  "uiSourceCommit": "16a4b3566b20e4781d7e42eae02e571fb0283d7d",
+  "kernelSourceCommit": "81b97309bc48ebdeddcd66bb7fc10fb0d36b13c1",
+  "installedSourceSha256": "792fc56b23c342418b8bf21ebf39896fe7b3d322d0026285c4ef2676f8b1ddf0",
   "files": {
     "renderer/openbot-local-discovery.js": "dce89f01b42f26e16ddc2108359193efbd60493269d2cea2d57c3afdad11ce9c",
     "renderer/openbot-local-discovery.css": "47ce14d4ab61922bc2f820627b972637a5bca80248e84f8d0fb4cb237b9223a6",
-    "renderer/openbot-executor-switch.js": "7d2824e56138c9587e4cfd1624fccab722862f7a11d5393e83f2a98c29ac0b5c",
+    "renderer/openbot-executor-switch.js": "8b249a1b18331bd604a72b74c85f12b29f2ab4827547146e7dbb34cc4b9dd012",
     "renderer/openbot-executor-switch.css": "7a9f7cb67f665293f94bb085bf60a208ef4ff0387691a6d5ea10b864fb25ab1c",
     "renderer/openbot-feishu.js": "34749515ef1bce8844bc394bf12c0f85f22ec8209b318f0691889dcf69144785",
     "renderer/openbot-feishu.css": "5df68f1c64565d68186562c3dc7a96e75a3c5ff8e4144c326974e253ca81e9e6",
@@ -71,7 +71,7 @@
     "renderer/openbot-composer-drafts.js": "4b00987f82001e8261c6a3e693eb5d7c90279e4f7fb3d95cd675f091d380f4ef",
     "renderer/openbot-computer-capabilities.js": "99c6262a370ebdd0e20841f99acc15168329baf6caff065d9aec7a178d66f135",
     "renderer/openbot-cloud.css": "1a3a24f5afc1c666bb71af337867f8a75fe3f21f528129362e33aad0eb5dc6c0",
-    "renderer/openbot-cloud.js": "92de0370bff9c01c9baf5bab61349ed05eefe685f878c2bdbaa5527db0dee2a7",
+    "renderer/openbot-cloud.js": "3d38c9299baf6ba485ab5343e7989d12f67a76f60cc6de45cc7e2dc16472bf19",
     "renderer/openbot-companion.css": "a3aee3c8825a74680b97bf82e2e3cb55fc558cb1767d58e404b4517c55300fd3",
     "renderer/openbot-companion.js": "dd4d9316b464572081dc61ef8548b7b9e863a40f6e1d32fbb09cc45f8b326cfa",
     "renderer/openbot-dialogs.js": "b330d7f8a54ddf3733e42a3eaabf7b36c286b52e19d52fe6f831cd46e92e5735",
@@ -451,6 +451,8 @@
     "mobile-web/index.html": "a2ab8e7e9f091cac0a647bb8aa901747d257081b23db80f9c087a4eaa885971e",
     "mobile-web/styles.css": "228b6604924102d0d8bec7934d57afc107e8c1abd900a033e2491ba133209b42",
     "mobile-web/app.js": "40f8546c294abd2870ccd60d6e0f6bb0127b9e53a296b6be22c9cbfbddced5d1",
+    "renderer/openbot-agui-connections.js": "c4e9514eceae8c0ac67d7c850f84ec4ce7040bf67718dd5ddd881de7f74f7e23",
+    "renderer/openbot-agui-connections.css": "1baa316cd52d55a5647e59437368432e3aedec2a3bb63e8e2b429bd2562c1c0f",
     "renderer/openbot-workspace-plan.js": "c1fdf7e5cf56d0bf949b8e7a1c283d8c18212df55513e35491bc4aa62fa042d2",
     "renderer/openbot-workspace-plan.css": "5f5995d0f94c4919d107457cebc2451ceef2273ec47a2954e9baa6b2a8861eec"
   },
@@ -461,7 +463,7 @@
   },
   "externalResources": {
     "file": "renderer/index.html",
-    "tags": 138,
-    "sha256": "ee4eea20d3cd51976cea93db5a1e3657a80a5ddb8117a65241c88cad49e942ab"
+    "tags": 140,
+    "sha256": "fd6fd0ade645d48ce972f3571ec9002a555e1f9a1c3d081b67ecb741c56d1e2e"
   }
 }

@@ -122,3 +122,18 @@ test('Agent artwork defaults follow the trusted executor and explicit avatars re
   const result = await x.service.create({name:'Custom Kimi',executorId:'agent:kimi',avatar:'pal-sprout'});
   assert.equal(result.state.bots.find(bot => bot.id === result.botId).avatar,'pal-sprout');
 });
+
+test('AG-UI creation binds metadata without API credentials, model or host tools', async () => {
+  const { ExecutorCatalog } = require('../src/executor-catalog');
+  const connection = { id: '0123456789abcdef', revision: 4, enabled: true, name: 'External' };
+  const catalog = new ExecutorCatalog({ listAguiConnections: () => [connection], resolveAguiConnection: () => connection });
+  let state = { bots: [] };
+  const service = new BotCreationService({ executorCatalog: catalog, getState: () => state, commitState: next => { state = next; return { ok: true }; } });
+  const id = 'agui:' + connection.id;
+  await service.create({ name: 'External Bot', executorId: id, transport: 'agui' });
+  const bot = state.bots[0];
+  assert.equal(bot.harness, id); assert.equal(bot.agent, null); assert.equal(bot.model, ''); assert.equal(bot.providerId, '');
+  assert.equal(bot.toolsEnabled, false); assert.equal(bot.containerEnabled, false);
+  assert.equal(bot.executorBinding.connectionId, connection.id); assert.equal(bot.executorBinding.connectionRevision, 4);
+  await assert.rejects(service.create({ name: 'Bad', executorId: id, model: 'model' }), { code: 'BOT_CREATION_INVALID' });
+});

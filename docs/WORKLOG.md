@@ -2330,3 +2330,14 @@ The host validates bounded personal-only planning metadata, exact workflow actor
 Producer15 tests passed. A first desktop run retained one new-test fixture failure caused by using previewToken instead of the reset API resetToken; corrected run31/31 passed. Independent review found allowed text fields needed the same private-path/control-character bounds as the producer; final31/31 passed after the correction, plus one targeted real-store archive test verified supplemented Benchmark and revision history in the complete backup with byte-identical accounts. UI review and exact screenshot/source receipt are recorded separately; no native/package acceptance is implied.
 
 Final personal supplement now has7cases/64proposed criteria/30future record fields, producer c405599 (16tests). A real Wenxuan SSH/native Codex gpt-6.1-sol medium read-only review completed with zero tools; five bounded recommendations were independently adopted as proposed sampling, approval, director fields, version binding and comparison/measurement requirements. Remote quota was read separately; this is assistant-side review, not product BOT binding or business-case execution. Parent IAB completed deselect/reselect/fresh initialization and explicit existing-plan update; actual stores retain10total/9imported BOTs and byte-identical bots/config on update. Native CXLuna reviews saved light and narrow-dark artifacts; exact evidence and outstanding native/App limitations follow in workspace-plan-ui-review.json.
+## 2026-10-25 — 外部 AG-UI 执行器独立候选已验收
+
+基于 cc94e5c 独立 `codex/external-agui-20261025`。真实 CXF/Kimi 条件评审均 exit 0 且有非空回复，决策取舍记录于父工作区 `research/external-agui-20261025/decisions-v1.md`。复用 ExecutorService/Bot/TaskBoard 和官方 HttpAgent 1.0.3；原始事件先于 SDK 兼容转换检查，固定 scope 的成功历史与宿主回执同次提交，凭据独立加密。首版仅文字，本地停止不冒认远端取消，不自动重发。
+
+focused 最终 52/52、宿主回归 135/135、UI 基线及相关回归 370/370 分别通过；批次有交集，不可加总。真实 LangGraph 1.5.2 + EventEncoder 1.0.3 互通 5/5，使用确定合成回复、零模型调用。源码 Electron `native-source-04` 通过 5 组/5 HTTP/0 renderer errors、两次正常退出与完整资料归档。独立复核发现并修复结果 ID 碰撞、空 token 接线、字面 loopback 规则、`botLive` 漏接以及 companion 提前完成；碰撞/提交失败保持 unknown，不提交新历史。
+
+最终 Luna 接受英语/中文共 22 张原生目标页图，源码 SHA `2e5909ebdc70a4e210c6adfa51fde7e554e7292a0fee6094f5bf9968b156f1f4`，覆盖浅色 1440、深色 980 的 AG-UI 设置、选择/创建、聊天、停止等待、unknown 核查；见 `native-ui-review-final.json`、`ui-registration.json`。这不是全 App/全翻译/手机或 Android 验收；U01 不适用，U04/U06/U08 部分覆盖，窄侧栏副标签截断等范围内限制有记录。
+
+source01/source05 调试器退出超过 60 秒及相关归档超时保留，最终 code 0 晚退不改记为期限内通过；source03 fixture/已 disposed 句柄失败也保留。正常运行结果不能覆盖旧失败，根因仍未证明。
+
+内盘候选包已通过 release-check（source9566dd4e、ASARd64a509d、707 依赖、448 UI 保护项、ad-hoc 未公证）。真实包 native-package01 通过 5 组/4 HTTP/0 renderer errors、正常退出归档，Luna 接受 10 张中文目标图。plain-package02 不带 debugger 的两次原生菜单退出及归档通过，历史与加密连接 SHA 不变；2.93/14.35 秒退出，原时限未延长。初次 plain-package01 的英文字面菜单 fixture 失败及未观察到退出原因的后续 PID 消失保留，不计正常退出。临时登记精确注销、GUI reservation 已释放。最终清单 external-agui-verification.json；未替换正式 App、真实 home 或生产服务。详情见 [external-agui.md](external-agui.md)。

@@ -9,14 +9,13 @@ const HTML = 'renderer/index.html';
 const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
-// Workspace-plan additions reviewed in a source browser with real isolated stores and native CXLuna.
-// Evidence: docs/workspace-plan-ui-review.json; native Electron and packaged acceptance are pending.
-// Exact-instance navigation also has source tests. The prior installed-source hash remains provenance, not a new install claim.
+// Registered after production-renderer headless target interactions and native CXLuna pixel review.
+// Evidence: docs/external-agui-cloud-ui-review.json; signed-App native acceptance remains a separate required gate.
 const APPROVED = Object.freeze({
-  "id": "openbot-source-ui-20261025-personal-benchmark-reviewed",
-  "uiSourceCommit": "3d1097442b98843f46290f31be0ac5bea2196dbb",
-  "kernelSourceCommit": "7b1c69d9e71e323afca66e5c63248e8dd0c743fe",
-  "installedSourceSha256": "59c5c9ccecf438682aa275f01c150bf02b079139cec4139dabdafc49a4041361"
+  "id": "openbot-native-ui-20261025-external-agui-cloud-reviewed",
+  "uiSourceCommit": "16a4b3566b20e4781d7e42eae02e571fb0283d7d",
+  "kernelSourceCommit": "81b97309bc48ebdeddcd66bb7fc10fb0d36b13c1",
+  "installedSourceSha256": "792fc56b23c342418b8bf21ebf39896fe7b3d322d0026285c4ef2676f8b1ddf0"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -467,6 +466,8 @@ const FILES = Object.freeze([
   "mobile-web/index.html",
   "mobile-web/styles.css",
   "mobile-web/app.js",
+  "renderer/openbot-agui-connections.js",
+  "renderer/openbot-agui-connections.css",
   "renderer/openbot-workspace-plan.js",
   "renderer/openbot-workspace-plan.css"
 ]);

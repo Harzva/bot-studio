@@ -32,6 +32,7 @@ function createDesktopServer({ runtime, socketPath }) {
       Buffer.byteLength(socketPath) > 100) fail('桌面必须使用绝对 Unix socket 路径');
   const handlers = new Set();
   let stopping = false;
+  let stopPromise;
   const server = http.createServer((request, response) => {
     const handler = (async () => {
       try {
@@ -93,15 +94,20 @@ function createDesktopServer({ runtime, socketPath }) {
       });
       return runtime.health();
     },
-    async stop() {
-      if (stopping) return;
+    stop() {
+      if (stopPromise) return stopPromise;
       stopping = true;
-      const closing = new Promise(resolve => server.close(resolve));
-      await runtime.shutdown();
-      server.closeAllConnections();
-      await Promise.allSettled([...handlers]);
-      server.closeIdleConnections();
-      await closing;
+      stopPromise = (async () => {
+        const closing = new Promise(resolve => server.close(resolve));
+        try { await runtime.shutdown(); }
+        finally {
+          server.closeAllConnections();
+          await Promise.allSettled([...handlers]);
+          server.closeIdleConnections();
+          await closing;
+        }
+      })();
+      return stopPromise;
     }
   };
 }

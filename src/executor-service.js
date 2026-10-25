@@ -26,12 +26,12 @@ function snapshot(value) {
  */
 class ExecutorService {
   constructor({ catalog, getState, commitState, isBusy = () => false, authorize = () => false,
-    checkpoint, execute, closeSessions = async () => {}, reviewOutcome = async () => {}, describeReadOnlyRun = () => null, projectBinding, now = Date.now, dependencyDrainTimeoutMs = 5000 } = {}) {
+    checkpoint, execute, closeSessions = async () => {}, reviewOutcome = async () => {}, describeReadOnlyRun = () => null, projectBinding, projectCompletion, now = Date.now, dependencyDrainTimeoutMs = 5000 } = {}) {
     if (!catalog || typeof catalog.preflight !== 'function' ||
         [getState, commitState, isBusy, authorize, checkpoint, closeSessions, reviewOutcome, describeReadOnlyRun, now].some(fn => typeof fn !== 'function') ||
-        execute !== undefined && typeof execute !== 'function' || projectBinding !== undefined && typeof projectBinding !== 'function' ||
+        execute !== undefined && typeof execute !== 'function' || projectBinding !== undefined && typeof projectBinding !== 'function' || projectCompletion !== undefined && typeof projectCompletion !== 'function' ||
         !Number.isSafeInteger(dependencyDrainTimeoutMs) || dependencyDrainTimeoutMs < 1 || dependencyDrainTimeoutMs > 60000) throw fail('EXECUTOR_HOST_REQUIRED');
-    Object.assign(this, { catalog, getState, commitState, isBusy, authorize, checkpoint, execute, closeSessions, reviewOutcome, describeReadOnlyRun, projectBinding, now, dependencyDrainTimeoutMs });
+    Object.assign(this, { catalog, getState, commitState, isBusy, authorize, checkpoint, execute, closeSessions, reviewOutcome, describeReadOnlyRun, projectBinding, projectCompletion, now, dependencyDrainTimeoutMs });
     this.active = new Map(); this.faults = new Map(); this.dependencies = new Map();
   }
 
@@ -48,15 +48,16 @@ class ExecutorService {
     if (bot.executorBinding !== undefined) {
       const b = bot.executorBinding;
       if (!b || b.schema !== 1 || !identifier(b.executorId) || !revision(b.revision) || !revision(b.generation) ||
-          ![null, 'cli', 'acp', ...(b.executorId === 'agent:codex' ? ['appserver'] : [])].includes(b.transport) || typeof b.model !== 'string' ||
+          ![null, 'cli', 'acp', ...(b.executorId.startsWith('agui:') ? ['agui'] : []), ...(b.executorId === 'agent:codex' ? ['appserver'] : [])].includes(b.transport) || typeof b.model !== 'string' ||
           b.codexHomeId !== undefined && (b.executorId !== 'agent:codex' || b.transport !== 'appserver' || typeof b.codexHomeId !== 'string' || !/^[a-f0-9]{12}$/.test(b.codexHomeId) || typeof b.codexHomeIdentity !== 'string' || !/^\d+:\d+$/.test(b.codexHomeIdentity)) ||
           b.codexHomeId === undefined && b.codexHomeIdentity !== undefined) throw fail('EXECUTOR_BINDING_INVALID');
+      if (b.executorId.startsWith('agui:') ? (!/^agui:[a-f0-9]{16}$/.test(b.executorId) || b.transport !== 'agui' || b.model !== '' || b.connectionId !== b.executorId.slice(5) || !revision(b.connectionRevision) || Object.keys(b).some(key => !['schema', 'executorId', 'transport', 'model', 'connectionId', 'connectionRevision', 'revision', 'generation'].includes(key))) : (b.connectionId !== undefined || b.connectionRevision !== undefined)) throw fail('EXECUTOR_BINDING_INVALID');
       return clone(b);
     }
     const project = this.catalog.bindingForBot || require('./executor-catalog').executorBindingFromBot;
     const b = project.call(this.catalog, bot);
     if (!b || !identifier(b.executorId)) throw fail('EXECUTOR_BINDING_INVALID');
-    return { schema: 1, executorId: b.executorId, transport: b.transport || null, model: b.model || '', revision: 0, generation: 0 };
+    return { schema: 1, executorId: b.executorId, transport: b.transport || null, model: b.model || '', ...(b.connectionId ? { connectionId: b.connectionId, connectionRevision: b.connectionRevision } : {}), revision: 0, generation: 0 };
   }
 
   binding(botId) { return this._binding(this._bot(botId)); }
@@ -183,7 +184,9 @@ class ExecutorService {
     if (this.active.get(botId) !== op || this.faults.has(botId)) throw fail('EXECUTOR_BUSY');
     const current = this._bot(botId);
     if (this._identity(current) !== identity) throw fail('EXECUTOR_AUTHORITY_CHANGED');
-    this._authorize(action, current, this._binding(current), request, 'recheck');
+    const binding = this._binding(current);
+    if (binding.transport === 'agui' && ['run', 'settle'].includes(action)) this.catalog.assertAguiConnection(binding.connectionId, binding.connectionRevision);
+    this._authorize(action, current, binding, request, 'recheck');
     if (op.controller.signal.aborted) throw fail('ABORTED');
     return true;
   }
@@ -229,12 +232,15 @@ class ExecutorService {
     if (sync(this.isBusy(botId))) throw fail('EXECUTOR_BUSY');
     const nextBinding = { schema: 1, executorId: prepared.id, transport: prepared.transport || null,
       model: prepared.agent ? prepared.agent.model || '' : prepared.model || '',
+      ...(prepared.connection ? { connectionId: prepared.connection.id, connectionRevision: prepared.connection.revision } : {}),
       ...(prepared.codexHome ? { codexHomeId: prepared.codexHome.id, codexHomeIdentity: prepared.codexHome.identity } : {}), revision: binding.revision + 1, generation: binding.generation + 1 };
     const at = this.now();
     this._save(botId, current => {
       guard();
+      if (prepared.connection) this.catalog.assertAguiConnection(prepared.connection.id, prepared.connection.revision);
       const projected = this.projectBinding ? sync(this.projectBinding(clone(current), prepared))
-        : { ...current, agent: prepared.agent ? clone(prepared.agent) : null, harness: prepared.harness || '', model: prepared.model };
+        : { ...current, agent: prepared.agent ? clone(prepared.agent) : null, harness: prepared.harness || '', model: prepared.model,
+          ...(prepared.kind === 'agui' ? { providerId: '', toolsEnabled: false, containerEnabled: false } : {}) };
       if (!projected || projected.id !== botId) throw fail('EXECUTOR_BINDING_INVALID');
       return { ...projected, executorBinding: nextBinding, executorState: { ...current.executorState, status: 'idle',
         checkpoint: files, updatedAt: at, switchReceipt: { requestId: request.requestId, inputHash, from: binding.executorId, to: nextBinding.executorId, at } } };
@@ -334,7 +340,10 @@ class ExecutorService {
       this._save(botId, current => {
         settlementGuard();
         if (current.executorState?.runId !== op.runId || current.executorState.status !== 'running') throw fail('EXECUTOR_AUTHORITY_CHANGED');
-        return { ...current, executorBinding: { ...binding, revision: binding.revision + 1 },
+        const projected = this.projectCompletion ? sync(this.projectCompletion(clone(current), clone(result), clone(receipt))) : current;
+        if (!projected || projected.id !== botId || this._securityIdentity(projected) !== this._securityIdentity(current)) throw fail('EXECUTOR_AUTHORITY_CHANGED');
+        settlementGuard();
+        return { ...projected, executorBinding: { ...binding, revision: binding.revision + 1 },
           executorState: { ...current.executorState, status: 'idle', checkpoint: after, receipt, updatedAt: this.now() } };
       });
       return { ...result, executorReceipt: receipt, executorCheckpoint: after };

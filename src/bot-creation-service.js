@@ -43,7 +43,8 @@ class BotCreationService {
       copy.requestId !== undefined && !/^[A-Za-z0-9_-]{1,100}$/.test(copy.requestId) ||
       copy.color !== undefined && !/^#[a-f0-9]{6}$/i.test(copy.color) ||
       copy.avatar !== undefined && !/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(copy.avatar)) throw fail('BOT_CREATION_INVALID', '名称、执行器或外观参数无效');
-    if ((copy.transport !== undefined || copy.codexHomeId !== undefined) &&
+    if (copy.executorId.startsWith('agui:') && (copy.model || copy.codexHomeId !== undefined || copy.transport !== undefined && copy.transport !== 'agui')) throw fail('BOT_CREATION_INVALID', '外部连接不使用本机模型');
+    if (!copy.executorId.startsWith('agui:') && (copy.transport !== undefined || copy.codexHomeId !== undefined) &&
         (copy.executorId !== 'agent:codex' || copy.transport !== 'appserver' || !/^[a-f0-9]{12}$/.test(copy.codexHomeId || ''))) {
       throw fail('BOT_CREATION_INVALID', '只有明确绑定 Home 的 Codex 创建请求可指定 App Server');
     }
@@ -78,6 +79,7 @@ class BotCreationService {
       executionLocation: 'local', channels: { telegram: { connected: false, token: '' } },
       executorBinding: { schema: 1, executorId: prepared.id, transport: prepared.transport,
         model: agent ? agent.model : model,
+        ...(prepared.connection ? { connectionId: prepared.connection.id, connectionRevision: prepared.connection.revision } : {}),
         ...(prepared.codexHome ? { codexHomeId: prepared.codexHome.id, codexHomeIdentity: prepared.codexHome.identity } : {}), revision: 0, generation: 0 },
       messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, summary: null, createdAt: Date.now(),
       ...(requestId ? { creationRequest: { id: requestId, digest } } : {}) };

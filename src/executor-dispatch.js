@@ -59,6 +59,23 @@ class ExecutorDispatch {
       return before?.(...args);
     } };
   }
+  agui(options) {
+    const lease = this.current(options.botId);
+    if (!lease) throw fail('EXECUTOR_LEASE_REQUIRED', '本轮缺少执行器绑定');
+    const guard = () => {
+      lease.guard();
+      const connection = lease.prepared.connection;
+      if (lease.prepared.kind !== 'agui' || lease.binding.transport !== 'agui' ||
+          lease.prepared.id !== lease.binding.executorId || !connection ||
+          connection.id !== lease.binding.connectionId || connection.revision !== lease.binding.connectionRevision ||
+          options.connection?.id !== connection.id || options.connection?.revision !== connection.revision) {
+        throw fail('EXECUTOR_BINDING_CHANGED', '外部连接与本轮绑定不一致');
+      }
+      return options.guard?.();
+    };
+    guard();
+    return { ...options, guard, signal: combinedSignal(lease.signal, options.signal), trackDependency: lease.trackDependency };
+  }
   native(options) {
     const lease = this.current(options.botId);
     if (!lease) throw fail('EXECUTOR_LEASE_REQUIRED', '本轮缺少执行器绑定');

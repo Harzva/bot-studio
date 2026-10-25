@@ -40,9 +40,10 @@ const pause = (ms, signal) => new Promise((resolve, reject) => {
 
 class RemoteExecution {
   constructor({ getClient, getBotHost = () => '', getTasks = () => [], saveTasks = () => {}, onEvent = () => {}, onStatus = () => {}, pollMs = 1500,
-    prepareAttachments = async () => [], importArtifacts = async () => {} }) {
+    prepareAttachments = async () => [], importArtifacts = async () => {}, validateHost = () => {} }) {
     this.prepareAttachments = prepareAttachments;
     this.importArtifacts = importArtifacts;
+    this.validateHost = validateHost;
     this.getClient = getClient; this.getBotHost = getBotHost; this.onEvent = onEvent; this.onStatus = onStatus; this.pollMs = pollMs;
     this.getTasks = getTasks; this.saveTasks = saveTasks;
     this.epoch = 0; this.connection = null; this.timer = null; this.busy = null;
@@ -95,6 +96,9 @@ class RemoteExecution {
     const description = unwrap(await client.executionDescribe());
     if (!description.available || !identity(description.host?.id) || !Array.isArray(description.bots)) fail('这个节点尚未启用屏幕执行，请用 --with-browser 或 --with-desktop 启动');
     if (description.protocol !== undefined && description.protocol !== 1) fail('节点执行协议不受支持，请核对客户端与节点版本', 'REMOTE_PROTOCOL_UNSUPPORTED');
+    // A pool validates the saved identity and claims this host before opening
+    // a control session; an unreviewed replacement cannot acquire its lease.
+    this.validateHost(description.host.id);
     const opened = unwrap(await client.executionOpen('desktop_' + crypto.randomUUID()));
     if (!identity(opened.sessionId)) fail('节点的控制会话无效');
     if (epoch !== this.epoch || connectionKey(this.getClient()) !== connectionKey(client)) {
