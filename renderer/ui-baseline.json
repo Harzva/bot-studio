@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "openbot-native-ui-20261025-external-agui-cloud-reviewed",
-  "uiSourceCommit": "16a4b3566b20e4781d7e42eae02e571fb0283d7d",
-  "kernelSourceCommit": "81b97309bc48ebdeddcd66bb7fc10fb0d36b13c1",
-  "installedSourceSha256": "792fc56b23c342418b8bf21ebf39896fe7b3d322d0026285c4ef2676f8b1ddf0",
+  "id": "openbot-native-ui-20261026-device-network-reviewed",
+  "uiSourceCommit": "68fc38454e0988590c6c0e583fd14290a317dd65",
+  "kernelSourceCommit": "68fc38454e0988590c6c0e583fd14290a317dd65",
+  "installedSourceSha256": "e30c5fd220b27cfdf50b76c99c80aa1b6d40dfc22658a6d358a30d89343411df",
   "files": {
     "renderer/openbot-local-discovery.js": "dce89f01b42f26e16ddc2108359193efbd60493269d2cea2d57c3afdad11ce9c",
     "renderer/openbot-local-discovery.css": "47ce14d4ab61922bc2f820627b972637a5bca80248e84f8d0fb4cb237b9223a6",
@@ -279,7 +279,7 @@
     "renderer/openbot-game-space.css": "a141dfb5e0904f02c164cd9bc866c6bc51078ec44c41d10f869ec126e7017d3c",
     "renderer/openbot-game-space.js": "b89b285b4e3cfc801cf1152cbb7add69232b8c4e8b8cd69c40ddf4e32de1b9db",
     "renderer/openbot-human-team.css": "e3f5a8d9283cf19d8161ca21c65b8ee5604b7ef05c9a6f584cfd59c23b1fa637",
-    "renderer/openbot-human-team.js": "538d8506968fb3b25bbec8edbdc1b1aedd62c05064a3aaadfc027e32892ece21",
+    "renderer/openbot-human-team.js": "faeeee0226001c850143698682dfbefec78c2019a6e9648ce58e236b27ed7253",
     "renderer/openbot-jev.css": "cba8f1ad726fb0e9e0d826deb10f56d79f5f0ca2cf1ea7ead38545b60c21bcce",
     "renderer/openbot-jev.js": "bf7bab138c335b8ea37f3f437988e88ea43294f6b8094db2476360d413df4a67",
     "renderer/openbot-project-watch.css": "c5979a45849316298abf190fcb7d7a146980d95b4a266d54e740d6431108f395",

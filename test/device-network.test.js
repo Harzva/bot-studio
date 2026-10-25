@@ -6,10 +6,11 @@ const os=require('node:os');
 const path=require('node:path');
 const http=require('node:http');
 const crypto=require('node:crypto');
-const {createHumanTeamServer}=require('../src/human-team-server');
-const {createDeviceNetworkClient,createLocalNodeExecutor}=require('../src/device-network-client');
-const {operation}=require('../src/device-network-protocol');
-const {NodeClient}=require('../src/remote');
+const runtimeRequire=require('./device-network-package-loader').runtimeRequire();
+const {createHumanTeamServer}=runtimeRequire('../src/human-team-server');
+const {createDeviceNetworkClient,createLocalNodeExecutor}=runtimeRequire('../src/device-network-client');
+const {operation}=runtimeRequire('../src/device-network-protocol');
+const {NodeClient}=runtimeRequire('../src/remote');
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 async function fixture(t){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-network-'));
@@ -88,10 +89,10 @@ test('controller-only devices reject work, logout marks offline, local forwardin
 test('existing Node runtime accepts a task through reverse connection and preserves its own session and deduplication',async t=>{
   let node,loop,stopped=true;
   t.after(async()=>{stopped=true;await loop;await node?.close();});
-  const {NodeRuntime}=require('../node/runtime');
-  const {createNodeServer}=require('../node/server');
-  const {ScreenManager}=require('../src/screen');
-  const {BrowserScreenDriver}=require('../src/screen-driver');
+  const {NodeRuntime}=runtimeRequire('../node/runtime');
+  const {createNodeServer}=runtimeRequire('../node/server');
+  const {ScreenManager}=runtimeRequire('../src/screen');
+  const {BrowserScreenDriver}=runtimeRequire('../src/screen-driver');
   const f=await fixture(t),home=path.join(f.dir,'local-node');
   const runtime=new NodeRuntime({home,startChannels:false});
   runtime.replaceState({bots:[{id:'alpha',name:'Alpha',model:'owned-model',harness:'legacy',toolsEnabled:true,executionLocation:'node',providerId:'owned',messages:[],files:[],skills:[],channels:{},memory:{journal:[]}}],shared:{files:[],skills:[]},primaryBotId:'alpha'});
@@ -102,8 +103,8 @@ test('existing Node runtime accepts a task through reverse connection and preser
   const bound=await node.listen(0,'127.0.0.1');
   const a=f.peer('controller','a1'),b=f.peer('server','a2',createLocalNodeExecutor({url:'http://127.0.0.1:'+bound.port,token:runtime.token}));await a.register();await b.register();
   stopped=false;loop=(async()=>{while(!stopped){await b.tick();await pause(5);}})();
-  const {createDeviceNetworkDesktop}=require('../src/device-network-desktop');
-  const {accountDeviceNodeClient}=require('../src/device-network-node');
+  const {createDeviceNetworkDesktop}=runtimeRequire('../src/device-network-desktop');
+  const {accountDeviceNodeClient}=runtimeRequire('../src/device-network-node');
   const desktop=createDeviceNetworkDesktop({dir:path.join(f.dir,'desktop-adapter'),client:{principal:async()=>f.principals.get('a1'),status:async()=>({nodeURL:f.url()}),network:f.request('a1')}});
   const descriptor=await desktop.descriptor(b.id);
   assert.equal(descriptor.bots[0].id,'alpha');

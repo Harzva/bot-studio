@@ -1,0 +1,89 @@
+{
+  "status": "source-renderer-reviewed-not-native-App-accepted",
+  "sourceCommit": "68fc38454e0988590c6c0e583fd14290a317dd65",
+  "installedApp": {
+    "asarSha256": "3d8d4456e7d4b5625b0cdd005930d78383ba8515a5cfd01a1000529cf554e557",
+    "sourceSha256": "e30c5fd220b27cfdf50b76c99c80aa1b6d40dfc22658a6d358a30d89343411df"
+  },
+  "changedFiles": [
+    "renderer/openbot-human-team.js"
+  ],
+  "unchangedProtectedFiles": 447,
+  "inlineStylesUnchanged": true,
+  "externalResourcesUnchanged": true,
+  "reviewer": "Primary agent; side conversation forbids subagent delegation; no Luna call claimed",
+  "evidence": "/Volumes/T7/OpenBot/build-runs/device-network-20261026/evidence/ui-matrix",
+  "checks": {
+    "ok": true,
+    "checks": [
+      "light-980-zh: count, online/offline, escaped name, focus/no overflow, connect, revoke, unavailable, Escape",
+      "light-980-en: count, online/offline, escaped name, focus/no overflow, connect, revoke, unavailable, Escape",
+      "light-1440-zh: count, online/offline, escaped name, focus/no overflow, connect, revoke, unavailable, Escape",
+      "light-1440-en: count, online/offline, escaped name, focus/no overflow, connect, revoke, unavailable, Escape",
+      "dark-980-zh: count, online/offline, escaped name, focus/no overflow, connect, revoke, unavailable, Escape",
+      "dark-980-en: count, online/offline, escaped name, focus/no overflow, connect, revoke, unavailable, Escape",
+      "dark-1440-zh: count, online/offline, escaped name, focus/no overflow, connect, revoke, unavailable, Escape",
+      "dark-1440-en: count, online/offline, escaped name, focus/no overflow, connect, revoke, unavailable, Escape"
+    ],
+    "errors": [],
+    "kind": "source renderer with controlled bridge; not installed App"
+  },
+  "screenshots": [
+    {
+      "file": "devices-dark-1440-en.png",
+      "sha256": "a7cb37f0b7592a2fd70f31f5e1016697ec68e16bc977ba06db00e93fb1ff5b8e",
+      "visuallyInspected": true
+    },
+    {
+      "file": "devices-dark-1440-zh.png",
+      "sha256": "ee3e9aa2c9da5909d99313cf41cd5cdde91ef97924ed43593255b139ad681751",
+      "visuallyInspected": true
+    },
+    {
+      "file": "devices-dark-980-en.png",
+      "sha256": "2f2fe4bb7e48a45052ee0b5cf9476127721d339520e70e569f6076ae59ad497a",
+      "visuallyInspected": true
+    },
+    {
+      "file": "devices-dark-980-zh.png",
+      "sha256": "40f9bcec825c5845d35da0f5dc49b923d321b32e729b8b9ac78eed30ff2bd81e",
+      "visuallyInspected": true
+    },
+    {
+      "file": "devices-light-1440-en.png",
+      "sha256": "3026b920857566a8dca348554dc6a0d6673b3c97c5f9c16ad54c8a9af8200752",
+      "visuallyInspected": true
+    },
+    {
+      "file": "devices-light-1440-zh.png",
+      "sha256": "0b3f7c5301d748610dad376c944c1d3e2c38da7c6c5d5352f7f93cd13ba3c533",
+      "visuallyInspected": true
+    },
+    {
+      "file": "devices-light-980-en.png",
+      "sha256": "d618f8b6c5197f7c365ecac6c7fee07cb84c484da2731e6fe79cacf582206594",
+      "visuallyInspected": true
+    },
+    {
+      "file": "devices-light-980-zh.png",
+      "sha256": "f726fe51f91bf88ed69c5d295dc77909fa2460438129f8bdae3d81be41aecbb4",
+      "visuallyInspected": true
+    }
+  ],
+  "checklist": {
+    "U01": "One row per device with status and execution role",
+    "U02": "One account-menu entry, one refresh action, no duplicate editors",
+    "U03": "At most connection plus explicit security revocation per remote row; no extra toolbar",
+    "U04": "No new avatar or role-badge decorations",
+    "U05": "Connection and revoke confirmation remain explicit; Node approval semantics unchanged",
+    "U06": "No new connection settings form; existing advanced section reused",
+    "U07": "Existing modal layout and palette retained; no new nested cards",
+    "U08": "Eight language/theme/width variants verify focus, Escape, connect, two-step revoke and unavailable state"
+  },
+  "nativeAppGate": {
+    "accepted": false,
+    "reason": "ESP32-ANIMATION-PTT-20261025 owns shared GUI/runtime lock",
+    "lock": "/Users/mac/Applications/.OpenBot.canonical-install.lock"
+  },
+  "fullAppAcceptance": false
+}

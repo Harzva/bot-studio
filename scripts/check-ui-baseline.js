@@ -9,13 +9,13 @@ const HTML = 'renderer/index.html';
 const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
-// Registered after production-renderer headless target interactions and native CXLuna pixel review.
-// Evidence: docs/external-agui-cloud-ui-review.json; signed-App native acceptance remains a separate required gate.
+// Registered after production-markup headless interactions and primary-agent pixel review.
+// Evidence: docs/device-network-ui-review.json; signed-App native acceptance remains a separate required gate.
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261025-external-agui-cloud-reviewed",
-  "uiSourceCommit": "16a4b3566b20e4781d7e42eae02e571fb0283d7d",
-  "kernelSourceCommit": "81b97309bc48ebdeddcd66bb7fc10fb0d36b13c1",
-  "installedSourceSha256": "792fc56b23c342418b8bf21ebf39896fe7b3d322d0026285c4ef2676f8b1ddf0"
+  "id": "openbot-native-ui-20261026-device-network-reviewed",
+  "uiSourceCommit": "68fc38454e0988590c6c0e583fd14290a317dd65",
+  "kernelSourceCommit": "68fc38454e0988590c6c0e583fd14290a317dd65",
+  "installedSourceSha256": "e30c5fd220b27cfdf50b76c99c80aa1b6d40dfc22658a6d358a30d89343411df"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
