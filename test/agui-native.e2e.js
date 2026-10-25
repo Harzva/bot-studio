@@ -18,6 +18,7 @@ const isolated = require('./full-integration-candidate-helper').createIsolatedUi
 const profile = isolated.profile;
 const target = process.argv[2] ? path.resolve(process.argv[2]) : null;
 const uiOnly = process.env.OPENBOT_AGUI_UI_MATRIX_ONLY === '1';
+const packageSmoke = process.env.OPENBOT_AGUI_PACKAGE_SMOKE === '1';
 const initialLocale = process.env.OPENBOT_AGUI_UI_LANGUAGE === 'en' ? 'en' : 'zh-CN';
 let expectedLocale = initialLocale;
 if (target) assert(target !== '/Users/mac/Applications/OpenBot.app' && target !== '/Applications/OpenBot.app');
@@ -151,6 +152,21 @@ function emit(res, event) { res.write('data: ' + JSON.stringify(event) + '\n\n')
     await until(async () => { const result = await page.evaluate(() => window.grokbot.listTasks('alpha')); return result.tasks.some(t => t.id === taskResult.task.id && t.status === 'done'); }, 'task receipt');
     assert.equal(requests.length, 3); assert.equal(requests[2].messages.length, 1); assert.match(requests[2].threadId, /^agui-task-/);
     assert.equal((await botState()).aguiConversation.messages.length, 4); pass('Actual TaskBoard IPC and runner use an independent thread and preserve chat projection');
+    if (packageSmoke) {
+      assert(target, 'Package smoke requires an explicit candidate App');
+      await send('hold this run', 4); await page.locator('[data-executor-switch-trigger]').click();
+      await page.locator('[data-executor-switch-stop]').waitFor(); await shot('waiting-stop-light-zh-1440');
+      await page.locator('[data-executor-switch-stop]').click();
+      await until(async () => (await page.evaluate(() => window.grokbot.inspectExecutor('alpha'))).state.status === 'unknown', 'packaged stop unknown');
+      assert.equal((await botState()).aguiConversation.messages.length, 4);
+      await shot('unknown-review-light-zh-1440'); await page.locator('[data-executor-switch-close]').click();
+      await settings(); await matrix('package-dark-' + initialLocale + '-980', 'dark', 980);
+      const beta = await botState('beta');
+      for (const [key, value] of Object.entries(bots[1])) assert.deepEqual(beta[key], value, 'Preserve Beta ' + key);
+      assert.equal(requests.length, 4); assert.deepEqual(report.errors, []); assert(!report.serverError);
+      pass('Signed package preserves history and unrelated Bot data; local stop remains unknown');
+      await close(); report.ok = true; return;
+    }
     await close(); await launch(); assert.equal(requests.length, 3);
     await send('重启后续聊', 4); await until(async () => (await botState()).aguiConversation?.messages.length === 6, 'restart confirmed pair');
     assert.equal(requests[3].messages.length, 5); pass('Normal quit/archive/reopen restores encrypted connection and confirmed history without replay');
