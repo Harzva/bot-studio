@@ -1,6 +1,6 @@
 # OpenBot 共享主机云桌面
 
-本候选将云端桌面改为一台 Linux 主机上的多路 Xvfb。系统、软件、CPU、内存、磁盘和指定工作目录共享；每个 Bot 独立显示、控制会话和浏览器资料。无需为 Bot 创建 VM 或容器。
+OpenBot 1.0.2 已正式安装到 `/Users/mac/Applications/OpenBot.app`，云端桌面采用一台 Linux 主机上的多路 Xvfb。系统、软件、CPU、内存、磁盘和指定工作目录共享；每个 Bot 独立显示、控制会话和浏览器资料。无需为 Bot 创建 VM 或容器。
 
 ## 组成与生命周期
 
@@ -9,6 +9,8 @@
 - 开启桌面只启动 Xvfb、D-Bus 和关闭合成效果的 xfwm4。文件管理器 Thunar、编辑器 Mousepad、Chromium 均按需启动，不常驻面板或桌面背景进程。
 - Chrome 的 `user-data-dir` 固定在该 Bot 的持久 home 中。同一会话重复打开复用现有浏览器；关闭桌面退出该会话进程，保留浏览器资料和工作文件。站点自身的 Cookie 过期、退出登录仍按站点规则处理。
 - 清理只针对本次会话标记和重新核对的进程身份，禁止按 Unix 用户批量杀进程。systemd 的整个管理服务停止也会清理其进程组范围；服务意外退出后不得重放业务动作。
+
+本次Chrome异常退出修复保留X11和D-Bus，先向精确匹配的浏览器窗口发送正常关闭请求，并将等待资料写入的宽限期延长到10秒；上层关闭超时同步延长。只读取真实profile关闭状态，不修改Preferences来掩盖旧崩溃，也不默认恢复全部历史标签页。
 
 不同 Bot 是同一主机上的互信应用。显示和 profile 分离防止正常操作串线，不提供 VM、容器或内核级安全隔离。共享目录内的文件会互相可见，独立 profile 也不代表相同 Unix 用户无法读取彼此资料。
 
@@ -48,8 +50,33 @@ App 保存多个 Node 连接，并维持各自的控制会话、心跳、任务�
 
 同一份管理员 `desktop.json` 的 Bot→socket 映射供 Node 与管理进程读取，保留 v1 协议及 `linux-desktop-v1` 启用门槛。每 Bot 一个控制地址只是轻量路由，不是一个容器或一个 Node。重启后运行时和会话身份重新核对，不恢复旧业务输入。
 
-旧容器发行的历史证据保留在 [初版回执](cloud-desktop-verification.json)、[交互修复](cloud-desktop-polish-verification.json)及[第二轮修复](cloud-desktop-refinement-verification.json)。它们不构成本次共享主机发行的验收；本次结果另记 `cloud-shared-desktops-verification.json`。现有正式 App 与其他并行候选不会因本源码改造自动替换。
+旧容器发行的历史证据保留在 [初版回执](cloud-desktop-verification.json)、[交互修复](cloud-desktop-polish-verification.json)及[第二轮修复](cloud-desktop-refinement-verification.json)。它们不构成本次共享主机发行的验收；此前共享主机候选结果保留在 [候选回执](cloud-shared-desktops-verification.json)，正式部署与实际安装另见 [1.0.2正式回执](cloud-shared-formal-verification.json)。历史回执中的“未安装”和未解决的旧验收失败按当时范围保留，不覆盖本节记录的新事实。
 
-`test/desktop-node.e2e.js` / `test:cloud-desktop-live` 仍是历史容器路径的验收夹具，不应直接用于本候选的共享目录；本轮共享主机证据、脚本与限制见新回执。安装器会在写入前检查 SSH 与 PID 1 的网络命名空间是否一致。`aliyun-ts` 的 SSH 位于既有 `headscale-node` 网络中，当前原生向导会拒绝这个特殊拓扑；本轮在该机进行的是专属目录与瞬态服务中的桌面运行时验收，未创建正式 Node 或复制模型凭据。
+`test/desktop-node.e2e.js` / `test:cloud-desktop-live` 仍是历史容器路径的验收夹具，不应直接用于共享主机的正式目录。原生向导会在写入前检查 SSH 与 PID 1 的网络命名空间是否一致。`aliyun-ts` 的 SSH 位于既有 `headscale-node` 网络中，当前向导仍会拒绝这个特殊拓扑。早期在该机使用专属目录与瞬态服务进行验收；后续正式部署使用经过核验的专用部署工具，不能据此称向导已支持该拓扑。
+
+## 2026-10-25 正式部署与安装
+
+两台主机分别运行一个原生 Node 服务和一个共享桌面管理服务，均采用专用非 root 账号。本次正式部署没有新建 VM 或容器；Wave 已有生产 Node、其他服务与容器保持原身份和启动状态。
+
+| 用途 | 个人默认主机 | VerifyBot指定主机 |
+| --- | --- | --- |
+| SSH入口 | `aliyun-ts` | `wave-aliyun` |
+| 远端回环端口 | `127.0.0.1:4718` | `127.0.0.1:17418` |
+| Node服务 | `openbot-node.service` | `openbot-shared-node.service` |
+| 桌面管理服务 | `openbot-desktops.service` | `openbot-shared-desktops.service` |
+| 共享工作目录 | `/var/lib/openbot-workspace` | `/var/lib/openbot-shared-workspace` |
+| 每Bot资料根目录 | `/var/lib/openbot-desktops` | `/var/lib/openbot-shared-desktops` |
+
+个人主机的两个服务显式加入已有 `/run/netns/headscale-node`，并依赖已有网络服务；没有修改该网络或 SSH 服务。Wave 的新增原生实例使用独立账号、目录、服务名和17418端口，与既有4718生产节点并存。模型连接经私有通道写入新节点的受保护配置，令牌和凭据不进入公开回执。
+
+正式 App 中 ScoutBot 继承个人默认主机，VerifyBot 固定到 Wave；其他10个 Bot 及原有聊天保持。首次普通启动及正常退出、归档、重开后，12个 Bot、35条原消息及原字段均已通过核对，仅允许上述两项明确的主机绑定和配置版本变化。旧14718连接保留；App 重启恢复 SSH 传输时，本机转发端口可以变化，但目标机器、Node身份、远端端口和令牌必须保持一致。传输恢复及认证描述成功不代表已获得执行控制，仍需在 App 中明确连接。
+
+两个正式 Node 的独立桌面、真实1280×820截图、错误主机拒绝和关闭Wave桌面不影响个人桌面已验证。Wave 的真实 Chrome 使用沙箱与独立 profile，通过本机合成 Cookie 的完整关闭/重开持久化验证，两次磁盘 `exit_type` 均为 `Normal`，关闭后没有本轮GUI进程残留。API没有提供Chrome主进程退出码，本轮也没有真实模型任务、外部网站或真实账号登录验收。
+
+个人主机打开空桌面后，实测可用内存为597,688 KiB（约584 MiB），低于本轮600 MiB预留门槛，因此没有为该Bot启动正式桌面Chrome。安装时的基础沙箱探测和空桌面可用不能代替个人主机的Chrome交互或登录资料持久化验收，也不能作为两台主机同时运行浏览器的容量保证。
+
+本次签名App直接安装，版本1.0.2，source SHA-256为 `792fc56b23c342418b8bf21ebf39896fe7b3d322d0026285c4ef2676f8b1ddf0`，ASAR SHA-256为 `d5945f86468ac22ed4b0be29f47b31ce9b80853c818601dfecf04041058e2f02`；没有新DMG。原App、两个用户home和CLI旁目录状态按实际存在情况完整备份，静态安装核对字节、权限和链接保持。正式App已正常退出并完成194文件的完整归档，随后普通重开；两条SSH传输重新认证成功，第二轮资料核验通过。交付时普通运行PID为13486，parent为1，无调试器。最终回执为工作区 `research/cloud-shared-desktops-20261025/formal-install/completion.json`；PID只表示该次验收时的运行实例。
+
+Wave验收中早期的Chrome进程观察器/会话标记不匹配失败、个人内存门槛未通过以及历史候选失败均保留原回执。后续修正观察方式后通过的Cookie循环，只覆盖对应Wave验收范围，不改写早期失败，也不扩展为全App或个人Chrome验收。
 
 开源组件继续复用 X.Org Xvfb、Xfce xfwm4/Thunar/Mousepad、xdotool、xclip、scrot 和 Chromium；许可及再分发义务见 [THIRD_PARTY.md](../deploy/desktop/THIRD_PARTY.md)。
