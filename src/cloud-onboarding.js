@@ -14,6 +14,12 @@ function targetOf(raw) {
   if (!/^(?:[A-Za-z_][A-Za-z0-9_-]{0,31}@)?[A-Za-z0-9][A-Za-z0-9_.-]{0,252}$/.test(target) || target.includes('..')) fail('请填写 SSH 别名或 user@主机；端口和密钥沿用本机 SSH 配置','INVALID_SSH_TARGET');
   return target;
 }
+function remotePortOf(value) {
+  if(value===undefined)return 4718;
+  if(!Number.isInteger(value)||value<1||value>65535)fail('节点远端端口必须是 1 至 65535 的整数','INVALID_NODE_PORT');
+  return value;
+}
+const tunnelKey=(target,remotePort)=>JSON.stringify([targetOf(target),remotePortOf(remotePort)]);
 function safeNodeUrl(raw) {
   const n=normalizeUrl(raw); if(!n.ok) fail(n.message,'INVALID_NODE_URL');
   const u=new URL(n.url), h=u.hostname.replace(/^\[|\]$/g,'').toLowerCase();
@@ -67,7 +73,7 @@ class CloudOnboarding {
     if(dirty&&!this.recoveryWarning){try{this.save();}catch{this.recoveryWarning='无法保存部署中断状态，请检查数据目录';}}
   }
   save(){writeJson(this.file,this.saved);}
-  status(){return {ok:true,jobs:this.saved.jobs.slice(-8),tunnel:this.tunnel?{target:this.tunnel.target,url:this.tunnel.url,connected:this.tunnel.live}:null,tunnels:[...this.tunnels.values()].map(t=>({target:t.target,url:t.url,connected:t.live}))};}
+  status(){return {ok:true,jobs:this.saved.jobs.slice(-8),tunnel:this.tunnel?{target:this.tunnel.target,remotePort:remotePortOf(this.tunnel.remotePort),url:this.tunnel.url,connected:this.tunnel.live}:null,tunnels:[...this.tunnels.values()].map(t=>({target:t.target,remotePort:remotePortOf(t.remotePort),url:t.url,connected:t.live}))};}
   choices(){return {ok:true,bots:this.getChoices(),savedNode:this.config.nodeView(),...this.status()};}
   resource(name){return fs.readFileSync(path.join(this.resources,name),'utf8');}
   event(job,phase){job.phase=phase;this.save();this.onProgress({id:job.id,status:job.status,phase,target:job.target});}
@@ -131,8 +137,9 @@ class CloudOnboarding {
   }
   async startTunnel(raw,expectedMachine) {
     if(this.closed)fail('应用正在退出','APP_CLOSING');
-    const target=targetOf(raw),existing=this.tunnels.get(target)||(this.tunnel?.target===target?this.tunnel:null);
-    if(existing?.live){if(expectedMachine&&existing.machine!==expectedMachine)fail('现有 SSH 隧道的服务器身份不符，请重新检查','HOST_CHANGED');this.tunnel=existing;return {ok:true,url:existing.url,target};}
+    const request=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{target:raw};
+    const target=targetOf(request.target),remotePort=remotePortOf(request.remotePort),key=tunnelKey(target,remotePort),existing=this.tunnelFor(target,remotePort);
+    if(existing?.live){if(expectedMachine&&existing.machine!==expectedMachine)fail('现有 SSH 隧道的服务器身份不符，请重新检查','HOST_CHANGED');this.tunnel=existing;return {ok:true,url:existing.url,target,remotePort};}
     if(!existing&&this.tunnels.size>=50)fail('已达到同时连接的主机数量上限','CLOUD_HOST_LIMIT');
     // Never bind or reuse a caller-supplied local port, including another App's tunnel.
     const identityCode="import pathlib,hashlib,json;print(json.dumps({'ok':True,'machine':hashlib.sha256(pathlib.Path('/etc/machine-id').read_bytes()).hexdigest()}))";
@@ -142,8 +149,8 @@ class CloudOnboarding {
     let port,url;
     for(let attempt=0;attempt<30;attempt++){port=await availablePort();url='http://127.0.0.1:'+port;if(!reserved.has(url))break;url=null;}
     if(!url)fail('无法分配新的 SSH 隧道端口，请核查已有连接','TUNNEL_PORT_UNAVAILABLE');
-    const child=this.spawnImpl('/usr/bin/ssh',[...SSH_OPTIONS,'-N','-o','ExitOnForwardFailure=yes','-L','127.0.0.1:'+port+':127.0.0.1:4718',target],{stdio:['ignore','ignore','pipe'],shell:false});
-    const tunnel={child,target,url,machine:identity.machine,live:false,stderr:''};child.stderr.on('data',b=>{tunnel.stderr=(tunnel.stderr+b).slice(-4000);});
+    const child=this.spawnImpl('/usr/bin/ssh',[...SSH_OPTIONS,'-N','-o','ExitOnForwardFailure=yes','-L','127.0.0.1:'+port+':127.0.0.1:'+remotePort,target],{stdio:['ignore','ignore','pipe'],shell:false});
+    const tunnel={child,target,remotePort,url,machine:identity.machine,live:false,stderr:''};child.stderr.on('data',b=>{tunnel.stderr=(tunnel.stderr+b).slice(-4000);});
     child.on('error',()=>{tunnel.live=false;});child.on('exit',()=>{tunnel.live=false;this.onProgress({phase:'tunnel-disconnected',status:'interrupted'});});
     for(let n=0;n<60;n++){
       if(child.exitCode!==null)break;
@@ -151,8 +158,14 @@ class CloudOnboarding {
       if(reachable){tunnel.live=true;break;}await new Promise(resolve=>setTimeout(resolve,100));
     }
     if(!tunnel.live){child.kill();decode({code:1,stdout:'',stderr:tunnel.stderr});}
-    const previous=this.tunnels.get(target);this.tunnels.set(target,tunnel);this.tunnel=tunnel;if(previous)previous.child.kill('SIGTERM');
-    return {ok:true,url,target};
+    const previous=this.tunnelFor(target,remotePort);if(previous)for(const [oldKey,value]of this.tunnels)if(value===previous)this.tunnels.delete(oldKey);
+    this.tunnels.set(key,tunnel);this.tunnel=tunnel;if(previous)previous.child.kill('SIGTERM');
+    return {ok:true,url,target,remotePort};
+  }
+  tunnelFor(target,remotePort){
+    const key=tunnelKey(target,remotePort),matches=[...new Set([...this.tunnels.values(),this.tunnel].filter(Boolean))].filter(t=>tunnelKey(t.target,t.remotePort)===key);
+    if(matches.length>1)fail('同一节点存在多个 SSH 隧道，请重新核查','TUNNEL_IDENTITY_AMBIGUOUS');
+    return matches[0]||null;
   }
   async review(request={}) {
     const url=safeNodeUrl(request.url),matches=(this.config.nodeConfigs?.()||[]).filter(n=>sameOrigin(n.url,url));
@@ -166,13 +179,13 @@ class CloudOnboarding {
     if(!description.available||!description.host?.id||!Array.isArray(description.bots))fail('节点未启用浏览器执行，请用 --with-browser 启动');
     const liveTunnel=[...this.tunnels.values()].find(t=>t.live&&sameOrigin(t.url,url));
     if(liveTunnel){if(liveTunnel.hostId&&liveTunnel.hostId!==description.host.id)fail('隧道内的节点身份发生变化','HOST_CHANGED');liveTunnel.hostId=description.host.id;}
-    const id=crypto.randomBytes(16).toString('hex');this.reviews.set(id,{url,token:n.token,...(liveTunnel?{tunnelTarget:liveTunnel.target,tunnelMachine:liveTunnel.machine}:{}),hostId:description.host.id,name:description.host.name||'OpenBot Node',expires:Date.now()+5*60*1000});
+    const id=crypto.randomBytes(16).toString('hex');this.reviews.set(id,{url,token:n.token,...(liveTunnel?{tunnelTarget:liveTunnel.target,tunnelRemotePort:remotePortOf(liveTunnel.remotePort),tunnelMachine:liveTunnel.machine}:{}),hostId:description.host.id,name:description.host.name||'OpenBot Node',expires:Date.now()+5*60*1000});
     return {ok:true,id,url,host:{id:description.host.id,name:description.host.name||'OpenBot Node'},bots:description.bots.map(b=>({id:b.id,name:b.name,available:b.available===true,toolsEnabled:b.toolsEnabled===true}))};
   }
   async finish(request={}) {
     this.assertOpen();const review=this.reviews.get(request.reviewId);if(!review||review.expires<Date.now())fail('连接检查已过期，请重新测试','REVIEW_EXPIRED');
     if(!Array.isArray(request.botIds)||request.botIds.length<1||request.botIds.length>50)fail('请选择要连接的机器人');
-    if(review.tunnelTarget){const tunnel=this.tunnels.get(review.tunnelTarget);if(!tunnel?.live||!sameOrigin(tunnel.url,review.url)||tunnel.machine!==review.tunnelMachine)fail('检查后的 SSH 隧道已断开或改变，请重新连接','TUNNEL_DISCONNECTED');}
+    if(review.tunnelTarget){const tunnel=this.tunnelFor(review.tunnelTarget,review.tunnelRemotePort);if(!tunnel?.live||!sameOrigin(tunnel.url,review.url)||tunnel.machine!==review.tunnelMachine)fail('检查后的 SSH 隧道已断开或改变，请重新连接','TUNNEL_DISCONNECTED');}
     const description=await this.clientFactory(review).executionDescribe();
     if(!description.ok||description.host?.id!==review.hostId)fail('节点身份已变化，未保存配置','HOST_CHANGED');
     const selected=description.bots.filter(b=>request.botIds.includes(b.id));if(selected.length!==new Set(request.botIds).size||selected.some(b=>!b.available||!b.toolsEnabled))fail('选择的 Bot 目前不可执行');
@@ -181,7 +194,7 @@ class CloudOnboarding {
     this.reviews.delete(request.reviewId);
     const tunnel=[...this.tunnels.values()].find(t=>t.live&&t.url===review.url);
     const saved=(this.saved.tunnels||[this.saved.tunnel].filter(Boolean)).filter(t=>t.hostId!==review.hostId);
-    if(tunnel)saved.push({target:tunnel.target,url:review.url,hostId:review.hostId,nodeId:result.nodeId||review.hostId,machine:tunnel.machine});
+    if(tunnel)saved.push({target:tunnel.target,remotePort:remotePortOf(tunnel.remotePort),url:review.url,hostId:review.hostId,nodeId:result.nodeId||review.hostId,machine:tunnel.machine});
     this.saved.tunnels=saved;delete this.saved.tunnel;this.save();
     return {ok:true,connected:true,url:review.url,host:description.host,bots:selected.map(b=>({id:b.id,name:b.name})),...result};
   }
@@ -201,10 +214,10 @@ class CloudOnboarding {
       const node=nodes.find(n=>(record.nodeId?n.id===record.nodeId:true)&&n.url===record.url);
       if(!node)continue;
       try{
-        const result=await this.startTunnel(record.target,record.machine||'missing');
+        const result=await this.startTunnel({target:record.target,remotePort:remotePortOf(record.remotePort)},record.machine||'missing');
         const saved=this.config.setNode({id:node.id,url:result.url,token:node.token});
         if(saved.ok===false)fail(saved.message);
-        record.url=result.url;record.nodeId=node.id;
+        record.url=result.url;record.nodeId=node.id;record.remotePort=remotePortOf(record.remotePort);
         this.saved.tunnels=records;delete this.saved.tunnel;this.save();
       }catch{this.onProgress({phase:'tunnel-disconnected',status:'interrupted',target:record.target});}
     }
@@ -220,7 +233,7 @@ class CloudOnboarding {
     if(relevant.length){
       if(relevant.length!==1||live.length!==1)return failTunnel();
       const record=relevant[0],tunnel=live[0];
-      if(!sameOrigin(record.url,url)&&!(node?.hostId&&tunnel.hostId===node.hostId)||record.target!==tunnel.target||!record.machine||record.machine!==tunnel.machine||
+      if(!sameOrigin(record.url,url)&&!(node?.hostId&&tunnel.hostId===node.hostId)||record.target!==tunnel.target||remotePortOf(record.remotePort)!==remotePortOf(tunnel.remotePort)||!record.machine||record.machine!==tunnel.machine||
           record.hostId&&tunnel.hostId&&record.hostId!==tunnel.hostId)return failTunnel();
     }else if(live.length){
       // A newly reviewed tunnel may connect before its durable record is saved.
@@ -236,4 +249,4 @@ class CloudOnboarding {
     this.tunnels.clear();this.tunnel=null;
   }
 }
-module.exports={CloudOnboarding,targetOf,safeNodeUrl,sshArgs,runProcess,decode};
+module.exports={CloudOnboarding,targetOf,remotePortOf,tunnelKey,safeNodeUrl,sshArgs,runProcess,decode};

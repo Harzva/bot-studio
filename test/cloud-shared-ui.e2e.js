@@ -11,7 +11,7 @@ const { pathToFileURL } = require('node:url');
 const { _electron } = require('playwright-core');
 
 const root = path.resolve(__dirname, '..');
-const evidence = path.resolve(root, 'research/cloud-shared-desktops-20261025/ui');
+const evidence = path.resolve(root, 'research/cloud-shared-desktops-20261025/ui/formal-ui');
 const source = fs.readFileSync(path.join(root, 'renderer/index.html'), 'utf8');
 const cloudJs = path.join(root, 'renderer/openbot-cloud.js');
 const i18nJs = path.join(root, 'renderer/openbot-i18n.js');
@@ -73,6 +73,8 @@ const fixtureHtml = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-
   'var fixtureChanges=' + JSON.stringify(changeNames) + ';\n' +
   'window.__cloudBridge={\n' +
   ' cloudChoices:async function(){window.__cloudCalls.push({method:"choices"});return {bots:fixtureBots,savedNode:null,jobs:[]};},\n' +
+  ' cloudTunnel:async function(req){window.__cloudCalls.push({method:"tunnel",target:req.target,remotePort:req.remotePort});return {ok:true,url:"http://127.0.0.1:"+req.remotePort};},\n' +
+  ' cloudReview:async function(req){window.__cloudCalls.push({method:"review",url:req.url,token:req.token});return {ok:true,id:"fixture-review",url:req.url,host:{name:"Fixture node"},bots:[fixtureBots[0]]};},\n' +
   ' cloudInspect:async function(req){window.__cloudCalls.push({method:"inspect",target:req.target});return {ok:true,id:"fixture-inspection",ready:true,facts:{existingNode:false},checks:fixtureChecks.map(function(name){return {name:name,ok:true};})};},\n' +
   ' cloudPrepare:async function(req){window.__cloudCalls.push({method:"prepare",botIds:req.botIds.slice(),copyModels:req.copyModels});return {ok:true,id:"fixture-plan",target:req.target||"fixture.invalid",hostname:"fixture-host",bots:fixtureBots.filter(function(bot){return req.botIds.includes(bot.id);}).map(function(bot){return {id:bot.id,name:bot.name,model:bot.model,harness:bot.harness};}),changes:fixtureChanges,resources:"所有 Bot 共享主机资源；实际并发取决于可用内存与任务负载",modelCredentialsCopied:req.copyModels};},\n' +
   ' cloudDeploy:async function(req){window.__cloudCalls.push({method:"deploy",planId:req.planId});return new Promise(function(resolve){window.__pendingDeploy=resolve;});},\n' +
@@ -109,6 +111,104 @@ function geometry(page) {
   });
 }
 
+async function runExistingSSHFlow(page, locale, prefix, recordScreenshots) {
+  const expectedPortLabel = locale === 'en' ? 'Node service port' : '节点服务端口';
+  const expectedPortError = locale === 'en' ? 'integer node service port' : '整数节点服务端口';
+  await page.locator('#cloud-existing').click();
+  await page.locator('#cloud-use-ssh').check();
+  await page.locator('#cloud-ssh-existing').waitFor({ state: 'visible' });
+  check(prefix + ' SSH selection reveals the host and node port fields while hiding the direct URL',
+    await page.locator('#cloud-existing-target').isVisible() && await page.locator('#cloud-existing-remote-port').isVisible() &&
+      await page.locator('#cloud-direct-address').isHidden());
+  check(prefix + ' node service port label is localized and defaults to 4718',
+    await page.locator('#cloud-existing-remote-port').inputValue() === '4718' &&
+      (await page.locator('label[for="cloud-existing-remote-port"]').innerText()) === expectedPortLabel);
+
+  await page.locator('#cloud-use-ssh').uncheck();
+  check(prefix + ' turning SSH off hides both SSH fields and restores the direct URL field',
+    await page.locator('#cloud-ssh-existing').isHidden() && await page.locator('#cloud-direct-address').isVisible());
+  await page.locator('#cloud-use-ssh').check();
+  check(prefix + ' turning SSH back on restores the default port field',
+    await page.locator('#cloud-ssh-existing').isVisible() && await page.locator('#cloud-existing-remote-port').inputValue() === '4718');
+
+  const sshGeometry = await geometry(page);
+  check(prefix + ' SSH form remains within the viewport without horizontal overflow',
+    sshGeometry.modal.left >= 0 && sshGeometry.modal.right <= sshGeometry.viewport.width &&
+      sshGeometry.modal.bottom <= sshGeometry.viewport.height && sshGeometry.cloudBody.scrollWidth <= sshGeometry.cloudBody.clientWidth,
+    JSON.stringify(sshGeometry));
+  if (recordScreenshots) await page.screenshot({ path: path.join(evidence, prefix + '-ssh-form.png') });
+
+  await page.locator('#cloud-use-ssh').focus();
+  await page.keyboard.press('Tab');
+  check(prefix + ' Tab reaches the SSH host field', await page.locator('#cloud-existing-target').evaluate(el => document.activeElement === el));
+  await page.keyboard.press('Tab');
+  check(prefix + ' Tab reaches the numeric node service port field', await page.locator('#cloud-existing-remote-port').evaluate(el => document.activeElement === el));
+  await page.keyboard.press('Tab');
+  check(prefix + ' Tab continues from port to the access token field', await page.locator('#cloud-access-token').evaluate(el => document.activeElement === el));
+
+  await page.locator('#cloud-existing-target').fill('fixture-host');
+  await page.locator('#cloud-access-token').fill('fixture-access-token');
+  const portInput = page.locator('#cloud-existing-remote-port');
+  for (const invalidValue of ['', '4718.5', '65536']) {
+    await portInput.fill(invalidValue);
+    await page.locator('#cloud-test-existing').click();
+    await page.waitForFunction(() => document.querySelector('#cloud-status').classList.contains('error'));
+    const errorText = await page.locator('#cloud-status').innerText();
+    check(prefix + ' rejects ' + (invalidValue || 'an empty value') + ' with a clear integer/range error',
+      errorText.includes(expectedPortError) && await page.locator('#cloud-status.error').isVisible(), errorText);
+    const tunnelCount = await page.evaluate(() => window.__cloudCalls.filter(call => call.method === 'tunnel').length);
+    check(prefix + ' invalid port does not request an SSH tunnel', tunnelCount === 0, 'tunnel calls: ' + tunnelCount);
+    if (recordScreenshots && invalidValue === '4718.5') {
+      await page.waitForFunction(() => !document.querySelector('#cloud-test-existing').disabled);
+      await page.screenshot({ path: path.join(evidence, prefix + '-ssh-invalid-port.png') });
+    }
+    await page.waitForFunction(() => !document.querySelector('#cloud-test-existing').disabled);
+  }
+
+  await portInput.fill('4718');
+  await page.locator('#cloud-test-existing').focus();
+  await page.keyboard.press('Enter');
+  await page.locator('[data-cloud-step="connect-review"]').waitFor({ state: 'visible' });
+  const defaultState = await page.evaluate(() => ({
+    tunnel: window.__cloudCalls.filter(call => call.method === 'tunnel').slice(-1)[0],
+    review: window.__cloudCalls.filter(call => call.method === 'review').slice(-1)[0]
+  }));
+  check(prefix + ' default port reaches cloudTunnel as numeric 4718',
+    defaultState.tunnel && defaultState.tunnel.target === 'fixture-host' && defaultState.tunnel.remotePort === 4718 && typeof defaultState.tunnel.remotePort === 'number',
+    JSON.stringify(defaultState.tunnel));
+  check(prefix + ' default tunnel URL and access token reach node review',
+    defaultState.review && defaultState.review.url === 'http://127.0.0.1:4718' && defaultState.review.token === 'fixture-access-token',
+    JSON.stringify(defaultState.review));
+  if (recordScreenshots) await page.screenshot({ path: path.join(evidence, prefix + '-ssh-node-review.png') });
+
+  await page.keyboard.press('Escape');
+  check(prefix + ' Escape closes node review and restores focus to the cloud trigger',
+    await page.locator('#cloud-mask').evaluate(el => el.classList.contains('hidden')) &&
+      await page.locator('#btn-cloud').evaluate(el => document.activeElement === el));
+  await page.evaluate(() => window.OpenBotCloud.open());
+  await page.locator('[data-cloud-step="choose"]').waitFor({ state: 'visible' });
+  await page.locator('#cloud-existing').click();
+  await page.locator('#cloud-use-ssh').check();
+  await page.locator('#cloud-access-token').fill('fixture-access-token');
+  await portInput.fill('17418');
+  await page.locator('#cloud-test-existing').click();
+  await page.locator('[data-cloud-step="connect-review"]').waitFor({ state: 'visible' });
+  const alternateState = await page.evaluate(() => ({
+    tunnel: window.__cloudCalls.filter(call => call.method === 'tunnel').slice(-1)[0],
+    review: window.__cloudCalls.filter(call => call.method === 'review').slice(-1)[0]
+  }));
+  check(prefix + ' alternate port reaches cloudTunnel as numeric 17418',
+    alternateState.tunnel && alternateState.tunnel.target === 'fixture-host' && alternateState.tunnel.remotePort === 17418 && typeof alternateState.tunnel.remotePort === 'number',
+    JSON.stringify(alternateState.tunnel));
+  check(prefix + ' alternate tunnel URL reaches node review',
+    alternateState.review && alternateState.review.url === 'http://127.0.0.1:17418' && alternateState.review.token === 'fixture-access-token',
+    JSON.stringify(alternateState.review));
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.OpenBotCloud.open());
+  await page.locator('[data-cloud-step="choose"]').waitFor({ state: 'visible' });
+  return { sshGeometry, defaultState, alternateState };
+}
+
 async function runLocale(page, win, locale, scheme, width, height, prefix, recordScreenshots) {
   await page.goto(pathToFileURL(fixturePath).href + '?uiLanguage=' + encodeURIComponent(locale));
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
@@ -121,6 +221,7 @@ async function runLocale(page, win, locale, scheme, width, height, prefix, recor
     (await page.locator('#cloud-new span').innerText()).includes(locale === 'en' ? 'without a container or VM' : '不创建容器或虚拟机'));
   if (recordScreenshots) await page.screenshot({ path: path.join(evidence, prefix + '-choose.png') });
 
+  const sshState = await runExistingSSHFlow(page, locale, prefix.replace('cloud-shared-', 'cloud-existing-ssh-'), recordScreenshots);
   await page.locator('#cloud-existing').focus();
   await page.keyboard.press('Tab');
   check(prefix + ' keyboard Tab reaches the second choice',
@@ -210,7 +311,7 @@ async function runLocale(page, win, locale, scheme, width, height, prefix, recor
   check(prefix + ' Escape closes the wizard and restores focus to its trigger',
     await page.locator('#cloud-mask').evaluate(el => el.classList.contains('hidden')) &&
       await page.locator('#btn-cloud').evaluate(el => document.activeElement === el));
-  return { geometryAfterInspect, calls: await page.evaluate(() => window.__cloudCalls.slice()) };
+  return { geometryAfterInspect, ssh: sshState, calls: await page.evaluate(() => window.__cloudCalls.slice()) };
 }
 
 (async () => {
@@ -236,21 +337,21 @@ async function runLocale(page, win, locale, scheme, width, height, prefix, recor
     const receipt = {
       ok: true,
       fixture: 'Hidden Electron BrowserWindow rendering the exact #cloud-mask markup from renderer/index.html, production inline CSS plus renderer/openbot-macos.css, renderer/openbot-quiet-ui.css, renderer/openbot-cloud.css, renderer/openbot-dark-theme.css and renderer/openbot-cloud.js, with an in-memory controlled bridge.',
-      limits: 'No full app shell, preload/main IPC, SSH, model provider, real user data or live Linux host. Screenshots are focused wizard fixture evidence, not full-app or live-cloud acceptance. The stopped-error screen retains the prior “Deploying node” heading/progress bar; the red status message explicitly instructs a server review before retrying.',
+      limits: 'No full app shell, preload/main IPC, actual SSH connection, model provider, real user data or live Linux host. cloudTunnel and cloudReview return controlled fixture values. Screenshots are focused wizard fixture evidence, not full-app or live-cloud acceptance. The stopped-error screen retains the prior “Deploying node” heading/progress bar; the red status message explicitly instructs a server review before retrying.',
       thresholdInterpretation: 'The preflight lists at least 512 MiB of currently available memory and at least 10 GiB of free disk as install admission checks. Those checks do not guarantee capacity for multiple browser instances; the plan says all Bots share host resources and actual concurrency depends on available memory and task load.',
-      routes: ['inspect', 'prepare 8 Bots', 'deployment review', 'shared desktop/browser progress phase', 'stop/cancellation', 'visible error and server-review guidance', 'Tab/Enter/Escape keyboard actions'],
+      routes: ['existing node SSH selection', 'default 4718 and alternate 17418 tunnel routing', 'empty, fractional and out-of-range port rejection before bridge call', 'inspect', 'prepare 8 Bots', 'deployment review', 'shared desktop/browser progress phase', 'stop/cancellation', 'visible error and server-review guidance', 'Tab/Enter/Escape keyboard actions'],
       uiAcceptance: {
         U01: 'Not applicable to the cloud wizard; it does not render task relationships or teammate pairs.',
         U02: 'Pass in scope: cleared the repeated post-plan status; the confirmation paragraph is the single explanation of deployment effects.',
         U03: 'Pass in scope: no button row is added; primary confirmation and Stop are clear, low-frequency Advanced remains in the footer.',
         U04: 'Not applicable to this wizard; it renders no Bot avatars or role badges. Keyboard focus remains visible.',
         U05: 'Pass: deploy confirmation is visible after scrolling expanded review to the end; Stop is visible while busy; the stopped error stays red and instructs review.',
-        U06: 'Pass: one Bot-selection list and one model-copy consent checkbox; install details/resources share a single collapsed disclosure.',
-        U07: 'Pass in scope: no decorative nested cards; modal/footer boundaries are functional. At 980px the expanded review action is fully visible after scrolling to the end; intermediate scroll positions can clip content at the scroll viewport.',
-        U08: 'Pass for wizard fixture: exercised Tab, Enter, Escape, inspect, prepare with eight Bots, deploy, stop, failure, and focus restoration. No full-app cases are claimed.'
+        U06: 'Pass: one SSH node service port input appears only when SSH is selected and uses the existing cloud-field style; invalid values produce an explicit error before any tunnel call. Deployment still has one Bot-selection list and one model-copy consent checkbox.',
+        U07: 'Pass in scope: the new port uses the existing vertical field rhythm without adding a card or page; the 1440x908 and 980x788 rendered SSH states fit the viewport with no horizontal overflow. At 980px the expanded review action is fully visible after scrolling to the end; intermediate scroll positions can clip content at the scroll viewport.',
+        U08: 'Pass for hidden wizard fixture: exercised SSH toggle, Tab through host/port/token, Enter to check the default port, Escape/focus restoration, empty/fractional/out-of-range rejection without bridge calls, numeric 4718/17418 tunnel arguments, plus inspect, prepare, deploy, stop and failure. No full-app cases are claimed.'
       },
-      matrix: { zhDark1440: zhDark.geometryAfterInspect, enLight980: enLight.geometryAfterInspect },
-      screenshots: fs.readdirSync(evidence).filter(name => name.startsWith('cloud-shared-') && name.endsWith('.png')).sort(),
+      matrix: { zhDark1440: zhDark.geometryAfterInspect, zhDark1440SSH: zhDark.ssh, enLight980: enLight.geometryAfterInspect, enLight980SSH: enLight.ssh },
+      screenshots: fs.readdirSync(evidence).filter(name => (name.startsWith('cloud-shared-') || name.startsWith('cloud-existing-ssh-')) && name.endsWith('.png')).sort(),
       checks,
       errors,
       unexpectedRequests

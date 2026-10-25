@@ -89,7 +89,7 @@ async function cmdServe(args) {
   // 默认只听本机；Tailscale 场景显式传 --host 0.0.0.0
   const host = String(args.host || process.env.OPENBOT_NODE_HOST || DEFAULT_HOST);
   const lock = await acquireNodeInstanceLock(home);
-  const lifecycle = cliLifecycle(lock);
+  const lifecycle = cliLifecycle(lock, args['with-desktop'] === true ? 30000 : 5000);
   try {
     const runtime = lifecycle.runtime = new NodeRuntime({
       home: lock.home,
@@ -124,7 +124,7 @@ async function cmdServe(args) {
   }
 }
 
-function cliLifecycle(lock) {
+function cliLifecycle(lock, stopTimeoutMs = 5000) {
   let closing;
   const lifecycle = {
     runtime: null, node: null,
@@ -134,7 +134,7 @@ function cliLifecycle(lock) {
       const deadline = setTimeout(() => {
         log('停止超时，退出进程；锁将在确认旧进程已结束后安全恢复。');
         process.exit(1);
-      }, 5000);
+      }, stopTimeoutMs);
       closing = (async () => {
         if (lifecycle.node) await lifecycle.node.close();
         else if (lifecycle.runtime) await lifecycle.runtime.stop();

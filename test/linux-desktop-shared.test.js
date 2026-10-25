@@ -15,7 +15,7 @@ function directory(t) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
-function processes({ invalidDisplay = false, failDisplay = false, failBrowser = false, windowDelay = 0, failWindow = false, failCloseWindow = false, blockTyping = false, typingDelay = 0, clipboardText = '' } = {}) {
+function processes({ invalidDisplay = false, failDisplay = false, failBrowser = false, windowDelay = 0, failWindow = false, failCloseWindow = false, blockTyping = false, typingDelay = 0, clipboardText = '', browserProfileExitType = 'Normal', browserCloseDelay = 0 } = {}) {
   const calls = [], events = [];
   let sequence = 1000000, display = 110;
   const spawnProcess = (file, args, options) => {
@@ -48,7 +48,16 @@ function processes({ invalidDisplay = false, failDisplay = false, failBrowser = 
           events.push({ file: 'WM_CLOSE_KEY', args, env: options.env });
           if (!failCloseWindow) {
             const browser = calls.find(call => call.file === '/test/chromium' && call.options.env.HOME === options.env.HOME && call.child.exitCode == null && !call.child.signalCode);
-            if (browser) { browser.child.exitCode = 0; browser.child.emit('exit', 0, null); browser.child.emit('close', 0, null); }
+            if (browser) {
+              const finish = () => {
+                const profile = path.join(browser.options.env.HOME, 'chromium', 'Default');
+                fs.mkdirSync(profile, { recursive: true });
+                fs.writeFileSync(path.join(profile, 'Preferences'), JSON.stringify({ profile: { exit_type: browserProfileExitType } }));
+                browser.child.exitCode = 0; browser.child.emit('exit', 0, null); browser.child.emit('close', 0, null);
+              };
+              if (browserCloseDelay) setTimeout(finish, browserCloseDelay);
+              else finish();
+            }
           }
           exit(failCloseWindow ? 1 : 0);
         } else if (args[0] === 'search') {
@@ -151,6 +160,8 @@ test('browser is lazy, concurrent/repeated launch reuses one process and profile
   await a.launch('browser');
   let browsers = fixture.calls.filter(call => call.file === '/test/chromium');
   assert.equal(browsers.length, 2);
+  assert(browsers.every(call => call.args.includes('about:blank')));
+  assert(browsers.every(call => !call.args.includes('--restore-last-session') && !call.args.includes('--disable-session-crashed-bubble')));
   assert.notEqual(browsers[0].args.find(arg => arg.startsWith('--user-data-dir=')), browsers[1].args.find(arg => arg.startsWith('--user-data-dir=')));
   const profile = path.join(a.home, 'chromium');
   fs.writeFileSync(path.join(profile, 'state'), 'persistent');
@@ -375,6 +386,30 @@ test('normal browser close uses only its own PID/class WM windows and avoids TER
   assert.equal(wm.env.DISPLAY, a.env?.DISPLAY || fixture.calls.find(call => call.file === 'xfwm4').options.env.DISPLAY);
   assert.equal(browser.exitCode, 0);
   assert.equal(a.lastBrowserClose.method, 'window-manager');
+  assert.equal(a.lastBrowserClose.normalExitConfirmed, true);
+  assert.equal(a.lastBrowserClose.processExitConfirmed, true);
+  assert.equal(a.lastBrowserClose.profileExitType, 'Normal');
+  assert(!fixture.events.some(item => item.file === '/test/chromium'));
+  assert(fixture.events.findIndex(item => item.file === 'WM_CLOSE_KEY') < fixture.events.findIndex(item => item.file === 'Xvfb'));
+});
+
+test('main-process exit 0 preserves and distinguishes crash recovery from forced session shutdown', async t => {
+  const root = directory(t);
+  for (const [type, state] of [['Crashed', 'recovery-required'], ['SessionEnded', 'forced-shutdown']]) {
+    const fixture = processes({ browserProfileExitType: type }), a = backend(root, type, fixture);
+    await a.start(); await a.launch('browser'); await a.close();
+    assert.equal(a.lastBrowserClose.processExitConfirmed, true);
+    assert.equal(a.lastBrowserClose.normalExitConfirmed, false);
+    assert.equal(a.lastBrowserClose.profileExitType, type);
+    assert.equal(a.lastBrowserClose.profileExitState, state);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(a.home, 'chromium/Default/Preferences'), 'utf8')).profile.exit_type, type);
+  }
+});
+
+test('browser profile flush beyond 2.5 seconds completes before display teardown without TERM', async t => {
+  const root = directory(t), fixture = processes({ browserCloseDelay: 3000 });
+  const a = backend(root, 'a', fixture);
+  await a.start(); await a.launch('browser'); await a.close();
   assert.equal(a.lastBrowserClose.normalExitConfirmed, true);
   assert(!fixture.events.some(item => item.file === '/test/chromium'));
   assert(fixture.events.findIndex(item => item.file === 'WM_CLOSE_KEY') < fixture.events.findIndex(item => item.file === 'Xvfb'));

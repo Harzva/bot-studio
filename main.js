@@ -4366,7 +4366,7 @@ function registerIpc() {
   handle('cloud:inspect', cloudHandle(req => cloudOnboarding.inspect(req)));
   handle('cloud:prepare', cloudHandle(req => cloudOnboarding.prepare(req)));
   handle('cloud:deploy', cloudHandle(req => cloudOnboarding.deploy(req)));
-  handle('cloud:tunnel', cloudHandle(req => cloudOnboarding.startTunnel(req.target)));
+  handle('cloud:tunnel', cloudHandle(req => cloudOnboarding.startTunnel({ target: req.target, remotePort: req.remotePort })));
   handle('cloud:review', cloudHandle(req => cloudOnboarding.review(req)));
   handle('cloud:finish', cloudHandle(req => cloudOnboarding.finish(req)));
   handle('cloud:cancel', cloudHandle(() => cloudOnboarding.cancel()));

@@ -36,17 +36,31 @@ test('native entrypoint preserves Node lease/auth flags and loopback address', (
     stub('flock', 'exit 0\n');
     const node = stub('node-owned', 'printf "%s\\n" "$@" > "$OWNED_ARGS"\n');
     const browser = stub('chromium-owned', 'exit 0\n');
-    const result = spawnSync('/bin/sh', [path.join(root, 'deploy/node/run-native.sh'), '--no-channels'], {
-      encoding: 'utf8', env: { ...process.env, PATH: bin + ':' + process.env.PATH,
+    const environment = { ...process.env, PATH: bin + ':' + process.env.PATH,
         OPENBOT_NODE_EXECUTABLE: node, OPENBOT_DATA_DIR: home,
-        OPENBOT_BROWSER_EXECUTABLE: browser, OPENBOT_DESKTOP_CONFIG: config, OWNED_ARGS: argsFile }
+        OPENBOT_BROWSER_EXECUTABLE: browser, OPENBOT_DESKTOP_CONFIG: config, OWNED_ARGS: argsFile };
+    delete environment.OPENBOT_NODE_PORT;
+    const run = port => spawnSync('/bin/sh', [path.join(root, 'deploy/node/run-native.sh'), '--no-channels'], {
+      encoding: 'utf8', env: port===undefined?environment:{...environment,OPENBOT_NODE_PORT:port}
     });
+    const result = run();
     assert.equal(result.status, 0, result.stderr);
     const args = fs.readFileSync(argsFile, 'utf8').trim().split('\n');
     assert.deepEqual(args.slice(1), ['serve', '--home', home, '--host', '127.0.0.1', '--port', '4718', '--with-browser', '--browser', browser, '--with-desktop', '--desktop-config', config, '--no-channels']);
     assert.equal(args[0], path.join(root, 'node/index.js'));
     assert.ok(fs.existsSync(path.join(home, '.node-native.lock')));
     assert.ok(!fs.existsSync(path.join(home, '.node-instance.lock')));
+    for(const port of ['1','17418','65535']){
+      const valid=run(port);assert.equal(valid.status,0,valid.stderr);
+      const forwarded=fs.readFileSync(argsFile,'utf8').trim().split('\n');
+      assert.equal(forwarded[forwarded.indexOf('--port')+1],port);assert.equal(forwarded[forwarded.indexOf('--host')+1],'127.0.0.1');
+    }
+    for(const port of ['', '0', '01', '-1', '65536', '9999999999999999999999', '17418;touch /tmp/forbidden', '17418\n', '1.5', '1e3', ' 17418', '17418 ']){
+      fs.rmSync(argsFile);const invalid=run(port);assert.notEqual(invalid.status,0);
+      assert.match(invalid.stderr,/OPENBOT_NODE_PORT must be an integer from 1 to 65535/);
+      assert.equal(fs.existsSync(argsFile),false,'invalid port must not execute the Node program');
+      fs.writeFileSync(argsFile,'fixture');
+    }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 

@@ -75,6 +75,8 @@ class NodeClient {
     this.timeout = Number.isFinite(Number(o.timeout)) && Number(o.timeout) > 0 ? Number(o.timeout) : DEFAULT_TIMEOUT;
     this.launchTimeout = Number.isFinite(Number(o.launchTimeout)) && Number(o.launchTimeout) > 0
       ? Math.min(60000, Number(o.launchTimeout)) : 40000;
+    this.closeTimeout = Number.isFinite(Number(o.closeTimeout)) && Number(o.closeTimeout) > 0
+      ? Math.min(60000, Number(o.closeTimeout)) : 25000;
     this.fetchImpl = o.fetch || fetchNetwork;
   }
 
@@ -194,10 +196,10 @@ class NodeClient {
   executionScreens() { return this._req('GET', '/api/v1/execution/screens'); }
   executionAudit(botId) { return this._req('GET', '/api/v1/execution/audit?botId=' + encodeURIComponent(botId) + '&limit=100'); }
   executionScreen(botId, operation, body) {
-    // A cold desktop Chromium launch can use the runtime's 30-second budget.
+    // Cold launch and profile flush on close have separate bounded budgets.
     // Ordinary health, capture and input requests retain the short deadline.
     return this._req('POST', '/api/v1/execution/screens/' + encodeURIComponent(botId) + '/' + operation,
-      body, operation === 'launch' ? { timeout: this.launchTimeout } : undefined);
+      body, operation === 'launch' ? { timeout: this.launchTimeout } : operation === 'close' ? { timeout: this.closeTimeout } : undefined);
   }
 
   exportFleet(mode) {

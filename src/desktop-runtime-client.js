@@ -15,7 +15,7 @@ const ENDPOINTS = new Map([
 // Only an operator configured Unix socket is accepted. This module never takes
 // an address from a tool call, browser page or remotely supplied request.
 class DesktopRuntimeClient {
-  constructor({ socketPath, botId, timeoutMs = 12000, launchTimeoutMs = 30000, maxBytes = 4 * 1024 * 1024 } = {}) {
+  constructor({ socketPath, botId, timeoutMs = 12000, launchTimeoutMs = 30000, closeTimeoutMs = 20000, maxBytes = 4 * 1024 * 1024 } = {}) {
     if (!validBotId(botId) || typeof socketPath !== 'string' || !path.isAbsolute(socketPath) || socketPath.includes('\0')) {
       throw fail('桌面运行时配置无效', 'BAD_DESKTOP_RUNTIME');
     }
@@ -25,6 +25,7 @@ class DesktopRuntimeClient {
     // A cold Chromium window can take longer than an ordinary desktop action.
     // Keep a bounded deadline without making capture, input or health wait longer.
     this.launchTimeoutMs = Math.max(100, Math.min(30000, launchTimeoutMs));
+    this.closeTimeoutMs = Math.max(100, Math.min(30000, closeTimeoutMs));
     this.maxBytes = maxBytes;
     this.pending = new Set();
     this.closed = false;
@@ -75,7 +76,7 @@ class DesktopRuntimeClient {
       timer = setTimeout(() => {
         const error = fail('桌面通道响应超时，已发送的动作结果需重新观察', 'DESKTOP_TIMEOUT');
         finish(error); req.destroy(error);
-      }, endpoint === '/launch' ? this.launchTimeoutMs : this.timeoutMs);
+      }, endpoint === '/launch' ? this.launchTimeoutMs : endpoint === '/close' ? this.closeTimeoutMs : this.timeoutMs);
       if (body) req.end(body); else req.end();
     });
     this.pending.add(pending);

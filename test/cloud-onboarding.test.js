@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),os=require('os');
-const {CloudOnboarding,targetOf,safeNodeUrl,sshArgs,decode,runProcess}=require('../src/cloud-onboarding');
+const {CloudOnboarding,targetOf,remotePortOf,tunnelKey,safeNodeUrl,sshArgs,decode,runProcess}=require('../src/cloud-onboarding');
 const {Config}=require('../src/config');
 const root=path.resolve(__dirname,'..'), secret='OWNED_MODEL_KEY_DO_NOT_RETURN', token='OWNED_NODE_TOKEN_DO_NOT_RETURN_123456';
 const facts={hostId:'a'.repeat(64),hostname:'owned-ubuntu',root:true};
@@ -18,6 +18,41 @@ test('SSH target rejects options, shell syntax, ports and control characters; st
  for(const value of ['-oProxyCommand=x','a;touch x','a\nb','a$(id)','root@host:22','a..b','a b','a/b',''])assert.throws(()=>targetOf(value));
  for(const value of ['my-server','ubuntu@192.0.2.10','root@cloud.example.com'])assert.equal(targetOf(value),value);
  const args=sshArgs('my-server','python3 -c fixed');assert(args.includes('StrictHostKeyChecking=yes'));assert(args.includes('BatchMode=yes'));assert(args.includes('ClearAllForwardings=yes'));assert(!args.some(v=>/StrictHostKeyChecking=no/.test(v)));
+});
+test('remote Node ports are strict integers and reject invalid input before SSH',async()=>{
+ const f=fixture();try{
+  assert.equal(remotePortOf(undefined),4718);
+  for(const port of [1,4718,17418,65535])assert.equal(remotePortOf(port),port);
+  assert.notEqual(tunnelKey('shared-ssh',4718),tunnelKey('shared-ssh',17418));
+  assert.equal(tunnelKey('shared-ssh'),tunnelKey('shared-ssh',4718));
+  for(const port of [0,-1,65536,1.5,NaN,Infinity,null,true,'17418','4718;touch /tmp/forbidden','1\n2',{},[]]){
+   assert.throws(()=>remotePortOf(port),e=>e.code==='INVALID_NODE_PORT');
+   await assert.rejects(f.manager.startTunnel({target:'shared-ssh',remotePort:port}),e=>e.code==='INVALID_NODE_PORT');
+  }
+  assert.equal(f.calls.length,0);
+ }finally{await f.cleanup();}
+});
+
+test('same SSH target retains independent remote ports and reuses only the matching endpoint',async()=>{
+ const net=require('node:net'),{EventEmitter}=require('node:events'),spawned=[],servers=[];
+ const machine='a'.repeat(64),f=fixture({run:async()=>({code:0,stdout:JSON.stringify({ok:true,machine})}),
+  spawnImpl:(program,args,options)=>{
+   assert.equal(program,'/usr/bin/ssh');assert.equal(options.shell,false);
+   const forward=args[args.indexOf('-L')+1],match=/^127\.0\.0\.1:(\d+):127\.0\.0\.1:(\d+)$/.exec(forward);assert(match);
+   const server=net.createServer(socket=>socket.end());servers.push(server);
+   const child=new EventEmitter();child.stderr=new EventEmitter();child.exitCode=null;child.killed=false;
+   child.kill=()=>{child.killed=true;child.exitCode=0;server.close();child.emit('exit',0);};
+   server.listen(Number(match[1]),'127.0.0.1');spawned.push({remotePort:Number(match[2]),target:args.at(-1),child});return child;
+  }});
+ try{
+  const a=await f.manager.startTunnel('shared-ssh',machine),b=await f.manager.startTunnel({target:'shared-ssh',remotePort:17418},machine);
+  assert.equal(a.remotePort,4718);assert.equal(b.remotePort,17418);assert.notEqual(a.url,b.url);
+  assert.deepEqual(spawned.map(s=>[s.target,s.remotePort]),[['shared-ssh',4718],['shared-ssh',17418]]);
+  assert.equal(f.manager.tunnels.size,2);assert(spawned.every(s=>!s.child.killed));
+  assert.equal((await f.manager.startTunnel({target:'shared-ssh',remotePort:4718},machine)).url,a.url);
+  assert.equal((await f.manager.startTunnel({target:'shared-ssh',remotePort:17418},machine)).url,b.url);
+  assert.equal(spawned.length,2);assert.deepEqual(f.manager.status().tunnels.map(t=>t.remotePort).sort((a,b)=>a-b),[4718,17418]);
+ }finally{await f.cleanup();await Promise.all(servers.map(server=>new Promise(resolve=>server.listening?server.close(resolve):resolve())));}
 });
 test('wizard accepts private/HTTPS origins and rejects public HTTP lookalikes',()=>{
  for(const url of ['https://node.example.com','http://127.0.0.1:14718','http://10.0.0.1:4718','http://100.96.0.3:4718','http://[::1]:4718','http://server.local:4718'])assert.equal(safeNodeUrl(url),url);
@@ -142,4 +177,51 @@ test('fresh reviewed tunnel may replace its own old port but never another machi
   f.manager.tunnels.set('ssh-a',live);assert.doesNotThrow(()=>f.manager.guard(next,'a'));
   live.machine='b'.repeat(64);assert.throws(()=>f.manager.guard(next,'a'),e=>e.code==='TUNNEL_DISCONNECTED');
  }finally{await f.cleanup();}
+});
+
+test('saved token and reviewed tunnel identity include remote port on the same SSH machine',async()=>{
+ const machine='a'.repeat(64),calls=[],f=fixture();
+ try{
+  const a={target:'shared-ssh',remotePort:4718,url:'http://127.0.0.1:27118',machine,hostId:'host_a',live:true,child:{kill(){}}};
+  const b={target:'shared-ssh',remotePort:17418,url:'http://127.0.0.1:27119',machine,hostId:'host_b',live:true,child:{kill(){}}};
+  for(const [id,tunnel]of [['a',a],['b',b]]){
+   f.config.upsertNode({id,hostId:tunnel.hostId,url:tunnel.url,token:'only_for_'+id});
+   f.manager.tunnels.set(tunnelKey(tunnel.target,tunnel.remotePort),tunnel);
+  }
+  f.manager.clientFactory=options=>{calls.push({url:options.url,token:options.token});const tunnel=options.url===a.url?a:b;
+   return {ping:async()=>({ok:true}),executionDescribe:async()=>({ok:true,available:true,host:{id:tunnel.hostId},bots:[{id:'worker',available:true,toolsEnabled:true}]})};};
+  f.manager.onConnect=async value=>({ok:true,nodeId:value.hostId==='host_a'?'a':'b'});
+  for(const [id,tunnel]of [['a',a],['b',b]]){
+   const review=await f.manager.review({url:tunnel.url,token:''});
+   assert.equal(calls.at(-1).token,'only_for_'+id);assert.equal(f.manager.reviews.get(review.id).tunnelRemotePort,tunnel.remotePort);
+   await f.manager.finish({reviewId:review.id,botIds:['worker']});
+  }
+  assert.deepEqual(f.manager.saved.tunnels.map(t=>[t.nodeId,t.target,t.remotePort]),[['a','shared-ssh',4718],['b','shared-ssh',17418]]);
+  assert.doesNotThrow(()=>f.manager.guard(a.url,'a'));assert.doesNotThrow(()=>f.manager.guard(b.url,'b'));
+  const reviewed=await f.manager.review({url:a.url,token:''}),before=calls.length;a.remotePort=27418;
+  assert.throws(()=>f.manager.guard(a.url,'a'),e=>e.code==='TUNNEL_DISCONNECTED');
+  await assert.rejects(f.manager.review({url:a.url,token:''}),e=>e.code==='TUNNEL_DISCONNECTED');
+  await assert.rejects(f.manager.finish({reviewId:reviewed.id,botIds:['worker']}),e=>e.code==='TUNNEL_DISCONNECTED');
+  assert.equal(calls.length,before,'different remote port is rejected before creating an authenticated client');
+  assert.doesNotThrow(()=>f.manager.guard(b.url,'b'));
+ }finally{await f.cleanup();}
+});
+
+test('restore migrates a legacy tunnel to 4718 and preserves separate ports on the same SSH target',async()=>{
+ for(const legacy of [true,false]){
+  const f=fixture(),calls=[],machine='a'.repeat(64);
+  try{
+   const records=[{nodeId:'a',hostId:'host_a',target:'shared-ssh',url:'http://127.0.0.1:27118',machine}];
+   if(!legacy)records.push({nodeId:'b',hostId:'host_b',target:'shared-ssh',remotePort:17418,url:'http://127.0.0.1:27119',machine});
+   for(const record of records)f.config.upsertNode({id:record.nodeId,hostId:record.hostId,url:record.url,token:'only_for_'+record.nodeId});
+   if(legacy)f.manager.saved.tunnel=records[0];else f.manager.saved.tunnels=records;
+   f.manager.startTunnel=async(request,expectedMachine)=>{calls.push(request);assert.equal(expectedMachine,machine);return {ok:true,...request,url:'http://127.0.0.1:'+(request.remotePort===4718?37118:37119)};};
+   await f.manager.restore();
+   assert.deepEqual(calls,records.map(record=>({target:'shared-ssh',remotePort:record.remotePort||4718})));
+   assert.equal(f.manager.saved.tunnel,undefined);assert.equal(f.manager.saved.tunnels[0].remotePort,4718);
+   if(!legacy)assert.equal(f.manager.saved.tunnels[1].remotePort,17418);
+   for(const record of f.manager.saved.tunnels){assert.equal(f.config.nodeConfig({},record.nodeId).url,record.url);assert.equal(f.config.nodeConfig({},record.nodeId).token,'only_for_'+record.nodeId);}
+   const saved=JSON.parse(fs.readFileSync(f.manager.file));assert.deepEqual(saved.tunnels,f.manager.saved.tunnels);
+  }finally{await f.cleanup();}
+ }
 });

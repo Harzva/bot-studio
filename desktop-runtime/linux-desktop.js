@@ -316,6 +316,8 @@ class LinuxDesktop {
       return { app };
     }
     const launch = async () => {
+      // Chromium owns its recovery prompt; never suppress it or rewrite its
+      // exit state. Reopen the persistent profile without restoring every tab.
       const spec = app === 'editor' ? ['mousepad', ['--disable-server']] :
         app === 'files' ? ['thunar', [this.workspace]] :
           [this.chromium, ['--no-first-run', '--no-default-browser-check', '--disable-background-networking',
@@ -368,15 +370,37 @@ class LinuxDesktop {
         });
       }
     } catch (_) { /* A vanished window or unresponsive WM uses the bounded fallback. */ }
-    await Promise.race([browser.result.catch(() => {}), wait(2500)]);
+    // A cold profile on a CPU-limited host can need several seconds to finish
+    // shutdown. Keep its display/bus alive throughout this bounded grace;
+    // terminating it after 2.5s can turn a legitimate flush into SessionEnded.
+    await new Promise(resolve => {
+      const timer = setTimeout(resolve, 10000);
+      browser.result.catch(() => {}).then(() => { clearTimeout(timer); resolve(); });
+    });
     let signalFallback = false;
     if (browser.exitCode == null && !browser.signalCode) {
       signalFallback = true;
       this.kill(browser);
       await Promise.race([browser.result.catch(() => {}), wait(750)]);
     }
+    // Chrome deliberately retains a previous crash until its recovery session
+    // is acknowledged/restored. Main-process exit 0 alone does not prove that
+    // the profile was closed cleanly. Observe its result; never rewrite prefs.
+    let profileExitType = null;
+    try {
+      const file = path.join(this.home, 'chromium', 'Default', 'Preferences');
+      const stat = await fsp.lstat(file);
+      if (stat.isFile() && !stat.isSymbolicLink() && stat.size <= 4 * 1024 * 1024) {
+        const value = JSON.parse(await fsp.readFile(file, 'utf8')).profile?.exit_type;
+        if (['Normal', 'Crashed', 'SessionEnded'].includes(value)) profileExitType = value;
+      }
+    } catch (_) { /* Missing/unreadable profile evidence is not a clean exit. */ }
+    const processExitConfirmed = !signalFallback && browser.exitCode === 0 && !browser.signalCode;
     this.lastBrowserClose = { method: signalFallback ? 'signal-fallback' : 'window-manager',
-      normalExitConfirmed: !signalFallback && browser.exitCode === 0 && !browser.signalCode,
+      processExitConfirmed, profileExitType,
+      profileExitState: profileExitType === 'Normal' ? 'clean' : profileExitType === 'SessionEnded' ? 'forced-shutdown' :
+        profileExitType === 'Crashed' ? 'recovery-required' : 'unconfirmed',
+      normalExitConfirmed: processExitConfirmed && profileExitType === 'Normal',
       exitCode: browser.exitCode, signal: browser.signalCode || null };
   }
   async close() {
