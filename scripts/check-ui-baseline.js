@@ -11,10 +11,10 @@ const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 // Workspace-plan additions reviewed in a source browser with real isolated stores and native CXLuna.
 // Evidence: docs/workspace-plan-ui-review.json; native Electron and packaged acceptance are pending.
-// The prior 446 hashes, kernel provenance and installed-source hash are inherited, not a new install claim.
+// Exact-instance navigation also has source tests. The prior installed-source hash remains provenance, not a new install claim.
 const APPROVED = Object.freeze({
-  "id": "openbot-source-ui-20261025-workspace-plan-browser-reviewed",
-  "uiSourceCommit": "901a5f04454c38f2bb98159241af3bcfcd94bb19",
+  "id": "openbot-source-ui-20261025-workspace-resources-reviewed",
+  "uiSourceCommit": "1a2f7c168e4dc0fa0d0ddedbf3cd78d931f57c79",
   "kernelSourceCommit": "7b1c69d9e71e323afca66e5c63248e8dd0c743fe",
   "installedSourceSha256": "59c5c9ccecf438682aa275f01c150bf02b079139cec4139dabdafc49a4041361"
 });

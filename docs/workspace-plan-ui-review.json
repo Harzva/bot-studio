@@ -109,10 +109,131 @@
   },
   "limits": [
     "No model execution, account connection or real task acceptance.",
-    "Current organization group chat supports API BOTs; Codex config is retained for individual BOT conversation binding.",
+    "Current organization-space conversations support API BOTs; Codex config is retained for standalone BOT conversation binding.",
     "Source browser screenshots do not prove native Electron IPC, packaged App, production restart or installed acceptance.",
     "Canonical GUI/install reservation belongs to CLOUD-SHARED-FORMAL-20261025; this task did not acquire or modify it.",
     "Formal App, real user profile, shared mainline and other worktrees were not changed.",
     "Prior IAB confirm timed out before any reset request; preserved evidence in real-browser-verified. Full flow completed in Chrome with explicit fixture dialog."
-  ]
+  ],
+  "resourceDetailsExtension": {
+    "date": "2026-10-25",
+    "status": "source-browser-reviewed-native-pending",
+    "productCommit": "1a2f7c168e4dc0fa0d0ddedbf3cd78d931f57c79",
+    "producerCommit": "112e53dc7866e6dbab3ffe81ec5ee47e46ffef0c",
+    "implementationSha256": {
+      "main.js": "fc13aad59ba7b73846bb281cd513dbea4a2a7f1de319ef09720c561a261719bb",
+      "preload.js": "f5ed22ed113ca9f5077ca4fd6831ef7a5dca827ebbbe39033b91801158d2f622",
+      "renderer/index.html": "602a90788283d119490014b821dc43c38ea9a87e41914db578a09f4facf843a2",
+      "renderer/openbot-workspace-plan.js": "65860e209bb85ed58cf4cd249b48b8d3d20725701004fd8cb843aec260d841b9",
+      "renderer/openbot-workspace-plan.css": "357658bbc5fbb439b37dbe5f9a1d82a5db54e889498e27ac99da90b8a0310cf2",
+      "renderer/openbot-org-workspaces.js": "5cfa2f43f34384a21e4ac3bf8e1b10c7793808d67d13b325b72b68fc03947a12",
+      "src/workspace-plan-import.js": "34707b0d4ee06ba8a66445591ad3e510eba814ba640004aaa7398ae1cde87257",
+      "src/workspace-plan-brief.js": "ba61565b7b1720f296e3ce6dfddca770b1ebbc53a4b9b25135e777cb672e07fc",
+      "src/workspace-plan-resources.js": "0cd80d5d6e053fe40993eca70307680238763adbb58e6833ed35222bd159adee",
+      "src/workspace-plan-reset.js": "cec73049a5fa390f8672c3a5575539559d67fc425a51fa83db73802413429ceb",
+      "test/workspace-plan-preview-server.js": "408d33c533663da42b4c0e33214cee3e679db0b927fc3093b91f0560cde883a6"
+    },
+    "screenshots": [
+      {
+        "file": "finalresources-bot-details.png",
+        "sha256": "ca8a169283f0d470038d798e4e6214c3ae4b3c7676440a225883a9fcb060a2bf",
+        "width": 1440,
+        "height": 1000,
+        "capture": "viewport"
+      },
+      {
+        "file": "finalresources-live-details.png",
+        "sha256": "324aba7e0722c804322cabf94214d1eac3ca4b15c445cf407ec7e9fab46ab704",
+        "width": 1440,
+        "height": 1000,
+        "capture": "viewport"
+      },
+      {
+        "file": "finalresources-bot-materials.png",
+        "sha256": "03da261be74cb3dab09784be699aa90adc3e1e343d8ef6fb9f6daa744ada78a9",
+        "width": 1440,
+        "height": 1000,
+        "capture": "viewport"
+      },
+      {
+        "file": "finalresources-live-resources.png",
+        "sha256": "3e0bd79873f4504a945ce60a7785ee68fbaa32d4d1f198f9127ed341f6ae1303",
+        "width": 1440,
+        "height": 1000,
+        "capture": "viewport"
+      },
+      {
+        "file": "finalresources-reset-warning.jpg",
+        "sha256": "26b2eb8205c6aff17bb2777004576d94e7565686e16dbb79211f7e95cc9b6f50",
+        "width": 1280,
+        "height": 720,
+        "capture": "viewport"
+      },
+      {
+        "file": "finalresources-reset-receipt.jpg",
+        "sha256": "49949934fef9a7a8d7b88bdba15fb0b922002fa720dc758755d36d5c529c31f5",
+        "width": 1280,
+        "height": 720,
+        "capture": "viewport"
+      }
+    ],
+    "review": {
+      "visualReviewer": "native cxluna (gpt-6-luna, max)",
+      "surface": "1440x1000 light Chinese applied BOT details; viewport captures with dialog scrolling",
+      "findings": [
+        "All nine BOTs retain requirements, own workflow inputs/outputs/approval, planned capabilities, separately scoped workflow skills, material candidates and fixed no-new-access metadata.",
+        "Applied details read actual space instances, showing configured skill/file/knowledge metadata separately from planned resources.",
+        "Expanded applied BOT card spans the grid to keep detail content readable.",
+        "Credentials/configuration presence is not authentication verification. Original BOT and space instance settings remain distinct.",
+        "Missing opened directory service is not-inspected, not a claim that no roots exist; registered relationships are not universal BOT read grants.",
+        "Parent reviewed saved resource screenshots and final reset UI; no horizontal overflow observed in reviewed surfaces."
+      ]
+    },
+    "verification": {
+      "affectedSourceTests": {
+        "passed": 80,
+        "failed": 0,
+        "log": "resources-final.tap"
+      },
+      "producerTests": {
+        "passed": 9,
+        "failed": 0,
+        "log": "mate-resources-tests-final.log"
+      },
+      "targetedUiGuard": {
+        "passed": 4,
+        "failed": 0,
+        "log": "resources-ui-baseline-targeted.tap",
+        "coverage": [
+          "candidate baseline accepted",
+          "changed org workspace source rejected",
+          "changed plan JS rejected",
+          "changed plan CSS rejected"
+        ]
+      },
+      "browserStores": {
+        "directory": "resources-browser-final",
+        "initialBotCount": 1,
+        "initializedBotCount": 10,
+        "importedBotCount": 9,
+        "afterResetBotCount": 1,
+        "archiveBotCount": 10,
+        "archiveRolesWithBrief": 9,
+        "configHashUnchangedAfterReset": true,
+        "archiveVerified": true,
+        "archiveFiles": 7,
+        "pendingResetAfterCompletion": false,
+        "consoleErrors": 0,
+        "receipt": "resources-browser-final/reset-receipt.json"
+      },
+      "samePlanReopen": "existing applied batch shown without duplicate creation",
+      "resetProtection": "unchecked acknowledgement disables reset; explicit fixture confirmation defaults to cancel; completion read from durable host receipt"
+    },
+    "limits": [
+      "No skill was installed or executed, no material body was ingested, and no directory permission was added.",
+      "Native and remote-node execution are unavailable in current organization-space conversations; Codex config remains available for standalone BOT binding.",
+      "No Electron IPC, native settings traversal, packaged App restart or real-user installation acceptance.",
+      "The canonical GUI/install lock still belongs to CLOUD-SHARED-FORMAL-20261025; no takeover or canonical mutation occurred."
+    ]
+  }
 }

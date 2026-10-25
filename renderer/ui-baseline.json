@@ -1,7 +1,7 @@
 {
   "schema": 2,
-  "id": "openbot-source-ui-20261025-workspace-plan-browser-reviewed",
-  "uiSourceCommit": "901a5f04454c38f2bb98159241af3bcfcd94bb19",
+  "id": "openbot-source-ui-20261025-workspace-resources-reviewed",
+  "uiSourceCommit": "1a2f7c168e4dc0fa0d0ddedbf3cd78d931f57c79",
   "kernelSourceCommit": "7b1c69d9e71e323afca66e5c63248e8dd0c743fe",
   "installedSourceSha256": "59c5c9ccecf438682aa275f01c150bf02b079139cec4139dabdafc49a4041361",
   "files": {
@@ -26,7 +26,7 @@
     "renderer/openbot-desktop.css": "da85deca28b103b274c62a9e85db8462567c88685c0994a3b5123eda1c1ceda5",
     "renderer/openbot-agent-workspace.js": "b544a16a0f24b8959e46b0d88b312b027080d321d81e43e0479cee902bacc184",
     "renderer/openbot-agent-workspace.css": "a4595f4a44d7e8e1e458cf04af876aae3695ce71a3fc1a8cb6eb5412e4cb6dd9",
-    "renderer/openbot-org-workspaces.js": "a41c826ecf13331fad477255a03d6e2ad838d4334866deb0f3c20de6fc9283eb",
+    "renderer/openbot-org-workspaces.js": "5cfa2f43f34384a21e4ac3bf8e1b10c7793808d67d13b325b72b68fc03947a12",
     "renderer/openbot-org-workspaces.css": "0997b7a8a9cba2c4c7dc0e2e731229efd35604506175e111db4eabbe2fc79cf7",
     "renderer/openbot-team-mode.js": "1b24eb90add9d6cf00ce9ec0672cb6bdbc8b0c5703b38948ed3975d1f9ab0087",
     "renderer/openbot-team-mode.css": "42c6b04dcb24d9981baad56b5cd2a6c548e930936a35d73678f93489df5ce371",
@@ -451,8 +451,8 @@
     "mobile-web/index.html": "a2ab8e7e9f091cac0a647bb8aa901747d257081b23db80f9c087a4eaa885971e",
     "mobile-web/styles.css": "228b6604924102d0d8bec7934d57afc107e8c1abd900a033e2491ba133209b42",
     "mobile-web/app.js": "40f8546c294abd2870ccd60d6e0f6bb0127b9e53a296b6be22c9cbfbddced5d1",
-    "renderer/openbot-workspace-plan.js": "e8a1a7cea527fb6a7b31953c046a2689f713d4efe3c3d9d9c679b462015e8b35",
-    "renderer/openbot-workspace-plan.css": "24da93c6654d050916442ee2264a99723bfeb95af5129d2b01f914890e8c7dc2"
+    "renderer/openbot-workspace-plan.js": "65860e209bb85ed58cf4cd249b48b8d3d20725701004fd8cb843aec260d841b9",
+    "renderer/openbot-workspace-plan.css": "357658bbc5fbb439b37dbe5f9a1d82a5db54e889498e27ac99da90b8a0310cf2"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
