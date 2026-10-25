@@ -1,0 +1,46 @@
+{
+  "checkedAt": "2026-10-25T00:39:56.769358+00:00",
+  "ok": true,
+  "scope": "real provider + LangGraph + AGUI HttpAgent + production host receipts and durable synthetic Store; GUI not yet checked",
+  "modelCalls": 4,
+  "providerReportedModel": "deepseek-flash",
+  "usage": {
+    "prompt_tokens": 584,
+    "completion_tokens": 143,
+    "total_tokens": 727
+  },
+  "retries": 0,
+  "checkpointTurns": [
+    1,
+    2,
+    1,
+    1
+  ],
+  "providerRequestIdAvailable": false,
+  "rawFinishReasonAvailable": false,
+  "credentialLeaks": 0,
+  "evidenceTextFilesScanned": 17,
+  "sourceSha256": "9566dd4e20731fcee61d36cb3e0c054f8c7192ec541777ec8ab6a52a934a03e6",
+  "evidence": {
+    "host-01/result.json": "11d4bc3de7c6d3e743dad48387a1ae2a2734233c80249d795a282c94144a15ce",
+    "host-01/service/service-evidence.json": "9baa1c19ae6280904f739068fab7ce36a3b3e1208f4bf4141555890b13105c8a",
+    "live-host.cjs": "07b28330ff920bdf2da06b7d1ad1145c63dd64af4312df1777a7ea46b476de07",
+    "interop/live-langgraph-service.cjs": "ebbbda0aa1e206cc4766d726fbc5ba578b16f6d9a6380cab752b8908bbe6cfd3"
+  },
+  "schema": 1,
+  "status": "real-host-pass-native-and-formal-pending",
+  "evidenceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/external-agui-live-20261025",
+  "userAuthorizedFormalUpdate": true,
+  "sourceHead": "428035570249636e3b4df27ae6e9ac2d4948c2b6",
+  "mainlineAtStart": "cc94e5c707e6d3b4c611b7c1b0f38521f01666f2",
+  "nativePackageRealModel": "pending",
+  "canonicalInstall": "pending",
+  "canonicalMutation": false,
+  "currentReservation": "CLOUD-SHARED-FORMAL-20261025 / 77cc80cf-8f18-40ff-9363-58af04b8e029",
+  "remaining": [
+    "Wait for current formal owner to finish and release; inspect latest source/package again",
+    "Integrate latest mainline in owned tree, preserve cloud and other changes",
+    "Verify frozen signed package against real model with actual safeStorage and synthetic isolated Bot data",
+    "Full backup, atomic formal update, ordinary launch/restart and data retention evidence"
+  ]
+}

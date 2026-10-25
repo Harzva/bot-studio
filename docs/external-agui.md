@@ -74,3 +74,9 @@ npm run test:external-agui
 最终机器可读清单见 `docs/external-agui-verification.json`；临时运行登记已按本任务精确路径注销，GUI reservation 按 owner/nonce 释放，见 `runtime-cleanup.json`、`gui-release.json`。正式 App、用户 home 和生产服务未由本任务替换；真实外部模型账户及真实钥匙串授权提示仍未验收。自托管 OpenBot 不代表连接的远端 Agent 或其模型也在本机，发送内容仍会按上述范围到达配置的服务。
 
 协议依据：[运行生命周期](https://docs.ag-ui.com/spec/1.0/events/lifecycle)、[运行输入](https://docs.ag-ui.com/spec/1.0/basic/run-input)、[HTTP/SSE](https://docs.ag-ui.com/spec/1.0/basic/transports/http-sse)。
+
+## 真实模型与正式更新（后续轮次）
+
+用户已明确授权真实模型端到端、合入最新主线与正式更新。首阶段 `research/external-agui-live-20261025/host-01/parent-verification.json` 已通过：生产 Store/ExecutorService/TaskBoard → 官方 HttpAgent → 真实 StateGraph/MemorySaver → 既有 DeepSeek `deepseek-flash`，4 次调用、0 重试、727 provider-reported tokens。Alpha 两轮随机词续聊、Beta 新会话和独立任务隔离均通过，成功回执与宿主确认历史一致，私人 persona/memory/旧执行器历史未投影出站；证据文本未发现 API key。
+
+这轮是实际模型后端验收，连接凭据使用隔离内存夹具，不替代正式 App/keychain 验收。模型响应 ID/raw finish_reason 未由既有 helper 暴露，如实记录为空。GUI/安装窗口仍由云共享桌面任务持有；须等其完成后重新核对最新主线和正式数据，再合流、构建并完成实际包与正式更新。机器可读状态见 `external-agui-live-verification.json`，不把本阶段通过记为已经安装。
