@@ -9,14 +9,13 @@ const HTML = 'renderer/index.html';
 const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
-// Registered after actual source Electron interactions and native CXLuna review.
-// Evidence: docs/external-agui-native-ui-review.json and actual source-window captures on the internal SSD.
-// Captured viewport and selector-label limits are recorded; packaged acceptance remains a separate gate.
+// Registered after production-renderer headless target interactions and native CXLuna pixel review.
+// Evidence: docs/external-agui-cloud-ui-review.json; signed-App native acceptance remains a separate required gate.
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261025-external-agui-reviewed",
-  "uiSourceCommit": "8bcd47834229f5413edc77b9443a5073151ed8a1",
-  "kernelSourceCommit": "cc94e5c707e6d3b4c611b7c1b0f38521f01666f2",
-  "installedSourceSha256": "97237893ae4121c510c3b8177eb06680f41723b2a25a7bb420db2cc0882e73bf"
+  "id": "openbot-native-ui-20261025-external-agui-cloud-reviewed",
+  "uiSourceCommit": "16a4b3566b20e4781d7e42eae02e571fb0283d7d",
+  "kernelSourceCommit": "81b97309bc48ebdeddcd66bb7fc10fb0d36b13c1",
+  "installedSourceSha256": "792fc56b23c342418b8bf21ebf39896fe7b3d322d0026285c4ef2676f8b1ddf0"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.

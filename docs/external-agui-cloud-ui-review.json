@@ -1,0 +1,76 @@
+{
+  "decision": "accept-target-ui-for-combined-source-ui-baseline",
+  "reviewScope": [
+    "AG-UI Bot execution-location section in the existing Bot settings Advanced disclosure",
+    "AG-UI location explanatory note and disabled cloud-host choices",
+    "Node-bound Bot to AG-UI executor-switch warning and disabled confirmation",
+    "Existing cloud-location UI references used only for layout comparison"
+  ],
+  "renderMode": {
+    "renderer": "Candidate production renderer/index.html in headless Chromium",
+    "bridge": "Synthetic in-memory bridge fixtures",
+    "nativeApp": false,
+    "note": "This is visual evidence for target source UI only; it is not native Electron or signed-package acceptance."
+  },
+  "pixelFindings": [
+    {
+      "state": "AG-UI Bot on local execution",
+      "screenshots": [
+        "headless-agui-final/agui-local-location.png",
+        "headless-agui-final/agui-local-location-light-en-980.png"
+      ],
+      "observed": "The row stays within the existing Bot settings inspector under Advanced. The local selection and copy explaining that cloud hosts are disabled and another executor is required are visible. English copy wraps inside the 980 px inspector without horizontal page overflow. The irrelevant tool Enabled/Disabled badge is hidden for AG-UI."
+    },
+    {
+      "state": "AG-UI Bot persisted on a Node host",
+      "screenshots": [
+        "headless-agui-final/agui-node-location-return.png",
+        "headless-agui-final/agui-node-location-return-dark-zh-980.png"
+      ],
+      "observed": "The selected Node host remains visible, the local option remains available, and the note instructs the user to finish or review Node work before explicitly returning to This Mac; it says chat and unresolved records are retained. At 980 px dark, the note remains readable and the target row fits the inspector. The long selected host label is clipped by the native select field, while the explanatory text remains complete."
+    },
+    {
+      "state": "Node-bound Bot selecting AG-UI",
+      "screenshots": [
+        "headless-agui-final/agui-node-to-agui-warning.png",
+        "headless-agui-final/agui-node-to-agui-light-en-980.png",
+        "headless-agui-final/agui-node-to-agui-dark-en-1440.png"
+      ],
+      "observed": "The existing executor-switch dialog explains that Node work must be finished or reviewed and the Bot explicitly returned to This Mac before choosing AG-UI. The switch action is visibly disabled. English warning copy wraps within the dialog at 980 px and stays inside the viewport; the dark 1440 px variant has no visible clipping."
+    }
+  ],
+  "referenceComparisons": [
+    {
+      "image": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/cloud-shared-desktops-20261025/ui/cloud-hosts-bot-location-dark-zh.png",
+      "observed": "Existing dark Chinese Bot settings use the same right-side inspector. The task-location row is near the bottom of the visible scroll area, establishing the existing placement and control styling."
+    },
+    {
+      "image": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/cloud-shared-desktops-20261025/ui/cloud-hosts-bot-location-light-en-980.png",
+      "observed": "At 980 px the existing English inspector is narrow; labels and notes wrap, and the location control remains in the panel without horizontal spill. This is consistent with the reviewed AG-UI variants."
+    }
+  ],
+  "interactionEvidence": {
+    "aguiTest": {
+      "result": "PASS",
+      "summary": "1 headless production-renderer test passed; covers AG-UI binding creation, local-only location options, explicit local IPC request shape, history retention, Node-to-AG-UI guard, stop-wait/unknown review path, and pageerror absence.",
+      "log": "headless-agui-final.log"
+    },
+    "cloudHostTest": {
+      "result": "PASS",
+      "summary": "12 headless cloud-host UI checks passed, including default/pinned cloud route shapes and explicit Node-to-local request shape with returned state, history, and saved pin.",
+      "log": "headless-cloud-location.log"
+    }
+  },
+  "limits": [
+    "No visible Electron/CUA interaction was performed; all newly generated screenshots use a synthetic bridge.",
+    "The existing new-Bot center pointer hit-test reports interception by .side-section-head; this AG-UI headless test follows the keyboard path. This visual review does not claim new-Bot pointer acceptance.",
+    "This review accepts only the listed AG-UI and task-location states; it does not claim full-App visual coverage or native/signed-package acceptance.",
+    "At 980 px a long selected option can be truncated inside the native select control; the accompanying note remains fully readable."
+  ],
+  "sourceFileSha256": {
+    "renderer/index.html": "b293c089ff0ebdc39d071d5a62a37741fd148e39a7c501e49d8daebc410839e9",
+    "renderer/openbot-executor-switch.js": "8b249a1b18331bd604a72b74c85f12b29f2ab4827547146e7dbb34cc4b9dd012",
+    "test/agui-connections-ui.test.js": "cb3aeef6ddcdfa4383c2890065629ab18e2edb5d3a4c2e67da09633e18265528",
+    "test/cloud-hosts-ui.e2e.js": "a29d8d4da855ab504514a027d8a8d2de03894846c6825491619c03f3d52f4887"
+  }
+}
