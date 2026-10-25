@@ -164,3 +164,15 @@ test('synchronous host saves and plain validated inputs are required; remote sta
   assert.deepEqual(value.task, old);
   assert.throws(() => recover([value.task], { getBot: async () => value.bot, save() {} }), { code: 'EXECUTOR_TASK_HOST_REQUIRED' });
 });
+
+test('AG-UI delivery and crash recovery reuse receipt proof without accepting malformed task descriptors', () => {
+  const task = { ...newTask({ id: 'task-agui', botId: 'bot_a', transport: 'agui', executorKind: 'agui',
+    aguiExecution: { id: '0123456789abcdef', revision: 2 } }), status: 'running' };
+  stage(task, { text: 'external answer', completion: { status: 'confirmed' } }, { save() {} });
+  task.status = 'interrupted';
+  const bot = { id: task.botId, executorState: { status: 'idle', runId: task.id,
+    receipt: { runId: task.id, outcome: 'completed', output: hash(task.output) } } };
+  const malformed = structuredClone(task); delete malformed.aguiExecution;
+  assert.deepEqual(recover([malformed], { getBot: () => bot, save() {} }), []);
+  assert.deepEqual(recover([task], { getBot: () => bot, save() {} }), [task.id]); assert.equal(task.status, 'done');
+});

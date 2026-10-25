@@ -2,7 +2,7 @@
 
 // These records are written only by the trusted executor service, not by an
 // ordinary renderer snapshot, model settings tool or imported profile.
-const HOST_FIELDS = Object.freeze(['executorBinding', 'executorState', 'executorOrigin']);
+const HOST_FIELDS = Object.freeze(['executorBinding', 'executorState', 'executorOrigin', 'aguiConversation']);
 const BINDING_FIELDS = Object.freeze(['agent', 'harness', 'model']);
 const clone = value => structuredClone(value);
 function protectExecutorState(incoming, current) {

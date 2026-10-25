@@ -23,3 +23,10 @@ test('settings tool cannot bypass switch but unrelated settings stay available',
   assert.doesNotThrow(() => assertExecutorSettingsPatch(bot, { name: 'New name', model: 'm' }));
   assert.doesNotThrow(() => assertExecutorSettingsPatch({ harness: 'dsh' }, { harness: 'pi' }));
 });
+
+test('AG-UI conversation is host-owned through stale saves and cannot be minted by imports', () => {
+  const current = { bots: [{ id: 'a', aguiConversation: { turns: ['host'] } }] };
+  const incoming = { bots: [{ id: 'a', aguiConversation: { turns: ['forged'] } }, { id: 'b', aguiConversation: { turns: ['import'] } }] };
+  const out = protectExecutorState(incoming, current);
+  assert.deepEqual(out.bots[0].aguiConversation, { turns: ['host'] }); assert.equal(out.bots[1].aguiConversation, undefined);
+});

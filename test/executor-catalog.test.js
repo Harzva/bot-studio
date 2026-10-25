@@ -305,3 +305,25 @@ test('describeAll reflects later admitted runtime adapters and list retains its 
   assert.deepEqual(listed.executors.map(row=>row.id),after.map(row=>row.id));
   assert.ok(listed.executors.filter(row=>row.kind==='native').every(row=>row.available===false));
 });
+
+test('AG-UI metadata is declared separately, never resolved through API or leaked into binding', async () => {
+  let row = { id: '0123456789abcdef', revision: 2, name: 'External', enabled: true, endpoint: 'https://private.invalid/run', token: 'PRIVATE-TOKEN' };
+  const catalog = new ExecutorCatalog({ listAguiConnections: () => [row], resolveAguiConnection: () => row,
+    resolveApiBinding: () => { throw new Error('API projection must not run'); } });
+  const id = 'agui:' + row.id, description = catalog.describe(id);
+  assert.equal(description.kind, 'agui'); assert.equal(description.capabilities.cancel, 'unsupported');
+  const listing = (await catalog.list()).executors.find(item => item.id === id);
+  assert.equal(listing.detection.liveTask, 'unverified');
+  assert.ok(!JSON.stringify(listing).includes('PRIVATE')); assert.ok(!JSON.stringify(listing).includes('private.invalid'));
+  const prepared = await catalog.preflight({ executorId: id, transport: 'agui' });
+  assert.deepEqual(prepared.connection, { id: row.id, revision: 2 }); assert.equal(prepared.model, ''); assert.equal(prepared.agent, null);
+  const bot = { harness: id, model: '', agent: null, executorBinding: { executorId: id, model: '', transport: 'agui', connectionId: row.id, connectionRevision: 2 } };
+  assert.equal(catalog.bindingForBot(bot).executorId, id);
+  await catalog.preflight({ executorId: id, transport: 'agui', model: '' }, { purpose: 'run', bot });
+  row = { ...row, revision: 3 };
+  await assert.rejects(catalog.preflight({ executorId: id }, { purpose: 'run', bot }), { code: 'AGUI_CONNECTION_CHANGED' });
+  assert.equal((await catalog.preflight({ executorId: id }, { purpose: 'switch' })).connection.revision, 3);
+  row = { ...row, enabled: false };
+  await assert.rejects(catalog.preflight({ executorId: id }), { code: 'AGUI_CONNECTION_UNAVAILABLE' });
+  await assert.rejects(catalog.preflight({ executorId: id, model: 'bad' }), { code: 'EXECUTOR_REQUEST_INVALID' });
+});

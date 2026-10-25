@@ -838,6 +838,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-mobile-web.css">
 <link rel="stylesheet" href="openbot-role-label-settings.css">
 <link rel="stylesheet" href="openbot-bot-service.css">
+<link rel="stylesheet" href="openbot-agui-connections.css">
 <link rel="stylesheet" href="openbot-interconnect.css">
 <link rel="stylesheet" href="openbot-jev.css">
 <link rel="stylesheet" href="openbot-feishu.css">
@@ -1158,6 +1159,35 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         <a href="#apps-channels-heading" id="apps-path-channels" data-i18n-zh="消息渠道" data-i18n-en="Messaging channels">消息渠道</a>
       </nav>
       <p class="apps-target"><span data-i18n-zh="桌面主 Bot" data-i18n-en="Desktop Main Bot">桌面主 Bot</span> <strong id="apps-primary-name"></strong></p>
+      <section class="agui-connections" id="agui-connections" aria-labelledby="agui-connections-title" data-setting="外部 AG-UI 智能体" data-setting-control="agui-connections-add" data-setting-keywords="外部智能体 AG-UI Agent endpoint Bearer 连接 停用 remote agent connection">
+        <header class="agui-connections-heading">
+          <div>
+            <h3 id="agui-connections-title" data-i18n-zh="外部 AG-UI 智能体" data-i18n-en="External AG-UI agents">外部 AG-UI 智能体</h3>
+            <p id="agui-connections-disclosure" data-i18n-zh="正在读取连接说明…" data-i18n-en="Reading connection details…">正在读取连接说明…</p>
+          </div>
+          <button type="button" class="btn" id="agui-connections-add" data-i18n-zh="添加连接" data-i18n-en="Add connection">添加连接</button>
+        </header>
+        <p class="agui-connections-status" id="agui-connections-status" role="status" aria-live="polite"></p>
+        <button type="button" class="btn agui-connections-retry" id="agui-connections-retry" hidden data-i18n-zh="重试读取" data-i18n-en="Retry loading">重试读取</button>
+        <p class="agui-connections-empty" id="agui-connections-empty" hidden data-i18n-zh="还没有已保存的 Agent 连接。" data-i18n-en="No Agent connections have been saved.">还没有已保存的 Agent 连接。</p>
+        <div class="agui-connections-list" id="agui-connections-list" role="list" aria-label="外部 AG-UI 连接" data-i18n-aria-label-zh="外部 AG-UI 连接" data-i18n-aria-label-en="External AG-UI connections"></div>
+        <details class="agui-connections-editor" id="agui-connections-editor">
+          <summary id="agui-connections-editor-summary" data-i18n-zh="添加外部 Agent" data-i18n-en="Add external Agent">添加外部 Agent</summary>
+          <form id="agui-connections-form" novalidate>
+            <input type="hidden" id="agui-connection-id" autocomplete="off">
+            <div class="agui-connection-fields">
+              <label class="agui-connection-field" for="agui-connection-name"><span data-i18n-zh="名称" data-i18n-en="Name">名称</span><input id="agui-connection-name" type="text" maxlength="64" autocomplete="off" required></label>
+              <label class="agui-connection-field" for="agui-connection-endpoint"><span data-i18n-zh="Endpoint" data-i18n-en="Endpoint">Endpoint</span><input id="agui-connection-endpoint" type="url" inputmode="url" autocomplete="url" spellcheck="false" required aria-describedby="agui-connection-endpoint-note"><span class="agui-connection-note" id="agui-connection-endpoint-note" data-i18n-zh="远程地址使用 HTTPS；HTTP 仅允许 127.0.0.1 或 [::1]。" data-i18n-en="Use HTTPS remotely; HTTP is limited to 127.0.0.1 or [::1].">远程地址使用 HTTPS；HTTP 仅允许 127.0.0.1 或 [::1]。</span></label>
+              <label class="agui-connection-field agui-connection-token-field" for="agui-connection-token"><span data-i18n-zh="Bearer 令牌（可选）" data-i18n-en="Bearer token (optional)">Bearer 令牌（可选）</span><input id="agui-connection-token" type="password" autocomplete="new-password" spellcheck="false" aria-describedby="agui-connection-token-note"><span class="agui-connection-note" id="agui-connection-token-note"></span></label>
+              <label class="agui-connection-clear-token" id="agui-connection-clear-token-label" for="agui-connection-clear-token" hidden><input id="agui-connection-clear-token" type="checkbox"><span data-i18n-zh="清除已保存令牌" data-i18n-en="Clear saved token">清除已保存令牌</span></label>
+            </div>
+            <div class="agui-connection-form-actions">
+              <button type="button" class="btn" id="agui-connection-cancel" hidden data-i18n-zh="取消" data-i18n-en="Cancel">取消</button>
+              <button type="submit" class="btn primary" id="agui-connection-save" data-i18n-zh="保存连接" data-i18n-en="Save connection">保存连接</button>
+            </div>
+          </form>
+        </details>
+      </section>
       <article class="apps-card" id="mobile-web-section" data-app="mobile-web" data-setting="手机网页" data-setting-keywords="手机 网页 扫码 连接 局域网 mobile web phone QR"><div id="mobile-web-root"></div></article>
       <article class="apps-card" id="hardware-section" data-app="hardware" data-setting="USB 串口设备" data-setting-control="hardware-usb-refresh" data-setting-keywords="硬件 ESP32 USB 串口 设备 连接 状态 固件 PSRAM Flash Wi-Fi BLE probe hardware firmware"><div id="hardware-root"></div></article>
       <p class="apps-empty" id="apps-empty" hidden data-i18n-zh="先设置主 Bot 才能连接 Telegram；飞书连接可单独指定 BOT。" data-i18n-en="Set a Main Bot to connect Telegram. Each Feishu connection can select its own BOT.">先设置主 Bot 才能连接 Telegram；飞书连接可单独指定 BOT。</p>
@@ -1647,6 +1677,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-desktop.js"></script>
 <script src="openbot-executor-picker.js"></script>
 <script src="openbot-executor-switch.js"></script>
+<script src="openbot-agui-connections.js"></script>
 <script src="openbot-app-observation.js"></script>
 <script src="openbot-app-recording.js"></script>
 
@@ -2233,7 +2264,13 @@ function agentTransportLabel(b){
   return b.agent.transport === 'acp' ? 'ACP' : 'CLI';
 }
 function usesPersistentAgentSession(b){ return !!(b && b.agent && ['acp','appserver'].indexOf(b.agent.transport) >= 0); }
-function hasHostExecutorBinding(b){ return !!(b && ((b.executorBinding && b.executorBinding.schema === 1) || (b.agent && b.agent.id === 'codex' && b.agent.transport === 'appserver'))); }
+function executorIdForBot(b){
+  if (!b) return '';
+  if (b.executorBinding && typeof b.executorBinding.executorId === 'string' && b.executorBinding.executorId) return b.executorBinding.executorId;
+  return String(b.harness || '');
+}
+function isAguiBot(b){ return /^agui:[a-f0-9]{16}$/.test(executorIdForBot(b)); }
+function hasHostExecutorBinding(b){ return !!(b && (isAguiBot(b) || (b.executorBinding && b.executorBinding.schema === 1) || (b.agent && b.agent.id === 'codex' && b.agent.transport === 'appserver'))); }
 function openExecutorPickerForBot(b){
   var current = activeBot();
   if (!b || (current && current.id !== b.id) || !window.OpenBotExecutorSwitch || typeof window.OpenBotExecutorSwitch.open !== 'function'){
@@ -2534,7 +2571,7 @@ function runtimeHealthHtml(b){
 }
 function isLive(){ var provider = activeBot() ? providerForBot(activeBot()) : cfg; return !!(bridge && provider && provider.hasKey); }
 /* 这个 bot 能不能真跑：有 API Key，或者绑了本机智能体 */
-function botLive(b){ var provider = providerForBot(b); return !!(bridge && (botHasAgent(b) || (provider && provider.hasKey))); }
+function botLive(b){ var provider = providerForBot(b); return !!(bridge && (isAguiBot(b) || botHasAgent(b) || (provider && provider.hasKey))); }
 
 function isKnownModel(id){
   return MODELS.some(function(m){ return m.id === id && m.id !== 'custom'; });
@@ -3331,7 +3368,9 @@ function renderHeader(){
   var tgs = tgStatus(b);
   var badges = '<span class="badge ch'+(tgs.on?' ok':'')+'" id="tg-badge" title="'+esc(tgs.text)+'">Telegram '+esc(tgs.text)+'</span>';
   var live = botLive(b);
-  var badgeTxt = botHasAgent(b)
+  var badgeTxt = isAguiBot(b)
+    ? tr("外部 Agent · 已绑定", "External Agent · bound")
+    : botHasAgent(b)
     ? (b.agent.name + ' \u00b7 ' + agentTransportLabel(b))
     : (live ? (modelLabel(providerModelForBot(b)) + tr(" · 已接入", " · Connected")) : tr("未接入", "Not connected"));
   var headerAvatar = window.OpenBotAvatars
@@ -5267,9 +5306,11 @@ function botTagsEditorHtml(b){
 
 function renderConfig(){
   var b = activeBot();
+  var aguiBot = isAguiBot(b);
   if (nativeBrowserBotId && nativeBrowserBotId !== b.id) nativeBrowserBotId = null;
   var p = $('#config-panel');
   p.classList.toggle('collapsed', !state.configOpen);
+  p.classList.toggle('agui-executor', aguiBot);
   var swatches = COLORS.map(function(c,index){
     return '<button type="button" class="swatch'+(c===b.color?' sel':'')+'" data-c="'+c+'" style="background:'+c+("\" aria-label=\"" + tr("选择", "Select "))+COLOR_LABELS[index]+'" aria-pressed="'+(c===b.color)+'"></button>';
   }).join('');
@@ -5284,13 +5325,18 @@ function renderConfig(){
   var live = botLive(b);
   var provider = providerForBot(b) || {};
   var inspectorView=window.OpenBotInspector.capture(p);
-  p.innerHTML = screenWorkspaceHtml(b)
+  p.innerHTML = (aguiBot ? '' : screenWorkspaceHtml(b))
     + ("<div class=\"cfg-section\"><div class=\"cfg-title\">" + tr("基本信息", "Basic information") + "</div>")
     + ("<div class=\"cfg-row\"><label class=\"f\" for=\"cfg-name\">" + tr("名称", "Name") + "</label><input class=\"t\" id=\"cfg-name\" value=\"")+esc(b.name)+'" maxlength="20"></div>'
     + ("<div class=\"cfg-row\"><label class=\"f\" id=\"cfg-color-label\">" + tr("头像颜色", "Avatar color") + "</label><div class=\"swatches\" role=\"group\" aria-labelledby=\"cfg-color-label\">")+swatches+'</div></div>'
     + ("<div class=\"cfg-row\"><label class=\"f\" id=\"cfg-avatar-label\">" + tr("头像角色", "Avatar character") + "</label><div class=\"avatar-picker\" role=\"group\" aria-labelledby=\"cfg-avatar-label\">")+avatarPicker+'</div><div class="cfg-note avatar-note">'+esc(window.OpenBotAvatars ? window.OpenBotAvatars.meta[window.OpenBotAvatars.normalize(b.avatar)].desc : tr("OpenBot 角色", "OpenBot character"))+'</div></div></div>'
     + botTagsEditorHtml(b)
-    + (botHasAgent(b) && b.toolsEnabled !== true
+    + (aguiBot
+        ? ("<div class=\"cfg-section agui-bot-binding\"><div class=\"cfg-title\">" + tr("外部 AG-UI 执行器", "External AG-UI executor") + "</div>")
+          + '<div class="conn-row"><span class="status">'+esc(tr("由外部 Agent 处理文字对话", "Text conversations are handled by the external Agent"))+'</span>'
+          + ("<button class=\"btn\" id=\"cfg-unbind\">" + tr("切换执行器…", "Change executor…") + "</button></div>")
+          + ("<div class=\"cfg-note\">" + tr("在“设置 → 应用连接”中管理连接名称、端点与凭据。", "Manage its name, endpoint, and credential in Settings → App connections.") + "</div></div>")
+        : (botHasAgent(b) && b.toolsEnabled !== true
         ? ("<div class=\"cfg-section\"><div class=\"cfg-title\">" + tr("智能体", "Agent") + "</div>")
           + '<div class="conn-row"><span class="status on">'+esc(b.agent.name)+' · '+agentTransportLabel(b)+'</span>'
           + ("<button class=\"btn\" id=\"cfg-unbind\">" + (hasHostExecutorBinding(b) || b.agent.transport==='appserver' ? tr("切换执行器…", "Change executor…") : tr("解除", "Unbind")) + "</button></div>")
@@ -5317,28 +5363,28 @@ function renderConfig(){
           + ("<div class=\"cfg-section\"><div class=\"cfg-title\">" + tr("模型接入", "API connection") + "</div>")
           + '<div class="conn-row"><span class="status'+(live?' on':'')+'">'+(live?tr("已接入 · ", "Connected · ")+esc(provider.apiKeyMasked||'')+(provider.source==='env'?tr("（环境变量）", " (environment variable)"):'')+(bridge?'':tr(" · 当前为浏览器模式", " · Browser mode")):tr("未接入 · 不生成回复", "Not connected · no replies generated"))+'</span>'
           + ("<button class=\"btn\" id=\"cfg-llm\">" + tr("设置", "Settings") + "</button></div>")
-          + ("<div class=\"cfg-note\">" + tr("Key 存在本机 config.json（600 权限），只由主进程使用；对话请求在主进程发起，浏览器界面拿不到明文。未接入前不会生成回复。", "The key is stored in local config.json with 600 permissions and used only by the main process. Requests run there; the browser interface cannot access the plaintext key. No replies are generated before connection.") + "</div></div>"))
-    + renderBotProviderSection(b)
-    + ("<div class=\"cfg-section\"><div class=\"cfg-title\">" + tr("工具执行", "Tool execution") + "</div>")
+          + ("<div class=\"cfg-note\">" + tr("Key 存在本机 config.json（600 权限），只由主进程使用；对话请求在主进程发起，浏览器界面拿不到明文。未接入前不会生成回复。", "The key is stored in local config.json with 600 permissions and used only by the main process. Requests run there; the browser interface cannot access the plaintext key. No replies are generated before connection.") + "</div></div>")))
+    + (aguiBot ? '' : renderBotProviderSection(b))
+    + ("<div class=\"cfg-section\""+(aguiBot?' hidden':'')+"><div class=\"cfg-title\">" + tr("工具执行", "Tool execution") + "</div>")
     + '<label class="tool-switch"><input type="checkbox" role="switch" id="cfg-tools-enabled" aria-labelledby="cfg-tools-label" aria-describedby="cfg-tools-note"'+(b.toolsEnabled===true?' checked':'')+("><span class=\"tool-switch-main\"><span class=\"tool-switch-title\" id=\"cfg-tools-label\">" + tr("启用工具执行", "Enable tools") + "</span><span class=\"tool-switch-note\" id=\"cfg-tools-note\">" + tr("默认关闭。开启后，这个 bot 才能调用自己的浏览器屏幕工具；主 bot 可按权限管理全体。", "Off by default. When enabled, this Bot can use its own browser tools. The Main Bot manages other Bots within its permissions.") + "</span></span></label>")
-    + ("<div class=\"cfg-harness-row\"><label class=\"f\" for=\"cfg-harness\">" + tr("执行内核", "Runtime") + "</label><select class=\"t\" id=\"cfg-harness\" aria-describedby=\"cfg-harness-note\">")
+    + ("<div class=\"cfg-harness-row\""+(aguiBot?' hidden':'')+"><label class=\"f\" for=\"cfg-harness\">" + tr("执行内核", "Runtime") + "</label><select class=\"t\" id=\"cfg-harness\" aria-describedby=\"cfg-harness-note\">")
     + '<option value=""'+(!b.harness?' selected':'')+(">" + tr("跟随应用默认 · DeepSeek Harness", "App default · DeepSeek Harness") + "</option>")
     + '<option value="dsh"'+(b.harness==='dsh'?' selected':'')+'>DeepSeek Harness</option>'
     + '<option value="pi"'+(b.harness==='pi'?' selected':'')+(">" + tr("Pi Agent · 辅助选项", "Pi Agent · optional") + "</option>")
     + '<option value="legacy"'+(b.harness==='legacy'?' selected':'')+(">" + tr("OpenBot 工具循环", "OpenBot tool loop") + "</option>")
     + (b.harness && ['dsh','pi','legacy'].indexOf(b.harness)<0 ? '<option value="'+esc(b.harness)+("\" selected>" + tr("未接入：", "Not connected: "))+esc(b.harness)+'</option>' : '')
     + ("</select><div class=\"cfg-note\" id=\"cfg-harness-note\">" + tr("用于这个 Bot 的 API 聊天与工具任务，下次任务生效。默认使用独立的 DeepSeek Harness 环境；Pi Agent 为可选辅助。已绑定的 CLI、ACP 或 App Server 保持原有入口。", "Used for this Bot's API chat and tool tasks from the next task onward. Defaults to a separate DeepSeek Harness environment; Pi Agent is optional. Existing CLI, ACP, and App Server bindings keep their own entry points.") + "</div></div>")
-    + ("<div class=\"cfg-harness-row\"><label class=\"f\" for=\"cfg-execution-location\">" + tr("任务与屏幕位置", "Task and screen location") + "</label><select class=\"t\" id=\"cfg-execution-location\" aria-describedby=\"cfg-execution-location-note\">")
+    + ("<div class=\"cfg-harness-row\""+(aguiBot?' hidden':'')+"><label class=\"f\" for=\"cfg-execution-location\">" + tr("任务与屏幕位置", "Task and screen location") + "</label><select class=\"t\" id=\"cfg-execution-location\" aria-describedby=\"cfg-execution-location-note\">")
     + '<option value="local"'+(b.executionLocation !== 'node'?' selected':'')+(">" + tr("本机 Mac · 浏览器在这台电脑运行", "This Mac · browser runs on this computer") + "</option>")
     + '<option value="node"'+(b.executionLocation === 'node'?' selected':'')+(">" + tr("自建节点 · 服务器常驻运行", "Your node · runs on a server") + "</option>")
     + ("</select><div class=\"cfg-note\" id=\"cfg-execution-location-note\">" + tr("只影响派单和浏览器屏幕；聊天仍在当前桌面端。选择自建节点前，请先在高级设置里连接执行会话。", "Only affects delegated tasks and browser screens. Chat stays on this desktop. Connect an execution session in Advanced before choosing your node.") + "</div></div>")
     + '<div id="computer-capabilities" class="cfg-note"></div>'
     + '<label class="tool-switch hidden" id="native-browser-choice" hidden><input type="checkbox" id="native-browser-once"><span class="tool-switch-main"><span class="tool-switch-title">'+tr('下一条消息使用浏览器','Use browser for the next message')+'</span><span class="tool-switch-note" id="native-browser-note">'+tr('仅当前 Bot 的下一条消息，发送后自动取消；动作仍按原规则审批。执行器自身权限由其配置管理。','Only this Bot’s next message; clears after sending. Action approvals still apply. The executor manages permissions for its own tools.')+'</span></span></label>'
-    + runtimeHealthHtml(b)
+    + (aguiBot ? '' : runtimeHealthHtml(b))
     + '<div class="primary-setting"><span class="cfg-note" style="margin:0;flex:1">'+(b.id===state.primaryBotId?tr("当前是主 bot，已置顶。", "This is the Main Bot, pinned to the top."):tr("主 bot 负责组织与派单。", "The Main Bot organizes work and delegates tasks."))+'</span><button class="btn" id="cfg-primary"'+(b.id===state.primaryBotId?' disabled':'')+(">" + tr("设为主 bot", "Set as Main Bot") + "</button></div></div>")
     + ("<div class=\"cfg-section\"><div class=\"cfg-title\">" + tr("人设（系统提示词）", "Persona (system prompt)") + "</div>")
     + ("<textarea class=\"t\" id=\"cfg-persona\" placeholder=\"" + tr("用一段话描述这个机器人是谁、怎么说话、边界是什么", "Describe who this Bot is, how it communicates, and its boundaries") + "\">")+esc(b.persona)+'</textarea></div>'
-    + ("<div class=\"cfg-section\"><div class=\"cfg-title\">" + tr("生成参数", "Generation parameters") + "</div>")
+    + ("<div class=\"cfg-section\""+(aguiBot?' hidden':'')+"><div class=\"cfg-title\">" + tr("生成参数", "Generation parameters") + "</div>")
     + ("<label class=\"f\">" + tr("随机度 temperature：", "Temperature: ") + "<b id=\"temp-val\">")+esc(b.temperature)+'</b></label>'
     + '<input type="range" id="cfg-temp" min="0" max="1" step="0.1" value="'+esc(b.temperature)+'"></div>'
     + ("<div class=\"cfg-section\"><div class=\"cfg-title\">" + tr("渠道绑定", "Channel connections") + "</div>")
@@ -5349,7 +5395,7 @@ function renderConfig(){
     + ("<div class=\"del-confirm hidden\" id=\"del-confirm\"><span class=\"txt\">" + tr("确认删除？会话一起清掉，不可恢复。", "Delete this Bot and its conversations? This cannot be undone.") + "</span>")
     + ("<button class=\"btn danger\" id=\"del-yes\">" + tr("删除", "Delete") + "</button><button class=\"btn\" id=\"del-no\">" + tr("取消", "Cancel") + "</button></div></div>");
 
-  window.OpenBotInspector.mount(p,b,screenStateLabel(screenFor(b.id)),botHasAgent(b)?tr("API 可选", "API optional"):live?tr("已连接", "Connected"):tr("未连接", "Not connected"),inspectorView);
+  window.OpenBotInspector.mount(p,b,aguiBot?'':screenStateLabel(screenFor(b.id)),aguiBot?tr("外部 AG-UI 执行器", "External AG-UI executor"):botHasAgent(b)?tr("API 可选", "API optional"):live?tr("已连接", "Connected"):tr("未连接", "Not connected"),inspectorView);
   window.OpenBotAvatars.revealSelection(p);
 
   Array.prototype.forEach.call(p.querySelectorAll('[data-tag-remove]'),function(button){
@@ -5519,7 +5565,7 @@ function renderConfig(){
   refreshActiveComputerCapabilities = function(){
     if (capabilityBox.isConnected && activeBot() && activeBot().id === b.id) return refreshComputerCapabilities();
   };
-  refreshComputerCapabilities();
+  if (!aguiBot) refreshComputerCapabilities();
   browserOnce.addEventListener('change',function(){ nativeBrowserBotId = this.checked ? b.id : null; toast(this.checked ? tr('下一条消息将使用此执行器的浏览器工具','The next message will use this executor’s browser tools') : tr('已取消本轮浏览器选择','Browser use deselected')); });
   browserOnce.addEventListener('change',syncBrowserChoice);
   composerBrowser.onclick = function(){ nativeBrowserBotId = nativeBrowserBotId === b.id ? null : b.id; syncBrowserChoice(); };
@@ -5609,8 +5655,10 @@ function renderConfig(){
     toast(tr("已删除「", "Deleted “")+name+tr("」", "”"));
   });
   loadChannelAccess(b);
-  bindScreenWorkspace(b);
-  loadRuntimeHealth(b);
+  if (!aguiBot) {
+    bindScreenWorkspace(b);
+    loadRuntimeHealth(b);
+  }
 }
 
 /* ---------- 空间视图 ---------- */
@@ -7706,6 +7754,7 @@ function closeSettings(){
 function renderAppConnections(){
   if(window.OpenBotAppCatalog){var grid=$('#set-panel-apps .apps-grid');window.OpenBotAppCatalog.mount(grid);window.OpenBotAppCatalog.applyExistingLogos(grid);}
   if(window.OpenBotHardwareCatalog)window.OpenBotHardwareCatalog.mount($('#set-panel-apps'));
+  if(window.OpenBotAguiConnections)window.OpenBotAguiConnections.init({bridge:bridge});
   if(window.OpenBotAppAccountHost)window.OpenBotAppAccountHost.update({bots:state.bots,channelStatus:chStatus,bridge:bridge,openTelegram:configureAppTelegram});
   var target=botById(state.primaryBotId),name=$('#apps-primary-name'),status=$('#apps-telegram-status'),button=$('#apps-telegram');
   if (!name || !status || !button) return;
@@ -8235,6 +8284,7 @@ function isCustomCreationExecutor(executor){
   if (!executor || executor.id.indexOf('agent:') !== 0) return false;
   return ['codex','claude','gemini','kimi','qwen','grok','agy','pi','opencode','cursor-agent','goose','copilot','amp','aider','codebuddy','cline'].indexOf(executor.id.slice(6)) < 0;
 }
+function isAguiCreationExecutor(executor){ return !!executor && (executor.kind === 'agui' || /^agui:[a-f0-9]{16}$/.test(executor.id)); }
 function creationExecutorById(id){
   for (var i=0;i<creationExecutors.length;i++) if (creationExecutors[i].id === id) return creationExecutors[i];
   return null;
@@ -8246,10 +8296,14 @@ function creationExecutorMessage(executor){
   if (executor.description && isCustomCreationExecutor(executor)) parts.push(String(executor.description));
   if (isApiCreationExecutor(executor)){
     parts.push(tr("API 模型使用“设置 → 模型接入”中的配置。", "API models use the configuration in Settings → API connection."));
+  } else if (isAguiCreationExecutor(executor)){
+    parts.push(executor.available === true
+      ? tr("使用已保存的外部 Agent 连接。", "Uses the saved external Agent connection.")
+      : tr("连接已停用；请在“设置 → 应用连接”中启用。", "Connection is disabled. Enable it in Settings → App connections."));
   } else if (executor.id.indexOf('agent:') === 0){
     if (executor.available === true) parts.push(tr("使用该智能体自己的账号与模型设置。已检测到程序，登录状态尚未验证。", "Uses this agent’s own account and model settings. Program detected; sign-in is unverified."));
   }
-  if (executor.available !== true) parts.push(tr("未安装；安装后可重试。", "Not installed. Retry after installing it."));
+  if (executor.available !== true && !isAguiCreationExecutor(executor)) parts.push(tr("未安装；安装后可重试。", "Not installed. Retry after installing it."));
   return parts.join(' ');
 }
 function updateCreationExecutorForm(){
@@ -8298,7 +8352,9 @@ function loadCreationExecutors(modalEpoch){
     if (modalEpoch !== creationModalEpoch || listEpoch !== creationListEpoch || $('#modal-mask').classList.contains('hidden')) return;
     if (!result || result.ok !== true || !Array.isArray(result.executors)) throw new Error((result && (result.error || result.message)) || tr("无法读取执行器列表。", "Couldn't read the executor list."));
     creationExecutors = result.executors.filter(function(executor){ return executor && typeof executor.id === 'string' && executor.id; }).map(function(executor){
-      return { id:executor.id, name:String(executor.name || executor.id), available:executor.available === true,
+      var kind = executor.kind || '';
+      var available = executor.available === true;
+      return { id:executor.id, name:String(executor.name || executor.id) + (kind === 'agui' && !available ? tr("（已停用）", " (disabled)") : ''), kind:kind, available:available,
         authentication:executor.authentication || 'unknown', verification:executor.verification || 'declared',
         description:executor.description ? String(executor.description) : '' };
     });
@@ -8308,7 +8364,7 @@ function loadCreationExecutors(modalEpoch){
     creationExecutors.forEach(function(executor){
       var option = document.createElement('option');
       option.value = executor.id;
-      option.textContent = executor.name + (executor.available ? '' : tr("（未安装）", " (not installed)"));
+      option.textContent = executor.name + (executor.available || executor.kind === 'agui' ? '' : tr("（未安装）", " (not installed)"));
       option.disabled = !executor.available;
       select.appendChild(option);
     });

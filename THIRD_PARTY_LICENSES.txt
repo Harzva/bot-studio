@@ -452,7 +452,10 @@ AG-UI observation adapter dependencies
 Protocol sources: https://github.com/ag-ui-protocol/ag-ui
 Original package notices and transitive dependency notices are preserved in the
 production node_modules closure. The application uses its existing native UI.
-@ag-ui/client 1.0.3 is a development interoperability client, not a new native UI.
+@ag-ui/client 1.0.3 (MIT) is also used at runtime by the external AG-UI text executor.
+RxJS 7.8.1 (Apache-2.0), https://github.com/ReactiveX/rxjs, supplies observable
+operators for validating raw events before the client's compatibility boundary.
+Original LICENSE/NOTICE files remain in the production dependency closure.
 DSH Magpie OpenBot host adapter 0.2.1 (MIT)
 https://github.com/Harzva/dsh-magpie-openbot
 Copyright (c) 2026 OpenBot contributors. Full MIT notice in vendor/dsh-magpie-openbot/LICENSE.

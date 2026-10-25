@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "status": "in-progress",
+  "checkedAt": "2026-10-25T00:03:24.680199+00:00",
+  "base": "cc94e5c707e6d3b4c611b7c1b0f38521f01666f2",
+  "branch": "codex/external-agui-20261025",
+  "sourceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-external-agui-20261025",
+  "evidenceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/external-agui-20261025",
+  "plan": "proposal-v0.1.md",
+  "reviewDecisions": "decisions-v1.md",
+  "gates": {
+    "G1_protocol": {
+      "status": "pass",
+      "evidence": "agui-focused-r4.tap",
+      "transportTests": 17,
+      "realHttp": true
+    },
+    "G2_host": {
+      "status": "pass",
+      "evidence": [
+        "agui-focused-native-fixes.tap",
+        "host-regression-r1.tap"
+      ],
+      "focusedTests": 52,
+      "regressionTests": 135,
+      "independentReview": "interop/parent-host-review.md",
+      "note": "Focused52 and regression135 suites overlap; counts are not added."
+    },
+    "G3_framework": {
+      "status": "pass",
+      "evidence": "interop/receipt.json",
+      "realFramework": "@langchain/langgraph 1.5.2",
+      "realModel": false,
+      "response": "deterministic synthetic"
+    },
+    "G3_ui": {
+      "status": "native-functional-pass-visual-review-pending",
+      "evidence": "native-source-04/result.json",
+      "sourceSha256": "7f199fd483f1a844c2da8af134b318d266380b22821fb7ba48de39a72d98dfb9",
+      "groups": 5,
+      "requests": 5,
+      "rendererErrors": 0,
+      "normalExits": 2,
+      "archiveVerified": true,
+      "limits": "Mock keychain in isolated profile; actual macOS keychain prompt not tested; only targeted pages checked."
+    },
+    "G3_package": {
+      "status": "pending",
+      "note": "UI baseline registration requires native verification first."
+    }
+  },
+  "limitations": [
+    "Pure text v1; tools, reasoning/step/subagent/chunk events, interrupts/resume and remote cancellation unsupported.",
+    "Source candidate only so far; canonical App/home and production unchanged.",
+    "Actual Apple Keychain prompt behavior and real external model accounts not yet tested."
+  ],
+  "retainedFailures": [
+    "connections initial test cleanup hook order failed; fixed fixture cleanup then17/17",
+    "host-r1 no-token empty string contract failed; helper now omits token if absent",
+    "host-r2 restart test lacked host callback; corrected fixture then5/5",
+    "independent message-id collision repro admitted forged text; AGUI now rejects collision and independent repro confirms unknown/no history",
+    "native-source01 expected executor dialog auto-close incorrectly; fixture fixed. Debugger quit exceeded60s then exitednormally101s later; archive deadlinefailed, kept.",
+    "native-source02 found renderer API-key-only readiness blocked AGUI; botLive fixed. Normalexit+archivepassed.",
+    "companionView could show done before receipt/collisionfailed; now AGUI stream staysactive through settlement; verified error and no done onfailedcommit.",
+    "native-source03 all5functional groups passed; fixture expected missing normalized memory.journal and queried disposed Playwright process; fixture fixed, source04 completepass."
+  ]
+}

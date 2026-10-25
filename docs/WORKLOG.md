@@ -2298,3 +2298,14 @@ Actual sealed npm package/voice-helper smoke passed (184 installed voices, helpe
 closed); first fixture/package/tool-path failures retained. UI396/131 unchanged.
 This is not formal capture/PTY/App or public-release acceptance. See
 `docs/desktop-plugin-host-api.md` and research stable-kernel receipts in parent workspace.
+
+
+## 2026-10-25 — 外部 AG-UI 执行器候选（原生与产物验收待完成）
+
+基于cc94e5c独立codex/external-agui-20261025。先完成真实CXF/Kimi条件评审，再复用ExecutorService/Bot/TaskBoard接入AG-UI1.0.3纯文字服务。连接独立加密、同scope确认历史与完成回执同次提交、禁重定向与重试，本地停止明确远端未知。原始事件先于SDK兼容转换验证，防outcome:null被当作缺省成功。
+
+focused50、宿主回归135分别通过（交集不累加）；真实LangGraph1.5.2+EventEncoder1.0.3互通5/5，采用确定合成回复、零模型调用。独立复核发现结果ID碰撞可污染回执，已改拒绝并复现unknown/不写历史；保留失败证据。无token空串接线错误和测试fixture错误也保留。详情external-agui-verification.json和external-agui.md。
+
+当前源码候选；headless renderer、实际源Electron与候选包分别验收。共享GUI窗口由其他owner持有，尚未登记新UI基线、构建/启动候选App或替换正式App/home。不能将单元测试或合成响应称作真实外部模型或全框架通过。
+
+实际源Electron native-source04已通过5组/5HTTP/0renderer errors，两次正常退出与完整资料归档，未借用真实home。新增发现并修正botLive漏接AGUI与companion完成状态早于持久回执；focused最终52通过。source01调试退出延迟及archive超时、source03 fixture归一化/已disposed句柄错误保留；source04源码7f199fd4。目标页原生截图等待Luna收口；候选包仍待构建，不等同正式交付。

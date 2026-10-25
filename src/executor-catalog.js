@@ -49,6 +49,12 @@ function apiCapabilities() {
     tools: 'openbot-policy', mcp: 'host-policy', resume: 'host-context', cancel: 'abort-signal',
     authentication: 'api-config', protocolVerification: 'not-applicable' };
 }
+const aguiId = value => typeof value === 'string' && /^agui:[a-f0-9]{16}$/.test(value);
+function aguiCapabilities() {
+  return { modelSelection: 'remote-config', modelSelectionSupported: false, modelDiscovery: 'unavailable',
+    tools: 'unsupported', mcp: 'none', resume: 'none', cancel: 'unsupported',
+    authentication: 'host-connection', protocolVerification: 'unprobed' };
+}
 function requestCopy(value) {
   const allowed = ['executorId', 'model', 'transport', 'codexHomeId'];
   if (!value || Object.getPrototypeOf(value) !== Object.prototype || Reflect.ownKeys(value).some(key =>
@@ -71,6 +77,10 @@ function requestCopy(value) {
 /** Bounded host projection: no paths, secrets, commands or native session IDs. */
 function executorBindingFromBot(bot, { runtime = builtin, defaultEngine = 'dsh' } = {}) {
   if (!bot || typeof bot !== 'object') throw fail('EXECUTOR_REQUEST_INVALID', '没有指定 Bot');
+  if (aguiId(bot.harness)) {
+    const b = bot.executorBinding;
+    return freeze({ executorId: bot.harness, transport: 'agui', model: '', connectionId: b?.connectionId, connectionRevision: b?.connectionRevision });
+  }
   if (bot.agent?.id) {
     const spec = runtime.getSpec(bot.agent.id);
     return freeze({ executorId: 'agent:' + bot.agent.id, model: bot.agent.model || '',
@@ -81,19 +91,20 @@ function executorBindingFromBot(bot, { runtime = builtin, defaultEngine = 'dsh' 
 }
 
 class ExecutorCatalog {
-  constructor({ runtime = builtin, env = process.env, checkApi, resolveApiBinding, resolveCodexHome } = {}) {
+  constructor({ runtime = builtin, env = process.env, checkApi, resolveApiBinding, resolveCodexHome, listAguiConnections = () => [], resolveAguiConnection } = {}) {
     if (!runtime || !Array.isArray(runtime.CATALOG) || typeof runtime.getSpec !== 'function' ||
       typeof runtime.detectAgents !== 'function' || (checkApi !== undefined && typeof checkApi !== 'function') ||
       (resolveApiBinding !== undefined && typeof resolveApiBinding !== 'function') ||
-      (resolveCodexHome !== undefined && typeof resolveCodexHome !== 'function')) {
+      (resolveCodexHome !== undefined && typeof resolveCodexHome !== 'function') ||
+      typeof listAguiConnections !== 'function' || (resolveAguiConnection !== undefined && typeof resolveAguiConnection !== 'function')) {
       throw fail('HOST_REQUIRED', '执行器目录需要可信宿主');
     }
-    Object.assign(this, { runtime, env, checkApi, resolveApiBinding, resolveCodexHome });
+    Object.assign(this, { runtime, env, checkApi, resolveApiBinding, resolveCodexHome, listAguiConnections, resolveAguiConnection });
   }
 
   bindingForBot(bot) {
     const binding = executorBindingFromBot(bot, { runtime: this.runtime });
-    if (bot.agent?.id || !this.resolveApiBinding) return binding;
+    if (aguiId(binding.executorId) || bot.agent?.id || !this.resolveApiBinding) return binding;
     // Legacy API Bots can inherit host provider models and the configured
     // engine default. The resolver is host-owned and receives no live state.
     const resolved = this.resolveApiBinding(structuredClone(bot));
@@ -109,7 +120,29 @@ class ExecutorCatalog {
     return freeze({ executorId: projected.executorId, model: projected.model.trim() });
   }
 
+  aguiConnections() {
+    const rows = this.listAguiConnections();
+    if (rows && typeof rows.then === 'function') { Promise.resolve(rows).catch(() => {}); throw fail('EXECUTOR_HOST_REQUIRED', '连接元数据必须同步读取'); }
+    if (!Array.isArray(rows)) throw fail('EXECUTOR_HOST_REQUIRED', '连接目录无效');
+    return rows.filter(row => row && /^[a-f0-9]{16}$/.test(row.id) && Number.isSafeInteger(row.revision) && row.revision >= 0);
+  }
+
+  assertAguiConnection(id, revision) {
+    const row = this.resolveAguiConnection ? this.resolveAguiConnection(id) : this.aguiConnections().find(row => row.id === id);
+    if (row && typeof row.then === 'function') { Promise.resolve(row).catch(() => {}); throw fail('EXECUTOR_HOST_REQUIRED', '连接元数据必须同步读取'); }
+    if (!row || row.id !== id || row.enabled !== true || !Number.isSafeInteger(row.revision) || row.revision < 0) throw fail('AGUI_CONNECTION_UNAVAILABLE', '外部连接不可用');
+    if (revision !== undefined && row.revision !== revision) throw fail('AGUI_CONNECTION_CHANGED', '外部连接已修改，请重新绑定');
+    return freeze({ id: row.id, revision: row.revision });
+  }
+
   describe(id) {
+    if (aguiId(id)) {
+      const row = this.aguiConnections().find(row => 'agui:' + row.id === id);
+      if (!row) throw fail('AGUI_CONNECTION_UNAVAILABLE', '外部连接不可用');
+      return freeze({ id, name: typeof row.name === 'string' ? row.name : 'AG-UI', description: '外部 AG-UI 文字服务',
+        kind: 'agui', transport: 'agui', transports: { agui: true }, authentication: 'host-connection',
+        verification: 'declared', configured: row.enabled === true, capabilities: aguiCapabilities() });
+    }
     const api = API.find(row => row.id === id);
     if (api) {
       describeAgentDriver(id);
@@ -131,6 +164,7 @@ class ExecutorCatalog {
   // discovers executables, asks for versions, checks authentication, or scans files.
   describeAll() {
     return freeze([
+      ...this.aguiConnections().map(row => this.describe('agui:' + row.id)),
       ...API.map(row => this.describe(row.id)),
       ...this.runtime.CATALOG.map(spec => this.describe('agent:' + spec.id))
     ]);
@@ -145,6 +179,8 @@ class ExecutorCatalog {
     const detected = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter, catalog: specs });
     const byId = new Map(detected.map(row => [row.id, row]));
     return freeze({ ok: true, defaultExecutorId: 'dsh', executors: [
+      ...this.aguiConnections().map(row => ({ ...this.describe('agui:' + row.id), available: row.enabled === true,
+        detection: { configuration: row.enabled === true ? 'configured' : 'disabled', protocol: 'unprobed', liveTask: 'unverified' } })),
       ...API.map(row => ({ ...this.describe(row.id), available: true })),
       ...descriptions.map(row => {
         const found = byId.get(row.id.slice(6));
@@ -176,6 +212,12 @@ class ExecutorCatalog {
       }
     }
     const model = (input.model === undefined ? bound?.model || '' : input.model).trim();
+    if (description.kind === 'agui') {
+      if (model || (input.transport !== undefined && input.transport !== 'agui')) throw fail('EXECUTOR_REQUEST_INVALID', '外部连接不使用本机模型或传输');
+      const connection = this.assertAguiConnection(input.executorId.slice(5), purpose === 'run' ? bot?.executorBinding?.connectionRevision : undefined);
+      if (purpose === 'run' && (bot?.executorBinding?.connectionId !== connection.id || bound?.transport !== 'agui')) throw fail('EXECUTOR_BINDING_CHANGED', '外部连接绑定已变化');
+      return freeze({ id: input.executorId, kind: 'agui', transport: 'agui', agent: null, harness: input.executorId, model: '', connection, capabilities: aguiCapabilities() });
+    }
     if (description.kind === 'api') {
       if (input.transport !== undefined) throw fail('AGENT_TRANSPORT_UNSUPPORTED', 'API 执行器不使用本机传输协议');
       if (!model) throw fail('BOT_MODEL_REQUIRED', '请选择 API 模型');

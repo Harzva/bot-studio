@@ -140,3 +140,19 @@ test('API lease composes local browser timeout and unified stop without dropping
     assert.equal(other.signal.aborted,false); leaseStop.abort(); assert.equal(other.signal.aborted,true);
   });
 });
+
+test('AG-UI dispatch binds resolved connection to the lease and combines local cancellation', async () => {
+  const dispatch = new ExecutorDispatch(), controller = new AbortController(), local = new AbortController();
+  let guarded = 0;
+  const connection = { id: '0123456789abcdef', revision: 3, endpoint: 'https://private.invalid', token: 'secret' };
+  const lease = { bot: { id: 'a' }, signal: controller.signal, guard: () => { guarded++; }, trackDependency: promise => promise,
+    prepared: { id: 'agui:' + connection.id, kind: 'agui', connection: { id: connection.id, revision: 3 } },
+    binding: { executorId: 'agui:' + connection.id, transport: 'agui', connectionId: connection.id, connectionRevision: 3 } };
+  assert.throws(() => dispatch.agui({ botId: 'a', connection }), { code: 'EXECUTOR_LEASE_REQUIRED' });
+  dispatch.withLease(lease, () => {
+    assert.throws(() => dispatch.agui({ botId: 'a', connection: { ...connection, revision: 2 } }), { code: 'EXECUTOR_BINDING_CHANGED' });
+    const options = dispatch.agui({ botId: 'a', connection, signal: local.signal });
+    options.guard(); assert.ok(guarded > 1); assert.equal(options.trackDependency, lease.trackDependency);
+    local.abort(); assert.equal(options.signal.aborted, true);
+  });
+});
