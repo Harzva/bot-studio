@@ -80,3 +80,9 @@ npm run test:external-agui
 用户已明确授权真实模型端到端、合入最新主线与正式更新。首阶段 `research/external-agui-live-20261025/host-01/parent-verification.json` 已通过：生产 Store/ExecutorService/TaskBoard → 官方 HttpAgent → 真实 StateGraph/MemorySaver → 既有 DeepSeek `deepseek-flash`，4 次调用、0 重试、727 provider-reported tokens。Alpha 两轮随机词续聊、Beta 新会话和独立任务隔离均通过，成功回执与宿主确认历史一致，私人 persona/memory/旧执行器历史未投影出站；证据文本未发现 API key。
 
 这轮是实际模型后端验收，连接凭据使用隔离内存夹具，不替代正式 App/keychain 验收。模型响应 ID/raw finish_reason 未由既有 helper 暴露，如实记录为空。GUI/安装窗口仍由云共享桌面任务持有；须等其完成后重新核对最新主线和正式数据，再合流、构建并完成实际包与正式更新。机器可读状态见 `external-agui-live-verification.json`，不把本阶段通过记为已经安装。
+
+### 与共享云桌面的组合约束
+
+AG-UI 连接由本机 OpenBot 宿主发起，不继承默认云主机。AG-UI Bot 的云位置选项不可用；已有 Node Bot 须先结束或核查节点工作，在设置中显式切回本机，再更换为 AG-UI。切回本机走宿主任务、忙碌和屏幕检查，保留原云主机 pin、历史和 unknown 记录，后者仍需原人工核查流程。普通 renderer 保存或配置导入不能伪造位置字段，同 ID 云连接覆盖和远端委派会在执行前拒绝 AG-UI。
+
+组合源基于云桌面提交 `81b9730`，最终相关后端 108/108 回归通过，详见后续证据目录 `combined-backend-final.json`。这是组合源码证据，实际签名包实模、正式更新和资料保留仍须独立通过。

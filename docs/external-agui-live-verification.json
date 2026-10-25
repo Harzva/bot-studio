@@ -42,5 +42,73 @@
     "Integrate latest mainline in owned tree, preserve cloud and other changes",
     "Verify frozen signed package against real model with actual safeStorage and synthetic isolated Bot data",
     "Full backup, atomic formal update, ordinary launch/restart and data retention evidence"
-  ]
+  ],
+  "combination": {
+    "baseCloudCommit": "81b97309bc48ebdeddcd66bb7fc10fb0d36b13c1",
+    "candidateVersion": "1.0.3",
+    "backendRegression": {
+      "purpose": "Final narrow backend regression after shared cloudBotBusy in both cloudConnect checks",
+      "cwd": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-external-agui-20261025",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "test/cloud-host-bindings.test.js",
+        "test/main-cloud-host-routing.test.js",
+        "test/remote-execution-pool.test.js",
+        "test/executor-state.test.js",
+        "test/main-agui-wiring.test.js",
+        "test/main-agent-settings-state.test.js",
+        "test/main-desktop-steering.test.js",
+        "test/main-mobile-web.test.js",
+        "test/main-task-instances.test.js",
+        "test/main-executor-boundary.test.js",
+        "test/bot-settings-state.test.js"
+      ],
+      "startedAt": "2026-10-25T01:09:08.111688+00:00",
+      "finishedAt": "2026-10-25T01:09:12.662369+00:00",
+      "elapsedSeconds": 4.55,
+      "exitCode": 0,
+      "counts": {
+        "tests": 108,
+        "pass": 108,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "tapSha256": "db057fd875e74a29b2cb0ac24d3a028e03ab61780025ed6dda567fef05754a5f",
+      "files": {
+        "main.js": "8da3ca34698b8b050284506ed6346e208ada2556ae81516b544ff6e90e0075e1",
+        "src/cloud-host-bindings.js": "c77688cd66e817093ad094e8928efbd91864564e99d58f1511289c9e382c30f0",
+        "src/executor-state.js": "adc943082219aeb32850167dfb64e94bfa8ac748cb7be93a07c5a2d17432c3a6",
+        "test/cloud-host-bindings.test.js": "90ff99b0067dbd91cea099ee57d8dd6ef47bc57a2de6455c9b12e2c95ac4e9b9",
+        "test/main-cloud-host-routing.test.js": "e61f8f8ceb2a36aa926b7e08660972e5c00e075751d5089c742c6740bbd21745",
+        "test/remote-execution-pool.test.js": "96634aa5a5b08912480958ef5f82746836f745f107ef72107560d913de8a33b0",
+        "test/executor-state.test.js": "c52417728f14c6bae0b607336a78dfe3bea4466b3f7beeddf46a909e47bd6584",
+        "test/main-agui-wiring.test.js": "a8dc3a5bbbe716ca44e0d820bc34cd09c20e2e3b054d4d9ce953f87a0afee541",
+        "test/main-agent-settings-state.test.js": "41800f784ed1cba3f65801b6798afb251cf9d00fe4fe0c7883a041a8c9ff6b2a",
+        "test/main-desktop-steering.test.js": "8f98aa1ef3d43a1f82df609ff43db19c7e8d44fb7b7cdd6d66b355d88611b5fe",
+        "test/main-mobile-web.test.js": "8ba5b94bffc26a9d001a9dbe71cb9dc9bffc7b736e7844259c7d48494b94ade3",
+        "test/main-task-instances.test.js": "61b3869c740cd28c3c7bd76e748a85fdb700a5556c87f79594c3cc2fdf8bc550",
+        "test/main-executor-boundary.test.js": "c344809cf5916df256e87ef3bdd4997cbf551cdf52caa286dfe17e2c3faa644d",
+        "test/bot-settings-state.test.js": "800bb910f70be53790cb4a5fbf680ab242f38a90db0e2e630be32537f368901c"
+      },
+      "priorReportingAttempt": {
+        "file": "combined-backend-final-spec-attempt.log",
+        "sha256": "af5233e2b01e5bed8c7dcb8e1fd093988296c763ef1d9ddd30ee1a776c610d20",
+        "note": "All108 passed in Node default spec format, but receipt parser expected TAP; preserved and rerun with explicit TAP reporter. Not a product test failure."
+      },
+      "note": "Original107-test run remains separate; this includes the new busy-wizard regression. No model/GUI invoked; overlapping batches are not added."
+    },
+    "invariants": [
+      "AG-UI is client-local only; cloud defaults never change its route",
+      "Node to local uses host idle and screen checks; old pin/history/unknown records remain",
+      "Renderer/import cannot forge executionLocation/nodeHostId",
+      "cloudConnect checks local busy state before and after async connection"
+    ],
+    "sourceUi": "headless target interaction and native Luna pixel review pending",
+    "nativeFinalPackage": "pending"
+  },
+  "updatedAt": "2026-10-25T01:11:41.989447+00:00"
 }

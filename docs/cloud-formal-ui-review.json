@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "baseline": "openbot-native-ui-20261025-shared-cloud-formal-reviewed",
+  "sourceCommit": "89ff9b978a8b90d536fa87a2c9eb2528991120c1",
+  "priorBaseline": "openbot-native-ui-20261025-shared-cloud-multihost-reviewed",
+  "scope": "Formal 1.0.2 candidate cloud Connect existing node SSH node service port field, validation and review states. Existing shared-desktop/multi-host and mobile UI reviews remain bounded historical evidence; this is not full App acceptance.",
+  "reviewer": {
+    "role": "cxluna",
+    "model": "gpt-6-luna",
+    "reasoning": "max",
+    "nativeDelegation": true
+  },
+  "evidenceDirectory": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/cloud-shared-desktops-20261025/ui/formal-ui",
+  "reviewFile": "cloud-existing-node-ssh-review.json",
+  "reviewSha256": "efd6a400e12324bfce130ad36ffe7d5d6b5059bfe69568a1d7127af5f77d3818",
+  "verification": {
+    "command": "node test/cloud-shared-ui.e2e.js",
+    "result": "74 UI checks passed; no fixture network requests or renderer exceptions.",
+    "limits": "Hidden Electron fixture using production cloud markup, styles and renderer code with a controlled in-memory bridge. It does not test the full app shell, preload/main IPC, actual SSH, a live node, or user data.",
+    "receipt": "cloud-shared-ui-receipt.json"
+  },
+  "renderedEvidence": {
+    "zhDark1440": {
+      "form": "cloud-existing-ssh-1440-dark-zh-ssh-form.png",
+      "invalidPort": "cloud-existing-ssh-1440-dark-zh-ssh-invalid-port.png",
+      "nodeReview": "cloud-existing-ssh-1440-dark-zh-ssh-node-review.png",
+      "size": "1440x908"
+    },
+    "enLight980": {
+      "form": "cloud-existing-ssh-980-light-en-ssh-form.png",
+      "invalidPort": "cloud-existing-ssh-980-light-en-ssh-invalid-port.png",
+      "nodeReview": "cloud-existing-ssh-980-light-en-ssh-node-review.png",
+      "size": "980x788"
+    }
+  },
+  "uiAcceptance": {
+    "U01": "Not applicable: the wizard does not show Bot-task relationships.",
+    "U02": "Pass in scope: the existing Back and Check connection actions have distinct purposes; the new field adds no duplicate action.",
+    "U03": "Pass in scope: the existing compact action row remains; no additional button row is added.",
+    "U04": "Not applicable: the wizard does not show Bot avatars or role badges.",
+    "U05": "Pass: Check connection remains visible; invalid ports produce a visible red error.",
+    "U06": "Pass: one node service port input is shown only while SSH is selected; direct-address mode continues to show its existing URL field.",
+    "U07": "Pass for the tested viewport states: the new field follows the current form spacing, adds no nested card, and has no horizontal or viewport clipping.",
+    "U08": "Pass in the hidden fixture: SSH toggle, Tab through host/port/token, Enter, Escape and focus restoration were exercised. Empty, fractional and out-of-range values were rejected without a tunnel call; 4718 and 17418 were sent as numbers."
+  },
+  "sourceFiles": {
+    "renderer/index.html": "ca9fb99131933f861d9f71923e1e3f91f7e177eebf5ca52e13557510f9dba59c",
+    "renderer/openbot-cloud.js": "3d38c9299baf6ba485ab5343e7989d12f67a76f60cc6de45cc7e2dc16472bf19",
+    "test/cloud-shared-ui.e2e.js": "7aeab1a7aa4876324b8771609e8599f0b776e926db59fffd1aff4d41875abe6c"
+  },
+  "preservation": {
+    "protectedFiles": 446,
+    "unchangedProtectedFiles": 445,
+    "updatedProtectedFiles": [
+      "renderer/openbot-cloud.js"
+    ],
+    "externalResourceTags": 136,
+    "externalResourcesUnchanged": true,
+    "inlineStyleBlocks": 1,
+    "inlineStylesUnchanged": true
+  },
+  "installedProvenance": {
+    "sourceSha256": "97237893ae4121c510c3b8177eb06680f41723b2a25a7bb420db2cc0882e73bf",
+    "kernelSourceCommit": "cc94e5c707e6d3b4c611b7c1b0f38521f01666f2",
+    "meaning": "Prior installed 1.0.1 provenance; not this uninstalled 1.0.2 candidate."
+  },
+  "limits": [
+    "Hidden Electron renderer fixture; no full App shell, preload/main IPC, real SSH, live node or user data.",
+    "Screenshots cover Chinese dark 1440x908 and English light 980x788 form, invalid-port and review states.",
+    "No packaged GUI, canonical installation, real-profile or external-service acceptance is claimed.",
+    "Two-host Linux black screenshots from prior testing do not prove visible desktop contents or route identity."
+  ]
+}

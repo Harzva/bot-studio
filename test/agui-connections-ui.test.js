@@ -31,6 +31,18 @@ test('external AG-UI settings, creation picker, and executor switch use the cont
   page.setDefaultNavigationTimeout(20000);
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
+  async function openLocationInspector(target) {
+    if (!await target.locator('#cfg-name').isVisible()) {
+      await target.click('#btn-more');
+      await target.click('#toggle-config');
+    }
+    const advancedToggle = target.locator('#inspector-advanced-toggle');
+    await advancedToggle.waitFor({ state: 'visible' });
+    if (await advancedToggle.getAttribute('aria-expanded') !== 'true') await advancedToggle.click();
+    const locationGroup = target.locator('#inspector-tools-toggle');
+    if (!await locationGroup.evaluate((summary) => summary.closest('details').open)) await locationGroup.click();
+    await target.locator('#cfg-execution-location').waitFor({ state: 'visible' });
+  }
 
   try {
     await page.addInitScript(() => {
@@ -203,8 +215,14 @@ test('external AG-UI settings, creation picker, and executor switch use the cont
       const baseBot = (id, name) => ({ id, name, color: '#5b8cff', avatar: 'orbit', model: '', persona: '', temperature: .7,
         harness: 'dsh', agent: null, toolsEnabled: false, executionLocation: 'local', messages: [], files: [], skills: [],
         channels: { telegram: { connected: false, token: '' } }, memory: { profile: '', journal: [] } });
-      const state = { version: 7, bots: [baseBot('existing', 'Existing Bot')], activeId: 'existing', primaryBotId: 'existing', shared: { files: [], skills: [] } };
-      const fixture = window.__fixture = { state, createRequests: [], chatRequests: [] };
+      const nodeBot = Object.assign(baseBot('existing', 'Existing Bot'), {
+        executionLocation: 'node', nodeHostId: 'fixture-host', settingsRevision: 5,
+        messages: [{ role: 'bot', text: 'Preserved Node chat history' }]
+      });
+      const restoredState = sessionStorage.getItem('__aguiNodeState');
+      const state = restoredState ? JSON.parse(restoredState)
+        : { version: 7, bots: [nodeBot], activeId: 'existing', primaryBotId: 'existing', shared: { files: [], skills: [] } };
+      const fixture = window.__fixture = { state, createRequests: [], chatRequests: [], nodeBindRequests: [], switchRequests: [] };
       const noop = () => {};
       window.grokbot = {
         isDesktop: true,
@@ -215,6 +233,19 @@ test('external AG-UI settings, creation picker, and executor switch use the cont
         channelStatus: async () => ({}),
         listTasks: async () => ({ ok: true, tasks: [] }),
         listAgents: async () => ({ ok: true, agents: [] }),
+        nodeGet: async () => ({ id: 'fixture-node', hostId: 'fixture-host', name: 'Fixture Node', defaultNodeId: 'fixture-node',
+          nodes: [{ id: 'fixture-node', hostId: 'fixture-host', name: 'Fixture Node' }] }),
+        nodeExecutionStatus: async () => ({ defaultNodeId: 'fixture-node', nodes: [{ id: 'fixture-node', nodeId: 'fixture-node', hostId: 'fixture-host', connected: true,
+          bots: [{ id: 'existing', available: true, toolsEnabled: true }, { id: 'created-agui', available: true, toolsEnabled: true }] }] }),
+        nodeBindBot: async request => {
+          fixture.nodeBindRequests.push(JSON.parse(JSON.stringify(request)));
+          const target = state.bots.find(item => item.id === request.botId);
+          if (!target || (target.settingsRevision || 0) !== request.expectedRevision) return { ok: false, message: 'Bot settings changed.' };
+          if (request.executionLocation !== 'local' || Object.prototype.hasOwnProperty.call(request, 'hostId')) return { ok: false, message: 'Fixture accepts only explicit local binding.' };
+          target.executionLocation = 'local';
+          target.settingsRevision++;
+          return { ok: true, state: JSON.parse(JSON.stringify(state)) };
+        },
         listCreationExecutors: async () => ({ ok: true, defaultExecutorId: 'dsh', executors: [
           { id: 'dsh', name: 'DeepSeek', kind: 'api', available: true, authentication: 'api-config' },
           { id: executorId, name: 'New Remote Agent', kind: 'agui', available: true, authentication: 'host-config' }
@@ -223,6 +254,7 @@ test('external AG-UI settings, creation picker, and executor switch use the cont
           fixture.createRequests.push(JSON.parse(JSON.stringify(request)));
           const bot = Object.assign(baseBot('created-agui', request.name), {
             harness: executorId, agent: null,
+            messages: [{ role: 'bot', text: 'Preserved AG-UI history fixture' }],
             executorBinding: { schema: 1, executorId, transport: 'agui', model: '', revision: 1, generation: 1, connectionId, connectionRevision: 1 }
           });
           state.bots.unshift(bot);
@@ -272,6 +304,18 @@ test('external AG-UI settings, creation picker, and executor switch use the cont
     assert.equal(createRequest.model, undefined, 'AG-UI Bot creation must omit API model selection');
     assert.match(createRequest.requestId, /^[a-f0-9-]{36}$/i);
     assert.match(await creationPage.locator('#bot-header').innerText(), /External Agent · bound|外部 Agent · 已绑定/);
+    await openLocationInspector(creationPage);
+    await creationPage.waitForFunction(() => document.querySelector('#config-panel').classList.contains('agui-executor'));
+    await creationPage.waitForFunction(() => document.querySelector('#cfg-execution-location option[value="host:fixture-host"]'));
+    assert.equal(await creationPage.locator('#cfg-execution-location').inputValue(), 'local');
+    assert.equal(await creationPage.locator('#cfg-execution-location option[value="node"]').isDisabled(), true,
+      'AG-UI Bots must not select the default cloud host');
+    assert.equal(await creationPage.locator('#cfg-execution-location option[value="host:fixture-host"]').isDisabled(), true,
+      'AG-UI Bots must not select a pinned cloud host');
+    assert.match(await creationPage.locator('#cfg-execution-location-note').innerText(), /使用本机客户端.*云端主机选项已禁用.*先切换到其他执行器/);
+    await creationPage.screenshot({ path: path.join(evidenceDir, 'agui-local-location.png'), fullPage: false });
+    await creationPage.click('#btn-more');
+    await creationPage.click('#toggle-config');
     await creationPage.fill('#chat-input', 'Headless AG-UI request');
     await creationPage.click('#btn-send');
     await creationPage.waitForFunction(() => window.__fixture.chatRequests.length === 1);
@@ -281,18 +325,26 @@ test('external AG-UI settings, creation picker, and executor switch use the cont
       'the dispatched chat request must include the submitted user message');
     await creationPage.evaluate(() => {
       const id = 'cccccccccccccccc';
-      const bot = window.__fixture.state.bots.find((item) => item.id === 'created-agui');
+      const fixture = window.__fixture;
       const bridge = {
         listExecutors: async () => ({ ok: true, defaultExecutorId: 'dsh', executors: [
+          { id: 'dsh', kind: 'api', name: 'DeepSeek', available: true },
           { id: 'agui:' + id, kind: 'agui', name: 'New Remote Agent', available: true, capabilities: { modelSelectionSupported: true } }
         ] }),
-        inspectExecutor: async () => ({ ok: true, binding: { executorId: 'agui:' + id, transport: 'agui', model: '', revision: 1, generation: 1 }, state: { status: 'running', runId: 'ui-run-1' }, busy: true }),
-        switchExecutor: async () => ({ ok: true }),
+        inspectExecutor: async botId => {
+          const bot = fixture.state.bots.find(item => item.id === botId);
+          const isAgui = botId === 'created-agui';
+          return { ok: true, binding: isAgui
+            ? { executorId: 'agui:' + id, transport: 'agui', model: '', revision: 1, generation: 1 }
+            : { executorId: bot && bot.harness || 'dsh', transport: '', model: '', revision: 3, generation: 1 },
+            state: isAgui ? { status: 'running', runId: 'ui-run-1' } : { status: 'idle' }, busy: isAgui };
+        },
+        switchExecutor: async request => { fixture.switchRequests.push(JSON.parse(JSON.stringify(request))); return { ok: true }; },
         stopExecutor: async () => ({ ok: true, binding: { executorId: 'agui:' + id, transport: 'agui', model: '', revision: 1, generation: 1 }, state: { status: 'unknown', runId: 'ui-run-1', reason: 'Remote outcome is not confirmed.' }, busy: false })
       };
       window.grokbot = bridge;
       window.bridge = bridge;
-      window.OpenBotExecutorSwitch.init({ bridge, getActiveBot: () => bot, isChatView: () => true });
+      window.OpenBotExecutorSwitch.init({ bridge, getActiveBot: () => fixture.state.bots.find(bot => bot.id === fixture.state.activeId), isChatView: () => true });
       window.__aguiExecutorBridge = bridge;
     });
     await creationPage.click('#btn-more');
@@ -320,6 +372,136 @@ test('external AG-UI settings, creation picker, and executor switch use the cont
     await creationPage.locator('.ob-executor-switch-review:not([hidden])').waitFor();
     assert.match(await creationPage.locator('.ob-executor-switch-status').innerText(), /远端任务是否停止尚未确认/);
     assert.equal(await creationPage.locator('.ob-executor-switch-review').isVisible(), true, 'unknown outcomes must remain on the existing manual review path');
+    await creationPage.locator('[data-executor-switch-close]').click();
+    await creationPage.evaluate(() => {
+      const select = document.querySelector('#cfg-execution-location');
+      select.value = 'node';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await creationPage.waitForFunction(() => document.querySelector('#cfg-execution-location-note').textContent.includes('switch') ||
+      document.querySelector('#cfg-execution-location-note').textContent.includes('切换到其他执行器'));
+    assert.equal(await creationPage.evaluate(() => window.__fixture.nodeBindRequests.length), 0,
+      'the renderer guard must refuse cloud routing even if a disabled option is programmatically selected');
+    await creationPage.locator('#bot-list .bot-item[data-id="existing"]').click();
+    await creationPage.waitForFunction(() => window.__fixture.state.activeId === 'existing');
+    await creationPage.locator('#bot-header [data-executor-switch-trigger]').click();
+    await creationPage.locator('#ob-executor-switch-overlay:not([hidden])').waitFor();
+    const aguiChoice = creationPage.locator('#ob-executor-switch-options [data-executor-id="agui:cccccccccccccccc"]');
+    await aguiChoice.click();
+    await creationPage.waitForFunction(() => document.querySelector('.ob-executor-switch-footer-note').textContent.includes('节点工作'));
+    assert.match(await creationPage.locator('.ob-executor-switch-footer-note').innerText(), /结束或核查.*切回本机.*再切换到 AG-UI/);
+    assert.equal(await creationPage.locator('[data-executor-switch-submit]').isDisabled(), true,
+      'a Node-bound Bot must be returned to local before choosing AG-UI');
+    await creationPage.screenshot({ path: path.join(evidenceDir, 'agui-node-to-agui-warning.png'), fullPage: false });
+    await creationPage.evaluate(() => document.querySelector('[data-executor-switch-submit]').click());
+    assert.equal(await creationPage.evaluate(() => window.__fixture.switchRequests.length), 0,
+      'the renderer must not bypass the Node-to-AG-UI requirement');
+    await creationPage.locator('[data-executor-switch-close]').click();
+    await openLocationInspector(creationPage);
+    await creationPage.locator('#cfg-execution-location').scrollIntoViewIfNeeded();
+    assert.equal(await creationPage.locator('#cfg-execution-location').inputValue(), 'host:fixture-host');
+    const localRevision = await creationPage.evaluate(() => window.__fixture.state.bots.find(bot => bot.id === 'existing').settingsRevision);
+    const nodeHistory = await creationPage.evaluate(() => JSON.parse(JSON.stringify(window.__fixture.state.bots.find(bot => bot.id === 'existing').messages)));
+    await creationPage.locator('#cfg-execution-location').selectOption('local');
+    await creationPage.waitForFunction(() => window.__fixture.nodeBindRequests.length === 1);
+    const localBindRequest = await creationPage.evaluate(() => window.__fixture.nodeBindRequests[0]);
+    assert.deepEqual(localBindRequest, { botId: 'existing', expectedRevision: localRevision, executionLocation: 'local' },
+      'Node-to-local must use the explicit local bind shape without hostId');
+    await creationPage.waitForFunction(() => window.__fixture.state.bots.find(bot => bot.id === 'existing').executionLocation === 'local');
+    const returnedLocalBot = await creationPage.evaluate(() => window.__fixture.state.bots.find(bot => bot.id === 'existing'));
+    assert.deepEqual(returnedLocalBot.messages, nodeHistory, 'applying the host service state must preserve existing chat history');
+    assert.equal(returnedLocalBot.nodeHostId, 'fixture-host', 'the local transition retains the saved host pin for explicit future use');
+
+    await creationPage.evaluate(() => {
+      const fixture = window.__fixture;
+      const bot = fixture.state.bots.find(item => item.id === 'created-agui');
+      bot.executionLocation = 'node';
+      bot.nodeHostId = 'fixture-host';
+      bot.settingsRevision = (bot.settingsRevision || 0) + 1;
+      fixture.state.activeId = bot.id;
+      fixture.state.configOpen = false;
+      sessionStorage.setItem('__aguiNodeState', JSON.stringify(fixture.state));
+    });
+    await creationPage.reload();
+    await creationPage.waitForFunction(() => document.querySelector('#chat-input'));
+    await openLocationInspector(creationPage);
+    await creationPage.waitForFunction(() => document.querySelector('#config-panel').classList.contains('agui-executor'));
+    assert.equal(await creationPage.locator('#cfg-execution-location').inputValue(), 'host:fixture-host');
+    assert.equal(await creationPage.locator('#cfg-execution-location option[value="local"]').isDisabled(), false,
+      'an AG-UI Bot in an inconsistent Node state must still offer an explicit local return');
+    assert.match(await creationPage.locator('#cfg-execution-location-note').innerText(), /仍绑定节点.*结束或核查节点工作.*切回本机.*对话和待核查记录会保留/,
+      JSON.stringify(await creationPage.evaluate(() => ({ activeId: window.__fixture.state.activeId, bot: window.__fixture.state.bots.find(bot => bot.id === 'created-agui') }))));
+    await creationPage.screenshot({ path: path.join(evidenceDir, 'agui-node-location-return.png'), fullPage: false });
+    await creationPage.setViewportSize({ width: 980, height: 760 });
+    await creationPage.emulateMedia({ colorScheme: 'dark' });
+    await creationPage.locator('#cfg-execution-location-note').scrollIntoViewIfNeeded();
+    await creationPage.screenshot({ path: path.join(evidenceDir, 'agui-node-location-return-dark-zh-980.png'), fullPage: false });
+    await creationPage.emulateMedia({ colorScheme: 'light' });
+    await creationPage.setViewportSize({ width: 1440, height: 940 });
+    assert.equal(await creationPage.locator('#cfg-execution-location option[value="host:fixture-host"]').isDisabled(), true,
+      'an inconsistent AG-UI Bot remains barred from cloud-host selection');
+    const aguiNodeRevision = await creationPage.evaluate(() => window.__fixture.state.bots.find(bot => bot.id === 'created-agui').settingsRevision);
+    const aguiNodeHistory = await creationPage.evaluate(() => JSON.parse(JSON.stringify(window.__fixture.state.bots.find(bot => bot.id === 'created-agui').messages)));
+    await creationPage.locator('#cfg-execution-location').selectOption('local');
+    await creationPage.waitForFunction(() => window.__fixture.nodeBindRequests.length === 1);
+    assert.deepEqual(await creationPage.evaluate(() => window.__fixture.nodeBindRequests[0]),
+      { botId: 'created-agui', expectedRevision: aguiNodeRevision, executionLocation: 'local' },
+      'the inconsistent AG-UI+Node state must return through the explicit local API without hostId');
+    await creationPage.waitForFunction(() => window.__fixture.state.bots.find(bot => bot.id === 'created-agui').executionLocation === 'local');
+    const returnedAguiLocalBot = await creationPage.evaluate(() => window.__fixture.state.bots.find(bot => bot.id === 'created-agui'));
+    assert.deepEqual(returnedAguiLocalBot.messages, aguiNodeHistory,
+      'the explicit local return must apply the authoritative state without deleting the Bot history');
+
+    await creationPage.evaluate(() => {
+      const fixture = window.__fixture;
+      fixture.state.configOpen = true;
+      sessionStorage.setItem('__aguiNodeState', JSON.stringify(fixture.state));
+    });
+    await creationPage.goto(FILE + '?uiLanguage=en', { waitUntil: 'load' });
+    await creationPage.waitForFunction(() => document.documentElement.lang === 'en' && document.querySelector('#chat-input'));
+    await openLocationInspector(creationPage);
+    await creationPage.setViewportSize({ width: 980, height: 760 });
+    assert.match(await creationPage.locator('#cfg-execution-location-note').innerText(), /Cloud host options are disabled/);
+    await creationPage.locator('#cfg-execution-location-note').scrollIntoViewIfNeeded();
+    await creationPage.screenshot({ path: path.join(evidenceDir, 'agui-local-location-light-en-980.png'), fullPage: false });
+    await creationPage.evaluate(() => {
+      const fixture = window.__fixture;
+      const bot = fixture.state.bots.find(item => item.id === 'existing');
+      bot.executionLocation = 'node';
+      bot.nodeHostId = 'fixture-host';
+      fixture.state.activeId = 'existing';
+      fixture.state.configOpen = false;
+      sessionStorage.setItem('__aguiNodeState', JSON.stringify(fixture.state));
+    });
+    await creationPage.goto(FILE + '?uiLanguage=en', { waitUntil: 'load' });
+    await creationPage.waitForFunction(() => document.documentElement.lang === 'en' && document.querySelector('#chat-input'));
+    await creationPage.evaluate(() => {
+      const fixture = window.__fixture;
+      const bridge = {
+        listExecutors: async () => ({ ok: true, defaultExecutorId: 'dsh', executors: [
+          { id: 'dsh', kind: 'api', name: 'DeepSeek', available: true },
+          { id: 'agui:cccccccccccccccc', kind: 'agui', name: 'New Remote Agent', available: true }
+        ] }),
+        inspectExecutor: async botId => {
+          const bot = fixture.state.bots.find(item => item.id === botId);
+          return { ok: true, binding: { executorId: bot && bot.harness || 'dsh', transport: '', model: '', revision: 4, generation: 1 },
+            state: { status: 'idle' }, busy: false };
+        },
+        switchExecutor: async () => ({ ok: true })
+      };
+      window.grokbot = bridge;
+      window.bridge = bridge;
+      window.OpenBotExecutorSwitch.init({ bridge, getActiveBot: () => fixture.state.bots.find(bot => bot.id === fixture.state.activeId), isChatView: () => true });
+    });
+    await creationPage.locator('#bot-header [data-executor-switch-trigger]').click();
+    await creationPage.locator('#ob-executor-switch-overlay:not([hidden])').waitFor();
+    await creationPage.locator('#ob-executor-switch-options [data-executor-id="agui:cccccccccccccccc"]').click();
+    await creationPage.waitForFunction(() => document.querySelector('.ob-executor-switch-footer-note').textContent.includes('Finish or review'));
+    assert.equal(await creationPage.locator('[data-executor-switch-submit]').isDisabled(), true);
+    await creationPage.screenshot({ path: path.join(evidenceDir, 'agui-node-to-agui-light-en-980.png'), fullPage: false });
+    await creationPage.setViewportSize({ width: 1440, height: 940 });
+    await creationPage.emulateMedia({ colorScheme: 'dark' });
+    await creationPage.screenshot({ path: path.join(evidenceDir, 'agui-node-to-agui-dark-en-1440.png'), fullPage: false });
 
     assert.deepEqual(pageErrors, [], 'renderer should not produce page errors');
     process.stdout.write('Synthetic-bridge screenshots: ' + evidenceDir + '\n');

@@ -217,3 +217,26 @@ test('companion shows failure for AG-UI collision and receipt commit failure, ne
     assert.equal(presence.status, 'error'); assert.ok(!published.includes('done'));
   }
 });
+
+test('public remote dispatch rejects AG-UI before looking up a host, model or attachments', () => {
+  let touched = 0;
+  const context = { assertExecutionOpen() {}, remoteExecution: { plan() { touched++; throw Error('must not plan'); } } };
+  vm.runInNewContext(slice('function dispatchRemote(', 'function workbenchBrowserScreens('), context);
+  assert.throws(() => context.dispatchRemote({ id: 'writer', executionLocation: 'node', harness: 'agui:0123456789abcdef' }, { instruction: 'remote', mode: 'browser' }), { code: 'AGUI_LOCAL_REQUIRED' });
+  assert.equal(touched, 0);
+});
+
+test('ordinary profile import cannot inject a cloud location or replace host-owned AG-UI history', () => {
+  const { protectExecutorState } = require('../src/executor-state');
+  const old = { id: 'writer', executionLocation: 'local', nodeHostId: 'old-pin', harness: 'agui:0123456789abcdef',
+    executorBinding: { executorId: 'agui:0123456789abcdef' }, executorState: { status: 'unknown', runId: 'review' }, aguiConversation: { messages: ['confirmed'] } };
+  const context = { currentState: { bots: [old] }, validBotId: () => true, protectExecutorState, normalizePrimary() {},
+    store: { ensureSpace() {}, save: () => ({ ok: true }) }, syncChannels() {}, replaceCurrentState: next => { context.currentState = next; } };
+  vm.runInNewContext(slice('function applyImportedState(', 'function supervisionView('), context);
+  const result = context.applyImportedState({ bots: [{ ...old, executionLocation: 'node', nodeHostId: 'spoof', aguiConversation: { messages: ['forged'] } },
+    { id: 'new', harness: 'agui:0123456789abcdef', executionLocation: 'node', nodeHostId: 'spoof' }] });
+  assert.equal(result.ok, true); assert.equal(context.currentState.bots[0].executionLocation, 'local');
+  assert.equal(context.currentState.bots[0].nodeHostId, 'old-pin'); assert.deepEqual(context.currentState.bots[0].aguiConversation, old.aguiConversation);
+  assert.equal(context.currentState.bots[0].executorState.status, 'unknown');
+  assert.equal(context.currentState.bots[1].executionLocation, 'local'); assert.equal(context.currentState.bots[1].nodeHostId, undefined);
+});

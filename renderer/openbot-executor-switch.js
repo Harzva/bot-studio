@@ -107,6 +107,16 @@
     return /^agui:[a-f0-9]{16}$/.test(String(id || ''));
   }
 
+  function aguiRequiresLocalExecutor(row) {
+    var bot = activeBot();
+    return !!(row && isAguiExecutorId(row.id) && bot && bot.executionLocation === 'node');
+  }
+
+  function aguiNodeLocationMessage() {
+    return t('请先结束或核查此 Bot 的节点工作，在“任务与屏幕位置”切回本机，再切换到 AG-UI。',
+      'Finish or review this Bot’s Node work, return it to This Mac in Task and screen location, then switch to AG-UI.');
+  }
+
   function brandForId(id) {
     if (id && id.indexOf('agent:') === 0) return id.slice(6);
     return id || 'generic';
@@ -1486,18 +1496,22 @@
     var binding = snapshot && snapshot.binding;
     var status = currentStatus();
     var canSwitch = canSwitchCurrent();
+    var needsLocalForAgui = aguiRequiresLocalExecutor(row);
     els.submit.disabled = !canSwitch;
     els.submit.textContent = actionBusy ? t('正在保存…', 'Saving…') : t('切换执行器', 'Switch executor');
     els.cancel.disabled = false;
-    els.footerNote.textContent = status === 'running'
-      ? t('停止后仍需单独确认切换。', 'Stop first, then confirm the switch separately.')
-      : status === 'unknown' ? t('先记录人工核对结果。', 'Record a human review before switching.')
-        : (needsCodexHome(row, selectedTransport) ? t('请先在「Codex 多账号」中为此 Bot 绑定一个 Home。', 'Bind a Home to this Bot in Codex Accounts before switching to App Server.')
-          : (row && row.id === 'agent:codex' && selectedTransport === 'appserver'
-            ? t('App Server 使用此 Bot 绑定 Home 的持续会话；留空模型沿用该 Home 的默认模型。切换不会启动新一轮。', 'App Server uses this Bot’s persistent Home session. An empty model keeps that Home’s default; switching does not start a turn.')
-            : (row && row.available !== true ? t('此程序尚未检测到。', 'This program was not detected.')
-              : (row && binding && isAcpSelection(row, selectedTransport) && !isBoundAcpSelection(row, selectedTransport)
-                ? t('先切换到此 ACP 执行器，之后再明确初始化。', 'Switch to this ACP executor first, then initialize it explicitly.') : ''))));
+    var footerNote = '';
+    if (status === 'running') footerNote = t('停止后仍需单独确认切换。', 'Stop first, then confirm the switch separately.');
+    else if (status === 'unknown') footerNote = t('先记录人工核对结果。', 'Record a human review before switching.');
+    else if (needsLocalForAgui) footerNote = aguiNodeLocationMessage();
+    else if (needsCodexHome(row, selectedTransport)) footerNote = t('请先在「Codex 多账号」中为此 Bot 绑定一个 Home。', 'Bind a Home to this Bot in Codex Accounts before switching to App Server.');
+    else if (row && row.id === 'agent:codex' && selectedTransport === 'appserver') {
+      footerNote = t('App Server 使用此 Bot 绑定 Home 的持续会话；留空模型沿用该 Home 的默认模型。切换不会启动新一轮。', 'App Server uses this Bot’s persistent Home session. An empty model keeps that Home’s default; switching does not start a turn.');
+    } else if (row && row.available !== true) footerNote = t('此程序尚未检测到。', 'This program was not detected.');
+    else if (row && binding && isAcpSelection(row, selectedTransport) && !isBoundAcpSelection(row, selectedTransport)) {
+      footerNote = t('先切换到此 ACP 执行器，之后再明确初始化。', 'Switch to this ACP executor first, then initialize it explicitly.');
+    }
+    els.footerNote.textContent = footerNote;
     keepFocusInsideDialog();
   }
 
@@ -1826,6 +1840,11 @@
     var row = selectedRow();
     var binding = snapshot && snapshot.binding;
     if (!row || !binding || row.available !== true || currentStatus() !== 'idle' || snapshot.busy === true) return;
+    if (aguiRequiresLocalExecutor(row)) {
+      actionError = aguiNodeLocationMessage();
+      render();
+      return;
+    }
     var transport = row.kind === 'native' ? selectedTransport : '';
     if (needsCodexHome(row, transport)) {
       actionError = t('请先在「Codex 多账号」中为此 Bot 绑定一个 Home。', 'Bind a Home to this Bot in Codex Accounts before switching to App Server.');
@@ -1896,6 +1915,7 @@
     var status = currentStatus();
     if (!row || row.available !== true || !binding || status !== 'idle' || snapshot.busy === true ||
         loading || actionBusy || !Number.isSafeInteger(binding.revision)) return false;
+    if (aguiRequiresLocalExecutor(row)) return false;
     var targetTransport = row.kind === 'native' ? selectedTransport : '';
     if (needsCodexHome(row, targetTransport)) return false;
     var sameBinding = binding.executorId === row.id && String(binding.transport || '') === String(targetTransport);

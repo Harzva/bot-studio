@@ -18,7 +18,8 @@ function fixture(root, enabled = true) {
   const pkg = { name: 'openbot', version: '1.0.1', main: 'main.js', ...(enabled ? { openbotMobileWeb: 1 } : {}) };
   put(root, 'package.json', JSON.stringify(pkg)); put(root, 'package-lock.json', JSON.stringify({ packages: {} }));
   for (const name of ['main.js', 'preload.js', 'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'src/index.js', 'renderer/index.html',
-    'node/index.js', 'cloud-resources/owned.txt', 'scripts/owned.txt', 'vendor/owned.txt']) put(root, name, 'fixture ' + name);
+    'node/index.js', 'desktop-runtime/config.js', 'desktop-runtime/shared-host.js',
+    'cloud-resources/owned.txt', 'scripts/owned.txt', 'vendor/owned.txt']) put(root, name, 'fixture ' + name);
   for (const name of ASSETS) put(root, 'mobile-web/' + name, fs.readFileSync(path.join(ROOT, 'mobile-web', name)));
   return pkg;
 }
@@ -55,6 +56,7 @@ test('the actual macOS snapshot copy commands include the complete mobile web cl
   execFileSync('/bin/bash', ['-c', 'set -euo pipefail\nSNAP="$1"\n' + copies.join('\n'), 'mobile-snapshot-test', snapshot], { cwd: source, stdio: 'pipe' });
   assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'))).openbotMobileWeb, 1);
   assert.deepEqual(fingerprint(snapshot), fingerprint(source));
+  assert.deepEqual(fs.readFileSync(path.join(snapshot, 'desktop-runtime/config.js')), fs.readFileSync(path.join(source, 'desktop-runtime/config.js')));
   for (const name of ASSETS) assert.deepEqual(fs.readFileSync(path.join(snapshot, 'mobile-web', name)), fs.readFileSync(path.join(source, 'mobile-web', name)));
 });
 test('real ASAR verification rejects a missing or tampered mobile asset against the frozen manifest', async t => {

@@ -35,10 +35,10 @@ function registerDesktopWorkbench({ handle, remote, bot, isRemote, assertOpen, g
     return remote.screen(id, operation, { ...body, screenDriverId: 'linux-desktop' });
   }));
   handle('desktop:select-file', safe(async (id, request) => {
-    const connection = remote.status();
+    const connection = remote.statusForBot ? remote.statusForBot(id) : remote.status();
     if (!connection.connected) fail('REMOTE_DISCONNECTED', '请先连接执行节点');
     const checkConnection = () => {
-      const current = remote.status();
+      const current = remote.statusForBot ? remote.statusForBot(id) : remote.status();
       if (!current.connected || current.epoch !== connection.epoch || current.host?.id !== connection.host?.id) {
         fail('STALE_SCREEN', '节点连接已变化，请刷新桌面后重新选择文件');
       }

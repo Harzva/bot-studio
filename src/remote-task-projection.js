@@ -17,12 +17,12 @@ function scope(status) {
     ? { hostId: status.host.id, epoch: status.epoch } : null;
 }
 
-function bindings(state, hostId) {
+function bindings(state, hostId, defaultHostId = '') {
   const counts = new Map(), result = new Map();
   for (const bot of Array.isArray(state?.bots) ? state.bots : []) {
     if (!plain(bot) || !validBotId(bot.id)) continue;
     counts.set(bot.id, (counts.get(bot.id) || 0) + 1);
-    if (bot.executionLocation === 'node' && bot.nodeHostId === hostId) result.set(bot.id, bot);
+    if (bot.executionLocation === 'node' && (bot.nodeHostId || defaultHostId) === hostId) result.set(bot.id, bot);
   }
   for (const [id, count] of counts) if (count !== 1) result.delete(id);
   return result;
@@ -58,45 +58,58 @@ function cloneLocal(task) {
 // persists tasks; TaskBoard and the Node continue to own execution and results.
 class RemoteTaskProjection {
   constructor() { this.clear(); }
-  clear() { this._snapshot = null; }
-  get truncated() { return this._snapshot?.truncated === true; }
+  clear(hostId) {
+    if (hostId && this._snapshots) this._snapshots.delete(hostId);
+    else this._snapshots = new Map();
+  }
+  get truncated() { return [...this._snapshots.values()].some(saved => saved.truncated === true); }
+
+  _connections(status) {
+    return Array.isArray(status?.nodes) ? status.nodes : [status];
+  }
 
   replace(snapshot, connectionStatus, state) {
-    this.clear();
-    const current = scope(connectionStatus);
+    const connections = this._connections(connectionStatus);
+    const selected = connections.find(status => status?.host?.id === snapshot?.hostId) || (connections.length === 1 ? connections[0] : null);
+    const current = scope(selected);
+    if (current) this.clear(current.hostId);
+    else if (snapshot?.hostId) this.clear(snapshot.hostId);
+    else this.clear();
     if (!current || !plain(snapshot) || snapshot.hostId !== current.hostId || snapshot.epoch !== current.epoch ||
         !nonnegative(snapshot.cursor) || !Array.isArray(snapshot.tasks)) return false;
-    const bound = bindings(state, current.hostId);
+    const bound = bindings(state, current.hostId, connectionStatus?.defaultHostId);
     // Stable newest-first selection keeps a large legitimate fleet useful.
     // The display cap limits this projection, not the authoritative task list.
     const candidates = snapshot.tasks.map(raw => project(raw, current.hostId, bound)).filter(Boolean)
       .sort((a, b) => (b.task.createdAt || 0) - (a.task.createdAt || 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     const unique = new Map();
     for (const item of candidates) if (!unique.has(item.key)) unique.set(item.key, item);
-    this._snapshot = { ...current, cursor: snapshot.cursor, truncated: unique.size > MAX_PROJECTED_TASKS,
-      tasks: [...unique.values()].slice(0, MAX_PROJECTED_TASKS) };
+    this._snapshots.set(current.hostId, { ...current, cursor: snapshot.cursor, truncated: unique.size > MAX_PROJECTED_TASKS,
+      tasks: [...unique.values()].slice(0, MAX_PROJECTED_TASKS) });
     return true;
   }
 
   list(localPublicTasks, connectionStatus, state, botId = '') {
     const locals = (Array.isArray(localPublicTasks) ? localPublicTasks : []).map(cloneLocal).filter(Boolean);
     const filteredLocals = botId ? locals.filter(task => task.botId === botId) : locals;
-    const current = scope(connectionStatus), saved = this._snapshot;
-    if (!current || !saved || saved.hostId !== current.hostId || saved.epoch !== current.epoch) return filteredLocals;
-    const bound = bindings(state, current.hostId), usedIds = new Set(locals.map(task => task.id));
-    const remote = [];
-    for (const entry of saved.tasks) {
-      const task = entry.task;
-      if (!bound.has(task.botId) || botId && task.botId !== botId) continue;
-      const linked = locals.some(local => (local.remote === true || local.executorKind === 'remote') &&
-        local.hostId === current.hostId && local.botId === task.botId &&
-        (identity(local.remoteTaskId) && local.remoteTaskId === task.remoteTaskId || entry.requestId && local.id === entry.requestId));
-      if (linked) continue;
-      const base = 'remote_view_' + crypto.createHash('sha256').update(entry.key).digest('hex');
-      let id = base, suffix = 0;
-      while (usedIds.has(id)) id = base + '_' + ++suffix;
-      usedIds.add(id);
-      remote.push({ ...task, id });
+    const usedIds = new Set(locals.map(task => task.id)), remote = [];
+    for (const status of this._connections(connectionStatus)) {
+      const current = scope(status), saved = current && this._snapshots.get(current.hostId);
+      if (!current || !saved || saved.epoch !== current.epoch) continue;
+      const bound = bindings(state, current.hostId, connectionStatus?.defaultHostId);
+      for (const entry of saved.tasks) {
+        const task = entry.task;
+        if (!bound.has(task.botId) || botId && task.botId !== botId) continue;
+        const linked = locals.some(local => (local.remote === true || local.executorKind === 'remote') &&
+          local.hostId === current.hostId && local.botId === task.botId &&
+          (identity(local.remoteTaskId) && local.remoteTaskId === task.remoteTaskId || entry.requestId && local.id === entry.requestId));
+        if (linked) continue;
+        const base = 'remote_view_' + crypto.createHash('sha256').update(entry.key).digest('hex');
+        let id = base, suffix = 0;
+        while (usedIds.has(id)) id = base + '_' + ++suffix;
+        usedIds.add(id);
+        remote.push({ ...task, id });
+      }
     }
     return [...filteredLocals, ...remote];
   }

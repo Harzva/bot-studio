@@ -213,6 +213,25 @@ async function run() {
     assert.strictEqual(signal.aborted, true);
   });
 
+  await check('云桌面冷启动使用独立截止时间，普通请求和未知结果仍不重试', async () => {
+    let requests = 0;
+    const client = new NodeClient({ url: 'https://node.test', token: MASTER, timeout: 30, launchTimeout: 500, closeTimeout: 500,
+      fetch: async () => {
+        requests++;
+        await new Promise(resolve => setTimeout(resolve, 100));
+        return new Response('{"ok":true}');
+      }
+    });
+    assert.strictEqual((await client.executionScreen('owned_bot', 'launch', { app: 'browser' })).ok, true);
+    assert.strictEqual((await client.executionScreen('owned_bot', 'close', {})).ok, true);
+    assert.match((await client.health()).message, /超时 30ms/);
+    client.launchTimeout = 30;
+    client.closeTimeout = 30;
+    assert.match((await client.executionScreen('owned_bot', 'launch', { app: 'browser' })).message, /超时 30ms/);
+    assert.match((await client.executionScreen('owned_bot', 'close', {})).message, /超时 30ms/);
+    assert.strictEqual(requests, 5);
+  });
+
   await check('本地节点超过 4 MiB 的响应被停止接收', async () => {
     const large = await server((req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
