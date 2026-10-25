@@ -29,9 +29,48 @@ OpenBot 保留现有 Bot 和 ExecutorService，在执行器目录中新增已保
 运行本地定向测试：
 
 ```sh
-node --test test/agui-connections.test.js test/agui-conversation.test.js test/agui-executor.test.js test/agui-host.test.js
+npm run test:external-agui
 ```
 
 方案及真实 CXF/Kimi 回执位于父工作区 `research/external-agui-20261025/`；`decisions-v1.md` 记录评审取舍。LangGraph 复跑见其 `interop/README.md`，独立锁文件无需改变产品依赖。实际 UI、产物和未验证入口分别记录，不把 headless bridge 夹具算作 Electron 全链路或正式安装。正式 App、真实用户资料和生产服务不由这个独立候选替换。
+
+## 2026-10-25 独立候选验收记录
+
+本节依据父工作区 `research/external-agui-20261025/` 的现存证据记录；源码、目标页视觉、框架互通与独立包分别验收。源码、签名候选包、目标 UI 和无 debugger 普通生命周期均已通过下列有界验收；本次交付为独立可审阅候选，未安装替换正式 App。
+
+### 真实评审与实施取舍
+
+`reviews/external-agui-plan-cxf-r1/` 与 `reviews/external-agui-plan-kimi-r1/` 均有 exit 0 和非空回复；两者为 CONDITIONAL，最终取舍见 `decisions-v1.md`。实际路由分别为既有 CXF `deepseek-flash/deepseek_probe/low` 与 Kimi 原生 CLI `kimi-code/kimi-for-coding`；路由回执不独立证明服务端模型权重或计费。
+
+采纳了原始终态与官方 SDK 双重验证、宿主持久回执同事务历史、固定 Bot/连接/修订/generation/thread scope、纯文字能力和安全加密存储。实测 SDK middleware 位于兼容转换之后，可能看不到被转换的 `outcome:null`；最终用薄 HttpAgent 子类在 `super.run(input)` 的原始 Observable 上先检查，再沿官方 enforcement/verify/apply 处理。CXF 对 outcome 字段与 cancelled 的判断按实际规范校正；没有采用 Kimi 的双倍等待建议，因为额外等待不能证明远端已取消。停止仍沿既有有界清理、unknown 和人工核查，不自动重发。
+
+独立宿主复核发现同 ID renderer 消息可污染真实结果回执，现已对 AG-UI 同 ID 碰撞直接拒绝，原消息保留、结果 unknown、新历史不提交。还修正了空 token 到 transport 的窄投影、字面 loopback 地址规则、`botLive` 漏接 AG-UI，以及 companion 在回执提交前误报完成；companion 现等待 ExecutorService 成功结算后才发布完成。
+
+### 已取得的独立证据
+
+| 范围 | 结果与证据 | 适用边界 |
+| --- | --- | --- |
+| 协议与宿主 focused | 52/52，`agui-focused-native-fixes.tap` | 包含真实 HTTP、scope/历史、取消与迟到结果等定向检查 |
+| 宿主回归 | 135/135，`host-regression-r1.tap` | 原 API/native 与宿主契约回归 |
+| UI 基线与相关回归 | 370/370，`ui-baseline-tests.tap` | 基线和相关检查，不替代实际包交互 |
+| 真实 LangGraph 互通 | 5/5，`interop/test.log`、`interop/receipt.json` | LangGraph 1.5.2、EventEncoder/HttpAgent 1.0.3；合成确定回复，零模型调用 |
+| 源 Electron 功能 | `native-source-04/result.json`：5 组、5 次本机合成 HTTP、0 renderer errors，两次正常退出且归档校验完成 | 隔离合成 profile、mock keychain；不是实用钥匙串提示或真实远端模型验收 |
+| 最终原生目标页视觉 | `native-ui-review-final.json` 接受英语、中文各 11 张，共 22 张原生图；`ui-registration.json` 记录登记 | 审核源码 SHA `2e5909ebdc70a4e210c6adfa51fde7e554e7292a0fee6094f5bf9968b156f1f4`；浅色 1440/深色 980；设置、执行器选择/创建、聊天、停止等待与 unknown 核查目标状态 |
+
+52、135、370 是不同批次且存在交集，不能加总为一个测试总数。LangGraph 的 5/5 也不等于五个真实模型能力项或任意 AG-UI 框架均已通过。最后 22 张图由 Luna 接受的是列明目标范围；U01 不适用，U04/U06/U08 仍为部分覆盖，不是全 App 逐页、全翻译、手机或 Android 验收。980 窄侧栏的绑定副标签略有截断，识别前缀和页头仍可见；已有非 AG-UI 设置中文未作为全量翻译通过。
+
+### 包与普通生命周期
+
+`native-source-01` 和 `native-source-05` 的 debugger 退出检查超过原 60 秒界限，原始 quit/child-exit/归档失败证据保留。两次最终均观察到 code 0、无 signal 的较晚自行退出，但不把晚退改记为期限内通过，也没有证明共同根因。source03 的 fixture 归一化和 disposed 句柄失败同样保留；source04 及后续语言矩阵的正常退出证据独立记录，不能覆盖前述失败。
+
+冻结候选的 `release-check.json` 已通过源码、448 项 UI 基线保护资源、707 项生产依赖闭包及 ad-hoc 签名核对。源码 SHA `9566dd4e20731fcee61d36cb3e0c054f8c7192ec541777ec8ab6a52a934a03e6`，ASAR SHA `d64a509dcf08e26436806e3cab92b737fee6a01ec6c974f1825cd7da6dcd37b2`；路径和生产依赖摘要见 `package-identity.json`。文档与测试脚本不在产品源码摘要范围，最终记录更新未改变候选运行字节。
+
+实际包 `native-package-01/result.json` 通过 5 组检查、4 次本机 HTTP、0 renderer errors：两轮聊天、TaskBoard 独立 thread、本地停止后 unknown、无私人 Bot 数据出站，并正常退出和归档。Luna 逐张接受该包 10 张中文目标页面图，深色 980 控件未裁切；见 `native-package-review.json`。这不是英文包矩阵或全 App 视觉验收。
+
+`plain-package-02/result.json` 在同一签名候选、既有合成 profile 上，不附加 debugger，完成两次精确 PID 的原生菜单正常退出：退出约 2.93 秒和 14.35 秒，退出码均为 0、无 signal；资料归档各约 0.65 秒和 1.17 秒，均通过。Bot IDs/messages/aguiConversation 与加密连接 SHA 保持不变，30/60/60 秒原始时限未延长。它验证持久数据未新增，不是网络审计。
+
+初次 `plain-package-01` 仅匹配英文菜单，实际系统菜单为“退出 OpenBot”，因此窗口已出现仍报 readiness 超时。修正为精确英文/中文正常退出白名单，不匹配“退出并保留窗口”；旧失败保留。其 driver 结束后 PID 在人工清理前已经消失，退出原因和 code 未观察到，不声称正常退出；持久历史和加密连接摘要未变，见该目录 `post-failure-observation.json`。随后独立新目录的两次普通生命周期通过。
+
+最终机器可读清单见 `docs/external-agui-verification.json`；临时运行登记已按本任务精确路径注销，GUI reservation 按 owner/nonce 释放，见 `runtime-cleanup.json`、`gui-release.json`。正式 App、用户 home 和生产服务未由本任务替换；真实外部模型账户及真实钥匙串授权提示仍未验收。自托管 OpenBot 不代表连接的远端 Agent 或其模型也在本机，发送内容仍会按上述范围到达配置的服务。
 
 协议依据：[运行生命周期](https://docs.ag-ui.com/spec/1.0/events/lifecycle)、[运行输入](https://docs.ag-ui.com/spec/1.0/basic/run-input)、[HTTP/SSE](https://docs.ag-ui.com/spec/1.0/basic/transports/http-sse)。

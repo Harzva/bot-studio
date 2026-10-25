@@ -16,12 +16,17 @@ const EVIDENCE = path.join(ROOT, 'research/external-agui-20261025');
 const OWNER = 'EXTERNAL-AGUI-20261025';
 const NONCE = '794d7b51-66f7-4989-96f6-a11e510a7cfe';
 const LOCK = '/Users/mac/Applications/.OpenBot.canonical-install.lock/owner.json';
+const NORMAL_QUIT_LABELS = Object.freeze(['Quit OpenBot', '退出 OpenBot']);
+function normalQuitMenuScript() {
+  return ['set normalQuitLabel to ""', ...NORMAL_QUIT_LABELS.map(label =>
+    'if normalQuitLabel is "" and (exists menu item "' + label + '" of menu 1 of menu bar item 2 of menu bar 1) then set normalQuitLabel to "' + label + '"')];
+}
 const LIMITS = Object.freeze({ readyMs: 30000, quitExitMs: 60000, archiveMs: 60000, menuMs: 8000, commandMs: 3000, overallMs: 360000 });
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 let output, app, executable, profile, isolated, nativeReport, expectedAsar, baseline, child, watchdog;
 const report = { schema: 'openbot.agui-plain-lifecycle/1', ok: false, startedAt: new Date().toISOString(),
-  limits: LIMITS, launchArguments: ['--use-mock-keychain'], debuggerAttached: false, processSignalSent: false,
+  limits: LIMITS, normalQuitLabels: NORMAL_QUIT_LABELS, launchArguments: ['--use-mock-keychain'], debuggerAttached: false, processSignalSent: false,
   cycles: [], checks: [],
   scope: 'Synthetic profile, same signed candidate, two ordinary native window/quit cycles. No model request or network probe is initiated by this driver.',
   noReplayEvidence: 'Unchanged durable Bot IDs, messages and aguiConversation only; this is not a network audit.',
@@ -82,7 +87,7 @@ async function readyWindow(pid, current) {
     'if (count of matches) is not 1 then return "not-ready"',
     'tell (first application process whose unix id is ' + pid + ')',
     'if (count of windows) < 1 then return "not-ready"',
-    'if not (exists menu item "Quit OpenBot" of menu 1 of menu bar item 2 of menu bar 1) then return "not-ready"',
+    ...normalQuitMenuScript(), 'if normalQuitLabel is "" then return "not-ready"',
     'return "unique-owned-window-ready"', 'end tell', 'end tell'].join('\n');
   while (Date.now() < deadline) {
     if (current.exitCode !== null || current.signalCode !== null) throw Object.assign(new Error('Owned App exited before its native window was ready'), { code: 'AGUI_PLAIN_EARLY_EXIT' });
@@ -99,8 +104,9 @@ async function quitByExactPid(pid) {
   const script = ['tell application "System Events"', 'set ownedTargets to every application process whose unix id is ' + pid,
     'if (count of ownedTargets) is not 1 then error "Owned process is not uniquely present"',
     'tell (first application process whose unix id is ' + pid + ')', 'set frontmost to true',
-    'repeat 40 times', 'if exists menu item "Quit OpenBot" of menu 1 of menu bar item 2 of menu bar 1 then exit repeat', 'delay 0.1', 'end repeat',
-    'click menu item "Quit OpenBot" of menu 1 of menu bar item 2 of menu bar 1', 'end tell', 'end tell'].join('\n');
+    'repeat 40 times', ...normalQuitMenuScript(), 'if normalQuitLabel is not "" then exit repeat', 'delay 0.1', 'end repeat',
+    'if normalQuitLabel is "" then error "Exact normal Quit menu is unavailable"',
+    'click menu item normalQuitLabel of menu 1 of menu bar item 2 of menu bar 1', 'end tell', 'end tell'].join('\n');
   await runCommand('/usr/bin/osascript', ['-e', script], LIMITS.menuMs);
 }
 function exitByDeadline(promise, deadline) {
