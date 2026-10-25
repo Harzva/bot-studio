@@ -97,7 +97,15 @@
     ],
     "nativeConfirmation": "source inspected only; browser fixture uses an explicit dialog",
     "restart": "real backend startup reset under synthetic boundary; no Electron process restart",
-    "settingsNavigation": "fixture callback verified bot_nuwa; production Codex/API routing source reviewed"
+    "settingsNavigation": "fixture callback verified bot_nuwa; production Codex/API routing source reviewed",
+    "uiBaseline": {
+      "passed": 368,
+      "failed": 0,
+      "protectedFiles": 448,
+      "externalResourceTags": 138,
+      "log": "ui-baseline-final.tap",
+      "productCommit": "901a5f04454c38f2bb98159241af3bcfcd94bb19"
+    }
   },
   "limits": [
     "No model execution, account connection or real task acceptance.",

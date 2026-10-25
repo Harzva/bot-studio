@@ -458,7 +458,9 @@ const EXPECTED_ADDITIONS = Object.freeze([
   "renderer/openbot-mobile-web.css",
   "mobile-web/index.html",
   "mobile-web/styles.css",
-  "mobile-web/app.js"
+  "mobile-web/app.js",
+  "renderer/openbot-workspace-plan.js",
+  "renderer/openbot-workspace-plan.css"
 ]);
 const descriptorPath = 'renderer/ui-baseline.json';
 const approved = JSON.parse(fs.readFileSync(path.join(root, descriptorPath), 'utf8'));
@@ -482,7 +484,7 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('draft snapshot validates its schema2 mechanism; this is not visual approval', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, 'openbot-native-ui-20261025-mobile-web-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 446); assert.equal(result.externalResourceTags, 136);
+  assert.equal(result.id, 'openbot-source-ui-20261025-workspace-plan-browser-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 448); assert.equal(result.externalResourceTags, 138);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
@@ -569,8 +571,8 @@ test('CLI fails closed with a relative filename and no source contents when the 
 });
 
 // Explicit literals remain independent from the mutable descriptor under test.
-test('retains all149 legacy paths and exactly292 reviewed additions',()=>{
- assert.equal(EXPECTED_LEGACY.length,149);assert.equal(EXPECTED_ADDITIONS.length,297);
+test('retains all149 legacy paths and exactly299 reviewed additions',()=>{
+ assert.equal(EXPECTED_LEGACY.length,149);assert.equal(EXPECTED_ADDITIONS.length,299);
  assert.deepEqual(Object.keys(approved.files),[...EXPECTED_LEGACY,...EXPECTED_ADDITIONS]);
 });
 for(const file of EXPECTED_ADDITIONS)test('rejects changed addition: '+file,t=>{

@@ -9,12 +9,12 @@ const HTML = 'renderer/index.html';
 const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
-// Registered after actual source Electron interactions and native CXLuna review.
-// Evidence: docs/mobile-web-ui-review.json and actual source-window captures on the internal SSD.
-// Captured viewport and selector-label limits are recorded; packaged acceptance remains a separate gate.
+// Workspace-plan additions reviewed in a source browser with real isolated stores and native CXLuna.
+// Evidence: docs/workspace-plan-ui-review.json; native Electron and packaged acceptance are pending.
+// The prior 446 hashes, kernel provenance and installed-source hash are inherited, not a new install claim.
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261025-mobile-web-reviewed",
-  "uiSourceCommit": "39ac7c57a578937586fe5f751a9d1c031569e5ef",
+  "id": "openbot-source-ui-20261025-workspace-plan-browser-reviewed",
+  "uiSourceCommit": "901a5f04454c38f2bb98159241af3bcfcd94bb19",
   "kernelSourceCommit": "7b1c69d9e71e323afca66e5c63248e8dd0c743fe",
   "installedSourceSha256": "59c5c9ccecf438682aa275f01c150bf02b079139cec4139dabdafc49a4041361"
 });
@@ -466,7 +466,9 @@ const FILES = Object.freeze([
   "renderer/openbot-mobile-web.css",
   "mobile-web/index.html",
   "mobile-web/styles.css",
-  "mobile-web/app.js"
+  "mobile-web/app.js",
+  "renderer/openbot-workspace-plan.js",
+  "renderer/openbot-workspace-plan.css"
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
