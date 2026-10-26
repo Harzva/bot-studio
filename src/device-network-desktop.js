@@ -29,7 +29,9 @@ function createDeviceNetworkDesktop({dir,client}){
       const client=await this.nodeClient(deviceId),info=await client.executionDescribe();
       if(peer!==current||binding!==captured)throw fail('SESSION_CHANGED');
       if(!info.ok||!info.available||typeof info.host?.id!=='string'||!Array.isArray(info.bots))throw fail('EXECUTOR_UNAVAILABLE',409);
-      return {hostId:info.host.id,name:device.name,bots:info.bots.filter(b=>b.available===true),url:'https://openbot-device.invalid/d/'+captured+'/'+deviceId,token:'account-device-'+captured};
+      const bots=info.bots.filter(b=>b.available===true);
+      if(!bots.length)throw fail('NO_READY_BOTS',409);
+      return {hostId:info.host.id,name:device.name,bots,url:'https://openbot-device.invalid/d/'+captured+'/'+deviceId,token:'account-device-'+captured};
     },
     async fetch(expectedBinding,deviceId,url,options){
       const current=await sync();if(!current||binding!==expectedBinding)throw fail('ACCOUNT_CHANGED',403);

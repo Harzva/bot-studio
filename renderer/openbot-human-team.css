@@ -351,6 +351,40 @@
 #human-team-dialog .ht-room-members-disclosure[open] > .ht-room-members { max-height: 120px; overflow: auto; padding: 3px 0 0; border: 0; }
 #human-team-dialog .ht-team-app[data-active-pane="chat"] .ht-messages { min-height: 0; max-height: none; flex: 1 1 0; }
 
+/* The personal sign-in surface keeps the existing OpenBot palette and behavior, with less chrome. */
+#human-team-dialog[data-personal-mode="true"] .ht-header { background: var(--bg, #fff); }
+#human-team-dialog[data-personal-mode="true"] .ht-account-menu > summary,
+#human-team-dialog[data-personal-mode="true"] .ht-sign-out,
+#human-team-dialog[data-personal-mode="true"] .ht-close { border-color: transparent; background: transparent; }
+#human-team-dialog[data-personal-mode="true"] .ht-account-menu[open] > summary { color: var(--accent, #0866d5); }
+#human-team-dialog[data-personal-mode="true"] .ht-service-row { min-height: 36px; padding-block: 3px; border-bottom-color: transparent; }
+#human-team-dialog[data-personal-mode="true"] .ht-service-state { font-size: 10.5px; }
+#human-team-dialog[data-personal-mode="true"] .ht-connection-form { border-color: var(--border-soft, var(--border)); box-shadow: 0 5px 16px rgb(0 0 0 / 12%); }
+#human-team-dialog[data-personal-mode="true"] .ht-auth { max-width: 720px; margin: 30px auto 8px; gap: 42px; }
+#human-team-dialog[data-personal-mode="true"] .ht-auth-copy h2 { font-size: 19px; }
+#human-team-dialog[data-personal-mode="true"] .ht-auth-copy p { max-width: 32em; }
+#human-team-dialog[data-personal-mode="true"] .ht-auth-methods { gap: 11px; }
+#human-team-dialog[data-personal-mode="true"] .ht-auth-mode-group { display: flex; flex-wrap: wrap; gap: 18px; padding: 0; border: 0; background: transparent; }
+#human-team-dialog[data-personal-mode="true"] .ht-auth-mode { min-height: 28px; padding: 4px 0; border: 0; border-bottom: 1px solid transparent; border-radius: 0; color: var(--text-2, #51515a); font-size: 11.5px; }
+#human-team-dialog[data-personal-mode="true"] .ht-auth-mode:hover:not(:disabled) { background: transparent; color: var(--text, #222226); }
+#human-team-dialog[data-personal-mode="true"] .ht-auth-mode.is-active { border-color: transparent; border-bottom-color: var(--accent, #0866d5); background: transparent; color: var(--text, #222226); box-shadow: none; font-weight: 620; }
+#human-team-dialog[data-personal-mode="true"] .ht-auth-form { width: min(100%, 390px); gap: 11px; }
+#human-team-dialog[data-personal-mode="true"] .ht-auth-form .ht-field { gap: 4px; }
+#human-team-dialog[data-personal-mode="true"] .ht-auth-form input,
+#human-team-dialog[data-personal-mode="true"] .ht-account-form input { min-height: 36px; border-color: color-mix(in srgb, var(--text, #222226) 13%, var(--bg, #fff)); border-radius: 6px; background: var(--bg-panel, #fafafa); }
+#human-team-dialog[data-personal-mode="true"] .ht-button:not(.ht-primary):not(.ht-danger),
+#human-team-dialog[data-personal-mode="true"] .ht-close { border-color: transparent; background: transparent; }
+#human-team-dialog[data-personal-mode="true"] .ht-button:not(.ht-primary):not(.ht-danger):hover,
+#human-team-dialog[data-personal-mode="true"] .ht-close:hover { background: var(--bg-hover, #e9e9ed); }
+#human-team-dialog[data-personal-mode="true"][data-personal-view="login"][data-connection-open="true"] .ht-service-row { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 8px; }
+#human-team-dialog[data-personal-mode="true"][data-personal-view="login"][data-connection-open="true"] .ht-connection { display: grid; width: 100%; min-width: 0; grid-template-columns: minmax(0, 1fr); justify-items: end; }
+#human-team-dialog[data-personal-mode="true"][data-personal-view="login"][data-connection-open="true"] .ht-connection-form { position: static; width: min(100%, 440px); margin-top: 8px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+
+@media (min-width: 761px) {
+  #human-team-dialog[data-personal-mode="true"][data-personal-view="login"] .ht-window { height: auto; min-height: 0; max-height: calc(100vh - 36px); }
+  #human-team-dialog[data-personal-mode="true"][data-personal-view="login"] .ht-content { flex: 0 1 auto; padding-bottom: 30px; }
+}
+
 @media (max-width: 760px) {
   #human-team-dialog { padding: 10px; }
   #human-team-dialog .ht-window { width: 100%; height: 100%; min-height: 0; border-radius: 9px; }

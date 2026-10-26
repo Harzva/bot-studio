@@ -106,6 +106,10 @@ test('existing Node runtime accepts a task through reverse connection and preser
   const {createDeviceNetworkDesktop}=runtimeRequire('../src/device-network-desktop');
   const {accountDeviceNodeClient}=runtimeRequire('../src/device-network-node');
   const desktop=createDeviceNetworkDesktop({dir:path.join(f.dir,'desktop-adapter'),client:{principal:async()=>f.principals.get('a1'),status:async()=>({nodeURL:f.url()}),network:f.request('a1')}});
+  const modelBefore=runtime.state.bots[0].model;
+  runtime.state.bots[0].model='custom';
+  await assert.rejects(desktop.descriptor(b.id),{code:'HT_NETWORK_NO_READY_BOTS'});
+  runtime.state.bots[0].model=modelBefore;
   const descriptor=await desktop.descriptor(b.id);
   assert.equal(descriptor.bots[0].id,'alpha');
   const client=accountDeviceNodeClient(descriptor,async()=>({deviceFetch:(...args)=>desktop.fetch(...args)}));

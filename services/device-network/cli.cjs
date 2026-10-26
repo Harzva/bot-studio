@@ -86,7 +86,7 @@ async function main(args=process.argv.slice(2)){
         if(stored.identityURL!==requestedOrigin(options['--identity'])||stored.nodeURL!==requestedOrigin(options['--hub']))throw Object.assign(Error('HT_CLIENT_SIGN_OUT_REQUIRED'),{code:'HT_CLIENT_SIGN_OUT_REQUIRED'});
       }else await client.configure({identityURL:options['--identity'],nodeURL:options['--hub']});
       if(options['--employee']){
-        let password=options['--password-file']?readPrivateFile(options['--password-file'],512).toString('utf8').replace(/\r?\n$/,''):await promptSecret('Employee password: ',stop.signal);
+        let password=options['--password-file']?readPrivateFile(options['--password-file'],512).toString('utf8').replace(/\r?\n$/,''):await promptSecret('OpenBot account password: ',stop.signal);
         try{await client.signInPassword({employeeNumber:options['--employee'],password});}finally{password=null;}
       }else{
         await client.sendCode({email:options['--email']});

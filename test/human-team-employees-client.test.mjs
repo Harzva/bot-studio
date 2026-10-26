@@ -201,6 +201,76 @@ test('status invalidation during password rotation cannot strand a late candidat
   assert.equal(JSON.parse(await readFile(join(clientDir, 'settings.json'), 'utf8')).credential, undefined);
 });
 
+test('password rotation accepts its verified new session after a concurrent old-session status or principal invalidation', async t => {
+  for (const observer of ['status', 'principal', 'request']) await t.test(observer, async sub => {
+    const f = await fixture(sub), entered = deferred(), release = deferred();
+    let oldAuthorization, candidate, delay = false;
+    const { client } = await f.host(async (url, options) => {
+      const response = await fetch(url, options);
+      if (delay && url.endsWith('/employees/change-password')) candidate = response.headers.get('set-auth-token');
+      if (delay && url.endsWith('/get-session') && options.headers.authorization !== oldAuthorization) {
+        // The real identity service has already revoked the old session and
+        // verified the candidate. Delay only its delivery to the client.
+        const buffered = new Response(await response.arrayBuffer(), { status: response.status, headers: response.headers });
+        entered.resolve(); await release.promise; return buffered;
+      }
+      return response;
+    });
+    await client.signInPassword({ employeeNumber: 'admin', password: initial });
+    oldAuthorization = client.authorization(); delay = true;
+    const changing = client.changePassword({ currentPassword: initial, newPassword: permanent });
+    // Attach a rejection handler immediately while the deterministic gate is held.
+    const outcome = changing.then(value => ({ value }), error => ({ error }));
+    sub.after(() => release.resolve());
+    await entered.promise;
+    assert.ok(candidate);
+    const oldSession = await fetch(f.url + '/api/auth/get-session', { headers: { authorization: oldAuthorization } });
+    assert.equal(await oldSession.text(), 'null', 'real rotation revoked the old server session');
+    if (observer === 'status') assert.equal((await client.status()).signedIn, false);
+    else if (observer === 'principal') await assert.rejects(client.principal(), { code: 'HT_CLIENT_AUTH_REQUIRED' });
+    else await assert.rejects(client.request('state'), error => error.status === 401);
+    release.resolve();
+    const result = await outcome;
+    assert.ifError(result.error);
+    assert.equal(result.value.user.mustChangePassword, false);
+    assert.equal(client.authorization(), 'Bearer ' + candidate);
+    assert.equal((await client.status()).signedIn, true);
+    assert.equal((await client.principal()).mustChangePassword, false);
+    const accepted = await fetch(f.url + '/api/auth/get-session', { headers: { authorization: 'Bearer ' + candidate } });
+    assert.equal((await accepted.json()).user.mustChangePassword, false, 'accepted candidate remains usable at the identity service');
+  });
+});
+
+test('explicit cancellation after passive invalidation cannot resurrect a validated rotated session', async t => {
+  for (const action of ['signOut', 'configure', 'cancelSSO', 'close']) await t.test(action, async sub => {
+    const f = await fixture(sub), entered = deferred(), release = deferred();
+    let oldAuthorization, candidate, delay = false;
+    const { client, clientDir } = await f.host(async (url, options) => {
+      const response = await fetch(url, options);
+      if (delay && url.endsWith('/employees/change-password')) candidate = response.headers.get('set-auth-token');
+      if (delay && url.endsWith('/get-session') && options.headers.authorization !== oldAuthorization) {
+        const buffered = new Response(await response.arrayBuffer(), { status: response.status, headers: response.headers });
+        entered.resolve(); await release.promise; return buffered;
+      }
+      return response;
+    });
+    await client.signInPassword({ employeeNumber: 'admin', password: initial });
+    oldAuthorization = client.authorization(); delay = true;
+    const outcome = client.changePassword({ currentPassword: initial, newPassword: permanent }).then(value => ({ value }), error => ({ error }));
+    sub.after(() => release.resolve());
+    await entered.promise;
+    assert.equal((await client.status()).signedIn, false, 'passive invalidation occurred before the explicit fence');
+    const fenced = action === 'configure' ? client.configure({ identityURL: f.url, nodeURL: f.team.url }) : client[action]();
+    release.resolve();
+    const result = await outcome; await fenced;
+    assert.ok(['HT_SSO_CANCELLED', 'HT_CLIENT_CLOSED'].includes(result.error?.code), 'explicit fence must reject the candidate');
+    const candidateSession = await fetch(f.url + '/api/auth/get-session', { headers: { authorization: 'Bearer ' + candidate } });
+    assert.equal(await candidateSession.text(), 'null', 'the rejected candidate was revoked at the real identity service');
+    assert.equal(JSON.parse(await readFile(join(clientDir, 'settings.json'), 'utf8')).credential, undefined);
+    if (action !== 'close') assert.equal((await client.status()).signedIn, false);
+  });
+});
+
 test('capabilities expose only validated switches from an untrusted server response', async t => {
   const f = await fixture(t); let malformed = false;
   const { app } = await f.host((url, options) => url.endsWith('/employees/capabilities') ? Promise.resolve(Response.json({

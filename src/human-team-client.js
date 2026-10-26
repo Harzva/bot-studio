@@ -16,7 +16,7 @@ function origin(value) {
   return url.origin;
 }
 class HumanTeamClient {
-  #dir;#file;#encrypt;#decrypt;#persistSession;#fetch;#settings;#token=null;#generation=0;#queue=Promise.resolve();#controllers=new Set();#closed=false;#sso;#ssoEpoch=0;
+  #dir;#file;#encrypt;#decrypt;#persistSession;#fetch;#settings;#token=null;#generation=0;#invalidation=null;#queue=Promise.resolve();#controllers=new Set();#closed=false;#sso;#ssoEpoch=0;
   constructor({dir,encrypt,decrypt,persistSession=true,fetch=globalThis.fetch}) {
     if(!path.isAbsolute(dir||'')||(persistSession&&(typeof encrypt!=='function'||typeof decrypt!=='function'))||typeof persistSession!=='boolean'||typeof fetch!=='function')throw failure('HT_CLIENT_INVALID_OPTIONS');
     this.#persistSession=persistSession;
@@ -45,10 +45,15 @@ class HumanTeamClient {
     this.#assertOpen();const temp=this.#file+'.'+crypto.randomBytes(8).toString('hex')+'.tmp';let fd;
     try{fd=fs.openSync(temp,fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL,0o600);fs.writeFileSync(fd,JSON.stringify(settings));fs.fsyncSync(fd);fs.closeSync(fd);fd=undefined;fs.renameSync(temp,this.#file);}
     catch{if(fd!==undefined)fs.closeSync(fd);try{fs.unlinkSync(temp);}catch{}throw failure('HT_CLIENT_SAVE_FAILED');}
-    this.#settings=settings;this.#token=token;this.#generation++;
+    this.#settings=settings;this.#token=token;this.#generation++;this.#invalidation=null;
   }
   #serial(fn){const result=this.#queue.then(()=>{this.#assertOpen();return fn();});this.#queue=result.catch(()=>{});return result;}
-  #invalidate(snapshot){if(!this.#closed&&snapshot.generation===this.#generation&&snapshot.token===this.#token&&this.#token){const {credential,...settings}=this.#settings;this.#persist(settings,null);}}
+  #invalidate(snapshot){if(!this.#closed&&snapshot.generation===this.#generation&&snapshot.token===this.#token&&this.#token){
+    const {credential,...settings}=this.#settings;this.#persist(settings,null);
+    // Preserve only the exact passive invalidation's provenance. An in-flight
+    // employee rotation may still prove its newly minted session afterwards.
+    this.#invalidation={snapshot,generation:this.#generation};
+  }}
   async #discardSession(identityURL,token){
     if(typeof token!=='string'||!token.includes('.')||!/^[^\s]{1,8192}$/.test(token)||token===this.#token)return;
     try{await this.#fetch(identityURL+'/api/auth/sign-out',{method:'POST',redirect:'error',signal:AbortSignal.timeout(3000),headers:{'content-type':'application/json',origin:identityURL,authorization:'Bearer '+token},body:'{}'});}catch{/* Discarded credentials are never retained; server expiry covers an offline cleanup. */}
@@ -79,11 +84,17 @@ class HumanTeamClient {
   #publicUser(principal){return {id:principal.id,name:principal.name,email:principal.email,emailVerified:principal.emailVerified,
     employeeNumber:principal.employeeNumber,accountType:principal.accountType,isAccountAdmin:principal.isAccountAdmin,
     mustChangePassword:principal.mustChangePassword,hasPassword:principal.hasPassword};}
-  async #acceptToken(s,token,current=()=>true){
+  async #acceptToken(s,token,current=()=>true,{allowInvalidatedSnapshot=false}={}){
     if(!token?.includes('.')||!/^[^\s]{1,8192}$/.test(token))throw failure('HT_CLIENT_INVALID_RESPONSE');
     try{
     const principal=await this.#session(s,token);if(!principal)throw failure('HT_CLIENT_AUTH_REQUIRED');
-    if(!current()||s.generation!==this.#generation)throw failure('HT_SSO_CANCELLED');
+    const invalidated=this.#invalidation;
+    const rotatedAfterInvalidation=allowInvalidatedSnapshot&&invalidated&&invalidated.generation===this.#generation&&
+      invalidated.snapshot.generation===s.generation&&invalidated.snapshot.token===s.token&&this.#token===null&&
+      this.#settings.identityURL===s.identityURL&&this.#settings.nodeURL===s.nodeURL;
+    // Passive expiry is not an explicit cancellation. The epoch/current fence
+    // still rejects signOut, configure, cancelSSO, close and superseding sign-in.
+    if(!current()||s.generation!==this.#generation&&!rotatedAfterInvalidation)throw failure('HT_SSO_CANCELLED');
     if(this.#persistSession){
       let encrypted;try{encrypted=this.#encrypt(token);if(!Buffer.isBuffer(encrypted)||!encrypted.length||encrypted.length>24576)throw Error();}catch{throw failure('HT_CLIENT_ENCRYPTION_FAILED');}
       this.#persist({...this.#settings,credential:encrypted.toString('base64')},token);
@@ -114,7 +125,7 @@ class HumanTeamClient {
   #employeeAction(route,input,{rotate=false}={}){const cancelled=rotate?this.cancelSSO():Promise.resolve(),epoch=this.#ssoEpoch;return this.#serial(async()=>{
     await cancelled;if(rotate&&epoch!==this.#ssoEpoch)throw failure('HT_SSO_CANCELLED');const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');
     try{const response=await this.#http(s.identityURL+'/api/auth/employees/'+route,{body:input,token:s.token});
-      if(rotate)return this.#acceptToken(s,response.headers.get('set-auth-token'),()=>epoch===this.#ssoEpoch);
+      if(rotate)return this.#acceptToken(s,response.headers.get('set-auth-token'),()=>epoch===this.#ssoEpoch,{allowInvalidatedSnapshot:true});
       if(s.generation!==this.#generation)throw failure('HT_CLIENT_SESSION_CHANGED');
       return response.data;
     }catch(cause){if(cause.status===401&&cause.code!=='HT_INVALID_CREDENTIALS')this.#invalidate(s);throw cause;}
@@ -143,6 +154,6 @@ class HumanTeamClient {
   authorization(){const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');return 'Bearer '+s.token;}
   async request(action,input={}){if(!ACTIONS.has(action)&&action!=='teamResources')throw failure('HT_CLIENT_INVALID_ACTION');const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');try{const data=(await this.#http(s.nodeURL+'/api/human-team/'+action,{body:input,token:s.token})).data;if(s.generation!==this.#generation)throw failure('HT_CLIENT_SESSION_CHANGED');return data;}catch(cause){if(cause.status===401)this.#invalidate(s);throw cause;}}
   signOut(){const cancelled=this.cancelSSO();return this.#serial(async()=>{await cancelled;const s=this.#snapshot();if(s.token)await this.#http(s.identityURL+'/api/auth/sign-out',{body:{},token:s.token});const {credential,...settings}=this.#settings;this.#persist(settings,null);return {ok:true,configured:true,identityURL:s.identityURL,nodeURL:s.nodeURL,signedIn:false};});}
-  close(){this.#ssoEpoch++;this.#sso.close();this.#closed=true;for(const controller of this.#controllers)controller.abort();this.#controllers.clear();this.#token=null;}
+  close(){this.#ssoEpoch++;this.#sso.close();this.#closed=true;for(const controller of this.#controllers)controller.abort();this.#controllers.clear();this.#token=null;this.#invalidation=null;}
 }
 module.exports={HumanTeamClient};

@@ -14,10 +14,11 @@ function validateDesktopConfig(value) {
   for (const [botId, raw] of Object.entries(value.runtimes)) {
     const config = typeof raw === 'string' ? { socketPath: raw } : raw;
     if (!/^[a-zA-Z0-9_-]{1,80}$/.test(botId) || !plain(config) ||
-        Object.keys(config).some(key => !['socketPath', 'runtimeId'].includes(key)) ||
+        Object.keys(config).some(key => !['socketPath', 'runtimeId', 'workspace'].includes(key)) ||
         typeof config.socketPath !== 'string' || !path.isAbsolute(config.socketPath) ||
         config.socketPath.includes('\0') || Buffer.byteLength(config.socketPath) > 100 ||
-        (config.runtimeId !== undefined && !/^[A-Za-z0-9_-]{1,128}$/.test(config.runtimeId))) fail('桌面运行时映射无效');
+        (config.runtimeId !== undefined && !/^[A-Za-z0-9_-]{1,128}$/.test(config.runtimeId)) ||
+        (config.workspace !== undefined && (typeof config.workspace !== 'string' || !path.isAbsolute(config.workspace) || config.workspace.includes('\0')))) fail('桌面运行时映射无效');
     const socket = path.resolve(config.socketPath);
     if (sockets.has(socket) || config.runtimeId && identities.has(config.runtimeId)) fail('每个 Bot 需要独立的桌面控制通道和运行时身份');
     sockets.add(socket);

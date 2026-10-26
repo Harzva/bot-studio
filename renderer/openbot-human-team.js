@@ -2,6 +2,7 @@
   'use strict';
 
   var bridge = null;
+  var personalMode = false;
   var initialized = false;
   var open = false;
   var lifeEpoch = 0;
@@ -101,12 +102,12 @@
       ZW_CANCELLED: tr('收集已暂停或登录状态已变化。', 'Collection paused or your sign-in changed.'),
       ZW_NO_VISIBLE_MESSAGES: tr('这条会话没有可收集的用户或助手文字。', 'This conversation has no collectable user or assistant text.'),
       ZW_OUTBOX_FULL: tr('本机同步队列已满，请先处理现有记录。', 'The local sync queue is full. Resolve existing records first.'),
-      HT_AUTH_REQUIRED: tr('登录状态已失效，请重新登录。', 'Your sign-in expired. Please sign in again.'),
-      HT_CLIENT_AUTH_REQUIRED: tr('登录状态已失效，请重新登录。', 'Your sign-in expired. Please sign in again.'),
-      HT_INVALID_CREDENTIALS: tr('工号或密码错误，请重试。', 'Employee number or password is incorrect. Try again.'),
+      HT_AUTH_REQUIRED: personalMode ? tr('OpenBot 账号登录状态已失效，请重新登录。', 'Your OpenBot account sign-in expired. Please sign in again.') : tr('登录状态已失效，请重新登录。', 'Your sign-in expired. Please sign in again.'),
+      HT_CLIENT_AUTH_REQUIRED: personalMode ? tr('OpenBot 账号登录状态已失效，请重新登录。', 'Your OpenBot account sign-in expired. Please sign in again.') : tr('登录状态已失效，请重新登录。', 'Your sign-in expired. Please sign in again.'),
+      HT_INVALID_CREDENTIALS: personalMode ? tr('账号或密码错误，请重试。', 'Account or password is incorrect. Try again.') : tr('工号或密码错误，请重试。', 'Employee number or password is incorrect. Try again.'),
       HT_PASSWORD_POLICY: tr('密码需为 8–128 个字符。', 'Passwords must be 8–128 characters.'),
-      HT_PASSWORD_CHANGE_REQUIRED: tr('请先修改临时密码，再继续使用团队。', 'Change your temporary password before continuing.'),
-      HT_TEMPORARY_PASSWORD_EXPIRED: tr('临时密码已过期，请联系团队管理员重置。', 'The temporary password expired. Ask your team admin to reset it.'),
+      HT_PASSWORD_CHANGE_REQUIRED: personalMode ? tr('请先修改临时密码，再继续使用 OpenBot 账号。', 'Change your temporary password before continuing with your OpenBot account.') : tr('请先修改临时密码，再继续使用团队。', 'Change your temporary password before continuing.'),
+      HT_TEMPORARY_PASSWORD_EXPIRED: personalMode ? tr('OpenBot 账号的临时密码已过期，请联系 OpenBot 服务方重置。', 'The temporary password for this OpenBot account expired. Contact your OpenBot service operator to reset it.') : tr('临时密码已过期，请联系团队管理员重置。', 'The temporary password expired. Ask your team admin to reset it.'),
       HT_EMPLOYEE_EXISTS: tr('这个员工号已被使用，请换一个员工号。', 'That employee number is already in use. Choose another.'),
       HT_EMPLOYEE_NOT_FOUND: tr('没有找到该员工，请刷新列表后重试。', 'Employee not found. Refresh the list and try again.'),
       HT_ACCOUNT_ADMIN_REQUIRED: tr('只有账号管理员可以管理员工账号。', 'Only an account admin can manage employee accounts.'),
@@ -120,16 +121,16 @@
       HT_INVITE_INVALID: tr('邀请码已失效，请核对代码或联系管理员重新邀请。', 'This invite code has expired or is invalid. Check it or ask the admin for a new invite.'),
       HT_FORBIDDEN: tr('当前账号没有执行此操作或访问此内容的权限。', 'Your account is not allowed to perform this action or access this content.'),
       HT_STALE_REVISION: tr('团队信息已变化，请刷新后重新检查再试。', 'The team changed. Refresh, review the latest details, then try again.'),
-      HT_CLIENT_NETWORK: tr('无法连接团队服务，请检查网络和服务地址后重试。', 'Could not reach the team service. Check the network and service addresses, then try again.'),
+      HT_CLIENT_NETWORK: personalMode ? tr('无法连接 OpenBot 服务，请检查网络和服务地址后重试。', 'Could not reach the OpenBot service. Check the network and service addresses, then try again.') : tr('无法连接团队服务，请检查网络和服务地址后重试。', 'Could not reach the team service. Check the network and service addresses, then try again.'),
       HT_MAIL_UNAVAILABLE: tr('邮箱验证暂不可用，请联系管理员检查邮件服务。', 'Email verification is unavailable. Ask the admin to check the mail service.'),
       HT_SSO_UNAVAILABLE: tr('公司单点登录暂时不可用，请重试或使用其他登录方式。', 'Company sign-in is temporarily unavailable. Retry or use another sign-in method.'),
       HT_SSO_EXPIRED: tr('公司登录请求已过期，请重新开始。', 'The company sign-in request expired. Start again.'),
-      HT_SSO_CANCELLED: tr('公司登录已取消。', 'Company sign-in was cancelled.'),
+      HT_SSO_CANCELLED: personalMode ? tr('本次账号操作已取消，请重试。', 'This account action was cancelled. Try again.') : tr('公司登录已取消。', 'Company sign-in was cancelled.'),
       HT_SSO_DENIED: tr('公司账号未获准登录此团队。', 'The company account was not approved for this team.'),
       HT_SSO_PENDING: tr('请在浏览器中完成公司登录。', 'Complete company sign-in in the browser.'),
       HT_SSO_BROWSER_FAILED: tr('无法打开公司登录浏览器，请重试或使用其他登录方式。', 'The company sign-in browser could not be opened. Retry or use another sign-in method.'),
       HT_IDENTITY_UNAVAILABLE: tr('身份服务暂时无法连接，请检查网络后重试。', 'The identity service is unavailable. Check the network and try again.'),
-      HT_CLIENT_NOT_CONFIGURED: tr('请先配置身份服务和团队节点地址。', 'Configure both the identity service and team node addresses first.'),
+      HT_CLIENT_NOT_CONFIGURED: personalMode ? tr('请先配置 OpenBot 账号与设备服务地址。', 'Configure the OpenBot account and device service addresses first.') : tr('请先配置身份服务和团队节点地址。', 'Configure both the identity service and team node addresses first.'),
       HT_EXECUTOR_UNAVAILABLE: tr('所选成员的本机执行器当前不可用，群聊 AI 代班未启动；部门建议会独立使用主脑的私密调用。', 'The selected member’s local executor is unavailable, so group AI did not start. Department suggestions use a separate private call to the main Bot.'),
       HT_PROPOSAL_STALE: tr('这条建议已过期，请重新生成后再创建。', 'This suggestion is stale. Generate it again before creating the workspace.'),
       HT_PROPOSAL_INVALID: tr('未能生成可核对的建议，请调整目标后重试。', 'The suggestion could not be verified. Adjust the goal and try again.'),
@@ -138,8 +139,8 @@
       HT_AI_BUDGET: tr('这条消息已达到可启动的代班数量上限。', 'This message has reached the limit for AI delegates.'),
       HT_AI_DISABLED: tr('目标成员尚未授权 AI 代班，请先取得其授权。', 'The selected member has not authorized an AI delegate.'),
       HT_TAKEBACK_REQUIRED: tr('请先接回真人操作，再发送群消息。', 'Take back control before sending a human group message.'),
-      HT_CLIENT_SIGN_OUT_REQUIRED: tr('请先退出团队账号，再修改服务地址。', 'Sign out before changing the service addresses.'),
-      HT_SIGNOUT_REQUIRED: tr('请先退出团队账号，再启动或调整本机节点。', 'Sign out before starting or changing the local node.'),
+      HT_CLIENT_SIGN_OUT_REQUIRED: personalMode ? tr('请先退出 OpenBot 账号，再修改服务地址。', 'Sign out of your OpenBot account before changing the service addresses.') : tr('请先退出团队账号，再修改服务地址。', 'Sign out before changing the service addresses.'),
+      HT_SIGNOUT_REQUIRED: personalMode ? tr('请先退出 OpenBot 账号，再启动或调整本机节点。', 'Sign out of your OpenBot account before starting or changing the local node.') : tr('请先退出团队账号，再启动或调整本机节点。', 'Sign out before starting or changing the local node.'),
       HT_NODE_IN_USE: tr('本机节点正在使用其他身份服务；请重启应用后再更换。', 'The local node is using another identity service. Restart the app before changing it.'),
       HT_CLIENT_HTTPS_REQUIRED: tr('远程服务地址必须使用 HTTPS；本机服务可使用 HTTP。', 'Remote service addresses must use HTTPS. Local services may use HTTP.'),
       HT_CLIENT_INVALID_URL: tr('服务地址无效，请检查 URL 后重试。', 'The service address is invalid. Check the URL and try again.'),
@@ -150,16 +151,18 @@
       HT_CLIENT_SESSION_CHANGED: tr('登录状态已变化，请重新读取团队信息后继续。', 'Your sign-in changed. Reload the team state before continuing.'),
       HT_LIMIT: tr('已达到团队服务的数量上限。', 'The team service has reached an item limit.'),
       HT_NETWORK_DEVICE_OFFLINE: tr('设备离线或未启用接收任务。', 'The device is offline or task execution is disabled.'),
+      HT_NETWORK_UNAVAILABLE: personalMode ? tr('OpenBot 设备服务暂不可用。', 'The OpenBot device service is unavailable.') : tr('设备服务暂不可用。', 'The device service is unavailable.'),
+      HT_NETWORK_NO_READY_BOTS: personalMode ? tr('设备已连接，但还没有可以执行任务的 BOT；请先在目标设备配置模型。', 'The device is connected, but it has no Bot ready to run tasks. Configure a model on the target device first.') : tr('目标设备没有已配置模型且可执行任务的 BOT。', 'The target device has no configured Bot ready to run tasks.'),
       HT_NETWORK_ACCOUNT_CHANGED: tr('请登录保存此连接时使用的 OpenBot 账号和服务。', 'Sign in to the OpenBot account and service used to save this connection.'),
       HT_NETWORK_DEVICE_REVOKED: tr('此设备的连接已撤销。', 'This device connection was revoked.'),
       HT_NETWORK_EXECUTOR_UNAVAILABLE: tr('目标设备的 Node 执行器尚未就绪。', 'The target Node executor is not ready.'),
       HT_INVALID_INPUT: tr('部分信息无效，请检查输入后重试。', 'Some input is invalid. Review it and try again.')
     };
-    return messages[code] || tr('团队操作未完成，请检查连接、权限和输入后重试。', 'The team action did not complete. Check the connection, access and input, then try again.');
+    return messages[code] || (personalMode ? tr('操作未完成，请检查连接、权限和输入后重试。', 'The action did not complete. Check the connection, access and input, then try again.') : tr('团队操作未完成，请检查连接、权限和输入后重试。', 'The team action did not complete. Check the connection, access and input, then try again.'));
   }
   function call(action, input) {
     if (!bridge || typeof bridge.humanTeam !== 'function') {
-      return Promise.reject(new Error(tr('真人团队服务尚未连接。请关闭后重试。', 'The human team service is not connected. Close this window and try again.')));
+      return Promise.reject(new Error(personalMode ? tr('OpenBot 账号与设备服务尚未连接。请关闭后重试。', 'The OpenBot account and device service is not connected. Close this window and try again.') : tr('真人团队服务尚未连接。请关闭后重试。', 'The human team service is not connected. Close this window and try again.')));
     }
     var result;
     try { result = bridge.humanTeam(action, input || {}); }
@@ -167,7 +170,7 @@
     return Promise.resolve(result).then(function (response) {
       if (!response || response.ok === false) {
         if (dom.overlay) dom.overlay.dataset.lastErrorCode = response && /^HT_[A-Z0-9_]{1,64}$/.test(response.code || '') ? response.code : 'HT_UNAVAILABLE';
-        var error = new Error(response && (response.message || response.error) || tr('团队服务请求失败。', 'The team service request failed.'));
+        var error = new Error(response && (response.message || response.error) || (personalMode ? tr('OpenBot 服务请求失败。', 'The OpenBot service request failed.') : tr('团队服务请求失败。', 'The team service request failed.')));
         if (response && response.code) error.code = response.code;
         throw error;
       }
@@ -188,6 +191,16 @@
   }
   function accountMenuMarkup(user) {
     var items = [];
+    if (personalMode) {
+      if (user && user.mustChangePassword !== true) {
+        var personalNetwork = model.status && model.status.network;
+        var personalCount = personalNetwork && personalNetwork.available ? (personalNetwork.devices || []).filter(function (d) { return !d.revoked; }).length : null;
+        items.push('<button type="button" data-account-action="devices" data-focus-key="account-devices">' + esc(tr('我的设备', 'My devices') + (personalCount === null ? '' : ' (' + personalCount + ')')) + '</button>');
+      }
+      if (user && user.hasPassword === true && user.mustChangePassword !== true) items.push('<button type="button" data-account-action="change-password" data-focus-key="account-change-password">' + esc(tr('修改个人密码', 'Change personal password')) + '</button>');
+      if (!items.length) items.push('<p class="ht-account-note">' + esc(tr('当前没有其他可用的账号设置。', 'No other account settings are available.')) + '</p>');
+      return items.join('');
+    }
     if (user && user.mustChangePassword !== true) {
       var network = model.status && model.status.network;
       var count = network && network.available ? (network.devices || []).filter(function (d) { return !d.revoked; }).length : null;
@@ -211,10 +224,12 @@
     dom.accountMenu.hidden = !current;
     if (!current) dom.accountMenu.open = false;
     if (dom.accountSummary && dom.accountSummary.textContent !== summary) dom.accountSummary.textContent = summary;
-    if (dom.accountSummary) dom.accountSummary.setAttribute('aria-label', current ? tr('账户选项：', 'Account options: ') + summary : tr('账户选项', 'Account options'));
+    if (dom.accountSummary) dom.accountSummary.setAttribute('aria-label', current ? (personalMode ? tr('账号与设备：', 'Account and devices: ') : tr('账户选项：', 'Account options: ')) + summary : personalMode ? tr('账号与设备', 'Account and devices') : tr('账户选项', 'Account options'));
+    if (dom.accountActions) dom.accountActions.setAttribute('aria-label', personalMode ? tr('账号与设备', 'Account and devices') : tr('账户选项', 'Account options'));
     var menuHTML = current ? accountMenuMarkup(current) : '';
     if (dom.accountActions && dom.accountActions.innerHTML !== menuHTML) dom.accountActions.innerHTML = menuHTML;
     dom.signOut.hidden = !(model.status && model.status.signedIn);
+    dom.signOut.textContent = personalMode ? tr('退出 OpenBot 账号', 'Sign out of OpenBot') : tr('退出登录', 'Sign out');
   }
   function currentState() { return model.state || { account: null, teams: [], departments: [], members: [], rooms: [], transfers: [] }; }
   function teams() { return Array.isArray(currentState().teams) ? currentState().teams : []; }
@@ -333,16 +348,21 @@
     var identity = inputValue('identityURL', status.identityURL || '');
     var node = inputValue('nodeURL', status.nodeURL || '');
     var summary = status.configured
-      ? tr('服务地址已配置', 'Service addresses configured')
-      : tr('尚未配置团队服务地址', 'Team service addresses are not configured');
+      ? (personalMode ? tr('OpenBot 账号与设备服务地址已配置', 'OpenBot account and device service addresses configured') : tr('服务地址已配置', 'Service addresses configured'))
+      : (personalMode ? tr('尚未配置 OpenBot 账号与设备服务地址', 'OpenBot account and device service addresses are not configured') : tr('尚未配置团队服务地址', 'Team service addresses are not configured'));
+    var identityLabel = personalMode ? tr('OpenBot 账号服务 URL', 'OpenBot account service URL') : tr('身份服务 URL', 'Identity service URL');
+    var nodeLabel = personalMode ? tr('OpenBot 设备服务 URL', 'OpenBot device service URL') : tr('团队节点 URL', 'Team node URL');
+    var localNodeHelp = personalMode
+      ? tr('本机节点只在这台 Mac 保存协同数据。其他设备请填写服务提供方给出的地址。', 'The local node stores collaboration data only on this Mac. On other devices, enter the address provided by your service operator.')
+      : tr('本机节点只保存团队数据在这台 Mac 上。其他设备请填写团队管理员提供的服务地址。', 'The local node stores team data on this Mac. On other devices, enter the service address provided by the team admin.');
     return '<div class="ht-service-row">' +
       '<span class="ht-service-state">' + esc(summary) + '</span>' +
       '<details class="ht-connection"' + (connectionOpen ? ' open' : '') + ' data-connection-details data-detail-key="connection">' +
-        '<summary>' + esc(tr('连接设置', 'Connection settings')) + '</summary>' +
+        '<summary>' + esc(personalMode ? tr('服务设置', 'Service settings') : tr('连接设置', 'Connection settings')) + '</summary>' +
         '<form class="ht-connection-form" data-form="configure">' +
-          '<label class="ht-field"><span>' + esc(tr('身份服务 URL', 'Identity service URL')) + '</span><input type="url" name="identityURL" autocomplete="url" required maxlength="2048" data-focus-key="identity-url" value="' + esc(identity) + '"></label>' +
-          '<label class="ht-field"><span>' + esc(tr('团队节点 URL', 'Team node URL')) + '</span><input type="url" name="nodeURL" autocomplete="url" required maxlength="2048" data-focus-key="node-url" value="' + esc(node) + '"></label>' +
-          '<div class="ht-local-node"><p class="ht-help">' + esc(tr('本机节点只保存团队数据在这台 Mac 上。其他设备请填写团队管理员提供的服务地址。', 'The local node stores team data on this Mac. On other devices, enter the service address provided by the team admin.')) + '</p>' + (status.signedIn ? '<p class="ht-help">' + esc(tr('启动本机节点前请先退出团队账号。', 'Sign out before starting the local node.')) + '</p>' : '') + '<button class="ht-button ht-quiet" type="button" data-action="start-local-node" data-focus-key="start-local-node"' + (status.signedIn ? ' disabled' : '') + '>' + esc(tr('在这台 Mac 保存团队数据', 'Store team data on this Mac')) + '</button></div>' +
+          '<label class="ht-field"><span>' + esc(identityLabel) + '</span><input type="url" name="identityURL" autocomplete="url" required maxlength="2048" data-focus-key="identity-url" value="' + esc(identity) + '"></label>' +
+          '<label class="ht-field"><span>' + esc(nodeLabel) + '</span><input type="url" name="nodeURL" autocomplete="url" required maxlength="2048" data-focus-key="node-url" value="' + esc(node) + '"></label>' +
+          '<div class="ht-local-node"><p class="ht-help">' + esc(localNodeHelp) + '</p>' + (status.signedIn ? '<p class="ht-help">' + esc(personalMode ? tr('启动本机节点前请先退出 OpenBot 账号。', 'Sign out of OpenBot before starting the local node.') : tr('启动本机节点前请先退出团队账号。', 'Sign out before starting the local node.')) + '</p>' : '') + '<button class="ht-button ht-quiet" type="button" data-action="start-local-node" data-focus-key="start-local-node"' + (status.signedIn ? ' disabled' : '') + '>' + esc(personalMode ? tr('在这台 Mac 保存本机数据', 'Store local data on this Mac') : tr('在这台 Mac 保存团队数据', 'Store team data on this Mac')) + '</button></div>' +
           '<button class="ht-button" type="submit" data-submit>' + esc(tr('保存地址', 'Save addresses')) + '</button>' +
         '</form>' +
       '</details>' +
@@ -350,6 +370,7 @@
   }
   function closeConnectionSettings() {
     connectionOpen = false;
+    if (personalMode && dom.overlay) dom.overlay.setAttribute('data-connection-open', 'false');
     var details = dom.content && dom.content.querySelector('[data-connection-details]');
     if (details) details.open = false;
   }
@@ -565,6 +586,15 @@
   }
   function cancelSSOFlow(options) {
     options = options || {};
+    if (personalMode) {
+      clearSSOPollTimer();
+      ssoFlowEpoch++;
+      ssoFlow = null;
+      ssoStarting = false;
+      ssoCancelling = false;
+      ssoStartPromise = null;
+      return Promise.resolve(null);
+    }
     var hadWork = !!(ssoFlow || ssoStarting || ssoStartPromise);
     if (!hadWork) return Promise.resolve(null);
     var ticket = lifeEpoch;
@@ -602,32 +632,43 @@
     });
   }
   function authModeMarkup() {
+    if (personalMode) {
+      if (authCapabilitiesError) {
+        return '<div class="ht-auth-capability" role="status"><span>' + esc(authCapabilitiesError) + '</span><button class="ht-button ht-quiet" type="button" data-action="retry-auth-capabilities" data-focus-key="retry-auth-capabilities">' + esc(tr('重试', 'Retry')) + '</button></div>';
+      }
+      if (authCapabilitiesLoading) return '<p class="ht-auth-capability" role="status">' + esc(tr('正在检查登录方式…', 'Checking sign-in methods…')) + '</p>';
+      var personalMethods = [];
+      if (authCapabilities.passwordLogin) personalMethods.push('<button type="button" class="ht-auth-mode' + (authMode === 'employee' ? ' is-active' : '') + '" data-auth-mode="employee" aria-pressed="' + String(authMode === 'employee') + '" data-focus-key="auth-mode-employee">' + esc(tr('账号和密码', 'Account and password')) + '</button>');
+      if (authCapabilities.emailLogin) personalMethods.push('<button type="button" class="ht-auth-mode' + (authMode === 'email' ? ' is-active' : '') + '" data-auth-mode="email" aria-pressed="' + String(authMode === 'email') + '" data-focus-key="auth-mode-email">' + esc(tr('邮箱验证码', 'Email code')) + '</button>');
+      if (personalMethods.length < 2) return '';
+      return '<div class="ht-auth-mode-group" role="group" aria-label="' + esc(tr('登录方式', 'Sign-in method')) + '">' + personalMethods.join('') + '</div>';
+    }
     var capabilityNote = '';
     if (authCapabilitiesError) {
       capabilityNote = '<div class="ht-auth-capability" role="status"><span>' + esc(authCapabilitiesError) + '</span><button class="ht-button ht-quiet" type="button" data-action="retry-auth-capabilities" data-focus-key="retry-auth-capabilities">' + esc(tr('重试', 'Retry')) + '</button></div>';
     } else if (authCapabilitiesLoading) {
       capabilityNote = '<p class="ht-auth-capability" role="status">' + esc(tr('正在检查身份服务的登录方式…', 'Checking identity-service sign-in methods…')) + '</p>';
     } else if (!authCapabilities.passwordLogin && authCapabilities.emailLogin) {
-      capabilityNote = '<p class="ht-auth-capability" role="status">' + esc(tr('需升级身份服务才能启用工号密码登录。', 'Upgrade the identity service to enable employee-password sign-in.')) + '</p>';
+      capabilityNote = '<p class="ht-auth-capability" role="status">' + esc(personalMode ? tr('当前服务未启用账号密码登录，请使用邮箱验证码。', 'Account-and-password sign-in is unavailable. Use an email code.') : tr('需升级身份服务才能启用工号密码登录。', 'Upgrade the identity service to enable employee-password sign-in.')) + '</p>';
     } else if (!authCapabilities.passwordLogin && !authCapabilities.emailLogin) {
-      capabilityNote = '<p class="ht-auth-capability" role="status">' + esc(tr('此身份服务没有可用的登录方式，请联系管理员。', 'This identity service has no available sign-in method. Contact the admin.')) + '</p>';
+      capabilityNote = '<p class="ht-auth-capability" role="status">' + esc(personalMode ? tr('此身份服务没有可用的登录方式。', 'This identity service has no available sign-in method.') : tr('此身份服务没有可用的登录方式，请联系管理员。', 'This identity service has no available sign-in method. Contact the admin.')) + '</p>';
     } else if (!authCapabilities.emailLogin) {
-      capabilityNote = '<p class="ht-auth-capability" role="status">' + esc(tr('邮箱验证码登录/自助注册暂不可用；请联系管理员配置邮件服务。工号密码登录已启用。', 'Email sign-in and self-service registration are unavailable. Ask the admin to configure mail; employee password sign-in is enabled.')) + '</p>';
+      capabilityNote = '<p class="ht-auth-capability" role="status">' + esc(personalMode ? tr('邮箱验证码登录暂不可用；账号密码登录已启用。', 'Email-code sign-in is unavailable; account-and-password sign-in is enabled.') : tr('邮箱验证码登录/自助注册暂不可用；请联系管理员配置邮件服务。工号密码登录已启用。', 'Email sign-in and self-service registration are unavailable. Ask the admin to configure mail; employee password sign-in is enabled.')) + '</p>';
     }
     var emailLabel = authCapabilitiesLoading ? tr('邮箱登录（检查中）', 'Email sign-in (checking)') : tr('邮箱验证码登录/注册', 'Email code sign-in / register');
     return '<div class="ht-auth-mode-group" role="group" aria-label="' + esc(tr('登录方式', 'Sign-in method')) + '">' +
-      '<button type="button" class="ht-auth-mode' + (authMode === 'employee' ? ' is-active' : '') + '" data-auth-mode="employee" aria-pressed="' + String(authMode === 'employee') + '" data-focus-key="auth-mode-employee"' + (authCapabilities.passwordLogin ? '' : ' disabled') + '>' + esc(tr('工号和密码', 'Employee number and password')) + '</button>' +
+      '<button type="button" class="ht-auth-mode' + (authMode === 'employee' ? ' is-active' : '') + '" data-auth-mode="employee" aria-pressed="' + String(authMode === 'employee') + '" data-focus-key="auth-mode-employee"' + (authCapabilities.passwordLogin ? '' : ' disabled') + '>' + esc(personalMode ? tr('账号和密码', 'Account and password') : tr('工号和密码', 'Employee number and password')) + '</button>' +
       '<button type="button" class="ht-auth-mode' + (authMode === 'email' ? ' is-active' : '') + '" data-auth-mode="email" aria-pressed="' + String(authMode === 'email') + '" data-focus-key="auth-mode-email"' + (authCapabilities.emailLogin ? '' : ' disabled') + '>' + esc(emailLabel) + '</button>' +
       '</div>' +
       capabilityNote;
   }
   function employeeAuthForm() {
-    if (!authCapabilities.passwordLogin) return '<p class="ht-help" role="status">' + esc(authCapabilities.emailLogin ? tr('需升级身份服务才能启用工号密码登录。', 'Upgrade the identity service to enable employee-password sign-in.') : tr('此身份服务没有可用的登录方式，请联系管理员。', 'This identity service has no available sign-in method. Contact the admin.')) + '</p>';
+    if (!authCapabilities.passwordLogin) return '<p class="ht-help" role="status">' + esc(authCapabilities.emailLogin ? (personalMode ? tr('当前服务未启用账号密码登录，请使用邮箱验证码。', 'Account-and-password sign-in is unavailable. Use an email code.') : tr('需升级身份服务才能启用工号密码登录。', 'Upgrade the identity service to enable employee-password sign-in.')) : (personalMode ? tr('此身份服务没有可用的登录方式。', 'This identity service has no available sign-in method.') : tr('此身份服务没有可用的登录方式，请联系管理员。', 'This identity service has no available sign-in method. Contact the admin.'))) + '</p>';
     return '<form class="ht-auth-form" data-form="auth-password" data-lock-on-busy>' +
-      '<label class="ht-field"><span>' + esc(tr('员工号', 'Employee number')) + '</span><input name="employeeNumber" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="1" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" data-focus-key="auth-employee-number" value="' + esc(inputValue('authEmployeeNumber')) + '"></label>' +
+      '<label class="ht-field"><span>' + esc(personalMode ? tr('OpenBot 账号', 'OpenBot account') : tr('员工号', 'Employee number')) + '</span><input name="employeeNumber" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="1" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" data-focus-key="auth-employee-number" value="' + esc(inputValue('authEmployeeNumber')) + '"></label>' +
       '<label class="ht-field"><span>' + esc(tr('密码', 'Password')) + '</span><input name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128" data-focus-key="auth-password"></label>' +
       '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-focus-key="auth-password-submit" data-submit>' + esc(tr('登录', 'Sign in')) + '</button></div>' +
-      '<p class="ht-help">' + esc(tr('工号密码在团队身份服务内验证，不需要邮箱。', 'Employee credentials are verified by the team identity service and do not require email.')) + '</p>' +
+      (personalMode ? '' : '<p class="ht-help">' + esc(tr('工号密码在团队身份服务内验证，不需要邮箱。', 'Employee credentials are verified by the team identity service and do not require email.')) + '</p>') +
     '</form>';
   }
   function emailAuthForm() {
@@ -637,7 +678,7 @@
       '<label class="ht-field"><span>' + esc(tr('邮箱', 'Email')) + '</span><input name="email" type="email" inputmode="email" autocomplete="email" required maxlength="254" data-focus-key="auth-email" value="' + esc(email) + '"></label>' +
       (codeReady ? '<label class="ht-field"><span>' + esc(tr('邮箱验证码', 'Email code')) + '</span><input name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" required maxlength="12" data-focus-key="auth-otp" value="' + esc(inputValue('otp')) + '"></label>' +
         '<label class="ht-field"><span>' + esc(tr('显示名称（可选）', 'Display name (optional)')) + '</span><input name="name" type="text" autocomplete="name" maxlength="120" data-focus-key="auth-name" value="' + esc(inputValue('name')) + '"></label>' +
-        '<p class="ht-help">' + esc(tr('验证码已发送到此邮箱。验证通过后可创建邮箱账号。', 'A code was sent to this email. Verifying it can create an email account.')) + '</p>' : '') +
+        '<p class="ht-help">' + esc(personalMode ? tr('验证码已发送到此邮箱。验证后可登录或创建 OpenBot 个人账号。', 'A code was sent to this email. Verify it to sign in or create a personal OpenBot account.') : tr('验证码已发送到此邮箱。验证通过后可创建邮箱账号。', 'A code was sent to this email. Verifying it can create an email account.')) + '</p>' : '') +
       '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-auth-submit="' + (codeReady ? 'signIn' : 'sendCode') + '" data-focus-key="auth-submit" data-submit>' + esc(codeReady ? tr('验证并登录', 'Verify and sign in') : tr('发送验证码', 'Send code')) + '</button>' +
         (codeReady ? '<button class="ht-button ht-quiet" type="button" data-action="resend-code" data-focus-key="auth-resend">' + esc(tr('重新发送', 'Send again')) + '</button>' : '') +
       '</div>' +
@@ -646,20 +687,29 @@
   function authMarkup() {
     var status = model.status || {};
     var configured = !!status.configured;
+    if (personalMode && !authCapabilities.passwordLogin && authCapabilities.emailLogin) authMode = 'email';
+    else if (personalMode && authMode === 'email' && !authCapabilities.emailLogin) authMode = 'employee';
     var method = authMode === 'email' && authCapabilities.emailLogin ? emailAuthForm() : employeeAuthForm();
+    var heading = personalMode ? (configured ? tr('登录 OpenBot', 'Sign in to OpenBot') : tr('配置 OpenBot 服务', 'Configure OpenBot services')) : (configured ? tr('登录团队账号', 'Sign in to your team') : tr('先配置团队服务', 'Configure the team service first'));
+    var description = personalMode
+      ? (configured ? tr('登录后管理账号和已连接设备。', 'Sign in to manage your account and connected devices.') : tr('填写服务提供方给出的账号与设备地址。', 'Enter the account and device addresses supplied by your service operator.'))
+      : (configured ? tr('工号密码、已验证邮箱和公司单点登录均由团队身份服务验证；团队权限不按邮箱域名推断。', 'Employee credentials, verified email and company sign-in are checked by the team identity service. Team access is never inferred from an email domain.') : tr('服务地址由你或团队部署者提供；首次使用不会填入示例地址。', 'Use addresses supplied by your team or service operator. No example addresses are prefilled.'));
     return '<section class="ht-auth">' +
-      '<div class="ht-auth-copy"><h2>' + esc(configured ? tr('登录团队账号', 'Sign in to your team') : tr('先配置团队服务', 'Configure the team service first')) + '</h2>' +
-        '<p>' + esc(configured ? tr('工号密码、已验证邮箱和公司单点登录均由团队身份服务验证；团队权限不按邮箱域名推断。', 'Employee credentials, verified email and company sign-in are checked by the team identity service. Team access is never inferred from an email domain.') : tr('服务地址由你或团队部署者提供；首次使用不会填入示例地址。', 'Use addresses supplied by your team or service operator. No example addresses are prefilled.')) + '</p>' +
+      '<div class="ht-auth-copy"><h2>' + esc(heading) + '</h2>' +
+        '<p>' + esc(description) + '</p>' +
       '</div>' +
-      (configured ? '<div class="ht-auth-methods">' + authModeMarkup() + ssoMarkup() + method + '</div>' : '<p class="ht-help">' + esc(tr('展开“连接设置”填写两项服务地址，然后保存。', 'Open Connection settings, enter both service addresses, and save.')) + '</p>') +
+      (configured ? '<div class="ht-auth-methods">' + authModeMarkup() + (personalMode ? '' : ssoMarkup()) + method + '</div>' : '<p class="ht-help">' + esc(personalMode ? tr('展开“服务设置”，填写两项地址并保存。', 'Open Service settings, enter both addresses, and save.') : tr('展开“连接设置”填写两项服务地址，然后保存。', 'Open Connection settings, enter both service addresses, and save.')) + '</p>') +
     '</section>';
   }
-  function accountPanelHeading(title, description) {
-    return '<div class="ht-account-page-heading"><button type="button" class="ht-button ht-quiet" data-action="back-account" data-focus-key="account-back">' + esc(tr('返回团队', 'Back to team')) + '</button><div><h2>' + esc(title) + '</h2><p>' + esc(description) + '</p></div></div>';
+  function accountPanelHeading(title, description, hideBack) {
+    var back = hideBack ? '' : '<button type="button" class="ht-button ht-quiet" data-action="back-account" data-focus-key="account-back">' + esc(personalMode ? tr('返回我的设备', 'Back to my devices') : tr('返回团队', 'Back to team')) + '</button>';
+    return '<div class="ht-account-page-heading">' + back + '<div><h2>' + esc(title) + '</h2><p>' + esc(description) + '</p></div></div>';
   }
   function renderPasswordPanel(forced) {
-    var title = forced ? tr('先修改临时密码', 'Change your temporary password') : tr('修改密码', 'Change password');
-    var description = forced ? tr('这是管理员发放的临时密码。修改后才能进入团队。', 'An admin issued this temporary password. Change it before entering the team.') : tr('修改后将继续使用当前账号和团队成员身份。', 'You will remain signed in with the same account and team membership.');
+    var title = forced ? tr('先修改临时密码', 'Change your temporary password') : (personalMode ? tr('修改个人密码', 'Change personal password') : tr('修改密码', 'Change password'));
+    var description = forced
+      ? (personalMode ? tr('这是该 OpenBot 账号的临时密码。修改后即可继续使用。', 'This is a temporary password for this OpenBot account. Change it to continue.') : tr('这是管理员发放的临时密码。修改后才能进入团队。', 'An admin issued this temporary password. Change it before entering the team.'))
+      : (personalMode ? tr('修改后仍使用当前 OpenBot 个人账号。', 'You will keep using the same personal OpenBot account.') : tr('修改后将继续使用当前账号和团队成员身份。', 'You will remain signed in with the same account and team membership.'));
     return '<section class="ht-account-page ht-password-page" data-account-panel="change-password">' +
       (forced ? '<div class="ht-account-page-heading"><div><h2>' + esc(title) + '</h2><p>' + esc(description) + '</p></div></div>' : accountPanelHeading(title, description)) +
       '<form class="ht-account-form" data-form="change-password" data-lock-on-busy>' +
@@ -810,6 +860,7 @@
   }
   function openAccountPanel(panel) {
     if (!open || !model.status || !model.status.signedIn || actionBusy) return;
+    if (personalMode && panel !== 'devices' && panel !== 'change-password') return;
     var user = model.status.user || {};
     if (panel === 'employees' && !isAccountAdmin()) return;
     if (panel === 'change-password' && user.hasPassword !== true) return;
@@ -834,7 +885,7 @@
     if (panel === 'employees') loadEmployees();
   }
   function backAccountPanel() {
-    accountPanel = '';
+    accountPanel = personalMode ? 'devices' : '';
     employeeListEpoch++;
     employeesLoading = false;
     employeeResetTarget = '';
@@ -857,8 +908,15 @@
       var network = model.status && model.status.network;
       var devices = network && network.available ? (network.devices || []).filter(function (d) { return !d.revoked; }) : [];
       var connected = devices.filter(function (d) { return d.online; }).length;
-      return '<section class="ht-account-page" data-account-panel="devices">' + accountPanelHeading(tr('我的设备', 'My devices'), tr('同一 OpenBot 账号下的设备。接收任务需在目标设备上启用。', 'Devices on this OpenBot account. Task execution must be enabled on the target device.')) +
-        '<p role="status">' + esc(network && network.available ? tr('共 ' + devices.length + ' 台，' + connected + ' 台 OpenBot 已连接', devices.length + ' devices, ' + connected + ' connected to OpenBot') : tr('设备服务暂不可用，请检查团队服务是否已升级。', 'Device service is unavailable. Check that the team service has been upgraded.')) + '</p>' +
+      var networkError = network && typeof network.error === 'string' ? safeError({ code: network.error }) : '';
+      var networkMessage = network && typeof network.message === 'string' ? network.message : '';
+      var networkFeedback = networkMessage || networkError;
+      var description = personalMode
+        ? tr('此 OpenBot 账号已连接的设备。接收任务开关显示设备设置，不代表当前可执行。', 'Devices connected to this OpenBot account. Task reception reflects a device setting, not current executor availability.')
+        : tr('同一 OpenBot 账号下的设备。接收任务需在目标设备上启用。', 'Devices on this OpenBot account. Task execution must be enabled on the target device.');
+      return '<section class="ht-account-page" data-account-panel="devices">' + accountPanelHeading(tr('我的设备', 'My devices'), description, personalMode) +
+        '<p role="status">' + esc(network && network.available ? tr('共 ' + devices.length + ' 台，' + connected + ' 台 OpenBot 已连接', devices.length + ' devices, ' + connected + ' connected to OpenBot') : (personalMode ? tr('OpenBot 设备服务暂不可用。', 'OpenBot device service is unavailable.') : tr('设备服务暂不可用，请检查团队服务是否已升级。', 'Device service is unavailable. Check that the team service has been upgraded.'))) + '</p>' +
+        (networkFeedback ? '<p class="ht-account-note" role="status">' + esc(networkFeedback) + '</p>' : '') +
         '<ul>' + devices.map(function (d) { return '<li><strong>' + esc(d.name) + '</strong> · ' + esc(({darwin:'macOS',win32:'Windows',linux:'Linux',ios:'iOS',android:'Android'})[d.platform] || d.platform) + ' · ' + esc(d.online ? tr('OpenBot 已连接', 'OpenBot connected') : tr('OpenBot 未连接', 'OpenBot not connected')) + (d.id === network.localDeviceId ? ' · ' + esc(tr('本机', 'This device')) : '') + ' · ' + esc(d.executor ? tr('接收任务已启用', 'Task reception enabled') : tr('控制端', 'Controller')) + (d.id === network.localDeviceId ? '' : (d.online && d.executor ? ' <button type="button" class="ht-button ht-quiet" data-action="connect-device" data-device-id="' + esc(d.id) + '">' + esc(tr('连接并导入 BOT', 'Connect and import bots')) + '</button>' : '') + ' <button type="button" class="ht-button ht-quiet" data-action="revoke-device" data-device-id="' + esc(d.id) + '">' + esc(tr('撤销连接', 'Revoke connection')) + '</button>') + '</li>'; }).join('') + '</ul>' +
         '<button type="button" class="ht-button ht-quiet" data-action="refresh-devices">' + esc(tr('刷新设备', 'Refresh devices')) + '</button></section>';
     }
@@ -869,13 +927,16 @@
     return '<section class="ht-account-page">' + accountPanelHeading(tr('账户设置', 'Account settings'), '') + '</section>';
   }
   function renderMain() {
-    if (!model.status) return '<div class="ht-loading" role="status">' + esc(tr('正在检查团队服务…', 'Checking the team service…')) + '</div>';
+    if (!model.status) return '<div class="ht-loading" role="status">' + esc(personalMode ? tr('正在检查 OpenBot 账号与设备服务…', 'Checking OpenBot account and device services…') : tr('正在检查团队服务…', 'Checking the team service…')) + '</div>';
     var main = '';
     if (!model.status.signedIn) {
       main = authMarkup();
     } else if (model.status.user && model.status.user.mustChangePassword === true) {
       main = renderPasswordPanel(true);
       return main;
+    } else if (personalMode) {
+      if (accountPanel !== 'devices' && accountPanel !== 'change-password') accountPanel = 'devices';
+      return connectionMarkup() + renderAccountPanel();
     } else if (accountPanel) {
       return connectionMarkup() + renderAccountPanel();
     } else if (!model.state) {
@@ -1162,6 +1223,13 @@
     Array.prototype.forEach.call(dom.content.querySelectorAll('details[data-detail-key]'), function (details) {
       if (Object.prototype.hasOwnProperty.call(detailsState, details.dataset.detailKey)) details.open = detailsState[details.dataset.detailKey];
     });
+    if (personalMode && dom.overlay) dom.overlay.setAttribute('data-connection-open', String(connectionOpen));
+    if (personalMode && dom.overlay) {
+      var personalViewStatus = model.status || {};
+      var passwordRequired = personalViewStatus.user && personalViewStatus.user.mustChangePassword === true;
+      var personalView = !model.status ? 'loading' : !personalViewStatus.signedIn ? 'login' : (passwordRequired || accountPanel === 'change-password') ? 'password' : 'devices';
+      dom.overlay.setAttribute('data-personal-view', personalView);
+    }
     if (statusMessage) setStatus(statusMessage, statusTone);
     updateHeader();
     restoreFocus(focus);
@@ -1178,6 +1246,8 @@
     if (dom.overlay) return;
     var overlay = root.document.createElement('div');
     overlay.id = 'human-team-dialog';
+    overlay.setAttribute('data-personal-mode', String(personalMode));
+    overlay.setAttribute('data-connection-open', 'false');
     overlay.hidden = true;
     overlay.setAttribute('aria-hidden', 'true');
     overlay.innerHTML = '<section class="ht-window" role="dialog" aria-modal="true" aria-labelledby="ht-title" aria-describedby="ht-subtitle" tabindex="-1">' +
@@ -1193,11 +1263,11 @@
     dom.accountActions = overlay.querySelector('[data-account-actions]');
     dom.signOut = overlay.querySelector('.ht-sign-out');
     dom.close = overlay.querySelector('.ht-close');
-    dom.dialog.querySelector('#ht-title').textContent = tr('真人团队', 'Human team');
-    dom.dialog.querySelector('#ht-subtitle').textContent = tr('团队、部门工作空间与群聊', 'Teams, department workspaces and groups');
-    dom.close.setAttribute('aria-label', tr('关闭真人团队', 'Close human team'));
+    dom.dialog.querySelector('#ht-title').textContent = personalMode ? tr('账号与设备', 'Account and devices') : tr('真人团队', 'Human team');
+    dom.dialog.querySelector('#ht-subtitle').textContent = personalMode ? tr('OpenBot 个人账号与设备', 'Personal OpenBot account and devices') : tr('团队、部门工作空间与群聊', 'Teams, department workspaces and groups');
+    dom.close.setAttribute('aria-label', personalMode ? tr('关闭账号与设备', 'Close account and devices') : tr('关闭真人团队', 'Close human team'));
     dom.close.title = tr('关闭', 'Close');
-    dom.signOut.textContent = tr('退出登录', 'Sign out');
+    dom.signOut.textContent = personalMode ? tr('退出 OpenBot 账号', 'Sign out of OpenBot') : tr('退出登录', 'Sign out');
     dom.close.addEventListener('click', closeDialog);
     dom.signOut.addEventListener('click', signOut);
     dom.accountActions.addEventListener('click', handleAccountMenuClick);
@@ -1210,7 +1280,10 @@
     dom.content.addEventListener('compositionend', function () { composing = false; });
     root.document.addEventListener('keydown', handleKeydown, true);
     dom.content.addEventListener('toggle', function (event) {
-      if (event.target && event.target.matches('[data-connection-details]')) connectionOpen = event.target.open;
+      if (event.target && event.target.matches('[data-connection-details]')) {
+        connectionOpen = event.target.open;
+        if (personalMode && dom.overlay) dom.overlay.setAttribute('data-connection-open', String(connectionOpen));
+      }
     }, true);
   }
   function refreshStatus(ticket) {
@@ -1220,7 +1293,7 @@
       var previousStatus = JSON.stringify(model.status);
       var wasSignedIn = !!(model.status && model.status.signedIn);
       model.status = status;
-      syncSSOProviders(ticket, status);
+      if (!personalMode) syncSSOProviders(ticket, status);
       syncAuthCapabilities(ticket, status);
       if (!status.signedIn) {
         model.state = null;
@@ -1240,20 +1313,25 @@
         model.state = null;
         model.messages = null;
         messagesRoomId = '';
+      } else if (personalMode) {
+        model.state = null;
+        model.messages = null;
+        messagesRoomId = '';
+        if (accountPanel !== 'change-password' && accountPanel !== 'devices') accountPanel = 'devices';
       } else if (accountPanel === 'employees' && !isAccountAdmin()) {
         accountPanel = '';
         employeeListEpoch++;
         employeesLoading = false;
       }
       updateHeader();
-      if ((!status.signedIn && wasSignedIn !== !!status.signedIn) || (model.state && previousStatus !== JSON.stringify(status))) render();
+      if ((!status.signedIn && wasSignedIn !== !!status.signedIn) || (model.state && previousStatus !== JSON.stringify(status)) || (personalMode && previousStatus !== JSON.stringify(status))) render();
       return status;
     });
   }
   function refreshState(ticket, options) {
     var request = ++stateEpoch;
     options = options || {};
-    if (!model.status || !model.status.signedIn) return Promise.resolve(null);
+    if (personalMode || !model.status || !model.status.signedIn) return Promise.resolve(null);
     stateLoading = true;
     if (!model.state) render();
     if (dom.content) dom.content.setAttribute('aria-busy', 'true');
@@ -1278,7 +1356,7 @@
   }
   function refreshMessages(roomId, ticket, options) {
     var room = roomId || selectedRoomId;
-    if (!room || !model.status || !model.status.signedIn || !open || activePane !== 'chat') return Promise.resolve(null);
+    if (personalMode || !room || !model.status || !model.status.signedIn || !open || activePane !== 'chat') return Promise.resolve(null);
     var request = ++messageEpoch;
     options = options || {};
     messageLoading = true;
@@ -1303,6 +1381,11 @@
   function refreshAll(ticket, force) {
     return refreshStatus(ticket).then(function (status) {
       if (!live(ticket)) return status;
+      if (personalMode) {
+        if (status.signedIn && !(status.user && status.user.mustChangePassword === true) && accountPanel !== 'devices' && accountPanel !== 'change-password') accountPanel = 'devices';
+        render();
+        return status;
+      }
       if (!status.signedIn) { render(); return status; }
       if (status.user && status.user.mustChangePassword === true) { render(); return status; }
       return refreshState(ticket, { force: force }).then(function () {
@@ -1311,7 +1394,7 @@
       });
     }).catch(function (error) {
       if (live(ticket)) {
-        setStatus(tr('团队服务不可用：', 'Team service unavailable: ') + safeError(error), 'error');
+        setStatus((personalMode ? tr('OpenBot 服务不可用：', 'OpenBot service unavailable: ') : tr('团队服务不可用：', 'Team service unavailable: ')) + safeError(error), 'error');
         render();
       }
       return null;
@@ -1463,7 +1546,7 @@
     var employeeNumber = value(data.get('employeeNumber')).trim();
     var password = value(data.get('password'));
     clearPasswordFields(form);
-    if (!validEmployeeNumber(employeeNumber)) { setStatus(tr('员工号需为 1–64 个英文字母、数字、点、下划线或连字符。', 'Employee number must contain 1–64 ASCII letters, numbers, dots, underscores or hyphens.'), 'error'); return Promise.resolve(); }
+    if (!validEmployeeNumber(employeeNumber)) { setStatus(personalMode ? tr('OpenBot 账号需为 1–64 个英文字母、数字、点、下划线或连字符。', 'OpenBot account must contain 1–64 ASCII letters, numbers, dots, underscores or hyphens.') : tr('员工号需为 1–64 个英文字母、数字、点、下划线或连字符。', 'Employee number must contain 1–64 ASCII letters, numbers, dots, underscores or hyphens.'), 'error'); return Promise.resolve(); }
     if (!validPassword(password)) { setStatus(tr('密码需为 8–128 个字符。', 'Passwords must be 8–128 characters.'), 'error'); return Promise.resolve(); }
     draft.authEmployeeNumber = employeeNumber.toLowerCase();
     var ticket = lifeEpoch;
@@ -1479,7 +1562,8 @@
       applyReturnedStatus(response);
       var returnedStatus = response && response.status && typeof response.status.signedIn === 'boolean' ? response.status : response;
       var mustChange = !!(returnedStatus && returnedStatus.user && returnedStatus.user.mustChangePassword === true);
-      setStatus(mustChange ? tr('登录成功，请先修改临时密码。', 'Sign-in succeeded. Change your temporary password first.') : tr('已登录。', 'Signed in.'), 'ok');
+      accountPanel = personalMode && !mustChange ? 'devices' : '';
+      setStatus(mustChange ? tr('登录成功，请先修改临时密码。', 'Sign-in succeeded. Change your temporary password first.') : (personalMode ? tr('已登录 OpenBot 个人账号。', 'Signed in to your personal OpenBot account.') : tr('已登录。', 'Signed in.')), 'ok');
       return refreshAll(ticket, true);
     }).catch(function (error) { if (live(ticket)) setStatus(safeError(error), 'error'); }).finally(function () { if (live(ticket)) setBusy(false); });
   }
@@ -1497,8 +1581,8 @@
     return call('changePassword', { currentPassword: currentPassword, newPassword: newPassword }).then(function (response) {
       if (!live(ticket)) return response;
       applyReturnedStatus(response);
-      accountPanel = '';
-      setStatus(tr('密码已更新。', 'Password updated.'), 'ok');
+      accountPanel = personalMode ? 'devices' : '';
+      setStatus(personalMode ? tr('OpenBot 个人账号密码已更新。', 'Personal OpenBot account password updated.') : tr('密码已更新。', 'Password updated.'), 'ok');
       return refreshAll(ticket, true);
     }).catch(function (error) { if (live(ticket)) setStatus(safeError(error), 'error'); }).finally(function () { if (live(ticket)) setBusy(false); });
   }
@@ -1955,7 +2039,7 @@
     if (target.dataset.action === 'back-account') { backAccountPanel(); return; }
     if (target.dataset.action === 'refresh-devices') { refreshStatus(lifeEpoch); return; }
     if (target.dataset.action === 'connect-device') {
-      mutate('networkConnect', { deviceId: target.dataset.deviceId }, tr('设备已连接；可在 BOT 列表中使用导入的 BOT。', 'Device connected. Imported bots are available in the bot list.'));
+      mutate('networkConnect', { deviceId: target.dataset.deviceId }, tr('设备已连接，可用 BOT 已导入，可在 BOT 列表中使用。', 'Device connected. Its available Bots were imported and can be used from the Bot list.'));
       return;
     }
     if (target.dataset.action === 'revoke-device') {
@@ -2185,6 +2269,8 @@
     focusBefore = options.opener && options.opener.isConnected ? options.opener : root.document.activeElement;
     open = true;
     lifeEpoch++;
+    setBusy(false);
+    if (personalMode) accountPanel = '';
     resetSSOProviders();
     authMode = 'employee';
     statusEpoch++;
@@ -2207,6 +2293,7 @@
     cancelSSOFlow({ render: false }).catch(function () {});
     open = false;
     lifeEpoch++;
+    setBusy(false);
     catalogEpoch++;
     catalogLoading = false;
     statusEpoch++;
@@ -2227,6 +2314,7 @@
     if (initialized) return root.OpenBotHumanTeam;
     options = options || {};
     bridge = options.bridge !== undefined ? options.bridge : (root.OpenBotBridge || root.grokbot || null);
+    personalMode = options.personal === true;
     initialized = true;
     ensureDialog();
     return root.OpenBotHumanTeam;

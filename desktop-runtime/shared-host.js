@@ -14,6 +14,23 @@ function absolute(value, label) {
   return path.resolve(value);
 }
 async function directory(dir) {
+  // Check the existing ancestor before recursive mkdir: an override through a
+  // symlink must not create directories outside the operator-selected tree.
+  let ancestor = dir;
+  for (;;) {
+    try {
+      const stat = await fs.promises.lstat(ancestor);
+      if (!stat.isDirectory() || stat.isSymbolicLink() || await fs.promises.realpath(ancestor) !== ancestor) {
+        throw Object.assign(new Error('桌面目录必须为真实的受管理目录'), { code: 'BAD_DESKTOP_CONFIG' });
+      }
+      break;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      const parent = path.dirname(ancestor);
+      if (parent === ancestor) throw error;
+      ancestor = parent;
+    }
+  }
   await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
   const stat = await fs.promises.lstat(dir);
   if (!stat.isDirectory() || stat.isSymbolicLink() || await fs.promises.realpath(dir) !== dir || (stat.mode & 0o007)) {
@@ -50,10 +67,12 @@ class SharedDesktopHost {
       for (const [botId, raw] of Object.entries(this.config.runtimes)) {
         if (this.stopped) throw Object.assign(new Error('桌面管理进程正在关闭'), { code: 'DESKTOP_CLOSING' });
         const spec = typeof raw === 'string' ? { socketPath: raw } : raw;
+        const workspace = spec.workspace === undefined ? this.workspace : absolute(spec.workspace, 'Bot 工作目录');
+        await directory(workspace);
         const home = path.join(this.home, botId);
         await directory(home);
         await directory(path.dirname(spec.socketPath));
-        const backend = this.backendFactory({ home, workspace: this.workspace,
+        const backend = this.backendFactory({ home, workspace,
           ...(this.chromium ? { chromium: this.chromium } : {}), ...(this.tempDir ? { tempDir: this.tempDir } : {}) });
         const runtime = new DesktopRuntime({ botId, backend, ...(spec.runtimeId ? { runtimeId: spec.runtimeId } : {}) });
         const server = createDesktopServer({ runtime, socketPath: spec.socketPath });
