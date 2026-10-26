@@ -1,0 +1,44 @@
+{
+  "scope": "Personal account and device entry, compact low-border login, no required team flows",
+  "sourceCommit": "975418ffb10f7c7046dabb2610da323891b1be13",
+  "evidenceKind": "CUA browser controlled bridge, CXLuna pixel review; signed App still pending",
+  "protectedFilesChanged": [
+    "renderer/openbot-human-team.css",
+    "renderer/openbot-human-team.js"
+  ],
+  "indexChanges": [
+    "account menu label",
+    "personal init option"
+  ],
+  "unchangedProtectedFiles": 448,
+  "checks": [
+    "logged-in devices default",
+    "no ready Bot feedback",
+    "single password sign-in method",
+    "8 character policy",
+    "Chinese light / English dark",
+    "service disclosure fully inside compact content",
+    "device page visible",
+    "no team request in personal flow",
+    "late-action busy lifecycle"
+  ],
+  "screenshots": [
+    {
+      "file": "personal-login-polished-light-final.png",
+      "sha256": "49f728440966d06a222a434120c6fac42476d0cef2d87a3de67d25bb0da75d0b"
+    },
+    {
+      "file": "personal-login-polished-dark-en.png",
+      "sha256": "1b8fc276e33711423e35904ca513086406c0818178e8ce3453d63068eb5a4947"
+    },
+    {
+      "file": "personal-login-polished-settings-final.png",
+      "sha256": "c5960aa2c12f9333a8d8f7505dbc273b379df36d41baea5fbe1c9ce246ef90ff"
+    },
+    {
+      "file": "personal-devices-polished.png",
+      "sha256": "acb1847c8f9fce683f99cde1c79fd6dc40756512b3df326c0b9a1ca397c8c289"
+    }
+  ],
+  "designDetector": []
+}
