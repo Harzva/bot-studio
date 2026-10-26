@@ -98,9 +98,11 @@ async function runDeviceNetworkDaemon({home,client,signal,execute,name=os.hostna
         }
         if(now()-last>=heartbeatMs){await peer.register();last=now();}
         // tick claims a new delivery once; a failed delivery/complete is never replayed here.
-        if(execute)await peer.tick();
+        const worked=execute?await peer.tick():false;
         attempt=0;
-        await sleep(pollMs,undefined,{signal});
+        // Drain sequential deliveries immediately; pollMs is an empty-queue
+        // backoff, so queued UI reads do not each add an idle delay.
+        if(!worked)await sleep(pollMs,undefined,{signal});
       }catch(error){
         if(signal?.aborted)break;
         if(authFailure(error)||!retryable(error))throw error;

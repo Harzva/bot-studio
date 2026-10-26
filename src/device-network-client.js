@@ -26,13 +26,14 @@ function createDeviceNetworkClient({dir,request,name,platform,execute}){
     revoke:deviceId=>call('revoke',{targetId:deviceId}),
     offline:()=>call('offline'),
     async tick(){
-      if(running||closed||!execute)return;running=true;
+      if(running||closed||!execute)return false;running=true;
       try{
-        const {job}=await call('poll');if(!job)return;
+        const {job}=await call('poll');if(!job)return false;
         let response;
         try{response=await execute(operation(job.operation),{signal:stop.signal});}
         catch{response={status:502,body:{ok:false,code:'NETWORK_EXECUTION_UNCERTAIN',message:'连接中断，执行结果未知；请先核对任务，不要重复提交。'}};}
         if(!closed)await call('complete',{requestId:job.requestId,delivery:job.delivery,response});
+        return true;
       }finally{running=false;}
     },
     // A fetch adapter for the existing NodeClient / RemoteExecution stack.

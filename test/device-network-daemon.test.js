@@ -8,6 +8,12 @@ const http=require('node:http');
 const {spawn}=require('node:child_process');
 const {openEncryptedClient,runDeviceNetworkDaemon,readPrivateFile}=require('../src/device-network-daemon');
 const {parseOptions}=require('../services/device-network/cli.cjs');
+const {createHumanTeamServer}=require('../src/human-team-server');
+const {createDeviceNetworkClient,createLocalNodeExecutor}=require('../src/device-network-client');
+const {NodeRuntime}=require('../node/runtime');
+const {createNodeServer}=require('../node/server');
+const {ScreenManager}=require('../src/screen');
+const {BrowserScreenDriver}=require('../src/screen-driver');
 const token='fixture.session-token',password='test-only-password';
 const session={user:{id:'fixture-user',name:'Fixture',email:null,emailVerified:false,accountType:'employee',employeeNumber:'fixture',mustChangePassword:false},session:{id:'fixture-session',expiresAt:'2099-01-01T00:00:00Z'}};
 function fixture(t){
@@ -78,6 +84,50 @@ test('lost completion reconnects and polls for fresh work without replaying the 
   };
   await runDeviceNetworkDaemon({home,client,signal:stop.signal,execute:async()=>{executions++;return {status:200,body:{ok:true}};},sleep:async(ms)=>waits.push(ms)});
   assert.equal(executions,1);assert.equal(client.state.complete,1);assert.equal(client.state.poll,2);assert.equal(client.state.register,2);assert.deepEqual(waits,[1000,1000]);assert.equal(client.state.signOut,0);
+});
+test('production idle interval drains real Hub backlog sequentially before waiting, without replay',async t=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'daemon-backlog-')),stop=new AbortController();fs.chmodSync(home,0o700);
+  const principals=new Map(['controller','worker'].map(id=>[id,{issuer:'https://identity.example',id:'fixture-user',sessionId:id,email:'fixture@example.com',emailVerified:true,name:id}]));
+  const hub=await createHumanTeamServer({dir:path.join(home,'hub'),companyData:false,
+    verify:async headers=>principals.get(headers.get('authorization')?.replace('Bearer ',''))||null});
+  const request=token=>async(action,input,options={})=>{
+    const response=await fetch(hub.url+'/api/openbot-network/'+action,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(input),signal:options.signal});
+    const result=await response.json();if(!response.ok)throw Object.assign(Error(result.code),{code:result.code,status:response.status});return result;
+  };
+  const runtime=new NodeRuntime({home:path.join(home,'node'),startChannels:false});
+  const screens=new BrowserScreenDriver({manager:new ScreenManager({dir:runtime.home,createWindow(){throw Error('test must not open browser');}})});
+  const node=createNodeServer({runtime,rateLimit:0,execution:{screens}});
+  const bound=await node.listen(0,'127.0.0.1');
+  t.after(async()=>{stop.abort();try{await node.close();}finally{try{await hub.close();}finally{fs.rmSync(home,{recursive:true,force:true});}}});
+  const controller=createDeviceNetworkClient({dir:path.join(home,'controller'),request:request('controller'),name:'PC',platform:'darwin'});
+  await controller.register();
+  const auth=JSON.parse(fs.readFileSync(path.join(home,'controller/device.json')));
+  const operations=[{method:'POST',path:'/api/v1/execution/session/open',body:{clientId:'backlog-controller'}},
+    ...['describe','screens','events?after=0'].map(route=>({method:'GET',path:'/api/v1/execution/'+route}))];
+  const ids=operations.map((_,i)=>'backlog_request_'+i),paths=[],waits=[];
+  let active=0,maxActive=0,polls=0,queued=false;
+  const forward=createLocalNodeExecutor({url:'http://127.0.0.1:'+bound.port,token:runtime.token});
+  const client=fakeClient({status:async()=>({signedIn:true,nodeURL:hub.url}),principal:async()=>principals.get('worker'),
+    network:async(...args)=>{if(args[0]==='poll')polls++;return request('worker')(...args);}});
+  await runDeviceNetworkDaemon({home,client,signal:stop.signal,pollMs:1000,
+    execute:async(...args)=>{maxActive=Math.max(maxActive,++active);paths.push(args[0].path);try{return await forward(...args);}finally{active--; }},
+    createPeer:options=>{
+      const peer=createDeviceNetworkClient(options);
+      return {...peer,register:async()=>{
+        const result=await peer.register();
+        if(!queued){queued=true;for(const [i,operation]of operations.entries())await request('controller')('request',{...auth,targetId:peer.id,requestId:ids[i],operation});
+          await request('controller')('request',{...auth,targetId:peer.id,requestId:ids[0],operation:operations[0]});}
+        return result;
+      }};
+    },
+    sleep:async(ms,unused,{signal})=>{
+      waits.push(ms);assert.deepEqual(paths,operations.map(op=>op.path),'all queued work must finish before the production idle wait');
+      const before=polls;await require('node:timers/promises').setTimeout(ms,undefined,{signal});
+      assert.equal(polls,before,'empty queue backs off instead of busy polling');stop.abort();
+    }});
+  assert.equal(maxActive,1);assert.deepEqual(waits,[1000]);assert.equal(paths.length,4,'duplicate Hub request is never executed twice');
+  for(const requestId of ids){const result=await request('controller')('result',{...auth,requestId});assert.equal(result.status,'done');assert.equal(result.response.status,200);}
+  controller.close();
 });
 test('shutdown aborts in-flight local execution without replay or signout',async t=>{
   const home=fixture(t),stop=new AbortController(),client=fakeClient();let executionSignal,calls=0;
