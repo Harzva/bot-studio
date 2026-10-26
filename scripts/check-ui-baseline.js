@@ -9,13 +9,13 @@ const HTML = 'renderer/index.html';
 const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
-// Registered after combined production-renderer headless interactions and native CXLuna agent pixel review.
-// Evidence: docs/workspace-plan-integration-review.json and docs/pc-cloud-nas-integration-review.json. This is SOURCE-BROWSER review; signed-App acceptance remains pending.
+// Exact nonvisual event classification registered after source review and scoped regressions.
+// Evidence: docs/approval-lifecycle-ui-registration.json. Prior personal UI pixel review is inherited; no new pixel or signed-App GUI approval is claimed.
 const APPROVED = Object.freeze({
-  "id": "openbot-personal-account-ui-20261026-reviewed",
-  "uiSourceCommit": "975418ffb10f7c7046dabb2610da323891b1be13",
-  "kernelSourceCommit": "70f0c651e0eef63f3415eb941776d3d60db1867a",
-  "installedSourceSha256": "53d3b934774798d5551d3c7973bc61012e5563851af6ad37fedc0007c58987cd"
+  "id": "openbot-approval-lifecycle-20261026-nonvisual-reviewed",
+  "uiSourceCommit": "2014b78e081d4d885e68adf6abff15f8ba28f75a",
+  "kernelSourceCommit": "0af0ccdd623f69f403587b5b001af51a7d24cec9",
+  "installedSourceSha256": "bf36d580bdd79cb83c5dbbde907c8dec2b03745919974cda9d32d11368643b9d"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
