@@ -2,6 +2,7 @@
 
 const crypto = require('crypto');
 const { validBotId } = require('./persistence');
+const { normalizeDesktopArtifact } = require('./action-ledger');
 
 const MAX_PROJECTED_TASKS = 500;
 const STATUS_TEXT = Object.freeze({ queued: '排队中', running: '执行中', done: '完成', failed: '失败', canceled: '已取消', interrupted: '中断' });
@@ -32,9 +33,13 @@ function project(raw, hostId, bound) {
   if (!plain(raw) || raw.hostId !== hostId || !identity(raw.id) || !validBotId(raw.botId) || !bound.has(raw.botId) ||
       typeof raw.status !== 'string' || !Object.hasOwn(STATUS_TEXT, raw.status)) return null;
   if (raw.remoteTaskId !== undefined && !identity(raw.remoteTaskId)) return null;
+  const mode = raw.mode === undefined ? 'browser' : raw.mode;
+  if (!['browser', 'desktop'].includes(mode) || (raw.screenDriverId !== undefined && !identity(raw.screenDriverId)) ||
+      (mode === 'desktop' ? raw.screenDriverId !== 'linux-desktop' : raw.screenDriverId === 'linux-desktop')) return null;
   const remoteTaskId = raw.remoteTaskId || raw.id;
   const task = { botId: raw.botId, remoteTaskId, hostId, remote: true, readOnly: true,
-    status: raw.status, statusText: STATUS_TEXT[raw.status], transport: 'node', mode: 'browser' };
+    status: raw.status, statusText: STATUS_TEXT[raw.status], transport: 'node', mode };
+  if (raw.screenDriverId !== undefined) task.screenDriverId = raw.screenDriverId;
   for (const [key, limit] of Object.entries({ botName: 160, title: 240, instruction: 6000, agentName: 160,
     model: 160, harness: 80, error: 800, resultError: 800, preview: 400 })) {
     if (typeof raw[key] === 'string') task[key] = clip(raw[key], limit);
@@ -44,6 +49,28 @@ function project(raw, hostId, bound) {
   if (raw.paused === true) task.paused = true;
   if (['confirmed', 'unmet', 'unknown', 'not-required'].includes(raw.completionStatus)) task.completionStatus = raw.completionStatus;
   if (typeof raw.errorCode === 'string' && /^[A-Z][A-Z0-9_]{0,79}$/.test(raw.errorCode)) task.errorCode = raw.errorCode;
+  if (mode === 'desktop' && Object.hasOwn(raw, 'desktopArtifact')) {
+    let verified = false;
+    try {
+      task.desktopArtifact = normalizeDesktopArtifact(raw.desktopArtifact);
+      const result = raw.desktopArtifactResult;
+      if (plain(result) && Object.keys(result).length === 3 && Object.keys(result).every(key => ['name', 'sha256', 'bytes'].includes(key)) &&
+          result.name === task.desktopArtifact.name && result.sha256 === task.desktopArtifact.sha256 &&
+          nonnegative(result.bytes) && result.bytes <= 1048576 && raw.completionStatus === 'confirmed') {
+        task.desktopArtifactResult = { name: result.name, sha256: result.sha256, bytes: result.bytes };
+        verified = true;
+      }
+    } catch (_) { /* A malformed declaration cannot become completion evidence. */ }
+    if (raw.status === 'done' && !verified) {
+      // Display policy only: retain the Node's claim without changing its task,
+      // the local TaskBoard or any persisted execution record.
+      task.reportedStatus = raw.status;
+      if (task.completionStatus) task.reportedCompletionStatus = task.completionStatus;
+      task.status = 'failed'; task.statusText = STATUS_TEXT.failed;
+      task.errorCode = 'DESKTOP_TASK_INCOMPLETE'; task.completionStatus = 'unknown';
+      task.error = '节点报告已完成，但文件核验证据缺失或不一致，请核查。';
+    }
+  }
   // requestId is useful only for deduplicating a durable local proxy. It is
   // deliberately kept outside the renderer record, along with the stable key.
   return { task, requestId: identity(raw.requestId) ? raw.requestId : '', key: JSON.stringify([hostId, raw.botId, remoteTaskId]) };
@@ -108,7 +135,7 @@ class RemoteTaskProjection {
         let id = base, suffix = 0;
         while (usedIds.has(id)) id = base + '_' + ++suffix;
         usedIds.add(id);
-        remote.push({ ...task, id });
+        remote.push({ ...structuredClone(task), id });
       }
     }
     return [...filteredLocals, ...remote];
