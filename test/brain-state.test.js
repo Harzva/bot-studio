@@ -24,6 +24,15 @@ test('dispatching requires real current call; approval does not spend authority'
  t=apply(t,ev({type:'approval-resolved',id:'approval-uuid',ok:true}));assert.equal(t.brainToolName,'tasks_dispatch');assert.equal(view({pending:t}).state,'dispatching');
  t=apply(t,ev({type:'result',id:'d1',name:'tasks_dispatch',ok:false}));assert.equal(view({pending:t}).state,'planning');
 });
+test('screen category cannot mask the lifecycle type of a resolved remote approval',()=>{
+ let t=apply(turn(),ev({type:'call',kind:'screen',id:'input-call',name:'screen_type'}));
+ assert.equal(t.phase,'executing');
+ t=apply(t,ev({type:'approval-pending',kind:'screen',id:'input-approval',name:'screen_type'}));
+ assert.equal(t.brainApprovalId,'input-approval');
+ t=apply(t,ev({type:'approval-resolved',kind:'screen',id:'input-approval',ok:false}));
+ assert.equal(t.brainApprovalId,'');assert.equal(t.phase,'planning');
+ t=apply(t,ev({kind:'paused'}));assert.equal(t.phase,'paused','legacy kind-only events remain supported');
+});
 test('only queued work waits; one finished child cannot hide a running sibling',()=>{
  const a=task('a','a','done'),b=task('b','b');
  assert.equal(view({tasks:[task('a','a','queued')]}).state,'waiting');

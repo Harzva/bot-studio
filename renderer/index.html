@@ -8869,13 +8869,13 @@ function pendingFromEvent(p){
 }
 
 function toolEventLabel(ev){
-  var kind = String((ev && (ev.kind || ev.type || ev.event)) || 'tool');
+  var kind = String((ev && (ev.type || ev.kind || ev.event)) || 'tool');
   var labels = { call:tr("调用工具", "Calling tool"), result:tr("工具完成", "Tool completed"), final:tr("工具完成", "Tool completed"), denied:tr("工具被拒绝", "Tool denied"), paused:tr("工具已暂停", "Tool paused"), resumed:tr("工具已恢复", "Tool resumed"), approval:tr("等待授权", "Awaiting approval"), completion:tr("完成核查", "Completion check") };
   return labels[kind] || tr("工具事件", "Tool event");
 }
 
 function progressEventLabel(ev){
-  var kind = String((ev && (ev.kind || ev.type || ev.event)) || 'tool');
+  var kind = String((ev && (ev.type || ev.kind || ev.event)) || 'tool');
   var labels = { denied:tr("未获授权", "Not authorized"), paused:tr("已暂停", "Paused"), resumed:tr("已继续", "Resumed"), approval:tr("等待你的确认", "Waiting for your confirmation"), completion:tr("正在确认结果", "Checking results"), result:tr("这一步已处理", "This step is handled"), final:tr("已完成", "Completed") };
   return labels[kind] || tr("正在处理", "Processing");
 }
@@ -8977,7 +8977,9 @@ function showToolEvent(ev){
   }
   botId = botId || (activeBot() && activeBot().id);
   if (!botId) return;
-  var eventKind = String(ev.kind || ev.type || ev.event || '');
+  // Remote events also carry a category kind (for example, screen).
+  // The lifecycle type owns approval resolution and progress transitions.
+  var eventKind = String(ev.type || ev.kind || ev.event || '');
   var eventRunId = window.OpenBotBrain.runId(ev);
   if (brainRunIsActive(botId, ev)){
     if (eventKind === 'paused') brainPausedRuns[eventRunId] = { botId:botId, active:true };

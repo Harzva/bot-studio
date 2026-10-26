@@ -92,3 +92,17 @@ test('details retain terminal history while progress preference can hide it comp
   f.update(task('b', 'beta')); f.event(event('b', 'beta')); assert.equal(f.rows().length, 1);
   f.context.state.showProgress = false; assert.deepEqual(f.rows(), []);
 });
+
+test('remote screen approval lifecycle resolves expired cards despite its category kind', () => {
+  const f = fixture();
+  f.context.toolApprovalsByBot.alpha = [
+    { id:'expired-input', state:'pending' }, { id:'other-approval', state:'pending' }
+  ];
+  f.event({ ...event('worker', 'alpha', 'approval-resolved'), kind:'screen', id:'expired-input', ok:false, reason:'授权等待超时' });
+  assert.equal(f.context.toolApprovalsByBot.alpha[0].state, 'denied');
+  assert.equal(f.context.toolApprovalsByBot.alpha[0].result, '授权等待超时');
+  assert.equal(f.context.toolApprovalsByBot.alpha[1].state, 'pending');
+  assert.equal((f.context.toolEventsByBot.alpha || []).length, 0, 'approval outcome belongs on its existing card');
+  f.event({ botId:'alpha', kind:'approval-resolved', id:'other-approval', ok:true });
+  assert.equal(f.context.toolApprovalsByBot.alpha[1].state, 'allowed', 'legacy kind-only events remain supported');
+});
