@@ -6,14 +6,22 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../renderer/openbot-desktop.js'), 'utf8');
+const indexSource = fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
 const i18n = fs.readFileSync(path.join(__dirname, '../renderer/openbot-i18n.js'), 'utf8');
 const turn = () => new Promise(resolve => setImmediate(resolve));
 const han = /[\u3400-\u9fff]/;
+function rendererFunction(name, nextName) {
+  const start = indexSource.indexOf(`function ${name}(`);
+  const end = indexSource.indexOf(`\nfunction ${nextName}(`, start);
+  assert.ok(start >= 0 && end > start, `index.html contains ${name}`);
+  return indexSource.slice(start, end).trim();
+}
 
 // Run the real language helper and desktop renderer in a VM. Deferred bridge
 // receipts exercise authored notices without launching an App or any service.
 function fixture(locale = 'en', options = {}) {
   const requests = [], prompts = [], elements = new Map();
+  let remoteStatus = options.remoteStatus || null;
   const node = (dataset = {}) => {
     const handlers = new Map();
     return { dataset, value: '', textContent: '',
@@ -46,9 +54,10 @@ function fixture(locale = 'en', options = {}) {
     screenId: 'owned_screen', generation: 2, inputRevision: 3, ...extra });
   const running = () => Object.assign(state, frame(), { statusAt: Date.now(), running: true, available: true,
     desktopEnabled: true, owner: 'human', shot: frame({ dataUrl: 'data:image/png;base64,b3duZWQ=' }) });
-  const bind = () => api.bind({ querySelector: () => card }, bot, { rerender() {} });
-  const html = () => api.html({ bot });
-  return { api, state, bot, frame, running, bind, html, requests, prompts, element, window };
+  const bind = () => api.bind({ querySelector: () => card }, bot, { rerender() {}, remoteStatus });
+  const html = () => api.html({ bot, remoteStatus });
+  return { api, state, bot, frame, running, bind, html, requests, prompts, element, window,
+    setRemoteStatus(value) { remoteStatus = value; } };
 }
 
 for (const [locale, label] of [['en', 'Cloud Linux desktop'], ['zh-CN', '云端 Linux 桌面']]) {
@@ -61,6 +70,8 @@ for (const [locale, label] of [['en', 'Cloud Linux desktop'], ['zh-CN', '云端 
     assert.ok(html.includes(locale === 'en' ? 'aria-label="Cloud desktop shortcut"' : 'aria-label="云桌面快捷键"'));
     assert.ok(html.includes(locale === 'en' ? 'placeholder="Take control to enter UTF-8 text in the current app"' : 'placeholder="接管后输入 UTF-8 文本到当前应用"'));
     assert.ok(html.includes(locale === 'en' ? 'placeholder="Give the cloud desktop Bot a task, e.g. save a note in the editor"' : 'placeholder="交给云桌面 Bot 的任务，例如：打开编辑器保存一份说明"'));
+    assert.ok(html.includes(locale === 'en' ? 'This node does not report file completion verification' : '当前节点未报告文件完成核验能力'));
+    assert.doesNotMatch(html, /data-ob-desktop-artifact-name/);
     if (locale === 'en') assert.doesNotMatch(html, han);
     assert.equal(f.requests.length, 0);
   });
@@ -74,6 +85,8 @@ for (const [locale, label] of [['en', 'Cloud Linux desktop'], ['zh-CN', '云端 
     assert.match(html, /data-ob-desktop-launch="editor"/);
     assert.match(html, /data-ob-desktop-text (?![^>]*disabled)[^>]*>/);
     assert.ok(html.includes(locale === 'en' ? 'alt="Cloud Linux desktop screenshot"' : 'alt="云端 Linux 桌面截图"'));
+    assert.ok(html.includes(locale === 'en' ? 'An independent virtual desktop on a shared host' : '共享主机上的独立虚拟桌面'));
+    assert.doesNotMatch(html, /isolated container|独立容器/);
     if (locale === 'en') assert.doesNotMatch(html, han);
     f.state.owner = 'agent';
     assert.ok(f.html().includes(locale === 'en' ? 'Take control' : '接管桌面'));
@@ -90,6 +103,164 @@ test('all initial, available, recovery and cleanup display states have English c
       cleanupRequired: false, desktopEnabled: false, filesLoaded: false }, state);
     assert.doesNotMatch(f.html(), han);
   }
+});
+
+test('remote Bot presentation uses only its pinned host and the remote execution plan', () => {
+  const f = fixture();
+  const bot = { ...f.bot, nodeHostId: 'nas_host', model: 'local-model-must-not-leak' };
+  const remoteBot = { id: bot.id, available: true, toolsEnabled: true,
+    plan: { apiExecution: { model: 'deepseek-v3', mode: 'browser' } },
+    screenDrivers: [{ id: 'linux-desktop', capabilities: ['workspace-file-verification'] }] };
+  const execution = { defaultHostId: 'other_host', nodes: [
+    { hostId: 'other_host', name: 'Other node', connected: true, bots: [{ id: bot.id, available: true, plan: { apiExecution: { model: 'wrong-model' } } }] },
+    { hostId: 'nas_host', name: 'NAS Scout', connected: true, bots: [remoteBot] }
+  ] };
+  const projected = f.api.remoteStatusForBot(bot, execution);
+  assert.equal(projected.hostId, 'nas_host');
+  assert.equal(projected.hostName, 'NAS Scout');
+  assert.equal(projected.model, 'deepseek-v3');
+  assert.equal(projected.available, true);
+  assert.equal(projected.desktopArtifactSupported, true);
+  assert.match(projected.summary, /NAS Scout.*deepseek-v3.*Ready on node/);
+  assert.doesNotMatch(projected.summary, /local-model-must-not-leak|wrong-model/);
+
+  const disconnected = f.api.remoteStatusForBot(bot, { defaultHostId: 'nas_host', nodes: [
+    { hostId: 'nas_host', name: 'NAS Scout', connected: false, bots: [] }
+  ] });
+  assert.equal(disconnected.status, 'disconnected');
+  assert.equal(disconnected.available, false);
+  assert.match(disconnected.summary, /NAS Scout.*Host not connected/);
+
+  const unconfigured = f.api.remoteStatusForBot(bot, { defaultHostId: 'nas_host', nodes: [
+    { hostId: 'nas_host', name: 'NAS Scout', connected: true, bots: [{ id: bot.id, available: false, toolsEnabled: false }] }
+  ] });
+  assert.equal(unconfigured.status, 'not-ready');
+  assert.equal(unconfigured.model, '');
+  assert.match(unconfigured.summary, /Model not configured.*Remote model or execution is not configured/);
+
+  const toolsOff = f.api.remoteStatusForBot(bot, { defaultHostId: 'nas_host', nodes: [
+    { hostId: 'nas_host', name: 'NAS Scout', connected: true, bots: [{ ...remoteBot, toolsEnabled: false }] }
+  ] });
+  assert.equal(toolsOff.modelAvailable, true);
+  assert.equal(toolsOff.available, false);
+  assert.equal(toolsOff.status, 'tools-disabled');
+});
+
+test('node status caches and performs one initial read without settings DOM', async () => {
+  const nodeInfo = { execution: null, executionRequest: 0, executionLoading: false, selectedNodeId: '' };
+  const initial = { defaultNodeId: 'nas_node', defaultHostId: 'nas_host', connected: true,
+    host: { id: 'nas_host', name: 'NAS Scout' }, statusRevision: 1,
+    nodes: [{ id: 'nas_node', nodeId: 'nas_node', hostId: 'nas_host', name: 'NAS Scout', connected: true,
+      bots: [{ id: 'owned', available: true, toolsEnabled: true }] }] };
+  let reads = 0;
+  const context = vm.createContext({
+    document: { querySelector: () => null }, window: {}, nodeInfo,
+    bridge: { nodeExecutionStatus() { reads += 1; return Promise.resolve(initial); } },
+    $: () => null, tr: zh => zh, renderHeader() {}, activeBot: () => null, rerenderScreenWorkspace() {},
+    newestNodeExecutionStatus: (_previous, next) => next,
+    nodeExecutionWithRows: (result, rows) => Object.assign({}, result, { nodes: rows }),
+    renderNodeHostSelector() { throw new Error('settings DOM must not be required for caching'); },
+    renderNodeRuntimeInfo() { throw new Error('settings DOM must not be required for caching'); }
+  });
+  const parts = [rendererFunction('renderNodeExecutionStatus', 'loadNodeExecution'),
+    rendererFunction('loadNodeExecution', 'requestInitialNodeExecutionStatus'),
+    rendererFunction('requestInitialNodeExecutionStatus', 'reportNodeExecutionActionError')];
+  vm.runInContext(parts.join('\n'), context);
+  const first = context.requestInitialNodeExecutionStatus();
+  const second = context.requestInitialNodeExecutionStatus();
+  await Promise.all([first, second]);
+  assert.equal(reads, 1);
+  assert.equal(nodeInfo.execution.nodes[0].bots[0].toolsEnabled, true);
+  assert.equal(nodeInfo.execution.defaultHostId, 'nas_host');
+  context.renderNodeExecutionStatus({ ...initial, statusRevision: 2, nodes: [
+    { ...initial.nodes[0], connected: false, bots: [] }
+  ] });
+  assert.equal(nodeInfo.execution.nodes[0].connected, false);
+});
+
+test('artifact verification appears only when the remote desktop driver advertises its capability', async () => {
+  const f = fixture('en', { remoteStatus: { hostId: 'owned_node', hostName: 'NAS Scout', model: 'deepseek-v3',
+    statusLabel: 'Ready on node', summary: 'NAS Scout · Model deepseek-v3 · Ready on node',
+    title: 'Remote host: NAS Scout · Model: deepseek-v3 · Status: Ready on node', desktopArtifactSupported: true } });
+  f.running();
+  let html = f.html();
+  assert.match(html, /<details class="ob-desktop-artifact"/);
+  assert.match(html, /Verify a saved file \(optional\)/);
+  assert.match(html, /data-ob-desktop-artifact-name/);
+  assert.match(html, /data-ob-desktop-artifact-content/);
+  assert.match(html, /NAS Scout.*deepseek-v3.*Ready on node/);
+  assert.doesNotMatch(html, /isolated container|独立容器/);
+
+  const oldNode = fixture('en', { remoteStatus: { hostId: 'owned_node', desktopArtifactSupported: false } });
+  oldNode.state.driver = { capabilities: ['workspace-file-verification'] };
+  oldNode.running(); html = oldNode.html();
+  assert.match(html, /This node does not report file completion verification/);
+  assert.doesNotMatch(html, /data-ob-desktop-artifact-name/);
+});
+
+test('dispatch sends optional exact UTF-8 artifact only for a named file', async () => {
+  const f = fixture('zh-CN', { remoteStatus: { hostId: 'owned_node', desktopArtifactSupported: true } });
+  f.running(); f.bind();
+  f.element('task').value = '请保存说明'; f.element('task').emit('input');
+  f.element('artifact-name').value = '说明.txt'; f.element('artifact-name').emit('input');
+  f.element('artifact-content').value = '第一行\n第二行'; f.element('artifact-content').emit('input');
+  f.element('dispatch').emit(); await turn();
+  assert.equal(f.requests[0].body.desktopArtifact.name, '说明.txt');
+  assert.equal(f.requests[0].body.desktopArtifact.content, '第一行\n第二行');
+  assert.equal(f.requests[0].body.hostId, 'owned_node');
+  f.requests[0].resolve({ ok: false, message: 'fixture rejection' }); await turn();
+
+  f.element('artifact-name').value = ''; f.element('artifact-name').emit('input');
+  f.element('artifact-content').value = 'content without a filename'; f.element('artifact-content').emit('input');
+  f.element('dispatch').emit(); await turn();
+  assert.equal(Object.hasOwn(f.requests[1].body, 'desktopArtifact'), false);
+  assert.equal(f.requests[1].body.instruction, '请保存说明');
+  f.requests[1].resolve({ ok: false, message: 'fixture rejection' }); await turn();
+  f.element('artifact-name').value = 'empty.txt'; f.element('artifact-name').emit('input');
+  f.element('artifact-content').value = ''; f.element('artifact-content').emit('input');
+  f.element('dispatch').emit(); await turn();
+  assert.equal(f.requests[2].body.desktopArtifact.name, 'empty.txt');
+  assert.equal(f.requests[2].body.desktopArtifact.content, '');
+});
+
+test('artifact drafts survive rerenders per bot and host, without crossing host bindings', () => {
+  const f = fixture('en', { remoteStatus: { hostId: 'owned_node', desktopArtifactSupported: true } });
+  f.running(); f.bind();
+  f.element('task').value = 'task for owned host'; f.element('task').emit('input');
+  f.element('artifact-name').value = 'owned.txt'; f.element('artifact-name').emit('input');
+  f.element('artifact-content').value = 'owned content'; f.element('artifact-content').emit('input');
+  f.setRemoteStatus({ hostId: 'other_node', desktopArtifactSupported: true });
+  let html = f.html();
+  assert.match(html, /data-ob-desktop-task value=""/);
+  assert.match(html, /data-ob-desktop-artifact-name value=""/);
+  assert.match(html, /data-ob-desktop-artifact-content[^>]*><\/textarea>/);
+  f.setRemoteStatus({ hostId: 'owned_node', desktopArtifactSupported: true });
+  html = f.html();
+  assert.match(html, /value="task for owned host"/);
+  assert.match(html, /value="owned\.txt"/);
+  assert.match(html, />owned content<\/textarea>/);
+});
+
+test('artifact names and UTF-8 content are bounded before dispatch', async () => {
+  const f = fixture('en', { remoteStatus: { hostId: 'owned_node', desktopArtifactSupported: true } });
+  f.running(); f.bind();
+  f.element('task').value = 'write a file';
+  f.element('artifact-name').value = '../escape.txt';
+  f.element('artifact-content').value = 'expected';
+  f.element('dispatch').emit(); await turn();
+  assert.equal(f.requests.length, 0);
+  assert.match(f.state.taskNotice, /Use one filename/);
+  f.element('artifact-name').value = 'a'.repeat(161);
+  f.element('dispatch').emit(); await turn();
+  assert.equal(f.requests.length, 0);
+  f.element('artifact-name').value = '.hidden';
+  f.element('dispatch').emit(); await turn();
+  assert.equal(f.requests.length, 0);
+  f.element('artifact-name').value = 'large.txt';
+  f.element('artifact-content').value = 'x'.repeat(1024 * 1024 + 1);
+  f.element('dispatch').emit(); await turn();
+  assert.equal(f.requests.length, 0);
+  assert.match(f.state.taskNotice, /must not exceed 1 MiB/);
 });
 
 test('Chinese rendering is the fallback when the language helper is absent', () => {

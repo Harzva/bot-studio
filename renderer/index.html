@@ -3370,6 +3370,11 @@ function setMoreMenu(open, focusFirst){
   }
 }
 
+function remoteBotStatusFor(bot){
+  if(!bot||bot.executionLocation!=='node'||!window.OpenBotDesktop||typeof window.OpenBotDesktop.remoteStatusForBot!=='function')return null;
+  return window.OpenBotDesktop.remoteStatusForBot(bot,nodeInfo&&nodeInfo.execution);
+}
+
 function renderHeader(){
   var previousHeaderOption=document.activeElement&&document.activeElement.closest('.header-bot-option');
   var headerFocusId=previousHeaderOption?previousHeaderOption.dataset.botId:null;
@@ -3379,12 +3384,14 @@ function renderHeader(){
   if (!b){ renderSpaceModeEmptyHeader(); return; }
   var tgs = tgStatus(b);
   var badges = '<span class="badge ch'+(tgs.on?' ok':'')+'" id="tg-badge" title="'+esc(tgs.text)+'">Telegram '+esc(tgs.text)+'</span>';
-  var live = botLive(b);
-  var badgeTxt = isAguiBot(b)
+  var remoteStatus = remoteBotStatusFor(b);
+  var live = remoteStatus ? remoteStatus.available : botLive(b);
+  var badgeTxt = remoteStatus ? remoteStatus.summary : isAguiBot(b)
     ? tr("外部 Agent · 已绑定", "External Agent · bound")
     : botHasAgent(b)
     ? (b.agent.name + ' \u00b7 ' + agentTransportLabel(b))
     : (live ? (modelLabel(providerModelForBot(b)) + tr(" · 已接入", " · Connected")) : tr("未接入", "Not connected"));
+  var badgeTitle = remoteStatus ? remoteStatus.title : live ? tr("真实模型调用已就绪", "Model connection ready") : tr("点「设置」填入 API Key", "Enter an API key in Settings");
   var headerAvatar = window.OpenBotAvatars
     ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'header', active:true })
     : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
@@ -3415,7 +3422,7 @@ function renderHeader(){
   $('#bot-header').innerHTML =
     '<div class="header-identity"><button type="button" id="btn-avatar" data-primary="'+(b.id===state.primaryBotId)+("\" title=\"" + tr("更换形象", "Change avatar") + "\" aria-label=\"" + tr("更换 ", "Change "))+esc(b.name)+(tr(" 的形象", "'s avatar") + "\">")+botAvatarStack(b,headerAvatar)+'</button>'
     + '<div class="hd-identity"><div class="hd-name">'+(state.view === 'board' ? tr("Bot 矩阵", "Bot Board") : botNameMarkup(b)+(b.id===state.primaryBotId?primaryMarkHtml():''))+'</div>'
-    + '<span class="badge'+(live?' ok':'')+'" id="llm-badge" title="'+(live?tr("真实模型调用已就绪", "Model connection ready"):tr("点「设置」填入 API Key", "Enter an API key in Settings"))+'">'+esc(badgeTxt)+'</span></div></div>'
+    + '<span class="badge'+(live?' ok':'')+'" id="llm-badge" title="'+esc(badgeTitle)+'">'+esc(badgeTxt)+'</span></div></div>'
     + ("<div class=\"view-switch\" role=\"group\" aria-label=\"" + tr("视图", "View") + "\"><button class=\"view-tab")+(state.view==='chat'?' on':'')+'" data-view="chat" aria-pressed="'+(state.view==='chat')+("\">" + tr("聊天", "Chat") + "</button><button class=\"view-tab")+(state.view==='space'?' on':'')+'" data-view="space" aria-pressed="'+(state.view==='space')+'"'+(state.botMode==='space'?' hidden disabled aria-hidden="true"':'')+(">" + tr("空间", "Space") + "</button><button class=\"view-tab")+(state.view==='board'?' on':'')+'" data-view="board" aria-pressed="'+(state.view==='board')+("\">" + tr("矩阵", "Board") + "</button></div>")
     + headerBotSwitcher()
     + '<div class="header-actions"><div class="header-channels">'+badges+'</div>'
@@ -4881,7 +4888,7 @@ function screenWorkspaceHtml(active, options){
     + '<div class="screen-control-note" id="'+idPrefix+'note">'+(bridge ? (canAct ? (remoteScreen ? (screenHasFreshFrame(selected) ? tr("这是节点上的浏览器预览；输入会带着当前截图的版本校验。", "This is a preview from the node. Input is checked against the current screenshot version.") : tr("先刷新一张带版本信息的预览，才会启用远程输入。", "Refresh the preview with version information to enable remote input.")) : tr("你现在可以用键盘或点击预览操作。", "You can now use the keyboard or click the preview.")) : (remoteScreen ? tr("接管后才会启用远程输入。", "Take control to enable remote input.") : tr("接管后才会启用输入与操作窗。", "Take control to enable input and the control window."))) : tr("浏览器演示不绑定网页，也不调用本机窗口。", "The browser demo does not open websites or local windows."))+'</div>'
     + '</section>'
     + (window.OpenBotDesktop && typeof window.OpenBotDesktop.html === 'function'
-      ? window.OpenBotDesktop.html({ bot: active, state: selected, surface: drawerSurface ? 'org' : 'workspace' })
+      ? window.OpenBotDesktop.html({ bot: active, state: selected, surface: drawerSurface ? 'org' : 'workspace', remoteStatus: remoteBotStatusFor(active) })
       : '');
 }
 
@@ -5149,6 +5156,8 @@ function bindScreenWorkspace(b, options){
         if (active.hasAttribute('data-ob-desktop-text')) focusSelector = '[data-ob-desktop-text]';
         else if (active.hasAttribute('data-ob-desktop-task')) focusSelector = '[data-ob-desktop-task]';
         else if (active.hasAttribute('data-ob-desktop-key')) focusSelector = '[data-ob-desktop-key]';
+        else if (active.hasAttribute('data-ob-desktop-artifact-name')) focusSelector = '[data-ob-desktop-artifact-name]';
+        else if (active.hasAttribute('data-ob-desktop-artifact-content')) focusSelector = '[data-ob-desktop-artifact-content]';
         if (focusSelector && typeof active.selectionStart === 'number') {
           focusStart = active.selectionStart;
           focusEnd = active.selectionEnd;
@@ -5159,7 +5168,8 @@ function bindScreenWorkspace(b, options){
       holder.innerHTML = window.OpenBotDesktop.html({
         bot: b,
         state: screenFor(b.id),
-        surface: drawerSurface ? 'org' : 'workspace'
+        surface: drawerSurface ? 'org' : 'workspace',
+        remoteStatus: remoteBotStatusFor(b)
       });
       var next = holder.firstElementChild;
       if (!next) return;
@@ -5167,6 +5177,7 @@ function bindScreenWorkspace(b, options){
       window.OpenBotDesktop.bind(p, b, {
         state: screenFor(b.id),
         surface: drawerSurface ? 'org' : 'workspace',
+        remoteStatus: remoteBotStatusFor(b),
         rerender: desktopRerender
       });
       bindDesktopFocusFallback(p, b);
@@ -5183,6 +5194,7 @@ function bindScreenWorkspace(b, options){
     window.OpenBotDesktop.bind(p, b, {
       state: screenFor(b.id),
       surface: drawerSurface ? 'org' : 'workspace',
+      remoteStatus: remoteBotStatusFor(b),
       rerender: desktopRerender
     });
     bindDesktopFocusFallback(p, b);
@@ -7062,7 +7074,6 @@ function renderNodeExecutionStatus(result){
   var status = $('#node-execution-status');
   var connect = $('#node-execution-connect');
   var disconnect = $('#node-execution-disconnect');
-  if (!status || !connect || !disconnect) return;
   if(result&&Array.isArray(result.nodes)){
     var previous=nodeInfo.execution;
     // Host membership and the default are one pool snapshot, separate from
@@ -7080,6 +7091,8 @@ function renderNodeExecutionStatus(result){
     nodeInfo.execution=nodeExecutionWithRows(Object.assign({},previous,result),rows);
   }else if(result)nodeInfo.execution=newestNodeExecutionStatus(nodeInfo.execution,result);
   else nodeInfo.execution=null;
+  renderHeader();
+  if (!status || !connect || !disconnect) return;
   renderNodeHostSelector();
   var selected=selectedNodeExecutionStatus();
   renderNodeRuntimeInfo();
@@ -7107,20 +7120,27 @@ function renderNodeExecutionStatus(result){
 
 function loadNodeExecution(){
   var status = $('#node-execution-status');
-  if (!status) return Promise.resolve(null);
   if (!bridge || typeof bridge.nodeExecutionStatus !== 'function'){
-    status.textContent = tr("当前桌面版本还没有远程执行会话接口。保存节点后可继续使用共享仓库。", "This desktop version has no remote execution session interface. You can still save a node and use the shared vault.");
+    if(status)status.textContent = tr("当前桌面版本还没有远程执行会话接口。保存节点后可继续使用共享仓库。", "This desktop version has no remote execution session interface. You can still save a node and use the shared vault.");
     return Promise.resolve(null);
   }
   var request=++nodeInfo.executionRequest;nodeInfo.executionLoading=true;
-  status.textContent = tr("正在读取执行会话…", "Reading execution session…");
+  if(status)status.textContent = tr("正在读取执行会话…", "Reading execution session…");
   return bridge.nodeExecutionStatus().then(function(value){
     if(request!==nodeInfo.executionRequest)return value;
-    renderNodeExecutionStatus(value);return value;
+    renderNodeExecutionStatus(value);
+    var bot=activeBot();
+    if(bot&&bot.executionLocation==='node'&&$('#config-panel')&&$('#config-panel').querySelector('.screen-workspace'))rerenderScreenWorkspace(bot);
+    return value;
   }).catch(function(e){
     if(request===nodeInfo.executionRequest)reportNodeExecutionActionError(nodeInfo.selectedNodeId,tr("读取执行会话失败：", "Couldn't read execution session: ")+((e && e.message) || e));
     throw e;
   }).finally(function(){if(request===nodeInfo.executionRequest)nodeInfo.executionLoading=false;});
+}
+
+function requestInitialNodeExecutionStatus(){
+  if(!bridge||typeof bridge.nodeExecutionStatus!=='function'||nodeInfo.execution||nodeInfo.executionLoading)return Promise.resolve(null);
+  return loadNodeExecution().catch(function(){});
 }
 
 function reportNodeExecutionActionError(nodeId,message){
@@ -9819,6 +9839,7 @@ function init(){
       nodeInfo.executionLoading=false;
       renderNodeExecutionStatus(status);
       var bot = activeBot();
+      if(bot&&bot.executionLocation==='node'&&$('#config-panel')&&$('#config-panel').querySelector('.screen-workspace'))rerenderScreenWorkspace(bot);
       if (!bot || bot.executionLocation !== 'node' || !refreshActiveComputerCapabilities) return;
       var selectedStatus=nodeExecutionForBot(bot,status);
       var report = JSON.stringify([bot.id, selectedStatus && selectedStatus.connected, selectedStatus && selectedStatus.epoch,
@@ -9828,6 +9849,7 @@ function init(){
       refreshActiveComputerCapabilities();
     });
   }
+  requestInitialNodeExecutionStatus();
   $('#vault-pick').addEventListener('click', function(){
     if (desktopOnly(tr("选择共享目录", "Choose shared folder"))) return;
     bridge.vaultPick().then(function(r){
