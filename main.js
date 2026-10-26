@@ -5943,8 +5943,14 @@ app.whenReady().then(async () => {
   } catch (error) { console.warn('[supervision] 未启动：' + error.message); }
   const startChannelRuntime = hub.start.bind(hub);
   hub.start = (...args) => { settingsCommitContext.assertCurrent(); return settingsCommitContext.detach(() => startChannelRuntime(...args)); };
+  let publishedScreenSignature = '';
   const screenStateTimer = setInterval(() => {
-    if (win && !win.isDestroyed() && win.isVisible()) workbenchScreenList().then(list => sendWorkbench('screen:update', { screens: list })).catch(() => {});
+    if (win && !win.isDestroyed() && win.isVisible()) workbenchScreenList().then(list => {
+      const signature = JSON.stringify(list);
+      if (signature === publishedScreenSignature) return;
+      publishedScreenSignature = signature;
+      sendWorkbench('screen:update', { screens: list });
+    }).catch(() => {});
   }, 1500);
   screenStateTimer.unref();
   if (!profileWriteBlocked) board.tasks.filter((task) => ['done', 'failed', 'canceled', 'interrupted'].includes(task.status)).forEach((task) => {

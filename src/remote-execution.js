@@ -19,6 +19,8 @@ function reportedPrimary(raw) {
   return { primaryStatus: status, primaryBotId: null, primaryBot: null };
 }
 const TASK_SNAPSHOT_MS = 15000;
+const RELAY_READ_MS = 5000;
+const relayClient = client => { try { return new URL(client.url).hostname === 'openbot-device.invalid'; } catch (_) { return false; } };
 
 // A proxy pins the node's plan. It never borrows the desktop's API key or
 // descriptor, and a changed connection cannot silently become another host.
@@ -105,6 +107,7 @@ class RemoteExecution {
       await client.executionClose(opened.sessionId); fail('连接设置已变化，请重新连接');
     }
     const candidate = { client, key: connectionKey(client), description, sessionId: opened.sessionId, cursor: 0, heartbeatAt: 0, epoch,
+      readPollMs: relayClient(client) ? RELAY_READ_MS : 0, reads: new Map(),
       taskSnapshotAt: null, identity: { runtime: null, appVersion: null, primaryBotId: null, primaryBot: null, primaryStatus: 'unreported' } };
     try {
       this._updateIdentity(candidate, description);
@@ -259,6 +262,7 @@ class RemoteExecution {
       fail('节点事件已过期，但未提供完整的当前状态，请重新连接核查', 'REMOTE_SNAPSHOT_REQUIRED');
     }
     this._current(c);
+    this._invalidateScreenReads(c);
     // Missing history never revives an approval. Only the current, authenticated
     // session's pending list below may create an actionable request again.
     for (const [id, payload] of this.approvals) this.onEvent('tool:event', { ...payload, id,
@@ -297,9 +301,13 @@ class RemoteExecution {
         // status callback, which intentionally clears task projections.
         if (JSON.stringify(c.identity) !== before) this.onEvent('execution:identity', { hostId: c.description.host.id, epoch: c.epoch });
       }
+      // The reverse relay services requests sequentially. Heartbeats keep their
+      // own cadence while redundant event reads leave room for control traffic.
+      if (c.readPollMs && c.eventsAt !== undefined && performance.now() - c.eventsAt < c.readPollMs) return;
       const events = unwrap(await c.client.executionEvents(c.cursor));
       if (this.connection !== c) return;
       this._current(c);
+      c.eventsAt = performance.now();
       let snapshot = events.snapshot;
       if (events.reset && !snapshot) {
         // Compatibility with older nodes: reset already existed, but its
@@ -329,6 +337,7 @@ class RemoteExecution {
         if (!['tool:event', 'tool:approval', 'screen:update'].includes(event.channel)) continue;
         const payload = event.channel === 'tool:approval' ? this._mapApproval(event.payload, c) : this._map(event.payload);
         if (!payload) continue;
+        if (event.channel === 'screen:update') this._invalidateScreenReads(c);
         if(payload.botId && this.getBotHost(payload.botId) && this.getBotHost(payload.botId)!==c.description.host.id) continue;
         if(Array.isArray(payload.screens))payload.screens=payload.screens.filter(item=>!this.getBotHost(item.botId)||this.getBotHost(item.botId)===c.description.host.id);
         if (event.channel === 'tool:approval' && payload.sessionId !== c.sessionId) continue;
@@ -371,12 +380,22 @@ class RemoteExecution {
     const keys = ['hostId', 'screenDriverId', 'screenId', 'generation', 'inputRevision', 'url', 'command', 'action',
       'artifactId', 'name', 'data', 'dataBase64', 'sha256', 'expectedRunId', 'app', 'enabled', 'permissionRevision'];
     const mutation = ['browser-command', 'browser-upload', 'input', 'launch', 'file-write'].includes(operation);
+    const body = { ...Object.fromEntries(keys.filter(key => request[key] !== undefined).map(key => [key, request[key]])), sessionId: c.sessionId };
+    const cachedRead = c.readPollMs && ['status', 'capture'].includes(operation);
+    if (!cachedRead) this._invalidateScreenReads(c);
     let result;
-    try { result = await c.client.executionScreen(botId, operation, { ...Object.fromEntries(keys.filter(key => request[key] !== undefined).map(key => [key, request[key]])), sessionId: c.sessionId }); }
+    try { result = cachedRead
+      ? await this._read(c, 'screen:' + JSON.stringify([botId, operation, body]), async () => {
+        const value = await c.client.executionScreen(botId, operation, body);
+        if (value.ok && (value.hostId !== c.description.host.id || (value.screenDriverId !== undefined || driver.id === 'linux-desktop') && value.screenDriverId !== driver.id)) fail('节点返回的屏幕归属不一致', 'REMOTE_TARGET_MISMATCH');
+        return value;
+      }, c.readPollMs)
+      : await c.client.executionScreen(botId, operation, body); }
     catch (error) {
       if (mutation) { error.actionApplied = true; error.actionOutcome = 'unknown'; error.requiresObservation = true; }
       throw error;
     }
+    if (!cachedRead) this._invalidateScreenReads(c);
     const uncertain = result.actionApplied === true || (mutation && (result.ok === true || (!result.status && !result.code)));
     try {
       if (this.connection !== c) fail('节点连接已变化，请重新取得画面', 'REMOTE_TARGET_MISMATCH');
@@ -391,9 +410,28 @@ class RemoteExecution {
     return { ...result, ...(result.ok === false && uncertain ? { actionApplied: true, actionOutcome: 'unknown', requiresObservation: true } : {}), remote: true };
   }
 
+  _invalidateScreenReads(c) {
+    for (const key of c.reads?.keys() || []) if (key === 'screens' || key.startsWith('screen:')) c.reads.delete(key);
+  }
+  async _read(c, key, load, ttl = 0) {
+    this._current(c);
+    const reads = c.reads || (c.reads = new Map());
+    let entry = reads.get(key);
+    if (entry?.pending) return structuredClone(await entry.pending);
+    if (ttl && entry?.value && performance.now() - entry.at < ttl) return structuredClone(entry.value);
+    entry = {}; reads.set(key, entry);
+    entry.pending = Promise.resolve().then(load).then(value => {
+      this._current(c);
+      if (value?.ok === true && reads.get(key) === entry) { entry.value = value; entry.at = performance.now(); }
+      return value;
+    }).finally(() => { entry.pending = null; if (!entry.value || !ttl) { if (reads.get(key) === entry) reads.delete(key); } });
+    // Keep cached frames bounded to this connection and its recent targets.
+    for (const [oldKey, old] of reads) if (reads.size > 64 && !old.pending) reads.delete(oldKey);
+    return structuredClone(await entry.pending);
+  }
   async screens() {
     const c = this._live();
-    try { const result = await c.client.executionScreens(); this._current(c); return (unwrap(result).screens || []).filter(item=>!this.getBotHost(item.botId)||this.getBotHost(item.botId)===c.description.host.id); }
+    try { const result = await this._read(c, 'screens', () => c.client.executionScreens(), c.readPollMs); this._current(c); return (unwrap(result).screens || []).filter(item=>!this.getBotHost(item.botId)||this.getBotHost(item.botId)===c.description.host.id); }
     catch (error) { this._lost(error, c); throw error; }
   }
   async audit(botId) { const c = this._live(); this.assertBotHost(botId,c); return c.client.executionAudit(botId); }
@@ -489,7 +527,7 @@ class RemoteExecution {
         }
         if (remote.status === 'done') return { text: remote.output, completion: { status: remote.completionStatus || 'unknown' } };
         if (['failed', 'canceled', 'interrupted'].includes(remote.status)) fail(remote.error || '节点任务已' + remote.status, remote.errorCode || 'REMOTE_TASK_STOPPED');
-        await pause(Math.max(2000, this.pollMs), signal);
+        await pause(Math.max(2000, this.pollMs, live.readPollMs || 0), signal);
       }
     } finally { signal?.removeEventListener('abort', canceled); await cancelAttempt; this.proxies.delete(task.remoteTaskId); }
   }
