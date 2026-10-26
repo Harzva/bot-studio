@@ -11,7 +11,7 @@ function runtimeRoot(){
   if(!app)return root;
   if(admitted)return admitted;
   assert(process.versions.electron&&process.env.ELECTRON_RUN_AS_NODE==='1','Package checks run only in Electron Node mode, without GUI');
-  const match=/^(\/Volumes\/T7\/OpenBot\/build-runs\/build\.[a-z0-9]+)\/output\/OpenBot-darwin-arm64\/OpenBot\.app$/.exec(app);
+  const match=/^(\/Volumes\/T7\/OpenBot\/build-runs\/build\.[a-z0-9_]+)\/output\/OpenBot-darwin-arm64\/OpenBot\.app$/.exec(app);
   assert(match,'Only the managed candidate path is allowed');assert.equal(fs.realpathSync(app),app);
   const lifecycle=JSON.parse(fs.readFileSync(path.join(match[1],'lifecycle.json')));
   assert.equal(lifecycle.state,'completed');assert.equal(lifecycle.command.at(-1),root);
