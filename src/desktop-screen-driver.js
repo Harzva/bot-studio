@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { validBotId } = require('./persistence');
 const { DesktopRuntimeClient } = require('./desktop-runtime-client');
+const { normalizeContract } = require('./action-ledger');
 
 const DRIVER_ID = 'linux-desktop';
 // Supplying this is a release gate, not a substitute for live health checks.
@@ -90,7 +91,7 @@ class DesktopScreenDriver {
     return { id: DRIVER_ID, name: '云端 Linux 桌面', kind: 'desktop', hostId: this._hostId, available,
       configured: entries.length > 0, nativeDesktop: available, remote: false, platform: 'linux', displayServer: 'x11',
       acceptanceVersion: this.accepted ? ACCEPTANCE_VERSION : null,
-      capabilities: ['capture', 'input', 'preview', 'takeover', 'desktop-open', 'desktop-launch', 'desktop-files'],
+      capabilities: ['capture', 'input', 'preview', 'takeover', 'desktop-open', 'desktop-launch', 'desktop-files', 'workspace-file-verification'],
       viewport: VIEWPORT, apps: APPS, keys: KEYS,
       reason: available ? '' : this.stopped ? '桌面驱动已关闭' : !this.accepted ? '完整桌面尚未通过发行验收' :
         (entries[0]?.blocked ? entries[0]?.reason : entries[0]?.closeFailure?.message || entries[0]?.reason) || '没有配置虚拟桌面',
@@ -458,7 +459,30 @@ class DesktopScreenDriver {
       lastError: s?.lastError || '', pending: s?.pending || 0, loading: !!s && !s.closed && !s.ready });
   }
   list() { return [...this.sessions.keys()].map(botId => this.status(botId)); }
-  checkCondition() { return Promise.resolve(this._error(fail('桌面没有网页 DOM 条件，请重新截图核对结果', 'DESKTOP_CONDITION_UNAVAILABLE'))); }
+  async checkCondition(botId, condition, options) {
+    try {
+      if (condition?.kind !== 'workspace-file-sha256') throw fail('桌面没有网页 DOM 条件，请重新截图核对结果', 'DESKTOP_CONDITION_UNAVAILABLE');
+      const expected = normalizeContract({ postconditions: [condition] }, { botId }).postconditions[0];
+      if (expected.screenBotId !== botId) throw fail('文件验收只能检查当前 Bot 的工作目录', 'SCOPE_DENIED');
+      const current = () => {
+        const state = this.status(botId);
+        if (!Number.isSafeInteger(options?.generation) || !Number.isSafeInteger(options?.inputRevision) ||
+            state.generation !== options.generation || state.inputRevision !== options.inputRevision || state.observedRevision !== options.inputRevision) {
+          throw fail('文件验收需要当前桌面的有效观察', 'STALE_SCREEN');
+        }
+        return state;
+      };
+      current();
+      const result = await this.readFile(botId, expected.name, options);
+      const state = current();
+      if (!result.ok && result.code !== 'ENOENT') return result;
+      const matched = result.ok === true && result.sha256 === expected.sha256;
+      return this._stamp({ ok: true, screenBotId: botId, screenId: state.screenId, kind: expected.kind,
+        status: matched ? 'confirmed' : 'unmet', source: 'workspace-file', matched, name: expected.name,
+        ...(result.ok ? { sha256: result.sha256, bytes: result.size } : { code: 'DESKTOP_ARTIFACT_MISSING' }),
+        generation: state.generation, inputRevision: state.inputRevision, checkedAt: Date.now() });
+    } catch (error) { return this._error(error); }
+  }
   close(botId) {
     const s = this.sessions.get(botId);
     if (!s || (s.closed && !s.closeError)) return this._stamp({ ok: true, closed: false, ...this.status(botId) });

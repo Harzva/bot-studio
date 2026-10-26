@@ -1,5 +1,5 @@
 'use strict';
-const { normalizeContract, deriveActionContract, derivePostconditions } = require('./action-ledger');
+const { normalizeContract, normalizeDesktopArtifact, deriveActionContract, derivePostconditions } = require('./action-ledger');
 
 // Trusted task configuration may clarify a complex user request. Where the
 // plain user request has an unambiguous tighter cap, the tighter cap wins.
@@ -41,7 +41,14 @@ function contractForDispatch(task) {
       (task.dispatchSource === 'bot' && ![task.dispatchApprovalId, task.parentTaskId, task.parentRunId, task.delegatorBotId].every(identity))) {
     throw Object.assign(new Error('浏览器任务缺少已授权的持久派单来源'), { code: 'TASK_SOURCE_REQUIRED' });
   }
-  return deriveActionContract({ botId: task.botId, message: task.instruction });
+  const contract = deriveActionContract({ botId: task.botId, message: task.instruction });
+  if (task.desktopArtifact !== undefined) {
+    if (task.dispatchSource !== 'user' || (task.apiExecution?.mode || task.remoteExecution?.apiExecution?.mode) !== 'desktop') {
+      throw Object.assign(new Error('桌面文件验收条件只能来自用户的完整桌面派单'), { code: 'BAD_ACTION_CONTRACT' });
+    }
+    contract.postconditions.push({ screenBotId: task.botId, kind: 'workspace-file-sha256', ...normalizeDesktopArtifact(task.desktopArtifact) });
+  }
+  return normalizeContract(contract, { botId: task.botId });
 }
 
 module.exports = { contractForMessage, contractForDispatch };

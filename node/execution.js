@@ -9,7 +9,7 @@ const { performance } = require('perf_hooks');
 const { readJson, writeJson, validBotId } = require('../src/persistence');
 const { ExecutionEventLog } = require('../src/execution-event-log');
 const { TaskBoard, newTask, publicTask, composeDispatchPrompt, LIMITS } = require('../src/tasks');
-const { ActionLedger } = require('../src/action-ledger');
+const { ActionLedger, normalizeDesktopArtifact } = require('../src/action-ledger');
 const { ToolHistory } = require('../src/tool-history');
 const { LocalExecutionHost } = require('../src/execution-hosts');
 const { primaryIdentity } = require('../src/primary-identity');
@@ -346,10 +346,12 @@ class NodeExecution {
   }
   submit(request) {
     this.ready(); this.requireSession(request.sessionId);
-    if (!plain(request) || Object.keys(request).some(key => !['requestId', 'sessionId', 'botId', 'title', 'instruction', 'mode', 'screenDriverId', 'apiExecution', 'attachments'].includes(key))) fail('任务包含未开放的字段');
+    if (!plain(request) || Object.keys(request).some(key => !['requestId', 'sessionId', 'botId', 'title', 'instruction', 'mode', 'screenDriverId', 'apiExecution', 'attachments', 'desktopArtifact'].includes(key))) fail('任务包含未开放的字段');
     if (typeof request.requestId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(request.requestId)) fail('需要有效的 requestId');
     const mode = request.mode || 'browser';
     if (!['browser', 'desktop'].includes(mode)) fail('节点只开放浏览器或完整桌面任务', 'SCREEN_TASK_REQUIRED');
+    if (request.desktopArtifact !== undefined && mode !== 'desktop') fail('文件验收条件只能用于完整桌面任务', 'BAD_ACTION_CONTRACT');
+    const desktopArtifact = request.desktopArtifact === undefined ? undefined : normalizeDesktopArtifact(request.desktopArtifact);
     const screenDriverId = mode === 'desktop' ? DESKTOP_DRIVER_ID : this.screens?.describe().id;
     if (request.screenDriverId !== undefined && request.screenDriverId !== screenDriverId) fail('任务模式与屏幕后端不一致', 'UNKNOWN_SCREEN_DRIVER', 409);
     const attachments = request.attachments === undefined ? [] : request.attachments;
@@ -367,7 +369,7 @@ class NodeExecution {
       return { name, bytes, sha256 };
     });
     const digest = crypto.createHash('sha256').update(JSON.stringify([request.botId, request.title || '', request.instruction, mode, request.apiExecution || null, ...(mode === 'desktop' ? [screenDriverId] : []),
-      ...decoded.map(({ name, sha256 }) => [name, sha256])])).digest('hex');
+      ...(desktopArtifact ? [desktopArtifact] : []), ...decoded.map(({ name, sha256 }) => [name, sha256])])).digest('hex');
     const prior = this.requests.get(request.requestId);
     if (prior) {
       if (prior.digest !== digest) fail('requestId 已用于不同任务', 'REQUEST_ID_CONFLICT', 409);
@@ -380,7 +382,8 @@ class NodeExecution {
     const bot = this.bot(request.botId), current = this.current(bot, mode);
     if (request.apiExecution && JSON.stringify(request.apiExecution) !== JSON.stringify(current.plan.apiExecution)) fail('节点模型或 Harness 配置已变化，请重新核查', 'API_EXECUTION_CHANGED', 409);
     const task = newTask({ ...current.plan, botId: bot.id, botName: bot.name, title: request.title,
-      instruction: request.instruction.trim(), prompt: request.instruction.trim(), dispatchSource: 'user', hostId: this.host.describe().id });
+      instruction: request.instruction.trim(), prompt: request.instruction.trim(), dispatchSource: 'user', hostId: this.host.describe().id,
+      ...(desktopArtifact ? { desktopArtifact } : {}) });
     task.runId = task.id;
     contractForDispatch(task); // Reject ambiguous action contracts before durable enqueue.
     const created = [], previousFiles = bot.files;
@@ -1011,15 +1014,23 @@ class NodeExecution {
       // or a completion based on an old control generation.
       await beforeModel({ messages: [], signal });
       await fileRun?.sync({ waitPendingMs: 5000 });
-      guard(); completion = await complete();
+      guard(); completion = await complete(); guard();
       const result = delegation.validateApiResult(output, mode);
       const actionState = this.ledger.inspect(actionTask.id);
       const readOnly = completion.status === 'not-required' && actionState.reservations.length === 0 &&
         output.calls.every(call => call.ok === true && ['desktop_open', 'screen_open', 'screen_capture', 'browser_snapshot', 'browser_tabs', 'browser_files', 'browser_wait'].includes(call.name));
       const confirmed = completion.status === 'confirmed' || readOnly;
       const observed = observations.has(task.botId);
-      this.ledger.finish(actionTask.id, { status: confirmed && observed ? 'done' : 'needs-review', completion }); settled = true;
-      if (!confirmed || !observed) fail((desktop ? '桌面' : '浏览器') + '任务尚未经过可靠核查，请查看屏幕；已发生操作不会重试', desktop ? 'DESKTOP_TASK_INCOMPLETE' : 'BROWSER_TASK_INCOMPLETE', 409);
+      const verifiedScreen = task.desktopArtifact && screens.status(task.botId);
+      const verified = task.desktopArtifact && completion.checks.find(check => check.kind === 'workspace-file-sha256' && check.screenBotId === task.botId &&
+        check.status === 'confirmed' && check.source === 'workspace-file' && check.matched === true && check.name === task.desktopArtifact.name && check.sha256 === task.desktopArtifact.sha256 &&
+        verifiedScreen.owner === 'agent' && check.screenId === verifiedScreen.screenId && check.generation === verifiedScreen.generation && check.inputRevision === verifiedScreen.inputRevision &&
+        Number.isSafeInteger(check.bytes) && check.bytes >= 0 && check.bytes <= 1048576);
+      this.ledger.finish(actionTask.id, { status: confirmed && observed && (!task.desktopArtifact || verified) ? 'done' : 'needs-review', completion }); settled = true;
+      if (!confirmed || !observed || (task.desktopArtifact && !verified)) fail((desktop ? '桌面' : '浏览器') + '任务尚未经过可靠核查，请查看屏幕；已发生操作不会重试', desktop ? 'DESKTOP_TASK_INCOMPLETE' : 'BROWSER_TASK_INCOMPLETE', 409);
+      if (task.desktopArtifact) {
+        task.desktopArtifactResult = { name: verified.name, sha256: verified.sha256, bytes: verified.bytes };
+      }
       this.history.finish(run.id, { status: 'done', stop: output.stop, usage: output.usage, steps: output.steps, completion });
       return { ...result, completion, model: api.model };
     } catch (error) {

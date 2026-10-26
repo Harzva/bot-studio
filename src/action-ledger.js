@@ -27,6 +27,12 @@ function id(value, label) {
   return value;
 }
 function screenId(value) { if (!validBotId(value)) fail('屏幕所属 Bot 无效'); return value; }
+function normalizeDesktopArtifact(value) {
+  fields(value, ['name', 'sha256'], '桌面交付条件');
+  if (typeof value.name !== 'string' || !value.name || value.name.length > 160 || value.name.startsWith('.') || /[/\\\0-\x1f\x7f]/.test(value.name) ||
+      typeof value.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(value.sha256)) fail('桌面交付条件需要工作目录内的文件名和 SHA-256');
+  return { name: value.name, sha256: value.sha256 };
+}
 
 function taskSource(value) {
   const message = value.sourceMessageId !== undefined, task = value.sourceTaskId !== undefined;
@@ -136,6 +142,10 @@ function normalizeContract(explicit, { botId } = {}) {
   }).sort((a, b) => a.screenBotId.localeCompare(b.screenBotId));
   const postconditions = inputChecks.map(check => {
     const target = screenId(check && check.screenBotId === undefined ? botId : check && check.screenBotId);
+    if (check && check.kind === 'workspace-file-sha256') {
+      fields(check, ['screenBotId', 'kind', 'name', 'sha256'], '桌面文件条件');
+      return { screenBotId: target, kind: check.kind, ...normalizeDesktopArtifact({ name: check.name, sha256: check.sha256 }) };
+    }
     if (check && check.kind === 'text-includes') {
       fields(check, ['screenBotId', 'kind', 'text'], '页面文字条件');
       return { screenBotId: target, kind: check.kind, text: text(check.text, '预期页面文字', 200) };
@@ -276,6 +286,11 @@ function completionReceipt(value) {
     for (const key of ['screenBotId', 'kind', 'status', 'source', 'code']) if (typeof check[key] === 'string') out[key] = check[key].slice(0, 160);
     if (typeof check.screenId === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(check.screenId)) out.screenId = check.screenId;
     if (typeof check.matched === 'boolean') out.matched = check.matched;
+    if (check.kind === 'workspace-file-sha256') {
+      if (typeof check.name === 'string' && check.name.length <= 160 && check.name && !check.name.startsWith('.') && !/[/\\\0-\x1f\x7f]/.test(check.name)) out.name = check.name;
+      if (typeof check.sha256 === 'string' && /^[a-f0-9]{64}$/.test(check.sha256)) out.sha256 = check.sha256;
+      if (Number.isSafeInteger(check.bytes) && check.bytes >= 0 && check.bytes <= 1048576) out.bytes = check.bytes;
+    }
     for (const key of ['checkedAt', 'generation', 'inputRevision']) if (Number.isSafeInteger(check[key]) && check[key] >= 0) out[key] = check[key];
     return out;
   });
@@ -562,4 +577,4 @@ class ActionLedger {
   list({ botId } = {}) { return this.data.tasks.filter(task => !botId || task.botId === botId).map(task => this._public(task)).sort((a, b) => b.updatedAt - a.updatedAt); }
 }
 
-module.exports = { ActionLedger, normalizeContract, deriveActionContract, derivePostconditions };
+module.exports = { ActionLedger, normalizeContract, normalizeDesktopArtifact, deriveActionContract, derivePostconditions };

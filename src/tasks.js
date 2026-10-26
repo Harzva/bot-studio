@@ -20,6 +20,7 @@ const { validBotId } = require('./persistence');
 const { validateApiExecution } = require('./delegation');
 const { validateRemoteExecution } = require('./remote-execution');
 const { taskExecution, taskEvent } = require('./executor-task-trace');
+const { normalizeDesktopArtifact } = require('./action-ledger');
 const COMPLETION_STATUS = ['confirmed', 'unmet', 'unknown', 'not-required'];
 
 const LIMITS = {
@@ -138,6 +139,12 @@ function newTask(input) {
       task[key] = i[key];
     }
   }
+  if (i.desktopArtifact !== undefined) {
+    if (task.dispatchSource !== 'user' || (task.apiExecution?.mode || task.remoteExecution?.apiExecution?.mode) !== 'desktop') {
+      throw Object.assign(new Error('文件验收条件只能用于用户完整桌面派单'), { code: 'BAD_ACTION_CONTRACT' });
+    }
+    task.desktopArtifact = normalizeDesktopArtifact(i.desktopArtifact);
+  }
   return task;
 }
 
@@ -188,6 +195,16 @@ function publicTask(t) {
     } catch (_) {}
   }
   if (COMPLETION_STATUS.includes(t.completionStatus)) task.completionStatus = t.completionStatus;
+  if (t.desktopArtifact !== undefined && t.dispatchSource === 'user' && task.mode === 'desktop') {
+    try {
+      task.desktopArtifact = normalizeDesktopArtifact(t.desktopArtifact);
+      const result = t.desktopArtifactResult;
+      if (result && result.name === task.desktopArtifact.name && result.sha256 === task.desktopArtifact.sha256 &&
+          Number.isSafeInteger(result.bytes) && result.bytes >= 0 && result.bytes <= 1048576) {
+        task.desktopArtifactResult = { name: result.name, sha256: result.sha256, bytes: result.bytes };
+      }
+    } catch (_) { /* Invalid persisted declarations do not become public evidence. */ }
+  }
   const execution = taskExecution(t);
   if (execution) task.execution = execution;
   task.executionEvent = taskEvent(t);
