@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const { openHumanTeamCore } = require('./human-team-core');
 const {createTeamSpaceHost} = require('./team-space-host');
+const {createDeviceNetworkHub} = require('./device-network-hub');
 const { checkedPrincipal, principalFromSession, normalizeEmployeeNumber } = require('./human-team-principal');
 const ACTIONS = new Set(['state','messages','createTeam','createDepartment','createInvite','previewInvite','acceptInvite','revokeInvite','removeMember','setDepartmentMembers','transferAdmin','acceptTransfer','cancelTransfer','sendMessage','setTakeover','requestAI','registerDevice','claimAI','completeAI','addEmployee']);
 const error = (code, status = 400) => Object.assign(new Error(code), { code, status });
@@ -162,7 +163,11 @@ async function createHumanTeamServer({ dir, identityURL, verify, resolveEmployee
     } catch(cause) {if(!job.controller.signal.aborted){try{core.rejectRun(job.run.id,'failed','Remote authorization expired');}catch{}}throw cause;}
     finally{job.cleanup();}
   }
+  let network;
+  try{network=createDeviceNetworkHub({dir:path.join(dir,'device-network'),authenticate,allowedOrigins});}
+  catch(cause){await teamSpace.close();await core.close();throw cause;}
   const server = http.createServer(async (req,res) => {
+    if(String(req.url).startsWith('/api/openbot-network/')){await network.handle(req,res);return;}
     if (assets && !closing && !String(req.url).startsWith('/api/human-team/')) { assets.handleRequest(req,res); return; }
     res.setHeader('content-type','application/json; charset=utf-8');
     res.setHeader('cache-control','no-store');
@@ -241,7 +246,7 @@ async function createHumanTeamServer({ dir, identityURL, verify, resolveEmployee
     if(companyData) assets=await require('../vendor/zhitro-wave/src/server.cjs').createService({dir:path.join(dir,'company-data'),openbotRoot:path.resolve(__dirname,'..'),identityURL,verify:verifySession,core,listen:false,allowedOrigins,serviceOrigin:()=>publicOrigin||`http://${host==='::1'?'[::1]':host}:${server.address().port}`});
     await new Promise((resolve,reject) => {server.once('error',reject);server.listen(port,host,resolve);});
   }
-  catch (cause) {await assets?.close();await teamSpace.close();await core.close();throw cause;}
+  catch (cause) {network.close();await assets?.close();await teamSpace.close();await core.close();throw cause;}
   const address = server.address(), url = `http://${address.family === 'IPv6'?'['+address.address+']':address.address}:${address.port}`;
   let closePromise;
   return {url,address,core,
@@ -254,7 +259,7 @@ async function createHumanTeamServer({ dir, identityURL, verify, resolveEmployee
     },
     close() {
       if (closePromise) return closePromise;
-      closing = true;grants.clear();for (const job of jobs.values()) job.controller.abort();
+      closing = true;network.close();grants.clear();for (const job of jobs.values()) job.controller.abort();
       closePromise = (async () => {await teamSpace.close();await Promise.allSettled([...jobs.values()].map(job=>job.promise));await assets?.close();await new Promise(resolve=>{server.close(resolve);server.closeIdleConnections();});await core.close();bindings.clear();devices.clear();})();
       return closePromise;
     },

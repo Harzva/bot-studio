@@ -1,0 +1,18 @@
+{
+  "status": "source-renderer-reviewed-native-candidate-pending",
+  "base": "1fb38f0c",
+  "mergedCandidate": "dbd3e7f1",
+  "preservedReview": "docs/workspace-plan-integration-review.json",
+  "changedRenderer": [
+    "renderer/openbot-human-team.js"
+  ],
+  "reviewer": "native cxluna gpt-6-luna max",
+  "evidence": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/devices-after.png",
+  "sha256": "cb083728a0a28bd347002d488c8f0aa8f1fd8af6650b93dc6c1dc1a48f25d0c0",
+  "observations": [
+    "3 devices, 2 OpenBot connections; no network-online claim",
+    "offline task-reception setting does not claim current executability",
+    "no clipping; original buttons and layout retained"
+  ],
+  "actualDeploymentAccepted": false
+}

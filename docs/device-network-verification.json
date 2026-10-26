@@ -1,0 +1,223 @@
+{
+  "status": "signed-candidate-package-verified-not-installed",
+  "baseCommit": "70f0c651e0eef63f3415eb941776d3d60db1867a",
+  "branch": "codex/device-network-20261026",
+  "recordedAt": "2026-10-25T23:53:50.802449+00:00",
+  "sourceRoot": "/Volumes/T7/OpenBot/build-runs/device-network-20261026/source",
+  "evidenceRoot": "/Volumes/T7/OpenBot/build-runs/device-network-20261026/evidence",
+  "checks": {
+    "networkIdentityDesktopTeamIPC": {
+      "pass": 27,
+      "fail": 0
+    },
+    "remoteExecution": {
+      "pass": 45,
+      "fail": 0
+    },
+    "remotePool": {
+      "pass": 13,
+      "fail": 0
+    },
+    "existingAccountUI": {
+      "pass": 31,
+      "fail": 0
+    },
+    "deviceUI": {
+      "matrix": 8,
+      "pass": true,
+      "kind": "production source renderer, headless Chromium, primary-agent visual review; not native App"
+    },
+    "uiBaseline": {
+      "pass": 370,
+      "fail": 0,
+      "id": "openbot-native-ui-20261026-device-network-reviewed",
+      "protectedFiles": 448,
+      "protectedSha256": "b85bc9e912e81e7aa8a3e38cb8ebe2ac4f6c50fcc1968935573c1b661411c47d"
+    },
+    "release": {
+      "pass": true,
+      "dependencies": 707,
+      "signature": "ad-hoc; not notarized",
+      "artifact": "signed-app-candidate"
+    },
+    "packagedNetwork": {
+      "pass": 8,
+      "fail": 0,
+      "runtime": "signed candidate Electron in Node mode, real ASAR modules; no GUI"
+    },
+    "cacheAndFingerprint": {
+      "pass": 5,
+      "fail": 0
+    }
+  },
+  "limitations": [
+    "Controlled email delivery and model executor, no real account or model usage",
+    "Native App clicks/tasks/normal quit and reopen not accepted: ESP32-ANIMATION-PTT-20261025 owns the GUI/runtime lock",
+    "No Linux/public NAT deployment or mobile/WeChat client update",
+    "No formal installation or mainline merge",
+    "JSON relay load and disconnect recovery not production-accepted"
+  ],
+  "retained": [
+    "source worktree and service dependencies",
+    "signed App and completed build logs/source snapshot",
+    "all evidence, first identity revocation failure, initial baseline fixture failure, both complete failed build archives, first package test-loader failure",
+    "UI screenshots, source/package identity and SHA receipts"
+  ],
+  "fileSHA256": {
+    "main.js": "d6382e4d7c43172c05a2304367e4f8320a920cba3c45bd80f55cf0a931047186",
+    "renderer/openbot-human-team.js": "faeeee0226001c850143698682dfbefec78c2019a6e9648ce58e236b27ed7253",
+    "src/human-team-client.js": "f788e4175243f1d003f1af962082622e54ad6c262637de0347b67d0a2224630f",
+    "src/human-team-desktop.js": "a7d5812ec8e3e03abc5272e39b0db759f79cc9a746c6d69422353bdeff950464",
+    "src/human-team-server.js": "cc457a96b2595e617aa98e0bb5d9efd23b72435ea2c626120ac4e9d8a21598e5",
+    "services/device-network/cli.cjs": "2440b51eaec2be4ed7c511fad6286974b59d4b134ab6d60813a9ce87eafb89cf",
+    "src/device-network-client.js": "635becfb0a1f4e2f6e46995d017acb769ddefd503d8860e6dfc94593f61f30f3",
+    "src/device-network-desktop.js": "4fee6c80425a47b6916fd9de728e43f7b9d87b4a1f5c91caffb5bddc13ccd876",
+    "src/device-network-hub.js": "e367343b1b5fbad52be7f86362203f9fdf22295f01fe5e3d44f99d95a6dbed03",
+    "src/device-network-node.js": "0cfbbff3e302f5f90a8e71a06a78f3879fdb7a93b88cb9a50289dbb7ec69124d",
+    "src/device-network-protocol.js": "700167c0e3420d015507b20cce7b1823326801ab502ab8afff0a8b5dfc39cdec",
+    "test/device-network-identity.test.mjs": "ef7bb0704f61dadbc6b1e8bf671e6be7b6e6e9fe75a75f6c701c6f5d0c0fc0ec",
+    "test/device-network-main.test.js": "f7599955f2563c18eb032b658f0b55141ebcebca61b08ae13ed38aca5169afdb",
+    "test/device-network-ui.e2e.cjs": "fa570153b4c5178ae6b9c4b7edb2b0c59ae128e07a0d61c97178af70a26302f0",
+    "test/device-network.test.js": "30d1fe3361df00a502f856be7dae332badadc76b13aae4dd58939cb0e288d0b4",
+    "test/device-network-package-loader.js": "4b119e463e2cf03a04a9f3f3557d8d135d4fe5307266cae15f12418d24131727",
+    "test/build-electron-cache.test.js": "a9e1e9a30c524ee9a569a1d08a7ac94938da1fdcdaa51a239dbcf3874d5d0e8a",
+    "scripts/build-mac.sh": "c05ee8e497fad9328e6702edd3849356154ecba184d90c0e1b39fde0577d0e9f",
+    "scripts/check-ui-baseline.js": "a09035bed7c457bd8fdb8b0340148f0d8e6affa1c0081da8606e59bf9101c763",
+    "test/ui-baseline.test.js": "cb2b13fd85cbdc8f28e95919065aea02ccccba1cd4ba30819f0026447ae31db2",
+    "renderer/ui-baseline.json": "bd53dbb08193637e4c05992c954d320f6568188e4c80eee8503a5a8db24d9d00"
+  },
+  "evidenceSHA256": {
+    "verified-regression-bounded.log": "bfb8467824e37f7f1a5058c8b7c0c258cb3626eb57c2413c16a1c0cbdc2e70d8",
+    "remote-execution.log": "f6b29a32e5dbc74c98db0d04aa947977c5a66326c50d4af56effb5d9c2ed497b",
+    "remote-pool.log": "a17bf8baa46401d1e1fd315f6802ccce95f332a50df2ebf8c02ee8186f6ca8f8",
+    "account-ui.log": "76978a87badaaab03016a93c8086997b480dff6726ded1e9f7e36c63e02babb3",
+    "ui-final/result.json": "9413da498247c68752186d6040ddf3f9b6141144895602b85b6add693e25afee",
+    "ui-baseline-pending.log": "cc314dcde08d0b5b0f9330615894750de54ae77645aed3922dd44e86ef94c9c2",
+    "network-identity.log": "e03c12891d86bf8f0d1f136aacc2e2fae75b43bb37d4f4e0e9bac2927dec126e",
+    "account-ui-final.log": "76978a87badaaab03016a93c8086997b480dff6726ded1e9f7e36c63e02babb3",
+    "ui-matrix/result.json": "893d14af3fd430bcdabc2512c6255d4132d4a033c568cf09449d996e5e71d8cf",
+    "ui-baseline-reviewed.log": "164a981fe5e8b681204b955eb66bd31cf433649102f3e58f27b5c89544057607",
+    "ui-baseline-reviewed-final.log": "e5fe6f92c1b16202d7d3e65eab3020228e51f04cfaf3fd166860d61645eb0c82",
+    "build-cache-regression.log": "987fa193e5996231402be6d80bc5a5f5022e16e2b818dac7a20eb6269d168cbb",
+    "build-cache-final.log": "354a9ae4d39073e091f3ee5f51de13cc73a9c69eb88ca3eadef90a71137cda99",
+    "packaged-network-tests.log": "2f18107df942b9b1d36d506f13e05853035fd7d81d4622d0cc64483c23f5b974",
+    "packaged-network-tests-final.log": "7e087beaed7a5377f690ab72e794387f2516a977c9338ddc9104eb78ba0e9496",
+    "release-check.json": "d3da77167bd3df39c0b8d32ecf94f7801041b41277426a3365a62b7b86906a36",
+    "package-identity.json": "566405e3ff56fdbf2f9070ad0e649274440902944a64356c5186e844ea145aec",
+    "source-verification-before-package.json": "92f9194490f45cdd326129e4fdc18d1a8156ed93f787efe1c5a1607d9f8a5bcb",
+    "electron-archive.json": "ae6179d93e0aa310987237c2d74377a61782d183a6001e94fd72ce0998e2dced",
+    "electron-SHASUMS256.txt": "f9485deeff752391c11c443e62f92eb03a25be39d899405264635c241d121767"
+  },
+  "mainlineUnchanged": {
+    "head": "70f0c651e0eef63f3415eb941776d3d60db1867a",
+    "clean": true
+  },
+  "implementationCommit": "68fc38454e0988590c6c0e583fd14290a317dd65",
+  "buildCommit": "1c662e874c1c22c7faa440c2e99174ccf9925043",
+  "package": {
+    "app": "/Volumes/T7/OpenBot/build-runs/build.mnu7ma1a/output/OpenBot-darwin-arm64/OpenBot.app",
+    "sourceRoot": "/Volumes/T7/OpenBot/build-runs/device-network-20261026/source",
+    "releaseCheckPassed": true,
+    "sourceSha256": "64cebc5a4ec3eedc425d0b28010becb978ee69ad7c254abb13f09c06fbbcfd92",
+    "asarSha256": "f902df008931f3b7b8e67c58ad060a3ce72520db126659c1698d4ee05061aa7a",
+    "uiBaseline": {
+      "ok": true,
+      "schema": 2,
+      "id": "openbot-native-ui-20261026-device-network-reviewed",
+      "uiSourceCommit": "68fc38454e0988590c6c0e583fd14290a317dd65",
+      "kernelSourceCommit": "68fc38454e0988590c6c0e583fd14290a317dd65",
+      "installedSourceSha256": "e30c5fd220b27cfdf50b76c99c80aa1b6d40dfc22658a6d358a30d89343411df",
+      "protectedFiles": 448,
+      "inlineStyleBlocks": 1,
+      "externalResourceTags": 138,
+      "protectedSha256": "b85bc9e912e81e7aa8a3e38cb8ebe2ac4f6c50fcc1968935573c1b661411c47d"
+    },
+    "signature": "ad-hoc; not notarized",
+    "recordedAt": "2026-10-25T23:50:57.190Z"
+  },
+  "buildRun": "/Volumes/T7/OpenBot/build-runs/build.mnu7ma1a",
+  "archives": [
+    {
+      "source": "/Volumes/T7/OpenBot/build-runs/build.1ppvt8g3",
+      "archive": "/Volumes/T7/OpenBot/backups/build-archive/build.1ppvt8g3",
+      "authorization": "User explicitly approved archiving this one failed run and freeing one managed slot",
+      "nonce": "7ddbe8f6-001e-4d18-8b2b-b8fc7166a846",
+      "sourceManifestSHA256": "f60fdcf4d3ecb88fa468efd33e97f886f83e59ee147ff2f61a90df885df60edd",
+      "entries": 416,
+      "files": 403,
+      "bytes": 1065904,
+      "verified": [
+        "SHA256",
+        "type",
+        "mode",
+        "uid",
+        "gid",
+        "mtime",
+        "symlink target",
+        "stable source",
+        "no other open files",
+        "exclusive lifecycle and run locks"
+      ],
+      "status": "archived-and-source-removed",
+      "time": "2026-10-25T23:24:13.498930+00:00"
+    },
+    {
+      "source": "/Volumes/T7/OpenBot/build-runs/build.g96d3z33",
+      "archive": "/Volumes/T7/OpenBot/backups/build-archive/build.g96d3z33",
+      "nonce": "66c194a8-be23-4876-87a5-2fecb18c09d3",
+      "ownerDisposition": "This task owns the failed run; preserve the complete run and retry the authorized build. No other owner run is touched.",
+      "cause": "Optional legacy Electron cache was absent; strict shell exited before packaging.",
+      "entries": 85670,
+      "files": 77081,
+      "bytes": 1208681817,
+      "manifestSHA256": "d39fe022f9fe29925525a5b46bd60512f375fc22207decfa698a93b8c91d85db",
+      "status": "archived-and-source-removed",
+      "verified": [
+        "SHA256",
+        "type",
+        "mode",
+        "uid",
+        "gid",
+        "mtime",
+        "link",
+        "stable source",
+        "exclusive locks",
+        "no foreign open files"
+      ],
+      "time": "2026-10-25T23:38:33.481577+00:00"
+    },
+    {
+      "source": "/Volumes/T7/OpenBot/build-runs/build.gmnqj2dp",
+      "archive": "/Volumes/T7/OpenBot/backups/build-archive/build.gmnqj2dp",
+      "nonce": "aa991a96-41e4-47c6-97df-66660d7f3223",
+      "ownerDisposition": "This task owns the failed run; preserve the complete run and retry the authorized build. No other owner run is touched.",
+      "cause": "GitHub checksum download timed out before packaging; an existing matching archive is now copied and verified.",
+      "entries": 85672,
+      "files": 77081,
+      "bytes": 1208684127,
+      "manifestSHA256": "7fa40e7ebe79f86bbc9c635690923dab78e2f0168429b8a99b639d86cd284a56",
+      "status": "archived-and-source-removed",
+      "verified": [
+        "SHA256",
+        "type",
+        "mode",
+        "uid",
+        "gid",
+        "mtime",
+        "link",
+        "stable source",
+        "exclusive locks",
+        "no foreign open files"
+      ],
+      "time": "2026-10-25T23:45:04.428052+00:00"
+    }
+  ],
+  "releaseCandidatesAfterReview": [
+    "owned build.mnu7ma1a/tmp frozen source snapshot and cache",
+    "owned device-network-20261026/tmp, npm-cache and electron-zip; no App, archive or other owner directory"
+  ],
+  "installedAppUnchanged": {
+    "path": "/Users/mac/Applications/OpenBot.app/Contents/Resources/app.asar",
+    "asarSha256": "3d8d4456e7d4b5625b0cdd005930d78383ba8515a5cfd01a1000529cf554e557"
+  }
+}

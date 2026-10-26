@@ -10,8 +10,8 @@ test('real team IPC refuses late service access after desktop shutdown begins',a
  const pending=invoke(null,{action:'createTeam',input:{name:'must not create'}});open=false;release({handle(){calls++;}});
  assert.equal((await pending).ok,false);assert.equal(calls,0);
 });
-test('native team entrypoint uses memory-only sessions and exposes no credential accessor',()=>{
+test('native team entrypoint uses OS-encrypted persistent sessions and exposes no credential accessor',()=>{
  const code=source.slice(source.indexOf('function getHumanTeamDesktop()'),source.indexOf('function getTeamModeService('));
- assert.match(code,/persistSession: false/);assert.doesNotMatch(code,/safeStorage|keychain|encryptString|decryptString/);
+ assert.match(code,/persistSession: true/);assert.match(code,/safeStorage\.isEncryptionAvailable/);assert.match(code,/safeStorage\.encryptString/);assert.match(code,/safeStorage\.decryptString/);
  const preload=fs.readFileSync(path.join(__dirname,'../preload.js'),'utf8');assert.match(preload,/humanTeam: \(action, input = \{\}\)/);assert.doesNotMatch(preload,/humanTeamAuthorization|humanTeamPrincipal/);
 });

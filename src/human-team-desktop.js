@@ -7,6 +7,7 @@ const {HumanTeamClient}=require('./human-team-client');
 const {createHumanTeamServer}=require('./human-team-server');
 const {createCollectionDesktop}=require('./zhitro-wave-desktop');
 const {createTeamLocalBots}=require('./team-local-bots');
+const {createDeviceNetworkDesktop}=require('./device-network-desktop');
 const digest=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const failure=(code,message)=>Object.assign(new Error(message||code),{code});
 const PUBLIC_ACTIONS=new Set(['state','messages','createTeam','createDepartment','createInvite','previewInvite','acceptInvite','revokeInvite','removeMember','setDepartmentMembers','transferAdmin','acceptTransfer','cancelTransfer','sendMessage','setTakeover','requestAI']);
@@ -27,6 +28,7 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
   if(settings.schema===1){settings={...settings,schema:2,legacyBindings:settings.bindings,bindings:{}};atomicWrite(file,settings);}
   const bindingKey=(id,teamId)=>JSON.stringify([id,teamId]);
   const client=providedClient||new HumanTeamClient({dir:path.join(dir,'client'),encrypt,decrypt,persistSession});
+  const network=createDeviceNetworkDesktop({dir:path.join(dir,'device-network'),client});
   const collection=createCollectionDesktop({...collectionOptions,dir:path.join(dir,'collection'),client,getBots});
   const localBots=createTeamLocalBots({dir:path.join(dir,'private-team-bots'),getEpoch:()=>generation,request:(action,input)=>client.request(action,input),runText:async({teamId,memberId,botId,context,signal})=>{
     const {binding}=await ownBinding(teamId);
@@ -36,7 +38,7 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
   let server=null,opening=null,closed=false,generation=0,ssoEpoch=0,polling=null,timer=null,closing=null;
   const active=new Map(),proposals=new Map();
   const save=next=>{atomicWrite(file,next);settings=next;};
-  const cancel=()=>{generation++;ssoEpoch++;localBots.cancel();for(const controller of active.values())controller.abort();};
+  const cancel=()=>{generation++;ssoEpoch++;network.reset();localBots.cancel();for(const controller of active.values())controller.abort();};
   async function ensureServer(identityURL,port=0){
     const identity=origin(identityURL);
     if(server){if(settings.localNode.identityURL!==identity)throw failure('HT_NODE_IN_USE','请先重启应用再更换本机团队身份服务');return server;}
@@ -85,6 +87,8 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
     const captured=generation;
     try{
       const {id:owner}=await ownBinding();
+      if(captured!==generation||closed)return;
+      await network.heartbeat();
       if(captured!==generation||closed)return;
       // Profile relay availability must not prevent an independently authorized AI job.
       await localBots.serveReads().catch(()=>{});
@@ -148,7 +152,9 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
       const status=await client.status();if(status.signedIn)throw failure('HT_SIGNOUT_REQUIRED','请先退出团队账号再调整服务地址');
       const started=await ensureServer(value.identityURL);return {ok:true,result:{nodeURL:started.url}};
     }
-    if(action==='status'){await restore();schedule();return client.status();}
+    if(action==='status'){await restore();schedule();const status=await client.status();return status.signedIn&&!status.user?.mustChangePassword?{...status,network:await network.status()}:status;}
+    if(action==='networkDevices')return {ok:true,...await network.status()};
+    if(action==='networkRevoke')return network.revoke(value.deviceId);
     if(action==='configure'){cancel();const stopped=client.cancelSSO?.();await collection.cancel();await stopped;return client.configure(value);}
     if(action==='sendCode'){ssoEpoch++;return client.sendCode(value);}
     if(action==='authCapabilities')return client.authCapabilities();
@@ -179,7 +185,7 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
       cancel();proposals.clear();const stopped=client.cancelSSO?.();await collection.cancel();await stopped;
       const result=await client[action](value);schedule();void poll();return result;
     }
-    if(action==='signOut'){cancel();proposals.clear();const stopped=client.cancelSSO?.();await collection.cancel();await stopped;return client.signOut();}
+    if(action==='signOut'){await network.offline();cancel();proposals.clear();const stopped=client.cancelSSO?.();await collection.cancel();await stopped;return client.signOut();}
     if(collection.supports(action))return collection.handle(action,value);
     if(action==='teamLocalBot')return localBots.handle(value);
     if(action==='teamResources')return client.request(action,value);
@@ -214,9 +220,9 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
     if(!PUBLIC_ACTIONS.has(action))throw failure('HT_INVALID_ACTION','不支持的团队操作');
     const result=await business(action,value);if(action==='setTakeover'){schedule();void poll();}return result;
   }
-  return {handle,client,close(){
+  return {handle,client,deviceClient:id=>network.nodeClient(id),deviceDescriptor:id=>network.descriptor(id),deviceFetch:(...args)=>network.fetch(...args),close(){
     if(closing)return closing;
-    closed=true;cancel();clearInterval(timer);
+    closed=true;network.close();cancel();clearInterval(timer);
     closing=(async()=>{
       const stopped=client.cancelSSO?.();
       await collection.close();await stopped;await localBots.close();await model.close?.();

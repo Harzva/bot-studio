@@ -1017,7 +1017,9 @@ function getHumanTeamDesktop() {
       getBot: botId => botById(botId),
       getApi: bot => botApiSettings(bot, config.effective(bot.providerId)),
       assertOpen: assertExecutionOpen, env: process.env });
-    return createHumanTeamDesktop({ dir, model, persistSession: false,
+    return createHumanTeamDesktop({ dir, model, persistSession: true,
+      encrypt: text => { if (!safeStorage.isEncryptionAvailable()) throw Object.assign(new Error('账号安全存储不可用。'), { code: 'HT_CLIENT_ENCRYPTION_FAILED' }); return safeStorage.encryptString(text); },
+      decrypt: bytes => { if (!safeStorage.isEncryptionAvailable()) throw Object.assign(new Error('账号安全存储不可用。'), { code: 'HT_CLIENT_ENCRYPTION_FAILED' }); return safeStorage.decryptString(bytes); },
       openExternal: url => shell.openExternal(url),
       getBots: () => currentState.bots,
       getPrimaryBotId: () => currentState.primaryBotId,
@@ -3160,6 +3162,8 @@ function getVault() {
 
 function nodeClient(override, nodeId) {
   const selected = config.nodeConfig(override, nodeId);
+  const accountDevice = require('./src/device-network-node').accountDeviceNodeClient(selected, getHumanTeamDesktop);
+  if (accountDevice) return accountDevice;
   if (cloudOnboarding) cloudOnboarding.guard(selected.url, selected.id);
   return new NodeClient({ ...selected, timeout: 6000 });
 }
@@ -3548,6 +3552,11 @@ function registerIpc() {
       if (!request || typeof request.action !== 'string' || Object.keys(request).some(key => !['action', 'input'].includes(key))) throw Object.assign(new Error('团队请求无效'), { code: 'HT_INVALID_INPUT' });
       const service = await getHumanTeamDesktop();
       assertExecutionOpen();
+      if (request.action === 'networkConnect') {
+        const descriptor = await service.deviceDescriptor(request.input?.deviceId);
+        assertExecutionOpen();
+        return await cloudConnect(descriptor);
+      }
       return await service.handle(request.action, request.input || {});
     } catch (error) { return { ok: false, code: error.code || 'HT_UNAVAILABLE', message: error.message || uiText('团队服务暂不可用', 'Team service is unavailable') }; }
   });
