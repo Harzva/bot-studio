@@ -71,6 +71,35 @@ test('connection wizard keeps default-host Bots inherited and cannot overwrite a
   assert.equal((await f.connect(request)).ok, false); assert.equal(f.context.currentState.bots[0].nodeHostId, 'host_b');
 });
 
+test('same-host device reconnect preserves open desktops, pending work and existing Bot settings', async t => {
+  const f = fixture(t), before = JSON.stringify(f.context.currentState);
+  f.statuses.get('a').screenDrivers = [{ id: 'linux-desktop' }];
+  f.context.remoteExecution.screen = async () => { throw Error('same-host reconnect must not demand a closed screen'); };
+  f.tasks.push({ botId: 'worker', executorKind: 'remote', status: 'running', remoteExecution: { hostId: 'host_a' } });
+  f.context.applyImportedState = () => { throw Error('existing Bot must not be re-imported'); };
+  const result = await f.connect({ hostId: 'host_a', url: 'https://a.example', token: 'private_a', bots: [{ id: 'worker', toolsEnabled: false }] });
+  assert.equal(result.ok, true); assert.equal(result.reused, true);
+  assert.equal(JSON.stringify(f.context.currentState), before);
+  assert.deepEqual(f.calls, [['connect', 'a']]);
+  assert.equal(f.tasks[0].status, 'running'); assert.equal(f.config.nodeView().defaultNodeId, 'a');
+});
+
+test('same-host reconnect cannot change credentials underneath pending work', async t => {
+  const f = fixture(t), before = JSON.stringify(f.config.data);
+  f.tasks.push({ botId: 'worker', executorKind: 'remote', status: 'running', remoteExecution: { hostId: 'host_a' } });
+  const result = await f.connect({ hostId: 'host_a', url: 'https://a.example', token: 'different', bots: [{ id: 'worker', toolsEnabled: true }] });
+  assert.equal(result.ok, false); assert.equal(result.code, 'CLOUD_BOT_BUSY');
+  assert.equal(JSON.stringify(f.config.data), before); assert.deepEqual(f.calls, []);
+});
+
+test('disconnected same-host tasks can reconnect without creating or dispatching a replacement Bot', async t => {
+  const f = fixture(t); f.statuses.get('a').connected = false;
+  f.tasks.push({ botId: 'worker', executorKind: 'remote', status: 'canceled', remoteCancelPending: true, remoteExecution: { hostId: 'host_a' } });
+  const result = await f.connect({ hostId: 'host_a', url: 'https://a.example', token: 'private_a', bots: [{ id: 'worker', toolsEnabled: true }] });
+  assert.equal(result.ok, true); assert.equal(f.context.currentState.bots.length, 1);
+  assert.deepEqual(f.calls, [['connect', 'a']]); assert.equal(f.tasks.length, 1);
+});
+
 test('AG-UI cloud binding and same-ID wizard import reject before host/config side effects', async t => {
   const f = fixture(t), bot = f.context.currentState.bots[0];
   bot.executionLocation = 'local'; bot.harness = 'agui:0123456789abcdef';

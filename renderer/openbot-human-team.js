@@ -95,6 +95,13 @@
     var code = error && typeof error.code === 'string' ? error.code : '';
     if (!/^HT_[A-Z0-9_]{1,64}$/.test(code) && error && typeof error.message === 'string' && /^HT_[A-Z0-9_]{1,64}$/.test(error.message)) code = error.message;
     var messages = {
+      CLOUD_SCREEN_OPEN: tr('这个 Bot 的桌面仍在使用，请关闭桌面后再更换执行主机。', 'This Bot’s desktop is still in use. Close it before changing hosts.'),
+      CLOUD_BOT_BUSY: tr('这个 Bot 还有任务需要完成或核查，暂时不能更换执行连接。', 'This Bot has a pending task. Finish or reconcile it before changing its connection.'),
+      CLOUD_BINDING_CHANGED: tr('Bot 的主机绑定已变化，请刷新设备列表后重试。', 'The Bot’s host binding changed. Refresh the devices and try again.'),
+      CLOUD_SCREEN_UNVERIFIED: tr('暂时无法确认桌面状态，请恢复原连接后再更换主机。', 'The desktop state could not be verified. Restore its connection before changing hosts.'),
+      REMOTE_DISCONNECTED: tr('设备的 OpenBot 执行连接已断开，请重新连接。', 'The device’s OpenBot execution connection is offline. Reconnect it.'),
+      REMOTE_CONNECTING: tr('正在恢复设备连接，请稍后重试。', 'The device connection is recovering. Try again shortly.'),
+      REMOTE_TARGET_MISMATCH: tr('设备与已绑定的执行主机不一致，请刷新后核对目标设备。', 'The device does not match the assigned host. Refresh and verify the target device.'),
       ZW_SOURCE_CHANGED: tr('资料已变化，请重新预览后再确认。', 'The record changed. Preview it again before confirming.'),
       ZW_PREVIEW_STALE: tr('预览已过期，请重新预览。', 'This preview expired. Preview the record again.'),
       ZW_FORBIDDEN: tr('当前账号已不在这个团队或没有权限，请刷新团队信息。', 'Your account is no longer a member or lacks access. Refresh the team.'),

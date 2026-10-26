@@ -442,6 +442,9 @@ class RemoteExecution {
     const mode = apiExecutionMode(descriptor.apiExecution);
     const driver = this._driver(c, descriptor.screenDriverId);
     this.assertBotHost(task.botId,c);
+    if (task.desktopArtifact !== undefined && (mode !== 'desktop' || task.dispatchSource !== 'user' || !driver.capabilities?.includes('workspace-file-verification'))) {
+      fail('当前节点或派单来源不支持文件完成核验', 'NODE_DESKTOP_UPGRADE_REQUIRED');
+    }
     if (signal?.aborted) fail('任务已停止', 'ABORTED');
     const attachments = await this.prepareAttachments(task, { signal });
     this._current(c); this._live(descriptor);
@@ -454,6 +457,7 @@ class RemoteExecution {
     // on the node; the desktop never invents a replacement task automatically.
     const submitted = await c.client.executionSubmit({ requestId: task.id, sessionId: c.sessionId, botId: task.botId,
       title: task.title, instruction: task.instruction, mode, ...(mode === 'desktop' ? { screenDriverId: descriptor.screenDriverId } : {}), apiExecution: descriptor.apiExecution,
+      ...(task.desktopArtifact ? { desktopArtifact: task.desktopArtifact } : {}),
       ...(attachments.length ? { attachments } : {}) });
     if (!submitted.ok) {
       task.remoteSubmission = 'unknown'; task.remoteCancelPending = !submitted.status;
@@ -525,7 +529,17 @@ class RemoteExecution {
           }
           guard(); save();
         }
-        if (remote.status === 'done') return { text: remote.output, completion: { status: remote.completionStatus || 'unknown' } };
+        if (remote.status === 'done') {
+          if (task.desktopArtifact) {
+            const artifact = remote.desktopArtifactResult;
+            if (remote.completionStatus !== 'confirmed' || !artifact || artifact.name !== task.desktopArtifact.name ||
+                artifact.sha256 !== task.desktopArtifact.sha256 || !Number.isSafeInteger(artifact.bytes) || artifact.bytes < 0 || artifact.bytes > 1024 * 1024) {
+              fail('节点没有返回与预期文件一致的完成核验，未标记成功', 'DESKTOP_TASK_INCOMPLETE');
+            }
+            task.desktopArtifactResult = { name: artifact.name, sha256: artifact.sha256, bytes: artifact.bytes }; save();
+          }
+          return { text: remote.output, completion: { status: remote.completionStatus || 'unknown' } };
+        }
         if (['failed', 'canceled', 'interrupted'].includes(remote.status)) fail(remote.error || '节点任务已' + remote.status, remote.errorCode || 'REMOTE_TASK_STOPPED');
         await pause(Math.max(2000, this.pollMs, live.readPollMs || 0), signal);
       }

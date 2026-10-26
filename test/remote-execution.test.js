@@ -302,7 +302,7 @@ async function run() {
     await f.bridge.connect(); const parent = { botId: 'brain', runIds: ['brain_run'], contract: { rules: [{ screenBotId: 'brain', limits: { click: 1 } }], postconditions: [] } };
     let queued = 0;
     const dispatch = vm.runInNewContext(source.slice(start, end) + '\ndispatchRemote', { assertExecutionOpen() {}, remoteExecution: f.bridge,
-      tasksLib: require('../src/tasks'), contractForDispatch: require('../src/action-contract').contractForDispatch,
+      tasksLib: require('../src/tasks'), desktopArtifactRequest: require('../src/desktop-artifact-request').desktopArtifactRequest, contractForDispatch: require('../src/action-contract').contractForDispatch,
       actionLedger: { inspect: () => parent }, board: { enqueue: () => queued++ } });
     const ctx = { runId: 'brain_run', actionTaskId: 'brain_action', approvalId: 'approved' };
     for (const contract of [{ rules: parent.contract.rules, postconditions: [] }, { rules: [], postconditions: [{ kind: 'text-includes' }] }]) {

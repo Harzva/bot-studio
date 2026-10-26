@@ -8,6 +8,7 @@ const { Config } = require('./src/config');
 const { Appearance } = require('./src/appearance');
 const { Store, safeName } = require('./src/store');
 const { BrowserTaskFiles, readTaskAttachments } = require('./src/browser-task-files');
+const { desktopArtifactRequest } = require('./src/desktop-artifact-request');
 const { Secrets } = require('./src/secrets');
 const { ChannelHub } = require('./src/channel-hub');
 const { ScreenManager } = require('./src/screen');
@@ -1814,10 +1815,13 @@ function dispatchRemote(bot, request = {}, ctx = {}, delegator) {
   if (attach.length !== attachNames.length) throw Object.assign(new Error('所选任务附件不属于当前 Bot'), { code: 'BROWSER_ATTACHMENT_DENIED' });
   const descriptor = remoteExecution.plan(bot.id, { mode: request.mode || 'browser' });
   if (request.hostId !== undefined && request.hostId !== descriptor.hostId) throw Object.assign(new Error('请求与已绑定节点不一致'), { code: 'REMOTE_TARGET_MISMATCH' });
+  const driver = request.desktopArtifact === undefined ? undefined : remoteExecution.statusForBot(bot.id).screenDrivers?.find(value => value.id === descriptor.screenDriverId);
+  const desktopArtifact = desktopArtifactRequest(request.desktopArtifact, { mode: request.mode, delegated: !!delegator, capabilities: driver?.capabilities || [] });
   const task = tasksLib.newTask({ botId: bot.id, botName: bot.name, title: request.title, instruction: request.instruction,
     executorKind: 'remote', transport: 'node', agentName: '自建节点', model: descriptor.apiExecution.model,
     remoteExecution: descriptor, hostId: descriptor.hostId, screenDriverId: descriptor.screenDriverId, attach,
     dispatchSource: delegator ? 'bot' : 'user',
+    ...(desktopArtifact ? { desktopArtifact } : {}),
     ...(delegator ? { delegatorBotId: delegator.id, delegatorBotName: delegator.name || '', parentRunId: ctx.runId,
       parentTaskId: ctx.actionTaskId || ctx.taskId, dispatchApprovalId: ctx.approvalId } : {}), timeoutMs: tasksLib.LIMITS.timeoutMs });
   if (!task.instruction) throw new Error('先说清要它做什么');
@@ -3196,25 +3200,32 @@ function cloudMaterial(ids) {
 }
 async function cloudConnect(result) {
   for (const remote of result.bots) { const existing = botById(remote.id); if (existing) cloudHostBindings.assertCloudExecutor(existing); }
-  const changingIds = result.bots.filter(remote => botById(remote.id)).map(remote => remote.id);
-  const bindingStamp = () => JSON.stringify(changingIds.map(id => { const b=botById(id);return [id,b?.executionLocation,b?.nodeHostId||'',b?.settingsRevision||0]; }));
+  const existingIds = result.bots.filter(remote => botById(remote.id)).map(remote => remote.id);
+  const reusedIds = new Set(existingIds.filter(id => botById(id).executionLocation === 'node' && remoteExecution.resolvedBotHost(id) === result.hostId));
+  const changingIds = existingIds.filter(id => !reusedIds.has(id));
+  const bindingStamp = () => JSON.stringify(existingIds.map(id => { const b=botById(id);return [id,b?.executionLocation,b?.nodeHostId||'',b?.settingsRevision||0]; }));
   const expectedBindings = bindingStamp();
+  const existing=config.nodeConfigs().find(n=>n.hostId===result.hostId || !n.hostId&&n.url===result.url);
+  const sameConnection = existing && existing.url === result.url && existing.token === result.token;
   const check = await cloudHostBindings.prepareHostChange({ state: () => currentState, config, remote: remoteExecution, tasks: () => board.list(), localScreen: id => screens.status(id), botIds: changingIds, isBusy: cloudBotBusy });
   check();
   for (const remote of result.bots) {
     const local=currentState.bots.find(b=>b.id===remote.id);
-    if (local?.nodeHostId && local.nodeHostId!==result.hostId) return {ok:false,message:'同 ID Bot 已绑定另一节点，未覆盖身份'};
-    if (board.list().some(t=>t.botId===remote.id && cloudHostBindings.pending(t))) return {ok:false,message:'所选 Bot 仍有任务，请先停止或等待'};
+    if (local?.nodeHostId && local.nodeHostId!==result.hostId) return {ok:false,code:'REMOTE_TARGET_MISMATCH',message:'同 ID Bot 已绑定另一节点，未覆盖身份'};
+    if (!reusedIds.has(remote.id) && board.list().some(t=>t.botId===remote.id && cloudHostBindings.pending(t))) return {ok:false,code:'CLOUD_BOT_BUSY',message:'所选 Bot 仍有任务，请先停止或等待'};
   }
-  if (board.list().some(t=>t.executorKind==='remote' && t.remoteExecution?.hostId===result.hostId && cloudHostBindings.pending(t))) return {ok:false,message:'目标主机仍有任务或待核查结果，请先处理后再重新连接'};
-  const existing=config.nodeConfigs().find(n=>n.hostId===result.hostId || !n.hostId&&n.url===result.url);
+  if (!sameConnection && board.list().some(t=>t.executorKind==='remote' && t.remoteExecution?.hostId===result.hostId && cloudHostBindings.pending(t))) return {ok:false,code:'CLOUD_BOT_BUSY',message:'目标主机仍有任务或待核查结果，请先处理后再更换连接'};
   const saved=config.upsertNode({id:existing?.id||result.hostId,hostId:result.hostId,name:result.name,url:result.url,token:result.token});if(saved.ok===false)return saved;
-  try { await remoteExecution.connect(saved.nodeId); } catch(error) { return {ok:false,message:'连接已保存；执行会话未建立：'+error.message}; }
-  if(bindingStamp()!==expectedBindings)return {ok:false,message:'Bot 绑定在连接期间发生变化，请重新核查后选择'};
+  try { await remoteExecution.connect(saved.nodeId); } catch(error) { return {ok:false,code:error.code||'REMOTE_DISCONNECTED',message:'连接已保存；执行会话未建立：'+error.message}; }
+  if(bindingStamp()!==expectedBindings)return {ok:false,code:'CLOUD_BINDING_CHANGED',message:'Bot 绑定在连接期间发生变化，请重新核查后选择'};
   const finalCheck = await cloudHostBindings.prepareHostChange({ state: () => currentState, config, remote: remoteExecution, tasks: () => board.list(), localScreen: id => screens.status(id), botIds: changingIds, isBusy: cloudBotBusy });
   finalCheck();
+  // Reconnecting the same host does not migrate its Bot or re-import permissions.
+  // An open desktop or a paused task must remain available for recovery.
+  if (result.bots.every(remote => reusedIds.has(remote.id))) return {ok:true,nodeId:saved.nodeId,reused:true};
   const next=JSON.parse(JSON.stringify(currentState));
   for (const remote of result.bots) {
+    if (reusedIds.has(remote.id)) continue;
     let bot=next.bots.find(b=>b.id===remote.id);
     if (!bot) {
       bot={id:remote.id,name:remote.name,avatar:'orbit',color:'#075BFF',persona:'云端执行 Bot，使用节点自己的模型与权限。',
@@ -4118,6 +4129,7 @@ function registerIpc() {
       : (store.load() || { bots: [] });
     const bot = (st.bots || []).find((b) => b && b.id === String(r.botId || ''));
     if (!bot) return { ok: false, message: '找不到这个机器人' };
+    if (r.desktopArtifact !== undefined && bot.executionLocation !== 'node') return { ok: false, code: 'BAD_DESKTOP_ARTIFACT', message: '文件完成核验仅用于云桌面任务' };
     try { assertWorkspaceDispatch(bot, r); }
     catch (error) { return { ok: false, code: error.code, message: error.message }; }
     if (bot.executionLocation === 'node') {
