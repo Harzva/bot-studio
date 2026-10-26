@@ -9,13 +9,13 @@ const HTML = 'renderer/index.html';
 const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
-// Exact nonvisual event classification registered after source review and scoped regressions.
-// Evidence: docs/approval-lifecycle-ui-registration.json. Prior personal UI pixel review is inherited; no new pixel or signed-App GUI approval is claimed.
+// Registered after native CXLuna source UI review and isolated renderer/focus fixtures.
+// Evidence: docs/optimization108-ui-registration.json; exact source hashes and fixture limits retained. Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-approval-lifecycle-20261026-nonvisual-reviewed",
-  "uiSourceCommit": "2014b78e081d4d885e68adf6abff15f8ba28f75a",
-  "kernelSourceCommit": "0af0ccdd623f69f403587b5b001af51a7d24cec9",
-  "installedSourceSha256": "bf36d580bdd79cb83c5dbbde907c8dec2b03745919974cda9d32d11368643b9d"
+  "id": "openbot-optimization108-ui-20261027-reviewed",
+  "uiSourceCommit": "821b17eb668e3b4d2fe17667c6812b71a0896746",
+  "kernelSourceCommit": "88470d54eb8f3735ba81a98f9ab92cbe4d19fad7",
+  "installedSourceSha256": "2ca1936467fc4d7ba5c60c7c36cc76e9f776d4b1acd5caeacf604273a061c5d4"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.

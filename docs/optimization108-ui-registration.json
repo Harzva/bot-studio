@@ -1,0 +1,201 @@
+{
+  "schema": 1,
+  "registeredAt": "2026-10-26T16:52:46.315848+00:00",
+  "baseline": "openbot-optimization108-ui-20261027-reviewed",
+  "uiSourceCommit": "821b17eb668e3b4d2fe17667c6812b71a0896746",
+  "kernelSourceCommit": "88470d54eb8f3735ba81a98f9ab92cbe4d19fad7",
+  "installedSourceSha256": "2ca1936467fc4d7ba5c60c7c36cc76e9f776d4b1acd5caeacf604273a061c5d4",
+  "scope": "Scoped remote desktop status/header, optional user-declared artifact checks and unavailable-state source UI, plus seven parent-authored connection-recovery error messages.",
+  "visualReview": {
+    "reviewer": {
+      "role": "cxluna",
+      "model": "gpt-6-luna",
+      "reasoning": "max"
+    },
+    "acceptance": "Native CXLuna completed the three source-renderer fixture screenshot reviews; parent approved the scoped UI commit.",
+    "provenance": "Native CXLuna review.json and coordinator completion confirmation; this metadata worker did not perform a new pixel review.",
+    "screenshots": [
+      {
+        "file": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/ui-visual-review/remote-desktop-compact.png",
+        "sha256": "b1ecbf48ff85dffd48a8be3bd2afb4a6db8f73fcfa07ff4c611913ad3886c516",
+        "bytes": 95756,
+        "width": 1265,
+        "height": 1003,
+        "fixture": true
+      },
+      {
+        "file": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/ui-visual-review/remote-desktop-artifact-expanded.png",
+        "sha256": "a5126bea2502d10916af77e294dc57df62e9e3e1e10d040d8fc8b5b69e318c7c",
+        "bytes": 117982,
+        "width": 1265,
+        "height": 1163,
+        "fixture": true
+      },
+      {
+        "file": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/ui-visual-review/remote-desktop-file-verification-unavailable.png",
+        "sha256": "66023ee44a62362c1c21e3b178e22855503b8523035ebd0c82d877f75921f792",
+        "bytes": 98700,
+        "width": 1265,
+        "height": 1003,
+        "fixture": true
+      }
+    ],
+    "receiptFile": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/ui-visual-review/review.json",
+    "receiptSha256": "c6e2f608ffd73b41937407369d4819d2a9969caea2e859b615d681de4c67eaa0",
+    "sourceCommit": "821b17eb668e3b4d2fe17667c6812b71a0896746",
+    "fixture": {
+      "kind": "isolated Electron/Chromium source-renderer fixture",
+      "qualification": "Uses the production renderer/openbot-desktop.js and CSS with controlled fixture data. It is not a screenshot of the formally installed/native app and does not prove live remote execution.",
+      "remoteConnection": "controlled fixture; no real cloud connection"
+    },
+    "findings": [
+      {
+        "image": "remote-desktop-compact.png",
+        "observation": "The compact view shows NAS Scout, model deepseek-v3, and the remote-ready label. The optional file-verification disclosure is collapsed. The desktop panel describes a shared host with an independent virtual desktop; the visible content fits in the screenshot."
+      },
+      {
+        "image": "remote-desktop-artifact-expanded.png",
+        "observation": "The expanded optional verification form shows a filename input, expected-content text area, and UTF-8/exact-content guidance. The fields and lower explanatory text are visible within the panel; no clipping is visible."
+      },
+      {
+        "image": "remote-desktop-file-verification-unavailable.png",
+        "observation": "The fixture displays the file-verification-unavailable note and no filename/content fields. Remote task readiness remains shown separately from file-verification capability."
+      }
+    ]
+  },
+  "focusFixture": {
+    "file": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/ui-visual-review/focus-fixture/desktop-focus-ui.receipt.json",
+    "sha256": "704ffcafd1e1d1309d7e64154ecbce75a9058e1023a7754b6a09cc39f1253967",
+    "behaviorChecks": 17,
+    "healthChecks": 1,
+    "reportedChecksTotal": 18,
+    "source": [
+      {
+        "path": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/source/renderer/index.html",
+        "sha256": "e5d9fb1c73e4bc7434748c917b22437b419293a3e368ce23bb47c87d027d38a8"
+      },
+      {
+        "path": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/source/renderer/openbot-desktop.js",
+        "sha256": "3091e709ba282df3e6819c0077e1debe106afd10c1d051052b2e82c518f3eb19"
+      },
+      {
+        "path": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/source/renderer/openbot-desktop.css",
+        "sha256": "f9777ad2c39e6a6e85cf22cdfef7e8b85bd565cd8ce495b8acffe66c5a6fb477"
+      },
+      {
+        "path": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/source/renderer/openbot-i18n.js",
+        "sha256": "1f94b110e8bd0ddf1433366d4d183c95fc331b55956920769c9405da73521d20"
+      }
+    ],
+    "screenshots": [
+      {
+        "path": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/ui-visual-review/focus-fixture/focus-modal-1440x940.png",
+        "exists": true,
+        "bytes": 82424,
+        "sha256": "aecc2c64bdd52c3b818b311ee1c0d7ad510541ff973a4b46e388e204ffee6061",
+        "dimensions": {
+          "width": 1440,
+          "height": 940
+        }
+      },
+      {
+        "path": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/ui-visual-review/focus-fixture/focus-modal-1280x820.png",
+        "exists": true,
+        "bytes": 74467,
+        "sha256": "22eb2d808f0b45ac56e820905240e57ec665afc01460a721574b567cdc90ea38",
+        "dimensions": {
+          "width": 1280,
+          "height": 820
+        }
+      },
+      {
+        "path": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/ui-visual-review/focus-fixture/focus-modal-recovery.png",
+        "exists": true,
+        "bytes": 80998,
+        "sha256": "041c5998db4b1c4400c89227e161d2a821d760f5c9ad955fe54c32b5f8013cff",
+        "dimensions": {
+          "width": 1280,
+          "height": 820
+        }
+      },
+      {
+        "path": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/ui-visual-review/focus-fixture/focus-modal-invalid-state.png",
+        "exists": true,
+        "bytes": 78978,
+        "sha256": "2c094b08cebeeb200b6f0e1ae00fcdb4bb1748f8a7778f320a46d9ed7bbb0bef",
+        "dimensions": {
+          "width": 1280,
+          "height": 820
+        }
+      },
+      {
+        "path": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/ui-visual-review/focus-fixture/focus-modal-cleanup.png",
+        "exists": true,
+        "bytes": 77624,
+        "sha256": "321764263537b9a8a5c60d3de33666182263a592946fd2b247862d7cf4f97221",
+        "dimensions": {
+          "width": 1280,
+          "height": 820
+        }
+      }
+    ]
+  },
+  "preservation": {
+    "protectedFiles": 450,
+    "unchangedProtectedFiles": 447,
+    "updatedProtectedFiles": {
+      "renderer/openbot-desktop.js": "3091e709ba282df3e6819c0077e1debe106afd10c1d051052b2e82c518f3eb19",
+      "renderer/openbot-desktop.css": "f9777ad2c39e6a6e85cf22cdfef7e8b85bd565cd8ce495b8acffe66c5a6fb477",
+      "renderer/openbot-human-team.js": "08343a1547ac1f4997479b61fe7a851abfe692a92f7b2598eea07f8f70db2694"
+    },
+    "indexSha256": "e5d9fb1c73e4bc7434748c917b22437b419293a3e368ce23bb47c87d027d38a8",
+    "inlineStyleBlocks": 1,
+    "inlineStylesUnchanged": true,
+    "externalResourceTags": 140,
+    "externalResourcesUnchanged": true
+  },
+  "parentHumanTeamChange": {
+    "addedErrorMessages": 7,
+    "removedLines": 0,
+    "codes": [
+      "CLOUD_BINDING_CHANGED",
+      "CLOUD_BOT_BUSY",
+      "CLOUD_SCREEN_OPEN",
+      "CLOUD_SCREEN_UNVERIFIED",
+      "REMOTE_CONNECTING",
+      "REMOTE_DISCONNECTED",
+      "REMOTE_TARGET_MISMATCH"
+    ]
+  },
+  "tests": {
+    "desktopI18n": {
+      "passed": 20,
+      "failed": 0,
+      "log": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/optimization108/desktop-i18n-final.log",
+      "logSha256": "16c0d127553a870bd87d3067a49c9b6aaea779e01c52516b3c33d981d206e438",
+      "scope": "Real renderer/i18n helpers in controlled VM bridge; includes execution-status cache without settings DOM."
+    },
+    "baselineMetadata": {
+      "passed": 2,
+      "failed": 0,
+      "log": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/optimization108/baseline-metadata-tests.log",
+      "logSha256": "3476dff75a7d7daec7fa64879891744467de979c7202f966c301bb5f8f740424"
+    },
+    "parentScoped": {
+      "passed": 34,
+      "log": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/optimization108/parent-final.log",
+      "logSha256": "be8545a26ae25f56da2314d020e1253aede3a44e3f2b9a31d3e65f21ec2f1e6f"
+    },
+    "parentIntegration": {
+      "passed": 73,
+      "log": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/optimization108/desktop-integration-regression.log",
+      "logSha256": "4eaf73abd0fa546d7d2d72a81c8eb057764a07e7d577af1eb8e16e2689acb1b5"
+    }
+  },
+  "limits": [
+    "Source DOM fixture and native agent pixel review only; no real SSH, remote desktop, user profile, full App or signed-package GUI acceptance.",
+    "Prior unrelated UI visual review remains inherited; all other protected resource bytes are unchanged.",
+    "No claimed full-App, signed-package GUI, real NAS model/task or installation acceptance in this source baseline.",
+    "Focus fixture source hashes match the registered UI bytes; health check is separate from the seventeen behavior checks."
+  ]
+}
