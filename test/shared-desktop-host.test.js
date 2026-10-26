@@ -12,6 +12,9 @@ const { validateDesktopConfig, readDesktopConfig } = require('../desktop-runtime
 const { DesktopRuntimeClient } = require('../src/desktop-runtime-client');
 const { DesktopScreenDriver, ACCEPTANCE_VERSION } = require('../src/desktop-screen-driver');
 const { LocalExecutionHost } = require('../src/execution-hosts');
+const { NodeRuntime } = require('../node/runtime');
+const { ScreenManager } = require('../src/screen');
+const { BrowserScreenDriver } = require('../src/screen-driver');
 const image = Buffer.alloc(24);
 Buffer.from('89504e470d0a1a0a', 'hex').copy(image);
 image.writeUInt32BE(1280, 16); image.writeUInt32BE(820, 20);
@@ -176,6 +179,33 @@ test('trusted config rejects invalid workspace values while omitted workspace st
   for (const alpha of ['/managed/a.sock', { socketPath: '/managed/a.sock' }, { socketPath: '/managed/a.sock', workspace: '/managed/work' }]) {
     assert.equal(validateDesktopConfig({ version: 1, runtimes: { alpha } }).version, 1);
   }
+});
+
+test('Node advertises desktop from operator file with a supervisor-only workspace', async t => {
+  const { dir, config, host, cleanup } = await fixture(t, ['alpha'], () => {}, (value, root) => {
+    value.runtimes.alpha.workspace = path.join(root, 'private-alpha');
+    value.runtimes.alpha.runtimeId = 'runtime_alpha';
+  });
+  const file = path.join(dir, 'desktop.json');
+  fs.writeFileSync(file, JSON.stringify(config), { mode: 0o600 });
+  const runtime = new NodeRuntime({ home: path.join(dir, 'node'), startChannels: false });
+  cleanup.push(() => runtime.stop());
+  const screens = new BrowserScreenDriver({ manager: new ScreenManager({ dir: runtime.home,
+    createWindow() { throw Error('browser must not open for desktop'); } }) });
+  const execution = runtime.enableExecution({ screens, desktopConfigPath: file });
+  await execution.desktopProbe;
+  const description = execution.describe();
+  assert.equal(description.desktopWarning, '');
+  assert.equal(description.screenDrivers.find(driver => driver.id === 'linux-desktop')?.available, true);
+  assert.equal(execution.desktopScreens.entries.get('alpha').pinnedRuntimeId, 'runtime_alpha');
+  assert.equal(host.entries.get('alpha').backend.workspace, config.runtimes.alpha.workspace);
+  assert.deepEqual(readDesktopConfig(file), config, 'supervisor retains the full validated config');
+  for (const patch of [{ workspace: 'relative/path' }, { workspace: null }, { display: ':99' }]) {
+    fs.writeFileSync(file, JSON.stringify({ ...config, runtimes: { alpha: { ...config.runtimes.alpha, ...patch } } }));
+    assert.throws(() => readDesktopConfig(file), { code: 'BAD_DESKTOP_CONFIG' });
+  }
+  assert.throws(() => new DesktopScreenDriver({ runtimes: config.runtimes }), { code: 'BAD_DESKTOP_RUNTIME' },
+    'programmatic driver mappings retain their strict address-only contract');
 });
 
 test('workspace override rejects linked ancestors, symlinks, non-directories and public permissions before backend allocation', async t => {

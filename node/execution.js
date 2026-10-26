@@ -143,8 +143,14 @@ class NodeExecution {
     if (!this.desktopScreens && (o.desktopRuntimes || o.desktopConfigPath !== undefined)) {
       try {
         const config = o.desktopConfigPath !== undefined ? readDesktopConfig(o.desktopConfigPath) : { runtimes: o.desktopRuntimes, acceptanceVersion: o.desktopAcceptanceVersion };
+        // File config is already validated. Workspace belongs to the supervisor;
+        // the driver receives only its address and identity, retaining its strict
+        // mapping contract for programmatic desktopRuntimes callers.
+        const runtimes = o.desktopConfigPath !== undefined ? Object.fromEntries(Object.entries(config.runtimes).map(([botId, raw]) =>
+          [botId, typeof raw === 'string' ? raw : { socketPath: raw.socketPath,
+            ...(raw.runtimeId !== undefined ? { runtimeId: raw.runtimeId } : {}) }])) : config.runtimes;
         const { DesktopScreenDriver } = require('../src/desktop-screen-driver');
-        this.desktopScreens = new DesktopScreenDriver({ runtimes: config.runtimes,
+        this.desktopScreens = new DesktopScreenDriver({ runtimes,
           acceptanceVersion: config.acceptanceVersion, dir: path.join(this.runtime.home, 'desktop-shots') });
       } catch (error) { this.desktopUnavailable = error.message || '桌面运行时配置无效'; }
     }
