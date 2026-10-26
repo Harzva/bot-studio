@@ -104,7 +104,7 @@
       HT_AUTH_REQUIRED: tr('登录状态已失效，请重新登录。', 'Your sign-in expired. Please sign in again.'),
       HT_CLIENT_AUTH_REQUIRED: tr('登录状态已失效，请重新登录。', 'Your sign-in expired. Please sign in again.'),
       HT_INVALID_CREDENTIALS: tr('工号或密码错误，请重试。', 'Employee number or password is incorrect. Try again.'),
-      HT_PASSWORD_POLICY: tr('密码需为 12–128 个字符。', 'Passwords must be 12–128 characters.'),
+      HT_PASSWORD_POLICY: tr('密码需为 8–128 个字符。', 'Passwords must be 8–128 characters.'),
       HT_PASSWORD_CHANGE_REQUIRED: tr('请先修改临时密码，再继续使用团队。', 'Change your temporary password before continuing.'),
       HT_TEMPORARY_PASSWORD_EXPIRED: tr('临时密码已过期，请联系团队管理员重置。', 'The temporary password expired. Ask your team admin to reset it.'),
       HT_EMPLOYEE_EXISTS: tr('这个员工号已被使用，请换一个员工号。', 'That employee number is already in use. Choose another.'),
@@ -625,7 +625,7 @@
     if (!authCapabilities.passwordLogin) return '<p class="ht-help" role="status">' + esc(authCapabilities.emailLogin ? tr('需升级身份服务才能启用工号密码登录。', 'Upgrade the identity service to enable employee-password sign-in.') : tr('此身份服务没有可用的登录方式，请联系管理员。', 'This identity service has no available sign-in method. Contact the admin.')) + '</p>';
     return '<form class="ht-auth-form" data-form="auth-password" data-lock-on-busy>' +
       '<label class="ht-field"><span>' + esc(tr('员工号', 'Employee number')) + '</span><input name="employeeNumber" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="1" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" data-focus-key="auth-employee-number" value="' + esc(inputValue('authEmployeeNumber')) + '"></label>' +
-      '<label class="ht-field"><span>' + esc(tr('密码', 'Password')) + '</span><input name="password" type="password" autocomplete="current-password" required minlength="12" maxlength="128" data-focus-key="auth-password"></label>' +
+      '<label class="ht-field"><span>' + esc(tr('密码', 'Password')) + '</span><input name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128" data-focus-key="auth-password"></label>' +
       '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-focus-key="auth-password-submit" data-submit>' + esc(tr('登录', 'Sign in')) + '</button></div>' +
       '<p class="ht-help">' + esc(tr('工号密码在团队身份服务内验证，不需要邮箱。', 'Employee credentials are verified by the team identity service and do not require email.')) + '</p>' +
     '</form>';
@@ -664,9 +664,9 @@
       (forced ? '<div class="ht-account-page-heading"><div><h2>' + esc(title) + '</h2><p>' + esc(description) + '</p></div></div>' : accountPanelHeading(title, description)) +
       '<form class="ht-account-form" data-form="change-password" data-lock-on-busy>' +
         '<label class="ht-field"><span>' + esc(tr('当前密码', 'Current password')) + '</span><input name="currentPassword" type="password" autocomplete="current-password" required maxlength="128" data-focus-key="account-current-password"></label>' +
-        '<label class="ht-field"><span>' + esc(tr('新密码', 'New password')) + '</span><input name="newPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128" data-focus-key="account-new-password"></label>' +
-        '<label class="ht-field"><span>' + esc(tr('确认新密码', 'Confirm new password')) + '</span><input name="confirmPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128" data-focus-key="account-confirm-password"></label>' +
-        '<p class="ht-help">' + esc(tr('密码需为 12–128 个字符。提交后请妥善保管。', 'Use 12–128 characters and keep the new password safe.')) + '</p>' +
+        '<label class="ht-field"><span>' + esc(tr('新密码', 'New password')) + '</span><input name="newPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128" data-focus-key="account-new-password"></label>' +
+        '<label class="ht-field"><span>' + esc(tr('确认新密码', 'Confirm new password')) + '</span><input name="confirmPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128" data-focus-key="account-confirm-password"></label>' +
+        '<p class="ht-help">' + esc(tr('密码需为 8–128 个字符。提交后请妥善保管。', 'Use 8–128 characters and keep the new password safe.')) + '</p>' +
         '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-submit>' + esc(forced ? tr('保存并继续', 'Save and continue') : tr('保存新密码', 'Save new password')) + '</button>' +
           (forced ? '' : '<button class="ht-button ht-quiet" type="button" data-action="back-account" data-focus-key="account-cancel">' + esc(tr('取消', 'Cancel')) + '</button>') +
         '</div>' +
@@ -681,9 +681,9 @@
       accountPanelHeading(tr('设置工号和密码', 'Set employee number and password'), tr('这会在同一邮箱账号上增加工号登录，不会更换账号或团队成员身份。', 'Add employee-number sign-in to this email account. Your account and team membership stay the same.')) +
       '<form class="ht-account-form" data-form="set-credentials" data-lock-on-busy>' +
         '<label class="ht-field"><span>' + esc(tr('员工号', 'Employee number')) + '</span><input name="employeeNumber" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="1" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" data-focus-key="credentials-employee-number" value="' + esc(inputValue('credentialsEmployeeNumber')) + '"></label>' +
-        '<label class="ht-field"><span>' + esc(tr('新密码', 'New password')) + '</span><input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="128" data-focus-key="credentials-password"></label>' +
-        '<label class="ht-field"><span>' + esc(tr('确认新密码', 'Confirm new password')) + '</span><input name="confirmPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128" data-focus-key="credentials-confirm-password"></label>' +
-        '<p class="ht-help">' + esc(tr('工号需为 1–64 个英文字母、数字、点、下划线或连字符，保存时会规范为小写。密码需为 12–128 个字符。', 'Use 1–64 ASCII letters, numbers, dots, underscores or hyphens for the employee number; it is normalized to lowercase. Passwords must be 12–128 characters.')) + '</p>' +
+        '<label class="ht-field"><span>' + esc(tr('新密码', 'New password')) + '</span><input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" data-focus-key="credentials-password"></label>' +
+        '<label class="ht-field"><span>' + esc(tr('确认新密码', 'Confirm new password')) + '</span><input name="confirmPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128" data-focus-key="credentials-confirm-password"></label>' +
+        '<p class="ht-help">' + esc(tr('工号需为 1–64 个英文字母、数字、点、下划线或连字符，保存时会规范为小写。密码需为 8–128 个字符。', 'Use 1–64 ASCII letters, numbers, dots, underscores or hyphens for the employee number; it is normalized to lowercase. Passwords must be 8–128 characters.')) + '</p>' +
         '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-submit>' + esc(tr('保存凭据', 'Save credentials')) + '</button><button class="ht-button ht-quiet" type="button" data-action="back-account" data-focus-key="account-cancel">' + esc(tr('取消', 'Cancel')) + '</button></div>' +
       '</form></section>';
   }
@@ -746,8 +746,8 @@
     if (!employee || employee.canResetPassword !== true || employee.isAccountAdmin === true) return '';
     return '<section class="ht-employee-reset ht-section"><h3>' + esc(tr('重置 ', 'Reset password for ') + employee.name) + '</h3>' +
       '<form class="ht-employee-form" data-form="reset-employee-password" data-lock-on-busy>' +
-        '<label class="ht-field"><span>' + esc(tr('新临时密码', 'New temporary password')) + '</span><input name="newPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128" data-focus-key="employee-reset-new-password"></label>' +
-        '<label class="ht-field"><span>' + esc(tr('确认新密码', 'Confirm new password')) + '</span><input name="confirmPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128" data-focus-key="employee-reset-confirm-password"></label>' +
+        '<label class="ht-field"><span>' + esc(tr('新临时密码', 'New temporary password')) + '</span><input name="newPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128" data-focus-key="employee-reset-new-password"></label>' +
+        '<label class="ht-field"><span>' + esc(tr('确认新密码', 'Confirm new password')) + '</span><input name="confirmPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128" data-focus-key="employee-reset-confirm-password"></label>' +
         '<label class="ht-field"><span>' + esc(tr('管理员当前密码', 'Admin current password')) + '</span><input name="adminPassword" type="password" autocomplete="current-password" required maxlength="128" data-focus-key="employee-reset-admin-password"></label>' +
         '<p class="ht-help">' + esc(tr('下次登录时员工必须修改临时密码。自助邮箱账号和管理员账号不能从此处重置。', 'The employee must change this temporary password at next sign-in. Self-service email accounts and admin accounts cannot be reset here.')) + '</p>' +
         '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-submit>' + esc(tr('重置密码', 'Reset password')) + '</button><button class="ht-button ht-quiet" type="button" data-action="cancel-employee-reset" data-focus-key="employee-reset-cancel">' + esc(tr('取消', 'Cancel')) + '</button></div>' +
@@ -768,8 +768,8 @@
         '<form class="ht-employee-form" data-form="create-employee" data-lock-on-busy>' +
           '<label class="ht-field"><span>' + esc(tr('员工号', 'Employee number')) + '</span><input name="employeeNumber" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="1" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" data-focus-key="employee-create-number" value="' + esc(inputValue('employeeCreateNumber')) + '"></label>' +
           '<label class="ht-field"><span>' + esc(tr('姓名', 'Name')) + '</span><input name="name" type="text" autocomplete="name" required maxlength="120" data-focus-key="employee-create-name" value="' + esc(inputValue('employeeCreateName')) + '"></label>' +
-          '<label class="ht-field"><span>' + esc(tr('临时密码', 'Temporary password')) + '</span><input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="128" data-focus-key="employee-create-password"></label>' +
-          '<label class="ht-field"><span>' + esc(tr('确认临时密码', 'Confirm temporary password')) + '</span><input name="confirmPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128" data-focus-key="employee-create-confirm"></label>' +
+          '<label class="ht-field"><span>' + esc(tr('临时密码', 'Temporary password')) + '</span><input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" data-focus-key="employee-create-password"></label>' +
+          '<label class="ht-field"><span>' + esc(tr('确认临时密码', 'Confirm temporary password')) + '</span><input name="confirmPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128" data-focus-key="employee-create-confirm"></label>' +
           '<p class="ht-help">' + esc(tr('不需要邮箱。首次使用此临时密码登录后，员工必须先修改密码。员工号保存时规范为小写。', 'No email is required. The employee must change this temporary password at first sign-in. Employee numbers are normalized to lowercase.')) + '</p>' +
           '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-submit>' + esc(tr('创建员工', 'Create employee')) + '</button></div>' +
         '</form></details>' +
@@ -1451,7 +1451,7 @@
     Array.prototype.forEach.call(form.querySelectorAll('input[type="password"]'), function (input) { input.value = ''; });
   }
   function validEmployeeNumber(input) { return /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value(input)); }
-  function validPassword(input) { return typeof input === 'string' && input.length >= 12 && input.length <= 128; }
+  function validPassword(input) { return typeof input === 'string' && input.length >= 8 && input.length <= 128; }
   function applyReturnedStatus(response) {
     var next = response && response.status && typeof response.status.signedIn === 'boolean' ? response.status : response;
     if (next && typeof next.signedIn === 'boolean') model.status = next;
@@ -1464,7 +1464,7 @@
     var password = value(data.get('password'));
     clearPasswordFields(form);
     if (!validEmployeeNumber(employeeNumber)) { setStatus(tr('员工号需为 1–64 个英文字母、数字、点、下划线或连字符。', 'Employee number must contain 1–64 ASCII letters, numbers, dots, underscores or hyphens.'), 'error'); return Promise.resolve(); }
-    if (!validPassword(password)) { setStatus(tr('密码需为 12–128 个字符。', 'Passwords must be 12–128 characters.'), 'error'); return Promise.resolve(); }
+    if (!validPassword(password)) { setStatus(tr('密码需为 8–128 个字符。', 'Passwords must be 8–128 characters.'), 'error'); return Promise.resolve(); }
     draft.authEmployeeNumber = employeeNumber.toLowerCase();
     var ticket = lifeEpoch;
     setBusy(true);

@@ -12,7 +12,7 @@ const LIMIT = 8 * 1024 * 1024;
 // Registered after combined production-renderer headless interactions and native CXLuna agent pixel review.
 // Evidence: docs/workspace-plan-integration-review.json and docs/pc-cloud-nas-integration-review.json. This is SOURCE-BROWSER review; signed-App acceptance remains pending.
 const APPROVED = Object.freeze({
-  "id": "openbot-source-ui-20261026-pc-cloud-nas-reviewed",
+  "id": "openbot-source-ui-20261026-password8-reviewed",
   "uiSourceCommit": "d59c24b19123bedc5fe89f6be3e97291b0d77d1a",
   "kernelSourceCommit": "70f0c651e0eef63f3415eb941776d3d60db1867a",
   "installedSourceSha256": "e30c5fd220b27cfdf50b76c99c80aa1b6d40dfc22658a6d358a30d89343411df"

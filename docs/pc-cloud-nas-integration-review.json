@@ -14,5 +14,15 @@
     "offline task-reception setting does not claim current executability",
     "no clipping; original buttons and layout retained"
   ],
-  "actualDeploymentAccepted": false
+  "actualDeploymentAccepted": false,
+  "passwordPolicyReview": {
+    "minimum": 8,
+    "maximum": 128,
+    "requestedByUser": true,
+    "screenshot": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/password8-preview.png",
+    "reviewer": "native cxluna",
+    "result": "Hint8–128 and allfields/button readable without clipping; productionrendererfixture only",
+    "inputMinimumVerified": 8,
+    "backendAndClientTests": 27
+  }
 }

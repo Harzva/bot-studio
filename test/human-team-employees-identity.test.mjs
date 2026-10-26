@@ -294,3 +294,22 @@ test('employee passwords and duplicate names fail safely and login throttling su
   await f.restart();
   assert.equal((await f.req('/employees/sign-in', { employeeNumber: 'missing-user', password: passwords.temp })).status, 429);
 });
+
+test('eight-character passwords support bootstrap, change and restart; shorter and oversized passwords remain rejected', async t => {
+  const f = await fixture(t);
+  for (const password of ['Abcd123', 'x'.repeat(129)]) {
+    await assert.rejects(f.identity.bootstrapAdmin({ employeeNumber: 'boundary', name: 'Boundary', password }), error => error.code === 'HT_PASSWORD_POLICY');
+  }
+  await f.identity.bootstrapAdmin({ employeeNumber: 'boundary', name: 'Boundary', password: 'Abcd1234' });
+  const first = await f.login('boundary', 'Abcd1234');
+  for (const newPassword of ['Abcd123', 'x'.repeat(129)]) {
+    const response = await f.req('/employees/change-password', { currentPassword: 'Abcd1234', newPassword }, first.token);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).code, 'HT_PASSWORD_POLICY');
+  }
+  const changed = await f.rotate(first.token, 'Abcd1234', 'Newp5678');
+  assert.equal(changed.body.user.mustChangePassword, false);
+  await f.restart();
+  assert.equal((await f.login('boundary', 'Newp5678')).body.user.mustChangePassword, false);
+  assert.equal((await f.req('/employees/sign-in', { employeeNumber: 'boundary', password: 'Abcd1234' })).status, 401);
+});

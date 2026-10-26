@@ -37,7 +37,7 @@ export async function createIdentityService({ dir, baseURL, secret, sendOTP, ema
       trustedOrigins,
       // No cache can preserve a revoked session or stale verification state.
       session: { cookieCache: { enabled: false }, expiresIn: 60 * 60 * 24 * 7 },
-      emailAndPassword: { enabled: true, autoSignIn: false, requireEmailVerification: false, minPasswordLength: 12, maxPasswordLength: 128 },
+      emailAndPassword: { enabled: true, autoSignIn: false, requireEmailVerification: false, minPasswordLength: 8, maxPasswordLength: 128 },
       user: { additionalFields: {
         accountType: { type: 'string', required: true, defaultValue: 'email', input: false },
         isAccountAdmin: { type: 'boolean', required: true, defaultValue: false, input: false },

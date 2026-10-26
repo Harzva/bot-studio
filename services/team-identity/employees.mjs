@@ -11,7 +11,7 @@ export function employeeNumber(value) {
   return value.trim().toLowerCase();
 }
 function password(value) {
-  if (typeof value !== 'string' || value.length < 12 || value.length > 128 || value.includes('\0')) fail('HT_PASSWORD_POLICY');
+  if (typeof value !== 'string' || value.length < 8 || value.length > 128 || value.includes('\0')) fail('HT_PASSWORD_POLICY');
   return value;
 }
 function realEmail(value) {
