@@ -10,12 +10,12 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 // Registered after native CXLuna source UI review and isolated renderer/focus fixtures.
-// Evidence: docs/optimization108-ui-registration.json; exact source hashes and fixture limits retained. Signed-App and full-App acceptance remain separate.
+// Evidence: docs/devices109-ui-registration.json; exact source hashes and fixture limits retained. Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-optimization108-ui-20261027-reviewed",
-  "uiSourceCommit": "821b17eb668e3b4d2fe17667c6812b71a0896746",
-  "kernelSourceCommit": "88470d54eb8f3735ba81a98f9ab92cbe4d19fad7",
-  "installedSourceSha256": "2ca1936467fc4d7ba5c60c7c36cc76e9f776d4b1acd5caeacf604273a061c5d4"
+  "id": "openbot-personal-devices109-ui-20261027-reviewed",
+  "uiSourceCommit": "bb6deb9ccc9659586313b4539393373d2becf753",
+  "kernelSourceCommit": "bb6deb9ccc9659586313b4539393373d2becf753",
+  "installedSourceSha256": "c1b33353cc33e446eee75cacb9683555d0c4573200189b3aec9884f92e36121e"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.

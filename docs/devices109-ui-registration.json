@@ -1,0 +1,136 @@
+{
+  "schema": 1,
+  "registeredAt": "2026-10-27T03:14:10.851566+00:00",
+  "id": "openbot-personal-devices109-ui-20261027-reviewed",
+  "uiSourceCommit": "bb6deb9ccc9659586313b4539393373d2becf753",
+  "kernelSourceCommit": "bb6deb9ccc9659586313b4539393373d2becf753",
+  "installedSourceSha256": "c1b33353cc33e446eee75cacb9683555d0c4573200189b3aec9884f92e36121e",
+  "scope": "Personal device groups, single quiet connect action, More menu and cached executor readiness; settings entry. No new network permissions or requests.",
+  "review": {
+    "agent": "cxluna",
+    "model": "gpt-6-luna",
+    "effort": "max",
+    "fixtureResult": {
+      "ok": true,
+      "scope": "isolated personal-device renderer fixture; no formal App, login service, or production host accessed",
+      "variants": [
+        {
+          "name": "light-wide-zh",
+          "checks": [
+            "device count excludes revoked records",
+            "current device is grouped separately",
+            "execution hosts have a separate group and are not account devices",
+            "coordinator is shown as a configured service",
+            "mesh status is referred to the existing network page",
+            "host ready snapshot is not shown when host is disconnected",
+            "offline stale-ready device is unavailable for tasks",
+            "controller with stale ready state remains controller",
+            "unknown state is displayed as unknown",
+            "unknown presence is not called offline or ready",
+            "unknown task setting is not called controller or ready",
+            "ready without a positive Bot count stays unknown",
+            "negative ready Bot count stays unknown",
+            "zero ready Bots are unavailable, not ready",
+            "valid lastSeen appears only on an offline device",
+            "invalid and future lastSeen values stay unknown",
+            "host ready without positive Bot count stays unknown",
+            "zero ready host Bots are unavailable",
+            "unknown host connection remains unknown",
+            "remote connect action remains available",
+            "current device has no revoke action",
+            "untrusted device label is escaped",
+            "narrow and wide layouts have no horizontal overflow",
+            "connect action still dispatches for the selected device",
+            "revoke remains behind the device details menu",
+            "revoke asks for the existing second confirmation",
+            "Settings → Sync exposes and opens My devices"
+          ]
+        },
+        {
+          "name": "dark-narrow-zh",
+          "checks": [
+            "device count excludes revoked records",
+            "current device is grouped separately",
+            "execution hosts have a separate group and are not account devices",
+            "coordinator is shown as a configured service",
+            "mesh status is referred to the existing network page",
+            "host ready snapshot is not shown when host is disconnected",
+            "offline stale-ready device is unavailable for tasks",
+            "controller with stale ready state remains controller",
+            "unknown state is displayed as unknown",
+            "unknown presence is not called offline or ready",
+            "unknown task setting is not called controller or ready",
+            "ready without a positive Bot count stays unknown",
+            "negative ready Bot count stays unknown",
+            "zero ready Bots are unavailable, not ready",
+            "valid lastSeen appears only on an offline device",
+            "invalid and future lastSeen values stay unknown",
+            "host ready without positive Bot count stays unknown",
+            "zero ready host Bots are unavailable",
+            "unknown host connection remains unknown",
+            "remote connect action remains available",
+            "current device has no revoke action",
+            "untrusted device label is escaped",
+            "narrow and wide layouts have no horizontal overflow",
+            "connect action still dispatches for the selected device",
+            "revoke remains behind the device details menu",
+            "revoke asks for the existing second confirmation"
+          ]
+        },
+        {
+          "name": "light-wide-en",
+          "checks": [
+            "device count excludes revoked records",
+            "current device is grouped separately",
+            "execution hosts have a separate group and are not account devices",
+            "coordinator is shown as a configured service",
+            "mesh status is referred to the existing network page",
+            "host ready snapshot is not shown when host is disconnected",
+            "offline stale-ready device is unavailable for tasks",
+            "controller with stale ready state remains controller",
+            "unknown state is displayed as unknown",
+            "unknown presence is not called offline or ready",
+            "unknown task setting is not called controller or ready",
+            "ready without a positive Bot count stays unknown",
+            "negative ready Bot count stays unknown",
+            "zero ready Bots are unavailable, not ready",
+            "valid lastSeen appears only on an offline device",
+            "invalid and future lastSeen values stay unknown",
+            "host ready without positive Bot count stays unknown",
+            "zero ready host Bots are unavailable",
+            "unknown host connection remains unknown",
+            "remote connect action remains available",
+            "current device has no revoke action",
+            "untrusted device label is escaped",
+            "narrow and wide layouts have no horizontal overflow",
+            "connect action still dispatches for the selected device",
+            "revoke remains behind the device details menu",
+            "revoke asks for the existing second confirmation"
+          ]
+        }
+      ],
+      "errors": [],
+      "files": {
+        "renderer/index.html": "0940fe9b09daf178798bc8c9faa3ad82d408d52b4dc939aea038a4b8bfbfb299",
+        "renderer/openbot-human-team.js": "edb5bb152b1ea1cd391b56bdb35bd5aab0d6126ee8a11ef09bf5191dd4042202",
+        "renderer/openbot-human-team.css": "386cd7010ae49d5e40680e2faf386780ba04e1d2a33116226727ab29f1aff7d9",
+        "test/human-team-devices-ui.test.js": "afc39fe194cd6fe44c009db1681f8713d004466042f82b6b05576ec28fa2f688"
+      }
+    },
+    "parentCodeReviewed": true
+  },
+  "preservation": {
+    "protectedFiles": 450,
+    "unchangedProtectedFiles": 448,
+    "changed": {
+      "renderer/openbot-human-team.css": "386cd7010ae49d5e40680e2faf386780ba04e1d2a33116226727ab29f1aff7d9",
+      "renderer/openbot-human-team.js": "edb5bb152b1ea1cd391b56bdb35bd5aab0d6126ee8a11ef09bf5191dd4042202"
+    },
+    "indexSHA256": "0940fe9b09daf178798bc8c9faa3ad82d408d52b4dc939aea038a4b8bfbfb299"
+  },
+  "limits": [
+    "Isolated production renderer fixtures, not installed App acceptance",
+    "Actual network state and executor state use different sources; no inferred VPN status",
+    "Source UI only until managed build and formal installation are verified"
+  ]
+}
