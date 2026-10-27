@@ -712,6 +712,78 @@
     var back = hideBack ? '' : '<button type="button" class="ht-button ht-quiet" data-action="back-account" data-focus-key="account-back">' + esc(personalMode ? tr('返回我的设备', 'Back to my devices') : tr('返回团队', 'Back to team')) + '</button>';
     return '<div class="ht-account-page-heading">' + back + '<div><h2>' + esc(title) + '</h2><p>' + esc(description) + '</p></div></div>';
   }
+  function devicePlatformLabel(platform) {
+    return ({ darwin:'macOS', win32:'Windows', linux:'Linux', ios:'iOS', android:'Android' })[platform] || value(platform, tr('设备类型未知', 'Device type unknown'));
+  }
+  function deviceIcon(platform) {
+    var mobile = platform === 'ios' || platform === 'android';
+    return mobile
+      ? '<svg class="ht-device-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="5.5" y="1.5" width="9" height="17" rx="1.8"></rect><path d="M8.5 4h3M9.2 15.7h1.6"></path></svg>'
+      : '<svg class="ht-device-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="2.5" width="16" height="11" rx="1.4"></rect><path d="M7 17.5h6M10 13.5v4"></path></svg>';
+  }
+  function readyBotCountLabel(count) {
+    if (Number.isSafeInteger(count) && count === 0) return tr('暂无可接任务的 Bot', 'No Bot is ready for tasks');
+    return Number.isSafeInteger(count) && count > 0
+      ? tr('可接任务 · ' + count + ' 个 Bot', count + ' ready ' + (count === 1 ? 'Bot' : 'Bots'))
+      : tr('可接任务数量未知', 'Ready Bot count unknown');
+  }
+  function executionStateLabel(state) {
+    return ({
+      offline:tr('暂不可接任务', 'Not ready for tasks'),
+      unconnected:tr('执行端未连接', 'Executor not connected'),
+      unavailable:tr('当前没有可执行的 Bot', 'No Bot is ready to run tasks'),
+      unknown:tr('执行能力未知', 'Execution availability unknown')
+    })[state] || tr('执行能力未知', 'Execution availability unknown');
+  }
+  function renderDeviceRow(device, network) {
+    var current = device.id === network.localDeviceId;
+    var connected = device.online === true;
+    var disconnected = device.online === false;
+    var executor = device.executor === true;
+    var reported = device.execution && typeof device.execution.state === 'string' ? device.execution.state : 'unknown';
+    var executionState = disconnected ? 'offline' : !connected ? 'unknown' : device.executor === false ? 'controller' : !executor ? 'unknown' : reported;
+    var executionLabel = executionState === 'ready'
+      ? readyBotCountLabel(device.execution && device.execution.readyBotCount)
+      : executionState === 'controller' ? tr('仅控制端', 'Controller only') : executionStateLabel(executionState);
+    var executionReady = executionState === 'ready' && Number.isSafeInteger(device.execution && device.execution.readyBotCount) && device.execution.readyBotCount > 0;
+    var openBotLabel = connected ? tr('OpenBot 已连接', 'OpenBot connected') : disconnected ? tr('OpenBot 未连接', 'OpenBot disconnected') : tr('OpenBot 状态未知', 'OpenBot status unknown');
+    var taskLabel = executor ? tr('接收任务已开启', 'Task reception enabled') : device.executor === false ? tr('接收任务已关闭', 'Task reception disabled') : tr('接收任务设置未知', 'Task reception setting unknown');
+    var lastSeen = '';
+    if (disconnected) {
+      var seenAt = device.lastSeen;
+      var validSeenAt = typeof seenAt === 'number' && Number.isSafeInteger(seenAt) && seenAt > 0 && seenAt <= Date.now();
+      var seenDate = validSeenAt ? new Date(seenAt) : null;
+      lastSeen = '<span class="ht-device-last-seen">' + esc(seenDate && Number.isFinite(seenDate.getTime()) ? tr('上次连接：' + seenDate.toLocaleString(), 'Last connected: ' + seenDate.toLocaleString()) : tr('上次连接时间未知', 'Last connection time unknown')) + '</span>';
+    }
+    var actions = '';
+    if (!current) {
+      if (connected && executor) actions += '<button type="button" class="ht-button ht-quiet ht-device-connect" data-action="connect-device" data-device-id="' + esc(device.id) + '" data-focus-key="connect-device-' + esc(device.id) + '">' + esc(tr('连接并导入 BOT', 'Connect and import Bots')) + '</button>';
+      actions += '<details class="ht-device-more" data-detail-key="device-more-' + esc(device.id) + '"><summary aria-label="' + esc(tr('更多设备操作：', 'More device actions: ') + value(device.name)) + '" title="' + esc(tr('更多', 'More')) + '">•••</summary><button type="button" class="ht-button ht-quiet ht-device-revoke" data-action="revoke-device" data-device-id="' + esc(device.id) + '" data-focus-key="revoke-device-' + esc(device.id) + '">' + esc(tr('撤销连接', 'Revoke connection')) + '</button></details>';
+    }
+    return '<li class="ht-device-row" data-device-id="' + esc(device.id) + '">' + deviceIcon(device.platform) +
+      '<div class="ht-device-main"><div class="ht-device-title"><strong>' + esc(device.name) + '</strong><span class="ht-device-platform">' + esc(devicePlatformLabel(device.platform)) + '</span>' + (current ? '<span class="ht-device-current">' + esc(tr('本机', 'This device')) + '</span>' : '') + '</div>' +
+      '<p class="ht-device-status"><span class="ht-device-presence' + (connected ? ' is-online' : '') + '"><span class="ht-device-dot" aria-hidden="true"></span>' + esc(openBotLabel) + '</span><span>' + esc(taskLabel) + '</span><span class="ht-device-execution' + (executionReady ? ' is-ready' : '') + '">' + esc(executionLabel) + '</span>' + lastSeen + '</p></div>' +
+      (actions ? '<div class="ht-device-actions">' + actions + '</div>' : '') + '</li>';
+  }
+  function renderExecutionHost(host) {
+    var connected = host.connected === true;
+    var disconnected = host.connected === false;
+    var state = typeof host.state === 'string' ? host.state : 'unknown';
+    var readyCount = host.readyBotCount;
+    var validReady = connected && state === 'ready' && Number.isSafeInteger(readyCount) && readyCount > 0;
+    var availability = validReady ? readyBotCountLabel(readyCount) : connected && state === 'ready' ? Number.isSafeInteger(readyCount) && readyCount === 0 ? readyBotCountLabel(0) : tr('可执行状态未知', 'Execution availability unknown') : disconnected ? executionStateLabel('offline') : !connected ? executionStateLabel('unknown') : executionStateLabel(state);
+    return '<li class="ht-device-row ht-host-row" data-host-id="' + esc(host.id) + '">' + deviceIcon('linux') +
+      '<div class="ht-device-main"><div class="ht-device-title"><strong>' + esc(host.name) + '</strong>' + (host.isDefault ? '<span class="ht-device-current">' + esc(tr('默认', 'Default')) + '</span>' : '') + '</div>' +
+      '<p class="ht-device-status"><span class="ht-device-presence' + (connected ? ' is-online' : '') + '"><span class="ht-device-dot" aria-hidden="true"></span>' + esc(connected ? tr('执行主机已连接', 'Execution host connected') : disconnected ? tr('执行主机未连接', 'Execution host disconnected') : tr('执行主机状态未知', 'Execution host status unknown')) + '</span><span class="ht-device-execution' + (validReady ? ' is-ready' : '') + '">' + esc(availability) + '</span></p></div></li>';
+  }
+  function coordinatorHostLabel(nodeURL) {
+    if (typeof nodeURL !== 'string' || !nodeURL) return '';
+    try {
+      var parsed = new URL(nodeURL);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+      return parsed.host;
+    } catch (_) { return ''; }
+  }
   function renderPasswordPanel(forced) {
     var title = forced ? tr('先修改临时密码', 'Change your temporary password') : (personalMode ? tr('修改个人密码', 'Change personal password') : tr('修改密码', 'Change password'));
     var description = forced
@@ -911,21 +983,52 @@
     openAccountPanel(target.dataset.accountAction);
   }
   function renderAccountPanel() {
+    if (accountPanel === 'devices' && !personalMode) {
+      var teamNetwork = model.status && model.status.network;
+      var teamDevices = teamNetwork && teamNetwork.available ? (teamNetwork.devices || []).filter(function (d) { return !d.revoked; }) : [];
+      var teamConnected = teamDevices.filter(function (d) { return d.online; }).length;
+      var teamNetworkError = teamNetwork && typeof teamNetwork.error === 'string' ? safeError({ code: teamNetwork.error }) : '';
+      var teamNetworkMessage = teamNetwork && typeof teamNetwork.message === 'string' ? teamNetwork.message : '';
+      var teamNetworkFeedback = teamNetworkMessage || teamNetworkError;
+      return '<section class="ht-account-page" data-account-panel="devices">' + accountPanelHeading(tr('我的设备', 'My devices'), tr('同一 OpenBot 账号下的设备。接收任务需在目标设备上启用。', 'Devices on this OpenBot account. Task execution must be enabled on the target device.'), personalMode) +
+        '<p role="status">' + esc(teamNetwork && teamNetwork.available ? tr('共 ' + teamDevices.length + ' 台，' + teamConnected + ' 台 OpenBot 已连接', teamDevices.length + ' devices, ' + teamConnected + ' connected to OpenBot') : tr('设备服务暂不可用，请检查团队服务是否已升级。', 'Device service is unavailable. Check that the team service has been upgraded.')) + '</p>' +
+        (teamNetworkFeedback ? '<p class="ht-account-note" role="status">' + esc(teamNetworkFeedback) + '</p>' : '') +
+        '<ul>' + teamDevices.map(function (d) { return '<li><strong>' + esc(d.name) + '</strong> · ' + esc(devicePlatformLabel(d.platform)) + ' · ' + esc(d.online ? tr('OpenBot 已连接', 'OpenBot connected') : tr('OpenBot 未连接', 'OpenBot not connected')) + (d.id === teamNetwork.localDeviceId ? ' · ' + esc(tr('本机', 'This device')) : '') + ' · ' + esc(d.executor ? tr('接收任务已启用', 'Task reception enabled') : tr('控制端', 'Controller')) + (d.id === teamNetwork.localDeviceId ? '' : (d.online && d.executor ? ' <button type="button" class="ht-button ht-quiet" data-action="connect-device" data-device-id="' + esc(d.id) + '">' + esc(tr('连接并导入 BOT', 'Connect and import bots')) + '</button>' : '') + ' <button type="button" class="ht-button ht-quiet" data-action="revoke-device" data-device-id="' + esc(d.id) + '">' + esc(tr('撤销连接', 'Revoke connection')) + '</button>') + '</li>'; }).join('') + '</ul>' +
+        '<button type="button" class="ht-button ht-quiet" data-action="refresh-devices">' + esc(tr('刷新设备', 'Refresh devices')) + '</button></section>';
+    }
     if (accountPanel === 'devices') {
       var network = model.status && model.status.network;
       var devices = network && network.available ? (network.devices || []).filter(function (d) { return !d.revoked; }) : [];
-      var connected = devices.filter(function (d) { return d.online; }).length;
+      var connected = devices.filter(function (d) { return d.online === true; }).length;
       var networkError = network && typeof network.error === 'string' ? safeError({ code: network.error }) : '';
       var networkMessage = network && typeof network.message === 'string' ? network.message : '';
       var networkFeedback = networkMessage || networkError;
+      var currentDevice = devices.filter(function (d) { return d.id === (network && network.localDeviceId); });
+      var otherDevices = devices.filter(function (d) { return d.id !== (network && network.localDeviceId); });
+      var hosts = network && Array.isArray(network.hosts) ? network.hosts : [];
+      var nodeURL = model.status && model.status.nodeURL;
+      var coordinatorHost = coordinatorHostLabel(nodeURL);
       var description = personalMode
-        ? tr('此 OpenBot 账号已连接的设备。接收任务开关显示设备设置，不代表当前可执行。', 'Devices connected to this OpenBot account. Task reception reflects a device setting, not current executor availability.')
-        : tr('同一 OpenBot 账号下的设备。接收任务需在目标设备上启用。', 'Devices on this OpenBot account. Task execution must be enabled on the target device.');
+        ? tr('管理 OpenBot 设备和执行主机。组网在线状态仍由现有设备网络页面显示。', 'Manage OpenBot devices and execution hosts. Mesh network status remains on the existing network page.')
+        : tr('同一 OpenBot 账号下的设备及执行状态。', 'Devices and execution status for this OpenBot account.');
+      var deviceSummary = network && network.available
+        ? tr('共 ' + devices.length + ' 台，' + connected + ' 台 OpenBot 已连接', devices.length + ' devices, ' + connected + ' connected to OpenBot')
+        : tr('OpenBot 设备服务暂不可用。', 'OpenBot device service is unavailable.');
+      var currentSection = currentDevice.length
+        ? '<section class="ht-device-section"><h3>' + esc(tr('本机设备', 'This device')) + '</h3><ul class="ht-device-list">' + currentDevice.map(function (d) { return renderDeviceRow(d, network); }).join('') + '</ul></section>'
+        : '';
+      var otherSection = '<section class="ht-device-section"><h3>' + esc(tr('管理设备', 'Manage devices')) + '</h3>' +
+        (otherDevices.length ? '<ul class="ht-device-list">' + otherDevices.map(function (d) { return renderDeviceRow(d, network); }).join('') + '</ul>' : '<p class="ht-device-empty">' + esc(network && network.available ? tr('还没有其他设备连接到这个 OpenBot 账号。', 'No other devices are connected to this OpenBot account.') : tr('设备列表暂不可用。', 'The device list is unavailable.')) + '</p>') + '</section>';
+      var hostsSection = '<section class="ht-device-section"><h3>' + esc(tr('执行主机', 'Execution hosts')) + '</h3>' +
+        (hosts.length ? '<ul class="ht-device-list">' + hosts.map(renderExecutionHost).join('') + '</ul>' : '<p class="ht-device-empty">' + esc(tr('暂无已保存的执行主机。', 'No saved execution hosts.')) + '</p>') + '</section>';
+      var coordinatorSection = '<section class="ht-device-section"><h3>' + esc(tr('协调服务', 'Coordinator')) + '</h3><ul class="ht-device-list ht-service-list"><li class="ht-device-row">' +
+        '<svg class="ht-device-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.2 17.4 6v8L10 17.8 2.6 14V6z"></path><path d="m2.8 6.1 7.2 3.8 7.2-3.8M10 10v7.5"></path></svg>' +
+        '<div class="ht-device-main"><div class="ht-device-title"><strong>' + esc(tr('OpenBot 协调服务', 'OpenBot coordinator')) + '</strong></div><p class="ht-device-status"><span>' + esc(coordinatorHost ? tr(coordinatorHost + ' · 服务地址已配置', coordinatorHost + ' · Address configured') : tr('服务地址未配置', 'Service address not configured')) + '</span></p></div></li></ul></section>';
       return '<section class="ht-account-page" data-account-panel="devices">' + accountPanelHeading(tr('我的设备', 'My devices'), description, personalMode) +
-        '<p role="status">' + esc(network && network.available ? tr('共 ' + devices.length + ' 台，' + connected + ' 台 OpenBot 已连接', devices.length + ' devices, ' + connected + ' connected to OpenBot') : (personalMode ? tr('OpenBot 设备服务暂不可用。', 'OpenBot device service is unavailable.') : tr('设备服务暂不可用，请检查团队服务是否已升级。', 'Device service is unavailable. Check that the team service has been upgraded.'))) + '</p>' +
+        '<p class="ht-device-summary" role="status">' + esc(network && network.available ? deviceSummary : (personalMode ? deviceSummary : tr('设备服务暂不可用，请检查团队服务是否已升级。', 'Device service is unavailable. Check that the team service has been upgraded.'))) + '</p>' +
         (networkFeedback ? '<p class="ht-account-note" role="status">' + esc(networkFeedback) + '</p>' : '') +
-        '<ul>' + devices.map(function (d) { return '<li><strong>' + esc(d.name) + '</strong> · ' + esc(({darwin:'macOS',win32:'Windows',linux:'Linux',ios:'iOS',android:'Android'})[d.platform] || d.platform) + ' · ' + esc(d.online ? tr('OpenBot 已连接', 'OpenBot connected') : tr('OpenBot 未连接', 'OpenBot not connected')) + (d.id === network.localDeviceId ? ' · ' + esc(tr('本机', 'This device')) : '') + ' · ' + esc(d.executor ? tr('接收任务已启用', 'Task reception enabled') : tr('控制端', 'Controller')) + (d.id === network.localDeviceId ? '' : (d.online && d.executor ? ' <button type="button" class="ht-button ht-quiet" data-action="connect-device" data-device-id="' + esc(d.id) + '">' + esc(tr('连接并导入 BOT', 'Connect and import bots')) + '</button>' : '') + ' <button type="button" class="ht-button ht-quiet" data-action="revoke-device" data-device-id="' + esc(d.id) + '">' + esc(tr('撤销连接', 'Revoke connection')) + '</button>') + '</li>'; }).join('') + '</ul>' +
-        '<button type="button" class="ht-button ht-quiet" data-action="refresh-devices">' + esc(tr('刷新设备', 'Refresh devices')) + '</button></section>';
+        currentSection + otherSection + hostsSection + coordinatorSection +
+        '<div class="ht-device-footer"><button type="button" class="ht-button ht-quiet" data-action="refresh-devices" data-focus-key="refresh-devices">' + esc(tr('刷新设备', 'Refresh devices')) + '</button></div></section>';
     }
     if (accountPanel === 'employees') return renderEmployeeAdminPanel();
     if (accountPanel === 'change-password') return renderPasswordPanel(false);

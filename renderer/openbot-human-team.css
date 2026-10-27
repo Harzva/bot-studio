@@ -190,10 +190,39 @@
 #human-team-dialog .ht-account-page-heading { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 13px; padding-bottom: 14px; border-bottom: 1px solid var(--border-soft, var(--border)); }
 #human-team-dialog .ht-account-page-heading h2 { margin: 0; font-size: 18px; line-height: 1.35; font-weight: 640; letter-spacing: -.015em; }
 #human-team-dialog .ht-account-page-heading p { margin: 5px 0 0; color: var(--text-2, #51515a); font-size: 11.5px; line-height: 1.55; }
+#human-team-dialog .ht-account-page[data-account-panel="devices"] .ht-account-page-heading { grid-template-columns: minmax(0, 1fr); }
 #human-team-dialog .ht-account-form { display: grid; width: min(100%, 440px); gap: 13px; }
 #human-team-dialog .ht-password-page { max-width: 560px; }
 #human-team-dialog .ht-password-page .ht-account-page-heading { grid-template-columns: minmax(0, 1fr); }
 #human-team-dialog .ht-account-note { color: var(--text-3, #686871); font-size: 11px; line-height: 1.55; }
+#human-team-dialog .ht-device-summary { margin: -7px 0 0; color: var(--text-2, #51515a); font-size: 11px; line-height: 1.45; }
+#human-team-dialog .ht-device-section { display: grid; min-width: 0; gap: 7px; }
+#human-team-dialog .ht-device-section h3 { margin: 0; font-size: 11.5px; line-height: 1.4; font-weight: 620; }
+#human-team-dialog .ht-device-list { display: grid; min-width: 0; margin: 0; padding: 0 12px; overflow: visible; border: 1px solid var(--border-soft, var(--border)); border-radius: 7px; list-style: none; }
+#human-team-dialog .ht-device-row { display: grid; min-width: 0; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 62px; padding: 9px 2px; }
+#human-team-dialog .ht-device-row + .ht-device-row { border-top: 1px solid var(--border-soft, var(--border)); }
+#human-team-dialog .ht-device-icon { width: 16px; height: 16px; fill: none; stroke: var(--text-3, #686871); stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.35; }
+#human-team-dialog .ht-device-main { min-width: 0; }
+#human-team-dialog .ht-device-title { display: flex; min-width: 0; align-items: baseline; gap: 8px; }
+#human-team-dialog .ht-device-title strong { min-width: 0; color: var(--text, #222226); font-size: 11.5px; line-height: 1.4; font-weight: 570; overflow-wrap: anywhere; }
+#human-team-dialog .ht-device-platform,
+#human-team-dialog .ht-device-current { flex: 0 0 auto; color: var(--text-3, #686871); font-size: 10px; line-height: 1.35; }
+#human-team-dialog .ht-device-current { color: var(--accent, #0866d5); }
+#human-team-dialog .ht-device-status { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 3px 12px; margin: 3px 0 0; color: var(--text-3, #686871); font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
+#human-team-dialog .ht-device-presence { display: inline-flex; align-items: center; gap: 5px; }
+#human-team-dialog .ht-device-dot { width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: var(--text-3, #686871); }
+#human-team-dialog .ht-device-presence.is-online .ht-device-dot { background: var(--ok, #237344); }
+#human-team-dialog .ht-device-execution.is-ready { color: var(--ok, #237344); }
+#human-team-dialog .ht-device-actions { display: flex; min-width: 0; align-items: center; justify-content: flex-end; gap: 3px; }
+#human-team-dialog .ht-device-connect { min-height: 27px; padding: 4px 7px; font-size: 10.5px; white-space: nowrap; }
+#human-team-dialog .ht-device-more { position: relative; flex: 0 0 auto; }
+#human-team-dialog .ht-device-more > summary { width: 28px; height: 28px; color: var(--text-3, #686871); font-size: 15px; line-height: 23px; text-align: center; list-style: none; cursor: pointer; }
+#human-team-dialog .ht-device-more > summary::-webkit-details-marker { display: none; }
+#human-team-dialog .ht-device-more > summary:hover { color: var(--text, #222226); }
+#human-team-dialog .ht-device-revoke { position: absolute; z-index: 3; top: 100%; right: 0; min-width: max-content; padding: 6px 8px; border: 1px solid var(--border, #d3d3d9) !important; border-radius: 5px; background: var(--bg-panel, #fafafa) !important; box-shadow: 0 3px 10px rgb(0 0 0 / 12%); color: var(--danger, #bd332c) !important; font-size: 10.5px; text-align: left; }
+#human-team-dialog .ht-device-empty { margin: 0; padding: 10px 12px; border: 1px solid var(--border-soft, var(--border)); border-radius: 7px; color: var(--text-3, #686871); font-size: 10.5px; line-height: 1.45; }
+#human-team-dialog .ht-service-list .ht-device-row { min-height: 54px; }
+#human-team-dialog .ht-device-footer { display: flex; justify-content: flex-start; }
 #human-team-dialog .ht-employee-admin-toolbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
 #human-team-dialog .ht-employee-admin-toolbar .ht-help { max-width: 54em; }
 #human-team-dialog .ht-employee-details { padding: 11px 0; border-top: 1px solid var(--border-soft, var(--border)); border-bottom: 1px solid var(--border-soft, var(--border)); }
@@ -391,6 +420,11 @@
   #human-team-dialog .ht-header { padding: 13px 14px 10px; }
   #human-team-dialog .ht-header-actions { gap: 5px; }
   #human-team-dialog .ht-account { max-width: 180px; }
+  #human-team-dialog .ht-device-list { padding-inline: 9px; }
+  #human-team-dialog .ht-device-row { grid-template-columns: 17px minmax(0, 1fr); gap: 9px; padding-block: 10px; }
+  #human-team-dialog .ht-device-actions { grid-column: 2; justify-content: flex-start; }
+  #human-team-dialog .ht-device-connect { white-space: normal; }
+  #human-team-dialog .ht-device-status { column-gap: 8px; }
   #human-team-dialog .ht-content { padding: 0 14px 18px; }
   #human-team-dialog .ht-status { padding-inline: 14px; }
   #human-team-dialog .ht-auth { grid-template-columns: 1fr; gap: 22px; margin-top: 28px; }

@@ -1019,6 +1019,7 @@ function getHumanTeamDesktop() {
       getApi: bot => botApiSettings(bot, config.effective(bot.providerId)),
       assertOpen: assertExecutionOpen, env: process.env });
     return createHumanTeamDesktop({ dir, model, persistSession: true,
+      getExecutionStatus: () => remoteExecution?.status() || null,
       encrypt: text => { if (!safeStorage.isEncryptionAvailable()) throw Object.assign(new Error('账号安全存储不可用。'), { code: 'HT_CLIENT_ENCRYPTION_FAILED' }); return safeStorage.encryptString(text); },
       decrypt: bytes => { if (!safeStorage.isEncryptionAvailable()) throw Object.assign(new Error('账号安全存储不可用。'), { code: 'HT_CLIENT_ENCRYPTION_FAILED' }); return safeStorage.decryptString(bytes); },
       openExternal: url => shell.openExternal(url),

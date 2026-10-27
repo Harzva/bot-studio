@@ -3,8 +3,9 @@ const path=require('node:path');
 const os=require('node:os');
 const {account,digest,fail}=require('./device-network-protocol');
 const {createDeviceNetworkClient}=require('./device-network-client');
+const {projectDeviceExecution}=require('./device-network-projection');
 
-function createDeviceNetworkDesktop({dir,client}){
+function createDeviceNetworkDesktop({dir,client,getExecutionStatus=()=>null}){
   let peer=null,scope=null,binding=null,epoch=0,closed=false,lastSeen=0,error=null;
   async function sync(){
     if(closed||typeof client.network!=='function')return null;
@@ -18,7 +19,7 @@ function createDeviceNetworkDesktop({dir,client}){
     error=null;return current;
   }
   return {
-    async status(){try{const current=await sync();if(!current)return {available:false};const result=await current.list();if(peer!==current||closed)throw fail('SESSION_CHANGED');return {available:true,localDeviceId:current.id,devices:result.devices};}catch(e){error=e.code||'HT_NETWORK_UNAVAILABLE';return {available:false,error};}},
+    async status(){try{const current=await sync();if(!current)return {available:false};const result=await current.list();if(peer!==current||closed)throw fail('SESSION_CHANGED');return {available:true,localDeviceId:current.id,...projectDeviceExecution({devices:result.devices,localDeviceId:current.id,binding,snapshot:getExecutionStatus()})};}catch(e){error=e.code||'HT_NETWORK_UNAVAILABLE';return {available:false,error};}},
     async heartbeat(){if(Date.now()-lastSeen<15000)return;try{await sync();}catch(e){error=e.code||'HT_NETWORK_UNAVAILABLE';}},
     async revoke(deviceId){const current=await sync();if(!current)throw fail('UNAVAILABLE');return current.revoke(deviceId);},
     async nodeClient(deviceId){const current=await sync();if(!current)throw fail('UNAVAILABLE');const {NodeClient}=require('./remote');return new NodeClient({url:'https://openbot-device.invalid',token:'device-'+deviceId,fetch:current.fetchFor(deviceId),timeout:15000});},
