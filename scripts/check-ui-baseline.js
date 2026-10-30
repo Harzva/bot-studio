@@ -19,7 +19,7 @@ const APPROVED = Object.freeze({
   "id": "openbot-office-polish-20261030-reviewed",
   "uiSourceCommit": "23f27e0d0b98e09fed573142f54e264bc215312b",
   "kernelSourceCommit": "23f27e0d0b98e09fed573142f54e264bc215312b",
-  "installedSourceSha256": "cc6d2d49b9e91beb8267ad8bf33df2a1a78fc791bb93c2080090c4a2062fafd4"
+  "installedSourceSha256": "5c81575e78e68dcb8edceb872c4493f1ca77dc7829ee7ce8511dce0b05e3fff6"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.

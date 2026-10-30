@@ -3,7 +3,7 @@
   "id": "openbot-office-polish-20261030-reviewed",
   "uiSourceCommit": "23f27e0d0b98e09fed573142f54e264bc215312b",
   "kernelSourceCommit": "23f27e0d0b98e09fed573142f54e264bc215312b",
-  "installedSourceSha256": "cc6d2d49b9e91beb8267ad8bf33df2a1a78fc791bb93c2080090c4a2062fafd4",
+  "installedSourceSha256": "5c81575e78e68dcb8edceb872c4493f1ca77dc7829ee7ce8511dce0b05e3fff6",
   "files": {
     "renderer/openbot-local-discovery.js": "dce89f01b42f26e16ddc2108359193efbd60493269d2cea2d57c3afdad11ce9c",
     "renderer/openbot-local-discovery.css": "47ce14d4ab61922bc2f820627b972637a5bca80248e84f8d0fb4cb237b9223a6",
