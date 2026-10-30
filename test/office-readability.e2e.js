@@ -15,7 +15,7 @@ if (!out) throw new Error('Set OPENBOT_UI_EVIDENCE to a verified external eviden
  await page.evaluate(()=>{
  const names=['DeepSeek','OpenAI Codex','Claude Code','Kimi','Grok','Pi CLI','Cursor','Copilot','Aider','Cline','Gemini CLI','Antigravity','OpenCode','Goose','Amp','自定义执行器的完整长名称'];
  const harnesses=names.map((name,i)=>({id:'room'+i,name}));
- const namesBot=['本机验收 Bot','平台运维 Bot','研究与记忆 Bot','内容工厂 Bot','小程序交付 Bot','长期任务 Codex','资料整理 Bot','代码审查 Bot','设计助手 Bot','项目协调 Bot','测试助手 Bot','知识库 Bot'];
+ const namesBot=['本机验收 Bot','平台运维 Bot','研究与记忆 Bot','内容工厂 Bot','小程序交付 Bot','长期任务 Codex','资料整理 Bot','代码审查 Bot','设计助手 Bot','项目协调 Bot','测试助手 Bot','负责跨项目资料整理与长期知识沉淀的知识库 Bot'];
  window.snapshot=OpenBotHabblaudProjection.create()({bots:harnesses.slice(0,12).map((h,i)=>({id:'bot'+i,name:namesBot[i],harness:h.id,avatar:'robot',model:'Example model'})),activeId:'bot0',availability:{harnesses},presence:id=>({status:id==='bot1'?'working':id==='bot2'?'waiting':id==='bot3'?'error':'idle',label:id==='bot1'?'正在执行':id==='bot2'?'等待确认：部署变更':id==='bot3'?'执行失败':'待命'})});
  snapshot.agents[3].openbot.health={state:'unavailable'};
  snapshot.agents[3].openbot.reason='health-unavailable';snapshot.agents[3].openbot.light='off';
@@ -31,6 +31,7 @@ if (!out) throw new Error('Set OPENBOT_UI_EVIDENCE to a verified external eviden
  assert.equal(await page.locator('[data-office-actor="bot3"] .ob-habblaud-agent-route').isVisible(),true);
  assert.match(await page.locator('.ob-habblaud-agents-heading').innerText(),/12.*待确认：1/);
  await page.locator('[data-office-details]').click();assert.equal(await unknown.isVisible(),true);
+ assert.equal(await page.locator('[data-office-details]').innerText(),'收起详情');
  await page.locator('[data-office-details]').click();assert.equal(await unknown.isVisible(),false);
  const locate=page.locator('[data-office-locate="bot1"]');
  await page.locator('[data-office-actor="bot1"]').focus();await page.keyboard.press('Tab');
@@ -39,6 +40,11 @@ if (!out) throw new Error('Set OPENBOT_UI_EVIDENCE to a verified external eviden
  assert.deepEqual(await page.evaluate(()=>fixtureWorld.getSelection()),{type:'agent',id:'bot1'});
  assert(await page.evaluate(()=>fixtureWorld.screenPositionOf('bot1')));
  assert.match(await page.locator('.ob-habblaud-location').innerText(),/平台运维 Bot/);
+ await page.locator('[data-habblaud-action="fit"]').click();await page.waitForTimeout(500);
+ assert.deepEqual(await page.evaluate(()=>fixtureWorld.getSelection()),{type:'room',id:'harness:room1'});
+ assert.match(await page.locator('.ob-habblaud-location').innerText(),/OpenAI Codex/);
+ assert.deepEqual(await page.evaluate(()=>opened),[]);
+ await locate.focus();await page.keyboard.press('Enter');
  await page.evaluate(()=>{snapshot.agents[1].openbot.label='任务进度已刷新';OpenBotHabblaudOffice.update(document.querySelector('#office'),snapshot,fixtureOptions);});
  assert.equal(await locate.evaluate(el=>el===document.activeElement),true);
  await page.locator('[data-office-actor="bot1"]').click();
@@ -49,6 +55,7 @@ if (!out) throw new Error('Set OPENBOT_UI_EVIDENCE to a verified external eviden
  await page.evaluate(()=>{snapshot.agents[0].openbot.quota={state:'unknown'};OpenBotHabblaudOffice.update(document.querySelector('#office'),snapshot,fixtureOptions);});
  await page.locator('[data-office-plaza="models"]').click();
  await page.locator('[data-office-details]').click();assert.equal(await unknown.isVisible(),true);
+ assert.equal(await page.locator('[data-office-details]').innerText(),'收起详情');
  await page.locator('[data-office-details]').click();
  await page.locator('[data-office-locate="bot0"]').focus();await page.keyboard.press('Enter');await page.waitForTimeout(700);
  assert.equal(await page.locator('.ob-habblaud-model-plaza').isVisible(),false);
@@ -78,6 +85,18 @@ if (!out) throw new Error('Set OPENBOT_UI_EVIDENCE to a verified external eviden
  await page.locator('[data-habblaud-action="fit"]').click();
  assert.equal(await page.locator('[data-office-hall-directory]').isVisible(),false);
  }
+ for (const width of [980,390]) {
+   await page.setViewportSize({width,height:520});
+   await page.evaluate(()=>{document.querySelector('.org-body').scrollTop=0;document.querySelector('.ob-habblaud-agents').scrollTop=0;});
+   await page.waitForTimeout(500);
+   await page.screenshot({path:path.join(out,`office-short-${width}.png`)});
+   await page.locator('[data-office-actor="bot11"]').scrollIntoViewIfNeeded();
+   const last=await page.locator('[data-office-actor="bot11"]').boundingBox();
+   assert(last.y>=0 && last.y+last.height<=520);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   assert.equal(await page.locator('[data-office-actor="bot11"] .ob-habblaud-agent-name').evaluate(el=>el.scrollWidth>el.clientWidth),false);
+ }
+ await page.evaluate(()=>{document.querySelector('.org-body').scrollTop=0;document.querySelector('.ob-habblaud-agents').scrollTop=0;});
  await page.evaluate(()=>document.documentElement.style.cssText='--text:#eee;--text-2:#ccc;--text-3:#aaa;--bg:#202124;--bg-hover:#303134;--accent:#76aaff');
  await page.setViewportSize({width:980,height:720});await page.waitForTimeout(600);await page.screenshot({path:path.join(out,'office-dark.png')});
  await page.evaluate(()=>{fixtureOptions={...fixtureOptions,locale:'en',reducedMotion:true};OpenBotHabblaudOffice.update(document.querySelector('#office'),snapshot,fixtureOptions);});
@@ -87,10 +106,14 @@ if (!out) throw new Error('Set OPENBOT_UI_EVIDENCE to a verified external eviden
  await page.screenshot({path:path.join(out,'office-english-reduced-motion.png')});
  await page.evaluate(()=>{snapshot={...snapshot,agents:snapshot.agents.filter(a=>a.id!=='bot2')};OpenBotHabblaudOffice.update(document.querySelector('#office'),snapshot,fixtureOptions);});
  assert.equal(await page.locator('[data-office-locate="bot2"]').count(),0);
+ assert.equal(await page.locator('[data-office-locate="bot3"]').evaluate(el=>el===document.activeElement),true);
  await page.evaluate(()=>OpenBotHabblaudOffice.update(document.querySelector('#office'),{...snapshot,agents:[],rooms:[]},{...fixtureOptions,scopeKey:'empty-space'}));
  assert.equal(await page.locator('[data-office-details]').isVisible(),false);
  assert.equal(await page.locator('.ob-habblaud-location').isVisible(),false);
  assert.equal(await page.locator('.ob-habblaud-empty').isVisible(),true);
+ assert.equal(await page.locator('button[data-office-plaza="harness"]').evaluate(el=>el===document.activeElement),true);
+ assert.equal(await page.locator('[data-habblaud-action="fit"]').isDisabled(),true);
+ assert.equal(await page.locator('[data-habblaud-action="overview"]').isDisabled(),true);
  await page.evaluate(()=>OpenBotHabblaudOffice.destroy(document.querySelector('#office')));
  assert.equal(await page.locator('canvas').count(),0);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
  fs.writeFileSync(path.join(out,'result.json'),JSON.stringify({ok:true,widths:[1440,980,390],errors,scope:'real office component and runtime, synthetic Bot data; not installed App'},null,2));

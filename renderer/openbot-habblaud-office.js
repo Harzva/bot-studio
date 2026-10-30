@@ -235,8 +235,8 @@
     overviewButton.textContent = isEnglish ? 'Overview' : '全景';
     overviewButton.title = labels.fit;
     overviewButton.setAttribute('aria-label', labels.fit);
-    state.view.querySelector('[data-habblaud-action="fit"]').setAttribute('aria-label', isEnglish ? 'Focus current office' : '聚焦当前办公室');
-    state.view.querySelector('[data-habblaud-action="fit"]').title = isEnglish ? 'Focus current office' : '聚焦当前办公室';
+    state.view.querySelector('[data-habblaud-action="fit"]').setAttribute('aria-label', isEnglish ? 'Focus selected office' : '聚焦所选办公室');
+    state.view.querySelector('[data-habblaud-action="fit"]').title = isEnglish ? 'Focus selected office' : '聚焦所选办公室';
     state.view.querySelector('[data-habblaud-action="zoom-in"]').textContent = '+';
     state.view.querySelector('[data-habblaud-action="zoom-in"]').setAttribute('aria-label', labels.zoomIn);
     state.view.querySelector('[data-habblaud-action="zoom-in"]').title = labels.zoomIn;
@@ -257,9 +257,8 @@
       state.canvas.tabIndex = 0;
     }
     state.controls.hidden = state.plaza === 'models';
-    state.detailsButton.textContent = isEnglish ? 'Connection details' : '连接与额度';
-    state.detailsButton.setAttribute('aria-label', isEnglish ? 'Show unobserved connection and quota details' : '显示尚未观测的连接与额度详情');
-    state.detailsButton.setAttribute('aria-pressed', state.showRouteDetails ? 'true' : 'false');
+    renderDetailsControl(state);
+    state.controls.querySelectorAll('button').forEach(function (button) { button.disabled = state.roomIds.size === 0; });
     state.list.setAttribute('aria-label', labels.bots);
     state.modelPanel.setAttribute('aria-label', labels.modelTitle);
     state.modelHeading.textContent = labels.modelTitle;
@@ -635,6 +634,16 @@
     if (state.location.textContent !== label) state.location.textContent = label;
   }
 
+  function renderDetailsControl(state) {
+    var isEnglish = english(state.options);
+    state.detailsButton.textContent = state.showRouteDetails
+      ? (isEnglish ? 'Hide details' : '收起详情') : (isEnglish ? 'Connection details' : '连接与额度');
+    state.detailsButton.setAttribute('aria-label', state.showRouteDetails
+      ? (isEnglish ? 'Hide unobserved connection and quota details' : '收起尚未观测的连接与额度详情')
+      : (isEnglish ? 'Show unobserved connection and quota details' : '显示尚未观测的连接与额度详情'));
+    state.detailsButton.setAttribute('aria-pressed', state.showRouteDetails ? 'true' : 'false');
+  }
+
   function unobservedRoute(agent) {
     var route = agent.openbot || {};
     return (!route.reason || route.reason === 'unknown' || route.reason === 'not-observed') && routeLight(agent) === 'unknown'
@@ -714,6 +723,10 @@
     var visible = new Set(agents.map(function (agent) { return agent.id; }));
     var activeElement = document.activeElement;
     var focusedElement = state.view.contains(activeElement) && activeElement && activeElement.matches && activeElement.matches('[data-office-actor], [data-office-locate]') ? activeElement : null;
+    var focusedId = focusedElement && (focusedElement.getAttribute('data-office-actor') || focusedElement.getAttribute('data-office-locate'));
+    var previousOrder = focusedElement ? Array.from(state.view.querySelectorAll('[data-office-actor]')).map(function (button) {
+      return button.getAttribute('data-office-actor');
+    }) : [];
     state.rows.forEach(function (row, id) {
       if (visible.has(id)) return;
       row.li.remove();
@@ -792,12 +805,20 @@
     if (focusedElement && focusedElement.isConnected && document.activeElement !== focusedElement && typeof focusedElement.focus === 'function') {
       try { focusedElement.focus({ preventScroll: true }); }
       catch (_) { focusedElement.focus(); }
+    } else if (focusedElement && !focusedElement.isConnected) {
+      // Keep keyboard navigation in the office if a live update removes its focused Bot.
+      var index = previousOrder.indexOf(focusedId);
+      var nearby = previousOrder.slice(index + 1).concat(previousOrder.slice(0, index).reverse());
+      var nextId = nearby.find(function (id) { return visible.has(id); }) || (agents[0] && agents[0].id);
+      var nextRow = state.rows.get(nextId);
+      var nextFocus = nextRow ? (focusedElement.hasAttribute('data-office-locate') ? nextRow.locate : nextRow.button) : state.plazaButtons[0];
+      nextFocus.focus({ preventScroll: true });
     }
     var waiting = agents.filter(function (agent) { return safePresence(agent) === 'waiting'; }).length;
     state.listHeading.textContent = (english(state.options) ? 'Bots · ' : '已入驻 Bot · ') + agents.length
       + (waiting ? (english(state.options) ? ' · Awaiting confirmation: ' : ' · 待确认：') + waiting : '');
     state.detailsButton.hidden = agents.length === 0;
-    state.detailsButton.setAttribute('aria-pressed', state.showRouteDetails ? 'true' : 'false');
+    renderDetailsControl(state);
     updateRowSelection(state);
     updateLocation(state);
   }
@@ -852,7 +873,9 @@
         if (action.dataset.habblaudAction === 'zoom-out') state.world.zoomBy(0.82);
         else if (action.dataset.habblaudAction === 'zoom-in') state.world.zoomBy(1.22);
         else if (action.dataset.habblaudAction === 'fit') {
-          var focusId = state.roomSelection || selectedAgentRoom(state.store.snapshot) || (roomsOf(state.store.snapshot)[0] || {}).id;
+          var snapshot = state.store.snapshot;
+          var focusedAgent = snapshot && (snapshot.agents || []).find(function (agent) { return agent.id === state.worldSelection; });
+          var focusId = state.roomSelection || roomForAgent(snapshot, focusedAgent) || selectedAgentRoom(snapshot) || (roomsOf(snapshot)[0] || {}).id;
           if (focusId) selectHall(state, focusId, { userInitiated: true });
           else state.world.overview();
         } else if (action.dataset.habblaudAction === 'overview') state.world.overview();

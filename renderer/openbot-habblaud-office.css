@@ -650,3 +650,9 @@ body:has(#org-drawer[data-work-tab="office"]:not(.hidden)) {
 }
 .ob-habblaud-location[hidden] { display: none; }
 @media (hover: none) { .ob-habblaud-locate { opacity: 1; } }
+
+.ob-habblaud-camera button:disabled {
+  opacity: .4;
+  cursor: default;
+  background: transparent;
+}
