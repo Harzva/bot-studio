@@ -69,6 +69,17 @@
     var summary = hostName + ' · ' + tr('模型 ', 'Model ') + modelLabel + ' · ' + stateLabel;
     var title = tr('远端主机：', 'Remote host: ') + hostName + (hostId && hostId !== hostName ? ' (' + hostId + ')' : '') +
       ' · ' + tr('模型：', 'Model: ') + modelLabel + ' · ' + tr('状态：', 'Status: ') + stateLabel;
+    // A desktop status reply crosses the node control channel, so when that
+    // reply still succeeds the host is reachable even if the execution row is
+    // stale; keep the connection verdict, but let the label say so.
+    var seen = cache[String(bot.id)];
+    var desktopReachable = !!(seen && seen.statusAt > 0 && seen.available === true && seen.recoveryNeeded !== true &&
+      (!seen.hostId || String(seen.hostId) === hostId));
+    if (desktopReachable && (status === 'disconnected' || status === 'host-missing' || status === 'unreported')) {
+      var reachableLabel = tr('桌面连接正常 · 执行状态待刷新', 'Desktop reachable · execution status pending refresh');
+      summary = hostName + ' · ' + reachableLabel;
+      title = tr('远端主机：', 'Remote host: ') + hostName + ' · ' + reachableLabel;
+    }
     return { hostId:hostId, hostName:hostName, connected:connected, botFound:!!remoteBot, model:model,
       modelConfigured:!!model, modelAvailable:modelAvailable, available:available, botAvailable:!!(remoteBot && remoteBot.available === true),
       toolsEnabled:!!(remoteBot && remoteBot.toolsEnabled === true), status:status, stateLabel:stateLabel,
@@ -208,9 +219,14 @@
     else if (st.cleanupRequired === true) controls += '<button class="btn danger" data-ob-desktop-retry-close '+(st.busy ? 'disabled' : '')+'>'+esc(tr('重试关闭','Retry close'))+'</button>';
     var disabled = !(ready && st.owner === 'human' && hasFrame(st) && !st.loading && !st.busy);
     var dispatchEnabled = st.desktopEnabled === true && !st.cleanupRequired && !st.recoveryNeeded && !st.busy;
+    // A stale execution row can drop this Bot while the live desktop reply
+    // still reports the node's driver; that live capability keeps the
+    // artifact verification form available instead of claiming the node
+    // never reported it.
+    var liveArtifact = !!(d.capabilities && d.capabilities.indexOf('workspace-file-verification') >= 0);
     var artifactSupported = remoteStatus
-      ? remoteStatus.desktopArtifactSupported === true
-      : !!(d.capabilities && d.capabilities.indexOf('workspace-file-verification') >= 0);
+      ? remoteStatus.desktopArtifactSupported === true || liveArtifact
+      : liveArtifact;
     var selectedKey = st.selectedKey && keys.indexOf(st.selectedKey) >= 0 ? st.selectedKey : keys[0];
     var draftText = st.draftText !== undefined ? st.draftText : '';
     var taskNotice = st.taskId && st.taskHostId && st.taskHostId !== st.hostId ? tr('任务已在原节点提交，请到任务面板核对。','Task submitted on the original node. Check the task panel.') : st.taskNotice;
@@ -247,9 +263,10 @@
     var st = stateFor(bot.id, options.state), remoteStatus = options.remoteStatus || null,
       currentHostId = String(remoteStatus && remoteStatus.hostId || st.hostId || bot.nodeHostId || ''),
       draft = draftsForHost(st, currentHostId), d = st.driver || {},
+      liveArtifact = !!(d.capabilities && d.capabilities.indexOf('workspace-file-verification') >= 0),
       artifactSupported = remoteStatus
-        ? remoteStatus.desktopArtifactSupported === true
-        : !!(d.capabilities && d.capabilities.indexOf('workspace-file-verification') >= 0),
+        ? remoteStatus.desktopArtifactSupported === true || liveArtifact
+        : liveArtifact,
       repaint = options.rerender || function () {}, timer = card.__obTimer;
     var selectedKey = st.selectedKey && keys.indexOf(st.selectedKey) >= 0 ? st.selectedKey : keys[0];
     var draftText = st.draftText !== undefined ? st.draftText : '';

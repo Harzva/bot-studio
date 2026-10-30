@@ -3376,6 +3376,15 @@ function remoteBotStatusFor(bot){
   return window.OpenBotDesktop.remoteStatusForBot(bot,nodeInfo&&nodeInfo.execution);
 }
 
+// A node Bot's model lives on its node, so connection wording must describe
+// the node execution status instead of this machine's provider key state.
+function remoteConnectionLabel(remoteStatus){
+  if(!remoteStatus)return '';
+  if(remoteStatus.available)return tr("节点模型已就绪", "Node model ready");
+  return remoteStatus.status==='disconnected'||remoteStatus.status==='unreported'||remoteStatus.status==='host-missing'
+    ? tr("执行会话未连接", "Execution session not connected") : tr("节点未就绪", "Node not ready");
+}
+
 function renderHeader(){
   var previousHeaderOption=document.activeElement&&document.activeElement.closest('.header-bot-option');
   var headerFocusId=previousHeaderOption?previousHeaderOption.dataset.botId:null;
@@ -5631,7 +5640,8 @@ function renderConfig(){
     + ("<div class=\"del-confirm hidden\" id=\"del-confirm\"><span class=\"txt\">" + tr("确认删除？会话一起清掉，不可恢复。", "Delete this Bot and its conversations? This cannot be undone.") + "</span>")
     + ("<button class=\"btn danger\" id=\"del-yes\">" + tr("删除", "Delete") + "</button><button class=\"btn\" id=\"del-no\">" + tr("取消", "Cancel") + "</button></div></div>");
 
-  window.OpenBotInspector.mount(p,b,aguiBot?'':screenStateLabel(screenFor(b.id)),aguiBot?tr("外部 AG-UI 执行器", "External AG-UI executor"):botHasAgent(b)?tr("API 可选", "API optional"):live?tr("已连接", "Connected"):tr("未连接", "Not connected"),inspectorView);
+  var remoteStatus=b.executionLocation==='node'?remoteBotStatusFor(b):null;
+  window.OpenBotInspector.mount(p,b,aguiBot?'':screenStateLabel(screenFor(b.id)),aguiBot?tr("外部 AG-UI 执行器", "External AG-UI executor"):remoteStatus?remoteConnectionLabel(remoteStatus):botHasAgent(b)?tr("API 可选", "API optional"):live?tr("已连接", "Connected"):tr("未连接", "Not connected"),inspectorView);
   fillPermissionCatalog(p,aguiBot);
   if (aguiBot) {
     var aguiLocationTitle=$('#inspector-tools .inspector-title');
@@ -7217,7 +7227,11 @@ function loadNodeExecution(){
     if(request!==nodeInfo.executionRequest)return value;
     renderNodeExecutionStatus(value);
     var bot=activeBot();
-    if(bot&&bot.executionLocation==='node'&&$('#config-panel')&&$('#config-panel').querySelector('.screen-workspace'))rerenderScreenWorkspace(bot);
+    if(bot&&bot.executionLocation==='node'){
+      if($('#config-panel')&&$('#config-panel').querySelector('.screen-workspace'))rerenderScreenWorkspace(bot);
+      var panel=$('#config-panel');
+      if(panel&&panel.dataset.inspectorBot===String(bot.id)){var chip=panel.querySelector('#inspector-connection .inspector-screen-status');if(chip)chip.textContent=remoteConnectionLabel(remoteBotStatusFor(bot));}
+    }
     return value;
   }).catch(function(e){
     if(request===nodeInfo.executionRequest)reportNodeExecutionActionError(nodeInfo.selectedNodeId,tr("读取执行会话失败：", "Couldn't read execution session: ")+((e && e.message) || e));
@@ -9927,7 +9941,11 @@ function init(){
       nodeInfo.executionLoading=false;
       renderNodeExecutionStatus(status);
       var bot = activeBot();
-      if(bot&&bot.executionLocation==='node'&&$('#config-panel')&&$('#config-panel').querySelector('.screen-workspace'))rerenderScreenWorkspace(bot);
+      if(bot&&bot.executionLocation==='node'){
+        if($('#config-panel')&&$('#config-panel').querySelector('.screen-workspace'))rerenderScreenWorkspace(bot);
+        var pushPanel=$('#config-panel');
+        if(pushPanel&&pushPanel.dataset.inspectorBot===String(bot.id)){var pushChip=pushPanel.querySelector('#inspector-connection .inspector-screen-status');if(pushChip)pushChip.textContent=remoteConnectionLabel(remoteBotStatusFor(bot));}
+      }
       if (!bot || bot.executionLocation !== 'node' || !refreshActiveComputerCapabilities) return;
       var selectedStatus=nodeExecutionForBot(bot,status);
       var report = JSON.stringify([bot.id, selectedStatus && selectedStatus.connected, selectedStatus && selectedStatus.epoch,

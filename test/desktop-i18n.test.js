@@ -146,6 +146,75 @@ test('remote Bot presentation uses only its pinned host and the remote execution
   assert.equal(toolsOff.status, 'tools-disabled');
 });
 
+test('a reachable desktop corrects a stale unconnected row without changing the readiness verdict', () => {
+  const f = fixture();
+  const bot = { ...f.bot, nodeHostId: 'nas_host' };
+  const staleExecution = { defaultHostId: 'nas_host', nodes: [
+    { hostId: 'nas_host', name: 'NAS Scout', connected: false, bots: [] }
+  ] };
+  // Without a successful desktop reply the row keeps the plain verdict.
+  const plain = f.api.remoteStatusForBot(bot, staleExecution);
+  assert.equal(plain.status, 'disconnected');
+  assert.match(plain.summary, /NAS Scout.*Host not connected/);
+
+  // A desktop status reply crosses the node control channel; when it still
+  // succeeds the summary must not keep claiming the host is disconnected.
+  Object.assign(f.state, { statusAt: Date.now(), available: true, recoveryNeeded: false, hostId: 'nas_host' });
+  const reachable = f.api.remoteStatusForBot(bot, staleExecution);
+  assert.equal(reachable.status, 'disconnected');
+  assert.equal(reachable.available, false);
+  assert.match(reachable.summary, /NAS Scout.*Desktop reachable.*execution status pending refresh/);
+  assert.doesNotMatch(reachable.summary, /Host not connected/);
+
+  // A failed desktop probe (recovery pending) loses that benefit.
+  Object.assign(f.state, { recoveryNeeded: true });
+  const failed = f.api.remoteStatusForBot(bot, staleExecution);
+  assert.match(failed.summary, /NAS Scout.*Host not connected/);
+});
+
+test('a live desktop driver capability keeps artifact verification during a stale execution row', () => {
+  const f = fixture('en');
+  const bot = { ...f.bot, nodeHostId: 'nas_host' };
+  const staleExecution = { defaultHostId: 'nas_host', nodes: [
+    { hostId: 'nas_host', name: 'NAS Scout', connected: false, bots: [] }
+  ] };
+  Object.assign(f.state, { statusAt: Date.now(), available: true, recoveryNeeded: false, hostId: 'nas_host',
+    driver: { capabilities: ['workspace-file-verification'] } });
+  const stale = f.api.remoteStatusForBot(bot, staleExecution);
+  assert.equal(stale.desktopArtifactSupported, false, 'the stale row itself reports no capability');
+  const html = f.api.html({ bot, remoteStatus: stale });
+  assert.match(html, /Verify a saved file \(optional\)/);
+  assert.doesNotMatch(html, /does not report file completion verification/);
+
+  // Without a live driver capability the honest unavailable note stays.
+  const f2 = fixture('en');
+  Object.assign(f2.state, { statusAt: Date.now(), available: true, recoveryNeeded: false, hostId: 'nas_host' });
+  const stale2 = f2.api.remoteStatusForBot(bot, staleExecution);
+  const html2 = f2.api.html({ bot, remoteStatus: stale2 });
+  assert.match(html2, /does not report file completion verification/);
+  assert.doesNotMatch(html2, /data-ob-desktop-artifact-name/);
+});
+
+test('node Bot connection wording describes the node, not the local provider key', () => {
+  const context = vm.createContext({ window: {}, tr: (zh, en) => zh });
+  const source = rendererFunction('remoteConnectionLabel', 'renderHeader');
+  vm.runInContext(source, context);
+  const label = context.remoteConnectionLabel;
+  assert.equal(label(null), '');
+  assert.equal(label({ available: true, status: 'ready' }), '节点模型已就绪');
+  assert.equal(label({ available: false, status: 'disconnected' }), '执行会话未连接');
+  assert.equal(label({ available: false, status: 'unreported' }), '执行会话未连接');
+  assert.equal(label({ available: false, status: 'host-missing' }), '执行会话未连接');
+  assert.equal(label({ available: false, status: 'not-ready' }), '节点未就绪');
+  assert.equal(label({ available: false, status: 'tools-disabled' }), '节点未就绪');
+
+  // The settings inspector and both execution-status update paths must use
+  // this label for node Bots instead of the local key state.
+  assert.match(indexSource, /remoteStatus\?remoteConnectionLabel\(remoteStatus\):botHasAgent\(b\)/);
+  assert.equal((indexSource.match(/remoteConnectionLabel\(remoteBotStatusFor\(bot\)\)/g) || []).length, 2,
+    'push and pull execution-status updates both refresh the inspector chip');
+});
+
 test('node status caches and performs one initial read without settings DOM', async () => {
   const nodeInfo = { execution: null, executionRequest: 0, executionLoading: false, selectedNodeId: '' };
   const initial = { defaultNodeId: 'nas_node', defaultHostId: 'nas_host', connected: true,
@@ -191,8 +260,13 @@ test('artifact verification appears only when the remote desktop driver advertis
   assert.match(html, /NAS Scout.*deepseek-v3.*Ready on node/);
   assert.doesNotMatch(html, /isolated container|独立容器/);
 
+  // With neither the row nor the live desktop driver reporting the
+  // capability, the honest unavailable note stays. The live driver reply is
+  // the direct source: when it does report the capability, the form appears
+  // even if the (possibly stale) execution row lost it — covered by the
+  // dedicated stale-row test above.
   const oldNode = fixture('en', { remoteStatus: { hostId: 'owned_node', desktopArtifactSupported: false } });
-  oldNode.state.driver = { capabilities: ['workspace-file-verification'] };
+  oldNode.state.driver = {};
   oldNode.running(); html = oldNode.html();
   assert.match(html, /This node does not report file completion verification/);
   assert.doesNotMatch(html, /data-ob-desktop-artifact-name/);

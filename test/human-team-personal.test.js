@@ -32,7 +32,7 @@ function lifecycleFixture() {
     var catalogEpoch=0, catalogLoading=false, actionBusy=false, stateLoading=false, messageLoading=false;
     var personalMode=true, accountPanel='', authMode='employee', model={status:null,state:null,messages:null};
     var dom={overlay:{hidden:true,setAttribute:function(){}},close:{focus:function(){}}};
-    var focusBefore=null, pollTimer=null, activePane='team', selectedRoomId='', composing=false;
+    var focusBefore=null, pollTimer=null, pushRefreshTimer=null, activePane='team', selectedRoomId='', composing=false;
     function live(ticket){return open && ticket===lifeEpoch;}
     function setBusy(value){actionBusy=!!value;}
     function setStatus(){}

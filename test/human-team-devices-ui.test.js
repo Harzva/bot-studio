@@ -53,7 +53,9 @@ async function makePage(browser, options = {}) {
       {id:'ready-host-zero',name:'Ready count zero',isDefault:false,connected:true,state:'ready',readyBotCount:0},
       {id:'unknown-connection-host',name:'Unknown connection',isDefault:false,connected:null,state:'ready',readyBotCount:1}
     ]}}};
-    window.bridge={humanTeam:async(action,input)=>{fixture.calls.push({action,input:input||{}});if(action==='status')return structuredClone(fixture.status);if(action==='state')return {account:fixture.status.user,teams:[],members:[],rooms:[],departments:[],transfers:[]};if(action==='authCapabilities')return {ok:true,passwordLogin:true,emailLogin:false,emailBinding:false};if(action==='ssoProviders')return {ok:true,providers:[]};if(action==='networkConnect')return {ok:true};if(action==='networkRevoke')return {ok:true};return {ok:true};}};
+    window.bridgeExecSubs=[];
+    window.bridge={humanTeam:async(action,input)=>{fixture.calls.push({action,input:input||{}});if(action==='networkConnect'&&typeof fixture.applyConnect==='function')fixture.applyConnect();if(action==='status')return structuredClone(fixture.status);if(action==='state')return {account:fixture.status.user,teams:[],members:[],rooms:[],departments:[],transfers:[]};if(action==='authCapabilities')return {ok:true,passwordLogin:true,emailLogin:false,emailBinding:false};if(action==='ssoProviders')return {ok:true,providers:[]};if(action==='networkConnect')return {ok:true};if(action==='networkRevoke')return {ok:true};return {ok:true};},
+      onNodeExecutionStatus:cb=>{window.bridgeExecSubs.push(cb);return ()=>{const at=window.bridgeExecSubs.indexOf(cb);if(at>=0)window.bridgeExecSubs.splice(at,1);};}};
   `});
   await page.addScriptTag({ path:path.join(root, 'renderer/openbot-human-team.js') });
   await page.evaluate(() => { OpenBotHumanTeam.init({ bridge, personal:true }); OpenBotHumanTeam.open({ opener:document.getElementById('opener') }); });
@@ -122,6 +124,79 @@ test('personal devices are grouped and show independent OpenBot and execution st
     const receipt = { ok:true, scope:'isolated personal-device renderer fixture; no formal App, login service, or production host accessed', variants, errors:[], files:Object.fromEntries(files.map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')])) };
     fs.writeFileSync(path.join(output,'result.json'), JSON.stringify(receipt,null,2)+'\n');
     assert.equal(settingsEntry, true);
+    console.log(JSON.stringify(receipt));
+  } finally { await browser.close(); }
+});
+
+test('device readiness follows connect and pool status pushes without a manual refresh or a new poll', async () => {
+  assert.ok(output && path.isAbsolute(output), 'Set OPENBOT_UI_EVIDENCE to an owned T7 evidence folder');
+  fs.mkdirSync(output, { recursive:true });
+  const browser = await chromium.launch({ executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless:true });
+  const results = [];
+  try {
+    const page = await makePage(browser, { scheme:'light', viewport:{width:1280,height:850}, language:'zh-CN' });
+    const countText = number => new RegExp(number + ' 个 Bot');
+    const rowText = () => page.locator('.ht-device-row[data-device-id="nas-device"]').innerText();
+    const statusCalls = () => page.evaluate(() => fixture.calls.filter(call => call.action === 'status').length);
+    // Start from the honest pre-connect projection: an online executor whose
+    // host has no connected execution session yet.
+    await page.evaluate(() => {
+      const device = fixture.status.network.devices.find(item => item.id === 'nas-device');
+      device.execution = { state:'unconnected', readyBotCount:0 };
+      const host = fixture.status.network.hosts.find(item => item.id === 'nas-host');
+      host.connected = false; host.state = 'unconnected'; host.readyBotCount = 0;
+    });
+    await page.evaluate(() => OpenBotHumanTeam.refresh());
+    await page.waitForFunction(() => fixture.calls.filter(call => call.action === 'status').length >= 2);
+    check(results, 'pre-connect row shows no ready Bot', !(countText(1)).test(await rowText()) && (await rowText()).includes('执行端未连接'));
+    const callsBeforeConnect = await statusCalls();
+
+    // Connecting completes in the main process before the receipt returns, so
+    // the follow-up status read must refresh the row on its own — no manual
+    // refresh click and no wait for the periodic poll.
+    await page.evaluate(() => {
+      fixture.applyConnect = () => {
+        const device = fixture.status.network.devices.find(item => item.id === 'nas-device');
+        device.execution = { state:'ready', readyBotCount:1 };
+        const host = fixture.status.network.hosts.find(item => item.id === 'nas-host');
+        host.connected = true; host.state = 'ready'; host.readyBotCount = 1;
+      };
+    });
+    await page.locator('[data-action="connect-device"][data-device-id="nas-device"]').click();
+    await page.waitForFunction(() => fixture.calls.some(call => call.action === 'networkConnect' && call.input.deviceId === 'nas-device'));
+    await page.waitForFunction(() => fixture.calls.filter(call => call.action === 'status').length >= 3);
+    check(results, 'connect receipt is followed by its own status read', (await statusCalls()) > callsBeforeConnect);
+    await page.waitForFunction(() => /1 个 Bot/.test(document.querySelector('.ht-device-row[data-device-id="nas-device"]').innerText));
+    check(results, 'ready Bot count appears right after connect without manual refresh', (countText(1)).test(await rowText()));
+    await page.screenshot({ path:path.join(output, 'connect-auto-refresh-zh.png'), fullPage:false });
+
+    // The execution pool already broadcasts node status changes; the devices
+    // panel must follow that existing push instead of polling on its own.
+    const callsBeforePush = await statusCalls();
+    await page.evaluate(() => {
+      const device = fixture.status.network.devices.find(item => item.id === 'nas-device');
+      device.execution = { state:'unconnected', readyBotCount:0 };
+      const host = fixture.status.network.hosts.find(item => item.id === 'nas-host');
+      host.connected = false; host.state = 'unconnected'; host.readyBotCount = 0;
+      window.bridgeExecSubs.forEach(cb => cb({ epoch: 2 }));
+    });
+    await page.waitForFunction(() => fixture.calls.filter(call => call.action === 'status').length >= 4, null, { timeout: 4000 });
+    check(results, 'pool status push triggers one coalesced status read', (await statusCalls()) === callsBeforePush + 1);
+    await page.waitForFunction(() => document.querySelector('.ht-device-row[data-device-id="nas-device"]').innerText.includes('执行端未连接'));
+    check(results, 'row drops the ready count after the disconnect push', !(countText(1)).test(await rowText()));
+
+    // No push-driven reads while the panel is closed: the subscription stays
+    // passive so closing the dialog does not keep issuing status calls.
+    await page.evaluate(() => OpenBotHumanTeam.close());
+    const callsBeforeClose = await statusCalls();
+    await page.evaluate(() => { window.bridgeExecSubs.forEach(cb => cb({ epoch: 3 })); });
+    await page.waitForTimeout(1000);
+    check(results, 'closed panel ignores pool status pushes', (await statusCalls()) === callsBeforeClose);
+    const files = ['renderer/openbot-human-team.js','test/human-team-devices-ui.test.js'];
+    const receipt = { ok:true, scope:'isolated personal-device renderer fixture; no formal App, login service, or production host accessed', checks:results,
+      files:Object.fromEntries(files.map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')])) };
+    fs.writeFileSync(path.join(output,'auto-refresh-result.json'), JSON.stringify(receipt,null,2)+'\n');
+    await page.close();
     console.log(JSON.stringify(receipt));
   } finally { await browser.close(); }
 });

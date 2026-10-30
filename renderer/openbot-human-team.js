@@ -13,6 +13,8 @@
   var ssoProvidersEpoch = 0;
   var ssoFlowEpoch = 0;
   var pollTimer = null;
+  var executionStatusSub = null;
+  var pushRefreshTimer = null;
   var ssoPollTimer = null;
   var ssoStartPromise = null;
   var focusBefore = null;
@@ -2149,7 +2151,10 @@
     if (target.dataset.action === 'back-account') { backAccountPanel(); return; }
     if (target.dataset.action === 'refresh-devices') { refreshStatus(lifeEpoch); return; }
     if (target.dataset.action === 'connect-device') {
-      mutate('networkConnect', { deviceId: target.dataset.deviceId }, tr('设备已连接，可用 BOT 已导入，可在 BOT 列表中使用。', 'Device connected. Its available Bots were imported and can be used from the Bot list.'));
+      // The pool connection completes before this receipt returns, so the
+      // readiness projection can be fetched right away instead of waiting for
+      // the manual refresh or the next periodic poll.
+      mutate('networkConnect', { deviceId: target.dataset.deviceId }, tr('设备已连接，可用 BOT 已导入，可在 BOT 列表中使用。', 'Device connected. Its available Bots were imported and can be used from the Bot list.'), function () { refreshStatus(lifeEpoch); });
       return;
     }
     if (target.dataset.action === 'revoke-device') {
@@ -2414,6 +2419,7 @@
     composing = false;
     if (root.OpenBotCompanyData && typeof root.OpenBotCompanyData.mount === 'function') root.OpenBotCompanyData.mount(null, null);
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    if (pushRefreshTimer) { root.clearTimeout(pushRefreshTimer); pushRefreshTimer = null; }
     if (dom.overlay) { dom.overlay.hidden = true; dom.overlay.setAttribute('aria-hidden', 'true'); }
     setStatus('', '');
     var target = focusBefore && focusBefore.isConnected ? focusBefore : null;
@@ -2427,6 +2433,19 @@
     personalMode = options.personal === true;
     initialized = true;
     ensureDialog();
+    // The execution pool already pushes node status over this event; reuse it
+    // so device readiness follows connect and disconnect without a new poll.
+    if (bridge && typeof bridge.onNodeExecutionStatus === 'function' && !executionStatusSub) {
+      executionStatusSub = bridge.onNodeExecutionStatus(function () {
+        if (!open || actionBusy || pushRefreshTimer) return;
+        if (!(model.status && model.status.signedIn)) return;
+        pushRefreshTimer = root.setTimeout(function () {
+          pushRefreshTimer = null;
+          if (!open || actionBusy || !(model.status && model.status.signedIn)) return;
+          refreshStatus(lifeEpoch);
+        }, 400);
+      });
+    }
     return root.OpenBotHumanTeam;
   }
   root.OpenBotHumanTeam = { init: init, open: openDialog, close: closeDialog, refresh: function () { if (open) return refreshAll(lifeEpoch, true); return Promise.resolve(null); } };
