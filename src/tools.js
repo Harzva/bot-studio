@@ -889,6 +889,29 @@ function needsApproval(name) {
   return tool.risk !== RISK.safe && tool.delegatedSettings !== true;
 }
 
+/**
+ * 设置面板里的权限清单。分组用的是 needsApproval 本身，不另写一套判定，
+ * 否则界面说的和真正执行时的规则会各自漂移。
+ *
+ * delegated 组不是「不用管」：这些工具在工具层不弹确认卡，改由设置服务按
+ * 角色和范围再校验，权限提升、凭据与远程代码还要另批。把它并进「直接执行」
+ * 会让人以为改配置不需要过问，所以单独列。
+ * 只读内置工具表；插件在运行时追加的工具不在此列。
+ */
+function toolPermissionCatalog() {
+  const alwaysAsk = [], delegated = [], autoRun = [], seen = new Set();
+  for (const tool of TOOLS) {
+    if (!tool || typeof tool.name !== 'string' || !tool.name || seen.has(tool.name)) continue;
+    seen.add(tool.name);
+    const risk = tool.risk || RISK.confirm;
+    const entry = { name: tool.name, title: tool.title || tool.name, risk };
+    if (needsApproval(tool.name)) alwaysAsk.push(entry);
+    else if (tool.delegatedSettings === true && risk !== RISK.safe) delegated.push(entry);
+    else autoRun.push(entry);
+  }
+  return { alwaysAsk, delegated, autoRun };
+}
+
 /* ---------------------------- 依赖调用与执行边界 ---------------------------- */
 
 function appConnectionService(context, method) {
@@ -1696,7 +1719,7 @@ async function execute(tool, args, deps, signal, timeoutMs, context) {
 }
 
 module.exports = {
-  LIMITS, RISK, RISK_TEXT, TOOLS, getTool, toolSchemas, needsApproval, summarizeCall,
+  LIMITS, RISK, RISK_TEXT, TOOLS, getTool, toolSchemas, needsApproval, toolPermissionCatalog, summarizeCall,
   runToolLoop, normalizeReply, parseArgs, missingRequired, invalidArgs, encodeResult, redact, redactDemoApprovalArgs,
   // Internal driver seam: shared policy prevents alternate runtimes bypassing
   // approvals, audit events, deadlines, redaction or screen observation rules.

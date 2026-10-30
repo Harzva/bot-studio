@@ -57,6 +57,7 @@ const apiDelegationTest = require('./api-delegation.test');
 const organizationTest = require('./organization.test');
 const workerBrowserTest = require('./worker-browser.test');
 const actionAllocationTest = require('./action-allocation.test');
+const toolPermissionCatalogTest = require('./tool-permission-catalog.test');
 const remoteExecutionTest = require('./remote-execution.test');
 const nodeBrowserWindowTest = require('./node-browser-window.test');
 const nodeExecutionTest = require('./node-execution.test');
@@ -123,6 +124,7 @@ const watchdog = setTimeout(() => { console.error('FATAL: unit suite did not fin
   all = all.concat(await organizationTest.run());
   all = all.concat(await workerBrowserTest.run());
   all = all.concat(await actionAllocationTest.run());
+  all = all.concat(await toolPermissionCatalogTest.run());
 
   const fails = all.filter((r) => r.startsWith('FAIL'));
   console.log(all.join('\n'));

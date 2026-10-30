@@ -213,6 +213,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   browserSaveDownload: (botId, artifactId, opts) => ipcRenderer.invoke('browser:save-download', { ...opts, botId, artifactId }),
   primarySet: (botId) => ipcRenderer.invoke('primary:set', botId),
   auditList: (opts) => ipcRenderer.invoke('tool:audit', opts || {}),
+  toolPermissions: () => ipcRenderer.invoke('tool:permissions'),
   toolApprove: (req) => ipcRenderer.invoke('tool:approve', req),
   revealScreens: (botId) => ipcRenderer.invoke('screen:reveal', botId),
   describeScreen: (req) => ipcRenderer.invoke('screen:describe', req),

@@ -5456,6 +5456,84 @@ function botNodeLocationHtml(bot){
     +options.join('')+("</select><div class=\"cfg-note"+(notice&&notice.error?' error':'')+"\" id=\"cfg-execution-location-note\" role=\"status\" aria-live=\"polite\">"+esc(message)+"</div></div>");
 }
 
+var permissionCatalogCache = null;
+// 权限清单只读一次：工具表在进程启动后就固定，重复请求只会放大界面往返。
+function readPermissionCatalog(){
+  if (permissionCatalogCache) return permissionCatalogCache;
+  if (!bridge || typeof bridge.toolPermissions !== 'function') {
+    permissionCatalogCache = Promise.resolve({ ok: false, code: 'NO_BRIDGE',
+      message: tr('当前界面没有接通权限清单。', 'This view has no permission-list channel.') });
+    return permissionCatalogCache;
+  }
+  permissionCatalogCache = Promise.resolve(bridge.toolPermissions()).then(function(result){
+    if (!result || result.ok !== true) {
+      return { ok: false, code: (result && result.code) || 'UNKNOWN',
+        message: (result && (result.message || result.error)) || tr('权限清单读取失败。', 'Reading the permission list failed.') };
+    }
+    return result;
+  }).catch(function(error){
+    permissionCatalogCache = null;
+    return { ok: false, code: 'IPC_FAILED',
+      message: (error && error.message) || tr('权限清单读取失败。', 'Reading the permission list failed.') };
+  });
+  return permissionCatalogCache;
+}
+function permissionRiskLabel(risk){
+  if (risk === 'safe') return tr('只读', 'Read-only');
+  if (risk === 'danger') return tr('危险', 'Risky');
+  return tr('会改状态', 'Changes state');
+}
+function renderPermissionGroup(list, count, items){
+  if (!list || !count) return;
+  list.textContent = '';
+  items.forEach(function(item){
+    var row = document.createElement('li');
+    row.className = 'perm-item';
+    row.dataset.tool = item.name;
+    var name = document.createElement('span');
+    name.className = 'perm-name';
+    name.textContent = item.title || item.name;
+    var risk = document.createElement('span');
+    risk.className = 'perm-risk perm-risk-' + (item.risk || 'confirm');
+    risk.textContent = permissionRiskLabel(item.risk);
+    row.appendChild(name);
+    row.appendChild(risk);
+    list.appendChild(row);
+  });
+  count.textContent = String(items.length);
+}
+function fillPermissionCatalog(panel, aguiBot){
+  var box = panel.querySelector('#cfg-permissions');
+  var note = panel.querySelector('#cfg-perm-note');
+  if (!box || !note) return;
+  if (aguiBot) { box.hidden = true; return; }
+  box.hidden = false;
+  note.classList.remove('perm-note-error');
+  note.textContent = tr('判定规则和执行时同一条：只读的直接跑，其余都先问你。', 'Same rule as execution: read-only runs, everything else asks first.');
+  readPermissionCatalog().then(function(catalog){
+    if (!panel.isConnected || !panel.querySelector('#cfg-permissions')) return;
+    var alwaysGroup = panel.querySelector('#cfg-perm-always');
+    var delegatedGroup = panel.querySelector('#cfg-perm-delegated');
+    var autoGroup = panel.querySelector('#cfg-perm-auto');
+    if (!catalog.ok) {
+      // 读不到就说明读不到，不留几张空表冒充「没有需要确认的动作」。
+      note.classList.add('perm-note-error');
+      note.textContent = tr('读不到权限清单：', 'Cannot read the permission list: ') + (catalog.message || catalog.code);
+      if (alwaysGroup) alwaysGroup.hidden = true;
+      if (delegatedGroup) delegatedGroup.hidden = true;
+      if (autoGroup) autoGroup.hidden = true;
+      return;
+    }
+    renderPermissionGroup(panel.querySelector('#cfg-perm-always-list'), panel.querySelector('#cfg-perm-always-count'), catalog.alwaysAsk || []);
+    renderPermissionGroup(panel.querySelector('#cfg-perm-delegated-list'), panel.querySelector('#cfg-perm-delegated-count'), catalog.delegated || []);
+    renderPermissionGroup(panel.querySelector('#cfg-perm-auto-list'), panel.querySelector('#cfg-perm-auto-count'), catalog.autoRun || []);
+    if (delegatedGroup) delegatedGroup.hidden = (catalog.delegated || []).length === 0;
+    var foot = panel.querySelector('#cfg-perm-foot');
+    if (foot) foot.textContent = tr('清单来自本机执行器的内置工具表，插件在运行时追加的工具不在其中；若这个 Bot 使用的是远端执行主机，实际工具与审批由那台主机决定。',
+      'The list covers the local executor’s built-in tools; tools added by plugins at runtime are not included. If this Bot runs on a remote host, that host decides the real tools and approvals.');
+  });
+}
+
 function renderConfig(){
   if(bridge&&typeof bridge.nodeGet==='function'&&nodeInfo&&!nodeInfo.nodesLoaded&&!nodeInfo.nodesLoading)loadNodeCatalog(undefined,{quiet:true});
   if(bridge&&typeof bridge.nodeExecutionStatus==='function'&&nodeInfo&&!nodeInfo.execution&&!nodeInfo.executionLoading)loadNodeExecution().catch(function(){});
@@ -5521,6 +5599,13 @@ function renderConfig(){
     + (aguiBot ? '' : renderBotProviderSection(b))
     + ("<div class=\"cfg-section\"><div class=\"cfg-title\">" + tr("工具执行", "Tool execution") + "</div>")
     + '<label class="tool-switch"'+(aguiBot?' hidden':'')+'><input type="checkbox" role="switch" id="cfg-tools-enabled" aria-labelledby="cfg-tools-label" aria-describedby="cfg-tools-note"'+(b.toolsEnabled===true?' checked':'')+("><span class=\"tool-switch-main\"><span class=\"tool-switch-title\" id=\"cfg-tools-label\">" + tr("启用工具执行", "Enable tools") + "</span><span class=\"tool-switch-note\" id=\"cfg-tools-note\">" + tr("默认关闭。开启后，这个 bot 才能调用自己的浏览器屏幕工具；主 bot 可按权限管理全体。", "Off by default. When enabled, this Bot can use its own browser tools. The Main Bot manages other Bots within its permissions.") + "</span></span></label>")
+    + '<div class="cfg-permissions" id="cfg-permissions" hidden>'
+    + '<div class="perm-head"><span class="perm-title">' + tr("权限总览", "Permission overview") + '</span><span class="perm-note" id="cfg-perm-note"></span></div>'
+    + '<details class="perm-group" id="cfg-perm-always" open><summary><span class="perm-group-title">' + tr("会先问我", "Asks me first") + '</span><span class="perm-count" id="cfg-perm-always-count">0</span></summary><ul class="perm-list" id="cfg-perm-always-list"></ul></details>'
+    + '<details class="perm-group" id="cfg-perm-delegated"><summary><span class="perm-group-title">' + tr("设置内改动", "Settings changes") + '</span><span class="perm-count" id="cfg-perm-delegated-count">0</span></summary><div class="perm-sub">' + tr("工具层不弹确认卡；由设置服务按角色和范围再校验，权限提升、凭据与远程代码会另行批准。", "No confirmation card at the tool layer; the settings service rechecks role and scope, and asks separately for permission grants, credentials and remote code.") + '</div><ul class="perm-list" id="cfg-perm-delegated-list"></ul></details>'
+    + '<details class="perm-group" id="cfg-perm-auto"><summary><span class="perm-group-title">' + tr("直接执行", "Runs without asking") + '</span><span class="perm-count" id="cfg-perm-auto-count">0</span></summary><ul class="perm-list" id="cfg-perm-auto-list"></ul></details>'
+    + '<div class="cfg-note" id="cfg-perm-foot"></div>'
+    + '</div>'
     + ("<div class=\"cfg-harness-row\""+(aguiBot?' hidden':'')+"><label class=\"f\" for=\"cfg-harness\">" + tr("执行内核", "Runtime") + "</label><select class=\"t\" id=\"cfg-harness\" aria-describedby=\"cfg-harness-note\">")
     + '<option value=""'+(!b.harness?' selected':'')+(">" + tr("跟随应用默认 · DeepSeek Harness", "App default · DeepSeek Harness") + "</option>")
     + '<option value="dsh"'+(b.harness==='dsh'?' selected':'')+'>DeepSeek Harness</option>'
@@ -5547,6 +5632,7 @@ function renderConfig(){
     + ("<button class=\"btn danger\" id=\"del-yes\">" + tr("删除", "Delete") + "</button><button class=\"btn\" id=\"del-no\">" + tr("取消", "Cancel") + "</button></div></div>");
 
   window.OpenBotInspector.mount(p,b,aguiBot?'':screenStateLabel(screenFor(b.id)),aguiBot?tr("外部 AG-UI 执行器", "External AG-UI executor"):botHasAgent(b)?tr("API 可选", "API optional"):live?tr("已连接", "Connected"):tr("未连接", "Not connected"),inspectorView);
+  fillPermissionCatalog(p,aguiBot);
   if (aguiBot) {
     var aguiLocationTitle=$('#inspector-tools .inspector-title');
     if (aguiLocationTitle) aguiLocationTitle.textContent=tr("任务位置与主 Bot", "Task location and Main Bot");

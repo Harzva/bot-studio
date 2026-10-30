@@ -4902,6 +4902,24 @@ function registerIpc() {
     }
     return desktopTools.setPrimary(String(id || ''));
   });
+  // Read-only permission overview for Bot settings. The grouping comes from the
+  // same needsApproval() the executor uses, so the panel cannot advertise a rule
+  // that differs from what actually runs.
+  handle('tool:permissions', () => {
+    const catalog = toolLib.toolPermissionCatalog();
+    return {
+      ok: true,
+      alwaysAsk: catalog.alwaysAsk,
+      delegated: catalog.delegated,
+      autoRun: catalog.autoRun,
+      counts: {
+        alwaysAsk: catalog.alwaysAsk.length,
+        delegated: catalog.delegated.length,
+        autoRun: catalog.autoRun.length
+      },
+      scope: 'builtin-local'
+    };
+  });
   handle('tool:audit', (_e, req) => isNodeBot(req?.botId) ? remoteExecution.audit(req.botId) : ({ ...toolHistory.list(req || {}), actionTasks: actionLedger.list(req || {}) }));
   handle('tool:approve', (_e, req) => {
     if (remoteExecution?.approvals.has(String(req && req.id || ''))) return remoteExecution.approve(req.id, req.allow === true);
