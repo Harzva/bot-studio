@@ -191,9 +191,12 @@ if (!out) throw new Error('Set OPENBOT_UI_EVIDENCE to a verified external eviden
  const incremental=await page.evaluate(async()=>{
    const row=document.querySelector('[data-office-actor="bot4"]').closest('li'), records=[];
    const observer=new MutationObserver(changes=>records.push(...changes));observer.observe(row,{subtree:true,childList:true,attributes:true,characterData:true});
-   snapshot.agents[1].openbot.label='Changed once';OpenBotHabblaudOffice.update(document.querySelector('#office'),snapshot,fixtureOptions);
+   snapshot.agents[1].openbot.label='Changed once';fixtureOptions={...fixtureOptions,avatarMarkup:()=>'<span style="font-size:25px">🤖</span>'};OpenBotHabblaudOffice.update(document.querySelector('#office'),snapshot,fixtureOptions);
    await Promise.resolve();observer.disconnect();return {mutations:records.length,same:row===document.querySelector('[data-office-actor="bot4"]').closest('li')};
  });assert.equal(incremental.same,true);assert.equal(incremental.mutations,0);
+ await page.evaluate(()=>{fixtureOptions={...fixtureOptions,avatarMarkup:()=>'<span>NEW AVATAR</span>'};OpenBotHabblaudOffice.update(document.querySelector('#office'),snapshot,fixtureOptions);});
+ assert.equal(await page.locator('[data-office-actor="bot4"] .ob-habblaud-avatar').innerText(),'NEW AVATAR');
+
 
  await page.evaluate(()=>{snapshot={...snapshot,agents:snapshot.agents.filter(a=>a.id!=='bot2')};OpenBotHabblaudOffice.update(document.querySelector('#office'),snapshot,fixtureOptions);});
  assert.equal(await page.locator('[data-office-locate="bot2"]').count(),0);
@@ -218,7 +221,7 @@ if (!out) throw new Error('Set OPENBOT_UI_EVIDENCE to a verified external eviden
    window.denseOptions={...fixtureOptions,scopeKey:'dense-space',reducedMotion:true};
    OpenBotHabblaudOffice.update(document.querySelector('#office'),denseSnapshot,denseOptions);
    const timings=[];
-   for(let i=0;i<10;i++){denseSnapshot.agents[1].openbot.label='Update '+i;const start=performance.now();OpenBotHabblaudOffice.update(document.querySelector('#office'),denseSnapshot,denseOptions);timings.push(performance.now()-start);}
+   for(let i=0;i<10;i++){denseSnapshot.agents[1].openbot.label='Update '+i;denseOptions={...denseOptions,avatarMarkup:()=>'<span>NEW AVATAR</span>'};const start=performance.now();OpenBotHabblaudOffice.update(document.querySelector('#office'),denseSnapshot,denseOptions);timings.push(performance.now()-start);}
    return {bots:80,updates:10,timingsMs:timings};
  });
  assert.equal(await page.locator('[data-office-actor]').count(),80);

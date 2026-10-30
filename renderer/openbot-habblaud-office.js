@@ -799,10 +799,8 @@
       var healthStatus = routeLabel(agent, state.options);
       var light = routeLight(agent);
       var presentation = JSON.stringify([name, taskStatus, agent.openbot, state.options.locale, state.showRouteDetails]);
-      if (row.presentation !== presentation || row.avatarRenderer !== state.options.avatarMarkup) {
+      if (row.presentation !== presentation) {
         row.presentation = presentation;
-        if (row.avatarRenderer !== state.options.avatarMarkup) row.avatarSignature = '';
-        row.avatarRenderer = state.options.avatarMarkup;
         setText(row.name, name);
         row.name.title = name;
         setText(row.status, taskStatus);
@@ -823,15 +821,27 @@
         row.button.setAttribute('data-office-light', light);
         row.button.setAttribute('data-light-state', light);
         row.button.setAttribute('aria-label', name + (english(state.options) ? ', task: ' : '，任务：') + taskStatus + (english(state.options) ? ', route: ' : '，路由：') + healthStatus + (english(state.options) ? ', open Bot' : '，打开 Bot'));
-        if (avatarSignature(agent) !== row.avatarSignature) {
-          row.avatarSignature = avatarSignature(agent);
-          row.avatar.textContent = '';
-          var markup = '';
-          if (typeof state.options.avatarMarkup === 'function') {
-            try { markup = state.options.avatarMarkup(agent) || ''; } catch (_) { markup = ''; }
-          }
-          if (markup) row.avatar.innerHTML = markup;
-          else row.avatar.textContent = String(agent.name || agent.id).slice(0, 1);
+      }
+      // The host creates a fresh callback on each update. Compare its output so
+      // equivalent callbacks do not replace the avatar DOM, while changed
+      // renderers and fallback initials still take effect.
+      var signature = avatarSignature(agent);
+      var initial = String(agent.name || agent.id).slice(0, 1);
+      if (signature !== row.avatarSignature || row.avatarRenderer !== state.options.avatarMarkup || row.avatarInitial !== initial) {
+        row.avatarSignature = signature;
+        row.avatarRenderer = state.options.avatarMarkup;
+        row.avatarInitial = initial;
+        var markup = '';
+        if (typeof state.options.avatarMarkup === 'function') {
+          try { markup = state.options.avatarMarkup(agent) || ''; } catch (_) { markup = ''; }
+        }
+        markup = String(markup);
+        if (markup) {
+          if (row.avatarMode !== 'markup' || row.avatarMarkup !== markup) row.avatar.innerHTML = markup;
+          row.avatarMode = 'markup'; row.avatarMarkup = markup;
+        } else {
+          if (row.avatarMode !== 'text' || row.avatar.textContent !== initial) row.avatar.textContent = initial;
+          row.avatarMode = 'text'; row.avatarMarkup = '';
         }
       }
       if (state.plaza === 'models') {
