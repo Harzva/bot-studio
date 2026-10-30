@@ -147,6 +147,7 @@
       + '<button type="button" data-habblaud-action="zoom-in"></button>'
       + '</div></div>'
       + '<div class="ob-habblaud-stage" data-office-view="harness"><canvas class="ob-habblaud-canvas" tabindex="0"></canvas>'
+      + '<div class="ob-habblaud-location" role="status" aria-live="polite" hidden></div>'
       + '<section class="ob-habblaud-hall-directory" id="office-hall-directory" data-office-hall-directory hidden aria-label="Agent halls">'
       + '<header class="ob-habblaud-hall-header"><div><h3></h3><p></p></div><button type="button" data-office-halls-close></button></header>'
       + '<label class="ob-habblaud-hall-search"><span class="ob-habblaud-visually-hidden"></span><input type="search" data-office-hall-search autocomplete="off" spellcheck="false"></label>'
@@ -159,7 +160,8 @@
       + '<div class="ob-habblaud-model-groups"></div>'
       + '<div class="ob-habblaud-model-empty" role="status" aria-live="polite" hidden></div>'
       + '</section></div>'
-      + '<div class="ob-habblaud-agents-heading"></div>'
+      + '<div class="ob-habblaud-list-header"><div class="ob-habblaud-agents-heading"></div>'
+      + '<button type="button" class="ob-habblaud-details" data-office-details aria-pressed="false"></button></div>'
       + '<ul class="ob-habblaud-agents"></ul>'
       + '<div class="ob-habblaud-empty" role="status" aria-live="polite" hidden></div>'
       + '</section>';
@@ -174,6 +176,8 @@
       stage: view.querySelector('.ob-habblaud-stage'),
       canvas: canvas,
       list: list,
+      location: view.querySelector('.ob-habblaud-location'),
+      detailsButton: view.querySelector('[data-office-details]'),
       listHeading: view.querySelector('.ob-habblaud-agents-heading'),
       empty: view.querySelector('.ob-habblaud-empty'),
       plazaNav: view.querySelector('.ob-habblaud-plazas'),
@@ -253,7 +257,9 @@
       state.canvas.tabIndex = 0;
     }
     state.controls.hidden = state.plaza === 'models';
-    state.listHeading.textContent = labels.listHeading;
+    state.detailsButton.textContent = isEnglish ? 'Connection details' : '连接与额度';
+    state.detailsButton.setAttribute('aria-label', isEnglish ? 'Show unobserved connection and quota details' : '显示尚未观测的连接与额度详情');
+    state.detailsButton.setAttribute('aria-pressed', state.showRouteDetails ? 'true' : 'false');
     state.list.setAttribute('aria-label', labels.bots);
     state.modelPanel.setAttribute('aria-label', labels.modelTitle);
     state.modelHeading.textContent = labels.modelTitle;
@@ -268,7 +274,8 @@
     state.canvas.dataset.reducedMotion = state.options.reducedMotion ? 'true' : 'false';
     state.modelPanel.hidden = state.plaza !== 'models';
     state.list.hidden = state.plaza !== 'harness';
-    state.listHeading.hidden = state.plaza !== 'harness';
+    state.listHeading.hidden = false;
+    updateLocation(state);
     state.empty.hidden = state.plaza !== 'harness' || state.rows.size > 0;
     state.modelEmpty.hidden = state.plaza !== 'models' || state.rows.size > 0;
   }
@@ -494,6 +501,7 @@
       var focused = state.worldSelection === id;
       row.button.classList.toggle('is-current', current);
       row.button.classList.toggle('is-world-selected', focused);
+      row.li.classList.toggle('is-room-selected', !!state.roomSelection && roomForAgent(state.store.snapshot, row.agent) === state.roomSelection);
       if (current) row.button.setAttribute('aria-current', 'page');
       else row.button.removeAttribute('aria-current');
       row.button.setAttribute('aria-pressed', focused ? 'true' : 'false');
@@ -530,7 +538,13 @@
     button.appendChild(avatar);
     button.appendChild(text);
     li.appendChild(button);
-    var row = { li: li, button: button, avatar: avatar, name: name, status: status, route: route, agent: agent, avatarSignature: '' };
+    var locate = document.createElement('button');
+    locate.type = 'button';
+    locate.className = 'ob-habblaud-locate';
+    locate.setAttribute('data-office-locate', agent.id);
+    locate.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg>';
+    li.appendChild(locate);
+    var row = { li: li, button: button, locate: locate, avatar: avatar, name: name, status: status, route: route, agent: agent, avatarSignature: '' };
     state.rows.set(agent.id, row);
     return row;
   }
@@ -610,11 +624,31 @@
     return row;
   }
 
+  function updateLocation(state) {
+    var snapshot = state.store && state.store.snapshot;
+    var actor = snapshot && (snapshot.agents || []).find(function (agent) { return agent.id === state.worldSelection; });
+    var roomId = state.roomSelection || roomForAgent(snapshot, actor);
+    var hall = roomsOf(snapshot).find(function (room) { return room.id === roomId; });
+    state.location.hidden = !hall || state.plaza !== 'harness';
+    var label = hall ? (english(state.options) ? 'Selected: ' : '已选：') + hall.name : '';
+    if (actor && hall) label += ' · ' + actor.name;
+    if (state.location.textContent !== label) state.location.textContent = label;
+  }
+
+  function unobservedRoute(agent) {
+    var route = agent.openbot || {};
+    return (!route.reason || route.reason === 'unknown' || route.reason === 'not-observed') && routeLight(agent) === 'unknown'
+      && (!route.health || !route.health.state || route.health.state === 'unknown')
+      && (!route.quota || !route.quota.state || route.quota.state === 'unknown');
+  }
+
   function updateHallSelection(state) {
     state.hallRows.forEach(function (row, id) {
       row.button.setAttribute('aria-pressed', state.roomSelection === id ? 'true' : 'false');
       row.button.classList.toggle('is-selected', state.roomSelection === id);
     });
+    updateRowSelection(state);
+    updateLocation(state);
   }
 
   function renderHalls(state, snapshot) {
@@ -679,7 +713,7 @@
     }) : [];
     var visible = new Set(agents.map(function (agent) { return agent.id; }));
     var activeElement = document.activeElement;
-    var focusedElement = state.view.contains(activeElement) && activeElement && activeElement.matches && activeElement.matches('[data-office-actor]') ? activeElement : null;
+    var focusedElement = state.view.contains(activeElement) && activeElement && activeElement.matches && activeElement.matches('[data-office-actor], [data-office-locate]') ? activeElement : null;
     state.rows.forEach(function (row, id) {
       if (visible.has(id)) return;
       row.li.remove();
@@ -697,6 +731,9 @@
       row.name.title = name;
       row.status.textContent = taskStatus;
       row.route.textContent = healthStatus;
+      row.route.hidden = !state.showRouteDetails && unobservedRoute(agent);
+      row.locate.title = (english(state.options) ? 'Locate on map: ' : '在地图定位：') + name;
+      row.locate.setAttribute('aria-label', row.locate.title);
       row.status.setAttribute('data-presence', safePresence(agent));
       row.route.setAttribute('data-office-light', light);
       row.route.setAttribute('data-light-state', light);
@@ -756,7 +793,30 @@
       try { focusedElement.focus({ preventScroll: true }); }
       catch (_) { focusedElement.focus(); }
     }
+    var waiting = agents.filter(function (agent) { return safePresence(agent) === 'waiting'; }).length;
+    state.listHeading.textContent = (english(state.options) ? 'Bots · ' : '已入驻 Bot · ') + agents.length
+      + (waiting ? (english(state.options) ? ' · Awaiting confirmation: ' : ' · 待确认：') + waiting : '');
+    state.detailsButton.hidden = agents.length === 0;
+    state.detailsButton.setAttribute('aria-pressed', state.showRouteDetails ? 'true' : 'false');
     updateRowSelection(state);
+    updateLocation(state);
+  }
+
+  function locateFromList(state, id) {
+    if (!state.agentIds.has(id) || !state.world) return;
+    state.userNavigated = true;
+    if (state.plaza !== 'harness') setPlaza(state, 'harness');
+    setHallDirectory(state, false, false);
+    resumeForInteraction(state);
+    state.suppressSelectionCallback = true;
+    try { state.world.select({ type: 'agent', id: id }, { focus: true }); }
+    finally { state.suppressSelectionCallback = false; }
+    state.worldSelection = id;
+    state.roomSelection = null;
+    updateRowSelection(state);
+    updateLocation(state);
+    var row = state.rows.get(id);
+    if (row) row.locate.focus({ preventScroll: true });
   }
 
   function selectFromList(state, id) {
@@ -773,6 +833,17 @@
 
   function bindEvents(container, state) {
     state.onClick = function (event) {
+      var locate = event.target && event.target.closest ? event.target.closest('[data-office-locate]') : null;
+      if (locate && state.view.contains(locate)) {
+        locateFromList(state, locate.getAttribute('data-office-locate'));
+        return;
+      }
+      var details = event.target && event.target.closest ? event.target.closest('[data-office-details]') : null;
+      if (details && state.view.contains(details)) {
+        state.showRouteDetails = !state.showRouteDetails;
+        renderAgents(state, state.store.snapshot);
+        return;
+      }
       var action = event.target && event.target.closest ? event.target.closest('[data-habblaud-action]') : null;
       if (action && state.view.contains(action)) {
         if (!state.world) return;
@@ -873,6 +944,7 @@
     state.pendingHallFocus = null;
     state.activeAgentRoomId = selectedAgentRoom(snapshot);
     state.userNavigated = false;
+    state.showRouteDetails = false;
     state.motionTimer = null;
     state.motionSuspended = false;
     state.lastInteractionAt = 0;
