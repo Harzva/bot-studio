@@ -45,10 +45,26 @@ Evidence root: `/Volumes/T7/Builds/openbot-buddy-integration/run-boixvat0`.
 - Actual model proof, CLI copy manifest, NAS deployment receipt, authentication timeout, original failed test logs and UI screenshots are retained. Named-account runs are under `/Volumes/T7/Builds/codex-subscriptions/` with their native receipts.
 - Authorized failed managed build `build.299hmbt9` was archived and all 423 entries verified before removing that exact original. The complete archive remains under `/Volumes/T7/OpenBot/backups/build-evidence/buddy-integration-20261030/`.
 
-Desktop build/installation acceptance is recorded separately when completed. Until then these desktop changes are source work, while the CodeBuddy CLI installation and NAS connector update above are already applied. Retain evidence, backups and the stable CLI. The duplicate initial CLI staging/cache can be released only after checking live references and the stable installation; no other owner's runs are cleanup candidates for this task.
+The corrected desktop release is now installed as described below. Retain evidence, backups and the stable CLI. The duplicate initial CLI staging/cache can be released only after checking live references and the stable installation; no other owner's runs are cleanup candidates for this task.
 
 ## Packaged acceptance correction
 
 The first signed 1.0.11 candidate (build.vpx8dexd, source856241df) passed the source/dependency/signature release check and opened real native windows. Native CXLuna exercised matrix modes/drafts, narrow-window layout and separate Buddy catalog entries. It found that an unbound ACP selection displayed the previous DSH model; the source now scopes stored-model text to the matching binding and fixes WorkBuddy English description lookup. The corrected renderer fixture passed20 checks. The original candidate is retained as acceptance evidence and is not installed.
 
 The apparent native dark-theme mismatch was Playwright's default media override: clearing it made the real Settings control and computed palette agree. It required no product theme change. Earlier harness-ordering failures and conflicting samples remain in evidence. The user explicitly deferred WorkBuddy native sign-in; continue other acceptance without reopening that login.
+
+## Corrected release and formal installation
+
+The user raised the managed-run capacity to 10 and asked to retain the prior candidate. Both `build.vpx8dexd` and its fully verified archive remain. Corrected product commit `cff2052c` and frozen release commit `a66f8bea` passed the UI guard, 372 baseline checks and 20 focused executor UI checks. The managed R2 build is `/Volumes/T7/OpenBot/build-runs/build.wscpxzqp`.
+
+- Version: `1.0.11`.
+- Source SHA-256: `d7c3895f0b6f5705acee3ff476fac3b8ffe9bf485095edee7666b6b0d0d2fddf`.
+- ASAR SHA-256: `4aef8246863d85d2d84c31ae044ce05dbfaa7e98d2b2eaac966f2a60182f2a6c`.
+- Release check: source identity, UI baseline, 707 production dependencies and ad-hoc signature passed.
+- Native packaged acceptance: narrow dark matrix work/canvas retained the same draft; unbound CodeBuddy no longer showed a different executor's model; CodeBuddy and WorkBuddy remained separate. An isolated test Bot initialized the real CodeBuddy ACP session and received 19 model options including Kimi, without login, model selection or task submission. The candidate and its four owned child processes exited. Evidence: `E/packaged-ui-r2-verified/packaged-smoke.json` under the evidence root.
+
+The old official App exited normally, completing its T7 recovery archive. A task-specific cross-volume installer backed up and verified the entire old App and real profile before promoting the candidate to `/Users/mac/Applications/OpenBot.app`. Its final quiet-handle assertion stopped after promotion; the next independent scan found no remaining handles. No cause was attributed to an unknown process, and the installer was not retried. Read-only reconciliation verified all six App/profile trees against their saved manifests, signature, source, recovery archive and owner nonce, then recorded success in `install-buddy-receipt.json`; the original stopped transaction remains as evidence.
+
+The formal App launched normally once as PID 84377 and opened the original profile. The first post-launch comparison retained all 19 Bots and all 41 messages in `bots.json`, with no Bot or config differences. The formal launch is currently waiting at an observed macOS dialog asking OpenBot to access a removable volume. No permission button was clicked; user approval was requested. CUA binding timeouts alone were not treated as startup failure. Formal Matrix → Work navigation and its real-profile screenshot remain pending that system authorization. The isolated native package checks above do not substitute for this final formal-window check.
+
+Rollback backup: `/Volumes/T7/OpenBot/backups/app-installs/buddy-integration-20261030/` (old App, complete profile and manifests). The temporary held old App `/Users/mac/Applications/.OpenBot.held-buddy-20261030` remains until formal-window acceptance completes. The new candidate, frozen source, native receipts, failed-harness evidence and both retained old-candidate copies are preserved; no other task's run or Preview App was altered.
