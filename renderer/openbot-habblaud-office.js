@@ -143,6 +143,7 @@
       + '<div class="ob-habblaud-camera">'
       + '<button type="button" data-habblaud-action="zoom-out"></button>'
       + '<button type="button" data-habblaud-action="fit"></button>'
+      + '<button type="button" data-habblaud-action="overview"></button>'
       + '<button type="button" data-habblaud-action="zoom-in"></button>'
       + '</div></div>'
       + '<div class="ob-habblaud-stage" data-office-view="harness"><canvas class="ob-habblaud-canvas" tabindex="0"></canvas>'
@@ -225,9 +226,13 @@
     state.view.querySelector('[data-habblaud-action="zoom-out"]').textContent = '−';
     state.view.querySelector('[data-habblaud-action="zoom-out"]').setAttribute('aria-label', labels.zoomOut);
     state.view.querySelector('[data-habblaud-action="zoom-out"]').title = labels.zoomOut;
-    state.view.querySelector('[data-habblaud-action="fit"]').textContent = isEnglish ? 'Fit' : '适应';
-    state.view.querySelector('[data-habblaud-action="fit"]').setAttribute('aria-label', labels.fit);
-    state.view.querySelector('[data-habblaud-action="fit"]').title = labels.fit;
+    state.view.querySelector('[data-habblaud-action="fit"]').textContent = isEnglish ? 'Focus' : '聚焦';
+    var overviewButton = state.view.querySelector('[data-habblaud-action="overview"]');
+    overviewButton.textContent = isEnglish ? 'Overview' : '全景';
+    overviewButton.title = labels.fit;
+    overviewButton.setAttribute('aria-label', labels.fit);
+    state.view.querySelector('[data-habblaud-action="fit"]').setAttribute('aria-label', isEnglish ? 'Focus current office' : '聚焦当前办公室');
+    state.view.querySelector('[data-habblaud-action="fit"]').title = isEnglish ? 'Focus current office' : '聚焦当前办公室';
     state.view.querySelector('[data-habblaud-action="zoom-in"]').textContent = '+';
     state.view.querySelector('[data-habblaud-action="zoom-in"]').setAttribute('aria-label', labels.zoomIn);
     state.view.querySelector('[data-habblaud-action="zoom-in"]').title = labels.zoomIn;
@@ -775,7 +780,11 @@
         resumeForInteraction(state);
         if (action.dataset.habblaudAction === 'zoom-out') state.world.zoomBy(0.82);
         else if (action.dataset.habblaudAction === 'zoom-in') state.world.zoomBy(1.22);
-        else if (action.dataset.habblaudAction === 'fit') state.world.overview();
+        else if (action.dataset.habblaudAction === 'fit') {
+          var focusId = state.roomSelection || selectedAgentRoom(state.store.snapshot) || (roomsOf(state.store.snapshot)[0] || {}).id;
+          if (focusId) selectHall(state, focusId, { userInitiated: true });
+          else state.world.overview();
+        } else if (action.dataset.habblaudAction === 'overview') state.world.overview();
         return;
       }
       var plaza = event.target && event.target.closest ? event.target.closest('button[data-office-plaza]') : null;

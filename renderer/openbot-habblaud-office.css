@@ -22,7 +22,7 @@ body:has(#org-drawer[data-work-tab="office"]:not(.hidden)) {
   width: 100%;
   height: 100%;
   min-height: 0;
-  grid-template-rows: auto minmax(270px, 1fr) auto auto auto;
+  grid-template-rows: auto minmax(270px, min(52vh, 460px)) auto minmax(0, 1fr) auto;
   gap: 8px;
   color: var(--text);
   font: inherit;
@@ -572,7 +572,7 @@ body:has(#org-drawer[data-work-tab="office"]:not(.hidden)) {
   }
 
   .ob-habblaud-office {
-    grid-template-rows: auto minmax(230px, 1fr) auto auto auto;
+    grid-template-rows: auto minmax(230px, 46vh) auto minmax(0, 1fr) auto;
     gap: 6px;
   }
 
@@ -606,4 +606,24 @@ body:has(#org-drawer[data-work-tab="office"]:not(.hidden)) {
   .ob-habblaud-hall-header button {
     transition: none;
   }
+}
+
+/* Keep the map useful at drawer widths; the directory is a responsive room navigator. */
+.ob-habblaud-toolbar { flex-wrap: wrap; }
+.ob-habblaud-camera { margin-left: auto; }
+.ob-habblaud-hall-directory {
+  inset: 0;
+  width: 100%;
+  min-width: 0;
+  border-right: 0;
+}
+.ob-habblaud-hall-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 6px 12px;
+}
+.ob-habblaud-hall-name { white-space: normal; overflow-wrap: anywhere; }
+.ob-habblaud-hall { height: 100%; align-content: start; padding: 8px 6px; }
+@media (max-height: 650px) {
+  #org-drawer[data-work-tab="office"] .org-body { overflow: auto; }
+  .ob-habblaud-office { height: auto; min-height: 100%; }
 }
