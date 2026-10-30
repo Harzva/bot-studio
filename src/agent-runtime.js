@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { executorFileIdentity } = require('./executor-file-identity');
 const { AcpClient, runAgent, findBin, agentLaunch, normalizeMcpServers, assertMcpSupport, checkBeforeExecute: beforeExecute,
   createProcessOwner, hasOwnedProcesses, stopOwnedProcesses } = require('./agents');
 
@@ -169,7 +170,8 @@ class AgentRuntime {
     try { const stat = fs.statSync(bin); executableIdentity = [fs.realpathSync(bin), stat.dev, stat.ino, stat.size, stat.mtimeMs]; } catch (_) {}
     const runEnv = launch?.env || opts.env || process.env;
     if (launch) executableIdentity = launch.identityPaths.map(file => {
-      const stat = fs.statSync(file); return [fs.realpathSync(file), stat.dev, stat.ino, stat.size, stat.mtimeMs];
+      const identity = executorFileIdentity(file);
+      return [identity.path, identity.dev, identity.ino, identity.size, identity.mtimeMs];
     });
     const credentialContext = Object.fromEntries(['HOME', 'USERPROFILE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'QWEN_HOME', 'KIMI_HOME', 'CODEBUDDY_CONFIG_DIR', 'WORKBUDDY_CONFIG_DIR'].filter(key => typeof runEnv[key] === 'string').map(key => [key, runEnv[key]]));
     const observationIdentity = opts.appObservationSessionIdentity
