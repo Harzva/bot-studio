@@ -13,6 +13,7 @@ const root = path.resolve(__dirname, '..');
 const out = process.env.OPENBOT_PERMISSION_EVIDENCE || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-perm-evidence-'));
 fs.mkdirSync(out, { recursive: true });
 const checks = [];
+const captures = [];
 let browser;
 
 const CATALOG = {
@@ -38,8 +39,8 @@ function bot(id, name) {
     memory: { profile: '', journal: [] } };
 }
 
-async function openPage(catalogResponse) {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 940 }, colorScheme: 'light', reducedMotion: 'reduce' });
+async function openPage(catalogResponse, { language = 'zh-CN', width = 1440, colorScheme = 'light' } = {}) {
+  const page = await browser.newPage({ viewport: { width, height: 940 }, colorScheme, reducedMotion: 'reduce' });
   page.setDefaultTimeout(10000);
   const errors = [];
   await page.route(/^https?:/, route => route.abort());
@@ -69,7 +70,9 @@ async function openPage(catalogResponse) {
       onChannelMessage: noop, onTaskUpdate: noop, onToolApproval: noop, onToolEvent: noop
     };
   }, { catalog: catalogResponse });
-  await page.goto(pathToFileURL(path.join(root, 'renderer/index.html')).href);
+  const url = pathToFileURL(path.join(root, 'renderer/index.html'));
+  url.searchParams.set('uiLanguage', language);
+  await page.goto(url.href);
   await page.locator('#chat-input').waitFor();
   return { page, errors };
 }
@@ -142,6 +145,81 @@ async function openPage(catalogResponse) {
     await page.screenshot({ path: path.join(out, 'permission-catalog-error.png') });
     await page.close();
   }
+
+  // Additive matrix: retain the original assertions above and use the real startup
+  // language query plus browser media emulation. These captures require visual review.
+  for (const language of ['zh-CN', 'en']) {
+    for (const width of [1440, 980]) {
+      for (const colorScheme of ['light', 'dark']) {
+        const variant = { language, width, colorScheme };
+        const label = `${language}-${width}-${colorScheme}`;
+        const english = language === 'en';
+        const { page, errors } = await openPage(CATALOG, variant);
+        await revealInspector(page, '#cfg-perm-always-list');
+        assert.equal(await page.locator('html').getAttribute('lang'), language);
+        assert.equal(await page.evaluate(() => innerWidth), width);
+        assert.equal(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches), colorScheme === 'dark');
+        assert.deepEqual(await page.locator('#cfg-permissions .perm-group-title').allTextContents(), english
+          ? ['Asks me first', 'Settings changes', 'Runs without asking']
+          : ['会先问我', '设置内改动', '直接执行']);
+        assert.equal(await page.locator('#cfg-perm-note').textContent(), english
+          ? 'Same rule as execution: read-only runs, everything else asks first.'
+          : '判定规则和执行时同一条：只读的直接跑，其余都先问你。');
+        assert.equal(await page.locator('#cfg-perm-delegated .perm-sub').textContent(), english
+          ? 'No confirmation card at the tool layer; the settings service rechecks role and scope, and asks separately for permission grants, credentials and remote code.'
+          : '工具层不弹确认卡；由设置服务按角色和范围再校验，权限提升、凭据与远程代码会另行批准。');
+        assert.equal(await page.locator('#cfg-perm-foot').textContent(), english
+          ? 'The list covers the local executor’s built-in tools; tools added by plugins at runtime are not included. If this Bot runs on a remote host, that host decides the real tools and approvals.'
+          : '清单来自本机执行器的内置工具表，插件在运行时追加的工具不在其中；若这个 Bot 使用的是远端执行主机，实际工具与审批由那台主机决定。');
+        assert.equal(await page.locator('#cfg-perm-always').getAttribute('open'), '');
+        for (const group of ['delegated', 'auto']) {
+          assert.equal(await page.locator(`#cfg-perm-${group} .perm-list`).isVisible(), false);
+        }
+        await page.screenshot({ path: path.join(out, `${label}-catalog.png`) });
+        for (const [group, count] of [['always', 2], ['delegated', 1], ['auto', 3]]) {
+          if (group !== 'always') await page.locator(`#cfg-perm-${group} > summary`).click();
+          assert.equal(await page.locator(`#cfg-perm-${group}-count`).textContent(), String(count));
+          assert.equal(await page.locator(`#cfg-perm-${group}-list .perm-item`).count(), count);
+          assert.equal(await page.locator(`#cfg-perm-${group}-list .perm-item`).first().isVisible(), true);
+        }
+        assert.deepEqual(await page.locator('#cfg-perm-always-list .perm-risk').allTextContents(), english
+          ? ['Changes state', 'Risky'] : ['会改状态', '危险']);
+        assert.deepEqual(await page.locator('#cfg-perm-auto-list .perm-risk').allTextContents(), english
+          ? ['Read-only', 'Read-only', 'Read-only'] : ['只读', '只读', '只读']);
+        assert.equal(await page.locator('#cfg-perm-auto-list [data-tool="settings_update"]').count(), 0);
+        assert.equal(await page.locator('#cfg-perm-delegated-list [data-tool="settings_update"]').count(), 1);
+        await page.locator('#cfg-perm-delegated .perm-sub').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(out, `${label}-delegated-expanded.png`) });
+        await page.locator('#cfg-perm-foot').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(out, `${label}-scope.png`) });
+        assert.equal(await page.evaluate(() => window.__permCalls), 1);
+        assert.deepEqual(errors, []);
+        await page.close();
+        checks.push(`${label}: three groups, explanations, risk labels and one catalog request`);
+
+        const message = 'Synthetic permission channel unavailable';
+        const failed = await openPage({ ok: false, code: 'IPC_FAILED', message }, variant);
+        await revealInspector(failed.page, '#cfg-perm-note');
+        assert.equal(await failed.page.locator('#cfg-perm-note').textContent(),
+          (english ? 'Cannot read the permission list: ' : '读不到权限清单：') + message);
+        assert.equal(await failed.page.locator('#cfg-perm-note').evaluate(el => el.classList.contains('perm-note-error')), true);
+        for (const group of ['always', 'delegated', 'auto']) {
+          assert.equal(await failed.page.locator(`#cfg-perm-${group}`).isHidden(), true);
+        }
+        assert.equal(await failed.page.evaluate(() => window.__permCalls), 1);
+        assert.deepEqual(failed.errors, []);
+        await failed.page.screenshot({ path: path.join(out, `${label}-error.png`) });
+        await failed.page.close();
+        checks.push(`${label}: failed request retains explicit error and hides all groups`);
+        captures.push({ ...variant, files: ['catalog', 'delegated-expanded', 'scope', 'error'].map(name => `${label}-${name}.png`) });
+      }
+    }
+  }
+  fs.writeFileSync(path.join(out, 'matrix.json'), JSON.stringify({
+    fixture: 'Real renderer with synthetic bridge; no native App acceptance',
+    visualReview: 'Pending parent agent and native Luna review', captures, checks
+  }, null, 2) + '\n');
+  console.log('Evidence: ' + out);
 
   await browser.close();
   for (const name of checks) console.log('PASS ' + name);
