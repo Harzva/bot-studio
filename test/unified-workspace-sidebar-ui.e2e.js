@@ -748,6 +748,10 @@ async function closeApp() {
     assert.equal(createdSpace.rejected, undefined);
     const space = createdSpace.spaces.at(-1);
     assert(space?.id);
+    // IPC fixture creation broadcasts an asynchronous header refresh. Settle
+    // that projection before exercising the visible menu, as a user would.
+    await page.evaluate(() => window.OpenBotOrgWorkspaces.refresh());
+    await page.waitForTimeout(1500);
     await more(page, '#btn-space-mode');
     await page.locator('[data-space-mode-select="' + space.id + '"]').click();
     await page.waitForFunction(id => document.body.dataset.botMode === 'space' &&

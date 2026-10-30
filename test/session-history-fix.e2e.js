@@ -12,7 +12,7 @@ fs.mkdirSync(out,{recursive:true});
    await page.setViewportSize({width,height:800});
    await page.emulateMedia({colorScheme:dark?'dark':'light'});
    const html=fs.readFileSync(path.join(root,'renderer/index.html'),'utf8');
-   await page.setContent('<base href="http://openbot.test/">'+html.match(/<style\b[^>]*>[\s\S]*?<\/style>/i)[0]+'<div id="sidebar" style="width:320px;height:800px"><div id="mount"></div></div><main id="content"></main>');
+   await page.setContent('<base href="http://openbot.test/">'+html.match(/<style\b[^>]*>[\s\S]*?<\/style>/i)[0]+'<div id="sidebar" style="width:212px;height:800px"><div id="mount"></div></div><main id="content"></main>');
    for(const m of html.matchAll(/<link[^>]+href="([^"]+\.css)"/g)){const f=path.join(root,'renderer',m[1]);if(fs.existsSync(f))await page.addStyleTag({path:f});}
    await page.addScriptTag({path:path.join(root,'renderer/openbot-unified-workspace.js')});
    await page.evaluate(({lang})=>{
@@ -26,6 +26,9 @@ fs.mkdirSync(out,{recursive:true});
    assert.equal(await page.locator('.ouw-creator-avatar[data-creator-kind="unknown"] svg').count(),2);
    assert.equal(await page.locator('.ouw-creator-avatar[data-creator-kind="unknown"]').first().getAttribute('aria-label'),lang==='zh'?'创建者未知':'Creator unknown');
    assert(!/daily|legacy-task|internal-new-kind/.test(await page.locator('.ouw-sidebar-list').innerText()));
+   const heading = await page.locator('.ouw-list-heading-row > .ouw-section-heading').first().evaluate(el => ({height:el.getBoundingClientRect().height,line:parseFloat(getComputedStyle(el).lineHeight),width:el.parentElement.scrollWidth,client:el.parentElement.clientWidth}));
+   assert(heading.height < 35, 'session heading must stay on one line at narrow sidebar width');
+   assert(heading.width <= heading.client + 1, 'heading actions must wrap within sidebar');
    assert.equal(await page.locator('.ouw-codex-warning').innerText(),'CODEX_HISTORY_UNSUPPORTED_SCHEMA');
    assert.match(await page.locator('.ouw-codex-source-label').innerText(),/fixture-account-12345678/);
    await page.screenshot({path:path.join(out,`${lang}-${width}-error.png`)});
