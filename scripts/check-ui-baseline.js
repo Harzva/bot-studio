@@ -9,17 +9,17 @@ const HTML = 'renderer/index.html';
 const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
-// Registered after real-renderer permission-catalog fixtures (no native CXLuna route on this executor).
-// Evidence: test/bot-permission-catalog.e2e.js, permission-catalog*.png; source hashes and fixture limits retained.
+// Registered after real office-component fixtures; no native CXLuna route on this executor.
+// Evidence: docs/office-readability.md and test/office-readability.e2e.js; native/App acceptance is separate.
 // installedSourceSha256 is the build fingerprint of uiSourceCommit itself. Registering a baseline
 // necessarily rewrites renderer/ui-baseline.json, which IS inside the fingerprint, so this value can
 // never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-personal-permission-catalog-20261030-reviewed",
-  "uiSourceCommit": "b7cee6c9c32a3345ccdf7cad7f543b1997044aa1",
-  "kernelSourceCommit": "b7cee6c9c32a3345ccdf7cad7f543b1997044aa1",
-  "installedSourceSha256": "1fdb183e939e3d89be491b0a8586de8abfe9bb306f0e183fab99e62b6147694a"
+  "id": "openbot-office-readability-20261030-reviewed",
+  "uiSourceCommit": "3b8f5d71d834e46b9ccf2c19d39e25a241106be4",
+  "kernelSourceCommit": "3b8f5d71d834e46b9ccf2c19d39e25a241106be4",
+  "installedSourceSha256": "91f8b7357b1c6da6b29aebed1ebdb9276163c5b1188d50559d60b61ba65197f8"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
