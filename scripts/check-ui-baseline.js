@@ -9,17 +9,17 @@ const HTML = 'renderer/index.html';
 const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
-// Registered after real office-component fixtures; no native CXLuna route on this executor.
-// Evidence: docs/office-readability.md and test/office-readability.e2e.js; native/App acceptance is separate.
+// Registered after native CXLuna and parent component review of Buddy and matrix UI.
+// Evidence: docs/buddy-network-integration.md and docs/matrix-workspace.md; packaged/App acceptance is separate.
 // installedSourceSha256 is the build fingerprint of uiSourceCommit itself. Registering a baseline
 // necessarily rewrites renderer/ui-baseline.json, which IS inside the fingerprint, so this value can
 // never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-office-polish-20261030-reviewed",
-  "uiSourceCommit": "23f27e0d0b98e09fed573142f54e264bc215312b",
-  "kernelSourceCommit": "23f27e0d0b98e09fed573142f54e264bc215312b",
-  "installedSourceSha256": "5c81575e78e68dcb8edceb872c4493f1ca77dc7829ee7ce8511dce0b05e3fff6"
+  "id": "openbot-buddy-network-matrix-20261030-reviewed",
+  "uiSourceCommit": "054274112b143b28a29b42065b698db89f2f9ab3",
+  "kernelSourceCommit": "054274112b143b28a29b42065b698db89f2f9ab3",
+  "installedSourceSha256": "73cf60293a97f4377ad96358fc9bf22c6f078b18e217774294f65a6a9b574258"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
