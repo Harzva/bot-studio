@@ -90,6 +90,7 @@ const { describeSettingsApproval } = require('./src/agent-settings-approval');
 const settingsCommitContext = createSettingsCommitContext();
 const { protectRendererBotSettings, protectRendererPreferences } = require('./src/bot-settings-state');
 const { openOrgWorkspaceService } = require('./src/org-workspace-service');
+const { createWorkspaceInstanceSettings } = require('./src/workspace-instance-settings');
 const { openTeamModeService } = require('./src/team-mode-service');
 const { openGameSpaceService } = require('./src/game-space-service');
 const { createGameRunner } = require('./src/game-space-runner');
@@ -1198,7 +1199,7 @@ async function getProjectConversationService() {
       const bot=workspace.selection(spaceId).bots.find(row=>{
         const value=workspace.getBot({spaceId,botId:row.id});
         if(!value)return false;
-        if(hidden.has(value.id)||value.agent?.id||hasWorkspaceBinding(value)||isNodeBot(value.id)||['node','remote'].includes(value.executionLocation))return false;
+        if(hidden.has(value.id)||value.unsupportedReason||value.agent?.id||hasWorkspaceBinding(value)||(spaceId==='personal'&&isNodeBot(value.id))||value.nodeHostId||['node','remote'].includes(value.executionLocation))return false;
         try {const api=botApiSettings(value,config.effective(value.providerId));return api.apiKey&&api.model==='deepseek-flash'&&agentDriver.describeAgentDriver(value.harness||undefined).id==='dsh';}catch(_){return false;}
       });
       if(!bot) throw Object.assign(new Error('请为这个空间绑定一个本机 DSH + DeepSeek Flash BOT'),{code:'PC_MODEL_REQUIRED'});
@@ -1218,7 +1219,8 @@ async function getUnifiedWorkspaceService() {
     const profiles = threadExecutionProfiles();
     const describeExecution = ({ spaceId, bot, thread }) => {
       if (!bot) throw Object.assign(new Error('BOT 已删除'), { code: 'UW_BOT_REVOKED' });
-      if (isNodeBot(bot.id) || ['node', 'remote'].includes(bot.executionLocation)) throw Object.assign(new Error('此任务入口暂不支持远端执行器'), { code: 'UW_REMOTE_UNSUPPORTED' });
+      if (bot.unsupportedReason) throw Object.assign(new Error(String(bot.unsupportedReason).slice(0, 300)), { code: 'UW_BOT_UNSUPPORTED' });
+      if ((spaceId === 'personal' && isNodeBot(bot.id)) || bot.nodeHostId || ['node', 'remote'].includes(bot.executionLocation)) throw Object.assign(new Error('此任务入口暂不支持远端执行器'), { code: 'UW_REMOTE_UNSUPPORTED' });
       if (/^agui:/.test(bot.executorBinding?.executorId || bot.harness || '')) throw Object.assign(new Error('外部 Agent 尚不支持项目和统一工作空间入口。'), { code: 'AGUI_ENTRY_UNSUPPORTED' });
       const native = Boolean(bot.agent?.id || hasWorkspaceBinding(bot));
       const spec = native ? agents.getSpec(bot.agent?.id) : null;
@@ -3902,6 +3904,29 @@ function registerIpc() {
       return { ok: error.committed === true, code: error.code || 'WORKSPACE_PROFILE_FAILED', message: error.message,
         ...(error.committed === undefined ? {} : { committed: error.committed }),
         ...(error.readbackRequired ? { readbackRequired: true } : {}), ...(error.commitUncertain ? { commitUncertain: true } : {}),
+        ...(error.commitState ? { commitState: error.commitState } : {}) };
+    }
+  });
+
+  // Owner UI edits target the stored workspace instance, never renderer Bot state.
+  // Agent tools continue through their existing role-scoped settings service.
+  for (const [channel, method] of Object.entries({
+    'org-workspaces:instance-read': 'read', 'org-workspaces:instance-save': 'save'
+  })) handle(channel, async (_event, input) => {
+    try {
+      const organization = await getOrgWorkspaceService();
+      assertExecutionOpen();
+      const settings = createWorkspaceInstanceSettings({ organization, assertOpen: assertExecutionOpen,
+        getBots: () => currentState.bots,
+        getProviders: () => (config.view().profiles || []).map(profile => ({ id: profile.id, name: profile.name })) });
+      return settings[method](input);
+    } catch (error) {
+      // A failed reply is not proof that the write failed. Preserve the host's
+      // commit/readback state so the editor cannot blindly submit it again.
+      return { ok: false, code: error.code || 'WORKSPACE_INSTANCE_SETTINGS_FAILED', message: error.message,
+        ...(error.committed === undefined ? {} : { committed: error.committed }),
+        ...(error.readbackRequired ? { readbackRequired: true } : {}),
+        ...(error.commitUncertain ? { commitUncertain: true } : {}),
         ...(error.commitState ? { commitState: error.commitState } : {}) };
     }
   });

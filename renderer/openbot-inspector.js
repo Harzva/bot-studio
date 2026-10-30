@@ -79,7 +79,8 @@
       advancedBody.hidden=!expanded;
       advancedToggle.setAttribute('aria-expanded',expanded?'true':'false');
     });
-    var heading=document.createElement('h3');heading.className='inspector-heading';heading.textContent=tr('Bot 设置',"Bot settings");panel.prepend(heading);
+    var heading=document.createElement('h3');heading.className='inspector-heading';heading.textContent=tr('Bot 类设置',"Bot class settings");panel.prepend(heading);
+    var scopeNote=document.createElement('p');scopeNote.className='inspector-scope-note';scopeNote.textContent=tr('类修改应用于当前个人 Bot 和以后新建实例；已有空间实例独立保存。',"Class changes apply to the current personal Bot and future instances; existing space instances are stored independently.");heading.after(scopeNote);
     panel.scrollTop=state.scroll;
     var label=panel.querySelector('#cfg-tag-label'),type=panel.querySelector('#cfg-tag-type'),feedback=panel.querySelector('#cfg-tag-status');
     if(state.tagDraft&&label&&type){

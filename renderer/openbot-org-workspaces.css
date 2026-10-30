@@ -388,6 +388,8 @@ body[data-bot-mode="space"] #bot-header .view-tab[data-view="space"]{display:non
 :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-assets-tabs{display:flex;align-items:flex-end;gap:18px;min-height:42px;border-bottom:1px solid var(--border,#262c35)}
 :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-assets-tabs button{min-height:34px;padding:6px 0;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--text-3,#6b7482);font:inherit;font-size:12px;cursor:pointer}
 :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-assets-tabs button[aria-selected="true"]{border-bottom-color:var(--accent,#5b8cff);color:var(--text,#e8ebef)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-assets-tabs button{min-width:44px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-assets-content{min-width:0;flex:1;padding-top:3px}
 :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-assets-note{margin:14px 0 8px;color:var(--text-2,#9aa3b0);font-size:12px;line-height:1.6}
 :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-assets-role-note{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;margin:8px 0 2px;color:var(--text-3,#6b7482);font-size:11px;line-height:1.5}
 :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-assets-role-label{color:var(--text-2,#9aa3b0);font-weight:600}
@@ -476,4 +478,100 @@ body[data-bot-mode="space"] #bot-header .view-tab[data-view="space"]{display:non
   :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-assets-upgrade-notice{align-items:flex-start;flex-direction:column;margin-left:14px;margin-right:14px}
   :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-assets-upgrade-actions{width:100%;justify-content:flex-start}
   :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-assets-diff-values{grid-template-columns:minmax(0,1fr)}
+}
+
+/* Space instance properties share the existing assets surface and theme. */
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-panel{max-width:940px;min-width:0;margin:0 auto;padding:4px 0 12px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-status{min-height:0;margin:0;color:var(--text-2,#9aa3b0);font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-status:empty{display:none}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-status[data-tone="error"],
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-warning{color:var(--danger,#e5534b)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-context{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 18px;margin:8px 0 0;padding-bottom:11px;border-bottom:1px solid var(--border,#262c35);color:var(--text-2,#9aa3b0);font-size:12px;line-height:1.5}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-context p{margin:0}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-snapshot-note{flex-basis:100%;color:var(--text-3,#6b7482);font-size:11px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-execution{margin-top:9px;font-size:12px;line-height:1.55}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-execution strong{font-size:12px;font-weight:600}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-execution p{margin:3px 0 0;color:var(--text-3,#6b7482)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-execution p.org-workspaces-instance-warning{color:var(--danger,#e5534b)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-changed-summary{margin:9px 0 0;color:var(--text-2,#9aa3b0);font-size:12px;line-height:1.5}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-class-diff{margin-top:8px;padding-bottom:6px;border-bottom:1px solid var(--border,#262c35)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-class-diff>summary,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-advanced>summary,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-conflict details>summary{min-height:36px;padding:9px 0 5px;color:var(--text-2,#9aa3b0);font-size:12px;line-height:1.5;cursor:pointer;list-style-position:inside}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-class-diff>summary:hover,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-advanced>summary:hover,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-conflict details>summary:hover{color:var(--text,#e8ebef)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-help{margin:5px 0;color:var(--text-3,#6b7482);font-size:11px;line-height:1.5}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-diff-list{margin:8px 0 0}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-diff-row{display:grid;grid-template-columns:minmax(120px,180px) minmax(0,1fr);gap:10px;padding:7px 0;border-top:1px solid var(--border,#262c35);font-size:12px;line-height:1.5}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-diff-row dt{color:var(--text-2,#9aa3b0);font-weight:600}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-diff-row dd{display:flex;flex-direction:column;gap:4px;min-width:0;margin:0;color:var(--text,#e8ebef);overflow-wrap:anywhere;white-space:pre-wrap}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-diff-value{overflow-wrap:anywhere;white-space:pre-wrap}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-form{margin-top:10px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-primary-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 18px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-field{display:flex;flex-direction:column;gap:6px;min-width:0;margin:10px 0}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-field>label,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-label{display:flex;align-items:center;flex-wrap:wrap;gap:6px;color:var(--text-2,#9aa3b0);font-size:12px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-diff-mark{color:var(--accent,#5b8cff);font-size:10px;font-weight:500}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-field input:not([type="color"]),
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-field textarea,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-field select,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-tag-row input,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-tag-row select,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-skill-row input,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-skill-row textarea,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-role-label-row input{width:100%;min-width:0;min-height:36px;padding:7px 9px;border:1px solid var(--border,#262c35);border-radius:7px;background:var(--bg-panel,#181c22);color:var(--text,#e8ebef);font:inherit;font-size:13px;line-height:1.45;outline:none}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-field textarea,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-skill-row textarea{min-height:72px;resize:vertical}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-field input:disabled,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-field textarea:disabled,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-field select:disabled{opacity:.55;cursor:not-allowed}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-field input[type="color"]{width:54px;height:36px;padding:3px;border:1px solid var(--border,#262c35);border-radius:6px;background:var(--bg-panel,#181c22);cursor:pointer}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-advanced{margin-top:7px;padding:0 0 4px;border-top:1px solid var(--border,#262c35)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-advanced-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 18px;padding-bottom:6px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-avatar-picker{max-height:210px;overflow:auto;padding:4px 0}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-list-editor{min-width:0}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-tag-list,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-skill-list{display:flex;flex-direction:column;gap:7px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-tag-row{display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:7px;align-items:center}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-skill-row{display:flex;flex-direction:column;gap:7px;padding:8px 0;border-top:1px solid var(--border,#262c35)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-skill-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-meta{color:var(--text-3,#6b7482);font-size:10px;overflow-wrap:anywhere}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-remove,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-add{min-height:30px;padding:5px 8px;border:1px solid var(--border,#262c35);border-radius:6px;background:var(--bg-panel,#181c22);color:var(--text-2,#9aa3b0);font:inherit;font-size:11px;cursor:pointer}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-remove:hover,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-add:hover{background:var(--bg-hover,#1f242c);color:var(--text,#e8ebef)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-remove:disabled,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-add:disabled{opacity:.5;cursor:not-allowed}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-role-labels{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-role-label-row{min-width:0;margin:0;padding:8px;border:1px solid var(--border,#262c35)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-role-label-row legend{padding:0 4px;color:var(--text-2,#9aa3b0);font-size:11px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-role-label-row .org-workspaces-instance-field{margin:5px 0}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-role-label-row label{color:var(--text-3,#6b7482);font-size:10px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-conflict{margin-top:14px;padding:10px 12px;border:1px solid rgba(229,83,75,.42);background:rgba(229,83,75,.055)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-conflict h4{font-size:13px;font-weight:650}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-conflict details{margin-top:8px;border-top:1px solid var(--border,#262c35)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-review-label{display:flex;align-items:flex-start;gap:8px;margin:10px 0;color:var(--text-2,#9aa3b0);font-size:12px;line-height:1.5}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-review-label input{margin-top:3px;accent-color:var(--accent,#5b8cff)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-review-label input:disabled{opacity:.5}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-footer{display:flex;align-items:center;gap:12px;margin-top:16px;padding-top:12px;border-top:1px solid var(--border,#262c35)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-footer>.org-workspaces-instance-meta{flex:1}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-dirty-count{color:var(--text-2,#9aa3b0);font-size:11px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-actions .org-workspaces-assets-button{min-height:36px;font-size:12px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-actions .org-workspaces-assets-button:disabled{opacity:.45;cursor:not-allowed}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-panel button:focus-visible,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-panel input:focus-visible,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-panel textarea:focus-visible,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-panel select:focus-visible,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-panel summary:focus-visible{outline:2px solid var(--accent,#5b8cff);outline-offset:2px}
+#config-panel>.inspector-heading:has(+.inspector-scope-note){margin-bottom:4px}
+#config-panel .inspector-scope-note{margin:0 0 16px;color:var(--text-3,#6b7482);font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+@media (max-width:760px){
+  :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-primary-fields,
+  :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-advanced-body,
+  :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-role-labels{grid-template-columns:minmax(0,1fr)}
+  :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-footer{align-items:flex-start;flex-direction:column}
+  :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-actions{width:100%;justify-content:flex-start}
+  :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-instance-diff-row{grid-template-columns:minmax(0,1fr);gap:3px}
 }

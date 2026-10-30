@@ -27,6 +27,7 @@ class Element {
   getAttribute(key) { return this.attributes[key] ?? null; }
   addEventListener(type, callback) { (this.listeners[type] ||= []).push(callback); }
   focus() { this.ownerDocument.activeElement = this; }
+  getClientRects() { return this.isConnected ? [{}] : []; }
   setSelectionRange() {}
   matches(selector) {
     if (selector[0] === '#') return this.id === selector.slice(1);
@@ -82,7 +83,7 @@ function fixture(options = {}) {
 test('private assets panel loads class catalog and upgrade comparison without group files', async () => {
   const longSkillDesc = 'long-skill-description-'.repeat(320), f = fixture({ longSkillDesc }); f.editor.open(); await flush();
   assert.ok(f.main.querySelector('#org-workspaces-assets-panel'));
-  assert.equal(f.main.querySelector('h3').textContent, '资料与技能');
+  assert.equal(f.main.querySelector('h3').textContent, '实例设置');
   assert.equal(f.status.textContent, '', 'successful asset loading clears the global loading status');
   assert.equal(f.calls.filter(call => call.kind === 'assets' && call.input.action === 'catalog').length, 1);
   assert.equal(f.calls.find(call => call.kind === 'assets' && call.input.action === 'read').input.version, 2);

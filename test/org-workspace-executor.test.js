@@ -301,3 +301,10 @@ test('provider keys never escape through response fields, deltas or error diagno
     return true;
   });
 });
+
+test('unavailable pinned workspace assets refuse execution before any host or model call', async () => {
+  const f = fixture();
+  f.state.bot.unsupportedReason = '引用的类共享版本已撤回或不可用。';
+  await assert.rejects(run(f), { code: 'ORG_EXECUTION_UNSUPPORTED' });
+  assert.equal(f.state.hosts.length, 0);
+});

@@ -58,6 +58,7 @@ function botIdentity(bot) {
 
 function unsupportedReason(bot) {
   if (!bot || !validBotId(bot.id)) return '这个 Bot 已不可用，请重新选择';
+  if (bot.unsupportedReason) return String(bot.unsupportedReason).slice(0, 300);
   if (bot.agent?.id || bot.workspaceBinding != null) return '此空间暂不支持 CLI 或本地智能体会话，请选择 API Bot';
   if (['node', 'remote'].includes(bot.executionLocation) || bot.nodeHostId) return '此空间暂不支持节点 Bot 会话，请选择本机 API Bot';
   return '';

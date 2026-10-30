@@ -77,7 +77,7 @@ function mainFixture(t, startingState = initialState()) {
   vm.runInContext(segment(main, '  const saveBotState = store.save.bind(store);', '  agentPluginManager = await'), context);
   vm.runInContext(segment(main, 'function commitAgentSettingsState(', '\nfunction getOrgWorkspaceService('), context);
   vm.runInContext(segment(main, 'function saveRendererState(', '\nfunction changeScreenControl('), context);
-  vm.runInContext(segment(main, "  handle('primary:set',", "  handle('tool:audit',"), context);
+  vm.runInContext(segment(main, "  handle('primary:set',", "  handle('tool:permissions',"), context);
   const invoke = (channel, ...args) => { assert.equal(channel, 'primary:set'); return handler({}, ...args); };
   invoke.supports = channel => channel === 'primary:set';
   invoke.withContext = (ctx, ...args) => settingsCommitContext.run(ctx, () => invoke(...args));
