@@ -1,17 +1,9 @@
 'use strict';
 const { AsyncLocalStorage } = require('node:async_hooks');
-const fs = require('node:fs');
 const { validateApiResult } = require('./delegation');
+const { assertExecutorExecutable } = require('./executor-file-identity');
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const combinedSignal = (lease, local) => local && local !== lease ? AbortSignal.any([lease, local]) : lease;
-
-function assertExecutorExecutable(identity) {
-  try {
-    const stat = fs.statSync(identity.path);
-    if (!stat.isFile() || fs.realpathSync(identity.path) !== identity.path ||
-        ['dev', 'ino', 'size', 'mtimeMs'].some(key => stat[key] !== identity[key])) throw new Error('Changed executable');
-  } catch (_) { throw fail('EXECUTOR_EXECUTABLE_CHANGED', '执行程序已变化，请重新检查'); }
-}
 
 /** All three API adapters return createToolPolicy.finish(), not the provider's
  * finish_reason or Pi's private stopReason. Only these public completion states

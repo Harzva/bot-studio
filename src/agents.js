@@ -17,12 +17,12 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 const { resolveBuddyLaunch } = require('./buddy-launch');
+const { executorFileIdentity } = require('./executor-file-identity');
 const isBuddy = spec => ['codebuddy', 'workbuddy'].includes(spec?.id) && !spec.adapter;
 function launchIdentity(launch) {
-  return [...new Set(launch.identityPaths.map(file => fs.realpathSync(file)))].sort().map(file => {
-    const stat = fs.statSync(file);
-    return { path: file, dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs };
-  });
+  const identities = launch.identityPaths.map(executorFileIdentity);
+  return [...new Map(identities.map(identity => [identity.path, identity])).values()]
+    .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 }
 function agentLaunch(spec, opts = {}) {
   if (!isBuddy(spec)) return null;
