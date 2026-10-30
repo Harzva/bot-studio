@@ -61,3 +61,5 @@
 U01–U08在办公室与模型视图范围检查：关联状态仍随Bot展示，聊天与定位不混淆，搜索复用同一输入且不新增配置，关键故障保留，未知详情仍可展开，搜索结果计数/空态明确，键盘与清理行为有证据。主执行器复核 office-search-locate、office-search-empty、office-refit-narrow、office-model-search、office-390、office-english-reduced-motion 图。无本执行器原生 CXLuna 专用路由；这里是浏览器组件验收，不是正式 App 或原生窗口验收。
 
 本轮未构建/安装或操作正式OpenBot/Preview与真实home。保留证据与日志，不删除其他任务候选。当前受管份数上限已由用户提高至30，第三轮5/5预检只属历史，不作为本轮阻塞理由。正式1.0.11与其他1.0.12候选状态遵循 OPENBOT-CURRENT 最新记录。
+
+第四轮组件阶段收尾：产品1b855a3c，1383文件冻结Git源码指纹53ee91f6b82491b4305b661d4907f069f2a30251258b54e221f9dcf2364c4dc2与当时工作树一致；21相关单测、372基线自测与守卫通过。用户随后扩大为全面UI/交互升级，并指定agy执行/审核与Kimi、zcode、codexqwen、Pi Agent辅助；该扩展阶段另行登记，不能以本轮组件结果冒称完成。

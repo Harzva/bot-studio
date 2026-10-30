@@ -9,17 +9,17 @@ const HTML = 'renderer/index.html';
 const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
-// Registered after native CXLuna visual review and parent Electron instance-settings acceptance.
-// Evidence: docs/workspace-bot-instances.md; packaged/formal-App acceptance is separate.
+// Office delta reviewed in real browser components; prior instance-settings acceptance remains recorded.
+// Evidence: docs/office-readability.md and docs/workspace-bot-instances.md; native/formal-App acceptance is separate.
 // installedSourceSha256 is the build fingerprint of uiSourceCommit itself. Registering a baseline
 // necessarily rewrites renderer/ui-baseline.json, which IS inside the fingerprint, so this value can
 // never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-workspace-instance-20261030-reviewed-r2",
-  "uiSourceCommit": "954d63c4db27b46bd4b8e4a99af686a0489c94b2",
-  "kernelSourceCommit": "954d63c4db27b46bd4b8e4a99af686a0489c94b2",
-  "installedSourceSha256": "1bed260153aa0ae38056b5e053dc2b83714b9089701549c2d4fca284798a042f"
+  "id": "openbot-office-interaction-20261030-reviewed",
+  "uiSourceCommit": "1b855a3ce201e2eb1523ac41ecc754717c153ef4",
+  "kernelSourceCommit": "1b855a3ce201e2eb1523ac41ecc754717c153ef4",
+  "installedSourceSha256": "53ee91f6b82491b4305b661d4907f069f2a30251258b54e221f9dcf2364c4dc2"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
