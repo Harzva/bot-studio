@@ -9,13 +9,16 @@ const HTML = 'renderer/index.html';
 const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
-// Registered after native CXLuna source UI review and isolated renderer/focus fixtures.
-// Evidence: docs/devices109-ui-registration.json; exact source hashes and fixture limits retained. Signed-App and full-App acceptance remain separate.
+// Registered after real-renderer permission-catalog fixtures (no native CXLuna route on this executor).
+// Evidence: test/bot-permission-catalog.e2e.js, permission-catalog*.png; source hashes and fixture limits retained.
+// installedSourceSha256 is the build fingerprint of uiSourceCommit itself; this file lives under
+// scripts/, which the fingerprint does not cover, so registering the baseline does not move that value.
+// Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-personal-devices109-ui-20261027-reviewed",
-  "uiSourceCommit": "bb6deb9ccc9659586313b4539393373d2becf753",
-  "kernelSourceCommit": "bb6deb9ccc9659586313b4539393373d2becf753",
-  "installedSourceSha256": "c1b33353cc33e446eee75cacb9683555d0c4573200189b3aec9884f92e36121e"
+  "id": "openbot-personal-permission-catalog-20261030-reviewed",
+  "uiSourceCommit": "bad17b1e5af50ffc9097fbbb48c96c59436aab21",
+  "kernelSourceCommit": "bad17b1e5af50ffc9097fbbb48c96c59436aab21",
+  "installedSourceSha256": "099220728f3a90d6eaa4a092f1d92f27fc4128293c2e6c6fa8f0e4e052d8fa5b"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
