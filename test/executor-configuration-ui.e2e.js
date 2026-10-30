@@ -86,6 +86,9 @@ const html = `<!doctype html>
       { id:'agent:opencode', name:'OpenCode fixture', kind:'native', available:true, transport:'acp', transports:{acp:true,cli:true},
         transportCapabilities:{acp:{modelSelectionSupported:true},cli:{modelSelectionSupported:true}},
         description:'Local ACP test adapter' },
+      { id:'agent:codebuddy', name:'CodeBuddy Code', kind:'native', available:true, transport:'acp', transports:{acp:true},
+        transportCapabilities:{acp:{modelSelectionSupported:true}},
+        description:'腾讯 CodeBuddy 命令行智能体，通过公开 ACP 协议接入；不是 WorkBuddy 桌面；权限由该 CLI 自身配置管理' },
       { id:'agent:workbuddy', name:'WorkBuddy', kind:'native', available:true, transport:'acp', transports:{acp:true},
         transportCapabilities:{acp:{modelSelectionSupported:true}}, description:'WorkBuddy Desktop via ACP' },
       { id:'agent:pi', name:'Pi', kind:'native', available:true, transport:'cli', transports:{cli:true},
@@ -298,6 +301,17 @@ const enterAuthRequired = async ({ start='auth-required', lang='zh', theme='ligh
     'opening the dialog does not initialize');
   assert.equal(callsBeforeAcp.filter(call => call.method === 'getExecutorConfiguration').length, 0,
     'the unbound ACP choice is not read automatically');
+  await page.locator('[data-executor-switch-search]').fill('CodeBuddy');
+  const codebuddyRow = page.locator('[data-executor-id="agent:codebuddy"]');
+  await codebuddyRow.click();
+  assert.equal(await codebuddyRow.getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('.ob-executor-switch-acp-current').isVisible(), false,
+    'a DSH binding model is not shown as the unbound CodeBuddy ACP model');
+  assert.doesNotMatch(await page.locator('.ob-executor-switch-acp').innerText(), /fixture-default/,
+    'the current DSH model must not leak into CodeBuddy ACP status');
+  assert.equal((await fixtureCalls()).filter(call => call.method === 'getExecutorConfiguration').length, 0,
+    'selecting unbound CodeBuddy does not inspect or initialize its ACP session');
+  pass('unbound CodeBuddy does not inherit the current DSH model as its stored ACP model');
   await page.locator('[data-executor-switch-search]').fill('OpenCode');
   await page.locator('[data-executor-id="agent:opencode"]').click();
   assert.match(await page.locator('.ob-executor-switch-acp-status').innerText(), /先切换并绑定|Switch this Bot to the ACP executor first/);

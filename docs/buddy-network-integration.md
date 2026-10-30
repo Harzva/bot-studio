@@ -46,3 +46,9 @@ Evidence root: `/Volumes/T7/Builds/openbot-buddy-integration/run-boixvat0`.
 - Authorized failed managed build `build.299hmbt9` was archived and all 423 entries verified before removing that exact original. The complete archive remains under `/Volumes/T7/OpenBot/backups/build-evidence/buddy-integration-20261030/`.
 
 Desktop build/installation acceptance is recorded separately when completed. Until then these desktop changes are source work, while the CodeBuddy CLI installation and NAS connector update above are already applied. Retain evidence, backups and the stable CLI. The duplicate initial CLI staging/cache can be released only after checking live references and the stable installation; no other owner's runs are cleanup candidates for this task.
+
+## Packaged acceptance correction
+
+The first signed 1.0.11 candidate (build.vpx8dexd, source856241df) passed the source/dependency/signature release check and opened real native windows. Native CXLuna exercised matrix modes/drafts, narrow-window layout and separate Buddy catalog entries. It found that an unbound ACP selection displayed the previous DSH model; the source now scopes stored-model text to the matching binding and fixes WorkBuddy English description lookup. The corrected renderer fixture passed20 checks. The original candidate is retained as acceptance evidence and is not installed.
+
+The apparent native dark-theme mismatch was Playwright's default media override: clearing it made the real Settings control and computed palette agree. It required no product theme change. Earlier harness-ordering failures and conflicting samples remain in evidence. The user explicitly deferred WorkBuddy native sign-in; continue other acceptance without reopening that login.

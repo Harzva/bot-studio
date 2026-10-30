@@ -210,8 +210,8 @@
       'Pair-programming CLI using one-shot question and answer calls; permissions follow the CLI configuration'],
     'agent:codebuddy': ['腾讯 CodeBuddy 命令行智能体，通过公开 ACP 协议接入；不是 WorkBuddy 桌面；权限由该 CLI 自身配置管理',
       'Tencent CodeBuddy CLI via public ACP; separate from WorkBuddy Desktop. Permissions follow the CLI configuration'],
-    'agent:workbuddy': ['WorkBuddy 桌面智能体，通过 ACP 接入；登录由 WorkBuddy 提供，权限沿用其配置',
-      'WorkBuddy Desktop agent via ACP. WorkBuddy provides sign-in, and permissions follow its configuration'],
+    'agent:workbuddy': ['使用 WorkBuddy App 配套执行器和原生登录，通过 ACP 执行任务；权限由该 CLI 自身配置管理',
+      'WorkBuddy Desktop via its companion executor and native sign-in over ACP; permissions follow its native configuration'],
     'agent:cline': ['Cline CLI，通过公开 ACP 接入；权限由该 CLI 自身配置管理',
       'Cline CLI via public ACP; permissions follow the CLI configuration']
   };
@@ -1438,7 +1438,7 @@
     if (acpNotice) statusText += ' ' + acpNotice;
     els.acpStatus.textContent = statusText;
 
-    var boundModel = binding && binding.model != null ? String(binding.model) : '';
+    var boundModel = isBound && binding && binding.model != null ? String(binding.model) : '';
     var reportedModel = configuration && configuration.initialized === true && configuration.currentModel != null
       ? String(configuration.currentModel) : '';
     if (reportedModel) {
