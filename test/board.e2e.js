@@ -29,6 +29,8 @@ async function shot(page,name){await page.waitForFunction(()=>!document.querySel
   });
   await page.goto('file://'+path.join(root,'renderer/index.html'));await page.waitForSelector('.view-tab[data-view="board"]');
   await page.click('[data-view="board"]');await page.waitForSelector('.ob-board-panel');
+  // The default matrix is now a readable work grid; this suite retains the free-canvas contract.
+  if (await page.locator('[data-board-mode="canvas"]').count()) await page.locator('[data-board-mode="canvas"]').click();
   const panel=id=>page.locator('.ob-board-panel[data-bot-id="'+id+'"]'),input=id=>panel(id).locator('textarea'),send=id=>panel(id).locator('.ob-board-send');
   const clickCanvas=async(action)=>{await page.locator('.ob-board-toolbar').hover();await page.click('[data-canvas="'+action+'"]');};
   const clickPanel=async(id,selector)=>{await panel(id).hover({position:{x:12,y:12}});await panel(id).locator(selector).click();};
@@ -40,7 +42,7 @@ async function shot(page,name){await page.waitForFunction(()=>!document.querySel
   await input('gamma').fill('换形象时保留这条草稿');
   await panel('gamma').locator('.ob-board-character').click();
   const picker=page.locator('#bot-appearance-popover');
-  check('Each matrix character opens all 32 animated family choices directly',await picker.isVisible() && await picker.locator('.avatar-picker>.avatar-family-options .avatar-option').count()===32);
+  check('Each matrix character opens all 32 animated family choices directly',await picker.isVisible() && await picker.locator('.avatar-picker>.avatar-family-options .avatar-option[data-avatar^="pal-"]').count()===32);
   await picker.locator('button[data-avatar="pal-strawberry"]').click();
   await picker.waitFor({state:'detached'});await page.waitForTimeout(350);
   check('Changing a matrix character persists only its appearance and preserves the view and draft',await page.evaluate(()=>window.__boardFixture.state.bots.find(b=>b.id==='gamma').avatar==='pal-strawberry' && window.__boardFixture.requests.length===0) && await input('gamma').inputValue()==='换形象时保留这条草稿' && await page.locator('#board-view').isVisible());
@@ -107,8 +109,9 @@ async function shot(page,name){await page.waitForFunction(()=>!document.querySel
     check('Background updates preserve focus and name drafts in '+scope,await page.locator('.bot-name-input').evaluate(e=>document.activeElement===e&&e.value==='暂时还在编辑'));
     await page.locator('.bot-name-input').press('Escape');
   }
-  await page.click('#bot-list [data-id="alpha"]');await page.click('#bot-list [data-id="beta"]');
+  await page.locator('#bot-list [data-id="alpha"] .bot-select').press('Enter');await page.locator('#bot-list [data-id="beta"] .bot-select').press('Enter');
   await page.evaluate(()=>{const f=window.__boardFixture,r=f.requests[1];f.events.delta({id:r.streamId,botId:r.botId,text:'，继续生成'});});
+  await page.waitForFunction(()=>document.querySelector('#messages .streaming')?.innerText.includes('beta 正在回复，继续生成'),null,{timeout:5000}).catch(async error=>{console.error('STREAM_DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>({text:document.querySelector('#messages')?.innerText,requests:window.__boardFixture.requests.map(r=>({id:r.streamId,botId:r.botId})),activeId:window.__boardFixture.state.activeId}))));throw error;});
   check('Switching Bots mid-stream restores a connected bubble with all chunks',/beta 正在回复，继续生成/.test(await page.locator('#messages .streaming').innerText()));
   await page.click('[data-view="board"]');await send('alpha').click();
   check('Stopping one Bot leaves the other generating',await page.evaluate(()=>window.__boardFixture.stops[0]===window.__boardFixture.requests[0].streamId) && await send('beta').getAttribute('data-busy')==='true');
