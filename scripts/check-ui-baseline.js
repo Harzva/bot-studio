@@ -16,10 +16,10 @@ const LIMIT = 8 * 1024 * 1024;
 // never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-buddy-network-matrix-20261030-reviewed",
-  "uiSourceCommit": "054274112b143b28a29b42065b698db89f2f9ab3",
-  "kernelSourceCommit": "054274112b143b28a29b42065b698db89f2f9ab3",
-  "installedSourceSha256": "73cf60293a97f4377ad96358fc9bf22c6f078b18e217774294f65a6a9b574258"
+  "id": "openbot-buddy-network-matrix-20261030-reviewed-r2",
+  "uiSourceCommit": "cff2052cbb772c3a8ba1cf22415148a667ebc8ed",
+  "kernelSourceCommit": "cff2052cbb772c3a8ba1cf22415148a667ebc8ed",
+  "installedSourceSha256": "16903405f492c2c16d54d500d07b08c9f4c4a5c2ceee6a14d590ae3a0d9adad1"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
