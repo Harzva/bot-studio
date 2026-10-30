@@ -16,10 +16,10 @@ const LIMIT = 8 * 1024 * 1024;
 // never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-office-interaction-20261030-reviewed",
-  "uiSourceCommit": "1b855a3ce201e2eb1523ac41ecc754717c153ef4",
-  "kernelSourceCommit": "1b855a3ce201e2eb1523ac41ecc754717c153ef4",
-  "installedSourceSha256": "53ee91f6b82491b4305b661d4907f069f2a30251258b54e221f9dcf2364c4dc2"
+  "id": "openbot-office-experience-20261031-reviewed",
+  "uiSourceCommit": "9f3b7a2e0a313a1149f79f152e26fa0f4ddcf632",
+  "kernelSourceCommit": "9f3b7a2e0a313a1149f79f152e26fa0f4ddcf632",
+  "installedSourceSha256": "0fab169ad9b56d30360042df93853b1cabae04ff6e381391cec3ff0055a79063"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
