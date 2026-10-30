@@ -11,8 +11,9 @@ const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 // Registered after real-renderer permission-catalog fixtures (no native CXLuna route on this executor).
 // Evidence: test/bot-permission-catalog.e2e.js, permission-catalog*.png; source hashes and fixture limits retained.
-// installedSourceSha256 is the build fingerprint of uiSourceCommit itself; this file lives under
-// scripts/, which the fingerprint does not cover, so registering the baseline does not move that value.
+// installedSourceSha256 is the build fingerprint of uiSourceCommit itself. Registering a baseline
+// necessarily rewrites renderer/ui-baseline.json, which IS inside the fingerprint, so this value can
+// never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
   "id": "openbot-personal-permission-catalog-20261030-reviewed",
