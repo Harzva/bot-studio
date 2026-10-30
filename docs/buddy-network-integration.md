@@ -5,10 +5,10 @@ OpenBot now resolves standalone CodeBuddy and WorkBuddy as separate ACP executor
 ## Native account flow
 
 - CodeBuddy requires a standalone official CLI installation. A shell shim into WorkBuddy is rejected. The Node executable, CLI and installation identity are checked again at launch; a changed runtime is rejected.
-- WorkBuddy uses the Electron runtime and bundled CLI from the same installed App. The launch uses the public ACP service flags, a per-process gateway password and the product's native login. OpenBot's default independent profile is `~/.openbot-native/workbuddy`; an explicit absolute `WORKBUDDY_CONFIG_DIR` is supported. The desktop's existing profile is not copied.
+- WorkBuddy uses the Electron runtime and bundled CLI from the same installed App. The launch uses the public ACP service flags, a per-process gateway password and the product's native login. OpenBot's session/settings root is `~/.openbot-native/workbuddy`; an explicit absolute `WORKBUDDY_CONFIG_DIR` is supported. This isolates session history and settings, **not the native account**: WorkBuddy 5.9.3 stores encrypted login fields in its shared `CodeBuddyExtension/Data/Public/auth/workbuddy-desktop.info`. Native sign-in can therefore affect the WorkBuddy account shared with its desktop. OpenBot does not copy the desktop profile or tokens.
 - Discovery never starts login. When ACP reports authentication required, executor settings exposes only advertised, supported login methods. Explicit sign-in shares the existing revision guard, operation lease and cancellation path. Models remain hidden while sign-in is required.
 - Buddy can encode a failed model request in a successful JSON-RPC envelope. OpenBot now treats its authentication metadata and refusals as failures, retaining the sign-in action when appropriate. It does not report partial text as a successful task or automatically retry the prompt.
-- Inherited provider API keys and product-specific overrides are removed from these native launches. No private Desktop credential bootstrap or token export was added.
+- Inherited provider API keys and product-specific overrides are removed from these native launches. The WorkBuddy credential-reading bootstrap described below initializes the native encryption reader inside the same WorkBuddy process. It does not invoke Desktop owner runtime/admission methods, export tokens, or disable encryption.
 
 ## Actual local verification
 
@@ -16,7 +16,7 @@ Official `@tencent-ai/codebuddy-code` 2.178.1 was installed under `/Volumes/T7/T
 
 The user completed CodeBuddy's native browser login. ACP returned 17 models. An actual Kimi K3 (`kimi-k3-2`) task read a fresh nonce and three numbers from an isolated file and returned the nonce and correct sum, 89. Its owned process then closed. This verifies account-based model execution; it does not establish remaining quota or billing terms.
 
-Installed WorkBuddy 5.9.3 / bundled CLI 2.165.0 returns session configuration, including Kimi K2.5, before proving authentication. A bounded prompt returned authentication-required metadata. Its independent public login attempt timed out and closed its process. WorkBuddy model execution remains **unverified pending successful native sign-in**; the available model list alone is not acceptance.
+Initially, WorkBuddy 5.9.3 / bundled CLI 2.165.0 returned models before proving authentication; the user's first sign-in attempt was deferred and closed. The user later completed official WeChat authentication. Fresh processes still refused requests because the saved fields were encrypted and the standalone startup lacked native reader initialization. The successful callback alone was not model acceptance. The corrected same-Electron launch now reads the existing native login and has completed actual Kimi tasks, as recorded below.
 
 Installed CodeBuddy's PATH symlink and WorkBuddy both pass discovery → catalog preflight → launch identity comparison without starting a process. The current PATH-selected Node is included in that identity. Alias stability and retarget rejection are covered by regressions.
 
@@ -52,6 +52,16 @@ The corrected desktop release is now installed as described below. Retain eviden
 The first signed 1.0.11 candidate (build.vpx8dexd, source856241df) passed the source/dependency/signature release check and opened real native windows. Native CXLuna exercised matrix modes/drafts, narrow-window layout and separate Buddy catalog entries. It found that an unbound ACP selection displayed the previous DSH model; the source now scopes stored-model text to the matching binding and fixes WorkBuddy English description lookup. The corrected renderer fixture passed20 checks. The original candidate is retained as acceptance evidence and is not installed.
 
 The apparent native dark-theme mismatch was Playwright's default media override: clearing it made the real Settings control and computed palette agree. It required no product theme change. Earlier harness-ordering failures and conflicting samples remain in evidence. The user explicitly deferred WorkBuddy native sign-in; continue other acceptance without reopening that login.
+
+## WorkBuddy native encrypted login continuation — 2026-10-31
+
+The user's later instruction resumed sign-in; one advertised `internal`/WeChat authentication completed successfully. Its fresh-process test and a delayed check both returned auth-required. A raw default-model diagnostic confirmed the refusal was local authentication, and a metadata-only inspection found encrypted field envelopes in the native shared credential file. No credential values were logged or copied. The earlier assumption that `WORKBUDDY_CONFIG_DIR` also isolates account storage was incorrect and is superseded by the native-account boundary above.
+
+The fix reuses the LGPL-3.0 CodexHost credential bootstrap, with corresponding upstream source, modifications, notices and license texts in `vendor/codexhost-workbuddy-bootstrap/`. Before reading native storage, a guard verifies the selected runtime, CLI entry, bundle, product and package against the tested 5.9.3/2.165.0 installation hashes. Unknown vendor revisions fail closed for explicit compatibility verification. The same WorkBuddy Electron process initializes its native reader over temporary private authenticated IPC; keys stay in that process and its pipe. Field encryption remains mandatory. No `_codebuddy.ai/activateWorkbuddyOwnerRuntime`, Desktop task takeover, or token export is involved. Bootstrap acknowledgement, readiness validation, deadlines and interruption cleanup precede normal public ACP use.
+
+Actual fresh-process tests passed without another authentication call: the first native probe used Kimi K2.5 and returned a fresh nonce plus 91; the integrated OpenBot `AgentRuntime` subsequently received the refreshed native catalog and completed Kimi K3 (`kimi-k3-2`), returning a different fresh nonce plus 101. Both processes closed. A pinned K2.5 test was rejected before prompt submission when the refreshed catalog no longer offered it; the corrected verification selects an advertised Kimi option. Initial failures are retained, not relabeled as passing.
+
+Evidence: `/Volumes/T7/Builds/openbot-workbuddy-auth/run-b3dqsvyp/evidence/` (`native-bootstrap-probe.json`, `production-runtime-live-r3.json`, focused synthetic-key/IPC tests). This section proves the source runtime path; the corrected packaged/formal App acceptance is appended after building and installation. The previously installed 1.0.11 release did not contain this bootstrap.
 
 ## Corrected release and formal installation
 

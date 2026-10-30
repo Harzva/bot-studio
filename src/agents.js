@@ -36,7 +36,10 @@ function agentLaunch(spec, opts = {}) {
     if (JSON.stringify(current) !== JSON.stringify(opts.expectedLaunchIdentity)) throw Object.assign(new Error('执行器运行时或安装目录已变化，请重新检查'), { code: 'EXECUTOR_EXECUTABLE_CHANGED' });
   }
   launch.command = fs.realpathSync(launch.command);
-  if (launch.args.length) launch.args[0] = fs.realpathSync(launch.args[0]);
+  if (launch.args.length) {
+    const index = launch.scriptArgIndex ?? 0;
+    launch.args[index] = fs.realpathSync(launch.args[index]);
+  }
   return launch;
 }
 

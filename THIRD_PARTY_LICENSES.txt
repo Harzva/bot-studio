@@ -1,6 +1,14 @@
 OpenBot third-party notices
 ==========================
 
+WorkBuddy native credential startup uses an adapted CodexHost component
+(BytePioneer-AI/codex-host, LGPL-3.0).
+Source: https://github.com/BytePioneer-AI/codex-host/blob/main/packages/adapters/workbuddy/src/credential-bootstrap.ts
+Corresponding upstream and modified source, notices, LGPL-3.0 and GPL-3.0
+texts are included in vendor/codexhost-workbuddy-bootstrap/. This component
+remains LGPL-3.0; it is loaded as source and can be replaced and rebuilt as
+documented in that directory's NOTICE.md.
+
 Adapter package compatibility uses the already locked semver 7.8.5 (ISC).
 Source: https://github.com/npm/node-semver
 Its distributed LICENSE remains in production node_modules/semver/LICENSE.

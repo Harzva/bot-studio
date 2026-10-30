@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const { getWorkBuddyStartup, bootstrapFile, guardFile } = require('./workbuddy-bootstrap');
 
 const ACP_SERVER = ['--acp', '--serve', '--host', '127.0.0.1', '--port', '0', '--auth', 'password'];
 function json(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } }
@@ -52,7 +53,7 @@ function workbuddy(app, env, home) {
   out.WORKBUDDY_CONFIG_DIR = config; out.CODEBUDDY_CONFIG_DIR = config; out.ELECTRON_RUN_AS_NODE = '1';
   const lite = path.join(cli, 'dist/codebuddy-lite-wb.mjs');
   if (file(lite)) out.CODEBUDDY_FORCE_LITE_WB_BUNDLE = '1';
-  return { path: script, command: runtime, args: [script], acpArgs: [...ACP_SERVER], env: out, version: pkg.version || null, identityPaths: [runtime, script, productPath, pkgPath, ...(file(lite) ? [lite] : [])], product: 'workbuddy' };
+  return { path: script, command: runtime, args: ['--eval', getWorkBuddyStartup(), script], scriptArgIndex: 2, acpArgs: [...ACP_SERVER], env: out, version: pkg.version || null, identityPaths: [runtime, script, productPath, pkgPath, guardFile, bootstrapFile, ...(file(lite) ? [lite] : [])], product: 'workbuddy' };
 }
 function resolveBuddyLaunch(id, options = {}) {
   const env = options.env || process.env, home = options.home || env.HOME || os.homedir(), platform = options.platform || process.platform;
