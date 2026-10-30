@@ -16,9 +16,9 @@ const LIMIT = 8 * 1024 * 1024;
 // Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
   "id": "openbot-personal-permission-catalog-20261030-reviewed",
-  "uiSourceCommit": "6bf5c14811fbadc3bab7e269a57ada09721a9162",
-  "kernelSourceCommit": "6bf5c14811fbadc3bab7e269a57ada09721a9162",
-  "installedSourceSha256": "dbb91be7641436bf0ef5a18646828abb87c4f7763dadde3aaa77f1d1bc7664ae"
+  "uiSourceCommit": "b7cee6c9c32a3345ccdf7cad7f543b1997044aa1",
+  "kernelSourceCommit": "b7cee6c9c32a3345ccdf7cad7f543b1997044aa1",
+  "installedSourceSha256": "1fdb183e939e3d89be491b0a8586de8abfe9bb306f0e183fab99e62b6147694a"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
