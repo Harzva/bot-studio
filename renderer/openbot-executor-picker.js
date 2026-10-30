@@ -51,7 +51,7 @@
 
   var nativeIds = [
     'codex', 'claude', 'gemini', 'kimi', 'qwen', 'grok', 'agy', 'pi',
-    'opencode', 'cursor-agent', 'goose', 'copilot', 'amp', 'aider', 'codebuddy', 'cline'
+    'opencode', 'cursor-agent', 'goose', 'copilot', 'amp', 'aider', 'codebuddy', 'workbuddy', 'cline'
   ];
 
   function createLogo(executor, containerClass) {
@@ -70,17 +70,30 @@
     image.width = 24;
     image.height = 24;
     image.decoding = 'async';
-    image.src = 'assets/agent-logos/' + logoFile(executor);
+    var darkSource = null;
+    if (logoBrand(executor) === 'workbuddy') {
+      var picture = root.document.createElement('picture');
+      darkSource = root.document.createElement('source');
+      darkSource.media = '(prefers-color-scheme: dark)';
+      darkSource.srcset = 'assets/agent-hud/workbuddy-dark.png';
+      picture.appendChild(darkSource);
+      image.src = 'assets/agent-hud/workbuddy-light.png';
+      picture.appendChild(image);
+      wrap.appendChild(picture);
+    } else {
+      image.src = 'assets/agent-logos/' + logoFile(executor);
+      wrap.appendChild(image);
+    }
     image.addEventListener('error', function () {
       if (!image.dataset.genericFallback) {
         image.dataset.genericFallback = 'true';
+        if (darkSource) darkSource.removeAttribute('srcset');
         image.src = 'assets/agent-logos/generic.svg';
       } else {
         image.hidden = true;
         wrap.classList.add('is-fallback');
       }
     });
-    wrap.appendChild(image);
     return wrap;
   }
 

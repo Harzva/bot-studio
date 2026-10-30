@@ -38,7 +38,8 @@ test('the unified directory preserves every admitted ID and separate Pi identiti
   assert.ok(!JSON.stringify(listing).includes(x.dir));
   assert.ok(!JSON.stringify(listing).includes('PRIVATE'));
   assert.throws(() => listing.executors.push({}), TypeError);
-  assert.throws(() => x.catalog.describe('agent:workbuddy'), { code: 'BOT_EXECUTOR_UNAVAILABLE' });
+  assert.equal(x.catalog.describe('agent:workbuddy').transport, 'acp');
+  assert.notEqual(x.catalog.describe('agent:workbuddy').name, x.catalog.describe('agent:codebuddy').name);
 });
 
 test('new bindings prefer each declared ACP entry point; existing runtime defaults are untouched', async t => {
@@ -255,11 +256,11 @@ test('list cannot admit unknown discovery IDs and an empty configured PATH does 
   const x = fixture(t);
   x.scan(({ pathEnv }) => {
     assert.equal(pathEnv, path.delimiter);
-    return [{ id: 'workbuddy', installed: true, path: x.binary }];
+    return [{ id: 'unadmitted-provider', installed: true, path: x.binary }];
   });
   const catalog = new ExecutorCatalog({ runtime: x.runtime, env: {} });
   const rows = (await catalog.list()).executors;
-  assert.ok(!rows.some(row => row.id === 'agent:workbuddy'));
+  assert.ok(!rows.some(row => row.id === 'agent:unadmitted-provider'));
   assert.ok(rows.filter(row => row.kind === 'native').every(row => !row.available));
 });
 

@@ -71,6 +71,52 @@ test('temporary identity outages back off exponentially and recover without sign
   await runDeviceNetworkDaemon({home,client,signal:stop.signal,backoffMs:10,maxBackoffMs:25,onEvent:e=>events.push(e),sleep:async(ms)=>{waits.push(ms);if(ms===1000)stop.abort();}});
   assert.deepEqual(waits,[10,20,25,1000]);assert.equal(events.at(-1).type,'connected');assert.equal(client.state.register,1);assert.equal(client.state.offline,1);assert.equal(client.state.signOut,0);assert.equal(client.state.closed,1);
 });
+test('diagnostics count consecutive failures, reset on registration and timestamp only successful heartbeats',async t=>{
+  const home=fixture(t),stop=new AbortController(),events=[],waits=[];
+  let clock=10,registrations=0,idle=0;
+  const client=fakeClient({network:async action=>{
+    if(action==='register'){
+      registrations++;
+      if([1,2,5,6].includes(registrations))throw Object.assign(Error('https://hub.example/?token=SECRET'),
+        registrations===2?{status:503}:{code:'HT_CLIENT_NETWORK'});
+    }
+    return {ok:true};
+  }});
+  await runDeviceNetworkDaemon({home,client,signal:stop.signal,heartbeatMs:15,backoffMs:10,now:()=>clock,
+    onEvent:event=>events.push(event),sleep:async ms=>{
+      waits.push(ms);
+      if(ms===1000){if(++idle===3)stop.abort();else clock+=15;}else clock+=10;
+    }});
+  assert.deepEqual(events.map(({type,consecutiveFailures,lastHeartbeatAt,errorCategory})=>
+    [type,consecutiveFailures,lastHeartbeatAt,errorCategory]),[
+    ['reconnecting',1,null,'network'],['reconnecting',2,null,'server'],['connected',0,30,undefined],
+    ['heartbeat',0,45,undefined],['reconnecting',1,45,'network'],['reconnecting',2,45,'network'],['connected',0,80,undefined]
+  ]);
+  assert.deepEqual(waits,[10,20,1000,1000,10,20,1000]);
+  assert.equal(registrations,7);
+  assert.ok(!JSON.stringify(events).includes('SECRET'));
+});
+test('diagnostic errors use only allowlisted categories and never emit malicious error fields',async t=>{
+  const secret='SECRET_TOKEN_MARKER',message='https://hub.example/private?token='+secret;
+  for(const [properties,category,retries]of [
+    [{code:'HT_CLIENT_NETWORK'},'network',true],[{status:408},'timeout',true],
+    [{status:429},'rate_limited',true],[{status:502},'server',true],
+    [{status:401},'authentication',false],[{status:403},'authentication',false],
+    [{code:'HT_PASSWORD_CHANGE_REQUIRED'},'authentication',false],
+    [{code:message,status:418},'unknown',false],[{code:'ETIMEDOUT'},'unknown',false]
+  ]){
+    const home=fixture(t),stop=new AbortController(),events=[];
+    const error=Object.assign(Error(message),properties,{url:message,config:{token:secret},cause:Error(message)});
+    const client=fakeClient({status:async()=>{throw error;}});
+    const running=runDeviceNetworkDaemon({home,client,signal:stop.signal,now:()=>123,
+      onEvent:event=>events.push(event),sleep:async()=>stop.abort()});
+    if(retries)await running;else await assert.rejects(running,cause=>cause===error);
+    assert.deepEqual(events,[{type:retries?'reconnecting':'disconnected',...(retries?{delayMs:1000}:{}),
+      consecutiveFailures:1,lastHeartbeatAt:null,errorCategory:category}]);
+    const output=events.map(event=>JSON.stringify({ok:true,...event})).join('\n');
+    for(const forbidden of [secret,'https://','token','config','message','cause','ETIMEDOUT'])assert.ok(!output.includes(forbidden));
+  }
+});
 test('lost completion reconnects and polls for fresh work without replaying the original operation',async t=>{
   const home=fixture(t),stop=new AbortController(),waits=[];let executions=0,delivered=false;
   const client=fakeClient();client.network=async(action,input)=>{

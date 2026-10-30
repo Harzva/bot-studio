@@ -4047,6 +4047,11 @@ function registerIpc() {
     sendWorkbench('state:changed', currentState);
     return result;
   }));
+  handle('executors:authenticate', (_event, request) => workspaceRequest(async () => {
+    const result = await executorConfiguration.authenticate(request);
+    sendWorkbench('state:changed', currentState);
+    return result;
+  }));
   handle('executors:switch', (_event, request) => workspaceRequest(async () => {
     const result = await executorService.switch(request);
     sendWorkbench('state:changed', currentState);

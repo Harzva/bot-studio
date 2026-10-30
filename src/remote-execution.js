@@ -447,7 +447,7 @@ class RemoteExecution {
     }
     if (signal?.aborted) fail('任务已停止', 'ABORTED');
     const attachments = await this.prepareAttachments(task, { signal });
-    this._current(c); this._live(descriptor);
+    this._current(c); this._live(descriptor); this.assertBotHost(task.botId, c);
     if (signal?.aborted) fail('任务已停止', 'ABORTED');
     if (attachments.length && !driver.capabilities?.includes('browser-files')) {
       fail('当前节点版本不支持浏览器任务附件，请升级节点后重新派单', 'NODE_BROWSER_UPGRADE_REQUIRED');
@@ -493,13 +493,20 @@ class RemoteExecution {
     };
     signal?.addEventListener('abort', canceled, { once: true });
     try {
+      // Submission may have completed after the Bot moved or the session changed.
+      // Retain the accepted ID for cancellation/reconciliation, never reroute it.
+      this._current(c); this._live(descriptor); this.assertBotHost(task.botId, c);
       const deadline = Date.now() + task.timeoutMs;
       for (;;) {
         if (signal?.aborted) { canceled(); fail('任务已停止；节点断线时请核查远端任务', 'ABORTED'); }
+        this.assertBotHost(task.botId, c);
         if (Date.now() >= deadline) { canceled(); fail('远程任务等待超时，请核查节点记录', 'REMOTE_TASK_TIMEOUT'); }
         if (!this.connection) { await pause(this.pollMs, signal); continue; }
         const live = this._live(descriptor);
+        this.assertBotHost(task.botId, live);
         const got = await live.client.executionTask(task.remoteTaskId);
+        if (signal?.aborted) fail('任务已停止；节点断线时请核查远端任务', 'ABORTED');
+        this.assertBotHost(task.botId, live);
         if (this.connection !== live) continue;
         this._current(live);
         if (!got.ok) { this._lost(new Error(got.message), live); continue; }
@@ -543,6 +550,9 @@ class RemoteExecution {
         if (['failed', 'canceled', 'interrupted'].includes(remote.status)) fail(remote.error || '节点任务已' + remote.status, remote.errorCode || 'REMOTE_TASK_STOPPED');
         await pause(Math.max(2000, this.pollMs, live.readPollMs || 0), signal);
       }
+    } catch (error) {
+      if (['REMOTE_TARGET_MISMATCH', 'ABORTED'].includes(error.code)) await canceled();
+      throw error;
     } finally { signal?.removeEventListener('abort', canceled); await cancelAttempt; this.proxies.delete(task.remoteTaskId); }
   }
 }

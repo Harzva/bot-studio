@@ -10,7 +10,17 @@ const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'ut
 
 test('every built-in executor brand has a traceable local asset with the recorded original bytes', () => {
   const expected = new Set(['dsh', 'pi', 'legacy', ...CATALOG.map(row => row.id)]);
-  assert.equal(manifest.schema, 1); assert.equal(manifest.sources.length, expected.size);
+  assert.equal(manifest.schema, 1);
+  // WorkBuddy reuses the already shipped theme-aware HUD artwork and provenance.
+  const hud = path.join(dir, '../agent-hud');
+  const sums = new Map(fs.readFileSync(path.join(hud, 'SHA256SUMS.txt'), 'utf8').trim().split('\n').map(line => { const [hash, name] = line.trim().split(/\s+/); return [name, hash]; }));
+  assert(expected.delete('workbuddy'));
+  for (const theme of ['light', 'dark']) {
+    const name = 'workbuddy-' + theme + '.png';
+    assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(hud, name))).digest('hex'), sums.get(name));
+  }
+  assert.match(fs.readFileSync(path.join(hud, '../../../vendor/agent-hud-artwork/README.md'), 'utf8'), /jazzenchen\/agent-hud-open/);
+  assert.equal(manifest.sources.length, expected.size);
   for (const entry of manifest.sources) {
     assert(expected.delete(entry.brandId), 'unknown or duplicated asset ' + entry.brandId);
     assert.match(entry.file, /^[a-z][a-z0-9-]*\.(?:svg|png)$/);

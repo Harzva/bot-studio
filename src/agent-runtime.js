@@ -3,10 +3,11 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { AcpClient, runAgent, findBin, normalizeMcpServers, assertMcpSupport, checkBeforeExecute: beforeExecute,
+const { AcpClient, runAgent, findBin, agentLaunch, normalizeMcpServers, assertMcpSupport, checkBeforeExecute: beforeExecute,
   createProcessOwner, hasOwnedProcesses, stopOwnedProcesses } = require('./agents');
 
 const stopped = () => new Error('已停止');
+const authenticationRequired = error => error?.code === 'ACP_AUTH_REQUIRED' || error?.rpcCode === -32000 && /auth(?:entication|orization)?\s*(?:is\s+)?required|not\s+(?:logged|signed)\s+in|unauthenticated|未登录|需要登录/i.test(error.message || '');
 const stable = (value) => {
   if (Array.isArray(value)) return value.map(stable);
   if (!value || typeof value !== 'object') return value;
@@ -67,6 +68,7 @@ class AgentRuntime {
       provider: (state && state.provider) || (saved && saved.provider) || null,
       cwd: (state && state.cwd) || (saved && saved.cwd) || null,
       active: !!(state && !state.client.closed),
+      authentication: state?.authentication || 'unknown',
       cleanupPending: this.cleanupFailures.has(sessionKey) || this.drains.has(sessionKey),
       ...(typeof state?.client.snapshot === 'function' ? { adapterState: state.client.snapshot() } : {}),
       queued: [...this.operations].filter((op) => op.key === sessionKey).length };
@@ -82,6 +84,7 @@ class AgentRuntime {
   runOnce(opts = {}) { return this._run(opts, true); }
   // Explicit host actions share the same queue, guards, ownership and cleanup.
   initialize(opts = {}) { return this._run(opts, false, 'initialize'); }
+  authenticate(opts = {}) { return this._run({ ...opts, authMethodId: opts.authMethodId }, false, 'authenticate'); }
   configure(opts = {}) {
     try { opts = { ...opts, configuration: structuredClone(opts.configuration) }; }
     catch (_) { return Promise.reject(new Error('ACP 配置参数无效')); }
@@ -155,7 +158,8 @@ class AgentRuntime {
     assertMcpSupport(spec, transport, mcpServers);
     const cwd = fs.realpathSync(path.resolve(opts.cwd || process.cwd()));
     if (!fs.statSync(cwd).isDirectory()) throw new Error('工作目录无效');
-    const bin = opts.bin || findBin(spec.bin, opts.pathEnv || process.env.PATH) || spec.bin;
+    const launch = agentLaunch(spec, opts);
+    const bin = launch?.path || opts.bin || findBin(spec.bin, opts.pathEnv || process.env.PATH) || spec.bin;
     // Include all spec fields and the actual executable, so changing a preset,
     // arguments, transport or directory cannot attach to an unrelated session.
     // Tool configuration changes create a fresh conversation. Only its digest
@@ -163,8 +167,11 @@ class AgentRuntime {
     // memory. Keep the old digest for ordinary turns with no injected tools.
     let executableIdentity = null;
     try { const stat = fs.statSync(bin); executableIdentity = [fs.realpathSync(bin), stat.dev, stat.ino, stat.size, stat.mtimeMs]; } catch (_) {}
-    const runEnv = opts.env || process.env;
-    const credentialContext = Object.fromEntries(['HOME', 'USERPROFILE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'QWEN_HOME', 'KIMI_HOME', 'CODEBUDDY_CONFIG_DIR'].filter(key => typeof runEnv[key] === 'string').map(key => [key, runEnv[key]]));
+    const runEnv = launch?.env || opts.env || process.env;
+    if (launch) executableIdentity = launch.identityPaths.map(file => {
+      const stat = fs.statSync(file); return [fs.realpathSync(file), stat.dev, stat.ino, stat.size, stat.mtimeMs];
+    });
+    const credentialContext = Object.fromEntries(['HOME', 'USERPROFILE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'QWEN_HOME', 'KIMI_HOME', 'CODEBUDDY_CONFIG_DIR', 'WORKBUDDY_CONFIG_DIR'].filter(key => typeof runEnv[key] === 'string').map(key => [key, runEnv[key]]));
     const observationIdentity = opts.appObservationSessionIdentity
       ? require('./app-observation-tools').appObservationSessionIdentity(opts.appObservationSessionIdentity, mcpServers.filter(s => s.name === 'app_observation')) : null;
     const settingsIdentity = opts.nativeSettingsSessionIdentity
@@ -242,8 +249,10 @@ class AgentRuntime {
       } : undefined;
     if (state && state.client.closed) { await state.client.close(); this.sessions.delete(sessionKey); state = null; }
     if (!state) {
-      const client = new this.Client({ ...this.clientOptions, ...opts, bin, cwd, args: spec.acp.args || [], onUpdate, onPermission, mcpServers });
-      state = { client, provider, cwd, sessionId: null, mcpTransportKey };
+      const client = new this.Client({ ...this.clientOptions, ...opts, bin: launch?.command || bin, cwd,
+        args: launch ? [...launch.args, ...launch.acpArgs] : spec.acp.args || [],
+        ...(launch ? { env: launch.env } : {}), onUpdate, onPermission, mcpServers });
+      state = { client, provider, cwd, sessionId: null, mcpTransportKey, authentication: 'unknown' };
       this.sessions.set(sessionKey, state);
     } else {
       state.client.onUpdate = onUpdate;
@@ -267,9 +276,24 @@ class AgentRuntime {
         beforeExecute(opts);
         await client.start();
         beforeExecute(opts);
-        const init = await client.initialize(timeoutMs);
+        state.initialization = await client.initialize(timeoutMs);
         if (signal.aborted) throw stopped();
         beforeExecute(opts);
+      }
+      if (action === 'authenticate') {
+        // Native Buddy authentication may sign out an existing login first.
+        // Only an explicit user action after an observed auth-required response
+        // may invoke it; never authenticate opportunistically during discovery.
+        if (state.authentication !== 'required') throw Object.assign(new Error('当前会话没有报告需要登录，请先检查连接'), { code: 'ACP_AUTH_NOT_REQUIRED' });
+        await client.authenticate(opts.authMethodId, timeoutMs);
+        beforeExecute(opts);
+        state.authentication = 'authenticated';
+        state.sessionId = null;
+        delete this.saved[sessionKey];
+        this.persist();
+      }
+      if (!state.sessionId) {
+        const init = state.initialization || { agentCapabilities: client.capabilities };
         const prior = this.saved[sessionKey];
         if (prior && prior.provider === provider && init.agentCapabilities && init.agentCapabilities.loadSession === true) {
           status('正在恢复 ACP 历史会话');
@@ -281,6 +305,7 @@ class AgentRuntime {
             status('ACP 历史会话已恢复');
           } catch (e) {
             if (signal.aborted || client.closed) throw e;
+            if (authenticationRequired(e)) throw e;
             delete this.saved[sessionKey];
             this.persist();
             status('ACP 会话恢复失败，创建新会话：' + e.message);
@@ -308,7 +333,7 @@ class AgentRuntime {
         if (signal.aborted) throw stopped();
         beforeExecute(opts);
       }
-      if (action === 'initialize') return { transport, sessionId: state.sessionId, provider,
+      if (action === 'initialize' || action === 'authenticate') return { transport, sessionId: state.sessionId, provider,
         adapterState: typeof client.snapshot === 'function' ? client.snapshot() : null };
       if (typeof opts.onSession === 'function') await opts.onSession({ sessionId: state.sessionId, provider, cwd, transport,
         resumed, sessionMode, ...(typeof client.snapshot === 'function' ? { adapterState: client.snapshot() } : {}) });
@@ -324,6 +349,13 @@ class AgentRuntime {
       return { text, model: spec.name + ' · ACP', transport, sessionId: state.sessionId, resumed, sessionMode,
         ...(typeof client.snapshot === 'function' ? { adapterState: client.snapshot() } : {}) };
     } catch (e) {
+      if (!signal.aborted && !client.closed && authenticationRequired(e)) {
+        state.authentication = 'required';
+        if (!deliver && (action === 'initialize' || action === 'authenticate')) return { transport, sessionId: null, provider,
+          authentication: 'required', adapterState: client.snapshot() };
+        e.code = 'ACP_AUTH_REQUIRED';
+        throw e;
+      }
       await client.close(e);
       if (this.sessions.get(sessionKey) === state) this.sessions.delete(sessionKey);
       throw e;

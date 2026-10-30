@@ -5,19 +5,19 @@
 // deterministic ACP bridge. It never starts OpenBot or a provider process.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { _electron } = require('playwright-core');
 
 const root = path.resolve(__dirname, '..');
 const output = process.env.ROUTER_CONFIG_UI_EVIDENCE ||
-  '/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-harness-router/evidence/router-config-ui';
-const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-router-config-ui-'));
+  path.join(require('node:os').tmpdir(), 'openbot-executor-configuration-ui');
 fs.mkdirSync(output, { recursive: true, mode: 0o700 });
+const owned = fs.mkdtempSync(path.join(output, '.scratch-'));
 const fixtureAssets = path.join(owned, 'assets');
 fs.mkdirSync(fixtureAssets, { recursive: true });
 fs.symlinkSync(path.join(root, 'renderer/assets/agent-logos'), path.join(fixtureAssets, 'agent-logos'), 'dir');
+fs.symlinkSync(path.join(root, 'renderer/assets/agent-hud'), path.join(fixtureAssets, 'agent-hud'), 'dir');
 const fixtureUrl = pathToFileURL(path.join(owned, 'index.html')).href;
 const switchJs = pathToFileURL(path.join(root, 'renderer/openbot-executor-switch.js')).href;
 const switchCss = pathToFileURL(path.join(root, 'renderer/openbot-executor-switch.css')).href;
@@ -50,14 +50,18 @@ const html = `<!doctype html>
     const calls = [];
     const scenario = params.get('start') || 'unbound';
     const mode = params.get('mode') || (scenario === 'ambiguous' ? 'ambiguous' : scenario === 'unavailable' ? 'unavailable' : 'available');
-    const hasAcpBinding = scenario === 'bound' || scenario === 'ambiguous' || scenario === 'unavailable' || scenario === 'slow';
+    const hasAcpBinding = scenario === 'bound' || scenario === 'ambiguous' || scenario === 'unavailable' || scenario === 'slow' ||
+      scenario.indexOf('auth-') === 0;
+    const agentId = scenario.indexOf('auth-') === 0 ? 'workbuddy' : 'opencode';
+    const agentName = agentId === 'workbuddy' ? 'WorkBuddy' : 'OpenCode fixture';
     const initialized = scenario === 'ambiguous' || scenario === 'unavailable';
     const binding = hasAcpBinding
-      ? { executorId:'agent:opencode', transport:'acp', model:'fixture-stored', revision:4, generation:2 }
+      ? { executorId:'agent:' + agentId, transport:'acp', model:'fixture-stored', revision:4, generation:2 }
       : { executorId:'dsh', transport:'cli', model:'fixture-default', revision:2, generation:1 };
-    const state = { binding, initialized, mode, status:'idle', failInitializeOnce:scenario === 'unbound', pendingInit:null };
+    const state = { binding, initialized, mode, status:'idle', authentication:'unknown',
+      failInitializeOnce:scenario === 'unbound', failAuthenticationOnce:scenario === 'auth-failed', pendingInit:null, pendingAuthentication:null };
     const bot = hasAcpBinding
-      ? { id:'switcher', name:'接力 Bot', harness:'', agent:{ id:'opencode', name:'OpenCode', transport:'acp' } }
+      ? { id:'switcher', name:'接力 Bot', harness:'', agent:{ id:agentId, name:agentName, transport:'acp' } }
       : { id:'switcher', name:'接力 Bot', harness:'dsh', agent:null };
     const copyBinding = () => ({ ...state.binding });
     const inspect = () => ({ ok:true, binding:copyBinding(), state:{ status:state.status, busy:state.status !== 'idle', runId:null, reason:'' }, busy:state.status !== 'idle' });
@@ -68,8 +72,11 @@ const html = `<!doctype html>
         { value:'fixture-alternate', name:'Fixture alternate model' }
       ] : [];
       return { ok:true, binding:copyBinding(), initialized:state.initialized, busy:state.status !== 'idle',
-        protocol:'ACP fixture', agentInfo:{ name:'OpenCode fixture', version:'1.0' }, authentication:'unknown',
-        authMethods:['fixture login'], modelOptions:options,
+        protocol:'ACP fixture', agentInfo:{ name:agentName, version:'1.0' }, authentication:state.authentication,
+        authMethods:scenario === 'auth-no-method' ? [] : [
+          { id:'fixture-browser', name:'Browser sign-in', type:'browser' },
+          { id:'fixture-terminal', name:'Terminal sign-in', type:'terminal' }
+        ], modelOptions:options,
         modelConfiguration:state.mode, currentModel:available ? state.binding.model : null,
         capabilities:{ modelSelectionSupported:true } };
     };
@@ -79,6 +86,8 @@ const html = `<!doctype html>
       { id:'agent:opencode', name:'OpenCode fixture', kind:'native', available:true, transport:'acp', transports:{acp:true,cli:true},
         transportCapabilities:{acp:{modelSelectionSupported:true},cli:{modelSelectionSupported:true}},
         description:'Local ACP test adapter' },
+      { id:'agent:workbuddy', name:'WorkBuddy', kind:'native', available:true, transport:'acp', transports:{acp:true},
+        transportCapabilities:{acp:{modelSelectionSupported:true}}, description:'WorkBuddy Desktop via ACP' },
       { id:'agent:pi', name:'Pi', kind:'native', available:true, transport:'cli', transports:{cli:true},
         transportCapabilities:{cli:{modelSelectionSupported:true}}, description:'CLI model input test' },
       { id:'api:fixture', name:'API fixture', kind:'api', available:true,
@@ -104,6 +113,33 @@ const html = `<!doctype html>
         }
         if (request.botId !== 'switcher' || request.expectedRevision !== state.binding.revision)
           return Promise.resolve({ ok:false, message:'Fixture revision mismatch' });
+        if (scenario.indexOf('auth-') === 0) {
+          state.authentication = 'required';
+          state.initialized = false;
+          state.binding.revision += 1;
+          return Promise.resolve(config());
+        }
+        state.initialized = true;
+        state.binding.revision += 1;
+        return Promise.resolve(config());
+      },
+      authenticateExecutor:request => {
+        calls.push({ method:'authenticateExecutor', request:{...request} });
+        if (request.botId !== 'switcher' || request.expectedRevision !== state.binding.revision || state.authentication !== 'required')
+          return Promise.resolve({ ok:false, message:'Fixture sign-in revision or state mismatch' });
+        if (scenario === 'auth-failed' && state.failAuthenticationOnce) {
+          state.failAuthenticationOnce = false;
+          return Promise.resolve({ ok:false, message:'Fixture sign-in denied by the provider' });
+        }
+        if (scenario === 'auth-slow' && !state.pendingAuthentication) {
+          return new Promise(resolve => { state.pendingAuthentication = () => resolve({ ok:false, message:'Fixture sign-in stopped' }); });
+        }
+        if (scenario === 'auth-late') {
+          const bindingAfterLogin = { ...state.binding, revision:state.binding.revision + 1 };
+          return new Promise(resolve => setTimeout(() => resolve({ ok:true, binding:bindingAfterLogin,
+            initialized:true, authentication:'authenticated', authMethods:[], modelOptions:[], modelConfiguration:'available' }), 400));
+        }
+        state.authentication = 'authenticated';
         state.initialized = true;
         state.binding.revision += 1;
         return Promise.resolve(config());
@@ -111,6 +147,7 @@ const html = `<!doctype html>
       stopExecutor:async botId => {
         calls.push({ method:'stopExecutor', botId });
         if (state.pendingInit) setTimeout(() => { const finish=state.pendingInit; state.pendingInit=null; finish(); }, 120);
+        if (state.pendingAuthentication) setTimeout(() => { const finish=state.pendingAuthentication; state.pendingAuthentication=null; finish(); }, 120);
         return inspect();
       },
       switchExecutor:async request => {
@@ -123,6 +160,7 @@ const html = `<!doctype html>
           bot.harness = ''; bot.agent = { id:request.executorId.slice(6), name:'OpenCode fixture', transport:request.transport || 'cli' };
         } else { bot.agent = null; bot.harness = request.executorId; }
         state.initialized = false;
+        state.authentication = 'unknown';
         return inspect();
       },
       resolveExecutor:async () => inspect(),
@@ -188,7 +226,9 @@ const layoutInsideDialog = async label => {
     };
     return { width:innerWidth,height:innerHeight,dialog:box('.ob-executor-switch-dialog'),
       targets:{ panel:box('.ob-executor-switch-acp'), status:box('.ob-executor-switch-acp-status'),
-        model:box('[data-executor-switch-acp-model]'), actions:box('.ob-executor-switch-acp-actions'),
+        model:box('[data-executor-switch-acp-model]'), authMethod:box('[data-executor-switch-acp-auth-method]'),
+        authLogin:box('[data-executor-switch-acp-login]'), authNote:box('.ob-executor-switch-acp-auth-note'),
+        actions:box('.ob-executor-switch-acp-actions'),
         footer:box('.ob-executor-switch-footer'), cancel:box('[data-executor-switch-cancel]'), submit:box('[data-executor-switch-submit]') } };
   });
   assert(result.dialog, label + ': dialog is visible');
@@ -209,6 +249,24 @@ const openDialog = async () => {
   assert.equal(await page.locator('[data-executor-switch-search]').evaluate(node => node === document.activeElement), true,
     'opening focuses executor search');
 };
+const enterAuthRequired = async ({ start='auth-required', lang='zh', theme='light', width=980, height=720 } = {}) => {
+  await page.goto(fixtureUrl + '?start=' + encodeURIComponent(start) + '&lang=' + encodeURIComponent(lang));
+  await page.emulateMedia({ colorScheme:theme, reducedMotion:'reduce' });
+  await page.setViewportSize({ width, height });
+  await openDialog();
+  await page.locator('[data-executor-switch-acp-initialize]').click();
+  await waitFor(() => /ACP reports that sign-in is required|ACP 报告需要登录/.test(
+    document.querySelector('.ob-executor-switch-acp-status')?.textContent || ''), 'initialize should report required sign-in');
+  assert.equal(await page.locator('[data-executor-switch-acp-model]').isVisible(), false,
+    'required sign-in cannot expose model choices before authentication');
+  assert.equal(await page.locator('[data-executor-switch-acp-login]').isVisible(), true,
+    'the sign-in action appears only after ACP reports it is required');
+  assert.equal(await page.locator('[data-executor-switch-acp-login]').isDisabled(), true,
+    'sign-in requires an explicit method selection');
+  await page.locator('[data-executor-switch-acp-auth-method]').selectOption('fixture-browser');
+  assert.equal(await page.locator('[data-executor-switch-acp-login]').isEnabled(), true,
+    'an advertised browser method enables explicit sign-in');
+};
 
 (async () => {
   const env = { ...process.env };
@@ -226,6 +284,15 @@ const openDialog = async () => {
   await page.emulateMedia({ colorScheme:'light', reducedMotion:'reduce' });
 
   await openDialog();
+  await page.locator('[data-executor-switch-search]').fill('WorkBuddy');
+  assert.equal(await page.locator('[data-executor-id="agent:workbuddy"]').isVisible(), true,
+    'the WorkBuddy catalog row is searchable');
+  assert.equal(await page.locator('[data-executor-id="agent:workbuddy"] .ob-executor-switch-option-logo img').getAttribute('src'),
+    'assets/agent-hud/workbuddy-light.png', 'WorkBuddy uses the existing light agent-hud art');
+  assert.equal(await page.locator('[data-executor-id="agent:workbuddy"] .ob-executor-switch-option-logo source').getAttribute('srcset'),
+    'assets/agent-hud/workbuddy-dark.png', 'WorkBuddy uses the existing dark agent-hud art');
+  await page.locator('[data-executor-switch-search]').fill('');
+  pass('WorkBuddy keeps its existing light/dark brand artwork in the executor catalog');
   const callsBeforeAcp = await fixtureCalls();
   assert.equal(callsBeforeAcp.filter(call => call.method === 'initializeExecutor').length, 0,
     'opening the dialog does not initialize');
@@ -266,7 +333,11 @@ const openDialog = async () => {
   assert.deepEqual(initCalls.map(call => Object.keys(call.request).sort()), [['botId','expectedRevision'],['botId','expectedRevision']],
     'initialization sends only bot id and expected revision');
   assert((await fixtureCalls()).some(call => call.method === 'inspectExecutor'), 'binding is inspected after init revision changes');
-  assert.match(await page.locator('.ob-executor-switch-acp-details').innerText(), /登录状态：未知/);
+  assert.match(await page.locator('.ob-executor-switch-acp-details').innerText(), /会话已建立，订阅调用待验证/);
+  assert.equal(await page.locator('[data-executor-switch-acp-auth-method]').isVisible(), false,
+    'advertised methods do not expose authentication unless ACP reports it is required');
+  assert.equal(await page.locator('[data-executor-switch-acp-login]').isVisible(), false,
+    'authentication action stays hidden while sign-in is not required');
   const choices = await page.locator('[data-executor-switch-acp-model] option').evaluateAll(nodes => nodes.map(node => ({value:node.value,text:node.textContent})));
   assert.deepEqual(choices, [
     { value:'', text:'选择模型…' },
@@ -308,6 +379,110 @@ const openDialog = async () => {
   await page.locator('[data-executor-switch-overlay]').waitFor({ state:'hidden' });
   await waitFor(() => document.activeElement === document.querySelector('[data-executor-switch-trigger]'), 'close restores trigger focus');
   pass('Escape closes the dialog and restores trigger focus');
+
+  await enterAuthRequired({ start:'auth-required', lang:'zh', theme:'light', width:980, height:720 });
+  const authChoices = await page.locator('[data-executor-switch-acp-auth-method] option').evaluateAll(nodes =>
+    nodes.map(node => ({ value:node.value, text:node.textContent })));
+  assert.deepEqual(authChoices, [
+    { value:'', text:'选择登录方式…' },
+    { value:'fixture-browser', text:'Browser sign-in' }
+  ], 'only advertised non-terminal sign-in choices are shown');
+  assert.match(await page.locator('.ob-executor-switch-acp-auth-note').innerText(), /已有登录状态可能被替换/);
+  assert.equal(await page.locator('.ob-executor-switch-acp input[type="password"]').count(), 0,
+    'OpenBot never requests provider credentials');
+  await page.locator('[data-executor-switch-acp-auth-method]').focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator('[data-executor-switch-acp-login]').evaluate(node => node === document.activeElement), true,
+    'keyboard navigation reaches the explicit sign-in action');
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.locator('[data-executor-switch-acp-auth-method]').evaluate(node => node === document.activeElement), true,
+    'keyboard navigation returns to the sign-in method selector');
+  const authLayout980 = await layoutInsideDialog('required sign-in at 980x720');
+  await screenshot('05-auth-required-zh-light-980.png');
+  pass('required sign-in shows an explicit method and consequence note, with no credential form');
+  await page.locator('[data-executor-switch-acp-login]').click();
+  await waitFor(() => {
+    const group=document.querySelector('.ob-executor-switch-acp-model-group');
+    return group && !group.hidden && group.querySelectorAll('option').length === 3;
+  }, 'successful explicit sign-in should expose ACP model choices');
+  assert.match(await page.locator('.ob-executor-switch-acp-details').innerText(), /已登录；订阅调用仍待验证/);
+  assert.equal(await page.locator('[data-executor-switch-acp-login]').isVisible(), false,
+    'login action hides after the explicit flow reports authenticated');
+  const authCalls = (await fixtureCalls()).filter(call => call.method === 'authenticateExecutor');
+  assert.equal(authCalls.length, 1);
+  assert.deepEqual(Object.keys(authCalls[0].request).sort(), ['botId','expectedRevision','methodId']);
+  assert.equal(authCalls[0].request.methodId, 'fixture-browser');
+  assert.equal(authCalls[0].request.expectedRevision, 5, 'sign-in uses the revision returned by initialization');
+  pass('initialization → required sign-in → authenticated model choices uses the exact revision and advertised method');
+
+  await enterAuthRequired({ start:'auth-required', lang:'en', theme:'dark', width:1440, height:900 });
+  assert.match(await page.locator('.ob-executor-switch-acp-status').innerText(), /Choose a method offered by the executor/);
+  const authLayout1440 = await layoutInsideDialog('required sign-in at 1440x900');
+  await screenshot('06-auth-required-en-dark-1440.png');
+  pass('English dark sign-in controls and stop/switch actions fit 1440x900');
+
+  await page.goto(fixtureUrl + '?start=auth-no-method&lang=en');
+  await page.emulateMedia({ colorScheme:'dark', reducedMotion:'reduce' });
+  await page.setViewportSize({ width:980, height:720 });
+  await openDialog();
+  await page.locator('[data-executor-switch-acp-initialize]').click();
+  await waitFor(() => /offers no supported method/.test(document.querySelector('.ob-executor-switch-acp-status')?.textContent || ''),
+    'required authentication without a supported choice');
+  assert.equal(await page.locator('[data-executor-switch-acp-auth-method]').isVisible(), false);
+  assert.equal(await page.locator('[data-executor-switch-acp-login]').isVisible(), false,
+    'no sign-in action appears without a supported advertised method');
+  assert.equal(await page.locator('[data-executor-switch-acp-refresh]').isVisible(), true,
+    'refresh remains available when the executor requires sign-in but provides no supported method');
+  pass('missing supported sign-in methods are reported without inventing a login action');
+
+  await enterAuthRequired({ start:'auth-failed', lang:'zh', theme:'light', width:980, height:720 });
+  await page.locator('[data-executor-switch-acp-login]').click();
+  await waitFor(() => {
+    const button=document.querySelector('[data-executor-switch-acp-login]');
+    return button && button.textContent.includes('重试登录');
+  }, 'denied sign-in should offer an explicit retry');
+  assert.match(await page.locator('.ob-executor-switch-acp-status').innerText(), /Fixture sign-in denied by the provider/);
+  assert.equal(await page.locator('[data-executor-switch-acp-model]').isVisible(), false,
+    'a denied sign-in does not expose models');
+  assert.equal(await page.locator('[data-executor-switch-acp-auth-method]').inputValue(), 'fixture-browser',
+    'the selected sign-in method remains available after denial');
+  await page.locator('[data-executor-switch-acp-login]').click();
+  await waitFor(() => {
+    const details=document.querySelector('.ob-executor-switch-acp-details');
+    const group=document.querySelector('.ob-executor-switch-acp-model-group');
+    return details?.textContent.includes('已登录；订阅调用仍待验证') && group && !group.hidden;
+  }, 'retry after denied sign-in should succeed and reveal models');
+  assert.equal((await fixtureCalls()).filter(call => call.method === 'authenticateExecutor').length, 2);
+  pass('denied sign-in preserves the method, reports the failure, and retries successfully');
+
+  await enterAuthRequired({ start:'auth-slow', lang:'en', theme:'dark', width:980, height:720 });
+  await page.locator('[data-executor-switch-acp-login]').click();
+  await page.locator('[data-executor-switch-acp-stop]').waitFor({ state:'visible' });
+  assert.equal(await page.locator('[data-executor-switch-acp-stop]').innerText(), 'Stop sign-in');
+  assert.equal(await page.locator('[data-executor-switch-submit]').isDisabled(), true,
+    'executor switching remains disabled while browser sign-in is pending');
+  await page.locator('[data-executor-switch-acp-stop]').click();
+  await waitFor(() => document.querySelector('[data-executor-switch-acp-login]')?.textContent.includes('Retry sign-in'),
+    'stopped sign-in should settle to a retryable state');
+  assert.equal((await fixtureCalls()).filter(call => call.method === 'stopExecutor').length, 1);
+  assert.equal(await page.locator('[data-executor-switch-submit]').isDisabled(), true,
+    'stopping sign-in does not switch the executor');
+  pass('pending sign-in keeps a visible stop action and never switches implicitly');
+
+  await enterAuthRequired({ start:'auth-late', lang:'en', theme:'dark', width:980, height:720 });
+  await page.locator('[data-executor-switch-acp-login]').click();
+  await waitFor(() => /Waiting for the executor sign-in flow/.test(
+    document.querySelector('.ob-executor-switch-acp-status')?.textContent || ''), 'delayed sign-in state');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-executor-switch-overlay]').waitFor({ state:'hidden' });
+  await openDialog();
+  await waitFor(() => /ACP reports that sign-in is required/.test(
+    document.querySelector('.ob-executor-switch-acp-status')?.textContent || ''), 'new dialog reads the current required sign-in state');
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('[data-executor-switch-acp-model]').isVisible(), false,
+    'a late sign-in response from a closed dialog cannot update the new context');
+  assert.equal(await page.locator('[data-executor-switch-acp-login]').isVisible(), true);
+  pass('late sign-in results are discarded after the dialog context changes');
 
   await page.goto(fixtureUrl + '?start=bound&lang=en');
   await page.emulateMedia({ colorScheme:'dark', reducedMotion:'reduce' });
@@ -386,6 +561,8 @@ const openDialog = async () => {
   pass('late ACP configuration response is ignored after dialog closure');
 
   report.layout980x720 = layout;
+  report.authLayout980x720 = authLayout980;
+  report.authLayout1440x900 = authLayout1440;
   fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify(report, null, 2) + '\n', { mode:0o600 });
   console.log(JSON.stringify(report, null, 2));
 })().catch(error => {

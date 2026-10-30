@@ -3,7 +3,7 @@ const semver = require('semver');
 const hostVersion = require('../package.json').version;
 const PLATFORMS = Object.freeze(['darwin-arm64', 'darwin-x64', 'win32-x64', 'win32-arm64', 'linux-x64', 'linux-arm64']);
 const LOGOS = Object.freeze(['generic', 'dsh', 'pi', 'legacy', 'codex', 'claude', 'gemini', 'kimi', 'qwen', 'grok', 'agy',
-  'opencode', 'cursor-agent', 'goose', 'copilot', 'amp', 'aider', 'codebuddy', 'cline']);
+  'opencode', 'cursor-agent', 'goose', 'copilot', 'amp', 'aider', 'codebuddy', 'workbuddy', 'cline']);
 const fail = () => Object.assign(new Error('适配包元数据无效'), { code: 'INVALID_MANIFEST' });
 const text = (value, max) => typeof value === 'string' && value.length > 0 && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
 const fields = (value, allowed) => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(key => allowed.includes(key));

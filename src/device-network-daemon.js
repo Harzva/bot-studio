@@ -71,11 +71,21 @@ function openEncryptedClient({home,create=false,fetch=globalThis.fetch}){
 }
 const authFailure=error=>[401,403].includes(error?.status)||['HT_CLIENT_AUTH_REQUIRED','HT_AUTH_REQUIRED','HT_PASSWORD_CHANGE_REQUIRED'].includes(error?.code);
 const retryable=error=>error?.code==='HT_CLIENT_NETWORK'||[408,429].includes(error?.status)||error?.status>=500&&error?.status<=599;
+// Only structured, known evidence is diagnostic; never copy remote error text/code.
+const errorCategory=error=>authFailure(error)?'authentication':error?.status===408?'timeout':error?.status===429?'rate_limited':
+  Number.isInteger(error?.status)&&error.status>=500&&error.status<=599?'server':error?.code==='HT_CLIENT_NETWORK'?'network':'unknown';
 
 async function runDeviceNetworkDaemon({home,client,signal,execute,name=os.hostname(),platform=process.platform,
   sleep=delay,now=Date.now,onEvent=()=>{},createPeer=createDeviceNetworkClient,heartbeatMs=15000,pollMs=1000,backoffMs=1000,maxBackoffMs=60000}){
   privateDirectory(home);
   let peer,attempt=0,connected=false,last=0,owner;
+  // Failures since the last successful registration or executor poll/tick;
+  // independent of attempt, which retains the existing backoff semantics.
+  let consecutiveFailures=0,lastHeartbeatAt=null;
+  const diagnostics=()=>({consecutiveFailures,lastHeartbeatAt});
+  // register is the existing presence heartbeat. Do not infer it from identity,
+  // process liveness, a poll, or offline cleanup. Times are Unix milliseconds.
+  const registered=()=>{last=now();lastHeartbeatAt=last;consecutiveFailures=0;};
   try{
     while(!signal?.aborted){
       try{
@@ -93,22 +103,27 @@ async function runDeviceNetworkDaemon({home,client,signal,execute,name=os.hostna
             peer=createPeer({dir,request:(action,input,options={})=>client.network(action,input,{...options,signal:action==='offline'?AbortSignal.timeout(3000):signal?AbortSignal.any([options.signal,signal].filter(Boolean)):options.signal}),name,platform,execute:executeWithStop});
           }
           if(signal?.aborted)break;
-          await peer.register();last=now();connected=true;
-          onEvent({type:'connected',deviceId:peer.id,executor:Boolean(execute)});
+          await peer.register();registered();connected=true;
+          onEvent({type:'connected',deviceId:peer.id,executor:Boolean(execute),...diagnostics()});
         }
-        if(now()-last>=heartbeatMs){await peer.register();last=now();}
+        if(now()-last>=heartbeatMs){await peer.register();registered();onEvent({type:'heartbeat',...diagnostics()});}
         // tick claims a new delivery once; a failed delivery/complete is never replayed here.
         const worked=execute?await peer.tick():false;
+        if(execute)consecutiveFailures=0;
         attempt=0;
         // Drain sequential deliveries immediately; pollMs is an empty-queue
         // backoff, so queued UI reads do not each add an idle delay.
         if(!worked)await sleep(pollMs,undefined,{signal});
       }catch(error){
         if(signal?.aborted)break;
-        if(authFailure(error)||!retryable(error))throw error;
+        consecutiveFailures++;
+        if(authFailure(error)||!retryable(error)){
+          onEvent({type:'disconnected',...diagnostics(),errorCategory:errorCategory(error)});
+          throw error;
+        }
         connected=false;
         const wait=Math.min(maxBackoffMs,backoffMs*2**Math.min(attempt++,16));
-        onEvent({type:'reconnecting',delayMs:wait});
+        onEvent({type:'reconnecting',delayMs:wait,...diagnostics(),errorCategory:errorCategory(error)});
         try{await sleep(wait,undefined,{signal});}catch(cause){if(!signal?.aborted)throw cause;}
       }
     }

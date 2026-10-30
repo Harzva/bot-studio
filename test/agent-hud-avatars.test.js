@@ -24,7 +24,7 @@ test('Agent identities survive renderer and companion validation without accepti
   assert.equal(catalog.forExecutor('agent:codex'),'agent-openai');
   assert.equal(catalog.forExecutor('agent:agy'),'agent-antigravity');
   assert.equal(catalog.forExecutor('agent:gemini'),null);
-  assert.equal(catalog.forExecutor('agent:workbuddy'),null,'artwork must not advertise a nonexistent adapter');
+  assert.equal(catalog.forExecutor('agent:workbuddy'),'agent-workbuddy','the admitted WorkBuddy adapter uses its existing artwork');
 });
 test('every renderer entry loads the shared Agent registry before avatar normalization',()=>{
   for(const name of ['index.html','desktop-pet.html','game-room-viewer.html']){

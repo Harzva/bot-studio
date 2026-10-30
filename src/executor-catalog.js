@@ -176,7 +176,7 @@ class ExecutorCatalog {
     const descriptions = specs.map(spec => this.describe('agent:' + spec.id));
     // agents.detectAgents treats an empty string as process.env.PATH. A lone
     // delimiter represents an intentionally empty search path without fallback.
-    const detected = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter, catalog: specs });
+    const detected = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter, env: this.env, catalog: specs });
     const byId = new Map(detected.map(row => [row.id, row]));
     return freeze({ ok: true, defaultExecutorId: 'dsh', executors: [
       ...this.aguiConnections().map(row => ({ ...this.describe('agui:' + row.id), available: row.enabled === true,
@@ -248,7 +248,7 @@ class ExecutorCatalog {
     if (model && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(model)) throw fail('EXECUTOR_REQUEST_INVALID', '本机模型名称无效');
     const selectedBinary = transport === 'appserver' ? codexAppServerBinary(this.env) : null;
     if (transport === 'appserver' && !selectedBinary) throw fail('BOT_EXECUTOR_UNAVAILABLE', '未检测到 Codex App Server，请安装 Codex 桌面端或 CLI');
-    const [found] = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter,
+    const [found] = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter, env: this.env,
       catalog: [selectedBinary ? { ...spec, bin: selectedBinary } : spec] });
     if (JSON.stringify(this.runtime.getSpec(id)) !== JSON.stringify(spec)) throw fail('EXECUTOR_CATALOG_CHANGED', '执行器目录已变化，请刷新后重试');
     if (found?.id !== id || found.installed !== true || typeof found.path !== 'string' || !path.isAbsolute(found.path)) {
@@ -275,6 +275,7 @@ class ExecutorCatalog {
       agent: { id, name: nativeName(spec), transport, acpSupported: !!spec.acp, model, ...(codexHome ? { codexHomeId: codexHome.id } : {}) },
       ...(codexHome ? { codexHome } : {}),
       model: id, capabilities, executableIdentity,
+      ...(found.launchIdentity ? { launchIdentity: found.launchIdentity } : {}),
       provenance: { adapterVersion: spec.adapter?.packageVersion || require('../package.json').version,
         ...(typeof found.version === 'string' ? { agentVersion: found.version } : {}),
         definitionSha256: crypto.createHash('sha256').update(JSON.stringify(spec)).digest('hex') } });

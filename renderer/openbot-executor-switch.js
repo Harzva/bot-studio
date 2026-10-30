@@ -32,6 +32,8 @@
   var acpConfigurationContext = '';
   var acpConfigurationLoading = false;
   var acpInitializationBusy = false;
+  var acpOperationKind = '';
+  var acpAuthMethodId = '';
   var acpConfigurationError = '';
   var acpConfigurationErrorKind = '';
   var acpConfigurationSequence = 0;
@@ -65,7 +67,7 @@
     codex: 'Codex', claude: 'Claude', gemini: 'Gemini', kimi: 'Kimi', qwen: 'Qwen',
     grok: 'Grok', agy: 'Antigravity', opencode: 'OpenCode',
     'cursor-agent': 'Cursor', goose: 'Goose', copilot: 'Copilot', amp: 'Amp',
-    aider: 'Aider', codebuddy: 'CodeBuddy', cline: 'Cline'
+    aider: 'Aider', codebuddy: 'CodeBuddy', workbuddy: 'WorkBuddy', cline: 'Cline'
   };
 
   function t(zh, en, params) {
@@ -128,22 +130,37 @@
 
   function logoElement(id, className) {
     var frame = make('span', className || 'ob-executor-switch-logo');
+    var brand = brandForId(id);
+    frame.dataset.brand = brand;
     frame.setAttribute('aria-hidden', 'true');
     var img = root.document.createElement('img');
     img.alt = '';
     img.width = 24;
     img.height = 24;
     img.decoding = 'async';
-    img.src = 'assets/agent-logos/' + logoFileForId(id);
+    var darkSource = null;
+    if (brand === 'workbuddy') {
+      var picture = root.document.createElement('picture');
+      darkSource = root.document.createElement('source');
+      darkSource.media = '(prefers-color-scheme: dark)';
+      darkSource.srcset = 'assets/agent-hud/workbuddy-dark.png';
+      picture.appendChild(darkSource);
+      img.src = 'assets/agent-hud/workbuddy-light.png';
+      picture.appendChild(img);
+      frame.appendChild(picture);
+    } else {
+      img.src = 'assets/agent-logos/' + logoFileForId(id);
+      frame.appendChild(img);
+    }
     img.addEventListener('error', function () {
       if (!img.dataset.fallback) {
         img.dataset.fallback = 'true';
+        if (darkSource) darkSource.removeAttribute('srcset');
         img.src = 'assets/agent-logos/generic.svg';
       } else {
         img.hidden = true;
       }
     });
-    frame.appendChild(img);
     return frame;
   }
 
@@ -193,6 +210,8 @@
       'Pair-programming CLI using one-shot question and answer calls; permissions follow the CLI configuration'],
     'agent:codebuddy': ['腾讯 CodeBuddy 命令行智能体，通过公开 ACP 协议接入；不是 WorkBuddy 桌面；权限由该 CLI 自身配置管理',
       'Tencent CodeBuddy CLI via public ACP; separate from WorkBuddy Desktop. Permissions follow the CLI configuration'],
+    'agent:workbuddy': ['WorkBuddy 桌面智能体，通过 ACP 接入；登录由 WorkBuddy 提供，权限沿用其配置',
+      'WorkBuddy Desktop agent via ACP. WorkBuddy provides sign-in, and permissions follow its configuration'],
     'agent:cline': ['Cline CLI，通过公开 ACP 接入；权限由该 CLI 自身配置管理',
       'Cline CLI via public ACP; permissions follow the CLI configuration']
   };
@@ -249,6 +268,15 @@
   function mountTrigger(bot) {
     if (!header || !bot || !bridge || typeof bridge.listExecutors !== 'function' ||
         typeof bridge.inspectExecutor !== 'function' || typeof bridge.switchExecutor !== 'function') return;
+    if (bot.executionLocation === 'node') {
+      // A node Bot uses the executor configured on its node. The local switch
+      // only changes this machine's binding; change the execution location
+      // through Settings before offering local executor choices.
+      if (trigger && trigger.isConnected) trigger.remove();
+      trigger = null;
+      latestTriggerKey = '';
+      return;
+    }
     if (!trigger || !trigger.isConnected) {
       trigger = makeTrigger();
       latestTriggerKey = '';
@@ -719,11 +747,37 @@
     els.acpDetails = acpDetails;
     acpPanel.appendChild(acpDetails);
 
+    var acpAuthMethodGroup = make('div', 'ob-executor-switch-field ob-executor-switch-acp-auth-group');
+    acpAuthMethodGroup.hidden = true;
+    var acpAuthMethodLabel = make('label', '', t('登录方式', 'Sign-in method'));
+    acpAuthMethodLabel.htmlFor = 'ob-executor-switch-acp-auth-method';
+    var acpAuthMethod = make('select', 'ob-executor-switch-select ob-executor-switch-acp-auth-method');
+    acpAuthMethod.id = 'ob-executor-switch-acp-auth-method';
+    acpAuthMethod.dataset.executorSwitchAcpAuthMethod = 'true';
+    acpAuthMethod.addEventListener('change', onAcpAuthMethodChange);
+    acpAuthMethodGroup.appendChild(acpAuthMethodLabel);
+    acpAuthMethodGroup.appendChild(acpAuthMethod);
+    els.acpAuthMethodGroup = acpAuthMethodGroup;
+    els.acpAuthMethod = acpAuthMethod;
+    acpPanel.appendChild(acpAuthMethodGroup);
+
+    var acpAuthNote = make('p', 'ob-executor-switch-acp-auth-note', t(
+      '此操作会打开执行器提供的授权流程；已有登录状态可能被替换。请在打开的页面完成，OpenBot 不会收集密码。',
+      'This opens the executor’s sign-in flow and may replace an existing login. Finish in the opened page; OpenBot never collects your password.'));
+    acpAuthNote.id = 'ob-executor-switch-acp-auth-note';
+    acpAuthNote.hidden = true;
+    els.acpAuthNote = acpAuthNote;
+    acpPanel.appendChild(acpAuthNote);
+
     var acpActions = make('div', 'ob-executor-switch-acp-actions');
     var acpInitialize = make('button', 'ob-executor-switch-acp-initialize', t('初始化 ACP 会话', 'Initialize ACP session'));
     acpInitialize.type = 'button';
     acpInitialize.dataset.executorSwitchAcpInitialize = 'true';
     acpInitialize.addEventListener('click', initializeAcp);
+    var acpLogin = make('button', 'ob-executor-switch-acp-initialize ob-executor-switch-acp-login', t('登录', 'Sign in'));
+    acpLogin.type = 'button';
+    acpLogin.dataset.executorSwitchAcpLogin = 'true';
+    acpLogin.addEventListener('click', authenticateAcp);
     var acpRetry = make('button', 'ob-executor-switch-text-button ob-executor-switch-acp-retry', t('重试读取', 'Retry read'));
     acpRetry.type = 'button';
     acpRetry.dataset.executorSwitchAcpRetry = 'true';
@@ -737,11 +791,13 @@
     acpRefresh.dataset.executorSwitchAcpRefresh = 'true';
     acpRefresh.addEventListener('click', function () { readAcpConfiguration(true); });
     acpActions.appendChild(acpInitialize);
+    acpActions.appendChild(acpLogin);
     acpActions.appendChild(acpRetry);
     acpActions.appendChild(acpStop);
     acpActions.appendChild(acpRefresh);
     els.acpActions = acpActions;
     els.acpInitialize = acpInitialize;
+    els.acpLogin = acpLogin;
     els.acpRetry = acpRetry;
     els.acpStop = acpStop;
     els.acpRefresh = acpRefresh;
@@ -1033,6 +1089,7 @@
     acpConfiguration = null;
     acpConfigurationContext = '';
     acpConfigurationLoading = false;
+    acpAuthMethodId = '';
     acpConfigurationError = '';
     acpConfigurationErrorKind = '';
     acpStopBusy = false;
@@ -1075,7 +1132,8 @@
   }
 
   function acpModelOptions(configuration) {
-    if (!configuration || configuration.initialized !== true || configuration.modelConfiguration !== 'available' ||
+    if (!configuration || configuration.initialized !== true || configuration.authentication === 'required' ||
+        configuration.modelConfiguration !== 'available' ||
         !Array.isArray(configuration.modelOptions) || !configuration.modelOptions.length) return [];
     var seen = Object.create(null);
     var options = [];
@@ -1088,6 +1146,27 @@
     return options;
   }
 
+  function acpAuthMethodOptions(configuration) {
+    if (!configuration || configuration.authentication !== 'required' || !Array.isArray(configuration.authMethods)) return [];
+    var seen = Object.create(null);
+    var methods = [];
+    for (var i = 0; i < configuration.authMethods.length; i += 1) {
+      var method = configuration.authMethods[i];
+      if (!method || typeof method.id !== 'string' || !method.id || typeof method.name !== 'string' || !method.name ||
+          typeof method.type !== 'string' || !method.type || method.type === 'terminal' || seen[method.id]) continue;
+      seen[method.id] = true;
+      methods.push({ id: method.id, name: method.name, type: method.type });
+    }
+    return methods;
+  }
+
+  function currentAcpAuthMethodId() {
+    var configuration = currentAcpConfiguration();
+    var methods = acpAuthMethodOptions(configuration);
+    if (!configuration || !methods.length || !els.acpAuthMethod) return '';
+    return methods.some(function (method) { return method.id === els.acpAuthMethod.value; }) ? els.acpAuthMethod.value : '';
+  }
+
   function currentAcpModelValue() {
     var configuration = currentAcpConfiguration();
     var options = acpModelOptions(configuration);
@@ -1095,7 +1174,7 @@
     return options.some(function (choice) { return choice.value === els.acpModel.value; }) ? els.acpModel.value : '';
   }
 
-  function readAcpConfiguration(force) {
+  function readAcpConfiguration(force, preserveError) {
     var row = selectedRow();
     if (!opened || !isBoundAcpSelection(row, selectedTransport)) {
       invalidateAcpConfiguration();
@@ -1117,8 +1196,10 @@
     acpConfiguration = null;
     acpConfigurationContext = '';
     acpConfigurationLoading = true;
-    acpConfigurationError = '';
-    acpConfigurationErrorKind = '';
+    if (!preserveError) {
+      acpConfigurationError = '';
+      acpConfigurationErrorKind = '';
+    }
     acpStopError = '';
     render();
     callResult(bridge.getExecutorConfiguration(context.botId)).then(function (result) {
@@ -1134,6 +1215,10 @@
       acpConfiguration = result;
       acpConfigurationContext = context.key;
       acpConfigurationLoading = false;
+      if (preserveError && acpConfigurationErrorKind === 'authenticate' && result.authentication === 'authenticated') {
+        acpConfigurationError = '';
+        acpConfigurationErrorKind = '';
+      }
       render();
     }).catch(function (error) {
       if (!acpContextStillCurrent(context, true)) return;
@@ -1309,15 +1394,22 @@
     var isBound = isBoundAcpSelection(row, selectedTransport);
     var configuration = currentAcpConfiguration();
     var options = acpModelOptions(configuration);
+    var authMethods = acpAuthMethodOptions(configuration);
+    var authRequired = !!configuration && configuration.authentication === 'required';
+    var showAuth = isBound && authRequired && authMethods.length > 0;
     var idle = currentStatus() === 'idle' && snapshot && snapshot.busy !== true;
     var revisionReady = !!(binding && Number.isSafeInteger(binding.revision));
     var canInitialize = isBound && idle && revisionReady && !loading && !actionBusy && !acpConfigurationLoading &&
+      !(configuration && configuration.busy === true) && !authRequired;
+    var canAuthenticate = showAuth && idle && revisionReady && !loading && !actionBusy && !acpConfigurationLoading &&
       !(configuration && configuration.busy === true);
 
     var statusText;
     if (!snapshot || loading) statusText = t('正在读取 Bot 绑定…', 'Reading this Bot’s binding…');
     else if (!isBound) statusText = t('先切换并绑定此 ACP 执行器，再初始化以读取真实模型选项。切换本身不会启动会话或任务。',
       'Switch this Bot to the ACP executor first. Then initialize it to read real model options. Switching alone starts no session or task.');
+    else if (acpInitializationBusy && acpOperationKind === 'authenticate') statusText = t('正在等待执行器完成登录；请在打开的授权页面继续，不会运行任务。',
+      'Waiting for the executor sign-in flow. Continue in its authorization page; no task is running.');
     else if (acpInitializationBusy) statusText = t('正在打开当前绑定的 ACP 会话；不会发送提示词。',
       'Opening the bound ACP session. No prompt is being sent.');
     else if (acpConfigurationLoading) statusText = t('正在读取已有 ACP 会话配置；此读取不会启动进程。',
@@ -1327,6 +1419,10 @@
       'ACP configuration has not been read. Retry the read, or explicitly initialize while idle.');
     else if (configuration.busy === true || snapshot.busy === true || currentStatus() !== 'idle') statusText = t('当前执行器忙碌或待核对；请先让本轮结束并完成必要核查。',
       'The executor is busy or needs review. Let the current turn settle and complete any required review first.');
+    else if (authRequired && !authMethods.length) statusText = t('ACP 报告需要登录，但没有提供可用的登录方式。请刷新配置后重试。',
+      'ACP reports that sign-in is required but offers no supported method. Refresh the configuration and try again.');
+    else if (authRequired) statusText = t('ACP 报告需要登录。选择一种执行器提供的方式继续。',
+      'ACP reports that sign-in is required. Choose a method offered by the executor to continue.');
     else if (configuration.initialized !== true) statusText = t('ACP 会话尚未初始化。初始化会打开当前绑定的执行器，不发送提示词。',
       'The ACP session is not initialized. Initialization opens the bound executor without a prompt.');
     else if (configuration.modelConfiguration === 'ambiguous') statusText = t('ACP 暴露了多个模型设置，当前无法安全确定要用哪一个。',
@@ -1335,8 +1431,8 @@
       'The ACP session did not provide a selectable model option. No options are guessed or added here.');
     else if (!currentAcpModelValue()) statusText = t('请选择 ACP 实际提供的模型。保存后，下次任务会重新握手确认。',
       'Choose a model offered by ACP. After saving, the next task will handshake again to confirm it.');
-    else statusText = t('选择并保存模型后，下次任务会重新握手确认。登录状态仍未知。',
-      'After saving the selected model, the next task will handshake again to confirm it. Login status remains unknown.');
+    else statusText = t('选择并保存模型后，下次任务会重新握手确认。',
+      'After saving the selected model, the next task will handshake again to confirm it.');
     els.acpStatus.dataset.state = acpConfigurationError || acpStopError ? 'error' : acpInitializationBusy || acpConfigurationLoading ? 'busy' : 'normal';
     if (acpStopError) statusText += ' ' + t('停止请求失败：{error}', 'Stop request failed: {error}', { error: acpStopError });
     if (acpNotice) statusText += ' ' + acpNotice;
@@ -1403,20 +1499,51 @@
       els.acpModel.removeAttribute('aria-describedby');
     }
 
+    var authSignature = configuration && acpConfigurationContext
+      ? acpConfigurationContext + '|auth|' + JSON.stringify(authMethods)
+      : 'empty|' + (binding ? acpContextKey(binding) : '');
+    if (els.acpAuthMethod.dataset.renderKey !== authSignature) {
+      var authNodes = root.document.createDocumentFragment();
+      var authPlaceholder = root.document.createElement('option');
+      authPlaceholder.value = '';
+      authPlaceholder.textContent = t('选择登录方式…', 'Choose a sign-in method…');
+      authNodes.appendChild(authPlaceholder);
+      authMethods.forEach(function (method) {
+        var option = root.document.createElement('option');
+        option.value = method.id;
+        option.textContent = method.name;
+        authNodes.appendChild(option);
+      });
+      els.acpAuthMethod.replaceChildren(authNodes);
+      var authChoice = authMethods.find(function (method) { return method.id === acpAuthMethodId; });
+      els.acpAuthMethod.value = authChoice ? authChoice.id : '';
+      if (configuration && configuration.authentication === 'required') acpAuthMethodId = authChoice ? authChoice.id : '';
+      els.acpAuthMethod.dataset.renderKey = authSignature;
+    }
+    els.acpAuthMethodGroup.hidden = !showAuth;
+    els.acpAuthMethod.disabled = actionBusy || loading || !idle || !!(configuration && configuration.busy === true);
+    els.acpAuthNote.hidden = !showAuth;
+    if (showAuth) {
+      els.acpAuthMethod.setAttribute('aria-describedby', 'ob-executor-switch-acp-auth-note');
+      els.acpLogin.setAttribute('aria-describedby', 'ob-executor-switch-acp-auth-note');
+    } else {
+      els.acpAuthMethod.removeAttribute('aria-describedby');
+      els.acpLogin.removeAttribute('aria-describedby');
+    }
+
     var details = [];
-    if (configuration && configuration.initialized === true) {
-      details.push(t('登录状态：未知', 'Login status: unknown'));
+    if (configuration && configuration.initialized === true && configuration.authentication !== 'required') {
+      if (configuration.authentication === 'authenticated') {
+        details.push(t('已登录；订阅调用仍待验证', 'Signed in; plan access is still unverified'));
+      } else {
+        details.push(t('会话已建立，订阅调用待验证', 'Session established; plan access is still unverified'));
+      }
       if (configuration.protocol) details.push(t('协议 {protocol}', 'Protocol {protocol}', { protocol: String(configuration.protocol) }));
       var agentInfo = configuration.agentInfo;
       if (agentInfo && typeof agentInfo === 'object') {
         var agentName = [agentInfo.name, agentInfo.version].filter(Boolean).map(String).join(' ');
         if (agentName) details.push(t('智能体 {name}', 'Agent {name}', { name: agentName }));
       }
-      var authMethods = Array.isArray(configuration.authMethods) ? configuration.authMethods.map(function (method) {
-        if (typeof method === 'string') return method;
-        return method && (method.name || method.id || method.label) ? String(method.name || method.id || method.label) : '';
-      }).filter(Boolean) : [];
-      if (authMethods.length) details.push(t('ACP 报告的认证方式：{methods}', 'Authentication methods reported by ACP: {methods}', { methods: authMethods.join(', ') }));
     }
     els.acpDetails.textContent = details.join(' · ');
     els.acpDetails.hidden = details.length === 0;
@@ -1426,12 +1553,18 @@
     els.acpInitialize.textContent = acpConfigurationErrorKind === 'initialize'
       ? t('重试初始化', 'Retry initialization') : t('初始化 ACP 会话', 'Initialize ACP session');
     els.acpInitialize.disabled = !canInitialize;
+    els.acpLogin.hidden = !showAuth || acpConfigurationErrorKind === 'read';
+    els.acpLogin.textContent = acpConfigurationErrorKind === 'authenticate'
+      ? t('重试登录', 'Retry sign-in') : t('登录', 'Sign in');
+    els.acpLogin.disabled = !canAuthenticate || !currentAcpAuthMethodId();
     els.acpRetry.hidden = !isBound || !acpConfigurationError || acpConfigurationErrorKind !== 'read';
     els.acpRetry.disabled = acpConfigurationLoading || actionBusy;
     els.acpStop.hidden = !acpInitializationBusy;
-    els.acpStop.textContent = acpStopError ? t('重试停止', 'Retry stop') : acpStopRequested ? t('已请求停止', 'Stop requested') : t('停止初始化', 'Stop initialization');
+    els.acpStop.textContent = acpStopError ? t('重试停止', 'Retry stop') : acpStopRequested ? t('已请求停止', 'Stop requested') :
+      acpOperationKind === 'authenticate' ? t('停止登录', 'Stop sign-in') : t('停止初始化', 'Stop initialization');
     els.acpStop.disabled = acpStopBusy || acpStopRequested;
-    els.acpRefresh.hidden = !isBound || !configuration || configuration.initialized !== true || acpInitializationBusy;
+    els.acpRefresh.hidden = !isBound || !configuration ||
+      (configuration.initialized !== true && !authRequired) || acpInitializationBusy;
     els.acpRefresh.disabled = acpConfigurationLoading || actionBusy;
   }
 
@@ -1584,6 +1717,7 @@
     modelDrafts = Object.create(null);
     invalidateAcpConfiguration();
     acpInitializationBusy = false;
+    acpOperationKind = '';
     acpOperationContext = null;
     acpNotice = '';
     activeOptionId = '';
@@ -1609,6 +1743,7 @@
     loading = false;
     actionBusy = false;
     acpInitializationBusy = false;
+    acpOperationKind = '';
     acpOperationContext = null;
     acpNotice = '';
     invalidateAcpConfiguration();
@@ -1659,7 +1794,7 @@
     });
   }
 
-  function refreshInspectionAfterAcpFailure(context) {
+  function refreshInspectionAfterAcpFailure(context, refreshConfiguration, kind) {
     if (!bridge || typeof bridge.inspectExecutor !== 'function' || !acpContextIdentityStillCurrent(context)) return;
     callResult(bridge.inspectExecutor(context.botId)).then(function (inspection) {
       if (!acpContextIdentityStillCurrent(context)) return;
@@ -1667,13 +1802,15 @@
       if (!binding || binding.executorId !== context.executorId || binding.transport !== context.transport ||
           binding.generation !== context.generation) {
         snapshot = inspection || null;
-        actionError = t('初始化后绑定已变化。请重新读取当前执行器状态。',
-          'The binding changed during initialization. Read the current executor state again.');
+        actionError = kind === 'authenticate'
+          ? t('登录期间绑定已变化。请重新读取当前执行器状态。', 'The binding changed during sign-in. Read the current executor state again.')
+          : t('初始化期间绑定已变化。请重新读取当前执行器状态。', 'The binding changed during initialization. Read the current executor state again.');
         render();
         return;
       }
       snapshot = inspection;
       render();
+      if (refreshConfiguration) readAcpConfiguration(true, true);
     }).catch(function (error) {
       if (!acpContextIdentityStillCurrent(context)) return;
       snapshot = null;
@@ -1682,16 +1819,22 @@
     });
   }
 
-  function initializeAcp() {
+  function runAcpOperation(kind, methodId) {
+    var authenticating = kind === 'authenticate';
     var binding = snapshot && snapshot.binding;
     var row = selectedRow();
     var configuration = currentAcpConfiguration();
     if (!isBoundAcpSelection(row, selectedTransport) || !binding || currentStatus() !== 'idle' ||
         snapshot.busy === true || loading || actionBusy || acpConfigurationLoading ||
         (configuration && configuration.busy === true) || !Number.isSafeInteger(binding.revision)) return;
-    if (!bridge || typeof bridge.initializeExecutor !== 'function') {
-      acpConfigurationError = t('ACP 初始化接口不可用。', 'ACP initialization is unavailable.');
-      acpConfigurationErrorKind = 'initialize';
+    var methods = acpAuthMethodOptions(configuration);
+    if (authenticating && (!methodId || !methods.some(function (method) { return method.id === methodId; }))) return;
+    var method = authenticating ? 'authenticateExecutor' : 'initializeExecutor';
+    if (!bridge || typeof bridge[method] !== 'function') {
+      acpConfigurationError = authenticating
+        ? t('ACP 登录接口不可用。', 'ACP sign-in is unavailable.')
+        : t('ACP 初始化接口不可用。', 'ACP initialization is unavailable.');
+      acpConfigurationErrorKind = kind;
       render();
       return;
     }
@@ -1699,12 +1842,15 @@
     var sequence = ++acpConfigurationSequence;
     var context = captureAcpContext(sequence);
     acpOperationContext = context;
-    acpConfiguration = null;
-    acpConfigurationContext = '';
+    if (!authenticating) {
+      acpConfiguration = null;
+      acpConfigurationContext = '';
+    }
     acpConfigurationError = '';
     acpConfigurationErrorKind = '';
     acpConfigurationLoading = false;
     acpInitializationBusy = true;
+    acpOperationKind = kind;
     acpStopBusy = false;
     acpStopRequested = false;
     acpStopError = '';
@@ -1714,30 +1860,34 @@
     actionNotice = '';
     render();
 
-    callResult(bridge.initializeExecutor({ botId: context.botId, expectedRevision: context.revision })).then(function (result) {
+    var request = { botId: context.botId, expectedRevision: context.revision };
+    if (authenticating) request.methodId = methodId;
+    callResult(bridge[method](request)).then(function (result) {
       if (!acpContextStillCurrent(context, false)) return;
-      var initializedBinding = result.binding;
-      if (!initializedBinding || initializedBinding.executorId !== context.executorId ||
-          initializedBinding.transport !== context.transport || initializedBinding.generation !== context.generation ||
-          !Number.isSafeInteger(initializedBinding.revision) || initializedBinding.revision <= context.revision) {
-        throw new Error(t('初始化没有返回更新后的绑定版本。请读取当前状态后重试。',
-          'Initialization did not return a newer binding revision. Read the current state before retrying.'));
+      var operatedBinding = result.binding;
+      if (!operatedBinding || operatedBinding.executorId !== context.executorId ||
+          operatedBinding.transport !== context.transport || operatedBinding.generation !== context.generation ||
+          !Number.isSafeInteger(operatedBinding.revision) || operatedBinding.revision <= context.revision) {
+        throw new Error(authenticating
+          ? t('登录没有返回更新后的绑定版本。请读取当前状态后重试。', 'Sign-in did not return a newer binding revision. Read the current state before retrying.')
+          : t('初始化没有返回更新后的绑定版本。请读取当前状态后重试。', 'Initialization did not return a newer binding revision. Read the current state before retrying.'));
       }
       return callResult(bridge.inspectExecutor(context.botId)).then(function (inspection) {
         if (!acpContextStillCurrent(context, false)) return;
         var inspectedBinding = inspection && inspection.binding;
         if (!inspectedBinding || inspectedBinding.executorId !== context.executorId ||
             inspectedBinding.transport !== context.transport || inspectedBinding.generation !== context.generation ||
-            !Number.isSafeInteger(inspectedBinding.revision) || inspectedBinding.revision < initializedBinding.revision) {
-          throw new Error(t('初始化后无法确认当前绑定。请重新读取状态。',
-            'The current binding could not be confirmed after initialization. Read the state again.'));
+            !Number.isSafeInteger(inspectedBinding.revision) || inspectedBinding.revision < operatedBinding.revision) {
+          throw new Error(authenticating
+            ? t('登录后无法确认当前绑定。请重新读取状态。', 'The current binding could not be confirmed after sign-in. Read the state again.')
+            : t('初始化后无法确认当前绑定。请重新读取状态。', 'The current binding could not be confirmed after initialization. Read the state again.'));
         }
         snapshot = inspection;
         acpInitializationBusy = false;
+        acpOperationKind = '';
         actionBusy = false;
         acpOperationContext = null;
-        acpNotice = t('ACP 会话已打开，未发送提示词；登录状态仍未知。',
-          'ACP session opened without a prompt; login status remains unknown.');
+        acpNotice = '';
         actionNotice = '';
         invalidateAcpConfiguration();
         render();
@@ -1747,11 +1897,14 @@
       if (!acpContextStillCurrent(context, false)) return;
       acpConfigurationSequence += 1;
       acpConfigurationLoading = false;
-      acpConfiguration = null;
-      acpConfigurationContext = '';
+      if (!authenticating) {
+        acpConfiguration = null;
+        acpConfigurationContext = '';
+      }
       acpConfigurationError = apiFailureMessage(error);
-      acpConfigurationErrorKind = 'initialize';
+      acpConfigurationErrorKind = kind;
       acpInitializationBusy = false;
+      acpOperationKind = '';
       acpStopBusy = false;
       acpStopRequested = false;
       acpStopError = '';
@@ -1759,8 +1912,16 @@
       actionBusy = false;
       acpNotice = '';
       render();
-      refreshInspectionAfterAcpFailure(context);
+      refreshInspectionAfterAcpFailure(context, authenticating, kind);
     });
+  }
+
+  function initializeAcp() {
+    runAcpOperation('initialize', '');
+  }
+
+  function authenticateAcp() {
+    runAcpOperation('authenticate', currentAcpAuthMethodId());
   }
 
   function stopAcpInitialization() {
@@ -1778,7 +1939,7 @@
       snapshot = result;
       acpStopBusy = false;
       acpStopRequested = true;
-      acpNotice = t('已请求停止初始化；等待宿主确认当前状态。',
+      acpNotice = t('已请求停止当前操作；等待宿主确认状态。',
         'Stop requested. Waiting for the host to confirm the current state.');
       render();
     }).catch(function (error) {
@@ -1792,6 +1953,7 @@
 
   function retryAcpConfiguration() {
     if (acpConfigurationErrorKind === 'initialize') initializeAcp();
+    else if (acpConfigurationErrorKind === 'authenticate') authenticateAcp();
     else if (acpConfigurationErrorKind === 'read') readAcpConfiguration(true);
   }
 
@@ -1804,6 +1966,19 @@
     modelDrafts[modelKey(row.id, selectedTransport)] = value;
     acpNotice = '';
     if (acpConfigurationError) {
+      acpConfigurationError = '';
+      acpConfigurationErrorKind = '';
+    }
+    render();
+  }
+
+  function onAcpAuthMethodChange() {
+    var methods = acpAuthMethodOptions(currentAcpConfiguration());
+    var methodId = String(els.acpAuthMethod.value || '');
+    if (methodId && !methods.some(function (method) { return method.id === methodId; })) return;
+    acpAuthMethodId = methodId;
+    acpNotice = '';
+    if (acpConfigurationErrorKind === 'authenticate') {
       acpConfigurationError = '';
       acpConfigurationErrorKind = '';
     }

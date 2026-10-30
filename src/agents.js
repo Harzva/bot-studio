@@ -16,6 +16,29 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const { resolveBuddyLaunch } = require('./buddy-launch');
+const isBuddy = spec => ['codebuddy', 'workbuddy'].includes(spec?.id) && !spec.adapter;
+function launchIdentity(launch) {
+  return [...new Set(launch.identityPaths.map(file => fs.realpathSync(file)))].sort().map(file => {
+    const stat = fs.statSync(file);
+    return { path: file, dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs };
+  });
+}
+function agentLaunch(spec, opts = {}) {
+  if (!isBuddy(spec)) return null;
+  const env = { ...(opts.env || process.env) };
+  if (spec.id === 'codebuddy' && opts.bin) env.OPENBOT_CODEBUDDY_BIN = opts.bin;
+  const launch = resolveBuddyLaunch(spec.id, { env, pathEnv: opts.pathEnv ?? env.PATH });
+  if (!launch) throw Object.assign(new Error(spec.id === 'workbuddy' ? '没有找到配套的 WorkBuddy App 与内置执行器' : '没有找到独立 CodeBuddy CLI；WorkBuddy 内置程序不能代用'), { code: 'BOT_EXECUTOR_UNAVAILABLE' });
+  if (opts.bin && fs.realpathSync(opts.bin) !== fs.realpathSync(launch.path)) throw Object.assign(new Error('执行器安装已变化，请重新检查'), { code: 'EXECUTOR_EXECUTABLE_CHANGED' });
+  if (opts.expectedLaunchIdentity) {
+    const current = launchIdentity(launch);
+    if (JSON.stringify(current) !== JSON.stringify(opts.expectedLaunchIdentity)) throw Object.assign(new Error('执行器运行时或安装目录已变化，请重新检查'), { code: 'EXECUTOR_EXECUTABLE_CHANGED' });
+  }
+  launch.command = fs.realpathSync(launch.command);
+  if (launch.args.length) launch.args[0] = fs.realpathSync(launch.args[0]);
+  return launch;
+}
 
 const IS_WIN = process.platform === 'win32';
 
@@ -179,6 +202,9 @@ CATALOG.push({ id: 'codebuddy', name: 'CodeBuddy Code', vendor: 'Tencent', bin: 
   desc: '腾讯 CodeBuddy 命令行智能体，通过公开 ACP 协议接入；不是 WorkBuddy 桌面',
   site: 'https://www.codebuddy.ai/docs/cli/acp', cli: null, acp: { args: ['--acp'] },
   defaultTransport: 'acp' });
+CATALOG.push({ id: 'workbuddy', name: 'WorkBuddy', vendor: 'Tencent', bin: 'workbuddy',
+  desc: '使用 WorkBuddy App 配套执行器和原生登录，通过 ACP 执行任务',
+  site: 'https://www.workbuddy.cn', cli: null, acp: { args: ['--acp'] }, defaultTransport: 'acp' });
 
 Object.assign(CATALOG.find(spec => spec.id === 'kimi'), { acp: { args: ['acp'] },
   desc: 'Kimi Code；新建 Bot 默认公开 ACP，保留原 CLI 入口', acpNote: 'kimi acp；登录及能力以已安装版本实际回包为准' });
@@ -283,8 +309,9 @@ async function detectAgents(opts) {
   const pathEnv = o.pathEnv || process.env.PATH || '';
   const list = o.catalog || CATALOG;
   const res = await Promise.all(list.map(async (spec) => {
-    const found = findBin(spec.bin, pathEnv);
-    const version = found ? await probeVersion(found, o.versionTimeout || 2500, o.env) : '';
+    const launch = isBuddy(spec) ? resolveBuddyLaunch(spec.id, { env: o.env || process.env, pathEnv }) : null;
+    const found = isBuddy(spec) ? launch?.path || '' : findBin(spec.bin, pathEnv);
+    const version = launch ? launch.version || '' : found ? await probeVersion(found, o.versionTimeout || 2500, o.env) : '';
     return {
       id: spec.id,
       name: spec.name,
@@ -294,6 +321,7 @@ async function detectAgents(opts) {
       path: found,
       installed: !!found,
       version,
+      ...(launch ? { launchIdentity: launchIdentity(launch) } : {}),
       adapter: adapterRegistry.get(spec.id) ? { sha256: adapterRegistry.digest(spec.id),
         ...projectCapabilities(adapterRegistry.get(spec.id)) } : null,
       authentication: 'unknown',
@@ -800,6 +828,12 @@ class AcpClient {
     this.capabilities = res.agentCapabilities || {};
     return res;
   }
+  async authenticate(methodId, timeoutMs) {
+    const method = this.snapshot().authMethods?.find(item => item.id === methodId);
+    if (!method || method.type === 'terminal') throw Object.assign(new Error('请选择当前执行器提供的浏览器登录方式'), { code: 'ACP_AUTH_METHOD_UNSUPPORTED' });
+    await this.request('authenticate', { methodId }, timeoutMs || 180000);
+    return true;
+  }
   async newSession(cwd, timeoutMs) {
     this.sessionEpoch++;
     const res = await this.request('session/new', { cwd: cwd || this.cwd, mcpServers: this.mcpServers }, timeoutMs || 30000);
@@ -849,9 +883,22 @@ class AcpClient {
     }
     return state;
   }
-  prompt(sessionId, text, timeoutMs) {
+  async prompt(sessionId, text, timeoutMs) {
     this.sessionId = sessionId;
-    return this.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] }, timeoutMs || 180000);
+    const result = await this.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] }, timeoutMs || 180000);
+    // Buddy reports some failed requests inside a successful JSON-RPC result.
+    // A refusal/FAILED_MODEL_REQUEST is not a completed model turn.
+    let error = result?._meta?.['codebuddy.ai/errorMessage'];
+    if (typeof error === 'string' && error.length <= 65536) {
+      try { error = JSON.parse(error); } catch { error = { message: error }; }
+    }
+    if (error || result?._meta?.['codebuddy.ai/outcome'] === 'FAILED_MODEL_REQUEST') {
+      const required = error?.data?.category === 'auth';
+      throw Object.assign(new Error(redactAgentError(required ? 'Authentication required：请在执行器设置中完成官方登录' : error?.message || '执行器模型请求失败')),
+        { code: required ? 'ACP_AUTH_REQUIRED' : 'ACP_MODEL_REQUEST_FAILED', ...(Number.isSafeInteger(error?.code) ? { rpcCode: error.code } : {}) });
+    }
+    if (result?.stopReason === 'refusal') throw Object.assign(new Error('执行器拒绝了本轮请求'), { code: 'ACP_PROMPT_REFUSED' });
+    return result;
   }
   cancel(sessionId) {
     this.cancelPermissions();
@@ -928,7 +975,8 @@ async function runAgent(opts) {
   const spec = o.spec;
   if (shuttingDown) throw new Error('智能体服务正在关闭');
   if (!spec) throw new Error('没有指定智能体');
-  const bin = o.bin || findBin(spec.bin, o.pathEnv || process.env.PATH) || spec.bin;
+  const launch = agentLaunch(spec, o);
+  const bin = launch?.path || o.bin || findBin(spec.bin, o.pathEnv || process.env.PATH) || spec.bin;
   const prompt = typeof o.prompt === 'string' ? o.prompt : '';
   if (!prompt.trim()) throw new Error('提示词是空的');
   checkBeforeExecute(o);
@@ -954,7 +1002,8 @@ async function runAgent(opts) {
     let text = '';
     let outputBytes = 0;
     const client = new AcpClient({
-      ...o, bin, args: spec.acp.args || [], cwd, mcpServers,
+      ...o, bin: launch?.command || bin, args: launch ? [...launch.args, ...launch.acpArgs] : spec.acp.args || [],
+      ...(launch ? { env: launch.env } : {}), cwd, mcpServers,
       onPermission: typeof o.onPermission === 'function' ? async params => {
         checkBeforeExecute(o);
         const choice = await o.onPermission(params);
@@ -1120,6 +1169,7 @@ module.exports = {
   detectAgents,
   getSpec,
   findBin,
+  agentLaunch,
   buildCliArgs,
   composePrompt,
   pickVersion,

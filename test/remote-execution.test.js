@@ -89,6 +89,86 @@ async function run() {
     await assert.rejects(f.bridge.run(task, { save() {} }));
     assert.strictEqual(f.count(), 0); assert.strictEqual(task.remoteSubmission, undefined);
   });
+  await check('附件 Promise 等待期间 Bot 从 A 改绑 B，保持连接也零提交', async f => {
+    bindExternalNode(f); await f.bridge.connect();
+    const task = { id: 'attachment_rebound', botId: f.bot.id, remoteExecution: f.bridge.plan(f.bot.id), timeoutMs: 1000 };
+    const connection = f.bridge.connection;
+    let finishAttachments, saves = 0, queries = 0;
+    f.bridge.prepareAttachments = () => new Promise(resolve => { finishAttachments = resolve; });
+    f.client.executionTask = async () => { queries++; throw Error('must not query'); };
+    const pending = f.bridge.run(task, { save() { saves++; } });
+    assert.strictEqual(typeof finishAttachments, 'function');
+    f.bridge.getBotHost = () => 'local_rebound_host';
+    finishAttachments([]);
+    await assert.rejects(pending, error => error.code === 'REMOTE_TARGET_MISMATCH');
+    assert.strictEqual(f.bridge.connection, connection);
+    assert.strictEqual(f.count(), 0); assert.strictEqual(queries, 0); assert.strictEqual(saves, 0);
+    assert.strictEqual(task.remoteSubmission, undefined); assert.strictEqual(task.remoteTaskId, undefined);
+  });
+  for (const cancelOk of [true, false]) await check('查询 Promise 等待期间改绑，拒收 A 完成结果并记录取消：' + cancelOk, async f => {
+    bindExternalNode(f); await f.bridge.connect();
+    const task = { id: 'query_rebound', botId: f.bot.id, remoteExecution: f.bridge.plan(f.bot.id), timeoutMs: 1000 };
+    let finishQuery, queryStarted, cancels = 0, imports = 0;
+    const started = new Promise(resolve => { queryStarted = resolve; });
+    const saved = [];
+    f.client.executionTask = () => new Promise(resolve => { finishQuery = resolve; queryStarted(); });
+    f.client.executionCancel = async (id, sessionId) => {
+      assert.strictEqual(id, 'remote_task'); assert.strictEqual(sessionId, 'session_fixture');
+      cancels++; return { ok: cancelOk };
+    };
+    f.bridge.importArtifacts = async () => { imports++; };
+    const pending = f.bridge.run(task, { save() { saved.push(structuredClone(task)); } });
+    await started;
+    f.bridge.getBotHost = () => 'local_rebound_host';
+    finishQuery({ ok: true, task: { id: 'remote_task', botId: f.bot.id, hostId: f.host.id,
+      status: 'done', output: 'must not deliver', ...(!cancelOk ? { artifacts: [{ artifactId: 'stale_artifact' }] } : {}) } });
+    await assert.rejects(pending, error => error.code === 'REMOTE_TARGET_MISMATCH');
+    assert.strictEqual(f.count(), 1); assert.strictEqual(cancels, 1); assert.strictEqual(imports, 0);
+    assert.strictEqual(task.remoteSubmission, 'accepted'); assert.strictEqual(task.remoteTaskId, 'remote_task');
+    assert.strictEqual(task.remoteCancelPending, !cancelOk);
+    assert(saved.some(value => value.remoteCancelPending === true));
+    assert.strictEqual(f.bridge.proxies.size, 0);
+    if (!cancelOk) assert.strictEqual(f.bridge.connection, null);
+    await assert.rejects(f.bridge.run(task, { save() {} }), error => error.code === 'REMOTE_ALREADY_SUBMITTED');
+    assert.strictEqual(f.count(), 1);
+  });
+  await check('提交 Promise 等待期间改绑，保留接单 ID 并取消，不轮询或重派', async f => {
+    bindExternalNode(f); await f.bridge.connect();
+    const task = { id: 'submit_rebound', botId: f.bot.id, remoteExecution: f.bridge.plan(f.bot.id), timeoutMs: 1000 };
+    let finishSubmit, submitStarted, cancels = 0, queries = 0;
+    const started = new Promise(resolve => { submitStarted = resolve; });
+    f.client.executionSubmit = input => {
+      f.calls.push(input); submitStarted(); return new Promise(resolve => { finishSubmit = resolve; });
+    };
+    f.client.executionCancel = async id => { assert.strictEqual(id, 'remote_task'); cancels++; return { ok: true }; };
+    f.client.executionTask = async () => { queries++; throw Error('must not query'); };
+    const saved = [];
+    const pending = f.bridge.run(task, { save() { saved.push(structuredClone(task)); } });
+    await started;
+    f.bridge.getBotHost = () => 'local_rebound_host';
+    finishSubmit({ ok: true, task: { id: 'remote_task', botId: f.bot.id, hostId: f.host.id } });
+    await assert.rejects(pending, error => error.code === 'REMOTE_TARGET_MISMATCH');
+    assert.strictEqual(f.calls.length, 1); assert.strictEqual(queries, 0); assert.strictEqual(cancels, 1);
+    assert.strictEqual(task.remoteTaskId, 'remote_task'); assert.strictEqual(task.remoteSubmission, 'accepted');
+    assert(saved.some(value => value.remoteCancelPending === true));
+    assert.strictEqual(task.remoteCancelPending, false); assert.strictEqual(f.bridge.proxies.size, 0);
+  });
+  await check('查询等待期间停止，迟到的完成正文不能覆盖停止且取消只发送一次', async f => {
+    bindExternalNode(f); await f.bridge.connect();
+    const task = { id: 'query_stopped', botId: f.bot.id, remoteExecution: f.bridge.plan(f.bot.id), timeoutMs: 1000 };
+    const controller = new AbortController();
+    let finishQuery, queryStarted, cancels = 0;
+    const started = new Promise(resolve => { queryStarted = resolve; });
+    f.client.executionTask = () => new Promise(resolve => { finishQuery = resolve; queryStarted(); });
+    f.client.executionCancel = async id => { assert.strictEqual(id, 'remote_task'); cancels++; return { ok: true }; };
+    const pending = f.bridge.run(task, { signal: controller.signal, save() {} });
+    await started; controller.abort();
+    finishQuery({ ok: true, task: { id: 'remote_task', botId: f.bot.id, hostId: f.host.id,
+      status: 'done', output: 'must not deliver after stop' } });
+    await assert.rejects(pending, error => error.code === 'ABORTED');
+    assert.strictEqual(cancels, 1); assert.strictEqual(f.count(), 1);
+    assert.strictEqual(task.remoteCancelPending, false); assert.strictEqual(f.bridge.proxies.size, 0);
+  });
   for (const variant of ['import-failed', 'other-task']) await check('远端附件失败封闭在途任务：' + variant, async f => {
     await f.bridge.connect();
     const descriptor = f.bridge.plan(f.bot.id);

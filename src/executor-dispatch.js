@@ -87,10 +87,12 @@ class ExecutorDispatch {
         throw fail('EXECUTOR_BINDING_CHANGED', '本机执行器与本轮绑定不一致');
       }
       assertExecutorExecutable(identity);
+      for (const component of prepared.launchIdentity || []) assertExecutorExecutable(component);
       return options.beforeExecute?.();
     };
     guard();
-    return { ...options, bin: identity.path, signal: combinedSignal(lease.signal, options.signal), beforeExecute: guard,
+    return { ...options, bin: identity.path, expectedLaunchIdentity: prepared.launchIdentity,
+      signal: combinedSignal(lease.signal, options.signal), beforeExecute: guard,
       ...(options.sessionKey ? { sessionKey: options.sessionKey + ':executor:' + lease.binding.executorId + ':' + lease.binding.generation } : {}) };
   }
 }

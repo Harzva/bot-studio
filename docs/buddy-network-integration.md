@@ -1,0 +1,48 @@
+# Buddy executors and device collaboration — 2026-10-30
+
+OpenBot now resolves standalone CodeBuddy and WorkBuddy as separate ACP executors. It uses the existing executor catalog, binding revisions, leases, process ownership and stop flow. A discovered installation or successful session initialization does not prove model entitlement.
+
+## Native account flow
+
+- CodeBuddy requires a standalone official CLI installation. A shell shim into WorkBuddy is rejected. The Node executable, CLI and installation identity are checked again at launch; a changed runtime is rejected.
+- WorkBuddy uses the Electron runtime and bundled CLI from the same installed App. The launch uses the public ACP service flags, a per-process gateway password and the product's native login. OpenBot's default independent profile is `~/.openbot-native/workbuddy`; an explicit absolute `WORKBUDDY_CONFIG_DIR` is supported. The desktop's existing profile is not copied.
+- Discovery never starts login. When ACP reports authentication required, executor settings exposes only advertised, supported login methods. Explicit sign-in shares the existing revision guard, operation lease and cancellation path. Models remain hidden while sign-in is required.
+- Buddy can encode a failed model request in a successful JSON-RPC envelope. OpenBot now treats its authentication metadata and refusals as failures, retaining the sign-in action when appropriate. It does not report partial text as a successful task or automatically retry the prompt.
+- Inherited provider API keys and product-specific overrides are removed from these native launches. No private Desktop credential bootstrap or token export was added.
+
+## Actual local verification
+
+Official `@tencent-ai/codebuddy-code` 2.178.1 was installed under `/Volumes/T7/Tools/CodeBuddyCLI/2.178.1`; `~/.local/bin/codebuddy` points there. The previous WorkBuddy shell shim was backed up under `/Volumes/T7/OpenBot/backups/cli-launchers/buddy-integration-20261030/`. The 10,620-entry installation copy was checked for content, type, mode and links.
+
+The user completed CodeBuddy's native browser login. ACP returned 17 models. An actual Kimi K3 (`kimi-k3-2`) task read a fresh nonce and three numbers from an isolated file and returned the nonce and correct sum, 89. Its owned process then closed. This verifies account-based model execution; it does not establish remaining quota or billing terms.
+
+Installed WorkBuddy 5.9.3 / bundled CLI 2.165.0 returns session configuration, including Kimi K2.5, before proving authentication. A bounded prompt returned authentication-required metadata. Its independent public login attempt timed out and closed its process. WorkBuddy model execution remains **unverified pending successful native sign-in**; the available model list alone is not acceptance.
+
+Installed CodeBuddy's PATH symlink and WorkBuddy both pass discovery → catalog preflight → launch identity comparison without starting a process. The current PATH-selected Node is included in that identity. Alias stability and retarget rejection are covered by regressions.
+
+References consulted for public contracts and architecture: [CodeBuddy ACP](https://www.codebuddy.cn/docs/cli/acp), [models](https://www.codebuddy.cn/docs/cli/models), [WorkBuddy OpenAPI](https://open.workbuddy.cn/docs/openapi), [CodexHost WorkBuddy integration](https://github.com/BytePioneer-AI/codex-host/blob/main/docs/harnesses/workbuddy/workbuddy-harness-integration.md), [AionUi ACP adapter example](https://github.com/iOfficeAI/AionUi/blob/main/examples/acp-adapter-extension/aion-extension.json). This implementation reuses OpenBot's runtime; it does not copy the proprietary CLI or upstream harness into the product.
+
+## Multi-device changes and NAS deployment
+
+The user-requested `codexyb` and `codexot` skills actually ran under their independent native Codex accounts. They worked concurrently on separate modules; the parent reviewed and verified both. These were two local account workers, not evidence of two different physical machines executing the development task.
+
+- `codexyb`: device connector events now include consecutive failures, last successful registration heartbeat and bounded error categories. Authentication loss is distinct from transient reconnecting; raw errors, URLs and credentials are not included. Polling, backoff and execution replay behavior are preserved.
+- `codexot`: remote tasks recheck Bot-to-host binding after attachment preparation, submission and polling. A changed binding stops normal completion and invokes the existing cancellation/reconciliation flow on the original host. Late results cannot be presented as the new target's result.
+- The local executor switch is hidden for node Bots; their executor is configured on their node.
+
+NAS verification used the existing `nasroot` host with strict host-key checks. All four OpenBot services were active. The connector's deployed module exactly matched the baseline before replacement. Only that module was backed up and atomically replaced, then only `openbot-nas-device-network` restarted. Backup: `/volume1/openbot/backups/buddy-network-20261030/device-network-daemon.js.before`.
+
+After deployment all four services remained active; the three unrelated service PIDs were unchanged. Eight observed heartbeat events reported zero consecutive failures. The existing task ledger still contained five ended tasks (2 done, 2 canceled, 1 failed), and the previously verified file retained SHA-256 `b669d06f5271b17b6a377b511da5634e1089c8e0bf8dfc0f1c5fb0d68b74a5a2`. No existing task was replayed. This was a connector patch, not a full NAS application upgrade.
+
+## Verification and retained evidence
+
+Evidence root: `/Volumes/T7/Builds/openbot-buddy-integration/run-boixvat0`.
+
+- Executor regression: 54/54 passed. Runtime regression: 84/85 initially passed; the sole old logo-count expectation was updated and its focused brand group passed 6/6. These are separate runs, not a claim that the original run passed.
+- Final resolver/authentication checks: 12/12 passed. Native fixture sign-in UI: 20 checks passed, reviewed by native CXLuna in Chinese/light and English/dark. It is a fake-bridge fixture, not real-account App acceptance.
+- Parent network run: 32/32 node:test subtests passed, including the remote-execution script's embedded assertions. Child sandbox port-listen failures were resolved by running the same tests in the parent environment.
+- Node Bot header trigger: 3/3 passed.
+- Actual model proof, CLI copy manifest, NAS deployment receipt, authentication timeout, original failed test logs and UI screenshots are retained. Named-account runs are under `/Volumes/T7/Builds/codex-subscriptions/` with their native receipts.
+- Authorized failed managed build `build.299hmbt9` was archived and all 423 entries verified before removing that exact original. The complete archive remains under `/Volumes/T7/OpenBot/backups/build-evidence/buddy-integration-20261030/`.
+
+Desktop build/installation acceptance is recorded separately when completed. Until then these desktop changes are source work, while the CodeBuddy CLI installation and NAS connector update above are already applied. Retain evidence, backups and the stable CLI. The duplicate initial CLI staging/cache can be released only after checking live references and the stable installation; no other owner's runs are cleanup candidates for this task.
