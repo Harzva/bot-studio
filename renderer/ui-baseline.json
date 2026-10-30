@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "openbot-session-history-20261031-reviewed",
-  "uiSourceCommit": "27e8c77c40f9c52df8525bf49d9c5baff2cfb47f",
-  "kernelSourceCommit": "27e8c77c40f9c52df8525bf49d9c5baff2cfb47f",
-  "installedSourceSha256": "cead3bb76a86bf9a595bbc854c9936d921b6af3c5341127938b5d459d4b10c4c",
+  "id": "openbot-office-avatar-refresh-20261031-reviewed",
+  "uiSourceCommit": "44d795090084e24a42264f7667c49f6379252b95",
+  "kernelSourceCommit": "44d795090084e24a42264f7667c49f6379252b95",
+  "installedSourceSha256": "bb032ecdbe1fa5420a281330a1600da650887ea2030cbf9866f4ff7670778456",
   "files": {
     "renderer/openbot-local-discovery.js": "dce89f01b42f26e16ddc2108359193efbd60493269d2cea2d57c3afdad11ce9c",
     "renderer/openbot-local-discovery.css": "47ce14d4ab61922bc2f820627b972637a5bca80248e84f8d0fb4cb237b9223a6",
@@ -394,7 +394,7 @@
     "renderer/openbot-game-tycoon.css": "104131d8e22de33a4ba62dccb8b3c5cf0313c4fb2fcd305e237530a51a877570",
     "renderer/openbot-game-tycoon.js": "1a2d8bde8cdb4390fbd64b7799fd9a5c8ed96bbb81c194ad9b5fe0f846eb9ab6",
     "renderer/openbot-habblaud-office.css": "513d3d352ed13d271f0d6600bd4b3ca20b66f35c171ba2b8aa452baba44acb46",
-    "renderer/openbot-habblaud-office.js": "c44585c1b0a2c86c53ee3c59d811f47ec5bee1f30c3b7352a5ab20abd8c0e768",
+    "renderer/openbot-habblaud-office.js": "181448125799bb8df051cea1e9854b2428b3042b64f1c36434f24b2ae84aed7e",
     "renderer/openbot-habblaud-projection.js": "5dbb186bcaa0f18b9015b18ff7522dd94d1c935c19110bc043da1e56f4f98498",
     "renderer/openbot-hardware-catalog.css": "0d168452a64ea0c30f28b2aff97878331eeb1dba63bb300b59d07de9716c44c6",
     "renderer/openbot-hardware-catalog.js": "c364844df193e611a83bed75be70ef3bb8942485ee618f83b7b63bd00431daf5",

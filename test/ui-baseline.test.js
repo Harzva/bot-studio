@@ -486,7 +486,7 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('draft snapshot validates its schema2 mechanism; this is not visual approval', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, 'openbot-session-history-20261031-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 450); assert.equal(result.externalResourceTags, 140);
+  assert.equal(result.id, 'openbot-office-avatar-refresh-20261031-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 450); assert.equal(result.externalResourceTags, 140);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
