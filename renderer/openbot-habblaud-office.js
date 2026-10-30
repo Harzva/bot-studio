@@ -7,6 +7,26 @@
   'use strict';
 
   var sessions = new WeakMap();
+  var timeFormatters = new Map();
+  function setText(element, value) { if (element.textContent !== value) element.textContent = value; }
+  function setAttr(element, name, value) {
+    if (value == null) { if (element.hasAttribute(name)) element.removeAttribute(name); }
+    else if (element.getAttribute(name) !== String(value)) element.setAttribute(name, value);
+  }
+  function indexRooms(state, snapshot) {
+    state.roomsById = new Map(); state.roomsByHarness = new Map();
+    roomsOf(snapshot).forEach(function (room) {
+      state.roomsById.set(room.id, room);
+      var harness = room.openbot && room.openbot.harnessId;
+      if (harness && !state.roomsByHarness.has(harness)) state.roomsByHarness.set(harness, room.id);
+    });
+  }
+  function indexedRoom(state, agent) {
+    if (!agent) return null;
+    if (state.roomsById.has(agent.roomId)) return agent.roomId;
+    var harness = agent.openbot && agent.openbot.harnessId;
+    return state.roomsByHarness.get(harness) || (state.roomsById.has('harness:' + harness) ? 'harness:' + harness : null);
+  }
   var VALID_PRESENCE = new Set(['idle', 'queued', 'thinking', 'working', 'waiting', 'done', 'error', 'interrupted']);
 
   function english(options) { return !!options && String(options.locale || '').toLowerCase().indexOf('en') === 0; }
@@ -109,7 +129,9 @@
       var epoch = typeof value === 'number' ? value : typeof value === 'string' ? Date.parse(value) : NaN;
       if (!Number.isFinite(epoch)) return '';
       try {
-        return new Intl.DateTimeFormat(english(options) ? 'en' : 'zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(epoch));
+        var locale = english(options) ? 'en' : 'zh-CN';
+        if (!timeFormatters.has(locale)) timeFormatters.set(locale, new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }));
+        return timeFormatters.get(locale).format(new Date(epoch));
       } catch (_) { return new Date(epoch).toLocaleString(); }
     }
     var healthTime = time(healthAt);
@@ -146,7 +168,7 @@
       + '<button type="button" data-habblaud-action="overview"></button>'
       + '<button type="button" data-habblaud-action="zoom-in"></button>'
       + '</div></div>'
-      + '<div class="ob-habblaud-stage" data-office-view="harness"><canvas class="ob-habblaud-canvas" tabindex="0"></canvas>'
+      + '<div class="ob-habblaud-stage" data-office-view="harness"><canvas class="ob-habblaud-canvas" tabindex="0" aria-describedby="office-map-help"></canvas><p class="ob-habblaud-map-help" id="office-map-help"></p>'
       + '<div class="ob-habblaud-location" role="status" aria-live="polite" hidden></div>'
       + '<section class="ob-habblaud-hall-directory" id="office-hall-directory" data-office-hall-directory hidden aria-label="Agent halls">'
       + '<header class="ob-habblaud-hall-header"><div><h3></h3><p></p></div><button type="button" data-office-halls-close></button></header>'
@@ -174,8 +196,10 @@
     return {
       view: view,
       controls: controls,
+      wordmark: view.querySelector('.ob-habblaud-wordmark'),
       stage: view.querySelector('.ob-habblaud-stage'),
       canvas: canvas,
+      mapHelp: view.querySelector('.ob-habblaud-map-help'),
       list: list,
       location: view.querySelector('.ob-habblaud-location'),
       detailsButton: view.querySelector('[data-office-details]'),
@@ -210,6 +234,7 @@
   function renderLabels(state) {
     var labels = copy(state.options);
     var isEnglish = english(state.options);
+    if (state.wordmark) state.wordmark.textContent = isEnglish ? 'Office' : '办公空间';
     state.view.setAttribute('aria-label', isEnglish ? 'Habblaud office' : 'Habblaud 办公室');
     state.controls.setAttribute('aria-label', isEnglish ? 'Office controls' : '办公室控制');
     state.plazaNav.setAttribute('aria-label', isEnglish ? 'Choose a plaza' : '选择广场');
@@ -237,7 +262,7 @@
     var overviewButton = state.view.querySelector('[data-habblaud-action="overview"]');
     overviewButton.textContent = isEnglish ? 'Overview' : '全景';
     overviewButton.title = labels.fit;
-    overviewButton.setAttribute('aria-label', labels.fit);
+    overviewButton.setAttribute('aria-label', (isEnglish ? 'Overview: ' : '全景：') + labels.fit);
     state.view.querySelector('[data-habblaud-action="fit"]').setAttribute('aria-label', isEnglish ? 'Focus selected office' : '聚焦所选办公室');
     state.view.querySelector('[data-habblaud-action="fit"]').title = isEnglish ? 'Focus selected office' : '聚焦所选办公室';
     state.view.querySelector('[data-habblaud-action="zoom-in"]').textContent = '+';
@@ -250,9 +275,14 @@
     state.gamesButton.textContent = labels.games;
     state.gamesButton.setAttribute('aria-label', isEnglish ? 'Open games hall' : '打开游戏大厅');
     state.gamesButton.title = state.gamesButton.getAttribute('aria-label');
-    state.canvas.setAttribute('role', 'img');
-    state.canvas.setAttribute('aria-label', labels.canvas);
-    if (state.plaza === 'models') {
+    state.view.querySelector('.ob-habblaud-toolbar').setAttribute('aria-label', isEnglish ? 'Office controls' : '办公室控制');
+    state.canvas.setAttribute('role', 'region');
+    state.canvas.setAttribute('aria-roledescription', isEnglish ? 'Interactive map' : '交互地图');
+    state.canvas.setAttribute('aria-label', isEnglish ? 'Office map' : '办公室地图');
+    state.canvas.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown ArrowLeft ArrowRight + - 0');
+    setText(state.mapHelp, isEnglish ? 'Drag to move · Scroll to zoom · Arrow keys to move · 0 for overview' : '拖动移动 · 滚轮缩放 · 方向键移动 · 0 全景');
+    state.canvas.title = state.mapHelp.textContent;
+    if (state.plaza === 'models' || !state.hallDirectory.hidden) {
       state.canvas.setAttribute('aria-hidden', 'true');
       state.canvas.tabIndex = -1;
     } else {
@@ -283,6 +313,7 @@
     else if (state.plaza === 'harness' && state.stage.nextElementSibling !== state.listHeader) state.view.insertBefore(state.listHeader, state.list);
     state.canvas.dataset.officePlaza = state.plaza;
     state.canvas.dataset.reducedMotion = state.options.reducedMotion ? 'true' : 'false';
+    state.view.dataset.reducedMotion = state.options.reducedMotion ? 'true' : 'false';
     state.modelPanel.hidden = state.plaza !== 'models';
     state.list.hidden = state.plaza !== 'harness';
     state.listHeading.hidden = false;
@@ -435,6 +466,10 @@
 
   function setHallDirectory(state, open, restoreFocus) {
     state.hallDirectory.hidden = !open;
+    state.canvas.tabIndex = open || state.plaza === 'models' ? -1 : 0;
+    state.canvas.inert = open;
+    if (open || state.plaza === 'models') state.canvas.setAttribute('aria-hidden', 'true');
+    else state.canvas.removeAttribute('aria-hidden');
     state.hallsButton.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (open) {
       state.hallsButton.classList.add('is-active');
@@ -515,10 +550,10 @@
       var focused = state.worldSelection === id;
       row.button.classList.toggle('is-current', current);
       row.button.classList.toggle('is-world-selected', focused);
-      row.li.classList.toggle('is-room-selected', !!state.roomSelection && roomForAgent(state.store.snapshot, row.agent) === state.roomSelection);
-      if (current) row.button.setAttribute('aria-current', 'page');
-      else row.button.removeAttribute('aria-current');
-      row.button.setAttribute('aria-pressed', focused ? 'true' : 'false');
+      row.li.classList.toggle('is-room-selected', !!state.roomSelection && indexedRoom(state, row.agent) === state.roomSelection);
+      setAttr(row.button, 'aria-current', current ? 'page' : null);
+      setAttr(row.locate, 'aria-label', (english(state.options) ? 'Locate on map: ' : '在地图定位：') + String(row.agent.name || id) + (focused ? (english(state.options) ? ' (located)' : '（已定位）') : ''));
+      row.locate.classList.toggle('is-located', focused);
     });
   }
 
@@ -641,8 +676,8 @@
   function updateLocation(state) {
     var snapshot = state.store && state.store.snapshot;
     var actor = snapshot && (snapshot.agents || []).find(function (agent) { return agent.id === state.worldSelection; });
-    var roomId = state.roomSelection || roomForAgent(snapshot, actor);
-    var hall = roomsOf(snapshot).find(function (room) { return room.id === roomId; });
+    var roomId = state.roomSelection || indexedRoom(state, actor);
+    var hall = state.roomsById.get(roomId);
     state.location.hidden = !hall || state.plaza !== 'harness';
     var label = hall ? (english(state.options) ? 'Selected: ' : '已选：') + hall.name : '';
     if (actor && hall) label += ' · ' + actor.name;
@@ -668,7 +703,7 @@
 
   function updateHallSelection(state) {
     state.hallRows.forEach(function (row, id) {
-      row.button.setAttribute('aria-pressed', state.roomSelection === id ? 'true' : 'false');
+      setAttr(row.button, 'aria-pressed', state.roomSelection === id ? 'true' : 'false');
       row.button.classList.toggle('is-selected', state.roomSelection === id);
     });
     updateRowSelection(state);
@@ -763,29 +798,41 @@
       var taskStatus = String(agent.openbot.label || agent.openbot.status || '');
       var healthStatus = routeLabel(agent, state.options);
       var light = routeLight(agent);
-      row.name.textContent = name;
-      row.name.title = name;
-      row.status.textContent = taskStatus;
-      row.route.textContent = healthStatus;
-      row.route.hidden = !state.showRouteDetails && unobservedRoute(agent);
-      row.locate.title = (english(state.options) ? 'Locate on map: ' : '在地图定位：') + name;
-      row.locate.setAttribute('aria-label', row.locate.title);
-      row.status.setAttribute('data-presence', safePresence(agent));
-      row.route.setAttribute('data-office-light', light);
-      row.route.setAttribute('data-light-state', light);
-      row.route.setAttribute('title', routeTitle(agent, state.options));
-      row.button.setAttribute('data-office-light', light);
-      row.button.setAttribute('data-light-state', light);
-      row.button.setAttribute('aria-label', name + (english(state.options) ? ', task: ' : '，任务：') + taskStatus + (english(state.options) ? ', route: ' : '，路由：') + healthStatus + (english(state.options) ? ', open Bot' : '，打开 Bot'));
-      if (avatarSignature(agent) !== row.avatarSignature) {
-        row.avatarSignature = avatarSignature(agent);
-        row.avatar.textContent = '';
-        var markup = '';
-        if (typeof state.options.avatarMarkup === 'function') {
-          try { markup = state.options.avatarMarkup(agent) || ''; } catch (_) { markup = ''; }
+      var presentation = JSON.stringify([name, taskStatus, agent.openbot, state.options.locale, state.showRouteDetails]);
+      if (row.presentation !== presentation || row.avatarRenderer !== state.options.avatarMarkup) {
+        row.presentation = presentation;
+        if (row.avatarRenderer !== state.options.avatarMarkup) row.avatarSignature = '';
+        row.avatarRenderer = state.options.avatarMarkup;
+        setText(row.name, name);
+        row.name.title = name;
+        setText(row.status, taskStatus);
+        row.status.title = taskStatus;
+        var compactUnknown = !state.showRouteDetails && unobservedRoute(agent);
+        setText(row.route, compactUnknown ? copy(state.options).notChecked : healthStatus);
+        row.route.hidden = false;
+        row.route.classList.toggle('is-unobserved', compactUnknown);
+        row.locate.title = (english(state.options) ? 'Locate on map: ' : '在地图定位：') + name;
+        row.locate.setAttribute('aria-label', row.locate.title);
+        var presence = safePresence(agent);
+        row.status.setAttribute('data-presence', presence);
+        row.button.setAttribute('data-presence', presence);
+        row.li.setAttribute('data-presence', presence);
+        row.route.setAttribute('data-office-light', light);
+        row.route.setAttribute('data-light-state', light);
+        row.route.setAttribute('title', routeTitle(agent, state.options));
+        row.button.setAttribute('data-office-light', light);
+        row.button.setAttribute('data-light-state', light);
+        row.button.setAttribute('aria-label', name + (english(state.options) ? ', task: ' : '，任务：') + taskStatus + (english(state.options) ? ', route: ' : '，路由：') + healthStatus + (english(state.options) ? ', open Bot' : '，打开 Bot'));
+        if (avatarSignature(agent) !== row.avatarSignature) {
+          row.avatarSignature = avatarSignature(agent);
+          row.avatar.textContent = '';
+          var markup = '';
+          if (typeof state.options.avatarMarkup === 'function') {
+            try { markup = state.options.avatarMarkup(agent) || ''; } catch (_) { markup = ''; }
+          }
+          if (markup) row.avatar.innerHTML = markup;
+          else row.avatar.textContent = String(agent.name || agent.id).slice(0, 1);
         }
-        if (markup) row.avatar.innerHTML = markup;
-        else row.avatar.textContent = String(agent.name || agent.id).slice(0, 1);
       }
       if (state.plaza === 'models') {
         var key = modelKey(agent, state.options);
@@ -855,13 +902,27 @@
     if (state.plaza !== 'harness') setPlaza(state, 'harness');
     setHallDirectory(state, false, false);
     resumeForInteraction(state);
+    var snapshot = state.store && state.store.snapshot;
+    var agent = snapshot && (snapshot.agents || []).find(function (a) { return a && a.id === id; });
+    var roomId = indexedRoom(state, agent);
     state.suppressSelectionCallback = true;
-    try { state.world.select({ type: 'agent', id: id }, { focus: true }); }
-    finally { state.suppressSelectionCallback = false; }
+    try {
+      if (roomId && state.roomIds.has(roomId) && typeof state.world.focusRoom === 'function') {
+        state.world.select({ type: 'agent', id: id }, { focus: false });
+        state.world.focusRoom(roomId);
+        state.cameraIntent = { type: 'room', id: roomId };
+        state.roomSelection = roomId;
+      } else {
+        state.world.select({ type: 'agent', id: id }, { focus: true });
+        state.cameraIntent = { type: 'agent', id: id };
+        state.roomSelection = roomId || null;
+      }
+    } finally {
+      state.suppressSelectionCallback = false;
+    }
     state.worldSelection = id;
-    state.cameraIntent = { type: 'agent', id: id };
-    state.roomSelection = null;
     updateRowSelection(state);
+    updateHallSelection(state);
     updateLocation(state);
     var row = state.rows.get(id);
     if (row) row.locate.focus({ preventScroll: true });
@@ -952,11 +1013,45 @@
     function cameraKey(event) {
       return !event.ctrlKey && !event.metaKey && !event.altKey && /^(ArrowLeft|ArrowRight|ArrowUp|ArrowDown|[wasdWASD+=_0-])$/.test(event.key);
     }
+    function moveListFocus(event, buttons, search, current) {
+      if (!buttons.length) return;
+      event.preventDefault(); event.stopPropagation();
+      var next = current;
+      if (event.key === 'Home') next = buttons[0];
+      else if (event.key === 'End') next = buttons[buttons.length - 1];
+      else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        var origin = current.getBoundingClientRect(), right = event.key === 'ArrowRight', nearest = Infinity;
+        buttons.forEach(function (button) {
+          var rect = button.getBoundingClientRect(), dx = rect.left - origin.left;
+          if ((right ? dx > 2 : dx < -2)) {
+            var score = Math.abs(dx) * 1000 + Math.abs(rect.top - origin.top);
+            if (score < nearest) { nearest = score; next = button; }
+          }
+        });
+      }
+      else {
+        var box = current.getBoundingClientRect(), down = event.key === 'ArrowDown', distance = Infinity;
+        buttons.forEach(function (button) {
+          var other = button.getBoundingClientRect(), dy = other.top - box.top;
+          if ((down ? dy > 2 : dy < -2)) {
+            var score = Math.abs(dy) * 1000 + Math.abs(other.left - box.left);
+            if (score < distance) { distance = score; next = button; }
+          }
+        });
+        if (next === current && !down) next = search;
+      }
+      if (next) next.focus();
+    }
     state.onOfficeKeyDown = function (event) {
       if (event.isComposing) return;
       var target = event.target;
-      if (!event.defaultPrevented && cameraKey(event) && target && !target.isContentEditable && !/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) {
-        state.userNavigated = true; state.cameraIntent = null; resumeForInteraction(state);
+      // The engine listens at window scope. Only the focused map owns camera keys.
+      if (target !== state.canvas && cameraKey(event)) event.stopPropagation();
+      var actor = target && target.closest && target.closest('[data-office-actor], [data-office-locate]');
+      if (actor && !event.ctrlKey && !event.metaKey && !event.altKey && /^(ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End)$/.test(event.key)) {
+        var buttons = Array.from((state.plaza === 'models' ? state.modelGroups : state.list).querySelectorAll('[data-office-actor]'));
+        moveListFocus(event, buttons, state.botSearch, actor.closest('li').querySelector('[data-office-actor]'));
+        return;
       }
       if ((event.metaKey || event.ctrlKey) && !event.altKey && String(event.key).toLowerCase() === 'f') {
         event.preventDefault(); event.stopPropagation();
@@ -967,7 +1062,9 @@
           event.preventDefault(); event.stopPropagation();
           state.botSearch.value = ''; renderAgents(state, state.store.snapshot);
         } else if (event.key === 'ArrowDown' && state.searchResults.length) {
-          event.preventDefault(); state.rows.get(state.searchResults[0]).button.focus();
+          event.preventDefault();
+          var firstResult = (state.plaza === 'models' ? state.modelGroups : state.list).querySelector('[data-office-actor]');
+          if (firstResult) firstResult.focus();
         } else if (event.key === 'Enter' && state.botSearch.value.trim() && state.searchResults.length === 1) {
           event.preventDefault(); locateFromList(state, state.searchResults[0]);
         }
@@ -977,13 +1074,23 @@
     state.onHallSearch = function () { state.userNavigated = true; renderHalls(state, state.store.snapshot); };
     state.hallSearch.addEventListener('input', state.onHallSearch);
     state.onHallKeyDown = function (event) {
-      if (event.key === 'Escape' && !state.hallDirectory.hidden) {
-        event.preventDefault();
-        setHallDirectory(state, false, true);
+      if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (state.hallDirectory.hidden) return;
+      var buttons = Array.from(state.hallList.querySelectorAll('[data-office-hall]'));
+      if (event.key === 'Escape') {
+        event.preventDefault(); event.stopPropagation();
+        if (state.hallSearch.value) { state.hallSearch.value = ''; renderHalls(state, state.store.snapshot); state.hallSearch.focus(); }
+        else setHallDirectory(state, false, true);
+      } else if (event.target === state.hallSearch) {
+        if (event.key === 'ArrowDown' && buttons.length) { event.preventDefault(); event.stopPropagation(); buttons[0].focus(); }
+        else if (event.key === 'Enter' && state.hallSearch.value.trim() && buttons.length === 1) { event.preventDefault(); event.stopPropagation(); buttons[0].click(); }
+      } else if (buttons.indexOf(event.target) >= 0 && /^(ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End)$/.test(event.key)) {
+        moveListFocus(event, buttons, state.hallSearch, event.target);
       }
     };
     state.hallDirectory.addEventListener('keydown', state.onHallKeyDown);
     state.onCanvasInteraction = function (event) {
+      if (event && ((event.type === 'pointermove' && !event.buttons) || (event.type === 'keydown' && !cameraKey(event)))) return;
       if (event && (event.type === 'pointerdown' || event.type === 'wheel' || (event.type === 'keydown' && cameraKey(event)))) {
         state.userNavigated = true; state.cameraIntent = null;
       }
@@ -1037,6 +1144,7 @@
     state.scopeKey = state.options.scopeKey || 'global';
     state.agentIds = agentIdSet(snapshot);
     state.roomIds = roomIdSet(snapshot);
+    indexRooms(state, snapshot);
     state.plaza = 'harness';
     state.worldSelection = null;
     state.roomSelection = null;
@@ -1082,11 +1190,12 @@
     state.agentIds.forEach(function (id) { if (!nextIds.has(id)) removedAgent = true; });
     state.roomIds.forEach(function (id) { if (!nextRoomIds.has(id)) removedRoom = true; });
     var recreate = removedAgent || removedRoom || !sameScope(state.scopeKey, nextOptions.scopeKey);
-    if (!sameScope(state.scopeKey, nextOptions.scopeKey)) state.botSearch.value = '';
+    if (!sameScope(state.scopeKey, nextOptions.scopeKey)) { state.botSearch.value = ''; state.hallSearch.value = ''; }
     state.options = nextOptions;
     state.scopeKey = nextOptions.scopeKey || 'global';
     state.agentIds = nextIds;
     state.roomIds = nextRoomIds;
+    indexRooms(state, snapshot);
     state.activeAgentRoomId = nextActiveRoom;
     if (!nextRoomIds.has(state.roomSelection)) state.roomSelection = null;
     if (!nextRoomIds.has(state.pendingHallFocus)) state.pendingHallFocus = null;

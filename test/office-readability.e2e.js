@@ -22,15 +22,20 @@ if (!out) throw new Error('Set OPENBOT_UI_EVIDENCE to a verified external eviden
  window.opened=[];
  window.fixtureOptions={locale:'zh-CN',onSelectBot:id=>opened.push(id),avatarMarkup:()=>'<span style="font-size:25px">🤖</span>'};
  const create=OpenBotHabblaudRuntime.createWorld;
- window.cameraRefits=[];
+ window.cameraRefits=[];window.motionEvents=[];
  window.OpenBotHabblaudRuntime={...OpenBotHabblaudRuntime,createWorld:(...args)=>{
    window.fixtureWorld=create(...args);
+   const suspend=fixtureWorld.setSuspended;fixtureWorld.setSuspended=value=>{motionEvents.push(value);return suspend(value);};
    for(const method of ['focusRoom','focusAgent']){const focus=fixtureWorld[method];fixtureWorld[method]=(...params)=>{cameraRefits.push([method,params[0]]);return focus(...params);};}
    return fixtureWorld;
  }};
  OpenBotHabblaudOffice.mount(document.querySelector('#office'),snapshot,fixtureOptions);
  });
  await page.waitForTimeout(700);
+ assert.equal(await page.locator('canvas').getAttribute('role'),'region');
+ assert.equal(await page.locator('[data-office-actor][aria-pressed]').count(),0);
+ assert.equal(await page.locator('[data-office-games]').isVisible(),false);
+ assert.match(await page.locator('#office-map-help').innerText(),/方向键/);
  const search=page.locator('[data-office-bot-search]');
  await page.evaluate(()=>window.initialWorld=fixtureWorld);
  await search.fill('运维');assert.equal(await page.locator('[data-office-actor]').count(),1);
@@ -62,12 +67,12 @@ if (!out) throw new Error('Set OPENBOT_UI_EVIDENCE to a verified external eviden
  await page.screenshot({path:path.join(out,'office-model-search.png')});
  await page.locator('button[data-office-plaza="harness"]').click();await search.focus();await search.press('Escape');
  const unknown=page.locator('[data-office-actor="bot0"] .ob-habblaud-agent-route');
- assert.equal(await unknown.isVisible(),false);
+ assert.equal(await unknown.isVisible(),true);assert.match(await unknown.innerText(),/尚未检查/);
  assert.equal(await page.locator('[data-office-actor="bot3"] .ob-habblaud-agent-route').isVisible(),true);
  assert.match(await page.locator('.ob-habblaud-agents-heading').innerText(),/12.*待确认：1/);
  await page.locator('[data-office-details]').click();assert.equal(await unknown.isVisible(),true);
  assert.equal(await page.locator('[data-office-details]').innerText(),'收起详情');
- await page.locator('[data-office-details]').click();assert.equal(await unknown.isVisible(),false);
+ await page.locator('[data-office-details]').click();assert.equal(await unknown.isVisible(),true);assert.match(await unknown.innerText(),/尚未检查/);
  const locate=page.locator('[data-office-locate="bot1"]');
  await page.locator('[data-office-actor="bot1"]').focus();await page.keyboard.press('Tab');
  assert.equal(await locate.evaluate(el=>el===document.activeElement),true);await page.keyboard.press('Enter');await page.waitForTimeout(700);
@@ -87,10 +92,21 @@ if (!out) throw new Error('Set OPENBOT_UI_EVIDENCE to a verified external eviden
  await page.setViewportSize({width:980,height:900});await page.waitForTimeout(700);
  assert.deepEqual(await page.evaluate(()=>cameraRefits),[],'manual camera navigation must cancel automatic refit');
  await page.locator('[data-habblaud-action="fit"]').click();
- await page.locator('[data-office-actor="bot0"]').focus();await page.keyboard.press('ArrowLeft');
+ await page.waitForTimeout(700);
+ await page.locator('[data-office-actor="bot0"]').focus();
+ await page.evaluate(()=>{window.receivedCameraKeys=[];window.addEventListener('keydown',event=>receivedCameraKeys.push(event.key));});
+ await page.keyboard.press('ArrowRight');await page.waitForTimeout(80);
+ assert.equal(await page.locator('[data-office-actor="bot1"]').evaluate(el=>el===document.activeElement),true);
+ assert.deepEqual(await page.evaluate(()=>receivedCameraKeys),[],'list arrows must not reach the engine window handler');
+ await page.keyboard.press('Home');assert.equal(await page.locator('[data-office-actor="bot0"]').evaluate(el=>el===document.activeElement),true);
+ await page.keyboard.press('ArrowUp');assert.equal(await search.evaluate(el=>el===document.activeElement),true);
+ await page.evaluate(()=>cameraRefits.length=0);
+ await page.setViewportSize({width:970,height:890});await page.waitForTimeout(700);
+ assert((await page.evaluate(()=>cameraRefits)).some(call=>call[0]==='focusRoom'),'list navigation must retain room refit intent');
+ await page.locator('canvas').focus();await page.keyboard.press('ArrowLeft');
  await page.evaluate(()=>cameraRefits.length=0);
  await page.setViewportSize({width:900,height:800});await page.waitForTimeout(700);
- assert.deepEqual(await page.evaluate(()=>cameraRefits),[],'keyboard panning must cancel automatic refit');
+ assert.deepEqual(await page.evaluate(()=>cameraRefits),[],'canvas keyboard panning must cancel automatic refit');
 
 
  assert.deepEqual(await page.evaluate(()=>opened),[]);
@@ -118,18 +134,30 @@ if (!out) throw new Error('Set OPENBOT_UI_EVIDENCE to a verified external eviden
  await page.locator('[data-office-actor="bot11"]').scrollIntoViewIfNeeded();
  const last=await page.locator('[data-office-actor="bot11"]').boundingBox();
  const list=await page.locator('.ob-habblaud-agents').boundingBox();
- assert(last.y>=list.y-1 && last.y+last.height<=list.y+list.height+1);
+ assert(last.y>=list.y-1 && last.y+last.height<=list.y+list.height+1, JSON.stringify({width,last,list}));
  await page.locator('[data-office-actor="bot0"]').scrollIntoViewIfNeeded();
  const stage=await page.locator('.ob-habblaud-stage').boundingBox(); assert(stage.height<=470);
  await page.locator('[data-office-halls]').click();
  await page.locator('[data-office-hall-search]').fill('不存在的大厅');
  assert.equal(await page.locator('.ob-habblaud-hall-empty').isVisible(),true);
+ await page.keyboard.press('Escape');assert.equal(await page.locator('[data-office-hall-search]').inputValue(),'');
  await page.keyboard.press('Escape');
  assert.equal(await page.locator('[data-office-halls]').evaluate(el=>el===document.activeElement),true);
  await page.locator('[data-office-halls]').click();await page.locator('[data-office-hall-search]').fill('');
  await page.screenshot({path:path.join(out,`directory-${width}.png`)});
  assert(await page.locator('[data-office-hall]').count()>=16);
  const clipped=await page.locator('.ob-habblaud-hall-name').evaluateAll(es=>es.some(e=>e.scrollWidth>e.clientWidth+1));assert(!clipped);
+ await page.locator('[data-office-hall-search]').fill('Kimi');
+ await page.locator('[data-office-hall-search]').dispatchEvent('keydown',{key:'Enter',isComposing:true});
+ assert.equal(await page.locator('[data-office-hall-directory]').isVisible(),true);
+ await page.locator('[data-office-hall-search]').press('ArrowDown');
+ assert.equal(await page.locator('[data-office-hall]').first().evaluate(el=>el===document.activeElement),true);
+ await page.keyboard.press('ArrowUp');
+ assert.equal(await page.locator('[data-office-hall-search]').evaluate(el=>el===document.activeElement),true);
+ await page.keyboard.press('Enter');
+ assert.deepEqual(await page.evaluate(()=>fixtureWorld.getSelection()),{type:'room',id:'harness:room3'});
+ assert.equal(await page.locator('canvas').evaluate(el=>el===document.activeElement),true);
+ await page.locator('[data-office-halls]').click();await page.locator('[data-office-hall-search]').fill('');
  await page.locator('[data-office-hall]').last().click();
  await page.locator('[data-habblaud-action="overview"]').click();
  await page.locator('[data-habblaud-action="fit"]').click();
@@ -154,6 +182,19 @@ if (!out) throw new Error('Set OPENBOT_UI_EVIDENCE to a verified external eviden
  assert(await page.evaluate(()=>fixtureWorld.screenPositionOf('bot2')));
  assert.equal(await page.locator('[data-office-details]').innerText(),'Connection details');
  await page.screenshot({path:path.join(out,'office-english-reduced-motion.png')});
+ await page.waitForTimeout(800);await page.evaluate(()=>motionEvents.length=0);
+ await page.locator('canvas').dispatchEvent('pointermove',{buttons:0});await page.waitForTimeout(150);
+ assert.deepEqual(await page.evaluate(()=>motionEvents),[],'hover must not wake a reduced-motion map');
+ await page.locator('canvas').dispatchEvent('wheel',{deltaY:5});await page.waitForTimeout(750);
+ assert.deepEqual(await page.evaluate(()=>motionEvents),[false,true]);
+ // Unchanged list rows retain their DOM and do not receive redundant attribute/text writes.
+ const incremental=await page.evaluate(async()=>{
+   const row=document.querySelector('[data-office-actor="bot4"]').closest('li'), records=[];
+   const observer=new MutationObserver(changes=>records.push(...changes));observer.observe(row,{subtree:true,childList:true,attributes:true,characterData:true});
+   snapshot.agents[1].openbot.label='Changed once';OpenBotHabblaudOffice.update(document.querySelector('#office'),snapshot,fixtureOptions);
+   await Promise.resolve();observer.disconnect();return {mutations:records.length,same:row===document.querySelector('[data-office-actor="bot4"]').closest('li')};
+ });assert.equal(incremental.same,true);assert.equal(incremental.mutations,0);
+
  await page.evaluate(()=>{snapshot={...snapshot,agents:snapshot.agents.filter(a=>a.id!=='bot2')};OpenBotHabblaudOffice.update(document.querySelector('#office'),snapshot,fixtureOptions);});
  assert.equal(await page.locator('[data-office-locate="bot2"]').count(),0);
  assert.equal(await page.locator('[data-office-locate="bot3"]').evaluate(el=>el===document.activeElement),true);
@@ -165,8 +206,35 @@ if (!out) throw new Error('Set OPENBOT_UI_EVIDENCE to a verified external eviden
  assert.equal(await page.locator('[data-habblaud-action="fit"]').isDisabled(),true);
  assert.equal(await page.locator('[data-habblaud-action="overview"]').isDisabled(),true);
  await search.fill('old-scope');
+ await page.locator('[data-office-halls]').click();await page.locator('[data-office-hall-search]').fill('old-hall');
  await page.evaluate(()=>OpenBotHabblaudOffice.update(document.querySelector('#office'),{...snapshot,agents:[],rooms:[]},{...fixtureOptions,scopeKey:'another-empty-space'}));
- assert.equal(await search.inputValue(),'');
+ assert.equal(await search.inputValue(),'');assert.equal(await page.locator('[data-office-hall-search]').inputValue(),'');
+ await page.locator('[data-office-halls-close]').click();
+ await page.setViewportSize({width:1440,height:900});
+ const density=await page.evaluate(()=>{
+   const harnesses=Array.from({length:16},(_,i)=>({id:'dense-room'+i,name:'Executor '+i,kind:'native'}));
+   const bots=Array.from({length:80},(_,i)=>({id:'dense-bot'+i,name:'Workspace assistant '+(i+1),harness:harnesses[i%16].id,model:'Model '+(i%4),avatar:'robot'}));
+   window.denseSnapshot=OpenBotHabblaudProjection.create()({bots,activeId:'dense-bot0',availability:{harnesses},presence:id=>({status:'idle',label:'Idle'})});
+   window.denseOptions={...fixtureOptions,scopeKey:'dense-space',reducedMotion:true};
+   OpenBotHabblaudOffice.update(document.querySelector('#office'),denseSnapshot,denseOptions);
+   const timings=[];
+   for(let i=0;i<10;i++){denseSnapshot.agents[1].openbot.label='Update '+i;const start=performance.now();OpenBotHabblaudOffice.update(document.querySelector('#office'),denseSnapshot,denseOptions);timings.push(performance.now()-start);}
+   return {bots:80,updates:10,timingsMs:timings};
+ });
+ assert.equal(await page.locator('[data-office-actor]').count(),80);
+ await page.locator('[data-office-actor="dense-bot79"]').scrollIntoViewIfNeeded();
+ await page.screenshot({path:path.join(out,'office-80-bots.png')});
+ await page.locator('[data-office-plaza="models"]').click();
+ assert.equal(await page.locator('.ob-habblaud-model-group').count(),4);
+ await search.focus();await search.press('ArrowDown');
+ assert.equal(await page.locator('[data-office-actor="dense-bot0"]').evaluate(el=>el===document.activeElement),true);
+ await page.keyboard.press('ArrowRight');
+ assert.equal(await page.locator('[data-office-actor="dense-bot1"]').evaluate(el=>el===document.activeElement),true);
+ await page.keyboard.press('ArrowDown');
+ assert.equal(await page.locator('[data-office-actor="dense-bot5"]').evaluate(el=>el===document.activeElement),true);
+
+ await page.screenshot({path:path.join(out,'office-models-dense.png')});
+ fs.writeFileSync(path.join(out,'density.json'),JSON.stringify(density,null,2));
  await page.setViewportSize({width:990,height:740});
  await page.evaluate(()=>OpenBotHabblaudOffice.destroy(document.querySelector('#office')));
  await page.waitForTimeout(150);
