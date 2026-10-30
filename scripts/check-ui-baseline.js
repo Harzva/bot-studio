@@ -9,17 +9,17 @@ const HTML = 'renderer/index.html';
 const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
-// Registered after native CXLuna and parent component review of Buddy and matrix UI.
-// Evidence: docs/buddy-network-integration.md and docs/matrix-workspace.md; packaged/App acceptance is separate.
+// Registered after native CXLuna visual review and parent Electron instance-settings acceptance.
+// Evidence: docs/workspace-bot-instances.md; packaged/formal-App acceptance is separate.
 // installedSourceSha256 is the build fingerprint of uiSourceCommit itself. Registering a baseline
 // necessarily rewrites renderer/ui-baseline.json, which IS inside the fingerprint, so this value can
 // never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-buddy-network-matrix-20261030-reviewed-r2",
-  "uiSourceCommit": "cff2052cbb772c3a8ba1cf22415148a667ebc8ed",
-  "kernelSourceCommit": "cff2052cbb772c3a8ba1cf22415148a667ebc8ed",
-  "installedSourceSha256": "16903405f492c2c16d54d500d07b08c9f4c4a5c2ceee6a14d590ae3a0d9adad1"
+  "id": "openbot-workspace-instance-20261030-reviewed-r2",
+  "uiSourceCommit": "954d63c4db27b46bd4b8e4a99af686a0489c94b2",
+  "kernelSourceCommit": "954d63c4db27b46bd4b8e4a99af686a0489c94b2",
+  "installedSourceSha256": "1bed260153aa0ae38056b5e053dc2b83714b9089701549c2d4fca284798a042f"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
