@@ -1064,7 +1064,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <div class="cfg-note" id="set-status" role="status" aria-live="polite" data-i18n-zh="也可以指向任意 OpenAI 兼容网关；本地模型同理。" data-i18n-en="Any OpenAI-compatible endpoint, including a local model service, can be used.">也可以指向任意 OpenAI 兼容网关；本地模型同理。</div>
     </div>
     <div class="settings-panel" id="set-panel-general" role="tabpanel" aria-labelledby="set-tab-general">
-    <section class="settings-section" aria-labelledby="set-sidebar-views-heading" data-setting="侧边栏视角" data-setting-keywords="侧边栏 视角 BOT 工程 文件 tabs dropdown sidebar views">
+    <section class="settings-section" aria-labelledby="set-sidebar-views-heading" data-setting="侧边栏视角" data-setting-keywords="侧边栏 视角 BOT 会话 文件 tabs dropdown sidebar views">
       <h4 id="set-sidebar-views-heading" data-i18n-zh="侧边栏视角" data-i18n-en="Sidebar views">侧边栏视角</h4>
       <p class="sidebar-views-intro" data-i18n-zh="选择侧边栏提供的工作视角，以及它们的切换方式。" data-i18n-en="Choose which work views appear in the sidebar and how to switch between them.">选择侧边栏提供的工作视角，以及它们的切换方式。</p>
       <div class="settings-group sidebar-views-group">
@@ -1073,8 +1073,8 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           <span class="preference-switch-main"><span class="preference-switch-title" id="set-sidebar-view-bots-label">BOT</span><span class="preference-switch-note" id="set-sidebar-view-bots-note" data-i18n-zh="与 BOT 协作、派发任务" data-i18n-en="Collaborate with BOTs and delegate tasks">与 BOT 协作、派发任务</span></span>
           <input type="checkbox" role="switch" id="set-sidebar-view-bots" aria-labelledby="set-sidebar-view-bots-label" aria-describedby="set-sidebar-view-bots-note">
         </label>
-        <label class="setting-row preference-switch" data-setting="工程" data-setting-control="set-sidebar-view-projects" data-setting-keywords="工程 项目 任务 上下文 执行记录 projects">
-          <span class="preference-switch-main"><span class="preference-switch-title" id="set-sidebar-view-projects-label" data-i18n-zh="工程" data-i18n-en="Projects">工程</span><span class="preference-switch-note" id="set-sidebar-view-projects-note" data-i18n-zh="查看项目、任务上下文与执行记录" data-i18n-en="View projects, task context and execution records">查看项目、任务上下文与执行记录</span></span>
+        <label class="setting-row preference-switch" data-setting="会话" data-setting-control="set-sidebar-view-projects" data-setting-keywords="会话 项目 任务 上下文 执行记录 projects">
+          <span class="preference-switch-main"><span class="preference-switch-title" id="set-sidebar-view-projects-label" data-i18n-zh="会话" data-i18n-en="Sessions">会话</span><span class="preference-switch-note" id="set-sidebar-view-projects-note" data-i18n-zh="继续会话，按项目查看任务与执行记录" data-i18n-en="Continue conversations and browse tasks by project">继续会话，按项目查看任务与执行记录</span></span>
           <input type="checkbox" role="switch" id="set-sidebar-view-projects" aria-labelledby="set-sidebar-view-projects-label" aria-describedby="set-sidebar-view-projects-note">
         </label>
         <label class="setting-row preference-switch" data-setting="文件" data-setting-control="set-sidebar-view-files" data-setting-keywords="文件 搜索 协作记录 files search">
@@ -1089,7 +1089,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
             <label class="sidebar-switch-option" for="set-sidebar-switch-style-tabs">
               <input type="radio" name="sidebar-switch-style" id="set-sidebar-switch-style-tabs" value="tabs">
               <span class="sidebar-switch-option-copy"><span data-i18n-zh="横向标签" data-i18n-en="Horizontal tabs">横向标签</span><small data-i18n-zh="所有已选视角直接展示，方便频繁切换。" data-i18n-en="Show all selected views directly for frequent switching.">所有已选视角直接展示，方便频繁切换。</small></span>
-              <span class="sidebar-view-preview sidebar-view-preview-tabs" aria-hidden="true"><i class="is-active">BOT</i><i data-i18n-zh="工程" data-i18n-en="Projects">工程</i><i data-i18n-zh="文件" data-i18n-en="Files">文件</i></span>
+              <span class="sidebar-view-preview sidebar-view-preview-tabs" aria-hidden="true"><i class="is-active">BOT</i><i data-i18n-zh="会话" data-i18n-en="Sessions">会话</i><i data-i18n-zh="文件" data-i18n-en="Files">文件</i></span>
             </label>
             <label class="sidebar-switch-option" for="set-sidebar-switch-style-dropdown">
               <input type="radio" name="sidebar-switch-style" id="set-sidebar-switch-style-dropdown" value="dropdown">

@@ -126,3 +126,43 @@ test('unknown legacy role is a placeholder without unknown payload',t=>{
 test('nonempty rollback journal refuses source snapshot, including uncommitted spills',t=>{
  const f=fixture(t);f.state.exec('PRAGMA journal_mode=DELETE; PRAGMA cache_size=5;');for(let i=0;i<70;i++)f.state.prepare('INSERT INTO projects VALUES(?,?,?)').run('p'+(i+10),'C'.repeat(2000),i+10);f.state.exec('BEGIN IMMEDIATE');f.state.prepare('UPDATE projects SET name=?').run('UNCOMMITTED_FIXTURE'.repeat(150));assert.equal(f.adapter.discoverSources()[0].errorCode,'CODEX_HISTORY_READONLY_UNAVAILABLE');assert.throws(()=>f.adapter.listProjects(f.sourceId),{code:'CODEX_HISTORY_READONLY_UNAVAILABLE'});f.state.exec('ROLLBACK');assert.equal(f.adapter.discoverSources()[0].status,'available');
 });
+
+test('schema 62 reads projects, threads and indexed messages without changing source', t => {
+ const f = fixture(t);
+ f.state.exec('UPDATE _sqlx_migrations SET version=62; ALTER TABLE threads ADD COLUMN attached_thread_parent_id TEXT');
+ const before = snapshot(f.home);
+ assert.equal(f.adapter.discoverSources()[0].status, 'available');
+ assert.equal(f.adapter.listProjects(f.sourceId).projects.length, 1);
+ assert.equal(f.adapter.listThreads(f.sourceId, {projectId:f.projectId}).items[0].nativeId, 't1');
+ assert.deepEqual(f.adapter.readThread(f.sourceId, f.threadId).items.map(x => x.kind), ['user','assistant']);
+ assert.deepEqual(snapshot(f.home), before);
+});
+test('schema 62 still rejects missing required fields and failed migrations', t => {
+ const f = fixture(t);
+ f.state.exec('UPDATE _sqlx_migrations SET version=62,success=0');
+ assert.equal(f.adapter.discoverSources()[0].status, 'unsupported');
+ f.state.exec('UPDATE _sqlx_migrations SET success=1; ALTER TABLE threads DROP COLUMN history_mode');
+ assert.equal(f.adapter.discoverSources()[0].status, 'unsupported');
+});
+
+test('cross-volume snapshot falls back to bounded copying and remains source-read-only', t => {
+ const f=fixture(t);const before=snapshot(f.home);
+ const copy=fs.copyFileSync;
+ t.mock.method(fs,'copyFileSync',(src,dst,flags)=>{if(flags===fs.constants.COPYFILE_FICLONE_FORCE)throw Object.assign(new Error('cross volume'),{code:'EXDEV'});return copy(src,dst,flags);});
+ t.mock.method(require('node:child_process'),'execFileSync',()=>{throw new Error('cross volume clone unavailable');});
+ delete require.cache[require.resolve('../src/codex-history/index.cjs')];
+ const a=require('../src/codex-history/index.cjs').createCodexHistoryAdapter({homes:[f.home]});
+ assert.equal(a.discoverSources()[0].status,'available');
+ assert.equal(a.readThread(f.sourceId,f.threadId).items.length,2);
+ assert.deepEqual(snapshot(f.home),before);
+});
+
+test('snapshot I/O failure is unavailable rather than unsupported schema', t => {
+ const f=fixture(t);
+ t.mock.method(fs,'copyFileSync',()=>{throw Object.assign(new Error('denied'),{code:'EACCES'});});
+ t.mock.method(require('node:child_process'),'execFileSync',()=>{throw new Error('denied');});
+ delete require.cache[require.resolve('../src/codex-history/index.cjs')];
+ const a=require('../src/codex-history/index.cjs').createCodexHistoryAdapter({homes:[f.home]});
+ const source=a.discoverSources()[0];assert.equal(source.status,'unavailable');
+ assert.equal(source.errorCode,'CODEX_HISTORY_READONLY_UNAVAILABLE');
+});

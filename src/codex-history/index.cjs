@@ -10,6 +10,7 @@ const { DatabaseSync } = require('node:sqlite');
 const { execFileSync } = require('node:child_process');
 const VERSION = 1;
 const MAX_THREADS = 100000;
+const MAX_SNAPSHOT_COPY_BYTES = 2 * 1024 * 1024 * 1024;
 const MAX_JSON = 8 * 1024 * 1024;
 const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 const MAX_ITEM_BYTES = 256 * 1024;
@@ -58,7 +59,14 @@ function openDb(home, name, shape, maxVersion, snapshotRoot, retries = 2) {
       catch (e) {
         if (process.platform === 'darwin') {
           try { execFileSync('/bin/cp', ['-c', files[i], target], { timeout: 3000, stdio: 'ignore' }); }
-          catch { fail('CODEX_HISTORY_SNAPSHOT_UNAVAILABLE'); }
+          catch {
+            // A verified external snapshot root cannot use same-volume APFS
+            // clones. Copy a bounded source without falling back to the home.
+            if (before.reduce((sum, st) => sum + st.size, 0) > MAX_SNAPSHOT_COPY_BYTES) fail('CODEX_HISTORY_SNAPSHOT_UNAVAILABLE');
+            const free = fs.statfsSync(directory);
+            if (free.bavail * free.bsize < before[i].size + 64 * 1024 * 1024) fail('CODEX_HISTORY_SNAPSHOT_UNAVAILABLE');
+            fs.copyFileSync(files[i], target);
+          }
         } else {
           if (before[i].size > 64 * 1024 * 1024) fail('CODEX_HISTORY_SNAPSHOT_UNAVAILABLE');
           fs.copyFileSync(files[i], target, fs.constants.COPYFILE_EXCL);
@@ -94,9 +102,13 @@ function openDb(home, name, shape, maxVersion, snapshotRoot, retries = 2) {
     // from a readable database whose schema this adapter does not support.
     const sqliteCode = Number.isInteger(e.errcode) ? e.errcode & 0xff : null;
     if (sqliteCode === 11 || sqliteCode === 26) fail('CODEX_HISTORY_CORRUPT_SOURCE');
-    fail('CODEX_HISTORY_UNSUPPORTED_SCHEMA');
+    if (sqliteCode === 1) fail('CODEX_HISTORY_UNSUPPORTED_SCHEMA');
+    // I/O, capacity and permission failures are not database format errors.
+    fail('CODEX_HISTORY_READONLY_UNAVAILABLE');
   }
 }
+// Schema 62 adds thread attachment metadata; the read projection is unchanged.
+// Keep both a reviewed version ceiling and required-column checks.
 const STATE_SHAPE = {
   projects: ['id', 'name', 'position'], project_roots: ['project_id', 'position', 'path'],
   threads: ['id', 'rollout_path', 'project_id', 'title', 'name', 'created_at', 'updated_at', 'model', 'model_provider', 'cwd', 'source', 'history_mode', 'archived'],
@@ -155,7 +167,7 @@ function createCodexHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     const catalogStamp = () => catalogFiles.map(name => { const file = path.join(source.home, name); return fs.existsSync(file) ? stamp(ownedFile(file)) : null; }).join('|');
     const beforeCatalog = catalogStamp();
     const owner = fs.statSync(actual); if (!owner.isDirectory() || (process.getuid && owner.uid !== process.getuid())) fail('CODEX_HISTORY_UNSAFE_SOURCE');
-    const handle = openDb(source.home, 'state_5.sqlite', STATE_SHAPE, 61, snapshotRoot);
+    const handle = openDb(source.home, 'state_5.sqlite', STATE_SHAPE, 62, snapshotRoot);
     let projects, rows, roots;
     try {
       projects = handle.db.prepare('SELECT id,name,position FROM projects ORDER BY position,id').all();

@@ -5,7 +5,7 @@
   var VIEWS = ['bots', 'projects', 'files'];
   var viewLabels = {
     bots: ['BOT', 'BOTs'],
-    projects: ['工程', 'Projects'],
+    projects: ['会话', 'Sessions'],
     files: ['文件', 'Files']
   };
   var executorBrands = {
@@ -290,6 +290,7 @@
     }
 
     function messageForError(error, fallback) {
+      if (error && (error.code === 'CODEX_HISTORY_SOURCE_CHANGED' || error.message === 'CODEX_HISTORY_SOURCE_CHANGED')) return tr('来源正在更新，暂未取得一致的历史快照。请稍后重试。', 'This source is updating. A consistent history snapshot is not available yet. Retry shortly.');
       if (error && error.message) return String(error.message);
       if (error && error.code) return tr('操作失败：' + error.code, 'Action failed: ' + error.code);
       return fallback || tr('暂时无法读取，请稍后重试。', 'Unable to load this view right now. Try again later.');
@@ -608,7 +609,7 @@
       var threads = Array.isArray(snapshot.threads) ? snapshot.threads : [];
       var activeProjectId = visibleProjectDetailId();
       var titleRow = el('div', 'ouw-list-heading-row');
-      titleRow.appendChild(sectionHeading(tr('工程', 'Projects')));
+      titleRow.appendChild(sectionHeading(tr('会话', 'Sessions')));
       var actions = el('div', 'ouw-list-actions');
       var discoveryButton = button(tr('扫描本机', 'Scan this computer'), 'ouw-small-action', openLocalDiscovery);
       discoveryButton.dataset.ouwAction = 'scan-local';
@@ -1145,10 +1146,8 @@
       var basename = parts.length ? parts[parts.length - 1] : sourcePath;
       if (/^\.?codex$/i.test(basename) && parts.length > 1) basename = parts[parts.length - 2];
       var displayName = runtimeName || sourceName || full;
-      var maxTailLength = Math.max(1, 12 - Array.from(displayName).length);
-      var tail = Array.from(basename);
-      if (tail.length > maxTailLength) tail = tail.slice(-maxTailLength);
-      return displayName + (tail.length ? ' ' + tail.join('') : '');
+      // Preserve the account name; CSS truncation retains its useful beginning.
+      return displayName + (basename ? ' · ' + basename : '');
     }
 
     function renderCodexHistorySources(host) {
@@ -1238,8 +1237,10 @@
       }
       if (source.status === 'unavailable' || source.status === 'unsupported') {
         group.appendChild(el('div', 'ouw-subtle-empty', source.status === 'unsupported'
-          ? tr('此来源的数据格式暂不支持读取。', 'This source format is not supported yet.')
+          ? tr('此来源的数据库版本或结构尚不兼容，请更新 OpenBot 后重试。', 'This database version or structure is not compatible yet. Update OpenBot and retry.')
           : tr('此来源暂时无法读取。', 'This source cannot be read right now.')));
+        group.appendChild(button(tr('重试', 'Retry'), 'ouw-inline-action', refreshCodexHistorySources));
+        if (source.errorCode) group.appendChild(el('div', 'ouw-codex-warning', String(source.errorCode)));
         host.appendChild(group);
         return;
       }
@@ -1529,7 +1530,11 @@
       }
       if (!avatar.firstChild) {
         avatar.classList.add('ouw-creator-avatar-fallback');
-        avatar.textContent = kind === 'unknown' ? '?' : creatorInitials(name);
+        if (kind === 'unknown') {
+          // Missing creator provenance is not a broken conversation. Keep the
+          // truthful tooltip, but use a neutral conversation icon, not an error.
+          avatar.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 3V6a2 2 0 0 1 2-2Z"/><path d="M7 9h10M7 13h7"/></svg>';
+        } else avatar.textContent = creatorInitials(name);
         if (kind !== 'unknown' && typeof creator.color === 'string' && /^#[\da-f]{3}(?:[\da-f]{3}|[\da-f]{5})?$/i.test(creator.color.trim())) {
           avatar.style.backgroundColor = creator.color.trim();
         }
@@ -1616,7 +1621,8 @@
       row.appendChild(avatar);
       var labels = el('span', 'ouw-row-labels');
       labels.appendChild(el('span', 'ouw-row-title', safeName(thread)));
-      labels.appendChild(el('span', 'ouw-row-subtitle', thread.kind || tr('会话', 'Thread')));
+      var kindLabels = { daily: tr('日常会话', 'Daily conversation'), 'legacy-task': tr('任务会话', 'Task conversation') };
+      labels.appendChild(el('span', 'ouw-row-subtitle', kindLabels[thread.kind] || tr('会话', 'Conversation')));
       row.appendChild(labels);
       row.setAttribute('aria-label', safeName(thread) + ', ' + avatar.getAttribute('aria-label'));
       row.title = safeName(thread);
