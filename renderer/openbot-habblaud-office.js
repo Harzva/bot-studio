@@ -161,7 +161,8 @@
       + '<div class="ob-habblaud-model-empty" role="status" aria-live="polite" hidden></div>'
       + '</section></div>'
       + '<div class="ob-habblaud-list-header"><div class="ob-habblaud-agents-heading"></div>'
-      + '<button type="button" class="ob-habblaud-details" data-office-details aria-pressed="false"></button></div>'
+      + '<button type="button" class="ob-habblaud-details" data-office-details aria-pressed="false"></button>'
+      + '<input class="ob-habblaud-bot-search" type="search" data-office-bot-search autocomplete="off" spellcheck="false"></div>'
       + '<ul class="ob-habblaud-agents"></ul>'
       + '<div class="ob-habblaud-empty" role="status" aria-live="polite" hidden></div>'
       + '</section>';
@@ -178,6 +179,8 @@
       list: list,
       location: view.querySelector('.ob-habblaud-location'),
       detailsButton: view.querySelector('[data-office-details]'),
+      botSearch: view.querySelector('[data-office-bot-search]'),
+      listHeader: view.querySelector('.ob-habblaud-list-header'),
       listHeading: view.querySelector('.ob-habblaud-agents-heading'),
       empty: view.querySelector('.ob-habblaud-empty'),
       plazaNav: view.querySelector('.ob-habblaud-plazas'),
@@ -258,6 +261,11 @@
     }
     state.controls.hidden = state.plaza === 'models';
     renderDetailsControl(state);
+    state.botSearch.placeholder = isEnglish ? 'Search Bots, executors or models' : '搜索 Bot、执行器或模型';
+    state.botSearch.setAttribute('aria-label', state.botSearch.placeholder);
+    state.botSearch.title = isEnglish ? 'Enter locates a single result · Esc clears · ⌘/Ctrl F searches this office' : 'Enter 定位唯一结果 · Esc 清空 · ⌘/Ctrl F 搜索办公室';
+    state.listHeading.setAttribute('role', 'status');
+    state.listHeading.setAttribute('aria-live', 'polite');
     state.controls.querySelectorAll('button').forEach(function (button) { button.disabled = state.roomIds.size === 0; });
     state.list.setAttribute('aria-label', labels.bots);
     state.modelPanel.setAttribute('aria-label', labels.modelTitle);
@@ -269,6 +277,10 @@
     state.plazaButtons[0].classList.toggle('is-active', state.plaza === 'harness');
     state.plazaButtons[1].classList.toggle('is-active', state.plaza === 'models');
     state.stage.dataset.officeView = state.plaza;
+    state.view.dataset.officeView = state.plaza;
+    // Keep search ahead of model results in both visual and keyboard reading order.
+    if (state.plaza === 'models' && state.listHeader.nextElementSibling !== state.stage) state.view.insertBefore(state.listHeader, state.stage);
+    else if (state.plaza === 'harness' && state.stage.nextElementSibling !== state.listHeader) state.view.insertBefore(state.listHeader, state.list);
     state.canvas.dataset.officePlaza = state.plaza;
     state.canvas.dataset.reducedMotion = state.options.reducedMotion ? 'true' : 'false';
     state.modelPanel.hidden = state.plaza !== 'models';
@@ -298,6 +310,8 @@
   function destroyWorld(state) {
     if (state.motionTimer) clearTimeout(state.motionTimer);
     state.motionTimer = null;
+    if (state.resizeFrame) window.cancelAnimationFrame(state.resizeFrame);
+    state.resizeFrame = null;
     state.motionSuspended = false;
     if (state.offSelect) state.offSelect();
     state.offSelect = null;
@@ -377,6 +391,7 @@
     options = options || {};
     if (!state.world || typeof state.world.select !== 'function' || !state.roomIds.has(roomId)) return false;
     state.roomSelection = roomId;
+    state.cameraIntent = { type: 'room', id: roomId };
     state.lastInteractionAt = Date.now();
     if (options.userInitiated) state.userNavigated = true;
     if (state.plaza === 'models' && options.deferWhenHidden) {
@@ -717,10 +732,18 @@
   }
 
   function renderAgents(state, snapshot) {
-    var agents = snapshot && Array.isArray(snapshot.agents) ? snapshot.agents.filter(function (agent) {
+    var allAgents = snapshot && Array.isArray(snapshot.agents) ? snapshot.agents.filter(function (agent) {
       return agent && agent.openbot && typeof agent.id === 'string';
     }) : [];
-    var visible = new Set(agents.map(function (agent) { return agent.id; }));
+    var query = state.botSearch.value.trim().toLocaleLowerCase();
+    var agents = allAgents.filter(function (agent) {
+      var route = agent.openbot;
+      return !query || [agent.name, route.harnessName, route.harnessId, route.model, route.label, route.status]
+        .join(' ').toLocaleLowerCase().indexOf(query) >= 0;
+    });
+    state.searchResults = agents.map(function (agent) { return agent.id; });
+    state.view.classList.toggle('has-no-bots', agents.length === 0);
+    var visible = new Set(state.searchResults);
     var activeElement = document.activeElement;
     var focusedElement = state.view.contains(activeElement) && activeElement && activeElement.matches && activeElement.matches('[data-office-actor], [data-office-locate]') ? activeElement : null;
     var focusedId = focusedElement && (focusedElement.getAttribute('data-office-actor') || focusedElement.getAttribute('data-office-locate'));
@@ -799,9 +822,10 @@
       state.groups.clear();
     }
     state.empty.hidden = state.plaza !== 'harness' || agents.length > 0;
-    state.empty.textContent = agents.length ? '' : copy(state.options).empty;
+    var emptyText = query && allAgents.length ? (english(state.options) ? 'No matching Bots. Clear the search to show all Bots.' : '没有匹配的 Bot，清空搜索可显示全部。') : copy(state.options).empty;
+    state.empty.textContent = agents.length ? '' : emptyText;
     state.modelEmpty.hidden = state.plaza !== 'models' || agents.length > 0;
-    state.modelEmpty.textContent = agents.length ? '' : copy(state.options).modelEmpty;
+    state.modelEmpty.textContent = agents.length ? '' : emptyText;
     if (focusedElement && focusedElement.isConnected && document.activeElement !== focusedElement && typeof focusedElement.focus === 'function') {
       try { focusedElement.focus({ preventScroll: true }); }
       catch (_) { focusedElement.focus(); }
@@ -811,12 +835,14 @@
       var nearby = previousOrder.slice(index + 1).concat(previousOrder.slice(0, index).reverse());
       var nextId = nearby.find(function (id) { return visible.has(id); }) || (agents[0] && agents[0].id);
       var nextRow = state.rows.get(nextId);
-      var nextFocus = nextRow ? (focusedElement.hasAttribute('data-office-locate') ? nextRow.locate : nextRow.button) : state.plazaButtons[0];
+      var nextFocus = nextRow ? (focusedElement.hasAttribute('data-office-locate') ? nextRow.locate : nextRow.button) : (query ? state.botSearch : state.plazaButtons[0]);
       nextFocus.focus({ preventScroll: true });
     }
     var waiting = agents.filter(function (agent) { return safePresence(agent) === 'waiting'; }).length;
-    state.listHeading.textContent = (english(state.options) ? 'Bots · ' : '已入驻 Bot · ') + agents.length
+    var summary = (english(state.options) ? 'Bots · ' : '已入驻 Bot · ') + agents.length + (query ? ' / ' + allAgents.length : '')
       + (waiting ? (english(state.options) ? ' · Awaiting confirmation: ' : ' · 待确认：') + waiting : '');
+    if (query && agents.length === 1) summary += english(state.options) ? ' · Enter to locate' : ' · Enter 定位';
+    if (state.listHeading.textContent !== summary) state.listHeading.textContent = summary;
     state.detailsButton.hidden = agents.length === 0;
     renderDetailsControl(state);
     updateRowSelection(state);
@@ -833,6 +859,7 @@
     try { state.world.select({ type: 'agent', id: id }, { focus: true }); }
     finally { state.suppressSelectionCallback = false; }
     state.worldSelection = id;
+    state.cameraIntent = { type: 'agent', id: id };
     state.roomSelection = null;
     updateRowSelection(state);
     updateLocation(state);
@@ -870,6 +897,7 @@
         if (!state.world) return;
         state.userNavigated = true;
         resumeForInteraction(state);
+        state.cameraIntent = null;
         if (action.dataset.habblaudAction === 'zoom-out') state.world.zoomBy(0.82);
         else if (action.dataset.habblaudAction === 'zoom-in') state.world.zoomBy(1.22);
         else if (action.dataset.habblaudAction === 'fit') {
@@ -919,6 +947,33 @@
       if (row && state.view.contains(row)) selectFromList(state, row.getAttribute('data-office-actor'));
     };
     container.addEventListener('click', state.onClick);
+    state.onBotSearch = function () { renderAgents(state, state.store.snapshot); };
+    state.botSearch.addEventListener('input', state.onBotSearch);
+    function cameraKey(event) {
+      return !event.ctrlKey && !event.metaKey && !event.altKey && /^(ArrowLeft|ArrowRight|ArrowUp|ArrowDown|[wasdWASD+=_0-])$/.test(event.key);
+    }
+    state.onOfficeKeyDown = function (event) {
+      if (event.isComposing) return;
+      var target = event.target;
+      if (!event.defaultPrevented && cameraKey(event) && target && !target.isContentEditable && !/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) {
+        state.userNavigated = true; state.cameraIntent = null; resumeForInteraction(state);
+      }
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && String(event.key).toLowerCase() === 'f') {
+        event.preventDefault(); event.stopPropagation();
+        var search = state.hallDirectory.hidden ? state.botSearch : state.hallSearch;
+        search.focus(); search.select();
+      } else if (event.target === state.botSearch) {
+        if (event.key === 'Escape') {
+          event.preventDefault(); event.stopPropagation();
+          state.botSearch.value = ''; renderAgents(state, state.store.snapshot);
+        } else if (event.key === 'ArrowDown' && state.searchResults.length) {
+          event.preventDefault(); state.rows.get(state.searchResults[0]).button.focus();
+        } else if (event.key === 'Enter' && state.botSearch.value.trim() && state.searchResults.length === 1) {
+          event.preventDefault(); locateFromList(state, state.searchResults[0]);
+        }
+      }
+    };
+    container.addEventListener('keydown', state.onOfficeKeyDown);
     state.onHallSearch = function () { state.userNavigated = true; renderHalls(state, state.store.snapshot); };
     state.hallSearch.addEventListener('input', state.onHallSearch);
     state.onHallKeyDown = function (event) {
@@ -929,7 +984,9 @@
     };
     state.hallDirectory.addEventListener('keydown', state.onHallKeyDown);
     state.onCanvasInteraction = function (event) {
-      if (event && (event.type === 'pointerdown' || event.type === 'wheel' || event.type === 'keydown')) state.userNavigated = true;
+      if (event && (event.type === 'pointerdown' || event.type === 'wheel' || (event.type === 'keydown' && cameraKey(event)))) {
+        state.userNavigated = true; state.cameraIntent = null;
+      }
       resumeForInteraction(state);
     };
     state.onAvatarReady = function () { redrawAfterResize(state); };
@@ -937,7 +994,26 @@
     ['pointerdown', 'pointermove', 'wheel', 'keydown'].forEach(function (type) {
       state.canvas.addEventListener(type, state.onCanvasInteraction, { passive: type === 'wheel' });
     });
-    state.onStageResize = function () { redrawAfterResize(state); };
+    state.onStageResize = function () {
+      redrawAfterResize(state);
+      var size = state.canvas.clientWidth + 'x' + state.canvas.clientHeight;
+      if (size === state.lastStageSize) return;
+      state.lastStageSize = size;
+      if (state.resizeFrame) window.cancelAnimationFrame(state.resizeFrame);
+      state.resizeFrame = null;
+      var world = state.world, intent = state.cameraIntent;
+      if (!world || !intent || state.plaza !== 'harness' || document.hidden) return;
+      // Let the engine consume the new canvas size before fitting the selected object.
+      state.resizeFrame = window.requestAnimationFrame(function () {
+        state.resizeFrame = window.requestAnimationFrame(function () {
+          state.resizeFrame = null;
+          if (sessions.get(container) !== state || state.world !== world || state.cameraIntent !== intent || state.plaza !== 'harness') return;
+          resumeForInteraction(state);
+          if (intent.type === 'room' && state.roomIds.has(intent.id)) world.focusRoom(intent.id);
+          else if (intent.type === 'agent' && state.agentIds.has(intent.id)) world.focusAgent(intent.id, { follow: false });
+        });
+      });
+    };
     if (typeof window === 'object' && typeof window.ResizeObserver === 'function') {
       state.resizeObserver = new window.ResizeObserver(state.onStageResize);
       state.resizeObserver.observe(state.stage);
@@ -967,6 +1043,10 @@
     state.pendingHallFocus = null;
     state.activeAgentRoomId = selectedAgentRoom(snapshot);
     state.userNavigated = false;
+    state.cameraIntent = null;
+    state.resizeFrame = null;
+    state.lastStageSize = '';
+    state.searchResults = [];
     state.showRouteDetails = false;
     state.motionTimer = null;
     state.motionSuspended = false;
@@ -1002,6 +1082,7 @@
     state.agentIds.forEach(function (id) { if (!nextIds.has(id)) removedAgent = true; });
     state.roomIds.forEach(function (id) { if (!nextRoomIds.has(id)) removedRoom = true; });
     var recreate = removedAgent || removedRoom || !sameScope(state.scopeKey, nextOptions.scopeKey);
+    if (!sameScope(state.scopeKey, nextOptions.scopeKey)) state.botSearch.value = '';
     state.options = nextOptions;
     state.scopeKey = nextOptions.scopeKey || 'global';
     state.agentIds = nextIds;
@@ -1051,6 +1132,9 @@
     var state = sessions.get(container);
     if (!state) return false;
     container.removeEventListener('click', state.onClick);
+    container.removeEventListener('keydown', state.onOfficeKeyDown);
+    state.botSearch.removeEventListener('input', state.onBotSearch);
+    if (state.resizeFrame) window.cancelAnimationFrame(state.resizeFrame);
     state.hallSearch.removeEventListener('input', state.onHallSearch);
     state.hallDirectory.removeEventListener('keydown', state.onHallKeyDown);
     ['pointerdown', 'pointermove', 'wheel', 'keydown'].forEach(function (type) {

@@ -656,3 +656,18 @@ body:has(#org-drawer[data-work-tab="office"]:not(.hidden)) {
   cursor: default;
   background: transparent;
 }
+
+.ob-habblaud-bot-search {
+  flex: 1 0 100%; width: 100%; min-width: 0; box-sizing: border-box;
+  height: 30px; padding: 0 9px; border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  border-radius: 5px; background: transparent; color: var(--text); font: inherit; font-size: 12px;
+}
+.ob-habblaud-bot-search::placeholder { color: var(--text-3); opacity: 1; }
+.ob-habblaud-bot-search:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ob-habblaud-office.has-no-bots .ob-habblaud-agents { display: none; }
+.ob-habblaud-empty { align-self: start; }
+
+.ob-habblaud-camera[hidden], .ob-habblaud-agents[hidden] { display: none; }
+
+.ob-habblaud-office[data-office-view="models"] { grid-template-rows: auto auto minmax(230px, 1fr); }
+.ob-habblaud-office[data-office-view="models"] .ob-habblaud-stage { min-height: 230px; }
