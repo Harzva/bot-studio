@@ -1,3 +1,10 @@
+## 1.0.19 — BenchmarkBot RSI 循环全链路（2026-11-01）
+
+- BenchmarkBot 出题器（`src/benchmark-bot.js`）：从能力模板生成递增难度挑战（easy→extreme 五档），派发解题 Bot，确定性验收，自动升降难（防抖），状态持久化。
+- CLI 桥新增 `POST /v1/benchmark` 路由；主进程 BenchmarkBot 工厂把挑战经 TaskBoard 派给真实 Bot（真实执行器绑定、真实产物回传）。
+- `openbot benchmark run/status` 命令加入白名单；RSI 闭环：出题 → 真实派发 → 真实解题 → 真实验收 → 升难 → 循环。
+- 验收：benchmark-bot 6/6、superbot-thread 6/6、ui-baseline 通过。
+
 ## 1.0.18 — Super 模式设置卡（试验开关可见可切）（2026-11-01）
 
 - 设置页新增「Super 模式（试验）」行：说明直通语义与 unknown 升级保证，按钮实时开关（立即生效，无需重启）；主进程 IPC（superbot:status / set-enabled）经 superbot-thread.validateConfig 校验后写开关文件。
