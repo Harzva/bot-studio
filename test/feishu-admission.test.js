@@ -71,9 +71,10 @@ test('FeishuManager: 旧版设置文件（无 admission 字段）加载与保存
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'feishu-admission-legacy-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   fs.mkdirSync(path.join(home, 'feishu'), { recursive: true, mode: 0o700 });
+  // 真实设置文件必须 0600：privateRead 会拒绝权限过宽的私有状态。
   fs.writeFileSync(path.join(home, 'feishu', 'settings.json'), JSON.stringify({ version: 1, connections: [
     { id: 'feishu_old', name: '旧连接', appId: 'cli_' + 'b'.repeat(16), appSecret: 'old-secret',
-      botId: 'support', botOpenId: 'ou_bot', allowedUsers: ['ou_alice'], allowedGroups: [] }] }));
+      botId: 'support', botOpenId: 'ou_bot', allowedUsers: ['ou_alice'], allowedGroups: [] }] }), { mode: 0o600 });
   const legacyId = 'feishu_old';
   const state = { version: 6, primaryBotId: 'support', bots: [
     { id: 'support', name: 'Support', model: 'm', harness: 'legacy', providerId: 'p' }] };
