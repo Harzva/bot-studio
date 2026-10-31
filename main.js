@@ -136,6 +136,7 @@ const fileViewerLib = require('./src/file-viewer');
 const { NodeClient } = require('./src/remote');
 const { BotServiceManager } = require('./src/bot-service-manager');
 const { CliBridge } = require('./src/cli-bridge');
+const { ThreadSubscriptions, validateConfig: validateSuperbotConfig } = require('./src/superbot-thread');
 let botServiceManager;
 function botServices() {
   if (!botServiceManager) botServiceManager = new BotServiceManager({ home: app.getPath('userData'),
@@ -159,6 +160,23 @@ function cliBridgeHost() {
     assertOpen: assertExecutionOpen, beforeMutation: settingsCommitContext.assertCurrent,
     appVersion: () => app.getVersion() });
   return cliBridge;
+}
+// Super 模式（试验）：主 Bot 派单成功时登记「会话 → 接收 Bot/任务」直通订阅。
+// 订阅只在 superbot-mode.json 开启且判定通过时被消费；默认关闭，行为不变。
+let superbotSubscriptions;
+function superbotSubs() {
+  if (!superbotSubscriptions) superbotSubscriptions = new ThreadSubscriptions();
+  return superbotSubscriptions;
+}
+function superbotEnabled() {
+  try {
+    const file = path.join(app.getPath('userData'), 'superbot-mode.json');
+    const stat = fs.statSync(file);
+    if (!superbotEnabled.cache || stat.mtimeMs > superbotEnabled.cache.at) {
+      superbotEnabled.cache = { at: stat.mtimeMs, value: validateSuperbotConfig(JSON.parse(fs.readFileSync(file, 'utf8'))) };
+    }
+    return superbotEnabled.cache.value.enabled === true;
+  } catch (_) { return false; }
 }
 const { FeishuManager } = require('./src/feishu-manager');
 const { JevAdvisor } = require('./src/jev-advisor');
@@ -6080,7 +6098,16 @@ app.whenReady().then(async () => {
           binding: { executorId, transport, model, generation } };
       },
       canRetryReadOnly: task => executorService.canRetryReadOnly(taskOrigin.options(task)),
-      dispatch: (req, ctx, owner) => desktopTools.dispatch(req, ctx, owner),
+      dispatch: (req, ctx, owner) => {
+        const task = desktopTools.dispatch(req, ctx, owner);
+        try {
+          // 直通订阅：仅当派单者是主 Bot 且 Super 模式开启时登记；失败不影响派单。
+          if (superbotEnabled() && owner && ctx && ctx.botId === currentState.primaryBotId) {
+            superbotSubs().subscribe('chat:' + ctx.botId, { botId: task.botId, taskId: task.id, subscribedAt: Date.now() });
+          }
+        } catch (_) {}
+        return task;
+      },
       changed: mission => {
         sendWorkbench('supervision:update', mission);
         if (['complete', 'needs_user'].includes(mission.status)) notifyAttention(mission.status === 'complete' ? 'completed' : 'blocked', mission.supervisorBotId, mission.id);
