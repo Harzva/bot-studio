@@ -1,6 +1,18 @@
 # 统一执行器目录与预检
 
-本候选从 `native-supervisor-market/9e2c73f` 继续，统一目录位于 `src/executor-catalog.js`。`e3b6b93` 已合入正式安装团队/API 基线 `6bdf4f26` 并保留监督者/市场；0.10.27 仍未安装或发布。源码 UI 15/15、实际官方 CLI 本地模型 5/5、Hy SDK 12/12 分列取证；完整 npm attempt 7 已通过（核心 986，19 附加组 1222 pass/2 skip）；最终包 UI 英/中各 16、API 17、团队 16 通过，最后头部增量由守卫 56 与源/包 UI 覆盖。build 4 的最终产物、release 与只读挂载逐文件比对已通过；最终包英文 16、API 17、团队 16 再验，见[完整回执](unified-executors-verification.json)。本页不把发现、功能声明或协议夹具当作真实账号验证。
+当前能力核对：2026-10-31。主线已有统一目录、`ExecutorService` 准入与持久绑定、`ExecutorDispatch` lease、任务板、CLI/ACP、Codex App Server 与多 Home。用户日常可在 OpenBot 提交任务，由宿主启动已安装且已授权的执行器，无需逐个打开 CLI 窗口；安装、原生登录、浏览器授权和系统权限仍按适配器要求完成。**本版没有实现自动 Harness Router / 模型路由**；现有主 Bot 派单使用接收 Bot 的已保存绑定，JEV/classifier 的 routing 仅为建议。后续范围见[统一入口与路由路线](harness-routing-roadmap.md)。
+
+本页以当前源码说明能力，以带日期的回执说明验收范围。`available`、程序发现、协议握手、认证、模型列表、真实任务完成是不同证据；不将固定模型回包或协议夹具当成真实账号验证。
+
+| 当前能力 | 已接通范围 | 主要代码与说明 |
+| --- | --- | --- |
+| 统一绑定与派发 | 目录预检、绑定 revision/generation、执行 lease、任务终态；重启悬空运行标为 unknown，不自动重放 | `src/executor-catalog.js`、`src/executor-service.js`、`src/executor-dispatch.js`、`main.js` 的 TaskBoard runner |
+| Codex App Server | 独立 Home 账号服务、BOT/工程会话绑定、原生 thread start/resume/fork、审批与 turn 终态 | `src/multi-codex-home-manager.js`、`src/codex-home-runtime.js`、`src/codex-app-server.js`；[多账号](multi-codex-home.md)、[原生连续会话](native-codex-continuity.md) |
+| ACP 配置与认证 | 显式初始化、调用已广告的非 terminal 登录方式、协商模型选项与配置回读；持久会话按能力恢复 | `src/executor-configuration.js`、`src/agent-runtime.js`、`src/agents.js` 的 AcpClient |
+| WorkBuddy / CodeBuddy | 两个独立执行器；分别解析配套程序、配置与原生登录，WorkBuddy 含实际 App 配套启动路径 | `src/agents.js`、`src/buddy-launch.js`；[真实接入与验收范围](buddy-network-integration.md) |
+| 对外 Bot API / MCP | 本机 API Bot 的受限文字服务；当前拒绝 CLI/ACP、远端 Bot 等不支持发布的对象 | `src/bot-service-manager.js`；不会把全部原生工具自动变成外部 Harness API |
+
+旧 0.10.27 目录整合的来源与验收保留在[历史回执](unified-executors-verification.json)。下方 2026-10-21 的发现表和测试计数均是当时证据，不是 2026-10-31 对所有程序与账号的复验。
 
 ## API 执行内核
 
@@ -18,7 +30,7 @@
 
 | 稳定 ID | 程序 | 已声明的 ACP 参数 | 新绑定 | 现有 CLI 入口 |
 | --- | --- | --- | --- | --- |
-| `agent:codex` | `codex` | 无 | CLI | `exec --json --skip-git-repo-check --sandbox workspace-write --color never -`，stdin |
+| `agent:codex` | `codex` | 无；另有 `app-server` 原生协议 | 默认 CLI；明确绑定 Home 时可选 App Server | `exec --json --skip-git-repo-check --sandbox workspace-write --color never -`，stdin |
 | `agent:claude` | `claude` | 无 | CLI | `-p --output-format stream-json --verbose`，stdin |
 | `agent:gemini` | `gemini` | 无 | CLI | `-p {prompt} --output-format json` |
 | `agent:kimi` | `kimi` | `acp` | ACP | `-p {prompt} --output-format text` |
@@ -34,14 +46,15 @@
 | `agent:aider` | `aider` | 无 | CLI | `--message {prompt} --yes --no-stream` |
 | `agent:codebuddy` | `codebuddy` | `--acp` | ACP | 无 |
 | `agent:cline` | `cline` | `--acp` | ACP | 无 |
+| `agent:workbuddy` | WorkBuddy App 配套执行器 | `--acp` | ACP | 无 |
 
-`agent:agy` 的显示名称为 Antigravity CLI。`agent:codebuddy` 是 CodeBuddy Code；WorkBuddy 桌面尚未接通，目录不提供 `agent:workbuddy`，不使用 CodeBuddy 代称。Codex 的 `app-server` 仅有原有说明，未接入任务执行，也不是 ACP。未声明 ACP 的预设不能根据品牌能力猜测启动参数。
+`agent:agy` 的显示名称为 Antigravity CLI。`agent:codebuddy` 是独立 CodeBuddy Code，`agent:workbuddy` 使用 WorkBuddy App 配套执行器，二者不能互代。WorkBuddy 的配套执行器接入不等于接管其 Desktop 当前任务。Codex `app-server` 已接入任务与持续会话，是独立协议而不是 ACP；既有 CLI Bot 不会因目录更新自动迁移到 App Server。未声明 ACP 的预设不能根据品牌猜测启动参数。OpenAI 官方在核对日另将 app-server 命令与 WebSocket 传输均标为实验性、不支持生产工作负载；本地已集成不等于上游承诺生产支持，见[官方 App Server 文档](https://learn.chatgpt.com/docs/app-server)。
 
-认证使用本机执行器配置，发现状态始终为 `unknown`。`detectAgents` 查找程序并运行有界 `--version`；它不执行登录。`AcpClient.initialize` 记录 `authMethods`，但当前宿主没有发送 `authenticate` 的入口，认证失败直接返回。目录的 `available`、`detection.installation`、协议握手和真实任务验证是不同证据。
+认证使用所选原生配置或明确绑定的 Home。目录发现的认证状态为 `unknown`；`detectAgents` 只查程序并运行有界 `--version`，不会登录。当前宿主已通过 `ExecutorConfiguration` 提供显式 initialize/authenticate：只允许选择对端实际广告且非 `terminal` 的登录方式，不在发现时偷偷认证。Codex 多 Home 另有原生登录及账号检查入口。认证状态、当前账号身份和一次真实模型任务结果仍需分别确认。
 
-## 逐执行器证据（2026-10-21）
+## 历史逐执行器证据（2026-10-21）
 
-发现列来自 13:33:22 UTC 的[安装发现快照](../../native-mainline-evidence/20261021-unified-executors/installed-executors.json)，仅描述当时 PATH。实际程序列来自随后独立环境的[原生运行回执](../../native-mainline-evidence/20261021-unified-executors/native-local/2026-10-21T14-19-23-365Z-bbd151/result.json)；Claude 使用原型目录中已经安装的官方程序，不与前一快照的 PATH 结果混写。`未验` 表示本轮没有该层级的通过证据。
+发现列来自 13:33:22 UTC 的安装发现快照（原回执路径 `native-mainline-evidence/20261021-unified-executors/installed-executors.json`），仅描述当时 PATH。实际程序列来自随后独立环境的原生运行回执（原路径 `native-mainline-evidence/20261021-unified-executors/native-local/2026-10-21T14-19-23-365Z-bbd151/result.json`）；Claude 使用原型目录中已经安装的官方程序，不与前一快照的 PATH 结果混写。原外部回执文件不随当前仓库提供；本页保留路径用于历史追溯，不把不存在的相对路径显示成可访问链接。`未验` 表示当时该轮没有该层级的通过证据。
 
 | 执行器 ID | 程序发现 | 实际 API 框架 + 固定模型回包 | 该程序的协议夹具 | 已安装程序 + 本地模型夹具 | 真实账号/托管模型 |
 | --- | --- | --- | --- | --- | --- |
@@ -65,18 +78,24 @@
 | `agent:codebuddy` | 检出 2.161.0 | 不适用 | 未验 | 未验 | 未验 |
 | `agent:cline` | 当时 PATH 未检出 | 不适用 | 未验 | 未验 | 未验 |
 
-共用 ACP/CLI 层另有 `native-protocol-fixture` 证据：实际 Node 子进程运行 `test/fake-agent.js`，测试专用 ID 为 `agent:owned-acp`、`agent:owned-cli`；不是上述任一厂商的握手、模型、工具或账号验收。WorkBuddy 没有已接入执行器 ID，不能借用 CodeBuddy 或通用 ACP 结果宣称可用。
+共用 ACP/CLI 层另有 `native-protocol-fixture` 证据：实际 Node 子进程运行 `test/fake-agent.js`，测试专用 ID 为 `agent:owned-acp`、`agent:owned-cli`；不是上述任一厂商的握手、模型、工具或账号验收。当时 WorkBuddy 尚无已接入 ID；该历史夹具不能作为后来 WorkBuddy 接入成功的证据。
 
 实际官方程序运行完成 Codex → Claude → Codex，五项检查通过、三次本地模型请求、三个不同会话、三个进程均以 0/null 退出；同 Bot 上下文、文件和绑定代次保持。模型服务是确定性 loopback 夹具，没有厂商账号、原生工具调用或 ACP 运行。详细范围见[实际程序验证说明](native-executor-verification.md)。合流后重跑回执为 `native-local/2026-10-21T14-19-23-365Z-bbd151/result.json`（5/5），有本次相关源码摘要，不替代最终包验证。
 
 ## 模型、工具与会话的实际边界
 
-- 模型：API 执行器要求显式模型；本机默认空模型。已实现的非空模型参数只有 Codex CLI 的 `--model`，以及已批准 JSON 适配器明确声明的 `cli-flag/modelFlag`。ACP 的模型、模式和配置选项可通过 `agent-acp-state` 观察，但当前 `AcpClient` 和任务入口没有模型设置方法；目录不把观察等同于可切换。即使自定义 manifest 声明 `models: acp`，非空模型仍拒绝。
-- 工具：本机工具权限由各 CLI 自己管理；OpenBot 不是第三方程序沙箱。Codex 预设使用 `workspace-write`，批准策略仍沿用本机配置。宿主当前只支持受控 `openbot_browser` MCP 租约：CLI 仅 Codex/Claude 路径，ACP 需协议入口和适配器声明。自定义适配器仅声明 `codex-cli/claude-cli` 不会获得内置 ID 专用注入实现。工作空间浏览器授权另限本机 Codex/Claude CLI，目录能力不绕过它。
-- CLI：每轮新进程，完整上下文由本次 prompt 提供；没有原生 resume。取消会停止本次拥有的进程组并等待清理。当前非文本预设依赖已知 JSON 事件解析，不保证任意程序版本的输出兼容。
+- 模型：API 执行器使用宿主解析的有效模型；CLI 原生默认可为空，Codex CLI 和批准 manifest 的 `cli-flag/modelFlag` 可显式指定模型。Codex App Server 使用线程配置并可查询模型。ACP 已支持按会话 `configOptions` 选择模型：`AcpClient.configureModel` 要求唯一且包含目标值的模型 select 项，设置后回读 `currentValue`，不匹配则失败。当前 UI 不等于支持任意 mode/reasoning 配置；未广告、歧义或未回读确认的能力不能当成已生效。
+- 工具：本机原生工具权限由各 CLI/协议与宿主审批共同约束；OpenBot 不是第三方程序的操作系统沙箱。宿主 MCP 注入按执行器、协议、适配器声明及各能力授权实施，不能从“支持MCP”推导获得全部浏览器、设置、手机或桌面工具。自定义适配器声明能力不自动获得内置 ID 专用注入实现；目录能力不绕过工作空间和资源归属检查。
+- 普通 CLI 路径：每轮新进程，上下文由本次 prompt 提供；该路径没有通用原生 resume。Codex App Server 是另外的已接入持续会话路径，不能被此限制概括。取消会停止本次拥有的进程组并等待清理。当前非文本预设依赖已知 JSON 事件解析，不保证任意程序版本的输出兼容。
 - ACP：`AgentRuntime.run` 按 `sessionKey` 串行化；当前进程会话可复用。重启后只有 `initialize.agentCapabilities.loadSession === true` 才尝试 `session/load`，恢复回放不重复送给调用者。配置、真实程序身份、cwd、部分登录目录或 MCP 租约变化会创建独立会话。恢复失败可新建会话，但一次 prompt 不自动重试，不跨协议重派。
 - ACP 取消：发送 `session/cancel`，取消待处理权限确认并关闭自有子进程。`agents.runAgent` 的直接调用一直是一次性 ACP 会话；必须通过 `AgentRuntime.run` 才有持久会话语义。声明 `sessions: oneshot` 的自定义适配器同样不保存或恢复会话。
 - JSON 扩展：复用 `AgentAdapterStore` 的原生审核、重新读取与摘要核验，以及 `agent-adapter-manifest` 的纯 JSON、命令/参数校验。目录只消费已经注册的 runtime specs，不接收 renderer 提供的路径、参数、环境或安装指令。
+
+## 后续真实接入证据
+
+- Codex 原生接续见[连续会话说明](native-codex-continuity.md)：真实 fork/resume 样本、writer 占用拒绝、程序版本与正常退出分别记录。原生恢复失败不静默换二进制或新会话。
+- WorkBuddy 最新纠正包与正式安装见[接入说明](buddy-network-integration.md)的 2026-10-31 closeout：真实 Kimi K3 回包、provider 稳定与 session 复用已单列；早期失败及合成协议检查保留。不能外推所有广告模型额度。
+- 本页文档更新未新跑厂商账号/模型，不改变上述回执边界；其他执行器不能借用这两项证据宣称已验。
 
 ## 共用接口
 
@@ -94,9 +113,9 @@ const current = catalog.bindingForBot(bot);
 
 `describe(id)` 返回冻结的静态描述：`id/kind/name/description/transport/transports/authentication/verification/capabilities`；本机条目另有各已声明协议的 `transportCapabilities`。未知 ID 抛 `BOT_EXECUTOR_UNAVAILABLE`。`list()` 保持创建接口形状 `{ok, defaultExecutorId:'dsh', executors}`，每行增加 `available`，本机另有 `detection`，不暴露程序路径和环境。API `available:true` 不表示连接已经认证。
 
-`preflight({executorId, model?, transport?}, {purpose:'create'|'switch'|'run', bot?})` 只接收三个白名单选择字段，先快照输入，再检查所选协议和模型，最后重新发现本机程序并检查实际可执行普通文件。未知协议、目录改变、程序删除和不支持的模型均失败，不选择另一个执行器。空的宿主 PATH 不会借用真实进程 PATH。
+`preflight({executorId, model?, transport?, codexHomeId?}, {purpose:'create'|'switch'|'run', bot?})` 只接收上述四个白名单选择字段，先快照输入，再检查所选协议和模型，最后重新发现本机程序并检查实际可执行普通文件。未知协议、目录改变、程序删除和不支持的模型均失败，不选择另一个执行器。空的宿主 PATH 不会借用真实进程 PATH。
 
-成功返回冻结的 `{id, kind, transport, harness, agent, model, capabilities, executableIdentity?}`。API 的 `transport:null`、`agent:null`，`model` 是模型 ID。本机的顶层 `model` 是执行器 ID（兼容现有 Bot 字段），真正的模型覆盖在 `agent.model`；`agent` 还包含 `id/name/transport/acpSupported`。本机 `executableIdentity` 包含 realpath 和 `dev/ino/size/mtimeMs`，只供可信宿主核对，不是 portable 配置，也不包含凭据。
+成功返回冻结的执行描述；除 `{id, kind, transport, harness, agent, model, capabilities, executableIdentity?}` 外，独立 Codex Home 可包含可信宿主使用的 `codexHome`，AG-UI 可包含连接描述。API 的 `transport:null`、`agent:null`，`model` 是模型 ID。本机的顶层 `model` 是执行器 ID（兼容现有 Bot 字段），真正的模型覆盖在 `agent.model`；`agent` 还包含 `id/name/transport/acpSupported`。本机 `executableIdentity` 包含 realpath 和 `dev/ino/size/mtimeMs`，只供可信宿主核对，不是 portable 配置，也不包含凭据。
 
 `purpose:'run'` 且提供 `bot` 时，省略的模型和协议取宿主投影；显式请求或已持久化 API 绑定与当前有效投影不同会抛 `EXECUTOR_BINDING_CHANGED`。独立函数 `executorBindingFromBot` 只投影冻结的 `{executorId, model, transport?}`；缺失 API harness 默认 `dsh`，也可传 `{defaultEngine}`。实例方法 `bindingForBot(bot)` 对 API Bot 另支持可信同步钩子 `resolveApiBinding(botSnapshot) → {executorId, model}`：宿主用已有 `describeAgentDriver` 与 `botApiSettings/config.effective` 解析旧默认内核、继承模型，保留 `OPENBOT_AGENT_ENGINE` 的既有语义；只接收三个 API ID，拒绝异步返回、原生协议和额外字段，不修改 Bot。原生绑定不经过此钩子。钩子不返回密钥，不能借解析有效设置静默覆盖已有绑定。
 
@@ -106,7 +125,7 @@ const current = catalog.bindingForBot(bot);
 
 预检成功后，调用方仍需在实际提交/派发边界重新核查 Bot revision、运行中状态和权限。程序也可能在预检后变化，不能用预检结果替代 `beforeExecute`。现有工作空间 `protectWorkspaceBindings`、`assertWorkspaceDispatch`、`AgentWorkspaceService.validateNative` 固定协议和机器绑定；统一切换不得通过普通 renderer save 改写它们，也不能只改 `bot.agent` 留下失配的 `workspaceBinding/agentWorkspaceProfile`。
 
-## 本模块验证
+## 历史模块验证（2026-10-21）
 
 `node --test test/executor-catalog.test.js`：已记录 17/17 离线用例通过。覆盖 19 个 ID、Pi 区分、六个 ACP 新绑定、显式 CLI、无回退、API 校验钩子、模型与 MCP/恢复能力限制、旧绑定保持、继承模型/默认内核、显式绑定漂移拒绝、发现失效/错误 ID/不可执行文件、symlink 真实身份、输入与适配器变化、发现期间目录快照、恶意字段/accessor、空 PATH。仅使用临时普通文件与注入发现函数，没有运行厂商程序、登录真实账号或启动 App；这不是产品交互和打包验收。
 
@@ -122,8 +141,10 @@ const current = catalog.bindingForBot(bot);
 
 记忆与任务交付边界见[实现与操作说明](unified-executors-implementation.md)和[记忆模块](executor-memory.md)。当前主进程将原生记忆 facade 用于受 guard/signal 保护的摘要检查点；正文仍来自原有宿主上下文组装。Hy 仅是可注入模块适配器，默认关闭，没有 UI 后端切换或自动投影。
 
-## 本候选的恢复限制
+## 历史候选的恢复限制（2026-10-21）
 
 DSH runtime 0.6.0 的执行锁没有可核实的 PID 元数据；App 异常退出后锁可能保留。本候选在预检阶段返回 `DSH_RUNTIME_LOCKED`，保留原绑定、文件、插件工作目录与锁，不自动删除锁或复制工作目录来绕过。核查未知结果后，用户可以显式选择 Pi 等其他可用执行器继续同一 Bot；这不是自动降级。恢复原 DSH 环境仍需单独核查旧运行。此限制已在实际 Electron `ui-attempt-8-en/result.json` 中复现，且显式核查后选择 Pi 继续已通过。
 
 停止或超时后仍未结束的模型、工具和本机子进程会继续阻止接续。人工核查也不能绕过同一进程内尚未结束的操作。已发布 API 会话保留自己的权限与记录，只校验统一绑定一致性，不复用桌面私人会话与记忆。
+
+当前重启与停止的共同底线仍是：已提交且结果不明的执行保留 unknown，不以换 Harness、账号或模型为由自动重放。账号与会话连续性需要由具体适配器核验，自动路由尚未实现。
