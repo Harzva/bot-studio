@@ -329,3 +329,20 @@ test('AG-UI persisted binding cannot carry endpoint or credential fields', async
     x.mutate(state => { delete state.bots[0].executorBinding[field]; });
   }
 });
+
+test('未知结果拒绝新任务时报人话原因：含 Bot 名、纪律与下一步动作', async () => {
+  const x = fixture();
+  x.mutate(state => { state.bots[0].executorState = { status: 'unknown', runId: 'lost' }; });
+  await assert.rejects(x.service.run(request()), error => {
+    assert.equal(error.code, 'EXECUTOR_OUTCOME_UNKNOWN');
+    assert.match(error.message, /Bot「a」/);
+    assert.match(error.message, /不会自动重发/);
+    assert.match(error.message, /远端节点断开或应用中途退出/);
+    return true;
+  });
+  await assert.rejects(x.service.switch(request()), error => {
+    assert.equal(error.code, 'EXECUTOR_OUTCOME_UNKNOWN');
+    assert.match(error.message, /恢复被拒绝/);
+    return true;
+  });
+});
