@@ -3770,6 +3770,20 @@ function registerIpc() {
       workspaceBrowserSupported: hasWorkspaceBinding(bot) && nativeBrowserBridgeSupported(bot) });
   });
   handle('appearance:get', () => appearance.view());
+  handle('superbot:status', () => {
+    try {
+      const file = path.join(app.getPath('userData'), 'superbot-mode.json');
+      const value = fs.existsSync(file) ? validateSuperbotConfig(JSON.parse(fs.readFileSync(file, 'utf8'))) : { enabled: false };
+      return { ok: true, enabled: value.enabled === true };
+    } catch (_) { return { ok: true, enabled: false }; }
+  });
+  handle('superbot:set-enabled', (_e, value) => {
+    const config = validateSuperbotConfig({ enabled: value === true });
+    const file = path.join(app.getPath('userData'), 'superbot-mode.json');
+    fs.mkdirSync(app.getPath('userData'), { recursive: true });
+    writeJson(file, { enabled: config.enabled, updatedAt: new Date().toISOString() });
+    return { ok: true, enabled: config.enabled };
+  });
   handle('appearance:set-chat-typography', (_event, value) => {
     const result = appearance.setChatTypography(value);
     if (result.ok) sendWorkbench('appearance:changed', appearance.view());

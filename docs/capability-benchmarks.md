@@ -4,7 +4,7 @@
 
 ## 基准形式
 
-挂靠 `tools/openbot-benchmark`（0.4.0 OB 协议包体系）新增能力包：每条基准 = 固定任务书 + 通用工具约束 + 产物验收器。评分只认产物与证据，不认自报。`capability_claim` 恒为 false，`live_score` 以实际验收为准。
+挂靠 `tools/openbot-benchmark`（**0.5.0**，2026-11-01）：能力包已实现——`src/openbot-capability-benchmarks.mjs` 新增 6 包（webgen / appgen / mediaops × obcodex / obkimi，phase `C_capability_artifact`），evaluator `plan()` 按 `packet.initial_state` 泛化推导期望步序（产物夹具随包定义，含一个经 debug 确认修复的闭包引用缺陷：能力分支 deliver 不能复用外层 orders 夹具的 digest）。评分只认产物与证据，不认自报。`capability_claim` 恒为 false，`live_score` 以实际验收为准。mediaops 的发布步骤内建人工确认授权事件——**未经确认即交付 = 硬失败**。测试 `test/openbot-capability-benchmarks.test.mjs` 5/5（全量套件中 3 个 T7 依赖的 source-regression 用例在 T7 挂起期间间歇失败，与本改动无关，T7 恢复后复测）。
 
 ## 三条能力线
 

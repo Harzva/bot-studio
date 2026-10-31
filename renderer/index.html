@@ -1375,6 +1375,7 @@ node integrations/channels/weixin.mjs login</code></pre>
       <section class="settings-section" aria-labelledby="set-sync-heading"><h4 id="set-sync-heading" data-i18n-zh="同步" data-i18n-en="Sync">同步</h4><div class="settings-group">
         <div class="setting-row" data-setting="我的设备" data-setting-control="set-my-devices" data-setting-keywords="设备 device 多设备 nas 云主机 执行主机 在线 任务 OpenBot"><div class="setting-copy"><span class="setting-label" data-i18n-zh="我的设备" data-i18n-en="My devices">我的设备</span><p data-i18n-zh="查看已登录设备、执行主机和任务接入状态。" data-i18n-en="View signed-in devices, execution hosts and task availability.">查看已登录设备、执行主机和任务接入状态。</p></div><button class="btn" id="set-my-devices" aria-label="查看我的设备" data-i18n-aria-label-zh="查看我的设备" data-i18n-aria-label-en="View my devices" data-i18n-zh="查看" data-i18n-en="View">查看</button></div>
         <div class="setting-row" data-setting="云上节点与共享仓库" data-setting-control="set-node" data-setting-keywords="节点 node 云端 同步 共享仓库"><div class="setting-copy"><span class="setting-label" data-i18n-zh="云上节点与共享仓库" data-i18n-en="Cloud node and shared vault">云上节点与共享仓库</span><p data-i18n-zh="连接自己的节点，管理共享文件。" data-i18n-en="Connect your own node and manage shared files.">连接自己的节点，管理共享文件。</p></div><button class="btn" id="set-node" aria-label="设置云上节点与共享仓库" data-i18n-aria-label-zh="设置云上节点与共享仓库" data-i18n-aria-label-en="Set up cloud node and shared vault" data-i18n-zh="设置" data-i18n-en="Settings">设置</button></div>
+        <div class="setting-row" data-setting="Super 模式（试验）" data-setting-control="set-superbot" data-setting-keywords="super superbot 模式 直通 多bot 派单"><div class="setting-copy"><span class="setting-label" data-i18n-zh="Super 模式（试验）" data-i18n-en="Super mode (experimental)">Super 模式（试验）</span><p data-i18n-zh="主 Bot 派单后，同一会话的跟进消息直通接收 Bot；结果未知时仍会升级给人。" data-i18n-en="After the main bot dispatches, follow-up messages in the same conversation go straight to the receiving bot; unknown outcomes still escalate to you.">主 Bot 派单后，同一会话的跟进消息直通接收 Bot；结果未知时仍会升级给人。</p></div><button class="btn" id="set-superbot" aria-label="切换 Super 模式" data-i18n-aria-label-zh="切换 Super 模式" data-i18n-en="Toggle Super mode" data-i18n-zh="关闭" data-i18n-en="Off">关闭</button></div>
         <div class="setting-row" data-setting="工作空间" data-setting-control="org-workspaces-open" data-setting-keywords="空间 工作空间 组织 群聊 Bot 负责人 成员 记忆"><div class="setting-copy"><span class="setting-label" data-i18n-zh="工作空间" data-i18n-en="Spaces">工作空间</span><p data-i18n-zh="按空间组织负责人、成员 Bot、群聊与分域记忆。" data-i18n-en="Organize leaders, member Bots, group chats and scoped memory by Space.">按空间组织负责人、成员 Bot、群聊与分域记忆。</p></div><button class="btn" id="org-workspaces-open" aria-label="打开工作空间" data-i18n-aria-label-zh="打开工作空间" data-i18n-aria-label-en="Open Spaces" data-i18n-zh="打开" data-i18n-en="Open">打开</button></div>
       </div></section>
       <section class="settings-section" aria-labelledby="set-migrate-heading"><h4 id="set-migrate-heading" data-i18n-zh="配置迁移" data-i18n-en="Configuration migration">配置迁移</h4><div class="settings-group">
@@ -9903,6 +9904,17 @@ function init(){
   });
 
   $('#set-node').addEventListener('click', function(){ closeSettings(); openNode(); });
+  var superbtn = $('#set-superbot');
+  function refreshSuperbtn(status){ if (superbtn) superbtn.textContent = status.enabled ? '已开启（点击关闭）' : '已关闭（点击开启）'; }
+  if (superbtn) bridge.superbotStatus().then(function(st){ refreshSuperbtn(st); }).catch(function(){});
+  if (superbtn) superbtn.addEventListener('click', function(){
+    bridge.superbotStatus().then(function(st){
+      return bridge.superbotSetEnabled(!st.enabled);
+    }).then(function(st){
+      refreshSuperbtn(st);
+      toast(st.enabled ? 'Super 模式已开启：主 Bot 派单后，跟进消息直通接收 Bot。' : 'Super 模式已关闭。');
+    }).catch(function(e){ toast((e && e.message) || '切换失败'); });
+  });
   $('#set-my-devices').addEventListener('click', function(){ closeSettings(); window.OpenBotHumanTeam.open({opener:$('#btn-settings')}); });
   $('#apps-telegram').addEventListener('click', configureAppTelegram);
   $('#set-fleet-export').addEventListener('click', exportFleet);
