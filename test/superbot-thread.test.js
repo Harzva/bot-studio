@@ -62,3 +62,26 @@ test('配置校验：未知字段与非法值拒绝；未配置 = 关闭', () =>
   assert.throws(() => validateConfig({ enabled: true, bogus: 1 }), /无效字段/);
   assert.throws(() => validateConfig('yes'), /无效/);
 });
+
+test('routeFollowup：直通命中即排队投递；终结/满额回落主 Bot', async t => {
+  const { routeFollowup } = await import('../src/superbot-thread.js');
+  const on = validateConfig({ enabled: true });
+  const subs = new ThreadSubscriptions();
+  subs.subscribe('conv-1', { botId: 'bot_worker', taskId: 'task_1' });
+  const saved = [];
+  const board = {
+    get: id => ({ id, botId: 'bot_worker', status: 'running', completionStatus: null }),
+    deliverInput: (id, text, source) => { saved.push({ id, text, source }); return { queued: true, count: saved.length }; },
+  };
+  const pass = routeFollowup({ board, subscriptions: subs, config: on, conversationId: 'conv-1', text: '按钮改成蓝色' });
+  assert.equal(pass.action, 'pass-through');
+  assert.deepEqual(saved, [{ id: 'task_1', text: '按钮改成蓝色', source: 'superbot-pass-through' }]);
+  const terminalBoard = { get: () => ({ id: 'task_1', botId: 'bot_worker', status: 'done' }), deliverInput: () => { throw new Error('must not queue on terminal'); } };
+  const refused = routeFollowup({ board: terminalBoard, subscriptions: subs, config: on, conversationId: 'conv-1', text: 'x' });
+  assert.equal(refused.action, 'main-bot');
+  assert.equal(refused.reason, 'TASK_TERMINAL');
+  subs.subscribe('conv-1', { botId: 'bot_worker', taskId: 'task_1' });
+  const fullBoard = { get: () => ({ id: 'task_1', botId: 'bot_worker', status: 'running' }), deliverInput: () => ({ queued: false, reason: 'terminal', status: 'done' }) };
+  const refused2 = routeFollowup({ board: fullBoard, subscriptions: subs, config: on, conversationId: 'conv-1', text: 'x' });
+  assert.equal(refused2.reason, 'DELIVER_REFUSED_TERMINAL');
+});

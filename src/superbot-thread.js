@@ -80,4 +80,20 @@ function decide(subscriptions, config, ctx) {
   return { action: 'pass-through', reason: 'SUBSCRIBED_ACTIVE', taskId: entry.taskId, botId: entry.botId };
 }
 
-module.exports = { ThreadSubscriptions, validateConfig, decide, TERMINAL };
+/**
+ * 编排：直通判定 + 投递。pass-through 命中时把文本经 board.deliverInput
+ * 排队到运行中任务（不中断执行）；投递被拒（终结/上限）则回落主 Bot。
+ * board 仅需 get/deliverInput 两个方法。
+ */
+function routeFollowup({ board, subscriptions, config, conversationId, text, previousOutcomeUnknown = false }) {
+  const entry = subscriptions.get(conversationId);
+  const task = entry && board ? board.get(entry.taskId) : null;
+  const verdict = decide(subscriptions, config, { conversationId, text, task, previousOutcomeUnknown });
+  if (verdict.action !== 'pass-through') return verdict;
+  if (!board) return { action: 'main-bot', reason: 'NO_BOARD', taskId: verdict.taskId };
+  const delivered = board.deliverInput(verdict.taskId, text, 'superbot-pass-through');
+  if (!delivered.queued) return { action: 'main-bot', reason: 'DELIVER_REFUSED_' + String(delivered.reason).toUpperCase(), taskId: verdict.taskId };
+  return verdict;
+}
+
+module.exports = { ThreadSubscriptions, validateConfig, decide, routeFollowup, TERMINAL };

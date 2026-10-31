@@ -517,6 +517,43 @@ class TaskBoard {
     });
   }
 
+  /**
+   * Super 模式：向未终结任务追加用户补充说明。只排队、不中断执行；
+   * 排队的补充由上层（如 Thread 直通）在任务终结后作为续接任务书使用。
+   */
+  deliverInput(id, text, source = 'superbot-pass-through') {
+    const t = this.get(id);
+    if (!t) throw Object.assign(new Error('任务不存在'), { code: 'TASK_NOT_FOUND' });
+    if (typeof text !== 'string' || !text.trim()) throw Object.assign(new Error('补充内容不能为空'), { code: 'INVALID_ARGUMENT' });
+    if (t.status !== 'queued' && t.status !== 'running') {
+      return { queued: false, reason: 'terminal', status: t.status };
+    }
+    const before = this.tasks.slice();
+    const beforeFollowups = t.followups;
+    t.followups = Array.isArray(t.followups) ? t.followups.slice() : [];
+    if (t.followups.length >= 20) throw Object.assign(new Error('该任务的补充说明已达上限（20 条）'), { code: 'TOO_MANY_FOLLOWUPS' });
+    t.followups.push({ text: text.slice(0, 8000), source, at: Date.now() });
+    try { this.save(); } catch (e) {
+      this.tasks = before;
+      t.followups = beforeFollowups;
+      throw e;
+    }
+    this.notify(publicTask(t));
+    return { queued: true, count: t.followups.length };
+  }
+
+  /** 取走并清空某任务的排队补充（由续接任务书生成方调用）。 */
+  drainFollowups(id) {
+    const t = this.get(id);
+    const list = t && Array.isArray(t.followups) ? t.followups.slice() : [];
+    if (t && t.followups && t.followups.length) {
+      const before = this.tasks.slice();
+      t.followups = [];
+      try { this.save(); } catch (e) { this.tasks = before; t.followups = list; throw e; }
+    }
+    return list;
+  }
+
   finish(id, err, res, runnerToken) {
     if (runnerToken && this.live.get(id) !== runnerToken) return;
     this.live.delete(id);
