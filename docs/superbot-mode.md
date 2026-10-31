@@ -14,10 +14,10 @@
 
 设计（按 DeepSeek 原型 Intake/Evals 的确定性行为裁剪）：
 
-- **订阅写入**：`tasks_dispatch` 成功派发时，在 `bot_participates_thread` 关系上追加订阅标记（threadId → 接收 BotId，状态 active）。
+- **订阅写入**：`tasks_dispatch` 成功派发时写入订阅 `{conversationId → botId, taskId}`（**勘误 2026-11-01**：`bot_participates_thread` 属统一工作区的 Thread 概念，与桌面任务会话不同；订阅键在「桌面会话 + 派单任务」上，不写工作区关系）。决策核心已实现：`src/superbot-thread.js`（ThreadSubscriptions + decide，含 unknown 升级、终结自动退订、订阅冲突拒绝；测试 5/5）。
 - **路由判定**（确定性，主会话消息入口处、进入主 Bot 推理之前）：消息所属会话存在 active 订阅 ∧ 接收任务未终结 ∧ Super 开关开启 → 该消息作为**任务输入**追加给接收任务（复用任务板的 input/note 语义），主 Bot 只收到一条轻量通知（不转发全文）；其余情况走原路径。
 - **安全栏**：①不绕过执行准入与租约；②任务处于 unknown 时跟进消息**不直通**，升级给人；③消息全量记账（谁、哪条任务、直通与否）；④主 Bot 可随时撤销订阅收回任务；⑤总开关默认关，关闭后行为与 1.0.14 一致。
-- **实现落点**（待 1.0.16 侦察确认）：桌面会话消息入口（main.js streams/toolRuns 路径）+ TaskBoard 的任务输入语义 + `bot_participates_thread` 订阅字段。
+- **实现落点**（1.0.16，已侦察）：①桌面会话消息入口（main.js streams/toolRuns 路径）挂 decide()；②**TaskBoard 需新增"向运行中任务投递用户输入"语义**（当前 tasks.js 无此 API——这是直通投递的前置缺口）；③设置开关 `superbotMode.enabled`（默认关）。
 - **验收反例**：unknown 跟进、跨权限域 Bot、粘性冲突、手动锁定优先、直通消息审计完整、开关关闭零行为差异。
 
 ## 3. 不采纳
