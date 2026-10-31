@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   getAppearance: () => ipcRenderer.invoke('appearance:get'),
   superbotStatus: () => ipcRenderer.invoke('superbot:status'),
   superbotSetEnabled: (value) => ipcRenderer.invoke('superbot:set-enabled', value),
+  benchmarkAction: (req) => ipcRenderer.invoke('benchmark:action', req),
   setAppearance: (theme) => ipcRenderer.invoke('appearance:set', theme),
   setLanguage: (language) => ipcRenderer.invoke('appearance:set-language', language),
   setChatTypography: (value) => ipcRenderer.invoke('appearance:set-chat-typography', value),

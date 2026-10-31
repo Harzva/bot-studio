@@ -213,6 +213,19 @@ async function main() {
     if (JSON_OUT) return emit({ task });
     return emit(`cancel requested: ${task.id} (${task.status})`);
   }
+  if (command === 'benchmark') {
+    const benchReq = { action: rest[0] || 'status', solverBotId: globalBot[0], capability: rest.includes('--capability') ? rest[rest.indexOf('--capability') + 1] : undefined, difficulty: rest.includes('--difficulty') ? rest[rest.indexOf('--difficulty') + 1] : undefined };
+    const benchStatus = await api('POST', '/v1/benchmark', { action: benchReq.action, solverBotId: benchReq.solverBotId, capability: benchReq.capability, difficulty: benchReq.difficulty });
+    if (JSON_OUT) return emit(benchStatus);
+    if (benchStatus.summary) {
+      const sm = benchStatus.summary;
+      process.stdout.write(`Super Benchmark\n  difficulty: ${sm.currentDifficulty}\n  rounds: ${sm.totalRounds} (pass ${sm.totalPassed} / fail ${sm.totalFailed})\n`);
+      for (const [cap, stat] of Object.entries(sm.byCapability || {})) process.stdout.write(`  ${cap}: pass=${stat.passed} fail=${stat.failed} active=${stat.dispatched}\n`);
+    } else if (benchStatus.round) {
+      process.stdout.write(`challenge dispatched: ${benchStatus.round.id}\n  bot: ${benchStatus.round.solverBotId}\n  difficulty: ${benchStatus.round.difficulty}\n  taskId: ${benchStatus.round.taskId || 'pending'}\n`);
+    } else process.stdout.write(JSON.stringify(benchStatus, null, 2) + '\n');
+    return;
+  }
   if (command === 'status' || command === 'whoami') {
     const status = await api('GET', '/v1/status');
     if (JSON_OUT) return emit({ status });

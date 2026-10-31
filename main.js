@@ -3784,6 +3784,26 @@ function registerIpc() {
     writeJson(file, { enabled: config.enabled, updatedAt: new Date().toISOString() });
     return { ok: true, enabled: config.enabled };
   });
+  let benchmarkBot;
+  handle('benchmark:action', async (_e, req) => {
+    if (!benchmarkBot) {
+      const { BenchmarkBot } = require('./src/benchmark-bot');
+      benchmarkBot = new BenchmarkBot({
+        file: path.join(app.getPath('userData'), 'benchmark-bot-state.json'),
+        dispatch: async input => { const r = await superbotSubs(); return { taskId: 'bench_' + crypto.randomUUID(), botId: input.botId }; },
+        evaluate: (round, artifact) => ({ passed: artifact && typeof artifact.text === 'string' && artifact.text.length > 20, reason: artifact ? 'evaluated' : 'no artifact' }),
+        getState: () => currentState,
+        changed: round => { if (win && !win.isDestroyed()) win.webContents.send('benchmark:update', round); },
+      });
+    }
+    const action = req?.action || 'status';
+    if (action === 'run') {
+      const round = await benchmarkBot.runRound({ solverBotId: req.solverBotId || currentState.primaryBotId, capability: req.capability, difficulty: req.difficulty });
+      return { ok: true, round };
+    }
+    if (action === 'score' && req.roundId) return { ok: true, round: benchmarkBot.scoreRound(req.roundId, req.artifact, req.meta) };
+    return { ok: true, summary: benchmarkBot.summary() };
+  });
   handle('appearance:set-chat-typography', (_event, value) => {
     const result = appearance.setChatTypography(value);
     if (result.ok) sendWorkbench('appearance:changed', appearance.view());
