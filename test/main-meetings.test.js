@@ -5,9 +5,16 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const os = require('node:os');
+const { BotActivityHost } = require('../src/bot-activity-host');
+const { BotActivityLedger } = require('../src/bot-activity-ledger');
 const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 
-test('actual meeting host uses isolated text execution and counts a participant once without opening organization state', async () => {
+test('actual meeting host uses isolated text execution and counts a participant once without opening organization state', async t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'main-meeting-activity-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const ledger = new BotActivityLedger({ dir: home });
+  const botActivityHost = new BotActivityHost({ ledger, hostId: 'local' });
   const start = source.indexOf('function getMeetingService(');
   const end = source.indexOf('\nfunction syncChannels(', start);
   assert(start >= 0 && end > start);
@@ -16,8 +23,8 @@ test('actual meeting host uses isolated text execution and counts a participant 
   const calls = [], executed = [];
   const service = { state: () => ({ meetings: [] }) };
   const sandbox = {
-    path, meetingServicePromise: null, currentState: { bots: [bot] },
-    app: { getPath: () => '/owned-home' }, assertExecutionOpen() {},
+    path, botActivityHost, meetingServicePromise: null, currentState: { bots: [bot] },
+    app: { getPath: () => home }, assertExecutionOpen() {},
     botById: id => id === bot.id ? bot : null,
     config: { effective: () => ({}) }, botApiSettings() {},
     getOrgWorkspaceService() { throw new Error('must not initialize organization'); },
@@ -29,17 +36,29 @@ test('actual meeting host uses isolated text execution and counts a participant 
     recordBotCall(...args) { calls.push(args); },
     trackExecution(promise) { tracked++; return promise; }, sendWorkbench() {}
   };
-  vm.runInNewContext(source.slice(start, end) + '\nthis.get = getMeetingService;', sandbox);
+  const observerStart = source.indexOf('function withBotActivity(');
+  const observerEnd = source.indexOf('\nfunction settleTaskActivity(', observerStart);
+  vm.runInNewContext(source.slice(observerStart, observerEnd) + '\n' + source.slice(start, end) + '\nthis.get = getMeetingService;', sandbox);
   assert.equal(await sandbox.get(), service);
   assert.equal(await sandbox.get(), service);
   assert.equal(opens, 1);
-  assert.equal(serviceOptions.home, '/owned-home/meetings');
-  assert.equal(executorOptions.rootDir, '/owned-home/meetings/executors');
+  assert.equal(serviceOptions.home, path.join(home, 'meetings'));
+  assert.equal(executorOptions.rootDir, path.join(home, 'meetings/executors'));
   assert.equal(calls.length, 0, 'opening a meeting view cannot count or start work');
-  const request = { bot, scope: { botId: 'writer', orgSpaceId: null, mode: 'private', conversationId: 'meeting:owned' }, messages: [] };
+  assert.equal(ledger.snapshot().status, 'not-started');
+  assert.equal(fs.existsSync(ledger.file), false);
+  const request = { bot, runId: 'meeting_owned_writer', scope: { botId: 'writer', orgSpaceId: null, mode: 'private', conversationId: 'meeting:owned' }, messages: [{ role: 'user', content: 'PRIVATE_MEETING_FIXTURE' }] };
   assert.equal((await serviceOptions.runText(request)).text, 'owned answer');
   assert.equal(executed[0], request);
-  assert.deepEqual(calls.map(args => [...args]), [['writer', 'chat']]);
+  assert.equal(calls.length, 0, 'legacy call counters stay frozen');
+  const recorded = new BotActivityLedger({ dir: home }).snapshot();
+  assert.equal(recorded.records.length, 1);
+  assert.equal(recorded.records[0].botId, 'writer');
+  assert.equal(recorded.records[0].source, 'meeting');
+  assert.equal(recorded.records[0].status, 'done');
+  assert.equal(recorded.records[0].completionStatus, 'unknown');
+  assert(!fs.readFileSync(ledger.file, 'utf8').includes('PRIVATE_MEETING_FIXTURE'));
+  assert.equal(fs.existsSync(path.join(home, 'bot-call-stats.json')), false);
   assert.equal(tracked, 1);
 });
 

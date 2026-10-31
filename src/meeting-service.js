@@ -365,7 +365,8 @@ async function openMeetingService({ home, getBots, runText, onChanged = () => {}
         const { room, bots } = guard(runtime), own = isolatedBot(bots.find(bot => bot.id === botId));
         runtime.currentBotId = botId; notify();
         guard(runtime, own);
-        const result = await runText({ bot: own, scope: { botId, orgSpaceId: null,
+        const participantRunId = 'meeting_' + crypto.createHash('sha256').update(JSON.stringify([runtime.id, botId])).digest('hex');
+        const result = await runText({ bot: own, runId: participantRunId, scope: { botId, orgSpaceId: null,
           conversationId: 'meeting:' + runtime.meetingId, mode: 'private' }, messages: modelMessages(room, own, runtime.kind),
         signal: runtime.controller.signal, beforeModel: () => guard(runtime, own), onDelta: () => {} });
         guard(runtime, own);

@@ -553,7 +553,8 @@
   function selectDashboardBot(botId){
     var id = idFor(botId);
     if (!id || view !== 'dashboard') return;
-    dashboardQuery = { botId:id };
+    dashboardQuery = Object.assign({},dashboardQuery||{}, { botId:id, scope:'class' });
+    delete dashboardQuery.view;delete dashboardQuery.instanceId;delete dashboardQuery.spaceId;
     loadDashboardSnapshot(lifeEpoch);
   }
   function openSpaceFromDashboard(target){
@@ -613,6 +614,12 @@
     dashboardController = root.OpenBotBotDashboard.mount(host, {
       snapshot:dashboardSnapshot || { loading:true },
       query:dashboardQuery || {},
+      onQueryChange:function(query){
+        dashboardQuery=Object.assign({},dashboardQuery||{},query||{});
+        if(dashboardQuery.range!=='custom'){delete dashboardQuery.from;delete dashboardQuery.to;}
+        if(dashboardQuery.scope!=='instance')delete dashboardQuery.instanceId;
+        loadDashboardSnapshot(lifeEpoch);
+      },
       onOpenSpace:openSpaceFromDashboard,
       onOpenBot:openBotFromDashboard,
       onSelectBot:selectDashboardBot,
@@ -1569,11 +1576,16 @@
     if(!open || ticket!==lifeEpoch || view!=='dashboard') return Promise.resolve();
     var requestEpoch=++dashboardEpoch;
     var query=Object.assign({},dashboardQuery||{});
+    if(!query.range)query.range='7d';
+    if(!query.timeZone)query.timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
+    if(!query.scope)query.scope='class';
+    dashboardQuery=Object.assign({},query);
     // The dashboard bridge has its own projection and must be the only data
     // source while this view is open. Keep the initial query sparse: the host
     // decides whether an omitted botId means CEO or another default.
     if(!query.botId) delete query.botId;
     if(!query.view) delete query.view;
+    if(dashboardController&&typeof dashboardController.setQuery==='function')dashboardController.setQuery(query);
     dashboardSnapshot={loading:true};
     setStatus(tr('正在读取 Bot 数据…',"Loading Bot data…"));
     if(dashboardController&&typeof dashboardController.update==='function') dashboardController.update(dashboardSnapshot);

@@ -264,3 +264,26 @@ test('recovery fixture: sidecar target window—workspace product must equal the
   const product=new DatabaseSync(path.join(f.destination('sc-v1'),'metadata','workspace.db'),{readOnly:true});
   assert.equal(product.prepare('PRAGMA user_version').get().user_version,1);product.close();
 });
+
+test('recovery fixture: completed target-2 replay refuses a real v1 replacement without upgrading or rerunning projection',{timeout:20000},async t=>{
+  const f=fixture(t);let calls=0;
+  const sourceFiles=['state.json','legacy.db','legacy.db-wal'].map(name=>path.join(f.source,name)).filter(file=>fs.existsSync(file));
+  const sourceBefore=sourceFiles.map(file=>[file,digest(file)]);
+  const args={source:f.source,sqlite:f.sources[0].sqlite,destination:f.destination('completed-target2-replaced'),migrationId:'completed-target2-replaced',
+    sourceSchema:'legacy/1',supportedSourceSchemas:['legacy/1'],targetSchemaVersion:SCHEMA_VERSION,withWriteFence:f.withWriteFence,
+    project:async({sidecarDirectory})=>{calls++;const store=openUnifiedWorkspaceStore({file:path.join(sidecarDirectory,'workspace.db'),authorize:()=>true});store.close();}};
+  assert.equal((await recovery.migrateWorkspaceSidecar(args)).replayed,false);
+  assert.equal((await recovery.migrateWorkspaceSidecar(args)).replayed,true);assert.equal(calls,1);
+  const productFile=path.join(args.destination,'metadata','workspace.db'),journalFile=path.join(args.destination,'migration.json');
+  const current=new DatabaseSync(productFile,{readOnly:true});assert.equal(current.prepare('PRAGMA user_version').get().user_version,SCHEMA_VERSION);current.close();
+  assert.equal(JSON.parse(fs.readFileSync(journalFile,'utf8')).targetSchemaVersion,SCHEMA_VERSION);
+  // Replace with an actual frozen-v1 schema, never a v2 DB with a lowered PRAGMA.
+  const replacement=path.join(f.home,'real-v1-replacement.db');createWorkspaceV1(replacement);fs.renameSync(replacement,productFile);
+  const productBefore=digest(productFile),journalBefore=digest(journalFile);
+  await assert.rejects(recovery.migrateWorkspaceSidecar(args),{code:'UNSUPPORTED_SCHEMA'});
+  assert.equal(calls,1,'Completed replay must not rerun the host projection');
+  assert.equal(digest(productFile),productBefore,'Rejected replay must not upgrade or rewrite the replacement');
+  assert.equal(digest(journalFile),journalBefore,'Rejected replay must not alter its completed journal');
+  for(const [file,before] of sourceBefore)assert.equal(digest(file),before,'Legacy source bytes remain unchanged');
+  const unchanged=new DatabaseSync(productFile,{readOnly:true});assert.equal(unchanged.prepare('PRAGMA user_version').get().user_version,1);unchanged.close();
+});

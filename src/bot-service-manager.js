@@ -52,11 +52,12 @@ function validate(data) {
 }
 
 class BotServiceManager {
-  constructor({ home, getState, config, bindingForBot, assertOpen = () => {}, beforeMutation = () => {}, loadModule = () => import('@openbot/bot-service') }) {
+  constructor({ home, getState, config, bindingForBot, observeExecution = (_options, execute) => execute(), assertOpen = () => {}, beforeMutation = () => {}, loadModule = () => import('@openbot/bot-service') }) {
     if (!path.isAbsolute(home) || typeof getState !== 'function') fail('INVALID_HOST', '服务需要可信宿主。');
     if (bindingForBot !== undefined && typeof bindingForBot !== 'function') fail('INVALID_HOST', '执行器绑定检查需要可信宿主。');
     this.home = path.join(home, 'bot-service'); this.getState = getState; this.config = config;
     this.bindingForBot = bindingForBot;
+    this.observeExecution = observeExecution;
     this.assertOpen = assertOpen; this.beforeMutation = beforeMutation; this.loadModule = loadModule;
     this.file = path.join(this.home, 'settings.json'); this.configFile = path.join(this.home, 'service.json');
     this.data = { version: 1, port: 4818, publications: [] };
@@ -135,8 +136,8 @@ class BotServiceManager {
     };
     const executor = new ExternalExecutor({ runtime });
     const execute = executor.execute.bind(executor);
-    executor.execute = options => execute({ ...options, allowTextDelegation: false, allowBrowserDelegation: false,
-      guard: () => { owner.ready(); owner.requireBot(options.botId); options.guard?.(); } });
+    executor.execute = options => this.observeExecution(options, () => execute({ ...options, allowTextDelegation: false, allowBrowserDelegation: false,
+      guard: () => { owner.ready(); owner.requireBot(options.botId); options.guard?.(); } }));
     this.gateway = new ExternalGateway({ runtime, executor });
     this.gateway.ready(); return this.gateway;
   }

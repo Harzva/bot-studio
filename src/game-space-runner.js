@@ -46,7 +46,7 @@ function createGameRunner({home,callModel}) {
         guard();if(calls++)return {content:'Turn submitted.'};
         if(hall.controller==='model') {
           if(!callModel)throw new Error('模型执行器未连接');
-          const reply=await callModel({...input,spaceId:hall.spaceId,botId});
+          const reply=await callModel({...input,spaceId:hall.spaceId,botId,runId:'game_'+turnRef});
           modelId=typeof reply.gameModel==='string'?reply.gameModel.slice(0,160):'';
           return reply;
         }

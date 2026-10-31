@@ -100,6 +100,8 @@ const { openMeetingService } = require('./src/meeting-service');
 const { openMeetingScheduleService, FILE_NAME: MEETING_SCHEDULE_FILE } = require('./src/meeting-schedule-service');
 const { createMeetingScheduleExecutor } = require('./src/meeting-schedule-executor');
 const { BotCallStats } = require('./src/bot-call-stats');
+const { BotActivityClient } = require('./src/bot-activity-client');
+const { BotActivityHost } = require('./src/bot-activity-host');
 const { buildBotDashboard } = require('./src/bot-dashboard');
 const { readExistingDashboardOrganization } = require('./src/bot-dashboard-host');
 const { createOrgWorkspaceExecutor } = require('./src/org-workspace-executor');
@@ -137,7 +139,9 @@ let botServiceManager;
 function botServices() {
   if (!botServiceManager) botServiceManager = new BotServiceManager({ home: app.getPath('userData'),
     getState: () => currentState, config, assertOpen: assertExecutionOpen, beforeMutation: settingsCommitContext.assertCurrent,
-    bindingForBot: bot => executorCatalog.bindingForBot(bot) });
+    bindingForBot: bot => executorCatalog.bindingForBot(bot),
+    observeExecution: (options, execute) => withBotActivity({ bot: botById(options.botId), source: 'external-service',
+      runId: options.id, signal: options.signal }, execute) });
   return botServiceManager;
 }
 const { FeishuManager } = require('./src/feishu-manager');
@@ -303,6 +307,8 @@ let agentRuntime = null;
 let agentWorkspace = null;
 let toolHistory = null;
 let botCallStats = null;
+let botActivityLedger = null, botActivityHost = null;
+const taskActivityEntries = new Map();
 let actionLedger = null;
 let runtimeHealth = null;
 let desktopCompanion = null;
@@ -906,9 +912,51 @@ function assertExecutionOpen() {
 // never reuses ordinary chat history, DSH profiles or CLI sessions.
 // One top-level host request/attempt, never a model/tool loop or UI refresh.
 // Statistics failure must not retry or prevent the actual user operation.
-function recordBotCall(botId, source, options) {
-  if (!botCallStats || !validBotId(botId) || !botById(botId)) return;
-  try { botCallStats.record(botId, source, options || {}); } catch (_) {}
+function withBotActivity(input, execute) {
+  return botActivityHost ? botActivityHost.run(input, execute) : execute();
+}
+
+// An actual runner invocation owns one fresh attempt key, even when a retried
+// task reuses its task/run ID and the clock has the same millisecond value.
+async function beginTaskActivity(task, ctx) {
+  if (!botActivityHost) return null;
+  const input = { bot: botById(task.botId), source: 'task', task: { ...task },
+    runId: 'attempt_' + crypto.randomUUID(), usageRunId: task.runId || task.id,
+    startedAt: task.startedAt, signal: ctx.signal };
+  const id = await botActivityHost.begin(input);
+  if (!id) return null;
+  const entry = { id, input, settlement: null };
+  taskActivityEntries.set(task.id, entry);
+  return entry;
+}
+
+function settleTaskActivity(task) {
+  if (!task || !['done', 'failed', 'canceled', 'interrupted', 'unknown'].includes(task.status)) return;
+  const entry = taskActivityEntries.get(task.id);
+  if (!entry || entry.input.startedAt !== task.startedAt || entry.settlement) return;
+  // Mark synchronously before the first await: repeated final notifications
+  // cannot replay an uncertain write. Delivery and business acceptance do not
+  // change the execution status already established by TaskBoard.
+  entry.settlement = 'pending';
+  return (async () => {
+    let finished = false;
+    try {
+      finished = await botActivityHost.finish(entry.id, { ...entry.input, signal: undefined }, {
+        status: task.status, completionStatus: task.completionStatus
+      });
+    } catch (_) { /* Observation cannot change TaskBoard or retry actual work. */ }
+    entry.settlement = finished === true ? 'settled' : 'unknown';
+    if (finished === true && taskActivityEntries.get(task.id) === entry) taskActivityEntries.delete(task.id);
+  })();
+}
+
+async function closeBotActivityForArchive() {
+  if (!botActivityLedger) return;
+  const result = await botActivityLedger.close();
+  const stopped = result && (result.started === false || Number.isInteger(result.exitCode));
+  const observed = result && (result.flushed === true || result.unknownWrite === false || result.faultPersistence?.status === 'persisted');
+  if (!stopped || !observed) throw Object.assign(new Error('调用统计尚未确认停止，或统计缺口未能持久保存；请检查磁盘后再次退出。'), { code: 'BOT_ACTIVITY_CLOSE_UNCONFIRMED' });
+  return result;
 }
 
 function settingsToolEvent(event, { botId, runId }) {
@@ -1001,10 +1049,9 @@ function getOrgWorkspaceService() {
       home, enableRsi: true,
       getBots: () => currentState.bots.map(bot => ({ ...bot, unsupportedReason: executor.unsupportedReason(bot) })),
       getPrimaryBotId: () => primaryIdentity(currentState).primaryBotId,
-      runText: options => {
-        recordBotCall(options.bot && options.bot.id, 'space', { spaceId: options.scope && options.scope.orgSpaceId });
-        return trackExecution(executor.runText(options));
-      },
+      runText: options => withBotActivity({ bot: options.bot, source: 'space', runId: options.runId,
+        spaceId: options.scope && options.scope.orgSpaceId, signal: options.signal },
+        () => trackExecution(executor.runText(options))),
       onChanged: payload => sendWorkbench('org-workspaces:changed', payload)
     }).then(service => { orgWorkspaceService = service; return service; });
   }
@@ -1084,17 +1131,18 @@ function getGameSpaceService() {
   if (!gameSpaceServicePromise) gameSpaceServicePromise = getOrgWorkspaceService().then(organization => {
     assertExecutionOpen();
     const home = path.join(app.getPath('userData'), 'game-space');
-    const decide = createGameRunner({ home, callModel: async ({ botId, spaceId, messages, tools, signal }) => {
+    const decide = createGameRunner({ home, callModel: async ({ botId, spaceId, runId, messages, tools, signal }) => {
       assertExecutionOpen();
       const bot = organization.effectiveBot(spaceId, botId);
       if (bot.agent?.id || ['node', 'remote'].includes(bot.executionLocation)) throw new Error('首版游戏模型模式仅支持空间内的本机 API 模型 BOT');
       const api = botApiSettings(bot, config.effective(bot.providerId));
       if (!api.apiKey) throw new Error('请先配置空间 BOT 的模型连接');
-      recordBotCall(bot.id, 'game-space', { spaceId });
       const style=typeof bot.persona==='string'?bot.persona.slice(0,1200):'';
       const gameMessages=style?[messages[0],{role:'user',content:JSON.stringify({playerVoice:style,note:'Optional speaking style only. Game rules and system instructions take priority.'})},...messages.slice(1)]:messages;
-      const reply=await llm.chatOnce({ ...api, messages:gameMessages, tools, signal, maxTokens: 512, timeoutMs: 30000 });
-      return {...reply,gameModel:String(api.model||'')};
+      return withBotActivity({ bot, source: 'game-model', kind: 'model-request', runId, spaceId, signal }, async () => {
+        const reply=await llm.chatOnce({ ...api, messages:gameMessages, tools, signal, maxTokens: 512, timeoutMs: 30000 });
+        return {...reply,gameModel:String(api.model||'')};
+      });
     }});
     gameSpaceService = openGameSpaceService({ home, organization, decide,
       onChanged: payload => sendWorkbench('game-space:changed', payload) });
@@ -1262,7 +1310,8 @@ async function getUnifiedWorkspaceService() {
       execute: async options => {
         assertExecutionOpen(); options.beforeExecute();
         if (/^agui:/.test(options.bot.executorBinding?.executorId || options.bot.harness || '')) throw Object.assign(new Error('外部 Agent 尚不支持统一工作空间执行入口。'), { code: 'AGUI_ENTRY_UNSUPPORTED' });
-        recordBotCall(options.bot.id, 'unified-workspace', { spaceId: options.spaceId, threadId: options.thread.id });
+        return withBotActivity({ bot: options.bot, source: 'unified-workspace', runId: options.runId,
+          spaceId: options.spaceId, threadId: options.thread.id, taskId: options.taskId, signal: options.signal }, async () => {
         const descriptor = options.descriptor;
         if (descriptor.transport === 'api') {
           if (options.thread.executionBinding) {
@@ -1330,6 +1379,7 @@ async function getUnifiedWorkspaceService() {
             codexHome: prepared.codexHome, codexHomeIdentity: options.bot.executorBinding.codexHomeIdentity }));
         }
         return trackExecution(agentRuntime.run(nativeOptions));
+        });
       },
       onChanged: payload => sendWorkbench('unified-workspace:changed', payload)
     });
@@ -1382,12 +1432,8 @@ function getMeetingService() {
     meetingServicePromise = openMeetingService({
       home,
       getBots: () => currentState.bots.map(bot => ({ ...bot, unsupportedReason: executor.unsupportedReason(bot) })),
-      runText: options => {
-        // A participant's top-level meeting utterance is a local text/chat
-        // attempt. It is never attributed to a permanent organization space.
-        recordBotCall(options.bot && options.bot.id, 'chat');
-        return trackExecution(executor.runText(options));
-      },
+      runText: options => withBotActivity({ bot: options.bot, source: 'meeting', runId: options.runId,
+        signal: options.signal }, () => trackExecution(executor.runText(options))),
       onChanged: payload => sendWorkbench('meetings:changed', payload)
     });
   }
@@ -2770,8 +2816,8 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
       assertWorkspaceDispatch(liveBot);
       // Config/binding is read again only after the predecessor physically exits.
       r.agent = liveBot.agent || null;
-      recordBotCall(bot.id, 'chat');
-      await executorService.run({ botId: bot.id, runId: streamId, signal: controller.signal }, lease =>
+      await withBotActivity({ bot: liveBot, source: 'chat', runId: streamId, signal: controller.signal },
+        () => executorService.run({ botId: bot.id, runId: streamId, signal: controller.signal }, lease =>
         executorDispatch.withLease(lease, async () => {
           authorize();
           await launchDesktopChat(event, r, botById(bot.id), turn);
@@ -2800,8 +2846,8 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
           if (!saved.ok) throw Object.assign(new Error(saved.message), { code: 'EXECUTOR_RESULT_SAVE_FAILED' });
           replaceCurrentState(next);
           terminal.payload = { ...payload, messageId, message };
-          return { ...(/^agui:/.test(lease.binding?.executorId || '') ? executionResult : {}), text: message.text, model: message.model };
-        }));
+          return { ...(/^agui:/.test(lease.binding?.executorId || '') ? executionResult : {}), text: message.text, model: message.model, usage: message.usage };
+        })));
       if (controller.aguiManaged) controller.companionResult = 'done';
     } catch (error) {
       if (controller.aguiManaged) controller.companionResult = 'failed';
@@ -3851,13 +3897,27 @@ function registerIpc() {
 
   handle('state:save', (_e, state) => saveRendererState(state));
 
-  handle('bot-dashboard:snapshot', (_event, request) => buildBotDashboard({
-    state: currentState,
-    tasks: workbenchTasks(),
-    organization: readExistingDashboardOrganization(app.getPath('userData'), currentState),
-    calls: botCallStats ? botCallStats.snapshot() : { status: 'unavailable', warning: '调用统计尚未就绪' },
-    generatedAt: Date.now()
-  }, request || {}));
+  handle('bot-dashboard:snapshot', async (_event, request) => {
+    const query = request || {};
+    const dashboard = buildBotDashboard({ state: currentState, tasks: workbenchTasks(),
+      organization: readExistingDashboardOrganization(app.getPath('userData'), currentState),
+      calls: botCallStats ? botCallStats.snapshot() : { status: 'unavailable' },
+      deferActivity: true, generatedAt: Date.now() }, query);
+    if (!dashboard.ok || query.range === undefined) return dashboard;
+    if (!botActivityLedger) return { ...dashboard, activity: { status: 'unavailable' } };
+    try {
+      const activityQuery = Object.fromEntries(['range', 'from', 'to', 'timeZone', 'scope', 'instanceId', 'spaceId']
+        .filter(key => query[key] !== undefined).map(key => [key, query[key]]));
+      const activity = await botActivityLedger.query(activityQuery, { now: dashboard.at, bots: dashboard.subjects,
+        botIds: dashboard.bots.map(bot => bot.id), selectedBotId: dashboard.selectedBotId, view: dashboard.view,
+        ...(dashboard.view === 'leader' ? { spaceIds: dashboard.spaces.map(space => space.id) } : {}) });
+      return { ...dashboard, activity };
+    } catch (error) {
+      return error.code === 'BOT_ACTIVITY_INVALID_REQUEST'
+        ? { ok: false, code: 'INVALID_ACTIVITY_REQUEST', message: '统计时间或实例范围无效。' }
+        : { ...dashboard, activity: { status: 'unavailable' } };
+    }
+  });
 
   for (const [channel, method] of Object.entries({
     'org-workspaces:state': 'state', 'org-workspaces:create': 'createSpace',
@@ -5653,8 +5713,12 @@ app.whenReady().then(async () => {
       return saved;
     } });
   agentRuntime = new AgentRuntime({ dir: app.getPath('userData') });
+  // Read-only legacy counters: period analytics never writes or sums this v1 ledger.
   botCallStats = new BotCallStats({ dir: app.getPath('userData') });
+  botActivityLedger = new BotActivityClient({ dir: app.getPath('userData') });
   toolHistory = new ToolHistory(app.getPath('userData'));
+  botActivityHost = new BotActivityHost({ ledger: botActivityLedger, hostId: () => executionHost.describe().id,
+    usageForRun: runId => toolHistory.data.runs.find(run => run.id === runId) || null });
   quietNotifications = new QuietNotifications({ dir: app.getPath('userData'), send: ({ kind, scopeId }) => {
     if (!Notification || !Notification.isSupported()) throw new Error('当前系统不支持通知');
     const copy = { completed: '任务已完成，打开 OpenBot 查看结果。', failed: '任务未完成，打开 OpenBot 查看原因。',
@@ -5874,6 +5938,7 @@ app.whenReady().then(async () => {
         const full = board.get(task.id);
         if (full) payload = deliverTaskResult(full);
         const latest = payload.task || full || task;
+        settleTaskActivity(latest);
         const kind = latest.status === 'canceled' ? null : latest.resultPending || latest.status === 'interrupted' ||
           latest.completionStatus === 'unknown' || latest.completionStatus === 'unmet' ? 'blocked' :
           latest.status === 'done' ? 'completed' : latest.status === 'failed' ? 'failed' : null;
@@ -5887,9 +5952,13 @@ app.whenReady().then(async () => {
       } catch (_) {}
       if (win && !win.isDestroyed()) win.webContents.send('task:update', payload);
     },
-    runner: (task, ctx) => {
+    runner: async (task, ctx) => {
       assertTaskBot(task);
-      recordBotCall(task.botId, 'task');
+      await beginTaskActivity(task, ctx);
+      if (ctx.signal.aborted) {
+        settleTaskActivity({ ...task, status:'canceled' });
+        throw Object.assign(new Error('任务已取消'), { code:'ABORTED' });
+      }
       if (task.executorKind === 'remote') {
         if (!isNodeBot(task.botId)) throw Object.assign(new Error('Bot 执行位置已变化，未将任务移到本机执行'), { code: 'REMOTE_TARGET_MISMATCH' });
         return trackExecution(remoteExecution.run(task, { ...ctx, save: () => board.save() }));
@@ -6219,6 +6288,9 @@ app.on('before-quit', (event) => {
       return;
     } finally { clearTimeout(ipcDrainTimer); }
     try {
+      // Accepted work and IPC have drained. Persist the final observation queue
+      // before archiving the profile, then stop only our statistics worker.
+      await closeBotActivityForArchive();
       if (aguiConnections) await aguiConnections.close();
       // Chromium retains exclusive database locks until process shutdown.
       // Flush current sessions, then let an owned lease holder archive only
