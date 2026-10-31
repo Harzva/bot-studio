@@ -269,3 +269,44 @@ test('real ExternalExecutor runs a dsh bot against the fixture provider end to e
   const usage = task.result.usage;
   assert.ok(usage && (usage.total_tokens > 0 || usage === null || usage === undefined), 'usage present or explicitly null');
 });
+
+// -- grant-token unification (published bot-service tokens on the bridge) --
+const { createHash } = require('node:crypto');
+
+test('published grant tokens work on the bridge with their exact scope and bot visibility', { ...options }, async t => {
+  const f = await fixture(t);
+  const grantA = 'obsvc_' + 'a'.repeat(40);
+  const grantB = 'obsvc_' + 'b'.repeat(40);
+  f.bridge.grantAuthorizations = () => [
+    { grantId: 'caller_a', botId: 'support', scopes: ['bot:read', 'bot:invoke', 'bot:cancel'], tokenHash: createHash('sha256').update(grantA).digest('hex') },
+    { grantId: 'caller_b', botId: 'support', scopes: ['bot:read'], tokenHash: createHash('sha256').update(grantB).digest('hex') },
+  ];
+  const withA = (method, route, body) => f.call(method, route, body, grantA);
+  const withB = (method, route, body) => f.call(method, route, body, grantB);
+
+  const botsA = await withA('GET', '/v1/bots');
+  assert.deepEqual(botsA.body.bots.map(bot => bot.id), ['support']);
+  const dispatch = await withA('POST', '/v1/tasks', { bot: 'lily', text: '授权凭据派活' });
+  assert.equal(dispatch.status, 200);
+  const task = await f.waitTerminal(dispatch.body.task.id);
+  assert.equal(task.status, 'completed');
+  assert.equal(task.authKind, 'grant');
+  assert.equal(task.grantId, 'caller_a');
+  const foreign = await withA('POST', '/v1/tasks', { bot: 'Codex Bot', text: 'x' });
+  assert.equal(foreign.status, 409);
+  assert.equal(foreign.body.code, 'CLI_SCOPE_DENIED');
+  const denied = await withB('POST', '/v1/tasks', { bot: 'lily', text: 'x' });
+  assert.equal(denied.body.code, 'CLI_SCOPE_DENIED');
+  const readOnly = await withB('GET', '/v1/bots');
+  assert.equal(readOnly.status, 200);
+  const cancel = await withA('POST', `/v1/tasks/${dispatch.body.task.id}/cancel`);
+  assert.equal(cancel.status, 200);
+  const crossCancel = await withA('POST', '/v1/tasks/clitask_does-not-exist/cancel');
+  assert.equal(crossCancel.body.code, 'CLI_TASK_NOT_FOUND');
+  const owner = await f.call('POST', '/v1/tasks', { bot: 'lily', text: 'owner 仍全权' });
+  assert.equal(owner.status, 200);
+  const ownerTask = await f.waitTerminal(owner.body.task.id);
+  assert.equal(ownerTask.authKind, 'owner');
+  const wrongGrant = await f.call('GET', '/v1/bots', undefined, 'obsvc_' + 'f'.repeat(40));
+  assert.equal(wrongGrant.status, 401);
+});

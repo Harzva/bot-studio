@@ -6,7 +6,8 @@
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "bin": {
-    "openbot": "bin/openbot"
+    "openbot": "bin/openbot",
+    "openbot-mcp": "bin/openbot-mcp"
   },
   "license": "MIT",
   "private": true,
@@ -130,6 +131,8 @@
     "test:executor-logos": "node --test test/executor-logos.test.js",
     "test:bot-service": "node --test test/bot-service-manager.test.js",
     "test:cli-bridge": "node --test test/cli-bridge.test.js",
+    "test:cli-mcp": "node --test test/cli-bridge-mcp.test.js",
+    "test:cli-sdk": "node --test sdk/cli/test/cli-sdk.test.mjs",
     "test:bot-service-ui": "node test/bot-service.e2e.js",
     "test:team-mode": "node --test test/team-mode-service.test.js test/main-team-mode.test.js",
     "test:team-mode-ui": "node test/team-mode.e2e.js",

@@ -52,6 +52,11 @@ class CliBridge {
     this.beforeMutation = options.beforeMutation || (() => {});
     this.loadExecutor = options.loadExecutor || (() => require('./external-executor').ExternalExecutor);
     this.appVersion = options.appVersion || (() => 'unknown');
+    // Optional bridge into the published bot-service token system: a function
+    // returning [{grantId, botId, scopes, tokenHash}]. Grant tokens are then
+    // accepted with exactly their recorded scopes and Bot visibility.
+    if (options.grantAuthorizations !== undefined && typeof options.grantAuthorizations !== 'function') fail('INVALID_HOST', 'grantAuthorizations 需要函数。');
+    this.grantAuthorizations = options.grantAuthorizations || (() => []);
     this.maxConcurrent = Number.isInteger(options.maxConcurrent) && options.maxConcurrent > 0 ? Math.min(options.maxConcurrent, 8) : 2;
     this.tokenFile = path.join(this.home, 'token');
     this.endpointFile = path.join(this.home, 'endpoint.json');
@@ -118,8 +123,13 @@ class CliBridge {
     return view;
   }
 
-  async dispatch({ bot, text }) {
+  async dispatch({ bot, text }, principal = { kind: 'owner' }) {
     this.ready();
+    this.requireScope(principal, 'bot:invoke');
+    // Visibility first: a grant principal must not learn anything about bots
+    // outside its publication, including why they are unavailable.
+    const entry = this.resolveBot(bot);
+    this.requireOwnBot(principal, entry.id);
     const live = this.requireBot(bot);
     if (typeof text !== 'string' || !text.trim()) fail('INVALID_ARGUMENT', '任务内容不能为空。');
     if (text.length > TEXT_LIMIT) fail('INVALID_ARGUMENT', `任务内容最长 ${TEXT_LIMIT} 字符。`);
@@ -128,6 +138,7 @@ class CliBridge {
     if (running >= this.maxConcurrent) fail('CLI_BUSY', `已有 ${running} 个 CLI 任务在执行，请等待完成后再派发。`);
     const id = 'clitask_' + crypto.randomUUID();
     const job = { id, botId: live.id, botName: live.name || live.id, status: 'running', createdAt: Date.now(), updatedAt: Date.now(),
+      authKind: principal.kind, grantId: principal.grantId || null,
       controller: new AbortController() };
     this.jobs.set(id, job);
     const finish = (status, extra = {}) => {
@@ -153,33 +164,41 @@ class CliBridge {
     return this.snapshot(job);
   }
 
-  task(id) {
+  task(id, principal = { kind: 'owner' }) {
+    this.requireScope(principal, 'bot:read');
     const job = this.jobs.get(id);
     if (!job) fail('CLI_TASK_NOT_FOUND', '任务不存在或不属于本机 CLI。');
+    this.requireOwnBot(principal, job.botId);
     return this.snapshot(job);
   }
 
-  tasks({ bot, status, limit } = {}) {
+  tasks({ bot, status, limit } = {}, principal = { kind: 'owner' }) {
+    this.requireScope(principal, 'bot:read');
     let list = [...this.jobs.values()].sort((a, b) => b.createdAt - a.createdAt);
+    if (principal.kind === 'grant') list = list.filter(job => job.botId === principal.botId);
     if (bot) { const entry = this.resolveBot(bot); list = list.filter(job => job.botId === entry.id); }
     if (status) { if (!TERMINAL.has(status) && !ACTIVE.has(status)) fail('INVALID_ARGUMENT', 'status 过滤无效。'); list = list.filter(job => job.status === status); }
     const bounded = Number.isInteger(limit) && limit > 0 ? Math.min(limit, MAX_JOBS) : 20;
     return list.slice(0, bounded).map(job => this.snapshot(job));
   }
 
-  cancel(id) {
+  cancel(id, principal = { kind: 'owner' }) {
+    this.requireScope(principal, 'bot:cancel');
     const job = this.jobs.get(id);
     if (!job) fail('CLI_TASK_NOT_FOUND', '任务不存在或不属于本机 CLI。');
+    this.requireOwnBot(principal, job.botId);
     if (TERMINAL.has(job.status)) return this.snapshot(job);
     job.controller.abort();
     return this.snapshot(job);
   }
 
-  status() {
-    const active = [...this.jobs.values()].filter(job => ACTIVE.has(job.status));
+  status(principal = { kind: 'owner' }) {
+    const active = [...this.jobs.values()].filter(job => ACTIVE.has(job.status) &&
+      (principal.kind === 'owner' || job.botId === principal.botId));
     return { ok: true, running: Boolean(this.server), port: this.server?.address()?.port || null,
       appVersion: this.appVersion(), maxConcurrent: this.maxConcurrent,
-      active: active.length, total: this.jobs.size, journalError: Boolean(this.journalError),
+      authKind: principal.kind, active: active.length, total: principal.kind === 'owner' ? this.jobs.size : active.length,
+      journalError: Boolean(this.journalError),
       tasks: [...active].map(job => this.snapshot(job)) };
   }
 
@@ -223,10 +242,28 @@ class CliBridge {
   authorize(req) {
     const header = req.headers.authorization || '';
     const match = /^Bearer (.+)$/.exec(header);
-    if (!match) return false;
-    const expected = crypto.createHash('sha256').update(this.token).digest();
-    const provided = crypto.createHash('sha256').update(match[1]).digest();
-    return timingSafeEqual(expected, provided);
+    if (!match) return null;
+    const digest = crypto.createHash('sha256').update(match[1]).digest();
+    if (this.token && timingSafeEqual(crypto.createHash('sha256').update(this.token).digest(), digest)) {
+      return { kind: 'owner' };
+    }
+    for (const grant of this.grantAuthorizations()) {
+      const expected = Buffer.from(grant.tokenHash, 'hex');
+      if (expected.length === digest.length && timingSafeEqual(expected, digest)) {
+        return { kind: 'grant', grantId: grant.grantId, botId: grant.botId, scopes: grant.scopes || [] };
+      }
+    }
+    return null;
+  }
+
+  requireScope(principal, scope) {
+    if (principal.kind === 'owner') return;
+    if (!principal.scopes.includes(scope)) fail('CLI_SCOPE_DENIED', `该调用凭据缺少 ${scope} 权限。`);
+  }
+
+  requireOwnBot(principal, botId) {
+    if (principal.kind === 'owner') return;
+    if (principal.botId !== botId) fail('CLI_SCOPE_DENIED', '该调用凭据只能访问其发布对应的 Bot。');
   }
 
   respond(res, code, body) {
@@ -270,31 +307,37 @@ class CliBridge {
   }
 
   async route(req, res) {
-    if (!this.authorize(req)) return this.respond(res, 401, { ok: false, code: 'UNAUTHENTICATED', message: 'CLI token 缺失或不匹配。' });
+    const principal = this.authorize(req);
+    if (!principal) return this.respond(res, 401, { ok: false, code: 'UNAUTHENTICATED', message: 'CLI token 缺失或不匹配。' });
     const url = new URL(req.url, 'http://127.0.0.1');
     const route = `${req.method} ${url.pathname}`;
-    if (route === 'GET /v1/bots') return this.respond(res, 200, { ok: true, bots: this.bots() });
+    this.requireScope(principal, 'bot:read');
+    if (route === 'GET /v1/bots') {
+      const bots = principal.kind === 'grant' ? this.bots().filter(bot => bot.id === principal.botId) : this.bots();
+      return this.respond(res, 200, { ok: true, bots });
+    }
     if (/^GET \/v1\/bots\/[^/]+$/.test(route)) {
       const reference = decodeURIComponent(url.pathname.split('/')[3]);
       const entry = this.resolveBot(reference);
+      if (principal.kind === 'grant' && entry.id !== principal.botId) fail('CLI_SCOPE_DENIED', '该调用凭据只能访问其发布对应的 Bot。');
       return this.respond(res, 200, { ok: true, bot: entry });
     }
-    if (route === 'GET /v1/status') return this.respond(res, 200, this.status());
+    if (route === 'GET /v1/status') return this.respond(res, 200, this.status(principal));
     if (route === 'GET /v1/tasks') {
       const query = Object.fromEntries(url.searchParams);
-      return this.respond(res, 200, { ok: true, tasks: this.tasks({ bot: query.bot, status: query.status, limit: query.limit === undefined ? undefined : Number(query.limit) }) });
+      return this.respond(res, 200, { ok: true, tasks: this.tasks({ bot: query.bot, status: query.status, limit: query.limit === undefined ? undefined : Number(query.limit) }, principal) });
     }
     if (/^GET \/v1\/tasks\/[^/]+$/.test(route)) {
-      return this.respond(res, 200, { ok: true, task: this.task(decodeURIComponent(url.pathname.split('/')[3])) });
+      return this.respond(res, 200, { ok: true, task: this.task(decodeURIComponent(url.pathname.split('/')[3]), principal) });
     }
     if (route === 'POST /v1/tasks') {
       const body = await this.readBody(req);
       if (!plain(body)) fail('INVALID_ARGUMENT', '请求体必须是对象。');
       if (Object.keys(body).some(key => !['bot', 'text'].includes(key))) fail('INVALID_ARGUMENT', '请求含无效字段。');
-      return this.respond(res, 200, { ok: true, task: await this.dispatch(body) });
+      return this.respond(res, 200, { ok: true, task: await this.dispatch(body, principal) });
     }
     if (/^POST \/v1\/tasks\/[^/]+\/cancel$/.test(route)) {
-      return this.respond(res, 200, { ok: true, task: this.cancel(decodeURIComponent(url.pathname.split('/')[3])) });
+      return this.respond(res, 200, { ok: true, task: this.cancel(decodeURIComponent(url.pathname.split('/')[3]), principal) });
     }
     fail('INVALID_ROUTE', '无效 CLI 桥操作。');
   }

@@ -12,6 +12,9 @@
 | WorkBuddy / CodeBuddy | 两个独立执行器；分别解析配套程序、配置与原生登录，WorkBuddy 含实际 App 配套启动路径 | `src/agents.js`、`src/buddy-launch.js`；[真实接入与验收范围](buddy-network-integration.md) |
 | 对外 Bot API / MCP | 本机 API Bot 的受限文字服务；当前拒绝 CLI/ACP、远端 Bot 等不支持发布的对象 | `src/bot-service-manager.js`；不会把全部原生工具自动变成外部 Harness API |
 | Owner CLI 桥（openbot 命令） | 已实现（源码 1b6730e7，未随正式包安装）：loopback+token，指定 Bot 派真实文字任务，默认沿保存绑定走 dsh 内核与 provider API；纯文字门面与可用性检查复用外部服务规则 | `src/cli-bridge.js`、`bin/openbot`、[cli-bridge](cli-bridge.md)；两进程 CLI 实测待真实桌面复验 |
+| CLI 桥 MCP server（stdio） | 已实现：openbot_bots/dispatch/task/cancel 四工具，复用桥 token 与 scope | `bin/openbot-mcp`、`src/cli-bridge-mcp.js`；协议经 InMemory 实测，真实 stdio 子进程待桌面复验 |
+| CLI 桥授权打通 | 已实现（单向）：已发布 grant token 在桥上按其 scopes+唯一 Bot 生效，owner token 全权；对外发布面不认 owner token | `BotServiceManager.grantAuthorizations()` 只读索引 + 桥 principal 强制；审计字段 authKind/grantId |
+| @openbot/cli-sdk | 已实现（0.1.0 private 未发布）：零依赖 Node 客户端，懒连接，全接口 | `sdk/cli/`；发布随公开窗口 |
 
 旧 0.10.27 目录整合的来源与验收保留在[历史回执](unified-executors-verification.json)。下方 2026-10-21 的发现表和测试计数均是当时证据，不是 2026-10-31 对所有程序与账号的复验。
 

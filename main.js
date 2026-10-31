@@ -153,6 +153,7 @@ function cliBridgeHost() {
   if (!cliBridge) cliBridge = new CliBridge({ home: app.getPath('userData'),
     getState: () => currentState, config,
     availabilityForBot: bot => botServices().availability(bot),
+    grantAuthorizations: () => botServices().grantAuthorizations(),
     observeExecution: (options, execute) => withBotActivity({ bot: botById(options.botId), source: 'cli-bridge',
       runId: options.id, signal: options.signal }, execute),
     assertOpen: assertExecutionOpen, beforeMutation: settingsCommitContext.assertCurrent,

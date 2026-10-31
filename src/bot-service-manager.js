@@ -115,6 +115,13 @@ class BotServiceManager {
     if (!p) fail('PUBLICATION_NOT_FOUND', '服务发布记录不存在。');
     return p;
   }
+  // Read-only view for sibling local channels (owner CLI bridge): which
+  // grant tokens exist, their scopes and the single Bot each grant may see.
+  // Hashes only — raw tokens live in the credentials directory, never here.
+  grantAuthorizations() {
+    return this.data.publications.flatMap(p => p.grants.map(g => ({
+      grantId: g.id, botId: p.botId, scopes: g.scopes, tokenHash: g.tokenHash })));
+  }
   commit(next) {
     this.beforeMutation();
     validate(next); privateDirectory(this.home);

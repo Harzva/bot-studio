@@ -1,0 +1,6 @@
+#!/usr/bin/env node
+'use strict';
+require('../src/cli-bridge-mcp.js').main().catch(error => {
+  process.stderr.write(`openbot-mcp 启动失败：${error?.code ?? ''} ${error?.message ?? error}\n`);
+  process.exit(1);
+});
