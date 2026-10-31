@@ -107,7 +107,6 @@ async function main() {
     process.stdout.write(USAGE + '\n');
     process.exit(argv.includes('--help') || argv.includes('-h') ? 0 : 2);
   }
-  const api = client().call;
   let index = 0;
   const globalBot = [];
   let timeout = 900;
@@ -117,6 +116,12 @@ async function main() {
     else break;
   }
   const command = argv[index];
+  // Validate the command name before touching the bridge, so an unknown
+  // command reports itself even when the desktop app is not running. A
+  // non-command first word combined with -b is the implicit-exec shortcut.
+  const COMMANDS = new Set(['bots', 'bot', 'exec', 'run', 'send', 'tasks', 'task', 'wait', 'cancel', 'status', 'whoami']);
+  if (!COMMANDS.has(command) && !globalBot.length) fail(`未知命令 "${command}"。用 openbot --help 查看用法。`);
+  const api = client().call;
   const rest = argv.slice(index + 1);
   const textFrom = args => {
     if (args.includes('--stdin')) {
@@ -145,8 +150,7 @@ async function main() {
       bot.available ? `state:    可执行（默认按保存的执行器绑定执行）` : `state:    不可执行 — ${bot.reason}`,
     ].join('\n'));
   }
-  const KNOWN = new Set(['bots', 'bot', 'exec', 'run', 'send', 'tasks', 'task', 'wait', 'cancel', 'status', 'whoami']);
-  const implicitExec = !KNOWN.has(command) && globalBot.length > 0;
+  const implicitExec = !COMMANDS.has(command) && globalBot.length > 0;
   if (implicitExec || command === 'exec' || command === 'run' || command === 'send') {
     const targets = [...globalBot];
     let args = implicitExec ? [command, ...rest] : [...rest];
