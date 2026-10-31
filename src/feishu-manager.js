@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { setTimeout: delay } = require('node:timers/promises');
 const { writeJson, validBotId } = require('./persistence');
+const { validateAdmission, evaluateAdmission, snapshotFromFeishuEvent } = require('./channel-admission');
 const { BotServiceManager } = require('./bot-service-manager');
 const terminal = new Set(['sent', 'unknown', 'interrupted', 'rejected']);
 const stopped = () => Object.assign(new Error('飞书连接已停止。'), { code: 'HTTP_403' });
@@ -29,7 +30,8 @@ function list(value, required = false) {
   return [...new Set(value)];
 }
 function validateConnection(c) {
-  exact(c, ['id', 'name', 'appId', 'appSecret', 'botId', 'botOpenId', 'allowedUsers', 'allowedGroups']);
+  exact(c, ['id', 'name', 'appId', 'appSecret', 'botId', 'botOpenId', 'allowedUsers', 'allowedGroups', 'admission']);
+  c.admission = validateAdmission(c.admission);
   if (!validBotId(c.id) || !validBotId(c.botId) || typeof c.name !== 'string' || !c.name.trim() || c.name.length > 80 ||
       !/^cli_[0-9a-fA-F]{16}$/.test(c.appId) || typeof c.appSecret !== 'string' || !c.appSecret.trim() || c.appSecret.length > 512 || /[\u0000-\u001f]/u.test(c.appSecret) ||
       typeof c.botOpenId !== 'string' || c.botOpenId.length > 160 || /[\s\u0000-\u001f]/u.test(c.botOpenId)) fail('INVALID_ARGUMENT');
@@ -100,6 +102,7 @@ class FeishuManager {
         const counts = {}; for (const r of records) counts[r.status] = (counts[r.status] || 0) + 1;
         const { appSecret, ...publicConfig } = c;
         return { ...publicConfig, allowedUsers: [...c.allowedUsers], allowedGroups: [...c.allowedGroups], hasSecret: Boolean(appSecret),
+          admission: c.admission ?? { enabled: false, rules: [] }, admissionIgnored: e.admissionIgnored || 0,
           state: e.state, error: e.error, lastEventAt: e.lastEventAt, counts,
           recent: records.slice(-10).reverse().map(r => ({ id: r.requestId, requestId: r.requestId, status: r.status, error: r.errorCode || '', createdAt: r.createdAt, updatedAt: r.updatedAt })) };
       }) };
@@ -111,7 +114,8 @@ class FeishuManager {
     const old = input.id ? this.connection(input.id) : null;
     const c = { id: old?.id || 'feishu_' + crypto.randomUUID(), name: typeof input.name === 'string' ? input.name.trim() : '', appId: typeof input.appId === 'string' ? input.appId.trim() : '',
       appSecret: typeof input.appSecret === 'string' && input.appSecret.trim() ? input.appSecret.trim() : old?.appSecret,
-      botId: input.botId, botOpenId: input.botOpenId || '', allowedUsers: list(input.allowedUsers, true), allowedGroups: list(input.allowedGroups || []) };
+      botId: input.botId, botOpenId: input.botOpenId || '', allowedUsers: list(input.allowedUsers, true), allowedGroups: list(input.allowedGroups || []),
+      admission: input.admission !== undefined ? validateAdmission(input.admission) : validateAdmission(old?.admission) };
     validateConnection(c); this.host.requireBot(c.botId);
     if (old && old.appId !== c.appId && !(typeof input.appSecret === 'string' && input.appSecret.trim())) fail('FEISHU_SECRET_REQUIRED', '更换应用时请填写对应的 App Secret。');
     validate({ version: 1, connections: [...this.data.connections.filter(v => v.id !== c.id), c] });
@@ -274,7 +278,12 @@ class FeishuManager {
         onReady: ready, onReconnected: ready,
         onReconnecting: () => { if (run.active) e.state = 'connecting'; }, onError: failed });
       const dispatcher = new sdk.EventDispatcher({}).register({ 'im.message.receive_v1': async event => {
-        try { guard(); e.lastEventAt = Date.now(); return run.channel.receive(event); }
+        try { guard(); e.lastEventAt = Date.now();
+          // Super 模式两级准入的程序层：规则命中 ignore 的事件在此丢弃，不进入会话。
+          const verdict = evaluateAdmission(c.admission, snapshotFromFeishuEvent(event));
+          if (verdict.action === 'ignore') { e.admissionIgnored = (e.admissionIgnored || 0) + 1; return { admitted: false, ruleId: verdict.ruleId }; }
+          return run.channel.receive(event);
+        }
         catch (_) { if (run.active) { failed(); fail('CHANNEL_RECEIPT_WRITE_FAILED'); } }
       } });
       run.handshakeTimer = setTimeout(failed, 20000);
@@ -293,6 +302,16 @@ class FeishuManager {
       await this.stopConnection(c.id, run.active ? 'failed' : e.state === 'failed' ? 'failed' : 'disconnected', run.active || e.state === 'failed' ? 'FEISHU_CONNECTION_FAILED' : '');
       fail('FEISHU_CONNECTION_FAILED', '飞书连接未建立，请核对应用事件订阅、凭据和网络。');
     }
+  }); }
+  setAdmission(input) { return this.serialized(async () => {
+    exact(input, ['id', 'admission']); this.connection(input.id);
+    const admission = validateAdmission(input.admission);
+    this.beforeMutation();
+    const next = { ...this.data, connections: this.data.connections.map(c => c.id === input.id ? { ...c, admission } : c) };
+    validate(next); privateDir(this.home);
+    try { writeJson(this.file, next); this.data = next; } catch (_) { fail('STATE_WRITE_FAILED', '准入规则保存失败，请检查目录后重试。'); }
+    this.fence(input.id);
+    return this.result();
   }); }
   disconnect(input) {
     try { this.ready(); this.beforeMutation(); exact(input, ['id']); this.connection(input.id); } catch (error) { return Promise.reject(error); }
