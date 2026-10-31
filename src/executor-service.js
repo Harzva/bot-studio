@@ -5,7 +5,26 @@ const { validBotId } = require('./persistence');
 const { ExecutorDependencies } = require('./executor-dependencies');
 const { leaseExecution } = require('./executor-task-trace');
 const clone = value => structuredClone(value);
-const fail = (code, message = code) => Object.assign(new Error(message), { code });
+// 面向用户的错误码人话对照：聊天界面渲染 error.message，未显式传 message 的
+// 拒绝按此表给出可读原因（错误码保持不变，供程序判断与测试使用）。
+const FRIENDLY = Object.freeze({
+  EXECUTOR_DENIED: '执行被权限策略拒绝：该操作超出此 Bot 的授权范围。可在设置中核对 Bot 权限后重试。',
+  EXECUTOR_STALE_REVISION: '该 Bot 的执行配置已变更（绑定版本过期）；请刷新或重新选择后再试。',
+  EXECUTOR_BUSY: '该 Bot 正在执行其他任务；请等待完成后再派发。',
+  EXECUTOR_DRAIN_PENDING: '该 Bot 还有正在收尾的依赖任务；稍候再试。',
+  EXECUTOR_INVALID_INPUT: '执行请求无效：请核对派发参数后重试。',
+  EXECUTOR_STATE_INVALID: '执行器状态无法读取；请重启应用后再试，反复出现请反馈。',
+  EXECUTOR_BINDING_INVALID: '执行器绑定数据无效：请重新绑定该 Bot 的执行器。',
+  EXECUTOR_REQUEST_CONFLICT: '相同请求标识但内容不同：请更换请求标识后重试。',
+  EXECUTOR_CHECKPOINT_INVALID: '执行检查点数据无效：已停止以保护任务状态。',
+  EXECUTOR_HOST_REQUIRED: '执行器宿主未正确初始化：请重启应用。',
+  EXECUTOR_AUTHORITY_CHANGED: 'Bot 的账号身份已变化，原会话不能继续；请重新绑定后派发。',
+  EXECUTOR_BINDING_MIGRATION_REQUIRED: '该 Bot 绑定了工程工作区，需要先完成工程绑定迁移。',
+  EXECUTOR_REVIEW_PROOF_INVALID: '恢复凭据无效：无法证明其对应未知结果的原始任务；已停止。',
+  BOT_REMOVED: '该 Bot 已被删除。',
+  ABORTED: '执行已取消。',
+});
+const fail = (code, message) => Object.assign(new Error(message ?? FRIENDLY[code] ?? code), { code });
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const revision = value => Number.isSafeInteger(value) && value >= 0 && value < Number.MAX_SAFE_INTEGER;
 const identifier = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value);

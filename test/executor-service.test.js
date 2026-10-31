@@ -347,3 +347,13 @@ test('未知结果拒绝新任务时报人话原因：含 Bot 名、纪律与下
     return true;
   });
 });
+
+test('未显式携带原因的拒绝码按对照表给出人话，错误码保持不变', async () => {
+  const x = fixture();
+  x.allow(() => false);
+  await assert.rejects(x.service.switch(request()), error => {
+    assert.equal(error.code, 'EXECUTOR_DENIED');
+    assert.equal(error.message, '执行被权限策略拒绝：该操作超出此 Bot 的授权范围。可在设置中核对 Bot 权限后重试。');
+    return true;
+  });
+});
