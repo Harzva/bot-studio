@@ -23,7 +23,7 @@ let hostBoot;
 const RUNTIME_ENTRIES = new Set(['Cache','Code Cache','GPUCache','DawnCache','DawnGraphiteCache','DawnWebGPUCache','GrShaderCache','ShaderCache',
   'GPUPersistentCache','GraphiteDawnCache','VideoDecodeStats','Crashpad','Crash Reports','BrowserMetrics','logs',
   'SingletonCookie','SingletonLock','SingletonSocket','DevToolsActivePort','lockfile','.DS_Store']);
-const VERSIONS = { 'unified-workspace/workspace.db': [1], 'unified-workspace/file-index/file-identities.sqlite': [1],
+const VERSIONS = { 'unified-workspace/workspace.db': [1, 2], 'unified-workspace/file-index/file-identities.sqlite': [1],
   'unified-workspace/file-index/file-content-index.sqlite': [2] };
 const fail = (code,message) => { throw Object.assign(new Error(message),{code}); };
 function processIdentity(pid = process.pid) {

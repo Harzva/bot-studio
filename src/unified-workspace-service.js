@@ -10,6 +10,15 @@ const { UnifiedFileService } = require('./unified-file-service');
 const { CodexHistoryService } = require('./codex-history-service');
 const { publicTask } = require('./tasks');
 const { sha, botAssetToken, sessionIdentity, modelEvidence, capabilityMatrix, assembleManifest } = require('./unified-provenance');
+// M4 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：对齐上游 acp-flavor——执行框架差异=声明式钩子表。
+const executorFlavors = require('./executor-flavors');
+// M14 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：执行器工具路由——执行中的模型自主调用适应能力。
+const { buildExecutorTools } = require('./executor-tools');
+// M1 (OPENBOT-UPSTREAM-ADOPTION-PLAN): 对齐上游 AGENT_STARTED_OPEN_TASKS 的 BOT 自建会话开数上限。
+const BOT_OPEN_THREAD_LIMIT = 8;
+// M3 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：对齐上游 CONTEXT_COMPACTION_THRESHOLD 的提交上下文预算与保留条数。
+const CONTEXT_COMPACTION_THRESHOLD_CHARS = 96 * 1024;
+const CONTEXT_COMPACTION_KEEP_MESSAGES = 20;
 const uid = type => type + '_' + crypto.randomUUID();
 const clone = value => structuredClone(value);
 const filesystemIdentity = stat => [stat.dev, stat.ino, stat.birthtimeNs || stat.birthtimeMs].join(':');
@@ -35,11 +44,17 @@ function inspectWorktree(canonicalPath) {
 // public operation re-resolves the original space/BOT authority and only fixed
 // commands reach metadata. IPC cannot provide SQL, an executable, or a path.
 class UnifiedWorkspaceService {
-  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, bindThreadExecution = null, resolveThreadExecution = null, runtimeGate = null, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, codexHistoryOptions = {} }) {
+  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, bindThreadExecution = null, resolveThreadExecution = null, runtimeGate = null, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, codexHistoryOptions = {}, contextCompaction = null, providerBudgets = null, onRunSettled = null }) {
     if (!path.isAbsolute(dir || '') || [getSnapshot, getBot, getLegacyMessages, describeExecution, execute].some(fn => typeof fn !== 'function')) fail('UW_HOST_POLICY_REQUIRED', '统一工作空间需要宿主权威与执行接口');
     this.dir = dir; this.getSnapshot = getSnapshot; this.getBot = getBot; this.getLegacyMessages = getLegacyMessages;
     this.describeExecution = describeExecution; this.execute = execute; this.onChanged = onChanged; this.runtimeGate = runtimeGate;
     this.bindThreadExecution = bindThreadExecution; this.resolveThreadExecution = resolveThreadExecution;
+    // M3：宿主可注入压缩预算（测试可覆写实例字段）。
+    this.contextCompaction = contextCompaction;
+    // M6 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：预算按 provider 分账（对齐上游 usage-limit-gate 分家记账）。
+    this.providerBudgets = providerBudgets;
+    // M14：RSI 结果端口——运行结算事件回传宿主 evaluator（对齐 RSI v0.2“接任务完成事件”）。
+    this.onRunSettled = onRunSettled;
     this.authorizeBotContextEntry = authorizeBotContextEntry;
     this.codexHistoryOptions = codexHistoryOptions; this.codexHistory = null;
     this.active = new Map(); this.threadRuns = new Map(); this.executionQueues = new Map(); this.fileProofs = new Map(); this.closed = false; this.closing = false;
@@ -85,7 +100,7 @@ class UnifiedWorkspaceService {
           this.repository.recordOperationStep({ spaceId, operationId: operation.operationId, stepId: 'startup-missing-run-v1', status: 'needs_review', receipt });
           report.issues.push({ spaceId, operationId: operation.operationId, code: 'UW_RECOVERY_RUN_MISSING' });
         }
-        report.spaces.push({ spaceId, status: 'reconciled', changed });
+        report.spaces.push({ spaceId, status: 'reconciled', changed, pendingOperations: pending.length });
       } catch (error) {
         if (!['SCOPE_DENIED', 'UW_SCOPE_REVOKED', 'UW_BOT_REVOKED', 'UW_FORBIDDEN'].includes(error.code)) throw error;
         report.issues.push({ spaceId, code: error.code, recoveryAction: 'restore_authorized_source_then_reopen' });
@@ -406,10 +421,56 @@ class UnifiedWorkspaceService {
     }).map(entity => this.withCreator(spaceId, entity, selected));
     return { ok: true, spaceId, scopeRevision, revision: this.repository.getRevision({ spaceId }), preferences: this.transcripts.preferences({ spaceId }),
       bots: list('BotInstanceRef'), projects: list('Project'), tasks: list('WorkTask'), threads: list('Thread'),
+      memoryProposals: list('MemoryProposal'),
+      botMessages: list('BotMessage'),
+      // M12 UI 补全：等待面板数据源（与 listBotWaits 同源）。
+      botWaits: this.repository.listEntities({ spaceId, type: 'Thread' }).filter(thread => thread.continuationIntent)
+        .map(thread => ({ threadId: thread.id, title: thread.title, reason: thread.continuationIntent.reason || null,
+          registeredAt: thread.continuationIntent.registeredAt, text: thread.continuationIntent.text })),
+      // 单行化 #4（PI-SESSION-SINGLELINE）：失败状态投影——pendingOperations 不含 failed，
+      // 派发前/后失败的会话经最近 Run 投影为 failed 供渲染层显示错误芯片。
+      threadRunStatuses: this.threadRunStatuses(spaceId),
       roots: list('RootBinding').map(root => this.publicRoot(root)), pendingOperations: this.repository.listPendingOperations({ spaceId }),
+      providerStats: [...this.active.values()].filter(runtime => runtime.spaceId === spaceId).reduce((stats, runtime) => {
+        const adapterId = String(runtime.descriptor?.adapterId || 'unknown');
+        const entry = stats.find(item => item.adapterId === adapterId) || (stats.push({ adapterId, activeRuns: 0 }), stats[stats.length - 1]);
+        entry.activeRuns += 1;
+        return stats;
+      }, []),
       startupRecovery: { automaticReplayAllowed: false,
         spaces: (this.startupRecovery?.spaces || []).filter(item => item.spaceId === spaceId),
         issues: (this.startupRecovery?.issues || []).filter(item => item.spaceId === spaceId) } };
+  }
+  approvedMemories({ spaceId, botRef }) {
+    // M8 宿主合并辅助（OPENBOT-UPSTREAM-ADOPTION-PLAN 遗留接线）：宿主 getBot 可把
+    // 已批准记忆并入 bot.memory.journal，使审查通过的经验在下一次上下文组装时生效。
+    // 合并点在宿主（保持宿主对真实数据的权威），服务只提供权威查询。
+    this.selection(spaceId);
+    if (!botRef || botRef.type !== 'BotInstanceRef') fail('UW_INVALID_BOT', '请选择明确的 BOT 实例');
+    return this.repository.listEntities({ spaceId, type: 'MemoryProposal' })
+      .filter(proposal => proposal.status === 'approved' && String(proposal.botRef?.id || '') === String(botRef.id))
+      .map(proposal => ({ text: proposal.text, approvedAt: proposal.reviewedAt, proposalId: proposal.id }));
+  }
+  threadRunStatuses(spaceId) {
+    // 单行化 #6 修正：不可变创建序——createdAt（store 写入保留）为主；同毫秒并列用
+    // getHistory()[0].revision（创建时首版 revision，永不变化；与 reconcileRecoveredRun 的
+    // 恢复逻辑同源）。不再用当前 revision 作 tie-break：后续 put 会更新它，晚到的元数据
+    // 更新曾把旧 failed 重新压过较新的 done。
+    const latest = new Map();
+    for (const run of this.repository.listEntities({ spaceId, type: 'Run' })) {
+      const key = String(run.threadId);
+      const created = this.repository.getHistory({ spaceId, ref: reference(run) })[0]?.revision ?? run.revision;
+      const current = latest.get(key);
+      if (!current) { latest.set(key, { run, created }); continue; }
+      const newer = String(run.createdAt || '') > String(current.run.createdAt || '')
+        || (String(run.createdAt || '') === String(current.run.createdAt || '') && created > current.created);
+      if (newer) latest.set(key, { run, created });
+    }
+    const result = {};
+    for (const [threadId, entry] of latest) if (String(entry.run.status) === 'failed') {
+      result[threadId] = { status: 'failed', errorCode: entry.run.error?.code || null, endedAt: entry.run.endedAt || null };
+    }
+    return result;
   }
   async readAgentHistory(input) {
     this.selection(input.spaceId);
@@ -535,7 +596,8 @@ class UnifiedWorkspaceService {
     }
     this.validateThreadProject(spaceId, thread);
     if (typeof this.resolveThreadExecution !== 'function') fail('UW_EXECUTION_UNAVAILABLE', '会话执行配置解析器不可用');
-    const bot = this.resolveThreadExecution({ spaceId, binding: clone(thread.executionBinding), thread: clone(thread) });
+    // M11：挂起的执行调优（pendingExecutionBinding）优先于创建期绑定，下一次执行即生效。
+    const bot = this.resolveThreadExecution({ spaceId, binding: clone(thread.pendingExecutionBinding || thread.executionBinding), thread: clone(thread) });
     if (!bot || typeof bot !== 'object' || bot.id && bot.id !== 'thread_exec_' + thread.id) fail('UW_EXECUTION_UNAVAILABLE', '会话执行身份不可用');
     return { ...clone(bot), id: 'thread_exec_' + thread.id };
   }
@@ -643,6 +705,7 @@ class UnifiedWorkspaceService {
         const projectId = input.primaryProjectId || null;
         const choiceId = input.executionChoice || 'default';
         const creationRequest = { projectId, choiceId, rootId: input.rootId || null, taskId: input.taskId || null, title: input.title || '新会话',
+          participatingBotRef: input.participatingBotRef || null,
           ...(input.requireNativeSource === true ? { requireNativeSource: true } : {}) };
         const prior = this.repository.getOperation({ spaceId, operationId });
         if (prior?.results) {
@@ -653,6 +716,11 @@ class UnifiedWorkspaceService {
           }
         }
         if (projectId && input.botRef) fail('UW_INVALID_INPUT', '工程执行配置不能同时指定 BOT');
+        if (input.participatingBotRef) {
+          // 执行器身份只允许出现在 botRef，不得充当参与 BOT，防止下游误读归属。
+          if (/^threadexec_[a-f0-9]{40}$/.test(String(input.participatingBotRef.id || ''))) fail('UW_INVALID_BOT', '参与 BOT 不能是会话执行器身份');
+          this.botId(spaceId, input.participatingBotRef);
+        }
         if (!projectId && (input.executionChoice || input.rootId)) fail('UW_PROJECT_REQUIRED', '请选择关联工程');
         let binding = null, botRef = input.botRef, roots = [];
         if (projectId) {
@@ -674,13 +742,197 @@ class UnifiedWorkspaceService {
           ...this.creationFields(spaceId, operationId, id),
           ...(projectId ? { primaryProjectId: projectId, rootId: input.rootId || roots[0] || null, executionBinding: binding, creationRequest } : {}),
           primaryTaskId: input.taskId || null, continuedFromThreadId: input.continuedFromThreadId || null,
+          participatingBotRef: input.participatingBotRef || null,
           messageSourceRef: { sourceType: 'unified-thread', storeId: spaceId, nativeId: id } };
         const commands = [];
         if (binding) commands.push({ kind: 'put', entity: { ...botRef, botId: 'thread_exec_' + id, instanceId: 'thread_exec_' + id,
           executionThreadId: id, name: binding.label || '会话执行器', identityStatus: 'resolved' }, expectedRevision: 0 });
         commands.push({ kind: 'put', entity, expectedRevision: 0 });
         if (input.taskId) commands.push(this.relationCommand({ type: 'WorkTask', id: input.taskId }, 'task_uses_thread', reference(entity), operationId));
+        if (input.participatingBotRef) commands.push(this.relationCommand(input.participatingBotRef, 'bot_participates_thread', reference(entity), operationId + ':bot'));
         return reply({ entity: this.write(spaceId, operationId, commands).results[binding ? 1 : 0].entity });
+      }
+      case 'botStartThread': {
+        // M1 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：对齐上游 start_task——BOT 自己发起任务会话，
+        // participatingBotRef=发起 BOT，工程/目录归属复用三联系，幂等按操作标识。
+        const id = stableId('thread', operationId);
+        const projectId = input.primaryProjectId || null;
+        const starterRef = input.botRef;
+        if (!projectId) fail('UW_PROJECT_REQUIRED', '请选择关联工程');
+        if (!starterRef || starterRef.type !== 'BotInstanceRef') fail('UW_INVALID_BOT', '请选择明确的 BOT 实例');
+        if (/^threadexec_[a-f0-9]{40}$/.test(String(starterRef.id || ''))) fail('UW_INVALID_BOT', '发起 BOT 不能是会话执行器身份');
+        const creationRequest = { projectId, botRefId: String(starterRef.id), rootId: input.rootId || null, taskId: input.taskId || null, title: input.title || 'BOT 任务会话' };
+        const prior = this.repository.getOperation({ spaceId, operationId });
+        if (prior?.results) {
+          const saved = prior.results.map(result => result.entity).find(entity => entity?.type === 'Thread' && entity.id === id);
+          if (saved?.creationRequest) {
+            if (sha(saved.creationRequest) !== sha(creationRequest)) fail('OPERATION_CONFLICT', '该操作标识对应另一请求');
+            return reply({ entity: saved, duplicate: true });
+          }
+        }
+        this.botId(spaceId, starterRef);
+        const openThreads = this.repository.listEntities({ spaceId, type: 'Thread' })
+          .filter(thread => thread.participatingBotRef && String(thread.participatingBotRef.id) === String(starterRef.id) && !thread.archivedAt && !thread.deletedAt);
+        if (openThreads.length >= BOT_OPEN_THREAD_LIMIT) fail('UW_BOT_THREAD_LIMIT', `每个 BOT 最多同时保持 ${BOT_OPEN_THREAD_LIMIT} 条未归档任务会话`);
+        const project = this.read(spaceId, 'Project', projectId);
+        if (project.archivedAt || project.deletedAt) fail('UW_PROJECT_REVOKED', '关联工程已归档或不可用');
+        const roots = this.projectRoots(spaceId, projectId);
+        if (input.rootId && !roots.includes(input.rootId)) fail('UW_ROOT_PROJECT_MISMATCH', '执行目录不属于关联工程');
+        if (roots.length > 1 && !input.rootId) fail('UW_SELECT_ROOT', '此项目有多个目录，请选择目录');
+        if (input.taskId) {
+          const task = this.read(spaceId, 'WorkTask', input.taskId);
+          if (task.primaryProjectId !== projectId) fail('UW_TASK_PROJECT_MISMATCH', '任务不属于关联工程');
+        }
+        if (typeof this.bindThreadExecution !== 'function') fail('UW_EXECUTION_UNAVAILABLE', '会话执行配置不可用');
+        let binding = this.bindThreadExecution({ spaceId, executionChoice: input.executionChoice || 'default', threadId: id });
+        if (!binding || typeof binding !== 'object' || Array.isArray(binding) || Buffer.byteLength(JSON.stringify(binding)) > 8192) fail('UW_EXECUTION_UNAVAILABLE', '无效的会话执行配置');
+        binding = clone(binding);
+        const botRef = { type: 'BotInstanceRef', id: stableId('threadexec', spaceId, id) };
+        const entity = { type: 'Thread', id, kind: 'task', origin: 'bot', title: text(input.title || 'BOT 任务会话', 160), botRef,
+          ...this.creationFields(spaceId, operationId, id),
+          primaryProjectId: projectId, rootId: input.rootId || roots[0] || null, executionBinding: binding, creationRequest,
+          primaryTaskId: input.taskId || null, continuedFromThreadId: null, participatingBotRef: starterRef,
+          messageSourceRef: { sourceType: 'unified-thread', storeId: spaceId, nativeId: id } };
+        const commands = [
+          { kind: 'put', entity: { ...botRef, botId: 'thread_exec_' + id, instanceId: 'thread_exec_' + id, executionThreadId: id, name: binding.label || '会话执行器', identityStatus: 'resolved' }, expectedRevision: 0 },
+          { kind: 'put', entity, expectedRevision: 0 },
+          { kind: 'activity', event: { action: 'thread_started_by_bot', objectRef: reference(entity), evidence: { kind: 'bot-agent-action', operationId, botRef: starterRef, primaryProjectId: projectId } } }
+        ];
+        if (input.taskId) commands.push(this.relationCommand({ type: 'WorkTask', id: input.taskId }, 'task_uses_thread', reference(entity), operationId));
+        commands.push(this.relationCommand(starterRef, 'bot_participates_thread', reference(entity), operationId + ':bot'));
+        return reply({ entity: this.write(spaceId, operationId, commands).results[1].entity });
+      }
+      case 'scheduleThreadContinuation': {
+        // M2：登记续办意图——本会话下一次运行结算时自动派发下一轮（事件驱动，无计时器）。
+        const thread = this.thread(spaceId, input.threadId);
+        const intent = { text: text(input.text || '继续未完成的任务', 32000), reason: String(input.reason || 'manual').slice(0, 120),
+          sourceOperationId: operationId,
+          // scopeRevision 缺失时存 null（store 的 canonical 校验拒绝 undefined 字段；
+          // 唤醒时 intent.scopeRevision ?? scopeRevision 会回退到结算时的值）。
+          scopeRevision: scopeRevision ?? null, registeredAt: new Date().toISOString() };
+        return reply({ entity: this.put(spaceId, operationId, { ...fields(thread), continuationIntent: intent }, thread) });
+      }
+      case 'proposeBotMemory': {
+        // M8 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：分域记忆审查（对齐上游 memory-hold/memory-review）——
+        // BOT 提议的记忆先挂起，仅审查确认后才可进入上下文；宿主经 getBot 合并已批准条目。
+        const botRef = input.botRef;
+        if (!botRef || botRef.type !== 'BotInstanceRef') fail('UW_INVALID_BOT', '请选择明确的 BOT 实例');
+        if (/^threadexec_[a-f0-9]{40}$/.test(String(botRef.id || ''))) fail('UW_INVALID_BOT', '记忆提案不能绑定会话执行器身份');
+        this.botId(spaceId, botRef);
+        const id = stableId('memory', operationId);
+        // M14：重试返回第一次创建的提案（对齐上游幂等语义“重试返回首次结果”）；
+        // proposedAt 时间戳不参与重放判定。
+        const prior = this.repository.getOperation({ spaceId, operationId });
+        if (prior?.results) {
+          const saved = prior.results.map(result => result.entity).find(entity => entity?.type === 'MemoryProposal' && entity.id === id);
+          if (saved) return reply({ entity: saved, duplicate: true });
+        }
+        const entity = { type: 'MemoryProposal', id, botRef, text: text(input.text, 8192),
+          status: 'held', origin: String(input.origin || 'bot').slice(0, 120), proposedAt: new Date().toISOString(),
+          ...this.creationFields(spaceId, operationId, id) };
+        return reply({ entity: this.put(spaceId, operationId, entity) });
+      }
+      case 'reviewBotMemory': {
+        const proposal = this.read(spaceId, 'MemoryProposal', input.id);
+        if (proposal.status !== 'held') fail('UW_INVALID_INPUT', '仅挂起状态的提案可审查');
+        if (!['approve', 'reject'].includes(input.decision)) fail('UW_INVALID_INPUT', '审查决定必须是 approve 或 reject');
+        const entity = { ...fields(proposal), status: input.decision === 'approve' ? 'approved' : 'rejected',
+          reviewedAt: new Date().toISOString(), reviewEvidence: { kind: 'explicit-owner-action', operationId, decision: input.decision } };
+        const saved = this.put(spaceId, operationId, entity, proposal);
+        if (input.decision === 'approve') {
+          // M13 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：批准的记忆通知进入该 BOT 参与的会话
+          // （对齐上游 memory-changes-message）；单条通知失败不阻断审查。
+          const notified = [];
+          for (const relation of this.repository.queryRelations({ spaceId, ref: proposal.botRef, predicate: 'bot_participates_thread' }).slice(0, 10)) {
+            try {
+              const thread = this.thread(spaceId, relation.objectRef.id);
+              this.transcripts.append({ spaceId, threadId: thread.id, operationId: operationId + ':notify:' + thread.id,
+                messages: [{ id: stableId('message', operationId, thread.id), role: 'user', kind: 'memory-change', ts: Date.now(), runId: null,
+                  text: '[记忆更新] 已批准新记忆：' + String(proposal.text).slice(0, 200) }] });
+              notified.push(thread.id);
+            } catch (_) { /* 单条通知失败不阻断审查 */ }
+          }
+          return reply({ entity: saved, notifiedThreads: notified });
+        }
+        return reply({ entity: saved });
+      }
+      case 'sendBotMessage': {
+        // M10 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：跨 BOT 消息（对齐上游 send_message/expectsReply）。
+        const fromRef = input.fromBotRef, toRef = input.toBotRef;
+        for (const ref of [fromRef, toRef]) {
+          if (!ref || ref.type !== 'BotInstanceRef') fail('UW_INVALID_BOT', '发件与收件 BOT 都必须是明确实例');
+          if (/^threadexec_[a-f0-9]{40}$/.test(String(ref.id || ''))) fail('UW_INVALID_BOT', '会话执行器身份不能充当消息方');
+        }
+        this.botId(spaceId, fromRef); this.botId(spaceId, toRef);
+        const body = text(input.text, 32000);
+        const expectsReply = input.expectsReply === true;
+        const id = stableId('botmessage', operationId);
+        const entity = { type: 'BotMessage', id, fromBotRef: fromRef, toBotRef: toRef, text: body,
+          expectsReply, replyToMessageId: input.replyToMessageId ? String(input.replyToMessageId).slice(0, 200) : null,
+          status: 'delivered', sentAt: new Date().toISOString(), ...this.creationFields(spaceId, operationId, id) };
+        const commands = [
+          { kind: 'put', entity, expectedRevision: 0 },
+          { kind: 'activity', event: { action: 'bot_message_sent', objectRef: reference(entity),
+            evidence: { kind: 'bot-agent-action', operationId, fromBotRef: fromRef, toBotRef: toRef, expectsReply } } }
+        ];
+        let deliveredThread = null;
+        if (input.threadId) {
+          const thread = this.thread(spaceId, input.threadId);
+          const ownerRef = thread.participatingBotRef || (/^threadexec_[a-f0-9]{40}$/.test(String(thread.botRef && thread.botRef.id || '')) ? null : thread.botRef);
+          if (ownerRef && String(ownerRef.id) !== String(toRef.id)) fail('UW_INVALID_INPUT', '目标会话不属于收件 BOT');
+          // 投递：消息进入收件会话转录（带发件方标识），下一次运行即进入其上下文。
+          const senderBot = this.selection(spaceId).bots.find(bot => this.botReference(spaceId, bot.id).id === fromRef.id);
+          this.transcripts.append({ spaceId, threadId: thread.id, operationId: operationId + ':deliver',
+            messages: [{ id: stableId('message', id), role: 'user', kind: 'bot-message', ts: Date.now(), runId: null,
+              text: '[来自 BOT ' + (senderBot ? senderBot.name : '未知') + '] ' + body }] });
+          deliveredThread = thread.id;
+          if (expectsReply) {
+            // 期望回复：登记续办意图——收件会话当前运行结算后自动唤醒回复（M2 联动）。
+            const intent = { text: '回复来自其他 BOT 的消息：' + body.slice(0, 160), reason: 'bot-message', sourceOperationId: operationId, scopeRevision, registeredAt: new Date().toISOString() };
+            commands.push({ kind: 'put', entity: { ...fields(thread), continuationIntent: intent }, expectedRevision: thread.revision });
+          }
+        }
+        return reply({ entity: this.write(spaceId, operationId, commands).results[0].entity, threadId: deliveredThread });
+      }
+      case 'updateThreadExecutions': {
+        // M11 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：BOT 调优其他 BOT 的执行配置
+        // （对齐上游 update_agents：逐项校验、部分失败容忍、结果点名；人设不可批量改）。
+        if (!Array.isArray(input.items) || !input.items.length || input.items.length > 50) fail('UW_INVALID_INPUT', '执行调优条目必须是 1-50 项');
+        if (typeof this.bindThreadExecution !== 'function') fail('UW_EXECUTION_UNAVAILABLE', '会话执行配置不可用');
+        const results = [], commands = [];
+        for (const item of input.items) {
+          try {
+            const thread = this.thread(spaceId, String(item.threadId || ''));
+            if (this.threadRuns.has(spaceId + ':' + thread.id)) fail('UW_THREAD_BUSY', '会话正在执行，待其结束后再调优');
+            const binding = this.bindThreadExecution({ spaceId, executionChoice: String(item.executionChoice || 'default'), threadId: thread.id });
+            if (!binding || typeof binding !== 'object' || Array.isArray(binding) || Buffer.byteLength(JSON.stringify(binding)) > 8192) fail('UW_EXECUTION_UNAVAILABLE', '无效的执行配置');
+            // 对齐上游 pendingRuntime 语义：executionBinding 是冻结不变量，调优写入
+            // pendingExecutionBinding，下一次执行解析时生效（不破坏 store 的不可变规则）。
+            commands.push({ kind: 'put', entity: { ...fields(thread), pendingExecutionBinding: clone(binding),
+              bindingChangedAt: new Date().toISOString(), bindingChangeEvidence: { kind: 'bot-agent-action', operationId } }, expectedRevision: thread.revision });
+            results.push({ threadId: thread.id, ok: true, label: binding.label || null });
+          } catch (error) {
+            results.push({ threadId: String(item.threadId || ''), ok: false, error: { code: error.code || 'UW_EXECUTION_UPDATE_FAILED', message: String(error.message).slice(0, 300) } });
+          }
+        }
+        if (commands.length) this.write(spaceId, operationId, commands);
+        return reply({ results });
+      }
+      case 'listBotWaits': {
+        // M12 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：跨 BOT 等待列表（对齐上游 list_waits）。
+        const waits = this.repository.listEntities({ spaceId, type: 'Thread' })
+          .filter(thread => thread.continuationIntent)
+          .map(thread => ({ threadId: thread.id, title: thread.title,
+            ownerBotRef: thread.participatingBotRef || thread.botRef,
+            reason: thread.continuationIntent.reason || null,
+            registeredAt: thread.continuationIntent.registeredAt, text: thread.continuationIntent.text }));
+        return reply({ waits });
+      }
+      case 'closeBotWait': {
+        // M12：关闭（消费）等待而不派发（对齐上游 close_wait；用户或收件方可取消）。
+        const thread = this.thread(spaceId, input.threadId);
+        if (!thread.continuationIntent) fail('UW_INVALID_INPUT', '此会话没有登记中的等待');
+        return reply({ entity: this.put(spaceId, operationId, { ...fields(thread), continuationIntent: null }, thread) });
       }
       case 'relate': return reply({ entity: this.relate(input) });
       case 'endRelation': {
@@ -968,10 +1220,12 @@ class UnifiedWorkspaceService {
       ...this.creationFields(spaceId, operationId, id),
       ...(prior.primaryProjectId ? { primaryProjectId: prior.primaryProjectId, rootId: prior.rootId || null } : {}),
       primaryTaskId: prior.primaryTaskId || null, continuedFromThreadId: prior.id, handoffContextRefs: contextRefs,
+      participatingBotRef: prior.participatingBotRef || null,
       messageSourceRef: { sourceType: 'unified-thread', storeId: spaceId, nativeId: id } };
     const commands = [{ kind: 'put', entity, expectedRevision: 0 }, { kind: 'activity', event: { action: 'thread_continued', objectRef: reference(entity),
       evidence: { kind: 'explicit-owner-action', operationId, continuedFromThreadId: prior.id, fromBotRef: prior.botRef, toBotRef: input.botRef, contextRefs } } }];
     if (entity.primaryTaskId) commands.push(this.relationCommand({ type: 'WorkTask', id: entity.primaryTaskId }, 'task_uses_thread', reference(entity), operationId));
+    if (entity.participatingBotRef) commands.push(this.relationCommand(entity.participatingBotRef, 'bot_participates_thread', reference(entity), operationId + ':bot'));
     const result = this.write(spaceId, operationId, commands); this.changed(spaceId);
     return { ok: true, spaceId, scopeRevision, entity: result.results[0].entity };
   }
@@ -1015,6 +1269,14 @@ class UnifiedWorkspaceService {
     if (this.threadRuns.has(lane)) fail('UW_THREAD_BUSY', '这个会话正在执行，请先停止或等待完成');
     const bot = this.resolveThreadBot(spaceId, thread), botId = bot.id;
     const descriptor = clone(this.describeExecution({ spaceId, bot, thread }));
+    // M6：分账预算闸——同一执行器（adapterId）的并发运行数按各自预算限制，互不占用。
+    if (this.providerBudgets) {
+      const budget = this.providerBudgets[descriptor.adapterId];
+      if (budget && Number.isFinite(budget.maxActiveRuns) && budget.maxActiveRuns > 0) {
+        const activeForAdapter = [...this.active.values()].filter(runtime => String(runtime.descriptor?.adapterId || '') === String(descriptor.adapterId)).length;
+        if (activeForAdapter >= budget.maxActiveRuns) fail('UW_PROVIDER_BUDGET', '执行器 ' + descriptor.adapterId + ' 的并发预算已用满（' + activeForAdapter + '/' + budget.maxActiveRuns + '），请稍后重试或调高预算');
+      }
+    }
     const projectId = task?.primaryProjectId || thread.primaryProjectId || null;
     if(projectId) this.read(spaceId,'Project',projectId);
     let root;
@@ -1084,9 +1346,39 @@ class UnifiedWorkspaceService {
     tail.finally(() => {
       this.active.delete(runId); if (this.threadRuns.get(lane) === runId) this.threadRuns.delete(lane);
       if (this.executionQueues.get(queueKey) === tail) this.executionQueues.delete(queueKey);
+      // M2 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：对齐上游 drain-scheduler——运行结算即事件唤醒，
+      // 不靠轮询。会话若登记了续办意图，释放执行槽后立即派发下一轮。
+      this.wakeContinuation(spaceId, threadId, runId, input.scopeRevision);
+      // M14：RSI 结果端口——结算后回传宿主 evaluator。
+      this.notifyRunSettled(spaceId, threadId, runId);
     });
     this.changed(spaceId);
     return { ok: true, spaceId, scopeRevision, runId, entity: run };
+  }
+  wakeContinuation(spaceId, threadId, completedRunId, scopeRevision) {
+    // M2：仅在运行结算事件里触发。意图先消费后派发（崩溃安全：消费落库后若派发失败，
+    // 用户可见意图消失而非重复续办；派发使用稳定操作标识可重试）。
+    if (this.closed || this.closing) return;
+    let thread;
+    try { thread = this.thread(spaceId, threadId); } catch (_) { return; }
+    const intent = thread.continuationIntent;
+    if (!intent || typeof intent.text !== 'string' || !intent.text.trim()) return;
+    try {
+      this.put(spaceId, 'cont-consume:' + completedRunId, { ...fields(thread), continuationIntent: null }, thread);
+    } catch (_) { return; }
+    try {
+      this.start({ spaceId, scopeRevision: intent.scopeRevision ?? scopeRevision,
+        operationId: stableId('cont', spaceId, completedRunId, String(intent.registeredAt || '')), threadId, text: intent.text });
+    } catch (_) { this.changed(spaceId); }
+  }
+  notifyRunSettled(spaceId, threadId, runId) {
+    // M14：RSI 结果端口——运行结算事件回传宿主 evaluator（对齐 RSI v0.2“接任务完成事件，
+    // 建立宿主验证结果端口”）。端口失败不影响结算。
+    if (typeof this.onRunSettled !== 'function') return;
+    try {
+      const run = this.read(spaceId, 'Run', runId);
+      this.onRunSettled({ spaceId, threadId, runId, status: run.status, usage: run.usage || null, entity: clone(run) });
+    } catch (_) { /* 端口失败不影响结算 */ }
   }
   guard(runtime) {
     if (this.closed || runtime.controller.signal.aborted) fail('ABORTED', '已停止');
@@ -1168,7 +1460,34 @@ class UnifiedWorkspaceService {
       // explicit input/context only, and record exactly that submitted manifest.
       const messages = descriptor.transport === 'appserver'
         ? allMessages.filter(message => message.runId === runId && message.role === 'user') : allMessages;
-      const manifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages, task: runtime.task, fileItems: contextItems });
+      // M3 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：对齐上游 context-compaction——提交上下文超预算时
+      // 确定性折叠旧消息（原文保留在会话存储，仅压缩提交给执行器的部分）。
+      let submittedMessages = messages;
+      if (descriptor.transport !== 'appserver') {
+        const policy = this.contextCompaction || { thresholdChars: CONTEXT_COMPACTION_THRESHOLD_CHARS, keepMessages: CONTEXT_COMPACTION_KEEP_MESSAGES };
+        const totalChars = allMessages.reduce((sum, message) => sum + String(message.text || '').length, 0);
+        if (allMessages.length > policy.keepMessages && totalChars > policy.thresholdChars) {
+          const kept = allMessages.slice(-policy.keepMessages);
+          const compactedMessages = allMessages.length - kept.length;
+          const keptChars = kept.reduce((sum, message) => sum + String(message.text || '').length, 0);
+          // 角色用 user：context.assemble 只放行 user/bot，system 会被过滤掉；
+          // 渲染层按 kind=compaction 特殊渲染为系统提示，不会显示为用户气泡。
+          const digest = { id: stableId('message', runId, 'compaction'), role: 'user', kind: 'compaction', ts: Date.now(), runId,
+            text: '[OpenBot 上下文压缩] 提交上下文超过预算：此前 ' + compactedMessages + ' 条消息（约 ' + (totalChars - keptChars) + ' 字符）已折叠，保留最近 ' + kept.length + ' 条。原文仍在会话存储中，可随时查阅。' };
+          try {
+            // 摘要必须先落 transcript：manifest 按消息标识做 unified-message 授权校验，
+            // 未落库的消息会让快照事务被拒（SCOPE_DENIED）。落库失败则放弃本轮压缩。
+            this.transcripts.append({ spaceId, threadId, operationId: operationId + ':compact', messages: [digest] });
+            submittedMessages = [digest, ...kept];
+          } catch (_) { /* 摘要落库失败则不压缩，不影响执行 */ }
+          try {
+            this.put(spaceId, operationId + ':compact-state', { ...fields(thread), contextCompaction: { compactedAt: new Date().toISOString(), reason: 'context-threshold',
+              thresholdChars: policy.thresholdChars, totalChars, submittedChars: keptChars + digest.text.length,
+              compactedMessages, keptMessages: kept.length } }, thread);
+          } catch (_) { /* 压缩记录失败不阻断本轮执行 */ }
+        }
+      }
+      const manifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages: submittedMessages, task: runtime.task, fileItems: contextItems });
       runtime.manifest = manifest; this.snapshot(runtime, manifest, 'planned');
       this.updateRun(runtime, { status: 'running', startedAt: new Date().toISOString() }, 'running');
       if (runtime.task) {
@@ -1214,6 +1533,7 @@ class UnifiedWorkspaceService {
       let observation = 0;
       const result = await this.execute({ spaceId, bot, thread, runId, taskId: runtime.task?.id, cwd: runtime.cwd,
         sessionKey: runtime.identity.sessionKey, descriptor, messages: manifest.messages, signal: controller.signal,
+        tools: buildExecutorTools(this, runtime),
         previousNativeLink: descriptor.transport === 'appserver' ? this.repository.listEntities({ spaceId, type: 'NativeSessionLink' })
           .filter(link => link.threadId === threadId && link.identity?.identitySha256 === runtime.identity.identitySha256)
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] || null : null,
@@ -1252,8 +1572,9 @@ class UnifiedWorkspaceService {
       const canceled = controller.signal.aborted || error.code === 'ABORTED';
       try {
         this.updateRun(runtime, { status: canceled ? 'canceled' : runtime.sent ? 'needs_review' : 'failed', endedAt: new Date().toISOString(),
-          error: { code: error.code || 'UW_EXECUTION_FAILED', message: String(error.message).slice(0, 1000) },
-          outcomeUnknown: descriptor.transport === 'appserver' && typeof error.outcomeUnknown === 'boolean' ? error.outcomeUnknown : runtime.sent,
+          error: { code: error.code || 'UW_EXECUTION_FAILED',
+            message: executorFlavors.turnFailureMessage(executorFlavors.flavorFor(descriptor), error, String(error.message).slice(0, 1000), descriptor.resolvedModel || null).slice(0, 1000) },
+          outcomeUnknown: ['appserver', 'agui'].includes(descriptor.transport) && typeof error.outcomeUnknown === 'boolean' ? error.outcomeUnknown : runtime.sent,
           ...(descriptor.transport === 'appserver' && error.nativeEvidence ? {
             nativeTurnId: error.nativeEvidence.turnId || null, nativeTurnStatus: error.nativeTurnStatus || null,
             nativeConfiguredModel: error.nativeEvidence.configuredModel || null, usage: error.nativeEvidence.usage || null

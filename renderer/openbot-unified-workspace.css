@@ -150,14 +150,15 @@
 .ouw-project-evidence:not(.ouw-project-evidence-compact) .ouw-project-evidence-items { gap:7px; }
 .ouw-project-evidence:not(.ouw-project-evidence-compact) .ouw-project-run-chip { min-height:30px; padding:3px 8px 3px 4px; border-radius:8px; }
 .ouw-project-evidence:not(.ouw-project-evidence-compact) .ouw-project-run-logo { width:22px; height:22px; }
-.ouw-codex-history-section { margin-top:8px; padding-top:4px; border-top:1px solid var(--border-soft,var(--border,#dedfe3)); }
+.ouw-codex-history-section { margin-top:4px; padding-top:2px; border-top:1px solid var(--border-soft,var(--border,#dedfe3)); }
 .ouw-codex-opt-in-note { margin:4px 3px 6px; color:var(--text-3,#858991); font-size:10px; line-height:1.45; overflow-wrap:anywhere; }
 .ouw-codex-connect { display:block; width:calc(100% - 6px); margin:4px 3px 8px; text-align:left; }
 .ouw-codex-history-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:5px; margin:1px 3px 5px; }
-.ouw-codex-source-group { min-width:0; margin:4px 2px 8px; padding:7px 7px 6px; border:1px solid var(--border-soft,var(--border,#e1e2e5)); border-radius:9px; background:var(--bg-panel,#fff); }
-.ouw-codex-source-header { display:flex; align-items:center; gap:6px; min-width:0; padding:1px 2px 5px; }
+.ouw-codex-source-group { min-width:0; margin:2px 1px 4px; padding:4px 6px 4px; border:1px solid var(--border-soft,var(--border,#e1e2e5)); border-radius:9px; background:var(--bg-panel,#fff); }
+.ouw-codex-source-header { display:flex; align-items:center; gap:6px; min-width:0; padding:1px 2px 2px; }
 .ouw-codex-logo { display:block; flex:0 0 19px; width:19px; height:19px; object-fit:contain; }
-.ouw-codex-source-label { flex:1 1 auto; min-width:0; overflow:hidden; color:var(--text,#303238); font-size:10.5px; font-weight:600; text-overflow:ellipsis; white-space:nowrap; }
+.ouw-codex-source-label { flex:1 1 auto; min-width:0; overflow:hidden; color:var(--text,#303238); font-size:10.5px; font-weight:600; line-height:1.3; overflow-wrap:break-word; }
+/* 来源标签允许换行：区分后缀（目录名）在末尾，单行省略会吃掉它（验收阻断②）；运行时已由 logo 表达。 */
 .ouw-codex-status { display:block; flex:0 0 7px; width:7px; height:7px; max-width:none; padding:0; overflow:hidden; border:0; border-radius:50%; color:transparent; background:var(--text-3,#858991); font-size:0; line-height:0; cursor:help; }
 .ouw-codex-status[data-status="available"] { background:#2eaa65; }
 .ouw-codex-status[data-status="partial"] { background:#d4971e; }
@@ -202,6 +203,27 @@
 .ouw-root-row > .ouw-disclosure { grid-column:1; grid-row:1; }
 .ouw-project-title { flex:1; min-width:0; overflow:hidden; padding:7px 5px; border:0; border-radius:6px; background:transparent; font-size:12px; font-weight:600; text-overflow:ellipsis; white-space:nowrap; }
 .ouw-task-row,.ouw-thread-row { padding-left:calc(8px + var(--ouw-depth,0) * 12px); }
+/* 会话视角单行化（2026-10-31）：标题省略 + 唯一可行动状态芯片；其余信息在详情页。 */
+.ouw-task-row, .ouw-thread-row { min-height:32px; padding-top:3px; padding-bottom:3px; }
+.ouw-task-row .ouw-row-labels, .ouw-thread-row .ouw-row-labels { flex-direction:row; align-items:center; gap:6px; }
+.ouw-task-row .ouw-row-title, .ouw-thread-row .ouw-row-title { flex:1 1 auto; min-width:0; }
+/* 单行化 #7（980px 胶囊裁剪修复）：状态胶囊按内容自适应——状态词短且有界（2-4 字），
+   不设 max-width/省略，永不截断；标题承担全部单行省略（min-width:0 才能真正收缩）。 */
+.ouw-row-status { flex:0 0 auto; white-space:nowrap; padding:1px 7px; border-radius:8px; border:1px solid var(--border,#d9dade); background:var(--bg-panel,#fff); color:var(--text-2,#55585e); font-size:10px; line-height:1.4; }
+/* 单行化 #2：芯片文本一律用主题适配的 var(--text-2)（暗色可读），状态区分靠文字+边框色，非仅颜色。 */
+.ouw-row-status-running { border-color:#2eaa65; }
+.ouw-row-status-queued { border-color:#3b7ddd; }
+.ouw-row-status-attention { border-color:#d4971e; }
+.ouw-row-status-failed { border-color:#c6453d; }
+.ouw-row-status-memory { border-color:#7d5bd6; }
+@media (prefers-color-scheme: dark) {
+  .ouw-row-status-running { border-color:#4cc98a; }
+  .ouw-row-status-queued { border-color:#6ba5f2; }
+  .ouw-row-status-attention { border-color:#e8b45a; }
+  .ouw-row-status-failed { border-color:#e0685f; }
+  .ouw-row-status-memory { border-color:#a48af0; }
+}
+.ouw-row:focus-visible { outline:2px solid var(--accent,#3b7ddd); outline-offset:-2px; }
 .ouw-thread-row .ouw-row-title { font-weight:450; }
 .ouw-row-glyph { flex:0 0 16px; color:var(--text-3,#8b8f96); text-align:center; }
 .ouw-creator-avatar {

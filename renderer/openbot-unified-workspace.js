@@ -251,7 +251,7 @@
       var p = prefs();
       if (VIEWS.indexOf(p.navigationView) >= 0) view = p.navigationView;
       if (p.expanded && typeof p.expanded === 'object') {
-        ['projects', 'roots', 'dirs'].forEach(function (key) {
+        ['projects', 'roots', 'dirs', 'legacyHistory'].forEach(function (key) {
           if (p.expanded[key] && typeof p.expanded[key] === 'object') localExpanded[key] = Object.assign(Object.create(null), p.expanded[key]);
         });
       }
@@ -572,6 +572,26 @@
       // ordering. Keep this shared navigation free of a second Bot summary.
       if (view === 'projects') renderProjectsList(listMount);
       else if (view === 'files') renderFilesList(listMount);
+      // 导入的旧会话不再挂在工程视角：作为独立折叠分区放在侧栏底部，
+      // 与本体会话（Bot/工程/文件三视角）解耦，后续可演进为专门的导入功能。
+      if (codexHistoryEnabled() || getCurrentScope() && getCurrentScope().spaceId === 'personal') {
+        var legacyExpanded = !!(localExpanded.legacyHistory && localExpanded.legacyHistory.open === true);
+        var legacySection = el('section', 'ouw-legacy-history-section');
+        var legacyHeading = el('div', 'ouw-list-heading-row');
+        var legacyDisclosure = button(legacyExpanded ? '⌄' : '›', 'ouw-disclosure', function () {
+          localExpanded.legacyHistory = { open: !legacyExpanded };
+          savePreferences({ expanded: { legacyHistory: { open: !legacyExpanded } } });
+        });
+        legacyDisclosure.setAttribute('aria-expanded', String(legacyExpanded));
+        legacyDisclosure.setAttribute('aria-label', legacyExpanded ? tr('折叠旧会话导入', 'Collapse imported history') : tr('展开旧会话导入', 'Expand imported history'));
+        legacyHeading.appendChild(legacyDisclosure);
+        legacyHeading.appendChild(sectionHeading(tr('旧会话（导入）', 'Imported history')));
+        legacySection.appendChild(legacyHeading);
+        if (!legacyExpanded) legacySection.appendChild(el('div', 'ouw-subtle-empty', tr('已导入的其他智能体记录，收起不参与本体会话。', 'Imported records from other agents; kept out of native sessions.')));
+        legacySection.appendChild(el('div', 'ouw-legacy-history-mount'));
+        listMount.appendChild(legacySection);
+        if (legacyExpanded) renderCodexHistorySources(legacySection.querySelector('.ouw-legacy-history-mount'));
+      }
       if (navStatus) {
         var footer = el('div', 'ouw-inline-status');
         showStatus(footer, navStatus, 'error');
@@ -584,11 +604,15 @@
           try { nextSearch.setSelectionRange(searchSelection[0], searchSelection[1]); } catch (error) {}
         }
       }
+      updateSidebarCurrent();
     }
 
     function openLegacyBot(bot) {
       if (currentPageKey) rememberLegacyReturn(currentPageKey);
       showWorkspace(false);
+      // 单行化 #5：隐藏详情路径同样清当前页标识并同步行高亮。
+      currentPageKey = '';
+      updateSidebarCurrent();
       try { openBot(String(bot && (bot.botId || bot.id) || '')); } catch (error) { setNavStatus(messageForError(error), 'error'); }
     }
 
@@ -695,7 +719,89 @@
         });
         unassignedThreads.forEach(function (thread) { host.appendChild(threadRow(thread, 0)); });
       }
-      renderCodexHistorySources(host);
+      // M8/M12 UI 补全：记忆提案审批面板与跨 BOT 等待面板。
+      renderMemoryProposalPanel(host);
+      renderBotWaitsPanel(host);
+    }
+
+    function threadPendingMemoryProposals(thread) {
+      // M8：会话归属 BOT 的待审记忆提案（行徽标与详情说明共用）。
+      var ownerRef = thread && (thread.participatingBotRef || thread.botRef);
+      if (!ownerRef || !Array.isArray(snapshot.memoryProposals)) return [];
+      return snapshot.memoryProposals.filter(function (proposal) {
+        return proposal && proposal.status === 'held' && proposal.botRef && String(proposal.botRef.id) === String(ownerRef.id);
+      });
+    }
+
+    function renderMemoryProposalPanel(host) {
+      // M8：审批面板——批准/拒绝须经 reviewBotMemory 审查（批准后自动通知参与会话）。
+      var proposals = Array.isArray(snapshot.memoryProposals) ? snapshot.memoryProposals.filter(function (proposal) { return proposal && proposal.status === 'held'; }) : [];
+      if (!proposals.length) return;
+      var section = el('section', 'ouw-memory-proposal-section');
+      section.dataset.ouwMemoryProposals = 'pending';
+      section.appendChild(sectionHeading(tr('记忆提案待审', 'Memory proposals')));
+      proposals.slice(0, 20).forEach(function (proposal) {
+        var row = el('div', 'ouw-memory-proposal-row');
+        row.appendChild(el('span', 'ouw-row-title', String(proposal.text || '').slice(0, 160)));
+        var actions = el('div', 'ouw-list-actions');
+        actions.appendChild(button(tr('批准', 'Approve'), 'ouw-inline-action', function () {
+          runCommand('reviewBotMemory', { id: proposal.id, decision: 'approve' }, function () { refresh(); });
+        }));
+        actions.appendChild(button(tr('拒绝', 'Reject'), 'ouw-inline-action ouw-memory-reject', function () {
+          runCommand('reviewBotMemory', { id: proposal.id, decision: 'reject' }, function () { refresh(); });
+        }));
+        row.appendChild(actions);
+        section.appendChild(row);
+      });
+      host.appendChild(section);
+    }
+
+    function renderBotWaitsPanel(host) {
+      // M12：跨 BOT 等待面板——列出活等待，可关闭（消费不派发）。
+      var waits = Array.isArray(snapshot.botWaits) ? snapshot.botWaits : [];
+      if (!waits.length) return;
+      var section = el('section', 'ouw-bot-waits-section');
+      section.dataset.ouwBotWaits = 'open';
+      section.appendChild(sectionHeading(tr('等待中的续办', 'Open waits')));
+      waits.slice(0, 20).forEach(function (wait) {
+        var row = el('div', 'ouw-bot-wait-row');
+        var label = String(wait.title || wait.threadId || '') + (wait.reason ? ' · ' + String(wait.reason) : '');
+        row.appendChild(el('span', 'ouw-row-title', label));
+        row.appendChild(button(tr('关闭等待', 'Close wait'), 'ouw-inline-action', function () {
+          runCommand('closeBotWait', { threadId: wait.threadId }, function () { refresh(); });
+        }));
+        section.appendChild(row);
+      });
+      host.appendChild(section);
+    }
+
+    function openSendBotMessageForm(page, thread) {
+      // M10 UI 补全：向参与 BOT 发消息的详情页内联表单（对方运行结束后自动唤醒回复）。
+      var existing = page.body.querySelector('[data-ouw-bot-message-form]');
+      if (existing) { existing.remove(); return; }
+      var form = createInlineForm(tr('发消息给参与 BOT', 'Message the participating BOT'));
+      form.dataset.ouwBotMessageForm = 'true';
+      var senderField = field(tr('发件 BOT', 'From BOT'), 'select', '');
+      (snapshot && snapshot.bots || []).forEach(function (bot) {
+        if (!bot || !bot.id) return;
+        var option = el('option', '', safeName(bot));
+        option.value = String(bot.id);
+        senderField.input.appendChild(option);
+      });
+      var textField = field(tr('消息内容', 'Message'), 'text', '');
+      form.append(senderField.wrap, textField.wrap);
+      var submit = button(tr('发送（对方运行结束后自动唤醒回复）', 'Send (auto-wakes reply)'), 'ouw-primary-action', function () {
+        if (!senderField.input.value) { senderField.input.focus(); return; }
+        var text = textField.input.value.trim();
+        if (!text) { textField.input.focus(); return; }
+        runCommand('sendBotMessage', {
+          fromBotRef: { type: 'BotInstanceRef', id: String(senderField.input.value) },
+          toBotRef: thread.participatingBotRef, text: text, threadId: thread.id, expectsReply: true
+        }, function () { closeForm(form); refresh(); }, form, submit);
+      });
+      form.appendChild(submit);
+      page.body.appendChild(form);
+      textField.input.focus();
     }
 
     function openLocalDiscovery() {
@@ -1153,20 +1259,15 @@
     function renderCodexHistorySources(host) {
       var currentScope = getCurrentScope();
       var section = el('section', 'ouw-codex-history-section');
-      var headingRow = el('div', 'ouw-list-heading-row');
-      headingRow.appendChild(sectionHeading(tr('旧会话', 'Past conversations')));
-      section.appendChild(headingRow);
+      // 嵌入模式（M7 后仅挂在旧会话折叠区内）：外层已有“旧会话（导入）”标题，
+      // 内层不再渲染重复标题与 intro——同时释放垂直空间，保证滚底后两个来源标签
+      // 完整可见（验收阻断②复验回归：980 宽下 home-a 首行被顶部裁掉）。
       if (!currentScope || currentScope.spaceId !== 'personal') {
         section.appendChild(el('div', 'ouw-subtle-empty', tr('智能体历史仅在个人空间显示。', 'Agent history is available in personal space only.')));
         host.appendChild(section);
         return;
       }
       var optedIn = codexHistoryEnabled();
-      var intro = el('div', 'ouw-codex-opt-in-note', tr(
-        '浏览 Codex、WorkBuddy、Kimi 等本机智能体的历史。原记录保持只读；明确选择后可在 OpenBot 项目里接着聊。',
-        'Browse local Codex, WorkBuddy, Kimi and other agent histories. Originals stay read-only; select a conversation to continue in an OpenBot project.'
-      ));
-      section.appendChild(intro);
       if (!optedIn) {
         var connect = button(tr('接入智能体历史', 'Connect agent histories'), 'ouw-inline-action ouw-codex-connect', function () { setCodexHistoryEnabled(true, connect); });
         connect.setAttribute('aria-label', tr('接入智能体历史', 'Connect agent histories'));
@@ -1606,11 +1707,50 @@
       row.appendChild(avatar);
       var labels = el('span', 'ouw-row-labels');
       labels.appendChild(el('span', 'ouw-row-title', safeName(task)));
-      if (status) labels.appendChild(el('span', 'ouw-row-subtitle', status));
       row.appendChild(labels);
-      row.setAttribute('aria-label', safeName(task) + (status ? ', ' + status : '') + ', ' + avatar.getAttribute('aria-label'));
+      // 单行化：可行动状态芯片（运行/待验收/失败/待输入），其余信息在详情页。
+      var chipLabel = '';
+      var statusKeyMap = { running: 'running', failed: 'attention', waiting_input: 'attention', awaiting_review: 'attention', needs_review: 'attention' };
+      var statusKey = statusKeyMap[String(task && task.status || '')];
+      if (statusKey && status) {
+        var chip = el('span', 'ouw-row-status ouw-row-status-' + statusKey, status);
+        chip.setAttribute('data-ouw-row-status', statusKey);
+        row.appendChild(chip);
+        chipLabel = status;
+      }
+      // 单行化 #3：任务行同样接入当前页高亮。
+      row.dataset.ouwRowRef = 'WorkTask:' + String(task && task.id || '');
+      if (currentPageKey === row.dataset.ouwRowRef) { row.classList.add('is-current'); row.setAttribute('aria-current', 'true'); }
+      row.setAttribute('aria-label', safeName(task) + (chipLabel ? ', ' + chipLabel : '') + ', ' + avatar.getAttribute('aria-label'));
       row.title = safeName(task);
       return row;
+    }
+
+    function updateSidebarCurrent() {
+      // 单行化 #3：把 is-current/aria-current 同步到 currentPageKey 对应行（导航/切页/刷新均过 showPage 或 renderSidebar）。
+      if (!listMount) return;
+      listMount.querySelectorAll('[data-ouw-row-ref]').forEach(function (node) {
+        var isCurrent = !!currentPageKey && String(node.dataset.ouwRowRef || '') === currentPageKey;
+        node.classList.toggle('is-current', isCurrent);
+        if (isCurrent) node.setAttribute('aria-current', 'true'); else node.removeAttribute('aria-current');
+      });
+    }
+
+    function threadActionStatus(thread) {
+      // 单行化 #4 修正：状态语义如实区分——dispatched=运行中；prepared=排队中（意图已存，
+      // store recoveryAction=await_explicit_dispatch，尚未派发）；needs_review=待核查（结果未知，
+      // 不等于失败）；failed 来自最近 Run 投影（failed 不在 pendingOperations）。
+      var pending = Array.isArray(snapshot.pendingOperations) ? snapshot.pendingOperations : [];
+      var ops = pending.filter(function (operation) {
+        return operation && operation.kind === 'thread-execution' && operation.intent && String(operation.intent.threadId) === String(thread && thread.id || '');
+      });
+      if (ops.some(function (operation) { return String(operation.status) === 'dispatched'; })) return { key: 'running', label: tr('运行中', 'Running') };
+      if (ops.some(function (operation) { return String(operation.status) === 'prepared'; })) return { key: 'queued', label: tr('排队中', 'Queued') };
+      if (ops.some(function (operation) { return String(operation.status) === 'needs_review'; })) return { key: 'attention', label: tr('待核查', 'Needs review') };
+      var runState = snapshot.threadRunStatuses ? snapshot.threadRunStatuses[String(thread && thread.id || '')] : null;
+      if (runState && String(runState.status) === 'failed') return { key: 'failed', label: tr('失败', 'Failed'), detail: runState.errorCode ? String(runState.errorCode) : '' };
+      if (threadPendingMemoryProposals(thread).length > 0) return { key: 'memory', label: tr('记忆待审', 'Memory review') };
+      return null;
     }
 
     function threadRow(thread, depth) {
@@ -1622,9 +1762,25 @@
       var labels = el('span', 'ouw-row-labels');
       labels.appendChild(el('span', 'ouw-row-title', safeName(thread)));
       var kindLabels = { daily: tr('日常会话', 'Daily conversation'), 'legacy-task': tr('任务会话', 'Task conversation') };
-      labels.appendChild(el('span', 'ouw-row-subtitle', kindLabels[thread.kind] || tr('会话', 'Conversation')));
+      // 单行化（2026-10-31 会话视角可读性升级）：行内仅保留 标题+唯一可行动状态芯片；
+      // 其余状态（BOT 自建/续办/压缩/调优）保留为行级 data 属性（selector 兼容），完整信息在详情页。
+      if (thread && thread.origin === 'bot') row.setAttribute('data-ouw-thread-origin', 'bot');
+      if (thread && thread.continuationIntent) row.setAttribute('data-ouw-thread-continuation', 'armed');
+      if (thread && thread.contextCompaction) row.setAttribute('data-ouw-thread-compacted', 'true');
+      if (thread && thread.pendingExecutionBinding) row.setAttribute('data-ouw-thread-tuning', 'true');
+      if (thread && threadPendingMemoryProposals(thread).length > 0) row.setAttribute('data-ouw-thread-memory-pending', 'true');
       row.appendChild(labels);
-      row.setAttribute('aria-label', safeName(thread) + ', ' + avatar.getAttribute('aria-label'));
+      var status = threadActionStatus(thread), chipLabel = '';
+      if (status) {
+        var chip = el('span', 'ouw-row-status ouw-row-status-' + status.key, status.label);
+        chip.setAttribute('data-ouw-row-status', status.key);
+        row.appendChild(chip);
+        chipLabel = status.label + (status.detail ? '(' + status.detail + ')' : '');
+      }
+      // 单行化 #3：当前详情页对应的行持久高亮，导航/切页/刷新同步（updateSidebarCurrent）。
+      row.dataset.ouwRowRef = 'Thread:' + String(thread && thread.id || '');
+      if (currentPageKey === row.dataset.ouwRowRef) { row.classList.add('is-current'); row.setAttribute('aria-current', 'true'); }
+      row.setAttribute('aria-label', safeName(thread) + (kindLabels[thread.kind] ? ', ' + kindLabels[thread.kind] : '') + (chipLabel ? ', ' + chipLabel : '') + ', ' + avatar.getAttribute('aria-label'));
       row.title = safeName(thread);
       return row;
     }
@@ -2966,6 +3122,7 @@
       if (fileParticipationState.pageKey && fileParticipationState.pageKey !== page.key) clearFileParticipation();
       currentPageKey = page.key;
       syncProjectTaskActions();
+      updateSidebarCurrent();
       var title = pageTitle(page);
       var titleNode = pageHeader.querySelector('[data-ouw-title]');
       if (titleNode) titleNode.textContent = title;
@@ -2998,6 +3155,9 @@
     function closeWorkspacePage() {
       showWorkspace(false);
       legacyHop = false;
+      // 单行化 #5：关闭详情即清当前页标识并同步行高亮，否则旧行残留 is-current/aria-current。
+      currentPageKey = '';
+      updateSidebarCurrent();
       setSwitcherState();
     }
 
@@ -3932,6 +4092,38 @@
         stop.dataset.ouwThreadStop = String(activeRun.id || activeRun.runId || '');
         page.body.appendChild(stop);
       }
+      if (thread && thread.origin === 'bot') {
+        // M1 遗留补齐：详情页 BOT 自建标识。
+        var detailOriginBadge = el('span', 'ouw-row-subtitle ouw-thread-origin-bot', tr('BOT 自建会话', 'BOT-started thread'));
+        detailOriginBadge.setAttribute('data-ouw-thread-origin', 'bot');
+        page.body.appendChild(detailOriginBadge);
+      }
+      if (thread && thread.continuationIntent) {
+        // M2 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：事件续办说明。
+        page.body.appendChild(el('div', 'ouw-source-note', tr('已登记自动续办：本会话运行结束后将自动派发下一轮，无需等待或轮询。', 'Continuation armed: the next turn dispatches automatically when this run settles.')));
+      }
+      if (thread && thread.contextCompaction) {
+        // M3 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：上下文压缩说明。
+        var compactionNote = thread.contextCompaction;
+        page.body.appendChild(el('div', 'ouw-source-note', tr('上下文已自动压缩：已折叠 ' + String(compactionNote.compactedMessages || 0) + ' 条旧消息，保留最近 ' + String(compactionNote.keptMessages || 0) + ' 条提交给执行器；原文保留在会话存储中。', 'Context auto-compacted: ' + String(compactionNote.compactedMessages || 0) + ' older messages folded, keeping the recent ' + String(compactionNote.keptMessages || 0) + ' for the executor; originals stay in the store.')));
+      }
+      if (thread && thread.participatingBotRef) {
+        // 单行化迁移：BOT 参与关系从行内移入详情。
+        var participant = (snapshot && snapshot.bots || []).find(function (bot) { return bot && String(bot.id) === String(thread.participatingBotRef.id); });
+        var participantName = participant ? safeName(participant) : String(thread.participatingBotRef.id);
+        page.body.appendChild(el('div', 'ouw-source-note', tr('参与 BOT：' + participantName, 'Participating BOT: ' + participantName)));
+        // M10 UI 补全：向参与 BOT 发消息（对方运行结束后自动唤醒回复）。
+        page.body.appendChild(button(tr('发消息给参与 BOT…', 'Message the participating BOT…'), 'ouw-inline-action', function () { openSendBotMessageForm(page, thread); }));
+      }
+      if (thread && thread.pendingExecutionBinding) {
+        // 单行化迁移：调优状态从行徽标移入详情。
+        page.body.appendChild(el('div', 'ouw-source-note', tr('执行调优待生效：下一次执行解析时采用新配置。', 'Execution tuning pending: the new configuration applies at the next run.')));
+      }
+      if (thread && threadPendingMemoryProposals(thread).length > 0) {
+        // M8（验收阻断③ + PI 回归修复）：同上，按长度判空。详情页展示待审提案数与内容摘要。
+        var pendingForThread = threadPendingMemoryProposals(thread);
+        page.body.appendChild(el('div', 'ouw-source-note', tr('该会话的 BOT 有 ' + pendingForThread.length + ' 条记忆提案待审：' + pendingForThread.map(function (proposal) { return String(proposal.text || '').slice(0, 40); }).join(' / ').slice(0, 200), 'The BOT of this thread has ' + pendingForThread.length + ' memory proposals awaiting review.')));
+      }
       if (!isWritable) {
         var note = el('div', 'ouw-source-note', tr('此会话由原生聊天存储提供。', 'This thread is backed by the existing chat store.'));
         page.body.appendChild(note);
@@ -3946,6 +4138,22 @@
           if (!message) return;
           if (message.kind === 'history-handoff') {
             messageList.appendChild(renderHistoryHandoffMessage(message, thread));
+            return;
+          }
+          if (message.kind === 'compaction') {
+            // M3：上下文压缩摘要渲染为系统提示，不占用对话气泡。
+            var compactionNote = el('div', 'ouw-source-note');
+            compactionNote.setAttribute('data-ouw-compaction-message', 'true');
+            compactionNote.textContent = String(message.text || '');
+            messageList.appendChild(compactionNote);
+            return;
+          }
+          if (message.kind === 'bot-message' || message.kind === 'memory-change') {
+            // M10/M13：跨 BOT 消息与记忆更新通知渲染为协作提示，不占用对话气泡。
+            var relayNote = el('div', 'ouw-source-note');
+            relayNote.setAttribute('data-ouw-relay-message', String(message.kind || ''));
+            relayNote.textContent = String(message.text || '');
+            messageList.appendChild(relayNote);
             return;
           }
           if (typeof message.text !== 'string') return;
@@ -4216,6 +4424,9 @@
       legacyReturnPageKey = pageKey;
       legacyHop = true;
       showWorkspace(false);
+      // 单行化 #5：同上，清当前页标识并同步行高亮。
+      currentPageKey = '';
+      updateSidebarCurrent();
       setSwitcherState();
       try { openBot(botId); } catch (error) { setCommandStatus(messageForError(error), 'error'); }
     }
@@ -4607,9 +4818,20 @@
 
       var taskField = field(tr('关联任务（可选）', 'Task (optional)'), 'select', '');
       taskField.input.dataset.ouwThreadTaskChoice = 'true';
+      var botField = field(tr('参与 BOT（可选）', 'Participating BOT (optional)'), 'select', '');
+      botField.input.dataset.ouwThreadBotChoice = 'true';
+      var noBot = el('option', '', tr('暂不绑定', 'No BOT yet'));
+      noBot.value = '';
+      botField.input.appendChild(noBot);
+      (snapshot && snapshot.bots || []).forEach(function (bot) {
+        if (!bot || !bot.id) return;
+        var option = el('option', '', safeName(bot));
+        option.value = String(bot.id);
+        botField.input.appendChild(option);
+      });
       var rootField = field(tr('工作目录', 'Working folder'), 'select', '');
       rootField.input.dataset.ouwThreadRootChoice = 'true';
-      form.append(projectField.wrap, title.wrap, executorField.wrap, taskField.wrap, rootField.wrap);
+      form.append(projectField.wrap, title.wrap, executorField.wrap, botField.wrap, taskField.wrap, rootField.wrap);
 
       function rootsForSelectedProject() {
         var id = String(projectField.input.value || '');
@@ -4664,6 +4886,7 @@
           executionChoice: String(executorField.input.value || defaultChoiceId)
         };
         if (taskField.input.value) payload.taskId = taskField.input.value;
+        if (botField.input.value) payload.participatingBotRef = { type: 'BotInstanceRef', id: String(botField.input.value) };
         if (roots.length === 1) payload.rootId = String(roots[0].id);
         else if (rootField.input.value) payload.rootId = String(rootField.input.value);
         runCommand('createThread', payload, function (result) {

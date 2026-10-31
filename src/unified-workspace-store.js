@@ -7,14 +7,37 @@ const path = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 
-const SCHEMA_VERSION = 1;
-const ENTITY_TYPES = Object.freeze(['Space', 'BotInstanceRef', 'Project', 'WorkTask', 'Thread', 'Run', 'NativeSessionLink', 'RootBinding', 'FileRef', 'Relation', 'ActivityEvent', 'ContextSnapshot', 'ProjectWatch']);
+// M5 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：冻结式迁移链（对齐上游 BASELINE_V8_SCHEMA_SQL 与逐版追加纪律）。
+// 纪律：① 每版 schema 冻结为一条迁移，发布后只追加不修改；② 新库从 user_version=0 逐版升到最新；
+// ③ 旧库按 user_version 续跑未应用迁移，每条迁移独立事务、原子生效；④ 读取器版本高于已知即拒绝。
+const SCHEMA_MIGRATIONS = Object.freeze([
+  Object.freeze({ version: 1, note: '冻结基线：统一工作区核心表（scopes/entities/history/sources/operations/legacy_*）',
+    up: db => db.exec(`BEGIN IMMEDIATE;
+      CREATE TABLE IF NOT EXISTS scopes(space_id TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS entities(space_id TEXT NOT NULL, type TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(space_id,type,id));
+      CREATE TABLE IF NOT EXISTS history(space_id TEXT NOT NULL, type TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(space_id,type,id,revision));
+      CREATE TABLE IF NOT EXISTS sources(space_id TEXT NOT NULL, source_key TEXT NOT NULL, type TEXT NOT NULL, entity_id TEXT NOT NULL, source_revision INTEGER NOT NULL, content_digest TEXT NOT NULL, PRIMARY KEY(space_id,source_key), FOREIGN KEY(space_id,type,entity_id) REFERENCES entities(space_id,type,id));
+      CREATE TABLE IF NOT EXISTS operations(space_id TEXT NOT NULL, operation_id TEXT NOT NULL, kind TEXT NOT NULL, request_digest TEXT NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(space_id,operation_id));
+      CREATE TABLE IF NOT EXISTS legacy_versions(space_id TEXT NOT NULL, source_key TEXT NOT NULL, source_revision INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(space_id,source_key,source_revision));
+      CREATE TABLE IF NOT EXISTS legacy_anchors(space_id TEXT NOT NULL, source_key TEXT NOT NULL, message_id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(space_id,source_key,message_id));
+      CREATE INDEX IF NOT EXISTS entities_type ON entities(space_id,type,revision);
+      PRAGMA user_version=1;
+      COMMIT;`) }),
+  Object.freeze({ version: 2, note: 'operations 状态索引：为启动恢复（M7）与未结算操作核查提供查询路径',
+    up: db => db.exec(`BEGIN IMMEDIATE;
+      CREATE INDEX IF NOT EXISTS operations_status ON operations(space_id, status);
+      PRAGMA user_version=2;
+      COMMIT;`) }),
+]);
+const SCHEMA_VERSION = SCHEMA_MIGRATIONS[SCHEMA_MIGRATIONS.length - 1].version;
+const ENTITY_TYPES = Object.freeze(['Space', 'BotInstanceRef', 'Project', 'WorkTask', 'Thread', 'Run', 'NativeSessionLink', 'RootBinding', 'FileRef', 'Relation', 'ActivityEvent', 'ContextSnapshot', 'ProjectWatch', 'MemoryProposal', 'BotMessage']);
 const TASK_STATUSES = Object.freeze(['draft', 'ready', 'running', 'waiting_input', 'awaiting_review', 'completed', 'failed', 'canceled']);
 const RELATION_TYPES = Object.freeze({
   bot_owns_project: ['BotInstanceRef', 'Project'], bot_participates_project: ['BotInstanceRef', 'Project'],
   project_binds_root: ['Project', 'RootBinding'], task_in_project: ['WorkTask', 'Project'],
   task_uses_thread: ['WorkTask', 'Thread'], task_delegates_task: ['WorkTask', 'WorkTask'],
   bot_owns_root: ['BotInstanceRef', 'RootBinding'], run_in_root: ['Run', 'RootBinding'],
+  bot_participates_thread: ['BotInstanceRef', 'Thread'],
   run_reads_file: ['Run', 'FileRef'], run_modifies_file: ['Run', 'FileRef'], file_produced_by_task: ['FileRef', 'WorkTask'],
 });
 const IMMUTABLE = new Set(['ActivityEvent', 'ContextSnapshot']);
@@ -77,17 +100,7 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
     const version = db.prepare('PRAGMA user_version').get().user_version;
     if (version > SCHEMA_VERSION) fail('UNSUPPORTED_SCHEMA', 'This workspace schema requires a newer reader.');
     db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;');
-    db.exec(`BEGIN IMMEDIATE;
-      CREATE TABLE IF NOT EXISTS scopes(space_id TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 0);
-      CREATE TABLE IF NOT EXISTS entities(space_id TEXT NOT NULL, type TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(space_id,type,id));
-      CREATE TABLE IF NOT EXISTS history(space_id TEXT NOT NULL, type TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(space_id,type,id,revision));
-      CREATE TABLE IF NOT EXISTS sources(space_id TEXT NOT NULL, source_key TEXT NOT NULL, type TEXT NOT NULL, entity_id TEXT NOT NULL, source_revision INTEGER NOT NULL, content_digest TEXT NOT NULL, PRIMARY KEY(space_id,source_key), FOREIGN KEY(space_id,type,entity_id) REFERENCES entities(space_id,type,id));
-      CREATE TABLE IF NOT EXISTS operations(space_id TEXT NOT NULL, operation_id TEXT NOT NULL, kind TEXT NOT NULL, request_digest TEXT NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(space_id,operation_id));
-      CREATE TABLE IF NOT EXISTS legacy_versions(space_id TEXT NOT NULL, source_key TEXT NOT NULL, source_revision INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(space_id,source_key,source_revision));
-      CREATE TABLE IF NOT EXISTS legacy_anchors(space_id TEXT NOT NULL, source_key TEXT NOT NULL, message_id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(space_id,source_key,message_id));
-      CREATE INDEX IF NOT EXISTS entities_type ON entities(space_id,type,revision);
-      PRAGMA user_version=1;
-      COMMIT;`);
+    for (const migration of SCHEMA_MIGRATIONS) if (migration.version > version) migration.up(db);
     fs.chmodSync(file, 0o600);
   } catch (error) { db.close(); throw error; }
   function ready() { if (closed) fail('CLOSED', 'Workspace store is closed.'); }
