@@ -9,6 +9,8 @@ const { createIsolatedUiHome } = require('./full-integration-candidate-helper');
 const { seed, write, until, gracefulClose } = require('./org-chart-fixtures');
 const { more } = require('./ui-helpers');
 const { BotActivityLedger } = require('../src/bot-activity-ledger');
+const { waitForProfileArchive } = require('../src/unified-workspace-profile');
+const { verifyArchive } = require('../src/unified-workspace-recovery');
 const { fingerprint } = require('../src/build-fingerprint');
 const R = process.env.OPENBOT_ACTIVITY_ACCEPTANCE_RUN || '/Volumes/T7/Builds/openbot-bot-analytics/run-6yb5ie5n', root = path.resolve(__dirname, '..');
 assert(path.isAbsolute(R) && R.startsWith('/Volumes/T7/Builds/'));
@@ -39,7 +41,7 @@ if (candidate) {
 const owned = createIsolatedUiHome('activity-native-');
 assert(owned.owned.startsWith(R + '/tmp/')); const ledgerFile = path.join(owned.profile, 'bot-activity.json');
 const legacyFile = path.join(owned.profile, 'bot-call-stats.json');
-const checks = [], shots = [], exits = [], identities = [], errors = [], snapshots = [], requests = [];
+const checks = [], shots = [], exits = [], identities = [], errors = [], snapshots = [], requests = [], archiveWaits = [];
 let app, page, server, failure, legacyHash, attribution;
 const record = name => { checks.push(name); console.log('PASS ' + name); };
 async function invoke(method, input) { return page.evaluate(({ method, input }) => window.grokbot[method](input), { method, input }); }
@@ -59,10 +61,60 @@ async function launch(label) {
   identities.push({ label, ...identity }); await (await app.browserWindow(page)).evaluate(win => win.setSize(1440, 900));
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
 }
+// The detached shutdown archive helper keeps copying the profile after the
+// parent process exits; seeding the ledger or relaunching while it is still
+// copying fails the fenced backup with SOURCE_CHANGED. Settle the shared
+// archive wait after the 45s graceful quit and before any seed/reopen: the
+// receipt must be complete, from this same just-exited parent pid, with the
+// full helper identity (boot/PID/start) gone and a verified archive. Pending,
+// failed, wrong-identity or invalid receipts throw here and block seed/reopen.
+const ARCHIVE_SETTLE_MS = 60000;
+function helperIdentityComplete(helper) {
+  return !!helper && Number.isSafeInteger(helper.pid) && helper.pid > 0 &&
+    typeof helper.boot === 'string' && helper.boot.length > 0 &&
+    typeof helper.started === 'string' && helper.started.length > 0;
+}
+async function waitForCloseArchive(proof) {
+  const startedAt = Date.now(), entry = { pid: proof?.pid, ok: false };
+  archiveWaits.push(entry);
+  try {
+    const archive = await waitForProfileArchive({ home: owned.profile, timeoutMs: ARCHIVE_SETTLE_MS });
+    entry.pending = archive; entry.status = archive?.status;
+    if (archive?.status !== 'complete') {
+      const error = new Error('Profile archive did not complete before seed/reopen: ' + (archive?.status || 'missing'));
+      error.code = 'UW_PROFILE_ARCHIVE_PENDING'; throw error;
+    }
+    if (!Number.isSafeInteger(proof?.pid) || proof.pid < 1 || archive.parent?.pid !== proof.pid) {
+      const error = new Error('Profile archive parent pid ' + archive.parent?.pid + ' does not match just-exited pid ' + proof?.pid);
+      error.code = 'UW_PROFILE_RECOVERY_REQUIRED'; throw error;
+    }
+    if (!helperIdentityComplete(archive.helper)) {
+      const error = new Error('Profile archive helper identity is incomplete');
+      error.code = 'UW_PROFILE_RECOVERY_REQUIRED'; throw error;
+    }
+    // The shared waiter checks the full boot/PID/start identity before returning
+    // complete. An unrelated process reusing this numeric PID must not block us.
+    entry.helperExitConfirmedBy = 'waitForProfileArchive: boot/PID/start';
+    const verified = await verifyArchive({ archiveDirectory: archive.archiveDirectory });
+    entry.verification = verified;
+    if (!verified || verified.valid !== true) {
+      const error = new Error('Profile archive is not valid: ' + archive.archiveDirectory);
+      error.code = 'UW_PROFILE_RECOVERY_REQUIRED'; throw error;
+    }
+    entry.archiveDirectory = archive.archiveDirectory; entry.valid = true; entry.ok = true;
+    return entry;
+  } catch (error) {
+    entry.error = { code: error.code || null, message: error.message }; throw error;
+  } finally {
+    entry.waitedMs = Date.now() - startedAt;
+  }
+}
 async function close() {
   if (!app) return; const closing = app; app = null; page = null;
-  try { exits.push(await gracefulClose(closing, out, { timeoutMs: 45000 })); }
+  let proof;
+  try { proof = await gracefulClose(closing, out, { timeoutMs: 45000 }); exits.push(proof); }
   catch (e) { exits.push(e.quitProof || { graceful: false, error: e.message }); throw e; }
+  await waitForCloseArchive(proof);
 }
 async function dashboard() { await more(page, '#btn-bot-dashboard'); await page.locator('#org-bot-dashboard-activity-range').waitFor(); }
 async function capture(name, width) {
@@ -103,8 +155,9 @@ const query = { botId: 'verify', range: '7d', timeZone: 'Asia/Shanghai', scope: 
     const read = async (spaceId, botId) => (await invoke('orgWorkspaceInstanceRead', { spaceId, botId })).instance;
     attribution = { aId, bId, a: await read(aId, 'verify'), b: await read(bId, 'verify'), brain: await read(aId, 'brain') };
     assert.notEqual(attribution.a.instanceId, attribution.b.instanceId); await close();
-    // Seed only while the App/worker has normally exited. IDs/revisions are
-    // captures from the actual host, never reconstructed from current members.
+    // Seed only while the App/worker has normally exited AND the detached
+    // shutdown archive helper has fully settled; close() enforces that gate.
+    // IDs/revisions are captured from the host, never rebuilt from current members.
     const now = Date.now(), ledger = new BotActivityLedger({ dir: owned.profile, now: () => now });
     const attr = (spaceId, instance) => ({ spaceId, workspaceInstanceId: instance.instanceId, workspaceInstanceRevision: instance.revision });
     const add = (id, extra = {}, age = 3600000) => {
@@ -155,6 +208,7 @@ const query = { botId: 'verify', range: '7d', timeZone: 'Asia/Shanghai', scope: 
     assert.equal((await snapshot(query, 'reopened')).activity.summary.invocations, 5); assert.equal(hash(ledgerFile), persisted);
     assert.equal(hash(legacyFile), legacyHash); assert.equal(requests.length, 1); assert.deepEqual(errors, []);
     await dashboard(); await capture('activity-reopened', 1440); await close();
+    assert.equal(archiveWaits.length, 3); assert(archiveWaits.every(entry => entry.ok));
     assert.equal(fingerprint(root).sourceSha256, sourceStart.sourceSha256); assert.equal(hash(__filename), harnessStart);
     record('normal quit/reopen retains analytics without replay, and source/harness remain frozen');
   } catch (e) { failure = e; console.error(e.stack); }
@@ -162,7 +216,7 @@ const query = { botId: 'verify', range: '7d', timeZone: 'Asia/Shanghai', scope: 
     try { await close(); } catch (e) { failure ||= e; }
     if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
     write(path.join(out, 'verification.json'), { ok: !failure, source: root, sourceSha256: sourceStart.sourceSha256, harnessSha256: harnessStart, packageIdentity,
-      owned: owned.owned, profile: owned.profile, retainedOwnedProfile: true, checks, shots, exits, identities, errors, requests, snapshots, attribution,
+      owned: owned.owned, profile: owned.profile, retainedOwnedProfile: true, checks, shots, exits, identities, errors, requests, snapshots, attribution, archiveWaits,
       hiddenPeerSemantics: 'Deleted/not-visible metadata peer excluded; hiddenBotIds remains a sidebar display collection.', failure: failure?.stack || null });
     if (failure) process.exitCode = 1;
   }
