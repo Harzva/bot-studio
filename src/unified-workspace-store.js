@@ -595,4 +595,4 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
   };
   return Object.freeze(api);
 }
-module.exports = { openUnifiedWorkspaceStore, normalizeSourceRef, normalizeRef, ENTITY_TYPES, RELATION_TYPES, TASK_STATUSES, SCHEMA_VERSION };
+module.exports = { openUnifiedWorkspaceStore, normalizeSourceRef, normalizeRef, ENTITY_TYPES, RELATION_TYPES, TASK_STATUSES, SCHEMA_VERSION, SCHEMA_MIGRATIONS };

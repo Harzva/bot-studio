@@ -9,6 +9,8 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const { DatabaseSync, backup } = require('node:sqlite');
 const { openSqliteReader } = require('./unified-sqlite-reader');
+// 单一真源：当前工作区 schema 窗口上界来自 store（冻结迁移链长度）。
+const { SCHEMA_VERSION } = require('./unified-workspace-store');
 const ARCHIVE_SCHEMA = 'openbot.workspace-archive/1';
 const MIGRATION_SCHEMA = 'openbot.workspace-migration/1';
 const METADATA_TYPES = new Set(['Space','BotInstanceRef','Project','WorkTask','Thread','Run','NativeSessionLink','RootBinding','FileRef','Relation','ActivityEvent','ContextSnapshot']);
@@ -262,13 +264,13 @@ async function readArchiveMetadata({archiveDirectory,relativePath,spaceId,type,a
   if(typeof authorize!=='function'||authorize({spaceId,type,action:'owner-recovery-read'})!==true)fail('ACCESS_DENIED','Private metadata access requires explicit owner authorization.');
   const data=await readArchiveFile({archiveDirectory,relativePath,authorize:()=>true,maxBytes:512*1024*1024});
   const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-archive-view-'));const file=path.join(temporary,'view.db');let database;
-  try{fs.writeFileSync(file,data,{mode:0o600});database=new DatabaseSync(file,{readOnly:true});if(database.prepare('PRAGMA user_version').get().user_version!==1)fail('UNSUPPORTED_SCHEMA','Metadata viewer supports schema 1 only.');return database.prepare('SELECT body FROM entities WHERE space_id=? AND type=? ORDER BY id').all(spaceId,type).map(row=>JSON.parse(row.body)).filter(entity=>authorize({spaceId,type,ref:{type,id:entity.id},action:'owner-recovery-read'})===true);}
+  try{fs.writeFileSync(file,data,{mode:0o600});database=new DatabaseSync(file,{readOnly:true});const viewerVersion=database.prepare('PRAGMA user_version').get().user_version;if(viewerVersion<1||viewerVersion>SCHEMA_VERSION)fail('UNSUPPORTED_SCHEMA','Metadata viewer supports workspace schemas 1 through '+SCHEMA_VERSION+'.');return database.prepare('SELECT body FROM entities WHERE space_id=? AND type=? ORDER BY id').all(spaceId,type).map(row=>JSON.parse(row.body)).filter(entity=>authorize({spaceId,type,ref:{type,id:entity.id},action:'owner-recovery-read'})===true);}
   finally{database?.close();fs.rmSync(temporary,{recursive:true,force:true});}
 }
-async function migrateWorkspaceSidecar({source,sqlite=[],destination,migrationId,sourceSchema,supportedSourceSchemas,targetSchemaVersion=1,withWriteFence,project,fault}={}) {
+async function migrateWorkspaceSidecar({source,sqlite=[],destination,migrationId,sourceSchema,supportedSourceSchemas,targetSchemaVersion=SCHEMA_VERSION,withWriteFence,project,fault}={}) {
   const sources=sourceConfig([{name:'legacy',path:source,sqlite}]);destination=absolute(destination);ownedDirectory(path.dirname(destination));
   if(within(sources[0].path,destination)||within(destination,sources[0].path))fail('UNSAFE_PATH','Sidecar migration must use a separate directory.');
-  if(typeof migrationId!=='string'||!migrationId||migrationId.length>200||!Array.isArray(supportedSourceSchemas)||!supportedSourceSchemas.includes(sourceSchema)||targetSchemaVersion!==1)fail('UNSUPPORTED_SCHEMA','Migration schema is outside the supported window.');
+  if(typeof migrationId!=='string'||!migrationId||migrationId.length>200||!Array.isArray(supportedSourceSchemas)||!supportedSourceSchemas.includes(sourceSchema)||!Number.isSafeInteger(targetSchemaVersion)||targetSchemaVersion<1||targetSchemaVersion>SCHEMA_VERSION)fail('UNSUPPORTED_SCHEMA','Migration schema is outside the supported window.');
   if(typeof project!=='function')fail('INVALID_ARGUMENT','The authoritative host projection callback is required.');
   const request={migrationId,source:sources[0],sourceSchema,targetSchemaVersion},requestDigest=sha(stable(request));
   return fenced(withWriteFence,async({lease,assertHeld,state})=>{
@@ -291,7 +293,7 @@ async function migrateWorkspaceSidecar({source,sqlite=[],destination,migrationId
       assertHeld();if(sha(stable(await inventory(sources[0])))!==sourceDigest||stable(await lease.readState())!==stable(state))fail('SOURCE_CHANGED','Authoritative source changed during sidecar projection.');
       // The callback owns IDs and projections. It must close all SQLite handles
       // before returning; new unknown schemas and symlinks are refused here.
-      function checkNew(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const target=path.join(dir,entry.name),stat=noLinks(target);if(stat.isDirectory()){fs.chmodSync(target,0o700);checkNew(target);}else{fs.chmodSync(target,0o600);if(!stat.isFile()||stat.nlink!==1)fail('UNSAFE_PATH','Unsafe sidecar object.');const fileFd=fs.openSync(target,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);try{fs.fsyncSync(fileFd);}finally{fs.closeSync(fileFd);}if(sqliteHeader(target)){const db=new DatabaseSync(target);try{if(db.prepare('PRAGMA user_version').get().user_version>targetSchemaVersion)fail('UNSUPPORTED_SCHEMA','Projection created an unsupported future schema.');const result=db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();if(result.busy)fail('SQLITE_BUSY','Projection must close SQLite before commit.');}finally{db.close();}}}}}
+      function checkNew(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const target=path.join(dir,entry.name),stat=noLinks(target);if(stat.isDirectory()){fs.chmodSync(target,0o700);checkNew(target);}else{fs.chmodSync(target,0o600);if(!stat.isFile()||stat.nlink!==1)fail('UNSAFE_PATH','Unsafe sidecar object.');const fileFd=fs.openSync(target,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);try{fs.fsyncSync(fileFd);}finally{fs.closeSync(fileFd);}if(sqliteHeader(target)){const db=new DatabaseSync(target);try{const projectedVersion=db.prepare('PRAGMA user_version').get().user_version;if(entry.name==='workspace.db'&&projectedVersion!==targetSchemaVersion)fail('UNSUPPORTED_SCHEMA','Projection workspace schema must match the declared target.');if(projectedVersion>targetSchemaVersion)fail('UNSUPPORTED_SCHEMA','Projection created an unsupported future schema.');const result=db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();if(result.busy)fail('SQLITE_BUSY','Projection must close SQLite before commit.');}finally{db.close();}}}}}
       checkNew(path.join(stage,'metadata'));journal={...journal,status:'complete',completedAt:new Date().toISOString()};jsonWrite(path.join(stage,'migration.json'),journal);syncTree(stage);if(fault)await fault({phase:'before-publish'});assertHeld();
       if(noLinks(destination,true))fail('DESTINATION_EXISTS','Migration never overwrites existing metadata.');fs.renameSync(stage,destination);syncDirectory(path.dirname(destination));
       return {destination,migrationId,replayed:false,checkpoint:journal.checkpoint};

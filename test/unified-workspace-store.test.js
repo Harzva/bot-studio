@@ -36,7 +36,7 @@ function error(code) { return actual => actual?.code === code; }
 
 test('real sqlite schema, mandatory authorization, durable idempotent operations and source mapping', t => {
   const f = fixture(t);
-  assert.equal(SCHEMA_VERSION, 1);
+  assert.equal(SCHEMA_VERSION, 2);
   assert.throws(() => openUnifiedWorkspaceStore({ file: f.file }), error('INVALID_ARGUMENT'));
   const args = { spaceId: 'personal', operationId: 'stable-op', actorRef, entity: { type: 'Project', name: 'Untitled' }, sourceRef: source('same-native-id'), sourceRevision: 1 };
   const first = f.store.putEntity(args);
