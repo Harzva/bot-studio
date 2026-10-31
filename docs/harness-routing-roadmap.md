@@ -57,6 +57,28 @@
 
 现有对外 Bot API/MCP 仅发布本机 API Bot 的受限文字服务，不能把内部路由扩展顺带变成全部 CLI/ACP 的远程公开入口；若扩展须另定授权、上下文与服务生命周期契约。
 
+
+## 上游参考补充：DeepSeek Super-agent（2026-10-31）
+
+来源：《Super-agent 设计探索：迈向更自主的 Agent 系统》（DeepSeek Harness 团队，Yujia Qiao）及其图解转述。其实现载体 `dsh-superagent-prototype` 与本工程默认 Worker 内核同族（DSH）。借鉴设计，不搬代码。
+
+对照本工程现状（证据以 executor-support-matrix 与对应验收回执为准）：
+
+| 该文模块 | 本工程状态 |
+| --- | --- |
+| 双层架构（Router 常驻分派 + Worker 隔离） | 雏形已具备：主 Bot + tasks_dispatch + 接收 Bot 保存绑定；缺口是"每条消息自动路由"（当前为实际授权后的显式派单） |
+| 全双工异步任务 | 已具备且更严：TaskBoard 持久执行 + submitted-unknown 不重放 + 执行租约 |
+| 事件驱动（两级过滤 + Thread 订阅直通） | 真实缺口：飞书渠道是现成事件源、bot_participates_thread 已有关系模型，但无自动触发与直通 |
+| 多信道 | 部分：飞书 + 本轮 CLI/MCP；信道化输出规范未做 |
+| Watchdog 盯任务进展 | 已具备监督循环；2026-10-31 起报告携带跨轮 stagnant 信号（src/supervisor.js） |
+| 存算分离/BYOM daemon | 方向相反（本地优先），远端 node/cloud-desktop 试点覆盖"环境留原地"的合理部分 |
+
+其消融实验为两个悬案提供外部证据：系统层固定分工优于提示词临场判断（P95 15.7 vs 29.5 分钟；中性提示下零委派）；订阅直通省约 30% Router 决定、37% 缓存 token。对应采纳：
+
+- **第 2.5 阶段候选（新增）**：①Thread 订阅直通——已绑定 thread 的后续事件直接送达接收 Bot，主 Bot 保留全局可见与重派权，须保持账号/会话 sticky 与手动锁定优先；②渠道事件两级准入——程序层确定性规则（来源/群组/白名单）先筛，语义层才交给 Bot 策略，作为"主动"特性的最低成本入口。
+- **不采纳**：云端常驻 + 端侧 daemon（与本工程本地优先/隐私边界相反，且该文自列为最大安全隐患）；为 Super-agent 另起平行调度器（用提示词约束的 Agent Team 即该文认可的双层形态）。
+- **验收要求（2.5 阶段）**：直通不得绕过执行准入与 lease；过滤规则必须可配置可关闭（默认行为不变）；语义层事件计数与程序层拦截数分开记账；账号隔离与手动锁冲突反例照 roadmap 既有清单执行。
+
 ## 适配与验收门槛
 
 适配器以 probe → auth-required → create/load → submit → stream/permission → cancel → 确认终态 → close 的能力与回执接入；不强迫不同协议具备相同功能。认证、配置、恢复仅调用所用协议版本实际广告的能力。权限批准绑定会话、callId、参数摘要与范围，同 callId 变参不能复用批准。

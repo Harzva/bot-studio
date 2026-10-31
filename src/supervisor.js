@@ -326,8 +326,16 @@ class Supervisor {
       if (pending.kind === 'worker') {
         const checks = await this.collectProof(m, 'worker');
         if (!checks || !this.current(m)) return;
+        // Watchdog evidence for the reviewer: a worker output identical to the
+        // previous round means the mission is spinning in place (原地打转) and
+        // must not be continued with the same or a near-identical instruction.
+        const previousWorker = m.round > 1 ? this.board.get(`${m.id}_${m.round - 1}_worker`) : null;
+        const workerOutput = value => String(value && value.output || '').slice(0, 1200);
+        const stagnant = Boolean(previousWorker && previousWorker.status === 'done' && task.status === 'done'
+          && workerOutput(previousWorker) === workerOutput(task));
         const report = { missionId: m.id, objective: m.objective, criteria: m.criteria,
           round: m.round, maxRounds: m.maxRounds, decisions: m.history.slice(-2).map(h => ({ action: h.action, reason: h.reason.slice(0, 160) })),
+          progress: { stagnant, comparedWithRound: previousWorker ? m.round - 1 : null },
           worker: { taskId: task.id, status: task.status, output: String(task.output || '').slice(0, 1200), error: task.error }, checks: checks.map(c => ({ kind: c.kind || 'file-contains', file: c.file, ok: c.ok, sha256: c.sha256,
             exitCode: c.exitCode, summary: c.summary, inputsSha256: c.inputs?.sha256, error: c.error, diagnostic: c.diagnostic?.slice(0, 200), receiptId: c.receiptId })) };
         this.prepare(m, 'review', reviewContract + '\n' + JSON.stringify(report));

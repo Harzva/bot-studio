@@ -345,3 +345,19 @@ test('known unmet worker can receive review and bounded continuation', async t =
   const m = f.service.start(spec, 'supervisor', grant); await settle(() => f.service.get(m.id).status === 'complete');
   assert.equal(workerCount, 2); assert.equal(f.calls.length, 4);
 });
+
+test('监督报告携带跨轮进展信号：worker 输出与上一轮完全相同时标记 stagnant',async t=>{
+  const f=fixture(t,(task,root)=>{
+    if(task.botId==='worker') return {text:'同样的输出'};
+    if(task.id.includes('_2_review')) return {text:JSON.stringify({action:'needs_user',reason:'检测到原地打转，需要人给新方向'})};
+    return {text:JSON.stringify({action:'continue',reason:'第一轮未达标',instruction:'第一轮方向：重新生成结果'})};
+  });
+  const m=f.service.start(spec,'supervisor',grant);
+  await settle(()=>f.service.get(m.id).status==='needs_user');
+  const review=f.board.get(m.id+'_2_review');
+  assert.ok(review,'round 2 review task missing');
+  assert.match(review.instruction,/"stagnant":true/);
+  assert.match(review.instruction,/"comparedWithRound":1/);
+  const first=f.board.get(m.id+'_1_review');
+  assert.match(first.instruction,/"stagnant":false/);
+});
