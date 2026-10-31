@@ -63,6 +63,8 @@
     var fallback = root.document.createElement('span');
     fallback.className = 'executor-logo-plain';
     fallback.setAttribute('aria-hidden', 'true');
+    fallback.innerHTML = '<svg data-visual-fallback="neutral" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="#748094"><circle cx="8" cy="8" r="2.4"/><circle cx="16" cy="8" r="2.4"/><circle cx="8" cy="16" r="2.4"/><circle cx="16" cy="16" r="2.4"/></svg>';
+    fallback.style.background = 'none';
     wrap.appendChild(fallback);
 
     var image = root.document.createElement('img');

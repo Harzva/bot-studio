@@ -328,7 +328,11 @@
         image.src = safeLogoSrc(row.logo);
         image.alt = '';
         image.decoding = 'async';
-        image.onerror = function () { image.onerror = null; image.src = 'assets/agent-logos/generic.svg'; };
+        image.onerror = function () {
+          image.onerror = null;
+          var neutral = document.createElement('span'); neutral.innerHTML = '<svg data-visual-fallback="neutral" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="#748094"><circle cx="8" cy="8" r="2.4"/><circle cx="16" cy="8" r="2.4"/><circle cx="8" cy="16" r="2.4"/><circle cx="16" cy="16" r="2.4"/></svg>';
+          image.replaceWith(neutral.firstElementChild);
+        };
         logo.appendChild(image);
         identityWrap.appendChild(logo);
       }

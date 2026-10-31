@@ -158,7 +158,8 @@
         if (darkSource) darkSource.removeAttribute('srcset');
         img.src = 'assets/agent-logos/generic.svg';
       } else {
-        img.hidden = true;
+        img.remove();
+        if (!frame.querySelector('[data-visual-fallback]')) frame.insertAdjacentHTML('beforeend', '<svg data-visual-fallback="neutral" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="#748094"><circle cx="8" cy="8" r="2.4"/><circle cx="16" cy="8" r="2.4"/><circle cx="8" cy="16" r="2.4"/><circle cx="16" cy="16" r="2.4"/></svg>');
       }
     });
     return frame;

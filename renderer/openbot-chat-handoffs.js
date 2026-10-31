@@ -184,7 +184,10 @@
       if (!image.dataset.fallback) {
         image.dataset.fallback = 'true';
         image.src = 'assets/agent-logos/generic.svg';
-      } else image.hidden = true;
+      } else {
+        image.remove();
+        if (!logo.querySelector('[data-visual-fallback]')) logo.insertAdjacentHTML('beforeend', '<svg data-visual-fallback="neutral" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="#748094"><circle cx="8" cy="8" r="2.4"/><circle cx="16" cy="8" r="2.4"/><circle cx="8" cy="16" r="2.4"/><circle cx="16" cy="16" r="2.4"/></svg>');
+      }
     });
     logo.appendChild(image);
     attribution.appendChild(logo);

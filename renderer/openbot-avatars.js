@@ -38,6 +38,12 @@
   function newForIndex(index){var n=Number(index);if(!isFinite(n)||n<0)n=0;return FAMILY_IDS.length?FAMILY_IDS[Math.floor(n)%FAMILY_IDS.length]:defaultForIndex(n);}
   function defaultForId(value){var text=String(value||'');if(!text)return 'orbit';var hash=7;for(var i=0;i<text.length;i++)hash=(hash*31+text.charCodeAt(i))>>>0;return LEGACY_IDS[hash%LEGACY_IDS.length];}
   function safeTone(value,id){return /^#[0-9a-f]{6}$/i.test(String(value||''))?String(value):META[normalize(id)].tone;}
+  var neutralMarkup='<svg data-visual-fallback="neutral" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="#748094"><circle cx="8" cy="8" r="2.4"/><circle cx="16" cy="8" r="2.4"/><circle cx="8" cy="16" r="2.4"/><circle cx="16" cy="16" r="2.4"/></svg>';
+  function fallbackMarkup(name){
+    var first=Array.from(String(name||'').trim())[0]||'';
+    if(!first||first==='?'||first==='？')return neutralMarkup;
+    return '<span data-visual-fallback="initial">'+first.toUpperCase().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')+'</span>';
+  }
   function markup(id,tone,opts){
     opts=opts||{};var key=normalize(id),size=['list','header','picker','companion','mini','office','peer','task-peer'].indexOf(opts.size)>=0?opts.size:'list';
     var display=displayFor(key),isFamily=FAMILY_IDS.indexOf(display)>=0;
@@ -85,5 +91,16 @@
     document.addEventListener('visibilitychange',function(){observed.forEach(sync);});
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',observeMotion,{once:true});else observeMotion();
-  root.OpenBotAvatars={ids:IDS.slice(),legacyIds:LEGACY_IDS.slice(),familyIds:FAMILY_IDS.slice(),meta:META,normalize:normalize,displayFor:displayFor,defaultForIndex:defaultForIndex,newForIndex:newForIndex,defaultForId:defaultForId,label:function(id){return (META[displayFor(id)]||META[normalize(id)]).name;},markup:markup,picker:picker,revealSelection:revealSelection,setExpression:setExpression,expression:expression};
+  document.addEventListener('error',function(event){
+    var image=event.target;
+    if(!image||image.tagName!=='IMG'||!image.closest)return;
+    var avatar=image.closest('.ob-avatar');
+    if(!avatar)return;
+    // Keep the healthy theme image and both original theme classes. The page's
+    // CSP explicitly allows data: images; this SVG needs no external asset.
+    if(image.dataset.visualFallback==='self-contained'&&image.src.indexOf('data:image/svg+xml')===0)return;
+    image.dataset.visualFallback='self-contained';
+    image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(neutralMarkup);
+  },true);
+  root.OpenBotAvatars={fallbackMarkup:fallbackMarkup,neutralMarkup:neutralMarkup,ids:IDS.slice(),legacyIds:LEGACY_IDS.slice(),familyIds:FAMILY_IDS.slice(),meta:META,normalize:normalize,displayFor:displayFor,defaultForIndex:defaultForIndex,newForIndex:newForIndex,defaultForId:defaultForId,label:function(id){return (META[displayFor(id)]||META[normalize(id)]).name;},markup:markup,picker:picker,revealSelection:revealSelection,setExpression:setExpression,expression:expression};
 })(window);

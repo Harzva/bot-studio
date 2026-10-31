@@ -55,7 +55,7 @@
   function initials(account) {
     var name = account.label || account.address;
     var first = name ? Array.from(name.trim())[0] : '';
-    return first || '?';
+    return first && first !== '?' && first !== '？' ? first : '';
   }
 
   function statusText(value) {
@@ -200,6 +200,7 @@
       avatar.setAttribute('aria-hidden', 'true');
       var fallback = node(doc, 'span', 'openbot-app-account-initial', initials(account));
       fallback.setAttribute('data-testid', 'app-account-avatar-fallback');
+      if (!fallback.textContent) fallback.innerHTML = '<svg data-visual-fallback="neutral" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="#748094"><circle cx="8" cy="8" r="2.4"/><circle cx="16" cy="8" r="2.4"/><circle cx="8" cy="16" r="2.4"/><circle cx="16" cy="16" r="2.4"/></svg>';
       var url = account.avatarUrl;
       if (url) {
         var image = node(doc, 'img', 'openbot-app-account-photo');

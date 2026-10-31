@@ -455,7 +455,8 @@
       // renderer normalizes IDs and tones before returning its trusted SVG.
       host.innerHTML = root.OpenBotAvatars.markup(bot.avatar, safeColor(bot.color), {size:size || 'list'});
     } else {
-      host.textContent = bot ? safeText(bot.name, '?').slice(0,1) : '?';
+      host.textContent = Array.from(String(bot ? safeText(bot.name, '') : '').trim())[0] || '';
+      if (!host.textContent || /^[?？]$/.test(host.textContent)) host.innerHTML = '<svg data-visual-fallback="neutral" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="#748094"><circle cx="8" cy="8" r="2.4"/><circle cx="16" cy="8" r="2.4"/><circle cx="8" cy="16" r="2.4"/><circle cx="16" cy="16" r="2.4"/></svg>';
       host.style.background = bot ? safeColor(bot.color) : '#5b8cff';
     }
     return host;

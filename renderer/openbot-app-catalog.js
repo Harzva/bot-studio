@@ -77,6 +77,13 @@
     img.setAttribute('width', '24');
     img.setAttribute('height', '24');
     img.setAttribute('decoding', 'async');
+    img.addEventListener('error', function () {
+      var holder = doc.createElement('span'); holder.innerHTML = '<svg data-visual-fallback="neutral" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="#748094"><circle cx="8" cy="8" r="2.4"/><circle cx="16" cy="8" r="2.4"/><circle cx="8" cy="16" r="2.4"/><circle cx="16" cy="16" r="2.4"/></svg>';
+      var icon = holder.firstElementChild;
+      icon.setAttribute('class', img.className); icon.setAttribute('role', 'img');
+      icon.removeAttribute('aria-hidden'); icon.setAttribute('aria-label', tr(item.name + ' 标志不可用', item.name + ' logo unavailable'));
+      img.replaceWith(icon);
+    }, { once: true });
     return img;
   }
   function applyExistingLogos(grid) {

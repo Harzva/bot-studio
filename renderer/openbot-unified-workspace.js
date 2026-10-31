@@ -1572,6 +1572,23 @@
       return bots;
     }
 
+    function renderNeutralIdentity(node, name, preserveInitials) {
+      var value = String(name || '').trim();
+      var first = preserveInitials ? value : Array.from(value)[0] || '';
+      node.textContent = first && first !== '?' && first !== '？' ? first.toUpperCase() : '';
+      if (!node.textContent) node.innerHTML = '<svg data-visual-fallback="neutral" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="#748094"><circle cx="8" cy="8" r="2.4"/><circle cx="16" cy="8" r="2.4"/><circle cx="8" cy="16" r="2.4"/><circle cx="16" cy="16" r="2.4"/></svg>';
+    }
+    function installLogoFallback(image) {
+      image.addEventListener('error', function () {
+        var neutral = document.createElement('span');
+        neutral.innerHTML = '<svg data-visual-fallback="neutral" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="#748094"><circle cx="8" cy="8" r="2.4"/><circle cx="16" cy="8" r="2.4"/><circle cx="8" cy="16" r="2.4"/><circle cx="16" cy="16" r="2.4"/></svg>';
+        var icon = neutral.firstElementChild;
+        icon.setAttribute('class', image.className);
+        icon.setAttribute('width', String(image.width || 24));
+        icon.setAttribute('height', String(image.height || 24));
+        image.replaceWith(icon);
+      }, { once: true });
+    }
     function projectMemberAvatar(bot, relation, size, detailLink) {
       var legacy = {};
       try { legacy = getLegacyState() || {}; } catch (error) {}
@@ -1592,14 +1609,15 @@
       if (root.OpenBotAvatars && typeof root.OpenBotAvatars.markup === 'function') {
         var markup = root.OpenBotAvatars.markup(display.avatar, display.color, { size: size || 'mini' });
         if (typeof markup === 'string') item.innerHTML = markup;
-      } else item.textContent = String(display.name || '?').slice(0, 1).toUpperCase();
+      }
+      if (!item.childNodes.length) renderNeutralIdentity(item, display.name);
       if (detailLink) item.classList.add('ouw-project-member-avatar-large');
       return item;
     }
 
     function creatorInitials(name) {
       var text = String(name || '').trim();
-      if (!text) return '?';
+      if (!text) return '';
       var parts = text.split(/\s+/).filter(Boolean);
       if (parts.length > 1) return (Array.from(parts[0])[0] + Array.from(parts[parts.length - 1])[0]).toUpperCase();
       return Array.from(text)[0].toUpperCase();
@@ -1635,7 +1653,7 @@
           // Missing creator provenance is not a broken conversation. Keep the
           // truthful tooltip, but use a neutral conversation icon, not an error.
           avatar.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 3V6a2 2 0 0 1 2-2Z"/><path d="M7 9h10M7 13h7"/></svg>';
-        } else avatar.textContent = creatorInitials(name);
+        } else renderNeutralIdentity(avatar, creatorInitials(name), true);
         if (kind !== 'unknown' && typeof creator.color === 'string' && /^#[\da-f]{3}(?:[\da-f]{3}|[\da-f]{5})?$/i.test(creator.color.trim())) {
           avatar.style.backgroundColor = creator.color.trim();
         }
@@ -1665,6 +1683,7 @@
       image.width = compact ? 18 : 22;
       image.height = compact ? 18 : 22;
       image.loading = 'lazy';
+      installLogoFallback(image);
       image.src = 'assets/agent-logos/' + executorBrand(run) + (executorBrand(run) === 'aider' ? '.png' : '.svg');
       item.appendChild(image);
       if (!compact) {
@@ -2752,6 +2771,7 @@
       var image = el('img', 'ouw-file-collab-executor-logo');
       image.alt = '';
       image.setAttribute('aria-hidden', 'true');
+      installLogoFallback(image);
       image.src = 'assets/agent-logos/' + brand + (brand === 'aider' ? '.png' : '.svg');
       return image;
     }
@@ -2921,7 +2941,7 @@
           var markup = root.OpenBotAvatars.markup(display.avatar, display.color, { size: 'mini' });
           if (typeof markup === 'string') avatar.innerHTML = markup;
         }
-        if (!avatar.childNodes.length) avatar.textContent = String(display.name || '?').slice(0, 1).toUpperCase();
+        if (!avatar.childNodes.length) renderNeutralIdentity(avatar, display.name);
         person.appendChild(avatar);
         var adapters = fileParticipationAdapters(participant, data.records);
         if (adapters.length) {
