@@ -1,3 +1,8 @@
+## 1.0.18 — Super 模式设置卡（试验开关可见可切）（2026-11-01）
+
+- 设置页新增「Super 模式（试验）」行：说明直通语义与 unknown 升级保证，按钮实时开关（立即生效，无需重启）；主进程 IPC（superbot:status / set-enabled）经 superbot-thread.validateConfig 校验后写开关文件。
+- 验收：check:ui-baseline 通过、superbot-thread 6/6。
+
 ## 1.0.17 — Super 模式接线完成（试验，默认关）（2026-11-01）
 
 - Thread 直通三处接线全部完成：①主 Bot 派单成功时登记会话订阅；②桌面会话消息入口确定性判定（decide → 直通投递/升级给人/原路径）；③任务终结时排队补充自动生成续接任务并续订。开关文件 userData/superbot-mode.json（{"enabled":true}），默认关闭、关闭时行为与 1.0.16 一致。
