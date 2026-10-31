@@ -1,6 +1,24 @@
 #!/usr/bin/env node
 'use strict';
-require('../src/cli-bridge-mcp.js').main().catch(error => {
-  process.stderr.write(`openbot-mcp 启动失败：${error?.code ?? ''} ${error?.message ?? error}\n`);
+// Entry points live in bin/ (unpacked) while src/ stays inside app.asar in an
+// installed app, where plain node cannot require across the archive. When the
+// sibling ../src require fails inside an installed app, re-exec through the
+// bundled Electron in node mode — it reads ASAR natively. Repo checkouts use
+// the direct require path.
+let entry;
+try {
+  entry = require.resolve('../src/cli-bridge-mcp.js');
+} catch (error) {
+  const path = require('node:path');
+  if (!__dirname.includes(`${path.sep}app.asar.unpacked`)) throw error;
+  const appBin = path.resolve(__dirname, '..', '..', '..', 'MacOS', 'OpenBot');
+  const asarEntry = path.resolve(__dirname, '..', '..', 'app.asar', 'src', 'cli-bridge-mcp.js');
+  const { spawnSync } = require('node:child_process');
+  const result = spawnSync(appBin, [asarEntry, ...process.argv.slice(2)], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'inherit' });
+  process.exit(result.status ?? 1);
+}
+require(entry).main().catch(err => {
+  process.stderr.write(`openbot-mcp 启动失败：${err?.code ?? ''} ${err?.message ?? err}\n`);
   process.exit(1);
 });
