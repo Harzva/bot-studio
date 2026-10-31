@@ -1,0 +1,225 @@
+#!/usr/bin/env node
+'use strict';
+// OpenBot CLI: dispatch real text tasks to desktop Bots through the local CLI
+// bridge (loopback + private token). Default execution follows each Bot's
+// saved executor binding — dsh kernel and its configured provider API.
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const USAGE = `OpenBot CLI — 把任务真实派发给桌面 OpenBot 的 Bot 执行
+
+用法:
+  openbot bots                          列出 Bot 与可用性
+  openbot bot <名称|ID>                 查看 Bot 详情（harness/模型/绑定）
+  openbot exec -b <bot> <任务文本>       派发并等待结果（默认）
+      别名: run；-b 可重复，向多个 Bot 各派一份并等待全部结束
+      --stdin                            从管道读取任务文本
+      --no-wait                          只派发不等待（等同 send）
+      --timeout <秒>                     等待超时（默认 900）
+  openbot send -b <bot> <任务文本>       派发后立即返回任务 ID
+  openbot tasks [--bot B] [--status S] [--limit N]   列出近期任务
+  openbot task <ID>                     查看任务状态与结果
+  openbot wait <ID> [--timeout 秒]      等待任务结束
+  openbot cancel <ID>                   取消任务
+  openbot status                        CLI 桥与桌面端状态
+  openbot -b <bot> "<任务>"             等同 exec 的快捷形式
+
+全局: --json 输出机器可读 JSON；--home <目录> 覆盖 OpenBot 数据目录。
+
+退出码: 0 成功；1 失败/已取消；2 用法或请求错误；3 结果未知/超时；4 桌面端不可达。
+
+示例:
+  openbot -b lily "整理这份周报的要点"
+  openbot exec -b lily --stdin < notes.txt
+  openbot exec -b lily -b 小程序交付 Bot "各自评估这个方案的风险" --json`;
+
+const fail = (message, code = 2) => { process.stderr.write(`error: ${message}\n`); process.exit(code); };
+const JSON_OUT = process.argv.includes('--json');
+const emit = value => { process.stdout.write((JSON_OUT ? JSON.stringify(value, null, 2) : typeof value === 'string' ? value : JSON.stringify(value)) + '\n'); };
+
+function homeDir() {
+  const flag = process.argv.indexOf('--home');
+  if (flag !== -1 && process.argv[flag + 1]) {
+    const value = process.argv[flag + 1];
+    process.argv.splice(flag, 2);
+    return path.resolve(value);
+  }
+  return process.env.OPENBOT_USER_DATA || path.join(os.homedir(), 'Library', 'Application Support', 'openbot');
+}
+
+function client() {
+  const home = homeDir();
+  const endpointFile = path.join(home, 'cli-bridge', 'endpoint.json');
+  const tokenFile = path.join(home, 'cli-bridge', 'token');
+  if (!fs.existsSync(endpointFile) || !fs.existsSync(tokenFile)) {
+    fail('桌面端没有正在运行的 CLI 桥（先启动 OpenBot 桌面应用）。', 4);
+  }
+  let endpoint;
+  try { endpoint = JSON.parse(fs.readFileSync(endpointFile, 'utf8')); }
+  catch { fail('CLI 桥端点文件无效，请重启桌面应用。', 4); }
+  if (endpoint.version !== 1 || !Number.isInteger(endpoint.port)) fail('CLI 桥端点无效。', 4);
+  const token = fs.readFileSync(tokenFile, 'utf8').trim();
+  const call = async (method, route, body) => {
+    let response;
+    try {
+      response = await fetch(`http://127.0.0.1:${endpoint.port}${route}`, { method,
+        headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(10000) });
+    } catch { fail('桌面端不可达：应用可能已退出。', 4); }
+    let payload = null;
+    try { payload = await response.json(); } catch { payload = null; }
+    if (!response.ok) fail(`${payload?.code || response.status}: ${payload?.message || '请求失败'}`);
+    return payload;
+  };
+  return { call, home };
+}
+
+const TERMINAL = new Set(['completed', 'failed', 'canceled', 'unknown']);
+
+async function waitTask(api, id, timeoutSeconds) {
+  const deadline = Date.now() + timeoutSeconds * 1000;
+  while (true) {
+    const { task } = await api('GET', `/v1/tasks/${encodeURIComponent(id)}`);
+    if (TERMINAL.has(task.status)) return task;
+    if (Date.now() > deadline) fail(`等待超时：任务 ${id} 仍在执行（${task.status}），用 openbot task ${id} 回查，不要重复派发。`, 3);
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+}
+
+function taskText(task) {
+  if (JSON_OUT) return task;
+  const lines = [`task:  ${task.id}`, `bot:   ${task.botName}`, `state: ${task.status}`];
+  if (task.errorCode) lines.push(`error: ${task.errorCode}${task.errorMessage ? ' — ' + task.errorMessage : ''}`);
+  if (task.result?.text) lines.push('', task.result.text.trim());
+  return lines.join('\n');
+}
+
+function taskLine(task) {
+  return JSON_OUT ? task : `${task.id}  ${task.status.padEnd(10)} ${task.botName}  ${new Date(task.updatedAt).toISOString()}`;
+}
+
+function collect(values, value) { values.push(value); return values; }
+
+async function main() {
+  const argv = process.argv.slice(2);
+  if (!argv.length || argv.includes('--help') || argv.includes('-h')) {
+    process.stdout.write(USAGE + '\n');
+    process.exit(argv.includes('--help') || argv.includes('-h') ? 0 : 2);
+  }
+  const api = client().call;
+  let index = 0;
+  const globalBot = [];
+  let timeout = 900;
+  for (; index < argv.length; index += 1) {
+    if (argv[index] === '-b' || argv[index] === '--bot') { globalBot.push(argv[index + 1] ?? fail('-b 需要一个 Bot 名称。')); index += 1; }
+    else if (argv[index] === '--timeout') { timeout = Number(argv[index + 1] ?? fail('--timeout 需要秒数。')); index += 1; }
+    else break;
+  }
+  const command = argv[index];
+  const rest = argv.slice(index + 1);
+  const textFrom = args => {
+    if (args.includes('--stdin')) {
+      try { return fs.readFileSync(0, 'utf8'); } catch { fail('--stdin 无法读取管道输入。'); }
+    }
+    const text = args.filter(arg => arg !== '--').join(' ');
+    if (!text.trim()) fail('请提供任务文本，或用 --stdin 从管道读取。');
+    return text;
+  };
+  if (command === 'bots') {
+    const { bots } = await api('GET', '/v1/bots');
+    if (JSON_OUT) return emit({ bots });
+    return emit(bots.map(bot => bot.available
+      ? `[可执行] ${bot.name}  harness=${bot.harness || '-'} model=${bot.model || '-'}  ${bot.id}`
+      : `[不可执行] ${bot.name} — ${bot.reason || '未知原因'}  ${bot.id}`).join('\n'));
+  }
+  if (command === 'bot') {
+    const reference = rest[0] ?? fail('请提供 Bot 名称或 ID。');
+    const { bot } = await api('GET', `/v1/bots/${encodeURIComponent(reference)}`);
+    if (JSON_OUT) return emit({ bot });
+    return emit([
+      `name:     ${bot.name}`, `id:       ${bot.id}`,
+      `harness:  ${bot.harness || '-'}`, `model:    ${bot.model || '-'}`,
+      `provider: ${bot.providerId || '-'}`, `location: ${bot.executionLocation || '-'}`,
+      `agent:    ${bot.agentId || '-'}`,
+      bot.available ? `state:    可执行（默认按保存的执行器绑定执行）` : `state:    不可执行 — ${bot.reason}`,
+    ].join('\n'));
+  }
+  const KNOWN = new Set(['bots', 'bot', 'exec', 'run', 'send', 'tasks', 'task', 'wait', 'cancel', 'status', 'whoami']);
+  const implicitExec = !KNOWN.has(command) && globalBot.length > 0;
+  if (implicitExec || command === 'exec' || command === 'run' || command === 'send') {
+    const targets = [...globalBot];
+    let args = implicitExec ? [command, ...rest] : [...rest];
+    let localTimeout = null;
+    for (let scan = 0; scan < args.length; scan += 1) {
+      if (args[scan] === '-b' || args[scan] === '--bot') { targets.push(args[scan + 1] ?? fail('-b 需要一个 Bot 名称。')); args.splice(scan, 2); scan -= 1; }
+      else if (args[scan] === '--timeout') { localTimeout = Number(args[scan + 1] ?? fail('--timeout 需要秒数。')); args.splice(scan, 2); scan -= 1; }
+    }
+    if (!targets.length) fail('请用 -b 指定要派活的 Bot，例如 openbot -b lily "任务"。');
+    const noWait = command === 'send' || args.includes('--no-wait');
+    const text = textFrom(args.filter(arg => arg !== '--no-wait'));
+    const tasks = [];
+    for (const target of targets) {
+      const { task } = await api('POST', '/v1/tasks', { bot: target, text });
+      tasks.push(task);
+    }
+    if (noWait) {
+      if (JSON_OUT) return emit({ tasks });
+      return emit(tasks.map(task => taskText(task).split('\n').slice(0, 3).join('\n')).join('\n---\n') + '\n（未等待；用 openbot task <ID> 回查结果）');
+    }
+    const settled = [];
+    for (const task of tasks) settled.push(await waitTask(api, task.id, localTimeout ?? timeout));
+    if (JSON_OUT) return emit({ tasks: settled });
+    const output = settled.map(taskText).join('\n' + '-'.repeat(40) + '\n');
+    process.stdout.write(output + '\n');
+    if (settled.some(task => task.status === 'failed' || task.status === 'canceled')) process.exit(1);
+    if (settled.some(task => task.status === 'unknown')) process.exit(3);
+    return;
+  }
+  if (command === 'tasks') {
+    const params = new URLSearchParams();
+    for (let scan = 0; scan < rest.length; scan += 1) {
+      if (rest[scan] === '--bot') params.set('bot', rest[scan + 1] ?? fail('--bot 需要值。')), scan += 1;
+      else if (rest[scan] === '--status') params.set('status', rest[scan + 1] ?? fail('--status 需要值。')), scan += 1;
+      else if (rest[scan] === '--limit') params.set('limit', rest[scan + 1] ?? fail('--limit 需要值。')), scan += 1;
+      else fail(`未知参数 ${rest[scan]}`);
+    }
+    const { tasks } = await api('GET', '/v1/tasks' + (params.toString() ? `?${params}` : ''));
+    if (JSON_OUT) return emit({ tasks });
+    return emit(tasks.map(taskLine).join('\n') || '（暂无任务）');
+  }
+  if (command === 'task') {
+    const id = rest[0] ?? fail('请提供任务 ID。');
+    const { task } = await api('GET', `/v1/tasks/${encodeURIComponent(id)}`);
+    return emit(taskText(task));
+  }
+  if (command === 'wait') {
+    const id = rest[0] ?? fail('请提供任务 ID。');
+    let seconds = timeout;
+    const flag = rest.indexOf('--timeout');
+    if (flag !== -1) seconds = Number(rest[flag + 1] ?? fail('--timeout 需要秒数。'));
+    const task = await waitTask(api, id, seconds);
+    emit(taskText(task));
+    process.exit(task.status === 'completed' ? 0 : task.status === 'unknown' ? 3 : 1);
+    return;
+  }
+  if (command === 'cancel') {
+    const id = rest[0] ?? fail('请提供任务 ID。');
+    const { task } = await api('POST', `/v1/tasks/${encodeURIComponent(id)}/cancel`);
+    if (JSON_OUT) return emit({ task });
+    return emit(`cancel requested: ${task.id} (${task.status})`);
+  }
+  if (command === 'status' || command === 'whoami') {
+    const status = await api('GET', '/v1/status');
+    if (JSON_OUT) return emit({ status });
+    return emit([
+      `desktop:  OpenBot ${status.appVersion}`,
+      `bridge:   ${status.running ? `127.0.0.1:${status.port}` : 'stopped'}`,
+      `active:   ${status.active} / limit ${status.maxConcurrent}`,
+      `tasks:    ${status.total} total`,
+    ].join('\n'));
+  }
+  fail(`未知命令 "${command}"。用 openbot --help 查看用法。`);
+}
+
+main().catch(error => fail(error.code ? `${error.code}: ${error.message}` : String(error)));

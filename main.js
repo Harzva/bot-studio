@@ -135,6 +135,7 @@ const { Vault } = require('./src/vault');
 const fileViewerLib = require('./src/file-viewer');
 const { NodeClient } = require('./src/remote');
 const { BotServiceManager } = require('./src/bot-service-manager');
+const { CliBridge } = require('./src/cli-bridge');
 let botServiceManager;
 function botServices() {
   if (!botServiceManager) botServiceManager = new BotServiceManager({ home: app.getPath('userData'),
@@ -143,6 +144,20 @@ function botServices() {
     observeExecution: (options, execute) => withBotActivity({ bot: botById(options.botId), source: 'external-service',
       runId: options.id, signal: options.signal }, execute) });
   return botServiceManager;
+}
+// Owner CLI (`bin/openbot`) dispatches real text tasks over loopback. Same
+// availability rules and text-only execution policy as the published service;
+// the CLI token never leaves this machine's private profile directory.
+let cliBridge;
+function cliBridgeHost() {
+  if (!cliBridge) cliBridge = new CliBridge({ home: app.getPath('userData'),
+    getState: () => currentState, config,
+    availabilityForBot: bot => botServices().availability(bot),
+    observeExecution: (options, execute) => withBotActivity({ bot: botById(options.botId), source: 'cli-bridge',
+      runId: options.id, signal: options.signal }, execute),
+    assertOpen: assertExecutionOpen, beforeMutation: settingsCommitContext.assertCurrent,
+    appVersion: () => app.getVersion() });
+  return cliBridge;
 }
 const { FeishuManager } = require('./src/feishu-manager');
 const { JevAdvisor } = require('./src/jev-advisor');
@@ -3380,7 +3395,7 @@ function profileIdle({ marketCommit = false } = {}) {
   if (!marketCommit && marketFleetService?.isBusy()) return false;
   if (typeof multiCodexHomeManager !== 'undefined' && multiCodexHomeManager?.isBusy()) return false;
   if (browserRecordingHost?.busy) return false;
-  return !executionClosing && !desktopPluginHost?.manager.busy() && !appRecording?.active && !capturePluginManager?.busy() && !gameRoomRecordingHost?.coordinator?.active && !gameSpaceService?.isBusy() && !gameMarket?.isBusy() && !projectWatchDesktop?.isBusy() && !(typeof localDiscoveryHost !== 'undefined' && localDiscoveryHost?.job) && !projectCollaborationHost?.isBusy() && !magpieManager?.isBusy() && !superterminalManager?.isBusy() && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
+  return !executionClosing && !desktopPluginHost?.manager.busy() && !appRecording?.active && !capturePluginManager?.busy() && !gameRoomRecordingHost?.coordinator?.active && !gameSpaceService?.isBusy() && !gameMarket?.isBusy() && !projectWatchDesktop?.isBusy() && !(typeof localDiscoveryHost !== 'undefined' && localDiscoveryHost?.job) && !projectCollaborationHost?.isBusy() && !magpieManager?.isBusy() && !superterminalManager?.isBusy() && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !cliBridgeHost().isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
     !(desktopSteering && desktopSteering.snapshot().lanes.some(lane => lane.activeStreamId || lane.pendingStreamId || lane.blocked)) &&
     !hub.chains.size && !hub.turns.size && !hub.pendingBindings.size && !cloudOnboarding?.active &&
     !board.list().some(t => ['queued', 'running'].includes(t.status) || t.remoteCancelPending || ['sending', 'unknown'].includes(t.remoteSubmission));
@@ -6145,6 +6160,9 @@ app.whenReady().then(async () => {
   buildMenu();
   createWindow();
   desktopCompanion.restore();
+  // The owner CLI bridge is a convenience entry: desktop stays fully usable
+  // if it cannot start, and the reason is logged for diagnosis.
+  cliBridgeHost().start().catch(error => console.warn('CLI 桥启动失败：' + (error.code || error.message)));
   await getMobileWebManager().restore();
 
   // 上次绑定过的渠道：启动即恢复轮询（Token 在 secrets.json）
@@ -6248,7 +6266,7 @@ app.on('before-quit', (event) => {
         return;
       }
     }
-    const cleanup = [hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
+    const cleanup = [hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), cliBridge && cliBridge.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(),
       multiCodexHomeManager ? multiCodexHomeManager.close() : codexHomeRuntime?.closeAll(),
       agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnectAll(),
