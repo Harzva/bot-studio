@@ -1,3 +1,8 @@
+## 1.0.17 — Super 模式接线完成（试验，默认关）（2026-11-01）
+
+- Thread 直通三处接线全部完成：①主 Bot 派单成功时登记会话订阅；②桌面会话消息入口确定性判定（decide → 直通投递/升级给人/原路径）；③任务终结时排队补充自动生成续接任务并续订。开关文件 userData/superbot-mode.json（{"enabled":true}），默认关闭、关闭时行为与 1.0.16 一致。
+- 验收：superbot-thread 6/6、executor-service 31/31、feishu 38/38、check:ui-baseline 通过（renderer 分支不触保护集）。
+
 ## 1.0.16 — Super 模式决策核心 + 全量人话报错（2026-11-01）
 
 - Thread 直通决策核心（`src/superbot-thread.js`）：派单任务的后续消息可直通接收 Bot（会话订阅账本、unknown 升级给人、终结自动退订、订阅冲突拒绝）；本版先合入确定性决策核心与开关语义，桌面会话入口接线随下一批（设计 docs/superbot-mode.md）。

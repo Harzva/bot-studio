@@ -136,7 +136,7 @@ const fileViewerLib = require('./src/file-viewer');
 const { NodeClient } = require('./src/remote');
 const { BotServiceManager } = require('./src/bot-service-manager');
 const { CliBridge } = require('./src/cli-bridge');
-const { ThreadSubscriptions, validateConfig: validateSuperbotConfig } = require('./src/superbot-thread');
+const { ThreadSubscriptions, validateConfig: validateSuperbotConfig, routeFollowup: superbotRoute } = require('./src/superbot-thread');
 let botServiceManager;
 function botServices() {
   if (!botServiceManager) botServiceManager = new BotServiceManager({ home: app.getPath('userData'),
@@ -2767,6 +2767,22 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
   if (steering && isNodeBot(bot.id)) return { ok: false, code: 'STEERING_LOCAL_ONLY', message: '中途更正当前只适用于本机桌面对话，请先停止节点任务并核查结果。' };
   authorize();
   const source = desktopChatSource(bot, r);
+  // Super 模式（试验）：主 Bot 会话中已派单任务的跟进消息直通接收 Bot（确定性判定，默认关）。
+  if (superbotEnabled() && !steering && r.botId === currentState.primaryBotId) {
+    try {
+      const verdict = superbotRoute({ board, subscriptions: superbotSubs(),
+        config: superbotModeConfig(), conversationId: 'chat:' + r.botId, text: source.text });
+      if (verdict.escalate) return { ok: true, passthrough: true, escalate: true, message: verdict.message };
+      if (verdict.action === 'pass-through') {
+        const worker = botById(verdict.botId);
+        return { ok: true, passthrough: true, taskId: verdict.taskId,
+          note: '已作为补充说明转交「' + (worker?.name || verdict.botId) + '」，任务完成后生效。' };
+      }
+    } catch (error) {
+      if (error.code === 'TOO_MANY_FOLLOWUPS') return { ok: true, passthrough: true, escalate: true, message: error.message };
+      // 其他判定异常不影响正常聊天路径。
+    }
+  }
   const agui = /^agui:/.test(bot.executorBinding?.executorId || bot.harness || '');
   if (agui) {
     if (isNodeBot(bot.id) || r.computerUse !== undefined || source.appObservation || source.appRecording ||
@@ -5977,6 +5993,28 @@ app.whenReady().then(async () => {
           latest.completionStatus === 'unknown' || latest.completionStatus === 'unmet' ? 'blocked' :
           latest.status === 'done' ? 'completed' : latest.status === 'failed' ? 'failed' : null;
         if (kind) notifyAttention(kind, latest.botId, latest.id);
+      }
+      if (extra && extra.final && superbotEnabled()) {
+        // Super 模式续接：直通任务的排队补充说明在任务终结后生成续接任务（仅本机执行器）。
+        setImmediate(() => {
+          try {
+            const followups = board.drainFollowups(task.id);
+            if (!followups.length) return;
+            const entry = superbotSubs().get('chat:' + currentState.primaryBotId);
+            if (!entry || entry.taskId !== task.id) return;
+            if (task.executorKind === 'remote' || task.executorKind === 'agui' || task.transport === 'node') {
+              if (win && !win.isDestroyed()) win.webContents.send('task:update', { task: tasksLib.publicTask({ ...task, followups, status: task.status }) });
+              return;
+            }
+            const continuation = tasksLib.newTask({ botId: task.botId, botName: task.botName,
+              title: '续接：' + String(task.title || '').slice(0, 40), instruction: followups.map(f => f.text).join('\n'),
+              agentId: task.agentId, agentName: task.agentName, model: task.model, transport: task.transport,
+              dispatchSource: 'user', hostId: task.hostId, timeoutMs: task.timeoutMs });
+            continuation.runId = continuation.id;
+            board.enqueue(continuation);
+            superbotSubs().subscribe('chat:' + currentState.primaryBotId, { botId: task.botId, taskId: continuation.id, subscribedAt: Date.now() });
+          } catch (_) {}
+        });
       }
       if (extra?.final && supervisor) supervisor.notify(payload.task || task);
       try {

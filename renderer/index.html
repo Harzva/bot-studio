@@ -4428,6 +4428,18 @@ function startReal(bot, text){
     .then(function(r){
       var cur = pendingFor(bot.id);
       if (!cur || cur.id !== streamId) return;
+      if (r && r.passthrough) {
+        // Super 模式直通：消息已转交接收 Bot 的任务（排队补充或升级给人），主会话不开流。
+        setPendingFor(cur.botId, null); delete brainPausedRuns[String(cur.id)];
+        syncBrainActivity(); updateActiveBusy();
+        if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
+        clearPendingStatus(cur);
+        if (cur.node && cur.node.parentNode) cur.node.parentNode.removeChild(cur.node);
+        boardNotices[bot.id] = r.escalate ? (r.message || '已转人工处理') : (r.note || '已直通');
+        refreshBoard();
+        if (state.activeId === bot.id) { var d = appendMsg('error', boardNotices[bot.id]); if (d) d.classList.remove('user'); }
+        return {ok:true};
+      }
       if (!r || !r.ok) failPending((r && r.message) || tr("调用失败", "Request failed"), bot.id, streamId);
     })
     .catch(function(e){ failPending((e && e.message) || String(e), bot.id, streamId); });
