@@ -619,6 +619,22 @@
   cursor: not-allowed;
 }
 
+@container workbench (max-width: 480px) {
+  #bot-header .ob-executor-switch-trigger {
+    flex: 0 0 34px;
+    width: 34px;
+    max-width: 34px;
+    padding: 4px;
+    gap: 0;
+    justify-content: center;
+  }
+
+  #bot-header .ob-executor-switch-trigger-name,
+  #bot-header .ob-executor-switch-trigger-chevron {
+    display: none;
+  }
+}
+
 @media (max-width: 720px) {
   #bot-header .ob-executor-switch-trigger {
     max-width: 38px;

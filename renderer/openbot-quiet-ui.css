@@ -376,6 +376,19 @@ body[data-chat-focus="true"] #sidebar,body[data-jarvis-mode="true"] #sidebar{min
   .space-card{margin-bottom:32px}
 }
 
+/* The workspace drawer can narrow chat independently of the window width. */
+@container workbench (max-width:480px){
+  #main #bot-header:has(.view-switch){padding-left:12px;padding-right:12px;column-gap:8px}
+  #bot-header .header-identity{gap:6px}
+  #bot-header .header-identity .hd-identity{min-width:0;overflow:hidden}
+  #bot-header .hd-name{min-width:0;overflow:hidden;flex-wrap:wrap;gap:0;line-height:18px}
+  #bot-header .hd-name>.bot-name{position:relative;flex:0 1 100%;min-width:0;max-width:100%}
+  #bot-header .hd-name .bot-rename{position:absolute;right:0;top:-2px;margin:0;opacity:0;pointer-events:none}
+  #bot-header .hd-name>.bot-name:not(.is-editing):is(:hover,:focus-within){padding-right:24px}
+  #bot-header .hd-name>.bot-name:is(:hover,:focus-within) .bot-rename{opacity:1;pointer-events:auto}
+  #bot-header .hd-name>.primary-mark{line-height:12px}
+}
+
 /* 权限总览：只把执行时已有的判定摊开给人看，不改任何判定。 */
 .cfg-permissions{margin:8px 0 14px}
 .cfg-permissions[hidden]{display:none}
