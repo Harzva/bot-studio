@@ -56,6 +56,8 @@ class CliBridge {
     // returning [{grantId, botId, scopes, tokenHash}]. Grant tokens are then
     // accepted with exactly their recorded scopes and Bot visibility.
     if (options.grantAuthorizations !== undefined && typeof options.grantAuthorizations !== 'function') fail('INVALID_HOST', 'grantAuthorizations 需要函数。');
+    if (options.benchmarkAction !== undefined && typeof options.benchmarkAction !== 'function') fail('INVALID_HOST', 'benchmarkAction 需要函数。');
+    this.benchmarkAction = options.benchmarkAction || null;
     this.grantAuthorizations = options.grantAuthorizations || (() => []);
     this.maxConcurrent = Number.isInteger(options.maxConcurrent) && options.maxConcurrent > 0 ? Math.min(options.maxConcurrent, 8) : 2;
     this.tokenFile = path.join(this.home, 'token');
@@ -338,6 +340,14 @@ class CliBridge {
     }
     if (/^POST \/v1\/tasks\/[^/]+\/cancel$/.test(route)) {
       return this.respond(res, 200, { ok: true, task: this.cancel(decodeURIComponent(url.pathname.split('/')[3]), principal) });
+    }
+    if (route === 'POST /v1/benchmark') {
+      this.requireScope(principal, 'bot:invoke');
+      const body = await this.readBody(req);
+      if (!plain(body) || Object.keys(body).some(key => !['action', 'solverBotId', 'capability', 'difficulty', 'roundId', 'artifact'].includes(key))) fail('INVALID_ARGUMENT', '请求含无效字段。');
+      if (typeof this.benchmarkAction !== 'function') fail('INVALID_ARGUMENT', '宿主未接入 BenchmarkBot。');
+      const result = await this.benchmarkAction(body);
+      return this.respond(res, 200, result);
     }
     fail('INVALID_ROUTE', '无效 CLI 桥操作。');
   }

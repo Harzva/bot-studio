@@ -150,11 +150,37 @@ function botServices() {
 // availability rules and text-only execution policy as the published service;
 // the CLI token never leaves this machine's private profile directory.
 let cliBridge;
+let benchmarkBot;
+function createBenchmarkBot() {
+  const { BenchmarkBot } = require('./src/benchmark-bot');
+  return new BenchmarkBot({
+    file: path.join(app.getPath('userData'), 'benchmark-bot-state.json'),
+    dispatch: async input => {
+      const task = tasksLib.newTask({ botId: input.botId, botName: (botById(input.botId) || {}).name || input.botId,
+        title: input.title || 'Benchmark 挑战', instruction: input.instruction,
+        dispatchSource: 'user', hostId: executionHost.describe().id });
+      task.runId = task.id;
+      board.enqueue(task);
+      return { taskId: task.id, botId: task.botId };
+    },
+    evaluate: (round, artifact) => ({ passed: Boolean(artifact && typeof artifact.text === 'string' && artifact.text.length > 20),
+      reason: artifact ? '产物已收到并核验长度' : '产物缺失' }),
+    getState: () => currentState,
+    changed: round => { if (win && !win.isDestroyed()) win.webContents.send('benchmark:update', round); },
+  });
+}
 function cliBridgeHost() {
   if (!cliBridge) cliBridge = new CliBridge({ home: app.getPath('userData'),
     getState: () => currentState, config,
     availabilityForBot: bot => botServices().availability(bot),
     grantAuthorizations: () => botServices().grantAuthorizations(),
+    benchmarkAction: async req => {
+      if (!benchmarkBot) benchmarkBot = createBenchmarkBot();
+      const action = req.action || 'status';
+      if (action === 'run') return { ok: true, round: await benchmarkBot.runRound({ solverBotId: req.solverBotId || currentState.primaryBotId, capability: req.capability, difficulty: req.difficulty }) };
+      if (action === 'score' && req.roundId) return { ok: true, round: benchmarkBot.scoreRound(req.roundId, req.artifact, req.meta) };
+      return { ok: true, summary: benchmarkBot.summary() };
+    },
     observeExecution: (options, execute) => withBotActivity({ bot: botById(options.botId), source: 'cli-bridge',
       runId: options.id, signal: options.signal }, execute),
     assertOpen: assertExecutionOpen, beforeMutation: settingsCommitContext.assertCurrent,
