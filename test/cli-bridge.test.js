@@ -273,6 +273,25 @@ test('real ExternalExecutor runs a dsh bot against the fixture provider end to e
 // -- grant-token unification (published bot-service tokens on the bridge) --
 const { createHash } = require('node:crypto');
 
+test('benchmark control refuses every grant before dispatch, scoring or global reads', options, async t => {
+  const f = await fixture(t);
+  const token = 'obsvc_' + 'c'.repeat(40);
+  f.bridge.grantAuthorizations = () => [{ grantId: 'single-bot', botId: 'support',
+    scopes: ['bot:read', 'bot:invoke', 'bot:cancel'], tokenHash: createHash('sha256').update(token).digest('hex') }];
+  const calls = [];
+  f.bridge.benchmarkAction = async request => { calls.push(request); return { ok: true, echoed: request }; };
+  for (const action of ['run', 'get', 'score', 'status']) {
+    const denied = await f.call('POST', '/v1/benchmark', { action, solverBotId: 'bot_agent', roundId: 'foreign-round' }, token);
+    assert.notEqual(denied.status, 200);
+    assert.equal(denied.body.code, 'SCOPE_DENIED');
+  }
+  assert.equal(calls.length, 0, 'a grant must not reach the host benchmark callback');
+  const owner = await f.call('POST', '/v1/benchmark', { action: 'run', solverBotId: 'support', capability: 'appgen', seed: 'held-out-1' });
+  assert.equal(owner.status, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].seed, 'held-out-1');
+});
+
 test('published grant tokens work on the bridge with their exact scope and bot visibility', { ...options }, async t => {
   const f = await fixture(t);
   const grantA = 'obsvc_' + 'a'.repeat(40);

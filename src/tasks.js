@@ -292,7 +292,7 @@ function composeDispatchPrompt(opts) {
   lines.push('');
   lines.push('# 输出要求');
   lines.push('1. 直接动手，不要反问；信息不全就按最合理的假设做，并把假设写进结论。');
-  lines.push(task.transport === 'api' ? '2. 给出完整文本后，在最后用「## 结论」开头写3行以内：交付了什么、结论是什么、还有哪些限制。' : '2. 做完在最后用「## 结论」开头写 3 行以内：做了什么、结果或产物在哪、还有什么没做。');
+  lines.push('2. 任务指定 JSON、代码文件或其他严格格式时，只交付该格式的完整结果；不要另加标题、说明或结论破坏格式。仅当任务未指定输出格式时，最后用「## 结论」写3行以内，说明交付结果和限制。');
   lines.push('3. 不要输出过程流水账与客套话，正文只留结果。');
   lines.push(context.RESPONSE_STYLE);
 

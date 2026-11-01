@@ -342,9 +342,11 @@ class CliBridge {
       return this.respond(res, 200, { ok: true, task: this.cancel(decodeURIComponent(url.pathname.split('/')[3]), principal) });
     }
     if (route === 'POST /v1/benchmark') {
-      this.requireScope(principal, 'bot:invoke');
+      // Benchmark controls can dispatch native owner tasks and inspect all
+      // rounds. A published single-Bot grant must never enter this surface.
+      if (principal.kind !== 'owner') fail('SCOPE_DENIED', '能力基准仅允许本机拥有者操作。');
       const body = await this.readBody(req);
-      if (!plain(body) || Object.keys(body).some(key => !['action', 'solverBotId', 'capability', 'difficulty', 'roundId', 'artifact'].includes(key))) fail('INVALID_ARGUMENT', '请求含无效字段。');
+      if (!plain(body) || Object.keys(body).some(key => !['action', 'solverBotId', 'capability', 'difficulty', 'seed', 'roundId', 'artifact'].includes(key))) fail('INVALID_ARGUMENT', '请求含无效字段。');
       if (typeof this.benchmarkAction !== 'function') fail('INVALID_ARGUMENT', '宿主未接入 BenchmarkBot。');
       const result = await this.benchmarkAction(body);
       return this.respond(res, 200, result);

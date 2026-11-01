@@ -19,6 +19,8 @@ function fixture(run) {
   const connections = { resolve: (id, revision) => { connections.assertCurrent(id, revision); return row; },
     assertCurrent(id, revision) { if (!row.enabled || row.id !== id || row.revision !== revision) throw Object.assign(new Error('changed'), { code: 'AGUI_CONNECTION_CHANGED' }); } };
   const context = { Buffer, crypto: require('node:crypto'), currentState: state, executorDispatch: dispatch, aguiConnections: connections,
+    superbotEnabled: () => false,
+    withBotActivity: (_options, execute) => execute(),
     validBotId: () => true, assertWorkspaceDispatch() {}, desktopChatSource: bot => bot.messages.at(-1),
     botById: id => context.currentState.bots.find(bot => bot.id === id), isNodeBot: () => false, streams: new Map(),
     desktopChildDrainRequired: () => false, recordBotCall() {}, jevAdvice: () => ({ observeMessage() {} }),
@@ -87,11 +89,12 @@ test('late desktop AG-UI completion after connection edit never commits history 
 test('TaskBoard AG-UI dispatch persists a distinct text-only task and never composes private context', () => {
   const bot = { id: 'writer', name: 'Writer', harness: 'agui:0123456789abcdef', executorBinding: { executorId: 'agui:0123456789abcdef', connectionId: '0123456789abcdef', connectionRevision: 2 } };
   let handler, enqueued;
-  const context = { handle: (channel, fn) => { assert.equal(channel, 'task:dispatch'); handler = fn; },
+  const context = { handle: (channel, fn) => { assert.equal(channel, 'task:dispatch'); handler = fn; }, assertExecutionOpen() {},
     currentState: { bots: [bot] }, assertWorkspaceDispatch() {}, executorService: { binding: () => bot.executorBinding },
     aguiConnections: { assertCurrent() {} }, tasksLib: { ...tasksLib, newTask: input => tasksLib.newTask(JSON.parse(JSON.stringify(input))) }, executionHost: { describe: () => ({ id: 'local' }) },
     board: { enqueue: task => { enqueued = task; } } };
-  vm.runInNewContext(slice("  handle('task:dispatch',", "  handle('task:list',"), context);
+  vm.runInNewContext(slice('function dispatchOwnerTask(', 'function registerIpc()') +
+    slice("  handle('task:dispatch',", "  handle('task:list',"), context);
   const out = handler({}, { botId: bot.id, instruction: 'just this task' });
   assert.equal(out.ok, true); assert.equal(enqueued.executorKind, 'agui'); assert.equal(enqueued.transport, 'agui');
   assert.equal(enqueued.prompt, 'just this task'); assert.deepEqual(enqueued.aguiExecution, { id: '0123456789abcdef', revision: 2 });

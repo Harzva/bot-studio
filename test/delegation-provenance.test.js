@@ -38,9 +38,13 @@ function dispatchHandler(fixture) {
   assert(browserStart >= 0 && browserEnd > browserStart);
   const directoryStart = mainSource.indexOf('function desktopContextOptions('), directoryEnd = mainSource.indexOf('// 独立 userData', directoryStart);
   assert(directoryStart >= 0 && directoryEnd > directoryStart);
+  const sharedStart = mainSource.indexOf('function dispatchOwnerTask('), sharedEnd = mainSource.indexOf('function registerIpc()', sharedStart);
+  assert(sharedStart > 0 && sharedEnd > sharedStart);
   let handler;
-  vm.runInNewContext(mainSource.slice(directoryStart, directoryEnd) + mainSource.slice(browserStart, browserEnd) + mainSource.slice(start, end), {
+  vm.runInNewContext(mainSource.slice(directoryStart, directoryEnd) + mainSource.slice(browserStart, browserEnd) +
+    mainSource.slice(sharedStart, sharedEnd) + mainSource.slice(start, end), {
     delegation: require('../src/delegation'), assertWorkspaceDispatch, hasWorkspaceBinding,
+    assertExecutionOpen() {},
     handle(name, callback) { assert.equal(name, 'task:dispatch'); handler = callback; },
     currentState: fixture.state, store: fixture.store, board: fixture.board, agents, tasksLib: tasks,
     botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process,

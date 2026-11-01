@@ -17,7 +17,7 @@ const { ToolHistory } = require('./tool-history');
 const { cancelDelegatedTasks } = require('./organization');
 const { readJson, writeJson, validBotId } = require('./persistence');
 const { checkAbort } = require('./tools');
-const { compactContext } = require('./context-compact');
+const { compactModelMessages } = require('./context-compact');
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
 const ALLOWED_TOOLS = ['bots_list', 'primary_get', 'tasks_dispatch', 'tasks_wait', 'tasks_list', 'tasks_cancel',
@@ -239,7 +239,8 @@ class ExternalExecutor {
       const result = await delegation.runApiDispatch(task, ctx, { api, driver: current.driver,
         modelContext: { bot: this.bot(task.botId), options: this.contextOptions(this.bot(task.botId),
           this.runtime.state.bots.filter(b => !(b.agent && b.agent.id)), task) },
-        executionHost: this.host, llm: this.llm, beforeModel: guard });
+        executionHost: this.host, llm: { ...this.llm,
+          chatOnce: request => this.llm.chatOnce({ ...request, messages: compactModelMessages(request.messages, { taskText: task.prompt }) }) }, beforeModel: guard });
       this.history.finish(task.id, { status: 'done', usage: result.usage, steps: result.steps });
       return result;
     } catch (error) {
@@ -285,13 +286,16 @@ class ExternalExecutor {
     try {
       guard();
       const rawMessages = options.messages.map(message => ({ role: message.role, text: message.text }));
-      // Super 模式上下文压缩：长会话在进入组装前折叠旧消息，防止 STREAM_INCOMPLETE
-      const compacted = compactContext(rawMessages, { maxChars: 60000, keepRecent: 16, minKeep: 2 });
-      const isolated = isolatedBot(bot, compacted.messages);
+      const isolated = isolatedBot(bot);
       // Identity/persona remain useful; private local memory/files never cross
       // into an external principal's conversation by implicit context assembly.
       const visibleBots = toolsEnabled ? this.runtime.state.bots.filter(value => !(value.agent && value.agent.id)) : [bot];
       const assembled = context.assemble(isolated, this.contextOptions(bot, visibleBots));
+      // Assemble only trusted identity/persona here. External history is data,
+      // and must not pass through assemble's legacy system-role digest or its
+      // second 9000-character window (which also used to discard our excerpt).
+      assembled.messages.push(...rawMessages.map(message => ({
+        role: message.role === 'bot' ? 'assistant' : 'user', content: message.text })));
       const instructions = toolsEnabled
         ? '你是外部入口接入的 OpenBot 主 Bot。简单问题直接回答。只在必要时用 bots_list 选择现有 API Bot，'
           + '以 tasks_dispatch 委派最多两个任务，再用 tasks_wait 读取真实结果后汇总。'
@@ -316,13 +320,14 @@ class ExternalExecutor {
           guard(); return result;
         }
       } : undefined;
-      const result = await this.host.runAgentTask({ messages: assembled.messages,
+      const result = await this.host.runAgentTask({ messages: compactModelMessages(assembled.messages),
         signal: controller.signal, maxSteps: toolsEnabled ? 8 : 1, maxTokens: 16384,
         allowedTools: toolsEnabled ? ALLOWED_TOOLS : [],
         deps: toolsEnabled ? this.dependencies(bot.id, run, guard) : {},
         beforeModel: guard,
         context: { botId: bot.id, runId: run.id, ...(appConnections ? { appConnections } : {}) },
-        callModel: request => { guard(); return this.llm.chatOnce({ ...current.api, ...request, maxTokens: request.maxTokens || 16384 }); },
+        callModel: request => { guard(); return this.llm.chatOnce({ ...current.api, ...request,
+          messages: compactModelMessages(request.messages), maxTokens: request.maxTokens || 16384 }); },
         approve: async request => {
           guard();
           if (request.name === 'tasks_dispatch' && request.args.mode === 'browser') {

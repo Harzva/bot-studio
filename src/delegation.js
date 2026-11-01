@@ -6,6 +6,19 @@ const { fingerprint } = require('./agent-health');
 const { validBotId } = require('./persistence');
 const directoryContext = require('./bot-directory-context');
 const { instanceIdOf } = require('./task-instance');
+const { DEFAULT_TIMEOUT_MS } = require('./llm');
+
+// Match the existing general text executor's bounded output allowance. Screen
+// turns retain their prior smaller per-step allowance. Never retry on exhaustion.
+const API_TEXT_MAX_TOKENS = 16384;
+function remainingTextBudget(task, now = Date.now()) {
+  const requested = Number(task.timeoutMs);
+  const total = Number.isFinite(requested) && requested > 0 ? requested : DEFAULT_TIMEOUT_MS;
+  const started = Number.isFinite(task.startedAt) && task.startedAt > 0 ? task.startedAt : now;
+  const remaining = Math.floor(total - Math.max(0, now - started));
+  if (remaining < 1) fail('任务原执行期限已到；本次未启动模型，结果请回查。', 'TIMEOUT');
+  return Math.min(remaining, DEFAULT_TIMEOUT_MS);
+}
 
 const FIELDS = ['version', 'kind', 'botId', 'providerId', 'model', 'harness', 'engineVersion', 'adapterVersion', 'temperature', 'fingerprint'];
 const BROWSER_FIELDS = [...FIELDS, 'mode', 'screenDriverId'];
@@ -105,6 +118,8 @@ async function runApiDispatch(task, context, { api, driver, executionHost, llm, 
   if (context && context.instanceId !== undefined && context.instanceId !== instanceId) fail('任务执行实例归属无效', 'INVALID_TASK_INSTANCE');
   const fixed = resolveApiDispatch(task, { id: task.botId, providerId: descriptor.providerId,
     ...(mode !== 'text' ? { toolsEnabled: true, ...(mode === 'desktop' ? { desktopEnabled: true } : {}) } : {}) }, api, driver);
+  const textBudgetMs = mode === 'text' ? remainingTextBudget(task) : null;
+  const textDeadline = textBudgetMs === null ? null : Date.now() + textBudgetMs;
   const callModel = ({ messages, tools, signal: requestSignal }) => {
     check(signal); check(requestSignal);
     if (beforeModel !== undefined) {
@@ -114,9 +129,14 @@ async function runApiDispatch(task, context, { api, driver, executionHost, llm, 
     }
     const contextual = modelContext && modelContext.bot
       ? directoryContext.prepend(messages, modelContext.bot, modelContext.options) : messages;
-    // 一次性文字派单没有多轮机会；推理型模型会把 max_tokens 花在推理上，
-    // 2048 会随机触发「模型回答达到输出上限」（真实闭环曾复现），放宽到 4096。
-    const pending = llm.chatOnce({ ...fixed, messages: contextual, tools, signal: requestSignal || signal, maxTokens: 4096 });
+    // A single text delivery can include complete source files. Align with the
+    // general text executor's 16384 cap; length exhaustion stays an error. The
+    // same bounded deadline covers driver setup and the actual HTTP response.
+    const remainingMs = textDeadline === null ? null : Math.floor(textDeadline - Date.now());
+    if (remainingMs !== null && remainingMs < 1) fail('任务模型调用期限已到；本次未发出新的请求。', 'TIMEOUT');
+    const pending = llm.chatOnce({ ...fixed, messages: contextual, tools, signal: requestSignal || signal,
+      maxTokens: mode === 'text' ? API_TEXT_MAX_TOKENS : 4096,
+      ...(remainingMs === null ? {} : { timeoutMs: remainingMs }) });
     context?.trackDependency?.(pending);
     return pending;
   };
@@ -125,7 +145,7 @@ async function runApiDispatch(task, context, { api, driver, executionHost, llm, 
   const result = mode !== 'text' ? await runScreenTask(task, context || {}, { driver, callModel }) : await executionHost.runAgentTask({
     signal, botId: task.botId, instanceId, cwd: task.cwd,
     context: { botId: task.botId, taskId: task.id, instanceId }, allowedTools: [], maxSteps: 1,
-    modelTimeoutMs: Math.min(Math.max(Number(task.timeoutMs) || 60000, 1), 60000),
+    modelTimeoutMs: textBudgetMs,
     messages: [{ role: 'system', content: '你是接收派单的OpenBot。只完成这份任务书中的分析、写作或文字工作。' +
       '本轮没有工具，不能浏览网页、读取或写入文件、操作屏幕、派发任务或修改状态。' +
       '只返回可交付的文本；由宿主保存结果。不要把计划、猜测或不存在的文件称为已执行。' },

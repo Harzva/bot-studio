@@ -80,7 +80,7 @@ function pendingArchive(home,root) {
 }
 function assertStorageIdentity(home,root,expected) {
   const location=backupLocation.resolveBackupLocation(home,root);
-  if(expected&&(!location.configured||expected.root!==location.root||expected.mountPath!==backupLocation.MOUNT_PATH||expected.volumeUUID!==backupLocation.VOLUME_UUID))fail('UW_BACKUP_STORAGE_UNAVAILABLE','备份磁盘或位置配置已改变；原资料与待完成归档记录保留');
+  if(expected&&(!location.configured||expected.root!==location.root||expected.mountPath!==location.mountPath||expected.volumeUUID!==location.volumeUUID))fail('UW_BACKUP_STORAGE_UNAVAILABLE','备份磁盘或位置配置已改变；原资料与待完成归档记录保留');
   location.assertCurrent();return location;
 }
 function writePending(home,root,value){assertStorageIdentity(home,root,value.backupStorage);atomicWrite(path.join(root,PENDING),value);}
@@ -126,7 +126,7 @@ async function queueProfileArchiveAfterExit({home,archiveRoot,isBoundaryHeld}={}
   if(prior?.status==='failed'&&prior.helper&&parentAlive(prior.helper))fail('UW_PROFILE_ARCHIVE_PENDING','上次退出归档进程尚未停止，请稍后再次退出');
   const storage=assertStorageIdentity(home,root);
   const lock=await acquireNodeInstanceLock(fenceHome(root));
-  const pending={schema:'openbot.shutdown-archive/1',home,...(storage.configured?{backupStorage:{root:storage.root,mountPath:backupLocation.MOUNT_PATH,volumeUUID:backupLocation.VOLUME_UUID},backupStorageMount:storage.identity}:{}),nonce:crypto.randomBytes(24).toString('hex'),parent:processIdentity(),status:'waiting_for_exit',createdAt:new Date().toISOString()};
+  const pending={schema:'openbot.shutdown-archive/1',home,...(storage.configured?{backupStorage:{root:storage.root,mountPath:storage.mountPath,volumeUUID:storage.volumeUUID},backupStorageMount:storage.identity}:{}),nonce:crypto.randomBytes(24).toString('hex'),parent:processIdentity(),status:'waiting_for_exit',createdAt:new Date().toISOString()};
   let child;
   try{
     const current=pendingArchive(home,root);
@@ -255,7 +255,7 @@ if(require.main===module&&process.argv[2]==='--archive-after-exit'){
     // with another device number; its resolver establishes a fresh attempt pin.
     if(pending.backupStorageMount){
       const storage=assertStorageIdentity(home,archiveRoot,pending.backupStorage);
-      if(!storage.configured||['dev','ino','device'].some(key=>storage.identity[key]!==pending.backupStorageMount[key]))fail('UW_BACKUP_STORAGE_UNAVAILABLE','退出归档握手期间 T7 挂载身份已改变；原资料与待完成归档记录保留');
+      if(!storage.configured||['dev','ino','device'].some(key=>storage.identity[key]!==pending.backupStorageMount[key]))fail('UW_BACKUP_STORAGE_UNAVAILABLE','退出归档握手期间备份卷挂载身份已改变；原资料与待完成归档记录保留');
     }
     const disconnected=new Promise(resolve=>process.once('disconnect',resolve));
     process.send({ready:true,nonce});await disconnected;

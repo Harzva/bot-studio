@@ -52,6 +52,7 @@ function fixture(t, { bound = false, existing = false, completion = 'confirmed',
     events.push({ channel, payload: clone(payload), durable: disk.load() });
   } };
   const context = vm.createContext({ currentState: clone(initial), AbortController, Date, Set, Map,
+    compactModelMessages: require('../src/context-compact').compactModelMessages,
     // Capture is outside this fixture: disable its adapter, prompts and media history.
     appObservationDeps: () => ({}), appObservationStatus: () => ({ supported: false }),
     appObservationPrompt: () => [], appObservationHistory: () => [], appRecordingHistory: () => [],

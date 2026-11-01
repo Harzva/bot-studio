@@ -65,6 +65,9 @@ async function fixture(t, options = {}) {
     checkApi: binding => binding.model === 'fixture-model' });
   const dispatch = new ExecutorDispatch();
   const sandbox = {
+    ...require('../src/context-compact'),
+    superbotEnabled: () => false,
+    withBotActivity: (input, execute) => { calls.push([input.bot.id, input.source]); return execute(); },
     fs, path, crypto, Buffer, console, process, AbortController, Set, Map, SETTINGS_TOOL_NAMES, OWNER_SETTING_CHANNELS, SUPERVISION_TOOLS,
     // runAgentChat resolves this local dependency before entering the owned
     // native runner. Keep the seam explicit; never load an unreviewed module or
@@ -425,12 +428,13 @@ test('host directly tracks the underlying model even if a private harness return
 test('actual task notification reads the post-delivery record so a result-write failure is blocked', () => {
   const full = { id: 'owned-task', botId: 'writer', status: 'done', resultPending: false }, notices = [];
   const sandbox = { supervisor: { notify: task => { assert.equal(task.resultPending, full.resultPending); } }, board: { get: () => full, save() {} },
+    settleTaskActivity() {}, benchmarkBot: null, superbotEnabled: () => false,
     ingestTaskResult() { throw new Error('owned result-write failure'); },
     tasksLib: { publicTask: task => ({ ...task }) }, console: { warn() {} }, win: null,
     notifyAttention: (...args) => notices.push(args) };
   vm.createContext(sandbox);
   vm.runInContext(slice('function deliverTaskResult(', '\nfunction clipText('), sandbox);
-  const block = slice('    notify: (task, extra) => {', '\n    runner: (task, ctx) => {').trim();
+  const block = slice('    notify: (task, extra) => {', '\n    runner:').trim();
   vm.runInContext('this.notifyTask = ' + block.slice('notify: '.length).replace(/,$/, ''), sandbox);
   sandbox.notifyTask({ ...full }, { final: true });
   assert.equal(full.resultPending, true); assert.equal(notices.length, 1); assert.equal(notices[0][0], 'blocked');
