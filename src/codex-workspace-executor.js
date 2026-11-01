@@ -6,6 +6,8 @@ const path = require('node:path');
 const { CodexAppServerClient } = require('./codex-app-server');
 const { sha } = require('./unified-provenance');
 const { normalizeMcpServers, checkBeforeExecute } = require('./agents');
+const { resolveCodexCliLaunch, executable } = require('./codex-runtime-resolver');
+const { executorFileIdentity } = require('./executor-file-identity');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 
 function validateCodexHome(value) {
@@ -27,6 +29,20 @@ function stableMcpIdentity(options) {
   const settings = options.nativeSettingsSessionIdentity ? require('./native-settings-tools').nativeSettingsSessionIdentity(options.nativeSettingsSessionIdentity, servers.filter(s => s.name === 'openbot_settings')) : null;
   return servers.map(s => s.name === 'app_observation' && observation ? observation : s.name === 'openbot_settings' && settings ? settings : s);
 }
+// Keep an explicit App Server binary; never rediscover another installation.
+// Snapshot the paired helper and, when present, its same-bundle wrapper too.
+function explicitRuntime(binary, env) {
+  const launch = resolveCodexCliLaunch({ bin: binary, env });
+  if (!launch) fail('CODEX_SOURCE_CHANGED', '指定的 Codex 执行程序已不可用，未切换其他安装');
+  const components = [...launch.identityPaths];
+  if (launch.helperPath && path.basename(path.dirname(launch.pathPrefix)) === 'codex-cli') {
+    const wrapper = path.join(launch.pathPrefix, 'codex');
+    if (executable(wrapper)) components.push(wrapper);
+  }
+  const identities = [...new Map(components.map(file => { const pin = executorFileIdentity(file); return [pin.path, pin]; })).values()]
+    .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  return { env: launch.env, identities, pathPrefix: launch.pathPrefix };
+}
 // NativeSessionLink is the durable authority; this adapter owns only this turn's
 // process. Reopening the app never sends a prompt or guesses a missing receipt.
 async function runCodexWorkspaceTurn(options) {
@@ -40,8 +56,11 @@ async function runCodexWorkspaceTurn(options) {
   if (!homeStat.isDirectory() || homeStat.uid !== process.getuid() || continuation && (home !== continuation.home || [homeStat.dev, homeStat.ino].join(':') !== continuation.homeIdentity)) fail('CODEX_SOURCE_CHANGED', 'Codex 来源目录已变化，请重新接入');
   const canonicalCwd = fs.realpathSync(cwd), cwdStat = fs.statSync(canonicalCwd);
   if (!cwdStat.isDirectory()) fail('CODEX_CWD_INVALID', '工作目录无效');
+  const finalHomeEnv = explicit ? codexHomeEnvironment(runEnv, home) : { ...runEnv, CODEX_HOME: home };
+  const runtime = explicitRuntime(binary, finalHomeEnv);
   const stableMcp = stableMcpIdentity(options);
   const environmentIdentity = sha({ home, identity: [homeStat.dev, homeStat.ino], binary, binaryIdentity: [binaryStat.dev, binaryStat.ino, binaryStat.size, binaryStat.mtimeMs], cwd,
+    ...(runtime.identities.length > 1 ? { pairedRuntimeIdentity: runtime.identities } : {}),
     ...(explicit ? { homeId: explicit.id, cwdIdentity: [cwdStat.dev, cwdStat.ino], credentialStore: explicit.credentialStore || null } : {}),
     ...(authorization ? { authKind: authorization.authKind, authorizationIdentity: authorization.authorizationIdentity } : {}),
     ...(stableMcp.length ? { mcpServers: stableMcp } : {}) });
@@ -51,12 +70,15 @@ async function runCodexWorkspaceTurn(options) {
     checkBeforeExecute({ signal, beforeExecute });
     authorization?.guard();
     if (explicit) validateCodexHome(explicit);
+    const currentRuntime = explicitRuntime(binary, finalHomeEnv);
+    if (JSON.stringify(currentRuntime.identities) !== JSON.stringify(runtime.identities) || currentRuntime.pathPrefix !== runtime.pathPrefix)
+      fail('CODEX_SOURCE_CHANGED', 'Codex 配套执行程序已变化，未切换其他安装');
     const current = fs.statSync(home), executable = fs.statSync(binary), currentCwd = fs.statSync(canonicalCwd);
     if (fs.realpathSync(bin) !== binary || fs.realpathSync(cwd) !== canonicalCwd || currentCwd.dev !== cwdStat.dev || currentCwd.ino !== cwdStat.ino || fs.realpathSync(requestedHome) !== home || current.dev !== homeStat.dev || current.ino !== homeStat.ino ||
         executable.dev !== binaryStat.dev || executable.ino !== binaryStat.ino || executable.size !== binaryStat.size || executable.mtimeMs !== binaryStat.mtimeMs) fail('CODEX_SOURCE_CHANGED', 'Codex 执行来源已变化');
   };
   guard();
-  const client = new CodexAppServerClient({ bin: binary, cwd, env: explicit ? codexHomeEnvironment(runEnv, home) : { ...runEnv, CODEX_HOME: home }, beforeExecute: guard,
+  const client = new CodexAppServerClient({ bin: binary, cwd, env: runtime.env, beforeExecute: guard,
     credentialStore: explicit?.credentialStore, mcpServers: options.mcpServers, runtimeAuthorization: authorization,
     onPermission: (params, operation) => onPermission?.({
       options: [{ optionId: 'accept', kind: 'allow_once' }],

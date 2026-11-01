@@ -213,7 +213,8 @@ class AgentRuntime {
       if (typeof opts.onDispatch === 'function') await opts.onDispatch();
       beforeExecute(opts);
       try {
-        const result = await this.runAgent({ ...opts, cwd, bin });
+        const result = await this.runAgent({ ...opts, cwd, bin, ...(launch?.product === 'codex' ? { env: runEnv,
+          expectedLaunchIdentity: opts.expectedLaunchIdentity || launch.identity } : {}) });
         if (result.sessionId && typeof opts.onSession === 'function') await opts.onSession(result);
         return result;
       } catch (error) {

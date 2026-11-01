@@ -1,6 +1,6 @@
 # OpenBot 1.0.22 实测与交付记录
 
-更新：2026-11-01。**候选已验收，正式 App 仍为 1.0.21，尚未安装。**
+更新：2026-11-01。**正式 1.0.22 已完成 A–H 安装、两次正常退出归档及最终普通重开验收。用户新增的完整 Harness 项目开发/编译验证正在执行，不能用 CLI 小工具成绩代表完整 App 能力。**
 
 产品冻结 `296b300b`；文档后续提交不改变产品摘要。受管构建 `build.16glcsw5` 位于已核验 SanDisk。source `072557a4a44499f4a4dfb5689f0410aa5a37eab1188200fda36e77c96900d815`；ASAR `4f7b2c73592e0d45d95f27aeb254748e0e2b00624f1568e6d386d6e5a933a559`。
 
@@ -10,9 +10,9 @@
 - 修正文字派单仍限制 4096 输出 token 的路径，统一为既有 16384 上限，并保持原任务剩余时间内的有界预算；结果未知仍不自动重放。
 - 结构化交付优先于默认结论格式；验收器按实际列表判断删除，避免把独立提示文字误判为残留条目。
 - 桌面与外部执行器输入压缩保留必要上下文关系，摘录维持低信任；原始历史独立保存。
-- 备份位置允许两个固定 UUID 的 APFS 卷，候选隔离资料已实际使用 SanDisk；正式旧资料迁移仍须单独完成。
+- 备份位置允许两个固定 UUID 的 APFS 卷，正式恢复路径已迁至 SanDisk，两次正常退出归档均验证通过。
 
-## 十轮真实任务
+## 十轮真实任务（appgen 当前仅为 CLI 工具）
 
 同一 dsh/deepseek-flash 绑定的十个预规划 Bot，各执行一题；未重放未知任务。以下时间为任务执行时间，不含排队与验收；token 仅列实际保留的用量，未知不算零。
 
@@ -53,7 +53,21 @@ Luna 查看最终网页和原生界面截图：主要信息可读、980 窄窗�
 
 审计器拒绝缺任务/回执、未支持检查、自报通过、重复记录膨胀，并使 unknown 与通过记录的处理不受输入顺序影响。它只检查所提交观察的一致性，不证明观察真实性。新增严格确认门要求 `confirmed/not-required`；原十轮中 8 个 done 任务的完整原件缺该字段，故新门下为证据不足，另 2 个原 unknown 留在分母；这不推翻已经独立检查的产物行为，也未修改旧 8/10 评分。新工具保持独立候选，不进入已冻结 App。
 
-正式 1.0.21 正常退出仍会向 T7 写最终归档，与本轮“新备份全部 SanDisk”要求冲突。逐阶段执行器已通过独立审查、10 项隔离测试及真实候选包 3 项只读桥检查；源码 SHA `51546cd1e11862524a49d4e3671227a6dddcdd903cb6c24e814e077e4558bb8d`。已向用户请求一次例外，范围仅旧版正常退出的最后归档和当前恢复记录引用的最多两份归档复制/校验；未收到答复，尚未执行正式阶段。源码非强推至 GitHub 的 `codex/consolidation-20261022`；分叉的远端 main 未覆盖。对比站本地源文案已更新，未远端部署。
+用户明确批准一次 T7 例外后，旧版正常退出并完成最后归档，仅复制两份恢复记录引用的归档，T7 原件保留。逐阶段执行器已完成 A–H，正式 App 为 1.0.22。配对 App/资料备份、迁移映射、源码/UI/依赖和深严签名均核对通过。正式两次正常退出分别生成不同 SanDisk 归档，每份 273 文件由独立审查者逐 SHA 复验；最终普通重开 PID 93529，版本、CLI 和真实窗口均匹配。
+
+341 个资料文件全部保留，19 个 Bot、48 条有序消息、凭据和任务保持；26 个变化文件的 46 项差异已逐项核实，涉及保存时间、SSH 隧道本机端口、已有任务投影及 Chromium 维护状态，不声称所有字节相同。首次打开约 83 秒，后两次约 3/5 秒；最初瞬时句柄停止与 provenance 属性变化证据均保留，不猜测根因。原生图审覆盖首页、会话导航、1440/980 窗口和重开首页，设置、工作区及深色未验。本次为 ad-hoc 签名 app-only 升级，无 DMG、未公证、未公开下载发布。
+
+源码非强推至 GitHub 的 `codex/consolidation-20261022`，分叉的远端 main 未覆盖。对比页本地文案已更新；实际核查发现官网 `/openbot/compare/` 为 404，线上同步仍待完成。
+
+## 新增优先项：完整 Harness 项目开发与编译
+
+用户明确要求 Bot 能写与编译真正的 App 和网页，应复用 Codex 等已有 Harness。原生桌面任务和统一工作空间已传递 cwd、模型绑定、权限及 native 执行；普通 `openbot exec` 却经 text-only 外部入口，拒绝 native Bot，当前 appgen 又限定 Node CLI/全文 JSON 代码。因此上述十轮不是完整 App 项目能力验收。
+
+两次新任务实际通过隔离 OpenBot 原生入口调用 Codex，因独立 CLI 缺少 `codex-code-mode-host`，连文件与命令工具都未能运行；虽返回 done，实际产物验收均失败。改用本机已有桌面包内的完整 Codex 运行时后，真实 OpenBot 任务写出网页项目并运行 build，独立浏览器 12 项行为检查通过；另一实际任务写出 Swift/AppKit 工程并编译为 arm64 `.app`，持久化自测通过。Mac GUI 已显示输入文字，但保存受该生成 App 的 SanDisk 权限提示阻塞，等待用户决定；未记为保存或重开通过。
+
+owner CLI 到原 TaskBoard/native/workspace 的薄接线已合源码，不放宽外部 grant。一次实际 owner CLI 任务写入精确 nonce 并构建，三个产物 SHA 与已验网页一致，结果与 Bot 执行回执一致。另一同 Bot/Thread 的三轮真实 App Server 执行复用相同原生 session ID 和 NativeSessionLink，模式为 start/resume/正常退出重开后 resume，文件三行逐字正确；原生 Home 配置和凭据 SHA 未变，三个源码实例均正常退出并通过完整 SanDisk 归档验证。会话创建与发送由公开命令驱动，不冒称模型自主决定会话生命周期。
+
+独立源码审查发现 App Server 自动发现仍可能优先不完整旧安装，已改为自动优先同安装 binary/helper 完整者；显式覆盖不回退，无完整安装时保留旧兼容顺序。最终针对回归 18 项通过，UI 基线 450 资源保持。源码升为 1.0.23，尚待新包与正式安装验收；原正式 1.0.22 证据仍独立保留。详见 `docs/native-project-development.md`。
 
 ## 证据入口
 
@@ -67,5 +81,6 @@ Luna 查看最终网页和原生界面截图：主要信息可读、980 窄窗�
 - `agents/routing/REPORT.md`：路由分层现状及未合入候选。
 - `agents/benchmark-expansion/`：PiAgent 与 Kimi 原生执行及候选。
 - `agents/benchmark-expansion/parent-independent-tests.tap`、`parent-independent-smoke.json`：父代理复验可运行工具；`real-receipt-compatibility.json` 为只读原件兼容性审计。
-- `agents/install/independent-review.json`：逐阶段执行器的独立准备审查，不是正式安装回执。
-- `agents/install/install-plan.json`、`evidence/retention.json`：待执行的正式迁移方案与保留清单。
+- `agents/install/formal-native.json`、`ceremony-journal.json`、`final-review/acceptance-ready.json`：正式 A–H、两次退出、业务保留及独立验收。
+- `agents/install/install-plan.json`、`evidence/retention.json`：原冻结迁移方案与当前保留清单。
+- `agents/harness-build-probe/actual-attempt-receipt.json`：完整项目开发首次实测失败及原始事件。

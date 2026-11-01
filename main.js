@@ -137,6 +137,7 @@ const fileViewerLib = require('./src/file-viewer');
 const { NodeClient } = require('./src/remote');
 const { BotServiceManager } = require('./src/bot-service-manager');
 const { CliBridge } = require('./src/cli-bridge');
+const { OwnerNativeBridge, guardOwnerNativeTask, bindingIdentity } = require('./src/owner-native-bridge');
 const { ThreadSubscriptions, validateConfig: validateSuperbotConfig, routeFollowup: superbotRoute } = require('./src/superbot-thread');
 let botServiceManager;
 function botServices() {
@@ -222,6 +223,9 @@ function cliBridgeHost() {
     availabilityForBot: bot => botServices().availability(bot),
     grantAuthorizations: () => botServices().grantAuthorizations(),
     benchmarkAction,
+    nativeAdapter: new OwnerNativeBridge({ getBot: botById,
+      board: { get: id => board.get(id), list: () => board.list(), cancel: id => board.cancel(id) },
+      dispatch: dispatchOwnerTask }),
     observeExecution: (options, execute) => withBotActivity({ bot: botById(options.botId), source: 'cli-bridge',
       runId: options.id, signal: options.signal }, execute),
     assertOpen: assertExecutionOpen, beforeMutation: settingsCommitContext.assertCurrent,
@@ -1653,6 +1657,7 @@ function assertTaskBot(task) {
     throw Object.assign(new Error('机器人已删除，未启动派单执行器'), { code: 'BOT_REMOVED' });
   }
   const bot = currentState.bots.find(value => value.id === task.botId);
+  if (task.ownerNative || task.id?.startsWith('ownernative_')) guardOwnerNativeTask(task, bot);
   if ((task.executorKind === 'remote') !== (bot.executionLocation === 'node')) throw Object.assign(new Error('Bot 执行位置已变化，原任务已停止'), { code: 'EXECUTION_TARGET_CHANGED' });
 }
 
@@ -3704,7 +3709,7 @@ async function stopDesktopChat(streamId) {
 
 // Both owner benchmark control and the workbench use this exact dispatch path.
 // trustedTaskId is supplied only by the host, never read from renderer input.
-function dispatchOwnerTask(req, trustedTaskId) {
+function dispatchOwnerTask(req, trustedTaskId, trustedNative) {
   assertExecutionOpen();
   const r = req || {};
   if (trustedTaskId && board.get(trustedTaskId)) {
@@ -3771,7 +3776,10 @@ function dispatchOwnerTask(req, trustedTaskId) {
 
   const attachNames = Array.isArray(r.attach) ? r.attach.slice(0, 8).map(String) : [];
   const files = (bot.files || []).filter((f) => f && attachNames.indexOf(f.name) >= 0);
-  const cwd = store.ensureWork(bot.id);
+  if (trustedNative && (!trustedTaskId?.startsWith('ownernative_') || apiTarget || r.agentId || r.transport ||
+      trustedNative.bindingIdentity !== bindingIdentity(bot)))
+    throw Object.assign(new Error('owner 原生派单归属无效'), { code: 'CLI_NATIVE_TASK_INVALID' });
+  const cwd = trustedNative ? trustedNative.workspace.cwd : store.ensureWork(bot.id);
 
   const task = tasksLib.newTask({
     id: trustedTaskId,
@@ -3788,6 +3796,10 @@ function dispatchOwnerTask(req, trustedTaskId) {
     timeoutMs: Number(r.timeoutMs) || tasksLib.LIMITS.timeoutMs
   });
   task.runId = task.id;
+  if (trustedNative) {
+    task.ownerNative = structuredClone(trustedNative);
+    guardOwnerNativeTask(task, bot);
+  }
   task.prompt = tasksLib.composeDispatchPrompt({ bot, task, files, ...desktopContextOptions(bot, task) });
   try { beforeBrowserEnqueue(task); board.enqueue(task); } catch (e) { return { ok: false, code: e.code || 'TASK_NOT_SAVED', message: '任务未能保存：' + e.message }; }
   return { ok: true, task: tasksLib.publicTask(task) };

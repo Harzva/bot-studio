@@ -20,7 +20,7 @@ function localTask(task) {
     try { validateAguiExecution(task.aguiExecution); } catch (_) { return false; }
   }
   return plain(task) && identifier(task.id) && validBotId(task.botId) &&
-    (task.runId === undefined || identifier(task.runId)) && ['api', 'cli', 'acp', 'agui'].includes(task.transport) && !remote(task);
+    (task.runId === undefined || identifier(task.runId)) && ['api', 'cli', 'acp', 'agui', ...(task.agentId === 'codex' ? ['appserver'] : [])].includes(task.transport) && !remote(task);
 }
 function sync(value) {
   if (value && typeof value.then === 'function') {

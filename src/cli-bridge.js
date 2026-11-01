@@ -57,6 +57,7 @@ class CliBridge {
     // accepted with exactly their recorded scopes and Bot visibility.
     if (options.grantAuthorizations !== undefined && typeof options.grantAuthorizations !== 'function') fail('INVALID_HOST', 'grantAuthorizations 需要函数。');
     if (options.benchmarkAction !== undefined && typeof options.benchmarkAction !== 'function') fail('INVALID_HOST', 'benchmarkAction 需要函数。');
+    this.nativeAdapter = options.nativeAdapter || null;
     this.benchmarkAction = options.benchmarkAction || null;
     this.grantAuthorizations = options.grantAuthorizations || (() => []);
     this.maxConcurrent = Number.isInteger(options.maxConcurrent) && options.maxConcurrent > 0 ? Math.min(options.maxConcurrent, 8) : 2;
@@ -83,11 +84,15 @@ class CliBridge {
     catch (_) { return 'MODEL_UNCONFIGURED'; }
   }
 
-  bots() {
+  bots(principal = { kind: 'owner' }) {
     return (this.getState().bots || []).map(bot => ({ id: bot.id, name: bot.name || bot.id,
       harness: bot.harness || '', model: bot.model || '', providerId: bot.providerId || '',
-      agentId: bot.agent?.id || null, executionLocation: bot.executionLocation || 'local',
-      available: !this.availabilityOf(bot), reason: this.availabilityOf(bot) || null }));
+      agentId: bot.agent?.id || null, nativeModel: bot.agent?.model || '', executionLocation: bot.executionLocation || 'local',
+      textAvailable: !this.availabilityOf(bot), workspaceAvailable: principal.kind === 'owner' && this.nativeAdapter?.available(bot) === true,
+      available: !this.availabilityOf(bot) || principal.kind === 'owner' && this.nativeAdapter?.available(bot) === true,
+      reason: this.availabilityOf(bot) || null,
+      workspacePolicy: principal.kind === 'owner' ? 'owner-only; existing directory; saved native model; preflight required' : 'text-only; native workspace unavailable',
+      workspaceSessionMode: principal.kind === 'owner' && bot.agent?.id ? (bot.workspaceBinding ? 'existing-workspace-lane' : 'oneshot') : null }));
   }
 
   resolveBot(reference) {
@@ -125,13 +130,19 @@ class CliBridge {
     return view;
   }
 
-  async dispatch({ bot, text }, principal = { kind: 'owner' }) {
+  async dispatch({ bot, text, workspace }, principal = { kind: 'owner' }) {
     this.ready();
     this.requireScope(principal, 'bot:invoke');
     // Visibility first: a grant principal must not learn anything about bots
     // outside its publication, including why they are unavailable.
     const entry = this.resolveBot(bot);
     this.requireOwnBot(principal, entry.id);
+    if (workspace !== undefined) {
+      if (principal.kind !== 'owner') fail('CLI_SCOPE_DENIED', '工程派单只允许本机 owner。');
+      if (!this.nativeAdapter) fail('CLI_NATIVE_UNAVAILABLE', '原生工程入口尚未接线。');
+      this.beforeMutation();
+      return this.nativeAdapter.submit({ botId: entry.id, text, workspace }, principal);
+    }
     const live = this.requireBot(bot);
     if (typeof text !== 'string' || !text.trim()) fail('INVALID_ARGUMENT', '任务内容不能为空。');
     if (text.length > TEXT_LIMIT) fail('INVALID_ARGUMENT', `任务内容最长 ${TEXT_LIMIT} 字符。`);
@@ -168,6 +179,7 @@ class CliBridge {
 
   task(id, principal = { kind: 'owner' }) {
     this.requireScope(principal, 'bot:read');
+    if (this.nativeAdapter?.owns(id)) return this.nativeAdapter.get(id, principal);
     const job = this.jobs.get(id);
     if (!job) fail('CLI_TASK_NOT_FOUND', '任务不存在或不属于本机 CLI。');
     this.requireOwnBot(principal, job.botId);
@@ -176,7 +188,8 @@ class CliBridge {
 
   tasks({ bot, status, limit } = {}, principal = { kind: 'owner' }) {
     this.requireScope(principal, 'bot:read');
-    let list = [...this.jobs.values()].sort((a, b) => b.createdAt - a.createdAt);
+    let list = [...this.jobs.values(), ...(principal.kind === 'owner' && this.nativeAdapter ? this.nativeAdapter.list(principal) : [])]
+      .sort((a, b) => b.createdAt - a.createdAt);
     if (principal.kind === 'grant') list = list.filter(job => job.botId === principal.botId);
     if (bot) { const entry = this.resolveBot(bot); list = list.filter(job => job.botId === entry.id); }
     if (status) { if (!TERMINAL.has(status) && !ACTIVE.has(status)) fail('INVALID_ARGUMENT', 'status 过滤无效。'); list = list.filter(job => job.status === status); }
@@ -186,6 +199,10 @@ class CliBridge {
 
   cancel(id, principal = { kind: 'owner' }) {
     this.requireScope(principal, 'bot:cancel');
+    if (this.nativeAdapter?.owns(id)) {
+      this.ready(); this.beforeMutation();
+      return this.nativeAdapter.cancel(id, principal);
+    }
     const job = this.jobs.get(id);
     if (!job) fail('CLI_TASK_NOT_FOUND', '任务不存在或不属于本机 CLI。');
     this.requireOwnBot(principal, job.botId);
@@ -195,11 +212,12 @@ class CliBridge {
   }
 
   status(principal = { kind: 'owner' }) {
-    const active = [...this.jobs.values()].filter(job => ACTIVE.has(job.status) &&
-      (principal.kind === 'owner' || job.botId === principal.botId));
+    const visible = [...this.jobs.values()].filter(job => principal.kind === 'owner' || job.botId === principal.botId);
+    if (principal.kind === 'owner' && this.nativeAdapter) visible.push(...this.nativeAdapter.list(principal));
+    const active = visible.filter(job => ACTIVE.has(job.taskBoardStatus || job.status));
     return { ok: true, running: Boolean(this.server), port: this.server?.address()?.port || null,
       appVersion: this.appVersion(), maxConcurrent: this.maxConcurrent,
-      authKind: principal.kind, active: active.length, total: principal.kind === 'owner' ? this.jobs.size : active.length,
+      authKind: principal.kind, active: active.length, total: principal.kind === 'owner' ? visible.length : active.length,
       journalError: Boolean(this.journalError),
       tasks: [...active].map(job => this.snapshot(job)) };
   }
@@ -315,14 +333,14 @@ class CliBridge {
     const route = `${req.method} ${url.pathname}`;
     this.requireScope(principal, 'bot:read');
     if (route === 'GET /v1/bots') {
-      const bots = principal.kind === 'grant' ? this.bots().filter(bot => bot.id === principal.botId) : this.bots();
+      const bots = principal.kind === 'grant' ? this.bots(principal).filter(bot => bot.id === principal.botId) : this.bots(principal);
       return this.respond(res, 200, { ok: true, bots });
     }
     if (/^GET \/v1\/bots\/[^/]+$/.test(route)) {
       const reference = decodeURIComponent(url.pathname.split('/')[3]);
       const entry = this.resolveBot(reference);
       if (principal.kind === 'grant' && entry.id !== principal.botId) fail('CLI_SCOPE_DENIED', '该调用凭据只能访问其发布对应的 Bot。');
-      return this.respond(res, 200, { ok: true, bot: entry });
+      return this.respond(res, 200, { ok: true, bot: this.bots(principal).find(bot => bot.id === entry.id) });
     }
     if (route === 'GET /v1/status') return this.respond(res, 200, this.status(principal));
     if (route === 'GET /v1/tasks') {
@@ -335,7 +353,7 @@ class CliBridge {
     if (route === 'POST /v1/tasks') {
       const body = await this.readBody(req);
       if (!plain(body)) fail('INVALID_ARGUMENT', '请求体必须是对象。');
-      if (Object.keys(body).some(key => !['bot', 'text'].includes(key))) fail('INVALID_ARGUMENT', '请求含无效字段。');
+      if (Object.keys(body).some(key => !['bot', 'text', 'workspace'].includes(key))) fail('INVALID_ARGUMENT', '请求含无效字段。');
       return this.respond(res, 200, { ok: true, task: await this.dispatch(body, principal) });
     }
     if (/^POST \/v1\/tasks\/[^/]+\/cancel$/.test(route)) {
@@ -355,7 +373,7 @@ class CliBridge {
   }
 
   isBusy() {
-    return [...this.jobs.values()].some(job => ACTIVE.has(job.status));
+    return this.status().active > 0;
   }
 
   async close() {

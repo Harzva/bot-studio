@@ -14,6 +14,7 @@ const USAGE = `OpenBot CLI — 把任务真实派发给桌面 OpenBot 的 Bot �
   openbot bot <名称|ID>                 查看 Bot 详情（harness/模型/绑定）
   openbot exec -b <bot> <任务文本>       派发并等待结果（默认）
       别名: run；-b 可重复，向多个 Bot 各派一份并等待全部结束
+      --workspace <绝对目录>             owner 原生工程派单，保存的 native Bot 与模型；沿用原生会话策略（工作空间绑定可复用）
       --stdin                            从管道读取任务文本
       --no-wait                          只派发不等待（等同 send）
       --timeout <秒>                     等待超时（默认 900）
@@ -224,7 +225,7 @@ async function main() {
     const { bots } = await api('GET', '/v1/bots');
     if (JSON_OUT) return emit({ bots });
     return emit(bots.map(bot => bot.available
-      ? `[可执行] ${bot.name}  harness=${bot.harness || '-'} model=${bot.model || '-'}  ${bot.id}`
+      ? `[${bot.textAvailable === false && bot.workspaceAvailable ? '工程入口·需--workspace' : '可执行'}] ${bot.name}  harness=${bot.agentId || bot.harness || '-'} model=${bot.agentId ? bot.nativeModel || '-' : bot.model || '-'}  ${bot.id}`
       : `[不可执行] ${bot.name} — ${bot.reason || '未知原因'}  ${bot.id}`).join('\n'));
   }
   if (command === 'bot') {
@@ -233,10 +234,12 @@ async function main() {
     if (JSON_OUT) return emit({ bot });
     return emit([
       `name:     ${bot.name}`, `id:       ${bot.id}`,
-      `harness:  ${bot.harness || '-'}`, `model:    ${bot.model || '-'}`,
+      `harness:  ${bot.agentId || bot.harness || '-'}`, `model:    ${bot.agentId ? bot.nativeModel || '-' : bot.model || '-'}`,
+      `textAvailable: ${bot.textAvailable ?? bot.available}`, `workspaceAvailable: ${bot.workspaceAvailable || false}`,
+      ...(bot.workspaceAvailable ? [`workspacePolicy: owner-only / saved native binding / session=${bot.workspaceSessionMode || 'existing-native-policy'} / preflight required`] : []),
       `provider: ${bot.providerId || '-'}`, `location: ${bot.executionLocation || '-'}`,
       `agent:    ${bot.agentId || '-'}`,
-      bot.available ? `state:    可执行（默认按保存的执行器绑定执行）` : `state:    不可执行 — ${bot.reason}`,
+      bot.available ? `state:    ${bot.textAvailable === false && bot.workspaceAvailable ? '工程入口可用；必须显式 --workspace，保存绑定与原有会话策略，实际执行前检查' : '可执行（默认按保存的执行器绑定执行）'}` : `state:    不可执行 — ${bot.reason}`,
     ].join('\n'));
   }
   const implicitExec = !COMMANDS.has(command) && globalBot.length > 0;
@@ -244,16 +247,22 @@ async function main() {
     const targets = [...globalBot];
     let args = implicitExec ? [command, ...rest] : [...rest];
     let localTimeout = null;
+    let workspace;
     for (let scan = 0; scan < args.length; scan += 1) {
       if (args[scan] === '-b' || args[scan] === '--bot') { targets.push(args[scan + 1] ?? fail('-b 需要一个 Bot 名称。')); args.splice(scan, 2); scan -= 1; }
       else if (args[scan] === '--timeout') { localTimeout = Number(args[scan + 1] ?? fail('--timeout 需要秒数。')); args.splice(scan, 2); scan -= 1; }
+      else if (args[scan] === '--workspace') {
+        if (workspace !== undefined || !args[scan + 1] || !path.isAbsolute(args[scan + 1])) fail('--workspace 需要唯一的现存绝对目录。');
+        workspace = args[scan + 1];
+        args.splice(scan, 2); scan -= 1;
+      }
     }
     if (!targets.length) fail('请用 -b 指定要派活的 Bot，例如 openbot -b lily "任务"。');
     const noWait = command === 'send' || args.includes('--no-wait');
     const text = textFrom(args.filter(arg => arg !== '--no-wait'));
     const tasks = [];
     for (const target of targets) {
-      const { task } = await api('POST', '/v1/tasks', { bot: target, text });
+      const { task } = await api('POST', '/v1/tasks', { bot: target, text, ...(workspace === undefined ? {} : { workspace }) });
       tasks.push(task);
     }
     if (noWait) {
@@ -262,7 +271,12 @@ async function main() {
     }
     const settled = [];
     for (const task of tasks) settled.push(await waitTask(api, task.id, localTimeout ?? timeout));
-    if (JSON_OUT) return emit({ tasks: settled });
+    if (JSON_OUT) {
+      emit({ tasks: settled });
+      process.exitCode = settled.some(task => task.status === 'failed' || task.status === 'canceled') ? 1
+        : settled.some(task => task.status === 'unknown') ? 3 : 0;
+      return;
+    }
     const output = settled.map(taskText).join('\n' + '-'.repeat(40) + '\n');
     process.stdout.write(output + '\n');
     if (settled.some(task => task.status === 'failed' || task.status === 'canceled')) process.exit(1);

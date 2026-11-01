@@ -17,7 +17,9 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 const { resolveBuddyLaunch } = require('./buddy-launch');
-const { executorFileIdentity } = require('./executor-file-identity');
+const { executorFileIdentity, assertExecutorExecutable } = require('./executor-file-identity');
+const { resolveCodexCliLaunch } = require('./codex-runtime-resolver');
+const isCodex = spec => spec?.id === 'codex' && !spec.adapter;
 const isBuddy = spec => ['codebuddy', 'workbuddy'].includes(spec?.id) && !spec.adapter;
 function launchIdentity(launch) {
   const identities = launch.identityPaths.map(executorFileIdentity);
@@ -25,6 +27,24 @@ function launchIdentity(launch) {
     .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 }
 function agentLaunch(spec, opts = {}) {
+  if (isCodex(spec)) {
+    const env = opts.env || process.env;
+    const bin = opts.bin !== undefined ? opts.bin : spec.bin !== 'codex' ? spec.bin : undefined;
+    const launch = resolveCodexCliLaunch({ ...opts.codexRuntimeOptions, env, bin, cwd: opts.cwd,
+      pathEnv: opts.pathEnv ?? env.PATH ?? process.env.PATH });
+    if (!launch) {
+      if (!opts.allowMissingLaunch && (bin !== undefined || env.OPENBOT_CODEX_BIN !== undefined))
+        throw Object.assign(new Error('指定的 Codex 执行程序不可用，未切换其他安装'), { code: 'BOT_EXECUTOR_UNAVAILABLE' });
+      return null;
+    }
+    try {
+      const current = launchIdentity(launch);
+      if (opts.expectedLaunchIdentity && JSON.stringify(current) !== JSON.stringify(opts.expectedLaunchIdentity)) throw Error('Changed runtime');
+      launch.identity = current;
+      launch.command = fs.realpathSync(launch.command);
+    } catch (_) { throw Object.assign(new Error('Codex 配套运行时已变化，请重新检查'), { code: 'EXECUTOR_EXECUTABLE_CHANGED' }); }
+    return launch;
+  }
   if (!isBuddy(spec)) return null;
   const env = { ...(opts.env || process.env) };
   if (spec.id === 'codebuddy' && opts.bin) env.OPENBOT_CODEBUDDY_BIN = opts.bin;
@@ -312,9 +332,11 @@ async function detectAgents(opts) {
   const pathEnv = o.pathEnv || process.env.PATH || '';
   const list = o.catalog || CATALOG;
   const res = await Promise.all(list.map(async (spec) => {
-    const launch = isBuddy(spec) ? resolveBuddyLaunch(spec.id, { env: o.env || process.env, pathEnv }) : null;
-    const found = isBuddy(spec) ? launch?.path || '' : findBin(spec.bin, pathEnv);
-    const version = launch ? launch.version || '' : found ? await probeVersion(found, o.versionTimeout || 2500, o.env) : '';
+    const launch = isCodex(spec) ? agentLaunch(spec, { ...o, pathEnv, allowMissingLaunch: true })
+      : isBuddy(spec) ? resolveBuddyLaunch(spec.id, { env: o.env || process.env, pathEnv }) : null;
+    const found = isBuddy(spec) || isCodex(spec) ? launch?.path || '' : findBin(spec.bin, pathEnv);
+    const version = launch && !isCodex(spec) ? launch.version || '' : found ? await probeVersion(found, o.versionTimeout || 2500, launch?.env || o.env) : '';
+    if (launch?.identity) launch.identity.forEach(assertExecutorExecutable);
     return {
       id: spec.id,
       name: spec.name,
@@ -324,7 +346,7 @@ async function detectAgents(opts) {
       path: found,
       installed: !!found,
       version,
-      ...(launch ? { launchIdentity: launchIdentity(launch) } : {}),
+      ...(launch ? { launchIdentity: launch.identity || launchIdentity(launch) } : {}),
       adapter: adapterRegistry.get(spec.id) ? { sha256: adapterRegistry.digest(spec.id),
         ...projectCapabilities(adapterRegistry.get(spec.id)) } : null,
       authentication: 'unknown',
@@ -1068,7 +1090,8 @@ async function runAgent(opts) {
     try { checkBeforeExecute(o); }
     catch (e) { reject(e); return; }
     try {
-      child = (o.spawn || spawn)(bin, args, { cwd, env: o.env || process.env, detached: !IS_WIN, stdio: ['pipe', 'pipe', 'pipe'] });
+      if (launch?.identity) launch.identity.forEach(assertExecutorExecutable);
+      child = (o.spawn || spawn)(launch?.product === 'codex' ? launch.command : bin, args, { cwd, env: launch?.product === 'codex' ? launch.env : o.env || process.env, detached: !IS_WIN, stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) { reject(new Error('启动失败：' + redactMcpSecrets(e.message, mcpServers))); return; }
     const record = ownChild(child, null, cwd, o.processOwner);
     let buf = '', text = '', errBuf = '', protocolError = '', outputBytes = 0;

@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "1.0.22",
+  "version": "1.0.23",
   "openbotMobileWeb": 1,
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
