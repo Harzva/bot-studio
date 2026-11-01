@@ -102,3 +102,23 @@
 - **ACP 官方 v1**：[认证](https://agentclientprotocol.com/protocol/v1/authentication)、[会话配置](https://agentclientprotocol.com/protocol/v1/session-config-options)、[会话建立](https://agentclientprotocol.com/protocol/v1/session-setup)、[取消](https://agentclientprotocol.com/protocol/v1/cancellation)。以协商协议与能力为准，不把 v2 草案方法混入当前客户端。
 
 本路线只补文档与后续验收要求；没有实施自动选路、凭据迁移、Pi RPC 改接或产品代码移植。
+
+## 上游参考补充 2：nightly-labs/openbot 开源版全量考察（2026-11-01）
+
+MIT→PolyForm 切换前的 Apache 版本即我们 1.0.18 的同源前身。其当前 main 分支做法：
+
+| 他们做的 | 我们现状 | 差距与行动 |
+| --- | --- | --- |
+| SQLite (`openbot.db`) 作为唯一事件日志和投影 | JSON 文件持久化 | **1.0.20 候选**：任务板迁 SQLite，获得可查询性、事务和崩溃恢复 |
+| 每 agent 上下文自动压缩（窗口将满前折叠旧消息） | 无（STREAM_INCOMPLETE 已暴露此瓶颈） | **1.0.20 候选**：上下文水位监测 + 确定性折叠（原文保留，摘要以系统提示渲染） |
+| 跨 provider 会话稳定（换 Codex/Grok/Claude 同一会话不变） | 会话 sticky 但跨执行器切换 = 新会话 | 差距已记录；需按适配器能力逐个验证 |
+| WebRTC v3 远程访问（mobile 通过 Expo Go） | 无（本地优先） | 暂不采纳：隐私边界优先，CLI/MCP 已够远程调度 |
+| 嵌入式浏览器（沙箱 Electron session） | 部分已有（browser tool） | 差距不大；可补沙箱隔离 |
+| Webhooks 外部触发 | 飞书渠道 + CLI/MCP | 可作为额外触发入口，与两级准入集成 |
+| Multi-tenant macOS host 包 | 无（单机单用户） | 与本地优先不冲突；可后做 |
+| maxTokens 由 agent 驱动器自行管理 | 外部执行器硬编码 16384 | **已修**（ba6dfcc9） |
+| 文件传输带 `.openbot-transfer.json` manifest（SHA-256/所有权/接收者） | 任务结果直接回写消息 | **1.0.20 候选**：产物回执加 manifest 字段 |
+
+关键架构差异：他们用 `danger-full-access` + `approvalPolicy: never`（首次同意后无逐操作确认）——我们选择更安全的路径（监督者独立核验 + unknown 纪律 + 权限拒绝），值得保持。
+
+上下文压缩是**最有价值的可借鉴项**：直接解决 STREAM_INCOMPLETE 和长会话质量衰减。
