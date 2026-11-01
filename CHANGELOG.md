@@ -1,3 +1,10 @@
+## 1.0.21 — BenchmarkBot 状态同步 + 自动评分（2026-11-01）
+
+- BenchmarkBot 状态从磁盘重读（reload）：外部评分/CLI 直写对运行中进程可见。
+- 任务终结自动评分钩子：直通挑战完成后自动调 scoreRound 并升降难度。
+- `benchmark` 命令加入 CLI 白名单；CLI 桥新增 `POST /v1/benchmark` 路由。
+- 验收：benchmark-bot 6/6、superbot-thread 6/6、ui-baseline 通过。
+
 ## 1.0.20 — 上下文压缩 + maxTokens 16384 + BenchmarkBot RSI（2026-11-01）
 
 - 上下文自动压缩（`src/context-compact.js`，CodeBuddy/Kimi 3.1 实现，ZCode 审查集成）：外部执行器长会话在进入组装前确定性折叠旧消息（maxChars 60000/keepRecent 16），解决 STREAM_INCOMPLETE。
