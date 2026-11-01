@@ -17,6 +17,7 @@ const { ToolHistory } = require('./tool-history');
 const { cancelDelegatedTasks } = require('./organization');
 const { readJson, writeJson, validBotId } = require('./persistence');
 const { checkAbort } = require('./tools');
+const { compactContext } = require('./context-compact');
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
 const ALLOWED_TOOLS = ['bots_list', 'primary_get', 'tasks_dispatch', 'tasks_wait', 'tasks_list', 'tasks_cancel',
@@ -283,7 +284,10 @@ class ExternalExecutor {
     this.active.set(run.id, run);
     try {
       guard();
-      const isolated = isolatedBot(bot, options.messages.map(message => ({ role: message.role, text: message.text })));
+      const rawMessages = options.messages.map(message => ({ role: message.role, text: message.text }));
+      // Super 模式上下文压缩：长会话在进入组装前折叠旧消息，防止 STREAM_INCOMPLETE
+      const compacted = compactContext(rawMessages, { maxChars: 60000, keepRecent: 16, minKeep: 2 });
+      const isolated = isolatedBot(bot, compacted.messages);
       // Identity/persona remain useful; private local memory/files never cross
       // into an external principal's conversation by implicit context assembly.
       const visibleBots = toolsEnabled ? this.runtime.state.bots.filter(value => !(value.agent && value.agent.id)) : [bot];

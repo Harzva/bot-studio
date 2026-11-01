@@ -1,3 +1,11 @@
+## 1.0.20 — 上下文压缩 + maxTokens 16384 + BenchmarkBot RSI（2026-11-01）
+
+- 上下文自动压缩（`src/context-compact.js`，CodeBuddy/Kimi 3.1 实现，ZCode 审查集成）：外部执行器长会话在进入组装前确定性折叠旧消息（maxChars 60000/keepRecent 16），解决 STREAM_INCOMPLETE。
+- 外部执行器 maxTokens 2048→16384：外部渠道 Bot 可以写完整脚本、生成页面、起草长文档。
+- BenchmarkBot RSI 循环全链路（1.0.19 延续）+ CLI 桥 `/v1/benchmark` 路由。
+- 多智能体协作验证：CodeBuddy(Kimi 3.1) 写实现 + ZCode 审查集成 + OpenBot Bot 审查代码。
+- 验收：context-compact 4/4、external-executor 1/1、superbot-thread 6/6、benchmark-bot 6/6、ui-baseline 通过。
+
 ## 1.0.19 — BenchmarkBot RSI 循环全链路（2026-11-01）
 
 - BenchmarkBot 出题器（`src/benchmark-bot.js`）：从能力模板生成递增难度挑战（easy→extreme 五档），派发解题 Bot，确定性验收，自动升降难（防抖），状态持久化。
