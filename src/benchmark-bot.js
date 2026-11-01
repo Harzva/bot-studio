@@ -100,8 +100,18 @@ class BenchmarkBot {
 
   get difficulty() { return this.state.currentDifficulty; }
 
+  /** 从磁盘重读状态（外部修改如手动评分、CLI 直写后同步内存副本）。 */
+  reload() {
+    try {
+      const raw = JSON.parse(require('node:fs').readFileSync(this.file, 'utf8'));
+      if (raw.version === 1 && Array.isArray(raw.rounds)) this.state = raw;
+    } catch (_) {}
+    return this;
+  }
+
   /** 生成一道挑战题并派发给解题 Bot。返回挑战对象。 */
   async runRound(config) {
+    this.reload();
     const cfg = validateConfig({ ...config, difficulty: config?.difficulty || this.state.currentDifficulty });
     this.state.currentDifficulty = cfg.difficulty;
     const seed = crypto.randomUUID();
@@ -180,6 +190,7 @@ class BenchmarkBot {
   }
 
   summary() {
+    this.reload();
     const byCapability = {};
     for (const r of this.state.rounds) {
       const key = r.capability;
