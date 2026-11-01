@@ -313,12 +313,12 @@ class ExternalExecutor {
         }
       } : undefined;
       const result = await this.host.runAgentTask({ messages: assembled.messages,
-        signal: controller.signal, maxSteps: toolsEnabled ? 8 : 1,
+        signal: controller.signal, maxSteps: toolsEnabled ? 8 : 1, maxTokens: 16384,
         allowedTools: toolsEnabled ? ALLOWED_TOOLS : [],
         deps: toolsEnabled ? this.dependencies(bot.id, run, guard) : {},
         beforeModel: guard,
         context: { botId: bot.id, runId: run.id, ...(appConnections ? { appConnections } : {}) },
-        callModel: request => { guard(); return this.llm.chatOnce({ ...current.api, ...request, maxTokens: 2048 }); },
+        callModel: request => { guard(); return this.llm.chatOnce({ ...current.api, ...request, maxTokens: request.maxTokens || 16384 }); },
         approve: async request => {
           guard();
           if (request.name === 'tasks_dispatch' && request.args.mode === 'browser') {
