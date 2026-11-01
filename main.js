@@ -6054,6 +6054,15 @@ app.whenReady().then(async () => {
           latest.status === 'done' ? 'completed' : latest.status === 'failed' ? 'failed' : null;
         if (kind) notifyAttention(kind, latest.botId, latest.id);
       }
+      if (extra && extra.final && benchmarkBot) {
+        // BenchmarkBot 自动评分：任务终结时匹配基准轮次并评分
+        setImmediate(() => {
+          try {
+            const match = benchmarkBot.state.rounds.find(r => r.taskId === task.id && r.status === 'dispatched');
+            if (match) benchmarkBot.scoreRound(task.id, { text: String(task.output || '') }, { status: task.status });
+          } catch (_) {}
+        });
+      }
       if (extra && extra.final && superbotEnabled()) {
         // Super 模式续接：直通任务的排队补充说明在任务终结后生成续接任务（仅本机执行器）。
         setImmediate(() => {
