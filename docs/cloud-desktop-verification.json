@@ -1,0 +1,171 @@
+{
+  "schema": 1,
+  "acceptedAt": "2026-10-20T10:10:29.010Z",
+  "status": "accepted-candidate",
+  "capability": "cloud-linux-desktop-v1",
+  "version": "0.10.12",
+  "scope": {
+    "cloudLinuxFullDesktop": true,
+    "macHostDesktop": false,
+    "spaceDesktop": false,
+    "productionDeployed": false,
+    "canonicalAppReplaced": false
+  },
+  "source": {
+    "branch": "codex/desktop-runtime-native",
+    "featureCommit": "d11300bebdebe645263c462fd5ab0cc1710443b0",
+    "uiBaselineCommit": "a241923ef9a080727e5ec6fa43372a5eb292a6cb",
+    "packagingCommit": "85787b58ef88055b97ac51b0bbb5073ead3820c8",
+    "desktopSha256": "0ddf62d4b83dd396c9963ab81e474a4053f15dafbff307d2229e4f959c1e1c7c",
+    "desktopFiles": 249,
+    "nodeSha256": "3a76ea424de6309dda59f28f54c4a7bf71538ea866eee9907c895a0694b44782",
+    "nodeFiles": 130,
+    "uiBaseline": {
+      "ok": true,
+      "schema": 1,
+      "id": "openbot-native-ui-20261020-cloud-desktop",
+      "uiSourceCommit": "d11300bebdebe645263c462fd5ab0cc1710443b0",
+      "kernelSourceCommit": "d11300bebdebe645263c462fd5ab0cc1710443b0",
+      "installedSourceSha256": "7dd255285fd0a749a4f251468afe340f6c7f706e9b9000e56288a0bc89625ae0",
+      "protectedFiles": 88,
+      "inlineStyleBlocks": 1,
+      "protectedSha256": "b77c1db2f5959da7c04062ece45b2869e59bc8ce2fafbeb3f54053a3ade0d84c"
+    }
+  },
+  "cloud": {
+    "nodeImage": "sha256:0aace632c4a0e7a592296eecf2ee4c59138b4aaaa60c74b446590a3d380b159e",
+    "desktopImage": "sha256:65a350263cbb27c0093c79f1f01bed2cd1c6152901151671a55fceb7435bc601",
+    "nodeImageTag": "openbot-desktop-node-verify:20261020-a6-official",
+    "desktopImageTag": "openbot-desktop-verify:20261020-a4",
+    "runtimeSourceInputsMatch": true,
+    "modelFixture": "owned HTTP model responses, real Node/approval/tool/GUI chain; no commercial model account",
+    "modelRequests": 24,
+    "approvals": 22,
+    "checks": 7,
+    "failures": [],
+    "taskOutcomes": [
+      {
+        "status": "failed",
+        "errorCode": "DESKTOP_TASK_INCOMPLETE",
+        "completionStatus": "unknown"
+      },
+      {
+        "status": "failed",
+        "errorCode": "DESKTOP_TASK_INCOMPLETE",
+        "completionStatus": "unknown"
+      }
+    ],
+    "actionLedgerCompletion": "needs-review"
+  },
+  "checks": {
+    "npmCore": {
+      "passed": 986,
+      "total": 986
+    },
+    "npmAdditionalGroups": "passed; overlapping groups are not summed; browser unit group includes one skip",
+    "desktopUnit": {
+      "passed": 71,
+      "failed": 0
+    },
+    "linuxEntrypoint": {
+      "passed": 7,
+      "failed": 0
+    },
+    "uiGuard": {
+      "passed": 39,
+      "protectedFiles": 88,
+      "inlineBlocks": 1,
+      "inherited86Unchanged": true
+    },
+    "sourceDesktopUi": {
+      "passed": 20,
+      "exit": {
+        "code": 0,
+        "signal": null
+      }
+    },
+    "packagedDesktopUi": {
+      "passed": 20,
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "identityProvenance": "release/cloud-ui-invocation.json records exact root launch invocation; receipt itself does not report identity",
+      "authoredFile": {
+        "name": "app-ui-1792490524450.txt",
+        "sha256": "e42ed80ac2ecd93ffb8f841901e2314c782dce5c5991694b846f60cf474008df",
+        "bytes": 88
+      }
+    },
+    "packagedBrowser": {
+      "passed": 8,
+      "exit": {
+        "code": 0,
+        "signal": null
+      }
+    },
+    "packagedBrowserUi": {
+      "passed": 26,
+      "exit": {
+        "code": 0,
+        "signal": null
+      }
+    },
+    "visualReview": "CX Luna accepted final full frame at 1440x940 and 1280x820, readable editor, modal close/card retention, and browser light/dark layouts",
+    "independentReview": "desktop_remote_impl accepted bounded candidate capability; task status and launch provenance limits recorded",
+    "releaseCheck": true,
+    "readOnlyMountedPackage": true,
+    "mountDetached": true
+  },
+  "delivery": {
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-desktop-runtime/delivery/OpenBot-0.10.12-d11300b-arm64.dmg",
+    "dmgSha256": "3c1bf635e37619b55af7722d881cffda2b5482b4820fc213a9909a6f74161380",
+    "asarSha256": "93f11231095041439cb585ea7ba6ad12eec79d19abc279ea821cc50ba05ba692",
+    "sourceSha256": "0ddf62d4b83dd396c9963ab81e474a4053f15dafbff307d2229e4f959c1e1c7c",
+    "productionDependencies": 620,
+    "productionFiles": 66977,
+    "signature": "ad-hoc; not notarized"
+  },
+  "enablement": {
+    "acceptanceVersion": "linux-desktop-v1",
+    "liveProbeRequired": true,
+    "desktopEnabledDefault": false,
+    "primaryBotMustGrantExplicitly": true,
+    "agentTasksRequireToolsPermission": true,
+    "webTaskDefault": "chromium-browser",
+    "desktopTaskMode": "desktop",
+    "automaticBrowserToDesktopEscalation": false
+  },
+  "limitations": [
+    "Screenshot polling about 2 seconds; no video/audio streaming or full local keyboard/IME passthrough",
+    "Fixed 1280x820 Linux desktop; Mac host and workspace instances not enabled",
+    "Workspace transfer limited to flat regular files up to 1 MiB, no overwrites/symlinks/hardlinks",
+    "Desktop Chromium has an independent profile; default container network is none",
+    "Desktop actions may be applied while task completion remains failed/DESKTOP_TASK_INCOMPLETE, completionStatus unknown; action ledger needs-review",
+    "Manual Mac native import/export dialog boundary has unit coverage; this batch does not claim physical UI acceptance of the Mac picker",
+    "agent-browser integration and developer-documentation theme remain separate future work"
+  ],
+  "cleanup": {
+    "ownedCloudContainersStopped": true,
+    "ownedTunnelStopped": true,
+    "cloudHomesImagesEvidencePreserved": true,
+    "ownAppCopiesMovedToRecoverableTrash": true,
+    "canonicalAsarSha256": "9923194fc7be2ef8a272c6ef6e489d38a99619eff6e6b22c2efe09dc10d31288",
+    "production": {
+      "id": "35d9bbdb381412d6dabef7da615f35faa1ef0ad3d42e462aec1d01f1f0935e68",
+      "image": "openbot-node:0.10.9-64f85f38f2ee",
+      "startedAt": "2026-10-20T07:35:57.300472757Z",
+      "status": "running",
+      "health": "healthy",
+      "restartCount": 0
+    }
+  },
+  "retainedFailures": [
+    "Initial cloud chooser only filled path; corrected evidence now includes maximize, Open click and readable browser content",
+    "Entrypoint shared-lock collision fixed using reviewed existing change; executable scratch fixture fixed without weakening /tmp noexec",
+    "Two failed App runs exposed pending-status rebind starvation; both preserved and terminated only as owned failed runs",
+    "Takeover test replaced fixed sleep with bounded readiness wait; modal listener lifetime and full-frame sizing fixed before final acceptance"
+  ],
+  "evidenceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-desktop-runtime",
+  "evidenceManifest": "evidence-sha256.json"
+}

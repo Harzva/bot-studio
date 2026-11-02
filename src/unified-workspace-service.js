@@ -1,0 +1,1604 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+const { openUnifiedWorkspaceStore, RELATION_TYPES } = require('./unified-workspace-store');
+const { openUnifiedThreadStore } = require('./unified-thread-store');
+const { UnifiedFileService } = require('./unified-file-service');
+const { CodexHistoryService } = require('./codex-history-service');
+const { publicTask } = require('./tasks');
+const { sha, botAssetToken, sessionIdentity, modelEvidence, capabilityMatrix, assembleManifest } = require('./unified-provenance');
+// M4 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：对齐上游 acp-flavor——执行框架差异=声明式钩子表。
+const executorFlavors = require('./executor-flavors');
+// M14 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：执行器工具路由——执行中的模型自主调用适应能力。
+const { buildExecutorTools } = require('./executor-tools');
+// M1 (OPENBOT-UPSTREAM-ADOPTION-PLAN): 对齐上游 AGENT_STARTED_OPEN_TASKS 的 BOT 自建会话开数上限。
+const BOT_OPEN_THREAD_LIMIT = 8;
+// M3 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：对齐上游 CONTEXT_COMPACTION_THRESHOLD 的提交上下文预算与保留条数。
+const CONTEXT_COMPACTION_THRESHOLD_CHARS = 96 * 1024;
+const CONTEXT_COMPACTION_KEEP_MESSAGES = 20;
+const uid = type => type + '_' + crypto.randomUUID();
+const clone = value => structuredClone(value);
+const filesystemIdentity = stat => [stat.dev, stat.ino, stat.birthtimeNs || stat.birthtimeMs].join(':');
+const filesystemSignature = stat => [stat.size, stat.mtimeNs, stat.ctimeNs, stat.mode].join(':');
+const reference = entity => ({ type: entity.type, id: entity.id });
+const actor = { sourceType: 'desktop-owner', storeId: 'local', nativeId: 'owner' };
+const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
+const fields = entity => Object.fromEntries(Object.entries(entity).filter(([key]) => !['spaceId', 'schemaVersion', 'revision', 'createdAt', 'updatedAt', 'archivedAt', 'deletedAt'].includes(key)));
+const text = (value, max = 8192) => {
+  if (typeof value !== 'string' || !value.trim() || value.length > max || value.includes('\0')) fail('UW_INVALID_INPUT', '文字为空或超过长度上限');
+  return value.trim();
+};
+const stableId = (type, ...parts) => type + '_' + sha(parts).slice(0, 40);
+function inspectWorktree(canonicalPath) {
+  try {
+    const git = execFileSync('git', ['-C', canonicalPath, 'rev-parse', '--show-toplevel', '--absolute-git-dir', '--git-common-dir'], { encoding: 'utf8', timeout: 300, maxBuffer: 32768, stdio: ['ignore', 'pipe', 'pipe'] }).trim().split('\n');
+    if (git.length === 3) return { topLevel: fs.realpathSync(git[0]), gitDirectory: fs.realpathSync(git[1]), commonDirectory: fs.realpathSync(path.resolve(canonicalPath, git[2])), evidence: 'git-rev-parse' };
+  } catch (_) { /* A plain folder is valid; unavailable Git metadata stays unknown. */ }
+  return null;
+}
+
+// Desktop-owner API, never exposed to remote callers or model tools. Every
+// public operation re-resolves the original space/BOT authority and only fixed
+// commands reach metadata. IPC cannot provide SQL, an executable, or a path.
+class UnifiedWorkspaceService {
+  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, bindThreadExecution = null, resolveThreadExecution = null, runtimeGate = null, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, codexHistoryOptions = {}, contextCompaction = null, providerBudgets = null, onRunSettled = null }) {
+    if (!path.isAbsolute(dir || '') || [getSnapshot, getBot, getLegacyMessages, describeExecution, execute].some(fn => typeof fn !== 'function')) fail('UW_HOST_POLICY_REQUIRED', '统一工作空间需要宿主权威与执行接口');
+    this.dir = dir; this.getSnapshot = getSnapshot; this.getBot = getBot; this.getLegacyMessages = getLegacyMessages;
+    this.describeExecution = describeExecution; this.execute = execute; this.onChanged = onChanged; this.runtimeGate = runtimeGate;
+    this.bindThreadExecution = bindThreadExecution; this.resolveThreadExecution = resolveThreadExecution;
+    // M3：宿主可注入压缩预算（测试可覆写实例字段）。
+    this.contextCompaction = contextCompaction;
+    // M6 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：预算按 provider 分账（对齐上游 usage-limit-gate 分家记账）。
+    this.providerBudgets = providerBudgets;
+    // M14：RSI 结果端口——运行结算事件回传宿主 evaluator（对齐 RSI v0.2“接任务完成事件”）。
+    this.onRunSettled = onRunSettled;
+    this.authorizeBotContextEntry = authorizeBotContextEntry;
+    this.codexHistoryOptions = codexHistoryOptions; this.codexHistory = null;
+    this.active = new Map(); this.threadRuns = new Map(); this.executionQueues = new Map(); this.fileProofs = new Map(); this.closed = false; this.closing = false;
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    this.repository = openUnifiedWorkspaceStore({ file: path.join(dir, 'workspace.db'), authorize: input => this.authorize(input) });
+    this.transcripts = openUnifiedThreadStore({ dir: path.join(dir, 'transcripts'), authorize: input => this.authorize(input) });
+    try { this.startupRecovery = this.reconcileStartup(startupSpaceIds); }
+    catch (error) { this.repository.close(); throw error; }
+    this.files = new UnifiedFileService({ dir: path.join(dir, 'file-index'), ...fileOptions,
+      authorizeRoot: async (spaceId, rootId) => this.root(spaceId, rootId),
+      onChanged: event => this.fileChanged(event) });
+  }
+  // Startup reconciliation consumes committed local evidence only. A missing
+  // native receipt is never repaired by sending a prompt or inventing a reply.
+  // The host supplies spaces it may currently access; revoked scopes are
+  // reported without opening their messages or widening their authority.
+  reconcileStartup(spaceIds = ['personal']) {
+    if (!Array.isArray(spaceIds) || spaceIds.some(id => typeof id !== 'string')) fail('UW_INVALID_SCOPE', '恢复范围必须由宿主明确提供');
+    const report = { automaticReplayAllowed: false, spaces: [], issues: [] };
+    for (const spaceId of new Set(spaceIds)) {
+      try {
+        this.selection(spaceId);
+        let pending = [];
+        try { pending = this.repository.listPendingOperations({ spaceId }).filter(operation => operation.kind === 'thread-execution'); }
+        catch (error) {
+          if (error.code !== 'SCOPE_DENIED') throw error;
+          // A revoked BOT can hide one old outbox. Continue with visible Runs,
+          // but do not inspect that inaccessible operation through raw SQL.
+          report.issues.push({ spaceId, code: error.code, recoveryAction: 'restore_authorized_source_then_reopen' });
+        }
+        const runs = this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true }).filter(run => run.operationId);
+        const ids = new Set(runs.map(run => run.id));
+        let changed = 0;
+        for (const run of runs) {
+          if (this.active.has(run.id)) continue;
+          if (this.reconcileRecoveredRun(spaceId, run)) changed++;
+        }
+        for (const operation of pending) if (!ids.has(operation.intent.runId)) {
+          // Older pre-atomic versions may have only an intent. Absence of a Run
+          // is not proof of non-dispatch; retain the gap, expose it, never invent
+          // a Thread, Run, model, native session or transcript from its hash.
+          const receipt = { runId: operation.intent.runId, reason: 'missing_run_metadata', externalDispatch: 'unknown', automaticReplayAllowed: false };
+          this.repository.recordOperationStep({ spaceId, operationId: operation.operationId, stepId: 'startup-missing-run-v1', status: 'needs_review', receipt });
+          report.issues.push({ spaceId, operationId: operation.operationId, code: 'UW_RECOVERY_RUN_MISSING' });
+        }
+        report.spaces.push({ spaceId, status: 'reconciled', changed, pendingOperations: pending.length });
+      } catch (error) {
+        if (!['SCOPE_DENIED', 'UW_SCOPE_REVOKED', 'UW_BOT_REVOKED', 'UW_FORBIDDEN'].includes(error.code)) throw error;
+        report.issues.push({ spaceId, code: error.code, recoveryAction: 'restore_authorized_source_then_reopen' });
+        report.spaces.push({ spaceId, status: 'unavailable' });
+      }
+    }
+    this.startupRecovery = report;
+    return clone(report);
+  }
+  reconcileRecoveredRun(spaceId, run) {
+    const operation = this.repository.getOperation({ spaceId, operationId: run.operationId });
+    if (operation && operation.kind !== 'thread-execution') return false;
+    if (operation && operation.intent.runId !== run.id) fail('UW_RECOVERY_CONFLICT', '执行与 outbox 身份不一致，需要核查原记录');
+    const steps = operation?.steps || [];
+    const result = steps.find(step => step.status === 'confirmed' && step.receipt?.runId === run.id && step.receipt?.messageId && /^[a-f0-9]{64}$/.test(step.receipt?.outputDigest || ''));
+    const messages = this.transcripts.read({ spaceId, threadId: run.threadId }).messages;
+    const output = messages.find(message => message.id === run.outputMessageId && message.runId === run.id && message.role === 'bot' && !message.resultRef);
+    const confirmed = operation?.status === 'confirmed' && result && result.receipt.messageId === run.outputMessageId;
+    const outputStatus = !output ? 'missing' : confirmed && sha(output.text) !== result.receipt.outputDigest ? 'corrupt' : 'available';
+    const known = confirmed || run.status === 'done' && output;
+    const hasDispatch = steps.some(step => step.status === 'dispatched');
+    const original = this.repository.getHistory({ spaceId, ref: reference(run) })[0];
+    const atomicPrepared = operation?.status === 'prepared' && !hasDispatch && !result &&
+      operation.initialRunRef?.id === run.id && original?.revision === operation.initialRunRevision &&
+      original.status === 'queued' && original.operationId === run.operationId;
+    const interrupted = ['queued', 'running'].includes(run.status) || run.status === 'done' &&
+      operation && ['prepared', 'dispatched', 'needs_review'].includes(operation.status) && !known;
+    const recovered = run.startupRecovery;
+    if (!known && !interrupted && !recovered) return false;
+    // Store the classification once with the Run. If the process fails between
+    // this metadata transaction and the outbox step, the same evidence/receipt
+    // is reused on the next startup rather than reclassifying the half-success.
+    const classification = known ? 'known_result' : recovered?.classification || (atomicPrepared ? 'not_dispatched' : 'unknown_outcome');
+    const recovery = recovered || { schema: 1, classification, operationId: run.operationId,
+      externalDispatch: classification === 'not_dispatched' ? false : classification === 'known_result' || hasDispatch ? true : 'unknown',
+      automaticReplayAllowed: false };
+    const patch = classification === 'known_result' ? { status: 'done', outcomeUnknown: false, outputStatus,
+      outputError: outputStatus === 'available' ? null : { code: outputStatus === 'missing' ? 'UW_OUTPUT_MISSING' : 'UW_OUTPUT_CORRUPT',
+        message: '执行已确认完成，但原输出缺失或摘要不匹配；未重建内容，也没有重新执行。' } } : {
+      status: classification === 'not_dispatched' ? 'failed' : 'needs_review', outcomeUnknown: classification !== 'not_dispatched',
+      externalDispatch: recovery.externalDispatch,
+      error: { code: classification === 'not_dispatched' ? 'UW_INTERRUPTED_BEFORE_DISPATCH' : 'UW_INTERRUPTED_OUTCOME_UNKNOWN',
+        message: classification === 'not_dispatched' ? '上次进程在提交执行前中断；没有自动重发。' : '上次进程中断，执行结果尚未确认；请核对原生回执，没有自动重发。' }
+    };
+    let task = run.taskRef ? this.read(spaceId, 'WorkTask', run.taskRef.id) : null;
+    if (classification === 'known_result' && task?.parentWorkTaskId && task.returnThreadId && run.returnStatus !== 'returned') {
+      patch.returnStatus = outputStatus === 'available' ? 'needs_repair' : 'blocked_missing_output';
+      patch.returnError = patch.outputError || run.returnError || { code: 'UW_RETURN_INTERRUPTED', message: '执行结果已保存，回传元数据尚未确认；请显式修复回传。' };
+    }
+    const updated = { ...fields(run), ...patch, startupRecovery: recovery };
+    const commands = [];
+    if (sha(fields(run)) !== sha(updated)) commands.push({ kind: 'put', entity: updated, expectedRevision: run.revision });
+    if (task && task.status === 'running') {
+      // Another attempt may already have advanced this business task. An older
+      // interrupted attempt must not overwrite the status of a later attempt.
+      const later = this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true }).some(candidate => candidate.taskRef?.id === task.id &&
+        candidate.id !== run.id && this.repository.getHistory({ spaceId, ref: reference(candidate) })[0]?.revision > original.revision);
+      if (!later) commands.push({ kind: 'put', entity: { ...fields(task), status: classification === 'known_result' ? 'awaiting_review' : classification === 'not_dispatched' ? 'failed' : 'waiting_input' }, expectedRevision: task.revision });
+    }
+    if (commands.length) this.write(spaceId, 'startup-recovery:' + sha([run.id, run.revision, commands]), commands);
+    if (operation && !['confirmed', 'failed'].includes(operation.status)) {
+      if (classification === 'known_result') {
+        // Only a durable done Run plus its original output promotes an
+        // unconfirmed outbox; an output-only JSON append is left uncertain.
+        if (!output) fail('UW_RECOVERY_CONFLICT', '完成记录缺少可核对的原输出');
+        this.repository.recordOperationStep({ spaceId, operationId: run.operationId, stepId: 'startup-result-v1', status: 'confirmed',
+          receipt: { runId: run.id, messageId: output.id, outputDigest: sha(output.text), recoveredFrom: 'durable_done_run_and_output' } });
+      } else this.repository.recordOperationStep({ spaceId, operationId: run.operationId, stepId: 'startup-interrupted-v1',
+        status: classification === 'not_dispatched' ? 'failed' : 'needs_review', receipt: { runId: run.id, ...recovery } });
+    }
+    return commands.length > 0;
+  }
+  selection(spaceId) {
+    if (this.closed) fail('UW_CLOSED', '工作空间已关闭');
+    if (typeof spaceId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/.test(spaceId)) fail('UW_INVALID_SCOPE', '无效空间');
+    const snapshot = this.getSnapshot(spaceId);
+    if (spaceId === 'personal') return { snapshot, name: '个人空间', bots: snapshot.bots || [] };
+    const space = snapshot.spaces?.find(value => value.id === spaceId);
+    if (!space) fail('UW_SCOPE_REVOKED', '空间已不存在或已撤销访问');
+    return { snapshot, name: space.name, bots: (snapshot.bots || []).filter(bot => space.memberBotIds.includes(bot.id)) };
+  }
+  botId(spaceId, botRef) {
+    const selected = this.selection(spaceId);
+    if (!botRef || botRef.type !== 'BotInstanceRef') fail('UW_INVALID_BOT', '请选择明确的 BOT 实例');
+    if (/^threadexec_[a-f0-9]{40}$/.test(botRef.id)) {
+      const profile = this.read(spaceId, 'BotInstanceRef', botRef.id);
+      if (profile.executionThreadId && profile.botId === 'thread_exec_' + profile.executionThreadId &&
+          botRef.id === stableId('threadexec', spaceId, profile.executionThreadId)) return profile.botId;
+      fail('UW_BOT_REVOKED', '会话执行身份已不可用');
+    }
+    const bot = selected.bots.find(bot => this.botReference(spaceId, bot.id).id === botRef.id);
+    if (!bot) fail('UW_BOT_REVOKED', 'BOT 已删除或不在这个空间');
+    return bot.id;
+  }
+  botReference(spaceId, botId) { return { type: 'BotInstanceRef', id: stableId('botref', spaceId, botId) }; }
+  authorize({ spaceId, ref, sourceRef }) {
+    try {
+      const selected = this.selection(spaceId);
+      if ((sourceRef?.sourceType === 'unified-thread' && sourceRef.storeId?.startsWith('team-async:')) || ['team-artifact-root', 'team-derived-task'].includes(sourceRef?.sourceType)) return this.authorizeTeamSource?.({ spaceId, sourceRef }) === true;
+      if (ref?.type === 'BotInstanceRef' && !/^threadexec_[a-f0-9]{40}$/.test(ref.id) && !selected.bots.some(bot => this.botReference(spaceId, bot.id).id === ref.id)) return false;
+      if (sourceRef?.sourceType === 'bot-messages') return selected.bots.some(bot => bot.id === sourceRef.nativeId);
+      if (sourceRef?.sourceType === 'legacy-task-messages') return selected.snapshot.legacyTasks?.some(task => task.id === sourceRef.nativeId && selected.bots.some(bot => bot.id === task.botId)) === true;
+      if (sourceRef?.sourceType === 'unified-message-prefix') {
+        const thread = this.thread(spaceId, sourceRef.storeId), separator = sourceRef.nativeId.indexOf(':'), count = Number(sourceRef.nativeId.slice(0, separator));
+        const prefix = this.messages(spaceId, thread).filter(message => ['user','bot'].includes(message.role)).slice(0, count).map(message => ({ messageId: message.id || null, text: String(message.text) }));
+        return count > 0 && prefix.length === count && sha(prefix) === sourceRef.nativeId.slice(separator + 1);
+      }
+      if (['bot-context-item', 'bot-context-entry'].includes(sourceRef?.sourceType)) {
+        if (sourceRef.storeId?.startsWith(spaceId + ':threadexec_')) {
+          const profile = this.read(spaceId, 'BotInstanceRef', sourceRef.storeId.slice(spaceId.length + 1));
+          if (!profile.executionThreadId || profile.id !== stableId('threadexec', spaceId, profile.executionThreadId)) return false;
+          this.thread(spaceId, profile.executionThreadId);
+          // A project profile has no owner BOT assets. Historical text remains
+          // readable when a model credential is removed; new dispatch rechecks it.
+          return false;
+        }
+        const original = selected.bots.find(bot => sourceRef.storeId === spaceId + ':' + this.botReference(spaceId, bot.id).id);
+        if (!original) return false;
+        if (sourceRef.sourceType === 'bot-context-entry') return typeof this.authorizeBotContextEntry === 'function' &&
+          this.authorizeBotContextEntry({ spaceId, botId: original.id, nativeId: sourceRef.nativeId }) === true;
+        const bot = this.getBot({ spaceId, botId: original.id });
+        const candidates = [...(bot.files || []).map(value => ['file', value]), ...(bot.skills || []).map(value => ['skill', value]),
+          ...(bot.memory?.profile ? [['memory-profile', String(bot.memory.profile).trim()]] : []), ...(bot.memory?.journal || []).map(value => ['memory-journal', value]),
+          ...(bot.sharedAssets?.knowledge || []).map(knowledge => ['shared-knowledge', { version: bot.sharedAssets.version, digest: bot.sharedAssets.digest || '', knowledge }])];
+        return candidates.some(([kind, value]) => botAssetToken(kind, value) === sourceRef.nativeId);
+      }
+      if (sourceRef?.sourceType === 'bot-context') {
+        if (sourceRef.storeId?.startsWith(spaceId + ':threadexec_')) {
+          const profile = this.read(spaceId, 'BotInstanceRef', sourceRef.storeId.slice(spaceId.length + 1));
+          return profile.executionThreadId && profile.id === stableId('threadexec', spaceId, profile.executionThreadId) &&
+            Boolean(this.thread(spaceId, profile.executionThreadId));
+        }
+        const original = selected.bots.find(bot => sourceRef.storeId === spaceId + ':' + this.botReference(spaceId, bot.id).id);
+        if (!original) return false;
+        const bot = this.getBot({ spaceId, botId: original.id });
+        if (sourceRef.nativeId === 'memory') return Boolean(bot.memory?.profile || bot.memory?.journal?.length);
+        if (sourceRef.nativeId === 'skills') return Boolean(bot.skills?.length);
+        if (sourceRef.nativeId === 'files') return Boolean(bot.files?.length);
+        return true;
+      }
+      if (sourceRef?.sourceType === 'org-conversation') return selected.bots.some(bot => sourceRef.nativeId === 'private:' + spaceId + ':' + bot.id || sourceRef.nativeId === 'group:' + spaceId);
+      if (sourceRef?.sourceType === 'file') {
+        const root = this.root(spaceId, sourceRef.storeId);
+        const proof = this.fileProofs.get(JSON.stringify([spaceId, sourceRef.storeId, sourceRef.nativeId]));
+        if (!proof || proof.rootRevision !== root.revision) return false;
+        const canonical = fs.realpathSync(proof.path);
+        if (!canonical.startsWith(root.canonicalPath + path.sep)) return false;
+        const stat = fs.statSync(canonical, { bigint: true });
+        return filesystemIdentity(stat) === proof.filesystemIdentity;
+      }
+      if (sourceRef?.sourceType === 'unified-message') {
+        const thread = this.thread(spaceId, sourceRef.storeId);
+        const message = this.transcripts.read({ spaceId, threadId: thread.id }).messages.find(message => message.id === sourceRef.nativeId);
+        if (!message) return false;
+        if (message.role === 'bot' && message.runId && this.read(spaceId, 'Run', message.runId).outputStatus === 'corrupt') return false;
+        if (!message.resultRef) return true;
+        const source = this.thread(spaceId, message.resultRef.threadId);
+        return this.transcripts.read({ spaceId, threadId: source.id }).messages.some(item => item.id === message.resultRef.messageId && item.runId === message.resultRef.runId && !item.resultRef);
+      }
+      if (sourceRef?.sourceType === 'legacy-message') {
+        const thread = this.thread(spaceId, sourceRef.storeId);
+        const messages = this.getLegacyMessages({ spaceId, thread });
+        if (sha(messages) !== thread.messageDigest) return false;
+        const anchor = this.repository.resolveLegacyMessage({ spaceId, sourceRef: thread.messageSourceRef, messageId: sourceRef.nativeId });
+        return Boolean(anchor && !anchor.deletedAt);
+      }
+      return true;
+    } catch (_) { return false; }
+  }
+  changed(spaceId, source = 'metadata', extra = {}) {
+    try { if (!this.closed && spaceId) this.onChanged({ spaceId, source, revision: this.repository.getRevision({ spaceId }), ...extra }); }
+    catch (_) { /* A late event cannot recreate access to a revoked space. */ }
+  }
+  fileChanged(event) {
+    if (!event || !['progress', 'dirty', 'indexed', 'unavailable'].includes(event.type)) return;
+    try { this.root(event.spaceId, event.rootId); }
+    catch (_) { this.changed(event.spaceId, 'files'); return; }
+    const fileEvent = { type: event.type, rootId: event.rootId, changed: event.changed === true };
+    if (event.type === 'dirty' || event.type === 'unavailable') fileEvent.changed = true;
+    if (event.coverage) {
+      fileEvent.coverage = {};
+      for (const key of ['rootId', 'status', 'indexRevision', 'updatedAt', 'scanning', 'discovered', 'nameCovered', 'contentCovered', 'directories', 'ignored', 'binary', 'tooLarge', 'unreadable', 'unsupportedEncoding', 'symlinkCount', 'unstable']) {
+        if (Object.hasOwn(event.coverage, key)) fileEvent.coverage[key] = event.coverage[key];
+      }
+    }
+    this.changed(event.spaceId, 'files', { fileEvent });
+  }
+  read(spaceId, type, id) { return this.repository.getEntity({ spaceId, ref: { type, id } }); }
+  write(spaceId, operationId, commands) { return this.repository.apply({ spaceId, operationId, actorRef: actor, commands }); }
+  put(spaceId, operationId, entity, previous) {
+    return this.write(spaceId, operationId, [{ kind: 'put', entity, expectedRevision: previous?.revision || 0 }]).results[0].entity;
+  }
+  creationFields(spaceId, operationId, entityId) {
+    // A replay must keep the original creator (including pre-feature absence).
+    // This API is desktop-owner-only; caller-supplied creator data is never used.
+    const prior = this.repository.getOperation({ spaceId, operationId });
+    const previous = prior?.results?.find(result => result.entity?.id === entityId)?.entity;
+    if (previous) return previous.creator ? { creator: clone(previous.creator) } : {};
+    return { creator: { kind: 'human', id: 'human:desktop-owner:local:owner', name: 'Human', avatar: '', color: '',
+      actorRef: clone(actor), evidence: { kind: 'desktop-owner-command' } } };
+  }
+  withCreator(spaceId, entity, selectedScope = null) {
+    if (!['WorkTask', 'Thread'].includes(entity.type)) return entity;
+    const unknown = reason => ({ kind: 'unknown', id: null, name: '', avatar: '', color: '', actorRef: null, evidence: { kind: reason } });
+    if (entity.creator) {
+      if (entity.creator.kind === 'bot') {
+        try { this.botId(spaceId, entity.creator.actorRef); }
+        catch (_) { return { ...entity, creator: unknown('creator-unavailable') }; }
+      }
+      return entity;
+    }
+    let source = entity.sourceProvenance;
+    // Only a legacy task conversation inherits that source task's recorded
+    // dispatch origin. New conversations may have a different human creator.
+    if (entity.kind === 'legacy-task' && entity.primaryTaskId) {
+      try { source = this.read(spaceId, 'WorkTask', entity.primaryTaskId).sourceProvenance; }
+      catch (_) { /* Missing provenance stays unknown. */ }
+    }
+    // Older projections discarded contradictory fields before validation.
+    // Only a freshly validated source group can establish a historical creator.
+    if (source?.validationVersion !== 1) source = null;
+    let creator = unknown('not-recorded');
+    if (source?.dispatchSource === 'user' && !source.delegatorBotId) {
+      // Historical records identify a human role, not a specific account.
+      creator = { kind: 'human', id: null, name: 'Human', avatar: '', color: '', actorRef: null, evidence: { kind: 'recorded-human-role' } };
+    } else if (source?.dispatchSource === 'bot' && source.delegatorBotId) {
+      const selected = selectedScope || this.selection(spaceId);
+      const bot = selected.bots.find(item => item.id === source.delegatorBotId);
+      if (bot) {
+        const instance = selected.snapshot.instances?.find(item => item.spaceId === spaceId && item.botId === bot.id);
+        const actorRef = this.botReference(spaceId, bot.id);
+        creator = { kind: 'bot', id: actorRef.id, name: instance?.name || bot.name || bot.id,
+          avatar: instance?.avatar || bot.avatar || '', color: instance?.color || bot.color || '', actorRef,
+          evidence: { kind: 'recorded-dispatch-source', display: 'current-authorized-profile' } };
+      } else creator = unknown('creator-unavailable');
+    }
+    return { ...entity, creator };
+  }
+  ensure(spaceId, entity, sourceRef = null) {
+    const projectionDigest = sourceRef ? sha(entity) : null;
+    let previous;
+    try { previous = this.read(spaceId, entity.type, entity.id); } catch (error) { if (error.code !== 'NOT_FOUND') throw error; }
+    if (previous) entity = { ...fields(previous), ...entity,
+      ...(entity.sourceRef && entity.type === 'WorkTask' ? { primaryProjectId: previous.primaryProjectId,
+        ...(previous.sourceStatus === entity.sourceStatus ? { status: previous.status } : {}) } : {}) };
+    if (entity.type === 'Run' && sourceRef) {
+      const keys = ['threadId', 'adapterId', 'hostId', 'taskRef', 'executorBotRef', 'requestedModel', 'resolvedModel', 'nativeSessionLinkId', 'nativeSessionId'];
+      const sourceIdentityObservation = Object.fromEntries(keys.map(key => [key, entity[key] ?? null]));
+      entity = { ...entity, ...(previous ? { ...Object.fromEntries(keys.map(key => [key, previous[key] ?? null])), modelEvidence: previous.modelEvidence } : {}), sourceIdentityObservation };
+    }
+    if (sourceRef) {
+      const sourceRevision = previous?.sourceProjectionDigest === projectionDigest ? previous.sourceObservationRevision : (previous?.sourceObservationRevision || 0) + 1;
+      entity = { ...entity, sourceProjectionDigest: projectionDigest, sourceObservationRevision: sourceRevision };
+      if (previous && sha(fields(previous)) === sha(entity)) return previous;
+      return this.repository.putEntity({ spaceId, operationId: 'source:' + sha([sourceRef, sourceRevision]), actorRef: actor,
+        entity, sourceRef, sourceRevision, expectedRevision: previous?.revision || 0 }).results[0].entity;
+    }
+    if (previous && sha(fields(previous)) === sha(entity)) return previous;
+    return this.put(spaceId, 'project:' + uid('op'), entity, previous);
+  }
+  projectSources(spaceId) {
+    const selected = this.selection(spaceId);
+    this.ensure(spaceId, { type: 'Space', id: spaceId, name: selected.name });
+    for (const bot of selected.bots) {
+      const botRef = this.botReference(spaceId, bot.id);
+      const instance = selected.snapshot.instances?.find(item => item.spaceId === spaceId && item.botId === bot.id);
+      this.ensure(spaceId, { ...botRef, botId: bot.id, name: instance?.name || bot.name || bot.id,
+        ...(spaceId === 'personal' ? { personalIdentityRef: { sourceType: 'bot', storeId: 'bots', nativeId: bot.id } } : { instanceId: instance?.instanceId || 'unresolved:' + spaceId + ':' + bot.id }),
+        identityStatus: spaceId !== 'personal' && !instance ? 'unresolved' : 'resolved' }, { sourceType: spaceId === 'personal' ? 'bot' : 'bot-instance', storeId: spaceId, nativeId: instance?.instanceId || bot.id });
+      const nativeId = spaceId === 'personal' ? bot.id : 'private:' + spaceId + ':' + bot.id;
+      const sourceRef = { sourceType: spaceId === 'personal' ? 'bot-messages' : 'org-conversation', storeId: spaceId, nativeId };
+      this.ensure(spaceId, { type: 'Thread', id: stableId('daily', spaceId, bot.id), kind: 'daily', title: (instance?.name || bot.name || bot.id) + ' · 日常会话',
+        botRef, messageSourceRef: sourceRef, navigation: { kind: 'legacy-bot', botId: bot.id }, sourceStatus: 'referenced' }, sourceRef);
+    }
+    // Existing task.instanceId and parentTaskId are intentionally not mapped to
+    // BOT identity or business parentage. Unknown project stays unassigned.
+    for (const task of selected.snapshot.legacyTasks || []) {
+      if (task.spaceId ? task.spaceId !== spaceId : spaceId !== 'personal') continue;
+      if (task.botId && !selected.bots.some(bot => bot.id === task.botId)) continue;
+      if (!task.botId && task.sourceType !== 'team-task') continue;
+      const sourceRef = { sourceType: task.sourceType || 'legacy-task', storeId: task.storeId || 'tasks', nativeId: task.id };
+      // Reuse the legacy writer's validated provenance group. readTasks() can
+      // expose older raw JSON containing contradictory or invalid fields.
+      const provenance = publicTask({ dispatchSource: task.dispatchSource, delegatorBotId: task.delegatorBotId, delegatorBotName: task.delegatorBotName });
+      const status = { open: 'ready', claimed: 'ready', review: 'awaiting_review', queued: 'ready', running: 'running', done: task.sourceType === 'team-task' ? 'completed' : 'awaiting_review', failed: 'failed', canceled: 'canceled', interrupted: 'waiting_input' }[task.status] || 'waiting_input';
+      const workTask = this.ensure(spaceId, { type: 'WorkTask', id: stableId('legacytask', sourceRef), goal: String(task.title || task.goal || '历史任务').slice(0, 8192),
+        status, ownerBotRef: task.botId ? this.botReference(spaceId, task.botId) : null, ownerStatus: task.botId ? 'recorded' : 'unassigned', primaryProjectId: null, sourceRef, sourceStatus: task.status,
+        sourceProvenance: { validationVersion: 1, dispatchSource: provenance.dispatchSource || null, delegatorBotId: provenance.delegatorBotId || null, runId: task.runId || null, outputMessageId: task.outputMessageId || null },
+        legacyActionRef: task.parentTaskId ? { sourceType: 'action-ledger', storeId: 'actions', nativeId: task.parentTaskId } : null }, sourceRef);
+      if (!task.botId) continue;
+      const threadSource = task.sourceType === 'team-task'
+        ? { sourceType: 'org-conversation', storeId: spaceId, nativeId: 'private:' + spaceId + ':' + task.botId }
+        : { sourceType: 'legacy-task-messages', storeId: 'tasks', nativeId: task.id };
+      const thread = task.sourceType === 'team-task' ? this.read(spaceId, 'Thread', stableId('daily', spaceId, task.botId))
+        : this.ensure(spaceId, { type: 'Thread', id: stableId('legacythread', sourceRef), kind: 'legacy-task', title: workTask.goal.slice(0, 160),
+          botRef: workTask.ownerBotRef, primaryTaskId: workTask.id, messageSourceRef: threadSource, navigation: { kind: 'legacy-bot', botId: task.botId }, sourceStatus: 'referenced' }, threadSource);
+      const relationOp = 'source-task-thread:' + sha([workTask.id, thread.id]);
+      this.write(spaceId, relationOp, [this.relationCommand(reference(workTask), 'task_uses_thread', reference(thread), relationOp)]);
+      if (task.sourceType !== 'team-task' && (task.startedAt || task.endedAt || task.status !== 'queued')) {
+        const runSource = { sourceType: 'legacy-task-run', storeId: 'tasks', nativeId: task.id };
+        this.ensure(spaceId, { type: 'Run', id: stableId('legacyrun', sourceRef), threadId: thread.id, taskRef: reference(workTask), executorBotRef: workTask.ownerBotRef,
+          adapterId: task.agentId || task.apiExecution?.harness || 'unknown', hostId: task.hostId || task.remoteExecution?.hostId || 'unknown', status: task.status,
+          requestedModel: task.model || null, resolvedModel: task.apiExecution?.model || null,
+          modelEvidence: modelEvidence({ adapterId: task.agentId || task.apiExecution?.harness || 'unknown', requestedModel: task.model || null, resolvedModel: task.apiExecution?.model || null, at: task.endedAt || task.startedAt || task.createdAt ? new Date(task.endedAt || task.startedAt || task.createdAt).toISOString() : null }),
+          nativeSessionLinkId: null, nativeSessionId: null, sourceRef: runSource, evidence: { kind: 'legacy-execution-record', historicalContext: 'not-recorded', nativeSession: 'not-recorded' } }, runSource);
+      }
+    }
+  }
+  state(input) {
+    const { spaceId, scopeRevision } = input; this.projectSources(spaceId);
+    const selected = this.selection(spaceId);
+    const list = type => this.repository.listEntities({ spaceId, type }).filter(entity => {
+      if (type === 'BotInstanceRef' && entity.executionThreadId) return false;
+      if (type === 'Thread' && entity.executionBinding) {
+        try { this.validateThreadProject(spaceId, entity); } catch (_) { return false; }
+      }
+      return true;
+    }).map(entity => this.withCreator(spaceId, entity, selected));
+    return { ok: true, spaceId, scopeRevision, revision: this.repository.getRevision({ spaceId }), preferences: this.transcripts.preferences({ spaceId }),
+      bots: list('BotInstanceRef'), projects: list('Project'), tasks: list('WorkTask'), threads: list('Thread'),
+      memoryProposals: list('MemoryProposal'),
+      botMessages: list('BotMessage'),
+      // M12 UI 补全：等待面板数据源（与 listBotWaits 同源）。
+      botWaits: this.repository.listEntities({ spaceId, type: 'Thread' }).filter(thread => thread.continuationIntent)
+        .map(thread => ({ threadId: thread.id, title: thread.title, reason: thread.continuationIntent.reason || null,
+          registeredAt: thread.continuationIntent.registeredAt, text: thread.continuationIntent.text })),
+      // 单行化 #4（PI-SESSION-SINGLELINE）：失败状态投影——pendingOperations 不含 failed，
+      // 派发前/后失败的会话经最近 Run 投影为 failed 供渲染层显示错误芯片。
+      threadRunStatuses: this.threadRunStatuses(spaceId),
+      roots: list('RootBinding').map(root => this.publicRoot(root)), pendingOperations: this.repository.listPendingOperations({ spaceId }),
+      providerStats: [...this.active.values()].filter(runtime => runtime.spaceId === spaceId).reduce((stats, runtime) => {
+        const adapterId = String(runtime.descriptor?.adapterId || 'unknown');
+        const entry = stats.find(item => item.adapterId === adapterId) || (stats.push({ adapterId, activeRuns: 0 }), stats[stats.length - 1]);
+        entry.activeRuns += 1;
+        return stats;
+      }, []),
+      startupRecovery: { automaticReplayAllowed: false,
+        spaces: (this.startupRecovery?.spaces || []).filter(item => item.spaceId === spaceId),
+        issues: (this.startupRecovery?.issues || []).filter(item => item.spaceId === spaceId) } };
+  }
+  approvedMemories({ spaceId, botRef }) {
+    // M8 宿主合并辅助（OPENBOT-UPSTREAM-ADOPTION-PLAN 遗留接线）：宿主 getBot 可把
+    // 已批准记忆并入 bot.memory.journal，使审查通过的经验在下一次上下文组装时生效。
+    // 合并点在宿主（保持宿主对真实数据的权威），服务只提供权威查询。
+    this.selection(spaceId);
+    if (!botRef || botRef.type !== 'BotInstanceRef') fail('UW_INVALID_BOT', '请选择明确的 BOT 实例');
+    return this.repository.listEntities({ spaceId, type: 'MemoryProposal' })
+      .filter(proposal => proposal.status === 'approved' && String(proposal.botRef?.id || '') === String(botRef.id))
+      .map(proposal => ({ text: proposal.text, approvedAt: proposal.reviewedAt, proposalId: proposal.id }));
+  }
+  threadRunStatuses(spaceId) {
+    // 单行化 #6 修正：不可变创建序——createdAt（store 写入保留）为主；同毫秒并列用
+    // getHistory()[0].revision（创建时首版 revision，永不变化；与 reconcileRecoveredRun 的
+    // 恢复逻辑同源）。不再用当前 revision 作 tie-break：后续 put 会更新它，晚到的元数据
+    // 更新曾把旧 failed 重新压过较新的 done。
+    const latest = new Map();
+    for (const run of this.repository.listEntities({ spaceId, type: 'Run' })) {
+      const key = String(run.threadId);
+      const created = this.repository.getHistory({ spaceId, ref: reference(run) })[0]?.revision ?? run.revision;
+      const current = latest.get(key);
+      if (!current) { latest.set(key, { run, created }); continue; }
+      const newer = String(run.createdAt || '') > String(current.run.createdAt || '')
+        || (String(run.createdAt || '') === String(current.run.createdAt || '') && created > current.created);
+      if (newer) latest.set(key, { run, created });
+    }
+    const result = {};
+    for (const [threadId, entry] of latest) if (String(entry.run.status) === 'failed') {
+      result[threadId] = { status: 'failed', errorCode: entry.run.error?.code || null, endedAt: entry.run.endedAt || null };
+    }
+    return result;
+  }
+  async readAgentHistory(input) {
+    this.selection(input.spaceId);
+    if (input.spaceId !== 'personal') fail('AGENT_HISTORY_SCOPE_DENIED', '智能体历史仅在个人空间可见');
+    if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+    if (!this.agentHistory) this.agentHistory = new CodexHistoryService({ homes: require('./agent-history-catalog').defaultAgentHomes(), authorize: args => {
+      if (args.spaceId !== 'personal') fail('AGENT_HISTORY_SCOPE_DENIED', '智能体历史仅在个人空间可见');
+      this.selection(args.spaceId);
+      if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+    } });
+    return this.agentHistory.read(input);
+  }
+  async readCodexHistory(input) {
+    this.selection(input.spaceId);
+    if (input.spaceId !== 'personal') fail('CODEX_HISTORY_SCOPE_DENIED', 'Codex 历史仅在个人空间可见');
+    if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+    if (!this.codexHistory) this.codexHistory = new CodexHistoryService({ ...this.codexHistoryOptions, authorize: args => {
+      if (args.spaceId !== 'personal') fail('CODEX_HISTORY_SCOPE_DENIED', 'Codex 历史仅在个人空间可见');
+      this.selection(args.spaceId);
+      if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+    } });
+    return this.codexHistory.read(input);
+  }
+  publicRoot(root) {
+    let status = root.revokedAt ? 'revoked' : root.online === false || root.hostId !== 'local' ? 'offline' : 'online';
+    if (status === 'online') try {
+      const stat = fs.statSync(fs.realpathSync(root.canonicalPath), { bigint: true });
+      if (!stat.isDirectory() || filesystemIdentity(stat) !== root.filesystemIdentity) status = 'replaced';
+    } catch (error) { status = error.code === 'EACCES' ? 'denied' : 'offline'; }
+    return { ...root, path: root.canonicalPath, status };
+  }
+  root(spaceId, rootId) {
+    this.selection(spaceId);
+    const root = this.read(spaceId, 'RootBinding', rootId);
+    if (root.deletedAt || root.revokedAt) fail('UW_ROOT_REVOKED', '目录访问已撤销');
+    let stat;
+    try { stat = fs.statSync(fs.realpathSync(root.canonicalPath), { bigint: true }); }
+    catch (error) { fail(error.code === 'EACCES' ? 'ROOT_ACCESS_DENIED' : 'ROOT_OFFLINE', '目录不可访问；若已移动，请重新定位原目录'); }
+    if (!stat.isDirectory() || !root.filesystemIdentity || filesystemIdentity(stat) !== root.filesystemIdentity) fail('UW_ROOT_REPLACED', '目录身份已变化，请重新绑定新目录');
+    return this.publicRoot(root);
+  }
+  bindRoot({ spaceId, scopeRevision, projectId, operationId = uid('bind') }, chosenPath, hostAuthorizationRef = null) {
+    this.selection(spaceId);
+    const canonicalPath = fs.realpathSync(chosenPath);
+    const worktree = inspectWorktree(canonicalPath);
+    if (!fs.statSync(canonicalPath).isDirectory()) fail('UW_INVALID_ROOT', '请选择目录');
+    const id = stableId('root', spaceId, operationId);
+    const entity = { type: 'RootBinding', id, name: path.basename(canonicalPath), hostId: 'local', canonicalPath,
+      locatorRevision: 1, filesystemIdentity: filesystemIdentity(fs.statSync(canonicalPath, { bigint: true })), authorizationRef: hostAuthorizationRef || { sourceType: 'native-directory-dialog', storeId: 'desktop', nativeId: operationId }, online: true, worktree };
+    const commands = [{ kind: 'put', entity, expectedRevision: 0 }];
+    if (projectId) commands.push(this.relationCommand({ type: 'Project', id: projectId }, 'project_binds_root', reference(entity), operationId));
+    const root = this.write(spaceId, operationId, commands).results[0].entity;
+    this.files.startIndex({ spaceId, rootId: id, scopeRevision }).catch(error => this.onChanged({ spaceId, code: error.code || 'INDEX_FAILED' }));
+    this.changed(spaceId);
+    return { ok: true, spaceId, scopeRevision, entity: this.publicRoot(root) };
+  }
+  async relocateRoot({ spaceId, scopeRevision, rootId, operationId }, chosenPath) {
+    this.selection(spaceId);
+    if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+    if (typeof operationId !== 'string' || !operationId || operationId.length > 200) fail('UW_INVALID_INPUT', '操作缺少唯一标识');
+    const previous = this.read(spaceId, 'RootBinding', rootId);
+    if (previous.revokedAt || previous.deletedAt) fail('UW_ROOT_REVOKED', '目录访问已撤销，请新建绑定');
+    if ([...this.active.values()].some(runtime => runtime.spaceId === spaceId && runtime.root?.id === rootId)) fail('UW_ROOT_BUSY', '请先停止使用此目录的任务');
+    const canonicalPath = fs.realpathSync(chosenPath), stat = fs.statSync(canonicalPath, { bigint: true });
+    if (!stat.isDirectory() || filesystemIdentity(stat) !== previous.filesystemIdentity) fail('UW_ROOT_IDENTITY_MISMATCH', '只能重新定位同一个原目录；其他目录请新建绑定');
+    const prior = this.repository.getOperation({ spaceId, operationId });
+    if (prior) {
+      const entity = prior.results?.[0]?.entity;
+      if (entity?.type !== 'RootBinding' || entity.id !== rootId || entity.canonicalPath !== canonicalPath) fail('OPERATION_CONFLICT', '操作标识已用于另一请求');
+      // The metadata commit and worker acknowledgement are separate. A retry
+      // must finish the idempotent worker transition after a lost receipt.
+      await this.files.invalidateRoot({ spaceId, rootId });
+      this.files.startIndex({ spaceId, rootId, scopeRevision }).catch(error => this.onChanged({ spaceId, code: error.code || 'INDEX_FAILED' }));
+      this.changed(spaceId);
+      return { ok: true, duplicate: true, spaceId, scopeRevision, entity: this.publicRoot(this.read(spaceId, 'RootBinding', rootId)) };
+    }
+    const entity = { ...fields(previous), canonicalPath, locatorRevision: previous.locatorRevision + 1, online: true,
+      authorizationRef: { sourceType: 'native-directory-dialog', storeId: 'desktop', nativeId: operationId }, worktree: inspectWorktree(canonicalPath) };
+    const result = this.write(spaceId, operationId, [{ kind: 'put', entity, expectedRevision: previous.revision },
+      { kind: 'activity', event: { action: 'root_relocated', objectRef: reference(previous), evidence: { kind: 'verified-filesystem-identity',
+        operationId, previousPath: previous.canonicalPath, canonicalPath, filesystemIdentity: previous.filesystemIdentity } } }]);
+    // Invalidate previews and watchers, but retain the independent file identity
+    // ledger. Re-enumerating the same physical directory keeps its file IDs.
+    for (const key of this.fileProofs.keys()) if (JSON.parse(key)[0] === spaceId && JSON.parse(key)[1] === rootId) this.fileProofs.delete(key);
+    await this.files.invalidateRoot({ spaceId, rootId });
+    this.files.startIndex({ spaceId, rootId, scopeRevision }).catch(error => this.onChanged({ spaceId, code: error.code || 'INDEX_FAILED' }));
+    this.changed(spaceId);
+    return { ok: true, spaceId, scopeRevision, entity: this.publicRoot(result.results[0].entity) };
+  }
+  relate({ spaceId, operationId, subjectRef, predicate, objectRef }) {
+    if (!RELATION_TYPES[predicate] || ['run_reads_file', 'run_modifies_file', 'run_in_root', 'file_produced_by_task'].includes(predicate)) fail('UW_INVALID_RELATION', '该关系需要实际执行回执');
+    return this.repository.addRelation({ spaceId, operationId, actorRef: actor,
+      relation: { subjectRef, predicate, objectRef, evidence: { kind: 'explicit-owner-action', operationId } } }).results[0].entity;
+  }
+  relationCommand(subjectRef, predicate, objectRef, operationId) {
+    return { kind: 'relate', relation: { id: stableId('relation', operationId, subjectRef, predicate, objectRef), subjectRef, predicate, objectRef, evidence: { kind: 'explicit-owner-action', operationId } } };
+  }
+  thread(spaceId, id) {
+    const thread = this.read(spaceId, 'Thread', id);
+    if (thread.deletedAt) fail('UW_THREAD_DELETED', '会话已删除');
+    this.botId(spaceId, thread.botRef);
+    if (thread.executionBinding) this.validateThreadProject(spaceId, thread);
+    return thread;
+  }
+  projectRoots(spaceId, projectId) {
+    const project = this.read(spaceId, 'Project', projectId);
+    if (project.archivedAt || project.deletedAt) fail('UW_PROJECT_REVOKED', '关联工程已归档或不可用');
+    return this.repository.queryRelations({ spaceId, ref: { type: 'Project', id: projectId }, predicate: 'project_binds_root' }).filter(relation => !relation.endedAt)
+      .map(relation => relation.objectRef.id);
+  }
+  validateThreadProject(spaceId, thread) {
+    if (!thread.primaryProjectId) fail('UW_PROJECT_REQUIRED', '工程会话缺少关联工程');
+    const rootIds = this.projectRoots(spaceId, thread.primaryProjectId);
+    if (thread.rootId && !rootIds.includes(thread.rootId)) fail('UW_ROOT_PROJECT_MISMATCH', '执行目录不属于关联工程');
+    return rootIds;
+  }
+  resolveThreadBot(spaceId, thread) {
+    if (!thread.executionBinding) {
+      const botId = this.botId(spaceId, thread.botRef);
+      const bot = this.getBot({ spaceId, botId });
+      if (!bot) fail('UW_BOT_REVOKED', 'BOT 已不可用');
+      return clone(bot);
+    }
+    this.validateThreadProject(spaceId, thread);
+    if (typeof this.resolveThreadExecution !== 'function') fail('UW_EXECUTION_UNAVAILABLE', '会话执行配置解析器不可用');
+    // M11：挂起的执行调优（pendingExecutionBinding）优先于创建期绑定，下一次执行即生效。
+    const bot = this.resolveThreadExecution({ spaceId, binding: clone(thread.pendingExecutionBinding || thread.executionBinding), thread: clone(thread) });
+    if (!bot || typeof bot !== 'object' || bot.id && bot.id !== 'thread_exec_' + thread.id) fail('UW_EXECUTION_UNAVAILABLE', '会话执行身份不可用');
+    return { ...clone(bot), id: 'thread_exec_' + thread.id };
+  }
+  messages(spaceId, thread) {
+    if (thread.messageSourceRef.sourceType === 'unified-thread') return this.transcripts.read({ spaceId, threadId: thread.id }).messages.map(message => {
+      if (message.role === 'bot' && message.runId && this.read(spaceId, 'Run', message.runId).outputStatus === 'corrupt') return { ...message, text: '输出正文与已确认执行回执不一致，请从归档核查恢复。', outputStatus: 'corrupt', sourceAvailable: false };
+      if (!message.resultRef) return message;
+      try {
+        const sourceThread = this.thread(spaceId, message.resultRef.threadId);
+        if (sourceThread.messageSourceRef.sourceType !== 'unified-thread') fail('UW_INVALID_RESULT', '结果来源类型不可用');
+        const source = this.transcripts.read({ spaceId, threadId: sourceThread.id }).messages.find(item => item.id === message.resultRef.messageId && item.runId === message.resultRef.runId && !item.resultRef);
+        if (!source) fail('UW_RESULT_MISSING', '结果来源已不可用');
+        if (this.read(spaceId, 'Run', message.resultRef.runId).outputStatus === 'corrupt') fail('UW_OUTPUT_CORRUPT', '结果正文与已确认回执不一致');
+        return { ...message, text: message.text + '\n\n' + source.text, resultAvailable: true };
+      } catch (_) { return { ...message, text: '委派结果来源已不可访问', resultAvailable: false }; }
+    });
+    const messages = this.getLegacyMessages({ spaceId, thread }) || [];
+    // Sidecar anchor revision follows verified content, not wall clock or index.
+    const previous = this.read(spaceId, 'Thread', thread.id);
+    const digest = sha(messages), sourceRevision = previous.messageDigest === digest ? previous.messageRevision : (previous.messageRevision || 0) + 1;
+    const mapped = this.repository.mapLegacyMessages({ spaceId, operationId: 'messages:' + thread.id + ':' + sourceRevision,
+      sourceRef: thread.messageSourceRef, sourceRevision, messages });
+    if (previous.messageDigest !== digest) this.put(spaceId, 'messages-meta:' + thread.id + ':' + sourceRevision,
+      { ...fields(previous), messageDigest: digest, messageRevision: sourceRevision }, previous);
+    return messages.map((message, index) => ({ ...message, id: mapped.anchors[index].messageId }));
+  }
+  async detail({ spaceId, scopeRevision, ref }) {
+    this.selection(spaceId);
+    const entity = ref.type === 'Thread' ? this.thread(spaceId, ref.id) : this.repository.getEntity({ spaceId, ref });
+    if (entity.botRef) this.botId(spaceId, entity.botRef);
+    const relations = this.repository.queryRelations({ spaceId, ref, includeEnded: true }).map(relation => ({ ...relation,
+      subjectLabel: this.label(spaceId, relation.subjectRef), objectLabel: this.label(spaceId, relation.objectRef) }));
+    const allRuns = this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true });
+    const projectTaskIds = ref.type === 'Project' ? relations.filter(r => !r.endedAt && r.predicate === 'task_in_project').map(r => r.subjectRef.id) : [];
+    const threadIds = ref.type === 'Thread' ? [ref.id] : ref.type === 'WorkTask' ? relations.filter(r => !r.endedAt && r.predicate === 'task_uses_thread').map(r => r.objectRef.id)
+      : ref.type === 'Project' ? [...new Set([...this.repository.listEntities({ spaceId, type: 'Thread' }).filter(thread => thread.primaryProjectId === ref.id).map(thread => thread.id),
+        ...projectTaskIds.flatMap(id => this.repository.queryRelations({ spaceId, ref: { type: 'WorkTask', id }, predicate: 'task_uses_thread' }).map(r => r.objectRef.id)),
+        ...allRuns.filter(run => run.projectRef?.id === ref.id).map(run => run.threadId)])] : [];
+    // Project provenance is captured at dispatch. Moving a task later must not
+    // relabel its past executions as work performed for the destination project.
+    const runs = allRuns.filter(run => ref.type === 'Project' ? run.projectRef?.id === ref.id : ref.type === 'Run' ? run.id === ref.id : ref.type === 'BotInstanceRef' ? run.executorBotRef?.id === ref.id : threadIds.includes(run.threadId) || run.taskRef?.id === ref.id || (ref.type === 'RootBinding' && run.rootId === ref.id));
+    let snapshots = this.repository.listEntities({ spaceId, type: 'ContextSnapshot' }).filter(snapshot => runs.some(run => run.id === snapshot.runId));
+    const sources = new Map(snapshots.flatMap(snapshot => snapshot.items).filter(item => item.sourceRef.sourceType === 'file').map(item => [JSON.stringify(item.sourceRef), item.sourceRef]));
+    for (const source of sources.values()) {
+      const key = JSON.stringify([spaceId, source.storeId, source.nativeId]); this.fileProofs.delete(key);
+      try {
+        const root = this.root(spaceId, source.storeId);
+        const preview = await this.files.resolve({ spaceId, rootId: source.storeId, fileId: source.nativeId, scopeRevision });
+        this.fileProofs.set(key, this.verifiedFileProof(root, preview));
+      } catch (_) { /* A missing/revoked source remains redacted. */ }
+    }
+    this.selection(spaceId);
+    snapshots = snapshots.map(snapshot => this.repository.getEntity({ spaceId, ref: reference(snapshot) }));
+    const extra = ref.type === 'Thread' ? { messages: this.messages(spaceId, entity), draft: this.transcripts.read({ spaceId, threadId: ref.id }).drafts.text || null } : {};
+    if (ref.type === 'FileRef') {
+      const location = await this.files.resolve({ spaceId, rootId: entity.rootId, fileId: entity.id, scopeRevision });
+      extra.fileLocation = { rootId: entity.rootId, fileId: entity.id, revision: location.revision, sourceRevision: entity.fileRevision,
+        expectedRevision: location.revision, relativePath: location.relativePath, hostId: location.hostId, identityVerified: location.identityVerified };
+    }
+    return { ok: true, spaceId, scopeRevision, entity: this.withCreator(spaceId, entity), relations, runs, threads: threadIds.map(id => this.withCreator(spaceId, this.thread(spaceId, id))),
+      activities: this.repository.listActivities({ spaceId, ref }), contextSnapshots: snapshots, ...extra };
+  }
+  label(spaceId, ref) { const entity = this.repository.getEntity({ spaceId, ref }); return entity.name || entity.title || entity.goal || entity.id; }
+  command(input) {
+    const { spaceId, scopeRevision, operationId, action } = input;
+    this.selection(spaceId);
+    if (['creator', 'createdBy', 'actorRef'].some(key => Object.hasOwn(input, key))) fail('UW_INVALID_INPUT', '创建者身份只能由宿主记录');
+    if (this.closing && action !== 'cancelRun') fail('UW_CLOSING', '工作空间正在停止，请稍后重试');
+    if (typeof operationId !== 'string' || operationId.length > 200 || !operationId) fail('UW_INVALID_INPUT', '操作缺少唯一标识');
+    const reply = result => { this.changed(spaceId); return { ok: true, spaceId, scopeRevision, ...result }; };
+    switch (action) {
+      case 'savePreferences': return { ok: true, spaceId, scopeRevision, ...this.transcripts.savePreferences(input) };
+      case 'saveDraft': this.thread(spaceId, input.threadId); return { ok: true, spaceId, scopeRevision, ...this.transcripts.saveDraft(input) };
+      case 'createProject': return reply({ entity: this.put(spaceId, operationId, { type: 'Project', id: stableId('project', operationId), name: text(input.name, 160), description: String(input.description || '').slice(0, 8192), status: 'active' }) });
+      case 'updateProject': case 'updateTask': {
+        const type = action === 'updateProject' ? 'Project' : 'WorkTask';
+        this.read(spaceId, type, input.id);
+        const previous = this.repository.getHistory({ spaceId, ref: { type, id: input.id } }).find(entity => entity.revision === input.expectedRevision);
+        if (!previous) fail('REVISION_CONFLICT', '对象版本不可用，请重新读取');
+        if (previous.asyncTeam || previous.asyncParent) fail('UW_TEAM_COORDINATOR_REQUIRED', '团队任务仅由受限协作模块修改');
+        const keys = type === 'Project' ? ['name', 'description', 'status'] : ['goal', 'acceptanceCriteria', 'status', 'primaryProjectId'];
+        if (!input.patch || Object.keys(input.patch).some(key => !keys.includes(key))) fail('UW_INVALID_INPUT', '不支持的对象字段');
+        const entity = { ...fields(previous), ...input.patch }, commands = [{ kind: 'put', entity, expectedRevision: input.expectedRevision }];
+        if (type === 'WorkTask' && Object.hasOwn(input.patch, 'primaryProjectId') && previous.primaryProjectId !== input.patch.primaryProjectId) {
+          const historical = this.repository.queryRelations({ spaceId, ref: reference(previous), predicate: 'task_in_project', includeEnded: true })
+            .map(relation => this.repository.getHistory({ spaceId, ref: reference(relation) }).filter(version => version.revision <= input.expectedRevision).at(-1)).filter(relation => relation && !relation.endedAt);
+          for (const relation of historical) {
+            commands.push({ kind: 'endRelation', ref: reference(relation), expectedRevision: relation.revision, evidence: { kind: 'explicit-owner-action', operationId } });
+          }
+          if (input.patch.primaryProjectId) commands.push(this.relationCommand(reference(previous), 'task_in_project', { type: 'Project', id: input.patch.primaryProjectId }, operationId));
+        }
+        return reply({ entity: this.write(spaceId, operationId, commands).results[0].entity });
+      }
+      case 'createTask': {
+        this.botId(spaceId, input.ownerBotRef);
+        const entity = { type: 'WorkTask', id: stableId('task', operationId), goal: text(input.goal), acceptanceCriteria: String(input.acceptanceCriteria || '').slice(0, 8192),
+          ownerBotRef: input.ownerBotRef, primaryProjectId: input.primaryProjectId || null, status: 'ready',
+          ...this.creationFields(spaceId, operationId, stableId('task', operationId)) };
+        const commands = [{ kind: 'put', entity, expectedRevision: 0 }];
+        if (entity.primaryProjectId) commands.push(this.relationCommand(reference(entity), 'task_in_project', { type: 'Project', id: entity.primaryProjectId }, operationId));
+        return reply({ entity: this.write(spaceId, operationId, commands).results[0].entity });
+      }
+      case 'createThread': {
+        const id = stableId('thread', operationId);
+        const projectId = input.primaryProjectId || null;
+        const choiceId = input.executionChoice || 'default';
+        const creationRequest = { projectId, choiceId, rootId: input.rootId || null, taskId: input.taskId || null, title: input.title || '新会话',
+          participatingBotRef: input.participatingBotRef || null,
+          ...(input.requireNativeSource === true ? { requireNativeSource: true } : {}) };
+        const prior = this.repository.getOperation({ spaceId, operationId });
+        if (prior?.results) {
+          const saved = prior.results.map(result => result.entity).find(entity => entity?.type === 'Thread' && entity.id === id);
+          if (saved?.creationRequest) {
+            if (sha(saved.creationRequest) !== sha(creationRequest)) fail('OPERATION_CONFLICT', '该操作标识对应另一请求');
+            return reply({ entity: saved, duplicate: true });
+          }
+        }
+        if (projectId && input.botRef) fail('UW_INVALID_INPUT', '工程执行配置不能同时指定 BOT');
+        if (input.participatingBotRef) {
+          // 执行器身份只允许出现在 botRef，不得充当参与 BOT，防止下游误读归属。
+          if (/^threadexec_[a-f0-9]{40}$/.test(String(input.participatingBotRef.id || ''))) fail('UW_INVALID_BOT', '参与 BOT 不能是会话执行器身份');
+          this.botId(spaceId, input.participatingBotRef);
+        }
+        if (!projectId && (input.executionChoice || input.rootId)) fail('UW_PROJECT_REQUIRED', '请选择关联工程');
+        let binding = null, botRef = input.botRef, roots = [];
+        if (projectId) {
+          if (typeof this.bindThreadExecution !== 'function') fail('UW_EXECUTION_UNAVAILABLE', '会话执行配置不可用');
+          roots = this.projectRoots(spaceId, projectId);
+          if (input.rootId && !roots.includes(input.rootId)) fail('UW_ROOT_PROJECT_MISMATCH', '执行目录不属于关联工程');
+          if (roots.length > 1 && !input.rootId) fail('UW_SELECT_ROOT', '此项目有多个目录，请选择目录');
+          if (input.rootId) this.root(spaceId, input.rootId);
+          binding = this.bindThreadExecution({ spaceId, executionChoice: choiceId, threadId: id });
+          if (!binding || typeof binding !== 'object' || Array.isArray(binding) || Buffer.byteLength(JSON.stringify(binding)) > 8192) fail('UW_EXECUTION_UNAVAILABLE', '无效的会话执行配置');
+          binding = clone(binding);
+          botRef = { type: 'BotInstanceRef', id: stableId('threadexec', spaceId, id) };
+        } else this.botId(spaceId, botRef);
+        if (input.taskId) {
+          const task = this.read(spaceId, 'WorkTask', input.taskId);
+          if (projectId && task.primaryProjectId !== projectId) fail('UW_TASK_PROJECT_MISMATCH', '任务不属于关联工程');
+        }
+        const entity = { type: 'Thread', id, kind: 'task', title: text(input.title || '新会话', 160), botRef,
+          ...this.creationFields(spaceId, operationId, id),
+          ...(projectId ? { primaryProjectId: projectId, rootId: input.rootId || roots[0] || null, executionBinding: binding, creationRequest } : {}),
+          primaryTaskId: input.taskId || null, continuedFromThreadId: input.continuedFromThreadId || null,
+          participatingBotRef: input.participatingBotRef || null,
+          messageSourceRef: { sourceType: 'unified-thread', storeId: spaceId, nativeId: id } };
+        const commands = [];
+        if (binding) commands.push({ kind: 'put', entity: { ...botRef, botId: 'thread_exec_' + id, instanceId: 'thread_exec_' + id,
+          executionThreadId: id, name: binding.label || '会话执行器', identityStatus: 'resolved' }, expectedRevision: 0 });
+        commands.push({ kind: 'put', entity, expectedRevision: 0 });
+        if (input.taskId) commands.push(this.relationCommand({ type: 'WorkTask', id: input.taskId }, 'task_uses_thread', reference(entity), operationId));
+        if (input.participatingBotRef) commands.push(this.relationCommand(input.participatingBotRef, 'bot_participates_thread', reference(entity), operationId + ':bot'));
+        return reply({ entity: this.write(spaceId, operationId, commands).results[binding ? 1 : 0].entity });
+      }
+      case 'botStartThread': {
+        // M1 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：对齐上游 start_task——BOT 自己发起任务会话，
+        // participatingBotRef=发起 BOT，工程/目录归属复用三联系，幂等按操作标识。
+        const id = stableId('thread', operationId);
+        const projectId = input.primaryProjectId || null;
+        const starterRef = input.botRef;
+        if (!projectId) fail('UW_PROJECT_REQUIRED', '请选择关联工程');
+        if (!starterRef || starterRef.type !== 'BotInstanceRef') fail('UW_INVALID_BOT', '请选择明确的 BOT 实例');
+        if (/^threadexec_[a-f0-9]{40}$/.test(String(starterRef.id || ''))) fail('UW_INVALID_BOT', '发起 BOT 不能是会话执行器身份');
+        const creationRequest = { projectId, botRefId: String(starterRef.id), rootId: input.rootId || null, taskId: input.taskId || null, title: input.title || 'BOT 任务会话' };
+        const prior = this.repository.getOperation({ spaceId, operationId });
+        if (prior?.results) {
+          const saved = prior.results.map(result => result.entity).find(entity => entity?.type === 'Thread' && entity.id === id);
+          if (saved?.creationRequest) {
+            if (sha(saved.creationRequest) !== sha(creationRequest)) fail('OPERATION_CONFLICT', '该操作标识对应另一请求');
+            return reply({ entity: saved, duplicate: true });
+          }
+        }
+        this.botId(spaceId, starterRef);
+        const openThreads = this.repository.listEntities({ spaceId, type: 'Thread' })
+          .filter(thread => thread.participatingBotRef && String(thread.participatingBotRef.id) === String(starterRef.id) && !thread.archivedAt && !thread.deletedAt);
+        if (openThreads.length >= BOT_OPEN_THREAD_LIMIT) fail('UW_BOT_THREAD_LIMIT', `每个 BOT 最多同时保持 ${BOT_OPEN_THREAD_LIMIT} 条未归档任务会话`);
+        const project = this.read(spaceId, 'Project', projectId);
+        if (project.archivedAt || project.deletedAt) fail('UW_PROJECT_REVOKED', '关联工程已归档或不可用');
+        const roots = this.projectRoots(spaceId, projectId);
+        if (input.rootId && !roots.includes(input.rootId)) fail('UW_ROOT_PROJECT_MISMATCH', '执行目录不属于关联工程');
+        if (roots.length > 1 && !input.rootId) fail('UW_SELECT_ROOT', '此项目有多个目录，请选择目录');
+        if (input.taskId) {
+          const task = this.read(spaceId, 'WorkTask', input.taskId);
+          if (task.primaryProjectId !== projectId) fail('UW_TASK_PROJECT_MISMATCH', '任务不属于关联工程');
+        }
+        if (typeof this.bindThreadExecution !== 'function') fail('UW_EXECUTION_UNAVAILABLE', '会话执行配置不可用');
+        let binding = this.bindThreadExecution({ spaceId, executionChoice: input.executionChoice || 'default', threadId: id });
+        if (!binding || typeof binding !== 'object' || Array.isArray(binding) || Buffer.byteLength(JSON.stringify(binding)) > 8192) fail('UW_EXECUTION_UNAVAILABLE', '无效的会话执行配置');
+        binding = clone(binding);
+        const botRef = { type: 'BotInstanceRef', id: stableId('threadexec', spaceId, id) };
+        const entity = { type: 'Thread', id, kind: 'task', origin: 'bot', title: text(input.title || 'BOT 任务会话', 160), botRef,
+          ...this.creationFields(spaceId, operationId, id),
+          primaryProjectId: projectId, rootId: input.rootId || roots[0] || null, executionBinding: binding, creationRequest,
+          primaryTaskId: input.taskId || null, continuedFromThreadId: null, participatingBotRef: starterRef,
+          messageSourceRef: { sourceType: 'unified-thread', storeId: spaceId, nativeId: id } };
+        const commands = [
+          { kind: 'put', entity: { ...botRef, botId: 'thread_exec_' + id, instanceId: 'thread_exec_' + id, executionThreadId: id, name: binding.label || '会话执行器', identityStatus: 'resolved' }, expectedRevision: 0 },
+          { kind: 'put', entity, expectedRevision: 0 },
+          { kind: 'activity', event: { action: 'thread_started_by_bot', objectRef: reference(entity), evidence: { kind: 'bot-agent-action', operationId, botRef: starterRef, primaryProjectId: projectId } } }
+        ];
+        if (input.taskId) commands.push(this.relationCommand({ type: 'WorkTask', id: input.taskId }, 'task_uses_thread', reference(entity), operationId));
+        commands.push(this.relationCommand(starterRef, 'bot_participates_thread', reference(entity), operationId + ':bot'));
+        return reply({ entity: this.write(spaceId, operationId, commands).results[1].entity });
+      }
+      case 'scheduleThreadContinuation': {
+        // M2：登记续办意图——本会话下一次运行结算时自动派发下一轮（事件驱动，无计时器）。
+        const thread = this.thread(spaceId, input.threadId);
+        const intent = { text: text(input.text || '继续未完成的任务', 32000), reason: String(input.reason || 'manual').slice(0, 120),
+          sourceOperationId: operationId,
+          // scopeRevision 缺失时存 null（store 的 canonical 校验拒绝 undefined 字段；
+          // 唤醒时 intent.scopeRevision ?? scopeRevision 会回退到结算时的值）。
+          scopeRevision: scopeRevision ?? null, registeredAt: new Date().toISOString() };
+        return reply({ entity: this.put(spaceId, operationId, { ...fields(thread), continuationIntent: intent }, thread) });
+      }
+      case 'proposeBotMemory': {
+        // M8 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：分域记忆审查（对齐上游 memory-hold/memory-review）——
+        // BOT 提议的记忆先挂起，仅审查确认后才可进入上下文；宿主经 getBot 合并已批准条目。
+        const botRef = input.botRef;
+        if (!botRef || botRef.type !== 'BotInstanceRef') fail('UW_INVALID_BOT', '请选择明确的 BOT 实例');
+        if (/^threadexec_[a-f0-9]{40}$/.test(String(botRef.id || ''))) fail('UW_INVALID_BOT', '记忆提案不能绑定会话执行器身份');
+        this.botId(spaceId, botRef);
+        const id = stableId('memory', operationId);
+        // M14：重试返回第一次创建的提案（对齐上游幂等语义“重试返回首次结果”）；
+        // proposedAt 时间戳不参与重放判定。
+        const prior = this.repository.getOperation({ spaceId, operationId });
+        if (prior?.results) {
+          const saved = prior.results.map(result => result.entity).find(entity => entity?.type === 'MemoryProposal' && entity.id === id);
+          if (saved) return reply({ entity: saved, duplicate: true });
+        }
+        const entity = { type: 'MemoryProposal', id, botRef, text: text(input.text, 8192),
+          status: 'held', origin: String(input.origin || 'bot').slice(0, 120), proposedAt: new Date().toISOString(),
+          ...this.creationFields(spaceId, operationId, id) };
+        return reply({ entity: this.put(spaceId, operationId, entity) });
+      }
+      case 'reviewBotMemory': {
+        const proposal = this.read(spaceId, 'MemoryProposal', input.id);
+        if (proposal.status !== 'held') fail('UW_INVALID_INPUT', '仅挂起状态的提案可审查');
+        if (!['approve', 'reject'].includes(input.decision)) fail('UW_INVALID_INPUT', '审查决定必须是 approve 或 reject');
+        const entity = { ...fields(proposal), status: input.decision === 'approve' ? 'approved' : 'rejected',
+          reviewedAt: new Date().toISOString(), reviewEvidence: { kind: 'explicit-owner-action', operationId, decision: input.decision } };
+        const saved = this.put(spaceId, operationId, entity, proposal);
+        if (input.decision === 'approve') {
+          // M13 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：批准的记忆通知进入该 BOT 参与的会话
+          // （对齐上游 memory-changes-message）；单条通知失败不阻断审查。
+          const notified = [];
+          for (const relation of this.repository.queryRelations({ spaceId, ref: proposal.botRef, predicate: 'bot_participates_thread' }).slice(0, 10)) {
+            try {
+              const thread = this.thread(spaceId, relation.objectRef.id);
+              this.transcripts.append({ spaceId, threadId: thread.id, operationId: operationId + ':notify:' + thread.id,
+                messages: [{ id: stableId('message', operationId, thread.id), role: 'user', kind: 'memory-change', ts: Date.now(), runId: null,
+                  text: '[记忆更新] 已批准新记忆：' + String(proposal.text).slice(0, 200) }] });
+              notified.push(thread.id);
+            } catch (_) { /* 单条通知失败不阻断审查 */ }
+          }
+          return reply({ entity: saved, notifiedThreads: notified });
+        }
+        return reply({ entity: saved });
+      }
+      case 'sendBotMessage': {
+        // M10 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：跨 BOT 消息（对齐上游 send_message/expectsReply）。
+        const fromRef = input.fromBotRef, toRef = input.toBotRef;
+        for (const ref of [fromRef, toRef]) {
+          if (!ref || ref.type !== 'BotInstanceRef') fail('UW_INVALID_BOT', '发件与收件 BOT 都必须是明确实例');
+          if (/^threadexec_[a-f0-9]{40}$/.test(String(ref.id || ''))) fail('UW_INVALID_BOT', '会话执行器身份不能充当消息方');
+        }
+        this.botId(spaceId, fromRef); this.botId(spaceId, toRef);
+        const body = text(input.text, 32000);
+        const expectsReply = input.expectsReply === true;
+        const id = stableId('botmessage', operationId);
+        const entity = { type: 'BotMessage', id, fromBotRef: fromRef, toBotRef: toRef, text: body,
+          expectsReply, replyToMessageId: input.replyToMessageId ? String(input.replyToMessageId).slice(0, 200) : null,
+          status: 'delivered', sentAt: new Date().toISOString(), ...this.creationFields(spaceId, operationId, id) };
+        const commands = [
+          { kind: 'put', entity, expectedRevision: 0 },
+          { kind: 'activity', event: { action: 'bot_message_sent', objectRef: reference(entity),
+            evidence: { kind: 'bot-agent-action', operationId, fromBotRef: fromRef, toBotRef: toRef, expectsReply } } }
+        ];
+        let deliveredThread = null;
+        if (input.threadId) {
+          const thread = this.thread(spaceId, input.threadId);
+          const ownerRef = thread.participatingBotRef || (/^threadexec_[a-f0-9]{40}$/.test(String(thread.botRef && thread.botRef.id || '')) ? null : thread.botRef);
+          if (ownerRef && String(ownerRef.id) !== String(toRef.id)) fail('UW_INVALID_INPUT', '目标会话不属于收件 BOT');
+          // 投递：消息进入收件会话转录（带发件方标识），下一次运行即进入其上下文。
+          const senderBot = this.selection(spaceId).bots.find(bot => this.botReference(spaceId, bot.id).id === fromRef.id);
+          this.transcripts.append({ spaceId, threadId: thread.id, operationId: operationId + ':deliver',
+            messages: [{ id: stableId('message', id), role: 'user', kind: 'bot-message', ts: Date.now(), runId: null,
+              text: '[来自 BOT ' + (senderBot ? senderBot.name : '未知') + '] ' + body }] });
+          deliveredThread = thread.id;
+          if (expectsReply) {
+            // 期望回复：登记续办意图——收件会话当前运行结算后自动唤醒回复（M2 联动）。
+            const intent = { text: '回复来自其他 BOT 的消息：' + body.slice(0, 160), reason: 'bot-message', sourceOperationId: operationId, scopeRevision, registeredAt: new Date().toISOString() };
+            commands.push({ kind: 'put', entity: { ...fields(thread), continuationIntent: intent }, expectedRevision: thread.revision });
+          }
+        }
+        return reply({ entity: this.write(spaceId, operationId, commands).results[0].entity, threadId: deliveredThread });
+      }
+      case 'updateThreadExecutions': {
+        // M11 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：BOT 调优其他 BOT 的执行配置
+        // （对齐上游 update_agents：逐项校验、部分失败容忍、结果点名；人设不可批量改）。
+        if (!Array.isArray(input.items) || !input.items.length || input.items.length > 50) fail('UW_INVALID_INPUT', '执行调优条目必须是 1-50 项');
+        if (typeof this.bindThreadExecution !== 'function') fail('UW_EXECUTION_UNAVAILABLE', '会话执行配置不可用');
+        const results = [], commands = [];
+        for (const item of input.items) {
+          try {
+            const thread = this.thread(spaceId, String(item.threadId || ''));
+            if (this.threadRuns.has(spaceId + ':' + thread.id)) fail('UW_THREAD_BUSY', '会话正在执行，待其结束后再调优');
+            const binding = this.bindThreadExecution({ spaceId, executionChoice: String(item.executionChoice || 'default'), threadId: thread.id });
+            if (!binding || typeof binding !== 'object' || Array.isArray(binding) || Buffer.byteLength(JSON.stringify(binding)) > 8192) fail('UW_EXECUTION_UNAVAILABLE', '无效的执行配置');
+            // 对齐上游 pendingRuntime 语义：executionBinding 是冻结不变量，调优写入
+            // pendingExecutionBinding，下一次执行解析时生效（不破坏 store 的不可变规则）。
+            commands.push({ kind: 'put', entity: { ...fields(thread), pendingExecutionBinding: clone(binding),
+              bindingChangedAt: new Date().toISOString(), bindingChangeEvidence: { kind: 'bot-agent-action', operationId } }, expectedRevision: thread.revision });
+            results.push({ threadId: thread.id, ok: true, label: binding.label || null });
+          } catch (error) {
+            results.push({ threadId: String(item.threadId || ''), ok: false, error: { code: error.code || 'UW_EXECUTION_UPDATE_FAILED', message: String(error.message).slice(0, 300) } });
+          }
+        }
+        if (commands.length) this.write(spaceId, operationId, commands);
+        return reply({ results });
+      }
+      case 'listBotWaits': {
+        // M12 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：跨 BOT 等待列表（对齐上游 list_waits）。
+        const waits = this.repository.listEntities({ spaceId, type: 'Thread' })
+          .filter(thread => thread.continuationIntent)
+          .map(thread => ({ threadId: thread.id, title: thread.title,
+            ownerBotRef: thread.participatingBotRef || thread.botRef,
+            reason: thread.continuationIntent.reason || null,
+            registeredAt: thread.continuationIntent.registeredAt, text: thread.continuationIntent.text }));
+        return reply({ waits });
+      }
+      case 'closeBotWait': {
+        // M12：关闭（消费）等待而不派发（对齐上游 close_wait；用户或收件方可取消）。
+        const thread = this.thread(spaceId, input.threadId);
+        if (!thread.continuationIntent) fail('UW_INVALID_INPUT', '此会话没有登记中的等待');
+        return reply({ entity: this.put(spaceId, operationId, { ...fields(thread), continuationIntent: null }, thread) });
+      }
+      case 'relate': return reply({ entity: this.relate(input) });
+      case 'endRelation': {
+        let relation = this.read(spaceId, 'Relation', input.relationId);
+        const prior = this.repository.getOperation({ spaceId, operationId });
+        if (prior) {
+          const saved = prior.results?.[0]?.entity;
+          if (saved?.type !== 'Relation' || saved.id !== input.relationId || !saved.endedAt) fail('OPERATION_CONFLICT', '操作标识已用于另一请求');
+          relation = this.repository.getHistory({ spaceId, ref: reference(relation) }).filter(version => version.revision < saved.revision).at(-1);
+        }
+        return reply(this.repository.endRelation({ spaceId, operationId, actorRef: actor, ref: reference(relation), expectedRevision: relation.revision, evidence: { kind: 'explicit-owner-action', operationId } }));
+      }
+      case 'archive': {
+        let entity = this.repository.getEntity({ spaceId, ref: input.ref });
+        const prior = this.repository.getOperation({ spaceId, operationId });
+        if (prior) {
+          const saved = prior.results?.[0]?.entity;
+          if (saved?.type !== input.ref.type || saved.id !== input.ref.id || !saved.archivedAt) fail('OPERATION_CONFLICT', '操作标识已用于另一请求');
+          entity = this.repository.getHistory({ spaceId, ref: reference(entity) }).filter(version => version.revision < saved.revision).at(-1);
+        }
+        return reply(this.repository.archiveEntity({ spaceId, operationId, actorRef: actor, ref: reference(entity), expectedRevision: entity.revision }));
+      }
+      case 'revokeRoot': {
+        const invalidate = rootId => {
+          // Tell visible previews/searches to drop revoked data immediately;
+          // worker cleanup is asynchronous and emits no indexing event here.
+          this.changed(spaceId, 'files', { fileEvent: { type: 'revoked', rootId, changed: true } });
+          this.files.invalidateRoot({ spaceId, rootId }).catch(() => {});
+        };
+        const prior = this.repository.getOperation({ spaceId, operationId });
+        if (prior) {
+          const entity = prior.results?.[0]?.entity;
+          if (entity?.type !== 'RootBinding' || entity.id !== input.rootId || !entity.revokedAt) fail('OPERATION_CONFLICT', '撤销标识已用于另一请求');
+          invalidate(entity.id);
+          return reply({ entity, duplicate: true });
+        }
+        const root = this.read(spaceId, 'RootBinding', input.rootId);
+        const entity = this.put(spaceId, operationId, { ...fields(root), revokedAt: new Date().toISOString() }, root);
+        invalidate(root.id);
+        return reply({ entity });
+      }
+      case 'sendThread': case 'startTask': return this.start(input);
+      case 'cancelRun': {
+        const run = this.read(spaceId, 'Run', input.runId);
+        if (run.asyncAttempt) fail('UW_TEAM_COORDINATOR_REQUIRED', '团队执行仅由受限协作模块停止');
+        this.active.get(input.runId)?.controller.abort();
+        return reply({ runId: input.runId });
+      }
+      case 'delegateTask': return this.delegate(input);
+      case 'continueThread': return this.continueThread(input);
+      case 'attachArtifact': return this.attachArtifact(input);
+      case 'repairReturn': {
+        const prior = this.repository.getOperation({ spaceId, operationId });
+        if (prior) {
+          const entity = prior.results?.[0]?.entity;
+          if (entity?.type !== 'Run' || entity.id !== input.runId || entity.returnStatus !== 'returned') fail('OPERATION_CONFLICT', '修复标识已用于另一请求');
+          return reply({ entity, duplicate: true });
+        }
+        const run = this.read(spaceId, 'Run', input.runId), thread = this.thread(spaceId, run.threadId);
+        if (run.status !== 'done' || !run.outputMessageId || !run.taskRef) fail('UW_RESULT_NOT_CONFIRMED', '此执行没有可回传的已确认结果');
+        const output = this.transcripts.read({ spaceId, threadId: thread.id }).messages.find(message => message.id === run.outputMessageId && message.runId === run.id && message.role === 'bot' && !message.resultRef);
+        if (!output) fail('UW_OUTPUT_MISSING', '已完成执行的输出正文缺失，请从归档恢复后再修复回传');
+        const execution = this.repository.getOperation({ spaceId, operationId: run.operationId });
+        const receipt = execution?.steps?.find(step => step.status === 'confirmed' && step.receipt?.runId === run.id)?.receipt;
+        if (receipt?.outputDigest && receipt.outputDigest !== sha(output.text)) fail('UW_OUTPUT_CORRUPT', '输出正文与执行回执不一致，未回传');
+        const task = this.read(spaceId, 'WorkTask', run.taskRef.id);
+        const returned = this.returnDelegatedResult({ spaceId, threadId: thread.id, runId: run.id, operationId: run.operationId, thread, task }, run.outputMessageId);
+        if (!returned) fail('UW_NOT_DELEGATED', '这不是委派任务');
+        const current = this.read(spaceId, 'Run', run.id);
+        return reply({ entity: this.put(spaceId, operationId, { ...fields(current), ...returned, returnStatus: 'returned', returnError: null }, current) });
+      }
+      default: fail('UW_UNKNOWN_ACTION', '不支持的工作空间操作');
+    }
+  }
+  delegate(input) {
+    const { spaceId, operationId } = input;
+    const parent = this.read(spaceId, 'WorkTask', input.taskId);
+    if (parent.asyncTeam || parent.asyncParent) fail('UW_TEAM_COORDINATOR_REQUIRED', '团队任务仅由受限协作模块委派');
+    this.botId(spaceId, input.assigneeBotRef);
+    const requestDigest = sha([input.taskId, input.assigneeBotRef, input.goal, input.contextRefs || [], input.returnThreadId || null]);
+    const prior = this.repository.getOperation({ spaceId, operationId });
+    if (prior) {
+      const child = prior.results?.[0]?.entity, thread = prior.results?.[1]?.entity;
+      if (!child || child.delegationRequestDigest !== requestDigest || !thread) fail('OPERATION_CONFLICT', '委派标识已用于另一请求');
+      return { ok: true, spaceId, scopeRevision: input.scopeRevision, entity: child, thread, returnThreadId: child.returnThreadId, duplicate: true };
+    }
+    let returnThread;
+    if (input.returnThreadId) {
+      returnThread = this.thread(spaceId, input.returnThreadId);
+      if (returnThread.primaryTaskId !== parent.id || returnThread.botRef.id !== parent.ownerBotRef.id || returnThread.messageSourceRef.sourceType !== 'unified-thread') fail('UW_INVALID_RETURN_THREAD', '结果必须返回此任务负责人的独立会话');
+    } else {
+      returnThread = this.repository.listEntities({ spaceId, type: 'Thread' }).find(thread => thread.primaryTaskId === parent.id && thread.botRef.id === parent.ownerBotRef.id && thread.messageSourceRef.sourceType === 'unified-thread');
+    }
+    const newReturnThread = !returnThread;
+    if (!returnThread) {
+      const id = stableId('thread', operationId + ':owner');
+      returnThread = { type: 'Thread', id, kind: 'task', title: parent.goal.slice(0, 160), botRef: parent.ownerBotRef, primaryTaskId: parent.id,
+        ...this.creationFields(spaceId, operationId, id),
+        messageSourceRef: { sourceType: 'unified-thread', storeId: spaceId, nativeId: id } };
+    }
+    const childEntity = { type: 'WorkTask', id: stableId('task', operationId), goal: text(input.goal), acceptanceCriteria: parent.acceptanceCriteria || '',
+      ...this.creationFields(spaceId, operationId, stableId('task', operationId)),
+      ownerBotRef: input.assigneeBotRef, parentWorkTaskId: parent.id, primaryProjectId: parent.primaryProjectId, status: 'ready', delegationRequestDigest: requestDigest, returnThreadId: returnThread.id, delegationContextRefs: this.contextRefs(input.contextRefs || []) };
+    const threadEntity = { type: 'Thread', id: stableId('thread', operationId + ':thread'), kind: 'task', title: childEntity.goal.slice(0, 160),
+      ...this.creationFields(spaceId, operationId, stableId('thread', operationId + ':thread')),
+      botRef: input.assigneeBotRef, primaryTaskId: childEntity.id,
+      messageSourceRef: { sourceType: 'unified-thread', storeId: spaceId, nativeId: stableId('thread', operationId + ':thread') } };
+    const commands = [{ kind: 'put', entity: childEntity, expectedRevision: 0 }, { kind: 'put', entity: threadEntity, expectedRevision: 0 },
+      this.relationCommand(reference(parent), 'task_delegates_task', reference(childEntity), operationId),
+      this.relationCommand(reference(childEntity), 'task_uses_thread', reference(threadEntity), operationId),
+      { kind: 'activity', event: { action: 'delegated', objectRef: reference(childEntity), taskRef: reference(parent), evidence: { kind: 'explicit-owner-action', operationId, delegatorBotRef: parent.ownerBotRef, assigneeBotRef: input.assigneeBotRef } } }];
+    if (newReturnThread) commands.push({ kind: 'put', entity: returnThread, expectedRevision: 0 }, this.relationCommand(reference(parent), 'task_uses_thread', reference(returnThread), operationId + ':owner'));
+    if (parent.primaryProjectId) commands.push(this.relationCommand(reference(childEntity), 'task_in_project', { type: 'Project', id: parent.primaryProjectId }, operationId));
+    const result = this.write(spaceId, operationId, commands), child = result.results[0].entity, thread = result.results[1].entity;
+    this.changed(spaceId);
+    return { ok: true, spaceId, scopeRevision: input.scopeRevision, entity: child, thread, returnThreadId: returnThread.id };
+  }
+
+  contextRefs(references) {
+    if (!Array.isArray(references) || references.length > 30 || references.some(source => !source || !['Thread', 'FileRef'].includes(source.type))) fail('UW_INVALID_CONTEXT', '请选择最多 30 个明确的消息或文件引用');
+    return clone(references);
+  }
+  async fileParticipation(input) {
+    const { spaceId, scopeRevision, rootId, fileId, expectedRevision } = input || {};
+    if (!Number.isSafeInteger(scopeRevision) || scopeRevision < 0 || expectedRevision == null) fail('UW_INVALID_INPUT', '请选择当前文件版本');
+    if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+    const initialRoot = this.root(spaceId, rootId), key = JSON.stringify([spaceId, rootId, fileId]);
+    const verify = result => {
+      const root = this.root(spaceId, rootId);
+      if (root.revision !== initialRoot.revision) fail('UW_ROOT_CHANGED', '目录授权在读取期间变化，请重新选择');
+      if (result.revision !== expectedRevision) fail('FILE_REVISION_CHANGED', '文件版本已变化，请重新读取');
+      const proof = this.verifiedFileProof(root, result);
+      this.fileProofs.set(key, proof);
+      return proof;
+    };
+    const location = await this.files.resolve({ spaceId, scopeRevision, rootId, fileId });
+    const proof = verify(location);
+    // Recheck across the asynchronous worker boundary before collecting any
+    // metadata. This is a projection: never materialize a missing FileRef.
+    const finalLocation = await this.files.resolve({ spaceId, scopeRevision, rootId, fileId });
+    const finalProof = verify(finalLocation);
+    if (proof.filesystemIdentity !== finalProof.filesystemIdentity || proof.filesystemSignature !== finalProof.filesystemSignature) fail('UW_FILE_REPLACED', '文件在读取期间变化');
+    this.selection(spaceId);
+    const unavailable = error => ['NOT_FOUND', 'SCOPE_DENIED', 'UW_BOT_REVOKED'].includes(error.code);
+    const visible = (type, id) => {
+      try { const entity = this.read(spaceId, type, id); return entity.deletedAt ? null : entity; }
+      catch (error) { if (unavailable(error)) return null; throw error; }
+    };
+    const file = visible('FileRef', fileId), byRun = new Map(), confirmations = new Map(), submitted = new Set();
+    if (file && file.rootId !== rootId) fail('UW_FILE_REPLACED', '文件身份与目录不一致');
+    const safeModel = model => model ? {
+      requested: typeof model.requested === 'string' ? model.requested : null,
+      resolved: typeof model.resolved === 'string' ? model.resolved : null,
+      reported: typeof model.reported === 'string' ? model.reported : null,
+      providerId: typeof model.providerId === 'string' ? model.providerId : null,
+      adapterId: typeof model.adapterId === 'string' ? model.adapterId : null,
+      observedAt: typeof model.observedAt === 'string' ? model.observedAt : null,
+      evidence: { kind: typeof model.evidence?.kind === 'string' ? model.evidence.kind : 'unavailable' }
+    } : null;
+    const runRecord = (runId, action, occurredAt, sourceRevision, evidenceKind, rank) => {
+      const run = visible('Run', runId);
+      if (!run || run.taskRef && !visible('WorkTask', run.taskRef.id)) return;
+      let actorRef = null, actorName = null, actorKind = 'unknown';
+      if (run.executorBotRef) {
+        const bot = visible('BotInstanceRef', run.executorBotRef.id);
+        if (!bot) return;
+        const botId = this.botId(spaceId, run.executorBotRef), selected = this.selection(spaceId);
+        const instance = selected.snapshot.instances?.find(value => value.spaceId === spaceId && value.botId === botId);
+        // A replaced scoped instance is not the historic executor even when
+        // the host reuses its BOT ID. Never attribute that history to it.
+        if (spaceId !== 'personal' && (!instance || bot.instanceId !== instance.instanceId ||
+            run.sessionIdentity?.botInstanceId && run.sessionIdentity.botInstanceId !== instance.instanceId)) return;
+        actorRef = reference(bot); actorName = bot.name || botId; actorKind = 'bot';
+      }
+      const previous = byRun.get(runId);
+      if (previous && previous.rank >= rank) return;
+      byRun.set(runId, { rank, run, record: {
+        id: stableId('fileparticipation', spaceId, rootId, fileId, runId), actorRef, actorKind, actorName, action,
+        occurredAt, runRef: reference(run), taskRef: run.taskRef ? clone(run.taskRef) : null,
+        adapterId: run.adapterId, modelEvidence: safeModel(run.modelEvidence), sourceRevision: sourceRevision ?? null, evidenceKind
+      } });
+    };
+    if (file) {
+      for (const snapshot of this.repository.listEntities({ spaceId, type: 'ContextSnapshot', includeArchived: true })) {
+        const item = snapshot.items.find(item => !item.redacted && item.inclusion === 'submitted' &&
+          item.sourceRef?.sourceType === 'file' && item.sourceRef.storeId === rootId && item.sourceRef.nativeId === fileId);
+        if (!item) continue;
+        submitted.add(snapshot.runId);
+        runRecord(snapshot.runId, 'context_submitted', snapshot.createdAt, item.sourceRevision, 'submitted_context_snapshot', 1);
+      }
+      for (const relation of this.repository.queryRelations({ spaceId, ref: reference(file), includeEnded: true })) {
+        const evidence = relation.evidence || {};
+        if (['run_reads_file', 'run_modifies_file'].includes(relation.predicate) && relation.objectRef.id === fileId &&
+            (evidence.kind === 'tool_receipt' && typeof evidence.eventId === 'string' && evidence.eventId.trim() ||
+             evidence.kind === 'execution_receipt' && typeof evidence.receiptId === 'string' && evidence.receiptId.trim())) {
+          if (evidence.runId && evidence.runId !== relation.subjectRef.id || evidence.rootId && evidence.rootId !== rootId ||
+              evidence.fileId && evidence.fileId !== fileId || evidence.spaceId && evidence.spaceId !== spaceId ||
+              evidence.sourceRef && !this.authorize({ spaceId, sourceRef: evidence.sourceRef })) continue;
+          runRecord(relation.subjectRef.id, relation.predicate === 'run_modifies_file' ? 'file_modified' : 'file_read', relation.validFrom || relation.createdAt,
+            evidence.sourceRevision ?? evidence.observedRevision, evidence.kind, relation.predicate === 'run_modifies_file' ? 3 : 2);
+        } else if (relation.predicate === 'file_produced_by_task' && relation.subjectRef.id === fileId &&
+            evidence.kind === 'manual_attestation' && evidence.attribution === 'owner-confirmed-deliverable; actual-file-writer-not-inferred' &&
+            relation.actorRef?.sourceType === actor.sourceType && relation.actorRef.storeId === actor.storeId && relation.actorRef.nativeId === actor.nativeId) {
+          if (evidence.runId && !visible('Run', evidence.runId)) continue;
+          const dedupe = evidence.operationId || relation.id;
+          confirmations.set(dedupe, { id: stableId('fileparticipation', spaceId, rootId, fileId, 'confirmation', dedupe),
+            actorRef: clone(actor), actorKind: 'human', actorName: 'Human', action: 'deliverable_confirmed',
+            occurredAt: relation.validFrom || relation.createdAt, runRef: evidence.runId ? { type: 'Run', id: evidence.runId } : null,
+            taskRef: clone(relation.objectRef), adapterId: null, modelEvidence: null,
+            sourceRevision: evidence.observedRevision ?? null, evidenceKind: 'manual_attestation' });
+        }
+      }
+    }
+    const workingRuns = new Set();
+    for (const [runId, { run, record }] of byRun) {
+      const runtime = this.active.get(runId);
+      if (record.actorKind === 'bot' && submitted.has(runId) && run.status === 'running' && runtime?.sent === true &&
+          !runtime.controller.signal.aborted && runtime.spaceId === spaceId && runtime.threadId === run.threadId &&
+          runtime.thread.botRef.id === record.actorRef.id && runtime.identity.identitySha256 === run.sessionIdentity?.identitySha256) workingRuns.add(runId);
+    }
+    const all = [...byRun.values()].map(value => value.record).concat([...confirmations.values()]);
+    const latest = (a, b) => b.occurredAt.localeCompare(a.occurredAt) || a.id.localeCompare(b.id);
+    // Keep a long-running submitted context visible even when newer historical
+    // confirmations fill the response. The selected records remain time-ordered.
+    all.sort((a, b) => Number(workingRuns.has(b.runRef?.id)) - Number(workingRuns.has(a.runRef?.id)) || latest(a, b));
+    const records = all.slice(0, 100).sort(latest), participants = new Map();
+    // Counts/statuses describe only returned records. Older participants are
+    // deliberately not implied when this bounded projection is truncated.
+    for (const record of records) {
+      if (record.actorKind !== 'bot') continue;
+      const botId = this.botId(spaceId, record.actorRef), working = workingRuns.has(record.runRef.id);
+      let participant = participants.get(record.actorRef.id);
+      if (!participant) {
+        participant = { key: record.actorRef.id, kind: 'bot', actorRef: clone(record.actorRef), name: record.actorName, botId,
+          status: 'history', adapterIds: [], recordCount: 0, lastAt: record.occurredAt };
+        participants.set(record.actorRef.id, participant);
+      }
+      if (working) participant.status = 'working_with_context';
+      if (!participant.adapterIds.includes(record.adapterId)) participant.adapterIds.push(record.adapterId);
+      participant.recordCount++;
+    }
+    this.selection(spaceId); verify(finalLocation);
+    return { ok: true, spaceId, scopeRevision, rootId, fileId, revision: finalLocation.revision, observedAt: Date.now(),
+      participants: [...participants.values()], records, truncated: all.length > records.length, totalRecords: all.length };
+  }
+  async attachArtifact(input) {
+    const { spaceId, scopeRevision, operationId, taskId, rootId, fileId, revision, runId = null } = input;
+    const task = this.read(spaceId, 'WorkTask', taskId), root = this.root(spaceId, rootId);
+    if (runId) {
+      const run = this.read(spaceId, 'Run', runId);
+      if (run.taskRef?.id !== taskId || run.rootId !== rootId || run.status !== 'done') fail('UW_ARTIFACT_RUN_MISMATCH', '所选执行不属于此任务和目录，或尚未完成');
+    }
+    const requestDigest = sha([taskId, rootId, fileId, revision, runId]);
+    const prior = this.repository.getOperation({ spaceId, operationId });
+    if (prior) {
+      const relation = prior.results?.find(result => result.entity?.type === 'Relation')?.entity;
+      if (relation?.evidence?.requestDigest !== requestDigest) fail('OPERATION_CONFLICT', '操作标识已用于另一交付引用');
+      return { ok: true, duplicate: true, spaceId, scopeRevision, entity: prior.results[0].entity, relation };
+    }
+    const preview = await this.files.preview({ spaceId, scopeRevision, rootId, fileId, expectedRevision: revision, line: 1 });
+    const currentRoot = this.root(spaceId, rootId);
+    if (root.revision !== currentRoot.revision) fail('UW_ROOT_CHANGED', '目录在读取期间变化，请重新选择');
+    const proof = this.verifiedFileProof(currentRoot, preview);
+    this.fileProofs.set(JSON.stringify([spaceId, rootId, fileId]), proof);
+    this.read(spaceId, 'WorkTask', taskId);
+    const file = { type: 'FileRef', id: fileId, rootId, relativePath: preview.relativePath, fileRevision: preview.revision,
+      digest: preview.digest || sha(preview.text), locatorEvidence: { kind: 'file-service-identity' } };
+    const evidence = { kind: 'manual_attestation', operationId, requestDigest, observedRevision: preview.revision,
+      observedDigest: file.digest, attribution: 'owner-confirmed-deliverable; actual-file-writer-not-inferred', runId };
+    const result = this.write(spaceId, operationId, [
+      { kind: 'put', entity: file, sourceRef: { sourceType: 'file', storeId: rootId, nativeId: fileId }, sourceRevision: preview.revision },
+      { kind: 'relate', relation: { id: stableId('relation', operationId, fileId, taskId), subjectRef: reference(file), predicate: 'file_produced_by_task', objectRef: reference(task), evidence } },
+      { kind: 'activity', event: { action: 'deliverable_confirmed', objectRef: reference(task), taskRef: reference(task),
+        ...(runId ? { runRef: { type: 'Run', id: runId } } : {}), evidence: { ...evidence, fileRef: reference(file) } } }
+    ]);
+    this.changed(spaceId);
+    return { ok: true, spaceId, scopeRevision, entity: result.results[0].entity, relation: result.results[1].entity };
+  }
+  continueThread(input) {
+    const { spaceId, operationId, scopeRevision } = input;
+    const prior = this.thread(spaceId, input.threadId); this.botId(spaceId, input.botRef);
+    const contextRefs = this.contextRefs(input.contextRefs || []);
+    const id = stableId('thread', operationId);
+    const entity = { type: 'Thread', id, kind: 'task', title: text(input.title || prior.title, 160), botRef: input.botRef,
+      ...this.creationFields(spaceId, operationId, id),
+      ...(prior.primaryProjectId ? { primaryProjectId: prior.primaryProjectId, rootId: prior.rootId || null } : {}),
+      primaryTaskId: prior.primaryTaskId || null, continuedFromThreadId: prior.id, handoffContextRefs: contextRefs,
+      participatingBotRef: prior.participatingBotRef || null,
+      messageSourceRef: { sourceType: 'unified-thread', storeId: spaceId, nativeId: id } };
+    const commands = [{ kind: 'put', entity, expectedRevision: 0 }, { kind: 'activity', event: { action: 'thread_continued', objectRef: reference(entity),
+      evidence: { kind: 'explicit-owner-action', operationId, continuedFromThreadId: prior.id, fromBotRef: prior.botRef, toBotRef: input.botRef, contextRefs } } }];
+    if (entity.primaryTaskId) commands.push(this.relationCommand({ type: 'WorkTask', id: entity.primaryTaskId }, 'task_uses_thread', reference(entity), operationId));
+    if (entity.participatingBotRef) commands.push(this.relationCommand(entity.participatingBotRef, 'bot_participates_thread', reference(entity), operationId + ':bot'));
+    const result = this.write(spaceId, operationId, commands); this.changed(spaceId);
+    return { ok: true, spaceId, scopeRevision, entity: result.results[0].entity };
+  }
+  returnDelegatedResult(runtime, messageId) {
+    const task = runtime.task;
+    if (!task?.parentWorkTaskId || !task.returnThreadId) return null;
+    const owner = this.thread(runtime.spaceId, task.returnThreadId);
+    const parent = this.read(runtime.spaceId, 'WorkTask', task.parentWorkTaskId);
+    if (owner.botRef.id !== parent.ownerBotRef.id || owner.primaryTaskId !== parent.id) fail('UW_INVALID_RETURN_THREAD', '委派回传目标已变化');
+    const receipt = { threadId: runtime.threadId, messageId, runId: runtime.runId, taskId: task.id, executorBotRef: runtime.thread.botRef };
+    const pointerId = stableId('message', runtime.runId, 'return');
+    // Store a source reference, not a second copy of the subordinate's body.
+    // Every read rechecks access to that original thread and message.
+    this.transcripts.append({ spaceId: runtime.spaceId, threadId: owner.id, operationId: runtime.operationId + ':return-message',
+      messages: [{ id: pointerId, role: 'system', text: '委派任务返回 · ' + task.id, ts: this.read(runtime.spaceId, 'Run', runtime.runId).endedAt ? Date.parse(this.read(runtime.spaceId, 'Run', runtime.runId).endedAt) : Date.now(), resultRef: receipt }] });
+    this.repository.appendActivity({ spaceId: runtime.spaceId, operationId: runtime.operationId + ':return-activity', actorRef: runtime.thread.botRef,
+      event: { action: 'delegation_result_returned', objectRef: reference(parent), taskRef: reference(task), runRef: { type: 'Run', id: runtime.runId },
+        evidence: { kind: 'completed-run-output', ...receipt, returnThreadId: owner.id, returnMessageId: pointerId } } });
+    return { returnThreadId: owner.id, returnMessageId: pointerId };
+  }
+
+  start(input) {
+    const { spaceId, scopeRevision, operationId, threadId } = input;
+    if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+    const thread = this.thread(spaceId, threadId);
+    if (thread.creationRequest?.requireNativeSource && !thread.nativeContinuation) fail('UW_NATIVE_SELECTION_INCOMPLETE', '原生会话绑定尚未完成，请重试原历史接续操作');
+    if (thread.messageSourceRef.sourceType !== 'unified-thread') fail('UW_LEGACY_NAVIGATION', '请在原 BOT 会话中继续，或创建独立任务会话');
+    const taskId = input.taskId || thread.primaryTaskId;
+    const task = taskId ? this.read(spaceId, 'WorkTask', taskId) : null;
+    if (task && !this.repository.queryRelations({ spaceId, ref: reference(task), predicate: 'task_uses_thread' }).some(relation => relation.objectRef.id === threadId)) fail('UW_TASK_THREAD_MISMATCH', '会话不属于此任务');
+    if (task?.asyncTeam || task?.asyncParent || thread.kind === 'team-attempt') fail('UW_TEAM_COORDINATOR_REQUIRED', '团队会话仅由受限协作模块执行');
+    const userText = text(input.text || (input.action === 'startTask' ? task?.goal : ''), 32000);
+    const effectiveContextRefs = [...new Map(this.contextRefs([...(task?.delegationContextRefs || []), ...(thread.handoffContextRefs || []), ...(input.contextRefs || [])]).map(source => [sha(source), source])).values()];
+    const intent = { threadId, taskId: taskId || null, requestDigest: sha([userText, effectiveContextRefs, input.rootId || null]), runId: stableId('run', spaceId, operationId) };
+    const prior = this.repository.getOperation({ spaceId, operationId });
+    if (prior) {
+      if (sha(prior.intent) !== sha(intent)) fail('OPERATION_CONFLICT', '该操作标识对应另一请求');
+      return { ok: true, duplicate: true, spaceId, scopeRevision, runId: prior.intent.runId, operationStatus: prior.status, recoveryAction: 'inspect_existing_run' };
+    }
+    const lane = spaceId + ':' + threadId;
+    if (this.threadRuns.has(lane)) fail('UW_THREAD_BUSY', '这个会话正在执行，请先停止或等待完成');
+    const bot = this.resolveThreadBot(spaceId, thread), botId = bot.id;
+    const descriptor = clone(this.describeExecution({ spaceId, bot, thread }));
+    // M6：分账预算闸——同一执行器（adapterId）的并发运行数按各自预算限制，互不占用。
+    if (this.providerBudgets) {
+      const budget = this.providerBudgets[descriptor.adapterId];
+      if (budget && Number.isFinite(budget.maxActiveRuns) && budget.maxActiveRuns > 0) {
+        const activeForAdapter = [...this.active.values()].filter(runtime => String(runtime.descriptor?.adapterId || '') === String(descriptor.adapterId)).length;
+        if (activeForAdapter >= budget.maxActiveRuns) fail('UW_PROVIDER_BUDGET', '执行器 ' + descriptor.adapterId + ' 的并发预算已用满（' + activeForAdapter + '/' + budget.maxActiveRuns + '），请稍后重试或调高预算');
+      }
+    }
+    const projectId = task?.primaryProjectId || thread.primaryProjectId || null;
+    if(projectId) this.read(spaceId,'Project',projectId);
+    let root;
+    if (thread.primaryProjectId) {
+      const rootIds = this.validateThreadProject(spaceId, thread);
+      if (input.rootId && thread.rootId && input.rootId !== thread.rootId) fail('UW_ROOT_PROJECT_MISMATCH', '本会话已绑定其它执行目录');
+      if (rootIds.length > 1 && !thread.rootId && !input.rootId) fail('UW_SELECT_ROOT', '此项目有多个目录，请为本次执行选择目录');
+      const rootId = thread.rootId || input.rootId || rootIds[0];
+      if (rootId && !rootIds.includes(rootId)) fail('UW_ROOT_PROJECT_MISMATCH', '执行目录不属于关联工程');
+      if (rootId) root = this.root(spaceId, rootId);
+      if (task && task.primaryProjectId !== thread.primaryProjectId) fail('UW_TASK_PROJECT_MISMATCH', '任务与会话工程不一致');
+    } else if (input.rootId) root = this.root(spaceId, input.rootId);
+    else if (task?.primaryProjectId) {
+      const roots = this.projectRoots(spaceId, task.primaryProjectId).map(id => this.root(spaceId, id));
+      if (roots.length > 1) fail('UW_SELECT_ROOT', '此项目有多个目录，请为本次执行选择目录');
+      root = roots[0];
+    }
+    if (root?.hostId !== undefined && root.hostId !== 'local') fail('UW_REMOTE_UNSUPPORTED', '当前执行入口不支持远端目录');
+    const cwd = root ? fs.realpathSync(root.path) : path.join(this.dir, 'thread-work', sha([spaceId, threadId]));
+    if (!root) fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
+    const identity = sessionIdentity({ spaceId, botInstanceId: this.read(spaceId, 'BotInstanceRef', thread.botRef.id).instanceId || thread.botRef.id,
+      botId, threadId, adapterId: descriptor.adapterId, hostId: descriptor.hostId, rootId: root?.id,
+      locatorRevision: root?.locatorRevision, configIdentity: descriptor.configIdentity, sessionGeneration: thread.sessionGeneration || 0 });
+    // Store only an intent fingerprint and stable IDs, never prompt text, in the
+    // recovery outbox. No recovery routine submits a prompt automatically.
+    const runId = intent.runId;
+    const initialRun = { type: 'Run', id: runId, threadId, adapterId: descriptor.adapterId, hostId: descriptor.hostId,
+      taskRef: task ? reference(task) : null, projectRef: projectId ? { type: 'Project', id: projectId } : null,
+      executorBotRef: thread.botRef, status: 'queued', requestedModel: descriptor.requestedModel || null, resolvedModel: descriptor.resolvedModel || null,
+      modelEvidence: modelEvidence({ ...descriptor }), nativeSessionLinkId: null, sessionIdentity: identity, cwd, rootId: root?.id || null,
+      capabilities: capabilityMatrix(descriptor), operationId, error: null };
+    const run = this.repository.prepareOperation({ spaceId, operationId, kind: 'thread-execution', intent, initialRun }).initialRun;
+    try {
+      this.transcripts.append({ spaceId, threadId, operationId: operationId + ':input', messages: [{ id: stableId('message', runId, 'user'), role: 'user', text: userText, ts: Date.now(), runId }] });
+    } catch (error) {
+      try {
+        this.put(spaceId, operationId + ':input-failed', { ...fields(run), status: 'failed', outcomeUnknown: false,
+          error: { code: error.code || 'UW_INPUT_WRITE_FAILED', message: '消息写入未确认，执行器尚未启动；请核查当前会话。' } }, run);
+        this.repository.recordOperationStep({ spaceId, operationId, stepId: 'input-failed', status: 'failed', receipt: { runId, externalDispatch: false } });
+      } catch (_) { /* The atomic initial Run remains inspectable after reopening. */ }
+      throw error;
+    }
+    if (root) this.repository.addRelation({ spaceId, operationId: operationId + ':root', actorRef: thread.botRef,
+      relation: { subjectRef: reference(run), predicate: 'run_in_root', objectRef: reference(root), evidence: { kind: 'execution-configuration', cwd, operationId } } });
+    const controller = new AbortController();
+    const runtime = { runId, spaceId, threadId, controller, descriptor, identity, bot, thread, task, root, cwd, operationId, input: { ...input, contextRefs: effectiveContextRefs }, sent: false };
+    this.active.set(runId, runtime); this.threadRuns.set(lane, runId);
+    // Even when an adapter only permits one native process per BOT, distinct
+    // Threads queue with their own context/session identities. Nothing crosses.
+    const queueKey = spaceId + ':' + thread.botRef.id;
+    const previous = this.executionQueues.get(queueKey) || Promise.resolve();
+    const work = previous.catch(() => {}).then(async () => {
+      if (!this.runtimeGate) return this.run(runtime);
+      let entered = false;
+      try {
+        return await this.runtimeGate.runForWorkspaceBot({ spaceId, botRef: thread.botRef }, () => {
+          entered = true; return this.run(runtime);
+        }, { signal: controller.signal, ownerId: runId });
+      } catch (error) {
+        if (entered) throw error;
+        runtime.admissionError = error;
+        return this.run(runtime);
+      }
+    });
+    runtime.promise = work;
+    const tail = work.catch(() => {}); this.executionQueues.set(queueKey, tail);
+    tail.finally(() => {
+      this.active.delete(runId); if (this.threadRuns.get(lane) === runId) this.threadRuns.delete(lane);
+      if (this.executionQueues.get(queueKey) === tail) this.executionQueues.delete(queueKey);
+      // M2 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：对齐上游 drain-scheduler——运行结算即事件唤醒，
+      // 不靠轮询。会话若登记了续办意图，释放执行槽后立即派发下一轮。
+      this.wakeContinuation(spaceId, threadId, runId, input.scopeRevision);
+      // M14：RSI 结果端口——结算后回传宿主 evaluator。
+      this.notifyRunSettled(spaceId, threadId, runId);
+    });
+    this.changed(spaceId);
+    return { ok: true, spaceId, scopeRevision, runId, entity: run };
+  }
+  wakeContinuation(spaceId, threadId, completedRunId, scopeRevision) {
+    // M2：仅在运行结算事件里触发。意图先消费后派发（崩溃安全：消费落库后若派发失败，
+    // 用户可见意图消失而非重复续办；派发使用稳定操作标识可重试）。
+    if (this.closed || this.closing) return;
+    let thread;
+    try { thread = this.thread(spaceId, threadId); } catch (_) { return; }
+    const intent = thread.continuationIntent;
+    if (!intent || typeof intent.text !== 'string' || !intent.text.trim()) return;
+    try {
+      this.put(spaceId, 'cont-consume:' + completedRunId, { ...fields(thread), continuationIntent: null }, thread);
+    } catch (_) { return; }
+    try {
+      this.start({ spaceId, scopeRevision: intent.scopeRevision ?? scopeRevision,
+        operationId: stableId('cont', spaceId, completedRunId, String(intent.registeredAt || '')), threadId, text: intent.text });
+    } catch (_) { this.changed(spaceId); }
+  }
+  notifyRunSettled(spaceId, threadId, runId) {
+    // M14：RSI 结果端口——运行结算事件回传宿主 evaluator（对齐 RSI v0.2“接任务完成事件，
+    // 建立宿主验证结果端口”）。端口失败不影响结算。
+    if (typeof this.onRunSettled !== 'function') return;
+    try {
+      const run = this.read(spaceId, 'Run', runId);
+      this.onRunSettled({ spaceId, threadId, runId, status: run.status, usage: run.usage || null, entity: clone(run) });
+    } catch (_) { /* 端口失败不影响结算 */ }
+  }
+  guard(runtime) {
+    if (this.closed || runtime.controller.signal.aborted) fail('ABORTED', '已停止');
+    this.thread(runtime.spaceId, runtime.threadId);
+    for (const proof of runtime.selectedFileProofs || []) {
+      const root = this.root(runtime.spaceId, proof.rootId), canonical = fs.realpathSync(proof.path), stat = fs.statSync(canonical, { bigint: true });
+      if (root.revision !== proof.rootRevision || !canonical.startsWith(root.canonicalPath + path.sep) || filesystemIdentity(stat) !== proof.filesystemIdentity || (!runtime.sent && filesystemSignature(stat) !== proof.filesystemSignature)) fail('UW_FILE_REPLACED', '文件在提交前发生变化或访问已撤销');
+    }
+    const current = this.resolveThreadBot(runtime.spaceId, runtime.thread);
+    const actual = this.describeExecution({ spaceId: runtime.spaceId, bot: current, thread: runtime.thread });
+    if (actual.configIdentity !== runtime.descriptor.configIdentity) fail('UW_EXECUTION_CHANGED', 'BOT 配置已变化，本轮停止，历史记录保持');
+    if (runtime.root) {
+      const root = this.root(runtime.spaceId, runtime.root.id);
+      if (root.locatorRevision !== runtime.root.locatorRevision || fs.realpathSync(root.path) !== runtime.cwd) fail('UW_ROOT_CHANGED', '执行目录身份已变化');
+    }
+  }
+  updateRun(runtime, patch, suffix) {
+    const previous = this.read(runtime.spaceId, 'Run', runtime.runId);
+    return this.put(runtime.spaceId, runtime.operationId + ':' + suffix, { ...fields(previous), ...patch }, previous);
+  }
+  verifiedFileProof(root, result) {
+    if (typeof result.filesystemIdentity !== 'string' || typeof result.filesystemSignature !== 'string') fail('UW_FILE_IDENTITY_MISSING', '文件服务没有提供身份回执');
+    const target = fs.realpathSync(path.join(root.canonicalPath, result.relativePath));
+    if (!target.startsWith(root.canonicalPath + path.sep)) fail('UW_ROOT_ESCAPE', '文件已移出授权目录');
+    const stat = fs.statSync(target, { bigint: true });
+    if (filesystemIdentity(stat) !== result.filesystemIdentity || filesystemSignature(stat) !== result.filesystemSignature) fail('UW_FILE_REPLACED', '文件在读取后发生变化，请重新选择');
+    return { rootId: root.id, rootRevision: root.revision, path: target, filesystemIdentity: result.filesystemIdentity, filesystemSignature: result.filesystemSignature };
+  }
+  async selectedContext(runtime) {
+    const items = [], references = runtime.input.contextRefs || [];
+    if (!Array.isArray(references) || references.length > 30) fail('UW_INVALID_CONTEXT', '上下文引用过多或格式错误');
+    for (const source of references) {
+      this.guard(runtime);
+      if (source.type === 'FileRef') {
+        const result = await this.files.preview({ spaceId: runtime.spaceId, rootId: source.rootId, fileId: source.id,
+          expectedRevision: source.revision, line: source.line || 1, scopeRevision: 0 });
+        if (result.ok === false) fail(result.code, result.message);
+        const authorizedRoot = this.root(runtime.spaceId, source.rootId);
+        const proof = this.verifiedFileProof(authorizedRoot, result);
+        this.fileProofs.set(JSON.stringify([runtime.spaceId, source.rootId, source.id]), proof);
+        (runtime.selectedFileProofs ||= []).push(proof);
+        const sourceRef = { sourceType: 'file', storeId: source.rootId, nativeId: source.id };
+        this.repository.putEntity({ spaceId: runtime.spaceId, operationId: runtime.operationId + ':file:' + source.id, actorRef: runtime.thread.botRef,
+          entity: { type: 'FileRef', id: source.id, rootId: source.rootId, relativePath: result.relativePath, fileRevision: result.revision, digest: result.digest || sha(result.text),
+            locatorEvidence: { kind: 'file-service-identity' } }, sourceRef, sourceRevision: result.revision });
+        items.push({ kind: 'file_fragment', sourceRef: { sourceType: 'file', storeId: source.rootId, nativeId: source.id }, sourceRevision: source.revision,
+          range: { startLine: result.lineStart, endLine: result.lineEnd }, text: result.text.slice(0, 16000), truncated: result.truncated || result.text.length > 16000, evidence: 'authorized-preview' });
+      } else if (source.type === 'Thread') {
+        const sourceThread = this.thread(runtime.spaceId, source.id);
+        // A relation does not grant model access. Only explicitly selected
+        // messages of this handoff enter this prompt, never another BOT memory.
+        const messages = this.messages(runtime.spaceId, sourceThread);
+        if (!Array.isArray(source.messageIds) || source.messageIds.length > 30) fail('UW_INVALID_CONTEXT', '请选择具体消息');
+        for (const id of source.messageIds) {
+          const message = messages.find(item => item.id === id);
+          if (!message) fail('UW_CONTEXT_MISSING', '引用消息已不存在');
+          items.push({ kind: 'handoff', sourceRef: { sourceType: sourceThread.messageSourceRef.sourceType === 'unified-thread' ? 'unified-message' : 'legacy-message', storeId: source.id, nativeId: id }, text: message.text.slice(0, 16000), truncated: message.text.length > 16000, evidence: 'explicit-message-handoff' });
+        }
+      } else fail('UW_INVALID_CONTEXT', '仅支持明确的文件片段或消息交接');
+    }
+    return items;
+  }
+  snapshot(runtime, manifest, inclusion) {
+    return this.repository.appendContextSnapshot({ spaceId: runtime.spaceId, operationId: runtime.operationId + ':context:' + inclusion, actorRef: runtime.thread.botRef,
+      snapshot: { runId: runtime.runId, completeness: 'complete_submitted_manifest', executorInternalContext: 'unavailable', items: manifest.items.map(item => {
+        const { kind, phase, revision, ...rest } = item;
+        const sourceRevision = item.sourceRevision ?? revision;
+        return { ...rest, sourceKind: kind, ...(sourceRevision === undefined ? {} : { sourceRevision }), inclusion, truncated: item.truncated === true };
+      }) } });
+  }
+  async run(runtime) {
+    const { spaceId, threadId, runId, operationId, bot, thread, descriptor, controller } = runtime;
+    try {
+      if (runtime.admissionError) throw runtime.admissionError;
+      this.guard(runtime);
+      const contextItems = await this.selectedContext(runtime);
+      const allMessages = this.messages(spaceId, thread);
+      // A native persistent session already owns its history. Submit this turn's
+      // explicit input/context only, and record exactly that submitted manifest.
+      const messages = descriptor.transport === 'appserver'
+        ? allMessages.filter(message => message.runId === runId && message.role === 'user') : allMessages;
+      // M3 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：对齐上游 context-compaction——提交上下文超预算时
+      // 确定性折叠旧消息（原文保留在会话存储，仅压缩提交给执行器的部分）。
+      let submittedMessages = messages;
+      if (descriptor.transport !== 'appserver') {
+        const policy = this.contextCompaction || { thresholdChars: CONTEXT_COMPACTION_THRESHOLD_CHARS, keepMessages: CONTEXT_COMPACTION_KEEP_MESSAGES };
+        const totalChars = allMessages.reduce((sum, message) => sum + String(message.text || '').length, 0);
+        if (allMessages.length > policy.keepMessages && totalChars > policy.thresholdChars) {
+          const kept = allMessages.slice(-policy.keepMessages);
+          const compactedMessages = allMessages.length - kept.length;
+          const keptChars = kept.reduce((sum, message) => sum + String(message.text || '').length, 0);
+          // 角色用 user：context.assemble 只放行 user/bot，system 会被过滤掉；
+          // 渲染层按 kind=compaction 特殊渲染为系统提示，不会显示为用户气泡。
+          const digest = { id: stableId('message', runId, 'compaction'), role: 'user', kind: 'compaction', ts: Date.now(), runId,
+            text: '[OpenBot 上下文压缩] 提交上下文超过预算：此前 ' + compactedMessages + ' 条消息（约 ' + (totalChars - keptChars) + ' 字符）已折叠，保留最近 ' + kept.length + ' 条。原文仍在会话存储中，可随时查阅。' };
+          try {
+            // 摘要必须先落 transcript：manifest 按消息标识做 unified-message 授权校验，
+            // 未落库的消息会让快照事务被拒（SCOPE_DENIED）。落库失败则放弃本轮压缩。
+            this.transcripts.append({ spaceId, threadId, operationId: operationId + ':compact', messages: [digest] });
+            submittedMessages = [digest, ...kept];
+          } catch (_) { /* 摘要落库失败则不压缩，不影响执行 */ }
+          try {
+            this.put(spaceId, operationId + ':compact-state', { ...fields(thread), contextCompaction: { compactedAt: new Date().toISOString(), reason: 'context-threshold',
+              thresholdChars: policy.thresholdChars, totalChars, submittedChars: keptChars + digest.text.length,
+              compactedMessages, keptMessages: kept.length } }, thread);
+          } catch (_) { /* 压缩记录失败不阻断本轮执行 */ }
+        }
+      }
+      const manifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages: submittedMessages, task: runtime.task, fileItems: contextItems });
+      runtime.manifest = manifest; this.snapshot(runtime, manifest, 'planned');
+      this.updateRun(runtime, { status: 'running', startedAt: new Date().toISOString() }, 'running');
+      if (runtime.task) {
+        const task = this.read(spaceId, 'WorkTask', runtime.task.id);
+        this.put(spaceId, operationId + ':task-running', { ...fields(task), status: 'running' }, task);
+      }
+      this.guard(runtime); this.changed(spaceId);
+      const onSession = async result => {
+        if (!result.sessionId) {
+          this.guard(runtime);
+          this.updateRun(runtime, { nativeSessionId: null, nativeSessionMode: result.sessionMode,
+            modelEvidence: modelEvidence({ ...descriptor, result }), capabilities: capabilityMatrix({ ...descriptor, result }) }, 'native-unreported');
+          return;
+        }
+        // Recording a receipt is not admission to execute. Cancellation may
+        // arrive after the child emitted its native session ID; retain that
+        // observed identity while still rechecking the original scope and Run.
+        if (this.closed || this.active.get(runId) !== runtime) fail('UW_STALE_RECEIPT', '执行回执已不属于活动运行');
+        const authorizedThread = this.thread(spaceId, threadId);
+        const originalRun = this.read(spaceId, 'Run', runId);
+        if (authorizedThread.botRef.id !== thread.botRef.id || originalRun.threadId !== threadId ||
+            originalRun.operationId !== operationId || originalRun.sessionIdentity?.identitySha256 !== runtime.identity.identitySha256 ||
+            (originalRun.nativeSessionId && originalRun.nativeSessionId !== result.sessionId)) fail('UW_RECEIPT_IDENTITY_MISMATCH', '执行回执身份不匹配');
+        const linkId = stableId('session', runtime.identity.identitySha256, result.sessionId || runId);
+        let link;
+        try { link = this.read(spaceId, 'NativeSessionLink', linkId); } catch (error) { if (error.code !== 'NOT_FOUND') throw error; }
+        const previousLink = this.repository.listEntities({ spaceId, type: 'NativeSessionLink' }).filter(value => value.threadId === threadId && value.id !== linkId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+        if (!link) link = this.put(spaceId, operationId + ':native-link', { type: 'NativeSessionLink', id: linkId, threadId, adapterId: descriptor.adapterId, hostId: descriptor.hostId,
+          nativeSessionId: result.sessionId || null, identity: runtime.identity, canResume: ['acp', 'appserver'].includes(descriptor.transport) && result.adapterState?.capabilities?.loadSession === true && Boolean(result.sessionId),
+          ...(descriptor.transport === 'appserver' ? { nativeEnvironmentIdentity: result.environmentIdentity, sourceNativeThreadId: result.sourceThreadId || null } : {}),
+          continuedFromLinkId: previousLink?.id || null, continuationMode: descriptor.transport === 'appserver' ? 'native-' + result.sessionMode : previousLink ? 'openbot-submitted-context' : 'new',
+          evidence: { kind: result.sessionEvidence || (result.transport === 'cli' ? 'native-cli-response' : 'native-session-response'), observedAt: new Date().toISOString() } });
+        this.updateRun(runtime, { nativeSessionLinkId: link.id, nativeSessionId: result.sessionId || null,
+          nativeSessionMode: result.sessionMode, modelEvidence: modelEvidence({ ...descriptor, result }), capabilities: capabilityMatrix({ ...descriptor, result }) }, 'native-known');
+      };
+      const onDispatch = () => {
+        this.guard(runtime);
+        if (!runtime.sent) {
+          this.repository.recordOperationStep({ spaceId, operationId, stepId: 'dispatch', status: 'dispatched', receipt: { runId, at: new Date().toISOString() } });
+          this.snapshot(runtime, manifest, 'submitted'); runtime.sent = true;
+        }
+      };
+      let observation = 0;
+      const result = await this.execute({ spaceId, bot, thread, runId, taskId: runtime.task?.id, cwd: runtime.cwd,
+        sessionKey: runtime.identity.sessionKey, descriptor, messages: manifest.messages, signal: controller.signal,
+        tools: buildExecutorTools(this, runtime),
+        previousNativeLink: descriptor.transport === 'appserver' ? this.repository.listEntities({ spaceId, type: 'NativeSessionLink' })
+          .filter(link => link.threadId === threadId && link.identity?.identitySha256 === runtime.identity.identitySha256)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] || null : null,
+        beforeExecute: () => this.guard(runtime), onSession, onDispatch,
+        onProtocolEvidence: evidence => {
+          this.guard(runtime);
+          const model = modelEvidence({ ...descriptor, result: evidence });
+          this.updateRun(runtime, { modelEvidence: model }, 'model:' + (++observation));
+          this.repository.appendActivity({ spaceId, operationId: operationId + ':model-event:' + observation, actorRef: thread.botRef,
+            event: { action: 'executor_model_observed', objectRef: { type: 'Run', id: runId }, runRef: { type: 'Run', id: runId }, evidence: { kind: 'protocol-receipt', ...model } } });
+        }
+      });
+      this.guard(runtime);
+      if (!runtime.sent) fail('UW_MISSING_DISPATCH_RECEIPT', '执行通道没有提交回执');
+      if (typeof result?.text !== 'string' || !result.text.trim()) fail('UW_EMPTY_RESULT', '执行器没有返回文本');
+      const messageId = stableId('message', runId, 'assistant');
+      this.transcripts.append({ spaceId, threadId, operationId: operationId + ':output', messages: [{ id: messageId, role: 'bot', text: result.text, ts: Date.now(), runId }] });
+      this.updateRun(runtime, { status: 'done', endedAt: new Date().toISOString(), outputMessageId: messageId, modelEvidence: modelEvidence({ ...descriptor, result }),
+        ...(descriptor.transport === 'appserver' ? { nativeTurnId: result.turnId || null, nativeTurnStatus: result.nativeTurnStatus || null,
+          nativeConfiguredModel: result.configuredModel || null, nativeSessionMode: result.sessionMode } : {}),
+        capabilities: capabilityMatrix({ ...descriptor, result }), usage: result.usage || null }, 'done');
+      if (runtime.task) {
+        const task = this.read(spaceId, 'WorkTask', runtime.task.id);
+        this.put(spaceId, operationId + ':task-review', { ...fields(task), status: 'awaiting_review' }, task);
+      }
+      this.repository.recordOperationStep({ spaceId, operationId, stepId: 'result', status: 'confirmed', receipt: { runId, messageId, outputDigest: sha(result.text) } });
+      runtime.executionConfirmed = true;
+      try {
+        const returnReceipt = this.returnDelegatedResult(runtime, messageId);
+        if (returnReceipt) this.updateRun(runtime, { ...returnReceipt, returnStatus: 'returned' }, 'returned');
+      } catch (error) {
+        this.updateRun(runtime, { returnStatus: 'needs_repair', returnError: { code: error.code || 'UW_RETURN_FAILED', message: String(error.message).slice(0, 1000) } }, 'return-failed');
+      }
+    } catch (error) {
+      if (runtime.executionConfirmed) { runtime.persistenceError = error.code || 'UW_RETURN_FAILED'; return; }
+      const canceled = controller.signal.aborted || error.code === 'ABORTED';
+      try {
+        this.updateRun(runtime, { status: canceled ? 'canceled' : runtime.sent ? 'needs_review' : 'failed', endedAt: new Date().toISOString(),
+          error: { code: error.code || 'UW_EXECUTION_FAILED',
+            message: executorFlavors.turnFailureMessage(executorFlavors.flavorFor(descriptor), error, String(error.message).slice(0, 1000), descriptor.resolvedModel || null).slice(0, 1000) },
+          outcomeUnknown: ['appserver', 'agui'].includes(descriptor.transport) && typeof error.outcomeUnknown === 'boolean' ? error.outcomeUnknown : runtime.sent,
+          ...(descriptor.transport === 'appserver' && error.nativeEvidence ? {
+            nativeTurnId: error.nativeEvidence.turnId || null, nativeTurnStatus: error.nativeTurnStatus || null,
+            nativeConfiguredModel: error.nativeEvidence.configuredModel || null, usage: error.nativeEvidence.usage || null
+          } : {}) }, 'failure');
+        if (runtime.task) {
+          const task = this.read(spaceId, 'WorkTask', runtime.task.id);
+          this.put(spaceId, operationId + ':task-failed', { ...fields(task), status: canceled ? 'canceled' : runtime.sent ? 'waiting_input' : 'failed' }, task);
+        }
+        this.repository.recordOperationStep({ spaceId, operationId, stepId: 'failure', status: runtime.sent ? 'needs_review' : 'failed', receipt: { runId, code: error.code || 'UW_EXECUTION_FAILED' } });
+      } catch (persistError) { runtime.persistenceError = persistError.code || 'UW_PERSISTENCE_FAILED'; }
+    } finally { try { this.changed(spaceId); } catch (_) {} }
+  }
+  async close({ timeoutMs = 10000 } = {}) {
+    if (this.closed) return;
+    this.closing = true;
+    for (const run of this.active.values()) run.controller.abort();
+    let timer;
+    try {
+      await Promise.race([Promise.allSettled([...this.active.values()].map(run => run.promise)), new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error('任务尚未确认停止，请重试退出'), { code: 'UW_STOP_PENDING' })), timeoutMs); })]);
+      if (this.codexHistory) await this.codexHistory.close();
+      if (this.agentHistory) await this.agentHistory.close();
+      await this.files.close(); this.repository.close(); this.closed = true;
+    } finally { clearTimeout(timer); }
+  }
+}
+
+module.exports = { UnifiedWorkspaceService, stableId, fields };

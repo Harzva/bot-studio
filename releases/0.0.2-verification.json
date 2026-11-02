@@ -1,0 +1,283 @@
+{
+  "product": "OpenBot",
+  "version": "0.0.2",
+  "iteration": 2,
+  "stage": "preview",
+  "generatedAt": "2026-10-18T02:20:13.319501+00:00",
+  "sourceSha256": "7612afd4c1746c8e30e9c7080451d51a9e98fb466b2f9c1bf9c5583369719706",
+  "dmgSha256": "d3565d2ceba237cf664bf11450d484b674f935c0b5dd896fc1f582084dfa4730",
+  "signature": "ad-hoc; not notarized",
+  "checks": {
+    "unit": {
+      "passed": 428,
+      "total": 428
+    },
+    "web": {
+      "passed": 82,
+      "total": 82
+    },
+    "packagedNative": {
+      "passed": 12,
+      "total": 12
+    },
+    "appSmoke": {
+      "passed": 100,
+      "failed": 0
+    },
+    "packagedLiveProviders": {
+      "passed": 6,
+      "total": 6
+    }
+  },
+  "dmgMount": {
+    "ok": true,
+    "readOnlyMounted": true,
+    "dmgAppMatchesBuiltApp": true,
+    "signatureVerified": true,
+    "appAsarSha256": "8a8279ad2ff054792a4a42a49729fc4b79f3b6931c9b408b9c41f2272f3bbf31"
+  },
+  "liveProviders": {
+    "version": "0.0.2",
+    "realProviders": true,
+    "generatedAt": "2026-10-18T02:19:18.720Z",
+    "results": [
+      {
+        "provider": "deepseek",
+        "test": "real streaming chat and per-Bot provider routing",
+        "ok": true,
+        "model": "deepseek-flash",
+        "ms": 2420
+      },
+      {
+        "provider": "deepseek",
+        "test": "real authorized file tool and final reply",
+        "ok": true,
+        "status": "done",
+        "usage": {
+          "prompt_tokens": 5761,
+          "completion_tokens": 142,
+          "total_tokens": 5903
+        },
+        "error": ""
+      },
+      {
+        "provider": "deepseek",
+        "test": "real screenshot image input and visual click",
+        "ok": true,
+        "clicked": {
+          "target": 1,
+          "other": 0
+        },
+        "status": "done",
+        "usage": {
+          "prompt_tokens": 12207,
+          "completion_tokens": 242,
+          "total_tokens": 12449
+        },
+        "error": ""
+      },
+      {
+        "provider": "aliyun-token-plan",
+        "test": "real streaming chat and per-Bot provider routing",
+        "ok": true,
+        "model": "qwen3.7-plus",
+        "ms": 6225
+      },
+      {
+        "provider": "aliyun-token-plan",
+        "test": "real authorized file tool and final reply",
+        "ok": true,
+        "status": "done",
+        "usage": {
+          "prompt_tokens": 6239,
+          "completion_tokens": 220,
+          "total_tokens": 6459
+        },
+        "error": ""
+      },
+      {
+        "provider": "aliyun-token-plan",
+        "test": "real screenshot image input and visual click",
+        "ok": true,
+        "clicked": {
+          "target": 1,
+          "other": 0
+        },
+        "status": "done",
+        "usage": {
+          "prompt_tokens": 14231,
+          "completion_tokens": 474,
+          "total_tokens": 14705
+        },
+        "error": ""
+      }
+    ],
+    "passed": 6,
+    "failed": 0
+  },
+  "computerUse": {
+    "ok": true,
+    "version": "0.0.2",
+    "environment": "real Electron/Chromium with local deterministic model; no paid provider verification",
+    "results": [
+      {
+        "name": "桌面聊天默认显示进度、隐藏工具细节",
+        "ok": true
+      },
+      {
+        "name": "模型收到真实截图的图像内容块和工具目录",
+        "ok": true
+      },
+      {
+        "name": "接管废弃旧AI点击，同时另一Bot继续完成",
+        "ok": true
+      },
+      {
+        "name": "真实Chromium分区的登录存储互不串台",
+        "ok": true
+      },
+      {
+        "name": "交还后重新观察，再执行新决定，未重放旧动作",
+        "ok": true
+      },
+      {
+        "name": "拒绝后不执行副作用，也不重复弹授权",
+        "ok": true
+      },
+      {
+        "name": "授权与拒绝已持久化，真实多步token累计",
+        "ok": true
+      },
+      {
+        "name": "一句话新建Bot、启动真实本机测试进程并读回结论",
+        "ok": true
+      },
+      {
+        "name": "撤销主角色立即停止跨Bot屏幕任务，交还后不再读图或点击",
+        "ok": true
+      },
+      {
+        "name": "最终工具结论持久化且每轮只保存一次",
+        "ok": true
+      },
+      {
+        "name": "冷启动恢复主Bot、执行结论和审计，未自动重跑",
+        "ok": true
+      },
+      {
+        "name": "显示偏好经真实IPC落盘并在冷启动后恢复",
+        "ok": true
+      }
+    ],
+    "requests": [
+      {
+        "model": "fixture-a",
+        "step": 1,
+        "images": 0,
+        "tools": 26
+      },
+      {
+        "model": "fixture-b",
+        "step": 1,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-a",
+        "step": 2,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-b",
+        "step": 2,
+        "images": 1,
+        "tools": 6
+      },
+      {
+        "model": "fixture-b",
+        "step": 3,
+        "images": 2,
+        "tools": 6
+      },
+      {
+        "model": "fixture-a",
+        "step": 3,
+        "images": 2,
+        "tools": 26
+      },
+      {
+        "model": "fixture-a",
+        "step": 4,
+        "images": 2,
+        "tools": 26
+      },
+      {
+        "model": "fixture-deny",
+        "step": 1,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-deny",
+        "step": 2,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-deny",
+        "step": 3,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-manage",
+        "step": 1,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-manage",
+        "step": 2,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-manage",
+        "step": 3,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-manage",
+        "step": 4,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-manage",
+        "step": 5,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-scope",
+        "step": 1,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-scope",
+        "step": 2,
+        "images": 2,
+        "tools": 26
+      }
+    ]
+  },
+  "credentials": "Kept in external private local configuration; no keys in source or evidence.",
+  "limits": [
+    "Browser screens, not full OS desktop",
+    "Two named models and bounded tasks tested; no full provider matrix",
+    "Full cloud, cross-device and L3/L4 acceptance remain pending"
+  ]
+}

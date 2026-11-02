@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "status": "source-ready-native-acceptance-blocked",
+  "version": "0.13.2",
+  "sourceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-office-plazas",
+  "sourceSha256": "bac83f62f09f06cc2ba825807ad83d08c7014782bc98dd64f375b93f3fc0b9dc",
+  "sourceFiles": 991,
+  "protectedUi": {
+    "total": 342,
+    "unchanged": 339,
+    "modified": [
+      "renderer/openbot-habblaud-office.css",
+      "renderer/openbot-habblaud-projection.js",
+      "renderer/openbot-habblaud-office.js"
+    ],
+    "baselineUpdated": false
+  },
+  "catalog": {
+    "total": 19,
+    "api": 3,
+    "native": 16,
+    "source": "ExecutorCatalog.describeAll()",
+    "scansOnOfficeRead": false
+  },
+  "nativeAcceptance": {
+    "status": "not-run",
+    "reason": "Another owner holds the shared canonical installation and GUI window",
+    "lock": "/Users/mac/Applications/.OpenBot.canonical-install.lock",
+    "owner": "ZHITRO-NATIVE-INTEGRATION-20261023",
+    "nonce": "4a305bdc-5cd6-4ffb-999f-09b37505cfef",
+    "refusalEvidence": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/catalog-correction/native-prelaunch-465259/summary.json"
+  },
+  "headlessEvidence": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/catalog-correction-focus-review/headless-renderer-report.json",
+  "headlessLimitations": [
+    "Synthetic Bot/bridge and surrounding page",
+    "Light theme fixture overrides",
+    "Not native App acceptance",
+    "One unattributed console 404; no page errors"
+  ],
+  "build": {
+    "performed": false,
+    "reason": "UI baseline registration awaits native acceptance"
+  },
+  "formalAppModified": false,
+  "realUserDataModified": false,
+  "remotePublished": false,
+  "tests": {
+    "officeSuite": {
+      "passed": 66,
+      "failed": 0,
+      "evidence": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/catalog-correction/final-source-315199/summary.json"
+    },
+    "configSettingsRegression": {
+      "passed": 55,
+      "failed": 0,
+      "overlapsOfficeSuite": true,
+      "evidence": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/catalog-correction/config-notifications-foKwXP/config-settings.tap.log"
+    },
+    "syntaxAndDiff": "passed"
+  },
+  "headlessReportSha256": "cf21d4eaeda62667cccb7aa48b3294afc3dbbccaa38e56965882ba0b3df4c823",
+  "headlessFixture": {
+    "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/office-catalog-20261023/capture-catalog-fixture.cjs",
+    "sha256": "70e069d2db520289413eb7e504525d7fbd18fb05aaf1bb65cdb6ab5a5db8afe8"
+  }
+}

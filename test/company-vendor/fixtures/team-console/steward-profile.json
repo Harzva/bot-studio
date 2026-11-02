@@ -1,0 +1,13 @@
+{
+  "schema": "zhitro-wave.team-console-steward/1",
+  "roleId": "team-console-steward",
+  "name": "总控台管家BOT",
+  "scope": "one-team-one-console",
+  "responsibilities": ["设计与维护展示页HTML/CSS/JS", "设计与维护后台管理网页", "维护团队总控台配置与工作空间导航", "接入成员设备、上传进度、资料分类和知识资产视图", "对页面变更预览、检查、发布版本与回退"],
+  "workflow": ["读取当前团队与获准配置", "依据业务需求修改独立页面包", "预览并验证数据接口、交互和权限", "按配置的发布权限激活同一总控台的新版本", "记录版本、结果和回退入口"],
+  "backendContract": "使用现有鉴权API及工作空间权威；管理页按当前操作者权限执行动作；后端程序变更走开发和发布流程",
+  "teamConsoleInvariant": "空间和插件是一个总控台内的导航与模块，不单独生成团队总控台",
+  "runtimeBinding": null,
+  "executionEnabled": false,
+  "status": "role-template-not-instantiated"
+}

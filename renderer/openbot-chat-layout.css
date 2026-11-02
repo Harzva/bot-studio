@@ -1,0 +1,752 @@
+/* Readable conversation and long dictation drafts. */
+:root{--ob-chat-font-family:inherit;--ob-chat-font-size:14px}
+#messages{max-width:900px;padding:24px clamp(16px,2.8vw,32px) 16px;min-height:96px;gap:20px;scrollbar-gutter:stable}
+.msg{font-family:var(--ob-chat-font-family,inherit);font-size:var(--ob-chat-font-size,14px);line-height:1.62;overflow-wrap:anywhere}
+.msg.bot{max-width:100%}
+.msg.user{max-width:min(92%,78ch);padding:10px 14px}
+.msg .meta{font-size:12px;line-height:1.4}
+.chat-input-bar{max-width:900px;display:flex;flex-direction:column;gap:7px;padding:10px clamp(16px,2.8vw,32px) 18px}
+.composer{min-width:0;border-radius:12px;padding:8px 10px 8px 16px;gap:12px}
+.composer #chat-input{min-width:0;min-height:44px;max-height:min(180px,30vh);font-family:var(--ob-chat-font-family,inherit);font-size:var(--ob-chat-font-size,14px);line-height:1.7;padding:8px 0;overflow-y:hidden;scrollbar-gutter:stable}
+.composer-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px;color:var(--text-3)}
+.composer-tools-actions{display:flex;gap:4px;flex-shrink:0}
+.composer-tools button{font:inherit;font-size:12px;color:var(--text-2);border:0;border-radius:5px;background:transparent;padding:5px 7px;cursor:pointer;white-space:nowrap}
+.composer-tools button:hover{background:var(--bg-hover);color:var(--text)}
+.composer-tools button[aria-pressed="true"]{color:var(--accent);background:var(--accent-soft)}
+.composer-tools button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.composer-hint{font-size:11px;line-height:1.5;white-space:nowrap}
+body[data-input-expanded="true"] .composer #chat-input{min-height:min(240px,38vh);max-height:min(380px,45vh)}
+body[data-chat-focus="true"] #sidebar,body[data-chat-focus="true"] #config-panel{display:none}
+/* Jarvis is a single primary-Bot surface; its workers remain in the work drawer. */
+body[data-jarvis-mode="true"] #sidebar{display:none}
+/* hiddenInset leaves the native traffic lights over the top-left header area. */
+body.desktop[data-jarvis-mode="true"] #bot-header{padding-left:92px}
+/* The board hides low-frequency controls in ordinary mode; Jarvis still needs its global More entry. */
+body[data-jarvis-mode="true"][data-view="board"] #header-more{display:block}
+body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-bar{max-width:960px}
+@media(max-width:1100px){.composer-hint{display:none}.composer-tools{justify-content:flex-start}}
+@media(max-height:650px){.chat-input-bar{padding-bottom:10px}#messages{padding-top:18px;gap:18px}}
+
+/* A quiet map for long conversations. It is anchored to the reading column,
+   so the work drawer keeps its own boundary and the composer keeps its width. */
+#chat-history-surface{
+  --ob-history-reading-max:calc(var(--ob-reading-width, 780px) + 64px);
+  position:relative;
+  display:flex;
+  flex:1 1 auto;
+  min-width:0;
+  min-height:0;
+  width:100%;
+  isolation:isolate;
+}
+#chat-history-surface>#messages{
+  flex:1 1 auto;
+  min-width:0;
+  min-height:0;
+  width:100%;
+  padding:24px clamp(16px,2.8vw,32px) 16px;
+  gap:20px;
+}
+@media(max-height:650px){#chat-history-surface>#messages{padding-top:18px;gap:18px}}
+#chat-history-toggle[hidden],
+#chat-history-navigation[hidden],
+#chat-history-panel[hidden],
+#chat-history-surface>#chat-history-latest[hidden]{display:none}
+/* The latest shortcut is an overlay on the reading surface. Give it a
+   temporary bottom lane only while it is visible, so the last message never
+   sits underneath the control. The hidden contract keeps the normal chat
+   height unchanged. */
+#chat-history-surface:has(>#chat-history-latest:not([hidden])){
+  padding-bottom:44px;
+}
+#chat-history-navigation{
+  position:absolute;
+  top:50%;
+  right:max(12px,calc((100% - min(var(--ob-history-reading-max),calc(100% - 32px))) / 2 - 44px));
+  z-index:6;
+  display:flex;
+  align-items:center;
+  transform:translateY(-50%);
+}
+#chat-history-navigation button{
+  -webkit-app-region:no-drag;
+}
+#chat-history-toggle{
+  display:grid;
+  place-items:center;
+  width:32px;
+  height:32px;
+  flex:0 0 32px;
+  padding:6px;
+  border:1px solid var(--border-soft);
+  border-radius:8px;
+  background:var(--mac-control,var(--bg-panel));
+  color:var(--text-2);
+  cursor:pointer;
+  box-shadow:0 4px 16px rgb(0 0 0 / 8%);
+}
+#chat-history-toggle:hover,
+#chat-history-toggle[aria-expanded="true"]{
+  background:var(--bg-hover);
+  color:var(--text);
+  border-color:var(--border);
+}
+#chat-history-toggle:focus-visible,
+#chat-history-close:focus-visible,
+#chat-history-latest:focus-visible,
+.chat-history-item:focus-visible{
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+#chat-history-toggle .ob-icon,
+#chat-history-toggle svg{width:16px;height:16px}
+#chat-history-panel{
+  position:absolute;
+  right:calc(100% + 8px);
+  top:50%;
+  display:flex;
+  flex-direction:column;
+  width:min(260px,calc(100vw - 24px));
+  min-width:220px;
+  max-height:min(420px,calc(100vh - 128px));
+  min-height:0;
+  overflow:hidden;
+  padding:8px;
+  border:1px solid var(--border);
+  border-radius:10px;
+  background:var(--mac-control,var(--bg-panel));
+  box-shadow:0 10px 28px rgb(0 0 0 / 14%);
+  transform:translateY(-50%);
+}
+#chat-history-panel header{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  min-height:28px;
+  padding:2px 4px 7px;
+  border-bottom:1px solid var(--border-soft);
+  color:var(--text);
+  font-size:12px;
+  font-weight:600;
+}
+#chat-history-panel header>*:first-child{min-width:0;flex:1}
+#chat-history-close{
+  display:grid;
+  place-items:center;
+  width:24px;
+  height:24px;
+  flex:0 0 24px;
+  padding:4px;
+  border:0;
+  border-radius:5px;
+  background:transparent;
+  color:var(--text-3);
+  cursor:pointer;
+}
+#chat-history-close:hover{background:var(--bg-hover);color:var(--text)}
+#chat-history-close .ob-icon,
+#chat-history-close svg{width:14px;height:14px}
+#chat-history-list{
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+  min-height:0;
+  overflow-y:auto;
+  padding:6px 0;
+  overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+}
+.chat-history-item{
+  display:grid;
+  grid-template-columns:22px minmax(0,1fr);
+  align-items:center;
+  gap:6px;
+  width:100%;
+  min-height:34px;
+  padding:7px 8px;
+  border:0;
+  border-radius:6px;
+  background:transparent;
+  color:var(--text-2);
+  font:inherit;
+  font-size:12px;
+  line-height:1.45;
+  text-align:left;
+  cursor:pointer;
+}
+.chat-history-item:hover{background:var(--bg-hover);color:var(--text)}
+.chat-history-item[aria-current="location"]{
+  background:var(--accent-soft);
+  color:var(--text);
+}
+.chat-history-item .number{
+  color:var(--text-3);
+  font-size:11px;
+  font-variant-numeric:tabular-nums;
+  text-align:center;
+}
+.chat-history-item[aria-current="location"] .number{color:var(--accent)}
+.chat-history-item .label{
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+#chat-history-surface>#chat-history-latest{
+  position:absolute;
+  left:calc((100% + min(var(--ob-history-reading-max,844px),calc(100% - 32px))) / 2 + 12px);
+  right:auto;
+  bottom:10px;
+  z-index:7;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:auto;
+  max-width:min(280px,calc(100% - 24px));
+  min-height:32px;
+  padding:7px 10px;
+  border:1px solid var(--border-soft);
+  border-radius:8px;
+  background:var(--mac-control,var(--bg-panel));
+  color:var(--accent);
+  font:inherit;
+  font-size:12px;
+  line-height:1.45;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  text-align:left;
+  cursor:pointer;
+  box-shadow:0 4px 16px rgb(0 0 0 / 8%);
+}
+#chat-history-surface>#chat-history-latest:hover{background:var(--bg-hover);color:var(--text)}
+
+/* A short, quiet landing cue after a history jump. The controller removes the
+   class after its brief focus window; there is no large motion here. */
+.msg.chat-history-target{
+  outline:2px solid var(--accent);
+  outline-offset:4px;
+}
+
+/* When a work drawer narrows the chat panel, keep the handle on this panel's
+   edge instead of letting it drift toward the drawer. */
+@container workbench (max-width:800px){
+  #chat-history-navigation{right:12px}
+  #chat-history-panel{width:min(244px,calc(100vw - 24px));min-width:0}
+  #chat-history-surface>#chat-history-latest{right:12px}
+}
+@container workbench (max-width:1000px){
+  #chat-history-surface>#chat-history-latest{left:auto;right:12px}
+}
+@container workbench (max-width:580px){
+  #chat-history-navigation{top:12px;right:12px;transform:none}
+  #chat-history-panel{
+    top:calc(100% + 8px);
+    right:0;
+    max-height:calc(100vh - 168px);
+    transform:none;
+  }
+  #chat-history-surface>#chat-history-latest{right:12px;bottom:8px}
+}
+/* Below the desktop workbench breakpoint the drawer overlays the app instead
+   of resizing it. Keep the chat-history controls on the visible chat side so
+   a click cannot land on the drawer backdrop. */
+@media(max-width:1279px){
+  body:has(#org-drawer:not(.hidden)){--ob-history-drawer-width:var(--ob-work-width,400px)}
+  body:has(#org-drawer.org-graph-open:not(.hidden)){--ob-history-drawer-width:min(760px,calc(100vw - 24px))}
+  body:has(#org-drawer:not(.hidden)) #chat-history-navigation{
+    right:calc(var(--ob-history-drawer-width,400px) + 12px)
+  }
+  body:has(#org-drawer:not(.hidden)) #chat-history-surface>#chat-history-latest{
+    left:auto;
+    right:calc(var(--ob-history-drawer-width,400px) + 12px)
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  #chat-history-surface,#chat-history-list,#messages{scroll-behavior:auto}
+  #chat-history-navigation *{transition:none!important;animation:none!important}
+  .msg.chat-history-target{transition:none!important;animation:none!important}
+}
+
+/* Codex parity rail. Six-pixel ticks sit on a ten-pixel rhythm, with a
+   26-pixel active tick. The complete directory remains available from the
+   small button for keyboard and touch users; the reading surface stays clear
+   of a continuous vertical spine. */
+#chat-history-surface{
+  --ob-history-rail-width:42px;
+  --ob-history-rail-gap:20px;
+  --ob-history-rail-tick-left:16px;
+  --ob-history-rail-row:10px;
+  /* Media ticks keep the quiet text gray while giving visual work a small,
+     scan-friendly signature. JS may replace --ob-history-media-paint on a
+     mixed tick with an ordered segmented gradient. */
+  --ob-history-media-text:#a7a9af;
+  --ob-history-media-text-current:#6e727a;
+  --ob-history-media-video:#dd4e4e;
+  --ob-history-media-image:#4388ed;
+  --ob-history-media-audio:#9564d2;
+  --ob-history-rail-left:max(8px,calc((100% - min(var(--ob-history-reading-max),calc(100% - 32px))) / 2 - var(--ob-history-rail-width) - var(--ob-history-rail-gap)));
+}
+#chat-history-rail[hidden],
+#chat-history-preview[hidden]{display:none}
+#chat-history-surface::before{display:none}
+#chat-history-surface>#chat-history-rail{
+  position:absolute;
+  top:0;
+  bottom:0;
+  left:var(--ob-history-rail-left);
+  z-index:5;
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  justify-content:flex-start;
+  box-sizing:border-box;
+  width:var(--ob-history-rail-width);
+  height:100%;
+  max-height:100%;
+  min-height:0;
+  padding:47px 0 0;
+  gap:0;
+  transform:none;
+  overflow-y:auto;
+  overflow-x:hidden;
+  overscroll-behavior:contain;
+  scrollbar-width:none;
+  pointer-events:auto;
+}
+#chat-history-surface>#chat-history-rail::-webkit-scrollbar{width:0;height:0}
+#chat-history-rail::before{
+  display:none;
+}
+#chat-history-rail .chat-history-rail-item{
+  --ob-history-hover:0;
+  position:relative;
+  z-index:1;
+  display:flex;
+  flex:0 0 var(--ob-history-rail-row);
+  align-items:center;
+  justify-content:flex-start;
+  min-width:var(--ob-history-rail-width);
+  min-height:var(--ob-history-rail-row);
+  height:var(--ob-history-rail-row);
+  margin:0;
+  padding:0;
+  border:0;
+  border-radius:4px;
+  background:transparent;
+  color:transparent;
+  font:inherit;
+  cursor:pointer;
+  -webkit-app-region:no-drag;
+}
+#chat-history-rail .chat-history-rail-item::before{
+  content:"";
+  display:block;
+  width:6px;
+  height:2px;
+  margin-left:var(--ob-history-rail-tick-left);
+  border-radius:0;
+  background:var(--ob-history-media-paint,var(--ob-history-media-text));
+  opacity:1;
+  transform:scaleX(calc(1 + (var(--ob-history-hover,0) * 3.333)));
+  transform-origin:left center;
+  transition:transform 140ms cubic-bezier(.16,1,.3,1),background-color 140ms ease;
+}
+#chat-history-rail .chat-history-rail-item[data-media-types="video"]{--ob-history-media-paint:var(--ob-history-media-video)}
+#chat-history-rail .chat-history-rail-item[data-media-types="image"]{--ob-history-media-paint:var(--ob-history-media-image)}
+#chat-history-rail .chat-history-rail-item[data-media-types="audio"]{--ob-history-media-paint:var(--ob-history-media-audio)}
+/* Ordered fallbacks keep mixed ticks meaningful if the renderer has not
+   supplied the optional inline paint yet. */
+#chat-history-rail .chat-history-rail-item[data-media-types="video image"]{--ob-history-media-paint:linear-gradient(90deg,var(--ob-history-media-video) 0 50%,var(--ob-history-media-image) 50% 100%)}
+#chat-history-rail .chat-history-rail-item[data-media-types="video audio"]{--ob-history-media-paint:linear-gradient(90deg,var(--ob-history-media-video) 0 50%,var(--ob-history-media-audio) 50% 100%)}
+#chat-history-rail .chat-history-rail-item[data-media-types="image audio"]{--ob-history-media-paint:linear-gradient(90deg,var(--ob-history-media-image) 0 50%,var(--ob-history-media-audio) 50% 100%)}
+#chat-history-rail .chat-history-rail-item[data-media-types="video image audio"]{--ob-history-media-paint:linear-gradient(90deg,var(--ob-history-media-video) 0 33.333%,var(--ob-history-media-image) 33.333% 66.666%,var(--ob-history-media-audio) 66.666% 100%)}
+#chat-history-rail .chat-history-rail-item:hover,
+#chat-history-rail .chat-history-rail-item:focus-visible{
+  --ob-history-hover:1;
+}
+#chat-history-rail .chat-history-rail-item:hover::before,
+#chat-history-rail .chat-history-rail-item:focus-visible::before{
+  background:var(--ob-history-media-paint,var(--ob-history-media-text));
+  filter:saturate(1.08) brightness(1.08);
+}
+#chat-history-rail .chat-history-rail-item[aria-current="location"]::before{
+  width:26px;
+  background:var(--ob-history-media-paint,var(--ob-history-media-text-current));
+  filter:saturate(1.08) brightness(.9);
+  transform:none;
+}
+#chat-history-rail .chat-history-rail-item[aria-current="location"]:hover::before,
+#chat-history-rail .chat-history-rail-item[aria-current="location"]:focus-visible::before{
+  width:26px;
+  background:var(--ob-history-media-paint,var(--ob-history-media-text-current));
+  filter:saturate(1.08) brightness(.96);
+}
+#chat-history-rail .chat-history-rail-item:focus-visible{
+  outline:2px solid var(--accent);
+  outline-offset:3px;
+}
+@media(prefers-color-scheme:dark){
+  #chat-history-surface{
+    --ob-history-media-text:#777a83;
+    --ob-history-media-text-current:#b8bbc2;
+    --ob-history-media-video:#f06a6a;
+    --ob-history-media-image:#78a9ff;
+    --ob-history-media-audio:#c08aff;
+  }
+}
+
+/* Keep the complete directory discoverable without making it compete with
+   the fine-grained rail. It stays a real button for keyboard and touch. */
+#chat-history-surface>#chat-history-navigation{
+  top:12px;
+  right:auto;
+  left:calc(var(--ob-history-rail-left) + var(--ob-history-rail-width) + var(--ob-history-rail-gap));
+  width:22px;
+  max-width:22px;
+  transform:none;
+}
+#chat-history-surface>#chat-history-navigation #chat-history-toggle{
+  width:22px;
+  height:22px;
+  flex-basis:22px;
+  padding:3px;
+  border-color:transparent;
+  border-radius:5px;
+  background:transparent;
+  box-shadow:none;
+  color:var(--text-3);
+  opacity:.64;
+}
+#chat-history-surface>#chat-history-navigation #chat-history-toggle:hover,
+#chat-history-surface>#chat-history-navigation #chat-history-toggle[aria-expanded="true"],
+#chat-history-surface>#chat-history-navigation #chat-history-toggle:focus-visible{
+  border-color:var(--border-soft);
+  background:var(--bg-hover);
+  color:var(--text);
+  opacity:1;
+}
+#chat-history-surface>#chat-history-navigation #chat-history-panel{
+  top:calc(100% + 8px);
+  right:auto;
+  left:0;
+  transform:none;
+  padding:6px;
+  border-radius:8px;
+  box-shadow:0 8px 18px rgb(0 0 0 / 10%);
+}
+
+/* JS supplies the preview position and clamps it to the visible surface.
+   The card deliberately stays neutral and non-interactive so a hover never
+   steals the rail item's focus or causes a second navigation target. */
+#chat-history-surface>#chat-history-preview{
+  position:absolute;
+  z-index:8;
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  width:min(320px,calc(100vw - 48px));
+  min-width:min(240px,calc(100vw - 48px));
+  max-height:min(220px,calc(100vh - 144px));
+  overflow:hidden;
+  padding:12px;
+  border:1px solid var(--border);
+  border-radius:12px;
+  background:var(--mac-control,var(--bg-panel));
+  color:var(--text);
+  box-shadow:0 10px 26px rgb(0 0 0 / 14%);
+  pointer-events:none;
+  backface-visibility:hidden;
+}
+#chat-history-surface>#chat-history-preview[data-motion="open"]{
+  will-change:transform,opacity;
+}
+#chat-history-surface>#chat-history-preview[data-motion="closing"]{
+  pointer-events:none;
+}
+#chat-history-preview .chat-history-preview-question,
+#chat-history-preview .chat-history-preview-media,
+#chat-history-preview .chat-history-preview-answer{
+  min-width:0;
+  margin:0;
+  overflow:hidden;
+  overflow-wrap:anywhere;
+}
+#chat-history-preview .chat-history-preview-media[hidden]{display:none}
+#chat-history-preview .chat-history-preview-media{
+  color:var(--text-2);
+  font-size:11px;
+  font-weight:500;
+  line-height:1.35;
+}
+#chat-history-preview .chat-history-preview-question{
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:3;
+  color:var(--text);
+  font-size:12px;
+  font-weight:600;
+  line-height:1.45;
+}
+#chat-history-preview .chat-history-preview-answer{
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:3;
+  color:var(--text-2);
+  font-size:11px;
+  line-height:1.5;
+}
+
+@container workbench (max-width:760px){
+  #chat-history-surface>#chat-history-rail{
+    --ob-history-rail-width:30px;
+    --ob-history-rail-gap:4px;
+    --ob-history-rail-tick-left:10px;
+    left:4px;
+    max-height:100%;
+    padding-top:36px;
+  }
+  #chat-history-rail .chat-history-rail-item::before{margin-left:10px;width:6px}
+  #chat-history-rail .chat-history-rail-item[aria-current="location"]::before{width:20px}
+  #chat-history-rail .chat-history-rail-item[aria-current="location"]:hover::before,
+  #chat-history-rail .chat-history-rail-item[aria-current="location"]:focus-visible::before{width:20px}
+  #chat-history-surface>#chat-history-navigation{left:38px}
+  #chat-history-surface>#chat-history-preview{
+    width:min(300px,calc(100vw - 40px));
+    min-width:min(200px,calc(100vw - 40px));
+  }
+}
+@container workbench (max-width:580px){
+  #chat-history-surface>#chat-history-navigation{
+    top:12px;
+    right:12px;
+    left:auto;
+    transform:none;
+  }
+  #chat-history-surface>#chat-history-navigation #chat-history-panel{
+    top:calc(100% + 8px);
+    right:0;
+    left:auto;
+    max-height:calc(100vh - 168px);
+  }
+  #chat-history-surface>#chat-history-preview{
+    width:min(248px,calc(100vw - 32px));
+    min-width:min(168px,calc(100vw - 32px));
+    max-height:calc(100vh - 168px);
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  #chat-history-rail .chat-history-rail-item::before{transition:none;transform:none}
+  #chat-history-surface>#chat-history-preview{will-change:auto}
+}
+
+/* Keep the DOM hidden contract authoritative over the visible rail rules. */
+#chat-history-surface>#chat-history-rail[hidden],
+#chat-history-surface>#chat-history-preview[hidden]{display:none}
+
+/* The history index can mirror the reading column without becoming a second
+   sidebar.  The renderer supplies the right inset when the work drawer owns
+   the far edge of the window; the fallback keeps the rail on the chat side
+   for older layouts that only expose the drawer width. */
+body[data-history-side="right"] #chat-history-surface>#chat-history-rail{
+  left:auto;
+  right:calc(
+    var(--ob-history-right-inset,var(--ob-history-drawer-width,0px)) +
+    max(8px,calc((100% - min(var(--ob-history-reading-max),calc(100% - 32px))) / 2 - var(--ob-history-rail-width) - var(--ob-history-rail-gap)))
+  );
+}
+body[data-history-side="right"] #chat-history-surface>#chat-history-navigation{
+  left:auto;
+  right:calc(
+    var(--ob-history-right-inset,var(--ob-history-drawer-width,0px)) +
+    max(8px,calc((100% - min(var(--ob-history-reading-max),calc(100% - 32px))) / 2 - var(--ob-history-rail-width) - var(--ob-history-rail-gap))) +
+    var(--ob-history-rail-width) + var(--ob-history-rail-gap)
+  );
+}
+body[data-history-side="right"] #chat-history-surface>#chat-history-navigation #chat-history-panel{
+  left:auto;
+  right:calc(100% + 8px);
+}
+body[data-history-side="right"] #chat-history-surface>#chat-history-rail .chat-history-rail-item{
+  justify-content:flex-end;
+}
+body[data-history-side="right"] #chat-history-surface>#chat-history-rail .chat-history-rail-item::before{
+  margin-left:0;
+  margin-right:var(--ob-history-rail-tick-left);
+  transform-origin:right center;
+}
+body[data-history-side="right"] #chat-history-surface>#chat-history-rail::before{
+  display:none;
+}
+@container workbench (max-width:760px){
+  body[data-history-side="right"] #chat-history-surface>#chat-history-rail .chat-history-rail-item::before{margin-right:10px}
+}
+
+/* Jarvis identity strip: the primary stays prominent, companions open their
+   workspace; ordinary chat uses the existing Bot list. */
+#bot-header:has(#header-bot-switcher){
+  grid-template-columns:minmax(0,1fr) auto auto minmax(0,1fr);
+}
+#bot-header:has(#header-bot-switcher)>#header-bot-switcher{
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:3px;
+  grid-column:3;
+  grid-row:1;
+  align-self:center;
+  justify-self:start;
+  min-width:0;
+  max-width:min(244px,28vw);
+  overflow-x:auto;
+  overscroll-behavior-x:contain;
+  scrollbar-width:none;
+}
+#bot-header:has(#header-bot-switcher)>#header-bot-switcher::-webkit-scrollbar{display:none}
+#bot-header:has(#header-bot-switcher)>#header-bot-switcher>[role="group"]{
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:3px;
+  min-width:0;
+  max-width:100%;
+  overflow-x:auto;
+  overscroll-behavior-x:contain;
+  scrollbar-width:none;
+}
+#bot-header:has(#header-bot-switcher)>#header-bot-switcher>[role="group"]::-webkit-scrollbar{display:none}
+#bot-header:has(#header-bot-switcher)>.header-actions{
+  grid-column:4;
+  grid-row:1;
+  min-width:0;
+}
+#bot-header #header-bot-switcher .header-bot-option{
+  display:grid;
+  place-items:center;
+  width:30px;
+  height:30px;
+  flex:0 0 30px;
+  padding:2px;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  color:var(--text-2);
+  cursor:pointer;
+  -webkit-app-region:no-drag;
+}
+#bot-header #header-bot-switcher .header-bot-option:hover{background:var(--bg-hover);color:var(--text)}
+#bot-header #header-bot-switcher .header-bot-option:focus-visible{
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+#bot-header #header-bot-switcher .header-bot-option[aria-pressed="true"],
+#bot-header #header-bot-switcher .header-bot-option[selected]{
+  width:38px;
+  height:38px;
+  flex-basis:38px;
+  padding:1px;
+  background:var(--bg-active,var(--bg-hover));
+  color:var(--text);
+}
+#bot-header #header-bot-switcher .header-bot-option[data-primary="true"]{
+  width:42px;
+  height:42px;
+  flex-basis:42px;
+  padding:0;
+}
+#bot-header #header-bot-switcher .header-bot-option[data-primary="true"][aria-pressed="true"],
+#bot-header #header-bot-switcher .header-bot-option[data-primary="true"][selected]{
+  width:44px;
+  height:44px;
+  flex-basis:44px;
+}
+#bot-header #header-bot-switcher .header-bot-option>:is(.avatar,.ob-avatar){
+  width:100%;
+  height:100%;
+  min-width:0;
+  min-height:0;
+}
+
+/* #btn-avatar remains the current identity control.  Its size follows the
+   same hierarchy when the renderer annotates it with data-primary. */
+#bot-header #btn-avatar[data-primary="false"]>:is(.avatar,.ob-avatar){width:36px;height:36px}
+#bot-header #btn-avatar[data-primary="true"]>:is(.avatar,.ob-avatar){width:44px;height:44px}
+
+@container workbench (max-width:800px){
+  #bot-header:has(#header-bot-switcher){
+    height:100px;
+    grid-template-columns:auto minmax(0,1fr);
+    grid-template-rows:40px 32px;
+    gap:4px 12px;
+    padding:10px 20px;
+  }
+  #bot-header:has(#header-bot-switcher)>.header-identity{grid-column:1;grid-row:1}
+  #bot-header:has(#header-bot-switcher)>.header-actions{grid-column:2;grid-row:1}
+  #bot-header:has(#header-bot-switcher)>.view-switch{grid-column:1;grid-row:2;justify-self:start}
+  #bot-header:has(#header-bot-switcher)>#header-bot-switcher{max-width:min(184px,26vw)}
+  #bot-header #header-bot-switcher .header-bot-option{width:28px;height:28px;flex-basis:28px}
+  #bot-header #header-bot-switcher .header-bot-option[aria-pressed="true"],
+  #bot-header #header-bot-switcher .header-bot-option[selected]{width:34px;height:34px;flex-basis:34px}
+  #bot-header #header-bot-switcher .header-bot-option[data-primary="true"]{width:38px;height:38px;flex-basis:38px}
+  #bot-header #header-bot-switcher .header-bot-option[data-primary="true"][aria-pressed="true"],
+  #bot-header #header-bot-switcher .header-bot-option[data-primary="true"][selected]{width:40px;height:40px;flex-basis:40px}
+}
+@container workbench (max-width:760px){
+  body[data-history-side="right"] #chat-history-surface>#chat-history-rail{
+    right:calc(var(--ob-history-right-inset,var(--ob-history-drawer-width,0px)) + 4px);
+  }
+  body[data-history-side="right"] #chat-history-surface>#chat-history-navigation{
+    right:calc(var(--ob-history-right-inset,var(--ob-history-drawer-width,0px)) + 28px);
+  }
+}
+@container workbench (max-width:580px){
+  #bot-header:has(#header-bot-switcher){
+    grid-template-columns:auto minmax(0,1fr);
+    grid-template-rows:40px 32px;
+    gap:4px 12px;
+  }
+  #bot-header:has(#header-bot-switcher)>#header-bot-switcher{
+    grid-column:2;
+    grid-row:2;
+    align-self:center;
+    justify-self:end;
+    max-width:min(184px,100%);
+  }
+  #bot-header:has(#header-bot-switcher)>.header-identity{grid-column:1;grid-row:1}
+  #bot-header:has(#header-bot-switcher)>.header-actions{grid-column:2;grid-row:1}
+  #bot-header:has(#header-bot-switcher)>.view-switch{grid-column:1;grid-row:2;justify-self:start}
+  body[data-history-side="right"] #chat-history-surface>#chat-history-navigation{
+    right:calc(var(--ob-history-right-inset,var(--ob-history-drawer-width,0px)) + 12px);
+    left:auto;
+  }
+  body[data-history-side="right"] #chat-history-surface>#chat-history-navigation #chat-history-panel{
+    right:calc(100% + 8px);
+    left:auto;
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  #bot-header #header-bot-switcher .header-bot-option,
+  #bot-header #header-bot-switcher .header-bot-option>:is(.avatar,.ob-avatar){transition:none!important}
+}
+
+/* Below the desktop workbench breakpoint the drawer overlays the app instead
+   of resizing its header.  Use the visible chat width for the second row so
+   Bot choices stay reachable instead of being painted underneath the drawer. */
+@media(max-width:1279px){
+  body:has(#org-drawer:not(.hidden)) #bot-header:has(#header-bot-switcher){
+    height:100px;
+    grid-template-columns:auto minmax(0,1fr);
+    grid-template-rows:40px 32px;
+    gap:4px 12px;
+    padding:10px 20px;
+  }
+  body:has(#org-drawer:not(.hidden)) #bot-header:has(#header-bot-switcher)>.header-identity{grid-column:1;grid-row:1}
+  body:has(#org-drawer:not(.hidden)) #bot-header:has(#header-bot-switcher)>.header-actions{grid-column:2;grid-row:1}
+  body:has(#org-drawer:not(.hidden)) #bot-header:has(#header-bot-switcher)>.view-switch{grid-column:1;grid-row:2;justify-self:start}
+  body:has(#org-drawer:not(.hidden)) #bot-header:has(#header-bot-switcher)>#header-bot-switcher{
+    grid-column:2;
+    grid-row:2;
+    justify-self:start;
+    max-width:min(184px,100%);
+  }
+}

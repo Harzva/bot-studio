@@ -1,0 +1,492 @@
+'use strict';
+const { assertExecutorSettingsPatch } = require('./executor-state');
+
+const crypto = require('crypto');
+const agents = require('./agents');
+const tasks = require('./tasks');
+const { validBotId } = require('./persistence');
+const { effectiveBotPermissions, revisionOf, nextPermissionRevision } = require('./bot-permissions');
+
+function normalizePrimary(state) {
+  const bots = state.bots || [];
+  if (!bots.some(b => b.id === state.primaryBotId)) state.primaryBotId = bots[0] ? bots[0].id : null;
+  return state;
+}
+function fail(message, code = 'TOOL_ERROR') { const e = new Error(message); e.code = code; throw e; }
+function check(signal) { if (signal && signal.aborted) fail('已取消', 'ABORTED'); }
+const executionTarget = value => Object.fromEntries(['hostId', 'screenDriverId']
+  .filter(key => value && value[key] !== undefined).map(key => [key, value[key]]));
+function unwrap(result) {
+  if (result && result.ok === false) {
+    const error = new Error(result.message || '操作失败'); error.code = result.code || 'TOOL_ERROR';
+    if (result.actionApplied) error.actionApplied = true;
+    if (result.actionOutcome) error.actionOutcome = result.actionOutcome;
+    if (result.requiresObservation) error.requiresObservation = true;
+    throw error;
+  }
+  return result;
+}
+
+class DesktopTools {
+  constructor(options) { Object.assign(this, options); }
+  bot(id) {
+    if (!validBotId(id)) fail('机器人 ID 无效', 'BAD_ARGS');
+    const b = this.getState().bots.find(b => b.id === id);
+    if (!b) fail('找不到这个机器人', 'NOT_FOUND');
+    return b;
+  }
+  assertScope(runnerId, targetId) {
+    this.bot(runnerId); this.bot(targetId);
+    if (runnerId !== targetId && !effectiveBotPermissions(this.getState(), runnerId).manageBots) fail('只有当前主 Bot 可以访问其他 Bot 的工作屏幕', 'SCOPE_DENIED');
+  }
+  save() {
+    this.notificationWarning = '';
+    const state = normalizePrimary(this.getState());
+    unwrap(this.store.save(state));
+    // The write already committed. A failed UI notification cannot roll it
+    // back or turn a committed permission change into a retryable failure.
+    try { if (typeof this.changed === 'function') this.changed(state); }
+    catch (_) { this.notificationWarning = '配置已保存，但界面通知未送达；请刷新后核查，不要重复执行。'; }
+    return state;
+  }
+  setPrimary(id) {
+    this.bot(id); const state = this.getState(); const previous = state.primaryBotId;
+    state.primaryBotId = id;
+    try { this.save(); } catch (e) { state.primaryBotId = previous; throw e; }
+    if (previous !== id && this.primaryChanged) this.primaryChanged(previous, id);
+    return { ok: true, primaryBotId: id };
+  }
+  async dispatch(req, ctx = {}, delegatorId) {
+    check(ctx.signal);
+    const bot = this.bot(req.botId);
+    require('./agent-workspace-binding').assertWorkspaceDispatch(bot, req);
+    // Only the executing dependency supplies this identity, never tool input.
+    const delegator = delegatorId === undefined ? null : this.bot(delegatorId);
+    const supervised = typeof this.validateSupervisionDispatch==='function' && this.validateSupervisionDispatch(ctx.supervisionPermit, req, ctx, delegatorId);
+    if (ctx.supervisionDispatchId && !supervised) fail('监督派单缺少宿主授权能力','SUPERVISION_SCOPE_DENIED');
+    if (delegator && !supervised && !effectiveBotPermissions(this.getState(), delegator.id).manageBots) fail('只有当前主 Bot 可以派发组织任务', 'SCOPE_DENIED');
+    const instruction = String(req.instruction || '').trim();
+    if (!instruction) fail('先说清要它做什么');
+    const mode = req.mode === undefined ? 'text' : req.mode;
+    if (!['text', 'browser', 'desktop'].includes(mode)) fail('派单模式无效', 'BAD_ARGS');
+    // A Node-owned runtime executes its own Bots locally; this marker only
+    // selects the remote proxy when the caller is the desktop runtime.
+    if (!this.nodeLocalExecution && bot.executionLocation === 'node') {
+      if (typeof this.remoteDispatch !== 'function') fail('执行节点尚未连接', 'REMOTE_DISCONNECTED');
+      return this.remoteDispatch(bot, req, ctx, delegator);
+    }
+    const agentId = req.agentId || (bot.agent && bot.agent.id);
+    let execution;
+    if (agentId) {
+      if (mode !== 'text') fail('屏幕派单需要已开启工具的API Bot，不能改用本机执行器', 'BROWSER_TASK_NOT_SUPPORTED');
+      const spec = agents.getSpec(agentId);
+      if (!spec) fail('请先给机器人绑定已安装的本机执行器');
+      const transport = req.transport === 'acp' || (!req.transport && bot.agent && bot.agent.transport === 'acp') ? 'acp' : 'cli';
+      if (transport === 'acp' && !spec.acp) fail('这个执行器没有 ACP 模式');
+      execution = { agentId: spec.id, agentName: spec.name,
+        model: bot.agent && bot.agent.id === spec.id ? bot.agent.model : '', transport };
+    } else {
+      if (typeof this.prepareApiDispatch !== 'function') fail('请先给机器人配置API模型或绑定本机执行器');
+      execution = this.prepareApiDispatch(bot, { ...req, mode });
+      if (!execution || execution.transport !== 'api' || execution.executorKind !== 'api') fail('API派单配置无效', 'INVALID_API_TASK');
+      if ((execution.apiExecution && execution.apiExecution.version >= 2 ? execution.apiExecution.mode : 'text') !== mode) fail('API派单模式不匹配', 'INVALID_API_TASK');
+    }
+    if (this.executionHost) {
+      this.executionHost.requireCapability(execution.transport === 'api' ? 'agent-tools' : 'native-agent', executionTarget(req));
+      if (req.screenDriverId !== undefined || req.screenId !== undefined) fail('派单执行器没有绑定OpenBot浏览器屏幕', 'EXECUTION_TARGET_MISMATCH');
+      if (mode !== 'text') this.executionHost.requireCapability(mode === 'desktop' ? 'desktop-screen' : 'browser-screen', executionTarget(execution));
+    }
+    check(ctx.signal);
+    const task = tasks.newTask({ ...(ctx.supervisionDispatchId ? { id: ctx.supervisionDispatchId } : {}), botId: bot.id, botName: bot.name, ...execution,
+      title: req.title, instruction, cwd: this.store.ensureWork(bot.id), timeoutMs: tasks.LIMITS.timeoutMs, attach: [],
+      ...(this.executionHost ? { hostId: this.executionHost.describe().id } : {}),
+      ...(delegator ? { dispatchSource: 'bot', delegatorBotId: delegator.id, delegatorBotName: delegator.name || '' } : {}),
+      parentRunId: ctx.runId, parentTaskId: ctx.actionTaskId || ctx.taskId, dispatchApprovalId: ctx.approvalId });
+    if(supervised)task.supervisionMissionId=ctx.taskId;
+    task.runId = task.id;
+    task.prompt = supervised ? tasks.composeSupervisionPrompt(task) : tasks.composeDispatchPrompt({ bot, task, files: [] });
+    if (mode !== 'text' && this.beforeBrowserEnqueue !== undefined) {
+      if (typeof this.beforeBrowserEnqueue !== 'function') fail('浏览器派单前检查无效', 'BAD_EXECUTION_GUARD');
+      const checked = this.beforeBrowserEnqueue(task, ctx);
+      if (checked && typeof checked.then === 'function') fail('浏览器派单前检查必须同步', 'BAD_EXECUTION_GUARD');
+    }
+    this.board.enqueue(task);
+    return tasks.publicTask(task);
+  }
+  async waitTask(id, timeoutMs, signal) {
+    const deadline = Date.now() + Math.min(Math.max(Number(timeoutMs) || 15000, 1), 30000);
+    for (;;) {
+      check(signal);
+      const t = this.board.get(id);
+      if (!t) fail('找不到这个任务');
+      if (['done', 'failed', 'canceled', 'interrupted'].includes(t.status) || Date.now() >= deadline) return { ...tasks.publicTask(t), conclusion: t.output ? tasks.pickConclusion(t.output, 1800) : '' };
+      await new Promise((resolve, reject) => {
+        const stop = () => { clearTimeout(timer); reject(Object.assign(new Error('已取消'), { code: 'ABORTED' })); };
+        const timer = setTimeout(() => { if (signal) signal.removeEventListener('abort', stop); resolve(); }, 150);
+        if (signal) { signal.addEventListener('abort', stop, { once: true }); if (signal.aborted) stop(); }
+      });
+    }
+  }
+  depsFor(runnerId, observations, touched, options = {}) {
+    const self = this;
+    const target = executionTarget(options);
+    const desktop = target.screenDriverId === 'linux-desktop';
+    const capability = desktop ? 'desktop-screen' : 'browser-screen';
+    const selected = () => {
+      if (typeof self.executionHost?.screenDriver === 'function') return self.executionHost.screenDriver(target);
+      if (desktop) fail('执行宿主未提供完整桌面驱动', 'HOST_CAPABILITY_UNAVAILABLE');
+      return self.screens;
+    };
+    const guardedTarget = ctx => {
+      const request = executionTarget(ctx);
+      for (const key of Object.keys(target)) if (request[key] !== undefined && request[key] !== target[key]) fail('任务的屏幕目标已变化', 'SCREEN_TARGET_MISMATCH');
+      return { ...request, ...target };
+    };
+    const admin = () => {
+      if (self.executionHost) self.executionHost.requireCapability('agent-tools');
+      self.bot(runnerId);
+      if (!effectiveBotPermissions(self.getState(), runnerId).manageBots) fail('只有当前主 Bot 可以管理组织', 'SCOPE_DENIED');
+    };
+    const scoped = id => {
+      self.bot(runnerId); self.bot(id);
+      if (options.selfOnly && id !== runnerId) fail('接收任务的Bot只能访问自己的工作屏幕', 'SCOPE_DENIED');
+      if (id !== runnerId) admin(); return id;
+    };
+    const beforeScreen = (id, ctx) => {
+      scoped(id); check(ctx && ctx.signal);
+      if (!self.nodeLocalExecution && self.bot(id).executionLocation === 'node') fail('节点 Bot 的屏幕请通过 tasks_dispatch 浏览器任务使用，未回退本机屏幕', 'REMOTE_TASK_REQUIRED');
+      if (options.beforeScreen !== undefined) {
+        if (typeof options.beforeScreen !== 'function') fail('屏幕执行前检查无效', 'BAD_EXECUTION_GUARD');
+        const result = options.beforeScreen(id, ctx);
+        if (result && typeof result.then === 'function') fail('屏幕执行前检查必须同步', 'BAD_EXECUTION_GUARD');
+      }
+      if (desktop && !effectiveBotPermissions(self.getState(), id).desktop) fail('这个 Bot 尚未获得云桌面权限', 'DESKTOP_PERMISSION_DENIED');
+      if (!effectiveBotPermissions(self.getState(), id).screen) {
+        // A workspace CLI keeps its persisted API-tool flag disabled. Only an
+        // owned, explicit browser turn may supply this live authorization;
+        // neither tool arguments nor an organization instance can grant it.
+        const personal = !ctx || !(ctx.orgSpaceId || ctx.workspaceId || ctx.instanceId);
+        const turnBrowser = !desktop && options.selfOnly === true && id === runnerId && personal &&
+          typeof options.authorizeBrowser === 'function' && options.authorizeBrowser(id, ctx) === true;
+        if (!turnBrowser) fail('这个 Bot 尚未获得屏幕操作权限，请由主 Bot 显式开启工具权限', 'SCREEN_PERMISSION_DENIED');
+      }
+    };
+    const screenOptions = (id, ctx, input = false) => {
+      beforeScreen(id, ctx);
+      if (self.executionHost) self.executionHost.requireCapability(capability, guardedTarget(ctx));
+      const observed = observations.get(id);
+      return { ...target, actor: 'agent', signal: ctx && ctx.signal,
+        trackDependency: ctx && ctx.trackDependency,
+        holderId: ctx && ctx.runId,
+        onWaiting: waiting => {
+          try { if (typeof options.onResourceWaiting === 'function') options.onResourceWaiting(id, waiting, ctx); } catch (_) {}
+        },
+        generation: observed && typeof observed === 'object' ? observed.generation : observed,
+        ...(input && observed && typeof observed === 'object' ? { inputRevision: observed.inputRevision } : {}),
+        ...(input && ctx && ctx.actionState ? { actionState: ctx.actionState } : {}) };
+    };
+    const claim = (id, ctx) => { beforeScreen(id, ctx); if (self.claimScreen) self.claimScreen(id, ctx && ctx.runId); touched.add(id); };
+    const capture = async (id, ctx) => {
+      claim(id, ctx); check(ctx && ctx.signal);
+      const shot = unwrap(await selected().capture(id, screenOptions(id, ctx)));
+      beforeScreen(id, ctx);
+      observations.set(id, { generation: shot.generation, inputRevision: shot.inputRevision }); return shot;
+    };
+    const beforeBrowser = (id, ctx) => {
+      beforeScreen(id, ctx);
+      if (desktop) fail('桌面任务不支持浏览器元素工具', 'BROWSER_DOM_UNAVAILABLE');
+      if (process.env.OPENBOT_BROWSER_LEGACY === '1') fail('新版浏览器能力已关闭，请使用原有截图与坐标操作', 'BROWSER_DOM_UNAVAILABLE');
+      // Space instances must never inherit a personal Bot's signed-in profile.
+      // The space executor can enable this only after supplying a scoped driver.
+      if (ctx && (ctx.orgSpaceId || ctx.workspaceId || ctx.instanceId)) fail('空间实例的浏览器身份尚未接通，未使用个人Bot登录态', 'BROWSER_SCOPE_UNSUPPORTED');
+    };
+    const browserSnapshot = async (id, ctx) => {
+      beforeBrowser(id, ctx); claim(id, ctx);
+      if (typeof selected().browserSnapshot !== 'function') fail('当前浏览器不支持元素读取，可使用截图兜底', 'BROWSER_DOM_UNAVAILABLE');
+      const result = unwrap(await selected().browserSnapshot(id, screenOptions(id, ctx)));
+      beforeBrowser(id, ctx);
+      if (typeof result.snapshotId !== 'string' || !result.snapshotId || !Number.isSafeInteger(result.generation) || !Number.isSafeInteger(result.inputRevision)) {
+        observations.delete(id);
+        fail('浏览器没有返回可核验的页面快照', 'INVALID_BROWSER_OBSERVATION');
+      }
+      observations.set(id, { generation: result.generation, inputRevision: result.inputRevision, snapshotId: result.snapshotId });
+      return result;
+    };
+    const deps = {
+      listBots: () => { admin(); return self.getState().bots.map(b => ({ ...b, primary: effectiveBotPermissions(self.getState(), b).manageBots,
+        permissions: effectiveBotPermissions(self.getState(), b), permissionRevision: revisionOf(b) })); },
+      getBot: id => { scoped(id); const bot = self.bot(id); return { ...bot,
+        permissions: effectiveBotPermissions(self.getState(), bot), permissionRevision: revisionOf(bot) }; },
+      listAgents: async ctx => { admin(); const found = await agents.detectAgents(); check(ctx && ctx.signal); admin(); return found.filter(a => a.installed); },
+      createBot: async (req, ctx) => {
+        check(ctx && ctx.signal); admin();
+        for (const key of ['toolsEnabled', 'containerEnabled']) {
+          if (Object.hasOwn(req, key) && typeof req[key] !== 'boolean') fail('权限字段必须是布尔值：' + key, 'BAD_ARGS');
+        }
+        let agent = null;
+        if (req.agentId) {
+          const spec = agents.getSpec(req.agentId);
+          const found = (await agents.detectAgents()).find(a => a.id === req.agentId && a.installed);
+          check(ctx && ctx.signal); admin();
+          if (!spec || !found) fail('这个执行器尚未安装');
+          if (req.transport === 'acp' && !spec.acp) fail('这个执行器没有 ACP 模式');
+          agent = { id: spec.id, transport: req.transport === 'acp' ? 'acp' : 'cli', model: '' };
+        }
+        const parent = self.bot(runnerId);
+        const bot = { id: 'bot_' + crypto.randomBytes(8).toString('hex'), name: String(req.name).slice(0, 24), persona: String(req.persona || ''),
+          model: req.model || parent.model || '', providerId: parent.providerId || '', harness: '', temperature: 0.7, agent,
+          supervisionEnabled: false, toolsEnabled: req.toolsEnabled === true, containerEnabled: req.containerEnabled === true, permissionRevision: 0,
+          color: '#7aa2f7', avatar: 'pal-peek', messages: [], files: [], skills: [],
+          memory: { profile: '', journal: [] }, summary: { text: '', upTo: 0 }, channels: {} };
+        check(ctx && ctx.signal); admin();
+        self.store.ensureSpace(bot.id); self.getState().bots.push(bot);
+        try { self.save(); }
+        catch (error) { self.getState().bots = self.getState().bots.filter(candidate => candidate !== bot); throw error; }
+        return { ...bot, permissions: effectiveBotPermissions(self.getState(), bot),
+          ...(self.notificationWarning ? { warning: self.notificationWarning } : {}) };
+      },
+      updateBot: (id, patch, ctx) => {
+        check(ctx && ctx.signal); admin();
+        const bot = self.bot(id), clean = {}, previous = {};
+        for (const [key, limit] of Object.entries({ name: 24, persona: 8000, model: 160, title: 80, section: 80 })) {
+          if (!Object.hasOwn(patch || {}, key)) continue;
+          if (typeof patch[key] !== 'string') fail('配置字段必须是文字：' + key, 'BAD_ARGS');
+          clean[key] = (key === 'persona' ? patch[key] : patch[key].trim()).slice(0, limit);
+          if (key === 'name' && !clean[key]) fail('名字不能为空', 'BAD_ARGS');
+          previous[key] = { present: Object.hasOwn(bot, key), value: bot[key] };
+        }
+        let permissionChanged = false;
+        for (const key of ['toolsEnabled', 'containerEnabled']) {
+          if (!Object.hasOwn(patch || {}, key)) continue;
+          if (typeof patch[key] !== 'boolean') fail('权限字段必须是布尔值：' + key, 'BAD_ARGS');
+          clean[key] = patch[key];
+          previous[key] = { present: Object.hasOwn(bot, key), value: bot[key] };
+          if ((bot[key] === true) !== patch[key]) permissionChanged = true;
+        }
+        if (permissionChanged) {
+          clean.permissionRevision = nextPermissionRevision(bot);
+          previous.permissionRevision = { present: Object.hasOwn(bot, 'permissionRevision'), value: bot.permissionRevision };
+        }
+        if (!Object.keys(clean).length) fail('没有要改的配置字段', 'BAD_ARGS');
+        const settingsRevision = bot.settingsRevision || 0;
+        if (!Number.isSafeInteger(settingsRevision) || settingsRevision < 0 || settingsRevision === Number.MAX_SAFE_INTEGER) fail('Bot配置版本无效', 'STALE_REVISION');
+        previous.settingsRevision = { present: Object.hasOwn(bot, 'settingsRevision'), value: bot.settingsRevision };
+        clean.settingsRevision = settingsRevision + 1;
+        assertExecutorSettingsPatch(bot, clean);
+        Object.assign(bot, clean);
+        try { self.save(); }
+        catch (error) {
+          for (const [key, old] of Object.entries(previous)) {
+            if (old.present) bot[key] = old.value;
+            else delete bot[key];
+          }
+          throw error;
+        }
+        return { ok: true, botId: id, permissions: effectiveBotPermissions(self.getState(), bot), permissionRevision: revisionOf(bot),
+          ...(self.notificationWarning ? { warning: self.notificationWarning } : {}) };
+      },
+      removeBot: async (id, ctx) => {
+        admin(); self.bot(id);
+        if (id === runnerId || id === self.getState().primaryBotId) fail('请先显式更换主 Bot，再删除旧主 Bot');
+        const assertRemovalCompatible = () => {
+          if (self.assertStateCompatibility === undefined) return;
+          if (typeof self.assertStateCompatibility !== 'function') fail('删除前配置检查无效', 'BAD_EXECUTION_GUARD');
+          const state = self.getState();
+          const checked = self.assertStateCompatibility({ ...state, bots: state.bots.filter(bot => bot.id !== id) });
+          if (checked && typeof checked.then === 'function') {
+            // This boundary must complete before any effects. Consume a bad
+            // asynchronous guard's rejection without allowing deletion to run.
+            Promise.resolve(checked).catch(() => {});
+            fail('删除前配置检查必须同步', 'BAD_EXECUTION_GUARD');
+          }
+        };
+        assertRemovalCompatible();
+        for (const task of self.board.list(id)) if (['queued', 'running'].includes(task.status)) self.board.cancel(task.id);
+        unwrap(await self.hub.unbind(id)); check(ctx && ctx.signal); admin();
+        assertRemovalCompatible();
+        selected().close(id);
+        const state = self.getState(), previousBots = state.bots;
+        state.bots = state.bots.filter(b => b.id !== id);
+        try { self.save(); }
+        catch (error) { state.bots = previousBots; throw error; }
+        return { ok: true, botId: id, filesRetained: true };
+      },
+      getPrimary: () => self.getState().primaryBotId,
+      setPrimary: id => { admin(); return self.setPrimary(id); },
+      dispatch: (req, ctx) => { admin(); return self.dispatch(req, ctx, runnerId); },
+      listTasks: req => { if (req.botId) scoped(req.botId); else admin(); return self.board.list(req.botId || '').slice(0, req.limit || 10); },
+      waitTask: async (id, ms, ctx) => { admin(); const task = await self.waitTask(id, ms, ctx && ctx.signal); check(ctx && ctx.signal); admin(); return task; },
+      supervisionWorkers: () => { self.supervisionAuthority.assertScope(options.supervisionScope,runnerId); return self.supervisionAuthority.workers(options.supervisionScope,runnerId); },
+      supervisionPreview: req => { self.supervisionAuthority?.assertScope(options.supervisionScope,runnerId); if(!self.supervisionAuthority) fail('监督个人授权未开放','SUPERVISION_UNAVAILABLE');
+        if (options.selfOnly || !self.supervisor) fail('监督宿主未开放', 'SUPERVISION_UNAVAILABLE');
+        return self.supervisor.preview(req, runnerId); },
+      supervisionStart: (req, ctx) => { check(ctx?.signal); self.supervisionAuthority.assertScope(options.supervisionScope,runnerId);
+        if (options.selfOnly || !self.supervisor) fail('监督宿主未开放', 'SUPERVISION_UNAVAILABLE');
+        return self.supervisor.start(req, runnerId, ctx); },
+      supervisionStatus: id => { self.supervisionAuthority.assertScope(options.supervisionScope,runnerId); if (!self.supervisor) fail('监督宿主未开放', 'SUPERVISION_UNAVAILABLE'); return self.supervisor.status(runnerId, id); },
+      supervisionStop: id => { self.supervisionAuthority.assertScope(options.supervisionScope,runnerId); if (!self.supervisor) fail('监督宿主未开放', 'SUPERVISION_UNAVAILABLE'); return self.supervisor.stop(runnerId, id); },
+      cancelTask: id => { admin(); if (self.supervisor?.stopTask(id)) return { ok: true, task: tasks.publicTask(self.board.get(id)) }; return unwrap(self.board.cancel(id)); },
+      channelStatus: id => { if (id) scoped(id); else admin(); const list = self.hub.list(); return id ? list[id] || {} : list; },
+      bindChannel: async (req, ctx) => { check(ctx && ctx.signal); admin(); self.bot(req.botId); return unwrap(await self.hub.bind(req.botId, req.token, { signal: ctx && ctx.signal })); },
+      unbindChannel: async (id, ctx) => { check(ctx && ctx.signal); admin(); self.bot(id); return unwrap(await self.hub.unbind(id)); },
+      screenOpen: async (id, url, ctx) => {
+        if (desktop) fail('请使用 desktop_open 打开云桌面', 'SCREEN_TARGET_MISMATCH');
+        claim(id, ctx); check(ctx && ctx.signal);
+        const options = screenOptions(id, ctx);
+        const validate = () => {
+          beforeScreen(id, ctx);
+          if (self.executionHost) self.executionHost.requireCapability(capability, guardedTarget(ctx));
+        };
+        // Resource waiting is not navigation. This independent, side-effect
+        // free gate is checked again before creating a window after a wait.
+        options.beforeAcquire = validate;
+        options.beforeDispatch = validate;
+        const result = unwrap(await selected().navigate(id, url, options));
+        beforeScreen(id, ctx); return result;
+      },
+      desktopOpen: async (id, ctx) => {
+        if (!desktop) fail('本轮未选择云桌面目标', 'SCREEN_TARGET_MISMATCH');
+        claim(id, ctx);
+        const opts = screenOptions(id, ctx);
+        opts.beforeAcquire = opts.beforeDispatch = () => beforeScreen(id, ctx);
+        return unwrap(await selected().ensureSession(id, opts));
+      },
+      desktopLaunch: async (id, app, ctx) => {
+        if (!desktop || !['editor', 'files', 'browser'].includes(app)) fail('桌面应用目标无效', 'BAD_ARGS');
+        return deps.screenAct(id, { type: 'launch', app }, ctx);
+      },
+      screenCapture: capture,
+      screenOcr: async (id, text, ctx) => {
+        if (text !== undefined && (typeof text !== 'string' || !text.trim() || text.length > 160)) fail('OCR筛选文字无效', 'BAD_ARGS');
+        beforeBrowser(id, ctx); claim(id, ctx);
+        if (self.nodeLocalExecution || target.hostId && !target.hostId.startsWith('local_') || process.platform !== 'darwin' || typeof selected().ocr !== 'function') {
+          fail('OCR首期仅支持Mac本机内置浏览器', 'OCR_UNAVAILABLE');
+        }
+        const shot = unwrap(await selected().ocr(id, { ...screenOptions(id, ctx), ocrText: text }));
+        beforeBrowser(id, ctx);
+        observations.set(id, { generation: shot.generation, inputRevision: shot.inputRevision });
+        return shot;
+      },
+      screenAct: async (id, action, ctx) => {
+        claim(id, ctx); check(ctx && ctx.signal);
+        const authority = ctx && ctx.actionAuthority;
+        let reservation;
+        const options = screenOptions(id, ctx, true);
+        options.beforeDispatch = nativeAction => {
+          beforeScreen(id, ctx);
+          if (self.executionHost) self.executionHost.requireCapability(capability, guardedTarget(ctx));
+          if (!authority) return;
+          const target = selected().status(id);
+          reservation = authority.reserve({ screenBotId: id, type: nativeAction.type === 'launch' ? 'key' : nativeAction.type,
+            units: nativeAction.type === 'click' ? nativeAction.clickCount || 1 : 1, callId: ctx.callId,
+            ...(target.hostId ? { hostId: target.hostId, screenDriverId: target.screenDriverId } : {}),
+            ...(target.screenId ? { screenId: target.screenId } : {}),
+            ...(Number.isSafeInteger(target.generation) ? { generation: target.generation } : {}),
+            ...(Number.isSafeInteger(target.inputRevision) ? { inputRevision: target.inputRevision + 1 } : {}),
+            ...(ctx.approvalId ? { approvalId: ctx.approvalId } : {}) });
+        };
+        let result;
+        try {
+          result = action.type === 'launch' ? await selected().launch(id, action.app, options) : await selected().act(id, action, options);
+        } catch (error) {
+          // A thrown dependency cannot prove whether the OS accepted input.
+          if (reservation) authority.settle(reservation.id, { state: 'unknown' });
+          throw error;
+        }
+        if (reservation) authority.settle(reservation.id, { state: result && result.actionOutcome || (result && result.actionApplied ? 'applied' : result && result.ok === false ? 'not-applied' : 'unknown') });
+        return unwrap({ ...result, screenBotId: id,
+          ...(ctx && (ctx.taskId || ctx.actionTaskId) ? { taskId: ctx.taskId || ctx.actionTaskId } : {}),
+          ...(ctx && ctx.actionTaskId ? { actionTaskId: ctx.actionTaskId } : {}),
+          ...(ctx && ctx.sourceTaskId ? { sourceTaskId: ctx.sourceTaskId } : {}),
+          ...(ctx && ctx.runId ? { runId: ctx.runId } : {}),
+          ...(ctx && ctx.approvalId ? { approvalId: ctx.approvalId } : {}),
+          ...(reservation ? { reservationId: reservation.id } : {}) });
+      },
+      browserSnapshot,
+      browserTabs: async (id, ctx) => {
+        beforeBrowser(id, ctx); claim(id, ctx);
+        if (typeof selected().browserTabs !== 'function') fail('当前浏览器不支持标签管理', 'BROWSER_DOM_UNAVAILABLE');
+        const result = unwrap(await selected().browserTabs(id, screenOptions(id, ctx)));
+        beforeBrowser(id, ctx); return result;
+      },
+      browserFiles: async (id, ctx) => {
+        beforeBrowser(id, ctx); claim(id, ctx);
+        if (typeof selected().browserFiles !== 'function') fail('浏览器任务附件通道不可用', 'BROWSER_FILES_UNAVAILABLE');
+        const result = unwrap(await selected().browserFiles(id, screenOptions(id, ctx)));
+        beforeBrowser(id, ctx); return result;
+      },
+      browserAct: async (id, action, ctx) => {
+        beforeBrowser(id, ctx); claim(id, ctx);
+        if (typeof selected().browserAct !== 'function') fail('当前浏览器不支持元素操作，可使用截图兜底', 'BROWSER_DOM_UNAVAILABLE');
+        const readOnly = action && action.type === 'wait';
+        const actionTypes = { click: 'click', fill: 'type', select: 'type', upload: 'type', tab: 'key', dialog: 'key' };
+        if (!readOnly && !actionTypes[action && action.type]) fail('不支持的网页操作', 'BAD_BROWSER_ACTION');
+        const observed = observations.get(id);
+        if (!readOnly && (!observed || typeof observed !== 'object' || !observed.snapshotId)) fail('请先读取当前网页元素，再按引用操作', 'STALE_BROWSER_SNAPSHOT');
+        const authority = ctx && ctx.actionAuthority;
+        const options = screenOptions(id, ctx, !readOnly);
+        options.snapshotId = observed && observed.snapshotId;
+        let reservation;
+        if (!readOnly) options.beforeDispatch = nativeAction => {
+          beforeBrowser(id, ctx);
+          if (self.executionHost) self.executionHost.requireCapability(capability, guardedTarget(ctx));
+          const type = actionTypes[(nativeAction && nativeAction.type) || action.type];
+          if (!type) fail('不支持的网页动作预算', 'BAD_BROWSER_ACTION');
+          if (!authority) return;
+          const target = selected().status(id);
+          reservation = authority.reserve({ screenBotId: id, type, units: 1, callId: ctx.callId,
+            ...(target.hostId ? { hostId: target.hostId, screenDriverId: target.screenDriverId } : {}),
+            ...(target.screenId ? { screenId: target.screenId } : {}),
+            ...(Number.isSafeInteger(target.generation) ? { generation: target.generation } : {}),
+            ...(Number.isSafeInteger(target.inputRevision) ? { inputRevision: target.inputRevision + 1 } : {}),
+            ...(ctx.approvalId ? { approvalId: ctx.approvalId } : {}) });
+        };
+        let result;
+        try {
+          result = await selected().browserAct(id, { ...action, ...(observed && observed.snapshotId ? { snapshotId: observed.snapshotId } : {}) }, options);
+        } catch (error) {
+          if (reservation) authority.settle(reservation.id, { state: 'unknown' });
+          observations.delete(id);
+          throw error;
+        }
+        // Dispatched is not the same as confirmed. A timeout/no-ack keeps the
+        // quota spent as unknown; it must never become a retry allowance.
+        if (reservation) authority.settle(reservation.id, { state: result && result.ok === true && result.actionApplied ? 'applied'
+          : result && result.ok === false && !result.actionApplied ? 'not-applied' : 'unknown' });
+        if (!readOnly && (!result || result.actionApplied || result.ok !== false)) observations.delete(id);
+        return unwrap({ ...result, screenBotId: id,
+          ...(ctx && (ctx.taskId || ctx.actionTaskId) ? { taskId: ctx.taskId || ctx.actionTaskId } : {}),
+          ...(ctx && ctx.actionTaskId ? { actionTaskId: ctx.actionTaskId } : {}),
+          ...(ctx && ctx.sourceTaskId ? { sourceTaskId: ctx.sourceTaskId } : {}),
+          ...(ctx && ctx.runId ? { runId: ctx.runId } : {}),
+          ...(ctx && ctx.approvalId ? { approvalId: ctx.approvalId } : {}),
+          ...(reservation ? { reservationId: reservation.id } : {}) });
+      },
+      readMemory: id => { scoped(id); return self.bot(id).memory || { profile: '', journal: [] }; },
+      writeMemory: (id, req) => {
+        admin(); const bot = self.bot(id); bot.memory = bot.memory || { profile: '', journal: [] };
+        if (typeof req.profile === 'string') bot.memory.profile = req.profile.slice(0, 12000);
+        if (req.journal) bot.memory.journal = [...(bot.memory.journal || []), { ts: Date.now(), text: String(req.journal).slice(0, 2000) }].slice(-30);
+        self.save(); return { ok: true };
+      },
+      listFiles: id => { scoped(id); return self.bot(id).files || []; },
+      readFile: (id, name) => { scoped(id); return { name, content: self.store.readFile(id, name, { strict: true }) }; },
+      writeFile: req => {
+        const { botId: id, name, content } = req;
+        admin(); const bot = self.bot(id); const saved = unwrap(self.store.writeFile(id, name, content));
+        const safeName = pathName(saved.path);
+        const file = { id: 'f_tool_' + crypto.randomBytes(6).toString('hex'), name: safeName, content: String(content), size: String(content).length, ts: Date.now() };
+        bot.files = (bot.files || []).filter(f => f.name !== safeName); bot.files.push(file); self.save(); return { ok: true, name: safeName, bytes: saved.bytes };
+      },
+      // 文件呈现：只推卡片给用户，不返回内容。路径校验在注入的实现里（file-viewer）。
+      presentFile: (id, name) => {
+        scoped(id);
+        if (typeof self.presentFile !== 'function') fail('这条执行线不支持把文件呈现给用户', 'UNSUPPORTED');
+        return self.presentFile(id, name);
+      }
+    };
+    return options.selfOnly ? Object.fromEntries((desktop ? ['desktopOpen', 'desktopLaunch', 'screenCapture', 'screenAct'] : ['screenOpen', 'screenCapture', 'screenOcr', 'screenAct', 'browserSnapshot', 'browserAct', 'browserTabs', 'browserFiles']).map(key => [key, deps[key]])) : deps;
+  }
+}
+function pathName(file) { return require('path').basename(file); }
+module.exports = { DesktopTools, normalizePrimary };

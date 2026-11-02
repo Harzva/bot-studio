@@ -1,0 +1,1213 @@
+{
+  "schema": 1,
+  "date": "2026-10-20",
+  "version": "0.10.11",
+  "status": "verified_candidate_not_installed",
+  "recordedAt": "2026-10-20T08:05:56.856Z",
+  "branch": "codex/browser-workbench-native",
+  "base": "405dfb7780191bba2c4f9b2cdd7ad8adb9580a2f",
+  "productCommit": "a4526818341a9887c56dc89832a171f1df448008",
+  "source": {
+    "status": "frozen_and_packaged",
+    "worktree": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-browser-workbench",
+    "headAtDraft": "405dfb7780191bba2c4f9b2cdd7ad8adb9580a2f",
+    "dirtyAtDraft": true,
+    "changedTrackedAtDraft": 37,
+    "untrackedAtDraft": 29,
+    "inheritedApprovedHead": "f6af6ba3b43f90a6241709c8967dad5cf38ff0aa",
+    "integration": "Earlier 7df00c7 runtime delta and later f6af6ba documentation were narrow-merged into this WIP; inherited HEAD is not this candidate commit.",
+    "finalSourceSha256": "a7ca2ac0ebf25e8b93b4e92be0f5459579783bd99f5d37a127cc23e53ae1104c",
+    "finalSourceInputCount": 240,
+    "nodeSourceSha256": "e7146a886642ef0935efbfec1be3bfcec36d7e8b5643c03cb8ff0866a69319b9",
+    "nodeSourceInputCount": 127,
+    "note": "Final runtime source matches packaged build. Navigation fix and worker prompt have focused and actual browser acceptance after the full regression."
+  },
+  "uiBaseline": {
+    "status": "reviewed_and_verified",
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-browser-workbench",
+    "uiSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
+    "kernelSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
+    "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
+    "protectedFiles": 86,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "6d8b0a7a286cbbf73efd1b2328061bbb5083f87845ef3ea4902cd872e18d5769",
+    "checkPassed": true,
+    "evidence": "integration/ui-baseline-final.log",
+    "tests": 37,
+    "retainedPreviousProtectedFiles": 84,
+    "retainedInlineStyles": true
+  },
+  "verification": {
+    "fullRegression": {
+      "evidence": "integration/npm-test-final-2.log",
+      "tapGroups": [
+        {
+          "tests": 46,
+          "passed": 46,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 48,
+          "passed": 48,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 48,
+          "passed": 48,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 8,
+          "passed": 8,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 23,
+          "passed": 23,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 55,
+          "passed": 55,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 28,
+          "passed": 28,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 44,
+          "passed": 44,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 4,
+          "passed": 4,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 129,
+          "passed": 129,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 26,
+          "passed": 26,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 139,
+          "passed": 139,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 75,
+          "passed": 74,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 1
+        }
+      ],
+      "status": "passed_before_navigation_changes",
+      "exitCode": 0,
+      "exitCodeProvenance": "Root execution result reported; log contains completed final TAP summary.",
+      "core": {
+        "tests": 986,
+        "passed": 986
+      },
+      "note": "Full npm test completed before the later navigation correction and worker prompt adjustment. Groups overlap with focused runs; do not add their counts."
+    },
+    "focusedUnitRuns": [
+      {
+        "evidence": "integration/reviewed-browser-tests.log",
+        "tapGroups": [
+          {
+            "tests": 49,
+            "passed": 49,
+            "failed": 0,
+            "cancelled": 0,
+            "skipped": 0
+          }
+        ]
+      },
+      {
+        "evidence": "integration/resources-identity.log",
+        "tapGroups": [
+          {
+            "tests": 53,
+            "passed": 53,
+            "failed": 0,
+            "cancelled": 0,
+            "skipped": 0
+          }
+        ]
+      },
+      {
+        "evidence": "integration/attachment-remote-state.log",
+        "tapGroups": [
+          {
+            "tests": 3,
+            "passed": 3,
+            "failed": 0,
+            "cancelled": 0,
+            "skipped": 0
+          }
+        ]
+      },
+      {
+        "evidence": "integration/main-files-routing.log",
+        "tapGroups": [
+          {
+            "tests": 28,
+            "passed": 28,
+            "failed": 0,
+            "cancelled": 0,
+            "skipped": 0
+          }
+        ]
+      },
+      {
+        "evidence": "node-http/task-files-first-unit.log",
+        "tapGroups": [
+          {
+            "tests": 12,
+            "passed": 12,
+            "failed": 0,
+            "cancelled": 0,
+            "skipped": 0
+          }
+        ]
+      },
+      {
+        "evidence": "node-http/task-files-final-unit.log",
+        "tapGroups": [
+          {
+            "tests": 18,
+            "passed": 18,
+            "failed": 0,
+            "cancelled": 0,
+            "skipped": 0
+          }
+        ]
+      },
+      {
+        "evidence": "node-http/address-navigation-unit.log",
+        "tapGroups": [
+          {
+            "tests": 3,
+            "passed": 2,
+            "failed": 0,
+            "cancelled": 0,
+            "skipped": 1
+          }
+        ]
+      },
+      {
+        "evidence": "integration/browser-navigation-final.log",
+        "tapGroups": [
+          {
+            "tests": 76,
+            "passed": 75,
+            "failed": 0,
+            "cancelled": 0,
+            "skipped": 1
+          }
+        ],
+        "status": "passed_after_navigation_change",
+        "note": "75 passed, 1 skipped; the owned Chromium integration case is run separately by real Electron/Node fixtures."
+      }
+    ],
+    "additionalRegressionLogs": {
+      "workerBrowserPrompt": {
+        "evidence": "integration/worker-browser-prompt-final.log",
+        "passed": 10,
+        "tests": 10
+      },
+      "remoteAttachments": {
+        "evidence": "integration/remote-attachments.log",
+        "result": "PASS lines; no aggregate count recorded"
+      },
+      "serialNodeExecution": {
+        "evidence": "node-http/task-files-node-regression.log",
+        "result": "9 PASS lines after the parallel run failure; no aggregate exit marker in the log"
+      }
+    },
+    "sourceElectron": {
+      "firstLoop": {
+        "evidence": "native-first-loop-pass/receipt.json",
+        "passed": true,
+        "passedChecks": 6,
+        "checks": [
+          {
+            "name": "same real WebContents supports DOM fill and fresh visual fallback",
+            "ok": true
+          },
+          {
+            "name": "old references cannot be reused after input",
+            "ok": true
+          },
+          {
+            "name": "takeover moves the same logged-in view; handback reads human edits",
+            "ok": true
+          },
+          {
+            "name": "Bot continues from the edited state and submits once",
+            "ok": true
+          },
+          {
+            "name": "popup retains opener and session; closing returns to the original document",
+            "ok": true
+          },
+          {
+            "name": "download stays in controlled artifacts and returns verified bytes",
+            "ok": true
+          }
+        ],
+        "at": "2026-10-20T07:02:00.704Z",
+        "version": "0.10.10",
+        "source": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-browser-workbench",
+        "exit": {
+          "code": 0,
+          "signal": null
+        }
+      },
+      "blankTab": {
+        "evidence": "native-blank-tab/receipt.json",
+        "passed": true,
+        "passedChecks": 7,
+        "checks": [
+          {
+            "name": "same real WebContents supports DOM fill and fresh visual fallback",
+            "ok": true
+          },
+          {
+            "name": "old references cannot be reused after input",
+            "ok": true
+          },
+          {
+            "name": "takeover moves the same logged-in view; handback reads human edits",
+            "ok": true
+          },
+          {
+            "name": "Bot continues from the edited state and submits once",
+            "ok": true
+          },
+          {
+            "name": "popup retains opener and session; closing returns to the original document",
+            "ok": true
+          },
+          {
+            "name": "human new blank tab initializes its document and returns a bounded state response",
+            "ok": true
+          },
+          {
+            "name": "download stays in controlled artifacts and returns verified bytes",
+            "ok": true
+          }
+        ],
+        "at": "2026-10-20T07:29:13.758Z",
+        "version": "0.10.11",
+        "source": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-browser-workbench",
+        "exit": {
+          "code": 0,
+          "signal": null
+        }
+      },
+      "finalFrozenSourceRun": {
+        "status": "passed",
+        "evidence": "native-navigation-final/receipt.json",
+        "ok": true,
+        "checks": [
+          {
+            "name": "same real WebContents supports DOM fill and fresh visual fallback",
+            "ok": true
+          },
+          {
+            "name": "old references cannot be reused after input",
+            "ok": true
+          },
+          {
+            "name": "takeover moves the same logged-in view; handback reads human edits",
+            "ok": true
+          },
+          {
+            "name": "Bot continues from the edited state and submits once",
+            "ok": true
+          },
+          {
+            "name": "popup retains opener and session; closing returns to the original document",
+            "ok": true
+          },
+          {
+            "name": "human address navigation loads the existing native WebContents without creating another tab",
+            "ok": true
+          },
+          {
+            "name": "human new blank tab initializes its document and returns a bounded state response",
+            "ok": true
+          },
+          {
+            "name": "download stays in controlled artifacts and returns verified bytes",
+            "ok": true
+          }
+        ],
+        "version": "0.10.11",
+        "source": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-browser-workbench",
+        "exit": {
+          "code": 0,
+          "signal": null
+        },
+        "output": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-browser-workbench/native-navigation-final",
+        "at": "2026-10-20T07:51:16.183Z"
+      },
+      "note": "Source Electron runs, not a packaged candidate. firstLoop reports version 0.10.10; blankTab reports 0.10.11."
+    },
+    "localNodeHttp": {
+      "initial": {
+        "evidence": "node-http/final/browser-node-results.json",
+        "passed": true,
+        "passedChecks": 7,
+        "checks": [
+          {
+            "name": "authenticated Node session and HTTP human input establish an actual persistent login cookie",
+            "ok": true
+          },
+          {
+            "name": "real model HTTP fixture executes guarded DOM tools; takeover changes value, old ref is rejected, new observation reads human value and continues once",
+            "ok": true,
+            "modelRequests": 5,
+            "ledgerStates": [
+              "applied",
+              "applied",
+              "applied"
+            ]
+          },
+          {
+            "name": "HTTP browser commands select and close a real popup with the same login context and live opener",
+            "ok": true
+          },
+          {
+            "name": "HTTP authorised upload and base64 download preserve exact bytes and SHA256 without exposing server paths",
+            "ok": true,
+            "uploadSha256": "79f76f9cbc15f5078de62e08f4bb2a419a463e9378f56e62fa8920e154bb095e",
+            "downloadSha256": "e85573e93fd410b825ca97e82d10fb4687f2d5d73177e59877a56b46fa92b437"
+          },
+          {
+            "name": "another Bot has no login cookie, cannot read the first Bot artifact, and its model cannot use the first Bot DOM ref",
+            "ok": true
+          },
+          {
+            "name": "disconnect invalidates old lease and frames; reconnect requires fresh identity while the persistent login remains",
+            "ok": true
+          },
+          {
+            "name": "normal Node shutdown confirms all real browser contexts and task runners exited",
+            "ok": true
+          }
+        ],
+        "startedAt": "2026-10-20T07:06:15.903Z",
+        "scriptSha256": "8d76b70fe9da1ea14e1d6a4297d68135ab95d06def38f5f4fe4f165b5e3d609a",
+        "nodeVersion": "v22.22.3",
+        "platform": "darwin",
+        "scope": "owned-loopback-NodeRuntime-createNodeServer-real-Chromium-no-paid-model",
+        "fixtureFailures": []
+      },
+      "taskFilesFirst": {
+        "evidence": "node-http/task-files-first/browser-node-results.json",
+        "passed": false,
+        "passedChecks": 1,
+        "checks": [
+          {
+            "name": "authenticated Node session and HTTP human input establish an actual persistent login cookie",
+            "ok": true
+          }
+        ],
+        "startedAt": "2026-10-20T07:28:24.166Z",
+        "scriptSha256": "32c2da3ba4f2dd7f85ef1038fb334326aac89e059e52933f5cc0764da39b8a31",
+        "nodeVersion": "v22.22.3",
+        "platform": "darwin",
+        "scope": "owned-loopback-NodeRuntime-createNodeServer-real-Chromium-no-paid-model",
+        "fixtureFailures": []
+      },
+      "taskFilesSecond": {
+        "evidence": "node-http/task-files-second/browser-node-results.json",
+        "passed": false,
+        "passedChecks": 9,
+        "checks": [
+          {
+            "name": "authenticated Node session and HTTP human input establish an actual persistent login cookie",
+            "ok": true
+          },
+          {
+            "name": "real model HTTP fixture executes guarded DOM tools; takeover changes value, old ref is rejected, new observation reads human value and continues once",
+            "ok": true,
+            "modelRequests": 7,
+            "ledgerStates": [
+              "applied",
+              "applied",
+              "applied",
+              "applied"
+            ]
+          },
+          {
+            "name": "submitted task attachment uploads without a picker and its binary download returns as a durable task artifact and one chat card",
+            "ok": true
+          },
+          {
+            "name": "HTTP browser commands select and close a real popup with the same login context and live opener",
+            "ok": true
+          },
+          {
+            "name": "HTTP authorised upload and base64 download preserve exact bytes and SHA256 without exposing server paths",
+            "ok": true,
+            "uploadSha256": "79f76f9cbc15f5078de62e08f4bb2a419a463e9378f56e62fa8920e154bb095e",
+            "downloadSha256": "0b4d7c6ae8c36f4d0d63065d9159ad00b958d7aa2d4b4a864602e798bde2df92"
+          },
+          {
+            "name": "another Bot has no login cookie, cannot read the first Bot artifact, and its model cannot use the first Bot DOM ref",
+            "ok": true
+          },
+          {
+            "name": "disconnect invalidates old lease and frames; reconnect requires fresh identity while the persistent login remains",
+            "ok": true
+          },
+          {
+            "name": "task download remains available after browser close and reconnect, while a stale lease or different task is rejected",
+            "ok": true
+          },
+          {
+            "name": "normal Node shutdown confirms all real browser contexts and task runners exited",
+            "ok": true
+          }
+        ],
+        "startedAt": "2026-10-20T07:32:04.666Z",
+        "scriptSha256": "a3d043119b4ca0afca3a1bdceb1060961139dfe4a4ac27f86060665e8090c736",
+        "nodeVersion": "v22.22.3",
+        "platform": "darwin",
+        "scope": "owned-loopback-NodeRuntime-createNodeServer-real-Chromium-no-paid-model",
+        "fixtureFailures": []
+      },
+      "note": "taskFilesSecond has 9 successful checks but top-level passed:false; it is not a passing run. Final local rerun is not claimed."
+    },
+    "cloud": {
+      "a1": {
+        "evidence": "cloud/a1-evidence/browser-node-results.json",
+        "passed": true,
+        "passedChecks": 7,
+        "checks": [
+          {
+            "name": "authenticated Node session and HTTP human input establish an actual persistent login cookie",
+            "ok": true
+          },
+          {
+            "name": "real model HTTP fixture executes guarded DOM tools; takeover changes value, old ref is rejected, new observation reads human value and continues once",
+            "ok": true,
+            "modelRequests": 5,
+            "ledgerStates": [
+              "applied",
+              "applied",
+              "applied"
+            ]
+          },
+          {
+            "name": "HTTP browser commands select and close a real popup with the same login context and live opener",
+            "ok": true
+          },
+          {
+            "name": "HTTP authorised upload and base64 download preserve exact bytes and SHA256 without exposing server paths",
+            "ok": true,
+            "uploadSha256": "79f76f9cbc15f5078de62e08f4bb2a419a463e9378f56e62fa8920e154bb095e",
+            "downloadSha256": "e85573e93fd410b825ca97e82d10fb4687f2d5d73177e59877a56b46fa92b437"
+          },
+          {
+            "name": "another Bot has no login cookie, cannot read the first Bot artifact, and its model cannot use the first Bot DOM ref",
+            "ok": true
+          },
+          {
+            "name": "disconnect invalidates old lease and frames; reconnect requires fresh identity while the persistent login remains",
+            "ok": true
+          },
+          {
+            "name": "normal Node shutdown confirms all real browser contexts and task runners exited",
+            "ok": true
+          }
+        ],
+        "startedAt": "2026-10-20T07:14:09.085Z",
+        "scriptSha256": "8d76b70fe9da1ea14e1d6a4297d68135ab95d06def38f5f4fe4f165b5e3d609a",
+        "nodeVersion": "v24.18.1",
+        "platform": "linux",
+        "scope": "owned-loopback-NodeRuntime-createNodeServer-real-Chromium-no-paid-model",
+        "fixtureFailures": []
+      },
+      "a2": {
+        "evidence": "cloud/a2-evidence/browser-node-results.json",
+        "passed": true,
+        "passedChecks": 9,
+        "checks": [
+          {
+            "name": "authenticated Node session and HTTP human input establish an actual persistent login cookie",
+            "ok": true
+          },
+          {
+            "name": "real model HTTP fixture executes guarded DOM tools; takeover changes value, old ref is rejected, new observation reads human value and continues once",
+            "ok": true,
+            "modelRequests": 7,
+            "ledgerStates": [
+              "applied",
+              "applied",
+              "applied",
+              "applied"
+            ]
+          },
+          {
+            "name": "submitted task attachment uploads without a picker and its binary download returns as a durable task artifact and one chat card",
+            "ok": true
+          },
+          {
+            "name": "HTTP browser commands select and close a real popup with the same login context and live opener",
+            "ok": true
+          },
+          {
+            "name": "HTTP authorised upload and base64 download preserve exact bytes and SHA256 without exposing server paths",
+            "ok": true,
+            "uploadSha256": "79f76f9cbc15f5078de62e08f4bb2a419a463e9378f56e62fa8920e154bb095e",
+            "downloadSha256": "0b4d7c6ae8c36f4d0d63065d9159ad00b958d7aa2d4b4a864602e798bde2df92"
+          },
+          {
+            "name": "another Bot has no login cookie, cannot read the first Bot artifact, and its model cannot use the first Bot DOM ref",
+            "ok": true
+          },
+          {
+            "name": "disconnect invalidates old lease and frames; reconnect requires fresh identity while the persistent login remains",
+            "ok": true
+          },
+          {
+            "name": "task download remains available after browser close and reconnect, while a stale lease or different task is rejected",
+            "ok": true
+          },
+          {
+            "name": "normal Node shutdown confirms all real browser contexts and task runners exited",
+            "ok": true
+          }
+        ],
+        "startedAt": "2026-10-20T07:40:39.210Z",
+        "scriptSha256": "556aea764bd5132059f04659fd42fb980c5685c1b12304efac28c2e136e8a6b5",
+        "nodeVersion": "v24.18.1",
+        "platform": "linux",
+        "scope": "owned-loopback-NodeRuntime-createNodeServer-real-Chromium-no-paid-model",
+        "fixtureFailures": [],
+        "status": "passed_candidate_a2_before_navigation_changes",
+        "sourceSha256": "c377f3c5f93d2ab89b1004ef858d021fc81a7d9199c3f3060157620833aed286",
+        "manifestInputCount": 140,
+        "imageSourceCheck": {
+          "verifiedImageFiles": 129,
+          "source": "c377f3c5f93d2ab89b1004ef858d021fc81a7d9199c3f3060157620833aed286",
+          "version": "0.10.11"
+        },
+        "imageId": "sha256:f906092e009cc7c0a46ba19fac80d6938bdc2c1264a77ebe86ba6f689271b474",
+        "containerExitCode": 0,
+        "containerRunning": false,
+        "isolation": {
+          "user": "10001:10001",
+          "readonlyRootfs": true,
+          "memoryBytes": 4294967296,
+          "nanoCpus": 2000000000,
+          "pidsLimit": 1024,
+          "networkMode": "none",
+          "portBindings": {}
+        },
+        "note": "One isolated candidate Node container; loopback fixture and no paid provider. Does not establish production deployment, final source identity, or separate containers per Bot."
+      },
+      "a3": {
+        "evidence": "cloud/a3-evidence/browser-node-results.json",
+        "passed": true,
+        "passedChecks": 10,
+        "checks": [
+          {
+            "name": "authenticated Node session and HTTP human input establish an actual persistent login cookie",
+            "ok": true
+          },
+          {
+            "name": "real model HTTP fixture executes guarded DOM tools; takeover changes value, old ref is rejected, new observation reads human value and continues once",
+            "ok": true,
+            "modelRequests": 7,
+            "ledgerStates": [
+              "applied",
+              "applied",
+              "applied",
+              "applied"
+            ]
+          },
+          {
+            "name": "submitted task attachment uploads without a picker and its binary download returns as a durable task artifact and one chat card",
+            "ok": true
+          },
+          {
+            "name": "HTTP browser commands select and close a real popup with the same login context and live opener",
+            "ok": true
+          },
+          {
+            "name": "HTTP address navigation reuses the existing page and preserves its browser history",
+            "ok": true
+          },
+          {
+            "name": "HTTP authorised upload and base64 download preserve exact bytes and SHA256 without exposing server paths",
+            "ok": true,
+            "uploadSha256": "79f76f9cbc15f5078de62e08f4bb2a419a463e9378f56e62fa8920e154bb095e",
+            "downloadSha256": "0b4d7c6ae8c36f4d0d63065d9159ad00b958d7aa2d4b4a864602e798bde2df92"
+          },
+          {
+            "name": "another Bot has no login cookie, cannot read the first Bot artifact, and its model cannot use the first Bot DOM ref",
+            "ok": true
+          },
+          {
+            "name": "disconnect invalidates old lease and frames; reconnect requires fresh identity while the persistent login remains",
+            "ok": true
+          },
+          {
+            "name": "task download remains available after browser close and reconnect, while a stale lease or different task is rejected",
+            "ok": true
+          },
+          {
+            "name": "normal Node shutdown confirms all real browser contexts and task runners exited",
+            "ok": true
+          }
+        ],
+        "startedAt": "2026-10-20T07:49:38.584Z",
+        "scriptSha256": "3b91589c5c436bee176fd1e7709c6596305ff713829ba5276723fea13f4724cf",
+        "nodeVersion": "v24.18.1",
+        "platform": "linux",
+        "scope": "owned-loopback-NodeRuntime-createNodeServer-real-Chromium-no-paid-model",
+        "fixtureFailures": [],
+        "status": "passed_isolated_candidate",
+        "sourceSha256": "4a3cbe9a7c654df2af036bdcefec1e579631bab353b3cfe0aff2de20d940ce97",
+        "sourceManifest": "cloud/source-manifest-a3.json",
+        "manifestInputCount": 140,
+        "imageSourceCheck": {
+          "ok": true,
+          "files": 129,
+          "version": "0.10.11",
+          "sourceSha256": "4a3cbe9a7c654df2af036bdcefec1e579631bab353b3cfe0aff2de20d940ce97"
+        },
+        "imageId": "sha256:b018d6a6add46357e9cc912ddc9bc35b1e33fa6ea16eeb3a43da4f07bda28131",
+        "imageTags": [
+          "openbot-browser-verify:0.10.11-4a3cbe9a7c65"
+        ],
+        "containerId": "f3cd5208d52990b27ec9589484c88aaf28e7e678f73fba01a7bfde48232e7f25",
+        "containerExitCode": 0,
+        "containerRunning": false,
+        "isolation": {
+          "user": "10001:10001",
+          "readonlyRootfs": true,
+          "memoryBytes": 4294967296,
+          "nanoCpus": 2000000000,
+          "pidsLimit": 1024,
+          "networkMode": "none",
+          "portBindings": {}
+        },
+        "productionChanged": false,
+        "note": "10 real Chromium/Node HTTP checks include same-page address navigation and preserved history. 129 image files match the 140-file transfer manifest source. This records a3 acceptance, not production rollout or desktop package identity."
+      },
+      "finalHost": {
+        "at": "2026-10-20T08:04:43.643Z",
+        "production": {
+          "name": "/openbot-node",
+          "image": "openbot-node:0.10.9-64f85f38f2ee",
+          "id": "35d9bbdb381412d6dabef7da615f35faa1ef0ad3d42e462aec1d01f1f0935e68",
+          "startedAt": "2026-10-20T07:35:57.300472757Z",
+          "status": "running",
+          "health": "healthy"
+        },
+        "ownedVerificationContainers": [],
+        "note": "Read-only observation; this browser task did not deploy or restart production."
+      },
+      "cleanup": {
+        "status": "complete",
+        "ownContainersRemaining": 0,
+        "evidence": "cloud/final-host-status-2.json",
+        "retained": "Candidate images, isolated build contexts and evidence retained; production not deployed."
+      },
+      "pageBackend": {
+        "status": "passed",
+        "tests": 3,
+        "passed": 3,
+        "skipped": 0,
+        "includesActualChromium": true,
+        "coverage": [
+          "iframe action",
+          "select",
+          "dialog",
+          "files",
+          "history navigation",
+          "same session",
+          "takeover guard"
+        ],
+        "evidence": "cloud/pages-final/test.log",
+        "containerId": "f44fdf6dde96b93a91b8fe93c46eafe040be98eadf38bf4b47b914d32bcff7cf",
+        "image": "openbot-browser-verify:0.10.11-4a3cbe9a7c65",
+        "exitCode": 0,
+        "removed": true,
+        "scriptSha256": "3e73d7ca2b969a62d95bf9ba2fa8609a9390dda8c1dc6ce631691e347a2ac2ad",
+        "note": "Same frozen a3 runtime image. Only test readiness changed after initial stale snapshot; no action retries or product changes."
+      }
+    },
+    "ui": {
+      "beforeNavigationFix": {
+        "evidence": "ui-before-navigation-fix/receipt.json",
+        "passed": true,
+        "passedChecks": 21,
+        "checks": [
+          "empty browser workbench is visible",
+          "empty state has no stale error",
+          "empty state keeps takeover disabled",
+          "opening the fixture enters the same human-owned session",
+          "initial session exposes one tab with no renderer error",
+          "settings modal detaches the embedded native view",
+          "closing settings reattaches the same native view",
+          "switching to chat detaches the native view",
+          "returning to space reattaches the native view",
+          "new tab control is enabled only for human takeover",
+          "new tab creates a second tab in the same workbench",
+          "new tab is the active about:blank document",
+          "closing the active tab returns to the original tab",
+          "handback returns control to Bot",
+          "fixture download starts in the same embedded browser view",
+          "download artifact appears in the browser file list",
+          "only ready downloads expose a save action",
+          "980px light layout keeps the browser toolbar within the card",
+          "980px dark layout keeps the browser workbench visible",
+          "Electron window capture includes the browser workbench",
+          "renderer has no page errors"
+        ],
+        "appExit": {
+          "code": 0,
+          "signal": null
+        },
+        "runtimeIdentity": {
+          "appPath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-browser-workbench",
+          "version": "0.10.11",
+          "packaged": false,
+          "executablePath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-dsh-core/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron",
+          "buildInfo": null
+        },
+        "note": "Evidence directory was moved from the original worktree E/ui-final. The original receipt evidence field was preserved, so its embedded output path is historical."
+      },
+      "navigationRerunSnapshot": {
+        "evidence": "ui-navigation-final/receipt.json",
+        "passed": true,
+        "passedChecks": 26,
+        "checks": [
+          "empty browser workbench is visible",
+          "empty state has no stale error",
+          "empty state keeps takeover disabled",
+          "opening the fixture enters the same human-owned session",
+          "initial session exposes one tab with no renderer error",
+          "address Enter navigates the active tab to the second fixture page",
+          "address navigation preserves the same tab and embedded WebContentsView",
+          "back returns to the first fixture page in the same tab",
+          "forward returns to the second fixture page",
+          "reload keeps the second page and leaves the browser error-free",
+          "settings modal detaches the embedded native view",
+          "closing settings reattaches the same native view",
+          "switching to chat detaches the native view",
+          "returning to space reattaches the native view",
+          "new tab control is enabled only for human takeover",
+          "new tab creates a second tab in the same workbench",
+          "new tab is the active about:blank document",
+          "closing the active tab returns to the original tab",
+          "handback returns control to Bot",
+          "fixture download starts in the same embedded browser view",
+          "download artifact appears in the browser file list",
+          "only ready downloads expose a save action",
+          "980px light layout keeps the browser toolbar within the card",
+          "980px dark layout keeps the browser workbench visible",
+          "Electron window capture includes the browser workbench",
+          "renderer has no page errors"
+        ],
+        "appExit": {
+          "code": 0,
+          "signal": null
+        },
+        "runtimeIdentity": {
+          "appPath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-browser-workbench",
+          "version": "0.10.11",
+          "packaged": false,
+          "executablePath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-dsh-core/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron",
+          "buildInfo": null
+        },
+        "status": "passed_source_ui",
+        "note": "26 source Electron UI checks passed with exit 0; packaged acceptance and visual reviewer sign-off are recorded separately."
+      },
+      "finalVisualReview": {
+        "status": "accepted",
+        "reviewer": "browser_ui_impl / cxluna",
+        "evidence": "packaged-ui/receipt.json",
+        "acceptedSourceSha256": "a7ca2ac0ebf25e8b93b4e92be0f5459579783bd99f5d37a127cc23e53ae1104c",
+        "checks": "Window-level capture contains actual WebContentsView; light/dark 980px toolbar and file cards accepted; renderer-only capture does not include WCV."
+      },
+      "packagedRun": {
+        "status": "passed",
+        "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-browser-workbench/packaged-ui",
+        "ok": true,
+        "checks": [
+          "empty browser workbench is visible",
+          "empty state has no stale error",
+          "empty state keeps takeover disabled",
+          "opening the fixture enters the same human-owned session",
+          "initial session exposes one tab with no renderer error",
+          "address Enter navigates the active tab to the second fixture page",
+          "address navigation preserves the same tab and embedded WebContentsView",
+          "back returns to the first fixture page in the same tab",
+          "forward returns to the second fixture page",
+          "reload keeps the second page and leaves the browser error-free",
+          "settings modal detaches the embedded native view",
+          "closing settings reattaches the same native view",
+          "switching to chat detaches the native view",
+          "returning to space reattaches the native view",
+          "new tab control is enabled only for human takeover",
+          "new tab creates a second tab in the same workbench",
+          "new tab is the active about:blank document",
+          "closing the active tab returns to the original tab",
+          "handback returns control to Bot",
+          "fixture download starts in the same embedded browser view",
+          "download artifact appears in the browser file list",
+          "only ready downloads expose a save action",
+          "980px light layout keeps the browser toolbar within the card",
+          "980px dark layout keeps the browser workbench visible",
+          "Electron window capture includes the browser workbench",
+          "renderer has no page errors"
+        ],
+        "errors": [],
+        "origin": "http://127.0.0.1:55913",
+        "appPid": 69552,
+        "appExit": {
+          "code": 0,
+          "signal": null
+        },
+        "runtimeIdentity": {
+          "appPath": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-build.XYBZGo/output/OpenBot-darwin-arm64/OpenBot.app/Contents/Resources/app.asar",
+          "version": "0.10.11",
+          "packaged": true,
+          "executablePath": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-build.XYBZGo/output/OpenBot-darwin-arm64/OpenBot.app/Contents/MacOS/OpenBot",
+          "buildInfo": {
+            "version": "0.10.11",
+            "sourceSha256": "a7ca2ac0ebf25e8b93b4e92be0f5459579783bd99f5d37a127cc23e53ae1104c"
+          }
+        },
+        "launch": {
+          "selectedExecutable": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-build.XYBZGo/output/OpenBot-darwin-arm64/OpenBot.app/Contents/MacOS/OpenBot",
+          "args": [],
+          "window": {
+            "width": 980,
+            "height": 780
+          },
+          "isolatedUserData": true
+        },
+        "note": "The fixture is loopback-only; no model, account, production URL, or real file picker was used."
+      },
+      "failedNavigationAttempt": {
+        "evidence": "ui-navigation-attempt-1-download-failure/receipt.json",
+        "passed": false,
+        "passedChecks": 19,
+        "checks": [
+          "empty browser workbench is visible",
+          "empty state has no stale error",
+          "empty state keeps takeover disabled",
+          "opening the fixture enters the same human-owned session",
+          "initial session exposes one tab with no renderer error",
+          "address Enter navigates the active tab to the second fixture page",
+          "address navigation preserves the same tab and embedded WebContentsView",
+          "back returns to the first fixture page in the same tab",
+          "forward returns to the second fixture page",
+          "reload keeps the second page and leaves the browser error-free",
+          "settings modal detaches the embedded native view",
+          "closing settings reattaches the same native view",
+          "switching to chat detaches the native view",
+          "returning to space reattaches the native view",
+          "new tab control is enabled only for human takeover",
+          "new tab creates a second tab in the same workbench",
+          "new tab is the active about:blank document",
+          "closing the active tab returns to the original tab",
+          "handback returns control to Bot"
+        ],
+        "appExit": {
+          "code": 0,
+          "signal": null
+        },
+        "runtimeIdentity": {
+          "appPath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-browser-workbench",
+          "version": "0.10.11",
+          "packaged": false,
+          "executablePath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-dsh-core/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron",
+          "buildInfo": null
+        },
+        "error": "AssertionError [ERR_ASSERTION]: fixture download starts in the same embedded browser view"
+      }
+    },
+    "historicalFailures": [
+      {
+        "evidence": "integration/npm-test-final.log",
+        "result": "ReferenceError: closeBrowserFileRun is not defined in bot-api-routing fixture",
+        "resolutionEvidence": "integration/npm-test-final-2.log",
+        "status": "superseded_by_completed_full_regression"
+      },
+      {
+        "evidence": "node-http/task-files-parallel-regression.log",
+        "result": "16 passed, 1 failed, 1 skipped; node-execution event/queue test reported TypeError: fetch failed",
+        "resolutionEvidence": "node-http/task-files-node-regression.log",
+        "status": "retained; serial PASS lines recorded, not deleted"
+      },
+      {
+        "evidence": "node-http/task-files-first/browser-node-results.json",
+        "result": "passed:false after first successful check",
+        "resolutionEvidence": "cloud/a2-evidence/browser-node-results.json",
+        "status": "retained; cloud a2 passed later on its own source"
+      },
+      {
+        "evidence": "node-http/task-files-second/browser-node-results.json",
+        "result": "passed:false despite 9 successful checks",
+        "resolutionEvidence": "cloud/a2-evidence/browser-node-results.json",
+        "status": "retained; do not rewrite local receipt as passed"
+      },
+      {
+        "evidence": "ui-navigation-attempt-1-download-failure/receipt.json",
+        "result": "Initial reviewed receipt ok:false after 19 checks; fixture download assertion failed",
+        "resolutionEvidence": "ui-navigation-final/receipt.json",
+        "status": "superseded_by_26_check_source_ui_pass; original failure preserved"
+      },
+      {
+        "evidence": "cloud/pages-attempt-1/test.log",
+        "result": "BROWSER_REF_STALE during snapshot immediately after controlled back navigation; 2 pass, 1 fail.",
+        "resolutionEvidence": "cloud/pages-final/test.log",
+        "status": "retained; fixture now waits for load and iframe readiness with 5-second bounds, no action retry."
+      },
+      {
+        "evidence": "release/mounted-NE9nPH/receipt.json",
+        "result": "macOS /var and /private/var alias normalized in verifier",
+        "status": "verifier compatibility fix only; own mount recovered or detached; final mount verified"
+      },
+      {
+        "evidence": "release/mounted-Xz0Cou/receipt.json",
+        "result": "diskutil WritableMedia and WritableVolume actual field aliases added to verifier",
+        "status": "verifier compatibility fix only; own mount recovered or detached; final mount verified"
+      }
+    ],
+    "packagedElectron": {
+      "status": "passed",
+      "evidence": "packaged-native/receipt.json",
+      "ok": true,
+      "checks": [
+        {
+          "name": "same real WebContents supports DOM fill and fresh visual fallback",
+          "ok": true
+        },
+        {
+          "name": "old references cannot be reused after input",
+          "ok": true
+        },
+        {
+          "name": "takeover moves the same logged-in view; handback reads human edits",
+          "ok": true
+        },
+        {
+          "name": "Bot continues from the edited state and submits once",
+          "ok": true
+        },
+        {
+          "name": "popup retains opener and session; closing returns to the original document",
+          "ok": true
+        },
+        {
+          "name": "human address navigation loads the existing native WebContents without creating another tab",
+          "ok": true
+        },
+        {
+          "name": "human new blank tab initializes its document and returns a bounded state response",
+          "ok": true
+        },
+        {
+          "name": "download stays in controlled artifacts and returns verified bytes",
+          "ok": true
+        }
+      ],
+      "version": "0.10.11",
+      "source": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-build.XYBZGo/output/OpenBot-darwin-arm64/OpenBot.app/Contents/Resources/app.asar",
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "output": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-browser-workbench/packaged-native",
+      "at": "2026-10-20T07:55:30.555Z"
+    }
+  },
+  "artifacts": {
+    "status": "verified",
+    "app": {
+      "built": true,
+      "version": "0.10.11",
+      "sourceSha256": "a7ca2ac0ebf25e8b93b4e92be0f5459579783bd99f5d37a127cc23e53ae1104c",
+      "uiBaselineId": "openbot-native-ui-20261020-browser-workbench",
+      "signatureVerified": true,
+      "packagedElectronPassed": true,
+      "packagedUiPassed": true,
+      "pathAtVerification": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T//openbot-build.XYBZGo/output/OpenBot-darwin-arm64/OpenBot.app",
+      "recoveryPath": "/Users/mac/.Trash/OpenBot-browser-candidate-20261020-160210/built-OpenBot.app",
+      "removedFromBuildPath": true
+    },
+    "dmg": {
+      "built": true,
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-browser-workbench/delivery/OpenBot-0.10.11-a452681-arm64.dmg",
+      "buildPath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-browser-workbench/dist/OpenBot-0.10.11-arm64.dmg",
+      "sha256": "cb8db19e270ef5f08631ac5b41a7c3001b9da84b264c6a495ed49c4defaef198",
+      "hdiutilVerified": true,
+      "mountedReadonly": true,
+      "mountedAppSignatureVerified": true,
+      "mountedAppMatchesSource": true,
+      "signature": "ad-hoc; not notarized",
+      "asarSha256": "6894f55bf139099cbdcf71a8789d816afd3c8063a5899566609b2b0f42eca973",
+      "mountEvidence": "release/mounted-verification-summary.json"
+    },
+    "releaseCheck": {
+      "status": "passed",
+      "evidence": "release/release-check.json",
+      "dependencyCount": 620,
+      "productionFiles": 66977,
+      "productionSha256": "b37a414510f78a4b4fbed5a854163824449c98a38941052cad02d04b25a60a33"
+    },
+    "cleanup": {
+      "status": "complete",
+      "evidence": "release/owned-app-cleanup.json",
+      "ownApps": 2,
+      "ownRemainingRegistrations": 0,
+      "ownRemainingProcesses": 0,
+      "canonicalObservation": {
+        "exists": true,
+        "version": "0.9.8",
+        "asarSha256": "9923194fc7be2ef8a272c6ef6e489d38a99619eff6e6b22c2efe09dc10d31288"
+      },
+      "canonicalAsarUnchangedDuringCleanup": true,
+      "note": "One built App unregistered. Already-unregistered alias/stage returned -10814; final exact owned registry paths absent before recoverable Trash retention. Canonical 0.9.8 is a separate workflow, not this delivery."
+    }
+  },
+  "scope": {
+    "firstBatch": "Embedded local browser, direct cloud page operation and same-browser visual fallback.",
+    "nativeDesktop": false,
+    "newRuntimeDependencies": false,
+    "paidModelCalls": 0,
+    "productionDeployment": false,
+    "canonicalAppInstallation": false,
+    "realAccountLogins": false,
+    "developerDocsThemeImplemented": false,
+    "legacyFallback": "OPENBOT_BROWSER_LEGACY=1 plus restart; full OS desktop/VNC is a later phase.",
+    "systemUploadPickerUiValidated": false,
+    "developerDocsThemeReference": "agent-browser.dev; optional future theme recorded, visual reference retrieval timed out, no website theme change"
+  },
+  "pending": [],
+  "evidence": {
+    "location": "Sibling native-mainline-evidence/20261020-browser-workbench, outside product worktree.",
+    "root": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-browser-workbench",
+    "note": "Original failures are retained separately. Hashes identify immutable final evidence snapshots plus labeled intermediate attempts.",
+    "files": {
+      "cloud/a1-evidence/browser-node-results.json": "39f5b0c317acc8c053fa5dfbcddd4aaa57cac01d2194a8f627a2a2ed37fa16db",
+      "cloud/a2-evidence/browser-node-results.json": "3471917a85eef86ea2576a9c42c9c82e1bb2d7c76bd90c6c72948b6814cde5ae",
+      "cloud/a2-evidence/container-inspect.json": "3bc8590d87bd71fa8dd84993765fde83ce27f91205fb14df6633990c0acb8ea0",
+      "cloud/a2-evidence/image-inspect.json": "55b907bb298e007ec0706663f776233be407c3c33dd9c8f672c6e3aa21a26ef2",
+      "cloud/a2-evidence/image-source-check.json": "cf3739e182366257b4e69d3c3caf56939324ecdf6ff40601a773561b0df0f070",
+      "cloud/a3-evidence/browser-node-results.json": "d78a9b64ba2575d097bc45c2ffa2ee987d91c96c43c4d28859e37722bf7ef243",
+      "cloud/a3-evidence/container-inspect.json": "aa5513fd1250600174d87f8530d7375febe071777f24f8f3bb96ef4685506768",
+      "cloud/a3-evidence/image-inspect.json": "d973e22d92c8205dc42d3916def519cef6426da3a37faebad7a8f09d06274635",
+      "cloud/a3-evidence/image-source-check.json": "4e05f0e7f5a5547a8ca4f19590062b473af85c50061a46a30c4b67bd6aeae89e",
+      "cloud/source-manifest-a2.json": "624e74b45d2f2e766e8dac3d2a47fa798149ff65f489eb2503502cd471aac77b",
+      "cloud/source-manifest-a3.json": "f88dfb3ad37a477add20891fc27ec51d6c3f6283add5ac4f0460726f7a6afba6",
+      "cloud/verify-a3.log": "e84d673d25e4e6759cf3aec71fb6f6ce8225982a566f89cb2010de53f8098f6d",
+      "integration/attachment-remote-state.log": "84f2c0a48c46790ac52057cf3c29f67e7a23f8d2468ff6670ad76abb3cb6b38b",
+      "integration/browser-navigation-final.log": "01befcf12e2bb83e61d5c7a01d5e8b722da9ae0d26f2f8551e2a4f57dfc51595",
+      "integration/main-files-routing.log": "6aa766fdd69830775cfefa40559ae46e81578bdd3d0329c74b5ec79e54838bb6",
+      "integration/npm-test-1.log": "ebdd091c6bbf29a8419d6fea5cfa3fdae0344324e70d84a719bd584e778e451c",
+      "integration/npm-test-final-2.log": "6e37e33fa6c0b2de806a5ee0b99c9a94a5fac2b1ac13af097da65872412f5e2f",
+      "integration/npm-test-final.log": "3b635ecb818ebdf268943b2f6174bcc74d1c42876a3c3dc92a5937a632716bf5",
+      "integration/remote-attachments.log": "f6603e670ef35325f33b43646e69615469ae4b07d405e63a5bb6d5aae353007f",
+      "integration/resources-identity.log": "475b6d9b5c35c8694ecf8f6d6759022e5e3c898667f9081b8ae6c37894b611c0",
+      "integration/reviewed-browser-tests.log": "df850c30d6dfb1f7e8ee1caecf2158f7af6394cc9aea13b2763ebe69fdad7b22",
+      "integration/worker-browser-prompt-final.log": "c28ccb8bce175e17180080ab042ee1e7f3ad1cbfb0a44d41e03870048d64adba",
+      "native-blank-tab/receipt.json": "305dc0277a7f5326fc8ad04792eea1bb282709b7a5e4cf5de540aef2ee00376b",
+      "native-first-loop-pass/receipt.json": "ec997cb96a11fefe6e421a2e30cce95c743294dccd64309acdb1ac3ff92c7cfc",
+      "node-http/address-navigation-unit.log": "4feb89675de5bdbcd3b330087bd70dc6a84e9d54a6a63242e0575aeb30b22994",
+      "node-http/final/browser-node-results.json": "61421eb58d7d795f26ef059c633156a8da542009fa4bc80756138e7984b42d4a",
+      "node-http/task-files-final-unit.log": "0281b3c91784595508c699cfd23600e36b7e9a24c4164eccd1270bcf5547648c",
+      "node-http/task-files-first-unit.log": "fcb9d3dae28a113b4bc9c614953bb1bd84c1d8b24a0f34b738c6db22ffbab29a",
+      "node-http/task-files-first/browser-node-results.json": "8030cd7b362032af56699a100720863dcbc12e54a97ccc6649b0caf7a33a70f8",
+      "node-http/task-files-node-regression.log": "126acfa0b22edc04d04f0faa3c8e4b0c3cf48d429eb873765a81a864a8dc7f6a",
+      "node-http/task-files-parallel-regression.log": "93685df1d58036b75b8c200238c4ffe7e93261639617d567c4ae6068b134d779",
+      "node-http/task-files-second/browser-node-results.json": "b35f682d99c75fd0df9e7891661491cbe30c976185a564f1e00072b7c02df345",
+      "ui-before-navigation-fix/receipt.json": "ca7fe6a0184246570a60900ac38434c8bfc4d7ab34c0d3a8c86f510549bc15ee",
+      "ui-navigation-attempt-1-download-failure/receipt.json": "e07d9a321afa399889b2a296490128731261c05ddf7b9a06c2103504781ab510",
+      "ui-navigation-final/receipt.json": "0d46df362fc78d5d2f6e4e43f5926a0073be50dc9ff03074daebe5c073a81434",
+      "integration/final-fingerprints.json": "35ad78319bcb739fa7bd398e2dc1813b20087e86d68bba363e43992c10470577",
+      "integration/ui-baseline-review.json": "606ce86dabca3bdac60d8cff85d36b5cc4d56e2bdc0ed1b00710bac6dfa6124d",
+      "integration/ui-baseline-final.log": "f5cbf38ff7e141332955107d739da89d8dc894fe1fcf5c181ad95dfcdc249607",
+      "native-navigation-final/receipt.json": "5cd9f914e1ae6ded35667cc8dce6c5b23590534b8373909811c1d209adcdbcdf",
+      "packaged-native/receipt.json": "77ab7633db315f41c1a521e3ba796006d58af5615d67448b358f6c7d24f835c8",
+      "packaged-ui/receipt.json": "e08f7dc667886327f3c7dc00007b44251ffc1f5b946db5d7adad571e4c9ae34e",
+      "cloud/final-host-status.json": "141d937c98ef8232233ff2c4e94b11551da7cda4cb526a1bf8da34a2517a6e6b",
+      "release/release-check.json": "7442027a56c4f94e9a1eb38c1716c42923279a4a0669e369a2394c98bd004255",
+      "integration/build-mac-final.log": "73de1a3eec87cee6fcb9224d0520bd8185aaf590f3f64a7bb4b7bbbe3cd0b6a5",
+      "integration/release-check-final.log": "39053e147bf5a6d0a5f2a512d4d60b43bc76c15e60f2681aafa920173646c7dd",
+      "release/mounted-verification-summary.json": "ae92a4ae80ef16507b18b1d7c427caca596a96d544da1d6c060b9a82415aae6f",
+      "release/mounted-KBRVMz/receipt.json": "6c137ba54d4b58ecf9c9cf729093b7f2729cdff5768ea98c25a99c89b3be5a62",
+      "release/owned-app-cleanup.json": "d4bafd8412ee082bbd3ccc3cc74210665e1eca848d527dcb3b353813453f8bd2",
+      "cloud/final-host-status-2.json": "603b8221e68fe573bc0d975ba4979454864c535ab07f53b9708ef4b2cf7ce038",
+      "cloud/pages-final/test.log": "98d45ce472fd906991e704f837841ca8f7aff82d91fd49434d303ec232940cee",
+      "cloud/pages-final/browser-page.test.js": "3e73d7ca2b969a62d95bf9ba2fa8609a9390dda8c1dc6ce631691e347a2ac2ad",
+      "cloud/pages-final/container-inspect.json": "a4cc73201bf45a83d9b4116155c69df7287df863ff3e9c547e71d36dca838109",
+      "cloud/pages-attempt-1/test.log": "0f7261832ecda480708881dd0c0e260b8bdbdc67fd05bccfef0d23c9a29713e3",
+      "cloud/pages-attempt-1/container-inspect.json": "572dee82ac3e2a35ec7d22d8183a68fa6f4134267510f929ae551d5b274e6d19",
+      "node-http/browser-page-fixture-readiness-unit.log": "eeae2a6b8cbe8be6253becc77452cb2fed0da72884ad2536ea6783de6cb5c270",
+      "release/mounted-NE9nPH/receipt.json": "ec3737da8e3d5a150b52027ea91c6108b1d8129f6de492f54e51cc0bf03ea5f4",
+      "release/mounted-NE9nPH/recovery.json": "ef9c690bf74e39d03c776d3e4ceb555c03c0d575a141e9e6f04a3341ef343994",
+      "release/mounted-Xz0Cou/receipt.json": "6eabc9dada29bdc4c323ee4318ad5473d361398cb000e6af8bb0abaf376520d3",
+      "release/final-review.json": "3233b5bb2fe2e2f23dfccd1327474acbdabe5e9691cc3b4f0538febb47a9e7db"
+    }
+  },
+  "baselineCommit": "8c88d009643db5b1b44f117d780c12cd36d3d653",
+  "finalReview": {
+    "at": "2026-10-20T08:08:40.049Z",
+    "status": "accepted",
+    "reviewer": "browser_release_review",
+    "scope": "Read-only final consistency review of goal phases 1-4, final source, artifacts, evidence and scope statements.",
+    "sourceFiles": 240,
+    "nodeFiles": 127,
+    "evidenceHashes": 58,
+    "findings": [],
+    "productChangedAfterBuild": false,
+    "note": "No new tests run or code edits by reviewer. Full OS desktop remains future; OS picker actual UI clicks are not claimed.",
+    "evidence": "release/final-review.json"
+  }
+}

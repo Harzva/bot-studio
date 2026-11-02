@@ -1,0 +1,138 @@
+{
+  "schema": 1,
+  "at": "2026-10-20T05:08:19.795Z",
+  "status": "accepted-source-only",
+  "source": {
+    "workspace": "work/native-apps-compact",
+    "branch": "codex/apps-compact",
+    "baseCommit": "8bc535491175a52bafc3cee5bd972162fa0aa2ea",
+    "productCommits": [
+      "ecf6d174826304d2ba0151e4adc044ac0e982c99",
+      "58b4b2ce1d347b2b19d46816fc6e1b5e319a4e92"
+    ],
+    "baselineCommit": "bef025bc3fe6ee96c3ae8d818de3eab83e2f42fc",
+    "version": "0.10.9",
+    "scope": "desktop-source-v1",
+    "sourceSha256": "0a4454d7ca1acc7232e48d9ee62d89ae1273d45c296a1a39c723377e68ef3ffb",
+    "inputs": 218,
+    "changedRuntimeInputs": [
+      "renderer/openbot-settings.css",
+      "renderer/ui-baseline.json"
+    ],
+    "unchangedRuntimeInputs": 216
+  },
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-apps-compact",
+    "uiSourceCommit": "58b4b2ce1d347b2b19d46816fc6e1b5e319a4e92",
+    "kernelSourceCommit": "58b4b2ce1d347b2b19d46816fc6e1b5e319a4e92",
+    "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6",
+    "protectedFiles": 84,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "be4b6a8abc7b1e876ca97bfe8b0cdfc728a3895b7a1379a77d7e9d6a4034a188"
+  },
+  "historicalInstalledSource": "uiBaseline.installedSourceSha256 refers to the earlier 0.10.8 installed origin, not this source or an installed app.",
+  "protectedDelta": {
+    "changed": [
+      "renderer/openbot-settings.css"
+    ],
+    "unchangedFiles": 83,
+    "inlineStylesUnchanged": true
+  },
+  "verification": {
+    "catalog": {
+      "passed": 8,
+      "failed": 0
+    },
+    "baseline": {
+      "passed": 35,
+      "failed": 0
+    },
+    "realSourceElectron": {
+      "passed": 34,
+      "failed": 0,
+      "sameFrozenSource": true,
+      "rendererErrors": 0,
+      "httpRequests": 0,
+      "sensitiveIpcCalls": 0,
+      "temporaryProfilesRemoved": true,
+      "normalExits": [
+        {
+          "pid": 7323,
+          "code": 0,
+          "signal": null,
+          "forceKillUsed": false
+        },
+        {
+          "pid": 7354,
+          "code": 0,
+          "signal": null,
+          "forceKillUsed": false
+        },
+        {
+          "pid": 7403,
+          "code": 0,
+          "signal": null,
+          "forceKillUsed": false
+        }
+      ],
+      "screenshots": 14,
+      "officialNetdiskUrlsAtInterceptedOsBoundary": [
+        "https://www.alipan.com/",
+        "https://pan.baidu.com/",
+        "https://pan.quark.cn/"
+      ]
+    }
+  },
+  "visualReview": {
+    "reviewer": "CX Luna",
+    "disposition": "ship",
+    "firstPassScreenshots": 6,
+    "finalPassScreenshots": 3,
+    "themes": [
+      "light",
+      "dark"
+    ],
+    "windowWidths": [
+      1440,
+      980,
+      640
+    ],
+    "limitation": "Desktop responsiveness and inert fixtures; not Android, actual OAuth/channel connectivity, or a packaged app."
+  },
+  "independentReview": "Shared guide rules match the starting mainline. Compact overrides apply only to software-grid descendants; the sibling hardware candidate is outside the new selectors.",
+  "detector": {
+    "runs": 1,
+    "warnings": 3,
+    "exitCode": 2,
+    "changedCssFindings": 0,
+    "assessment": "Existing settings heading and organization progress dots in unchanged index. Final adjustment only restores shared declarations and scopes already reviewed values."
+  },
+  "retainedHistory": [
+    "Initial source 34/34 at 5eefd0570a420ea7cf0a4dee0d3f739d132257dc0309d8b4aae97334f9132d52 precedes shared-guide containment and baseline metadata; it is not final source proof.",
+    "Initial baseline 34/35: its explicit identity assertion named the prior baseline. Updated the identity assertion, then final 35/35.",
+    "Final UI re-executed after containment and baseline; runtime fingerprint matches its receipt."
+  ],
+  "boundaries": {
+    "builtApp": false,
+    "installedApp": false,
+    "realUserProfileOrCredentialsModified": false,
+    "thirdPartyAuthorizationOrSkillInstalled": false,
+    "paidModelOrRealMessage": false,
+    "cloudOrWebsiteDeployed": false,
+    "githubPushed": false,
+    "parallelCandidatesOverwritten": false
+  },
+  "evidenceDirectory": "work/native-mainline-evidence/20261020-apps-compact",
+  "rawEvidenceSha256": {
+    "source-probe.mjs": "1783f2a1dc6bab3afee4b99d51637b8cbb9462e822db80b5167f4667bfde621b",
+    "source-final.log": "9d87f5341045b6140eb515bc41f33e3e9df6b95bedca3767d0317a6b09a0feaf",
+    "source-final/app-connections-verification.json": "a15b5a15f851bec23dcd95251e9f813673639f003929caa8881d49a75fd0897b",
+    "source-freeze.json": "58ee19b3bbb7610016be946be9f597eab0aecc795b73e782fb44df9a4590dd02",
+    "ui-baseline-final.log": "9a534f0023fb3aa25ac601b0738c6b47570096691d70e2aded95b454631197e0",
+    "ui-baseline-tests-final.log": "cc5ab83c4963e2c2840f61c3c392dc7877d73f6e13ef477c2354dfae3ed03a80",
+    "app-catalog.log": "7f7f960ae459a32ef90512c0dba6bb8acaa573620ba0a756a9872f934be45aeb",
+    "impeccable-detect.json": "ebeb26db84d64b5d0709cbdb05fe73a2b0116eade3d3d751b30abe4398e901bf"
+  }
+}

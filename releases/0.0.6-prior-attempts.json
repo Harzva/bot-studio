@@ -1,0 +1,25 @@
+{
+  "product": "OpenBot",
+  "version": "0.0.6",
+  "attempts": [
+    {
+      "target": "Final packaged App; deterministic local model fixture",
+      "status": "failed",
+      "passedBeforeFailure": 3,
+      "exitCode": 1,
+      "rawLog": "\n> openbot@0.0.6 test:computer-use\n> node test/computer-use.e2e.js\n\nPASS | 默认工具执行内核为固定版本 Pi Agent\nPASS | 桌面聊天默认显示进度、隐藏工具细节\nPASS | 模型与Harness实际最小自检后才标为健康\npage.selectOption: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('#cfg-harness')\u001b[22m\n\n    at /Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.6-dev/test/computer-use.e2e.js:112:16\n",
+      "logSha256": "ba7da5f3952899f26a5bb60e0175d404239b2b6974aa86c96858e3661920f246",
+      "cause": "The fixture selected #cfg-harness without explicitly opening the newly collapsed advanced settings. Playwright timed out after the first three checks.",
+      "correction": "Test opens More → Advanced settings before selecting Harness; live-provider fixture updated for future use. CLI smoke asserts the visible title badge instead of a deliberately unrendered advanced select. No production source or App changed.",
+      "sameAppSha256": "729c34d8ddfdfd3ab4dbd20ab796de85da904c54d5e6d137b3db28fec4622c0a",
+      "paidRequests": 0,
+      "timestamp": "2026-10-18T04:42:31.229073+00:00",
+      "correctedResult": {
+        "status": "passed",
+        "passed": 16,
+        "total": 16,
+        "sameApp": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,267 @@
+{
+  "schema": 1,
+  "recordedAt": "2026-10-20T03:36:16.905095+00:00",
+  "status": "source_verified_not_packaged",
+  "version": "0.10.9-development",
+  "startingHead": "e0c40c26e068b310a1c19923d92d7165f01f2434",
+  "productHead": "e38783eed552100b743fa655e4f9204ea2a8e21c",
+  "scope": "Selective adoption of personal/always-on agent experience: sparse tasks_wait model feedback and conservative Telegram uncertain delivery. No new infrastructure or UI.",
+  "reference": {
+    "type": "user-supplied secondary engineering article",
+    "attachmentSha256": "ca31d154897ef993af444543136d850ef8e6def59600ced19fc877370dd4a7a7",
+    "primaryReferences": [
+      "https://www.youtube.com/watch?v=L1OBRtfPS34",
+      "https://themodernsoftware.dev/",
+      "https://docs.temporal.io/activity-definition#idempotency",
+      "https://api-docs.deepseek.com/guides/kv_cache/"
+    ],
+    "videoTranscriptAvailableToBrowserTool": false,
+    "upstreamDeploymentInspected": false,
+    "codeCopied": false
+  },
+  "source": {
+    "sourceSha256": "d2178c7768fd8f1938279f8baf9470b728dad5683d56f780850580b34d8c4c76",
+    "inputs": 214,
+    "files": {
+      "src/tools.js": "cba2f2498ae724d9bffcb7a144137becae2358bae5ac4804456d9ccb56cb2bdd",
+      "src/channel-hub.js": "9023b32939a66710a15eae8551ba0d3f2ab3d65e343910c1914f1362ebc81736",
+      "test/tools.test.js": "e8580c9f89a4b50bc3fcaa750481a216f14736e5994c508acbe19a30d95bd39d",
+      "test/channel-hub.test.js": "4f9258ef2900383c0ed0834abe137e4be31930daf6d2570778f30f8d2822eee4",
+      "test/channel-shutdown.test.js": "e948631a589b7c6788f1b31de12b5746d7fbeec6673fddef9d84421ddd23319d"
+    }
+  },
+  "ui": {
+    "changed": false,
+    "baseline": "openbot-native-ui-20261020-hidden-bots",
+    "protectedFiles": 84,
+    "inlineStyleBlocks": 1,
+    "sha256": "3062a1732131afd7b642c397edfb73c27f3573c5ea588e80c277a245566fcb9c",
+    "guardPassed": true,
+    "freshPixelReview": "not_run_no_visual_code_change"
+  },
+  "checks": {
+    "taskFeedback": {
+      "originalProbe": {
+        "kind": "owned in-memory original-source probe",
+        "callSucceeded": true,
+        "characters": 4006,
+        "validJSON": false,
+        "hasStatus": false,
+        "hasConclusion": false
+      },
+      "regressionBeforeFix": {
+        "passed": 60,
+        "failed": 2
+      },
+      "firstRevisionBeforeSecretFix": {
+        "passed": 63,
+        "failed": 1
+      },
+      "finalTools": {
+        "passed": 64,
+        "failed": 0
+      },
+      "finalPiSharedContract": {
+        "passed": 75,
+        "failed": 0
+      },
+      "finalJsonBoundaryCases": {
+        "passed": 80,
+        "failed": 0,
+        "largestFeedbackChars": 4000
+      },
+      "preserves": [
+        "task identity/status",
+        "completionStatus",
+        "error/pending/remote unknown/cancel state",
+        "one result excerpt",
+        "wrong-id and failed-query rejection"
+      ],
+      "unchanged": [
+        "persisted task",
+        "publicTask",
+        "TaskBoard",
+        "other tool encoders"
+      ],
+      "secretFix": "Lossless field projection, complete redaction for policy/audit, then model-feedback byte-independent character budget; sensitive-prefix assertions cover conclusion/error/resultError."
+    },
+    "telegram": {
+      "regressionBeforeFix": {
+        "passed": 41,
+        "failed": 5
+      },
+      "final": {
+        "passed": 46,
+        "failed": 0
+      },
+      "independentRerun": {
+        "passed": 46,
+        "failed": 0
+      },
+      "semantics": {
+        "retryUnknown": false,
+        "legacyMigration": "all entries lacking explicit queued/unknown status become unknown; retryAt is not proof of non-delivery",
+        "guarantee": "no automatic outbox resend after a possible attempt; not exactly-once provider delivery",
+        "retention": "unknown text/id/chatId retained in private channels.json, DELIVERY_UNCERTAIN status; existing 200-entry bound retained",
+        "reconciliationUiAdded": false,
+        "directSendApiChanged": false
+      },
+      "checks": [
+        "provider accepted message then response socket dropped: unknown retained and no restart resend",
+        "queued sends are durably marked sending before API",
+        "concurrent same-run flushes do not duplicate",
+        "legacy untyped and leftover sending recover unknown; only explicit new queued records replay",
+        "unknown records do not block following fresh replies",
+        "storage failure before API prevents sending",
+        "provider success followed by disk failure restores in-memory unknown and stops; saved sending not replayed",
+        "send canceled with uncertain result never retried",
+        "uncertain warning remains visible across successful polls"
+      ]
+    },
+    "channelShutdown": {
+      "passed": 7,
+      "failed": 0,
+      "fixtureChange": "Explicit queued unsent reply; poll waits for abort; original delivery/drain/persistence/no-poll assertions retained."
+    },
+    "npmTest": {
+      "command": "npm test",
+      "exitCode": 0,
+      "sourceSha256": "d2178c7768fd8f1938279f8baf9470b728dad5683d56f780850580b34d8c4c76",
+      "core": [
+        [
+          963,
+          963
+        ]
+      ],
+      "tapPassed": [
+        46,
+        48,
+        48,
+        8,
+        23,
+        55,
+        28,
+        44,
+        4
+      ],
+      "tapFailed": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "tapSkipped": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "tapCancelled": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "failureLines": [],
+      "countsOverlap": true
+    },
+    "independentReview": "Two bounded code reviews accepted final fixes. Initial task feedback review found pre-redaction truncation leak; final original probe valid JSON 1848 chars, no sensitive prefix in content/outcome/events, original task unchanged.",
+    "gitDiffCheck": true,
+    "documentation": {
+      "markdownFiles": 3,
+      "existingRelativeLocalLinks": 80,
+      "fencesBalanced": true,
+      "receiptJsonValid": true,
+      "allSourceAndEvidenceHashesMatch": true,
+      "sourceInputs": 214,
+      "sourceSha256": "d2178c7768fd8f1938279f8baf9470b728dad5683d56f780850580b34d8c4c76",
+      "canonicalAppExists": false,
+      "claimScope": "relative documentation file links, frozen runtime and evidence bytes; no fresh app or phone acceptance"
+    }
+  },
+  "priorAttempts": [
+    {
+      "kind": "first full npm attempt",
+      "status": "incomplete_interrupted_owned_test_process",
+      "exitCode": 143,
+      "reason": "Legacy untyped channel-shutdown fixture now correctly becomes unknown; immediate empty-poll stub starved timers. Coordinator stopped the owned Node process, then updated only the fixture to explicit queued with abort-waiting poll.",
+      "sourceSha256": "a5a182cb05c59c1b89aba695272a5040b6d020116c3a1671c73e7edd9b6b0c07"
+    },
+    {
+      "kind": "first tasks_wait fix",
+      "status": "rejected_by_independent_review",
+      "reason": "Budget truncation before full-secret scrub could leak a known credential prefix; regression red 63/1 and final green 64/0 preserved."
+    }
+  ],
+  "countsOverlap": true,
+  "dependencyChanges": false,
+  "newIpcOrUi": false,
+  "actualSourceElectron": "not_run_backend_protocol_scope",
+  "appBuildOrInstall": false,
+  "userDataOrCredentialsChanged": false,
+  "androidHubRightSidebarChanged": false,
+  "cloudOrRealChannelsChanged": false,
+  "realTelegramCalls": 0,
+  "paidModelCalls": 0,
+  "githubPush": false,
+  "notImplemented": [
+    "durable foreground steering/background coalescing",
+    "safe checkpoint resume",
+    "dedicated cache hit/miss reporting",
+    "cross-event quiet notification policy"
+  ],
+  "notRun": [
+    "final package/build/install",
+    "fresh visual pixels",
+    "real phone/LAN model/cloud Hub acceptance",
+    "physical sleep/unplug/Doze/72h",
+    "real Telegram provider sending"
+  ],
+  "privateEvidence": {
+    "location": "outside repository: native-mainline-evidence/20261020-personal-agent-review",
+    "files": {
+      "channel-shutdown-green.log": "139a92136dbdea3280408607d4f18cb1fe7042a25da162f5c4107af82237acbc",
+      "independent-review.json": "05a27e5578277993e5060a2ede841af113d75fcac84e3220e79ca5d8e04b2d53",
+      "npm-before-review-interruption.json": "50d7247e46b40227529fb763aff787d94389e6952913385779f86c02fb1ad0f6",
+      "npm-process-sample.txt": "d4d6b04ac3f2f3e9f9c6bd86b3ee774efbc4730b5596251394315d80441f99fd",
+      "npm-test-before-review.log": "7f5d92eb4286b45baf8a8d7f24ce23047626f9f3505c3bb50e67f63f83d04f13",
+      "npm-test-summary.json": "35484b8bfa9a282796a9ee0bc4094aaf01621b0bb7fca48d19af860b3e701181",
+      "npm-test.log": "07a5233199ef978e1e8fafb6663106fbdd13154df4f3eefb9b39411c572bf8f5",
+      "source-freeze-before-review.json": "6a4b095ef123ea4d4a926a71a8fd6652e29ef56d43773ea6dfc6b9178910ed3c",
+      "source-freeze.json": "dabb5a8baf9bd6d3836036a3f606b8d973bc2289cf4ab15315b02c0a798be93f",
+      "source-review.json": "aec8671a98eb6315d01736653c4d87f4555bd7995a8e80b02eaa770f9052f5f8",
+      "task-result-boundaries.log": "4df00cdf8186f71ec949b2037bff8a84cc6fcb7a21929440bd577925c8c33855",
+      "task-result-green.log": "18b0ff11556a8c3ad0dc0cea6e5668b37745010bf43e1399e6303404a4fb3311",
+      "task-result-original-probe.json": "f8b65d59ac18c74dea8f94c663419004aa1311465d301fbd77f9fdeec9a122d3",
+      "task-result-pi.log": "8ad11063d73ecc9fb91c8cb99efcd47c3ef6e498b238c3161c73c66e99882b32",
+      "task-result-red.log": "2b7866e977126d367a6a7ef26240b6c1ed98aedb49d542dcf6633fd63f5ad3d1",
+      "task-result-secret-boundaries.log": "4df00cdf8186f71ec949b2037bff8a84cc6fcb7a21929440bd577925c8c33855",
+      "task-result-secret-green.log": "55140674e51338a742304b3cd36ccf702a94b41d8c353655c412ace93f96dfb2",
+      "task-result-secret-pi.log": "a801bbb36f5988d3ed7e413965b30eb277a70a2d2fc6ed673360049af610bb65",
+      "task-result-secret-red.log": "d78c1dd785947330e7d7e4daca87bc46e945085b1376824e3019cd6453176f01",
+      "task-result-secret-summary.log": "dabf79675cd117fa3be32d623261111b9c7be515b68cb2cffd2b6085fa23f876",
+      "task-result-summary.log": "36e54d3e3d255808a0c3338a341f71defa64c3368208e0175a1869bf1e83d4f6",
+      "telegram-green.log": "80d487ec33ebe90f542a0868e3c6cd6215915e11171e3116d5213ee17f4412a7",
+      "telegram-red.log": "32b4236cdbeb230296eaa4b5636d803be7b0fe003e9cf77ff400685cf1cfe7da",
+      "telegram-verification.json": "fc7993e6074ae98acf5d7d287edf1325d74dbaaeefb545f60038ecb92c788efa",
+      "ui-baseline-final.log": "4f704b527d32e462f7a01c174588a7765cc8998dbdba6ee7c5b45aec24726365",
+      "ui-baseline.log": "4f704b527d32e462f7a01c174588a7765cc8998dbdba6ee7c5b45aec24726365",
+      "docs-check.json": "9ee2a70f30523817bae9f1a8123967cedf2a0f91f224db290a320151b2e4f365"
+    }
+  }
+}

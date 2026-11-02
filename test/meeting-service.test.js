@@ -1,0 +1,515 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { openMeetingService, FILE_NAME, SCHEMA, LIMITS, normalizeDocument } = require('../src/meeting-service');
+const { createOrgWorkspaceExecutor } = require('../src/org-workspace-executor');
+const copy = value => JSON.parse(JSON.stringify(value));
+const tick = () => new Promise(resolve => setImmediate(resolve));
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+function bots() {
+  return [{ id: 'alpha', name: 'Alpha', title: '研究员', description: '公开研究职责', persona: 'ALPHA_PRIVATE_PERSONA',
+    model: 'alpha-model', providerId: 'alpha-provider', harness: 'dsh', temperature: 0.2 },
+  { id: 'beta', name: 'Beta', title: '审阅员', description: '公开审阅职责', persona: 'BETA_PRIVATE_PERSONA',
+    model: 'beta-model', providerId: 'beta-provider', harness: 'pi', temperature: 0.7 },
+  { id: 'other', name: 'Other', persona: 'OTHER_PRIVATE_PERSONA', model: 'other-model', harness: 'legacy' }];
+}
+async function fixture(t, runText = async input => ({ text: input.bot.id + '_ANSWER' }), extras = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-meetings-')), home = path.join(root, 'meetings');
+  const host = { bots: bots(), calls: [], notifications: 0 };
+  const options = { home, getBots: () => host.bots,
+    runText: async input => { host.calls.push(input); return runText(input); }, onChanged: () => host.notifications++, ...extras };
+  let service = await openMeetingService(options);
+  const result = { root, home, host, options, get service() { return service; },
+    async reopen() { await service.close(); service = await openMeetingService(options); return service; } };
+  t.after(async () => { await service.close(); fs.rmSync(root, { force: true, recursive: true }); });
+  return result;
+}
+function make(service, requestId = 'create_one', title = '产品会议', participantBotIds = ['alpha', 'beta']) {
+  return service.create({ title, topic: '讨论产品方向', participantBotIds, chairBotId: participantBotIds[0], requestId });
+}
+function send(service, meetingId, requestId = 'round_one', text = 'QUESTION') { return service.send({ meetingId, requestId, text }); }
+const content = input => input.messages.map(message => message.content).join('\n');
+const transcript = input => JSON.parse(input.messages.at(-1).content).transcript;
+function saved(f) { return JSON.parse(fs.readFileSync(path.join(f.home, FILE_NAME), 'utf8')); }
+function rewrite(f, value) { fs.writeFileSync(path.join(f.home, FILE_NAME), JSON.stringify(value), { mode: 0o600 }); }
+
+test('empty open/state/missing view/close do not create meeting home or execution resources', async t => {
+  const f = await fixture(t);
+  assert.equal(fs.existsSync(f.home), false);
+  assert.deepEqual(f.service.state().meetings, []);
+  assert.equal(f.service.state().revision, 0);
+  assert.deepEqual(f.service.state().bots.map(bot => bot.id), ['alpha', 'beta', 'other']);
+  assert.throws(() => f.service.view({ meetingId: 'missing' }), { code: 'MEETING_NOT_FOUND' });
+  await f.service.close();
+  assert.equal(fs.existsSync(f.home), false);
+  assert.deepEqual(fs.readdirSync(f.root), []);
+});
+
+test('sequential speakers get full meeting transcript, own persona and real model/Harness, never private context', async t => {
+  let f;
+  f = await fixture(t, async input => {
+    const disk = saved(f), room = disk.meetings[0], run = room.runs[0];
+    assert.equal(run.status, 'running');
+    assert.equal(run.requestId, 'round_one');
+    assert.match(run.requestDigest, /^[a-f0-9]{64}$/);
+    const own = input.bot.id === 'alpha' ? 'ALPHA' : 'BETA';
+    assert.match(content(input), new RegExp(own + '_PRIVATE_PERSONA'));
+    assert.doesNotMatch(content(input), new RegExp((own === 'ALPHA' ? 'BETA' : 'ALPHA') + '_PRIVATE_PERSONA|OTHER_PRIVATE_PERSONA|PRIVATE_CHAT|PRIVATE_MEMORY'));
+    assert.deepEqual(input.bot.messages, []); assert.equal(input.bot.summary, null);
+    assert.deepEqual(input.bot.files, []); assert.deepEqual(input.bot.skills, []);
+    assert.deepEqual(input.bot.memory, { profile: '', journal: [] });
+    assert.deepEqual(input.scope, { botId: input.bot.id, orgSpaceId: null, mode: 'private', conversationId: 'meeting:' + room.id });
+    assert.match(input.messages[0].content, /禁止调用工具.*派单/);
+    assert.ok(input.messages[0].content.includes(require('../src/context').RESPONSE_STYLE));
+    if (input.bot.id === 'beta') {
+      assert.deepEqual(transcript(input).map(message => message.text), ['QUESTION', 'alpha_ANSWER']);
+      assert.equal(input.bot.model, 'beta-model'); assert.equal(input.bot.harness, 'pi');
+    } else {
+      assert.deepEqual(transcript(input).map(message => message.text), ['QUESTION']);
+      assert.equal(input.bot.model, 'alpha-model'); assert.equal(input.bot.harness, 'dsh');
+    }
+    return { text: input.bot.id + '_ANSWER' };
+  });
+  for (const bot of f.host.bots) for (const key of ['messages', 'summary', 'memory', 'files', 'skills']) {
+    Object.defineProperty(bot, key, { get() { throw new Error('PRIVATE_' + key + '_WAS_READ'); } });
+  }
+  const { meetingId } = await make(f.service), result = send(f.service, meetingId);
+  assert.equal((await f.service.wait(result.runId)).status, 'done');
+  assert.deepEqual(f.host.calls.map(input => input.bot.id), ['alpha', 'beta']);
+  const view = f.service.view({ meetingId });
+  assert.deepEqual(view.messages.map(message => message.speakerBotId), [null, 'alpha', 'beta']);
+  assert.deepEqual(view.meeting.participants.map(person => Object.keys(person).sort()), [Object.keys(f.service.state().bots[0]).filter(key => key !== 'unsupportedReason').sort(),
+    Object.keys(f.service.state().bots[1]).filter(key => key !== 'unsupportedReason').sort()]);
+  const { limits, ...publicState } = f.service.state();
+  assert.doesNotMatch(JSON.stringify(publicState) + JSON.stringify(view), /PRIVATE_PERSONA|persona|requestDigest/);
+  assert.equal(fs.statSync(f.home).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(path.join(f.home, FILE_NAME)).mode & 0o777, 0o600);
+});
+
+test('independent meetings run concurrently and never receive another meeting transcript or current selection', async t => {
+  const pending = new Map();
+  const f = await fixture(t, input => {
+    if (input.bot.id === 'beta') return { text: 'BETA_' + input.scope.conversationId };
+    const item = deferred(); pending.set(input.scope.conversationId, item); return item.promise;
+  });
+  const first = (await make(f.service, 'create_first', 'FIRST')).meetingId;
+  const second = (await make(f.service, 'create_second', 'SECOND')).meetingId;
+  const a = send(f.service, first, 'send_first', 'FIRST_ONLY'), b = send(f.service, second, 'send_second', 'SECOND_ONLY');
+  await tick(); assert.equal(f.host.calls.length, 2);
+  f.service.view({ meetingId: second });
+  pending.get('meeting:' + second).resolve({ text: 'SECOND_REPLY' });
+  await f.service.wait(b.runId);
+  pending.get('meeting:' + first).resolve({ text: 'FIRST_REPLY' });
+  await f.service.wait(a.runId);
+  for (const call of f.host.calls) {
+    const other = call.scope.conversationId === 'meeting:' + first ? 'SECOND_' : 'FIRST_';
+    assert.doesNotMatch(content(call), new RegExp(other + '(ONLY|REPLY)'));
+  }
+  assert(f.service.view({ meetingId: first }).messages.some(message => message.text === 'FIRST_REPLY'));
+  assert(f.service.view({ meetingId: second }).messages.some(message => message.text === 'SECOND_REPLY'));
+});
+
+test('real executor identity accepts missing/null/empty persona and retains no-tool single-step execution', async t => {
+  let executor;
+  const requests = [], models = [], f = await fixture(t, input => executor.runText(input));
+  executor = createOrgWorkspaceExecutor({ rootDir: path.join(f.home, 'executors'),
+    getBot: botId => f.host.bots.find(bot => bot.id === botId), getEffectiveConfig: () => ({}),
+    apiSettings: bot => ({ apiKey: 'fake-local-test-key', model: bot.model, temperature: bot.temperature }), assertOpen: async () => {},
+    describeDriver: harness => ({ id: harness || 'dsh', version: 1, adapterVersion: 1 }),
+    createHost: () => ({ async runAgentTools(request, driver) {
+      requests.push({ request, driver });
+      assert.deepEqual(request.allowedTools, []); assert.equal(request.maxSteps, 1);
+      await request.beforeModel();
+      const response = await request.callModel({ messages: request.messages, signal: request.signal });
+      return { stop: 'done', text: response.content };
+    } }),
+    streamChat: async request => { models.push(request); return { text: 'EXECUTOR_' + request.model }; }
+  });
+  const { meetingId } = await make(f.service);
+  for (const [index, value] of [undefined, null, ''].entries()) {
+    for (const bot of f.host.bots) {
+      if (value === undefined) delete bot.persona; else bot.persona = value;
+    }
+    const result = await f.service.wait(send(f.service, meetingId, 'persona_' + index).runId);
+    assert.equal(result.status, 'done');
+  }
+  assert.equal(models.length, 6);
+  assert.deepEqual(requests.map(item => item.driver), ['dsh', 'pi', 'dsh', 'pi', 'dsh', 'pi']);
+  assert.deepEqual(models.map(item => item.model), ['alpha-model', 'beta-model', 'alpha-model', 'beta-model', 'alpha-model', 'beta-model']);
+  assert.equal(f.service.view({ meetingId }).messages.length, 9);
+});
+
+test('create/send/finish persist global request deduplication, including concurrent creates and closed meetings', async t => {
+  const summary = deferred();
+  const f = await fixture(t, input => input.messages[0].content.includes('你是本会主持人') ? summary.promise : { text: input.bot.id + '_ANSWER' });
+  const firstPromise = make(f.service), secondPromise = make(f.service);
+  // Reads during the lazy asynchronous lock acquisition remain safe.
+  assert.deepEqual(f.service.state().meetings, []);
+  const [created, duplicate] = await Promise.all([firstPromise, secondPromise]);
+  assert.equal(created.duplicate, false); assert.deepEqual(duplicate, { meetingId: created.meetingId, duplicate: true });
+  await assert.rejects(make(f.service, 'create_one', 'different'), { code: 'MEETING_REQUEST_CONFLICT' });
+  const run = send(f.service, created.meetingId);
+  assert.deepEqual(send(f.service, created.meetingId), { runId: run.runId, duplicate: true });
+  assert.throws(() => send(f.service, created.meetingId, 'round_one', 'DIFFERENT'), { code: 'MEETING_REQUEST_CONFLICT' });
+  assert.throws(() => send(f.service, created.meetingId, 'create_one'), { code: 'MEETING_REQUEST_CONFLICT' });
+  await f.service.wait(run.runId);
+  const finish = f.service.finish({ meetingId: created.meetingId, requestId: 'finish_one' });
+  assert.deepEqual(f.service.finish({ meetingId: created.meetingId, requestId: 'finish_one' }), { runId: finish.runId, duplicate: true });
+  assert.throws(() => f.service.finish({ meetingId: created.meetingId, requestId: 'finish_one', proposalText: 'CHANGED' }), { code: 'MEETING_REQUEST_CONFLICT' });
+  await tick(); summary.resolve({ text: 'COMPLETE_PLAN' }); await f.service.wait(finish.runId);
+  await f.reopen();
+  assert.equal((await make(f.service)).duplicate, true);
+  assert.equal(send(f.service, created.meetingId).duplicate, true);
+  assert.equal(f.service.finish({ meetingId: created.meetingId, requestId: 'finish_one' }).duplicate, true);
+  assert.equal(f.host.calls.length, 3);
+});
+
+test('chair summary atomically archives complete proposal, keeps discussion unchanged, and exports historical identities', async t => {
+  const f = await fixture(t, async input => ({ text: input.messages[0].content.includes('你是本会主持人') ? '完整方案\n\n1. 先验证\n2. 用户决定后执行' : input.bot.id + '_ANSWER' }));
+  const { meetingId } = await make(f.service);
+  await f.service.wait(send(f.service, meetingId).runId);
+  const before = f.service.view({ meetingId });
+  const finished = f.service.finish({ meetingId, requestId: 'finish_one' });
+  assert.equal(f.service.view({ meetingId }).meeting.status, 'closing');
+  assert.throws(() => send(f.service, meetingId, 'during_close'), { code: 'MEETING_NOT_OPEN' });
+  assert.equal((await f.service.wait(finished.runId)).status, 'done');
+  const after = f.service.view({ meetingId });
+  assert.deepEqual(after.messages, before.messages);
+  assert.equal(after.meeting.status, 'closed'); assert.equal(after.meeting.hasProposal, true);
+  assert.equal(after.proposal.authorBotId, 'alpha'); assert.equal(after.proposal.source, 'model');
+  assert.equal(after.proposal.runId, finished.runId); assert(after.meeting.closedAt > 0);
+  assert.deepEqual(transcript(f.host.calls[2]).map(message => message.text), before.messages.map(message => message.text));
+  assert.equal(f.host.calls[2].bot.id, 'alpha');
+  assert.throws(() => send(f.service, meetingId, 'after_closed'), { code: 'MEETING_NOT_OPEN' });
+  f.host.bots[0].name = 'RENAMED'; f.host.bots.splice(1, 1);
+  assert.equal(f.service.state().bots[0].name, 'RENAMED');
+  assert.equal(f.service.view({ meetingId }).meeting.participants[0].name, 'Alpha');
+  const exported = f.service.export({ meetingId });
+  assert(!exported.filename.includes('/') && !exported.filename.includes('\\'));
+  for (const value of ['讨论产品方向', 'Alpha', 'Beta', 'QUESTION', 'alpha_ANSWER', 'beta_ANSWER', after.proposal.text]) assert(exported.markdown.includes(value));
+  await f.reopen(); assert.deepEqual(f.service.view({ meetingId }), after);
+  assert.equal(f.host.calls.length, 3);
+});
+
+test('manual proposal preserves all text exactly and archives in one commit without calling a model, even after Bot removal', async t => {
+  const f = await fixture(t);
+  const { meetingId } = await make(f.service);
+  f.host.bots = [];
+  const proposalText = '  用户完整方案\n\n' + '甲乙丙😀'.repeat(7000) + '\nEND  \n';
+  const first = f.service.finish({ meetingId, requestId: 'manual', proposalText });
+  assert.equal((await f.service.wait(first.runId)).status, 'done');
+  assert.equal(f.host.calls.length, 0);
+  const view = f.service.view({ meetingId });
+  assert.equal(view.messages.length, 0); assert.equal(view.proposal.text, proposalText);
+  assert.equal(view.proposal.authorBotId, null); assert.equal(view.proposal.source, 'manual');
+  assert.equal(f.service.export({ meetingId }).markdown.includes(proposalText), true);
+  assert.equal(f.service.finish({ meetingId, requestId: 'manual', proposalText }).duplicate, true);
+  await f.reopen(); assert.equal(f.service.view({ meetingId }).proposal.text, proposalText);
+  assert.equal(saved(f).meetings[0].runs[0].status, 'done');
+});
+
+test('stop before execution makes no model call; stop while running is durable but keeps the room busy until actual exit', async t => {
+  const pending = deferred();
+  const f = await fixture(t, () => pending.promise);
+  const { meetingId } = await make(f.service);
+  const before = send(f.service, meetingId, 'before');
+  f.service.stop({ meetingId, runId: before.runId });
+  assert.equal((await f.service.wait(before.runId)).status, 'cancelled'); assert.equal(f.host.calls.length, 0);
+  const running = send(f.service, meetingId, 'during'); await tick();
+  const summary = f.service.state().meetings[0].activeRun;
+  assert.equal(summary.currentBotId, 'alpha'); assert.equal(summary.completedSpeakers, 0); assert.equal(summary.totalSpeakers, 2);
+  f.service.stop({ meetingId, runId: running.runId });
+  assert.equal(saved(f).meetings[0].runs[1].status, 'cancelled');
+  assert.equal(f.host.calls[0].signal.aborted, true);
+  assert.equal(f.service.state().meetings[0].activeRun.stopping, true);
+  assert.throws(() => send(f.service, meetingId, 'still_busy'), { code: 'MEETING_BUSY' });
+  assert.throws(() => f.service.finish({ meetingId, requestId: 'also_busy', proposalText: 'PLAN' }), { code: 'MEETING_BUSY' });
+  assert.equal(send(f.service, meetingId, 'during').duplicate, true);
+  pending.resolve({ text: 'LATE_IGNORED' });
+  assert.equal((await f.service.wait(running.runId)).status, 'cancelled');
+  assert.equal(f.host.calls.length, 1);
+  assert.equal(f.service.state().meetings[0].activeRun, null);
+  assert.deepEqual(f.service.view({ meetingId }).messages.map(message => message.text), ['QUESTION', 'QUESTION']);
+});
+
+test('cancellation preserves saved earlier speakers and suppresses later speakers and late answers', async t => {
+  const pending = deferred();
+  const f = await fixture(t, input => input.bot.id === 'alpha' ? { text: 'SAVED_FIRST' } : pending.promise);
+  const { meetingId } = await make(f.service), run = send(f.service, meetingId); await tick();
+  assert.equal(f.host.calls.length, 2);
+  assert.equal(f.service.state().meetings[0].activeRun.completedSpeakers, 1);
+  assert.equal(f.service.state().meetings[0].activeRun.currentBotId, 'beta');
+  f.service.stop({ meetingId, runId: run.runId }); pending.resolve({ text: 'UNSAVED_SECOND' });
+  await f.service.wait(run.runId); await f.reopen();
+  assert.deepEqual(f.service.view({ meetingId }).messages.map(message => message.text), ['QUESTION', 'SAVED_FIRST']);
+  assert.equal(f.service.view({ meetingId }).runs[0].status, 'cancelled');
+});
+
+test('scope-bound stop rejects a different meeting run and keeps both original destinations', async t => {
+  const pending = deferred(), f = await fixture(t, () => pending.promise);
+  const first = (await make(f.service)).meetingId, second = (await make(f.service, 'create_two')).meetingId;
+  const run = send(f.service, first); await tick();
+  assert.throws(() => f.service.stop({ meetingId: second, runId: run.runId }), { code: 'MEETING_RUN_NOT_FOUND' });
+  assert.equal(f.host.calls[0].signal.aborted, false);
+  f.service.stop({ meetingId: first, runId: run.runId }); pending.resolve({ text: 'IGNORE' }); await f.service.wait(run.runId);
+});
+
+test('configuration and membership guards recheck all participants before/after awaits, without changing historical snapshots', async t => {
+  const pending = deferred(), f = await fixture(t, () => pending.promise);
+  const { meetingId } = await make(f.service), run = send(f.service, meetingId); await tick();
+  f.host.bots[1].model = 'NEW_BETA_MODEL';
+  assert.throws(() => f.host.calls[0].beforeModel(), { code: 'MEETING_BOT_CHANGED' });
+  pending.resolve({ text: 'OLD_CONFIG_ANSWER' });
+  assert.equal((await f.service.wait(run.runId)).status, 'failed');
+  assert.equal(f.host.calls.length, 1);
+  assert.equal(f.service.view({ meetingId }).messages.length, 1);
+  f.host.bots.splice(1, 1);
+  assert.throws(() => send(f.service, meetingId, 'missing_member'), { code: 'MEETING_BOT_CHANGED' });
+  assert.equal(f.service.view({ meetingId }).meeting.participants[1].model, 'beta-model');
+  assert.equal(f.service.state().meetings[0].participantBotIds.includes('beta'), true);
+});
+
+test('own persona changes and configuration changes before the queued first execution stop stale output', async t => {
+  const pending = deferred(), f = await fixture(t, () => pending.promise);
+  const { meetingId } = await make(f.service);
+  const first = send(f.service, meetingId, 'before_model'); f.host.bots[0].harness = 'legacy';
+  assert.equal((await f.service.wait(first.runId)).status, 'failed'); assert.equal(f.host.calls.length, 0);
+  const second = send(f.service, meetingId, 'during_model'); await tick();
+  f.host.bots[0].persona = 'CHANGED_OWN_PERSONA';
+  assert.throws(() => f.host.calls[0].beforeModel(), { code: 'MEETING_BOT_CHANGED' });
+  pending.resolve({ text: 'IGNORED' });
+  assert.equal((await f.service.wait(second.runId)).status, 'failed');
+});
+
+test('CLI, bindings, remote locations, unsupported Harness and host unavailability are explicit, with no API fallback', async t => {
+  const f = await fixture(t), { meetingId } = await make(f.service);
+  for (const extra of [{ agent: { id: 'codex' } }, { agent: {} }, { agent: 'codex' }, { workspaceBinding: {} },
+    { workspaceBinding: false }, { executionLocation: 'remote' }, { executionLocation: 'node' },
+    { executionLocation: 'cloud' }, { nodeHostId: 'host' }, { harness: 'unknown' }, { unsupportedReason: '订阅不可用' }]) {
+    f.host.bots[0] = { ...bots()[0], ...extra };
+    assert(f.service.state().bots[0].unsupportedReason);
+    assert.throws(() => send(f.service, meetingId, 'unsupported'), { code: 'MEETING_EXECUTOR_UNSUPPORTED' });
+    await assert.rejects(make(f.service, 'unsupported_create'), { code: 'MEETING_EXECUTOR_UNSUPPORTED' });
+  }
+  assert.equal(f.host.calls.length, 0); assert.equal(f.service.view({ meetingId }).runs.length, 0);
+});
+
+test('failed or cancelled chair summary restores open state without inventing a proposal or appending a speech', async t => {
+  let mode = 'fail'; const pending = deferred();
+  const f = await fixture(t, () => mode === 'fail' ? Promise.reject(Object.assign(new Error('SECRET_PROVIDER_CREDENTIAL'), { code: 'NO_KEY' })) : pending.promise);
+  const { meetingId } = await make(f.service);
+  const failed = f.service.finish({ meetingId, requestId: 'failed_summary' });
+  assert.equal((await f.service.wait(failed.runId)).status, 'failed');
+  let view = f.service.view({ meetingId });
+  assert.equal(view.meeting.status, 'open'); assert.equal(view.proposal, null); assert.deepEqual(view.messages, []);
+  assert.doesNotMatch(JSON.stringify(view), /SECRET_PROVIDER_CREDENTIAL/);
+  mode = 'pending';
+  const cancelled = f.service.finish({ meetingId, requestId: 'cancelled_summary' }); await tick();
+  f.service.stop({ meetingId, runId: cancelled.runId });
+  assert.equal(f.service.view({ meetingId }).meeting.status, 'open');
+  assert.throws(() => send(f.service, meetingId, 'until_summary_exits'), { code: 'MEETING_BUSY' });
+  pending.resolve({ text: 'LATE_PLAN' }); await f.service.wait(cancelled.runId);
+  view = f.service.view({ meetingId }); assert.equal(view.proposal, null); assert.equal(view.messages.length, 0);
+  f.service.finish({ meetingId, requestId: 'manual_recovery', proposalText: 'USER_PLAN' });
+  assert.equal(f.service.view({ meetingId }).proposal.text, 'USER_PLAN');
+});
+
+test('restart marks running discussion/summary interrupted and reopens closing, never replaying or fabricating results', async t => {
+  const f = await fixture(t);
+  const first = (await make(f.service)).meetingId, second = (await make(f.service, 'create_two')).meetingId;
+  const discussion = send(f.service, first); await f.service.wait(discussion.runId);
+  const summary = f.service.finish({ meetingId: second, requestId: 'summary' }); await f.service.wait(summary.runId);
+  await f.service.close();
+  const document = saved(f), a = document.meetings[0], b = document.meetings[1];
+  a.runs[0].status = 'running'; a.runs[0].endedAt = 0; a.messages = a.messages.slice(0, 2);
+  b.runs[0].status = 'running'; b.runs[0].endedAt = 0; b.status = 'closing'; b.closedAt = 0; b.proposal = null;
+  rewrite(f, document); await f.reopen();
+  assert.equal(f.host.calls.length, 3);
+  assert.equal(f.service.view({ meetingId: first }).runs[0].status, 'interrupted');
+  assert.deepEqual(f.service.view({ meetingId: first }).messages.map(message => message.text), ['QUESTION', 'alpha_ANSWER']);
+  assert.equal(f.service.view({ meetingId: second }).runs[0].status, 'interrupted');
+  assert.equal(f.service.view({ meetingId: second }).meeting.status, 'open');
+  assert.equal(f.service.view({ meetingId: second }).proposal, null);
+  assert.equal(send(f.service, first).duplicate, true);
+  assert.equal(f.service.finish({ meetingId: second, requestId: 'summary' }).duplicate, true);
+});
+
+test('corrupt main and missing main with backup fail closed, preserve original bytes and never restore the backup', async t => {
+  const f = await fixture(t); await make(f.service);
+  const original = fs.readFileSync(path.join(f.home, FILE_NAME)); await f.service.close();
+  fs.writeFileSync(path.join(f.home, FILE_NAME + '.bak'), original, { mode: 0o600 });
+  fs.writeFileSync(path.join(f.home, FILE_NAME), '{INVALID_JSON', { mode: 0o600 });
+  await assert.rejects(openMeetingService(f.options), { code: 'MEETING_RECOVERY_REQUIRED' });
+  assert.equal(fs.readFileSync(path.join(f.home, FILE_NAME), 'utf8'), '{INVALID_JSON');
+  assert.deepEqual(fs.readFileSync(path.join(f.home, FILE_NAME + '.bak')), original);
+  fs.unlinkSync(path.join(f.home, FILE_NAME));
+  await assert.rejects(openMeetingService(f.options), { code: 'MEETING_RECOVERY_REQUIRED' });
+  assert.equal(fs.existsSync(path.join(f.home, FILE_NAME)), false);
+});
+
+test('unsafe links, permissions, occupied missing documents and oversized private files are rejected without mutation', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-meeting-unsafe-'));
+  t.after(() => fs.rmSync(root, { force: true, recursive: true }));
+  const options = { getBots: bots, runText: async () => ({ text: 'UNUSED' }) };
+  const target = path.join(root, 'target'); fs.writeFileSync(target, '{}', { mode: 0o600 });
+  for (const mode of ['symlink', 'hardlink', 'public', 'oversize', 'occupied']) {
+    const home = path.join(root, mode); fs.mkdirSync(home, { mode: 0o700 }); const file = path.join(home, FILE_NAME);
+    if (mode === 'symlink') fs.symlinkSync(target, file);
+    if (mode === 'hardlink') fs.linkSync(target, file);
+    if (mode === 'public') fs.writeFileSync(file, '{}', { mode: 0o644 });
+    if (mode === 'oversize') fs.writeFileSync(file, Buffer.alloc(LIMITS.bytes + 1), { mode: 0o600 });
+    if (mode === 'occupied') fs.writeFileSync(path.join(home, 'lost-record.tmp'), 'ORIGINAL', { mode: 0o600 });
+    const before = fs.readdirSync(home);
+    await assert.rejects(openMeetingService({ ...options, home }), { code: 'MEETING_RECOVERY_REQUIRED' });
+    assert.deepEqual(fs.readdirSync(home), before);
+  }
+  const linked = path.join(root, 'linked'); fs.symlinkSync(path.join(root, 'occupied'), linked);
+  await assert.rejects(openMeetingService({ ...options, home: linked }), { code: 'MEETING_RECOVERY_REQUIRED' });
+  const publicHome = path.join(root, 'public-home'); fs.mkdirSync(publicHome, { mode: 0o755 });
+  await assert.rejects(openMeetingService({ ...options, home: publicHome }), { code: 'MEETING_RECOVERY_REQUIRED' });
+});
+
+test('external edits seal the service, abort the real signal and never overwrite unrecognized new bytes', async t => {
+  const pending = deferred(), f = await fixture(t, () => pending.promise);
+  const { meetingId } = await make(f.service), run = send(f.service, meetingId); await tick();
+  const document = saved(f); document.revision += 100;
+  rewrite(f, document); const external = fs.readFileSync(path.join(f.home, FILE_NAME));
+  assert.throws(() => f.host.calls[0].beforeModel(), { code: 'MEETING_RECOVERY_REQUIRED' });
+  assert.equal(f.host.calls[0].signal.aborted, true);
+  pending.resolve({ text: 'DO_NOT_SAVE' });
+  await assert.rejects(f.service.wait(run.runId), { code: 'MEETING_RECOVERY_REQUIRED' });
+  assert.throws(() => f.service.state(), { code: 'MEETING_RECOVERY_REQUIRED' });
+  assert.deepEqual(fs.readFileSync(path.join(f.home, FILE_NAME)), external);
+  await f.service.close();
+});
+
+test('exclusive writer lock refuses a second live owner and permits reopening after actual close', async t => {
+  const f = await fixture(t); await make(f.service);
+  await assert.rejects(openMeetingService(f.options), { code: 'MEETING_LOCKED' });
+  await f.reopen(); assert.equal(f.service.state().meetings.length, 1);
+});
+
+test('close durably cancels, waits for actual exit, times out without killing or unlocking, and can be retried', async t => {
+  const pending = deferred(), f = await fixture(t, () => pending.promise);
+  const { meetingId } = await make(f.service), run = send(f.service, meetingId); await tick();
+  const close = f.service.close();
+  assert.equal(f.host.calls[0].signal.aborted, true);
+  assert.equal(saved(f).meetings[0].runs[0].status, 'cancelled');
+  assert.throws(() => f.service.state(), { code: 'MEETING_CLOSED' });
+  await assert.rejects(close, { code: 'MEETING_CLOSE_PENDING' });
+  await assert.rejects(openMeetingService(f.options), { code: 'MEETING_LOCKED' });
+  pending.resolve({ text: 'LATE_DURING_QUIT' });
+  assert.equal((await f.service.wait(run.runId)).status, 'cancelled');
+  await f.service.close(); await f.reopen();
+  assert.equal(f.service.view({ meetingId }).messages.length, 1);
+});
+
+test('closing during initial lazy create releases any acquired lock and does not execute or persist a meeting', async t => {
+  const f = await fixture(t), create = make(f.service), close = f.service.close();
+  await assert.rejects(create, { code: 'MEETING_CLOSED' }); await close;
+  assert.equal(f.host.calls.length, 0); assert.equal(fs.existsSync(path.join(f.home, FILE_NAME)), false);
+  assert.equal(fs.existsSync(path.join(f.home, '.node-instance.lock')), false);
+});
+
+test('input data/length/member limits reject explicitly, preserve durable records and never invoke a model', async t => {
+  const f = await fixture(t), { meetingId } = await make(f.service), original = fs.readFileSync(path.join(f.home, FILE_NAME));
+  for (const participantBotIds of [['alpha'], ['alpha', 'alpha'], ['alpha', 'missing'], Array(9).fill('alpha')]) {
+    await assert.rejects(f.service.create({ title: 'invalid', topic: 'topic', participantBotIds, chairBotId: 'alpha', requestId: 'invalid' }));
+  }
+  await assert.rejects(f.service.create({ title: 'invalid', topic: 'topic', participantBotIds: ['alpha', 'beta'], chairBotId: 'other', requestId: 'invalid' }),
+    { code: 'MEETING_INVALID_MEMBERS' });
+  assert.throws(() => send(f.service, meetingId, 'too_long', 'x'.repeat(LIMITS.input + 1)), { code: 'MEETING_INVALID_INPUT' });
+  assert.throws(() => f.service.finish({ meetingId, requestId: 'too_long', proposalText: 'x'.repeat(LIMITS.proposal + 1) }), { code: 'MEETING_INVALID_INPUT' });
+  assert.throws(() => f.service.finish({ meetingId, requestId: 'empty', proposalText: '  ' }), { code: 'MEETING_INVALID_INPUT' });
+  assert.throws(() => f.service.send({ meetingId, requestId: 'extra', text: 'text', extra: true }), { code: 'MEETING_INVALID_INPUT' });
+  assert.throws(() => f.service.send({ meetingId, requestId: 'getter', get text() { throw new Error('getter executed'); } }), { code: 'MEETING_INVALID_INPUT' });
+  assert.deepEqual(fs.readFileSync(path.join(f.home, FILE_NAME)), original); assert.equal(f.host.calls.length, 0);
+});
+
+test('meeting and run retention caps explicitly refuse new writes rather than dropping old records', async t => {
+  const f = await fixture(t); await make(f.service); await f.service.close();
+  const document = saved(f), template = document.meetings[0];
+  document.meetings = Array.from({ length: LIMITS.meetings }, (_, index) => ({ ...copy(template), id: 'meeting_' + index, createRequestId: 'create_' + index }));
+  rewrite(f, document); await f.reopen();
+  const before = fs.readFileSync(path.join(f.home, FILE_NAME));
+  await assert.rejects(make(f.service, 'one_more'), { code: 'MEETING_LIMIT' });
+  assert.deepEqual(fs.readFileSync(path.join(f.home, FILE_NAME)), before);
+  await f.service.close();
+  document.meetings = [copy(template)];
+  document.meetings[0].runs = Array.from({ length: LIMITS.runs }, (_, index) => ({ id: 'run_' + index, runId: 'run_' + index,
+    requestId: 'run_request_' + index, requestDigest: 'a'.repeat(64), kind: 'finish', status: 'failed', error: 'failed', startedAt: 1, endedAt: 2 }));
+  rewrite(f, document); await f.reopen();
+  assert.throws(() => f.service.finish({ meetingId: template.id, requestId: 'run_overflow', proposalText: 'KEEP' }), { code: 'MEETING_LIMIT' });
+  assert.equal(f.service.view({ meetingId: template.id }).runs.length, LIMITS.runs);
+});
+
+test('normalizer rejects forged archive, wrong-speaker transcript and duplicate global request identities', async t => {
+  const f = await fixture(t); const { meetingId } = await make(f.service); await f.service.wait(send(f.service, meetingId).runId);
+  const original = saved(f); assert.equal(original.schema, SCHEMA);
+  const forged = copy(original); forged.meetings[0].status = 'closed'; forged.meetings[0].closedAt = 1;
+  assert.throws(() => normalizeDocument(forged));
+  const wrong = copy(original); wrong.meetings[0].messages[1].speakerBotId = 'beta'; assert.throws(() => normalizeDocument(wrong));
+  const duplicate = copy(original); duplicate.meetings[0].runs[0].requestId = duplicate.meetings[0].createRequestId;
+  assert.throws(() => normalizeDocument(duplicate));
+});
+
+test('document byte cap reserves terminal metadata, refuses full requests, and persists failure when an answer cannot fit', async t => {
+  const f = await fixture(t, async () => ({ text: 'MODEL_OUTPUT_'.repeat(1000) }));
+  const { meetingId } = await make(f.service); await f.service.close();
+  const document = saved(f), template = document.meetings[0];
+  const archives = Array.from({ length: 130 }, (_, index) => {
+    const runId = 'archive_run_' + index;
+    return { ...copy(template), id: 'archive_' + index, createRequestId: 'archive_create_' + index,
+      status: 'closed', closedAt: 2, runs: [{ id: runId, runId, requestId: 'archive_finish_' + index,
+        requestDigest: 'a'.repeat(64), kind: 'finish', status: 'done', error: '', startedAt: 1, endedAt: 2 }],
+      proposal: { text: 'P', at: 2, authorBotId: null, runId, source: 'manual' } };
+  });
+  document.meetings.push(...archives);
+  let remaining = LIMITS.bytes - 900 - Buffer.byteLength(JSON.stringify(document, null, 2) + '\n');
+  for (const room of archives) {
+    const extra = Math.min(remaining, LIMITS.proposal - room.proposal.text.length);
+    room.proposal.text += 'P'.repeat(extra); remaining -= extra;
+  }
+  assert.equal(remaining, 0);
+  rewrite(f, document); await f.reopen();
+  const before = fs.readFileSync(path.join(f.home, FILE_NAME));
+  assert.throws(() => send(f.service, meetingId, 'reserved_terminal'), { code: 'MEETING_LIMIT' });
+  assert.deepEqual(fs.readFileSync(path.join(f.home, FILE_NAME)), before);
+  assert.equal(f.host.calls.length, 0);
+  await f.service.close();
+  const filler = archives.find(room => room.proposal.text.length > 1000); filler.proposal.text = filler.proposal.text.slice(1000);
+  rewrite(f, document); await f.reopen();
+  const run = send(f.service, meetingId, 'answer_will_not_fit');
+  const final = await f.service.wait(run.runId);
+  assert.equal(final.status, 'failed'); assert.match(final.error, /MEETING_LIMIT/);
+  assert.equal(f.host.calls.length, 1);
+  assert.deepEqual(f.service.view({ meetingId }).messages.map(message => message.text), ['QUESTION']);
+  assert.equal(saved(f).meetings[0].runs[0].status, 'failed');
+  assert(fs.statSync(path.join(f.home, FILE_NAME)).size <= LIMITS.bytes);
+});
+
+test('global message cap refuses a new multi-speaker round and retains every existing message', async t => {
+  const f = await fixture(t), { meetingId } = await make(f.service); await f.service.close();
+  const document = saved(f), room = document.meetings[0];
+  for (let index = 0; index < 1666; index++) {
+    const runId = 'round_' + index;
+    room.runs.push({ id: runId, runId, requestId: 'request_' + index, requestDigest: 'a'.repeat(64), kind: 'discussion',
+      status: 'done', error: '', startedAt: 1, endedAt: 2 });
+    for (const [position, speakerBotId] of [null, 'alpha', 'beta'].entries()) room.messages.push({ id: 'message_' + index + '_' + position,
+      role: position === 0 ? 'user' : 'assistant', speakerBotId, text: 'RETAIN_' + index + '_' + position, at: 1, runId });
+  }
+  rewrite(f, document); await f.reopen();
+  const before = fs.readFileSync(path.join(f.home, FILE_NAME));
+  assert.equal(f.service.view({ meetingId }).messages.length, 4998);
+  assert.throws(() => send(f.service, meetingId, 'one_more'), { code: 'MEETING_LIMIT' });
+  assert.deepEqual(fs.readFileSync(path.join(f.home, FILE_NAME)), before);
+  assert.equal(f.host.calls.length, 0);
+});

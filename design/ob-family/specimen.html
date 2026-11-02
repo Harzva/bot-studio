@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenBot OB 形态样本</title>
+  <style>
+    :root { color-scheme: light; --canvas:#f7f8fb; --surface:#fff; --ink:#24262b; --muted:#5b6470; --line:#d9dde5; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body { background: var(--canvas); color: var(--ink); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; }
+    main { width: 1400px; margin: 0 auto; padding: 48px 44px 56px; }
+    header { display:flex; align-items:flex-end; justify-content:space-between; gap:24px; margin-bottom:26px; }
+    h1 { margin:0; font-size:38px; line-height:1.08; letter-spacing:-.03em; }
+    .intro { max-width:60ch; margin:10px 0 0; color:var(--muted); }
+    .meta { color:var(--muted); font-size:12px; text-align:right; }
+    .sheet { overflow:hidden; border:1px solid var(--line); border-radius:14px; background:var(--surface); }
+    .sheet-head { display:flex; align-items:baseline; justify-content:space-between; gap:16px; padding:20px 24px 16px; border-bottom:1px solid var(--line); }
+    .sheet-head h2 { margin:0; font-size:16px; }
+    .sheet-head span { color:var(--muted); font-size:12px; }
+    .grid { display:grid; grid-template-columns: 184px repeat(6, 1fr); }
+    .cell { min-height:148px; display:grid; place-items:center; border-right:1px solid var(--line); border-bottom:1px solid var(--line); }
+    .cell:nth-child(7n) { border-right:0; }
+    .grid > .cell:nth-last-child(-n + 7) { border-bottom:0; }
+    .head-cell { min-height:70px; padding:10px 8px; color:var(--muted); font-size:12px; text-align:center; }
+    .row-label { align-content:center; justify-items:start; padding:18px 20px; text-align:left; }
+    .row-label strong { font-size:15px; }
+    .row-label small { margin-top:6px; color:var(--muted); font-size:11px; line-height:1.4; }
+    .color-head { gap:6px; }
+    .swatch { width:12px; height:12px; border-radius:50%; border:1px solid rgba(36,38,43,.18); }
+    .mark { width:136px; height:92px; object-fit:contain; display:block; }
+    footer { margin-top:18px; color:var(--muted); font-size:12px; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>OpenBot OB 形态家族</h1>
+        <p class="intro">四种保持同一相连结构的轮廓，放在相同尺寸与六种纯色中直接比较。孔洞透明，颜色与形状分开管理。</p>
+      </div>
+      <div class="meta">4 种形状 × 6 种颜色<br>透明 SVG 样本表</div>
+    </header>
+    <section class="sheet" aria-label="OB 形态颜色样本">
+      <div class="sheet-head"><h2>形状 × 颜色样本</h2><span>原型保持当前产品标志不变</span></div>
+      <div class="grid" id="grid"></div>
+    </section>
+    <footer>墨色用于浅色表面；深色表面请使用对应形状的反白资产（#FFFFFF）。</footer>
+  </main>
+  <script>
+    const colors = [
+      ['brandblue', '品牌蓝', '#075BFF'], ['green', '绿色', '#087F5B'], ['amber', '琥珀', '#B85C00'],
+      ['purple', '紫色', '#6842C5'], ['coral', '珊瑚', '#C8454B'], ['ink', '墨色', '#24262B']
+    ];
+    const shapes = [
+      ['master', '原型', '圆润的当前产品轮廓'], ['engineering', '方正', '方正肩线与明确转角'],
+      ['creative', '舒展', '不对称的柔和曲线'], ['calm', '紧凑', '更窄更高的界面比例']
+    ];
+    const grid = document.getElementById('grid');
+    const cell = (className, content) => { const el = document.createElement('div'); el.className = `cell ${className || ''}`; el.innerHTML = content; grid.append(el); };
+    cell('head-cell row-label', '<strong>形状</strong>');
+    colors.forEach(([, label, hex]) => cell('head-cell color-head', `<span class="swatch" style="background:${hex}"></span><span>${label}</span>`));
+    shapes.forEach(([id, label, note]) => {
+      cell('row-label', `<strong>${label}</strong><small>${note}</small>`);
+      colors.forEach(([colorId, colorLabel]) => cell('', `<img class="mark" src="svg/ob-${id}-${colorId}.svg" alt="${label} ${colorLabel}">`));
+    });
+  </script>
+</body>
+</html>

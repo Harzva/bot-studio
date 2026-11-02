@@ -1,0 +1,121 @@
+'use strict';
+
+const os = require('node:os');
+const path = require('node:path');
+const fs = require('node:fs');
+const { Worker } = require('node:worker_threads');
+const failure = (code, message) => Object.assign(new Error(message), { code });
+const METHODS = Object.freeze({ sources: 'discoverSources', projects: 'listProjects', threads: 'listThreads', thread: 'readThread' });
+
+function defaultHomes(env = process.env, home = os.homedir()) {
+  if (env.OPENBOT_CODEX_HISTORY_SOURCES !== undefined) {
+    let selected;
+    try { selected = JSON.parse(env.OPENBOT_CODEX_HISTORY_SOURCES); } catch (_) {}
+    if (!Array.isArray(selected) || selected.length > 16 || selected.some(value => typeof value !== 'string' || !path.isAbsolute(value) || value.includes('\0'))) throw failure('CODEX_HISTORY_INVALID_SOURCES', 'Codex 历史来源配置无效');
+    return selected.map(value => ({ path: value, label: 'Codex · ' + path.basename(value) }));
+  }
+  return require('./codex-homes').localCodexHomes(env, home);
+}
+
+function request(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input) || input.spaceId !== 'personal' || !Number.isSafeInteger(input.scopeRevision) || input.scopeRevision < 0) {
+    throw failure('CODEX_HISTORY_SCOPE_DENIED', 'Codex 历史仅在个人空间可见');
+  }
+  if (!Object.hasOwn(METHODS, input.action)) throw failure('CODEX_HISTORY_INVALID_REQUEST', '不支持的历史读取操作');
+  const allowed = ['spaceId', 'scopeRevision', 'action', 'sourceId', 'projectId', 'threadId', 'archived', 'query', 'cursor', 'limit'];
+  if (Object.keys(input).some(key => !allowed.includes(key))) throw failure('CODEX_HISTORY_INVALID_REQUEST', '历史读取参数无效');
+  const string = (name, max, required = false) => {
+    const value = input[name];
+    if (!required && value == null) return;
+    if (typeof value !== 'string' || (required && !value) || value.length > max || /[\0\r\n]/.test(value)) throw failure('CODEX_HISTORY_INVALID_REQUEST', '历史读取参数无效：' + name);
+  };
+  string('sourceId', 512, input.action !== 'sources');
+  string('threadId', 512, input.action === 'thread');
+  string('projectId', 512); string('query', 256); string('cursor', 8192);
+  if (input.archived !== undefined && typeof input.archived !== 'boolean') throw failure('CODEX_HISTORY_INVALID_REQUEST', '归档筛选无效');
+  if (input.limit !== undefined && (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 100)) throw failure('CODEX_HISTORY_INVALID_REQUEST', '分页大小无效');
+  return structuredClone(input);
+}
+
+// This service has no execution or write interface. Source homes are supplied
+// by the host, never by renderer IPC. SQLite and rollout reads run off-main.
+class CodexHistoryService {
+  constructor({ homes = defaultHomes(), authorize, timeoutMs = 15000, workerFile = path.join(__dirname, 'codex-history-host-worker.js') } = {}) {
+    if (typeof authorize !== 'function' || !Array.isArray(homes) || homes.length > 32 || homes.some(home => !path.isAbsolute(home?.path || '') || home.path.includes('\0'))) throw failure('CODEX_HISTORY_HOST_REQUIRED', '缺少历史来源宿主');
+    this.homes = structuredClone(homes); this.authorize = authorize; this.timeoutMs = timeoutMs; this.workerFile = workerFile;
+    this.sequence = 0; this.pending = new Map(); this.worker = null; this.closed = false; this.stopping = new Set();
+  }
+  startWorker() {
+    if (this.worker) return this.worker;
+    const snapshotRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-codex-history-'));
+    fs.chmodSync(snapshotRoot, 0o700);
+    let worker;
+    try { worker = new Worker(this.workerFile, { workerData: { homes: this.homes, snapshotRoot } }); }
+    catch (error) { fs.rmSync(snapshotRoot, { recursive: true, force: true }); throw error; }
+    worker.historySnapshotRoot = snapshotRoot;
+    this.worker = worker;
+    worker.on('message', message => {
+      if (worker !== this.worker) return;
+      const pending = this.pending.get(message.id); if (!pending) return;
+      clearTimeout(pending.timer); this.pending.delete(message.id);
+      if (message.error) pending.reject(failure(message.error.code || 'CODEX_HISTORY_FAILED', message.error.message || '无法读取 Codex 历史'));
+      else pending.resolve(message.result);
+    });
+    worker.on('error', () => this.stopWorker(worker, failure('CODEX_HISTORY_WORKER_FAILED', '历史读取进程异常，请重试')));
+    worker.on('exit', () => {
+      if (worker === this.worker) this.stopWorker(worker, failure('CODEX_HISTORY_WORKER_EXITED', '历史读取已中断，请重试'));
+    });
+    return worker;
+  }
+  stopWorker(worker, error) {
+    if (worker !== this.worker) return;
+    this.worker = null;
+    for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(error); }
+    this.pending.clear();
+    const stopping = worker.terminate().then(() => fs.promises.rm(worker.historySnapshotRoot, { recursive: true, force: true }))
+      .then(() => { this.stopping.delete(stopping); });
+    // Keep the rejected cleanup promise available for close(), while avoiding
+    // an unhandled rejection during a timeout followed by a user retry.
+    stopping.catch(() => {});
+    this.stopping.add(stopping);
+  }
+  async read(input) {
+    const args = request(input);
+    if (this.closed) throw failure('CODEX_HISTORY_CLOSED', '历史读取已关闭');
+    await this.authorize(args);
+    if (this.closed) throw failure('CODEX_HISTORY_CLOSED', '历史读取已关闭');
+    if (this.pending.size >= 16) throw failure('CODEX_HISTORY_BUSY', '历史读取忙碌，请稍后重试');
+    const worker = this.startWorker(), id = ++this.sequence;
+    const result = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => this.stopWorker(worker, failure('CODEX_HISTORY_TIMEOUT', '历史读取超时，可重新加载')), this.timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      worker.postMessage({ id, method: METHODS[args.action], input: args });
+    });
+    await this.authorize(args);
+    if (this.closed) throw failure('CODEX_HISTORY_CLOSED', '历史读取已关闭');
+    return { ok: true, spaceId: args.spaceId, scopeRevision: args.scopeRevision, ...result };
+  }
+  async close() {
+    this.closed = true;
+    if (this.worker) this.stopWorker(this.worker, failure('CODEX_HISTORY_CLOSED', '历史读取已关闭'));
+    await Promise.all([...this.stopping]);
+  }
+  // Host-only execution locator. Renderer receives opaque source IDs, never a
+  // selectable credential directory. A successful read proves the thread exists
+  // in precisely this admitted store before the owner binds native execution.
+  async executionSource(input) {
+    const result = await this.read({ ...input, action: 'thread', limit: 1 });
+    const source = this.homes.find(entry => {
+      try { return 'codex-source-' + require('node:crypto').createHash('sha256').update(fs.realpathSync(entry.path)).digest('hex').slice(0, 32) === input.sourceId; }
+      catch (_) { return false; }
+    });
+    if (!source || result.readOnly !== true || result.thread?.sourceId !== input.sourceId || result.thread?.id !== input.threadId || !result.thread.nativeId || !path.isAbsolute(result.thread.cwd || '')) throw failure('CODEX_HISTORY_SOURCE_MISMATCH', '无法核对原生会话来源');
+    const home = fs.realpathSync(source.path), stat = fs.statSync(home);
+    if (!stat.isDirectory() || stat.uid !== process.getuid()) throw failure('CODEX_HISTORY_UNSAFE_SOURCE', '原生会话来源不可用');
+    return { sourceId: input.sourceId, sourceThreadId: input.threadId, nativeThreadId: result.thread.nativeId,
+      cwd: fs.realpathSync(result.thread.cwd), home, homeIdentity: [stat.dev, stat.ino].join(':'),
+      model: result.thread.model || null };
+  }
+}
+
+module.exports = { CodexHistoryService, defaultHomes, request };

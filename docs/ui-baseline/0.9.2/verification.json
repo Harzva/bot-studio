@@ -1,0 +1,443 @@
+{
+  "ok": true,
+  "version": "0.9.2",
+  "styleBaseline": "macOS 原生式极简 UI / 0.8.1",
+  "runtimeCommit": "f2b00585e3385993b49179aa8d63c4ea1ef8a329",
+  "sourceSha256": "2433c187e5e66f464616ee209a97f8d3e20cc86d8f7f58e2e01e0e5904b8f407",
+  "productionSha256": "455a8706bcc1a41f141e559821a3d1aa5c3fd21a172ae60d0eb90c517c74c5c2",
+  "runtimeFiles": 102,
+  "productionDependencies": 88,
+  "dmgSha256": "83d460277f9067b235ba6a8b29bbf4db5ee8d2b68420fda6a5eb187d88d7bf39",
+  "signature": "ad-hoc; not notarized",
+  "app": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/OpenBot-0.9.2-native-ui-20261019/OpenBot.app",
+  "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/OpenBot-0.9.2-native-ui-20261019/OpenBot-0.9.2-native-ui-arm64.dmg",
+  "packagedChecksPassed": 84,
+  "tests": [
+    {
+      "name": "Native interface",
+      "passed": 24,
+      "packaged": true,
+      "evidence": "evidence/packaged-native/native-ui-verification.json",
+      "checks": [
+        {
+          "name": "Existing primary identity displays the approved blue role without rewriting saved data",
+          "ok": true
+        },
+        {
+          "name": "Retired black roles are absent from the character picker",
+          "ok": true
+        },
+        {
+          "name": "Four idle workers are discoverable without claiming they are working",
+          "ok": true
+        },
+        {
+          "name": "The quiet worker entry still opens the actual organization",
+          "ok": true
+        },
+        {
+          "name": "More menu labels stay horizontal at useful target widths",
+          "ok": true
+        },
+        {
+          "name": "Menu keyboard navigation reaches advanced settings",
+          "ok": true
+        },
+        {
+          "name": "Closing context restores focus to the real More trigger",
+          "ok": true
+        },
+        {
+          "name": "Empty workspace starts with no exposed creation or memory form",
+          "ok": true
+        },
+        {
+          "name": "Browser scope and screenshot folder remain discoverable",
+          "ok": true
+        },
+        {
+          "name": "A collapsed memory editor shows the newly saved preference",
+          "ok": true
+        },
+        {
+          "name": "File, skill, preference and journal save only to the intended Bot",
+          "ok": true
+        },
+        {
+          "name": "0.9.2 cloud connection flow remains reachable",
+          "ok": true
+        },
+        {
+          "name": "Cloud dialog returns to its sidebar entry",
+          "ok": true
+        },
+        {
+          "name": "Global settings preserves the current draft",
+          "ok": true
+        },
+        {
+          "name": "Workspace fits without horizontal clipping at 1280px",
+          "ok": true
+        },
+        {
+          "name": "HarvisBrain name remains fully readable at 1280px",
+          "ok": true
+        },
+        {
+          "name": "Menu stays inside the window at 1280px",
+          "ok": true
+        },
+        {
+          "name": "Workspace fits without horizontal clipping at 1024px",
+          "ok": true
+        },
+        {
+          "name": "HarvisBrain name remains fully readable at 1024px",
+          "ok": true
+        },
+        {
+          "name": "Menu stays inside the window at 1024px",
+          "ok": true
+        },
+        {
+          "name": "Main character keeps at least 3:1 surface contrast in dark mode",
+          "ok": true
+        },
+        {
+          "name": "Reduced motion leaves the main character still and readable",
+          "ok": true
+        },
+        {
+          "name": "Memory and workspace content survive an actual app restart",
+          "ok": true
+        },
+        {
+          "name": "Acceptance uses isolated data with no exceptions or external requests",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "name": "Workbench and animated characters",
+      "passed": 22,
+      "packaged": true,
+      "evidence": "evidence/packaged-workbench/workbench-verification.json",
+      "checks": [
+        {
+          "name": "Six approved SVG roles are visible in equal-sized matrix windows",
+          "ok": true
+        },
+        {
+          "name": "Six compact windows fit at full text size in a 1440px workspace",
+          "ok": true
+        },
+        {
+          "name": "Visible characters really animate",
+          "ok": true
+        },
+        {
+          "name": "All 32 animated roles are directly reachable",
+          "ok": true
+        },
+        {
+          "name": "Character labels fit below their own icons without overlapping adjacent rows",
+          "ok": true
+        },
+        {
+          "name": "Character choice is written through actual Electron persistence",
+          "ok": true
+        },
+        {
+          "name": "System reduced-motion disables decorative character animation",
+          "ok": true
+        },
+        {
+          "name": "Single-chat header opens the same character picker",
+          "ok": true
+        },
+        {
+          "name": "1280px work drawer leaves a readable header with no overlapping controls",
+          "ok": true
+        },
+        {
+          "name": "Space sections remain readable beside the work drawer",
+          "ok": true
+        },
+        {
+          "name": "Space creation forms start collapsed",
+          "ok": true
+        },
+        {
+          "name": "Creating a file through the disclosure shows it in the current Bot only",
+          "ok": true
+        },
+        {
+          "name": "Settings has one persistent application entry in the sidebar",
+          "ok": true
+        },
+        {
+          "name": "Global settings returns to its trigger and preserves the chat draft",
+          "ok": true
+        },
+        {
+          "name": "New Bot is reachable by keyboard and cancel restores focus",
+          "ok": true
+        },
+        {
+          "name": "Work tabs support arrow navigation with one keyboard tab stop",
+          "ok": true
+        },
+        {
+          "name": "Header remains separated and readable at 1440px",
+          "ok": true
+        },
+        {
+          "name": "Header remains separated and readable at 1280px",
+          "ok": true
+        },
+        {
+          "name": "Header remains separated and readable at 1024px",
+          "ok": true
+        },
+        {
+          "name": "All four More actions retain readable horizontal labels",
+          "ok": true
+        },
+        {
+          "name": "Only isolated preview data was used",
+          "ok": true
+        },
+        {
+          "name": "No renderer exceptions or external requests",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "name": "Bot naming",
+      "passed": 20,
+      "packaged": true,
+      "evidence": "evidence/packaged-names/bot-names-verification.json",
+      "checks": [
+        {
+          "name": "Rename controls stay quiet before hover or keyboard focus",
+          "ok": true
+        },
+        {
+          "name": "One click edits a different Bot without changing the current conversation",
+          "ok": true
+        },
+        {
+          "name": "The old name is selected and keyboard editing has instructions",
+          "ok": true
+        },
+        {
+          "name": "Enter trims and saves the new name, with focus returned to the edit button",
+          "ok": true
+        },
+        {
+          "name": "Escape keeps the original name and restores keyboard focus",
+          "ok": true
+        },
+        {
+          "name": "An empty name cannot be saved and remains editable",
+          "ok": true
+        },
+        {
+          "name": "Chinese composition does not accidentally commit a name",
+          "ok": true
+        },
+        {
+          "name": "Header, sidebar and avatar accessible labels agree after keyboard renaming",
+          "ok": true
+        },
+        {
+          "name": "Clicking away saves without swallowing the next action",
+          "ok": true
+        },
+        {
+          "name": "Advanced settings uses the same nonempty-name rule",
+          "ok": true
+        },
+        {
+          "name": "The work list immediately uses the customized name",
+          "ok": true
+        },
+        {
+          "name": "Every matrix Bot can be renamed independently",
+          "ok": true
+        },
+        {
+          "name": "Renaming preserves exact Bot IDs, messages, models, characters, permissions and memory",
+          "ok": true
+        },
+        {
+          "name": "Renaming preserves the matrix draft and equal window positions",
+          "ok": true
+        },
+        {
+          "name": "The name field enforces the existing twenty-character limit",
+          "ok": true
+        },
+        {
+          "name": "Names are displayed as text, never interpreted as HTML",
+          "ok": true
+        },
+        {
+          "name": "Compact header keeps the name input inside its identity area",
+          "ok": true
+        },
+        {
+          "name": "The edit focus border is fully visible and the primary marker makes room",
+          "ok": true
+        },
+        {
+          "name": "All customized names and independent drafts survive a full app restart",
+          "ok": true
+        },
+        {
+          "name": "No renderer errors or external model requests",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "name": "Brain activity and approval",
+      "passed": 8,
+      "packaged": true,
+      "evidence": "evidence/packaged-brain/brain-motion-receipt.json",
+      "checks": [
+        {
+          "name": "真实App/source/ASAR身份与独立数据一致，空闲主脑不展示运行效果",
+          "ok": true
+        },
+        {
+          "name": "真实思考态可见，模式/进度偏好即时生效、停止可达，减少动态效果保留静态状态",
+          "ok": true
+        },
+        {
+          "name": "真实审批、原生执行与人工接管分别反馈，交还后重新观察；宿主核查完成后收起且空闲屏幕不冒充执行",
+          "ok": true
+        },
+        {
+          "name": "主脑回复结束后关联执行Bot仍驱动运行反馈，子任务终态后收起，无关独立任务不会点亮主脑",
+          "ok": true
+        },
+        {
+          "name": "停止立即收起且迟到HTTP不复活；隔离的旧轮次/其他Bot合成IPC不会改变新轮真实状态",
+          "ok": true
+        },
+        {
+          "name": "真实模型请求失败后收起，不继续旋转或自动重试",
+          "ok": true
+        },
+        {
+          "name": "其他Bot的真实待批项仍可访问，但不会冒充当前超级大脑的执行状态",
+          "ok": true
+        },
+        {
+          "name": "实际主角色切换不会把旧主脑运行反馈带到新主脑，整个流程无页面运行错误",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "name": "Cloud onboarding and local owned remote-node fixture",
+      "passed": 10,
+      "packaged": true,
+      "evidence": "evidence/packaged-remote/remote-node-receipt.json",
+      "checks": [
+        {
+          "name": "桌面一个连接云端入口提供新部署与已有节点；新部署先检查再确认，官方云商链接可见",
+          "ok": true
+        },
+        {
+          "name": "已有节点的无效令牌如实失败，不保存配置、不建立执行会话",
+          "ok": true
+        },
+        {
+          "name": "从只有主脑的桌面通过真实向导认证，选中两个节点Bot并保持ID；节点模型密钥与历史未下载",
+          "ok": true
+        },
+        {
+          "name": "原生 Electron 与独立 Node 进程身份/构建指纹对应，节点独有两模型和 legacy/Pi 内核可用",
+          "ok": true
+        },
+        {
+          "name": "主脑两次派单与节点两次页面授权均真实通过原生 UI，批准前页面访问为零",
+          "ok": true
+        },
+        {
+          "name": "两个节点 Bot 各用自己的模型/Pi 或默认内核，在各自实际 Chromium 屏幕观察并将真实截图回灌模型",
+          "ok": true
+        },
+        {
+          "name": "主脑 tasks_wait 读到两条真实节点完成记录后才汇总，不依赖桌面执行 Bot 凭据",
+          "ok": true
+        },
+        {
+          "name": "Mac IPC 接管节点屏幕后拒绝旧帧输入，新预览身份支持真实点击并返回改变后的实际画面",
+          "ok": true
+        },
+        {
+          "name": "桌面取消真实传播到 Node 队列和在途模型请求，不留下后台继续运行",
+          "ok": true
+        },
+        {
+          "name": "显式断开后保持断开，拒绝新派单，不自动重连、重复提交或重放页面输入",
+          "ok": true
+        }
+      ]
+    }
+  ],
+  "screenshots": [
+    {
+      "file": "chat.png",
+      "source": "evidence/packaged-native/harvis-chat.png",
+      "sha256": "405d44fe901c4a17fb1c9a6b8214742669a0144037f75464da0a107e706f84d0"
+    },
+    {
+      "file": "characters.png",
+      "source": "evidence/packaged-native/approved-character-picker.png",
+      "sha256": "2d2dc35bad2f7c034a65e182c4bb91d21b78a806d9ed957086a8aa2a7b955a22"
+    },
+    {
+      "file": "space.png",
+      "source": "evidence/packaged-native/harvis-space.png",
+      "sha256": "7dc75ff0cdf1f90478e0f9ae404c6968102f56fcf22c2b7a61c9ec9080b4007c"
+    },
+    {
+      "file": "space-dark.png",
+      "source": "evidence/packaged-native/harvis-space-dark.png",
+      "sha256": "2697880f91830f6df18d82c0e9ef7939ed25468b5aa80c322f99fde0c1ff5e5f"
+    },
+    {
+      "file": "matrix.png",
+      "source": "evidence/packaged-workbench/matrix-conversations.png",
+      "sha256": "838858e45ff6e1153f76a5086bab50b2df1bfb32b850d52cfe3f909963e69e4c"
+    },
+    {
+      "file": "settings.png",
+      "source": "evidence/packaged-workbench/settings-preview.png",
+      "sha256": "993b905a20d154b4b14e334270aa330d7f2b15832023d37e6d6717e9a23066fb"
+    },
+    {
+      "file": "menu.png",
+      "source": "evidence/packaged-workbench/more-menu.png",
+      "sha256": "d2261ef9a56626f1f51c78722c5ea46a8a6932e7396d37c4003821b2af8472cb"
+    }
+  ],
+  "fixtures": "Isolated sample identities and seeded layout messages. Browser and task flows use owned local fixtures, not paid providers or an existing cloud account.",
+  "integration": "codex/0.9.2-native-ui contains the approved UI merge. No edits were made to the 0.9.3 working tree or the installed Applications app.",
+  "retiredAvatarIds": [
+    "orbit",
+    "sprout",
+    "pebble",
+    "wink",
+    "luma",
+    "nook",
+    "peek"
+  ],
+  "approvedPickerChoices": 32,
+  "userData": "Existing IDs, names, avatar IDs, messages and memory remain compatible; legacy artwork is replaced at presentation time."
+}

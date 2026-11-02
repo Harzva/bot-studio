@@ -1,0 +1,241 @@
+{
+  "at": "2026-10-23T13:59:30.889481+00:00",
+  "status": "latest-native-mainline-narrow-rechecks-passed-awaiting-live-slot",
+  "baseCommit": "134e3acee79adb81b7c720fb74753e36ac0a3233",
+  "worktree": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-app-demo-window-loss-mainline",
+  "hostVersion": "0.14.3 (released baseline; final capture version pending coordination)",
+  "pluginVersion": "0.2.1",
+  "candidateRelease": {
+    "schema": 1,
+    "id": "desktop-capture",
+    "packageName": "@openbot/dsh-desktop-capture",
+    "version": "0.2.1",
+    "platform": "darwin",
+    "arch": "arm64",
+    "minimumMacOS": 15,
+    "asset": {
+      "url": "https://github.com/Harzva/dsh-desktop-capture/releases/download/v0.2.1/openbot-dsh-desktop-capture-0.2.1.tgz",
+      "sha256": "dae354655ad5b623a49590842d1d0874ff3a9ccdc0afece303b5d18e1a5d898b",
+      "bytes": 235795
+    },
+    "bundleSha256": "bd6fed41c0ce8e14d61df9904c2de9ba20f58d4b5e7236625d08167c69c7be10",
+    "helper": {
+      "relativePath": "native/recording-helper",
+      "sha256": "5f397507462ea26f2d6310c317e8c25e88c091fdfdcd08ba8dd6f22bb3b765ef"
+    },
+    "demoHelper": {
+      "relativePath": "native/demo-ax-helper",
+      "sha256": "1e3bd884a8267f9631118e5a9321a4f0e397e38d17354d9869deafb614d4653b"
+    }
+  },
+  "publicRelease": "v0.2.0; candidate URL is planned, not yet published",
+  "checks": {
+    "integratedRecordingDemoPluginRooms": {
+      "firstRun": {
+        "pass": 575,
+        "fail": 4,
+        "skip": 0,
+        "result": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-0143-tests-31v96gvh/result.json",
+        "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-0143-tests-31v96gvh/tests.log"
+      },
+      "unchangedNarrowTerminalRecheck": {
+        "pass": 4,
+        "fail": 0,
+        "skip": 0,
+        "result": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-0143-tests-31v96gvh/terminal-narrow-result.json",
+        "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-0143-tests-31v96gvh/terminal-narrow.log"
+      },
+      "uniquePassedAcrossRuns": 579,
+      "singleCommandAllPassed": false,
+      "scope": "recording, demo, capture plugin, rooms, terminal host/tools/history/runtime and UI guard",
+      "liveCapture": false,
+      "limitation": "Initial four terminal runtime failures retained; unchanged isolated sequential rerun passed. Common timing root cause not proven."
+    },
+    "uiBaseline": {
+      "protectedFiles": 348,
+      "sha256": "35b28d098125b0f45335df878575adea04aa5727433228fb93ade67959d75139",
+      "rendererSuperterminalAndCompanyCodeUnchangedFromReleased134e3ace": true
+    },
+    "finalLocalArchiveAdmission": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/release-candidate-v021/admission.json",
+    "publicSourceRepack": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/public-source-preparation/receipt.json",
+    "originalBaseBuild": {
+      "sourceSha256": "c3b28a789409dea9e43cce037a0625650d0ee0a209836074498c4f7cafcfd2dc",
+      "asarSha256": "26729043256df717210f9c23c5e1dd9a31b184e762b3ce21bf8a316f30d2987a",
+      "result": "/Volumes/酷狼/构建产物/OpenBot/runs/window-loss-host-build-d8p3eyh5/result.json",
+      "currentMainlineBuild": false,
+      "releaseCheckResult": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/release-check-full-result.json",
+      "releaseCheckPassed": true,
+      "dmgSha256": "e9a4a3790291f75bcba06bd4bb4896c6a77ba876ed57b7e9d2a280f0a6d40794",
+      "captureImplementationBundled": false,
+      "downloadUrlPresentButNotPublished": true
+    },
+    "publicSourceTests": {
+      "pass": 44,
+      "fail": 0,
+      "skip": 0,
+      "result": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/public-source-preparation/tests-result.json"
+    }
+  },
+  "notClaimed": [
+    "real target-window-close acceptance",
+    "second five-step own/external success",
+    "new mainline App build or canonical installation",
+    "public 0.2.1 release/download",
+    "camera PIP integration",
+    "full npm regression rerun"
+  ],
+  "next": [
+    "Predecessor SUPERTERMINAL-HISTORY8930 released with completion at13:51Z. MULTI-CODEX-HOME aa272aa6-4e8e-4414-9307-741cbc051db1 holds the next GUI/install slot; wait for its genuine completion/release, never steal or apply the older archive authorization.",
+    "Align final host integration with latest released native mainline when coordinated; keep all concurrent features.",
+    "Perform actual selected-window-close and second own/external five-step recordings, inspect real media and UI, then publish/admit exact0.2.1 and formal host candidate."
+  ],
+  "historicalInitialCandidate": {
+    "at": "2026-10-23T02:58:29.917250+00:00",
+    "status": "local-candidate-controlled-tests-passed",
+    "baseCommit": "99b8cfa4f5fe4d68cb78381f50e3295c466dfe4b",
+    "pluginVersion": "0.2.1",
+    "candidateRelease": {
+      "schema": 1,
+      "id": "desktop-capture",
+      "packageName": "@openbot/dsh-desktop-capture",
+      "version": "0.2.1",
+      "platform": "darwin",
+      "arch": "arm64",
+      "minimumMacOS": 15,
+      "asset": {
+        "url": null,
+        "sha256": "b9d1b5b5a3a13ff77019d380c3285b5c04c9fbc761208e8eccf0e3c1183c85d3",
+        "bytes": 235862
+      },
+      "bundleSha256": "091a17113b62374d02011bc72d1003f957bd0c37b6cffee53782d89f0d2e42a0",
+      "helper": {
+        "relativePath": "native/recording-helper",
+        "sha256": "5f397507462ea26f2d6310c317e8c25e88c091fdfdcd08ba8dd6f22bb3b765ef"
+      },
+      "demoHelper": {
+        "relativePath": "native/demo-ax-helper",
+        "sha256": "1e3bd884a8267f9631118e5a9321a4f0e397e38d17354d9869deafb614d4653b"
+      }
+    },
+    "evidenceDirectory": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0",
+    "checks": {
+      "recordingAndRooms": {
+        "pass": 109,
+        "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/recording-integrated.log"
+      },
+      "demoAndPluginBeforeVersionAdmission": {
+        "pass": 141,
+        "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/demo-plugin-integrated.log"
+      },
+      "versionAdmissionAndManagerAfterVersionChange": {
+        "pass": 23,
+        "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/candidate-v021/admission-tests.log"
+      },
+      "actualArchiveAdmission": {
+        "pass": 7,
+        "nativeCalls": 0,
+        "receipt": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/candidate-v021/admission.json"
+      },
+      "nativeBuildAndSignature": "/Volumes/酷狼/构建产物/OpenBot/runs/window-loss-native-legacy-pv4q25a3/verification.json",
+      "uiBaseline": {
+        "protectedFiles": 338,
+        "sha256": "296d43ee3de63fdeff82a80207525df8db8f0978626b3ee7be7142164ba26747"
+      }
+    },
+    "priorFailures": [
+      "Initial new persistent test fixtures inherited a one-second plan budget and expired on external-volume I/O; fixture budget fixed to sixty seconds without changing product timeouts. Final relevant suites passed.",
+      "Default Swift driver build exited nonzero; explicit existing legacy-driver option built and signature verification passed."
+    ],
+    "notClaimed": [
+      "real target-window-close acceptance",
+      "new full App build or canonical installation",
+      "new public release or catalog switch",
+      "camera PIP integration",
+      "full npm regression rerun"
+    ],
+    "next": [
+      "Build/admit a distinct host candidate using this exact local catalog; preserve public 0.2.0 until validated release.",
+      "After the canonical installation coordination window is released, run a real exact-target close and inspect retained media, no later clicks, truthful incomplete status and no publication.",
+      "Complete the second five-step own/external runs against the actual candidate; camera hardware is available but PIP remains separate."
+    ]
+  },
+  "previous0140Integration": {
+    "at": "2026-10-23T07:52:51.139140+00:00",
+    "baseCommit": "47200fa22968a4c55bbd7d15b520e0e86ba3ff25",
+    "hostVersion": "0.14.0 (integration version unchanged; final version pending coordination)",
+    "checks": {
+      "integratedRecordingDemoPluginRooms": {
+        "pass": 274,
+        "fail": 0,
+        "skip": 0,
+        "result": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-mainline-tests-88nw8woz/result.json",
+        "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-mainline-tests-88nw8woz/tests.log",
+        "liveCapture": false
+      },
+      "uiBaseline": {
+        "protectedFiles": 340,
+        "sha256": "cad4857a2b1b775d23197ffb72fdfbd6d8919ff2b6249e08b87a1d20d5d682d8",
+        "rendererAndCompanyCodeUnchanged": true
+      },
+      "finalLocalArchiveAdmission": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/release-candidate-v021/admission.json",
+      "publicSourceRepack": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/public-source-preparation/receipt.json",
+      "originalBaseBuild": {
+        "sourceSha256": "c3b28a789409dea9e43cce037a0625650d0ee0a209836074498c4f7cafcfd2dc",
+        "asarSha256": "26729043256df717210f9c23c5e1dd9a31b184e762b3ce21bf8a316f30d2987a",
+        "result": "/Volumes/酷狼/构建产物/OpenBot/runs/window-loss-host-build-d8p3eyh5/result.json",
+        "currentMainlineBuild": false,
+        "releaseCheckResult": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/release-check-full-result.json",
+        "releaseCheckPassed": true,
+        "dmgSha256": "e9a4a3790291f75bcba06bd4bb4896c6a77ba876ed57b7e9d2a280f0a6d40794",
+        "captureImplementationBundled": false,
+        "downloadUrlPresentButNotPublished": true
+      },
+      "publicSourceTests": {
+        "pass": 44,
+        "fail": 0,
+        "skip": 0,
+        "result": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/public-source-preparation/tests-result.json"
+      }
+    }
+  },
+  "previous0141Integration": {
+    "at": "2026-10-23T13:11:24.742917+00:00",
+    "baseCommit": "e26d15e7311cc579c11aa7f5b533b5752f29d4ea",
+    "hostVersion": "0.14.1 (installed baseline; final capture integration version pending coordination)",
+    "checks": {
+      "integratedRecordingDemoPluginRooms": {
+        "pass": 572,
+        "fail": 0,
+        "skip": 0,
+        "result": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-0141-tests-gariqxr2/result.json",
+        "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-0141-tests-gariqxr2/tests.log",
+        "scope": "recording, demo, capture plugin, room, SuperTerminal host/tools and complete UI guard",
+        "liveCapture": false
+      },
+      "uiBaseline": {
+        "protectedFiles": 348,
+        "sha256": "b732d615cbf1f3aec0a3fa0507c8f36873ff7337be31d2a6e5525515a164a3e6",
+        "rendererSuperterminalAndCompanyCodeUnchanged": true
+      },
+      "finalLocalArchiveAdmission": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/release-candidate-v021/admission.json",
+      "publicSourceRepack": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/public-source-preparation/receipt.json",
+      "originalBaseBuild": {
+        "sourceSha256": "c3b28a789409dea9e43cce037a0625650d0ee0a209836074498c4f7cafcfd2dc",
+        "asarSha256": "26729043256df717210f9c23c5e1dd9a31b184e762b3ce21bf8a316f30d2987a",
+        "result": "/Volumes/酷狼/构建产物/OpenBot/runs/window-loss-host-build-d8p3eyh5/result.json",
+        "currentMainlineBuild": false,
+        "releaseCheckResult": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/release-check-full-result.json",
+        "releaseCheckPassed": true,
+        "dmgSha256": "e9a4a3790291f75bcba06bd4bb4896c6a77ba876ed57b7e9d2a280f0a6d40794",
+        "captureImplementationBundled": false,
+        "downloadUrlPresentButNotPublished": true
+      },
+      "publicSourceTests": {
+        "pass": 44,
+        "fail": 0,
+        "skip": 0,
+        "result": "/Volumes/酷狼/Benchmark/OpenBot/runs/window-loss-20261023-56m8ndl0/public-source-preparation/tests-result.json"
+      }
+    }
+  }
+}

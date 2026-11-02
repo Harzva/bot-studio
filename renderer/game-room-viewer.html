@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'none'; style-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none';">
+  <title>公共观战 · OpenBot</title>
+  <link rel="stylesheet" href="openbot-avatars.css">
+  <link rel="stylesheet" href="openbot-game-space.css">
+  <link rel="stylesheet" href="openbot-game-rails.css">
+  <link rel="stylesheet" href="openbot-game-tycoon.css">
+  <link rel="stylesheet" href="openbot-game-room-viewer.css">
+</head>
+<body>
+  <main class="ogrv-shell" id="room-capture-viewer" aria-labelledby="ogrv-title">
+    <header class="ogrv-header">
+      <div class="ogrv-heading">
+        <h1 id="ogrv-title">公共观战</h1>
+        <p id="ogrv-scope-copy">只显示牌局公开信息</p>
+      </div>
+      <div class="ogrv-status-group">
+        <p id="ogrv-status" role="status" aria-live="polite">正在读取牌局…</p>
+        <button type="button" id="ogrv-stop" class="ogrv-stop" hidden>停止录制</button>
+      </div>
+    </header>
+    <p id="ogrv-error" class="ogrv-error" role="alert" hidden></p>
+    <section id="ogrv-board" class="ogrv-board" aria-label="公共牌桌"></section>
+  </main>
+  <script src="openbot-i18n.js"></script>
+  <script src="openbot-agent-avatars.js"></script>
+<script src="openbot-avatars.js"></script>
+  <script src="openbot-game-art.js"></script>
+  <script src="openbot-game-rails-map.js"></script>
+  <script src="openbot-game-rails.js"></script>
+  <script src="openbot-game-tycoon-map.js"></script>
+  <script src="openbot-game-tycoon.js"></script>
+  <script src="openbot-game-caravan-map.js"></script>
+  <script src="openbot-game-space.js"></script>
+  <script src="openbot-game-room-viewer.js"></script>
+</body>
+</html>

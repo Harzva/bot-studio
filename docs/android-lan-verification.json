@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "recordedAt": "2026-10-19T07:55:21.055Z",
+  "baseCommit": "fad29ee",
+  "status": "implementation-verified-phone-system-trust-pending",
+  "app": {
+    "package": "com.openbot.preview",
+    "version": "0.9.2-dev.2",
+    "versionCode": 2,
+    "bytes": 25159,
+    "apkSha256": "ec7353c4524fe359aa08f56cd14d58e34c4f9b01e6b8c83d3aae8f5577f4e333",
+    "certificateSha256": "9339512fd1d3e1d10270f4a6187afced935345e8e8bdc0204e7eaf3c24429d8f",
+    "checks": {
+      "signature": true,
+      "alignment": true,
+      "identity": true,
+      "permissionAllowlist": true,
+      "compiledTransportPolicy": true,
+      "backupDisabled": true
+    },
+    "nativeSourceSha256": {
+      "AndroidManifest.xml": "6fa7922b1821174991cc28a688ce9ca5db64f136c966b26cb69674c60a8a6be4",
+      "build.mjs": "ca01ddbae91705f79fca034f6f9410d38ea823509cdc8eaf5e255c165d6215d9",
+      "verify-config.py": "45d7f1933fe5ab86a56c86a9639dacc709b61742c07f155d7924e7b7318f0081",
+      "res/drawable/openbot_mark.xml": "a7fcf479f605d266146dd9bab0a81016580541103d9952dab5d6646ed0fc6d5c",
+      "res/values/strings.xml": "5bad4b1e2bc032404f4e4b7cfae9ff93a2db833938656484526d24d40768e8df",
+      "res/xml/network_security_config.xml": "75a379eeeaa9a8eaf39474233e0d04b5fe9bd3eaff7fa61031f3fe6400259eff",
+      "src/com/openbot/preview/MainActivity.java": "2b66d27bb27c17b88233887eaca28c030aa54f7404491d06f73d16d37d5063b4"
+    },
+    "installedOnPhysicalAndroid": true
+  },
+  "localChecks": {
+    "command": "OPENBOT_HUB_SOURCE=<real Hub source> npm run test:android-preview",
+    "passed": 29,
+    "failed": 0,
+    "skipped": 0,
+    "groups": {
+      "bootstrap": 7,
+      "hubChat": 12,
+      "tls": 8,
+      "verificationClient": 2
+    },
+    "configPolicy": true,
+    "macOnlyActualLanChecks": 3
+  },
+  "device": {
+    "model": "HONOR ELP-AN00",
+    "android": "15",
+    "latestAdbState": "no devices listed",
+    "observedLanPing": true,
+    "observedAppTlsFailure": "SSL_UNTRUSTED",
+    "caTransferVerified": true,
+    "caDerBytes": 786,
+    "systemCaTrustVerified": false,
+    "lanPairingVerified": false,
+    "lanModelTaskVerified": false
+  },
+  "certificate": {
+    "subject": "CN=OpenBot Preview Local CA",
+    "caFingerprint256": "2B:7A:D0:1D:95:55:DF:07:16:1D:79:25:CE:37:EE:8D:61:40:5E:A4:6F:FD:BC:FC:46:1D:70:F4:42:CE:17:C2",
+    "leafFingerprint256": "B5:E1:39:F9:51:8E:EF:5B:40:F7:4A:A6:F8:01:1C:8B:C4:0A:94:92:87:53:1C:BC:58:CA:89:0B:A6:B8:29:B0",
+    "validTo": "2026-10-26T07:40:54.000Z",
+    "caValidTo": "2026-11-19T07:40:54.000Z",
+    "privateKeysTransferred": false,
+    "exportFile": "OpenBot-CA.cer",
+    "userDisplayName": "OpenBot CA"
+  },
+  "modelTasksThisTurn": 0,
+  "visual": "Luna: actual SSL_UNTRUSTED screen and connection form visible without truncation; no P1",
+  "runtime": {
+    "nodeLoopbackOnly": true,
+    "hubExplicitIPv4TlsOnly": true,
+    "wildcardListener": false,
+    "existingUsbHomeMigrated": false,
+    "existingAppShared": false,
+    "independentLanAccount": true,
+    "modelCallsEnabled": false
+  },
+  "limitations": [
+    "Phone CA installation and HTTPS trust still pending; ping is not TLS success",
+    "ADB disconnected before phone pairing acceptance; no successful LAN phone history or model claim",
+    "Different issuer uses a new development home; no automatic account synchronization",
+    "Hub implementation remains a separate WIP dependency, read-only and not bundled",
+    "Debug build and temporary development CA; not production signing or a released app",
+    "Physical Mac sleep, long-term phone background and Computer Use approvals/screens remain untested"
+  ],
+  "sourceSha256": {
+    "src/preview-tls.js": "ada0ad74d988ea60d830049b1a54bc2f3ae8a96f76e063351dbaebb3cdb26a07",
+    "scripts/android-preview-cert.mjs": "f5524631c4f045ab5e6862be4404ac8af0bc1e905e451db6f86baec111edbad3",
+    "scripts/android-hub-preview.js": "e8e042484e3b208ae0af56d0e3f24ccd2b505f4219ae764dc06dedcc93bad360",
+    "scripts/preview-verification-api.mjs": "5c646a36bb526d38913e2eb87dd7f795ab6cb043fa499105d7613fe315fdc146",
+    "scripts/verify-android-pairing.mjs": "78caaab905f1bb77b3696600cad12376792a405bd422e6e65aa374c71248a021",
+    "scripts/verify-android-chat.mjs": "e5177010a2c1b2f441176d3cc4067602cba9dc4b7d6a274fa419efad63bbf4a3",
+    "test/preview-tls.test.js": "3ffee6ed6692366c276a7ea8cc7da503163f3111090a768326b5157e7875e09d",
+    "test/preview-verification-api.test.mjs": "d2953ab6f8a1efcd4e8dc509b694882ae5dcf71cbae2cf06858847f9c353fb8a",
+    "test/android-hub-preview.test.js": "4c72d625450c5f683122d1a36ad0107b9d9889f2c0f2398348d3897a6cada764"
+  },
+  "privateEvidence": {
+    "directory": "external-gateway-evidence/android-lan-20261019-03 (outside Git)",
+    "sha256": {
+      "android-build-verification.json": "f60ab7667bfc0771f1c04c35b8904af05b35a2c396724990a6203cbb992849ee",
+      "mac-lan-verification.json": "252095a3fbaae82cc78bfbf6bb959424727b5fd47377695fb2d4e411117df937",
+      "phone-ca-transfer.json": "d3ce3916b5dd0f169ce50ba728353a6465c3dc6837ea7a91b7b2fd4fb58bdaeb",
+      "phone-ca-der-transfer.json": "bf818eb4a906ba792c0545111b302c58078a37a929335bc4b2207f0ded999ab7",
+      "final-scoped-tests.log": "6ab57ba525f9180f1b6b029f2deeb3523a7191b62177333348e454b82e9d2b72",
+      "phone-lan-connection-state.png": "1f1176565a7ec863a71f9121a10b5923046b40c1093df6d436465cb3c035206d"
+    }
+  }
+}

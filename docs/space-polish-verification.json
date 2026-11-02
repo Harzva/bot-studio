@@ -1,0 +1,373 @@
+{
+  "schema": 1,
+  "status": "released-locally",
+  "version": "0.10.7",
+  "date": "2026-10-20",
+  "productCommit": "e83003d161b3de71d7bf81ea1ee5c794be2c4b60",
+  "sourceSha256": "3462221f1bd6b29fb68fac1ff3adef2a34b83080018533ae3fc4569e0309ed25",
+  "sourceInputCount": 193,
+  "asarSha256": "5d4aec1bc14860a2d2fdc9d673f0464bef0863eba3acc5ba3e20626af6f85677",
+  "builtAt": "2026-10-19T22:49:15.991Z",
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-space-polish",
+    "uiSourceCommit": "3073eb75407e063dad4e7c31cf9f816ac46a329b",
+    "kernelSourceCommit": "3073eb75407e063dad4e7c31cf9f816ac46a329b",
+    "installedSourceSha256": "a813c55f5360ecf7523ea840b0e16d031d1fb183a07792eb20bd993cda52a790",
+    "protectedFiles": 76,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "021998231475a6cd0a62637fe9a591b9f22dd2b436bd78cdfc0410c279723ef9"
+  },
+  "previousInstalled": {
+    "version": "0.10.6",
+    "sourceSha256": "a813c55f5360ecf7523ea840b0e16d031d1fb183a07792eb20bd993cda52a790",
+    "asarSha256": "8d723f1c5593d51731184e4f1e0ec4b65b151db2965b8dbe85ce1c1773c5c848",
+    "botCount": 5,
+    "messageCount": 8
+  },
+  "sourceChecks": {
+    "npmGroups": [
+      {
+        "name": "test/run-tests.js",
+        "tests": 941,
+        "pass": 941,
+        "fail": 0,
+        "summaryLogLine": 947
+      },
+      {
+        "name": "supplemental Node tests",
+        "tests": 45,
+        "suites": 0,
+        "pass": 45,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "durationMs": 512.241667,
+        "summaryLogLine": 1220
+      },
+      {
+        "name": "test:org-memory",
+        "tests": 48,
+        "suites": 0,
+        "pass": 48,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "durationMs": 1031.495042,
+        "summaryLogLine": 1522
+      },
+      {
+        "name": "test:org-workspaces",
+        "tests": 48,
+        "suites": 0,
+        "pass": 48,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "durationMs": 7055.829375,
+        "summaryLogLine": 1824
+      },
+      {
+        "name": "test:org-chart",
+        "tests": 8,
+        "suites": 0,
+        "pass": 8,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "durationMs": 133.655708,
+        "summaryLogLine": 1886
+      },
+      {
+        "name": "test:bot-scope",
+        "tests": 21,
+        "suites": 0,
+        "pass": 21,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "durationMs": 6536.976708,
+        "summaryLogLine": 2026
+      }
+    ],
+    "overlapNotSummed": true,
+    "frozenInputsUnchanged": true,
+    "uiBaselineTests": {
+      "passed": 27,
+      "failed": 0
+    },
+    "npmReceipt": {
+      "path": "npm-test-result.json",
+      "sha256": "afe600901baa0c6d6a8af231794f3b8659eb28ba91435e85c7e8f1138a51b145"
+    }
+  },
+  "earlierSourceEvidence": [
+    {
+      "name": "baseline-probe1",
+      "source": {
+        "start": "a813c55f5360ecf7523ea840b0e16d031d1fb183a07792eb20bd993cda52a790",
+        "end": "a813c55f5360ecf7523ea840b0e16d031d1fb183a07792eb20bd993cda52a790",
+        "stable": true
+      },
+      "completed": true,
+      "desiredPassed": false,
+      "receipt": {
+        "path": "baseline-probe1/verification.json",
+        "sha256": "b3f508bcd81242552d2fdd16befd8edd1c4cc2bf6668cba000d213964f4a51e8"
+      }
+    },
+    {
+      "name": "desired-probe1",
+      "source": {
+        "start": "6423bb8fb9f05d79e15e168e3c6bcb7575727f63f1eb33e7803b0fb994c2ad7c",
+        "end": "6423bb8fb9f05d79e15e168e3c6bcb7575727f63f1eb33e7803b0fb994c2ad7c",
+        "stable": true
+      },
+      "completed": true,
+      "desiredPassed": true,
+      "receipt": {
+        "path": "desired-probe1/verification.json",
+        "sha256": "5c808d7b127949720f4d61eb899f7af48b21501917c6f0598ed48c7e93aaa66f"
+      }
+    },
+    {
+      "name": "detail-probe1",
+      "source": {
+        "start": "6423bb8fb9f05d79e15e168e3c6bcb7575727f63f1eb33e7803b0fb994c2ad7c",
+        "end": "6423bb8fb9f05d79e15e168e3c6bcb7575727f63f1eb33e7803b0fb994c2ad7c",
+        "stable": true
+      },
+      "completed": false,
+      "desiredPassed": false,
+      "receipt": {
+        "path": "detail-probe1/verification.json",
+        "sha256": "12760e432fd137f7f023563a34e5265e5dc924ad25fedf458a7bf28ca531f9c4"
+      }
+    },
+    {
+      "name": "detail-probe2",
+      "source": {
+        "start": "7b57f0cf4d59b881e984449f994d27d118a76d4e1156f97df85bf7ee877c6be7",
+        "end": "7b57f0cf4d59b881e984449f994d27d118a76d4e1156f97df85bf7ee877c6be7",
+        "stable": true
+      },
+      "completed": true,
+      "desiredPassed": true,
+      "receipt": {
+        "path": "detail-probe2/verification.json",
+        "sha256": "a6f11de6d6beabc8649215960a1e994770092da28167db5803269aa7e0665fd1"
+      }
+    },
+    {
+      "name": "source-space-regression",
+      "source": {
+        "start": "7b57f0cf4d59b881e984449f994d27d118a76d4e1156f97df85bf7ee877c6be7",
+        "end": "7b57f0cf4d59b881e984449f994d27d118a76d4e1156f97df85bf7ee877c6be7",
+        "stable": true
+      },
+      "completed": true,
+      "desiredPassed": null,
+      "receipt": {
+        "path": "source-space-regression/verification.json",
+        "sha256": "065ebe574c5f00f65864a45762503722e52a9f269207a69dbea7279446d00a98"
+      }
+    }
+  ],
+  "packagedChecks": {
+    "suites": [
+      {
+        "name": "space23",
+        "passed": 23,
+        "normalAppExits": 4,
+        "receipt": {
+          "path": "delivery/candidate-space23-r1/verification.json",
+          "sha256": "a842b58a6a5d47be2050562cf3d638a6cf5cf992ce4969cd91c155a76262e1cd"
+        }
+      },
+      {
+        "name": "strict6",
+        "passed": 6,
+        "normalAppExits": 1,
+        "receipt": {
+          "path": "delivery/candidate-strict6-r1/verification.json",
+          "sha256": "1eb4f6ea2b7bf741de612cd2f8ccd8684b028bb34ac3cd4f9b47de57abda2bee"
+        }
+      },
+      {
+        "name": "detail8",
+        "passed": 8,
+        "normalAppExits": 1,
+        "receipt": {
+          "path": "delivery/candidate-detail8-r1/verification.json",
+          "sha256": "8326315d2496241ce1e892a67232d364745cf1d501d349e22d66d6490cbf762f"
+        }
+      }
+    ],
+    "overlapNotSummed": true,
+    "normalAppExits": 6,
+    "modelRequests": {
+      "ownedLoopback": 8,
+      "externalProviders": 0
+    },
+    "detailSyntheticDisplayInvalidations": 2,
+    "syntheticInvalidationsExecuteTasks": false,
+    "sourceAndAsarStable": true,
+    "receipt": {
+      "path": "delivery/candidate-regressions-r1.json",
+      "sha256": "08f4e969d6da30c3dc34be054f0a798ae3d26b83fd1d8ce0afce3fada2380ac9"
+    }
+  },
+  "visual": {
+    "source": {
+      "verdict": "ship",
+      "screenshots": 18,
+      "receipt": {
+        "path": "source-visual-review.json",
+        "sha256": "91750e51ebf90c30b25bbc98738641645865464f23464511c8b5bcc7750cadf2"
+      }
+    },
+    "candidate": {
+      "verdict": "ship",
+      "screenshots": 18,
+      "receipt": {
+        "path": "delivery/candidate-visual-review.json",
+        "sha256": "627cfffc270a13549c16ed58474532c7198d6eec04b46d5d674cd67683d1fdb2"
+      }
+    },
+    "installed": {
+      "verdict": "ship",
+      "screenshots": 4,
+      "receipt": {
+        "path": "delivery/installed-visual-review.json",
+        "sha256": "bcfebcbd70517df30451d782ac0bcfeed23a288a42d60238af0b7aefa87c3994"
+      },
+      "limitations": [
+        "ordinary-launch.png contains a small blue pill at the top-left of the capture that is absent from the other three images; it does not cover product content and the pixels alone cannot establish whether it is capture/window chrome or an app surface."
+      ]
+    },
+    "limitations": [
+      "The compact 24-tag captures are scrolled at the top of the settings panel, so the capacity message is below the captured viewport; this image set cannot establish runtime visibility for that message."
+    ],
+    "manualDetector": {
+      "runsThisPass": 1,
+      "exitCode": 2,
+      "existingWarnings": 3,
+      "scope": "renderer/index.html; existing heading hierarchy and two live-task pulse dots; not a zero-warning claim"
+    }
+  },
+  "production": {
+    "sourceInputs": 191,
+    "packages": 620,
+    "physicalFiles": 66977,
+    "productionSha256": "b37a414510f78a4b4fbed5a854163824449c98a38941052cad02d04b25a60a33",
+    "dshRuntime": {
+      "version": "0.6.0",
+      "unpacked": true,
+      "nodeVersion": "22.23.3"
+    },
+    "signature": "ad-hoc; not notarized",
+    "readOnlyDmgDetached": true,
+    "releaseReceipt": {
+      "path": "delivery/release-verification.json",
+      "sha256": "ac5db851adc045bed53d95a8a99776e7e5791582c2dc4242c96b5fe29c75be76"
+    },
+    "dmgReceipt": {
+      "path": "delivery/dmg-content-verification.json",
+      "sha256": "ad1ea7b738b73b6ba1c0f67988e2dfe6ce1378de94f6067b488b47fb4b65acb6"
+    }
+  },
+  "installed": {
+    "app": "/Users/mac/Applications/OpenBot.app",
+    "samePathUpgrade": true,
+    "stagingCopyMethod": "cp -cRp",
+    "auditPassed": 24,
+    "auditTotal": 24,
+    "originalBots": 5,
+    "originalMessages": 8,
+    "fullOriginalBotObjectsRetained": true,
+    "credentialBytesRetained": true,
+    "privateTrees": [
+      {
+        "name": "dsh",
+        "existedBefore": false,
+        "existsAfter": false,
+        "retained": true
+      },
+      {
+        "name": "org-workspaces",
+        "existedBefore": false,
+        "existsAfter": false,
+        "retained": true
+      },
+      {
+        "name": "agent-workspace",
+        "existedBefore": true,
+        "existsAfter": true,
+        "retained": true
+      }
+    ],
+    "installedAgentCount": 5,
+    "boundBotCount": 0,
+    "modelOrUserTaskTriggered": false,
+    "organizationInitialized": false,
+    "runtimeNormalExit": true,
+    "backupDirectory": "/Users/mac/Library/Application Support/OpenBot Backups/20261020070026-space-polish",
+    "previousZipRetained": true,
+    "rollbackRemovedAfterRuntimeAndZipProof": true,
+    "normalLaunch": {
+      "ok": true,
+      "canonicalApp": "/Users/mac/Applications/OpenBot.app",
+      "pid": 80426,
+      "parentPid": 1,
+      "command": "/Users/mac/Applications/OpenBot.app/Contents/MacOS/OpenBot",
+      "debugFlagsAbsent": true,
+      "axObservedVersion": "0.10.7",
+      "axObservedUrl": "file:///Users/mac/Applications/OpenBot.app/Contents/Resources/app.asar/renderer/index.html",
+      "sourceSha256": "3462221f1bd6b29fb68fac1ff3adef2a34b83080018533ae3fc4569e0309ed25",
+      "asarSha256": "5d4aec1bc14860a2d2fdc9d673f0464bef0863eba3acc5ba3e20626af6f85677",
+      "axSha256": "1b92a162e3b446dfa77b8ca6c33786d8913054f123b60ce1e695c0cef4f037e7",
+      "screenshotSha256": "deaad588bb23a0b30b6ad0214c23b220a764bb5f7642bac76340dd151282b2b7",
+      "ordinaryNativeLaunch": true,
+      "observedAt": "2026-10-19T23:03:28.915Z"
+    },
+    "auditReceipt": {
+      "path": "delivery/independent-install-audit.json",
+      "sha256": "d267aa17832eac4f975111e36e4c1accdbead4b563d830c083bc011bfde76da2"
+    },
+    "preservedReceipt": {
+      "path": "delivery/preserved-data-verification.json",
+      "sha256": "f9fd5584635a36438cdf961a9b94ff0aa30809df06fa4810ed5046ad215290d3"
+    }
+  },
+  "delivery": {
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-space-polish/delivery/final-artifacts/OpenBot-0.10.7-e83003d-arm64.dmg",
+    "sha256": "9a9b1b289db4f6a4c9466659b9a81b5e112da04b8c49f1fe23e2356d35408bce",
+    "published": false,
+    "githubPushed": false,
+    "productionDeployed": false,
+    "notarized": false
+  },
+  "knownAttempts": [
+    "Original six defects reproduced before fixes; original source receipts retained.",
+    "detail-probe1 exposed selection direction reset; screen refresh was scoped to its replaced subtree, then the unchanged strict assertions passed.",
+    "First build failed ENOSPC inside packager; failed own temporary trees cleaned and logs retained. Only the independently verified redundant old0.10.5 candidate was reclaimed; its verified DMG, source, receipts and all backups remain, current0.10.6 candidate was retained.",
+    "Completed-build cleanup first rejected the extra node-compile-cache child before mutation; only two explicit observed build paths were then cleaned.",
+    "Old0.10.6 first native Quit closed its window but left the process; second native Quit completed. No installer was invoked before exact PID absence; no forced termination. Root cause remains unconfirmed."
+  ],
+  "limits": [
+    "Local ad-hoc preview only; no public release, notarization, production deployment, real paid provider or real CLI subscription calls in this pass.",
+    "No new space CLI/Node/Computer Use, auto-delegation, memory learning or complete organization migration.",
+    "Tag drafts are private per-Bot renderer-session state, not saved across App exits or exported.",
+    "Compact tag-limit screenshots do not show the feedback node; separate runtime assertions passed."
+  ],
+  "privateEvidence": {
+    "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-space-polish",
+    "rawUserScreenshotsAndBackupsInRepository": false
+  }
+}

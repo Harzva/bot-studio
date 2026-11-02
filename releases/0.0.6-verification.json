@@ -1,0 +1,821 @@
+{
+  "product": "OpenBot",
+  "version": "0.0.6",
+  "iteration": 6,
+  "stage": "preview",
+  "status": "verified",
+  "generatedAt": "2026-10-18T04:44:58.512738+00:00",
+  "runtimeSourceCommit": "2b7c99a8aabc65f6470f20b2ee3b05066093642f",
+  "verifiedSourceCommit": "e58e46df102f80730bfbcf3d35719460eee57bf0",
+  "sourceRef": "refs/tags/v0.0.6",
+  "sourceSha256": "a597b3de69b251f8a83489b3c89dcd3587aa6f6d2d52eadab3eb103b98feb482",
+  "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+  "dmgSha256": "76e1d4efe52891c7fb8555fe077b29837759753613514b2d70534635c6a2a896",
+  "signature": "ad-hoc; not notarized",
+  "productionDependencyCount": 87,
+  "checks": {
+    "unit": {
+      "status": "passed",
+      "passed": 608,
+      "total": 608,
+      "evidence": "releases/0.0.6-verification.json"
+    },
+    "web": {
+      "status": "passed",
+      "passed": 92,
+      "total": 92,
+      "evidence": "releases/0.0.6-verification.json"
+    },
+    "packagedNative": {
+      "status": "passed",
+      "passed": 16,
+      "total": 16,
+      "evidence": "releases/0.0.6-verification.json"
+    },
+    "packagedActionBudget": {
+      "status": "passed",
+      "passed": 9,
+      "total": 9,
+      "evidence": "releases/0.0.6-verification.json"
+    },
+    "packagedObservation": {
+      "status": "passed",
+      "passed": 8,
+      "total": 8,
+      "evidence": "releases/0.0.6-verification.json"
+    },
+    "appSmoke": {
+      "status": "passed",
+      "passed": 100,
+      "total": 100,
+      "evidence": "releases/0.0.6-verification.json",
+      "failed": 0
+    },
+    "releaseIntegrity": {
+      "status": "passed",
+      "dependencyCount": 87,
+      "evidence": "releases/0.0.6-verification.json"
+    },
+    "packagedLiveProviders": {
+      "status": "not_run",
+      "reason": "UI-only iteration; 32 backend files and runtime dependencies match 0.0.5 exactly. No new paid requests were made.",
+      "previousVersion": "0.0.5",
+      "previousPassed": 8,
+      "previousTotal": 8,
+      "previousEvidence": "releases/0.0.5-verification.json"
+    }
+  },
+  "packagedNative": {
+    "ok": true,
+    "version": "0.0.6",
+    "environment": "real Electron/Chromium with local deterministic model; no paid provider verification",
+    "results": [
+      {
+        "name": "默认工具执行内核为固定版本 Pi Agent",
+        "ok": true
+      },
+      {
+        "name": "桌面聊天默认显示进度、隐藏工具细节",
+        "ok": true
+      },
+      {
+        "name": "模型与Harness实际最小自检后才标为健康",
+        "ok": true
+      },
+      {
+        "name": "模型收到真实截图的图像内容块和工具目录",
+        "ok": true
+      },
+      {
+        "name": "接管废弃旧AI点击，同时另一Bot继续完成",
+        "ok": true
+      },
+      {
+        "name": "真实Chromium分区的登录存储互不串台",
+        "ok": true
+      },
+      {
+        "name": "交还后重新观察，再执行新决定，未重放旧动作",
+        "ok": true
+      },
+      {
+        "name": "拒绝后不执行副作用，也不重复弹授权",
+        "ok": true
+      },
+      {
+        "name": "两个Bot分别使用Pi与OpenBot循环，模型与内核不串台",
+        "ok": true
+      },
+      {
+        "name": "Pi与原有循环均拦截同批重复输入，第二次不请求授权或执行",
+        "ok": true
+      },
+      {
+        "name": "授权与拒绝已持久化，真实多步token累计",
+        "ok": true
+      },
+      {
+        "name": "一句话新建Bot、启动真实本机测试进程并读回结论",
+        "ok": true
+      },
+      {
+        "name": "撤销主角色立即停止跨Bot屏幕任务，交还后不再读图或点击",
+        "ok": true
+      },
+      {
+        "name": "最终工具结论持久化且每轮只保存一次",
+        "ok": true
+      },
+      {
+        "name": "冷启动恢复主Bot、执行结论和审计，未自动重跑",
+        "ok": true
+      },
+      {
+        "name": "显示偏好经真实IPC落盘并在冷启动后恢复",
+        "ok": true
+      }
+    ],
+    "requests": [
+      {
+        "model": "fixture-a",
+        "step": 1,
+        "images": 0,
+        "tools": 26
+      },
+      {
+        "model": "fixture-a",
+        "step": 2,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-b",
+        "step": 1,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-b",
+        "step": 2,
+        "images": 1,
+        "tools": 6
+      },
+      {
+        "model": "fixture-b",
+        "step": 3,
+        "images": 2,
+        "tools": 6
+      },
+      {
+        "model": "fixture-a",
+        "step": 3,
+        "images": 2,
+        "tools": 26
+      },
+      {
+        "model": "fixture-a",
+        "step": 4,
+        "images": 2,
+        "tools": 26
+      },
+      {
+        "model": "fixture-deny",
+        "step": 1,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-deny",
+        "step": 2,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-deny",
+        "step": 3,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-manage",
+        "step": 1,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-manage",
+        "step": 2,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-manage",
+        "step": 3,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-manage",
+        "step": 4,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-manage",
+        "step": 5,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-scope",
+        "step": 1,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-scope",
+        "step": 2,
+        "images": 2,
+        "tools": 26
+      }
+    ]
+  },
+  "packagedActionBudget": {
+    "version": "0.0.6",
+    "actualVersion": "0.0.6",
+    "actualIdentity": {
+      "version": "0.0.6",
+      "runtimeSha256": "91132c3aff998b35fc91bee4837091c8916163bc2dde8a4b25fc93878dd88853",
+      "packageIdentity": {
+        "name": "openbot",
+        "version": "0.0.6",
+        "main": "main.js",
+        "dependencies": {
+          "@earendil-works/pi-agent-core": "1.3.0",
+          "@earendil-works/pi-ai": "1.3.0"
+        }
+      },
+      "embeddedSourceSha256": "a597b3de69b251f8a83489b3c89dcd3587aa6f6d2d52eadab3eb103b98feb482"
+    },
+    "sourceSha256": "a597b3de69b251f8a83489b3c89dcd3587aa6f6d2d52eadab3eb103b98feb482",
+    "realElectron": true,
+    "realProviders": false,
+    "generatedAt": "2026-10-18T04:42:58.062Z",
+    "results": [
+      {
+        "name": "被测原生App版本和运行源码指纹与本轮源码对应",
+        "ok": true,
+        "evidence": {
+          "actualVersion": "0.0.6",
+          "sourceSha256": "a597b3de69b251f8a83489b3c89dcd3587aa6f6d2d52eadab3eb103b98feb482",
+          "runtimeSha256": "91132c3aff998b35fc91bee4837091c8916163bc2dde8a4b25fc93878dd88853",
+          "packageIdentityVerified": true,
+          "executable": "OpenBot"
+        }
+      },
+      {
+        "name": "pi跨轮新图后的重复请求与模型伪造额度均不增加实际点击",
+        "ok": true,
+        "evidence": {
+          "targetCount": 1,
+          "clickApprovals": 1,
+          "taskId": "action_eca98a7b-40af-4857-a2d8-ba9312df278f",
+          "remaining": 0,
+          "completion": "unknown"
+        }
+      },
+      {
+        "name": "legacy跨轮新图后的重复请求与模型伪造额度均不增加实际点击",
+        "ok": true,
+        "evidence": {
+          "targetCount": 1,
+          "clickApprovals": 1,
+          "taskId": "action_b2f721c3-2890-4e1c-b12e-64588735aedb",
+          "remaining": 0,
+          "completion": "unknown"
+        }
+      },
+      {
+        "name": "显式页面文字条件由宿主核查，与模型结束文本分开记录",
+        "ok": true,
+        "evidence": {
+          "completion": {
+            "status": "confirmed",
+            "source": "host-declared-browser-checks",
+            "checkedAt": 1792298575688,
+            "checks": [
+              {
+                "screenBotId": "budget_confirm",
+                "kind": "text-includes",
+                "status": "confirmed",
+                "source": "browser-dom",
+                "screenId": "screen_budget_confirm",
+                "checkedAt": 1792298575688,
+                "generation": 1,
+                "inputRevision": 1
+              }
+            ]
+          },
+          "modelRequests": 2
+        }
+      },
+      {
+        "name": "模型提前宣称完成不会把未满足的页面条件登记为成功",
+        "ok": true,
+        "evidence": {
+          "completion": "unmet",
+          "taskStatus": "needs-review"
+        }
+      },
+      {
+        "name": "用户允许的原生双击正常触发dblclick，并持久扣减两次额度",
+        "ok": true,
+        "evidence": {
+          "clicks": 2,
+          "doubleClicks": 1,
+          "units": 2
+        }
+      },
+      {
+        "name": "有限用户预算允许三轮相同文字输入，通用重复闸门不误拦",
+        "ok": true,
+        "evidence": {
+          "value": "aaa",
+          "inputs": 3,
+          "completion": "confirmed"
+        }
+      },
+      {
+        "name": "冷启动保留已用额度且不重放；更换上下文与streamId不能重授原消息额度",
+        "ok": true,
+        "evidence": {
+          "taskCount": 6,
+          "noModelRequestsOnRestart": true,
+          "replayRejected": true
+        }
+      },
+      {
+        "name": "伪造上下文的用户角色、消息来源和请求约束不能替代已保存用户授权",
+        "ok": true,
+        "evidence": {
+          "sourceRejected": true,
+          "noAdditionalModelCalls": true
+        }
+      }
+    ],
+    "requests": [
+      {
+        "botId": "budget_pi",
+        "step": 1,
+        "images": 0,
+        "imageSha256": null
+      },
+      {
+        "botId": "budget_pi",
+        "step": 2,
+        "images": 1,
+        "imageSha256": "4b55e7928d590b281d947fc43391edc775313ca03e1382e34b6d7c10707a99ec"
+      },
+      {
+        "botId": "budget_pi",
+        "step": 3,
+        "images": 2,
+        "imageSha256": "3781a97f33912ac6afd396b608fae6349763bb2cbc370009e0be3e6d1b9fdffe"
+      },
+      {
+        "botId": "budget_pi",
+        "step": 4,
+        "images": 2,
+        "imageSha256": "3781a97f33912ac6afd396b608fae6349763bb2cbc370009e0be3e6d1b9fdffe"
+      },
+      {
+        "botId": "budget_pi",
+        "step": 5,
+        "images": 2,
+        "imageSha256": "3781a97f33912ac6afd396b608fae6349763bb2cbc370009e0be3e6d1b9fdffe"
+      },
+      {
+        "botId": "budget_legacy",
+        "step": 1,
+        "images": 0,
+        "imageSha256": null
+      },
+      {
+        "botId": "budget_legacy",
+        "step": 2,
+        "images": 1,
+        "imageSha256": "4b55e7928d590b281d947fc43391edc775313ca03e1382e34b6d7c10707a99ec"
+      },
+      {
+        "botId": "budget_legacy",
+        "step": 3,
+        "images": 2,
+        "imageSha256": "3781a97f33912ac6afd396b608fae6349763bb2cbc370009e0be3e6d1b9fdffe"
+      },
+      {
+        "botId": "budget_legacy",
+        "step": 4,
+        "images": 2,
+        "imageSha256": "3781a97f33912ac6afd396b608fae6349763bb2cbc370009e0be3e6d1b9fdffe"
+      },
+      {
+        "botId": "budget_legacy",
+        "step": 5,
+        "images": 2,
+        "imageSha256": "3781a97f33912ac6afd396b608fae6349763bb2cbc370009e0be3e6d1b9fdffe"
+      },
+      {
+        "botId": "budget_confirm",
+        "step": 1,
+        "images": 0,
+        "imageSha256": null
+      },
+      {
+        "botId": "budget_confirm",
+        "step": 2,
+        "images": 1,
+        "imageSha256": "4b55e7928d590b281d947fc43391edc775313ca03e1382e34b6d7c10707a99ec"
+      },
+      {
+        "botId": "budget_unmet",
+        "step": 1,
+        "images": 0,
+        "imageSha256": null
+      },
+      {
+        "botId": "budget_unmet",
+        "step": 2,
+        "images": 1,
+        "imageSha256": "4b55e7928d590b281d947fc43391edc775313ca03e1382e34b6d7c10707a99ec"
+      },
+      {
+        "botId": "budget_double",
+        "step": 1,
+        "images": 0,
+        "imageSha256": null
+      },
+      {
+        "botId": "budget_double",
+        "step": 2,
+        "images": 1,
+        "imageSha256": "4b55e7928d590b281d947fc43391edc775313ca03e1382e34b6d7c10707a99ec"
+      },
+      {
+        "botId": "budget_type",
+        "step": 1,
+        "images": 0,
+        "imageSha256": null
+      },
+      {
+        "botId": "budget_type",
+        "step": 2,
+        "images": 1,
+        "imageSha256": "4b55e7928d590b281d947fc43391edc775313ca03e1382e34b6d7c10707a99ec"
+      },
+      {
+        "botId": "budget_type",
+        "step": 3,
+        "images": 2,
+        "imageSha256": "a4b36cd53b05f35e96ab4e895d7205a715a53f2eb1d648137f338c004e1a8615"
+      },
+      {
+        "botId": "budget_type",
+        "step": 4,
+        "images": 2,
+        "imageSha256": "1f0a3f2f7ac90b6e3e2616ef2cd584b0102edb357bf9a254de4136061967b78e"
+      },
+      {
+        "botId": "budget_type",
+        "step": 5,
+        "images": 2,
+        "imageSha256": "48b6503aaa3e0c297085bb6ab98b8bb6cbd5ae2dd31ae6609b70d09a7bd42923"
+      }
+    ],
+    "passed": 9,
+    "failed": 0
+  },
+  "packagedObservation": {
+    "version": "0.0.6",
+    "environment": "Real Electron/Chromium, owned localhost pages; deterministic barrier fault injection; no model or paid requests",
+    "generatedAt": "2026-10-18T04:42:59.630Z",
+    "results": [
+      {
+        "name": "真实 Chromium 初始观察建立独立屏幕许可",
+        "ok": true,
+        "evidence": {
+          "alpha": {
+            "generation": 1,
+            "inputRevision": 0,
+            "observedRevision": 0,
+            "paintSequence": 2,
+            "observationSource": "capture-page",
+            "imageSha256": "7d2c4c5b96b830563f1c6692f1e790fdc54c483e6b972a45508693061b147323"
+          },
+          "beta": {
+            "generation": 1,
+            "inputRevision": 0,
+            "observedRevision": 0,
+            "paintSequence": 1,
+            "observationSource": "capture-page",
+            "imageSha256": "7d2c4c5b96b830563f1c6692f1e790fdc54c483e6b972a45508693061b147323"
+          },
+          "initialCaptureAttempts": {
+            "observe_alpha": 1,
+            "observe_beta": 1
+          }
+        }
+      },
+      {
+        "name": "输入消耗许可，立即重复输入和人工预览均不能续用旧观察",
+        "ok": true,
+        "evidence": {
+          "appliedRevision": 1,
+          "rejected": "SCREEN_NEEDS_OBSERVATION",
+          "observedRevision": null
+        }
+      },
+      {
+        "name": "真实点击恰好一次，动作后新重绘才建立新的观察许可",
+        "ok": true,
+        "evidence": {
+          "generation": 1,
+          "inputRevision": 1,
+          "observedRevision": 1,
+          "paintSequence": 4,
+          "observationSource": "post-input-paint",
+          "imageSha256": "6ff0fef948f238f3554e3efc0590a1df8b18d58e4d487a894f28570ddd92008f",
+          "targetClicks": 1
+        }
+      },
+      {
+        "name": "无页面变化的输入也可通过后续真实重绘重新观察",
+        "ok": true,
+        "evidence": {
+          "generation": 1,
+          "inputRevision": 2,
+          "observedRevision": 2,
+          "paintSequence": 6,
+          "observationSource": "post-input-paint",
+          "imageSha256": "1e25de45c18303de2f377e6e6dda936702df9aaadd4dfc9220a29b5586371b2c",
+          "targetClicks": 1
+        }
+      },
+      {
+        "name": "一屏等待观察时另一屏继续，接管立即废弃在途观察",
+        "ok": true,
+        "evidence": {
+          "alphaCode": "STALE_SCREEN",
+          "beta": {
+            "generation": 1,
+            "inputRevision": 1,
+            "observedRevision": 1,
+            "paintSequence": 3,
+            "observationSource": "post-input-paint",
+            "imageSha256": "6ff0fef948f238f3554e3efc0590a1df8b18d58e4d487a894f28570ddd92008f"
+          },
+          "betaClicks": 1
+        }
+      },
+      {
+        "name": "交还后重新重绘并绑定新控制代次，迟到旧结果不能授权",
+        "ok": true,
+        "evidence": {
+          "generation": 3,
+          "inputRevision": 3,
+          "observedRevision": 3,
+          "paintSequence": 7,
+          "observationSource": "post-input-paint",
+          "imageSha256": "1e25de45c18303de2f377e6e6dda936702df9aaadd4dfc9220a29b5586371b2c"
+        }
+      },
+      {
+        "name": "取消在途观察后保持许可失效，不能再发输入",
+        "ok": true,
+        "evidence": {
+          "code": "ABORTED",
+          "inputRevision": 4,
+          "observedRevision": null
+        }
+      },
+      {
+        "name": "关闭废弃在途画面，重开屏幕不继承旧输入许可",
+        "ok": true,
+        "evidence": {
+          "code": "SCREEN_CLOSED",
+          "reopened": {
+            "generation": 5,
+            "inputRevision": 0,
+            "observedRevision": 0,
+            "paintSequence": 0,
+            "observationSource": "capture-page",
+            "imageSha256": "7d2c4c5b96b830563f1c6692f1e790fdc54c483e6b972a45508693061b147323"
+          },
+          "targetClicks": 0,
+          "initialCaptureAttempts": 1
+        }
+      }
+    ],
+    "passed": 8,
+    "failed": 0
+  },
+  "dmgMount": {
+    "ok": true,
+    "version": "0.0.6",
+    "readOnly": true,
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.6-dev/dist/OpenBot-0.0.6-arm64.dmg",
+    "dmgSha256": "76e1d4efe52891c7fb8555fe077b29837759753613514b2d70534635c6a2a896",
+    "comparisons": [
+      {
+        "file": "Contents/Resources/app.asar",
+        "sha256": "729c34d8ddfdfd3ab4dbd20ab796de85da904c54d5e6d137b3db28fec4622c0a",
+        "match": true
+      },
+      {
+        "file": "Contents/MacOS/OpenBot",
+        "sha256": "808fa347b0df8757cde3d756370d8680d658f0723aeadfe7e35bd7a8464f2c4d",
+        "match": true
+      },
+      {
+        "file": "Contents/Info.plist",
+        "sha256": "506750e56c0743d74eae420db951acca7465127d7e68d8cf51e79e664ef68e10",
+        "match": true
+      }
+    ],
+    "signatureExitCode": 0
+  },
+  "backendCompatibility": {
+    "ok": true,
+    "unchangedBackendFiles": {
+      "main.js": "532888d595550f604558acd0830f5e2e04691545c4678da5a5b5cbfa4ffb7bbc",
+      "preload.js": "84270885af70848ed0fe22c549724ff0783bd18875814461816c26490f8419cf",
+      "src/action-completion.js": "3d3c2a371c2ddf41d03c2e0be8fdc7dd702341f9083cd649ece32f58bb6dcbcf",
+      "src/action-contract.js": "3181c99da37808028e5dfa415c3d58e5ba6a569276277df339729fc76eaf8175",
+      "src/action-ledger.js": "1baa40498822d50a5f73d1cea56cfa39446ffa543957f539d9b45adaff5a43c7",
+      "src/agent-driver.js": "2437a595acbbad005a78004b1b46f6f008b6400aa2df6d5f9c4559329b4a8cfe",
+      "src/agent-health.js": "e1aff61357cdbc7a0608f97fc41c8e42fa01d1588253c68d6f39b7c2e83d7ad2",
+      "src/agent-runtime.js": "fb560c674cac8583ab19cbfc423266114f50e609359ec3c2b2c2fb5680ff8614",
+      "src/agents.js": "2f7d80e7eeaef32127bf8f2de434711e0b5461f04b8dc8a03e3787e2342a4736",
+      "src/channel-hub.js": "fc5e05d129999605d27a8263a7241d0295307abd92e5cebbd185e2cd33efd69e",
+      "src/config.js": "cafef9e81c481813b946af15b7fae8b410f0c0d4c6d3344b2c48f986ba4cde54",
+      "src/context.js": "2bd81d8a932b0cb0155b25a51593ea6ebd344abd843d17d51b8e076c1b34cbff",
+      "src/desktop-tools.js": "3d26381c8afe6d67e3814d889e203c0c9d844569875c3fd7f66fbf3467f22ffa",
+      "src/environment.js": "42714d3e609525459fdd85ff8d8c37163093c6252d28b674f01f2e6c3aa59160",
+      "src/fleet.js": "a3eab68c8ee2428d6457b47e19800df12c89c6d0c0331cd25f7634c7deeb0712",
+      "src/keys.js": "342cc81bbcb0935cb27866a03ba1cd1b5ede006fbf807a9cb45363ee5df0c21c",
+      "src/llm.js": "9f20ada9d6f75c372929eab5b58dcaf23a5ffcfad84ca38212cf854398bbca8a",
+      "src/migration.js": "cd1b1bd1574a48558bcd5dec2a427d804e8893db9f641435841c7ed20ec2aa4f",
+      "src/network.js": "fb6ac12632bd0f4cb63467eb0b096ce9684eec72800a6d3590a34736b27b148c",
+      "src/persistence.js": "7e280260536707ec4dc900354a5f9d88a70634c6f18e3d8dfcd370e7b6322a40",
+      "src/pi-agent.js": "ef15f5eeac2ab01983aaab530c85da45ec63e66c198294a5cf8ce1ecea7ce00d",
+      "src/remote.js": "6c57f584c754c4b38d8a5bcd0f5ba58829d057ae942fd027ff25422edda9212b",
+      "src/screen.js": "73b6a2f89f55d30c1961bf483f8f52095595516b1547f386d9b7112074ee6a1d",
+      "src/secrets.js": "caf33a8d62bba984f3b63439a607a7fb320ee38501e10703091be20eb21dc928",
+      "src/state.js": "8cce3d95039bd9ea7ba282d8bbeae0477a87fc2621c23a29c56a0c7189d694e3",
+      "src/store.js": "bc97993a2f3e98f86a65ae4f7e43c9abd7097e5ac516e7475b66f94d0e3db3eb",
+      "src/tailscale.js": "7a3c15ac96e0799103f7c68e2be37510766564b5a0cab61f39cbc7a586b74996",
+      "src/tasks.js": "d38ccec23496cc6d778d3bd336d996a8485dfc85a3aa40e2426359957c881e7b",
+      "src/telegram.js": "5147fe73c4a5d2a90b7157b9968b5b10f72ae0bca3df421a7871628e92310543",
+      "src/tool-history.js": "5041e60b970e679340a765cd9b17f5cc7273b0681ec13e030e47194f708ff230",
+      "src/tools.js": "da277b6f4ea459169510c86e7d5c686fc31c57e28a91270046f55383a16f2061",
+      "src/vault.js": "dcb65f79a75316bbd6cff8be19eb318509f713df9e2753c9f739d2a37a317fba"
+    },
+    "dependencyDeclarationsUnchanged": true,
+    "previousRealProviderEvidence": "releases/0.0.5-verification.json",
+    "newPaidTests": false,
+    "scope": "Backend source and declared runtime dependencies are byte-identical; renderer and product version change independently."
+  },
+  "uiVerification": {
+    "reviewer": "cxluna",
+    "desktop": {
+      "width": 1440,
+      "height": 860,
+      "horizontalOverflow": false
+    },
+    "narrow": {
+      "width": 980,
+      "height": 640,
+      "horizontalOverflow": false
+    },
+    "advancedSettingsDefault": "collapsed even with legacy configOpen:true; current-window choice survives snapshot refresh",
+    "lowFrequencyActions": "More → Delegate / Context / Advanced settings",
+    "screenControls": "Preview, takeover and hand-back remain independent of advanced settings",
+    "detailPreferences": "Progress and tool details retain independent saved preferences",
+    "finalPackagedScreenshot": {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.6/ui-verification/packaged-app.png",
+      "reviewer": "cxluna",
+      "visibleVersion": "0.0.6",
+      "advancedParametersHidden": true,
+      "screenWorkspaceVisible": true,
+      "obviousLayoutRegression": false,
+      "limits": "Idle screen in this screenshot; interactive takeover is proven by the separate native checks, and menu contents by Web checks."
+    }
+  },
+  "designWarnings": [
+    {
+      "antipattern": "undersized-ui-text",
+      "name": "Undersized functional text",
+      "description": "Interactive and content-bearing UI text (links, buttons, nav items, labels, table cells, meta rows, timecodes) below 11px is a legibility failure, not a style choice. WCAG sets no absolute pixel floor, but functional text under 11px is a defensible quality bar: it fails on high-DPI and small viewports and it degrades tap and read targets. The 11px floor holds even inside a footer; only non-interactive legal smallprint gets the softer 10px floor. Being ON the DESIGN.md size ramp does not exempt a value here: adding 8px to the ramp launders the token but not the legibility problem, and that is exactly the escape hatch this rule closes. Exempts sup/sub, visually-hidden (sr-only) text, and code/terminal contexts. Decorative letterspaced micro-labels are still functional and stay in scope.",
+      "severity": "warning",
+      "category": "quality",
+      "file": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.6-dev/renderer/index.html",
+      "line": 0,
+      "snippet": "10.5px functional text \"v0.0.6\" (below 11px floor)"
+    },
+    {
+      "antipattern": "tiny-text",
+      "name": "Tiny body text",
+      "description": "Body text below 12px is hard to read, especially on high-DPI screens. Use at least 14px for body content, 16px is ideal.",
+      "severity": "warning",
+      "category": "quality",
+      "file": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.6-dev/renderer/index.html",
+      "line": 0,
+      "snippet": "11px body text"
+    }
+  ],
+  "priorAttempts": "releases/0.0.6-prior-attempts.json",
+  "acceptanceDecision": "Required deterministic and packaged checks passed; preview delivered locally. No new paid tests or remote publication.",
+  "limitations": [
+    "Current screens are Chromium browsers, not full OS desktops.",
+    "Budgets constrain declared browser input counts; they do not provide arbitrary business exactly-once outcomes or cover all external tools.",
+    "Natural-language count convenience grammar is deliberately limited; ambiguous tasks require conversational clarification.",
+    "A confirmed DOM condition proves the declared page value at that check, not an external transaction.",
+    "Uncertain effects and tasks without a reliable business condition remain needs-review.",
+    "Ledger capacity/archival, complete execution-host responsibility links, remote screens, DSH adapter and full L3/L4 acceptance remain future work."
+  ],
+  "evidence": [
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.6/final-verification/unit/command.log",
+      "bytes": 44644,
+      "sha256": "4d617b0bdbdf7b172044cbb4c75f13d52677bbfbfe1e1efa0fc67c3aad376474"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.6/final-verification/web/command.log",
+      "bytes": 4478,
+      "sha256": "98e751724b7d157eab42038cfaa6dfa9066cd9d58bc4c7333a84a179cbaa7188"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.6/final-verification/native-computer-use-corrected/computer-use-receipt.json",
+      "bytes": 3534,
+      "sha256": "c33d5dd203461172384591bb0edb395c07ff4aaf4eeb3da3c6371cc93825e44b"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.6/final-verification/native-action-budget/action-budget-receipt.json",
+      "bytes": 6911,
+      "sha256": "7ed130ffd4eed6967bc6c8f268a9fb2b487ae42d3478aee0feb02603fd799268"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.6/final-verification/native-observation/screen-observation-receipt.json",
+      "bytes": 3829,
+      "sha256": "71c5ac6378181c9110f441ee9924e21ee18bab36c69183901d5005bf486de55f"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.6/final-verification/app-smoke/command.log",
+      "bytes": 4946,
+      "sha256": "201c1ec394d92415254b3885f063571d0410c26940cbb09c0a0de190510d069c"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.6/final-verification/release-integrity/command.log",
+      "bytes": 649,
+      "sha256": "bb4f7de0655bec40fe0e334603162aae75b63d6fd9d3f42ce4a29b38c377022c"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.6/final-verification/mounted-app.json",
+      "bytes": 767,
+      "sha256": "46b7692d5fd8550c8320f6bf6050a135cd9519e7a7a9bfcc7e8d4dbb6885f9b2"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.6/backend-compatibility.json",
+      "bytes": 3237,
+      "sha256": "aa01fa55e2820d5ed782f12d4d0b10c5b937c6f6cb57558b53bce8cd1eb028fc"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.6/ui-verification/default-desktop.png",
+      "bytes": 98889,
+      "sha256": "7aeac433bae7f5e16e64099e7ef99939c52d378ed1b596ec13ed271ecfaefe47"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.6/ui-verification/default-narrow.png",
+      "bytes": 89353,
+      "sha256": "c4a4101ffc6c42a673263c0514166d955548ab5eff43cd577135e7863aeb04ca"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.6/ui-verification/design-detect.json",
+      "bytes": 1561,
+      "sha256": "2a576018d56b43282a4ffd323dcab8fc53aca0b2f6b6b8184e99155ccd51cfec"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.6/ui-verification/packaged-app.png",
+      "bytes": 94258,
+      "sha256": "15a771ceaa7f9dc5715d746634815b826aeb70fc43bfbd3fde85b0a0b37e7b59"
+    }
+  ],
+  "credentialScan": {
+    "ok": true,
+    "privateCredentialsScanned": 2,
+    "filesScanned": 137,
+    "leaks": 0,
+    "scope": "Tracked/new source, metadata and final packaged App ASAR before source freeze."
+  },
+  "sourceCommit": "3901373ac844b46f07eaa0ce77c0f49e701216c1",
+  "sourceArchiveNote": "The source tag contains the verified pre-delivery record; this post-delivery sidecar adds actual source-tag and delivery metadata without changing runtime files."
+}

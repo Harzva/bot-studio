@@ -1,0 +1,20 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {openHumanTeamCore}=require('../src/human-team-core');
+const {createHumanTeamDesktop}=require('../src/human-team-desktop');
+test('lost business response survives desktop restart and uses the same durable receipt',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ob-human-receipts-'));
+  const principal={issuer:'https://identity.example.test',id:'alice',name:'Alice',email:'alice@example.test',emailVerified:true,sessionId:'session1'};
+  const core=await openHumanTeamCore({dir:path.join(dir,'core')});let drop=true,app;
+  const calls=[],client={async principal(){return principal;},close(){},async request(action,value){calls.push({action,value});const result=core.dispatch(principal,action,value);if(drop){drop=false;throw Object.assign(new Error('Response lost after remote commit'),{code:'HT_CLIENT_NETWORK'});}return result;}};
+  const open=()=>createHumanTeamDesktop({dir:path.join(dir,'desktop'),client,getBots:()=>[],getPrimaryBotId:()=>null,model:{available:()=>false,close(){}}});
+  t.after(async()=>{await app?.close();await core.close();fs.rmSync(dir,{recursive:true,force:true});});
+  app=await open();await assert.rejects(app.handle('createTeam',{name:'一支团队',operationId:'first-ui-attempt'}),{code:'HT_CLIENT_NETWORK'});
+  await app.close();app=await open();
+  const result=await app.handle('createTeam',{name:'一支团队',operationId:'new-ui-attempt-after-restart'});
+  assert.equal(result.result.duplicate,true);assert.equal(calls[1].value.operationId,'first-ui-attempt');assert.equal(core.dispatch(principal,'state',{}).teams.length,1);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,'desktop/desktop.json'))).pendingOperations,{});
+  await app.handle('createTeam',{name:'一支团队',operationId:'intentional-second-team'});assert.equal(core.dispatch(principal,'state',{}).teams.length,2);
+});

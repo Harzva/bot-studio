@@ -1,0 +1,86 @@
+{
+  "version": "0.8.0",
+  "policy": "Retain development logs and failed native receipts with original hashes. Causes remain unclassified unless explicitly reviewed; final passes do not erase earlier attempts. One bounded nine-test plan uses two process phases; initial setup failure retained, only the unattempted ninth test continued, no completed model tests repeated and no automatic paid retries.",
+  "attempts": [
+    {
+      "stage": "prior-attempts/live-before-worker-setup-receipt.json",
+      "status": "test-fixture-failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.0/final-verification/prior-attempts/live-before-worker-setup-receipt.json",
+      "sha256": "dee655aa33170324b7cd706acc6e0583859ac9ee56b60cbf0fe69f98f3fd6800",
+      "detail": "Both subscription baselines passed8/8. The unattempted worker case stopped during test-only saveState/primarySet setup before its first model request: stale renderer autosave removed the bridge-inserted Bots. Original receipt/log and parent command are retained. Only the previously unattempted worker phase may resume through real DOM creation under the remaining conservative12-call allowance; no completed provider test is rerun.",
+      "classificationEvidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.0/final-verification/prior-attempts/live-before-worker-setup-receipt.json.classification.json",
+      "classificationSha256": "91691075294dc518337a0cb458db7662b6e71193b61904ae0fb8c9e57aa470ad",
+      "version": "0.8.0",
+      "passed": 8,
+      "failed": 1,
+      "realProviders": true,
+      "testedBuild": {
+        "version": "0.8.0",
+        "packaged": true,
+        "sourceSha256": "e467deab9ddf8d1cbef515adcf8ae2ea5997648b36c8b5153f7d38cbe111ba66"
+      }
+    },
+    {
+      "stage": "prior-attempts/unit-provenance-fixture-dependency.log",
+      "status": "test-fixture-failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.0/final-verification/prior-attempts/unit-provenance-fixture-dependency.log",
+      "sha256": "ee5b486f73268a843c8c1390cc45ef8c325dcb75c53c6d69d8d573e1593d898b",
+      "detail": "Two existing real-main VM provenance fixtures omitted the newly extracted beforeBrowserEnqueue dependency, causing the dispatch fixture to return false and its follow-up task to be undefined. The fixture now extracts and injects the real main helper. No product assertion was relaxed; focused13/13 and full835/835 passed after the fixture dependency fix.",
+      "classificationEvidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.0/final-verification/prior-attempts/unit-provenance-fixture-dependency.log.classification.json",
+      "classificationSha256": "71ad2b38807263a67252b3e88965c11df551b040940c96eac89882009c21dfe3",
+      "passed": 833,
+      "total": 835
+    },
+    {
+      "stage": "native-action-budget/action-budget-receipt.json",
+      "status": "test-fixture-failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.0/final-verification/native-action-budget/action-budget-receipt.json",
+      "sha256": "b04db9859ad464705fc48099844673c72afecebfc295b83523e0ac14fbe3d004",
+      "detail": "The repeated-source request was rejected by the durable action ledger, but this established native fixture matched the old contiguous wording 已有持久任务. The source-task ledger now says 已有持久动作任务. The assertion now checks the unchanged refusal meaning 不能重新授予动作额度 and still requires identical model/input counters; runtime and packaged App are unchanged.",
+      "classificationEvidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.0/final-verification/native-action-budget/action-budget-receipt.json.classification.json",
+      "classificationSha256": "6f88b808eba2a4ec8527a5a8d6f2db3d78912d3cbe079f5dd66afd56d38a787a",
+      "version": "0.8.0",
+      "passed": 13,
+      "failed": 1,
+      "realProviders": false
+    },
+    {
+      "stage": "native-worker-computer-use/worker-cu-receipt.json",
+      "status": "test-fixture-failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.0/final-verification/native-worker-computer-use/worker-cu-receipt.json",
+      "sha256": "2a9fdb862ab42f300d25ee1876b14f150edf1e6c9c2e7e716303650979995319",
+      "detail": "Audit join selected the newer shared-policy approval projection (ok:true, no decision) instead of the separately persisted human decision. The fixture must join decision=allowed explicitly.",
+      "classificationEvidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.0/final-verification/native-worker-computer-use/worker-cu-receipt.json.classification.json",
+      "classificationSha256": "97e2f8543352b42b749c29e1090cc92c3ff217a7d72c82a2bddfc71917c822ac",
+      "version": "0.8.0",
+      "passed": 3,
+      "failed": 1,
+      "ok": false,
+      "realProviders": false,
+      "testedBuild": {
+        "version": "0.8.0",
+        "packaged": true,
+        "sourceSha256": "823da0f5f1cb1d38f34b6bfe584e8bb7bf86ae895e7b19d48ba7f44afb22e8e5"
+      }
+    },
+    {
+      "stage": "native-worker-computer-use-attempt-2/worker-computer-use-receipt.json",
+      "status": "product-regression",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.0/final-verification/native-worker-computer-use-attempt-2/worker-computer-use-receipt.json",
+      "sha256": "6ce9b43241b36f89c0f191aa685d9b5fc2c689bdbff6da5c9f115a91ddb5aaa7",
+      "detail": "tasks_wait returned a failed TaskBoard record with a nonempty error; the generic isFailed wrapper converted this status-query result to ok:false and dropped structured task status/completion, preventing the primary fixture from reading the actual failed result.",
+      "classificationEvidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.0/final-verification/native-worker-computer-use-attempt-2/worker-computer-use-receipt.json.classification.json",
+      "classificationSha256": "3b2ab5ca395c9f7cceeb0ca74f771f5ad1a56c936051d7a14c3d1ad26e47142c",
+      "version": "0.8.0",
+      "passed": 5,
+      "failed": 1,
+      "ok": false,
+      "realProviders": false,
+      "testedBuild": {
+        "version": "0.8.0",
+        "packaged": true,
+        "sourceSha256": "823da0f5f1cb1d38f34b6bfe584e8bb7bf86ae895e7b19d48ba7f44afb22e8e5"
+      }
+    }
+  ]
+}

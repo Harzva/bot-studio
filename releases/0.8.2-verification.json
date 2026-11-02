@@ -1,0 +1,275 @@
+{
+  "product": "OpenBot",
+  "version": "0.8.2",
+  "iteration": 17,
+  "date": "2026-10-19",
+  "stage": "prerelease",
+  "status": "released",
+  "generatedAt": "2026-10-19T00:21:11.389Z",
+  "runtimeSourceCommit": "f1fbcf004073188b865961f1792e3db3f05dd0ba",
+  "sourceRef": "refs/tags/v0.8.2",
+  "sourceCommit": "1442c68fbacae3bfbbbf5899d756cfc82ad257f9",
+  "tag": "v0.8.2",
+  "sourceSha256": "7aad0b8b39fadcff4facc84f3d6f05b407f64e2adc24c08040a3b57773af8e6e",
+  "asarSha256": "3f13c464d1f832aec0914b5eca918d39a97fe8a0ef9e9f25bef5fee68a7a2e3d",
+  "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+  "dmgSha256": "a336bec3ee01d610f7060c61c15b92507bbf7c1f7a237945b7394f4e0ad0ca9d",
+  "signature": "ad-hoc; not notarized",
+  "sourceFingerprint": {
+    "files": {
+      "main.js": "ea771fb786389783735b41c3d7f41217aa8a9ea0f7db2f83ced2c4cb106e9f07",
+      "preload.js": "1ff79935aac368465668dd1eef00d2272b2e8bac321fd003c4b409a3e4659260",
+      "package.json": "d953e6e710b1ebe769f170c8b07756aeb410ba36bc15a6d29a5f32772519e8e2",
+      "package-lock.json": "e1cafdc8b3cdafdc13324860ba311e35ee232f2daa6dff031e3cf7cdfc5004b2",
+      "LICENSE": "0ca5e15545b57ba16a95c2f5948628aff9d9b4238ed01bf8ea873f02ae3151bb",
+      "THIRD_PARTY_LICENSES.txt": "9779bfa1c3f500aedc0e00d205e8c73cd6711cc4a4fd270c63e02352d4382670",
+      "src/action-completion.js": "3d3c2a371c2ddf41d03c2e0be8fdc7dd702341f9083cd649ece32f58bb6dcbcf",
+      "src/action-contract.js": "fe3ed861bae921e353a059b4fe648823cd366be18f458b322c26c53bad848faa",
+      "src/action-ledger.js": "eeea194f3e0a33c7da9440b6c1737908551e43780a2e944c676341018e015574",
+      "src/agent-driver.js": "2437a595acbbad005a78004b1b46f6f008b6400aa2df6d5f9c4559329b4a8cfe",
+      "src/agent-health.js": "576b62b8ec6e8042e3a73b01adadb4e7ce9fd591e9d9e960a871f15ab17fe9a6",
+      "src/agent-runtime.js": "97772df61305113a1521d30e726d82417dc49c14d8dc4b499d1ee11ec165a934",
+      "src/agents.js": "6de1be837de953eb443bda2abfe2a28156a4d4e82d6b992070e225b2813c4b9f",
+      "src/board-layout.js": "0fd3cfa873ab2b4fb768ca6069b5ffd0f5e2f776707e69265d1acba751f482c2",
+      "src/channel-hub.js": "67051525d4774cb7a83682123ba6c9528f9f1285ba0cfc4b31726e71eeaf00f9",
+      "src/companion-preload.js": "7f3af4b2bc51d11d37b0fc45235c6c7a2b649d657f664cc51e40128328eb6555",
+      "src/companion-window.js": "92b5652deb62702f26a59fd8f9d7d0b1018e668e15d14b9f8a336dc9bf7b385d",
+      "src/config.js": "cafef9e81c481813b946af15b7fae8b410f0c0d4c6d3344b2c48f986ba4cde54",
+      "src/context.js": "2bd81d8a932b0cb0155b25a51593ea6ebd344abd843d17d51b8e076c1b34cbff",
+      "src/delegation-graph.js": "44ff5f025f5a07526aad6ba22c46c30a9bb43972f276047e1d09d6d72c3de28f",
+      "src/delegation.js": "2554008fc62e6d4e1fa462b6f8374173b6533fb0426cc2b2d6e96e0cc9e6d68d",
+      "src/desktop-tools.js": "ac47103f01d8bfd3a70cfb2b2a6d34bdaf2a2381574ed78226cecc9a2ef539f5",
+      "src/environment.js": "42714d3e609525459fdd85ff8d8c37163093c6252d28b674f01f2e6c3aa59160",
+      "src/execution-hosts.js": "e581d689427774e19aaac8617ec8e89ac2b0c582f37f7a1eb514e311c3e00bdd",
+      "src/fleet-hygiene.js": "755ddb345e268d2f87313998f4c88e216041ff998da7a804c7af5a09fb5099d9",
+      "src/fleet.js": "2f955c2447bb9f3b906a03ffb58021f479788f91663ebc064561cefb5b3a6384",
+      "src/keys.js": "342cc81bbcb0935cb27866a03ba1cd1b5ede006fbf807a9cb45363ee5df0c21c",
+      "src/llm.js": "9f20ada9d6f75c372929eab5b58dcaf23a5ffcfad84ca38212cf854398bbca8a",
+      "src/migration.js": "873448be36b1729a9dacaebdabba0c67da728f29de6d12b28ecddef797f24e2c",
+      "src/network.js": "fb6ac12632bd0f4cb63467eb0b096ce9684eec72800a6d3590a34736b27b148c",
+      "src/organization.js": "4a559b8c758b18a4f53dfb0f1337291503cf6332953dcdd5cae85978b1cc9a2f",
+      "src/persistence.js": "7e280260536707ec4dc900354a5f9d88a70634c6f18e3d8dfcd370e7b6322a40",
+      "src/pi-agent.js": "ef15f5eeac2ab01983aaab530c85da45ec63e66c198294a5cf8ce1ecea7ce00d",
+      "src/remote.js": "6c57f584c754c4b38d8a5bcd0f5ba58829d057ae942fd027ff25422edda9212b",
+      "src/screen-driver.js": "95d57ebd74d306a34f1b17b5a687b843f12123130f1ad0d1ac68cd2b750bc6ea",
+      "src/screen.js": "73b6a2f89f55d30c1961bf483f8f52095595516b1547f386d9b7112074ee6a1d",
+      "src/secrets.js": "caf33a8d62bba984f3b63439a607a7fb320ee38501e10703091be20eb21dc928",
+      "src/state.js": "546bde2b669c788d2555605182d54fef4ef368020a8b60b261909c374690a539",
+      "src/store.js": "09d49dafedfa7bba3362e38f2a72fd04841fd9a3cbd94dac4e272b5b05ec9e6b",
+      "src/tailscale.js": "7a3c15ac96e0799103f7c68e2be37510766564b5a0cab61f39cbc7a586b74996",
+      "src/tasks.js": "ef2ec830b13680f6095a2e6b3bfeeb763eeaa44ac44e8fbfef87d351dbaec711",
+      "src/telegram.js": "5147fe73c4a5d2a90b7157b9968b5b10f72ae0bca3df421a7871628e92310543",
+      "src/tool-history.js": "310a6de151e9dfcfc0f9ea91a02cd09cf2ba8b4b58be8573a2cfc8a9bf62b2bf",
+      "src/tools.js": "59470e544068f88573afa270ff635d1a88e01fb903263152277d300ec10994ff",
+      "src/vault.js": "dcb65f79a75316bbd6cff8be19eb318509f713df9e2753c9f739d2a37a317fba",
+      "renderer/assets/openbot-icon.png": "d656a08e7a7a0f598ca6f0a88766f917554b2cb075b316e430e4dc413a35840e",
+      "renderer/assets/openbot-icon.svg": "94a7ab6bd845161996fd272440ccdf57fe0d500668f7098dbcf33585c5626671",
+      "renderer/assets/openbot-mark-ink.svg": "7c805b3f908cf721b6489d5688fb7a84155f5fb4e12129e9470f2358cbf68f6d",
+      "renderer/assets/openbot-mark-white.svg": "82f82c56180ec5e6089491d8c8f2c3a46351865653250e4303016dfd312a2ba1",
+      "renderer/assets/openbot-mark.png": "a2c006f6d61e27de3f080a2471ce67809159d313d19e5af2713a92c7b3de38d9",
+      "renderer/assets/openbot-mark.svg": "cb659e41b945d9c7326c8abcbd393e4fa3171df53cf627391e6c17b9c6900ae3",
+      "renderer/delegation-graph-view.js": "023ae1021921c398e0a84062946486a5300f37e808687e5b5cb771ed6acdf764",
+      "renderer/desktop-pet.css": "4340978271a55dbd40b530272293adb56fca25e42807ba1f0e8798eb6f77019b",
+      "renderer/desktop-pet.html": "f7350ba9df306c10b72c43489d280f129d716bcdbe7f1d83914d9fc34c9d6a1d",
+      "renderer/desktop-pet.js": "4d6e5743ac419c6a064e7e236a53c08d222a551b99e8e2aad7a7d51a877f8339",
+      "renderer/index.html": "41425db67ec0cf62f6f81c40b5f528a47d6c2a4f29280de34dce669182be061c",
+      "renderer/openbot-avatars.css": "eaa4d9953faf5e7ed897e3e5006fef13c418dd4e3a1acaa83f4b2d5d38382b6f",
+      "renderer/openbot-avatars.js": "03b9f356f87aeb3ba021eb1ccd589a311f73e678546b5d6e5cab9f6c16947950",
+      "renderer/openbot-board.css": "542f72878c069dc1c73856c88fe8d8ca43a7ef74cbbf0a76223ffd33dba6bfe9",
+      "renderer/openbot-board.js": "a94e1ef8bf933b8181659857951d7879c5348a6def56f61d4d9ca8ea9f7dbf83",
+      "renderer/openbot-brain-view.js": "08c890e0bb022b1cb7049ec6f4bdd906376d5042ccf0cf6e0f01fa679113db1b",
+      "renderer/openbot-brain.js": "8db417e1eb506d6d566314cdd3a95482053ebd094441eeda6f04be188d8c65b1",
+      "renderer/openbot-brand.js": "a122f1c98c187d7d4c0fe6d2751ddc517db42a0c984971b71097e5c51cf051ad",
+      "renderer/openbot-canvas.js": "520363af2b72aed0cee719f51bbaa206439dad94fe299f3e5a96d4131d1df3a5",
+      "renderer/openbot-characters.js": "d0ba5c2c9c8d6c9361c1fafd4e7970434590c264cb45c3e8d01253581ac28b17",
+      "renderer/openbot-chat-layout.css": "494ccc3e97f5a8c0831dd7fee9012c612e2a4eb90e1e12b4998b0c411e82a835",
+      "renderer/openbot-chat-layout.js": "2bc15f65d3ed3868d8d58a81aff088409b6b09f7bce3e4aa237fdab25273cdc1",
+      "renderer/openbot-companion.css": "a3aee3c8825a74680b97bf82e2e3cb55fc558cb1767d58e404b4517c55300fd3",
+      "renderer/openbot-companion.js": "c8ec5d4ef67498e778932376c649c2cce4aac5b2f0b0658608d427130b778cf3",
+      "renderer/openbot-dialogs.js": "e2cea3f1d873eb2d46424f04de4670c83c0ac116cc4412d33e5376ff1bea7536",
+      "renderer/openbot-icons.js": "53da311eff475bf95e756a9ebe0ad7acf0b533002bb3ac87d971c32f180ae506",
+      "renderer/openbot-inspector.js": "b545f0cb1646fca31eed9decd69397fb689648046979650fef85be9b2465cac4",
+      "renderer/openbot-macos.css": "589debc633ee29cc6f5f8f57d449494ec2de369f5049bb74c46defe71a43b651",
+      "renderer/openbot-office.css": "ab9646ba47784232af28f9e28b8eaba48aaecc4c3b4e303ea6da8743eaf08d48",
+      "renderer/openbot-presence.js": "f0f50521709119f324150a6b3bf63c8b5082a16b5ef8b30db7afdca9bf739055",
+      "renderer/openbot-produce-characters.js": "7e77afe54d30540b6ff272f6adb5e716ad9d911e06aa93709af85069107d6a96",
+      "renderer/openbot-quiet-ui.css": "3e4f7df9a1f5e2b5f57bc122bc88e466259dc6507fb57c798c8b27239a3a5ec6",
+      "renderer/openbot-settings.css": "49f0596f7f0e107fdafa146f872ba35de9e80c055c5f1ccb028f7a08e9acbde9"
+    },
+    "sourceSha256": "7aad0b8b39fadcff4facc84f3d6f05b407f64e2adc24c08040a3b57773af8e6e"
+  },
+  "checks": {
+    "brainStateUnit": {
+      "status": "passed",
+      "passed": 10,
+      "total": 10,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/brain-state-tests.log",
+        "sha256": "a27780d01a3e8ba8d789481ef67c7704dbc3c8542fb2f245e24311c73ffddab8"
+      }
+    },
+    "uiUnit": {
+      "status": "passed",
+      "passed": 15,
+      "total": 15,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/ui-unit-tests.log",
+        "sha256": "9cea5a51426dbaa4083596fba1e6d840cce3db9b7ccf87940631fc98e4042fc4"
+      }
+    },
+    "sourceOrchestration": {
+      "status": "passed",
+      "passed": 9,
+      "total": 9,
+      "modelRequests": 23,
+      "realProviders": false,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/source-orchestration-attempt-1/orchestration-motion-receipt.json",
+        "sha256": "5235d982b5a7d3efd102d694d7a6efaad09fd3810d9f09e5ac1adc7eb11b5a3e"
+      }
+    },
+    "packagedOrchestration": {
+      "status": "passed",
+      "passed": 9,
+      "total": 9,
+      "modelRequests": 23,
+      "realProviders": false,
+      "syntheticGuardEvents": 3,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/packaged-orchestration/orchestration-motion-receipt.json",
+        "sha256": "ffebdd0361115398eb48f9b45e647009b8d2e27706d98ef5ed395a19dde2e37a"
+      }
+    },
+    "packagedLifecycle": {
+      "status": "passed",
+      "passed": 8,
+      "total": 8,
+      "modelRequests": 14,
+      "realProviders": false,
+      "syntheticGuardEvents": 3,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/packaged-brain-lifecycle/brain-motion-receipt.json",
+        "sha256": "97172ca3c10406f9aa781078e6dea3a5a42869c98c1ff5e05b4239fb603440b4"
+      }
+    },
+    "releaseIntegrity": {
+      "status": "passed",
+      "ok": true,
+      "version": "0.8.2",
+      "app": "/tmp/openbot-v082-build.eeWzmz5X//grokbot-build-1792368836/OpenBot-darwin-arm64/OpenBot.app",
+      "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2-dev/dist/OpenBot-0.8.2-arm64.dmg",
+      "sourceSha256": "7aad0b8b39fadcff4facc84f3d6f05b407f64e2adc24c08040a3b57773af8e6e",
+      "dependencyCount": 87,
+      "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+      "dmgSha256": "a336bec3ee01d610f7060c61c15b92507bbf7c1f7a237945b7394f4e0ad0ca9d",
+      "signature": "ad-hoc; not notarized",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/release-check.log",
+        "sha256": "26bc7d13d1f0f6c28b054aa9eb35dfc5d085994c514558e8c9a92e288aa4e952"
+      }
+    },
+    "readOnlyDmg": {
+      "status": "passed",
+      "ok": true,
+      "version": "0.8.2",
+      "dmgSha256": "a336bec3ee01d610f7060c61c15b92507bbf7c1f7a237945b7394f4e0ad0ca9d",
+      "asarSha256": "3f13c464d1f832aec0914b5eca918d39a97fe8a0ef9e9f25bef5fee68a7a2e3d",
+      "readOnly": true,
+      "signatureVerified": true,
+      "applicationsEntry": true,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/readonly-dmg.json",
+        "sha256": "83ce3c1e0a8bcd4f380d85a7597bfc5fc9f7ef23e4023441f5cda19b41bc2242"
+      }
+    },
+    "visual": {
+      "status": "reviewed",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/packaged-orchestration/final-visual-review.json",
+        "sha256": "8cab4b6b4d6498cbe6701efc283f55387d1e0b224c5ba5ec62df15de6ce0edb0"
+      },
+      "scope": "Actual packaged native owned-fixture screenshots; separate synthetic helper checks are not real model execution."
+    },
+    "backendIdentity": {
+      "status": "passed",
+      "baseCommit": "9a6e5bf",
+      "fileCount": 41
+    },
+    "legacyWeb": {
+      "status": "failed",
+      "completedChecks": 45,
+      "passed": 43,
+      "failedAssertions": 2,
+      "remaining": "not_run",
+      "category": "legacy-web-fixture-outdated",
+      "migrationIncluded": false,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/web-compat-attempt-1/classification.json",
+        "sha256": "60fa4abe15e9fc68b31597194b0db216916d0426eeb25dc5d11e6bea79c44cc1"
+      }
+    },
+    "viewHelper": {
+      "status": "passed",
+      "kind": "synthetic-headless-web-fixture",
+      "checks": {
+        "threeAvatarsPlusOverflow": true,
+        "dataBrainWorkerHook": true,
+        "workerStatusStylingHook": true,
+        "maliciousNameRenderedAsText": true,
+        "ariaIncludesWorkerNamesAndStatus": true,
+        "identicalRenderKeepsNodes": true,
+        "changedNameAvatarRefreshes": true,
+        "compactLayout": true,
+        "reducedMotion": true,
+        "quietUiPaletteObserved": true
+      },
+      "evidence": "../0.8.2/verification/ui/brain-view-helper-check.json",
+      "note": "Synthetic presentation contract checks; not real task execution. Earlier fixture diagnostics retained separately."
+    }
+  },
+  "notRunChecks": {
+    "paidProviders": {
+      "status": "not_run",
+      "requests": 0
+    },
+    "fullBackendSuite": {
+      "status": "not_run",
+      "reason": "Execution runtime byte-identical to9a6e5bf; targeted renderer/native checks apply to this UI projection change. Previous unit838 and Web132 counts are not inherited."
+    }
+  },
+  "knownLimitations": [
+    "Legacy Web suite remains incompatible with the approved quiet UI; 43/45 completed checks after bounded adaptation, remainder not run.",
+    "Browser work screens remain local Chromium rather than a full OS desktop.",
+    "Ad-hoc signature; no Apple notarization."
+  ],
+  "animationPreview": {
+    "source": "Selected actual packaged native fixture phase frames, not a continuous model execution recording",
+    "frames": 30,
+    "modelRequestsAddedByCapture": 0,
+    "dimensions": [
+      1280,
+      820
+    ]
+  },
+  "priorAttempts": "releases/0.8.2-prior-attempts.json",
+  "publication": {
+    "github": "deferred",
+    "reason": "User requested local Git only."
+  },
+  "verifiedSourceCommit": "1442c68fbacae3bfbbbf5899d756cfc82ad257f9",
+  "deliveredAt": "2026-10-19T00:22:51.766Z",
+  "delivery": {
+    "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/0.8.2-prerelease-17",
+    "localTagVerified": true,
+    "sourceArchiveSha256": "46e36047882d964628dc44f246212037fbbdca414ff99a9560069f84d6484c39",
+    "sourceArchiveRuntimeFilesVerified": 78,
+    "oldTagsPreserved": true,
+    "credentialScan": {
+      "ok": true,
+      "secretCount": 2,
+      "sourceAndEvidenceArchives": true,
+      "asarVerifiedBeforeTag": true
+    },
+    "github": "deferred"
+  }
+}

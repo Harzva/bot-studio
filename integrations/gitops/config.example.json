@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "port": 4840,
+  "repositories": ["otisli925-dotcom/wedding-template-studio", "Harzva/wenlv-ningxia-miniprogram"],
+  "githubSecret": "REPLACE_WITH_UNIQUE_RANDOM_GITHUB_SECRET_32_PLUS_CHARACTERS",
+  "relayToken": "REPLACE_WITH_DIFFERENT_RANDOM_RELAY_TOKEN_32_PLUS_CHARACTERS",
+  "feishuWebhook": {
+    "url": "https://open.feishu.cn/open-apis/bot/v2/hook/00000000-0000-0000-0000-000000000000",
+    "signingSecret": "REPLACE_WITH_CUSTOM_BOT_SIGNING_SECRET_IF_ENABLED"
+  },
+  "stateDir": "/var/lib/openbot-gitops"
+}

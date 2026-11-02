@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'">
+  <title data-i18n-zh="OpenBot 桌面伙伴" data-i18n-en="OpenBot Companion">OpenBot 桌面伙伴</title>
+  <link rel="stylesheet" href="openbot-macos.css">
+  <link rel="stylesheet" href="openbot-avatars.css">
+  <link rel="stylesheet" href="openbot-avatar-theme.css">
+  <link rel="stylesheet" href="openbot-companion.css">
+  <link rel="stylesheet" href="desktop-pet.css">
+  <script src="openbot-i18n.js"></script>
+</head>
+<body data-edge="free" data-orientation="horizontal" data-expanded="false">
+  <main class="desktop-pet" id="pet-panel">
+    <header class="pet-drag">
+      <span id="pet-name" title="拖动这里移动伙伴">OpenBot</span>
+      <div class="pet-header-actions">
+        <button id="pet-details-toggle" type="button" aria-controls="pet-details" aria-expanded="false"
+          data-i18n-zh="详情" data-i18n-en="Details">详情</button>
+        <details class="pet-more" id="pet-more">
+          <summary id="pet-more-toggle" aria-label="更多桌宠操作" title="更多"
+            data-i18n-aria-label-zh="更多桌宠操作" data-i18n-aria-label-en="More companion actions"
+            data-i18n-title-zh="更多" data-i18n-title-en="More">···</summary>
+          <nav class="pet-menu" aria-label="桌宠操作" data-i18n-aria-label-zh="桌宠操作" data-i18n-aria-label-en="Companion actions">
+            <button type="button" data-dock-edge="top" data-i18n-zh="停靠顶部" data-i18n-en="Dock top">停靠顶部</button>
+            <button type="button" data-dock-edge="bottom" data-i18n-zh="停靠底部" data-i18n-en="Dock bottom">停靠底部</button>
+            <button type="button" data-dock-edge="left" data-i18n-zh="停靠左侧" data-i18n-en="Dock left">停靠左侧</button>
+            <button type="button" data-dock-edge="right" data-i18n-zh="停靠右侧" data-i18n-en="Dock right">停靠右侧</button>
+            <button type="button" data-dock-edge="free" data-i18n-zh="恢复浮动" data-i18n-en="Float freely">恢复浮动</button>
+            <button id="pet-hide" type="button" title="收起，不停止任务"
+              data-i18n-title-zh="收起，不停止任务" data-i18n-title-en="Hide without stopping tasks"
+              data-i18n-zh="收起伙伴" data-i18n-en="Hide companion">收起伙伴</button>
+          </nav>
+        </details>
+      </div>
+    </header>
+
+    <section class="pet-main" aria-label="伙伴状态" data-i18n-aria-label-zh="伙伴状态" data-i18n-aria-label-en="Companion status">
+      <button id="pet-touch" class="pet-touch" type="button" aria-label="摸摸伙伴"
+        data-i18n-aria-label-zh="摸摸伙伴" data-i18n-aria-label-en="Pet your companion">
+        <span id="pet-avatar"></span>
+      </button>
+      <div class="pet-copy">
+        <div class="pet-state-line">
+          <span id="pet-status" role="status" aria-live="polite" aria-atomic="true"
+            data-i18n-zh="正在连接…" data-i18n-en="Connecting…">正在连接…</span>
+          <span id="pet-attention" hidden></span>
+        </div>
+        <div id="pet-counts" class="pet-counts" aria-live="polite" aria-atomic="true"></div>
+        <p id="pet-error" role="alert" hidden></p>
+      </div>
+    </section>
+
+    <section id="pet-details" class="pet-details" aria-label="伙伴近况" hidden
+      data-i18n-aria-label-zh="伙伴近况" data-i18n-aria-label-en="Companion update">
+      <p id="pet-speech" aria-live="polite" aria-atomic="true"
+        data-i18n-zh="正在认识你的伙伴…" data-i18n-en="Meeting your companion…">正在认识你的伙伴…</p>
+    </section>
+
+    <footer class="pet-footer">
+      <button id="pet-open" type="button" data-i18n-zh="回到聊天" data-i18n-en="Back to chat">回到聊天</button>
+    </footer>
+  </main>
+  <script src="openbot-produce-characters.js"></script>
+  <script src="openbot-characters.js"></script>
+  <script src="openbot-agent-avatars.js"></script>
+<script src="openbot-avatars.js"></script>
+  <script src="openbot-companion.js"></script>
+  <script src="desktop-pet.js"></script>
+</body>
+</html>

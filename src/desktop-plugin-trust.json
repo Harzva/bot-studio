@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "keys": [
+    {
+      "id": "openbot-desktop-2026-10",
+      "publisher": "openbot",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAWbWDlOYHQiOwSMZTaGScwVKYEAk4gnne2/jUUt/9kkg=\n-----END PUBLIC KEY-----\n",
+      "artifactOrigins": [
+        "https://github.com",
+        "https://release-assets.githubusercontent.com",
+        "https://objects.githubusercontent.com",
+        "https://github-releases.githubusercontent.com"
+      ],
+      "pluginIds": [
+        "desktop-capture",
+        "superterminal"
+      ],
+      "channels": [
+        "stable"
+      ]
+    }
+  ],
+  "catalogs": [
+    {
+      "publisher": "openbot",
+      "channel": "stable",
+      "url": "https://github.com/Harzva/dsh-desktop-capture/releases/latest/download/desktop-plugin-catalog.json"
+    }
+  ]
+}

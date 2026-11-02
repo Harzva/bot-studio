@@ -1,0 +1,536 @@
+OpenBot third-party notices
+==========================
+
+WorkBuddy native credential startup uses an adapted CodexHost component
+(BytePioneer-AI/codex-host, LGPL-3.0).
+Source: https://github.com/BytePioneer-AI/codex-host/blob/main/packages/adapters/workbuddy/src/credential-bootstrap.ts
+Corresponding upstream and modified source, notices, LGPL-3.0 and GPL-3.0
+texts are included in vendor/codexhost-workbuddy-bootstrap/. This component
+remains LGPL-3.0; it is loaded as source and can be replaced and rebuilt as
+documented in that directory's NOTICE.md.
+
+Adapter package compatibility uses the already locked semver 7.8.5 (ISC).
+Source: https://github.com/npm/node-semver
+Its distributed LICENSE remains in production node_modules/semver/LICENSE.
+
+BOT service transport uses @modelcontextprotocol/sdk 1.32.1 (MIT) and
+zod 4.6.7 (MIT). Their license files are retained in production node_modules.
+Sources: https://github.com/modelcontextprotocol/typescript-sdk
+         https://github.com/colinhacks/zod
+The private @openbot/bot-service 0.2.0 archive is first-party code; its
+provenance and update instructions are recorded in docs/bot-service.md.
+
+Feishu long connections use @larksuiteoapi/node-sdk 1.76.0 (MIT).
+Source: https://github.com/larksuite/node-sdk
+Its distributed LICENSE is retained in production node_modules.
+
+The application includes the production dependencies pinned in package-lock.json.
+Their distributed license and notice files are retained in node_modules inside
+the application archive. Electron's own licenses are distributed with Electron.
+
+playwright-core 1.62.1 is a production dependency for optional Node browser
+execution. Its Apache-2.0 LICENSE and NOTICE are retained in the package.
+Source: https://github.com/microsoft/playwright
+Chromium is installed and maintained separately by the node operator; it is
+not included in the OpenBot source or Mac application.
+
+The following notice supplements the Pi npm packages, whose published 1.3.0
+tarballs declare MIT but omit the repository's LICENSE file:
+
+@earendil-works/pi-agent-core 1.3.0
+@earendil-works/pi-ai 1.3.0
+@earendil-works/pi-telemetry 1.3.0
+Source: https://github.com/earendil-works/pi/tree/v1.3.0
+License: https://github.com/earendil-works/pi/blob/v1.3.0/LICENSE
+
+MIT License
+
+Copyright (c) 2025 Mario Zechner
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+standardwebhooks 1.1.1 also omits its library LICENSE from the npm tarball.
+Source: https://github.com/standard-webhooks/standard-webhooks
+License: https://github.com/standard-webhooks/standard-webhooks/blob/main/libraries/LICENSE
+
+The MIT License
+
+Copyright (c) 2023 Svix (https://www.svix.com)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+
+data-uri-to-buffer 4.0.1 (MIT)
+Upstream notice: https://github.com/TooTallNate/proxy-agents/blob/main/packages/data-uri-to-buffer/LICENSE
+
+(The MIT License)
+
+Copyright (c) 2014 Nathan Rajlich <nathan@tootallnate.net>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+proxy-agent-negotiate 1.1.0 (MIT)
+Author: Nathan Rajlich <nathan@tootallnate.net>
+Source: https://github.com/TooTallNate/proxy-agents/tree/main/packages/negotiate
+This package omits a LICENSE file; the proxy-agents project MIT notice follows
+(retained from the distributed http-proxy-agent/LICENSE):
+
+(The MIT License)
+
+Copyright (c) 2013 Nathan Rajlich <nathan@tootallnate.net>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+The following AWS SDK packages declare Apache-2.0 and omit LICENSE from their
+individual npm tarballs. The shared AWS SDK Apache license is retained below
+from @aws-sdk/client-bedrock-runtime/LICENSE:
+
+@aws-sdk/credential-provider-http 3.972.76
+@aws-sdk/credential-provider-login 3.972.81
+@aws-sdk/nested-clients 3.997.48
+Source: https://github.com/aws/aws-sdk-js-v3
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+                                Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "{}"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright 2018-2023 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+
+Application connection logos
+----------------------------
+Locally bundled service marks are used to identify their respective services.
+Simple Icons 16.35.0 glyphs: CC0-1.0; SVGL snapshot f9b726cee1d1f3c697a18c880185e89d9a55bb70: MIT; Ant Design Icons SVG 4.6.0: MIT. Complete upstream notices and asset/source hashes are bundled in renderer/assets/app-logos/. The Feishu/Lark and Aliyun Drive, Baidu Netdisk and Quark Drive site icons retain their owner copyright and trademark. The Aliyun Drive PNG is unmodified; the Baidu and Quark ICO favicons are converted losslessly to local PNG files; original and bundled hashes and provenance are recorded in the asset manifest. Service names and marks remain the property of their owners; listing is not an endorsement or an active account connection. Source references: docs/app-logo-sources.md.
+
+
+DSH primary runtime distribution
+
+@openbot/bot-agent-runtime 0.6.0 is supplied as a reviewed private source tarball. It uses fixed DeepSeek Harness0.2.1-rc.2 MIT dependencies and Ajv8.20.0 MIT; license copies are in node_modules/@openbot/bot-agent-runtime/docs/.
+
+The macOS arm64 package includes node-bin-darwin-arm64 22.23.3 (MIT), with its full Node.js and bundled-component notices in node_modules/node-bin-darwin-arm64/LICENSE. The executable bytes were compared with the corresponding nodejs.org v22.23.3 official archive. This separate Node executable runs the official DSH child process; Electron44.9.0 internal V8 is not a supported DSH loader fingerprint.
+
+qrcode-generator 2.0.4
+----------------------
+The unmodified standalone QR encoder used by the optional local phone connection
+page is retained in vendor/qrcode-generator/qrcode.js under the MIT license.
+Copyright (c) 2009 Kazuhiko Arase. The full license and pinned source/integrity
+record are distributed beside it as LICENSE and provenance.json.
+Source: https://github.com/kazuhikoarase/qrcode-generator
+
+@deepseek-ai/dsh-schedule 0.2.1-rc.2 (calendar calculation)
+------------------------------------------------------
+OpenBot reuses only the already-locked package's pure occurrence calculation functions. Meeting persistence, dispatch and missed-occurrence policy remain in OpenBot. Full upstream notice follows; no upstream source modification.
+
+MIT License
+
+Copyright (c) 2026 DeepSeek
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+Executor brand assets
+---------------------
+Static local vectors identify the selected executor. No icon CDN is contacted
+at runtime. Exact original URLs, file hashes and publisher/product distinctions
+are recorded in renderer/assets/agent-logos/manifest.json.
+
+Lobe Icons static SVG 1.95.1 (MIT)
+Source: https://github.com/lobehub/lobe-icons
+Pinned archive: https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.95.1.tgz
+Full notice: renderer/assets/agent-logos/LOBE-ICONS-LICENSE.txt
+
+Pi mark: official earendil-works/pi-website src/favicon.svg.
+https://github.com/earendil-works/pi-website
+The upstream website MIT notice is retained in PI-LICENSE.txt.
+
+Aider square icon: official Aider repository website/assets/icons/favicon-32x32.png
+Source project: https://github.com/Aider-AI/aider
+Full Apache-2.0 notice: renderer/assets/agent-logos/AIDER-LICENSE.txt
+
+OpenBot mark is the existing project asset. Brand marks identify executors and
+do not imply provider endorsement. Unknown custom executors use a neutral icon.
+
+
+TypeSafe AI JavaScript SDK (@typesafe-ai/sdk), pinned version 0.7.0
+Source: https://github.com/typesafe-ai/typesafe-sdk-js
+License: MIT
+Used by the optional JEV advisory integration.
+
+MIT License
+
+Copyright (c) 2026 TypeSafe
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+AG-UI observation adapter dependencies
+@ag-ui/core 1.0.3 and @ag-ui/encoder 1.0.3 (MIT).
+Protocol sources: https://github.com/ag-ui-protocol/ag-ui
+Original package notices and transitive dependency notices are preserved in the
+production node_modules closure. The application uses its existing native UI.
+@ag-ui/client 1.0.3 (MIT) is also used at runtime by the external AG-UI text executor.
+RxJS 7.8.1 (Apache-2.0), https://github.com/ReactiveX/rxjs, supplies observable
+operators for validating raw events before the client's compatibility boundary.
+Original LICENSE/NOTICE files remain in the production dependency closure.
+DSH Magpie OpenBot host adapter 0.2.1 (MIT)
+https://github.com/Harzva/dsh-magpie-openbot
+Copyright (c) 2026 OpenBot contributors. Full MIT notice in vendor/dsh-magpie-openbot/LICENSE.
+Original @straydragon/dsh-x-magpie0.7.2 (MIT), Copyright2026 StrayDragon; original archive and full notice retained in vendor/dsh-magpie-openbot/vendor/. Source and pinned digest in OPENBOT-PIN.json.
+
+
+Game SVG artwork (game material preview)
+- Mahjong: FluffyStuff/riichi-mahjong-tiles, CC0 1.0 public domain dedication.
+  https://github.com/FluffyStuff/riichi-mahjong-tiles (26e127ba2117f45cdce5ea0225748cc0cfad3169)
+- Playing card artwork: Adrian Kennard (RevK), CC0 1.0 public domain dedication.
+  https://www.me.uk/cards/ . SVG artwork only; no generator code is distributed.
+- Original OpenBot ivory/green tile bodies, green tile/card backs, game icons
+  and the sealed-bid auction lot motifs: MIT License.
+  Copyright (c) 2026 OpenBot contributors. Full notice in renderer/assets/game/LICENSES.md.
+- Imported originals, transformations and SHA-256: renderer/assets/game/manifest.json.
+  License and source details: renderer/assets/game/LICENSES.md.
+
+Seven optional game-market packages
+- Frozen local catalog: vendor/game-market/catalog.json and sources/inventory.json.
+- Each tgz includes LICENSE, UPSTREAM-LICENSES.md, provenance.json and FILES.json.
+  Preserve these package notices and per-file origins when distributing extracted games.
+
+
+
+Game SVG artwork (game material preview)
+- Mahjong: FluffyStuff/riichi-mahjong-tiles, CC0 1.0 public domain dedication.
+  https://github.com/FluffyStuff/riichi-mahjong-tiles (26e127ba2117f45cdce5ea0225748cc0cfad3169)
+- Playing card artwork: Adrian Kennard (RevK), CC0 1.0 public domain dedication.
+  https://www.me.uk/cards/ . SVG artwork only; no generator code is distributed.
+- Original OpenBot ivory/green tile bodies, green tile/card backs and game icons: MIT License.
+  Copyright (c) 2026 OpenBot contributors. Full notice in renderer/assets/game/LICENSES.md.
+- Imported originals, transformations and SHA-256: renderer/assets/game/manifest.json.
+  License and source details: renderer/assets/game/LICENSES.md.
+
+
+Habblaud pixel office engine v1.0.3 (MIT)
+Source: https://github.com/marmottajr/habblaud
+Pinned revision: faa1a012b5fbf632c66dc6801c5383e53a542406
+Copyright (c) 2026 Márcio Junior
+Full license, source hashes, compile adapters and integration notes are retained
+in vendor/habblaud/LICENSE, SOURCE-MANIFEST.json and README.md.
+
+DSH SuperTerminal local adapter
+- MIT DSH SuperTerminal 0.1.0-alpha.17, source and license retained in
+  vendor/dsh-superterminal-openbot/upstream and vendor/dsh-superterminal-openbot/LICENSE.
+- Source revision, exact hashes and adapter attribution:
+  vendor/dsh-superterminal-openbot/provenance.json.
+
+xterm.js terminal renderer
+- @xterm/xterm 6.0.0 and @xterm/addon-fit 0.11.0, MIT.
+- Exact distribution files, original notices and package integrity:
+  renderer/vendor/xterm/{XTERM-LICENSE.txt,ADDON-FIT-LICENSE.txt,PROVENANCE.json}.
+- https://github.com/xtermjs/xterm.js
+
+node-pty 1.2.0-beta.15 (MIT)
+The release snapshot applies a verified two-line ASAR helper-path compatibility fix.
+Original and patched SHA-256 values and exact substitutions: src/node-pty-asar-compat.js.
+Upstream package license is preserved in the bundled node_modules/node-pty directory.
+
+CodexHome Manager 0.3.0-alpha.1 (MIT)
+- https://github.com/Harzva/codexhome-manager
+- Source revision 17d3d2b960a82f523137d5f61d54a00d084176c1.
+- Bundled CLI, original license and provenance: vendor/codexhome-manager/.
+- Used through its JSON CLI; OpenBot does not rewrite its registry or copy credentials.
+
+jose 6.2.12 (MIT)
+- https://github.com/panva/jose
+- Copyright (c) 2018 Filip Skokan.
+- Used for official OpenID Connect JWT/JWKS validation. The original MIT notice
+  is retained in the bundled node_modules/jose/LICENSE.md.

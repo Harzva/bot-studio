@@ -1,0 +1,328 @@
+{
+  "recorded_at": "2026-10-19T17:24:34.611031+08:00",
+  "branch": "codex/openbot-external-gateway",
+  "codex_base_commit": "e796d2d",
+  "pre_commit_head": "17f214420edf58b3587b3c5f44a304ffb4b0bfcb",
+  "concurrent_workbuddy_commits": [
+    "17cf1d9",
+    "9a7775b",
+    "17f2144"
+  ],
+  "source_sha256": {
+    "main.js": "18a12e1e020c3f332f13d9affe76a8d1233357662e4bde39c603bb999d4dcbaf",
+    "node/execution.js": "9ed7f81f874e6c6df43ca7d079d435c53f97b44b99d5ddc432d987489d0b260e",
+    "src/desktop-tools.js": "40992fab92b75b33fe0fcd44d06904df5c35f9c41048eae8d9b7bfd43407e5b4",
+    "src/node-browser-window.js": "11b8b1f0293cadb3f8b90a3b87a1b7bc09f50e795bb08ada21ec97303375edfd",
+    "src/screen.js": "bea29359bd730a04c55ad05d9efef26ae83409a116959d2727a64079b4e5199c",
+    "src/screen-driver.js": "2f124a4de4b7e3f6dcca7401148dce93ceb267c7cdc4e3fb3a6006f5928b909b",
+    "src/screen-resources.js": "06969e9812a804efb6ca2024c3dcf65df56e3c1702823584c685dd9832e91c48",
+    "src/screen-run-holds.js": "946444614413fc6e05a8bcd6084230eb7f988889dc9099198c2b3f245716f991",
+    "src/screen-resource-config.js": "2ca0da4c10ab10330bcc94172403085da04f04a6d2352512bd0f64d630d4d662",
+    "test/screen-resources.test.js": "bfff78acd0442da3d7efd833d0040f8ba8e75def8982dd06fc48398e8b8ea50f",
+    "test/node-browser-close.test.js": "3f259600aa993b1b8c24f0b7013e6bb8a1268e1ddfaeb9ee14e221db0a944736",
+    "test/screen-runtime-resources.test.js": "3f8e43bd03145a27f128b73551559f41b7732b82a55f587a4889770ecf642e12",
+    "test/screen-resources-browser.e2e.js": "09f452a4277e2ce850a4a5edd782e6353d6520415af6533b7b39462f644b514b",
+    "test/action-main.test.js": "bcee9678ffcc7cf984d7f73d43dcfaeab8053814066bffbb58fd9238bb3a37dd",
+    "test/bot-api-routing.test.js": "29fe616592586d0de679952ca17ea7a01a22cf0648154321cac5c4d5b53c835b",
+    "test/worker-browser.test.js": "32695d37689b68f383d9648d2ead273679fc7f0d66c63d4460c1b0e08cbbe73f",
+    "test/desktop-tools.test.js": "6018ac9ecd73a7639cd13713bf2ce981fcc73c2ed58644916e62984d83016f44",
+    "test/screen-driver.test.js": "297199c9ac9ec8d8b2cecbf921fd16eea6fc7bb3d80e9b15c1c41d8eca0d6f84",
+    "test/node-browser-window.test.js": "2a42abe4bf0308ed3d28c15238395868725076e37058a18c02b8463e057605f1",
+    "package.json": "ed1dfd1a9bde0b07be39aec68d4131eb922f7ab052d919c1417d49ecf58a6bcd",
+    "cloud-resources/npm-package.json": "ed1dfd1a9bde0b07be39aec68d4131eb922f7ab052d919c1417d49ecf58a6bcd"
+  },
+  "defaults": {
+    "scope": "per execution host",
+    "maxScreens": 2,
+    "idleMs": 300000,
+    "waitMs": 120000
+  },
+  "checks": [
+    {
+      "check": "core-final",
+      "command": [
+        "npm",
+        "test"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 39.915,
+      "passed": 920,
+      "failed": 0
+    },
+    {
+      "check": "resources",
+      "command": [
+        "npm",
+        "run",
+        "test:screen-resources"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 2.366,
+      "passed": 43,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "check": "browser",
+      "command": [
+        "npm",
+        "run",
+        "test:screen-resources-browser"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 9.489,
+      "passed": 6,
+      "failed": 0
+    },
+    {
+      "check": "integrations",
+      "command": [
+        "npm",
+        "run",
+        "test:integrations"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 7.729,
+      "passed": 50,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "check": "lifecycle",
+      "command": [
+        "npm",
+        "run",
+        "test:node-lifecycle"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 8.182,
+      "passed": 23,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "check": "recovery",
+      "command": [
+        "npm",
+        "run",
+        "test:execution-recovery"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 8.754,
+      "passed": 18,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "check": "permissions",
+      "command": [
+        "npm",
+        "run",
+        "test:bot-permissions"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 1.845,
+      "passed": 38,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "check": "cloud-onboarding",
+      "command": [
+        "npm",
+        "run",
+        "test:cloud-onboarding"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 2.792,
+      "passed": 15,
+      "failed": 0,
+      "skipped": 0,
+      "additionalPythonInstallerChecks": 6
+    },
+    {
+      "check": "renderer",
+      "command": [
+        "npm",
+        "run",
+        "test:permission-renderer"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 9.703,
+      "passed": 5,
+      "failed": 0
+    }
+  ],
+  "counts_are_not_additive": true,
+  "count_notes": [
+    "Core includes existing screen58, driver14 and actual-main hold regressions. Resource43 = pool18 + physical-close14 + runtime11. Repeated local runs are not added."
+  ],
+  "real_browser_result": {
+    "passed": 6,
+    "failed": 0,
+    "launchedContexts": 4,
+    "peakActualContexts": 2,
+    "remainingAllocatedContexts": 0,
+    "cleanupCompleted": true,
+    "temporaryHomeRemoved": true,
+    "independentProfilesRetainedBeforeCleanup": true,
+    "paidModels": false,
+    "publicSites": false,
+    "scope": "one temporary local execution host with real Chromium and loopback HTTP only",
+    "checks": [
+      {
+        "name": "default two-screen budget and run holds create no browser or profile",
+        "ok": true
+      },
+      {
+        "name": "two actual Chromium contexts read independent fixture titles",
+        "ok": true,
+        "peakActualContexts": 2
+      },
+      {
+        "name": "third screen queues, cancels, and never launches later",
+        "ok": true
+      },
+      {
+        "name": "logical close retains capacity until actual Chromium exit, then queued gamma launches",
+        "ok": true,
+        "peakActualContexts": 2
+      },
+      {
+        "name": "human and run holds prevent pressure reclaim; released agent screen is reclaimed for delta",
+        "ok": true
+      },
+      {
+        "name": "shutdown cancels queued work and confirms all contexts closed while retaining independent profiles",
+        "ok": true,
+        "launchedContexts": 4,
+        "peakActualContexts": 2
+      }
+    ],
+    "lifecycle": [
+      {
+        "sequence": 1,
+        "type": "launch-start",
+        "botId": "alpha"
+      },
+      {
+        "sequence": 2,
+        "type": "launch-start",
+        "botId": "beta"
+      },
+      {
+        "sequence": 3,
+        "type": "launch-ready",
+        "botId": "beta"
+      },
+      {
+        "sequence": 4,
+        "type": "launch-ready",
+        "botId": "alpha"
+      },
+      {
+        "sequence": 5,
+        "type": "native-close-request",
+        "botId": "alpha"
+      },
+      {
+        "sequence": 6,
+        "type": "native-close-complete",
+        "botId": "alpha"
+      },
+      {
+        "sequence": 7,
+        "type": "launch-start",
+        "botId": "gamma"
+      },
+      {
+        "sequence": 8,
+        "type": "launch-ready",
+        "botId": "gamma"
+      },
+      {
+        "sequence": 9,
+        "type": "native-close-request",
+        "botId": "gamma"
+      },
+      {
+        "sequence": 10,
+        "type": "native-close-complete",
+        "botId": "gamma"
+      },
+      {
+        "sequence": 11,
+        "type": "launch-start",
+        "botId": "delta"
+      },
+      {
+        "sequence": 12,
+        "type": "launch-ready",
+        "botId": "delta"
+      },
+      {
+        "sequence": 13,
+        "type": "native-close-request",
+        "botId": "beta"
+      },
+      {
+        "sequence": 14,
+        "type": "native-close-request",
+        "botId": "delta"
+      },
+      {
+        "sequence": 15,
+        "type": "native-close-complete",
+        "botId": "beta"
+      },
+      {
+        "sequence": 16,
+        "type": "native-close-complete",
+        "botId": "delta"
+      }
+    ]
+  },
+  "independent_review": "Two reproducible P2 integration gaps fixed: restore manual protection on valid reconnected capture/open/input, and hold existing screens before first model/tool work. Bounded follow-up source review found no further reproducible P1/P2.",
+  "initial_failures_and_corrections": [
+    {
+      "check": "initial core",
+      "exitCode": 1,
+      "raw_log": "core.log",
+      "correction": "Existing DesktopTools queue test asserted pending=1 synchronously; resource acquisition is now asynchronous. It aborted cleanup before attaching its rejection assertion. Wait for the actual queue entry, retain the zero-navigation-after-revocation assertion, and await cleanup."
+    },
+    {
+      "check": "diagnostic core",
+      "result": "919/920, exit1",
+      "raw_log": "core-diagnostic.log",
+      "note": "Warn mode used only to identify the failing fixture, never as acceptance. Final ordinary npm test passed920/920."
+    },
+    {
+      "check": "new runtime fixture development",
+      "note": "Initial fixture lacked actor=agent, human preview resize and strict input field selection. Corrected fixture API usage; no production bypass or assertion removal."
+    },
+    {
+      "check": "main VM fixtures",
+      "note": "Injected the real ScreenRunHolds and screen status into extracted actual-main tests; original audit and provenance assertions retained."
+    }
+  ],
+  "package_resources": {
+    "npm_metadata_matches_source": true,
+    "lockfiles_match": true,
+    "dependency_or_version_change": false
+  },
+  "paid_model_calls": 0,
+  "real_container_launched": false,
+  "real_browser_screen_launched": true,
+  "production_or_installed_app_changed": false,
+  "limits": [
+    "Budget is per host, not an organization-wide total across Mac and Node.",
+    "No per-Bot container execution backend, exclusive environment or per-Bot CPU/memory enforcement.",
+    "Persistent browser profiles are retained; no independent login-retention policy or toggle yet.",
+    "No production upgrade, phone/LAN model task, cloud deployment, physical sleep or long-running acceptance in this slice.",
+    "Desktop/Hub execution:reset task projection and single runtime ownership remain separate pending slices.",
+    "Custom injected backends must provide their own enforced budget and physical close acknowledgement.",
+    "Cloud installer has no shortcut UI for resource environment overrides yet.",
+    "WorkBuddy owns Android UI; no Android, right-sidebar, preload or Hub WIP source is changed by this Codex commit."
+  ],
+  "raw_logs": "Git-external sibling external-gateway-evidence/screen-resources-20261019-07/"
+}

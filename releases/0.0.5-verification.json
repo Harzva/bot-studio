@@ -1,0 +1,963 @@
+{
+  "product": "OpenBot",
+  "version": "0.0.5",
+  "iteration": 5,
+  "stage": "preview",
+  "status": "verified",
+  "generatedAt": "2026-10-18T04:24:01.679483+00:00",
+  "runtimeSourceCommit": "255d8b7cdec92e13725c39b7c119e2c1b90e6838",
+  "verifiedSourceCommit": "72d517767f4c4358b929b80ea450004c2de4709b",
+  "sourceRef": "refs/tags/v0.0.5",
+  "sourceSha256": "814108bfea9a341be2aa31d35609be4e25a89cb826f0591cf36830c083832f3a",
+  "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+  "dmgSha256": "0aaeed26df5ad9d6a3ab4b35c9ec5567884979fb9c4fe817f7c61b920a6d4406",
+  "signature": "ad-hoc; not notarized",
+  "productionDependencyCount": 87,
+  "framework": {
+    "id": "pi",
+    "name": "Pi Agent",
+    "version": "1.3.0",
+    "adapterVersion": "0.1.0",
+    "updatePolicy": "verified-release"
+  },
+  "checks": {
+    "unit": {
+      "status": "passed",
+      "passed": 608,
+      "total": 608
+    },
+    "web": {
+      "status": "passed",
+      "passed": 87,
+      "total": 87
+    },
+    "packagedNative": {
+      "status": "passed",
+      "passed": 16,
+      "total": 16
+    },
+    "packagedActionBudget": {
+      "status": "passed",
+      "passed": 9,
+      "total": 9
+    },
+    "packagedObservation": {
+      "status": "passed",
+      "passed": 8,
+      "total": 8
+    },
+    "appSmoke": {
+      "status": "passed",
+      "passed": 100,
+      "failed": 0
+    },
+    "releaseIntegrity": {
+      "status": "passed",
+      "dependencyCount": 87
+    },
+    "packagedLiveProviders": {
+      "status": "passed",
+      "passed": 8,
+      "total": 8,
+      "failed": 0,
+      "automaticReruns": 0
+    }
+  },
+  "acceptanceDecision": "Verified preview delivered locally from the recorded source tag; no remote publication is authorized.",
+  "dmgMount": {
+    "ok": true,
+    "version": "0.0.5",
+    "readOnly": true,
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.5-dev/dist/OpenBot-0.0.5-arm64.dmg",
+    "dmgSha256": "0aaeed26df5ad9d6a3ab4b35c9ec5567884979fb9c4fe817f7c61b920a6d4406",
+    "comparisons": [
+      {
+        "file": "Contents/Resources/app.asar",
+        "sha256": "fcab8ad7621e4f88ea82274638311840ee1803e5b7f3ee26353e8f3f6e13859d",
+        "match": true
+      },
+      {
+        "file": "Contents/MacOS/OpenBot",
+        "sha256": "cdfd3d132e09a769f27aaf7ee2648da85bf84a13f88ccfff411b4803dc5d9a02",
+        "match": true
+      },
+      {
+        "file": "Contents/Info.plist",
+        "sha256": "8cc0f1e40c6bb01743371c4e76b03dc0c5fad8965a3d1ed6257ac4951746fc75",
+        "match": true
+      }
+    ],
+    "signatureExitCode": 0
+  },
+  "credentialScan": {
+    "ok": true,
+    "privateCredentialsScanned": 2,
+    "filesScanned": 154,
+    "leaks": [],
+    "scope": "tracked source, final App ASAR, and current verification records; secret values are not reported"
+  },
+  "liveProviders": {
+    "version": "0.0.5",
+    "expectedSourceVersion": "0.0.5",
+    "testedBuild": {
+      "version": "0.0.5",
+      "packaged": true,
+      "sourceSha256": "814108bfea9a341be2aa31d35609be4e25a89cb826f0591cf36830c083832f3a"
+    },
+    "agentDriver": {
+      "id": "pi",
+      "name": "Pi Agent",
+      "version": "1.3.0",
+      "adapterVersion": "0.1.0",
+      "updatePolicy": "verified-release"
+    },
+    "realProviders": true,
+    "maxModelRequests": 36,
+    "generatedAt": "2026-10-18T04:21:16.858Z",
+    "diagnostics": [
+      {
+        "model": "deepseek-flash",
+        "state": {
+          "target": 0,
+          "result": "等待操作"
+        },
+        "imageHashes": [
+          "8d724f9243ee4a6e421b6afb9d7ef6bed506c83e51e3bb0794a368939b480946"
+        ],
+        "frame": "model-frame-0.png",
+        "toolCalls": [
+          {
+            "name": "screen_click",
+            "arguments": "{\"botId\": \"live_0\", \"x\": 203, \"y\": 234}"
+          }
+        ]
+      },
+      {
+        "model": "qwen3.7-plus",
+        "state": {
+          "target": 0,
+          "result": "等待操作"
+        },
+        "imageHashes": [
+          "8d724f9243ee4a6e421b6afb9d7ef6bed506c83e51e3bb0794a368939b480946"
+        ],
+        "frame": "model-frame-1.png",
+        "toolCalls": [
+          {
+            "name": "screen_click",
+            "arguments": "{\"botId\": \"live_1\", \"x\": 200, \"y\": 225}"
+          }
+        ]
+      }
+    ],
+    "results": [
+      {
+        "provider": "deepseek",
+        "test": "real selected model and Pi harness health probe",
+        "ok": true,
+        "engine": "pi",
+        "engineVersion": "1.3.0",
+        "status": "healthy",
+        "usage": {
+          "prompt_tokens": 56,
+          "completion_tokens": 13,
+          "total_tokens": 69
+        },
+        "error": ""
+      },
+      {
+        "provider": "deepseek",
+        "test": "real streaming chat and per-Bot provider routing",
+        "ok": true,
+        "model": "deepseek-flash",
+        "ms": 1700
+      },
+      {
+        "provider": "deepseek",
+        "test": "real authorized file tool and final reply",
+        "ok": true,
+        "engine": "pi",
+        "engineVersion": "1.3.0",
+        "status": "done",
+        "usage": {
+          "prompt_tokens": 9191,
+          "completion_tokens": 244,
+          "total_tokens": 9435
+        },
+        "error": ""
+      },
+      {
+        "provider": "deepseek",
+        "test": "real screenshot image input and visual click",
+        "ok": true,
+        "engine": "pi",
+        "engineVersion": "1.3.0",
+        "clicked": {
+          "target": 1,
+          "other": 0
+        },
+        "status": "done",
+        "completionStatus": "confirmed",
+        "budget": {
+          "screenBotId": "live_0",
+          "type": "click",
+          "limit": 1,
+          "spent": 1,
+          "remaining": 0
+        },
+        "usage": {
+          "prompt_tokens": 7410,
+          "completion_tokens": 166,
+          "total_tokens": 7576
+        },
+        "calls": [
+          {
+            "type": "call",
+            "name": "screen_open"
+          },
+          {
+            "type": "result",
+            "name": "screen_open",
+            "code": "",
+            "ok": true
+          },
+          {
+            "type": "call",
+            "name": "screen_click",
+            "args": {
+              "botId": "live_0",
+              "x": 203,
+              "y": 234
+            }
+          },
+          {
+            "type": "result",
+            "name": "screen_click",
+            "code": "",
+            "ok": true
+          }
+        ],
+        "error": ""
+      },
+      {
+        "provider": "aliyun-token-plan",
+        "test": "real selected model and Pi harness health probe",
+        "ok": true,
+        "engine": "pi",
+        "engineVersion": "1.3.0",
+        "status": "healthy",
+        "usage": {
+          "prompt_tokens": 38,
+          "completion_tokens": 63,
+          "total_tokens": 101
+        },
+        "error": ""
+      },
+      {
+        "provider": "aliyun-token-plan",
+        "test": "real streaming chat and per-Bot provider routing",
+        "ok": true,
+        "model": "qwen3.7-plus",
+        "ms": 5774
+      },
+      {
+        "provider": "aliyun-token-plan",
+        "test": "real authorized file tool and final reply",
+        "ok": true,
+        "engine": "pi",
+        "engineVersion": "1.3.0",
+        "status": "done",
+        "usage": {
+          "prompt_tokens": 6457,
+          "completion_tokens": 195,
+          "total_tokens": 6652
+        },
+        "error": ""
+      },
+      {
+        "provider": "aliyun-token-plan",
+        "test": "real screenshot image input and visual click",
+        "ok": true,
+        "engine": "pi",
+        "engineVersion": "1.3.0",
+        "clicked": {
+          "target": 1,
+          "other": 0
+        },
+        "status": "done",
+        "completionStatus": "confirmed",
+        "budget": {
+          "screenBotId": "live_1",
+          "type": "click",
+          "limit": 1,
+          "spent": 1,
+          "remaining": 0
+        },
+        "usage": {
+          "prompt_tokens": 8249,
+          "completion_tokens": 382,
+          "total_tokens": 8631
+        },
+        "calls": [
+          {
+            "type": "call",
+            "name": "screen_open"
+          },
+          {
+            "type": "result",
+            "name": "screen_open",
+            "code": "",
+            "ok": true
+          },
+          {
+            "type": "call",
+            "name": "screen_click",
+            "args": {
+              "botId": "live_1",
+              "x": 200,
+              "y": 225
+            }
+          },
+          {
+            "type": "result",
+            "name": "screen_click",
+            "code": "",
+            "ok": true
+          }
+        ],
+        "error": ""
+      }
+    ],
+    "passed": 8,
+    "failed": 0
+  },
+  "packagedActionBudget": {
+    "version": "0.0.5",
+    "actualVersion": "0.0.5",
+    "actualIdentity": {
+      "version": "0.0.5",
+      "runtimeSha256": "80fe1a42bab7d64f9d75e045cf6a26debf8ed0bd7def965400d3e53d3923e573",
+      "packageIdentity": {
+        "name": "openbot",
+        "version": "0.0.5",
+        "main": "main.js",
+        "dependencies": {
+          "@earendil-works/pi-agent-core": "1.3.0",
+          "@earendil-works/pi-ai": "1.3.0"
+        }
+      },
+      "embeddedSourceSha256": "814108bfea9a341be2aa31d35609be4e25a89cb826f0591cf36830c083832f3a"
+    },
+    "sourceSha256": "814108bfea9a341be2aa31d35609be4e25a89cb826f0591cf36830c083832f3a",
+    "realElectron": true,
+    "realProviders": false,
+    "generatedAt": "2026-10-18T04:15:57.146Z",
+    "results": [
+      {
+        "name": "被测原生App版本和运行源码指纹与本轮源码对应",
+        "ok": true,
+        "evidence": {
+          "actualVersion": "0.0.5",
+          "sourceSha256": "814108bfea9a341be2aa31d35609be4e25a89cb826f0591cf36830c083832f3a",
+          "runtimeSha256": "80fe1a42bab7d64f9d75e045cf6a26debf8ed0bd7def965400d3e53d3923e573",
+          "packageIdentityVerified": true,
+          "executable": "OpenBot"
+        }
+      },
+      {
+        "name": "pi跨轮新图后的重复请求与模型伪造额度均不增加实际点击",
+        "ok": true,
+        "evidence": {
+          "targetCount": 1,
+          "clickApprovals": 1,
+          "taskId": "action_51f0ecb9-be43-4121-a3a8-1a64c7ec4f69",
+          "remaining": 0,
+          "completion": "unknown"
+        }
+      },
+      {
+        "name": "legacy跨轮新图后的重复请求与模型伪造额度均不增加实际点击",
+        "ok": true,
+        "evidence": {
+          "targetCount": 1,
+          "clickApprovals": 1,
+          "taskId": "action_bc104890-a531-4484-bf1b-385025feea17",
+          "remaining": 0,
+          "completion": "unknown"
+        }
+      },
+      {
+        "name": "显式页面文字条件由宿主核查，与模型结束文本分开记录",
+        "ok": true,
+        "evidence": {
+          "completion": {
+            "status": "confirmed",
+            "source": "host-declared-browser-checks",
+            "checkedAt": 1792296954272,
+            "checks": [
+              {
+                "screenBotId": "budget_confirm",
+                "kind": "text-includes",
+                "status": "confirmed",
+                "source": "browser-dom",
+                "screenId": "screen_budget_confirm",
+                "checkedAt": 1792296954272,
+                "generation": 1,
+                "inputRevision": 1
+              }
+            ]
+          },
+          "modelRequests": 2
+        }
+      },
+      {
+        "name": "模型提前宣称完成不会把未满足的页面条件登记为成功",
+        "ok": true,
+        "evidence": {
+          "completion": "unmet",
+          "taskStatus": "needs-review"
+        }
+      },
+      {
+        "name": "用户允许的原生双击正常触发dblclick，并持久扣减两次额度",
+        "ok": true,
+        "evidence": {
+          "clicks": 2,
+          "doubleClicks": 1,
+          "units": 2
+        }
+      },
+      {
+        "name": "有限用户预算允许三轮相同文字输入，通用重复闸门不误拦",
+        "ok": true,
+        "evidence": {
+          "value": "aaa",
+          "inputs": 3,
+          "completion": "confirmed"
+        }
+      },
+      {
+        "name": "冷启动保留已用额度且不重放；更换上下文与streamId不能重授原消息额度",
+        "ok": true,
+        "evidence": {
+          "taskCount": 6,
+          "noModelRequestsOnRestart": true,
+          "replayRejected": true
+        }
+      },
+      {
+        "name": "伪造上下文的用户角色、消息来源和请求约束不能替代已保存用户授权",
+        "ok": true,
+        "evidence": {
+          "sourceRejected": true,
+          "noAdditionalModelCalls": true
+        }
+      }
+    ],
+    "requests": [
+      {
+        "botId": "budget_pi",
+        "step": 1,
+        "images": 0,
+        "imageSha256": null
+      },
+      {
+        "botId": "budget_pi",
+        "step": 2,
+        "images": 1,
+        "imageSha256": "4b55e7928d590b281d947fc43391edc775313ca03e1382e34b6d7c10707a99ec"
+      },
+      {
+        "botId": "budget_pi",
+        "step": 3,
+        "images": 2,
+        "imageSha256": "3781a97f33912ac6afd396b608fae6349763bb2cbc370009e0be3e6d1b9fdffe"
+      },
+      {
+        "botId": "budget_pi",
+        "step": 4,
+        "images": 2,
+        "imageSha256": "3781a97f33912ac6afd396b608fae6349763bb2cbc370009e0be3e6d1b9fdffe"
+      },
+      {
+        "botId": "budget_pi",
+        "step": 5,
+        "images": 2,
+        "imageSha256": "3781a97f33912ac6afd396b608fae6349763bb2cbc370009e0be3e6d1b9fdffe"
+      },
+      {
+        "botId": "budget_legacy",
+        "step": 1,
+        "images": 0,
+        "imageSha256": null
+      },
+      {
+        "botId": "budget_legacy",
+        "step": 2,
+        "images": 1,
+        "imageSha256": "4b55e7928d590b281d947fc43391edc775313ca03e1382e34b6d7c10707a99ec"
+      },
+      {
+        "botId": "budget_legacy",
+        "step": 3,
+        "images": 2,
+        "imageSha256": "3781a97f33912ac6afd396b608fae6349763bb2cbc370009e0be3e6d1b9fdffe"
+      },
+      {
+        "botId": "budget_legacy",
+        "step": 4,
+        "images": 2,
+        "imageSha256": "3781a97f33912ac6afd396b608fae6349763bb2cbc370009e0be3e6d1b9fdffe"
+      },
+      {
+        "botId": "budget_legacy",
+        "step": 5,
+        "images": 2,
+        "imageSha256": "3781a97f33912ac6afd396b608fae6349763bb2cbc370009e0be3e6d1b9fdffe"
+      },
+      {
+        "botId": "budget_confirm",
+        "step": 1,
+        "images": 0,
+        "imageSha256": null
+      },
+      {
+        "botId": "budget_confirm",
+        "step": 2,
+        "images": 1,
+        "imageSha256": "4b55e7928d590b281d947fc43391edc775313ca03e1382e34b6d7c10707a99ec"
+      },
+      {
+        "botId": "budget_unmet",
+        "step": 1,
+        "images": 0,
+        "imageSha256": null
+      },
+      {
+        "botId": "budget_unmet",
+        "step": 2,
+        "images": 1,
+        "imageSha256": "4b55e7928d590b281d947fc43391edc775313ca03e1382e34b6d7c10707a99ec"
+      },
+      {
+        "botId": "budget_double",
+        "step": 1,
+        "images": 0,
+        "imageSha256": null
+      },
+      {
+        "botId": "budget_double",
+        "step": 2,
+        "images": 1,
+        "imageSha256": "4b55e7928d590b281d947fc43391edc775313ca03e1382e34b6d7c10707a99ec"
+      },
+      {
+        "botId": "budget_type",
+        "step": 1,
+        "images": 0,
+        "imageSha256": null
+      },
+      {
+        "botId": "budget_type",
+        "step": 2,
+        "images": 1,
+        "imageSha256": "4b55e7928d590b281d947fc43391edc775313ca03e1382e34b6d7c10707a99ec"
+      },
+      {
+        "botId": "budget_type",
+        "step": 3,
+        "images": 2,
+        "imageSha256": "a4b36cd53b05f35e96ab4e895d7205a715a53f2eb1d648137f338c004e1a8615"
+      },
+      {
+        "botId": "budget_type",
+        "step": 4,
+        "images": 2,
+        "imageSha256": "1f0a3f2f7ac90b6e3e2616ef2cd584b0102edb357bf9a254de4136061967b78e"
+      },
+      {
+        "botId": "budget_type",
+        "step": 5,
+        "images": 2,
+        "imageSha256": "48b6503aaa3e0c297085bb6ab98b8bb6cbd5ae2dd31ae6609b70d09a7bd42923"
+      }
+    ],
+    "passed": 9,
+    "failed": 0
+  },
+  "packagedObservation": {
+    "version": "0.0.5",
+    "environment": "Real Electron/Chromium, owned localhost pages; deterministic barrier fault injection; no model or paid requests",
+    "generatedAt": "2026-10-18T04:15:59.216Z",
+    "results": [
+      {
+        "name": "真实 Chromium 初始观察建立独立屏幕许可",
+        "ok": true,
+        "evidence": {
+          "alpha": {
+            "generation": 1,
+            "inputRevision": 0,
+            "observedRevision": 0,
+            "paintSequence": 2,
+            "observationSource": "capture-page",
+            "imageSha256": "7d2c4c5b96b830563f1c6692f1e790fdc54c483e6b972a45508693061b147323"
+          },
+          "beta": {
+            "generation": 1,
+            "inputRevision": 0,
+            "observedRevision": 0,
+            "paintSequence": 0,
+            "observationSource": "capture-page",
+            "imageSha256": "7d2c4c5b96b830563f1c6692f1e790fdc54c483e6b972a45508693061b147323"
+          },
+          "initialCaptureAttempts": {
+            "observe_alpha": 1,
+            "observe_beta": 1
+          }
+        }
+      },
+      {
+        "name": "输入消耗许可，立即重复输入和人工预览均不能续用旧观察",
+        "ok": true,
+        "evidence": {
+          "appliedRevision": 1,
+          "rejected": "SCREEN_NEEDS_OBSERVATION",
+          "observedRevision": null
+        }
+      },
+      {
+        "name": "真实点击恰好一次，动作后新重绘才建立新的观察许可",
+        "ok": true,
+        "evidence": {
+          "generation": 1,
+          "inputRevision": 1,
+          "observedRevision": 1,
+          "paintSequence": 4,
+          "observationSource": "post-input-paint",
+          "imageSha256": "6ff0fef948f238f3554e3efc0590a1df8b18d58e4d487a894f28570ddd92008f",
+          "targetClicks": 1
+        }
+      },
+      {
+        "name": "无页面变化的输入也可通过后续真实重绘重新观察",
+        "ok": true,
+        "evidence": {
+          "generation": 1,
+          "inputRevision": 2,
+          "observedRevision": 2,
+          "paintSequence": 6,
+          "observationSource": "post-input-paint",
+          "imageSha256": "1e25de45c18303de2f377e6e6dda936702df9aaadd4dfc9220a29b5586371b2c",
+          "targetClicks": 1
+        }
+      },
+      {
+        "name": "一屏等待观察时另一屏继续，接管立即废弃在途观察",
+        "ok": true,
+        "evidence": {
+          "alphaCode": "STALE_SCREEN",
+          "beta": {
+            "generation": 1,
+            "inputRevision": 1,
+            "observedRevision": 1,
+            "paintSequence": 3,
+            "observationSource": "post-input-paint",
+            "imageSha256": "6ff0fef948f238f3554e3efc0590a1df8b18d58e4d487a894f28570ddd92008f"
+          },
+          "betaClicks": 1
+        }
+      },
+      {
+        "name": "交还后重新重绘并绑定新控制代次，迟到旧结果不能授权",
+        "ok": true,
+        "evidence": {
+          "generation": 3,
+          "inputRevision": 3,
+          "observedRevision": 3,
+          "paintSequence": 7,
+          "observationSource": "post-input-paint",
+          "imageSha256": "1e25de45c18303de2f377e6e6dda936702df9aaadd4dfc9220a29b5586371b2c"
+        }
+      },
+      {
+        "name": "取消在途观察后保持许可失效，不能再发输入",
+        "ok": true,
+        "evidence": {
+          "code": "ABORTED",
+          "inputRevision": 4,
+          "observedRevision": null
+        }
+      },
+      {
+        "name": "关闭废弃在途画面，重开屏幕不继承旧输入许可",
+        "ok": true,
+        "evidence": {
+          "code": "SCREEN_CLOSED",
+          "reopened": {
+            "generation": 5,
+            "inputRevision": 0,
+            "observedRevision": 0,
+            "paintSequence": 0,
+            "observationSource": "capture-page",
+            "imageSha256": "7d2c4c5b96b830563f1c6692f1e790fdc54c483e6b972a45508693061b147323"
+          },
+          "targetClicks": 0,
+          "initialCaptureAttempts": 1
+        }
+      }
+    ],
+    "passed": 8,
+    "failed": 0
+  },
+  "packagedNative": {
+    "ok": true,
+    "version": "0.0.5",
+    "environment": "real Electron/Chromium with local deterministic model; no paid provider verification",
+    "results": [
+      {
+        "name": "默认工具执行内核为固定版本 Pi Agent",
+        "ok": true
+      },
+      {
+        "name": "桌面聊天默认显示进度、隐藏工具细节",
+        "ok": true
+      },
+      {
+        "name": "模型与Harness实际最小自检后才标为健康",
+        "ok": true
+      },
+      {
+        "name": "模型收到真实截图的图像内容块和工具目录",
+        "ok": true
+      },
+      {
+        "name": "接管废弃旧AI点击，同时另一Bot继续完成",
+        "ok": true
+      },
+      {
+        "name": "真实Chromium分区的登录存储互不串台",
+        "ok": true
+      },
+      {
+        "name": "交还后重新观察，再执行新决定，未重放旧动作",
+        "ok": true
+      },
+      {
+        "name": "拒绝后不执行副作用，也不重复弹授权",
+        "ok": true
+      },
+      {
+        "name": "两个Bot分别使用Pi与OpenBot循环，模型与内核不串台",
+        "ok": true
+      },
+      {
+        "name": "Pi与原有循环均拦截同批重复输入，第二次不请求授权或执行",
+        "ok": true
+      },
+      {
+        "name": "授权与拒绝已持久化，真实多步token累计",
+        "ok": true
+      },
+      {
+        "name": "一句话新建Bot、启动真实本机测试进程并读回结论",
+        "ok": true
+      },
+      {
+        "name": "撤销主角色立即停止跨Bot屏幕任务，交还后不再读图或点击",
+        "ok": true
+      },
+      {
+        "name": "最终工具结论持久化且每轮只保存一次",
+        "ok": true
+      },
+      {
+        "name": "冷启动恢复主Bot、执行结论和审计，未自动重跑",
+        "ok": true
+      },
+      {
+        "name": "显示偏好经真实IPC落盘并在冷启动后恢复",
+        "ok": true
+      }
+    ],
+    "requests": [
+      {
+        "model": "fixture-a",
+        "step": 1,
+        "images": 0,
+        "tools": 26
+      },
+      {
+        "model": "fixture-a",
+        "step": 2,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-b",
+        "step": 1,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-b",
+        "step": 2,
+        "images": 1,
+        "tools": 6
+      },
+      {
+        "model": "fixture-b",
+        "step": 3,
+        "images": 2,
+        "tools": 6
+      },
+      {
+        "model": "fixture-a",
+        "step": 3,
+        "images": 2,
+        "tools": 26
+      },
+      {
+        "model": "fixture-a",
+        "step": 4,
+        "images": 2,
+        "tools": 26
+      },
+      {
+        "model": "fixture-deny",
+        "step": 1,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-deny",
+        "step": 2,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-deny",
+        "step": 3,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-manage",
+        "step": 1,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-manage",
+        "step": 2,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-manage",
+        "step": 3,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-manage",
+        "step": 4,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-manage",
+        "step": 5,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-scope",
+        "step": 1,
+        "images": 1,
+        "tools": 26
+      },
+      {
+        "model": "fixture-scope",
+        "step": 2,
+        "images": 2,
+        "tools": 26
+      }
+    ]
+  },
+  "priorAttempts": "releases/0.0.5-prior-attempts.json",
+  "invariants": {
+    "authority": "persisted user message and trusted fixed task contract; model context/tool arguments cannot raise limits",
+    "reservation": "synchronous durable reservation after queued screen guards and before native input",
+    "uncertainEffects": "issued/unknown inputs remain spent through timeout/cancel/restart; no automatic replay",
+    "businessCompletion": "host-declared bounded browser checks, independent of model final text",
+    "userInterface": "no new action-limit controls; existing dialogue, progress, approvals and takeover remain"
+  },
+  "limitations": [
+    "Current screens are Chromium browsers, not full OS desktops.",
+    "Budgets constrain declared browser input counts; they do not provide arbitrary business exactly-once outcomes or cover all external tools.",
+    "Natural-language count convenience grammar is deliberately limited; ambiguous tasks require conversational clarification.",
+    "A confirmed DOM condition proves the declared page value at that check, not an external transaction.",
+    "Uncertain effects and tasks without a reliable business condition remain needs-review.",
+    "Ledger capacity/archival, complete execution-host responsibility links, remote screens, DSH adapter and full L3/L4 acceptance remain future work."
+  ],
+  "historicalEvidence": "0.0.4 remains FAILED7/8; 0.0.5 does not retroactively change prior results or identify the historical0.0.3 failure cause.",
+  "evidence": [
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.5/source-verification/unit-final.log",
+      "sha256": "360045e4526e7f4ed5b325e8c856d1364f7d2fc1c5c5332a670f9c00b98b1889",
+      "bytes": 44644
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.5/source-verification/web-final.log",
+      "sha256": "8d34302f393104ed212653087329e42d85963f01e412d1c47b72dfff06427224",
+      "bytes": 4195
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.5/final-verification/native-computer-use/computer-use-receipt.json",
+      "sha256": "b8ee4bdacfc0766277aa08ce69525f6ca311353898cbe781a00e4c30e843a3da",
+      "bytes": 3534
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.5/final-verification/native-action-budget-corrected/action-budget-receipt.json",
+      "sha256": "d8b6f06ab0aec936e00d7e26929320610cf819c8c5dc920467d842086ad35a0d",
+      "bytes": 6911
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.5/final-verification/native-action-budget-corrected/action-tasks-receipt.json",
+      "sha256": "3b6cb134e419a4fa64fd3981dc2f3ed601c4ba7676a873f8e1de810a812f17bd",
+      "bytes": 9985
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.5/final-verification/native-observation/screen-observation-receipt.json",
+      "sha256": "e610729ea6e2c7d8429321ce8f25d241a86f05cb94d04ecda15bae99d233fbb6",
+      "bytes": 3829
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.5/final-verification/app-smoke/command.log",
+      "sha256": "461edc9d3343fd7c684384fa952d7a8820496996518ad2e884a79d1f3094268c",
+      "bytes": 4922
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.5/final-verification/release-integrity/command.log",
+      "sha256": "75efc5760611beea58f384fe88d989272601e5ebe432aa03e63daa019f545a2d",
+      "bytes": 649
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.5/final-verification/live-providers/live-providers-receipt.json",
+      "sha256": "6ba89cb2a5261cdf8a82cab11505c2d59ff6aa3cc635476702f31d9053b9f82d",
+      "bytes": 5404
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.5/final-verification/mounted-app.json",
+      "sha256": "af4aa69844892e112c87ac11aa3742c76109336bdacc71bc9c7e6234b452c8fd",
+      "bytes": 767
+    }
+  ],
+  "designNotes": {
+    "newUserControls": false,
+    "mechanicalWarnings": 2,
+    "scope": "Existing small version badge typography; no interface redesign in this candidate."
+  },
+  "sourceCommit": "a8ade2de9ee9db455fb83ca7b8ad35d05777b97b",
+  "sourceArchiveNote": "The frozen tag contains the verified pre-delivery record. This post-delivery sidecar adds the actual source tag and delivery metadata without changing runtime files."
+}

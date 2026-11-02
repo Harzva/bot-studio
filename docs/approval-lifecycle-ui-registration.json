@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "baseline": "openbot-approval-lifecycle-20261026-nonvisual-reviewed",
+  "uiSourceCommit": "2014b78e081d4d885e68adf6abff15f8ba28f75a",
+  "kernelSourceCommit": "0af0ccdd623f69f403587b5b001af51a7d24cec9",
+  "priorVisualBaseline": "openbot-personal-account-ui-20261026-reviewed",
+  "installedSourceSha256": "bf36d580bdd79cb83c5dbbde907c8dec2b03745919974cda9d32d11368643b9d",
+  "scope": "Exact nonvisual lifecycle event-handler classification only; existing labels/markup/styles/assets/layout preserved; no new pixel or GUI acceptance.",
+  "reviewBasis": "Exact source diff and 18 targeted event/brain regression tests; no new screenshots, native UI or signed-App interaction acceptance.",
+  "preservation": {
+    "protectedFiles": 450,
+    "unchangedProtectedFiles": 449,
+    "updatedProtectedFiles": [
+      "renderer/openbot-brain.js"
+    ],
+    "externalResourceTags": 140,
+    "externalResourcesUnchanged": true,
+    "inlineStyleBlocks": 1,
+    "inlineStylesUnchanged": true
+  },
+  "diffProof": {
+    "at": "2026-10-26T15:22:17.045798+00:00",
+    "sourceHeadAtReview": "2014b78e081d4d885e68adf6abff15f8ba28f75a",
+    "priorInstalledSourceHead": "b69b81dfc16e7ce43baf0760143df8b95f0e79e0",
+    "scope": "Exact nonvisual lifecycle event-handler classification only; existing labels/markup/styles/assets/layout preserved; no new pixel or GUI acceptance.",
+    "indexDiffExact": true,
+    "brainDiffExact": true,
+    "protectedFiles": 450,
+    "unchangedProtectedFiles": 449,
+    "changedProtectedFiles": [
+      "renderer/openbot-brain.js"
+    ],
+    "sourceSha256": {
+      "renderer/index.html": "f4c20828454863fbe8724c1e9ca412f007456449d674048c04d66af23331a136",
+      "renderer/openbot-brain.js": "650b44d69d1132eccecb6c5b36d3a8f893c5cd02ae5139578261433fd5f6415e"
+    },
+    "testLog": "/Volumes/T7/Builds/openbot-pc-cloud-closeout/run-21maziw7/approval107/event-classification-tests.log",
+    "testLogSha256": "b0a41084f5cdf520b23f9897ed8415fa9cb3b42a06fbabb3f7cbca03d6617ac5"
+  },
+  "priorReviewReferences": [
+    "docs/pc-cloud-nas-integration-review.json",
+    "docs/workspace-plan-integration-review.json"
+  ],
+  "limits": [
+    "Only lifecycle type priority and approval/progress state routing changed. Existing labels/markup/CSS/assets/layout are inherited.",
+    "Remote delivery/read fixes and NAS changes are separate backend source changes.",
+    "No other candidate renderer WIP, live App/home action, installation, GUI or production acceptance in this registration."
+  ]
+}

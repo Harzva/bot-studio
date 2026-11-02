@@ -1,0 +1,197 @@
+{
+  "recorded_at": "2026-10-19T16:54:10.251540+08:00",
+  "branch": "codex/openbot-external-gateway",
+  "codex_base_commit": "6abc64bd621eb132a1aa72f6f8948e7c21712f8d",
+  "pre_commit_head": "583a55c3c2d85c6160c154429f83f21677f78b7d",
+  "concurrent_workbuddy_commits": [
+    "eb94ffe",
+    "583a55c"
+  ],
+  "source_sha256": {
+    "src/bot-permissions.js": "521654acd261977b16ea7a92747128172c0490b659018e95705942e0906718c5",
+    "src/desktop-tools.js": "e12d9ad28ff81af6076842f53e1b01eff496002fec4940c42a5e06d6b02a7783",
+    "src/tools.js": "bf210d3b6ebb896be5063bd87da0334a5512f9051378c815643c2ffed3ec1b50",
+    "src/state.js": "3efae73e71cf04b649639856e0a9c79bbdceb1b872bc9588ce4b91ef5bbb09ee",
+    "main.js": "e29228668a00be47fb35e1090fa0f6141675da4148a1408a2a968ca745bf38bc",
+    "test/bot-permissions.test.js": "7227f4ebdb5df35369956c4c425654296d4084667ef0708b1e7634de2566aeba",
+    "test/permission-state.test.js": "78077d937d4ec76f9899633d282cd3b18ae325694ec723a023c065f0b1b250d1",
+    "test/main-permission-save.test.js": "904165b85b823bac02822b38e8af12a241488c7b26df757d061046366ef7c6d4",
+    "test/permission-renderer.e2e.js": "929e0677a4988765b06f9d4fe279117f720e2e9e508448fcaef06d28892fd551",
+    "test/desktop-tools.test.js": "06d6ba76cffec72db75bd8360b81b6e8d22bacdd06d064a7b82d8ecf8dad48ed",
+    "test/fleet-hygiene-integration.test.js": "98022d9bfee625b144aea8d1e6f7500967f1ed34a780a366b9cca1d33ac486f7",
+    "package.json": "9ecb7e6304cb51aa412a9b8aebff335e2d03ca232d7fad89dfad52dac332ffde",
+    "cloud-resources/npm-package.json": "9ecb7e6304cb51aa412a9b8aebff335e2d03ca232d7fad89dfad52dac332ffde"
+  },
+  "checks": [
+    {
+      "check": "permissions-final",
+      "command": [
+        "npm",
+        "run",
+        "test:bot-permissions"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 0.613,
+      "passed": 38,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "check": "core-final",
+      "command": [
+        "npm",
+        "test"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 41.506,
+      "passed": 916,
+      "failed": 0
+    },
+    {
+      "check": "integrations",
+      "command": [
+        "npm",
+        "run",
+        "test:integrations"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 8.547,
+      "passed": 50,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "check": "lifecycle",
+      "command": [
+        "npm",
+        "run",
+        "test:node-lifecycle"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 9.184,
+      "passed": 23,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "check": "recovery",
+      "command": [
+        "npm",
+        "run",
+        "test:execution-recovery"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 12.976,
+      "passed": 18,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "check": "cloud-onboarding",
+      "command": [
+        "npm",
+        "run",
+        "test:cloud-onboarding"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 3.516,
+      "passed": 15,
+      "failed": 0,
+      "skipped": 0,
+      "additionalPythonInstallerChecks": 6
+    },
+    {
+      "check": "renderer-final-2",
+      "command": [
+        "npm",
+        "run",
+        "test:permission-renderer"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 9.343,
+      "passed": 5,
+      "failed": 0
+    }
+  ],
+  "counts_are_not_additive": true,
+  "count_notes": [
+    "38 permission checks are 16 permission/tool/Store + 15 snapshot/Fleet/Store + 7 actual main-helper checks.",
+    "The renderer suite was repeated after cleanup and metric-label clarification; repeated 5-check runs are not added.",
+    "filesystemNotifications counts fs.watch notifications, not save transactions or disk writes."
+  ],
+  "renderer_result": {
+    "passed": 5,
+    "failed": 0,
+    "appClosed": true,
+    "temporaryProfileRemoved": true,
+    "paidModels": false,
+    "realBrowserScreens": false,
+    "checks": [
+      {
+        "name": "isolated source App starts with one workbench and ungranted worker",
+        "ok": true
+      },
+      {
+        "name": "DOM enables tools; main returns revision 1 through real preload state event",
+        "ok": true
+      },
+      {
+        "name": "second DOM toggle disables tools at revision 2 and save/render feedback settles",
+        "ok": true,
+        "pushes": 2,
+        "filesystemNotifications": 18
+      },
+      {
+        "name": "stale revision cannot revive tools or attach a container grant",
+        "ok": true,
+        "pushes": 3,
+        "filesystemNotifications": 24
+      },
+      {
+        "name": "no browser screen, model task, or extra native window is started",
+        "ok": true,
+        "windowCount": 1
+      }
+    ]
+  },
+  "independent_review": "One reproducible P2 found and fixed: post-commit notification failure rolled memory back while disk retained the grant. No further reproducible P1/P2 found in the bounded role, permission, rollback, snapshot and Fleet review.",
+  "initial_failures_and_corrections": [
+    {
+      "check": "core initial run",
+      "result": "915/916",
+      "raw_log": "core.log",
+      "correction": "Preserved the existing specialised BROWSER_TOOLS_DISABLED guard before the new generic screen permission check; original security assertion remained intact, final core916/916."
+    },
+    {
+      "check": "renderer harness initial agent run",
+      "result": "Timed out waiting for the tools switch before any permission toggle assertion.",
+      "correction": "Expanded the existing inspector-tools details group before interacting; no product UI change. Reported by permission_state_tests; original failure stdout was not captured in this root evidence directory."
+    },
+    {
+      "check": "independent review reproduction",
+      "result": "Real Store retained grant/revision while changed callback error rolled memory back.",
+      "correction": "Post-commit notification errors now return fixed safe warnings without reversing the committed state; grant/create and main-save notification/setup failure tests pass."
+    }
+  ],
+  "package_resources": {
+    "npm_metadata_matches_source": true,
+    "lockfiles_match_and_unchanged": true,
+    "note": "Synchronized packaged npm scripts, including earlier recovery/Android scripts absent from the packaged copy; no dependency or version change."
+  },
+  "paid_model_calls": 0,
+  "real_container_launched": false,
+  "real_browser_screen_launched": false,
+  "isolated_electron_workbench_started": true,
+  "production_or_installed_app_changed": false,
+  "limits": [
+    "Per-Bot container permission is persisted and inspectable; no per-Bot container execution backend exists yet.",
+    "A primary role grants supported capabilities; model setup, tools feature switch, host availability, leases and operation approvals still apply.",
+    "CLI/ACP remains subject to its host OS permissions; these application flags are not an OS sandbox.",
+    "Global screen concurrency, cancellation-aware resource queue, actual-close acknowledgement, idle release and a separate login-retention policy remain unimplemented.",
+    "Node deployment limits apply to the whole Node container; no per-Bot CPU or memory limit is claimed.",
+    "Desktop execution:reset task projection and single Electron/Node runtime ownership remain separate pending slices.",
+    "WorkBuddy owns concurrent Android changes; no mobile files are included in this Codex change.",
+    "No production, phone LAN, physical sleep, long-running operation, or packaged App upgrade acceptance in this slice."
+  ],
+  "raw_logs": "Git-external sibling external-gateway-evidence/bot-permissions-20261019-06/"
+}

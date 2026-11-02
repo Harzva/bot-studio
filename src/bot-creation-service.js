@@ -1,0 +1,95 @@
+'use strict';
+const {forExecutor:agentAvatarForExecutor} = require('../renderer/openbot-agent-avatars');
+
+const crypto = require('node:crypto');
+const { validBotId } = require('./persistence');
+const builtin = require('./agents');
+const { ExecutorCatalog } = require('./executor-catalog');
+const fail = (code, message) => Object.assign(new Error(message), { code });
+
+/** Initialization only. Changing an existing Bot is deliberately not exposed. */
+class BotCreationService {
+  constructor({ runtime = builtin, getState, commitState, ensureSpace = () => {}, env = process.env, executorCatalog }) {
+    if ([getState, commitState, ensureSpace].some(fn => typeof fn !== 'function')) throw fail('HOST_REQUIRED', '创建 Bot 需要宿主存储');
+    Object.assign(this, { runtime, getState, commitState, ensureSpace, env });
+    this.executors = executorCatalog || new ExecutorCatalog({ runtime, env });
+    this.queue = Promise.resolve();
+  }
+  async catalog() {
+    return this.executors.list();
+  }
+  create(request) {
+    // Snapshot JSON-shaped inputs before asynchronous discovery or queueing.
+    let input;
+    try { input = this.input(request); } catch (error) { return Promise.reject(error); }
+    const work = this.queue.catch(() => {}).then(() => this.perform(input));
+    this.queue = work.catch(() => {});
+    return work;
+  }
+  input(value) {
+    const allowed = ['name', 'executorId', 'model', 'persona', 'color', 'avatar', 'requestId', 'transport', 'codexHomeId'];
+    if (!value || Object.getPrototypeOf(value) !== Object.prototype || Reflect.ownKeys(value).some(key =>
+      typeof key !== 'string' || !allowed.includes(key) || !Object.hasOwn(Object.getOwnPropertyDescriptor(value, key), 'value'))) {
+      throw fail('BOT_CREATION_INVALID', '创建参数不完整或包含未知字段');
+    }
+    const copy = {};
+    for (const key of allowed) {
+      if (!Object.hasOwn(value, key)) continue;
+      if (typeof value[key] !== 'string' || /\0/.test(value[key])) throw fail('BOT_CREATION_INVALID', '创建参数必须是文本');
+      copy[key] = value[key];
+    }
+    if (!copy.name?.trim() || copy.name.trim().length > 40 || !copy.executorId || copy.executorId.length > 100 ||
+      (copy.persona || '').length > 8000 || (copy.model || '').length > 120 ||
+      copy.requestId !== undefined && !/^[A-Za-z0-9_-]{1,100}$/.test(copy.requestId) ||
+      copy.color !== undefined && !/^#[a-f0-9]{6}$/i.test(copy.color) ||
+      copy.avatar !== undefined && !/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(copy.avatar)) throw fail('BOT_CREATION_INVALID', '名称、执行器或外观参数无效');
+    if (copy.executorId.startsWith('agui:') && (copy.model || copy.codexHomeId !== undefined || copy.transport !== undefined && copy.transport !== 'agui')) throw fail('BOT_CREATION_INVALID', '外部连接不使用本机模型');
+    if (!copy.executorId.startsWith('agui:') && (copy.transport !== undefined || copy.codexHomeId !== undefined) &&
+        (copy.executorId !== 'agent:codex' || copy.transport !== 'appserver' || !/^[a-f0-9]{12}$/.test(copy.codexHomeId || ''))) {
+      throw fail('BOT_CREATION_INVALID', '只有明确绑定 Home 的 Codex 创建请求可指定 App Server');
+    }
+    copy.name = copy.name.trim();
+    return copy;
+  }
+  async perform(input) {
+    const { requestId, ...payload } = input;
+    const digest = crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+    const read = () => {
+      const state = this.getState();
+      if (!state || !Array.isArray(state.bots)) throw fail('BOT_CREATION_STATE_INVALID', '无法读取 Bot 目录');
+      const prior = requestId && state.bots.find(bot => bot.creationRequest?.id === requestId);
+      if (prior && prior.creationRequest.digest !== digest) throw fail('BOT_CREATION_REQUEST_CONFLICT', '上次创建请求已保存，请刷新后核查');
+      return { state, prior };
+    };
+    let { state, prior } = read();
+    if (prior) return { ok: true, botId: prior.id, state: structuredClone(state), reused: true };
+    const prepared = await this.executors.preflight({ executorId: input.executorId,
+      ...(input.model !== undefined ? { model: input.model } : {}),
+      ...(input.transport !== undefined ? { transport: input.transport } : {}),
+      ...(input.codexHomeId !== undefined ? { codexHomeId: input.codexHomeId } : {}) }, { purpose: 'create' });
+    const { agent, model, harness } = prepared;
+    ({ state, prior } = read()); // Preserve owner changes made during discovery.
+    if (prior) return { ok: true, botId: prior.id, state: structuredClone(state), reused: true };
+    if (state.bots.length >= 500) throw fail('BOT_CREATION_LIMIT', '已达到 Bot 数量上限');
+    const id = 'bot_' + crypto.randomUUID();
+    if (!validBotId(id)) throw fail('BOT_CREATION_INVALID', '无法分配 Bot 标识');
+    const bot = { id, name: input.name, color: input.color || '#5b8cff', avatar: input.avatar || agentAvatarForExecutor(prepared.id) || 'orbit',
+      persona: input.persona || '', model, harness, agent, providerId: '', temperature: 0.7,
+      supervisionEnabled: false, toolsEnabled: false, containerEnabled: false, permissionRevision: 0, settingsRevision: 0,
+      executionLocation: 'local', channels: { telegram: { connected: false, token: '' } },
+      executorBinding: { schema: 1, executorId: prepared.id, transport: prepared.transport,
+        model: agent ? agent.model : model,
+        ...(prepared.connection ? { connectionId: prepared.connection.id, connectionRevision: prepared.connection.revision } : {}),
+        ...(prepared.codexHome ? { codexHomeId: prepared.codexHome.id, codexHomeIdentity: prepared.codexHome.identity } : {}), revision: 0, generation: 0 },
+      messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, summary: null, createdAt: Date.now(),
+      ...(requestId ? { creationRequest: { id: requestId, digest } } : {}) };
+    this.ensureSpace(id);
+    const next = { ...structuredClone(state), bots: [bot, ...structuredClone(state.bots)], activeId: id };
+    if (!state.bots.some(row => row.id === state.primaryBotId)) next.primaryBotId = id;
+    const result = this.commitState(next);
+    if (result && typeof result.then === 'function') { Promise.resolve(result).catch(() => {}); throw fail('HOST_REQUIRED', '宿主存储必须同步完成'); }
+    if (result?.ok !== true) throw fail('BOT_CREATION_SAVE_FAILED', 'Bot 未保存，请重试');
+    return { ok: true, botId: id, state: structuredClone(next), reused: false };
+  }
+}
+module.exports = { BotCreationService };

@@ -1,0 +1,102 @@
+{
+  "scope": "手机对话体验第二批（P1）：参考 Rakazo 手机端的四个模式，在现有 WebView 页面上做薄适配",
+  "baselineCommit": "583a55c",
+  "recordedAt": "2026-10-19T08:56:00.000Z",
+  "reference": {
+    "repo": "https://github.com/elie222/rakazo/tree/main/apps/mobile",
+    "localClone": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/research/rakazo",
+    "commit": "535de9600bdd90530aa7cd954bf2d29b4a083aaf",
+    "license": "Apache-2.0",
+    "borrowed": [
+      "components/failed-send-bubble.tsx —— 未发送的句子留在屏幕上、点一下重试，而不是让用户重新打一遍",
+      "components/WorkingIndicator.tsx —— 三个点脉动表示在跑，是装饰，读屏由外层标签承担",
+      "components/scroll-to-bottom-button-fallback.tsx —— 翻上去之后有一个回到底部的入口",
+      "components/time-separator.tsx —— 自然日变化时才插一条日期"
+    ],
+    "notBorrowed": "没有复制 React Native 代码；这四个都是模式，在本页面用原生 DOM + CSS 重写。界面仍是单列主脑对话，没有引入列表页、分组、附件、语音、审批等 Rakazo 特有结构。"
+  },
+  "changes": [
+    {
+      "id": "failed-send-retry",
+      "what": "提交被服务端明确拒绝时，这条交办留在屏幕上并给「未发送 · 重新发送」；点击用新 requestId 原地重发",
+      "why": "原来失败后只留一行错误，用户写的长交办已经不在输入框里，只能重打",
+      "guard": "结果未知（断线、5xx）走 pending_check，retryable 恒为 false，且渲染时还要求 !isActive —— 两道独立闸门，不给换编号重发的入口；retryTurn 里还有第三道 early return",
+      "files": ["integrations/android-preview/web/app.js", "integrations/android-preview/web/styles.css"]
+    },
+    {
+      "id": "working-bubble",
+      "what": "还没产出正文、但回合在跑时，用三点脉动气泡代替一行灰字「正在处理…」",
+      "why": "一行灰字和真正的进度文案混在一起，看不出「在动」；Rakazo 同位置是脉动点",
+      "guard": "气泡 role=img + aria-label=「主 Bot 正在处理」，三个 i 都 aria-hidden；reduced-motion 下动画被全局关掉。正文回来后气泡必须撤掉（有用例）",
+      "files": ["integrations/android-preview/web/app.js", "integrations/android-preview/web/styles.css"]
+    },
+    {
+      "id": "jump-to-latest",
+      "what": "离底部超过 200px 时在输入条上方浮出「回到最新」，点击回到底部并收起",
+      "why": "上一批改成「轮询保留阅读位置」之后，翻上去就没有明确的回底部出口了",
+      "guard": "绝对定位在 sticky 的输入条正上方（bottom: calc(100% + 10px)），输入框长高、键盘弹起时跟着走，不压住对话；只在有回合、对话页可见、离底超过 200px 时出现",
+      "files": ["integrations/android-preview/web/index.html", "integrations/android-preview/web/app.js", "integrations/android-preview/web/styles.css"]
+    },
+    {
+      "id": "day-separator",
+      "what": "自然日变化时插一条居中的日期（今天 / 昨天 / 带年份的日期）",
+      "why": "原来只有每条消息的 HH:MM，隔夜的历史看不出是哪天",
+      "guard": "按本地自然日插入；日期用 getFullYear/getMonth/getDate 而不是截 ISO 字符串（服务器给 UTC，截字符串会在东八区把凌晨算到前一天）；跨年补年份",
+      "files": ["integrations/android-preview/web/app.js", "integrations/android-preview/web/styles.css"]
+    },
+    {
+      "id": "keep-unsent-on-reconnect",
+      "what": "重连后的 history 快照不再丢掉「本地、被拒、等用户重发」的回合",
+      "why": "原来只保留 local && isActive，一次重连就会把用户写好的交办悄悄吃掉",
+      "guard": "只保留 local 为 true 的（服务端从未确认过）；server 权威回合仍然全量覆盖",
+      "files": ["integrations/android-preview/web/app.js"]
+    }
+  ],
+  "browserSuite": {
+    "command": "node --test test/android-mobile-ui.e2e.mjs",
+    "result": "21/21 通过（原 16 条 + 新增 5 条）",
+    "newCases": [
+      "a refused instruction stays on screen and is resent with a new request ID",
+      "a 5xx submit stays 待核查 and never offers a resend",
+      "an active turn without text shows a decorative working bubble, not a text row",
+      "a date separator appears only when the calendar day changes",
+      "the jump control appears when scrolled away and returns to the newest turn"
+    ],
+    "boundary": "真 Chromium + 受控本地 HTTP 夹具，读的是仓库里实际发布的三个文件。不是 Android 真机证据，也不经过 Hub。"
+  },
+  "mutationCheck": [
+    { "id": "m2_reuse_request_id", "broke": "重发复用被拒的编号", "result": "红（fail 1）" },
+    { "id": "m3_date_always", "broke": "每条都插日期分隔", "result": "红（fail 1）" },
+    { "id": "m4_jump_never", "broke": "永不显示回到最新", "result": "红（fail 1）" },
+    { "id": "m5_dots_readable", "broke": "三个点 aria-hidden 改成 false", "result": "红（fail 1）" },
+    {
+      "id": "m1_unknown_retryable",
+      "broke": "只把 pending_check 分支的 retryable 改成 true",
+      "result": "绿（pass 1）—— 没有咬住",
+      "why": "渲染时还有 !isActive 这道闸门，pending_check 属于 active，单破一道不会露出按钮。这说明该规则是双闸门而不是用例弱。"
+    },
+    {
+      "id": "m1+m1b",
+      "broke": "同时破 retryable 与渲染闸门",
+      "result": "红（fail 1）—— 用例确实能拦住「结果未知也出现重发」"
+    },
+    {
+      "note": "过程中踩到一个自己的坑：变异脚本的两个变异共用同一个 .mutbak 快照名，后者覆盖前者，还原时把文件留在了「已变异」状态。靠事前备份 diff 才发现，之后把快照名按变异 id 分开，并确认还原后与备份逐字节一致、无残留快照。"
+    }
+  ],
+  "realDevice": {
+    "executed": false,
+    "why": "准备真机截图时 adb devices 已为空（USB 断开或调试授权失效），adb kill-server/start-server 也没有恢复。上一轮真机点击测试（docs/android-lan-wifi-verification.json 的 uiClickTest）是这批改动之前的版本，不能拿来当这批的截图。",
+    "deviceStateLeftBehind": "hub_url 仍是 https://192.168.31.169:14829/（本轮对设备的写入命令全部因无设备失败，没有改动它）；没有残留 adb reverse；18899 夹具已停。"
+  },
+  "notDone": [
+    { "item": "真机上看这四项新 UI", "state": "未执行", "why": "设备已断开" },
+    { "item": "一次有界真实模型交办", "state": "未执行", "why": "LAN 预览服务仍是停的，本会话禁 /bin/ps 起不来（见 16:35 章节）" },
+    { "item": "物理拔线 / Mac 合盖 / 长时间 Doze / 横屏 / 分屏 / 超大字号 / TalkBack", "state": "未执行" }
+  ],
+  "evidence": {
+    "private": "~/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/android-mobile-ui-wb-02/",
+    "files": ["browser-fixture-bottom.png", "browser-fixture-day-separator.png", "browser-fixture-after-jump.png"],
+    "label": "浏览器夹具 412x823 截图，不是真机"
+  }
+}

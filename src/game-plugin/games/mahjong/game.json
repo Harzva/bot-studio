@@ -1,0 +1,45 @@
+{
+  "schema": "openbot.game/1",
+  "gameId": "mahjong",
+  "name": "麻将",
+  "nameEn": "Mahjong",
+  "icon": "assets/game/icons/mahjong.svg",
+  "rulesVersion": "mahjong/1",
+  "rulesDoc": "src/game-plugin/README.md",
+  "seats": {
+    "min": 4,
+    "max": 4
+  },
+  "teams": "free-for-all",
+  "observation": {
+    "mode": "private",
+    "playerPerspective": false,
+    "hidden": [
+      "otherHands",
+      "wall",
+      "seed"
+    ],
+    "public": [
+      "handCount",
+      "melds",
+      "discards",
+      "wallRemaining"
+    ]
+  },
+  "registration": {
+    "autoSeats": 4
+  },
+  "engine": "builtin",
+  "entry": {
+    "view": "mahjong-table",
+    "ui": "renderer/openbot-game-space.js#renderSeats"
+  },
+  "assets": "assets/game/mahjong",
+  "benchmark": {
+    "scoreKind": "units",
+    "zeroSum": true,
+    "scoring": "self-draw +3/-1, discard win +1/-1"
+  },
+  "summary": "136 张牌；不含地方番种、加杠或抢杠胡。",
+  "summaryEn": "136 tiles; no regional fan variants, added kongs, or robbing a kong."
+}

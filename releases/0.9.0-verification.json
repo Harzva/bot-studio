@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "product": "OpenBot",
+  "version": "0.9.0",
+  "iteration": 18,
+  "stage": "prerelease",
+  "date": "2026-10-19",
+  "sourceRef": "refs/tags/v0.9.0",
+  "sourceSha256": "ed453873220d5bd0d80158ffd78a57bc8e93e39f7dbecf2a4a82e3ac7ff3ccc6",
+  "productionSha256": "455a8706bcc1a41f141e559821a3d1aa5c3fd21a172ae60d0eb90c517c74c5c2",
+  "asarSha256": "afb3b63eb71e0e4d7ffe23780c242f78e64bf897d2c4d4e969831930850cd80b",
+  "dmgSha256": "7aa2baf5096c65f73f0a1879207f6b11c18528479806ad75c3309df45c15c736",
+  "checks": {
+    "unit": {
+      "status": "passed",
+      "passed": 864,
+      "total": 864,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/unit-frozen.log",
+        "sha256": "b0e379d2214e5173d00dedf6df92c4b7fd36d37b8ee844d3fef537effd50a498"
+      }
+    },
+    "remoteNative": {
+      "status": "passed",
+      "passed": 7,
+      "total": 7,
+      "modelRequests": 8,
+      "realProviders": false,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/remote-node-packaged/remote-node-receipt.json",
+        "sha256": "02b7488a57db35521237ff7740ea895e28c046a2c13341cc97d2c49ac48c25a6"
+      }
+    },
+    "localOrchestration": {
+      "status": "passed",
+      "passed": 9,
+      "total": 9,
+      "modelRequests": 23,
+      "realProviders": false,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/local-orchestration-packaged/orchestration-motion-receipt.json",
+        "sha256": "f5bb9b0e83777ac2c09c75a0bd44306d0d032ecf115b0e86e94813ec06dea3a0"
+      }
+    },
+    "realBrowserAdapter": {
+      "status": "passed",
+      "groups": 6,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/browser-adapter-frozen/results.json",
+        "sha256": "982eb6a0bf0847ed46f89f8d8bd5c74db7490cfcc7ded2a29580af097f929229"
+      }
+    },
+    "nodeRealBrowser": {
+      "status": "passed",
+      "bots": 2,
+      "harnesses": [
+        "legacy",
+        "pi"
+      ],
+      "confirmedAppliedActionsPerBot": 1,
+      "modelRequests": 4,
+      "realProviders": false,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/node-execution-frozen/node-execution.json",
+        "sha256": "96d530ece9abee16f7aa78c5d91a982f55d48a8ea7ba71b94bd975edb70728a7"
+      }
+    },
+    "cli": {
+      "status": "passed",
+      "passed": 3,
+      "total": 3,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/node-cli.json",
+        "sha256": "a0b91c1eea5130eff5a2979f646384a50f2b9aaaf6c320c7ec6caaef3868d04e"
+      }
+    },
+    "dialogLayout": {
+      "status": "passed",
+      "passed": 50,
+      "total": 50,
+      "fixture": "browser DOM bridge fixture",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/ui-dialog/dialog-verification.json",
+        "sha256": "ab051958117ce4c00e6b06e3313a64ae9327236f47d8c474692e25f3d6520d5a"
+      }
+    },
+    "chatLayout": {
+      "status": "passed",
+      "passed": 16,
+      "total": 16,
+      "fixture": "browser DOM bridge fixture",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/ui-layout/chat-layout-verification.json",
+        "sha256": "1bd0ff473bf05142c0b492995a789e266130a9fd825880af1fea57a10368e667"
+      }
+    },
+    "visual": {
+      "status": "passed-with-explicit-coverage-limits",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/packaged-visual-review.json",
+        "sha256": "9cd709707a13cfc7f5c15b4e950af789eb184f27268d40122f68374f8a3346f2"
+      }
+    },
+    "release": {
+      "status": "passed",
+      "runtimeFiles": 84,
+      "productionDependencies": 88,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/release-check.log",
+        "sha256": "f672ee2886c6808caa33435b452cd7d9b93c6725c29173c528d3f50a03f22835"
+      }
+    },
+    "readonlyDisk": {
+      "status": "passed",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/readonly-dmg.json",
+        "sha256": "bde6d171fcca287c2623db2504a82bd4d9b10a53c8be9bcc8ca8f8f7c975bac6"
+      }
+    },
+    "credentialScan": {
+      "status": "passed",
+      "matches": 0,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/credential-scan.json",
+        "sha256": "7e11d3a101fcff99670e021ce66928af049ffee74d8e43c85dc7b485bccebc07"
+      }
+    },
+    "workspaceAndPackagedDependencies": {
+      "status": "passed",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/source-dependencies.json",
+        "sha256": "372fcced650adfe7b24e4d7260c84ed7ddefd0bd40266e2f8c58bdb68a61e970"
+      }
+    }
+  },
+  "environment": "Apple Silicon macOS; real Electron App and separate plain Node process; real Chromium; owned loopback model and page fixtures.",
+  "realProviders": false,
+  "paidProviderCalls": 0,
+  "cloudDeployment": "not-performed",
+  "limitations": [
+    "No real Aliyun/Linux deployment or long-running residency acceptance in this iteration.",
+    "Browser screens only; no native OS desktop or isolated virtual machines.",
+    "One controller per node; disconnect pauses authorization/input gates, reconnect requires explicit handback.",
+    "Desktop direct chat stays local; node tasks use node-owned models, Harness and credentials.",
+    "Cross-host delegation from a parent with finite action rules or page postconditions is rejected before enqueue.",
+    "Fleet does not automatically transfer credentials, memories, files or live browser sessions.",
+    "macOS package uses ad-hoc signing and is not Apple notarized.",
+    "Packaged screenshot review covers quiet chat and summary layout; remote setting/preview controls have separate fixture/IPC coverage."
+  ],
+  "priorAttempts": "releases/0.9.0-prior-attempts.json",
+  "sourceCommit": "5a45896d88edfb74e272707ec02ea5f54f5acd54"
+}

@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "at": "2026-10-19T15:14:18.317Z",
+  "status": "installed-and-public-source-verified",
+  "version": "0.9.4",
+  "codeCommit": "9dfe81934ef50d75ca0d0fe6f0d709d968a0301d",
+  "build": {
+    "builtAt": "2026-10-19T15:03:03.891Z",
+    "sourceSha256": "7f6a5584f4843727d1d61d3fcc6f84a607bfb0cc3d78ff031a845f6ad029d878",
+    "uiBaseline": {
+      "ok": true,
+      "schema": 1,
+      "id": "openbot-native-ui-20261019-history-motion",
+      "uiSourceCommit": "262fc8b58a3f9e5e1f6f526a6f0155fa32d9c439",
+      "kernelSourceCommit": "b421d7fe951be878a0dc5c36244b0ede1b35930d",
+      "installedSourceSha256": "a0d26c180d91c752946ea5573174062c2c1a180bf8acc5c65a4e73bb96beb69b",
+      "protectedFiles": 35,
+      "inlineStyleBlocks": 1,
+      "protectedSha256": "d0b6bb12707a52ebeecffd6933cd8338b4e55fbcaf8a61ac887db896c53eef0f"
+    },
+    "app": "/Users/mac/Applications/OpenBot.app",
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-history-motion/artifacts/OpenBot-0.9.4-9dfe819-arm64.dmg",
+    "dmgSha256": "e5b69d046f2713d6c69ecb7727c526fbb0ec85c66eba151646c44916668379c3",
+    "signature": "ad-hoc; not notarized"
+  },
+  "sourceChecks": {
+    "history": 22,
+    "appearance": 21,
+    "motionRepeatedRuns": [
+      22,
+      22
+    ],
+    "guard": 13
+  },
+  "packagedChecks": {
+    "motion": 22,
+    "appearance": 21,
+    "release": true,
+    "visualReview": "motion-packaged/packaged-visual-review.md"
+  },
+  "installation": {
+    "backup": "/Users/mac/Library/Application Support/OpenBot Backups/20261019230558",
+    "originalBotCount": 5,
+    "originalMessageCount": 8,
+    "originalBotFieldsRetained": true,
+    "credentialBytesRetained": true,
+    "preferencesRetained": true,
+    "rendererErrors": [],
+    "independentAudit": "independent-install-audit.json",
+    "normalLaunchPid": 53236,
+    "uniqueEffectiveCanonical": true
+  },
+  "publicSource": {
+    "commit": "e1690852703762ae68927c66466b64c5b05bdce7",
+    "tree": "eee8f9831e7f24677343b6a736b3cc692e25fb3a",
+    "localValidationCommit": "8fb27203eaf644295a332b51d63cda9c9e3b13ee",
+    "exactTree": true,
+    "deltaFiles": 15,
+    "core": 928,
+    "guard": 13,
+    "githubCi": "https://github.com/Harzva/openbot/actions/runs/39275684899",
+    "oldTagsPreserved": true,
+    "privateHistoryImported": false
+  },
+  "distribution": {
+    "state": "pending",
+    "reason": "REST core quota exhausted; official web release form observation also timed out, no form changes or upload",
+    "restQuotaResetAt": "2026-10-19T15:33:54Z",
+    "newTagExists": false,
+    "newReleaseExists": false,
+    "previousV093ReleasePreserved": true,
+    "localAssetsReady": "public-assets-local-manifest.json",
+    "browserReceipt": "release-ui-pending.json",
+    "finalReadback": "github-final-distribution-state.json"
+  },
+  "corrections": [
+    "Observer initially counted repeated hidden=true as a visibility change; now records only real Boolean transitions.",
+    "Fixed Escape pointerleave reopen, snapshot focused-tick deletion flicker and stationary pointer opening after a Bot switch.",
+    "One r4 rapid-target timeout did not reproduce in r5/r6 and actual packaged acceptance; original evidence preserved without a claimed diagnosis.",
+    "First install preflight refused while previous process was alive; normal Cmd+Q and verified exit preceded successful replacement."
+  ],
+  "parallelWork": {
+    "untrackedFileViewerWipExcluded": true,
+    "workBuddyAndroidHubAndRightPanelUntouched": true,
+    "currentWorkingDirectoryFingerprintIsNotFrozenArtifact": true,
+    "uncommittedMainPreloadAndRendererFileViewerMarkdownExcluded": true
+  },
+  "limits": [
+    "Bounded fixture interaction and visual checks; not an exact timing or 72-hour acceptance.",
+    "Reading position remains session-local as before.",
+    "No production Node, Weixin, model, mobile or permission changes in this UI delivery."
+  ],
+  "countsOverlap": true
+}

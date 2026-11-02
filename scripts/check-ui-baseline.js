@@ -1,0 +1,576 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const ROOT = path.resolve(__dirname, '..');
+const DESCRIPTOR = 'renderer/ui-baseline.json';
+const HTML = 'renderer/index.html';
+const SHA = /^[a-f0-9]{64}$/;
+const COMMIT = /^[a-f0-9]{40}$/;
+const LIMIT = 8 * 1024 * 1024;
+// Session/history delta visually reviewed in production browser components; prior UI retained.
+// Evidence: docs/session-history-fix.md; native/formal-App acceptance is separate.
+// installedSourceSha256 is the build fingerprint of uiSourceCommit itself. Registering a baseline
+// necessarily rewrites renderer/ui-baseline.json, which IS inside the fingerprint, so this value can
+// never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
+// Signed-App and full-App acceptance remain separate.
+const APPROVED = Object.freeze({
+  "id": "openbot-release-ui-20261031-reviewed",
+  "uiSourceCommit": "967a9034f21981940489da547a36abb4dc9a27f0",
+  "kernelSourceCommit": "967a9034f21981940489da547a36abb4dc9a27f0",
+  "installedSourceSha256": "fb397f8b78e43cca95f1fd7f3e6f635f057cf0ba24c144abe3caed55bf347dc9"
+}
+);
+// The set is deliberately independent of the descriptor: deleting a declared
+// file must not weaken the guard. A reviewed new visual baseline updates both.
+const FILES = Object.freeze([
+  "renderer/openbot-local-discovery.js",
+  "renderer/openbot-local-discovery.css",
+  "renderer/openbot-executor-switch.js",
+  "renderer/openbot-executor-switch.css",
+  "renderer/openbot-feishu.js",
+  "renderer/openbot-feishu.css",
+  "renderer/openbot-interconnect.js",
+  "renderer/openbot-interconnect.css",
+  "renderer/openbot-bot-service.js",
+  "renderer/openbot-bot-service.css",
+  "src/board-layout.js",
+  "src/bot-scope.js",
+  "src/chat-handoffs.js",
+  "renderer/openbot-chat-handoffs.js",
+  "renderer/openbot-chat-handoffs.css",
+  "renderer/openbot-browser.js",
+  "renderer/openbot-browser.css",
+  "renderer/openbot-desktop.js",
+  "renderer/openbot-desktop.css",
+  "renderer/openbot-agent-workspace.js",
+  "renderer/openbot-agent-workspace.css",
+  "renderer/openbot-org-workspaces.js",
+  "renderer/openbot-org-workspaces.css",
+  "renderer/openbot-team-mode.js",
+  "renderer/openbot-team-mode.css",
+  "renderer/openbot-bot-dashboard.js",
+  "renderer/openbot-bot-dashboard.css",
+  "renderer/openbot-meetings.js",
+  "renderer/openbot-meetings.css",
+  "renderer/phone-connect.html",
+  "renderer/org-chart-model.js",
+  "renderer/openbot-org-chart.js",
+  "renderer/openbot-org-chart.css",
+  "renderer/assets/openbot-icon.png",
+  "renderer/assets/openbot-icon.svg",
+  "renderer/assets/openbot-mark-ink.svg",
+  "renderer/assets/openbot-mark-white.svg",
+  "renderer/assets/openbot-mark.png",
+  "renderer/assets/openbot-mark.svg",
+  "renderer/delegation-graph-view.js",
+  "renderer/desktop-pet.css",
+  "renderer/desktop-pet.html",
+  "renderer/desktop-pet.js",
+  "renderer/file-viewer.css",
+  "renderer/file-viewer.html",
+  "renderer/file-viewer.js",
+  "renderer/openbot-avatars.css",
+  "renderer/openbot-avatars.js",
+  "renderer/openbot-board.css",
+  "renderer/openbot-board.js",
+  "renderer/openbot-brain-view.js",
+  "renderer/openbot-brain.js",
+  "renderer/openbot-brand.js",
+  "renderer/openbot-avatar-theme.css",
+  "renderer/openbot-brand-motion.js",
+  "renderer/openbot-brand-motion.css",
+  "renderer/openbot-dark-theme.css",
+  "renderer/openbot-i18n.js",
+  "renderer/openbot-theme.js",
+  "renderer/openbot-canvas.js",
+  "renderer/openbot-characters.js",
+  "renderer/openbot-chat-layout.css",
+  "renderer/openbot-chat-layout.js",
+  "renderer/openbot-composer-drafts.js",
+  "renderer/openbot-computer-capabilities.js",
+  "renderer/openbot-cloud.css",
+  "renderer/openbot-cloud.js",
+  "renderer/openbot-companion.css",
+  "renderer/openbot-companion.js",
+  "renderer/openbot-dialogs.js",
+  "renderer/openbot-file-cards.css",
+  "renderer/openbot-icons.js",
+  "renderer/openbot-inspector.js",
+  "renderer/openbot-macos.css",
+  "renderer/openbot-markdown.js",
+  "renderer/openbot-office.css",
+  "renderer/openbot-presence.js",
+  "renderer/openbot-produce-characters.js",
+  "renderer/openbot-quiet-ui.css",
+  "renderer/openbot-settings.css",
+  "renderer/openbot-app-catalog.js",
+  "renderer/openbot-history-media.js",
+  "renderer/openbot-interactions.js",
+  "renderer/openbot-interactions.css",
+  "renderer/assets/app-logos/aliyundrive.png",
+  "renderer/assets/app-logos/baidu-netdisk.png",
+  "renderer/assets/app-logos/quark-drive.png",
+  "renderer/assets/app-logos/telegram.svg",
+  "renderer/assets/app-logos/weixin.svg",
+  "renderer/assets/app-logos/feishu.png",
+  "renderer/assets/app-logos/dingtalk.svg",
+  "renderer/assets/app-logos/qq.svg",
+  "renderer/assets/app-logos/slack.svg",
+  "renderer/assets/app-logos/discord.svg",
+  "renderer/assets/app-logos/teams.svg",
+  "renderer/assets/app-logos/notion.svg",
+  "renderer/assets/app-logos/obsidian.svg",
+  "renderer/assets/app-logos/github.svg",
+  "renderer/assets/app-logos/gitlab.svg",
+  "renderer/assets/app-logos/google-drive.svg",
+  "renderer/assets/app-logos/gmail.svg",
+  "renderer/assets/app-logos/google-calendar.svg",
+  "renderer/assets/app-logos/outlook.svg",
+  "renderer/assets/app-logos/onedrive.svg",
+  "renderer/assets/app-logos/microsoft-365.svg",
+  "renderer/assets/app-logos/todoist.svg",
+  "renderer/assets/app-logos/dropbox.svg",
+  "renderer/assets/app-logos/zoom.svg",
+  "renderer/assets/app-logos/linear.svg",
+  "renderer/assets/app-logos/jira.svg",
+  "renderer/assets/app-logos/figma.svg",
+  "renderer/assets/agent-logos/agy.svg",
+  "renderer/assets/agent-logos/aider.png",
+  "renderer/assets/agent-logos/amp.svg",
+  "renderer/assets/agent-logos/claude.svg",
+  "renderer/assets/agent-logos/cline.svg",
+  "renderer/assets/agent-logos/codebuddy.svg",
+  "renderer/assets/agent-logos/codex.svg",
+  "renderer/assets/agent-logos/copilot.svg",
+  "renderer/assets/agent-logos/cursor-agent.svg",
+  "renderer/assets/agent-logos/dsh.svg",
+  "renderer/assets/agent-logos/gemini.svg",
+  "renderer/assets/agent-logos/generic.svg",
+  "renderer/assets/agent-logos/goose.svg",
+  "renderer/assets/agent-logos/grok.svg",
+  "renderer/assets/agent-logos/kimi.svg",
+  "renderer/assets/agent-logos/legacy.svg",
+  "renderer/assets/agent-logos/manifest.json",
+  "renderer/assets/agent-logos/opencode.svg",
+  "renderer/assets/agent-logos/pi.svg",
+  "renderer/assets/agent-logos/qwen.svg",
+  "renderer/openbot-executor-picker.css",
+  "renderer/openbot-executor-picker.js",
+  "renderer/openbot-market.css",
+  "renderer/openbot-market.js",
+  "renderer/assets/agent-logos/AIDER-LICENSE.txt",
+  "renderer/assets/agent-logos/LOBE-ICONS-LICENSE.txt",
+  "renderer/assets/agent-logos/PI-LICENSE.txt",
+  "renderer/openbot-magpie.css",
+  "renderer/openbot-magpie.js",
+  "renderer/openbot-project-collaboration.css",
+  "renderer/openbot-project-collaboration.js",
+  "renderer/openbot-unified-workspace.css",
+  "renderer/openbot-unified-workspace.js",
+  "src/bot-role-labels.js",
+  "renderer/openbot-role-label-settings.css",
+  "renderer/openbot-chat-message-actions.js",
+  "renderer/openbot-chat-message-actions.css",
+  "renderer/openbot-sidebar-resize.js",
+  "renderer/assets/app-logos/ANT-DESIGN-LICENSE.txt",
+  "renderer/assets/app-logos/manifest.json",
+  "renderer/assets/app-logos/SIMPLE-ICONS-LICENSE.txt",
+  "renderer/assets/app-logos/SVGL-LICENSE.txt",
+  "renderer/assets/classifier-logos/manifest.json",
+  "renderer/assets/classifier-logos/tierflow.svg",
+  "renderer/assets/classifier-logos/typesafe.png",
+  "renderer/assets/game/icons/doudizhu.svg",
+  "renderer/assets/game/icons/mahjong.svg",
+  "renderer/assets/game/icons/sealed-bid.svg",
+  "renderer/assets/game/LICENSES.md",
+  "renderer/assets/game/lots/ink.svg",
+  "renderer/assets/game/lots/jade.svg",
+  "renderer/assets/game/lots/lacquer.svg",
+  "renderer/assets/game/lots/porcelain.svg",
+  "renderer/assets/game/lots/silk.svg",
+  "renderer/assets/game/lots/tea.svg",
+  "renderer/assets/game/mahjong/Back.svg",
+  "renderer/assets/game/mahjong/Chun.svg",
+  "renderer/assets/game/mahjong/Haku.svg",
+  "renderer/assets/game/mahjong/Hatsu.svg",
+  "renderer/assets/game/mahjong/Man1.svg",
+  "renderer/assets/game/mahjong/Man2.svg",
+  "renderer/assets/game/mahjong/Man3.svg",
+  "renderer/assets/game/mahjong/Man4.svg",
+  "renderer/assets/game/mahjong/Man5.svg",
+  "renderer/assets/game/mahjong/Man6.svg",
+  "renderer/assets/game/mahjong/Man7.svg",
+  "renderer/assets/game/mahjong/Man8.svg",
+  "renderer/assets/game/mahjong/Man9.svg",
+  "renderer/assets/game/mahjong/Nan.svg",
+  "renderer/assets/game/mahjong/Pei.svg",
+  "renderer/assets/game/mahjong/Pin1.svg",
+  "renderer/assets/game/mahjong/Pin2.svg",
+  "renderer/assets/game/mahjong/Pin3.svg",
+  "renderer/assets/game/mahjong/Pin4.svg",
+  "renderer/assets/game/mahjong/Pin5.svg",
+  "renderer/assets/game/mahjong/Pin6.svg",
+  "renderer/assets/game/mahjong/Pin7.svg",
+  "renderer/assets/game/mahjong/Pin8.svg",
+  "renderer/assets/game/mahjong/Pin9.svg",
+  "renderer/assets/game/mahjong/Shaa.svg",
+  "renderer/assets/game/mahjong/Sou1.svg",
+  "renderer/assets/game/mahjong/Sou2.svg",
+  "renderer/assets/game/mahjong/Sou3.svg",
+  "renderer/assets/game/mahjong/Sou4.svg",
+  "renderer/assets/game/mahjong/Sou5.svg",
+  "renderer/assets/game/mahjong/Sou6.svg",
+  "renderer/assets/game/mahjong/Sou7.svg",
+  "renderer/assets/game/mahjong/Sou8.svg",
+  "renderer/assets/game/mahjong/Sou9.svg",
+  "renderer/assets/game/mahjong/Ton.svg",
+  "renderer/assets/game/manifest.json",
+  "renderer/assets/game/poker/1B.svg",
+  "renderer/assets/game/poker/1J.svg",
+  "renderer/assets/game/poker/2C.svg",
+  "renderer/assets/game/poker/2D.svg",
+  "renderer/assets/game/poker/2H.svg",
+  "renderer/assets/game/poker/2J.svg",
+  "renderer/assets/game/poker/2S.svg",
+  "renderer/assets/game/poker/3C.svg",
+  "renderer/assets/game/poker/3D.svg",
+  "renderer/assets/game/poker/3H.svg",
+  "renderer/assets/game/poker/3S.svg",
+  "renderer/assets/game/poker/4C.svg",
+  "renderer/assets/game/poker/4D.svg",
+  "renderer/assets/game/poker/4H.svg",
+  "renderer/assets/game/poker/4S.svg",
+  "renderer/assets/game/poker/5C.svg",
+  "renderer/assets/game/poker/5D.svg",
+  "renderer/assets/game/poker/5H.svg",
+  "renderer/assets/game/poker/5S.svg",
+  "renderer/assets/game/poker/6C.svg",
+  "renderer/assets/game/poker/6D.svg",
+  "renderer/assets/game/poker/6H.svg",
+  "renderer/assets/game/poker/6S.svg",
+  "renderer/assets/game/poker/7C.svg",
+  "renderer/assets/game/poker/7D.svg",
+  "renderer/assets/game/poker/7H.svg",
+  "renderer/assets/game/poker/7S.svg",
+  "renderer/assets/game/poker/8C.svg",
+  "renderer/assets/game/poker/8D.svg",
+  "renderer/assets/game/poker/8H.svg",
+  "renderer/assets/game/poker/8S.svg",
+  "renderer/assets/game/poker/9C.svg",
+  "renderer/assets/game/poker/9D.svg",
+  "renderer/assets/game/poker/9H.svg",
+  "renderer/assets/game/poker/9S.svg",
+  "renderer/assets/game/poker/AC.svg",
+  "renderer/assets/game/poker/AD.svg",
+  "renderer/assets/game/poker/AH.svg",
+  "renderer/assets/game/poker/AS.svg",
+  "renderer/assets/game/poker/JC.svg",
+  "renderer/assets/game/poker/JD.svg",
+  "renderer/assets/game/poker/JH.svg",
+  "renderer/assets/game/poker/JS.svg",
+  "renderer/assets/game/poker/KC.svg",
+  "renderer/assets/game/poker/KD.svg",
+  "renderer/assets/game/poker/KH.svg",
+  "renderer/assets/game/poker/KS.svg",
+  "renderer/assets/game/poker/QC.svg",
+  "renderer/assets/game/poker/QD.svg",
+  "renderer/assets/game/poker/QH.svg",
+  "renderer/assets/game/poker/QS.svg",
+  "renderer/assets/game/poker/TC.svg",
+  "renderer/assets/game/poker/TD.svg",
+  "renderer/assets/game/poker/TH.svg",
+  "renderer/assets/game/poker/TS.svg",
+  "renderer/game-room-viewer.html",
+  "renderer/openbot-app-account-host.js",
+  "renderer/openbot-app-accounts.css",
+  "renderer/openbot-app-accounts.js",
+  "renderer/openbot-app-observation.css",
+  "renderer/openbot-app-observation.js",
+  "renderer/openbot-app-recording.css",
+  "renderer/openbot-app-recording.js",
+  "renderer/openbot-game-art.js",
+  "renderer/openbot-game-benchmark.css",
+  "renderer/openbot-game-benchmark.js",
+  "renderer/openbot-game-market.js",
+  "renderer/openbot-game-room-viewer.css",
+  "renderer/openbot-game-room-viewer.js",
+  "renderer/openbot-game-space.css",
+  "renderer/openbot-game-space.js",
+  "renderer/openbot-human-team.css",
+  "renderer/openbot-human-team.js",
+  "renderer/openbot-jev.css",
+  "renderer/openbot-jev.js",
+  "renderer/openbot-project-watch.css",
+  "renderer/openbot-project-watch.js",
+  "src/classifier-providers.js",
+  "src/game-benchmark.js",
+  "src/game-plugin/games/doudizhu/game.json",
+  "src/game-plugin/games/mahjong/game.json",
+  "src/game-plugin/games/sealed-bid/game.json",
+  "src/game-registry.js",
+  "vendor/fleet-market/bundles/content-desk/1.0.0.json",
+  "vendor/fleet-market/bundles/customer-loop/1.0.0.json",
+  "vendor/fleet-market/bundles/indie-launch/1.0.0.json",
+  "vendor/fleet-market/bundles/quality-gate/1.0.0.json",
+  "vendor/fleet-market/bundles/research-sprint/1.0.0.json",
+  "vendor/fleet-market/connectors/feishu/1.0.0.json",
+  "vendor/fleet-market/connectors/notion/1.0.0.json",
+  "vendor/fleet-market/connectors/qq-mail/1.0.0.json",
+  "vendor/fleet-market/connectors/wechat-mp/1.0.0.json",
+  "vendor/fleet-market/connectors/weread/1.0.0.json",
+  "vendor/fleet-market/connectors/zhishixingqiu/1.0.0.json",
+  "vendor/fleet-market/registry/index.json",
+  "vendor/fleet-market/server/app.mjs",
+  "vendor/fleet-market/server/catalogue.mjs",
+  "vendor/fleet-market/server/views.mjs",
+  "vendor/fleet-market/src/avatars.mjs",
+  "vendor/fleet-market/src/guidance.mjs",
+  "vendor/fleet-market/src/logo.mjs",
+  "vendor/fleet-market/templates/bookkeeper/1.0.0.json",
+  "vendor/fleet-market/templates/code-reviewer/1.0.0.json",
+  "vendor/fleet-market/templates/code-reviewer/1.1.0.json",
+  "vendor/fleet-market/templates/contract-reader/1.0.0.json",
+  "vendor/fleet-market/templates/core-orchestrator/1.0.0.json",
+  "vendor/fleet-market/templates/data-analyst/1.0.0.json",
+  "vendor/fleet-market/templates/deck-builder/1.0.0.json",
+  "vendor/fleet-market/templates/hiring-screener/1.0.0.json",
+  "vendor/fleet-market/templates/localizer/1.0.0.json",
+  "vendor/fleet-market/templates/meeting-scribe/1.0.0.json",
+  "vendor/fleet-market/templates/ops-watch/1.0.0.json",
+  "vendor/fleet-market/templates/release-runner/1.0.0.json",
+  "vendor/fleet-market/templates/researcher/1.0.0.json",
+  "vendor/fleet-market/templates/study-coach/1.0.0.json",
+  "vendor/fleet-market/templates/support-replier/1.0.0.json",
+  "vendor/fleet-market/templates/test-author/1.0.0.json",
+  "vendor/fleet-market/templates/ui-critic/1.0.0.json",
+  "vendor/fleet-market/templates/writer/1.0.0.json",
+  "vendor/game-market/catalog.json",
+  "vendor/game-market/icons/caravan.svg",
+  "vendor/game-market/icons/doudizhu.svg",
+  "vendor/game-market/icons/lantern-watch.svg",
+  "vendor/game-market/icons/magictower.svg",
+  "vendor/game-market/icons/mahjong.svg",
+  "vendor/game-market/icons/rails.svg",
+  "vendor/game-market/icons/sealed-bid.svg",
+  "vendor/game-market/icons/zuma.svg",
+  "vendor/game-market/packages/caravan-0.1.0.tgz",
+  "vendor/game-market/packages/doudizhu-0.1.0.tgz",
+  "vendor/game-market/packages/lantern-watch-0.1.0.tgz",
+  "vendor/game-market/packages/magictower-0.1.0.tgz",
+  "vendor/game-market/packages/mahjong-0.1.0.tgz",
+  "vendor/game-market/packages/rails-0.1.0.tgz",
+  "vendor/game-market/packages/sealed-bid-0.1.0.tgz",
+  "vendor/game-market/packages/zuma-0.1.0.tgz",
+  "renderer/openbot-company-data.js",
+  "renderer/openbot-company-data.css",
+  "renderer/openbot-superterminal.js",
+  "renderer/openbot-superterminal.css",
+  "renderer/vendor/xterm/xterm.js",
+  "renderer/vendor/xterm/xterm.css",
+  "renderer/vendor/xterm/addon-fit.js",
+  "renderer/vendor/xterm/XTERM-LICENSE.txt",
+  "renderer/vendor/xterm/ADDON-FIT-LICENSE.txt",
+  "renderer/vendor/xterm/PROVENANCE.json",
+  "renderer/openbot-multi-codex-home.js",
+  "renderer/openbot-multi-codex-home.css",
+  "renderer/assets/game/caravan/back.svg",
+  "renderer/assets/game/caravan/camel.svg",
+  "renderer/assets/game/caravan/jade.svg",
+  "renderer/assets/game/caravan/porcelain.svg",
+  "renderer/assets/game/caravan/silk.svg",
+  "renderer/assets/game/caravan/tea.svg",
+  "renderer/assets/game/icons/caravan.svg",
+  "renderer/assets/game/icons/lantern-watch.svg",
+  "renderer/assets/game/icons/rails.svg",
+  "renderer/assets/game/icons/tycoon.svg",
+  "renderer/assets/game/rails/README.md",
+  "renderer/assets/game/rails/ticket.svg",
+  "renderer/assets/game/rails/train-black.svg",
+  "renderer/assets/game/rails/train-blue.svg",
+  "renderer/assets/game/rails/train-green.svg",
+  "renderer/assets/game/rails/train-loc.svg",
+  "renderer/assets/game/rails/train-orange.svg",
+  "renderer/assets/game/rails/train-piece.svg",
+  "renderer/assets/game/rails/train-purple.svg",
+  "renderer/assets/game/rails/train-red.svg",
+  "renderer/assets/game/rails/train-white.svg",
+  "renderer/assets/game/rails/train-yellow.svg",
+  "renderer/assets/game/towers/east.svg",
+  "renderer/assets/game/towers/lamp.svg",
+  "renderer/assets/game/towers/north.svg",
+  "renderer/assets/game/towers/south.svg",
+  "renderer/assets/game/towers/storm.svg",
+  "renderer/assets/game/towers/west.svg",
+  "renderer/browser-recording-controls.css",
+  "renderer/browser-recording-controls.html",
+  "renderer/browser-recording-controls.js",
+  "renderer/openbot-game-caravan-map.js",
+  "renderer/openbot-game-rails-map.js",
+  "renderer/openbot-game-rails.css",
+  "renderer/openbot-game-rails.js",
+  "renderer/openbot-game-tycoon-map.js",
+  "renderer/openbot-game-tycoon.css",
+  "renderer/openbot-game-tycoon.js",
+  "renderer/openbot-habblaud-office.css",
+  "renderer/openbot-habblaud-office.js",
+  "renderer/openbot-habblaud-projection.js",
+  "renderer/openbot-hardware-catalog.css",
+  "renderer/openbot-hardware-catalog.js",
+  "renderer/openbot-hardware.css",
+  "renderer/openbot-hardware.js",
+  "renderer/plugins/habblaud/runtime.js",
+  "renderer/assets/agent-hud/README.md",
+  "renderer/assets/agent-hud/SHA256SUMS.txt",
+  "renderer/assets/agent-hud/antigravity-dark.png",
+  "renderer/assets/agent-hud/antigravity-light.png",
+  "renderer/assets/agent-hud/claude-dark.png",
+  "renderer/assets/agent-hud/claude-light.png",
+  "renderer/assets/agent-hud/codebuddy-dark.png",
+  "renderer/assets/agent-hud/codebuddy-light.png",
+  "renderer/assets/agent-hud/copilot-dark.png",
+  "renderer/assets/agent-hud/copilot-light.png",
+  "renderer/assets/agent-hud/cursor-dark.png",
+  "renderer/assets/agent-hud/cursor-light.png",
+  "renderer/assets/agent-hud/deepseek-dark.png",
+  "renderer/assets/agent-hud/deepseek-light.png",
+  "renderer/assets/agent-hud/devin-dark.png",
+  "renderer/assets/agent-hud/devin-light.png",
+  "renderer/assets/agent-hud/glm-dark.png",
+  "renderer/assets/agent-hud/glm-light.png",
+  "renderer/assets/agent-hud/grok-bot-dark.png",
+  "renderer/assets/agent-hud/grok-bot-light.png",
+  "renderer/assets/agent-hud/grok-dark.png",
+  "renderer/assets/agent-hud/grok-light.png",
+  "renderer/assets/agent-hud/hermes-dark.png",
+  "renderer/assets/agent-hud/hermes-light.png",
+  "renderer/assets/agent-hud/kimi-dark.png",
+  "renderer/assets/agent-hud/kimi-light.png",
+  "renderer/assets/agent-hud/openai-dark.png",
+  "renderer/assets/agent-hud/openai-light.png",
+  "renderer/assets/agent-hud/openclaw-dark.png",
+  "renderer/assets/agent-hud/openclaw-light.png",
+  "renderer/assets/agent-hud/opencode-dark.png",
+  "renderer/assets/agent-hud/opencode-light.png",
+  "renderer/assets/agent-hud/pi-dark.png",
+  "renderer/assets/agent-hud/pi-light.png",
+  "renderer/assets/agent-hud/qoder-dark.png",
+  "renderer/assets/agent-hud/qoder-light.png",
+  "renderer/assets/agent-hud/qwen-dark.png",
+  "renderer/assets/agent-hud/qwen-light.png",
+  "renderer/assets/agent-hud/workbuddy-dark.png",
+  "renderer/assets/agent-hud/workbuddy-light.png",
+  "renderer/assets/agent-hud/zcode-dark.png",
+  "renderer/assets/agent-hud/zcode-light.png",
+  "renderer/openbot-agent-avatars.js",
+  "renderer/openbot-desktop-plugins.css",
+  "renderer/openbot-desktop-plugins.js",
+  "renderer/openbot-mobile-web.js",
+  "renderer/openbot-mobile-web.css",
+  "mobile-web/index.html",
+  "mobile-web/styles.css",
+  "mobile-web/app.js",
+  "renderer/openbot-agui-connections.js",
+  "renderer/openbot-agui-connections.css",
+  "renderer/openbot-workspace-plan.js",
+  "renderer/openbot-workspace-plan.css"
+]);
+const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+const plain = value => value && typeof value === 'object' && !Array.isArray(value);
+const keysEqual = (value, keys) => plain(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+function fail(file, reason, code = 'UI_BASELINE_INVALID') {
+  throw Object.assign(new Error('UI baseline: ' + file + ': ' + reason), { code, file });
+}
+
+// Only fixed, validated paths enter this reader. Check every component before
+// opening a file so neither the descriptor nor a protected directory can point
+// the check outside the source tree. Errors never include file contents.
+function readFile(root, file, limit = LIMIT) {
+  let current = root;
+  const parts = file.split('/');
+  try {
+    for (let i = 0; i < parts.length; i++) {
+      current = path.join(current, parts[i]);
+      const stat = fs.lstatSync(current);
+      if (stat.isSymbolicLink()) fail(file, 'symbolic links are not allowed');
+      if (i < parts.length - 1 ? !stat.isDirectory() : !stat.isFile()) fail(file, 'expected a regular source file');
+      if (i === parts.length - 1 && stat.size > limit) fail(file, 'source file exceeds the size limit');
+    }
+    const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
+    const fd = fs.openSync(current, flags);
+    try {
+      const bytes = fs.readFileSync(fd);
+      if (bytes.length > limit) fail(file, 'source file exceeds the size limit');
+      return bytes;
+    } finally { fs.closeSync(fd); }
+  } catch (error) {
+    if (error.code?.startsWith('UI_BASELINE_')) throw error;
+    fail(file, error.code === 'ENOENT' ? 'required source file is missing' : 'cannot read a regular source file');
+  }
+}
+
+function checkUiBaseline(root = ROOT) {
+  const base = path.resolve(root);
+  try {
+    const stat = fs.lstatSync(base);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) fail('<root>', 'expected a non-symlink source directory');
+  } catch (error) {
+    if (error.code?.startsWith('UI_BASELINE_')) throw error;
+    fail('<root>', 'source directory is unavailable');
+  }
+  let descriptor;
+  try { descriptor = JSON.parse(readFile(base, DESCRIPTOR, 65536).toString('utf8')); }
+  catch (error) {
+    if (error.code?.startsWith('UI_BASELINE_')) throw error;
+    fail(DESCRIPTOR, 'invalid JSON');
+  }
+  const topKeys = ['schema', ...Object.keys(APPROVED), 'files', 'inlineStyles', 'externalResources'];
+  if (!keysEqual(descriptor, topKeys) || descriptor.schema !== 2 ||
+      !COMMIT.test(descriptor.uiSourceCommit) || !COMMIT.test(descriptor.kernelSourceCommit) ||
+      !SHA.test(descriptor.installedSourceSha256) ||
+      Object.entries(APPROVED).some(([key, value]) => descriptor[key] !== value)) {
+    fail(DESCRIPTOR, 'unrecognized approved baseline metadata');
+  }
+  if (!keysEqual(descriptor.files, FILES) || FILES.some(file => typeof descriptor.files[file] !== 'string' || !SHA.test(descriptor.files[file]))) {
+    fail(DESCRIPTOR, 'protected file set or digest is invalid');
+  }
+  const styles = descriptor.inlineStyles;
+  if (!keysEqual(styles, ['file', 'blocks', 'sha256']) || styles.file !== HTML ||
+      !Number.isSafeInteger(styles.blocks) || styles.blocks < 1 || styles.blocks > 64 || !SHA.test(styles.sha256)) {
+    fail(DESCRIPTOR, 'inline style declaration is invalid');
+  }
+  const resources = descriptor.externalResources;
+  if (!keysEqual(resources, ['file', 'tags', 'sha256']) || resources.file !== HTML ||
+      !Number.isSafeInteger(resources.tags) || resources.tags < 1 || resources.tags > 512 || !SHA.test(resources.sha256)) {
+    fail(DESCRIPTOR, 'external resource declaration is invalid');
+  }
+  for (const file of FILES) {
+    if (hash(readFile(base, file)) !== descriptor.files[file]) fail(file, 'approved UI bytes changed; review the visual baseline before updating it', 'UI_BASELINE_CHANGED');
+  }
+  const html = readFile(base, HTML).toString('utf8');
+  // Whole tags include media attributes and order. Inline application JS is
+  // intentionally not pinned, so verified backend bindings can be integrated.
+  const blocks = Array.from(html.matchAll(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi), match => match[0]);
+  if (blocks.length !== styles.blocks || hash(JSON.stringify(blocks)) !== styles.sha256) {
+    fail(HTML, 'approved inline styles changed; review the visual baseline before updating it', 'UI_BASELINE_CHANGED');
+  }
+  // Protect exact opening tags in source order, including unquoted/empty src.
+  // Inline backend scripts without src remain outside this presentation lock.
+  const tags = Array.from(html.matchAll(/<link\b[^>]*>|<script\b[^>]*>/gi), match => match[0])
+    .filter(tag => /^<link\b/i.test(tag) || /\ssrc(?:\s*=|\s|>)/i.test(tag));
+  if (tags.length !== resources.tags || hash(JSON.stringify(tags)) !== resources.sha256) {
+    fail(HTML, 'approved external resource tags changed; review the visual baseline before updating it', 'UI_BASELINE_CHANGED');
+  }
+  const files = Object.fromEntries(FILES.map(file => [file, descriptor.files[file]]));
+  const inlineStyles = { file: HTML, blocks: styles.blocks, sha256: styles.sha256 };
+  return { ok: true, schema: 2, ...APPROVED, protectedFiles: FILES.length, inlineStyleBlocks: blocks.length,
+    externalResourceTags: tags.length,
+    protectedSha256: hash(JSON.stringify({ files, inlineStyles, externalResources: { file: HTML, tags: resources.tags, sha256: resources.sha256 } })) };
+}
+
+if (require.main === module) {
+  try { if (process.argv.length !== 2) fail(DESCRIPTOR, 'this guard accepts no command-line arguments'); process.stdout.write(JSON.stringify(checkUiBaseline()) + '\n'); }
+  catch (error) { process.stderr.write(error.message + '\n'); process.exitCode = 1; }
+}
+module.exports = { checkUiBaseline };

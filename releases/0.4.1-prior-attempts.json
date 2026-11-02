@@ -1,0 +1,208 @@
+{
+  "version": "0.4.1",
+  "policy": "Preserve failed attempts; do not overwrite evidence or automatically rerun paid suites.",
+  "attempts": [
+    {
+      "name": "grokbot_fake",
+      "status": "failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/final-verification/prior-attempts/app-smoke-initial-98-of-100/auxiliary/grokbot_fake.log",
+      "sha256": "a03464a5c61f70fcef3ee13b2299344d39c15797b92876b302c3e429c7bba5bf",
+      "note": "Preserved earlier attempt/baseline. Final result recorded separately; paid suites not automatically rerun."
+    },
+    {
+      "name": "grokbot_tg",
+      "status": "failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/final-verification/prior-attempts/app-smoke-initial-98-of-100/auxiliary/grokbot_tg.log",
+      "sha256": "4237c0d13d95ee7083233a0771464b3513b9829f70e5cc1ef16ed3b1f5bbb322",
+      "note": "Preserved earlier attempt/baseline. Final result recorded separately; paid suites not automatically rerun."
+    },
+    {
+      "name": "openbot-node-smoke",
+      "status": "failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/final-verification/prior-attempts/app-smoke-initial-98-of-100/auxiliary/openbot-node-smoke.log",
+      "sha256": "b0d3f58db29bead9a59dcb32b1967f4bbccd910729c47add90ac2233af7b7a52",
+      "note": "Preserved earlier attempt/baseline. Final result recorded separately; paid suites not automatically rerun."
+    },
+    {
+      "name": "command",
+      "status": "failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/final-verification/prior-attempts/app-smoke-initial-98-of-100/command.log",
+      "sha256": "80ac584612e126870a700bb3342f9247cf54d532ecbcfda3470d393ca14a7def",
+      "note": "Preserved earlier attempt/baseline. Final result recorded separately; paid suites not automatically rerun."
+    },
+    {
+      "name": "unit-initial",
+      "status": "failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/final-verification/prior-attempts/unit-initial.log",
+      "sha256": "c9c27515f7eca7341895c20d2b5a3d5975d53aaa5412f7860a16fe037ff09f65",
+      "passed": 703,
+      "total": 704,
+      "note": "Preserved earlier attempt/baseline. Final result recorded separately; paid suites not automatically rerun."
+    },
+    {
+      "name": "smoke-web-first",
+      "status": "passed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/ui-verification/prior-attempts/smoke-web-first.log",
+      "sha256": "11d0d338530adaa145204c99aac912c6ec285f36197a015451e7e28691c9557e",
+      "passed": 109,
+      "total": 109,
+      "note": "Preserved earlier attempt/baseline. Final result recorded separately; paid suites not automatically rerun."
+    },
+    {
+      "name": "smoke-web-v041-debug",
+      "status": "passed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/ui-verification/prior-attempts/smoke-web-v041-debug.log",
+      "sha256": "b95723fc65156dca77fa0a746dea2a6ca8790bbddf9ef2fe92885566f9f3bd43",
+      "passed": 118,
+      "total": 118,
+      "note": "Preserved earlier attempt/baseline. Final result recorded separately; paid suites not automatically rerun."
+    },
+    {
+      "name": "app-smoke-receipt",
+      "status": "failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/final-verification/prior-attempts/app-smoke-initial-98-of-100/app-smoke-receipt.json",
+      "sha256": "050bea5354db99c20167c8304f60fda29f2192e4ce952ca8f8e47d9730f4c4c1",
+      "receipt": {
+        "ok": false,
+        "passed": 98,
+        "failed": 2,
+        "environment": "Final packaged App and owned local model, Telegram, node and CLI fixtures",
+        "source": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/final-verification/app-smoke/command.log"
+      }
+    },
+    {
+      "name": "command-result",
+      "status": "failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/final-verification/prior-attempts/app-smoke-initial-98-of-100/command-result.json",
+      "sha256": "4f3bb175f33ef6434d0ab03726e3a55d872713fc11a6c87973206ed05e5c3bfd",
+      "receipt": {
+        "name": "app-smoke",
+        "attempt": "app-smoke",
+        "command": [
+          "npm",
+          "run",
+          "test:app",
+          "--",
+          "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/grokbot-build-1792313799/OpenBot-darwin-arm64/OpenBot.app"
+        ],
+        "app": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/grokbot-build-1792313799/OpenBot-darwin-arm64/OpenBot.app",
+        "binary": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/grokbot-build-1792313799/OpenBot-darwin-arm64/OpenBot.app/Contents/MacOS/OpenBot",
+        "exitCode": 1,
+        "durationSeconds": 46.22,
+        "startedAt": "2026-10-18T08:58:24Z",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/final-verification/app-smoke/command.log",
+        "paidTests": false,
+        "receipts": [
+          "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/final-verification/app-smoke/app-smoke-receipt.json"
+        ]
+      }
+    },
+    {
+      "name": "fixture-filename-classification",
+      "status": "failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/final-verification/prior-attempts/app-smoke-initial-98-of-100/fixture-filename-classification.json",
+      "sha256": "ceb736765545f6c70da41e04a2def27215715b7caf02f306cc2ae337e6eeb72f",
+      "receipt": {
+        "classification": "Fixture filename mismatch; product metadata and actual stable task result agree",
+        "task": [
+          {
+            "id": "task_mvdlg16q1y37",
+            "status": "done",
+            "resultPending": false,
+            "resultError": ""
+          }
+        ],
+        "files": [
+          {
+            "id": "f1",
+            "name": "竞品.md",
+            "physicalExists": false,
+            "contentMatches": false,
+            "includesExpected": false
+          },
+          {
+            "id": "f_task_mvdlg16q1y37",
+            "name": "派单-整理竞品定价表-43430563efe4.md",
+            "physicalExists": true,
+            "contentMatches": true,
+            "includesExpected": true
+          }
+        ],
+        "messages": [
+          {
+            "id": "msg_task_mvdlg16q1y37",
+            "taskId": "task_mvdlg16q1y37",
+            "taskResultSaved": true,
+            "text": "派单完成 · 整理竞品定价表\n\n已整理三家定价。\n\n## 结论\n定价表写在 price.md，A 家 199 元、B 家 299 元、C 家未公开。\n\n—— Kimi Code 在 2 秒内交回"
+          }
+        ],
+        "journal": [
+          {
+            "ts": 1792313944576,
+            "taskId": "task_mvdlg16q1y37",
+            "text": "派单「整理竞品定价表」给 Kimi Code：定价表写在 price.md，A 家 199 元、B 家 299 元、C 家未公开。"
+          }
+        ]
+      }
+    },
+    {
+      "name": "index",
+      "status": "failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/final-verification/prior-attempts/index.json",
+      "sha256": "8fcc2e57ebc974f64b0d0af6e2b3aa9a46cd60325f145f86a33749b57486ba49",
+      "receipt": [
+        {
+          "name": "app-smoke",
+          "attempt": "app-smoke",
+          "command": [
+            "npm",
+            "run",
+            "test:app",
+            "--",
+            "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/grokbot-build-1792313799/OpenBot-darwin-arm64/OpenBot.app"
+          ],
+          "app": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/grokbot-build-1792313799/OpenBot-darwin-arm64/OpenBot.app",
+          "binary": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/grokbot-build-1792313799/OpenBot-darwin-arm64/OpenBot.app/Contents/MacOS/OpenBot",
+          "exitCode": 1,
+          "durationSeconds": 46.22,
+          "startedAt": "2026-10-18T08:58:24Z",
+          "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/final-verification/app-smoke/command.log",
+          "paidTests": false,
+          "receipts": [
+            "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/final-verification/app-smoke/app-smoke-receipt.json"
+          ],
+          "archive": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/final-verification/prior-attempts/app-smoke-initial-98-of-100",
+          "originalEvidenceRetained": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/final-verification/app-smoke",
+          "classification": "fixture: legacy fixed result filename; final App persisted the correct task-ID metadata, message, memory and hashed file",
+          "nextAttempt": "app-smoke-fixture-corrected",
+          "productionChanged": false
+        }
+      ]
+    },
+    {
+      "name": "initial-pixel-fixture-review",
+      "status": "failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/ui-verification/prior-attempts/pixel-initial-missing-pending/final-ui-review.json",
+      "sha256": "d2ee33633194282e2d7e7e74f3cc745ac05358549ad9f5b9ee59ebda921133e6",
+      "archivedEvidenceDirectory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/ui-verification/prior-attempts/pixel-initial-missing-pending",
+      "receipt": {
+        "status": "failed",
+        "sourceSha256": "ec6535e4257e5c2b84031a53ee5854f852741554c19277e9b6260645131370db",
+        "actualVersion": "0.4.1",
+        "packaged": true,
+        "evidenceImages": [
+          "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/ui-verification/final-app-tasks.png",
+          "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/ui-verification/final-app-tasks-narrow.png",
+          "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.4.1/ui-verification/final-app-chat.png"
+        ],
+        "notes": [
+          "直接像素观察：默认聊天在 1200x860 可读，输入框与发送按钮可操作，工具调用细节未展开。",
+          "直接像素观察：任务抽屉在 1200x860 和 900x700 均无横向溢出，归属 Bot、中文状态、完成结果、失败说明和中断说明可读，打开会话与关闭操作可见。",
+          "直接像素观察：当前任务抽屉仅显示整理调研结论（已完成）、读取离线资料（失败）、补充对照表（已中断）；没有可读的结果待保存/结果保存失败任务行，故未满足待保存验收项。",
+          "final-ui-capture.json 记录 packaged=true、版本 0.4.1、ownedUserData=true、realProviders=false、realCli=false；未执行模型、真实账号或外部 CLI。"
+        ]
+      },
+      "correction": "Initial screenshots omitted a pending-result fixture row. Added a representative native task:update payload and recaptured; App runtime unchanged. Original images are archived beside this receipt."
+    }
+  ]
+}

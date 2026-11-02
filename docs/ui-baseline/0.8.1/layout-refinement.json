@@ -1,0 +1,66 @@
+{
+  "version": "0.8.1",
+  "style": "macOS 原生式极简 UI",
+  "status": "local-layout-and-function-regressions-verified",
+  "verifiedAt": "2026-10-19T00:19:24.872265+00:00",
+  "runtimeSourceCommit": "a2ef6aaac254a920eb463bf3a4daa4f7313b3ed7",
+  "sourceSha256": "66c831f50a40ebab5252156d5b6aa5dd8cc142ebdacadb47da085daee41ec37e",
+  "dmgSha256": "7a3493a68dc1b2a0ba8d851d7ed1cf8a05ead8fcef0156e6de6cea7e6a4470e7",
+  "artifact": "OpenBot-0.8.1-layout-arm64.dmg",
+  "signature": "ad-hoc; not notarized",
+  "screenshots": {
+    "layout-matrix.png": "2a01569a76390771b8c6020311aeb20a875297666b983b92b70db396f485902d",
+    "layout-chat.png": "0d1f8f53b88ee6465a24e8a24e0d4c9102f414a491f15b12848295fe828dc9bc",
+    "layout-menu.png": "a678f28dee3d2145082de5d787d1e8413017fbf17310d5509092549b479a41ed",
+    "layout-work-drawer.png": "e16ca14d8ba9c82aef95633ad25e1ee19df6ce4bca7c61b1dd56a93c32ea63f5"
+  },
+  "checks": {
+    "matrixRenderer": 48,
+    "dialogs": 53,
+    "chatLayout": 16,
+    "sourceAppearance": 13,
+    "packagedMatrixAndTakeover": 12,
+    "packagedBrainMotion": 8,
+    "packagedWorkerComputerUse": 10,
+    "packagedAppearance": 13,
+    "uiUnit": 15,
+    "failed": 0
+  },
+  "reports": {
+    "matrixRenderer": "board/board-verification.json",
+    "dialogs": "dialogs/dialog-verification.json",
+    "chatLayout": "chat/chat-layout-verification.json",
+    "sourceAppearance": "source-ui-verification.json",
+    "packagedMatrixAndTakeover": "packaged-board/board-desktop-verification.json",
+    "packagedBrainMotion": "packaged-brain/brain-motion-receipt.json",
+    "packagedWorkerComputerUse": "packaged-worker/worker-computer-use-receipt.json",
+    "packagedAppearance": "packaged-ui-verification.json"
+  },
+  "fixture": "Six isolated preview bots. Chat and conversation-matrix screenshots contain explicitly seeded layout samples; no real account or paid model calls.",
+  "motion": {
+    "frames": 70,
+    "uniqueFrames": 70,
+    "fps": 10,
+    "seconds": 7,
+    "source": "Actual packaged app, natural SVG motion, no fabricated task progress",
+    "files": {
+      "role-motion.gif": 263062,
+      "role-motion.mp4": 60530
+    }
+  },
+  "scope": [
+    "Equal 312×360 matrix windows with 24px spacing and top-left fitting",
+    "Independent message scrolling and bounded long composers",
+    "Horizontal, readable More menu with main-bot mode entry",
+    "Grouped Bot identity and responsive chat header",
+    "400px ordinary work drawer; 520px screen and office drawers",
+    "Existing custom placement and drafts retained; explicit Arrange applies the compact grid",
+    "32 animated family roles and 7 classic roles retained",
+    "Task delegation, approvals, takeover, stop and restart verified with local controlled fixtures"
+  ],
+  "limits": [
+    "Local Apple Silicon acceptance build; not notarized or remotely published",
+    "Paid external model providers were not rerun in this layout pass",
+    "Full existing backend unit suite was not rerun in this layout pass"
+  ]
+}

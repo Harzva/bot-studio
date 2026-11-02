@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400" viewBox="0 0 300 400">
+  <defs>
+    <linearGradient id="game-mahjong-face-thickness" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#70916a"/>
+      <stop offset="1" stop-color="#3e6849"/>
+    </linearGradient>
+    <linearGradient id="game-mahjong-face-edge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#d7d0bd"/>
+      <stop offset="0.48" stop-color="#f4f0e4"/>
+      <stop offset="1" stop-color="#cec6b3"/>
+    </linearGradient>
+    <linearGradient id="game-mahjong-face-ivory" x1="0" y1="0" x2="0.92" y2="1">
+      <stop offset="0" stop-color="#fffdf7"/>
+      <stop offset="0.55" stop-color="#faf6ec"/>
+      <stop offset="1" stop-color="#efe9dc"/>
+    </linearGradient>
+  </defs>
+  <g id="game-mahjong-face-body">
+    <rect x="5" y="8" width="290" height="389" rx="28" fill="url(#game-mahjong-face-thickness)" stroke="#35583e" stroke-width="1.5"/>
+    <rect x="4" y="4" width="287" height="382" rx="26" fill="url(#game-mahjong-face-edge)" stroke="#b7ad98" stroke-width="1.5"/>
+    <rect x="7" y="6" width="280" height="377" rx="23" fill="url(#game-mahjong-face-ivory)" stroke="#fffdf8" stroke-width="2"/>
+    <rect x="10" y="9" width="274" height="371" rx="20" fill="none" stroke="#ffffff" stroke-opacity="0.68" stroke-width="1"/>
+  </g>
+</svg>

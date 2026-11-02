@@ -1,0 +1,131 @@
+{
+  "schema": "openbot.heterogeneous-agent-adapters-verification/1",
+  "date": "2026-10-21",
+  "status": "accepted-source-preview",
+  "version": "0.10.20",
+  "baseCommit": "a54433a771650d5391b7a4c607496b7f72261b0b",
+  "sourceFreezeCommit": "dce7552d0dd95ac4262e092081efc18367de509d",
+  "observedHeadBeforeDocumentation": "efaf9b8e8663c0bc41d954a90247e4afdea92f0d",
+  "source": {
+    "desktop": {
+      "sha256": "1ad92f8c942fc19bf24cfa5c2f9ea5460d1954a48cabeacbc57c2015741ae1b2",
+      "files": 271
+    },
+    "node": {
+      "sha256": "8de01e7a222d1cf0072aede107a94090285c82f4704b0b4e3317d18c02ed1b1a",
+      "files": 144
+    }
+  },
+  "ui": {
+    "id": "openbot-native-ui-20261021-harness-adapters",
+    "uiSourceCommit": "4a4ff95853edb4310993ed27bd78443ed7c4b9bc",
+    "protectedFiles": 96,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "a2e0547945930fd065f2c4974c6002674242da937b16f6a42f4fb7d37771f7e1",
+    "changedProtectedFiles": [
+      "renderer/openbot-agent-workspace.js"
+    ],
+    "preservedProtectedFiles": 95,
+    "inlinePreserved": true,
+    "installedReferenceIsHistorical": true
+  },
+  "delivered": [
+    "reviewed data-only JSON adapter registry and restart-safe approved catalog",
+    "native import/review UI and additive runtime registration",
+    "Qwen public ACP default for new bindings; CodeBuddy separately identified ACP-only",
+    "bounded ACP capability/session/model/mode/config observations",
+    "pinned transport and provider identity; one-shot strategy enforcement; permission revalidation before and after approval",
+    "ACP portable schema2 migration requiring explicit local rebind"
+  ],
+  "checks": {
+    "adapterContracts": {
+      "log": "root-delivery-adapters-complete.log",
+      "sha256": "f4cfc7092cc121e96f6a079af886ca3e361b926465359fc34ecfa81dc873f938",
+      "passed": true,
+      "tests": 57,
+      "pass": 57,
+      "fail": 0,
+      "skipped": 0
+    },
+    "computerBridge": {
+      "log": "root-delivery-computer-bridge.log",
+      "sha256": "1ba04acc7c7c034859c19596eaaf6dceab83f0e5f42fc15faceb8b8bd5218623",
+      "passed": true,
+      "tests": 103,
+      "pass": 103,
+      "fail": 0,
+      "skipped": 0
+    },
+    "uiBaselineTests": {
+      "log": "root-ui-baseline-green.log",
+      "sha256": "31ad7bcfd130196b32fe51e496930aae3c70267254b365989f3fca683bc518ae",
+      "passed": true,
+      "tests": 43,
+      "pass": 43,
+      "fail": 0,
+      "skipped": 0
+    },
+    "rendererAndI18n": {
+      "log": "renderer-tests.log",
+      "sha256": "4b8d9b185073cc148be499a58696a9b2cbbfb978353bfd94b6bfd4aa9bc03579",
+      "passed": true,
+      "tests": 23,
+      "pass": 23,
+      "fail": 0,
+      "skipped": 0
+    },
+    "fullNpm": {
+      "log": "full-npm-final.log",
+      "sha256": "05ab997ff9c9c6aabc722398f1de92c1df34e5f582aa012fff0e15276594f2a5",
+      "passed": true,
+      "corePassed": 986,
+      "additionalGroups": "all passed",
+      "knownSkipped": 1,
+      "scopeNote": "Final semantic suite before the last catalog byte-budget guard; that guard was subsequently tested by the dedicated budget regression, all 57 adapter tests and exact-source UI acceptance."
+    },
+    "catalogByteBudget": {
+      "log": "adapter-catalog-budget-green.log",
+      "sha256": "d7413eeebbf11d5474bc6820b8dd320198ecf8310c2fc135b3572911e8281820",
+      "passed": true,
+      "tests": 10,
+      "pass": 10,
+      "fail": 0,
+      "skipped": 0
+    }
+  },
+  "uiAcceptance": {
+    "receipt": "ui-delivery/agent-adapters-verification.json",
+    "sha256": "e1ff100269023f2180113921c83c353c742fdf1bb2a503b5dbb1e3d7e10713a7",
+    "groupsPassed": 11,
+    "screenshots": 11,
+    "runtimeFingerprintMatches": true,
+    "normalOwnedQuits": 2,
+    "rendererErrors": 0,
+    "externalRequests": 0,
+    "ownedTemporaryProfileRemoved": true,
+    "visualReceipt": "ui-delivery/visual-review-independent.json",
+    "visualSha256": "37ab3fa41acb95f3e864f65781951efe26cbbe32920dc78e15cf9b65a8d9fb16",
+    "independentAccepted": true
+  },
+  "references": {
+    "guide": "harness-adapters.md",
+    "fixedSourceAudit": "heterogeneous-agent-references.md",
+    "evidenceDirectory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-heterogeneous-harness"
+  },
+  "limitations": [
+    "Provider tasks use owned local deterministic protocol fixtures, not real vendor credentials or models.",
+    "WorkBuddy remains separately identified and unsupported: bundled desktop authentication and official cloud OAuth/OpenAPI require separate implementations.",
+    "ACP model/mode configuration UI, WorkBuddy OAuth, arbitrary SDK extensions, Windows live validation and cloud WorkBuddy are not delivered.",
+    "Old native ACP index identities are unverifiable under the new executable/context fingerprint: one new native conversation on upgrade, with OpenBot chat history retained.",
+    "No new App/DMG, canonical installation replacement, production/website deployment or public GitHub update.",
+    "Parallel team, desktop-closeout, website/LAN/Android/Hub/right-sidebar work has not been overwritten or silently merged."
+  ],
+  "earlierResults": {
+    "firstFullNpm": "984/986; two extracted VM fixtures lacked the newly used hasWorkspaceBinding dependency; fixed and complete suite green.",
+    "firstAdapterIntegration": "Fixture realpath/EOF assumptions and an updated one-shot test expectation were corrected without weakening product assertions.",
+    "uiBaselineTests": "Initial hardcoded old baseline ID failed, then aligned with the explicitly reviewed new baseline; all 43 passed.",
+    "computerBridge": "Old fingerprint compatibility was intentionally replaced by explicit fresh-session migration and subsequent reuse; executable/context changes are additionally tested.",
+    "nativeDefaultModelExport": "Actual empty-model export failure captured before omission fix, then Fleet/Meta Profile and explicit rebind passed.",
+    "preFinalImages": "Earlier ui/ui-product-final/ui-final rounds preserve distinct fingerprints and are not final delivery proof."
+  }
+}

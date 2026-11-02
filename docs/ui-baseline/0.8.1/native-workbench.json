@@ -1,0 +1,63 @@
+{
+  "version": "0.8.1",
+  "style": "macOS 原生式极简 UI",
+  "status": "local-native-workbench-verified",
+  "verifiedAt": "2026-10-19T00:53:07.064117+00:00",
+  "runtimeSourceCommit": "1a53f44cc735a567fe014f2154bffbc0cf0f819d",
+  "sourceSha256": "c2aaf4042103046757b730ca664b7e2abadcc2a7c35a2111cf5d0350f9d751a7",
+  "dmgSha256": "44f04ffc40ffd92afd112d2a04791f128f1858016252c47bcc6aafe1b1ed579b",
+  "artifact": "OpenBot-0.8.1-native-workbench-arm64.dmg",
+  "signature": "ad-hoc; not notarized",
+  "checks": {
+    "dialogs": 53,
+    "matrixRenderer": 48,
+    "chatLayout": 16,
+    "sourceWorkbench": 22,
+    "packagedWorkbench": 22,
+    "packagedMatrix": 12,
+    "packagedBrain": 8,
+    "packagedWorkers": 10
+  },
+  "failedSelectedChecks": 0,
+  "reports": {
+    "dialogs": "dialogs/dialog-verification.json",
+    "matrixRenderer": "board/board-verification.json",
+    "chatLayout": "chat/chat-layout-verification.json",
+    "sourceWorkbench": "source-workbench/workbench-verification.json",
+    "packagedWorkbench": "packaged-workbench/workbench-verification.json",
+    "packagedMatrix": "packaged-board/board-desktop-verification.json",
+    "packagedBrain": "packaged-brain/brain-motion-receipt.json",
+    "packagedWorkers": "packaged-worker/worker-computer-use-receipt.json"
+  },
+  "screenshots": {
+    "native-chat.png": "ae798cc171ed2484d1fb9aa07ead3f98db8e0679ce5be65e7ba9e5453cbff433",
+    "native-space.png": "dc2971a83c8d256ee7d5010d046a7be8a47889d6f9f0ded80e409e384c04c999",
+    "native-settings.png": "2846b46523b13dbc19937a0c3b37ebe60928a2e1cac29edf1e0d7ea51f7cda0c",
+    "native-matrix.png": "161f0244ee2f0c99dac641670de95658937dcc3b96f4b7a83921e03e67dbd5ce",
+    "native-workspace.png": "c5c062636e529caff9291e08cd3c51ff0ddf7abed21a0fac79ea2d43923cd14d",
+    "native-inspector.png": "11190370d4e59c98369805de661958842aa076dda097d345af79c7d7e5a21b11",
+    "native-dialog.png": "fffea6579fb983ddaab922912c8fdeed2bed5f1f0235febd87b6046445455888",
+    "native-screens.png": "13abe5282e9fab174e8ba6f2ccbbcde2b003e89920703185d382967ebdad9b98"
+  },
+  "fixture": "Six isolated preview bots, explicit layout sample messages and a sample file; no user account or paid external model calls. Computer Use and delegation checks use local controlled model endpoints and real isolated Chromium screens.",
+  "motion": {
+    "frames": 70,
+    "uniqueFrames": 70,
+    "fps": 10,
+    "seconds": 7,
+    "files": [
+      "role-motion.gif",
+      "role-motion.mp4"
+    ]
+  },
+  "legacySmoke": {
+    "status": "fails on both previous baseline and current source",
+    "reason": "Old test clicks a folded classic avatar and still assumes six characters and the old inspector layout. Not counted as passing.",
+    "evidence": "legacy-smoke-note.json"
+  },
+  "limits": [
+    "Local Apple Silicon package, ad-hoc signed and not notarized",
+    "No remote publishing or main-branch update",
+    "Full backend unit suite and paid external-provider checks were not rerun for this UI pass"
+  ]
+}

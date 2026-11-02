@@ -1,0 +1,405 @@
+{
+  "schema": 1,
+  "checkpoint": "NATIVE-MAINLINE-20261019-B",
+  "status": "verified-native-ui-candidate-not-installed",
+  "version": "0.9.2",
+  "codeCommit": "cd8129998296235d618809bdcf8665041d095a96",
+  "lineage": {
+    "uiParent": "6bbd00a31ba4873659253965b9bcd28511d15137",
+    "kernelParent": "b421d7fe951be878a0dc5c36244b0ede1b35930d",
+    "bothAreAncestors": true
+  },
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261019",
+    "uiSourceCommit": "6bbd00a31ba4873659253965b9bcd28511d15137",
+    "kernelSourceCommit": "b421d7fe951be878a0dc5c36244b0ede1b35930d",
+    "installedSourceSha256": "2433c187e5e66f464616ee209a97f8d3e20cc86d8f7f58e2e01e0e5904b8f407",
+    "protectedFiles": 35,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "1b272419dcc21afd34e0eeb38f83733a04d1b56aa8776915df0548872708b589"
+  },
+  "sourceSha256": "2f9a67629e2cfd2c1a8e8b3ef3e6ef6eba64207d49ff71b552d9a811d5d94542",
+  "sourceTree": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+  "canonicalNativeTree": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-native-ui",
+  "promotion": {
+    "mode": "fast-forward-only",
+    "requiredOriginalHead": "6bbd00a31ba4873659253965b9bcd28511d15137",
+    "status": "eligible after final docs commit; exact resulting branch/commit recorded in promotion receipt",
+    "receipt": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/promotion.json"
+  },
+  "release": {
+    "ok": true,
+    "version": "0.9.2",
+    "app": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/artifacts/OpenBot-darwin-arm64/OpenBot.app",
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline/dist/OpenBot-0.9.2-arm64.dmg",
+    "sourceSha256": "2f9a67629e2cfd2c1a8e8b3ef3e6ef6eba64207d49ff71b552d9a811d5d94542",
+    "uiBaseline": {
+      "ok": true,
+      "schema": 1,
+      "id": "openbot-native-ui-20261019",
+      "uiSourceCommit": "6bbd00a31ba4873659253965b9bcd28511d15137",
+      "kernelSourceCommit": "b421d7fe951be878a0dc5c36244b0ede1b35930d",
+      "installedSourceSha256": "2433c187e5e66f464616ee209a97f8d3e20cc86d8f7f58e2e01e0e5904b8f407",
+      "protectedFiles": 35,
+      "inlineStyleBlocks": 1,
+      "protectedSha256": "1b272419dcc21afd34e0eeb38f83733a04d1b56aa8776915df0548872708b589"
+    },
+    "dependencyCount": 88,
+    "productionSha256": "455a8706bcc1a41f141e559821a3d1aa5c3fd21a172ae60d0eb90c517c74c5c2",
+    "dmgSha256": "87ad7587e5d549a79b68c67adfd4960603f6820231dbfad125b21dbbafb7068d",
+    "signature": "ad-hoc; not notarized",
+    "deliveryDmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/artifacts/OpenBot-0.9.2-native-mainline-cd81299-arm64.dmg",
+    "deliveryDmgSha256": "87ad7587e5d549a79b68c67adfd4960603f6820231dbfad125b21dbbafb7068d",
+    "builtAt": "2026-10-19T10:50:06.447Z"
+  },
+  "verification": {
+    "countsAreNotAdditive": true,
+    "checks": [
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:ui-baseline"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 0.573,
+        "label": "guard",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/guard.log",
+        "passed": 13
+      },
+      {
+        "command": [
+          "npm",
+          "test"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 41.752,
+        "label": "core-final",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/core-final.log",
+        "passed": 928
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:native-ui"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 8.992,
+        "label": "native-source",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/native-source.log",
+        "passed": 24
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:screen-resources"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 2.547,
+        "label": "resources",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/resources.log",
+        "passed": 43
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:runtime-identity"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 0.886,
+        "label": "identity",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/identity.log",
+        "passed": 29
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:task-projection"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 0.351,
+        "label": "projection",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/projection.log",
+        "passed": 18
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:node-lifecycle"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 9.893,
+        "label": "lifecycle",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/lifecycle.log",
+        "passed": 26
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:execution-recovery"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 6.61,
+        "label": "recovery",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/recovery.log",
+        "passed": 18
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:cloud-onboarding"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 2.223,
+        "label": "cloud",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/cloud.log",
+        "passed": {
+          "node": 15,
+          "python": 6
+        }
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:task-projection-renderer"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 7.137,
+        "label": "projection-renderer",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/projection-renderer.log",
+        "passed": 7
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:runtime-identity-renderer"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 11.554,
+        "label": "identity-renderer-final",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/identity-renderer-final.log",
+        "passed": 7
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:permission-renderer"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 9.238,
+        "label": "permission-renderer",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/permission-renderer.log",
+        "passed": 5
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:integrations"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 7.668,
+        "label": "integrations-final",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/integrations-final.log",
+        "passed": 50
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:native-ui",
+          "--",
+          "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/artifacts/OpenBot-darwin-arm64/OpenBot.app"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 16.785,
+        "label": "native-packaged",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/native-packaged.log",
+        "passed": 24
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:workbench",
+          "--",
+          "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/artifacts/OpenBot-darwin-arm64/OpenBot.app"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 13.489,
+        "label": "workbench-packaged",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/workbench-packaged.log",
+        "passed": 22
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:bot-names",
+          "--",
+          "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/artifacts/OpenBot-darwin-arm64/OpenBot.app"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 6.494,
+        "label": "names-packaged",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/names-packaged.log",
+        "passed": 20
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:upgrade"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 4.003,
+        "label": "upgrade-packaged",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/upgrade-packaged.log",
+        "passed": 8
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:remote-node"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 9.214,
+        "label": "remote-packaged",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/remote-packaged.log",
+        "passed": 7
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "build:mac"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 36.97,
+        "label": "build-mac",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/build-mac.log"
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:release"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 8.229,
+        "label": "release",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/release.log"
+      }
+    ],
+    "environment": {
+      "DEVELOPER_DIR": "/Library/Developer/CommandLineTools",
+      "node": "22.22.3",
+      "electron": "44.9.0"
+    },
+    "packagedSelection": {
+      "OPENBOT_E2E_APP": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/artifacts/OpenBot-darwin-arm64/OpenBot.app",
+      "upgradeOut": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/upgrade-packaged",
+      "remoteOut": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/remote-packaged",
+      "OPENBOT_TEST_BROWSER_EXECUTABLE": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    },
+    "packagedNativeReceipts": [
+      "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/native-packaged/native-ui-verification.json",
+      "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/workbench-packaged/workbench-verification.json",
+      "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/names-packaged/bot-names-verification.json"
+    ],
+    "upgradeReceipt": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/upgrade-packaged/upgrade-receipt.json",
+    "remoteReceipt": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/remote-packaged/remote-node-receipt.json",
+    "remoteMeaning": "Real isolated packaged Electron, independent loopback NodeRuntime and Chromium screens; local owned model/page HTTP fixtures. Two delegated tasks completed, result wait/summary, current-frame takeover/click, cancellation and explicit disconnect verified. No paid provider, real user account or production cloud access.",
+    "guardLimits": "35 source files and complete inline style blocks protected; mutable HTML/JavaScript wiring separately covered by native behavior and bounded visual review. Baseline is not an adversarial attestation.",
+    "review": {
+      "code": "Independent explorer reviewed origins, merged UI/kernel wiring, guard and release compatibility; no unresolved reproducible P1/P2 reported.",
+      "visual": "CX Luna compared actual packaged chat, dark space, cloud choices, matrix, Bot Inspector and work screens/tasks/audit. No visible old UI regression, occlusion, clipping or overflow. Screens matched the corresponding native baseline; tasks/audit had no exact old screenshots and were judged against the native work-area shell.",
+      "visualLimits": "Static captures do not prove all animations, hover, keyboard or scroll behavior. Real packaged behavior checks separately cover 32 reachable animated roles, reduced motion, focus and keyboard navigation.",
+      "visualScreenshots": [
+        "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/native-packaged/harvis-chat.png",
+        "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/native-packaged/harvis-space-dark.png",
+        "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/native-packaged/cloud-choices.png",
+        "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/workbench-packaged/matrix-preview.png",
+        "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/workbench-packaged/inspector-preview.png",
+        "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/workbench-packaged/work-screens.png",
+        "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/workbench-packaged/work-tasks.png",
+        "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-01/workbench-packaged/work-audit.png"
+      ]
+    }
+  },
+  "correctedRuns": [
+    {
+      "label": "integrations",
+      "initial": "44/46 because two MCP test files could not import the separate integrations SDK dependencies; child cases had not expanded.",
+      "correction": "npm ci --prefix integrations --ignore-scripts --engine-strict --no-audit --no-fund installed 126 locked packages, no lock changes; integrations-final 50/50."
+    },
+    {
+      "label": "identity-renderer",
+      "initial": "The test used a historical hardcoded evidence path and replaced two old runtime-identity screenshot PNGs. Historical logs and native baseline handoff images were unchanged.",
+      "correction": "Test now uses OPENBOT_RUNTIME_IDENTITY_EVIDENCE or unique temp directory; identity-renderer-final 7/7 in this isolated evidence directory. The two overwritten old PNGs must not be cited as original old-UI evidence."
+    }
+  ],
+  "boundaries": {
+    "installedAppReplaced": false,
+    "installedAppStopped": false,
+    "userHomeChanged": false,
+    "productionNodeChanged": false,
+    "weixinServiceChanged": false,
+    "githubPushed": false,
+    "paidProvidersUsed": false,
+    "phoneRetested": false,
+    "physicalLidSleepOrLongRunRetested": false,
+    "containerExecutorImplemented": false,
+    "crossHostQuotaVerified": false
+  },
+  "parallelWork": {
+    "owner": "WorkBuddy",
+    "tree": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway",
+    "frozenKernelCommit": "b421d7fe951be878a0dc5c36244b0ede1b35930d",
+    "laterAndroidCommitsExcluded": [
+      "4435ae4",
+      "295c2d4",
+      "cdd6c69"
+    ],
+    "wipObserved": [
+      "integrations/android-preview/web/app.js",
+      "integrations/android-preview/web/styles.css",
+      "test/android-mobile-ui.e2e.mjs"
+    ],
+    "policy": "Preserved in place; do not copy/revert/stage concurrently edited Android, Hub or right-sidebar redesign files."
+  },
+  "next": "Continue desktop work from the promoted native UI tree. Before any UI change, inspect branch/WIP and run check:ui-baseline; protect approved native UI, use existing work area/settings/cloud entrances. Candidate installation and production upgrades are separate operations."
+}

@@ -1,0 +1,164 @@
+{
+  "schema": "openbot.agent-settings-verification/1",
+  "status": "verified",
+  "date": "2026-10-20",
+  "version": "0.10.10",
+  "baseCommit": "811e2c816eac867ec89b13830cfc20789079e487",
+  "featureCommit": "4d8b7d7190cbf9988d6c6e7b2cc1355d39354c44",
+  "baselineCommit": "5e8ba80",
+  "sourceProductCommit": "7df00c771edbd7b458e85ed54e17b929a7f12740",
+  "documentationExcludedFromRuntimeFingerprint": true,
+  "sourceSha256": "b4fb2cc6a05a2cdd5b4e1fcc74fe648094cf454ec7847c9ef587f2c12dc9f28a",
+  "sourceFiles": 231,
+  "model": {
+    "class": "Global Bot template, safe initial settings only; no continuous inheritance.",
+    "workspace": "Independent saved Profile defining goals, roles and requirements.",
+    "instance": "Stable per(spaceId,botId) instanceId, integer CAS revision, independent settings/skills/plugins/conversations/private bot-space memory.",
+    "roles": {
+      "primary": "All classes, workspaces and member instances; sensitive actions still need human approval.",
+      "leader": "Only member instances and Profile in the current workspace.",
+      "ordinary": "Own class in global private chat or own instance in a workspace."
+    },
+    "privateMemory": "Configuration authority does not grant access to another Bot private memory; settings_memory is own-instance private-chat only."
+  },
+  "ui": {
+    "id": "openbot-native-ui-20261020-agent-settings-instances",
+    "protectedFiles": 84,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "854a88a79ef0cbb268d0009b659a7ee28ea0bcce03abfcc07c14c2e31408df22",
+    "changedProtectedFilesFromBase": [
+      "renderer/openbot-org-workspaces.js"
+    ],
+    "other83AndInlineUnchanged": true,
+    "indexChanges": "Only state revision load/snapshot data bindings; no CSS changes.",
+    "finalScreenshots": [
+      "final/03-a-instance-memory.png",
+      "final/04-b-isolation.png"
+    ],
+    "cxlunaVisualAndPrivacyReview": "accepted both final A/B screenshots"
+  },
+  "tests": {
+    "npmTest": "passed",
+    "core": {
+      "passed": 975,
+      "total": 975
+    },
+    "additionalTapGroups": [
+      46,
+      48,
+      48,
+      8,
+      23,
+      55,
+      28,
+      44,
+      4,
+      129,
+      26
+    ],
+    "settings": {
+      "passed": 139,
+      "total": 139,
+      "includedInNpmTest": true,
+      "contains9RealDshWorkspacePluginApprovalTests": true
+    },
+    "uiBaseline": {
+      "passed": 35,
+      "total": 35
+    },
+    "groupsOverlapDoNotSum": true,
+    "evidence": [
+      "stages/npm-final-v4.log",
+      "stages/ui-baseline-final.log"
+    ],
+    "coverage": [
+      "DSH/Pi/legacy real tool loops through trusted host, storage and model readback",
+      "Frozen class snapshots and stable instances across restart; private class material excluded",
+      "Current-role checks, scope rejection, stale CAS, cancellation, postcommit readback receipts",
+      "Official DSH prepare/admit/configure and real plugin approval dispatch with deny/revoke/config/memory/cancel guards",
+      "Owner action schemas, late async authority loss, channel precommit and stale renderer snapshot protection"
+    ]
+  },
+  "nativeClicks": {
+    "stage": "exact final packaged App from7df00c7",
+    "fixture": "Deterministic localhost model serving tool_calls; real App host/service/store and native accessibility clicks. No paid/external model, production credentials or external messages.",
+    "modelRequests": 25,
+    "persistedProtocolAssertions": 21,
+    "assertionResult": "final/assertions.json",
+    "assertionScript": "final/assert-persisted.cjs",
+    "cases": [
+      "Primary updates reviewer class name/avatar",
+      "Primary discovers12 actual class/workspace/instance targets across3 pages",
+      "A leader updates analyst instance persona/name/explicit skill without changing B or class",
+      "A analyst private chat saves bot-space memory with durable host receipt",
+      "Same analyst class in B has different instanceId and reads0 private memory; A persona/skill/memory absent from actual B model requests",
+      "A leader cross-space B update rejected before side effects",
+      "Primary pastes real strict JSON and import commits name/role/style",
+      "Native capability prompt denied; timely retry completes with toolsEnabled=false"
+    ],
+    "retainedObservations": [
+      "First B memory selection was leader; excluded from same-class isolation claim; corrected analyst native selection separately checked.",
+      "First capability approval waited beyond60s tool deadline: run failed CHAT_INCOMPLETE after60884ms, no permission change; late denied decision preserved. Timely retry denied and completed in8604ms.",
+      "Source and first package clicks are separate earlier-stage evidence; first package lacks the later7df00c7 plugin approval fix and is not the delivery artifact.",
+      "During source shutdown an extra default Electron activation was observed and closed; no blanket claim of all user-home bytes remaining unchanged."
+    ],
+    "process": {
+      "pid": 76774,
+      "exitCode": 0,
+      "signal": null
+    },
+    "rawEvidencePrivate": true
+  },
+  "artifact": {
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-agent-settings/delivery/OpenBot-0.10.10-7df00c7-arm64.dmg",
+    "dmgSha256": "2a6e936dd005e95ec51bb7f58e1521bdeb8a39a444f467dd48709026ae4305d2",
+    "asarSha256": "3ce8838c59da4585a4352fe229a90ced4c3997c15b4711616d9663e7025bd56d",
+    "appTreeSha256": "fb2cb384c5d1d60828f08fa9899aecdd5d1ff87496a1ca26cd255afcb2df9427",
+    "productionPackages": 620,
+    "productionPhysicalFiles": 66977,
+    "bundledNode": "22.23.3 arm64",
+    "botAgentRuntime": "0.6.0",
+    "dshSdk": "0.2.1-rc.2",
+    "pi": "1.3.0",
+    "signature": "ad-hoc; not notarized",
+    "installed": false,
+    "releaseGuardPassed": true,
+    "independentReadonlyDmgVerificationPassed": true,
+    "normalDetach": true,
+    "ownedMountAndDevicesAbsent": true,
+    "initialResourceLockFailure": "Preserved; root identified and normally detached its own temporary build image before sequential release/attach retry."
+  },
+  "cleanup": {
+    "receipt": "cleanup-final.json",
+    "ownedTestApps": 3,
+    "normalExits": true,
+    "unregistered": true,
+    "recoverablyMovedToTrash": true,
+    "originalPathsAbsent": true,
+    "ownedDesktopProcessesAbsent": true,
+    "canonicalAppAbsent": true,
+    "trashNotEmptied": true
+  },
+  "limits": [
+    "External CLI/ACP chats do not automatically receive the7 setting tools; CLI/Node workspace execution remains unsupported with no API fallback.",
+    "Workspace GPU/budget fields are requirements only; full AutoResearch search/SQL/Python/GPU executor not implemented.",
+    "No arbitrary GitHub cloning/building/running, full marketplace UI or cross-machine private-instance migration.",
+    "cli.unbind,cloud.deploy,state.export,state.import,state.reset remain explicitly unsupported Agent actions; Meta import/export retain idle/identity/lossless constraints.",
+    "Plugin execution is trusted code, not an operating-system sandbox; npm preparation requires a trusted independent Node/npm installation.",
+    "Parallel app-authorizations44fc9de, settings-minimal, browser-workbench and market-closeout candidates not merged into this DMG.",
+    "No canonical installation, production/cloud/website deployment, GitHub push or release publication in this task."
+  ],
+  "privateEvidenceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-agent-settings",
+  "evidenceSha256": {
+    "delivery/receipt.json": "e7c15e8df6563a35d8716dde8df1fa6ddf1b1cb2adf492d88b37fdbc2a6caa46",
+    "final-independent/independent-verification-summary.json": "54b49c585d51e73efb027fad344d11e85ceea9e3345b55b09d3e6b168b8015b8",
+    "final/assertions.json": "663bd7dd6e51e71ed99c9b1d9f11e36164facef20800c1b036dee8de866f5889",
+    "final/assert-persisted.cjs": "6fba4a958bd7c95765c7c75b9452aacb2cd11e32f5f2cb1f2b15348487dbffab",
+    "cleanup-final.json": "c80579c49c10251a12b830cce98364c3bc1da74e963c2095b961416b3e455411",
+    "stages/npm-final-v4.log": "d0194d8ccc487fcfaf422edd59e5a54ed8185881f31c9850664f6a6e7ffb49e6",
+    "stages/ui-baseline-final.log": "c7f4be2e4534c6e582ac254a46a0445eed7f21a10fb1c2a339659793896cd98c",
+    "final/03-a-instance-memory.png": "a7c09aa3241cf126ab4e42904ec9f9f0deee5d9d0860d9e76e91e0144a570b98",
+    "final/04-b-isolation.png": "71b05ea32d54dbcefad662919ba387631c562fb4cdfd61ca63a7bff6928fe789",
+    "final/08-permission-denied.png": "3f1f82e7e29f71931b1c0f487732075584ca377c4f60e1b31ecd31cf9b7eccb8"
+  }
+}

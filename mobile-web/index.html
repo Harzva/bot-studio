@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self' wss:; base-uri 'none'; form-action 'self'; object-src 'none';">
+  <meta name="theme-color" content="#f5f5f6">
+  <title data-i18n-text-zh="OpenBot · 手机连接" data-i18n-text-en="OpenBot · Mobile access">OpenBot · 手机连接</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <div id="mobile-web-app" class="mobile-app">
+    <header class="mobile-header">
+      <div class="mobile-brand" aria-label="OpenBot">
+        <span class="mobile-brand-mark" aria-hidden="true">OB</span>
+        <span>OpenBot</span>
+      </div>
+      <span id="connection-indicator" class="connection-indicator" role="status" aria-live="polite"></span>
+    </header>
+
+    <section id="network-error" class="network-error" role="alert" aria-live="assertive" hidden>
+      <p id="network-error-text" data-network-message data-i18n-text-zh="连接中断" data-i18n-text-en="Connection lost">连接中断</p>
+      <button id="reconnect-button" class="button button-secondary" type="button" data-i18n-text-zh="重新连接" data-i18n-text-en="Reconnect">重新连接</button>
+    </section>
+
+    <main id="mobile-main" class="mobile-main">
+      <section id="pairing-view" class="mobile-screen pairing-screen" aria-labelledby="pairing-title">
+        <h1 id="pairing-title" data-i18n-text-zh="连接 OpenBot" data-i18n-text-en="Connect to OpenBot">连接 OpenBot</h1>
+        <p class="screen-intro" data-i18n-text-zh="确保手机与运行 OpenBot 的电脑连接同一 Wi‑Fi，然后确认连接。" data-i18n-text-en="Connect this phone and the computer running OpenBot to the same Wi-Fi, then confirm.">确保手机与运行 OpenBot 的电脑连接同一 Wi‑Fi，然后确认连接。</p>
+
+        <div id="pair-form" class="pair-form">
+          <label for="pair-device-name" data-i18n-text-zh="设备名称" data-i18n-text-en="Device name">设备名称</label>
+          <input id="pair-device-name" name="deviceName" type="text" autocomplete="nickname" maxlength="48" required data-i18n-placeholder-zh="例如：我的 iPhone" data-i18n-placeholder-en="For example, My iPhone" placeholder="例如：我的 iPhone">
+          <button id="pair-connect" class="button button-primary" type="button" data-i18n-text-zh="确认连接" data-i18n-text-en="Confirm connection">确认连接</button>
+          <p id="pair-status" class="form-status" role="status" aria-live="polite"></p>
+        </div>
+
+        <details id="certificate-help" class="quiet-disclosure">
+          <summary data-i18n-text-zh="首次连接需要安装证书" data-i18n-text-en="First connection requires a certificate">首次连接需要安装证书</summary>
+          <p data-i18n-text-zh="请在运行 OpenBot 的电脑上导出公开 CA 证书，并按照手机系统提示安装和信任。不要忽略或绕过浏览器的证书警告。" data-i18n-text-en="Export the public CA certificate from the computer running OpenBot, then install and trust it using your phone’s system settings. Do not ignore or bypass browser certificate warnings.">请在运行 OpenBot 的电脑上导出公开 CA 证书，并按照手机系统提示安装和信任。不要忽略或绕过浏览器的证书警告。</p>
+        </details>
+      </section>
+
+      <section id="connected-view" class="mobile-screen connected-screen" aria-labelledby="connected-title" hidden>
+        <div class="screen-heading-row">
+          <h1 id="connected-title" data-i18n-text-zh="可用 Bot" data-i18n-text-en="Available Bots">可用 Bot</h1>
+          <button id="logout" class="text-button" type="button" data-i18n-text-zh="退出登录" data-i18n-text-en="Log out">退出登录</button>
+        </div>
+        <label class="search-field" for="bot-search">
+          <span class="sr-only" data-i18n-text-zh="搜索 Bot" data-i18n-text-en="Search Bots">搜索 Bot</span>
+          <input id="bot-search" type="search" autocomplete="off" data-i18n-placeholder-zh="搜索 Bot" data-i18n-placeholder-en="Search Bots" placeholder="搜索 Bot">
+        </label>
+        <div id="bot-list" class="bot-list" role="list"></div>
+        <p id="bot-empty" class="empty-copy" role="status" hidden data-i18n-text-zh="没有可用的 Bot。请在 OpenBot 桌面端检查设备授权。" data-i18n-text-en="No Bots are available. Check this device’s access in OpenBot desktop.">没有可用的 Bot。请在 OpenBot 桌面端检查设备授权。</p>
+      </section>
+
+      <section id="chat-view" class="mobile-screen chat-screen" aria-label="OpenBot 对话" data-i18n-aria-label-zh="OpenBot 对话" data-i18n-aria-label-en="OpenBot conversation" hidden>
+        <header class="chat-header">
+          <button id="chat-back" class="icon-button" type="button" aria-label="返回 Bot 列表" data-i18n-aria-label-zh="返回 Bot 列表" data-i18n-aria-label-en="Back to Bots">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5M7.5 10h8" /></svg>
+          </button>
+          <div class="chat-identity">
+            <h1 id="chat-bot-name"></h1>
+            <p id="chat-status" role="status" aria-live="polite"></p>
+          </div>
+          <button id="chat-stop" class="button button-danger" type="button" data-i18n-text-zh="停止" data-i18n-text-en="Stop" hidden>停止</button>
+        </header>
+        <button id="chat-review" class="text-button" type="button" hidden data-i18n-text-zh="核查未确认的发送" data-i18n-text-en="Review unconfirmed message">核查未确认的发送</button>
+        <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" tabindex="0"></div>
+        <form id="chat-form" class="chat-composer">
+          <textarea id="chat-input" rows="1" maxlength="6000" data-i18n-placeholder-zh="发送消息…" data-i18n-placeholder-en="Send a message…" placeholder="发送消息…"></textarea>
+          <button id="chat-send" class="button button-primary" type="submit" data-i18n-text-zh="发送" data-i18n-text-en="Send">发送</button>
+        </form>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

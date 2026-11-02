@@ -1,0 +1,59 @@
+{
+  "schema": "openbot.workspace-plan-integration-review/1",
+  "date": "2026-10-26",
+  "status": "source-browser-reviewed-native-pending",
+  "sourceCommit": "d59c24b19123bedc5fe89f6be3e97291b0d77d1a",
+  "integratedFormalBase": "70f0c651e0eef63f3415eb941776d3d60db1867a",
+  "externalBackupSource": "546416a7",
+  "visualReviewer": "native cxluna / gpt-6-luna / max",
+  "visualRuntime": "isolated headless Chrome with production renderer and loopback real disposable stores; no Electron IPC or model execution",
+  "evidenceRoot": "/Volumes/T7/OpenBot/build-runs/workspace-plan-integration-qrte0eci",
+  "ui": {
+    "protectedFiles": 450,
+    "externalTags": 140,
+    "roles": 9,
+    "benchmarkCases": 7,
+    "habitsPending": 2,
+    "baselineMetricsPending": 14,
+    "initialization": "applied nine BOTs; reload recognizes existing batch"
+  },
+  "screenshots": [
+    {
+      "file": "visual/bot-detail-light.png",
+      "sha256": "0fa6483a6e161ece21f5ea111e04b60450f4a915e6e4c5cbfab69d760f049f90"
+    },
+    {
+      "file": "visual/initialized-dark-980.png",
+      "sha256": "c20870322f3a95e0e3263765c57f0e77476af382ff24523fdcc2e76c047e9c9b"
+    },
+    {
+      "file": "visual/preview-light.png",
+      "sha256": "659779614f3cc3ef8df2b40d0ead5b455f8bee9c015119a52647787399647d2d"
+    }
+  ],
+  "console": "one favicon404; no page runtime errors reported",
+  "tests": {
+    "sourceIntegration": {
+      "passed": 56,
+      "log": "source-tests.log"
+    },
+    "resetAndExternalStorage": {
+      "passed": 69,
+      "log": "reset-storage-tests.log"
+    },
+    "uiBaseline": {
+      "passed": 372,
+      "log": "ui-baseline-tests.log",
+      "protectedSha256": "900f7642a26d6415a369e3d249e55e5e9d747c01dd36c12313a76d57d7dee8f9"
+    }
+  },
+  "limitations": [
+    "Native GUI/runtime is leased by another task.",
+    "Managed App build run count is at its admission limit.",
+    "Formal App and real profile remain unchanged.",
+    "Personal task rehearsal runs separately via codexwen; no claim of OpenBot native Codex group dispatch.",
+    "Configured external recovery root requires stopped-profile migration; reset refuses missing configuration in desktop.",
+    "Bottom-scroll follow-up timed out after opening first details item; this composite check does not attest full-page reachability. Earlier unchanged workspace-plan resource review retains its own bottom-scroll evidence."
+  ],
+  "enterpriseFlywheel": "Documented scoped direction; enterprise ingestion and automatic evaluation/promotion are not implemented by this change."
+}

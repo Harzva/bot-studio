@@ -1,0 +1,209 @@
+{
+  "schema": 1,
+  "status": "historical-installation-superseded",
+  "verifiedAt": "2026-10-19T14:05:26.963Z",
+  "codeCommit": "7b01894236ac1152cbf9655922f8caceba94754b",
+  "version": "0.9.2",
+  "builtAt": "2026-10-19T13:58:52.244Z",
+  "sourceSha256": "c0d96f2293c3a383a0e3692a98664ee3005a5f57a334fe6e7b4f44a5e6428c85",
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261019-chat-navigation-apps",
+    "uiSourceCommit": "a3f40fb4b9524c20c418c164b49c887649e4a0b1",
+    "kernelSourceCommit": "b421d7fe951be878a0dc5c36244b0ede1b35930d",
+    "installedSourceSha256": "9d5f4d101e7bae865f03eaca40bea0840d3baa55f432a9e30298ede73e148b34",
+    "protectedFiles": 35,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "e414616b76851620339b6fa929e1373fac0a02460c0c4bff6340add882bee18a"
+  },
+  "productionSha256": "455a8706bcc1a41f141e559821a3d1aa5c3fd21a172ae60d0eb90c517c74c5c2",
+  "dependencyCount": 88,
+  "app": "/Users/mac/Applications/OpenBot.app",
+  "candidateApp": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-chat-history/artifacts-r2/OpenBot-darwin-arm64/OpenBot.app",
+  "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-chat-history/artifacts-r2/OpenBot-0.9.2-chat-history-7b01894-arm64.dmg",
+  "dmgSha256": "7bb5af566af82768e3323e18cfd6bfb961961bb357179038cedcd4da4c9cdd6f",
+  "signature": "ad-hoc; not notarized",
+  "evidenceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-chat-history",
+  "checks": [
+    {
+      "name": "final-code-core",
+      "passed": 928,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-chat-history/core-code-final.json",
+      "command": "npm test",
+      "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-chat-history"
+    },
+    {
+      "name": "UI guard unit tests",
+      "passed": 13,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-chat-history/guard.json",
+      "command": "npm run test:ui-baseline",
+      "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-native-ui"
+    },
+    {
+      "name": "source-chat-history",
+      "passed": 22,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-chat-history/source-rail-r4/chat-history-navigation-verification.json",
+      "command": "npm run test:chat-history",
+      "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-native-ui"
+    },
+    {
+      "name": "source-app-connections",
+      "passed": 17,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-chat-history/apps-source-r4/app-connections-verification.json",
+      "command": "npm run test:app-connections",
+      "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-native-ui"
+    },
+    {
+      "name": "packaged-chat-history",
+      "passed": 22,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-chat-history/history-packaged/chat-history-navigation-verification.json",
+      "command": "npm run test:chat-history -- /Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-chat-history/artifacts-r2/OpenBot-darwin-arm64/OpenBot.app",
+      "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-chat-history"
+    },
+    {
+      "name": "packaged-app-connections",
+      "passed": 17,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-chat-history/apps-packaged/app-connections-verification.json",
+      "command": "npm run test:app-connections -- /Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-chat-history/artifacts-r2/OpenBot-darwin-arm64/OpenBot.app",
+      "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-chat-history"
+    },
+    {
+      "name": "packaged-native-ui",
+      "passed": 31,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-chat-history/native-packaged/native-ui-verification.json",
+      "command": "npm run test:native-ui -- /Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-chat-history/artifacts-r2/OpenBot-darwin-arm64/OpenBot.app",
+      "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-chat-history"
+    },
+    {
+      "name": "packaged-upgrade",
+      "passed": 8,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-chat-history/upgrade-packaged/upgrade-receipt.json",
+      "command": "npm run test:upgrade",
+      "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-chat-history"
+    }
+  ],
+  "countsAreNotAdditive": true,
+  "environment": {
+    "developerDir": "/Library/Developer/CommandLineTools",
+    "mainline": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-native-ui",
+    "buildCheckout": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-chat-history",
+    "buildOutput": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-chat-history/artifacts-r2",
+    "coreCodeCommit": "7b01894236ac1152cbf9655922f8caceba94754b",
+    "sourceChatLastRun": "before final Apps-only draft patch; protected rail JS/CSS unchanged; final packaged22 rerun",
+    "uiGuardUnitLastRun": "approved four-file UI guard before final index-only functional patch; final build and release enforce same baseline",
+    "http": "only owned local SSE fixtures for history; no real paid model or account"
+  },
+  "features": {
+    "navigation": "Codex-style question tick rail, hover/focus question+reply preview, precise click/keyboard jump; manual reading survives live redraws; Return to latest restores follow",
+    "visibility": "Only active Bot, at least two user questions; Jarvis left Bot list remains hidden",
+    "apps": "Native Settings > Application Connections; real primary Telegram configuration route; explicit self-hosted Weixin/Feishu guides; folded external MCP direction",
+    "draftSafety": "Settings state-only channel read never overwrites the original unsaved Telegram access-list field"
+  },
+  "visualReview": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-chat-history/packaged-visual-review.md",
+  "installation": {
+    "ok": true,
+    "installedApp": "/Users/mac/Applications/OpenBot.app",
+    "backupDirectory": "/Users/mac/Library/Application Support/OpenBot Backups/20261019220152",
+    "rollbackBundle": "/Users/mac/Library/Application Support/OpenBot Backups/20261019220152/OpenBot-old.bundle",
+    "delivery": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-chat-history/artifacts-r2/OpenBot-0.9.2-chat-history-7b01894-arm64.dmg",
+    "version": "0.9.2",
+    "builtAt": "2026-10-19T13:58:52.244Z",
+    "sourceSha256": "c0d96f2293c3a383a0e3692a98664ee3005a5f57a334fe6e7b4f44a5e6428c85",
+    "asarSha256": "bb425802bbe3de3d3cdf543c6285d0ee51c3f99282c107aa83b1b284d3a5f900",
+    "normalQuit": null,
+    "shutdownMethod": "canonical already stopped at final preflight; no forced termination",
+    "canonicalStoppedBeforeReplacement": true,
+    "taskCountAtPreflight": 0,
+    "activeTasksAtPreflight": 0,
+    "runtimeVerification": "passed with real default home",
+    "previousBundleRemovedAfterRuntimeProof": true,
+    "previousAppArchiveRetained": true,
+    "realDefaultHomeVerified": true,
+    "botCount": 5,
+    "messageCount": 6,
+    "allOriginalBotFieldsRetained": true,
+    "credentialFileBytesRetained": true,
+    "displayPreferenceRetained": true,
+    "jarvisModeAtRealUserPreflight": false,
+    "activeBotRetained": true,
+    "applicationConnectionsAccessible": true,
+    "rendererErrors": 0,
+    "runtimeEvidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-chat-history/installed-runtime-verification.json"
+  },
+  "corrections": [
+    {
+      "issue": "Layout-induced scroll events mistaken for reader intent caused 98px near-bottom gap",
+      "fix": "Synchronous manual intent and gated follow; ResizeObserver surface+box",
+      "evidence": "source-r2 failure and later source/packaged22 passes"
+    },
+    {
+      "issue": "hidden tick rail overridden by higher-specificity display rule",
+      "fix": "Scoped hidden selectors",
+      "evidence": "initial source-rail retained; final22 pass"
+    },
+    {
+      "issue": "English apps query found no result",
+      "fix": "Real search keyword aliases",
+      "evidence": "original Apps failure retained; final17 pass"
+    },
+    {
+      "issue": "Focus mode Apps Telegram route revealed hidden config",
+      "fix": "Use existing exitFocus before revealing original advanced editor",
+      "evidence": "source16 then final17"
+    },
+    {
+      "issue": "Apps read-only status refresh could replace unsaved access-list draft",
+      "fix": "statusOnly guards both success/error form DOM writes",
+      "evidence": "source and package17th real no-token profile scenario"
+    },
+    {
+      "issue": "First build feb9749 succeeded before final draft patch",
+      "fix": "Superseded before release test/install; frozen7b01894 built to artifacts-r2",
+      "evidence": "source-lineage-first-superseded.json; build-mac-final.json"
+    },
+    {
+      "issue": "Final DMG first verification temporarily unavailable",
+      "fix": "Confirmed current build diskimages-helper retained writable scratch; detached only /dev/disk18 and full release check passed",
+      "evidence": "dmg-first-check-recovery.json; release-final-r2.json"
+    },
+    {
+      "issue": "First installed runtime check assumed earlier Jarvis=true profile",
+      "fix": "Compare actual latest preflight backup instead; actual user had mode=false and ScoutBot active, preserve both",
+      "evidence": "installed-runtime.json retained, installed-runtime-r2.json pass; no source/app replacement to fix test"
+    }
+  ],
+  "limitations": [
+    "0.9.2 local development build; ad-hoc signature, not notarized or public release",
+    "Reading positions are session-memory UI state, not persisted across cold app restart",
+    "No new per-Bot or cold-restart composer draft persistence claim",
+    "Weixin ClawBot and Feishu are self-hosted adapter instructions; no native OAuth/QR/start/health connection UI claim",
+    "External Codex/Claude flow is MCP task delegation into OpenBot, not reading those apps projects or histories",
+    "Screenshots omit native macOS traffic-light pixels; layout geometry and behavior tested separately",
+    "One preview combination transient failure retained, not reproduced in two source repeats or final package; not claimed separately diagnosed/fixed",
+    "No paid provider/model requests, real user tasks, screens, production Node, Weixin service, Android/Hub or GitHub changes"
+  ],
+  "workBuddyWipChanged": false,
+  "githubPushed": false,
+  "next": "Continue from authoritative native mainline; keep WorkBuddy Android/Hub/other right workspace ownership; do not develop on superseded source or install evidence Apps",
+  "normalLaunchAudit": {
+    "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-chat-history/independent-final-audit.json",
+    "ok": true,
+    "mainProcesses": [
+      {
+        "pid": 11870,
+        "ppid": 1,
+        "command": "/Users/mac/Applications/OpenBot.app/Contents/MacOS/OpenBot",
+        "canonical": true,
+        "debugFlags": false
+      }
+    ],
+    "effectiveLaunchServicesPaths": [
+      "/Users/mac/Applications/OpenBot.app"
+    ],
+    "historicalDisabledCount": 1,
+    "candidatesUnregisteredAndPreserved": true,
+    "installedSourceFilesVerified": 116
+  },
+  "supersededBy": "chat-appearance-verification.json"
+}

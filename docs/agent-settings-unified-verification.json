@@ -1,0 +1,125 @@
+{
+  "schema": "openbot.agent-settings-unified-verification/1",
+  "date": "2026-10-22",
+  "status": "isolated-source-candidate-partial-settings-coverage",
+  "baseCommit": "328be9a4ece05c8981534f6eb8898c976e9f425e",
+  "branch": "codex/agent-settings-parity-20261022",
+  "entrypoint": "settings_manage",
+  "capabilityDeclarations": 102,
+  "newCapabilityDeclarations": 0,
+  "transportContract": {
+    "argumentEncoding": "JSON object string in json",
+    "maxArgumentBytes": 65536,
+    "maxFeedbackChars": 16384,
+    "nativeMaxCallsPerTurn": 64
+  },
+  "supportedNativeInjection": [
+    "desktop ordinary Codex CLI",
+    "desktop ordinary Claude CLI",
+    "desktop ordinary MCP-capable ACP",
+    "bound local agent workspace with branded single-use settings lease"
+  ],
+  "sourceFiles": {
+    "main.js": "56dd7ddcb4ddd38873d29aeb2e25977c5fd1f43b63fc49e1079025375d66e548",
+    "package.json": "cfa2d9dc93270ba0d35407ddb2249ad08e6f092ba09d0c19b77f8ec5ddba71e1",
+    "src/agent-settings-adapter.js": "244df9bfb2b593b5a8b9229ec279ec09961c4fef972ecb820543dc0e70b42f41",
+    "src/agent-settings-catalog.js": "7bacd7b2ae5ac976b81d052c8c7eff7cce24708482aa0b43fd4da5414b41c379",
+    "src/agent-settings-host.js": "7e1a291b76dbe3969c5f3148ddf0ea5b9ff1eebcfe133b4cc2949a3d864b8141",
+    "src/agent-settings-owner-actions.js": "7aefcf177e3e28caa83ec2445c914ac6f3083f2f85e2a0b9f36badfbab12c213",
+    "src/agent-settings-service.js": "efa2aeb0e1ef65a71ef4f4f92cd4c53df8b938d45bde1851a7c3d21abd679004",
+    "src/agent-settings-tools.js": "b668f7256f6f2f7cba7285ed19ed76fdb7322a4521106ce7bae5aa47395a4f68",
+    "src/agent-workspace-binding.js": "c3a47de5552d724ea0e0eb221f76da1aff4367ec556d936f220df7a85f11f5ec",
+    "src/agent-workspace-service.js": "01f180643fc92786b9c2c26fb3492d6b2d8ce013a6c6e54c7d7e1b6a102da8f6",
+    "src/agents.js": "c4da721ac973ebd8dbbb9baaee29f1c13691cd4950c99e7497ca337a0f647742",
+    "src/bot-role-labels.js": "72b5463c8d5c0200d24cea5291375312746008757372bb0f91fce2f8852f9fb3",
+    "src/computer-tool-bridge.js": "af63042a1a6f9d532be8a01877e4d8a2c7e52a1e9d355d1e3496e0f9060d39e3",
+    "src/native-settings-tools.js": "307affc16e16341c54f04931812e5e614542c72c76635be09c325968ca09274a",
+    "src/tools.js": "f562eb62225ede95e9b749e80a52890c7ba91bfcc58e5ff1182c3ca891e11e99",
+    "test/agent-computer-tools.test.js": "696baeec7602e1c9493ebfd14f51560ae61352e57dd225914c593d7c13137397",
+    "test/agent-settings-adapter.test.js": "06402e9358a9d978cf7239ed88b9969afee47de2f0f481eeeab2cfab597bd88b",
+    "test/agent-settings-host.test.js": "b288ddc3608579f90fe390e490451e77200c3f116bc74297e4228fff553829ff",
+    "test/agent-settings-runtime.test.js": "8ccbced6dbba049f92ff49f04e6ff679f757ddef5c52861e7cda74fbed305a27",
+    "test/native-settings-tools.test.js": "bf21b87050783ba0e5dacd7337265120e22ee5e6d2648e34ffcd458fbd1e6c1a",
+    "test/workspace-browser-bridge.test.js": "5bd39b2ccc9e62aad16d4ea1a6c6999c49da603be1d08d9e59d45d98aafb8d9d"
+  },
+  "tests": {
+    "agent-settings": {
+      "tests": 173,
+      "pass": 173,
+      "fail": 0,
+      "skipped": 0
+    },
+    "executors": {
+      "tests": 170,
+      "pass": 169,
+      "fail": 0,
+      "skipped": 1
+    },
+    "core-tools-and-history": {
+      "tests": 77,
+      "pass": 77,
+      "fail": 0,
+      "skipped": 0
+    },
+    "bound-settings": {
+      "tests": 3,
+      "pass": 3,
+      "fail": 0,
+      "skipped": 0
+    },
+    "computer-bridge-expanded": {
+      "tests": 107,
+      "pass": 101,
+      "fail": 6,
+      "skipped": 0
+    },
+    "unchanged-base-failing-suites": {
+      "tests": 13,
+      "pass": 7,
+      "fail": 6,
+      "skipped": 0
+    }
+  },
+  "knownBaselineFailures": {
+    "count": 6,
+    "baseCommit": "328be9a4ece05c8981534f6eb8898c976e9f425e",
+    "method": "git archive into isolated temporary tree; no runtime mutation",
+    "files": [
+      "test/workspace-binding-save.test.js (5, VM missing protectExecutorState)",
+      "test/workspace-browser-bridge.test.js (1, fixture supplies a different pinned executable)"
+    ]
+  },
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261022-consolidated",
+    "uiSourceCommit": "1c7bf1249da14e17e76e35a17f0f87b1f9cc5dcb",
+    "kernelSourceCommit": "f9ad975d3d5262b5b59ee79382e200be8fdbcc16",
+    "installedSourceSha256": "26fe7eaa3ae253ce9f195e41bb7ac0e5c8d8a98b3c82509adbe8383c9a5a40b0",
+    "protectedFiles": 142,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "fca0396c0250b4a2b4e47308a4ed26cbf08d506f19690f2f58b9f9534cda7439"
+  },
+  "installed": false,
+  "published": false,
+  "realProviderValidation": false,
+  "packagedAppValidation": false,
+  "notImplemented": [
+    "complete APP settings inventory and unregistered setting adapters",
+    "native settings injection for remote Node and other organization execution paths",
+    "MCP-incapable native transports",
+    "cli.unbind",
+    "cloud.deploy",
+    "state.export/import/reset",
+    "packaged and installed app verification"
+  ],
+  "evidenceDirectory": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/agent-settings-parity-20261022",
+  "notes": [
+    "No main checkout, installed APP, real home, GitHub or production changes.",
+    "Real stdio proxy, actual host functions and temporary storage tested; provider processes are owned protocol fixtures, not external model/account verification.",
+    "Earlier new fixture expected absent showProgress, but Store supplies true; corrected expected default without production changes.",
+    "A deadline test initially tried to reuse a deliberately stopped policy; corrected to assert SETTINGS_RUN_STOPPED and unchanged durable data.",
+    "Existing Hy/Chroma environment case remains skipped; expanded computer bridge is not fully green.",
+    "Per-turn MCP credentials change ACP provider fingerprint; original runtime isolates sessions while the host supplies APP conversation context."
+  ]
+}

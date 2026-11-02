@@ -1,0 +1,206 @@
+{
+  "schemaVersion": 1,
+  "kind": "openbot-game-market-integration",
+  "updatedAt": "2026-10-22T15:59:46.858049+00:00",
+  "sessionId": "20261022T153438Z-cd134d0688d8479a8d0b301872290935",
+  "sourceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/game-agent-sessions/20261022T153438Z-cd134d0688d8479a8d0b301872290935/source",
+  "evidenceRoot": "/Volumes/酷狼/Benchmark/OpenBot/game-market-integration/20261022T153438Z-cd134d0688d8479a8d0b301872290935",
+  "baseCommit": "ee80c1b61476ea7571cdc30bd9696fa9d81a9b98",
+  "productCommit": "b307c88f9078a9f9191b38b75b42c15875f3851c",
+  "baselineCommit": "f19d1218eadc8cc00a08c7a685afa93ba913e740",
+  "sourceSha256": "429178635c56a0c12f31829c2fb630638104589a648473d4ce16034e4e3c5af6",
+  "uiCapturedSourceSha256": "8abe7efd953c35ba29e37580b0aa69515a0370dac9ce37469cbf66acda1a37de",
+  "postCaptureSourceDelta": [
+    "renderer/ui-baseline.json"
+  ],
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261022-game-market",
+    "uiSourceCommit": "b307c88f9078a9f9191b38b75b42c15875f3851c",
+    "kernelSourceCommit": "b307c88f9078a9f9191b38b75b42c15875f3851c",
+    "installedSourceSha256": "6c7b61d7d3fab05eb226c7354fa72776bd3a33e04d9c45c474f1f707a49d0f7d",
+    "protectedFiles": 157,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "0cf10987efc296f2be7042fb870142066b056495ac220baa1034b0b34bc3db7f"
+  },
+  "games": [
+    {
+      "id": "doudizhu",
+      "name": "斗地主",
+      "version": "0.1.0",
+      "downloadBytes": 240339,
+      "estimatedUnpackedBytes": 633757,
+      "packageSha256": "8e87640024656f3a809078cee9c0502a6bb3821a0fc785762bfc0e27d8c8b80b",
+      "sourceDirtySnapshot": true
+    },
+    {
+      "id": "mahjong",
+      "name": "麻将",
+      "version": "0.1.0",
+      "downloadBytes": 67540,
+      "estimatedUnpackedBytes": 568940,
+      "packageSha256": "65dad755758ad1a826898a72e68f426b187d2933bcd0a346adef3093a3e9da7d",
+      "sourceDirtySnapshot": true
+    },
+    {
+      "id": "sealed-bid",
+      "name": "暗标拍卖会",
+      "version": "0.1.0",
+      "downloadBytes": 21537,
+      "estimatedUnpackedBytes": 50156,
+      "packageSha256": "bca6eb775906644f1a1216a7283908d2a0c856fbdc23e56b398de816378b74d3",
+      "sourceDirtySnapshot": true
+    },
+    {
+      "id": "caravan",
+      "name": "驿路通商",
+      "version": "0.1.0",
+      "downloadBytes": 24748,
+      "estimatedUnpackedBytes": 62049,
+      "packageSha256": "876201e7c6835534e83b21dc9b70ddf2b20212f696822043edcece779256a16d",
+      "sourceDirtySnapshot": true
+    },
+    {
+      "id": "lantern-watch",
+      "name": "灯塔守夜",
+      "version": "0.1.0",
+      "downloadBytes": 20953,
+      "estimatedUnpackedBytes": 50941,
+      "packageSha256": "73c8c04049d0eb6c9859c18efec73739c39a865a7200fdf8f2820e0b64b6f6c1",
+      "sourceDirtySnapshot": true
+    },
+    {
+      "id": "rails",
+      "name": "铁道计划",
+      "version": "0.1.0",
+      "downloadBytes": 24339,
+      "estimatedUnpackedBytes": 64364,
+      "packageSha256": "52f0a7297323f0f0f94e86489d22fa6c91f1b745e8f2dae8bf49f686cd2c4d49",
+      "sourceDirtySnapshot": true
+    },
+    {
+      "id": "magictower",
+      "name": "魔塔·救公主",
+      "version": "0.1.0",
+      "downloadBytes": 38535,
+      "estimatedUnpackedBytes": 104492,
+      "packageSha256": "730030f72c4c6c938b0037a12271f33d3fc57c043484375410c6d2140e4f4181",
+      "sourceDirtySnapshot": true
+    }
+  ],
+  "verification": {
+    "backendAndDshTests": {
+      "passed": 6,
+      "failed": 0,
+      "log": "/Volumes/酷狼/Benchmark/OpenBot/game-market-integration/20261022T153438Z-cd134d0688d8479a8d0b301872290935/final-service-dsh.log"
+    },
+    "nativeFullSourceUI": {
+      "passed": 19,
+      "pageErrors": 0,
+      "evidence": "/Volumes/酷狼/Benchmark/OpenBot/game-market-integration/20261022T153438Z-cd134d0688d8479a8d0b301872290935/full-app-2"
+    },
+    "componentUI": {
+      "passed": 19,
+      "sameScenariosAsFullSource": true,
+      "evidence": "/Volumes/酷狼/Benchmark/OpenBot/game-market-integration/20261022T153438Z-cd134d0688d8479a8d0b301872290935/ui-final"
+    },
+    "uiGuardTests": {
+      "passed": 62,
+      "log": "/Volumes/酷狼/Benchmark/OpenBot/game-market-integration/20261022T153438Z-cd134d0688d8479a8d0b301872290935/ui-baseline-tests.log"
+    },
+    "existingMarketTests": {
+      "passed": 23,
+      "log": "/Volumes/酷狼/Benchmark/OpenBot/game-market-integration/20261022T153438Z-cd134d0688d8479a8d0b301872290935/existing-market-tests.log"
+    },
+    "realDshToolCalls": [
+      {
+        "gameId": "doudizhu",
+        "pluginCalls": 1,
+        "actionId": "a3",
+        "engine": "dsh",
+        "controller": "deterministic tool-call fixture",
+        "providerRequests": 0
+      },
+      {
+        "gameId": "mahjong",
+        "pluginCalls": 1,
+        "actionId": "a9",
+        "engine": "dsh",
+        "controller": "deterministic tool-call fixture",
+        "providerRequests": 0
+      },
+      {
+        "gameId": "sealed-bid",
+        "pluginCalls": 1,
+        "actionId": "a6",
+        "engine": "dsh",
+        "controller": "deterministic tool-call fixture",
+        "providerRequests": 0
+      },
+      {
+        "gameId": "caravan",
+        "pluginCalls": 1,
+        "actionId": "a16",
+        "engine": "dsh",
+        "controller": "deterministic tool-call fixture",
+        "providerRequests": 0
+      },
+      {
+        "gameId": "lantern-watch",
+        "pluginCalls": 1,
+        "actionId": "d4",
+        "engine": "dsh",
+        "controller": "deterministic tool-call fixture",
+        "providerRequests": 0
+      },
+      {
+        "gameId": "rails",
+        "pluginCalls": 1,
+        "actionId": "a1",
+        "engine": "dsh",
+        "controller": "deterministic tool-call fixture",
+        "providerRequests": 0
+      },
+      {
+        "gameId": "magictower",
+        "pluginCalls": 1,
+        "actionId": "a0",
+        "engine": "dsh",
+        "controller": "deterministic tool-call fixture",
+        "providerRequests": 0
+      }
+    ],
+    "providerRequests": 0,
+    "independentVisualReview": false,
+    "parentVisualReview": "/Volumes/酷狼/Benchmark/OpenBot/game-market-integration/20261022T153438Z-cd134d0688d8479a8d0b301872290935/ui-review.json"
+  },
+  "distribution": {
+    "currentSource": "local pinned packages bundled for unpublished candidate validation",
+    "httpsDownload": "supported; tested using a bounded fetch fixture, not a live published game Release",
+    "publishedRepositories": false
+  },
+  "boundaries": {
+    "canonicalAppModified": false,
+    "realHomeModified": false,
+    "cloudModified": false,
+    "otherGameWorktreesModified": false,
+    "subagentsUsed": false,
+    "packagedAppBuilt": false,
+    "dependencyReuse": "read-only developer dependency link; no package-manager operation",
+    "executionIsolation": "trusted Node plugins; not an OS security sandbox"
+  },
+  "limitations": [
+    "Native specialized tables and all model/Benchmark controllers are not all migrated; market provides uniform rules previews.",
+    "No public repository, npm or GitHub Release has been published.",
+    "Installed App was not replaced; this is an independent native source candidate.",
+    "No independent Luna visual review in this side conversation.",
+    "In-place plugin update/migration UI is not implemented; subsequent releases require a separately verified update path."
+  ],
+  "diagnostics": [
+    "Initial Python bootstrap used an unavailable tarfile filter option; corrected with the installed Python 3.12.",
+    "First combined kernel run found lantern-watch native action IDs were overwritten; fixed only in generated adapters.",
+    "Second run exposed excessive immutable-asset hashing per tick; moved verification to command entry and checkpointed previews.",
+    "First full native launch could not resolve semver via Electron NODE_PATH; reused existing dependency files through an owned node_modules link; retry passed."
+  ]
+}

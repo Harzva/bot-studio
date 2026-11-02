@@ -1,0 +1,56 @@
+## 1.0.22 — 真实产物验收与派单预算修复（候选，2026-11-01）
+
+- BenchmarkBot 的 CLI/桌面入口复用真实派单路径；任务完成只进入待验收，由拥有者提交独立产物运行回执评分。历史按回复长度得到的成绩单列，不计入能力测量。
+- 网页验收实际检查浏览器交互与尺寸，命令行产物在受限进程中验证正常/错误输入；题目、任务、输出和验收器摘要绑定。能力线分别保存难度与连续结果，环境故障及未知结果不冒充能力失败。
+- 桌面与外部执行器接入兼容多种消息结构的有界上下文压缩，保留任务目标、系统规则和完整工具批次；历史摘录保持低信任。原始会话不改写。
+- 实测定位文字派单 4096 token 覆盖全局设置导致截断，统一为 16384；模型调用遵守原任务剩余期限及 120 秒上限，截断仍报错、不自动重试。
+- 自动归档候选支持固定身份的 SanDisk 卷，保留缺盘、链接、配置热改和卷重挂载拒绝。正式旧版本迁移尚待独立验收。
+- 真实基线、后续回归、协作者贡献及交付状态见 `docs/rsi-1.0.22-plan.md`。源码测试不代替打包、正式安装或完整 RSI 自迭代验收。
+
+## 1.0.21 — BenchmarkBot 状态同步 + 自动评分（2026-11-01）
+
+- BenchmarkBot 状态从磁盘重读（reload）：外部评分/CLI 直写对运行中进程可见。
+- 任务终结自动评分钩子：直通挑战完成后自动调 scoreRound 并升降难度。
+- `benchmark` 命令加入 CLI 白名单；CLI 桥新增 `POST /v1/benchmark` 路由。
+- 验收：benchmark-bot 6/6、superbot-thread 6/6、ui-baseline 通过。
+
+## 1.0.20 — 上下文压缩 + maxTokens 16384 + BenchmarkBot RSI（2026-11-01）
+
+- 上下文自动压缩（`src/context-compact.js`，CodeBuddy/Kimi 3.1 实现，ZCode 审查集成）：外部执行器长会话在进入组装前确定性折叠旧消息（maxChars 60000/keepRecent 16），解决 STREAM_INCOMPLETE。
+- 外部执行器 maxTokens 2048→16384：外部渠道 Bot 可以写完整脚本、生成页面、起草长文档。
+- BenchmarkBot RSI 循环全链路（1.0.19 延续）+ CLI 桥 `/v1/benchmark` 路由。
+- 多智能体协作验证：CodeBuddy(Kimi 3.1) 写实现 + ZCode 审查集成 + OpenBot Bot 审查代码。
+- 验收：context-compact 4/4、external-executor 1/1、superbot-thread 6/6、benchmark-bot 6/6、ui-baseline 通过。
+
+## 1.0.19 — BenchmarkBot RSI 循环全链路（2026-11-01）
+
+- BenchmarkBot 出题器（`src/benchmark-bot.js`）：从能力模板生成递增难度挑战（easy→extreme 五档），派发解题 Bot，确定性验收，自动升降难（防抖），状态持久化。
+- CLI 桥新增 `POST /v1/benchmark` 路由；主进程 BenchmarkBot 工厂把挑战经 TaskBoard 派给真实 Bot（真实执行器绑定、真实产物回传）。
+- `openbot benchmark run/status` 命令加入白名单；RSI 闭环：出题 → 真实派发 → 真实解题 → 真实验收 → 升难 → 循环。
+- 验收：benchmark-bot 6/6、superbot-thread 6/6、ui-baseline 通过。
+
+## 1.0.18 — Super 模式设置卡（试验开关可见可切）（2026-11-01）
+
+- 设置页新增「Super 模式（试验）」行：说明直通语义与 unknown 升级保证，按钮实时开关（立即生效，无需重启）；主进程 IPC（superbot:status / set-enabled）经 superbot-thread.validateConfig 校验后写开关文件。
+- 验收：check:ui-baseline 通过、superbot-thread 6/6。
+
+## 1.0.17 — Super 模式接线完成（试验，默认关）（2026-11-01）
+
+- Thread 直通三处接线全部完成：①主 Bot 派单成功时登记会话订阅；②桌面会话消息入口确定性判定（decide → 直通投递/升级给人/原路径）；③任务终结时排队补充自动生成续接任务并续订。开关文件 userData/superbot-mode.json（{"enabled":true}），默认关闭、关闭时行为与 1.0.16 一致。
+- 验收：superbot-thread 6/6、executor-service 31/31、feishu 38/38、check:ui-baseline 通过（renderer 分支不触保护集）。
+
+## 1.0.16 — Super 模式决策核心 + 全量人话报错（2026-11-01）
+
+- Thread 直通决策核心（`src/superbot-thread.js`）：派单任务的后续消息可直通接收 Bot（会话订阅账本、unknown 升级给人、终结自动退订、订阅冲突拒绝）；本版先合入确定性决策核心与开关语义，桌面会话入口接线随下一批（设计 docs/superbot-mode.md）。
+- 执行器全部拒绝码携带人话原因：集中式对照表覆盖 48 处拒绝（权限、过期、占用、绑定无效、身份变化等），聊天界面不再出现裸错误码。
+- 飞书两级准入（1.0.15 已上线）随本版继续；监督停滞检测继续生效。
+- 验收：executor-service 31/31、feishu 38/38、superbot-thread 5/5、dispatch 11/11、check:ui-baseline 通过。
+
+## 1.0.15 — Super 模式（试验）第一批：渠道两级准入 + 执行器报错说人话（2026-10-31）
+
+- 渠道两级准入的程序层（`src/channel-admission.js` + 飞书 dispatcher 钩子）：确定性规则（chatId/chatType/senderId/textContains → pass|ignore）在事件进入任何会话前筛选；规则随连接持久化、可独立更新；无规则或未启用时行为与 1.0.14 完全一致；拦截计数随连接状态暴露。语义层仍归各 Bot 策略。Super 模式总开关与设置页入口随下一批（1.0.16）。
+- 执行器报错说人话：`EXECUTOR_OUTCOME_UNKNOWN` / `EXECUTOR_COMMIT_UNKNOWN` 三处拒绝现在携带完整人话原因（哪个 Bot、什么阶段、不自动重放的纪律、下一步动作），错误码不变。聊天界面即时生效（渲染层本就显示 message）。
+- 监督者跨轮进展信号（stagnant）随本版首次进入安装包（1.0.14 时仅入主线）。
+- Thread 订阅直通：设计定稿见 docs/superbot-mode.md，实现排 1.0.16（勘察确认对外渠道会话已天然直通，缺口仅在桌面任务会话）。
+- 验收：feishu-admission 5/5、feishu 38/38、executor-service 30/30、监督 36+25/25、check:ui-baseline 通过。
+

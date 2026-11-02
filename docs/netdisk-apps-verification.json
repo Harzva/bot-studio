@@ -1,0 +1,177 @@
+{
+  "schema": 1,
+  "date": "2026-10-20",
+  "status": "source_verified_not_packaged_or_installed",
+  "appVersion": "0.10.9-development",
+  "baseCommit": "1d55dc396f47c5a4ee49aab1f79800b7eef4c432",
+  "featureCommit": "9e8eb769830f7f81acb0307f24a087034bdadc8b",
+  "baselineCommit": "b9a97f98ab2d468b363d84f5086dfa6447d2ceab",
+  "catalog": {
+    "services": 27,
+    "netdisks": 6,
+    "newEntries": [
+      "aliyundrive",
+      "baidu-netdisk",
+      "quark-drive"
+    ],
+    "nativeFileConnectorsForNewEntries": false,
+    "webLinks": [
+      "https://www.alipan.com/",
+      "https://pan.baidu.com/",
+      "https://pan.quark.cn/"
+    ],
+    "quarkSkillGuide": "https://www.quark.cn/documents/help/quark-drive-skill",
+    "original24LogoRecordsPreserved": true
+  },
+  "source": {
+    "probeSha256": "20978e652442505f46b2ba9437d89a669dbbf44f66df52d75bb2fe5221a4fba3",
+    "reviewedSha256": "6c1a1fb8dba2e4b8b2ca8595ee73fba4303372ba109181bc28047a8663a313e2",
+    "inputs": 212,
+    "reviewedDelta": [
+      "renderer/ui-baseline.json"
+    ],
+    "implementationBytesUnchanged": true
+  },
+  "verification": {
+    "catalogUnit": {
+      "passed": 8,
+      "total": 8
+    },
+    "sourceElectron": {
+      "passed": 24,
+      "total": 24,
+      "sourceFrozen": true,
+      "httpRequests": 0,
+      "sensitiveIpcCalls": 0,
+      "temporaryProfilesRemoved": true,
+      "normalExits": [
+        {
+          "exitCode": 0,
+          "signal": null,
+          "quitLifecycleVerified": true,
+          "forceKillUsed": false
+        },
+        {
+          "exitCode": 0,
+          "signal": null,
+          "quitLifecycleVerified": true,
+          "forceKillUsed": false
+        },
+        {
+          "exitCode": 0,
+          "signal": null,
+          "quitLifecycleVerified": true,
+          "forceKillUsed": false
+        }
+      ],
+      "webLaunchBoundary": "Existing production target=_blank handler exercised; only final shell.openExternal OS call intercepted to record exact origins without opening a user browser."
+    },
+    "uiBaseline": {
+      "passed": 35,
+      "total": 35,
+      "summary": {
+        "ok": true,
+        "schema": 1,
+        "id": "openbot-native-ui-20261020-netdisk-apps",
+        "uiSourceCommit": "9e8eb769830f7f81acb0307f24a087034bdadc8b",
+        "kernelSourceCommit": "9e8eb769830f7f81acb0307f24a087034bdadc8b",
+        "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6",
+        "protectedFiles": 84,
+        "inlineStyleBlocks": 1,
+        "protectedSha256": "f1a5562bb637b8284e3714f92da19d4fbfed75ae460ec7e72bfa761b21a47712"
+      }
+    },
+    "visual": {
+      "status": "ship",
+      "screenshots": 3,
+      "states": [
+        "1440x940-light",
+        "1440x940-dark",
+        "980x780-dark"
+      ],
+      "detectorRerun": false
+    },
+    "staticReview": {
+      "status": "ship",
+      "scope": [
+        "renderer/openbot-app-catalog.js",
+        "test/app-catalog.test.js",
+        "test/app-connections.e2e.js"
+      ],
+      "readOnly": true
+    },
+    "logos": [
+      {
+        "id": "aliyundrive",
+        "sourceUrl": "https://img.alicdn.com/imgextra/i2/O1CN01DOYcs71v3B6bOemVM_!!6000000006116-2-tps-512-512.png",
+        "sourceFormat": "PNG",
+        "sourceSha256": "9a1b07dc9e86466013d862fe1c1eb5c593681d0ac6b0d7d851320f99cd3a5b4e",
+        "asset": "renderer/assets/app-logos/aliyundrive.png",
+        "assetSha256": "9a1b07dc9e86466013d862fe1c1eb5c593681d0ac6b0d7d851320f99cd3a5b4e",
+        "dimensions": [
+          512,
+          512
+        ],
+        "operation": "copied byte-for-byte",
+        "pixelComparison": {
+          "method": "sharp ensureAlpha raw buffer",
+          "byteDifferences": 0
+        }
+      },
+      {
+        "id": "baidu-netdisk",
+        "sourceUrl": "https://nd-static.bdstatic.com/m-static/wp-brand/favicon.ico",
+        "sourceFormat": "ICO",
+        "sourceSha256": "7e352d358af25cacc5bf410c4a9de04056967b83e3fb8defec30d694129cefb3",
+        "asset": "renderer/assets/app-logos/baidu-netdisk.png",
+        "assetSha256": "27dcd63767da8fdf519e8545c21610fde78f5b09e5fc1f0ca5a142e4cd784337",
+        "dimensions": [
+          32,
+          32
+        ],
+        "operation": "macOS sips ICO to PNG; no resize",
+        "reconversionByteMatch": true,
+        "pixelComparison": {
+          "method": "sharp ensureAlpha raw buffer against deterministic reconversion",
+          "byteDifferences": 0
+        }
+      },
+      {
+        "id": "quark-drive",
+        "sourceUrl": "https://pan.quark.cn/favicon.ico",
+        "sourceFormat": "ICO",
+        "sourceSha256": "89935c7af5ab9465186fe0aab2f02cce43fb8fa9af8aa7b16880ef3f593867b0",
+        "asset": "renderer/assets/app-logos/quark-drive.png",
+        "assetSha256": "4bc9ffc4e70fe208d102d3bcff6be85870d4f33694ea005845528b16e015de28",
+        "dimensions": [
+          64,
+          64
+        ],
+        "operation": "macOS sips ICO to PNG; no resize",
+        "reconversionByteMatch": true,
+        "pixelComparison": {
+          "method": "sharp ensureAlpha raw buffer against deterministic reconversion",
+          "byteDifferences": 0
+        }
+      }
+    ]
+  },
+  "retainedObservation": "First private UI probe expanded all three guides for screenshots, so later original Enter assertion closed Baidu guide. Original failure and normal exit retained. Only private fixture preparation restored collapsed state; product and search assertions unchanged. Round2 passed.",
+  "boundaries": {
+    "thirdPartyLoginOrAuthorization": "not_run",
+    "nativeOAuthOrFileApiConnector": "not_implemented",
+    "officialSkillDownloadInstallOrAuthorization": "not_run",
+    "websiteCredentialsCollected": false,
+    "backendOrPermissionChanges": false,
+    "newNpmDependencies": 0,
+    "fullNpmSuiteRerun": false,
+    "finalPackage": "not_run",
+    "installedApp": "not_run",
+    "userHomeTouched": false,
+    "androidHubRightInspectorModified": false,
+    "githubPushOrProductionDeploy": false,
+    "parallelQuietControlsMerged": false
+  },
+  "evidence": "work/native-mainline-evidence/20261020-netdisk-apps",
+  "guide": "netdisk-apps.md"
+}

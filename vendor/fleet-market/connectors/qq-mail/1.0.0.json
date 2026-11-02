@@ -1,0 +1,71 @@
+{
+  "schema": "openbot.connector/1",
+  "kind": "connector",
+  "id": "openbot/qq-mail",
+  "version": "1.0.0",
+  "name": "QQ 邮箱",
+  "summary": "用 IMAP 收信、SMTP 发信；凭据是邮箱后台生成的授权码，不是 QQ 密码。",
+  "description": "邮箱没有「给第三方用的 HTTP 接口」，它有的是标准邮件协议。所以这类连接器不声明探针：探针在本项目里的含义是「发一个 HTTP 请求看通不通」，对着 IMAP 发没有意义，留着它只会让「测试连接」每次都失败，而失败跟授权码毫无关系。",
+  "author": {
+    "name": "OpenBot"
+  },
+  "license": "MIT",
+  "tags": [
+    "mail",
+    "imap",
+    "smtp"
+  ],
+  "category": "mail",
+  "service": "imap.qq.com / smtp.qq.com",
+  "availability": "protocol",
+  "auth": {
+    "type": "basic",
+    "fields": [
+      {
+        "key": "account",
+        "label": "邮箱地址",
+        "placeholder": "name@qq.com"
+      },
+      {
+        "key": "authCode",
+        "label": "IMAP/SMTP 授权码",
+        "hint": "QQ 邮箱 → 设置 → 账号 → 开启 IMAP/SMTP 服务，按提示生成授权码。登录密码在这里连不上。"
+      }
+    ],
+    "note": "授权码等价于这个邮箱的收发权限，别和 QQ 密码混用；只打算读信的话，用完可以立刻在邮箱后台撤销。"
+  },
+  "actions": [
+    {
+      "id": "list-mail",
+      "name": "列出最近邮件",
+      "summary": "按文件夹列出最近若干封的主题、发件人与时间",
+      "verb": "read"
+    },
+    {
+      "id": "read-mail",
+      "name": "读一封邮件正文",
+      "summary": "取单个 UID 的正文与附件清单",
+      "verb": "read"
+    },
+    {
+      "id": "send-mail",
+      "name": "发信",
+      "summary": "通过 SMTP 发送纯文本或 HTML 邮件",
+      "verb": "write"
+    }
+  ],
+  "manualSteps": [
+    "在 QQ 邮箱「设置 → 账号」里开启 IMAP/SMTP 服务，按页面提示拿到 16 位授权码。",
+    "IMAP 是 imap.qq.com:993（SSL），SMTP 是 smtp.qq.com:465（SSL）；账号填完整邮箱地址。"
+  ],
+  "limitations": [
+    "授权码能收发全部邮件，拿到就等于拿到这个邮箱 —— 它不该被当作用一次就丢的临时凭据。",
+    "IMAP 没有「已读回执」「撤回」这类概念，客户端做的标记与网页端可能不同步。",
+    "附件大小受对方邮箱限制（QQ 邮箱单封约 50MB），超了会在发送时被拒，而不是在这里被拒。"
+  ],
+  "signature": {
+    "alg": "ed25519",
+    "keyId": "ed25519-lwX9w-lZbYAlq3lw",
+    "value": "d2FMx4fHCXg5qkGq9+EvC9F+KoUUHSXKRy6nizRzf2/pq+Hwl0DhwhPzS1TgHABeLIGc/cu7qH62FFvpsqxdBA=="
+  }
+}

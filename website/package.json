@@ -1,0 +1,32 @@
+{
+  "name": "openbot-developer-docs",
+  "private": true,
+  "version": "0.1.16",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vitepress dev --host 127.0.0.1 --port 4176",
+    "build": "vitepress build",
+    "preview": "vitepress preview --host 127.0.0.1",
+    "check:examples": "node scripts/verify-api-examples.mjs",
+    "check:site": "node scripts/verify-site.mjs",
+    "check:artifact": "node scripts/verify-artifact.mjs",
+    "check:preview": "npm run test:idle-demo && node scripts/check-preview.mjs",
+    "build:preview": "node scripts/build-product-preview.mjs",
+    "predev": "npm run build:preview",
+    "prebuild": "npm run build:preview",
+    "check:product-preview": "node scripts/verify-product-preview.mjs",
+    "check:product-landing": "node scripts/verify-product-landing.mjs",
+    "check:product-motion": "node scripts/verify-product-motion.mjs",
+    "test:idle-demo": "node --test test/idle-demo-scheduler.test.mjs",
+    "check:idle-demo": "node scripts/verify-idle-demo.mjs",
+    "check:companions": "node scripts/verify-companion-field.mjs"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4",
+    "playwright-core": "1.62.1"
+  }
+}

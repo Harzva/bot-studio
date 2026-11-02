@@ -1,0 +1,74 @@
+{
+  "version": "0.9.2",
+  "date": "2026-10-19",
+  "attempts": [
+    {
+      "name": "packaged-first-install-1",
+      "result": "failed-at-manifest-check",
+      "passed": 2,
+      "total": 4,
+      "reason": "macOS BSD tar emitted AppleDouble files for provenance xattrs. Fixed by excluding Mac metadata, while retaining strict server manifest validation.",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/first-install-attempt-1/first-install-receipt.json",
+        "sha256": "3e06b969055933b5e9d7729e694b385be1db8ee682ec63a3eab2aa0e493e927d"
+      },
+      "diagnostic": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/first-install-archive-diagnostic.json",
+        "sha256": "db299fea5e4d026c8b0299b92166b1125382aaa8345aa0f80cd203fdcb23b5e3"
+      }
+    },
+    {
+      "name": "source-first-install-2",
+      "result": "failed-at-service-start",
+      "passed": 2,
+      "total": 4,
+      "reason": "Pinned Chromium executable path differed on ARM64. Installer now probes the exact pinned image with Playwright and validates the result before configuring service.",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/first-install-attempt-2-source/first-install-receipt.json",
+        "sha256": "16ba47dc0148922c683db3076431d97f18ca497eeadaa31926122ab18711fecc"
+      },
+      "diagnostic": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/first-install-arm64-diagnostic.log",
+        "sha256": "3618e298c188e189be75c07790171de496273eae929b1bee8dd84dacd1bd47a0"
+      }
+    },
+    {
+      "name": "sandbox-probe-incomplete-fixture",
+      "result": "failed-test-setup",
+      "reason": "Read-only image probe initially omitted the dedicated writable HOME required by production runtime. Repeated with the same private HOME and sandbox restrictions successfully.",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/arm64-sandbox-probe.log",
+        "sha256": "4544772d845d6597d2266e72c2834a63f5a925c7c64cf5dcd3ed58ca85c316ff"
+      }
+    },
+    {
+      "name": "lifecycle-vm-adaptation-1",
+      "result": "failed-before-tasks",
+      "passed": 0,
+      "total": 3,
+      "reason": "Test SSH command did not quote a Go template containing spaces. Fixed owned VM fixture command.",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/ubuntu-lifecycle-packaged-final/cloud-lifecycle-receipt.json",
+        "sha256": "75764697f14f05a5e38948ddfc502bb8d461df5ca46431b76750db1cee0f93c7"
+      }
+    },
+    {
+      "name": "lifecycle-lease-2",
+      "result": "failed-expiry-check",
+      "passed": 0,
+      "total": 3,
+      "reason": "A timer could fire before the wall-clock expiry without rearming. Fixed Node lease with a monotonic deadline and expiry recheck.",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/ubuntu-lifecycle-attempt-2/cloud-lifecycle-receipt.json",
+        "sha256": "a9f04917e0e1936a4a817e393860b8725fca5d19f6b4c80664466cc1c9ea3eff"
+      },
+      "diagnostic": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/lease-timer-diagnostic.json",
+        "sha256": "3acce0b5aea96c1eaa7532f1ec81852ad6c0c4f2f72fbdd37dee8d4bcc19a5c7"
+      }
+    }
+  ],
+  "retryPolicy": "Only explicit developer reruns in the owned VM after scoped fixes/reset; product installer never retries automatically.",
+  "productionWaveChanged": false,
+  "paidProviderCalls": 0
+}

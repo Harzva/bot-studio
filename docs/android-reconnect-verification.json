@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "recordedAt": "2026-10-19T08:18:39.892Z",
+  "baseCommit": "564a4d9",
+  "status": "implemented-verified-and-frozen-for-workbuddy-handoff",
+  "app": {
+    "version": "0.9.2-dev.2",
+    "newApk": false,
+    "mobilePageUpdated": true
+  },
+  "checks": {
+    "nodeHttpTlsAndLifecycle": 36,
+    "browserFixture": 13,
+    "failed": 0,
+    "skipped": 0,
+    "actualMacReadOnlyGuide": {
+      "reachable": true,
+      "status": 401,
+      "phoneTrustVerified": false,
+      "wifiVerified": false,
+      "modelEnabled": false
+    },
+    "visual": "Two390px controlled Chrome screenshots checked by Luna; no P1/P2"
+  },
+  "transportObservation": {
+    "fixture": "Connection reset before response headers",
+    "httpPostAttempts": 2,
+    "distinctClientRequestIds": 1,
+    "acceptedJobs": 1,
+    "guarantee": "Durable request identity/deduplication; no exactly-once network claim"
+  },
+  "deviceAndModel": {
+    "newAndroidAcceptance": false,
+    "lastAdbState": "no devices listed",
+    "phoneSystemCaTrustVerified": false,
+    "newLanAcceptance": false,
+    "newModelTasks": 0
+  },
+  "reference": {
+    "repo": "https://github.com/elie222/rakazo",
+    "commit": "535de9600bdd90530aa7cd954bf2d29b4a083aaf",
+    "license": "Apache-2.0",
+    "scope": [
+      "apps/mobile",
+      "packages/chat-ui",
+      "packages/ui-tokens",
+      "packages/contracts"
+    ],
+    "sourceModified": false,
+    "dependenciesInstalled": false,
+    "codeOrBrandAssetsImported": false,
+    "heroImage": "desktop marketing image, not mobile UI proof"
+  },
+  "handoff": {
+    "document": "docs/WORKBUDDY-ANDROID-HANDOFF.md",
+    "codexMobileEdits": "frozen",
+    "workbuddyClaim": "pending user delivery and recipient acknowledgement"
+  },
+  "sourceSha256": {
+    "integrations/android-preview/web/app.js": "d940bf2a94720a073d91679a0b86212015d97be13cc94f51e77d6a06e125ad71",
+    "integrations/android-preview/web/index.html": "6000db872729ee3803a203b9b6207e52c2e3f2cbd6b8be685f89509fb76ccdf4",
+    "integrations/android-preview/web/styles.css": "48d759fe5c9a3c71ce507f2ce79a500ff42c5d1048eedc090a7753d74c2b06de",
+    "scripts/android-preview-connect.mjs": "d4d7a2085a129f5fd1f441de70cb1934f36ae711cd79e9c136b34bbab1c1a048",
+    "scripts/preview-verification-api.mjs": "226eae9ab1ace0e3de0bd865e563e752a882cdec90264b24ad1c4db4ef08b6aa",
+    "scripts/verify-android-pairing.mjs": "68bbd6c2f5a604d65b2ba23bd1304d58efa1c49744ece34261a4f08d943aa744",
+    "scripts/verify-android-chat.mjs": "11689c99a8df4071cdc89a6899f4e8413c293538f14f9643a3d54ed9cad51500",
+    "scripts/verify-android-recovery.mjs": "9cf2182feb7e2a953c9ead60dac71990847d87d03e1b77fb90f16b4536f8c81e",
+    "test/android-mobile-ui.e2e.mjs": "bdede62d6dbd9b099de55d58bee9c1f3a7bf8dc042aec8abd599391430d83aac",
+    "test/android-preview-connect.test.mjs": "ea3f5a18870487ab3915badbd81c379d843914b0ccb65856cdca2ba6c65df0ef",
+    "test/preview-verification-api.test.mjs": "9d950b2924a5e2e8ef5fc6a7f8f0b96e9f483c68a4fcfd9375b05fbbfcc1b683"
+  },
+  "privateEvidence": {
+    "directory": "external-gateway-evidence/android-reconnect-20261019-04 (outside Git)",
+    "sha256": {
+      "final-scoped-tests.log": "9a71e8b274f24e6aea63fbdbbd35cd288949ea7ec1a0a7c56a3db43625dac4b4",
+      "final-browser-tests.log": "6e99d30416214580d47ae48a4153b6e573906feb5cb26cd58536c04d79d908b1",
+      "actual-connect-guide.json": "c83e05be9467818b417f2421989a63adfc03481304061b73b28d6557c42df0ef",
+      "fixture-reconnect-unavailable.png": "0910a6d49fa0c0f79fc5c30875d63adf976024e56a7ac2cf5567e7d5850051ad",
+      "fixture-reconnect-restored.png": "094875aac3b3a49057545820970d8650e0d78daaba3a42dc074b954eacf188b6"
+    }
+  }
+}

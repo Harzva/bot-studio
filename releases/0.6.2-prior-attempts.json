@@ -1,0 +1,22 @@
+{
+  "version": "0.6.2",
+  "policy": "Development failures are retained. Original intent fixture failure retained; corrected collector rerun once on the same frozen App. One real-provider batch, no automatic paid reruns.",
+  "attempts": [
+    {
+      "stage": "channel-bind-before-fix",
+      "status": "development-regression-before-fix",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.6.2/final-verification/prior-attempts/channel-bind-before-fix.log",
+      "sha256": "10ba95a3eefd5c9c0267e374cc23c5a1a2202254a86a16597855942567e01843",
+      "detail": "Controlled Telegram bind cases intentionally exposed6 failures before the fix (34/40); final focused42/42 and full suite passed."
+    },
+    {
+      "stage": "native-intent-event-kind-collector",
+      "status": "harness-failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.6.2/final-verification/native-intent/intent-receipt.json",
+      "sha256": "f897d3459133fc02efb16d9588a34c7fafc84fae79db3ecc55130f5af22f2bef",
+      "passed": 5,
+      "total": 10,
+      "reason": "The event collector wrote {kind:done,...event}; actual tool-run payload.kind replaced done. The tool round had completed with2 fixed-model requests and done audit, but the fixture timed out looking for done. Only the collector was corrected; the same frozen App passed the separate attempt2."
+    }
+  ]
+}

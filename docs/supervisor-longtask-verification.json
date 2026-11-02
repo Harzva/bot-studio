@@ -1,0 +1,1790 @@
+{
+  "schema": 1,
+  "status": "delivered",
+  "ok": true,
+  "version": "0.10.31",
+  "scope": "0.10.31 frozen source, exact packaged private four-scene lifecycle, API/team/Feishu regressions, formal installation, ordinary-profile preservation, one real-account tank-game mission and bounded independent browser/visual acceptance are verified. Scope and limits are explicit below.",
+  "sourceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-supervisor-feishu",
+  "evidenceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final",
+  "source": {
+    "sourceSha256": "26fe7eaa3ae253ce9f195e41bb7ac0e5c8d8a98b3c82509adbe8383c9a5a40b0",
+    "productCommit": "21bca17785b039c9e756373b9e7385a05198a078",
+    "uiBaselineCommit": "793a0ddb12ce989b84636bb9a81ca089ff8df06e",
+    "uiBaseline": {
+      "ok": true,
+      "schema": 1,
+      "id": "openbot-native-ui-20261022-supervision-permission",
+      "uiSourceCommit": "a3a62109619ee8d5524370e969b8339d4a7cdf8c",
+      "kernelSourceCommit": "21bca17785b039c9e756373b9e7385a05198a078",
+      "installedSourceSha256": "203d56979a28d15b804e8bb478699769fa4bc5e9fdc8ba1cd17a405133b41669",
+      "protectedFiles": 131,
+      "inlineStyleBlocks": 1,
+      "protectedSha256": "17913b8642bc525baded49f1c28edfeda41dcd063ce512584b2ce3d6799685c5",
+      "baselineFileSha256": "bc7e7e1e2bd0578953e4a198bc77979bd756e50aecd7dee955bac7ce11dd1b0e"
+    }
+  },
+  "authorizationContract": {
+    "permission": "supervisionEnabled is a strict, local host-owned boolean, false by default even for the primary; a separate owner-window CAS confirmation grants supervision without changing primary, manageBots, tools, container or desktop permissions.",
+    "scope": "Only an opaque host-created capability for a personal local API turn exposes supervision_start/status/stop/workers. Organization, remote, external and bare/model context fields cannot confer it. Internal dispatch consumes a one-use host permit validated against durable mission/current pending target, approval and grant revision.",
+    "importsAndState": "Renderer save preserves the host flag; new/imported bots get false. Fleet/meta-profile/workspace exports and imports do not carry or inherit the local grant.",
+    "privacy": "Supervised worker and review task prompts use a minimal task projection through deferred API and CLI execution; worker private chat, persona, summary, profile, journal and extra files are not automatically injected. This is a host-tool/context boundary, not an OS filesystem sandbox.",
+    "revocation": "Persist false and a new permissionRevision, durably pause active missions, cancel worker/review/Node verification and pending approval, and reject late execution/results. Regrant never resumes the paused mission; restart does not replay its worker.",
+    "saveFailure": "A permission save failure is reported as an error and blocks authorization in the current process. Durable revocation is not claimed; human reconciliation is required before restarting or trusting disk state.",
+    "readiness": "Public role installation alone grants no rights. Ready requires host-confirmed eligible supervision permission, an API model, and separately enabled tools.",
+    "closedApp": "No task execution while the App is closed; interrupted read-only API review may retry within the existing bound, while unknown worker/Node-test effects require human reconciliation.",
+    "shutdown": "Closing seals authorization synchronization before quit-tail renderer save/load. APP_SHUTTING_DOWN after close is not revocation and cannot persist paused; fresh host recovers bounded readonly review with no worker replay. Actual revoke/stop still persist paused."
+  },
+  "testing": {
+    "coverageCompleted": true,
+    "sourceChecks": {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/source-checks.json",
+      "sha256": "4b8def558949d061d70d32c39083c93092aad9e1c1c71dc6fa10c7b8e48a8f3c"
+    },
+    "core": {
+      "passed": 986,
+      "total": 986,
+      "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/full-npm-retry.log",
+      "sha256": "e254a4fc4401decd8ba8581aa719a3a23d23d47db5e2e6f3868ded7e09aceb99"
+    },
+    "initialSupplementalNodeChain": {
+      "total": 120,
+      "passed": 120,
+      "failed": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "note": "The direct node --test chain after core precedes the 17 named npm script groups; counts overlap focused tests and are not added to core.",
+      "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/full-npm-retry.log",
+      "sha256": "e254a4fc4401decd8ba8581aa719a3a23d23d47db5e2e6f3868ded7e09aceb99"
+    },
+    "additionalGroups": {
+      "passed": true,
+      "count": 17,
+      "groups": [
+        {
+          "name": "test:org-memory",
+          "total": 48,
+          "passed": 48,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        {
+          "name": "test:org-workspaces",
+          "total": 49,
+          "passed": 49,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        {
+          "name": "test:org-chart",
+          "total": 8,
+          "passed": 8,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        {
+          "name": "test:bot-scope",
+          "total": 24,
+          "passed": 24,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        {
+          "name": "test:bot-dashboards",
+          "total": 55,
+          "passed": 55,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        {
+          "name": "test:meetings",
+          "total": 28,
+          "passed": 28,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        {
+          "name": "test:meeting-schedules",
+          "total": 44,
+          "passed": 44,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        {
+          "name": "test:hidden-bots",
+          "total": 4,
+          "passed": 4,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        {
+          "name": "test:personal-runtime",
+          "total": 132,
+          "passed": 132,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        {
+          "name": "test:workspace-profiles",
+          "total": 26,
+          "passed": 26,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        {
+          "name": "test:agent-settings",
+          "total": 139,
+          "passed": 139,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        {
+          "name": "test:bot-assets",
+          "total": 89,
+          "passed": 89,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        {
+          "name": "test:browser",
+          "total": 76,
+          "passed": 75,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 1,
+          "todo": 0
+        },
+        {
+          "name": "test:cloud-desktop",
+          "total": 101,
+          "passed": 101,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        {
+          "name": "test:app-authorizations",
+          "total": 162,
+          "passed": 162,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        {
+          "name": "test:team-mode",
+          "total": 17,
+          "passed": 17,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        {
+          "name": "test:feishu",
+          "total": 20,
+          "passed": 20,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      ],
+      "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/full-npm-retry.log",
+      "sha256": "e254a4fc4401decd8ba8581aa719a3a23d23d47db5e2e6f3868ded7e09aceb99"
+    },
+    "exactNpmRetry": {
+      "command": "npm test",
+      "exitCode": 0,
+      "sessionId": 4977,
+      "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/full-npm-retry.log",
+      "sha256": "e254a4fc4401decd8ba8581aa719a3a23d23d47db5e2e6f3868ded7e09aceb99",
+      "unmodifiedFrozenSource": true
+    },
+    "retainedFirstTimeout": {
+      "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/full-npm.log",
+      "sha256": "3e4686e4743cdce993a2552fa490e0c17b4bc70b5e93a65c8ecb4ec1ded7bbc6",
+      "result": "Global core harness watchdog at 120 seconds with no emitted partial results.",
+      "causeConfirmed": false,
+      "note": "High system load and simultaneous packaging/signing I/O were observed on investigation; this does not establish the first timeout cause. No product, test or timeout was changed for the successful retry."
+    },
+    "uiBaselineTests": {
+      "total": 56,
+      "passed": 56,
+      "failed": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/ui-baseline-tests.log",
+      "sha256": "e9fe8fd581c8cfd43839ac819a9ed4e3eacd9124598b3c20efba0ac224a4d128",
+      "baseline": {
+        "ok": true,
+        "schema": 1,
+        "id": "openbot-native-ui-20261022-supervision-permission",
+        "uiSourceCommit": "a3a62109619ee8d5524370e969b8339d4a7cdf8c",
+        "kernelSourceCommit": "21bca17785b039c9e756373b9e7385a05198a078",
+        "installedSourceSha256": "203d56979a28d15b804e8bb478699769fa4bc5e9fdc8ba1cd17a405133b41669",
+        "protectedFiles": 131,
+        "inlineStyleBlocks": 1,
+        "protectedSha256": "17913b8642bc525baded49f1c28edfeda41dcd063ce512584b2ce3d6799685c5"
+      }
+    },
+    "sourceMarketUi": {
+      "checks": 11,
+      "passed": true,
+      "sourceSha256": "26fe7eaa3ae253ce9f195e41bb7ac0e5c8d8a98b3c82509adbe8383c9a5a40b0",
+      "receipt": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/ui/supervisor-permission-ui-20261021175842963-45410.json",
+      "sha256": "f73b65e683a4bc8832ca8065ccb67f799c5dc039df530ec410f65bfdae90e479",
+      "screenshots": [
+        "1792605532498-zh-ungranted-permission-panel.png",
+        "1792605532835-zh-grant-confirmation.png",
+        "1792605533680-zh-authorized-tools-still-off.png",
+        "1792605536070-zh-ready-with-explicit-permission-tools-model.png",
+        "1792605536310-zh-revoke-confirmation-stops-hosted-missions.png",
+        "1792605537518-zh-cas-conflict-visible-refresh.png",
+        "1792605538847-zh-ineligible-disabled-with-host-reason.png",
+        "1792605539676-zh-compact-light-ungranted.png",
+        "1792605547974-en-compact-light-ungranted.png"
+      ],
+      "appearance": "light only",
+      "scope": "Isolated source Electron and local HTTPS market fixture; no public market, real account, canonical App or packaged run."
+    },
+    "note": "One exact npm test retry exited zero on frozen .31: core986, direct supplemental120 and all17 named scripts. Browser75 pass/1 existing skip; other groups no skip. First120-second global watchdog failure is retained with cause unconfirmed. Do not add overlapping focused counts.",
+    "packagedGroups": {
+      "api-packaged": {
+        "passed": true,
+        "checks": 17,
+        "exitCode": 0,
+        "receipt": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/api-packaged/verification.json",
+          "sha256": "0d2c5171ec7f4506570edb9b7b4f99a6a5a5ead7f4727abdd6629a1190c010d4"
+        },
+        "proof": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/api-packaged/bundle-proof.json",
+          "sha256": "8e20c07cb86676bcc0d7e11148cf01182320eae21fa026800dc317876212768e"
+        },
+        "fullBundleUnchanged": true
+      },
+      "team-packaged": {
+        "passed": true,
+        "checks": 16,
+        "exitCode": 0,
+        "receipt": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/team-packaged/verification.json",
+          "sha256": "d8cfe0d383f07e40c65ba9892df6618119530bafea4c379d8ffb142247f13cd2"
+        },
+        "proof": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/team-packaged/bundle-proof.json",
+          "sha256": "1881d310b2f64f389fe375d1192b532c25029cfb1cb0e1cb06df1f842109bf45"
+        },
+        "fullBundleUnchanged": true
+      },
+      "feishu-packaged": {
+        "passed": true,
+        "checks": 21,
+        "exitCode": 0,
+        "receipt": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/feishu-packaged/verification.json",
+          "sha256": "baab5cc2555fda6ab81b17b08b638337b4f0b9c3f43c11d96b5f92f5b7183419"
+        },
+        "proof": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/feishu-packaged/bundle-proof.json",
+          "sha256": "a713d4eb751215685b0a65aa4e4bde972f6aa085e8bbfe3f554e1b45d9b631df"
+        },
+        "fullBundleUnchanged": true
+      },
+      "product": {
+        "passed": true,
+        "checks": 4,
+        "exitCode": 0,
+        "receipt": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/product/verification.json",
+          "sha256": "3051ad07ed2c3678237c9f53e57297bcfc51d2816b5afa93265b7a49192a312e"
+        },
+        "proof": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/product/bundle-proof.json",
+          "sha256": "6f3a14163da831c40eb3b55e40e93f00abd3be6b4b5b1c7c0bdff0fb76e629d7"
+        },
+        "fullBundleUnchanged": true
+      }
+    }
+  },
+  "candidate": {
+    "status": "verified",
+    "verified": true,
+    "sourceDir": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-supervisor-feishu",
+    "candidateApp": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/candidate/OpenBot.app",
+    "canonicalApp": "/Users/mac/Applications/OpenBot.app",
+    "verifiedBuildApp": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/build-output/OpenBot-darwin-arm64/OpenBot.app",
+    "version": "0.10.31",
+    "sourceSha256": "26fe7eaa3ae253ce9f195e41bb7ac0e5c8d8a98b3c82509adbe8383c9a5a40b0",
+    "asarSha256": "845dce55e6e8b26938d2a8881616114a896f1cd29b895508206cabe7fdf6759b",
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-supervisor-feishu/dist/OpenBot-0.10.31-arm64.dmg",
+    "dmgSha256": "4ca5e5564a72feb7687df469a7eb8b49e98cfa3da2a0e5bc2aefa80e1ca51a85",
+    "signature": "ad-hoc; not notarized",
+    "productionDependencies": 690,
+    "productionSha256": "72e1b008386087e44305d6b5852dc51f3d3b265dd8c4d679134fb3020dae2d30",
+    "fullManifest": {
+      "sha256": "e17c4f2e57d35364c985e6bd6f3cc40a3c6c193011ee2a22537bb07887359825",
+      "entries": 76131,
+      "files": 69442,
+      "symlinks": 14,
+      "bytes": 1303040383
+    },
+    "releaseCheck": {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/release-check.json",
+      "sha256": "7fa8e5c50a71571b0d08821faf5c4546b6ea573c271b2d79d6a78558724f435f"
+    },
+    "dmgVerification": {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/dmg-app-verification.json",
+      "sha256": "4f8420359f355e6b16ddd1646beb151e699dee4dcf914122ee4842b147d74079"
+    },
+    "preparation": {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/candidate-preparation.json",
+      "sha256": "4b8593b9bdf29875a44c27007768624ea4980c6f43ec03e49faa2be0fc6b48aa"
+    },
+    "mountedDmgFullBundleMatched": true,
+    "buildNote": "Evidence-owned Astra-reviewed afterCopy resource adaptation completed after prior ENOSPC attempts. Final release-check verifies unchanged production dependency closure; retained candidate and mounted DMG match the whole bundle."
+  },
+  "realPackagedProduct": {
+    "status": "verified_private_candidate",
+    "verified": true,
+    "verification": {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/product/verification.json",
+      "sha256": "3051ad07ed2c3678237c9f53e57297bcfc51d2816b5afa93265b7a49192a312e"
+    },
+    "bundleProof": {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/product/bundle-proof.json",
+      "sha256": "6f3a14163da831c40eb3b55e40e93f00abd3be6b4b5b1c7c0bdff0fb76e629d7"
+    },
+    "rawReceipts": [
+      {
+        "name": "receipt-all-1792606731955.json",
+        "sha256": "afafca500749c41cd8483ed6453118226454e17fa1f18239c1df30591ebd9417"
+      }
+    ],
+    "runIdentity": {
+      "kind": "packaged",
+      "executable": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/candidate/OpenBot.app/Contents/MacOS/OpenBot",
+      "asarSha256": "845dce55e6e8b26938d2a8881616114a896f1cd29b895508206cabe7fdf6759b"
+    },
+    "runtime": {
+      "userData": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/product/isolated-userData",
+      "version": "0.10.31",
+      "executable": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/candidate/OpenBot.app/Contents/MacOS/OpenBot",
+      "packaged": true,
+      "appPath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/candidate/OpenBot.app/Contents/Resources/app.asar",
+      "build": {
+        "status": "manifest-recorded",
+        "scope": "desktop-source-v1",
+        "sourceSha256": "26fe7eaa3ae253ce9f195e41bb7ac0e5c8d8a98b3c82509adbe8383c9a5a40b0",
+        "builtAt": "2026-10-21T17:59:44.924Z"
+      }
+    },
+    "scenarios": {
+      "completeAndRepair": true,
+      "readOnlyReviewRecovery": true,
+      "uiStopPersists": true,
+      "permissionRevokePersists": true
+    },
+    "authority": {
+      "contract": "market-ui-nonprimary-v1",
+      "permissionGrant": {
+        "via": "market-ui",
+        "supervisorId": "supervisor",
+        "primaryBefore": "bot_3z5hq20",
+        "primaryAfter": "bot_3z5hq20",
+        "enabled": true,
+        "revision": 2
+      },
+      "supervisorManageBots": false,
+      "revokeSnapshot": {
+        "round": 1,
+        "workerIds": [
+          "mission_d3a7550b-63c8-49b8-8a80-1658a13a4971_1_worker"
+        ],
+        "permissionRevision": 3
+      },
+      "regrantSnapshot": {
+        "missionStatus": "paused",
+        "round": 1,
+        "workerIds": [
+          "mission_d3a7550b-63c8-49b8-8a80-1658a13a4971_1_worker"
+        ],
+        "permissionRevision": 4
+      }
+    },
+    "originalPrimaryPreserved": true,
+    "genericManageBotsGranted": false,
+    "missions": {
+      "complete": "mission_46eea680-6156-4fa8-a46c-5de66de72b9c",
+      "review-recovery": "mission_0207fb33-c3cd-41df-9a3d-f1d2472446b4",
+      "stop": "mission_fedcb886-6bc0-4f33-838d-6856835f2223",
+      "revoke": "mission_d3a7550b-63c8-49b8-8a80-1658a13a4971"
+    },
+    "missionSummaries": [
+      {
+        "id": "mission_46eea680-6156-4fa8-a46c-5de66de72b9c",
+        "status": "complete",
+        "round": 2,
+        "reviewAttempts": 0,
+        "checksResult": [
+          {
+            "kind": "node-check",
+            "file": "tasks.cjs",
+            "ok": true,
+            "exitCode": 0,
+            "sha256": "6db9924793aa0741c869c37e5cf47e91d838eedc02d36c294b01d563b5c06b62",
+            "receiptId": "63bb9782-3b82-4b2b-b44f-8e1f3e34cc56",
+            "summary": null
+          },
+          {
+            "kind": "node-test",
+            "file": "acceptance.test.cjs",
+            "ok": true,
+            "exitCode": 0,
+            "sha256": "935200b40ff5600dcc1faebc62756aae323509fc71f0bfd913e283ddccf2eb5a",
+            "receiptId": "78fd93b8-9143-47d3-9f84-2d702724d62c",
+            "summary": {
+              "tests": 6,
+              "failed": 0,
+              "passed": 6,
+              "cancelled": 0,
+              "skipped": 0,
+              "todo": 0,
+              "topLevel": 6,
+              "suites": 0
+            }
+          }
+        ]
+      },
+      {
+        "id": "mission_0207fb33-c3cd-41df-9a3d-f1d2472446b4",
+        "status": "complete",
+        "round": 1,
+        "reviewAttempts": 1,
+        "checksResult": [
+          {
+            "kind": "node-check",
+            "file": "tasks.cjs",
+            "ok": true,
+            "exitCode": 0,
+            "sha256": "6db9924793aa0741c869c37e5cf47e91d838eedc02d36c294b01d563b5c06b62",
+            "receiptId": "681b5e8a-070f-4e74-82cd-47f6f3891ed0",
+            "summary": null
+          },
+          {
+            "kind": "node-test",
+            "file": "acceptance.test.cjs",
+            "ok": true,
+            "exitCode": 0,
+            "sha256": "935200b40ff5600dcc1faebc62756aae323509fc71f0bfd913e283ddccf2eb5a",
+            "receiptId": "bd23cf35-b239-4996-9a44-91de468aad9f",
+            "summary": {
+              "tests": 6,
+              "failed": 0,
+              "passed": 6,
+              "cancelled": 0,
+              "skipped": 0,
+              "todo": 0,
+              "topLevel": 6,
+              "suites": 0
+            }
+          }
+        ]
+      },
+      {
+        "id": "mission_fedcb886-6bc0-4f33-838d-6856835f2223",
+        "status": "paused",
+        "round": 1,
+        "reviewAttempts": 0,
+        "checksResult": []
+      },
+      {
+        "id": "mission_d3a7550b-63c8-49b8-8a80-1658a13a4971",
+        "status": "paused",
+        "round": 1,
+        "reviewAttempts": 0,
+        "checksResult": []
+      }
+    ],
+    "reviewQuit": {
+      "missionId": "mission_0207fb33-c3cd-41df-9a3d-f1d2472446b4",
+      "reviewTaskId": "mission_0207fb33-c3cd-41df-9a3d-f1d2472446b4_1_review",
+      "round": 1,
+      "workerIds": [
+        "mission_0207fb33-c3cd-41df-9a3d-f1d2472446b4_1_worker"
+      ]
+    },
+    "stopSnapshot": {
+      "id": "mission_fedcb886-6bc0-4f33-838d-6856835f2223",
+      "workerIds": [
+        "mission_fedcb886-6bc0-4f33-838d-6856835f2223_1_worker"
+      ],
+      "round": 1
+    },
+    "normalExits": [
+      {
+        "pid": 54111,
+        "code": 0,
+        "signal": null
+      },
+      {
+        "pid": 56881,
+        "code": 0,
+        "signal": null
+      },
+      {
+        "pid": 57812,
+        "code": 0,
+        "signal": null
+      },
+      {
+        "pid": 58060,
+        "code": 0,
+        "signal": null
+      },
+      {
+        "pid": 58406,
+        "code": 0,
+        "signal": null
+      }
+    ],
+    "acceptance": {
+      "sha256": "935200b40ff5600dcc1faebc62756aae323509fc71f0bfd913e283ddccf2eb5a",
+      "groups": 6,
+      "scope": "Fixed Node CommonJS tasks module assertions; no tank-game or visual coverage."
+    },
+    "cli": {
+      "path": "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+      "sha256": "1afb28c01d7d49e892bd75f11076b10f1451e34e0ee308a95e5ab7f69f9c84fe",
+      "version": "codex-cli 0.163.0-alpha.10.2"
+    },
+    "cliModel": "gpt-6.1-sol",
+    "publicTemplate": {
+      "version": "1.1.0",
+      "integrity": "sha256-3s+BPyHnBJAuaZS9psV93yxMZ8OuvLcoD/Y3VwiBmY0=",
+      "source": {
+        "id": "awesome-bot",
+        "label": "Awesome Bot",
+        "url": "https://harzva.github.io/awesome-bot/registry/index.json"
+      }
+    },
+    "presetStagedDelivery": true,
+    "stagingNote": "Preset positive core then boundary delivery caused a real continue and round2 completion. This is explicit staged delivery, not claimed spontaneous natural rework.",
+    "normalization": "Only new successful raw all receipt and this invocation private state/mission/task/check evidence; no prior successful data adopted.",
+    "sourceFixturesUsed": false,
+    "note": "Same exact candidate and private userData across all four scenarios; no prior .29/.30 success state adopted. Independent primary in this private run is not ordinary canonical wave_brain identity."
+  },
+  "publicMarket": {
+    "published": true,
+    "pullRequest": "https://github.com/Harzva/awesome-bot/pull/1",
+    "mergeCommit": "e68996d271a0eb00c73d29839e72e6a87ff63e43",
+    "entryId": "awesome/supervisor",
+    "roleVersion": "1.1.0",
+    "registryUrl": "https://harzva.github.io/awesome-bot/registry/index.json",
+    "templateUrl": "https://harzva.github.io/awesome-bot/templates/supervisor/1.1.0.json",
+    "publishedByteSha256": "5df7ce221a2cc2c5410f789682519298d6ade81a46c54f476c09b66a2b9a2411",
+    "byteIdenticalReadback": true,
+    "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/market-release/public-readback.json",
+    "roleImmutable": true,
+    "version1_2Published": false,
+    "compatibilityNote": "Public role 1.1.0 remains immutable; independent permission is a host extension, not a new template release."
+  },
+  "independentReview": {
+    "astra": {
+      "accepted": true,
+      "scope": "Previously accepted .31 closed guard, exact .29-to-.31 delivery gates and configOpen classification.",
+      "reviewer": "Astra /root/longtask_architecture",
+      "finalActualDataAuditCompleted": false,
+      "capacityFallback": "Astra final follow-up became unavailable at capacity. Sol completed the scoped actual-data check; no claim that Astra completed that final audit."
+    },
+    "luna": {
+      "accepted": true,
+      "scope": "Ten actual .31 packaged product screenshots: initial grant/confirmation/readback, configured state, final four mission states and six-test Node receipt. Source UI light only; no dark-mode claim.",
+      "screenshots": [
+        {
+          "name": "1792606391649-all-initial-grant-before-click.png",
+          "sha256": "f3a951eab2d1603e3bc1825bf68580f6c08a41f958e6155ea0edbc8fedd97336"
+        },
+        {
+          "name": "1792606391834-all-initial-grant-confirmation.png",
+          "sha256": "83eec6dd6cf69e5b8f6643c0b81ed103b585f19ceb5f33040e76c0569e346658"
+        },
+        {
+          "name": "1792606392054-all-initial-grant-confirmed.png",
+          "sha256": "b5c103eefe2370a70cfd4ec54a9577c520def8ea83b8d018372207e5a016a84d"
+        },
+        {
+          "name": "1792606392225-all-configured.png",
+          "sha256": "6570918d7123cca0a7798be0df43fae29e594e0aff384ce4bd27f137f7cc0e5d"
+        },
+        {
+          "name": "1792606730944-all-final-market-statuses.png",
+          "sha256": "6cbf546f3b04b5b937c32c414bdc240726fcdecb573df6b0a0ae4b8a6e0181f0"
+        },
+        {
+          "name": "1792606731068-all-final-market-complete.png",
+          "sha256": "4ae25634e3a8c9133d4ef465f417054bff2732b88f37f1a21b872b52b5221a5e"
+        },
+        {
+          "name": "1792606731185-all-final-market-review-recovery.png",
+          "sha256": "2aca2a0ae9264a6fc2c48766f31cc49162e9a85430902ee42400fd6a01da97c0"
+        },
+        {
+          "name": "1792606731318-all-final-market-stop.png",
+          "sha256": "d218e8541a60207bbbd617b44bd6dea2c00ff5941f8c939280003c7a48bb8552"
+        },
+        {
+          "name": "1792606731435-all-final-market-revoke.png",
+          "sha256": "6d4029aaf1944d4e600bcec18d9e8d58320f602cbfa8153a9cb110cd1fa8fdeb"
+        },
+        {
+          "name": "1792606731621-all-final-market-node-receipt.png",
+          "sha256": "e8f1aa6910c1e9336af851891f80c28f42e75053daf90f74ebd2652b90467228"
+        }
+      ],
+      "observations": "Authorization, separate tool/model readiness, complete round2, recovered review round1, stop/revoke paused and six-test Node receipt are legible. Normal vertical scrolling remains; bottom edge of status overview is below viewport, supplemented by specific task screenshots. No horizontal clipping of principal states or receipt fields."
+    },
+    "evidence": {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/acceptance.json",
+      "sha256": "2b4162bb41061d852b230b358c21431b22c59500dffeda293cfdbadc03bb3ae0"
+    },
+    "finalGeneratedData": {
+      "accepted": true,
+      "reviewer": "Sol /root/longtask_integration",
+      "scope": "Independent scoped actual-new-Bot generated-data audit plus prior static delivery audit; full final artifact/data assertions belong to the root seal.",
+      "findings": "Both new Bots preserve profile and prior memory fields/journal prefix; exactly one journal per approved completed worker/review task, exact generated conclusion text and valid timestamp. New report files match task identity and complete report formula; renderer projects their shape and uses a slightly later timestamp. Other changed key names are only authorized grant, task messages/context and default-false migration.",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/final-data-audit.json",
+        "sha256": "c552c8ef26b139c56812e75dd3eda90e8ee9584b914298ed824dc5f218870d9d"
+      },
+      "fullRootSealOwnsFinalIntegrity": true
+    },
+    "ordinaryLuna": {
+      "accepted": true,
+      "reviewer": "native CX Luna",
+      "scope": "Unchanged canonical worker artifacts through local readonly preview: movement, evidenced projectile, pause stability, restart, natural loss, zero console errors; actual canonical completed card and Node9 receipt screenshots. Manual victory was not replayed.",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/canonical-game/browser-verification.json",
+        "sha256": "fac1611bb54f625ecea8f8b9ef2ac17dc8c4b3f4ad4bca9c298c5729c9461a10"
+      },
+      "screenshots": [
+        {
+          "name": "01-market-before-grant.png",
+          "sha256": "a4c64f72355254820cbbe989a6e27a29baf9e566f455b35601da4b81b25f7755"
+        },
+        {
+          "name": "02-task-approval.png",
+          "sha256": "c02ff01e4a0607454876eb835bb32d3444a2965b4e4199555668b26281201288"
+        },
+        {
+          "name": "03-game-initial.png",
+          "sha256": "3312f2a1c3bd6a47830f33f6196a5b3c734811ab732858428d36b0f98a6ca913"
+        },
+        {
+          "name": "04-game-after-up.png",
+          "sha256": "403037566475aa4a2422da660f0e7b492ede07c7a1815503a1b1f6106b0cb386"
+        },
+        {
+          "name": "05-game-after-fire.png",
+          "sha256": "e024cc3f50a93e63df7e81418294f6474103d7480eee17a689540023a1538551"
+        },
+        {
+          "name": "06-game-paused.png",
+          "sha256": "aedb4a7040c8f3143c8a2ae6c2e704a5ce47b7ae5892fd3966a8d048b57f1976"
+        },
+        {
+          "name": "07-game-paused-input.png",
+          "sha256": "8c653fd24b14677e2ba06bb66c0e4e45167547c95e12b83120ba4c2a78540248"
+        },
+        {
+          "name": "08-game-restarted.png",
+          "sha256": "68421a98b7403243148e93016e4a0e5cf8501ef793d0eb4733b9b714a5e8b052"
+        },
+        {
+          "name": "09-game-short-fire.png",
+          "sha256": "03bb97fc4fadae3370a52c188442d2173c9aabc39ad0117b6f53ae70410a5080"
+        },
+        {
+          "name": "10-game-space-character.png",
+          "sha256": "f587b95aa3d1d945f14c4e4140b8556c01a84ccd4641866821e635ec90174839"
+        },
+        {
+          "name": "11-game-loss.png",
+          "sha256": "a09d95bc0f294b3852ad63dd97814925107a7f87f277707cc54bfee71a27a623"
+        },
+        {
+          "name": "12-game-open-lane-fire.png",
+          "sha256": "5ca53e6feaa453498dcb1a1dc25092e82568038789b36b6ea429fee6c8c6a68f"
+        },
+        {
+          "name": "13-game-ready-for-user.png",
+          "sha256": "d2f4e72b7488d9c7371edf00235a48c3abb73637df55606c07dbcb93448fe34d"
+        },
+        {
+          "name": "14-canonical-market-completed.png",
+          "sha256": "70251cc7fddc17b0cfe40ed75e15a21f83871394a02151f71ae4ae7fd064b7c1"
+        },
+        {
+          "name": "15-canonical-node-nine.png",
+          "sha256": "b31f6999f56fbf80d565c9b1ee53ccc1071fa2ea01d3f2cff7fc1eb587024e4f"
+        },
+        {
+          "name": "16-canonical-completion-summary.png",
+          "sha256": "22fb428c5091a530984677ef2847c34cd9fca7c447f99d144d945402d1b90ed0"
+        }
+      ]
+    }
+  },
+  "formalInstallation": {
+    "status": "delivered",
+    "completed": true,
+    "owner": "root",
+    "canonicalApp": "/Users/mac/Applications/OpenBot.app",
+    "actualDataHome": "/Users/mac/Library/Application Support/openbot",
+    "canonicalMainAtSeal": {
+      "pid": 65615,
+      "parentPid": 1,
+      "command": "/Users/mac/Applications/OpenBot.app/Contents/MacOS/OpenBot"
+    },
+    "version": "0.10.31",
+    "sourceSha256": "26fe7eaa3ae253ce9f195e41bb7ac0e5c8d8a98b3c82509adbe8383c9a5a40b0",
+    "asarSha256": "845dce55e6e8b26938d2a8881616114a896f1cd29b895508206cabe7fdf6759b",
+    "dmgSha256": "4ca5e5564a72feb7687df469a7eb8b49e98cfa3da2a0e5bc2aefa80e1ca51a85",
+    "fullCanonicalManifest": {
+      "sha256": "e17c4f2e57d35364c985e6bd6f3cc40a3c6c193011ee2a22537bb07887359825",
+      "entries": 76131,
+      "files": 69442,
+      "symlinks": 14,
+      "bytes": 1303040383
+    },
+    "installedAt": "2026-10-21T18:30:18.601Z",
+    "sealedAt": "2026-10-21T19:07:08.900Z",
+    "installation": {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/installation.json",
+      "sha256": "745d24b1eb2ea0bd46860918ac2899e1ef567ece3a19b50d91188901abd55cac"
+    },
+    "ordinaryLaunch": {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/ordinary-profile-verification.json",
+      "sha256": "e1b87f2dcf91743903105f32ad7656e3b9cf9c9b036654c60a4b2ef49f869753"
+    },
+    "finalSeal": {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/final-seal.json",
+      "sha256": "4ea5b37f3a8e954b253630c08d2298b8f92ec66d7b3293f60872c347b271a8da"
+    },
+    "finalDataAudit": {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/final-data-audit.json",
+      "sha256": "c552c8ef26b139c56812e75dd3eda90e8ee9584b914298ed824dc5f218870d9d"
+    },
+    "backupDirectory": "/Users/mac/Library/Application Support/OpenBot Backups/20261021182651192-supervisor-longtask-67c478b1",
+    "previousBackup": "/Users/mac/Library/Application Support/OpenBot Backups/20261021182651192-supervisor-longtask-67c478b1/OpenBot-0.10.29.backup-bundle",
+    "rollbackBundle": "/Users/mac/Library/Application Support/OpenBot Backups/20261021182651192-supervisor-longtask-67c478b1/OpenBot-original.rollback-bundle",
+    "previous": {
+      "version": "0.10.29",
+      "sourceSha256": "203d56979a28d15b804e8bb478699769fa4bc5e9fdc8ba1cd17a405133b41669",
+      "asarSha256": "03945b9b75a13574e449d5a0a54f6ab3070782a73591c5a430dcffffbb0d1fda"
+    },
+    "installationTimePreservation": {
+      "allDataByteAndModeUnchanged": true,
+      "phase": "Before ordinary app launch and intentional task/grant writes; not a claim that all final JSON bytes are unchanged."
+    },
+    "preservation": {
+      "originalBotCount": 5,
+      "originalMessages": 8,
+      "allOriginalFiveExistingFieldsAndMessagesEqual": true,
+      "allSevenBotIdentitiesRetained": true,
+      "primaryBotId": "wave_brain",
+      "credentialsAndConnectionsUnchanged": true,
+      "legacyHomeUnchanged": true,
+      "safeSchemaMigration": {
+        "field": "supervisionEnabled",
+        "value": false,
+        "botIds": [
+          "bot_fb1576fb-8161-462b-9c3e-c0a1efd1d70a",
+          "bot_api_deepseek_1792289692209",
+          "bot_api_aliyun_token_plan_1792289692210",
+          "wave_brain",
+          "wave_scout",
+          "wave_verify",
+          "supervisor"
+        ],
+        "allPriorFieldsPreserved": true
+      },
+      "navigationChanges": {
+        "activeId": {
+          "before": "bot_fb1576fb-8161-462b-9c3e-c0a1efd1d70a",
+          "after": "supervisor"
+        },
+        "view": {
+          "before": "space",
+          "after": "chat"
+        },
+        "configOpen": {
+          "before": true,
+          "after": false
+        },
+        "scope": "Explicit task-navigation plus existing boot reset, documented in ordinary launch receipt."
+      },
+      "intentionalDataAdditions": [
+        "Host supervision permission grant for the installed supervisor",
+        "One approved tank mission, two completed tasks and real verification receipts",
+        "Supervisor task conversation and worker-authored game artifacts"
+      ],
+      "taskReportAdditions": [
+        {
+          "botId": "bot_fb1576fb-8161-462b-9c3e-c0a1efd1d70a",
+          "fileId": "f_mission_9c7d2a44-3e6e-435b-8849-dcfb694bb50f_1_worker",
+          "taskId": "mission_9c7d2a44-3e6e-435b-8849-dcfb694bb50f_1_worker"
+        },
+        {
+          "botId": "supervisor",
+          "fileId": "f_mission_9c7d2a44-3e6e-435b-8849-dcfb694bb50f_1_review",
+          "taskId": "mission_9c7d2a44-3e6e-435b-8849-dcfb694bb50f_1_review"
+        }
+      ],
+      "taskJournalAdditions": [
+        {
+          "botId": "bot_fb1576fb-8161-462b-9c3e-c0a1efd1d70a",
+          "taskId": "mission_9c7d2a44-3e6e-435b-8849-dcfb694bb50f_1_worker",
+          "textSha256": "6924204c0d55304226d127da0924855888a242c48f782b61120caf7c242301f1"
+        },
+        {
+          "botId": "supervisor",
+          "taskId": "mission_9c7d2a44-3e6e-435b-8849-dcfb694bb50f_1_review",
+          "textSha256": "89f1c0da3521a28d27b3c10f293b63c3110d3774251859f6df401feb0a1711ed"
+        }
+      ],
+      "boundedMemoryValidation": "Both new bots preserve all prior non-journal fields and journal prefix; each appends exactly one journal with matching approved done-task ID, bot, exact derived summary and valid timestamp. No blanket memory waiver. New reports match completed task output; documented renderer projection omits taskId and stamps a slightly later time.",
+      "noBlanketJsonByteEqualityClaim": true
+    },
+    "ordinaryMarketGrant": {
+      "enabled": true,
+      "permissionRevision": 2,
+      "manageBots": false,
+      "via": "native market UI",
+      "supervisorId": "supervisor",
+      "primaryBotId": "wave_brain",
+      "originalPrimaryPreserved": true,
+      "marketRoleVersion": "1.1.0",
+      "entryId": "awesome/supervisor",
+      "evidenceScreenshot": "canonical-game/01-market-before-grant.png"
+    },
+    "ordinaryAccountTask": {
+      "status": "complete",
+      "id": "mission_9c7d2a44-3e6e-435b-8849-dcfb694bb50f",
+      "round": 1,
+      "worker": "bot_fb1576fb-8161-462b-9c3e-c0a1efd1d70a",
+      "workerModel": "gpt-5.6-sol",
+      "reviewModel": "deepseek-flash",
+      "checksPassed": 5,
+      "nodeTestsPassed": 9,
+      "missionId": "mission_9c7d2a44-3e6e-435b-8849-dcfb694bb50f",
+      "workerTaskId": "mission_9c7d2a44-3e6e-435b-8849-dcfb694bb50f_1_worker",
+      "reviewTaskId": "mission_9c7d2a44-3e6e-435b-8849-dcfb694bb50f_1_review",
+      "transport": "cli",
+      "reviewProvider": "DeepSeek",
+      "nodeTests": {
+        "passed": 9,
+        "failed": 0,
+        "skipped": 0,
+        "todo": 0,
+        "cancelled": 0
+      },
+      "hostVerification": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/canonical-game/host-verification.json",
+        "sha256": "beead5b10e0b7258814a4d5f45531dd7206c1729bb58b77b72b6bc80027638c4"
+      },
+      "browserVerification": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/canonical-game/browser-verification.json",
+        "sha256": "fac1611bb54f625ecea8f8b9ef2ac17dc8c4b3f4ad4bca9c298c5729c9461a10"
+      },
+      "receipts": [
+        {
+          "kind": "node-check",
+          "file": "engine.cjs",
+          "receiptId": "f5f382bb-2696-488a-ad3d-21ee68ffa9e3",
+          "artifactSha256": "f7f1fbf9d6dfb2a1441525151f9acee7b885375bb855b9263acef5b4a79ec993",
+          "receiptFileSha256": "a6d9bfd753372f58ff05553b87f74b1138080a59fc9598a4396d36761dc5d0f8",
+          "inputStable": true,
+          "summary": null
+        },
+        {
+          "kind": "node-check",
+          "file": "app.js",
+          "receiptId": "98a20050-8012-4a76-a3fc-7962062c95fc",
+          "artifactSha256": "81ef0daae2f9a5f39d652519c39aba8422eec5195ea868ebb6588cc80c79ba51",
+          "receiptFileSha256": "dcd8b713ae56034121be30cab756a737c971011e1842e082e45a35cb6ef2b987",
+          "inputStable": true,
+          "summary": null
+        },
+        {
+          "kind": "node-test",
+          "file": "acceptance.test.cjs",
+          "receiptId": "c007e9d0-8b6b-48d2-a1e2-b2defad17133",
+          "artifactSha256": "c26a39a2d07a3605e7121185dfc51f1224b50a968d5dc388da1770d6af8d532a",
+          "receiptFileSha256": "154d40400bde204ea82d1bc088ac0a3874359572528656d3e48362285d966065",
+          "inputStable": true,
+          "summary": {
+            "tests": 9,
+            "failed": 0,
+            "passed": 9,
+            "cancelled": 0,
+            "skipped": 0,
+            "todo": 0,
+            "topLevel": 9,
+            "suites": 0
+          }
+        },
+        {
+          "kind": "file-contains",
+          "file": "index.html",
+          "receiptId": "4785fda0-b165-4be9-9868-c57a7ec4f97a",
+          "artifactSha256": "8f9104a01127ebf2f892f1c8d326646bd41cfe7c1824d8f96c9abcff2241df43",
+          "receiptFileSha256": "bc9178595b5ce3618fea812c85afa9abad47e9532da84e1a112bf8b3448cf35e",
+          "summary": null
+        },
+        {
+          "kind": "file-contains",
+          "file": "README.md",
+          "receiptId": "3b05196e-fb94-4a99-ba57-5e87a3442d64",
+          "artifactSha256": "f16db51dfdf84143b48426974c670637d59f65b4ebe905519d2ef9b1aea9475f",
+          "receiptFileSha256": "377f8aca7581426b4dc8e5f263121d946ab436fe680e67d33a1f719cecb69bd1",
+          "summary": null
+        }
+      ],
+      "projectManifest": {
+        "sha256": "16da3b56d7868731528406d977ca2484e0ba65a8f92f2f72c50ba8648aebbd1a",
+        "entries": 7,
+        "files": 6,
+        "symlinks": 0,
+        "bytes": 19750
+      },
+      "acceptanceFileUnchanged": true,
+      "acceptanceSha256": "c26a39a2d07a3605e7121185dfc51f1224b50a968d5dc388da1770d6af8d532a",
+      "gameEditedByParentOrVisualReviewer": false,
+      "hostAutomaticallyReviewedAndCompleted": true,
+      "visualAcceptancePerformedSeparately": true,
+      "workerLimit": "Worker optional checkpoint/browser access was reported blocked. Host mission persistence remained independent; parent served unchanged artifacts for readonly preview and native Luna/browser acceptance separately.",
+      "visualReview": {
+        "accepted": true,
+        "reviewer": "native CX Luna",
+        "proof": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/canonical-game/browser-verification.json",
+          "sha256": "fac1611bb54f625ecea8f8b9ef2ac17dc8c4b3f4ad4bca9c298c5729c9461a10"
+        },
+        "movement": {
+          "input": "native Up holds",
+          "observable": "Yellow tank moved upward in screenshots03/04 and08/09; independently observed by Luna."
+        },
+        "firing": {
+          "input": "restart, Up700ms, Left100ms, space100ms",
+          "screenshot": "12-game-open-lane-fire.png",
+          "observable": "Luna observed a separated pale-yellow dot left of the left-facing player, consistent with a player projectile.",
+          "earlierEvidenceInsufficient": [
+            "05-game-after-fire.png",
+            "09-game-short-fire.png",
+            "10-game-space-character.png"
+          ],
+          "independentInputProbe": "Visible key probe confirmed key=space character, code=Space; no game instrumentation."
+        },
+        "pause": {
+          "screenshots": [
+            "06-game-paused.png",
+            "07-game-paused-input.png"
+          ],
+          "dom": "Continue P / battle paused, HUD1/00000/5",
+          "observation": "Luna found board and HUD visually stable after Up input; focus border changed, so full PNG bytes are not equal."
+        },
+        "restart": {
+          "screenshot": "08-game-restarted.png",
+          "observedHud": {
+            "lives": 3,
+            "score": "00000",
+            "enemies": 5
+          },
+          "status": "running"
+        },
+        "loss": {
+          "screenshot": "11-game-loss.png",
+          "observable": "Natural runtime reached base-lost overlay and restart prompt."
+        },
+        "finalPreview": {
+          "screenshot": "13-game-ready-for-user.png",
+          "paused": true,
+          "lives": 3,
+          "score": "00000",
+          "enemies": 5,
+          "deliverableTab": true
+        },
+        "consoleErrors": 0,
+        "manualVictoryClaimed": false,
+        "limitations": [
+          "Scoring and win conditions covered by fixed Node behavior tests; no manual browser victory claim.",
+          "Static pixels alone do not establish lifecycle; separate host and task receipts prove execution."
+        ]
+      },
+      "screenshots": [
+        {
+          "name": "01-market-before-grant.png",
+          "sha256": "a4c64f72355254820cbbe989a6e27a29baf9e566f455b35601da4b81b25f7755"
+        },
+        {
+          "name": "02-task-approval.png",
+          "sha256": "c02ff01e4a0607454876eb835bb32d3444a2965b4e4199555668b26281201288"
+        },
+        {
+          "name": "03-game-initial.png",
+          "sha256": "3312f2a1c3bd6a47830f33f6196a5b3c734811ab732858428d36b0f98a6ca913"
+        },
+        {
+          "name": "04-game-after-up.png",
+          "sha256": "403037566475aa4a2422da660f0e7b492ede07c7a1815503a1b1f6106b0cb386"
+        },
+        {
+          "name": "05-game-after-fire.png",
+          "sha256": "e024cc3f50a93e63df7e81418294f6474103d7480eee17a689540023a1538551"
+        },
+        {
+          "name": "06-game-paused.png",
+          "sha256": "aedb4a7040c8f3143c8a2ae6c2e704a5ce47b7ae5892fd3966a8d048b57f1976"
+        },
+        {
+          "name": "07-game-paused-input.png",
+          "sha256": "8c653fd24b14677e2ba06bb66c0e4e45167547c95e12b83120ba4c2a78540248"
+        },
+        {
+          "name": "08-game-restarted.png",
+          "sha256": "68421a98b7403243148e93016e4a0e5cf8501ef793d0eb4733b9b714a5e8b052"
+        },
+        {
+          "name": "09-game-short-fire.png",
+          "sha256": "03bb97fc4fadae3370a52c188442d2173c9aabc39ad0117b6f53ae70410a5080"
+        },
+        {
+          "name": "10-game-space-character.png",
+          "sha256": "f587b95aa3d1d945f14c4e4140b8556c01a84ccd4641866821e635ec90174839"
+        },
+        {
+          "name": "11-game-loss.png",
+          "sha256": "a09d95bc0f294b3852ad63dd97814925107a7f87f277707cc54bfee71a27a623"
+        },
+        {
+          "name": "12-game-open-lane-fire.png",
+          "sha256": "5ca53e6feaa453498dcb1a1dc25092e82568038789b36b6ea429fee6c8c6a68f"
+        },
+        {
+          "name": "13-game-ready-for-user.png",
+          "sha256": "d2f4e72b7488d9c7371edf00235a48c3abb73637df55606c07dbcb93448fe34d"
+        },
+        {
+          "name": "14-canonical-market-completed.png",
+          "sha256": "70251cc7fddc17b0cfe40ed75e15a21f83871394a02151f71ae4ae7fd064b7c1"
+        },
+        {
+          "name": "15-canonical-node-nine.png",
+          "sha256": "b31f6999f56fbf80d565c9b1ee53ccc1071fa2ea01d3f2cff7fc1eb587024e4f"
+        },
+        {
+          "name": "16-canonical-completion-summary.png",
+          "sha256": "22fb428c5091a530984677ef2847c34cd9fca7c447f99d144d945402d1b90ed0"
+        }
+      ],
+      "completionScreenshots": [
+        "14-canonical-market-completed.png",
+        "15-canonical-node-nine.png",
+        "16-canonical-completion-summary.png"
+      ],
+      "finalPreviewPaused": true,
+      "continueKey": "P"
+    },
+    "activeTasksAtSeal": 0,
+    "note": "The ordinary canonical main was running normally without debug or userData arguments at seal, with zero active tasks. Current data changes are the explicitly validated schema/navigation/grant/task artifacts; original-five preservation is not a claim that every final JSON byte stayed unchanged."
+  },
+  "pendingFinalFields": [],
+  "limits": [
+    "App closed means no background execution; normal readonly API review recovery, user stop and permission revoke/regrant are proven by the separate same-package private four-scene run.",
+    "The ordinary real-account tank mission completed in one round. Private repair used explicitly preset core/boundary stages and reached round2; it is not claimed spontaneous natural rework.",
+    "Opaque capabilities constrain host tools and context projection. Node code runs with user privileges, not in an OS filesystem sandbox.",
+    "Five ordinary host checks include nine fixed Node behavior groups, two syntax checks and two file-content checks. Only declared checks are proved; visual, device, deployment and unstated business requirements remain outside those checks.",
+    "Native browser/Luna acceptance proved bounded movement/firing/pause/restart/loss and zero console errors on unchanged worker artifacts. Scoring/victory are covered by Node assertions; no full manual browser win is claimed.",
+    "Visual acceptance was performed separately by a human-directed native Luna/browser review; the host did not automatically establish visual correctness.",
+    "Source permission UI covered light appearance only. No dark-mode acceptance claim.",
+    "Unknown task effects, corrupt/unreliable ledgers, interrupted mutating Node checks and unconfirmed permission saves require human reconciliation; no automatic worker replay.",
+    "Grant does not change primary or grant generic Bot management; regrant does not revive paused missions.",
+    "No automatic template upgrade/rollback; ambiguous market import is not automatically repeated. Public role1.1.0 remains immutable and no1.2 was released.",
+    "0.10.28/.29 successes and the failed, never-installed .30 run remain historical, never substituted for .31 acceptance.",
+    "Signing is ad-hoc, not notarized. Credential-bearing private evidence and raw authenticated profiles must not be published.",
+    "The final app was running normally at seal with zero active tasks, and the readonly game preview was paused with P to continue. This observation is not an always-running-service guarantee.",
+    "Preservation is exact for all prior fields/messages of the original five after explicit default-false migration, all seven identities, existing credentials/connections and legacy home. New two grant/messages/context/reports/journals and navigation are individually classified; not all final JSON bytes are unchanged.",
+    "Astra accepted prior static delivery/configOpen work but could not complete the last follow-up at capacity. Sol independently audited actual generated data for the new two; the root seal owns full final artifact/data assertions."
+  ],
+  "historicalEvidence": {
+    "version0_10_29": {
+      "historicalOnly": true,
+      "note": "Unmodified prior draft captured candidate success with formal acceptance then pending. Root subsequently installed 0.10.29 and reported seven preserved bots/original wave_brain; its attempted primary change was blocked, motivating the separate 0.10.30 grant. Prior pending fields below reflect the capture time, not current status. None of these .29 successes count toward .30.",
+      "receiptAtCapture": {
+        "schema": 1,
+        "status": "pending_formal_ui",
+        "ok": false,
+        "scope": "0.10.29 candidate verified; formal canonical UI/data/market/account acceptance is pending root completion. This draft is not a final installed-delivery receipt.",
+        "version": "0.10.29",
+        "sourceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-supervisor-feishu",
+        "merge": {
+          "commit": "f63f3f6889de0d7c9dce9454be2c23fe573ae847",
+          "parents": [
+            "9519ea172656547ffb389d2739284e1856317f2e",
+            "a140e1ca257aac22fae23299e4de536712187b22"
+          ],
+          "harnessOnlyFixes": [
+            "cab84af",
+            "0f264f6"
+          ],
+          "retains": [
+            "Feishu 0.10.27 interconnect",
+            "BOT API/MCP",
+            "team mode",
+            "supervision Node checks and durable recovery",
+            "public market install transactions"
+          ],
+          "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/integration/preservation.json"
+        },
+        "candidate": {
+          "verified": true,
+          "candidateApp": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/candidate/OpenBot.app",
+          "sourceSha256": "203d56979a28d15b804e8bb478699769fa4bc5e9fdc8ba1cd17a405133b41669",
+          "asarSha256": "03945b9b75a13574e449d5a0a54f6ab3070782a73591c5a430dcffffbb0d1fda",
+          "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-supervisor-feishu/dist/OpenBot-0.10.29-arm64.dmg",
+          "dmgSha256": "daa33074ad3a895e44b6ed16382b75032f0c4b2361491fc998fd66c41c679b32",
+          "signature": "ad-hoc; not notarized",
+          "productionDependencies": 690,
+          "productionSha256": "72e1b008386087e44305d6b5852dc51f3d3b265dd8c4d679134fb3020dae2d30",
+          "uiBaseline": {
+            "ok": true,
+            "schema": 1,
+            "id": "openbot-native-ui-20261021-supervisor-feishu",
+            "uiSourceCommit": "9519ea172656547ffb389d2739284e1856317f2e",
+            "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
+            "installedSourceSha256": "98a3556e72284a63004aafda58c8e684c1a0d824d89107eea8631a76bbc476cd",
+            "protectedFiles": 131,
+            "inlineStyleBlocks": 1,
+            "protectedSha256": "fc0f4a6798dea7e275bb2277ab7d9ec9ebc66884e074d0674880e0cee4debc9c"
+          },
+          "fullManifest": {
+            "sha256": "9310d2820ca224422e233d9eca19d562f12ebd61995e49bd1aca43c42369bbda",
+            "entries": 76131,
+            "files": 69442,
+            "symlinks": 14,
+            "bytes": 1303015841
+          },
+          "releaseCheck": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/release-check.json",
+          "dmgVerification": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/dmg-app-verification.json"
+        },
+        "testing": {
+          "fullNpm": {
+            "exitCode": 0,
+            "core": "986/986",
+            "additionalGroups": "all passed",
+            "browser": "75 passed / 1 pre-existing skip",
+            "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/integration/full-npm.log"
+          },
+          "focusedIntegration": {
+            "pass": 179,
+            "fail": 0,
+            "note": "Focused groups overlap full npm; counts are not added."
+          },
+          "finalUiBaseline": {
+            "pass": 56,
+            "fail": 0
+          },
+          "packagedGroups": {
+            "api-packaged": {
+              "passed": true,
+              "checks": 17,
+              "exitCode": 0,
+              "receiptSha256": "4d99a9b180f0f9cfb32d0a09bab6678979e75ef0a3de9fa3b6a1eb5816fa9e32",
+              "fullBundleUnchanged": true,
+              "proof": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/api-packaged/bundle-proof.json"
+            },
+            "team-packaged": {
+              "passed": true,
+              "checks": 16,
+              "exitCode": 0,
+              "receiptSha256": "6ee6084d25c07fc6effd19a4588483287f25642ae855fd707bb444479cd39e3e",
+              "fullBundleUnchanged": true,
+              "proof": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/team-packaged/bundle-proof.json"
+            },
+            "feishu-packaged": {
+              "passed": true,
+              "checks": 21,
+              "exitCode": 0,
+              "receiptSha256": "28b730dda6955f83f4a5ee98ef42e76cc21190c0de59b0cb972fa304a8602c4b",
+              "fullBundleUnchanged": true,
+              "proof": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/feishu-packaged/bundle-proof.json"
+            },
+            "product": {
+              "passed": true,
+              "checks": "all three real-account scenarios",
+              "exitCode": 0,
+              "receiptSha256": "f3ef8202cb3a34a9d1bfd4c6646375a6dd120191fc5fce7117c144ccf91094dd",
+              "fullBundleUnchanged": true,
+              "proof": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/product/bundle-proof.json"
+            }
+          }
+        },
+        "realPackagedProduct": {
+          "verified": true,
+          "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/product/verification.json",
+          "receiptSha256": "f3ef8202cb3a34a9d1bfd4c6646375a6dd120191fc5fce7117c144ccf91094dd",
+          "rawReceipts": [
+            "receipt-all-1792598864583.json"
+          ],
+          "runIdentity": {
+            "kind": "packaged",
+            "executable": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/candidate/OpenBot.app/Contents/MacOS/OpenBot",
+            "asarSha256": "03945b9b75a13574e449d5a0a54f6ab3070782a73591c5a430dcffffbb0d1fda"
+          },
+          "runtime": {
+            "userData": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/product/isolated-userData",
+            "version": "0.10.29",
+            "executable": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/candidate/OpenBot.app/Contents/MacOS/OpenBot",
+            "packaged": true,
+            "appPath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/candidate/OpenBot.app/Contents/Resources/app.asar",
+            "build": {
+              "status": "manifest-recorded",
+              "scope": "desktop-source-v1",
+              "sourceSha256": "203d56979a28d15b804e8bb478699769fa4bc5e9fdc8ba1cd17a405133b41669",
+              "builtAt": "2026-10-21T15:45:48.701Z"
+            }
+          },
+          "publicTemplate": {
+            "version": "1.1.0",
+            "integrity": "sha256-3s+BPyHnBJAuaZS9psV93yxMZ8OuvLcoD/Y3VwiBmY0=",
+            "source": {
+              "id": "awesome-bot",
+              "label": "Awesome Bot",
+              "url": "https://harzva.github.io/awesome-bot/registry/index.json"
+            }
+          },
+          "cli": {
+            "path": "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+            "sha256": "1afb28c01d7d49e892bd75f11076b10f1451e34e0ee308a95e5ab7f69f9c84fe",
+            "version": "codex-cli 0.163.0-alpha.10.2"
+          },
+          "cliModel": "gpt-6.1-sol",
+          "scenarios": {
+            "completeAndRepair": true,
+            "readOnlyReviewRecovery": true,
+            "uiStopPersists": true
+          },
+          "missions": {
+            "complete": "mission_9e02d268-0061-4a85-9964-9034951039cb",
+            "review-recovery": "mission_2f619830-670a-45ee-976e-806554b0bf8d",
+            "stop": "mission_75608ca8-5662-4c65-8f5c-dfb573034b6e"
+          },
+          "normalExits": [
+            {
+              "pid": 28128,
+              "code": 0,
+              "signal": null
+            },
+            {
+              "pid": 31706,
+              "code": 0,
+              "signal": null
+            },
+            {
+              "pid": 34291,
+              "code": 0,
+              "signal": null
+            },
+            {
+              "pid": 34744,
+              "code": 0,
+              "signal": null
+            }
+          ],
+          "presetStagedDelivery": true,
+          "stageInterpretation": "First mission explicitly delivers positive core before edge validation. Actual failed Node tests caused real supervisor continue and round-2 repair; this is not claimed spontaneous natural rework. Fixed six-group acceptance file SHA stayed unchanged.",
+          "reviewRecovery": "Normal app quit interrupted a truly running text API review after worker checks were saved; restart created review_retry_1 without replaying worker or increasing its round.",
+          "stop": "Actual market UI stop while real worker was active; restart kept paused and no new worker.",
+          "attempts": [
+            {
+              "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/product-attempt-1",
+              "outcome": "setup failed: public template lookup before catalog was ready; no market import or mission/worker task"
+            },
+            {
+              "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/product-attempt-2",
+              "outcome": "setup failed: market role installed, model control hidden after asynchronous inspector redraw; 0 missions / 0 worker tasks"
+            },
+            {
+              "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/product",
+              "outcome": "fresh all succeeded from new isolated userData; no previous successful state or .28 results adopted"
+            }
+          ],
+          "harnessFixes": "Wait for real catalog loading and matching row; retain read diagnostics and at most two real UI refreshes. Persist role settings before expanding and visibly filling model; retry bounded UI configuration based on actual readback."
+        },
+        "publicMarket": {
+          "published": true,
+          "pullRequest": "https://github.com/Harzva/awesome-bot/pull/1",
+          "mergeCommit": "e68996d271a0eb00c73d29839e72e6a87ff63e43",
+          "entryId": "awesome/supervisor",
+          "roleVersion": "1.1.0",
+          "registryUrl": "https://harzva.github.io/awesome-bot/registry/index.json",
+          "templateUrl": "https://harzva.github.io/awesome-bot/templates/supervisor/1.1.0.json",
+          "publishedByteSha256": "5df7ce221a2cc2c5410f789682519298d6ade81a46c54f476c09b66a2b9a2411",
+          "byteIdenticalReadback": true,
+          "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/market-release/public-readback.json"
+        },
+        "independentReview": {
+          "astra": {
+            "accepted": true,
+            "scope": "Source union/lifecycle/dependencies and exact-bundle installer, not ordinary canonical acceptance"
+          },
+          "luna": {
+            "accepted": true,
+            "scope": "Five actual 0.10.29 candidate product screenshots; visual proof only, separate raw receipts prove execution",
+            "screenshots": [
+              "1792598831518-all-stop-before-click.png",
+              "1792598863151-all-final-market-complete.png",
+              "1792598863494-all-final-market-review-recovery.png",
+              "1792598863891-all-final-market-stop.png",
+              "1792598864188-all-final-market-node-receipt.png"
+            ]
+          },
+          "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/acceptance.json"
+        },
+        "formalInstallation": {
+          "status": "pending_formal_ui",
+          "completed": false,
+          "canonicalApp": "/Users/mac/Applications/OpenBot.app",
+          "previousVersion": "0.10.27",
+          "previousSourceSha256": "98a3556e72284a63004aafda58c8e684c1a0d824d89107eea8631a76bbc476cd",
+          "previousAsarSha256": "b01cc43ff2729b44fca83147fa554349e3ddc5a6808973a933044ee105ba714c",
+          "owner": "root",
+          "installerStatusAtDraft": "Root reported installation running; this draft does not infer completion from candidate gates or installer launch.",
+          "pending": [
+            "root final installation receipt",
+            "ordinary canonical launch identity and data preservation check",
+            "actual ordinary-user public market installation",
+            "one ordinary-user real-account task and receipts",
+            "final ordinary UI review as required by root"
+          ],
+          "shutdownEvidence": [
+            "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/shutdown-data-delta.json",
+            "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/shutdown-termination.json",
+            "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/combined/shutdown-stopped.json"
+          ],
+          "shutdownBoundary": "Root reported full two-home backup, precise SIGTERM of idle 0.10.27 PID96174 and seven Chromium runtime-only differences with protected data unchanged; ordinary post-install preservation still pending."
+        },
+        "limits": [
+          "App closed means no background execution.",
+          "Unknown worker effects, unreliable task ledger or interrupted Node-test verification need human reconciliation; automatic worker replay is refused.",
+          "Node tests execute user-permission JavaScript, not an OS sandbox. Only configured file/Node checks and the six declared test groups are proved; visual/device/deployment/unstated business requirements are not proved.",
+          "No automatic template update/rollback; ambiguous template import is not automatically repeated.",
+          "Packaged Feishu/API/team regression uses isolated fixtures where declared; it does not establish a live Feishu tenant account.",
+          "Candidate signing is ad-hoc and not notarized.",
+          "0.10.28 evidence is historical only and is not used as 0.10.29 acceptance.",
+          "Private product userData contains copied API configuration; the real CLI inherited existing authenticated context without copying or rewriting global auth. Do not publish credential-bearing evidence."
+        ]
+      }
+    },
+    "version0_10_28": {
+      "historicalOnly": true,
+      "evidenceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/product",
+      "note": "Earlier supervisor-only candidate history; not .30 acceptance."
+    },
+    "version0_10_30": {
+      "historicalOnly": true,
+      "installed": false,
+      "sourceSha256": "8903b72d8a80aa93170090fd8181eb41f251a40bb1cac82fbb9ceccdc417af0e",
+      "asarSha256": "8fe55009dbc5a2b790fc1cc760c720eb9cfa400a9ed52cfbd665de10bf6327ba",
+      "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-supervisor-feishu/dist/OpenBot-0.10.30-arm64.dmg",
+      "dmgSha256": "86fee0bf617eb9f09f8506eda64bc0f1c1723c88e148d45dfc07e40997cd93d0",
+      "outcome": "Actual packaged four-scene run failed at normal-quit readonly review recovery; staged completion round2 had passed, but the quit tail incorrectly persisted review mission paused. It was never installed as the canonical app.",
+      "failure": "Closed syncAuthority called authorize/assertOpen after executionClosing and caught APP_SHUTTING_DOWN as a permission change. On-disk permission stayed enabled/tools=true/revision2; pause was already present before the next launch. This was a lifecycle bug, not a changed grant hash.",
+      "missionId": "mission_27acc35a-d2c7-4407-b879-fe021beb5827",
+      "partialCompleteMissionId": "mission_94267afd-4bab-4540-94fa-1ff0955d3f96",
+      "retainedArtifacts": "The exact complete SHA-verified .30 DMG, source history, raw receipts, failure logs and private real-account profile remain retained. Three redundant uncompressed App copies were deliberately retired after full-manifest comparison; restore a copy only from the retained read-only DMG for investigation, never install failed .30.",
+      "deliveryInput": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/delivery-input.json",
+        "sha256": "116c4d40daf5a47c8f303e3ad95c58449e350037f33dd6705e9e214a297fd54c"
+      },
+      "failedProof": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/product/bundle-proof.json",
+        "sha256": "8d120ffd8d5ddb452778dced6a9c41059a9d803f251ace37816906b73011c9ff"
+      },
+      "reviewBeforeRestart": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/product/review-before-restart.json",
+        "sha256": "479f4380c28f068b3062599adb27dbf2d6eadbc8ac8178729f5108add34566a7"
+      },
+      "fix": "21bca17 adds a closed guard to syncAuthority. Regression recreates Store, authority, TaskBoard and Supervisor after late quit-tail save/load, then retries only interrupted review without a new worker; real revoke/stop and save-failure fences remain.",
+      "redUnit": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/review-shutdown-repro-before.log",
+        "sha256": "7762bbdf21ec7fdc8dc575cb5365c8e30cedb86401a2a983fb78330ad1bb5d5e"
+      },
+      "fixedSupervisionSuite": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/review-shutdown-supervision-suite.log",
+        "sha256": "c091c911f98baa8ca42121cde208824de78b0d8578bbae22ddc69ddad4c548c5"
+      },
+      "fixedMainSuite": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/review-shutdown-main-suite.log",
+        "sha256": "4460bbd36f49280a166effd1a4a3892e912081d696fcffaef6eddb107bee8865"
+      },
+      "draftBeforePackagedRun": {
+        "schema": 1,
+        "status": "pending_packaged_and_formal_acceptance",
+        "ok": false,
+        "version": "0.10.30",
+        "scope": "Source/unit and isolated source-UI verification are complete. No successful 0.10.30 package, packaged four-scenario acceptance, formal installation or ordinary-account task is claimed in this draft.",
+        "sourceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-supervisor-feishu",
+        "evidenceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor",
+        "source": {
+          "sourceSha256": "8903b72d8a80aa93170090fd8181eb41f251a40bb1cac82fbb9ceccdc417af0e",
+          "productCommit": "a3a62109619ee8d5524370e969b8339d4a7cdf8c",
+          "uiBaselineCommit": "81a66ded6a1e4d2eccf776e40ec50267e3b45eca",
+          "testCommits": [
+            "6f68075dd5dbae9895f76d2e888470fabf4bd42a",
+            "7eca5f4e19e6f3938c2828bade8d8a883a0ca70a"
+          ],
+          "uiBaseline": {
+            "id": "openbot-native-ui-20261022-supervision-permission",
+            "protectedFiles": 131,
+            "inlineStyleBlocks": 1,
+            "installedSourceSha256": "203d56979a28d15b804e8bb478699769fa4bc5e9fdc8ba1cd17a405133b41669",
+            "protectedSha256": "17913b8642bc525baded49f1c28edfeda41dcd063ce512584b2ce3d6799685c5",
+            "baselineFileSha256": "e0e3c110dea3ead09e109664a4fb8bb72c639559e47580f372e31dba1833df81"
+          }
+        },
+        "authorizationContract": {
+          "permission": "supervisionEnabled is a strict, local host-owned boolean, false by default even for the primary; a separate owner-window CAS confirmation grants supervision without changing primary, manageBots, tools, container or desktop permissions.",
+          "scope": "Only an opaque host-created capability for a personal local API turn exposes supervision_start/status/stop/workers. Organization, remote, external and bare/model context fields cannot confer it. Internal dispatch consumes a one-use host permit validated against durable mission/current pending target, approval and grant revision.",
+          "importsAndState": "Renderer save preserves the host flag; new/imported bots get false. Fleet/meta-profile/workspace exports and imports do not carry or inherit the local grant.",
+          "privacy": "Supervised worker and review task prompts use a minimal task projection through deferred API and CLI execution; worker private chat, persona, summary, profile, journal and extra files are not automatically injected. This is a host-tool/context boundary, not an OS filesystem sandbox.",
+          "revocation": "Persist false and a new permissionRevision, durably pause active missions, cancel worker/review/Node verification and pending approval, and reject late execution/results. Regrant never resumes the paused mission; restart does not replay its worker.",
+          "saveFailure": "A permission save failure is reported as an error and blocks authorization in the current process. Durable revocation is not claimed; human reconciliation is required before restarting or trusting disk state.",
+          "readiness": "Public role installation alone grants no rights. Ready requires host-confirmed eligible supervision permission, an API model, and separately enabled tools.",
+          "closedApp": "No task execution while the App is closed; interrupted read-only API review may retry within the existing bound, while unknown worker/Node-test effects require human reconciliation."
+        },
+        "testing": {
+          "coverageCompleted": true,
+          "mode": "Segmented verification with retained failed first attempts and successful focused/remainder reruns; this is not a claim that one uninterrupted npm test command exited zero.",
+          "core": {
+            "passed": 986,
+            "total": 986,
+            "log": {
+              "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/full-npm-final.log",
+              "sha256": "3aab411bd0e566670f5336ddab27ce6838a20d5dff5b1dcdc10e8d99d7e8c1b1"
+            }
+          },
+          "authorityAndMain": {
+            "passed": 176,
+            "failed": 0,
+            "log": {
+              "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/authority-final-focused-2.log",
+              "sha256": "0b3db7adfa2713cf02ff300f80623adb0e14bdd39f9abe17cb623e904790bdae"
+            },
+            "overlapNote": "Focused tests overlap routine suite groups; do not sum counts."
+          },
+          "additionalGroups": {
+            "passed": true,
+            "evidence": [
+              {
+                "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/full-npm-final.log",
+                "sha256": "3aab411bd0e566670f5336ddab27ce6838a20d5dff5b1dcdc10e8d99d7e8c1b1"
+              },
+              {
+                "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/bot-scope-after-default.log",
+                "sha256": "b7ae6eeabd87f4737ff8529e2e26aafd8889b1768b87634e2ff6652d11042dc9"
+              },
+              {
+                "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/main-agent-settings-after-default.log",
+                "sha256": "2981634514a4adeeecf382f5fb6c2f2b27304bfd8d5f17f56760a607670e730f"
+              },
+              {
+                "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/full-npm-remainder.log",
+                "sha256": "ce0025cbc3972773f56dd3d8e6c6ea7e82a4ee668751a967bc77421894e7824f"
+              },
+              {
+                "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/meetings-net-diagnostic.log",
+                "sha256": "9b23f18aca2edf6739b83884f320b0ad79765e202e1b1bf19d76d799ebb9aa5b"
+              },
+              {
+                "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/full-npm-remaining-after-meetings.log",
+                "sha256": "b60bbb5c8e8e52b7a93f82e6088163c208bfc4d1556434909267fdf08518b037"
+              }
+            ],
+            "note": "Successful segments cover remaining npm script groups; preserve browser existing skip. Earlier stops were fixture dependencies/default-field expectations, fixed without weakening runtime checks."
+          },
+          "retainedFirstFailures": [
+            {
+              "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/full-npm.log",
+              "sha256": "4510ac6043460ed73d9fe01dd654848d6a8db84a67fbc599dd81a9505e5776a1"
+            },
+            {
+              "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/full-npm-after-vm-fixture.log",
+              "sha256": "beaef5d6dd44bc786410071b497676921bae4f9b30fec41a0a5064b96cc8a3e2"
+            },
+            {
+              "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/full-npm-final.log",
+              "sha256": "3aab411bd0e566670f5336ddab27ce6838a20d5dff5b1dcdc10e8d99d7e8c1b1"
+            },
+            {
+              "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/full-npm-remainder.log",
+              "sha256": "ce0025cbc3972773f56dd3d8e6c6ea7e82a4ee668751a967bc77421894e7824f"
+            }
+          ],
+          "meetingLockIncident": {
+            "initialOutcome": "27/28; retention-cap fixture refused initial create with MEETING_LOCKED",
+            "causeConfirmed": false,
+            "diagnosis": "Exact isolated case passed 1/1 and whole meeting group passed 28/28. Fixed loopback-port collision is a possible explanation, not a proven cause. Observer saw only the two deliberately expected writer-lock collisions in the successful rerun. No meeting production or test code changed.",
+            "isolated": {
+              "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/meeting-retention-isolated.log",
+              "sha256": "922758c3ab12d84c0ed5a82ed27642184337fd55d754c9f46dc5f4a0325405de"
+            },
+            "wholeGroup": {
+              "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/meetings-net-diagnostic.log",
+              "sha256": "9b23f18aca2edf6739b83884f320b0ad79765e202e1b1bf19d76d799ebb9aa5b"
+            }
+          },
+          "sourceUi": {
+            "passed": true,
+            "checks": 11,
+            "receipt": {
+              "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/ui/supervisor-permission-ui-20261021171624101-6570.json",
+              "sha256": "f61b8cf265ea9ec6873214087405de6de3d07b4d14a18aa5bf0cadc018892ac4"
+            },
+            "sourceSha256": "8903b72d8a80aa93170090fd8181eb41f251a40bb1cac82fbb9ceccdc417af0e",
+            "screenshots": [
+              "1792602988882-zh-ungranted-permission-panel.png",
+              "1792602989039-zh-grant-confirmation.png",
+              "1792602989278-zh-authorized-tools-still-off.png",
+              "1792602990471-zh-ready-with-explicit-permission-tools-model.png",
+              "1792602990646-zh-revoke-confirmation-stops-hosted-missions.png",
+              "1792602991233-zh-cas-conflict-visible-refresh.png",
+              "1792602992009-zh-ineligible-disabled-with-host-reason.png",
+              "1792602992487-zh-compact-light-ungranted.png",
+              "1792602994308-en-compact-light-ungranted.png"
+            ],
+            "appearance": "light only",
+            "scope": "Isolated source Electron with local HTTPS market fixture. No public market, real provider account, canonical App or packaged run. Tests confirmation/cancel, readiness, stale CAS, revoke, ineligible state and English compact panel."
+          },
+          "packagedGroups": {
+            "api-packaged": {
+              "status": "pending",
+              "passed": false,
+              "expectedOutput": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/api-packaged",
+              "bundleProof": null
+            },
+            "team-packaged": {
+              "status": "pending",
+              "passed": false,
+              "expectedOutput": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/team-packaged",
+              "bundleProof": null
+            },
+            "feishu-packaged": {
+              "status": "pending",
+              "passed": false,
+              "expectedOutput": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/feishu-packaged",
+              "bundleProof": null
+            },
+            "product": {
+              "status": "pending",
+              "passed": false,
+              "expectedOutput": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/product",
+              "bundleProof": null
+            }
+          }
+        },
+        "independentReview": {
+          "astra": {
+            "accepted": true,
+            "scope": "Source authorization boundaries, durable mission/internal permit, deferred API/CLI prompt privacy, revoke/check/review/late-result fences; also root evidence-owned afterCopy adaptation design. No final package or ordinary-account acceptance implied."
+          },
+          "luna": {
+            "accepted": true,
+            "scope": "Layout of nine actual source-UI screenshots, light appearance only. Does not prove packaged execution, dark appearance or ordinary-account acceptance."
+          }
+        },
+        "candidate": {
+          "status": "rebuilding_after_standard_build_ENOSPC",
+          "verified": false,
+          "candidateApp": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/candidate/OpenBot.app",
+          "asarSha256": null,
+          "dmg": null,
+          "dmgSha256": null,
+          "fullManifest": null,
+          "productionClosure": null,
+          "releaseCheck": null,
+          "buildNote": "Root reported standard 0.10.30 build ENOSPC and is rebuilding with an Astra-reviewed, evidence-owned afterCopy resource adapter. Product source and intended dependency closure are not changed by this adapter; successful artifact/closure/signature verification remains pending.",
+          "adapterOwner": "root"
+        },
+        "realPackagedProduct": {
+          "status": "pending",
+          "verified": false,
+          "expectedOutput": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/product",
+          "receipt": null,
+          "runIdentity": null,
+          "authority": null,
+          "missions": null,
+          "scenarios": {
+            "completeAndRepair": false,
+            "readOnlyReviewRecovery": false,
+            "uiStopPersists": false,
+            "permissionRevokePersists": false
+          },
+          "plannedProcedure": "Fresh isolated userData, real default public Awesome role 1.1.0, existing DeepSeek API config, official Codex CLI; real market UI grant on a nonprimary supervisor, preserve original primary and manageBots=false, then preset two-stage delivery/repair, normal-quit running read-only review recovery, UI stop/restart, active UI revoke/restart/regrant without old mission resurrection. No direct permission setter/seed or mission edits.",
+          "stagingNote": "The six-group Node module exercise explicitly presets core then boundary delivery; do not call the staged exercise spontaneous natural rework."
+        },
+        "publicMarket": {
+          "published": true,
+          "pullRequest": "https://github.com/Harzva/awesome-bot/pull/1",
+          "mergeCommit": "e68996d271a0eb00c73d29839e72e6a87ff63e43",
+          "entryId": "awesome/supervisor",
+          "roleVersion": "1.1.0",
+          "registryUrl": "https://harzva.github.io/awesome-bot/registry/index.json",
+          "templateUrl": "https://harzva.github.io/awesome-bot/templates/supervisor/1.1.0.json",
+          "publishedByteSha256": "5df7ce221a2cc2c5410f789682519298d6ade81a46c54f476c09b66a2b9a2411",
+          "byteIdenticalReadback": true,
+          "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/market-release/public-readback.json",
+          "roleImmutable": true,
+          "version1_2Published": false,
+          "compatibilityNote": "Public role 1.1.0 remains immutable; independent permission is a host extension, not a new template release."
+        },
+        "formalInstallation": {
+          "status": "pending_packaged_and_formal_acceptance",
+          "completed": false,
+          "canonicalApp": "/Users/mac/Applications/OpenBot.app",
+          "currentVersionReportedByRoot": "0.10.29",
+          "currentBotCountReportedByRoot": 7,
+          "currentPrimaryReportedByRoot": "wave_brain",
+          "currentStateEvidence": "Root report; this documentation update does not inspect or operate App/home. Existing 0.10.29 ordinary-data preservation and role install do not prove 0.10.30 acceptance.",
+          "installedVersion0_10_30": false,
+          "ordinaryAccountTask": {
+            "status": "not_dispatched",
+            "plan": "Tank mini-game with nine fixed Node acceptance groups plus independent Luna visual review",
+            "receipt": null
+          },
+          "owner": "root"
+        },
+        "pendingFinalFields": [
+          "successful candidate path/ASAR/source/version, production closure and full-bundle manifest",
+          "signature, DMG digest, release-check and mounted-DMG/full-bundle comparison",
+          "api17/team16/feishu21 actual-package receipts and before/after bundle proofs",
+          "fresh actual-package four-scenario raw receipt/run identity/authority snapshots/mission IDs/Node receipts and no-replay evidence",
+          "independent visual review of actual packaged permission/mission/revoke/Node receipt screenshots",
+          "formal installer authorization/backups/process-stop/install/identity and protected-data preservation receipts",
+          "ordinary canonical market grant with original wave_brain retained, actual tank-game nine-group Node receipts and Luna pixel acceptance",
+          "final documented limitations and status/ok transition only after all required facts are confirmed"
+        ],
+        "limits": [
+          "App closed means no background execution.",
+          "Opaque capabilities constrain host tools and prompt injection; project Node code still runs with user privileges, not in an OS filesystem sandbox.",
+          "Only configured checks and assertions are proved; six private Node module groups do not prove the future tank game, visual/device/deployment behavior or unstated business requirements.",
+          "Unknown task effects, corrupt/unreliable ledgers, interrupted Node-test checks and unconfirmed authorization saves require human reconciliation; no automatic worker replay.",
+          "Grant does not change primary or grant general Bot management; regrant does not revive paused missions.",
+          "Source UI uses declared fixtures and covers light appearance only; it is not public-source/live-account or package acceptance.",
+          "No automatic template upgrade or rollback; ambiguous market import is not automatically repeated.",
+          "0.10.28 and 0.10.29 successful evidence is historical only and cannot satisfy 0.10.30 gates.",
+          "Credential-bearing private evidence must not be published; no auth configuration is copied into these documentation files."
+        ]
+      },
+      "packageRetirement": {
+        "receipt": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/failed-package-retirement-completed.json",
+          "sha256": "015ce50e16cc86e89fd736ff772bd2425c91f9aacc235b579b51a304cd49bc06"
+        },
+        "status": "retired-to-exact-complete-dmg",
+        "retiredCopies": [
+          "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/candidate/OpenBot.app",
+          "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/build-output/OpenBot-darwin-arm64/OpenBot.app",
+          "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor/build-work/openbot-build.wOjs76/dmg-stage/OpenBot.app"
+        ],
+        "retainedDmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-supervisor-feishu/dist/OpenBot-0.10.30-arm64.dmg",
+        "dmgSha256": "86fee0bf617eb9f09f8506eda64bc0f1c1723c88e148d45dfc07e40997cd93d0",
+        "fullManifest": {
+          "sha256": "8d71de2696e3cffa4a8b551e50f0d6b66ad5373cde222f9daf884d601e2d3535",
+          "entries": 76131,
+          "files": 69442,
+          "symlinks": 14,
+          "bytes": 1303040360
+        },
+        "restoration": "Read-only mount exact SHA-verified DMG and clone its App to the recorded candidate path; verify full manifest/codesign before any investigation. Never install failed .30 over canonical."
+      }
+    }
+  },
+  "deliveredAt": "2026-10-21T19:07:08.900Z",
+  "finalSeal": {
+    "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/final-seal.json",
+    "sha256": "4ea5b37f3a8e954b253630c08d2298b8f92ec66d7b3293f60872c347b271a8da"
+  },
+  "finalDataAudit": {
+    "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/final-data-audit.json",
+    "sha256": "c552c8ef26b139c56812e75dd3eda90e8ee9584b914298ed824dc5f218870d9d"
+  },
+  "verificationCorrections": {
+    "facts": [
+      "Ordinary launch first strict check classified configOpen as stable; both old/new identical renderer reset it at boot. First red retained; only that navigation classification corrected.",
+      "Final seal initially treated new task journals as static memory; old memory fields/prefix remain exact, and new entries now match the exact completed-task summary formula, identity and timestamp. Third red retained; Sol independently checked actual fields and source.",
+      "Final seal initially treated generated task-report attachments as static configuration; each new attachment is now strictly linked to the exact completed task and output. Second red retained.",
+      "Final seal initially compared complete Bot objects without the already-proven default-false migration; first red retained and only that explicit schema addition normalized.",
+      "Host receipt reader first assumed flat Node summary and universal inputStable; actual Node counts wrapper and file-contains schema checked separately. Both reader failures and partial evidence copies retained; no game, App, mission or test changed."
+    ],
+    "retainedLogs": [
+      {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/full-npm.log",
+        "sha256": "3e4686e4743cdce993a2552fa490e0c17b4bc70b5e93a65c8ecb4ec1ded7bbc6"
+      },
+      {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/verify-live-profile-first.log",
+        "sha256": "e778ddd5cf3814e15f7e59d441436d768d286e58857782a2ac3cf2e3cff45b34"
+      },
+      {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/final-seal-first-schema-attempt.log",
+        "sha256": "82054311aa14b7d98b936c5e70c74df7d84d6ebdb0b5b0ebc2b4e0207a14142c"
+      },
+      {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/final-seal-second-schema-attempt.log",
+        "sha256": "6c2046eccdc91d64b6b2738d9936126bf464b0eed2b0362fd8f6957d29ada299"
+      },
+      {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/final-seal-third-schema-attempt.log",
+        "sha256": "ae1bd858b0c767ffaac226f47220f9b103ce5fe7886bb659a037a36b6e40e0d9"
+      },
+      {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/canonical-game/verify-host-first-schema-attempt.log",
+        "sha256": "fa307b5bd27f68097f1137f825a30ade0113b36c5ca01205b096f3128d1b88f3"
+      },
+      {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-longtask/delegated-supervisor-final/canonical-game/verify-host-second-schema-attempt.log",
+        "sha256": "640c4c1a679dfe1c4da96c4386e0d5226bf2b94153130e4beabaeb80bb054e78"
+      }
+    ],
+    "note": "Reader/schema/classification corrections preserve first red logs. They did not change the product, game, approved mission or fixed tests; .30 lifecycle failure and its source fix remain historical separately."
+  }
+}

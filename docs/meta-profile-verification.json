@@ -1,0 +1,155 @@
+{
+  "schema": 1,
+  "app": "OpenBot",
+  "version": "0.9.9",
+  "status": "installed-local-preview",
+  "verifiedAt": "2026-10-19T17:56:07.072Z",
+  "codeCommit": "fe1ad9fbc4e54e7a6630a42047266d2e4724b6f4",
+  "sourceSha256": "07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb",
+  "installedApp": "/Users/mac/Applications/OpenBot.app",
+  "builtAt": "2026-10-19T17:48:47.097Z",
+  "asarSha256": "59841abc6c0067736ec7a5985d8ed0f383c33e7a76880c1da59b641a27311d2b",
+  "lineage": {
+    "base": "9c75ed62eb3828883f5b7b38cb50dc776d856e07",
+    "branch": "codex/0.9.9-meta-profile",
+    "root": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-meta-profile",
+    "uiBaseline": {
+      "ok": true,
+      "schema": 1,
+      "id": "openbot-native-ui-20261020-bot-directions",
+      "uiSourceCommit": "21797d6f94870a3d1c6f25c1bbb7f93c8e11debf",
+      "kernelSourceCommit": "b421d7fe951be878a0dc5c36244b0ede1b35930d",
+      "installedSourceSha256": "36bea13fbcc34b2fd66b57a4ccc75fa8b1bbb3878066362e5a5e26c4db98be30",
+      "protectedFiles": 68,
+      "inlineStyleBlocks": 1,
+      "protectedSha256": "faccfd681d116d37e120406a6e9abe207a14ba2e70359769f92ec625a66cf1a6"
+    },
+    "rendererReplacement": false,
+    "parallelWipImported": false
+  },
+  "scope": {
+    "format": "openbot.meta-profile/1",
+    "mode": "config",
+    "includes": [
+      "all Bots and explicit primary",
+      "persona/appearance/skills",
+      "API definitions and explicit model/Harness bindings",
+      "CLI/ACP references",
+      "screen/container permission flags",
+      "shared skills and display preferences"
+    ],
+    "excludes": [
+      "chat/history/files/metadata",
+      "learned memory/summary/drafts/tasks",
+      "dedicated API/host/channel credentials",
+      "browser login/ACP sessions/installation and health state"
+    ],
+    "freeText": "Persona and skill text is retained; manually embedded sensitive content must be reviewed by the file owner.",
+    "machineBindings": "inactive hints only",
+    "newModels": "isolated API IDs with empty keys; no receiving default retargeting",
+    "legacyFleet": "existing APIs and cloud push/pull unchanged"
+  },
+  "tests": {
+    "core": {
+      "passed": 941,
+      "total": 941,
+      "record": "core-serial.json"
+    },
+    "extraCoreUnit": {
+      "passed": 39,
+      "total": 39,
+      "sameCommand": true
+    },
+    "migrationUnitCliRecovery": {
+      "passed": 77,
+      "total": 77,
+      "record": "meta-final.json"
+    },
+    "nodeLifecycle": {
+      "passed": 26,
+      "total": 26,
+      "record": "lifecycle.json"
+    },
+    "uiBaseline": {
+      "passed": 19,
+      "total": 19,
+      "protectedResources": 68,
+      "inlineStyleBlocks": 1
+    },
+    "sourceUi": {
+      "passed": 13,
+      "total": 13,
+      "sourceSha256": "07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb",
+      "unexpectedRendererErrors": 0,
+      "expectedBlockedErrors": 4
+    },
+    "packagedUi": {
+      "passed": 13,
+      "total": 13,
+      "sourceSha256": "07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb",
+      "unexpectedRendererErrors": 0,
+      "expectedBlockedErrors": 5
+    },
+    "visual": {
+      "source": "pass; four states",
+      "packaged": "pass; four states",
+      "installed": "pass; actual default settings",
+      "blockers": 0
+    },
+    "testFixtures": "Native file/confirmation/Finder replies and one busy TaskBoard row are automated fixtures. No external model/browser task was dispatched.",
+    "earlierFailures": "Original core run missed new vm fixture guard dependency; fixed fixture plus blocked assertion. Next parallel run had existing loopback-fetch/process-timing failures. Unchanged assertions pass in complete serialized run. Raw failed receipts retained."
+  },
+  "release": {
+    "sourceAndDependencyBytesVerified": true,
+    "dependencyCount": 88,
+    "sourceFilesVerified": 160,
+    "dependencyFilesVerified": 12250,
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-meta-profile/final-artifacts/OpenBot-0.9.9-fe1ad9f-arm64.dmg",
+    "dmgSha256": "93b089e12438614443e7a51bd71055c28b750c5146f059e54342323c9efd6f0c",
+    "signature": "ad-hoc; not notarized"
+  },
+  "installation": {
+    "sameCanonicalPath": true,
+    "backupDirectory": "/Users/mac/Library/Application Support/OpenBot Backups/20261020015229",
+    "normalQuit": "Native OpenBot menu → Quit; process absence checked before backup/replacement",
+    "initialQuitPreflight": "First shortcut closed window but process remained; installer refused before replacement. Native menu quit then confirmed process absent.",
+    "rollbackBundleRemovedAfterRuntimeProof": true,
+    "previousAppArchiveRetained": true,
+    "previousAppArchiveAsarVerified": true,
+    "independentAudit": {
+      "passed": 19,
+      "total": 19,
+      "formalInstallations": 1,
+      "effectiveRegistrations": 1,
+      "extraEffectiveRegistrations": 0
+    },
+    "ordinaryLaunch": {
+      "ok": true,
+      "canonicalApp": "/Users/mac/Applications/OpenBot.app",
+      "pid": 20960,
+      "parentPid": 1,
+      "command": "/Users/mac/Applications/OpenBot.app/Contents/MacOS/OpenBot",
+      "debugFlagsAbsent": true,
+      "axObservedVersion": "0.9.9",
+      "axObservedUrl": "file:///Users/mac/Applications/OpenBot.app/Contents/Resources/app.asar/renderer/index.html",
+      "observedAt": "2026-10-19T17:54:07.525Z"
+    }
+  },
+  "defaultData": {
+    "botCount": 5,
+    "messageCount": 8,
+    "originalBotFieldsRetained": true,
+    "credentialBytesRetained": true,
+    "storedPreferencesRetained": true,
+    "rendererErrors": [],
+    "modelRequestTriggered": false,
+    "userTaskTriggered": false
+  },
+  "publication": {
+    "githubPushed": false,
+    "productionNodeDeployed": false,
+    "androidOrHubDeployed": false,
+    "notarized": false
+  },
+  "evidenceDirectory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-meta-profile"
+}

@@ -1,0 +1,911 @@
+#!/usr/bin/env node
+'use strict';
+
+// Bounded desktop UI acceptance for sidebar view preferences and creator labels.
+// All profile data belongs to this run. No model, executor, or external API is run.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const os = require('node:os');
+const { _electron } = require('playwright-core');
+const { Store } = require('../src/store');
+const { fingerprint } = require('../src/build-fingerprint');
+const { waitForProfileArchive } = require('../src/unified-workspace-profile');
+const { gracefulClose, sleep } = require('./org-chart-fixtures');
+const { more } = require('./ui-helpers');
+
+const root = path.resolve(__dirname, '..');
+const evidenceBase = path.resolve(root, '../native-mainline-evidence/20261021-unified-workspace/ui');
+const canonicalApp = '/Users/mac/Applications/OpenBot.app';
+const selectedApp = process.env.OPENBOT_UNIFIED_UI_APP ? path.resolve(process.env.OPENBOT_UNIFIED_UI_APP) : '';
+const selectedExecutable = selectedApp && path.join(selectedApp, 'Contents', 'MacOS', 'OpenBot');
+if (selectedApp) {
+  const canonicalMatch = path.resolve(selectedApp) === path.resolve(canonicalApp) ||
+    (fs.existsSync(selectedApp) && fs.existsSync(canonicalApp) && fs.realpathSync(selectedApp) === fs.realpathSync(canonicalApp));
+  if (canonicalMatch) throw new Error('Refusing canonical OpenBot.app, including symlink aliases.');
+  if (path.extname(selectedApp).toLowerCase() !== '.app' || !fs.existsSync(selectedApp) || !fs.statSync(selectedApp).isDirectory()) {
+    throw new Error('OPENBOT_UNIFIED_UI_APP must name an existing owned .app bundle.');
+  }
+  if (!fs.existsSync(selectedExecutable) || !fs.statSync(selectedExecutable).isFile()) {
+    throw new Error('Candidate .app bundle has no Contents/MacOS/OpenBot executable.');
+  }
+}
+
+const nonce = crypto.randomBytes(8).toString('hex');
+const defaultEvidence = path.join(evidenceBase, 'sidebar-ui-' + new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14) + '-' + process.pid + '-' + nonce);
+const evidence = process.env.OPENBOT_UNIFIED_UI_EVIDENCE ? path.resolve(process.env.OPENBOT_UNIFIED_UI_EVIDENCE) : defaultEvidence;
+if (process.env.OPENBOT_UNIFIED_UI_EVIDENCE && !path.isAbsolute(process.env.OPENBOT_UNIFIED_UI_EVIDENCE)) {
+  throw new Error('OPENBOT_UNIFIED_UI_EVIDENCE must be an absolute new directory.');
+}
+if (process.argv.includes('--preflight')) {
+  console.log(JSON.stringify({ evidence, launchMode: selectedApp ? 'packaged-candidate' : 'source-electron',
+    targetApp: selectedApp || null, canonicalAppRefused: canonicalApp, profile: path.join(evidence, 'owned-profile') }, null, 2));
+  process.exit(0);
+}
+if (fs.existsSync(evidence)) throw new Error('Evidence directory already exists; refusing to overwrite: ' + evidence);
+fs.mkdirSync(path.dirname(evidence), { recursive: true, mode: 0o700 });
+fs.mkdirSync(evidence, { recursive: false, mode: 0o700 });
+fs.chmodSync(evidence, 0o700);
+
+const profile = path.join(evidence, 'owned-profile');
+const recovery = profile + '.unified-recovery';
+const xdgData = path.join(evidence, 'xdg-data');
+const xdgConfig = path.join(evidence, 'xdg-config');
+const xdgCache = path.join(evidence, 'xdg-cache');
+const tempDir = path.join(evidence, 'tmp');
+for (const dir of [profile, xdgData, xdgConfig, xdgCache, tempDir]) fs.mkdirSync(dir, { recursive: false, mode: 0o700 });
+const sourceStart = fingerprint(root);
+const report = {
+  schema: 'openbot.unified-workspace-sidebar-ui/1', ok: false, status: 'running',
+  evidenceDirectory: evidence, evidenceType: selectedApp ? 'packaged-candidate' : 'source-electron',
+  targetApp: selectedApp || null,
+  sourceFingerprint: { scope: 'desktop', start: sourceStart.sourceSha256, end: null, stable: null },
+  fixtureNotes: [
+    'Two distinct persisted-human creator DTOs are inserted through the real UnifiedWorkspaceService repository before launch; this is a trusted repo fixture, not multi-user login evidence.',
+    'Legacy Human/BOT/unknown creator cases come from isolated tasks.json dispatch provenance and the real service projection.',
+    'The optional state:save error and delayed-response cases wrap the production IPC handler in-process and are labeled fixtures.'
+  ],
+  runtimeIdentities: [], checks: [], screenshots: [], visualVariants: [], pageErrors: [], pageRequests: [], blockedRequests: [],
+  exits: [], archives: [], ipcFixture: { attempted: false, events: [] }, errors: [], startedAt: new Date().toISOString()
+};
+const reportPath = path.join(evidence, 'sidebar-ui-report.json');
+function writeReport() { fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 }); }
+function record(name, evidenceDetails = {}) { report.checks.push({ name, ok: true, evidence: evidenceDetails }); writeReport(); console.log('PASS ' + name); }
+function operationId(label) { return 'sidebar-ui:' + label + ':' + nonce + ':' + crypto.randomUUID(); }
+const botIds = ['sidebar-ui-bot-one', 'sidebar-ui-bot-two'];
+const bots = botIds.map((id, index) => ({
+  id, name: index ? '验收 BOT 乙' : '验收 BOT 甲', avatar: index ? 'sprout' : 'orbit', color: index ? '#99cd45' : '#075bff',
+  model: 'no-provider-ui-fixture', providerId: '', harness: 'legacy', toolsEnabled: false, containerEnabled: false,
+  persona: 'Owned sidebar UI fixture only', messages: [], files: [], skills: [], channels: {},
+  memory: { profile: '', journal: [] }, createdAt: index + 1
+}));
+const legacyIds = { human: 'sidebar-ui-legacy-human', bot: 'sidebar-ui-legacy-bot', unknown: 'sidebar-ui-legacy-unknown' };
+const legacyTasks = [
+  { id: legacyIds.human, botId: botIds[0], status: 'done', title: '历史任务：人工派发', instruction: 'Owned UI fixture', dispatchSource: 'user', createdAt: 1, endedAt: 2 },
+  { id: legacyIds.bot, botId: botIds[0], status: 'done', title: '历史任务：BOT 派发', instruction: 'Owned UI fixture', dispatchSource: 'bot', delegatorBotId: botIds[1], createdAt: 3, endedAt: 4 },
+  { id: legacyIds.unknown, botId: botIds[0], status: 'done', title: '历史任务：来源未记录', instruction: 'Owned UI fixture', createdAt: 5, endedAt: 6 }
+];
+const initialState = {
+  bots, activeId: botIds[0], primaryBotId: botIds[0], configOpen: false, botMode: 'all', activeSpaceId: '', view: 'chat',
+  sidebarViews: ['bots', 'projects', 'files'], sidebarSwitchStyle: 'tabs', showProgress: true, showToolDetails: false,
+  showBotInteractions: true, chatHistorySide: 'left', companionMode: 'natural', boardLayout: 'grid', boardDrafts: {},
+  shared: { files: [], skills: [] }
+};
+assert.equal(new Store(profile).save(initialState).ok, true, 'owned Store profile should be initialized');
+fs.writeFileSync(path.join(profile, 'config.json'), '{}\n', { mode: 0o600 });
+fs.writeFileSync(path.join(profile, 'tasks.json'), JSON.stringify({ version: 1, tasks: legacyTasks }, null, 2) + '\n', { mode: 0o600 });
+fs.writeFileSync(path.join(profile, 'ui-appearance.json'), JSON.stringify({ schema: 1, theme: 'light', language: 'zh-CN' }) + '\n', { mode: 0o600 });
+
+const env = { ...process.env };
+const secretEnv = /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD|OPENAI|ANTHROPIC|GEMINI|XAI|GROQ|DEEPSEEK|MOONSHOT|KIMI|CLAUDE|MODEL_PROVIDER|CODEX_HOME/i;
+for (const key of Object.keys(env)) {
+  if (/^(OPENBOT_|GROKBOT_)/.test(key) || secretEnv.test(key) || ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME'].includes(key)) delete env[key];
+}
+Object.assign(env, { XDG_DATA_HOME: xdgData, XDG_CONFIG_HOME: xdgConfig, XDG_CACHE_HOME: xdgCache,
+  TMPDIR: tempDir, OPENBOT_USERDATA: profile, OPENBOT_CODEX_HISTORY_SOURCES: '[]' });
+
+let app = null;
+let page = null;
+let exitPromise = null;
+let fixtureInstalled = false;
+let humanProject = null;
+const VIEW_ORDER = ['bots', 'projects', 'files'];
+const CHECKBOX = { bots: '#set-sidebar-view-bots', projects: '#set-sidebar-view-projects', files: '#set-sidebar-view-files' };
+
+async function seedCreatorRepositoryFixture() {
+  const { UnifiedWorkspaceService } = require('../src/unified-workspace-service');
+  const snapshot = { bots, spaces: [], instances: [], legacyTasks };
+  const service = new UnifiedWorkspaceService({
+    dir: path.join(profile, 'unified-workspace'), startupSpaceIds: ['personal'],
+    getSnapshot: () => structuredClone(snapshot),
+    getBot: ({ botId }) => structuredClone(bots.find(item => item.id === botId) || null),
+    getLegacyMessages: () => [],
+    describeExecution: () => ({ adapterId: 'fixture-only', hostId: 'local', transport: 'fixture', requestedModel: null, resolvedModel: null, providerId: null }),
+    execute: async () => { throw new Error('UI acceptance fixture must never execute a task'); },
+    fileOptions: { watch: false, rescanIntervalMs: 60000 }
+  });
+  try {
+    await service.files.ready();
+    service.state({ spaceId: 'personal', scopeRevision: 1 });
+    humanProject = service.command({ spaceId: 'personal', scopeRevision: 1, operationId: operationId('fixture-project'), action: 'createProject',
+      name: 'Sidebar 验收项目 ' + nonce.slice(0, 5), description: 'Persisted creator DTO display fixture.' }).entity;
+    for (const [id, name] of [['recorded-human-a', '林予'], ['recorded-human-b', '周岚']]) {
+      const taskId = 'sidebar-ui-' + id;
+      const ownerBotRef = service.botReference('personal', botIds[0]);
+      service.repository.putEntity({ spaceId: 'personal', operationId: operationId('fixture-' + id),
+        actorRef: { sourceType: 'fixture-owner', storeId: 'trusted-repo-seed', nativeId: 'owner' },
+        entity: { type: 'WorkTask', id: taskId, goal: '相同目标：' + id, acceptanceCriteria: '', ownerBotRef,
+          primaryProjectId: humanProject.id, status: 'ready', creator: { kind: 'human', id, name, avatar: '', color: '',
+            actorRef: { sourceType: 'fixture-user', storeId: 'trusted-source', nativeId: id }, evidence: { kind: 'fixture-recorded-creator' } } }
+      });
+      service.command({ spaceId: 'personal', scopeRevision: 1, operationId: operationId('fixture-relate-' + id), action: 'relate',
+        subjectRef: { type: 'WorkTask', id: taskId }, predicate: 'task_in_project', objectRef: { type: 'Project', id: humanProject.id } });
+    }
+    const view = service.state({ spaceId: 'personal', scopeRevision: 1 });
+    assert.equal(view.tasks.filter(task => task.primaryProjectId === humanProject.id).length, 2);
+    assert.deepEqual(new Set(view.tasks.filter(task => task.primaryProjectId === humanProject.id).map(task => task.creator.name)), new Set(['林予', '周岚']));
+    const legacyView = view.tasks.filter(task => Object.values(legacyIds).includes(task.sourceRef?.nativeId));
+    assert.deepEqual(legacyView.map(task => task.creator.kind).sort(), ['bot', 'human', 'unknown']);
+    assert.equal(legacyView.find(task => task.sourceRef.nativeId === legacyIds.human).creator.id, null);
+    assert.equal(legacyView.find(task => task.sourceRef.nativeId === legacyIds.bot).creator.id !== legacyView.find(task => task.sourceRef.nativeId === legacyIds.bot).ownerBotRef.id, true);
+    report.creatorFixture = {
+      kind: 'real-service-repository-init-fixture', projectName: humanProject.name,
+      persistedHumanNames: ['林予', '周岚'], legacyEvidenceKinds: ['user-without-delegator', 'valid-bot-delegator-in-scope', 'missing-dispatch-source'],
+      legacyCreators: legacyView.map(task => ({ title: task.goal, kind: task.creator.kind, evidenceKind: task.creator.evidence.kind }))
+    };
+  } finally {
+    await service.close();
+  }
+}
+
+async function launchApp() {
+  app = await _electron.launch({ executablePath: selectedExecutable || require('electron'), args: selectedExecutable ? [] : [root], cwd: root, env, timeout: 45000 });
+  exitPromise = new Promise(resolve => app.process().once('exit', (code, signal) => resolve({ code, signal })));
+  page = await app.firstWindow();
+  page.setDefaultTimeout(12000);
+  // Let Electron's nativeTheme/themeSource drive matchMedia. A Playwright
+  // default light override masks native dark-mode changes on this surface.
+  await page.emulateMedia({ colorScheme: null, reducedMotion: 'reduce' });
+  const launchIndex = report.runtimeIdentities.length;
+  page.on('pageerror', error => report.pageErrors.push({ launch: launchIndex, message: error.message }));
+  page.on('request', request => { if (/^https?:/i.test(request.url())) report.pageRequests.push({ launch: launchIndex, url: request.url() }); });
+  const network = await app.evaluate(({ BrowserWindow, session }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (win) { win.setSize(1440, 940); win.show(); }
+    globalThis.__sidebarUiNetworkBlocks = [];
+    session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+      globalThis.__sidebarUiNetworkBlocks.push({ url: details.url, resourceType: details.resourceType });
+      callback({ cancel: true });
+    });
+    return { installed: typeof session.defaultSession.webRequest.onBeforeRequest === 'function', session: 'defaultSession' };
+  });
+  assert.equal(network.installed, true);
+  report.networkEnforcement = { method: 'Electron defaultSession webRequest cancel for all HTTP/HTTPS', ...network };
+  writeReport();
+  await page.locator('#chat-input').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => !document.querySelector('#set-theme')?.disabled);
+  const identity = await app.evaluate(({ app, BrowserWindow }) => ({
+    appPath: app.getAppPath(), userData: app.getPath('userData'), packaged: app.isPackaged,
+    version: app.getVersion(), pid: process.pid, executable: process.execPath,
+    windowCount: BrowserWindow.getAllWindows().length
+  }));
+  assert.equal(identity.userData, profile, 'tested App must use the owned profile');
+  assert.equal(identity.packaged, Boolean(selectedExecutable), 'tested process must match selected launch mode');
+  const info = await page.evaluate(() => window.grokbot.info());
+  assert.equal(info?.runtime?.build?.sourceSha256, sourceStart.sourceSha256, 'runtime source fingerprint must match the source checkout');
+  if (selectedExecutable) assert.equal(fs.realpathSync(identity.executable), fs.realpathSync(selectedExecutable), 'candidate executable must actually run');
+  report.runtimeIdentities.push({ ...identity, runtimeInfo: info });
+  await page.waitForFunction(() => {
+    const switcher = document.querySelector('.ouw-switcher');
+    return switcher && switcher.querySelector('.ouw-switcher-tab, .ouw-switcher-select');
+  });
+  return page;
+}
+
+async function currentPrefs() {
+  return page.evaluate(async () => {
+    const state = await window.grokbot.loadState();
+    return { sidebarViews: state.sidebarViews, sidebarSwitchStyle: state.sidebarSwitchStyle,
+      settingsPreferencesRevision: state.settingsPreferencesRevision };
+  });
+}
+async function waitPrefs(views, style, timeout = 10000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const prefs = await currentPrefs();
+    if (JSON.stringify(prefs.sidebarViews) === JSON.stringify(views) && prefs.sidebarSwitchStyle === style) {
+      const rendered = await page.evaluate(expected => {
+        const switcher = document.querySelector('.ouw-switcher');
+        if (!switcher || switcher.dataset.style !== expected.style) return false;
+        const actual = expected.style === 'tabs'
+          ? Array.from(switcher.querySelectorAll('.ouw-switcher-tab')).map(node => node.dataset.ouwView)
+          : Array.from(switcher.querySelectorAll('.ouw-switcher-select option')).map(node => node.value);
+        return JSON.stringify(actual) === JSON.stringify(expected.views);
+      }, { views, style });
+      if (rendered) return prefs;
+    }
+    await sleep(80);
+  }
+  throw new Error('Timed out waiting for real Store/renderer sidebar preferences: ' + JSON.stringify({ views, style, actual: await currentPrefs() }));
+}
+async function waitForEval(predicate, arg, label, timeout = 10000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const value = await page.evaluate(predicate, arg);
+    if (value) return value;
+    await sleep(80);
+  }
+  throw new Error('Timed out waiting for ' + label);
+}
+async function openSettings() {
+  if (!(await page.locator('#set-mask').isVisible())) await page.locator('#btn-settings').click();
+  await page.locator('#set-mask').waitFor({ state: 'visible' });
+  await page.locator('#set-panel-general .sidebar-views-group').waitFor({ state: 'visible' });
+}
+async function closeSettings() {
+  if (await page.locator('#set-mask').isVisible()) {
+    await page.locator('#set-close').click();
+    await page.locator('#set-mask').waitFor({ state: 'hidden' });
+  }
+}
+async function setViews(targetViews, style = null) {
+  const normalized = VIEW_ORDER.filter(view => targetViews.includes(view));
+  assert(normalized.length > 0, 'at least one view must stay enabled');
+  let actual = (await currentPrefs()).sidebarViews;
+  // Add first, then remove. This exercises real checkbox input while never
+  // asking the UI to uncheck the final selected view.
+  for (const view of normalized) {
+    if (!actual.includes(view)) {
+      await page.locator(CHECKBOX[view]).check();
+      actual = (await waitPrefs([...actual, view].sort((a, b) => VIEW_ORDER.indexOf(a) - VIEW_ORDER.indexOf(b)), (await currentPrefs()).sidebarSwitchStyle)).sidebarViews;
+    }
+  }
+  for (const view of VIEW_ORDER) {
+    actual = (await currentPrefs()).sidebarViews;
+    if (actual.includes(view) && !normalized.includes(view)) {
+      assert(actual.length > 1, 'harness must preserve the final checked view');
+      await page.locator(CHECKBOX[view]).uncheck();
+      const next = actual.filter(item => item !== view);
+      await waitPrefs(next, (await currentPrefs()).sidebarSwitchStyle);
+    }
+  }
+  if (style && (await currentPrefs()).sidebarSwitchStyle !== style) {
+    await page.locator(style === 'tabs' ? '#set-sidebar-switch-style-tabs' : '#set-sidebar-switch-style-dropdown').check();
+    await waitPrefs(normalized, style);
+  }
+  await waitPrefs(normalized, style || (await currentPrefs()).sidebarSwitchStyle);
+}
+async function switcherState() {
+  return page.evaluate(() => {
+    const switcher = document.querySelector('.ouw-switcher');
+    const tabs = Array.from(document.querySelectorAll('.ouw-switcher-tab')).map(node => ({ view: node.dataset.ouwView, selected: node.getAttribute('aria-selected') === 'true' }));
+    const select = document.querySelector('.ouw-switcher-select');
+    return { style: switcher?.dataset.style || '', tabs, options: select ? Array.from(select.options).map(option => option.value) : [],
+      selectedOption: select?.value || '', activeView: document.body.dataset.ouwView || '' };
+  });
+}
+async function waitView(view) { await page.waitForFunction(expected => document.body.dataset.ouwView === expected, view); }
+async function invoke(method, value) {
+  return page.evaluate(async ({ method, value }) => window.grokbot[method](value), { method, value });
+}
+async function scopedState(spaceId = 'personal') {
+  for (let revision = 0; revision < 12; revision++) {
+    const result = await invoke('unifiedWorkspaceState', { spaceId, scopeRevision: revision });
+    if (result?.ok) return result;
+  }
+  throw new Error('Real unified-workspace:state IPC did not return for ' + spaceId);
+}
+async function capture(name, theme, locale, width, expectedTitle = humanProject.name) {
+  await page.setViewportSize({ width, height: width === 980 ? 720 : 800 });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const layout = await page.evaluate(() => {
+    const sidebar = document.querySelector('#sidebar');
+    const content = document.querySelector('.ouw-content');
+    const view = document.body.dataset.ouwView || '';
+    const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    return { locale: document.documentElement.lang, theme: dark ? 'dark' : 'light',
+      view, width: innerWidth, sidebar: sidebar ? { clientWidth: sidebar.clientWidth, scrollWidth: sidebar.scrollWidth } : null,
+      content: content ? { clientWidth: content.clientWidth, scrollWidth: content.scrollWidth, background: getComputedStyle(content).backgroundColor } : null,
+      switcher: document.querySelector('.ouw-switcher')?.dataset.style || '', title: document.querySelector('[data-ouw-title]')?.textContent || '' };
+  });
+  assert.equal(layout.locale, locale);
+  assert.equal(layout.theme, theme);
+  assert.equal(layout.view, 'projects');
+  assert(layout.title.includes(expectedTitle), 'expected project detail should remain visible during capture');
+  assert(layout.sidebar && layout.content);
+  await page.screenshot({ path: path.join(evidence, name + '.png'), animations: 'disabled' });
+  report.screenshots.push({ name: name + '.png', theme, locale, viewport: width });
+  report.visualVariants.push({ name, theme, locale, ...layout });
+  writeReport();
+}
+async function captureSettings(name, theme, locale, width) {
+  await openSettings();
+  await page.setViewportSize({ width, height: width === 980 ? 720 : 800 });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const view = await page.evaluate(() => {
+    const section = document.querySelector('[data-setting="侧边栏视角"]');
+    const text = selector => section?.querySelector(selector)?.textContent.trim() || '';
+    const checks = ['bots', 'projects', 'files'].map(name => ({
+      name, label: text('#set-sidebar-view-' + name + '-label'), note: text('#set-sidebar-view-' + name + '-note'),
+      checked: !!section?.querySelector('#set-sidebar-view-' + name)?.checked,
+      disabled: !!section?.querySelector('#set-sidebar-view-' + name)?.disabled
+    }));
+    const styleLabel = text('#set-sidebar-switch-style-label');
+    const styleOptions = Array.from(section?.querySelectorAll('.sidebar-switch-option') || []).map(node => node.innerText.trim());
+    return { locale: document.documentElement.lang, dark: matchMedia('(prefers-color-scheme: dark)').matches,
+      heading: text('#set-sidebar-views-heading'), intro: text('.sidebar-views-intro'), checks, styleLabel, styleOptions,
+      previews: Array.from(section?.querySelectorAll('.sidebar-view-preview') || []).map(node => node.innerText.trim()),
+      bounds: section ? { width: section.getBoundingClientRect().width, scrollWidth: section.scrollWidth, clientWidth: section.clientWidth } : null };
+  });
+  assert.equal(view.locale, locale);
+  assert.equal(view.dark, theme === 'dark');
+  assert(view.heading && view.intro && view.styleLabel && view.styleOptions.length === 2);
+  assert.equal(view.checks.length, 3);
+  assert(view.checks.every(item => item.label && item.note));
+  assert(view.previews.length === 2 && view.previews.every(Boolean));
+  await page.screenshot({ path: path.join(evidence, name + '.png'), animations: 'disabled' });
+  report.screenshots.push({ name: name + '.png', theme, locale, viewport: width, surface: 'sidebar-settings' });
+  report.visualVariants.push({ name, theme, locale, surface: 'sidebar-settings', ...view });
+  writeReport();
+  await closeSettings();
+}
+async function captureLongSpaceHeader(width, spaceName, projectTitle) {
+  await page.setViewportSize({ width, height: width === 980 ? 720 : 800 });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const metrics = await page.evaluate(expectedName => {
+    const rect = node => {
+      if (!node) return null;
+      const value = node.getBoundingClientRect();
+      return { x: value.x, y: value.y, left: value.left, right: value.right, top: value.top, bottom: value.bottom,
+        width: value.width, height: value.height, visible: value.width > 0 && value.height > 0,
+        disabled: !!node.disabled, text: node.textContent.trim(), title: node.title || '' };
+    };
+    const space = document.querySelector('#space-mode-trigger');
+    const board = document.querySelector('.view-tab[data-view="board"]');
+    const spaceTab = document.querySelector('.view-tab[data-view="space"]');
+    const a = space?.getBoundingClientRect();
+    const b = board?.getBoundingClientRect();
+    const overlap = !!(a && b && a.width && a.height && b.width && b.height &&
+      a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top);
+    return { width: innerWidth, documentWidth: document.documentElement.scrollWidth,
+      mode: document.body.dataset.botMode, spaceName: expectedName, space: rect(space), board: rect(board), spaceViewTab: rect(spaceTab), overlap };
+  }, spaceName);
+  await page.screenshot({ path: path.join(evidence, 'team-space-header-' + width + '.png'), animations: 'disabled' });
+  report.screenshots.push({ name: 'team-space-header-' + width + '.png', viewport: width, surface: 'long-space-header' });
+  report.visualVariants.push({ name: 'team-space-header-' + width, locale: await page.evaluate(() => document.documentElement.lang), ...metrics });
+  writeReport();
+  assert.equal(metrics.width, width);
+  assert.equal(metrics.mode, 'space');
+  assert(metrics.space?.visible && !metrics.space.disabled && metrics.space.text.includes(spaceName));
+  assert(metrics.board?.visible && !metrics.board.disabled);
+  assert.equal(metrics.overlap, false, 'long Space control and Board view control must not overlap');
+  assert(metrics.documentWidth <= width + 1, 'long Space header must not overflow the viewport');
+  record('long-name Space control and Board tab are visually separate at ' + width, metrics);
+
+  // Exercise the long-name Space mode control in its actual mode.
+  await page.locator('#space-mode-trigger').click();
+  await page.locator('#space-mode-menu').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#space-mode-trigger').getAttribute('aria-expanded'), 'true');
+  await page.keyboard.press('Escape');
+  await page.locator('#space-mode-menu').waitFor({ state: 'hidden' });
+
+  // The product intentionally pins chat while a team Space is selected;
+  // verify that the Board target receives the click without claiming a view
+  // change that this mode does not permit.
+  await page.locator('.view-tab[data-view="board"]').evaluate(node => {
+    window.__sidebarUiHeaderClick = null;
+    node.addEventListener('click', event => { window.__sidebarUiHeaderClick = { trusted: event.isTrusted }; }, { once: true, capture: true });
+  });
+  await page.locator('.view-tab[data-view="board"]').click();
+  const boardInSpaceMode = await page.evaluate(() => ({ click: window.__sidebarUiHeaderClick, view: document.body.dataset.view,
+    pressed: document.querySelector('.view-tab[data-view="board"]')?.getAttribute('aria-pressed') }));
+  assert.deepEqual(boardInSpaceMode, { click: { trusted: true }, view: 'chat', pressed: 'false' });
+  record('long-name Space control opens and Board tab receives a real click at ' + width, { metrics, boardInSpaceMode });
+  await page.locator('.ouw-switcher-tab[data-ouw-view="projects"]').click();
+  await waitView('projects');
+  await page.locator('.ouw-project-title').filter({ hasText: projectTitle }).click();
+  await page.locator('[data-ouw-title]').filter({ hasText: projectTitle }).waitFor({ state: 'visible' });
+}
+async function setTheme(theme) {
+  const result = await invoke('setAppearance', theme);
+  assert.equal(result?.ok, true, 'appearance must use the actual local setting IPC');
+  const preference = await page.evaluate(async () => window.grokbot.getAppearance());
+  assert.equal(preference.effective, theme);
+  await page.waitForFunction(value => window.matchMedia('(prefers-color-scheme: dark)').matches === (value === 'dark'), theme);
+}
+async function setLanguage(language) {
+  const result = await invoke('setLanguage', language);
+  assert.equal(result?.ok, true, 'language must use actual local setting IPC');
+  const preference = await page.evaluate(async () => window.grokbot.getAppearance());
+  assert.equal(preference.language, language);
+}
+async function installIpcFixture() {
+  const result = await app.evaluate(({ ipcMain }) => {
+    const channel = 'state:save';
+    const registry = ipcMain._invokeHandlers;
+    const original = registry instanceof Map ? registry.get(channel) : null;
+    if (typeof original !== 'function') return { installed: false, reason: 'production state:save handler unavailable' };
+    globalThis.__sidebarUiIpc = { channel, original, failNext: false, holdNext: false, held: null, events: [] };
+    ipcMain.removeHandler(channel);
+    ipcMain.handle(channel, async (...args) => {
+      const fixture = globalThis.__sidebarUiIpc;
+      if (fixture.failNext) {
+        fixture.failNext = false;
+        fixture.events.push({ kind: 'write-error-fixture', productionHandlerCalled: false, at: Date.now() });
+        return { ok: false, code: 'SIDEBAR_UI_FIXTURE_WRITE_FAILED', message: 'bounded UI fixture write failure' };
+      }
+      fixture.events.push({ kind: 'production-save-request', productionHandlerCalled: true, at: Date.now() });
+      const response = await fixture.original(...args);
+      if (fixture.holdNext) {
+        fixture.holdNext = false;
+        fixture.held = { response, release: null };
+        fixture.events.push({ kind: 'delayed-real-response-fixture', productionHandlerCalled: true, actualResponseOk: response?.ok === true, at: Date.now() });
+        await new Promise(resolve => { fixture.held.release = resolve; });
+        fixture.held = null;
+      }
+      return response;
+    });
+    return { installed: true };
+  });
+  report.ipcFixture.attempted = true;
+  report.ipcFixture.installed = result.installed;
+  report.ipcFixture.installReason = result.reason || null;
+  fixtureInstalled = result.installed;
+  return result;
+}
+async function closeApp() {
+  if (!app) return;
+  const closing = app;
+  if (fixtureInstalled) {
+    const restored = await app.evaluate(({ ipcMain }) => {
+      const fixture = globalThis.__sidebarUiIpc;
+      if (!fixture) return { restored: false, reason: 'fixture missing' };
+      if (fixture.held?.release) fixture.held.release();
+      ipcMain.removeHandler(fixture.channel);
+      ipcMain.handle(fixture.channel, fixture.original);
+      return { restored: true, events: fixture.events };
+    });
+    report.ipcFixture.events = restored.events || report.ipcFixture.events;
+    fixtureInstalled = false;
+  }
+  try {
+    const blocked = await app.evaluate(() => globalThis.__sidebarUiNetworkBlocks || []);
+    report.blockedRequests.push(...blocked.map(item => ({ ...item, launch: report.runtimeIdentities.length - 1 })));
+  } catch (error) { report.errors.push({ stage: 'network-evidence', message: error.message }); }
+  const proof = await gracefulClose(closing, evidence);
+  app = null; page = null;
+  const exit = await Promise.race([exitPromise || Promise.resolve(null), new Promise(resolve => setTimeout(() => resolve(null), 5000))]);
+  report.exits.push({ ...exit, graceful: proof.graceful, processSignalSent: proof.processSignalSent, lifecycle: proof.lifecycle });
+  assert(exit && exit.code === 0 && exit.signal === null, 'Electron must exit through normal app.quit: ' + JSON.stringify(exit));
+  const archive = await waitForProfileArchive({ home: profile, archiveRoot: recovery, timeoutMs: 120000 });
+  assert.equal(archive.status, 'complete', 'profile archive must complete after normal exit');
+  const marker = JSON.parse(fs.readFileSync(path.join(profile, '.unified-workspace-profile.json'), 'utf8'));
+  assert(marker.lastPostUpgradeArchive, 'profile marker must include post-upgrade archive');
+  report.archives.push({ status: archive.status, archiveDirectory: archive.archiveDirectory || archive.destination || marker.lastPostUpgradeArchive,
+    markerArchive: marker.lastPostUpgradeArchive, normalExit: proof.exitCode === 0 && proof.signalCode === null });
+  writeReport();
+}
+
+(async () => {
+  try {
+    await seedCreatorRepositoryFixture();
+    await launchApp();
+    const initial = await currentPrefs();
+    assert.deepEqual(initial.sidebarViews, VIEW_ORDER);
+    assert.equal(initial.sidebarSwitchStyle, 'tabs');
+    await waitView('bots');
+    const initialSwitcher = await switcherState();
+    assert.deepEqual(initialSwitcher.tabs.map(item => item.view), VIEW_ORDER);
+    record('default preferences render all three views as tabs', { persisted: initial, switcher: initialSwitcher });
+
+    await openSettings();
+    for (let mask = 1; mask <= 7; mask++) {
+      const target = VIEW_ORDER.filter((_, index) => mask & (1 << index));
+      await setViews(target, 'tabs');
+      const state = await switcherState();
+      assert.deepEqual(state.tabs.map(item => item.view), target, 'only selected views should render as tabs for mask ' + mask);
+      if (target.length === 1) {
+        const selected = CHECKBOX[target[0]];
+        assert.equal(await page.locator(selected).isChecked(), true);
+        assert.equal(await page.locator(selected).isDisabled(), true, 'last selected view should be disabled');
+      }
+      record('real checkbox combination ' + target.join('+') + ' keeps selected tabs and protects the last view', { target, state });
+    }
+    await setViews(['bots', 'files'], 'tabs');
+    await closeSettings();
+    await page.locator('.ouw-switcher-tab[data-ouw-view="bots"]').focus();
+    await page.keyboard.press('ArrowRight'); await waitView('files');
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.ouwView), 'files');
+    await page.keyboard.press('Home'); await waitView('bots');
+    await page.keyboard.press('ArrowLeft'); await waitView('files');
+    assert.deepEqual((await switcherState()).tabs.map(item => item.view), ['bots', 'files']);
+    record('tab keyboard traverses only visible views', { path: ['bots', 'files', 'bots', 'files'], visible: ['bots', 'files'] });
+
+    await openSettings();
+    await page.locator('#set-sidebar-switch-style-dropdown').check();
+    await waitPrefs(['bots', 'files'], 'dropdown');
+    await closeSettings();
+    let dropdown = await switcherState();
+    assert.deepEqual(dropdown.options, ['bots', 'files']);
+    await page.locator('.ouw-switcher-select').selectOption('bots'); await waitView('bots');
+    assert.deepEqual((await switcherState()).options, ['bots', 'files']);
+    if (process.env.OPENBOT_UNIFIED_UI_NATIVE_CUA === '1') {
+      await page.evaluate(() => {
+        const select = document.querySelector('.ouw-switcher-select');
+        if (!select) throw new Error('Native dropdown select is missing.');
+        window.__sidebarNativeDropdownChanges = [];
+        select.addEventListener('change', event => {
+          window.__sidebarNativeDropdownChanges.push({ isTrusted: event.isTrusted === true,
+            value: select.value, activeView: document.body.dataset.ouwView || '', at: Date.now() });
+        });
+      });
+      const before = await page.evaluate(() => {
+        const select = document.querySelector('.ouw-switcher-select');
+        const rect = select.getBoundingClientRect();
+        return { viewport: { width: innerWidth, height: innerHeight, devicePixelRatio },
+          options: Array.from(select.options).map(option => option.value), value: select.value,
+          activeView: document.body.dataset.ouwView || '',
+          rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height,
+            left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom } };
+      });
+      assert.deepEqual(before.options, ['bots', 'files']);
+      assert.equal(before.value, 'bots');
+      assert.equal(before.activeView, 'bots');
+      const identity = report.runtimeIdentities[report.runtimeIdentities.length - 1] || {};
+      const ready = { status: 'ready', targetApp: selectedApp || null,
+        identity: { pid: identity.pid || null, executable: identity.executable || null,
+          appPath: identity.appPath || null, userData: identity.userData || null, packaged: identity.packaged === true },
+        ...before };
+      report.nativeDropdownCua = ready;
+      fs.writeFileSync(path.join(evidence, 'native-dropdown-keyboard-ready.json'), JSON.stringify(ready, null, 2) + '\n', { mode: 0o600 });
+      await page.screenshot({ path: path.join(evidence, 'native-dropdown-keyboard-ready.png'), animations: 'disabled' });
+      writeReport();
+      console.log('READY_NATIVE_DROPDOWN_CUA ' + JSON.stringify(ready));
+      const timeoutMs = Number(process.env.OPENBOT_UNIFIED_UI_NATIVE_CUA_TIMEOUT_MS) || 60000;
+      try {
+        await page.waitForFunction(() => {
+          const select = document.querySelector('.ouw-switcher-select');
+          return select?.value === 'files' && document.body.dataset.ouwView === 'files' &&
+            (window.__sidebarNativeDropdownChanges || []).some(change => change.isTrusted &&
+              change.value === 'files' && change.activeView === 'files');
+        }, null, { timeout: timeoutMs });
+      } catch (error) {
+        report.nativeDropdownCua = { ...ready, status: 'timed-out', timeoutMs, message: error.message };
+        writeReport();
+        throw error;
+      }
+      const after = await page.evaluate(() => ({ viewport: { width: innerWidth, height: innerHeight, devicePixelRatio },
+        value: document.querySelector('.ouw-switcher-select')?.value || '', activeView: document.body.dataset.ouwView || '',
+        changes: window.__sidebarNativeDropdownChanges || [] }));
+      const trustedChange = after.changes.find(change => change.isTrusted && change.value === 'files' && change.activeView === 'files');
+      assert(trustedChange, 'CUA must cause a trusted native select change to Files.');
+      assert.equal(after.value, 'files');
+      assert.equal(after.activeView, 'files');
+      report.nativeDropdownCua = { status: 'passed', targetApp: selectedApp || null, identity: ready.identity,
+        before, after, trustedChange };
+      fs.writeFileSync(path.join(evidence, 'native-dropdown-keyboard-result.json'), JSON.stringify(report.nativeDropdownCua, null, 2) + '\n', { mode: 0o600 });
+      await page.screenshot({ path: path.join(evidence, 'native-dropdown-keyboard-result.png'), animations: 'disabled' });
+      writeReport();
+      record('native CUA keyboard changes the dropdown to Files through a trusted event', report.nativeDropdownCua);
+    } else {
+      await page.locator('.ouw-switcher-select').selectOption('files'); await waitView('files');
+      report.pendingChecks = (report.pendingChecks || []).concat(['SV02-dropdown-keyboard traversal: native select keyboard input requires separate foreground-system verification; Playwright ArrowDown did not move its value.']);
+    }
+    assert.deepEqual((await switcherState()).options, ['bots', 'files']);
+    record('dropdown native selection exposes and switches only visible views', { options: dropdown.options, selection: await switcherState() });
+
+    await openSettings();
+    await installIpcFixture();
+    if (fixtureInstalled) {
+      await setViews(VIEW_ORDER, 'tabs');
+      await app.evaluate(() => { globalThis.__sidebarUiIpc.failNext = true; });
+      await page.locator(CHECKBOX.files).click();
+      await page.waitForFunction(() => /失败|fail/i.test(document.querySelector('#set-sidebar-views-status')?.textContent || ''));
+      assert.deepEqual((await currentPrefs()).sidebarViews, VIEW_ORDER, 'failed state:save must retain actual stored preferences');
+      assert.equal(await page.locator(CHECKBOX.files).isChecked(), true, 'failed state:save should restore the checkbox from persisted preferences');
+      assert.deepEqual((await switcherState()).tabs.map(item => item.view), VIEW_ORDER);
+      record('bounded write-error fixture returns the real Store value without falsely accepting the change', { status: await page.locator('#set-sidebar-views-status').textContent() });
+
+      await app.evaluate(() => { globalThis.__sidebarUiIpc.holdNext = true; });
+      await page.locator(CHECKBOX.projects).uncheck();
+      const held = await app.evaluate(async () => {
+        const deadline = Date.now() + 10000;
+        while (Date.now() < deadline) {
+          if (globalThis.__sidebarUiIpc?.held) return true;
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        return false;
+      });
+      assert.equal(held, true, 'the real production handler should reach the bounded response hold');
+      const busyState = await page.evaluate(() => ({
+        checkboxes: ['bots', 'projects', 'files'].map(name => document.querySelector('#set-sidebar-view-' + name)?.disabled),
+        styles: ['tabs', 'dropdown'].map(name => document.querySelector('#set-sidebar-switch-style-' + name)?.disabled),
+        reset: document.querySelector('#set-sidebar-views-reset')?.disabled
+      }));
+      assert.deepEqual(busyState, { checkboxes: [true, true, true], styles: [true, true], reset: true },
+        'all preference controls should be disabled while the real save response is pending');
+      const eventCountWhileHeld = await app.evaluate(() => globalThis.__sidebarUiIpc.events.length);
+      await page.locator('#set-sidebar-view-bots').evaluate(node => node.click());
+      await page.locator('#set-sidebar-switch-style-tabs').evaluate(node => node.click());
+      await page.locator('#set-sidebar-views-reset').evaluate(node => node.click());
+      assert.equal(await app.evaluate(() => globalThis.__sidebarUiIpc.events.length), eventCountWhileHeld,
+        'disabled quick interactions must not issue additional state:save IPC calls');
+      assert.deepEqual((await currentPrefs()).sidebarViews, ['bots', 'files']);
+      const latestSave = await page.evaluate(async () => {
+        const latest = await window.grokbot.loadState();
+        latest.sidebarSwitchStyle = 'dropdown';
+        return window.grokbot.saveState(latest);
+      });
+      assert.equal(latestSave?.ok, true, 'concurrent latest state must use the real state:save production handler');
+      await app.evaluate(() => { globalThis.__sidebarUiIpc.held?.release?.(); });
+      await waitPrefs(['bots', 'files'], 'dropdown');
+      assert.deepEqual((await switcherState()).options, ['bots', 'files']);
+      report.ipcFixture.events = await app.evaluate(() => globalThis.__sidebarUiIpc?.events || []);
+      record('delayed production save response rereads the newer persisted preference authority', { latest: await currentPrefs(), fixtureEvents: report.ipcFixture.events });
+    } else {
+      report.ipcFixture.skipped = 'production state:save handler unavailable; no write-error or stale-response claim';
+      report.pendingChecks = (report.pendingChecks || []).concat(['SV03-write-error-and-delayed-real-response-fixture']);
+    }
+
+    // Return to a reviewable state, then use actual UI clicks and IPC to preserve
+    // project/task/thread records and both composers while the current view hides.
+    await setViews(VIEW_ORDER, 'tabs');
+    await closeSettings();
+    await page.locator('#chat-input').fill('旧聊天草稿：跨工作视角保留');
+    const personalState = await scopedState('personal');
+    assert(personalState.bots.length >= 2);
+    const botRef = personalState.bots.find(item => item.botId === botIds[0]) || personalState.bots[0];
+    const taskResult = await invoke('unifiedWorkspaceCommand', { spaceId: 'personal', scopeRevision: 1, operationId: operationId('ipc-task'),
+      action: 'createTask', ownerBotRef: { type: 'BotInstanceRef', id: botRef.id }, primaryProjectId: humanProject.id,
+      goal: '实际 IPC 创建的侧栏任务 ' + nonce.slice(0, 5), acceptanceCriteria: 'Only metadata, no task run.' });
+    assert.equal(taskResult.ok, true);
+    const threadResult = await invoke('unifiedWorkspaceCommand', { spaceId: 'personal', scopeRevision: 1, operationId: operationId('ipc-thread'),
+      action: 'createThread', botRef: { type: 'BotInstanceRef', id: botRef.id }, taskId: taskResult.entity.id,
+      title: '实际 IPC 创建的侧栏会话 ' + nonce.slice(0, 5) });
+    assert.equal(threadResult.ok, true);
+    const projectState = await scopedState('personal');
+    assert(projectState.projects.some(item => item.id === humanProject.id));
+    assert(projectState.tasks.some(item => item.id === taskResult.entity.id && item.creator.kind === 'human' && item.creator.id));
+    assert(projectState.threads.some(item => item.id === threadResult.entity.id && item.creator.kind === 'human' && item.creator.id));
+    const threadDraft = '统一工作空间会话草稿：跨工作视角保留';
+    await page.locator('.ouw-switcher-tab[data-ouw-view="projects"]').click(); await waitView('projects');
+    await page.locator('.ouw-project-title').filter({ hasText: humanProject.name }).click();
+    await page.locator('.ouw-related-entity-row').first().waitFor({ state: 'visible' });
+    const persistedHumanRows = await page.locator('.ouw-related-entity-row .ouw-creator-avatar[data-creator-kind="human"][data-creator-evidence-kind="fixture-recorded-creator"]').count();
+    assert.equal(persistedHumanRows, 2, 'both trusted persisted-human DTO records must be visible');
+    const newHumanRow = await page.locator('.ouw-related-entity-row .ouw-creator-avatar[data-creator-kind="human"]').evaluateAll(nodes => nodes.map(node => node.dataset.creatorEvidenceKind));
+    assert(newHumanRow.includes('desktop-owner-command'), 'new owner-created item must display the evidence kind supplied by its real DTO');
+    record('real creator DTOs render two distinct recorded humans and the new desktop-owner Human', { persistedHumanRows, evidenceKinds: newHumanRow });
+
+    await page.locator('.ouw-switcher-tab[data-ouw-view="projects"]').click(); await waitView('projects');
+    const expectedKinds = { [legacyIds.human]: 'human', [legacyIds.bot]: 'bot', [legacyIds.unknown]: 'unknown' };
+    const legacyRows = {};
+    for (const [legacyId, expectedKind] of Object.entries(expectedKinds)) {
+      const row = page.locator('.ouw-task-row').filter({ hasText: legacyTasks.find(item => item.id === legacyId).title }).first();
+      await row.waitFor({ state: 'visible' });
+      const avatar = await row.locator('.ouw-creator-avatar').evaluate(node => ({ kind: node.dataset.creatorKind, evidence: node.dataset.creatorEvidenceKind }));
+      assert.equal(avatar.kind, expectedKind);
+      legacyRows[legacyId] = avatar;
+    }
+    assert.equal(legacyRows[legacyIds.human].evidence, 'recorded-human-role');
+    assert(legacyRows[legacyIds.bot].evidence && /dispatch/.test(legacyRows[legacyIds.bot].evidence));
+    record('legacy creator avatars follow recorded dispatch provenance, including unknown', { rows: legacyRows });
+
+    const threadRow = page.locator('.ouw-thread-row').filter({ hasText: threadResult.entity.title }).first();
+    await threadRow.waitFor({ state: 'visible' });
+    await threadRow.click();
+    await page.locator('.ouw-composer-input').waitFor({ state: 'visible' });
+    await page.locator('.ouw-composer-input').fill(threadDraft);
+    await waitForEval(async id => {
+      const result = await window.grokbot.unifiedWorkspaceDetail({ spaceId: 'personal', scopeRevision: 1, ref: { type: 'Thread', id } });
+      return result?.ok && result.draft?.text === '统一工作空间会话草稿：跨工作视角保留';
+    }, threadResult.entity.id, 'real unified-thread draft persistence');
+    const currentTitle = await page.locator('[data-ouw-title]').textContent();
+    assert(currentTitle.includes(threadResult.entity.title));
+    await openSettings();
+    await setViews(['bots', 'files'], 'tabs');
+    await closeSettings();
+    await waitView('bots');
+    assert.equal(await page.locator('[data-ouw-title]').textContent(), currentTitle, 'hidden active view should keep selected thread detail open');
+    assert.equal(await page.locator('.ouw-composer-input').inputValue(), threadDraft);
+    assert.equal(await page.locator('#chat-input').inputValue(), '旧聊天草稿：跨工作视角保留');
+    const hiddenState = await scopedState('personal');
+    assert(hiddenState.projects.some(item => item.id === humanProject.id));
+    assert(hiddenState.tasks.some(item => item.id === taskResult.entity.id));
+    assert(hiddenState.threads.some(item => item.id === threadResult.entity.id));
+    await openSettings(); await setViews(VIEW_ORDER, 'tabs'); await closeSettings();
+    await waitView('bots');
+    assert.equal(await page.locator('[data-ouw-title]').textContent(), currentTitle);
+    assert.equal(await page.locator('.ouw-composer-input').inputValue(), threadDraft);
+    assert.equal(await page.locator('#chat-input').inputValue(), '旧聊天草稿：跨工作视角保留');
+    record('hiding and restoring the active view retains selected project/task/thread records and both drafts', {
+      fallbackView: 'bots', retainedTitle: currentTitle, retainedTask: taskResult.entity.goal, retainedThread: threadResult.entity.title,
+      unifiedDraft: threadDraft, legacyDraft: '旧聊天草稿：跨工作视角保留', recordCounts: { projects: hiddenState.projects.length, tasks: hiddenState.tasks.length, threads: hiddenState.threads.length }
+    });
+
+    const retainedFileQuery = 'sidebar-query-retained-' + nonce.slice(0, 4);
+    await page.locator('.ouw-switcher-tab[data-ouw-view="files"]').click(); await waitView('files');
+    await page.locator('.ouw-search-input').fill(retainedFileQuery);
+    await waitForEval(async query => {
+      const result = await window.grokbot.unifiedWorkspaceState({ spaceId: 'personal', scopeRevision: 1 });
+      return result?.ok && result.preferences?.queries?.text === query;
+    }, retainedFileQuery, 'real Files search query preference save');
+    await openSettings(); await setViews(['bots', 'projects'], 'dropdown'); await closeSettings(); await waitView('bots');
+    await openSettings(); await setViews(VIEW_ORDER, 'dropdown'); await closeSettings();
+    await page.locator('.ouw-switcher-select').selectOption('files'); await waitView('files');
+    assert.equal(await page.locator('.ouw-search-input').inputValue(), retainedFileQuery);
+    const queryState = await scopedState('personal');
+    assert.equal(queryState.preferences.queries.text, retainedFileQuery);
+    record('Files query survives switching style and hiding/restoring the Files view', {
+      query: retainedFileQuery, style: (await currentPrefs()).sidebarSwitchStyle, visibleViews: (await switcherState()).options
+    });
+    await openSettings(); await setViews(VIEW_ORDER, 'tabs'); await closeSettings();
+
+    // Cross-space preference is global; the currently selected team content stays open.
+    const teamSpaceName = '侧栏偏好空间：长期协作与团队任务展示布局验收测试专用空间名称 ' + nonce.slice(0, 5);
+    const createdSpace = await invoke('orgWorkspaceCreate', { name: teamSpaceName, leaderBotId: botIds[0], memberBotIds: botIds });
+    assert.equal(createdSpace.rejected, undefined);
+    const space = createdSpace.spaces.at(-1);
+    assert(space?.id);
+    // IPC fixture creation broadcasts an asynchronous header refresh. Settle
+    // that projection before exercising the visible menu, as a user would.
+    await page.evaluate(() => window.OpenBotOrgWorkspaces.refresh());
+    await page.waitForTimeout(1500);
+    await more(page, '#btn-space-mode');
+    await page.locator('[data-space-mode-select="' + space.id + '"]').click();
+    await page.waitForFunction(id => document.body.dataset.botMode === 'space' &&
+      (document.querySelector('#space-mode-trigger')?.textContent || '').includes('侧栏偏好空间'), space.id);
+    const teamState = await scopedState(space.id);
+    const teamBot = teamState.bots.find(item => item.botId === botIds[0]) || teamState.bots[0];
+    const teamProject = await invoke('unifiedWorkspaceCommand', { spaceId: space.id, scopeRevision: 1, operationId: operationId('team-project'),
+      action: 'createProject', name: '空间内容保留项目 ' + nonce.slice(0, 5), description: 'Current content retention.' });
+    assert.equal(teamProject.ok, true);
+    const teamTask = await invoke('unifiedWorkspaceCommand', { spaceId: space.id, scopeRevision: 1, operationId: operationId('team-task'),
+      action: 'createTask', ownerBotRef: { type: 'BotInstanceRef', id: teamBot.id }, primaryProjectId: teamProject.entity.id, goal: '空间任务保留' });
+    assert.equal(teamTask.ok, true);
+    await page.locator('.ouw-switcher-tab[data-ouw-view="projects"]').click(); await waitView('projects');
+    await page.locator('.ouw-project-title').filter({ hasText: teamProject.entity.name }).click();
+    await page.locator('[data-ouw-title]').filter({ hasText: teamProject.entity.name }).waitFor({ state: 'visible' });
+    const teamTitle = await page.locator('[data-ouw-title]').textContent();
+    await waitForEval(async spaceId => {
+      const state = await window.grokbot.loadState();
+      return state.botMode === 'space' && state.activeSpaceId === spaceId;
+    }, space.id, 'team-space navigation persistence before the restore-defaults comparison');
+    for (const width of [980, 1280]) await captureLongSpaceHeader(width, teamSpaceName, teamProject.entity.name);
+    await page.setViewportSize({ width: 1440, height: 940 });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await openSettings();
+    await setViews(['bots', 'projects'], 'dropdown');
+    const appearanceBeforeReset = await page.evaluate(async () => window.grokbot.getAppearance());
+    const stateBeforeReset = await currentPrefs();
+    assert.deepEqual(stateBeforeReset.sidebarViews, ['bots', 'projects']);
+    assert.equal(stateBeforeReset.sidebarSwitchStyle, 'dropdown');
+    const broadBeforeReset = await page.evaluate(async () => {
+      const state = await window.grokbot.loadState();
+      return { activeId: state.activeId, primaryBotId: state.primaryBotId, botMode: state.botMode, activeSpaceId: state.activeSpaceId, view: state.view };
+    });
+    await page.locator('#set-sidebar-views-reset').click();
+    await waitPrefs(VIEW_ORDER, 'tabs');
+    const broadAfterReset = await page.evaluate(async () => {
+      const state = await window.grokbot.loadState();
+      return { activeId: state.activeId, primaryBotId: state.primaryBotId, botMode: state.botMode, activeSpaceId: state.activeSpaceId, view: state.view };
+    });
+    const appearanceAfterReset = await page.evaluate(async () => window.grokbot.getAppearance());
+    assert.deepEqual(broadAfterReset, broadBeforeReset, 'restore defaults must not change current Bot/space/chat navigation state');
+    assert.equal(appearanceAfterReset.theme, appearanceBeforeReset.theme);
+    assert.equal(appearanceAfterReset.language, appearanceBeforeReset.language);
+    await closeSettings();
+    await waitView('projects');
+    assert.equal(await page.locator('[data-ouw-title]').textContent(), teamTitle);
+    const teamAfterReset = await scopedState(space.id);
+    assert(teamAfterReset.projects.some(item => item.id === teamProject.entity.id));
+    assert(teamAfterReset.tasks.some(item => item.id === teamTask.entity.id));
+    record('global view reset in a team space changes only view preferences and retains current content/theme/language', {
+      beforePrefs: stateBeforeReset, afterPrefs: await currentPrefs(), appearanceBeforeReset, appearanceAfterReset, broadBeforeReset, broadAfterReset,
+      retainedTeamTitle: teamTitle, retainedProject: teamProject.entity.name, retainedTask: teamTask.entity.goal
+    });
+
+    // Language takes effect on the next normal launch, so capture Chinese now.
+    if (await page.locator('#space-mode-trigger').isVisible()) {
+      await page.locator('#space-mode-trigger').click();
+      await page.locator('[data-space-mode-all]').click();
+      await page.waitForFunction(() => document.body.dataset.botMode === 'all');
+    }
+    await page.locator('.ouw-switcher-tab[data-ouw-view="projects"]').click(); await waitView('projects');
+    await page.locator('.ouw-project-title').filter({ hasText: humanProject.name }).click();
+    await page.locator('[data-ouw-title]').filter({ hasText: humanProject.name }).waitFor({ state: 'visible' });
+    for (const theme of ['light', 'dark']) {
+      await setTheme(theme);
+      for (const width of [980, 1280]) await capture('zh-CN-' + theme + '-' + width, theme, 'zh-CN', width);
+    }
+    await setTheme('light');
+    await captureSettings('zh-CN-settings-light-980', 'light', 'zh-CN', 980);
+    await setTheme('dark');
+    await captureSettings('zh-CN-settings-dark-1280', 'dark', 'zh-CN', 1280);
+    await setTheme('light');
+
+    // Normal restart proves the global setting, appearance, creator DTOs, and
+    // workspace metadata survive the real profile close/reopen cycle.
+    await openSettings();
+    await setViews(['bots', 'files'], 'dropdown');
+    await closeSettings();
+    await setLanguage('en');
+    await setTheme('light');
+    await closeApp();
+    await launchApp();
+    const restarted = await currentPrefs();
+    assert.deepEqual(restarted.sidebarViews, ['bots', 'files']);
+    assert.equal(restarted.sidebarSwitchStyle, 'dropdown');
+    const appearance = await page.evaluate(async () => window.grokbot.getAppearance());
+    assert.equal(appearance.language, 'en');
+    assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
+    assert.equal((await switcherState()).style, 'dropdown');
+    assert.deepEqual((await switcherState()).options, ['bots', 'files']);
+    const restartedState = await scopedState('personal');
+    assert(restartedState.projects.some(item => item.id === humanProject.id));
+    assert(restartedState.tasks.some(item => item.id === taskResult.entity.id));
+    assert(restartedState.threads.some(item => item.id === threadResult.entity.id));
+    assert.equal(restartedState.tasks.find(item => item.id === 'sidebar-ui-recorded-human-a').creator.name, '林予');
+    assert.equal(restartedState.tasks.find(item => item.id === 'sidebar-ui-recorded-human-b').creator.name, '周岚');
+    record('normal restart persists view preferences, language, project/task/thread and recorded creators', { restarted, appearance,
+      entityCounts: { projects: restartedState.projects.length, tasks: restartedState.tasks.length, threads: restartedState.threads.length } });
+
+    // Reopen the same team space through real UI, assert its content still loads.
+    await more(page, '#btn-space-mode');
+    await page.locator('[data-space-mode-select="' + space.id + '"]').click();
+    await page.waitForFunction(id => document.body.dataset.botMode === 'space' &&
+      (document.querySelector('#space-mode-trigger')?.textContent || '').includes('侧栏偏好空间'), space.id);
+    const restartedTeam = await scopedState(space.id);
+    assert(restartedTeam.projects.some(item => item.id === teamProject.entity.id));
+    assert(restartedTeam.tasks.some(item => item.id === teamTask.entity.id));
+    record('team space current content survives normal restart', { teamProject: teamProject.entity.name, teamTask: teamTask.entity.goal });
+
+    // English is active after restart; inspect the same real content in both themes.
+    await openSettings(); await setViews(VIEW_ORDER, 'dropdown'); await closeSettings();
+    await page.locator('.ouw-switcher-select').selectOption('projects'); await waitView('projects');
+    await page.locator('.ouw-project-title').filter({ hasText: teamProject.entity.name }).click();
+    await page.locator('[data-ouw-title]').filter({ hasText: teamProject.entity.name }).waitFor({ state: 'visible' });
+    for (const theme of ['light', 'dark']) {
+      await setTheme(theme);
+      for (const width of [980, 1280]) await capture('en-' + theme + '-' + width, theme, 'en', width, teamProject.entity.name);
+    }
+    await setTheme('light');
+    await captureSettings('en-settings-light-980', 'light', 'en', 980);
+    await setTheme('dark');
+    await captureSettings('en-settings-dark-1280', 'dark', 'en', 1280);
+    await setTheme('light');
+    record('actual engineering and settings UI screenshots captured in Chinese and English, light and dark, at 980 and 1280 px', { variants: report.visualVariants.map(item => item.name) });
+
+    const finalState = await page.evaluate(async () => window.grokbot.loadState());
+    assert.deepEqual(finalState.sidebarViews, VIEW_ORDER);
+    assert.equal(finalState.sidebarSwitchStyle, 'dropdown');
+    await closeApp();
+    report.sourceFingerprint.end = fingerprint(root).sourceSha256;
+    report.sourceFingerprint.stable = report.sourceFingerprint.start === report.sourceFingerprint.end;
+    assert.equal(report.sourceFingerprint.stable, true, 'source must remain frozen during the run');
+    report.ok = !(report.pendingChecks && report.pendingChecks.length);
+    report.status = report.ok ? 'passed' : 'passed-with-pending';
+    report.finishedAt = new Date().toISOString();
+    fs.rmSync(profile, { recursive: true, force: true });
+    for (const dir of [xdgData, xdgConfig, xdgCache, tempDir]) fs.rmSync(dir, { recursive: true, force: true });
+    report.profileRemoved = !fs.existsSync(profile);
+    report.recoveryDirectoryRetained = fs.existsSync(recovery);
+  } catch (error) {
+    report.ok = false; report.status = 'failed';
+    report.errors.push({ message: error.message, stack: error.stack });
+    if (app) {
+      try { await closeApp(); } catch (closeError) { report.errors.push({ stage: 'normal-exit-and-archive', message: closeError.message, stack: closeError.stack }); }
+    }
+    report.preservedDiagnostics = { profile, recovery };
+  } finally {
+    try {
+      report.sourceFingerprint.end = fingerprint(root).sourceSha256;
+      report.sourceFingerprint.stable = report.sourceFingerprint.start === report.sourceFingerprint.end;
+    } catch (error) { report.errors.push({ stage: 'source-fingerprint-end', message: error.message }); }
+    report.finishedAt = new Date().toISOString();
+    writeReport();
+    console.log(JSON.stringify({ ok: report.ok, evidence, checks: report.checks.map(item => item.name), error: report.errors[0] || null }, null, 2));
+    if (!report.ok) process.exitCode = 1;
+  }
+})();

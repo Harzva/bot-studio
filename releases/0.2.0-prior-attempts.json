@@ -1,0 +1,47 @@
+{
+  "version": "0.2.0",
+  "policy": "Preserve incomplete and failed attempts; do not overwrite evidence or automatically rerun paid provider suites.",
+  "attempts": [
+    {
+      "name": "smoke-web-initial-107-108",
+      "status": "failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.2.0/ui-verification/prior-attempts/smoke-web-initial-107-108.log",
+      "sha256": "25791c1bb3b2e6e56f8c9cd901cccc25e110f458990058907a651e0a22093829",
+      "passed": 107,
+      "total": 108,
+      "evidenceKind": "preserved attempt summary",
+      "reason": "Existing advanced provider change handler replaced an explicit Bot model with the profile default. Fixed to adopt the default only for an empty or initial seed model; final Web regression is recorded separately."
+    },
+    {
+      "version": "0.2.0",
+      "status": "failed",
+      "kind": "mount-fixture-assertion",
+      "command": [
+        "python3",
+        "/tmp/openbot-v020-mount.py"
+      ],
+      "exitCode": 1,
+      "failure": "Assertion on diskutil ReadOnlyVolume/ReadOnlyMedia keys at line 15; this macOS reports Writable-style keys instead.",
+      "actualDiskutilFields": {
+        "Writable": false,
+        "WritableMedia": false,
+        "WritableVolume": false
+      },
+      "missingExpectedKeys": [
+        "ReadOnlyVolume",
+        "ReadOnlyMedia"
+      ],
+      "readOnlyAttachRequested": true,
+      "detached": true,
+      "temporaryMountPointRemoved": true,
+      "mountPoint": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-v020-readonly-3d51700q",
+      "scriptSha256": "4b6ec7aa7d37531958ebe9d28f600c5a29bb8fb358dd445be2196decb051f9fd",
+      "generatedAt": "2026-10-18T07:33:57.075527+00:00",
+      "productFilesChanged": false,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.2.0/final-verification/mounted-app-initial-attempt.json",
+      "evidenceKind": "preserved attempt summary",
+      "sha256": "1f09a80feedac86b8f7d1c838e3df82c5d0389b89897735cc668ea615bc4e106",
+      "correction": "Only fixture assertion changed to Writable/WritableVolume false. Same DMG passed; product files unchanged."
+    }
+  ]
+}

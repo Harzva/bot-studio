@@ -1,0 +1,172 @@
+{
+  "schema": "openbot.executor-logos-verification/1",
+  "date": "2026-10-21",
+  "version": "0.10.22",
+  "ok": true,
+  "source": {
+    "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-harness-adapters",
+    "branch": "codex/heterogeneous-harness-native",
+    "base": "43828cc737b7f78dfb197c6d6ea91e2fa7edeb5e",
+    "product": "1e0324259c1027fe5f2289ba0bd3171b5004dc7e",
+    "baseline": "a055f961f587b77262aa0150d001812c292a426b",
+    "desktop": {
+      "sourceSha256": "499551c034843ea7a3770bc491e97e8682d536f0f5739ea578876e87519a464b",
+      "files": 297
+    },
+    "node": {
+      "sourceSha256": "90e843bfd308d1fe5d7acde4999932874dc8e41e3c5b0d83284abf4c5e9ed1df",
+      "files": 145
+    }
+  },
+  "changes": [
+    "Branded selected trigger and searchable flat executor list with explicit default/available/not-detected badges.",
+    "All 19 built-in options have 18 sourced brand marks; API Pi and native Pi share the actual Earendil Pi mark.",
+    "Keyboard arrows/Home/End/Enter/Escape, focus return, outside close, unavailable guards and async catalog lifecycle retain existing host creation contract.",
+    "Unknown custom adapters use a neutral local icon; agent:dsh cannot borrow the API DeepSeek mark.",
+    "Agy display identity corrected to Google Antigravity CLI from official repository; stable ID/bin/arguments unchanged.",
+    "Native sign-in remains unverified after program detection; concise localized guidance replaces implementation details."
+  ],
+  "assets": {
+    "manifest": "renderer/assets/agent-logos/manifest.json",
+    "brands": 18,
+    "neutral": 1,
+    "localOnly": true,
+    "sources": [
+      "Integrity-checked @lobehub/icons-static-svg 1.95.1 (MIT)",
+      "Official earendil-works/pi-website favicon (MIT)",
+      "Official Aider website favicon from source repository (Apache-2.0)",
+      "Existing OpenBot project mark"
+    ],
+    "licenseNoticesRetained": true,
+    "notes": "DSH uses publisher DeepSeek mark; Codex uses product-specific mark; Pi is not Inflection Pi."
+  },
+  "tests": {
+    "targeted": {
+      "pass": 81,
+      "fail": 0,
+      "log": "final-tests.log",
+      "scope": "UI baseline, language, logo provenance/resource checks, creation, agent presets and CLI text adapter."
+    },
+    "ui": {
+      "checks": 9,
+      "screenshots": [
+        "01-new-bot-default-dsh-zh.png",
+        "10-executor-logo-list-zh.png",
+        "16-executor-picker-detail-zh.png",
+        "10b-executor-logo-list-tail-zh.png",
+        "11-executor-search-kimi.png",
+        "12-executor-search-empty.png",
+        "02-new-bot-kimi-native-zh.png",
+        "09-catalog-failure-with-retry.png",
+        "03-distinct-created-bots-zh.png",
+        "04-missing-executor-preserves-draft.png",
+        "05-created-cline-two-turn-chat.png",
+        "06-new-bot-default-dsh-en.png",
+        "07-new-bot-copilot-en.png",
+        "08-new-bot-native-en-980.png",
+        "13-executor-logo-list-en-980.png",
+        "14-executor-logo-list-dark-980.png",
+        "15-custom-adapter-neutral-logo.png"
+      ],
+      "sourceMatched": true,
+      "identities": [
+        {
+          "version": "0.10.22",
+          "appPath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-harness-adapters",
+          "packaged": false,
+          "sourceSha256": "499551c034843ea7a3770bc491e97e8682d536f0f5739ea578876e87519a464b"
+        },
+        {
+          "version": "0.10.22",
+          "appPath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-harness-adapters",
+          "packaged": false,
+          "sourceSha256": "499551c034843ea7a3770bc491e97e8682d536f0f5739ea578876e87519a464b"
+        }
+      ],
+      "teardown": [
+        {
+          "pid": 53678,
+          "exitCode": 0,
+          "signal": null,
+          "graceful": true
+        },
+        {
+          "pid": 53921,
+          "exitCode": 0,
+          "signal": null,
+          "graceful": true
+        }
+      ],
+      "externalRequests": 0,
+      "rendererErrors": 0,
+      "temporaryProfilesRemoved": true
+    },
+    "fullNpm": "Not repeated for this UI-only increment; 0.10.21 full acceptance remains historical, not claimed as a 0.10.22 run."
+  },
+  "visualReview": {
+    "agent": "/root/cxluna_logos",
+    "model": "gpt-6-luna",
+    "reasoningEffort": "max",
+    "skill": "/Users/mac/.codex-managed-agent/accounts/harzva-2a5155e0/skills/cxluna/SKILL.md",
+    "accepted": true,
+    "reviewed": [
+      "01-new-bot-default-dsh-zh.png",
+      "02-new-bot-kimi-native-zh.png",
+      "09-catalog-failure-with-retry.png",
+      "10-executor-logo-list-zh.png",
+      "10b-executor-logo-list-tail-zh.png",
+      "11-executor-search-kimi.png",
+      "12-executor-search-empty.png",
+      "13-executor-logo-list-en-980.png",
+      "14-executor-logo-list-dark-980.png",
+      "15-custom-adapter-neutral-logo.png",
+      "16-executor-picker-detail-zh.png"
+    ],
+    "finalSourceSpotcheck": [
+      "16-executor-picker-detail-zh.png",
+      "13-executor-logo-list-en-980.png",
+      "14-executor-logo-list-dark-980.png"
+    ],
+    "findings": "Brand marks clear, fallback dots absent behind loaded marks, selected guidance concise, short-window menus contained and scrollable with lower options reachable."
+  },
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261021-executor-logos",
+    "uiSourceCommit": "1e0324259c1027fe5f2289ba0bd3171b5004dc7e",
+    "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
+    "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
+    "protectedFiles": 118,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "c4cf1e423639d804b485680469ce57193bb0b7b5769cdfa61a6b08b2894bf44a",
+    "previousProtectedFiles": 96,
+    "previousFilesChanged": 0,
+    "previousInlineStyleChanged": false,
+    "addedReviewedResources": 22,
+    "note": "installedSourceSha256 is historical descriptor metadata, not this source or the actual installed App."
+  },
+  "refinementEvidence": [
+    {
+      "directory": "ui-initial-review/",
+      "notes": "Functional first run passed; visual review then refined fallback paint, Enter selection and concise guidance."
+    },
+    {
+      "directory": "ui-reviewed-before-baseline/",
+      "notes": "Updated product visually accepted before adding reviewed resources to the guard; final source run repeats the same UI after baseline metadata change."
+    }
+  ],
+  "preserved": {
+    "installedApp": "/Users/mac/Applications/OpenBot.app",
+    "installedVersion": "0.10.17",
+    "asarSha256Observed": "245b8f54df0b71550d814a283d3a1ba99ececd244b0d6f89095fd60fbfc48543",
+    "appAction": "Read-only hash verification; matches team-mode installation record. No build/install/quit/replacement or real-home launch.",
+    "parallelBranches": "No team/desktop/unified-workspace/website/Android/Hub/rightbar changes or merges."
+  },
+  "limits": [
+    "Source candidate only; no new App/DMG, GitHub push or production change.",
+    "Provider conversation checks use owned ACP executables, not real vendor accounts/models or Windows acceptance.",
+    "Custom adapters do not supply arbitrary logo URLs; they use a neutral mark.",
+    "Existing framework switching/primary-role migration is unchanged and outside this UI increment."
+  ],
+  "evidenceDirectory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-executor-logos"
+}

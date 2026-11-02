@@ -1,0 +1,72 @@
+{
+  "scope": "手机对话体验第三批（P1）：主 Bot 结果按 Markdown 子集渲染、断连提示条。仍是参考 Rakazo 手机端",
+  "baselineCommit": "17cf1d9",
+  "recordedAt": "2026-10-19T09:10:00.000Z",
+  "reference": {
+    "repo": "https://github.com/elie222/rakazo/tree/main/apps/mobile",
+    "commit": "535de9600bdd90530aa7cd954bf2d29b4a083aaf",
+    "license": "Apache-2.0",
+    "borrowed": [
+      "components/message-caption.tsx —— 主 Bot 消息走 Markdown、用户消息保持字面（Rakazo 用的是 LinkifiedText + ChatMarkdown）",
+      "components/thread-error-notice.tsx —— 连接错误用 role=alert 单独提示，不塞进消息列表"
+    ],
+    "notBorrowed": "没有引入 Markdown 依赖（CSP 是 script-src 'self'，也不该为一个子集背一个解析器）；手写 DOM 构造，任何地方不用 innerHTML。链接不渲染成可点的 <a>：这个 WebView 没有 JS 桥，点进去会直接离开对话。"
+  },
+  "changes": [
+    {
+      "id": "markdown-subset",
+      "what": "主 Bot 结果支持标题、无序/有序列表、引用、分隔线、围栏代码块、行内 **粗体** 与 `代码`；认不出来的当普通段落",
+      "why": "原来 `textContent` + pre-wrap 按字面显示，模型返回的 `**粗体**`、`- 列表`、代码块全是原文，主 Bot 的回答基本读不下去",
+      "guard": "全部 createTextNode/setAttribute 构造，零 innerHTML；用户消息仍按字面（与 Rakazo 一致）；长代码行只在代码块内横向滚，不撑破整页",
+      "files": ["integrations/android-preview/web/app.js", "integrations/android-preview/web/styles.css"]
+    },
+    {
+      "id": "link-notice",
+      "what": "Hub 连不上/已离线时，在 header 下方显示一条 role=alert 提示；文案没变就不重写 DOM",
+      "why": "原来只有 header 里 11px 的「未连接」和一行 12px 的状态字，断连很容易整段错过",
+      "guard": "进流布局，不压列表（做成浮层时实测压住了日期分隔「今天」）；离线信息只在提示条说一次，状态行不再重复",
+      "files": ["integrations/android-preview/web/index.html", "integrations/android-preview/web/app.js", "integrations/android-preview/web/styles.css"]
+    }
+  ],
+  "browserSuite": {
+    "command": "node --test test/android-mobile-ui.e2e.mjs",
+    "result": "25/25 通过（上一批 21 + 本批 4）",
+    "newCases": [
+      "a bot result renders a safe Markdown subset while user text stays literal",
+      "raw HTML inside a result is shown as text and never parsed",
+      "a disconnection shows an alert notice above the conversation and hides it on recovery",
+      "a long code line scrolls inside its block instead of widening the page"
+    ],
+    "boundary": "真 Chromium + 受控本地 HTTP 夹具，读仓库里实际发布的三个文件。不是 Android 真机证据。"
+  },
+  "mutationCheck": [
+    { "id": "m6_user_markdown", "broke": "用户原话也当 Markdown 渲染", "result": "红（fail 1）" },
+    { "id": "m7_innerhtml", "broke": "用 innerHTML 塞模型结果", "result": "红（fail 1）—— img 元素会被创建，用例拦住了" },
+    { "id": "m8_notice_never", "broke": "断连提示条永不出现", "result": "红（fail 1）" },
+    { "id": "m9_pre_visible", "broke": "代码块不横向滚（改成 overflow-x: visible）", "result": "红（fail 1）" },
+    { "id": "m10_notice_fixed", "broke": "提示条改回 fixed 浮层", "result": "红（fail 1）—— 几何断言（与第一行是否相交）拦住了" },
+    {
+      "id": "m11_offline_duplicate",
+      "broke": "断连时状态行再写一遍「已离线…」",
+      "result": "**绿（pass 1）—— 没咬住，已删掉那条断言**",
+      "why": "onOffline 写的状态行会在几十毫秒内被随后的 poll 失败（markHubUnavailable）覆盖，DOM 上稳定观察不到重复。这条断言在给假象站岗，所以移除；代码里的去重保留，但本回执不声称它被闸门覆盖。"
+    }
+  ],
+  "designDecision": {
+    "floatingVsInFlow": "Rakazo 的 ThreadErrorNotice 是「浮在 header 下方、不占列表空间」。照做之后在 412px 宽下实测压住了列表第一行（日期分隔「今天」），且和文字重叠后两边都读不清。改成进流：宁可把列表顶下去 30px，也不盖住正文；与已有的「未就绪」提示条行为一致。这条取舍由几何断言守着，改回浮层会红。"
+  },
+  "realDevice": {
+    "executed": false,
+    "why": "adb devices 仍为空（上一轮起设备已断开，kill-server/start-server 未恢复）。两张图是 412×823 浏览器夹具，不是真机证据。"
+  },
+  "notDone": [
+    { "item": "真机上看 Markdown 渲染与断连提示条", "state": "未执行", "why": "设备已断开" },
+    { "item": "链接可点", "state": "未做", "why": "WebView 无 JS 桥，点链接会离开对话；需要先有「外部链接怎么处理」的产品决定" },
+    { "item": "一次有界真实模型交办", "state": "未执行", "why": "LAN 预览服务仍是停的（见 WORKLOG 16:35）" }
+  ],
+  "evidence": {
+    "private": "~/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/android-mobile-ui-wb-03/",
+    "files": ["browser-fixture-markdown.png", "browser-fixture-offline-notice.png"],
+    "label": "浏览器夹具 412x823 截图，不是真机"
+  }
+}

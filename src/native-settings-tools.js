@@ -1,0 +1,79 @@
+'use strict';
+
+const { createToolPolicy } = require('./tools');
+const { createHash } = require('node:crypto');
+const { normalizeMcpServers } = require('./agents');
+const sessionIdentities = new WeakMap();
+const { createComputerToolBridge } = require('./computer-tool-bridge');
+const fail = code => { throw Object.assign(new Error(code), { code }); };
+const SETTINGS_INSTRUCTIONS = 'OpenBot 设置统一通过 openbot_settings MCP 的 settings_manage 管理。' +
+  '先用 actionId=settings.describe（json={"query":"设置关键词"}）查找，再精确查询动作参数。' +
+  'Primary BOT / 主 BOT 的身份由宿主核验，不由名称、提示词或传入参数决定。' +
+  '修改后核对实际回读；需要重启、尚未支持、被拒绝或取消时如实说明。' +
+  '不能通过 shell 或直接改配置文件绕过这个入口、版本检查或用户授权。' +
+  '若工具目录提供 terminal_manage，可用它控制自己的 DSH SuperTerminal 终端及经授权的插件设置；先 status，再按真实状态操作。';
+
+// A turn-local adapter, not a public HTTP endpoint. The caller's bound deps
+// must use the same abort signal; cancellation must stop any pending approval
+// or asynchronous commit, not merely stop sending its result back to the CLI.
+async function createNativeSettingsTools({ botId, guard, signal, nodePath, getDeps, abortRun, onEvent, trackDependency, runId, toolTimeoutMs, sessionScope } = {}) {
+  if (!botId || typeof guard !== 'function' || typeof getDeps !== 'function') fail('SETTINGS_HOST_INVALID');
+  const scopeSha256 = createHash('sha256').update(JSON.stringify(sessionScope ?? null)).digest('hex');
+  const local = new AbortController();
+  const boundSignal = signal ? AbortSignal.any([signal, local.signal]) : local.signal;
+  const assertCurrent = () => { if (boundSignal.aborted) fail('ABORTED'); return guard(); };
+  assertCurrent();
+  const dependencies = getDeps(boundSignal, assertCurrent);
+  const deps = Object.fromEntries(Object.keys(dependencies).map(name => [name, (args, context) => {
+    // The policy creates this child signal. It may only further restrict the
+    // host-bound lifetime, never replace the caller, scope or turn identity.
+    const operationSignal = context?.signal ? AbortSignal.any([boundSignal, context.signal]) : boundSignal;
+    const current = () => { if (operationSignal.aborted) fail('ABORTED'); return assertCurrent(); };
+    current();
+    return getDeps(operationSignal, current)[name](args, context);
+  }]));
+  const policy = createToolPolicy({ allowedTools: ['settings_manage', ...(typeof dependencies.terminalInvoke === 'function' ? ['terminal_manage'] : [])], maxSteps: 64,
+    signal: boundSignal, deps, toolTimeoutMs, context: { botId, runId },
+    onEvent, trackDependency, callModel: () => fail('NO_MODEL') });
+  let calls = 0;
+  const bridge = await createComputerToolBridge({ serverName: 'openbot_settings', nodePath,
+    nodeEnv: { ELECTRON_RUN_AS_NODE: '1' }, guard: assertCurrent, signal: boundSignal,
+    tools: policy.schemas.map(({ function: tool }) => ({ name: tool.name, description: tool.description, inputSchema: tool.parameters })),
+    call: async (name, args, id, request) => {
+      const cancel = () => { local.abort(); abortRun?.(); };
+      request.signal.addEventListener('abort', cancel, { once: true });
+      try {
+        if (request.signal.aborted) cancel();
+        assertCurrent();
+        if (calls >= 64 || policy.stop !== 'done') fail('SETTINGS_RUN_STOPPED');
+        calls++;
+        const [call] = policy.acceptReply({ content: '', tool_calls: [{ id, type: 'function',
+          function: { name, arguments: JSON.stringify(args) } }] });
+        const result = await policy.executeCall(call);
+        policy.finishBatch();
+        assertCurrent();
+        // Feedback uses the same redaction as API tools. Never return raw host
+        // errors, credentials or hidden configuration to the provider.
+        let feedback;
+        try { feedback = JSON.parse(result.content); }
+        catch (_) { feedback = { ok: false, code: 'SETTINGS_RESULT_LIMIT', error: '设置结果过长，请缩小查询范围。' }; }
+        policy.messages.splice(0, Math.max(0, policy.messages.length - 4));
+        return { ...feedback, ...(result.outcome?.code ? { code: result.outcome.code } : {}) };
+      } finally { request.signal.removeEventListener('abort', cancel); }
+    } });
+  const sessionIdentity = Object.freeze({ kind: 'native-settings-session' });
+  sessionIdentities.set(sessionIdentity, { servers: JSON.stringify(normalizeMcpServers(bridge.mcpServers)), signal: boundSignal,
+    guard: assertCurrent, identity: { capability: 'native-settings-v1', botId,
+      scopeSha256 } });
+  return { mcpServers: bridge.mcpServers, sessionIdentity, close: () => { local.abort(); return bridge.close(); }, drain: () => bridge.drain(), get calls() { return calls; } };
+}
+function nativeSettingsSessionIdentity(token, servers) {
+  const record = sessionIdentities.get(token);
+  const normalized = normalizeMcpServers(servers);
+  if (!record || record.signal.aborted || normalized.length !== 1 || normalized[0].name !== 'openbot_settings' ||
+      record.servers !== JSON.stringify(normalized)) fail('SETTINGS_SESSION_AUTHORITY_REQUIRED');
+  const outcome = record.guard();
+  if (outcome && typeof outcome.then === 'function') { Promise.resolve(outcome).catch(() => {}); fail('ASYNC_EXECUTION_GUARD'); }
+  return { ...record.identity };
+}
+module.exports = { createNativeSettingsTools, SETTINGS_INSTRUCTIONS, nativeSettingsSessionIdentity };

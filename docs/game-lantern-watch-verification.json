@@ -1,0 +1,194 @@
+{
+  "schema": "openbot.lantern-watch-verification/1",
+  "worktree": "work/native-game-quire",
+  "branch": "codex/quire-game-20261022",
+  "base": "1de6239",
+  "game": {
+    "id": "lantern-watch",
+    "name": "灯塔守夜",
+    "rulesVersion": "lantern-watch/1",
+    "seats": "3-6",
+    "rounds": "min(6, seats)",
+    "scoreKind": "points",
+    "zeroSum": false
+  },
+  "layers": {
+    "rules": "src/game-plugin/games/lantern-watch/engine.cjs",
+    "descriptor": "src/game-plugin/games/lantern-watch/game.json",
+    "registry": "src/game-registry.js",
+    "dshPlugin": "src/game-plugin/plugin.mjs (unchanged, actionId contract)",
+    "ui": "renderer/openbot-game-space.js#renderLanternWatchTable",
+    "benchmark": "src/game-benchmark.js",
+    "art": "scripts/game-lantern-watch-art.js",
+    "artLicense": "renderer/assets/game/LICENSES.md"
+  },
+  "balance": {
+    "note": "规则基准对规则基准，种子 1-400，每档 400 局",
+    "3人": {
+      "avgTurns": 12,
+      "roundsPerGame": 3,
+      "heldRate": 0.756,
+      "avgScore": [
+        2.48,
+        2.553,
+        2.502
+      ],
+      "spread": 0.073
+    },
+    "4人": {
+      "avgTurns": 20,
+      "roundsPerGame": 4,
+      "heldRate": 0.644,
+      "avgScore": [
+        3,
+        2.862,
+        3,
+        2.862
+      ],
+      "spread": 0.138
+    },
+    "5人": {
+      "avgTurns": 30,
+      "roundsPerGame": 5,
+      "heldRate": 0.681,
+      "avgScore": [
+        3.777,
+        3.667,
+        3.768,
+        3.647,
+        3.77
+      ],
+      "spread": 0.13
+    },
+    "6人": {
+      "avgTurns": 42,
+      "roundsPerGame": 6,
+      "heldRate": 0.706,
+      "avgScore": [
+        4.558,
+        4.457,
+        4.56,
+        4.46,
+        4.575,
+        4.565
+      ],
+      "spread": 0.118
+    }
+  },
+  "tests": {
+    "gameSpace": "31 passed / 0 failed (npm run test:game-space)",
+    "lanternWatch": "8 passed / 0 failed (test/game-lantern-watch.test.js)",
+    "lanternWatchDsh": "4 passed / 0 failed (test/game-lantern-watch-dsh.test.js)",
+    "browserUi": "5 checks / 5 screenshots (test/game-lantern-watch-ui.cjs)"
+  },
+  "realRuntime": {
+    "dshPlugin": "真实装载并调用 game_play 一次，宿主校验通过（规则模式零模型调用）",
+    "modelVisibility": "模型观察不含种子、他人布防与各塔灯数；只含 3 座候选塔与自己的合法动作",
+    "illegalAction": "越界 actionId 被 DSH 拒绝，牌局暂停，无规则策略接管"
+  },
+  "knownLimits": [
+    "真实 Electron e2e（test/game-lantern-watch.e2e.js）在本机跑不起来：受控沙箱禁止 /bin/ps，OpenBot 的 node 实例锁依赖它，Electron 主进程起不来。既有的 test/game-space.e2e.js 在同一环境同样失败，属环境限制而非本轮改动。界面验收改用真实 Chromium 加载真实 renderer 源码完成。",
+    "未构建 App、未安装、未合并到主线、未动已安装的 OpenBot.app 与真实用户资料。",
+    "模型回环是自有测试端点，不代表任何厂商账号或模型策略质量。",
+    "Benchmark 的跨游戏总榜混合了零和与积分制两种口径，已在界面与文档显式提示，不能当作能力结论。",
+    "固定种子组、座位轮换、统一对手与预算、超时策略、多局样本与置信区间的正式 Benchmark 协议仍待定义。"
+  ],
+  "files": {
+    "src/game-plugin/games/lantern-watch/engine.cjs": {
+      "sha256": "3aa7ce2faf903dd1803c77c0939fd505b3769f32dfe4d30476981c48fb448bbe",
+      "bytes": 16299
+    },
+    "src/game-plugin/games/lantern-watch/game.json": {
+      "sha256": "8c6b2e4de21d9c551794f4505815d2035732b3125617ee96c075ae8278080d53",
+      "bytes": 1246
+    },
+    "src/game-plugin/games/index.cjs": {
+      "sha256": "0069fa6362e1fc104b5549f77e62d61540c5df95444fb522fc268fe9010f842e",
+      "bytes": 402
+    },
+    "src/game-registry.js": {
+      "sha256": "b4f4c1e1ac5cf05943b15254a5aa9abd2cecf605cac2e35bb43e51ed4f67255a",
+      "bytes": 7136
+    },
+    "src/game-space-service.js": {
+      "sha256": "235091501b4a19933660ddd5d85b6abd8bcbc8303dbda233f5f433f3369d8cb6",
+      "bytes": 13696
+    },
+    "src/game-benchmark.js": {
+      "sha256": "9eb7f00e1b890cfa61a4fed01c6ad43848951e442811680d5a715ae2543440e0",
+      "bytes": 6661
+    },
+    "src/game-plugin/engine.cjs": {
+      "sha256": "e23ec5b364ddf98bb490945137cee36cec2be467226fa5e706a79b91ca5d151c",
+      "bytes": 16496
+    },
+    "renderer/openbot-game-space.js": {
+      "sha256": "e504097b558bcd7e3dc3fc6337fe46b22f0aca833a03a89d96e6d00546968f12",
+      "bytes": 81240
+    },
+    "renderer/openbot-game-space.css": {
+      "sha256": "6819e39bf48f34464206741f235dd9cd2de0594035ae3d512017046ac0408525",
+      "bytes": 36906
+    },
+    "renderer/openbot-game-art.js": {
+      "sha256": "331678311a6c85337a2ccdc7784f0abf38183b2d01eff19a18fa256693c3770b",
+      "bytes": 2633
+    },
+    "renderer/openbot-game-benchmark.js": {
+      "sha256": "9a7e9404631f1f50ae4feeed204e0cf04bb50f57ba4b39469322dc20a4cb810c",
+      "bytes": 16757
+    },
+    "renderer/assets/game/towers/north.svg": {
+      "sha256": "742f630377afdb4751ea7abb1de33a7a110a78aa974766b00b23ba7c35b04e0a",
+      "bytes": 1274
+    },
+    "renderer/assets/game/towers/east.svg": {
+      "sha256": "edb08bd7e8de03021a16d5db032a70207f3177b8d43bb697361ecf3edfc63e95",
+      "bytes": 1274
+    },
+    "renderer/assets/game/towers/south.svg": {
+      "sha256": "287bf314790dc0f9dbbbc35abc84528244ca954d74cfee072d566aad5ae5bff9",
+      "bytes": 1274
+    },
+    "renderer/assets/game/towers/west.svg": {
+      "sha256": "5e58d90c465280b966900fb99e8aca5dfa8057c6b4d8251e395652b30a36b8db",
+      "bytes": 1274
+    },
+    "renderer/assets/game/towers/lamp.svg": {
+      "sha256": "c145aa06362562c3e85e4039bbea8d51449069c9b49cb8c1447af771b3328d16",
+      "bytes": 963
+    },
+    "renderer/assets/game/towers/storm.svg": {
+      "sha256": "00084559f61af734df0de4bf7d67a445c5ef849cc9fc968191ea910c558e3a8f",
+      "bytes": 837
+    },
+    "renderer/assets/game/icons/lantern-watch.svg": {
+      "sha256": "cd9dc50bb1056901465650b1c08dd7ee3c627825d9b1e7a614f351194ff740ea",
+      "bytes": 704
+    },
+    "scripts/game-lantern-watch-art.js": {
+      "sha256": "863d2d14bb6dcc04a8ea65ae7373740b0f59f4692a76b6a7db98856c99221181",
+      "bytes": 7121
+    },
+    "test/game-lantern-watch.test.js": {
+      "sha256": "c07be7cbba7ae9c4085a6fe677c7f71458de70c36bf481a36f367d830f6a4072",
+      "bytes": 10702
+    },
+    "test/game-lantern-watch-dsh.test.js": {
+      "sha256": "7001ee1624ba520f0a3454f95569dd478325145ccf00be33e06c613c9d4c519c",
+      "bytes": 3637
+    },
+    "test/game-lantern-watch-ui.cjs": {
+      "sha256": "4f40c9165f74b7eab511f6913cad781642464c2b9308d115783f909264adc185",
+      "bytes": 9544
+    },
+    "docs/game-candidates.md": {
+      "sha256": "3ab9386dbeec86280ae40ad4b228cdec5385aa1af958467f73573d8bd5451e9e",
+      "bytes": 7642
+    },
+    "docs/game-lantern-watch.md": {
+      "sha256": "0da9de2c59700d2c735ba7f7a05d59ded2f28c3574396f0320f62ca2903cf902",
+      "bytes": 6510
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "@openbot/dsh-game-tycoon",
+  "version": "0.1.0",
+  "description": "DSH action plugin for the deterministic Tycoon (大富翁) rules kernel",
+  "license": "MIT",
+  "type": "module",
+  "exports": "./plugin.mjs",
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

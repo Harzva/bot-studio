@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "teamai-cli",
+  "version": "0.22.0",
+  "repository": "https://github.com/Tencent/teamai-cli",
+  "resolved": "https://registry.npmjs.org/teamai-cli/-/teamai-cli-0.22.0.tgz",
+  "integrity": "sha512-HMWxm9QsfPLMHGmiJ481PCkIAiPha0Rk2wGK5FfLRnVtwKpRb7sgJMLZkEW6AH8ETHgiTXunkrzbUb0OmlZ4xQ==",
+  "license": "MIT",
+  "licenseFile": "TEAMAI-LICENSE.txt",
+  "licenseSha256": "31154d9c1a8bd8d37b449bdbb8a04f9b4618e5d330b52b0fdb7c452414d75a41",
+  "installation": "npm ci --prefix integrations/teamai --ignore-scripts --no-audit --no-fund",
+  "upstreamModified": false,
+  "verifiedPlatform": "macOS arm64",
+  "note": "Published npm 0.22.0 differs from GitHub main 97f1e7b4021b5268f2f9ae9a8c7af5050c784501; supported commands are verified against the installed npm artifact."
+}

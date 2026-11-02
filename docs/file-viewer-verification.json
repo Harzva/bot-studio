@@ -1,0 +1,105 @@
+{
+  "round": "FILE-VIEWER",
+  "date": "2026-10-19",
+  "version": "0.9.5",
+  "feature": "通过 Bot 浏览文件：独立查看窗口（Markdown 渲染 / HTML 禁脚本静态预览 / 图片 / 视频 / 音频 / 文本），入口为空间文件列表「查看」、聊天任务产物卡片与新工具 files_present",
+  "source": {
+    "tree": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-native-ui",
+    "branch": "codex/0.9.2-native-ui",
+    "cleanStartCommit": "9dfe819 (HISTORY-MOTION 检查点)",
+    "builtAt": "2026-10-19T15:52:47.102Z",
+    "sourceSHA256": "45502b7e967327eb725f40e8353f098048b1a852df3629c8b3fde4afa9a78de3"
+  },
+  "artifacts": {
+    "dmg": "artifacts/OpenBot-0.9.5-arm64.dmg",
+    "dmgSha256": "4486b024f97adecdcff7586cae2c015e8833275750c1df1ce111fd1a78af73fc",
+    "signature": "ad-hoc; not notarized",
+    "releaseCheck": "artifacts/release-check.json (ok: true)"
+  },
+  "verification": {
+    "unitTests": {
+      "command": "npm test",
+      "result": "930/930 通过（含本轮新增：file-viewer 8 项、files_present/files_read 守卫 1 项）"
+    },
+    "fileViewerUnit": {
+      "command": "npm run test:file-viewer",
+      "result": "8/8"
+    },
+    "e2eSource": {
+      "command": "npm run test:file-viewer-e2e",
+      "result": "9/9",
+      "evidence": "screenshots/"
+    },
+    "e2ePackaged": {
+      "command": "node test/file-viewer.e2e.js <打包 OpenBot.app>",
+      "result": "9/9",
+      "evidence": "packaged-e2e/"
+    },
+    "uiBaseline": {
+      "command": "npm run check:ui-baseline",
+      "result": "ok（内联样式未动；基线扩展为 40 文件，test:ui-baseline 13/13）"
+    }
+  },
+  "e2eChecks": [
+    "空间文件列表 6 行各带「查看」按钮",
+    "Markdown 渲染：标题/列表/表格/粗体/围栏代码",
+    "原文/渲染来回切换",
+    "HTML 走 sandbox=\"\" 静态 iframe，页头标注脚本不执行",
+    "图片经协议显示；WAV 音频真实解码（readyState≥1）",
+    "文本按原文显示",
+    "查看窗口 sandbox+无 node/无主窗桥；页面不含真实路径（只有 openbot-view 令牌）",
+    "任务消息下的产物卡片点「查看」直接打开对应文件",
+    "files_present 推送渲染为持久消息卡片并落盘（重启后仍在）"
+  ],
+  "security": {
+    "pathIsolation": "渲染层只持 openbot-view://view/<token>/<名> 一次性令牌；真实路径仅在主进程令牌表（上限 8，换文件即淘汰）",
+    "protocolGating": "令牌表之外一律 404；HTML 响应叠加 CSP default-src 'none'（与 iframe sandbox 双保险）；no-store 防缓存残留",
+    "windowHardening": "查看窗口 contextIsolation+sandbox、deny window-open/will-navigate、发送方校验（reveal/system-open 只认查看窗口）",
+    "spaceResolution": "路径经 store.spaceDir + _assertInside（防穿越/符号链接）；导入三分类（文本 512KB / 媒体 200MB 复制落盘 / 其余拒绝）",
+    "electronQuirk": "实测 Electron 44 渲染进程 fetch 自定义方案必须 corsEnabled:true，否则 ERR_UNKNOWN_URL_SCHEME；协议处理器需同时注册默认与 partition session"
+  },
+  "ownership": {
+    "newFiles": [
+      "src/file-viewer.js",
+      "src/file-viewer-preload.js",
+      "renderer/file-viewer.html",
+      "renderer/file-viewer.css",
+      "renderer/file-viewer.js",
+      "renderer/openbot-markdown.js",
+      "renderer/openbot-file-cards.css",
+      "test/file-viewer.test.js",
+      "test/file-viewer.e2e.js"
+    ],
+    "modifiedFiles": [
+      "main.js",
+      "preload.js",
+      "renderer/index.html（仅 fileRow/任务卡片/file:card 订阅三处接线）",
+      "src/tools.js",
+      "src/desktop-tools.js",
+      "package.json",
+      "package-lock.json"
+    ],
+    "notTouched": [
+      "renderer/openbot-chat-layout.js|css（HISTORY-MOTION 所有）",
+      "renderer/openbot-settings.css",
+      "伙伴窗口",
+      "已安装 App"
+    ]
+  },
+  "knownLimits": [
+    "HTML 预览不执行脚本、不加载相对路径资源（单文件静态预览）",
+    "Markdown 链接不可点击（与 Android 端同一决策）",
+    "PDF 与未知类型不预览，引导用系统应用打开",
+    "超大文本（>1MB）不载入查看器，引导系统打开",
+    "视频拖动进度依赖 Range 请求（协议已实现 206/416，mp4 实机播放待人工确认）",
+    "Vault（共享仓库）文件查看、任意磁盘文件浏览未做"
+  ],
+  "baselineNote": "基线已随本轮验收扩展：id openbot-native-ui-20261019-file-viewer（uiSourceCommit 9dfe81934…，installedSourceSha256 对应当前已安装的 0.9.4/7f6a5584…），FILES 集 35→40，并入 renderer/file-viewer.html|css|js、openbot-markdown.js、openbot-file-cards.css；内联样式块未动。HISTORY-MOTION 轮收尾提交 7891482 在本轮工作期间落地、所有权已释放，故本轮可以更新基线。",
+  "install": "本轮未替换 /Users/mac/Applications/OpenBot.app（覆盖安装时它已为 HISTORY-MOTION 轮的 0.9.4/7f6a5584…，其收尾提交 7891482 落在本轮工作期间）。0.9.5 覆盖安装按既定流程（正常退出→双数据目录备份→校验替换→重启核验）并经用户确认后另行执行。",
+  "fixture": "全部测试打本地夹具与临时 userData，不联网、不调用付费模型、不触碰生产服务",
+  "commits": {
+    "feature": "8a004cd",
+    "docs": "150e248",
+    "baseline": "8339a6a"
+  }
+}

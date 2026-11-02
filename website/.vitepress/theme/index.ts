@@ -1,0 +1,18 @@
+import DefaultTheme from 'vitepress/theme'
+import ProductExperience from './ProductExperience.vue'
+import ProductLanding from './ProductLanding.vue'
+import PlatformCards from './PlatformCards.vue'
+import './custom.css'
+import './landing.css'
+import './motion.css'
+import './companion-field.css'
+import './platforms.css'
+
+export default {
+  ...DefaultTheme,
+  enhanceApp({ app }) {
+    app.component('ProductExperience', ProductExperience)
+    app.component('ProductLanding', ProductLanding)
+    app.component('PlatformCards', PlatformCards)
+  },
+}

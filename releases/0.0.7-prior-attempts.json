@@ -1,0 +1,52 @@
+{
+  "version": "0.0.7",
+  "policy": "Keep original incomplete and failing attempts; do not treat exit zero without a complete summary as passed. No paid reruns.",
+  "attempts": [
+    {
+      "name": "source unit without summary",
+      "status": "invalid",
+      "reason": "Node exited 0 with an unresolved health fixture and no final count. This is not a passing run.",
+      "correction": "Updated the VM health fixture for ExecutionHost and added a bounded referenced unit watchdog.",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.7/source-verification/unit-first.log",
+      "bytes": 48,
+      "sha256": "83fca359df337cdf5e3e53d87c1f3c50608337a7e47d14a9ebdcea48b653e932",
+      "correctedResult": {
+        "status": "passed",
+        "passed": 665,
+        "total": 665,
+        "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.7/final-verification/unit/command.log"
+      }
+    },
+    {
+      "name": "source unit diagnostic",
+      "status": "failed",
+      "reason": "Diagnostic module tracing isolated an unfulfilled health-fixture gate after execution was routed through Host.",
+      "correction": "The test fixture now constructs the same local Host boundary; no product fallback added.",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.7/source-verification/unit-debug.log",
+      "bytes": 649,
+      "sha256": "b7c4cb48a65491f69a4784e99afe8c1334897536f9410ba78de3aa84e80f2a64",
+      "correctedResult": {
+        "status": "passed",
+        "passed": 665,
+        "total": 665,
+        "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.7/final-verification/unit/command.log"
+      }
+    },
+    {
+      "name": "initial packaged native regression",
+      "status": "failed",
+      "reason": "15 cases passed; the cold-start assertion still expected exactly five runs and omitted the new actual CLI child audit run. Remaining case was not reached.",
+      "correction": "Compare complete pre/post-restart run/task ID sets and all model request counts; additionally verify unchanged Host identity. Same runtime App, no product changes.",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.7/final-verification/native-computer-use/command.log",
+      "bytes": 1393,
+      "sha256": "0903e4a6a7877bace6226e4678a8bfbbafd31478b5f3931588e9b67fd1802944",
+      "correctedResult": {
+        "status": "passed",
+        "passed": 18,
+        "total": 18,
+        "sameRuntimeApp": true,
+        "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.7/final-verification/native-computer-use-corrected/computer-use-receipt.json"
+      }
+    }
+  ]
+}

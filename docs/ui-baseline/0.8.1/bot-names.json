@@ -1,0 +1,38 @@
+{
+  "version": "0.8.1",
+  "runtimeCommit": "90874f212331dad761bb066f58c0765be9461995",
+  "sourceSha256": "1d57d90d5acb88538245340e0a188639a254456b86df3faf7552a910088459d8",
+  "app": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/OpenBot-0.8.1-bot-names-20261019/OpenBot.app",
+  "checks": {
+    "sourceNames": {
+      "checks": 20,
+      "report": "source-names/bot-names-verification.json",
+      "ok": true
+    },
+    "matrixRegression": {
+      "checks": 52,
+      "report": "board/board-verification.json",
+      "ok": true
+    },
+    "packagedNames": {
+      "checks": 20,
+      "report": "packaged-names/bot-names-verification.json",
+      "ok": true
+    },
+    "packagedWorkbench": {
+      "checks": 22,
+      "report": "packaged-workbench/workbench-verification.json",
+      "ok": true
+    }
+  },
+  "packagedCheckCount": 42,
+  "runtimeFileCount": 76,
+  "signature": "ad-hoc; not notarized",
+  "isolatedData": true,
+  "paidProvidersUsed": false,
+  "published": false,
+  "screenshots": [
+    "bot-names.png",
+    "bot-name-editor.png"
+  ]
+}

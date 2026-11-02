@@ -1,0 +1,49 @@
+{
+  "schema": "openbot.game/1",
+  "gameId": "tycoon",
+  "name": "大富翁",
+  "nameEn": "Tycoon",
+  "icon": "assets/game/icons/tycoon.svg",
+  "rulesVersion": "1.0.0",
+  "rulesDoc": "src/game-tycoon/RULES.md",
+  "engine": "src/game-tycoon/engine.cjs",
+  "policyBaseline": "src/game-tycoon/policy-baseline.cjs",
+  "players": {
+    "min": 2,
+    "max": 4,
+    "parties": "free-for-all"
+  },
+  "observation": {
+    "public": [
+      "ring board with ownership and levels",
+      "all cash and positions",
+      "dice history",
+      "event log"
+    ],
+    "private": [
+      "event deck order (never leaves the host)"
+    ],
+    "viewerPerPerspective": false,
+    "hiddenForever": [
+      "event deck order"
+    ]
+  },
+  "turnProtocol": {
+    "tool": "game_play",
+    "parameters": {
+      "actionId": "string"
+    },
+    "plugin": "@openbot/dsh-game-tycoon",
+    "pluginCatalogId": "openbot.game-tycoon"
+  },
+  "ui": {
+    "entry": "renderer/openbot-game-tycoon.js",
+    "board": "24-tile ring on an 8x6 grid with player tokens",
+    "assets": "renderer/assets/game/icons/tycoon.svg (tiles, dice and tokens are DOM-rendered from theme variables)"
+  },
+  "benchmark": {
+    "adapter": "src/game-benchmark.js",
+    "outcome": "highest final net worth wins; exact ties at the top count as draws via result.drawBotIds; bankruptcy scores 0",
+    "scoring": "net worth = cash + land price + upgrade investment (liquidation pays half, bankruptcy forfeits)"
+  }
+}

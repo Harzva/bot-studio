@@ -1,0 +1,106 @@
+{
+  "schema": "openbot.game-social-verification/1",
+  "status": "verified-independent-source-candidate",
+  "createdAt": "2026-10-22T20:02:13.379Z",
+  "branch": "codex/game-social",
+  "baseCommit": "7794404229ed354b8a9d344828fd2b2458db3ff7",
+  "productCommit": "a3bd2bfc0d5b6fb6eb4fcf76b7458dd45bb72c55",
+  "session": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/game-agent-sessions/game-social-20261022T185401Z-74ff82b0",
+  "scope": {
+    "sourceElectron": true,
+    "realIPC": true,
+    "realDshExecutor": true,
+    "modelTransport": "controlled loopback HTTP fixture",
+    "providerInference": false,
+    "packagedApp": false,
+    "formalInstall": false,
+    "cloudDeployment": false,
+    "mergedIntegration": false,
+    "humanGameSeat": false,
+    "humanLocalChat": true
+  },
+  "source": {
+    "acceptedSha256": "487e6cdcab9cd7a57fe9bd0eac688fee22e0999b1290be47a47fe702053dbdc4",
+    "finalSha256": "7df89243cdd10bcf3cafc338982367909dbfff1f000035b55827e9cfb1f13d03",
+    "files": 540,
+    "postAcceptanceRuntimeFileChanges": [
+      "renderer/ui-baseline.json"
+    ],
+    "proof": "Replaced only final descriptor hash with product descriptor hash; aggregate equals all three actual Electron acceptance runs."
+  },
+  "ui": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261023-game-social-r1",
+    "uiSourceCommit": "a3bd2bfc0d5b6fb6eb4fcf76b7458dd45bb72c55",
+    "kernelSourceCommit": "61b7a11342ef89055c2db5999d20aeb2fdb49e2c",
+    "installedSourceSha256": "cf13ae9dfed260451ef45a57ec8fd473865e906129e3283afc6278fea0f55333",
+    "protectedFiles": 253,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "84c0a1e6af87b93ee8de038e844226273a712a006c9f019cd106a4cb702a3379",
+    "review": "research/social-accepted/visual-review.md",
+    "files": {
+      "renderer/openbot-game-space.js": "a3eecb53916fdfc44f4e709638ca6aa1ed9d497bfa12b5d63a2af05248aedba3",
+      "renderer/openbot-game-space.css": "de8bc4b2a6d572cfd6ef9532cbce876527d289c4673caa9531acf4ddd19e9b9d",
+      "renderer/openbot-game-benchmark.js": "2dffcdc178bf93dc118e84379a676c144946bde7b255b9f4e8077779a6b664aa",
+      "renderer/openbot-game-benchmark.css": "05f44659626e60f23e8080a534d67f7694fd2de42f3db7d4be71f1ab46b1693d"
+    },
+    "inheritedMetadata": "kernelSourceCommit and installedSourceSha256 are inherited baseline provenance; no new installed App was produced."
+  },
+  "tests": {
+    "gameUnit": {
+      "passed": 44,
+      "failed": 0,
+      "log": "research/backend/full-game-tests-r2.tap"
+    },
+    "uiBaseline": {
+      "passed": 77,
+      "failed": 0,
+      "log": "research/backend/ui-baseline.tap"
+    },
+    "social": {
+      "checks": 13,
+      "screenshots": 15,
+      "loopbackRequests": 5,
+      "errors": [],
+      "evidence": "research/social-accepted/verification.json"
+    },
+    "completeGames": {
+      "checks": 26,
+      "screenshots": 28,
+      "loopbackRequests": 3,
+      "errors": [],
+      "evidence": "research/game-accepted/verification.json"
+    },
+    "communicationForm": {
+      "checks": [
+        "default table-talk visible",
+        "silent selected and persisted through actual form"
+      ],
+      "screenshots": 2,
+      "evidence": "research/social-form/verification.json"
+    }
+  },
+  "limits": [
+    "Local profile human identity; no cloud login/chat connection in this increment.",
+    "Bot speaks on its turn; idle chat does not dispatch model calls.",
+    "Rule speech is explicitly preset; model speech is optional and provenance labeled.",
+    "980px open-chat drawer overlays board; Pause remains accessible.",
+    "Finished tables collapse avatar bubbles/lanes; full history remains.",
+    "Communication tracks are descriptive statistics, not a complete controlled Benchmark.",
+    "No all-App or packaged-App acceptance claimed."
+  ],
+  "retainedEarlierEvidence": [
+    "research/backend/full-game-tests.tap",
+    "research/social-r1",
+    "research/social-r2",
+    "research/social-r3",
+    "research/social-r4",
+    "research/social-r5",
+    "research/social-r6",
+    "research/social-final",
+    "research/game-regression-r1",
+    "research/game-regression-final"
+  ],
+  "integration": "Reconcile product delta only. Preserve added games, recording hooks and company/team scopes. Re-register the final composition UI baseline; do not blindly copy this descriptor or renderer tree."
+}

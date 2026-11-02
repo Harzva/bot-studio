@@ -1,0 +1,137 @@
+{
+  "recorded_at": "2026-10-19T16:27:04.814205+08:00",
+  "branch": "codex/openbot-external-gateway",
+  "integration_base": "1c841e32d93f419e1f11f2099049484a0caa5c49",
+  "source_commit": "73c3722da5c080810f8455d386823d12eda51845",
+  "cherry_pick_commit": "8542bb073031ffd2e75ced3e922c15bd629b9223",
+  "source_sha256": {
+    "node/execution.js": "08c876bd033289a3167e51d19741a6497b37c448c08cd37acbc1c7102be15be3",
+    "src/execution-event-log.js": "2a490c02c2c991b1538f04b3c892e3c162a2481a94328cd193137a696b720a35",
+    "src/remote-execution.js": "196d4ac2b82b1a40f9790520cbcd646884ae958fc053c290ec5375f12b5df5ba",
+    "test/execution-event-log.test.js": "aa774747b367c6952b48fa0c9489d40283d17ca4fb01289cc3ea59bfd82752c9",
+    "test/node-event-replay.test.js": "750667df1021aa3c4b09b6113b37c722d1ef1b2cc8d2b4025323185dba517fe2",
+    "test/node-instance-lock.test.js": "e18c30a17dc76b012d773d4aab4f6498720f3f5b6aea2ffe8aba686f9b7964e3",
+    "test/remote-execution.test.js": "647cd64c4a386f91c63341dc2eaca18e2927923e884dd7d80fc997ec3752e791",
+    "package.json": "0b4736bff3edfd2129cb2a8ffa1c9f0a30ee6eaae2a6c449a80311d42672cce8"
+  },
+  "checks": [
+    {
+      "check": "core",
+      "command": [
+        "npm",
+        "test"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 46.981,
+      "passed": 916,
+      "failed": 0
+    },
+    {
+      "check": "integrations",
+      "command": [
+        "npm",
+        "run",
+        "test:integrations"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 7.98,
+      "passed": 50,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "check": "lifecycle",
+      "command": [
+        "npm",
+        "run",
+        "test:node-lifecycle"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 8.672,
+      "passed": 23,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "check": "replay",
+      "command": [
+        "node",
+        "--test",
+        "test/execution-event-log.test.js",
+        "test/node-event-replay.test.js"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 10.991,
+      "passed": 18,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "check": "replay-script",
+      "command": [
+        "npm",
+        "run",
+        "test:execution-recovery"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 7.138,
+      "passed": 18,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "check": "preview-boundary",
+      "command": [
+        "npm",
+        "run",
+        "test:android-preview"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 8.558,
+      "passed": 36,
+      "failed": 0,
+      "skipped": 0
+    }
+  ],
+  "counts_are_not_additive": true,
+  "count_notes": [
+    "replay-script repeats the same 18 checks as replay; do not add them twice.",
+    "RemoteExecution 27 checks are already included in the 916 core checks.",
+    "Preview checks use temporary homes and local HTTP/HTTPS; no Android device was used."
+  ],
+  "preview_test_dependency": {
+    "source": "sibling 0.9.3-self-hosted-hub worktree (read only, uncommitted WIP, not copied)",
+    "head": "4534dcec3bcc97c64e38fee78fec8c525dd71ae1",
+    "sha256": {
+      "src/hub-store.js": "f6a066510483c70bf14875ef61b9fdd78d148d3103d03ac73004f3c4d356c6ba",
+      "node/hub-server.js": "686c44ece8841f4db4376a0bbb98372ab528bdea1b64936fd7f408b1664d32f0"
+    }
+  },
+  "independent_review": {
+    "compatibility": "9 source-commit files do not overlap later Android/LAN commits; cherry-pick completed without conflicts.",
+    "recovery_boundaries": "No additional reproducible P1/P2 found in the bounded read-only review of replay, interrupted tasks, approvals, cursor reservations and remote reconciliation.",
+    "known_gap": "execution:reset task snapshots have no desktop consumer: the main-process Bot guard drops host-scoped reset; preload has no subscription. Existing task polling remains authoritative."
+  },
+  "paid_models_used_for_validation": false,
+  "real_browser_started": false,
+  "android_device_used": false,
+  "limits": [
+    "Kernel recovery slice only; task snapshots are not yet consumed by desktop/Hub UI.",
+    "No Electron/Node data ownership unification or automatic account/profile migration.",
+    "No phone LAN, physical Mac sleep, long-duration operation, or production restart acceptance.",
+    "Installed App, production Node and existing USB/LAN preview processes were not restarted or upgraded.",
+    "Android/mobile is now actively owned by WorkBuddy; concurrent mobile WIP is excluded from this commit. Right sidebar is untouched. Preview test dependency remains uncommitted Hub WIP.",
+    "Complete loss of both event documents cannot prove all historical cursor identifiers unique."
+  ],
+  "raw_logs": "Git-external sibling external-gateway-evidence/durable-integration-20261019-05/",
+  "final_checks": {
+    "all_7_imported_source_fingerprints_match_original_receipt": true,
+    "git_diff_check": "passed",
+    "frozen_path_guard": "Detected concurrent WorkBuddy edit to integrations/android-preview/web/index.html; preserved and excluded from Codex staging. Do not claim entire worktree clean."
+  },
+  "coordination_update": {
+    "android_owner": "WorkBuddy acknowledged ownership in shared coordination log at 2026-10-19 16:25 +08:00",
+    "phone_status": "WorkBuddy reports ADB reconnected and App still certificate-untrusted; not independently retested by Codex in this slice.",
+    "shared_worktree_policy": "Commit only explicitly owned backend integration and log paths; preserve concurrent mobile WIP."
+  }
+}

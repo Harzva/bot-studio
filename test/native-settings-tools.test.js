@@ -1,0 +1,179 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const vm = require('node:vm');
+const { createRequire } = require('node:module');
+const { spawn } = require('node:child_process');
+const { EventEmitter } = require('node:events');
+const { Store } = require('../src/store');
+const { createAgentSettingsHost } = require('../src/agent-settings-host');
+const { createNativeSettingsTools } = require('../src/native-settings-tools');
+const { TOOLS } = require('../src/tools');
+const timeout = 15000;
+function deferred() { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; }
+function fixture(t, options = {}) {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-native-settings-')));
+  let state = { primaryBotId: 'brain', bots: [{ id: 'brain', name: 'Primary BOT' }, { id: 'worker', name: 'Worker', toolsEnabled: false }] };
+  const store = new Store(home), events = [], approvals = [];
+  assert.equal(store.save(state).ok, true);
+  const host = createAgentSettingsHost({ home, getState: () => state,
+    commitState: (next, ctx) => { ctx.assertAuthorized(); const result = store.save(next); if (result.ok) state = next; return result; },
+    approve: async detail => { approvals.push(detail); return options.approve ? options.approve(detail) : true; } });
+  const bridges = [], controller = new AbortController();
+  t.after(async () => { controller.abort(); await Promise.all(bridges.map(b => b.close())); fs.rmSync(home, { force: true, recursive: true }); });
+  return { home, host, store, events, approvals, controller, get state() { return state; },
+    async bridge(botId = 'brain') {
+      const bridge = await createNativeSettingsTools({ botId, runId: 'native-settings-test', nodePath: process.execPath,
+        signal: controller.signal, guard: () => {}, abortRun: () => controller.abort(), onEvent: event => events.push(event),
+        toolTimeoutMs: options.toolTimeoutMs,
+        getDeps: signal => host.depsFor({ botId, spaceId: null }, { signal }) });
+      bridges.push(bridge); return bridge;
+    } };
+}
+function client(t, bridge) {
+  const config = bridge.mcpServers[0];
+  const child = spawn(config.command, config.args, { env: { ...process.env, ...Object.fromEntries(config.env.map(e => [e.name, e.value])) }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const events = new EventEmitter(), messages = []; let buffer = '', sequence = 0, exited = false, stderr = '';
+  child.stdin.on('error', () => {});
+  child.stdout.on('data', chunk => {
+    buffer += chunk.toString('utf8'); let end;
+    while ((end = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);
+      if (line) { messages.push(JSON.parse(line)); events.emit('message'); }
+    }
+  });
+  child.stderr.on('data', data => { stderr += data; });
+  const exit = new Promise(resolve => child.once('close', code => { exited = true; resolve(code); }));
+  t.after(async () => { if (!exited) child.kill('SIGTERM'); await exit; });
+  const send = request => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...request }) + '\n');
+  function rpc(method, params) {
+    const id = sequence++;
+    const result = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { events.removeListener('message', check); reject(new Error('MCP fixture timed out')); }, 5000);
+      function check() { const got = messages.find(m => m.id === id); if (got) { clearTimeout(timer); events.removeListener('message', check); resolve(got); } }
+      events.on('message', check);
+    });
+    send({ id, method, params }); return result;
+  }
+  return { rpc, send, exit, get stderr() { return stderr; },
+    initialize: () => rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'settings-fixture', version: '1' } }),
+    call: (actionId, args = {}) => rpc('tools/call', { name: 'settings_manage', arguments: { actionId, json: JSON.stringify(args) } }) };
+}
+
+test('MCP exposes exactly the API adapter schema and closes the read/change/readback loop on disk', { timeout }, async t => {
+  const f = fixture(t), bridge = await f.bridge(), x = client(t, bridge);
+  assert.equal((await x.initialize()).result.serverInfo.name, 'openbot_settings');
+  const list = (await x.rpc('tools/list')).result.tools;
+  assert.deepEqual(list.map(tool => tool.name), ['settings_manage']);
+  assert.deepEqual(list[0].inputSchema, TOOLS.find(tool => tool.name === 'settings_manage').params);
+  const discovery = (await x.call('settings.describe', { actionId: 'preferences.update' })).result.structuredContent.data;
+  assert.equal(discovery.items[0].status, 'allowed');
+  assert.equal(discovery.items[0].argsSchema.properties.expectedRevision.type, 'integer');
+  const before = (await x.call('preferences.read')).result.structuredContent.data;
+  assert.equal(before.profile.showProgress, true);
+  const change = (await x.call('preferences.update', { expectedRevision: before.revision, patch: { showProgress: false } })).result;
+  assert.equal(change.isError, undefined);
+  const after = (await x.call('preferences.read')).result.structuredContent.data;
+  assert.equal(after.profile.showProgress, false); assert.equal(after.revision, 1);
+  assert.equal(f.store.load().showProgress, false); assert.equal(f.approvals.length, 0);
+  const stale = (await x.call('preferences.update', { expectedRevision: 0, patch: { showProgress: true } })).result;
+  assert.equal(stale.structuredContent.code, 'STALE_REVISION'); assert.equal(f.store.load().showProgress, false);
+  assert(f.events.some(e => e.name === 'settings_manage' && e.type === 'result'));
+  const directory = path.dirname(bridge.mcpServers[0].args[0]);
+  await bridge.close(); await x.exit;
+  assert.equal(fs.existsSync(directory), false); assert.equal(x.stderr, '');
+});
+
+test('an MCP client cannot invent primary identity, change another BOT, or keep authority after replacement', { timeout }, async t => {
+  const f = fixture(t), worker = client(t, await f.bridge('worker')); await worker.initialize();
+  assert.equal((await worker.call('preferences.read')).result.structuredContent.code, 'SETTINGS_SCOPE_DENIED');
+  assert.equal((await worker.call('class.update', { botId: 'brain', expectedRevision: 0, patch: { name: 'Hijacked' } })).result.structuredContent.code, 'SETTINGS_SCOPE_DENIED');
+  const forged = await worker.rpc('tools/call', { name: 'settings_manage', arguments: { actionId: 'preferences.read', botId: 'brain' } });
+  assert.equal(forged.error.code, -32602);
+  const primary = client(t, await f.bridge()); await primary.initialize();
+  f.state.primaryBotId = 'worker';
+  assert.equal((await primary.call('preferences.update', { expectedRevision: 0, patch: { showProgress: false } })).result.structuredContent.code, 'SETTINGS_SCOPE_DENIED');
+  assert.equal(f.store.load().showProgress, true, 'Store supplies the default; denied calls leave it unchanged');
+});
+
+test('cancelling an MCP request during approval aborts the bound host context and prevents late writes', { timeout }, async t => {
+  const entered = deferred(), release = deferred(); t.after(() => release.resolve(true));
+  const f = fixture(t, { approve: async () => { entered.resolve(); return release.promise; } });
+  const bridge = await f.bridge(), x = client(t, bridge); await x.initialize();
+  x.send({ id: 'grant', method: 'tools/call', params: { name: 'settings_manage', arguments: { actionId: 'class.update',
+    json: JSON.stringify({ botId: 'worker', expectedRevision: 0, patch: { toolsEnabled: true } }) } } });
+  await entered.promise;
+  const aborted = new Promise(resolve => f.controller.signal.addEventListener('abort', resolve, { once: true }));
+  x.send({ method: 'notifications/cancelled', params: { requestId: 'grant' } });
+  await aborted; release.resolve(true); await bridge.close(); await x.exit;
+  assert.equal(f.store.load().bots.find(bot => bot.id === 'worker').toolsEnabled, false);
+});
+
+test('encoded settings credentials never enter policy call events or error feedback', { timeout }, async t => {
+  const secret = 'owned-settings-credential-493987', events = [];
+  const bridge = await createNativeSettingsTools({ botId: 'brain', nodePath: process.execPath, guard() {}, onEvent: e => events.push(e),
+    getDeps: () => ({ settingsAction: async () => { throw Object.assign(new Error('Failed with ' + secret), { code: 'FIXTURE_FAILURE' }); } }) });
+  t.after(() => bridge.close());
+  const x = client(t, bridge); await x.initialize();
+  const result = await x.call('feishu.save', { appSecret: secret });
+  assert.equal(result.result.structuredContent.code, 'FIXTURE_FAILURE');
+  assert(!JSON.stringify({ events, result }).includes(secret));
+  assert.equal(events.find(e => e.type === 'call').args.json, '[内容未保存]');
+});
+
+test('a tool deadline cancels the host operation without granting a later approval permission to write', { timeout }, async t => {
+  const entered = deferred(), release = deferred(), completed = [];
+  t.after(() => release.resolve(true));
+  const f = fixture(t, { toolTimeoutMs: 150, approve: async () => { entered.resolve(); const value = await release.promise; completed.push(true); return value; } });
+  const bridge = await f.bridge(), x = client(t, bridge); await x.initialize();
+  const pending = x.call('class.update', { botId: 'worker', expectedRevision: 0, patch: { toolsEnabled: true } });
+  await entered.promise;
+  assert.equal((await pending).result.structuredContent.code, 'TIMEOUT');
+  release.resolve(true);
+  assert.equal((await x.call('class.read', { botId: 'worker' })).result.structuredContent.code, 'SETTINGS_RUN_STOPPED');
+  assert.equal(completed.length, 1);
+  assert.equal(f.store.load().bots.find(b => b.id === 'worker').toolsEnabled, false);
+  assert.equal(f.controller.signal.aborted, false, 'policy stops this tool loop; the host operation has its own canceled deadline');
+});
+
+for (const bound of [false, true]) test('the actual desktop native chat injects and closes the bridge; workspace binding=' + bound, { timeout }, async t => {
+  const f = fixture(t), source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const bindings = require('../src/agent-workspace-binding');
+  f.state.bots[0].agent = { id: 'codex' };
+  if (bound) Object.assign(f.state.bots[0], { workspaceBinding: { workspaceId: 'aw_fixture', botId: 'workspace_primary', agentInstanceId: 'agent_' + 'a'.repeat(24) },
+    agent: { id: 'codex', transport: 'cli' }, toolsEnabled: false, executionLocation: 'local' });
+  const block = source.slice(source.indexOf('async function runAgentChat('), source.indexOf('\nfunction nativeBrowserBridgeSupported('));
+  const outputs = [], streams = new Map(); let server;
+  const run = vm.runInNewContext('(' + block + ')', {
+    require: createRequire(path.join(__dirname, '../main.js')), process, AbortController,
+    executionTarget: () => ({}),
+    executionHost: { requireCapability() {}, describe: () => ({ id: 'local' }), async runNativeTask(request) {
+      server = request.mcpServers[0]; assert.equal(server.name, 'openbot_settings');
+      if (bound) bindings.assertWorkspaceSettingsAuthority(f.state.bots[0], request.workspaceSettingsAuthority, request.mcpServers.filter(server => server.name === 'openbot_settings'));
+      else assert.equal(request.workspaceSettingsAuthority, undefined);
+      assert.match(request.prompt, /Primary BOT/);
+      const x = client(t, { mcpServers: request.mcpServers }); await x.initialize();
+      const result = (await x.call('preferences.update', { expectedRevision: 0, patch: { showProgress: false } })).result;
+      assert.equal(result.isError, undefined); return { text: 'done', model: 'fixture' };
+    } }, agents: { getSpec: () => ({ id: 'codex', cli: true }), composePrompt: messages => JSON.stringify(messages) },
+    currentState: f.state, organization: { instructions: () => '' }, store: f.store, streams,
+    botById: id => f.state.bots.find(bot => bot.id === id),
+    appObservationStatus: () => ({ supported: false }), appObservationPrompt: () => [],
+    browserRecordingHost: null, closeBrowserRecordingTurn: async () => {},
+    bindAndroidPhoneTurn: () => ({ invoke: async () => { throw new Error('This settings fixture must not invoke phone tools'); }, close: async () => {} }),
+    hasWorkspaceBinding: bindings.hasWorkspaceBinding, createWorkspaceSettingsAuthority: bindings.createWorkspaceSettingsAuthority,
+    assertWorkspaceSettingsAuthority: bindings.assertWorkspaceSettingsAuthority,
+    settingsDependencies: (botId, scope, ctx) => f.host.depsFor({ botId, spaceId: scope.spaceId }, ctx),
+    settingsToolEvent: event => outputs.push(event), assertDesktopTurn: c => c.signal.throwIfAborted(),
+    trackExecution: promise => promise, desktopTurnCanPublish: c => !c.signal.aborted,
+    toolHistory: { begin() {}, finish() {} }, finishCompanionRun() {},
+    stageDesktopTerminal(_event, _controller, channel) { assert(!fs.existsSync(path.dirname(server.args[0]))); outputs.push({ channel }); }
+  });
+  const sender = { isDestroyed: () => false, send() {} };
+  await run({ sender }, 'native-main', { botId: 'brain', agent: f.state.bots[0].agent, messages: [] });
+  await streams.get('native-main').execution;
+  assert.equal(f.store.load().showProgress, false); assert(outputs.some(e => e.channel === 'llm:done'));
+});

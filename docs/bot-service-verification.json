@@ -1,0 +1,222 @@
+{
+  "schema": 1,
+  "feature": "BOT API and MCP native management",
+  "version": "0.10.25",
+  "verifiedAt": "2026-10-21T13:13:54.437549+00:00",
+  "status": "integrated into native mainline; isolated production candidate verified; canonical installation unchanged",
+  "entry": "Settings > Application Connections > BOT API and MCP service",
+  "source": {
+    "mainline": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-harness-adapters",
+    "productCommit": "1beb8404eb52631bada4c229f8ef7ff1b0c625a1",
+    "releaseTree": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-bot-service-release",
+    "sourceSha256": "394b94c02cb54a6c413915ad952738ba770874ed815b4eac85d618c079c532df",
+    "sourceFiles": 306,
+    "uiBaseline": {
+      "ok": true,
+      "schema": 1,
+      "id": "openbot-native-ui-20261021-bot-service",
+      "uiSourceCommit": "077cabc5523e86800d44df73f2517f7448e88baa",
+      "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
+      "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
+      "protectedFiles": 123,
+      "inlineStyleBlocks": 1,
+      "protectedSha256": "f95bb07b179359f7e71956938a0a87750f8d296542ffd033ff2412b2302e01f3"
+    },
+    "parallelWip": "Desktop-pet work continued independently in the shared mainline. Release was built from committed HEAD only; no concurrent WIP was included or reset."
+  },
+  "module": {
+    "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/experiments/openbot-bot-service",
+    "commit": "5705c80846eb02058ce00350a9e78788da039662",
+    "version": "0.2.0",
+    "archive": "vendor/openbot-bot-service-0.2.0.tgz",
+    "sha256": "f94a3882c7986e310444b62a9e579781b9d0cdf3abdd0626cc9f65e694966bc7",
+    "tests": 34,
+    "demoPassed": true,
+    "isolatedNodeRuntimePassed": true
+  },
+  "tests": {
+    "npm": {
+      "exitCode": 0,
+      "corePassed": 986,
+      "coreFailed": 0,
+      "additionalGroupsPassed": true,
+      "existingBrowserSkip": 1,
+      "log": "release-npm-test.log",
+      "note": "Counts are reported per suite; overlapping suites are not added together."
+    },
+    "nativeManager": {
+      "passed": 9,
+      "failed": 0,
+      "log": "release-manager-test.log"
+    },
+    "uiBaseline": {
+      "passed": 54,
+      "failed": 0,
+      "log": "release-baseline-test.log"
+    },
+    "appConnections": {
+      "passed": 22,
+      "failed": 0,
+      "profileRemoved": true,
+      "log": "app-connections.log"
+    },
+    "sourceUi": {
+      "passed": 17,
+      "checks": [
+        "Settings exposes a real service panel without starting a listener or model call",
+        "CLI Bot remains visible with a disabled publication option",
+        "UI-created caller secrets are one-time and absent from the management snapshot",
+        "Displayed endpoints belong to the actual loopback listener",
+        "Real desktop Bot produces an API result through the existing executor",
+        "Official MCP client reuses the HTTP receipt without a second model call",
+        "Another UI-created caller cannot read the first caller receipt",
+        "External context has no desktop memory, history, other Bot or tools",
+        "UI revocation takes effect on the live HTTP listener",
+        "Stop cancels in-flight execution; restart retains its interrupted receipt",
+        "Normal app exit releases the listening port",
+        "App restart preserves publications and revocation, without automatic listening",
+        "English service page renders its localized heading",
+        "Compact service controls fit the settings content width",
+        "Model configuration remains byte-identical",
+        "Source and live runtime identities match",
+        "No renderer errors were observed"
+      ],
+      "fixtureCalls": 2,
+      "rendererErrors": [],
+      "profileRemoved": true,
+      "evidence": "source/verification.json"
+    },
+    "packagedUi": {
+      "passed": 17,
+      "fixtureCalls": 2,
+      "rendererErrors": [],
+      "profileRemoved": true,
+      "evidence": "packaged/verification.json",
+      "identities": [
+        {
+          "path": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-build.Hfx6LX/output/OpenBot-darwin-arm64/OpenBot.app/Contents/Resources/app.asar",
+          "home": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/owned-bot-service-ui-jDhu1h",
+          "packaged": true,
+          "version": "0.10.25",
+          "runtime": {
+            "schema": 1,
+            "product": "OpenBot",
+            "kind": "desktop",
+            "appVersion": "0.10.25",
+            "runtimeId": "runtime_6127614e-bc29-413a-bca2-ad4d29aad837",
+            "startedAt": 1792588257695,
+            "platform": "darwin",
+            "arch": "arm64",
+            "nodeVersion": "24.22.0",
+            "electronVersion": "44.9.0",
+            "build": {
+              "status": "manifest-recorded",
+              "scope": "desktop-source-v1",
+              "sourceSha256": "394b94c02cb54a6c413915ad952738ba770874ed815b4eac85d618c079c532df",
+              "builtAt": "2026-10-21T13:03:21.325Z"
+            }
+          }
+        },
+        {
+          "path": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-build.Hfx6LX/output/OpenBot-darwin-arm64/OpenBot.app/Contents/Resources/app.asar",
+          "home": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/owned-bot-service-ui-jDhu1h",
+          "packaged": true,
+          "version": "0.10.25",
+          "runtime": {
+            "schema": 1,
+            "product": "OpenBot",
+            "kind": "desktop",
+            "appVersion": "0.10.25",
+            "runtimeId": "runtime_43bb327a-4bcf-4037-9291-4cc31618f840",
+            "startedAt": 1792588264357,
+            "platform": "darwin",
+            "arch": "arm64",
+            "nodeVersion": "24.22.0",
+            "electronVersion": "44.9.0",
+            "build": {
+              "status": "manifest-recorded",
+              "scope": "desktop-source-v1",
+              "sourceSha256": "394b94c02cb54a6c413915ad952738ba770874ed815b4eac85d618c079c532df",
+              "builtAt": "2026-10-21T13:03:21.325Z"
+            }
+          }
+        }
+      ]
+    },
+    "sourceAndPackagedShaMatch": true,
+    "visualReview": {
+      "reviewer": "cxluna / gpt-6-luna / max",
+      "sourceAccepted": true,
+      "packagedAccepted": true,
+      "packagedScreenshots": [
+        "service-zh-light.png",
+        "service-zh-dark-980.png",
+        "service-zh-dark-980-bottom.png",
+        "service-en-light.png",
+        "service-en-dark-980-bottom.png"
+      ],
+      "blockers": []
+    },
+    "independentStaticReview": "Documentation and final manager/UI behavior accepted; no release-blocking mismatch."
+  },
+  "artifacts": {
+    "app": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T//openbot-build.Hfx6LX/output/OpenBot-darwin-arm64/OpenBot.app",
+    "asar": {
+      "path": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-build.Hfx6LX/output/OpenBot-darwin-arm64/OpenBot.app/Contents/Resources/app.asar",
+      "sha256": "d847db991c62b83b42ccf9ef092f217d8d87decaefdf51a86c6119a64f256d51"
+    },
+    "dmg": {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-bot-service-release/dist/OpenBot-0.10.25-arm64.dmg",
+      "sha256": "e7101271149af1e7b379e996e2248c85be71ba08f008b09d447ab714e07ce6b5"
+    },
+    "releaseCheckPassed": true,
+    "productionDependencies": 673,
+    "productionFiles": 68959,
+    "productionSha256": "91c74c76f291d822ceac41339a7e3c5b76d57a980b1cecde7c79f6ba51512bb1",
+    "signature": "ad-hoc; not notarized",
+    "candidateLaunchServicesRegistrationRemoved": true
+  },
+  "canonical": {
+    "path": "/Users/mac/Applications/OpenBot.app",
+    "asarSha256": "245b8f54df0b71550d814a283d3a1ba99ececd244b0d6f89095fd60fbfc48543",
+    "replaced": false,
+    "quit": false,
+    "realUserDataUsed": false,
+    "note": "Existing team-mode installation remains in place. This feature candidate is not a combined release of all parallel features."
+  },
+  "boundaries": {
+    "listener": "127.0.0.1 only; manual start after app reopen",
+    "runtime": "Existing desktop ExternalGateway/ExternalExecutor via read-only facade; no second desktop Store or NodeRuntime",
+    "bots": "Configured local API text BOTs only. CLI/ACP/workspace/remote Node BOTs excluded.",
+    "context": "Per-caller external conversations use the selected BOT persona/model; desktop private memories, chats, attachments, skills and tools are not automatically exposed.",
+    "permissions": "Per-caller credentials, read-only/call scopes, quotas and revocation. Token shown once; only its hash persisted.",
+    "cloudDeployed": false,
+    "npmPublished": false,
+    "liveProviderValidated": false,
+    "channelAdaptersConnected": false,
+    "channels": "Feishu, WeChat and mini-program backends need a separate message adapter. No platform authorization is implied."
+  },
+  "evidenceDirectory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-bot-service",
+  "knownFailuresAndDiscardedAttempts": {
+    "failures": [
+      {
+        "stage": "first full npm test",
+        "result": "981/986",
+        "cause": "Five legacy VM tests did not define the new botServiceManager main global",
+        "fix": "Added null to existing sandbox dependencies; same assertions passed. No product guard weakened."
+      },
+      {
+        "stage": "first English compact dark screenshot",
+        "cause": "Test did not wait for/apply dark media to the second Electron context; pixels were light despite filename",
+        "fix": "Applied explicit dark media and waited for matchMedia; clean release-source five screenshots accepted by CX Luna."
+      },
+      {
+        "stage": "shared mainline working-tree baseline",
+        "cause": "Parallel pet work advanced after initial snapshot and its own descriptor is not yet refreshed",
+        "fix": "Kept parallel changes intact; final build/tests use clean committed mainline 1beb840 in native-bot-service-release."
+      }
+    ],
+    "discardedCandidate": "native-bot-service first development build contains initial pet WIP snapshot and is not the final release candidate"
+  },
+  "toolingNote": "Evidence hashing first used unavailable Python hashlib.file_digest; replaced with streaming SHA-256, no source/artifact changes."
+}

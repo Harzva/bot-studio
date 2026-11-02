@@ -1,0 +1,386 @@
+{
+  "schema": 1,
+  "date": "2026-10-20",
+  "baseCommit": "6a65c1d559a92f9566b9724d48d3156ec20511ca",
+  "productCommit": "62752094aee9c51f0c539f0dd0c7e46eba3abb93",
+  "visualCommit": "b2ee857e6cb927ced499c0029ebb2aea0c6969ff",
+  "baselineCommit": "96a8109d062cfbd377a552be50493aed598d11cf",
+  "branch": "codex/dark-avatars-native",
+  "version": "0.10.13",
+  "source": {
+    "sha256": "c3f617fb774b5504465aabd122fd995465ca1fea5c39d9ac1ba0cb302eec294c",
+    "files": 247,
+    "packaged": false,
+    "installed": false
+  },
+  "ui": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-warm-night",
+    "uiSourceCommit": "62752094aee9c51f0c539f0dd0c7e46eba3abb93",
+    "kernelSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
+    "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
+    "protectedFiles": 92,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "9a94163e51454d76337a80f6856ff263ef4c74e44d057dc137fb13489a829616"
+  },
+  "scope": {
+    "newDarkStylesheet": true,
+    "originalProtectedFiles": 91,
+    "originalProtectedChanged": [
+      "renderer/desktop-pet.html",
+      "renderer/openbot-characters.js",
+      "renderer/openbot-produce-characters.js"
+    ],
+    "originalInlineUnchanged": true,
+    "staticBrandAssetsUnchanged": true,
+    "storedBotColorUnchanged": true,
+    "parallelLinuxDesktopCandidateMerged": false
+  },
+  "checks": {
+    "native": {
+      "pass": 8,
+      "checks": [
+        "English native dark chat, unchanged32identities and black solid product eyes",
+        "Real native avatar picker renders all family options",
+        "Real Board; View all fits6Botcardsat980 without changing layout or data; narrow chat",
+        "All32light-modecomputedpaintskeeporiginalappearance",
+        "Light theme retains original blue product brand and32IDs",
+        "Theme switching restores warm variant and reduce-motion disables avatar animations",
+        "Companion shares selectedBot and theme palette",
+        "SavedBot names/colors/avatar/persona/messages remain byte-equivalent data"
+      ],
+      "lightPaintEquivalentForAll32": true,
+      "darkBrand": "rgb(242, 180, 63)",
+      "lightBrand": "rgb(7, 91, 255)",
+      "board980": {
+        "viewport": {
+          "x": 212,
+          "y": 112,
+          "right": 980,
+          "bottom": 800
+        },
+        "cards": [
+          {
+            "x": 236,
+            "y": 136,
+            "right": 464.2926940917969,
+            "bottom": 399.4146423339844
+          },
+          {
+            "x": 481.8536682128906,
+            "y": 136,
+            "right": 710.1463623046875,
+            "bottom": 399.4146423339844
+          },
+          {
+            "x": 727.7073364257812,
+            "y": 136,
+            "right": 956,
+            "bottom": 399.4146423339844
+          },
+          {
+            "x": 236,
+            "y": 416.9756164550781,
+            "right": 464.2926940917969,
+            "bottom": 680.3902587890625
+          },
+          {
+            "x": 481.8536682128906,
+            "y": 416.9756164550781,
+            "right": 710.1463623046875,
+            "bottom": 680.3902587890625
+          },
+          {
+            "x": 727.7073364257812,
+            "y": 416.9756164550781,
+            "right": 956,
+            "bottom": 680.3902587890625
+          }
+        ]
+      },
+      "rendererErrors": 0,
+      "httpRequests": 0,
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "ownedProfileRemoved": true
+    },
+    "semantic": {
+      "comparisons": 1188,
+      "mismatches": 0,
+      "reviewSha256": "46ba41bd99deb3bb10971bf00a66cfd3fb1028db918a65a3488620cf6fd85365"
+    },
+    "avatars": {
+      "pass": 49,
+      "reportedBy": "delegated visual implementer; npm run test:avatars"
+    },
+    "companionUnit": {
+      "pass": 4,
+      "fail": 0,
+      "logSha256": "0e0b47eafdeeb2ea54e6cb7fd1a3044046c415e215cd62bfd9bf5b6bc57249fb"
+    },
+    "uiGuard": {
+      "pass": 39,
+      "fail": 0,
+      "logSha256": "dcb3b12c46bf19e24f302e8638af729caf12af3663bf29c904178a412bb1d608"
+    },
+    "designDetector": [],
+    "boardLegacyE2E": {
+      "passBeforeFailure": 39,
+      "exit": 1,
+      "completed": false,
+      "classification": "Existing stale #scr-shot selector; base/current test and workbench unchanged",
+      "diagnosisSha256": "425b26eb1ac5fd2f1748b8a1c81b8a61873d04bd61de9be77865924054eaff0b"
+    },
+    "contrast": {
+      "referencePanel": "#2b2b2b",
+      "minimumBody": {
+        "id": "pal-ink",
+        "color": "#737b8d",
+        "ratio": 3.3353064528265866
+      },
+      "all32": [
+        {
+          "id": "pal-peek",
+          "color": "#f2b742",
+          "ratio": 7.839727856328415
+        },
+        {
+          "id": "pal-sprout",
+          "color": "#a8c16d",
+          "ratio": 7.088803184986604
+        },
+        {
+          "id": "pal-tuantuan",
+          "color": "#e86c6d",
+          "ratio": 4.582812970238029
+        },
+        {
+          "id": "pal-bubble",
+          "color": "#70c4b6",
+          "ratio": 6.9179661319122845
+        },
+        {
+          "id": "pal-fold",
+          "color": "#ae89d8",
+          "ratio": 4.9688559258091685
+        },
+        {
+          "id": "pal-mochi",
+          "color": "#e9b84a",
+          "ratio": 7.6996835149250105
+        },
+        {
+          "id": "pal-ghost",
+          "color": "#a178d2",
+          "ratio": 4.134861239617839
+        },
+        {
+          "id": "pal-moon",
+          "color": "#89a8d6",
+          "ratio": 5.822552164841143
+        },
+        {
+          "id": "pal-curl",
+          "color": "#ee9250",
+          "ratio": 5.975662545105202
+        },
+        {
+          "id": "pal-clover",
+          "color": "#d96886",
+          "ratio": 4.230660041216815
+        },
+        {
+          "id": "pal-seed",
+          "color": "#98b976",
+          "ratio": 6.429726520162563
+        },
+        {
+          "id": "pal-capsule",
+          "color": "#e9ac3a",
+          "ratio": 7.03018320637022
+        },
+        {
+          "id": "pal-strawberry",
+          "color": "#e97663",
+          "ratio": 4.878979573947267
+        },
+        {
+          "id": "pal-peach",
+          "color": "#f0937d",
+          "ratio": 6.185927030196017
+        },
+        {
+          "id": "pal-banana",
+          "color": "#e8b838",
+          "ratio": 7.648883390594426
+        },
+        {
+          "id": "pal-lemon",
+          "color": "#e4c24a",
+          "ratio": 8.168001566650906
+        },
+        {
+          "id": "pal-pear",
+          "color": "#afc968",
+          "ratio": 7.671054588430165
+        },
+        {
+          "id": "pal-watermelon",
+          "color": "#ef736e",
+          "ratio": 4.954038813998968
+        },
+        {
+          "id": "pal-pineapple",
+          "color": "#e5af3f",
+          "ratio": 7.103360427351535
+        },
+        {
+          "id": "pal-blueberry",
+          "color": "#6f7bc9",
+          "ratio": 3.608862686397113
+        },
+        {
+          "id": "pal-eggplant",
+          "color": "#9b6bc0",
+          "ratio": 3.5451136726137658
+        },
+        {
+          "id": "pal-chili",
+          "color": "#e56a62",
+          "ratio": 4.429473074389554
+        },
+        {
+          "id": "pal-carrot",
+          "color": "#e9964e",
+          "ratio": 6.025865147854869
+        },
+        {
+          "id": "pal-mushroom",
+          "color": "#d7676c",
+          "ratio": 4.076489138830646
+        },
+        {
+          "id": "pal-peas",
+          "color": "#72b67a",
+          "ratio": 5.85758253702697
+        },
+        {
+          "id": "pal-broccoli",
+          "color": "#5aa878",
+          "ratio": 4.926666025306852
+        },
+        {
+          "id": "pal-garlic",
+          "color": "#e6d8c4",
+          "ratio": 10.102837375207033
+        },
+        {
+          "id": "pal-pumpkin",
+          "color": "#e29a49",
+          "ratio": 6.035925242522425
+        },
+        {
+          "id": "pal-cloud",
+          "color": "#8aaecf",
+          "ratio": 6.092477580395333
+        },
+        {
+          "id": "pal-bolt",
+          "color": "#6d92db",
+          "ratio": 4.574505781322212
+        },
+        {
+          "id": "pal-jelly",
+          "color": "#64c7b2",
+          "ratio": 6.981145946069183
+        },
+        {
+          "id": "pal-ink",
+          "color": "#737b8d",
+          "ratio": 3.3353064528265866
+        }
+      ]
+    }
+  },
+  "visual": {
+    "reviewer": "cxluna independent final review",
+    "accepted": true,
+    "notes": [
+      "All 32 night/day identities retained",
+      "Six Board cards fully fit after normal toolbar hover / View all at 980px",
+      "980px chat, picker and companion contained",
+      "Initial Board crop was a pan/paint timing capture, not changed layout"
+    ],
+    "screenshots": [
+      {
+        "file": "dark-chat.png",
+        "sha256": "ecedae72df339b0ff80334bcf4259195c5ec4d3173b9802af01ab5ec110d3804"
+      },
+      {
+        "file": "dark-chat-980.png",
+        "sha256": "8ba9de7892d3948496989ebacf303402a51378b3a6090af8b52cf6c5727ad8ad"
+      },
+      {
+        "file": "dark-board.png",
+        "sha256": "5503c0eef2ebc3c0cbf360eb325714371e6119bf33814374c4c74e58d4efebbc"
+      },
+      {
+        "file": "dark-980.png",
+        "sha256": "12060e4627162ce45d8d4fb324c030bde282ff0625fa5e2ccea37eabc68595d0"
+      },
+      {
+        "file": "dark-avatar-picker.png",
+        "sha256": "0b2f2d29e4aac08ef31b37dfc040b85fa52b607ff711b26363582d4d1db39a0f"
+      },
+      {
+        "file": "dark-companion.png",
+        "sha256": "06b45be04f35e4cf729e36a82d0ac94284cf9959ddf6df431f3d5c3d94e56ee4"
+      },
+      {
+        "file": "dark-palette-32.png",
+        "sha256": "67580abb7c1b85da1377431d12e8e1f58683b558396df105ae013b6b1b8d996a"
+      },
+      {
+        "file": "light-chat.png",
+        "sha256": "bc30514d79190ec04d428f10e7f5d4c62675e72b1644e9952650cc87965b55b8"
+      },
+      {
+        "file": "light-palette-32.png",
+        "sha256": "a6e94051a76709365b534c54d0d870ed64d531070b0b77d8adf020e820a3a56e"
+      }
+    ]
+  },
+  "attempts": [
+    {
+      "file": "native-probe-fit-click-failure.json",
+      "outcome": "Fixture did not hover toolbar; existing hover rule blocked pointer events"
+    },
+    {
+      "file": "native-probe-home-before-paint-failure.json",
+      "outcome": "Asserted card bounds before scheduled camera paint; no product changes"
+    },
+    {
+      "file": "native-probe.json",
+      "outcome": "Final actual Electron run passed, normal UI interactions and bounded paint wait"
+    }
+  ],
+  "installedApps": [
+    {
+      "before": "9923194fc7be2ef8a272c6ef6e489d38a99619eff6e6b22c2efe09dc10d31288",
+      "after": "9923194fc7be2ef8a272c6ef6e489d38a99619eff6e6b22c2efe09dc10d31288"
+    },
+    {
+      "before": "05e2acad98c2939e3d66dc5e0563dca3528b19232233370d73e05aa2d2c361b7",
+      "after": "05e2acad98c2939e3d66dc5e0563dca3528b19232233370d73e05aa2d2c361b7"
+    }
+  ],
+  "boundaries": [
+    "Source preview only; no package or installed App replacement",
+    "No real user home, accounts, models, production services, Android or Hub changed",
+    "No GitHub publication; parallel Linux desktop remains separate"
+  ],
+  "evidenceDirectory": "work/native-mainline-evidence/20261020-dark-avatars"
+}

@@ -1,0 +1,155 @@
+{
+  "schema": 1,
+  "date": "2026-10-20",
+  "status": "source_verified_not_packaged_or_installed",
+  "appVersion": "0.10.9-development",
+  "baseCommit": "9e6ac2e78224a5a8766cef16b8781d6092de7259",
+  "featureCommit": "568bc5e0a3c3c58d59e96edc19d4eea465e4f3b3",
+  "reviewedBaselineCommit": "ee3b787764d488d90784d714a75eccf12085204d",
+  "sourceProbe": {
+    "sha256": "4ba89c4a706d3390e400beb5170add2f457f93d9b6b30f004ee00544db22f5ce",
+    "inputs": 209,
+    "checksPassed": 7,
+    "httpRequests": 0,
+    "paidModelCalls": 0,
+    "normalExit": {
+      "exitCode": 0,
+      "signal": null,
+      "quitLifecycleVerified": true,
+      "forceKillUsed": false
+    },
+    "ownedProfileRemoved": true
+  },
+  "reviewedSource": {
+    "sha256": "e204b81f90f52815abdad48a3dca35ebde60473ffcb46fb0f3690f5b43aeff73",
+    "inputs": 209,
+    "deltaFromProbe": [
+      "renderer/ui-baseline.json"
+    ],
+    "implementationBytesUnchanged": true
+  },
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-chat-compact",
+    "uiSourceCommit": "568bc5e0a3c3c58d59e96edc19d4eea465e4f3b3",
+    "kernelSourceCommit": "568bc5e0a3c3c58d59e96edc19d4eea465e4f3b3",
+    "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6",
+    "protectedFiles": 81,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "ae10849ca5beaeb4d559bbcfc7f0bba679f51b0f1e232e0730e485fb42c6e7da"
+  },
+  "verification": {
+    "npmTest": {
+      "main": {
+        "passed": 944,
+        "total": 944
+      },
+      "additionalNodeGroups": [
+        45,
+        48,
+        48,
+        8,
+        21,
+        55,
+        28
+      ],
+      "failures": 0,
+      "skipped": 0,
+      "note": "Groups overlap with targeted checks; do not sum as independent features."
+    },
+    "uiBaseline": {
+      "passed": 32,
+      "total": 32
+    },
+    "existingChatAppearance": {
+      "passed": 23,
+      "total": 23,
+      "note": "Original harness does not establish strict lifecycle; sourceProbe records normal exit separately."
+    },
+    "visual": {
+      "status": "ship",
+      "finalChatScreenshots": 3,
+      "states": [
+        "left-light-1440",
+        "right-dark-980",
+        "right-dark-short-620"
+      ],
+      "detectorRerun": false
+    },
+    "phoneConnectionTests": {
+      "passed": 42,
+      "total": 47,
+      "skipped": 5,
+      "failures": 0,
+      "skipReason": "Real Hub cases require explicit OPENBOT_HUB_SOURCE and local browser executable; parallel Hub worktree was not opted in.",
+      "androidConfig": "passed"
+    },
+    "qrTargeted": {
+      "combinedPassed": 10,
+      "finalHelperPassed": 3,
+      "independentDecoderCases": 4,
+      "decoder": "jsQR 1.4.0",
+      "decoderMatchesExactUrl": true,
+      "htmlCspAndCopyStates": "passed",
+      "networkRequests": 0,
+      "testOrigins": "reserved TEST-NET fixtures; not live connection addresses"
+    },
+    "vendor": {
+      "package": "qrcode-generator",
+      "version": "2.0.4",
+      "license": "MIT",
+      "unmodified": true,
+      "sourceSha256": "79ec86f82856005b1c887905cfccfcfbec3821ca61c7fd5a952faa5f778f791c",
+      "licenseSha256": "3a850fa5f08101db6f40676c2786e10bd2cd5fff7b12ffdf1e0c434d4e49d90c",
+      "cloudMirrorBytesMatch": true,
+      "newNpmDependencies": 0
+    },
+    "boundedStaticAudit": {
+      "status": "ship",
+      "blockers": [],
+      "scope": [
+        "src/context.js",
+        "src/tasks.js",
+        "src/meeting-service.js",
+        "src/preview-connection-qr.js",
+        "scripts/android-preview-connect.mjs",
+        "renderer/phone-connect.html"
+      ],
+      "readOnly": true,
+      "note": "Implementation bytes agree with feature commit; visual review recorded separately."
+    }
+  },
+  "measurements": {
+    "fontPx": 16,
+    "lineHeightPx": 25.92,
+    "messageGapPx": 20,
+    "shortWindowGapPx": 18,
+    "blueSpine": "removed",
+    "navigationTicksAndMediaColors": "preserved"
+  },
+  "knownObservations": [
+    "One earlier hover test timed out; original unchanged harness passed afterwards. Original failure retained.",
+    "The short-window media rule was moved after the same-specificity base rule; final 620px computed values verified."
+  ],
+  "boundaries": {
+    "qrEntry": "npm run android:connect; optional --qr-out new absolute .html path",
+    "scanResult": "existing phone web connection origin",
+    "qrContainsCredentials": false,
+    "qrExternalServiceUsed": false,
+    "desktopConnectButtonAdded": false,
+    "apkDeepLink": "not_implemented",
+    "physicalPhoneScan": "not_run",
+    "wifiTrustPairing": "not_run",
+    "finalAppPackage": "not_run",
+    "appInstall": "not_run",
+    "userHomeTouched": false,
+    "androidOrHubModified": false,
+    "onlineDocsDeployedThisTask": false,
+    "githubPush": false,
+    "appRelease": false,
+    "parallelQuietControls": "separate verified branch; not merged"
+  },
+  "privateEvidence": "work/native-mainline-evidence/20261020-chat-compact",
+  "guide": "chat-compact-and-phone-qr.md"
+}

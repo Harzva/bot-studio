@@ -1,0 +1,218 @@
+{
+  "schema": "openbot.executor-creation-verification/1",
+  "date": "2026-10-21",
+  "version": "0.10.21",
+  "ok": true,
+  "source": {
+    "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-harness-adapters",
+    "branch": "codex/heterogeneous-harness-native",
+    "baseCommit": "2eda1277f6df83d7b31933d4f3247f12deb0c3d1",
+    "productCommit": "1856ad9ddab76b3488d908b2e587c7f7599d4aa5",
+    "desktop": {
+      "sourceSha256": "d819963ea449d9e0e5a74f8eeeeabcda4bc3eaceb66b7864116a3258eefeac02",
+      "files": 272
+    },
+    "node": {
+      "sourceSha256": "98fb525614a5f36acafc9b6777a180b06f1bd1ff7caa5bc4e7d2ffc93dcdebf1",
+      "files": 145
+    }
+  },
+  "scope": "Initialization-time unified executor selection; DSH default. No new existing-Bot framework switching or primary-role migration.",
+  "catalog": {
+    "builtInOptions": 19,
+    "apiExecutors": [
+      "dsh",
+      "pi",
+      "legacy"
+    ],
+    "nativePresets": [
+      "codex",
+      "claude",
+      "gemini",
+      "kimi",
+      "qwen",
+      "grok",
+      "agy",
+      "pi",
+      "opencode",
+      "cursor-agent",
+      "goose",
+      "copilot",
+      "amp",
+      "aider",
+      "codebuddy",
+      "cline"
+    ],
+    "customAdapters": "Approved data-only registry entries join the same creation catalog; no custom SDK loading.",
+    "availability": "Program detection only; authentication and protocol compatibility remain unverified."
+  },
+  "behavior": {
+    "trustedHostCreation": true,
+    "rechecksInstallation": true,
+    "preservesExistingPrimary": true,
+    "distinctBotAndSessionIds": true,
+    "idempotency": "Persisted request ID plus normalized payload digest; same request retries return saved Bot, explicit edits use new request.",
+    "apiModelOnly": true,
+    "nativeModel": "Use provider configuration; reject API model override.",
+    "toolsEnabledByDefault": false,
+    "oldKimiCopilotCliDefaultsPreserved": true
+  },
+  "tests": {
+    "fullNpm": {
+      "ok": true,
+      "core": "986/986",
+      "attachedGroups": "All configured groups passed; browser retains one pre-existing skip.",
+      "log": "npm-test.log"
+    },
+    "creationAndAdapters": {
+      "passed": 65,
+      "failed": 0,
+      "log": "creation-adapters-final.log"
+    },
+    "focusedLegacyCompatibility": {
+      "passed": 47,
+      "failed": 0,
+      "log": "regression-focused.log"
+    },
+    "computerBridge": {
+      "passed": 103,
+      "failed": 0,
+      "log": "computer-bridge.log"
+    },
+    "uiBaselineAndLanguage": {
+      "passed": 57,
+      "failed": 0,
+      "log": "guard-language-final.log"
+    },
+    "syntaxAndDiff": "Passed"
+  },
+  "ui": {
+    "checks": 7,
+    "screenshots": [
+      "01-new-bot-default-dsh-zh.png",
+      "02-new-bot-kimi-native-zh.png",
+      "09-catalog-failure-with-retry.png",
+      "03-distinct-created-bots-zh.png",
+      "04-missing-executor-preserves-draft.png",
+      "05-created-cline-two-turn-chat.png",
+      "06-new-bot-default-dsh-en.png",
+      "07-new-bot-copilot-en.png",
+      "08-new-bot-native-en-980.png"
+    ],
+    "sourceMatched": true,
+    "identities": [
+      {
+        "version": "0.10.21",
+        "sourceSha256": "d819963ea449d9e0e5a74f8eeeeabcda4bc3eaceb66b7864116a3258eefeac02",
+        "appPath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-harness-adapters",
+        "packaged": false
+      },
+      {
+        "version": "0.10.21",
+        "sourceSha256": "d819963ea449d9e0e5a74f8eeeeabcda4bc3eaceb66b7864116a3258eefeac02",
+        "appPath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-harness-adapters",
+        "packaged": false
+      }
+    ],
+    "normalExit": [
+      {
+        "pid": 17985,
+        "exitCode": 0,
+        "signal": null,
+        "graceful": true
+      },
+      {
+        "pid": 18618,
+        "exitCode": 0,
+        "signal": null,
+        "graceful": true
+      }
+    ],
+    "externalRequests": 0,
+    "rendererErrors": 0,
+    "temporaryProfilesRemoved": true,
+    "protocolFixtures": [
+      {
+        "agent": "kimi",
+        "args": [
+          "acp"
+        ]
+      },
+      {
+        "agent": "copilot",
+        "args": [
+          "--acp",
+          "--stdio"
+        ]
+      },
+      {
+        "agent": "cline",
+        "args": [
+          "--acp"
+        ]
+      }
+    ],
+    "discoveryFaults": "One failed and one delayed detection via owned main-process dependency fixtures; production renderer, IPC and store retained."
+  },
+  "visualReview": {
+    "agent": "/root/cxluna_creation",
+    "model": "gpt-6-luna",
+    "reasoningEffort": "max",
+    "skill": "/Users/mac/.codex-managed-agent/accounts/harzva-2a5155e0/skills/cxluna/SKILL.md",
+    "accepted": true,
+    "review": "Baseline and first eight real screenshots reviewed; after English fix, fresh 06/07/08/09 accepted without a blocker. Native note wraps within 980px; failure retains draft and exposes Retry."
+  },
+  "uiGuard": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261021-harness-adapters",
+    "uiSourceCommit": "4a4ff95853edb4310993ed27bd78443ed7c4b9bc",
+    "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
+    "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
+    "protectedFiles": 96,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "a2e0547945930fd065f2c4974c6002674242da937b16f6a42f4fb7d37771f7e1",
+    "note": "The descriptor installedSourceSha256 is historical baseline metadata, not the current installed App or this source candidate. Protected CSS/assets and inline style unchanged; creation markup and JS changed."
+  },
+  "installedApp": {
+    "path": "/Users/mac/Applications/OpenBot.app",
+    "versionObserved": "0.10.17",
+    "asarSha256Observed": "245b8f54df0b71550d814a283d3a1ba99ececd244b0d6f89095fd60fbfc48543",
+    "comparison": "Matches the existing team-mode installation record; no install, replacement, quit or real-home launch by this task."
+  },
+  "references": {
+    "aionUi": "c140550d04e44f3d6f8a9830b40ae56e4689a977",
+    "nightlyOpenbot": "9aaa1873d3cd222200d7b26ae9b3619a1f5a0fab",
+    "approach": "Independent implementation; no upstream code copied.",
+    "commands": [
+      "https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-acp",
+      "https://cline.bot/blog/introducing-cline-cli-2-0",
+      "https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server"
+    ]
+  },
+  "earlierFailures": [
+    {
+      "evidence": "Initial focused red result is in the tool transcript; regression-focused.log retains the passing rerun.",
+      "reason": "Initially changing Kimi global default to ACP broke legacy CLI tests. Fixed product to choose ACP only in creation, preserving old defaults; no tests weakened."
+    },
+    {
+      "evidence": "ui-attempt-1/",
+      "reason": "New Bot saved but generic remote-state application preserved old active selection. Fixed creation success path; final real UI selects and saves new Bot."
+    },
+    {
+      "evidence": "npm-test-attempt-1.log",
+      "reason": "Three connection-handler extraction tests depended on llm:test immediately preceding agents:list. New handler placement broke extraction. Moved new handlers after agents:list; unchanged connection tests pass, full npm then passed."
+    },
+    {
+      "evidence": "ui-attempt-2/",
+      "reason": "Functional UI passed, visual review found Chinese descriptions in English. Creation-only localization fixed; final source rerun and fresh visual review accepted."
+    }
+  ],
+  "evidenceDirectory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-executor-creation",
+  "limits": [
+    "Native provider executions use owned ACP protocol fixtures, not real Kimi/Cline/Copilot credentials or models.",
+    "Catalog entries do not certify login, native tools, model switching, session recovery or all installed versions.",
+    "WorkBuddy remains unconnected; CodeBuddy is a separate product.",
+    "No Windows machine acceptance, new App/DMG, GitHub publication, production service change, or merge of parallel team/desktop/unified-workspace/website branches."
+  ]
+}

@@ -1,0 +1,1029 @@
+{
+  "candidate": "fleet-config-v4",
+  "status": "verified",
+  "scope": "Source development branch only; not a new release or packaged App",
+  "baseRelease": "0.2.0",
+  "packageVersion": "0.2.0",
+  "packaged": false,
+  "published": false,
+  "tag": null,
+  "generatedAt": "2026-10-18T07:59:10.959195+00:00",
+  "runtimeSourceCommit": "c09fd2599303f304288781bcf8ad4b32c4475fb8",
+  "sourceSha256": "bbfccd76a46173805cc8102d80b377e91f8fab5887d7ad05c7cbb0668a556baf",
+  "reference": {
+    "repository": "Harzva/grokbot-fleet-config",
+    "commit": "77eeb4c0391b7a4edb25483b68b4fe08956a4893",
+    "manifest": {
+      "botCount": 21,
+      "groupCount": 1,
+      "skillCount": 13
+    },
+    "readOnlyAudit": {
+      "ok": true,
+      "readOnly": true,
+      "standard": {
+        "version": "v4",
+        "suffixes": [
+          "Hub",
+          "Bot",
+          "Studio",
+          "Brain"
+        ],
+        "repository": "Harzva/grokbot-fleet-config",
+        "sourceCommit": "77eeb4c0391b7a4edb25483b68b4fe08956a4893"
+      },
+      "summary": {
+        "totalBots": 21,
+        "reviewedBots": 21,
+        "issueCount": 10,
+        "errorCount": 0,
+        "warningCount": 9,
+        "gapCount": 1,
+        "automatedChecksClear": false,
+        "omittedIssues": 2
+      },
+      "issues": [
+        {
+          "code": "stale_name_reference",
+          "severity": "warning",
+          "botId": "reference_0",
+          "name": "MachineHub",
+          "field": "persona",
+          "message": "仍引用旧称 Machine Hub；需核对是否改为 MachineHub"
+        },
+        {
+          "code": "invalid_title",
+          "severity": "warning",
+          "botId": "reference_5",
+          "name": "AgentHub",
+          "field": "title",
+          "message": "角色标题须为 1–2 个英语词（允许 Multi-PC）"
+        },
+        {
+          "code": "stale_name_reference",
+          "severity": "warning",
+          "botId": "reference_5",
+          "name": "AgentHub",
+          "field": "persona",
+          "message": "仍引用旧称 AppBot；需核对是否改为 ToolHub"
+        },
+        {
+          "code": "stale_name_reference",
+          "severity": "warning",
+          "botId": "reference_5",
+          "name": "AgentHub",
+          "field": "persona",
+          "message": "仍引用旧称 Machine Hub；需核对是否改为 MachineHub"
+        },
+        {
+          "code": "section_typo",
+          "severity": "warning",
+          "botId": "reference_6",
+          "name": "WeMediaBot",
+          "field": "section",
+          "message": "分区 wemdia 疑似 wemedia 的拼写错误，需确认后修改"
+        },
+        {
+          "code": "section_typo",
+          "severity": "warning",
+          "botId": "reference_7",
+          "name": "MediaStudio",
+          "field": "section",
+          "message": "分区 wemdia 疑似 wemedia 的拼写错误，需确认后修改"
+        },
+        {
+          "code": "section_typo",
+          "severity": "warning",
+          "botId": "reference_8",
+          "name": "FigmaBot",
+          "field": "section",
+          "message": "分区 wemdia 疑似 wemedia 的拼写错误，需确认后修改"
+        },
+        {
+          "code": "invalid_title",
+          "severity": "warning",
+          "botId": "reference_17",
+          "name": "HarvisBot",
+          "field": "title",
+          "message": "角色标题须为 1–2 个英语词（允许 Multi-PC）"
+        }
+      ],
+      "semanticReview": {
+        "required": true,
+        "message": "单一职责、anti-jobs、职责重叠与技能适配须由 Agent 审阅；本审查未证明语义合规"
+      },
+      "routine": {
+        "id": "bot-fleet-hygiene",
+        "schedule": "0 9 * * 1",
+        "timezone": "Asia/Shanghai",
+        "declaredOnly": true,
+        "enabled": false,
+        "declared": true,
+        "note": "周一 09:00 上海时区仅为声明；本次审查未启用调度"
+      }
+    },
+    "referenceIsLiveFleet": false
+  },
+  "checks": {
+    "unit": {
+      "status": "passed",
+      "passed": 694,
+      "total": 694,
+      "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/fleet-config-v4-verification/unit-final.log",
+      "sha256": "876ae182e11e075e8df02a026457e08e08d99d0f57df4f76123144d9cfac458c"
+    },
+    "sourceNativeApp": {
+      "status": "passed",
+      "passed": 8,
+      "total": 8,
+      "packaged": false,
+      "realProviders": false,
+      "receipt": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/fleet-config-v4-verification/native-app/attempt-03/fleet-hygiene-receipt.json",
+      "sha256": "6baba6d25d2ef5c0f974bf285238418299a8b1fa7aa730e176888383ed6f9c55"
+    },
+    "liveProviders": {
+      "status": "not_run",
+      "reason": "This candidate used isolated localhost model fixtures. Earlier 0.2.0 real-provider results belong to that release."
+    },
+    "packagedApp": {
+      "status": "not_run",
+      "reason": "No new installer has been built or published for this development change."
+    }
+  },
+  "nativeApp": {
+    "ok": true,
+    "generatedAt": "2026-10-18T07:57:00.294Z",
+    "version": "0.2.0",
+    "versionMeaning": "Existing 0.2.0 baseline; no new version, packaging, release, or published App modification",
+    "packaged": false,
+    "candidateSource": true,
+    "sourceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/fleet-config-v4-dev",
+    "sourceSha256": "bbfccd76a46173805cc8102d80b377e91f8fab5887d7ad05c7cbb0668a556baf",
+    "actualBuild": {
+      "version": "0.2.0",
+      "packaged": false,
+      "appPath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/fleet-config-v4-dev",
+      "userData": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-hygiene-user-kClP9h",
+      "executablePath": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/grok-bot-desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron",
+      "candidateSource": true,
+      "sourceSha256": "bbfccd76a46173805cc8102d80b377e91f8fab5887d7ad05c7cbb0668a556baf",
+      "versionMeaning": "0.2.0 baseline package metadata; this is not a new packaged release"
+    },
+    "environment": "Real isolated source Electron + native IPC + DOM authorization clicks + owned localhost provider",
+    "realProviders": false,
+    "realAccounts": false,
+    "publishedAppUsed": false,
+    "userDataIsolated": true,
+    "scope": "Native identity/authorization source-program verification; not packaged-build or paid-provider acceptance",
+    "reference": {
+      "file": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/references/grokbot-fleet-config-77eeb4c/fleet.manifest.json",
+      "sha256": "4300692d712bade7c5c027c3f3e2b18a2fe2564de52e8fc456e098eb177838a8",
+      "manifestVersion": "1.1.0",
+      "namingStandard": "v4"
+    },
+    "hostId": "local_6168d816-c165-4a86-b2a7-d8f4eb479c5c",
+    "approvalEvidence": [
+      {
+        "approvalId": "7744af53-16aa-4881-9e7c-77677bf0abfa",
+        "decision": "allowed",
+        "runId": "st_mvdj873nov4",
+        "actionTaskId": "action_af67929d-68b2-43dd-9f67-e21fb03f267f",
+        "hostId": "local_6168d816-c165-4a86-b2a7-d8f4eb479c5c"
+      },
+      {
+        "approvalId": "4888d8ca-6bd0-45fa-bcc4-30aac39e4484",
+        "decision": "denied",
+        "runId": "st_mvdj86g2jtv",
+        "actionTaskId": "action_bc4c7b91-cd96-4121-aa39-d5d6fe061208",
+        "hostId": "local_6168d816-c165-4a86-b2a7-d8f4eb479c5c"
+      }
+    ],
+    "restartEvidence": {
+      "hostId": "local_6168d816-c165-4a86-b2a7-d8f4eb479c5c",
+      "hostAvailable": true,
+      "runIds": [
+        "st_mvdj86g2jtv",
+        "st_mvdj873nov4"
+      ],
+      "actionTaskIds": [
+        "action_af67929d-68b2-43dd-9f67-e21fb03f267f",
+        "action_bc4c7b91-cd96-4121-aa39-d5d6fe061208"
+      ],
+      "requestsBefore": 6,
+      "requestsAfter": 6,
+      "metadataExportAndImportPreserved": true,
+      "staleSnapshotProtected": true
+    },
+    "exportedMetadata": [
+      {
+        "id": "hygiene_primary",
+        "name": "BotHub",
+        "title": "Naming",
+        "section": "engineer（工程）"
+      },
+      {
+        "id": "hygiene_planner",
+        "name": "HarvisBrain",
+        "title": "Planning",
+        "section": "engineer（工程）"
+      },
+      {
+        "id": "hygiene_media",
+        "name": "MediaStudio",
+        "title": "Media",
+        "section": "wemdia"
+      }
+    ],
+    "scheduler": {
+      "implementedByThisTest": false,
+      "enabled": false,
+      "declaredOnly": true
+    },
+    "results": [
+      {
+        "name": "真实候选源码Electron与独立本机身份，旧数据metadata和会话正常加载",
+        "ok": true,
+        "packaged": false,
+        "candidateSource": true,
+        "hostId": "local_6168d816-c165-4a86-b2a7-d8f4eb479c5c",
+        "sourceSha256": "bbfccd76a46173805cc8102d80b377e91f8fab5887d7ad05c7cbb0668a556baf"
+      },
+      {
+        "name": "真实主Bot聊天读取空间manifest并报告标题、分区和参照差异，审查本身只读",
+        "ok": true,
+        "referenceOwnerDefault": "hygiene_primary",
+        "manifestSha256": "4300692d712bade7c5c027c3f3e2b18a2fe2564de52e8fc456e098eb177838a8",
+        "issueCodes": [
+          "invalid_title",
+          "section_typo",
+          "reference_bot_missing",
+          "reference_bot_missing",
+          "reference_bot_missing",
+          "reference_bot_missing",
+          "reference_drift",
+          "reference_bot_missing"
+        ]
+      },
+      {
+        "name": "真实授权卡拒绝后零改名、零新建，目标Bot身份与原会话保持",
+        "ok": true
+      },
+      {
+        "name": "再次聊天单次授权更新同ID为HarvisBrain/Planning/工程分区，主Bot、其他Bot和会话保持",
+        "ok": true,
+        "targetId": "hygiene_planner",
+        "newName": "HarvisBrain",
+        "newTitle": "Planning"
+      },
+      {
+        "name": "授权、拒绝、工具结果与主机/任务/运行关系进入原生审计",
+        "ok": true,
+        "approvals": [
+          {
+            "approvalId": "7744af53-16aa-4881-9e7c-77677bf0abfa",
+            "decision": "allowed",
+            "runId": "st_mvdj873nov4",
+            "actionTaskId": "action_af67929d-68b2-43dd-9f67-e21fb03f267f",
+            "hostId": "local_6168d816-c165-4a86-b2a7-d8f4eb479c5c"
+          },
+          {
+            "approvalId": "4888d8ca-6bd0-45fa-bcc4-30aac39e4484",
+            "decision": "denied",
+            "runId": "st_mvdj86g2jtv",
+            "actionTaskId": "action_bc4c7b91-cd96-4121-aa39-d5d6fe061208",
+            "hostId": "local_6168d816-c165-4a86-b2a7-d8f4eb479c5c"
+          }
+        ]
+      },
+      {
+        "name": "metadata经原生导出与隔离迁移保留，迟到快照受保护，冷启动恢复且不自动请求模型",
+        "ok": true
+      },
+      {
+        "name": "周一09:00上海例行仅声明且未启用调度，重启未产生额外运行",
+        "ok": true,
+        "routine": {
+          "id": "bot-fleet-hygiene",
+          "schedule": "0 9 * * 1",
+          "timezone": "Asia/Shanghai",
+          "declaredOnly": true,
+          "enabled": false,
+          "declared": true,
+          "note": "周一 09:00 上海时区仅为声明；本次审查未启用调度"
+        },
+        "schedulerVerified": false
+      },
+      {
+        "name": "Key不进入Bot、审查结果、审计、迁移包或渲染层配置；审查不带私有记忆",
+        "ok": true
+      }
+    ],
+    "passed": 8,
+    "failed": 0,
+    "requests": [
+      {
+        "phase": "denied",
+        "step": 1,
+        "model": "fixture-fleet-hygiene",
+        "stream": false,
+        "toolNames": [
+          "bots_list",
+          "fleet_hygiene",
+          "bots_get",
+          "bots_create",
+          "bots_update",
+          "bots_remove",
+          "primary_get",
+          "primary_set",
+          "tasks_dispatch",
+          "tasks_list",
+          "tasks_cancel",
+          "channels_status",
+          "channels_bind",
+          "channels_unbind",
+          "screen_open",
+          "screen_capture",
+          "memory_read",
+          "memory_write",
+          "files_list",
+          "files_read",
+          "files_write",
+          "agents_list",
+          "tasks_wait",
+          "screen_click",
+          "screen_type",
+          "screen_key",
+          "screen_scroll"
+        ],
+        "lastTool": null
+      },
+      {
+        "phase": "denied",
+        "step": 2,
+        "model": "fixture-fleet-hygiene",
+        "stream": false,
+        "toolNames": [
+          "bots_list",
+          "fleet_hygiene",
+          "bots_get",
+          "bots_create",
+          "bots_update",
+          "bots_remove",
+          "primary_get",
+          "primary_set",
+          "tasks_dispatch",
+          "tasks_list",
+          "tasks_cancel",
+          "channels_status",
+          "channels_bind",
+          "channels_unbind",
+          "screen_open",
+          "screen_capture",
+          "memory_read",
+          "memory_write",
+          "files_list",
+          "files_read",
+          "files_write",
+          "agents_list",
+          "tasks_wait",
+          "screen_click",
+          "screen_type",
+          "screen_key",
+          "screen_scroll"
+        ],
+        "lastTool": {
+          "ok": true,
+          "data": {
+            "ok": true,
+            "readOnly": true,
+            "standard": {
+              "version": "v4",
+              "suffixes": [
+                "Hub",
+                "Bot",
+                "Studio",
+                "Brain"
+              ],
+              "repository": "Harzva/grokbot-fleet-config",
+              "sourceCommit": "77eeb4c0391b7a4edb25483b68b4fe08956a4893"
+            },
+            "summary": {
+              "totalBots": 3,
+              "reviewedBots": 3,
+              "issueCount": 25,
+              "errorCount": 0,
+              "warningCount": 6,
+              "gapCount": 19,
+              "automatedChecksClear": false,
+              "omittedIssues": 17
+            },
+            "issues": [
+              {
+                "code": "invalid_title",
+                "severity": "warning",
+                "botId": "hygiene_planner",
+                "name": "HarvisBot",
+                "field": "title",
+                "message": "角色标题须为 1–2 个英语词（允许 Multi-PC）"
+              },
+              {
+                "code": "section_typo",
+                "severity": "warning",
+                "botId": "hygiene_media",
+                "name": "MediaStudio",
+                "field": "section",
+                "message": "分区 wemdia 疑似 wemedia 的拼写错误，需确认后修改"
+              },
+              {
+                "code": "reference_bot_missing",
+                "severity": "gap",
+                "field": "bots",
+                "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+                "name": "MachineHub"
+              },
+              {
+                "code": "reference_bot_missing",
+                "severity": "gap",
+                "field": "bots",
+                "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+                "name": "ToolHub"
+              },
+              {
+                "code": "reference_bot_missing",
+                "severity": "gap",
+                "field": "bots",
+                "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+                "name": "CloudBot"
+              },
+              {
+                "code": "reference_bot_missing",
+                "severity": "gap",
+                "field": "bots",
+                "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+                "name": "GitOpsBot"
+              },
+              {
+                "code": "reference_drift",
+                "severity": "warning",
+                "botId": "hygiene_primary",
+                "name": "BotHub",
+                "field": "reference",
+                "message": "本地配置与参照声明存在差异；需 Agent 审阅，技能只按同名引用匹配",
+                "fields": [
+                  "[过深]"
+                ]
+              },
+              {
+                "code": "reference_bot_missing",
+                "severity": "gap",
+                "field": "bots",
+                "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+                "name": "AgentHub"
+              }
+            ],
+            "semanticReview": {
+              "required": true,
+              "message": "单一职责、anti-jobs、职责重叠与技能适配须由 Agent 审阅；本审查未证明语义合规"
+            },
+            "routine": {
+              "id": "bot-fleet-hygiene",
+              "schedule": "0 9 * * 1",
+              "timezone": "Asia/Shanghai",
+              "declaredOnly": true,
+              "enabled": false,
+              "declared": true,
+              "note": "周一 09:00 上海时区仅为声明；本次审查未启用调度"
+            }
+          }
+        }
+      },
+      {
+        "phase": "denied",
+        "step": 3,
+        "model": "fixture-fleet-hygiene",
+        "stream": false,
+        "toolNames": [
+          "bots_list",
+          "fleet_hygiene",
+          "bots_get",
+          "bots_create",
+          "bots_update",
+          "bots_remove",
+          "primary_get",
+          "primary_set",
+          "tasks_dispatch",
+          "tasks_list",
+          "tasks_cancel",
+          "channels_status",
+          "channels_bind",
+          "channels_unbind",
+          "screen_open",
+          "screen_capture",
+          "memory_read",
+          "memory_write",
+          "files_list",
+          "files_read",
+          "files_write",
+          "agents_list",
+          "tasks_wait",
+          "screen_click",
+          "screen_type",
+          "screen_key",
+          "screen_scroll"
+        ],
+        "lastTool": {
+          "ok": false,
+          "error": "用户没有同意这次操作（用户拒绝），不要重试同一件事，换别的方式或直接问用户。"
+        }
+      },
+      {
+        "phase": "allowed",
+        "step": 1,
+        "model": "fixture-fleet-hygiene",
+        "stream": false,
+        "toolNames": [
+          "bots_list",
+          "fleet_hygiene",
+          "bots_get",
+          "bots_create",
+          "bots_update",
+          "bots_remove",
+          "primary_get",
+          "primary_set",
+          "tasks_dispatch",
+          "tasks_list",
+          "tasks_cancel",
+          "channels_status",
+          "channels_bind",
+          "channels_unbind",
+          "screen_open",
+          "screen_capture",
+          "memory_read",
+          "memory_write",
+          "files_list",
+          "files_read",
+          "files_write",
+          "agents_list",
+          "tasks_wait",
+          "screen_click",
+          "screen_type",
+          "screen_key",
+          "screen_scroll"
+        ],
+        "lastTool": null
+      },
+      {
+        "phase": "allowed",
+        "step": 2,
+        "model": "fixture-fleet-hygiene",
+        "stream": false,
+        "toolNames": [
+          "bots_list",
+          "fleet_hygiene",
+          "bots_get",
+          "bots_create",
+          "bots_update",
+          "bots_remove",
+          "primary_get",
+          "primary_set",
+          "tasks_dispatch",
+          "tasks_list",
+          "tasks_cancel",
+          "channels_status",
+          "channels_bind",
+          "channels_unbind",
+          "screen_open",
+          "screen_capture",
+          "memory_read",
+          "memory_write",
+          "files_list",
+          "files_read",
+          "files_write",
+          "agents_list",
+          "tasks_wait",
+          "screen_click",
+          "screen_type",
+          "screen_key",
+          "screen_scroll"
+        ],
+        "lastTool": {
+          "ok": true,
+          "data": {
+            "ok": true,
+            "readOnly": true,
+            "standard": {
+              "version": "v4",
+              "suffixes": [
+                "Hub",
+                "Bot",
+                "Studio",
+                "Brain"
+              ],
+              "repository": "Harzva/grokbot-fleet-config",
+              "sourceCommit": "77eeb4c0391b7a4edb25483b68b4fe08956a4893"
+            },
+            "summary": {
+              "totalBots": 3,
+              "reviewedBots": 3,
+              "issueCount": 25,
+              "errorCount": 0,
+              "warningCount": 6,
+              "gapCount": 19,
+              "automatedChecksClear": false,
+              "omittedIssues": 17
+            },
+            "issues": [
+              {
+                "code": "invalid_title",
+                "severity": "warning",
+                "botId": "hygiene_planner",
+                "name": "HarvisBot",
+                "field": "title",
+                "message": "角色标题须为 1–2 个英语词（允许 Multi-PC）"
+              },
+              {
+                "code": "section_typo",
+                "severity": "warning",
+                "botId": "hygiene_media",
+                "name": "MediaStudio",
+                "field": "section",
+                "message": "分区 wemdia 疑似 wemedia 的拼写错误，需确认后修改"
+              },
+              {
+                "code": "reference_bot_missing",
+                "severity": "gap",
+                "field": "bots",
+                "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+                "name": "MachineHub"
+              },
+              {
+                "code": "reference_bot_missing",
+                "severity": "gap",
+                "field": "bots",
+                "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+                "name": "ToolHub"
+              },
+              {
+                "code": "reference_bot_missing",
+                "severity": "gap",
+                "field": "bots",
+                "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+                "name": "CloudBot"
+              },
+              {
+                "code": "reference_bot_missing",
+                "severity": "gap",
+                "field": "bots",
+                "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+                "name": "GitOpsBot"
+              },
+              {
+                "code": "reference_drift",
+                "severity": "warning",
+                "botId": "hygiene_primary",
+                "name": "BotHub",
+                "field": "reference",
+                "message": "本地配置与参照声明存在差异；需 Agent 审阅，技能只按同名引用匹配",
+                "fields": [
+                  "[过深]"
+                ]
+              },
+              {
+                "code": "reference_bot_missing",
+                "severity": "gap",
+                "field": "bots",
+                "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+                "name": "AgentHub"
+              }
+            ],
+            "semanticReview": {
+              "required": true,
+              "message": "单一职责、anti-jobs、职责重叠与技能适配须由 Agent 审阅；本审查未证明语义合规"
+            },
+            "routine": {
+              "id": "bot-fleet-hygiene",
+              "schedule": "0 9 * * 1",
+              "timezone": "Asia/Shanghai",
+              "declaredOnly": true,
+              "enabled": false,
+              "declared": true,
+              "note": "周一 09:00 上海时区仅为声明；本次审查未启用调度"
+            }
+          }
+        }
+      },
+      {
+        "phase": "allowed",
+        "step": 3,
+        "model": "fixture-fleet-hygiene",
+        "stream": false,
+        "toolNames": [
+          "bots_list",
+          "fleet_hygiene",
+          "bots_get",
+          "bots_create",
+          "bots_update",
+          "bots_remove",
+          "primary_get",
+          "primary_set",
+          "tasks_dispatch",
+          "tasks_list",
+          "tasks_cancel",
+          "channels_status",
+          "channels_bind",
+          "channels_unbind",
+          "screen_open",
+          "screen_capture",
+          "memory_read",
+          "memory_write",
+          "files_list",
+          "files_read",
+          "files_write",
+          "agents_list",
+          "tasks_wait",
+          "screen_click",
+          "screen_type",
+          "screen_key",
+          "screen_scroll"
+        ],
+        "lastTool": {
+          "ok": true,
+          "data": {
+            "ok": true,
+            "botId": "hygiene_planner"
+          }
+        }
+      }
+    ],
+    "reports": [
+      {
+        "phase": "denied",
+        "report": {
+          "ok": true,
+          "readOnly": true,
+          "standard": {
+            "version": "v4",
+            "suffixes": [
+              "Hub",
+              "Bot",
+              "Studio",
+              "Brain"
+            ],
+            "repository": "Harzva/grokbot-fleet-config",
+            "sourceCommit": "77eeb4c0391b7a4edb25483b68b4fe08956a4893"
+          },
+          "summary": {
+            "totalBots": 3,
+            "reviewedBots": 3,
+            "issueCount": 25,
+            "errorCount": 0,
+            "warningCount": 6,
+            "gapCount": 19,
+            "automatedChecksClear": false,
+            "omittedIssues": 17
+          },
+          "issues": [
+            {
+              "code": "invalid_title",
+              "severity": "warning",
+              "botId": "hygiene_planner",
+              "name": "HarvisBot",
+              "field": "title",
+              "message": "角色标题须为 1–2 个英语词（允许 Multi-PC）"
+            },
+            {
+              "code": "section_typo",
+              "severity": "warning",
+              "botId": "hygiene_media",
+              "name": "MediaStudio",
+              "field": "section",
+              "message": "分区 wemdia 疑似 wemedia 的拼写错误，需确认后修改"
+            },
+            {
+              "code": "reference_bot_missing",
+              "severity": "gap",
+              "field": "bots",
+              "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+              "name": "MachineHub"
+            },
+            {
+              "code": "reference_bot_missing",
+              "severity": "gap",
+              "field": "bots",
+              "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+              "name": "ToolHub"
+            },
+            {
+              "code": "reference_bot_missing",
+              "severity": "gap",
+              "field": "bots",
+              "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+              "name": "CloudBot"
+            },
+            {
+              "code": "reference_bot_missing",
+              "severity": "gap",
+              "field": "bots",
+              "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+              "name": "GitOpsBot"
+            },
+            {
+              "code": "reference_drift",
+              "severity": "warning",
+              "botId": "hygiene_primary",
+              "name": "BotHub",
+              "field": "reference",
+              "message": "本地配置与参照声明存在差异；需 Agent 审阅，技能只按同名引用匹配",
+              "fields": [
+                "[过深]"
+              ]
+            },
+            {
+              "code": "reference_bot_missing",
+              "severity": "gap",
+              "field": "bots",
+              "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+              "name": "AgentHub"
+            }
+          ],
+          "semanticReview": {
+            "required": true,
+            "message": "单一职责、anti-jobs、职责重叠与技能适配须由 Agent 审阅；本审查未证明语义合规"
+          },
+          "routine": {
+            "id": "bot-fleet-hygiene",
+            "schedule": "0 9 * * 1",
+            "timezone": "Asia/Shanghai",
+            "declaredOnly": true,
+            "enabled": false,
+            "declared": true,
+            "note": "周一 09:00 上海时区仅为声明；本次审查未启用调度"
+          }
+        }
+      },
+      {
+        "phase": "allowed",
+        "report": {
+          "ok": true,
+          "readOnly": true,
+          "standard": {
+            "version": "v4",
+            "suffixes": [
+              "Hub",
+              "Bot",
+              "Studio",
+              "Brain"
+            ],
+            "repository": "Harzva/grokbot-fleet-config",
+            "sourceCommit": "77eeb4c0391b7a4edb25483b68b4fe08956a4893"
+          },
+          "summary": {
+            "totalBots": 3,
+            "reviewedBots": 3,
+            "issueCount": 25,
+            "errorCount": 0,
+            "warningCount": 6,
+            "gapCount": 19,
+            "automatedChecksClear": false,
+            "omittedIssues": 17
+          },
+          "issues": [
+            {
+              "code": "invalid_title",
+              "severity": "warning",
+              "botId": "hygiene_planner",
+              "name": "HarvisBot",
+              "field": "title",
+              "message": "角色标题须为 1–2 个英语词（允许 Multi-PC）"
+            },
+            {
+              "code": "section_typo",
+              "severity": "warning",
+              "botId": "hygiene_media",
+              "name": "MediaStudio",
+              "field": "section",
+              "message": "分区 wemdia 疑似 wemedia 的拼写错误，需确认后修改"
+            },
+            {
+              "code": "reference_bot_missing",
+              "severity": "gap",
+              "field": "bots",
+              "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+              "name": "MachineHub"
+            },
+            {
+              "code": "reference_bot_missing",
+              "severity": "gap",
+              "field": "bots",
+              "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+              "name": "ToolHub"
+            },
+            {
+              "code": "reference_bot_missing",
+              "severity": "gap",
+              "field": "bots",
+              "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+              "name": "CloudBot"
+            },
+            {
+              "code": "reference_bot_missing",
+              "severity": "gap",
+              "field": "bots",
+              "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+              "name": "GitOpsBot"
+            },
+            {
+              "code": "reference_drift",
+              "severity": "warning",
+              "botId": "hygiene_primary",
+              "name": "BotHub",
+              "field": "reference",
+              "message": "本地配置与参照声明存在差异；需 Agent 审阅，技能只按同名引用匹配",
+              "fields": [
+                "[过深]"
+              ]
+            },
+            {
+              "code": "reference_bot_missing",
+              "severity": "gap",
+              "field": "bots",
+              "message": "参照声明的 Bot 未在本地同名匹配；仅记录缺口，不创建",
+              "name": "AgentHub"
+            }
+          ],
+          "semanticReview": {
+            "required": true,
+            "message": "单一职责、anti-jobs、职责重叠与技能适配须由 Agent 审阅；本审查未证明语义合规"
+          },
+          "routine": {
+            "id": "bot-fleet-hygiene",
+            "schedule": "0 9 * * 1",
+            "timezone": "Asia/Shanghai",
+            "declaredOnly": true,
+            "enabled": false,
+            "declared": true,
+            "note": "周一 09:00 上海时区仅为声明；本次审查未启用调度"
+          }
+        }
+      }
+    ],
+    "providerErrors": [],
+    "runtimeErrors": []
+  },
+  "priorAttempts": {
+    "attempts": [
+      {
+        "name": "unit initial",
+        "status": "failed",
+        "passed": 693,
+        "total": 694,
+        "evidence": "unit-initial-693-694.log",
+        "reason": "The provenance was expanded to the full immutable commit SHA while its original test still expected the seven-character abbreviation. Updated the expected SHA; no product behavior changed."
+      },
+      {
+        "name": "attempt-01",
+        "status": "failed",
+        "passed": 2,
+        "failed": 1,
+        "plannedTotal": 8,
+        "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/fleet-config-v4-verification/native-app/attempt-01/fleet-hygiene-receipt.json",
+        "sha256": "bdcd64067d9d8277d802ef569e2db25ed31fa6d0131cf06d9fde673ac13d189e",
+        "reason": "Baseline sampled before renderer normalization was saved; fixed test sampling to wait for normalized state.",
+        "productionFilesChanged": false
+      },
+      {
+        "name": "attempt-02",
+        "status": "failed",
+        "passed": 4,
+        "failed": 1,
+        "plannedTotal": 8,
+        "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/fleet-config-v4-verification/native-app/attempt-02/fleet-hygiene-receipt.json",
+        "sha256": "f9b872bf1009aa922d05249b6507606190c86b2004a7b59066ad8c6f9fd01d3b",
+        "reason": "Audit contains both approval request events and decision events; fixed test filter to count only explicit decisions.",
+        "productionFilesChanged": false
+      }
+    ]
+  },
+  "reaResearch": {
+    "summary": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/REA-GrokBot-fleet-followup-20261018.json",
+    "sha256": "d9e6f265ac55a51518aa190f5f6e01d26941f5633f7adcb799a3cb086eb6a45e",
+    "receipt": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/rea-fleet-followup-20261018/receipt.json",
+    "originalRuntimeExecuted": false,
+    "cloudConnected": false,
+    "semanticGraphTruncated": true,
+    "targetSymbolsResolution": "unknown-coverage references, not resolved call chains",
+    "notOpenbotRuntimeEvidence": true
+  },
+  "capabilities": [
+    "Read-only naming v4 audit, including valid HarvisBrain",
+    "Inspect the pinned manifest data without executing repository instructions",
+    "Authorized updates of existing Bot identity fields by local Bot ID",
+    "Retain title and section through restart, stale snapshots and OpenBot Fleet migration"
+  ],
+  "boundaries": [
+    "Monday 09:00 Asia/Shanghai is declared, not enabled scheduling",
+    "No complete Grok fleet restore, group-chat restoration or workflow installation is claimed",
+    "No automatic GitHub sync or shared GitHub credentials are added",
+    "Shared operational metadata is separate from model credentials and local Bot IDs"
+  ]
+}

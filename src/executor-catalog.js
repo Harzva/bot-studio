@@ -1,0 +1,285 @@
+'use strict';
+
+// One trusted inventory for creation, binding and dispatch. Discovery proves
+// only that a program is installed; it never proves login or protocol support.
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const builtin = require('./agents');
+const { validateCodexHome } = require('./codex-workspace-executor');
+const { codexAppServerBinary } = require('./codex-app-server-runtime');
+const { describeAgentDriver } = require('./agent-driver');
+const { compatibilityFor, assertHostCompatible } = require('./agent-adapter-package');
+const fail = (code, message) => Object.assign(new Error(message), { code });
+const API = Object.freeze([
+  Object.freeze({ id: 'dsh', name: 'DeepSeek Harness', description: '默认执行器' }),
+  Object.freeze({ id: 'pi', name: 'Pi Agent Core', description: '可选执行器' }),
+  Object.freeze({ id: 'legacy', name: 'OpenBot tool loop', description: '原有工具循环' })
+]);
+function freeze(value) {
+  if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); }
+  return value;
+}
+const initialTransport = spec => spec.acp ? 'acp' : 'cli';
+const oldTransport = spec => spec?.defaultTransport || (spec?.cli ? 'cli' : 'acp');
+const nativeName = spec => spec.id === 'pi' ? 'Pi CLI' : spec.name;
+function nativeCapabilities(spec, transport) {
+  if (spec.id === 'codex' && transport === 'appserver') return {
+    modelSelection: 'thread-config', modelSelectionSupported: true, modelDiscovery: 'appserver-model-list',
+    tools: 'native-policy', mcp: 'native-config', resume: 'native-thread-resume', cancel: 'turn-interrupt-and-process-stop',
+    authentication: 'native-config', protocolVerification: 'unprobed'
+  };
+  const cliModel = spec.id === 'codex' || (spec.adapter?.capabilities.models === 'cli-flag' && !!spec.adapter.modelFlag);
+  const sessions = transport === 'acp' && spec.adapter?.capabilities.sessions !== 'oneshot';
+  const mcp = transport === 'acp'
+    ? (!spec.adapter || spec.adapter.capabilities.mcp === 'acp' ? 'acp' : 'none')
+    : spec.id === 'codex' ? 'codex-cli' : spec.id === 'claude' ? 'claude-cli' : 'none';
+  return {
+    modelSelection: transport === 'acp' ? 'acp-config-if-negotiated' : cliModel ? 'cli-flag' : 'native-default',
+    modelSelectionSupported: transport === 'cli' && cliModel,
+    modelDiscovery: transport === 'acp' ? 'session-observation' : 'unavailable',
+    tools: 'native-policy', mcp,
+    resume: sessions ? 'acp-load-if-negotiated' : 'none',
+    cancel: transport === 'acp' ? 'session-cancel-and-process-stop' : 'process-stop',
+    authentication: 'native-config', protocolVerification: 'unprobed'
+  };
+}
+function apiCapabilities() {
+  return { modelSelection: 'api', modelSelectionSupported: true, modelDiscovery: 'host-provider',
+    tools: 'openbot-policy', mcp: 'host-policy', resume: 'host-context', cancel: 'abort-signal',
+    authentication: 'api-config', protocolVerification: 'not-applicable' };
+}
+const aguiId = value => typeof value === 'string' && /^agui:[a-f0-9]{16}$/.test(value);
+function aguiCapabilities() {
+  return { modelSelection: 'remote-config', modelSelectionSupported: false, modelDiscovery: 'unavailable',
+    tools: 'unsupported', mcp: 'none', resume: 'none', cancel: 'unsupported',
+    authentication: 'host-connection', protocolVerification: 'unprobed' };
+}
+function requestCopy(value) {
+  const allowed = ['executorId', 'model', 'transport', 'codexHomeId'];
+  if (!value || Object.getPrototypeOf(value) !== Object.prototype || Reflect.ownKeys(value).some(key =>
+    typeof key !== 'string' || !allowed.includes(key) || !Object.hasOwn(Object.getOwnPropertyDescriptor(value, key), 'value'))) {
+    throw fail('EXECUTOR_REQUEST_INVALID', '执行器参数包含未知或无效字段');
+  }
+  const result = {};
+  for (const key of allowed) {
+    if (!Object.hasOwn(value, key) || value[key] === undefined) continue;
+    if (typeof value[key] !== 'string' || /[\u0000-\u001f\u007f]/.test(value[key]) || value[key].length > (key === 'model' ? 120 : 100)) {
+      throw fail('EXECUTOR_REQUEST_INVALID', '执行器参数必须是有效文本');
+    }
+    result[key] = value[key];
+  }
+  if (!result.executorId || result.executorId !== result.executorId.trim()) throw fail('EXECUTOR_REQUEST_INVALID', '请选择执行器');
+  if (result.codexHomeId !== undefined && result.codexHomeId !== '' && !/^[a-f0-9]{12}$/.test(result.codexHomeId)) throw fail('EXECUTOR_REQUEST_INVALID', 'Codex 账号标识无效');
+  return result;
+}
+
+/** Bounded host projection: no paths, secrets, commands or native session IDs. */
+function executorBindingFromBot(bot, { runtime = builtin, defaultEngine = 'dsh' } = {}) {
+  if (!bot || typeof bot !== 'object') throw fail('EXECUTOR_REQUEST_INVALID', '没有指定 Bot');
+  if (aguiId(bot.harness)) {
+    const b = bot.executorBinding;
+    return freeze({ executorId: bot.harness, transport: 'agui', model: '', connectionId: b?.connectionId, connectionRevision: b?.connectionRevision });
+  }
+  if (bot.agent?.id) {
+    const spec = runtime.getSpec(bot.agent.id);
+    return freeze({ executorId: 'agent:' + bot.agent.id, model: bot.agent.model || '',
+      transport: bot.agent.transport || oldTransport(spec),
+      ...(bot.agent.id === 'codex' && bot.executorBinding?.codexHomeId ? { codexHomeId: bot.executorBinding.codexHomeId } : {}) });
+  }
+  return freeze({ executorId: bot.harness || defaultEngine, model: bot.model || '' });
+}
+
+class ExecutorCatalog {
+  constructor({ runtime = builtin, env = process.env, checkApi, resolveApiBinding, resolveCodexHome, listAguiConnections = () => [], resolveAguiConnection } = {}) {
+    if (!runtime || !Array.isArray(runtime.CATALOG) || typeof runtime.getSpec !== 'function' ||
+      typeof runtime.detectAgents !== 'function' || (checkApi !== undefined && typeof checkApi !== 'function') ||
+      (resolveApiBinding !== undefined && typeof resolveApiBinding !== 'function') ||
+      (resolveCodexHome !== undefined && typeof resolveCodexHome !== 'function') ||
+      typeof listAguiConnections !== 'function' || (resolveAguiConnection !== undefined && typeof resolveAguiConnection !== 'function')) {
+      throw fail('HOST_REQUIRED', '执行器目录需要可信宿主');
+    }
+    Object.assign(this, { runtime, env, checkApi, resolveApiBinding, resolveCodexHome, listAguiConnections, resolveAguiConnection });
+  }
+
+  bindingForBot(bot) {
+    const binding = executorBindingFromBot(bot, { runtime: this.runtime });
+    if (aguiId(binding.executorId) || bot.agent?.id || !this.resolveApiBinding) return binding;
+    // Legacy API Bots can inherit host provider models and the configured
+    // engine default. The resolver is host-owned and receives no live state.
+    const resolved = this.resolveApiBinding(structuredClone(bot));
+    if (resolved && typeof resolved.then === 'function') {
+      Promise.resolve(resolved).catch(() => {});
+      throw fail('EXECUTOR_BINDING_INVALID', 'API 绑定解析必须同步完成');
+    }
+    let projected;
+    try { projected = requestCopy(resolved); }
+    catch (_) { throw fail('EXECUTOR_BINDING_INVALID', '宿主 API 绑定无效'); }
+    if (!API.some(row => row.id === projected.executorId) || projected.transport !== undefined ||
+        typeof projected.model !== 'string' || projected.codexHomeId !== undefined) throw fail('EXECUTOR_BINDING_INVALID', '宿主 API 绑定无效');
+    return freeze({ executorId: projected.executorId, model: projected.model.trim() });
+  }
+
+  aguiConnections() {
+    const rows = this.listAguiConnections();
+    if (rows && typeof rows.then === 'function') { Promise.resolve(rows).catch(() => {}); throw fail('EXECUTOR_HOST_REQUIRED', '连接元数据必须同步读取'); }
+    if (!Array.isArray(rows)) throw fail('EXECUTOR_HOST_REQUIRED', '连接目录无效');
+    return rows.filter(row => row && /^[a-f0-9]{16}$/.test(row.id) && Number.isSafeInteger(row.revision) && row.revision >= 0);
+  }
+
+  assertAguiConnection(id, revision) {
+    const row = this.resolveAguiConnection ? this.resolveAguiConnection(id) : this.aguiConnections().find(row => row.id === id);
+    if (row && typeof row.then === 'function') { Promise.resolve(row).catch(() => {}); throw fail('EXECUTOR_HOST_REQUIRED', '连接元数据必须同步读取'); }
+    if (!row || row.id !== id || row.enabled !== true || !Number.isSafeInteger(row.revision) || row.revision < 0) throw fail('AGUI_CONNECTION_UNAVAILABLE', '外部连接不可用');
+    if (revision !== undefined && row.revision !== revision) throw fail('AGUI_CONNECTION_CHANGED', '外部连接已修改，请重新绑定');
+    return freeze({ id: row.id, revision: row.revision });
+  }
+
+  describe(id) {
+    if (aguiId(id)) {
+      const row = this.aguiConnections().find(row => 'agui:' + row.id === id);
+      if (!row) throw fail('AGUI_CONNECTION_UNAVAILABLE', '外部连接不可用');
+      return freeze({ id, name: typeof row.name === 'string' ? row.name : 'AG-UI', description: '外部 AG-UI 文字服务',
+        kind: 'agui', transport: 'agui', transports: { agui: true }, authentication: 'host-connection',
+        verification: 'declared', configured: row.enabled === true, capabilities: aguiCapabilities() });
+    }
+    const api = API.find(row => row.id === id);
+    if (api) {
+      describeAgentDriver(id);
+      return freeze({ ...api, kind: 'api', transport: null, transports: { api: true },
+        authentication: 'api-config', verification: 'declared', capabilities: apiCapabilities() });
+    }
+    const spec = typeof id === 'string' && id.startsWith('agent:') ? this.runtime.getSpec(id.slice(6)) : null;
+    if (!spec || (!spec.cli && !spec.acp)) throw fail('BOT_EXECUTOR_UNAVAILABLE', '这个执行器尚未适配');
+    const transport = initialTransport(spec);
+    return freeze({ id, kind: 'native', name: nativeName(spec), description: spec.desc || '', transport,
+      ...(spec.adapter ? { package: { version: spec.adapter.packageVersion || null, source: spec.adapter.source || null,
+        logo: spec.adapter.logo || { builtinId: 'generic' }, compatibility: compatibilityFor(spec.adapter), verification: 'unverified' } } : {}),
+      transports: { cli: !!spec.cli, acp: !!spec.acp, ...(spec.id === 'codex' && spec.appserver ? { appserver: true } : {}) }, authentication: 'unknown', verification: 'declared',
+      capabilities: nativeCapabilities(spec, transport),
+      transportCapabilities: Object.fromEntries(['cli', 'acp', ...(spec.id === 'codex' ? ['appserver'] : [])].filter(key => spec[key]).map(key => [key, nativeCapabilities(spec, key)])) });
+  }
+
+  // Declaration-only inventory for passive surfaces. Unlike list(), this never
+  // discovers executables, asks for versions, checks authentication, or scans files.
+  describeAll() {
+    return freeze([
+      ...this.aguiConnections().map(row => this.describe('agui:' + row.id)),
+      ...API.map(row => this.describe(row.id)),
+      ...this.runtime.CATALOG.map(spec => this.describe('agent:' + spec.id))
+    ]);
+  }
+
+  async list() {
+    // Derive rows from the admitted catalog, never from arbitrary discovery IDs.
+    const specs = structuredClone(this.runtime.CATALOG);
+    const descriptions = specs.map(spec => this.describe('agent:' + spec.id));
+    // agents.detectAgents treats an empty string as process.env.PATH. A lone
+    // delimiter represents an intentionally empty search path without fallback.
+    const detected = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter, env: this.env, catalog: specs });
+    const byId = new Map(detected.map(row => [row.id, row]));
+    return freeze({ ok: true, defaultExecutorId: 'dsh', executors: [
+      ...this.aguiConnections().map(row => ({ ...this.describe('agui:' + row.id), available: row.enabled === true,
+        detection: { configuration: row.enabled === true ? 'configured' : 'disabled', protocol: 'unprobed', liveTask: 'unverified' } })),
+      ...API.map(row => ({ ...this.describe(row.id), available: true })),
+      ...descriptions.map(row => {
+        const found = byId.get(row.id.slice(6));
+        return { ...row, available: found?.installed === true,
+          detection: { installation: found?.installed === true ? 'detected' : 'missing', protocol: 'unprobed', liveTask: 'unverified' } };
+      })
+    ] });
+  }
+
+  appServerAvailable() { return Boolean(codexAppServerBinary(this.env)); }
+
+  async preflight(request, { purpose = 'create', bot } = {}) {
+    // Capture caller data before discovery, so a queued mutation cannot change
+    // model, identity or transport after validation.
+    const input = requestCopy(request);
+    if (!['create', 'switch', 'run'].includes(purpose)) throw fail('EXECUTOR_REQUEST_INVALID', '执行器预检用途无效');
+    const description = this.describe(input.executorId);
+    if (input.codexHomeId !== undefined && input.executorId !== 'agent:codex') throw fail('CODEX_HOME_UNSUPPORTED', '只有 Codex 支持账号目录');
+    let bound;
+    if (purpose === 'run' && bot) {
+      bound = this.bindingForBot(bot);
+      const saved = description.kind === 'api' ? bot.executorBinding : undefined;
+      if ((saved !== undefined && (!saved || saved.executorId !== bound.executorId ||
+          saved.model !== bound.model || saved.transport !== null)) ||
+        bound.executorId !== input.executorId || (input.transport !== undefined && input.transport !== bound.transport) ||
+        (input.model !== undefined && input.model.trim() !== bound.model.trim()) ||
+        (input.codexHomeId !== undefined && input.codexHomeId !== (bot.executorBinding?.codexHomeId || ''))) {
+        throw fail('EXECUTOR_BINDING_CHANGED', '执行器绑定已变化，请重新开始本轮任务');
+      }
+    }
+    const model = (input.model === undefined ? bound?.model || '' : input.model).trim();
+    if (description.kind === 'agui') {
+      if (model || (input.transport !== undefined && input.transport !== 'agui')) throw fail('EXECUTOR_REQUEST_INVALID', '外部连接不使用本机模型或传输');
+      const connection = this.assertAguiConnection(input.executorId.slice(5), purpose === 'run' ? bot?.executorBinding?.connectionRevision : undefined);
+      if (purpose === 'run' && (bot?.executorBinding?.connectionId !== connection.id || bound?.transport !== 'agui')) throw fail('EXECUTOR_BINDING_CHANGED', '外部连接绑定已变化');
+      return freeze({ id: input.executorId, kind: 'agui', transport: 'agui', agent: null, harness: input.executorId, model: '', connection, capabilities: aguiCapabilities() });
+    }
+    if (description.kind === 'api') {
+      if (input.transport !== undefined) throw fail('AGENT_TRANSPORT_UNSUPPORTED', 'API 执行器不使用本机传输协议');
+      if (!model) throw fail('BOT_MODEL_REQUIRED', '请选择 API 模型');
+      if (this.checkApi) {
+        const result = await this.checkApi(freeze({ executorId: input.executorId, model }), { purpose, bot });
+        if (result === false || result?.ok === false) throw fail('BOT_API_UNAVAILABLE', 'API 模型连接不可用，请核查连接设置');
+      }
+      const driver = describeAgentDriver(input.executorId);
+      return freeze({ id: input.executorId, kind: 'api', transport: null, harness: input.executorId,
+        provenance: { adapterVersion: driver.adapterVersion, agentVersion: driver.version },
+        agent: null, model, capabilities: apiCapabilities() });
+    }
+    const id = input.executorId.slice(6), spec = structuredClone(this.runtime.getSpec(id));
+    assertHostCompatible(spec.adapter);
+    const transport = input.transport ?? bound?.transport ?? initialTransport(spec);
+    if (!['cli', 'acp', ...(id === 'codex' ? ['appserver'] : [])].includes(transport) || !spec[transport]) throw fail('AGENT_TRANSPORT_UNSUPPORTED', '这个执行器未提供所选传输方式');
+    const homeId = input.codexHomeId === undefined && purpose === 'run' ? bot?.executorBinding?.codexHomeId : input.codexHomeId;
+    if (homeId && transport !== 'appserver') throw fail('CODEX_HOME_UNSUPPORTED', '独立 Codex 账号需要 App Server');
+    if (transport === 'appserver' && purpose !== 'run' && !homeId) throw fail('CODEX_HOME_REQUIRED', '请选择 Codex 账号目录');
+    let codexHome;
+    if (homeId) {
+      if (!this.resolveCodexHome) throw fail('CODEX_HOME_UNAVAILABLE', 'Codex 账号目录不可用');
+      codexHome = validateCodexHome(await this.resolveCodexHome(homeId));
+      if (codexHome.id !== homeId || purpose === 'run' && bot?.executorBinding?.codexHomeIdentity !== codexHome.identity) throw fail('CODEX_HOME_CHANGED', 'Codex 账号目录已变化，请重新接入');
+    }
+    const capabilities = nativeCapabilities(spec, transport);
+    if (model && transport !== 'acp' && !capabilities.modelSelectionSupported) throw fail('BOT_EXECUTOR_MODEL_UNSUPPORTED', '这个执行器沿用本机模型配置');
+    if (model && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(model)) throw fail('EXECUTOR_REQUEST_INVALID', '本机模型名称无效');
+    const selectedBinary = transport === 'appserver' ? codexAppServerBinary(this.env) : null;
+    if (transport === 'appserver' && !selectedBinary) throw fail('BOT_EXECUTOR_UNAVAILABLE', '未检测到 Codex App Server，请安装 Codex 桌面端或 CLI');
+    const [found] = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter, env: this.env,
+      catalog: [selectedBinary ? { ...spec, bin: selectedBinary } : spec] });
+    if (JSON.stringify(this.runtime.getSpec(id)) !== JSON.stringify(spec)) throw fail('EXECUTOR_CATALOG_CHANGED', '执行器目录已变化，请刷新后重试');
+    if (found?.id !== id || found.installed !== true || typeof found.path !== 'string' || !path.isAbsolute(found.path)) {
+      throw fail('BOT_EXECUTOR_UNAVAILABLE', '未检测到这个执行器，请先安装后刷新');
+    }
+    if (spec.adapter?.compatibility?.agent && purpose !== 'create') {
+      const compatible = compatibilityFor(spec.adapter, { agentVersion: found.version }).agent;
+      if (compatible !== 'compatible') throw fail(compatible === 'incompatible' ? 'ADAPTER_INCOMPATIBLE' : 'ADAPTER_AGENT_VERSION_UNVERIFIED',
+        '尚未核实当前智能体版本符合适配包范围，未启动任务');
+    }
+    let executableIdentity;
+    try {
+      const executablePath = fs.realpathSync(found.path);
+      fs.accessSync(executablePath, fs.constants.X_OK);
+      const stat = fs.statSync(executablePath);
+      if (!stat.isFile()) throw new Error('Not an executable file');
+      executableIdentity = { path: executablePath, dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs };
+    } catch (_) { throw fail('BOT_EXECUTOR_UNAVAILABLE', '执行器已不可用，请刷新'); }
+    if (codexHome) {
+      const currentHome = validateCodexHome(await this.resolveCodexHome(homeId));
+      if (JSON.stringify(currentHome) !== JSON.stringify(codexHome)) throw fail('CODEX_HOME_CHANGED', 'Codex 账号目录已变化，请重新接入');
+    }
+    return freeze({ id: input.executorId, kind: 'native', transport, harness: '',
+      agent: { id, name: nativeName(spec), transport, acpSupported: !!spec.acp, model, ...(codexHome ? { codexHomeId: codexHome.id } : {}) },
+      ...(codexHome ? { codexHome } : {}),
+      model: id, capabilities, executableIdentity,
+      ...(found.launchIdentity ? { launchIdentity: found.launchIdentity } : {}),
+      provenance: { adapterVersion: spec.adapter?.packageVersion || require('../package.json').version,
+        ...(typeof found.version === 'string' ? { agentVersion: found.version } : {}),
+        definitionSha256: crypto.createHash('sha256').update(JSON.stringify(spec)).digest('hex') } });
+  }
+}
+
+module.exports = { ExecutorCatalog, executorBindingFromBot };

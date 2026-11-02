@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "product": "OpenBot",
+  "version": "0.9.2",
+  "iteration": 20,
+  "date": "2026-10-19",
+  "stage": "prerelease",
+  "status": "released-locally",
+  "sourceRef": "refs/tags/v0.9.2",
+  "runtimeSourceCommit": "69cb3db",
+  "sourceSha256": "8a5e5030e4886949afcb1743989d8148d3b18825cefcc01785fd364ab81b6f66",
+  "checks": {
+    "unit": {
+      "status": "passed",
+      "passed": 866,
+      "total": 866,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/unit-lease-final.log",
+        "sha256": "8419f46df70af7a3fc6c9f928447139e063dd7dea7e85928c923a3615c2790a7"
+      }
+    },
+    "cloudOnboarding": {
+      "status": "passed",
+      "passed": 15,
+      "total": 15,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/cloud-lease-final.log",
+        "sha256": "4123b78a0226df751358120c74fc5670bc35906d53d3ba5f3792c32bf728c6b4"
+      }
+    },
+    "isolatedInstaller": {
+      "status": "passed",
+      "passed": 6,
+      "total": 6,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/cloud-lease-final.log",
+        "sha256": "4123b78a0226df751358120c74fc5670bc35906d53d3ba5f3792c32bf728c6b4"
+      }
+    },
+    "firstInstall": {
+      "status": "passed",
+      "passed": 4,
+      "total": 4,
+      "environment": "Actual native Mac App to fresh OpenBot install state on owned ARM64 Ubuntu 24.04 VM; real SSH, Docker and systemd",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/first-install-lease-final/first-install-receipt.json",
+        "sha256": "3ea42738b1d0787d72d602582471b4d22f4a08c0dedf0865de41f7d5799edf8f"
+      }
+    },
+    "orderedWorkflow": {
+      "status": "passed",
+      "passed": 7,
+      "total": 7,
+      "manualBeforeSummary": true,
+      "realProviders": false,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/ubuntu-workflow-lease-final/cloud-node-receipt.json",
+        "sha256": "2eaa7adfc3b94e9272ebdad68304e00be758224e147af581b50cbdb5e7a1ae12"
+      }
+    },
+    "lifecycle": {
+      "status": "passed",
+      "passed": 3,
+      "total": 3,
+      "physicalMacSleepTested": false,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/ubuntu-lifecycle-lease-final/cloud-lifecycle-receipt.json",
+        "sha256": "a6b717d674d715346b65056295e7ca60f60751fa264dbdb501f48f05a6ba9df3"
+      }
+    },
+    "linuxRuntime": {
+      "status": "passed",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/ubuntu-runtime-fingerprint.json",
+        "sha256": "3615409aeb30028f7b6b4a820c99edf7edbfa98df59daaa3830ac90e28bd4257"
+      }
+    },
+    "arm64Sandbox": {
+      "status": "passed",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/arm64-sandbox-probe-with-private-home.log",
+        "sha256": "0f6d26418fe2383245f3d5f2177a402435358a16d2d3612387f2f0509e4c41f3"
+      }
+    },
+    "release": {
+      "status": "passed",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/release-lease-final.log",
+        "sha256": "86ba6fde8c22d085cd7e8f7f7be0450c7d5009f57c50fa21427b07524deb7f18"
+      }
+    },
+    "readonlyDisk": {
+      "status": "passed",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/dmg-readonly-lease-final.json",
+        "sha256": "b33f9076049c5f35db4aef254d7c5e8a670db4699ebc8ae6505d31e853c06dea"
+      }
+    }
+  },
+  "release": {
+    "ok": true,
+    "version": "0.9.2",
+    "app": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T//grokbot-build-1792386853/OpenBot-darwin-arm64/OpenBot.app",
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding/dist/OpenBot-0.9.2-arm64.dmg",
+    "sourceSha256": "8a5e5030e4886949afcb1743989d8148d3b18825cefcc01785fd364ab81b6f66",
+    "dependencyCount": 88,
+    "productionSha256": "455a8706bcc1a41f141e559821a3d1aa5c3fd21a172ae60d0eb90c517c74c5c2",
+    "dmgSha256": "601f2cd3ed4d1f6f45dca0ed756d9a1da466f76b71505ecc0f8a43fe8b0b084a",
+    "signature": "ad-hoc; not notarized"
+  },
+  "delivery": {
+    "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/0.9.2-prerelease-20",
+    "githubPublished": false,
+    "installedDailyAppReplaced": false,
+    "productionWaveChanged": false,
+    "checksumFile": "OpenBot-0.9.2-SHA256SUMS.txt"
+  },
+  "limitations": [
+    "Fresh-install acceptance used an owned local Ubuntu ARM64 VM; no new Alibaba Cloud instance was provisioned in this iteration.",
+    "No physical Mac lid-close or 72-hour residency acceptance in this iteration.",
+    "Browser screens only; one active control client per Node.",
+    "Installer requires Ubuntu 22.04+, Docker, Python3, systemd, root or passwordless sudo, free UID/GID 10001, at least 5 GiB RAM and 10 GiB free disk.",
+    "Partial installation is preserved on cancellation or error; no automatic retry, rollback or overwrite.",
+    "Hub accounts, device pairing and native Hub login are being developed separately in 0.9.3, not included in this 0.9.2 App.",
+    "No mobile client, third-party login or GitHub publication; macOS signing is ad-hoc, not notarized."
+  ],
+  "priorAttempts": "releases/0.9.2-prior-attempts.json"
+}

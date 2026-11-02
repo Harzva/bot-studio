@@ -1,0 +1,421 @@
+{
+  "schema": "openbot.workspace-plan-ui-review/1",
+  "date": "2026-10-25",
+  "baseCommit": "cc94e5c707e6d3b4c611b7c1b0f38521f01666f2",
+  "status": "source-browser-reviewed-native-pending",
+  "localEvidenceDirectory": "../../research/workspace-plan-preview-20261025",
+  "implementationSha256": {
+    "main.js": "b2f328b95b6c4f0c72c05ed23d9b41b2eb7c35f65a309fee505e5d351ff30c2d",
+    "preload.js": "f5ed22ed113ca9f5077ca4fd6831ef7a5dca827ebbbe39033b91801158d2f622",
+    "renderer/index.html": "a97567b5a8fb0cb2822984d0414f34db6bd8ae6e6320f34d3d4da9c68849a4be",
+    "renderer/openbot-workspace-plan.js": "e8a1a7cea527fb6a7b31953c046a2689f713d4efe3c3d9d9c679b462015e8b35",
+    "renderer/openbot-workspace-plan.css": "24da93c6654d050916442ee2264a99723bfeb95af5129d2b01f914890e8c7dc2",
+    "src/workspace-plan-import.js": "105ce2191f2002e8266d47f28bba1bc6dede6771a2ae3fb213f5dc4d0b483d40",
+    "src/workspace-plan-reset.js": "cec73049a5fa390f8672c3a5575539559d67fc425a51fa83db73802413429ceb",
+    "src/workspace-plan-files.js": "2a794a11b704e89f81f551ec1da3cfa71cd8d674057848d5c8dcc2e044f54236",
+    "test/workspace-plan-preview-server.js": "40bc84db5e19722eff81eb54cdf68e9296669aa0af367c84173450c38ac04d61"
+  },
+  "screenshots": [
+    {
+      "file": "luna-final-light-zh.png",
+      "sha256": "f96f0c2f95d8d8f4d9cc53fe8ae5afc5395a7c38d5e44ad62c0eb4c25f58b6b2"
+    },
+    {
+      "file": "luna-final-dark-en-long-name.png",
+      "sha256": "aea8e20f9a209ee2e10387597124bfeda3fd5c9369a5afa0a606f5ae5525f8dc"
+    },
+    {
+      "file": "complete-preview.png",
+      "sha256": "7aacf83a2d9f11585bc024317445487280de5d2666b30ab14a2d4122bc49417d"
+    },
+    {
+      "file": "complete-bot-settings.png",
+      "sha256": "305c73dbe06c4e6793a13fe87cb5655c5f8489059f779c16f2e05849d1a959d8"
+    },
+    {
+      "file": "complete-initialized.png",
+      "sha256": "8c7f920947e6d2bde4e22c9db14be99084bc39b72dfc1021dc970fdb3285bd07"
+    },
+    {
+      "file": "complete-reset-warning.png",
+      "sha256": "efa9f23b800fd8c0782df340b38474c56eebdfc59272d5c7ae177d0587cd3b37"
+    },
+    {
+      "file": "complete-reset-cancelled.png",
+      "sha256": "f4c6f68e049167753f63862d6bc728b5f9282e632e0b851bfb0f263d62274df2"
+    },
+    {
+      "file": "complete-reset-receipt.png",
+      "sha256": "18b06552de62cddf4c6d73cf280748d5b7d178f5a67635f5b341d4be60e551b0"
+    }
+  ],
+  "review": {
+    "visualReviewer": "native cxluna (gpt-6-luna, max)",
+    "surfaces": [
+      "1440x1000 light Chinese preview/settings/initialization/reset",
+      "980x900 dark English UI with long role name"
+    ],
+    "findings": [
+      "Preview keeps nine roles and Codex / DSH / Pi selections. Avatar click or Enter expands the same settings editor.",
+      "One initialize CTA; selected count and space leader visible. Long names and backup paths do not create horizontal overflow.",
+      "Escape restores focus to import trigger. Reset acknowledgement starts unchecked with disabled destructive CTA.",
+      "Cancelled reset shows informational cancellation, resets acknowledgement and leaves the profile unchanged.",
+      "Completed reset displays durable receipt and verified archive path."
+    ],
+    "postReviewTextCorrections": [
+      "Accept both canceled and cancelled host results.",
+      "Match input lengths to backend limits: name40/persona8000/model120/space120.",
+      "Per-BOT settings checks identity, routes agent BOTs to their existing agent workspace card, API BOTs to their model page."
+    ]
+  },
+  "verification": {
+    "backendTests": {
+      "passed": 102,
+      "failed": 0,
+      "log": "backend-verified-final.tap"
+    },
+    "browserStores": {
+      "directory": "real-browser-complete",
+      "initialBotCount": 1,
+      "initializedBotCount": 10,
+      "importedBotCount": 9,
+      "afterResetBotCount": 1,
+      "duplicateImportCreatesBots": false,
+      "cancelMutatesProfile": false,
+      "configHashUnchangedAfterReset": true,
+      "archiveVerified": true,
+      "archiveFiles": 7,
+      "pendingResetAfterCompletion": false,
+      "consoleErrors": 0
+    },
+    "syntax": [
+      "main.js",
+      "preload.js",
+      "renderer/openbot-workspace-plan.js",
+      "test/workspace-plan-preview-server.js",
+      "renderer/index.html inline scripts"
+    ],
+    "nativeConfirmation": "source inspected only; browser fixture uses an explicit dialog",
+    "restart": "real backend startup reset under synthetic boundary; no Electron process restart",
+    "settingsNavigation": "fixture callback verified bot_nuwa; production Codex/API routing source reviewed",
+    "uiBaseline": {
+      "passed": 368,
+      "failed": 0,
+      "protectedFiles": 448,
+      "externalResourceTags": 138,
+      "log": "ui-baseline-final.tap",
+      "productCommit": "901a5f04454c38f2bb98159241af3bcfcd94bb19"
+    }
+  },
+  "limits": [
+    "No model execution, account connection or real task acceptance.",
+    "Current organization-space conversations support API BOTs; Codex config is retained for standalone BOT conversation binding.",
+    "Source browser screenshots do not prove native Electron IPC, packaged App, production restart or installed acceptance.",
+    "Canonical GUI/install reservation belongs to CLOUD-SHARED-FORMAL-20261025; this task did not acquire or modify it.",
+    "Formal App, real user profile, shared mainline and other worktrees were not changed.",
+    "Prior IAB confirm timed out before any reset request; preserved evidence in real-browser-verified. Full flow completed in Chrome with explicit fixture dialog."
+  ],
+  "resourceDetailsExtension": {
+    "date": "2026-10-25",
+    "status": "source-browser-reviewed-native-pending",
+    "productCommit": "1a2f7c168e4dc0fa0d0ddedbf3cd78d931f57c79",
+    "producerCommit": "112e53dc7866e6dbab3ffe81ec5ee47e46ffef0c",
+    "implementationSha256": {
+      "main.js": "fc13aad59ba7b73846bb281cd513dbea4a2a7f1de319ef09720c561a261719bb",
+      "preload.js": "f5ed22ed113ca9f5077ca4fd6831ef7a5dca827ebbbe39033b91801158d2f622",
+      "renderer/index.html": "602a90788283d119490014b821dc43c38ea9a87e41914db578a09f4facf843a2",
+      "renderer/openbot-workspace-plan.js": "65860e209bb85ed58cf4cd249b48b8d3d20725701004fd8cb843aec260d841b9",
+      "renderer/openbot-workspace-plan.css": "357658bbc5fbb439b37dbe5f9a1d82a5db54e889498e27ac99da90b8a0310cf2",
+      "renderer/openbot-org-workspaces.js": "5cfa2f43f34384a21e4ac3bf8e1b10c7793808d67d13b325b72b68fc03947a12",
+      "src/workspace-plan-import.js": "34707b0d4ee06ba8a66445591ad3e510eba814ba640004aaa7398ae1cde87257",
+      "src/workspace-plan-brief.js": "ba61565b7b1720f296e3ce6dfddca770b1ebbc53a4b9b25135e777cb672e07fc",
+      "src/workspace-plan-resources.js": "0cd80d5d6e053fe40993eca70307680238763adbb58e6833ed35222bd159adee",
+      "src/workspace-plan-reset.js": "cec73049a5fa390f8672c3a5575539559d67fc425a51fa83db73802413429ceb",
+      "test/workspace-plan-preview-server.js": "408d33c533663da42b4c0e33214cee3e679db0b927fc3093b91f0560cde883a6"
+    },
+    "screenshots": [
+      {
+        "file": "finalresources-bot-details.png",
+        "sha256": "ca8a169283f0d470038d798e4e6214c3ae4b3c7676440a225883a9fcb060a2bf",
+        "width": 1440,
+        "height": 1000,
+        "capture": "viewport"
+      },
+      {
+        "file": "finalresources-live-details.png",
+        "sha256": "324aba7e0722c804322cabf94214d1eac3ca4b15c445cf407ec7e9fab46ab704",
+        "width": 1440,
+        "height": 1000,
+        "capture": "viewport"
+      },
+      {
+        "file": "finalresources-bot-materials.png",
+        "sha256": "03da261be74cb3dab09784be699aa90adc3e1e343d8ef6fb9f6daa744ada78a9",
+        "width": 1440,
+        "height": 1000,
+        "capture": "viewport"
+      },
+      {
+        "file": "finalresources-live-resources.png",
+        "sha256": "3e0bd79873f4504a945ce60a7785ee68fbaa32d4d1f198f9127ed341f6ae1303",
+        "width": 1440,
+        "height": 1000,
+        "capture": "viewport"
+      },
+      {
+        "file": "finalresources-reset-warning.jpg",
+        "sha256": "26b2eb8205c6aff17bb2777004576d94e7565686e16dbb79211f7e95cc9b6f50",
+        "width": 1280,
+        "height": 720,
+        "capture": "viewport"
+      },
+      {
+        "file": "finalresources-reset-receipt.jpg",
+        "sha256": "49949934fef9a7a8d7b88bdba15fb0b922002fa720dc758755d36d5c529c31f5",
+        "width": 1280,
+        "height": 720,
+        "capture": "viewport"
+      }
+    ],
+    "review": {
+      "visualReviewer": "native cxluna (gpt-6-luna, max)",
+      "surface": "1440x1000 light Chinese applied BOT details; viewport captures with dialog scrolling",
+      "findings": [
+        "All nine BOTs retain requirements, own workflow inputs/outputs/approval, planned capabilities, separately scoped workflow skills, material candidates and fixed no-new-access metadata.",
+        "Applied details read actual space instances, showing configured skill/file/knowledge metadata separately from planned resources.",
+        "Expanded applied BOT card spans the grid to keep detail content readable.",
+        "Credentials/configuration presence is not authentication verification. Original BOT and space instance settings remain distinct.",
+        "Missing opened directory service is not-inspected, not a claim that no roots exist; registered relationships are not universal BOT read grants.",
+        "Parent reviewed saved resource screenshots and final reset UI; no horizontal overflow observed in reviewed surfaces."
+      ]
+    },
+    "verification": {
+      "affectedSourceTests": {
+        "passed": 80,
+        "failed": 0,
+        "log": "resources-final.tap"
+      },
+      "producerTests": {
+        "passed": 9,
+        "failed": 0,
+        "log": "mate-resources-tests-final.log"
+      },
+      "targetedUiGuard": {
+        "passed": 4,
+        "failed": 0,
+        "log": "resources-ui-baseline-targeted.tap",
+        "coverage": [
+          "candidate baseline accepted",
+          "changed org workspace source rejected",
+          "changed plan JS rejected",
+          "changed plan CSS rejected"
+        ]
+      },
+      "browserStores": {
+        "directory": "resources-browser-final",
+        "initialBotCount": 1,
+        "initializedBotCount": 10,
+        "importedBotCount": 9,
+        "afterResetBotCount": 1,
+        "archiveBotCount": 10,
+        "archiveRolesWithBrief": 9,
+        "configHashUnchangedAfterReset": true,
+        "archiveVerified": true,
+        "archiveFiles": 7,
+        "pendingResetAfterCompletion": false,
+        "consoleErrors": 0,
+        "receipt": "resources-browser-final/reset-receipt.json"
+      },
+      "samePlanReopen": "existing applied batch shown without duplicate creation",
+      "resetProtection": "unchecked acknowledgement disables reset; explicit fixture confirmation defaults to cancel; completion read from durable host receipt"
+    },
+    "limits": [
+      "No skill was installed or executed, no material body was ingested, and no directory permission was added.",
+      "Native and remote-node execution are unavailable in current organization-space conversations; Codex config remains available for standalone BOT binding.",
+      "No Electron IPC, native settings traversal, packaged App restart or real-user installation acceptance.",
+      "The canonical GUI/install lock still belongs to CLOUD-SHARED-FORMAL-20261025; no takeover or canonical mutation occurred."
+    ]
+  },
+  "personalBenchmarkExtension": {
+    "date": "2026-10-25",
+    "status": "source-browser-reviewed-native-pending",
+    "productCommit": "3d1097442b98843f46290f31be0ac5bea2196dbb",
+    "producerCommit": "c4055999114a630c1798df11f6340d2dbbc5862f",
+    "localEvidenceDirectory": "../../research/personal-benchmark-preview-20261025",
+    "scope": {
+      "level": "personal",
+      "teamDepartmentDeferred": true,
+      "cases": 7,
+      "proposedCriteria": 64,
+      "pendingHabits": 2,
+      "metricsWithoutBaseline": 14,
+      "futureRecordFields": 30,
+      "businessCasesExecuted": 0
+    },
+    "projection": {
+      "scope": "personal",
+      "ruleVersion": "personal-benchmark-20261025.2",
+      "sourcePlanSha256": "dace68b35c161910e8d61c9817bd7ae9e4663b9dd402e2df015a9a78a079c59e",
+      "benchmarkSha256": "39e10076c787621c490558af9618997e2524b89d03ebcfd610444b1e12dac8a8",
+      "roleCount": 9,
+      "caseCount": 7,
+      "criterionCount": 64,
+      "pendingHabitCount": 2,
+      "recordFields": 30,
+      "results": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "sourceFileContainsPrivateAudit": true,
+      "benchmarkExtractContainsRawAudit": false
+    },
+    "implementationSha256": {
+      "main.js": "44675a524b74dfae86b082f86ba2a74bec54da55595e15c8024ad1ec43b0a75c",
+      "src/workspace-plan-benchmark.js": "aa236cf8c78de1a5375ddc50070a736ff8d90eadd15d6eb93e67668a1331283c",
+      "src/workspace-plan-import.js": "d41dcb0a0d528f40f3e41236a4692334c14df4e84ce499794928d8f7aa3e33f1",
+      "src/workspace-plan-brief.js": "96e6b65f549be7c5cdeaf1bd19d63a7c74cdd001380e7b89a7144832e1e2e01c",
+      "renderer/openbot-workspace-plan.js": "c1fdf7e5cf56d0bf949b8e7a1c283d8c18212df55513e35491bc4aa62fa042d2",
+      "renderer/openbot-workspace-plan.css": "5f5995d0f94c4919d107457cebc2451ceef2273ec47a2954e9baa6b2a8861eec",
+      "test/workspace-plan.test.js": "5e15eb1d0974764a10266f19dfc7ca7bef36106cdbac80e41df63e1a2e87bcd4",
+      "test/workspace-plan-preview-server.js": "9917babfd167e611818a3d5a8be0af51f6fb98fab62bfc40197b239e992a5cf5"
+    },
+    "screenshots": [
+      {
+        "file": "benchmark-preview-light-1440.jpg",
+        "sha256": "119c2dca798d7019ed45bc83994dd46b1e20bd875dae5b5310b5f75284df2181",
+        "width": 1440,
+        "height": 1000
+      },
+      {
+        "file": "benchmark-excluded-role.jpg",
+        "sha256": "29c15fe30887c2016633718acb54d9f420bfc70c3ddc60bab795ab619ab3ef8e",
+        "width": 1280,
+        "height": 720
+      },
+      {
+        "file": "benchmark-initialized.jpg",
+        "sha256": "b27705ed55bbcf9004745b935e0f41c99a373f5a72308fdb305d8ab2236f98c0",
+        "width": 1280,
+        "height": 720
+      },
+      {
+        "file": "reviewed-update-receipt.jpg",
+        "sha256": "3dd1ee3b1098edfe9d9ade6a3bc629ea3f7c6a0af6524c54ca81a56f3968e660",
+        "width": 1280,
+        "height": 720
+      },
+      {
+        "file": "reviewed-director-criteria.jpg",
+        "sha256": "90bc57f69b61b5d0d3b7075716263afd0f368039da42349e2b8426d0815dc2fe",
+        "width": 1280,
+        "height": 720
+      },
+      {
+        "file": "reviewed-catalog-dark-980.jpg",
+        "sha256": "6e7d6a252a75819ca71bfdd7677cb93e72d87abc7c904318953333687cca573f",
+        "width": 980,
+        "height": 900
+      },
+      {
+        "file": "reviewed-bottom-scroll.jpg",
+        "sha256": "1e4e68da94826d88a3de4375fb81ad454beb58405d3fcb0d089e3891ec369799",
+        "width": 1280,
+        "height": 720
+      }
+    ],
+    "review": {
+      "visualReviewer": "native cxluna (gpt-6-luna, max)",
+      "functionalReviewer": "parent using IAB accessibility interactions and actual isolated disk stores",
+      "surfaces": [
+        "1440x1000 light Chinese preview",
+        "1280x720 light Chinese initialized/update/criteria",
+        "980x900 dark Chinese catalog"
+      ],
+      "findings": [
+        "Visible unrun cases, pending habits, unset baselines and no implicit execution.",
+        "Role-filtered short-drama cases are2/7; deselect warning verified by accessibility text, screenshot only shows unchecked role.",
+        "Successful benchmark update clears pending notice and disables update CTA.",
+        "New director criteria show versioned approval, minimum shot fields and adaptation review.",
+        "No horizontal overflow seen in reviewed images; content below current scroll position is clipped by scroll area above fixed footer.",
+        "Final bottom-scroll image shows scrollbar at bottom and all nine BOT cards above fixed footer; native CXLuna confirmed no bottom content obstruction."
+      ],
+      "browserFailureHistory": "Luna Chrome/Edge interactions timed out; parent completed required functional flow in IAB. Early existing-supplement-receipt.jpg retains the stale pending notice reproduction; reviewed-update-receipt.jpg shows final behavior."
+    },
+    "verification": {
+      "producer": {
+        "passed": 16,
+        "failed": 0,
+        "log": "producer-tests-r2.log"
+      },
+      "desktopAffected": {
+        "passed": 31,
+        "failed": 0,
+        "log": "desktop-benchmark-final.tap"
+      },
+      "backupExtension": {
+        "passed": 1,
+        "failed": 0,
+        "log": "benchmark-backup-test.tap"
+      },
+      "uiGuard": {
+        "passed": 3,
+        "failed": 0,
+        "log": "personal-benchmark-ui-guard.tap",
+        "protectedFiles": 448,
+        "resourceTags": 138
+      },
+      "freshInitialization": {
+        "status": "applied",
+        "initializedBotCount": 10,
+        "importedBotCount": 9,
+        "caseCount": 7,
+        "deselectWarningObserved": true,
+        "restoredBeforeInitialization": true,
+        "realModelsRun": false
+      },
+      "existingSupplement": "final-existing-browser/supplement-receipt.json",
+      "reviewedUpdate": {
+        "status": "updated",
+        "caseCount": 7,
+        "criterionCount": 64,
+        "ruleVersion": "personal-benchmark-20261025.2",
+        "botCount": 10,
+        "configByteIdentical": true,
+        "botsByteIdentical": true,
+        "sameBatch": true,
+        "historyPreserved": true,
+        "allPendingNotRun": true,
+        "consoleErrors": 0,
+        "sourceSha256": {
+          "renderer/openbot-workspace-plan.js": "c1fdf7e5cf56d0bf949b8e7a1c283d8c18212df55513e35491bc4aa62fa042d2",
+          "renderer/openbot-workspace-plan.css": "5f5995d0f94c4919d107457cebc2451ceef2273ec47a2954e9baa6b2a8861eec",
+          "src/workspace-plan-benchmark.js": "aa236cf8c78de1a5375ddc50070a736ff8d90eadd15d6eb93e67668a1331283c",
+          "src/workspace-plan-import.js": "d41dcb0a0d528f40f3e41236a4692334c14df4e84ce499794928d8f7aa3e33f1"
+        }
+      }
+    },
+    "remoteAuxiliaryReview": {
+      "route": "Wenxuan SSH / native Codex CLI",
+      "requestedModel": "gpt-6.1-sol",
+      "reasoningEffort": "medium",
+      "completed": true,
+      "toolExecutions": 0,
+      "receipt": "wenxuan-codex-connection-receipt.json",
+      "result": "wenxuan-codex-review-result.txt",
+      "adoption": "Five bounded suggestions adopted as proposed criteria; none constitute employee confirmation or business acceptance.",
+      "quotaQueriedSeparately": true
+    },
+    "limits": [
+      "No real business sample selected or business case executed; no scores, actual approvals or accepted personal habits.",
+      "Remote auxiliary review is assistant-side execution, not OpenBot BOT-to-remote-Codex integration acceptance.",
+      "No Electron IPC, packaged App, production reset or installed acceptance; formal App/profile/shared mainline unchanged.",
+      "Current canonical GUI/install owner changed during work to EXTERNAL-AGUI-LIVE-FORMAL-20261025; no takeover.",
+      "Prior failure receipts retained; current affected checks do not imply whole-product acceptance."
+    ]
+  }
+}

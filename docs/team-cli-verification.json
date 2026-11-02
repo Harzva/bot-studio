@@ -1,0 +1,211 @@
+{
+  "schema": 1,
+  "task": "TEAMAI-CLI-20261023",
+  "recordedAt": "2026-10-22T18:04:32.356606+00:00",
+  "status": "source-cli-integrated-focused-verification-passed-full-suite-incomplete",
+  "baseCommit": "ad34688e97340643527d3039afb189670c4de353",
+  "branch": "codex/consolidation-20261022",
+  "sourceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/openbot-consolidated",
+  "ownedSourceManifest": [
+    {
+      "path": "docs/team-cli.md",
+      "sha256": "9d25a02987d14aac250f450ee35eb45d6b1a1cfc921851052b845f048afb6caa",
+      "bytes": 6443
+    },
+    {
+      "path": "integrations/teamai/PROVENANCE.json",
+      "sha256": "fd1c3a717eb2ab1ad1f2a4f577a37d52032c410c01f7cc86ae7290aa8fbe32d4",
+      "bytes": 791
+    },
+    {
+      "path": "integrations/teamai/TEAMAI-LICENSE.txt",
+      "sha256": "31154d9c1a8bd8d37b449bdbb8a04f9b4618e5d330b52b0fdb7c452414d75a41",
+      "bytes": 1418
+    },
+    {
+      "path": "integrations/teamai/package-lock.json",
+      "sha256": "2947692f7122d52956b34ccf028e1b77f4bc183e796e25bc3d06db21a2bcfb78",
+      "bytes": 27967
+    },
+    {
+      "path": "integrations/teamai/package.json",
+      "sha256": "9bbec8d0377306df45b5f24b781646e342829f174cfa7a6def97910d2ae7b326",
+      "bytes": 228
+    },
+    {
+      "path": "node/index.js",
+      "sha256": "51529d85f075c8ad2d72410077260ebc080f7f7c7f79e1e46ef32715b5bd10d5",
+      "bytes": 15718
+    },
+    {
+      "path": "node/team-cli.js",
+      "sha256": "e217da09e61dffddcd99518c0303d693ccf46ca1e699c384542aab425894020f",
+      "bytes": 3323
+    },
+    {
+      "path": "package.json",
+      "sha256": "3cec61a37ebd6670456a1907257f004b537bb7a92a5a45236341c3b764739697",
+      "bytes": 15628
+    },
+    {
+      "path": "src/team-cli-adapter.js",
+      "sha256": "f0246135cb80f89d63ea05f8a05365b49bcddc06ec1bd9294541d88ee8d899f9",
+      "bytes": 11820
+    },
+    {
+      "path": "test/team-cli-real.test.js",
+      "sha256": "baee2b3fb76f09160679bb36ed21565a1f5ab2ce550469fbc811f61afafd8d11",
+      "bytes": 5348
+    },
+    {
+      "path": "test/team-cli.test.js",
+      "sha256": "8c3ca3f1df69b9486f4b2402b2ad0cecba3ad15b8ba44096f5048f6d7d078a8a",
+      "bytes": 7927
+    }
+  ],
+  "ownedSourceSha256": "99b5f6b62200b81e1d8782fc11c003efeecaafdc6797b745d24b5f5a8082d0ab",
+  "digestMethod": "SHA256 of sorted path + TAB + file SHA256 + LF; scoped to manifest, not a complete application source hash",
+  "backend": {
+    "schema": 1,
+    "name": "teamai-cli",
+    "version": "0.22.0",
+    "repository": "https://github.com/Tencent/teamai-cli",
+    "resolved": "https://registry.npmjs.org/teamai-cli/-/teamai-cli-0.22.0.tgz",
+    "integrity": "sha512-HMWxm9QsfPLMHGmiJ481PCkIAiPha0Rk2wGK5FfLRnVtwKpRb7sgJMLZkEW6AH8ETHgiTXunkrzbUb0OmlZ4xQ==",
+    "license": "MIT",
+    "licenseFile": "TEAMAI-LICENSE.txt",
+    "licenseSha256": "31154d9c1a8bd8d37b449bdbb8a04f9b4618e5d330b52b0fdb7c452414d75a41",
+    "installation": "npm ci --prefix integrations/teamai --ignore-scripts --no-audit --no-fund",
+    "upstreamModified": false,
+    "verifiedPlatform": "macOS arm64",
+    "note": "Published npm 0.22.0 differs from GitHub main 97f1e7b4021b5268f2f9ae9a8c7af5050c784501; supported commands are verified against the installed npm artifact."
+  },
+  "interfaces": [
+    "npm run team -- <action>",
+    "node node/index.js team <action>"
+  ],
+  "capabilities": [
+    "info",
+    "init",
+    "status",
+    "list skills|rules|docs|agents",
+    "preview",
+    "sync",
+    "doctor",
+    "recall"
+  ],
+  "verification": {
+    "teamCli": {
+      "command": "npm run test:team-cli",
+      "passed": 11,
+      "failed": 0,
+      "skipped": 0,
+      "log": "tests-final.log",
+      "actualBackend": "unmodified npm teamai-cli@0.22.0",
+      "git": "real local bare repo and self-mode workspace; file-only transport",
+      "identity": "explicit fake gh identity; no live hosting authentication"
+    },
+    "nodeLifecycle": {
+      "command": "node --test test/node-cli-lifecycle.test.js",
+      "passed": 9,
+      "failed": 0,
+      "log": "node-lifecycle.log"
+    },
+    "uiBaseline": {
+      "command": "npm run check:ui-baseline",
+      "passed": true,
+      "protectedFiles": 149,
+      "inlineStyleBlocks": 1,
+      "sha256": "b4c2542fd8514ce463ef76525f8a24de956e3b20e152d314f230c427f6723c9e",
+      "log": "ui-baseline.log"
+    },
+    "fullNpmTest": {
+      "passed": false,
+      "attempts": [
+        {
+          "exitCode": 1,
+          "error": "ABORTED in external-browser test stop -> ExternalExecutor.close",
+          "log": "full-npm-test.log"
+        },
+        {
+          "exitCode": 1,
+          "error": "core unit suite watchdog: 120 seconds",
+          "log": "full-npm-test-retry.log"
+        }
+      ],
+      "cause": "not established; no unrelated test or timeout changes"
+    },
+    "originalHeadFocusedPrefix": {
+      "commit": "ad34688e97340643527d3039afb189670c4de353",
+      "suites": [
+        "external-executor",
+        "external-browser"
+      ],
+      "passed": 23,
+      "failed": 0,
+      "log": "baseline-prefix.log",
+      "meaning": "does not establish full suite success or prove cause of aggregate failure"
+    },
+    "gitDiffCheck": {
+      "ownedCodeAndDocsPassed": true,
+      "fullDiffExitCode": 2,
+      "preservedUpstreamLicenseException": "TEAMAI-LICENSE.txt line 3 contains original upstream trailing space; retained byte-for-byte and covered by provenance SHA256"
+    }
+  },
+  "installedApp": {
+    "path": "/Users/mac/Applications/OpenBot.app",
+    "observedAsarSha256": "5937a1228652f17594a823fbb4c2c318d90f6d9c72139ccd3b8d87f01591473b",
+    "modifiedByThisTask": false,
+    "packagedOrInstalledByThisTask": false
+  },
+  "scopeLimits": [
+    "source CLI only; not bundled in or exposed through formal desktop UI",
+    "no existing Space/Project/Bot auto-binding or asset activation",
+    "no live remote team repo or provider authentication tested",
+    "macOS arm64 only verified",
+    "separate child home is not an OS sandbox",
+    "sync honors full trusted team config; not only skills",
+    "no concurrent calls or crash recovery guarantee",
+    "full npm suite not passing"
+  ],
+  "evidenceRoot": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-teamai-cli",
+  "evidence": [
+    {
+      "path": "tests-final.log",
+      "sha256": "c4fc9b6a1b86034f3205a846e5084fd4bb6c0cd2ca2ce161e2d2bbe158d78b2a"
+    },
+    {
+      "path": "node-lifecycle.log",
+      "sha256": "82c931e0b5b1c412bfd8d05bf4328c8cd44c820b93dbf26040de1e246ae765a6"
+    },
+    {
+      "path": "ui-baseline.log",
+      "sha256": "2b5918a6f247a7be69c397330806567385fbc8150acd233279ccd09efb2f84b3"
+    },
+    {
+      "path": "cli-info.json",
+      "sha256": "576fad2b4092e5f9f7d763799a0d44971fe6dd9630184b83f81c9624f02ea722"
+    },
+    {
+      "path": "full-npm-test.log",
+      "sha256": "e708457ed9b0f820ef8dbc5552d7e80f624cc946f46c0abd3f473bdbff2f8134"
+    },
+    {
+      "path": "full-npm-test-retry.log",
+      "sha256": "841fa61eb1596c1bd11cd9872c05515a2b231c0667241e96f5497f96647d3425"
+    },
+    {
+      "path": "full-npm-test-retry-exit.json",
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    {
+      "path": "baseline-prefix.log",
+      "sha256": "d201c3000bde16a779b8b1c8db93255f58aea91129212529792bcb06171a2ed8"
+    }
+  ],
+  "storageVolumeUuid": "E5044FBA-A5A7-3437-8953-7D9124EB9EBC",
+  "userHomeModified": false,
+  "remoteRepositoryModified": false,
+  "subagentsUsed": false,
+  "productCommit": "dc2f53ed6546babc6e28685b68d71b8523d42361"
+}

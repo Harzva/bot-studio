@@ -1,0 +1,100 @@
+{
+  "schema": 1,
+  "status": "installed-and-opened",
+  "at": "2026-10-21T15:39:52.485Z",
+  "sourceDirectory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-feishu-interconnect",
+  "branch": "codex/feishu-interconnect-native",
+  "productCommit": "52a5ece5a13c473490b11242f83cba52d719b691",
+  "baselineCommit": "1ffb0e1",
+  "buildFixCommit": "a140e1c",
+  "version": "0.10.27",
+  "sourceSha256": "98a3556e72284a63004aafda58c8e684c1a0d824d89107eea8631a76bbc476cd",
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261021-feishu-interconnect",
+    "uiSourceCommit": "52a5ece5a13c473490b11242f83cba52d719b691",
+    "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
+    "installedSourceSha256": "3c0ad441b7ab74a1f5717e80f0d6609b380db8739d85788194703c868e9f1dc9",
+    "protectedFiles": 129,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "2c1c9fe14b7462fb249d7c87db1e28114000f1cc26e63ea3ef69d48bebde865b"
+  },
+  "asarSha256": "b01cc43ff2729b44fca83147fa554349e3ddc5a6808973a933044ee105ba714c",
+  "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-feishu-interconnect/dist/OpenBot-0.10.27-arm64.dmg",
+  "dmgSha256": "2aef8650ea83fe31482fab7ff50766a96fcfd624d7e3085b28aef95c70de100a",
+  "signature": "ad-hoc; not notarized",
+  "productionDependencies": 690,
+  "productionFiles": 69175,
+  "sourceFiles": 317,
+  "canonical": "/Users/mac/Applications/OpenBot.app",
+  "normalProcess": {
+    "pid": 96174,
+    "parentPid": 1,
+    "command": "/Users/mac/Applications/OpenBot.app/Contents/MacOS/OpenBot",
+    "noDebugOrUserDataArguments": true
+  },
+  "actualDataHome": "/Users/mac/Library/Application Support/openbot",
+  "backupDirectory": "/Users/mac/Library/Application Support/OpenBot Backups/20261021152923364-feishu-cf39c18a",
+  "preservation": {
+    "staticFullHomesByteAndModeUnchanged": true,
+    "originalBots": 5,
+    "originalMessages": 8,
+    "allOriginalBotFields": true,
+    "allOriginalMessages": true,
+    "preferences": true,
+    "configByteEqual": [
+      "config.json"
+    ],
+    "legacyHomeUnchanged": true,
+    "activeTasks": 0
+  },
+  "checks": {
+    "fullNpm": {
+      "corePassed": 986,
+      "additionalGroupsPassed": true,
+      "existingBrowserSkip": 1,
+      "log": "full-tests-02.log"
+    },
+    "feishuManagerAndHost": 20,
+    "existingApplicationConnectionsSource": 22,
+    "agentCreationAndAdapters": 65,
+    "uiBaseline": 60,
+    "releaseRegression": 24,
+    "packaged": {
+      "feishu": 21,
+      "botApiMcp": 17,
+      "team": 16
+    }
+  },
+  "visual": {
+    "source": true,
+    "packaged": true,
+    "formal": {
+      "accepted": true,
+      "reviewer": "native cxluna / feishu_visual_review",
+      "scope": "Actual canonical ordinary user profile, formal-overview.png and formal-feishu.png. Full Feishu form and save/check/connect actions readable; no visual blocker, no live connection."
+    }
+  },
+  "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-feishu-interconnect",
+  "boundaries": {
+    "sdkBoundaryFakeInTests": true,
+    "liveFeishuTenantVerified": false,
+    "realModelTaskDispatchedByThisTask": false,
+    "publicCloudDeployment": false,
+    "githubChanges": false,
+    "existingApiServiceStopped": true,
+    "feishuConnectionsCreatedInRealProfile": 0,
+    "parallelWorktreesModifiedByThisTask": false
+  },
+  "resolvedEvidenceIssues": [
+    "Initial VM tests needed the new manager variable in their context; final full suite passed.",
+    "Initial source fixture used unavailable require; fixed owned main-process createRequire.",
+    "Dark screenshot harness required explicit media; source and package recaptured.",
+    "API test expected old heading; changed assertion to exact reviewed new heading.",
+    "Packager excludes dependency lockfiles; exact metadata exclusion now matches installed packager and release regression passes.",
+    "Second temporary build directory disappeared during hdiutil; actor unknown. Final signed App retained, full-manifest-verified recovery in persistent evidence directory, final DMG/release checks passed.",
+    "Two initial install guards refused while background process was still exiting; no mutation before preflight. Normal exit0 observed; successful install followed.",
+    "Candidate unregister returned -10814; readback confirmed zero owned candidate registrations and one canonical."
+  ]
+}

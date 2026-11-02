@@ -1,0 +1,50 @@
+{
+  "version": "0.8.1",
+  "style": "macOS 原生式极简 UI",
+  "status": "local-matrix-and-animated-roles-verified",
+  "verifiedAt": "2026-10-18T16:19:44.144596+00:00",
+  "runtimeSourceCommit": "64f4aa561e364445fca4abefec71be9a0ca608e0",
+  "sourceSha256": "7b7ba8592a5e6dd04ba1f6d8a20d0845e62a75d5baa4ed993aa0ad30c2089012",
+  "dmgSha256": "5f4a5c66154b4946304eac3042627a914c6c4e2f3dde84b27ef0caf1517e44b3",
+  "artifact": "OpenBot-0.8.1-matrix-refinement-arm64.dmg",
+  "signature": "ad-hoc; not notarized",
+  "screenshots": {
+    "matrix.png": "20878c1ce2bd4496ba3b712e6390c7ef8234244351e3d54b8e0cf5b28bc1ae6a",
+    "characters.png": "5f7bc281c7e7ab4d221e13b5326f9f29b87e9e9347d19f98b27df7f9283c9a5f",
+    "compact-work-drawer.png": "7a64068a830991dc38b0e5202bf66edecc05087ac86df9480b12a0cc205e58f5"
+  },
+  "unitChecks": {
+    "existing": 838,
+    "ui": 15,
+    "failed": 0
+  },
+  "uiChecks": {
+    "avatars": 47,
+    "dialogs": 50,
+    "chatLayout": 16,
+    "desktopCompanion": 16,
+    "matrixRenderer": 48,
+    "packagedMatrixAndTakeover": 12,
+    "packagedAppearanceAndLayout": 11,
+    "failed": 0
+  },
+  "fixture": "Six preview bots; no real account, model call or conversation",
+  "motion": {
+    "frames": 70,
+    "uniqueFrames": 70,
+    "fps": 10,
+    "seconds": 7.0,
+    "source": "Actual packaged OpenBot 0.8.1; natural SVG animations; no fabricated task progress",
+    "files": {
+      "role-motion.gif": 270197,
+      "role-motion.mp4": 61734
+    }
+  },
+  "scope": [
+    "Direct avatar picker with 32 animated roles plus 7 classic roles",
+    "Equal-size quiet matrix windows, independent message scrolling and fixed composers",
+    "Actual browser previews, takeover, handback, stopping and restart recovery",
+    "Responsive header and space form beside the work drawer",
+    "System reduced-motion and saved character selection"
+  ]
+}

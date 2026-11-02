@@ -1,0 +1,326 @@
+{
+  "schema": 1,
+  "date": "2026-10-20",
+  "status": "source_verified_not_packaged_or_installed",
+  "appVersion": "0.10.9-development",
+  "baseCommit": "52e88ba109fb2adc0f3e2ddb4f12fb64b4f69c02",
+  "featureCommit": "4741f1d8819df14435b19277d5f36364486b4ffe",
+  "source": {
+    "unitSha256": "5dd6101aef607f3a3e40dea787b6bf5c2ac07b961e8173a39e735c02c84cf65c",
+    "uiProbeSha256": "7cefb77a4de4d507d06428d4ffa470f49bb7985e3dbdf505e87cf1d185c8a29a",
+    "inputs": 214,
+    "unitToUiDelta": [
+      "renderer/openbot-meetings.js"
+    ],
+    "nonUiImplementationBytesUnchanged": true,
+    "reviewedSha256": "f05bb4826c152dcdb371779a264b9273fa8c06182c78506bfb42136373c27e43",
+    "uiProbeToReviewedDelta": [
+      "renderer/ui-baseline.json"
+    ],
+    "implementationBytesUnchangedAfterUiProbe": true
+  },
+  "feature": {
+    "choices": [
+      "now",
+      "once",
+      "weekly",
+      "monthly"
+    ],
+    "participants": [
+      2,
+      8
+    ],
+    "automaticFlow": "distinct meeting, one ordered round, chair proposal and archive",
+    "zone": "stored IANA time zone; repeat and appointment display keep that zone",
+    "monthlyMissingDay": "skip month",
+    "dstGap": "skip",
+    "dstOverlap": "one earlier instant",
+    "cancelPlan": "future only; current independent meeting can be stopped separately",
+    "resume": "claimed incomplete occurrence becomes interrupted; no automatic replay",
+    "missed": "one missed marker per recovery, no backlog catch-up; live grace 60 seconds",
+    "automaticConcurrency": 1,
+    "limits": {
+      "schedules": 100,
+      "occurrences": 1000,
+      "bytes": 8388608
+    },
+    "host": "Mac desktop must be running"
+  },
+  "reuse": {
+    "calendarPackage": "@deepseek-ai/dsh-schedule@0.2.1-rc.2",
+    "adoption": "pure date calculation only; already locked dependency promoted to explicit direct dependency",
+    "resolvedDependencyEntriesChanged": 0,
+    "dependencyInstallPerformed": false,
+    "cloudPackageAndLockExact": true,
+    "newFullSchedulerFramework": false
+  },
+  "verification": {
+    "fullUnit": {
+      "command": "npm test",
+      "exitCode": 0,
+      "sourceSha256": "5dd6101aef607f3a3e40dea787b6bf5c2ac07b961e8173a39e735c02c84cf65c",
+      "inputs": 214,
+      "primary": 944,
+      "groups": [
+        46,
+        48,
+        48,
+        8,
+        21,
+        55,
+        28,
+        44
+      ],
+      "failures": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "fixedUiDelta": [
+        "renderer/openbot-meetings.js"
+      ],
+      "note": "Full suite predates the schedule detail mounting/time-zone UI fix. Non-UI implementation bytes unchanged; final UI is validated separately."
+    },
+    "scheduledSourceElectron": {
+      "passed": 10,
+      "total": 10,
+      "sourceFrozen": true,
+      "modelRequests": 3,
+      "paidModelRequests": 0,
+      "checks": [
+        "room opens without creating schedule storage or starting a Bot",
+        "weekly draft survives closing/reopening and persists time zone and first occurrence without model calls",
+        "monthly appointment is configured and cancelled through the real UI",
+        "past time fails explicitly without losing draft or creating a schedule",
+        "switching an invalid appointment draft to immediate meeting does not leave a hidden invalid time control blocking submit",
+        "actual wall-clock host timer starts a distinct meeting, two Bot utterances and one chair summary archive",
+        "normal restart restores weekly and cancelled plans and does not repeat a completed meeting",
+        "changing renderer time zone preserves the appointment display time and labelled stored time zone",
+        "controlled overdue restart records missed occurrence without catch-up or another model call",
+        "ordinary Bot history, private memory and configuration bytes remain unchanged; no organization created"
+      ],
+      "normalExits": [
+        {
+          "exitCode": 0,
+          "signal": null,
+          "graceful": true,
+          "processSignalSent": false
+        },
+        {
+          "exitCode": 0,
+          "signal": null,
+          "graceful": true,
+          "processSignalSent": false
+        },
+        {
+          "exitCode": 0,
+          "signal": null,
+          "graceful": true,
+          "processSignalSent": false
+        }
+      ],
+      "ownedProfilesRemoved": true,
+      "rendererErrors": 0,
+      "controlledOverdueFixtureNotPhysicalSleepTest": true
+    },
+    "originalMeetingsSourceElectron": {
+      "passed": 15,
+      "total": 15,
+      "sourceFrozen": true,
+      "modelRequests": 15,
+      "paidModelRequests": 0,
+      "checks": [
+        {
+          "name": "More → meeting room empty view creates neither organization nor meeting files and makes no model request",
+          "ok": true
+        },
+        {
+          "name": "Escape closes the modal, restores the actual More opener and preserves the ordinary chat draft",
+          "ok": true
+        },
+        {
+          "name": "creation uses three actual configured API Bots and an explicit participant chair while remote Bot selection is disabled",
+          "ok": true
+        },
+        {
+          "name": "sequential real Harness calls see earlier meeting opinions, their own persona and no other Bot private chat, persona or workspace memory",
+          "ok": true
+        },
+        {
+          "name": "stopping the real second Bot request preserves completed speech, drops the late response and never starts the third Bot",
+          "ok": true
+        },
+        {
+          "name": "a stopped meeting accepts a fresh round and chair summary archives a complete proposal with closed conversation enforcement",
+          "ok": true
+        },
+        {
+          "name": "repeated durable create, discussion and chair finish request IDs reuse their original results without extra model calls",
+          "ok": true
+        },
+        {
+          "name": "manual proposal drafts stay separate across two meetings, navigation and real service notification refreshes",
+          "ok": true
+        },
+        {
+          "name": "failed model summary preserves discussion and re-enables the manual proposal, which closes without another model call",
+          "ok": true
+        },
+        {
+          "name": "successful manual archive clears the old summary failure from current UI errors while preserving its historical run",
+          "ok": true
+        },
+        {
+          "name": "archived meeting shows retained records and proposal and its visible export downloads the complete Markdown",
+          "ok": true
+        },
+        {
+          "name": "late production view responses cannot overwrite another meeting draft or reopen a closed modal",
+          "ok": true
+        },
+        {
+          "name": "980px light and dark layouts fit the native viewport, keyboard focus stays inside, and meeting work preserves the reference workspace byte for byte",
+          "ok": true
+        },
+        {
+          "name": "restart preserves both archived proposals and marks the controlled unfinished persisted run interrupted without replaying any model request",
+          "ok": true
+        },
+        {
+          "name": "source, candidate ASAR and harness stay frozen and both actual product lifecycles exit normally with code zero and no process signal",
+          "ok": true
+        }
+      ],
+      "normalExits": [
+        {
+          "exitCode": 0,
+          "signal": null,
+          "graceful": true,
+          "processSignalSent": false
+        },
+        {
+          "exitCode": 0,
+          "signal": null,
+          "graceful": true,
+          "processSignalSent": false
+        }
+      ]
+    },
+    "independentStaticReview": {
+      "service": "ship",
+      "hostAndExecutor": "ship",
+      "readOnly": true
+    },
+    "uiBaseline": {
+      "ok": true,
+      "schema": 1,
+      "id": "openbot-native-ui-20261020-meeting-schedules",
+      "uiSourceCommit": "4741f1d8819df14435b19277d5f36364486b4ffe",
+      "kernelSourceCommit": "4741f1d8819df14435b19277d5f36364486b4ffe",
+      "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6",
+      "protectedFiles": 84,
+      "inlineStyleBlocks": 1,
+      "protectedSha256": "7aa1926106886777ebe6445be8744340f04c63dd4cd692a4381839fd3d6f3a7e",
+      "testsPassed": 35,
+      "unchangedProtectedFiles": 82,
+      "changedProtectedFiles": [
+        "renderer/openbot-meetings.js",
+        "renderer/openbot-meetings.css"
+      ],
+      "inlineStylesUnchanged": true
+    },
+    "visual": {
+      "decision": "ship",
+      "scope": "read-only screenshot review",
+      "source": {
+        "verification": "schedule-ui-round2/verification.json",
+        "sourceFrozen": true,
+        "automatedChecksPassed": 10
+      },
+      "scheduleScreenshots": [
+        {
+          "file": "schedule-ui-round2/01-weekly-form-light.png",
+          "observed": "亮色新建预约表单显示会议名称、主题、重复规则、日期时间、Asia/Shanghai 时区、参会 Bot 区域；内容在弹窗内可滚动。"
+        },
+        {
+          "file": "schedule-ui-round2/02-monthly-cancelled-dark.png",
+          "observed": "暗色月度预约详情正常渲染，侧栏选中态、已取消状态、预约时区、参会 Bot 和无运行记录空态可见；取消按钮已消失。"
+        },
+        {
+          "file": "schedule-ui-round2/03-once-scheduled-dark.png",
+          "observed": "暗色一次预约详情显示预约时间、预约时区、参会 Bot、已预约状态和取消后续预约操作。"
+        },
+        {
+          "file": "schedule-ui-round2/04-once-completed-dark.png",
+          "observed": "暗色已完成预约显示已完成状态、运行记录、开始与结束时间，以及查看会议记录入口。"
+        },
+        {
+          "file": "schedule-ui-round2/05-compact-schedule-dark.png",
+          "observed": "980px 暗色窗口中侧栏、详情标题、参与者、运行记录、状态与操作均保持可见；说明文字换行但未见裁切或重叠。"
+        },
+        {
+          "file": "schedule-ui-round2/06-missed-schedule-light.png",
+          "observed": "亮色错过预约详情显示红色已错过记录、开始/结束信息和不会补开及下次预约说明；侧栏选中态正常。"
+        }
+      ],
+      "legacyMeetingScreenshots": [
+        {
+          "file": "original-meetings-final-ui/01-empty-light.png",
+          "observed": "旧立即会议亮色空态的标题、说明和新建会议入口保持完整。"
+        },
+        {
+          "file": "original-meetings-final-ui/11-compact-light.png",
+          "observed": "980px 亮色立即会议的参与者、消息、输入框和结束会议操作均可见，无明显溢出。"
+        },
+        {
+          "file": "original-meetings-final-ui/12-compact-dark.png",
+          "observed": "980px 暗色立即会议与亮色布局对应，消息气泡、参与者和底部输入区对比度可辨。"
+        }
+      ],
+      "limitations": [
+        "未运行像素差异或自动视觉 detector；结论基于上述实际截图的人工只读检查。",
+        "未在本次复核中独立验证移动端、屏幕阅读器或非截图尺寸。"
+      ]
+    }
+  },
+  "retainedFailures": [
+    {
+      "attempt": "schedule-ui",
+      "passed": 2,
+      "reason": "Saved appointment had selected list row but empty detail; returned detail DOM was not appended.",
+      "normalExit": true
+    },
+    {
+      "attempt": "schedule-ui-diagnostic",
+      "passed": 2,
+      "reason": "Unchanged reproduction with read-only state capture confirmed active selected plan and empty main DOM.",
+      "normalExit": true
+    }
+  ],
+  "fix": "Append scheduled detail panel, format appointment dates using the stored time zone, and assert detail visibility and changed-renderer-zone behavior in the real UI harness.",
+  "boundaries": {
+    "finalPackage": "not_run",
+    "installedApp": "not_run",
+    "appRemainsUninstalled": true,
+    "userHomeTouched": false,
+    "paidModelsOrUserSubscriptionsUsed": false,
+    "physicalSleepNetworkDisconnectOrCrash": "not_run",
+    "nodeCloudScheduler": "not_implemented",
+    "externalCalendarSyncOrNotifications": "not_implemented",
+    "computerUseOrToolsInMeetings": false,
+    "cliWorkspaceBoundOrRemoteBotsInMeetings": false,
+    "automaticSideEffectRetry": false,
+    "androidHubRightInspectorModified": false,
+    "parallelQuietControlsMerged": false,
+    "githubPushOrProductionDeploy": false,
+    "onlineDeveloperWebsiteUpdated": false
+  },
+  "evidence": "work/native-mainline-evidence/20261020-meeting-schedules",
+  "guide": "meetings.md",
+  "baselineCommit": "85ac505a7a00f52f7a5dfd7dc1ef33dd5ad8257b"
+}

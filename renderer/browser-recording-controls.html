@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'none'; font-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>OpenBot browser recording</title>
+  <link rel="stylesheet" href="./browser-recording-controls.css">
+  <script src="./browser-recording-controls.js" defer></script>
+</head>
+<body>
+  <header class="recording-bar" data-recording-controls data-phase="starting" role="region" aria-label="网页录制控制">
+    <span class="recording-mark" data-recording-mark aria-hidden="true"></span>
+    <div class="recording-copy" role="status" aria-live="polite" aria-atomic="true">
+      <strong class="recording-title" data-recording-title>正在准备网页录制</strong>
+      <span class="recording-detail" data-recording-detail>可以在录制开始前取消</span>
+    </div>
+    <a class="recording-action" data-recording-action role="button" aria-label="取消录制" aria-disabled="true">取消</a>
+  </header>
+</body>
+</html>

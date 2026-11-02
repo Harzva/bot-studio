@@ -1,0 +1,379 @@
+{
+  "schemaVersion": 1,
+  "status": "accepted-candidate",
+  "generatedAt": "2026-10-23T01:27:34.062879+00:00",
+  "candidateVerified": true,
+  "productionInstalled": false,
+  "productionInstallation": {
+    "status": "not_installed_by_this_round",
+    "candidateVersion": "0.13.1",
+    "existingProduction": {
+      "version": "0.13.0",
+      "mainline": "99b8cfa4f5fe4d68cb78381f50e3295c466dfe4b",
+      "installationOwner": "APP-DEMO owner",
+      "lockReleased": true,
+      "basis": "Parent read-only inspection of canonical build-info and ASAR; no real home read or change.",
+      "sourceSha256": "04bc549bd11700b8b69cea4d4e1f5fc82657938a8856491d4b8cf2b1ddf965ea",
+      "asarSha256": "0094f9120e57c4b68f618816adc6fbc9dc3725c1b243629e7296c1a073bf5e5b",
+      "receipt": {
+        "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/production-observation.json",
+        "sha256": "aac0f3d3e1b814a01fe52e1578c0a3f3d60ecee6298e5d40401594ac710de75c",
+        "bytes": 552
+      }
+    }
+  },
+  "source": {
+    "root": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-office-plazas",
+    "head": "753e5e87c3f214d01d7b8946ac804b1b5c2cbb0c",
+    "sourceSha256": "091a35a204c3a7941957891eead8834d2e582874bb6adc5f4a0d69acba7cb582",
+    "files": 991,
+    "version": "0.13.1",
+    "headMeaning": "Frozen build input commit; later documentation-only delivery commits do not change the recorded runtime fingerprint."
+  },
+  "candidate": {
+    "path": "/private/tmp/openbot-office-plazas-20261023/candidate/OpenBot.app",
+    "asar": "app.asar",
+    "asarSha256": "c47cf8698f6e1386dedcbdb0b40e39b42d2eb8b0fa0ad53fd43ff84575d38df0",
+    "identity": {
+      "path": "/private/tmp/openbot-office-plazas-20261023/candidate/candidate-identity.json",
+      "sha256": "4a939194690f617d61ac2c6b304627237c4e6dbe8b0c263949e184c690871950",
+      "bytes": 460
+    },
+    "staging": {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/candidate-staging.json",
+      "sha256": "c456156128e97832784ba5af2d67348a3f04bb80a95b51db224910d0f784a069",
+      "bytes": 1031
+    },
+    "signed": true,
+    "signatureBasis": "candidate-staging.json signatureVerified=true; independent mounted DMG signature also verified",
+    "fullReleaseCheck": {
+      "status": "passed",
+      "dependencyCount": 697,
+      "productionSha256": "ca732671f1e061e75778180a3e9e5bff954a53ea0fe2cce0f28690dabb05fcd1",
+      "basis": "candidate-staging.json and packaged E2E exact admission helper both call verifyPackagedApp"
+    }
+  },
+  "ui": {
+    "status": "passed",
+    "id": "openbot-native-ui-20261023-office-plazas-reviewed",
+    "protectedSha256": "44e90f31fe5b86d565fa470c64a0d756cbbb51e8c6e4522f219ef26b9852465c",
+    "protectedFiles": 342,
+    "inlineStyleBlocks": 1,
+    "regressionTests": {
+      "status": "passed",
+      "tests": 262,
+      "receipt": {
+        "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/ui-baseline-tests-final.log",
+        "sha256": "dc64b5c9066e63d7151b7ccaad8f7835c7438ece6fc2f4d8b8c8bd325d8d0f96",
+        "bytes": 54201
+      }
+    }
+  },
+  "e2e": {
+    "source": {
+      "status": "passed",
+      "checks": 27,
+      "sourceSha256": "6f8da332a8cd0ffeace373a7b2223e762554067372e3a28415157139ca17ebd7",
+      "receipt": {
+        "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/e2e-1792715928644-1d52d3/verification.json",
+        "sha256": "d02a2962492674fc161f36117dc719a37c0a4d4cba1d20ee5aea46cc18a6fd47",
+        "bytes": 292201
+      },
+      "visualReview": {
+        "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/e2e-1792715928644-1d52d3/visual-review.json",
+        "sha256": "0131c35fc021cc30a11991db80f3f588af2c75cae308c7bb3ee2c0ce3d0cc99f",
+        "bytes": 2519
+      },
+      "scope": "Earlier product interaction evidence before UI baseline metadata registration; not mislabeled as the later complete source fingerprint."
+    },
+    "packaged": {
+      "status": "passed",
+      "checks": 27,
+      "receipt": {
+        "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/e2e-1792717790570-0764ed/verification.json",
+        "sha256": "e072641a3da0143b4f85b1cf60cd8d7edf8c6a30651c66dd826d4c0133aa0ff2",
+        "bytes": 301242
+      },
+      "prePostHashes": {
+        "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/e2e-1792717790570-0764ed/package-post-verification.json",
+        "sha256": "03058431b77917e8ef68621235cd66ad5d1f6ae5e2193f723839b7b05a63f945",
+        "bytes": 3045
+      },
+      "sourceBefore": "091a35a204c3a7941957891eead8834d2e582874bb6adc5f4a0d69acba7cb582",
+      "sourceAfter": "091a35a204c3a7941957891eead8834d2e582874bb6adc5f4a0d69acba7cb582",
+      "asarBefore": "c47cf8698f6e1386dedcbdb0b40e39b42d2eb8b0fa0ad53fd43ff84575d38df0",
+      "asarAfter": "c47cf8698f6e1386dedcbdb0b40e39b42d2eb8b0fa0ad53fd43ff84575d38df0",
+      "identities": [
+        {
+          "path": "/private/tmp/openbot-office-plazas-20261023/candidate/OpenBot.app/Contents/Resources/app.asar",
+          "home": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-habblaud-owned-r79pcq/data",
+          "version": "0.13.1",
+          "packaged": true,
+          "pid": 28107
+        },
+        {
+          "path": "/private/tmp/openbot-office-plazas-20261023/candidate/OpenBot.app/Contents/Resources/app.asar",
+          "home": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-habblaud-owned-r79pcq/data",
+          "version": "0.13.1",
+          "packaged": true,
+          "pid": 29198
+        }
+      ],
+      "teardown": [
+        {
+          "pid": 28107,
+          "graceful": true,
+          "exitCode": 0,
+          "signalCode": null,
+          "elapsedMs": 1305
+        },
+        {
+          "pid": 29198,
+          "graceful": true,
+          "exitCode": 0,
+          "signalCode": null,
+          "elapsedMs": 1362
+        }
+      ],
+      "rendererErrors": 0,
+      "outboundRendererRequests": 0,
+      "realReadOnlyIPC": {
+        "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/e2e-1792717790570-0764ed/plazas-real-ipc.json",
+        "sha256": "96bd7ab5a1e31a8b2171c7497b94ad5ef15104971722f26f340a98b39c8ddf4b",
+        "bytes": 3909
+      },
+      "explicitRendererFixtures": {
+        "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/e2e-1792717790570-0764ed/plazas-fixture-availability.json",
+        "sha256": "ecac093b5a1effa4e4870533232250acb8e195b16b234790609741aa5c188823",
+        "bytes": 4821
+      },
+      "fixtureProjection": {
+        "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/e2e-1792717790570-0764ed/plazas-fixture-projection.json",
+        "sha256": "3b094ca95d6026ea9c57a441b24db04a78ce17787df8057ae7151d36894ac673",
+        "bytes": 11734
+      },
+      "svgDrawEvidence": {
+        "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/e2e-1792717790570-0764ed/plaza-svg-proof.json",
+        "sha256": "6d30280ba489b98e4a21afd3b511f2ffbdf1efc8904f92441e9fc6bc86e1bd2a",
+        "bytes": 147951
+      },
+      "motionEvidence": {
+        "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/e2e-1792717790570-0764ed/plaza-actor-positions.json",
+        "sha256": "70ad0befb5c0cdc42589c66bcdacc392602869ac056352ac3b16baef7f3358ee",
+        "bytes": 15491
+      },
+      "visibilityEvidence": {
+        "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/e2e-1792717790570-0764ed/visibility-mode.json",
+        "sha256": "e0334a33bd07abeacea591fcdee93cc4b00f169ca1fa155f2850ddc447a8d7c2",
+        "bytes": 150
+      },
+      "screenshotIndex": {
+        "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/e2e-1792717790570-0764ed/screenshots.sha256.json",
+        "sha256": "76f01851221f84817ea0a23314c890ad48a1a00aacb6ca210cd56c0488d1674d",
+        "bytes": 817
+      },
+      "visual": {
+        "status": "passed",
+        "result": "accepted",
+        "reviewer": {
+          "identity": "native cxluna visual review agent",
+          "model": "gpt-6-luna",
+          "reasoningEffort": "max"
+        },
+        "receipt": {
+          "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/e2e-1792717790570-0764ed/visual-review.json",
+          "sha256": "a763e0e77693dede5f87358fafe1721a1db75ee3e1db538cc61da14155262ba9",
+          "bytes": 3434
+        },
+        "screenshots": 8
+      }
+    }
+  },
+  "units": {
+    "originalMergedBatch": {
+      "status": "passed",
+      "tests": 27,
+      "receipt": {
+        "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/parent-merged-unit.log",
+        "sha256": "25501006cdeb1c7cc2f5a631a069b1b8cb2d5481487881b2764b6771289d24e9",
+        "bytes": 6639
+      },
+      "scope": "Original merged checkpoint, prior to the final additional candidate guard rejection case."
+    },
+    "runtime": {
+      "status": "passed",
+      "tests": 3,
+      "runtimeSha256": "24cafc35afbe7887ac57cc96fd840374ead90d33eef6b6c983a239b9cb2ac825"
+    },
+    "candidateGuard": {
+      "status": "passed",
+      "tests": 8
+    },
+    "frozenTests": {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/tests-frozen-zPAQaq/index.json",
+      "sha256": "110fc4f0434a93ce0e83605c408d0e05d24ea51d47be3106051776bf29af3a3a",
+      "bytes": 1618
+    }
+  },
+  "fullNpm": {
+    "status": "passed",
+    "latestRun": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/full-npm-envfixed-20261023-091558-b1dd1caf",
+    "latestSummary": {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/full-npm-envfixed-20261023-091558-b1dd1caf/summary.json",
+      "sha256": "4f791e27999baef6d75e2115e8e80f82cecaacaf0ae5c18474d01bef6d2d18a0",
+      "bytes": 12027
+    },
+    "reason": "After repairing only the test service dependency link, one unchanged complete original npm pipeline passed.",
+    "priorAttempts": [
+      {
+        "receipt": {
+          "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/full-npm-20261023-084603-2a551362/summary.json",
+          "sha256": "b5373026e46869cd9e3433c6e982ea0ed416959b098e7bbce33a3f969f6a9061",
+          "bytes": 9269
+        },
+        "exitCode": 1,
+        "fullPipelineAccepted": false,
+        "continuationOnly": false,
+        "normalFullNpmPassClaim": false,
+        "notes": "Earlier failed attempt retained; no result overwritten."
+      },
+      {
+        "receipt": {
+          "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/full-npm-quiet-20261023-085556-126b94f3/summary.json",
+          "sha256": "9c23c202fef2530a6f380ef530bbdf8277cd82056e5224b3d195f50d38749dd4",
+          "bytes": 11424
+        },
+        "exitCode": 1,
+        "fullPipelineAccepted": false,
+        "continuationOnly": false,
+        "normalFullNpmPassClaim": false,
+        "notes": "Earlier failed attempt retained; no result overwritten."
+      },
+      {
+        "receipt": {
+          "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/npm-tail-20261023-090021-f2c5b33d/summary.json",
+          "sha256": "462e171868d4897745a219718e7d8560d4f03f4da19c27416cf43dc077c5fd86",
+          "bytes": 8600
+        },
+        "exitCode": 1,
+        "fullPipelineAccepted": false,
+        "continuationOnly": true,
+        "normalFullNpmPassClaim": false,
+        "notes": "Earlier failed attempt retained; no result overwritten."
+      },
+      {
+        "receipt": {
+          "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/npm-tail-servicefix-20261023-090720-b43fb06f/summary.json",
+          "sha256": "deb2ac61552b9a28e76e6560799191956a9eee11c7254dbc9527f93188167a7f",
+          "bytes": 2874
+        },
+        "exitCode": 0,
+        "fullPipelineAccepted": false,
+        "continuationOnly": true,
+        "normalFullNpmPassClaim": false,
+        "notes": "Successful separate tail continuation; not one complete npm test pass."
+      }
+    ],
+    "corePassed": 987,
+    "tapGroups": 41,
+    "tapPassed": 2427,
+    "tapSkipped": 3,
+    "totals": {
+      "tests": 3417,
+      "pass": 3414,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 3
+    },
+    "totalsScope": "Core plus 41 TAP groups; distinct from office E2E and other supplementary suites.",
+    "all42CommandsExecutedInOrder": true,
+    "fullSourceUnchanged": true
+  },
+  "dmg": {
+    "status": "passed",
+    "receipt": {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/dmg-verification.json",
+      "sha256": "f96b7cc1b496ac5fc8fbee5910d28eea7039aa1525befbd9d8d8e14cb48bf5b7",
+      "bytes": 712
+    },
+    "path": "/Volumes/酷狼/构建产物/OpenBot/releases/0.13.1/office-plazas-5vsq9g7i/OpenBot-0.13.1-arm64.dmg",
+    "sha256": "3d3afdaae22f643f75a41fd6ebdf9b9987f918314f958ddf12315bcdf118915c",
+    "readonly": true,
+    "completeManifestMatches": true,
+    "signatureVerified": true,
+    "detached": true,
+    "manifest": {
+      "sha256": "3a32c7c8ce0fe3c3a3e13d2496302601d5f0fa43bde4e9c34d1f639bd98c5bca",
+      "entries": 77250,
+      "files": 70490,
+      "symlinks": 14,
+      "bytes": 1310577543
+    },
+    "storageReceipt": {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/dmg-storage.json",
+      "sha256": "01c8f006d40d42e1324d79c14bc035872a354dfdab3d5ce284ac6b213a8ea51f",
+      "bytes": 508
+    }
+  },
+  "upstream": {
+    "repository": "https://github.com/marmottajr/habblaud",
+    "revision": "faa1a012b5fbf632c66dc6801c5383e53a542406",
+    "version": "1.0.3",
+    "license": "MIT",
+    "manifest": {
+      "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-office-plazas/vendor/habblaud/SOURCE-MANIFEST.json",
+      "sha256": "bf150948c35791271f766c6b97193bfbb534d38f5dcb7b66c7530275ff1399a8",
+      "bytes": 10941
+    },
+    "files": 75,
+    "pinnedFilesVerified": true,
+    "modifiedPinnedUpstreamFiles": [],
+    "adapterScope": "OpenBot-only actor/locale/assets bridge and build-time integration; no upstream service, account, network store or wallet is used."
+  },
+  "limitations": [
+    "Actual IPC proves saved exact Bot/harness/model identities and neutral unknown observations in isolated synthetic data. Healthy, stale, quota-depleted/recovered and stopped-Magpie display cases are explicit renderer fixtures, not live provider/account tests.",
+    "No real model, subscription, login, quota refresh or external provider invocation was performed. Renderer request evidence records zero outbound HTTP/WebSocket requests; runtime and officeAvailability unit guards separately prohibit network/probe paths.",
+    "Quota may be trusted only for an exact local Codex workspace/context/transport/config/model binding with a fresh scoped observation. Kimi and other unverified quota sources remain unknown; reset/expiry requires a new real observation.",
+    "No connectionRef/account identity is invented or pooled by brand/model name; native health receipts lacking account context stay unknown. Available quota alone does not prove health.",
+    "Magpie status is a read-only cache of prior explicit host operations; STOPPED is plugin synchronization state and does not extinguish independent routes or prove Kimi/Codex offline.",
+    "The empty Kimi Code hall is marked unoccupied and creates no fictional agent, installation or online claim. Missing/removed Space fails closed with no actors or rooms.",
+    "Native window hide/show was tested; automation kept document.hidden false, so the visibilitychange handler branch used an explicitly recorded fixture event.",
+    "Candidate verification and actual production installation are different states; productionInstalled remains false."
+  ],
+  "cleanup": {
+    "packageFixtures": {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/e2e-1792717790570-0764ed/owned-fixtures-archive.json",
+      "sha256": "a943edd6270bc2d7ee12af952d00cc04891ecec813cb678c9b48ca06f5cdfd29",
+      "bytes": 49795
+    },
+    "sourceFixtures": {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/e2e-1792715928644-1d52d3/owned-fixtures-archive.json",
+      "sha256": "3c5696764e577dfa1d65ebf9838ff0c353af149a6aaab679c211967598dca602",
+      "bytes": 49795
+    },
+    "successHomesArchivedAndRemoved": true,
+    "archiveVerification": "Each archive was extracted and all regular file hashes, sizes, directory entries and internal symlink targets compared before removing only its owned temporary root.",
+    "failedEvidencePreserved": true
+  },
+  "pending": [
+    "Formal installation, ordinary production restart and real-home preservation verification were not performed; this receipt accepts the isolated candidate only."
+  ],
+  "evidenceRoot": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023",
+  "postInteractionIntegrity": {
+    "status": "passed",
+    "receipt": {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/office-plazas-20261023/post-candidate-integrity.json",
+      "sha256": "fa811e145d1ed53fdd616afd0f7a91f3e1f15b64f1cd08e66cd70396cf372b82",
+      "bytes": 1056
+    },
+    "manifest": {
+      "sha256": "3a32c7c8ce0fe3c3a3e13d2496302601d5f0fa43bde4e9c34d1f639bd98c5bca",
+      "entries": 77250,
+      "files": 70490,
+      "symlinks": 14,
+      "bytes": 1310577543
+    },
+    "allFileBytesModesAndLinkTargetsPreserved": true,
+    "initialVerifierPrototypeMismatchRetained": true
+  }
+}

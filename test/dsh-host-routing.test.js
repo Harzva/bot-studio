@@ -1,0 +1,162 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const vm = require('node:vm');
+const crypto = require('node:crypto');
+const { Store } = require('../src/store');
+const delegation = require('../src/delegation');
+
+const mainSource = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+const fixtureDriver = id => ({ id: id || 'dsh', name: 'Owned framework', version: '0.2.1-rc.2', adapterVersion: '0.6.0' });
+const api = { apiKey: 'PRIVATE_MODEL_GATEWAY_KEY', baseUrl: 'http://127.0.0.1:9/v1', model: 'owned-model', providerId: 'owned' };
+
+function desktopChatFixture({ harness, agent, streamChat } = {}) {
+  const bot = { id: 'alpha', providerId: 'owned', harness, agent, toolsEnabled: false };
+  const streams = new Map(), pending = [], sent = [], dispatches = [], calls = [];
+  let handler, nativeCalls = 0;
+  const start = mainSource.indexOf("  handle('llm:chat',");
+  const end = mainSource.indexOf("\n  handle('llm:abort',", start);
+  assert.ok(start >= 0 && end > start);
+  const globals = { Buffer, AbortController, streams, currentState: { bots: [bot] },
+    validBotId: value => value === 'alpha',
+    assertWorkspaceDispatch: require('../src/agent-workspace-binding').assertWorkspaceDispatch,
+    recordBotCall: (botId, source) => calls.push({ botId, source }),
+    botDirectoryContext: { prepend: messages => messages }, desktopContextOptions: () => ({}),
+    config: { effective: () => api }, botApiSettings: () => api,
+    agentDriver: { describeAgentDriver: fixtureDriver },
+    organization: { isOrganizationTurn: () => false },
+    runDesktopToolChat: () => { throw new Error('Plain chat must not enter the browser tool path.'); },
+    runAgentChat: () => { nativeCalls++; return { native: true }; },
+    trackExecution: task => { pending.push(task); }, executionTarget: () => ({}),
+    finishCompanionRun: (id, controller) => { if (streams.get(id) === controller) streams.delete(id); },
+    llm: { streamChat: streamChat || (async request => { request.onDelta('part '); request.onDelta('two'); return { text: 'part two', usage: { total_tokens: 3 } }; }) },
+    executionHost: { runAgentTask: async (options, engine, target) => {
+      dispatches.push({ options, engine, target });
+      const result = await options.callModel({ messages: options.messages, tools: [], signal: options.signal });
+      return { text: result.content, usage: result.usage, calls: [], stop: 'done' };
+    } },
+    handle: (_name, fn) => { handler = fn; }
+  };
+  vm.runInNewContext(mainSource.slice(start, end), globals, { filename: 'main.js:llm:chat' });
+  return { bot, streams, pending, dispatches, sent, calls, nativeCalls: () => nativeCalls,
+    call: req => handler({ sender: { isDestroyed: () => false, send: (name, payload) => sent.push({ name, payload }) } },
+      { streamId: 'owned-stream', botId: bot.id, messages: [{ role: 'user', content: 'Owned input' }], ...req }) };
+}
+
+test('ordinary desktop chat uses the BOT framework and preserves streamed delta/done messages', async () => {
+  const f = desktopChatFixture();
+  const initial = await f.call();
+  assert.equal(initial.ok, true);
+  await Promise.all(f.pending);
+  assert.equal(f.dispatches.length, 1);
+  const { options, engine } = f.dispatches[0];
+  assert.equal(engine, 'dsh');
+  assert.equal(options.botId, 'alpha');
+  assert.equal(options.context.botId, 'alpha');
+  assert.equal(options.context.runId, 'owned-stream');
+  assert.equal(options.allowedTools.length, 0);
+  assert.equal(options.maxSteps, 1);
+  assert.equal(JSON.stringify(options).includes(api.apiKey), false);
+  assert.deepEqual(f.sent.map(item => item.name), ['llm:delta', 'llm:delta', 'llm:done']);
+  assert.equal(f.sent.at(-1).payload.text, 'part two');
+  assert.equal(f.sent.at(-1).payload.model, api.model);
+  assert.equal(f.streams.size, 0);
+  assert.deepEqual(f.calls, [{ botId: 'alpha', source: 'chat' }]);
+});
+
+test('explicit Pi and native CLI bindings retain their selected routes', async () => {
+  const pi = desktopChatFixture({ harness: 'pi' });
+  await pi.call(); await Promise.all(pi.pending);
+  assert.equal(pi.dispatches[0].engine, 'pi');
+  const native = desktopChatFixture({ agent: { id: 'owned-cli' } });
+  assert.equal((await native.call()).native, true);
+  assert.equal(native.nativeCalls(), 1);
+  assert.equal(native.dispatches.length, 0);
+  assert.deepEqual(pi.calls, [{ botId: 'alpha', source: 'chat' }]);
+  assert.deepEqual(native.calls, [{ botId: 'alpha', source: 'chat' }]);
+});
+
+test('ordinary desktop chat cancellation retains the existing error event and stream cleanup', async () => {
+  let entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  const f = desktopChatFixture({ streamChat: ({ signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(Object.assign(new Error('Cancelled fixture'), { code: 'ABORTED' })), { once: true });
+    entered();
+  }) });
+  await f.call(); await started;
+  f.streams.get('owned-stream').abort();
+  await Promise.all(f.pending);
+  assert.deepEqual(f.sent.map(item => item.name), ['llm:error']);
+  assert.equal(f.sent[0].payload.code, 'ABORTED');
+  assert.equal(f.streams.size, 0);
+});
+
+test('desktop model health uses the exact BOT identity and no-tool framework probe', async () => {
+  const start = mainSource.indexOf('function botHealthPlan(bot) {');
+  const end = mainSource.indexOf('\nasync function inspectBotHealth', start);
+  let captured;
+  const botHealthPlan = vm.runInNewContext('(' + mainSource.slice(start, end).trim() + ')', {
+    crypto, agentDriver: { describeAgentDriver: fixtureDriver }, config: { effective: () => api }, botApiSettings: () => api,
+    executionHost: { runAgentTask: async (options, engine) => { captured = { options, engine }; return { text: options.messages[0].content, calls: [], stop: 'done' }; } },
+    completeHealthProbe: (result, nonce) => ({ ok: result.text.includes(nonce) })
+  });
+  const plan = botHealthPlan({ id: 'alpha', providerId: 'owned' });
+  assert.equal((await plan.probe({ signal: new AbortController().signal })).ok, true);
+  assert.equal(captured.engine, 'dsh');
+  assert.equal(captured.options.botId, 'alpha');
+  assert.equal(captured.options.context.botId, 'alpha');
+  assert.equal(captured.options.allowedTools.length, 0);
+  assert.equal(JSON.stringify(captured.options).includes(api.apiKey), false);
+});
+
+function runtimeFixture() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-dsh-route-'));
+  return { home, store: new Store(home), log: () => {},
+    state: { bots: [{ id: 'alpha', name: 'Alpha', providerId: 'owned', model: api.model, harness: 'dsh', toolsEnabled: true, messages: [] }], shared: {}, primaryBotId: 'alpha' },
+    config: { effective: () => api } };
+}
+
+test('Node and external host entry points inject their owned runtime home', async t => {
+  const { NodeExecution } = require('../node/execution');
+  const { ExternalExecutor } = require('../src/external-executor');
+  const runtime = runtimeFixture(), calls = [];
+  const run = async (options, engine) => { calls.push({ options, engine }); return { text: 'owned result', calls: [], stop: 'done' }; };
+  const screens = { describe: () => ({ id: 'owned-screen-driver' }), bindHost: () => {}, closeAll: () => {} };
+  const node = new NodeExecution({ runtime, screens, runAgentTask: run });
+  const external = new ExternalExecutor({ runtime, runAgentTools: run });
+  t.after(async () => { await node.close(); external.close(); fs.rmSync(runtime.home, { recursive: true, force: true }); });
+  for (const host of [node.host, external.host]) await host.runAgentTask({ context: { botId: 'alpha' },
+    dshRuntimeRoot: '/untrusted-root', dshRuntimeModule: '/untrusted-module.mjs', dshPluginCatalog: [{ id: 'untrusted' }] }, 'dsh');
+  assert.equal(calls.length, 2);
+  for (const call of calls) {
+    assert.equal(call.engine, 'dsh');
+    assert.equal(call.options.context.botId, 'alpha');
+    assert.equal(call.options.dshRuntimeRoot, path.join(runtime.home, 'dsh'));
+    assert.equal(call.options.dshRuntimeModule, '@openbot/bot-agent-runtime');
+    assert.deepEqual(call.options.dshPluginCatalog, []);
+  }
+});
+
+test('text delegation preserves the receiving BOT identity and DSH selection', async () => {
+  const bot = { id: 'alpha', providerId: 'owned' }, driver = fixtureDriver();
+  const task = { id: 'owned-task', botId: bot.id, prompt: 'Owned delegated input', ...delegation.planApiDispatch(bot, api, driver) };
+  let captured;
+  const result = await delegation.runApiDispatch(task, { signal: new AbortController().signal }, {
+    api, driver, llm: { chatOnce: async () => ({ text: 'delivered' }) },
+    executionHost: { runAgentTask: async (options, engine) => {
+      captured = { options, engine };
+      const reply = await options.callModel({ messages: options.messages, tools: [], signal: options.signal });
+      return { text: reply.text, calls: [], stop: 'done' };
+    } }
+  });
+  assert.equal(result.text, 'delivered');
+  assert.equal(captured.engine, 'dsh');
+  assert.equal(captured.options.botId, bot.id);
+  assert.equal(captured.options.context.botId, bot.id);
+  assert.deepEqual(captured.options.allowedTools, []);
+  assert.equal(JSON.stringify(task).includes(api.apiKey), false);
+});

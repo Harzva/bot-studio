@@ -1,0 +1,36 @@
+{
+  "product": "OpenBot",
+  "version": "0.0.5",
+  "attempts": [
+    {
+      "kind": "packaged-action-budget-fixture",
+      "status": "failed",
+      "passed": 0,
+      "failed": 1,
+      "rawReceipt": {
+        "version": "0.0.5",
+        "sourceSha256": "814108bfea9a341be2aa31d35609be4e25a89cb826f0591cf36830c083832f3a",
+        "realElectron": true,
+        "realProviders": false,
+        "generatedAt": "2026-10-18T04:14:26.612Z",
+        "results": [
+          {
+            "name": "native action acceptance",
+            "ok": false,
+            "error": "electronApplication.evaluate: Error: ENOENT, package-lock.json not found in /private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/grokbot-build-1792296780/OpenBot-darwin-arm64/OpenBot.app/Contents/Resources/app.asar\n    at createError (node:electron/js2c/node_init:1:3024)\n    at Object.lstatSync (node:electron/js2c/node_init:1:5849)\n    at Object.statSync (node:electron/js2c/node_init:1:6483)\n    at visit (eval at evaluate (:311:30), <anonymous>:7:14)\n    at Array.forEach (<anonymous>)\n    at eval (eval at evaluate (:311:30), <anonymous>:10:126)\n    at UtilityScript.evaluate (<anonymous>:313:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)"
+          }
+        ],
+        "requests": [],
+        "passed": 0,
+        "failed": 1
+      },
+      "modelRequests": 0,
+      "cause": "Acceptance fixture tried to read package-lock.json inside ASAR, which electron-packager intentionally omits. No task/model request had started.",
+      "correction": "Compare all runtime files except normalized package.json/omitted lockfile, validate package identity separately, retain full production closure checks through release-check.",
+      "runtimeChanged": false,
+      "correctedPassed": 9,
+      "correctedFailed": 0,
+      "sameAppAsarSha256": "fcab8ad7621e4f88ea82274638311840ee1803e5b7f3ee26353e8f3f6e13859d"
+    }
+  ]
+}

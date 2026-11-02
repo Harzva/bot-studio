@@ -1,0 +1,52 @@
+{
+  "scope": "手机对话第七批：轮询重绘改成增量，用户选中的文字不再被 1.6 秒一次的重建抹掉",
+  "baselineCommit": "2b54754",
+  "recordedAt": "2026-10-19T10:15:00.000Z",
+  "defect": {
+    "title": "每次轮询都 replaceChildren 整段重建，用户长按选中的文字会被抹掉",
+    "whyItMatters": "想复制一段结果时，刚选中就没了；长对话还会在每 1.6 秒重排全部 DOM —— 这也是上一轮把「全文」面板做出来的原因之一（气泡里选不全），但选区被抢的问题是独立的。",
+    "howProven": [
+      "用例 a-text-selection-survives-a-poll：在一段旧结果里用 Range 建立真实选区，然后只改另一条回合的进度，等轮询上屏后断言 getSelection().toString() 不变。",
+      "用例 a-poll-keeps-every-other-turn-node：40 条历史，改最末一条的进度，前面 39 条必须还是同一批 DOM 节点。",
+      "把实现强制打回整段重建（m-always-rebuild）后，这两条都红 —— 证明缺陷原本就存在，不是用例写歪。"
+    ]
+  },
+  "change": {
+    "what": "renderTurns 改为增量：按回合缓存节点（turnNodes），顺序没变就只替换内容真的变了的那几条；顺序/条目变了才整表重建",
+    "signature": "只收进真正影响 DOM 的字段：状态、进度、正文、错误、能否重发、updatedAt、createdAt、requestId",
+    "identity": "clientRequestId || requestId || id —— 本地回合拿到服务端编号时这项不变，不会因此整表重建",
+    "sideCleanup": "删掉三处只写不读的 dataset（article.dataset.turnIndex / retry.dataset.retry / sheetOpen.dataset.sheet），renderTurn 的 index 形参随之消失"
+  },
+  "cacheReset": {
+    "where": "resetTurnRender()：授权失效、读不到主 Bot、切主 Bot 时连缓存一起忘掉",
+    "honest": "这几条路径目前都会让回合顺序也变掉，本来就落到整表重建那条分支，所以这个重置是兜底。**没有用例能单独咬住它** —— 401 之后页面按设计只能回配对页，页内没有回到对话的路径。因此不声称它被闸门覆盖。"
+  },
+  "browserSuite": {
+    "command": "node --test test/android-mobile-ui.e2e.mjs",
+    "result": "37/37 通过（上一批 35 + 本批 2）",
+    "newCases": [
+      "a text selection survives a poll that only changes another turn",
+      "a poll that changes one turn keeps every other turn node untouched"
+    ]
+  },
+  "mutationCheck": [
+    { "id": "m-always-rebuild", "broke": "把增量分支关掉，永远整表重建", "result": "两条用例都红" },
+    { "id": "m-sig-ignored", "broke": "忽略签名，每次渲染都替换全部回合", "result": "节点复用用例红" },
+    { "id": "restore", "broke": "—", "result": "按 id 备份、还原后逐字节比对、无 .mutbak 残留" }
+  ],
+  "processNote": "第一次跑选区用例是红的，但那是**我自己的用例写错**（在 Node 侧直接用了 document）。修好之后才变绿。缺陷之所以能确认，靠的是后面那条「强制整段重建」的变异，而不是最初那次红 —— 这条记下来提醒自己：**红要能解释成缺陷，否则只能解释成用例错**。",
+  "realDevice": {
+    "executed": "部分",
+    "detail": "在模拟器上打开改后的页面，布局、气泡、进度行、输入条都正常（截图里带了一层系统 ANR 弹窗）。随后模拟器的 system_server 卡死（Process system isn't responding），已重启模拟器，**没能在健康设备上做一次干净的点击级确认**。",
+    "notAttempted": "在真机上用手指长按建立选区 —— adb 只能发触摸事件，做不出「长按拖选」这种手势，必须人工在设备上点"
+  },
+  "notDone": [
+    { "item": "用户真机", "state": "仍未连", "why": "adb devices 只有 emulator-5554" },
+    { "item": "真实模型交办", "state": "仍为 0", "why": "LAN 预览服务没起" }
+  ],
+  "evidence": {
+    "private": "~/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/android-mobile-ui-wb-07/",
+    "files": ["emulator-page-still-renders-after-incremental-render.png"],
+    "label": "Android 模拟器截图，含系统 ANR 弹窗，仅作「没有画坏」的回归证据"
+  }
+}
