@@ -12,7 +12,7 @@
 .composer-tools-actions{display:flex;gap:4px;flex-shrink:0}
 .composer-tools button{font:inherit;font-size:12px;color:var(--text-2);border:0;border-radius:5px;background:transparent;padding:5px 7px;cursor:pointer;white-space:nowrap}
 .composer-tools button:hover{background:var(--bg-hover);color:var(--text)}
-.composer-tools button[aria-pressed="true"]{color:var(--accent);background:var(--accent-soft)}
+.composer-tools button[aria-pressed="true"]{color:var(--text);background:var(--accent-soft)}
 .composer-tools button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .composer-hint{font-size:11px;line-height:1.5;white-space:nowrap}
 body[data-input-expanded="true"] .composer #chat-input{min-height:min(240px,38vh);max-height:min(380px,45vh)}
@@ -25,6 +25,16 @@ body.desktop[data-jarvis-mode="true"] #bot-header{padding-left:92px}
 body[data-jarvis-mode="true"][data-view="board"] #header-more{display:block}
 body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-bar{max-width:960px}
 @media(max-width:1100px){.composer-hint{display:none}.composer-tools{justify-content:flex-start}}
+@media(max-width:720px){
+  body:not([data-chat-focus="true"]) .chat-input-bar{padding-left:8px;padding-right:8px}
+  body:not([data-chat-focus="true"]) .composer{display:grid;grid-template-columns:30px minmax(0,1fr) 34px;align-items:stretch;column-gap:6px;row-gap:0;padding:8px}
+  body:not([data-chat-focus="true"]) .composer .app-observation-button{grid-column:1;grid-row:1;align-self:end;justify-self:start}
+  body:not([data-chat-focus="true"]) .composer #chat-input{grid-column:2;grid-row:1;width:100%;min-height:52px;line-height:1.4;padding:4px 0}
+  body:not([data-chat-focus="true"]) .composer .send-btn{grid-column:3;grid-row:1;align-self:end;justify-self:end}
+  body:not([data-chat-focus="true"]) .composer-tools{align-items:flex-start;justify-content:flex-start;flex-wrap:wrap;gap:4px}
+  body:not([data-chat-focus="true"]) .composer-tools-actions{flex:1 1 100%;min-width:0;flex-wrap:wrap;gap:4px}
+  body:not([data-chat-focus="true"]) .composer-tools button{max-width:100%;min-height:30px;padding-left:5px;padding-right:5px;white-space:normal}
+}
 @media(max-height:650px){.chat-input-bar{padding-bottom:10px}#messages{padding-top:18px;gap:18px}}
 
 /* A quiet map for long conversations. It is anchored to the reading column,

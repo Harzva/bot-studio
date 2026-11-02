@@ -22,7 +22,7 @@
 
 宿主目录 `org-workspaces/rsi/` 下，`actions.json` 保存意图、回执、额度与溯源；`executions.json` 保存实际模型 dispatch 的 revision/configDigest 和验证结果。BOT 不能提供 passed 或伪造验证。任务终态直接读取 OpenBot 会话存储，停止、关闭和重启使用同一份权威状态。
 
-`service.recordRsiValidation({runId,dispatchIndex,actionId,status,validator,cost})` 是宿主验证流水线端口，不向模型或 renderer IPC 开放，只接受实际执行过的准确配置。正常回复完成不会产生正面证据。桌面当前没有通用质量验证器或验证结果操作界面，因此不会从任意聊天自动生成正面证据或自动类晋升。完整共享闭环由集成测试中的受信验证器验证。
+`service.recordRsiValidation({runId,dispatchIndex,actionId,status,validator,cost})` 是宿主验证流水线端口，不向模型或 renderer IPC 开放，只接受实际执行过的准确配置。正常回复完成不会产生正面证据。桌面没有通用自动质量验证器，因此不会从任意聊天自动生成正面证据或自动类晋升。2026-11-02 源码候选提供另一条明确的[人工经验审阅入口](core-convergence.md)：准确完成运行 → 私有候选 → 桌面拥有者人工验收 → 原生分享确认 → 可选类版本 → 其他实例明确采用。人工记录不伪装为自动验证器结果，也不绕过 RSI 工具原有的宿主证据要求；源码、隔离交互验收与正式安装分别记录。
 
 任务内适应没有强制的外层候选优化循环；验证是分享与采用的条件。首版任务族固定为 `workspace-text`，不代表已经测量跨任务泛化。
 

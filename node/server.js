@@ -289,7 +289,7 @@ function createNodeServer(opts) {
             result = execution.taskArtifact(decodeURIComponent(parts[1]), decodeURIComponent(parts[3]), body);
           }
           else if (route === 'approvals') result = execution.decide(body);
-          else if (/^screens\/[^/]+\/(status|capture|control|input|open|close|launch|permission|files|file-read|file-write|browser-state|browser-command|browser-upload|browser-download)$/.test(route)) {
+          else if (/^screens\/[^/]+\/(status|capture|preview|control|input|open|close|launch|permission|files|file-read|file-write|browser-state|browser-command|browser-upload|browser-download)$/.test(route)) {
             const parts = route.split('/'); result = await execution.screen(decodeURIComponent(parts[1]), parts[2], body);
           }
         }

@@ -66,6 +66,17 @@
   var assetsDrafts = Object.create(null);
   var assetsTicket = 0;
   var assetsUpgradeDismissed = Object.create(null);
+  // Human reviewed experience candidates are bound to one space/Bot instance.
+  // Keep editor drafts separate from the instance profile and class assets.
+  var experienceUi = {
+    loading:false,busy:false,error:'',notice:'',readbackRequired:false,stale:false,
+    candidates:[],sources:[],spaceId:'',botId:'',key:'',mode:'new',selectedCandidateId:'',
+    draft:null,baselineMaterial:null,baseRevision:null,baseDigest:'',source:null,
+    reviewAck:false,reviewDecision:'accepted',reviewNote:'',ticket:0,sourceTicket:0,
+    candidateSource:null,candidateSourceRunId:'',sourceLoadingRunId:'',sourceErrorRunId:'',sourceError:''
+  };
+  var experienceDrafts = Object.create(null);
+  var experienceEpoch = 0;
   // Instance properties are a second, explicitly per-space editor inside the
   // existing assets surface. Keep drafts by instance identity across tab and
   // space changes; never treat class defaults as a live inheritance source.
@@ -239,9 +250,103 @@
     for(var i=0;i<list.length;i++)if(String(list[i].name).toLocaleLowerCase('en-US')===needle)return list[i];
     return null;
   }
+  function cloneExperience(value){
+    if(value===undefined)return undefined;
+    try{return JSON.parse(JSON.stringify(value));}catch(_){return value;}
+  }
+  function emptyExperienceDraft(runId){return {runId:safeText(runId),title:'',scope:'',criteria:'',knowledge:[],skills:[],reviewDecision:'accepted',reviewNote:''};}
+  function experienceMaterial(draft){
+    draft=draft&&typeof draft==='object'?draft:{};
+    return {title:safeText(draft.title),scope:safeText(draft.scope),criteria:safeText(draft.criteria),
+      knowledge:Array.isArray(draft.knowledge)?draft.knowledge.map(function(item){return {id:safeText(item&&item.id),title:safeText(item&&item.title),text:safeText(item&&item.text)};}):[],
+      skills:Array.isArray(draft.skills)?draft.skills.map(function(item){return {id:safeText(item&&item.id),name:safeText(item&&item.name),desc:safeText(item&&item.desc)};}):[]};
+  }
+  function experienceMaterialKey(value){
+    try{return JSON.stringify(experienceMaterial(value));}catch(_){return '';}
+  }
+  function experienceEditorKey(){return experienceUi.mode==='new'?'new':'candidate:'+idFor(experienceUi.selectedCandidateId);}
+  function experienceSavedScope(key){
+    var scope=experienceDrafts[key];
+    if(!scope||typeof scope!=='object')scope=experienceDrafts[key]={selected:'new',editors:Object.create(null)};
+    if(!scope.editors||typeof scope.editors!=='object')scope.editors=Object.create(null);
+    return scope;
+  }
+  function experienceDraftDirty(){
+    if(!experienceUi.draft)return false;
+    var current=experienceMaterialKey(experienceUi.draft);
+    if(experienceUi.mode==='new')return current!==experienceMaterialKey(emptyExperienceDraft(''))||!!safeText(experienceUi.draft.reviewNote);
+    var candidate=experienceCurrentCandidate(),baseDecision=candidate&&candidate.review&&candidate.review.decision||'accepted';
+    return current!==experienceMaterialKey(experienceUi.baselineMaterial||{})||!!safeText(experienceUi.draft.reviewNote)||safeText(experienceUi.draft.reviewDecision,'accepted')!==baseDecision;
+  }
+  function experienceMaterialDirty(){return !!(experienceUi.draft&&experienceUi.mode==='candidate'&&experienceMaterialKey(experienceUi.draft)!==experienceMaterialKey(experienceUi.baselineMaterial||{}));}
+  function captureExperienceDraft(){
+    if(!assetsUi.open||!assetsUi.key||experienceUi.key!==assetsUi.key||!experienceUi.draft)return;
+    var scope=experienceSavedScope(assetsUi.key),editorKey=experienceEditorKey();
+    scope.selected=editorKey;
+    scope.editors[editorKey]={draft:cloneExperience(experienceUi.draft),baselineMaterial:cloneExperience(experienceUi.baselineMaterial||{}),
+      baseRevision:experienceUi.baseRevision,baseDigest:experienceUi.baseDigest,stale:experienceUi.stale===true};
+    scope.readbackRequired=experienceUi.readbackRequired===true;scope.pendingUnknown=cloneExperience(experienceUi.pendingUnknown||null);
+  }
+  function activateExperienceScope(key,spaceId,botId){
+    captureExperienceDraft();
+    experienceEpoch++;
+    var saved=experienceDrafts[key]&&typeof experienceDrafts[key]==='object'?experienceDrafts[key]:{selected:'new',editors:Object.create(null)};
+    var selected=safeText(saved.selected,'new'),mode=selected==='new'?'new':'candidate',candidateId=mode==='candidate'?selected.slice('candidate:'.length):'';
+    var editor=saved.editors&&saved.editors[selected],draft=editor&&editor.draft?cloneExperience(editor.draft):emptyExperienceDraft('');
+    experienceUi={loading:false,busy:false,error:'',notice:'',readbackRequired:saved.readbackRequired===true,pendingUnknown:cloneExperience(saved.pendingUnknown||null),stale:!!(editor&&editor.stale),
+      candidates:[],sources:[],spaceId:idFor(spaceId),botId:idFor(botId),key:key,mode:mode,selectedCandidateId:candidateId,
+      draft:draft,baselineMaterial:editor&&editor.baselineMaterial?cloneExperience(editor.baselineMaterial):mode==='new'?experienceMaterial(emptyExperienceDraft('')):null,
+      baseRevision:editor&&Number.isSafeInteger(editor.baseRevision)?editor.baseRevision:null,baseDigest:safeText(editor&&editor.baseDigest),source:null,
+      reviewAck:false,ticket:experienceEpoch,sourceTicket:0,candidateSource:null,candidateSourceRunId:'',sourceLoadingRunId:'',sourceErrorRunId:'',sourceError:''};
+  }
+  function experienceCandidate(id){return experienceUi.candidates.find(function(item){return item&&String(item.id)===String(id);})||null;}
+  function experienceSource(runId){return experienceUi.sources.find(function(item){return item&&String(item.runId)===String(runId);})||null;}
+  function experienceSourceOutput(source){
+    if(!source||source.output===undefined||source.output===null)return '';
+    if(typeof source.output==='string')return source.output;
+    if(source.output&&typeof source.output.text==='string')return source.output.text;
+    try{return JSON.stringify(source.output,null,2);}catch(_){return '';}
+  }
+  function experienceSourceMatchesCandidate(source,candidate){
+    if(!source||!candidate||!candidate.source||!experienceSourceOutput(source))return false;
+    return String(source.runId||'')===String(candidate.source.runId||'')&&
+      String(source.outputDigest||'')===String(candidate.source.outputDigest||'')&&
+      String(source.instanceId||'')===String(candidate.source.instanceId||'')&&
+      Number(source.instanceRevision)===Number(candidate.source.instanceRevision)&&
+      String(source.spaceId||'')===String(candidate.source.spaceId||'')&&
+      String(source.botId||'')===String(candidate.source.botId||'');
+  }
+  function experienceCurrent(life,ticket,key,requestTicket){
+    return assetsIsCurrent(life,ticket,key)&&experienceUi.key===key&&experienceUi.ticket===requestTicket;
+  }
+  function experienceEditorFor(mode,candidateId){
+    experienceUi.mode=mode;experienceUi.selectedCandidateId=mode==='candidate'?idFor(candidateId):'';
+    var key=mode==='new'?'new':'candidate:'+idFor(candidateId),scope=experienceSavedScope(experienceUi.key),saved=scope.editors[key];
+    if(mode==='new'){
+      experienceUi.draft=saved&&saved.draft?cloneExperience(saved.draft):emptyExperienceDraft('');
+      experienceUi.baselineMaterial=saved&&saved.baselineMaterial?cloneExperience(saved.baselineMaterial):experienceMaterial(emptyExperienceDraft(''));
+      experienceUi.baseRevision=null;experienceUi.baseDigest='';experienceUi.stale=false;
+    }else{
+      var candidate=experienceCandidate(candidateId);
+      if(saved&&saved.draft){
+        experienceUi.draft=cloneExperience(saved.draft);experienceUi.baselineMaterial=cloneExperience(saved.baselineMaterial||{});
+        experienceUi.baseRevision=Number.isSafeInteger(saved.baseRevision)?saved.baseRevision:null;experienceUi.baseDigest=safeText(saved.baseDigest);
+        experienceUi.stale=saved.stale===true||!candidate||experienceUi.baseRevision!==candidate.revision||experienceUi.baseDigest!==candidate.digest;
+      }else if(candidate){
+        experienceUi.draft=Object.assign(emptyExperienceDraft(candidate.source&&candidate.source.runId),experienceMaterial(candidate),{
+          reviewDecision:candidate.review&&candidate.review.decision||'accepted',reviewNote:''});
+        experienceUi.baselineMaterial=experienceMaterial(candidate);experienceUi.baseRevision=candidate.revision;experienceUi.baseDigest=safeText(candidate.digest);experienceUi.stale=false;
+      }else{
+        experienceUi.draft=emptyExperienceDraft('');experienceUi.baselineMaterial=experienceMaterial(emptyExperienceDraft(''));
+        experienceUi.baseRevision=null;experienceUi.baseDigest='';experienceUi.stale=true;
+      }
+    }
+    experienceUi.reviewAck=false;captureExperienceDraft();
+  }
   function captureAssetsDraft(){
     if(!assetsUi.open||!assetsUi.key||!dom.assetsPanel||!dom.assetsPanel.isConnected)return;
     if(assetsUi.spaceId!==current.spaceId||assetsUi.botId!==current.botId||current.mode!=='private')return;
+    captureExperienceDraft();
     var panel=dom.assetsPanel,knowledge=panel.querySelector('[data-assets-knowledge]'),skills=panel.querySelector('[data-assets-skills]'),name=panel.querySelector('[data-assets-file-name]'),content=panel.querySelector('[data-assets-file-content]');
     if(knowledge)assetsUi.knowledgeDraft=knowledge.value;
     if(skills)assetsUi.skillsDraft=skills.value;
@@ -250,7 +355,7 @@
     assetsDrafts[assetsUi.key]={knowledgeDraft:assetsUi.knowledgeDraft,skillsDraft:assetsUi.skillsDraft,fileName:assetsUi.fileName,fileContent:assetsUi.fileContent,fileRevision:assetsUi.fileRevision,fileMode:assetsUi.fileMode,fileConflict:assetsUi.fileConflict};
   }
   function clearAssetsUi(){
-    captureAssetsDraft();captureInstanceDraft();assetsUi.open=false;assetsUi.loading=false;assetsUi.busy=false;assetsUi.fileLoading=false;assetsUi.catalog=null;assetsUi.binding=null;assetsUi.currentRelease=null;assetsUi.files=null;assetsUi.catalogError='';assetsUi.filesError='';assetsUi.bindingError='';assetsUi.mutationNotice='';assetsUi.fileConflict=false;assetsUi.fileConflictInfo=null;assetsUi.fileConflictLoading=false;assetsUi.fileServerSnapshot=null;assetsUi.fileRevision=null;assetsUi.fileMode='new';assetsUi.fileName='';assetsUi.fileContent='';assetsUi.compareVersion='';assetsUi.compareRelease=null;assetsUi.compareLoading=false;assetsUi.spaceId='';assetsUi.botId='';assetsUi.key='';assetsTicket++;instanceTicket++;instanceUi.ticket=instanceTicket;instanceUi.loading=false;instanceUi.saving=false;instanceUi.refreshing=false;instanceUi.blocked=false;instanceUi.conflict=false;instanceUi.spaceId='';instanceUi.botId='';instanceUi.scopeKey='';instanceUi.key='';instanceUi.instance=null;instanceUi.classDefaults=null;instanceUi.editableFields=[];instanceUi.providers=[];instanceUi.execution=null;instanceUi.baseProfile=null;instanceUi.baseRevision=null;instanceUi.draft=null;instanceUi.error='';instanceUi.notice='';instanceUi.conflictSnapshot=null;instanceUi.conflictReviewed=false;dom.assetsPanel=null;
+    captureAssetsDraft();captureInstanceDraft();experienceEpoch++;experienceUi.loading=false;experienceUi.busy=false;experienceUi.ticket=experienceEpoch;experienceUi.sourceTicket++;experienceUi.candidateSource=null;experienceUi.candidateSourceRunId='';experienceUi.sourceLoadingRunId='';experienceUi.sourceErrorRunId='';experienceUi.sourceError='';assetsUi.open=false;assetsUi.loading=false;assetsUi.busy=false;assetsUi.fileLoading=false;assetsUi.catalog=null;assetsUi.binding=null;assetsUi.currentRelease=null;assetsUi.files=null;assetsUi.catalogError='';assetsUi.filesError='';assetsUi.bindingError='';assetsUi.mutationNotice='';assetsUi.fileConflict=false;assetsUi.fileConflictInfo=null;assetsUi.fileConflictLoading=false;assetsUi.fileServerSnapshot=null;assetsUi.fileRevision=null;assetsUi.fileMode='new';assetsUi.fileName='';assetsUi.fileContent='';assetsUi.compareVersion='';assetsUi.compareRelease=null;assetsUi.compareLoading=false;assetsUi.spaceId='';assetsUi.botId='';assetsUi.key='';assetsTicket++;instanceTicket++;instanceUi.ticket=instanceTicket;instanceUi.loading=false;instanceUi.saving=false;instanceUi.refreshing=false;instanceUi.blocked=false;instanceUi.conflict=false;instanceUi.spaceId='';instanceUi.botId='';instanceUi.scopeKey='';instanceUi.key='';instanceUi.instance=null;instanceUi.classDefaults=null;instanceUi.editableFields=[];instanceUi.providers=[];instanceUi.execution=null;instanceUi.baseProfile=null;instanceUi.baseRevision=null;instanceUi.draft=null;instanceUi.error='';instanceUi.notice='';instanceUi.conflictSnapshot=null;instanceUi.conflictReviewed=false;dom.assetsPanel=null;
   }
   function assetsDraftFor(key){
     var draft=assetsDrafts[key];
@@ -985,10 +1090,15 @@
     Object.keys(newMap).forEach(function(id){if(!Object.hasOwn(oldMap,id))order.push(id);});
     return order.map(function(id){var oldItem=oldMap[id],newItem=newMap[id],change=oldItem&&newItem?'changed':newItem?'added':'removed';if(change==='changed'&&!fields.some(function(field){return safeText(oldItem[field])!==safeText(newItem[field]);}))return null;return {id:id,change:change,oldItem:oldItem||null,newItem:newItem||null};}).filter(Boolean);
   }
+  function assetItemEvidence(identity){
+    var details=document.createElement('details');details.className='org-workspaces-assets-item-evidence';
+    details.appendChild(el('summary','',tr('查看条目标识','View item ID')));
+    details.appendChild(el('code','org-workspaces-assets-item-id',safeText(identity)));
+    return details;
+  }
   function assetDiffItemText(kind,item){
     if(!item)return '—';
-    var identity=safeText(item.id),title=safeText(kind==='knowledge'?item.title:item.name),body=safeText(kind==='knowledge'?item.text:item.desc),lines=[];
-    if(identity)lines.push(tr('标识：','id: ')+identity);
+    var title=safeText(kind==='knowledge'?item.title:item.name),body=safeText(kind==='knowledge'?item.text:item.desc),lines=[];
     if(title)lines.push(tr(kind==='knowledge'?'标题：':'名称：',kind==='knowledge'?'title: ':'name: ')+title);
     if(body)lines.push(tr(kind==='knowledge'?'正文：':'说明：',kind==='knowledge'?'text: ':'desc: ')+body);
     return lines.join('\n')||'—';
@@ -1003,7 +1113,8 @@
       if(!entries.length){section.appendChild(el('p','org-workspaces-muted',tr('没有内容变化。','No content changes.')));}
       entries.forEach(function(entry){
         var row=el('article','org-workspaces-assets-diff-row');row.dataset.assetsDiffChange=entry.change;
-        var head=el('div','org-workspaces-assets-diff-row-head');head.appendChild(el('span','org-workspaces-assets-diff-change',tr({added:'新增',changed:'修改',removed:'删除'}[entry.change],{added:'Added',changed:'Changed',removed:'Removed'}[entry.change])));head.appendChild(el('span','org-workspaces-assets-meta',entry.id.indexOf('__index_')===0?'':entry.id));row.appendChild(head);
+        var head=el('div','org-workspaces-assets-diff-row-head');head.appendChild(el('span','org-workspaces-assets-diff-change',tr({added:'新增',changed:'修改',removed:'删除'}[entry.change],{added:'Added',changed:'Changed',removed:'Removed'}[entry.change])));row.appendChild(head);
+        if(entry.id.indexOf('__index_')!==0)row.appendChild(assetItemEvidence(entry.id));
         var values=el('div','org-workspaces-assets-diff-values');
         var old=el('div','org-workspaces-assets-diff-side');old.appendChild(el('span','org-workspaces-assets-diff-side-label',tr('旧版本','Previous')));old.appendChild(el('pre','org-workspaces-assets-diff-value',assetDiffItemText(group[0],entry.oldItem)));values.appendChild(old);
         var next=el('div','org-workspaces-assets-diff-side');next.appendChild(el('span','org-workspaces-assets-diff-side-label',tr('新版本','New')));next.appendChild(el('pre','org-workspaces-assets-diff-value',assetDiffItemText(group[0],entry.newItem)));values.appendChild(next);
@@ -1023,7 +1134,7 @@
       if(!items.length)section.appendChild(el('p','org-workspaces-muted',tr('这个类别没有内容。','No content in this category.')));
       items.forEach(function(item,index){
         var row=el('article','org-workspaces-assets-target-row');row.dataset.assetsTargetItem=group[0];
-        var identity=safeText(item&&item.id)||('__index_'+index);row.appendChild(el('span','org-workspaces-assets-meta',identity));
+        var identity=safeText(item&&item.id);if(identity)row.appendChild(assetItemEvidence(identity));
         row.appendChild(el('pre','org-workspaces-assets-diff-value',assetDiffItemText(group[0],item)));section.appendChild(row);
       });
       body.appendChild(section);
@@ -1038,14 +1149,14 @@
     var note=el('p','org-workspaces-assets-note',tr('共享资料属于 Bot 类；绑定版本只作用于当前空间的这个 Bot 实例。不会从私有记忆自动填充，也不会因为发布而自动升级实例。',"Shared assets belong to the Bot class; a binding applies only to this Bot instance in the current space. Private memory is never filled in automatically, and publishing never upgrades an instance."));panel.appendChild(note);
     if(assetsUi.catalogError)panel.appendChild(el('p','org-workspaces-assets-warning',assetsUi.catalogError));
     var role=el('div','org-workspaces-assets-role-note');role.appendChild(el('span','org-workspaces-assets-role-label',tr('操作主体说明',"Control scope")));role.appendChild(el('span','org-workspaces-assets-role-tag',tr('用户拥有者 · 当前面板',"Owner UI · this panel")));role.appendChild(el('span','org-workspaces-assets-role-tag',tr('Agent 主脑 · 全部 Bot profile',"Agent primary · all Bot profiles")));role.appendChild(el('span','org-workspaces-assets-role-tag',tr('Agent 空间组长 · 当前空间实例',"Agent space lead · current space instance")));role.appendChild(el('span','org-workspaces-assets-role-copy',tr('面板操作由本机拥有者发起；Agent 的设置请求仍由服务端按角色校验。',"Panel actions are initiated by the local owner; Agent configuration requests remain subject to server-side role checks.")));panel.appendChild(role);
-    if(assetsUi.compareVersion){var compare=el('section','org-workspaces-assets-update');var compareHead=el('div','org-workspaces-assets-section-head');compareHead.appendChild(el('h4','',tr('共享能力可更新',"Shared capability update")));compareHead.appendChild(el('span','org-workspaces-assets-meta',tr('当前 v'+(binding.version||'—')+' → v'+assetsUi.compareVersion,"Current v"+(binding.version||'—')+" → v"+assetsUi.compareVersion)));compare.appendChild(compareHead);if(assetsUi.compareLoading)compare.appendChild(el('p','org-workspaces-muted',tr('正在读取变化…',"Reading changes…")));else if(assetsUi.compareRelease){if(baseUnavailable){compare.appendChild(el('p','org-workspaces-assets-warning',tr('当前绑定的旧版本不可用，无法完整比较；以下展示目标版本内容。',"The bound previous version is unavailable, so a complete comparison is not possible. The target version content is shown below.")));compare.appendChild(renderAssetTargetPreview(assetsUi.compareRelease));}else{var diff=assetDiffSummary(release,assetsUi.compareRelease),summary=el('p','org-workspaces-muted',tr('知识：新增 '+diff.knowledge.added+'、修改 '+diff.knowledge.changed+'、删除 '+diff.knowledge.removed+'；技能：新增 '+diff.skills.added+'、修改 '+diff.skills.changed+'、删除 '+diff.skills.removed+'。',"Knowledge: "+diff.knowledge.added+" added, "+diff.knowledge.changed+" changed, "+diff.knowledge.removed+" removed; skills: "+diff.skills.added+" added, "+diff.skills.changed+" changed, "+diff.skills.removed+" removed."));compare.appendChild(summary);compare.appendChild(renderAssetDiffDetails(release,assetsUi.compareRelease));}var upgrade=assetsActionButton(tr('升级此实例',"Upgrade this instance"),function(){upgradeAssetVersion(assetsUi.compareVersion);},true);upgrade.disabled=mutationDisabled;compare.appendChild(upgrade);compare.appendChild(el('p','org-workspaces-assets-meta',tr('只会更新共享版本绑定和同 ID 技能的停用状态；文件、记忆与其他实例不变。',"Only the shared version binding and disabled state for matching skill IDs change; files, memory, and other instances are untouched.")));}else compare.appendChild(el('p','org-workspaces-assets-warning',tr('新版本内容暂时不可用，请稍后重试。',"The new version content is not available yet.")));panel.appendChild(compare);}
+    if(assetsUi.compareVersion){var compare=el('section','org-workspaces-assets-update');var compareHead=el('div','org-workspaces-assets-section-head');compareHead.appendChild(el('h4','',tr('共享能力可更新',"Shared capability update")));compareHead.appendChild(el('span','org-workspaces-assets-meta',tr('当前 v'+(binding.version||'—')+' → v'+assetsUi.compareVersion,"Current v"+(binding.version||'—')+" → v"+assetsUi.compareVersion)));compare.appendChild(compareHead);if(assetsUi.compareLoading)compare.appendChild(el('p','org-workspaces-muted',tr('正在读取变化…',"Reading changes…")));else if(assetsUi.compareRelease){var upgrade=assetsActionButton(tr('采用 v'+assetsUi.compareVersion+'（仅当前实例）',"Adopt v"+assetsUi.compareVersion+" (this instance only)"),function(){upgradeAssetVersion(assetsUi.compareVersion);},true);upgrade.id='org-workspaces-assets-upgrade';upgrade.disabled=mutationDisabled;if(baseUnavailable){compare.appendChild(el('p','org-workspaces-assets-warning',tr('当前绑定的旧版本不可用，无法完整比较；以下展示目标版本内容。',"The bound previous version is unavailable, so a complete comparison is not possible. The target version content is shown below.")));compare.appendChild(upgrade);compare.appendChild(renderAssetTargetPreview(assetsUi.compareRelease));}else{var diff=assetDiffSummary(release,assetsUi.compareRelease),summary=el('p','org-workspaces-muted',tr('知识：新增 '+diff.knowledge.added+'、修改 '+diff.knowledge.changed+'、删除 '+diff.knowledge.removed+'；技能：新增 '+diff.skills.added+'、修改 '+diff.skills.changed+'、删除 '+diff.skills.removed+'。',"Knowledge: "+diff.knowledge.added+" added, "+diff.knowledge.changed+" changed, "+diff.knowledge.removed+" removed; skills: "+diff.skills.added+" added, "+diff.skills.changed+" changed, "+diff.skills.removed+" removed."));compare.appendChild(summary);compare.appendChild(upgrade);compare.appendChild(renderAssetDiffDetails(release,assetsUi.compareRelease));}compare.appendChild(el('p','org-workspaces-assets-meta',tr('只会更新共享版本绑定和同 ID 技能的停用状态；文件、记忆与其他实例不变。',"Only the shared version binding and disabled state for matching skill IDs change; files, memory, and other instances are untouched.")));}else compare.appendChild(el('p','org-workspaces-assets-warning',tr('新版本内容暂时不可用，请稍后重试。',"The new version content is not available yet.")));panel.appendChild(compare);}
 
     var bindingSection=el('section','org-workspaces-assets-section');var bindingHead=el('div','org-workspaces-assets-section-head');bindingHead.appendChild(el('h4','',tr('当前实例绑定',"Current instance binding")));var bindingMeta=binding.version?tr('已绑定 v'+binding.version+' · 实例修订 '+String(binding.instanceRevision),"Bound to v"+binding.version+" · instance revision "+String(binding.instanceRevision)):tr('未引用共享版本',"No shared version referenced");bindingHead.appendChild(el('span','org-workspaces-assets-meta',bindingMeta));bindingSection.appendChild(bindingHead);
     if(assetsUi.bindingError){var bindingError=el('p','org-workspaces-assets-warning',assetsUi.bindingError==='CLASS_ASSETS_REVOKED'?tr('当前绑定版本已撤回；请选择可用版本，或取消引用。',"The bound version was withdrawn. Choose an available version or cancel the reference."):assetsUi.bindingError);bindingSection.appendChild(bindingError);}
     if(release){
       var releaseInfo=el('div','org-workspaces-assets-current');releaseInfo.appendChild(el('strong','',tr('生效版本 v'+release.version,"Effective version v"+release.version)));
-      if(release.digest)releaseInfo.appendChild(el('span','org-workspaces-assets-meta',' · '+release.digest));
       bindingSection.appendChild(releaseInfo);
+      if(release.digest){var digestEvidence=document.createElement('details');digestEvidence.id='org-workspaces-assets-current-evidence';digestEvidence.className='org-workspaces-assets-current-evidence';digestEvidence.appendChild(el('summary','',tr('查看版本摘要','View version digest')));digestEvidence.appendChild(el('code','org-workspaces-assets-current-digest',release.digest));bindingSection.appendChild(digestEvidence);}
       var skillBlock=el('div','org-workspaces-assets-skill-block');skillBlock.appendChild(el('div','org-workspaces-assets-label',tr('共享技能开关',"Shared skill toggles")));var skillList=el('div','org-workspaces-assets-skill-list');var disabled=binding.disabledSkillIds||[];
       if(!release.skills.length)skillList.appendChild(el('p','org-workspaces-muted',tr('这个版本没有技能。',"This version has no skills.")));
       release.skills.forEach(function(skill){var label=el('label','org-workspaces-assets-check');var check=el('input');check.type='checkbox';check.value=skill.id;check.checked=disabled.indexOf(skill.id)<0;check.disabled=mutationDisabled;label.append(check,el('span','',safeText(skill.name,skill.id)));if(skill.desc)label.title=skill.desc;skillList.appendChild(label);});skillBlock.appendChild(skillList);var saveSkills=assetsActionButton(tr('保存技能开关',"Save skill toggles"),function(){saveAssetSkillToggles(skillList);},false);saveSkills.disabled=mutationDisabled;skillBlock.appendChild(saveSkills);bindingSection.appendChild(skillBlock);
@@ -1291,9 +1402,9 @@
     var diffDetails=document.createElement('details');diffDetails.id='org-workspaces-instance-class-diff';diffDetails.className='org-workspaces-instance-class-diff';diffDetails.appendChild(el('summary','',tr('查看类默认值对比','Compare current class defaults')));diffDetails.appendChild(el('p','org-workspaces-instance-help',tr('对比依据是当前 Bot 类默认配置，不代表实例创建时的原始值。','This comparison uses current Bot class defaults, not the values captured when this instance was created.')));
     if(changed.length){var diffList=el('dl','org-workspaces-instance-diff-list'),defaults=normalizeInstanceProfile(instanceUi.classDefaults.profile);changed.forEach(function(field){var row=el('div','org-workspaces-instance-diff-row');row.appendChild(el('dt','',instanceFieldLabel(field)));var values=el('dd','');values.appendChild(el('span','org-workspaces-instance-diff-value',tr('当前实例：','Instance: ')+instanceFormat(instanceUi.draft[field],field)));values.appendChild(el('span','org-workspaces-instance-diff-value',tr('当前类默认：','Class default: ')+instanceFormat(defaults[field],field)));row.appendChild(values);diffList.appendChild(row);});diffDetails.appendChild(diffList);}else diffDetails.appendChild(el('p','org-workspaces-instance-help',tr('当前没有不同字段。','There are no differing fields.')));wrapper.appendChild(diffDetails);
     var form=el('form','org-workspaces-instance-form');form.id='org-workspaces-instance-form';form.setAttribute('aria-busy',String(instanceUi.saving||instanceUi.refreshing));form.addEventListener('submit',function(event){event.preventDefault();saveWorkspaceInstance();});
-    var primary=el('div','org-workspaces-instance-primary-fields');[['name','input',instanceUi.draft.name,{maxLength:120}],['persona','textarea',instanceUi.draft.persona,{rows:4}],['role','input',instanceUi.draft.role,{maxLength:200}],['style','textarea',instanceUi.draft.style,{rows:3}]].forEach(function(spec){if(instanceEditable(spec[0]))primary.appendChild(instanceFormField(spec[0],spec[1],spec[2],spec[3]));});if(!instanceUi.editableFields.length)primary.appendChild(el('p','org-workspaces-instance-help',tr('当前宿主没有提供可编辑字段。','The host has not provided editable fields.')));form.appendChild(primary);
+    var primary=el('div','org-workspaces-instance-primary-fields');[['name','input',instanceUi.draft.name,{maxLength:40}],['persona','textarea',instanceUi.draft.persona,{rows:4,maxLength:8000}],['role','input',instanceUi.draft.role,{maxLength:80}],['style','textarea',instanceUi.draft.style,{rows:3,maxLength:8000}]].forEach(function(spec){if(instanceEditable(spec[0]))primary.appendChild(instanceFormField(spec[0],spec[1],spec[2],spec[3]));});if(!instanceUi.editableFields.length)primary.appendChild(el('p','org-workspaces-instance-help',tr('当前宿主没有提供可编辑字段。','The host has not provided editable fields.')));form.appendChild(primary);
     var advanced=document.createElement('details');advanced.id='org-workspaces-instance-advanced';advanced.className='org-workspaces-instance-advanced';advanced.open=instanceUi.advancedOpen;advanced.appendChild(el('summary','',tr('高级属性','Advanced properties')));advanced.addEventListener('toggle',function(){instanceUi.advancedOpen=advanced.open;persistInstanceDraft();});var advancedBody=el('div','org-workspaces-instance-advanced-body');
-    [['title','input',instanceUi.draft.title,{maxLength:120}],['section','input',instanceUi.draft.section,{maxLength:120}]].forEach(function(spec){if(instanceEditable(spec[0]))advancedBody.appendChild(instanceFormField(spec[0],spec[1],spec[2],spec[3]));});
+    [['title','input',instanceUi.draft.title,{maxLength:80}],['section','input',instanceUi.draft.section,{maxLength:80}]].forEach(function(spec){if(instanceEditable(spec[0]))advancedBody.appendChild(instanceFormField(spec[0],spec[1],spec[2],spec[3]));});
     if(instanceEditable('avatar')){var avatarField=el('div','org-workspaces-instance-field');avatarField.appendChild(el('span','org-workspaces-instance-label',instanceFieldLabel('avatar')));if(root.OpenBotAvatars&&typeof root.OpenBotAvatars.picker==='function'){var avatarPicker=el('div','org-workspaces-instance-avatar-picker');avatarPicker.innerHTML=root.OpenBotAvatars.picker(instanceUi.draft.avatar,instanceUi.draft.color);avatarPicker.addEventListener('click',function(event){var option=event.target.closest&&event.target.closest('.avatar-option');if(!option)return;var chosen=option.getAttribute('data-avatar');if(!chosen)return;instanceEdit('avatar',chosen);avatarPicker.querySelectorAll('.avatar-option').forEach(function(item){var selected=item===option;item.classList.toggle('selected',selected);item.setAttribute('aria-pressed',String(selected));});});avatarField.appendChild(avatarPicker);}advancedBody.appendChild(avatarField);}
     if(instanceEditable('color')){var colorField=el('div','org-workspaces-instance-field'),colorLabel=el('label','',instanceFieldLabel('color')),colorInput=el('input');colorInput.id='org-workspaces-instance-color';colorInput.type='color';colorInput.dataset.instanceField='color';colorInput.value=safeColor(instanceUi.draft.color);colorInput.disabled=instanceUi.loading;colorLabel.htmlFor=colorInput.id;colorInput.addEventListener('input',function(){instanceEdit('color',colorInput.value);});colorField.append(colorLabel,colorInput);advancedBody.appendChild(colorField);}
     if(instanceEditable('tags')){var tagsField=el('div','org-workspaces-instance-field');tagsField.appendChild(el('span','org-workspaces-instance-label',instanceFieldLabel('tags')));tagsField.appendChild(instanceTagEditor());advancedBody.appendChild(tagsField);}
@@ -1342,24 +1453,26 @@
     });
   }
   function setAssetsTab(tab,focus){
-    if(['instance','shared','files'].indexOf(tab)<0)return;captureAssetsDraft();captureInstanceDraft();assetsUi.activeTab=tab;
+    if(['instance','shared','files','experience'].indexOf(tab)<0)return;captureAssetsDraft();captureExperienceDraft();captureInstanceDraft();assetsUi.activeTab=tab;
     if(tab==='instance'&&!instanceUi.instance&&!instanceUi.loading)openWorkspaceInstance();
     renderMain({captureAssets:false});
     if(focus){var target=dom.assetsPanel&&dom.assetsPanel.querySelector('#org-workspaces-assets-tab-'+tab);if(target)target.focus();}
+    if(tab==='experience'&&assetsUi.open)loadExperience(lifeEpoch,assetsTicket,assetsUi.key);
   }
   function renderAssetsPanel(){
     var space=currentSpace(),bot=currentBot();if(!space||current.mode!=='private'){clearAssetsUi();renderMain();return;}
     dom.main.replaceChildren();var panel=el('section','org-workspaces-assets-panel');panel.id='org-workspaces-assets-panel';panel.dataset.assetsKey=assetsUi.key;var top=el('div','org-workspaces-assets-top');var heading=el('div','org-workspaces-assets-heading');heading.appendChild(el('h3','org-workspaces-assets-title',tr('实例设置',"Instance settings")));heading.appendChild(el('p','org-workspaces-assets-subtitle',(bot?bot.name:tr('当前 Bot',"Current Bot"))+' · '+space.name+tr(' · 当前实例'," · current instance")));var back=assetsActionButton(tr('返回对话',"Back to chat"),closeAssetsPanel,false);back.id='org-workspaces-assets-back';top.append(heading,back);panel.appendChild(top);
-    var tabs=el('div','org-workspaces-assets-tabs');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label',tr('资料与技能页面','Assets and skills pages'));
-    var tabSpecs=[['instance',['实例属性','Instance properties']],['shared',['共享资料与技能','Shared assets']],['files',['实例文件','Instance files']]];
+    var tabs=el('div','org-workspaces-assets-tabs');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label',tr('实例设置页面','Instance settings pages'));
+    var tabSpecs=[['instance',['实例属性','Instance properties']],['shared',['共享资料与技能','Shared assets']],['files',['实例文件','Instance files']],['experience',['经验','Experience']]];
     tabSpecs.forEach(function(spec){var tab=button('org-workspaces-assets-tab-'+spec[0],'',tr(spec[1][0],spec[1][1]));tab.setAttribute('role','tab');tab.setAttribute('aria-selected',String(assetsUi.activeTab===spec[0]));tab.setAttribute('aria-controls','org-workspaces-assets-content');tab.tabIndex=assetsUi.activeTab===spec[0]?0:-1;tab.addEventListener('click',function(){setAssetsTab(spec[0],false);});tabs.appendChild(tab);});
-    tabs.addEventListener('keydown',function(event){var keys=['ArrowLeft','ArrowRight','Home','End'];if(keys.indexOf(event.key)<0)return;event.preventDefault();var index=['instance','shared','files'].indexOf(assetsUi.activeTab);if(event.key==='Home')index=0;else if(event.key==='End')index=2;else index=(index+(event.key==='ArrowRight'?1:2))%3;setAssetsTab(['instance','shared','files'][index],true);});panel.appendChild(tabs);
+    tabs.addEventListener('keydown',function(event){var keys=['ArrowLeft','ArrowRight','Home','End'];if(keys.indexOf(event.key)<0)return;event.preventDefault();var tabIds=['instance','shared','files','experience'],index=tabIds.indexOf(assetsUi.activeTab);if(event.key==='Home')index=0;else if(event.key==='End')index=tabIds.length-1;else index=(index+(event.key==='ArrowRight'?1:tabIds.length-1))%tabIds.length;setAssetsTab(tabIds[index],true);});panel.appendChild(tabs);
     if(assetsUi.mutationNotice)panel.appendChild(el('p','org-workspaces-assets-readback',assetsUi.mutationNotice));
     var content=el('div','org-workspaces-assets-content');content.id='org-workspaces-assets-content';content.setAttribute('role','tabpanel');content.setAttribute('aria-labelledby','org-workspaces-assets-tab-'+assetsUi.activeTab);content.tabIndex=0;
     if(assetsUi.activeTab==='instance')renderInstanceProperties(content);
+    else if(assetsUi.activeTab==='experience'){if(experienceUi.loading){var experienceLoading=el('div','org-workspaces-assets-loading');experienceLoading.setAttribute('role','status');experienceLoading.appendChild(el('p','org-workspaces-chat-empty',tr('正在读取实例经验…','Loading instance experience…')));content.appendChild(experienceLoading);}else renderExperience(content);}
     else if(assetsUi.loading){var loading=el('div','org-workspaces-assets-loading');loading.setAttribute('role','status');loading.appendChild(el('p','org-workspaces-chat-empty',tr('正在读取当前实例资料…',"Loading this instance's assets…")));content.appendChild(loading);}
     else if(assetsUi.activeTab==='files')renderAssetsFiles(content);else renderAssetsShared(content);
-    panel.appendChild(content);dom.main.appendChild(panel);dom.assetsPanel=panel;
+    panel.appendChild(content);dom.main.appendChild(panel);dom.assetsPanel=panel;if(assetsUi.activeTab==='experience')updateExperienceButtons();
     panel.addEventListener('keydown',function(event){if(event.key==='Escape'&&!event.isComposing){event.preventDefault();closeAssetsPanel();}});
     if(assetsUi.busy&&assetsUi.activeTab!=='instance')Array.prototype.forEach.call(panel.querySelectorAll('input,textarea,select,button'),function(control){if(control!==back)control.disabled=true;});
   }
@@ -1380,8 +1493,383 @@
   function loadAssetComparison(life,ticket,key,version){
     if(!assetsIsCurrent(life,ticket,key)||!version)return;apiCall('orgWorkspaceAssets',{action:'read',spaceId:assetsUi.spaceId,botId:assetsUi.botId,version:assetVersionValue(version)}).then(function(value){if(!assetsIsCurrent(life,ticket,key))return;assetsUi.compareRelease=normalizeAssetRelease(value&&value.release&&typeof value.release==='object'?value.release:value);assetsUi.compareLoading=false;renderMain({captureAssets:false});}).catch(function(error){if(!assetsIsCurrent(life,ticket,key))return;assetsUi.compareLoading=false;assetsUi.catalogError=assetsUi.catalogError||tr('读取更新内容失败：',"Failed to read update: ")+safeText(error&&error.message,error);renderMain({captureAssets:false});});
   }
+  function experienceStatusLabel(status){
+    var labels={draft:['待人工验收','Awaiting human review'],accepted:['已人工通过','Human accepted'],failed:['未通过','Failed review'],rejected:['已拒绝','Rejected'],cancelled:['已取消','Cancelled'],publishing:['发布结果待确认','Publication pending'],published:['已发布为类共享版本','Published to class'],publish_unknown:['发布结果未知','Publication outcome unknown']};
+    var item=labels[String(status||'')];return item?tr(item[0],item[1]):safeText(status,tr('状态未知','Unknown status'));
+  }
+  function experienceDate(value){
+    if(value===undefined||value===null||value==='')return '';
+    var stamp=typeof value==='number'?value:Date.parse(String(value));return Number.isFinite(stamp)&&stamp>0?new Date(stamp).toLocaleString():'';
+  }
+  function experienceSourceLabel(source){
+    var title=safeText(source&&source.title);if(title)title=tr('输入：','Input: ')+title;
+    else title=safeText(source&&source.conversationId)||safeText(source&&source.runId)||tr('已完成私聊运行','Completed private run');
+    var time=experienceDate(source&&source.endedAt||source&&source.startedAt);
+    return title+(time?' · '+time:'');
+  }
+  function experienceCandidateLabel(candidate){
+    var title=safeText(candidate&&candidate.title,tr('未命名候选','Untitled candidate'));
+    return title+' · '+experienceStatusLabel(candidate&&candidate.status);
+  }
+  function experienceValidMaterial(draft){
+    if(!draft||!safeText(draft.title).trim()||!safeText(draft.scope).trim()||!safeText(draft.criteria).trim())return false;
+    var knowledge=Array.isArray(draft.knowledge)?draft.knowledge:[],skills=Array.isArray(draft.skills)?draft.skills:[];
+    if(!knowledge.length&&!skills.length||knowledge.length>32||skills.length>32)return false;
+    return knowledge.every(function(item){return item&&safeText(item.id).trim()&&safeText(item.title).trim()&&safeText(item.text).trim();})&&
+      skills.every(function(item){return item&&safeText(item.id).trim()&&safeText(item.name).trim();});
+  }
+  function experienceFrozen(candidate){return !!candidate&&['publishing','published','publish_unknown'].indexOf(String(candidate.status||''))>=0;}
+  function experienceCurrentCandidate(){return experienceUi.mode==='candidate'?experienceCandidate(experienceUi.selectedCandidateId):null;}
+  function experienceCurrentSource(){
+    var candidate=experienceCurrentCandidate(),runId=candidate&&candidate.source&&candidate.source.runId||experienceUi.draft&&experienceUi.draft.runId;
+    var source=experienceSource(runId);if(candidate){if(experienceSourceMatchesCandidate(source,candidate))return source;
+      var exact=String(experienceUi.candidateSourceRunId||'')===String(runId||'')?experienceUi.candidateSource:null;
+      return experienceSourceMatchesCandidate(exact,candidate)?exact:null;}
+    return source&&experienceSourceOutput(source)?source:null;
+  }
+  function loadExperienceCandidateSource(life,ticket,key){
+    if(!assetsIsCurrent(life,ticket,key)||!assetsUi.open||assetsUi.activeTab!=='experience')return Promise.resolve(null);
+    var candidate=experienceCurrentCandidate(),runId=candidate&&candidate.source&&String(candidate.source.runId||'');
+    if(!candidate||!runId)return Promise.resolve(null);
+    var listed=experienceSource(runId);
+    if(experienceSourceMatchesCandidate(listed,candidate)){experienceUi.source=listed;experienceUi.sourceLoadingRunId='';experienceUi.sourceErrorRunId='';experienceUi.sourceError='';return Promise.resolve(listed);}
+    var cached=String(experienceUi.candidateSourceRunId||'')===runId?experienceUi.candidateSource:null;
+    if(experienceSourceMatchesCandidate(cached,candidate)){experienceUi.source=cached;experienceUi.sourceLoadingRunId='';experienceUi.sourceErrorRunId='';experienceUi.sourceError='';return Promise.resolve(cached);}
+    if(experienceUi.sourceLoadingRunId===runId||experienceUi.sourceErrorRunId===runId)return Promise.resolve(null);
+    var sourceTicket=++experienceUi.sourceTicket,experienceTicket=experienceUi.ticket,candidateId=String(candidate.id);
+    experienceUi.source=null;experienceUi.candidateSource=null;experienceUi.candidateSourceRunId='';experienceUi.sourceLoadingRunId=runId;experienceUi.sourceErrorRunId='';experienceUi.sourceError='';
+    function current(){var selected=experienceCurrentCandidate();return assetsIsCurrent(life,ticket,key)&&experienceUi.key===key&&experienceUi.ticket===experienceTicket&&experienceUi.sourceTicket===sourceTicket&&experienceUi.mode==='candidate'&&String(experienceUi.selectedCandidateId)===candidateId&&selected&&String(selected.source&&selected.source.runId||'')===runId;}
+    return apiCall('orgWorkspaceExperience',{action:'source',spaceId:assetsUi.spaceId,botId:assetsUi.botId,runId:runId}).then(function(value){
+      if(!current())return value;var exact=value&&value.source;experienceUi.sourceLoadingRunId='';
+      if(experienceSourceMatchesCandidate(exact,experienceCurrentCandidate())){experienceUi.candidateSource=exact;experienceUi.candidateSourceRunId=runId;experienceUi.source=exact;experienceUi.sourceErrorRunId='';experienceUi.sourceError='';}
+      else{experienceUi.candidateSource=null;experienceUi.candidateSourceRunId='';experienceUi.source=null;experienceUi.sourceErrorRunId=runId;experienceUi.sourceError=tr('服务返回的准确来源与候选记录不匹配。','The exact source returned by the service does not match this candidate record.');}
+      renderMain({captureAssets:false});return value;
+    }).catch(function(error){
+      if(!current())return;experienceUi.source=null;experienceUi.sourceLoadingRunId='';experienceUi.sourceErrorRunId=runId;
+      experienceUi.sourceError=tr('无法读取该候选的准确原始输出：','Could not read this candidate’s exact original output: ')+safeText(error&&error.message,tr('来源不可用','Source unavailable'));
+      renderMain({captureAssets:false});
+    });
+  }
+  function experienceWritesBlocked(){return !!(experienceUi.loading||experienceUi.busy||experienceUi.readbackRequired||!!experienceUi.sourceLoadingRunId||experienceUi.stale||!assetsUi.open||assetsUi.activeTab!=='experience');}
+  function updateExperienceButtons(){
+    var panel=dom.assetsPanel;if(!panel||!panel.isConnected)return;
+    var blocked=experienceWritesBlocked(),draft=experienceUi.draft,candidate=experienceCurrentCandidate(),source=experienceCurrentSource(),dirty=experienceMaterialDirty();
+    var create=panel.querySelector('#org-workspaces-experience-create');if(create)create.disabled=blocked||experienceUi.mode!=='new'||!source||!experienceValidMaterial(draft);
+    var update=panel.querySelector('#org-workspaces-experience-update');if(update)update.disabled=blocked||experienceUi.mode!=='candidate'||experienceFrozen(candidate)||!source||!dirty||!experienceValidMaterial(draft);
+    var review=panel.querySelector('#org-workspaces-experience-review');if(review)review.disabled=blocked||experienceUi.mode!=='candidate'||experienceFrozen(candidate)||!source||dirty||!experienceUi.reviewAck||!safeText(draft&&draft.reviewNote).trim()||!candidate;
+    var publish=panel.querySelector('#org-workspaces-experience-publish');var classReady=!!(assetsUi.catalog&&!assetsUi.catalogError&&!assetsUi.loading);
+    if(publish)publish.disabled=blocked||!classReady||!candidate||experienceFrozen(candidate)||candidate.status!=='accepted'||dirty||!source||!candidate.review||candidate.review.candidateDigest!==candidate.digest||safeText(draft&&draft.reviewDecision,'accepted')!=='accepted'||!!safeText(draft&&draft.reviewNote);
+    var reload=panel.querySelector('#org-workspaces-experience-readback');if(reload)reload.disabled=experienceUi.loading||experienceUi.busy;
+    var refresh=panel.querySelector('#org-workspaces-experience-refresh');if(refresh)refresh.disabled=experienceUi.loading||experienceUi.busy;
+    var makeNew=panel.querySelector('#org-workspaces-experience-new');if(makeNew)makeNew.disabled=experienceDraftDirty()||experienceUi.busy||experienceUi.loading;
+  }
+  function loadExperience(life,ticket,key){
+    if(!assetsIsCurrent(life,ticket,key))return Promise.resolve();
+    var requestTicket=++experienceEpoch;experienceUi.ticket=requestTicket;experienceUi.sourceTicket++;experienceUi.candidateSource=null;experienceUi.candidateSourceRunId='';experienceUi.sourceLoadingRunId='';experienceUi.sourceErrorRunId='';experienceUi.sourceError='';experienceUi.loading=true;experienceUi.error='';
+    renderMain({captureAssets:false});
+    return apiCall('orgWorkspaceExperience',{action:'list',spaceId:assetsUi.spaceId,botId:assetsUi.botId}).then(function(value){
+      if(!experienceCurrent(life,ticket,key,requestTicket))return value;
+      experienceUi.candidates=(Array.isArray(value&&value.candidates)?value.candidates:[]).filter(function(item){return item&&item.id;}).sort(function(a,b){return Number(b.createdAt||0)-Number(a.createdAt||0);});
+      experienceUi.sources=(Array.isArray(value&&value.sources)?value.sources:[]).filter(function(item){return item&&item.runId;});
+      experienceUi.loading=false;
+      if(experienceUi.mode==='candidate'){
+        var currentCandidate=experienceCurrentCandidate();
+        if(!currentCandidate){experienceUi.stale=true;experienceUi.error=tr('当前实例中未找到此候选。请核对空间与 Bot 后重新读取。','This candidate was not found for the current instance. Check the space and Bot, then reload.');}
+        else if(experienceUi.baseRevision!==currentCandidate.revision||experienceUi.baseDigest!==currentCandidate.digest){
+          if(experienceDraftDirty()){experienceUi.stale=true;experienceUi.notice=tr('候选已在其他位置更新；当前草稿保留。先核对或放弃草稿后再继续。','This candidate changed elsewhere. Your draft is preserved; review or discard it before continuing.');}
+          else experienceEditorFor('candidate',currentCandidate.id);
+        }
+      }else if(experienceUi.mode==='new'&&experienceUi.draft&&!experienceUi.draft.runId&&experienceUi.sources.length){experienceUi.draft.runId=String(experienceUi.sources[0].runId);}
+      if(experienceUi.mode==='new'&&experienceUi.draft&&experienceUi.draft.runId&&experienceDraftDirty()){
+        var matchingCandidate=experienceUi.candidates.find(function(item){return item.source&&String(item.source.runId)===String(experienceUi.draft.runId)&&experienceMaterialKey(item)===experienceMaterialKey(experienceUi.draft);});
+        if(matchingCandidate){experienceEditorFor('candidate',matchingCandidate.id);experienceUi.notice=tr('已找到相同来源和内容的候选；已打开现有候选，未重复创建。','A candidate with the same source and content already exists. It is open here; no duplicate was created.');}
+      }
+      if(experienceUi.readbackRequired){experienceUi.readbackRequired=false;var pending=experienceUi.pendingUnknown;experienceUi.pendingUnknown=null;
+        if(pending&&pending.action==='create'){
+          var match=experienceUi.candidates.find(function(item){return item.source&&String(item.source.runId)===String(pending.input.runId)&&experienceMaterialKey(item)===experienceMaterialKey(pending.input);});
+          if(match){experienceEditorFor('candidate',match.id);experienceUi.notice=tr('已重新读取并找到保存的候选；没有重复创建。','Read-back found the saved candidate; no duplicate was created.');}
+          else experienceUi.notice=tr('已重新读取候选列表；未找到匹配项。请核对列表后再决定是否重新提交。','The candidate list was re-read and no match was found. Review it before deciding whether to submit again.');
+        }else experienceUi.notice=tr('已重新读取当前实例的实际候选状态，请先核对后再继续。','The current instance state was re-read. Review it before continuing.');
+      }
+      experienceUi.source=experienceCurrentSource();if(experienceUi.mode==='candidate')loadExperienceCandidateSource(life,ticket,key);captureExperienceDraft();renderMain({captureAssets:false});
+      if(experienceUi.readbackRequired===false&&experienceUi.notice)setStatus(experienceUi.notice,'ok');
+      return value;
+    }).catch(function(error){
+      if(!experienceCurrent(life,ticket,key,requestTicket))return;
+      experienceUi.loading=false;experienceUi.error=safeText(error&&error.message,error)||tr('经验服务暂不可用。','Experience service is unavailable.');renderMain({captureAssets:false});setStatus(experienceUi.error,'error');
+    });
+  }
+  function selectExperienceEditor(value){
+    var next=value==='new'?'new':'candidate:'+idFor(value);
+    if(next!==experienceEditorKey()&&experienceDraftDirty()){
+      var selector=dom.assetsPanel&&dom.assetsPanel.querySelector('#org-workspaces-experience-candidate');if(selector)selector.value=experienceUi.mode==='new'?'new':experienceUi.selectedCandidateId;
+      experienceUi.notice=tr('当前编辑有未保存内容；先保存或放弃后再切换候选。','This editor has unsaved changes. Save or discard them before switching candidates.');
+      updateExperienceMessage();return;
+    }
+    captureExperienceDraft();experienceUi.sourceTicket++;experienceUi.candidateSource=null;experienceUi.candidateSourceRunId='';experienceUi.sourceLoadingRunId='';experienceUi.sourceErrorRunId='';experienceUi.sourceError='';
+    if(value==='new')experienceEditorFor('new','');else experienceEditorFor('candidate',value);
+    experienceUi.notice='';experienceUi.error='';experienceUi.source=experienceCurrentSource();if(experienceUi.mode==='candidate')loadExperienceCandidateSource(lifeEpoch,assetsTicket,assetsUi.key);renderMain({captureAssets:false});
+  }
+  function updateExperienceMessage(){
+    var node=dom.assetsPanel&&dom.assetsPanel.querySelector('#org-workspaces-experience-message');if(!node)return;
+    var message=experienceUi.error||experienceUi.notice||(experienceDraftDirty()?tr('有未保存修改。保存后会使旧人工验收失效。','Unsaved changes. Saving will invalidate the previous human review.'):'');
+    node.textContent=message;node.dataset.tone=experienceUi.error?'error':'';node.setAttribute('role',experienceUi.error?'alert':'status');updateExperienceButtons();
+  }
+  function experienceControlDisabled(candidate){return !!(experienceUi.busy||experienceUi.loading||experienceUi.readbackRequired||experienceUi.stale||experienceFrozen(candidate)||experienceUi.mode==='candidate'&&!experienceCurrentSource());}
+  function experienceField(parent,labelText,key,kind,options){
+    options=options||{};var wrapper=el('div','org-workspaces-experience-field'),label=el('label','',labelText),control=el(kind==='textarea'?'textarea':'input');
+    control.id='org-workspaces-experience-'+key;label.htmlFor=control.id;control.value=safeText(experienceUi.draft&&experienceUi.draft[key]);
+    if(options.rows)control.rows=options.rows;if(options.maxLength)control.maxLength=options.maxLength;if(options.placeholder)control.placeholder=options.placeholder;
+    control.disabled=experienceControlDisabled(experienceCurrentCandidate());
+    control.addEventListener('input',function(){experienceUi.draft[key]=control.value;if(key==='title'||key==='scope'||key==='criteria')experienceUi.reviewAck=false;captureExperienceDraft();updateExperienceMessage();});
+    wrapper.append(label,control);if(options.help)wrapper.appendChild(el('p','org-workspaces-experience-help',options.help));parent.appendChild(wrapper);return control;
+  }
+  function experienceItemsEditor(parent,kind){
+    var knowledge=kind==='knowledge',key=knowledge?'knowledge':'skills',items=Array.isArray(experienceUi.draft[key])?experienceUi.draft[key]:[],candidate=experienceCurrentCandidate();
+    var section=el('section','org-workspaces-experience-items');var heading=el('div','org-workspaces-assets-section-head');
+    heading.appendChild(el('h4','',knowledge?tr('知识','Knowledge'):tr('技能','Skills')));
+    heading.appendChild(el('span','org-workspaces-assets-meta',tr(items.length+' 项',items.length+' item'+(items.length===1?'':'s'))));section.appendChild(heading);
+    var list=el('div','org-workspaces-experience-item-list');
+    items.forEach(function(item,index){
+      var row=el('div','org-workspaces-experience-item');row.dataset.experienceItem=key;
+      var fields=el('div','org-workspaces-experience-item-fields');
+      var first=el('input');first.type='text';first.maxLength=120;first.value=safeText(item&&item[knowledge?'title':'name']);first.disabled=experienceControlDisabled(candidate);
+      first.setAttribute('aria-label',knowledge?tr('知识标题','Knowledge title'):tr('技能名称','Skill name'));
+      var second=el('textarea');second.rows=knowledge?3:2;second.maxLength=8000;second.value=safeText(item&&item[knowledge?'text':'desc']);second.disabled=experienceControlDisabled(candidate);
+      second.setAttribute('aria-label',knowledge?tr('知识正文','Knowledge text'):tr('技能说明','Skill description'));
+      first.addEventListener('input',function(){experienceUi.draft[key][index][knowledge?'title':'name']=first.value;experienceUi.reviewAck=false;captureExperienceDraft();updateExperienceMessage();});
+      second.addEventListener('input',function(){experienceUi.draft[key][index][knowledge?'text':'desc']=second.value;experienceUi.reviewAck=false;captureExperienceDraft();updateExperienceMessage();});
+      fields.append(first,second);row.appendChild(fields);
+      var remove=button('', 'org-workspaces-instance-remove',tr('移除','Remove'));remove.disabled=experienceControlDisabled(candidate);remove.setAttribute('aria-label',tr('移除第 '+(index+1)+' 项', 'Remove item '+(index+1)));
+      remove.addEventListener('click',function(){experienceUi.draft[key].splice(index,1);experienceUi.reviewAck=false;captureExperienceDraft();renderMain({captureAssets:false});});
+      row.appendChild(remove);list.appendChild(row);
+    });
+    if(!items.length)list.appendChild(el('p','org-workspaces-muted',knowledge?tr('还没有知识条目。','No knowledge entries yet.'):tr('还没有技能条目。','No skills yet.')));
+    section.appendChild(list);
+    var add=button('', 'org-workspaces-instance-add',knowledge?tr('添加知识','Add knowledge'):tr('添加技能','Add skill'));add.id='org-workspaces-experience-'+key+'-add';add.disabled=experienceControlDisabled(candidate)||items.length>=32;
+    add.addEventListener('click',function(){
+      var index=experienceUi.draft[key].length;experienceUi.draft[key].push(knowledge?{id:uuid(),title:'',text:''}:{id:uuid(),name:'',desc:''});
+      experienceUi.reviewAck=false;captureExperienceDraft();renderMain({captureAssets:false});
+      var target=dom.assetsPanel&&dom.assetsPanel.querySelectorAll('.org-workspaces-experience-item-fields input')[index];if(knowledge&&target)target.focus();
+    });
+    section.appendChild(add);parent.appendChild(section);
+  }
+  function renderExperienceEvidence(parent,source,candidate){
+    var binding=candidate&&candidate.source||{},fields=[
+      [tr('运行 ID','Run ID'),source&&source.runId||binding.runId],
+      [tr('会话 ID','Conversation ID'),source&&source.conversationId||binding.conversationId],
+      [tr('空间 ID','Space ID'),source&&source.spaceId||binding.spaceId],
+      [tr('Bot ID','Bot ID'),source&&source.botId||binding.botId],
+      [tr('实例 ID','Instance ID'),source&&source.instanceId||binding.instanceId],
+      [tr('实例修订','Instance revision'),source&&source.instanceRevision!==undefined?source.instanceRevision:binding.instanceRevision],
+      [tr('准确输出摘要','Exact output digest'),source&&source.outputDigest||binding.outputDigest],
+      [tr('候选摘要','Candidate digest'),candidate&&candidate.digest]
+    ].filter(function(field){return field[1]!==undefined&&field[1]!==null&&field[1]!=='';});
+    if(!fields.length)return;
+    var details=document.createElement('details');details.className='org-workspaces-experience-evidence';
+    details.appendChild(el('summary','',tr('证据详情','Evidence details')));
+    var list=el('dl','org-workspaces-experience-evidence-list');fields.forEach(function(field){var row=el('div','org-workspaces-experience-evidence-row');row.appendChild(el('dt','',field[0]));row.appendChild(el('dd','',String(field[1])));list.appendChild(row);});
+    details.appendChild(list);parent.appendChild(details);
+  }
+  function renderExperienceSource(parent,source,candidate){
+    var section=el('section','org-workspaces-experience-source');section.appendChild(el('h4','',tr('来源与实际输出','Source and actual output')));
+    if(candidate&&(!source||!experienceSourceMatchesCandidate(source,candidate))){
+      var runId=String(candidate.source&&candidate.source.runId||''),space=currentSpace(),message;
+      if(runId&&experienceUi.sourceLoadingRunId===runId)message=tr('正在按候选记录读取这条准确原始输出。验收和编辑会在来源核对完成前保持禁用。','Reading the exact original output recorded for this candidate. Review and editing stay disabled until it is verified.');
+      else if(runId&&experienceUi.sourceErrorRunId===runId)message=experienceUi.sourceError||tr('准确原始输出当前不可用；不能据此验收、编辑或发布。','The exact original output is unavailable. It cannot be reviewed, edited, or published.');
+      else message=tr('准确原始输出当前不可用或来源修订已变化；不能据此验收、编辑或发布。请重新读取后核对。','The exact original output is unavailable or its source revision changed. It cannot be reviewed, edited, or published. Reload and verify it.');
+      var sourceLoading=runId&&experienceUi.sourceLoadingRunId===runId;
+      var unavailable=el('p',sourceLoading?'org-workspaces-experience-source-loading':'org-workspaces-assets-warning',message);unavailable.setAttribute('role',sourceLoading?'status':'alert');section.appendChild(unavailable);
+      var fixed=candidate.source||{},meta=[space&&space.name?tr('空间 ','Space ')+space.name:'',fixed.instanceRevision!==undefined?tr('实例修订 ','Instance revision ')+String(fixed.instanceRevision):''].filter(Boolean).join(' · ');
+      if(meta)section.appendChild(el('p','org-workspaces-assets-meta',meta));renderExperienceEvidence(section,null,candidate);parent.appendChild(section);return;
+    }
+    if(!source){section.appendChild(el('p','org-workspaces-muted',tr('请选择一个当前空间中已完成、绑定此实例的私聊运行。','Choose a completed private run bound to this instance in the current space.')));parent.appendChild(section);return;}
+    var space=currentSpace(),meta=[space&&space.name?tr('空间 ','Space ')+space.name:'',
+      source.instanceRevision!==undefined?tr('实例修订 ','Instance revision ')+String(source.instanceRevision):'',
+      experienceDate(source.endedAt)?tr('完成 ','Completed ')+experienceDate(source.endedAt):''].filter(Boolean).join(' · ');
+    if(meta)section.appendChild(el('p','org-workspaces-assets-meta',meta));
+    if(source.title)section.appendChild(el('p','org-workspaces-experience-input-summary',tr('本次输入摘要：','Run input summary: ')+String(source.title)));
+    var output=experienceSourceOutput(source);
+    if(!output){section.appendChild(el('p','org-workspaces-assets-warning',tr('服务未返回准确输出正文；不能创建或验收候选。','The service did not return the exact output text; a candidate cannot be created or reviewed.')));renderExperienceEvidence(section,source,candidate);parent.appendChild(section);return;}
+    var details=document.createElement('details');details.open=true;details.className='org-workspaces-experience-output';
+    details.appendChild(el('summary','',tr('查看实际输出','Review actual output')));details.appendChild(el('pre','',output));section.appendChild(details);renderExperienceEvidence(section,source,candidate);parent.appendChild(section);
+  }
+  function renderExperienceMaterialEditor(parent,candidate){
+    var disabled=experienceControlDisabled(candidate);var title=experienceField(parent,tr('候选标题','Candidate title'),'title','input',{maxLength:120});
+    var scope=experienceField(parent,tr('适用范围','Applicable scope'),'scope','textarea',{rows:3,maxLength:2000,help:tr('范围留在当前空间经验中；发布时只分享知识和技能。需要跨空间理解的范围请明确写进共享内容。','Scope stays with this space’s experience; publishing shares only knowledge and skills. Put any cross-space scope needed by other instances in the shared content itself.')});
+    var criteria=experienceField(parent,tr('验收标准','Acceptance criteria'),'criteria','textarea',{rows:4,maxLength:4000});
+    title.disabled=disabled;scope.disabled=disabled;criteria.disabled=disabled;
+    experienceItemsEditor(parent,'knowledge');experienceItemsEditor(parent,'skills');
+  }
+  function renderExperienceReviewRecord(parent,candidate){
+    if(!candidate.review)return;
+    var box=el('section','org-workspaces-experience-review-record');box.appendChild(el('h4','',tr('上次人工验收','Last human review')));
+    var summary=experienceStatusLabel(candidate.review.decision)+(experienceDate(candidate.review.at)?' · '+experienceDate(candidate.review.at):'');box.appendChild(el('p','org-workspaces-assets-meta',summary));
+    if(candidate.review.criteria)box.appendChild(el('p','org-workspaces-experience-review-criteria',tr('验收标准：','Criteria: ')+String(candidate.review.criteria)));
+    if(candidate.review.note)box.appendChild(el('p','org-workspaces-experience-review-note',String(candidate.review.note)));
+    parent.appendChild(box);
+  }
+  function renderExperienceCandidateEditor(parent){
+    var candidate=experienceCurrentCandidate(),draft=experienceUi.draft;
+    if(!candidate){parent.appendChild(el('p','org-workspaces-assets-warning',tr('未找到所选候选；请重新读取列表。','The selected candidate was not found. Reload the list.')));return;}
+    var frozen=experienceFrozen(candidate),header=el('div','org-workspaces-experience-candidate-head');header.appendChild(el('strong','',experienceStatusLabel(candidate.status)));
+    header.appendChild(el('span','org-workspaces-assets-meta',tr('候选修订 ', 'Candidate revision ')+String(candidate.revision)));parent.appendChild(header);
+    var source=experienceCurrentSource();renderExperienceSource(parent,source,candidate);
+    if(experienceUi.stale){
+      var publishedStale=candidate.status==='published',conflict=el('section',publishedStale?'org-workspaces-experience-published-note':'org-workspaces-experience-conflict');
+      conflict.setAttribute('role',publishedStale?'status':'alert');conflict.appendChild(el('p','',publishedStale
+        ?tr('此候选已发布并冻结；本地草稿基于旧修订，无法再保存。可放弃旧草稿以查看已发布内容。','This candidate is published and frozen. The local draft uses an older revision and cannot be saved. Discard it to inspect the published content.')
+        :tr('当前草稿基于旧修订。服务会拒绝旧写入；先核对并载入最新候选，或放弃草稿。','This draft is based on an older revision. The service will reject stale writes; review and load the latest candidate or discard the draft.')));
+      var discard=assetsActionButton(publishedStale?tr('放弃旧草稿并查看已发布候选','Discard old draft and view published candidate'):tr('放弃草稿并载入最新候选','Discard draft and load latest'),experienceDiscardDraft,false);discard.disabled=experienceUi.busy||experienceUi.loading;conflict.appendChild(discard);parent.appendChild(conflict);
+    }
+    if(frozen){
+      var frozenMessage,frozenClass;
+      if(candidate.status==='published'){
+        var publishedRelease=assetsUi.catalog&&!assetsUi.loading&&!assetsUi.catalogError?assetRelease(candidate.publication&&candidate.publication.version):null;
+        frozenClass='org-workspaces-experience-published-note';
+        frozenMessage=publishedRelease&&publishedRelease.revoked
+          ?tr('此类版本已撤回；已发布记录保留，此版本当前不可采用。请在共享资料与技能中核对可用版本。','This class release was withdrawn. The publication record remains, but this version is unavailable for adoption. Check available versions in Shared assets.')
+          :publishedRelease
+            ?tr('此候选已成为类共享版本。共享版本不会自动绑定到此实例或其他实例。','This candidate is a class release. The release is not automatically bound to this instance or any other instance.')
+            :tr('候选的已发布记录仍保留；类版本可用性尚未核实。请在共享资料与技能中核对。发布不会自动绑定到此实例或其他实例。','The publication record remains; class version availability has not been verified. Check Shared assets. Publication does not bind this instance or any other instance automatically.');
+      }else{
+        frozenClass='org-workspaces-assets-warning';
+        frozenMessage=tr('发布提交或结果未确认。为避免重复发布，此候选已冻结；请先在共享资料与技能中核对类版本。','Publication was submitted or its result is unknown. This candidate is frozen to prevent replay; inspect class versions in Shared assets first.');
+      }
+      var frozenNote=el('p',frozenClass,frozenMessage);frozenNote.setAttribute('role',candidate.status==='published'?'status':'alert');parent.appendChild(frozenNote);
+    }
+    renderExperienceMaterialEditor(parent,candidate);
+    if(!frozen){
+      var editActions=el('div','org-workspaces-assets-actions');var save=assetsActionButton(tr('保存候选修改','Save candidate changes'),function(){
+        if(!experienceValidMaterial(experienceUi.draft))return;
+        experienceWrite('update',{action:'update',spaceId:assetsUi.spaceId,botId:assetsUi.botId,candidateId:candidate.id,expectedRevision:experienceUi.baseRevision,
+          patch:experienceMaterial(experienceUi.draft)},function(result,saved){
+          if(!saved||!saved.id)return;delete experienceSavedScope(assetsUi.key).editors['candidate:'+String(saved.id)];experienceEditorFor('candidate',saved.id);
+          experienceUi.draft.reviewNote='';experienceUi.draft.reviewDecision='accepted';experienceUi.notice=tr('候选已保存，旧人工验收已失效；请重新核对原始输出与标准。','Candidate saved. The previous human review is invalid; review the original output and criteria again.');
+        });
+      },true);save.id='org-workspaces-experience-update';editActions.appendChild(save);parent.appendChild(editActions);
+      renderExperienceReviewRecord(parent,candidate);
+      var reviewSection=el('section','org-workspaces-experience-review-form');reviewSection.appendChild(el('h4','',tr('人工验收','Human review')));
+      reviewSection.appendChild(el('p','org-workspaces-experience-help',tr('请先查看上方完整原始输出，并按候选中的验收标准核对。此记录来自人工判断，不代表自动质量评分或已验证的持续改进。','Read the full original output above and check it against the candidate’s acceptance criteria. This records a human judgment; it is not an automatic quality score or proof of ongoing improvement.')));
+      var decisionWrap=el('div','org-workspaces-experience-field'),decisionLabel=el('label','',tr('人工结论','Human decision'));decisionLabel.htmlFor='org-workspaces-experience-decision';
+      var decision=el('select');decision.id='org-workspaces-experience-decision';[['accepted',['通过','Accepted']],['failed',['未通过','Failed']],['rejected',['拒绝','Rejected']],['cancelled',['取消','Cancelled']]].forEach(function(spec){var option=el('option','',tr(spec[1][0],spec[1][1]));option.value=spec[0];decision.appendChild(option);});
+      decision.value=safeText(draft.reviewDecision,'accepted');decision.disabled=experienceControlDisabled(candidate);decision.addEventListener('change',function(){experienceUi.draft.reviewDecision=decision.value;captureExperienceDraft();updateExperienceMessage();});decisionWrap.append(decisionLabel,decision);reviewSection.appendChild(decisionWrap);
+      var note=el('div','org-workspaces-experience-field'),noteLabel=el('label','',tr('验收记录','Review note'));noteLabel.htmlFor='org-workspaces-experience-review-note';var noteInput=el('textarea');noteInput.id='org-workspaces-experience-review-note';noteInput.rows=3;noteInput.maxLength=4000;noteInput.value=safeText(draft.reviewNote);noteInput.disabled=experienceControlDisabled(candidate);noteInput.addEventListener('input',function(){experienceUi.draft.reviewNote=noteInput.value;captureExperienceDraft();updateExperienceMessage();});note.append(noteLabel,noteInput);reviewSection.appendChild(note);
+      var ackLabel=el('label','org-workspaces-experience-ack');var ack=el('input');ack.type='checkbox';ack.id='org-workspaces-experience-review-ack';ack.checked=experienceUi.reviewAck;ack.disabled=experienceControlDisabled(candidate)||!source||experienceMaterialDirty();ack.addEventListener('change',function(){experienceUi.reviewAck=ack.checked;updateExperienceButtons();});ackLabel.append(ack,el('span','',tr('我已查看上述实际输出，并按当前验收标准逐项核对。','I reviewed the actual output above against the current acceptance criteria.')));reviewSection.appendChild(ackLabel);
+      var review=assetsActionButton(tr('记录人工结论','Record human decision'),function(){
+        var current=experienceCurrentCandidate(),actualSource=experienceCurrentSource();if(!current||!actualSource||!experienceUi.reviewAck||!safeText(experienceUi.draft.reviewNote).trim())return;
+        experienceWrite('review',{action:'review',spaceId:assetsUi.spaceId,botId:assetsUi.botId,candidateId:current.id,expectedRevision:experienceUi.baseRevision,
+          expectedDigest:experienceUi.baseDigest,outputDigest:actualSource.outputDigest,decision:experienceUi.draft.reviewDecision,note:experienceUi.draft.reviewNote},function(result,saved){
+          if(!saved||!saved.id)return;delete experienceSavedScope(assetsUi.key).editors['candidate:'+String(saved.id)];experienceEditorFor('candidate',saved.id);
+          experienceUi.draft.reviewDecision=saved.review&&saved.review.decision||'accepted';experienceUi.draft.reviewNote='';experienceUi.reviewAck=false;
+          experienceUi.notice=tr('人工结论已绑定当前候选摘要和准确输出。','The human decision is bound to this candidate digest and exact output.');
+        });
+      },true);review.id='org-workspaces-experience-review';reviewSection.appendChild(review);parent.appendChild(reviewSection);
+      var publishAllowed=candidate.status==='accepted'&&candidate.review&&candidate.review.candidateDigest===candidate.digest;
+      if(publishAllowed){
+        var publishSection=el('section','org-workspaces-experience-publish');publishSection.appendChild(el('h4','',tr('可选：发布到 Bot 类','Optional: publish to Bot class')));
+        publishSection.appendChild(el('p','org-workspaces-experience-help',tr('发布只分享下列知识和技能，并由本机主进程再次确认；不会更改当前实例绑定，也不会更新其他实例。适用范围和验收标准留在本空间。','Publishing shares only the knowledge and skills below and requires confirmation by the desktop host. It does not change this instance’s binding or update other instances. Scope and criteria remain in this space.')));
+        var publish=assetsActionButton(tr('申请发布到类共享版本…','Review and publish to class…'),function(){
+          var current=experienceCurrentCandidate();if(!current||!current.review)return;
+          experienceWrite('publish',{action:'publish',spaceId:assetsUi.spaceId,botId:assetsUi.botId,candidateId:current.id,expectedRevision:experienceUi.baseRevision,
+            expectedDigest:experienceUi.baseDigest,expectedClassRevision:assetsUi.catalog&&assetsUi.catalog.revision,shareConfirmed:true},function(result,saved){
+            if(!saved||!saved.id)return;experienceUi.notice=tr('类共享版本已发布；没有自动绑定或升级任何实例。','The class release was published. No instance was bound or upgraded automatically.');
+            assetsUi.compareVersion=assetVersionText(saved.publication&&saved.publication.version);setAssetsTab('shared',false);loadAssetsPanel(lifeEpoch,assetsTicket,assetsUi.key);
+          });
+        },true);publish.id='org-workspaces-experience-publish';publishSection.appendChild(publish);
+        if(!assetsUi.catalog||assetsUi.catalogError)publishSection.appendChild(el('p','org-workspaces-assets-warning',tr('共享类目录尚未读取成功，暂不能发布。请重试读取共享资料。','The class catalog is unavailable. Publishing is disabled until Shared assets loads successfully.')));
+        parent.appendChild(publishSection);
+      }
+    }
+    if(candidate.status==='published'&&candidate.publication){
+      var publication=el('section','org-workspaces-experience-published');publication.appendChild(el('h4','',tr('类共享版本','Class release')));
+      publication.appendChild(el('p','org-workspaces-assets-meta',tr('版本 ', 'Version ')+String(candidate.publication.version||'—')+' · '+safeText(candidate.publication.releaseDigest)));
+      var inspect=assetsActionButton(tr('在共享资料与技能中查看','View in Shared assets'),function(){assetsUi.compareVersion=assetVersionText(candidate.publication.version);setAssetsTab('shared',false);loadAssetsPanel(lifeEpoch,assetsTicket,assetsUi.key);},false);publication.appendChild(inspect);parent.appendChild(publication);
+    }
+  }
+  function renderExperienceNewEditor(parent){
+    var draft=experienceUi.draft||emptyExperienceDraft(''),source=experienceCurrentSource();var sourceField=el('div','org-workspaces-experience-field');
+    var sourceLabel=el('label','',tr('已完成的私聊运行','Completed private run'));sourceLabel.htmlFor='org-workspaces-experience-source';sourceField.appendChild(sourceLabel);
+    var sourceSelect=el('select');sourceSelect.id='org-workspaces-experience-source';
+    if(!experienceUi.sources.length){var noSource=el('option','',tr('没有可核验的完成运行','No eligible completed runs'));noSource.value='';noSource.disabled=true;sourceSelect.appendChild(noSource);}
+    experienceUi.sources.forEach(function(item){var option=el('option','',experienceSourceLabel(item));option.value=String(item.runId);sourceSelect.appendChild(option);});
+    sourceSelect.value=safeText(draft.runId);sourceSelect.disabled=experienceUi.busy||experienceUi.loading||experienceUi.readbackRequired;
+    sourceSelect.addEventListener('change',function(){if(experienceDraftDirty()){sourceSelect.value=safeText(experienceUi.draft.runId);experienceUi.notice=tr('先保存或清除当前候选草稿，再切换来源。','Save or clear this candidate draft before switching its source.');updateExperienceMessage();return;}experienceUi.draft.runId=sourceSelect.value;experienceUi.source=experienceCurrentSource();captureExperienceDraft();renderMain({captureAssets:false});});
+    sourceField.appendChild(sourceSelect);sourceField.appendChild(el('p','org-workspaces-experience-help',tr('仅列当前空间中最近20条已完成且绑定此实例的私聊运行。','Only the 20 most recent completed private runs bound to this instance in the current space are listed.')));parent.appendChild(sourceField);
+    renderExperienceSource(parent,source,null);
+    parent.appendChild(el('p','org-workspaces-experience-help',tr('创建只保存待验收候选，不会自动通过或改变实例行为。','Creating a candidate only saves it for review. It does not accept it or change instance behavior.')));
+    renderExperienceMaterialEditor(parent,null);
+    var actions=el('div','org-workspaces-assets-actions');var create=assetsActionButton(tr('保存为候选','Save as candidate'),function(){
+      var actual=experienceCurrentSource(),currentDraft=experienceUi.draft;if(!actual||!experienceValidMaterial(currentDraft))return;
+      var input={action:'create',spaceId:assetsUi.spaceId,botId:assetsUi.botId,runId:String(actual.runId),title:String(currentDraft.title),scope:String(currentDraft.scope),criteria:String(currentDraft.criteria),
+        knowledge:cloneExperience(currentDraft.knowledge),skills:cloneExperience(currentDraft.skills)};
+      experienceWrite('create',input,function(result,candidate){
+        if(!candidate||!candidate.id)return;experienceEditorFor('candidate',candidate.id);experienceUi.notice=tr('候选已保存，尚未人工验收。','Candidate saved. Human review is still required.');
+      });
+    },true);create.id='org-workspaces-experience-create';actions.appendChild(create);parent.appendChild(actions);
+  }
+  function renderExperience(parent){
+    parent.classList.add('org-workspaces-experience-panel');
+    var note=el('p','org-workspaces-assets-note',tr('经验按当前空间与 Bot 实例隔离。候选从已完成私聊提炼；必须由人核对实际输出和验收标准，发布共享为可选步骤。','Experience is isolated by space and Bot instance. Candidates come from completed private runs and require human review of the actual output against the criteria. Class publication is optional.'));
+    parent.appendChild(note);
+    if(experienceUi.readbackRequired){var readback=el('p','org-workspaces-assets-warning',tr('上次写入结果未知；先重新读取实际候选状态，再决定是否继续。不会自动重试。','The previous write result is unknown. Re-read the actual candidate state before deciding what to do. It will not be retried automatically.'));parent.appendChild(readback);}
+    if(experienceUi.error)parent.appendChild(el('p','org-workspaces-assets-warning',experienceUi.error));
+    var toolbar=el('div','org-workspaces-experience-toolbar');var chooser=el('div','org-workspaces-experience-field');var label=el('label','',tr('候选','Candidate'));label.htmlFor='org-workspaces-experience-candidate';var select=el('select');select.id='org-workspaces-experience-candidate';
+    var newOption=el('option','',tr('选择已保存候选…','Select a saved candidate…'));newOption.value='new';newOption.disabled=true;select.appendChild(newOption);
+    experienceUi.candidates.forEach(function(candidate){var option=el('option','',experienceCandidateLabel(candidate));option.value=String(candidate.id);select.appendChild(option);});
+    select.value=experienceUi.mode==='new'?'new':experienceUi.selectedCandidateId;select.disabled=experienceUi.loading||experienceUi.busy;
+    select.addEventListener('change',function(){selectExperienceEditor(select.value);});chooser.append(label,select);toolbar.appendChild(chooser);
+    var toolbarActions=el('div','org-workspaces-experience-toolbar-actions');var makeNew=assetsActionButton(tr('新建候选','New candidate'),function(){selectExperienceEditor('new');},false);makeNew.id='org-workspaces-experience-new';makeNew.disabled=experienceDraftDirty()||experienceUi.busy||experienceUi.loading;toolbarActions.appendChild(makeNew);
+    var refresh=assetsActionButton(experienceUi.readbackRequired?tr('读取实际状态','Read actual state'):tr('重新读取','Reload'),function(){loadExperience(lifeEpoch,assetsTicket,assetsUi.key);},false);refresh.id='org-workspaces-experience-refresh';toolbarActions.appendChild(refresh);toolbar.appendChild(toolbarActions);parent.appendChild(toolbar);
+    var message=el('p','org-workspaces-experience-message');message.id='org-workspaces-experience-message';message.setAttribute('role',experienceUi.error?'alert':'status');message.dataset.tone=experienceUi.error?'error':'';parent.appendChild(message);
+    if(experienceUi.mode==='new')renderExperienceNewEditor(parent);else renderExperienceCandidateEditor(parent);
+    updateExperienceMessage();
+  }
+  function experienceStoreCandidate(candidate){
+    if(!candidate||!candidate.id)return;
+    var index=experienceUi.candidates.findIndex(function(item){return String(item.id)===String(candidate.id);});
+    if(index<0)experienceUi.candidates.push(candidate);else experienceUi.candidates[index]=candidate;
+    experienceUi.candidates.sort(function(a,b){return Number(b.createdAt||0)-Number(a.createdAt||0);});
+  }
+  function experienceDiscardDraft(){
+    var saved=experienceSavedScope(experienceUi.key),key=experienceEditorKey();delete saved.editors[key];saved.selected=key;
+    if(experienceUi.mode==='candidate')experienceEditorFor('candidate',experienceUi.selectedCandidateId);
+    else experienceEditorFor('new','');
+    experienceUi.stale=false;experienceUi.notice=tr('已载入最新候选；未保存草稿已放弃。','The latest candidate is loaded; the unsaved draft was discarded.');experienceUi.error='';renderMain({captureAssets:false});
+  }
+  function experienceWrite(action,input,onSuccess){
+    if(experienceWritesBlocked())return;
+    var life=lifeEpoch,ticket=assetsTicket,key=assetsUi.key,requestTicket=++experienceEpoch;
+    experienceUi.ticket=requestTicket;experienceUi.busy=true;experienceUi.error='';experienceUi.notice='';captureExperienceDraft();renderMain({captureAssets:false});
+    setStatus(tr('正在保存经验候选…','Saving experience candidate…'));
+    apiCall('orgWorkspaceExperience',input).then(function(result){
+      if(!experienceCurrent(life,ticket,key,requestTicket))return result;
+      experienceUi.busy=false;
+      if(result&&result.cancelled===true){
+        experienceUi.notice=tr('已取消分享；候选仍保留为已人工验收，未发布也未改变实例绑定。','Sharing was canceled. The candidate remains human accepted; nothing was published or bound to this instance.');captureExperienceDraft();renderMain({captureAssets:false});
+        return loadExperience(life,ticket,key).then(function(){return result;});
+      }
+      var candidate=result&&result.candidate||result&&result.item||result;
+      if(candidate&&candidate.id)experienceStoreCandidate(candidate);
+      if(typeof onSuccess==='function')onSuccess(result,candidate);
+      experienceUi.error='';captureExperienceDraft();renderMain({captureAssets:false});setStatus(experienceUi.notice||'',experienceUi.notice?'ok':'');return result;
+    }).catch(function(error){
+      if(!experienceCurrent(life,ticket,key,requestTicket))return;
+      experienceUi.busy=false;experienceUi.error=safeText(error&&error.message,error)||tr('经验操作失败；草稿已保留。','Experience action failed; the draft was preserved.');
+      if(error&&(error.commitUncertain||error.readbackRequired||error.committedUncertain||error.commitState==='unknown'||error.code==='EXPERIENCE_RECOVERY_REQUIRED')){
+        experienceUi.readbackRequired=true;experienceUi.pendingUnknown={action:action,input:cloneExperience(input)};
+        experienceUi.error=tr('保存结果暂不能确认；正在重新读取实际候选状态，不会重试写入。','The save result is unconfirmed. Re-reading the actual candidate state; the write will not be retried.');captureExperienceDraft();renderMain({captureAssets:false});
+        loadExperience(life,ticket,key);return;
+      }
+      if(error&&error.code==='STALE_REVISION'){
+        experienceUi.stale=true;experienceUi.notice=tr('候选或类目录已变化；草稿仍保留。正在读取最新状态供核对。','The candidate or class catalog changed. Your draft is preserved; the latest state is being read for review.');
+      }
+      captureExperienceDraft();renderMain({captureAssets:false});setStatus(experienceUi.error,'error');
+      if(error&&(error.code==='STALE_REVISION'||error.code==='EXPERIENCE_SOURCE_CHANGED'))loadExperience(life,ticket,key);
+    });
+  }
   function openAssetsPanel(options){
-    options=options||{};var space=currentSpace();if(!space||current.mode!=='private')return;rememberComposer();var key=assetsKey(space.id,current.botId),draft=assetsDraftFor(key);assetsUi.open=true;assetsUi.loading=true;assetsUi.busy=false;assetsUi.activeTab=options.activeTab==='shared'||options.activeTab==='files'?options.activeTab:(options.compareVersion||currentUpgradeVersion()?'shared':'instance');assetsUi.spaceId=space.id;assetsUi.botId=current.botId;assetsUi.key=key;assetsUi.catalog=null;assetsUi.binding=null;assetsUi.currentRelease=null;assetsUi.bindingError='';assetsUi.catalogError='';assetsUi.mutationNotice='';assetsUi.files=null;assetsUi.filesError='';assetsUi.fileLoading=false;assetsUi.fileConflict=draft.fileConflict;assetsUi.fileConflictInfo=null;assetsUi.fileConflictLoading=false;assetsUi.fileServerSnapshot=null;assetsUi.fileMode=draft.fileMode;assetsUi.fileName=draft.fileName;assetsUi.fileContent=draft.fileContent;assetsUi.fileRevision=draft.fileRevision;assetsUi.knowledgeDraft=draft.knowledgeDraft;assetsUi.skillsDraft=draft.skillsDraft;assetsUi.compareVersion=assetVersionText(options.compareVersion)||currentUpgradeVersion();assetsUi.compareRelease=null;assetsUi.compareLoading=false;var ticket=++assetsTicket,life=lifeEpoch;openWorkspaceInstance();setStatus(tr('正在读取当前实例资料…',"Loading this instance's assets…"));loadAssetsPanel(life,ticket,key);
+    options=options||{};var space=currentSpace();if(!space||current.mode!=='private')return;rememberComposer();var key=assetsKey(space.id,current.botId),draft=assetsDraftFor(key);assetsUi.open=true;assetsUi.loading=true;assetsUi.busy=false;assetsUi.activeTab=['shared','files','experience'].indexOf(options.activeTab)>=0?options.activeTab:(options.compareVersion||currentUpgradeVersion()?'shared':'instance');assetsUi.spaceId=space.id;assetsUi.botId=current.botId;assetsUi.key=key;activateExperienceScope(key,space.id,current.botId);assetsUi.catalog=null;assetsUi.binding=null;assetsUi.currentRelease=null;assetsUi.bindingError='';assetsUi.catalogError='';assetsUi.mutationNotice='';assetsUi.files=null;assetsUi.filesError='';assetsUi.fileLoading=false;assetsUi.fileConflict=draft.fileConflict;assetsUi.fileConflictInfo=null;assetsUi.fileConflictLoading=false;assetsUi.fileServerSnapshot=null;assetsUi.fileMode=draft.fileMode;assetsUi.fileName=draft.fileName;assetsUi.fileContent=draft.fileContent;assetsUi.fileRevision=draft.fileRevision;assetsUi.knowledgeDraft=draft.knowledgeDraft;assetsUi.skillsDraft=draft.skillsDraft;assetsUi.compareVersion=assetVersionText(options.compareVersion)||currentUpgradeVersion();assetsUi.compareRelease=null;assetsUi.compareLoading=false;var ticket=++assetsTicket,life=lifeEpoch;openWorkspaceInstance();setStatus(tr('正在读取当前实例资料…',"Loading this instance's assets…"));loadAssetsPanel(life,ticket,key);if(assetsUi.activeTab==='experience')loadExperience(life,ticket,key);
   }
   function closeAssetsPanel(){if(!assetsUi.open)return;clearAssetsUi();renderMain();setStatus('');var target=document.getElementById('org-workspaces-assets-open');if(target&&typeof target.focus==='function')target.focus();}
   function assetMutationReady(){return !!(assetsUi.open&&!assetsUi.loading&&!assetsUi.busy&&assetsUi.catalog&&assetsUi.files&&!assetsUi.catalogError&&!assetsUi.filesError);}
@@ -1402,7 +1890,13 @@
     if(!assetsUi.open||!assetsUi.binding||!assetsUi.catalog)return;var target=safeText(version),release=target?assetRelease(target):null;if(target&&(!release||release.revoked)){setStatus(tr('只能绑定未撤回的发布版本。',"Only a published version that is not withdrawn can be bound."),'error');return;}var life=lifeEpoch,ticket=assetsTicket,key=assetsUi.key,expected=Number.isSafeInteger(assetsUi.binding.instanceRevision)?assetsUi.binding.instanceRevision:0,payload={action:'bind',spaceId:assetsUi.spaceId,botId:assetsUi.botId,expectedRevision:expected,version:target?assetVersionValue(target):0,disabledSkillIds:[]};if(!assetMutationStarted())return;setStatus(target?tr('正在绑定版本…',"Binding version…"):tr('正在取消引用…',"Canceling reference…"));apiCall('orgWorkspaceAssets',payload).then(function(result){if(!assetsIsCurrent(life,ticket,key))return;refreshAssetsAfterMutation(life,ticket,key,result,target?tr('当前实例已绑定 v'+target+'.',"This instance is now bound to v"+target+'.'):tr('当前实例已取消共享版本引用。',"This instance no longer references a shared version."),'ok');}).catch(function(error){if(!assetsIsCurrent(life,ticket,key))return;if(handleAssetReadback(life,ticket,key,error))return;assetsUi.busy=false;setStatus(tr('绑定失败：',"Binding failed: ")+safeText(error&&error.message,error)+tr('；当前实例保持原设置。',". The instance keeps its previous setting."),'error');renderMain({captureAssets:false});});
   }
   function upgradeAssetVersion(version){
-    var target=assetRelease(version)||assetsUi.compareRelease;if(!target||target.revoked||!assetsUi.binding)return;if(assetMutationBlocked())return;var currentVersion=assetsUi.binding.version||'';if(typeof root.confirm==='function'&&!root.confirm(tr('将当前实例从 v'+currentVersion+' 升级到 v'+target.version+'？只更新共享绑定和同 ID 技能开关。',"Upgrade this instance from v"+currentVersion+" to v"+target.version+"? Only the shared binding and matching skill toggles will change.")))return;var ids=target.skills.map(function(skill){return skill.id;}).filter(Boolean),disabled=(assetsUi.binding.disabledSkillIds||[]).filter(function(id){return ids.indexOf(id)>=0;}),life=lifeEpoch,ticket=assetsTicket,key=assetsUi.key,expected=Number.isSafeInteger(assetsUi.binding.instanceRevision)?assetsUi.binding.instanceRevision:0;if(!assetMutationStarted())return;setStatus(tr('正在升级当前实例…',"Upgrading this instance…"));apiCall('orgWorkspaceAssets',{action:'bind',spaceId:assetsUi.spaceId,botId:assetsUi.botId,version:assetVersionValue(target.version),expectedRevision:expected,disabledSkillIds:disabled}).then(function(result){if(!assetsIsCurrent(life,ticket,key))return;if(assetMutationNeedsReadback(result)){handleAssetReadback(life,ticket,key,result);return;}assetsUi.compareVersion='';assetsUi.compareRelease=null;refreshAssetsAfterMutation(life,ticket,key,result,tr('当前实例已升级到 v'+target.version+'。',"This instance is now on v"+target.version+'.'),'ok');}).catch(function(error){if(!assetsIsCurrent(life,ticket,key))return;if(handleAssetReadback(life,ticket,key,error))return;assetsUi.busy=false;setStatus(tr('升级失败：',"Upgrade failed: ")+safeText(error&&error.message,error)+tr('；草稿和原绑定已保留。',". The draft and previous binding are preserved."),'error');renderMain({captureAssets:false});});
+    if(assetMutationBlocked())return;
+    var targetVersion=assetVersionText(version),catalogTarget=targetVersion?assetRelease(targetVersion):null,comparison=assetsUi.compareRelease,binding=assetsUi.binding;
+    var validBinding=!!(binding&&typeof binding==='object'&&typeof binding.version==='string'&&Array.isArray(binding.disabledSkillIds)&&Number.isSafeInteger(binding.instanceRevision)&&binding.instanceRevision>=0);
+    var completeComparison=!!(comparison&&assetsUi.compareLoading!==true&&comparison.version===targetVersion&&comparison.revoked!==true&&Array.isArray(comparison.knowledge)&&Array.isArray(comparison.skills)&&comparison.knowledgeCount===comparison.knowledge.length&&comparison.skillCount===comparison.skills.length);
+    if(!targetVersion||assetsUi.compareVersion!==targetVersion||!catalogTarget||catalogTarget.version!==targetVersion||catalogTarget.revoked||!validBinding||!completeComparison){setStatus(tr('目标版本内容或当前实例绑定尚未完整核对，暂不能升级。','The target version content or current instance binding is not fully verified; upgrade is unavailable.'),'error');return;}
+    var currentVersion=binding.version||'';if(typeof root.confirm==='function'&&!root.confirm(tr('将当前实例从 v'+currentVersion+' 升级到 v'+targetVersion+'？只更新共享绑定和同 ID 技能开关。',"Upgrade this instance from v"+currentVersion+" to v"+targetVersion+"? Only the shared binding and matching skill toggles will change.")))return;
+    var ids=comparison.skills.map(function(skill){return skill.id;}).filter(Boolean),disabled=binding.disabledSkillIds.filter(function(id){return ids.indexOf(id)>=0;}),life=lifeEpoch,ticket=assetsTicket,key=assetsUi.key,expected=binding.instanceRevision;if(!assetMutationStarted())return;setStatus(tr('正在升级当前实例…',"Upgrading this instance…"));apiCall('orgWorkspaceAssets',{action:'bind',spaceId:assetsUi.spaceId,botId:assetsUi.botId,version:assetVersionValue(targetVersion),expectedRevision:expected,disabledSkillIds:disabled}).then(function(result){if(!assetsIsCurrent(life,ticket,key))return;if(assetMutationNeedsReadback(result)){handleAssetReadback(life,ticket,key,result);return;}assetsUi.compareVersion='';assetsUi.compareRelease=null;refreshAssetsAfterMutation(life,ticket,key,result,tr('当前实例已升级到 v'+targetVersion+'。',"This instance is now on v"+targetVersion+'.'),'ok');}).catch(function(error){if(!assetsIsCurrent(life,ticket,key))return;if(handleAssetReadback(life,ticket,key,error))return;assetsUi.busy=false;setStatus(tr('升级失败：',"Upgrade failed: ")+safeText(error&&error.message,error)+tr('；草稿和原绑定已保留。',". The draft and previous binding are preserved."),'error');renderMain({captureAssets:false});});
   }
   function renderAssetUpgradeNotice(){
     if(current.mode!=='private')return null;var latest=currentUpgradeVersion(),key=assetsKey(current.spaceId,current.botId);if(!latest||assetsUpgradeDismissed[key]===latest)return null;var notice=el('div','org-workspaces-assets-upgrade-notice');var copy=el('div','org-workspaces-assets-upgrade-copy');copy.appendChild(el('strong','',tr('共享能力 v'+latest+' 可更新',"Shared capabilities v"+latest+" are available")));copy.appendChild(el('span','',tr('不会自动修改这个实例。',"This instance will not change automatically.")));notice.appendChild(copy);var actions=el('div','org-workspaces-assets-upgrade-actions');var viewButton=assetsActionButton(tr('查看变化',"View changes"),function(){openAssetsPanel({compareVersion:latest});},true);var later=assetsActionButton(tr('稍后',"Later"),function(){assetsUpgradeDismissed[key]=latest;renderConversation(false);},false);actions.append(viewButton,later);notice.appendChild(actions);return notice;

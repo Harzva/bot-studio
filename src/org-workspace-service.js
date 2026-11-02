@@ -122,7 +122,7 @@ function normalizeDocument(input) {
     result.conversations.push(item);
   }
   for (const raw of dataArray(input.runs, LIMITS.runs)) {
-    object(raw, ['id', 'runId', 'requestId', 'requestDigest', 'spaceId', 'botId', 'mode', 'conversationId', 'status', 'error', 'startedAt', 'endedAt', 'usage', 'kind'],
+    object(raw, ['id', 'runId', 'requestId', 'requestDigest', 'spaceId', 'botId', 'mode', 'conversationId', 'status', 'error', 'startedAt', 'endedAt', 'usage', 'kind', 'instanceId', 'instanceRevision'],
       ['id', 'runId', 'requestId', 'requestDigest', 'spaceId', 'botId', 'mode', 'conversationId', 'status', 'error', 'startedAt', 'endedAt']);
     if (raw.id !== raw.runId || runs.has(raw.id) || requests.has(raw.requestId) ||
         !['running', ...TERMINAL].includes(raw.status) || !['group', 'private'].includes(raw.mode) ||
@@ -132,6 +132,11 @@ function normalizeDocument(input) {
     const run = { id: id(raw.id), runId: raw.id, requestId: conversationId(raw.requestId), requestDigest: raw.requestDigest,
       spaceId: id(raw.spaceId), botId: id(raw.botId), mode: raw.mode, conversationId: conversationId(raw.conversationId), status: raw.status,
       error: text(raw.error, 1000, true), startedAt: integer(raw.startedAt), endedAt: integer(raw.endedAt) };
+    if (raw.instanceId !== undefined || raw.instanceRevision !== undefined) {
+      run.instanceId = id(raw.instanceId);
+      run.instanceRevision = integer(raw.instanceRevision);
+      if (run.instanceRevision < 1) fail('ORG_RECOVERY_REQUIRED', '运行实例版本无效。');
+    }
     if (raw.kind !== undefined) {
       if (raw.kind !== 'human-message' || raw.mode !== 'group' || raw.status !== 'done') {
         fail('ORG_RECOVERY_REQUIRED', '真人消息记录格式无效。');
@@ -190,7 +195,7 @@ async function openOrgWorkspaceService({ home, getBots, getPrimaryBotId, runText
   const store = await openOrgMemoryStore({ home,
     organization: fs.existsSync(memoryFile) ? undefined : { primaryBotId: getPrimaryBotId(), botIds: initialBots.map(bot => bot.id), spaces: [] } });
   const file = path.join(store.home, FILE_NAME);
-  let document, profiles, instances, classAssets, instanceFiles, service, rsiHost, sealed = false, closing = false, closed = false, closeAttempt = null;
+  let document, profiles, instances, classAssets, instanceFiles, service, rsiHost, experienceService, sealed = false, closing = false, closed = false, closeAttempt = null;
   const active = new Map();
   function ready() {
     if (closed || closing) fail('ORG_CLOSED', '工作空间正在关闭。');
@@ -386,6 +391,8 @@ async function openOrgWorkspaceService({ home, getBots, getPrimaryBotId, runText
     run.status = status; run.endedAt = Date.now(); run.error = error ? String(error.message || error).slice(0, 1000) : '';
     if (status === 'done') {
       text(output.text, LIMITS.output);
+      run.instanceId = runtime.bot.workspaceInstanceId;
+      run.instanceRevision = runtime.bot.workspaceInstanceRevision;
       const room = next.conversations.find(item => item.id === run.conversationId);
       room.messages.push({ id: uid('message_'), role: 'assistant', speakerBotId: run.botId, text: output.text,
         at: Date.now(), readerBotIds: runtime.audience, runId: run.id });
@@ -525,6 +532,7 @@ async function openOrgWorkspaceService({ home, getBots, getPrimaryBotId, runText
     }
     service = Object.freeze({
       state,
+      experience(input) { ready(); return experienceService.invoke(input); },
       rsiRun(runId) { ready(); return rsiHost?.run(runId) || null; },
       recordRsiValidation(input) { ready(); if (!rsiHost) fail('RSI_UNAVAILABLE', 'RSI未启用。'); return rsiHost.recordValidation(input); },
       organizationSnapshot() { ready(); synchronize(false); return store.snapshot().organization; },
@@ -839,6 +847,25 @@ async function openOrgWorkspaceService({ home, getBots, getPrimaryBotId, runText
         return closeAttempt;
       }
     });
+    experienceService = require('./workspace-experience-service').createWorkspaceExperienceService({ home: store.home, port: {
+      assertOpen: ready, instance,
+      sources(target) {
+        const visible = view({ ...target, mode: 'private' });
+        return visible.runs.filter(run => run.status === 'done' && run.instanceId && run.instanceRevision).slice(-20).map(run => run.id);
+      },
+      source(target, runId) {
+        const visible = view({ ...target, mode: 'private' });
+        const run = visible.runs.find(run => run.id === runId);
+        const output = visible.messages.filter(message => message.runId === runId && message.role === 'assistant');
+        if (!run || output.length !== 1) return null;
+        const input = visible.messages.find(message => message.runId === runId && message.role === 'user');
+        return { spaceId: target.spaceId, botId: target.botId, runId: run.id, instanceId: run.instanceId, instanceRevision: run.instanceRevision,
+          conversationId: run.conversationId, title: input ? input.text.slice(0, 120) : run.id,
+          startedAt: run.startedAt, endedAt: run.endedAt, status: run.status, mode: run.mode, output: output[0].text };
+      },
+      catalog: botId => service.classAssetCatalog({ botId }),
+      publish: input => service.publishOptionalClassAssets(input)
+    } });
     if (enableRsi) rsiHost = require('./rsi-workspace-host').createRsiWorkspaceHost({ home: store.home, service,
       getRunStatus: runId => document.runs.find(run => run.id === runId)?.status });
     return service;

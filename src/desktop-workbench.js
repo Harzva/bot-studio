@@ -30,7 +30,10 @@ function registerDesktopWorkbench({ handle, remote, bot, isRemote, assertOpen, g
   };
   const context = request => ({ ...target(request), screenDriverId: 'linux-desktop' });
   handle('desktop:request', safe((id, request) => {
-    if (!['status', 'open', 'capture', 'control', 'input', 'launch', 'close', 'permission', 'files'].includes(request.operation)) fail('BAD_ARGS', '桌面操作无效');
+    if (!['status', 'open', 'capture', 'preview', 'control', 'input', 'launch', 'close', 'permission', 'files'].includes(request.operation)) fail('BAD_ARGS', '桌面操作无效');
+    // Preview stays pinned to the personal linux-desktop target and never
+    // opens sockets, actors or endpoints to renderer-provided fields.
+    if (request.operation === 'preview' && Object.keys(request).some(key => !['botId', 'operation', ...FIELDS].includes(key))) fail('BAD_ARGS', '桌面预览请求包含未开放字段');
     const { operation, ...body } = request;
     return remote.screen(id, operation, { ...body, screenDriverId: 'linux-desktop' });
   }));

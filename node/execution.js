@@ -154,6 +154,16 @@ class NodeExecution {
           acceptanceVersion: config.acceptanceVersion, dir: path.join(this.runtime.home, 'desktop-shots') });
       } catch (error) { this.desktopUnavailable = error.message || '桌面运行时配置无效'; }
     }
+    // Read-only desktop preview uses exactly one adapter for the actually
+    // configured desktop driver. Browser or unconfigured desktops never route.
+    this.desktopPreview = null;
+    this.desktopPreviewWarning = '';
+    if (this.desktopScreens) {
+      try {
+        const { DesktopPreviewAdapter } = require('../src/desktop-preview-adapter');
+        this.desktopPreview = new DesktopPreviewAdapter({ driver: this.desktopScreens });
+      } catch (error) { this.desktopPreviewWarning = error.message || '桌面预览适配器不可用'; }
+    }
     this.screenDrivers = new Map([this.screens, this.desktopScreens].filter(Boolean).map(driver => [driver.describe().id, driver]));
     this.desktopProbe = this.desktopScreens?.probe ? this.desktopScreens.probe().catch(error => { this.desktopUnavailable = error.message || '桌面运行时探测失败'; }) : Promise.resolve();
     const existingHostIds = [...new Set([...loaded.value.tasks, ...this.ledger.list(), ...this.history.data.runs]
@@ -685,7 +695,22 @@ class NodeExecution {
     }
     if (command === 'status') return remoteValue({ ...screens.status(botId), runId: this.claims.get(botId) || '',
       ...(desktop ? { desktopEnabled: bot.desktopEnabled === true, permissionRevision: revisionOf(bot),
-        driver: screens.describe(botId), description: this.describe() } : {}) });
+        driver: screens.describe(botId), description: this.describe(), previewSupported: !!this.desktopPreview } : {}) });
+    // Preview observes the exact current frame read-only. It never asserts
+    // desktop permission, takes over, grants input or emits control changes.
+    if (command === 'preview') {
+      if (!desktop) fail('预览目标不是完整桌面', 'UNKNOWN_SCREEN_DRIVER', 409);
+      if (!this.desktopPreview) fail(this.desktopPreviewWarning || '桌面预览适配器不可用', 'DESKTOP_PREVIEW_UNAVAILABLE', 503);
+      if (Object.keys(request).some(key => !SCREEN_TARGET_FIELDS.includes(key))) fail('桌面预览请求包含未开放字段', 'BAD_DESKTOP_PREVIEW');
+      const { session } = this.screenTarget(botId, request, true);
+      const result = await this.desktopPreview.preview(botId, { generation: request.generation, inputRevision: request.inputRevision,
+        screenId: request.screenId, signal: session.controller.signal });
+      // A frame that arrives after the HTTP session or the exact screen target
+      // changed never succeeds: revocation, takeover and close all bump it.
+      this.requireSession(request.sessionId);
+      this.screenTarget(botId, request, true);
+      return remoteValue({ ...result, botId, hostId: this.host.describe().id, screenDriverId: DESKTOP_DRIVER_ID });
+    }
     if (desktop && ['open', 'input', 'launch', 'files', 'file-read', 'file-write'].includes(command)) this.assertDesktop(botId);
     // Emergency takeover/close remains possible after revocation or runtime
     // failure. Reads never confer permission to inject input.

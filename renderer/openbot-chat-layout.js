@@ -8,10 +8,12 @@
   var input,observer,lastWidth=-1,frame=0,history;
   function resize(){
     if(!input)return;
+    var scroll=input.scrollTop;
     input.style.height='auto';
     var needed=input.scrollHeight;
     input.style.height=needed+'px';
     input.style.overflowY=needed>input.clientHeight+1?'auto':'hidden';
+    input.scrollTop=scroll;
   }
   function schedule(){cancelAnimationFrame(frame);frame=requestAnimationFrame(resize);}
   function setFocus(value){
@@ -368,14 +370,47 @@
   function init(){
     if(input)return;input=document.getElementById('chat-input');if(!input)return;
     var expand=document.getElementById('composer-expand'),focus=document.getElementById('composer-focus');
+    var composing=false;
+    input.addEventListener('compositionstart',function(){composing=true;});
+    input.addEventListener('compositionend',function(){composing=false;});
+    input.addEventListener('blur',function(){composing=false;});
+    function keepDraft(change){
+      var start=input.selectionStart,end=input.selectionEnd,direction=input.selectionDirection,scroll=input.scrollTop;
+      change();resize();
+      input.focus({preventScroll:true});input.setSelectionRange(start,end,direction);input.scrollTop=scroll;
+    }
+    function setExpanded(value){
+      document.body.dataset.inputExpanded=String(value);
+      expand.setAttribute('aria-expanded',String(value));expand.textContent=value?tr('收起输入',"Collapse input"):tr('展开输入',"Expand input");
+    }
+    function overlayOpen(){
+      // These handlers are registered before the app's document Escape handler.
+      // Yield while any dialog/menu is visible so that same key only closes it.
+      return Array.prototype.some.call(document.querySelectorAll('[role="dialog"],dialog,[role="menu"],#space-mode-menu,#org-drawer,.executor-popover'),function(node){
+        return node.getClientRects().length>0&&getComputedStyle(node).visibility!=='hidden';
+      });
+    }
     input.addEventListener('input',resize);
     expand.addEventListener('click',function(){
-      var value=document.body.dataset.inputExpanded!=='true';document.body.dataset.inputExpanded=String(value);
-      expand.setAttribute('aria-expanded',String(value));expand.textContent=value?tr('收起输入',"Collapse input"):tr('展开输入',"Expand input");
-      resize();input.focus({preventScroll:true});
+      keepDraft(function(){setExpanded(document.body.dataset.inputExpanded!=='true');});
     });
     focus.addEventListener('click',function(){
-      setFocus(document.body.dataset.chatFocus!=='true');
+      keepDraft(function(){setFocus(document.body.dataset.chatFocus!=='true');});
+    });
+    document.addEventListener('keydown',function(event){
+      // The textarea's task-stop handler, recording controls and IME own their
+      // handled keys. Never turn the same Escape into a second layout action.
+      if(event.defaultPrevented||event.key!=='Escape'||event.isComposing||event.keyCode===229||composing||
+          event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.repeat)return;
+      var active=document.activeElement;
+      if((active!==input&&active!==expand&&active!==focus)||event.target!==active||overlayOpen())return;
+      var send=document.getElementById('btn-send');
+      if(send&&send.classList.contains('stop'))return;
+      if(document.body.dataset.inputExpanded==='true'){
+        event.preventDefault();keepDraft(function(){setExpanded(false);});
+      }else if(document.body.dataset.chatFocus==='true'){
+        event.preventDefault();keepDraft(function(){setFocus(false);});
+      }
     });
     window.addEventListener('resize',schedule);
     if(typeof ResizeObserver==='function'){

@@ -149,6 +149,7 @@ for (const bound of [false, true]) test('the actual desktop native chat injects 
   const outputs = [], streams = new Map(); let server;
   const run = vm.runInNewContext('(' + block + ')', {
     require: createRequire(path.join(__dirname, '../main.js')), process, AbortController,
+    compactModelMessages: require('../src/context-compact').compactModelMessages,
     executionTarget: () => ({}),
     executionHost: { requireCapability() {}, describe: () => ({ id: 'local' }), async runNativeTask(request) {
       server = request.mcpServers[0]; assert.equal(server.name, 'openbot_settings');

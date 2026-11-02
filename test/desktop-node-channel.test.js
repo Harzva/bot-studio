@@ -22,7 +22,7 @@ const fields = ['hostId', 'screenDriverId', 'screenId', 'generation', 'inputRevi
 const png = Buffer.alloc(24); Buffer.from('89504e470d0a1a0a', 'hex').copy(png); png.writeUInt32BE(1280, 16); png.writeUInt32BE(820, 20);
 
 function sidecar(botId) {
-  let sessionId = null, runtimeGeneration = 0, blocked = null;
+  let sessionId = null, runtimeGeneration = 0, blocked = null, captureSeq = 0;
   const calls = [], files = new Map();
   const response = (value = {}) => ({ ok: true, protocol: 1, botId, runtimeId: 'runtime_' + botId,
     sessionId, runtimeGeneration, ready: !!sessionId, ...value });
@@ -35,7 +35,13 @@ function sidecar(botId) {
       if (endpoint === '/health') return response({ available: true, viewport: { width: 1280, height: 820 } });
       if (endpoint === '/open') { sessionId = 'desktop_session_' + botId; runtimeGeneration++; return response({ ready: true }); }
       assert.equal(body.sessionId, sessionId);
-      if (endpoint === '/capture') return response({ dataUrl: 'data:image/png;base64,' + png.toString('base64'), width: 1280, height: 820 });
+      if (endpoint === '/capture') {
+        // Every physical capture returns a distinct valid frame so tests can
+        // prove a second preview never replays a cached old frame.
+        captureSeq++;
+        const frame = Buffer.concat([png, Buffer.from([captureSeq & 0xff])]);
+        return response({ dataUrl: 'data:image/png;base64,' + frame.toString('base64'), width: 1280, height: 820 });
+      }
       if (endpoint === '/reset-input') { runtimeGeneration++; return response(); }
       if (endpoint === '/close') { sessionId = null; return response({ ready: false }); }
       if (endpoint === '/files') return response({ files: [...files].map(([name, bytes]) => ({ name, size: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') })) });
@@ -307,4 +313,175 @@ test('operator desktop config rejects writable or symlink files and unexpected f
     fs.chmodSync(file, 0o666); assert.throws(() => readDesktopConfig(file), error => error.code === 'BAD_DESKTOP_CONFIG');
     fs.chmodSync(file, 0o600); fs.writeFileSync(file, JSON.stringify({ ...config, host: 'untrusted' })); assert.throws(() => readDesktopConfig(file), error => error.code === 'BAD_DESKTOP_CONFIG');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---------- desktop preview (read-only routing, exact target, no control) ----------
+const stubPreview = (execution, body) => {
+  const seen = [];
+  execution.desktopPreview = { preview: async (botId, options) => { seen.push({ botId, options }); return body(); } };
+  return seen;
+};
+
+test('preview routes only to the configured linux desktop, validates the exact target and never grants control or input', async () => {
+  const n = await boot();
+  try {
+    const seen = stubPreview(n.execution, () => ({ ok: true, dataUrl: 'data:image/png;base64,' + png.toString('base64'), width: 1280, height: 820 }));
+    // No screenDriverId and the browser driver never receive preview.
+    assert.equal((await n.call('screens/alpha/preview', { sessionId: n.sessionId })).body.code, 'UNKNOWN_SCREEN_DRIVER');
+    assert.equal((await n.call('screens/alpha/preview', { ...n.target(), screenDriverId: 'chromium-browser' })).body.code, 'UNKNOWN_SCREEN_DRIVER');
+    // Wrong host, screen, generation or inputRevision are rejected through the shared screenTarget fence.
+    assert.equal((await n.call('screens/alpha/preview', { ...n.target(), hostId: 'other_host' })).body.code, 'UNKNOWN_EXECUTION_HOST');
+    assert.equal((await n.call('screens/alpha/preview', { ...n.target(), screenId: 'desktop_beta' })).body.code, 'STALE_SCREEN');
+    assert.equal((await n.call('screens/alpha/preview', { ...n.target(), generation: 99 })).body.code, 'STALE_SCREEN');
+    assert.equal((await n.call('screens/alpha/preview', { ...n.target(), inputRevision: 99 })).body.code, 'STALE_SCREEN');
+    assert.equal((await n.call('screens/alpha/preview', { ...n.target(), socket: '/owned/alpha.sock' })).status, 400);
+    assert.equal((await n.call('screens/alpha/preview', { ...n.target(), actor: 'human' })).status, 400);
+    assert.equal((await n.call('screens/alpha/preview', { ...n.target(), sessionId: 'stale' })).body.code, 'EXECUTION_SESSION_REQUIRED');
+    assert.equal(seen.length, 0);
+    // Read-only preview works before desktop permission is granted and never asserts it.
+    const result = (await n.call('screens/alpha/preview', n.target())).body;
+    assert.equal(result.ok, true);
+    assert.equal(result.screenDriverId, 'linux-desktop');
+    assert.equal(result.hostId, n.driver.status('alpha').hostId);
+    assert.equal(seen.length, 1); assert.equal(seen[0].botId, 'alpha');
+    assert.deepEqual(Object.keys(seen[0].options).sort(), ['generation', 'inputRevision', 'screenId', 'signal']);
+    assert(seen[0].options.signal instanceof AbortSignal);
+    // Preview emits no control state change and never touches the frame counters.
+    const before = { sequence: n.execution.sequence, status: n.driver.status('alpha') };
+    assert.equal((await n.call('screens/alpha/preview', n.target())).body.ok, true);
+    assert.equal(n.execution.sequence, before.sequence);
+    const after = n.driver.status('alpha');
+    assert.equal(after.generation, before.status.generation); assert.equal(after.inputRevision, before.status.inputRevision);
+    assert.equal(after.owner, before.status.owner);
+    assert.equal(n.runtimes.alpha.calls.some(call => ['/act', '/launch', '/file/write', '/reset-input'].includes(call.endpoint)), false);
+
+    await n.permission(true);
+    await n.call('screens/alpha/open', n.target());
+    assert.equal((await n.call('screens/alpha/preview', n.target())).body.ok, true);
+    assert.equal(n.driver.status('alpha').owner, 'agent'); // viewing never takes over
+    // Input still requires explicit takeover and the exact frame.
+    assert.equal((await n.call('screens/alpha/input', { ...n.target(), action: { type: 'key', key: 'Ctrl+S' } })).body.code, 'SCREEN_NOT_TAKEN_OVER');
+    await n.call('screens/alpha/control', { ...n.target(), command: 'takeover' });
+    await n.call('screens/alpha/capture', n.target());
+    const target = n.target();
+    assert.equal((await n.call('screens/alpha/input', { ...target, action: { type: 'key', key: 'Ctrl+S' } })).body.actionOutcome, 'applied');
+    assert.equal((await n.call('screens/alpha/preview', target)).body.code, 'STALE_SCREEN');
+    assert.equal(n.driver.status('alpha').owner, 'human', 'preview must not take control back');
+  } finally { await n.close(); }
+});
+
+test('a desktop-less node never routes preview and reports the missing capability', async () => {
+  const n = await boot({ desktop: false });
+  try {
+    assert.equal((await n.call('screens/alpha/preview', { sessionId: n.sessionId })).body.code, 'UNKNOWN_SCREEN_DRIVER');
+    assert.equal((await n.call('screens/alpha/preview', { sessionId: n.sessionId, screenDriverId: 'linux-desktop' })).body.code, 'NODE_DESKTOP_UPGRADE_REQUIRED');
+    assert.equal(n.execution.desktopPreview, null);
+  } finally { await n.close(); }
+});
+
+test('late preview frames fail after session replacement, revocation or desktop close', async () => {
+  const n = await boot();
+  try {
+    await n.permission(true);
+    await n.call('screens/alpha/open', n.target());
+    await n.call('screens/alpha/control', { ...n.target(), command: 'takeover' });
+    await n.call('screens/alpha/capture', n.target());
+    let release = () => {};
+    n.execution.desktopPreview = { preview: async () => { await new Promise(resolve => { release = resolve; }); return { ok: true, dataUrl: 'data:image/png;base64,late' }; } };
+    // The HTTP session is replaced while the frame is in flight.
+    let pending = n.call('screens/alpha/preview', n.target());
+    await wait(20);
+    await n.call('session/close', { sessionId: n.sessionId });
+    release();
+    assert.equal((await pending).body.code, 'EXECUTION_SESSION_REQUIRED');
+    // Revocation fences a frame that resolves afterwards.
+    n.sessionId = (await n.call('session/open', { clientId: 'owned-client' })).body.sessionId;
+    await n.permission(true);
+    await n.call('screens/alpha/control', { ...n.target(), command: 'takeover' });
+    await n.call('screens/alpha/capture', n.target());
+    pending = n.call('screens/alpha/preview', n.target());
+    await wait(20);
+    await n.permission(false);
+    release();
+    assert.equal((await pending).body.code, 'STALE_SCREEN');
+    // A closed desktop can no longer accept an old preview frame either.
+    await n.permission(true);
+    await n.call('screens/alpha/control', { ...n.target(), command: 'takeover' });
+    await n.call('screens/alpha/capture', n.target());
+    pending = n.call('screens/alpha/preview', n.target());
+    await wait(20);
+    await n.call('screens/alpha/close', n.target());
+    release();
+    assert.equal((await pending).body.code, 'STALE_SCREEN');
+  } finally { await n.close(); }
+});
+
+test('remote proxy routes preview over real HTTP, fetches fresh frames and never caches them with a TTL', async () => {
+  const n = await boot();
+  let bridge;
+  try {
+    await n.call('session/close', { sessionId: n.sessionId });
+    const client = new NodeClient({ url: n.url, token: n.runtime.token });
+    bridge = new RemoteExecution({ getClient: () => client, pollMs: 30000 });
+    await bridge.connect(); n.sessionId = bridge.connection.sessionId;
+    let seq = 0;
+    n.execution.desktopPreview = { preview: async (botId, options) => ({ ok: true, dataUrl: 'data:image/png;base64,' + (++seq),
+      generation: options.generation, inputRevision: options.inputRevision, screenId: options.screenId }) };
+    await assert.rejects(bridge.screen('alpha', 'preview', { screenDriverId: 'chromium-browser' }).then(result => {
+      if (result.ok === false) throw Object.assign(new Error(result.message || '预览目标不是完整桌面'), { code: result.code });
+      return result;
+    }), error => error.code === 'UNKNOWN_SCREEN_DRIVER');
+    await n.permission(true);
+    await bridge.screen('alpha', 'open', n.target());
+    let posts = 0; const raw = client.executionScreen.bind(client);
+    client.executionScreen = async (botId, operation, body) => { posts++; return raw(botId, operation, body); };
+    // A relay-style read TTL must not turn preview into a cached read.
+    bridge.connection.readPollMs = 5000;
+    const first = await bridge.screen('alpha', 'preview', n.target());
+    assert.equal(first.ok, true);
+    assert.equal(first.screenDriverId, 'linux-desktop');
+    assert.equal(first.hostId, n.driver.status('alpha').hostId);
+    assert.equal(first.remote, true);
+    const second = await bridge.screen('alpha', 'preview', n.target());
+    assert.equal(second.ok, true);
+    assert.notEqual(second.dataUrl, first.dataUrl, 'the second preview must not replay a TTL old frame');
+    assert.equal(posts, 2, 'two consecutive previews must reach the Node twice');
+    assert(![...bridge.connection.reads.keys()].some(key => key.startsWith('screen:') && key.includes('preview')));
+    assert.equal(n.driver.status('alpha').owner, 'agent', 'remote preview watching never takes over');
+    const sequence = n.execution.sequence;
+    assert.equal((await bridge.screen('alpha', 'preview', n.target())).ok, true);
+    assert.equal(n.execution.sequence, sequence, 'preview emits no control state change');
+    // The exact frame is still required end to end.
+    const stale = await bridge.screen('alpha', 'preview', { ...n.target(), generation: 99 });
+    assert.equal(stale.ok, false); assert.equal(stale.code, 'STALE_SCREEN');
+    assert.equal(posts, 4, 'stale targets still reach the node and are fenced there');
+  } finally { await bridge?.disconnect(); await n.close(); }
+});
+
+test('the real desktop preview adapter performs one physical capture per call without stale frames', async () => {
+  const n = await boot();
+  try {
+    await n.permission(true);
+    await n.call('screens/alpha/open', n.target());
+    const baseline = n.runtimes.alpha.calls.filter(call => call.endpoint === '/capture').length;
+    const first = (await n.call('screens/alpha/preview', n.target())).body;
+    const second = (await n.call('screens/alpha/preview', n.target())).body;
+    assert.equal(first.ok, true); assert.equal(second.ok, true);
+    assert.equal(first.screenDriverId, 'linux-desktop'); assert.equal(first.hostId, n.driver.status('alpha').hostId);
+    const captures = n.runtimes.alpha.calls.filter(call => call.endpoint === '/capture').length;
+    assert.equal(captures - baseline, 2, 'two consecutive previews must be exactly two physical captures');
+    assert.notEqual(first.dataUrl, second.dataUrl, 'the node must not hand back the previous frame');
+    assert.equal(n.driver.status('alpha').owner, 'agent');
+  } finally { await n.close(); }
+});
+
+
+test('Node status advertises preview only while its adapter is available', async () => {
+  const n = await boot();
+  try {
+    const read = async () => (await n.call('screens/alpha/status', n.target())).body;
+    assert.equal((await read()).previewSupported, true);
+    n.execution.desktopPreview = null;
+    assert.equal((await read()).previewSupported, false);
+  } finally { await n.close(); }
 });

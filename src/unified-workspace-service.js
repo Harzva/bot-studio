@@ -628,30 +628,134 @@ class UnifiedWorkspaceService {
     this.selection(spaceId);
     const entity = ref.type === 'Thread' ? this.thread(spaceId, ref.id) : this.repository.getEntity({ spaceId, ref });
     if (entity.botRef) this.botId(spaceId, entity.botRef);
+    if (ref.type === 'BotInstanceRef') this.botId(spaceId, ref);
     const relations = this.repository.queryRelations({ spaceId, ref, includeEnded: true }).map(relation => ({ ...relation,
       subjectLabel: this.label(spaceId, relation.subjectRef), objectLabel: this.label(spaceId, relation.objectRef) }));
     const allRuns = this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true });
     const projectTaskIds = ref.type === 'Project' ? relations.filter(r => !r.endedAt && r.predicate === 'task_in_project').map(r => r.subjectRef.id) : [];
-    const threadIds = ref.type === 'Thread' ? [ref.id] : ref.type === 'WorkTask' ? relations.filter(r => !r.endedAt && r.predicate === 'task_uses_thread').map(r => r.objectRef.id)
+    const threadIds = ref.type === 'BotInstanceRef' ? this.repository.listEntities({ spaceId, type: 'Thread' })
+      .filter(thread => thread.botRef?.id === ref.id || thread.participatingBotRef?.id === ref.id)
+      .filter(thread => { try { this.thread(spaceId, thread.id); return true; } catch (_) { return false; } }).map(thread => thread.id)
+      : ref.type === 'Thread' ? [ref.id] : ref.type === 'WorkTask' ? relations.filter(r => !r.endedAt && r.predicate === 'task_uses_thread').map(r => r.objectRef.id)
       : ref.type === 'Project' ? [...new Set([...this.repository.listEntities({ spaceId, type: 'Thread' }).filter(thread => thread.primaryProjectId === ref.id).map(thread => thread.id),
         ...projectTaskIds.flatMap(id => this.repository.queryRelations({ spaceId, ref: { type: 'WorkTask', id }, predicate: 'task_uses_thread' }).map(r => r.objectRef.id)),
         ...allRuns.filter(run => run.projectRef?.id === ref.id).map(run => run.threadId)])] : [];
     // Project provenance is captured at dispatch. Moving a task later must not
     // relabel its past executions as work performed for the destination project.
-    const runs = allRuns.filter(run => ref.type === 'Project' ? run.projectRef?.id === ref.id : ref.type === 'Run' ? run.id === ref.id : ref.type === 'BotInstanceRef' ? run.executorBotRef?.id === ref.id : threadIds.includes(run.threadId) || run.taskRef?.id === ref.id || (ref.type === 'RootBinding' && run.rootId === ref.id));
+    const runs = allRuns.filter(run => ref.type === 'Project' ? run.projectRef?.id === ref.id : ref.type === 'Run' ? run.id === ref.id : ref.type === 'BotInstanceRef' ? run.executorBotRef?.id === ref.id : ref.type === 'WorkTask' ? run.taskRef?.type === 'WorkTask' && run.taskRef.id === ref.id : threadIds.includes(run.threadId) || run.taskRef?.id === ref.id || (ref.type === 'RootBinding' && run.rootId === ref.id));
     let snapshots = this.repository.listEntities({ spaceId, type: 'ContextSnapshot' }).filter(snapshot => runs.some(run => run.id === snapshot.runId));
     const sources = new Map(snapshots.flatMap(snapshot => snapshot.items).filter(item => item.sourceRef.sourceType === 'file').map(item => [JSON.stringify(item.sourceRef), item.sourceRef]));
-    for (const source of sources.values()) {
+    if (ref.type === 'WorkTask') {
+      // Handoff selections can exist before any Run creates a FileRef entity.
+      // Resolve those known context fields as well, without granting access.
+      const contextRefs = [...(entity.delegationContextRefs || []), ...threadIds.flatMap(id => this.thread(spaceId, id).handoffContextRefs || [])];
+      for (const context of contextRefs) if (context.type === 'FileRef') {
+        const source = { sourceType: 'file', storeId: context.rootId, nativeId: context.id };
+        sources.set(JSON.stringify(source), source);
+      }
+      for (const relation of relations) for (const endpoint of [relation.subjectRef, relation.objectRef]) {
+        if (endpoint.type !== 'FileRef') continue;
+        const file = this.repository.getEntity({ spaceId, ref: endpoint });
+        const source = { sourceType: 'file', storeId: file.rootId, nativeId: file.id };
+        sources.set(JSON.stringify(source), source);
+      }
+    }
+    for (const source of ref.type === 'BotInstanceRef' ? [] : sources.values()) {
       const key = JSON.stringify([spaceId, source.storeId, source.nativeId]); this.fileProofs.delete(key);
       try {
         const root = this.root(spaceId, source.storeId);
         const preview = await this.files.resolve({ spaceId, rootId: source.storeId, fileId: source.nativeId, scopeRevision });
         this.fileProofs.set(key, this.verifiedFileProof(root, preview));
-      } catch (_) { /* A missing/revoked source remains redacted. */ }
+      } catch (error) {
+        // WorkTask evidence may be unavailable, but infrastructure failures are
+        // not evidence of revocation and must not be silently hidden.
+        if (ref.type === 'WorkTask' && !['NOT_FOUND', 'SCOPE_DENIED', 'UW_ROOT_REVOKED', 'UW_ROOT_REPLACED', 'UW_FILE_REPLACED', 'ROOT_ACCESS_DENIED', 'ROOT_OFFLINE', 'ROOT_PATH_CHANGED', 'ROOT_REPLACED', 'SCOPE_CHANGED', 'FILE_NOT_FOUND', 'FILE_REVISION_CHANGED', 'FILE_UNREADABLE', 'FILE_CHANGED', 'ENOENT', 'EACCES'].includes(error.code)) throw error;
+      }
     }
     this.selection(spaceId);
+    if (ref.type === 'WorkTask') {
+      // Every item was obtained before file worker awaits. Re-read from the
+      // authoritative store after the final await, including each endpoint.
+      const current = this.repository.getEntity({ spaceId, ref });
+      const rootAvailable = rootId => {
+        try { this.root(spaceId, rootId); return true; }
+        catch (error) {
+          if (['NOT_FOUND', 'SCOPE_DENIED', 'UW_ROOT_REVOKED', 'UW_ROOT_REPLACED', 'ROOT_ACCESS_DENIED', 'ROOT_OFFLINE'].includes(error.code)) return false;
+          throw error;
+        }
+      };
+      const fileAvailable = fileRef => {
+        try {
+          const file = this.repository.getEntity({ spaceId, ref: fileRef });
+          this.root(spaceId, file.rootId);
+          return this.authorize({ spaceId, sourceRef: { sourceType: 'file', storeId: file.rootId, nativeId: file.id } });
+        } catch (error) {
+          if (['NOT_FOUND', 'SCOPE_DENIED', 'UW_ROOT_REVOKED', 'UW_ROOT_REPLACED', 'ROOT_ACCESS_DENIED', 'ROOT_OFFLINE'].includes(error.code)) return false;
+          throw error;
+        }
+      };
+      const visibleContextRefs = references => references.flatMap(context => {
+        if (context.type === 'FileRef') return this.authorize({ spaceId,
+          sourceRef: { sourceType: 'file', storeId: context.rootId, nativeId: context.id } }) ? [context] : [];
+        if (context.type !== 'Thread') return [];
+        try {
+          const thread = this.thread(spaceId, context.id);
+          const availableIds = new Set(this.messages(spaceId, thread).map(message => message.id));
+          const messageIds = (context.messageIds || []).filter(id => availableIds.has(id));
+          return messageIds.length ? [{ ...context, messageIds }] : [];
+        } catch (error) {
+          if (['NOT_FOUND', 'SCOPE_DENIED', 'UW_BOT_REVOKED', 'UW_FORBIDDEN'].includes(error.code)) return [];
+          throw error;
+        }
+      });
+      const contextProjection = (value, field) => Object.hasOwn(value, field)
+        ? { ...value, [field]: visibleContextRefs(value[field]) } : value;
+      let freshRelations = this.repository.queryRelations({ spaceId, ref, includeEnded: true })
+        .filter(relation => [relation.subjectRef, relation.objectRef].every(endpoint => endpoint.type !== 'FileRef' || fileAvailable(endpoint)))
+        .map(relation => ({ ...relation, subjectLabel: this.label(spaceId, relation.subjectRef), objectLabel: this.label(spaceId, relation.objectRef) }));
+      const currentRuns = this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true }).filter(run =>
+        run.taskRef?.type === 'WorkTask' && run.taskRef.id === ref.id && (!run.rootId || rootAvailable(run.rootId)));
+      const ids = new Set(currentRuns.map(run => run.id));
+      freshRelations = freshRelations.filter(relation => [relation.subjectRef, relation.objectRef].every(endpoint => endpoint.type !== 'Run' || ids.has(endpoint.id)));
+      const currentSnapshots = this.repository.listEntities({ spaceId, type: 'ContextSnapshot' }).filter(snapshot => ids.has(snapshot.runId)).map(snapshot => ({ ...snapshot,
+        items: snapshot.items.map(item => item.redacted ? { redacted: true, reason: 'source_unavailable' } : item) }));
+      const currentThreads = freshRelations.filter(r => !r.endedAt && r.predicate === 'task_uses_thread')
+        .map(r => {
+          const thread = contextProjection(this.withCreator(spaceId, this.thread(spaceId, r.objectRef.id)), 'handoffContextRefs');
+          if (thread.rootId && !rootAvailable(thread.rootId)) thread.rootId = null;
+          if (thread.creationRequest?.rootId && !rootAvailable(thread.creationRequest.rootId)) {
+            thread.creationRequest = { ...thread.creationRequest, rootId: null };
+          }
+          return thread;
+        });
+      const activities = this.repository.listActivities({ spaceId, ref }).filter(event => {
+        if (event.runRef && !ids.has(event.runRef.id)) return false;
+        const file = event.evidence?.fileRef;
+        if (!file) return true;
+        return file.type === 'FileRef' && fileAvailable(file);
+      });
+      return { ok: true, spaceId, scopeRevision, entity: contextProjection(this.withCreator(spaceId, current), 'delegationContextRefs'), relations: freshRelations,
+        runs: currentRuns, threads: currentThreads, activities, contextSnapshots: currentSnapshots };
+    }
     snapshots = snapshots.map(snapshot => this.repository.getEntity({ spaceId, ref: reference(snapshot) }));
     const extra = ref.type === 'Thread' ? { messages: this.messages(spaceId, entity), draft: this.transcripts.read({ spaceId, threadId: ref.id }).drafts.text || null } : {};
+    if (ref.type === 'BotInstanceRef') {
+      // Only explicit, live ownership grants this navigation association. Project
+      // membership and matching display names do not grant access to files.
+      const rootIds = [...new Set(relations.filter(relation => !relation.endedAt &&
+        relation.predicate === 'bot_owns_root' && relation.subjectRef.id === ref.id &&
+        relation.objectRef.type === 'RootBinding').map(relation => relation.objectRef.id))];
+      extra.roots = rootIds.flatMap(id => { try { return [this.root(spaceId, id)]; } catch (_) { return []; } });
+      const allowedRoots = new Set(extra.roots.map(root => root.id));
+      const registered = this.repository.listEntities({ spaceId, type: 'FileRef' })
+        .filter(file => allowedRoots.has(file.rootId));
+      // Navigation is metadata only. Opening an individual FileRef performs the
+      // existing worker identity/revision check; never hash all BOT files here.
+      extra.filesTotal = registered.length;
+      extra.filesTruncated = registered.length > 50;
+      extra.files = registered.slice(0, 50).map(file => ({ ...this.withCreator(spaceId, file), verificationStatus: 'registered-unverified' }));
+
+    }
     if (ref.type === 'FileRef') {
       const location = await this.files.resolve({ spaceId, rootId: entity.rootId, fileId: entity.id, scopeRevision });
       extra.fileLocation = { rootId: entity.rootId, fileId: entity.id, revision: location.revision, sourceRevision: entity.fileRevision,

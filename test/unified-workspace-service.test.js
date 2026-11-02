@@ -1220,3 +1220,43 @@ test('PI#6 threadRunStatuses：同毫秒创建+旧失败后续更新，不可变
     executorBotRef: thread2.botRef, operationId: 'p6-op-c', error: { code: 'UW_EXECUTION_FAILED', message: 'x' } });
   assert.equal(f.state().threadRunStatuses[thread2.id].status, 'failed', '唯一失败运行仍正确投影');
 });
+
+test('task detail attributes only runs with the exact typed task reference, even across a shared thread and restart', { timeout: 15000 }, async t => {
+  const f = await fixture(t);
+  const project = f.command('createProject', 'attribution-project', { name: 'Attribution project' }).entity;
+  const a = f.command('createTask', 'attribution-a', { ownerBotRef: f.bot(), goal: 'Task A', primaryProjectId: project.id }).entity;
+  const b = f.command('createTask', 'attribution-b', { ownerBotRef: f.bot(), goal: 'Task B', primaryProjectId: project.id }).entity;
+  const thread = f.thread('attribution-shared');
+  for (const task of [a, b]) f.service.write('personal', 'associate-' + task.id, [f.service.relationCommand(ref(task), 'task_uses_thread', ref(thread), 'associate-' + task.id)]);
+  const root = await f.index();
+  const ra = await f.execute(thread, 'attribution-run-a', 'A', { taskId: a.id, rootId: root.id }); completed(ra);
+  const rb = await f.execute(thread, 'attribution-run-b', 'B', { taskId: b.id, rootId: root.id }); completed(rb);
+  const noTask = await f.execute(thread, 'attribution-run-none', 'No task', { rootId: root.id }); completed(noTask);
+  // Simulate a malformed legacy record with a colliding ID and different type.
+  // The ordinary writer rejects it; preserve the malformed row across reopen to
+  // check the read path fails closed instead of attributing by ID alone.
+  f.service.put('personal', 'attribution-collision-project', { type: 'Project', id: a.id, name: 'Same ID, different entity type' });
+  const raw = new DatabaseSync(path.join(f.home, 'profile', 'workspace.db'));
+  const row = raw.prepare('SELECT body FROM entities WHERE space_id=? AND type=? AND id=?').get('personal', 'Run', noTask.id);
+  const collision = { ...JSON.parse(row.body), id: 'malformed-collision-run', taskRef: { type: 'Project', id: a.id } };
+  delete collision.operationId; // This synthetic historical row has no outbox.
+  raw.prepare('INSERT INTO entities(space_id,type,id,revision,body) VALUES(?,?,?,?,?)').run('personal', 'Run', collision.id, collision.revision, JSON.stringify(collision));
+  raw.close();
+  const verify = async () => {
+    const detailA = await f.detail(a), detailB = await f.detail(b), detailThread = await f.detail(thread);
+    assert.deepEqual(detailA.runs.map(run => run.id), [ra.id]);
+    assert.deepEqual(detailB.runs.map(run => run.id), [rb.id]);
+    assert.ok(detailA.contextSnapshots.length > 0);
+    assert.ok(detailA.contextSnapshots.every(snapshot => snapshot.runId === ra.id));
+    assert.ok(detailB.contextSnapshots.length > 0);
+    assert.ok(detailB.contextSnapshots.every(snapshot => snapshot.runId === rb.id));
+    assert.deepEqual(new Set(detailThread.runs.map(run => run.id)), new Set([ra.id, rb.id, noTask.id, collision.id]));
+    assert.deepEqual(new Set((await f.detail(project)).runs.map(run => run.id)), new Set([ra.id, rb.id]));
+    assert.deepEqual((await f.detail(ra)).runs.map(run => run.id), [ra.id]);
+    assert.ok((await f.detail(f.service.read('personal', 'BotInstanceRef', f.bot().id))).runs.some(run => run.id === ra.id));
+    assert.deepEqual(new Set((await f.detail(root)).runs.map(run => run.id)), new Set([ra.id, rb.id, noTask.id, collision.id]));
+  };
+  await verify();
+  await f.restart();
+  await verify();
+});

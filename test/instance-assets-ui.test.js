@@ -15,7 +15,7 @@ const flush = async () => { for (let i = 0; i < 16; i++) await Promise.resolve()
 function deferred() { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 
 class Element {
-  constructor(tag, document) { this.tagName = tag.toUpperCase(); this.ownerDocument = document; this.children = []; this.parentNode = null; this.dataset = {}; this.attributes = {}; this.listeners = {}; this.disabled = false; this.style = {}; this.value = ''; this.textContent = ''; this.id = ''; this.classList = { toggle() {}, add() {}, remove() {} }; }
+  constructor(tag, document) { this.tagName = tag.toUpperCase(); this.ownerDocument = document; this.children = []; this.parentNode = null; this.dataset = {}; this.attributes = {}; this.listeners = {}; this.disabled = false; this.style = {}; this.value = ''; this.textContent = ''; this.id = ''; if (this.tagName === 'DETAILS') this.open = false; this.classList = { toggle() {}, add() {}, remove() {} }; }
   get isConnected() { return this === this.ownerDocument.body || !!(this.parentNode && this.parentNode.isConnected); }
   appendChild(child) { if (child.parentNode) child.parentNode.removeChild(child); this.children.push(child); child.parentNode = this; return child; }
   append(...children) { children.forEach(child => this.appendChild(child)); }
@@ -92,8 +92,12 @@ test('private assets panel loads class catalog and upgrade comparison without gr
   assert.equal(details.querySelector('summary').textContent, '查看详细变化');
   const changes = details.querySelectorAll('[data-assets-diff-change]');
   assert.equal(changes.length, 4);
-  assert.equal(changes[0].querySelectorAll('pre')[0].textContent, '标识：k1\n标题：K1\n正文：text');
-  assert.equal(changes[0].querySelectorAll('pre')[1].textContent, '标识：k1\n标题：K1\n正文：changed');
+  assert.equal(changes[0].querySelectorAll('pre')[0].textContent, '标题：K1\n正文：text');
+  assert.equal(changes[0].querySelectorAll('pre')[1].textContent, '标题：K1\n正文：changed');
+  const identityEvidence = changes[0].querySelector('details');
+  assert(identityEvidence, 'exact entry identities remain available in a disclosure');
+  assert.equal(identityEvidence.open, false, 'entry identities do not compete with the human-readable change');
+  assert.match(visibleText(identityEvidence), /k1/);
   f.click(f.document.getElementById('org-workspaces-assets-load-current'));
   assert.ok(f.main.querySelector('[data-assets-skills]').value.includes(longSkillDesc), 'load current keeps the full skill description');
   f.editor.cancel(); await flush();
@@ -116,6 +120,54 @@ test('a stale instance file write keeps the local draft visible', async () => {
   const filesTab = f.document.getElementById('org-workspaces-assets-tab-files'); f.click(filesTab); f.type('[data-assets-file-name]', 'draft.md'); f.type('[data-assets-file-content]', 'local draft'); f.editor.write();
   pending.reject(Object.assign(new Error('stale'), { code: 'STALE_REVISION' })); await flush();
   assert.equal(f.main.querySelector('[data-assets-file-content]').value, 'local draft'); assert.match(f.status.textContent, /草稿已保留/);
+});
+
+test('the single adoption action precedes the long diff and confirms the exact current-instance CAS payload', async () => {
+  let accepted = false;
+  const f = fixture({ confirm: () => accepted });
+  f.editor.open(); await flush();
+  const actions = f.main.querySelectorAll('#org-workspaces-assets-upgrade');
+  assert.equal(actions.length, 1, 'one current-instance adoption action is shown');
+  const action = actions[0], details = f.document.getElementById('org-workspaces-assets-diff-details');
+  assert.match(action.textContent, /采用.*v2.*当前实例/);
+  function order(node) { return [node, ...node.children.flatMap(order)]; }
+  const nodes = order(f.main);
+  assert(nodes.indexOf(action) < nodes.indexOf(details), 'the action remains before arbitrarily long detailed changes');
+  assert.equal(f.calls.filter(call => call.kind === 'assets' && call.input.action === 'bind').length, 0);
+  f.click(action); await flush();
+  assert.equal(f.confirms.length, 1);
+  assert.match(f.confirms[0], /v1.*v2/);
+  assert.equal(f.calls.filter(call => call.kind === 'assets' && call.input.action === 'bind').length, 0, 'declining confirmation preserves the binding');
+  accepted = true;
+  f.click(f.document.getElementById('org-workspaces-assets-upgrade')); await flush();
+  const writes = f.calls.filter(call => call.kind === 'assets' && call.input.action === 'bind');
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].input, { action: 'bind', spaceId: 'space_a', botId: 'bot_a', version: 2,
+    expectedRevision: 3, disabledSkillIds: ['skill-old'] });
+});
+
+test('an unconfirmed adoption remains blocked through the visible action instead of silently retrying', async () => {
+  const f = fixture({ postCommitReadback: true });
+  f.editor.open(); await flush();
+  f.click(f.document.getElementById('org-workspaces-assets-upgrade')); await flush();
+  const action = f.document.getElementById('org-workspaces-assets-upgrade');
+  assert(action && action.disabled);
+  assert.match(visibleText(f.main), /结果未确认|需核对/);
+  f.editor.cancel(); await flush();
+  assert.equal(f.calls.filter(call => call.kind === 'assets' && call.input.action === 'bind').length, 1);
+});
+
+for (const invalid of ['mismatched', 'withdrawn']) test('adoption refuses ' + invalid + ' comparison content instead of using catalog-only metadata', async () => {
+  const f = fixture({ onAssets(input) {
+    if (input.action === 'read') return { version: invalid === 'mismatched' ? 9 : input.version,
+      revoked: invalid === 'withdrawn', skills: [{ id: 'skill-old', name: 'Keep disabled', desc: 'Full content' }], knowledge: [] };
+  } });
+  f.editor.open(); await flush();
+  const action = f.document.getElementById('org-workspaces-assets-upgrade');
+  if (action && !action.disabled) f.click(action);
+  await flush();
+  assert.equal(f.confirms.length, 0, 'invalid material must be refused before confirming adoption');
+  assert.equal(f.calls.filter(call => call.kind === 'assets' && call.input.action === 'bind').length, 0);
 });
 
 test('a committed but unconfirmed file mutation keeps the draft and does not auto-refresh or retry', async () => {

@@ -14,17 +14,26 @@
 .settings-back:hover{background:var(--settings-selected);color:var(--text)}
 .settings-back .ob-icon{width:17px;height:17px}
 .settings-back:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.settings-search{display:flex;align-items:center;gap:8px;padding:0 10px;min-height:36px;border-radius:8px;background:var(--settings-selected);color:var(--settings-muted);margin:0 0 24px}
+.settings-search{display:flex;align-items:center;gap:8px;padding:0 6px 0 10px;min-height:36px;border-radius:8px;background:var(--settings-selected);color:var(--settings-muted);margin:0 0 24px}
 .settings-search .ob-icon{width:15px;height:15px;flex:0 0 15px}
-.settings-search input{min-width:0;width:100%;height:36px;border:0;background:transparent;color:var(--text);font:inherit;font-size:13px;outline:none;padding:0}
+.settings-search input{flex:1 1 auto;min-width:0;width:100%;height:36px;border:0;background:transparent;color:var(--text);font:inherit;font-size:13px;outline:none;padding:0}
+.settings-search input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;display:none}
 .settings-search input::placeholder{color:var(--settings-muted)}
+.settings-search>button#set-search-clear{display:grid;place-items:center;flex:0 0 26px;width:26px;height:26px;min-height:26px;padding:5px;border:0;border-radius:6px;background:transparent;color:var(--settings-muted);cursor:pointer}
+.settings-search>button#set-search-clear[hidden]{display:none}
+.settings-search>button#set-search-clear:hover{background:var(--bg);color:var(--text)}
+.settings-search>button#set-search-clear:focus-visible{outline:2px solid var(--accent);outline-offset:1px;color:var(--text)}
+.settings-search>button#set-search-clear .ob-icon{width:15px;height:15px}
 .settings-search:focus-within{outline:2px solid var(--accent);outline-offset:2px}
 .settings-search input:focus-visible{outline:none}
+.settings-search-hint{display:block;margin:-16px 8px 18px;color:var(--settings-muted);font-size:11px;line-height:1.4}
+.settings-search-hint[hidden]{display:none}
 .settings-nav-label{color:var(--settings-muted);font-size:12px;padding:0 8px;margin-bottom:8px}
 .settings-tabs{display:flex;flex-direction:column;gap:3px;margin:0}
 .settings-tabs button{display:flex;align-items:center;gap:9px;min-height:34px;width:100%;text-align:left;border:0;border-radius:7px;background:transparent;color:var(--text);font:inherit;font-size:13px;font-weight:400;padding:7px 9px;cursor:pointer}
 .settings-tabs button:hover{background:var(--settings-selected)}
 .settings-tabs button[aria-selected="true"]{background:var(--settings-selected);color:var(--text);font-weight:500;border:0}
+#set-mask .settings-tabs button[aria-selected="true"]>span:not([data-settings-icon]){color:var(--text)}
 [data-settings-icon]{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
 .settings-tabs .ob-icon{width:16px;height:16px;flex-basis:16px;stroke-width:1.5}
 .settings-main{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
@@ -66,11 +75,12 @@
 #set-close:hover{color:var(--text);background:var(--settings-selected)}
 #set-close .ob-icon{width:18px;height:18px}
 #set-search-status{font-size:13px;color:var(--settings-muted);line-height:1.7;margin:0 0 16px}
-.settings-search-result{display:flex;align-items:center;gap:16px;width:100%;min-height:60px;border:0;border-bottom:1px solid var(--settings-line);background:transparent;color:var(--text);font:inherit;font-size:13px;text-align:left;padding:14px 0;cursor:pointer}
+.settings-search-result{box-sizing:border-box;display:flex;align-items:flex-start;gap:16px;width:100%;min-height:60px;border:0;border-bottom:1px solid var(--settings-line);background:transparent;color:var(--text);font:inherit;font-size:13px;line-height:1.5;text-align:left;padding:14px 4px 14px 0;cursor:pointer}
+.settings-search-result-label{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
 .settings-search-result:last-child{border-bottom:0}
 .settings-search-result:hover{background:var(--settings-sidebar)}
-.settings-result-category{margin-left:auto;color:var(--settings-muted);font-size:12px;white-space:nowrap}
-.settings-search-result:focus-visible{outline-offset:-2px}
+.settings-result-category{flex:0 0 auto;margin:2px 0 0 auto;color:var(--settings-muted);font-size:12px;line-height:1.4;white-space:nowrap}
+.settings-search-result:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .settings-tabs button:focus-visible,#set-mask .setting-row:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 /* One switch treatment in both application settings and the Bot inspector. */
@@ -85,7 +95,14 @@
 
 /* The compact inspector uses the same rows, type and control alignment. */
 #config-panel{padding:24px 20px;background:var(--bg);border-left-color:var(--border-soft)}
-.inspector-heading{font-size:16px;font-weight:600;line-height:24px;margin:0 0 24px;color:var(--text)}
+#config-panel .inspector-header{position:sticky;top:0;z-index:4;display:flex;align-items:flex-start;gap:8px;min-width:0;margin:-20px 0 12px;padding:14px 0 9px;border-bottom:1px solid var(--border-soft);background:inherit}
+#config-panel .inspector-header-copy{flex:1 1 auto;min-width:0}
+#config-panel .inspector-heading{font-size:16px;font-weight:600;line-height:24px;margin:0;color:var(--text)}
+#config-panel .inspector-target-name{display:block;max-width:100%;margin-top:2px;color:var(--text-2);font-size:12px;font-weight:500;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#config-panel .inspector-close{display:flex;align-items:center;justify-content:center;flex:0 0 auto;min-height:30px;margin:0;padding:4px 8px;border:1px solid var(--border-soft);border-radius:6px;background:transparent;color:var(--text-2);font:inherit;font-size:12px;font-weight:500;white-space:nowrap;cursor:pointer}
+#config-panel .inspector-close:hover{background:var(--bg-hover);color:var(--text)}
+#config-panel .inspector-close:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#config-panel .inspector-scope-note{margin:0 0 16px;color:var(--text-2);font-size:12px;line-height:1.55;overflow-wrap:anywhere}
 #config-panel .cfg-section{margin-bottom:24px}
 #config-panel .cfg-title{font-size:13px;font-weight:500;margin-bottom:10px}
 #config-panel .f{font-size:12px;color:var(--text-2)}
@@ -134,6 +151,7 @@
   .settings-sidebar{padding:18px 16px 12px;border-right:0;border-bottom:1px solid var(--settings-line);overflow:visible}
   .settings-sidebar-heading{margin-bottom:14px}
   .settings-search{margin-bottom:12px}
+  .settings-search-hint{margin:-8px 8px 12px}
   .settings-nav-label{display:none}
   .settings-tabs{flex-direction:row;gap:4px}
   .settings-tabs button{width:auto;flex:1;justify-content:center;padding:7px 5px;gap:5px;font-size:12px;white-space:nowrap}

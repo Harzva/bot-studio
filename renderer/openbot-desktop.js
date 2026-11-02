@@ -11,7 +11,7 @@
   var bridge = function () { return window.OpenBotBridge || window.grokbot || null; };
   var stateFor = function (botId, fallback) {
     var id = String(botId || '');
-    if (!cache[id]) cache[id] = { botId:id, hostId:'', screenDriverId:'linux-desktop', screenId:'', generation:0, inputRevision:0, running:false, owner:'agent', loading:false, busy:false, available:false, configured:false, blocked:false, desktopEnabled:false, cleanupRequired:false, permissionRevision:0, driver:null, files:[], filesLoaded:false, filesNotice:'', taskNotice:'', shot:null, error:'', recoveryNeeded:false, pollFailures:0, statusAt:0, captureAt:0, requestToken:0, draftsByHost:null };
+    if (!cache[id]) cache[id] = { botId:id, hostId:'', screenDriverId:'linux-desktop', screenId:'', generation:0, inputRevision:0, running:false, owner:'agent', loading:false, busy:false, available:false, configured:false, blocked:false, desktopEnabled:false, cleanupRequired:false, permissionRevision:0, driver:null, files:[], filesLoaded:false, filesNotice:'', taskNotice:'', shot:null, error:'', recoveryNeeded:false, pollFailures:0, statusAt:0, captureAt:0, requestToken:0, previewToken:0, previewSequence:0, previewPending:false, previewSupported:false, draftsByHost:null };
     if (fallback && !cache[id].statusAt) {
       // The browser workbench shares this render path. Only carry the node
       // identity into the desktop cache; browser screen ids and generations
@@ -112,7 +112,7 @@
     if (identityChanged || value.generation !== undefined && value.generation !== st.generation ||
         value.inputRevision !== undefined && value.inputRevision !== st.inputRevision || value.running === false) st.shot = null;
     if (identityChanged || value.running === false) { st.files = []; st.filesLoaded = false; st.filesNotice = ''; }
-    if (identityChanged) st.driver = null;
+    if (identityChanged) { st.driver = null; st.previewSupported = false; }
     if (value.hostId !== undefined) st.hostId = value.hostId || '';
     if (value.screenDriverId !== undefined) st.screenDriverId = value.screenDriverId || 'linux-desktop';
     if (value.screenId !== undefined) st.screenId = value.screenId || '';
@@ -127,7 +127,7 @@
   var request = function (st, operation, extra) {
     var api = bridge();
     if (!api || typeof api.desktopRequest !== 'function') return Promise.reject(new Error(tr("当前版本没有云桌面接口", "This version has no cloud desktop interface")));
-    var needsInputRevision = operation === 'input' || operation === 'launch' || operation === 'control' || operation === 'close' || operation === 'files';
+    var needsInputRevision = operation === 'input' || operation === 'launch' || operation === 'control' || operation === 'close' || operation === 'files' || operation === 'preview';
     var body = { botId: st.botId, operation: operation, screenDriverId:'linux-desktop' };
     if (operation !== 'status' && operation !== 'permission') Object.assign(body, target(st, needsInputRevision));
     if (operation === 'permission' && st.hostId) body.hostId = st.hostId;
@@ -141,7 +141,7 @@
     st.shot = null; st.captureAt = 0;
     // Replies issued before this failure cannot become input authority after
     // a later status recovery. Let that recovery request a fresh capture.
-    ++st.requestToken; st.loading = false;
+    ++st.requestToken; ++st.previewToken; st.loading = false; st.previewPending = false;
     st.recoveryNeeded = true;
     st.pollFailures = Math.min(3, Number(st.pollFailures || 0) + 1);
   };
@@ -151,6 +151,7 @@
     return Promise.resolve().then(function () { return request(st, 'status'); }).then(function (r) {
       if (r && r.ok === true && apply(st, r)) {
         st.recoveryNeeded = false;
+        st.previewSupported = statusValue(r).previewSupported === true;
         if (!st.running) st.pollFailures = 0;
       } else connectionFailed(st, r && (r.message || r.reason) || st.error || tr("云桌面状态读取失败", "Could not read cloud desktop status"));
     }).catch(function (e) { connectionFailed(st, e.message || tr("云桌面状态读取失败", "Could not read cloud desktop status")); }).then(function () {
@@ -179,13 +180,46 @@
       });
       if (stale || !st.running || !Number.isSafeInteger(frame.inputRevision) ||
           frame.inputRevision < st.inputRevision || frame.inputRevision < requested.inputRevision || !apply(st, frame)) return;
-      st.shot = frame; st.captureAt = Date.now(); st.error = ''; st.pollFailures = 0;
+      st.previewSequence = 0; st.shot = frame; st.captureAt = Date.now(); st.error = ''; st.pollFailures = 0;
     }).catch(function (e) {
       if (token === st.requestToken) {
         connectionFailed(st, e.message || tr("截图失败", "Screenshot failed"));
         if (repaint && !st.pendingClick) repaint();
       }
     }).then(function () { if (token === st.requestToken) { st.loading = false; if (repaint && !st.pendingClick) repaint(); } return st; });
+  };
+  var preview = function (st, repaint) {
+    if (st.previewSupported !== true || st.previewPending || st.loading || st.busy || st.pendingClick || st.recoveryNeeded || !st.running) return Promise.resolve(st);
+    var token = ++st.previewToken, boundary = st.requestToken, requested = target(st, true);
+    var previousSequence = Number(st.previewSequence || 0), updated = false; st.previewPending = true;
+    return Promise.resolve().then(function () {
+      if (token !== st.previewToken || boundary !== st.requestToken) return null;
+      return request(st, 'preview');
+    }).then(function (r) {
+      if (token !== st.previewToken || boundary !== st.requestToken || st.pendingClick || st.recoveryNeeded) return;
+      if (!r || r.ok !== true) throw new Error((r && r.message) || tr('桌面画面读取失败', 'Desktop preview failed'));
+      var frame = Object.assign({}, r.shot && typeof r.shot === 'object' ? r.shot : r);
+      ['hostId','screenDriverId','screenId','generation','inputRevision'].forEach(function (key) {
+        if (r[key] !== undefined) frame[key] = r[key];
+      });
+      var stale = ['hostId','screenDriverId','screenId','generation','inputRevision'].some(function (key) {
+        return frame[key] === undefined || frame[key] !== requested[key] || frame[key] !== st[key];
+      });
+      if (stale || !st.running || !Number.isSafeInteger(frame.previewSequence) || frame.previewSequence <= previousSequence ||
+          frame.previewSequence <= Number(st.previewSequence || 0) || !apply(st, frame)) return;
+      st.previewSequence = frame.previewSequence; st.shot = frame; st.captureAt = Date.now(); st.error = ''; st.pollFailures = 0; updated = true;
+    }).catch(function (e) {
+      if (token === st.previewToken && boundary === st.requestToken) {
+        connectionFailed(st, e.message || tr('桌面画面读取失败', 'Desktop preview failed'));
+        if (repaint && !st.pendingClick) repaint();
+      }
+    }).then(function () {
+      if (token === st.previewToken) {
+        st.previewPending = false;
+        if (updated && repaint && !st.pendingClick && boundary === st.requestToken) repaint();
+      }
+      return st;
+    });
   };
   // Reconcile read-only status before observing again. Recovery never reopens
   // a session, takes control, or repeats an input/file transfer.
@@ -233,7 +267,9 @@
     var keyOptions = keys.map(function (key) { return '<option value="'+esc(key)+'"'+(key === selectedKey ? ' selected' : '')+'>'+esc(key)+'</option>'; }).join('');
     var files = Array.isArray(st.files) && st.files.length ? st.files.map(function (file) { return '<div class="ob-desktop-file-row"><span class="ob-desktop-file-name" title="'+esc(file.name)+'">'+esc(file.name)+'</span><span class="ob-desktop-file-meta">'+esc(file.size)+' B</span><button type="button" data-ob-desktop-save="'+esc(file.name)+'" '+(disabled ? 'disabled' : '')+'>'+esc(tr('保存','Save'))+'</button></div>'; }).join('') : '<div class="ob-desktop-note">'+esc(st.filesLoaded ? tr('工作目录暂无文件。','The working directory is empty.') : tr('尚未读取工作目录，点击“刷新文件”查看。','Click “Refresh files” to read the working directory.'))+'</div>';
     var remoteSummary = remoteStatus ? remoteStatus.summary : '';
-    var desktopSubtitle = tr('共享主机上的独立虚拟桌面 · 通过截图与受控输入操作','An independent virtual desktop on a shared host · Operated through screenshots and controlled input');
+    var desktopSubtitle = st.previewSupported === true
+      ? tr('共享主机上的独立虚拟桌面 · 约 2 帧/秒只读观看 · 受控输入','An independent virtual desktop on a shared host · Read-only viewing at about 2 fps · Controlled input')
+      : tr('共享主机上的独立虚拟桌面 · 通过截图与受控输入操作','An independent virtual desktop on a shared host · Operated through screenshots and controlled input');
     var contextLine = remoteSummary ? '<div class="ob-desktop-subtitle" title="'+esc(remoteStatus.title || remoteSummary)+'">'+esc(remoteSummary)+'</div>' : '';
     var artifactMarkup = artifactSupported
       ? '<details class="ob-desktop-artifact" data-ob-desktop-artifact-details'+(draft.artifactOpen ? ' open' : '')+'><summary>'+esc(tr('保存后核验（可选）','Verify a saved file (optional)'))+'</summary>'
@@ -282,7 +318,7 @@
     var run = function (fn, mutation, input, screenReceipt) {
       if (st.busy) return Promise.resolve({ ok:false, pending:true });
       st.busy = true;
-      if (mutation) { ++st.requestToken; st.loading = false; }
+      if (mutation) { ++st.requestToken; ++st.previewToken; st.loading = false; st.previewPending = false; }
       return Promise.resolve().then(fn).catch(function (e) {
         return { ok:false, message:e.message || tr("云桌面操作失败", "Cloud desktop operation failed"), code:e.code, receiptUnconfirmed:true,
           actionApplied:input === true || e.actionApplied === true,
@@ -309,12 +345,13 @@
     var schedule = function () {
       if (disposed || document.hidden || !document.body.contains(card)) return;
       clearTimeout(card.__obTimer);
-      var delay = st.running || st.recoveryNeeded ? 2000 * Math.pow(2, Math.min(3, Number(st.pollFailures || 0))) : 10000;
+      var delay = st.running && !st.recoveryNeeded ? (st.previewSupported === true ? 500 : 2000) * Math.pow(2, Math.min(3, Number(st.pollFailures || 0)))
+        : st.recoveryNeeded ? 2000 * Math.pow(2, Math.min(3, Number(st.pollFailures || 0))) : 10000;
       card.__obTimer = setTimeout(function () {
         card.__obTimer = 0;
         if (disposed || document.hidden || !document.body.contains(card)) return;
         var pending = !st.busy && !st.pendingClick
-          ? observe(st, rerender, !st.running) : Promise.resolve(st);
+          ? (st.running && !st.recoveryNeeded && st.previewSupported === true ? preview(st, rerender) : observe(st, rerender, !st.running)) : Promise.resolve(st);
         pending.finally(schedule);
       }, delay);
     };
@@ -458,7 +495,7 @@
     if (previous && typeof previous.dispose === 'function') previous.dispose();
     var onVisibility = function(){
       if (!document.body.contains(card)) { dispose(); return; }
-      if (document.hidden) { clearTimeout(card.__obTimer); card.__obTimer=0; return; }
+      if (document.hidden) { clearTimeout(card.__obTimer); card.__obTimer=0; ++st.previewToken; st.previewPending=false; return; }
       observe(st,rerender,true).finally(schedule);
     };
     var disposed = false;
@@ -466,6 +503,7 @@
     var dispose = function(){
       if (disposed) return;
       disposed = true;
+      ++st.previewToken; st.previewPending = false;
       clearTimeout(card.__obTimer);
       card.__obTimer = 0;
       listeners.splice(0).forEach(function (remove) { remove(); });
@@ -478,5 +516,5 @@
     if (observer && document.body) observer.observe(document.body, { childList:true, subtree:true });
     card.__obDesktopBinding = { dispose:dispose };
   };
-  window.OpenBotDesktop = { html:html, bind:bind, stateFor:stateFor, capture:capture, remoteStatusForBot:remoteStatusForBot };
+  window.OpenBotDesktop = { html:html, bind:bind, stateFor:stateFor, capture:capture, preview:preview, remoteStatusForBot:remoteStatusForBot };
 })();

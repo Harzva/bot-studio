@@ -317,6 +317,28 @@ class DesktopScreenDriver {
     });
   }
   agentCapture(botId, options) { return this.capture(botId, { ...(options || {}), actor: 'agent' }); }
+  preview(botId, options) {
+    let value;
+    try {
+      value = options == null ? {} : options;
+      const allowed = ['generation', 'inputRevision', 'screenId', 'sessionId', 'signal', 'trackDependency', 'hostId', 'screenDriverId', 'scope'];
+      if (!plain(value) || Object.keys(value).some(key => !allowed.includes(key))) throw fail('桌面预览只接受画面绑定参数，不能指定操作者或通道', 'BAD_SCREEN_OPTIONS');
+    } catch (error) { return Promise.resolve(this._error(error)); }
+    // Read-only frame: never persists, never refreshes observation state and
+    // never grants input authority. Takeover/release/close bump the generation
+    // mid-flight, so the post-response guard rejects late frames.
+    return this._enqueue(botId, { ...value, actor: 'human' }, async (s, ticket) => {
+      const result = await this._request(s.entry, '/capture', { sessionId: s.sessionId }, s, ticket.options.trackDependency);
+      this._verifySocket(s.entry);
+      const image = this._image(result);
+      this._guard(s, ticket);
+      if (result.runtimeGeneration !== s.runtimeGeneration) throw fail('桌面运行时代次已变化', 'STALE_SCREEN');
+      if (ticket.options.inputRevision !== undefined && ticket.options.inputRevision !== s.inputRevision) throw fail('桌面输入已变化，请重新观察', 'STALE_SCREEN');
+      return this._stamp({ ...this.status(botId), ok: true, width: VIEWPORT.width, height: VIEWPORT.height,
+        imageWidth: VIEWPORT.width, imageHeight: VIEWPORT.height, dataUrl: result.dataUrl, bytes: image.length,
+        at: Date.now(), observationSource: 'x11-preview' });
+    });
+  }
   act(botId, action, options) {
     let parsed;
     try { parsed = parseAction(action); } catch (error) { return Promise.resolve(this._error(error)); }

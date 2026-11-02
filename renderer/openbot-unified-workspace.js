@@ -618,6 +618,26 @@
 
     function openBotRelations(botOrId) {
       var id = String(botOrId && (botOrId.id || botOrId.botId) || botOrId || '');
+      var expectedScope = getCurrentScope();
+      if (!expectedScope) {
+        setNavStatus(tr('请选择一个空间后再打开 Bot 会话与文件。', 'Select a space before opening this Bot’s sessions and files.'), 'error');
+        return false;
+      }
+      var snapshotCurrent = snapshot && String(snapshot.spaceId || '') === expectedScope.spaceId &&
+        String(snapshot.scopeRevision) === String(expectedScope.scopeRevision);
+      if (!snapshotCurrent) {
+        setNavStatus(tr('正在核对当前空间中的 Bot…', 'Checking this Bot in the current space…'), 'muted');
+        return refresh().then(function (loaded) {
+          if (!sameScope(expectedScope, getCurrentScope())) return false;
+          if (!loaded) {
+            if (!snapshot || String(snapshot.spaceId || '') !== expectedScope.spaceId || String(snapshot.scopeRevision) !== String(expectedScope.scopeRevision)) {
+              setNavStatus(tr('当前空间清单尚未读取完成，未打开旧 Bot 详情。请重试。', 'The current space list is not available yet. The old Bot detail was not opened; please retry.'), 'error');
+            }
+            return false;
+          }
+          return openBotRelations(id);
+        });
+      }
       var bot = (snapshot && snapshot.bots || []).find(function (item) { return String(item.id) === id || String(item.botId) === id; });
       if (!bot) {
         setNavStatus(tr('当前空间中找不到此 BOT。', 'This BOT is not available in the current space.'), 'error');
@@ -1772,6 +1792,12 @@
       return null;
     }
 
+    function threadKindLabel(thread) {
+      var kindLabels = { daily: tr('日常会话', 'Daily conversation'), task: tr('任务会话', 'Task conversation'), 'legacy-task': tr('任务会话', 'Task conversation') };
+      if (thread && thread.kind === 'task' && thread.origin === 'bot') return tr('BOT 发起任务会话', 'Bot-started task');
+      return kindLabels[thread && thread.kind] || '';
+    }
+
     function threadRow(thread, depth) {
       var row = button('', 'ouw-row ouw-thread-row', function () { openEntity({ type: 'Thread', id: thread.id }); });
       row.dataset.ouwThreadId = String(thread && thread.id || '');
@@ -1780,7 +1806,6 @@
       row.appendChild(avatar);
       var labels = el('span', 'ouw-row-labels');
       labels.appendChild(el('span', 'ouw-row-title', safeName(thread)));
-      var kindLabels = { daily: tr('日常会话', 'Daily conversation'), 'legacy-task': tr('任务会话', 'Task conversation') };
       // 单行化（2026-10-31 会话视角可读性升级）：行内仅保留 标题+唯一可行动状态芯片；
       // 其余状态（BOT 自建/续办/压缩/调优）保留为行级 data 属性（selector 兼容），完整信息在详情页。
       if (thread && thread.origin === 'bot') row.setAttribute('data-ouw-thread-origin', 'bot');
@@ -1799,7 +1824,7 @@
       // 单行化 #3：当前详情页对应的行持久高亮，导航/切页/刷新同步（updateSidebarCurrent）。
       row.dataset.ouwRowRef = 'Thread:' + String(thread && thread.id || '');
       if (currentPageKey === row.dataset.ouwRowRef) { row.classList.add('is-current'); row.setAttribute('aria-current', 'true'); }
-      row.setAttribute('aria-label', safeName(thread) + (kindLabels[thread.kind] ? ', ' + kindLabels[thread.kind] : '') + (chipLabel ? ', ' + chipLabel : '') + ', ' + avatar.getAttribute('aria-label'));
+      row.setAttribute('aria-label', safeName(thread) + (threadKindLabel(thread) ? ', ' + threadKindLabel(thread) : '') + (chipLabel ? ', ' + chipLabel : '') + ', ' + avatar.getAttribute('aria-label'));
       row.title = safeName(thread);
       return row;
     }
@@ -3728,7 +3753,7 @@
         renderContextSnapshots(page, detail);
         return;
       }
-      renderRelations(page, detail);
+      if (entity.type !== 'BotInstanceRef' && page.ref.type !== 'BotInstanceRef') renderRelations(page, detail);
       renderActivity(page, detail);
       renderRuns(page, detail);
       renderContextSnapshots(page, detail);
@@ -3835,6 +3860,113 @@
     function renderBotBody(page, detail) {
       var bot = detail.entity;
       var botRef = { type: 'BotInstanceRef', id: String(bot.id || page.ref.id) };
+      var botId = botRef.id;
+      var allRuns = Array.isArray(detail.runs) ? detail.runs : [];
+      var latestRuns = Object.create(null);
+      allRuns.forEach(function (run) {
+        if (!run || !run.threadId || run.executorBotRef && String(run.executorBotRef.id || '') !== botId) return;
+        var id = String(run.threadId), current = latestRuns[id];
+        if (!current || botTimestamp(run.updatedAt || run.createdAt) > botTimestamp(current.updatedAt || current.createdAt)) latestRuns[id] = run;
+      });
+      var threads = uniqueBy((Array.isArray(detail.threads) ? detail.threads : []).filter(function (thread) {
+        return thread && thread.id !== undefined && thread.id !== null && String(thread.id).trim();
+      }), function (thread) { return String(thread.id); });
+      function activityFor(thread) {
+        return latestRuns[String(thread.id)] || null;
+      }
+      threads.sort(function (left, right) {
+        return botTimestamp((activityFor(right) || {}).updatedAt || (activityFor(right) || {}).createdAt || right.updatedAt || right.createdAt) -
+          botTimestamp((activityFor(left) || {}).updatedAt || (activityFor(left) || {}).createdAt || left.updatedAt || left.createdAt);
+      });
+
+      var sessions = sectionBlock(tr('相关会话', 'Related sessions'));
+      sessions.appendChild(el('p', 'ouw-bot-related-note', tr('仅显示当前空间中与此 Bot 实例关联的会话。', 'Only sessions associated with this Bot instance in the current space are shown.')));
+      if (!threads.length) {
+        sessions.appendChild(el('div', 'ouw-subtle-empty', tr('当前空间还没有与此 Bot 关联的会话。可从左栏“会话”视角新建或打开会话；关联后会显示在这里。', 'This Bot has no associated sessions in this space yet. Create or open one from the Sessions view in the sidebar; associated sessions will appear here.')));
+      } else {
+        var threadList = el('div', 'ouw-bot-related-list');
+        threads.forEach(function (thread) {
+          var run = activityFor(thread);
+          var stamp = run && (run.updatedAt || run.createdAt) || thread.updatedAt || thread.createdAt;
+          var activityParts = [], kindLabel = threadKindLabel(thread);
+          if (kindLabel) activityParts.push(kindLabel);
+          if (run) activityParts.push(tr('最近运行', 'Last run') + (stamp ? ' · ' + botDateLabel(stamp) : '') + (run.status ? ' · ' + formatStatus(run.status) : ''));
+          else if (thread.createdAt) activityParts.push(tr('创建于 ', 'Created ') + botDateLabel(thread.createdAt));
+          var activity = activityParts.join(' · ');
+          var label = safeName(thread) || String(thread.id);
+          var row = button('', 'ouw-related-row ouw-bot-related-thread', function () {
+            openEntity({ type: 'Thread', id: String(thread.id) });
+          });
+          row.dataset.ouwBotRelatedThread = String(thread.id);
+          row.appendChild(creatorAvatar(thread.creator));
+          var copy = el('span', 'ouw-bot-related-copy');
+          copy.appendChild(el('span', 'ouw-bot-related-title', label));
+          if (activity) copy.appendChild(el('span', 'ouw-bot-related-meta', activity));
+          row.appendChild(copy);
+          row.setAttribute('aria-label', label + (activity ? ', ' + activity : ''));
+          row.title = label;
+          threadList.appendChild(row);
+        });
+        sessions.appendChild(threadList);
+      }
+      page.body.appendChild(sessions);
+
+      var roots = Array.isArray(detail.roots) ? detail.roots.filter(function (item) {
+        return item && item.id !== undefined && item.id !== null && String(item.id).trim();
+      }) : [];
+      var files = uniqueBy((Array.isArray(detail.files) ? detail.files : []).filter(function (file) {
+        return file && file.id !== undefined && file.id !== null && String(file.id).trim() && file.rootId !== undefined && file.rootId !== null;
+      }), function (file) { return String(file.rootId) + ':' + String(file.id); });
+      var rootById = Object.create(null);
+      roots.forEach(function (rootItem) { rootById[String(rootItem.id)] = rootItem; });
+      var filesSection = sectionBlock(tr('负责目录中的已登记文件', 'Registered files in responsible folders'));
+      filesSection.appendChild(el('p', 'ouw-bot-related-note', tr('点击文件后会在当前空间通过现有预览流程核验；这里不授予新的目录访问权限。', 'Opening a file uses the existing preview flow to verify it in this space. This list does not grant new folder access.')));
+      if (!files.length) {
+        filesSection.appendChild(el('div', 'ouw-subtle-empty', roots.length
+          ? tr('负责目录中暂无已登记文件。可在左栏“文件”视角浏览目录。', 'No registered files are listed for these folders yet. Browse them from the Files view in the sidebar.')
+          : tr('此 Bot 尚未关联负责目录。可在下方“项目与目录管理”中关联；目录文件与“实例文件”分别管理。', 'This Bot has no responsible folders. Add one under Project and folder management below. Folder files are separate from Instance files.')));
+      } else {
+        var grouped = Object.create(null);
+        files.forEach(function (file) {
+          var rootId = String(file.rootId);
+          if (!grouped[rootId]) grouped[rootId] = [];
+          grouped[rootId].push(file);
+        });
+        var fileList = el('div', 'ouw-bot-related-files');
+        Object.keys(grouped).forEach(function (rootId) {
+          var rootItem = rootById[rootId];
+          var group = el('section', 'ouw-bot-related-file-group');
+          group.appendChild(el('h3', 'ouw-bot-related-group-title', safeName(rootItem) || tr('负责目录', 'Responsible folder')));
+          grouped[rootId].forEach(function (file) {
+            var label = String(file.relativePath || file.name || file.title || file.id);
+            var row = button('', 'ouw-related-row ouw-bot-related-file', function () {
+              openEntity({ type: 'FileRef', id: String(file.id), rootId: String(file.rootId) });
+            });
+            row.dataset.ouwBotRelatedFile = String(file.id);
+            row.appendChild(el('span', 'ouw-bot-related-title', label));
+            row.setAttribute('aria-label', tr('负责目录文件：', 'Folder file: ') + label);
+            row.title = label;
+            group.appendChild(row);
+          });
+          fileList.appendChild(group);
+        });
+        filesSection.appendChild(fileList);
+      }
+      var fileTotal = Number.isSafeInteger(detail.filesTotal) && detail.filesTotal >= 0 ? detail.filesTotal : files.length;
+      var filesTruncated = detail.filesTruncated === true || fileTotal > files.length;
+      if (filesTruncated) {
+        var shown = el('p', 'ouw-bot-related-note', tr('此处显示最近的 ' + files.length + ' 条登记；当前空间共有 ' + fileTotal + ' 条。', 'Showing the most recent ' + files.length + ' registered files; ' + fileTotal + ' are available in this space.'));
+        filesSection.appendChild(shown);
+        filesSection.appendChild(button(tr('在文件视角查看全部', 'View all in Files'), 'ouw-inline-action', function () {
+          projectNavigationAction('openBotFiles', null, botRef, null);
+        }));
+      }
+      page.body.appendChild(filesSection);
+
+      var management = el('details', 'ouw-bot-management');
+      management.dataset.ouwBotManagement = 'true';
+      management.appendChild(el('summary', '', tr('项目与目录管理', 'Project and folder management')));
+      var managementBody = el('div', 'ouw-bot-management-body');
       var projects = sectionBlock(tr('项目', 'Projects'));
       renderRelationPicker(projects, page, {
         label: tr('关联负责项目', 'Add owning project'), predicate: 'bot_owns_project',
@@ -3848,22 +3980,33 @@
         object: function (item) { return { type: 'Project', id: String(item.id) }; }, optionLabel: safeName,
         excludePredicates: ['bot_participates_project']
       });
-      page.body.appendChild(projects);
+      managementBody.appendChild(projects);
 
-      var roots = sectionBlock(tr('负责目录', 'Responsible folders'));
-      renderRelationPicker(roots, page, {
+      var rootSection = sectionBlock(tr('负责目录', 'Responsible folders'));
+      renderRelationPicker(rootSection, page, {
         label: tr('设为负责 BOT 的目录', 'Assign responsible folder'), predicate: 'bot_owns_root',
         options: snapshot.roots || [], subject: function () { return botRef; },
         object: function (item) { return { type: 'RootBinding', id: String(item.id) }; },
-        optionLabel: function (item) { return safeName(item) + (item.canonicalPath || item.path ? ' · ' + (item.canonicalPath || item.path) : ''); },
+        optionLabel: safeName,
         excludePredicates: ['bot_owns_root']
       });
-      var openFiles = button(tr('打开 Bot 文件', 'Open BOT files'), 'ouw-inline-action', function () {
-        projectNavigationAction('openBotFiles', null, botRef, null);
-      });
-      openFiles.dataset.ouwBotOpenFiles = String(bot.id || page.ref.id);
-      roots.appendChild(openFiles);
-      page.body.appendChild(roots);
+      managementBody.appendChild(rootSection);
+      renderRelations(page, detail, { target: managementBody, filter: function (relation) {
+        return ['bot_owns_project', 'bot_participates_project', 'bot_owns_root'].indexOf(String(relation.predicate || '')) >= 0;
+      }, skipEmpty: true });
+      management.appendChild(managementBody);
+      page.body.appendChild(management);
+    }
+
+    function botTimestamp(value) {
+      if (value === undefined || value === null || value === '') return 0;
+      var number = typeof value === 'number' ? value : Date.parse(String(value));
+      return Number.isFinite(number) ? number : 0;
+    }
+
+    function botDateLabel(value) {
+      var stamp = botTimestamp(value);
+      return stamp ? new Date(stamp).toLocaleString() : '';
     }
 
     function renderRootBody(page, detail) {
@@ -4546,8 +4689,11 @@
       }).catch(function (error) { setCommandStatus(messageForError(error), 'error'); });
     }
 
-    function renderRelations(page, detail) {
+    function renderRelations(page, detail, options) {
+      options = options || {};
       var relations = Array.isArray(detail.relations) ? detail.relations : [];
+      if (typeof options.filter === 'function') relations = relations.filter(options.filter);
+      if (options.skipEmpty && !relations.length) return;
       var section = sectionBlock(tr('关联与来源', 'Relations and sources'));
       if (!relations.length) {
         section.appendChild(el('div', 'ouw-subtle-empty', tr('当前没有可显示的关联记录。', 'No relation records are available.')));
@@ -4570,7 +4716,7 @@
           section.appendChild(row);
         });
       }
-      page.body.appendChild(section);
+      (options.target || page.body).appendChild(section);
     }
 
     function isExplicitRelation(predicate) {

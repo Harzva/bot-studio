@@ -92,6 +92,7 @@ const settingsCommitContext = createSettingsCommitContext();
 const { protectRendererBotSettings, protectRendererPreferences } = require('./src/bot-settings-state');
 const { openOrgWorkspaceService } = require('./src/org-workspace-service');
 const { createWorkspaceInstanceSettings } = require('./src/workspace-instance-settings');
+const { createWorkspaceExperienceOwner } = require('./src/workspace-experience-owner');
 const { openTeamModeService } = require('./src/team-mode-service');
 const { openGameSpaceService } = require('./src/game-space-service');
 const { createGameRunner } = require('./src/game-space-runner');
@@ -4229,6 +4230,29 @@ function registerIpc() {
         ...(error.readbackRequired ? { readbackRequired: true } : {}),
         ...(error.commitUncertain ? { commitUncertain: true } : {}),
         ...(error.commitState ? { commitState: error.commitState } : {}) };
+    }
+  });
+
+  handle('org-workspaces:experience', async (_event, input) => {
+    try {
+      const owner = createWorkspaceExperienceOwner({ getService: getOrgWorkspaceService, assertOpen: assertExecutionOpen,
+        confirmPublish: async candidate => {
+          const answer = await dialog.showMessageBox(win, {
+            type: 'question', title: uiText('分享实例经验', 'Share instance experience'),
+            message: uiText('将已验收的知识和技能发布为可选类版本？', 'Publish the reviewed knowledge and skills as an optional class version?'),
+            detail: candidate.title + '\n\n' + uiText('仅分享下列内容；不包含原始私聊、私有文件或记忆。其他实例需自行审阅和采用。',
+              'Only the following material is shared. Private conversations, files and memories are excluded. Other instances review and adopt separately.') +
+              '\n\n' + JSON.stringify({ knowledge: candidate.knowledge, skills: candidate.skills }, null, 2),
+            buttons: [uiText('取消', 'Cancel'), uiText('确认分享并发布', 'Share and publish')], defaultId: 0, cancelId: 0
+          });
+          return answer.response === 1;
+        } });
+      return await owner.invoke(input);
+    } catch (error) {
+      return { ok: false, code: error.code || 'WORKSPACE_EXPERIENCE_FAILED', message: error.message,
+        ...(error.committed === undefined ? {} : { committed: error.committed }),
+        ...(error.readbackRequired ? { readbackRequired: true } : {}),
+        ...(error.commitUncertain ? { commitUncertain: true } : {}) };
     }
   });
 

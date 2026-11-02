@@ -18,13 +18,17 @@ const bot = shape({ botId }, ['botId']);
 const entry = shape({ id }, ['id']);
 const startup = '启动的是持久连接，状态以回读为准；connecting 不等于 connected。';
 const rows = [
-  row('appearance.read', 'appearance', '外观：主题、界面语言 / appearance theme language', 'appearance:get'),
+  row('appearance.read', 'appearance', '外观：主题、界面语言、聊天字体与字号 / appearance theme language chat font size typography', 'appearance:get'),
   row('appearance.theme', 'appearance', '设置主题：深色、浅色、跟随系统 / dark light system theme', 'appearance:set',
     shape({ theme: choice('界面主题。', ['system', 'light', 'dark']) }, ['theme']),
     { operation: 'write', argument: 'theme', readback: 'appearance.read' }),
   row('appearance.language', 'appearance', '设置界面语言：中文、英文 / language Chinese English', 'appearance:set-language',
     shape({ language: choice('界面语言；requiresRestart=true 表示保存成功但需正常重启后生效。', ['system', 'zh-CN', 'en']) }, ['language']),
     { operation: 'write', argument: 'language', readback: 'appearance.read' }),
+  row('appearance.chat-typography', 'appearance', '设置聊天字体与字号 / chat font size typography', 'appearance:set-chat-typography',
+    shape({ chatFont: choice('聊天字体：跟随系统、苹方、衬线、等宽 / system PingFang serif monospace。', ['system', 'pingfang', 'serif', 'mono']),
+      chatFontSize: { ...integer('聊天字号（像素）/ chat font size in pixels。', 13, 20), enum: [13, 14, 15, 16, 18, 20] } }, ['chatFont', 'chatFontSize']),
+    { operation: 'write', readback: 'appearance.read', note: '设备全局聊天偏好，保存后立即生效；先回读当前值，保留未要求修改的字体或字号。 / Device-wide chat preferences apply immediately; read current values first and preserve the field the user did not ask to change.' }),
   row('executors.list', 'execution', '可用执行器与运行环境 / executor harness CLI ACP', 'executors:list'),
   row('executors.inspect', 'execution', 'BOT 执行器、当前绑定版本与任务状态 / executor binding revision', 'executors:inspect', bot, { argument: 'botId' }),
   row('executors.configuration', 'execution', 'ACP 原生模型选项与初始化状态 / native session model options', 'executors:configuration', bot, { argument: 'botId' }),
