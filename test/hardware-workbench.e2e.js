@@ -122,6 +122,8 @@ async function installFixture(page, initialSnapshot) {
     window.__fixture = fixture;
     window.grokbot = {
       isDesktop: true,
+      superbotStatus: async () => ({ enabled: false }),
+      superbotSetEnabled: async () => ({ enabled: false }),
       uiLanguage: 'zh-CN',
       loadState: async () => state,
       saveState: async next => { Object.assign(state, next); return { ok: true }; },

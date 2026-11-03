@@ -11,7 +11,7 @@ const { fileURLToPath, pathToFileURL } = require('node:url');
 const repo = path.resolve(__dirname, '..');
 const outputRoot = process.env.OPENBOT_NAS_UI_EVIDENCE;
 assert(outputRoot && path.isAbsolute(outputRoot), 'Set OPENBOT_NAS_UI_EVIDENCE to the verified T7 evidence root');
-assert(outputRoot.startsWith('/Volumes/T7/OpenBot/build-runs/'), 'NAS UI evidence must stay under the verified T7 build-runs root');
+assert(outputRoot.startsWith('/Volumes/T7/OpenBot/build-runs/') || outputRoot.startsWith('/Volumes/SanDisk/OpenBot/'), 'NAS UI evidence must stay on an approved external OpenBot volume');
 fs.mkdirSync(outputRoot, { recursive: true, mode: 0o700 });
 const out = fs.mkdtempSync(path.join(outputRoot, 'run-'));
 const runner = path.join(out, 'electron-fixture.cjs');

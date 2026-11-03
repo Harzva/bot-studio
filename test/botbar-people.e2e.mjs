@@ -15,7 +15,7 @@ const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const evidence=process.env.OPENBOT_BOTBAR_EVIDENCE;
 if(!evidence||!path.isAbsolute(evidence))throw Error('Isolated absolute evidence directory required');
 fs.mkdirSync(evidence,{recursive:true});
-const home=fs.realpathSync(fs.mkdtempSync('/tmp/ob-people-native-'));
+const home=fs.realpathSync(fs.mkdtempSync(path.join(require('node:os').tmpdir(),'ob-people-native-')));
 const language=process.env.OPENBOT_BOTBAR_LANGUAGE||'zh-CN';
 const checks=[],screenshots=[],errors=[],clients=[],codes=[],modelCalls=[];
 let authServer,identity,identityURL,nodeServer,app,page,failed,sequence=0;
