@@ -17,9 +17,9 @@ const LIMIT = 8 * 1024 * 1024;
 // Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
   "id": "openbot-sidebar-linkage-20261104-reviewed",
-  "uiSourceCommit": "6b1c8976d03962c61b3a0c9f71f94c28f2820371",
-  "kernelSourceCommit": "6b1c8976d03962c61b3a0c9f71f94c28f2820371",
-  "installedSourceSha256": "93a2132118b84cdfe79384d393f63d415a22f42976d735c7f7c6ef0cbfbf019f"
+  "uiSourceCommit": "2c5f8d368c78a269a130b9e9ffb980876b1a04cb",
+  "kernelSourceCommit": "2c5f8d368c78a269a130b9e9ffb980876b1a04cb",
+  "installedSourceSha256": "cf1f8ca9a0dd43a6c195ead45291532fa4019bf8799872d363e53183207e83fa"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
