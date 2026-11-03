@@ -114,6 +114,7 @@ test('center kit is byte-verified, boots shared team/assets, real SSO and no-mai
   const archiveFiles=execFileSync('/usr/bin/tar',['-tzf',built.archive],{encoding:'utf8'}).trim().split('\n').filter(file=>!file.endsWith('/'));
   assert.deepEqual(archiveFiles.sort(),Object.keys(manifest.files).concat('MANIFEST.json','package.json').map(file=>'kit/'+file).sort(),'portable archive contains only its declared source closure, without OS metadata or private files');
   for(const [file,sha]of Object.entries(manifest.files)){assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(kit,file))).digest('hex'),sha);assert.doesNotMatch(file,/node_modules|\.sqlite|auth\.json/);}
+  for(const file of ['src/human-team-collaboration.js','src/device-network-hub.js','src/device-network-protocol.js'])assert.ok(Object.hasOwn(manifest.files,file),`packaged team dependency is declared and hash-verified: ${file}`);
   for(const file of ['sso-config.mjs','sso-provider.mjs','sso-bridge.mjs','sso-page.mjs'].map(name=>'services/team-identity/'+name).concat('docs/team-sso-lan.md'))assert.ok(Object.hasOwn(manifest.files,file),`missing packaged SSO dependency: ${file}`);
   const examples=Object.keys(manifest.files).filter(file=>file.startsWith('deploy/company/sso/'));
   assert.ok(examples.length>0,'private SSO deployment examples ship in the verified runtime closure');
@@ -125,6 +126,7 @@ test('center kit is byte-verified, boots shared team/assets, real SSO and no-mai
   service=await createHumanTeamServer(options);
   const call=async(route,data)=>{const response=await fetch(service.url+route,{method:'POST',headers:{authorization:'Bearer owned-fixture','content-type':'application/json'},body:JSON.stringify(data)});assert.equal(response.status,200);return response.json();};
   const teamId=(await call('/api/human-team/createTeam',{name:'Portable center',operationId:'create_kit_team'})).result.teamId;
+  const inbox=await call('/api/human-team/collaboration',{});assert.deepEqual(inbox.tasks,[],'packaged collaboration endpoint starts with no tasks');
   const catalog=await call('/api/human-team/teamResources',{teamId,action:'catalog'});
   assert.deepEqual(catalog.templates,[],'packaged team template service uses the shared team authority');
   const deviceId=(await call('/api/assets/registerDevice',{teamId,deviceId:'portable_device',operationId:'register_device'})).deviceId;

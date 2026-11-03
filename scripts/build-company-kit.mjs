@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {execFileSync} from 'node:child_process';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),out=process.argv[2];
 if(!out||!path.isAbsolute(out)||fs.existsSync(out))throw Error('Pass a new absolute output directory');
-const files=['LICENSE','node/human-team.js','src/human-team-server.js','src/human-team-core.js','src/human-team-principal.js','src/node-instance-lock.js','src/unified-thread-store.js',
+const files=['LICENSE','node/human-team.js','src/human-team-server.js','src/human-team-core.js','src/human-team-collaboration.js','src/device-network-hub.js','src/device-network-protocol.js','src/human-team-principal.js','src/node-instance-lock.js','src/unified-thread-store.js',
   ...['team-space-host.js','team-bot-market.js','team-bot-read-relay.js','team-cli-adapter.js','team-cli-file-fence.js'].map(f=>'src/'+f),
   ...['package.json','package-lock.json','PROVENANCE.json','TEAMAI-LICENSE.txt'].map(f=>'integrations/teamai/'+f),
   ...['index.mjs','cli.mjs','employees.mjs','manage-employees.mjs','smtp.mjs','agently.mjs','sso-config.mjs','sso-provider.mjs','sso-bridge.mjs','sso-page.mjs','.npmrc','package.json','package-lock.json'].map(f=>'services/team-identity/'+f),
