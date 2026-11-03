@@ -76,6 +76,7 @@ function fixture(t) {
   const bot = { id: 'alpha', toolsEnabled: true, agent: { id: 'fixture-agent', transport: 'cli', model: 'fixture-model' },
     messages: [{ id: 'saved-user', role: 'user', text: 'Record the current browser' }] };
   const sandbox = {
+    hardwareRuntime: null,
     AbortController, AbortSignal, process, Map, Set, console, screens,
     toolLib: { checkAbort: signal => { if (signal?.aborted) throw fail('ABORTED'); } },
     browserRecordingHost: host, browserRecordings: () => host, appRecordingService: () => recording,
@@ -252,10 +253,10 @@ test('blocked cleanup receipt replaces a staged success; stale turn cannot publi
   assert.equal(turn.cleanupError.code, 'AGENT_CLEANUP_FAILED');
   assert.equal(turn.desktopTerminal.channel, 'llm:done', 'A managed success is deferred until the coordinator receipt');
   assert(!f.state.events.some(row => row[0] === 'send'));
-  f.sandbox.publishDesktopCompletion(run.event, turn, { status: 'blocked', botId: 'alpha', streamId: 'native-turn', error: turn.cleanupError });
+  await f.sandbox.publishDesktopCompletion(run.event, turn, { status: 'blocked', botId: 'alpha', streamId: 'native-turn', error: turn.cleanupError });
   const sent = f.state.events.filter(row => row[0] === 'send'); assert.equal(sent.length, 1); assert.equal(sent[0][1], 'llm:error');
   assert.equal(sent[0][2].code, 'AGENT_CLEANUP_FAILED');
   const old = new AbortController(); old.desktopTerminal = { channel: 'llm:done', payload: { text: 'stale result' } };
-  f.sandbox.publishDesktopCompletion(run.event, old, { status: 'succeeded', botId: 'alpha', streamId: 'previous-turn' });
+  await f.sandbox.publishDesktopCompletion(run.event, old, { status: 'succeeded', botId: 'alpha', streamId: 'previous-turn' });
   assert.equal(f.state.events.filter(row => row[0] === 'send').length, 1);
 });

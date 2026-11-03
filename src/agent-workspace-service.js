@@ -1,3 +1,4 @@
+const { assertMacComputerAuthority, claimMacComputerAuthority } = require('./mac-computer-tools');
 'use strict';
 const { assertAppObservationAuthority, claimAppObservationAuthority } = require('./app-observation-tools');
 
@@ -94,7 +95,7 @@ class AgentWorkspaceService {
             assertPinnedExecutable();
             agents.checkBeforeExecute({ signal: original.signal, beforeExecute: options.beforeExecute });
           },
-          ...(original.workspaceBrowserAuthority || original.workspaceSettingsAuthority || original.workspaceAppObservationAuthority || original.workspaceAndroidPhoneAuthority ? { mcpServers: agents.normalizeMcpServers(original.mcpServers), ...(original.workspaceSettingsAuthority ? { nativeSettingsSessionIdentity: original.nativeSettingsSessionIdentity } : {}), ...(original.workspaceAppObservationAuthority ? { appObservationSessionIdentity: original.appObservationSessionIdentity } : {}), ...(original.workspaceAndroidPhoneAuthority ? { androidPhoneSessionIdentity: original.androidPhoneSessionIdentity } : {}) } : {}) }, link);
+          ...(original.workspaceBrowserAuthority || original.workspaceSettingsAuthority || original.workspaceAppObservationAuthority || original.workspaceAndroidPhoneAuthority || original.workspaceMacComputerAuthority ? { mcpServers: agents.normalizeMcpServers(original.mcpServers), ...(original.workspaceSettingsAuthority ? { nativeSettingsSessionIdentity: original.nativeSettingsSessionIdentity } : {}), ...(original.workspaceAppObservationAuthority ? { appObservationSessionIdentity: original.appObservationSessionIdentity } : {}), ...(original.workspaceAndroidPhoneAuthority ? { androidPhoneSessionIdentity: original.androidPhoneSessionIdentity } : {}), ...(original.workspaceMacComputerAuthority ? { macComputerSessionIdentity: original.macComputerSessionIdentity } : {}) } : {}) }, link);
       }
     });
     this.workspace = this.bridge.workspace;
@@ -166,7 +167,10 @@ class AgentWorkspaceService {
     const { host, bot } = this._bound(id);
     const authority = request.workspaceBrowserAuthority;
     const grantedServers = agents.normalizeMcpServers(request.mcpServers);
-    if (new Set(grantedServers.map(s => s.name)).size !== grantedServers.length || grantedServers.some(s => !['openbot_settings', 'openbot_browser', 'app_observation', 'android_phone'].includes(s.name))) throw fail('WORKSPACE_MCP_AUTHORITY_REQUIRED', '工具桥重复或包含未授权入口');
+    if (new Set(grantedServers.map(s => s.name)).size !== grantedServers.length || grantedServers.some(s => !['openbot_settings', 'openbot_browser', 'app_observation', 'android_phone', 'openbot_computer'].includes(s.name))) throw fail('WORKSPACE_MCP_AUTHORITY_REQUIRED', '工具桥重复或包含未授权入口');
+    const computerServers = grantedServers.filter(s => s.name === 'openbot_computer');
+    if (request.workspaceMacComputerAuthority !== undefined) assertMacComputerAuthority(host, request.workspaceMacComputerAuthority, { ...request, mcpServers: computerServers });
+    if (computerServers.length && !request.workspaceMacComputerAuthority) throw fail('MAC_COMPUTER_AUTHORITY_REQUIRED', 'Mac 工具需要本轮宿主授权');
     const phoneServers = grantedServers.filter(s => s.name === 'android_phone');
     if (request.workspaceAndroidPhoneAuthority !== undefined) assertAndroidPhoneAuthority(host, request.workspaceAndroidPhoneAuthority, { ...request, mcpServers: phoneServers });
     if (phoneServers.length && !request.workspaceAndroidPhoneAuthority) throw fail('PHONE_AUTHORITY_REQUIRED', '手机工具需要本轮宿主授权');
@@ -482,6 +486,7 @@ class AgentWorkspaceService {
     if (options.workspaceSettingsAuthority) claimWorkspaceSettingsAuthority(this._bound(options.botId).host, options.workspaceSettingsAuthority, agents.normalizeMcpServers(options.mcpServers).filter(s => s.name === 'openbot_settings'));
     if (options.workspaceAppObservationAuthority) claimAppObservationAuthority(this._bound(options.botId).host, options.workspaceAppObservationAuthority, { ...options, mcpServers: agents.normalizeMcpServers(options.mcpServers).filter(s => s.name === 'app_observation') });
     if (options.workspaceAndroidPhoneAuthority) claimAndroidPhoneAuthority(this._bound(options.botId).host, options.workspaceAndroidPhoneAuthority, { ...options, mcpServers: agents.normalizeMcpServers(options.mcpServers).filter(s => s.name === 'android_phone') });
+    if (options.workspaceMacComputerAuthority) claimMacComputerAuthority(this._bound(options.botId).host, options.workspaceMacComputerAuthority, { ...options, mcpServers: agents.normalizeMcpServers(options.mcpServers).filter(s => s.name === 'openbot_computer') });
     this.active.add(options.botId);
     try {
       const result = await this.original.run(options, () => this.bridge.run(options.botId, {

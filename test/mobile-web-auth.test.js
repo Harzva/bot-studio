@@ -63,3 +63,28 @@ test('invalid grants and unsafe persisted state cannot create access', t => {
   fs.symlinkSync(other, path.join(f.home, 'mobile-web/devices.json'));
   assert.throws(() => f.create(), { code: 'MOBILE_STATE_UNAVAILABLE' });
 });
+test('trusted device registration preserves browser schema and cannot reveal a browser credential', t => {
+  const f = fixture(t), auth = f.create(), changes = [];
+  auth.onChange(event => { changes.push(event); throw Error('observer'); });
+  const device = auth.createDevice({ botIds: ['bot1', 'bot2'], name: 'Native phone' });
+  assert.deepEqual(Object.keys(device).sort(), ['device', 'principal']);
+  assert.deepEqual(auth.assertPrincipal(device.principal), device.principal);
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(f.home, 'mobile-web/devices.json'))).devices[0]).sort(),
+    ['botIds', 'createdAt', 'expiresAt', 'id', 'name', 'revokedAt', 'tokenHash']);
+  assert.deepEqual(changes, [{ type: 'commit' }]);
+  let failureCode;
+  auth.onChange(() => { try { auth.assertPrincipal(device.principal); } catch (e) { failureCode = e.code; } });
+  auth.revoke(device.principal.id); assert.equal(failureCode, 'MOBILE_UNAUTHORIZED');
+  assert.equal(changes.at(-1).type, 'revoke');
+  assert.equal(changes.at(-1).principalId, device.principal.id);
+  auth.close(); assert.equal(changes.at(-1).type, 'close');
+});
+test('failed browser persistence leaves pairing pending and does not notify observers', t => {
+  const f = fixture(t), auth = f.create(), p = pair(auth), changes = [];
+  auth.onChange(e => changes.push(e));
+  const dir = path.join(f.home, 'mobile-web'); fs.mkdirSync(dir, { mode: 0o700 }); fs.chmodSync(dir, 0o755);
+  assert.throws(() => auth.exchange(p.token), { code: 'MOBILE_STATE_UNAVAILABLE' });
+  assert.deepEqual(changes, []); assert.deepEqual(auth.listDevices(), []);
+  fs.chmodSync(dir, 0o700);
+  assert(auth.exchange(p.token).token); assert.equal(changes.length, 1);
+});

@@ -139,13 +139,13 @@ class CodexHomeRuntime {
       delete this.saved[key]; this._save(); return true;
     } finally { this.resetting.delete(key); }
   }
-  async resetBot(botId) {
+  async resetBot(botId, { preserveIdle = false } = {}) {
     this._guard(); const active = [...this.active.values()].filter(op => op.botId === botId);
     if (this.resettingBots.has(botId)) throw fail('CODEX_SESSION_BUSY');
     this.resettingBots.add(botId);
     try {
       active.forEach(op => op.controller.abort()); await Promise.all(active.map(op => op.completion.catch(() => {})));
-      for (const [key, row] of Object.entries(this.saved)) if (row.botId === botId) delete this.saved[key];
+      for (const [key, row] of Object.entries(this.saved)) if (row.botId === botId && !(preserveIdle === true && row.status === 'idle')) delete this.saved[key];
       this._save(); return true;
     } finally { this.resettingBots.delete(botId); }
   }

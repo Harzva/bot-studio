@@ -534,3 +534,19 @@ jose 6.2.12 (MIT)
 - Copyright (c) 2018 Filip Skokan.
 - Used for official OpenID Connect JWT/JWKS validation. The original MIT notice
   is retained in the bundled node_modules/jose/LICENSE.md.
+
+Mac Computer plugin uses the pinned DeepSeek CUA macOS native implementation
+(MIT); original and adapted Swift sources, provenance and license texts are
+retained under plugins/mac-computer/native/.
+
+Hardware host audio uses ws 8.22.0 (MIT), opusscript 0.1.1 (MIT),
+pinyin-pro 3.29.5 (MIT), and sherpa-onnx-node 1.13.8 (Apache-2.0).
+The darwin-arm64 sherpa distribution embeds ONNX Runtime 1.28.2 (MIT).
+License texts and ONNX Runtime third-party notices are retained in
+vendor/hardware-audio-licenses/. Runtime package license files remain in
+production node_modules; no speech model weights are bundled by this change.
+Sources: https://github.com/websockets/ws
+         https://github.com/abalabahaha/opusscript
+         https://github.com/zh-lx/pinyin-pro
+         https://github.com/k2-fsa/sherpa-onnx/tree/v1.13.8
+         https://github.com/microsoft/onnxruntime/tree/v1.28.2

@@ -11,7 +11,7 @@ const { chromium } = require('playwright-core');
 
 const root = path.resolve(__dirname, '..');
 const evidence = process.env.OPENBOT_HARDWARE_UI_EVIDENCE ||
-  '/Volumes/酷狼/构建产物/ESP32/esp32-openbot-20261023-01a168b0/ui';
+  '/Users/mac/Library/Caches/OpenBot/tmp/esp32-integration-20261025/hardware-ui';
 const executablePath = process.env.OPENBOT_TEST_BROWSER_EXECUTABLE || chromium.executablePath();
 const checks = [];
 let browser;
@@ -46,6 +46,41 @@ function snapshot(overrides) {
   return Object.assign(base, overrides || {});
 }
 
+function voiceSnapshot(options = {}) {
+  const value = structuredClone(snapshot());
+  value.gateway = {
+    running: true,
+    devices: [{ id: 'fixture-esp32', connected: true, ready: true, sessionId: 'fixture-session', generation: 1, state: 'ready' }]
+  };
+  value.bridge = Object.assign({
+    enabled: true,
+    available: true,
+    connected: true,
+    status: 'ready',
+    deviceId: 'fixture-esp32',
+    target: { id: 'fixture-bot', name: 'HarvisBrain' },
+    inputMode: 'ptt',
+    state: 'ptt-idle',
+    recording: false,
+    ptt: {
+      supported: true,
+      protocolVersion: 2,
+      limitPolicy: 'cancel',
+      terminalReason: null,
+      recording: false,
+      turnEpoch: 40,
+      captureId: null,
+      stopPending: false,
+      deviceStopConfirmed: false,
+      cancellationPending: false
+    },
+    runtime: { bindingState: 'bound', control: { status: 'idle' } },
+    tts: { provider: 'mlx-local', phase: 'ready' }
+  }, options.bridge || {});
+  if (options.ptt) value.bridge.ptt = Object.assign({}, value.bridge.ptt, options.ptt);
+  return value;
+}
+
 function html() {
   return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">' +
     '<style>' +
@@ -67,7 +102,7 @@ async function pageFor(locale, width, height) {
   first.companion.presence.label = locale === 'en' ? 'Desktop companion online' : '桌面伙伴在线';
   await page.setContent(html());
   await page.evaluate(({ locale: language, initial }) => {
-    const fixture = { snapshot: initial, probeQueue: [], changed: null, statusCalls: 0 };
+    const fixture = { snapshot: initial, probeQueue: [], changed: null, statusCalls: 0, pttCalls: [], nextPttEpoch: 41 };
     fixture.finishProbe = value => fixture.probeQueue.shift().resolve(value);
     fixture.failProbe = value => fixture.probeQueue.shift().reject(Object.assign(new Error(value.message), { code: value.code }));
     fixture.emit = value => { fixture.snapshot = value; if (fixture.changed) fixture.changed(value); };
@@ -78,6 +113,20 @@ async function pageFor(locale, width, height) {
       hardwareRefresh: async () => fixture.snapshot,
       hardwareProbe: id => new Promise((resolve, reject) => fixture.probeQueue.push({ id, resolve, reject })),
       hardwareImportReport: async () => fixture.importResult || ({ snapshot: fixture.snapshot }),
+      hardwarePttStart: async () => {
+        fixture.pttCalls.push({ method: 'start' });
+        const turnEpoch = fixture.nextPttEpoch++;
+        return { ok: true, sessionId: 'fixture-session', deviceId: 'fixture-esp32', generation: 1,
+          turnEpoch, captureId: 'fixture-capture-' + turnEpoch };
+      },
+      hardwarePttStop: async value => {
+        fixture.pttCalls.push({ method: 'stop', value });
+        return { ok: true, turnEpoch: value.turnEpoch, captureId: value.captureId, reason: 'user_release', cancelled: false };
+      },
+      hardwarePttCancel: async value => {
+        fixture.pttCalls.push({ method: 'cancel', value });
+        return { ok: true, turnEpoch: value.turnEpoch, captureId: value.captureId, reason: value.reason || 'cancel', cancelled: true };
+      },
       onHardwareChanged: callback => { fixture.changed = callback; return () => { fixture.changed = null; }; }
     };
   }, { locale, initial: first });
@@ -99,13 +148,13 @@ async function run() {
   browser = await chromium.launch({ headless: true, executablePath });
   const page = await pageFor('zh-CN', 1440, 940);
 
-  assert.equal(await page.locator('#hardware-title').innerText(), 'USB 串口设备');
+  assert.equal(await page.locator('#hardware-title').innerText(), '已连接硬件');
   assert.equal(await page.locator('#hardware-usb-refresh').innerText(), '刷新 USB 串口');
-  assert.match(await page.locator('#hardware-status').innerText(), /1 个已连接/, await page.locator('#hardware-message').innerText());
+  assert.match(await page.locator('#hardware-status').innerText(), /1 个 USB 已连接/, await page.locator('#hardware-message').innerText());
   assert.match(await page.locator('#hardware-section').innerText(), /HarvisBrain/);
   assert.match(await page.locator('#hardware-section').innerText(), /当前目标 Bot/);
   assert.match(await page.locator('#hardware-section').innerText(), /跟随桌面伙伴（默认）/);
-  assert.match(await page.locator('#hardware-section').innerText(), /形象同步未接通，待设备协议验证/);
+  assert.match(await page.locator('#hardware-section').innerText(), /设备固件尚不支持屏幕形象同步/);
   assert.match(await page.locator('#hardware-section').innerText(), /语音对话待接入/);
   await page.locator('[data-hardware-details^="info:"] summary').click();
   assert.match(await page.locator('#hardware-section').innerText(), /未读取/);
@@ -163,7 +212,7 @@ async function run() {
   await page.waitForFunction(() => document.querySelector('[data-hardware-action="probe"]').textContent === '读取状态');
   await page.evaluate(value => window.__fixture.finishProbe(value), stale);
   await page.evaluate(() => document.querySelector('#set-mask').classList.remove('hidden'));
-  await page.waitForFunction(() => document.querySelector('#hardware-status').textContent.includes('1 个已连接'));
+  await page.waitForFunction(() => document.querySelector('#hardware-status').textContent.includes('1 个 USB 已连接'));
   assert.match(await page.locator('#hardware-section').innerText(), /已连接/);
   record('late probe result is ignored after panel hides, then visible refresh restores current snapshot');
 
@@ -191,9 +240,9 @@ async function run() {
     changed.companion.presence = { status: 'hidden', label: '桌面伙伴已关闭' };
     window.__fixture.emit(changed);
   });
-  await page.getByText('设备离线').waitFor();
+  await page.locator('.hardware-device-status[data-state="offline"]').waitFor();
   assert.match(await page.locator('#hardware-section').innerText(), /桌面伙伴已关闭/);
-  assert.match(await page.locator('#hardware-section').innerText(), /设备离线/);
+  assert.match(await page.locator('#hardware-section').innerText(), /离线/);
   assert.match(await page.locator('#hardware-section').innerText(), /最近发现/);
   assert.equal(await page.locator('[data-hardware-action="probe"]').isDisabled(), true);
   record('hardware-changed event retains offline record and reflects companion off state');
@@ -215,7 +264,7 @@ async function run() {
   record('empty discovery and discovery failure use distinct states');
 
   await page.evaluate(value => window.__fixture.emit(value), readOk);
-  await page.waitForFunction(() => document.querySelector('#hardware-status').textContent.includes('1 个已连接'));
+  await page.waitForFunction(() => document.querySelector('#hardware-status').textContent.includes('1 个 USB 已连接'));
   if (!await page.locator('[data-hardware-details^="info:"]').evaluate(element => element.open)) {
     await page.locator('[data-hardware-details^="info:"] summary').click();
   }
@@ -233,12 +282,55 @@ async function run() {
   await page.screenshot({ path: path.join(evidence, 'hardware-ui-fixture-dark.png'), fullPage: true });
   record('1440px, 980px, 560px, and dark-mode fixture layouts render without overflow');
 
+  const pttButton = page.locator('#hardware-ptt-button');
+  const hostUnavailable = voiceSnapshot({ bridge: {
+    available: false, connected: true, status: 'unavailable', reason: 'VOICE_RUNTIME_UNAVAILABLE'
+  } });
+  await page.evaluate(value => window.__fixture.emit(value), hostUnavailable);
+  assert.equal(await pttButton.isDisabled(), true, 'device connectivity alone cannot enable PTT');
+  assert.match(await page.locator('#hardware-ptt-note').innerText(), /Mac 语音服务尚未就绪/);
+  const firmwareUnsupported = voiceSnapshot({ bridge: {
+    available: false, connected: true, status: 'unavailable', reason: 'HARDWARE_PTT_PROTOCOL_UNSUPPORTED'
+  }, ptt: { supported: false } });
+  await page.evaluate(value => window.__fixture.emit(value), firmwareUnsupported);
+  assert.equal(await pttButton.isDisabled(), true);
+  assert.match(await page.locator('#hardware-ptt-note').innerText(), /固件不支持此按住说话协议/);
+  const mutedVoice = voiceSnapshot({ bridge: { available: true, connected: true, muted: true, reason: '' } });
+  await page.evaluate(value => window.__fixture.emit(value), mutedVoice);
+  assert.equal(await pttButton.isDisabled(), true);
+  assert.match(await page.locator('#hardware-ptt-note').innerText(), /语音输入已静音/);
+
+  const readyVoice = voiceSnapshot();
+  await page.evaluate(value => window.__fixture.emit(value), readyVoice);
+  assert.equal(await pttButton.isDisabled(), false);
+  assert.equal(await pttButton.evaluate(element => element.classList.contains('primary')), true,
+    'ready PTT has the existing settings primary-action treatment');
+  assert.match(await pttButton.getAttribute('aria-label'), /Ctrl/);
+  const startsBeforeKeyboard = await page.evaluate(() => window.__fixture.pttCalls.filter(call => call.method === 'start').length);
+  await page.locator('#hardware-usb-refresh').focus();
+  await page.keyboard.down('Control');
+  await page.keyboard.up('Control');
+  assert.equal(await page.evaluate(() => window.__fixture.pttCalls.filter(call => call.method === 'start').length), startsBeforeKeyboard,
+    'PTT keyboard control does not expand beyond the focused button');
+  await pttButton.focus();
+  await page.keyboard.down('Control');
+  await page.waitForFunction(count => window.__fixture.pttCalls.filter(call => call.method === 'start').length > count, startsBeforeKeyboard);
+  const startCall = await page.evaluate(() => window.__fixture.pttCalls.filter(call => call.method === 'start').at(-1));
+  assert.deepEqual(startCall, { method: 'start' }, 'host start chooses the current capture scope without renderer supplied identity');
+  const stopsBeforeKeyboard = await page.evaluate(() => window.__fixture.pttCalls.filter(call => call.method === 'stop').length);
+  await page.keyboard.up('Control');
+  await page.waitForFunction(count => window.__fixture.pttCalls.filter(call => call.method === 'stop').length > count, stopsBeforeKeyboard);
+  const stopCall = await page.evaluate(() => window.__fixture.pttCalls.filter(call => call.method === 'stop').at(-1).value);
+  assert.deepEqual({ turnEpoch: stopCall.turnEpoch, captureId: stopCall.captureId },
+    { turnEpoch: 41, captureId: 'fixture-capture-41' }, 'release is scoped to the host-returned turn and capture');
+  record('PTT readiness, disabled reasons, focused Ctrl hold, and exact host-returned release scope');
+
   const en = await pageFor('en', 1440, 940);
-  assert.equal(await en.locator('#hardware-title').innerText(), 'USB serial devices');
+  assert.equal(await en.locator('#hardware-title').innerText(), 'Connected hardware');
   assert.equal(await en.locator('#hardware-usb-refresh').innerText(), 'Refresh USB serial');
   assert.match(await en.locator('#hardware-section').innerText(), /Current target Bot/);
   assert.match(await en.locator('#hardware-section').innerText(), /Follow desktop companion \(default\)/);
-  assert.match(await en.locator('#hardware-section').innerText(), /Image sync is not connected; device protocol verification is pending/);
+  assert.match(await en.locator('#hardware-section').innerText(), /Device firmware does not support screen companion sync yet/);
   const enDetails = snapshot();
   enDetails.companion.presence.label = 'Desktop companion online';
   enDetails.devices[0].info = { chip: null, board: null, firmware: null };

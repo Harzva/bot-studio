@@ -7,6 +7,7 @@ const {createDesktopTerminalBroker}=require('./desktop-plugin-terminal-broker');
 const {createDesktopCaptureHost}=require('./desktop-plugin-capture-host');
 const {createDesktopBotBarHost}=require('./desktop-plugin-botbar-host');
 const {HOST_API_VERSION}=require('./desktop-plugin-contract');
+const {createDesktopComputerHost}=require('./desktop-plugin-computer-host');
 const terminalProtocol=require('./desktop-plugin-terminal-protocol');
 const nasProtocol=require('./desktop-plugin-nas-protocol');
 const {canonical}=require('./desktop-plugin-contract');
@@ -24,13 +25,14 @@ async function createDesktopPluginHost({home,trust,nativeTerminal,resolveTermina
   // version matches the plugin contract, and do not inherit Node loader options.
   const node=execFileSync(execPath,['--version'],{encoding:'utf8',timeout:3000,env:{PATH:'/usr/bin:/bin',ELECTRON_RUN_AS_NODE:'1'}}).trim().replace(/^v/,'');
   const capture=createDesktopCaptureHost({getService:()=>manager.service,resolveBot,nativeOptions:nativeCaptureOptions,execPath});
+  const computer=createDesktopComputerHost({getService:()=>manager.service,resolveBot});
   const botbar=createDesktopBotBarHost({getService:()=>manager.service,resolveBot,nativeOptions:nativeBotBarOptions});
-  const broker={...createDesktopTerminalBroker({native:nativeTerminal,resolveScope:resolveTerminalScope}),...capture.broker,...botbar.broker,
+  const broker={...createDesktopTerminalBroker({native:nativeTerminal,resolveScope:resolveTerminalScope}),...capture.broker,...botbar.broker,...computer.broker,
     ...(nasEntry?require('./desktop-plugin-nas-broker').createDesktopNasBroker(nasEntry):{})};
   const host={osVersion:os.release(),node,capabilities:nasEntry?['nas.entry.v1']:[]};
   try{
     manager=await createDesktopPluginManager({home:path.join(home,'desktop-plugins-v1'),trust,broker,fetch,assertOpen,onChanged:()=>{botbar.sync();onChanged();},legacy:require('./desktop-plugin-legacy').legacyDesktopPlugins(home),host,processOptions:{execPath,shutdownMs:10000}});
-  }catch(error){botbar.close();await capture.close();throw error;}
+  }catch(error){await drainDesktopPluginHost([()=>computer.close(),()=>botbar.close(),()=>capture.close()]);throw error;}
   async function perform(id,action,options={}){
     const controller=new AbortController();pendingApprovals.add(controller);
     options={...options,signal:options.signal?AbortSignal.any([options.signal,controller.signal]):controller.signal};
@@ -110,10 +112,10 @@ async function createDesktopPluginHost({home,trust,nativeTerminal,resolveTermina
       guard();return manager.service.invoke('nas','nas.'+method,input,{scope,guard,signal:options.signal,capabilities:[nasProtocol.capabilities[method]]});
     }
   };
-  return {manager,terminal,capturePlugin,nas,host,contributions,perform,importLocal,
+  return {manager,terminal,capturePlugin,computer,nas,host,contributions,perform,importLocal,
     refreshBotbarCollaboration:()=>botbar.native?.invalidateCollaboration(),
     async start(){return manager.start();},
-    async close(){for(const controller of pendingApprovals)controller.abort();await drainDesktopPluginHost([()=>contributions.close(),()=>manager.close(),()=>botbar.close(),()=>capture.close(),()=>nativeTerminal.close()]);}
+    async close(){for(const controller of pendingApprovals)controller.abort();await drainDesktopPluginHost([()=>contributions.close(),()=>computer.close(),()=>manager.close(),()=>botbar.close(),()=>capture.close(),()=>nativeTerminal.close()]);}
   };
 }
 
@@ -123,8 +125,8 @@ function unavailableDesktopPluginHost(error){
   const message='可选桌面插件暂不可用，原配置已保留：'+error.message;
   const fail=()=>{throw failure(message);};
   const status=id=>({id,name:id,installed:false,enabled:false,enabledIntent:false,state:'failed',version:null,availableVersion:null,previousVersion:null,capabilities:[],busy:false,changing:false,error:message,message,downloadAvailable:false});
-  const manager={list:()=>({hostApi:HOST_API_VERSION,plugins:['desktop-capture','superterminal','botbar','nas'].map(status),refreshError:message}),status,refresh:fail,prepare:fail,commit:fail,discard:()=>{},cancelDownload:()=>{},busy:()=>false};
+  const manager={list:()=>({hostApi:HOST_API_VERSION,plugins:['desktop-capture','superterminal','botbar','nas','mac-computer'].map(status),refreshError:message}),status,refresh:fail,prepare:fail,commit:fail,discard:()=>{},cancelDownload:()=>{},busy:()=>false};
   return {manager,terminal:{status:()=>({...status('superterminal'),settings:{rows:24,cols:100,defaultLauncher:'shell'},launchers:[],activeTerminals:0}),install:fail,enable:fail,disable:fail,configure:fail,invoke:fail,disposeBot:async()=>{},isBusy:()=>false,close:async()=>{}},
-    capturePlugin:{status:()=>status('desktop-capture'),busy:()=>false,backend:fail,demoRuntime:fail,download:fail,importFile:fail,cancelDownload:()=>{},setEnabled:fail,uninstall:fail,instance:null},nas:{status:()=>status('nas'),invoke:fail},contributions:{list:()=>[],invoke:fail},importLocal:fail,perform:fail,start:async()=>[],close:async()=>{}};
+    capturePlugin:{status:()=>status('desktop-capture'),busy:()=>false,backend:fail,demoRuntime:fail,download:fail,importFile:fail,cancelDownload:()=>{},setEnabled:fail,uninstall:fail,instance:null},computer:{status:()=>status('mac-computer'),invoke:fail,closeTurn:async()=>{},close:async()=>{},busy:false},nas:{status:()=>status('nas'),invoke:fail},contributions:{list:()=>[],invoke:fail},importLocal:fail,perform:fail,start:async()=>[],close:async()=>{}};
 }
 module.exports={createDesktopPluginHost,unavailableDesktopPluginHost,drainDesktopPluginHost};

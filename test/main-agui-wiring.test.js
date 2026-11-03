@@ -5,6 +5,7 @@ const { ExecutorCatalog } = require('../src/executor-catalog');
 const { ExecutorService } = require('../src/executor-service');
 const { ExecutorDispatch } = require('../src/executor-dispatch');
 const { executeAguiTurn } = require('../src/agui-host');
+const { HardwareChat } = require('../src/hardware-chat');
 const { projectAguiCompletion } = require('../src/agui-conversation');
 const tasksLib = require('../src/tasks');
 const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
@@ -18,7 +19,7 @@ function fixture(run) {
   const catalog = new ExecutorCatalog({ listAguiConnections: () => [row], resolveAguiConnection: () => row });
   const connections = { resolve: (id, revision) => { connections.assertCurrent(id, revision); return row; },
     assertCurrent(id, revision) { if (!row.enabled || row.id !== id || row.revision !== revision) throw Object.assign(new Error('changed'), { code: 'AGUI_CONNECTION_CHANGED' }); } };
-  const context = { Buffer, crypto: require('node:crypto'), currentState: state, executorDispatch: dispatch, aguiConnections: connections,
+  const context = { Buffer, crypto: require('node:crypto'), currentState: state, hardwareRuntime: null, executorDispatch: dispatch, aguiConnections: connections,
     superbotEnabled: () => false,
     withBotActivity: (_options, execute) => execute(),
     validBotId: () => true, assertWorkspaceDispatch() {}, desktopChatSource: bot => bot.messages.at(-1),
@@ -26,7 +27,7 @@ function fixture(run) {
     desktopChildDrainRequired: () => false, recordBotCall() {}, jevAdvice: () => ({ observeMessage() {} }),
     assertDesktopTurn(controller) { if (controller.signal.aborted) throw Object.assign(new Error('stopped'), { code: 'ABORTED' }); },
     desktopTurnCanPublish: controller => !controller.signal.aborted,
-    companionOutcomes: new Map(), desktopCompanion: null,
+    companionOutcomes: new Map(), desktopCompanion: null, supervisor: null,
     stageDesktopTerminal(_event, controller, channel, payload, notificationKind) { controller.desktopTerminal = { channel, payload, notificationKind }; },
     publishDesktopCompletion(_event, controller, result) { outputs.push({ terminal: controller.desktopTerminal, result }); },
     store: { save: () => ({ ok: true }) }, replaceCurrentState: next => { context.currentState = next; },
@@ -46,11 +47,93 @@ function fixture(run) {
     commitState: next => { context.currentState = next; return { ok: true }; }, authorize: () => true,
     checkpoint: () => ({}), isBusy: id => [...context.streams.values()].some(controller => controller.botId === id), projectCompletion: projectAguiCompletion });
   vm.createContext(context);
-  vm.runInContext(slice('function finishCompanionRun(', 'function openCompanionBot(') + slice('function launchAguiDesktopChat(', 'async function acceptDesktopChat(') + slice('async function acceptDesktopChat(', 'function runLocalQueuedTask('), context);
+  vm.runInContext(slice('function assertHardwareAdmission(', 'function stageDesktopTerminal(') + slice('async function stopDesktopChat(', 'function registerIpc(') + slice('function finishCompanionRun(', 'function openCompanionBot(') + slice('function launchAguiDesktopChat(', 'async function acceptDesktopChat(') + slice('async function acceptDesktopChat(', 'function runLocalQueuedTask('), context);
   return { context, outputs, requests, row, connections, events, event: { sender: { isDestroyed: () => false, send: (channel, payload) => outputs.push({ channel, payload }) } },
     request: extra => ({ botId: 'writer', streamId: 'chat-owned', sourceMessageId: 'source', messages: [{ role: 'system', content: 'UNTRUSTED-CONTEXT' }, { role: 'user', content: 'persisted instruction' }], ...extra }),
     async settle() { for (let i = 0; i < 8; i++) { const batch = [...events]; await Promise.allSettled(batch); if (events.length === batch.length) break; } } };
 }
+
+function hardwareInput(x) {
+  const deltas = [], marks = [], speechStops = [];
+  const chat = new HardwareChat({ getTarget: () => x.context.botById('writer'), send: () => true, onReply: async () => ({ ok: true }) });
+  const delta = chat.delta.bind(chat), mark = chat.markExecution.bind(chat);
+  chat.delta = (id, text) => { deltas.push({ id, text }); return delta(id, text); };
+  chat.markExecution = id => { marks.push(id); return mark(id); };
+  x.context.hardwareRuntime = { chat, voice: { cancelSpeech: () => speechStops.push('cancel') } };
+  const ticket = chat.issue({ deviceId: 'device', sessionId: 'session', generation: 2, revision: 3, turnEpoch: 4, text: 'persisted instruction' });
+  assert(ticket);
+  return { chat, ticket, deltas, marks, speechStops };
+}
+
+test('hardware AG-UI admission marks the exact execution before transport and publishes deltas through the unified hardware owner', async () => {
+  let input;
+  const x = fixture(async (request, context) => {
+    const run = context.hardwareRuntime.chat.runFor(request.runId);
+    assert.equal(run.id, input.ticket); assert.equal(run.executionStarted, true); request.guard();
+    return { text: 'hardware confirmed answer', completion: { status: 'confirmed' }, agui: { runId: request.runId, threadId: request.threadId, outcome: 'success' } };
+  });
+  input = hardwareInput(x);
+  await x.context.acceptDesktopChat(x.event, x.request({ hardwareTicketId: input.ticket })); await x.settle();
+  assert.deepEqual(input.marks, ['chat-owned']); assert.deepEqual(input.deltas, [{ id: 'chat-owned', text: 'streamed' }]);
+  assert(x.outputs.some(output => output.channel === 'llm:delta' && output.payload.text === 'streamed'));
+  assert.equal(x.context.botById('writer').aguiConversation.messages.at(-1).content, 'hardware confirmed answer');
+});
+
+test('hardware AG-UI revocation during the first readiness await cannot register an executor or call transport', async () => {
+  const x = fixture(), input = hardwareInput(x); let release, entered, starts = 0;
+  const held = new Promise(resolve => { release = resolve; }), ready = new Promise(resolve => { entered = resolve; });
+  x.context.desktopSteering.ready = () => { entered(); return held; };
+  const start = x.context.desktopSteering.start;
+  x.context.desktopSteering.start = (...args) => { starts++; return start(...args); };
+  const accepting = x.context.acceptDesktopChat(x.event, x.request({ hardwareTicketId: input.ticket })); await ready;
+  const revoked = input.chat.invalidate(); assert.deepEqual(revoked.streamIds, ['chat-owned']);
+  release(); await assert.rejects(accepting, { code: 'HARDWARE_TICKET_STALE' });
+  assert.equal(starts, 0); assert.equal(x.requests.length, 0); assert.deepEqual(input.marks, []);
+});
+
+test('hardware AG-UI revocation after executor lease grant cannot enter its queued launch callback', async () => {
+  const x = fixture(), input = hardwareInput(x); let entered, release;
+  const granted = new Promise(resolve => { entered = resolve; }), held = new Promise(resolve => { release = resolve; });
+  const withLease = x.context.executorDispatch.withLease.bind(x.context.executorDispatch);
+  x.context.executorDispatch.withLease = (lease, callback) => withLease(lease, async () => { entered(); await held; return callback(); });
+  await x.context.acceptDesktopChat(x.event, x.request({ hardwareTicketId: input.ticket })); await granted;
+  input.chat.invalidate(); release(); await x.settle();
+  assert.equal(x.requests.length, 0); assert.deepEqual(input.marks, []);
+  assert.equal(x.context.botById('writer').aguiConversation, undefined);
+});
+
+test('AG-UI transport guard rejects revoked hardware after launch before any completion can commit', async () => {
+  let input, rejected = false;
+  const x = fixture(async (request, context) => {
+    assert.equal(context.streams.get('chat-owned').signal.aborted, false);
+    input.chat.invalidate();
+    assert.throws(() => request.guard(), { code: 'HARDWARE_TICKET_STALE' }); rejected = true;
+    return { text: 'late revoked result', completion: { status: 'confirmed' }, agui: { runId: request.runId, threadId: request.threadId, outcome: 'success' } };
+  });
+  input = hardwareInput(x);
+  await x.context.acceptDesktopChat(x.event, x.request({ hardwareTicketId: input.ticket })); await x.settle();
+  assert.equal(rejected, true); assert.equal(x.context.botById('writer').aguiConversation, undefined);
+  assert.equal(x.context.botById('writer').executorState.status, 'unknown');
+  assert.equal(x.outputs.at(-1).terminal.channel, 'llm:error');
+});
+
+test('public AG-UI stop awaits actual transport settlement, suppresses late deltas, and cancels only its hardware speech', async () => {
+  let entered, release;
+  const running = new Promise(resolve => { entered = resolve; }), held = new Promise(resolve => { release = resolve; });
+  const x = fixture(async request => {
+    entered(); await held; request.onDelta('late after abort');
+    return { text: 'late result', completion: { status: 'confirmed' }, agui: { runId: request.runId, threadId: request.threadId, outcome: 'success' } };
+  });
+  const input = hardwareInput(x);
+  await x.context.acceptDesktopChat(x.event, x.request({ hardwareTicketId: input.ticket })); await running;
+  let stopped = false; const stop = x.context.stopDesktopChat('chat-owned').then(value => { stopped = true; return value; });
+  await new Promise(resolve => setImmediate(resolve)); assert.equal(stopped, false); assert.deepEqual(input.speechStops, ['cancel']);
+  assert.equal(x.context.streams.get('chat-owned').signal.aborted, true);
+  release(); assert.equal((await stop).executorProof.source, 'controller-execution'); await x.settle();
+  assert.equal(input.deltas.length, 1); assert.equal(x.outputs.some(output => output.channel === 'llm:delta' && output.payload.text === 'late after abort'), false);
+  assert.equal(x.context.botById('writer').aguiConversation, undefined);
+  await x.context.stopDesktopChat('unrelated'); assert.deepEqual(input.speechStops, ['cancel']);
+});
 
 test('desktop AG-UI uses only persisted text, publishes real deltas and commits successful scoped history', async () => {
   const x = fixture(); await x.context.acceptDesktopChat(x.event, x.request()); await x.settle();

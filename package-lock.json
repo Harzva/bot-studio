@@ -22,7 +22,11 @@
         "jose": "6.2.12",
         "playwright-core": "1.62.1",
         "rxjs": "7.8.1",
-        "semver": "7.8.5"
+        "semver": "7.8.5",
+        "ws": "8.22.0",
+        "opusscript": "0.1.1",
+        "pinyin-pro": "3.29.5",
+        "sherpa-onnx-node": "1.13.8"
       },
       "devDependencies": {
         "@electron/packager": "^20.3.0",
@@ -11532,6 +11536,18 @@
       "peerDependencies": {
         "zod": "^3.25.28 || ^4"
       }
+    },
+    "node_modules/opusscript": {
+      "version": "0.1.1",
+      "resolved": "https://registry.npmjs.org/opusscript/-/opusscript-0.1.1.tgz",
+      "integrity": "sha512-mL0fZZOUnXdZ78woRXp18lApwpp0lF5tozJOD1Wut0dgrA9WuQTgSels/CSmFleaAZrJi/nci5KOVtbuxeWoQA==",
+      "license": "MIT"
+    },
+    "node_modules/pinyin-pro": {
+      "version": "3.29.5",
+      "resolved": "https://registry.npmjs.org/pinyin-pro/-/pinyin-pro-3.29.5.tgz",
+      "integrity": "sha512-Fk5YoRmtdHqJWqAuzYVG/NzvzeCbaG+ZEwbY6Nbps3QAIrvQQEtcm49frcyCM8i2b5najnzPDtYqrHRYTTiuwQ==",
+      "license": "MIT"
     }
   }
 }

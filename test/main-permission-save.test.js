@@ -146,15 +146,25 @@ test('actual main save preserves newer Agent settings and preferences while reta
   assert.deepEqual(f.closed, []);
 });
 
-test('a location change invalidates cards but renderer cannot author a cloud host binding', () => {
-  const f = fixture(), requested = copy(f.context.currentState);
+test('renderer location edits preserve host authority without invalidating unchanged remote cards', () => {
+  const f = fixture();
+  // Start from normalized host records so full equality detects unrelated changes.
+  for (const bot of f.context.currentState.bots) Object.assign(bot, { messages: [], files: [], memory: { journal: [] } });
+  f.context.currentState.bots[1].executionLocation = 'local';
+  const before = copy(f.context.currentState), requested = copy(before);
   let cleared = 0; f.context.remoteTaskProjection.clear = () => cleared++;
   requested.bots[1].executionLocation = 'node'; requested.bots[1].nodeHostId = 'owned_host';
   assert.equal(f.save(requested).ok, true);
-  assert.equal(cleared, 1);
-  assert.deepEqual(f.pushed.map(event => event.channel), ['task:snapshot', 'state:changed']);
-  assert.equal(f.pushed[1].state.bots[1].nodeHostId, undefined);
+  assert.equal(cleared, 0);
+  assert.deepEqual(f.pushed.map(event => event.channel), ['state:changed']);
+  assert.equal(f.pushed[0].state.bots[1].executionLocation, 'local');
+  assert.equal(f.pushed[0].state.bots[1].nodeHostId, undefined);
+  assert.equal(f.saved[0].bots[1].executionLocation, 'local');
   assert.equal(f.saved[0].bots[1].nodeHostId, undefined);
+  assert.deepEqual(f.saved[0].bots, before.bots);
+  assert.deepEqual(copy(f.context.currentState.bots), before.bots);
+  assert.equal(requested.bots[1].executionLocation, 'node', 'caller snapshot remains untouched');
+  assert.equal(requested.bots[1].nodeHostId, 'owned_host');
   assert.deepEqual(f.closed, []);
 });
 
@@ -203,7 +213,16 @@ test('invalid snapshots do not write or acquire resources', () => {
 });
 
  test('stale renderer save cannot overwrite an acknowledged explicit cloud host assignment', () => {
-  const f = fixture(); f.context.currentState.bots[1].executionLocation = 'node'; f.context.currentState.bots[1].nodeHostId = 'owned_b';
-  const requested = copy(f.context.currentState); requested.bots[1].nodeHostId = 'owned_a';
+  const f = fixture();
+  for (const bot of f.context.currentState.bots) Object.assign(bot, { messages: [], files: [], memory: { journal: [] } });
+  f.context.currentState.bots[1].executionLocation = 'node'; f.context.currentState.bots[1].nodeHostId = 'owned_b';
+  const before = copy(f.context.currentState);
+  const requested = copy(before); requested.bots[1].nodeHostId = 'owned_a'; requested.bots[1].executionLocation = 'local';
+  let cleared = 0; f.context.remoteTaskProjection.clear = () => cleared++;
   assert.equal(f.save(requested).ok, true); assert.equal(f.context.currentState.bots[1].nodeHostId, 'owned_b');
+  assert.equal(f.context.currentState.bots[1].executionLocation, 'node');
+  assert.deepEqual(copy(f.context.currentState.bots), before.bots);
+  assert.equal(cleared, 0);
+  assert.deepEqual(f.pushed.map(event => event.channel), ['state:changed']);
+  assert.deepEqual(f.closed, []);
  });

@@ -50,15 +50,22 @@ function createMobileWebAuth({ home, now = Date.now } = {}) {
   if (!path.isAbsolute(home || '') || typeof now !== 'function') fail('MOBILE_INVALID', 400);
   const dir = path.join(home, 'mobile-web'), file = path.join(dir, 'devices.json');
   let data = { version: 1, devices: [] }, pending = null, closed = false;
+  const listeners = new Set();
+  function notify(event) {
+    for (const listener of [...listeners]) {
+      try { const result = listener(Object.freeze(event)); if (result && typeof result.catch === 'function') result.catch(() => {}); } catch (_) {}
+    }
+  }
   try {
     if (fs.existsSync(dir)) privateDirectory(dir);
     try { data = readState(file); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   } catch (_) { fail('MOBILE_STATE_UNAVAILABLE', 503); }
   const ready = () => { if (closed) fail('MOBILE_CLOSED', 503); };
-  function commit(next) {
+  function commit(next, event = { type: 'commit' }) {
     ready();
     try { privateDirectory(dir); writeJson(file, next); data = next; }
     catch (_) { fail('MOBILE_STATE_UNAVAILABLE', 503); }
+    notify(event);
   }
   function publicDevice(d) {
     return { id: d.id, name: d.name, botIds: [...d.botIds], createdAt: d.createdAt, expiresAt: d.expiresAt, revokedAt: d.revokedAt };
@@ -78,6 +85,15 @@ function createMobileWebAuth({ home, now = Date.now } = {}) {
         principal.botIds.some(id => !d.botIds.includes(id))) fail();
     return { id: d.id, botIds: [...d.botIds] };
   }
+  function register(ids, deviceLabel) {
+    const live = data.devices.filter(d => d.revokedAt === null && d.expiresAt > now());
+    if (live.length >= 100) fail('MOBILE_DEVICE_LIMIT', 409);
+    const credential = crypto.randomBytes(32).toString('base64url'), createdAt = now();
+    const d = { id: 'device_' + crypto.randomBytes(16).toString('hex'), name: deviceLabel, botIds: [...ids],
+      createdAt, expiresAt: createdAt + 30 * 86400000, revokedAt: null, tokenHash: digest(credential) };
+    commit({ version: 1, devices: [...live, d] });
+    return { credential, principal: { id: d.id, botIds: [...d.botIds] }, device: publicDevice(d) };
+  }
   return {
     createPairing(input = {}, { baseUrl } = {}) {
       ready();
@@ -92,14 +108,16 @@ function createMobileWebAuth({ home, now = Date.now } = {}) {
     exchange(token, deviceName) {
       ready();
       if (typeof token !== 'string' || !TOKEN.test(token) || !pending || pending.expiresAt <= now() || !equal(pending.hash, digest(token))) fail();
-      const deviceLabel = name(deviceName, pending.name);
-      const live = data.devices.filter(d => d.revokedAt === null && d.expiresAt > now());
-      if (live.length >= 100) fail('MOBILE_DEVICE_LIMIT', 409);
-      const credential = crypto.randomBytes(32).toString('base64url'), createdAt = now();
-      const d = { id: 'device_' + crypto.randomBytes(16).toString('hex'), name: deviceLabel, botIds: [...pending.botIds],
-        createdAt, expiresAt: createdAt + 30 * 86400000, revokedAt: null, tokenHash: digest(credential) };
-      commit({ version: 1, devices: [...live, d] }); pending = null;
-      return { token: credential, principal: { id: d.id, botIds: [...d.botIds] }, csrf: digest('openbot-mobile-csrf:' + credential), device: publicDevice(d) };
+      const request = pending, deviceLabel = name(deviceName, request.name);
+      const result = register(request.botIds, deviceLabel); if (pending === request) pending = null;
+      return { token: result.credential, principal: result.principal, csrf: digest('openbot-mobile-csrf:' + result.credential), device: result.device };
+    },
+    // Trusted desktop callers only. The random browser credential is discarded.
+    createDevice(input = {}) {
+      ready();
+      if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(k => !['botIds', 'name'].includes(k))) fail('MOBILE_INVALID', 400);
+      const result = register(botIds(input.botIds), name(input.name, '原生手机'));
+      return { principal: result.principal, device: result.device };
     },
     authenticate,
     assertPrincipal,
@@ -110,11 +128,19 @@ function createMobileWebAuth({ home, now = Date.now } = {}) {
       ready();
       if (typeof id !== 'string' || !/^device_[a-f0-9]{32}$/.test(id)) fail('MOBILE_INVALID', 400);
       if (!data.devices.some(d => d.id === id)) fail('MOBILE_NOT_FOUND', 404);
-      commit({ version: 1, devices: data.devices.map(d => d.id === id ? { ...d, revokedAt: d.revokedAt ?? now() } : d) });
+      commit({ version: 1, devices: data.devices.map(d => d.id === id ? { ...d, revokedAt: d.revokedAt ?? now() } : d) }, { type: 'revoke', principalId: id });
       return { ok: true };
     },
     clearPairing() { pending = null; },
-    close() { pending = null; closed = true; }
+    onChange(listener) {
+      ready();
+      if (typeof listener !== 'function') fail('MOBILE_INVALID', 400);
+      listeners.add(listener); return () => listeners.delete(listener);
+    },
+    close() {
+      if (closed) return;
+      pending = null; closed = true; notify({ type: 'close' }); listeners.clear();
+    }
   };
 }
 module.exports = { createMobileWebAuth };

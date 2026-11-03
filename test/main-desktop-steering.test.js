@@ -67,12 +67,14 @@ async function fixture(t, options = {}) {
   const sandbox = {
     ...require('../src/context-compact'),
     superbotEnabled: () => false,
+    syncReplySpeechContext() {},
     withBotActivity: (input, execute) => { calls.push([input.bot.id, input.source]); return execute(); },
     fs, path, crypto, Buffer, console, process, AbortController, Set, Map, SETTINGS_TOOL_NAMES, OWNER_SETTING_CHANNELS, SUPERVISION_TOOLS,
     // runAgentChat resolves this local dependency before entering the owned
     // native runner. Keep the seam explicit; never load an unreviewed module or
     // start a real CLI from this routing/lifecycle fixture.
     require: id => {
+      if (id === './src/native-mac-computer-turn') return require(id.replace('./src/', '../src/'));
       assert.equal(id, './src/dsh-module');
       return { resolveDshNodeExecutable: () => process.execPath };
     },
@@ -93,7 +95,7 @@ async function fixture(t, options = {}) {
     supervisor: options.supervisor ? { syncAuthority() {}, ...options.supervisor } : null,
     // Production declares these bindings before state replacement. Inactive
     // services are null; omitting either makes optional chaining throw in the VM.
-    botServiceManager: null, feishuManager: null, codexHomeRuntime: null,
+    botServiceManager: null, feishuManager: null, codexHomeRuntime: null, hardwareRuntime: null, desktopPluginHost: null, closeMacComputerTurn: async () => {},
     currentState: state, store, executionClosing: false, profileWriteBlocked: false,
     unifiedProfileShutdownFence: false, inFlightWorkbenchIpc: new Set(),
     win: { isDestroyed: () => false, webContents: sender }, ipcMain: { handle: (channel, handler) => ipc.set(channel, handler) },
@@ -229,7 +231,7 @@ test('actual API correction requires explicit stop and review, preserves input, 
   assert.equal(f.modelCalls[0].onDelta, undefined, 'chatOnce never installs an unguarded streaming delta callback');
   assert.equal(f.sandbox.desktopTurnCanPublish(oldController), true, 'refusal leaves the active task current');
   assert.equal(f.agentCalls[0].maxSteps, 8);
-  assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'phone_observe', 'phone_act', 'feishu_phone_targets', 'feishu_phone_notify']);
+  assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', 'feishu_phone_targets', 'feishu_phone_notify']);
   assert.equal(typeof f.agentCalls[0].deps.settingsDescribe, 'function');
   assert.equal(f.agentCalls[0].deps.appObserve, undefined, 'capture adapter remains disabled in routing fixture');
   const disk = JSON.parse(fs.readFileSync(path.join(f.dir, 'coord', 'desktop-steering.json')));

@@ -50,7 +50,7 @@ const sandboxPolicy = cwd => ({ type: 'workspaceWrite', writableRoots: [cwd], ne
 // replay, fresh fallback or retry is permitted after uncertain dispatch.
 class CodexAppServerClient {
   constructor({ bin = 'codex', cwd = process.cwd(), env = process.env, spawn = spawnChild,
-    onPermission, onAccountNotification, beforeExecute, credentialStore, mcpServers, runtimeAuthorization, timeoutMs = 180000, requestTimeoutMs = 15000, killGraceMs = 350,
+    onPermission, onAccountNotification, beforeExecute, credentialStore, mcpServers, macComputerSessionIdentity, runtimeAuthorization, timeoutMs = 180000, requestTimeoutMs = 15000, killGraceMs = 350,
     maxLineBytes = 4 * 1024 * 1024, maxOutputBytes = 8 * 1024 * 1024, [PLAN_PREFLIGHT]: planPreflight = false } = {}) {
     Object.assign(this, { bin, env, spawn, onPermission, onAccountNotification, beforeExecute, timeoutMs, requestTimeoutMs,
       killGraceMs, maxLineBytes, maxOutputBytes });
@@ -67,12 +67,18 @@ class CodexAppServerClient {
     if (this.runtimeAuthorization) this.launchArgs.push(...this.runtimeAuthorization.providerArgs);
     const trustedMcp = normalizeMcpServers(mcpServers);
     this.trustedMcp = trustedMcp;
+    this.macComputerSessionIdentity = macComputerSessionIdentity;
+    this.macToolOnly = trustedMcp.some(s => s.name === 'openbot_computer');
+    if (this.macToolOnly) {
+      require('./mac-computer-tools').macComputerSessionIdentity(macComputerSessionIdentity, trustedMcp.filter(s => s.name === 'openbot_computer'));
+      this.launchArgs.push('-c', 'features.multi_agent=false');
+    }
     if (this.runtimeAuthorization) {
       const secret = JSON.stringify(this.runtimeAuthorization.env.ACCESS_TOKEN).slice(1, -1);
       if (trustedMcp.some(server => server.env.some(entry => entry.name.toUpperCase() === 'ACCESS_TOKEN')) ||
           trustedMcp.length && JSON.stringify(trustedMcp).includes(secret)) throw failure('CHATGPT_MCP_CREDENTIAL_FORWARDING');
     }
-    appendMcpArgs(this.launchArgs, { id: 'codex' }, trustedMcp);
+    appendMcpArgs(this.launchArgs, { id: 'codex' }, trustedMcp, macComputerSessionIdentity);
     this.cwd = fs.realpathSync(path.resolve(cwd));
     if (!fs.statSync(this.cwd).isDirectory()) throw failure('CODEX_CWD_INVALID');
     this.pending = new Map(); this.nextId = 1; this.buffer = ''; this.thread = null;
@@ -85,6 +91,7 @@ class CodexAppServerClient {
     if (this.closed || this.closing || this.terminalError) throw this.terminalError || failure('CODEX_CLIENT_CLOSED');
     if (signal?.aborted) throw failure('ABORTED');
     this.runtimeAuthorization?.guard();
+    if (this.trustedMcp.some(s => s.name === 'openbot_computer')) require('./mac-computer-tools').macComputerSessionIdentity(this.macComputerSessionIdentity, this.trustedMcp.filter(s => s.name === 'openbot_computer'));
     checkBeforeExecute({ signal, beforeExecute: this.beforeExecute });
     if (beforeExecute) checkBeforeExecute({ signal, beforeExecute });
   }
@@ -100,7 +107,7 @@ class CodexAppServerClient {
       let expectedConfiguration;
       if (this.runtimeAuthorization && !this.planPreflight) {
         const preflight = new CodexAppServerClient({ bin: this.bin, cwd: this.cwd, env: this.env, spawn: this.spawn,
-          runtimeAuthorization: this.runtimeAuthorization, credentialStore: 'file', mcpServers: this.trustedMcp,
+          runtimeAuthorization: this.runtimeAuthorization, credentialStore: 'file', mcpServers: this.trustedMcp, macComputerSessionIdentity: this.macComputerSessionIdentity,
           beforeExecute: this.beforeExecute, requestTimeoutMs: this.requestTimeoutMs, killGraceMs: this.killGraceMs,
           maxLineBytes: this.maxLineBytes, maxOutputBytes: this.maxOutputBytes, [PLAN_PREFLIGHT]: true });
         this.preflightClient = preflight;
@@ -133,9 +140,16 @@ class CodexAppServerClient {
       this.write({ method: 'initialized', params: {} });
       this.initialization = { version: version ? version.slice(1, 4).join('.') : null, transport: 'appserver' };
       if (this.runtimeAuthorization) await this._checkPlanConfiguration(expectedConfiguration);
+      if (this.macToolOnly) await this._checkMacToolPolicy();
       this.ready = true;
       return this.initialization;
     } catch (error) { this.fail(error); await this.close(); throw error; }
+  }
+  async _checkMacToolPolicy() {
+    this.guard();
+    const result = await this._request('config/read', { includeLayers: false, cwd: this.cwd });
+    this.guard();
+    if (result?.config?.features?.multi_agent !== false) throw failure('CODEX_MAC_MULTI_AGENT_ENABLED');
   }
   async _checkPlanConfiguration(expected = this.configIdentity) {
     this.guard();
@@ -239,12 +253,14 @@ class CodexAppServerClient {
     try {
       await this.initialize(); this.guard();
       if (this.runtimeAuthorization) await this._checkPlanConfiguration();
+      if (this.macToolOnly) await this._checkMacToolPolicy();
       // Both installed schemas were generated and inspected. Metadata-only
       // resume is present in 0.163; 0.149 must omit this newer parameter.
       const parts = this.initialization.version?.split('.').map(Number);
       const excludeTurns = parts && (parts[0] > 0 || parts[1] >= 163);
       const result = await this._request('thread/' + mode, { cwd: this.cwd, sandbox: 'workspace-write',
         approvalPolicy: 'on-request', approvalsReviewer: 'user', ...(model ? { model } : {}),
+        ...(this.macToolOnly ? { config: { 'features.multi_agent': false } } : {}),
         ...(mode !== 'start' ? { threadId, ...(excludeTurns ? { excludeTurns: true } : {}) } : {}) });
       const native = result?.thread;
       if (!token(native?.id) || (mode === 'resume' && native.id !== threadId) ||

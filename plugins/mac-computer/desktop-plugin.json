@@ -1,0 +1,129 @@
+{
+  "schema": "openbot.desktop-plugin/1",
+  "id": "mac-computer",
+  "name": "Mac Computer",
+  "version": "0.3.0",
+  "hostApi": ">=1.1.0 <2.0.0",
+  "platforms": [
+    "darwin"
+  ],
+  "architectures": [
+    "arm64"
+  ],
+  "minimumOS": {
+    "darwin": "23.0.0"
+  },
+  "runtime": {
+    "kind": "node-process",
+    "node": ">=22 <23",
+    "nativeAddons": false
+  },
+  "entry": "worker.cjs",
+  "dataVersion": 1,
+  "capabilities": [
+    "computer.control"
+  ],
+  "contributions": {
+    "tools": [
+      {
+        "id": "computer.execute",
+        "title": "Mac 应用窗口操作",
+        "method": "execute",
+        "description": "由 mac_computer 专用宿主绑定窗口、审批、快照和取消。",
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "status",
+                "list",
+                "activate",
+                "observe",
+                "click",
+                "type",
+                "key",
+                "scroll",
+                "release"
+              ]
+            },
+            "query": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "description": "Only list: filter application names or window titles, especially when the previous list was truncated."
+            },
+            "targetId": {
+              "type": "string",
+              "minLength": 32,
+              "maxLength": 32
+            },
+            "snapshotId": {
+              "type": "string",
+              "minLength": 32,
+              "maxLength": 32
+            },
+            "elementIndex": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 399,
+              "description": "Only type or unmodified Left/Right: explicit focused native text target returned in semanticTextTargets by observe. Requires the native text guard; no pixel-failure fallback."
+            },
+            "x": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 32768
+            },
+            "y": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 32768
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "up",
+                "down",
+                "left",
+                "right"
+              ]
+            },
+            "amount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10,
+              "description": "Scroll lines, default 3. One input event per action."
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "computer.control"
+        ]
+      }
+    ],
+    "actions": [],
+    "settings": [],
+    "panels": []
+  },
+  "nativeHelpers": [
+    {
+      "id": "computer",
+      "path": "bin/dsh-cua-native",
+      "sha256": "e91608417cea9947044fbf5800e9050bee9e013741a209b141411e2a68a39582"
+    }
+  ]
+}

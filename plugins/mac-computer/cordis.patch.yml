@@ -1,0 +1,2 @@
+# The Desktop Host API owns this plugin. It declares no model runtime services.
+{}

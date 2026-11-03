@@ -1,0 +1,603 @@
+{
+  "schema": 1,
+  "repository": "https://github.com/deepseek-ai/deepseek-harness",
+  "commit": "687f282e8625c6b8d11ff58211a90524be2e4317",
+  "upstreamDirectory": "packages/experimental/cua-macos/native",
+  "upstreamTree": "0f124748d6e40dcfb3ef7174c6913d54d7f52de3",
+  "license": "MIT",
+  "modifiedUpstreamFiles": [
+    "Sources/CuaNative/AXAccess.swift",
+    "Sources/CuaNative/AXWorker.swift",
+    "Sources/CuaNative/KeyboardInput.swift",
+    "Sources/CuaNative/NativeProtocol.generated.swift",
+    "Sources/CuaNative/Protocol.swift",
+    "Sources/CuaNative/RequestCoordinator.swift",
+    "protocol.schema.json",
+    "tests/swift/ForegroundTests.swift",
+    "generate-protocol.ts"
+  ],
+  "files": [
+    {
+      "path": ".gitignore",
+      "upstreamGitBlob": "7befc780e8a28b6076ea771e19dcb705ad96e2a8",
+      "bytes": 31,
+      "sha256": "58706335b77d31fc1ae335c6cae6055a5a3f6b5a97700944a97f294728ce52d0"
+    },
+    {
+      "path": "LICENSE.cua-driver",
+      "upstreamGitBlob": "b8b198ce3ebaa22c9f59588a80f9f1875d85b34a",
+      "bytes": 1069,
+      "sha256": "c0779290c1d4783169aa3dbfb55feb505e563ef8a004bbf55298ceffcfbda8d9"
+    },
+    {
+      "path": "Package.swift",
+      "upstreamGitBlob": "7817c5fa046f62ef84218639f01d4a0d7064ade3",
+      "bytes": 407,
+      "sha256": "73e135318596d323930fb9547b8d89e975940c5fb568334d8c2febd7b3c838fb"
+    },
+    {
+      "path": "README.i18n.yaml",
+      "upstreamGitBlob": "626dc16c0de2f7d2c27b0b5e26dd2702d1bd1068",
+      "bytes": 1152,
+      "sha256": "3f8a89bcd520a51e0387d9e9599af5c043ed132fb7e8f10b21bb75f80c355588"
+    },
+    {
+      "path": "README.md",
+      "upstreamGitBlob": "c5ce8798f4a1b20aaf9b02dfdf991305711e2b76",
+      "bytes": 23429,
+      "sha256": "0259e7055d2aef66be11efd4367b42687bf91128c734cf18755ec04d67efa9ff"
+    },
+    {
+      "path": "README.zh.md",
+      "upstreamGitBlob": "ed5a5c868733ab5b45abd9dfadce258a7ec65149",
+      "bytes": 20849,
+      "sha256": "4980e463cb581c2ed6ffdc198f80bb9f4ec5ca9be89950b517e1ade7d027d875"
+    },
+    {
+      "path": "Sources/CuaNative/AXAccess.swift",
+      "upstreamGitBlob": "dddfba458f85f630ccdd1f4d6013ac2b02e00a77",
+      "bytes": 32639,
+      "sha256": "92036dfea0676d4c8c5ef4957ddda0bd936739b01554613f7e9fd1ee19c0aba6",
+      "localSha256": "08a960143015a3474750d21584970bd226e710632e238e6046563f52de180f3f",
+      "localBytes": 44789
+    },
+    {
+      "path": "Sources/CuaNative/AXHover.swift",
+      "upstreamGitBlob": "ff398914c7b3bfab96738c5f3fde63fec2ee959a",
+      "bytes": 1741,
+      "sha256": "cbf76712463bba47be2951f94d10f4a44bd9be38953ba11fafc65e701cc830b5"
+    },
+    {
+      "path": "Sources/CuaNative/AXTextFormatter.swift",
+      "upstreamGitBlob": "8208a1b8d27c7a6f04258d9d1e2470625c7ca57f",
+      "bytes": 6198,
+      "sha256": "0aac32915d686587eb3b019bf430402a7660b48f1938bb27f4a16cf2f8ba3a1e"
+    },
+    {
+      "path": "Sources/CuaNative/AXWorker.swift",
+      "upstreamGitBlob": "80c8df17af0ee93dbd7b388912f1c6fb5c064ee4",
+      "bytes": 29641,
+      "sha256": "f389c29903405d428343d1306d940376db2ff3f6743ec6606d2d12ef1c68bd6b",
+      "localSha256": "ade7f741d224659a1a890e4f687a25d2cbcf78e7aefe21c57300374f55e2780e",
+      "localBytes": 58559
+    },
+    {
+      "path": "Sources/CuaNative/ApplicationAuthorization.swift",
+      "upstreamGitBlob": "ffe6ebc233e04df9aed6826747608f500c3ae581",
+      "bytes": 4410,
+      "sha256": "80c53f09e3648b27b4977c88aba7b0f93c444808b0693e7452a28a53083c5f8d"
+    },
+    {
+      "path": "Sources/CuaNative/ApplicationDiscovery.swift",
+      "upstreamGitBlob": "9dc1206764d996f4e3f677587981f965ee93616e",
+      "bytes": 5311,
+      "sha256": "0294e04fb06ad0020ead896224f36b8a635ccadfcfb4230a3eefec7893c37e5c"
+    },
+    {
+      "path": "Sources/CuaNative/ClipboardPaste.swift",
+      "upstreamGitBlob": "7aaf6b5aca5fecaf2e23cc4d00ba0275ec3c113b",
+      "bytes": 6976,
+      "sha256": "0661a68da416578991b29fdbea412e86fa8f9444f3c252928f9f542cf540f65a"
+    },
+    {
+      "path": "Sources/CuaNative/KeyboardInput.swift",
+      "upstreamGitBlob": "be75257f1c13385d5446027d110e7b437d162f32",
+      "bytes": 9864,
+      "sha256": "38e2565e0d8d7d5ee955c55eaded30e6732871e8b75626996c5ed46b2f8b2282",
+      "localSha256": "9320fa49934c0f1bec262cdd695cdc2ab59cb9f5f2d67134c954ec4e9c6ab7d1",
+      "localBytes": 10851
+    },
+    {
+      "path": "Sources/CuaNative/Main.swift",
+      "upstreamGitBlob": "174da1274246d125f98ef71bba432bfe89dae997",
+      "bytes": 1887,
+      "sha256": "6104f1e0c1e62098e0086afe5e87e5ff0fcf52cf01b0bd022700971b1ad740f3"
+    },
+    {
+      "path": "Sources/CuaNative/NativePlatform.swift",
+      "upstreamGitBlob": "8dd6b4f61f9f914664c2dba77363885f4bea7da5",
+      "bytes": 7246,
+      "sha256": "efbd381d3c0655304e3d6bd44d9008442ef180293365c6c777bbab319695aa51"
+    },
+    {
+      "path": "Sources/CuaNative/NativeProtocol.generated.swift",
+      "upstreamGitBlob": "a37cd0d421bd0cc1ff782c17d9c86d15cdf95735",
+      "bytes": 2347,
+      "sha256": "b5d7836a1c34ecc8708857482c280ce488733dbe74f6e81676072aae5fabddc0",
+      "localSha256": "b8bfa2d9963a7a3e2e16c3873536f601873edc8330bfdbc1f646a6bd58454631",
+      "localBytes": 2858
+    },
+    {
+      "path": "Sources/CuaNative/PIDEventPoster.swift",
+      "upstreamGitBlob": "0f8a6b4fa63975bcdd8ac246366e2aa74a450fe6",
+      "bytes": 3595,
+      "sha256": "b1a804cd6bdc588627e05e2f2667164a2c0ded7c1714a74e9eb3a2f4af6da7a3"
+    },
+    {
+      "path": "Sources/CuaNative/Protocol.swift",
+      "upstreamGitBlob": "762ecaea49cb58200836201174b48be2a6d26b2d",
+      "bytes": 4765,
+      "sha256": "d762f075c359f3f46aaee356c1310baa2bf12d798ef5d0a677f664d00501bbfa",
+      "localSha256": "8268d95f35d2a6fb127aae1818598c6f07096f783a5b6b130719c2619fb74104",
+      "localBytes": 5608
+    },
+    {
+      "path": "Sources/CuaNative/RequestAdmission.swift",
+      "upstreamGitBlob": "08bd3b7f6daa1888a83df376cb1b0bd483a24d8e",
+      "bytes": 3350,
+      "sha256": "ffec23de20a0784d0cd445a4f49dd0089e7aeb4d2a5ac4b6f524d62d01e88a38",
+      "localSha256": "721612a850e5766a82c257ab016d0a7a81dd9f265b2b09860fbbee98a0ce333e",
+      "localBytes": 4049
+    },
+    {
+      "path": "Sources/CuaNative/RequestCoordinator.swift",
+      "upstreamGitBlob": "ae9969cb1d2fa0866ab64c46900ccc5a048f5cb0",
+      "bytes": 13429,
+      "sha256": "585f22d1dea39335afcc309328a6f67c51df29310aff35fe5095e6829efbf2e5",
+      "localSha256": "e400523ebdd876c9e048d733a3796eb6bbc2a5bd4bfec3f6042bc7489c4101b1",
+      "localBytes": 17057
+    },
+    {
+      "path": "Sources/CuaNative/RequestScheduler.swift",
+      "upstreamGitBlob": "54671b12d434c00a7a8fa43068aa2938ef038516",
+      "bytes": 4127,
+      "sha256": "0b169e9a166011a117f92383bdae97e25e81036277679c607c9d745dad1785e6"
+    },
+    {
+      "path": "Sources/CuaNative/Runtime.swift",
+      "upstreamGitBlob": "e38ece600d7cffdfa3ec0d9c6195b277349c5d62",
+      "bytes": 9238,
+      "sha256": "39dcc3b004189a5331eb37425eeff87b7dc2adfa5a6f8e93b8fb25412944968f",
+      "localSha256": "2acc02b93434a688577e1bf9dc7b9966a5fae88d5fad15ee05f84ae9cb1e7f90",
+      "localBytes": 9500
+    },
+    {
+      "path": "Sources/CuaNative/ScreenshotTrace.swift",
+      "upstreamGitBlob": "a65c108be965fcfc5fafa87e21a913defecfc82b",
+      "bytes": 1895,
+      "sha256": "649f73f77374a62ab400e65e9a8ce9e226d2727a4debfbac23b3d85f6e410228"
+    },
+    {
+      "path": "Sources/CuaNative/SharedHelperProxy.swift",
+      "upstreamGitBlob": "cffb83da0ee6621ee7360eda2e1251ef20c22883",
+      "bytes": 8377,
+      "sha256": "be099ed46386ef2d48e93f64af2d07e946c959947aa3aff42fd5ca4735ccf584"
+    },
+    {
+      "path": "Sources/CuaNative/SharedHelperRuntime.swift",
+      "upstreamGitBlob": "8cb9a84b5047232f11f696b387f2a39eb88404ee",
+      "bytes": 15857,
+      "sha256": "f1b6e3660e444cbf9599f9e374b3f2513dee1765cd4965cbb2f8532034826f11"
+    },
+    {
+      "path": "Sources/CuaNative/SharedHelperServer.swift",
+      "upstreamGitBlob": "2de82bce2c38b81aa06f480d76f6e99f29233c43",
+      "bytes": 9065,
+      "sha256": "c7bb295974f6db45bc61e5b3201abcd137fcfdb14f076e80611d3768f1897089"
+    },
+    {
+      "path": "Sources/CuaNative/TextSelection.swift",
+      "upstreamGitBlob": "6f0f9994f812efd870c84ee3268c53e4c35b7460",
+      "bytes": 2217,
+      "sha256": "80c048840ffc363160afe9882caa0ce378ade6f70631643096173b81beb94759"
+    },
+    {
+      "path": "Sources/CuaNative/WindowCapture.swift",
+      "upstreamGitBlob": "a61960d2eab480f5879d38ee2167a85536c24a2a",
+      "bytes": 9293,
+      "sha256": "511af449a58e788ed069cddc80743edd9c3937f88519e62000b86dadb9cd8779",
+      "localSha256": "22efa32022c78d894c7cdb4421a27a9ddd8b634cff8e21d482a10a4bc9baaeb6",
+      "localBytes": 11573
+    },
+    {
+      "path": "Sources/CuaNative/WindowGeometry.swift",
+      "upstreamGitBlob": "1c9e0a4625b8ec48c94d1878f035c244fd240010",
+      "bytes": 3080,
+      "sha256": "480dc92f84bd1c3dcb8e9c926da6fba60e19da2400683a0acfe338b9fcae8ad6"
+    },
+    {
+      "path": "Sources/CuaNative/WindowPointerInput.swift",
+      "upstreamGitBlob": "2dc34a1b27c1439c80f4872fa22bebac224c2885",
+      "bytes": 14505,
+      "sha256": "016cea2a421e492bc4a05504a60b629a1cd75ab99fbb1c4d04605326f8542183"
+    },
+    {
+      "path": "Sources/CuaNative/WindowSpaces.swift",
+      "upstreamGitBlob": "a641111608388d5dad4fb3f838e3dbcef556dec1",
+      "bytes": 6544,
+      "sha256": "782f7ee583cb0490cfb0c62a06a90f2153825e6caaa87bfe2b6dac457b9e3b61",
+      "localSha256": "bf07e536279f4624d263cc0ec329c83de05039dd35967e0b673519ace35f4be9",
+      "localBytes": 8299
+    },
+    {
+      "path": "generate-protocol.ts",
+      "upstreamGitBlob": "0dc674d4c3446f5b2f65571da3996e0b208d99ae",
+      "bytes": 5437,
+      "sha256": "0e6b086643deaf854338107777e871d7a276c0572ed0f30d1b840fc167d272ce",
+      "localSha256": "7d361eee28d10186229f6db2f4905b6072d9ad927280a19393ce37d7679aa6f3",
+      "localBytes": 7421
+    },
+    {
+      "path": "protocol.schema.json",
+      "upstreamGitBlob": "8282bd575054d4346ccb31cb118c01bb759139cf",
+      "bytes": 23946,
+      "sha256": "f04bb6d43991625a5b47a159c035b21daf342838ce147074bc0cc6913d7079e8",
+      "localSha256": "0e2edfb75fa51931bdaebb686e9397df032a61185d3f88239332045f2a6eab0c",
+      "localBytes": 32302
+    },
+    {
+      "path": "tests/AxlessFixture.swift",
+      "upstreamGitBlob": "bb5f89f45264e12ce4c95b2a5707545f15e8767d",
+      "bytes": 4857,
+      "sha256": "3f4521fcc2a4c4293efec40170c677f646914202ee8e0f897c0c25b76a71605c"
+    },
+    {
+      "path": "tests/CapabilitiesFixture.swift",
+      "upstreamGitBlob": "babf40415f13f2d067eb2ecf979bd4e823352087",
+      "bytes": 7102,
+      "sha256": "5b3136375f44ef95a629bb421a2944c54b57da9dd7b8c15f148817c3f96e94c6"
+    },
+    {
+      "path": "tests/Fixture.swift",
+      "upstreamGitBlob": "930f7df5d255a15b26ae174db3d0747b1e9c2593",
+      "bytes": 13138,
+      "sha256": "01637b5a4e212c382ffbe12b538a70df40509f23f13c94c773ddf53edf248c9a"
+    },
+    {
+      "path": "tests/PasteFixture.swift",
+      "upstreamGitBlob": "301b72939e70c773d71c8e4f25a18d760be6aef9",
+      "bytes": 2526,
+      "sha256": "8ba25378d9ff7682007a628bebc0c817e6cfbb47a7fd9d947493eaee9321702f"
+    },
+    {
+      "path": "tests/axless_e2e.py",
+      "upstreamGitBlob": "dbd11183dbe12d7419e0b880f25dad66dc67174d",
+      "bytes": 10971,
+      "sha256": "0d9be3ae08a87f0160231349d37d4a1ef00fb74ba07d156d3e27895441d296e3"
+    },
+    {
+      "path": "tests/blender_keyboard_e2e.py",
+      "upstreamGitBlob": "755fcf7f8262db248ed37fef1a9d41401d93ae5b",
+      "bytes": 17841,
+      "sha256": "04e491c6d8901e0e8bf00a53f4a9c0f7735a94c250a44c4224fd19fd7d66ff91"
+    },
+    {
+      "path": "tests/blender_keyboard_fixture.py",
+      "upstreamGitBlob": "0dde221e82270b4540795e3f8b8313a351682a6a",
+      "bytes": 6223,
+      "sha256": "17c34222db5e11b66d500931b24b2a7bf9f8225556ce87b9954469ed46f07752"
+    },
+    {
+      "path": "tests/capabilities_e2e.py",
+      "upstreamGitBlob": "6050745c5d39912f23771d7a9e3d3f766c517904",
+      "bytes": 7709,
+      "sha256": "83525d7ebb81c46bb9d09896e40d3442823f230f9a978a0036bbe7fb006ba434"
+    },
+    {
+      "path": "tests/e2e.py",
+      "upstreamGitBlob": "40d597b06db38d2cfe4b845debd248858f460239",
+      "bytes": 20836,
+      "sha256": "931874db06e385cc2cd1080dad4179567bc539492a3a288b1a38d32855495311"
+    },
+    {
+      "path": "tests/electron-fixture.html",
+      "upstreamGitBlob": "b5caa544211574e934d17531ad8ff4d08a690b7a",
+      "bytes": 2885,
+      "sha256": "5d55783926a948dfa6bcab65c84b8eb0d75ec672fbd9c004b615e03e6e444353"
+    },
+    {
+      "path": "tests/electron-fixture.mjs",
+      "upstreamGitBlob": "60d7026e2d35bd45a705f73ab39561f50f47d641",
+      "bytes": 2256,
+      "sha256": "f238b3fd67e4259c73c254d8ec91459c3f056beeff9a9bcd0b873bdb01eb3ae8"
+    },
+    {
+      "path": "tests/electron_e2e.py",
+      "upstreamGitBlob": "0871767683af4cdf3b00189c672ed33f8debec41",
+      "bytes": 11426,
+      "sha256": "c12ace5dfb4b758f5051ae6ba20f82c06e6dbfaee9a2d868ba6cbef31e1efb11"
+    },
+    {
+      "path": "tests/native_test_support.py",
+      "upstreamGitBlob": "61d1b6aa4073b51e51ffb424ea991e807f73a188",
+      "bytes": 3463,
+      "sha256": "f4f9b28b72cb68ad9989916b7504405eec88a465c5a744b12696ecc0367224f1"
+    },
+    {
+      "path": "tests/observation_benchmark.py",
+      "upstreamGitBlob": "9f2ce3e496c9c80739692b63778b277e1e69ae1e",
+      "bytes": 22229,
+      "sha256": "ef8e6af7f8323ac7b1767d4766fd3d94678afbbbb0e6ae6792e8f9c8f9454a41"
+    },
+    {
+      "path": "tests/paste_e2e.py",
+      "upstreamGitBlob": "6a8fe15fe1d267d9794e8dd007151277ceff83fb",
+      "bytes": 3867,
+      "sha256": "e0669da48083f5681724fbe83090c070405e01d5d3295c2588b4ab5494c5822c"
+    },
+    {
+      "path": "tests/protocol_e2e.py",
+      "upstreamGitBlob": "47337213f0de995d90d95c842a52580ffd915719",
+      "bytes": 11013,
+      "sha256": "b702b5fb17aca102dea617d7c39f98e5527f2f2d6b45dff1a9b815de0e1e76b7"
+    },
+    {
+      "path": "tests/shared_helper_e2e.py",
+      "upstreamGitBlob": "85a74e7e64f56f37aee628803d1a1872629e570a",
+      "bytes": 12506,
+      "sha256": "588495ae6455b0c0e206f753577b28e50ff52036ccd0839287434d9aa1e3e804"
+    },
+    {
+      "path": "tests/swift/AXFailureTests.swift",
+      "upstreamGitBlob": "d0a2264c815b7f140a605e77ca42baa9ce6f3c57",
+      "bytes": 8306,
+      "sha256": "c5d59e5cadda4af2d52cd74988188da8b17af1afe53e6bc4d899aae95bac71d6"
+    },
+    {
+      "path": "tests/swift/AXTextFormatterTests.swift",
+      "upstreamGitBlob": "c6076743c2d2493c92a8e916f8ff20b90ca990c1",
+      "bytes": 5817,
+      "sha256": "84204b1431ef6885bf7e5bcc676646800bd7e0187a941655cf3a540bae1d6446"
+    },
+    {
+      "path": "tests/swift/ApplicationDiscoveryTests.swift",
+      "upstreamGitBlob": "3e81dc6bdf65cae5585dbec367a99945017311b6",
+      "bytes": 3879,
+      "sha256": "8af858eb68c3a8b22d09b46e37219319c2d336bd59671438667ab3d71c92193f"
+    },
+    {
+      "path": "tests/swift/ClipboardPasteTests.swift",
+      "upstreamGitBlob": "490b3de184c6be41c82d5ff19795cadaa91d9cf2",
+      "bytes": 6754,
+      "sha256": "128d724aac6a3a0bc953258881a22ec358287cd09307090ffc2ab09b74d6ca87"
+    },
+    {
+      "path": "tests/swift/ForegroundTests.swift",
+      "upstreamGitBlob": "4c00fa03c613b4bd962799ef86282c02e416e31c",
+      "bytes": 2662,
+      "sha256": "f432b3d5129839f5b0232cb73a890e7d1e21017981d3afe57a9b44dac0192ad2",
+      "localSha256": "b06e8d70d691886e88aa44a5eabea2b612bcc121e9270df2fed066554a5bf5df",
+      "localBytes": 6538
+    },
+    {
+      "path": "tests/swift/InputMappingTests.swift",
+      "upstreamGitBlob": "4d70f75138ac849955c277deadd813c249e54752",
+      "bytes": 1823,
+      "sha256": "6294e8d2aff25193e0992157d728f0e98fd69f6958d1282842f6d5948e5dad57"
+    },
+    {
+      "path": "tests/swift/PermissionIdentityTests.swift",
+      "upstreamGitBlob": "6c29e6afa6cc72772950d3cdb574e16be2d2012f",
+      "bytes": 990,
+      "sha256": "d1cb932e56e173fa737c685546d8806409449dd12d5c03b82990335dd455c419"
+    },
+    {
+      "path": "tests/swift/PointerTimingTests.swift",
+      "upstreamGitBlob": "b47d60417b16a51acd0fce30ff7b619407048116",
+      "bytes": 451,
+      "sha256": "d5c8a8e445c31d386c8cdfa4b637ba0cf14fa65fd77056d78e1f4463351dd24c"
+    },
+    {
+      "path": "tests/swift/ProtocolTests.swift",
+      "upstreamGitBlob": "6ebed6fb7cc142ed53ea7b52e86c6188d64eff62",
+      "bytes": 5482,
+      "sha256": "61e4dce1ee6221726a317729da3158c68401e4006beb42b5daf44758aaee01ec",
+      "localSha256": "d3da56cb2cc13fcda57c1bca49f79e20670ff3d54ac06c7568a8511ee5616f41",
+      "localBytes": 6350
+    },
+    {
+      "path": "tests/swift/ScreenshotTraceTests.swift",
+      "upstreamGitBlob": "b65e007e753c77986c4a42c06709d39e8ea43bcd",
+      "bytes": 1252,
+      "sha256": "8f7ecf34240d6764eecc789e6d3d0f5df13b76ee10fd089a8ba01bbe1f8f3fb1"
+    },
+    {
+      "path": "tests/swift/SharedHelperTests.swift",
+      "upstreamGitBlob": "4dc70ccb93347ab98524c919f17ed8a66d65578e",
+      "bytes": 4614,
+      "sha256": "c47dabe0147b57dcdf6114687a8e3f3a1492e7fb38dfb1ac6cceb71b54a676f6"
+    },
+    {
+      "path": "tests/swift/SharedSocketTests.swift",
+      "upstreamGitBlob": "47d4b30212b5c00c519eacbaf19ff2cb52943807",
+      "bytes": 2681,
+      "sha256": "203fe2f7761e7de831838e0085c417196646b06f8ecc0c004bfddba4f5922651"
+    },
+    {
+      "path": "tests/swift/SystemHoverTests.swift",
+      "upstreamGitBlob": "38f82ac4a87ae2d92632d992dad54af80ed09e1c",
+      "bytes": 1367,
+      "sha256": "b0e01098e15e8a6faca550c27a3ce63f7a0150069f8b889ddb42e3c87401f5d1"
+    },
+    {
+      "path": "tests/swift/TextSelectionTests.swift",
+      "upstreamGitBlob": "a61f1bd364fc4d94b4ec9e9b96be195b52bc475c",
+      "bytes": 2541,
+      "sha256": "b5eae59e52b8c65242420ebcf68b04d8de51b115b137f4b760aef4566b64853a"
+    },
+    {
+      "path": "tests/swift/WindowCaptureTests.swift",
+      "upstreamGitBlob": "c7607ac5560f330d75a865e73e87b8336b68a9fc",
+      "bytes": 3502,
+      "sha256": "8fcce9d472758a5602bee1207f6a57f9a613d56ce6eb81ec5a3beb33f50302f5"
+    },
+    {
+      "path": "tests/swift/WindowGeometryTests.swift",
+      "upstreamGitBlob": "33362e80a48f59396f251aee5b840308e661eb46",
+      "bytes": 4855,
+      "sha256": "ecebe3834e7194c3d05a1491ffbc7f56d0cdc05c053694cce192b9ed47c52bea"
+    },
+    {
+      "path": "tests/swift/WindowSpacesTests.swift",
+      "upstreamGitBlob": "44fb891b6e4755d1be17b6f9f98da8f77918bb73",
+      "bytes": 1353,
+      "sha256": "73e135077ea7e78d8e00abd86e6e4dd4983e4b2cc23ba00f0cfe6443944d2b78"
+    },
+    {
+      "path": "tests/test_cleanup.py",
+      "upstreamGitBlob": "e83e95959132bceba881c879abd1cba18d19a3dd",
+      "bytes": 1513,
+      "sha256": "58f8343d091fe864876a900315e7e93b21540d6ea4ada03133629be38543bb95"
+    },
+    {
+      "path": "tests/test_swift.py",
+      "upstreamGitBlob": "b39e18b4e627523dfa49f38a7e144fc8b0eff616",
+      "bytes": 1232,
+      "sha256": "6fde3a55467131023a06b4b3fbb892241cdf1ef88732e0b9aa8149d823d0d0d8"
+    },
+    {
+      "path": "tests/text_input_benchmark.py",
+      "upstreamGitBlob": "2debab598f6744970f2436ed63e7fdab1563440b",
+      "bytes": 18132,
+      "sha256": "f50d8824a3a7a660dd7a633ef0fd6a5e6221344fb27794423ff28d24e416da9d"
+    },
+    {
+      "path": "upstream.json",
+      "upstreamGitBlob": "df84ce4dbb08a92cf2df18065e5ce5a6a96122b4",
+      "bytes": 4638,
+      "sha256": "95a8a869dc0603a5b776502dfc3a35d1392b95152cc5296d85d9682a87689d90",
+      "localSha256": "2ff1227114cf85d8c32c8f4cc9892158072132a00044d2c96c958ef0a77acca9",
+      "localBytes": 4853
+    },
+    {
+      "path": "LICENSE.deepseek",
+      "upstreamPath": "LICENSE",
+      "bytes": 1065,
+      "sha256": "ebb4f09972aee8608be255debaf78451a68e95c290f55c240dec2ecfa16ea6be"
+    }
+  ],
+  "patches": [
+    {
+      "path": "patches/0001-window-scoped-keyboard.patch",
+      "description": "Strict foreground window pinning for keyboard input, explicit exact-window activation, conservative outcomes and offline fixtures"
+    },
+    {
+      "path": "patches/0002-semantic-text-guard.patch",
+      "description": "Explicit focused native semantic text preconditions, exact UTF16, immutable original AX snapshots, per-event authority checks and pure fixtures"
+    }
+  ],
+  "localFiles": [
+    {
+      "path": "LOCAL_CHANGES.md",
+      "bytes": 27002,
+      "sha256": "7d128e73da93a91c73a9a46764ceb56f9f6f4275c66384e7794f8924b7397deb"
+    },
+    {
+      "path": "Sources/CuaNative/AXSemanticTextInsertion.swift",
+      "bytes": 13015,
+      "sha256": "6f38feffd6daf6e8588f86baaa15bbb2a3c5a8ee78b035868575a5ee74143c77"
+    },
+    {
+      "path": "Sources/CuaNative/AXStructuredEvidence.swift",
+      "bytes": 17901,
+      "sha256": "46090ead0a05649073d714b6bd8e4c1d5cac62f7a929edb658a60e05f65732e9"
+    },
+    {
+      "path": "Sources/CuaNative/ContinuousClock.swift",
+      "bytes": 1888,
+      "sha256": "cca41c85fbc938e02bc956df6f49995e9bece95e54b9796f078b16b4a7003466"
+    },
+    {
+      "path": "Sources/CuaNative/KeyboardWindowGuard.swift",
+      "bytes": 3454,
+      "sha256": "70f79d518bc965df04423de57d49464ca663151756ef0cbcfffd6b65054d9e1c"
+    },
+    {
+      "path": "Sources/CuaNative/PassiveCapture.swift",
+      "bytes": 12414,
+      "sha256": "8160a7f337e1fa559a4d4c6d98260f94da70b9490628ce80ff864fe584c00ae2"
+    },
+    {
+      "path": "Sources/CuaNative/SemanticTextGuard.swift",
+      "bytes": 5984,
+      "sha256": "c7c4a6c0e22a0e9c65dbbb408cc2bfef0d6dfc126c386b8067effcfe82080fc1"
+    },
+    {
+      "path": "Sources/CuaNative/SemanticTextSnapshotCache.swift",
+      "bytes": 2593,
+      "sha256": "7b38076f8661bfd7ed9a7f1b8ee58a2bca5381dc7d60bece6f7e3f6c25cda7ea"
+    },
+    {
+      "path": "Sources/CuaNative/WindowOCR.swift",
+      "bytes": 8358,
+      "sha256": "a610b416a277c3bffddc467333f9055a1e16c79c9fd2b9de42a8d85173185dba"
+    },
+    {
+      "path": "patches/0001-window-scoped-keyboard.patch",
+      "bytes": 45927,
+      "sha256": "200d02c3402b324ae7117cf8ac0a48de790c945ec81935dcc5735f12c039c733"
+    },
+    {
+      "path": "patches/0002-semantic-text-guard.patch",
+      "bytes": 46112,
+      "sha256": "26eb2eba54ca74a17fe723ea5547be9473f24de53f7e4f0b24f3b9283238adfb"
+    },
+    {
+      "path": "tests/swift/AXSemanticTextInsertionTests.swift",
+      "bytes": 18131,
+      "sha256": "3c90d258bfd15de6f1f26f969e3dde8f96ee24212ecca158e98fcca332b7a2b2"
+    },
+    {
+      "path": "tests/swift/AXStructuredEvidenceTests.swift",
+      "bytes": 16615,
+      "sha256": "2d104b779132ea7626bc1655c8235c3a9a7e11f69ba3a9189c78f32776b720b0"
+    },
+    {
+      "path": "tests/swift/ContinuousClockTests.swift",
+      "bytes": 11418,
+      "sha256": "ad86fee88299663bc69574dd9fecde369a618deee0268afe9f9a006bf101e510"
+    },
+    {
+      "path": "tests/swift/KeyboardWindowGuardTests.swift",
+      "bytes": 10057,
+      "sha256": "55661e47b3e23111217d090a266f92810424170d6d862755083cccadb61730f8"
+    },
+    {
+      "path": "tests/swift/PassiveCaptureTests.swift",
+      "bytes": 31886,
+      "sha256": "242660eb59923e31de645469536cc4f7a5eda9091370b98c25c6e362d23c4b5b"
+    },
+    {
+      "path": "tests/swift/SemanticTextGuardTests.swift",
+      "bytes": 12936,
+      "sha256": "287c7ae36407856adafe53c27cb8903046ec746f6c7f806fa3b53430fec3a288"
+    },
+    {
+      "path": "tests/swift/WindowOCRTests.swift",
+      "bytes": 6356,
+      "sha256": "02295ede2ae85cfc00dc88052d2382c931cc6e3e47224e44322d6acc06c0b096"
+    }
+  ],
+  "openbotIntegration": {
+    "version": "0.3.0",
+    "base": "736883c",
+    "computerTextSource": "mac-semantic-native-candidate (frozen source)",
+    "appUseSourceCommit": "78d71466bfae2095ce30423ad99ecfee0c49673e",
+    "protocols": [
+      "typeText/pressKey semanticText v1 (ComputerUse)",
+      "setSemanticText ax-value-empty-v1 (host-only AppUse)"
+    ],
+    "productionSigning": "not performed",
+    "separateAuthority": "structured observations clear ComputerUse text cache; ordinary observations publish no structured semantic capture"
+  }
+}

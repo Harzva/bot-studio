@@ -43,6 +43,7 @@ if (process.env.FAKE_PROXY_SOCKET) {
   server.listen(process.env.FAKE_SHARED_SOCKET, () => process.stdout.write('READY\n'));
 } else {
 const mode = process.env.FAKE_MODE || 'normal';
+let threadMultiAgentOverride;
 let tid = 'native-thread', turnId = 'turn-1';
 const emit = value => process.stdout.write(JSON.stringify(value) + '\n');
 const notify = (method, params) => emit({method,params});
@@ -57,13 +58,14 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
  if(m.method==='initialize') return result({userAgent:process.env.FAKE_USER_AGENT || (mode==='old'?'codex-cli/0.149.0':process.argv.includes('model_provider="openai_chatgpt_plan"')?'OpenBot/0.163.0-alpha.11.2 (Mac OS)':'Codex Desktop/0.163.0-alpha.11')});
  if(m.method==='config/read') {
   if(process.env.FAKE_CONFIG_MODE==='hang')return;
-  return result(require('./codex-plan-config-response.cjs')(++configReads));
+  return result(require('./codex-plan-config-response.cjs')(++configReads, { multiAgentOverride: threadMultiAgentOverride }));
  }
  if(m.method==='thread/resume' && mode==='unsupported-method')return emit({id:m.id,error:{code:-32601,message:'private'}});
  if(m.method==='thread/resume' && mode==='bad-param')return emit({id:m.id,error:{code:-32602,message:'private'}});
  if(m.method==='thread/resume' && mode==='busy')return emit({id:m.id,error:{code:-32000,message:'thread already has an active writer'}});
  if(m.method==='thread/resume' && mode==='resume-fail')return emit({id:m.id,error:{code:-32000,message:'private-token-not-retained'}});
  if(/^thread\/(start|resume|fork)$/.test(m.method)){
+ if(typeof m.params.config?.['features.multi_agent']==='boolean')threadMultiAgentOverride=m.params.config['features.multi_agent'];
  if(mode==='old' && Object.hasOwn(m.params,'excludeTurns'))process.exit(42);
  if(mode!=='old' && m.method!=='thread/start' && m.params.excludeTurns!==true)process.exit(43);
  tid=m.method==='thread/resume'?m.params.threadId:'native-thread';

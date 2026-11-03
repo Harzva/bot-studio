@@ -128,6 +128,12 @@
 #config-panel .cfg-harness-row{display:grid;grid-template-columns:62px minmax(0,1fr);align-items:center;gap:8px 0;margin:0 0 12px}
 #config-panel .cfg-harness-row>.f{margin:0}
 #config-panel .cfg-harness-row>.cfg-note{grid-column:1/-1;margin:0}
+@media (max-width: 1100px) {
+  #config-panel .cfg-harness-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px 0;
+  }
+}
 #config-panel input.t,#config-panel select.t,#config-panel textarea.t{border-color:var(--border-soft);border-radius:7px;box-shadow:none}
 #config-panel .runtime-health{margin:4px 0 16px}
 #config-panel .runtime-health-title{font-size:13px}

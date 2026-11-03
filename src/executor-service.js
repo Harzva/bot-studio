@@ -403,7 +403,7 @@ class ExecutorService {
   }
 
   async _drain(botId, op) {
-    try { await this.closeSessions(botId); }
+    try { await this.closeSessions(botId, { operation: op.kind }); }
     catch (error) {
       // Failed session cleanup cannot reopen admission even when no new task
       // was dispatched. Persist the blockage so restart does not remove it.

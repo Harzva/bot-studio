@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "at": "2026-10-25T04:13:40.802368+00:00",
+  "uiSourceCommit": "c2c43573d8cacdcb75927e20256c44bb5194cf3b",
+  "previousBaseline": {
+    "id": "openbot-native-ui-20261025-app-use-bridge-reviewed",
+    "uiSourceCommit": "3b7de5b742baab403e8f1d3678ac9778b96e73a6",
+    "kernelSourceCommit": "70f0c651e0eef63f3415eb941776d3d60db1867a",
+    "installedSourceSha256": "e30c5fd220b27cfdf50b76c99c80aa1b6d40dfc22658a6d358a30d89343411df"
+  },
+  "reviewedBaseline": {
+    "id": "openbot-native-ui-20261025-app-use-approval-reviewed",
+    "uiSourceCommit": "c2c43573d8cacdcb75927e20256c44bb5194cf3b",
+    "kernelSourceCommit": "70f0c651e0eef63f3415eb941776d3d60db1867a",
+    "installedSourceSha256": "e30c5fd220b27cfdf50b76c99c80aa1b6d40dfc22658a6d358a30d89343411df"
+  },
+  "protectedFiles": 450,
+  "changedProtectedFiles": [
+    "renderer/openbot-app-use.js"
+  ],
+  "unchangedProtectedFiles": 449,
+  "otherRuntimeChange": "renderer/index.html existing approval callbacks only; inline styles and resource tags unchanged",
+  "headlessAcceptance": {
+    "scope": "Bound-app approval modal yield and stale-operation cleanup",
+    "result": "pass",
+    "verification": {
+      "mode": "headless renderer with mocked IPC",
+      "command": "env TMPDIR=/private/tmp/app-use-binding-approval-v14-r1.zflidL APP_USE_UI_EVIDENCE_DIR=/private/tmp/app-use-binding-approval-v14-r1.zflidL/final-suite-screens APP_USE_UI_APPROVAL_EVIDENCE_DIR=/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/app-use-wechat-20261025/binding-approval-v14-r1 node test/app-use-ui.e2e.js",
+      "checksPassed": 29,
+      "stdout": "post-fix-headless-stdout.txt",
+      "preFixReproduction": "pre-fix-reproduction.txt",
+      "additionalChecks": [
+        "actual showToolApproval listener yields the modal without approving",
+        "Allow and Deny remain actionable and restore only the matching binding operation",
+        "duplicate pending delivery after resolution does not re-yield",
+        "stale resolution from an earlier bind does not resume a later bind",
+        "approval-card Stop uses same-Bot app-use cleanup and does not call cancelTask",
+        "Bot-switch cleanup failure leaves the old panel stale and disabled, retains retry cancellation, and ignores late resolution"
+      ]
+    },
+    "visualReview": {
+      "reviewer": "cxluna",
+      "yieldState": "Approval card and Allow once, Deny, and Stop this run controls are fully visible and readable.",
+      "restoredState": "Bound apps dialog text, binding row, access choices, and Done control are visible without clipping.",
+      "cleanupFailureState": "Error wraps across two lines; Retry cancellation and close plus disabled Done are visible without clipping.",
+      "limitation": "Screenshots are headless mocked IPC; pixel review cannot establish native-app behavior or click actionability."
+    },
+    "screenshots": {
+      "yield": {
+        "file": "binding-approval-yield-dark-en.png",
+        "sha256": "10e47ab1db3cb23272b455221b32677e628a79b2109af9a59f9793a71adde86d"
+      },
+      "restored": {
+        "file": "binding-approval-restored-dark-en.png",
+        "sha256": "938cec599b37a77b1e18d5411504f94d6e74aaf463c263411b4f729b3034ca9e"
+      },
+      "cleanupFailure": {
+        "file": "binding-approval-cleanup-failed-dark-en.png",
+        "sha256": "3ff6c8d93e138ad62daf2f26edd8c421fc0ad641993b5e168c915200f88df17f"
+      }
+    },
+    "sourceSha256": {
+      "renderer/openbot-app-use.js": "49404a36846d06de82f0810489122abac6b1b5b808703c1706e63f6ef483f6f1",
+      "renderer/index.html": "549f02a4d03259a5d6be58f7dc94c482098499030f8cb1a0ba2862aaa90a4471",
+      "test/app-use-ui.e2e.js": "1a70a345f1d92bc564daf566f609fd69f14c6f2722d84b73be748ed57390df40"
+    },
+    "limits": [
+      "No native GUI or signed-app verification was performed.",
+      "No real application target, user data, WeChat, or model was used."
+    ]
+  },
+  "parentReview": "inspected exact UI event-state diff and yield screenshot; no authority changes; actualnative modal flow remains pending",
+  "designReviews": {
+    "agy": "app-use-plan-agy-r15 PASS_FOR_EXECUTION",
+    "kimi": "app-use-plan-kimi-r15 PASS_FOR_EXECUTION",
+    "corrections": "research/app-use-wechat-20261025/review-v15-parent-decision.json"
+  },
+  "limitations": [
+    "headless mockedIPC; no new actual signedAppnativeUI/capture claim",
+    "only pending owner-management binding approvals yield; unrelated tool approvals under modal not covered"
+  ]
+}
