@@ -1718,7 +1718,7 @@ async function getUnifiedWorkspaceService() {
           beforeExecute: options.beforeExecute, onSession: options.onSession, onDispatch: options.onDispatch,
           onProtocolEvidence: options.onProtocolEvidence,
           onPermission: (params, operation) => requestAgentPermission(params, { id: options.runId, botId: options.bot.id,
-            hostId: descriptor.hostId, ...(options.taskId ? { taskId: options.taskId } : {}) }, operation?.signal || options.signal) };
+            hostId: descriptor.hostId, ...(options.taskId ? { taskId: options.taskId } : {}) }, operation?.signal || options.signal, options.onApproval) };
         executionHost.requireCapability('native-agent');
         if (options.thread.executionBinding) {
           const binding = options.thread.executionBinding;
@@ -2891,20 +2891,27 @@ function trackExecution(promise) {
 }
 
 let permissionChain = Promise.resolve();
-function requestAgentPermission(params, run, signal) {
+function requestAgentPermission(params, run, signal, onApproval) {
   const approvalId = crypto.randomUUID();
   const ask = async () => {
     const options = Array.isArray(params && params.options) ? params.options : [];
     const allow = options.find((o) => o && o.kind === 'allow_once' && typeof o.optionId === 'string' && o.optionId);
     const tool = (params && params.toolCall) || {};
-    let granted = false, code = '';
+    let granted = false, code = '', dialogOpened = false;
+    // Observations reuse the existing native dialog; they never decide or
+    // retry a permission. A failed observer must not alter its outcome.
+    const observe = event => {
+      if (typeof onApproval !== 'function') return;
+      try { onApproval({ approvalId, title: String(tool.title || '').slice(0, 200), ...event }); }
+      catch (_) { console.warn('OpenBot session approval observation unavailable'); }
+    };
     try {
       executionHost.requireCapability('native-agent', executionTarget(run));
       if (signal && signal.aborted) code = 'ABORTED';
       else if (!win || win.isDestroyed() || !allow || typeof allow.optionId !== 'string') code = 'NO_APPROVAL_CHANNEL';
       else {
         notifyAttention('approval', run.botId, approvalId);
-        const answer = await dialog.showMessageBox(win, {
+        const answerPromise = dialog.showMessageBox(win, {
           type: 'question', title: uiText('OpenBot 执行权限', 'OpenBot Tool Approval'),
           message: String(tool.title || uiText('智能体请求执行工具', 'An agent requested a tool action')).slice(0, 200),
           detail: uiText('执行 Bot：', 'Executing Bot: ') + String((currentState.bots.find(bot => bot.id === run.botId) || {}).name || run.botId) + '\n' +
@@ -2913,6 +2920,9 @@ function requestAgentPermission(params, run, signal) {
           buttons: [uiText('拒绝', 'Decline'), uiText('仅允许一次', 'Allow Once')], defaultId: 0, cancelId: 0, noLink: true,
           ...(signal ? { signal } : {})
         });
+        dialogOpened = true;
+        observe({ phase: 'pending' });
+        const answer = await answerPromise;
         executionHost.requireCapability('native-agent', executionTarget(run));
         code = signal && signal.aborted ? 'ABORTED' : '';
         granted = !code && answer.response === 1;
@@ -2925,7 +2935,11 @@ function requestAgentPermission(params, run, signal) {
         type: 'native-approval', name: String(tool.kind || 'native-tool'), title: String(tool.title || '智能体工具'),
         callId: typeof tool.toolCallId === 'string' ? tool.toolCallId : '', approvalId,
         decision: granted ? 'allowed' : code === 'ABORTED' ? 'canceled' : 'denied', code });
-    } catch (_) { return null; }
+    } catch (_) {
+      if (dialogOpened) observe({ phase: 'resolved', decision: 'error', code: 'APPROVAL_RECORD_FAILED' });
+      return null;
+    }
+    if (dialogOpened) observe({ phase: 'resolved', decision: granted ? 'allowed' : code === 'ABORTED' ? 'canceled' : code ? 'error' : 'denied', code });
     return granted ? allow.optionId : null;
   };
   const result = permissionChain.catch(() => {}).then(ask);

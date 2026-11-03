@@ -9,6 +9,7 @@ const { openUnifiedThreadStore } = require('./unified-thread-store');
 const { UnifiedFileService } = require('./unified-file-service');
 const { CodexHistoryService } = require('./codex-history-service');
 const { publicTask } = require('./tasks');
+const { projectSessionExecution, projectSessionSummary } = require('./session-execution-projection');
 const { sha, botAssetToken, sessionIdentity, modelEvidence, capabilityMatrix, assembleManifest } = require('./unified-provenance');
 // M4 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：对齐上游 acp-flavor——执行框架差异=声明式钩子表。
 const executorFlavors = require('./executor-flavors');
@@ -426,17 +427,32 @@ class UnifiedWorkspaceService {
       }
       return true;
     }).map(entity => this.withCreator(spaceId, entity, selected));
+    const tasks = list('WorkTask'), threads = list('Thread');
+    const botWaits = threads.filter(thread => thread.continuationIntent)
+      .map(thread => ({ threadId: thread.id, title: thread.title, reason: thread.continuationIntent.reason || null,
+        registeredAt: thread.continuationIntent.registeredAt, text: thread.continuationIntent.text }));
+    // Reuse authorized metadata for the session list. No transcript, context
+    // body, file preview or provider call is needed to explain its current state.
+    const summaryRuns = this.projectRunOrder(spaceId, this.repository.listEntities({ spaceId, type: 'Run' }));
+    const visibleThreadIds = new Set(threads.map(thread => thread.id));
+    const readableRuns = summaryRuns.filter(run => visibleThreadIds.has(run.threadId));
+    const summaryRelations = ['task_uses_thread', 'task_delegates_task'].flatMap(predicate =>
+      this.repository.queryRelations({ spaceId, predicate }));
+    const approvalEvents = this.repository.listActivities({ spaceId }).filter(event => event.evidence?.kind === 'native-approval');
+    // Parent sessions must keep their explicitly delegated tasks' attention,
+    // including a child that needs input before its first Run. The shared
+    // projection selects exact task membership from authorized metadata only.
+    const sessionSummaries = Object.fromEntries(threads.map(thread => [thread.id,
+      projectSessionSummary({ thread, runs: readableRuns, tasks, relations: summaryRelations, botWaits, activities: approvalEvents })]));
     return { ok: true, spaceId, scopeRevision, revision: this.repository.getRevision({ spaceId }), preferences: this.transcripts.preferences({ spaceId }),
-      bots: list('BotInstanceRef'), projects: list('Project'), tasks: list('WorkTask'), threads: list('Thread'),
+      bots: list('BotInstanceRef'), projects: list('Project'), tasks, threads, sessionSummaries,
       memoryProposals: list('MemoryProposal'),
       botMessages: list('BotMessage'),
       // M12 UI 补全：等待面板数据源（与 listBotWaits 同源）。
-      botWaits: this.repository.listEntities({ spaceId, type: 'Thread' }).filter(thread => thread.continuationIntent)
-        .map(thread => ({ threadId: thread.id, title: thread.title, reason: thread.continuationIntent.reason || null,
-          registeredAt: thread.continuationIntent.registeredAt, text: thread.continuationIntent.text })),
+      botWaits,
       // 单行化 #4（PI-SESSION-SINGLELINE）：失败状态投影——pendingOperations 不含 failed，
       // 派发前/后失败的会话经最近 Run 投影为 failed 供渲染层显示错误芯片。
-      threadRunStatuses: this.threadRunStatuses(spaceId),
+      threadRunStatuses: this.threadRunStatuses(spaceId, summaryRuns),
       roots: list('RootBinding').map(root => this.publicRoot(root)), pendingOperations: this.repository.listPendingOperations({ spaceId }),
       providerStats: [...this.active.values()].filter(runtime => runtime.spaceId === spaceId).reduce((stats, runtime) => {
         const adapterId = String(runtime.descriptor?.adapterId || 'unknown');
@@ -458,15 +474,15 @@ class UnifiedWorkspaceService {
       .filter(proposal => proposal.status === 'approved' && String(proposal.botRef?.id || '') === String(botRef.id))
       .map(proposal => ({ text: proposal.text, approvedAt: proposal.reviewedAt, proposalId: proposal.id }));
   }
-  threadRunStatuses(spaceId) {
+  threadRunStatuses(spaceId, projectedRuns = null) {
     // 单行化 #6 修正：不可变创建序——createdAt（store 写入保留）为主；同毫秒并列用
     // getHistory()[0].revision（创建时首版 revision，永不变化；与 reconcileRecoveredRun 的
     // 恢复逻辑同源）。不再用当前 revision 作 tie-break：后续 put 会更新它，晚到的元数据
     // 更新曾把旧 failed 重新压过较新的 done。
     const latest = new Map();
-    for (const run of this.repository.listEntities({ spaceId, type: 'Run' })) {
+    for (const run of projectedRuns || this.repository.listEntities({ spaceId, type: 'Run' })) {
       const key = String(run.threadId);
-      const created = this.repository.getHistory({ spaceId, ref: reference(run) })[0]?.revision ?? run.revision;
+      const created = run.createdRevision ?? this.repository.getHistory({ spaceId, ref: reference(run) })[0]?.revision ?? run.revision;
       const current = latest.get(key);
       if (!current) { latest.set(key, { run, created }); continue; }
       const newer = String(run.createdAt || '') > String(current.run.createdAt || '')
@@ -768,8 +784,108 @@ class UnifiedWorkspaceService {
       extra.fileLocation = { rootId: entity.rootId, fileId: entity.id, revision: location.revision, sourceRevision: entity.fileRevision,
         expectedRevision: location.revision, relativePath: location.relativePath, hostId: location.hostId, identityVerified: location.identityVerified };
     }
-    return { ok: true, spaceId, scopeRevision, entity: this.withCreator(spaceId, entity), relations, runs: ref.type === 'Thread' ? this.projectRunOrder(spaceId, runs) : runs, threads: threadIds.map(id => this.withCreator(spaceId, this.thread(spaceId, id))),
+    const detail = { ok: true, spaceId, scopeRevision, entity: this.withCreator(spaceId, entity), relations, runs: ref.type === 'Thread' ? this.projectRunOrder(spaceId, runs) : runs, threads: threadIds.map(id => this.withCreator(spaceId, this.thread(spaceId, id))),
       activities: this.repository.listActivities({ spaceId, ref }), contextSnapshots: snapshots, ...extra };
+    if (ref.type === 'Thread') detail.execution = this.sessionExecutionDetail(spaceId, detail);
+    return detail;
+  }
+  sessionExecutionDetail(spaceId, detail) {
+    // Presentation only: traverse existing, authorized task links without
+    // executing work or resolving every related file. Navigation keeps using
+    // the existing detail/file/approval entry points and their live checks.
+    const thread = this.thread(spaceId, detail.entity.id);
+    const unavailable = new Set(['NOT_FOUND', 'SCOPE_DENIED', 'UW_BOT_REVOKED', 'UW_FORBIDDEN', 'UW_THREAD_DELETED',
+      'UW_ROOT_REVOKED', 'UW_ROOT_REPLACED', 'UW_PROJECT_REVOKED', 'UW_ROOT_PROJECT_MISMATCH', 'UW_PROJECT_REQUIRED',
+      'ROOT_ACCESS_DENIED', 'ROOT_OFFLINE', 'ROOT_PATH_CHANGED', 'ROOT_REPLACED', 'ENOENT', 'EACCES']);
+    let unavailableItems = 0;
+    const readable = work => {
+      try { return work(); }
+      catch (error) { if (!unavailable.has(error.code)) throw error; unavailableItems += 1; return null; }
+    };
+    const visibleFile = fileRef => readable(() => {
+      const file = this.repository.getEntity({ spaceId, ref: fileRef });
+      this.root(spaceId, file.rootId);
+      return this.authorize({ spaceId, sourceRef: { sourceType: 'file', storeId: file.rootId, nativeId: file.id } });
+    });
+    const visibleEvent = event => {
+      const endpoints = [event.objectRef, event.taskRef, event.runRef, event.actorRef,
+        event.evidence?.delegatorBotRef, event.evidence?.assigneeBotRef].filter(value => value?.type && value?.id);
+      if (!endpoints.every(endpoint => endpoint.type === 'FileRef' ? Boolean(visibleFile(endpoint))
+        : readable(() => this.repository.getEntity({ spaceId, ref: endpoint })))) return false;
+      const file = event.evidence?.fileRef;
+      return !file || file.type === 'FileRef' && Boolean(visibleFile(file));
+    };
+    const relations = new Map(), tasks = new Map(), taskQueue = [];
+    const queueTask = (id, depth) => { if (typeof id === 'string' && !tasks.has(id) && !taskQueue.some(item => item.id === id)) taskQueue.push({ id, depth }); };
+    const threadRelations = this.repository.queryRelations({ spaceId, ref: reference(thread), includeEnded: true });
+    for (const relation of threadRelations) {
+      relations.set(relation.id, relation);
+      if (relation.predicate === 'task_uses_thread' && relation.subjectRef.type === 'WorkTask') queueTask(relation.subjectRef.id, 0);
+    }
+    queueTask(thread.primaryTaskId, 0);
+    for (const run of detail.runs || []) if (run.taskRef?.type === 'WorkTask') queueTask(run.taskRef.id, 0);
+    const taskLimit = 24, runLimit = 200, threadLimit = 48, eventLimit = 1000, messageLimit = 2000;
+    let depthLimited = false;
+    while (taskQueue.length && tasks.size < taskLimit) {
+      const next = taskQueue.shift();
+      if (tasks.has(next.id)) continue;
+      const task = readable(() => this.read(spaceId, 'WorkTask', next.id));
+      if (!task) continue;
+      tasks.set(task.id, task);
+      for (const relation of this.repository.queryRelations({ spaceId, ref: reference(task), includeEnded: true })) {
+        relations.set(relation.id, relation);
+        if (relation.predicate === 'task_delegates_task' && relation.subjectRef.id === task.id && relation.objectRef.type === 'WorkTask') {
+          if (next.depth < 4) queueTask(relation.objectRef.id, next.depth + 1);
+          else depthLimited = true;
+        }
+      }
+    }
+    const threads = new Map([[thread.id, thread]]), deniedThreads = new Set();
+    const visibleRun = run => {
+      if (run.threadId !== thread.id && !(run.taskRef?.type === 'WorkTask' && tasks.has(run.taskRef.id))) return false;
+      if (deniedThreads.has(run.threadId)) return false;
+      if (!threads.has(run.threadId)) {
+        const related = readable(() => this.thread(spaceId, run.threadId));
+        if (!related) { deniedThreads.add(run.threadId); return false; }
+        threads.set(related.id, related);
+      }
+      return !run.rootId || Boolean(readable(() => this.root(spaceId, run.rootId)));
+    };
+    const candidates = this.projectRunOrder(spaceId, this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true }).filter(visibleRun));
+    candidates.sort((a, b) => (a.createdRevision || 0) - (b.createdRevision || 0));
+    const runs = candidates.slice(-runLimit), runIds = new Set(runs.map(run => run.id));
+    const relevantThreads = [...new Set([thread.id, ...runs.map(run => run.threadId)])];
+    const messages = [];
+    for (const threadId of relevantThreads.slice(0, threadLimit)) {
+      const sourceThread = threads.get(threadId);
+      if (!sourceThread) continue;
+      const visible = readable(() => this.messages(spaceId, sourceThread));
+      if (!visible) continue;
+      for (const message of visible) if (runIds.has(message.runId) || runIds.has(message.resultRef?.runId)) {
+        // Timeline navigation needs stable locators, not a second copy of text.
+        messages.push({ id: message.id, threadId, role: message.role, runId: message.runId, ts: message.ts,
+          sourceAvailable: message.sourceAvailable, resultAvailable: message.resultAvailable, outputStatus: message.outputStatus,
+          ...(message.resultRef && message.resultAvailable !== false ? { resultRef: message.resultRef } : {}) });
+      }
+    }
+    const allEvents = this.repository.listActivities({ spaceId }).filter(event =>
+      (event.runRef?.type === 'Run' && runIds.has(event.runRef.id)) ||
+      (event.objectRef?.type === 'Run' && runIds.has(event.objectRef.id)) ||
+      (event.taskRef?.type === 'WorkTask' && tasks.has(event.taskRef.id)) ||
+      (event.objectRef?.type === 'WorkTask' && tasks.has(event.objectRef.id))).filter(visibleEvent);
+    // present() rechecks source authority and redacts unavailable snapshot items.
+    const contextSnapshots = this.repository.listEntities({ spaceId, type: 'ContextSnapshot' }).filter(snapshot => runIds.has(snapshot.runId));
+    const botWaits = [...threads.values()].filter(value => value.continuationIntent).map(value => ({ threadId: value.id,
+      reason: value.continuationIntent.reason || null, registeredAt: value.continuationIntent.registeredAt }));
+    const visibleRelations = [...relations.values()].filter(relation => [relation.subjectRef, relation.objectRef]
+      .every(endpoint => endpoint.type !== 'FileRef' || Boolean(visibleFile(endpoint))));
+    const projection = projectSessionExecution({ thread, tasks: [...tasks.values()], runs, activities: allEvents.slice(-eventLimit),
+      messages: messages.slice(-messageLimit), relations: visibleRelations, contextSnapshots, botWaits });
+    projection.coverage = { ...projection.coverage, totalRuns: candidates.length, shownRuns: runs.length,
+      runsTruncated: candidates.length > runs.length, relatedTasksTruncated: taskQueue.length > 0 || depthLimited,
+      threadsTruncated: relevantThreads.length > threadLimit, eventsTruncated: allEvents.length > eventLimit,
+      messagesTruncated: messages.length > messageLimit, unavailableRelatedItems: unavailableItems };
+    return projection;
   }
   label(spaceId, ref) { const entity = this.repository.getEntity({ spaceId, ref }); return entity.name || entity.title || entity.goal || entity.id; }
   projectRunOrder(spaceId, runs) {
@@ -1690,6 +1806,7 @@ class UnifiedWorkspaceService {
         }
       };
       let observation = 0;
+      const observedApprovals = new Map();
       const result = await this.execute({ spaceId, bot, thread, runId, taskId: runtime.task?.id, cwd: runtime.cwd,
         sessionKey: runtime.identity.sessionKey, descriptor, messages: manifest.messages, signal: controller.signal,
         tools: buildExecutorTools(this, runtime),
@@ -1697,6 +1814,30 @@ class UnifiedWorkspaceService {
           .filter(link => link.threadId === threadId && link.identity?.identitySha256 === runtime.identity.identitySha256)
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] || null : null,
         beforeExecute: () => this.guard(runtime), onSession, onDispatch,
+        onApproval: event => {
+          if (!event || !['pending', 'resolved'].includes(event.phase) ||
+              typeof event.approvalId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(event.approvalId)) return;
+          if (this.closed || this.active.get(runId) !== runtime) return;
+          const currentThread = this.thread(spaceId, threadId), currentRun = this.read(spaceId, 'Run', runId);
+          if (currentThread.botRef.id !== thread.botRef.id || currentRun.threadId !== threadId ||
+              currentRun.operationId !== operationId || currentRun.sessionIdentity?.identitySha256 !== runtime.identity.identitySha256) return;
+          const prior = observedApprovals.get(event.approvalId);
+          if (prior === 'resolved' || prior === event.phase || event.phase === 'resolved' && prior !== 'pending') return;
+          if (event.phase === 'pending') {
+            if (currentRun.status !== 'running') return;
+            this.guard(runtime);
+          }
+          const decision = event.phase === 'resolved' && ['allowed', 'denied', 'canceled', 'error'].includes(event.decision) ? event.decision : null;
+          if (event.phase === 'resolved' && !decision) return;
+          this.repository.appendActivity({ spaceId, operationId: operationId + ':approval:' + event.approvalId + ':' + event.phase,
+            actorRef: thread.botRef, event: { action: event.phase === 'pending' ? 'native_approval_requested' : 'native_approval_resolved',
+              objectRef: { type: 'Run', id: runId }, runRef: { type: 'Run', id: runId },
+              ...(runtime.task ? { taskRef: { type: 'WorkTask', id: runtime.task.id } } : {}),
+              evidence: { kind: 'native-approval', approvalId: event.approvalId, phase: event.phase, decision,
+                title: String(event.title || '').slice(0, 200), code: String(event.code || '').slice(0, 80) } } });
+          observedApprovals.set(event.approvalId, event.phase);
+          this.changed(spaceId);
+        },
         onProtocolEvidence: evidence => {
           this.guard(runtime);
           const model = modelEvidence({ ...descriptor, result: evidence });

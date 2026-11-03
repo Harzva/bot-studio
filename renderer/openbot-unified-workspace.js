@@ -1827,6 +1827,15 @@
     }
 
     function threadActionStatus(thread) {
+      var sessionSummary = sessionSummaryFor(thread);
+      if (sessionSummary && sessionSummary.needsAttention === true) return { key: 'attention', label: tr('需我处理', 'Needs me') };
+      if (sessionSummary && sessionSummary.status) {
+        var summaryStatus = String(sessionSummary.status).toLowerCase();
+        if (['running', 'queued', 'waiting_input', 'approval', 'awaiting_review', 'needs_review', 'failed', 'interrupted', 'needs_repair'].indexOf(summaryStatus) >= 0) {
+          var summaryKeys = { running: 'running', queued: 'queued', waiting_input: 'attention', approval: 'attention', awaiting_review: 'attention', needs_review: 'attention', failed: 'failed', interrupted: 'attention', needs_repair: 'attention' };
+          return { key: summaryKeys[summaryStatus], label: sessionStatusLabel(summaryStatus) };
+        }
+      }
       // 单行化 #4 修正：状态语义如实区分——dispatched=运行中；prepared=排队中（意图已存，
       // store recoveryAction=await_explicit_dispatch，尚未派发）；needs_review=待核查（结果未知，
       // 不等于失败）；failed 来自最近 Run 投影（failed 不在 pendingOperations）。
@@ -1843,6 +1852,29 @@
       return null;
     }
 
+    function sessionSummaryFor(thread) {
+      var summaries = snapshot && snapshot.sessionSummaries;
+      return summaries && typeof summaries === 'object' && thread
+        ? summaries[String(thread.id || '')] || null : null;
+    }
+
+    function sessionAttentionTarget(summary) {
+      var attention = Array.isArray(summary && summary.attention) ? summary.attention : [];
+      var item = attention.find(function (entry) { return entry && entry.requiresUser === true && entry.target; });
+      return item ? item.target : null;
+    }
+
+    function sessionSummaryText(thread, summary) {
+      if (!summary) return '';
+      var parts = [];
+      var ownerRef = normalizeRef(summary.botRef);
+      var owner = ownerRef && (snapshot && snapshot.bots || []).find(function (bot) { return String(bot.id || bot.botId || '') === ownerRef.id; });
+      if (owner) parts.push(safeName(owner));
+      var taskTitle = String(summary.taskTitle || '').trim();
+      if (taskTitle && taskTitle !== safeName(thread)) parts.push(taskTitle);
+      return parts.join(' · ');
+    }
+
     function threadKindLabel(thread) {
       var kindLabels = { daily: tr('日常会话', 'Daily conversation'), task: tr('任务会话', 'Task conversation'), 'legacy-task': tr('任务会话', 'Task conversation') };
       if (thread && thread.kind === 'task' && thread.origin === 'bot') return tr('BOT 发起任务会话', 'Bot-started task');
@@ -1850,6 +1882,7 @@
     }
 
     function threadRow(thread, depth) {
+      var entry = el('div', 'ouw-thread-entry');
       var row = button('', 'ouw-row ouw-thread-row', function () { openEntity({ type: 'Thread', id: thread.id }); });
       row.dataset.ouwThreadId = String(thread && thread.id || '');
       row.style.setProperty('--ouw-depth', String(depth || 0));
@@ -1857,6 +1890,9 @@
       row.appendChild(avatar);
       var labels = el('span', 'ouw-row-labels');
       labels.appendChild(el('span', 'ouw-row-title', safeName(thread)));
+      var summary = sessionSummaryFor(thread);
+      var summaryText = sessionSummaryText(thread, summary);
+      if (summaryText) labels.appendChild(el('span', 'ouw-session-row-meta', summaryText));
       // 单行化（2026-10-31 会话视角可读性升级）：行内仅保留 标题+唯一可行动状态芯片；
       // 其余状态（BOT 自建/续办/压缩/调优）保留为行级 data 属性（selector 兼容），完整信息在详情页。
       if (thread && thread.origin === 'bot') row.setAttribute('data-ouw-thread-origin', 'bot');
@@ -1875,9 +1911,20 @@
       // 单行化 #3：当前详情页对应的行持久高亮，导航/切页/刷新同步（updateSidebarCurrent）。
       row.dataset.ouwRowRef = 'Thread:' + String(thread && thread.id || '');
       if (currentPageKey === row.dataset.ouwRowRef) { row.classList.add('is-current'); row.setAttribute('aria-current', 'true'); }
-      row.setAttribute('aria-label', safeName(thread) + (threadKindLabel(thread) ? ', ' + threadKindLabel(thread) : '') + (chipLabel ? ', ' + chipLabel : '') + ', ' + avatar.getAttribute('aria-label'));
+      row.setAttribute('aria-label', safeName(thread) + (threadKindLabel(thread) ? ', ' + threadKindLabel(thread) : '') + (summaryText ? ', ' + summaryText : '') + (chipLabel ? ', ' + chipLabel : '') + ', ' + avatar.getAttribute('aria-label'));
       row.title = safeName(thread);
-      return row;
+      entry.appendChild(row);
+      var attentionTarget = sessionAttentionTarget(summary);
+      if (summary && summary.needsAttention === true && attentionTarget) {
+        var attentionAction = button(tr('处理', 'Review'), 'ouw-session-attention-action', function () {
+          navigateSessionTarget(attentionTarget, { type: 'Thread', id: String(thread.id) });
+        });
+        attentionAction.dataset.ouwSessionAttention = String(thread.id);
+        attentionAction.setAttribute('aria-label', tr('直接处理 ', 'Go to action for ') + safeName(thread));
+        attentionAction.disabled = !attentionTarget;
+        entry.appendChild(attentionAction);
+      }
+      return entry;
     }
 
     function renderFilesList(host) {
@@ -3110,6 +3157,7 @@
         if (legacyBot) openLegacyBot(legacyBot);
         return;
       }
+      rememberThreadSubviewScroll(currentPage());
       if (currentPageKey && currentPageKey !== refKey(ref)) backStack.push(currentPageKey);
       currentPageKey = refKey(ref);
       legacyHop = false;
@@ -3213,6 +3261,19 @@
       return detail && detail.entity && detail.entity.rootId ? String(detail.entity.rootId) : '';
     }
 
+    function rememberThreadSubviewScroll(page) {
+      if (!page || !pageHost || page.ref.type !== 'Thread' || currentPageKey !== page.key) return;
+      page.threadSubviewScroll = page.threadSubviewScroll || { conversation: 0, execution: 0 };
+      page.threadSubviewScroll[page.threadSubview === 'execution' ? 'execution' : 'conversation'] = pageHost.scrollTop;
+    }
+
+    function restoreThreadSubviewScroll(page) {
+      if (!page || !pageHost || page.ref.type !== 'Thread' || currentPageKey !== page.key) return;
+      var view = page.threadSubview === 'execution' ? 'execution' : 'conversation';
+      var value = page.threadSubviewScroll && page.threadSubviewScroll[view];
+      pageHost.scrollTop = Number.isFinite(value) && value >= 0 ? value : 0;
+    }
+
     function showPage(page) {
       pageCache.forEach(function (entry) { entry.node.hidden = entry !== page; });
       if (fileParticipationState.pageKey && fileParticipationState.pageKey !== page.key) clearFileParticipation();
@@ -3225,6 +3286,7 @@
       var backButton = pageHeader.querySelector('[data-ouw-back]');
       if (backButton) backButton.hidden = backStack.length === 0;
       syncComposerForPage(page);
+      restoreThreadSubviewScroll(page);
       renderPage(page);
     }
 
@@ -3311,7 +3373,12 @@
       var ticket = ++detailEpoch;
       var composerReadRevision = composerInputRevision;
       page.epoch = ticket; page.loading = true; page.error = '';
-      if (page.ref.type === 'Thread') { page.threadTaskDetail = null; page.threadTaskError = ''; }
+      if (page.ref.type === 'Thread') {
+        rememberThreadSubviewScroll(page);
+        page.threadScrollAwaitingDetail = true;
+        page.threadTaskDetail = null;
+        page.threadTaskError = '';
+      }
       renderPage(page);
       return Promise.resolve(bridge.unifiedWorkspaceDetail({ spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision, ref: page.ref })).then(function (result) {
         if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
@@ -3375,6 +3442,7 @@
 
     function renderPage(page) {
       if (!page || !page.body) return;
+      if (page.ref.type === 'Thread' && !page.threadScrollAwaitingDetail && !page.threadSubviewScrollTransition && !page.loading && !page.error) rememberThreadSubviewScroll(page);
       rememberThreadFocus(page);
       var activeCodexSearch = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.ouwCodexSearchPage === page.key;
       var searchSelection = activeCodexSearch ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
@@ -3385,6 +3453,14 @@
       else if (page.ref.type === 'FileRef') renderFilePage(page);
       else renderEntityPage(page);
       restoreThreadFocus(page);
+      if (currentPageKey === page.key && (page.ref.type === 'Thread' || page.ref.type === 'Run')) {
+        if (page.ref.type === 'Thread') {
+          if (!page.loading && !page.error) page.threadScrollAwaitingDetail = false;
+          restoreThreadSubviewScroll(page);
+        }
+        applySessionLocator(page);
+        if (page.ref.type === 'Thread') page.threadSubviewScrollTransition = false;
+      }
       if (activeCodexSearch && currentPageKey === page.key) {
         var nextSearch = page.body.querySelector('.ouw-codex-search-input');
         if (nextSearch) { nextSearch.focus(); if (searchSelection) try { nextSearch.setSelectionRange(searchSelection[0], searchSelection[1]); } catch (error) {} }
@@ -3809,7 +3885,10 @@
       if (entity.type === 'Thread' || page.ref.type === 'Thread') {
         page.body.classList.add('uw-thread-workbench');
         renderThreadBody(page, detail);
+        var sessionBody = page.body;
+        page.body = page.sessionConversationPane || sessionBody;
         renderThreadTechnical(page, detail);
+        page.body = sessionBody;
         return;
       }
       var meta = el('div', 'ouw-entity-meta');
@@ -4350,6 +4429,45 @@
         }
         page.body.appendChild(taskSection);
       }
+      var sessionSummary = sessionSummaryFor(thread);
+      var attention = Array.isArray(sessionSummary && sessionSummary.attention) ? sessionSummary.attention : [];
+      var userAttention = attention.filter(function (item) { return item && item.requiresUser === true; });
+      if (userAttention.length) {
+        var attentionSection = el('details', 'uw-session-attention');
+        var attentionSummary = document.createElement('summary'); attentionSummary.className = 'uw-session-attention-summary';
+        attentionSummary.appendChild(el('span', 'uw-session-attention-heading', tr('需我处理', 'Needs your attention')));
+        attentionSummary.appendChild(el('span', 'uw-session-attention-count', tr(userAttention.length + ' 项', userAttention.length + (userAttention.length === 1 ? ' item' : ' items'))));
+        attentionSection.appendChild(attentionSummary);
+        var attentionList = el('div', 'uw-session-attention-list');
+        userAttention.forEach(function (item) {
+          var row = el('div', 'uw-session-attention-row');
+          var target = item.target && (item.target.ref && normalizeRef(item.target.ref) || normalizeRef(item.target));
+          var targetText = '';
+          if (target && target.type === 'WorkTask') {
+            var attentionTask = (snapshot && snapshot.tasks || []).find(function (candidate) { return String(candidate.id || '') === target.id; });
+            targetText = attentionTask && String(attentionTask.goal || attentionTask.title || '').trim() || target.id;
+          } else if (target && target.type === 'Run') targetText = tr('执行记录 ', 'Run ') + target.id;
+          var labelText = sessionStatusLabel(item.kind || sessionSummary.status) || tr('请核查当前状态', 'Review the current state');
+          var attentionLabel = el('span', 'uw-session-attention-label', labelText + (targetText ? ' · ' + targetText : ''));
+          if (targetText) attentionLabel.title = targetText;
+          row.appendChild(attentionLabel);
+          if (item.target) row.appendChild(button(tr('前往处理', 'Open action'), 'ouw-inline-action uw-session-attention-link', function () {
+            navigateSessionTarget(item.target, { type: 'Thread', id: String(thread.id) });
+          }));
+          attentionList.appendChild(row);
+        });
+        attentionSection.appendChild(attentionList);
+        page.body.appendChild(attentionSection);
+      }
+      attention.filter(function (item) { return item && item.kind === 'waiting' && item.requiresUser !== true; }).slice(0, 3).forEach(function (item) {
+        var waitKind = String(item.waitKind || 'unknown');
+        var waitLabel = waitKind === 'bot-message'
+          ? tr('已登记在当前运行结束后续答。', 'A reply is registered for after the current run ends.')
+          : waitKind === 'manual'
+            ? tr('已登记手动续办。', 'A manual continuation is registered.')
+            : tr('续办已登记，等待原因未知。', 'A continuation is registered; the reason is unknown.');
+        page.body.appendChild(el('div', 'uw-session-wait-note', waitLabel));
+      });
       if (page.threadTaskError) {
         var taskError = el('div', 'uw-thread-task-error', page.threadTaskError); taskError.setAttribute('role', 'alert'); page.body.appendChild(taskError);
       }
@@ -4375,6 +4493,13 @@
         progress.appendChild(stop);
       }
       page.body.appendChild(progress);
+      if (output && output.id) {
+        var latestResult = button(tr('查看最新结果', 'View latest result'), 'ouw-inline-action uw-session-latest-result', function () {
+          navigateSessionTarget({ type: 'message', threadId: String(thread.id), messageId: String(output.id) }, { type: 'Thread', id: String(thread.id) });
+        });
+        latestResult.dataset.ouwSessionLatestResult = String(latest.id || '');
+        page.body.appendChild(latestResult);
+      }
       if (task) {
         var pending = threadCompletionState(task.id, getCurrentScope());
         var pendingRun = runs.find(function (run) { return String(run.id) === pending.runId; });
@@ -4546,6 +4671,567 @@
       }
     }
 
+    function threadSubview(page) {
+      return page && page.threadSubview === 'execution' ? 'execution' : 'conversation';
+    }
+
+    function switchThreadSubview(page, nextView) {
+      nextView = nextView === 'execution' ? 'execution' : 'conversation';
+      if (!page || page.ref.type !== 'Thread' || threadSubview(page) === nextView) return;
+      rememberThreadSubviewScroll(page);
+      page.threadSubviewScrollTransition = true;
+      page.threadSubview = nextView;
+      renderPage(page);
+    }
+
+    function renderThreadSubviewTabs(page) {
+      var current = threadSubview(page);
+      var tabs = el('div', 'uw-session-tabs');
+      tabs.setAttribute('role', 'tablist');
+      tabs.setAttribute('aria-label', tr('会话视图', 'Thread view'));
+      [['conversation', tr('对话', 'Conversation')], ['execution', tr('执行过程', 'Execution')]].forEach(function (entry) {
+        var name = entry[0], tab = button(entry[1], 'uw-session-tab', function () { switchThreadSubview(page, name); });
+        tab.setAttribute('role', 'tab');
+        tab.setAttribute('aria-selected', String(name === current));
+        tab.tabIndex = name === current ? 0 : -1;
+        tab.dataset.uwThreadFocus = 'subview:' + name;
+        tab.dataset.ouwSessionView = name;
+        tab.addEventListener('keydown', function (event) {
+          if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(event.key) < 0) return;
+          event.preventDefault();
+          var next = event.key === 'Home' || event.key === 'ArrowLeft' && name === 'execution' ? 'conversation' :
+            event.key === 'End' || event.key === 'ArrowRight' && name === 'conversation' ? 'execution' : name;
+          switchThreadSubview(page, next);
+          var target = page.body.querySelector('[data-ouw-session-view="' + next + '"]');
+          if (target) target.focus();
+        });
+        tabs.appendChild(tab);
+      });
+      return tabs;
+    }
+
+    function sessionTimestamp(value) {
+      if (value === null || value === undefined || value === '') return null;
+      var time = typeof value === 'number' ? value : Date.parse(String(value));
+      return Number.isFinite(time) ? time : null;
+    }
+
+    function sessionDateLabel(value) {
+      var time = sessionTimestamp(value);
+      return time === null ? tr('时间未知', 'Time unknown') : new Date(time).toLocaleString();
+    }
+
+    function sessionElapsedLabel(milliseconds) {
+      if (!Number.isFinite(milliseconds) || milliseconds < 0) return tr('时间未知', 'Time unknown');
+      var seconds = Math.round(milliseconds / 100) / 10;
+      if (seconds < 60) return tr(seconds + ' 秒', seconds + 's');
+      var minutes = Math.floor(seconds / 60), rest = Math.round(seconds - minutes * 60);
+      if (minutes < 60) return tr(minutes + ' 分 ' + rest + ' 秒', minutes + 'm ' + rest + 's');
+      var hours = Math.floor(minutes / 60), minutesRest = minutes - hours * 60;
+      return tr(hours + ' 小时 ' + minutesRest + ' 分', hours + 'h ' + minutesRest + 'm');
+    }
+
+    function sessionRunTimingLabel(run) {
+      if (run && run.timing === 'measured' && Number.isFinite(run.durationMs) && run.durationMs >= 0) {
+        return tr('运行 ', 'Run ') + sessionElapsedLabel(run.durationMs);
+      }
+      if (run && run.timing === 'active' && Number.isFinite(run.elapsedMs) && run.elapsedMs >= 0) {
+        return tr('已运行 ', 'Elapsed ') + sessionElapsedLabel(run.elapsedMs);
+      }
+      return tr('时间未知', 'Time unknown');
+    }
+
+    function sessionStatusLabel(value) {
+      var key = String(value || '').toLowerCase();
+      var labels = {
+        ready: ['待开始', 'Ready'], draft: ['草稿', 'Draft'], queued: ['排队中', 'Queued'], running: ['运行中', 'Running'],
+        waiting_input: ['等待输入', 'Waiting for input'], approval: ['待处理审批', 'Approval pending'], allowed: ['已授权', 'Allowed'], denied: ['已拒绝', 'Denied'],
+        canceled: ['已取消', 'Canceled'], error: ['审批出错', 'Approval error'], awaiting_review: ['等待核对', 'Awaiting review'],
+        needs_review: ['待核查', 'Needs review'], completed: ['已完成', 'Completed'], done: ['已完成', 'Completed'], failed: ['失败', 'Failed'],
+        interrupted: ['已中断', 'Interrupted'], paused: ['已暂停', 'Paused'], needs_repair: ['待修复', 'Needs repair'],
+        waiting_for_bots: ['等待受托运行', 'Waiting for delegated runs'], unknown: ['未知', 'Unknown']
+      };
+      return labels[key] ? tr(labels[key][0], labels[key][1]) : formatStatus(value) || tr('未知', 'Unknown');
+    }
+
+    function sessionStatusTone(value) {
+      var key = String(value || '').toLowerCase();
+      if (['running'].indexOf(key) >= 0) return 'running';
+      if (['queued', 'ready'].indexOf(key) >= 0) return 'queued';
+      if (['waiting_input', 'approval', 'awaiting_review', 'needs_review', 'needs_repair', 'interrupted', 'paused', 'waiting_for_bots'].indexOf(key) >= 0) return 'waiting';
+      if (['completed', 'done'].indexOf(key) >= 0) return 'success';
+      if (['failed', 'denied', 'error'].indexOf(key) >= 0) return 'failure';
+      if (['allowed'].indexOf(key) >= 0) return 'success';
+      return 'neutral';
+    }
+
+    function sessionBotLabel(botRef) {
+      var ref = normalizeRef(botRef);
+      if (!ref) return '';
+      var bot = (snapshot && snapshot.bots || []).find(function (item) { return String(item.id || item.botId || '') === ref.id; });
+      return bot ? safeName(bot) : ref.id;
+    }
+
+    function sessionExecutionFallback(page, detail) {
+      var thread = detail.entity, runs = Array.isArray(detail.runs) ? detail.runs : [];
+      var task = page.threadTaskDetail && page.threadTaskDetail.entity;
+      var groups = new Map();
+      function getGroup(taskId, run) {
+        var key = taskId || '@thread';
+        if (!groups.has(key)) {
+          var associated = task && String(task.id) === String(taskId || '') ? task : null;
+          groups.set(key, { taskId: taskId || null, parentTaskId: null, title: associated && (associated.goal || associated.title) ||
+            (taskId ? taskId : safeName(thread)), status: associated && associated.status || null,
+            ownerBotRef: associated && associated.ownerBotRef || thread.botRef || null, steps: [], waiting: null, runGroups: [] });
+        }
+        return groups.get(key);
+      }
+      runs.forEach(function (run) {
+        if (!run) return;
+        var taskRef = normalizeRef(run.taskRef);
+        var linkedTaskId = taskRef && taskRef.type === 'WorkTask' ? taskRef.id :
+          String(run.threadId || '') === String(thread.id) ? String(thread.primaryTaskId || thread.taskId || '') || null : null;
+        if (!linkedTaskId && String(run.threadId || '') !== String(thread.id)) return;
+        var started = sessionTimestamp(run.startedAt), ended = sessionTimestamp(run.endedAt);
+        var measured = started !== null && ended !== null && ended >= started;
+        var active = !measured && started !== null && ended === null && ['queued', 'running', 'waiting_input', 'approval', 'paused'].indexOf(String(run.status || '')) >= 0;
+        getGroup(linkedTaskId, run).runGroups.push(Object.assign({}, run, {
+          id: String(run.id || run.runId || ''), taskId: linkedTaskId, botRef: run.executorBotRef || null, steps: [],
+          durationMs: measured ? ended - started : null, elapsedMs: active ? Math.max(0, Date.now() - started) : null,
+          timing: measured ? 'measured' : active ? 'active' : 'unknown'
+        }));
+      });
+      if (!groups.size && task) getGroup(String(task.id), null);
+      return { schemaVersion: 1, threadId: String(thread.id), taskGroups: Array.from(groups.values()), attention: [],
+        coverage: { runTiming: 'reported-only', stepTiming: 'events-only', usage: 'reported-only', history: 'supplied-only' } };
+    }
+
+    function sessionExecutionData(page, detail) {
+      var execution = detail && detail.execution;
+      if (execution && execution.schemaVersion === 1 && String(execution.threadId || '') === String(detail.entity.id) && Array.isArray(execution.taskGroups)) return execution;
+      return sessionExecutionFallback(page, detail);
+    }
+
+    function sessionRunDomain(run) {
+      var times = [];
+      function add(value) { var parsed = sessionTimestamp(value); if (parsed !== null) times.push(parsed); }
+      if (!run) return null;
+      add(run.startedAt); add(run.endedAt);
+      if (run.timing === 'active' && sessionTimestamp(run.startedAt) !== null && Number.isFinite(run.elapsedMs) && run.elapsedMs >= 0) add(sessionTimestamp(run.startedAt) + run.elapsedMs);
+      (Array.isArray(run.steps) ? run.steps : []).forEach(function (step) { add(step && step.at); });
+      if (!times.length) add(run.createdAt);
+      if (!times.length) return null;
+      return { start: Math.min.apply(Math, times), end: Math.max.apply(Math, times) };
+    }
+
+    function sessionTimelinePosition(value, domain) {
+      var time = sessionTimestamp(value);
+      if (time === null || !domain) return null;
+      if (domain.end === domain.start) return 50;
+      return Math.max(0, Math.min(100, (time - domain.start) / (domain.end - domain.start) * 100));
+    }
+
+    function sessionAxisLabel(offset) {
+      var milliseconds = Math.max(0, offset);
+      if (milliseconds < 1000) return tr(Math.round(milliseconds) + ' 毫秒', Math.round(milliseconds) + 'ms');
+      var seconds = milliseconds / 1000;
+      if (seconds < 10) return tr((Math.round(seconds * 10) / 10) + ' 秒', (Math.round(seconds * 10) / 10) + 's');
+      seconds = Math.round(seconds);
+      if (seconds < 60) return seconds + 's';
+      var minutes = Math.floor(seconds / 60), rest = seconds % 60;
+      if (minutes < 60) return minutes + 'm' + (rest ? ' ' + rest + 's' : '');
+      var hours = Math.floor(minutes / 60), minuteRest = minutes % 60;
+      return hours + 'h' + (minuteRest ? ' ' + minuteRest + 'm' : '');
+    }
+
+    function sessionTaskDepth(group, groups) {
+      var parents = new Map(groups.map(function (item) { return [String(item.taskId || ''), item]; }));
+      var depth = 0, cursor = group, seen = new Set();
+      while (cursor && cursor.parentTaskId && depth < 6) {
+        var id = String(cursor.parentTaskId);
+        if (seen.has(id)) break;
+        seen.add(id);
+        cursor = parents.get(id);
+        if (!cursor) break;
+        depth += 1;
+      }
+      return depth;
+    }
+
+    function sessionStepLabel(step) {
+      var kind = String(step && step.kind || '').toLowerCase();
+      var original = String(step && step.label || '').trim();
+      var activityLabels = {
+        native_approval_requested: ['请求系统审批', 'Native approval requested'],
+        native_approval_resolved: ['系统审批已返回', 'Native approval resolved'],
+        approval_requested: ['请求审批', 'Approval requested'],
+        approval_resolved: ['审批已返回', 'Approval resolved'],
+        deliverable_confirmed: ['交付物已确认', 'Deliverable confirmed']
+      };
+      var activityLabel = activityLabels[original.toLowerCase()];
+      if (activityLabel) return tr(activityLabel[0], activityLabel[1]);
+      var labels = {
+        started: ['开始运行', 'Run started'], finished: ['运行结束', 'Run finished'], input: ['收到输入', 'Input received'], result: ['返回结果', 'Result returned'],
+        handoff: ['任务交接', 'Task handoff'], message: ['消息', 'Message'], approval: ['审批节点', 'Approval'], file: ['文件', 'File'],
+        context: ['上下文文件', 'Context file'], wait: ['等待', 'Wait'], activity: ['活动', 'Activity']
+      };
+      if (labels[kind]) {
+        if (!original || original === 'Run started' || original === 'Run finished' || original === 'Input' || original === 'Result' || original === 'Handoff' || original === 'Message' || original === 'Submitted context file' || original === 'Planned context file' || original === 'Activity') return tr(labels[kind][0], labels[kind][1]);
+      }
+      return original || (labels[kind] ? tr(labels[kind][0], labels[kind][1]) : tr('执行事件', 'Execution event'));
+    }
+
+    function sessionTargetAction(target) {
+      if (!target) return '';
+      if (target.type === 'message') return tr('打开消息', 'Open message');
+      var ref = target.ref && normalizeRef(target.ref) || normalizeRef(target);
+      if (!ref) return '';
+      if (ref.type === 'Run' && target.approvalId) return tr('打开审批详情', 'Open approval detail');
+      var labels = { WorkTask: ['打开任务', 'Open task'], Run: ['打开执行记录', 'Open Run'], Thread: ['打开会话', 'Open thread'], FileRef: ['打开文件', 'Open file'], BotInstanceRef: ['打开 BOT', 'Open BOT'], Project: ['打开项目', 'Open project'] };
+      return labels[ref.type] ? tr(labels[ref.type][0], labels[ref.type][1]) : tr('打开关联对象', 'Open linked item');
+    }
+
+    function navigateSessionTarget(target, fallbackThread) {
+      if (!target) return;
+      if (target.type === 'message') {
+        var threadRef = normalizeRef({ type: 'Thread', id: target.threadId }) || normalizeRef(fallbackThread);
+        if (!threadRef || !target.messageId) return;
+        var threadPage = getPage(threadRef);
+        // Opening renders a cached page before starting the fresh detail read.
+        // Arm the locator afterwards so that cache cannot consume its target.
+        openEntity(threadRef);
+        threadPage.pendingExecutionMessageId = String(target.messageId);
+        threadPage.executionLocationNotice = '';
+        if (threadPage.threadSubview !== 'conversation') {
+          threadPage.threadSubviewScrollTransition = true;
+          threadPage.threadSubview = 'conversation';
+          renderPage(threadPage);
+        }
+        return;
+      }
+      var ref = target.ref && normalizeRef(target.ref) || normalizeRef(target);
+      if (!ref) return;
+      var destination = getPage(ref);
+      openEntity(ref);
+      if (ref.type === 'Run' && target.approvalId) {
+        destination.pendingExecutionApprovalId = String(target.approvalId);
+        destination.executionLocationNotice = '';
+      }
+    }
+
+    function applySessionLocator(page) {
+      if (!page || !page.body || !pageHost || page.loading || page.error || currentPageKey !== page.key) return;
+      if (page.ref.type === 'Thread' && page.threadSubview === 'execution') return;
+      var messageId = page.ref.type === 'Thread' && page.pendingExecutionMessageId;
+      var approvalId = page.ref.type === 'Run' && page.pendingExecutionApprovalId;
+      var selector = messageId ? '[data-ouw-session-message-id]' : approvalId ? '[data-ouw-session-approval-id]' : '';
+      if (!selector) return;
+      var target = Array.from(page.body.querySelectorAll(selector)).find(function (node) {
+        return String(node.dataset.ouwSessionMessageId || node.dataset.ouwSessionApprovalId || '') === String(messageId || approvalId);
+      });
+      if (!target) {
+        if (page.loading || page.error) return;
+        page.executionLocationNotice = messageId
+          ? tr('这条消息不在当前可读取记录中。', 'This message is not present in the available thread records.')
+          : tr('此执行记录没有返回对应的审批详情。', 'This Run record does not include the linked approval detail.');
+        var notice = el('div', 'uw-session-location-note', page.executionLocationNotice);
+        if (page.sessionConversationPane && messageId) page.sessionConversationPane.prepend(notice);
+        else if (page.ref.type === 'Run') page.body.prepend(notice);
+        page.pendingExecutionMessageId = '';
+        page.pendingExecutionApprovalId = '';
+        return;
+      }
+      page.executionLocationNotice = '';
+      page.pendingExecutionMessageId = '';
+      page.pendingExecutionApprovalId = '';
+      target.classList.add('uw-session-locator-active');
+      if (!target.hasAttribute('tabindex')) target.tabIndex = -1;
+      target.scrollIntoView({ block: 'center', behavior: 'auto' });
+      target.focus({ preventScroll: true });
+      if (page.ref.type === 'Thread') rememberThreadSubviewScroll(page);
+      setTimeout(function () { if (target.isConnected) target.classList.remove('uw-session-locator-active'); }, 2400);
+    }
+
+    function sessionUsageLabels(run) {
+      var accounting = run && run.usage && run.usage.accounting;
+      if (!accounting || typeof accounting !== 'object') return [tr('用量未记录', 'Usage not recorded')];
+      var labels = [];
+      var total = accounting.tokens && accounting.tokens.total;
+      if (total && total.value !== null && total.value !== undefined) {
+        var suffix = total.missing || accounting.unknownRuns ? tr(' · 部分记录', ' · partial') : '';
+        labels.push(tr('Token ', 'Tokens ') + new Intl.NumberFormat().format(total.value) + suffix);
+      } else labels.push(tr('Token 未记录', 'Tokens not recorded'));
+      var cost = accounting.cost;
+      var currencies = cost && cost.byCurrency && Object.keys(cost.byCurrency) || [];
+      if (!currencies.length) labels.push(tr('费用未报告', 'Cost not reported'));
+      else currencies.forEach(function (currency) {
+        var item = cost.byCurrency[currency];
+        if (!item || item.amount === null || item.amount === undefined) { labels.push(tr('费用未知', 'Cost unknown')); return; }
+        var amount = new Intl.NumberFormat(undefined, { style: 'currency', currency: currency }).format(item.amount);
+        labels.push(amount + (item.missing || accounting.unknownRuns ? tr(' · 部分报告', ' · partial') : tr(' · 已报告', ' · reported')));
+      });
+      return labels;
+    }
+
+    function sessionAttemptLabel(attempt, ordinal, total) {
+      var label = tr('第 ' + ordinal + ' 次运行', 'Run ' + ordinal + ' of ' + total);
+      if (!attempt || typeof attempt !== 'object') return label;
+      var kind = String(attempt.kind || '').toLowerCase();
+      var kinds = { plan: tr('团队计划', 'Team plan'), member: tr('团队成员', 'Team member'), summary: tr('团队总结', 'Team summary') };
+      var details = [label];
+      if (kinds[kind]) details.push(kinds[kind]);
+      else if (kind) details.push(tr('协作尝试', 'Team attempt'));
+      if (Number.isSafeInteger(attempt.generation) && attempt.generation > 0) details.push(tr('代次 ', 'Generation ') + attempt.generation);
+      return details.join(' · ');
+    }
+
+    function sessionExecutionTrack(track, options) {
+      options = options || {};
+      track.classList.add('uw-session-track');
+      if (options.run) {
+        var run = options.run;
+        var start = sessionTimestamp(run.startedAt), end = sessionTimestamp(run.endedAt);
+        if (run.timing === 'active' && start !== null && Number.isFinite(run.elapsedMs) && run.elapsedMs >= 0) end = start + run.elapsedMs;
+        if ((run.timing === 'measured' || run.timing === 'active') && start !== null && end !== null && end >= start) {
+          var left = sessionTimelinePosition(start, options.domain), right = sessionTimelinePosition(end, options.domain);
+          if (left !== null && right !== null && right > left) {
+            var span = el('span', 'uw-session-run-span');
+            span.dataset.state = sessionStatusTone(run.status);
+            span.style.left = left + '%'; span.style.width = (right - left) + '%';
+            span.setAttribute('aria-hidden', 'true'); track.appendChild(span);
+          } else if (left !== null) {
+            var point = el('span', 'uw-session-run-point');
+            point.dataset.state = sessionStatusTone(run.status); point.style.left = left + '%';
+            point.setAttribute('aria-hidden', 'true'); track.appendChild(point);
+          }
+        } else {
+          var created = sessionTimelinePosition(run.startedAt || run.createdAt, options.domain);
+          if (created !== null) {
+            var mark = el('span', 'uw-session-run-point');
+            mark.dataset.state = sessionStatusTone(run.status); mark.dataset.kind = 'created'; mark.style.left = created + '%';
+            mark.setAttribute('aria-hidden', 'true'); track.appendChild(mark);
+          } else track.appendChild(el('span', 'uw-session-track-unknown', tr('时间未知', 'Time unknown')));
+        }
+      }
+      (Array.isArray(options.steps) ? options.steps : []).forEach(function (step) {
+        var position = sessionTimelinePosition(step.at, options.domain);
+        if (position === null) return;
+        var action = sessionTargetAction(step.target);
+        var marker = button('', 'uw-session-event-marker', function () { navigateSessionTarget(step.target, options.fallbackThread); });
+        marker.style.left = position + '%';
+        marker.dataset.kind = String(step.kind || 'activity');
+        marker.setAttribute('aria-label', [sessionStepLabel(step), sessionDateLabel(step.at), action].filter(Boolean).join(', '));
+        marker.title = [sessionStepLabel(step), sessionDateLabel(step.at), action].filter(Boolean).join(' · ');
+        marker.disabled = !action;
+        track.appendChild(marker);
+      });
+      if (!track.childNodes.length) track.appendChild(el('span', 'uw-session-track-unknown', tr('无可定位时间', 'No recorded time')));
+    }
+
+    function renderSessionStepList(host, steps, fallbackThread) {
+      var list = el('div', 'uw-session-step-list');
+      (Array.isArray(steps) ? steps : []).forEach(function (step) {
+        if (!step) return;
+        var row = el('div', 'uw-session-step-row');
+        var action = sessionTargetAction(step.target);
+        if (step.target && action) {
+          var open = button('', 'uw-session-step-open', function () { navigateSessionTarget(step.target, fallbackThread); });
+          open.appendChild(el('span', 'uw-session-step-kind', sessionStepLabel(step)));
+          var subline = [];
+          if (step.kind === 'handoff') {
+            var from = sessionBotLabel(step.delegatorBotRef), to = sessionBotLabel(step.assigneeBotRef);
+            if (from) subline.push(from);
+            if (to) subline.push(to);
+          }
+          if (subline.length) open.appendChild(el('span', 'uw-session-step-actors', subline.join(' → ')));
+          open.appendChild(el('time', 'uw-session-step-time', step.at ? sessionDateLabel(step.at) : tr('时间未知', 'Time unknown')));
+          open.setAttribute('aria-label', [sessionStepLabel(step), step.at ? sessionDateLabel(step.at) : tr('时间未知', 'Time unknown'), action].filter(Boolean).join(', '));
+          open.title = action;
+          row.appendChild(open);
+        } else {
+          row.appendChild(el('span', 'uw-session-step-unlinked', sessionStepLabel(step)));
+          row.appendChild(el('time', 'uw-session-step-time', step.at ? sessionDateLabel(step.at) : tr('时间未知', 'Time unknown')));
+        }
+        if (step.status) row.appendChild(el('span', 'uw-session-step-status', sessionStatusLabel(step.status)));
+        list.appendChild(row);
+      });
+      if (!list.childNodes.length) list.appendChild(el('div', 'uw-session-step-empty', tr('没有记录步骤。', 'No step events were recorded.')));
+      host.appendChild(list);
+    }
+
+    function renderSessionRunWaterfall(host, run, fallbackThread) {
+      var domain = sessionRunDomain(run);
+      var chart = el('div', 'uw-session-chart uw-session-run-waterfall');
+      chart.dataset.ouwSessionWaterfallRun = String(run.id || '');
+      var ruler = el('div', 'uw-session-axis-row' + (domain ? '' : ' is-unknown'));
+      ruler.appendChild(el('span', 'uw-session-axis-label', tr('本次运行', 'This Run')));
+      if (domain) {
+        var axis = el('div', 'uw-session-axis');
+        var tickFractions = domain.end === domain.start ? [0.5] : [0, 25, 50, 75, 100];
+        tickFractions.forEach(function (percent) {
+          var tick = el('span', 'uw-session-axis-tick', sessionAxisLabel((domain.end - domain.start) * percent / 100));
+          tick.style.left = percent + '%'; axis.appendChild(tick);
+        });
+        ruler.appendChild(axis);
+      } else ruler.appendChild(el('span', 'uw-session-axis-unknown', tr('没有已记录的时间点', 'No recorded timestamps')));
+      chart.appendChild(ruler);
+      var lane = el('div', 'uw-session-lane uw-session-run-lane');
+      lane.appendChild(el('span', 'uw-session-lane-label', tr('运行区间', 'Run span')));
+      var track = el('div', 'uw-session-lane-track');
+      sessionExecutionTrack(track, { domain: domain, run: run, steps: run.steps, fallbackThread: fallbackThread });
+      lane.appendChild(track); chart.appendChild(lane);
+      host.appendChild(chart);
+    }
+
+    function renderSessionExecutionTimeline(page, detail, host) {
+      var execution = sessionExecutionData(page, detail);
+      var groups = Array.isArray(execution.taskGroups) ? execution.taskGroups : [];
+      var thread = detail.entity;
+      var fallbackThread = { type: 'Thread', id: String(thread.id) };
+      host.dataset.ouwSessionExecution = String(thread.id);
+      host.appendChild(el('div', 'uw-session-timeline-note', tr(
+        '按关联任务查看运行；每次运行的时间轴只使用该次已记录时间，不跨尝试合并。',
+        'Runs are grouped by linked task. Each Run has its own recorded timeline; attempts are never pooled.'
+      )));
+      if (!groups.length) {
+        host.appendChild(el('div', 'ouw-subtle-empty', tr('此会话还没有可显示的执行记录。', 'This thread has no recorded executions to show.')));
+        return;
+      }
+      var coverage = execution.coverage || {};
+      if (coverage.runsTruncated || coverage.relatedTasksTruncated || coverage.eventsTruncated || coverage.threadsTruncated || coverage.messagesTruncated || coverage.unavailableRelatedItems) {
+        host.appendChild(el('div', 'uw-session-coverage-note', tr('部分关联历史被截断或暂不可用；当前视图不补造缺失记录。', 'Some related history is truncated or unavailable; this view does not infer missing records.')));
+      }
+      var chart = el('div', 'uw-session-chart-scroll');
+      var primaryTaskId = String(thread.primaryTaskId || thread.taskId || '');
+      groups.forEach(function (group) {
+        var groupSection = el('section', 'uw-session-task-group');
+        var depth = sessionTaskDepth(group, groups);
+        groupSection.style.setProperty('--uw-session-depth', String(depth));
+        var taskId = String(group.taskId || '');
+        if (taskId) groupSection.dataset.ouwSessionTask = taskId;
+        var groupKey = taskId || '@thread';
+        // The projection already carries immutable repository order. Keep it;
+        // remote clocks and duplicate timestamps must never reorder attempts.
+        var runGroups = Array.isArray(group.runGroups) ? group.runGroups.slice() : [];
+        var groupSteps = Array.isArray(group.steps) ? group.steps : [];
+        var title = String(group.title || (taskId ? taskId : tr('会话运行', 'Thread runs')));
+        var owner = sessionBotLabel(group.ownerBotRef) || sessionBotLabel(runGroups[0] && runGroups[0].botRef);
+        var savedTaskOpen = page.sessionTaskOpen && Object.prototype.hasOwnProperty.call(page.sessionTaskOpen, groupKey)
+          ? page.sessionTaskOpen[groupKey] : null;
+        var expanded = savedTaskOpen === null ? (!depth && (!primaryTaskId || taskId === primaryTaskId)) : savedTaskOpen;
+        var heading = el('div', 'uw-session-task-heading');
+        var toggle = button('', 'uw-session-task-toggle', function () {
+          expanded = !expanded;
+          groupSection.dataset.expanded = String(expanded);
+          toggle.setAttribute('aria-expanded', String(expanded));
+          toggle.setAttribute('aria-label', tr((expanded ? '折叠任务运行：' : '展开任务运行：') + title, (expanded ? 'Collapse runs for ' : 'Expand runs for ') + title));
+          groupBody.hidden = !expanded;
+          page.sessionTaskOpen = page.sessionTaskOpen || Object.create(null);
+          page.sessionTaskOpen[groupKey] = expanded;
+        });
+        toggle.dataset.ouwSessionTaskToggle = groupKey;
+        toggle.setAttribute('aria-expanded', String(expanded));
+        toggle.setAttribute('aria-label', tr((expanded ? '折叠任务运行：' : '展开任务运行：') + title, (expanded ? 'Collapse runs for ' : 'Expand runs for ') + title));
+        heading.appendChild(toggle);
+        var taskCopy = el('div', 'uw-session-task-copy');
+        if (taskId) {
+          var taskLink = button(title, 'uw-session-task-link', function () { openEntity({ type: 'WorkTask', id: taskId }); });
+          taskLink.setAttribute('aria-label', tr('打开任务 ', 'Open task ') + title);
+          taskLink.title = title;
+          taskCopy.appendChild(taskLink);
+        } else taskCopy.appendChild(el('h3', 'uw-session-task-title', title));
+        var meta = [owner, tr(runGroups.length + ' 次运行', runGroups.length + (runGroups.length === 1 ? ' Run' : ' Runs'))].filter(Boolean).join(' · ');
+        taskCopy.appendChild(el('div', 'uw-session-task-meta', meta || tr('负责人或运行记录未记录', 'Owner or runs not recorded')));
+        heading.appendChild(taskCopy);
+        if (group.status) {
+          var state = el('span', 'uw-session-task-state', sessionStatusLabel(group.status));
+          state.dataset.state = sessionStatusTone(group.status); heading.appendChild(state);
+        }
+        groupSection.append(heading);
+        groupSection.dataset.expanded = String(expanded);
+        var groupBody = el('div', 'uw-session-task-body');
+        groupBody.hidden = !expanded;
+        if (group.waiting && group.waiting.kind === 'waiting_for_bots') {
+          var waitingRunIds = Array.isArray(group.waiting.runIds) ? group.waiting.runIds : [];
+          var wait = el('div', 'uw-session-waiting');
+          wait.appendChild(el('span', '', tr('等待委派执行结束', 'Waiting for delegated runs')));
+          if (waitingRunIds.length) wait.appendChild(el('span', 'uw-session-waiting-count', tr(waitingRunIds.length + ' 项', waitingRunIds.length + (waitingRunIds.length === 1 ? ' run' : ' runs'))));
+          if (group.waiting.target) wait.appendChild(button(tr('查看任务', 'Open task'), 'uw-session-waiting-link', function () { navigateSessionTarget(group.waiting.target); }));
+          groupBody.appendChild(wait);
+        }
+        runGroups.forEach(function (run, index) {
+          var runId = String(run.id || '');
+          var runEntry = el('div', 'uw-session-run-entry');
+          var details = el('details', 'uw-session-run');
+          details.dataset.ouwSessionRun = runId;
+          details.dataset.selected = String(page.sessionSelectedRunId === runId);
+          var savedOpen = page.sessionRunOpen && Object.prototype.hasOwnProperty.call(page.sessionRunOpen, runId) ? page.sessionRunOpen[runId] : null;
+          details.open = savedOpen === null ? page.sessionSelectedRunId === runId : savedOpen;
+          var summary = document.createElement('summary'); summary.className = 'uw-session-run-summary';
+          summary.dataset.uwThreadFocus = 'run-summary:' + runId;
+          var botName = sessionBotLabel(run.botRef);
+          var runHeading = el('span', 'uw-session-run-heading');
+          var attemptLabel = sessionAttemptLabel(run.attempt, index + 1, runGroups.length);
+          var idLabel = el('strong', 'uw-session-run-id', attemptLabel);
+          idLabel.title = runId ? tr('执行记录 ID：' + runId, 'Run ID: ' + runId) : tr('执行记录 ID 未记录', 'Run ID not recorded');
+          runHeading.appendChild(idLabel);
+          if (botName) runHeading.appendChild(el('span', 'uw-session-run-bot', botName));
+          var runState = el('span', 'uw-session-run-state', sessionStatusLabel(run.status));
+          runState.dataset.state = sessionStatusTone(run.status);
+          var timing = el('span', 'uw-session-run-timing', sessionRunTimingLabel(run));
+          summary.append(runHeading, runState, timing);
+          summary.setAttribute('aria-label', [attemptLabel, botName, sessionStatusLabel(run.status), sessionRunTimingLabel(run)].filter(Boolean).join(', '));
+          var inspector = el('div', 'uw-session-run-inspector');
+          var facts = el('div', 'uw-session-run-facts');
+          facts.appendChild(el('span', '', tr('开始 ', 'Started ') + sessionDateLabel(run.startedAt)));
+          facts.appendChild(el('span', '', tr('结束 ', 'Ended ') + sessionDateLabel(run.endedAt)));
+          sessionUsageLabels(run).forEach(function (label) { facts.appendChild(el('span', '', label)); });
+          inspector.appendChild(facts);
+          renderSessionRunWaterfall(inspector, run, fallbackThread);
+          var openRun = button(tr('查看完整执行记录', 'Open full Run details'), 'uw-session-open-run', function () { openEntity({ type: 'Run', id: runId }); });
+          openRun.disabled = !runId; inspector.appendChild(openRun);
+          var stepsWrap = el('div', 'uw-session-run-steps');
+          stepsWrap.appendChild(el('h4', 'uw-session-steps-heading', tr('运行步骤', 'Run steps')));
+          renderSessionStepList(stepsWrap, run.steps, fallbackThread);
+          inspector.appendChild(stepsWrap);
+          details.append(summary, inspector);
+          details.addEventListener('toggle', function () {
+            page.sessionRunOpen = page.sessionRunOpen || Object.create(null);
+            page.sessionRunOpen[runId] = details.open;
+            if (details.open) page.sessionSelectedRunId = runId;
+            else if (page.sessionSelectedRunId === runId) page.sessionSelectedRunId = '';
+            Array.from(host.querySelectorAll('.uw-session-run')).forEach(function (other) {
+              other.dataset.selected = String(page.sessionSelectedRunId === String(other.dataset.ouwSessionRun || ''));
+            });
+          });
+          runEntry.appendChild(details);
+          var resultStep = (Array.isArray(run.steps) ? run.steps : []).find(function (step) { return step && ['result', 'handoff'].indexOf(step.kind) >= 0 && step.target; });
+          if (resultStep && sessionTargetAction(resultStep.target)) {
+            var resultLink = button(tr('查看结果', 'View result'), 'uw-session-run-result', function () { navigateSessionTarget(resultStep.target, fallbackThread); });
+            resultLink.dataset.ouwSessionRunResult = runId;
+            resultLink.setAttribute('aria-label', tr('查看执行结果', 'View Run result') + ' ' + runId);
+            runEntry.appendChild(resultLink);
+          } else runEntry.appendChild(el('span', 'uw-session-run-result-missing', tr('结果未记录', 'No result recorded')));
+          groupBody.appendChild(runEntry);
+        });
+        if (groupSteps.length) {
+          var taskEvents = el('details', 'uw-session-task-events');
+          // Task-wide activity is secondary to the independent Run summaries.
+          taskEvents.open = false;
+          var eventsSummary = document.createElement('summary'); eventsSummary.className = 'uw-session-group-events-heading';
+          eventsSummary.appendChild(el('span', '', tr('任务事件', 'Task events')));
+          eventsSummary.appendChild(el('span', 'uw-session-task-event-count', tr(groupSteps.length + ' 项', groupSteps.length + (groupSteps.length === 1 ? ' item' : ' items'))));
+          taskEvents.appendChild(eventsSummary);
+          renderSessionStepList(taskEvents, groupSteps, fallbackThread);
+          groupBody.appendChild(taskEvents);
+        }
+        if (!runGroups.length && !groupSteps.length) groupBody.appendChild(el('div', 'uw-session-no-runs', tr('没有运行记录。', 'No Run records.')));
+        groupSection.appendChild(groupBody);
+        chart.appendChild(groupSection);
+      });
+      host.appendChild(chart);
+    }
+
     function renderThreadTechnical(page, detail) {
       var thread = detail.entity, technical = el('details', 'uw-thread-technical');
       technical.dataset.uwThreadTechnical = String(thread.id);
@@ -4598,7 +5284,27 @@
       var thread = detail.entity;
       var messages = Array.isArray(detail.messages) ? detail.messages : [];
       var isWritable = !!(thread.messageSourceRef && thread.messageSourceRef.sourceType === 'unified-thread');
+      var pageBody = page.body;
+      var currentView = threadSubview(page);
+      var experience = el('div', 'uw-session-experience');
+      experience.dataset.activeView = currentView;
+      var common = el('div', 'uw-session-common');
+      var conversation = el('section', 'uw-session-pane uw-session-conversation');
+      conversation.hidden = currentView !== 'conversation';
+      conversation.setAttribute('role', 'tabpanel');
+      conversation.setAttribute('aria-label', tr('对话', 'Conversation'));
+      var execution = el('section', 'uw-session-pane uw-session-execution');
+      execution.hidden = currentView !== 'execution';
+      execution.setAttribute('role', 'tabpanel');
+      execution.setAttribute('aria-label', tr('执行过程', 'Execution'));
+      experience.append(common, renderThreadSubviewTabs(page), conversation, execution);
+      pageBody.appendChild(experience);
+      page.sessionConversationPane = conversation;
+      page.sessionExecutionPane = execution;
+      page.body = common;
       renderThreadWorkbench(page, detail);
+      page.body = conversation;
+      if (page.executionLocationNotice) conversation.appendChild(el('div', 'uw-session-location-note', page.executionLocationNotice));
       if (thread && thread.origin === 'bot') {
         // M1 遗留补齐：详情页 BOT 自建标识。
         var detailOriginBadge = el('span', 'ouw-row-subtitle ouw-thread-origin-bot', tr('BOT 自建会话', 'BOT-started thread'));
@@ -4644,13 +5350,16 @@
         messages.forEach(function (message) {
           if (!message) return;
           if (message.kind === 'history-handoff') {
-            messageList.appendChild(renderHistoryHandoffMessage(message, thread));
+            var handoffMessage = renderHistoryHandoffMessage(message, thread);
+            if (message.id) handoffMessage.dataset.ouwSessionMessageId = String(message.id);
+            messageList.appendChild(handoffMessage);
             return;
           }
           if (message.kind === 'compaction') {
             // M3：上下文压缩摘要渲染为系统提示，不占用对话气泡。
             var compactionNote = el('div', 'ouw-source-note');
             compactionNote.setAttribute('data-ouw-compaction-message', 'true');
+            if (message.id) compactionNote.dataset.ouwSessionMessageId = String(message.id);
             compactionNote.textContent = String(message.text || '');
             messageList.appendChild(compactionNote);
             return;
@@ -4659,12 +5368,14 @@
             // M10/M13：跨 BOT 消息与记忆更新通知渲染为协作提示，不占用对话气泡。
             var relayNote = el('div', 'ouw-source-note');
             relayNote.setAttribute('data-ouw-relay-message', String(message.kind || ''));
+            if (message.id) relayNote.dataset.ouwSessionMessageId = String(message.id);
             relayNote.textContent = String(message.text || '');
             messageList.appendChild(relayNote);
             return;
           }
           if (typeof message.text !== 'string') return;
           var item = el('article', 'ouw-message ' + (message.role === 'user' ? 'is-user' : 'is-agent'));
+          if (message.id) item.dataset.ouwSessionMessageId = String(message.id);
           var head = el('div', 'ouw-message-meta');
           var executor = (snapshot && snapshot.bots || []).find(function (bot) { return thread.botRef && String(bot.id) === String(thread.botRef.id); });
           var roleLabel = message.role === 'user' ? tr('你', 'You') : message.role === 'bot' ? (executor && safeName(executor) || 'Bot') : message.role === 'system' ? tr('系统', 'System') : message.role || tr('消息', 'Message');
@@ -4683,6 +5394,8 @@
         page.body.appendChild(messageList);
       }
       renderThreadFiles(page);
+      page.body = pageBody;
+      renderSessionExecutionTimeline(page, detail, execution);
       if (isWritable) attachComposer(page, String(thread.id));
       else { switchComposerThread(''); composerHost.hidden = true; }
     }
@@ -5124,6 +5837,8 @@
       var section = sectionBlock(tr('活动记录', 'Activity'));
       activities.forEach(function (event) {
         var row = el('div', 'ouw-activity-row');
+        var approvalId = String(event && (event.approvalId || event.evidence && event.evidence.approvalId) || '');
+        if (approvalId) row.dataset.ouwSessionApprovalId = approvalId;
         row.appendChild(el('span', 'ouw-activity-action', event.action || event.kind || tr('活动', 'Activity')));
         var actor = event.actorRef || {};
         var actorLabel = actor.type && actor.id ? actor.type + ' · ' + actor.id : [actor.sourceType, actor.nativeId || actor.storeId].filter(Boolean).join(' · ');
@@ -5131,6 +5846,7 @@
         if (event.occurredAt || event.ts) row.appendChild(el('time', '', new Date(event.occurredAt || event.ts).toLocaleString()));
         var evidenceLabel = typeof event.evidence === 'string' ? event.evidence : event.evidence && (event.evidence.kind || event.evidence.label);
         if (evidenceLabel) row.appendChild(el('span', 'ouw-activity-evidence', evidenceLabel));
+        if (approvalId) row.appendChild(el('span', 'ouw-activity-evidence', tr('审批 ID ', 'Approval ID ') + approvalId));
         section.appendChild(row);
       });
       page.body.appendChild(section);
