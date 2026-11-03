@@ -159,7 +159,7 @@ function createOpenScreenVideoProcessor({ root, resolveAuthorizedMedia, resolveV
         if (typeof engine !== 'string' || !path.isAbsolute(engine) || await fsp.realpath(engine) !== engine) throw fail('ENGINE_UNAVAILABLE','No verified OpenScreen engine');
         await ensureRegular(engine,MAX_MEDIA);
         const profile = path.join(root,'.engine-profile');
-        await fsp.mkdir(profile,{mode:0o700,recursive:true}); await privateDir(profile);
+        await fsp.mkdir(profile,{mode:0o700}).catch(e=>{if(e.code!=='EEXIST')throw e;}); await privateDir(profile);
         const tmp = path.join(runDir,'tmp'); await fsp.mkdir(tmp,{mode:0o700});
         const project = path.join(runDir,'project.openscreen'), output = path.join(runDir,'output.mp4');
         await fsp.writeFile(project, JSON.stringify({version:2,media:{screenVideoPath:path.join(runDir,'input.mp4')},editor:{annotationRegions:labels}}), {mode:0o600,flag:'wx'});

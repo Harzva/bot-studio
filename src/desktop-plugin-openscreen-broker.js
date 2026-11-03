@@ -12,8 +12,8 @@ function createOpenScreenBroker({host}) {
       if (ctx.pluginId !== 'openscreen' || ctx.contributionId !== 'openscreen.process' || typeof ctx.scope?.botId !== 'string') throw Object.assign(new Error('视频插件调用范围无效'),{code:'OPENSCREEN_SCOPE'});
       const identity={pluginId:ctx.pluginId,scope:ctx.scope,epoch:ctx.epoch,releaseDigest:ctx.releaseDigest};
       const h=host();const result=h.startJob({action:'process',botId:ctx.scope.botId,recordingId:input.mediaHandle,captions:input.captions,annotation:input.annotation},identity);
-      let release;try {release=ctx.own(()=>h.cancelJob(result.id,identity),{busy:()=>true});h.observeJob(result.id,identity,()=>release().catch(()=>{}));ctx.assertCurrent();}
-      catch(e){await h.cancelJob(result.id,identity);throw e;}return result;
+      let release;try {release=ctx.own(()=>h.drainJob(result.id,identity),{busy:()=>true});h.observeJob(result.id,identity,()=>release().catch(()=>{}));ctx.assertCurrent();}
+      catch(e){await h.drainJob(result.id,identity);throw e;}return result;
     }
   }};
 }

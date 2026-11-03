@@ -14,12 +14,13 @@ function createOpenScreenHost({ root, recording, listBots, assertOpen, chooseOut
   checkStorage();
   const parent = path.dirname(root);
   if (fs.realpathSync(parent) !== parent || !fs.statSync(parent).isDirectory()) throw error('OPENSCREEN_ROOT', '视频处理目录的上级目录不可用');
-  try { fs.mkdirSync(root, { mode:0o700 }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+  checkStorage(); try { fs.mkdirSync(root, { mode:0o700 }); } catch (e) { if (e.code !== 'EEXIST') throw e; } checkStorage();
   if (fs.realpathSync(root) !== root || fs.lstatSync(root).isSymbolicLink() || (fs.statSync(root).mode & 0o077)) throw error('OPENSCREEN_ROOT', '视频处理目录无效');
   const engine = engineFactory({ root:path.join(root, 'engine'), assertStorage:checkStorage });
   const processingRoot = path.join(root, 'jobs');
-  fs.mkdirSync(processingRoot, { mode:0o700, recursive:true });
-  const jobsRoot=path.join(root,'job-journal');fs.mkdirSync(jobsRoot,{mode:0o700,recursive:true});
+  function privateChild(dir){checkStorage();try{fs.mkdirSync(dir,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}checkStorage();const st=fs.lstatSync(dir);if(!st.isDirectory()||st.isSymbolicLink()||st.uid!==process.getuid()||(st.mode&0o077)||fs.realpathSync(dir)!==dir)throw error('OPENSCREEN_ROOT','视频处理目录无效');}
+  privateChild(processingRoot);
+  const jobsRoot=path.join(root,'job-journal');privateChild(jobsRoot);
   const jobs=require('./openscreen-jobs').createOpenScreenJobs({root:jobsRoot,assertStorage:checkStorage,validateBinding,run:(payload,options)=>videoAction(payload.request,{...options,chosenOutput:payload.chosen})});
   let preparedOutput=null, preparingOutput=false;
   let active = null;
@@ -69,7 +70,7 @@ function createOpenScreenHost({ root, recording, listBots, assertOpen, chooseOut
           engineController = new AbortController();
           try { await engine.useEngine(async ({version}) => {
             const profile = path.join(processingRoot,'.engine-profile');
-            try { fs.mkdirSync(profile,{mode:0o700}); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+            privateChild(profile);
             await modelCacheFactory({profile}).prepare({version,signal:engineController.signal});
             engineController.signal.throwIfAborted(); check();
           }); modelReady = true; } finally { engineController = null; }
@@ -107,7 +108,7 @@ function createOpenScreenHost({ root, recording, listBots, assertOpen, chooseOut
       const result = await engine.useEngine(async ({app,version}) => {
         if (request.captions) {
           const profile = path.join(processingRoot,'.engine-profile');
-          try { fs.mkdirSync(profile,{mode:0o700}); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+          privateChild(profile);
           try { await modelCacheFactory({profile}).checkReady({version,signal:jobSignal}); }
           catch (e) { if (e.code === 'MODEL_NOT_READY') { modelReady = false; throw error('MODEL_NOT_READY', '请先准备字幕模型'); } throw e; }
           modelReady = true;
@@ -168,8 +169,8 @@ function createOpenScreenHost({ root, recording, listBots, assertOpen, chooseOut
     }
   }
   return { engineAction, videoAction,
-    async prepareOutput(scope){check();if(preparedOutput||preparingOutput||active)throw error('OPENSCREEN_BUSY','已有视频正在处理');const canonical=require('./desktop-plugin-contract').canonical;preparingOutput=true;try{const selected=await chooseOutput();check();if(!selected)return false;preparedOutput={scope:canonical(scope),chosen:selected};return true;}finally{preparingOutput=false;}},
-    discardOutput(){preparedOutput=null;},
-    startJob:(request,identity)=>{const prepared=preparedOutput;preparedOutput=null;if(!prepared||prepared.scope!==require('./desktop-plugin-contract').canonical(identity.scope))throw error('OPENSCREEN_OUTPUT','保存授权不存在或已过期');return jobs.start({request,chosen:prepared.chosen},identity);}, jobStatus:(id,identity)=>jobs.status(id,identity), listJobs:identity=>jobs.list(identity), cancelJob:(id,identity)=>jobs.cancel(id,identity), observeJob:(id,identity,callback)=>jobs.observe(id,identity,callback), isBusy:() => !!active || !!engineWork, async close() { closed = true; preparedOutput=null; active?.abort(); engineController?.abort(); await jobs.close(); if (activeDone) await activeDone; if (engineWork) await engineWork.catch(() => {}); } };
+    async prepareOutput(scope,{signal}={}){check();signal?.throwIfAborted();if(preparedOutput||preparingOutput||active)throw error('OPENSCREEN_BUSY','已有视频正在处理');const canonical=require('./desktop-plugin-contract').canonical;preparingOutput=true;try{const selected=await chooseOutput();signal?.throwIfAborted();check();if(!selected)return null;const token=crypto.randomBytes(16).toString('hex');preparedOutput={scope:canonical(scope),chosen:selected,token};return token;}finally{preparingOutput=false;}},
+    discardOutput(token){if(preparedOutput?.token===token)preparedOutput=null;},
+    startJob:(request,identity)=>{const prepared=preparedOutput;preparedOutput=null;if(!prepared||prepared.scope!==require('./desktop-plugin-contract').canonical(identity.scope))throw error('OPENSCREEN_OUTPUT','保存授权不存在或已过期');return jobs.start({request,chosen:prepared.chosen},identity);}, jobStatus:(id,identity)=>jobs.status(id,identity), listJobs:identity=>jobs.list(identity), cancelJob:(id,identity)=>jobs.cancel(id,identity), drainJob:(id,identity)=>jobs.drain(id,identity), observeJob:(id,identity,callback)=>jobs.observe(id,identity,callback), isBusy:() => !!active || !!engineWork, async close() { closed = true; preparedOutput=null; active?.abort(); engineController?.abort(); const tasks=[jobs.close()];if(activeDone)tasks.push(activeDone);if(engineWork)tasks.push(engineWork);const results=await Promise.allSettled(tasks);const errors=results.filter(r=>r.status==='rejected').map(r=>r.reason);if(errors.length)throw new AggregateError(errors,'OpenScreen cleanup incomplete'); } };
 }
 module.exports = { createOpenScreenHost };

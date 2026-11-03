@@ -5331,8 +5331,10 @@ function registerIpc() {
     if(request?.action!=='process')return {ok:true,...await h.videoAction(request)};
     const scope=superterminalScope(request.botId);const canon=require('./src/desktop-plugin-contract').canonical;
     const binding=desktopPluginHost.manager.service.binding('openscreen');if(binding.record.release.manifest.version!=='0.2.0')throw Object.assign(new Error('请先升级视频处理插件'),{code:'OPENSCREEN_PROTOCOL'});
-    if(!await h.prepareOutput(scope))return {ok:true,canceled:true};
-    let result;try{result=await desktopPluginHost.contributions.invoke({pluginId:'openscreen',contributionId:'openscreen.process',input:{mediaHandle:request.recordingId,captions:request.captions,annotation:request.annotation}},{scope,guard:()=>{assertExecutionOpen();if(canon(scope)!==canon(superterminalScope(request.botId)))throw new Error('BOT 工作范围已变化');},approve:async details=>{const answer=await dialog.showMessageBox(win,{type:'question',message:'处理所选录屏？',buttons:['取消','处理'],defaultId:0,cancelId:0,signal:details.signal});return answer.response===1;}});}finally{h.discardOutput();}
+    const result=await require('./src/openscreen-window-lease').runOpenScreenProcess({window:win,getCurrentWindow:()=>win,host:h,scope,
+      guard:()=>{assertExecutionOpen();const current=desktopPluginHost.manager.service.binding('openscreen');if(current.epoch!==binding.epoch||current.releaseDigest!==binding.releaseDigest||canon(scope)!==canon(superterminalScope(request.botId)))throw new Error('插件或 BOT 工作范围已变化');},
+      approve:async(originatingWindow,details)=>{const answer=await dialog.showMessageBox(originatingWindow,{type:'question',message:'处理所选录屏？',buttons:['取消','处理'],defaultId:0,cancelId:0,signal:details.signal});return answer.response===1;},
+      invoke:options=>desktopPluginHost.contributions.invoke({pluginId:'openscreen',contributionId:'openscreen.process',input:{mediaHandle:request.recordingId,captions:request.captions,annotation:request.annotation}},{scope,...options})});
     return {ok:true,...result};
   }catch(e){return {ok:false,code:e.code||'OPENSCREEN_ERROR',message:e.message};}});
   handle('desktop-plugin:action', async (_event,request) => {
