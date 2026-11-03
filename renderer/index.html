@@ -3340,8 +3340,8 @@ function spaceModePickerContext(){
 }
 function captureSpaceModePicker(){
   if(!spaceModePickerOpenIntent)return null;
-  if(spaceModePickerContextKey!==spaceModePickerContext()){closeSpaceModeMenu();return null;}
   var menu=$('#space-mode-menu'),active=document.activeElement;
+  if(spaceModePickerContextKey!==spaceModePickerContext()){closeSpaceModeMenu(!!(menu&&menu.contains(active)));return null;}
   return {focused:!!(menu&&menu.contains(active)),spaceId:active&&active.dataset.spaceModeSelect||'',all:!!(active&&active.hasAttribute('data-space-mode-all')),manage:!!(active&&active.hasAttribute('data-space-mode-manage'))};
 }
 function restoreSpaceModePicker(saved){
@@ -3373,7 +3373,10 @@ function openSpaceModeMenu(anchor){
   if (hidden && (!orgWorkspaceSnapshot.spaces || !orgWorkspaceSnapshot.spaces.length) && window.OpenBotOrgWorkspaces && typeof window.OpenBotOrgWorkspaces.refresh==='function'){
     menu.innerHTML=("<div class=\"space-mode-empty\">" + tr("正在读取空间…", "Loading Spaces…") + "</div>");
     window.OpenBotOrgWorkspaces.refresh().then(function(next){
-      if (pickerEpoch !== spaceModePickerEpoch || !spaceModePickerOpenIntent) return;
+      if (pickerEpoch !== spaceModePickerEpoch || !spaceModePickerOpenIntent || spaceModePickerContextKey!==spaceModePickerContext()) return;
+      var savedPicker=captureSpaceModePicker();
+      var currentOpener=(spaceModeOpenerId&&document.getElementById(spaceModeOpenerId)) || $('#space-mode-trigger') || $('#btn-more');
+      if(savedPicker&&document.activeElement===currentOpener)savedPicker.focused=true;
       orgWorkspaceSnapshot=next;
       // The explicit refresh can update the inline header and replace the
       // menu node. Reopen the current picker on whichever node is connected
@@ -3385,21 +3388,24 @@ function openSpaceModeMenu(anchor){
       var currentTrigger=(spaceModeOpenerId&&document.getElementById(spaceModeOpenerId)) || $('#space-mode-trigger') || $('#btn-more');
       if(currentTrigger)currentTrigger.setAttribute('aria-expanded','true');
       bindSpaceModeMenuKeyboard(currentMenu);
-      var currentFirst=currentMenu.querySelector('[data-space-mode-all], [data-space-mode-select], [data-space-mode-manage]');
-      if(currentFirst)currentFirst.focus({preventScroll:true});
+      restoreSpaceModePicker(savedPicker);
     }).catch(function(error){
-      if (pickerEpoch !== spaceModePickerEpoch || !spaceModePickerOpenIntent) return;
+      if (pickerEpoch !== spaceModePickerEpoch || !spaceModePickerOpenIntent || spaceModePickerContextKey!==spaceModePickerContext()) return;
+      var savedPicker=captureSpaceModePicker();
       var currentMenu=$('#space-mode-menu') || menu;
       if(!currentMenu)return;
-      currentMenu.innerHTML=("<div class=\"space-mode-empty\">" + tr("读取失败：", "Couldn't load: "))+esc((error&&error.message)||error)+'</div>';
+      currentMenu.innerHTML=("<div class=\"space-mode-empty\" role=\"status\">" + tr("读取失败：", "Couldn't load: "))+esc((error&&error.message)||error)+'</div>'+spaceModeOptionsHtml();
       currentMenu.classList.remove('hidden');
       var currentTrigger=(spaceModeOpenerId&&document.getElementById(spaceModeOpenerId)) || $('#space-mode-trigger') || $('#btn-more');
       if(currentTrigger)currentTrigger.setAttribute('aria-expanded','true');
+      bindSpaceModeMenuKeyboard(currentMenu);
+      restoreSpaceModePicker(savedPicker);
     });
   }
   if (hidden){
     var first=menu.querySelector('[data-space-mode-all], [data-space-mode-select], [data-space-mode-manage]');
     if (first) first.focus({preventScroll:true});
+    else {var loadingOpener=(spaceModeOpenerId&&document.getElementById(spaceModeOpenerId)) || $('#space-mode-trigger') || $('#btn-more');if(loadingOpener&&loadingOpener.getClientRects().length)loadingOpener.focus({preventScroll:true});}
   }
 }
 function bindSpaceModeMenuKeyboard(menu){
@@ -3469,9 +3475,10 @@ function renderHeader(){
   var headerFocusId=previousHeaderOption?previousHeaderOption.dataset.botId:null;
   if (botNameEdit && $('#bot-header').contains(botNameEdit.input)) return;
   var savedSpacePicker=captureSpaceModePicker();
+  var pickerOpenerFocused=document.activeElement&&/^(space-mode-trigger|btn-more)$/.test(document.activeElement.id);
   moreMenuOpen = false;
   var b = activeBot();
-  if (!b){ closeSpaceModeMenu(); renderSpaceModeEmptyHeader(); return; }
+  if (!b){ renderSpaceModeEmptyHeader(); return; }
   var tgs = tgStatus(b);
   var badges = '<span class="badge ch'+(tgs.on?' ok':'')+'" id="tg-badge" title="'+esc(tgs.text)+'">Telegram '+esc(tgs.text)+'</span>';
   var remoteStatus = remoteBotStatusFor(b);
@@ -3701,6 +3708,7 @@ function renderHeader(){
     });
   });
   restoreSpaceModePicker(savedSpacePicker);
+  if(pickerOpenerFocused&&document.activeElement===document.body){var pickerOpener=$('#space-mode-trigger')||$('#btn-more');if(pickerOpener)pickerOpener.focus({preventScroll:true});}
 }
 
 /* One shared character picker, available from the avatar without leaving a chat. */
@@ -8705,6 +8713,8 @@ function onInlineSelection(selection){
   syncProjectCollaboration();
 }
 function renderSpaceModeEmptyHeader(){
+  var savedSpacePicker=captureSpaceModePicker();
+  var pickerOpenerFocused=document.activeElement&&/^(space-mode-trigger|btn-more)$/.test(document.activeElement.id);
   var menu=("<div class=\"space-mode-menu hidden\" id=\"space-mode-menu\" role=\"menu\" aria-label=\"" + tr("选择空间", "Choose Space") + "\">")+spaceModeOptionsHtml()+'</div>';
   var emptySpaceBadgeLabel=tr("空间模式 · ", "Space mode · ")+spaceLabel();
   var emptySpaceBadge='<button class="space-mode-badge" id="space-mode-trigger" aria-haspopup="menu" aria-expanded="false" title="'+esc(emptySpaceBadgeLabel)+'" aria-label="'+esc(emptySpaceBadgeLabel)+'">'+esc(emptySpaceBadgeLabel)+'</button>';
@@ -8714,6 +8724,8 @@ function renderSpaceModeEmptyHeader(){
   bindSpaceModeMenuKeyboard(spaceMenu);
   spaceMenu.addEventListener('click',function(event){var all=event.target.closest('[data-space-mode-all]');if(all){closeSpaceModeMenu();setBotMode('all');return;}var manage=event.target.closest('[data-space-mode-manage]');if(manage){closeSpaceModeMenu();window.OpenBotOrgWorkspaces.open({view:'chat'});return;}var option=event.target.closest('[data-space-mode-select]');if(!option)return;closeSpaceModeMenu();setBotMode('space',{spaceId:option.dataset.spaceModeSelect});});
   $('#btn-organize').addEventListener('click',openOrgDrawer);
+  restoreSpaceModePicker(savedSpacePicker);
+  if(pickerOpenerFocused&&document.activeElement===document.body){var pickerOpener=$('#space-mode-trigger');if(pickerOpener)pickerOpener.focus({preventScroll:true});}
 }
 function syncSpaceInline(projection){
   var chatView=$('#chat-view'),spaceView=$('#space-view'),boardView=$('#board-view'),config=$('#config-panel'),panel=$('#chat-panel');
@@ -8797,7 +8809,7 @@ function renderAll(){
   publishRoleLabelState();
   // Preserve an open picker across background updates, but invalidate it
   // when the user navigates to another Bot, mode, space or content view.
-  if (spaceModePickerOpenIntent && spaceModePickerContextKey!==spaceModePickerContext()) closeSpaceModeMenu();
+  if (spaceModePickerOpenIntent && spaceModePickerContextKey!==spaceModePickerContext()) closeSpaceModeMenu(!!($('#space-mode-menu')&&$('#space-mode-menu').contains(document.activeElement)));
   syncModeFields();
   if (state.botMode === 'jarvis') { botListView = 'visible'; normalizeJarvisView(); }
   if (state.botMode === 'space') state.view='chat';
@@ -10330,7 +10342,7 @@ function init(){
       setMoreMenu(false, true);
       return;
     }
-    if (e.key === 'Escape' && $('#space-mode-menu') && !$('#space-mode-menu').classList.contains('hidden')){
+    if (e.key === 'Escape' && (spaceModePickerOpenIntent || ($('#space-mode-menu') && !$('#space-mode-menu').classList.contains('hidden')))){
       e.preventDefault();
       closeSpaceModeMenu(true);
       return;
