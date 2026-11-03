@@ -17,7 +17,7 @@ async function run(){
   const page=await browser.newPage({viewport:{width:1440,height:960},colorScheme:'light'});
   page.setDefaultTimeout(10000);
   async function read(index=0){await page.locator('.msg:has(.chat-message-speak)').nth(index).hover();await page.locator('.chat-message-speak').nth(index).click();}
-  page.on('pageerror',e=>errors.push(e.message));
+  page.on('pageerror',e=>{errors.push(e.message);console.error('PAGE ERROR:',e.stack||e.message);});
   await page.route(/^https?:/,r=>r.abort());
   await page.addInitScript(()=>{
     const noop=()=>{};
@@ -34,7 +34,7 @@ async function run(){
     f.emit=(state,extra={})=>{f.status={...f.status,...extra,state,revision:f.status.revision+1};if(f.speechChanged)f.speechChanged({...f.status});};
     f.finish=text=>{const req=f.chats.at(-1);f.onDone({streamId:req.streamId,botId:req.botId,text,messageId:'reply-'+f.chats.length});};
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>f.copied.push(text)}});
-    window.grokbot={isDesktop:true,platform:'darwin',uiLanguage:new URLSearchParams(location.search).get('uiLanguage')||'zh-CN',loadState:async()=>structuredClone(f.state),
+    window.grokbot={superbotStatus:async()=>({enabled:false}),isDesktop:true,platform:'darwin',uiLanguage:new URLSearchParams(location.search).get('uiLanguage')||'zh-CN',loadState:async()=>structuredClone(f.state),
       saveState:async next=>{f.state=structuredClone(next);return{ok:true};},
       info:async()=>({version:'0.14.4'}),getConfig:async()=>({hasKey:true,model:'fixture',profiles:[]}),channelStatus:async()=>({}),
       listTasks:async()=>({ok:true,tasks:[]}),listAgents:async()=>({ok:true,agents:[]}),
