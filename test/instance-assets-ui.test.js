@@ -73,7 +73,7 @@ function fixture(options = {}) {
   const expose = `
     root.__assetsTest = { prepareNavigation: function(){ dom=Object.create(null);createModal();initialized=true; }, setup: function(value){ bridge=value.bridge; open=true; lifeEpoch=1; view='chat'; model={revision:1,bots:[{id:'bot_a',name:'Bot A'}],spaces:[{id:'space_a',name:'A',leaderBotId:'bot_a',memberBotIds:['bot_a']}],instances:[{instanceId:'instance_00000000-0000-4000-8000-000000000000',spaceId:'space_a',botId:'bot_a',revision:3,name:'Bot A',avatar:'orbit',color:'#5b8cff',sharedAssets:{version:1,disabledSkillIds:['skill-old']},sharedAssetsLatestVersion:2,sharedAssetsUpdateAvailable:true}]}; current={spaceId:'space_a',botId:'bot_a',mode:'private'}; dom.main=value.main; dom.status=value.status; }, open:openAssetsPanel, close:closeAssetsPanel, cancel:function(){bindAssetVersion('');}, write:writeAssetFile, remove:removeAssetFile, snapshot:function(){return JSON.parse(JSON.stringify({ui:assetsUi,drafts:assetsDrafts}));} };
   `;
-  const window = { crypto: { randomUUID: () => '11111111-2222-4333-8444-555555555555' }, confirm: message => { confirms.push(message); return options.confirm ? options.confirm(message) : true; } };
+  const window = { OpenBotI18n: options.language === 'en' ? { locale: 'en', t: (_zh, en) => en } : undefined, crypto: { randomUUID: () => '11111111-2222-4333-8444-555555555555' }, confirm: message => { confirms.push(message); return options.confirm ? options.confirm(message) : true; } };
   const context = vm.createContext({ window, document, setTimeout, clearTimeout, console });
   vm.runInContext(renderer.replace('  root.OpenBotOrgWorkspaces={', expose + '  root.OpenBotOrgWorkspaces={'), context, { filename: 'openbot-org-workspaces.js' });
   const editor = window.__assetsTest; editor.setup({ bridge, main, status });
@@ -144,6 +144,48 @@ test('the single adoption action precedes the long diff and confirms the exact c
   assert.equal(writes.length, 1);
   assert.deepEqual(writes[0].input, { action: 'bind', spaceId: 'space_a', botId: 'bot_a', version: 2,
     expectedRevision: 3, disabledSkillIds: ['skill-old'] });
+});
+
+function unreferencedFixture(version, options = {}) {
+  return fixture({ ...options, onAssets(input) {
+    if (input.action !== 'catalog') return undefined;
+    return { catalog: { botId: 'bot_a', revision: 1, latestVersion: 1,
+      releases: [{ version: 1, revoked: false, knowledgeCount: 2, skillCount: 2 }] },
+      binding: { ...(version === undefined ? {} : { version }), disabledSkillIds: ['skill-old'], instanceRevision: 7 }, currentRelease: null };
+  } });
+}
+
+for (const version of [0, '0']) for (const language of ['zh', 'en']) test('explicit host zero remains unreferenced but renders v0: ' + typeof version + '/' + language, async () => {
+  const f = unreferencedFixture(version, { language, confirm: () => false });
+  f.editor.open(); await flush();
+  const state = f.editor.snapshot(), text = visibleText(f.main);
+  assert.equal(state.ui.binding.version, '', 'keep the existing internal unreferenced sentinel');
+  assert.equal(state.ui.binding.versionZero, true);
+  assert.match(text, language === 'en' ? /Current v0 → v1/ : /当前 v0 → v1/);
+  assert.match(text, language === 'en' ? /No shared version referenced \(v0\)/ : /未引用共享版本（v0）/);
+  assert.equal(f.main.querySelectorAll('button').filter(n => /^(Cancel reference|取消引用)$/.test(n.textContent)).length, 0, 'zero is not a bound release');
+  f.click(f.document.getElementById('org-workspaces-assets-upgrade')); await flush();
+  assert.match(f.confirms[0], language === 'en' ? /from v0 to v1/ : /从 v0 升级到 v1/);
+  assert.equal(f.calls.filter(call => call.kind === 'assets' && call.input.action === 'bind').length, 0, 'declining the corrected text still leaves the binding untouched');
+});
+
+for (const version of [undefined, null, '']) test('missing or unknown reference is not relabelled as v0: ' + String(version), async () => {
+  const f = unreferencedFixture(version, { language: 'en', confirm: () => false });
+  f.editor.open(); await flush();
+  assert.equal(f.editor.snapshot().ui.binding.versionZero, false);
+  assert.match(visibleText(f.main), /Current — → v1/);
+  assert.doesNotMatch(visibleText(f.main), /Current v0|referenced \(v0\)/);
+  f.click(f.document.getElementById('org-workspaces-assets-upgrade')); await flush();
+  assert.match(f.confirms[0], /from — to v1/);
+  assert.equal(f.calls.filter(call => call.kind === 'assets' && call.input.action === 'bind').length, 0);
+});
+
+test('v0 display metadata never enters the existing instance adoption CAS payload', async () => {
+  const f = unreferencedFixture(0, { language: 'en' });
+  f.editor.open(); await flush();f.click(f.document.getElementById('org-workspaces-assets-upgrade')); await flush();
+  const writes = f.calls.filter(call => call.kind === 'assets' && call.input.action === 'bind');
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].input, { action: 'bind', spaceId: 'space_a', botId: 'bot_a', version: 1, expectedRevision: 7, disabledSkillIds: ['skill-old'] });
 });
 
 test('an unconfirmed adoption remains blocked through the visible action instead of silently retrying', async () => {
