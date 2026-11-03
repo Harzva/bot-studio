@@ -495,7 +495,8 @@ const EXPECTED_ADDITIONS = Object.freeze([
   "renderer/openbot-reply-speech.js",
   "renderer/openbot-temporary-bots.js",
   "renderer/openbot-thread-workbench.css",
-  "renderer/openbot-session-execution.css"
+  "renderer/openbot-session-execution.css",
+  "renderer/openbot-composer-style.js"
 ]);
 const descriptorPath = 'renderer/ui-baseline.json';
 const approved = JSON.parse(fs.readFileSync(path.join(root, descriptorPath), 'utf8'));
@@ -519,7 +520,7 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('draft snapshot validates its schema2 mechanism; this is not visual approval', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, 'openbot-composer-polish-20261103-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 483); assert.equal(result.externalResourceTags, 159);
+  assert.equal(result.id, 'openbot-composer-roundness-20261103-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 484); assert.equal(result.externalResourceTags, 160);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
@@ -652,7 +653,7 @@ test('guard CLI has no switch, path argument or environment bypass',t=>{
  fs.appendFileSync(f.file(EXPECTED_ADDITIONS[0]),'changed');const r=spawnSync(process.execPath,[f.file('scripts/check-ui-baseline.js')],{encoding:'utf8',env:{...process.env,OPENBOT_SKIP_UI_BASELINE:'1',OPENBOT_UI_BASELINE:'ignore'}});assert.equal(r.status,1);
 });
 
-for (const file of ["renderer/openbot-thread-workbench.css","renderer/openbot-session-execution.css"]) {
+for (const file of ["renderer/openbot-thread-workbench.css","renderer/openbot-session-execution.css","renderer/openbot-composer-style.js"]) {
   test("rejects changed session/workbench stylesheet: " + file, t => {
     const f = fixture(t); fs.appendFileSync(f.file(file), "\n/* unexpected style replacement */\n");
     rejected(f.source, file, "UI_BASELINE_CHANGED");

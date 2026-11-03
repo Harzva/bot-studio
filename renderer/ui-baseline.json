@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "openbot-composer-polish-20261103-reviewed",
-  "uiSourceCommit": "8b513537da4d1a6c7d7b3a439f65576bf79a1afa",
-  "kernelSourceCommit": "8b513537da4d1a6c7d7b3a439f65576bf79a1afa",
-  "installedSourceSha256": "9703017d8984781050c4218a2040c7baf817092171b81ab9a7685eef4eb9672c",
+  "id": "openbot-composer-roundness-20261103-reviewed",
+  "uiSourceCommit": "3b9ee273cb948ce79fb107d176963805a7cdbf36",
+  "kernelSourceCommit": "3b9ee273cb948ce79fb107d176963805a7cdbf36",
+  "installedSourceSha256": "2a2d9a7a0a95500379930e22231072629d998f1d17796e4f6a95554b16b4686b",
   "files": {
     "renderer/openbot-local-discovery.js": "dce89f01b42f26e16ddc2108359193efbd60493269d2cea2d57c3afdad11ce9c",
     "renderer/openbot-local-discovery.css": "47ce14d4ab61922bc2f820627b972637a5bca80248e84f8d0fb4cb237b9223a6",
@@ -66,7 +66,7 @@
     "renderer/openbot-theme.js": "f9e1490846dcfb9951a70e96be5281591632e61ff55bda9ff6c1220fdb1bf6cf",
     "renderer/openbot-canvas.js": "583a6cc06067b679516061161d5863fff1267e623c655ce15135f76b65267acf",
     "renderer/openbot-characters.js": "7aca547bfee099c7e182ab76314676024e19caa92b2862c335528b26bf8ff255",
-    "renderer/openbot-chat-layout.css": "a7c3e0bab4d3a8cd2bb64e4e44c6cb456b0670b28a6b12c97f076825e4900b55",
+    "renderer/openbot-chat-layout.css": "77b82fd45252bfc036ae21fcbb97e043d71412017b15d0948b22c2320d339196",
     "renderer/openbot-chat-layout.js": "87d54908f05937b33c5ce56a6ba64e43cf64c8b90acf005cf39ec9d353956680",
     "renderer/openbot-composer-drafts.js": "4b00987f82001e8261c6a3e693eb5d7c90279e4f7fb3d95cd675f091d380f4ef",
     "renderer/openbot-computer-capabilities.js": "8abecd00a8205fce77385eb1d0a479460521536dc717893fd3ede692e2fc2637",
@@ -147,8 +147,8 @@
     "renderer/openbot-magpie.js": "14a063b2cecbaf6ab6838d05b2b71e9d674cd76e16b06b13058c88fdac0f601f",
     "renderer/openbot-project-collaboration.css": "aebd2317c3c257cebcc7a30d30de625e1d2c31270c524425a0009c0801dd8e3b",
     "renderer/openbot-project-collaboration.js": "f508f4440e6d7bc77b49df7d9b18613f15cde6da69f67729e4678a7032a5703f",
-    "renderer/openbot-unified-workspace.css": "ddec190ca0fcda1a586257ea07019f8e3f377290d85a40892ebd45780a1fa352",
-    "renderer/openbot-unified-workspace.js": "d9861978ad6427cf2113ed3f6045dedba4d9634463e7e30091c447fe8638da9c",
+    "renderer/openbot-unified-workspace.css": "eb090f90c99d81c3932b3b30def52c403ff4bf65d97bfd62597e75a1fb8d4755",
+    "renderer/openbot-unified-workspace.js": "83f95630f9d7fafd25a5aa8e0623e4d6daaf646d4814717e52849d0a81f2982e",
     "src/bot-role-labels.js": "72b5463c8d5c0200d24cea5291375312746008757372bb0f91fce2f8852f9fb3",
     "renderer/openbot-role-label-settings.css": "e486b90df5da244e205261eadf7951140827fafd96b88159a7dd82e2a2c8ffc2",
     "renderer/openbot-chat-message-actions.js": "807b82743b380ca46fb3c1875f99b39effec5252bbfc5bc132ae68d4106bc735",
@@ -487,7 +487,8 @@
     "renderer/openbot-reply-speech.js": "01c63b340d9c712c51cf88661cbba2c4bf6392253159d3a3166c888a76fed326",
     "renderer/openbot-temporary-bots.js": "240e53fe1791dc53cbc32bb826ed2d1a065de7007d9342dfb31d2e9d169ec88f",
     "renderer/openbot-thread-workbench.css": "c3c92c706453f23c3990d17a1ab2e6e3cebaef69f728f0435a6bf190bf1bfb15",
-    "renderer/openbot-session-execution.css": "11baae815875955e163b25dfb23445450c76d9832d6b51f041db086f9a7b3468"
+    "renderer/openbot-session-execution.css": "11baae815875955e163b25dfb23445450c76d9832d6b51f041db086f9a7b3468",
+    "renderer/openbot-composer-style.js": "5539fc48f0ed4eae9cd2c5aa195a3e3c65b91b8e854ad7c477fc2ab41a0e6459"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
@@ -496,7 +497,7 @@
   },
   "externalResources": {
     "file": "renderer/index.html",
-    "tags": 159,
-    "sha256": "b35bf520f7220d592b123c294cc58fd191032092e233157aa9a6389163b7bcab"
+    "tags": 160,
+    "sha256": "171fbd5945c0ea50cc4fb998c8d407d7ff7453065efed8639cf23adb30946677"
   }
 }
