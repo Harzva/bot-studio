@@ -3,6 +3,11 @@ const {contextBridge, ipcRenderer} = require('electron');
 contextBridge.exposeInMainWorld('openbotBotBar', {
   state: () => ipcRenderer.invoke('botbar:state'),
   open: id => ipcRenderer.invoke('botbar:open', id),
+  section: value => ipcRenderer.invoke('botbar:section', value),
+  panel: value => ipcRenderer.invoke('botbar:panel', value),
+  refreshCollaboration: () => ipcRenderer.invoke('botbar:collaboration-refresh'),
+  task: input => ipcRenderer.invoke('botbar:task', input),
+  collaborate: input => ipcRenderer.invoke('botbar:collaborate', input),
   hide: () => ipcRenderer.invoke('botbar:hide'),
   configure: input => ipcRenderer.invoke('botbar:configure', input),
   expand: value => ipcRenderer.invoke('botbar:expand', value),

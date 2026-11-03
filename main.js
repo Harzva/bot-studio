@@ -462,7 +462,11 @@ async function initializeDesktopPlugins() {
     desktopPluginHost=await createDesktopPluginHost({home:app.getPath('userData'),trust:require('./src/desktop-plugin-trust.json'),
       nativeTerminal:nativeSuperterminalHost(),resolveTerminalScope:superterminalScope,
       nativeBotBarOptions:{BrowserWindow,screen,ipcMain,root:__dirname,dir:app.getPath('userData'),language:appearance.activeLanguage,
-        getView:()=>botbarView(currentState,board?board.tasks:[],streams,approvals,companionOutcomes),openMain:openCompanionBot},
+        getView:()=>botbarView(currentState,board?board.tasks:[],streams,approvals,companionOutcomes),openMain:openCompanionBot,
+        readCollaboration:async()=>(await getHumanTeamDesktop()).collaborationSnapshot(),
+        readCollaborationTask:async(taskId,accountId)=>(await getHumanTeamDesktop()).collaborationTask(taskId,accountId),
+        runCollaboration:async(action,input,accountId)=>(await getHumanTeamDesktop()).collaborate(action,input,accountId),
+        openCollaboration:openBotbarCollaboration},
       resolveBot:id=>{assertExecutionOpen();const bot=botById(id);return !!bot&&!['node','remote'].includes(bot.executionLocation);},
       execPath:require('./src/dsh-module').resolveDshNodeExecutable()||process.execPath,
       // Node fetch exposes manual 3xx responses for per-hop publisher checks;
@@ -932,6 +936,14 @@ function openCompanionBot(botId) {
   if (win.isMinimized()) win.restore();
   win.show(); win.focus();
   const notify = () => sendWorkbench('companion:open-bot', { botId: botId || null });
+  if (win.webContents.isLoadingMainFrame()) win.webContents.once('did-finish-load', notify); else notify();
+}
+
+function openBotbarCollaboration(target) {
+  if (!win || win.isDestroyed()) createWindow();
+  if (win.isMinimized()) win.restore();
+  win.show(); win.focus();
+  const notify = () => sendWorkbench('botbar:open-collaboration', target);
   if (win.webContents.isLoadingMainFrame()) win.webContents.once('did-finish-load', notify); else notify();
 }
 
@@ -3881,6 +3893,7 @@ function registerIpc() {
   handle('human-team:action', async (_event, request) => {
     try {
       if (!request || typeof request.action !== 'string' || Object.keys(request).some(key => !['action', 'input'].includes(key))) throw Object.assign(new Error('团队请求无效'), { code: 'HT_INVALID_INPUT' });
+      if (['configure','signOut','signIn','signInPassword','changePassword','setEmployeeCredentials','confirmEmailBinding'].includes(request.action)) desktopPluginHost?.refreshBotbarCollaboration?.();
       const service = await getHumanTeamDesktop();
       assertExecutionOpen();
       if (request.action === 'networkConnect') {
@@ -3888,7 +3901,10 @@ function registerIpc() {
         assertExecutionOpen();
         return await cloudConnect(descriptor);
       }
-      return await service.handle(request.action, request.input || {});
+      const result = await service.handle(request.action, request.input || {});
+      if (!['state','messages','collaboration','status','authCapabilities','ssoProviders','pollSSO'].includes(request.action) || request.action === 'pollSSO' && result.signedIn || request.action === 'status' && !result.signedIn) desktopPluginHost?.refreshBotbarCollaboration?.();
+      return result;
+
     } catch (error) { return { ok: false, code: error.code || 'HT_UNAVAILABLE', message: error.message || uiText('团队服务暂不可用', 'Team service is unavailable') }; }
   });
   for (const operation of ['status', 'install', 'enable', 'disable', 'configure']) {

@@ -222,7 +222,9 @@
     "test:workspace-instance-ui": "node test/workspace-instance-editor.e2e.js",
     "test:workspace-instance-native": "node test/workspace-instance-native.e2e.js",
     "test:botbar": "node --test --test-concurrency=1 test/botbar.test.js test/desktop-plugin-botbar.test.js",
-    "test:botbar-ui": "node test/botbar.e2e.cjs"
+    "test:botbar-ui": "node test/botbar.e2e.cjs",
+    "test:botbar-people": "node --test --test-concurrency=1 test/human-team-collaboration.test.js test/botbar.test.js",
+    "test:botbar-people-ui": "node test/botbar-people.e2e.mjs"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

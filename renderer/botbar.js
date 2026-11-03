@@ -5,6 +5,8 @@
   window.OpenBotI18n?.localize(document);
   let view, page = 0, dirty = false, pointer = null, dragQueue = Promise.resolve(), gesture = 0;
   const nodes = new Map();
+  let renderedSection = null;
+  const collaboration = window.OpenBotBotbarCollaboration.create({call, report:error});
   const labels = {idle: ['待命', 'Ready'], queued: ['排队中', 'Queued'], thinking: ['思考中', 'Thinking'],
     working: ['工作中', 'Working'], running: ['执行中', 'Running'], waiting: ['待审批', 'Approval'],
     done: ['已完成', 'Done'], error: ['出错', 'Error'], interrupted: ['已中断', 'Interrupted']};
@@ -16,6 +18,7 @@
       const next = await api[method](input);
       error('');
       if (next?.layout) render(next);
+      else if (next?.view?.layout) render(next.view);
       return next;
     } catch {
       error(tr('操作未完成，请重试。', 'The action failed. Try again.'));
@@ -35,9 +38,12 @@
   function render(next) {
     if (!next || !Array.isArray(next.bots) || !next.layout) return;
     view = next;
-    const capacity = Math.max(1, view.layout.capacity || 8), pages = Math.max(1, Math.ceil(view.bots.length / capacity));
+    collaboration.render(view);
+    const people = view.section === 'people', list = people ? view.collaboration.people : view.bots;
+    if (renderedSection !== view.section) { for (const node of nodes.values()) node.item.remove(); nodes.clear(); page = 0; renderedSection = view.section; }
+    const capacity = Math.max(1, view.layout.capacity || 8), pages = Math.max(1, Math.ceil(list.length / capacity));
     page = Math.max(0, Math.min(page, pages - 1));
-    const visible = view.bots.slice(page * capacity, (page + 1) * capacity), ids = new Set(visible.map(b => b.id));
+    const visible = list.slice(page * capacity, (page + 1) * capacity), ids = new Set(visible.map(b => b.id));
     document.body.dataset.edge = view.layout.edge;
     document.body.dataset.orientation = view.layout.orientation;
     document.body.dataset.expanded = String(view.layout.expanded);
@@ -46,8 +52,14 @@
     $('bar-name').textContent = view.settings.name; document.title = view.settings.name;
     $('botbar').setAttribute('aria-label', view.settings.name);
     $('bar-name').title = view.settings.name;
-    $('bar-settings').hidden = !view.layout.expanded;
-    $('bar-more').setAttribute('aria-expanded', String(view.layout.expanded));
+    $('bar-settings').hidden = !view.layout.expanded || !!view.layout.panel;
+    $('bar-people').setAttribute('aria-pressed', String(people));
+    $('bar-agents').setAttribute('aria-pressed', String(!people));
+    $('bar-inbox').setAttribute('aria-expanded', String(view.layout.panel === 'inbox'));
+    const pendingTasks = view.collaboration.tasks.filter(collaboration.pending).length;
+    $('bar-inbox').textContent = tr('消息与任务', 'Inbox') + (pendingTasks ? ' ' + pendingTasks : '');
+    $('bar-inbox').title = tr('近期同事消息 · ' + pendingTasks + ' 项待处理任务', 'Recent messages · ' + pendingTasks + ' tasks requiring your action');
+    $('bar-more').setAttribute('aria-expanded', String(view.layout.expanded && !view.layout.panel));
     $('bar-pager').hidden = pages === 1;
     $('bar-page').textContent = (page + 1) + '/' + pages;
     $('bar-previous').disabled = page === 0; $('bar-next').disabled = page === pages - 1;
@@ -55,15 +67,18 @@
     $('bar-attention').hidden = needs === 0;
     $('bar-attention').textContent = tr(needs + ' 待处理', needs + ' need attention');
     $('bar-attention').title = tr('定位需要处理的 BOT', 'Find a BOT that needs attention');
-    $('bar-empty').hidden = view.bots.length !== 0;
-    $('bar-bots').hidden = view.bots.length === 0;
+    $('bar-empty').hidden = list.length !== 0;
+    $('bar-bots').hidden = list.length === 0;
+    $('bar-empty-text').textContent = people ? view.collaboration.connection === 'connected' ? tr('加入团队后显示真人同事', 'Join a team to see colleagues') : collaboration.label(view.collaboration.connection) : tr('还没有 Agent BOT', 'No Agent BOTs yet');
+    $('bar-create').textContent = people ? tr('打开团队', 'Open team') : tr('去创建伙伴', 'Create a BOT');
     const focused = document.activeElement?.dataset.botId;
     for (const [id, node] of nodes) if (!ids.has(id)) { node.item.remove(); nodes.delete(id); }
     visible.forEach((bot, index) => {
       let node = nodes.get(bot.id);
-      if (!node) { node = makeBot(bot); nodes.set(bot.id, node); }
+      if (!node) { node = people ? collaboration.personNode(bot) : makeBot(bot); nodes.set(bot.id, node); }
       const at = $('bar-bots').children[index];
       if (at !== node.item) $('bar-bots').insertBefore(node.item, at || null);
+      if (people) { collaboration.updatePerson(node, bot); return; }
       const avatarKey = bot.avatar + ':' + bot.color;
       if (node.avatar.dataset.key !== avatarKey) {
         node.avatar.innerHTML = window.OpenBotAvatars.markup(bot.avatar, bot.color, {size: 'list'});
@@ -78,7 +93,7 @@
       node.button.title = bot.name + ' · ' + node.status.textContent;
       window.OpenBotAvatars.setExpression(node.avatar.querySelector('.ob-avatar'), status);
     });
-    if (focused && !nodes.has(focused)) (nodes.values().next().value?.button || $('bar-create')).focus();
+    if (focused && ![...$('bar-bots').querySelectorAll('button')].some(button => button.dataset.botId === focused)) (nodes.values().next().value?.button || $('bar-create')).focus();
     if (!dirty) { $('bar-name-input').value = view.settings.name; $('bar-motion').checked = view.settings.motion; }
     for (const button of document.querySelectorAll('.dock-actions button')) button.setAttribute('aria-pressed', String(button.dataset.edge === view.layout.edge));
     if (view.warning) error(tr('设置恢复时遇到问题，原文件已保留。', 'Settings could not be fully restored. The original file was kept.'));
@@ -86,18 +101,22 @@
   }
   $('bar-previous').addEventListener('click', () => { page--; render(view); });
   $('bar-next').addEventListener('click', () => { page++; render(view); });
-  $('bar-attention').addEventListener('click', () => {
+  $('bar-attention').addEventListener('click', async () => {
     if (!view) return;
+    if (view.section !== 'agents') await call('section', 'agents');
     const index = view.bots.findIndex(attention);
     if (index >= 0) { page = Math.floor(index / view.layout.capacity); render(view); nodes.get(view.bots[index].id)?.button.focus(); }
   });
   $('bar-more').addEventListener('click', async () => {
-    const expanded = !view?.layout.expanded;
+    const expanded = !view?.layout.expanded || !!view?.layout.panel;
     if (!expanded) dirty = false;
     const result = await call('expand', expanded);
     if (result && expanded) $('bar-name-input').focus();
   });
-  $('bar-create').addEventListener('click', () => call('open', null));
+  $('bar-create').addEventListener('click', () => call('open', view?.section === 'people' ? {kind:'team'} : null));
+  $('bar-people').addEventListener('click', () => call('section', 'people'));
+  $('bar-agents').addEventListener('click', () => call('section', 'agents'));
+  $('bar-inbox').addEventListener('click', async () => { const result = await call('panel', view?.layout.panel === 'inbox' ? '' : 'inbox'); if (result?.layout.panel) $('bar-collaboration').querySelector('button')?.focus(); });
   $('bar-hide').addEventListener('click', () => call('hide'));
   $('bar-name-input').addEventListener('input', () => { dirty = true; });
   $('bar-motion').addEventListener('change', () => { dirty = true; });
@@ -164,7 +183,7 @@
     if (event.key !== 'Escape') return;
     event.preventDefault();
     if (pointer) { endPointer(true); return; }
-    if (view?.layout.expanded) { dirty = false; await call('expand', false); $('bar-more').focus(); }
+    if (view?.layout.expanded) { const target = view.layout.panel ? 'bar-inbox' : 'bar-more'; dirty = false; await call('expand', false); $(target).focus(); }
   });
   document.addEventListener('visibilitychange', () => { document.body.dataset.hidden = String(document.hidden); if (document.hidden) endPointer(true); });
   api?.onUpdate(render);

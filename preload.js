@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   mobileWebStatus: () => ipcRenderer.invoke('mobile-web:status'),
   mobileWebAction: (request) => ipcRenderer.invoke('mobile-web:action', request),
   onMobileWebChanged: (cb) => subscribe('mobile-web:changed', cb),
+  onBotbarCollaboration: (cb) => subscribe('botbar:open-collaboration', cb),
   hardwareStatus: () => ipcRenderer.invoke('hardware:status'),
   hardwareRefresh: () => ipcRenderer.invoke('hardware:refresh'),
   hardwareProbe: (deviceId) => ipcRenderer.invoke('hardware:probe', deviceId),

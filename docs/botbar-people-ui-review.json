@@ -1,0 +1,105 @@
+{
+  "schema": 1,
+  "reviewer": "Current Codex; direct fallback because this side conversation disallows subagents. No Luna review claimed.",
+  "scope": "BotBar people, digital delegate entries, inbox/task workflow, and targeted Human Team deep link. Not whole-App, real-account, or physical multi-display acceptance.",
+  "decision": "accepted for isolated candidate build",
+  "sourceBase": "a82664cc237f9869551248829d5475a594c756e5",
+  "files": {
+    "renderer/botbar.html": "226a2e8e43d0b8fa2087c46ead002d9f00e7625caa97504e76f5b27785e3814c",
+    "renderer/botbar.css": "163b67ac5506d0350b635556049641cf19bd4db9c4479a122e483d7dce358a16",
+    "renderer/botbar.js": "65dfbfbca6dcc4fc23babb151f208b56e1f592196132f4b1e023cb38e05477b0",
+    "renderer/botbar-collaboration.js": "d6e42d264b55a6fa2e741ebd7d35c729d76e2e0b3e28ce9902dc259014501d6a",
+    "renderer/openbot-human-team.js": "392965501aa42c77aae3d83998b95e76e90f779314137a4a5037f9d4a03efded"
+  },
+  "interactionEvidence": [
+    "people-final-source/verification.json",
+    "people-english-02/verification.json",
+    "people-visible-01/physical-drag-verification.json"
+  ],
+  "screenshots": [
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-people-20261024/people-final-source/01-people-light.png",
+      "sha256": "9b708046eefb585f184005845c7493b430125685f08855520534b5606077e90b"
+    },
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-people-20261024/people-final-source/02-digital-opens-shared-group-980.png",
+      "sha256": "2699f7a68eb713f376fbc602c4e6e6f5d53d779e53347fc1e965b7fb5bc15ae6"
+    },
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-people-20261024/people-final-source/02-digital-opens-shared-group-1440.png",
+      "sha256": "310d53deff09c5b756625f194322342b0d014f88c325538770bf55446de8246e"
+    },
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-people-20261024/people-final-source/03-assigned-tasks.png",
+      "sha256": "14db67ede6e1b29c0e5aa87c579703edf2e1fbc1daf5f97027690076ba265260"
+    },
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-people-20261024/people-final-source/04-human-and-digital-messages.png",
+      "sha256": "f473a3eec8e97ce18c4f14e4b944d1bc7232bedd4c8636ff97c724a67faad7bc"
+    },
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-people-20261024/people-final-source/05-task-result-draft.png",
+      "sha256": "45f6e81555c74f3aec2a099bb066c6599c1dcc1f5e72f138b790166e4875ed1c"
+    },
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-people-20261024/people-final-source/06-handoff-note.png",
+      "sha256": "23401390bf785a5c8eaa7cb97cce257d88975da5117a8d7b99082dfecd066230"
+    },
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-people-20261024/people-final-source/07-people-top.png",
+      "sha256": "5503736e64a9e342c4c4505c67c41714a0ea71cb2fdfcc20f52c7fe3055026c1"
+    },
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-people-20261024/people-final-source/07-people-right.png",
+      "sha256": "186740dddbd5ff3a3ee00e57b9b73f1587dd3d9bc8b8a4a4604e0b30f995d9f6"
+    },
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-people-20261024/people-final-source/07-people-bottom.png",
+      "sha256": "5503736e64a9e342c4c4505c67c41714a0ea71cb2fdfcc20f52c7fe3055026c1"
+    },
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-people-20261024/people-final-source/07-people-left.png",
+      "sha256": "186740dddbd5ff3a3ee00e57b9b73f1587dd3d9bc8b8a4a4604e0b30f995d9f6"
+    },
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-people-20261024/people-final-source/08-people-dark.png",
+      "sha256": "6b2b28e69aba6bedd9ff227599ba1a74a8770b8ffd40722fdb006aeedffde1f1"
+    },
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-people-20261024/people-final-source/09-settings.png",
+      "sha256": "05cb2d7c766924ca292148d2ebdf20b98178254d1fc720e6377f849b7b91d1eb"
+    },
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-people-20261024/people-final-source/10-next-person-inbox.png",
+      "sha256": "04e2f0d58c82e74b7821d191a1c4a3732c7ac8cdb1e34ff0089fa35a4b6b3f25"
+    },
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-people-20261024/people-final-source/11-signed-out.png",
+      "sha256": "0963e2e6cf7b4825c7c9e0fb4f24fd0eb9a26f36c34a73b864eaf702ca592dd9"
+    },
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-people-20261024/people-english-02/01-people-light.png",
+      "sha256": "2ad97676ba587e4ba9340d3849f8b1a8870295a65c0883b95a05a73e6c7984ac"
+    },
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-people-20261024/people-english-02/02-digital-opens-shared-group-980.png",
+      "sha256": "3f1629b2abf8c69d253ad10252cb5370db8b041f975be8012cfec7059c32829b"
+    }
+  ],
+  "criteria": {
+    "U01": "Tasks show sender and recipient avatars/names beside each task; member roster serves navigation.",
+    "U02": "One inbox action per category, one task-detail edit target; no duplicate save controls.",
+    "U03": "Task summaries use content rows; detail actions appear only for the authenticated role.",
+    "U04": "Human initials and separate digital icon; no invented leader badge; keyboard focus retained.",
+    "U05": "Accept, submit, approve, cancel and handoff remain accessible; task writes never run an Agent.",
+    "U06": "Drafts retained across refresh, scoped per task and account; account switch and explicit cancel clear them.",
+    "U07": "Native compact bar and plain divided task rows; no nested decorative cards. Long names truncate with full titles.",
+    "U08": "Targeted native fixture checks person/digital navigation, task operation chain, Enter/Escape, focus/draft retention, account switching/sign-out, four dock edges, theme and reduced motion."
+  },
+  "limits": [
+    "Compact long English names are abbreviated visually; full names are available in title text and group target.",
+    "Manual visible driver reached six automated groups and four real native drags; its hold timeout prevented its final account-switch group. Full account switching passed in independent native runs.",
+    "Group target uses production preload and renderer in an isolated test host; packaged App startup and same-ASAR checks remain separate.",
+    "Physical multi-display/DPI acceptance was not performed."
+  ]
+}

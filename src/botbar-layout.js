@@ -23,10 +23,10 @@ function displayForPoint(point, displays) {
 }
 function metrics(area, edge, count, expanded = false) {
   const isVertical = vertical(edge), total = Math.max(1, Number.isSafeInteger(count) ? count : 1);
-  const capacity = Math.max(1, Math.min(8, total, Math.floor(isVertical ? (area.height - 116) / 68 : (area.width - 24) / 80)));
-  const compact = isVertical ? {width: 144, height: 116 + capacity * 68} : {width: Math.max(288, 24 + capacity * 80), height: 124};
-  return {width: Math.min(area.width, expanded ? Math.max(320, compact.width) : compact.width),
-    height: Math.min(area.height, expanded ? Math.max(372, compact.height) : compact.height), capacity};
+  const capacity = Math.max(1, Math.min(8, total, Math.floor(isVertical ? (area.height - 148) / 68 : (area.width - 24) / 80)));
+  const compact = isVertical ? {width: 176, height: 148 + capacity * 68} : {width: Math.max(288, 24 + capacity * 80), height: 156};
+  return {width: Math.min(area.width, expanded ? Math.max(expanded === 'inbox' ? 460 : 320, compact.width) : compact.width),
+    height: Math.min(area.height, expanded ? (expanded === 'inbox' ? 540 : isVertical ? 456 : 354) : compact.height), capacity};
 }
 function layout(placement, displays, count, expanded = false) {
   const p = normalizePlacement(placement), all = areas(displays);

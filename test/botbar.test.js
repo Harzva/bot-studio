@@ -6,7 +6,7 @@ const {BotBarWindow} = require('../src/botbar-window');
 const geometry = require('../src/botbar-layout');
 const displays = [{id: 1, scaleFactor: 2, workArea: {x: 0, y: 24, width: 1440, height: 876}},
   {id: 2, scaleFactor: 1, workArea: {x: -1280, y: -80, width: 1280, height: 1024}}];
-function fixture(t) {
+function fixture(t, extra = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'obb-')), handles = new Map(), screen = new EventEmitter();
   screen.displays = displays; screen.getAllDisplays = () => screen.displays;
   class Window extends EventEmitter {
@@ -20,7 +20,7 @@ function fixture(t) {
   const opened = []; let allowed = true;
   const options = {dir, root: path.resolve(__dirname, '..'), BrowserWindow: Window, screen,
     ipcMain: {handle: (name, fn) => handles.set(name, fn), removeHandler: name => handles.delete(name)},
-    getView: () => botbarView(state), openMain: id => opened.push(id), assertAvailable: () => { if (!allowed) throw Error('revoked'); }};
+    getView: () => botbarView(state), openMain: id => opened.push(id), ...extra, assertAvailable: () => { if (!allowed) throw Error('revoked'); }};
   const bar = new BotBarWindow(options);
   t.after(() => { bar.dispose(); fs.rmSync(dir, {recursive: true, force: true}); });
   return {bar, dir, handles, screen, state, options, opened, revoke: () => { allowed = false; }};
@@ -125,4 +125,47 @@ test('configuration rejects malformed values rather than silently converting the
   const f = fixture(t);
   for (const input of [null, {name: ''}, {name: 'x'.repeat(41)}, {name: 'a\nb'}, {motion: 'yes'}, {html: 'bad'}]) assert.throws(() => f.bar.configure(input));
   assert.throws(() => f.bar.dock('free')); assert.throws(() => f.bar.setExpanded(1));
+});
+const teamSnapshot = (id = 'owner') => ({connection:'connected',account:{id,name:id},teams:[{id:'team',name:'Team'}],
+  members:[{id:'person-'+id,accountId:id,name:id,botId:'digital-'+id,teamId:'team'}],
+  rooms:[{id:'room',teamId:'team',name:'Shared group',members:[{id:'person-'+id,presence:'online',mode:{enabled:false,available:false}}]}],messages:[],tasks:[],taskProtocol:1});
+test('people first, separate digital navigation, and plugin status does not expose team data', async t => {
+  const opened=[];
+  const f=fixture(t,{readCollaboration:async()=>teamSnapshot(),openCollaboration:target=>opened.push(target)});
+  f.bar.show(); await f.bar.updateCollaboration();
+  assert.equal(f.bar.view().section,'people'); assert.equal(f.bar.view().collaboration.people[0].digitalBotId,'digital-owner');
+  await f.bar.open({kind:'digital',id:'person-owner',accountId:'owner'});
+  assert.deepEqual(opened[0],{teamId:'team',roomId:'room',accountId:'owner',memberId:'person-owner',digital:true});
+  assert.equal(f.bar.status().botCount,2); assert.equal(f.bar.status().collaboration,undefined);
+  await assert.rejects(f.bar.open({kind:'person',id:'person-owner',accountId:'other'}),/账号/);
+});
+test('logout invalidation discards a late snapshot from the old account', async t => {
+  let resolve;
+  const f=fixture(t,{readCollaboration:()=>new Promise(r=>{resolve=r;})});f.bar.show();
+  const old=f.bar.updateCollaboration(); f.bar.invalidateCollaboration();
+  f.bar.readCollaboration=async()=>teamSnapshot('next');await f.bar.updateCollaboration();
+  resolve(teamSnapshot('private-old'));await old;
+  assert.equal(f.bar.view().collaboration.account.id,'next');assert(!JSON.stringify(f.bar.view()).includes('private-old'));
+  f.bar.readCollaboration=async()=>({connection:'signed-out'});await f.bar.updateCollaboration();
+  assert.equal(f.bar.view().collaboration.account,null);assert.deepEqual(f.bar.view().collaboration.people,[]);
+});
+test('task IPC rejects stale account and disabled capabilities before any write', async t => {
+  const writes=[];const f=fixture(t,{readCollaboration:async()=>teamSnapshot(),runCollaboration:async(...args)=>{writes.push(args);return {ok:true};}});
+  f.bar.show();await f.bar.updateCollaboration();
+  const invoke=f.handles.get('botbar:collaborate'),event={sender:f.bar.window.webContents,senderFrame:f.bar.window.webContents.mainFrame};
+  await assert.rejects(invoke(event,{action:'assignTask',accountId:'other',input:{}})); assert.equal(writes.length,0);
+  await invoke(event,{action:'assignTask',accountId:'owner',input:{title:'Allowed'}});assert.equal(writes.length,1);
+  f.revoke();assert.throws(()=>invoke(event,{action:'assignTask',accountId:'owner',input:{}}),/revoked/);assert.equal(writes.length,1);
+});
+test('late task details cannot reappear after a team account change', async t => {
+  const task={id:'task',roomId:'room',teamId:'team',title:'Task',createdBy:'owner',assigneeAccountId:'owner',assigneeMemberId:'person-owner',status:'assigned',revision:1};
+  let complete;
+  const f=fixture(t,{readCollaboration:async()=>({...teamSnapshot(),tasks:[task]}),readCollaborationTask:()=>new Promise(r=>{complete=r;})});
+  f.bar.show();await f.bar.updateCollaboration();
+  const invoke=f.handles.get('botbar:task'),event={sender:f.bar.window.webContents,senderFrame:f.bar.window.webContents.mainFrame};
+  assert.throws(()=>invoke({sender:{}},{taskId:'task',accountId:'owner'}));
+  const pending=invoke(event,{taskId:'task',accountId:'owner'});
+  f.bar.invalidateCollaboration();f.bar.readCollaboration=async()=>teamSnapshot('next');await f.bar.updateCollaboration();
+  complete({task:{...task,details:true,description:'PRIVATE-OLD-ACCOUNT'}});
+  await assert.rejects(pending,/账号/);assert(!JSON.stringify(f.bar.view()).includes('PRIVATE-OLD-ACCOUNT'));
 });

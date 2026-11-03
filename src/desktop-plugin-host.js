@@ -74,6 +74,7 @@ async function createDesktopPluginHost({home,trust,nativeTerminal,resolveTermina
   };
   const contributions=require('./desktop-plugin-contributions').createDesktopPluginContributions({getService:()=>manager.service,assertOpen});
   return {manager,terminal,capturePlugin,contributions,perform,
+    refreshBotbarCollaboration:()=>botbar.native?.invalidateCollaboration(),
     async start(){return manager.start();},
     async close(){for(const controller of pendingApprovals)controller.abort();contributions.close();try{await manager.close();}finally{botbar.close();}await capture.close();await nativeTerminal.close();}
   };
