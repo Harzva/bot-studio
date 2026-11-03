@@ -10,12 +10,17 @@ function fixture() {
   const source = fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
   const slice = (from, to) => { const a = source.indexOf(from), b = source.indexOf(to, a); assert(a >= 0 && b > a); return source.slice(a, b); };
   const code = slice('function modelContextOptions(', 'var bridge =') + '\n' +
+    slice('function clearNativeComputerChoice(', 'function nativeComputerReady(') + '\n' +
     slice('function startReal(', 'function sendMessage(') + '\n' + slice('function stopReceiptConfirmed(', '/* ---------- 摘要') + '\n({startReal,stopStreamingFor});';
   const bots = [{ id: 'a', model: 'a-model', messages: [{ id: 'user-a', role: 'user', text: 'task a' }] },
     { id: 'b', model: 'b-model', messages: [{ id: 'user-b', role: 'user', text: 'task b' }] }];
   const pending = new Map(), saves = [], calls = [], acks = [], aborts = [], failures = [];
   let time = 1000;
-  const context = { tr, console, Math, nativeBrowserBotId:null, brainPausedRuns:Object.create(null), presenceOutcomes:Object.create(null), boardNotices:Object.create(null), correctionDrafts:Object.create(null),
+  const context = { tr, console, Math, nativeBrowserBotId:null, nativeComputerSnapshotKey:null,
+    brainPausedRuns:Object.create(null), presenceOutcomes:Object.create(null), boardNotices:Object.create(null), correctionDrafts:Object.create(null),
+    // Browser button rendering is outside save/dispatch ordering; choice clearing
+    // still executes the actual renderer function included above.
+    syncNativeBrowserChoice() {},
     syncBrainActivity() {}, refreshBoard() {}, refreshPresence() {}, state: { bots, primaryBotId: 'a', activeId: 'a', showProgress: false },
     CTX: require('../src/context'),
     nodeInfo: { local: { runtime: { runtimeId: 'runtime_owned_intent', platform: process.platform },

@@ -34,6 +34,8 @@ function harness(dir, state, list) {
   const helpers = vm.runInNewContext(source.slice(start, end) + '\n({ingestTaskResult,deliverTaskResult,getState:()=>currentState});', {
     JSON, require(name) { assert.equal(name, './src/personal-memory'); return personalMemory; },
     supervisor: null, store, board, currentState: state || store.load(), tasksLib, safeName, crypto, console: { warn() {} },
+    // No reply speech host is active in the durable result-delivery fixture.
+    syncReplySpeechContext() {},
     guardBotGeneratedOutput: (id, text) => new (require('../src/desktop-tools').DesktopTools)({ store }).guardMemoryOutput(id, text)
   });
   return { ...helpers, store, board, task: board.tasks[0], getRuns: () => runs };

@@ -12,6 +12,9 @@ function helpers(board, state, extras = {}) {
   const start = source.indexOf('\nfunction cancelInvalidToolRuns('), end = source.indexOf('\nfunction changeScreenControl(', start);
   return vm.runInNewContext(source.slice(start, end) + '\n({replaceCurrentState, assertTaskBot});', {
     board, currentState: state, streams: new Map(), toolRuns: new Map(), healthChecks: new Map(), agentRuntime: null,
+    macComputerTurnAuthorities: new Map(), // No Mac turns are admitted here.
+    // Reply speech is inactive and outside this lifecycle fixture.
+    syncReplySpeechContext() {},
     codexHomeRuntime: null, trackExecution: pending => pending,
     supervisor: null, botServiceManager: null, feishuManager: null, superterminalManager: null, sessionBotId, console: { warn() {} }, ...extras
   });
