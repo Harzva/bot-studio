@@ -16,10 +16,10 @@ const LIMIT = 8 * 1024 * 1024;
 // never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-release-ui-20261031-reviewed",
-  "uiSourceCommit": "967a9034f21981940489da547a36abb4dc9a27f0",
-  "kernelSourceCommit": "967a9034f21981940489da547a36abb4dc9a27f0",
-  "installedSourceSha256": "fb397f8b78e43cca95f1fd7f3e6f635f057cf0ba24c144abe3caed55bf347dc9"
+  "id": "openbot-all19-ui-20261103-reviewed",
+  "uiSourceCommit": "da5e0b4bd1a871dab1b05990ff630c40ec8755ed",
+  "kernelSourceCommit": "da5e0b4bd1a871dab1b05990ff630c40ec8755ed",
+  "installedSourceSha256": "eaa0b5b556029e0755c7e711c474323a45b040c43f9952048d2215ce1de02116"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
@@ -474,7 +474,38 @@ const FILES = Object.freeze([
   "renderer/openbot-agui-connections.js",
   "renderer/openbot-agui-connections.css",
   "renderer/openbot-workspace-plan.js",
-  "renderer/openbot-workspace-plan.css"
+  "renderer/openbot-workspace-plan.css",
+  "renderer/assets/hardware-plush/done.png",
+  "renderer/assets/hardware-plush/error.png",
+  "renderer/assets/hardware-plush/idle.png",
+  "renderer/assets/hardware-plush/interrupted.png",
+  "renderer/assets/hardware-plush/queued.png",
+  "renderer/assets/hardware-plush/thinking.png",
+  "renderer/assets/hardware-plush/waiting.png",
+  "renderer/assets/hardware-plush/working.png",
+  "renderer/botbar-collaboration.js",
+  "renderer/botbar.css",
+  "renderer/botbar.html",
+  "renderer/botbar.js",
+  "renderer/hardware-avatar-render.html",
+  "renderer/hardware-avatar-runtime.js",
+  "renderer/openbot-app-use.css",
+  "renderer/openbot-app-use.js",
+  "renderer/openbot-bot-drag.css",
+  "renderer/openbot-bot-drag.js",
+  "renderer/openbot-github-accounts.css",
+  "renderer/openbot-github-accounts.js",
+  "renderer/openbot-nas.css",
+  "renderer/openbot-nas.js",
+  "renderer/openbot-native-voice.css",
+  "renderer/openbot-native-voice.js",
+  "renderer/openbot-node-routes.js",
+  "renderer/openbot-owner-services.css",
+  "renderer/openbot-owner-services.js",
+  "renderer/openbot-reply-speech-view.css",
+  "renderer/openbot-reply-speech-view.js",
+  "renderer/openbot-reply-speech.js",
+  "renderer/openbot-temporary-bots.js"
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);

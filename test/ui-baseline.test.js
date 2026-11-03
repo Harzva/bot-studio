@@ -462,7 +462,38 @@ const EXPECTED_ADDITIONS = Object.freeze([
   "renderer/openbot-agui-connections.js",
   "renderer/openbot-agui-connections.css",
   "renderer/openbot-workspace-plan.js",
-  "renderer/openbot-workspace-plan.css"
+  "renderer/openbot-workspace-plan.css",
+  "renderer/assets/hardware-plush/done.png",
+  "renderer/assets/hardware-plush/error.png",
+  "renderer/assets/hardware-plush/idle.png",
+  "renderer/assets/hardware-plush/interrupted.png",
+  "renderer/assets/hardware-plush/queued.png",
+  "renderer/assets/hardware-plush/thinking.png",
+  "renderer/assets/hardware-plush/waiting.png",
+  "renderer/assets/hardware-plush/working.png",
+  "renderer/botbar-collaboration.js",
+  "renderer/botbar.css",
+  "renderer/botbar.html",
+  "renderer/botbar.js",
+  "renderer/hardware-avatar-render.html",
+  "renderer/hardware-avatar-runtime.js",
+  "renderer/openbot-app-use.css",
+  "renderer/openbot-app-use.js",
+  "renderer/openbot-bot-drag.css",
+  "renderer/openbot-bot-drag.js",
+  "renderer/openbot-github-accounts.css",
+  "renderer/openbot-github-accounts.js",
+  "renderer/openbot-nas.css",
+  "renderer/openbot-nas.js",
+  "renderer/openbot-native-voice.css",
+  "renderer/openbot-native-voice.js",
+  "renderer/openbot-node-routes.js",
+  "renderer/openbot-owner-services.css",
+  "renderer/openbot-owner-services.js",
+  "renderer/openbot-reply-speech-view.css",
+  "renderer/openbot-reply-speech-view.js",
+  "renderer/openbot-reply-speech.js",
+  "renderer/openbot-temporary-bots.js"
 ]);
 const descriptorPath = 'renderer/ui-baseline.json';
 const approved = JSON.parse(fs.readFileSync(path.join(root, descriptorPath), 'utf8'));
@@ -486,7 +517,7 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('draft snapshot validates its schema2 mechanism; this is not visual approval', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, 'openbot-release-ui-20261031-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 450); assert.equal(result.externalResourceTags, 140);
+  assert.equal(result.id, 'openbot-all19-ui-20261103-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 481); assert.equal(result.externalResourceTags, 157);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
@@ -573,8 +604,8 @@ test('CLI fails closed with a relative filename and no source contents when the 
 });
 
 // Explicit literals remain independent from the mutable descriptor under test.
-test('retains all149 legacy paths and exactly301 reviewed additions',()=>{
- assert.equal(EXPECTED_LEGACY.length,149);assert.equal(EXPECTED_ADDITIONS.length,301);
+test('retains all149 legacy paths and exactly332 reviewed additions',()=>{
+ assert.equal(EXPECTED_LEGACY.length,149);assert.equal(EXPECTED_ADDITIONS.length,332);
  assert.deepEqual(Object.keys(approved.files),[...EXPECTED_LEGACY,...EXPECTED_ADDITIONS]);
 });
 for(const file of EXPECTED_ADDITIONS)test('rejects changed addition: '+file,t=>{
