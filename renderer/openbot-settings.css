@@ -95,7 +95,7 @@
 
 /* The compact inspector uses the same rows, type and control alignment. */
 #config-panel{padding:24px 20px;background:var(--bg);border-left-color:var(--border-soft)}
-#config-panel .inspector-header{position:sticky;top:0;z-index:4;display:flex;align-items:flex-start;gap:8px;min-width:0;margin:-20px 0 12px;padding:14px 0 9px;border-bottom:1px solid var(--border-soft);background:inherit}
+#config-panel .inspector-header{position:sticky;top:0;z-index:4;display:flex;align-items:flex-start;gap:8px;min-width:0;margin:0 0 12px;padding:14px 0 9px;border-bottom:1px solid var(--border-soft);background:inherit}
 #config-panel .inspector-header-copy{flex:1 1 auto;min-width:0}
 #config-panel .inspector-heading{font-size:16px;font-weight:600;line-height:24px;margin:0;color:var(--text)}
 #config-panel .inspector-target-name{display:block;max-width:100%;margin-top:2px;color:var(--text-2);font-size:12px;font-weight:500;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
