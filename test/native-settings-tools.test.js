@@ -232,9 +232,11 @@ for (const bound of [false, true]) test('the actual desktop native chat injects 
         call: async () => ({ ok: false, code: 'BROKER_DENIED' }) };
     },
     settingsToolEvent: event => outputs.push(event), assertDesktopTurn: c => c.signal.throwIfAborted(),
+    // No hardware admission or Mac plugin is active in this settings bridge fixture.
+    assertHardwareAdmission: request => assert.equal(request.hardwareTicketId, undefined), desktopPluginHost: null,
     trackExecution: promise => promise, desktopTurnCanPublish: c => !c.signal.aborted,
     toolHistory: { begin() {}, finish() {} }, finishCompanionRun() {},
-    stageDesktopTerminal(_event, _controller, channel) { assert(!fs.existsSync(path.dirname(server.args[0]))); outputs.push({ channel }); }
+    stageDesktopTerminal(_event, _controller, channel, payload) { assert(server, 'native settings bridge must dispatch before terminal: ' + payload?.message); assert(!fs.existsSync(path.dirname(server.args[0]))); outputs.push({ channel }); }
   });
   const sender = { isDestroyed: () => false, send() {} };
   await run({ sender }, 'native-main', { botId: 'brain', agent: f.state.bots[0].agent, messages: [] });

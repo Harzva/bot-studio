@@ -10,6 +10,8 @@ const crypto = require('node:crypto');
 const { createOrgWorkspaceExecutor } = require('../src/org-workspace-executor');
 const { resolveDshRuntimeModule } = require('../src/dsh-module');
 const toolLib = require('../src/tools');
+const { Store } = require('../src/store');
+const { DesktopTools } = require('../src/desktop-tools');
 const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 function segment(from, until) {
   const start = source.indexOf(from), end = source.indexOf(until, start);
@@ -24,10 +26,12 @@ function mainHost(overrides = {}) {
   const shown = deferred(), approvals = new Map(), events = [], audit = [], actors = [];
   const executionHost = { describe: () => ({ id: 'trusted-host' }), requireCapability: capability => assert.equal(capability, 'agent-tools') };
   const context = vm.createContext({
-    crypto, toolLib, executionHost, Object, Promise, setTimeout, clearTimeout, approvals,
+    crypto, toolLib, executionHost, Object, Promise, process, setTimeout, clearTimeout, approvals,
     require: require('node:module').createRequire(path.join(__dirname, '../main.js')),
     superterminalHost() { throw new Error('This workspace approval fixture does not open personal terminals'); },
     superterminalChanged() {},
+    // Native Mac handoff is outside the settings approval/identity fixture.
+    botById: id => ({ id }), isNodeBot: () => false, macComputerDependencies: () => ({}),
     assertExecutionOpen() {}, win: { isDestroyed: () => false },
     executionTarget: run => ({ hostId: run.hostId }),
     toolHistory: { record: event => audit.push(clone(event)) },
@@ -60,10 +64,13 @@ export function apply(ctx,config){ctx.effect(()=>ctx.tools.register({name:'appro
 `);
   const catalog = [{ id: 'probe', version: '0.1.0', modulePath: plugin, risk: 'confirm', capabilities: [{ id: 'probe.run', title: 'Approval probe', tools: ['approval_probe'] }] }];
   const runtime = await import(resolveDshRuntimeModule('@openbot/bot-agent-runtime'));
-  const main = mainHost(); t.after(() => { main.close(); fs.rmSync(home, { recursive: true, force: true }); });
   const state = { member: true, memoryRevision: 0, pluginRevision: 0, calls: 0, captured: null,
     bot: { id: 'worker', name: 'Research', persona: 'Analyze', model: 'fixture-model', providerId: 'saved', harness: 'dsh', toolsEnabled: false,
       workspaceInstanceId: 'instance_a', workspaceInstanceRevision: 1 } };
+  const store = new Store(home);
+  assert.equal(store.save({ bots: [state.bot] }).ok, true);
+  const main = mainHost({ desktopTools: new DesktopTools({ store }) });
+  t.after(() => { main.close(); fs.rmSync(home, { recursive: true, force: true }); });
   const controller = new AbortController(), results = [];
   const executor = createOrgWorkspaceExecutor({ rootDir: path.join(home, 'executors'),
     getBot: () => state.bot,

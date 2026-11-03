@@ -195,10 +195,10 @@ test('a trusted DSH host reloads its catalog on each run and the next real model
 test('the actual delegated browser options neither advertise nor bind settings operations for selfOnly workers', async () => {
   const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   const start = source.indexOf('function browserToolOptions(');
-  const end = source.indexOf('\nfunction desktopTurnCanPublish', start);
+  const end = source.indexOf('\nfunction guardBotGeneratedOutput', start);
   assert(start >= 0 && end > start);
   let settingsBindings = 0;
-  const optionsFactory = vm.runInNewContext('(' + source.slice(start, end).trim() + ')', {
+  const optionsFactory = vm.runInNewContext('(' + source.slice(start, end).trim() + '\n)', {
     delegation, SETTINGS_TOOL_NAMES, SUPERVISION_TOOLS:require('../src/supervision-authority').SUPERVISION_TOOLS, currentState: { primaryBotId: 'brain' }, process,
     browserFileRuns: new Map(), browserFileFactories: new Map(),
     androidPhoneDeps() { throw new Error('selfOnly browser workers must never bind phone authority'); },

@@ -67,7 +67,7 @@ test('main carries committed and uncertain write receipts across the IPC error b
 test('the production IPC guard admits only the main workbench and never registers instance channels as Agent owner actions', () => {
   const { OWNER_SETTING_CHANNELS } = require('../src/agent-settings-owner-actions');
   const begin = main.indexOf('  const handle = (channel, handler) => {', main.indexOf('function registerIpc()'));
-  const finish = main.indexOf("  handle('mobile-web:status'", begin);
+  const finish = main.indexOf('  for (const [channel, method] of Object.entries({', begin);
   assert(begin >= 0 && finish > begin);
   const webContents = { mainFrame: {} }, win = { isDestroyed: () => false, webContents };
   const channels = new Map(), ownerSettingHandlers = new Map();
