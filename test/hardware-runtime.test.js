@@ -139,10 +139,11 @@ test('main and preload retain owner-checked IPC and close runtime during shutdow
   assert.match(main, /handle\('hardware:snapshot', \(\) => \{\s*assertExecutionOpen\(\);/);
   assert.match(main, /event\.sender !== win\.webContents/);
   assert.match(main, /hardwareRuntime\.captureScreen\(\)/);
-  assert.match(main, /settleHardwareCleanup\(\[\s*\(\) => hardwareRuntime\?\.close\(\), \(\) => hardwareManager\?\.dispose\(\)/);
+  assert.match(main, /settleHardwareCleanup\(\[\s*\(\) => hardwareInputModes\?\.close\(\), \(\) => hardwareRuntime\?\.close\(\), \(\) => hardwareManager\?\.dispose\(\)/);
   assert.match(main, /hardwareRuntime\?\.refresh\(\)/);
   assert.match(main, /isExecutionOpen: \(\) => !profileWriteBlocked && !executionClosing && !shutdownStarted/);
-  assert.match(main, /if \(!profileWriteBlocked && !executionClosing\) hardwareRuntime.start\(\)/);
+  assert.match(main, /hardwareInputModes.start\(\)/);
+  assert.doesNotMatch(main, /if \(!profileWriteBlocked && !executionClosing\) hardwareRuntime.start\(\)/);
   assert.match(main, /async function blockProfileWrites\(\)[\s\S]*?const hardwareCleanup = require\(\x27\.\/src\/hardware-runtime\x27\)\.settleHardwareCleanup\([\s\S]*?await hardwareCleanup;/);
 });
 test('startup under a profile/execution fence reads no pairing, creates no cache and starts no listener', async t => {

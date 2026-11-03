@@ -476,6 +476,8 @@ let runtimeHealth = null;
 let desktopCompanion = null;
 let hardwareManager = null;
 let hardwareRuntime = null;
+let voiceDisplayControl = null;
+let hardwareInputModes = null;
 // One host authority is shared by physical and native-phone voice endpoints.
 const voiceInputArbiter = new (require('./src/voice-input-arbiter').VoiceInputArbiter)();
 let voiceSpeechProvider = null;
@@ -1963,6 +1965,9 @@ function replaceCurrentState(next) {
   const removedTerminalBots = superterminalManager ? currentState.bots.filter(old => !next.bots.some(bot => bot.id === old.id && bot.executionLocation === old.executionLocation)) : [];
   currentState = next;
   syncReplySpeechContext();
+  if (previousPrimary !== next.primaryBotId && hardwareInputModes?.snapshot().mode === 'usb-display') {
+    hardwareInputModes.invalidate('DISPLAY_PRIMARY_CHANGED', { persist: true }).catch(() => {});
+  }
   for (const bot of removedCodexBots) trackExecution(codexHomeRuntime.resetBot(bot.id)).catch(error => {
     console.warn('[codex-home] BOT session cleanup failed: ' + error.code);
   });
@@ -4291,7 +4296,7 @@ async function blockProfileWrites() {
   executionClosing = true;
   replySpeechHost?.stop();
   const hardwareCleanup = require('./src/hardware-runtime').settleHardwareCleanup([
-    () => hardwareRuntime?.close(), () => mobileWebManager?.close()]).then(() => voiceSpeechProvider?.close());
+    () => hardwareInputModes?.close(), () => hardwareRuntime?.close(), () => mobileWebManager?.close()]).then(() => voiceSpeechProvider?.close());
   // Observe early rejection while other owners drain, then propagate it below.
   hardwareCleanup?.catch(() => {});
   projectWatchDesktop?.close();
@@ -5112,10 +5117,27 @@ function registerIpc() {
     hardwareRuntime?.chat?.tickets.delete(ticketId);
     return { ok: true };
   });
+  handle('hardware:voice-display-status', () => hardwareInputModes?.snapshot() || { enabled: false, mode: 'off', preferredMode: null, code: 'NOT_STARTED' });
+  handle('hardware:voice-display-enabled', (_event, enabled) => {
+    assertExecutionOpen();
+    if (typeof enabled !== 'boolean') throw Object.assign(new Error('HARDWARE_MODE_ARGUMENT_INVALID'), { code: 'HARDWARE_MODE_ARGUMENT_INVALID' });
+    if (!hardwareInputModes) throw Object.assign(new Error('HARDWARE_MODE_UNAVAILABLE'), { code: 'HARDWARE_MODE_UNAVAILABLE' });
+    return hardwareInputModes.setDisplayEnabled(enabled);
+  });
+  handle('hardware:voice-display-input', (_event, value) => {
+    assertExecutionOpen();
+    return hardwareInputModes?.publish(value, { windowFocused: win.isFocused() }) || { accepted: false, code: 'HARDWARE_MODE_UNAVAILABLE' };
+  });
+  handle('hardware:voice-display-clear', (_event, value) => hardwareInputModes?.clear(value) || { accepted: false, code: 'HARDWARE_MODE_UNAVAILABLE' });
+  handle('hardware:voice-use-ptt', () => {
+    assertExecutionOpen();
+    if (!hardwareInputModes) throw new Error('设备尚未接入按住说话');
+    return hardwareInputModes.usePttMode();
+  });
   handle('hardware:ptt-start', () => {
     assertExecutionOpen();
-    if (!hardwareRuntime?.pttControl) throw new Error('设备尚未接入按住说话');
-    return hardwareRuntime?.pttControl.start();
+    if (!hardwareInputModes) throw new Error('设备尚未接入按住说话');
+    return hardwareInputModes.startPtt();
   });
   handle('hardware:ptt-stop', (_e, value) => {
     if (!hardwareRuntime?.pttControl) throw new Error('设备连接已关闭，本轮录音未发送');
@@ -6656,9 +6678,21 @@ function createWindow() {
       event.preventDefault(); win.hide();
     }
   });
-  const invalidateHardwareRenderer = () => hardwareRuntime?.invalidateRenderer();
-  win.webContents.on('did-start-loading', () => { browserWorkbench?.detachAll(); invalidateHardwareRenderer(); });
+  const invalidateHardwareRenderer = () => {
+    hardwareRuntime?.invalidateRenderer();
+    if (hardwareInputModes?.snapshot().mode === 'usb-display') hardwareInputModes.invalidate('DISPLAY_RENDERER_INVALIDATED').catch(() => {});
+  };
+  win.on('close', invalidateHardwareRenderer);
+  let hardwareInitialLoadPending = true;
+  win.webContents.on('did-start-loading', () => {
+    browserWorkbench?.detachAll();
+    // The first page has no predecessor binding to revoke. Preserve a saved
+    // USB mode restored before window creation; all later navigations revoke.
+    if (hardwareInitialLoadPending) { hardwareInitialLoadPending = false; hardwareRuntime?.invalidateRenderer(); }
+    else invalidateHardwareRenderer();
+  });
   win.webContents.on('render-process-gone', invalidateHardwareRenderer);
+  win.webContents.on('destroyed', invalidateHardwareRenderer);
   win.webContents.on('did-finish-load', () => hardwareRuntime?.refresh());
   for (const event of ['hide', 'minimize', 'close']) win.on(event, () => { replySpeechHost?.stop(); });
   for (const event of ['did-start-loading', 'render-process-gone', 'destroyed']) {
@@ -7205,7 +7239,10 @@ app.whenReady().then(async () => {
       sendWorkbench('file:card', { botId, name: resolved.name, kind: resolved.kind });
       return { ok: true, name: resolved.name, kind: resolved.kind, note: '文件卡片已放进对话，是否打开由用户决定' };
     },
-    primaryChanged: previous => cancelInvalidToolRuns(previous),
+    primaryChanged: previous => {
+      cancelInvalidToolRuns(previous);
+      if (hardwareInputModes?.snapshot().mode === 'usb-display') hardwareInputModes.invalidate('DISPLAY_PRIMARY_CHANGED', { persist: true }).catch(() => {});
+    },
     claimScreen: (id, runId) => {
       const owner = screenClaims.get(id);
       if (!runId || (owner && owner !== runId)) throw Object.assign(new Error('这个屏幕正由另一轮任务使用'), { code: 'SCREEN_BUSY' });
@@ -7273,7 +7310,17 @@ app.whenReady().then(async () => {
     getCompanion: () => ({ ...companionView(currentState, board ? board.tasks : [], streams, approvals, companionOutcomes), enabled: desktopCompanion.enabled }),
     changed: snapshot => sendWorkbench('hardware:changed', snapshot) });
   hardwareManager.start();
-  hardwareRuntime = new (require('./src/hardware-runtime').HardwareRuntime)({
+  const bindHardwareModeReaders = () => {
+    // Runtime construction installs legacy readers. Reapply the mode's views
+    // after construction and on cold USB startup, without creating any runtime.
+    hardwareManager.getGateway = () => hardwareInputModes?.snapshot().mode === 'usb-display'
+      ? voiceDisplayControl?.resource?.gateway?.status() || null : hardwareRuntime?.gateway?.status() || null;
+    hardwareManager.getDisplay = () => hardwareInputModes?.snapshot().mode === 'usb-display' ? null : hardwareRuntime?.display?.snapshot() || null;
+    hardwareManager.getVoice = () => hardwareInputModes?.snapshot().mode === 'usb-display'
+      ? { available: false, status: 'unavailable', reason: 'USB_DISPLAY_ONLY' } : hardwareRuntime?.voiceSnapshot() || null;
+  };
+  const createHardwarePttRuntime = () => {
+    const owner = new (require('./src/hardware-runtime').HardwareRuntime)({
     inputArbiter: voiceInputArbiter, speechProvider: getVoiceSpeechProvider(),
     dir: app.getPath('userData'), root: __dirname, BrowserWindow, manager: hardwareManager,
     getTarget: () => desktopCompanion.enabled
@@ -7289,8 +7336,32 @@ app.whenReady().then(async () => {
     }),
     isExecutionOpen: () => !profileWriteBlocked && !executionClosing && !shutdownStarted,
     getCompanion: () => ({ ...companionView(currentState, board ? board.tasks : [], streams, approvals, companionOutcomes), enabled: desktopCompanion.enabled })
+    });
+    hardwareRuntime = owner;
+    bindHardwareModeReaders();
+    return owner;
+  };
+  voiceDisplayControl = new (require('./src/control-only-runtime').DisplayControlRuntime)({
+    readDisplayConfig: () => require('./src/hardware-config').readHardwareConfig(app.getPath('userData'), { displayConsent: true }),
+    createGateway: pairing => new (require('./src/hardware-gateway').HardwareGateway)(pairing),
+    getPrimaryBotId: () => botById(currentState.primaryBotId)?.id || null,
+    isExecutionOpen: () => !profileWriteBlocked && !executionClosing && !shutdownStarted,
+    isTextScope: id => currentState.primaryBotId === id && currentState.activeId === id && currentState.botMode !== 'space' && currentState.view === 'chat',
+    onState: () => { hardwareInputModes?.notify(); hardwareManager.notify(); }
   });
-  if (!profileWriteBlocked && !executionClosing) hardwareRuntime.start().catch(error => hardwareRuntime.cleanupFailed(error));
+  hardwareInputModes = new (require('./src/hardware-input-mode').HardwareInputModes)({
+    display: voiceDisplayControl,
+    store: new (require('./src/hardware-input-mode-store').HardwareInputModeStore)(app.getPath('userData')),
+    createPtt: createHardwarePttRuntime, getPtt: () => hardwareRuntime,
+    getPrimaryBotId: () => botById(currentState.primaryBotId)?.id || null,
+    isOpen: () => !profileWriteBlocked && !executionClosing && !shutdownStarted,
+    isFocused: () => !!win && !win.isDestroyed() && win.isFocused(),
+    onState: snapshot => { sendWorkbench('hardware:voice-display-changed', snapshot); hardwareManager.notify(); }
+  });
+  // USB mode never constructs HardwareRuntime, HardwareAudio or a speech provider.
+  // Only an absent mode file preserves the original pairing.enabled startup rule.
+  bindHardwareModeReaders();
+  hardwareInputModes.start().catch(error => { hardwareInputModes.notify(error.code || 'HARDWARE_MODE_START_FAILED'); });
   await initializeDesktopPlugins();
   registerIpc();
   const invokeOwnerSetting = (channel, ...args) => {
@@ -7372,7 +7443,7 @@ app.on('before-quit', (event) => {
   projectWatchDesktop?.close();
   if (desktopCompanion) desktopCompanion.dispose();
   const hardwareCleanup = require('./src/hardware-runtime').settleHardwareCleanup([
-    () => hardwareRuntime?.close(), () => hardwareManager?.dispose(), () => mobileWebManager?.close()]).then(() => voiceSpeechProvider?.close());
+    () => hardwareInputModes?.close(), () => hardwareRuntime?.close(), () => hardwareManager?.dispose(), () => mobileWebManager?.close()]).then(() => voiceSpeechProvider?.close());
   hardwareCleanup?.catch(() => {});
   supervisor?.close();
   let gameMarketCleanup;

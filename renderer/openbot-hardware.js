@@ -872,7 +872,7 @@
     }
 
     var heading = node('div', 'hardware-voice-heading');
-    heading.appendChild(node('h4', '', tr('Wi-Fi 语音连接', 'Wi-Fi voice connection')));
+    heading.appendChild(node('h4', '', tr('语音输入与屏幕', 'Voice input and display')));
     var badge = node('span', 'hardware-voice-status', voiceLabel);
     badge.dataset.state = voiceTone;
     heading.appendChild(badge);
@@ -897,6 +897,30 @@
       fact(tr('对话 Bot', 'Conversation Bot'), targetName),
       fact(tr('语音就绪', 'Voice readiness'), voiceStatusText));
     section.appendChild(facts);
+
+    var usbLabel = node('label', 'hardware-mirror-auto');
+    var usbToggle = node('input');
+    usbToggle.type = 'checkbox';
+    usbToggle.id = 'hardware-usb-text-display';
+    usbToggle.dataset.hardwareAction = 'usb-text-display';
+    usbToggle.setAttribute('aria-describedby', 'hardware-usb-text-note hardware-usb-text-status');
+    append(usbLabel, usbToggle, node('span', '', tr('USB 文字上屏（微信输入法）', 'USB text on device (WeType)')));
+    var usbNote = node('p', 'hardware-ptt-note', tr(
+      '仅显示当前主 Bot 输入框的文字；识别状态未知，不会自动发送。',
+      'Shows text from the main Bot composer. Recognition status is unknown; messages are not sent automatically.'
+    ));
+    usbNote.id = 'hardware-usb-text-note';
+    var usbStatus = node('p', 'hardware-ptt-note');
+    usbStatus.id = 'hardware-usb-text-status';
+    usbStatus.setAttribute('role', 'status');
+    usbStatus.setAttribute('aria-live', 'polite');
+    append(section, usbLabel, usbNote, usbStatus);
+    var wifiMode = button(tr('使用 Wi-Fi 语音', 'Use Wi-Fi voice'), 'wifi-voice-mode', 'hardware-wifi-voice-mode');
+    section.appendChild(wifiMode);
+    els.usbTextToggle = usbToggle;
+    els.usbTextStatus = usbStatus;
+    els.wifiVoiceMode = wifiMode;
+    renderVoiceDisplayPresentation();
 
     var ptt = node('div', 'hardware-ptt-candidate');
     var pttButton = node('button', 'btn hardware-ptt-button', '');
@@ -1058,6 +1082,31 @@
     if (els.pttButtonLabel) els.pttButtonLabel.textContent = buttonLabel;
     els.pttStatus.textContent = statusText;
     els.pttStatus.dataset.state = tone;
+  }
+
+  function renderVoiceDisplayPresentation() {
+    if (!els.usbTextToggle || !els.usbTextStatus) return;
+    var control = root.openBotVoiceDisplay;
+    var value = control && control.snapshot();
+    els.usbTextToggle.checked = !!(value && value.enabled);
+    els.usbTextToggle.disabled = !value || !value.available || !!value.busy || !value.primaryId;
+    if (els.wifiVoiceMode) {
+      els.wifiVoiceMode.hidden = !value || value.preferredMode === null || value.preferredMode === 'ptt';
+      els.wifiVoiceMode.disabled = !value || value.busy || !apiMethod('hardwareVoiceUsePttMode');
+    }
+    var message;
+    if (!value || !value.available) message = tr('文字上屏接口暂不可用。', 'Text display is unavailable.');
+    else if (!value.primaryId) message = tr('请先设置主 Bot。', 'Set a main Bot first.');
+    else if (value.busy) message = tr('正在切换输入模式…', 'Switching input mode…');
+    else if (value.code === 'DISPLAY_PRIMARY_CHANGED') message = tr('主 Bot 已更改，请重新开启文字上屏。', 'The main Bot changed. Enable text display again.');
+    else if (/PAIRING/.test(value.code)) message = tr('设备配对尚未完成。', 'Finish pairing the device first.');
+    else if (/ACK|TRANSPORT|SESSION_BLOCKED|CLEANUP/.test(value.code)) message = tr('设备未确认操作，请检查连接后重新开启。', 'The device did not confirm the operation. Check its connection and enable again.');
+    else if (/FAILED|DENIED|CONTROL_FAILED|STATUS_UNAVAILABLE/.test(value.code)) message = tr('文字上屏未就绪，请检查设备连接。', 'Text display is not ready. Check the device connection.');
+    else if (value.enabled && value.code === 'DISPLAY_ACCEPTED') message = tr('设备已接受输入文字。', 'The device accepted the input text.');
+    else if (value.enabled) message = tr('已开启；等待主 Bot 的新输入和设备确认。', 'Enabled; waiting for new main Bot input and device confirmation.');
+    else message = tr('已关闭。', 'Off.');
+    var target = value && value.primaryId ? tr('主 Bot：{name}', 'Main Bot: {name}', { name: value.primaryName || value.primaryId }) : '';
+    els.usbTextStatus.textContent = target ? target + ' · ' + message : message;
   }
 
   function buttonForPttTarget(target) {
@@ -1562,6 +1611,7 @@
     document.addEventListener('keydown', onPttKeyDown, true);
     document.addEventListener('keyup', onPttKeyUp, true);
     root.addEventListener('blur', onPttWindowBlur);
+    root.addEventListener('openbot:voice-display-changed', renderVoiceDisplayPresentation);
     document.addEventListener('visibilitychange', onPttVisibilityChange);
     state.ptt.listenersAttached = true;
     root.addEventListener('pagehide', onMirrorPageHide, { once: true });
@@ -1878,6 +1928,7 @@
     if (!target || target.disabled || !els.host.contains(target)) return;
     var action = target.dataset.hardwareAction;
     if (action === 'refresh') refresh();
+    else if (action === 'wifi-voice-mode' && root.openBotVoiceDisplay) root.openBotVoiceDisplay.usePttMode().then(readStatus);
     else if (action === 'probe' && target.dataset.deviceId) probe(target.dataset.deviceId);
     else if (action === 'snapshot' && target.dataset.deviceId) snapshotScreen(target.dataset.deviceId);
     else if (action === 'import') importReport();
@@ -1885,6 +1936,10 @@
 
   function onControlChange(event) {
     var target = event.target;
+    if (target && target.dataset && target.dataset.hardwareAction === 'usb-text-display' && els.host.contains(target)) {
+      if (root.openBotVoiceDisplay) root.openBotVoiceDisplay.setEnabled(target.checked);
+      return;
+    }
     if (!target || !target.matches || !target.matches('[data-hardware-action="snapshot-auto"]') || !els.host.contains(target)) return;
     setMirrorAuto(target.checked);
   }

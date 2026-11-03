@@ -127,7 +127,7 @@ test('late old renderer invalidation cannot clear a replacement stream for the s
 
 test('reload delegates exact runtime invalidation and shutdown awaits the unified hardware owner', async () => {
   const lifecycle = [], handlers = new Map(), closed = deferred();
-  const context = { replySpeechHost: null, hardwareRuntime: { invalidateRenderer: () => lifecycle.push('invalidate'), close: () => { lifecycle.push('close'); return closed.promise; } },
+  const context = { replySpeechHost: null, hardwareInputModes: null, hardwareRuntime: { invalidateRenderer: () => lifecycle.push('invalidate'), close: () => { lifecycle.push('close'); return closed.promise; } },
     win: { on() {}, webContents: { on: (type, fn) => { const before=handlers.get(type); handlers.set(type, (...args)=>{ before?.(...args); fn(...args); }); } } }, browserWorkbench: null };
   vm.createContext(context);
   vm.runInContext(block(main, '  const invalidateHardwareRenderer = () =>', '\n  win.loadFile('), context);
@@ -141,7 +141,7 @@ test('reload delegates exact runtime invalidation and shutdown awaits the unifie
 
 test('profile fence closes the shared speech child only after both voice consumers confirm cleanup', async () => {
   const hardware = deferred(), mobile = deferred(), calls = [];
-  const context = { replySpeechHost: null, hardwareRuntime: { close: () => { calls.push('hardware'); return hardware.promise; } },
+  const context = { replySpeechHost: null, hardwareInputModes: null, hardwareRuntime: { close: () => { calls.push('hardware'); return hardware.promise; } },
     mobileWebManager: { close: () => { calls.push('mobile'); return mobile.promise; } },
     voiceSpeechProvider: { close: async () => { calls.push('speech'); } },
     projectWatchDesktop: null, supervisor: null, board: null, hub: null,
@@ -193,7 +193,8 @@ function bootRuntime(context, target) {
       constructor(options) { super({ ...options, createAudio: () => new Audio() }); this.gateway = gateway; this.initializeVoice({ devices: [], playbackVolume: 35 }); }
     } }; }, BrowserWindow: undefined });
   vm.createContext(context);
-  vm.runInContext(block(main, 'async function stopDesktopStream(', '\nfunction stageDesktopTerminal(') + '\n' + block(main, '  hardwareRuntime = new (', '\n  if (!profileWriteBlocked && !executionClosing) hardwareRuntime.start()'), context);
+  context.bindHardwareModeReaders = () => {};
+  vm.runInContext(block(main, 'async function stopDesktopStream(', '\nfunction stageDesktopTerminal(') + '\n' + block(main, '  const createHardwarePttRuntime = () => {', '\n  voiceDisplayControl = new (') + '\ncreateHardwarePttRuntime();', context);
   assert(context.hardwareRuntime.chat); assert(context.hardwareRuntime.voice); assert(context.hardwareRuntime.rendererCancellation);
   assert.equal(context.hardwareRuntime.inputArbiter, voiceInputArbiter);
   assert.equal(context.hardwareRuntime.voiceRuntime.inputArbiter, voiceInputArbiter);
@@ -312,13 +313,18 @@ test('actual main PTT IPC uses one runtime owner, forwards exact stop/cancel ide
   const context = { handle: (channel, handler) => handlers.set(channel, handler), assertExecutionOpen: () => calls.push(['assert-open']),
     hardwareRuntime: { chat: { tickets }, pttControl: { start: () => { calls.push(['start']); return { ok: true }; },
       stop: input => { calls.push(['stop', input]); return { ok: true }; }, cancel: input => { calls.push(['cancel', input]); return { ok: true }; } } } };
+  context.hardwareInputModes = new (require('../src/hardware-input-mode').HardwareInputModes)({
+    display: { snapshot: () => ({ enabled: false }) }, store: {}, createPtt: () => assert.fail('a pointer hold cannot construct a runtime'),
+    getPtt: () => context.hardwareRuntime, isOpen: () => true, isFocused: () => true
+  });
+  context.hardwareInputModes.mode = 'legacy';
   vm.createContext(context); vm.runInContext(block(main, "  handle('hardware:reject-utterance'", "  handle('hardware:cancellation-ack'"), context);
   assert.equal(handlers.get('hardware:ptt-start')().ok, true); assert.deepEqual(calls.slice(0, 2), [['assert-open'], ['start']]);
   handlers.get('hardware:ptt-stop')({}, value); handlers.get('hardware:ptt-cancel')({}, value);
   assert.strictEqual(calls[2][1], value); assert.strictEqual(calls[3][1], value);
   handlers.get('hardware:reject-utterance')({}, 'ticket'); assert.equal(tickets.size, 0);
   context.hardwareRuntime = null;
-  assert.throws(() => handlers.get('hardware:ptt-start')(), /尚未接入/); assert.throws(() => handlers.get('hardware:ptt-stop')({}, value), /未发送/);
+  assert.throws(() => handlers.get('hardware:ptt-start')(), { code: 'HARDWARE_PTT_UNAVAILABLE' }); assert.throws(() => handlers.get('hardware:ptt-stop')({}, value), /未发送/);
   assert.equal(handlers.get('hardware:ptt-cancel')({}, value).cancelled, true);
 });
 

@@ -1659,6 +1659,8 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-composer-style.js"></script>
 <script src="openbot-chat-layout.js"></script>
 <script src="openbot-composer-drafts.js"></script>
+<script src="openbot-composer-display.js"></script>
+<script src="openbot-voice-display-control.js"></script>
 <script src="openbot-inspector.js"></script>
 <script src="openbot-dialogs.js"></script>
 <script src="openbot-presence.js"></script>
@@ -1802,6 +1804,7 @@ function syncPersonalComposer(bot){
   if(!personalComposer)return;
   personalComposer.reconcile(state.bots.map(function(item){return personalComposerKey(item.id);}));
   personalComposer.bind(state.botMode==='space'||!bot?null:personalComposerKey(bot.id),state.botMode!=='space'&&state.view==='chat');
+  if(window.openBotVoiceDisplay)window.openBotVoiceDisplay.sync();
 }
 var saveTimer = null;
 var saveChain = Promise.resolve(); // 按顺序写入快照，发送前可等待最新状态落盘
@@ -10084,6 +10087,19 @@ function init(){
     }
   });
   personalComposer=window.OpenBotComposerDrafts.create($('#chat-input'),{resize:window.OpenBotChatLayout.resize});
+  if(window.OpenBotVoiceDisplayControl){
+    window.openBotVoiceDisplay=window.OpenBotVoiceDisplayControl.create({
+      bridge:bridge,input:$('#chat-input'),
+      getPrimary:function(){var bot=botById(state.primaryBotId);return bot?{id:bot.id,name:bot.name}:null;},
+      getContext:function(){
+        var key=personalComposerKey(state.primaryBotId),meta=key&&personalComposer.inspect(key);
+        return meta&&{primaryBotId:state.primaryBotId,botId:state.activeId,composerKey:key,
+          generation:meta.generation,revision:meta.revision,ready:meta.ready,
+          visible:state.botMode!=='space'&&state.view==='chat'&&!state.configOpen};
+      },
+      onState:function(){window.dispatchEvent(new CustomEvent('openbot:voice-display-changed'));}
+    });
+  }
   if (window.OpenBotAppRecording){
     appRecordingUi=window.OpenBotAppRecording.create({
       bridge:bridge,input:$('#chat-input'),statusNode:$('#app-recording-status'),stopButton:$('#app-recording-stop'),

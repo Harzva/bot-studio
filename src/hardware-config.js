@@ -4,13 +4,13 @@ const path = require('node:path');
 const net = require('node:net');
 
 // Pairing credentials are provisioned locally, never returned to the renderer.
-function readHardwareConfig(dir) {
+function readHardwareConfig(dir, { displayConsent = false } = {}) {
   const file = path.join(dir, 'hardware-pairing.json');
   try {
     const stat = fs.lstatSync(file);
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 16384 || (stat.mode & 0o077)) throw new Error('HARDWARE_CONFIG_PRIVATE');
     const value = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (value.schemaVersion !== 1 || value.enabled !== true) return null;
+    if (value.schemaVersion !== 1 || (value.enabled !== true && displayConsent !== true)) return null;
     if (net.isIP(value.host) !== 4 || !Number.isInteger(value.port) || value.port < 1024 || value.port > 65535 ||
         !Array.isArray(value.devices) || value.devices.length !== 1) throw new Error('HARDWARE_CONFIG_INVALID');
     const devices = value.devices.map(item => {

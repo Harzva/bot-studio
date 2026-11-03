@@ -40,6 +40,23 @@
       next: '待完成：读取稳定测量值、确认记录归属、去除重复记录。',
       guideUrl: 'https://esphome.io/components/sensor/xiaomi_miscale/', guideLabel: '查看已适配的电子秤型号' })
   ]);
+  var entryEnglish = {
+    xiaoai: { name: 'Xiao AI speakers', description: 'Planned: announce Bot replies and task results.',
+      requirements: 'Requires a supported speaker model and Xiaomi account authorization. The first validation target is Play Enhanced (L05C).',
+      connection: 'Local network · Account authorization', next: 'Planned: device selection, Bot permissions, and announcements. Voice requests and continuous conversation need separate validation.', guideLabel: 'View Xiaomi’s official integration project' },
+    m5stack: { name: 'M5Stack', description: 'Display Bot status and receive interactions through compatible firmware.',
+      connection: 'USB serial · Verify model and firmware', requirements: 'Verify the board model, current firmware, and serial-port availability. A USB name does not establish firmware compatibility.',
+      next: 'Recognized devices appear in the local inventory. Control integration is planned; no automatic flashing or taking over other apps.', guideLabel: 'View official M5Stack documentation' },
+    xiaodu: { name: 'Xiaodu speakers and smart displays', description: 'Planned: announce results and send device commands through official interfaces.',
+      connection: 'Network · Official service', requirements: 'Requires a supported device, developer app, and user account authorization.',
+      next: 'Planned: official MCP integration, device selection, and announcement testing. Voice requests need a separate skill entry point.', guideLabel: 'View official Xiaodu integration documentation' },
+    'home-assistant': { name: 'Home devices', description: 'Planned: connect lights, air conditioners, curtains, and sensors through Home Assistant.',
+      connection: 'Home gateway · Network', requirements: 'Requires a running Home Assistant instance, compatible devices, and explicit device authorization.',
+      next: 'Planned: connect the home service, select devices available to a Bot, and read back actual state after control.', guideLabel: 'View Home Assistant integration documentation' },
+    'smart-scale': { name: 'Smart scales', description: 'Planned: receive weighing records for authorized Bots to query and summarize.',
+      connection: 'Bluetooth · Local receiver required', requirements: 'Requires a supported model. Bluetooth scales also need a nearby receiver.',
+      next: 'Planned: read stable measurements, confirm record ownership, and remove duplicates.', guideLabel: 'View supported scale models' }
+  };
   // Original category symbols, not manufacturer logos.
   var paths = {
     speaker: '<rect x="6" y="3" width="12" height="18" rx="4"/><path d="M9 7h6M9 11h6"/><circle cx="12" cy="16" r="2"/>',
@@ -58,6 +75,9 @@
   var connections = { connected: '已连接', disconnected: '未连接', available: '系统可用', unknown: '状态未知' };
   var capabilities = { serial: '串口', keyboard: '键盘', mouse: '鼠标', display: '显示',
     'audio-input': '音频输入', 'audio-output': '音频输出' };
+  var transportEnglish = { usb: 'USB', bluetooth: 'Bluetooth', builtin: 'Built-in', display: 'System display · Interface not reported', virtual: 'Virtual device', unknown: 'Unknown interface' };
+  var connectionEnglish = { connected: 'Connected', disconnected: 'Disconnected', available: 'Available to the system', unknown: 'Unknown state' };
+  var capabilityEnglish = { serial: 'Serial', keyboard: 'Keyboard', mouse: 'Mouse', display: 'Display', 'audio-input': 'Audio input', 'audio-output': 'Audio output' };
   var phoneApps = Object.freeze([
     Object.freeze({ package: 'com.android.settings', zh: '系统设置', en: 'Settings' }),
     Object.freeze({ package: 'com.sankuai.meituan', zh: '美团', en: 'Meituan' }),
@@ -67,39 +87,39 @@
   function mountInventory(doc, section) {
     var searchSummary = section.querySelector('summary'), searchKeywords = searchSummary.dataset.settingKeywords;
     var area = el(doc, 'div', 'hardware-host'), top = el(doc, 'div', 'hardware-host-heading');
-    var title = el(doc, 'h3', '', '这台设备的硬件');
+    var title = el(doc, 'h3', '', tr(doc, '这台设备的硬件', 'This device’s hardware'));
     var refresh = el(doc, 'button', 'btn hardware-refresh');
     refresh.type = 'button'; refresh.id = 'hardware-refresh';
     var icons = doc.defaultView && doc.defaultView.OpenBotIcons;
     if (icons) refresh.innerHTML = icons.svg('refresh');
-    var refreshLabel = el(doc, 'span', '', '查看设备');
+    var refreshLabel = el(doc, 'span', '', tr(doc, '查看设备', 'View devices'));
     refresh.append(refreshLabel);
-    refresh.setAttribute('aria-label', '查看本机设备');
-    refresh.title = '只读查看本机设备';
-    var status = el(doc, 'p', 'hardware-host-status', '按宿主查看 USB、蓝牙、内置设备和系统端点。');
+    refresh.setAttribute('aria-label', tr(doc, '查看本机设备', 'View local devices'));
+    refresh.title = tr(doc, '只读查看本机设备', 'Read-only local device inventory');
+    var status = el(doc, 'p', 'hardware-host-status', tr(doc, '按宿主查看 USB、蓝牙、内置设备和系统端点。', 'View USB, Bluetooth, built-in devices, and system endpoints on this device.'));
     status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
     var content = el(doc, 'div', 'hardware-host-content');
     top.append(title, refresh); area.append(top, status, content); section.append(area);
     refresh.addEventListener('click', async function () {
       var api = doc.defaultView && doc.defaultView.grokbot;
       if (!api || typeof api.hardwareInventory !== 'function') {
-        status.textContent = '请在支持本机清单的桌面版本中查看。'; return;
+        status.textContent = tr(doc, '请在支持本机清单的桌面版本中查看。', 'Use a desktop build that supports local device inventory.'); return;
       }
       var hadFocus = doc.activeElement === refresh;
-      refresh.disabled = true; refreshLabel.textContent = '检查中…'; area.setAttribute('aria-busy', 'true');
+      refresh.disabled = true; refreshLabel.textContent = tr(doc, '检查中…', 'Checking…'); area.setAttribute('aria-busy', 'true');
       try {
         var result = await api.hardwareInventory();
         if (!result || result.schema !== 'openbot-hardware-inventory-v1' || !result.host || !Array.isArray(result.devices)) throw Error('Invalid inventory');
-        var platform = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }[result.host.platform] || '本机';
-        title.textContent = (result.host.name || '这台设备') + ' · ' + platform;
+        var platform = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }[result.host.platform] || tr(doc, '本机', 'Local device');
+        title.textContent = (result.host.name || tr(doc, '这台设备', 'This device')) + ' · ' + platform;
         var expanded = new Set(Array.from(content.querySelectorAll('details[open]'), function (node) { return node.dataset.group; }));
         content.replaceChildren();
         var all = result.devices.filter(function (d) { return d && d.hostId === result.host.id; }).slice(0, 128);
         var groups = [
-          { name: '连接的设备', filter: function (d) { return !d.systemEndpoint && d.kind !== 'hub' && d.connection !== 'disconnected'; } },
-          { name: '系统端点', folded: true, filter: function (d) { return !!d.systemEndpoint; } },
-          { name: '已配对但未连接', folded: true, filter: function (d) { return d.connection === 'disconnected'; } },
-          { name: 'USB 连接层级', folded: true, filter: function (d) { return d.kind === 'hub'; } }
+          { name: tr(doc, '连接的设备', 'Connected devices'), filter: function (d) { return !d.systemEndpoint && d.kind !== 'hub' && d.connection !== 'disconnected'; } },
+          { name: tr(doc, '系统端点', 'System endpoints'), folded: true, filter: function (d) { return !!d.systemEndpoint; } },
+          { name: tr(doc, '已配对但未连接', 'Paired but disconnected'), folded: true, filter: function (d) { return d.connection === 'disconnected'; } },
+          { name: tr(doc, 'USB 连接层级', 'USB hierarchy'), folded: true, filter: function (d) { return d.kind === 'hub'; } }
         ];
         groups.forEach(function (group) {
           var devices = all.filter(group.filter);
@@ -116,31 +136,31 @@
             var row = el(doc, 'li', 'hardware-host-device'); row.dataset.deviceId = device.id;
             var copy = el(doc, 'div', 'hardware-host-copy');
             copy.append(el(doc, 'span', 'hardware-device-name', device.name));
-            var parts = [transports[device.transport] || '接口未知'];
-            var caps = (Array.isArray(device.capabilities) ? device.capabilities : []).map(function (c) { return capabilities[c]; }).filter(Boolean);
-            if (caps.length) parts.push(caps.join('、'));
+            var parts = [tr(doc, transports[device.transport] || '接口未知', transportEnglish[device.transport] || 'Unknown interface')];
+            var caps = (Array.isArray(device.capabilities) ? device.capabilities : []).map(function (c) { return capabilities[c] && tr(doc, capabilities[c], capabilityEnglish[c]); }).filter(Boolean);
+            if (caps.length) parts.push(caps.join(tr(doc, '、', ', ')));
             var parent = device.parentId && all.find(function (d) { return d.id === device.parentId; });
-            if (parent) parts.push('经 ' + parent.name);
-            if (device.access === 'busy') parts.push('由其他程序使用');
-            else if (device.access === 'unknown') parts.push('占用状态未知');
+            if (parent) parts.push(tr(doc, '经 ', 'Via ') + parent.name);
+            if (device.access === 'busy') parts.push(tr(doc, '由其他程序使用', 'In use by another app'));
+            else if (device.access === 'unknown') parts.push(tr(doc, '占用状态未知', 'Availability unknown'));
             copy.append(el(doc, 'span', 'hardware-device-description', parts.join(' · ')));
-            var state = connections[device.connection] || '状态未知';
+            var state = tr(doc, connections[device.connection] || '状态未知', connectionEnglish[device.connection] || 'Unknown state');
             row.append(copy, el(doc, 'span', 'hardware-device-status', state)); rows.append(row);
           });
           target.append(rows);
         });
-        if (!all.length) content.append(el(doc, 'p', 'hardware-host-empty', '本次没有读到设备记录。'));
+        if (!all.length) content.append(el(doc, 'p', 'hardware-host-empty', tr(doc, '本次没有读到设备记录。', 'No device records were returned.')));
         var time = Number.isFinite(result.observedAt) ? new Date(result.observedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-        status.textContent = (time ? time + ' · ' : '') + '识别不代表已授权 Bot 操作。局域网设备需通过对应连接器接入。';
+        status.textContent = (time ? time + ' · ' : '') + tr(doc, '识别不代表已授权 Bot 操作。局域网设备需通过对应连接器接入。', 'Discovery does not authorize Bot actions. Connect network devices through their respective connectors.');
         if (Array.isArray(result.warnings) && result.warnings.length) {
           content.append(el(doc, 'p', 'hardware-host-warning', result.warnings.slice(0, 4).join(' ')));
         }
         searchSummary.dataset.settingKeywords = searchKeywords + ' ' + title.textContent + ' ' + content.textContent;
       } catch (_) {
-        status.textContent = '检查未完成，请稍后重试。已有清单可能已过时。';
+        status.textContent = tr(doc, '检查未完成，请稍后重试。已有清单可能已过时。', 'Check incomplete. Try again later; the existing inventory may be out of date.');
       } finally {
-        refresh.disabled = false; refreshLabel.textContent = '刷新'; area.removeAttribute('aria-busy');
-        refresh.setAttribute('aria-label', '刷新本机设备'); refresh.title = '刷新本机设备';
+        refresh.disabled = false; refreshLabel.textContent = tr(doc, '刷新', 'Refresh'); area.removeAttribute('aria-busy');
+        refresh.setAttribute('aria-label', tr(doc, '刷新本机设备', 'Refresh local devices')); refresh.title = tr(doc, '刷新本机设备', 'Refresh local devices');
         // A disabled focused button loses focus in Chromium. Restore only if
         // the user has not moved to another control while inventory was read.
         if (hadFocus && doc.activeElement === doc.body) refresh.focus({ preventScroll: true });
@@ -411,12 +431,12 @@
     summary.id = 'apps-hardware-open';
     // Search scrolls its indexed element into view. Index the visible heading,
     // not the full expanded section, which can be taller than the viewport.
-    summary.dataset.setting = '硬件设备 · 连接你的物理世界';
+    summary.dataset.setting = tr(doc, '硬件设备 · 连接你的物理世界', 'Hardware devices · Connect your physical devices');
     summary.dataset.settingControl = summary.id;
     summary.dataset.settingKeywords = '连接硬件 物理世界 待加入 计划 todo to do list Android 安卓 手机 USB调试 adb 美团 美团外卖 Meituan delivery Settings 设置 权限 授权 停止任务 phone device discovery grant revoke stop 小爱 小米 小度 音箱 Play 增强版 L05C M5Stack USB Type-C 显示器 鼠标 键盘 宿主 设备 接口 WiFi 家庭 智能家居 Home Assistant Matter 蓝牙 电子秤 体重秤 ' +
       entries.map(function (item) { return [item.name, item.description, item.connection, item.requirements, item.next, item.guideLabel].join(' '); }).join(' ');
     var label = el(doc, 'span', 'apps-hardware-label');
-    label.append(el(doc, 'span', 'apps-hardware-title', '硬件设备'), el(doc, 'span', 'apps-hardware-subtitle', '连接你的物理世界'));
+    label.append(el(doc, 'span', 'apps-hardware-title', tr(doc, '硬件设备', 'Hardware devices')), el(doc, 'span', 'apps-hardware-subtitle', tr(doc, '连接你的物理世界', 'Connect your physical devices')));
     summary.append(label);
     section.append(summary);
     mountAndroidPhones(doc, section);
@@ -425,10 +445,14 @@
     if (usbHardware) section.append(usbHardware);
     var plans = el(doc, 'details', 'hardware-plans apps-guide');
     var plansSummary = el(doc, 'summary');
-    plansSummary.append(el(doc, 'span', '', '接入计划'), el(doc, 'span', 'hardware-plan-count', entries.length + ' 项待加入'));
-    plans.append(plansSummary, el(doc, 'p', '', '以下控制连接器尚待加入；查看设备清单不会授予操作权限。'));
+    plansSummary.append(el(doc, 'span', '', tr(doc, '接入计划', 'Integration plans')), el(doc, 'span', 'hardware-plan-count', entries.length + tr(doc, ' 项待加入', ' planned integrations')));
+    plans.append(plansSummary, el(doc, 'p', '', tr(doc, '以下控制连接器尚待加入；查看设备清单不会授予操作权限。', 'These control connectors are planned. Viewing device inventory does not grant permission to operate them.')));
     var grid = el(doc, 'div', 'apps-hardware-list');
     entries.forEach(function (item) {
+      var copy = {};
+      ['name', 'description', 'connection', 'requirements', 'next', 'guideLabel'].forEach(function (key) {
+        copy[key] = tr(doc, item[key], entryEnglish[item.id][key]);
+      });
       var card = el(doc, 'details', 'hardware-device');
       card.dataset.hardware = item.id;
       card.dataset.supportLevel = 'planned';
@@ -436,19 +460,19 @@
       icon.setAttribute('aria-hidden', 'true');
       icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" focusable="false">' + paths[item.icon] + '</svg>';
       var heading = el(doc, 'span', 'hardware-device-copy');
-      heading.append(el(doc, 'span', 'hardware-device-name', item.name), el(doc, 'span', 'hardware-device-description', item.description));
-      header.append(icon, heading, el(doc, 'span', 'hardware-device-status', '待加入')); card.append(header);
+      heading.append(el(doc, 'span', 'hardware-device-name', copy.name), el(doc, 'span', 'hardware-device-description', copy.description));
+      header.append(icon, heading, el(doc, 'span', 'hardware-device-status', tr(doc, '待加入', 'Planned'))); card.append(header);
       var guide = el(doc, 'div', 'hardware-device-plan');
-      guide.append(el(doc, 'p', '', '连接方式：' + item.connection), el(doc, 'p', '', item.requirements), el(doc, 'p', '', item.next));
-      var link = el(doc, 'a', 'apps-developer-link', item.guideLabel);
+      guide.append(el(doc, 'p', '', tr(doc, '连接方式：', 'Connection: ') + copy.connection), el(doc, 'p', '', copy.requirements), el(doc, 'p', '', copy.next));
+      var link = el(doc, 'a', 'apps-developer-link', copy.guideLabel);
       link.href = item.guideUrl; link.target = '_blank'; link.rel = 'noopener noreferrer';
-      link.setAttribute('aria-label', item.guideLabel + '（外部浏览器）');
+      link.setAttribute('aria-label', copy.guideLabel + tr(doc, '（外部浏览器）', ' (external browser)'));
       guide.append(link); card.append(guide); grid.append(card);
     });
     plans.append(grid); section.append(plans);
     var target = panel.querySelector('.apps-target') || panel.firstChild;
     panel.insertBefore(section, target);
-    var software = el(doc, 'h3', 'apps-software-title', '软件应用');
+    var software = el(doc, 'h3', 'apps-software-title', tr(doc, '软件应用', 'Software apps'));
     software.id = 'apps-software-title';
     panel.insertBefore(software, target);
     return true;

@@ -6,6 +6,7 @@ const net = require('node:net');
 const crypto = require('node:crypto');
 const { performance } = require('node:perf_hooks');
 const { WebSocketServer, WebSocket } = require('ws');
+const { validateDisplayArguments } = require('./host-display-publisher');
 
 // Transport only: no device provisioning, firmware updates, ASR, Bot memory or logs.
 const TOOL_NAMES = Object.freeze([
@@ -13,7 +14,7 @@ const TOOL_NAMES = Object.freeze([
   'self.screen.snapshot', 'self.audio_speaker.set_volume',
   'self.screen.set_brightness', 'self.screen.set_theme',
   'self.openbot.set_companion', 'self.openbot.get_companion', 'self.openbot.clear_companion',
-  'self.openbot.set_audio_enabled', 'self.openbot.set_ptt',
+  'self.openbot.set_audio_enabled', 'self.openbot.set_ptt', 'self.openbot.set_voice_display',
 ]);
 const ALLOWED_TOOLS = new Set(TOOL_NAMES);
 const PTT_PROTOCOL = Object.freeze({ version: 2, limit_policy: 'cancel', stop_reasons: true });
@@ -386,6 +387,7 @@ class HardwareGateway extends EventEmitter {
 
   #validateCall(deviceId, name, args) {
     if (!plain(args)) throw fail('INVALID_TOOL_ARGUMENTS');
+    if (name === 'self.openbot.set_voice_display') return validateDisplayArguments(args);
     const only = keys => { if (Object.keys(args).some(k => !keys.includes(k))) throw fail('INVALID_TOOL_ARGUMENTS'); };
     if (['self.get_device_status', 'self.screen.get_info', 'self.openbot.get_companion', 'self.openbot.clear_companion'].includes(name)) { only([]); return {}; }
     if (name === 'self.openbot.set_ptt') {

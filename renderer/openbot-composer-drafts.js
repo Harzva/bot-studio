@@ -77,6 +77,14 @@
       if(target!==null&&!valid.has(target))target=null;
     }
     function ready(key){return shown&&key!==null&&key!==undefined&&!composing&&!settling&&owner===String(key)&&owner===target;}
+    // Read-only ownership metadata for the explicitly enabled display bridge.
+    // No draft values or other Bot entries are exposed; ready remains false
+    // through composing/settling so final IME input is never guessed.
+    function inspect(key){
+      var id=key===null||key===undefined?null:String(key),record=id===null?null:drafts.get(id);
+      if(!record||owner!==id||!allowed(id))return null;
+      return {key:id,generation:record.generation,revision:record.revision,ready:ready(id)};
+    }
     function take(key){
       if(!ready(key))return null;
       remember();var record=entry(owner),snapshot=record.snapshot;
@@ -130,7 +138,7 @@
       // the old DOM owner until that commit has had a chance to arrive.
       defer(function(){if(epoch!==compositionEpoch||composing)return;remember();settling=false;mount();});
     });
-    return {bind:bind,reconcile:reconcile,ready:ready,take:take,restore:restore,remember:remember};
+    return {bind:bind,reconcile:reconcile,ready:ready,take:take,restore:restore,remember:remember,inspect:inspect};
   }
   return {create:create};
 });
