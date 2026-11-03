@@ -606,8 +606,8 @@ test('CLI fails closed with a relative filename and no source contents when the 
 });
 
 // Explicit literals remain independent from the mutable descriptor under test.
-test('retains all149 legacy paths and exactly332 reviewed additions',()=>{
- assert.equal(EXPECTED_LEGACY.length,149);assert.equal(EXPECTED_ADDITIONS.length,332);
+test('retains all149 legacy paths and exactly334 reviewed additions',()=>{
+ assert.equal(EXPECTED_LEGACY.length,149);assert.equal(EXPECTED_ADDITIONS.length,334);
  assert.deepEqual(Object.keys(approved.files),[...EXPECTED_LEGACY,...EXPECTED_ADDITIONS]);
 });
 for(const file of EXPECTED_ADDITIONS)test('rejects changed addition: '+file,t=>{
