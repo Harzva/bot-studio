@@ -1,0 +1,109 @@
+{
+  "scope": "Personal sidebar and chat spacing; source candidate only",
+  "base": "b69b81dfc16e7ce43baf0760143df8b95f0e79e0",
+  "visualAgent": "native cxluna; bot_drag_visual",
+  "reference": "Read-only native OpenBot 1.0.6 and Grok Bot screenshots; private local evidence only",
+  "changes": {
+    "facePx": 32,
+    "ordinaryAvatarLanePx": {
+      "before": 52,
+      "after": 36
+    },
+    "faceToTextGapPx": {
+      "before": 30,
+      "after": 12
+    },
+    "peerAvatarLanePx": 52,
+    "regularRowMinHeightPx": {
+      "before": 54,
+      "after": 52
+    },
+    "rowMarginBottomPx": {
+      "before": 2,
+      "after": 1
+    },
+    "sectionMinHeightPx": {
+      "before": 44,
+      "after": 40
+    },
+    "messageGapPx": {
+      "before": 28,
+      "after": 20
+    }
+  },
+  "preserved": [
+    "Saved sidebar width and resizing logic",
+    "Font sizes",
+    "Row selection and rename controls",
+    "Visible peer geometry",
+    "Stop and approval code paths",
+    "Existing colors and UI structure"
+  ],
+  "checks": {
+    "avatarUi": {
+      "passed": 15,
+      "failed": 0,
+      "scope": "Production renderer in headless Chromium with synthetic in-memory bridge, not an Electron/App/package acceptance",
+      "evidence": "/Volumes/T7/OpenBot/build-runs/personal-density-2_0sho1z/evidence/final-avatar-ui/verification.json"
+    },
+    "visualWidths": [
+      {
+        "viewport": 1440,
+        "sidebar": 350,
+        "theme": "light",
+        "note": "saved-width emulation"
+      },
+      {
+        "viewport": 1280,
+        "sidebar": 232,
+        "theme": "light",
+        "note": "default width"
+      },
+      {
+        "viewport": 980,
+        "sidebar": 212,
+        "theme": "dark",
+        "note": "existing responsive rule"
+      }
+    ],
+    "peerStates": [
+      "Primary and two visible peer cues",
+      "112px compact rail"
+    ],
+    "diffCheck": "passed"
+  },
+  "checklist": {
+    "U01_U02_U06": "Structure and actions unchanged",
+    "U03": "Existing hover/focus rename visibility retained; no new controls",
+    "U04": "Primary star anchored to main face; peer cues preserved in rendered fixture",
+    "U05": "Critical actions unchanged; no live approval or stop performed",
+    "U07": "Dead avatar lane and excessive spacing reduced; no font reduction",
+    "U08": "15 existing avatar creation/edit/focus checks passed; not full application acceptance"
+  },
+  "uiBaseline": "Old approved baseline deliberately retained; guard reports changed CSS bytes, pending baseline registration by release owner",
+  "built": false,
+  "merged": false,
+  "installed": false,
+  "limitations": [
+    "Browser production-renderer preview with synthetic in-memory bridge, not native candidate or installed-App acceptance",
+    "Long names retain existing ellipsis at narrow sidebar widths",
+    "Initial preview omitted unified workspace fixture API; corrected before final review",
+    "Earlier dark-980-default-width-232 filenames are superseded by accurate responsive-width-212 screenshots"
+  ],
+  "fileSha256": {
+    "renderer/index.html": "bb7e816027755161c16a7c6b8dd676a58940bb30265709fa9df713e9078053e9",
+    "renderer/openbot-interactions.css": "fdbbaf85c0b32a46858d3632af119aef262a7a90a60ab8424b47de1ead817300",
+    "renderer/openbot-quiet-ui.css": "307d9f3b7f3edf2fc2d75e2764ba68750af92281978916d1786b49b18703f96c"
+  },
+  "evidence": "/Volumes/T7/OpenBot/build-runs/personal-density-2_0sho1z/evidence",
+  "retention": {
+    "keep": [
+      "Source commit",
+      "Private native reference stills",
+      "Synthetic rendered previews and fixture",
+      "Final 15-check receipt",
+      "Baseline and build admission limitations"
+    ],
+    "removed": []
+  }
+}
