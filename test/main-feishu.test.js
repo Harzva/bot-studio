@@ -24,7 +24,9 @@ test('personal phone capability fixes caller Bot in host closure', async () => {
 test('actual Feishu IPC uses owner-window guard, dispatches all operations and sanitizes failures', async () => {
   const start = source.indexOf('function registerIpc() {');
   const end = source.indexOf("  handle('computer:capabilities'", start);
-  assert(start >= 0 && end > start);
+  const wrapperEnd = source.indexOf('  for (const [channel, method] of Object.entries({', start);
+  const feishuStart = source.indexOf("  for (const operation of ['status', 'save', 'probe', 'connect', 'disconnect', 'remove', 'view'])", wrapperEnd);
+  assert(start >= 0 && wrapperEnd > start && feishuStart > wrapperEnd && end > feishuStart);
   const handlers = new Map(), calls = [], sender = { mainFrame: {} };
   let closed = false, failure;
   const service = Object.fromEntries(['status', 'save', 'probe', 'connect', 'disconnect', 'remove', 'view'].map(operation => [operation, async input => {
@@ -37,7 +39,9 @@ test('actual Feishu IPC uses owner-window guard, dispatches all operations and s
     ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
     assertExecutionOpen() { if (closed) throw Object.assign(new Error('closed'), { code: 'APP_CLOSING' }); },
     feishuConnections: () => service, botServices: () => ({}), uiText: (_zh, en) => en };
-  vm.runInNewContext(source.slice(start, end) + '\n}\nregisterIpc();', sandbox);
+  // Keep the real IPC wrapper and all seven Feishu handlers, excluding unrelated
+  // account/voice factories now registered between those source sections.
+  vm.runInNewContext(source.slice(start, wrapperEnd) + source.slice(feishuStart, end) + '\n}\nregisterIpc();', sandbox);
   for (const operation of Object.keys(service)) {
     const handler = handlers.get('feishu:' + operation); assert.equal(typeof handler, 'function');
     const input = { id: 'owned-fixture' };

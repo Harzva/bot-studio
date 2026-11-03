@@ -39,6 +39,7 @@ function fixture(t, overrides = {}) {
   const provider = { apiKey: 'OWNED_MODEL_KEY_A', baseUrl: 'http://owned.invalid/v1', model: bot.model, providerId: bot.providerId };
   let saved = [], board;
   const bindings = {
+    compactModelMessages: require('../src/context-compact').compactModelMessages,
     supervisor:overrides.supervisor||null, delegation, toolLib: require('../src/tools'), currentState: { bots: [bot] },
     assertExecutionOpen() {}, executionTarget: value => ({ hostId: value.hostId }),
     currentApiDispatch: () => ({ api: { ...provider }, driver }),

@@ -26,6 +26,9 @@ function fixture(execute) {
     commitState: next => { state = next; return { ok: true }; }, authorize: () => true,
     checkpoint: () => ({ owned: true }) });
   const context = {
+    // Exercise the real activity wrappers with no statistics host in this
+    // executor-lease fixture; recording persistence is independently covered.
+    botActivityHost: null, taskActivityEntries: new Map(), benchmarkBot: null, superbotEnabled: () => false,
     taskOrigin: require('../src/executor-task-origin').createTaskOrigin({ getTask: () => null, readProof: () => null }),
     stampTaskExecution: require('../src/executor-task-trace').stampTaskExecution,
     board: null, stageExecutorTaskResult: (task,result,options) => stageExecutorTaskResult(task,result,{...options}), tasksLib: { publicTask: require('../src/tasks').publicTask, TaskBoard: class {
@@ -39,6 +42,7 @@ function fixture(execute) {
     writeTasks() {}, notifyAttention() {}, supervisor: null, win: null
   };
   vm.createContext(context);
+  vm.runInContext(sourceBlock('async function beginTaskActivity(', 'async function closeBotActivityForArchive('), context);
   const start = source.indexOf('  board = new tasksLib.TaskBoard(');
   const end = source.indexOf('\n  board.load(', start);
   assert(start > 0 && end > start);
@@ -75,9 +79,9 @@ test('real TaskBoard host boundary records unknown when browser delivery validat
   await assert.rejects(f.run({ ...task }, { signal: new AbortController().signal }), { code: 'EXECUTOR_OUTCOME_UNKNOWN' });
 });
 
-test('real TaskBoard host rejects a stale native binding before claiming a run', () => {
+test('real TaskBoard host rejects a stale native binding before claiming a run', async () => {
   const f = fixture(() => { throw new Error('must not dispatch'); });
-  assert.throws(() => f.run({ ...task, executorKind: 'native', agentId: 'codex', transport: 'cli' }, { signal: new AbortController().signal }),
+  await assert.rejects(f.run({ ...task, executorKind: 'native', agentId: 'codex', transport: 'cli' }, { signal: new AbortController().signal }),
     { code: 'EXECUTOR_BINDING_CHANGED' });
   assert.equal(f.service.inspect('writer').state.status, 'idle');
   assert.equal(f.service.inspect('writer').state.runId, undefined);
