@@ -18,6 +18,23 @@
       "channels": [
         "stable"
       ]
+    },
+    {
+      "id": "openbot-nas-2026-10",
+      "publisher": "openbot-nas",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAWbWDlOYHQiOwSMZTaGScwVKYEAk4gnne2/jUUt/9kkg=\n-----END PUBLIC KEY-----\n",
+      "artifactOrigins": [
+        "https://github.com",
+        "https://release-assets.githubusercontent.com",
+        "https://objects.githubusercontent.com",
+        "https://github-releases.githubusercontent.com"
+      ],
+      "pluginIds": [
+        "nas"
+      ],
+      "channels": [
+        "stable"
+      ]
     }
   ],
   "catalogs": [

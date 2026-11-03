@@ -263,6 +263,13 @@ let magpieManager;
 let superterminalManager;
 let nativeSuperterminalManager;
 let desktopPluginHost;
+let nasEntryContext, nasNavigation, nasImporting = false;
+function nasContext() {
+  if (!nasEntryContext) nasEntryContext = require('./src/desktop-plugin-nas-context').createNasEntryContext({
+    getState: () => currentState, getNodes: () => config.nodeConfigs(), remote: remoteExecution, assertOpen: assertExecutionOpen
+  });
+  return nasEntryContext;
+}
 let multiCodexHomeManager, codexHomeRuntime;
 function codexHomesRuntime() {
   if (!codexHomeRuntime) codexHomeRuntime = new (require('./src/codex-home-runtime').CodexHomeRuntime)({
@@ -442,8 +449,11 @@ function capturePlugins() {
 async function initializeDesktopPlugins() {
   const {createDesktopPluginHost,unavailableDesktopPluginHost}=require('./src/desktop-plugin-host');
   try {
+    nasNavigation=require('./src/desktop-plugin-nas-navigation').createNasNavigation({assertOpen:assertExecutionOpen,
+      send:(channel,payload)=>{if(!win||win.isDestroyed())throw new Error('请在 OpenBot 窗口中打开 NAS 应用。');sendWorkbench(channel,payload);}});
     desktopPluginHost=await createDesktopPluginHost({home:app.getPath('userData'),trust:require('./src/desktop-plugin-trust.json'),
       nativeTerminal:nativeSuperterminalHost(),resolveTerminalScope:superterminalScope,
+      nasEntry:{resolveScope:scope=>nasContext().resolveScope(scope),overview:()=>nasContext().overview(),navigate:(intent,options)=>nasNavigation.navigate(intent,options)},
       resolveBot:id=>{assertExecutionOpen();const bot=botById(id);return !!bot&&!['node','remote'].includes(bot.executionLocation);},
       execPath:require('./src/dsh-module').resolveDshNodeExecutable()||process.execPath,
       // Node fetch exposes manual 3xx responses for per-hop publisher checks;
@@ -452,7 +462,7 @@ async function initializeDesktopPlugins() {
       onChanged:()=>{sendWorkbench('desktop-plugin:changed',{});superterminalChanged();},
       approve:async (proposal,context)=>{
         const verbs={install:'安装',update:'更新',rollback:'回退',enable:'启用',disable:'停用',uninstall:'卸载'};
-        const labels={'capture.observe':'读取屏幕和应用画面','capture.record':'录制屏幕及音频','capture.demo':'执行已批准的应用演示','capture.narrate':'生成配音成片','terminal.read':'读取终端输出','terminal.open':'打开本机终端','terminal.write':'操作本机终端','terminal.configure':'修改终端默认设置'};
+        const labels={'capture.observe':'读取屏幕和应用画面','capture.record':'录制屏幕及音频','capture.demo':'执行已批准的应用演示','capture.narrate':'生成配音成片','terminal.read':'读取终端输出','terminal.open':'打开本机终端','terminal.write':'操作本机终端','terminal.configure':'修改终端默认设置','nas.read':'查看已保存主机和 Bot 的连接状态','nas.navigate':'打开连接、Bot 桌面和工作目录入口'};
         const options={type:'question',title:'桌面插件',message:(verbs[proposal.action]||proposal.action)+' '+proposal.name+' '+proposal.version,
           detail:'所需能力：\n'+proposal.capabilities.map(c=>labels[c]||c).join('\n'),buttons:['取消','确认'],defaultId:0,cancelId:0,signal:context.signal};
         if(!win||win.isDestroyed())throw new Error('请在 OpenBot 窗口中确认插件操作。');
@@ -464,6 +474,7 @@ async function initializeDesktopPlugins() {
     });
     await desktopPluginHost.start();
   } catch(error) {
+    nasNavigation?.close();
     try{await desktopPluginHost?.close();}catch(cleanup){throw new AggregateError([error,cleanup],'插件初始化与清理未完成');}
     desktopPluginHost=unavailableDesktopPluginHost(error);
   }
@@ -1108,6 +1119,7 @@ function settingsDependencies(botId, scope, hostContext) {
   });
   dependencies.desktopPluginInvoke=require('./src/desktop-plugin-contributions').createDesktopPluginDependency({
     host:()=>desktopPluginHost.contributions,scope:()=>superterminalScope(botId,scope),signal:hostContext.signal,
+    allowPlugin:id=>id!=='nas',
     guard:()=>{
       assertExecutionOpen();const result=(hostContext.assertCurrent||hostContext.guard)?.();
       if(result&&typeof result.then==='function'){result.catch(()=>{});throw new Error('当前工作空间尚未接通同步插件授权。');}
@@ -4520,9 +4532,10 @@ function registerIpc() {
     catch(error){return {ok:false,code:error.code||'DESKTOP_PLUGIN_FAILED',message:error.message};}
   });
   handle('desktop-plugin:contribution',async(_event,request)=>{
+    const nasRequest=request?.input?.pluginId==='nas';
     try{return {ok:true,...await require('./src/desktop-plugin-ui').desktopPluginContributionAction(request,{
-      contributions:desktopPluginHost.contributions,resolveScope:superterminalScope,assertOpen:assertExecutionOpen,
-      listBots:()=>currentState.bots.filter(b=>!['node','remote'].includes(b.executionLocation)&&!isNodeBot(b.id)).map(b=>({id:b.id,name:b.name||b.id})),
+      contributions:desktopPluginHost.contributions,resolveScope:nasRequest?id=>nasContext().scope(id):superterminalScope,assertOpen:assertExecutionOpen,
+      listBots:()=>nasRequest?nasContext().overview().nodes.flatMap(node=>node.bots.map(b=>({id:b.id,name:b.name}))):currentState.bots.filter(b=>!['node','remote'].includes(b.executionLocation)&&!isNodeBot(b.id)).map(b=>({id:b.id,name:b.name||b.id})),
       approve:async details=>{
         if(!win||win.isDestroyed())throw new Error('请在 OpenBot 窗口中确认插件操作。');
         const {signal}=details;const answer=await dialog.showMessageBox(win,{type:'question',title:'插件功能',message:details.title,
@@ -4530,6 +4543,40 @@ function registerIpc() {
         assertExecutionOpen();return answer.response===1;
       }
     })};}catch(error){return {ok:false,code:error.code||'DESKTOP_PLUGIN_FAILED',message:error.message};}
+  });
+  handle('nas:action',async(_event,raw)=>{
+    try{
+      const {plain,fields}=require('./src/desktop-plugin-contract');
+      assertExecutionOpen();const request=plain(raw);fields(request,['action','method','input'],['action']);
+      if(request.action==='status'){
+        fields(request,['action']);const plugin=desktopPluginHost.nas.status();
+        const overview=plugin?.enabled?await desktopPluginHost.nas.invoke('overview',{}, {scope:nasContext().scope()}):null;
+        return {ok:true,plugin,overview};
+      }
+      if(request.action==='invoke'){
+        fields(request,['action','method','input']);
+        if(!['open-connection','open-desktop','open-workspace'].includes(request.method))throw new Error('NAS 操作无效。');
+        const scope=nasContext().scope(request.method==='open-connection'?'':request.input?.botId);
+        return {ok:true,result:await desktopPluginHost.nas.invoke(request.method,request.input,{scope})};
+      }
+      if(request.action!=='import')throw new Error('NAS 操作无效。');
+      fields(request,['action']);nasContext().scope();
+      if(nasImporting)throw new Error('NAS 插件安装正在进行。');
+      nasImporting=true;
+      try{
+        if(!win||win.isDestroyed())throw new Error('请在 OpenBot 窗口中安装 NAS 插件。');
+        const catalog=await dialog.showOpenDialog(win,{title:'选择 NAS 插件签名目录',properties:['openFile'],filters:[{name:'NAS signed catalog',extensions:['json']}]});
+        assertExecutionOpen();if(catalog.canceled||!catalog.filePaths[0])return {ok:true,canceled:true};
+        const archive=await dialog.showOpenDialog(win,{title:'选择 NAS 插件安装包',properties:['openFile'],filters:[{name:'NAS plugin package',extensions:['tgz']}]});
+        assertExecutionOpen();if(archive.canceled||!archive.filePaths[0])return {ok:true,canceled:true};
+        const plugin=await desktopPluginHost.nas.importLocal({catalogFile:catalog.filePaths[0],archive:archive.filePaths[0]},{guard:()=>nasContext().scope()});
+        return {ok:true,plugin};
+      }finally{nasImporting=false;}
+    }catch(error){return {ok:false,code:error.code||'DESKTOP_PLUGIN_NAS_ERROR',message:error.message};}
+  });
+  handle('nas:navigation',(_event,request)=>{
+    try{assertExecutionOpen();return nasNavigation.receive(request);}
+    catch(error){return {ok:false,code:error.code||'DESKTOP_PLUGIN_NAS_NAVIGATION',message:error.message};}
   });
   handle('capture-plugin:status', () => capturePluginOperation(() => {}));
   handle('capture-plugin:download', () => capturePluginOperation(manager => manager.download()));
@@ -6422,6 +6469,7 @@ app.on('before-quit', (event) => {
       await browserRecordingHost?.close();
       if (gameRoomRecordingHostPromise) await gameRoomRecordingHostPromise.then(host => host.close(), () => undefined);
       await appRecording?.close();
+      nasNavigation?.close();
       await desktopPluginHost?.close();
     } catch (error) {
       console.error('Desktop plugin shutdown failed', error);

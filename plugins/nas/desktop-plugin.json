@@ -1,0 +1,134 @@
+{
+  "schema": "openbot.desktop-plugin/1",
+  "id": "nas",
+  "name": "NAS",
+  "version": "0.1.0",
+  "hostApi": "^1.0.0",
+  "requiredHostCapabilities": [
+    "nas.entry.v1"
+  ],
+  "platforms": [
+    "darwin"
+  ],
+  "architectures": [
+    "arm64",
+    "x64"
+  ],
+  "minimumOS": {},
+  "runtime": {
+    "kind": "node-process",
+    "node": ">=22 <23",
+    "nativeAddons": false
+  },
+  "entry": "worker.cjs",
+  "dataVersion": 1,
+  "capabilities": [
+    "nas.read",
+    "nas.navigate"
+  ],
+  "contributions": {
+    "tools": [],
+    "actions": [
+      {
+        "id": "nas.open-connection",
+        "title": "NAS connections",
+        "method": "open-connection",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "nas.navigate"
+        ]
+      },
+      {
+        "id": "nas.open-desktop",
+        "title": "Open NAS desktop",
+        "method": "open-desktop",
+        "input": {
+          "type": "object",
+          "properties": {
+            "nodeId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "hostId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "botId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "nodeId",
+            "hostId",
+            "botId"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "nas.navigate"
+        ]
+      },
+      {
+        "id": "nas.open-workspace",
+        "title": "Open NAS workspace",
+        "method": "open-workspace",
+        "input": {
+          "type": "object",
+          "properties": {
+            "nodeId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "hostId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "botId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "nodeId",
+            "hostId",
+            "botId"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "nas.navigate"
+        ]
+      }
+    ],
+    "settings": [],
+    "panels": [
+      {
+        "id": "nas.overview",
+        "title": "NAS",
+        "method": "overview",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "nas.read"
+        ]
+      }
+    ]
+  },
+  "nativeHelpers": []
+}

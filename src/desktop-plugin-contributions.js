@@ -39,13 +39,14 @@ function createDesktopPluginTools({RISK,failure}){
     params:{type:'object',properties:{operation:{type:'string',enum:['list','invoke']},pluginId:{type:'string'},contributionId:{type:'string'},json:{type:'string',maxLength:65536}},required:['operation'],additionalProperties:false},
     run:(input,deps,context)=>{if(typeof deps.desktopPluginInvoke!=='function')throw failure('当前宿主没有接通桌面插件。','DESKTOP_PLUGIN_UNAVAILABLE');return deps.desktopPluginInvoke(input,context);}}];
 }
-function createDesktopPluginDependency({host,scope,guard,approve,signal}){
+function createDesktopPluginDependency({host,scope,guard,approve,signal,allowPlugin=()=>true}){
   return async(input,context={})=>{
     fields(input,['operation','pluginId','contributionId','json'],['operation']);
     const currentSignal=signal&&context.signal?AbortSignal.any([signal,context.signal]):signal||context.signal;
     currentSignal?.throwIfAborted();guard();const bound=scope();
-    if(input.operation==='list'){fields(input,['operation']);return {contributions:host().list()};}
+    if(input.operation==='list'){fields(input,['operation']);return {contributions:host().list().filter(item=>allowPlugin(item.pluginId))};}
     if(input.operation!=='invoke'||typeof input.json!=='string'||Buffer.byteLength(input.json)>65536)throw fail('Invalid plugin invocation');
+    if(!allowPlugin(input.pluginId))throw fail('请从应用入口使用这个插件。');
     let args;try{args=JSON.parse(input.json);}catch{throw fail('插件参数必须是 JSON 对象。');}
     return host().invoke({pluginId:input.pluginId,contributionId:input.contributionId,input:args},{scope:bound,signal:currentSignal,
       guard:()=>{guard();if(canonical(bound)!==canonical(scope()))throw fail('BOT workspace changed');},

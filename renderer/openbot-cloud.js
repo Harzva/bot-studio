@@ -41,5 +41,6 @@ function init(options){bridge=options.bridge;advanced=options.onAdvanced;mask=$(
   if(bridge&&bridge.onCloudProgress)bridge.onCloudProgress(function(event){if(busy&&step==='progress')status(phases[event.phase]||tr('正在部署…',"Deploying…"));});
   document.addEventListener('keydown',function(event){if(event.key==='Escape'&&!mask.classList.contains('hidden')){event.preventDefault();event.stopImmediatePropagation();close();}},true);
 }
-root.OpenBotCloud={init:init,open:open,close:close};
+async function openExisting(){if(busy)throw Error(tr('连接向导正在进行，请先完成当前操作。','The connection wizard is busy. Finish the current action first.'));await open();show('existing');return true;}
+root.OpenBotCloud={init:init,open:open,openExisting:openExisting,close:close};
 })(window);

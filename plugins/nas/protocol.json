@@ -1,0 +1,66 @@
+{
+  "overview": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "open-connection": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "open-desktop": {
+    "type": "object",
+    "properties": {
+      "nodeId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "hostId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "botId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      }
+    },
+    "required": [
+      "nodeId",
+      "hostId",
+      "botId"
+    ],
+    "additionalProperties": false
+  },
+  "open-workspace": {
+    "type": "object",
+    "properties": {
+      "nodeId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "hostId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "botId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      }
+    },
+    "required": [
+      "nodeId",
+      "hostId",
+      "botId"
+    ],
+    "additionalProperties": false
+  }
+}

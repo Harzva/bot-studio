@@ -835,6 +835,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-interactions.css">
 <link rel="stylesheet" href="openbot-settings.css">
 <link rel="stylesheet" href="openbot-desktop-plugins.css">
+<link rel="stylesheet" href="openbot-nas.css">
 <link rel="stylesheet" href="openbot-mobile-web.css">
 <link rel="stylesheet" href="openbot-role-label-settings.css">
 <link rel="stylesheet" href="openbot-bot-service.css">
@@ -1282,6 +1283,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <article class="apps-card" id="magpie-interconnect-section" data-app="magpie" data-setting="DSH 插件 Magpie" data-setting-keywords="magpie dsh 插件 模型 同步 gateway"><div id="magpie-root"></div></article>
       <article class="apps-card" id="multi-codex-home-section" data-app="multi-codex-home" data-setting="Codex 多账号" data-setting-keywords="codex home 多账号 登录 app server"><div id="multi-codex-home-root"></div></article>
       <article class="apps-card apps-desktop-plugins" id="desktop-plugin-manager-section" data-app="desktop-plugins" data-setting="桌面插件" data-setting-keywords="桌面插件 desktop plugins SuperTerminal 截图录制 安装 更新 回退 启用 停用 卸载"><div id="desktop-plugins-root"></div></article>
+      <article class="apps-card" id="nas-app-section" data-app="nas" data-setting="NAS" data-setting-keywords="NAS 主机 虚拟桌面 工作目录 remote hosts workspace"><div id="nas-app-root"></div></article>
       <article class="apps-card" id="superterminal-section" data-app="superterminal" data-setting="DSH SuperTerminal" data-setting-keywords="superterminal terminal PTY shell CLI 超级终端 插件"><div id="superterminal-root"></div></article>
       <section class="jev-settings" id="jev-settings" aria-labelledby="jev-title" data-setting="分类器辅助判断" data-setting-control="jev-scope" data-setting-keywords="分类器 辅助判断 JEV Typesafe TierFlow TierSense classifier classification memory routing difficulty quality"></section>
       <h3 class="apps-channel-heading" id="apps-channels-heading" tabindex="-1" data-setting="消息渠道" data-setting-keywords="消息渠道 Telegram 微信 飞书 messaging channels Telegram WeChat Feishu" data-i18n-zh="消息渠道" data-i18n-en="Messaging channels">消息渠道</h3>
@@ -1627,6 +1629,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="vendor/xterm/addon-fit.js"></script>
 <script src="openbot-superterminal.js"></script>
 <script src="openbot-desktop-plugins.js"></script>
+<script src="openbot-nas.js"></script>
 <script src="openbot-mobile-web.js"></script>
 <script src="openbot-hardware.js"></script>
 <script src="openbot-bot-service.js"></script>
@@ -8243,7 +8246,31 @@ function closeSettings(){
   restoreFocus($('#btn-settings'));
 }
 
+function openNasView(intent){
+  if(state.botMode==='space')return false;
+  if(intent.view==='connection'){
+    closeSettings();return window.OpenBotCloud.openExisting();
+  }
+  if(['desktop','workspace'].indexOf(intent.view)<0)return false;
+  var bot=botById(intent.botId);
+  if(!bot||bot.executionLocation!=='node'||bot.nodeHostId&&bot.nodeHostId!==intent.hostId)return false;
+  closeSettings();
+  if(state.botMode!=='all')setBotMode('all',{restore:false});
+  state.view='chat';state.configOpen=true;
+  if(!selectVisibleBot(bot.id))return false;
+  var card=Array.from(document.querySelectorAll('#config-panel [data-ob-desktop]')).find(function(item){return item.dataset.botId===bot.id;});
+  var target=card&&(intent.view==='workspace'?card.querySelector('.ob-desktop-files'):card);
+  if(!target)return false;
+  target.tabIndex=-1;window.OpenBotInspector.reveal(target);target.scrollIntoView({block:'nearest'});
+  save();return true;
+}
+
 function renderAppConnections(){
+  if(window.OpenBotNas)window.OpenBotNas.init({bridge:bridge,root:$('#nas-app-root'),onNavigate:openNasView,onManagePlugin:function(){
+    var panel=$('#desktop-plugin-manager-section');if(!panel)return false;
+    if(window.OpenBotDesktopPlugins)window.OpenBotDesktopPlugins.readList();
+    panel.tabIndex=-1;panel.scrollIntoView({block:'start'});panel.focus();return true;
+  }}).refresh();
   if(window.OpenBotAppCatalog){var grid=$('#set-panel-apps .apps-grid');window.OpenBotAppCatalog.mount(grid);window.OpenBotAppCatalog.applyExistingLogos(grid);}
   if(window.OpenBotHardwareCatalog)window.OpenBotHardwareCatalog.mount($('#set-panel-apps'));
   if(window.OpenBotAguiConnections)window.OpenBotAguiConnections.init({bridge:bridge});
@@ -9926,6 +9953,9 @@ function init(){
   window.OpenBotDialogs.init();
   initRoleLabelSettings();
   window.OpenBotCloud.init({bridge:bridge,onAdvanced:openNode});
+  if(window.OpenBotNas)window.OpenBotNas.init({bridge:bridge,root:$('#nas-app-root'),onNavigate:openNasView,onManagePlugin:function(){
+    openSettings('apps');var panel=$('#desktop-plugin-manager-section');panel.tabIndex=-1;panel.scrollIntoView({block:'start'});panel.focus();return true;
+  }});
   $('#btn-cloud').addEventListener('click', window.OpenBotCloud.open);
   $('#chat-input').addEventListener('keydown', function(e){
     if (e.isComposing || e.keyCode === 229) return;

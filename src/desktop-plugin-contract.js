@@ -104,7 +104,8 @@ function validateValue(spec, raw) {
 }
 function validateManifest(raw) {
   const m = plain(raw); canonical(m);
-  fields(m, ['schema', 'id', 'name', 'version', 'hostApi', 'platforms', 'architectures', 'minimumOS', 'runtime', 'entry', 'dataVersion', 'capabilities', 'contributions', 'nativeHelpers']);
+  const required = ['schema', 'id', 'name', 'version', 'hostApi', 'platforms', 'architectures', 'minimumOS', 'runtime', 'entry', 'dataVersion', 'capabilities', 'contributions', 'nativeHelpers'];
+  fields(m, [...required, 'requiredHostCapabilities'], required);
   if (m.schema !== MANIFEST_SCHEMA) fail('Unknown desktop plugin manifest');
   id(m.id); text(m.name); version(m.version);
   if (typeof m.hostApi !== 'string' || m.hostApi.length > 100 || !semver.validRange(m.hostApi) || m.hostApi === '*') fail('An explicit host API range is required');
@@ -118,6 +119,9 @@ function validateManifest(raw) {
   relative(m.entry); if (!/\.(?:c|m)?js$/.test(m.entry)) fail('Plugin entry must be built JavaScript');
   if (!Number.isSafeInteger(m.dataVersion) || m.dataVersion < 1) fail('Invalid plugin data version');
   list(m.capabilities, 64, id);
+  // Optional for older plugins. Older strict hosts reject manifests containing
+  // this field instead of accepting a plugin whose broker they do not provide.
+  if (m.requiredHostCapabilities !== undefined) list(m.requiredHostCapabilities, 64, id);
   fields(m.contributions, ['tools', 'actions', 'settings', 'panels']);
   const methods = new Set();
   for (const kind of ['tools', 'actions', 'settings', 'panels']) list(m.contributions[kind], 64, c => {
@@ -138,6 +142,7 @@ function validateManifest(raw) {
 function assertCompatible(manifest, host = {}) {
   const m = validateManifest(manifest);
   const current = { api: HOST_API_VERSION, platform: process.platform, arch: process.arch, node: process.versions.node, ...host };
+  if ((m.requiredHostCapabilities || []).some(capability => !Array.isArray(current.capabilities) || !current.capabilities.includes(capability))) fail('Plugin requires capabilities unavailable on this desktop host', 'DESKTOP_PLUGIN_INCOMPATIBLE');
   if (!semver.satisfies(current.api, m.hostApi) || !m.platforms.includes(current.platform) || !m.architectures.includes(current.arch) || !semver.satisfies(current.node, m.runtime.node) ||
       m.minimumOS[current.platform] && (!semver.valid(current.osVersion) || semver.lt(current.osVersion, m.minimumOS[current.platform]))) fail('Plugin is incompatible with this desktop host', 'DESKTOP_PLUGIN_INCOMPATIBLE');
   return m;
