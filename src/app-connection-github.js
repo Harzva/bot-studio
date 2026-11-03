@@ -3,6 +3,8 @@
 // Official protocol references (checked 2026-10-20):
 // https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps
 // https://docs.github.com/en/rest/about-the-rest-api/api-versions
+// Public-only broker path checked 2026-10-25:
+// https://docs.github.com/en/rest/repos/repos#list-repositories-for-a-user
 // This adapter owns transport and output filtering only. The host owns device
 // polling intervals, encrypted token storage, account identity and Bot grants.
 const API_VERSION = '2026-03-10';
@@ -26,13 +28,14 @@ const MESSAGES = Object.freeze({
   AUTH_FORBIDDEN: 'GitHub refused this request; check permissions or rate limits.',
   AUTH_PROVIDER_FAILED: 'GitHub could not complete this request.',
   AUTH_DEVICE_FAILED: 'GitHub device authorization could not be completed.',
+  AUTH_SCOPE_REJECTED: 'GitHub authorization must grant exactly read:user; reconnect with the required scope.',
   OAUTH_NOT_CONFIGURED: 'GitHub OAuth is not configured on this node.'
 });
 const ERROR_CODES = Object.freeze({
   AUTH_INVALID_OPTIONS: 'INVALID_PARAMS', AUTH_INVALID_PARAMS: 'INVALID_PARAMS',
   AUTH_ACTION_NOT_ALLOWED: 'INVALID_ACTION', AUTH_REQUEST_ABORTED: 'ABORT_ERR',
   AUTH_REQUEST_TIMEOUT: 'PROVIDER_TIMEOUT', AUTH_RECONNECT_REQUIRED: 'AUTH_RECONNECT_REQUIRED',
-  AUTH_FORBIDDEN: 'PROVIDER_DENIED', AUTH_DEVICE_FAILED: 'PROVIDER_DENIED', OAUTH_NOT_CONFIGURED: 'OAUTH_NOT_CONFIGURED'
+  AUTH_FORBIDDEN: 'PROVIDER_DENIED', AUTH_DEVICE_FAILED: 'PROVIDER_DENIED', AUTH_SCOPE_REJECTED: 'PROVIDER_DENIED', OAUTH_NOT_CONFIGURED: 'OAUTH_NOT_CONFIGURED'
 });
 class GithubProviderError extends Error {
   constructor(code) { super(MESSAGES[code]); this.code = ERROR_CODES[code] || 'PROVIDER_UNAVAILABLE'; }
@@ -85,13 +88,18 @@ function profile(value, secret) {
   result.htmlUrl = `https://github.com/${encodeURIComponent(result.login)}`;
   return redactResult(result, secret);
 }
-function repository(value, secret) {
+function repository(value, secret, verifiedLogin) {
   record(value);
   if (typeof value.name !== 'string' || !/^[A-Za-z0-9_.-]{1,100}$/.test(value.name) ||
       value.name === '.' || value.name === '..' || typeof value.full_name !== 'string' || typeof value.private !== 'boolean') fail('AUTH_INVALID_RESPONSE');
   const parts = value.full_name.split('/');
   if (parts.length !== 2 || parts[1] !== value.name) fail('AUTH_INVALID_RESPONSE');
   login(parts[0]);
+  if (verifiedLogin !== undefined) {
+    const owner = record(value.owner);
+    if (value.private !== false || parts[0].toLowerCase() !== verifiedLogin.toLowerCase() ||
+        login(owner.login).toLowerCase() !== verifiedLogin.toLowerCase()) fail('AUTH_INVALID_RESPONSE');
+  }
   const result = { id: String(integer(value.id, 1, Number.MAX_SAFE_INTEGER)), name: value.name,
     fullName: value.full_name, private: value.private,
     htmlUrl: `https://github.com/${parts.map(encodeURIComponent).join('/')}` };
@@ -106,14 +114,16 @@ function scopes(value, secret) {
 }
 
 function createGithubProvider(options = {}) {
-  fields(options, ['clientId', 'fetchImpl', 'now', 'timeoutMs'], 'AUTH_INVALID_OPTIONS');
-  const { clientId, fetchImpl = global.fetch, now = Date.now, timeoutMs = 15000 } = options;
+  fields(options, ['clientId', 'fetchImpl', 'now', 'timeoutMs', 'publicOnly'], 'AUTH_INVALID_OPTIONS');
+  // New broker instances opt in; existing explicit legacy clients retain their
+  // original response/scoping contract until deliberately migrated.
+  const { clientId, fetchImpl = global.fetch, now = Date.now, timeoutMs = 15000, publicOnly = false } = options;
   const oauthConfigured = typeof clientId === 'string' && /^[A-Za-z0-9_.-]{1,256}$/.test(clientId);
   if (clientId !== undefined && clientId !== '' && !oauthConfigured ||
-      typeof fetchImpl !== 'function' || typeof now !== 'function') fail('AUTH_INVALID_OPTIONS');
+      typeof fetchImpl !== 'function' || typeof now !== 'function' || typeof publicOnly !== 'boolean') fail('AUTH_INVALID_OPTIONS');
   integer(timeoutMs, 1, 60000, 'AUTH_INVALID_OPTIONS');
 
-  async function request(url, { signal, accessToken, form, oauthErrors = false } = {}) {
+  async function request(url, { signal, accessToken, form, oauthErrors = false, deadlineAt } = {}) {
     if (signal !== undefined && !(signal instanceof AbortSignal)) fail('AUTH_INVALID_PARAMS');
     if (signal?.aborted) fail('AUTH_REQUEST_ABORTED');
     const controller = new AbortController();
@@ -184,10 +194,10 @@ function createGithubProvider(options = {}) {
     try {
       const started = now();
       if (!Number.isFinite(started)) fail('AUTH_INVALID_OPTIONS');
-      deadline = started + timeoutMs;
+      deadline = deadlineAt === undefined ? started + timeoutMs : Math.min(started + timeoutMs, deadlineAt);
       signal?.addEventListener('abort', onAbort, { once: true });
       if (signal?.aborted) stop('AUTH_REQUEST_ABORTED');
-      timer = setTimeout(() => stop('AUTH_REQUEST_TIMEOUT'), timeoutMs);
+      timer = setTimeout(() => stop('AUTH_REQUEST_TIMEOUT'), Math.max(0, deadline - started));
       return await Promise.race([run(), interrupted]);
     } catch (error) {
       if (reason) fail(reason);
@@ -229,7 +239,14 @@ function createGithubProvider(options = {}) {
       }
       if (status !== 200 || typeof value.token_type !== 'string' || value.token_type.toLowerCase() !== 'bearer') fail('AUTH_INVALID_RESPONSE');
       const accessToken = token(value.access_token, 'AUTH_INVALID_RESPONSE');
-      return { status: 'authorized', accessToken, scopes: scopes(value.scope, accessToken), tokenType: 'bearer' };
+      // Check the raw provider-confirmed scope before the legacy parser can
+      // deduplicate or redact items. A missing/unknown/broader/duplicate scope
+      // must never silently become the strict broker's accepted grant.
+      if (publicOnly && (typeof value.scope !== 'string' || value.scope.length > 8192 ||
+          value.scope.split(/[,\s]+/).filter(Boolean).length !== 1 || value.scope.trim() !== 'read:user')) {
+        fail('AUTH_SCOPE_REJECTED');
+      }
+      return { status: 'authorized', accessToken, scopes: publicOnly ? ['read:user'] : scopes(value.scope, accessToken), tokenType: 'bearer' };
     },
     async identify(input) {
       fields(input, ['accessToken', 'signal']);
@@ -243,15 +260,29 @@ function createGithubProvider(options = {}) {
       const params = input.params === undefined ? {} : input.params;
       fields(params, input.action === 'github.profile.read' ? [] : ['page', 'perPage']);
       const accessToken = token(input.accessToken);
+      const signal = input.signal;
       if (input.action === 'github.profile.read') {
-        const { value } = await request(`${API_ROOT}/user`, { accessToken, signal: input.signal });
+        const { value } = await request(`${API_ROOT}/user`, { accessToken, signal });
         return profile(value, accessToken);
       }
       const page = params.page === undefined ? 1 : integer(params.page, 1, 100, 'AUTH_INVALID_PARAMS');
       const perPage = params.perPage === undefined ? 30 : integer(params.perPage, 1, 30, 'AUTH_INVALID_PARAMS');
-      const { value } = await request(`${API_ROOT}/user/repos?page=${page}&per_page=${perPage}`, { accessToken, signal: input.signal });
+      let verifiedLogin, deadlineAt;
+      let url = `${API_ROOT}/user/repos?page=${page}&per_page=${perPage}`;
+      if (publicOnly) {
+        const started = now();
+        if (!Number.isFinite(started)) fail('AUTH_INVALID_OPTIONS');
+        deadlineAt = started + timeoutMs;
+        // Identity is authenticated with this exact token for every operation;
+        // neither a caller-selected username nor a cached identity is authority.
+        const { value: identity } = await request(`${API_ROOT}/user`, { accessToken, signal, deadlineAt });
+        profile(identity, accessToken);
+        verifiedLogin = login(identity.login);
+        url = `${API_ROOT}/users/${encodeURIComponent(verifiedLogin)}/repos?type=owner&page=${page}&per_page=${perPage}`;
+      }
+      const { value } = await request(url, { accessToken, signal, deadlineAt });
       if (!Array.isArray(value) || value.length > perPage) fail('AUTH_INVALID_RESPONSE');
-      return { repositories: value.map(item => repository(item, accessToken)), page, perPage };
+      return { repositories: value.map(item => repository(item, accessToken, verifiedLogin)), page, perPage };
     }
   });
 }

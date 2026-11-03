@@ -2,6 +2,8 @@
 const { assertExecutorSettingsPatch } = require('./executor-state');
 
 const crypto = require('crypto');
+const { readPersonalMemory, applyPersonalMemory, personalMemoryRevision, protectPersonalMemoryOutput } = require('./personal-memory');
+const { blocked: memoryOutputBlocked } = require('./memory-output-guard');
 const agents = require('./agents');
 const tasks = require('./tasks');
 const { validBotId } = require('./persistence');
@@ -26,9 +28,27 @@ function unwrap(result) {
   }
   return result;
 }
+function modelBotProjection(bot) {
+  // Bot configuration tools retain the compatibility memory view. Native
+  // versions, tombstones and output-fence metadata belong to their host API,
+  // never to a general configuration response sent to the model.
+  const { profile, journal } = readPersonalMemory(bot.memory, bot.id);
+  return { ...bot, memory: { profile, journal } };
+}
 
 class DesktopTools {
   constructor(options) { Object.assign(this, options); }
+  guardMemoryOutput(botId, text) {
+    try {
+      if (!validBotId(botId) || typeof this.store?.load !== 'function') throw new Error('Unavailable memory owner.');
+      const current = this.store.load(), bot = current?.bots?.find(item => item.id === botId);
+      if (!bot) throw new Error('Unavailable memory owner.');
+      return protectPersonalMemoryOutput(bot.memory, botId, text);
+    } catch (_) {
+      // No raw storage/parser/error text may become a fallback model answer.
+      return memoryOutputBlocked('MEMORY_OUTPUT_GUARD_UNAVAILABLE');
+    }
+  }
   bot(id) {
     if (!validBotId(id)) fail('机器人 ID 无效', 'BAD_ARGS');
     const b = this.getState().bots.find(b => b.id === id);
@@ -104,6 +124,7 @@ class DesktopTools {
       parentRunId: ctx.runId, parentTaskId: ctx.actionTaskId || ctx.taskId, dispatchApprovalId: ctx.approvalId });
     if(supervised)task.supervisionMissionId=ctx.taskId;
     task.runId = task.id;
+    if (!supervised) task.personalMemoryRevision = personalMemoryRevision(bot.memory, bot.id);
     task.prompt = supervised ? tasks.composeSupervisionPrompt(task) : tasks.composeDispatchPrompt({ bot, task, files: [] });
     if (mode !== 'text' && this.beforeBrowserEnqueue !== undefined) {
       if (typeof this.beforeBrowserEnqueue !== 'function') fail('浏览器派单前检查无效', 'BAD_EXECUTION_GUARD');
@@ -213,9 +234,9 @@ class DesktopTools {
       return result;
     };
     const deps = {
-      listBots: () => { admin(); return self.getState().bots.map(b => ({ ...b, primary: effectiveBotPermissions(self.getState(), b).manageBots,
+      listBots: () => { admin(); return self.getState().bots.map(b => ({ ...modelBotProjection(b), primary: effectiveBotPermissions(self.getState(), b).manageBots,
         permissions: effectiveBotPermissions(self.getState(), b), permissionRevision: revisionOf(b) })); },
-      getBot: id => { scoped(id); const bot = self.bot(id); return { ...bot,
+      getBot: id => { scoped(id); const bot = self.bot(id); return { ...modelBotProjection(bot),
         permissions: effectiveBotPermissions(self.getState(), bot), permissionRevision: revisionOf(bot) }; },
       listAgents: async ctx => { admin(); const found = await agents.detectAgents(); check(ctx && ctx.signal); admin(); return found.filter(a => a.installed); },
       createBot: async (req, ctx) => {
@@ -242,7 +263,7 @@ class DesktopTools {
         self.store.ensureSpace(bot.id); self.getState().bots.push(bot);
         try { self.save(); }
         catch (error) { self.getState().bots = self.getState().bots.filter(candidate => candidate !== bot); throw error; }
-        return { ...bot, permissions: effectiveBotPermissions(self.getState(), bot),
+        return { ...modelBotProjection(bot), permissions: effectiveBotPermissions(self.getState(), bot),
           ...(self.notificationWarning ? { warning: self.notificationWarning } : {}) };
       },
       updateBot: (id, patch, ctx) => {
@@ -462,12 +483,34 @@ class DesktopTools {
           ...(ctx && ctx.approvalId ? { approvalId: ctx.approvalId } : {}),
           ...(reservation ? { reservationId: reservation.id } : {}) });
       },
-      readMemory: id => { scoped(id); return self.bot(id).memory || { profile: '', journal: [] }; },
+      readMemory: (id, query) => {
+        scoped(id);
+        if (typeof self.store?.assertMemoryAvailable === 'function') self.store.assertMemoryAvailable();
+        return readPersonalMemory(self.bot(id).memory, id, query);
+      },
+      // Internal policy metadata, not an agent tool or business effect. The
+      // execution identity is closed over, never chosen by model input.
+      memoryOutputGuard: Object.freeze({ check: text => self.guardMemoryOutput(runnerId, text) }),
       writeMemory: (id, req) => {
-        admin(); const bot = self.bot(id); bot.memory = bot.memory || { profile: '', journal: [] };
-        if (typeof req.profile === 'string') bot.memory.profile = req.profile.slice(0, 12000);
-        if (req.journal) bot.memory.journal = [...(bot.memory.journal || []), { ts: Date.now(), text: String(req.journal).slice(0, 2000) }].slice(-30);
-        self.save(); return { ok: true };
+        admin(); const bot = self.bot(id), state = self.getState();
+        const before = readPersonalMemory(bot.memory, id);
+        const memory = applyPersonalMemory(bot.memory, id, req);
+        const candidate = normalizePrimary({ ...state, bots: state.bots.map(item => item.id === id ? { ...item, memory } : item) });
+        const saved = unwrap(self.store.save(candidate));
+        // Only publish the new reference after the durable transaction commits.
+        bot.memory = candidate.bots.find(item => item.id === id).memory;
+        let warning = saved.warning || '';
+        try { if (typeof self.changed === 'function') self.changed(state); }
+        catch (_) { warning = '记忆已保存，但界面通知未送达；请刷新核查，不要重复执行。'; }
+        const result = readPersonalMemory(bot.memory, id);
+        const changedRecord = result.records.find(item => !before.records.some(old => old.id === item.id && old.version === item.version));
+        return { ok: true, ...result, receipt: { scope: 'bot-private', botId: id, revision: result.revision,
+          operation: req.operation || (req.profile !== undefined ? 'replace-profile' : 'append-journal'),
+          guarantee: 'existing-record-id-version-and-deletion-fence',
+          excludes: ['chat-history', 'external-files', 'backups', 'other-bots'],
+          semanticRecreationPrevented: false,
+          ...(changedRecord ? { recordId: changedRecord.id, version: changedRecord.version } : {}) },
+          ...(warning ? { warning } : {}) };
       },
       listFiles: id => { scoped(id); return self.bot(id).files || []; },
       readFile: (id, name) => { scoped(id); return { name, content: self.store.readFile(id, name, { strict: true }) }; },
@@ -485,7 +528,7 @@ class DesktopTools {
         return self.presentFile(id, name);
       }
     };
-    return options.selfOnly ? Object.fromEntries((desktop ? ['desktopOpen', 'desktopLaunch', 'screenCapture', 'screenAct'] : ['screenOpen', 'screenCapture', 'screenOcr', 'screenAct', 'browserSnapshot', 'browserAct', 'browserTabs', 'browserFiles']).map(key => [key, deps[key]])) : deps;
+    return options.selfOnly ? Object.fromEntries([...(desktop ? ['desktopOpen', 'desktopLaunch', 'screenCapture', 'screenAct'] : ['screenOpen', 'screenCapture', 'screenOcr', 'screenAct', 'browserSnapshot', 'browserAct', 'browserTabs', 'browserFiles']), 'memoryOutputGuard'].map(key => [key, deps[key]])) : deps;
   }
 }
 function pathName(file) { return require('path').basename(file); }

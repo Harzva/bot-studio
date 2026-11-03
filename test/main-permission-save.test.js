@@ -12,6 +12,7 @@ const { protectWorkspaceBindings } = require('../src/agent-workspace-binding');
 const { normalizeHiddenBotIds } = require('../src/bot-scope');
 const { protectRendererBotSettings, protectRendererPreferences } = require('../src/bot-settings-state');
 const { protectExecutorState } = require('../src/executor-state');
+const { MemorySummaryReceipts } = require('../src/memory-summary');
 
 const copy = value => JSON.parse(JSON.stringify(value));
 const source = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
@@ -19,6 +20,7 @@ function fixture() {
   const saved = [], pushed = [], ensured = [], closed = [];
   let writable = true;
   const context = {
+    JSON, memorySummaryReceipts: new MemorySummaryReceipts(),
     currentState: { primaryBotId: 'brain', settingsPreferencesRevision: 0,
       bots: [{ id: 'brain', supervisionEnabled: false, desktopEnabled: false, toolsEnabled: true, containerEnabled: false, permissionRevision: 0, settingsRevision: 0 },
       { id: 'worker', supervisionEnabled: false, desktopEnabled: false, toolsEnabled: false, containerEnabled: false, permissionRevision: 0, settingsRevision: 0 }] },

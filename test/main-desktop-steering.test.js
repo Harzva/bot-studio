@@ -9,7 +9,7 @@ const crypto = require('node:crypto');
 const { DesktopSteering } = require('../src/desktop-steering');
 const { ExecutorService } = require('../src/executor-service');
 const { ExecutorCatalog } = require('../src/executor-catalog');
-const { ExecutorDispatch } = require('../src/executor-dispatch');
+const { ExecutorDispatch, validateApiExecutorResult } = require('../src/executor-dispatch');
 const { createExecutorCheckpoint } = require('../src/executor-checkpoint');
 const { Store } = require('../src/store');
 const { SETTINGS_TOOL_NAMES } = require('../src/agent-settings-tools');
@@ -68,14 +68,19 @@ async function fixture(t, options = {}) {
     ...require('../src/context-compact'),
     superbotEnabled: () => false,
     withBotActivity: (input, execute) => { calls.push([input.bot.id, input.source]); return execute(); },
-    fs, path, crypto, Buffer, console, process, AbortController, Set, Map, SETTINGS_TOOL_NAMES, OWNER_SETTING_CHANNELS, SUPERVISION_TOOLS,
+    fs, path, crypto, Buffer, console, process, AbortController, Set, Map, SETTINGS_TOOL_NAMES, OWNER_SETTING_CHANNELS, SUPERVISION_TOOLS, validateApiExecutorResult,
     // runAgentChat resolves this local dependency before entering the owned
     // native runner. Keep the seam explicit; never load an unreviewed module or
     // start a real CLI from this routing/lifecycle fixture.
     require: id => {
+      if (id === './src/credential-broker-desktop-actions') return require('../src/credential-broker-desktop-actions');
       assert.equal(id, './src/dsh-module');
       return { resolveDshNodeExecutable: () => process.execPath };
     },
+    // Construct the real lazy app-tool binding while ensuring routing fixtures
+    // never open a credential host or SSH tunnel.
+    outboundForRun:()=>undefined,
+    applicationCredentials: () => { throw new Error('Credential host outside routing fixture'); },
     // Capture is outside this fixture: disable its adapter, prompts and media history.
     appObservationDeps: () => ({}), appObservationStatus: () => ({ supported: false }),
     FEISHU_PHONE_TOOLS: ['feishu_phone_targets', 'feishu_phone_notify'], feishuPhoneForBot: () => undefined,
@@ -137,7 +142,8 @@ async function fixture(t, options = {}) {
     actionLedger: { open: () => ({ id: 'action-owned' }), inspect: () => ({}), finish() {} },
     contractForMessage: () => ({}), checkActionCompletion: async () => ({ status: 'confirmed' }),
     assertScreenTarget() {}, screens: { describe: () => ({ id: 'screen' }), status: () => ({ running: false }) },
-    screenRunHolds: { touch() {}, release() {} }, desktopTools: { assertScope() {}, depsFor: () => ({}) },
+    screenRunHolds: { touch() {}, release() {} }, desktopTools: { assertScope() {}, depsFor: () => ({}),
+      guardMemoryOutput: (id, text) => new (require('../src/desktop-tools').DesktopTools)({ store }).guardMemoryOutput(id, text) },
     delegation: { BROWSER_TOOLS: [] }, toolLib: { TOOLS: require('../src/tools').TOOLS, checkAbort: signal => { if (signal?.aborted) throw Object.assign(new Error('aborted'), { code: 'ABORTED' }); } },
     sendWorkbench: (channel, payload) => outputs.push({ channel, ...payload }), requestToolPermission() {},
     notifyAttention: (...args) => notices.push(args),
@@ -147,6 +153,8 @@ async function fixture(t, options = {}) {
   };
   sandbox.supervisionAuthority = createSupervisionAuthority({getState:()=>state,commitState:next=>{Object.assign(state,next);return store.save(state);}});
   vm.createContext(sandbox);
+  vm.runInContext(source.match(/^const APP_CONNECTION_TOOLS = .*;$/m)[0], sandbox);
+  vm.runInContext(slice('function appConnectionsForBot(', '\nfunction codexHomesRuntime('), sandbox);
   vm.runInContext(slice('function replaceCurrentState(', '\nfunction saveRendererState('), sandbox);
   const executorService = new ExecutorService({ catalog, getState: () => sandbox.currentState,
     commitState: next => {
@@ -158,6 +166,13 @@ async function fixture(t, options = {}) {
     checkpoint: createExecutorCheckpoint({ store, dir: path.join(dir, 'executor-checkpoints') })
   });
   sandbox.executorService = executorService;
+  // Use the actual desktop host callback, including its Bot identity check and
+  // lazy application binding, before the controlled model/tool adapter.
+  vm.runInContext(slice('function desktopToolContext(', '\nfunction appConnectionsForBot('),sandbox);
+  sandbox.dshHost = { runAgentTools: sandbox.executionHost.runAgentTask };
+  const hostCallback = source.match(/runAgentTask: (\(options, engine\) => \{[\s\S]*?\n    \}),\n    runNativeTask:/);
+  assert(hostCallback, 'desktop host callback must be present in the production source');
+  sandbox.executionHost.runAgentTask = vm.runInContext('(' + hostCallback[1] + ')', sandbox);
   vm.runInContext(slice('function assertExecutionOpen()', '\n// Initialized only'), sandbox);
   sandbox.ownedBrowserTaskFiles = new (require('../src/browser-task-files').BrowserTaskFiles)({
     store, screens: sandbox.screens, getState: () => sandbox.currentState });
@@ -229,7 +244,9 @@ test('actual API correction requires explicit stop and review, preserves input, 
   assert.equal(f.modelCalls[0].onDelta, undefined, 'chatOnce never installs an unguarded streaming delta callback');
   assert.equal(f.sandbox.desktopTurnCanPublish(oldController), true, 'refusal leaves the active task current');
   assert.equal(f.agentCalls[0].maxSteps, 8);
-  assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'phone_observe', 'phone_act', 'feishu_phone_targets', 'feishu_phone_notify']);
+  assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'phone_observe', 'phone_act', 'feishu_phone_targets', 'feishu_phone_notify', 'app_connections_list', 'app_connection_call']);
+  assert.deepEqual(Object.keys(f.agentCalls[0].context.appConnections), ['listForBot', 'call'],
+    'desktop routing exposes only the Bot-bound application operations');
   assert.equal(typeof f.agentCalls[0].deps.settingsDescribe, 'function');
   assert.equal(f.agentCalls[0].deps.appObserve, undefined, 'capture adapter remains disabled in routing fixture');
   const disk = JSON.parse(fs.readFileSync(path.join(f.dir, 'coord', 'desktop-steering.json')));
@@ -430,6 +447,9 @@ test('actual task notification reads the post-delivery record so a result-write 
   const sandbox = { supervisor: { notify: task => { assert.equal(task.resultPending, full.resultPending); } }, board: { get: () => full, save() {} },
     settleTaskActivity() {}, benchmarkBot: null, superbotEnabled: () => false,
     ingestTaskResult() { throw new Error('owned result-write failure'); },
+    // This notification-only fixture has no Bot/memory Store. Text is an
+    // explicitly unprotected fixture value; the real guard is tested below.
+    guardBotGeneratedOutput: (_id, text) => ({ text, blocked: false, enabled: false }),
     tasksLib: { publicTask: task => ({ ...task }) }, console: { warn() {} }, win: null,
     notifyAttention: (...args) => notices.push(args) };
   vm.createContext(sandbox);

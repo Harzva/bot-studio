@@ -252,6 +252,7 @@ async function run() {
     const calls = f.settingsCalls.length, delegated = f.browserToolOptions({ ...input, selfOnly: true });
     assert.deepEqual(Array.from(delegated.allowedTools), require('../src/delegation').BROWSER_TOOLS);
     assert.equal(delegated.deps.settingsDescribe, undefined);
+    assert.equal(delegated.allowedTools.includes('desktop_plugin'), false, 'delegated workers never inherit desktop plugin capability');
     assert.equal(f.settingsCalls.length, calls, 'delegated workers do not bind settings adapters');
   });
   await check('顶层工具聊天只记录一次调用，多轮真实模型请求不重复计数', async f => {

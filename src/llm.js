@@ -112,6 +112,16 @@ function parseJson(text, key) {
   if (json.error) throw apiError(0, json, key);
   return json;
 }
+function reportedTokenUsage(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const usage = {};
+  // Fixed provider counters only: missing/invalid counts stay unknown. Never
+  // derive totals or attach response text, reasoning, keys or arbitrary fields.
+  for (const key of ['prompt_tokens', 'completion_tokens', 'total_tokens']) {
+    if (Object.hasOwn(raw, key) && Number.isSafeInteger(raw[key]) && raw[key] >= 0) usage[key] = raw[key];
+  }
+  return Object.keys(usage).length ? usage : undefined;
+}
 async function post(opts, scope, stream) {
   scope.check();
   return fetchNetwork(endpoint(opts.baseUrl, '/chat/completions'), {
@@ -212,13 +222,19 @@ async function chatOnce(opts = {}, messages, extra = {}) {
     if (!res.ok) throw apiError(res.status, text, opts.apiKey);
     const json = parseJson(text, opts.apiKey);
     const choice = json.choices && json.choices[0];
+    if (choice?.finish_reason === 'length') {
+      const error = failure('模型回答达到输出上限，工具请求未完整返回，请调整任务或输出上限', 'STREAM_INCOMPLETE');
+      error.finishReason = choice.finish_reason;
+      const usage = reportedTokenUsage(json.usage);
+      if (usage) error.usage = usage;
+      throw error;
+    }
     const message = choice && choice.message;
     const calls = message && message.tool_calls;
     if (!message || (calls != null && !Array.isArray(calls)) ||
         (typeof message.content !== 'string' && !(message.content == null && Array.isArray(calls) && calls.length))) {
       throw failure('模型服务没有返回有效的回答内容', 'INVALID_RESPONSE');
     }
-    if (choice.finish_reason === 'length') throw failure('模型回答达到输出上限，工具请求未完整返回，请调整任务或输出上限', 'STREAM_INCOMPLETE');
     if (calls && calls.some((call) => !call || !call.function || typeof call.function.name !== 'string' || typeof call.function.arguments !== 'string')) {
       throw failure('模型服务返回了无效的工具调用', 'INVALID_RESPONSE');
     }

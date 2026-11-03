@@ -5,6 +5,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const vm = require('vm');
+const { createRequire } = require('module');
+const mainRequire = createRequire(path.join(__dirname, '../main.js'));
+const personalMemory = require('../src/personal-memory');
 const tasks = require('../src/tasks');
 const agents = require('../src/agents');
 const { Store } = require('../src/store');
@@ -24,7 +27,7 @@ function persistence(dir) {
   const end = mainSource.indexOf('\nfunction taskResultFile(', start);
   assert(start >= 0 && end > start);
   return vm.runInNewContext(mainSource.slice(start, end) + '\n({ readTasks, writeTasks });', {
-    app: { getPath: () => dir }, path, fs, readJson, writeJson, console,
+    app: { getPath: () => dir }, path, fs, readJson, writeJson, console, require: mainRequire,
     supervisionTaskIntegrity: { reliable: false, missing: true }
   }, { timeout: 1000 });
 }
@@ -43,7 +46,7 @@ function dispatchHandler(fixture) {
   let handler;
   vm.runInNewContext(mainSource.slice(directoryStart, directoryEnd) + mainSource.slice(browserStart, browserEnd) +
     mainSource.slice(sharedStart, sharedEnd) + mainSource.slice(start, end), {
-    delegation: require('../src/delegation'), assertWorkspaceDispatch, hasWorkspaceBinding,
+    require: mainRequire, delegation: require('../src/delegation'), assertWorkspaceDispatch, hasWorkspaceBinding,
     assertExecutionOpen() {},
     handle(name, callback) { assert.equal(name, 'task:dispatch'); handler = callback; },
     currentState: fixture.state, store: fixture.store, board: fixture.board, agents, tasksLib: tasks,
@@ -186,13 +189,17 @@ async function run() {
 
     await check('真实 UI IPC 白名单固定 user 并忽略伪造来源、关联和私密请求字段', () => {
       const f = fresh(), req = request({ botId: 'worker' });
-      for (const key of [...provenanceKeys, 'parentRunId', 'parentTaskId', 'dispatchApprovalId', 'sourceRunId', 'parentActionTaskId', 'prompt', 'key', 'persona']) {
+      f.state.bots[1].memory = personalMemory.applyPersonalMemory(f.state.bots[1].memory, 'worker', { profile: 'current host memory', expectedRevision: 0 });
+      assert.equal(f.store.save(f.state).ok, true);
+      for (const key of [...provenanceKeys, 'parentRunId', 'parentTaskId', 'dispatchApprovalId', 'sourceRunId', 'parentActionTaskId', 'prompt', 'key', 'persona', 'personalMemoryRevision']) {
         Object.defineProperty(req, key, { enumerable: true, get() { throw new Error('IPC 不应读取：' + key); } });
       }
       const result = f.dispatch({}, req);
       assert.equal(result.ok, true);
       assert.deepEqual(provenance(result.task), { dispatchSource: 'user' });
       const raw = f.board.get(result.task.id);
+      assert.equal(raw.personalMemoryRevision, personalMemory.personalMemoryRevision(f.state.bots[1].memory, 'worker'));
+      assert.equal(raw.personalMemoryRevision, 1);
       for (const key of ['parentRunId', 'parentTaskId', 'dispatchApprovalId', 'sourceRunId', 'parentActionTaskId', 'key', 'persona']) assert.equal(Object.hasOwn(raw, key), false);
       assert.equal(result.task.botId, 'worker'); assert.equal(result.task.runId, result.task.id);
       assert.equal(Object.hasOwn(result.task, 'prompt'), false);
@@ -204,6 +211,7 @@ async function run() {
       const stored = JSON.parse(fs.readFileSync(path.join(f.dir, 'tasks.json'), 'utf8')).tasks;
       assert.deepEqual(provenance(stored.find(t => t.id === user.id)), provenance(user));
       assert.deepEqual(provenance(stored.find(t => t.id === bot.id)), provenance(bot));
+      for (const before of [user, bot]) assert.equal(stored.find(t => t.id === before.id).personalMemoryRevision, 0);
       const cold = f.cold();
       for (const before of [user, bot]) assert.deepEqual(provenance(tasks.publicTask(cold.get(before.id))), provenance(before));
       const recovered = tasks.publicTask(cold.get(bot.id));

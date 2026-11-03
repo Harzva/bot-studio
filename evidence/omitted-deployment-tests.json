@@ -1,0 +1,38 @@
+{
+  "reason": "Only desktop/local runtime is merged. Remote bootstrap/deploy/recovery source and live-service tests remain in upstream owner tree; not executed or represented as verified here.",
+  "files": [
+    "test/credential-bootstrap-dispatch.test.py",
+    "test/credential-bootstrap-init.test.py",
+    "test/credential-bootstrap-issue-relay.test.py",
+    "test/credential-bootstrap-issue-transport.test.py",
+    "test/credential-bootstrap-issue.test.py",
+    "test/credential-bootstrap-provision.test.py",
+    "test/credential-bootstrap-relay.test.py",
+    "test/credential-bootstrap-roundtrip.live.test.py",
+    "test/credential-bootstrap-transport.test.py",
+    "test/credential-bootstrap-verify.test.py",
+    "test/credential-broker-github.live.test.js",
+    "test/credential-broker-openbao.live.test.js",
+    "test/credential-openbao-agent.live.test.js",
+    "test/credential-openbao-custom-secret.live.test.py",
+    "test/credential-openbao-recovery.live.test.js",
+    "test/credential-provider-openbao.live.test.js",
+    "test/credential-recovery-prepare.test.py",
+    "test/credential-resource-guard.test.py",
+    "test/credential-runtime-install-transport.test.py",
+    "test/credential-runtime-install.test.py",
+    "test/credential-runtime-material.test.py",
+    "test/credential-runtime-relay.test.py",
+    "test/helpers/openbao-binary-pins.js",
+    "test/helpers/openbao-live-fixture.js",
+    "test/helpers/openbao-python-tools.py"
+  ],
+  "unrelatedSyntheticLedgerOmitted": [
+    "src/private-ledger-executor.js",
+    "src/private-ledger-plugin.mjs",
+    "src/private-ledger-workflow.js",
+    "test/private-ledger-unified.test.js",
+    "test/private-ledger-workflow.test.js",
+    "src/unified-workspace-service.js ledger-only diff"
+  ]
+}

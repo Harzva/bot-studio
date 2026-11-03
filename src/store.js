@@ -12,10 +12,11 @@ const { normalizeRoleLabels } = require('./bot-role-labels');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { readJson, writeJson, validBotId } = require('./persistence');
+const { writeJson, validBotId } = require('./persistence');
 const { normalize: normalizeBoardCanvas } = require('./board-layout');
 const botScope = require('./bot-scope');
 const { normalizeSidebarPreferences } = require('./sidebar-preferences');
+const { normalizePersonalMemory, preparePersonalMemoryForSave, acknowledgePersonalMemoryCommit } = require('./personal-memory');
 
 const { pruneMarketInstalled } = require('./market-installed');
 const VERSION = 3;
@@ -32,12 +33,41 @@ class Store {
     this.spacesDir = path.join(dir, 'spaces');
   }
 
+  _readCurrentDocument() {
+    // A backup may predate a revision or deletion. It is recovery evidence,
+    // never authority for live memory or an automatic rewrite of bots.json.
+    try {
+      let text;
+      try { text = fs.readFileSync(this.file, 'utf8'); }
+      catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        try { fs.lstatSync(this.file + '.bak'); }
+        catch (backupError) { if (backupError.code === 'ENOENT') return null; throw backupError; }
+        throw new Error('The primary document is missing while a backup exists.');
+      }
+      const value = JSON.parse(text);
+      if (!value || !Array.isArray(value.bots)) throw new Error('Invalid primary document.');
+      for (const bot of value.bots) {
+        if (bot?.memory?._personal) normalizePersonalMemory(bot.memory, bot.id);
+      }
+      this.lastError = ''; this.lastErrorCode = '';
+      return value;
+    } catch (_) {
+      this.lastError = 'bots.json 无法安全核验；记忆读写已暂停。请由拥有者检查主文件与备份，原文件均保留。';
+      this.lastErrorCode = 'MEMORY_RECOVERY_REQUIRED';
+      throw Object.assign(new Error(this.lastError), { code: this.lastErrorCode });
+    }
+  }
+
+  assertMemoryAvailable() { this._readCurrentDocument(); return true; }
+
   load() {
-    const result = readJson(this.file, null, (d) => d && Array.isArray(d.bots));
-    this.lastError = result.warning;
-    if(result.value) result.value.bots=result.value.bots.map(b=>({...b,supervisionEnabled:b.supervisionEnabled===true}));
-    if (result.value) result.value.marketInstalled = pruneMarketInstalled(result.value.marketInstalled, result.value.bots);
-    return result.value ? { ...normalizeSidebarPreferences(), ...result.value } : result.value;
+    const value = this._readCurrentDocument();
+    if (!value) return null;
+    value.bots = value.bots.map(bot => ({ ...bot, supervisionEnabled: bot.supervisionEnabled === true,
+      ...(bot.memory?._personal ? { memory: normalizePersonalMemory(bot.memory, bot.id) } : {}) }));
+    value.marketInstalled = pruneMarketInstalled(value.marketInstalled, value.bots);
+    return { ...normalizeSidebarPreferences(), ...value };
   }
 
   save(state) {
@@ -48,6 +78,13 @@ class Store {
     let writeAttempted = false;
     try {
       fs.mkdirSync(this.dir, { recursive: true });
+      const disk = this._readCurrentDocument();
+      const previous = new Map((disk?.bots || []).map(bot => [bot.id, bot]));
+      const preparedBots = state.bots.map(bot => {
+        if (!bot) return bot;
+        const memory = preparePersonalMemoryForSave(bot.memory, previous.get(bot.id)?.memory, bot.id);
+        return { ...bot, ...(memory !== undefined ? { memory } : {}) };
+      });
       payload = {
         version: VERSION,
         savedAt: Date.now(),
@@ -55,7 +92,7 @@ class Store {
         ownerSettingsRevision: Number.isSafeInteger(state.ownerSettingsRevision) && state.ownerSettingsRevision >= 0 ? state.ownerSettingsRevision : 0,
         settingsPreferencesRevision: Number.isSafeInteger(state.settingsPreferencesRevision) && state.settingsPreferencesRevision >= 0 ? state.settingsPreferencesRevision : 0,
         marketInstalled: pruneMarketInstalled(state.marketInstalled, state.bots),
-        bots: state.bots.map(bot => bot ? { ...bot, ...(Object.hasOwn(bot,'tags') ? {tags:botScope.normalizeTags(bot.tags)} : {}), ...(Object.hasOwn(bot,'roleLabelOverrides') ? {roleLabelOverrides:normalizeRoleLabels(bot.roleLabelOverrides)} : {}) } : bot),
+        bots: preparedBots.map(bot => bot ? { ...bot, ...(Object.hasOwn(bot,'tags') ? {tags:botScope.normalizeTags(bot.tags)} : {}), ...(Object.hasOwn(bot,'roleLabelOverrides') ? {roleLabelOverrides:normalizeRoleLabels(bot.roleLabelOverrides)} : {}) } : bot),
         activeId: state.activeId || null,
         primaryBotId: state.bots.some(b => b.id === state.primaryBotId) ? state.primaryBotId : (state.bots[0] && state.bots[0].id) || null,
         botMode: botScope.mode(state),
@@ -81,13 +118,16 @@ class Store {
       if (new Set(state.bots.map((b) => b.id)).size !== state.bots.length) throw new Error('机器人 ID 重复');
       writeAttempted = true;
       writeJson(this.file, payload);
+      state.bots.forEach((bot, index) => { if (Object.hasOwn(payload.bots[index], 'memory')) { acknowledgePersonalMemoryCommit(payload.bots[index].memory); bot.memory = payload.bots[index].memory; } });
       return { ok: true, path: this.file };
     } catch (e) {
       // Only an exact readback of this attempted payload proves commit.
       if (writeAttempted && payload) {
         try {
-          if (JSON.stringify(JSON.parse(fs.readFileSync(this.file, 'utf8'))) === JSON.stringify(payload))
+          if (JSON.stringify(JSON.parse(fs.readFileSync(this.file, 'utf8'))) === JSON.stringify(payload)) {
+            state.bots.forEach((bot, index) => { if (Object.hasOwn(payload.bots[index], 'memory')) { acknowledgePersonalMemoryCommit(payload.bots[index].memory); bot.memory = payload.bots[index].memory; } });
             return { ok: true, path: this.file, warning: '数据已保存；后续文件检查未完成，请核对数据目录。' };
+          }
         } catch (_) {}
       }
       return { ok: false, ...(e.code ? { code: e.code } : {}), message: e.message };

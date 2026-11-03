@@ -1,5 +1,6 @@
 'use strict';
 const { normalizeTags } = require('./bot-scope');
+const { mergePersonalMemory, preparePersonalMemoryForSave } = require('./personal-memory');
 
 // Permission edits have an independent version so an old renderer snapshot
 // cannot undo an approved change. Container grants belong to main-process
@@ -26,7 +27,7 @@ function mergeTaskResults(incoming, current) {
   const previous = new Map(((current && current.bots) || []).map((b) => [b.id, b]));
   return { ...incoming, bots: incoming.bots.map((bot) => {
     const old = previous.get(bot.id);
-    if (!old) return { ...bot, ...(Object.hasOwn(bot, 'tags') ? { tags: normalizeTags(bot.tags) } : {}), ...mergePermissions(bot) };
+    if (!old) return { ...bot, ...(Object.hasOwn(bot, 'tags') ? { tags: normalizeTags(bot.tags) } : {}), ...mergePermissions(bot), ...(bot.memory ? {memory: preparePersonalMemoryForSave(bot.memory, null, bot.id)} : {}) };
     // Only main-process tools edit these fields. Presence matters: an explicit
     // empty value must survive a stale snapshot just like a nonempty value.
     const identity = {};
@@ -79,15 +80,10 @@ function mergeTaskResults(incoming, current) {
     const fileIds = new Set(files.map((f) => f.id));
     (old.files || []).filter((f) => typeof f.id === 'string' && (f.id.startsWith('f_task_') || f.browserDeliveryId))
       .forEach((f) => { if (!fileIds.has(f.id)) files.push(f); });
-    const memory = { ...(bot.memory || {}), journal: ((bot.memory && bot.memory.journal) || []).slice() };
-    const journalKeys = new Set(memory.journal.map((j) => String(j.ts) + ':' + j.text));
-    ((old.memory && old.memory.journal) || []).filter((j) => j.taskId).forEach((j) => {
-      if (!journalKeys.has(String(j.ts) + ':' + j.text)) memory.journal.push(j);
-    });
-    memory.journal = memory.journal.slice(-30);
+    const memory = mergePersonalMemory(bot.memory, old.memory, bot.id);
     return { ...bot, ...identity,
       ...(Object.hasOwn(bot, 'tags') || Object.hasOwn(old, 'tags') ? { tags: normalizeTags(Object.hasOwn(bot, 'tags') ? bot.tags : old.tags) } : {}),
-      ...mergePermissions(bot, old), messages, files, memory };
+      ...mergePermissions(bot, old), messages, files, ...(memory !== undefined ? { memory } : {}) };
   }) };
 }
 

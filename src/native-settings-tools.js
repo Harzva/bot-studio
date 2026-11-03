@@ -11,12 +11,13 @@ const SETTINGS_INSTRUCTIONS = 'OpenBot 设置统一通过 openbot_settings MCP �
   'Primary BOT / 主 BOT 的身份由宿主核验，不由名称、提示词或传入参数决定。' +
   '修改后核对实际回读；需要重启、尚未支持、被拒绝或取消时如实说明。' +
   '不能通过 shell 或直接改配置文件绕过这个入口、版本检查或用户授权。' +
-  '若工具目录提供 terminal_manage，可用它控制自己的 DSH SuperTerminal 终端及经授权的插件设置；先 status，再按真实状态操作。';
+  '若工具目录提供 terminal_manage，可用它控制自己的 DSH SuperTerminal 终端及经授权的插件设置；先 status，再按真实状态操作。' +
+  '若目录提供 app_connections_list/app_connection_call，只能通过这些工具读取当前 Bot 已获授权的应用；不能取得凭据、创建连接或扩大授权。';
 
 // A turn-local adapter, not a public HTTP endpoint. The caller's bound deps
 // must use the same abort signal; cancellation must stop any pending approval
 // or asynchronous commit, not merely stop sending its result back to the CLI.
-async function createNativeSettingsTools({ botId, guard, signal, nodePath, getDeps, abortRun, onEvent, trackDependency, runId, toolTimeoutMs, sessionScope } = {}) {
+async function createNativeSettingsTools({ botId, guard, signal, nodePath, getDeps, abortRun, onEvent, trackDependency, runId, toolTimeoutMs, sessionScope, appConnections,outboundDelivery } = {}) {
   if (!botId || typeof guard !== 'function' || typeof getDeps !== 'function') fail('SETTINGS_HOST_INVALID');
   const scopeSha256 = createHash('sha256').update(JSON.stringify(sessionScope ?? null)).digest('hex');
   const local = new AbortController();
@@ -24,7 +25,7 @@ async function createNativeSettingsTools({ botId, guard, signal, nodePath, getDe
   const assertCurrent = () => { if (boundSignal.aborted) fail('ABORTED'); return guard(); };
   assertCurrent();
   const dependencies = getDeps(boundSignal, assertCurrent);
-  const deps = Object.fromEntries(Object.keys(dependencies).map(name => [name, (args, context) => {
+  const deps = Object.fromEntries(Object.keys(dependencies).map(name => [name, typeof dependencies[name]!=='function'?dependencies[name]:(args, context) => {
     // The policy creates this child signal. It may only further restrict the
     // host-bound lifetime, never replace the caller, scope or turn identity.
     const operationSignal = context?.signal ? AbortSignal.any([boundSignal, context.signal]) : boundSignal;
@@ -32,8 +33,9 @@ async function createNativeSettingsTools({ botId, guard, signal, nodePath, getDe
     current();
     return getDeps(operationSignal, current)[name](args, context);
   }]));
-  const policy = createToolPolicy({ allowedTools: ['settings_manage', ...(typeof dependencies.terminalInvoke === 'function' ? ['terminal_manage'] : [])], maxSteps: 64,
-    signal: boundSignal, deps, toolTimeoutMs, context: { botId, runId },
+  const policy = createToolPolicy({ allowedTools: ['settings_manage', ...(typeof dependencies.terminalInvoke === 'function' ? ['terminal_manage'] : []),
+    ...(appConnections ? ['app_connections_list','app_connection_call'] : []),...(outboundDelivery?['outbound_deliver','outbound_status']:[])], maxSteps: 64,
+    signal: boundSignal, deps, toolTimeoutMs, context: { botId, runId, ...(appConnections ? { appConnections } : {}),...(outboundDelivery?{outboundDelivery}:{}) },
     onEvent, trackDependency, callModel: () => fail('NO_MODEL') });
   let calls = 0;
   const bridge = await createComputerToolBridge({ serverName: 'openbot_settings', nodePath,

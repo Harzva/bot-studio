@@ -750,6 +750,7 @@ class ChannelHub extends EventEmitter {
     if (this.closed) return;
     const eff = this.config.effective(bot.providerId);
     if (!eff.apiKey) return;
+    const memoryRevision = require('./personal-memory').personalMemoryRevision(bot.memory, bot.id);
     const slice = chat.messages
       .slice(ctx.stats.covered, ctx.stats.splitAt)
       .filter((m) => m.role === 'user' || m.role === 'bot')
@@ -776,9 +777,11 @@ class ChannelHub extends EventEmitter {
       ]
     });
     if (this.closed) return;
+    const currentBot = this.getState().bots.find(item => item.id === bot.id);
+    if (!currentBot || require('./personal-memory').personalMemoryRevision(currentBot.memory, bot.id) !== memoryRevision) return;
     const text = String(out.text || '').trim();
     if (!text) return;
-    chat.summary = { text, upTo: ctx.stats.splitAt, ts: Date.now() };
+    chat.summary = { text, upTo: ctx.stats.splitAt, ts: Date.now(), memoryRevision };
     this._persist();
     this._emitStatus(bot.id);
   }

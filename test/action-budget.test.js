@@ -7,6 +7,7 @@ const os = require('os');
 const { EventEmitter } = require('events');
 const { ActionLedger, normalizeContract } = require('../src/action-ledger');
 const { DesktopTools } = require('../src/desktop-tools');
+const { Store } = require('../src/store');
 const { ScreenManager } = require('../src/screen');
 const { runToolLoop } = require('../src/tools');
 const { runPiAgent } = require('../src/pi-agent');
@@ -33,8 +34,12 @@ async function fixture(limits = { click: 1 }, options = {}) {
   const screens = new ScreenManager({ dir, createWindow: () => win, postInputFrameWaitMs: 100 });
   assert((await screens.navigate('budget_bot', 'http://127.0.0.1/owned')).ok);
   const observations = new Map(), touched = new Set();
-  const runtime = new DesktopTools({ screens, getState: () => ({ primaryBotId: 'budget_bot', bots: [{ id: 'budget_bot' }] }),
-    claimScreen() {}, store: {}, changed() {} });
+  // Output policy consults the committed Bot owner even for screen-only work.
+  // Exercise its real Store boundary instead of making an absent store allow.
+  const state = { primaryBotId: 'budget_bot', bots: [{ id: 'budget_bot' }] }, store = new Store(dir);
+  assert.equal(store.save(state).ok, true);
+  const runtime = new DesktopTools({ screens, getState: () => state,
+    claimScreen() {}, store, changed() {} });
   const deps = runtime.depsFor('budget_bot', observations, touched);
   await deps.screenCapture('budget_bot', {});
   const ledger = new ActionLedger(dir, options);

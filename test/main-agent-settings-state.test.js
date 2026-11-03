@@ -18,6 +18,7 @@ const { createSettingsCommitContext } = require('../src/agent-settings-commit-co
 const { createOwnerSettingsActions } = require('../src/agent-settings-owner-actions');
 const { createAgentSettingsService } = require('../src/agent-settings-service');
 const { createAgentSettingsHost } = require('../src/agent-settings-host');
+const { MemorySummaryReceipts } = require('../src/memory-summary');
 
 const copy = value => JSON.parse(JSON.stringify(value));
 const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
@@ -44,6 +45,7 @@ function mainFixture(t, startingState = initialState()) {
   let writable = true, handler, humanPrimaryCalls = 0;
   const settingsCommitContext = createSettingsCommitContext();
   const context = vm.createContext({ currentState: copy(startingState), settingsCommitContext, profileWriteBlocked:false,
+    JSON, memorySummaryReceipts: new MemorySummaryReceipts(),
     protectExecutorState: require('../src/executor-state').protectExecutorState,
     pruneMarketInstalled: require('../src/market-installed').pruneMarketInstalled,
     app: { getPath: () => home }, assertExecutionOpen() {}, assertOrgWorkspaceCompatibility() {},

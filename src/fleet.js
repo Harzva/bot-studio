@@ -282,12 +282,18 @@ function importBundle(bundle, state, opts) {
         // Imported connected flags do not replace local credentials, allowlists
         // or other connection state. Those belong to the receiving device.
         existing.channels = { ...incoming.channels, ...(existing.channels || {}) };
-        if (!isObj(existing.memory)) existing.memory = { profile: '', journal: [] };
-        if (incoming.memory.profile) existing.memory.profile = incoming.memory.profile;
-        if (incoming.memory.journal.length && !(existing.memory.journal || []).length) {
-          existing.memory.journal = incoming.memory.journal;
+        // A portable snapshot carries no current local memory revision or
+        // authority to replace native records/tombstones. Keep local memory;
+        // new Bots may still import the package's legacy projection below.
+        const nativeMemory = require('./personal-memory').isCanonicalPersonalMemory(existing.memory);
+        if (!nativeMemory) {
+          if (!isObj(existing.memory)) existing.memory = { profile: '', journal: [] };
+          if (incoming.memory.profile) existing.memory.profile = incoming.memory.profile;
+          if (incoming.memory.journal.length && !(existing.memory.journal || []).length) existing.memory.journal = incoming.memory.journal;
+        } else {
+          report.memoryPreserved = [...(report.memoryPreserved || []), existing.id];
         }
-        if (incoming.summary && incoming.summary.text && !(existing.summary && existing.summary.text)) {
+        if (!nativeMemory && incoming.summary && incoming.summary.text && !(existing.summary && existing.summary.text)) {
           existing.summary = incoming.summary;
         }
         report.replaced.push(existing.name);

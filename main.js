@@ -264,6 +264,50 @@ let superterminalManager;
 let nativeSuperterminalManager;
 let desktopPluginHost;
 let multiCodexHomeManager, codexHomeRuntime;
+let credentialBrokerHost, credentialBrokerTunnel;
+function applicationCredentials() {
+  if (!credentialBrokerTunnel) credentialBrokerTunnel = new (require('./src/credential-broker-tunnel').HarzvaCredentialTunnel)();
+  if (!credentialBrokerHost) credentialBrokerHost = new (require('./src/credential-broker-host').CredentialBrokerHost)({
+    directory: app.getPath('userData') + '.credential-broker', safeStorage, assertOpen: assertExecutionOpen,
+    getBot: id => {
+      const matches = (currentState?.bots || []).filter(bot => bot && bot.id === id);
+      return matches.length === 1 ? matches[0] : null;
+    }, clientFactory: options => credentialBrokerTunnel.clientFactory(options) });
+  return credentialBrokerHost;
+}
+let personalOwnerServicesHost;
+async function ownerApproval(options) {
+  assertExecutionOpen();
+  const window = win;
+  if (!window || window.isDestroyed()) throw Object.assign(new Error('Owner window unavailable'), {code:'OWNER_WINDOW_CHANGED'});
+  const contents = window.webContents, controller = new AbortController();
+  const abort = () => controller.abort();
+  const navigate = (_event,_url,_inPlace,mainFrame) => {if(mainFrame)abort();};
+  window.on('closed',abort);contents.on('did-start-navigation',navigate);contents.on('render-process-gone',abort);
+  try {
+    const answer = await dialog.showMessageBox(window,{...options,signal:controller.signal});
+    assertExecutionOpen();
+    if(controller.signal.aborted || win!==window || window.isDestroyed() || contents.isDestroyed()) throw Object.assign(new Error('Owner window changed'),{code:'OWNER_WINDOW_CHANGED'});
+    return answer.response===1;
+  } finally {window.removeListener('closed',abort);contents.removeListener('did-start-navigation',navigate);contents.removeListener('render-process-gone',abort);}
+}
+function personalOwnerServices() {
+  if(!personalOwnerServicesHost)personalOwnerServicesHost=require('./src/personal-owner-services').createPersonalOwnerServices({dir:app.getPath('userData')+'.owner-services',safeStorage,getBot:botById,assertOpen:assertExecutionOpen,notifications:quietNotifications,
+    guardOutput:(botId,text)=>desktopTools.guardMemoryOutput(botId,text),
+    confirm:value=>ownerApproval({type:'question',title:uiText('消息与提醒授权','Messages and reminders authorization'),message:value.kind==='send'?uiText('发送这条消息？','Send this message?'):uiText('保存这项拥有者授权？','Save this owner authorization?'),detail:JSON.stringify(value,null,2),buttons:[uiText('取消','Cancel'),uiText('确认','Confirm')],defaultId:0,cancelId:0})});
+  return personalOwnerServicesHost;
+}
+function outboundForRun(botId,runId,signal,guard){return personalOwnerServices().forRun({botId,runId,signal,guard});}
+function desktopToolContext(botId,context={},signal,guard){if(!botById(botId)||context.botId&&context.botId!==botId)throw Object.assign(new Error('应用执行身份无效'),{code:'BROKER_DENIED'});return {...context,botId,appConnections:appConnectionsForBot(botId),...(context.runId?{outboundDelivery:outboundForRun(botId,context.runId,signal,guard)}:{})};}
+
+function appConnectionsForBot(botId) {
+  // Resolve credential availability only when an app tool is invoked. A vault
+  // outage must not prevent otherwise unrelated chat or local tools from starting.
+  return Object.freeze({
+    listForBot: input => applicationCredentials().forBot(botId).listForBot(input),
+    call: input => applicationCredentials().forBot(botId).call(input)
+  });
+}
 function codexHomesRuntime() {
   if (!codexHomeRuntime) codexHomeRuntime = new (require('./src/codex-home-runtime').CodexHomeRuntime)({
     dir: path.join(app.getPath('userData'), 'codex-home-sessions'),
@@ -364,6 +408,7 @@ function feishuPhoneForBot(botId) {
     notify: (input, signal) => feishuConnections().phoneNotify(input, { botId, signal }) };
 }
 const FEISHU_PHONE_TOOLS = ['feishu_phone_targets', 'feishu_phone_notify'];
+const APP_CONNECTION_TOOLS = ['app_connections_list', 'app_connection_call','outbound_deliver','outbound_status'];
 const { CloudOnboarding } = require('./src/cloud-onboarding');
 const tailscale = require('./src/tailscale');
 const os = require('os');
@@ -427,6 +472,7 @@ let executionClosing = false;
 let profileWriteBlocked = false;
 let desktopTools = null;
 let currentState = { bots: [] };
+const memorySummaryReceipts = new (require('./src/memory-summary').MemorySummaryReceipts)();
 let appObservation;
 let appRecording;
 let browserRecordingHost;
@@ -1077,7 +1123,11 @@ function settingsDependencies(botId, scope, hostContext) {
     ...hostContext, hostBeforeCommit: async () => { assertExecutionOpen(); await hostContext.guard?.(); }
   });
   const run = Object.freeze({ id: hostContext.runId, botId, hostId: executionHost.describe().id });
-  const dependencies = { ...settings, approveTool: async request => {
+  const dependencies = { ...settings,
+    // Internal output policy, not a settings capability or agent-callable
+    // action. Always consult the executing Bot's latest committed memory.
+    memoryOutputGuard: Object.freeze({ check: text => desktopTools.guardMemoryOutput(botId, text) }),
+    approveTool: async request => {
     const assertAllowed = () => {
       assertExecutionOpen(); toolLib.checkAbort(hostContext.signal); toolLib.checkAbort(request.signal);
       // Workspace guards include awaits for memory and plugin revisions. The
@@ -1197,6 +1247,7 @@ function getTeamModeService() {
 
 function getProjectWatchDesktop() {
   if (!projectWatchDesktop) projectWatchDesktop = createProjectWatchDesktop({
+    attentionNotifications: quietNotifications,
     getWorkspace: getUnifiedWorkspaceService, getOrg: getOrgWorkspaceService,
     getProjectCollaboration: () => getProjectCollaborationHost(),
     getTeamAsync: () => projectCollaborationTeamPromise,
@@ -1215,8 +1266,7 @@ function getProjectWatchDesktop() {
       }
       assertExecutionOpen();
       if (!projectWatchDesktop.noticeCurrent(watch)) return { state: 'suppressed', attempted: false, reason: 'watch_changed' };
-      return quietNotifications.notify({ kind: event.category, scopeId: 'project-watch:' + watch.id, eventId: event.eventId },
-        { foreground, enabled: event.enabled });
+      return projectWatchDesktop.notifyAttention(watch, event, { foreground });
     }
   });
   return projectWatchDesktop;
@@ -1700,7 +1750,7 @@ function saveRendererState(incoming) {
     sendWorkbench('state:changed', currentState);
     return { ok: false, code: 'STALE_SETTINGS_STATE', message: 'Bot已更新设置，已刷新界面；请重新应用这次界面编辑。' };
   }
-  let state;
+  let state, summaryAdmission;
   try {
     state = protectExecutorState(mergeTaskResults(incoming, currentState), currentState);
     state = protectWorkspaceBindings(state, currentState);
@@ -1713,6 +1763,8 @@ function saveRendererState(incoming) {
       if (previous?.nodeHostId) next.nodeHostId = previous.nodeHostId;
       return next;
     });
+    summaryAdmission = memorySummaryReceipts.reconcile(state, currentState);
+    state = summaryAdmission.state;
   }
   catch (error) {
     sendWorkbench('state:changed', currentState);
@@ -1735,6 +1787,7 @@ function saveRendererState(incoming) {
     hiddenBotIds: Object.hasOwn(incoming, 'hiddenBotIds') ? incoming.hiddenBotIds : currentState.hiddenBotIds });
   const result = store.save(state);
   if (result.ok) {
+    memorySummaryReceipts.committed(summaryAdmission.receiptIds);
     // The transaction is committed. Notification/setup trouble must not turn
     // that permission edit into an apparent retryable write failure.
     let notificationFailed = false;
@@ -1753,7 +1806,9 @@ function saveRendererState(incoming) {
       remoteTaskProjection.clear();
       sendWorkbench('task:snapshot', { epoch: remoteExecution?.status().epoch });
     });
-    if (refreshPermissions || refreshNodeBindings || refreshWorkspaceBindings || JSON.stringify(state.bots.map(b => b.settingsRevision)) !== JSON.stringify(incoming.bots.map(b => b.settingsRevision)) || state.settingsPreferencesRevision !== incoming.settingsPreferencesRevision) afterCommit(() => sendWorkbench('state:changed', state));
+    const refreshMemory = state.bots.some((bot, index) => !isDeepStrictEqual(
+      [bot.memory, bot.summary], [incoming.bots[index].memory, incoming.bots[index].summary]));
+    if (refreshMemory || refreshPermissions || refreshNodeBindings || refreshWorkspaceBindings || JSON.stringify(state.bots.map(b => b.settingsRevision)) !== JSON.stringify(incoming.bots.map(b => b.settingsRevision)) || state.settingsPreferencesRevision !== incoming.settingsPreferencesRevision) afterCommit(() => sendWorkbench('state:changed', state));
     if (notificationFailed) return { ...result, warning: '状态已保存，部分界面或运行状态同步失败，请重新读取当前状态核查' };
   }
   if (result.code === 'ORG_CONFIGURATION_IN_USE') sendWorkbench('state:changed', currentState);
@@ -2077,13 +2132,13 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
   return {
     signal,
     context: { botId: run.botId, runId: run.id, taskId: run.taskId, actionTaskId: actionTask.id,
-      ...(!selfOnly ? { feishuPhone: feishuPhoneForBot(run.botId) } : {}),
+      ...(!selfOnly ? { feishuPhone: feishuPhoneForBot(run.botId), appConnections: appConnectionsForBot(run.botId),outboundDelivery:outboundForRun(run.botId,run.id,signal,guard) } : {}),
       hostId: run.hostId, screenDriverId: run.screenDriverId,
       ...(run.sourceTaskId ? { sourceTaskId: run.sourceTaskId } : {}),
       ...(run.parentRunId ? { parentRunId: run.parentRunId, parentTaskId: run.parentTaskId, dispatchApprovalId: run.dispatchApprovalId } : {}) },
     actionAuthority,
     afterAction: ({ signal: operationSignal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations, assertScope, signal: operationSignal, trackDependency }),
-    allowedTools: selfOnly ? [...delegation.BROWSER_TOOLS, ...(run.nativeBrowser ? ['app_observe'] : [])] : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES,'app_observe','terminal_manage','desktop_plugin','phone_observe','phone_act',...FEISHU_PHONE_TOOLS] : toolLib.TOOLS.filter(tool=>!tool.name.startsWith('desktop_')&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
+    allowedTools: selfOnly ? [...delegation.BROWSER_TOOLS, ...(run.nativeBrowser ? ['app_observe'] : [])] : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES,'app_observe','terminal_manage','desktop_plugin','phone_observe','phone_act',...FEISHU_PHONE_TOOLS,...APP_CONNECTION_TOOLS] : toolLib.TOOLS.filter(tool=>!tool.name.startsWith('desktop_')&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
     deps: { ...(!selfOnly ? { ...appObservationDeps(run.botId, { signal, guard }), ...androidPhoneDeps(run.botId, { runId: run.id, signal, guard }), ...settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run }) } : run.nativeBrowser ? appObservationDeps(run.botId, { signal, guard, browserOnly: true }) : {}), ...fileDeps },
     approve: request => requestToolPermission(request, run, request.signal || signal, () => {
       guard(); toolLib.checkAbort(signal);
@@ -2136,6 +2191,47 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
   };
 }
 
+// Inspect the committed Bot owner on every exit, including after an awaited
+// dependency. Never cache a no-tombstone decision for the lifetime of a turn.
+function guardBotGeneratedOutput(botId, text) {
+  try {
+    const result = desktopTools.guardMemoryOutput(botId, String(text ?? ''));
+    if (!result || typeof result.text !== 'string' || typeof result.blocked !== 'boolean' || typeof result.enabled !== 'boolean') throw new Error('Invalid output guard');
+    return result;
+  } catch (_) {
+    return { text: '记忆输出保护暂不可用，未显示本次答复。', blocked: true, enabled: true, reason: 'MEMORY_OUTPUT_GUARD_UNAVAILABLE' };
+  }
+}
+
+function mergeOutputGuard(result, previous, modelReply) {
+  return { enabled: result.enabled || previous?.enabled === true,
+    modelReplyBlocked: previous?.modelReplyBlocked === true || (modelReply && result.blocked),
+    publicTextBlocked: previous?.publicTextBlocked === true || (!modelReply && result.blocked),
+    unavailable: previous?.unavailable === true || result.reason === 'MEMORY_OUTPUT_GUARD_UNAVAILABLE' };
+}
+
+function guardDesktopTerminal(controller, channel, payload) {
+  const field = channel === 'llm:error' ? 'message' : 'text';
+  const result = guardBotGeneratedOutput(controller.botId, payload[field]);
+  return { ...payload, [field]: result.text,
+    ...(payload.message && typeof payload.message === 'object' ? { message: { ...payload.message, text: result.text } } : {}),
+    outputGuard: mergeOutputGuard(result, payload.outputGuard, channel === 'llm:done') };
+}
+
+function guardBotGeneratedResult(botId, result) {
+  const guarded = guardBotGeneratedOutput(botId, result?.text);
+  return { ...result, text: guarded.text, outputGuard: mergeOutputGuard(guarded, result?.outputGuard, true) };
+}
+
+function emitDesktopTerminal(event, controller, channel, payload) {
+  if (event.sender.isDestroyed()) return;
+  // Native deltas may split a deleted value, or a deletion may commit halfway
+  // through generation. Only the complete, freshly checked final is exposed.
+  if (channel === 'llm:done' && controller?.desktopTextStreaming) event.sender.send('llm:delta', {
+    streamId: payload.streamId, text: payload.text, outputGuard: payload.outputGuard });
+  event.sender.send(channel, payload);
+}
+
 function desktopTurnCanPublish(controller) {
   return !controller.signal.aborted && (!controller.isCurrent || controller.isCurrent());
 }
@@ -2147,6 +2243,7 @@ function assertDesktopTurn(controller) {
 
 function stageDesktopTerminal(event, controller, channel, payload, notificationKind) {
   if (!desktopTurnCanPublish(controller)) return;
+  payload = guardDesktopTerminal(controller, channel, payload);
   if (controller.desktopManaged) {
     // The executor can finish before a bounded native/model dependency exits.
     // Keep the renderer pending until the coordinator durably releases the lane.
@@ -2154,7 +2251,7 @@ function stageDesktopTerminal(event, controller, channel, payload, notificationK
     return;
   }
   notifyAttention(notificationKind, controller.botId, payload.streamId);
-  if (!event.sender.isDestroyed()) event.sender.send(channel, payload);
+  emitDesktopTerminal(event, controller, channel, payload);
 }
 
 function publishDesktopCompletion(event, controller, receipt) {
@@ -2171,9 +2268,25 @@ function publishDesktopCompletion(event, controller, receipt) {
       message: '上一轮或子任务尚未确认退出，未继续执行；请先停止并核查执行记录。' } };
   if (!terminal) terminal = { channel: 'llm:error', notificationKind: 'failed',
     payload: { streamId: receipt.streamId, code: receipt.error?.code || 'DESKTOP_EXECUTION_FAILED', message: '本轮未取得已确认的执行结果，请核查执行记录。' } };
+  terminal.payload = guardDesktopTerminal(controller || { botId: receipt.botId }, terminal.channel, terminal.payload);
+  // A deletion can commit while a managed turn waits for its dependencies.
+  // Keep this turn's durable message identical to the final outward text.
+  if (terminal.channel === 'llm:done' && terminal.payload.messageId) {
+    const live = botById(receipt.botId), id = terminal.payload.messageId;
+    const message = live?.messages?.find(row => row.id === id);
+    if (message && message.text !== terminal.payload.text) {
+      const next = { ...currentState, bots: currentState.bots.map(bot => bot.id === receipt.botId ? { ...bot,
+        messages: bot.messages.map(row => row.id === id ? { ...row, text: terminal.payload.text } : row) } : bot) };
+      let saved;
+      try { saved = store.save(next); } catch (_) { saved = { ok: false }; }
+      if (!saved.ok) terminal = { channel: 'llm:error', notificationKind: 'failed', payload: {
+        streamId: receipt.streamId, code: 'EXECUTOR_RESULT_SAVE_FAILED', message: '本轮保护后的答复未保存，请核查执行记录。' } };
+      else replaceCurrentState(next);
+    }
+  }
   if (controller) controller.desktopTerminalPublished = true;
   if (!controller?.signal.aborted) notifyAttention(terminal.notificationKind, receipt.botId, receipt.streamId);
-  if (!event.sender.isDestroyed()) event.sender.send(terminal.channel, terminal.payload);
+  emitDesktopTerminal(event, controller, terminal.channel, terminal.payload);
 }
 
 function desktopChatSource(bot, req) {
@@ -2299,7 +2412,8 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
         'too-many-errors': '连续操作失败，已停止本轮执行。', 'tool-timeout': '工具超时，已停止本轮；请核查底层动作状态。' };
       const completionNote = completion.status === 'unmet' ? '已核查的页面条件尚未满足，未自动重试操作。' : completion.status === 'unknown' ? '操作执行记录已保存，业务结果仍待核查；未自动重试。' : '';
       const text = (completionNote ? completionNote + '\n\n' : '') + String(output.text || '').trim() + (notes[output.stop] ? '\n\n' + notes[output.stop] : '');
-      const finalText = text.trim() || '本轮工具执行已结束，请查看操作记录。';
+      const finalOutput = guardBotGeneratedResult(bot.id, { text: text.trim() || '本轮工具执行已结束，请查看操作记录。', outputGuard: output.outputGuard });
+      const finalText = finalOutput.text;
       const messageId = 'msg_tool_' + streamId;
       const live = currentState.bots.find(b => b.id === bot.id);
       if (live) {
@@ -2309,7 +2423,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
         const saved = store.save(currentState); if (!saved.ok) throw new Error(saved.message);
       }
       toolHistory.finish(streamId, { status: runDone ? 'done' : 'stopped', stop: output.stop, usage: output.usage, steps: output.steps, completion });
-      stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: finalText, usage: output.usage, model: api.model, messageId, kind: 'tool-run' },
+      stageDesktopTerminal(event, controller, 'llm:done', { streamId, ...finalOutput, usage: output.usage, model: api.model, messageId, kind: 'tool-run' },
         controller.companionResult === 'done' ? 'completed' : 'blocked');
     } catch (error) {
       if (error.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = error;
@@ -2438,7 +2552,7 @@ async function runAgentChat(event, streamId, r, turn) {
       guard();
       const { resolveDshNodeExecutable } = require('./src/dsh-module');
       const settingsSupported = transport === 'acp' ? spec.acp && (!spec.adapter || spec.adapter.capabilities.mcp === 'acp') : ['codex', 'claude'].includes(spec.id);
-      let settingsHint = '此执行器尚未接通 OpenBot 设置工具；不能声称已修改设置，也不能直接改配置文件绕过宿主。';
+      let settingsHint = '此执行器尚未接通 OpenBot 设置及应用授权工具；不能声称已修改设置或读取授权应用，也不能通过配置文件或凭据绕过宿主。';
       if (settingsSupported) {
         const { createNativeSettingsTools, SETTINGS_INSTRUCTIONS } = require('./src/native-settings-tools');
         const settingsGuard = () => {
@@ -2447,6 +2561,7 @@ async function runAgentChat(event, streamId, r, turn) {
         };
         const settingsActor = botById(botId);
         settingsBridge = await createNativeSettingsTools({ botId, guard: settingsGuard, signal: controller.signal,
+          appConnections: appConnectionsForBot(botId),outboundDelivery:outboundForRun(botId,streamId,controller.signal,settingsGuard),
           nodePath: resolveDshNodeExecutable() || process.execPath, runId: streamId,
           sessionScope: { agent: settingsActor.agent, workspaceBinding: settingsActor.workspaceBinding, settingsRevision: settingsActor.settingsRevision, permissionRevision: settingsActor.permissionRevision, primaryBotId: currentState.primaryBotId },
           abortRun: () => controller.abort(),
@@ -2497,11 +2612,11 @@ async function runAgentChat(event, streamId, r, turn) {
         onDelta: (text) => {
           if (!desktopTurnCanPublish(controller)) return;
           controller.companionReceived = true;
-          if (!sender.isDestroyed()) sender.send('llm:delta', { streamId, text });
+          controller.desktopTextStreaming = true;
         },
         onStatus: (status) => {
           if (!desktopTurnCanPublish(controller)) return;
-          if (!sender.isDestroyed()) sender.send('llm:status', { streamId, status });
+          if (!sender.isDestroyed()) sender.send('llm:status', { streamId, status: guardBotGeneratedOutput(botId, status).text });
         }
       }, executionTarget(run));
       await settingsBridge?.close();
@@ -2510,7 +2625,7 @@ async function runAgentChat(event, streamId, r, turn) {
       browserRecordingHost?.assertTurnFinished(controller.signal);
       guard();
       toolHistory.finish(streamId, { status: 'done' });
-      stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: out.text, usage: null, model: out.model }, 'completed');
+      stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: out.text, outputGuard: out.outputGuard, usage: null, model: out.model }, 'completed');
     } catch (e) {
       if (e.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = e;
       controller.companionResult = 'failed';
@@ -2616,8 +2731,8 @@ function runNativeBrowserChat(event, streamId, req, bot, turn) {
           '同一通道内的 app_observe 只允许开始当前网页录制、查询本轮录像、停止及读取本轮录像；先观察播放器再开始，播放后停止，最长180秒。' +
           '需要登录、验证码或人工验证时请用户接管。工具被拒绝或不可用时说明原因；不要绕路执行。' +
           '工具执行回执不是业务完成证明；只陈述实际观察到的结果。最多32次工具调用，用户动作上限由宿主另行控制。' }, ...req.messages])),
-        onDelta: text => { if (desktopTurnCanPublish(controller) && !event.sender.isDestroyed()) event.sender.send('llm:delta', { streamId, text }); },
-        onStatus: status => { if (desktopTurnCanPublish(controller) && !event.sender.isDestroyed()) event.sender.send('llm:status', { streamId, status }); }
+        onDelta: text => { if (desktopTurnCanPublish(controller)) controller.desktopTextStreaming = true; },
+        onStatus: status => { if (desktopTurnCanPublish(controller) && !event.sender.isDestroyed()) event.sender.send('llm:status', { streamId, status: guardBotGeneratedOutput(bot.id, status).text }); }
       }, { hostId: host.id });
       await bridge.close();
       browserRecordingHost?.assertTurnFinished(controller.signal);
@@ -2632,21 +2747,23 @@ function runNativeBrowserChat(event, streamId, req, bot, turn) {
       const note = verified ? '' : uiText('浏览器操作记录已保存，业务结果仍需核查。\n\n', 'Browser actions were recorded; the business result still needs verification.\n\n');
       const messageId = 'msg_tool_' + streamId;
       const live = botById(bot.id);
-      const message = (live.messages || []).find(value => value.id === messageId) || {
-        id: messageId, role: 'bot', text: note + out.text, ts: Date.now(), kind: 'tool-run',
+      const previousMessage = (live.messages || []).find(value => value.id === messageId);
+      const finalOutput = guardBotGeneratedResult(bot.id, { text: previousMessage?.text ?? note + out.text, outputGuard: out.outputGuard });
+      const message = { ...(previousMessage || {
+        id: messageId, role: 'bot', ts: Date.now(), kind: 'tool-run',
         runId: streamId, model: out.model, usage: out.usage || null
-      };
+      }), text: finalOutput.text };
       // Commit the host-owned result before publication. An older renderer
       // snapshot can then preserve it through mergeTaskResults; a failed write
       // must not leave a successful receipt in either live state or the UI.
       const nextState = { ...currentState, bots: currentState.bots.map(value => value.id === bot.id
         ? { ...value, messages: (value.messages || []).some(item => item.id === messageId)
-          ? value.messages : [...(value.messages || []), message] } : value) };
+          ? value.messages.map(item => item.id === messageId ? message : item) : [...(value.messages || []), message] } : value) };
       const saved = store.save(nextState); if (!saved.ok) throw new Error(saved.message);
       currentState = nextState;
       toolHistory.finish(streamId, { status: 'done', stop: policyResult.stop, steps: policyResult.steps, completion });
       stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: message.text, model: message.model,
-        messageId, message, kind: 'tool-run' }, verified ? 'completed' : 'blocked');
+        messageId, message, outputGuard: finalOutput.outputGuard, kind: 'tool-run' }, verified ? 'completed' : 'blocked');
     } catch (error) {
       try { actionLedger.finish(actionTask.id, { status: controller.signal.aborted ? 'canceled' : 'failed' }); } catch (_) {}
       try { toolHistory.finish(streamId, { status: controller.signal.aborted ? 'canceled' : 'failed', stop: error.code || 'ERROR' }); } catch (_) {}
@@ -2773,7 +2890,7 @@ function launchDesktopChat(event, r, bot, turn) {
         settingsGuard();
         const out = await executionHost.runAgentTask({
           botId: bot.id, context: { botId: bot.id, runId: streamId, feishuPhone: feishuPhoneForBot(bot.id) },
-          allowedTools: [...SETTINGS_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || [])], maxSteps: 8, beforeModel: settingsGuard,
+          allowedTools: [...SETTINGS_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || [])], maxSteps: 8, beforeModel: settingsGuard,
           maxImages: r.appRecordingHistory?.length ? 6 : undefined,
           appRecordingTimeoutMs: 180000,
           deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...androidPhoneDeps(bot.id, { runId: streamId, signal: controller.signal, guard: settingsGuard }), ...appDemoDependencies(demoTurn) },
@@ -2800,6 +2917,7 @@ function launchDesktopChat(event, r, bot, turn) {
         stageDesktopTerminal(event, controller, 'llm:done', {
             streamId,
             text: out.text,
+            outputGuard: out.outputGuard,
             usage: out.usage,
             model: api.model
         }, 'completed');
@@ -2960,13 +3078,13 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
           else lease.guard();
           // Persist the visible terminal before publishing it. A crash after
           // native completion cannot leave only renderer-owned conversation.
-          const payload = terminal.payload, messageId = payload.messageId || 'msg_executor_' + streamId;
+          const payload = guardDesktopTerminal(controller, terminal.channel, terminal.payload), messageId = payload.messageId || 'msg_executor_' + streamId;
           const live = botById(bot.id);
           const existingMessage = (live.messages || []).find(row => row.id === messageId);
           if (/^agui:/.test(lease.binding?.executorId || '') && existingMessage) throw Object.assign(new Error('本轮结果消息标识已存在，未将已有内容记为外部 Agent 结果。'), { code: 'AGUI_RESULT_COLLISION' });
           const message = { ...(existingMessage || { id: messageId,
             role: 'bot', text: payload.text || '', ts: Date.now(), model: payload.model, usage: payload.usage || null,
-            kind: 'executor-result', runId: streamId }), requestId: r.requestId || streamId };
+            kind: 'executor-result', runId: streamId }), text: payload.text || '', requestId: r.requestId || streamId };
           const next = { ...currentState, bots: currentState.bots.map(row => row.id === bot.id ? { ...row,
             messages: existingMessage ? row.messages.map(item => item.id === messageId ? message : item) : [...(row.messages || []), message] } : row) };
           const saved = store.save(next);
@@ -3007,10 +3125,11 @@ function runLocalQueuedTask(task, ctx) {
     if (task.executorKind !== 'agui' || task.transport !== 'agui' || task.agentId || task.model || task.attach?.length || task.apiExecution || task.remoteExecution) throw Object.assign(new Error('外部 Agent 任务描述无效。'), { code: 'INVALID_AGUI_TASK' });
     const bot = botById(task.botId), lease = executorDispatch.current(task.botId);
     if (!bot || !lease || lease.binding.connectionId !== descriptor.id || lease.binding.connectionRevision !== descriptor.revision) throw Object.assign(new Error('外部 Agent 任务绑定已变化。'), { code: 'EXECUTOR_BINDING_CHANGED' });
-    return executeAguiTurn({ bot, lease, connections: aguiConnections, dispatch: executorDispatch,
-      text: task.instruction, taskId: task.id, signal: ctx.signal, guard: () => assertTaskBot(task) });
+    return Promise.resolve(executeAguiTurn({ bot, lease, connections: aguiConnections, dispatch: executorDispatch,
+      text: task.instruction, taskId: task.id, signal: ctx.signal, guard: () => assertTaskBot(task) })).then(result => guardBotGeneratedResult(task.botId, result));
   }
-  if (task.executorKind === 'api' || task.transport === 'api') return runApiQueuedTask(task, ctx);
+  if (task.executorKind === 'api' || task.transport === 'api') return Promise.resolve(runApiQueuedTask(task, ctx))
+    .then(result => guardBotGeneratedResult(task.botId, result));
   executionHost.requireCapability('native-agent', executionTarget(task));
   const spec = agents.getSpec(task.agentId);
   if (!spec) return Promise.reject(new Error('未知的智能体：' + task.agentId));
@@ -3034,7 +3153,7 @@ function runLocalQueuedTask(task, ctx) {
     }, executionTarget(run));
   }).then(result => {
     assertTaskBot(task);toolLib.checkAbort(ctx.signal);
-    toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'done' }); return result;
+    toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'done' }); return guardBotGeneratedResult(task.botId, result);
   }).catch(error => {
     try { toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'failed', stop: error.code || 'AGENT_ERROR' }); } catch (_) {}
     throw error;
@@ -3206,8 +3325,11 @@ function taskResultFile(task, bot, content) {
   // A state-save failure can leave the file on disk. Stable names and a content
   // check reuse that file, while a different existing file remains untouched.
   const hash = crypto.createHash('sha256').update(String(task.id)).digest('hex').slice(0, 12);
-  const base = safeName('派单-' + String(task.title || '').slice(0, 60) + '-' + hash);
-  const candidates = existing && existing.name ? [safeName(existing.name)] : [];
+  const title = guardBotGeneratedOutput(task.botId, String(task.title || '')).text;
+  const base = safeName('派单-' + title.slice(0, 60) + '-' + hash);
+  // Reuse only a safe existing result name. Do not rename or overwrite an old
+  // file to hide its name; a newly generated delivery can get a safe artifact.
+  const candidates = existing && existing.name && !guardBotGeneratedOutput(task.botId, existing.name).blocked ? [safeName(existing.name)] : [];
   for (let i = 1; i <= 1000; i++) candidates.push(base + (i === 1 ? '' : '-' + i) + '.md');
   for (const name of new Set(candidates)) {
     if (files.some((f) => f && f.name === name && f !== existing)) continue;
@@ -3254,7 +3376,7 @@ function ingestTaskResult(task) {
   const foot = ok
     ? '\n\n—— ' + task.agentName + ' 在 ' + (task.ms ? Math.round(task.ms / 1000) + ' 秒内交回' : '本机')
     : '';
-  const text = head + '\n\n' + body + foot;
+  const text = guardBotGeneratedOutput(task.botId, head + '\n\n' + body + foot).text;
 
   const msg = {
     ...previous,
@@ -3272,23 +3394,30 @@ function ingestTaskResult(task) {
 
   let file = null;
   if (ok && task.output) {
-    const content = '# ' + task.title + '\n\n> 派单给 ' + task.agentName +
+    const content = guardBotGeneratedOutput(task.botId, '# ' + task.title + '\n\n> 派单给 ' + task.agentName +
       ' · ' + new Date(task.endedAt || task.createdAt || 0).toLocaleString('zh-CN') +
       (task.attach && task.attach.length ? ' · 附文件：' + task.attach.join('、') : '') +
-      '\n\n' + task.output + '\n';
+      '\n\n' + task.output + '\n').text;
     const artifact = taskResultFile(task, bot, content);
     bot.files = bot.files.filter((f) => !f || (f.id !== artifact.id && f.taskId !== task.id));
     bot.files.push(artifact);
     file = { name: artifact.name, content, size: content.length };
   }
 
-  if (ok) {
-    if (!bot.memory.journal.some((j) => j && j.taskId === task.id)) bot.memory.journal.push({
-      ts: Date.now(),
-      taskId: task.id,
-      text: '派单「' + task.title + '」给 ' + task.agentName + '：' + tasksLib.pickConclusion(task.output, 160)
-    });
-    if (bot.memory.journal.length > 30) bot.memory.journal = bot.memory.journal.slice(-30);
+  if (ok && Number.isSafeInteger(task.personalMemoryRevision) && task.personalMemoryRevision ===
+      require('./src/personal-memory').personalMemoryRevision(bot.memory, bot.id)) {
+    try {
+      bot.memory = require('./src/personal-memory').appendPersonalJournal(bot.memory, bot.id, {
+        ts: Date.now(),
+        taskId: task.id,
+        text: guardBotGeneratedOutput(task.botId, '派单「' + task.title + '」给 ' + task.agentName + '：' + tasksLib.pickConclusion(task.output, 160)).text
+      }, task.personalMemoryRevision);
+    } catch (error) {
+      if (error.code !== 'MEMORY_LIMIT') throw error;
+      // Retaining deletion fences may reach the bounded record capacity. A
+      // missing automatic memory note must not discard a real task artifact.
+      task.memoryNoteSkipped = 'MEMORY_LIMIT';
+    }
   }
 
   const saved = store.save(st);
@@ -3307,16 +3436,20 @@ function deliverTaskResult(task) {
     task.resultError = '';
   } catch (e) {
     task.resultPending = true;
-    task.resultError = String(e.message || e).slice(0, 800);
+    task.resultError = guardBotGeneratedOutput(task.botId, String(e.message || e)).text.slice(0, 800);
     console.warn('[task] 结果回写失败：' + task.resultError);
   }
   try { board.save(); }
   catch (e) {
     task.resultPending = true;
-    task.resultError = (task.resultError ? task.resultError + '；' : '') + '任务记录保存失败：' + String(e.message || e).slice(0, 400);
+    task.resultError = guardBotGeneratedOutput(task.botId, (task.resultError ? task.resultError + '；' : '') + '任务记录保存失败：' + String(e.message || e)).text.slice(0, 800);
     console.warn('[task] ' + task.resultError);
   }
-  return { task: tasksLib.publicTask(task), message: result ? result.message : null,
+  // Inspect full output before publicTask truncates it into a preview.
+  const publicSource = { ...task };
+  for (const field of ['title', 'instruction', 'output', 'error', 'resultError']) if (typeof publicSource[field] === 'string') publicSource[field] = guardBotGeneratedOutput(task.botId, publicSource[field]).text;
+  const publicTask = tasksLib.publicTask(publicSource);
+  return { task: publicTask, message: result ? result.message : null,
     file: result ? result.file : null, memory: result ? result.memory : null };
 }
 
@@ -3342,10 +3475,23 @@ function getVault() {
   return vaultCache;
 }
 
+let nodeRouteManager;
+function nodeRoutes() {
+  if (!nodeRouteManager) nodeRouteManager = new (require('./src/node-route-manager').NodeRouteManager)({
+    dir:path.join(app.getPath('userData'),'node-routes'),assertOpen:assertExecutionOpen,
+    getConfig:()=>({preferLan:config.view().preferLan,nodeConfig:(...args)=>config.nodeConfig(...args)}),
+    confirm:binding=>ownerApproval({type:'question',title:uiText('登记节点连接身份','Enroll node connection identity'),
+      message:uiText('确认通过可信管理渠道核对了这些节点身份？','Have you verified these node identities through a trusted management channel?'),
+      detail:JSON.stringify({nodeConfigId:binding.nodeConfigId,nodeId:binding.nodeId,machine:binding.machine,hostKeyAlias:binding.hostKeyAlias,routes:binding.routes,tls:{serverName:binding.tls.serverName,pins:binding.tls.pins}},null,2),
+      buttons:[uiText('取消','Cancel'),uiText('核对并登记','Verify and enroll')],defaultId:0,cancelId:0})
+  });
+  return nodeRouteManager;
+}
 function nodeClient(override, nodeId) {
   const selected = config.nodeConfig(override, nodeId);
   const accountDevice = require('./src/device-network-node').accountDeviceNodeClient(selected, getHumanTeamDesktop);
   if (accountDevice) return accountDevice;
+  const enrolled=nodeRoutes().client(selected);if(enrolled)return enrolled;
   if (cloudOnboarding) cloudOnboarding.guard(selected.url, selected.id);
   return new NodeClient({ ...selected, timeout: 6000 });
 }
@@ -3802,6 +3948,7 @@ function dispatchOwnerTask(req, trustedTaskId, trustedNative) {
     guardOwnerNativeTask(task, bot);
   }
   task.prompt = tasksLib.composeDispatchPrompt({ bot, task, files, ...desktopContextOptions(bot, task) });
+  task.personalMemoryRevision = require('./src/personal-memory').personalMemoryRevision(bot.memory, bot.id);
   try { beforeBrowserEnqueue(task); board.enqueue(task); } catch (e) { return { ok: false, code: e.code || 'TASK_NOT_SAVED', message: '任务未能保存：' + e.message }; }
   return { ok: true, task: tasksLib.publicTask(task) };
 }
@@ -3822,6 +3969,16 @@ function registerIpc() {
     return pending.finally(() => inFlightWorkbenchIpc.delete(pending));
     });
   };
+  const applicationActions = require('./src/credential-broker-desktop-actions').createCredentialDesktopActions({
+    getHost: applicationCredentials, getTunnel: () => { applicationCredentials(); return credentialBrokerTunnel; },
+    assertOpen: assertExecutionOpen,
+    chooseFile: async () => {
+      const selected = await dialog.showOpenDialog(win, { title: uiText('连接个人 harzva 授权服务', 'Connect personal harzva authorization service'),
+        properties: ['openFile'], filters: [{ name: 'OpenBot connection', extensions: ['json'] }] });
+      return !selected.canceled && selected.filePaths.length === 1 ? selected.filePaths[0] : null;
+    }, openExternal: url => shell.openExternal(url), changed: () => sendWorkbench('app-connections:changed', {}) });
+  handle('app-connections:action', (_event, request) => applicationActions(request));
+  handle('owner-services:action',async(_event,request)=>{try{return await personalOwnerServices().ownerAction(request);}catch(error){return{ok:false,code:error.code||'OWNER_SERVICES_UNAVAILABLE'};}});
   handle('mobile-web:status', () => getMobileWebManager().status());
   handle('mobile-web:action', async (_event, request) => {
     try { return await handleMobileWebAction(request); }
@@ -3989,7 +4146,13 @@ function registerIpc() {
 
   handle('state:load', () => {
     if (profileWriteBlocked) return currentState;
-    const st = store.load();
+    let st;
+    try { st = store.load(); }
+    catch (error) {
+      if (error.code !== 'MEMORY_RECOVERY_REQUIRED') throw error;
+      profileWriteBlocked = true;
+      return currentState;
+    }
     if (store.lastError) { profileWriteBlocked = true; return currentState; }
     if (st) replaceCurrentState(normalizePrimary(st));
     return st;
@@ -4641,10 +4804,19 @@ function registerIpc() {
 
   handle('llm:summarize', async (_e, req) => {
     const r = req || {};
+    let bot;
+    try {
+      if (!validBotId(r.botId)) throw new Error('Missing summary owner');
+      bot = desktopTools.bot(r.botId);
+      if (!bot || bot.id !== r.botId) throw new Error('Invalid summary owner');
+    } catch (_) {
+      return { ok: false, code: 'SUMMARY_BOT_REQUIRED', message: '请为摘要指定有效的机器人。' };
+    }
     const texts = Array.isArray(r.messages) ? r.messages : [];
     if (!texts.length) return { ok: false, message: '没有需要摘要的内容' };
-    const bot = r.botId ? desktopTools.bot(r.botId) : null;
     if (/^agui:/.test(bot?.executorBinding?.executorId || bot?.harness || '')) return { ok: false, code: 'AGUI_ENTRY_UNSUPPORTED', message: '外部 Agent 历史仅由已确认的宿主回执管理，暂不支持模型摘要入口。' };
+    const memoryRevision = require('./src/personal-memory').personalMemoryRevision(bot.memory, bot.id);
+    const summaryCapture = memorySummaryReceipts.capture(bot, texts);
     const eff = config.effective(bot && bot.providerId);
     if (!eff.apiKey) return { ok: false, message: '未配置 API Key' };
 
@@ -4666,9 +4838,17 @@ function registerIpc() {
           { role: 'user', content: body }
         ]
       });
-      return { ok: true, text: String(out.text || '').trim() };
+      if (bot && require('./src/personal-memory').personalMemoryRevision(desktopTools.bot(bot.id).memory, bot.id) !== memoryRevision) {
+        return { ok: false, code: 'STALE_MEMORY_SUMMARY', message: '记忆已纠正或删除，旧摘要已丢弃。' };
+      }
+      const guarded = guardBotGeneratedResult(bot?.id, { ...out, text: String(out.text || '').trim() });
+      const text = guarded.text;
+      if (summaryCapture && !memorySummaryReceipts.issue(summaryCapture, text, desktopTools.bot(bot.id))) {
+        return { ok: false, code: 'STALE_MEMORY_SUMMARY', message: '摘要来源已失效，请重新生成。' };
+      }
+      return { ok: true, text, memoryRevision, outputGuard: guarded.outputGuard };
     } catch (e) {
-      return { ok: false, message: e.message };
+      return { ok: false, message: guardBotGeneratedOutput(bot?.id, e.message).text };
     }
   });
 
@@ -4824,6 +5004,30 @@ function registerIpc() {
     sendWorkbench('task:snapshot', { epoch: remoteExecution.status().epoch });
     workbenchScreenList().then(list => sendWorkbench('screen:update', { screens: list })).catch(() => {});
   };
+  handle('node-route:action',cloudHandle(async request=>{
+    if(request?.action==='enrollFile'){
+      const window=win;
+      if(!window||window.isDestroyed())throw Object.assign(new Error('Owner window unavailable'),{code:'OWNER_WINDOW_CHANGED'});
+      const chosen=await dialog.showOpenDialog(window,{title:uiText('登记安全节点连接','Enroll secure node connection'),properties:['openFile'],filters:[{name:'OpenBot node identity',extensions:['json']}]});
+      assertExecutionOpen();
+      if(win!==window||window.isDestroyed())throw Object.assign(new Error('Owner window changed'),{code:'OWNER_WINDOW_CHANGED'});
+      if(chosen.canceled||chosen.filePaths.length!==1)return{ok:false,code:'OWNER_CANCELED'};
+      const binding=JSON.parse(require('./src/node-route-manager').readOwnedFile(chosen.filePaths[0]).toString('utf8'));
+      request={action:'enroll',input:binding,nodeId:binding.nodeConfigId};
+    }
+    if(!request||!['state','enroll','connect','disconnect','remove'].includes(request.action))throw Object.assign(new Error('Invalid route action'),{code:'ROUTE_INVALID'});
+    if(request.action==='state')return nodeRoutes().state();
+    const selected=config.nodeConfig(null,request.nodeId||request.input?.nodeConfigId);
+    const hostId=selected.hostId||remoteExecution.status().nodes.find(n=>n.id===selected.id)?.hostId||'';
+    const affected=currentState.bots.filter(bot=>bot.executionLocation==='node'&&remoteExecution.resolvedBotHost(bot.id)===hostId).map(bot=>bot.id);
+    const check=await hostChange(affected);check();
+    // Drain the old remote session while its lease is valid. Replacing only the
+    // transport would leave RemotePool pointing at a fenced NodeClient.
+    await remoteExecution.disconnect(selected.id);
+    const result=await nodeRoutes().action(request,selected);
+    if(request.action==='connect'&&result.ok)await remoteExecution.connect(selected.id);
+    publishHostChange();return result;
+  }));
   handle('node:set', cloudHandle(async patch => {
     const selected = config.nodeView(patch.id);
     const affected = currentState.bots.filter(bot => bot.executionLocation === 'node' &&
@@ -4831,7 +5035,7 @@ function registerIpc() {
     const check = await hostChange(affected); check();
     const allowed = Object.fromEntries(['id','url','token','clearToken','vaultDir','device'].filter(key => Object.hasOwn(patch,key)).map(key => [key,patch[key]]));
     const result = config.setNode(allowed);
-    if (result.ok !== false) { if(result.nodeId || selected.id) await remoteExecution.disconnect(result.nodeId || selected.id); publishHostChange(); }
+    if (result.ok !== false) { if(result.nodeId || selected.id){await remoteExecution.disconnect(result.nodeId || selected.id);await nodeRouteManager?.disconnect(result.nodeId || selected.id);} publishHostChange(); }
     return result;
   }));
   handle('node:default', cloudHandle(async req => {
@@ -5326,9 +5530,11 @@ async function describeScreen(botId, model, prompt) {
         }
       ], bot, desktopContextOptions(bot))
     });
+    const guarded = guardBotGeneratedResult(botId, { ...out, text: String(out.text || '').trim() });
     return {
       ok: true,
-      text: String(out.text || '').trim(),
+      text: guarded.text,
+      outputGuard: guarded.outputGuard,
       usage: out.usage || null,
       shot: {
         path: shot.path,
@@ -5341,7 +5547,7 @@ async function describeScreen(botId, model, prompt) {
       }
     };
   } catch (e) {
-    return { ok: false, message: e.message };
+    return { ok: false, message: guardBotGeneratedOutput(botId, e.message).text };
   }
 }
 
@@ -5913,6 +6119,7 @@ app.whenReady().then(async () => {
     notice.on('click', () => scopeId.startsWith('project-watch:') ? openProjectWatch(scopeId) : openCompanionBot(scopeId));
     notice.show();
   } });
+  personalOwnerServices(); // Rebind durable owner reminder authority before queue recovery.
   desktopSteering = new DesktopSteering({ dir: path.join(app.getPath('userData'), 'desktop-steering'),
     onEvent: receipt => sendWorkbench('desktop:steering', receipt) });
   desktopSteering.ready().then(() => {
@@ -5922,7 +6129,14 @@ app.whenReady().then(async () => {
   }).catch(() => { desktopSteeringWarning = '桌面对话记录无法安全读取，已停止新桌面对话；请保留数据目录并检查存储。'; });
   actionLedger = new ActionLedger(app.getPath('userData'));
   runtimeHealth = new AgentHealth(app.getPath('userData'));
-  const prev = store.load();
+  let prev;
+  try { prev = store.load(); }
+  catch (error) {
+    if (error.code !== 'MEMORY_RECOVERY_REQUIRED') throw error;
+    // Keep the existing read-only recovery UI and its warning. Never inject
+    // an older backup's forgotten memory or start a new writable profile.
+    profileWriteBlocked = true;
+  }
   // A backup can predate a dispatched effect. Permit a read-only recovery
   // view, never resume execution from a silently rolled-back idle receipt.
   if (store.lastError) profileWriteBlocked = true;
@@ -5993,7 +6207,8 @@ app.whenReady().then(async () => {
     config,
     secrets,
     getState: () => currentState,
-    chatRunner: (options, engine) => { assertExecutionOpen(); return executionHost.runAgentTask(options, engine); },
+    chatRunner: (options, engine) => { assertExecutionOpen(); return Promise.resolve(executionHost.runAgentTask(options, engine))
+      .then(result => guardBotGeneratedResult(options.botId || options.context?.botId, result)); },
     getApiSettings: botApiSettings,
     getContextOptions: bot => {
       if (/^agui:/.test(bot.executorBinding?.executorId || bot.harness || '')) throw Object.assign(new Error('外部 Agent 尚不支持渠道聊天入口。'), { code: 'AGUI_ENTRY_UNSUPPORTED' });
@@ -6021,7 +6236,7 @@ app.whenReady().then(async () => {
           }
         }, executionTarget(run));
         toolHistory.finish(run.id, { status: signal && signal.aborted ? 'canceled' : 'done' });
-        return result;
+        return guardBotGeneratedResult(bot.id, result);
       } catch (error) {
         try { toolHistory.finish(run.id, { status: signal && signal.aborted ? 'canceled' : 'failed', stop: error.code || 'AGENT_ERROR' }); } catch (_) {}
         throw error;
@@ -6045,7 +6260,11 @@ app.whenReady().then(async () => {
       assertExecutionOpen();
       engine = agentDriver.describeAgentDriver(engine).id;
       const botId = options.botId || options.context?.botId;
-      const execute = () => dshHost.runAgentTools(executorDispatch.api({ ...options, botId }, engine), engine);
+      if (!botById(botId) || options.botId && options.context?.botId && options.botId !== options.context.botId) {
+        throw Object.assign(new Error('应用执行身份无效'), { code: 'BROKER_DENIED' });
+      }
+      const execute = () => Promise.resolve(dshHost.runAgentTools(executorDispatch.api({ ...options, botId,
+        context: desktopToolContext(botId,options.context,options.signal,options.beforeModel) }, engine), engine)).then(result => guardBotGeneratedResult(botId, result));
       if (executorDispatch.current(botId)) return execute();
       if (executorService.binding(botId).executorId !== engine) throw Object.assign(new Error('任务执行器与当前绑定不一致'), { code: 'EXECUTOR_BINDING_CHANGED' });
       return executorService.run({ botId, signal: options.signal, runId: options.context?.runId }, lease =>
@@ -6076,14 +6295,15 @@ app.whenReady().then(async () => {
       } };
       const bot = currentState.bots.find(value => value.id === options.botId);
       assertWorkspaceDispatch(bot);
+      const complete = result => Promise.resolve(result).then(value => guardBotGeneratedResult(options.botId, value));
       if (guarded.transport === 'appserver') {
         const lease = executorDispatch.current(options.botId);
         if (hasWorkspaceBinding(bot) || !lease?.prepared.codexHome) throw Object.assign(new Error('请先在应用连接中为此 BOT 绑定 Codex Home。'), { code: 'CODEX_HOME_REQUIRED' });
-        return codexHomesRuntime().run({ ...guarded, codexHome: lease.prepared.codexHome,
-          codexHomeIdentity: lease.binding.codexHomeIdentity });
+        return complete(codexHomesRuntime().run({ ...guarded, codexHome: lease.prepared.codexHome,
+          codexHomeIdentity: lease.binding.codexHomeIdentity }));
       }
-      if (hasWorkspaceBinding(bot)) return agentWorkspace.run(guarded);
-      return options.sessionKey ? agentRuntime.run(guarded) : agentRuntime.runOnce({ ...guarded, sessionKey: 'oneshot:' + guarded.botId });
+      if (hasWorkspaceBinding(bot)) return complete(agentWorkspace.run(guarded));
+      return complete(options.sessionKey ? agentRuntime.run(guarded) : agentRuntime.runOnce({ ...guarded, sessionKey: 'oneshot:' + guarded.botId }));
     } });
 
   agentWorkspace = new AgentWorkspaceService({
@@ -6476,6 +6696,7 @@ app.on('before-quit', (event) => {
     }
     const cleanup = [hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), cliBridge && cliBridge.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(),
+      nodeRouteManager && nodeRouteManager.close(),personalOwnerServicesHost && personalOwnerServicesHost.close(), credentialBrokerHost && credentialBrokerHost.close(), credentialBrokerTunnel && credentialBrokerTunnel.close(),
       multiCodexHomeManager ? multiCodexHomeManager.close() : codexHomeRuntime?.closeAll(),
       agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnectAll(),
       orgWorkspaceServicePromise && orgWorkspaceServicePromise.then(service => service.close(), () => undefined),

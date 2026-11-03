@@ -548,8 +548,11 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
         plain(args, ['botId', 'kind'], ['botId', 'kind']);
         if (!['profile', 'journal', 'summary'].includes(args.kind)) fail('SETTINGS_INVALID', '请选择清除偏好、事件或摘要；不允许隐式清除全部资料。');
         return changeBot(args.botId, b => {
-          if (args.kind === 'summary') b.summary = { text: '', upTo: 0 };
-          else { b.memory = b.memory || { profile: '', journal: [] }; b.memory[args.kind] = args.kind === 'profile' ? '' : []; }
+          if (args.kind === 'summary') b.summary = { text: '', upTo: 0, invalidated: true };
+          else {
+            b.memory = require('./personal-memory').clearPersonalMemory(b.memory, b.id, args.kind);
+            b.summary = { text: '', upTo: 0, invalidated: true };
+          }
           return { cleared: args.kind };
         }, ctx);
       }
@@ -559,11 +562,15 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
         if (!Number.isSafeInteger(count) || count < 0 || count > Math.min(messages.length, 1000)) fail('SETTINGS_INVALID', '摘要消息数量无效。');
         if (!count) return { ok: false, code: 'NOTHING_TO_SUMMARIZE', message: '没有需要压缩的较早对话。' };
         const selected = messages.slice(0, count).map(message => ({ role: message.role === 'user' ? 'user' : 'assistant', text: String(message.text || '').slice(0, 32000) }));
+        const memoryRevision = require('./personal-memory').personalMemoryRevision(b.memory, b.id);
         const stamp = digest(messages), result = await call('llm:summarize', [{ botId: args.botId, messages: selected }], ctx);
         if (result?.ok === false) return result;
         guard(ctx); if (digest(bot(args.botId).messages || []) !== stamp) fail('SETTINGS_STALE', '对话已变化，摘要未写入，请重新核对。');
+        if (require('./personal-memory').personalMemoryRevision(bot(args.botId).memory, args.botId) !== memoryRevision) {
+          fail('SETTINGS_STALE', '记忆已纠正或删除，旧摘要未写入，请重新核对。');
+        }
         text(result?.text, 32000, '模型摘要', true);
-        return changeBot(args.botId, next => { next.summary = { text: result.text, upTo: count }; return { summarized: count }; }, ctx);
+        return changeBot(args.botId, next => { next.summary = { text: result.text, upTo: count, memoryRevision }; return { summarized: count }; }, ctx);
       }
       case 'vault.status': {
         plain(args, []);

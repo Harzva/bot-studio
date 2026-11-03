@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { validBotId, writeJson } = require('./persistence');
+const { readPersonalMemory } = require('./personal-memory');
 const SCHEMA = 'openbot.executor-memory/1';
 const JOURNAL_SCHEMA = 'openbot.executor-memory-index/1';
 const LIMITS = Object.freeze({ records: 100, text: 8000, query: 1024, results: 20, context: 12000, jobs: 10000 });
@@ -81,21 +82,10 @@ function personalMemorySource({ getBot, botId }) {
   return () => {
     const bot = sync(getBot(botId));
     if (!bot || bot.id !== botId) throw fail('MEMORY_SCOPE_DENIED');
-    const records = [], memory = bot.memory || {};
-    const append = (id, value) => {
-      if (typeof value !== 'string' || !value.trim()) return;
-      const text = value.slice(0, LIMITS.text);
-      records.push({ id, version: hash(text), text });
-    };
-    append('profile', memory.profile);
-    const journal = Array.isArray(memory.journal) ? memory.journal.slice(-(LIMITS.records - records.length)) : [];
-    const seen = new Set();
-    for (const entry of journal) {
-      if (!entry || typeof entry.text !== 'string') continue;
-      const id = 'journal_' + hash(JSON.stringify([entry.id || null, entry.taskId || null, entry.ts || null, entry.text]));
-      if (!seen.has(id)) { append(id, entry.text); seen.add(id); }
-    }
-    return records;
+    return readPersonalMemory(bot.memory, botId).records
+      .filter(record => !record.deleted && !record.staleSource && record.text.trim())
+      .slice(-LIMITS.records)
+      .map(record => ({ id: record.id, version: record.version, text: record.text }));
   };
 }
 function scopedMemorySource({ store, handle }) {

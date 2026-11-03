@@ -361,3 +361,6 @@ test('the injectable clock also rejects a response received after the absolute d
   await assert.rejects(provider.identify({ accessToken: SECRET }), rejected('PROVIDER_TIMEOUT'));
   assert.equal(providerSignal.aborted, true);
 });
+
+// Strict broker contract is also covered by the existing app-authorizations test entry.
+require('./app-connection-github-public.test');

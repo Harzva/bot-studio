@@ -15,6 +15,7 @@ const { protectExecutorState } = require('../src/executor-state');
 const { normalizeHiddenBotIds } = require('../src/bot-scope');
 const { normalizePrimary } = require('../src/desktop-tools');
 const { protectRendererBotSettings, protectRendererPreferences } = require('../src/bot-settings-state');
+const { MemorySummaryReceipts } = require('../src/memory-summary');
 
 const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 const renderer = fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
@@ -52,6 +53,7 @@ function fixture() {
   };
   const saves = [], pushes = [];
   const context = vm.createContext({ currentState: copy(initial), isDeepStrictEqual, mergeTaskResults,
+    JSON, memorySummaryReceipts: new MemorySummaryReceipts(),
     validBotId, protectExecutorState, protectWorkspaceBindings, protectRendererBotSettings, protectRendererPreferences,
     normalizeHiddenBotIds, normalizePrimary,
     store: { save(state) { saves.push(copy(state)); return { ok: true }; }, ensureSpace() {} },

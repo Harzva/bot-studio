@@ -4,7 +4,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const os = require('node:os');
+const http = require('node:http');
 const { createOrgWorkspaceExecutor } = require('../src/org-workspace-executor');
+const { runToolLoop } = require('../src/tools');
 
 const scope = (extra = {}) => ({ botId: 'dev', orgSpaceId: 'engineering', conversationId: 'group:engineering', mode: 'group', ...extra });
 const messages = text => [{ role: 'system', content: '只使用当前空间。' }, { role: 'user', content: text }];
@@ -50,6 +52,68 @@ function fixture(overrides = {}) {
 }
 const run = (fixture, extra = {}) => fixture.executor.runText({ bot: fixture.state.bot, scope: scope(), messages: messages('工程结果'), ...extra });
 
+async function localModel(t, reply) {
+  const requests = [];
+  const server = http.createServer((request, response) => {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => {
+      const input = JSON.parse(body); requests.push(input);
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify(reply(input, requests.length)));
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+  return { requests, baseUrl: 'http://127.0.0.1:' + server.address().port };
+}
+
+test('tool-enabled workspace uses an explicit response budget through actual HTTP for both tool and final rounds', async t => {
+  const receipt = 'local-receipt-' + require('node:crypto').randomUUID(); let reads = 0, steps;
+  const model = await localModel(t, (request, round) => ({ choices: [{
+    // A deterministic response-envelope fixture: the old implicit512 must fail.
+    finish_reason: request.max_tokens < 4096 ? 'length' : round === 1 ? 'tool_calls' : 'stop',
+    message: round === 1 ? { role: 'assistant', content: null, tool_calls: [{ id: 'read', type: 'function',
+      function: { name: 'settings_read', arguments: '{"target":"preferences"}' } }] }
+      : { role: 'assistant', content: receipt }
+  }], usage: { prompt_tokens: 80, completion_tokens: 40, total_tokens: 120 } }));
+  const f = fixture({ getSettingsDeps: () => ({ settingsRead: () => { reads++; return { receipt }; } }),
+    prepareRuntime: () => ({ maxSteps: 4 }),
+    createHost: () => ({ runAgentTools: options => { steps = options.maxSteps; return runToolLoop(options); } }) });
+  f.state.effective.baseUrl = model.baseUrl;
+  const result = await run(f);
+  assert.equal(result.text, receipt); assert.equal(reads, 1); assert.equal(model.requests.length, 2); assert.equal(steps, 4);
+  for (const request of model.requests) {
+    assert.equal(request.max_tokens, 4096); assert.equal(request.model, 'configured-model');
+    assert.equal(request.stream, false); assert.ok(request.tools.length);
+    assert.equal(Object.hasOwn(request, 'thinking'), false); assert.equal(Object.hasOwn(request, 'reasoning_effort'), false);
+  }
+});
+
+test('local HTTP preserves shared nonstream default and explicit small response limits outside workspace host policy', async t => {
+  const model = await localModel(t, () => ({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'ok' } }] }));
+  const { chatOnce } = require('../src/llm');
+  for (const maxTokens of [undefined, 1, 800, 1200, 2048]) {
+    const response = await chatOnce({ baseUrl: model.baseUrl, apiKey: 'local-key', model: 'local',
+      messages: messages('local request'), ...(maxTokens === undefined ? {} : { maxTokens }) });
+    assert.equal(response.text, 'ok');
+  }
+  assert.deepEqual(model.requests.map(request => request.max_tokens), [512, 1, 800, 1200, 2048]);
+});
+
+test('workspace response budget never accepts or retries an HTTP length-terminated partial tool request', async t => {
+  let writes = 0, approvals = 0;
+  const model = await localModel(t, () => ({ choices: [{ finish_reason: 'length', message: { role: 'assistant',
+    content: 'PARTIAL_CANARY', tool_calls: [{ id: 'partial', type: 'function', function: {
+      name: 'settings_update', arguments: '{"target":"class","expectedRevision":0,"patch":' } }] } }],
+    usage: { prompt_tokens: 31, completion_tokens: 4096, total_tokens: 4127 } }));
+  const f = fixture({ getSettingsDeps: () => ({ settingsUpdate: () => { writes++; }, approveTool: () => { approvals++; return true; } }),
+    prepareRuntime: () => ({ maxSteps: 4 }), createHost: () => ({ runAgentTools: options => runToolLoop(options) }) });
+  f.state.effective.baseUrl = model.baseUrl;
+  await assert.rejects(run(f), error => error.code === 'STREAM_INCOMPLETE' && !JSON.stringify(error).includes('PARTIAL_CANARY'));
+  assert.equal(model.requests.length, 1); assert.equal(model.requests[0].max_tokens, 4096);
+  assert.equal(writes, 0); assert.equal(approvals, 0);
+});
+
 test('same Bot uses different space roots and exact isolated transcripts, with no tools or extra model parameters', async () => {
   const f = fixture(), deltas = [];
   const a = await run(f, { onDelta: text => deltas.push(text) });
@@ -75,6 +139,7 @@ test('same Bot uses different space roots and exact isolated transcripts, with n
     assert.equal(call.apiKey, f.state.effective.apiKey);
     assert.equal(call.model, 'configured-model');
     assert.equal('tools' in call, false);
+    assert.equal('maxTokens' in call, false);
     assert.equal('scope' in call, false);
     assert.equal('rootDir' in call, false);
   }

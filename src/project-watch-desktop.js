@@ -1,21 +1,22 @@
 'use strict';
 const { ProjectWatchService } = require('./project-watch-service');
 const { createProjectSupervisorHost } = require('./project-supervisor-host');
+const { createProjectWatchAttention } = require('./project-watch-attention');
 const fail = code => { throw Object.assign(new Error(code), { code }); };
-const CREATE_FIELDS = new Set(['action', 'spaceId', 'scopeRevision', 'projectId', 'supervisorBotId', 'objective', 'criteria', 'mode', 'taskIds', 'memberBotIds', 'contextRefs', 'expiresAt', 'intervalMs', 'stalledAfterMs', 'restartAllowed', 'rootBudget', 'quietHours', 'notificationsEnabled']);
+const CREATE_FIELDS = new Set(['action', 'spaceId', 'scopeRevision', 'projectId', 'supervisorBotId', 'objective', 'criteria', 'mode', 'taskIds', 'memberBotIds', 'contextRefs', 'expiresAt', 'intervalMs', 'stalledAfterMs', 'restartAllowed', 'rootBudget', 'quietHours', 'notificationsEnabled', 'attention']);
 
 // Desktop lifecycle only. Contracts live in the workspace DB and execution
 // stays in the existing project facade and its single TeamAsyncService.
 function createProjectWatchDesktop({ getWorkspace, getOrg, getProjectCollaboration, getTeamAsync, getState, getApi,
-  assertOpen, notify, onChanged = () => {}, onError = () => {}, timerMs = 1000 }) {
-  let readyPromise, workspace, org, host, service, timer, closing = false, pending = null, calls = 0;
+  assertOpen, notify, attentionNotifications, onChanged = () => {}, onError = () => {}, timerMs = 1000 }) {
+  let readyPromise, workspace, org, host, service, attentionPort, timer, closing = false, pending = null, calls = 0;
   const pendingCommands = new Set();
   function spaces() { return org ? org.state().spaces.map(s => s.id) : []; }
   function start() {
     if (timer || closing) return;
     timer = setInterval(() => {
       if (closing || pending) return;
-      pending = service.tick().catch(onError).finally(() => { pending = null; });
+      pending = service.tick().then(() => attentionPort?.tick()).catch(onError).finally(() => { pending = null; });
     }, timerMs);
     timer.unref?.();
   }
@@ -24,8 +25,11 @@ function createProjectWatchDesktop({ getWorkspace, getOrg, getProjectCollaborati
     if (!readyPromise) readyPromise = (async () => {
       assertOpen(); workspace = await getWorkspace(); org = await getOrg(); assertOpen();
       host = createProjectSupervisorHost({ getWorkspace: async () => workspace, getProjectCollaboration, getTeamAsync,
-        getState, getApi, assertOpen, notify,
+        getState, getApi, assertOpen, notify, ...(attentionNotifications && typeof notify === 'function' ? { recoverNotice: notify } : {}),
         getWatch: ({ spaceId, watchId }) => workspace.repository.getEntity({ spaceId, ref: { type: 'ProjectWatch', id: watchId } }) });
+      if (attentionNotifications) attentionPort = createProjectWatchAttention({ notifications: attentionNotifications,
+        getWatch: input => workspace.repository.getEntity({ spaceId: input.spaceId, ref: { type: 'ProjectWatch', id: input.watchId } }),
+        authorizeWatch: host.authorize, assertWatch: input => { if (closing) fail('WATCH_CLOSED'); return host.assertExecution(input); } });
       service = new ProjectWatchService({ repository: workspace.repository, host, spaceIds: spaces, onChanged });
       if (closing) { service.close(); fail('WATCH_CLOSED'); }
       start(); return service;
@@ -112,6 +116,10 @@ function createProjectWatchDesktop({ getWorkspace, getOrg, getProjectCollaborati
       return fresh.generation === watch.generation && !['stopped', 'paused'].includes(fresh.status);
     } catch (_) { return false; }
   }
+  function notifyAttention(watch, event, options) {
+    if (!attentionPort || closing) fail('WATCH_ATTENTION_UNAVAILABLE');
+    return attentionPort.notify(watch, event, options);
+  }
   function close() { closing = true; clearInterval(timer); timer = null; service?.close(); }
   async function drain() { close(); await Promise.allSettled([...pendingCommands, ...(pending ? [pending] : [])]); }
   async function restore() {
@@ -124,6 +132,6 @@ function createProjectWatchDesktop({ getWorkspace, getOrg, getProjectCollaborati
     }
   }
   return { ready, state, command, bindExecutionPorts, assertExecution, reserveUsage, invalidate, authorityChanged,
-    notificationTarget, noticeCurrent, restore, close, drain, isBusy: () => !!pending || calls > 0 };
+    notificationTarget, noticeCurrent, notifyAttention, restore, close, drain, isBusy: () => !!pending || calls > 0 };
 }
 module.exports = { createProjectWatchDesktop };

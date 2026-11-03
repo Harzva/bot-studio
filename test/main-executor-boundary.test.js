@@ -83,17 +83,24 @@ test('real TaskBoard host rejects a stale native binding before claiming a run',
   assert.equal(f.service.inspect('writer').state.runId, undefined);
 });
 
-test('recovered Store backup stays read-only for ordinary and previously waiting settings writers', async t => {
+test('invalid primary never loads older backup memory and fences ordinary, waiting and startup result writers', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-recovered-store-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const seed = new Store(dir);
-  const old = { bots: [{ id: 'writer', model: 'owned-model', executorState: { status: 'idle' } }], primaryBotId: 'writer' };
+  const old = { bots: [{ id: 'writer', model: 'owned-model', memory: { profile: 'retired-value-7391', journal: [] }, executorState: { status: 'idle' } }], primaryBotId: 'writer' };
   assert.equal(seed.save(old).ok, true);
-  assert.equal(seed.save({ ...old, bots: [{ ...old.bots[0], executorState: { status: 'running', runId: 'uncertain-run' } }] }).ok, true);
+  const current = seed.load(), owner = current.bots[0], memory = require('../src/personal-memory');
+  const view = memory.readPersonalMemory(owner.memory, owner.id), record = view.records[0];
+  owner.memory = memory.applyPersonalMemory(owner.memory, owner.id, { operation: 'remove', recordId: record.id,
+    expectedVersion: record.version, expectedRevision: view.revision });
+  owner.executorState = { status: 'running', runId: 'uncertain-run' };
+  assert.equal(seed.save(current).ok, true);
   fs.writeFileSync(seed.file, '{owned corrupt primary');
   const corrupt = fs.readFileSync(seed.file), backup = fs.readFileSync(seed.file + '.bak');
+  assert(backup.includes(Buffer.from('retired-value-7391')), 'the real backup predates the committed deletion');
   const settingsCommitContext = createSettingsCommitContext();
-  const context = { Store, app: { getPath: () => dir }, currentState: old, profileWriteBlocked: false,
+  const bootState = { bots: [] };
+  const context = { Store, app: { getPath: () => dir }, currentState: bootState, profileWriteBlocked: false,
     settingsCommitContext, assertOrgWorkspaceCompatibility() {}, normalizePrimary: value => value };
   vm.createContext(context);
   vm.runInContext(sourceBlock('  store = new Store(', '\n  agentPluginManager ='), context);
@@ -103,10 +110,12 @@ test('recovered Store backup stays read-only for ordinary and previously waiting
     await gate;
     return context.store.save({ ...old, showProgress: false });
   });
-  vm.runInContext(sourceBlock('  const prev = store.load();', '\n  const executorMemory ='), context);
+  vm.runInContext(sourceBlock('  let prev;\n  try { prev = store.load(); }', '\n  const executorMemory ='), context);
   assert.equal(context.profileWriteBlocked, true);
-  assert.equal(context.currentState.bots[0].executorState.status, 'idle', 'the loaded backup really predates dispatch');
-  assert.match(context.store.lastError, /备份/);
+  assert.equal(context.currentState, bootState, 'startup does not replace live state with older backup data');
+  assert.equal(context.currentState.bots.length, 0);
+  assert.equal(context.store.lastErrorCode, 'MEMORY_RECOVERY_REQUIRED');
+  assert.throws(() => context.store.load(), { code: 'MEMORY_RECOVERY_REQUIRED' });
   const attempted = context.store.save({ ...context.currentState, activeId: 'writer' });
   assert.equal(attempted.ok, false); assert.equal(attempted.code, 'META_PROFILE_RECOVERY_REQUIRED');
   release();
@@ -114,8 +123,7 @@ test('recovered Store backup stays read-only for ordinary and previously waiting
   assert.deepEqual(fs.readFileSync(seed.file), corrupt);
   assert.deepEqual(fs.readFileSync(seed.file + '.bak'), backup);
   const restarted = new Store(dir);
-  restarted.load();
-  assert.match(restarted.lastError, /备份/, 'a background writer cannot turn the next startup into a clean idle load');
+  assert.throws(() => restarted.load(), { code: 'MEMORY_RECOVERY_REQUIRED' }, 'background writers cannot make the next startup trust the older backup');
   let delivered = 0;
   context.board = { tasks: [{ status: 'done' }, { status: 'interrupted' }] };
   context.deliverTaskResult = () => { delivered++; };

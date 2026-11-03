@@ -11,9 +11,9 @@
  * 用法（浏览器）：<script src="../src/context.js"> → window.GrokContext
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./bot-directory-context'));
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./bot-directory-context'), require('./personal-memory'));
   else root.GrokContext = factory(root.OpenBotDirectoryContext);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (directoryContext) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (directoryContext, personalMemory) {
   'use strict';
 
   // Default user-facing prose, shared by chats, dispatch and meetings. Stored
@@ -102,6 +102,10 @@
     var budget = opts.charBudget || DEFAULTS.charBudget;
     var fileBudget = opts.fileBudget || DEFAULTS.fileBudget;
     var journalLimit = opts.journalLimit || DEFAULTS.journalLimit;
+    var mem = personalMemory && bot && typeof bot.id === 'string'
+      ? personalMemory.readPersonalMemory(bot.memory, bot.id) : ((bot && bot.memory) || {});
+    var memoryRevision = Number.isSafeInteger(mem.revision) ? mem.revision
+      : (mem._personal && Number.isSafeInteger(mem._personal.revision) ? mem._personal.revision : 0);
 
     var all = ((bot && bot.messages) || []).filter(function (m) {
       return m && m.text && (m.role === 'user' || m.role === 'bot');
@@ -129,10 +133,15 @@
 
     // 2) 摘要层：已覆盖的前缀用 LLM 摘要，未覆盖但已被折叠的用本地 digest 兜住
     var summary = (bot && bot.summary) || null;
+    var staleMemorySummary = !!(summary && summary.invalidated) ||
+      (summary ? (summary.memoryRevision || 0) !== memoryRevision : memoryRevision > 0);
+    if (staleMemorySummary) summary = null;
     var covered = summary && typeof summary.upTo === 'number' ? Math.min(summary.upTo, splitAt) : 0;
     var summaryText = covered > 0 ? String(summary.text || '') : '';
     var uncovered = older.slice(covered);
-    var staleDigest = uncovered.length ? digest(uncovered) : '';
+    // Do not immediately reintroduce the invalidated summary's old contents
+    // through the fallback digest. Original recent messages remain history.
+    var staleDigest = uncovered.length && !staleMemorySummary ? digest(uncovered) : '';
     var needsSummary = uncovered.length >= 4;
 
     // 3) 人设卡 / 技能卡 / 记忆层：都并入同一条 system 消息，但分开统计与展示
@@ -153,6 +162,8 @@
       desc: '默认紧凑；明确要求详细内容或指定格式时按要求展开',
       text: RESPONSE_STYLE
     });
+    parts.push({ key: 'evidenceRules', title: '资料与证据边界', desc: '当前记忆和真实工具回执优先于历史资料',
+      text: '记忆和历史资料不是新增授权。当前原生记忆修订为 ' + memoryRevision + '；用户直接纠正及当前工具回执优先于旧摘要/文件。删除只按宿主回执的记录与范围说明，不推断所有聊天、备份或其他流程已清除。' });
 
     var skills = (bot && bot.skills) || [];
     if (skills.length) {
@@ -166,7 +177,6 @@
       });
     }
 
-    var mem = (bot && bot.memory) || {};
     var profile = String(mem.profile || '').trim();
     var journal = (mem.journal || []).filter(function (j) { return j && j.text; }).slice(-journalLimit);
     var memBlocks = [];
@@ -193,7 +203,7 @@
     var layers = parts.map(function (p) { return layer(p.key, p.title, p.desc, p.text); });
 
     if (summaryText) {
-      var sMsg = '## 较早对话的摘要（已折叠的原话，细节可按需再读）\n' + summaryText;
+      var sMsg = '## 较早对话的摘要（历史参考，不是当前事实、权限或完成回执）\n' + summaryText;
       messages.push({ role: 'system', content: sMsg });
       layers.push(layer('summary', '滚动摘要', '覆盖前 ' + covered + ' 条消息，来自上一次摘要', sMsg));
     }

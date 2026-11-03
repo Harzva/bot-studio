@@ -207,7 +207,7 @@ test('strict state changes preserve other Bots, private state, permission flags 
   await f.action('skills.update', { botId: 'worker', id: 'skill1', name: 'Better' }, f.ctx);
   await f.action('bot.hide', { botId: 'worker' }, f.ctx);
   await f.action('memory.clear', { botId: 'worker', kind: 'summary' }, f.ctx);
-  const expected = clone(before); expected.bots[1].skills[0].name = 'Better'; expected.bots[1].settingsRevision = 1; expected.hiddenBotIds = ['worker']; expected.bots[1].summary = { text: '', upTo: 0 };
+  const expected = clone(before); expected.bots[1].skills[0].name = 'Better'; expected.bots[1].settingsRevision = 1; expected.hiddenBotIds = ['worker']; expected.bots[1].summary = { text: '', upTo: 0, invalidated: true };
   assert.deepEqual(f.state, expected);
   await f.action('bot.restore', { botId: 'worker' }, f.ctx); assert.deepEqual(f.state.hiddenBotIds, []);
   await assert.rejects(f.action('bot.hide', { botId: 'owner' }, f.ctx), { code: 'SETTINGS_SCOPE_DENIED' });
@@ -254,10 +254,22 @@ test('summarization derives messages from trusted state and does not commit if r
 test('summarization commits only the selected prefix and explicit memory clears retain unrelated data', async () => {
   const f = fixture(); f.handlers.set('llm:summarize', () => ({ ok: true, text: 'Safe summary' }));
   await f.action('memory.summarize', { botId: 'worker', count: 1 }, f.ctx);
-  assert.deepEqual(f.state.bots[1].summary, { text: 'Safe summary', upTo: 1 });
+  assert.deepEqual(f.state.bots[1].summary, { text: 'Safe summary', upTo: 1, memoryRevision: 0 });
   await f.action('memory.clear', { botId: 'worker', kind: 'profile' }, f.ctx);
-  assert.deepEqual(f.state.bots[1].memory, { profile: '', journal: [{ text: 'JOURNAL_PRIVATE' }] });
+  assert.equal(f.state.bots[1].memory.profile, '');
+  assert.deepEqual(f.state.bots[1].memory.journal, [{ text: 'JOURNAL_PRIVATE' }]);
+  assert.equal(f.state.bots[1].memory._personal.state.records.some(record => record.deleted), true);
+  assert.equal(f.state.bots[1].summary.text, '');
   assert.equal(f.state.bots[1].messages[0].text, 'CHAT_PRIVATE');
+});
+
+test('a summary generated before a memory correction is not committed afterward', async () => {
+  const f = fixture(), wait = deferred(); f.handlers.set('llm:summarize', () => wait.promise);
+  const pending = f.action('memory.summarize', { botId: 'worker', count: 1 }, f.ctx);
+  f.state.bots[1].memory = require('../src/personal-memory').clearPersonalMemory(f.state.bots[1].memory, 'worker', 'profile');
+  wait.resolve({ ok: true, text: 'Old preference' });
+  await assert.rejects(pending, { code: 'SETTINGS_STALE' });
+  assert.equal(f.writes.length, 0);
 });
 
 test('meta import accepts inert JSON or native picker, not local paths or executable object hooks', async () => {

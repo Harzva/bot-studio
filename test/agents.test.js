@@ -631,8 +631,21 @@ async function run() {
     const client = new AcpClient({ bin: fake.bin, args: ['acp'], env: { ...process.env, FAKE_AGENT_IGNORE_TERM: '1', FAKE_AGENT_PID_FILE: acpPidFile } });
     try {
       await client.start(); await client.initialize();
-      await waitFor(() => fs.existsSync(cliPidFile) && fs.existsSync(acpPidFile));
-      const cliPid = Number(fs.readFileSync(cliPidFile, 'utf8')); const acpPid = Number(fs.readFileSync(acpPidFile, 'utf8'));
+      // writeFileSync creates the file before writing its PID. Existence alone
+      // can observe an empty file; Number('') is 0 (the caller's process group).
+      const readReadyPid = (file) => {
+        try {
+          const text = fs.readFileSync(file, 'utf8');
+          const pid = Number(text);
+          return /^[1-9]\d*$/.test(text) && Number.isSafeInteger(pid) && pid > 0 ? pid : null;
+        } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+      };
+      let cliPid, acpPid;
+      await waitFor(() => {
+        cliPid = readReadyPid(cliPidFile); acpPid = readReadyPid(acpPidFile);
+        return cliPid !== null && acpPid !== null;
+      });
+      assert.ok(cliPid > 0 && acpPid > 0, 'shutdown targets must be real positive PIDs');
       await shutdownAgents(); await rejected;
       assert.strictEqual(client.closed, true);
       assert.strictEqual(alive(cliPid), false, 'CLI process ' + cliPid + ' must terminate before shutdown resolves');

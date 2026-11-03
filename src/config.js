@@ -87,6 +87,7 @@ class Config {
       activeProfileId: String(this.data.activeProfileId || ''),
       profiles: this._profiles().map(profileView),
       summaryModel: this.data.summaryModel || 'grok-3-mini',
+      preferLan:this.data.preferLan===true,
       configPath: this.file,
       node: this.nodeView()
     };
@@ -321,7 +322,9 @@ class Config {
   set(patch) {
     const p = patch || {};
     const before = this.data;
+    if(Object.hasOwn(p,'preferLan')&&typeof p.preferLan!=='boolean')return{ok:false,code:'INVALID_LAN_PREFERENCE',message:'局域网优先设置无效'};
     this.data = { ...before };
+    if(Object.hasOwn(p,'preferLan'))this.data.preferLan=p.preferLan;
     if (typeof p.baseUrl === 'string' && p.baseUrl.trim()) {
       try {
         const u = new URL(p.baseUrl.trim());

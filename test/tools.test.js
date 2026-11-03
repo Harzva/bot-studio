@@ -154,13 +154,16 @@ async function run(runToolLoop = defaultRunner) {
   await check('循环：模型直接回答时不调工具，一次结束', async () => {
     const log = [];
     const model = scripted([textReply('在的，说。')]);
-    const res = await runToolLoop({ messages: [{ role: 'user', content: '在吗' }], callModel: model, deps: makeDeps(log) });
+    const original = [{ role: 'user', content: '在吗' }];
+    const res = await runToolLoop({ messages: original, callModel: model, deps: makeDeps(log) });
     assert.strictEqual(res.text, '在的，说。');
     assert.strictEqual(res.stop, 'done');
     assert.strictEqual(res.steps, 1);
     assert.strictEqual(res.calls.length, 0);
     assert.strictEqual(log.length, 0, '不该有任何副作用');
-    assert.deepStrictEqual(model.seen[0].messages, [{ role: 'user', content: '在吗' }], '原 messages 不该被就地改掉');
+    assert.deepStrictEqual(original, [{ role: 'user', content: '在吗' }], '原 messages 不该被就地改掉');
+    assert.strictEqual(model.seen[0].messages[0].content, '在吗');
+    assert.ok(model.seen[0].messages.some(m => m.role === 'system' && m.content.includes('宿主答复依据约束')));
   });
 
   await check('循环：调一次只读工具 → 结果回灌 → 模型据此回答', async () => {
@@ -475,7 +478,7 @@ async function run(runToolLoop = defaultRunner) {
     ]);
     await runToolLoop({ messages: [{ role: 'user', content: '看两屏' }], callModel: model,
       deps: { screenCapture: async (botId) => ({ ok: true, botId, dataUrl: png }) } });
-    assert.deepStrictEqual(model.seen[1].messages.map((m) => m.role), ['user', 'assistant', 'tool', 'tool', 'user']);
+    assert.deepStrictEqual(model.seen[1].messages.filter(m => !(m.role === 'system' && m.content.includes('宿主答复依据约束'))).map((m) => m.role), ['user', 'assistant', 'tool', 'tool', 'user']);
     assert.strictEqual(imageCount(model.seen[2].messages), 2);
   });
 
