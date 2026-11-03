@@ -25,6 +25,7 @@ const { createExecutorCheckpoint } = require('../src/executor-checkpoint');
 const { assertWorkspaceDispatch } = require('../src/agent-workspace-binding');
 const { SETTINGS_TOOL_NAMES } = require('../src/agent-settings-tools');
 const { createSupervisionAuthority, SUPERVISION_TOOLS } = require('../src/supervision-authority');
+const { compactModelMessages, desktopConversationMessages } = require('../src/context-compact');
 async function until(predicate) {
   const deadline = Date.now() + 2000;
   while (!predicate()) {
@@ -46,21 +47,31 @@ function mainHandlers(globals) {
   const launchStart = source.indexOf('function launchDesktopChat('), launchEnd = source.indexOf('function runApiQueuedTask(', launchStart);
   const browserFiles = source.slice(source.indexOf('const browserFileRuns ='), source.indexOf('const approvals ='))
     .replace('let browserTaskFiles = null;', 'let browserTaskFiles = ownedBrowserTaskFiles;');
+  const appToolsDeclaration = source.match(/^const APP_CONNECTION_TOOLS = \[[^\n]*\];$/m)?.[0];
+  assert(appToolsDeclaration, 'production application tool list exists');
+  const activityStart = source.indexOf('function withBotActivity('), activityEnd = source.indexOf('\n// An actual runner', activityStart);
+  assert(activityStart >= 0 && activityEnd > activityStart);
   assert(directoryStart >= 0 && directoryEnd > directoryStart);
   assert(launchStart >= 0 && launchEnd > launchStart);
-  return vm.runInNewContext(browserFiles + source.slice(directoryStart, directoryEnd) + finish + source.slice(start, end) + source.slice(launchStart, launchEnd) + source.slice(chatStart, chatEnd) +
+  return vm.runInNewContext(appToolsDeclaration + '\n' + source.slice(activityStart, activityEnd) + browserFiles + source.slice(directoryStart, directoryEnd) + finish + source.slice(start, end) + source.slice(launchStart, launchEnd) + source.slice(chatStart, chatEnd) +
     '\n({botApiSettings, botHealthPlan, browserToolOptions, runDesktopToolChat, stageDesktopTerminal, chat: handlers.get("llm:chat")});', {
     // Capture is outside this fixture: disable its adapter, prompts and media history.
     bindAppDemoTurn: () => null, appDemoDependencies: () => ({}), closeAppDemoTurn: async () => {},
     browserRecordingHost: null, closeBrowserRecordingTurn: async () => {},
     appObservationDeps: () => ({}), appObservationStatus: () => ({ supported: false }),
     FEISHU_PHONE_TOOLS: ['feishu_phone_targets', 'feishu_phone_notify'], feishuPhoneForBot: () => undefined,
+    // Owner-service adapters are outside this API-routing fixture; no host,
+    // credentials or outbound authorization is constructed or validated here.
+    appConnectionsForBot: () => undefined, outboundForRun: () => undefined,
+    // Desktop API routing has no physical hardware turn or speech runtime.
+    hardwareRuntime: null, desktopPluginHost: null, superbotEnabled: () => false, botActivityHost: null,
     androidPhoneDeps: () => ({}), androidPhoneTurns: new Map(), closeAndroidPhoneTurn: async () => {},
     bindAndroidPhoneTurn: () => ({ invoke: async () => { throw new Error('Phone tools outside routing fixture'); }, close: async () => {} }),
     appObservationPrompt: () => [], appObservationHistory: () => [], appRecordingHistory: () => [],
     desktopCompanion:null, companionOutcomes:new Map(), organization: require('../src/organization'), delegation: require('../src/delegation'), handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,
     botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process, assertWorkspaceDispatch, recordBotCall() {},
-    fs, path, SETTINGS_TOOL_NAMES, SUPERVISION_TOOLS, board: null, notifyAttention() {}, assertExecutionOpen() {},
+    fs, path, compactModelMessages, desktopConversationMessages,
+    SETTINGS_TOOL_NAMES, SUPERVISION_TOOLS, board: null, notifyAttention() {}, assertExecutionOpen() {},
     desktopRuntimeInfo: { runtimeId: 'runtime_owned_api_routing', platform: process.platform },
     ownedBrowserTaskFiles: new (require('../src/browser-task-files').BrowserTaskFiles)({
       store: globals.store, screens: globals.screens, getState: () => globals.currentState }),
@@ -150,6 +161,9 @@ async function fixture(fn, rounds = 1) {
         start: (metadata, executor) => coordinator.start(JSON.parse(JSON.stringify(metadata)), executor),
         steer: (metadata, executor) => coordinator.steer(JSON.parse(JSON.stringify(metadata)), executor) },
       recordBotCall: (botId, source) => calls.push({ botId, source }),
+      // Observe the current main activity boundary; durable ledger persistence
+      // has its own tests. The real withBotActivity wrapper above is executed.
+      botActivityHost: { run: (input, execute) => { calls.push({ botId: input.bot.id, source: input.source }); return execute(); } },
       trackExecution: promise => { executions.push(promise); return promise; },
       actionLedger: ledger, toolHistory: history, contractForMessage,
       checkActionCompletion: async () => ({ status: 'not-required' }),
@@ -166,7 +180,8 @@ async function fixture(fn, rounds = 1) {
           return { stop: 'done', text: 'owned complete', usage: null, steps: rounds };
         } },
       screens,
-      desktopTools: { depsFor: () => ({}), assertScope() {} },
+      desktopTools: { depsFor: () => ({}), assertScope() {},
+        guardMemoryOutput: (id, text) => new (require('../src/desktop-tools').DesktopTools)({ store }).guardMemoryOutput(id, text) },
       toolLib: require('../src/tools'), sendWorkbench() {}, requestToolPermission() { throw new Error('No permission needed by fixture'); },
       runAgentChat: async (event, streamId, _request, turn) => {
         nativeCalls++;
@@ -231,10 +246,12 @@ async function run() {
     assert.equal(f.requests[0].model, 'owned-default-b'); assert.equal(f.requests[0].temperature, 0.4);
     assert.equal(f.requests[0].url, '/b/v1/chat/completions'); assert.equal(f.requests[0].authorization, 'Bearer owned-key-b');
     assert.equal(f.events.find(e => e.channel === 'llm:done').payload.model, 'owned-default-b'); assert.equal(f.nativeCalls(), 0);
+    assert.equal(f.events.find(e => e.channel === 'llm:done').payload.text, 'owned complete');
+    assert.equal(f.events.find(e => e.channel === 'llm:done').payload.outputGuard.unavailable, false);
     assert.deepEqual(f.calls, [{ botId: f.bot.id, source: 'chat' }]);
     assert.equal(f.requests[0].stream, false);
     assert.equal(f.agentCalls[0].maxSteps, 8);
-    assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'phone_observe', 'phone_act', 'feishu_phone_targets', 'feishu_phone_notify']);
+    assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', 'feishu_phone_targets', 'feishu_phone_notify', 'app_connections_list', 'app_connection_call', 'outbound_deliver', 'outbound_status']);
     assert.equal(typeof f.agentCalls[0].deps.settingsDescribe, 'function');
     assert.equal(f.agentCalls[0].deps.appObserve, undefined, 'capture adapter remains disabled in routing fixture');
     assert.equal(f.settingsCalls[0].botId, f.bot.id); assert.equal(f.settingsCalls[0].scope.spaceId, null);
@@ -246,7 +263,7 @@ async function run() {
     const controller = new AbortController(), run = { id: 'owned_tool_scope', botId: f.bot.id };
     const input = { run, signal: controller.signal, actionTask: { id: 'owned_action' }, observations: new Map(), touched: new Set() };
     const direct = f.browserToolOptions(input);
-    assert.deepEqual(Array.from(direct.allowedTools), [...require('../src/delegation').BROWSER_TOOLS, ...SETTINGS_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'phone_observe', 'phone_act', 'feishu_phone_targets', 'feishu_phone_notify']);
+    assert.deepEqual(Array.from(direct.allowedTools), [...require('../src/delegation').BROWSER_TOOLS, ...SETTINGS_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', 'feishu_phone_targets', 'feishu_phone_notify', 'app_connections_list', 'app_connection_call', 'outbound_deliver', 'outbound_status']);
     assert.equal(typeof direct.deps.settingsDescribe, 'function');
     assert.equal(direct.deps.appObserve, undefined, 'capture adapter remains disabled in routing fixture');
     const calls = f.settingsCalls.length, delegated = f.browserToolOptions({ ...input, selfOnly: true });
