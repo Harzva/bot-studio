@@ -13,6 +13,16 @@
     committing: false,
     cancelRequestedFor: '',
     contributionPanels: Object.create(null),
+    openScreen: {
+      loaded: false,
+      engine: { supported: null, status: null, action: '', error: '', feedback: '', canceling: false, cancelRequested: false, operationRequest: 0 },
+      video: {
+        supported: null, loadingBots: false, loadingRecordings: false, processing: false,
+        canceling: false, cancelRequested: false, captions: true, annotation: '', bots: [], recordings: [],
+        selectedBotId: '', selectedRecordingId: '', error: '', errorScope: '', feedback: '',
+        botRequest: 0, recordingRequest: 0, processRequest: 0
+      }
+    },
     unsubscribe: null,
     observer: null
   };
@@ -488,6 +498,694 @@
     });
   }
 
+  function isRecord(value) {
+    return !!value && typeof value === 'object' && !Array.isArray(value);
+  }
+
+  function openscreenEngineMethod() {
+    return apiMethod('openScreenEngineAction');
+  }
+
+  function openscreenVideoMethod() {
+    return apiMethod('openScreenVideoAction');
+  }
+
+  function openscreenFailure(result, fallback) {
+    var failure = new Error(result && typeof result.message === 'string' && result.message
+      ? result.message.slice(0, 500) : fallback);
+    failure.code = result && typeof result.code === 'string' ? result.code : 'OPENSCREEN_ENGINE_FAILED';
+    return failure;
+  }
+
+  function openscreenEngineVersion(status) {
+    if (status && typeof status.availableVersion === 'string' && status.availableVersion) return status.availableVersion;
+    return '';
+  }
+
+  function openscreenUpstreamVersion(status) {
+    return status && typeof status.latestVersion === 'string' && status.latestVersion ? status.latestVersion : '';
+  }
+
+  function openscreenEngineBusy() {
+    var engine = state.openScreen.engine;
+    return !!engine.action || !!(engine.status && engine.status.busy === true);
+  }
+
+  function openscreenButton(label, operation, id, disabled, className) {
+    var item = button(label, 'openscreen-' + operation, '', className);
+    item.id = id;
+    item.dataset.openScreenOperation = operation;
+    item.disabled = !!disabled;
+    return item;
+  }
+
+  function openscreenVideoButton(label, operation, id, disabled, className) {
+    var item = contributionButton(label, 'openscreen-' + operation, '', className);
+    item.id = id;
+    item.dataset.openScreenOperation = operation;
+    item.disabled = !!disabled;
+    return item;
+  }
+
+  function openscreenEngineStatusText() {
+    var engine = state.openScreen.engine;
+    var status = engine.status;
+    if (engine.supported === false) return tr('暂不可用', 'Unavailable');
+    if ((engine.action === 'prepare-model' || engine.action === 'install' || engine.action === 'upgrade') && (engine.canceling || engine.cancelRequested)) {
+      return engine.action === 'prepare-model'
+        ? tr('正在停止字幕模型', 'Stopping captions model')
+        : tr('正在停止运行环境下载', 'Stopping runtime download');
+    }
+    if (engine.action === 'status') return tr('正在读取状态', 'Reading status');
+    if (engine.action === 'check') return tr('正在检查更新', 'Checking for updates');
+    if (engine.action === 'install') return tr('正在安装运行环境', 'Installing runtime');
+    if (engine.action === 'upgrade') return tr('正在升级运行环境', 'Upgrading runtime');
+    if (engine.action === 'rollback') return tr('正在回退运行环境', 'Rolling back runtime');
+    if (engine.action === 'prepare-model') return tr('正在准备字幕模型', 'Preparing captions model');
+    if (status && status.busy === true) return tr('正在处理', 'Working');
+    if (engine.error) return tr('状态不可用', 'Status unavailable');
+    if (!status) return tr('状态未知', 'Unknown status');
+    if (status.installed === true) return tr('运行环境已安装', 'Runtime installed');
+    if (status.installed === false) return tr('运行环境未安装', 'Runtime not installed');
+    return tr('状态未知', 'Unknown status');
+  }
+
+  function renderOpenScreenEngine() {
+    var engine = state.openScreen.engine;
+    var status = engine.status || {};
+    var availableVersion = openscreenEngineVersion(status);
+    var latestVersion = openscreenUpstreamVersion(status);
+    var installed = status.installed === true;
+    var reviewed = status.updateReviewed === true;
+    var updateAvailable = installed && reviewed && latestVersion && latestVersion !== status.version;
+    var busy = openscreenEngineBusy();
+    var row = node('section', 'desktop-plugin-row desktop-openscreen-engine');
+    row.dataset.pluginId = 'openscreen-engine';
+    row.setAttribute('aria-labelledby', 'openscreen-engine-title');
+
+    var top = node('div', 'desktop-plugin-row-top');
+    var identity = node('div', 'desktop-plugin-identity');
+    var heading = node('h4', '', tr('OpenScreen 运行环境', 'OpenScreen runtime'));
+    heading.id = 'openscreen-engine-title';
+    var stateLabel = node('span', 'desktop-plugin-status', openscreenEngineStatusText());
+    stateLabel.id = 'openscreen-engine-status';
+    stateLabel.tabIndex = -1;
+    stateLabel.dataset.state = busy ? 'pending' : engine.error ? 'error' : installed ? 'connected' : 'idle';
+    stateLabel.setAttribute('role', 'status');
+    append(identity, heading, stateLabel);
+    top.appendChild(identity);
+
+    var versionParts = [];
+    if (installed && typeof status.version === 'string' && status.version) {
+      versionParts.push(tr('当前运行环境版本 {version}', 'Current runtime version {version}', { version: status.version }));
+    } else if (availableVersion) {
+      versionParts.push(tr('可安装已审核版本 {version}', 'Reviewed install version {version}', { version: availableVersion }));
+    } else {
+      versionParts.push(tr('版本信息尚不可用', 'Version information is not available'));
+    }
+    if (latestVersion) {
+      var upstreamVersionLabel = tr('上游最新版 {version}', 'Upstream latest {version}', { version: latestVersion });
+      var upstreamReviewLabel = status.updateReviewed === true ? tr('已审核', 'reviewed')
+        : status.updateReviewed === false ? tr('未审核', 'not reviewed') : tr('待检查', 'review unknown');
+      versionParts.push(upstreamVersionLabel + tr('（{status}）', ' ({status})', { status: upstreamReviewLabel }));
+    }
+    if (updateAvailable) {
+      versionParts.push(tr('可升级至 {version}', 'Update available: {version}', { version: latestVersion }));
+    }
+    if (installed && typeof status.previousVersion === 'string' && status.previousVersion) {
+      versionParts.push(tr('可回退至 {version}', 'Rollback available: {version}', { version: status.previousVersion }));
+    }
+    top.appendChild(node('p', 'desktop-plugin-version', versionParts.join(' · ')));
+    row.appendChild(top);
+    row.appendChild(node('p', 'desktop-plugin-note', tr(
+      '运行环境与 OpenBot 插件分开管理。',
+      'The runtime is managed separately from the OpenBot plugin.'
+    )));
+
+    if (engine.supported === false) {
+      row.appendChild(node('p', 'desktop-plugin-note', tr(
+        '此 OpenBot 桌面版没有 OpenScreen 运行环境管理接口。',
+        'This OpenBot desktop build does not provide OpenScreen runtime controls.'
+      )));
+    }
+    if (engine.error) {
+      var engineError = node('p', 'desktop-plugin-error', engine.error);
+      engineError.setAttribute('role', 'status');
+      row.appendChild(engineError);
+    }
+    if (installed && status.modelReady === true) {
+      row.appendChild(node('p', 'desktop-plugin-note', tr('字幕模型已准备。', 'The captions model is ready.')));
+    } else if (installed) {
+      row.appendChild(node('p', 'desktop-plugin-note', status.modelReady === false
+        ? tr('字幕模型尚未准备；首次准备可能需要较长下载。', 'The captions model is not ready. First time preparation may take longer to download.')
+        : tr('字幕模型状态未知；可按需准备。', 'The captions model status is unknown. You can prepare it when needed.')));
+    }
+    if (status.busy === true && !engine.action) {
+      row.appendChild(node('p', 'desktop-plugin-note', tr(
+        'OpenScreen 运行环境正在处理；完成后才能继续操作。',
+        'The OpenScreen runtime is working. Wait for it to finish before starting another action.'
+      )));
+    }
+    if (status.updateReviewed === false && (latestVersion || status.updateReason)) {
+      var updateReason = String(status.updateReason || '').slice(0, 400);
+      var repeatsReviewState = /(?:尚未完成|未完成|未通过).*兼容性核验|has not (?:passed|completed) compatibility review/i.test(updateReason);
+      var reviewNote = latestVersion
+        ? updateReason && !repeatsReviewState
+          ? tr('上游最新版 {version} 尚未完成兼容性核验：{reason}', 'Upstream latest {version} has not passed compatibility review: {reason}', {
+            version: latestVersion, reason: updateReason
+          })
+          : tr('上游最新版 {version} 尚未完成兼容性核验，当前不会提供此版本的安装或升级操作。', 'Upstream latest {version} has not passed compatibility review, so this version is not offered for install or upgrade.', { version: latestVersion })
+        : updateReason || tr('版本尚未完成兼容性核验。', 'The version has not passed compatibility review.');
+      row.appendChild(node('p', 'desktop-plugin-note', reviewNote));
+    }
+    if (engine.feedback) row.appendChild(node('p', 'desktop-plugin-note', engine.feedback));
+
+    var actions = node('div', 'desktop-plugin-actions');
+    var unavailable = engine.supported === false || !openscreenEngineMethod();
+    if (!unavailable) {
+      actions.appendChild(openscreenButton(tr('检查更新', 'Check for updates'), 'engine-check', 'openscreen-engine-check', busy));
+      if (status.installed === false && availableVersion) {
+        actions.appendChild(openscreenButton(
+          tr('安装已审核运行环境 {version}', 'Install reviewed runtime {version}', { version: availableVersion }), 'engine-install', 'openscreen-engine-install', busy, 'primary'
+        ));
+      } else if (updateAvailable) {
+        actions.appendChild(openscreenButton(
+          tr('升级运行环境至 {version}', 'Upgrade runtime to {version}', { version: latestVersion }), 'engine-upgrade', 'openscreen-engine-upgrade', busy, 'primary'
+        ));
+      }
+      if (installed && typeof status.previousVersion === 'string' && status.previousVersion) {
+        actions.appendChild(openscreenButton(
+          tr('回退运行环境至 {version}', 'Roll back runtime to {version}', { version: status.previousVersion }), 'engine-rollback', 'openscreen-engine-rollback', busy
+        ));
+      }
+      if (engine.action === 'install' || engine.action === 'upgrade') {
+        actions.appendChild(openscreenButton(
+          engine.canceling || engine.cancelRequested ? tr('正在停止…', 'Stopping…') : tr('停止下载', 'Stop download'),
+          'engine-cancel-engine', 'openscreen-engine-cancel-engine', engine.canceling || engine.cancelRequested, 'danger'
+        ));
+      }
+      if (installed && status.modelReady !== true) {
+        actions.appendChild(openscreenButton(
+          engine.action === 'prepare-model' ? tr('正在准备字幕模型…', 'Preparing captions model…') : tr('准备字幕模型', 'Prepare captions model'),
+          'engine-prepare-model', 'openscreen-engine-prepare-model', busy
+        ));
+      }
+      if (engine.action === 'prepare-model') {
+        actions.appendChild(openscreenButton(
+          engine.canceling || engine.cancelRequested ? tr('正在停止…', 'Stopping…') : tr('停止准备', 'Stop preparation'),
+          'engine-cancel-model', 'openscreen-engine-cancel-model', engine.canceling || engine.cancelRequested, 'danger'
+        ));
+      }
+    }
+    if (actions.children.length) row.appendChild(actions);
+    return row;
+  }
+
+  function formatOpenScreenDuration(value) {
+    var seconds = Number(value);
+    if (!Number.isFinite(seconds) || seconds < 0) return '';
+    seconds = Math.floor(seconds);
+    var minutes = Math.floor(seconds / 60);
+    var remainder = String(seconds % 60).padStart(2, '0');
+    return minutes + ':' + remainder;
+  }
+
+  function openScreenRecordingLabel(recording) {
+    var parts = [];
+    if (typeof recording.at === 'string' && recording.at) parts.push(recording.at.slice(0, 80));
+    if (typeof recording.targetName === 'string' && recording.targetName) parts.push(recording.targetName.slice(0, 120));
+    var duration = formatOpenScreenDuration(recording.durationSeconds);
+    if (duration) parts.push(duration);
+    return parts.join(' · ') || String(recording.recordingId || '');
+  }
+
+  function renderOpenScreenVideo() {
+    var video = state.openScreen.video;
+    var engineStatus = state.openScreen.engine.status;
+    var modelReady = !!(engineStatus && engineStatus.installed === true && engineStatus.modelReady === true);
+    var captionsNeedModel = video.captions && !modelReady;
+    var processing = video.processing;
+    var busy = processing || video.loadingBots || video.loadingRecordings;
+    var row = node('section', 'desktop-plugin-row desktop-openscreen-video');
+    row.dataset.pluginId = 'openscreen-video';
+    row.setAttribute('aria-labelledby', 'openscreen-video-title');
+    row.setAttribute('aria-busy', busy ? 'true' : 'false');
+
+    var top = node('div', 'desktop-plugin-row-top');
+    var identity = node('div', 'desktop-plugin-identity');
+    var heading = node('h4', '', tr('录屏后处理', 'Recording post-processing'));
+    heading.id = 'openscreen-video-title';
+    var statusText = video.processing ? tr('正在处理', 'Processing')
+      : video.loadingBots || video.loadingRecordings ? tr('正在读取', 'Loading')
+        : video.supported === false || video.error ? tr('需要处理', 'Needs attention')
+          : video.selectedRecordingId ? tr('已选择录屏', 'Recording selected') : tr('等待选择', 'Choose a recording');
+    var status = node('span', 'desktop-plugin-status', statusText);
+    status.id = 'openscreen-video-status';
+    status.dataset.state = video.processing || video.loadingBots || video.loadingRecordings ? 'pending'
+      : video.error || video.supported === false ? 'error' : video.selectedRecordingId ? 'connected' : 'idle';
+    status.setAttribute('role', 'status');
+    append(identity, heading, status);
+    top.appendChild(identity);
+    top.appendChild(node('p', 'desktop-plugin-version', tr(
+      '需要单独安装 OpenScreen 插件后才能添加字幕或文字标注。',
+      'Install the OpenScreen plugin separately to add captions or an annotation to a saved recording.'
+    )));
+    row.appendChild(top);
+
+    var body = node('div', 'desktop-plugin-contribution-body');
+    if (video.supported === false) {
+      body.appendChild(node('p', 'desktop-plugin-contribution-status', tr(
+        '此 OpenBot 桌面版没有录屏处理接口；请使用包含 OpenScreen 的桌面版。',
+        'This OpenBot desktop build does not provide recording processing. Update to a build with OpenScreen support.'
+      )));
+    }
+    if (video.error) {
+      var videoError = node('p', 'desktop-plugin-contribution-error', video.error);
+      videoError.setAttribute('role', 'status');
+      body.appendChild(videoError);
+    }
+    if (video.feedback) {
+      var feedback = node('p', 'desktop-plugin-contribution-status', video.feedback);
+      feedback.id = 'openscreen-video-feedback';
+      feedback.setAttribute('role', 'status');
+      body.appendChild(feedback);
+    }
+    if (captionsNeedModel) {
+      var engine = state.openScreen.engine;
+      var modelNote = node('p', 'desktop-plugin-contribution-status', engine.action === 'prepare-model'
+        ? engine.canceling || engine.cancelRequested
+          ? tr('正在停止字幕模型准备；这不会取消录屏处理。', 'Stopping captions model preparation; this does not cancel recording processing.')
+          : tr('字幕模型正在准备；完成后即可添加字幕。', 'The captions model is being prepared. Captions will be available when it is ready.')
+        : tr('添加字幕需要已准备的字幕模型。请在上方运行环境行单独准备；首次下载可能较久。关闭字幕后仍可只添加标注。',
+          'Captions require a prepared model. Prepare it separately in the runtime section above; the first download may take longer. Turn captions off to process an annotation only.'));
+      modelNote.id = 'openscreen-video-model-note';
+      body.appendChild(modelNote);
+    }
+
+    var canEdit = video.supported !== false && !processing;
+    var botField = node('label', 'desktop-plugin-field');
+    botField.setAttribute('for', 'openscreen-video-bot');
+    botField.appendChild(node('span', '', tr('BOT', 'Bot')));
+    var botSelect = node('select');
+    botSelect.id = 'openscreen-video-bot';
+    botSelect.dataset.openScreenField = 'bot';
+    botSelect.setAttribute('aria-label', tr('选择 BOT', 'Select a Bot'));
+    botSelect.disabled = !canEdit || video.loadingBots || video.bots.length === 0;
+    var botPlaceholder = node('option', '', video.loadingBots ? tr('正在读取 BOT…', 'Loading Bots…') : tr('选择 BOT', 'Select a Bot'));
+    botPlaceholder.value = '';
+    botSelect.appendChild(botPlaceholder);
+    video.bots.forEach(function (bot) {
+      var option = node('option', '', bot.name);
+      option.value = bot.id;
+      option.selected = bot.id === video.selectedBotId;
+      botSelect.appendChild(option);
+    });
+    botField.appendChild(botSelect);
+    body.appendChild(botField);
+
+    var recordingField = node('label', 'desktop-plugin-field');
+    recordingField.setAttribute('for', 'openscreen-video-recording');
+    recordingField.appendChild(node('span', '', tr('录屏', 'Recording')));
+    var recordingSelect = node('select');
+    recordingSelect.id = 'openscreen-video-recording';
+    recordingSelect.dataset.openScreenField = 'recording';
+    recordingSelect.setAttribute('aria-label', tr('选择录屏', 'Select a recording'));
+    recordingSelect.disabled = !canEdit || video.loadingRecordings || video.recordings.length === 0;
+    var recordingPlaceholder = node('option', '', video.loadingRecordings
+      ? tr('正在读取录屏…', 'Loading recordings…')
+      : video.recordings.length ? tr('选择录屏', 'Select a recording') : tr('没有可用录屏', 'No recordings available'));
+    recordingPlaceholder.value = '';
+    recordingSelect.appendChild(recordingPlaceholder);
+    video.recordings.forEach(function (recording) {
+      var option = node('option', '', openScreenRecordingLabel(recording));
+      option.value = recording.recordingId;
+      option.selected = recording.recordingId === video.selectedRecordingId;
+      recordingSelect.appendChild(option);
+    });
+    recordingField.appendChild(recordingSelect);
+    body.appendChild(recordingField);
+
+    if (video.supported !== false && !video.loadingBots && video.bots.length === 0) {
+      body.appendChild(node('p', 'desktop-plugin-contribution-status', tr(
+        '没有可选择的 BOT。', 'No Bots are available.'
+      )));
+    } else if (video.selectedBotId && !video.loadingRecordings && video.recordings.length === 0 && !video.error) {
+      body.appendChild(node('p', 'desktop-plugin-contribution-status', tr(
+        '这个 BOT 还没有可处理的录屏。', 'This Bot has no recordings to process yet.'
+      )));
+    }
+
+    var captionField = node('label', 'desktop-plugin-field');
+    captionField.appendChild(node('span', '', tr('字幕', 'Captions')));
+    var captions = node('input');
+    captions.type = 'checkbox';
+    captions.id = 'openscreen-video-captions';
+    captions.dataset.openScreenField = 'captions';
+    captions.checked = video.captions;
+    captions.disabled = !canEdit;
+    captions.setAttribute('aria-label', tr('添加字幕', 'Add captions'));
+    if (captionsNeedModel) captions.setAttribute('aria-describedby', 'openscreen-video-model-note');
+    var captionControl = node('span');
+    captionControl.appendChild(captions);
+    captionField.appendChild(captionControl);
+    body.appendChild(captionField);
+
+    var annotationField = node('label', 'desktop-plugin-field');
+    annotationField.setAttribute('for', 'openscreen-video-annotation');
+    annotationField.appendChild(node('span', '', tr('标注文字', 'Annotation')));
+    var annotation = node('textarea');
+    annotation.id = 'openscreen-video-annotation';
+    annotation.dataset.openScreenField = 'annotation';
+    annotation.maxLength = 500;
+    annotation.value = video.annotation;
+    annotation.disabled = !canEdit;
+    annotation.setAttribute('aria-label', tr('可选标注文字', 'Optional annotation'));
+    annotation.placeholder = tr('可留空', 'Optional');
+    annotationField.appendChild(annotation);
+    body.appendChild(annotationField);
+
+    var actions = node('div', 'desktop-plugin-invoke-actions');
+    if (video.supported !== false && video.errorScope === 'bots') {
+      actions.appendChild(openscreenVideoButton(tr('重试读取 BOT', 'Retry Bot list'), 'video-retry-bots', 'openscreen-video-retry-bots', busy));
+    } else if (video.supported !== false && video.errorScope === 'recordings') {
+      actions.appendChild(openscreenVideoButton(tr('重试读取录屏', 'Retry recordings'), 'video-retry-recordings', 'openscreen-video-retry-recordings', busy));
+    }
+    if (processing) {
+      actions.appendChild(openscreenVideoButton(
+        video.canceling || video.cancelRequested ? tr('正在停止…', 'Stopping…') : tr('停止处理', 'Stop processing'),
+        'video-cancel', 'openscreen-video-cancel', video.canceling || video.cancelRequested, 'danger'
+      ));
+    } else {
+      var processButton = openscreenVideoButton(
+        tr('处理并保存', 'Process and save'), 'video-process', 'openscreen-video-process',
+        !canEdit || video.loadingBots || video.loadingRecordings || !video.selectedBotId || !video.selectedRecordingId || captionsNeedModel, 'primary'
+      );
+      if (captionsNeedModel) processButton.setAttribute('aria-describedby', 'openscreen-video-model-note');
+      actions.appendChild(processButton);
+    }
+    body.appendChild(actions);
+    row.appendChild(body);
+    return row;
+  }
+
+  function callOpenScreenVideo(request) {
+    var method = openscreenVideoMethod();
+    if (!method) {
+      var error = new Error(tr('此 OpenBot 桌面版没有录屏处理接口。', 'This OpenBot desktop build does not provide recording processing.'));
+      error.code = 'OPENSCREEN_BRIDGE_UNAVAILABLE';
+      return Promise.reject(error);
+    }
+    state.openScreen.video.supported = true;
+    return Promise.resolve().then(function () {
+      return method.call(root.grokbot, request);
+    }).then(function (result) {
+      if (!result || result.ok !== true) throw openscreenFailure(result, tr('OpenScreen 操作未完成。', 'The OpenScreen action did not complete.'));
+      return result;
+    });
+  }
+
+  function loadOpenScreenRecordings(botId) {
+    var video = state.openScreen.video;
+    video.selectedBotId = botId || '';
+    video.selectedRecordingId = '';
+    video.recordings = [];
+    video.error = '';
+    video.errorScope = '';
+    video.feedback = '';
+    var request = ++video.recordingRequest;
+    if (!botId || video.supported === false) {
+      video.loadingRecordings = false;
+      render();
+      return Promise.resolve(false);
+    }
+    video.loadingRecordings = true;
+    render();
+    return callOpenScreenVideo({ action: 'listRecordings', botId: botId }).then(function (result) {
+      if (request !== video.recordingRequest) return false;
+      if (!Array.isArray(result.recordings)) throw new Error(tr('录屏列表格式无效。', 'The recording list is invalid.'));
+      video.recordings = result.recordings.filter(function (item) {
+        return isRecord(item) && (typeof item.recordingId === 'string' || typeof item.recordingId === 'number');
+      }).map(function (item) {
+        return {
+          recordingId: String(item.recordingId),
+          at: typeof item.at === 'string' ? item.at : '',
+          durationSeconds: item.durationSeconds,
+          targetName: typeof item.targetName === 'string' ? item.targetName : ''
+        };
+      });
+      if (video.recordings.length) video.selectedRecordingId = video.recordings[0].recordingId;
+      callOpenScreenVideo({action:'listJobs',botId:botId}).then(function(receipt){
+        if(request!==video.recordingRequest||!Array.isArray(receipt.jobs)||!receipt.jobs.length)return;
+        var last=receipt.jobs[0];if(last.state==='unknown')video.feedback=tr('上次处理结果未知，请检查保存位置后再操作。','The previous result is unknown; inspect the save location before retrying.');
+        else if(last.state==='running'||last.state==='cancelling'){video.processing=true;video.jobId=last.id;video.feedback=tr('已有处理正在进行。','Processing is already running.');var resumed=++video.processRequest;watchOpenScreenJob(last.id,botId,resumed).catch(function(){video.error=tr('无法确认处理结果。','Could not confirm the result.');}).then(function(){if(resumed===video.processRequest){video.processing=false;video.jobId=null;render();}});}
+        render();
+      }).catch(function(){if(request===video.recordingRequest){video.error=tr('无法读取处理记录。','Could not read processing history.');render();}});
+      video.error = '';
+      video.errorScope = '';
+      render();
+      return true;
+    }).catch(function (error) {
+      if (request !== video.recordingRequest) return false;
+      var bridgeUnavailable = error && error.code === 'OPENSCREEN_BRIDGE_UNAVAILABLE';
+      video.supported = bridgeUnavailable ? false : true;
+      video.error = bridgeUnavailable ? '' : safeError(error, tr('无法读取录屏列表。', 'Could not read recordings.'));
+      video.errorScope = 'recordings';
+      return false;
+    }).then(function (result) {
+      if (request === video.recordingRequest) {
+        video.loadingRecordings = false;
+        render();
+      }
+      return result;
+    });
+  }
+
+  function loadOpenScreenBots() {
+    var video = state.openScreen.video;
+    if (video.processing) return Promise.resolve(false);
+    var request = ++video.botRequest;
+    video.loadingBots = true;
+    video.error = '';
+    video.errorScope = '';
+    video.feedback = '';
+    render();
+    return callOpenScreenVideo({ action: 'listBots' }).then(function (result) {
+      if (request !== video.botRequest) return false;
+      if (!Array.isArray(result.bots)) throw new Error(tr('BOT 列表格式无效。', 'The Bot list is invalid.'));
+      video.bots = result.bots.filter(function (item) {
+        return isRecord(item) && (typeof item.id === 'string' || typeof item.id === 'number');
+      }).map(function (item) {
+        var id = String(item.id);
+        return { id: id, name: typeof item.name === 'string' && item.name.trim() ? item.name.slice(0, 160) : id };
+      });
+      if (!video.bots.some(function (bot) { return bot.id === video.selectedBotId; })) {
+        video.selectedBotId = video.bots.length ? video.bots[0].id : '';
+      }
+      video.loadingBots = false;
+      render();
+      return loadOpenScreenRecordings(video.selectedBotId);
+    }).catch(function (error) {
+      if (request !== video.botRequest) return false;
+      var bridgeUnavailable = error && error.code === 'OPENSCREEN_BRIDGE_UNAVAILABLE';
+      video.supported = bridgeUnavailable ? false : true;
+      video.bots = [];
+      video.recordings = [];
+      video.selectedBotId = '';
+      video.selectedRecordingId = '';
+      video.error = bridgeUnavailable ? '' : safeError(error, tr('无法读取 BOT 列表。', 'Could not read the Bot list.'));
+      video.errorScope = 'bots';
+      return false;
+    }).then(function (result) {
+      if (request === video.botRequest) {
+        video.loadingBots = false;
+        render();
+      }
+      return result;
+    });
+  }
+
+  function loadOpenScreenResources() {
+    if (state.openScreen.loaded) return;
+    state.openScreen.loaded = true;
+    openScreenEngineAction('status');
+    loadOpenScreenBots();
+  }
+
+  function openScreenEngineAction(action) {
+    var engine = state.openScreen.engine;
+    if (action === 'cancel-model') return cancelOpenScreenModel();
+    if (action === 'cancel-engine') return cancelOpenScreenEngineDownload();
+    if (engine.action) return Promise.resolve(false);
+    var method = openscreenEngineMethod();
+    if (!method) {
+      engine.supported = false;
+      engine.error = '';
+      render();
+      return Promise.resolve(false);
+    }
+    engine.supported = true;
+    engine.action = action;
+    if (action === 'prepare-model' || action === 'install' || action === 'upgrade') {
+      engine.operationRequest++;
+      engine.canceling = false;
+      engine.cancelRequested = false;
+    }
+    engine.error = '';
+    engine.feedback = '';
+    render();
+    var canceledWork = false;
+    return Promise.resolve().then(function () {
+      return method.call(root.grokbot, { action: action });
+    }).then(function (result) {
+      if (!result || result.ok !== true) throw openscreenFailure(result, tr('OpenScreen 操作未完成。', 'The OpenScreen action did not complete.'));
+      if (isRecord(result.status)) {
+        engine.status = result.status;
+      } else if (action !== 'status') {
+        return Promise.resolve(method.call(root.grokbot, { action: 'status' })).then(function (statusResult) {
+          if (!statusResult || statusResult.ok !== true || !isRecord(statusResult.status)) {
+            throw openscreenFailure(statusResult, tr('OpenScreen 操作已返回，但状态暂时无法确认。', 'The OpenScreen action returned, but its state could not be confirmed.'));
+          }
+          engine.status = statusResult.status;
+          return statusResult;
+        });
+      } else {
+        throw new Error(tr('OpenScreen 状态格式无效。', 'The OpenScreen status is invalid.'));
+      }
+      return result;
+    }).then(function (result) {
+      if (action !== 'status' && !canceledWork) {
+        engine.feedback = result && typeof result.message === 'string' && result.message
+          ? result.message.slice(0, 500)
+          : action === 'check' ? tr('OpenScreen 状态已刷新。', 'OpenScreen status refreshed.')
+            : action === 'install' ? tr('OpenScreen 运行环境安装完成。', 'OpenScreen runtime installation completed.')
+              : action === 'upgrade' ? tr('OpenScreen 运行环境升级完成。', 'OpenScreen runtime upgrade completed.')
+                : action === 'rollback' ? tr('OpenScreen 运行环境已回退。', 'OpenScreen runtime rolled back.')
+                  : action === 'prepare-model' ? tr('字幕模型已准备。', 'Captions model prepared.') : '';
+      }
+      return true;
+    }).catch(function (error) {
+      if ((action === 'prepare-model' || action === 'install' || action === 'upgrade') && engine.cancelRequested && error && error.code === 'CANCELLED') {
+        canceledWork = true;
+        engine.error = '';
+        engine.feedback = action === 'prepare-model'
+          ? tr('字幕模型准备已停止。', 'Captions model preparation stopped.')
+          : tr('运行环境下载已停止。', 'Runtime download stopped.');
+        return Promise.resolve().then(function () {
+          return method.call(root.grokbot, { action: 'status' });
+        }).then(function (statusResult) {
+          if (statusResult && statusResult.ok === true && isRecord(statusResult.status)) engine.status = statusResult.status;
+          return false;
+        }).catch(function () { return false; });
+      }
+      engine.error = safeError(error, tr('OpenScreen 操作未完成。', 'The OpenScreen action did not complete.'));
+      return false;
+    }).then(function (result) {
+      engine.action = '';
+      if (action === 'prepare-model' || action === 'install' || action === 'upgrade') {
+        engine.canceling = false;
+        engine.cancelRequested = false;
+      }
+      render();
+      return result;
+    });
+  }
+
+  function cancelOpenScreenModel() {
+    var engine = state.openScreen.engine;
+    if (engine.action !== 'prepare-model' || engine.canceling || engine.cancelRequested) return Promise.resolve(false);
+    var method = openscreenEngineMethod();
+    if (!method) return Promise.resolve(false);
+    var operationRequest = engine.operationRequest;
+    engine.canceling = true;
+    engine.error = '';
+    engine.feedback = '';
+    render();
+    return Promise.resolve().then(function () {
+      return method.call(root.grokbot, { action: 'cancel-model' });
+    }).then(function (result) {
+      if (!result || result.ok !== true) throw openscreenFailure(result, tr('无法停止字幕模型准备。', 'Could not stop captions model preparation.'));
+      if (engine.operationRequest !== operationRequest || engine.action !== 'prepare-model') return false;
+      if (isRecord(result.status)) engine.status = result.status;
+      if (engine.status && engine.status.modelReady === true) {
+        engine.feedback = result.message || tr('字幕模型已准备。', 'Captions model prepared.');
+      } else {
+        engine.cancelRequested = true;
+        engine.feedback = result.message || tr('正在停止字幕模型准备…', 'Stopping captions model preparation…');
+      }
+      return true;
+    }).catch(function (error) {
+      if (engine.operationRequest !== operationRequest || engine.action !== 'prepare-model') return false;
+      engine.error = safeError(error, tr('无法停止字幕模型准备。', 'Could not stop captions model preparation.'));
+      return false;
+    }).then(function (result) {
+      if (engine.operationRequest === operationRequest && engine.action === 'prepare-model') {
+        engine.canceling = false;
+        render();
+      }
+      return result;
+    });
+  }
+
+  function cancelOpenScreenEngineDownload() {
+    var engine = state.openScreen.engine;
+    if (engine.action !== 'install' && engine.action !== 'upgrade') return Promise.resolve(false);
+    if (engine.canceling || engine.cancelRequested) return Promise.resolve(false);
+    var method = openscreenEngineMethod();
+    if (!method) return Promise.resolve(false);
+    var operation = engine.action;
+    var operationRequest = engine.operationRequest;
+    engine.canceling = true;
+    engine.error = '';
+    engine.feedback = '';
+    render();
+    return Promise.resolve().then(function () {
+      return method.call(root.grokbot, { action: 'cancel-engine' });
+    }).then(function (result) {
+      if (!result || result.ok !== true) throw openscreenFailure(result, tr('无法停止运行环境下载。', 'Could not stop runtime download.'));
+      if (engine.operationRequest !== operationRequest || engine.action !== operation) return false;
+      if (isRecord(result.status)) engine.status = result.status;
+      engine.cancelRequested = true;
+      engine.feedback = result.message || tr('正在停止运行环境下载…', 'Stopping runtime download…');
+      return true;
+    }).catch(function (error) {
+      if (engine.operationRequest !== operationRequest || engine.action !== operation) return false;
+      engine.error = safeError(error, tr('无法停止运行环境下载。', 'Could not stop runtime download.'));
+      return false;
+    }).then(function (result) {
+      if (engine.operationRequest === operationRequest && engine.action === operation) {
+        engine.canceling = false;
+        render();
+      }
+      return result;
+    });
+  }
+
+  function watchOpenScreenJob(id,botId,request){
+    var video=state.openScreen.video;return new Promise(function(resolve){root.setTimeout(resolve,500);}).then(function(){return callOpenScreenVideo({action:'status',botId:botId,jobId:id});}).then(function(result){if(request!==video.processRequest)return false;if(['running','cancelling'].indexOf(result.state)>=0)return watchOpenScreenJob(id,botId,request);video.feedback=result.message||({'completed':tr('处理完成。','Processing completed.'),'cancelled':tr('已停止处理。','Processing stopped.'),'unknown':tr('结果未知，请检查后再操作。','Result unknown; inspect before retrying.'),'expired':tr('结果已过期。','Result expired.')})[result.state]||tr('处理未完成。','Processing did not complete.');return result.state==='completed';});
+  }
+  function processOpenScreenVideo() {
+    var video = state.openScreen.video;
+    if (video.processing || !video.selectedBotId || !video.selectedRecordingId) return Promise.resolve(false);
+    var request = ++video.processRequest;
+    var input = {
+      action: 'process', botId: video.selectedBotId, recordingId: video.selectedRecordingId,
+      captions: !!video.captions, annotation: String(video.annotation || '').trim()
+    };
+    video.processing = true;
+    video.canceling = false;
+    video.cancelRequested = false;
+    video.error = '';
+    video.errorScope = '';
+    video.feedback = '';
+    render();
+    function poll(id){return watchOpenScreenJob(id,input.botId,request);}
+    return callOpenScreenVideo(input).then(function(result){if(request!==video.processRequest)return false;if(result.canceled){video.feedback=tr('已取消。','Cancelled.');return false;}video.jobId=result.id;return poll(result.id);}).catch(function(error){if(request===video.processRequest){video.error=safeError(error,tr('结果无法确认，请检查后再操作。','Result cannot be confirmed; inspect before retrying.'));video.errorScope='process';}return false;}).then(function(result){if(request===video.processRequest){video.processing=false;video.canceling=false;video.cancelRequested=false;video.jobId=null;render();}return result;});
+  }
+  function cancelOpenScreenVideo(){
+    var video=state.openScreen.video;if(!video.processing||video.canceling||!video.jobId)return Promise.resolve(false);video.canceling=true;render();
+    return callOpenScreenVideo({action:'cancel',botId:video.selectedBotId,jobId:video.jobId}).then(function(){video.cancelRequested=true;return true;}).catch(function(error){video.error=safeError(error,tr('无法停止处理。','Could not stop processing.'));return false;}).then(function(result){video.canceling=false;render();return result;});
+  }
+
   function renderPlugin(plugin, index) {
     var row = node('section', 'desktop-plugin-row');
     row.dataset.pluginId = String(plugin.id || '');
@@ -566,11 +1264,26 @@
         if (plugin && typeof plugin === 'object') els.list.appendChild(renderPlugin(plugin, index));
       });
     }
+    els.list.appendChild(renderOpenScreenEngine());
+    els.list.appendChild(renderOpenScreenVideo());
     if (els.refresh) els.refresh.disabled = state.loading || state.committing || !!state.action;
     if (els.importFile) els.importFile.disabled = state.loading || state.committing || !!state.action || !!state.proposal;
     if (state.proposal) renderProposal();
     if (focusId) {
-      var restore = doc.getElementById(focusId);
+      var restoreId = focusId;
+      if (focusId === 'openscreen-video-process' && state.openScreen.video.processing) restoreId = 'openscreen-video-cancel';
+      else if (focusId === 'openscreen-video-cancel' && !state.openScreen.video.processing) restoreId = 'openscreen-video-process';
+      var restore = doc.getElementById(restoreId);
+      if (restore && restore.disabled) restore = null;
+      if (!restore && (focusId === 'openscreen-engine-cancel-model' || focusId === 'openscreen-engine-cancel-engine')) {
+        var engineAction = state.openScreen.engine.action;
+        var engineWorkActive = engineAction === 'prepare-model' || engineAction === 'install' || engineAction === 'upgrade';
+        restore = doc.getElementById(engineWorkActive ? 'openscreen-engine-status' : 'openscreen-engine-check');
+      }
+      if (!restore && focusId.indexOf('openscreen-engine-') === 0) {
+        var engineCheck = doc.getElementById('openscreen-engine-check');
+        restore = engineCheck && !engineCheck.disabled ? engineCheck : doc.getElementById('openscreen-engine-status');
+      }
       if (restore && els.root.contains(restore)) restore.focus({ preventScroll: true });
     }
   }
@@ -840,6 +1553,17 @@
   }
 
   function handleClick(event) {
+    var openscreenTarget = event.target && event.target.closest ? event.target.closest('[data-open-screen-operation]') : null;
+    if (openscreenTarget && els.root.contains(openscreenTarget) && !openscreenTarget.disabled) {
+      var openscreenOperation = openscreenTarget.dataset.openScreenOperation;
+      if (openscreenOperation.indexOf('engine-') === 0) {
+        openScreenEngineAction(openscreenOperation.slice('engine-'.length));
+      } else if (openscreenOperation === 'video-retry-bots') loadOpenScreenBots();
+      else if (openscreenOperation === 'video-retry-recordings') loadOpenScreenRecordings(state.openScreen.video.selectedBotId);
+      else if (openscreenOperation === 'video-process') processOpenScreenVideo();
+      else if (openscreenOperation === 'video-cancel') cancelOpenScreenVideo();
+      return;
+    }
     var contributionTarget = event.target && event.target.closest ? event.target.closest('[data-plugin-contribution-operation]') : null;
     if (contributionTarget && els.root.contains(contributionTarget) && !contributionTarget.disabled) {
       var contributionOperation = contributionTarget.dataset.pluginContributionOperation;
@@ -866,6 +1590,29 @@
     var pluginId = target.dataset.pluginId || '';
     if (operation === 'cancel-download') { cancelDownload(pluginId); return; }
     prepareOperation(pluginId, operation);
+  }
+
+  function handleOpenScreenChange(event) {
+    var target = event.target;
+    if (!target || !target.dataset || !target.dataset.openScreenField) return;
+    var video = state.openScreen.video;
+    if (target.dataset.openScreenField === 'bot') {
+      loadOpenScreenRecordings(target.value);
+    } else if (target.dataset.openScreenField === 'recording') {
+      video.selectedRecordingId = target.value || '';
+      video.feedback = '';
+      video.error = '';
+      render();
+    } else if (target.dataset.openScreenField === 'captions') {
+      video.captions = !!target.checked;
+      render();
+    }
+  }
+
+  function handleOpenScreenInput(event) {
+    var target = event.target;
+    if (!target || !target.dataset || target.dataset.openScreenField !== 'annotation') return;
+    state.openScreen.video.annotation = String(target.value || '').slice(0, 500);
   }
 
   function handleContributionChange(event) {
@@ -1001,12 +1748,15 @@
     append(els.root, header, els.message, els.list, els.dialog);
     els.root.addEventListener('click', handleClick);
     els.root.addEventListener('change', handleContributionChange);
+    els.root.addEventListener('change', handleOpenScreenChange);
     els.root.addEventListener('input', handleContributionInput);
+    els.root.addEventListener('input', handleOpenScreenInput);
     setMessage(tr('打开此页时读取插件列表。', 'Plugin list will load when this section opens.'), 'idle');
 
     var panel = doc.getElementById('set-panel-apps');
     if (panel && typeof root.MutationObserver === 'function') {
       state.observer = new root.MutationObserver(function () {
+        if (!panel.hidden) loadOpenScreenResources();
         if (!panel.hidden && !state.ready && !state.loading) readList().then(function () {
           setMessage(tr('插件列表已读取。', 'Plugin list loaded.'), 'ok');
         }).catch(function (error) {
@@ -1037,6 +1787,7 @@
       if (!build()) return;
       var panel = doc.getElementById('set-panel-apps');
       if (panel && !panel.hidden) {
+        loadOpenScreenResources();
         readList().then(function () { setMessage(tr('插件列表已读取。', 'Plugin list loaded.'), 'ok'); }).catch(function (error) {
           setMessage(safeError(error, tr('无法读取插件列表。', 'Could not read the plugin list.')), 'error');
         });

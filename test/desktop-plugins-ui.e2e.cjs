@@ -51,8 +51,23 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
         { ...plugin('desktop-capture', 'DSH Desktop Capture', false, null, '0.5.0', null, false,
           ['capture.observe', 'capture.record', 'capture.demo', 'capture.narrate']), legacy: { version: '0.4.0', enabledIntent: true } }
       ];
+      const openScreenStatus = { installed: false, version: null, availableVersion: '1.0.0', latestVersion: null,
+        previousVersion: null, busy: false, modelReady: false, updateReviewed: null, updateReason: '' };
       const fixture = window.__fixture = { state, plugins, requests: [], listeners: [], proposals: Object.create(null),
         proposalId: 0, failNextPrepare: false, failNextCommit: false, contributionRequests: [], failNextContributionInvoke: false, imports: 0, importResult: 'cancel',
+        openScreenStatus, openScreenEngineRequests: [], openScreenVideoRequests: [], failNextOpenScreenEngineAction: false,
+        failNextOpenScreenProcess: false, pendingOpenScreenProcess: null,
+        deferOpenScreenModelPreparation: false, finishOpenScreenModelPreparation: null,
+        deferOpenScreenInstall: false, finishOpenScreenInstall: null,
+        deferOpenScreenUpgrade: false, finishOpenScreenUpgrade: null,
+        openScreenBots: [{ id: 'bot-alpha', name: '录屏伙伴 A' }, { id: 'bot-beta', name: '录屏伙伴 B' }],
+        openScreenRecordings: {
+          'bot-alpha': [{ recordingId: 'recording-alpha-1', at: '2026-11-02 09:15', durationSeconds: 65, targetName: '桌面' }],
+          'bot-beta': [
+            { recordingId: 'recording-beta-1', at: '2026-11-02 10:20', durationSeconds: 132, targetName: '代码窗口' },
+            { recordingId: 'recording-beta-2', at: '2026-11-02 10:42', durationSeconds: 48, targetName: '设置页' }
+          ]
+        },
         contributions: [
           { pluginId: 'superterminal', id: 'terminal.list', title: '列出本机终端', description: '读取已打开的本机终端。', kind: 'tools',
             input: { type: 'object', properties: { terminalId: { type: 'string', title: '终端编号' } }, additionalProperties: false }, capabilities: ['terminal.read'], managedBy: null },
@@ -67,6 +82,7 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
         saveState: async next => { Object.assign(state, next); return { ok: true }; },
         getConfig: async () => ({ hasKey: false, profiles: [], model: 'fixture' }), channelStatus: async () => ({}),
         listTasks: async () => ({ ok: true, tasks: [] }), listAgents: async () => ({ ok: true, agents: [] }),
+        superbotStatus: async () => ({ enabled: false }), superbotSetEnabled: async enabled => ({ enabled: !!enabled }),
         listCreationExecutors: async () => ({ ok: true, defaultExecutorId: 'dsh', executors }),
         createBot: async request => ({ ok: true, botId: 'created', state }), onDelta: noop, onDone: noop, onError: noop,
         onStatus: noop, onChannelStatus: noop, onChannelMessage: noop, onTaskUpdate: noop,
@@ -138,8 +154,98 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
             return { ok: true, result: { text: '<img onerror="ignored">', botId: input.botId, accepted: true } };
           }
           return { ok: false, message: '未知插件功能操作' };
+        },
+        openScreenEngineAction: async request => {
+          const action = request && request.action;
+          fixture.openScreenEngineRequests.push(action);
+          if (fixture.failNextOpenScreenEngineAction) {
+            fixture.failNextOpenScreenEngineAction = false;
+            return { ok: false, message: 'OpenScreen 引擎暂时无法更新' };
+          }
+          if (action === 'status' || action === 'check') return { ok: true, status: copy(fixture.openScreenStatus) };
+          const status = fixture.openScreenStatus;
+          const installTarget = status.availableVersion || status.latestVersion;
+          const latestTarget = status.latestVersion || status.availableVersion;
+          if (action === 'install') {
+            if (!installTarget) return { ok: false, message: '已审核安装版本不可用' };
+            if (fixture.deferOpenScreenInstall) {
+              status.busy = true;
+              return new Promise(resolve => {
+                fixture.finishOpenScreenInstall = canceled => {
+                  status.busy = false;
+                  if (canceled) resolve({ ok: false, code: 'CANCELLED', message: '运行环境下载已取消' });
+                  else {
+                    status.installed = true; status.version = installTarget; status.previousVersion = null;
+                    resolve({ ok: true, status: copy(status), message: '测试安装完成' });
+                  }
+                };
+              });
+            }
+            status.installed = true; status.version = installTarget; status.previousVersion = null;
+          } else if (action === 'upgrade') {
+            if (!latestTarget || status.updateReviewed !== true) return { ok: false, message: status.updateReason || '版本尚未完成核验' };
+            if (fixture.deferOpenScreenUpgrade) {
+              status.busy = true;
+              return new Promise(resolve => {
+                fixture.finishOpenScreenUpgrade = canceled => {
+                  status.busy = false;
+                  if (canceled) resolve({ ok: false, code: 'CANCELLED', message: '运行环境下载已取消' });
+                  else {
+                    status.previousVersion = status.version; status.version = latestTarget;
+                    resolve({ ok: true, status: copy(status), message: '测试升级完成' });
+                  }
+                };
+              });
+            }
+            status.previousVersion = status.version; status.version = latestTarget;
+          } else if (action === 'rollback') {
+            if (!status.previousVersion) return { ok: false, message: '没有可回退版本' };
+            const current = status.version; status.version = status.previousVersion; status.previousVersion = current;
+          } else if (action === 'prepare-model') {
+            if (!status.installed) return { ok: false, message: '请先安装 OpenScreen 运行环境' };
+            status.busy = true;
+            if (fixture.deferOpenScreenModelPreparation) {
+              return new Promise(resolve => {
+                fixture.finishOpenScreenModelPreparation = canceled => {
+                  status.modelReady = !canceled; status.busy = false;
+                  resolve(canceled
+                    ? { ok: false, code: 'CANCELLED', message: '字幕模型准备已取消' }
+                    : { ok: true, status: copy(status), message: '字幕模型已准备' });
+                };
+              });
+            }
+            status.modelReady = true; status.busy = false;
+          } else if (action === 'cancel-model') {
+            if (!status.busy) return { ok: true, status: copy(status) };
+            return { ok: true, status: copy(status), message: '正在停止字幕模型准备' };
+          } else if (action === 'cancel-engine') {
+            if (!status.busy) return { ok: true, status: copy(status) };
+            return { ok: true, status: copy(status), message: '正在停止运行环境下载' };
+          } else return { ok: false, message: '未知 OpenScreen 引擎操作' };
+          return { ok: true, status: copy(status), message: action === 'install' ? '测试安装完成' : action === 'upgrade' ? '测试升级完成' : action === 'rollback' ? '测试回退完成' : action === 'prepare-model' ? '字幕模型已准备' : '' };
+        },
+        openScreenVideoAction: async request => {
+          const action = request && request.action;
+          fixture.openScreenVideoRequests.push(copy(request));
+          if (action === 'listBots') return { ok: true, bots: copy(fixture.openScreenBots) };
+          if (action === 'listJobs') return {ok:true,jobs:[]};
+          if (action === 'listRecordings') return { ok: true, recordings: copy(fixture.openScreenRecordings[request.botId] || []) };
+          if (action === 'process') {
+            if (fixture.failNextOpenScreenProcess) {
+              fixture.failNextOpenScreenProcess = false;
+              return { ok: false, message: 'OpenScreen 插件尚未安装，请先在桌面插件列表中安装' };
+            }
+            fixture.pendingOpenScreenProcess = 'running'; return {ok:true,id:'a'.repeat(32),state:'running'};
+          }
+          if (action === 'status') return {ok:true,state:fixture.pendingOpenScreenProcess || 'cancelled',message:fixture.pendingOpenScreenProcess ? '' : '处理已停止'};
+          if (action === 'cancel') {fixture.pendingOpenScreenProcess=null;return {ok:true,state:'cancelled'};}
+          return { ok: false, message: '未知 OpenScreen 视频操作' };
         }
       };
+      if (new URLSearchParams(location.search).get('openscreenUnavailable') === '1') {
+        delete window.grokbot.openScreenEngineAction;
+        delete window.grokbot.openScreenVideoAction;
+      }
     });
 
     const url = pathToFileURL(path.join(root, 'renderer/index.html')).href + '?uiLanguage=zh-CN';
@@ -163,6 +269,126 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
     await manager.locator('#desktop-plugin-import-file').click();
     await page.waitForFunction(() => document.getElementById('desktop-plugins-message').textContent.includes('签名目录不可信'));
     check('签名错误保留未安装状态并恢复文件入口', !await manager.locator('#desktop-plugin-import-file').isDisabled() && await page.evaluate(() => !window.__fixture.plugins[1].installed && window.__fixture.imports === 2));
+
+    const engineRow = manager.locator('.desktop-openscreen-engine');
+    const videoRow = manager.locator('.desktop-openscreen-video');
+    await engineRow.waitFor();
+    await page.waitForFunction(() => window.__fixture.openScreenEngineRequests.includes('status'));
+    await page.waitForFunction(() => document.querySelector('#openscreen-video-recording option[value="recording-alpha-1"]'));
+    check('OpenScreen 状态来自引擎桥，不会把未安装状态显示成已安装', (await engineRow.innerText()).includes('未安装') && (await engineRow.innerText()).includes('1.0.0'));
+    check('录屏入口只列出 BOT 与录屏 ID 对应的选项', await videoRow.locator('#openscreen-video-bot option').count() === 3 && await videoRow.locator('#openscreen-video-recording option').count() === 2 && await videoRow.locator('input[type="file"]').count() === 0);
+    await videoRow.scrollIntoViewIfNeeded();
+    await shot(page, 'openscreen-video-selection');
+
+    check('初次安装的固定已审核版本不依赖上游检查结果', await engineRow.locator('#openscreen-engine-install').isEnabled() && (await engineRow.innerText()).includes('可安装已审核版本 1.0.0'));
+    await page.evaluate(() => {
+      window.__fixture.openScreenStatus.latestVersion = '9.9.9';
+      window.__fixture.openScreenStatus.updateReviewed = false;
+      window.__fixture.openScreenStatus.updateReason = '此版本尚未完成兼容性核验';
+    });
+    await engineRow.locator('#openscreen-engine-check').click();
+    await page.waitForFunction(() => document.querySelector('.desktop-openscreen-engine')?.innerText.includes('上游最新版 9.9.9'));
+    check('首次安装仍显示固定已审核版本，同时明确展示未审核的上游最新版', await engineRow.locator('#openscreen-engine-install').isEnabled() && await engineRow.locator('#openscreen-engine-upgrade').count() === 0 && (await engineRow.innerText()).includes('上游最新版 9.9.9（未审核）'));
+    await engineRow.scrollIntoViewIfNeeded();
+    await shot(page, 'openscreen-engine-fixed-install-unreviewed-latest');
+
+    await page.evaluate(() => { window.__fixture.deferOpenScreenInstall = true; });
+    await engineRow.locator('#openscreen-engine-install').click();
+    await page.waitForFunction(() => window.__fixture.openScreenStatus.busy && window.__fixture.openScreenEngineRequests.includes('install'));
+    check('运行环境下载等待期间显示可操作的停止按钮', await engineRow.locator('#openscreen-engine-cancel-engine').isVisible() && await engineRow.locator('#openscreen-engine-cancel-engine').isEnabled());
+    await engineRow.scrollIntoViewIfNeeded();
+    await shot(page, 'openscreen-engine-install-downloading');
+    await engineRow.locator('#openscreen-engine-cancel-engine').focus();
+    await engineRow.locator('#openscreen-engine-cancel-engine').press('Enter');
+    await page.waitForFunction(() => window.__fixture.openScreenEngineRequests.includes('cancel-engine'));
+    check('键盘停止下载调用引擎 cancel-engine 并把焦点放在状态上，未调用视频 cancel', await engineRow.locator('#openscreen-engine-cancel-engine').isDisabled() && await page.evaluate(() => document.activeElement.id === 'openscreen-engine-status' && !window.__fixture.openScreenVideoRequests.some(item => item.action === 'cancel')));
+    await page.evaluate(() => window.__fixture.finishOpenScreenInstall(true));
+    await page.waitForFunction(() => document.querySelector('.desktop-openscreen-engine')?.innerText.includes('运行环境下载已停止') && document.querySelector('#openscreen-engine-status')?.textContent === '运行环境未安装');
+    check('取消安装保留未安装状态并恢复安装入口', await engineRow.locator('#openscreen-engine-install').isEnabled() && await engineRow.locator('#openscreen-engine-cancel-engine').count() === 0 && await page.evaluate(() => window.__fixture.openScreenStatus.version === null));
+    await page.evaluate(() => { window.__fixture.deferOpenScreenInstall = false; });
+    await engineRow.locator('#openscreen-engine-install').click();
+    await page.waitForFunction(() => window.__fixture.openScreenStatus.installed && window.__fixture.openScreenStatus.version === '1.0.0');
+    check('安装完成后按引擎回执显示版本', (await engineRow.innerText()).includes('当前运行环境版本 1.0.0'));
+    await page.evaluate(() => {
+      window.__fixture.openScreenStatus.latestVersion = '9.9.9';
+      window.__fixture.openScreenStatus.updateReviewed = false;
+      window.__fixture.openScreenStatus.updateReason = '此版本尚未完成兼容性核验';
+    });
+    await engineRow.locator('#openscreen-engine-check').click();
+    await page.waitForFunction(() => window.__fixture.openScreenEngineRequests.filter(action => action === 'check').length >= 2 && document.querySelector('.desktop-openscreen-engine')?.innerText.includes('上游最新版 9.9.9'));
+    check('已安装后未审核的上游最新版仍显示，但不生成升级入口', await engineRow.locator('#openscreen-engine-upgrade').count() === 0 && (await engineRow.innerText()).includes('上游最新版 9.9.9（未审核）') && (await engineRow.innerText()).includes('当前运行环境版本 1.0.0'));
+    await engineRow.scrollIntoViewIfNeeded();
+    await shot(page, 'openscreen-engine-unreviewed-version');
+    await page.evaluate(() => { window.__fixture.failNextOpenScreenEngineAction = true; });
+    await engineRow.locator('#openscreen-engine-check').click();
+    await page.waitForFunction(() => document.querySelector('.desktop-openscreen-engine .desktop-plugin-error')?.textContent.includes('暂时无法更新'));
+    check('引擎检查失败显示错误且不伪报升级完成', (await engineRow.innerText()).includes('暂时无法更新') && !(await engineRow.innerText()).includes('升级完成'));
+    await page.evaluate(() => {
+      window.__fixture.openScreenStatus.updateReviewed = true;
+      window.__fixture.openScreenStatus.updateReason = '';
+    });
+    await engineRow.locator('#openscreen-engine-check').click();
+    await engineRow.locator('#openscreen-engine-upgrade').waitFor({ state: 'visible' });
+    check('兼容性核验通过后开放明确版本的升级', !(await engineRow.locator('#openscreen-engine-upgrade').isDisabled()) && (await engineRow.innerText()).includes('升级运行环境至 9.9.9'));
+    await page.evaluate(() => { window.__fixture.deferOpenScreenUpgrade = true; });
+    await engineRow.locator('#openscreen-engine-upgrade').click();
+    await page.waitForFunction(() => window.__fixture.openScreenStatus.busy && window.__fixture.openScreenEngineRequests.includes('upgrade'));
+    check('运行环境升级下载期间仍可停止', await engineRow.locator('#openscreen-engine-cancel-engine').isVisible() && await engineRow.locator('#openscreen-engine-cancel-engine').isEnabled());
+    await engineRow.scrollIntoViewIfNeeded();
+    await shot(page, 'openscreen-engine-upgrade-downloading');
+    await engineRow.locator('#openscreen-engine-cancel-engine').click();
+    await page.waitForFunction(() => window.__fixture.openScreenEngineRequests.filter(action => action === 'cancel-engine').length === 2);
+    await page.evaluate(() => window.__fixture.finishOpenScreenUpgrade(true));
+    await page.waitForFunction(() => document.querySelector('.desktop-openscreen-engine')?.innerText.includes('运行环境下载已停止') && document.querySelector('#openscreen-engine-status')?.textContent === '运行环境已安装');
+    check('取消升级保留原版本并再次允许升级', await engineRow.locator('#openscreen-engine-upgrade').isEnabled() && await page.evaluate(() => window.__fixture.openScreenStatus.version === '1.0.0' && window.__fixture.openScreenStatus.previousVersion === null));
+    await page.evaluate(() => { window.__fixture.deferOpenScreenUpgrade = false; });
+    await engineRow.locator('#openscreen-engine-upgrade').click();
+    await page.waitForFunction(() => window.__fixture.openScreenStatus.version === '9.9.9');
+    check('升级后显示真实回退目标', (await engineRow.innerText()).includes('当前运行环境版本 9.9.9') && (await engineRow.innerText()).includes('可回退至 1.0.0'));
+    await engineRow.locator('#openscreen-engine-rollback').click();
+    await page.waitForFunction(() => window.__fixture.openScreenStatus.version === '1.0.0' && window.__fixture.openScreenStatus.previousVersion === '9.9.9');
+    check('回退操作使用宿主返回的上一版本', (await engineRow.innerText()).includes('当前运行环境版本 1.0.0'));
+
+    await page.evaluate(() => { window.__fixture.deferOpenScreenModelPreparation = true; });
+    await engineRow.locator('#openscreen-engine-prepare-model').click();
+    await page.waitForFunction(() => window.__fixture.openScreenStatus.busy && window.__fixture.openScreenEngineRequests.includes('prepare-model'));
+    check('字幕模型准备可能长时间等待时，独立停止按钮仍可点击', await engineRow.locator('#openscreen-engine-cancel-model').isVisible() && await engineRow.locator('#openscreen-engine-cancel-model').isEnabled());
+    await engineRow.scrollIntoViewIfNeeded();
+    await shot(page, 'openscreen-engine-model-preparing');
+    await engineRow.locator('#openscreen-engine-cancel-model').click();
+    await page.waitForFunction(() => window.__fixture.openScreenEngineRequests.includes('cancel-model'));
+    check('停止按钮调用引擎 cancel-model，未调用视频 cancel', await engineRow.locator('#openscreen-engine-cancel-model').isDisabled() && !(await page.evaluate(() => window.__fixture.openScreenVideoRequests.some(item => item.action === 'cancel'))));
+    await page.evaluate(() => window.__fixture.finishOpenScreenModelPreparation(true));
+    await page.waitForFunction(() => document.querySelector('.desktop-openscreen-engine')?.innerText.includes('字幕模型准备已停止'));
+    check('模型取消完成后恢复准备入口并保留未准备状态', await engineRow.locator('#openscreen-engine-prepare-model').isEnabled() && await engineRow.locator('#openscreen-engine-cancel-model').count() === 0 && await page.evaluate(() => window.__fixture.openScreenStatus.modelReady === false));
+    await page.evaluate(() => { window.__fixture.deferOpenScreenModelPreparation = false; });
+    await engineRow.locator('#openscreen-engine-prepare-model').click();
+    await page.waitForFunction(() => window.__fixture.openScreenStatus.modelReady === true && !document.getElementById('openscreen-engine-prepare-model'));
+    check('停止后可重新准备字幕模型', await page.evaluate(() => window.__fixture.openScreenEngineRequests.filter(action => action === 'prepare-model').length === 2));
+
+    await videoRow.locator('#openscreen-video-bot').selectOption('bot-beta');
+    await page.waitForFunction(() => document.querySelector('#openscreen-video-recording option[value="recording-beta-1"]'));
+    await videoRow.locator('#openscreen-video-recording').selectOption('recording-beta-2');
+    await videoRow.locator('#openscreen-video-captions').uncheck();
+    await videoRow.locator('#openscreen-video-annotation').fill('检查这一段的窗口切换');
+    check('选择另一 BOT 后读取其录屏并可关闭字幕', await videoRow.locator('#openscreen-video-recording option').count() === 3 && !(await videoRow.locator('#openscreen-video-captions').isChecked()));
+    await videoRow.scrollIntoViewIfNeeded();
+    await shot(page, 'openscreen-video-ready-to-process');
+    await videoRow.locator('#openscreen-video-process').click();
+    await page.waitForFunction(() => window.__fixture.openScreenVideoRequests.some(item => item.action === 'process'));
+    check('处理期间明确显示可操作的停止入口', await videoRow.locator('#openscreen-video-status').innerText() === '正在处理' && await videoRow.locator('#openscreen-video-cancel').isVisible() && await videoRow.locator('#openscreen-video-cancel').isEnabled());
+    const processRequest = await page.evaluate(() => window.__fixture.openScreenVideoRequests.find(item => item.action === 'process'));
+    check('处理请求只发送所选 BOT、录屏、字幕开关和标注', processRequest.botId === 'bot-beta' && processRequest.recordingId === 'recording-beta-2' && processRequest.captions === false && processRequest.annotation === '检查这一段的窗口切换');
+    await shot(page, 'openscreen-video-processing');
+    await videoRow.locator('#openscreen-video-cancel').click();
+    await page.waitForFunction(() => window.__fixture.openScreenVideoRequests.some(item => item.action === 'cancel'));
+    await page.waitForFunction(() => document.getElementById('openscreen-video-feedback')?.textContent === '处理已停止');
+    check('停止处理后显示取消结果', (await videoRow.innerText()).includes('处理已停止') && await videoRow.locator('#openscreen-video-process').isVisible());
+    await page.evaluate(() => { window.__fixture.failNextOpenScreenProcess = true; });
+    await videoRow.locator('#openscreen-video-captions').check();
+    await videoRow.locator('#openscreen-video-process').click();
+    await page.waitForFunction(() => document.querySelector('.desktop-openscreen-video .desktop-plugin-contribution-error')?.textContent.includes('OpenScreen 插件尚未安装'));
+    check('录屏处理失败显示原因且停止按钮退出处理中状态', (await videoRow.innerText()).includes('OpenScreen 插件尚未安装') && await videoRow.locator('#openscreen-video-process').isVisible() && await videoRow.locator('#openscreen-video-cancel').count() === 0);
 
     await terminalRow.locator('button').filter({ hasText: '更新到 2.0.0' }).click();
     const dialog = page.locator('#desktop-plugin-review');
@@ -248,13 +474,24 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
     await english.locator('#btn-settings').click();
     await english.locator('#set-tab-apps').click();
     await english.locator('#desktop-plugin-manager-section .desktop-plugin-row').first().waitFor();
-    await english.locator('#desktop-plugin-manager-section').scrollIntoViewIfNeeded();
+    await english.locator('.desktop-openscreen-video').scrollIntoViewIfNeeded();
     check('英文界面显示桌面插件和检查更新操作', (await english.locator('#desktop-plugin-manager-section').innerText()).includes('Desktop plugins') && (await english.locator('#desktop-plugin-manager-section').innerText()).includes('Check for updates'));
-    await shot(english, 'desktop-plugins-dark-en');
+    check('英文 OpenScreen 入口提供对应的引擎和录屏操作名称', (await english.locator('.desktop-openscreen-video').innerText()).includes('Recording post-processing') && (await english.locator('.desktop-openscreen-video').innerText()).includes('Process and save'));
+    await shot(english, 'openscreen-video-english');
+    await english.goto(pathToFileURL(path.join(root, 'renderer/index.html')).href + '?uiLanguage=en&openscreenUnavailable=1');
+    await english.locator('#btn-settings').waitFor();
+    await english.locator('#btn-settings').click();
+    await english.locator('#set-tab-apps').click();
+    await english.waitForFunction(() => document.querySelector('#openscreen-engine-status')?.textContent === 'Unavailable' && document.querySelector('.desktop-openscreen-video')?.textContent.includes('does not provide recording processing'));
+    const unavailableVideoText = await english.locator('.desktop-openscreen-video').innerText();
+    check('缺少 bridge 时只显示一份不可用提示且不提供伪造安装或重试入口', unavailableVideoText.split('does not provide recording processing').length === 2 && await english.locator('.desktop-openscreen-engine #openscreen-engine-install').count() === 0 && await english.locator('.desktop-openscreen-video #openscreen-video-process').isDisabled() && await english.locator('#openscreen-video-retry-bots').count() === 0);
+    await english.locator('.desktop-openscreen-video').scrollIntoViewIfNeeded();
+    await shot(english, 'openscreen-bridge-unavailable');
     await english.close();
 
     const source = fs.readFileSync(path.join(root, 'renderer/openbot-desktop-plugins.js'), 'utf8');
     check('插件名、错误和功能说明采用安全文本节点渲染', !/\.innerHTML\s*=|\.insertAdjacentHTML\s*\(/.test(source));
+    if (errors.length) console.log('Renderer errors:', JSON.stringify(errors));
     check('合成桥接页面无 renderer 运行错误', errors.length === 0);
     fs.writeFileSync(path.join(output, 'verification.json'), JSON.stringify({
       scope: 'Production renderer in headless Chromium with a synthetic in-memory desktopPluginAction bridge; no Electron, real profile, account, or plugin host',

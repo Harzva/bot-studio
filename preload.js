@@ -164,6 +164,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   desktopPluginAction: request => ipcRenderer.invoke('desktop-plugin:action', request),
   importDesktopPlugin: () => ipcRenderer.invoke('desktop-plugin:import-local'),
   desktopPluginContribution: request => ipcRenderer.invoke('desktop-plugin:contribution', request),
+  openScreenEngineAction: request => ipcRenderer.invoke('openscreen:engine', request),
+  openScreenVideoAction: request => ipcRenderer.invoke('openscreen:video', request),
   onDesktopPluginChanged: cb => subscribe('desktop-plugin:changed', cb),
   capturePluginDownload: () => ipcRenderer.invoke('capture-plugin:download'),
   capturePluginCancelDownload: () => ipcRenderer.invoke('capture-plugin:cancel-download'),

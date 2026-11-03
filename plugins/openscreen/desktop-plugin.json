@@ -1,0 +1,66 @@
+{
+  "schema": "openbot.desktop-plugin/1",
+  "id": "openscreen",
+  "name": "OpenScreen 视频美化",
+  "version": "0.2.0",
+  "hostApi": "^1.1.0",
+  "platforms": [
+    "darwin"
+  ],
+  "architectures": [
+    "arm64"
+  ],
+  "minimumOS": {
+    "darwin": "24.0.0"
+  },
+  "runtime": {
+    "kind": "node-process",
+    "node": ">=22 <23",
+    "nativeAddons": false
+  },
+  "entry": "worker.cjs",
+  "dataVersion": 1,
+  "capabilities": [
+    "openscreen.process"
+  ],
+  "contributions": {
+    "tools": [
+      {
+        "id": "openscreen.process",
+        "title": "美化录屏视频",
+        "description": "为当前 Bot 的已授权录屏添加文字和语音字幕，并由用户选择保存位置。",
+        "method": "process",
+        "input": {
+          "type": "object",
+          "properties": {
+            "mediaHandle": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "captions": {
+              "type": "boolean"
+            },
+            "annotation": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "mediaHandle",
+            "captions",
+            "annotation"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "openscreen.process"
+        ]
+      }
+    ],
+    "actions": [],
+    "settings": [],
+    "panels": []
+  },
+  "nativeHelpers": []
+}

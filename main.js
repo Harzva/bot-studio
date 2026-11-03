@@ -512,6 +512,7 @@ function syncReplySpeechContext() { replySpeechHost?.syncContext(); }
 const memorySummaryReceipts = new (require('./src/memory-summary').MemorySummaryReceipts)();
 let appObservation;
 let appRecording;
+let openScreenHost;
 let browserRecordingHost;
 let appDemoHost;
 let gameRoomRecordingHost;
@@ -541,7 +542,7 @@ async function initializeDesktopPlugins() {
       // Node fetch exposes manual 3xx responses for per-hop publisher checks;
       // Electron net.fetch rejects these redirects before they can be admitted.
       assertOpen:assertExecutionOpen,
-      onChanged:()=>{sendWorkbench('desktop-plugin:changed',{});superterminalChanged();},
+      onChanged:()=>{sendWorkbench('desktop-plugin:changed',{});superterminalChanged();}, openScreenHost:()=>openScreenService(),
       approve:async (proposal,context)=>{
         const verbs={install:'安装',update:'更新',rollback:'回退',enable:'启用',disable:'停用',uninstall:'卸载'};
         const labels={'capture.observe':'读取屏幕和应用画面','capture.record':'录制屏幕及音频','capture.demo':'执行已批准的应用演示','capture.narrate':'生成配音成片','terminal.read':'读取终端输出','terminal.open':'打开本机终端','terminal.write':'操作本机终端','terminal.configure':'修改终端默认设置','nas.read':'查看已保存主机和 Bot 的连接状态','nas.navigate':'打开连接、Bot 桌面和工作目录入口','botbar.read':'读取 BotBar 摘要状态','botbar.display':'显示所有 BOT 的名称与状态悬浮条','botbar.configure':'修改 BotBar 名称与动态效果'};
@@ -581,6 +582,16 @@ function appRecordingService() {
       close: () => capturePluginManager?.instance?.close() }
   });
   return appRecording;
+}
+function openScreenService() {
+  if (!openScreenHost) {
+    const storage=require('./src/openscreen-storage').createOpenScreenStorage({home:app.getPath('userData')});
+    openScreenHost=require('./src/openscreen-host').createOpenScreenHost({root:storage.root,assertStorage:storage.assertCurrent,recording:appRecordingService(),assertOpen:assertExecutionOpen,
+      validateBinding:identity=>{assertExecutionOpen();const current=desktopPluginHost.manager.service.binding('openscreen');const canon=require('./src/desktop-plugin-contract').canonical;if(current.record.release.manifest.version!=='0.2.0'||current.epoch!==identity.epoch||current.releaseDigest!==identity.releaseDigest||canon(superterminalScope(identity.scope.botId))!==canon(identity.scope))throw Object.assign(new Error('插件或 Bot 范围已变化'),{code:'OPENSCREEN_SCOPE'});},
+      listBots:()=>currentState.bots.filter(b=>!['node','remote'].includes(b.executionLocation)&&!isNodeBot(b.id)).map(b=>({id:b.id,name:b.name||b.id})),
+      chooseOutput:async()=>{const result=await dialog.showSaveDialog(win,{title:uiText('保存处理后的视频','Save processed video'),defaultPath:'OpenBot-edited.mp4',filters:[{name:'MP4 video',extensions:['mp4']}]});return result.canceled?null:result.filePath;}
+    });
+  }return openScreenHost;
 }
 function browserRecordings() {
   assertExecutionOpen();
@@ -5313,6 +5324,16 @@ function registerIpc() {
       return {ok:true,...await pickLocalDesktopPlugin()};
     }catch(error){return {ok:false,code:error.code||'DESKTOP_PLUGIN_LOCAL_IMPORT',message:error.message};}
   });
+  handle('openscreen:engine',async (_event,request)=>{try{if(!request||Object.keys(request).some(k=>k!=='action')||typeof request.action!=='string')throw new Error('请求无效');return {ok:true,...await openScreenService().engineAction(request.action)};}catch(e){return {ok:false,code:e.code||'OPENSCREEN_ERROR',message:e.message};}});
+  handle('openscreen:video',async (_event,request)=>{try{
+    const h=openScreenService();
+    if(['status','cancel','listJobs'].includes(request?.action)){const identity={pluginId:'openscreen',scope:superterminalScope(request.botId)};const result=request.action==='listJobs'?{jobs:h.listJobs(identity)}:request.action==='status'?h.jobStatus(request.jobId,identity):await h.cancelJob(request.jobId,identity);return {ok:true,...result};}
+    if(request?.action!=='process')return {ok:true,...await h.videoAction(request)};
+    const scope=superterminalScope(request.botId);const canon=require('./src/desktop-plugin-contract').canonical;
+    if(!await h.prepareOutput(scope))return {ok:true,canceled:true};
+    let result;try{result=await desktopPluginHost.contributions.invoke({pluginId:'openscreen',contributionId:'openscreen.process',input:{mediaHandle:request.recordingId,captions:request.captions,annotation:request.annotation}},{scope,guard:()=>{assertExecutionOpen();if(canon(scope)!==canon(superterminalScope(request.botId)))throw new Error('BOT 工作范围已变化');},approve:async details=>{const answer=await dialog.showMessageBox(win,{type:'question',message:'处理所选录屏？',buttons:['取消','处理'],defaultId:0,cancelId:0,signal:details.signal});return answer.response===1;}});}finally{h.discardOutput();}
+    return {ok:true,...result};
+  }catch(e){return {ok:false,code:e.code||'OPENSCREEN_ERROR',message:e.message};}});
   handle('desktop-plugin:action', async (_event,request) => {
     try { return {ok:true,...await require('./src/desktop-plugin-ui').desktopPluginAction(desktopPluginHost.manager,request,assertExecutionOpen)}; }
     catch(error){return {ok:false,code:error.code||'DESKTOP_PLUGIN_FAILED',message:error.message};}
@@ -7357,6 +7378,7 @@ app.on('before-quit', (event) => {
     try {
       await hardwareCleanup;
       await appDemoHost?.close();
+      await openScreenHost?.close();
       await browserRecordingHost?.close();
       if (gameRoomRecordingHostPromise) await gameRoomRecordingHostPromise.then(host => host.close(), () => undefined);
       await appRecording?.close();

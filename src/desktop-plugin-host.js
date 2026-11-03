@@ -6,6 +6,7 @@ const {createDesktopPluginManager}=require('./desktop-plugin-manager');
 const {createDesktopTerminalBroker}=require('./desktop-plugin-terminal-broker');
 const {createDesktopCaptureHost}=require('./desktop-plugin-capture-host');
 const {createDesktopBotBarHost}=require('./desktop-plugin-botbar-host');
+const {createOpenScreenBroker}=require('./desktop-plugin-openscreen-broker');
 const {HOST_API_VERSION}=require('./desktop-plugin-contract');
 const {createDesktopComputerHost}=require('./desktop-plugin-computer-host');
 const terminalProtocol=require('./desktop-plugin-terminal-protocol');
@@ -18,7 +19,7 @@ async function drainDesktopPluginHost(resources){
 }
 
 async function createDesktopPluginHost({home,trust,nativeTerminal,resolveTerminalScope,resolveBot,nativeCaptureOptions,nativeBotBarOptions,nasEntry,
-  execPath=process.execPath,fetch,assertOpen=()=>{},approve,onChanged=()=>{}}){
+  execPath=process.execPath,fetch,assertOpen=()=>{},approve,onChanged=()=>{},openScreenHost}){
   if(typeof approve!=='function')throw failure('Desktop plugin approval surface is required');
   let manager;const pendingApprovals=new Set();
   // The app ships its existing Node runtime. Do not assume Electron's own Node
@@ -27,7 +28,7 @@ async function createDesktopPluginHost({home,trust,nativeTerminal,resolveTermina
   const capture=createDesktopCaptureHost({getService:()=>manager.service,resolveBot,nativeOptions:nativeCaptureOptions,execPath});
   const computer=createDesktopComputerHost({getService:()=>manager.service,resolveBot});
   const botbar=createDesktopBotBarHost({getService:()=>manager.service,resolveBot,nativeOptions:nativeBotBarOptions});
-  const broker={...createDesktopTerminalBroker({native:nativeTerminal,resolveScope:resolveTerminalScope}),...capture.broker,...botbar.broker,...computer.broker,
+  const broker={...createDesktopTerminalBroker({native:nativeTerminal,resolveScope:resolveTerminalScope}),...capture.broker,...botbar.broker,...computer.broker,...(openScreenHost?createOpenScreenBroker({host:openScreenHost}):{}),
     ...(nasEntry?require('./desktop-plugin-nas-broker').createDesktopNasBroker(nasEntry):{})};
   const host={osVersion:os.release(),node,capabilities:nasEntry?['nas.entry.v1']:[]};
   try{

@@ -1,0 +1,28 @@
+{
+  "name": "@openbot/dsh-openscreen",
+  "version": "0.2.0",
+  "description": "OpenBot host-brokered OpenScreen video post-processing plugin",
+  "private": true,
+  "license": "UNLICENSED",
+  "main": "./worker.cjs",
+  "files": [
+    "worker.cjs",
+    "desktop-plugin.json",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "node": ">=22 <23"
+  },
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ]
+}
