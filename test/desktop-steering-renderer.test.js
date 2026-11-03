@@ -26,6 +26,9 @@ function fixture() {
   const pending = { worker: previous }, saveGate = deferred(), ack = deferred(), abort = deferred(), nextAbort = deferred();
   const calls = [], stopCalls = [], notices = [], redraws = [], context = {
     tr, personalComposer,
+    nativeBrowserBotId: null, nativeComputerMode: 'browser', nativeComputerSnapshotKey: null,
+    // Button DOM is outside this save/stop ordering fixture; choice clearing is real.
+    syncNativeBrowserChoice() {},
     state: { activeId: bot.id, showProgress: false }, correctionDrafts: Object.create(null), boardNotices: {}, brainPausedRuns: {},
     pendingByBot: pending, unread: {}, bridge: {
       steerChat: request => { calls.push(request); return ack.promise; }, abort: id => { stopCalls.push(id); return id === 'old' ? abort.promise : nextAbort.promise; }
@@ -39,7 +42,7 @@ function fixture() {
     fillBubble() {}, appendMsg() {}, failPending: (...args) => { throw new Error('Unexpected failure: ' + args); }
   };
   vm.createContext(context);
-  vm.runInContext(['activateCorrectionDraft', 'queueCorrection', 'stopReceiptConfirmed', 'stopReceiptError', 'settleConfirmedCanceledStream', 'stopStreamingFor', 'handleDesktopSteeringReceipt', 'pendingFromEvent', 'sendBotMessage'].map(actual).join('\n'), context);
+  vm.runInContext(['clearNativeComputerChoice', 'activateCorrectionDraft', 'queueCorrection', 'stopReceiptConfirmed', 'stopReceiptError', 'settleConfirmedCanceledStream', 'stopStreamingFor', 'handleDesktopSteeringReceipt', 'pendingFromEvent', 'sendBotMessage'].map(actual).join('\n'), context);
   return { context, bot, previous, pending, input, saveGate, ack, abort, nextAbort, calls, stopCalls, notices, redraws, personalComposer, composerKey, type, lease };
 }
 
@@ -157,21 +160,30 @@ function viewFixture() {
   const current = { id:'new', botId:'worker', text:'', queuedCorrection:true }, other = { id:'other', botId:'other', text:'' };
   const pending = { worker:current, other };
   // Capture UI synchronization is outside this steering/status DOM fixture.
-  const context = { syncAppObservationUi() {}, tr, nativeBrowserBotId:null, state:{activeId:'worker',showProgress:true}, correctionDrafts:{}, document:{createElement: tag => new Element(tag)},
+  const context = { syncAppObservationUi() {}, tr, nativeBrowserBotId:null, nativeComputerMode:'browser', nativeComputerSnapshotKey:null,
+    state:{activeId:'worker',showProgress:true}, correctionDrafts:{}, document:{createElement: tag => new Element(tag)},
     $: selector => ({'#messages':messages,'#chat-input':input,'#btn-send':button,'#native-browser-toggle':browserButton,'#native-browser-once':browserChoice})[selector],
     activeBot: () => ({id:context.state.activeId,toolsEnabled:true}), activePending: () => pending[context.state.activeId], pendingFor: id => pending[id] || null,
     refreshBoard() {}, scrollChat() {}, appendMsg: (role,text) => { const node = new Element('div'); node.className = 'msg '+role; node.textContent = text; messages.appendChild(node); return node; }
   };
   vm.createContext(context);
-  vm.runInContext(['pendingStatusFeedback','clearPendingStatus','renderPendingStatus','setPendingStatus','appendTyping','ensurePendingUi','setBusy','syncNativeBrowserChoice','updateActiveBusy'].map(actual).join('\n'), context);
-  return {context,current,other,messages,input,button,browserButton,browserChoice,resetDom: () => { for(const node of messages.children.slice()) node.remove(); }, statuses: () => messages.children.filter(node => node.className === 'msg status')};
+  vm.runInContext(['pendingStatusFeedback','clearPendingStatus','renderPendingStatus','setPendingStatus','appendTyping','ensurePendingUi','setBusy','clearNativeComputerChoice','nativeComputerReady','syncNativeBrowserChoice','updateActiveBusy'].map(actual).join('\n'), context);
+  return {context,current,other,pending,messages,input,button,browserButton,browserChoice,resetDom: () => { for(const node of messages.children.slice()) node.remove(); }, statuses: () => messages.children.filter(node => node.className === 'msg status')};
 }
 
-test('one-turn browser choice follows its Bot and cannot change while a run drains', () => {
-  const f = viewFixture(); f.context.nativeBrowserBotId = 'worker'; f.current.stopping = true;
+test('one-turn browser choice is ready only while idle and clears before a run drains or its Bot changes', () => {
+  const f = viewFixture(); f.pending.worker = null;
+  f.browserButton.setAttribute('data-browser-bot', 'worker');
+  f.browserButton.setAttribute('data-browser-ready', 'true');
+  f.context.nativeBrowserBotId = 'worker';
   f.context.updateActiveBusy();
   assert.equal(f.browserButton.getAttribute('aria-pressed'), 'true');
-  assert.equal(f.browserButton.disabled, true); assert.equal(f.browserChoice.checked, true);
+  assert.equal(f.browserChoice.checked, true); assert.equal(f.browserButton.disabled, false);
+  f.pending.worker = f.current; f.current.stopping = true;
+  f.context.updateActiveBusy();
+  assert.equal(f.browserButton.getAttribute('aria-pressed'), 'false');
+  assert.equal(f.browserChoice.checked, false); assert.equal(f.context.nativeBrowserBotId, null);
+  assert.equal(f.browserButton.disabled, true); assert.equal(f.browserChoice.disabled, true);
   f.context.state.activeId = 'other'; f.context.updateActiveBusy();
   assert.equal(f.browserButton.getAttribute('aria-pressed'), 'false'); assert.equal(f.browserChoice.checked, false);
 });
