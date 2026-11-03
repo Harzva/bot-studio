@@ -11,7 +11,7 @@ const { createDesktopPluginHost } = require('../src/desktop-plugin-host');
 const { desktopPluginAction } = require('../src/desktop-plugin-ui');
 
 async function setup(t, options = {}) {
-  const f = await fixture(t), archive = f.archive('1.0.0');
+  const f = await fixture(t), archive = f.archive('1.0.0', { code: options.code });
   const trust = { keys: f.keys, catalogs: [] };
   const catalogFile = path.join(f.root, 'catalog.json');
   fs.writeFileSync(catalogFile, JSON.stringify(f.sign([archive.release])));
@@ -89,6 +89,49 @@ test('stale catalog and revoked release cannot reintroduce a local plugin versio
   })));
   await assert.rejects(f.host.importLocal(f.input));
   assert.equal(f.host.manager.status('example').installed, false);
+});
+
+async function waitForStagedWorker(host) {
+  const deadline = Date.now() + 4000;
+  while (!host.manager.service.list().plugins.find(p => p.id === 'example')?.changing) {
+    assert.ok(Date.now() < deadline, 'activation reached its pending transaction');
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+}
+
+test('window cancellation during real worker readiness aborts installation and consumes approval', async t => {
+  let proposal;
+  const f = await setup(t, { approve: async p => { proposal = p; return true; },
+    code: 'exports.createPlugin=async()=>{await new Promise(r=>setTimeout(r,400));return {invoke:async()=>"late"};};' });
+  const controller = new AbortController();
+  const pending = f.host.importLocal(f.input, { signal: controller.signal });
+  const rejected = assert.rejects(pending, /window closed/);
+  await waitForStagedWorker(f.host);
+  controller.abort(new Error('window closed'));
+  await rejected;
+  assert.equal(f.host.manager.status('example').installed, false);
+  assert.equal(f.host.manager.status('example').changing, false);
+  assert.equal(f.host.manager.service.contributions().length, 0);
+  await assert.rejects(f.host.manager.commit(proposal.token), { code: 'DESKTOP_PLUGIN_APPROVAL' });
+});
+
+test('scope change during real update readiness retains the old active plugin', async t => {
+  const f = await setup(t);
+  await f.host.importLocal(f.input);
+  await f.host.perform('example', 'enable');
+  const next = f.archive('1.1.0', { code: 'exports.createPlugin=async()=>{await new Promise(r=>setTimeout(r,400));return {invoke:async()=>"new"};};' });
+  fs.writeFileSync(f.input.catalogFile, JSON.stringify(f.sign([f.artifact.release, next.release], { sequence: 2 })));
+  let valid = true;
+  const pending = f.host.importLocal({ ...f.input, archive: next.file }, { guard: () => { if (!valid) throw new Error('scope changed'); } });
+  const rejected = assert.rejects(pending, /scope changed/);
+  await waitForStagedWorker(f.host); valid = false;
+  await rejected;
+  assert.equal(f.host.manager.status('example').version, '1.0.0');
+  assert.equal(f.host.manager.status('example').enabled, true);
+  assert.equal(f.host.manager.status('example').changing, false);
+  assert.equal(await f.host.manager.service.invoke('example', 'example.read', {}, {
+    scope: { botId: 'owned' }, capabilities: ['example.read']
+  }), '1.0.0');
 });
 
 function ownedWindow() {

@@ -81,10 +81,13 @@ function createDesktopPluginService({store,broker={},host={},launch=launchDeskto
     }),
     admit:input=>serial(async()=>{const r=await store.admit(input);emit();return {id:r.release.manifest.id,target:identity(r.release),version:r.release.manifest.version};}),
     proposal,
-    activate(request,{enabled,approval}={}){request=JSON.parse(canonical(request));return serial(async()=>{
+    activate(request,{enabled,approval,signal,guard}={}){request=JSON.parse(canonical(request));return serial(async()=>{
+      const check=()=>{signal?.throwIfAborted();guard?.();};
+      check();
       const {pluginId:id,target,rollback}=request||{};
       if(canonical(proposal(id,target,{rollback}))!==canonical(request))throw fail('Update proposal changed','DESKTOP_PLUGIN_APPROVAL');
       if(typeof enabled!=='boolean'||!await authorize({kind:'activate',proposal:JSON.parse(canonical(request)),enabled},approval))throw fail('Plugin update was not approved','DESKTOP_PLUGIN_APPROVAL');
+      check();
       const {p,record}=selected(id,target),old=instances.get(id);
       // Do not interrupt an active recording/terminal behind a generic Update
       // click. Stop/disable is a separate explicit operation, then update.
@@ -93,7 +96,9 @@ function createDesktopPluginService({store,broker={},host={},launch=launchDeskto
       let staged;
       try{
         staged=boot(record,j.epoch);await staged.ready;
+        check();
         await stop(id);
+        check();
         if(closing||staged.status().phase!=='ready')throw fail('Activation stopped before commit');
         store.commit(id,j.nonce,{enabled});
         // Preparation only proves health. No user command runs until the durable
@@ -109,18 +114,22 @@ function createDesktopPluginService({store,broker={},host={},launch=launchDeskto
         emit();throw error;
       }
     });},
-    setEnabled(id,enabled,{approval}={}){return serial(async()=>{
+    setEnabled(id,enabled,{approval,signal,guard}={}){return serial(async()=>{
+      const check=()=>{signal?.throwIfAborted();guard?.();};check();
       const p=store.view().plugins[id];if(!p?.active)throw fail('Plugin is not installed');
       const request={kind:enabled?'enable':'disable',pluginId:id,revision:store.view().revision,target:p.active};
       if(!await authorize(request,approval))throw fail('Plugin state change was not approved','DESKTOP_PLUGIN_APPROVAL');
+      check();
       // Repeated Enable must not restart a healthy worker or close its live PTY.
       if(enabled&&p.enabled&&!p.safeMode&&instances.get(id)?.worker.status().phase==='ready')return service.list();
       store.setEnabled(id,enabled);
       try{enabled?await start(id):await stop(id);}finally{emit();}return service.list();
     });},
-    uninstall(id,{approval}={}){return serial(async()=>{
+    uninstall(id,{approval,signal,guard}={}){return serial(async()=>{
+      const check=()=>{signal?.throwIfAborted();guard?.();};check();
       const state=store.view(),p=state.plugins[id];if(!p?.active)throw fail('Plugin is not installed');
       if(!await authorize({kind:'uninstall',pluginId:id,revision:state.revision,target:p.active},approval))throw fail('Plugin removal was not approved','DESKTOP_PLUGIN_APPROVAL');
+      check();
       if(store.view().revision!==state.revision)throw fail('Plugin removal approval became stale','DESKTOP_PLUGIN_APPROVAL');
       store.setEnabled(id,false);
       try{await stop(id);store.uninstall(id,store.view().revision);}finally{emit();}return service.list();

@@ -122,13 +122,14 @@ async function createDesktopPluginManager({home,trust,broker,fetch,host={osVersi
     status:id=>rows().find(p=>p.id===id)||null,
     refresh:()=>serial(()=>refresh()),
     prepare:(id,action,options)=>serial(()=>prepare(id,action,options)),
-    commit:token=>serial(async()=>{
+    commit:(token,{signal,guard}={})=>serial(async()=>{
       const pending=approvals.get(token);if(!pending||pending.expiresAt<Date.now()||pending.committing)throw failure('Plugin approval expired','DESKTOP_PLUGIN_APPROVAL');
       pending.committing=true;const r=pending.request;
       try{
-        if(r.kind==='activate')await service.activate(r.proposal,{enabled:r.enabled,approval:token});
-        else if(r.kind==='uninstall')await service.uninstall(r.pluginId,{approval:token});
-        else await service.setEnabled(r.pluginId,r.kind==='enable',{approval:token});
+        signal?.throwIfAborted();guard?.();
+        if(r.kind==='activate')await service.activate(r.proposal,{enabled:r.enabled,approval:token,signal,guard});
+        else if(r.kind==='uninstall')await service.uninstall(r.pluginId,{approval:token,signal,guard});
+        else await service.setEnabled(r.pluginId,r.kind==='enable',{approval:token,signal,guard});
         return manager.list();
       }finally{approvals.delete(token);emit();}
     }),

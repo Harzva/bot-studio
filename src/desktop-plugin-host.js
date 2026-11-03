@@ -42,7 +42,7 @@ async function createDesktopPluginHost({home,trust,nativeTerminal,resolveTermina
     proposal=await manager.prepare(id,action,options);
       assertOpen();options.signal.throwIfAborted();options.guard?.();
       if(!await (options.approve||approve)(proposal,options))throw Object.assign(new Error('插件操作未获批准。'),{code:'DESKTOP_PLUGIN_APPROVAL'});
-      assertOpen();options.signal?.throwIfAborted();options.guard?.();await manager.commit(proposal.token);
+      assertOpen();options.signal?.throwIfAborted();options.guard?.();await manager.commit(proposal.token,{signal:options.signal,guard:()=>{assertOpen();options.guard?.();}});
       return manager.status(id);
     }finally{if(proposal)manager.discard(proposal.token);pendingApprovals.delete(controller);}
   }
@@ -53,7 +53,7 @@ async function createDesktopPluginHost({home,trust,nativeTerminal,resolveTermina
     try{
       guard();proposal=await require('./desktop-plugin-local-install').stageLocalPlugin(manager,{...input,trust,host},{guard,signal});
       guard();if(!await approve(proposal,{...options,signal}))throw Object.assign(new Error('插件安装未获批准。'),{code:'DESKTOP_PLUGIN_APPROVAL'});
-      guard();await manager.commit(proposal.token);return manager.status(proposal.pluginId);
+      guard();await manager.commit(proposal.token,{signal,guard});return manager.status(proposal.pluginId);
     }finally{if(proposal)manager.discard(proposal.token);pendingApprovals.delete(controller);}
   }
   const terminal={
@@ -102,7 +102,7 @@ async function createDesktopPluginHost({home,trust,nativeTerminal,resolveTermina
       try{
         guard();proposal=await require('./desktop-plugin-nas-install').stageLocalNas(manager,{...input,trust,host},{guard,signal});
         guard();if(!await approve(proposal,{...options,signal}))throw Object.assign(new Error('插件安装未获批准。'),{code:'DESKTOP_PLUGIN_APPROVAL'});
-        guard();await manager.commit(proposal.token);return manager.status('nas');
+        guard();await manager.commit(proposal.token,{signal,guard});return manager.status('nas');
       }finally{if(proposal)manager.discard(proposal.token);pendingApprovals.delete(controller);}
     },
     async invoke(method,input={},options={}){
