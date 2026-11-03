@@ -566,7 +566,8 @@
         if (plugin && typeof plugin === 'object') els.list.appendChild(renderPlugin(plugin, index));
       });
     }
-    if (els.refresh) els.refresh.disabled = state.loading || state.committing;
+    if (els.refresh) els.refresh.disabled = state.loading || state.committing || !!state.action;
+    if (els.importFile) els.importFile.disabled = state.loading || state.committing || !!state.action || !!state.proposal;
     if (state.proposal) renderProposal();
     if (focusId) {
       var restore = doc.getElementById(focusId);
@@ -745,6 +746,28 @@
     });
   }
 
+  function importFromFile() {
+    if (state.action || state.proposal || state.committing) return Promise.resolve(false);
+    var method = apiMethod('importDesktopPlugin');
+    if (!method) return Promise.resolve(false);
+    state.action = { operation: 'import-local' };
+    setMessage(tr('选择签名目录和安装包，然后在桌面窗口核对安装。', 'Choose the signed catalog and package, then review the installation in the desktop window.'), 'pending');
+    render();
+    return Promise.resolve().then(function () { return method.call(root.grokbot); }).then(function (result) {
+      if (!result || result.ok === false) throw new Error(result && result.message || tr('插件安装未完成。', 'Plugin installation did not complete.'));
+      if (result.canceled) setMessage(tr('已取消文件选择。', 'File selection cancelled.'), 'idle');
+      else {
+        state.request++;
+        if (Array.isArray(result.plugins)) acceptList(result);
+        setMessage(tr('插件已安装。启用后即可使用。', 'Plugin installed. Enable it to start using it.'), 'ok');
+      }
+      return true;
+    }).catch(function (error) {
+      setMessage(safeError(error, tr('插件安装未完成。', 'Plugin installation did not complete.')), 'error');
+      return readList().catch(function () { return null; });
+    }).then(function (result) { state.action = null; render(); return result; });
+  }
+
   function cancelDownload(pluginId) {
     if (!pluginId || state.cancelRequestedFor === pluginId) return Promise.resolve(false);
     state.cancelRequestedFor = pluginId;
@@ -837,6 +860,7 @@
     if (!target || !els.root.contains(target) || target.disabled) return;
     var operation = target.dataset.desktopPluginOperation;
     if (operation === 'refresh') { refresh(); return; }
+    if (operation === 'import-local') { importFromFile(); return; }
     if (operation === 'cancel-review') { discardProposal(); return; }
     if (operation === 'confirm-review') { commitProposal(); return; }
     var pluginId = target.dataset.pluginId || '';
@@ -957,7 +981,10 @@
     var titleRow = node('div', 'desktop-plugins-title-row');
     var title = node('h3', '', tr('桌面插件', 'Desktop plugins'));
     els.refresh = button(tr('检查更新', 'Check for updates'), 'refresh', '', 'desktop-plugins-refresh');
-    append(titleRow, title, els.refresh);
+    els.importFile = button(tr('从文件安装', 'Install from file'), 'import-local', '', 'desktop-plugins-refresh');
+    els.importFile.id = 'desktop-plugin-import-file';
+    els.importFile.hidden = !apiMethod('importDesktopPlugin');
+    append(titleRow, title, els.importFile, els.refresh);
     var description = node('p', 'desktop-plugins-description', tr(
       '管理桌面版插件及其版本。安装前会显示版本和所需功能供你确认。',
       'Manage desktop plugins and their versions. Review the version and requested features before installing.'

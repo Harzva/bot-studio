@@ -35,6 +35,57 @@
       "channels": [
         "stable"
       ]
+    },
+    {
+      "id": "openbot-botbar-2026-11",
+      "publisher": "openbot-botbar",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAWbWDlOYHQiOwSMZTaGScwVKYEAk4gnne2/jUUt/9kkg=\n-----END PUBLIC KEY-----\n",
+      "artifactOrigins": [
+        "https://github.com",
+        "https://release-assets.githubusercontent.com",
+        "https://objects.githubusercontent.com",
+        "https://github-releases.githubusercontent.com"
+      ],
+      "pluginIds": [
+        "botbar"
+      ],
+      "channels": [
+        "stable"
+      ]
+    },
+    {
+      "id": "openbot-mac-computer-2026-11",
+      "publisher": "openbot-mac-computer",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAWbWDlOYHQiOwSMZTaGScwVKYEAk4gnne2/jUUt/9kkg=\n-----END PUBLIC KEY-----\n",
+      "artifactOrigins": [
+        "https://github.com",
+        "https://release-assets.githubusercontent.com",
+        "https://objects.githubusercontent.com",
+        "https://github-releases.githubusercontent.com"
+      ],
+      "pluginIds": [
+        "mac-computer"
+      ],
+      "channels": [
+        "stable"
+      ]
+    },
+    {
+      "id": "openbot-openscreen-2026-11",
+      "publisher": "openbot-openscreen",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAWbWDlOYHQiOwSMZTaGScwVKYEAk4gnne2/jUUt/9kkg=\n-----END PUBLIC KEY-----\n",
+      "artifactOrigins": [
+        "https://github.com",
+        "https://release-assets.githubusercontent.com",
+        "https://objects.githubusercontent.com",
+        "https://github-releases.githubusercontent.com"
+      ],
+      "pluginIds": [
+        "openscreen"
+      ],
+      "channels": [
+        "stable"
+      ]
     }
   ],
   "catalogs": [

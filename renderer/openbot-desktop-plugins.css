@@ -24,6 +24,7 @@
 #set-panel-apps .desktop-plugins-heading{min-width:0;flex:1}
 #set-panel-apps .desktop-plugins-title-row{
   display:flex;
+  flex-wrap:wrap;
   align-items:center;
   justify-content:space-between;
   gap:10px;
@@ -32,6 +33,7 @@
 #set-panel-apps .desktop-plugins-title-row h3{
   min-width:0;
   margin:0;
+  margin-right:auto;
   color:var(--text);
   font-size:13.5px;
   font-weight:600;

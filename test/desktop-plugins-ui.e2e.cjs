@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const { pathToFileURL } = require('node:url');
 const root = path.resolve(__dirname, '..');
 const { chromium } = require(path.join(root, 'node_modules/playwright-core'));
-const output = path.resolve(root, '../../research/stable-kernel-20261024/plugin-ui-source');
+const output = path.resolve(process.env.OPENBOT_TEST_OUTPUT || path.join(require('node:os').tmpdir(), 'desktop-plugins-ui-' + Date.now()));
 const browserPath = process.env.OPENBOT_TEST_CHROMIUM || '/Users/mac/Library/Caches/ms-playwright/chromium-1234/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
 fs.mkdirSync(output, { recursive: true });
 
@@ -34,7 +34,7 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
     const page = await browser.newPage({ viewport: { width: 1440, height: 940 }, colorScheme: 'light', reducedMotion: 'reduce' });
     page.setDefaultTimeout(10000);
     await page.route(/^https?:/, route => route.abort());
-    page.on('pageerror', error => errors.push(error.message));
+    page.on('pageerror', error => { errors.push(error.message); console.error('RENDERER_ERROR ' + error.message); });
     await page.addInitScript(() => {
       const noop = () => {};
       const copy = value => JSON.parse(JSON.stringify(value));
@@ -52,7 +52,7 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
           ['capture.observe', 'capture.record', 'capture.demo', 'capture.narrate']), legacy: { version: '0.4.0', enabledIntent: true } }
       ];
       const fixture = window.__fixture = { state, plugins, requests: [], listeners: [], proposals: Object.create(null),
-        proposalId: 0, failNextPrepare: false, failNextCommit: false, contributionRequests: [], failNextContributionInvoke: false,
+        proposalId: 0, failNextPrepare: false, failNextCommit: false, contributionRequests: [], failNextContributionInvoke: false, imports: 0, importResult: 'cancel',
         contributions: [
           { pluginId: 'superterminal', id: 'terminal.list', title: '列出本机终端', description: '读取已打开的本机终端。', kind: 'tools',
             input: { type: 'object', properties: { terminalId: { type: 'string', title: '终端编号' } }, additionalProperties: false }, capabilities: ['terminal.read'], managedBy: null },
@@ -61,6 +61,7 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
         ], bots: [{ id: 'old', name: '原有伙伴' }] };
       const list = () => ({ hostApi: '1.0.0', revision: 1, refreshError: '', plugins: copy(fixture.plugins) });
       window.grokbot = {
+        superbotStatus: async () => ({ enabled: false }),
         isDesktop: true, uiLanguage: new URLSearchParams(location.search).get('uiLanguage') || 'zh-CN',
         info: async () => ({ version: '0.14.4' }), loadState: async () => state,
         saveState: async next => { Object.assign(state, next); return { ok: true }; },
@@ -71,6 +72,13 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
         onStatus: noop, onChannelStatus: noop, onChannelMessage: noop, onTaskUpdate: noop,
         onDesktopPluginChanged: callback => { fixture.listeners.push(callback); return () => { fixture.listeners = fixture.listeners.filter(item => item !== callback); }; },
         superterminalStatus: async () => ({ ok: true, status: { installed: true, enabled: true, version: '1.0.0', settings: { rows: 24, cols: 100, defaultLauncher: 'shell' }, launchers: [{ id: 'shell', label: 'Shell', available: true }], activeTerminals: 0 } }),
+        importDesktopPlugin: async (...args) => {
+          if (args.length) throw new Error('Renderer must not pass local paths');
+          fixture.imports++;
+          if (fixture.importResult === 'cancel') return { ok: true, canceled: true };
+          if (fixture.importResult === 'error') return { ok: false, message: '签名目录不可信' };
+          return { ok: true, ...list() };
+        },
         desktopPluginAction: async request => {
           const action = request && request.action;
           const input = request && request.input || {};
@@ -136,7 +144,7 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
 
     const url = pathToFileURL(path.join(root, 'renderer/index.html')).href + '?uiLanguage=zh-CN';
     await page.goto(url);
-    await page.locator('#chat-input').waitFor();
+    await page.locator('#btn-settings').waitFor();
     await page.locator('#btn-settings').click();
     await page.locator('#set-tab-apps').click();
     const manager = page.locator('#desktop-plugin-manager-section');
@@ -148,6 +156,13 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
     check('已安装插件显示当前、可更新和回退版本', (await terminalRow.innerText()).includes('1.0.0') && (await terminalRow.innerText()).includes('2.0.0'));
     check('未安装插件显示安装入口', await captureRow.locator('button').filter({ hasText: '安装' }).count() === 1);
     await shot(page, 'desktop-plugins-light');
+    await manager.locator('#desktop-plugin-import-file').click();
+    await page.waitForFunction(() => document.getElementById('desktop-plugins-message').textContent.includes('已取消文件选择'));
+    check('文件选择取消不触发安装或启用', await page.evaluate(() => window.__fixture.imports === 1 && window.__fixture.requests.every(item => !['prepare', 'commit'].includes(item.action))));
+    await page.evaluate(() => { window.__fixture.importResult = 'error'; });
+    await manager.locator('#desktop-plugin-import-file').click();
+    await page.waitForFunction(() => document.getElementById('desktop-plugins-message').textContent.includes('签名目录不可信'));
+    check('签名错误保留未安装状态并恢复文件入口', !await manager.locator('#desktop-plugin-import-file').isDisabled() && await page.evaluate(() => !window.__fixture.plugins[1].installed && window.__fixture.imports === 2));
 
     await terminalRow.locator('button').filter({ hasText: '更新到 2.0.0' }).click();
     const dialog = page.locator('#desktop-plugin-review');

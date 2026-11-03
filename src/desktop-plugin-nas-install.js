@@ -1,7 +1,5 @@
 'use strict';
 
-const fs = require('node:fs');
-const path = require('node:path');
 const crypto = require('node:crypto');
 const { verifyCatalog, assertCompatible } = require('./desktop-plugin-contract');
 const KEY_ID = 'openbot-nas-2026-10';
@@ -12,21 +10,7 @@ function scopedTrust(trust) {
   if (!key || key.publisher !== PUBLISHER || key.pluginIds?.length !== 1 || key.pluginIds[0] !== 'nas' || !key.channels?.includes('stable')) throw fail('The host must explicitly trust the scoped NAS publisher');
   return { schema: 1, keys: [key], catalogs: [] };
 }
-function boundedFile(file, maximum) {
-  if (!path.isAbsolute(file || '')) throw fail('Local plugin paths must be absolute');
-  const before = fs.lstatSync(file);
-  if (!before.isFile() || before.isSymbolicLink() || before.size > maximum) throw fail('Unsafe or oversized local plugin file');
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-  try {
-    const opened = fs.fstatSync(fd);
-    if (!opened.isFile() || opened.ino !== before.ino || opened.dev !== before.dev || opened.size !== before.size) throw fail('Local plugin file changed during open');
-    const buffer = Buffer.alloc(opened.size + 1); let length = 0;
-    while (length < buffer.length) { const count = fs.readSync(fd, buffer, length, buffer.length - length, null); if (!count) break; length += count; }
-    const after = fs.lstatSync(file);
-    if (length !== opened.size || after.ino !== opened.ino || after.dev !== opened.dev || after.size !== opened.size || after.mtimeMs !== opened.mtimeMs) throw fail('Local plugin file changed during read');
-    return buffer.subarray(0, length);
-  } finally { fs.closeSync(fd); }
-}
+const { boundedFile } = require('./desktop-plugin-local-install');
 function checkLocalNas({ catalogFile, archive, trust, host } = {}) {
   const envelope = JSON.parse(boundedFile(catalogFile, 1024 * 1024).toString('utf8'));
   verifyCatalog(envelope, { keys: scopedTrust(trust).keys });

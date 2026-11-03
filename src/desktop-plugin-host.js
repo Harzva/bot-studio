@@ -40,6 +40,16 @@ async function createDesktopPluginHost({home,trust,nativeTerminal,resolveTermina
       return manager.status(id);
     }finally{if(proposal)manager.discard(proposal.token);pendingApprovals.delete(controller);}
   }
+  async function importLocal(input,options={}){
+    const controller=new AbortController();pendingApprovals.add(controller);let proposal;
+    const signal=options.signal?AbortSignal.any([options.signal,controller.signal]):controller.signal;
+    const guard=()=>{assertOpen();signal.throwIfAborted();options.guard?.();};
+    try{
+      guard();proposal=await require('./desktop-plugin-local-install').stageLocalPlugin(manager,{...input,trust,host},{guard,signal});
+      guard();if(!await approve(proposal,{...options,signal}))throw Object.assign(new Error('插件安装未获批准。'),{code:'DESKTOP_PLUGIN_APPROVAL'});
+      guard();await manager.commit(proposal.token);return manager.status(proposal.pluginId);
+    }finally{if(proposal)manager.discard(proposal.token);pendingApprovals.delete(controller);}
+  }
   const terminal={
     async manageLifecycle(operation,options){await perform('superterminal',operation,options);return terminal.status();},
     async status(){const p=manager.status('superterminal'),n=await nativeTerminal.status();return {...n,installed:p.installed,enabled:p.enabled,version:p.version||p.availableVersion||'—',plugin:p,error:p.error||n.error};},
@@ -96,7 +106,7 @@ async function createDesktopPluginHost({home,trust,nativeTerminal,resolveTermina
       guard();return manager.service.invoke('nas','nas.'+method,input,{scope,guard,signal:options.signal,capabilities:[nasProtocol.capabilities[method]]});
     }
   };
-  return {manager,terminal,capturePlugin,nas,host,contributions,perform,
+  return {manager,terminal,capturePlugin,nas,host,contributions,perform,importLocal,
     refreshBotbarCollaboration:()=>botbar.native?.invalidateCollaboration(),
     async start(){return manager.start();},
     async close(){for(const controller of pendingApprovals)controller.abort();contributions.close();try{await manager.close();}finally{botbar.close();}await capture.close();await nativeTerminal.close();}
@@ -111,6 +121,6 @@ function unavailableDesktopPluginHost(error){
   const status=id=>({id,name:id,installed:false,enabled:false,enabledIntent:false,state:'failed',version:null,availableVersion:null,previousVersion:null,capabilities:[],busy:false,changing:false,error:message,message,downloadAvailable:false});
   const manager={list:()=>({hostApi:HOST_API_VERSION,plugins:['desktop-capture','superterminal','botbar','nas'].map(status),refreshError:message}),status,refresh:fail,prepare:fail,commit:fail,discard:()=>{},cancelDownload:()=>{},busy:()=>false};
   return {manager,terminal:{status:()=>({...status('superterminal'),settings:{rows:24,cols:100,defaultLauncher:'shell'},launchers:[],activeTerminals:0}),install:fail,enable:fail,disable:fail,configure:fail,invoke:fail,disposeBot:async()=>{},isBusy:()=>false,close:async()=>{}},
-    capturePlugin:{status:()=>status('desktop-capture'),busy:()=>false,backend:fail,demoRuntime:fail,download:fail,importFile:fail,cancelDownload:()=>{},setEnabled:fail,uninstall:fail,instance:null},nas:{status:()=>status('nas'),invoke:fail},contributions:{list:()=>[],invoke:fail},perform:fail,start:async()=>[],close:async()=>{}};
+    capturePlugin:{status:()=>status('desktop-capture'),busy:()=>false,backend:fail,demoRuntime:fail,download:fail,importFile:fail,cancelDownload:()=>{},setEnabled:fail,uninstall:fail,instance:null},nas:{status:()=>status('nas'),invoke:fail},contributions:{list:()=>[],invoke:fail},importLocal:fail,perform:fail,start:async()=>[],close:async()=>{}};
 }
 module.exports={createDesktopPluginHost,unavailableDesktopPluginHost};

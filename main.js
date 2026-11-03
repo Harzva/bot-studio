@@ -4590,6 +4590,14 @@ function registerIpc() {
     try { assertExecutionOpen(); await operation(capturePlugins()); return { ok: true, status: capturePlugins().status() }; }
     catch (error) { return { ok: false, code: error.code || 'CAPTURE_PLUGIN_FAILED', message: error.message }; }
   };
+  const pickLocalDesktopPlugin=require('./src/desktop-plugin-local-install').createLocalPluginPicker({
+    dialog,getWindow:()=>win,getHost:()=>desktopPluginHost,assertOpen:assertExecutionOpen,text:uiText});
+  handle('desktop-plugin:import-local',async(_event,...args)=>{
+    try{
+      if(args.length)throw new Error('Plugin file import does not accept renderer paths');
+      return {ok:true,...await pickLocalDesktopPlugin()};
+    }catch(error){return {ok:false,code:error.code||'DESKTOP_PLUGIN_LOCAL_IMPORT',message:error.message};}
+  });
   handle('desktop-plugin:action', async (_event,request) => {
     try { return {ok:true,...await require('./src/desktop-plugin-ui').desktopPluginAction(desktopPluginHost.manager,request,assertExecutionOpen)}; }
     catch(error){return {ok:false,code:error.code||'DESKTOP_PLUGIN_FAILED',message:error.message};}
