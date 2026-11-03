@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "base": "736883c625f295cd09ef72507633f4b5b1c769fc",
+  "branch": "codex/all19-runtime",
+  "tree": "/Volumes/SanDisk/OpenBot/all19-runtime-20261103",
+  "ownership": "This isolated ordinary clone only. node_modules is a read-only reused link; no dependency installs.",
+  "productSourceIntegrated": [
+    "Versioned personal memory, summary invalidation and output guard on desktop/native/queued/external tool paths",
+    "Owner-configured outbound recipients, actual desktop actor/run binder, native approval, durable revocation/dedup and first-party reminder persistence/rebind",
+    "Host-only GitHub/Bao authorization and hardened dual private Unix tunnel",
+    "Persisted LAN preference, explicit trusted enrollment, actual NodeClient/remote pool, pinned TLS and machine/NodeID fenced leases, optional Node TLS serve mode"
+  ],
+  "tests": {
+    "focused": {
+      "tests": 528,
+      "pass": 528,
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0
+    },
+    "securityCombination": 20,
+    "pythonRealProxy": 8,
+    "mainWiring": 2,
+    "ownerUI": "passed; real modules + Config + owner host; minimal headless settings page",
+    "githubUI": {
+      "passed": true,
+      "checks": 29,
+      "productionRenderer": true,
+      "bridge": "synthetic",
+      "externalRequests": 0
+    }
+  },
+  "notRun": [
+    "Electron/native GUI or packaged all-19 acceptance",
+    "Real harzva/OpenBao service, real GitHub OAuth/provider revoke",
+    "Real NAS SSH or TLS/enrollment",
+    "Formal App install/launch or real home/GUI0073/lock operations"
+  ],
+  "uiBaseline": {
+    "status": "expected review required: app-account-host approved bytes changed",
+    "guardModified": false,
+    "source": "ui-baseline-pre-merge.log"
+  },
+  "artifacts": {
+    "runtime-final-focused-r6.log": "b0e5557562dd857f954d42f08903e56ee6bf54851d9e01455fd39be3aef5ad07",
+    "runtime-main-wiring.log": "94194a396fb3ac460e6192c4dee059ec94552b76a11267757fb6195f50cfc793",
+    "runtime-security-r5.log": "525bf833413b526abfdf051df3a8ae5f1b4237ae249571344c391fcfc9e03086",
+    "lan-policy-real-proxy.log": "1625868787b6a4760dc769e585f9ab96b10e35e5812cdd1d008e33e4823858b4",
+    "runtime-owner-ui-r4.log": "57a2131d9dd779767accb4c3282d9f6c6cbbb1caa28033cf009376683277410e",
+    "github-headless-r3/verification.json": "39b8a7bdff92b27f0ee09497622621a8876a15fa0b75103171f37efd4a9c7f99",
+    "ui-baseline-pre-merge.log": "5a3170458d191ef000cc20bf7bee46b1aba3d612c0a20bd30c75f109054578a0"
+  },
+  "remainingReleaseWork": [
+    "Root all-19 three-way merge",
+    "Independent implementation review",
+    "Native UI/baseline registration and visual/package acceptance in owned isolated profile",
+    "Separate authorized live external-service acceptance; local product integration is not a claim of deployed services"
+  ]
+}

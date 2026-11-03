@@ -57,7 +57,9 @@ async function fixture(fn) {
     const api = resolveApiDispatch(task, bot, f.apiFor(bot), driver);
     return runApiDispatch(task, ctx, { api, driver, executionHost: f.host, llm, beforeModel: () => guard(task), runBrowserTask: f.runBrowserTask }); };
   f.board = new TaskBoard({ runner: f.run });
-  f.tools = new DesktopTools({ getState: () => state, store: new Store(dir), screens: f.screens, board: f.board, executionHost: f.host,
+  // The host output guard reads the committed owner, including selfOnly turns.
+  const store = new Store(dir); assert.equal(store.save(state).ok, true);
+  f.tools = new DesktopTools({ getState: () => state, store, screens: f.screens, board: f.board, executionHost: f.host,
     prepareApiDispatch: (bot, req) => planApiDispatch(bot, f.apiFor(bot), describeAgentDriver(bot.harness), { mode: req.mode, screenDriverId: SCREEN }), changed() {} });
   f.admin = f.tools.depsFor('brain', new Map(), new Set());
   try { await fn(f); } finally { f.board.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); fs.rmSync(dir, { recursive: true, force: true }); }
@@ -118,7 +120,7 @@ async function run() {
   });
   await test('selfOnly接收Bot即使成为primary也不能跨屏或取得组织文件依赖', async f => {
     f.state.primaryBotId = 'worker'; const deps = f.tools.depsFor('worker', new Map(), new Set(), { selfOnly: true });
-    assert.deepEqual(Object.keys(deps).sort(), ['browserAct', 'browserFiles', 'browserSnapshot', 'browserTabs', 'screenAct', 'screenCapture', 'screenOcr', 'screenOpen']);
+    assert.deepEqual(Object.keys(deps).sort(), ['browserAct', 'browserFiles', 'browserSnapshot', 'browserTabs', 'memoryOutputGuard', 'screenAct', 'screenCapture', 'screenOcr', 'screenOpen']);
     for (const [method, args] of [['screenOpen', ['brain', 'https://owned.invalid']], ['screenCapture', ['brain']], ['screenOcr', ['brain', '保存']], ['screenAct', ['brain', { type: 'click' }]]]) {
       await assert.rejects(deps[method](...args, {}), e => e.code === 'SCOPE_DENIED');
     }

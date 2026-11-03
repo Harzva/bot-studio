@@ -56,7 +56,7 @@ async function stageLocalPlugin(manager, input, { guard = () => {}, signal } = {
 // a catalog, package, publisher or trust key, and approval is still host-owned.
 function createLocalPluginPicker({ dialog, getWindow, getHost, assertOpen, text = (zh) => zh }) {
   let active = false;
-  return async function importLocal() {
+  return async function importLocal({ selectHost = getHost, scopeGuard = () => {} } = {}) {
     assertOpen();
     if (active) throw fail('A plugin file import is already in progress');
     const window = getWindow();
@@ -71,6 +71,7 @@ function createLocalPluginPicker({ dialog, getWindow, getHost, assertOpen, text 
     const guard = () => {
       assertOpen(); controller.signal.throwIfAborted();
       if (getWindow() !== window || window.isDestroyed() || contents.isDestroyed()) throw fail('The plugin installation window changed');
+      scopeGuard();
     };
     try {
       guard();
@@ -78,7 +79,7 @@ function createLocalPluginPicker({ dialog, getWindow, getHost, assertOpen, text 
       guard(); if (catalog.canceled || !catalog.filePaths[0]) return { canceled: true };
       const archive = await dialog.showOpenDialog(window, { title: text('选择插件安装包', 'Choose a plugin package'), properties: ['openFile'], filters: [{ name: 'Plugin package', extensions: ['tgz'] }] });
       guard(); if (archive.canceled || !archive.filePaths[0]) return { canceled: true };
-      const host = getHost();
+      const host = selectHost();
       await host.importLocal({ catalogFile: catalog.filePaths[0], archive: archive.filePaths[0] }, { guard, signal: controller.signal });
       guard(); return host.manager.list();
     } finally {

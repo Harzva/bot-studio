@@ -164,3 +164,24 @@ test('native window navigation aborts pending selection and removes listeners', 
   assert.equal(window.webContents.listenerCount('did-start-navigation'), 0);
   assert.equal(window.listenerCount('closed'), 0);
 });
+
+test('NAS picker adapter shares selection lock and propagates window and exact scope guards to commit', async () => {
+  const window = ownedWindow(); let release, received, scopeValid = true;
+  const picker = createLocalPluginPicker({ dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: ['/owned/selected'] }) },
+    getWindow: () => window, getHost: () => assert.fail('NAS must use its scoped importer'), assertOpen() {} });
+  const pending = picker({ scopeGuard: () => { if (!scopeValid) throw new Error('NAS scope changed'); },
+    selectHost: () => ({ manager: { list: () => ({ plugin: 'nas' }) }, importLocal: async (_input, options) => {
+      received = options;
+      await new Promise(resolve => { release = resolve; });
+      options.signal.throwIfAborted(); options.guard();
+    } }) });
+  const rejected = assert.rejects(pending, /window changed/);
+  while (!received) await new Promise(resolve => setImmediate(resolve));
+  await assert.rejects(picker(), /already in progress/);
+  scopeValid = false;
+  assert.throws(() => received.guard(), /NAS scope changed/);
+  window.webContents.emit('did-start-navigation', {}, 'file:///reload', false, true);
+  assert.equal(received.signal.aborted, true); release(); await rejected;
+  assert.equal(window.listenerCount('closed'), 0);
+  assert.equal(window.webContents.listenerCount('did-start-navigation'), 0);
+});

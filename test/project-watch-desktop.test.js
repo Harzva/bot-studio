@@ -39,14 +39,14 @@ async function fixture(t, { guard = () => true, reserve = () => ({ reserved: tru
 
 const { createProjectCollaborationHost } = require('../src/project-collaboration-host');
 const { createProjectWatchDesktop } = require('../src/project-watch-desktop');
-async function desktopFixture(t) {
+async function desktopFixture(t, { attentionNotifications } = {}) {
   let desktop, teamLoads = 0;
   const f = await fixture(t, { guard: input => desktop.assertExecution(input), reserve: input => desktop.reserveUsage(input) });
   f.bots[0].supervisionEnabled = true; f.bots[0].toolsEnabled = true;
   const facade = createProjectCollaborationHost({ getWorkspace: async () => f.workspace, getTeamAsync: async () => {
     teamLoads++; await desktop.ready(); desktop.bindExecutionPorts(f.workspace, f.service); f.service.restore(f.org.state().spaces.map(s => s.id)); return f.service;
   }, assertOpen() {} });
-  function make() { desktop = createProjectWatchDesktop({ getWorkspace: async () => f.workspace, getOrg: async () => f.org, getProjectCollaboration: () => facade, getTeamAsync: () => f.service, getState: () => ({ bots: f.bots }), getApi: () => ({ apiKey: 'fake', model: 'fake' }), assertOpen() {}, timerMs: 25 }); return desktop; }
+  function make() { desktop = createProjectWatchDesktop({ getWorkspace: async () => f.workspace, getOrg: async () => f.org, getProjectCollaboration: () => facade, getTeamAsync: () => f.service, getState: () => ({ bots: f.bots }), getApi: () => ({ apiKey: 'fake', model: 'fake' }), assertOpen() {}, timerMs: 25, ...(attentionNotifications ? { attentionNotifications, notify: (watch, event) => desktop.notifyAttention(watch, event, { foreground: true }) } : {}) }); return desktop; }
   make(); t.after(async () => { await desktop.drain(); await facade.close(); });
   const selection = { spaceId: f.space.id, projectId: f.project.id, scopeRevision: 0 };
   const create = patch => desktop.command({ action: 'create', ...selection, supervisorBotId: 'lead', mode: 'advance', objective: 'Timer analysis', taskIds: [f.task.id], memberBotIds: ['dev'], intervalMs: 30, restartAllowed: true, ...patch });
@@ -106,4 +106,25 @@ test('shutdown drain waits an in-flight first create and fences its late continu
   release(); await rejected; await draining;
   assert.equal(f.desktop.isBusy(), false); assert.equal(f.calls.length, 0);
   assert.equal(f.workspace.repository.listEntities({ spaceId: f.space.id, type: 'ProjectWatch' }).length, 0);
+});
+
+test('desktop timer routes an actual watch message through one shared notification writer and survives restore without duplicate delivery', async t => {
+  const { QuietNotifications, FILE } = require('../src/quiet-notifications');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'watch-shared-inbox-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const notifications = new QuietNotifications({ dir, send() { throw Error('foreground watch must not issue an OS notification'); } });
+  await notifications.notify({ kind: 'completed', scopeId: 'existing-bot', eventId: 'existing-task' }, { foreground: true });
+  const f = await desktopFixture(t, { attentionNotifications: notifications });
+  const watch = await f.create(); await until(() => notifications.inbox().length === 1);
+  const inbox = notifications.inbox(); assert.equal(inbox[0].sourceId, watch.id); assert.equal(inbox[0].state, 'delivered');
+  assert.equal(inbox[0].message, '工程任务等待人工验收或处理。');
+  const native = (await f.desktop.state(f.selection)).watch;
+  assert.equal(native.noticeReceipt.state, 'suppressed'); assert.equal(native.noticeReceipt.attempted, false);
+  assert.equal(native.noticeReceipt.localDelivery.messageId, inbox[0].messageId);
+  const disk = JSON.parse(fs.readFileSync(path.join(dir, FILE), 'utf8'));
+  assert.equal(Object.keys(disk.receipts).length, 2, 'legacy receipt and watch delivery share the same committed writer');
+  assert.equal(Object.values(disk.inbox)[0].messageId, inbox[0].messageId);
+  await f.desktop.drain(); assert.throws(() => f.desktop.notifyAttention(watch, {}), { code: 'WATCH_ATTENTION_UNAVAILABLE' });
+  f.make(); await f.desktop.restore(); await new Promise(resolve => setTimeout(resolve, 80));
+  assert.deepEqual(notifications.inbox(), inbox); assert.equal(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, FILE))).receipts).length, 2);
 });

@@ -140,7 +140,7 @@ async function run() {
     assert.strictEqual(store.list().length, 0);
   });
 
-  return results;
+  return results.concat(await require('./keys-persistence.test').run());
 }
 
 module.exports = { run };

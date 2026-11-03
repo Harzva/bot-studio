@@ -276,7 +276,7 @@ async function runDshAgent(options = {}, expectedWorkbench) {
       // Provider-native thinking/images stay only in policy.messages. DSH's
       // private session receives the scheduling transcript, not gateway keys
       // or temporary reasoning_content.
-      return { content: policy.stop === 'done' ? reply.content : policy.text, tool_calls: toolCalls, usage: reply.usage };
+      return { content: policy.stop === 'done' ? policy.replyContent : policy.text, tool_calls: toolCalls, usage: reply.usage };
     } catch (error) { throw failRun(error); }
   });
 
@@ -322,12 +322,12 @@ async function runDshAgent(options = {}, expectedWorkbench) {
       workbench: workbenchSnapshot(harnessPlan), modelCalls: result.modelCalls, toolCalls: result.toolCalls, pluginCalls: result.pluginCalls } };
   } catch (error) {
     const original = fatalError || (options.signal?.aborted ? failure('已取消', 'ABORTED') : error);
-    const finalError = failure(scrubPluginData(original?.message || String(original), privateStrings),
+    const finalError = failure((policy ? policy.publicText(scrubPluginData(original?.message || String(original), privateStrings)) : scrubPluginData(original?.message || String(original), privateStrings)),
       typeof original?.code === 'string' ? scrubPluginData(original.code, privateStrings) : 'DSH_RUNTIME_ERROR');
     if (typeof original?.name === 'string') finalError.name = scrubPluginData(original.name, privateStrings);
     if (original?.actionApplied === true) finalError.actionApplied = true;
     policy?.finish(finalError);
-    throw finalError;
+    throw policy ? policy.publicError(finalError) : finalError;
   }
 }
 

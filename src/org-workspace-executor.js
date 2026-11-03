@@ -7,6 +7,9 @@ const { createHash, randomUUID } = require('node:crypto');
 const { validBotId } = require('./persistence');
 const { SETTINGS_TOOL_NAMES } = require('./agent-settings-tools');
 const { RSI_TOOL_NAMES } = require('./rsi-tools');
+// A complete tool response needs a bounded generation envelope, independent of
+// the desired visible answer length. Keep the shared llm default unchanged.
+const TOOL_RESPONSE_MAX_TOKENS = 4096;
 
 function failure(message, code) { return Object.assign(new Error(message), { code }); }
 function checkAbort(signal) { if (signal?.aborted) throw failure('已取消', 'ABORTED'); }
@@ -181,7 +184,7 @@ function createOrgWorkspaceExecutor({ rootDir, getBot, getEffectiveConfig, apiSe
         ? await getSettingsDeps(verifiedScope, { runId, signal, guard, assertCurrent: checkCurrent }) : null;
       await guard();
       const runtimeOptions = !bot.temporaryContext && typeof prepareRuntime === 'function'
-        ? await prepareRuntime({ bot, scope: verifiedScope, rootDir: scopedRoot, signal }) : {};
+        ? await prepareRuntime({ bot, scope: verifiedScope, runId, rootDir: scopedRoot, signal }) : {};
       runtimeGuard = runtimeOptions.guardCanonical;
       await guard();
       const deps = rsi === undefined ? baseDeps : { ...baseDeps, async rsiInvoke(name, args, context = {}) {
@@ -245,7 +248,7 @@ function createOrgWorkspaceExecutor({ rootDir, getBot, getEffectiveConfig, apiSe
         botId: verifiedScope.botId,
         context: { botId: verifiedScope.botId, runId, orgSpaceId: verifiedScope.orgSpaceId,
           workspaceInstanceId: bot.workspaceInstanceId },
-        messages: transcript, allowedTools: [...(baseDeps ? [...SETTINGS_TOOL_NAMES, ...(runtimeOptions.allowedPluginTools || [])] : []), ...rsiNames], maxSteps: deps ? 8 : 1,
+        messages: transcript, allowedTools: [...(baseDeps ? [...SETTINGS_TOOL_NAMES, ...(runtimeOptions.allowedPluginTools || [])] : []), ...rsiNames], maxSteps: deps ? (Number.isInteger(runtimeOptions.maxSteps) && runtimeOptions.maxSteps > 0 && runtimeOptions.maxSteps <= 8 ? runtimeOptions.maxSteps : 8) : 1,
         ...(deps ? { deps } : {}), signal, beforeModel: guard,
         approve: deps?.approveTool,
         onEvent: event => { if (typeof onToolEvent === 'function') onToolEvent(event, { botId: bot.id, runId, spaceId: verifiedScope.orgSpaceId }); },
@@ -255,7 +258,8 @@ function createOrgWorkspaceExecutor({ rootDir, getBot, getEffectiveConfig, apiSe
           if (onModelDispatch) await onModelDispatch(rsi === undefined ? undefined : { bot: structuredClone(currentBot) });
           await guard({ signal: modelSignal });
           if (deps) {
-            const response = await chatOnce({ ...expected.api, messages: currentMessages, tools, signal: modelSignal });
+            const response = await chatOnce({ ...expected.api, messages: currentMessages, tools, signal: modelSignal,
+              maxTokens: TOOL_RESPONSE_MAX_TOKENS });
             await guard({ signal: modelSignal });
             return response;
           }

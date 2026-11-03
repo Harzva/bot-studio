@@ -309,14 +309,14 @@ class ExternalExecutor {
         engine: current.driver.id, engineVersion: current.driver.version, adapterVersion: current.driver.adapterVersion });
       this.progress(run.id, { phase: 'executing', status: 'running' });
       const appConnections = toolsEnabled && this.runtime.connections ? {
-        listForBot: input => {
+        listForBot: async input => {
           guard();
-          const result = this.runtime.connections.listForBot({ ...input, botId: bot.id });
+          const result = await this.runtime.connections.listForBot({ ...input, botId: bot.id, signal: controller.signal });
           guard(); return result;
         },
         call: async input => {
           guard();
-          const result = await this.runtime.connections.call({ ...input, botId: bot.id, runId: run.id });
+          const result = await this.runtime.connections.call({ ...input, botId: bot.id, runId: run.id, signal: controller.signal });
           guard(); return result;
         }
       } : undefined;
@@ -325,7 +325,7 @@ class ExternalExecutor {
         allowedTools: toolsEnabled ? ALLOWED_TOOLS : [],
         deps: toolsEnabled ? this.dependencies(bot.id, run, guard) : {},
         beforeModel: guard,
-        context: { botId: bot.id, runId: run.id, ...(appConnections ? { appConnections } : {}) },
+        context: { botId: bot.id, runId: run.id, signal: controller.signal, ...(appConnections ? { appConnections } : {}) },
         callModel: request => { guard(); return this.llm.chatOnce({ ...current.api, ...request,
           messages: compactModelMessages(request.messages), maxTokens: request.maxTokens || 16384 }); },
         approve: async request => {

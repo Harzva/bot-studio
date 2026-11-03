@@ -165,6 +165,7 @@ async function createNativeMacComputerTools({ botId, runId, invoke, appUseInvoke
       } });
     const sessionIdentity = Object.freeze({ kind: 'mac-computer-session' });
     identities.set(sessionIdentity, { botId, servers: computerServers(bridge.mcpServers), guard: live, signal: bound,
+      toolNames: Object.freeze(policy.schemas.map(({ function: tool }) => tool.name)),
       scopeSha256: createHash('sha256').update(JSON.stringify(sessionScope ?? null)).digest('hex') });
     let closing;
     return { ...bridge, drain, authoritySignal: bound, sessionIdentity, get calls() { return calls; },
@@ -183,7 +184,7 @@ function macComputerSessionIdentity(token, servers) {
   const data = identities.get(token);
   if (!data || data.signal.aborted || data.servers !== computerServers(servers)) fail('MAC_COMPUTER_AUTHORITY_REQUIRED');
   syncGuard(data.guard);
-  return { capability: 'mac-computer-v1', botId: data.botId, scopeSha256: data.scopeSha256 };
+  return { capability: 'mac-computer-v1', botId: data.botId, scopeSha256: data.scopeSha256, toolNames: [...data.toolNames] };
 }
 
 module.exports = { MAC_COMPUTER_TOOL, MAC_COMPUTER_TOOL_NAMES, MAC_COMPUTER_PARAMS, DESCRIPTION,

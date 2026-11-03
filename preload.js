@@ -22,6 +22,10 @@ contextBridge.exposeInMainWorld('grokbot', {
   uiLanguage: process.argv.filter(value => value.startsWith('--openbot-ui-language=')).pop()?.split('=')[1] === 'en' ? 'en' : 'zh-CN',
 
   info: () => ipcRenderer.invoke('app:info'),
+  nodeRouteAction: request => ipcRenderer.invoke('node-route:action',request),
+  ownerServicesAction: request => ipcRenderer.invoke('owner-services:action',request),
+  appConnectionsAction: request => ipcRenderer.invoke('app-connections:action', request),
+  onAppConnectionsChanged: cb => subscribe('app-connections:changed', cb),
   getAppearance: () => ipcRenderer.invoke('appearance:get'),
   superbotStatus: () => ipcRenderer.invoke('superbot:status'),
   superbotSetEnabled: (value) => ipcRenderer.invoke('superbot:set-enabled', value),

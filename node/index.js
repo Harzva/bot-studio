@@ -103,16 +103,19 @@ async function cmdServe(args) {
         ...(args['with-desktop'] === true ? { desktopConfigPath: String(args['desktop-config'] || process.env.OPENBOT_DESKTOP_CONFIG || '') } : {}) } : false
     });
     const started = runtime.start();
-    const node = lifecycle.node = createNodeServer({ runtime, log, token: runtime.token, appVersion: APP_VERSION });
+    let node = lifecycle.node = createNodeServer({ runtime, log, token: runtime.token, appVersion: APP_VERSION });
+    const useTls=args['tls-config']!==undefined;
+    if(useTls){const {readOwnedFile}=require('../src/node-route-manager');const c=JSON.parse(readOwnedFile(String(args['tls-config'])).toString('utf8'));if(!c||Object.keys(c).sort().join(',')!=='certFile,keyFile')throw new Error('Invalid TLS configuration');const wrapper=require('../src/optional-node-tls').createOptionalTlsNode(node,{key:readOwnedFile(c.keyFile,true),cert:readOwnedFile(c.certFile)});node=lifecycle.node={...node,listen:wrapper.listenTls,close:wrapper.close};}
+
     let bound;
     try {
       bound = await node.listen(port, host);
     } catch (e) {
       throw new Error('监听失败：' + e.message);
     }
-    const urls = ['http://' + (host === '0.0.0.0' ? '127.0.0.1' : host) + ':' + bound.port];
+    const urls = [(useTls?'https://':'http://') + (host === '0.0.0.0' ? '127.0.0.1' : host) + ':' + bound.port];
     const ts = tailscale.detect();
-    if (ts.running) {
+    if (ts.running && !useTls) {
       const extra = tailscale.suggestedUrl(ts, bound.port);
       if (extra) urls.push(extra + '   （Tailscale · ' + (ts.dnsName || ts.ipv4) + '）');
     }

@@ -106,6 +106,9 @@ function tokenFrom(req) {
 
 function appConnectionError(error) {
   const groups = [
+    [403, '应用授权管理需要在可信桌面所有者入口完成', ['BROKER_OWNER_REQUIRED']],
+    [503, '应用授权代理暂不可用', ['BROKER_CONFIGURATION', 'BROKER_UNAVAILABLE', 'BROKER_FAULT', 'BROKER_CLOSED', 'BROKER_TIMEOUT']],
+    [403, '此 Bot 尚未获准执行应用操作', ['BROKER_DENIED']],
     [503, '应用授权服务暂不可用，请核对节点配置和存储状态', ['AUTH_NOT_CONFIGURED', 'AUTH_STORE_UNAVAILABLE', 'AUTH_STORE_INVALID',
       'AUTH_SERVICE_CLOSED', 'APP_CONNECTIONS_UNAVAILABLE', 'AUDIT_RECORD_MISSING']],
     [403, '此应用操作尚未获得授权', ['APP_ACTION_DENIED', 'PROVIDER_DENIED']],

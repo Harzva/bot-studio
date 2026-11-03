@@ -94,7 +94,7 @@ async function runWithPi(sdk, policy, opts) {
       rawCalls.clear();
       tools.length = 0;
       hasBatch = batch.length > 0;
-      const text = policy.stop === 'done' ? reply.content : policy.text;
+      const text = policy.stop === 'done' ? policy.replyContent : policy.text;
       if (text) message.content.push({ type: 'text', text });
       message.content.push(...batch.map(registerCall));
       message.stopReason = hasBatch ? 'toolUse' : 'stop';
@@ -105,7 +105,7 @@ async function runWithPi(sdk, policy, opts) {
     } catch (error) {
       fatalError = error;
       message.stopReason = error.code === 'ABORTED' ? 'aborted' : 'error';
-      message.errorMessage = error.message || String(error);
+      message.errorMessage = policy.publicText(error.message || String(error));
       stream.push({ type: 'error', reason: message.stopReason, error: message });
     }
     stream.end(message);
@@ -133,7 +133,7 @@ async function runWithPi(sdk, policy, opts) {
         if (policy.stop !== 'done') return { action: 'end' };
       }
     }, () => {}, opts.signal, streamFn);
-  if (fatalError) throw fatalError;
+  if (fatalError) throw policy.publicError(fatalError);
   checkAbort(opts.signal);
   return policy.finish();
 }

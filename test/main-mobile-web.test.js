@@ -102,6 +102,11 @@ test('actual mobile IPC wrapper rejects foreign windows/subframes and gates star
   const handlers = new Map(), webContents = { mainFrame: {} };
   const f = actionFixture({ assertExecutionOpen() { throw Object.assign(new Error('closing'), { code: 'APP_SHUTTING_DOWN' }); } });
   const bindings = { OWNER_SETTING_CHANNELS: new Set(), ownerSettingHandlers: new Map(),
+    require: id => {
+      assert.equal(id, './src/credential-broker-desktop-actions');
+      return require('../src/credential-broker-desktop-actions');
+    },
+    applicationCredentials: () => { throw new Error('Credential host outside mobile IPC fixture'); },
     ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
     win: { isDestroyed: () => false, webContents }, unifiedProfileShutdownFence: false,
     executionClosing: true, profileWriteBlocked: false, inFlightWorkbenchIpc: new Set(),
@@ -113,6 +118,9 @@ test('actual mobile IPC wrapper rejects foreign windows/subframes and gates star
   const action = handlers.get('mobile-web:action');
   assert.throws(() => action({ sender: {} }, { action: 'stop' }), /拒绝非工作台/);
   assert.throws(() => action({ sender: webContents, senderFrame: {} }, { action: 'stop' }), /拒绝非工作台/);
+  const accountAction = handlers.get('app-connections:action');
+  assert.throws(() => accountAction({ sender: {} }, { action: 'status' }), /拒绝非工作台/);
+  assert.throws(() => accountAction({ sender: webContents, senderFrame: {} }, { action: 'status' }), /拒绝非工作台/);
   const event = { sender: webContents, senderFrame: webContents.mainFrame };
   assert.equal((await action(event, { action: 'stop' })).ok, true);
   assert.equal((await action(event, { action: 'start', input: { address: '192.168.1.2' } })).code, 'APP_SHUTTING_DOWN');
@@ -136,6 +144,9 @@ function admissionFixture(overrides = {}) {
       turn.controller.desktopTerminal = { channel: 'llm:done', payload: { text: 'confirmed result' } };
     },
     desktopTurnCanPublish: () => true, stageDesktopTerminal() {}, store: { save: () => ({ ok: true }) },
+    // Admission-only fixture: the fixed result has no memory owner/tombstones.
+    // Actual Store-backed output filtering is covered by main-output-guard.
+    guardDesktopTerminal: (_controller, _channel, payload) => payload,
     replaceCurrentState: next => { bindings.currentState = next; }, ...overrides };
   bindings.assertHardwareAdmission = extract('assertHardwareAdmission', 'function publishHardwareDelta(', bindings);
   const accept = extract('acceptDesktopChat', 'function runLocalQueuedTask(', bindings);

@@ -29,6 +29,7 @@ function fixture(t, options = {}) {
       const bridge = await createNativeSettingsTools({ botId, runId: 'native-settings-test', nodePath: process.execPath,
         signal: controller.signal, guard: () => {}, abortRun: () => controller.abort(), onEvent: event => events.push(event),
         toolTimeoutMs: options.toolTimeoutMs,
+        appConnections: options.appConnections,
         getDeps: signal => host.depsFor({ botId, spaceId: null }, { signal }) });
       bridges.push(bridge); return bridge;
     } };
@@ -124,6 +125,60 @@ test('encoded settings credentials never enter policy call events or error feedb
   assert.equal(events.find(e => e.type === 'call').args.json, '[内容未保存]');
 });
 
+test('native MCP app tools await broker results, pin the turn Bot, and expose no owner methods', { timeout }, async t => {
+  const calls = [], entered = deferred(), release = deferred();
+  t.after(() => release.resolve());
+  const f = fixture(t, { appConnections: {
+    async listForBot(input) { calls.push(input); entered.resolve(); await release.promise; return { ok: true, connections: [{ id: 'ac_fixture', actions: ['github.profile.read'] }] }; },
+    async call(input) { calls.push(input); return { ok: true, connectionId: input.connectionId, action: input.action, result: { login: 'fixture' } }; }
+  } });
+  const x = client(t, await f.bridge('worker')); await x.initialize();
+  const list = (await x.rpc('tools/list')).result.tools;
+  assert.deepEqual(list.map(item => item.name), ['settings_manage', 'app_connections_list', 'app_connection_call']);
+  const pending = x.rpc('tools/call', { name: 'app_connections_list', arguments: {} });
+  await entered.promise; assert.equal(calls[0].botId, 'worker'); assert(calls[0].signal instanceof AbortSignal);
+  release.resolve();
+  assert.equal((await pending).result.structuredContent.data.connections[0].id, 'ac_fixture');
+  const result = await x.rpc('tools/call', { name: 'app_connection_call', arguments: { connectionId: 'ac_fixture', action: 'github.profile.read' } });
+  assert.equal(result.result.structuredContent.data.result.login, 'fixture');
+  assert.equal(calls[1].botId, 'worker'); assert.equal(calls[1].runId, 'native-settings-test');
+  assert(calls[1].signal instanceof AbortSignal);
+  const forged = await x.rpc('tools/call', { name: 'app_connection_call', arguments: { connectionId: 'ac_fixture', action: 'github.profile.read', botId: 'brain' } });
+  assert.equal(forged.error.code, -32602); assert.equal(calls.length, 2);
+  const owner = await x.rpc('tools/call', { name: 'app_connections_grant', arguments: {} });
+  assert(owner.error || owner.result?.isError); assert.equal(calls.length, 2);
+});
+
+test('native MCP cancellation aborts an in-flight broker request and fences late data', { timeout }, async t => {
+  const entered = deferred(), release = deferred(); let providerSignal;
+  t.after(() => release.resolve());
+  const f = fixture(t, { appConnections: { async listForBot(input) {
+    providerSignal = input.signal; entered.resolve(); await release.promise;
+    return { ok: true, connections: [{ id: 'late-data-must-not-deliver' }] };
+  }, async call() { assert.fail('unexpected call'); } } });
+  const bridge = await f.bridge('worker'), x = client(t, bridge); await x.initialize();
+  x.send({ id: 'app-read', method: 'tools/call', params: { name: 'app_connections_list', arguments: {} } });
+  await entered.promise;
+  const aborted = new Promise(resolve => providerSignal.addEventListener('abort', resolve, { once: true }));
+  x.send({ method: 'notifications/cancelled', params: { requestId: 'app-read' } });
+  await aborted; assert.equal(f.controller.signal.aborted, true);
+  release.resolve(); await bridge.close(); await x.exit;
+  assert(!JSON.stringify(f.events.filter(event => event.type === 'result')).includes('late-data-must-not-deliver'));
+});
+
+test('desktop app context is lazy so a vault fault cannot prevent unrelated chat construction', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const block = source.slice(source.indexOf('function appConnectionsForBot('), source.indexOf('\nfunction codexHomesRuntime('));
+  let opened = 0, failed = true, bound;
+  const factory = vm.runInNewContext('(' + block + ')', { applicationCredentials() {
+    opened++; if (failed) throw Object.assign(new Error('fixed failure'), { code: 'BROKER_FAULT' });
+    return { forBot(id) { bound = id; return { listForBot: () => ({ ok: true, connections: [] }) }; } };
+  } });
+  const context = factory('worker'); assert(Object.isFrozen(context)); assert.equal(opened, 0);
+  assert.throws(() => context.listForBot({ botId: 'brain' }), { code: 'BROKER_FAULT' });
+  failed = false; assert.equal(context.listForBot({ botId: 'brain' }).ok, true); assert.equal(bound, 'worker');
+});
+
 test('a tool deadline cancels the host operation without granting a later approval permission to write', { timeout }, async t => {
   const entered = deferred(), release = deferred(), completed = [];
   t.after(() => release.resolve(true));
@@ -157,6 +212,8 @@ for (const bound of [false, true]) test('the actual desktop native chat injects 
       else assert.equal(request.workspaceSettingsAuthority, undefined);
       assert.match(request.prompt, /Primary BOT/);
       const x = client(t, { mcpServers: request.mcpServers }); await x.initialize();
+      const apps = (await x.rpc('tools/call', { name: 'app_connections_list', arguments: {} })).result;
+      assert.deepEqual(apps.structuredContent.data.connections, []);
       const result = (await x.call('preferences.update', { expectedRevision: 0, patch: { showProgress: false } })).result;
       assert.equal(result.isError, undefined); return { text: 'done', model: 'fixture' };
     } }, agents: { getSpec: () => ({ id: 'codex', cli: true }), composePrompt: messages => JSON.stringify(messages) },
@@ -168,6 +225,12 @@ for (const bound of [false, true]) test('the actual desktop native chat injects 
     hasWorkspaceBinding: bindings.hasWorkspaceBinding, createWorkspaceSettingsAuthority: bindings.createWorkspaceSettingsAuthority,
     assertWorkspaceSettingsAuthority: bindings.assertWorkspaceSettingsAuthority,
     settingsDependencies: (botId, scope, ctx) => f.host.depsFor({ botId, spaceId: scope.spaceId }, ctx),
+    outboundForRun:()=>undefined,
+    appConnectionsForBot: botId => {
+      assert.equal(botId, 'brain');
+      return { listForBot: async input => { assert.equal(input.botId, 'brain'); return { ok: true, connections: [] }; },
+        call: async () => ({ ok: false, code: 'BROKER_DENIED' }) };
+    },
     settingsToolEvent: event => outputs.push(event), assertDesktopTurn: c => c.signal.throwIfAborted(),
     trackExecution: promise => promise, desktopTurnCanPublish: c => !c.signal.aborted,
     toolHistory: { begin() {}, finish() {} }, finishCompanionRun() {},

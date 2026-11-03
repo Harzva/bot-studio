@@ -185,7 +185,11 @@ async function run() {
       const checked = await f.inspectBotHealth(bot.id, true);
       assert.strictEqual(checked.ok, false);
       assert.strictEqual(checked.health.diagnostic.category, 'unexpected-tool-call');
-      assert.strictEqual(checked.health.diagnostic.responseMatched, true);
+      // The nonce accompanied an unexecuted tool request. It is progress, not
+      // the policy's final response, and must not count as a matched answer.
+      assert.strictEqual(checked.health.diagnostic.responseMatched, false);
+      assert.notStrictEqual(f.drivers[0].result.text, NONCE);
+      assert.strictEqual(f.drivers[0].result.calls[0].code, 'TOOL_NOT_ALLOWED');
       assert.strictEqual(checked.health.diagnostic.toolCallCount, 1);
       assert.strictEqual(checked.health.diagnostic.stop, 'max-steps');
       assert.strictEqual(checked.health.usage.total_tokens, 11);

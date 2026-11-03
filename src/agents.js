@@ -588,7 +588,7 @@ function appendMcpArgs(args, spec, servers, macComputerSessionIdentity) {
     // approval to the host's per-operation/window/snapshot approval policy.
     // A server name, copied token or caller-provided approval flag is insufficient.
     const hostApprovedComputer = computerServers.length && macComputerSessionIdentity !== undefined;
-    if (hostApprovedComputer) require('./mac-computer-tools').macComputerSessionIdentity(macComputerSessionIdentity, computerServers);
+    const computerIdentity = hostApprovedComputer ? require('./mac-computer-tools').macComputerSessionIdentity(macComputerSessionIdentity, computerServers) : null;
     for (const server of servers) {
       const env = Object.fromEntries(server.env.map(entry => [entry.name, entry.value]));
       // JSON basic strings use TOML-compatible escapes after Unicode validation.
@@ -596,10 +596,11 @@ function appendMcpArgs(args, spec, servers, macComputerSessionIdentity) {
       const table = '{command=' + quote(server.command) + ',args=[' + server.args.map(quote).join(',') +
         '],env={' + Object.entries(env).map(([key, value]) => quote(key) + '=' + quote(value)).join(',') + '}}';
       args.push('-c', 'mcp_servers.' + server.name + '=' + table);
-      if (server.name === 'openbot_computer' && hostApprovedComputer) args.push(
-        '-c', 'mcp_servers.openbot_computer.enabled_tools=["mac_computer"]',
-        '-c', 'mcp_servers.openbot_computer.default_tools_approval_mode="prompt"',
-        '-c', 'mcp_servers.openbot_computer.tools.mac_computer.approval_mode="approve"');
+      if (server.name === 'openbot_computer' && computerIdentity) {
+        args.push('-c', 'mcp_servers.openbot_computer.enabled_tools=' + JSON.stringify(computerIdentity.toolNames),
+          '-c', 'mcp_servers.openbot_computer.default_tools_approval_mode="prompt"');
+        for (const tool of computerIdentity.toolNames) args.push('-c', 'mcp_servers.openbot_computer.tools.' + tool + '.approval_mode="approve"');
+      }
     }
   } else {
     const mcpServers = Object.fromEntries(servers.map(server => [server.name, {

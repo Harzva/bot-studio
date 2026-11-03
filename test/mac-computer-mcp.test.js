@@ -226,6 +226,26 @@ test('Codex Mac approval overrides apply only to the verified private tool along
   assert(!args.some(arg => /approval_policy|sandbox_mode|dangerously|skip-permissions/.test(arg)));
 });
 
+test('Codex allows AppUse only when its private bridge actually exposes that tool', async t => {
+  const { appendMcpArgs, normalizeMcpServers } = require('../src/agents');
+  const single = await bridge(t), paired = await bridge(t, { appUseInvoke: async () => ({ bindings: [] }) });
+  const first = macComputerSessionIdentity(single.sessionIdentity, single.mcpServers);
+  const second = macComputerSessionIdentity(paired.sessionIdentity, paired.mcpServers);
+  assert.deepEqual(first.toolNames, ['mac_computer']);
+  assert.deepEqual(second.toolNames, ['mac_computer', 'app_use']);
+  second.toolNames.push('shell');
+  assert.deepEqual(macComputerSessionIdentity(paired.sessionIdentity, paired.mcpServers).toolNames, ['mac_computer', 'app_use']);
+  const args = [];
+  appendMcpArgs(args, { id: 'codex' }, normalizeMcpServers(paired.mcpServers), paired.sessionIdentity);
+  assert.deepEqual(args.filter(arg => /approval_mode|enabled_tools/.test(arg)), [
+    'mcp_servers.openbot_computer.enabled_tools=["mac_computer","app_use"]',
+    'mcp_servers.openbot_computer.default_tools_approval_mode="prompt"',
+    'mcp_servers.openbot_computer.tools.mac_computer.approval_mode="approve"',
+    'mcp_servers.openbot_computer.tools.app_use.approval_mode="approve"']);
+  assert.throws(() => appendMcpArgs([], { id: 'codex' }, normalizeMcpServers(single.mcpServers),
+    { ...single.sessionIdentity, toolNames: ['mac_computer', 'app_use'] }), { code: 'MAC_COMPUTER_AUTHORITY_REQUIRED' });
+});
+
 test('fresh Mac bridges reload one ACP session, while plugin or permission changes create a new session', async t => {
   const dir = temp(t), loaded = [], clients = []; let next = 0;
   class OwnedAcp {

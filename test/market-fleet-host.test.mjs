@@ -6,6 +6,7 @@ import vm from 'node:vm';
 const require=createRequire(import.meta.url);
 const {MarketFleetService}=require('../src/market-fleet-service');
 const {MarketDesktopHost}=require('../src/market-desktop-host');
+const {MemorySummaryReceipts}=require('../src/memory-summary');
 function service(){return new MarketFleetService({root:'/unused/fleet',home:'/unused/home',appVersion:'0.13.0',getState:()=>({bots:[]}),commitState:()=>({ok:true})});}
 test('quit closes Fleet admission, cancels accepted precommit work and drains the queue',async()=>{
  const s=service();let release,commits=0;
@@ -33,7 +34,7 @@ test('renderer ledger forgery is replaced by host ledger before durable save',()
  const start=source.indexOf('function saveRendererState('),end=source.indexOf('  const refreshWorkspaceBindings',start);
  const fragment=source.slice(start,end)+'return state;\n}';
  const currentState={bots:[{id:'owner'}],marketInstalled:[{id:'trusted'}]};
- const context={currentState,validBotId:()=>true,mergeTaskResults:x=>x,protectExecutorState:x=>x,protectWorkspaceBindings:x=>x,protectRendererBotSettings:x=>({state:x}),protectRendererPreferences:x=>({state:x}),sendWorkbench(){}};
+ const context={currentState,JSON,memorySummaryReceipts:new MemorySummaryReceipts(),validBotId:()=>true,mergeTaskResults:x=>x,protectExecutorState:x=>x,protectWorkspaceBindings:x=>x,protectRendererBotSettings:x=>({state:x}),protectRendererPreferences:x=>({state:x}),sendWorkbench(){}};
  vm.createContext(context);vm.runInContext(fragment,context);
  const saved=context.saveRendererState({bots:[{id:'owner'}],marketInstalled:[{id:'forged'}]});assert.equal(saved.marketInstalled,currentState.marketInstalled);
 });

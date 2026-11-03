@@ -22,6 +22,7 @@ const { ChannelHub } = require('../src/channel-hub');
 const { Vault } = require('../src/vault');
 const { KeyStore } = require('../src/keys');
 const { AppAuthorizationService } = require('../src/app-authorizations');
+const { loadCredentialBrokerRuntime } = require('../src/credential-broker-runtime');
 const { readJson, writeJson } = require('../src/persistence');
 const { primaryIdentity } = require('../src/primary-identity');
 const { createRuntimeInfo } = require('../src/runtime-info');
@@ -79,6 +80,13 @@ class NodeRuntime {
    */
   constructor(opts) {
     const o = opts || {};
+    const getBot = id => {
+      const matches = (this.state?.bots || []).filter(bot => bot && bot.id === id);
+      return matches.length === 1 ? matches[0] : null;
+    };
+    // Validate explicit broker mode before touching any Node/local auth store.
+    const brokerConnections = loadCredentialBrokerRuntime({ client: o.credentialBrokerClient,
+      configFile: o.credentialBrokerConfigFile, getBot });
     this.home = path.resolve(o.home || process.env.OPENBOT_HOME || path.join(os.homedir(), '.openbot'));
     this.log = o.log || (() => {});
     this.device = String(o.device || os.hostname() || 'node').slice(0, 40);
@@ -101,14 +109,11 @@ class NodeRuntime {
 
     this.vault = new Vault({ dir: path.join(this.home, 'vault'), device: this.device });
     this.keys = new KeyStore({ dir: this.home, passphrase: o.keysPassphrase || process.env.OPENBOT_KEYS_PASSPHRASE || '' });
-    this.connections = new AppAuthorizationService({
+    this.connections = brokerConnections || new AppAuthorizationService({
       dir: path.join(this.home, 'app-authorizations'),
       passphrase: o.keysPassphrase === undefined ? process.env.OPENBOT_KEYS_PASSPHRASE || '' : o.keysPassphrase,
       githubClientId: o.githubClientId || process.env.OPENBOT_GITHUB_CLIENT_ID || '',
-      getBot: id => {
-        const matches = this.state.bots.filter(bot => bot && bot.id === id);
-        return matches.length === 1 ? matches[0] : null;
-      },
+      getBot,
       ...(o.appAuthorizationProviders ? { providers: o.appAuthorizationProviders } : {})
     });
 

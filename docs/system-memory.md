@@ -1,5 +1,7 @@
 # OpenBot 系统级 Memory
 
+当前源码候选对普通 Bot 记忆的版本、更正、删除及输出保护，见[对话记忆的更正与删除](memory-deletion.md)。该说明不改变下方历史安装状态；真实安装仍以 `OPENBOT-CURRENT.md` 为准。
+
 状态：2026-10-20，M0 有界空间文字路径从0.10.2起已在本机安装，包含四种权限域、独立群聊/私聊及显式记忆管理，见[桌面边界](org-workspaces-desktop.md)和[安装验收](org-workspaces-verification.json)。本文其余部分定义系统契约与后续接线目标；完整系统服务、旧资料迁移、自动学习与 Hy-Memory provider 尚未实现。实际安装来源继续以工作区 `OPENBOT-CURRENT.md` 为准。
 
 ## 系统归属
