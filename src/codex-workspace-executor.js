@@ -27,7 +27,9 @@ function stableMcpIdentity(options) {
   const servers = normalizeMcpServers(options.mcpServers);
   const observation = options.appObservationSessionIdentity ? require('./app-observation-tools').appObservationSessionIdentity(options.appObservationSessionIdentity, servers.filter(s => s.name === 'app_observation')) : null;
   const settings = options.nativeSettingsSessionIdentity ? require('./native-settings-tools').nativeSettingsSessionIdentity(options.nativeSettingsSessionIdentity, servers.filter(s => s.name === 'openbot_settings')) : null;
-  return servers.map(s => s.name === 'app_observation' && observation ? observation : s.name === 'openbot_settings' && settings ? settings : s);
+  const computer = options.macComputerSessionIdentity ? require('./mac-computer-tools').macComputerSessionIdentity(options.macComputerSessionIdentity, servers.filter(s => s.name === 'openbot_computer')) : null;
+  if (servers.some(s => s.name === 'openbot_computer') && !computer) fail('MAC_COMPUTER_AUTHORITY_REQUIRED', 'Mac 工具缺少本轮宿主会话授权');
+  return servers.map(s => s.name === 'app_observation' && observation ? observation : s.name === 'openbot_settings' && settings ? settings : s.name === 'openbot_computer' && computer ? computer : s);
 }
 // Keep an explicit App Server binary; never rediscover another installation.
 // Snapshot the paired helper and, when present, its same-bundle wrapper too.
@@ -69,6 +71,7 @@ async function runCodexWorkspaceTurn(options) {
     if (signal?.aborted) fail('ABORTED', '已停止');
     checkBeforeExecute({ signal, beforeExecute });
     authorization?.guard();
+    stableMcpIdentity(options); // Revalidate this turn's live tool authority before every dispatch.
     if (explicit) validateCodexHome(explicit);
     const currentRuntime = explicitRuntime(binary, finalHomeEnv);
     if (JSON.stringify(currentRuntime.identities) !== JSON.stringify(runtime.identities) || currentRuntime.pathPrefix !== runtime.pathPrefix)
@@ -79,7 +82,7 @@ async function runCodexWorkspaceTurn(options) {
   };
   guard();
   const client = new CodexAppServerClient({ bin: binary, cwd, env: runtime.env, beforeExecute: guard,
-    credentialStore: explicit?.credentialStore, mcpServers: options.mcpServers, runtimeAuthorization: authorization,
+    credentialStore: explicit?.credentialStore, mcpServers: options.mcpServers, macComputerSessionIdentity: options.macComputerSessionIdentity, runtimeAuthorization: authorization,
     onPermission: (params, operation) => onPermission?.({
       options: [{ optionId: 'accept', kind: 'allow_once' }],
       toolCall: { toolCallId: params.itemId, title: params.method === 'item/fileChange/requestApproval' ? 'Codex 请求修改文件' : 'Codex 请求运行命令',

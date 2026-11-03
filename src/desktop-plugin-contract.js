@@ -4,7 +4,7 @@
 // renderer markup. The host owns identity, authorization and lifecycle.
 const semver = require('semver');
 const crypto = require('node:crypto');
-const HOST_API_VERSION = '1.0.0';
+const HOST_API_VERSION = '1.1.0';
 const MANIFEST_SCHEMA = 'openbot.desktop-plugin/1';
 const CATALOG_SCHEMA = 'openbot.desktop-plugin-catalog/1';
 const ID = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;

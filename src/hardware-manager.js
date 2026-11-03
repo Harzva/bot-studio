@@ -233,9 +233,12 @@ class HardwareManager {
     record.serial = { status: 'unverified', checkedAt: null, bytes: 0 };
   }
   snapshot() {
-    const devices = [...this.records.values()].map(({ usb, ...record }) => record);
+    const display = this.getDisplay ? this.getDisplay() : null;
+    const devices = [...this.records.values()].map(({ usb, ...record }) => display?.deviceId === record.id ? { ...record, sync: display } : record);
     const companion = this.getCompanion();
-    return clone({ available: this.platform === 'darwin', checking: this.checking, checkedAt: this.checkedAt, error: this.error,
+    const bridge = this.getVoice ? this.getVoice() : null;
+    const gateway = this.getGateway ? this.getGateway() : null;
+    return clone({ bridge, gateway, display, bridgeError: this.bridgeError || null, available: this.platform === 'darwin', checking: this.checking, checkedAt: this.checkedAt, error: this.error,
       companion: { enabled: companion.enabled === true,
         bot: companion.bot ? { id: clean(companion.bot.id), name: clean(companion.bot.name, 60), avatar: clean(companion.bot.avatar), color: clean(companion.bot.color, 20) } : null,
         presence: { status: clean(companion.presence?.status) || 'idle', label: clean(companion.presence?.label) } }, devices });

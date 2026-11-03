@@ -23,8 +23,9 @@ function matchingPlan(row, mode, driverId) {
 }
 function reportedDesktop({ remote, verified, remoteMatches, row, drivers, hostId }) {
   const same = value => ({ nativeDesktop: { ...value }, remoteDesktop: { ...value } });
-  if (!remote) return same(status('unsupported', 'NATIVE_DESKTOP_UNAVAILABLE',
-    'The desktop on this Mac is not connected to computer control.', '尚未接入这台 Mac 的系统桌面操作。'));
+  if (!remote) return same(status('unsupported', 'LOCAL_REMOTE_VIEW_UNAVAILABLE',
+    'This local channel does not provide remote viewing or takeover. Per-turn Mac window tools operate separately.',
+    '此本机通道不提供远程观看与接管；Mac 窗口本轮工具独立操作。'));
   if (!verified || !remoteMatches) return same(status('unknown', 'DESKTOP_TARGET_UNVERIFIED',
     'The selected node and Bot have no verified current connection.', '尚未确认所选节点与 Bot 的当前连接。'));
   const candidates = drivers.filter(driver => driver?.id === 'linux-desktop');
@@ -86,6 +87,38 @@ function describeComputerCapabilities(input = {}) {
   const bridgeSupported = hasAgent && options.cliBridgeSupported === true && !remote && (!workspaceBound || workspaceSupported);
   const nativeBrowserSupported = bridgeSupported && driverVerified && (domAvailable || visualAvailable);
   const permissionMode = workspaceSupported && bridgeSupported ? 'per-turn' : 'tools';
+  const mac = object(options.macComputer), permissions = object(mac.permissions);
+  const workspaceMacSupported = options.workspaceMacComputerSupported === true && hasWorkspaceBinding(bot) &&
+    bot.agentWorkspaceNeedsSetup !== true && bot.toolsEnabled === false;
+  const nativeMacPermissionMode = workspaceMacSupported ? 'per-turn' : 'tools';
+  let macComputer;
+  if (!text(bot.id) || remote || !verified) macComputer = status('unsupported', 'MAC_LOCAL_REQUIRED',
+    'Mac control requires a verified local Bot.', 'Mac 操作需要已确认的本机 Bot。');
+  else if (!hasAgent || options.macComputerBridgeSupported !== true || (workspaceBound && !workspaceMacSupported)) macComputer = status('unsupported', 'MAC_EXECUTOR_UNSUPPORTED',
+    'This executor has no verified Mac tool connection.', '此执行器尚未确认 Mac 工具接入。');
+  else if (mac.supported !== true) macComputer = status('unsupported', 'MAC_PLATFORM_UNSUPPORTED',
+    'Mac tools have not reported a supported platform.', 'Mac 工具尚未报告受支持的平台。');
+  else if (mac.enabled !== true) macComputer = status('disabled', 'MAC_PLUGIN_DISABLED',
+    'Enable the verified computer plugin before selecting Mac control.', '请先启用已核验的电脑操作插件。');
+  else if (!Number.isSafeInteger(mac.epoch) || mac.epoch < 0 || !/^[a-f0-9]{64}$/i.test(mac.releaseDigest || '')) macComputer = status('unknown', 'MAC_PLUGIN_UNVERIFIED',
+    'The enabled computer plugin has no verified release generation.', '已启用插件尚无可核验的发行版本。');
+  else if (nativeMacPermissionMode === 'tools' && bot.toolsEnabled !== true) macComputer = status('disabled', 'MAC_TOOLS_DISABLED',
+    'Enable this Bot’s tools before requesting Mac control.', '先启用此 Bot 的工具，再请求 Mac 操作。');
+  else if (permissions.accessibility === false || permissions.screenRecording === false) macComputer = status('disabled', 'MAC_PERMISSION_DENIED',
+    'Mac Accessibility or Screen Recording permission is denied. Review system settings before retrying.', 'Mac 辅助功能或屏幕录制权限未授予，请核对系统设置后重试。');
+  else if (mac.sessionLocked === true) macComputer = status('disabled', 'MAC_SESSION_LOCKED',
+    'Unlock this Mac before requesting control.', '请先解锁这台 Mac。');
+  else if (permissions.accessibility !== true || permissions.screenRecording !== true) macComputer = status('unknown', 'MAC_PERMISSION_UNCHECKED',
+    'System permissions are unverified. The first operation checks them before input; system access is not granted automatically.', '系统权限尚未核验，首次操作会在输入前检查；不会自动授予系统权限。');
+  else if (mac.sessionLocked !== false) macComputer = status('unknown', 'MAC_SESSION_UNCHECKED',
+    'The Mac lock state is unverified. The first operation verifies the session is unlocked before input.', 'Mac 锁定状态尚未核验，首次操作会在输入前确认会话已解锁。');
+  else macComputer = status('ready', 'MAC_AVAILABLE',
+    'Mac tools are available; each operation checks permissions again.', 'Mac 工具可用；每次操作仍会复核权限。');
+  const nativeMacSupported = ['MAC_AVAILABLE', 'MAC_PERMISSION_UNCHECKED', 'MAC_SESSION_UNCHECKED'].includes(macComputer.code);
+  // Only a bounded identity/status projection crosses into the renderer.
+  macComputer = { ...macComputer, enabled: mac.enabled === true,
+    epoch: Number.isSafeInteger(mac.epoch) ? mac.epoch : null,
+    releaseDigest: /^[a-f0-9]{64}$/i.test(mac.releaseDigest || '') ? mac.releaseDigest : null };
   const vision = options.modelVision === true
     ? status('ready', 'MODEL_VISION_CONFIRMED', 'Image understanding is reported as supported.', '已确认模型支持图像理解。')
     : options.modelVision === false
@@ -110,9 +143,14 @@ function describeComputerCapabilities(input = {}) {
     : vision.state === 'ready'
       ? status('ready', 'BROWSER_VISUAL_READY', remote ? 'The node last reported browser screenshots and pointer actions as available; execution will check again.' : 'Browser screenshots and pointer actions are available.', remote ? '节点上次报告：浏览器截图与坐标可用；执行前仍会复核。' : '可使用浏览器截图与坐标操作。')
       : { ...vision };
-  return { version: 1, target, executor, nativeBrowserSupported, permissionMode,
+  const desktop = reportedDesktop({ remote, verified, remoteMatches, row, drivers, hostId: expectedHostId });
+  // The existing System desktop row describes the selected execution channel.
+  // Local native control uses the same verified Mac status as the mode chooser;
+  // node desktops and remote takeover keep their cached-report contract.
+  if (!remote) desktop.nativeDesktop = { ...macComputer };
+  return { version: 1, target, executor, nativeBrowserSupported, permissionMode, nativeMacSupported, nativeMacPermissionMode, macComputer,
     browserDom: dom, browserVisual: visual,
-    ...reportedDesktop({ remote, verified, remoteMatches, row, drivers, hostId: expectedHostId }),
+    ...desktop,
     modelVision: vision, requestRequired: hasAgent,
     permissionNote: 'This description does not grant permission or start an operation.' };
 }

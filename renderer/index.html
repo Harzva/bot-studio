@@ -22,6 +22,7 @@
 <link rel="stylesheet" href="openbot-chat-handoffs.css">
 <link rel="stylesheet" href="openbot-chat-message-actions.css">
 <link rel="stylesheet" href="openbot-app-accounts.css">
+<link rel="stylesheet" href="openbot-app-use.css">
 <link rel="stylesheet" href="openbot-hardware-catalog.css">
 <style>
 :root{
@@ -836,6 +837,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-settings.css">
 <link rel="stylesheet" href="openbot-desktop-plugins.css">
 <link rel="stylesheet" href="openbot-mobile-web.css">
+<link rel="stylesheet" href="openbot-native-voice.css">
 <link rel="stylesheet" href="openbot-role-label-settings.css">
 <link rel="stylesheet" href="openbot-bot-service.css">
 <link rel="stylesheet" href="openbot-agui-connections.css">
@@ -1191,6 +1193,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         </details>
       </section>
       <article class="apps-card" id="mobile-web-section" data-app="mobile-web" data-setting="手机网页" data-setting-keywords="手机 网页 扫码 连接 局域网 mobile web phone QR"><div id="mobile-web-root"></div></article>
+      <article class="apps-card" id="native-voice-section" data-app="native-voice" data-setting="Android 原生语音" data-setting-keywords="Android 手机 原生 语音 按住说话 配对 证书 voice native phone pairing" data-setting-control="nvv-start"><div id="native-voice-root"></div></article>
       <article class="apps-card" id="hardware-section" data-app="hardware" data-setting="USB 串口设备" data-setting-control="hardware-usb-refresh" data-setting-keywords="硬件 ESP32 USB 串口 设备 连接 状态 固件 PSRAM Flash Wi-Fi BLE probe hardware firmware"><div id="hardware-root"></div></article>
       <p class="apps-empty" id="apps-empty" hidden data-i18n-zh="先设置主 Bot 才能连接 Telegram；飞书连接可单独指定 BOT。" data-i18n-en="Set a Main Bot to connect Telegram. Each Feishu connection can select its own BOT.">先设置主 Bot 才能连接 Telegram；飞书连接可单独指定 BOT。</p>
       <section class="bot-service" id="bot-service-settings" tabindex="-1" aria-labelledby="bot-service-title" data-setting="BOT 服务发布" data-setting-control="bot-service-refresh" data-setting-keywords="BOT API MCP AG-UI 观察 本机服务 发布 调用者 token 凭据 配额 端口 连接 bot api local service publish caller token credential quota port observe">
@@ -1628,6 +1631,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-superterminal.js"></script>
 <script src="openbot-desktop-plugins.js"></script>
 <script src="openbot-mobile-web.js"></script>
+<script src="openbot-native-voice.js"></script>
 <script src="openbot-hardware.js"></script>
 <script src="openbot-bot-service.js"></script>
 <script src="../src/delegation-graph.js"></script>
@@ -1692,6 +1696,8 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-desktop.js"></script>
 <script src="openbot-executor-picker.js"></script>
 <script src="openbot-executor-switch.js"></script>
+<script src="openbot-app-use.js"></script>
+
 <script src="openbot-agui-connections.js"></script>
 <script src="openbot-app-observation.js"></script>
 <script src="openbot-app-recording.js"></script>
@@ -1770,6 +1776,7 @@ var pendingByBot = Object.create(null);
 var personalComposer = null; // Session-only DOM ownership; never included in saved state.
 var appObservationUi = null;
 var appRecordingUi = null;
+var appUseUi = null;
 function syncAppObservationUi(){if(appRecordingUi)appRecordingUi.sync();if(appObservationUi)appObservationUi.sync();}
 function personalComposerKey(botId){return botId ? JSON.stringify(['personal',String(botId)]) : null;}
 function syncPersonalComposer(bot){
@@ -1796,6 +1803,8 @@ var roleLabelBotDirty = false;
 // 设置弹窗属于打开它的 Bot。保存/测试期间不要把模型改到后来被选中的另一个 Bot。
 var settingsBotId = null;
 var nativeBrowserBotId = null;
+var nativeComputerMode = 'browser';
+var nativeComputerSnapshotKey = null;
 var refreshActiveComputerCapabilities = null;
 var settingsNewProfileId = null;
 var SETTINGS_NEW_PROFILE = '__new__';
@@ -3479,6 +3488,7 @@ function renderHeader(){
     + ("<button class=\"more-item\" id=\"btn-bot-dashboard\" role=\"menuitem\">" + tr("数据面板", "Dashboard") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-meetings\" role=\"menuitem\">" + tr("会议室", "Meeting room") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-market\" role=\"menuitem\">" + tr("市场", "Market") + "</button>")
+    + (state.botMode === 'space' ? '' : '<button class="more-item" id="menu-app-use" role="menuitem">'+tr("绑定应用", "Bound apps")+'</button>')
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="toggle-config" role="menuitem" aria-expanded="'+state.configOpen+'">'+(state.configOpen?tr("收起 Bot 设置", "Hide Bot settings"):tr("Bot 设置", "Bot settings"))+'</button>')
     + jarvisGlobalActions
     + '</div></div></div>';
@@ -3547,6 +3557,11 @@ function renderHeader(){
     renderAll();
     var trigger = $('#btn-more');
     if (trigger) trigger.focus();
+  });
+  var appUseMenu=$('#menu-app-use');
+  if (appUseMenu) appUseMenu.addEventListener('click', function(){
+    setMoreMenu(false, true);
+    if (appUseUi) appUseUi.open({botId:b.id,botName:b.name,opener:$('#btn-more')});
   });
   $('#btn-more').setAttribute('aria-expanded', moreMenuOpen ? 'true' : 'false');
   var spaceTrigger=$('#space-mode-trigger'), spaceMenu=$('#space-mode-menu');
@@ -4206,8 +4221,14 @@ function bindToolUi(box, b){
       var ownerId = btn.dataset.approvalBot || b.id;
       var list = toolApprovalsByBot[ownerId] || [];
       var req = list.filter(function(item){ return item.id === id; })[0];
-      if (req) req.state = 'cancelled';
+      var ownerBindingCancel = !!(req && appUseUi && typeof appUseUi.onBindingApprovalCancelRequested === 'function' &&
+        appUseUi.onBindingApprovalCancelRequested(req));
+      if (req && req.state === 'pending') req.state = 'cancelled';
       syncBrainActivity();
+      if (ownerBindingCancel) {
+        renderChat(); refreshBoard(); refreshPresence();
+        return;
+      }
       // A queued worker has no renderer pending stream. Its sourceTaskId (or
       // a matching active task snapshot) is the TaskBoard id; taskId on a
       // direct chat approval is an action-ledger id and must never be sent to
@@ -4400,17 +4421,31 @@ function setBusy(pending){
   }
 }
 
+function nativeComputerCapabilityKey(snapshot,bot){
+  return JSON.stringify([snapshot,bot.agent,bot.workspaceBinding,bot.executorBinding,bot.permissionRevision,
+    bot.settingsRevision,bot.toolsEnabled,bot.executionLocation,bot.nodeHostId]);
+}
+function clearNativeComputerChoice(){ nativeBrowserBotId=null; }
+function nativeComputerReady(bot){
+  var button=$('#native-browser-toggle');
+  return !!bot && !!button && button.getAttribute('data-browser-bot')===bot.id &&
+    button.getAttribute('data-'+nativeComputerMode+'-ready')==='true' &&
+    (bot.toolsEnabled===true || button.getAttribute('data-'+nativeComputerMode+'-permission')==='per-turn') && !pendingFor(bot.id);
+}
 function syncNativeBrowserChoice(){
-  var bot=activeBot(),button=$('#native-browser-toggle'),once=$('#native-browser-once');
+  var bot=activeBot(),button=$('#native-browser-toggle'),once=$('#native-browser-once'),mode=$('#native-computer-mode');
   if (!bot || !button) return;
-  var selected=nativeBrowserBotId===bot.id;
-  button.disabled=button.getAttribute('data-browser-bot')!==bot.id || button.getAttribute('data-browser-ready')!=='true' ||
-    (bot.toolsEnabled!==true && button.getAttribute('data-browser-permission')!=='per-turn') || !!pendingFor(bot.id);
+  if (nativeBrowserBotId && (nativeBrowserBotId!==bot.id || !nativeComputerReady(bot))) clearNativeComputerChoice();
+  var selected=nativeBrowserBotId===bot.id, mac=nativeComputerMode==='mac';
+  button.disabled=!nativeComputerReady(bot);
   button.setAttribute('aria-pressed',String(selected));
-  button.textContent=selected?tr('下一条：浏览器 ✓','Next message: browser ✓'):tr('下一条使用浏览器','Use browser for next message');
-  var hint=tr('仅对下一条发送的消息生效；发送后自动取消。再次使用浏览器请重新选择。','Applies only to the next message; clears after sending. Select again to use the browser later.');
+  button.textContent=mac?(selected?tr('下一条：Mac ✓','Next message: Mac ✓'):tr('下一条使用 Mac','Use Mac for next message')):
+    (selected?tr('下一条：浏览器 ✓','Next message: browser ✓'):tr('下一条使用浏览器','Use browser for next message'));
+  var hint=mac?tr('仅下一条消息使用这台 Mac，发送后自动取消；系统权限在执行前核查。','Use this Mac for the next message only; clears after sending. System permissions are checked before execution.'):
+    tr('仅对下一条发送的消息生效；发送后自动取消。再次使用浏览器请重新选择。','Applies only to the next message; clears after sending. Select again to use the browser later.');
   button.setAttribute('title',hint);button.setAttribute('aria-description',hint);
   if(once){once.checked=selected;once.disabled=button.disabled;once.setAttribute('title',hint);once.setAttribute('aria-description',hint);}
+  if(mode) mode.value=nativeComputerMode;
 }
 function updateActiveBusy(){ setBusy(activePending()); syncNativeBrowserChoice(); syncAppObservationUi(); }
 
@@ -4424,14 +4459,15 @@ function showNoEngineNotice(bot){
   toast(bridge ? tr("请先接入模型或本机智能体", "Connect a model or local agent first") : tr("浏览器演示仅展示界面", "Browser demo is for preview only"));
 }
 
-function startReal(bot, text){
-  var computerUse = nativeBrowserBotId === bot.id ? 'browser' : undefined;
+function startReal(bot, text, hardwareTicketId){
+  var computerUse = nativeBrowserBotId === bot.id && nativeComputerReady(bot) ? nativeComputerMode : undefined;
+  var computerSnapshotKey = nativeComputerSnapshotKey;
   nativeBrowserBotId = null;
   var ctx = CTX.assemble(bot,modelContextOptions(bot));
   bot.lastCtx = ctx.stats;
   var typing = state.showProgress === false || state.activeId !== bot.id ? null : appendTyping();
   var streamId = 'st_' + now().toString(36) + Math.random().toString(36).slice(2,5);
-  setPendingFor(bot.id, { id: streamId, botId: bot.id, text: '', node: null, typing: typing, startedAt: now(), phase:'thinking', computerUse:computerUse });
+  setPendingFor(bot.id, { id: streamId, botId: bot.id, hardwareTicketId:hardwareTicketId, text: '', node: null, typing: typing, startedAt: now(), phase:'thinking', computerUse:computerUse });
   syncBrainActivity();
   updateActiveBusy();
   // profile / toolsEnabled 刚在界面改动后，必须先把同一份快照写成功，再派发模型请求。
@@ -4439,12 +4475,20 @@ function startReal(bot, text){
   flush().then(function(result){
     // The user may have stopped or replaced this round while its snapshot saved.
     var cur = pendingFor(bot.id);
-    if (!cur || cur.id !== streamId) return;
+    if (!cur || cur.id !== streamId || cur.stopping) return;
     if (result && result.ok === false) throw new Error(result.message || tr("状态保存失败", "State save failed"));
     // The user can stop while the save is in flight; never dispatch that cancelled turn.
     if (!pendingFor(bot.id) || pendingFor(bot.id).id !== streamId) return {ok:true};
+    return (computerUse ? bridge.computerCapabilities(bot.id) : Promise.resolve(null)).then(function(snapshot){
+    var current=pendingFor(bot.id);
+    if (!current || current.id!==streamId || current.stopping) return {ok:true};
+    if (computerUse && (!computerSnapshotKey || nativeComputerCapabilityKey(snapshot,bot)!==computerSnapshotKey)) {
+      clearNativeComputerChoice();
+      throw new Error(tr('电脑操作能力或权限已变化，请刷新设置并重新选择。','Computer capability or permission changed. Refresh Settings and select again.'));
+    }
     return bridge.chat({
       streamId: streamId,
+      ...(hardwareTicketId ? {hardwareTicketId:hardwareTicketId} : {}),
       sourceMessageId: (bot.messages.slice().reverse().find(function(m){ return m.role === 'user'; }) || {}).id,
       messages: ctx.messages,
       model: providerModelForBot(bot),
@@ -4454,6 +4498,7 @@ function startReal(bot, text){
       agent: bot.agent || null,
       toolsEnabled: bot.toolsEnabled === true,
       ...(computerUse ? {computerUse:computerUse} : {})
+    });
     });
   })
     .then(function(r){
@@ -4507,10 +4552,14 @@ function sendMessage(){
 }
 
 window.OpenBotRoomRecordingSend = function(botId,text,composerLease,metadata) { return sendBotMessage(botId,text,composerLease,metadata); };
-function sendBotMessage(botId,value,composerLease,attachment){
+function sendBotMessage(botId,value,composerLease,attachment,hardwareTicketId){
   var bot = botById(botId), text = String(value || '').trim();
   var previous = pendingFor(botId);
   if (!text || !bot) return false;
+  if (hardwareTicketId && (previous || !botLive(bot))) {
+    toast(previous ? tr('当前 Bot 仍在处理其他任务，请结束后再按住说话。', 'This Bot is still working on another task. Try again when it finishes.') : tr('当前 Bot 尚未接入模型，请先完成连接。', 'Connect this Bot to a model first.'));
+    return false;
+  }
   if (previous && (previous.stopping || previous.stopUnconfirmed || correctionDrafts[botId])) { toast(tr("正在保存或停止，请稍候", "Saving or stopping; please wait")); return false; }
   if (previous && (!bridge || typeof bridge.steerChat !== 'function')) { toast(tr("请先停止当前回复", "Stop the current reply first")); return false; }
   if (state.activeId === botId) window.OpenBotChatLayout.followLatest(true);
@@ -4544,7 +4593,7 @@ function sendBotMessage(botId,value,composerLease,attachment){
   }
   if (state.activeId === botId && appObservationUi) appObservationUi.renderHistory(bot);
   if (previous) queueCorrection(bot,previous,text,composerLease);
-  else if (botLive(bot)) startReal(bot, text);
+  else if (botLive(bot)) startReal(bot, text, hardwareTicketId);
   else showNoEngineNotice(bot);
   refreshBoard();
   return true;
@@ -4609,6 +4658,8 @@ function settleConfirmedCanceledStream(botId, streamId, options){
 }
 
 async function stopStreamingFor(botId, silent){
+  clearNativeComputerChoice();
+  syncNativeBrowserChoice();
   var cur = pendingFor(botId);
   if (!cur || cur.stopping) return;
   var correction = correctionDrafts[botId];
@@ -5591,7 +5642,7 @@ function renderConfig(){
   if(bridge&&typeof bridge.nodeExecutionStatus==='function'&&nodeInfo&&!nodeInfo.execution&&!nodeInfo.executionLoading)loadNodeExecution().catch(function(){});
   var b = activeBot();
   var aguiBot = isAguiBot(b);
-  if (nativeBrowserBotId && nativeBrowserBotId !== b.id) nativeBrowserBotId = null;
+  clearNativeComputerChoice();
   var p = $('#config-panel');
   p.classList.toggle('collapsed', !state.configOpen);
   p.classList.toggle('agui-executor', aguiBot);
@@ -5667,7 +5718,7 @@ function renderConfig(){
     + ("</select><div class=\"cfg-note\" id=\"cfg-harness-note\">" + tr("用于这个 Bot 的 API 聊天与工具任务，下次任务生效。默认使用独立的 DeepSeek Harness 环境；Pi Agent 为可选辅助。已绑定的 CLI、ACP 或 App Server 保持原有入口。", "Used for this Bot's API chat and tool tasks from the next task onward. Defaults to a separate DeepSeek Harness environment; Pi Agent is optional. Existing CLI, ACP, and App Server bindings keep their own entry points.") + "</div></div>")
     + botNodeLocationHtml(b)
     + '<div id="computer-capabilities" class="cfg-note"'+(aguiBot?' hidden':'')+'></div>'
-    + '<label class="tool-switch hidden" id="native-browser-choice" hidden><input type="checkbox" id="native-browser-once"><span class="tool-switch-main"><span class="tool-switch-title">'+tr('下一条消息使用浏览器','Use browser for the next message')+'</span><span class="tool-switch-note" id="native-browser-note">'+tr('仅当前 Bot 的下一条消息，发送后自动取消；动作仍按原规则审批。执行器自身权限由其配置管理。','Only this Bot’s next message; clears after sending. Action approvals still apply. The executor manages permissions for its own tools.')+'</span></span></label>'
+    + '<label class="tool-switch hidden" id="native-browser-choice" hidden><input type="checkbox" id="native-browser-once"><span class="tool-switch-main"><span class="tool-switch-title">'+tr('下一条消息使用','Use for the next message')+' <select id="native-computer-mode" aria-label="'+tr('电脑操作模式','Computer control mode')+'"><option value="browser">'+tr('浏览器','Browser')+'</option><option value="mac" disabled>Mac</option></select></span><span class="tool-switch-note" id="native-browser-note">'+tr('仅当前 Bot 的下一条消息，发送后自动取消；动作仍按原规则审批。执行器自身权限由其配置管理。','Only this Bot’s next message; clears after sending. Action approvals still apply. The executor manages permissions for its own tools.')+'</span></span></label>'
     + (aguiBot ? '' : runtimeHealthHtml(b))
     + '<div class="primary-setting"><span class="cfg-note" style="margin:0;flex:1">'+(b.id===state.primaryBotId?tr("当前是主 bot，已置顶。", "This is the Main Bot, pinned to the top."):tr("主 bot 负责组织与派单。", "The Main Bot organizes work and delegates tasks."))+'</span><button class="btn" id="cfg-primary"'+(b.id===state.primaryBotId?' disabled':'')+(">" + tr("设为主 bot", "Set as Main Bot") + "</button></div></div>")
     + ("<div class=\"cfg-section\"><div class=\"cfg-title\" id=\"cfg-persona-label\">" + tr("人设（系统提示词）", "Persona (system prompt)") + "</div>")
@@ -5818,12 +5869,14 @@ function renderConfig(){
   var capabilityBox = $('#computer-capabilities');
   var browserChoice = $('#native-browser-choice');
   var browserOnce = $('#native-browser-once');
+  var computerMode = $('#native-computer-mode');
   var composerBrowser = $('#native-browser-toggle');
   composerBrowser.hidden = true;
   composerBrowser.classList.add('hidden');
   composerBrowser.removeAttribute('data-browser-permission');
   composerBrowser.setAttribute('data-browser-bot', b.id);
   composerBrowser.setAttribute('data-browser-ready', 'false');
+  composerBrowser.setAttribute('data-mac-ready', 'false');
   if (b.workspaceBinding) {
     $('#cfg-tools-enabled').disabled = true;
     $('#cfg-tools-note').textContent = tr('已绑定的执行器保留自己的权限设置。浏览器工具支持时，可在输入区为本轮单独选择，并逐步授权。','The bound executor keeps its own permission settings. When browser tools are supported, select them for this turn and approve each action.');
@@ -5833,7 +5886,10 @@ function renderConfig(){
   function refreshComputerCapabilities(){
     if (!bridge || !bridge.computerCapabilities || !capabilityBox.isConnected || !activeBot() || activeBot().id!==b.id) return Promise.resolve();
     var request=++capabilityRequest;
+    clearNativeComputerChoice();
+    nativeComputerSnapshotKey=null;
     composerBrowser.setAttribute('data-browser-ready', 'false');
+    composerBrowser.setAttribute('data-mac-ready', 'false');
     syncBrowserChoice();
     return bridge.computerCapabilities(b.id).then(function(snapshot){
     if (!capabilityBox.isConnected || !activeBot() || activeBot().id !== b.id || request!==capabilityRequest) return;
@@ -5844,31 +5900,53 @@ function renderConfig(){
     var nextDetails = capabilityBox.querySelector('details');
     if (nextDetails && keepOpen) nextDetails.open = true;
     if (nextDetails && keepFocus) nextDetails.querySelector('summary').focus({preventScroll:true});
-    browserChoice.hidden = !snapshot.nativeBrowserSupported;
-    browserChoice.classList.toggle('hidden', !snapshot.nativeBrowserSupported);
+    nativeComputerSnapshotKey=nativeComputerCapabilityKey(snapshot,b);
+    var visible=snapshot.nativeBrowserSupported===true || snapshot.nativeMacSupported===true || (snapshot.target && snapshot.target.kind==='local' && snapshot.executor && snapshot.executor.kind!=='api' && !!snapshot.macComputer);
+    browserChoice.hidden = !visible;
+    browserChoice.classList.toggle('hidden', !visible);
     composerBrowser.setAttribute('data-browser-permission', snapshot.permissionMode || 'tools');
+    composerBrowser.setAttribute('data-mac-permission', snapshot.nativeMacPermissionMode || 'tools');
     composerBrowser.setAttribute('data-browser-ready', String(snapshot.nativeBrowserSupported === true));
-    composerBrowser.hidden = !snapshot.nativeBrowserSupported;
-    composerBrowser.classList.toggle('hidden', !snapshot.nativeBrowserSupported);
-    if (snapshot.permissionMode === 'per-turn') {
-      $('#native-browser-note').textContent = tr('仅下一条消息，发送后自动取消；保留执行器绑定与权限设置，动作仍按原规则审批。','Only the next message; clears after sending. Its executor binding and permissions stay in place; action approvals still apply.');
+    composerBrowser.setAttribute('data-mac-ready', String(snapshot.nativeMacSupported === true));
+    computerMode.querySelector('[value="browser"]').disabled=snapshot.nativeBrowserSupported!==true;
+    computerMode.querySelector('[value="mac"]').disabled=snapshot.nativeMacSupported!==true;
+    composerBrowser.hidden = !visible;
+    composerBrowser.classList.toggle('hidden', !visible);
+    var macStatus=snapshot.macComputer || {};
+    var macReason=tr(macStatus.reasonZh || macStatus.reason || '',macStatus.reason || '');
+    computerMode.querySelector('[value="mac"]').title=macReason;
+    $('#native-browser-note').textContent=tr('仅下一条消息，发送后自动取消；动作仍按原规则审批。','Only the next message; clears after sending. Action approvals still apply.')+
+      (macReason?' Mac: '+macReason:'');
+    if ((nativeComputerMode==='mac'?snapshot.nativeMacPermissionMode:snapshot.permissionMode) === 'per-turn') {
       var toolsSummary = $('#inspector-tools .inspector-summary-state');
       if (toolsSummary) toolsSummary.textContent = tr('逐轮授权','Per-turn approval');
     }
     syncBrowserChoice();
-  }).catch(function(){ if(capabilityBox.isConnected && activeBot() && activeBot().id===b.id && request===capabilityRequest){capabilityBox.textContent=tr('电脑操作能力暂不可用，请刷新设置。','Computer capabilities are unavailable. Reopen Settings.');composerBrowser.setAttribute('data-browser-ready','false');syncBrowserChoice();} });
+  }).catch(function(){ if(capabilityBox.isConnected && activeBot() && activeBot().id===b.id && request===capabilityRequest){capabilityBox.textContent=tr('电脑操作能力暂不可用，请刷新设置。','Computer capabilities are unavailable. Reopen Settings.');clearNativeComputerChoice();composerBrowser.setAttribute('data-browser-ready','false');composerBrowser.setAttribute('data-mac-ready','false');syncBrowserChoice();} });
   }
   refreshActiveComputerCapabilities = function(){
     if (capabilityBox.isConnected && activeBot() && activeBot().id === b.id) return refreshComputerCapabilities();
   };
   if (!aguiBot) refreshComputerCapabilities();
-  browserOnce.addEventListener('change',function(){ nativeBrowserBotId = this.checked ? b.id : null; toast(this.checked ? tr('下一条消息将使用此执行器的浏览器工具','The next message will use this executor’s browser tools') : tr('已取消本轮浏览器选择','Browser use deselected')); });
-  browserOnce.addEventListener('change',syncBrowserChoice);
-  composerBrowser.onclick = function(){ nativeBrowserBotId = nativeBrowserBotId === b.id ? null : b.id; syncBrowserChoice(); };
+  computerMode.addEventListener('change',function(){
+    clearNativeComputerChoice();
+    nativeComputerMode=this.value==='mac'?'mac':'browser';
+    syncBrowserChoice();
+  });
+  browserOnce.addEventListener('change',function(){
+    nativeBrowserBotId=this.checked && nativeComputerReady(b)?b.id:null;
+    syncBrowserChoice();
+  });
+  composerBrowser.onclick = function(){
+    nativeBrowserBotId = nativeBrowserBotId===b.id || !nativeComputerReady(b)?null:b.id;
+    syncBrowserChoice();
+  };
   $('#cfg-tools-enabled').addEventListener('change', function(e){
     b.toolsEnabled = !!e.target.checked;
     composerBrowser.setAttribute('data-browser-ready', 'false');
-    if (!b.toolsEnabled) { nativeBrowserBotId = null; browserOnce.checked = false; }
+    composerBrowser.setAttribute('data-mac-ready', 'false');
+    clearNativeComputerChoice();
+    browserOnce.checked = false;
     syncBrowserChoice();
     invalidateRuntimeHealth(b, tr("工具开关已变化，请重新检测", "Tools setting changed. Check again."));
     updateRuntimeHealthUi(b);
@@ -5877,6 +5955,7 @@ function renderConfig(){
     flush().then(refreshComputerCapabilities).catch(function(){composerBrowser.disabled=true;browserOnce.disabled=true;});
   });
   $('#cfg-harness').addEventListener('change', function(e){
+    clearNativeComputerChoice();
     b.harness = e.target.value;
     invalidateRuntimeHealth(b, tr("执行内核已变化，请重新检测", "Runtime changed. Check again."));
     updateRuntimeHealthUi(b);
@@ -7233,6 +7312,23 @@ function renderNodeExecutionStatus(result){
   else nodeInfo.execution=null;
   renderHeader();
   if (!status || !connect || !disconnect) return;
+  if(result&&Array.isArray(result.nodes)){
+    var previous=nodeInfo.execution;
+    // Host membership and the default are one pool snapshot, separate from
+    // each host's connection epoch. A late action reply cannot undo either.
+    if(previous&&Number.isSafeInteger(previous.statusRevision)&&Number.isSafeInteger(result.statusRevision)&&result.statusRevision<previous.statusRevision)result=previous;
+    var olderRows=previous&&Array.isArray(previous.nodes)?previous.nodes:[];
+    var mergedRows=result.nodes.map(function(row){var id=String(row.nodeId||row.id||'');var before=olderRows.filter(function(old){return String(old.nodeId||old.id||'')===id;})[0];return newestNodeExecutionStatus(before,row);});
+    nodeInfo.execution=nodeExecutionWithRows(result,mergedRows);
+  }
+  else if(result&&result.selectedNodeId&&result.selectedStatus){
+    var previous=nodeInfo.execution||{},rows=Array.isArray(previous.nodes)?previous.nodes.slice():[];
+    var selectedIndex=rows.findIndex(function(row){return String(row.nodeId||row.id||'')===String(result.selectedNodeId);});
+    if(selectedIndex>=0)rows[selectedIndex]=newestNodeExecutionStatus(rows[selectedIndex],Object.assign({},rows[selectedIndex],result.selectedStatus));
+    else rows.push(Object.assign({nodeId:result.selectedNodeId,id:result.selectedNodeId},result.selectedStatus));
+    nodeInfo.execution=nodeExecutionWithRows(Object.assign({},previous,result),rows);
+  }else if(result)nodeInfo.execution=newestNodeExecutionStatus(nodeInfo.execution,result);
+  else nodeInfo.execution=null;
   renderNodeHostSelector();
   var selected=selectedNodeExecutionStatus();
   renderNodeRuntimeInfo();
@@ -8216,6 +8312,7 @@ function restoreSidebarViewDefaults(){
 }
 
 var disposeMobileWebSettings = null;
+var disposeNativeVoiceSettings = null;
 function openSettings(section){
   rememberFocus();
   var target = activeBot();
@@ -8230,12 +8327,15 @@ function openSettings(section){
   renderAppConnections();
   if(disposeMobileWebSettings)disposeMobileWebSettings();
   if(window.OpenBotMobileWeb)disposeMobileWebSettings=window.OpenBotMobileWeb.mount($('#mobile-web-root'),{currentBotId:settingsBotId});
+  if(disposeNativeVoiceSettings)disposeNativeVoiceSettings();
+  if(window.OpenBotNativeVoice)disposeNativeVoiceSettings=window.OpenBotNativeVoice.mount($('#native-voice-root'),{currentBotId:settingsBotId});
   var primary = botById(state.primaryBotId);
   if (primary) loadChannelAccess(primary, true);
   $('#set-mask').classList.remove('hidden');
   window.OpenBotDialogs.settings(section, true);
 }
 function closeSettings(){
+  if(disposeNativeVoiceSettings){disposeNativeVoiceSettings();disposeNativeVoiceSettings=null;}
   if(disposeMobileWebSettings){disposeMobileWebSettings();disposeMobileWebSettings=null;}
   $('#set-mask').classList.add('hidden');
   settingsBotId = null;
@@ -8637,6 +8737,7 @@ function renderAll(){
   if(state.view!=='chat' && window.OpenBotChatLayout)window.OpenBotChatLayout.exitFocus();
   if (!state.activeId && state.bots.length && state.botMode !== 'space') state.activeId = state.bots[0].id;
   var b = activeBot();
+  if (appUseUi) appUseUi.onBotChanged(state.botMode === 'space' ? '' : (b && b.id));
   syncPersonalComposer(b);
   document.body.dataset.jarvisMode = state.botMode === 'jarvis' && !!b ? 'true' : 'false';
   document.body.dataset.botMode = state.botMode;
@@ -9106,6 +9207,7 @@ function showToolApproval(req){
   if (state.botMode !== 'space' && (state.activeId === botId || (state.orgMinimal === true && state.primaryBotId === state.activeId))){ renderChat(); scrollChat(); }
   else { unread[botId] = (unread[botId] || 0) + 1; renderSidebar(); }
   refreshPresence();
+  if (appUseUi && typeof appUseUi.onBindingApprovalPending === 'function') appUseUi.onBindingApprovalPending(req);
 }
 
 function resolveToolApproval(botId, id, allow){
@@ -9161,6 +9263,7 @@ function showToolEvent(ev){
       if (req.id === ev.id) req.state = ev.ok === false ? 'denied' : 'allowed';
       if (req.id === ev.id && ev.reason) req.result = String(ev.reason).slice(0,240);
     });
+    if (appUseUi && typeof appUseUi.onBindingApprovalResolved === 'function') appUseUi.onBindingApprovalResolved(ev);
   }
   // 审批卡本身承担等待/结果展示，避免把 approval 事件再堆成一条聊天记录。
   if (!/approval[-_]?resolved|^approval$/i.test(eventKind)) {
@@ -9600,6 +9703,44 @@ function wireBridge(){
     if (value && value.botId && botById(value.botId)) state.activeId=value.botId;
     state.view='chat'; closeOrgDrawer(); renderAll(); $('#chat-input').focus();
   });
+  // Keep revocations for this renderer lifetime: delayed IPC delivery must not
+  // recreate a user message or pending save after its cleanup ACK. At capacity,
+  // close hardware admission until reload instead of forgetting old tickets.
+  var revokedHardwareTickets = new Set(), hardwareTicketFenceClosed = false;
+  function revokeHardwareTicket(ticketId){
+    if (typeof ticketId !== 'string') return;
+    if (revokedHardwareTickets.size < 4096) revokedHardwareTickets.add(ticketId);
+    else if (!revokedHardwareTickets.has(ticketId)) hardwareTicketFenceClosed = true;
+  }
+  if (bridge.onHardwareUtterance) bridge.onHardwareUtterance(function(value){
+    if (!value || typeof value.ticketId !== 'string' || typeof value.text !== 'string') return;
+    if (hardwareTicketFenceClosed || revokedHardwareTickets.has(value.ticketId)) {
+      if (hardwareTicketFenceClosed) toast(tr('硬件语音防重放记录已满，请重新加载 OpenBot 界面后再试。','Hardware voice replay protection is full. Reload the OpenBot interface and try again.'));
+      if (bridge.hardwareRejectUtterance) bridge.hardwareRejectUtterance(value.ticketId).catch(function(){});
+      return;
+    }
+    var accepted = sendBotMessage(value.botId,value.text,null,null,value.ticketId);
+    if (!accepted && bridge.hardwareRejectUtterance) bridge.hardwareRejectUtterance(value.ticketId).catch(function(){});
+  });
+  if (bridge.onHardwareInvalidated) bridge.onHardwareInvalidated(function(value){
+    if (!value || typeof value.requestId !== 'string') return;
+    var ids = new Set(value.streamIds || []);
+    var tickets = new Set((value.tickets || []).map(function(item){return item.ticketId;}));
+    tickets.forEach(revokeHardwareTicket);
+    everyPending().forEach(function(pending){
+      if (pending && (ids.has(pending.id) || (pending.hardwareTicketId && tickets.has(pending.hardwareTicketId)))) {
+        // Main confirmed the admitted executor stopped. Issued tickets are
+        // revoked in main before this callback, including in-flight saves.
+        revokeHardwareTicket(pending.hardwareTicketId);
+        settleConfirmedCanceledStream(pending.botId,pending.id,{silent:true,canceled:true});
+      }
+    });
+    var pendingCleared = everyPending().every(function(pending){
+      return !pending || (!ids.has(pending.id) && !tickets.has(pending.hardwareTicketId));
+    });
+    bridge.hardwareCancellationAck({requestId:value.requestId,identity:value.identity,rendererGeneration:value.rendererGeneration,
+      proof:{pendingCleared:pendingCleared,ticketsRevoked:hardwareTicketFenceClosed || Array.from(tickets).every(function(id){return revokedHardwareTickets.has(id);})}}).catch(function(){});
+  });
   if (bridge.onDesktopSteering) bridge.onDesktopSteering(handleDesktopSteeringReceipt);
   bridge.onDelta(function(p){
     var cur = pendingFromEvent(p);
@@ -9921,6 +10062,11 @@ function init(){
       takeComposer:function(id){return personalComposer&&personalComposer.take(personalComposerKey(id));},
       restoreComposer:function(lease){return personalComposer&&personalComposer.restore(lease);},
       send:sendBotMessage,translate:tr
+    });
+  }
+  if (window.OpenBotAppUse){
+    appUseUi=window.OpenBotAppUse.create({
+      getActiveBot:function(){var bot=activeBot();return bot&&state.botMode!=='space'?{id:bot.id,name:bot.name}:null;}
     });
   }
   window.OpenBotDialogs.init();

@@ -1,0 +1,14 @@
+'use strict';
+const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
+const root = path.resolve(__dirname, '..'), helper = path.join(root, 'bin/dsh-cua-native');
+const { computerManifest } = require('../../../src/desktop-plugin-computer-host');
+const stat = fs.lstatSync(helper);
+if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || !stat.size || stat.size > 32 * 1024 * 1024) throw new Error('Build the ordinary Mac native helper before packaging');
+const architecture = require('node:child_process').execFileSync('/usr/bin/lipo', ['-archs', helper], { encoding: 'utf8' }).trim().split(/\s+/).map(a => a === 'x86_64' ? 'x64' : a);
+if (!architecture.length || architecture.some(a => !['arm64', 'x64'].includes(a))) throw new Error('Unsupported native helper architecture');
+const packageFile = path.join(root, 'package.json'), pkg = JSON.parse(fs.readFileSync(packageFile, 'utf8'));
+const manifest = computerManifest(pkg.version, [{ id: 'computer', path: 'bin/dsh-cua-native', sha256: crypto.createHash('sha256').update(fs.readFileSync(helper)).digest('hex') }]);
+manifest.architectures = architecture;
+pkg.cpu = architecture;
+fs.writeFileSync(packageFile, JSON.stringify(pkg, null, 2) + '\n');
+fs.writeFileSync(path.join(root, 'desktop-plugin.json'), JSON.stringify(manifest, null, 2) + '\n');

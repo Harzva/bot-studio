@@ -1,0 +1,123 @@
+{
+  "schema": "app-use-ui-source-acceptance-v1",
+  "head": "ad1f93c06b1f66e04e107b8f89572b1631bea7bc",
+  "run": {
+    "command": "TMPDIR=/Volumes/T7/OpenBot/build-runs/app-use-ui-postmerge-r1.FjG9EM/tmp APP_USE_UI_EVIDENCE_DIR=/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/app-use-wechat-20261025/watch-ui-postmerge-r1 node test/app-use-ui.e2e.js",
+    "working_directory": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-app-use-wechat-20261025",
+    "exit_code": 0,
+    "pass_count": 25,
+    "failed_count": 0,
+    "stdout": {
+      "path": "stdout.txt",
+      "sha256": "46d6984ba0f04a425f8fbf5cfb1e7ec0486efa2a418b24a85678b4cd8042275a"
+    },
+    "passed_checks": [
+      "More menu opens a Bot-scoped dialog with a real empty state and read-only default",
+      "Unavailable, busy, unsupported read-only, and cleanup states use concise product language",
+      "Bind sends only Bot scope and chosen capability; internal app identity stays out of rendered UI",
+      "WeChat capability refusal is explicit and does not silently switch the chosen access level",
+      "WeChat displays its passive read-only and unverified account/conversation notice without read or send controls",
+      "Watch is a distinct opt-in capability; WeChat refusal stays explicit and creates no synthetic watch",
+      "Revoke requires in-panel confirmation and sends the current binding revision",
+      "Cancel retries management cleanup, waits for completion, and ignores a late bind reply",
+      "Closing during bind waits for Stop cleanup before hiding the panel",
+      "Bot change stops the prior Bot operation and rejects its stale reply",
+      "Missing API shows an unavailable state and disables actions instead of reporting fake success",
+      "Chinese light-theme UI keeps the binding state and WeChat warning readable at 980px",
+      "Active and revoked bindings open paged receipt review; selected body stays exact text without exposing internal references",
+      "Resolution sends one bounded human statement and keeps the record explicitly unknown after saving",
+      "Explicit record refresh reads the saved user note and leaves the status unknown with resolution controls disabled",
+      "Stale binding revision clears the selected form and refreshes bindings without silent resubmission",
+      "Canceling a pending resolution instructs explicit read-back, does not retry, and refreshes the resulting unknown record",
+      "Closing during receipt detail read waits for cleanup and ignores a late reply",
+      "Bot switch cancels the old receipt read and prevents late details from crossing owner context",
+      "Owner list shows zero successful ticks and an unchecked expiry as last-known state without a countdown",
+      "Stopping a watch on an active binding uses its current revision and reloads the projection after confirmation",
+      "Revoked bindings retain stop access; cleanup_failed stays visible and is never reported as stopped",
+      "Closing during watch stop waits for cleanup and projection refresh without issuing an unrelated stop or stale UI update",
+      "Chinese light-theme watch summary stays readable and labels zero successful samples accurately",
+      "Chinese light-theme receipt review fits the existing bound-app dialog and keeps unknown status visible"
+    ]
+  },
+  "storage_preflight": {
+    "volume": "/Volumes/T7",
+    "volume_uuid": "B019D3F1-0252-492E-9BEB-5AB258838080",
+    "filesystem": "APFS",
+    "available_at_check": "458 GiB",
+    "build_on_kulang_check": "passed",
+    "temporary_directory": "/Volumes/T7/OpenBot/build-runs/app-use-ui-postmerge-r1.FjG9EM/tmp"
+  },
+  "source_sha256": {
+    "renderer/openbot-app-use.js": {
+      "sha256": "0e32346b9040e31530aab540b256defb937e5edadbe4b79f07f6cd817959fb71",
+      "sha256_at_45a6362": "0e32346b9040e31530aab540b256defb937e5edadbe4b79f07f6cd817959fb71",
+      "unchanged_from_45a6362": true
+    },
+    "renderer/openbot-app-use.css": {
+      "sha256": "6d4f0877981277c815e160f7a65ba0a1bf13d6e62aa2b66c94a08e0dad14924c",
+      "sha256_at_45a6362": "6d4f0877981277c815e160f7a65ba0a1bf13d6e62aa2b66c94a08e0dad14924c",
+      "unchanged_from_45a6362": true
+    },
+    "test/app-use-ui.e2e.js": {
+      "sha256": "a1303a575c4c3be575e50c20a190cf66af16574ac85f785efb4fa52ca95a77e3"
+    },
+    "renderer/index.html": {
+      "sha256": "b3f6b39fc0b5cc4dc87e763eae6e1bddb2a7e3aa30011d5e4cec2f11b5823f63"
+    }
+  },
+  "screenshot_sha256": {
+    "bound-apps-cancel-retry-dark-en.png": "5f71df1872231faf687af96177f1b99ac84aadc425127dbc1e773f4ceb418161",
+    "bound-apps-dark-en.png": "cd04afb0a02ebafaa712f6a4338df89ae69e2aa44af4e266435cd5a29fe5b013",
+    "bound-apps-light-zh.png": "0398a2f4ba61e19e309f8371070610e1e91cf42bdd15d2e3a6deeaf58adf7f87",
+    "bound-apps-menu-dark-en.png": "6fc226890c559d36aacb8cb20cfde9146e30a60be7bfe35150ddfaa0267b84c0",
+    "bound-apps-unavailable-dark-en.png": "7c95c7b2e714364883378397dc6d3b98a9cc2b58aa823d5322cb3f537137487e",
+    "owner-receipt-note-dark-en.png": "3e2e6bbf5b60edfa8c7f86e62adbd07152557cd110b83dc6035ce41ffcb14407",
+    "owner-receipt-review-dark-en.png": "a4b90d2fa50c7456aa72402b4e1c1060a2dfb0811b47245bffc878daf56558bb",
+    "owner-receipt-review-light-zh.png": "4e14582d9aca9853be4eb52a7356f3d5fa369057232969a31ba074da0ebd4bc3",
+    "window-watch-cleanup-failed-dark-en.png": "2d0cdb664af37b0c057a932032a907f6bc0ec54bcbe9b46d18095d5eeae95631",
+    "window-watch-paused-dark-en.png": "c7b5e04f4ef3470a78aa44da48ff4da5c48376fbc57691037d1d3d8aff10fcc0",
+    "window-watch-paused-light-zh.png": "9b6ff34cbf9e5cf2365347efaf541801f74be6620a59fd10295cd9b20feaeabd",
+    "window-watch-stop-pending-dark-en.png": "93329ee94ec3c777fbe414d2a14bfcd23a7f775b668e051c7b43b999421e7d57",
+    "window-watch-zero-ticks-dark-en.png": "4ea0964455bbdbac9c468e800f16e93aaf7956de8c2e5fc70f08298f8f3c23c8"
+  },
+  "visual_review": {
+    "reviewer": "cxluna",
+    "scope": "headless post-merge screenshots only",
+    "findings": [
+      "Zero-tick state shows 0 successful ticks, 0 attempts, and 0 skipped; unchecked expiry says remaining time has not been refreshed.",
+      "Paused English and Chinese states show 0 successful ticks, 2 attempts, and 2 skipped; remaining time is explicitly historical at the last check.",
+      "Cleanup failure says it was not marked stopped and keeps Stop watch available; pending state shows disabled Stopping… and remains distinct.",
+      "Dark English and light Chinese dialogs are readable with no visible clipping or overflow; secondary text is small but legible."
+    ],
+    "limitation": "Screenshots do not verify control behavior or state persistence."
+  },
+  "acceptance_limits": [
+    "Verification used the existing headless mocked-IPC App Use UI fixture; no native GUI was launched.",
+    "No real WeChat observation or native app acceptance was performed.",
+    "The fixture header displays v0.9.2; that is not evidence of the installed or running production app version.",
+    "No auto-polling or live countdown behavior is established by this screenshot evidence."
+  ],
+  "parent_acceptance": {
+    "decision": "accept bounded source UI for baseline registration",
+    "parent_inspected": "window-watch-cleanup-failed-dark-en.png",
+    "prior_protected_files_unchanged": 448,
+    "new_protected_files": [
+      "renderer/openbot-app-use.js",
+      "renderer/openbot-app-use.css"
+    ],
+    "native_and_packaged_interaction": "pending; not established by baseline guard",
+    "evidence_directory": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/app-use-wechat-20261025/watch-ui-postmerge-r1"
+  },
+  "bridgeCorrectionV14": {
+    "reason": "Actual signed native App showed unavailable management because renderer used invented window.openbot instead of preload window.grokbot. Earlier mocked fixtures shared the mistake.",
+    "sourceCommit": "3b7de5b742baab403e8f1d3678ac9778b96e73a6",
+    "file": "renderer/openbot-app-use.js",
+    "sha256": "89e066defdaa8e2a204740e325fc0e8f257a4678feebccfda9f2302de6b2d0c2",
+    "checks": 25,
+    "log": "research/app-use-wechat-20261025/ui-bridge-v14-r1/stdout.txt",
+    "fixture": "Only real preload namespace grokbot; absence of openbot asserted",
+    "visualReview": "Native cxluna reviewed dark English and light Chinese bound-app screenshots; no clipping or layout regression; CSS/index unchanged.",
+    "nativeEvidence": "native-app-v14-r3 retains actual package failure and successful normal quit/archive; corrected rebuilt native package still pending.",
+    "retainedPriorEvidence": true
+  }
+}

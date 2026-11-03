@@ -559,7 +559,7 @@ function normalizeMcpServers(value) {
     !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(v);
   return Array.from(value, server => {
     if (!plain(server) || Object.keys(server).some(k => !['name', 'command', 'args', 'env'].includes(k)) ||
-        !['openbot_browser', 'openbot_settings', 'app_observation', 'android_phone'].includes(server.name) || !string(server.command, 4096) || !path.isAbsolute(server.command) ||
+        !['openbot_browser', 'openbot_settings', 'app_observation', 'android_phone', 'openbot_computer'].includes(server.name) || !string(server.command, 4096) || !path.isAbsolute(server.command) ||
         !Array.isArray(server.args) || server.args.length > 32 || ![...server.args].every(v => string(v, 4096)) ||
         (server.env !== undefined && (!Array.isArray(server.env) || server.env.length > 32))) return invalid();
     const seen = new Set();
@@ -580,9 +580,15 @@ function assertMcpSupport(spec, transport, servers) {
   }
 }
 
-function appendMcpArgs(args, spec, servers) {
+function appendMcpArgs(args, spec, servers, macComputerSessionIdentity) {
   if (!servers.length) return;
   if (spec.id === 'codex') {
+    const computerServers = servers.filter(server => server.name === 'openbot_computer');
+    // Only the live, privately branded host bridge may delegate Codex's outer
+    // approval to the host's per-operation/window/snapshot approval policy.
+    // A server name, copied token or caller-provided approval flag is insufficient.
+    const hostApprovedComputer = computerServers.length && macComputerSessionIdentity !== undefined;
+    if (hostApprovedComputer) require('./mac-computer-tools').macComputerSessionIdentity(macComputerSessionIdentity, computerServers);
     for (const server of servers) {
       const env = Object.fromEntries(server.env.map(entry => [entry.name, entry.value]));
       // JSON basic strings use TOML-compatible escapes after Unicode validation.
@@ -590,6 +596,10 @@ function appendMcpArgs(args, spec, servers) {
       const table = '{command=' + quote(server.command) + ',args=[' + server.args.map(quote).join(',') +
         '],env={' + Object.entries(env).map(([key, value]) => quote(key) + '=' + quote(value)).join(',') + '}}';
       args.push('-c', 'mcp_servers.' + server.name + '=' + table);
+      if (server.name === 'openbot_computer' && hostApprovedComputer) args.push(
+        '-c', 'mcp_servers.openbot_computer.enabled_tools=["mac_computer"]',
+        '-c', 'mcp_servers.openbot_computer.default_tools_approval_mode="prompt"',
+        '-c', 'mcp_servers.openbot_computer.tools.mac_computer.approval_mode="approve"');
     }
   } else {
     const mcpServers = Object.fromEntries(servers.map(server => [server.name, {
@@ -1071,7 +1081,10 @@ async function runAgent(opts) {
 
   if (!spec.cli) throw new Error(spec.name + ' 没有配置 CLI 方式');
   const args = buildCliArgs(spec, prompt);
-  appendMcpArgs(args, spec, mcpServers);
+  if (spec.id === 'codex' && mcpServers.some(server => server.name === 'openbot_computer')) {
+    require('./mac-computer-tools').macComputerSessionIdentity(o.macComputerSessionIdentity, mcpServers.filter(server => server.name === 'openbot_computer'));
+  }
+  appendMcpArgs(args, spec, mcpServers, o.macComputerSessionIdentity);
   const modelFlag = spec.id === 'codex' ? '--model' : spec.adapter?.capabilities.models === 'cli-flag' ? spec.adapter.modelFlag : null;
   if (spec.adapter && o.model && !modelFlag) throw Object.assign(new Error('这个适配器尚未声明模型切换方式'), { code: 'AGENT_MODEL_SELECTION_UNSUPPORTED' });
   if (modelFlag && o.model !== undefined && o.model !== null) {
@@ -1087,7 +1100,9 @@ async function runAgent(opts) {
   onStatus('CLI 一次性运行；上下文由本次提示词提供');
   return new Promise((resolve, reject) => {
     let child;
-    try { checkBeforeExecute(o); }
+    try { checkBeforeExecute(o);
+      if (spec.id === 'codex' && mcpServers.some(server => server.name === 'openbot_computer')) require('./mac-computer-tools').macComputerSessionIdentity(o.macComputerSessionIdentity, mcpServers.filter(server => server.name === 'openbot_computer'));
+    }
     catch (e) { reject(e); return; }
     try {
       if (launch?.identity) launch.identity.forEach(assertExecutorExecutable);
@@ -1181,7 +1196,9 @@ async function runAgent(opts) {
       done();
     });
     if (signal && signal.aborted) { onAbort(); return; }
-    try { checkBeforeExecute(o); }
+    try { checkBeforeExecute(o);
+      if (spec.id === 'codex' && mcpServers.some(server => server.name === 'openbot_computer')) require('./mac-computer-tools').macComputerSessionIdentity(o.macComputerSessionIdentity, mcpServers.filter(server => server.name === 'openbot_computer'));
+    }
     catch (e) { done(e); return; }
     try { child.stdin.end(useStdin ? prompt : undefined); }
     catch (e) { done(new Error('智能体输入失败：' + e.message)); }

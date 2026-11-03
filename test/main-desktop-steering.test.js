@@ -73,6 +73,7 @@ async function fixture(t, options = {}) {
     // native runner. Keep the seam explicit; never load an unreviewed module or
     // start a real CLI from this routing/lifecycle fixture.
     require: id => {
+      if (id === './src/native-mac-computer-turn') return require(id.replace('./src/', '../src/'));
       assert.equal(id, './src/dsh-module');
       return { resolveDshNodeExecutable: () => process.execPath };
     },
@@ -93,7 +94,7 @@ async function fixture(t, options = {}) {
     supervisor: options.supervisor ? { syncAuthority() {}, ...options.supervisor } : null,
     // Production declares these bindings before state replacement. Inactive
     // services are null; omitting either makes optional chaining throw in the VM.
-    botServiceManager: null, feishuManager: null, codexHomeRuntime: null,
+    botServiceManager: null, feishuManager: null, codexHomeRuntime: null, hardwareRuntime: null, desktopPluginHost: null, closeMacComputerTurn: async () => {},
     currentState: state, store, executionClosing: false, profileWriteBlocked: false,
     unifiedProfileShutdownFence: false, inFlightWorkbenchIpc: new Set(),
     win: { isDestroyed: () => false, webContents: sender }, ipcMain: { handle: (channel, handler) => ipc.set(channel, handler) },

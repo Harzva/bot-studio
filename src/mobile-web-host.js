@@ -60,7 +60,9 @@ function createMobileWebHost({ getState, saveState, prepareMessages, acceptChat,
     requests: data.requests.filter(row => row.deviceId === principal.id && row.botId === botId).slice(-100).map(view) };
   }
   function request(principal, input) { return { ok: true, request: view(own(principal, input)) }; }
-  async function submit(principal, input = {}) {
+  async function submit(principal, input = {}, lifecycle = {}) {
+    const checkCurrent = () => { if (lifecycle.assertCurrent) lifecycle.assertCurrent(); };
+    checkCurrent();
     const bot = botFor(principal, input.botId);
     if (!id(input.requestId) || typeof input.text !== 'string' || !input.text.trim() || input.text.length > 6000 || input.text.includes('\0')) fail('MOBILE_INVALID', '请输入 1–6000 字文字和有效交办编号');
     const hash = digest(JSON.stringify([input.botId, input.text]));
@@ -79,7 +81,7 @@ function createMobileWebHost({ getState, saveState, prepareMessages, acceptChat,
       const next = { ...state, bots: state.bots.map(item => item.id === bot.id ? { ...item, messages: [...(item.messages || []), message] } : item) };
       const saved = await saveState(next);
       if (saved?.ok === false) fail('MOBILE_MESSAGE_SAVE_FAILED', '用户消息无法保存', 503);
-      ready(); botFor(principal, bot.id); notify(row);
+      checkCurrent(); ready(); botFor(principal, bot.id); notify(row);
       const prepared = prepareMessages(getState().bots.find(item => item.id === current.id));
       const messages = Array.isArray(prepared) ? prepared : prepared?.messages;
       const event = { sender: { isDestroyed: () => closed, send(channel, payload) {
@@ -89,9 +91,10 @@ function createMobileWebHost({ getState, saveState, prepareMessages, acceptChat,
         // Never treat transport completion as a durable assistant result.
         notify(row);
       } } };
-      const guard = () => botFor(principal, bot.id);
+      const guard = () => { checkCurrent(); return botFor(principal, bot.id); };
       guard();
-      const accepted = await acceptChat(event, { botId: bot.id, streamId: row.streamId, requestId: row.streamId, sourceMessageId: message.id, messages }, guard);
+      lifecycle.beforeAccept?.(row.streamId);
+      const accepted = await acceptChat(event, { botId: bot.id, streamId: row.streamId, requestId: row.streamId, sourceMessageId: message.id, messages }, guard, lifecycle.onReceipt);
       if (accepted?.ok === false) throw Object.assign(new Error('Desktop rejected mobile turn'), { code: accepted.code });
       row.status = accepted?.status || 'accepted'; persist(); notify(row);
       return { ok: true, request: view(row) };
@@ -102,7 +105,72 @@ function createMobileWebHost({ getState, saveState, prepareMessages, acceptChat,
     } finally { busy.delete(bot.id); }
   }
   async function cancel(principal, input) { const row = own(principal, input); const result = await stopChat(row.streamId); return { ok: result?.ok !== false, request: view(row), ...(result?.ok === false ? { error: safeError(result) } : {}) }; }
+  // Trusted native consumer only. HTTP routes expose none of these capabilities.
+  // Cleanup retains exact ownership after revocation, while all new work uses
+  // both current mobile authority and the caller's capture-epoch fence.
+  function createVoiceConversation() {
+    const turns = new Map();
+    const key = (ctx, input) => JSON.stringify([ctx?.principal?.id, ctx?.botId, input?.requestId]);
+    function owned(ctx, input) {
+      const turn = turns.get(key(ctx, input));
+      if (!turn || turn.context !== ctx) fail('MOBILE_REQUEST_NOT_FOUND', '没有这个连接的语音交办', 404);
+      return turn;
+    }
+    return {
+      async submit(ctx, input) {
+        if (typeof input?.assertAuthorized !== 'function') fail('MOBILE_INVALID', '语音准入检查不可用');
+        input.assertAuthorized(); botFor(ctx.principal, ctx.botId);
+        const scope = key(ctx, input);
+        if (turns.has(scope) || turns.size >= 100) fail('MOBILE_REQUEST_CONFLICT', '语音交办编号不可重放', 409);
+        const turn = { context: ctx, canceled: false, streamId: null, completion: null, accepting: false };
+        turns.set(scope, turn);
+        const assertCurrent = () => { if (turn.canceled) fail('MOBILE_VOICE_CANCELED', '本次语音已取消', 409); input.assertAuthorized(); };
+        turn.submission = submit(ctx.principal, { botId: ctx.botId, requestId: input.requestId, text: input.text }, {
+          assertCurrent,
+          beforeAccept(streamId) { turn.streamId = streamId; turn.accepting = true; },
+          onReceipt(receipt) {
+            if (receipt?.streamId === turn.streamId && receipt.botId === ctx.botId && typeof receipt.completion?.then === 'function') {
+              turn.completion = receipt.completion; turn.completion.catch(() => {});
+            }
+          }
+        });
+        const result = await turn.submission;
+        assertCurrent();
+        if (result.duplicate || !turn.completion) fail('MOBILE_COMPLETION_UNAVAILABLE', '执行器完成回执不可用', 503);
+        return { accepted: true, requestId: input.requestId, streamId: turn.streamId };
+      },
+      async awaitReply(ctx, input) {
+        const turn = owned(ctx, input);
+        if (!turn.completion) fail('MOBILE_COMPLETION_UNAVAILABLE', '执行器完成回执不可用', 503);
+        let listener;
+        const aborted = new Promise((_, reject) => {
+          listener = () => reject(Object.assign(new Error('语音交办已取消'), { code: 'ABORT_ERR' }));
+          input.signal?.addEventListener('abort', listener, { once: true });
+          if (input.signal?.aborted) listener();
+        });
+        let receipt;
+        try { receipt = await Promise.race([turn.completion, aborted]); }
+        finally { input.signal?.removeEventListener('abort', listener); }
+        if (turn.canceled) fail('MOBILE_VOICE_CANCELED', '本次语音已取消', 409);
+        const bot = botFor(ctx.principal, ctx.botId);
+        if (receipt?.streamId !== turn.streamId || receipt.botId !== ctx.botId || receipt.durable === false || receipt.status !== 'succeeded')
+          fail('MOBILE_COMPLETION_UNCONFIRMED', '执行器完成尚未确认', 503);
+        const message = (bot.messages || []).find(row => row.kind === 'executor-result' && row.runId === turn.streamId && row.role === 'bot');
+        if (!message) fail('MOBILE_RESULT_NOT_SAVED', '回复尚未保存', 503);
+        return { text: String(message.text || ''), executorProof: { confirmed: true, streamId: turn.streamId, source: 'desktop-steering', status: receipt.status } };
+      },
+      async cancelWithProof(ctx, input) {
+        const turn = owned(ctx, input);
+        turn.canceled = true; // Fence pending save/admission synchronously.
+        await turn.submission.catch(() => {});
+        if (!turn.accepting) return { executorProof: { confirmed: true, source: 'revoked-preflight' } };
+        const stopped = await stopChat(turn.streamId);
+        return { executorProof: stopped?.ok === true && stopped.executorProof?.streamId === turn.streamId
+          ? stopped.executorProof : { confirmed: false, streamId: turn.streamId } };
+      }
+    };
+  }
   function close() { closed = true; progress.clear(); }
-  return { listBots, history, submit, request, cancel, close };
+  return { listBots, history, submit, request, cancel, createVoiceConversation, close };
 }
 module.exports = { createMobileWebHost };

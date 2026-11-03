@@ -16,10 +16,11 @@ test('lazy manager uses sole live state, atomic host save order, actual desktop 
   const events = [], changes = [], calls = [];
   let options;
   const manager = { status() { return { enabled: false, running: false }; } };
-  const bindings = { mobileWebManager: null, currentState: { bots: [{ id: 'a', messages: [] }] },
+  const bindings = { mobileWebManager: null, voiceInputArbiter: {}, getVoiceSpeechProvider: () => ({ shared: true }), currentState: { bots: [{ id: 'a', messages: [] }] },
     app: { getPath: () => '/owned/home' }, path, __dirname: '/owned/source',
     require: name => {
       if (name === './src/mobile-web-manager') return { createMobileWebManager(input) { options = input; return manager; } };
+      if (name === './src/native-mobile-voice-asr') return { createNativePcmRecognizer: () => ({ recognize: async () => ({ text: '' }) }) };
       if (name === './src/context') return { assemble(bot, opts) { return { messages: [bot.id, opts] }; } };
       throw new Error('Unexpected module ' + name);
     },
@@ -40,7 +41,10 @@ test('lazy manager uses sole live state, atomic host save order, actual desktop 
   options.hostOptions.onChange(); options.hostOptions.onChange(); assert.equal(changes.length, 1);
   assert.equal(changes[0][0], 'state:changed'); assert.equal(changes[0][1], next);
   const authorize = () => {};
-  options.hostOptions.acceptChat('event', 'request', authorize); assert.deepEqual(calls, [['event', 'request', false, authorize]]);
+  options.hostOptions.acceptChat('event', 'request', authorize); assert.deepEqual(calls, [['event', 'request', false, authorize, undefined]]);
+  const observeReceipt = () => {};
+  options.hostOptions.acceptChat('voice-event', 'voice-request', authorize, observeReceipt);
+  assert.deepEqual(calls[1], ['voice-event', 'voice-request', false, authorize, observeReceipt]);
   assert.equal(options.hostOptions.stopChat('s').stopped, 's'); assert.equal(options.hostOptions.snapshot().actual, true);
   assert.equal(options.hostOptions.prepareMessages(next.bots[0]).messages[0], 'a');
   bindings.store.save = () => ({ ok: false });
@@ -83,13 +87,15 @@ test('certificate export writes only native-selected public DER; cancel writes n
 });
 test('shared stop awaits managed lane and preserves blocked cleanup; IPC and host use same function', async () => {
   let stopped;
-  const stop = extract('stopDesktopChat', 'function registerIpc(', { supervisor: { stopRun() {} }, streams: new Map(),
-    desktopSteering: { snapshot: () => ({ records: [{ streamId: 'owned' }] }), async stop(id) { stopped = id; return [{ status: 'blocked', error: { code: 'AGENT_CLEANUP_FAILED' } }]; } } });
+  const bindings = { hardwareRuntime: null, supervisor: { stopRun() {} }, streams: new Map(),
+    desktopSteering: { snapshot: () => ({ records: [{ streamId: 'owned' }] }), async stop(id) { stopped = id; return [{ streamId: id, status: 'blocked', error: { code: 'AGENT_CLEANUP_FAILED' } }]; } } };
+  bindings.stopDesktopStream = extract('stopDesktopStream', 'function awaitHardwareSettlement(', bindings);
+  const stop = extract('stopDesktopChat', 'function registerIpc(', bindings);
   const result = await stop('owned'); assert.equal(stopped, 'owned'); assert.equal(result.ok, false); assert.equal(result.code, 'AGENT_CLEANUP_FAILED');
   assert.match(main, /handle\('llm:abort', \(_e, streamId\) => stopDesktopChat\(streamId\)\)/);
   assert.match(main, /event\.sender !== win\.webContents/);
   assert.match(main, /handle\('mobile-web:action', async/);
-  assert.ok(main.indexOf('const mobileWebCleanup = mobileWebManager?.close();') < main.indexOf('await mobileWebCleanup;'));
+  assert.match(main, /\(\) => mobileWebManager\?\.close\(\)\]\)\.then\(\(\) => voiceSpeechProvider\?\.close\(\)\)/);
   assert.match(main, /await getMobileWebManager\(\)\.restore\(\)/);
 });
 test('actual mobile IPC wrapper rejects foreign windows/subframes and gates starts during shutdown', async () => {
@@ -116,7 +122,7 @@ function deferred() { let resolve; const promise = new Promise(r => { resolve = 
 function admissionFixture(overrides = {}) {
   let executor, launches = 0, sourceChecks = 0;
   const bot = { id: 'a', messages: [{ id: 'user', role: 'user', text: 'hello' }] };
-  const bindings = { Buffer, crypto: require('node:crypto'), currentState: { bots: [bot] }, validBotId: () => true,
+  const bindings = { hardwareRuntime: null, Buffer, crypto: require('node:crypto'), currentState: { bots: [bot] }, validBotId: () => true,
     assertWorkspaceDispatch() {}, desktopChatSource() { sourceChecks++; return bot.messages[0]; },
     botDirectoryContext: { prepend: messages => messages }, desktopContextOptions: () => ({}),
     appObservationHistory: () => [], appRecordingHistory: () => [], isNodeBot: () => false, streams: new Map(),
@@ -131,6 +137,7 @@ function admissionFixture(overrides = {}) {
     },
     desktopTurnCanPublish: () => true, stageDesktopTerminal() {}, store: { save: () => ({ ok: true }) },
     replaceCurrentState: next => { bindings.currentState = next; }, ...overrides };
+  bindings.assertHardwareAdmission = extract('assertHardwareAdmission', 'function publishHardwareDelta(', bindings);
   const accept = extract('acceptDesktopChat', 'function runLocalQueuedTask(', bindings);
   const request = { botId: 'a', streamId: 'run', sourceMessageId: 'user', messages: [{ role: 'user', content: 'hello' }] };
   return { bindings, request, accept, launches: () => launches, sourceChecks: () => sourceChecks,

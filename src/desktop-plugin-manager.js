@@ -4,7 +4,7 @@ const path=require('node:path');
 const os=require('node:os');
 const crypto=require('node:crypto');
 const semver=require('semver');
-const {canonical,digest,assertCompatible}=require('./desktop-plugin-contract');
+const {canonical,digest,assertCompatible,HOST_API_VERSION}=require('./desktop-plugin-contract');
 const {openDesktopPluginStore,identity}=require('./desktop-plugin-store');
 const {createDesktopPluginService}=require('./desktop-plugin-service');
 const {createDesktopPluginDownloads}=require('./desktop-plugin-download');
@@ -118,7 +118,7 @@ async function createDesktopPluginManager({home,trust,broker,fetch,host={osVersi
   }
   return manager=Object.freeze({
     service,
-    list:()=>({hostApi:'1.0.0',revision:store.view().revision,plugins:rows(),refreshError}),
+    list:()=>({hostApi:HOST_API_VERSION,revision:store.view().revision,plugins:rows(),refreshError}),
     status:id=>rows().find(p=>p.id===id)||null,
     refresh:()=>serial(()=>refresh()),
     prepare:(id,action,options)=>serial(()=>prepare(id,action,options)),

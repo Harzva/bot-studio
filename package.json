@@ -212,13 +212,18 @@
     "test:game-caravan-ui": "node test/game-caravan-ui.e2e.js",
     "test:game-lantern-watch-ui": "node test/game-lantern-watch.e2e.js",
     "test:game-social-ui": "node test/game-social.e2e.js",
-    "test:hardware": "node --test test/hardware-manager.test.js test/hardware-manager-pty.test.js",
+    "test:hardware": "node --test test/hardware-manager.test.js test/hardware-manager-pty.test.js test/hardware-gateway.test.js test/hardware-display.test.js test/hardware-display-live.test.js test/hardware-display-capture.test.js test/hardware-runtime.test.js test/hardware-avatar-compat.test.js test/hardware-avatar-lifecycle.test.js && npm run test:hardware-voice",
     "test:hardware-ui": "node test/hardware-ui.e2e.js && node test/hardware-workbench.e2e.js",
     "test:browser-recording": "node --test --test-concurrency=1 test/browser-recording-host.test.js test/browser-recording-lease.test.js test/browser-recording-main-scope.test.js test/app-recording-owned-window.test.js test/browser-recording-ui.test.js",
     "gitops": "node integrations/gitops/run.cjs",
     "test:gitops": "node --test test/feishu-group.test.mjs test/gitops-webhook.test.js test/gitops-cli.test.js",
     "test:workspace-instance-ui": "node test/workspace-instance-editor.e2e.js",
-    "test:workspace-instance-native": "node test/workspace-instance-native.e2e.js"
+    "test:workspace-instance-native": "node test/workspace-instance-native.e2e.js",
+    "prepare:hardware-audio": "node scripts/prepare-hardware-audio-models.js",
+    "prepare:hardware-voice": "node scripts/prepare-hardware-voice-runtime.js",
+    "test:hardware-voice": "node --test test/hardware-audio-endpoint.test.js test/hardware-audio-tail.test.js test/hardware-audio-worker-endpoint.test.js test/hardware-audio.test.js test/hardware-chat.test.js test/hardware-local-runtime.test.js test/hardware-local-tts.test.js test/hardware-ptt-control.test.js test/hardware-ptt-deadline.test.js test/hardware-ptt.test.js test/hardware-qwen-tts.test.js test/hardware-renderer-cancellation.test.js test/hardware-voice-cancellation-identity.test.js test/hardware-voice-integration.test.js test/hardware-voice-tail-admission.test.js test/hardware-voice.test.js test/voice-control-intent.test.js test/voice-runtime-host.test.js test/voice-session-control.test.js test/voice-standard-adapter.test.js test/hardware-voice-preparation.test.js test/hardware-cancellation-ledger.test.js test/main-hardware-ptt-wiring.test.js test/hardware-renderer-bridge.test.js",
+    "test:mac-computer": "node --test test/mac-computer-*.test.js test/mac-semantic-text.test.js test/native-mac-computer-turn.test.js test/main-mac-computer-wiring.test.js",
+    "test:app-use": "node --test test/app-use-*.test.js test/main-app-use.test.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",
@@ -241,7 +246,11 @@
     "jose": "6.2.12",
     "playwright-core": "1.62.1",
     "rxjs": "7.8.1",
-    "semver": "7.8.5"
+    "semver": "7.8.5",
+    "ws": "8.22.0",
+    "opusscript": "0.1.1",
+    "pinyin-pro": "3.29.5",
+    "sherpa-onnx-node": "1.13.8"
   },
   "optionalDependencies": {
     "node-bin-darwin-arm64": "22.23.3"

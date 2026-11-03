@@ -121,16 +121,92 @@ async function post(opts, scope, stream) {
       model: opts.model || DEFAULT_MODEL, messages: opts.messages, stream,
       ...(Array.isArray(opts.tools) && opts.tools.length ? { tools: opts.tools, tool_choice: opts.toolChoice || 'auto' } : {}),
       ...(Number.isFinite(opts.temperature) ? { temperature: opts.temperature } : (!stream ? { temperature: 0.2 } : {})),
-      ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : (!stream ? { max_tokens: 512 } : {}))
+      ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : (!stream ? { max_tokens: 512 } : {})),
+      ...(stream && opts.includeUsage === true ? { stream_options: { include_usage: true } } : {})
     }), signal: scope.signal
   });
 }
 
+
+// Tool streaming shares transport/framing with plain streaming, but retains the
+// exact assistant protocol message required by the ordinary authorized tool loop.
+function toolStreamState(opts, scope) {
+  let text = '', reasoning = '', reasoningSeen = false, contentSeen = false, usage = null, model = opts.model || DEFAULT_MODEL, finishReason = null, characters = 0;
+  const calls = new Map();
+  const invalid = () => { throw failure('模型流返回了无效或未完成的工具协议', 'INVALID_RESPONSE'); };
+  const append = (previous, piece, limit = MAX_JSON_BYTES) => {
+    if (typeof piece !== 'string') invalid();
+    characters += piece.length;
+    if (characters > MAX_JSON_BYTES || previous.length + piece.length > limit) throw failure('模型响应过大，已停止接收', 'RESPONSE_TOO_LARGE');
+    return previous + piece;
+  };
+  return {
+    accept(json, choice) {
+      if (json.usage != null) {
+        if (typeof json.usage !== 'object' || Array.isArray(json.usage)) invalid();
+        usage = json.usage;
+      }
+      if (typeof json.model === 'string' && json.model) model = json.model;
+      if (!choice) return;
+      const delta = choice.delta;
+      if (delta != null && (typeof delta !== 'object' || Array.isArray(delta))) invalid();
+      if (finishReason != null && (delta?.content || delta?.reasoning_content || delta?.tool_calls?.length)) invalid();
+      if (delta?.content != null) {
+        text = append(text, delta.content); contentSeen = true;
+        if (delta.content && typeof opts.onDelta === 'function') opts.onDelta(delta.content);
+        scope.check();
+      }
+      if (delta?.reasoning_content != null) { reasoning = append(reasoning, delta.reasoning_content); reasoningSeen = true; }
+      if (delta?.tool_calls != null) {
+        if (!Array.isArray(delta.tool_calls) || delta.tool_calls.length > 64) invalid();
+        for (const part of delta.tool_calls) {
+          if (!part || !Number.isSafeInteger(part.index) || part.index < 0 || part.index >= 64) invalid();
+          if (!calls.has(part.index)) calls.set(part.index, { id: '', type: 'function', function: { name: '', arguments: '' } });
+          const call = calls.get(part.index);
+          if (part.type !== undefined && part.type !== 'function') invalid();
+          if (part.id !== undefined) {
+            // Most providers send a full id only once; a repeated full id is
+            // harmless. Fragmented ids still concatenate in arrival order.
+            if (part.id !== call.id) call.id = append(call.id, part.id, 256);
+          }
+          if (part.function !== undefined) {
+            if (!part.function || typeof part.function !== 'object' || Array.isArray(part.function)) invalid();
+            if (part.function.name !== undefined) call.function.name = append(call.function.name, part.function.name, 256);
+            if (part.function.arguments !== undefined) call.function.arguments = append(call.function.arguments, part.function.arguments);
+          }
+        }
+      }
+      if (choice.finish_reason != null) {
+        if (typeof choice.finish_reason !== 'string') invalid();
+        if (choice.finish_reason === 'length') throw failure('模型回答达到输出上限，工具请求未完整返回，请调整任务或输出上限', 'STREAM_INCOMPLETE');
+        if (!['stop', 'tool_calls'].includes(choice.finish_reason)) throw failure('模型回答未正常完成，请在 OpenBot 中查看原因', 'STREAM_INCOMPLETE');
+        if (finishReason && finishReason !== choice.finish_reason) invalid();
+        finishReason = choice.finish_reason;
+      }
+    },
+    get terminal() { return finishReason !== null; },
+    result() {
+      const entries = [...calls.entries()].sort((a, b) => a[0] - b[0]);
+      const tool_calls = entries.map(([index, call], position) => {
+        if (index !== position || !call.id.trim() || !call.function.name.trim() || !call.function.arguments) invalid();
+        // A final marker cannot turn a truncated argument fragment into a tool.
+        let args; try { args = JSON.parse(call.function.arguments); } catch (_) { invalid(); }
+        if (!args || typeof args !== 'object' || Array.isArray(args)) invalid();
+        return call;
+      });
+      if (!contentSeen && !tool_calls.length || finishReason === 'tool_calls' && !tool_calls.length) invalid();
+      return { text, message: { role: 'assistant', content: text, tool_calls, ...(reasoningSeen ? { reasoning_content: reasoning } : {}) },
+        tool_calls, usage, model, finish_reason: finishReason };
+    }
+  };
+}
+
 /** A partial stream is never returned as a successful answer. */
-async function streamChat(opts = {}) {
+async function consumeChatStream(opts = {}, toolProtocol = false) {
   validate(opts);
   const scope = requestScope(opts);
   let reader;
+  const protocol = toolProtocol ? toolStreamState(opts, scope) : null;
   try {
     const res = await post(opts, scope, true);
     if (!res.ok) throw apiError(res.status, await readText(res, scope, MAX_JSON_BYTES), opts.apiKey);
@@ -157,6 +233,7 @@ async function streamChat(opts = {}) {
       if (!json || typeof json !== 'object') throw failure('模型流数据格式不正确', 'INVALID_RESPONSE');
       if (json.usage) usage = json.usage;
       const choice = json.choices && json.choices[0];
+      if (protocol) { protocol.accept(json, choice); return; }
       if (!choice) return;
       const piece = choice.delta && choice.delta.content;
       if (typeof piece === 'string' && piece) { text += piece; if (typeof opts.onDelta === 'function') opts.onDelta(piece); scope.check(); }
@@ -181,6 +258,7 @@ async function streamChat(opts = {}) {
         buffer += decoder.decode();
         if (buffer) handleLine(buffer);
         if (!done && eventData.length) handleEvent();
+        if (protocol?.terminal) done = true;
         break;
       }
       bytes += chunk.value.byteLength;
@@ -194,12 +272,19 @@ async function streamChat(opts = {}) {
     }
     scope.check();
     if (!done) throw failure('模型响应提前结束，回答未完成，请重试', 'STREAM_INCOMPLETE');
-    return { text, usage, model: opts.model || DEFAULT_MODEL };
+    return protocol ? protocol.result() : { text, usage, model: opts.model || DEFAULT_MODEL };
   } catch (e) { throw scope.error(e); }
   finally {
     if (reader) { try { await reader.cancel(); } catch (_) {} try { reader.releaseLock(); } catch (_) {} }
     scope.dispose();
   }
+}
+
+// Existing callers retain the pure-text streamChat result and finish behavior.
+async function streamChat(opts = {}) { return consumeChatStream(opts, false); }
+async function chatStream(opts = {}, messages, extra = {}) {
+  if (Array.isArray(messages)) opts = { ...opts, ...extra, messages };
+  return consumeChatStream({ temperature: 0.2, maxTokens: 512, includeUsage: true, ...opts }, true);
 }
 
 async function chatOnce(opts = {}, messages, extra = {}) {
@@ -255,4 +340,4 @@ async function testConnection(opts = {}) {
   finally { scope.dispose(); }
 }
 
-module.exports = { streamChat, chatOnce, testConnection, DEFAULT_BASE_URL, DEFAULT_MODEL, DEFAULT_TIMEOUT_MS };
+module.exports = { streamChat, chatStream, chatOnce, testConnection, DEFAULT_BASE_URL, DEFAULT_MODEL, DEFAULT_TIMEOUT_MS };

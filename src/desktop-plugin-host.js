@@ -5,6 +5,7 @@ const {execFileSync}=require('node:child_process');
 const {createDesktopPluginManager}=require('./desktop-plugin-manager');
 const {createDesktopTerminalBroker}=require('./desktop-plugin-terminal-broker');
 const {createDesktopCaptureHost}=require('./desktop-plugin-capture-host');
+const {createDesktopComputerHost}=require('./desktop-plugin-computer-host');
 const terminalProtocol=require('./desktop-plugin-terminal-protocol');
 const failure=message=>Object.assign(new Error(message),{code:'DESKTOP_PLUGIN_UNAVAILABLE'});
 
@@ -16,7 +17,8 @@ async function createDesktopPluginHost({home,trust,nativeTerminal,resolveTermina
   // version matches the plugin contract, and do not inherit Node loader options.
   const node=execFileSync(execPath,['--version'],{encoding:'utf8',timeout:3000,env:{PATH:'/usr/bin:/bin',ELECTRON_RUN_AS_NODE:'1'}}).trim().replace(/^v/,'');
   const capture=createDesktopCaptureHost({getService:()=>manager.service,resolveBot,nativeOptions:nativeCaptureOptions,execPath});
-  const broker={...createDesktopTerminalBroker({native:nativeTerminal,resolveScope:resolveTerminalScope}),...capture.broker};
+  const computer=createDesktopComputerHost({getService:()=>manager.service,resolveBot});
+  const broker={...createDesktopTerminalBroker({native:nativeTerminal,resolveScope:resolveTerminalScope}),...capture.broker,...computer.broker};
   manager=await createDesktopPluginManager({home:path.join(home,'desktop-plugins-v1'),trust,broker,fetch,assertOpen,onChanged,legacy:require('./desktop-plugin-legacy').legacyDesktopPlugins(home),host:{osVersion:os.release(),node},processOptions:{execPath,shutdownMs:10000}});
   async function perform(id,action,options={}){
     const controller=new AbortController();pendingApprovals.add(controller);
@@ -68,9 +70,9 @@ async function createDesktopPluginHost({home,trust,nativeTerminal,resolveTermina
     close:()=>capture.close()
   };
   const contributions=require('./desktop-plugin-contributions').createDesktopPluginContributions({getService:()=>manager.service,assertOpen});
-  return {manager,terminal,capturePlugin,contributions,perform,
+  return {manager,terminal,capturePlugin,computer,contributions,perform,
     async start(){return manager.start();},
-    async close(){for(const controller of pendingApprovals)controller.abort();contributions.close();await manager.close();await capture.close();await nativeTerminal.close();}
+    async close(){for(const controller of pendingApprovals)controller.abort();contributions.close();await computer.close();await manager.close();await capture.close();await nativeTerminal.close();}
   };
 }
 
@@ -80,8 +82,8 @@ function unavailableDesktopPluginHost(error){
   const message='可选桌面插件暂不可用，原配置已保留：'+error.message;
   const fail=()=>{throw failure(message);};
   const status=id=>({id,name:id,installed:false,enabled:false,enabledIntent:false,state:'failed',version:null,availableVersion:null,previousVersion:null,capabilities:[],busy:false,changing:false,error:message,message,downloadAvailable:false});
-  const manager={list:()=>({hostApi:'1.0.0',plugins:['desktop-capture','superterminal'].map(status),refreshError:message}),status,refresh:fail,prepare:fail,commit:fail,discard:()=>{},cancelDownload:()=>{},busy:()=>false};
+  const manager={list:()=>({hostApi:require('./desktop-plugin-contract').HOST_API_VERSION,plugins:['desktop-capture','superterminal','mac-computer'].map(status),refreshError:message}),status,refresh:fail,prepare:fail,commit:fail,discard:()=>{},cancelDownload:()=>{},busy:()=>false};
   return {manager,terminal:{status:()=>({...status('superterminal'),settings:{rows:24,cols:100,defaultLauncher:'shell'},launchers:[],activeTerminals:0}),install:fail,enable:fail,disable:fail,configure:fail,invoke:fail,disposeBot:async()=>{},isBusy:()=>false,close:async()=>{}},
-    capturePlugin:{status:()=>status('desktop-capture'),busy:()=>false,backend:fail,demoRuntime:fail,download:fail,importFile:fail,cancelDownload:()=>{},setEnabled:fail,uninstall:fail,instance:null},contributions:{list:()=>[],invoke:fail},perform:fail,start:async()=>[],close:async()=>{}};
+    capturePlugin:{status:()=>status('desktop-capture'),busy:()=>false,backend:fail,demoRuntime:fail,download:fail,importFile:fail,cancelDownload:()=>{},setEnabled:fail,uninstall:fail,instance:null},computer:{status:()=>status('mac-computer'),invoke:fail,closeTurn:async()=>{},close:async()=>{},busy:false},contributions:{list:()=>[],invoke:fail},perform:fail,start:async()=>[],close:async()=>{}};
 }
 module.exports={createDesktopPluginHost,unavailableDesktopPluginHost};

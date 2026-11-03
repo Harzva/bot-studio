@@ -38,7 +38,7 @@ function mergeTaskResults(incoming, current) {
       const prior = m && oldMessages.get(m.id);
       // This receipt is written with the result transaction. A renderer that
       // read an earlier snapshot cannot revoke it and trigger recovery again.
-      if (prior && (['steering-user', 'mobile-user', 'executor-result'].includes(prior.kind) || (prior.kind === 'file-card' && prior.browserDeliveryId))) return prior;
+      if (prior && (['steering-user', 'mobile-user', 'executor-result', 'tool-run'].includes(prior.kind) || (prior.kind === 'file-card' && prior.browserDeliveryId))) return prior;
       return prior && prior.kind === 'task' && prior.taskResultSaved === true
         ? { ...m, taskResultSaved: true } : m;
     });

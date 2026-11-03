@@ -1,0 +1,45 @@
+{
+  "name": "@openbot/mac-computer",
+  "version": "0.3.0",
+  "description": "Optional Mac application control for the shared OpenBot host",
+  "license": "MIT",
+  "main": "./worker.cjs",
+  "files": [
+    "worker.cjs",
+    "desktop-plugin.json",
+    "cordis.patch.yml",
+    "bin/dsh-cua-native",
+    "README.md",
+    "LICENSE",
+    "native/LICENSE.cua-driver",
+    "native/LICENSE.deepseek",
+    "native/upstream.json",
+    "native/provenance.json",
+    "native/patches/0001-window-scoped-keyboard.patch",
+    "native/LOCAL_CHANGES.md",
+    "scripts/build-manifest.cjs",
+    "native/Sources",
+    "native/Package.swift",
+    "native/generate-protocol.ts",
+    "native/protocol.schema.json",
+    "native/patches/0002-semantic-text-guard.patch"
+  ],
+  "scripts": {
+    "build:manifest": "node scripts/build-manifest.cjs",
+    "prepack": "node scripts/build-manifest.cjs"
+  },
+  "engines": {
+    "node": ">=22 <23"
+  },
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
