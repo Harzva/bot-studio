@@ -6,7 +6,7 @@ const { openHumanTeamCore } = require('./human-team-core');
 const {createTeamSpaceHost} = require('./team-space-host');
 const {createDeviceNetworkHub} = require('./device-network-hub');
 const { checkedPrincipal, principalFromSession, normalizeEmployeeNumber } = require('./human-team-principal');
-const ACTIONS = new Set(['state','messages','createTeam','createDepartment','createInvite','previewInvite','acceptInvite','revokeInvite','removeMember','setDepartmentMembers','transferAdmin','acceptTransfer','cancelTransfer','sendMessage','setTakeover','requestAI','registerDevice','claimAI','completeAI','addEmployee']);
+const ACTIONS = new Set(['collaborationTask','collaboration','assignTask','acceptTask','submitTask','approveTask','cancelTask','handoffTask','state','messages','createTeam','createDepartment','createInvite','previewInvite','acceptInvite','revokeInvite','removeMember','setDepartmentMembers','transferAdmin','acceptTransfer','cancelTransfer','sendMessage','setTakeover','requestAI','registerDevice','claimAI','completeAI','addEmployee']);
 const error = (code, status = 400) => Object.assign(new Error(code), { code, status });
 const samePrincipal = (a,b) => a && b && a.issuer === b.issuer && a.id === b.id && a.sessionId === b.sessionId;
 const grantKey = (roomId,accountId) => JSON.stringify([roomId,accountId]);

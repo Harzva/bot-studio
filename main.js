@@ -7,6 +7,7 @@ const { isDeepStrictEqual } = require('node:util');
 const { Config } = require('./src/config');
 const { Appearance } = require('./src/appearance');
 const { Store, safeName } = require('./src/store');
+const { ReplySpeechHost } = require('./src/reply-speech-host');
 const { BrowserTaskFiles, readTaskAttachments } = require('./src/browser-task-files');
 const { desktopArtifactRequest } = require('./src/desktop-artifact-request');
 const { Secrets } = require('./src/secrets');
@@ -93,6 +94,7 @@ const { protectRendererBotSettings, protectRendererPreferences } = require('./sr
 const { openOrgWorkspaceService } = require('./src/org-workspace-service');
 const { createWorkspaceInstanceSettings } = require('./src/workspace-instance-settings');
 const { createWorkspaceExperienceOwner } = require('./src/workspace-experience-owner');
+const { createTemporaryBotPages, bindTemporaryBotPageLifecycle } = require('./src/temporary-bot-pages');
 const { openTeamModeService } = require('./src/team-mode-service');
 const { openGameSpaceService } = require('./src/game-space-service');
 const { createGameRunner } = require('./src/game-space-runner');
@@ -118,6 +120,7 @@ const { officeAvailability, withMagpieAvailabilityCache } = require('./src/offic
 const { DesktopTools, normalizePrimary } = require('./src/desktop-tools');
 const { normalizeHiddenBotIds } = require('./src/bot-scope');
 const { DesktopCompanion, companionView } = require('./src/companion-window');
+const { botbarView } = require('./src/botbar-state');
 const { HardwareManager } = require('./src/hardware-manager');
 const organization = require('./src/organization');
 const botDirectoryContext = require('./src/bot-directory-context');
@@ -405,6 +408,7 @@ let agentSettings = null;
 let agentPluginManager = null;
 const ownerSettingHandlers = new Map();
 let meetingServicePromise = null;
+let temporaryBotPages = null;
 let meetingScheduleServicePromise = null;
 let meetingScheduleTimer = null;
 let meetingScheduleTickPending = false;
@@ -434,6 +438,19 @@ let executionClosing = false;
 let profileWriteBlocked = false;
 let desktopTools = null;
 let currentState = { bots: [] };
+let replySpeechHost;
+function getReplySpeechHost() {
+  if (!replySpeechHost) {
+    replySpeechHost = new ReplySpeechHost({ getState: () => currentState,
+      canSpeak: () => !executionClosing && !profileWriteBlocked && !unifiedProfileShutdownFence &&
+        !!win && !win.isDestroyed() && !win.webContents.isDestroyed() && win.isVisible() && !win.isMinimized() });
+    replySpeechHost.on('change', status => {
+      if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) sendWorkbench('reply-speech:changed', status);
+    });
+  }
+  return replySpeechHost;
+}
+function syncReplySpeechContext() { replySpeechHost?.syncContext(); }
 let appObservation;
 let appRecording;
 let browserRecordingHost;
@@ -454,6 +471,12 @@ async function initializeDesktopPlugins() {
     desktopPluginHost=await createDesktopPluginHost({home:app.getPath('userData'),trust:require('./src/desktop-plugin-trust.json'),
       nativeTerminal:nativeSuperterminalHost(),resolveTerminalScope:superterminalScope,
       nasEntry:{resolveScope:scope=>nasContext().resolveScope(scope),overview:()=>nasContext().overview(),navigate:(intent,options)=>nasNavigation.navigate(intent,options)},
+      nativeBotBarOptions:{BrowserWindow,screen,ipcMain,root:__dirname,dir:app.getPath('userData'),language:appearance.activeLanguage,
+        getView:()=>botbarView(currentState,board?board.tasks:[],streams,approvals,companionOutcomes),openMain:openCompanionBot,
+        readCollaboration:async()=>(await getHumanTeamDesktop()).collaborationSnapshot(),
+        readCollaborationTask:async(taskId,accountId)=>(await getHumanTeamDesktop()).collaborationTask(taskId,accountId),
+        runCollaboration:async(action,input,accountId)=>(await getHumanTeamDesktop()).collaborate(action,input,accountId),
+        openCollaboration:openBotbarCollaboration},
       resolveBot:id=>{assertExecutionOpen();const bot=botById(id);return !!bot&&!['node','remote'].includes(bot.executionLocation);},
       execPath:require('./src/dsh-module').resolveDshNodeExecutable()||process.execPath,
       // Node fetch exposes manual 3xx responses for per-hop publisher checks;
@@ -462,7 +485,7 @@ async function initializeDesktopPlugins() {
       onChanged:()=>{sendWorkbench('desktop-plugin:changed',{});superterminalChanged();},
       approve:async (proposal,context)=>{
         const verbs={install:'安装',update:'更新',rollback:'回退',enable:'启用',disable:'停用',uninstall:'卸载'};
-        const labels={'capture.observe':'读取屏幕和应用画面','capture.record':'录制屏幕及音频','capture.demo':'执行已批准的应用演示','capture.narrate':'生成配音成片','terminal.read':'读取终端输出','terminal.open':'打开本机终端','terminal.write':'操作本机终端','terminal.configure':'修改终端默认设置','nas.read':'查看已保存主机和 Bot 的连接状态','nas.navigate':'打开连接、Bot 桌面和工作目录入口'};
+        const labels={'capture.observe':'读取屏幕和应用画面','capture.record':'录制屏幕及音频','capture.demo':'执行已批准的应用演示','capture.narrate':'生成配音成片','terminal.read':'读取终端输出','terminal.open':'打开本机终端','terminal.write':'操作本机终端','terminal.configure':'修改终端默认设置','nas.read':'查看已保存主机和 Bot 的连接状态','nas.navigate':'打开连接、Bot 桌面和工作目录入口','botbar.read':'读取 BotBar 摘要状态','botbar.display':'显示所有 BOT 的名称与状态悬浮条','botbar.configure':'修改 BotBar 名称与动态效果'};
         const options={type:'question',title:'桌面插件',message:(verbs[proposal.action]||proposal.action)+' '+proposal.name+' '+proposal.version,
           detail:'所需能力：\n'+proposal.capabilities.map(c=>labels[c]||c).join('\n'),buttons:['取消','确认'],defaultId:0,cancelId:0,signal:context.signal};
         if(!win||win.isDestroyed())throw new Error('请在 OpenBot 窗口中确认插件操作。');
@@ -919,11 +942,19 @@ function finishCompanionRun(streamId, controller) {
 
 function openCompanionBot(botId) {
   if (botId && !currentState.bots.some(bot => bot.id === botId)) return;
-  if (botId) { currentState.activeId = botId; store.save(currentState); }
+  if (botId) { currentState.activeId = botId; store.save(currentState); syncReplySpeechContext(); }
   if (!win || win.isDestroyed()) createWindow();
   if (win.isMinimized()) win.restore();
   win.show(); win.focus();
   const notify = () => sendWorkbench('companion:open-bot', { botId: botId || null });
+  if (win.webContents.isLoadingMainFrame()) win.webContents.once('did-finish-load', notify); else notify();
+}
+
+function openBotbarCollaboration(target) {
+  if (!win || win.isDestroyed()) createWindow();
+  if (win.isMinimized()) win.restore();
+  win.show(); win.focus();
+  const notify = () => sendWorkbench('botbar:open-collaboration', target);
   if (win.webContents.isLoadingMainFrame()) win.webContents.once('did-finish-load', notify); else notify();
 }
 
@@ -1536,6 +1567,21 @@ function projectNavigation(service) {
   return unifiedProjectNavigations.get(service);
 }
 
+function getTemporaryBotPages() {
+  if (!temporaryBotPages) temporaryBotPages = createTemporaryBotPages({
+    getOrganization: getOrgWorkspaceService, getMeetings: getMeetingService, getWorkspace: getUnifiedWorkspaceService,
+    onRevoked: async removed => {
+      projectCollaborationHost?.invalidate('revoked', { reason: 'temporary-bots-left', removed });
+      if (!unifiedWorkspaceServicePromise) return;
+      const workspace = await unifiedWorkspaceServicePromise;
+      for (const spaceId of new Set(removed.map(item => item.spaceId))) {
+        await workspace.leaveTemporaryBots(spaceId, removed.filter(item => item.spaceId === spaceId).map(item => item.botId));
+      }
+    }
+  });
+  return temporaryBotPages;
+}
+
 // Meetings have their own transcript and execution roots. Opening this entry
 // must never create an organization, grant membership or query workspace memory.
 function getMeetingService() {
@@ -1690,6 +1736,7 @@ function replaceCurrentState(next) {
   const removedCodexBots = codexHomeRuntime ? currentState.bots.filter(old => !next.bots.some(bot => bot.id === old.id && bot.executionLocation === old.executionLocation)) : [];
   const removedTerminalBots = superterminalManager ? currentState.bots.filter(old => !next.bots.some(bot => bot.id === old.id && bot.executionLocation === old.executionLocation)) : [];
   currentState = next;
+  syncReplySpeechContext();
   for (const bot of removedCodexBots) trackExecution(codexHomeRuntime.resetBot(bot.id)).catch(error => {
     console.warn('[codex-home] BOT session cleanup failed: ' + error.code);
   });
@@ -2656,6 +2703,7 @@ function runNativeBrowserChat(event, streamId, req, bot, turn) {
           ? value.messages : [...(value.messages || []), message] } : value) };
       const saved = store.save(nextState); if (!saved.ok) throw new Error(saved.message);
       currentState = nextState;
+      syncReplySpeechContext();
       toolHistory.finish(streamId, { status: 'done', stop: policyResult.stop, steps: policyResult.steps, completion });
       stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: message.text, model: message.model,
         messageId, message, kind: 'tool-run' }, verified ? 'completed' : 'blocked');
@@ -3306,6 +3354,7 @@ function ingestTaskResult(task) {
   const saved = store.save(st);
   if (!saved || !saved.ok) throw new Error((saved && saved.message) || '任务结果保存失败');
   currentState = st;
+  syncReplySpeechContext();
   // memory 一并回传：渲染层拿到同一份，随后 save 不会把新 journal 冲掉
   return { message: msg, file, memory: bot.memory };
 }
@@ -3465,7 +3514,7 @@ function applyImportedState(next, { allowLocationChange = false } = {}) {
   const saved = store.save(next);
   if (!saved.ok) return { ok: false, message: saved.message };
   // Durable success must remain success even if a runtime notification fails.
-  try { replaceCurrentState(next); } catch (_) { currentState = next; }
+  try { replaceCurrentState(next); } catch (_) { currentState = next; syncReplySpeechContext(); }
   try { syncChannels(next.bots); } catch (e) {}
   return { ok: true };
 }
@@ -3559,6 +3608,7 @@ function profileImportPlan(bundle, useImportedPrimary) {
 async function blockProfileWrites() {
   profileWriteBlocked = true;
   executionClosing = true;
+  replySpeechHost?.stop();
   projectWatchDesktop?.close();
   supervisor?.close();
   if (board) board.close();
@@ -3824,8 +3874,8 @@ function registerIpc() {
     return ipcMain.handle(channel, (event, ...args) => {
     if (!win || win.isDestroyed() || event.sender !== win.webContents ||
         (event.senderFrame && event.senderFrame !== win.webContents.mainFrame)) throw new Error('拒绝非工作台窗口的请求');
-    if (unifiedProfileShutdownFence || (executionClosing && !['mobile-web:action','android-phone:stop','llm:abort','task:cancel','screen:close','org-workspaces:stop','team-mode:task-stop','unified-workspace:stop','unified-workspace:cancel-search'].includes(channel))) assertExecutionOpen();
-    if (profileWriteBlocked && !['mobile-web:action', 'android-phone:stop', 'app:info', 'appearance:get', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop', 'team-mode:task-stop', 'unified-workspace:cancel-search', 'unified-workspace:stop'].includes(channel)) assertExecutionOpen();
+    if ((unifiedProfileShutdownFence && channel !== 'reply-speech:stop') || (executionClosing && !['reply-speech:stop','mobile-web:action','android-phone:stop','llm:abort','task:cancel','screen:close','org-workspaces:stop','team-mode:task-stop','unified-workspace:stop','unified-workspace:cancel-search'].includes(channel))) assertExecutionOpen();
+    if (profileWriteBlocked && !['reply-speech:stop','mobile-web:action', 'android-phone:stop', 'app:info', 'appearance:get', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop', 'team-mode:task-stop', 'unified-workspace:cancel-search', 'unified-workspace:stop'].includes(channel)) assertExecutionOpen();
     if (['llm:chat', 'llm:steer', 'llm:test', 'llm:summarize', 'agents:health-check', 'task:dispatch',
       'screen:open', 'screen:act', 'screen:describe', 'channel:bind', 'channel:probe'].includes(channel)) assertExecutionOpen();
     const result = handler(event, ...args);
@@ -3834,6 +3884,12 @@ function registerIpc() {
     return pending.finally(() => inFlightWorkbenchIpc.delete(pending));
     });
   };
+  for (const [channel, method] of Object.entries({
+    'temporary-bots:enter': 'enter', 'temporary-bots:leave': 'leave', 'temporary-bots:join': 'join'
+  })) handle(channel, async (event, input) => {
+    try { return await getTemporaryBotPages()[method](event.sender, input); }
+    catch (error) { return { ok: false, code: error.code || 'TEMP_PAGE_FAILED', message: error.message }; }
+  });
   handle('mobile-web:status', () => getMobileWebManager().status());
   handle('mobile-web:action', async (_event, request) => {
     try { return await handleMobileWebAction(request); }
@@ -3849,6 +3905,7 @@ function registerIpc() {
   handle('human-team:action', async (_event, request) => {
     try {
       if (!request || typeof request.action !== 'string' || Object.keys(request).some(key => !['action', 'input'].includes(key))) throw Object.assign(new Error('团队请求无效'), { code: 'HT_INVALID_INPUT' });
+      if (['configure','signOut','signIn','signInPassword','changePassword','setEmployeeCredentials','confirmEmailBinding'].includes(request.action)) desktopPluginHost?.refreshBotbarCollaboration?.();
       const service = await getHumanTeamDesktop();
       assertExecutionOpen();
       if (request.action === 'networkConnect') {
@@ -3856,7 +3913,10 @@ function registerIpc() {
         assertExecutionOpen();
         return await cloudConnect(descriptor);
       }
-      return await service.handle(request.action, request.input || {});
+      const result = await service.handle(request.action, request.input || {});
+      if (!['state','messages','collaboration','status','authCapabilities','ssoProviders','pollSSO'].includes(request.action) || request.action === 'pollSSO' && result.signedIn || request.action === 'status' && !result.signedIn) desktopPluginHost?.refreshBotbarCollaboration?.();
+      return result;
+
     } catch (error) { return { ok: false, code: error.code || 'HT_UNAVAILABLE', message: error.message || uiText('团队服务暂不可用', 'Team service is unavailable') }; }
   });
   for (const operation of ['status', 'install', 'enable', 'disable', 'configure']) {
@@ -4150,6 +4210,9 @@ function registerIpc() {
   }));
 
   handle('state:save', (_e, state) => saveRendererState(state));
+  handle('reply-speech:status', () => getReplySpeechHost().status());
+  handle('reply-speech:speak', (_event, input) => getReplySpeechHost().speak(input));
+  handle('reply-speech:stop', () => getReplySpeechHost().stop());
 
   handle('bot-dashboard:snapshot', async (_event, request) => {
     const query = request || {};
@@ -5768,6 +5831,9 @@ function createWindow() {
   // macOS can hide a BrowserWindow without changing document.visibilityState.
   // Forward native visibility for display-only motion; it grants no actions.
   const workbenchWindow = win;
+  bindTemporaryBotPageLifecycle(workbenchWindow, () => temporaryBotPages,
+    error => console.warn('临时参与退出失败：' + (error.code || 'TEMP_PAGE_CLEANUP_FAILED')));
+
   const notifyWindowVisibility = () => {
     if (!workbenchWindow.isDestroyed() && !workbenchWindow.webContents.isDestroyed()) {
       workbenchWindow.webContents.send('app:window-visibility', workbenchWindow.isVisible() && !workbenchWindow.isMinimized());
@@ -5781,6 +5847,10 @@ function createWindow() {
   win.on('minimize', () => browserWorkbench?.detachAll());
   win.on('close', () => browserWorkbench?.detachAll());
   win.webContents.on('did-start-loading', () => browserWorkbench?.detachAll());
+  for (const event of ['hide', 'minimize', 'close']) win.on(event, () => { replySpeechHost?.stop(); });
+  for (const event of ['did-start-loading', 'render-process-gone', 'destroyed']) {
+    win.webContents.on(event, () => { replySpeechHost?.stop(); });
+  }
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 
   win.on('resize', saveState);
@@ -5973,7 +6043,7 @@ app.whenReady().then(async () => {
   // A backup can predate a dispatched effect. Permit a read-only recovery
   // view, never resume execution from a silently rolled-back idle receipt.
   if (store.lastError) profileWriteBlocked = true;
-  if (prev && Array.isArray(prev.bots)) currentState = normalizePrimary(prev);
+  if (prev && Array.isArray(prev.bots)) { currentState = normalizePrimary(prev); syncReplySpeechContext(); }
   const executorMemory = new ExecutorMemory();
   const executorFiles = createExecutorCheckpoint({ store, dir: path.join(app.getPath('userData'), 'executor-checkpoints') });
   const taskOrigin = createTaskOrigin({ getTask: id => board?.get(id),
@@ -6440,6 +6510,8 @@ app.on('before-quit', (event) => {
   executionClosing = true;
   const mobileWebCleanup = mobileWebManager?.close();
   mobileWebCleanup?.catch(() => {});
+  const replySpeechCleanup = replySpeechHost?.dispose();
+  replySpeechCleanup?.catch(() => {});
   stopMeetingScheduleTimer();
   projectWatchDesktop?.close();
   if (desktopCompanion) desktopCompanion.dispose();
@@ -6522,7 +6594,7 @@ app.on('before-quit', (event) => {
         return;
       }
     }
-    const cleanup = [hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), cliBridge && cliBridge.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
+    const cleanup = [replySpeechCleanup, hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), cliBridge && cliBridge.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(),
       multiCodexHomeManager ? multiCodexHomeManager.close() : codexHomeRuntime?.closeAll(),
       agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnectAll(),

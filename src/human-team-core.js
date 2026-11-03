@@ -8,6 +8,7 @@ const crypto = require('node:crypto');
 const { atomicWrite, openUnifiedThreadStore } = require('./unified-thread-store');
 const { acquireNodeInstanceLock } = require('./node-instance-lock');
 const { checkedPrincipal, normalizeEmployeeNumber } = require('./human-team-principal');
+const {TASK_ACTIONS, TASK_FIELDS, validateTasks, createHumanTeamCollaboration} = require('./human-team-collaboration');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const uid = prefix => prefix + crypto.randomBytes(12).toString('hex');
@@ -45,6 +46,7 @@ async function openHumanTeamCore({ dir, clock = Date.now, executorAvailable = ()
   } catch(error) { if(error.code!=='ENOENT'){await lock.release();throw error;}data={schema:'openbot.human-team/1',botIdentityVersion:2,revision:0,sequence:0,accounts:[],teams:[],departments:[],members:[],spaceMembers:[],rooms:[],invites:[],transfers:[],modes:[],runs:[],operations:{},outbox:[]}; }
   if(data.schema!=='openbot.human-team/1'||!Number.isSafeInteger(data.revision)||!['accounts','teams','departments','members','spaceMembers','rooms','invites','transfers','modes','runs','outbox'].every(k=>Array.isArray(data[k]))||!data.operations){await lock.release();fail('HT_RECOVERY_REQUIRED','团队资料结构无效，请保留原件核查');}
   if(data.botIdentityVersion!==undefined&&data.botIdentityVersion!==2)fail('HT_RECOVERY_REQUIRED','团队BOT身份版本不受支持');
+  validateTasks(data);
   let sealed=false, closed=false;
   const presence=new Map();
   let authorityEvents=[];
@@ -177,19 +179,24 @@ async function openHumanTeamCore({ dir, clock = Date.now, executorAvailable = ()
     const mine=members.find(m=>m.accountId===me.id);
     return {ok:true,messages:allMessages(scope.room).filter(m=>canRead(m,scope.participation)).map(clone),members,mode:mine.mode,runs:clone(data.runs.filter(r=>r.roomId===value.roomId&&r.audience.includes(scope.participation.id)).map(({context,sessionId,audience,...r})=>r))};
   }
+  const collaboration = createHumanTeamCollaboration({getData:()=>data, roomScope, canRead, publicState, messages, uid, clock});
   function dispatch(principal,action,value={}){
     if(closed||sealed)fail('HT_RECOVERY_REQUIRED','团队服务不可用');
     const me=account(principal);
-    const fields={state:[],messages:['roomId'],createTeam:['name','operationId'],createDepartment:['teamId','name','memberIds','projectRefs','botRefs','createGroup','operationId'],createInvite:['teamId','departmentIds','operationId'],previewInvite:['code'],acceptInvite:['code','operationId'],revokeInvite:['teamId','inviteId','operationId'],removeMember:['teamId','memberId','operationId'],setDepartmentMembers:['teamId','departmentId','memberIds','operationId'],transferAdmin:['teamId','targetMemberId','expectedRevision','operationId'],acceptTransfer:['transferId','expectedRevision','operationId'],cancelTransfer:['transferId','operationId'],sendMessage:['roomId','text','takeBack','operationId'],setTakeover:['roomId','enabled','targetMemberId','operationId']};
+    const fields={...TASK_FIELDS,collaborationTask:['taskId'],collaboration:[],state:[],messages:['roomId'],createTeam:['name','operationId'],createDepartment:['teamId','name','memberIds','projectRefs','botRefs','createGroup','operationId'],createInvite:['teamId','departmentIds','operationId'],previewInvite:['code'],acceptInvite:['code','operationId'],revokeInvite:['teamId','inviteId','operationId'],removeMember:['teamId','memberId','operationId'],setDepartmentMembers:['teamId','departmentId','memberIds','operationId'],transferAdmin:['teamId','targetMemberId','expectedRevision','operationId'],acceptTransfer:['transferId','expectedRevision','operationId'],cancelTransfer:['transferId','operationId'],sendMessage:['roomId','text','takeBack','operationId'],setTakeover:['roomId','enabled','targetMemberId','operationId']};
     if(!fields[action])fail('HT_INVALID_ACTION','不支持的团队操作');input(value,fields[action]);
     if(action==='state')return publicState(me);
+    if(action==='collaboration')return collaboration.inbox(me);
+    if(action==='collaborationTask')return collaboration.detail(me,value.taskId);
     if(action==='messages')return messages(me,value);
     if(action==='previewInvite')return {ok:true,result:preview(me,text(value.code,200)).result};
     // Recheck current authority before even returning a durable duplicate receipt.
     if(value.teamId){if(['createDepartment','createInvite','revokeInvite','removeMember','setDepartmentMembers','transferAdmin'].includes(action))admin(data,value.teamId,me.id);else member(data,value.teamId,me.id);}
     if(value.roomId)roomScope(data,value.roomId,me.id);
     if(value.transferId){const tr=data.transfers.find(t=>t.id===value.transferId)||fail('HT_NOT_FOUND','转让不存在');member(data,tr.teamId,me.id);if(me.id!==tr.targetAccountId&&me.id!==tr.createdBy)fail('HT_FORBIDDEN','不能访问此转让');}
+    if(value.taskId)collaboration.authorized(me.id,value.taskId);
     const result=operation(me.id,action,value,next=>{
+      if(TASK_ACTIONS.includes(action))return collaboration.mutate(next,me,action,value);
       if(action==='createTeam'){
         if(next.teams.length>=100)fail('HT_LIMIT','团队数量已达上限');
         const team={id:uid('team_'),name:text(value.name),adminId:me.id,revision:1,aclRevision:1,createdAt:clock()};next.teams.push(team);addMember(next,team.id,me);

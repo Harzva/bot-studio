@@ -10,7 +10,7 @@ const {createTeamLocalBots}=require('./team-local-bots');
 const {createDeviceNetworkDesktop}=require('./device-network-desktop');
 const digest=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const failure=(code,message)=>Object.assign(new Error(message||code),{code});
-const PUBLIC_ACTIONS=new Set(['state','messages','createTeam','createDepartment','createInvite','previewInvite','acceptInvite','revokeInvite','removeMember','setDepartmentMembers','transferAdmin','acceptTransfer','cancelTransfer','sendMessage','setTakeover','requestAI']);
+const PUBLIC_ACTIONS=new Set(['collaborationTask','collaboration','assignTask','acceptTask','submitTask','approveTask','cancelTask','handoffTask','state','messages','createTeam','createDepartment','createInvite','previewInvite','acceptInvite','revokeInvite','removeMember','setDepartmentMembers','transferAdmin','acceptTransfer','cancelTransfer','sendMessage','setTakeover','requestAI']);
 const accountId=p=>'account_'+digest([p.issuer,p.id]).slice(0,32);
 function readPrivate(file){
   let fd;
@@ -63,10 +63,10 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
     const binding=configured&&configured.memberId===membership.id&&configured.teamBotId===membership.botId?configured:null;
     return {principal,id,binding,membership};
   }
-  async function business(action,value){
+  async function business(action,value,expectedAccountId){
     if(!value.operationId)return client.request(action,value);
     const captured=generation,{id}=await ownBinding();
-    if(captured!==generation)throw failure('HT_CANCELLED','登录状态已改变，请重试');
+    if(captured!==generation||expectedAccountId&&expectedAccountId!==id)throw failure('HT_CANCELLED','登录状态已改变，请重试');
     const {operationId,...payload}=value,key=digest([id,action,payload]);
     const pending=settings.pendingOperations||{};
     if(!pending[key]){
@@ -220,7 +220,36 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
     if(!PUBLIC_ACTIONS.has(action))throw failure('HT_INVALID_ACTION','不支持的团队操作');
     const result=await business(action,value);if(action==='setTakeover'){schedule();void poll();}return result;
   }
-  return {handle,client,deviceClient:id=>network.nodeClient(id),deviceDescriptor:id=>network.descriptor(id),deviceFetch:(...args)=>network.fetch(...args),close(){
+  return {handle,client,deviceClient:id=>network.nodeClient(id),deviceDescriptor:id=>network.descriptor(id),deviceFetch:(...args)=>network.fetch(...args),
+
+    async collaborationTask(taskId,expectedAccountId){
+      const captured=generation,{id}=await ownBinding();
+      if(captured!==generation||!expectedAccountId||expectedAccountId!==id)throw failure('HT_CANCELLED');
+      const result=await client.request('collaborationTask',{taskId});
+      if(captured!==generation)throw failure('HT_CANCELLED');return result;
+    },
+    async collaborate(action,value,expectedAccountId){
+      if(!['assignTask','acceptTask','submitTask','approveTask','cancelTask','handoffTask'].includes(action)||!expectedAccountId||!value?.operationId)throw failure('HT_INVALID_INPUT');
+      return business(action,value,expectedAccountId);
+    },
+    // Read without scheduling the AI device poll or granting a delegation.
+    async collaborationSnapshot(){
+      const captured=generation;await restore();const status=await client.status();
+      if(closed||captured!==generation)throw failure('HT_CLIENT_SESSION_CHANGED');
+      if(!status.signedIn||status.user?.mustChangePassword)return {connection:status.signedIn?'password-required':status.configured?'signed-out':'unconfigured'};
+      try{const inbox=await client.request('collaboration',{});
+        if(closed||captured!==generation)throw failure('HT_CLIENT_SESSION_CHANGED');
+        return {...inbox,connection:'connected'};
+      }catch(error){
+        // Older team nodes still supply real people and group navigation. Never
+        // present their local desktop-owner task board as employee assignments.
+        if(!['HT_NOT_FOUND','HT_INVALID_ACTION'].includes(error.code))throw error;
+        const state=await client.request('state',{});
+        if(closed||captured!==generation)throw failure('HT_CLIENT_SESSION_CHANGED');
+        return {...state,connection:'upgrade-required',messages:[],tasks:[],taskProtocol:0};
+      }
+    },close(){
+
     if(closing)return closing;
     closed=true;network.close();cancel();clearInterval(timer);
     closing=(async()=>{

@@ -5,12 +5,12 @@
 .brand{padding-left:20px;padding-right:20px}
 .brand .logo,.brand .logo img{width:28px;flex-basis:28px}
 .brand .name{font-size:14px;letter-spacing:0}
-.side-section-head{display:flex;align-items:center;justify-content:space-between;padding:8px 14px 8px 20px;min-height:44px}
+.side-section-head{display:flex;align-items:center;justify-content:space-between;padding:6px 14px 6px 20px;min-height:40px}
 .side-section-head .side-label{padding:0;font-size:12px;font-weight:500;letter-spacing:0}
 .side-section-head .new-bot-btn{display:grid;place-items:center;width:28px;height:28px;min-height:28px;flex:0 0 28px;margin:0;padding:6px;border:0;border-radius:6px}
 .side-section-head .new-bot-btn .ob-icon{margin:0}
 .side-section-head .new-bot-btn .ob-action-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.bot-item{min-height:54px;padding:8px 10px;gap:10px;margin-bottom:2px;border-radius:7px}
+.bot-item{min-height:52px;padding:6px 10px;gap:8px;margin-bottom:1px;border-radius:7px}
 .bot-item .ob-avatar--list{width:32px;height:32px}
 .bot-item .bname{font-weight:500}
 .bot-item.active .bname{font-weight:600}
@@ -40,7 +40,7 @@
 .ob-board-identity h2:has(.bot-name){overflow:visible}
 .ob-board-identity .bot-name{display:flex}
 @media(hover:none),(pointer:coarse){.bot-rename{opacity:1;pointer-events:auto}}
-.side-navigation{display:flex;flex-direction:column;gap:2px;flex:0 0 auto;padding:12px 10px 16px}
+.side-navigation{display:flex;flex-direction:column;gap:2px;flex:0 0 auto;padding:10px 10px 14px}
 .side-navigation .side-action{margin:0;min-height:34px;width:100%;padding:7px 12px;font-weight:400;gap:9px}
 .side-navigation .side-action .ob-icon{margin:0}
 #bot-header{height:64px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:20px;padding:0 24px;background:var(--bg);border-bottom-color:transparent}
@@ -82,7 +82,7 @@
 .composer{background:var(--mac-inset);border-color:transparent;box-shadow:none}
 .composer:focus-within{border-color:transparent;box-shadow:inset 0 -2px var(--accent)}
 #messages,.chat-input-bar,#task-strip,#brain-activity{max-width:calc(var(--ob-reading-width) + 64px)}
-#messages{padding:28px 32px 20px;gap:28px}
+#messages{padding:24px 28px 18px;gap:20px}
 .chat-input-bar{padding:12px 32px 16px;gap:4px}
 .composer{padding:8px 10px 8px 16px;border-radius:10px}
 .chat-hint{max-width:400px;padding:24px 0}
@@ -322,7 +322,7 @@ body:has(#org-drawer[data-work-tab="screens"]),body:has(#org-drawer[data-work-ta
   #bot-header{gap:12px;padding:0 20px}
   #bot-header .header-actions #btn-organize{padding:6px}
   #bot-header #btn-organize .ob-action-label,#bot-header .header-channels{display:none}
-  #messages{padding:24px 24px 20px}
+  #messages{padding:20px 24px 18px}
   .chat-input-bar{padding:12px 24px 16px}
 }
 

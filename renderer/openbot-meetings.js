@@ -207,6 +207,7 @@
       id: id(raw.id),
       title: text(raw.title, tr('未命名会议',"Untitled meeting")),
       topic: text(raw.topic),
+      temporaryBotIds: Array.isArray(raw.temporaryBotIds) ? raw.temporaryBotIds.map(id) : [],
       participantBotIds: Array.isArray(raw.participantBotIds) ? raw.participantBotIds.map(id) : [],
       chairBotId: id(raw.chairBotId),
       status: status,
@@ -263,6 +264,7 @@
       id: id(raw.id),
       title: text(raw.title, tr('未命名预约',"Untitled schedule")),
       topic: text(raw.topic),
+      temporaryBotIds: Array.isArray(raw.temporaryBotIds) ? raw.temporaryBotIds.map(id) : [],
       participantBotIds: Array.isArray(raw.participantBotIds) ? raw.participantBotIds.map(id) : [],
       chairBotId: id(raw.chairBotId),
       startsAt: raw.startsAt,
@@ -342,6 +344,7 @@
           id: id(item.id),
           role: item.role === 'user' ? 'user' : 'assistant',
           speakerBotId: id(item.speakerBotId),
+          speakerName: text(item.speakerName),
           text: text(item.text),
           at: item.at,
           runId: id(item.runId)
@@ -413,6 +416,7 @@
 
   function speakerName(message) {
     if (!message || message.role === 'user') return tr('你',"You");
+    if(message.speakerName)return message.speakerName;
     var bot = botById(message.speakerBotId);
     return bot ? bot.name : (message.speakerBotId ? 'Bot ' + message.speakerBotId : 'Bot');
   }
@@ -569,7 +573,7 @@
     win.append(header, status, layout);
     overlay.appendChild(win);
     document.body.appendChild(overlay);
-    dom.overlay = overlay;
+    overlay.dataset.botPageBlock='40';dom.overlay = overlay;
     dom.window = win;
     dom.status = status;
     dom.list = list;
@@ -921,7 +925,7 @@
       person.appendChild(avatar(bot, 'mini'));
       var copy = el('span', 'ob-meetings-person-copy');
       copy.appendChild(el('strong', '', bot.name));
-      copy.appendChild(el('span', '', bot.id === summary.chairBotId ? tr('主持',"Chair") : tr('参会',"Participant")));
+      copy.appendChild(el('span', '', bot.id === summary.chairBotId ? tr('主持',"Chair") : (summary.temporaryBotIds||[]).indexOf(bot.id)>=0?tr('临时 · 离开页面退出','Temporary · leaves with page'):tr('参会',"Participant")));
       person.appendChild(copy);
       section.appendChild(person);
     });
@@ -1088,6 +1092,7 @@
     var status = el('span', 'ob-meetings-status-chip ' + statusClass(summary.status), statusLabel(summary.status));
     status.dataset.status = summary.status;
     headActions.appendChild(status);
+    if(root.OpenBotTemporaryBots){root.OpenBotTemporaryBots.decorate(panel,{kind:'meeting',id:summary.id,label:meetingTitle(summary)},summary.status==='open'?headActions:null,40);if(summary.status!=='open')panel.setAttribute('aria-disabled','true');}
     if (summary.status === 'open') {
       var finish = button('ob-meetings-finish-open', 'ob-meetings-secondary', tr('结束会议',"End meeting"));
       finish.disabled = busy || closing;
@@ -1524,6 +1529,7 @@
       ? options.bridge
       : (options && typeof options.meetingState === 'function' ? options : (root.grokbot || null));
     createModal();
+    root.addEventListener('openbot-temporary-bots-changed',handleChanged);
     if (bridge && typeof bridge.onMeetingsChanged === 'function') {
       try { unsubscribe = bridge.onMeetingsChanged(handleChanged); } catch (_) { unsubscribe = null; }
     }
@@ -1531,7 +1537,7 @@
       try { scheduleUnsubscribe = bridge.onMeetingSchedulesChanged(handleSchedulesChanged); } catch (_) { scheduleUnsubscribe = null; }
     }
     document.addEventListener('keydown', function (event) {
-      if (!open || event.key !== 'Escape') return;
+      if (!open || event.key !== 'Escape' || event.target.closest('.ob-bot-drag__dialog')) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       closeDialog();
@@ -1545,6 +1551,7 @@
     close: closeDialog,
     getState: function () { return JSON.parse(JSON.stringify(model)); },
     getSchedules: function () { return JSON.parse(JSON.stringify(scheduleModel)); },
+    refresh: handleChanged,
     getMeeting: function () { return meetingView ? JSON.parse(JSON.stringify(meetingView)) : null; }
   };
 })(window);

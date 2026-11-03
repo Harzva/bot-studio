@@ -25,6 +25,8 @@
   var selectedTeamId = '';
   var selectedRoomId = '';
   var activePane = 'team';
+  var botbarNavigation = null;
+  var botbarMention = null;
   var connectionOpen = false;
   var statusTone = '';
   var statusMessage = '';
@@ -1451,6 +1453,14 @@
       if (!live(ticket) || request !== stateEpoch) return next;
       var before = JSON.stringify(model.state);
       model.state = next;
+      if (botbarNavigation) {
+        var navigation = botbarNavigation; botbarNavigation = null;
+        var navigationRoom = rooms().find(function (room) { return room.id === navigation.roomId && room.teamId === navigation.teamId; });
+        if (navigation.accountId === next.account.id && navigationRoom) {
+          selectTeam(navigation.teamId); selectedRoomId = navigationRoom.id; activePane = 'chat'; accountPanel = ''; mentionMemberId = '';
+          botbarMention = navigation.digital ? navigation : null;
+        } else setStatus(tr('团队账号或会话已改变，请重新选择。', 'The account or conversation changed. Choose it again.'), 'error');
+      }
       if (!teams().some(function (team) { return team.id === selectedTeamId; })) selectTeam(teams()[0] ? teams()[0].id : '');
       setDefaultRoom(selectedTeamId);
       updateHeader();
@@ -1478,6 +1488,15 @@
       var before = messagesRoomId === room ? JSON.stringify(model.messages) : '';
       model.messages = next;
       messagesRoomId = room;
+      if (botbarMention && botbarMention.roomId === room) {
+        var target = (next.members || []).find(function (member) { return member.id === botbarMention.memberId; });
+        botbarMention = null;
+        if (target && target.accountId !== account().id && target.mode && target.mode.enabled && target.mode.available) mentionMemberId = target.id;
+        else {
+          mentionMemberId = '';
+          setStatus(tr('已打开共同群聊；数字 BOT 的代班授权与设备状态见下方。', 'Shared group opened. Delegate authorization and device status are shown below.'), '');
+        }
+      }
       messageLoading = false;
       if (before !== JSON.stringify(next) || options.force) render();
       return next;
@@ -2380,7 +2399,8 @@
   function openDialog(options) {
     if (!initialized) init({ bridge: root.OpenBotBridge || root.grokbot || null });
     options = options || {};
-    if (open) { if (dom.close) dom.close.focus(); return; }
+    if (options.roomId && options.teamId && options.accountId) botbarNavigation = options;
+    if (open) { if (botbarNavigation) refreshAll(lifeEpoch, true); if (dom.close) dom.close.focus(); return; }
     focusBefore = options.opener && options.opener.isConnected ? options.opener : root.document.activeElement;
     open = true;
     lifeEpoch++;
@@ -2406,7 +2426,7 @@
   function closeDialog() {
     if (!open) return;
     cancelSSOFlow({ render: false }).catch(function () {});
-    open = false;
+    open = false; botbarNavigation = null; botbarMention = null;
     lifeEpoch++;
     setBusy(false);
     catalogEpoch++;
@@ -2446,6 +2466,7 @@
         }, 400);
       });
     }
+    if (bridge && typeof bridge.onBotbarCollaboration === 'function') bridge.onBotbarCollaboration(openDialog);
     return root.OpenBotHumanTeam;
   }
   root.OpenBotHumanTeam = { init: init, open: openDialog, close: closeDialog, refresh: function () { if (open) return refreshAll(lifeEpoch, true); return Promise.resolve(null); } };

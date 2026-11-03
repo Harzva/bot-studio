@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "at": "2026-10-24T12:43:05.838Z",
+  "scope": "BotBar-only source Electron, production plugin manager and real worker on synthetic data in isolated profiles; native visible CUA mouse input on one display. No full App or formal profile acceptance.",
+  "reviewer": "Current Codex; this temporary side chat has no sub-agent execution. No claim of CXLuna review.",
+  "inherited": {
+    "id": "openbot-native-ui-20261024-stable-plugins-reviewed",
+    "protectedFiles": 441,
+    "unchanged": true
+  },
+  "native": {
+    "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-20261024/native-07/verification.json",
+    "sha256": "788a931636218851de9fb33fabbbe1a48b34b26154929104bd6fdf94a0129a19",
+    "groups": 9
+  },
+  "visibleDrag": [
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-20261024/physical-final-2.json",
+      "sha256": "f267e8ce7a6b1faddc9e1baa35ea053072736501cca96ed7981214ea128e7eab",
+      "image": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-20261024/physical-final-2.png",
+      "imageSha256": "8ccd46381456d49646e7c4c4c75351fdbc914bf214cefe88e8d7093e0c6570b1",
+      "edge": "top",
+      "bounds": {
+        "x": 628,
+        "y": 30,
+        "width": 664,
+        "height": 124
+      }
+    },
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-20261024/physical-final-5.json",
+      "sha256": "a7d1d65bbd2856be11f518daa5248cda52a6bbc5df8b34f227282a097216342a",
+      "image": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-20261024/physical-final-5.png",
+      "imageSha256": "51115bf06752277759a194be8a40413d15848281d7ef2e40694ca9f73e75c6bb",
+      "edge": "left",
+      "bounds": {
+        "x": 0,
+        "y": 331,
+        "width": 144,
+        "height": 660
+      }
+    },
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-20261024/physical-final-6.json",
+      "sha256": "16dd4e968f8da474dfa2dfaba41c57f0a74a2da8f5bcdffc1601d2ed3fd8938c",
+      "image": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-20261024/physical-final-6.png",
+      "imageSha256": "3a4f86b10f39f6f38af47dd7534ecdce5cf8413120b1018ab8c4582fc1218a1d",
+      "edge": "right",
+      "bounds": {
+        "x": 1776,
+        "y": 331,
+        "width": 144,
+        "height": 660
+      }
+    },
+    {
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-20261024/physical-final-7.json",
+      "sha256": "cf3e9bbddd4945e12723a984a579f61a015061991f5200e2b29c59486d82b5ef",
+      "image": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/botbar-20261024/physical-final-7.png",
+      "imageSha256": "60ab834b603853c8d6259a4c39b7a083318f45b750bbe22e9a934a5dc63bd153",
+      "edge": "bottom",
+      "bounds": {
+        "x": 876,
+        "y": 869,
+        "width": 664,
+        "height": 124
+      }
+    }
+  ],
+  "checks": {
+    "lightDark": "Reviewed light horizontal/vertical, dark horizontal and English long-name/expanded screenshots",
+    "interaction": "Paging, attention, BOT navigation, name/motion, Escape, empty/deleted, pointer-up/capture-release, restart/disable",
+    "reducedMotion": "User and system settings suppress animation",
+    "projection": "12 synthetic BOT states through the production companion projection; no real model calls or private profile"
+  },
+  "limits": [
+    "Multi-monitor removal and DPI changes use geometry/unit fixtures; only one physical display was exercised.",
+    "Synthetic BOT state and test signing key; official publisher/catalog release is not performed.",
+    "Earlier legacy companion E2E menu expansion failure is retained; old companion source and unit checks are unchanged.",
+    "Hidden first-frame capture issue is retained in earlier evidence; final visible captures are normal."
+  ],
+  "files": {
+    "renderer/botbar.html": "c21d6f7360b7620cc107ea56f41554286dc0f4878813e478a176dc20d29d66d0",
+    "renderer/botbar.css": "99e4351baa20a97e278a66b8506b5ee14c35469d63d19bc1abc1fed0fc41f691",
+    "renderer/botbar.js": "15c461535648b59868ea8be53e1567ef808821449a3891f5501543415bfa4f7d",
+    "src/botbar-window.js": "ac15fc498433deb9d213b3194d8bb2d3c5403c00077573ce4229f81d4477181e"
+  }
+}

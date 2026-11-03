@@ -207,12 +207,18 @@
 /* The sidebar remains a full-row control. The visual stack never steals a
    click or creates a second tab stop. */
 #bot-list .bot-item .bot-avatar-stack{
+  --bot-stack-size:36px;
+  flex-basis:36px;
+  width:36px;
+  height:32px;
+  min-width:36px;
+  min-height:32px;
+}
+#bot-list .bot-item .bot-avatar-stack:has(> .bot-peer-overlay:not([hidden]), > .bot-peer-flow:not([hidden])){
   --bot-stack-size:52px;
   flex-basis:52px;
   width:52px;
-  height:32px;
   min-width:52px;
-  min-height:32px;
 }
 #bot-list .bot-avatar-stack > :is(.ob-avatar,.avatar){
   justify-self:start;

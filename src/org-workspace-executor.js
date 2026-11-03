@@ -177,10 +177,10 @@ function createOrgWorkspaceExecutor({ rootDir, getBot, getEffectiveConfig, apiSe
       if (hostRunId !== undefined && !validBotId(hostRunId)) throw failure('空间运行身份无效', 'INVALID_SCOPE');
       const runId = hostRunId || randomUUID();
       // This run's actor and scene come from validateScope, never tool input.
-      const baseDeps = typeof getSettingsDeps === 'function'
+      const baseDeps = !bot.temporaryContext && typeof getSettingsDeps === 'function'
         ? await getSettingsDeps(verifiedScope, { runId, signal, guard, assertCurrent: checkCurrent }) : null;
       await guard();
-      const runtimeOptions = typeof prepareRuntime === 'function'
+      const runtimeOptions = !bot.temporaryContext && typeof prepareRuntime === 'function'
         ? await prepareRuntime({ bot, scope: verifiedScope, rootDir: scopedRoot, signal }) : {};
       runtimeGuard = runtimeOptions.guardCanonical;
       await guard();

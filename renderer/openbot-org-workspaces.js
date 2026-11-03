@@ -480,7 +480,7 @@
       if (!members.length || members.indexOf(leader) < 0) return;
       next.spaces.push({
         id:idFor(raw.id), name:safeText(raw.name, tr('未命名空间',"Untitled space")), leaderBotId:leader,
-        memberBotIds:members, groupConversationId:idFor(raw.groupConversationId), tags:Array.isArray(raw.tags) ? raw.tags.slice() : []
+        memberBotIds:members, temporaryBotIds:Array.isArray(raw.temporaryBotIds)?raw.temporaryBotIds.map(idFor):[], groupConversationId:idFor(raw.groupConversationId), tags:Array.isArray(raw.tags) ? raw.tags.slice() : []
       });
     });
     var seenInstanceIds=Object.create(null),seenInstancePairs=Object.create(null);
@@ -554,6 +554,7 @@
   function avatarFor(bot, size){
     var host = el('span','org-workspaces-avatar');
     host.dataset.avatarSize = size || 'list';
+    if(bot&&bot.id)host.dataset.botDragId=bot.id;
     host.setAttribute('aria-hidden','true');
     if (bot && root.OpenBotAvatars && typeof root.OpenBotAvatars.markup === 'function'){
       // Avatar markup is produced by the existing local avatar renderer. The
@@ -782,7 +783,7 @@
     var main = el('main','org-workspaces-main'); main.id='org-workspaces-main';
     layout.append(aside,main);
     win.append(header,status,layout); overlay.appendChild(win); document.body.appendChild(overlay);
-    dom.overlay=overlay;dom.window=win;dom.status=status;dom.spaceList=spaceList;dom.main=main;dom.layout=layout;dom.close=close;dom.newButton=newButton;dom.viewSwitch=viewSwitch;
+    overlay.dataset.botPageBlock='20';dom.overlay=overlay;dom.window=win;dom.status=status;dom.spaceList=spaceList;dom.main=main;dom.layout=layout;dom.close=close;dom.newButton=newButton;dom.viewSwitch=viewSwitch;
     syncViewSwitch();
     close.addEventListener('click',closeDialog);
     newButton.addEventListener('click',function(){
@@ -849,6 +850,7 @@
   }
   function renderMain(options){
     options=options||{};
+    ['botPage','botDropKind','botDropId','botDropLabel','botDropSpaceId'].forEach(function(key){delete dom.main.dataset[key];});
     var active = document.activeElement;
     var instanceFocus=captureInstanceFocus();
     var createFocus = active && active.closest && active.closest('#org-workspaces-create-form') ? {
@@ -1946,9 +1948,10 @@
     head.appendChild(avatarFor(bot || botById(space.leaderBotId),'list'));
     var heading=el('div','org-workspaces-chat-heading');heading.appendChild(el('span','org-workspaces-chat-name',space.name));heading.appendChild(el('span','org-workspaces-chat-meta',(bot?bot.name:tr('未选择 BOT',"No BOT selected"))+' · '+(current.mode==='private'?tr('私聊',"Direct chat"):tr('群聊',"Group chat"))+' · '+roleLabel(botForSpace(space,space.leaderBotId),'leader')+' '+leaderName(space)));head.appendChild(heading);
     var controls=el('div','org-workspaces-controls');
-    var selector=el('select');selector.id='org-workspaces-bot';selector.setAttribute('aria-label',tr('选择空间 Bot',"Choose a space Bot"));space.memberBotIds.forEach(function(id){var member=botForSpace(space,id);if(!member)return;var option=el('option','',member.name+(member.unsupportedReason?tr(' · 暂不可用'," · Unavailable"):''));option.value=id;if(member.model)option.title=member.name+' · '+member.model;selector.appendChild(option);});selector.value=current.botId;selector.addEventListener('change',function(){selectBot(selector.value);});controls.appendChild(selector);
+    if(root.OpenBotTemporaryBots)root.OpenBotTemporaryBots.decorate(dom.main,{kind:'space',id:space.id,label:space.name},controls,20);
+    var selector=el('select');selector.id='org-workspaces-bot';selector.setAttribute('aria-label',tr('选择空间 Bot',"Choose a space Bot"));space.memberBotIds.forEach(function(id){var member=botForSpace(space,id);if(!member)return;var option=el('option','',member.name+((space.temporaryBotIds||[]).indexOf(id)>=0?tr(' · 临时',' · Temporary'):'')+(member.unsupportedReason?tr(' · 暂不可用'," · Unavailable"):''));option.value=id;if(member.model)option.title=member.name+' · '+member.model;selector.appendChild(option);});selector.value=current.botId;selector.addEventListener('change',function(){selectBot(selector.value);});controls.appendChild(selector);
     var modes=el('div','org-workspaces-mode');modes.setAttribute('role','group');modes.setAttribute('aria-label',tr('对话模式',"Chat mode"));['group','private'].forEach(function(mode){var label=mode==='group'?tr('群聊',"Group chat"):tr('私聊',"Direct chat");var modeButton=button('org-workspaces-mode-'+mode,'',label);modeButton.setAttribute('aria-pressed',String(current.mode===mode));modeButton.addEventListener('click',function(){selectMode(mode);});modes.appendChild(modeButton);});controls.appendChild(modes);head.appendChild(controls);dom.main.appendChild(head);
-    if(current.mode==='private'){
+    if(current.mode==='private'&&(space.temporaryBotIds||[]).indexOf(current.botId)<0){
       var assetsButton=button('org-workspaces-assets-open','org-workspaces-assets-open',tr('实例设置',"Instance settings"));assetsButton.title=tr('管理当前空间实例属性、共享技能和文件',"Manage this space instance’s properties, shared skills, and files");assetsButton.addEventListener('click',openAssetsPanel);controls.insertBefore(assetsButton,selector);
     }
     var profileButton=button('org-workspaces-profile-open','org-workspaces-profile-open',tr('空间 Profile',"Space Profile"));profileButton.title=tr('编辑这个空间自己的目标、角色和验收标准',"Edit goals, roles, and acceptance criteria for this space");profileButton.addEventListener('click',openProfileEditor);controls.insertBefore(profileButton,selector);
@@ -1962,7 +1965,7 @@
     var running=activeRun();var progress=el('div','org-workspaces-progress');progress.id='org-workspaces-progress';var progressText='';
     if(running)progressText=(currentBot()?currentBot().name:tr('空间 Bot',"Space Bot"))+tr('正在处理这条空间消息 · '," is processing this space message · ")+statusLabel(running.status);else if(pane && pane.runs.length){var latest=pane.runs[pane.runs.length-1];if(latest && latest.status==='failed')progressText=tr('上次执行失败：',"Previous run failed: ")+(latest.error || tr('请查看错误后重试',"Review the error and retry"));else if(latest && latest.status==='cancelled')progressText=tr('上次执行已取消',"Previous run canceled");else if(latest && latest.status==='interrupted')progressText=tr('上次执行在中断后保留',"Previous run preserved after interruption");}
     if(progressText){progress.appendChild(el('span','org-workspaces-progress-dot'));progress.appendChild(el('span','',progressText));}else progress.hidden=true;dom.main.appendChild(progress);
-    if(!loading && pane) renderMemory();
+    if(!loading && pane && (space.temporaryBotIds||[]).indexOf(current.botId)<0) renderMemory();
     var composer=el('div','org-workspaces-composer');composer.id='org-workspaces-composer';var textarea=el('textarea');textarea.id='org-workspaces-composer-input';textarea.rows=1;textarea.maxLength=8000;textarea.placeholder=unsupported?tr('该 Bot 暂不可用',"This Bot is unavailable"):tr('在这个空间里说点什么…',"Message this space…");textarea.value=drafts[conversationKey()] || '';textarea.disabled=!!unsupported || !bridge || loading;textarea.addEventListener('input',function(){drafts[conversationKey()]=textarea.value;updateComposerControls();});textarea.addEventListener('compositionstart',function(){composing=true;});textarea.addEventListener('compositionend',function(){composing=false;if(refreshQueued){refreshQueued=false;loadState();}});textarea.addEventListener('keydown',function(event){if(event.isComposing || event.keyCode===229)return;if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMessage();}});composer.appendChild(textarea);
     var send=button('org-workspaces-send','org-workspaces-send',tr('发送',"Send"));send.addEventListener('click',sendMessage);composer.appendChild(send);
     var stop=button('org-workspaces-stop','org-workspaces-stop',tr('停止',"Stop"));stop.addEventListener('click',stopRun);composer.appendChild(stop);dom.main.appendChild(composer);dom.composer=textarea;dom.send=send;dom.stop=stop;dom.composerKey=conversationKey();updateComposerControls();
@@ -2252,7 +2255,7 @@
     onOpenBot=config&&typeof config.onOpenBot==='function'?config.onOpenBot:null;
     onStateChange=config&&typeof config.onStateChange==='function'?config.onStateChange:onStateChange;
     onSelectionChange=config&&typeof config.onSelectionChange==='function'?config.onSelectionChange:onSelectionChange;
-    createModal();var entry=document.getElementById('org-workspaces-open');if(entry)entry.addEventListener('click',openDialog);document.addEventListener('keydown',function(event){if(!open||inlineMounted)return;if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();closeDialog();}});
+    createModal();var entry=document.getElementById('org-workspaces-open');if(entry)entry.addEventListener('click',openDialog);document.addEventListener('keydown',function(event){if(!open||inlineMounted||event.target.closest('.ob-bot-drag__dialog'))return;if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();closeDialog();}});
     if(bridge&&typeof bridge.onOrgWorkspaceChanged==='function'){try{unsubscribe=bridge.onOrgWorkspaceChanged(handleChanged);}catch(_){unsubscribe=null;}}
     return root.OpenBotOrgWorkspaces;
   }

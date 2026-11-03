@@ -1,0 +1,31 @@
+{
+  "scope": "source renderer components only; not installed App or whole-App acceptance",
+  "reviewer": "native cxluna (gpt-6-luna, max), parent reviewed actual drag screenshot and integration evidence",
+  "reference": "codex-clipboard-87eba658-a595-4fa9-b4ae-37215235f38c.png",
+  "evidenceRoot": "/Volumes/T7/OpenBot/build-runs/bot-space-drag-evidence-cd28aecb",
+  "reviewed": [
+    "browser-real-services-r5/space-drag-active.png",
+    "browser-real-services-r5/space-guest.png",
+    "browser-real-services-r5/meeting-guest.png",
+    "rendered-states/pending.png",
+    "rendered-states/error.png",
+    "rendered-states/reduced-motion-on.png"
+  ],
+  "observations": {
+    "U01": "Current participants stay in existing space selector or meeting roster. No second task/member data store added.",
+    "U02": "One temporary invitation entry on the target page; permanent member administration retains its distinct meaning.",
+    "U03": "Added one invitation button and compact lifetime hint in the existing toolbar.",
+    "U04": "Original avatar stack and full-row selection button retained; pointer hit-test limited to face area.",
+    "U05": "Stop remains visible; Escape cancels drag and picker; host errors are shown.",
+    "U06": "Existing picker is the single temporary selection surface. No extra configuration form.",
+    "U07": "Outline and elastic tether shown only during drag; feedback moved away from composer.",
+    "U08": "Real host-backed browser test covers picker, pointer continuation, Escape/click suppression, leave/reopen, meeting close. Component screenshots cover pending/error/reduced motion."
+  },
+  "limits": [
+    "No canonical App launch or native/signed artifact acceptance.",
+    "Not all app pages, English/long-name variants or dark/narrow widths were rechecked.",
+    "Project invitation is wired and host-tested; real browser integration scenarios cover spaces and meetings.",
+    "Original reduced-motion.png has incorrect harness mode and is retained only as failed evidence.",
+    "UI baseline registration remains pending integration owner."
+  ]
+}

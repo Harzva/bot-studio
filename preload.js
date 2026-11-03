@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   mobileWebStatus: () => ipcRenderer.invoke('mobile-web:status'),
   mobileWebAction: (request) => ipcRenderer.invoke('mobile-web:action', request),
   onMobileWebChanged: (cb) => subscribe('mobile-web:changed', cb),
+  onBotbarCollaboration: (cb) => subscribe('botbar:open-collaboration', cb),
   hardwareStatus: () => ipcRenderer.invoke('hardware:status'),
   hardwareRefresh: () => ipcRenderer.invoke('hardware:refresh'),
   hardwareProbe: (deviceId) => ipcRenderer.invoke('hardware:probe', deviceId),
@@ -51,6 +52,10 @@ contextBridge.exposeInMainWorld('grokbot', {
 
   loadState: () => ipcRenderer.invoke('state:load'),
   saveState: (state) => ipcRenderer.invoke('state:save', state),
+  replySpeechStatus: () => ipcRenderer.invoke('reply-speech:status'),
+  speakReply: input => ipcRenderer.invoke('reply-speech:speak', input),
+  stopReplySpeech: () => ipcRenderer.invoke('reply-speech:stop'),
+  onReplySpeechChanged: cb => subscribe('reply-speech:changed', cb),
   localDiscovery: (action, input) => ipcRenderer.invoke('local-discovery:action', action, input),
   unifiedWorkspaceState: input => ipcRenderer.invoke('unified-workspace:state', input),
   unifiedWorkspaceAgentHistory: input => ipcRenderer.invoke('unified-workspace:agent-history', input),
@@ -82,6 +87,9 @@ contextBridge.exposeInMainWorld('grokbot', {
   onProjectWatchOpen: cb => subscribe('project-watch:open', cb),
 
   botDashboardSnapshot: (request) => ipcRenderer.invoke('bot-dashboard:snapshot', request || {}),
+  temporaryBotEnter: input => ipcRenderer.invoke('temporary-bots:enter', input),
+  temporaryBotLeave: input => ipcRenderer.invoke('temporary-bots:leave', input),
+  temporaryBotJoin: input => ipcRenderer.invoke('temporary-bots:join', input),
   meetingState: () => ipcRenderer.invoke('meetings:state'),
   meetingCreate: (input) => ipcRenderer.invoke('meetings:create', input),
   meetingView: (input) => ipcRenderer.invoke('meetings:view', input),

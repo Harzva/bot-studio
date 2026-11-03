@@ -998,9 +998,11 @@
       if (!engineeringMount || destroyed) return;
       var container = el('section', 'opc-engineering');
       container.setAttribute('aria-label', tr('工程协作', 'Project collaboration'));
-      container.append(titleBar());
+      var title=titleBar();container.append(title);
       if (!enabled) { container.append(buttonForFeature()); replaceMount(engineeringMount, container); return; }
       if (!hasApi()) { container.append(renderUnavailable()); replaceMount(engineeringMount, container); return; }
+      var scope=currentScope(), project=projectFor(state.selectedProjectId);
+      if(scope&&scope.spaceId!=='personal'&&root.OpenBotTemporaryBots)root.OpenBotTemporaryBots.decorate(container,{kind:state.selectedProjectId?'project':'space',id:state.selectedProjectId||scope.spaceId,spaceId:scope.spaceId,label:project&&(project.name||project.id)||tr('工程空间','Engineering space')},title,30);
       var layout = el('div', 'opc-engineering-layout');
       layout.append(projectNavigation());
       layout.append(state.selectedProjectId ? renderProjectBody() : overviewContent());
@@ -1192,6 +1194,7 @@
     function destroy() {
       if (destroyed) return;
       destroyed = true;
+      root.removeEventListener('openbot-temporary-bots-changed', handleTemporaryChange);
       generation++; securityEpoch++;
       unsubscribeChanges();
       root.removeEventListener('openbot-project-watch-open', onOpenWatchEvent);
@@ -1205,6 +1208,8 @@
       watchController = root.OpenBotProjectWatch.create({ bridge: bridge, getScope: getScope, onOpenProjectWatch: handleProjectWatchOpen });
       root.addEventListener('openbot-project-watch-open', onOpenWatchEvent);
     }
+    root.addEventListener('openbot-temporary-bots-changed', handleTemporaryChange);
+    function handleTemporaryChange(){if(enabled&&!destroyed)refreshAll();}
     scopeKey = currentKey();
     return { mountEngineering: mountEngineering, mountChatCard: mountChatCard, handleScopeChange: handleScopeChange, destroy: destroy, openProjectWatch: handleProjectWatchOpen };
   }

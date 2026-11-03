@@ -11,6 +11,24 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
 async function eventually(fn){for(let i=0;i<100;i++){const result=await fn();if(result)return result;await delay(20);}assert.fail('condition not reached');}
 let operations=0;
 const op=value=>({...value,operationId:'desktop_'+ ++operations});
+test('BotBar reads real team collaboration and binds task writes to the displayed account',async t=>{
+  const f=await fixture(t),a=await f.desktop('bar-alice');
+  const node=(await a.handle('startLocalNode',{identityURL:f.url})).result.nodeURL;
+  await f.login(a,'bar-alice',node);const b=await f.desktop('bar-bob');await f.login(b,'bar-bob',node);
+  const team=(await a.handle('createTeam',op({name:'BotBar team'}))).result;
+  const invite=(await a.handle('createInvite',op({teamId:team.teamId}))).result;
+  await b.handle('acceptInvite',op({code:invite.code}));
+  const inbox=await a.collaborationSnapshot(),bob=(await b.collaborationSnapshot()).account;
+  const target=inbox.members.find(m=>m.accountId===bob.id);
+  assert.equal(inbox.taskProtocol,1);assert.equal(inbox.connection,'connected');
+  const input=op({roomId:team.roomId,targetMemberId:target.id,title:'Cross-account assignment'});
+  await assert.rejects(a.collaborate('assignTask',input,bob.id),{code:'HT_CANCELLED'});
+  assert.equal((await b.collaborationSnapshot()).tasks.length,0);
+  await a.collaborate('assignTask',input,inbox.account.id);
+  const assigned=(await b.collaborationSnapshot()).tasks[0];assert.equal(assigned.assigneeAccountId,bob.id);
+  assert.equal(assigned.createdBy,inbox.account.id);assert.equal(f.modelCalls.length,0);
+  await b.handle('signOut');assert.equal((await b.collaborationSnapshot()).connection,'signed-out');
+});
 async function fixture(t){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-human-desktop-')),codes=[],desktops=[],modelCalls=[];
   let identity,url;

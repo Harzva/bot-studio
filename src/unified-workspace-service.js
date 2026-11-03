@@ -195,7 +195,14 @@ class UnifiedWorkspaceService {
     if (!bot) fail('UW_BOT_REVOKED', 'BOT 已删除或不在这个空间');
     return bot.id;
   }
-  botReference(spaceId, botId) { return { type: 'BotInstanceRef', id: stableId('botref', spaceId, botId) }; }
+  botReference(spaceId, botId) {
+    const instance = spaceId === 'personal' ? null : this.getSnapshot(spaceId).instances?.find(value => value.spaceId === spaceId && value.botId === botId);
+    return { type: 'BotInstanceRef', id: stableId('botref', spaceId, instance?.temporary ? instance.instanceId : botId) };
+  }
+  leaveTemporaryBots(spaceId, botIds) {
+    for (const runtime of this.active.values()) if (runtime.spaceId === spaceId && botIds.includes(runtime.bot.id)) runtime.controller.abort();
+    this.changed(spaceId);
+  }
   authorize({ spaceId, ref, sourceRef }) {
     try {
       const selected = this.selection(spaceId);
@@ -372,7 +379,7 @@ class UnifiedWorkspaceService {
         identityStatus: spaceId !== 'personal' && !instance ? 'unresolved' : 'resolved' }, { sourceType: spaceId === 'personal' ? 'bot' : 'bot-instance', storeId: spaceId, nativeId: instance?.instanceId || bot.id });
       const nativeId = spaceId === 'personal' ? bot.id : 'private:' + spaceId + ':' + bot.id;
       const sourceRef = { sourceType: spaceId === 'personal' ? 'bot-messages' : 'org-conversation', storeId: spaceId, nativeId };
-      this.ensure(spaceId, { type: 'Thread', id: stableId('daily', spaceId, bot.id), kind: 'daily', title: (instance?.name || bot.name || bot.id) + ' · 日常会话',
+      this.ensure(spaceId, { type: 'Thread', id: stableId('daily', spaceId, instance?.temporary ? instance.instanceId : bot.id), kind: 'daily', title: (instance?.name || bot.name || bot.id) + ' · 日常会话',
         botRef, messageSourceRef: sourceRef, navigation: { kind: 'legacy-bot', botId: bot.id }, sourceStatus: 'referenced' }, sourceRef);
     }
     // Existing task.instanceId and parentTaskId are intentionally not mapped to
