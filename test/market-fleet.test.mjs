@@ -174,9 +174,16 @@ test('upgrade and rollback merge real signed templates while preserving local pe
   assert.equal(down.ok, true, down.message); assert.equal(down.version, '1.0.0');
   assert.equal(f.state.bots.at(-1).settingsRevision, 2);
   const saved = f.restart();
-  for (const key of ['id', 'persona', 'messages', 'memory', 'files', 'toolsEnabled', 'containerEnabled', 'permissionRevision']) {
+  for (const key of ['id', 'persona', 'messages', 'files', 'toolsEnabled', 'containerEnabled', 'permissionRevision']) {
     assert.deepEqual(f.state.bots.at(-1)[key], preserved[key], key);
   }
+  const memory=f.state.bots.at(-1).memory;
+  assert.equal(memory.profile,preserved.memory.profile);assert.deepEqual(memory.journal,preserved.memory.journal);
+  assert.equal(memory._personal.schema,1);assert(Number.isSafeInteger(memory._personal.revision)&&memory._personal.revision>=1);
+  const records=memory._personal.state.records;assert.deepEqual(records.map(r=>r.text).sort(),['MY_JOURNAL','MY_MEMORY']);
+  for(const record of records){assert.equal(record.ownerBotId,own.id);assert.equal(record.kind,'bot');assert.equal(record.orgSpaceId,null);assert.equal(record.allowedOrgSpaceIds,null);assert.deepEqual(record.sourceRefs,[]);assert.equal(record.version,1);assert.deepEqual(record.readerBotIds,[own.id]);assert.deepEqual(record.writerBotIds,[own.id]);assert.equal(record.deleted,false);}
+  assert.deepEqual(memory._personal.layout.map(row=>row.id).sort(),records.map(row=>row.id).sort());
+  assert.deepEqual(memory._personal.layout.map(row=>row.section).sort(),['journal','profile']);
   assert.equal((await saved.list()).installed[0].version, '1.0.0');
   assert.equal(f.state.marketInstalled[0].times, 1);
 });

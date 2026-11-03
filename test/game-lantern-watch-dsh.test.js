@@ -37,7 +37,7 @@ test('the model sees only public information and its own legal choices',{timeout
   const decide=createGameRunner({home:home(t),callModel:async input=>{
     requests++;
     assert.equal(input.botId,'bot_aaa');
-    const body=JSON.parse(input.messages.at(-1).content);
+    const body=gameObservation(input.messages);
     // 私有信息不得出现在模型可见的观察里。
     assert(!JSON.stringify(body).includes('seed'),'种子泄露');
     assert.equal(body.observation.lampCounts,null,'各塔灯数泄露');
@@ -56,3 +56,12 @@ test('DSH rejects an action outside the legal set and never falls back',{timeout
   const decide=createGameRunner({home:home(t),callModel:async()=>({tool_calls:[{id:'bad-model',type:'function',function:{name:'game_play',arguments:'{"actionId":"outside-table"}'}}]})});
   await assert.rejects(decide({hall:{id:'hall_lw',spaceId:'space_a',controller:'model'},match:e.start('lantern-watch',IDS,1),signal:new AbortController().signal,guard:()=>{}}),{code:'GAME_DECISION_INVALID'});
 });
+
+// The host can append additional instructions; select the unique user-supplied game observation.
+function gameObservation(messages) {
+  const matches = messages.filter(message => message.role === 'user' && typeof message.content === 'string').flatMap(message => {
+    try { const value = JSON.parse(message.content); return value && value.observation && Array.isArray(value.legalActions) ? [value] : []; } catch { return []; }
+  });
+  assert.equal(matches.length, 1, 'exactly one game observation is supplied');
+  return matches[0];
+}

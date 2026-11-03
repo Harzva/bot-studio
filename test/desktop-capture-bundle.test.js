@@ -38,17 +38,18 @@ async function runtime(t, entry, root, observe) {
 test('npm pack has only the public whitelist, real signed arm64 helpers, and no host-private paths', t => {
   const { info, filename } = archive(t);
   const manifest = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json')));
-  assert.equal(manifest.name, '@openbot/dsh-desktop-capture'); assert.equal(manifest.version, '0.2.2'); assert.equal(manifest.license, 'MIT');
+  assert.equal(manifest.name, '@openbot/dsh-desktop-capture'); assert.equal(manifest.version, '0.3.1'); assert.equal(manifest.license, 'MIT');assert.match(fs.readFileSync(path.join(pluginRoot,'LICENSE'),'utf8'),/^MIT License\b/);
+  const desktopManifest=JSON.parse(fs.readFileSync(path.join(pluginRoot,'desktop-plugin.json')));assert.equal(desktopManifest.version,'0.3.1');
+  const expectedHelpers={'lib/app-observation-macos.jxa':'3bb0885503fc9a19b35e6fd40ae7b07cb4e54e943cb33f8ee3a136b1e3fe38af','native/recording-helper':'38a3e8eb94b1ef727ec255011b1bc9e8e66226a6a50ac8fc29ddf06cec96908e','native/demo-ax-helper':'1e3bd884a8267f9631118e5a9321a4f0e397e38d17354d9869deafb614d4653b','helpers/narration.mjs':'2e0bd94e7bc9e8692773432e09cbfdb7b54a81fb5793178132ca97b6617f72b0'};
+  assert.deepEqual(Object.fromEntries(desktopManifest.nativeHelpers.map(h=>[h.path,h.sha256])),expectedHelpers);for(const [file,sha] of Object.entries(expectedHelpers))assert.equal(require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(pluginRoot,file))).digest('hex'),sha,file);
   // Independent reviewed pack boundary: do not trust manifest globs to admit
   // arbitrary new files, tests, or native binaries without updating this test.
   const expected = new Set([
-    'package.json', 'index.mjs', 'host.cjs', 'cordis.patch.yml', 'README.md', 'LICENSE',
-    'lib/app-observation-macos.cjs', 'lib/app-observation-macos.jxa', 'lib/app-recording-native.cjs',
-    'native/app-recording-macos.swift', 'native/recording-helper', 'native/demo-ax.swift', 'native/demo-ax-helper',
-    'scripts/build-native.cjs', 'scripts/build-demo-native.cjs', 'examples/host.mjs',
-    'demo/index.mjs', 'demo/action/index.mjs', 'demo/action/LibprocBridge.h',
-    'demo/adapters/index.mjs', 'demo/adapters/persistence.mjs', 'demo/adapters/recording.mjs',
-    'demo/director/index.mjs', 'demo/narration/index.mjs', 'demo/narration/process.mjs'
+    'package.json', 'index.mjs', 'worker.cjs', 'desktop-plugin.json', 'cordis.patch.yml', 'README.md', 'LICENSE',
+    'lib/app-observation-macos.jxa', 'native/app-recording-macos.swift', 'native/recording-helper',
+    'native/demo-ax.swift', 'native/demo-ax-helper', 'demo/action/LibprocBridge.h',
+    'demo/narration/index.mjs', 'demo/narration/process.mjs', 'helpers/narration.mjs',
+    'scripts/build-native.cjs', 'scripts/build-demo-native.cjs', 'scripts/build-desktop-manifest.cjs'
   ]);
   assert.deepEqual(info.files.map(f => f.path).sort(), [...expected].sort());
   assert.ok(fs.statSync(filename).size > 1000);
@@ -67,7 +68,7 @@ test('npm pack has only the public whitelist, real signed arm64 helpers, and no 
 test('actual admitted bundle loads through real Cordis Loader and DSH tool returns readable persisted image bytes', async t => {
   const { filename } = archive(t), root = temp(t);
   const { installLocalDshBundle } = require('../src/local-dsh-bundle');
-  const receipt = await installLocalDshBundle({ sourcePath: filename, storeRoot: path.join(root, 'store'), expectedPackageName: '@openbot/dsh-desktop-capture', expectedVersion: '0.2.2' });
+  const receipt = await installLocalDshBundle({ sourcePath: filename, storeRoot: path.join(root, 'store'), expectedPackageName: '@openbot/dsh-desktop-capture', expectedVersion: '0.3.1' });
   assert.deepEqual(receipt.requiredServices, ['tools', 'desktopCapture']);
   assert.equal(require('@openbot/bot-agent-runtime').fingerprintBundle(receipt.bundlePath).sha256, receipt.bundleSha256);
   const sharp = require('sharp');

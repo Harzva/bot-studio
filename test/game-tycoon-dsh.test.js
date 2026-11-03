@@ -13,7 +13,7 @@ test('real DSH plugin executes one valid tycoon action in rules mode',{timeout:6
 });
 test('tycoon model projection reaches the real DSH tool and an outside action is rejected',{timeout:60000},async t=>{
   const decide=createGameRunner({home:home(t),callModel:async input=>{
-    const body=JSON.parse(input.messages.at(-1).content);
+    const body=gameObservation(input.messages);
     assert.equal(body.observation.players[0].position,0);
     assert(!JSON.stringify(body).includes('"seed"'));
     return {gameModel:'owned-fixture-model',tool_calls:[{id:'owned-model',type:'function',function:{name:'game_play',arguments:JSON.stringify({actionId:'outside-table'})}}]};
@@ -21,3 +21,12 @@ test('tycoon model projection reaches the real DSH tool and an outside action is
   const match=e.start('tycoon',['a','b'],9);
   await assert.rejects(decide({hall:{id:'hall_t',spaceId:'space_a',game:'tycoon',controller:'model'},match,signal:new AbortController().signal,guard:()=>{}}),{code:'GAME_DECISION_INVALID'});
 });
+
+// The host can append additional instructions; select the unique user-supplied game observation.
+function gameObservation(messages) {
+  const matches = messages.filter(message => message.role === 'user' && typeof message.content === 'string').flatMap(message => {
+    try { const value = JSON.parse(message.content); return value && value.observation && Array.isArray(value.legalActions) ? [value] : []; } catch { return []; }
+  });
+  assert.equal(matches.length, 1, 'exactly one game observation is supplied');
+  return matches[0];
+}

@@ -12,7 +12,7 @@ test('model sees only its hand and public legal choices; real DSH validates its 
   let requests=0;const match=e.start('mahjong',['a','b','c','d'],29);
   const decide=createGameRunner({home:home(t),callModel:async input=>{
     requests++;assert.equal(input.botId,'a');assert.equal(input.spaceId,'space_a');
-    const body=JSON.parse(input.messages.at(-1).content);assert(body.observation.players[0].hand);assert(body.observation.players.slice(1).every(p=>!p.hand));assert(!JSON.stringify(body).includes('seed'));
+    const body=gameObservation(input.messages);assert(body.observation.players[0].hand);assert(body.observation.players.slice(1).every(p=>!p.hand));assert(!JSON.stringify(body).includes('seed'));
     return {gameModel:'owned-fixture-model',tool_calls:[{id:'owned-model',type:'function',function:{name:'game_play',arguments:JSON.stringify({actionId:body.legalActions[0].id})}}]};
   }});
   const result=await decide({hall:{id:'hall_a',spaceId:'space_a',controller:'model'},match,signal:new AbortController().signal,guard:()=>{}});
@@ -28,7 +28,7 @@ test('the same real DSH plugin drives a five-seat auction with only that seat ex
   const match=e.start('sealed-bid',['a','b','c','d','e'],31);
   const decide=createGameRunner({home:home(t),callModel:async input=>{
     requests++;assert.equal(input.botId,'a');
-    const body=JSON.parse(input.messages.at(-1).content),own=body.observation.players.find(p=>p.botId==='a');
+    const body=gameObservation(input.messages),own=body.observation.players.find(p=>p.botId==='a');
     assert.equal(typeof own.remaining,'number');assert.equal(typeof own.favorLabel,'string');
     assert(body.observation.players.filter(p=>p.botId!=='a').every(p=>p.remaining===undefined&&p.favor===undefined));
     assert(!JSON.stringify(body).includes('purses'));
@@ -45,7 +45,7 @@ test('optional model speech traverses the real DSH receipt and silent tables rej
   const match=e.start('doudizhu',['a','b','c'],17),chat=[{sender:{id:'local-human',kind:'human'},text:'加油！'}];
   let enabled=true;
   const decide=createGameRunner({home:home(t),callModel:async input=>{
-    const body=JSON.parse(input.messages.at(-1).content);
+    const body=gameObservation(input.messages);
     assert.deepEqual(body.tableChat,enabled?chat:[]);
     return {tool_calls:[{id:'speaking-model',type:'function',function:{name:'game_play',arguments:JSON.stringify({actionId:body.legalActions[0].id,speech:'谢谢，认真打好这局！'})}}]};
   }});
@@ -53,3 +53,12 @@ test('optional model speech traverses the real DSH receipt and silent tables rej
   const result=await decide(params);assert.equal(result.speech,'谢谢，认真打好这局！');assert.equal(result.evidence.pluginCalls,1);
   enabled=false;params.hall.communication='silent';await assert.rejects(decide(params),{code:'GAME_DECISION_INVALID'});
 });
+
+// The host can append additional instructions; select the unique user-supplied game observation.
+function gameObservation(messages) {
+  const matches = messages.filter(message => message.role === 'user' && typeof message.content === 'string').flatMap(message => {
+    try { const value = JSON.parse(message.content); return value && value.observation && Array.isArray(value.legalActions) ? [value] : []; } catch { return []; }
+  });
+  assert.equal(matches.length, 1, 'exactly one game observation is supplied');
+  return matches[0];
+}

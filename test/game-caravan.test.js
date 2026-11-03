@@ -272,7 +272,7 @@ test('the real DSH plugin executes one caravan action and sees only its own hand
 
   let seen = null;
   const modelRunner = createGameRunner({ home, callModel: async input => {
-    seen = JSON.parse(input.messages.at(-1).content);
+    seen = gameObservation(input.messages);
     return { gameModel: 'owned-fixture-model', tool_calls: [{ id: 'owned-model', type: 'function',
       function: { name: 'game_play', arguments: JSON.stringify({ actionId: seen.legalActions[0].id }) } }] };
   } });
@@ -301,3 +301,12 @@ test('the caravan table joins the benchmark pools as its own game', () => {
   assert.deepEqual(b.standings(b.demoRecords(), { source: 'local', game: 'caravan' }).rows, [],
     'simulated and local pools never mix');
 });
+
+// The host can append additional instructions; select the unique user-supplied game observation.
+function gameObservation(messages) {
+  const matches = messages.filter(message => message.role === 'user' && typeof message.content === 'string').flatMap(message => {
+    try { const value = JSON.parse(message.content); return value && value.observation && Array.isArray(value.legalActions) ? [value] : []; } catch { return []; }
+  });
+  assert.equal(matches.length, 1, 'exactly one game observation is supplied');
+  return matches[0];
+}
