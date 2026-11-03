@@ -120,6 +120,7 @@ const { officeAvailability, withMagpieAvailabilityCache } = require('./src/offic
 const { DesktopTools, normalizePrimary } = require('./src/desktop-tools');
 const { normalizeHiddenBotIds } = require('./src/bot-scope');
 const { DesktopCompanion, companionView } = require('./src/companion-window');
+const { botbarView } = require('./src/botbar-state');
 const { HardwareManager } = require('./src/hardware-manager');
 const organization = require('./src/organization');
 const botDirectoryContext = require('./src/bot-directory-context');
@@ -460,6 +461,8 @@ async function initializeDesktopPlugins() {
   try {
     desktopPluginHost=await createDesktopPluginHost({home:app.getPath('userData'),trust:require('./src/desktop-plugin-trust.json'),
       nativeTerminal:nativeSuperterminalHost(),resolveTerminalScope:superterminalScope,
+      nativeBotBarOptions:{BrowserWindow,screen,ipcMain,root:__dirname,dir:app.getPath('userData'),language:appearance.activeLanguage,
+        getView:()=>botbarView(currentState,board?board.tasks:[],streams,approvals,companionOutcomes),openMain:openCompanionBot},
       resolveBot:id=>{assertExecutionOpen();const bot=botById(id);return !!bot&&!['node','remote'].includes(bot.executionLocation);},
       execPath:require('./src/dsh-module').resolveDshNodeExecutable()||process.execPath,
       // Node fetch exposes manual 3xx responses for per-hop publisher checks;
@@ -468,7 +471,7 @@ async function initializeDesktopPlugins() {
       onChanged:()=>{sendWorkbench('desktop-plugin:changed',{});superterminalChanged();},
       approve:async (proposal,context)=>{
         const verbs={install:'安装',update:'更新',rollback:'回退',enable:'启用',disable:'停用',uninstall:'卸载'};
-        const labels={'capture.observe':'读取屏幕和应用画面','capture.record':'录制屏幕及音频','capture.demo':'执行已批准的应用演示','capture.narrate':'生成配音成片','terminal.read':'读取终端输出','terminal.open':'打开本机终端','terminal.write':'操作本机终端','terminal.configure':'修改终端默认设置'};
+        const labels={'capture.observe':'读取屏幕和应用画面','capture.record':'录制屏幕及音频','capture.demo':'执行已批准的应用演示','capture.narrate':'生成配音成片','terminal.read':'读取终端输出','terminal.open':'打开本机终端','terminal.write':'操作本机终端','terminal.configure':'修改终端默认设置','botbar.read':'读取 BotBar 摘要状态','botbar.display':'显示所有 BOT 的名称与状态悬浮条','botbar.configure':'修改 BotBar 名称与动态效果'};
         const options={type:'question',title:'桌面插件',message:(verbs[proposal.action]||proposal.action)+' '+proposal.name+' '+proposal.version,
           detail:'所需能力：\n'+proposal.capabilities.map(c=>labels[c]||c).join('\n'),buttons:['取消','确认'],defaultId:0,cancelId:0,signal:context.signal};
         if(!win||win.isDestroyed())throw new Error('请在 OpenBot 窗口中确认插件操作。');

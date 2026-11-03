@@ -220,7 +220,9 @@
     "gitops": "node integrations/gitops/run.cjs",
     "test:gitops": "node --test test/feishu-group.test.mjs test/gitops-webhook.test.js test/gitops-cli.test.js",
     "test:workspace-instance-ui": "node test/workspace-instance-editor.e2e.js",
-    "test:workspace-instance-native": "node test/workspace-instance-native.e2e.js"
+    "test:workspace-instance-native": "node test/workspace-instance-native.e2e.js",
+    "test:botbar": "node --test --test-concurrency=1 test/botbar.test.js test/desktop-plugin-botbar.test.js",
+    "test:botbar-ui": "node test/botbar.e2e.cjs"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

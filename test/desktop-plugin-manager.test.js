@@ -51,7 +51,7 @@ test('renderer request cannot import a chosen path or supply private activation 
 });
 test('optional store error view retains an explicit failure without claiming plugins installed',()=>{
   const h=unavailableDesktopPluginHost(new Error('state damaged'));
-  assert.equal(h.manager.list().plugins.length,2);assert.equal(h.capturePlugin.status().enabled,false);assert.match(h.terminal.status().error,/state damaged/);
+  assert.deepEqual(h.manager.list().plugins.map(p=>p.id).sort(),['botbar','desktop-capture','superterminal']);assert.equal(h.capturePlugin.status().enabled,false);assert.match(h.terminal.status().error,/state damaged/);
   assert.throws(()=>h.capturePlugin.backend(),/原配置已保留/);
 });
 test('staged approval discard never activates or executes the package',async t=>{

@@ -1,4 +1,9 @@
-# Desktop plugin Host API v1 — OpenBot 1.0.0
+# Desktop plugin Host API v1 — OpenBot 1.1.0 candidate
+
+This checkout adds Host API 1.1.0 for the optional BotBar 0.1.0 plugin. It is an
+isolated candidate based on the delivered 1.0.0 below; it has not replaced the
+formal App or published a BotBar catalog. See `docs/botbar-upgrade.md` for its
+artifacts, bounded validation and integration steps.
 
 OpenBot 1.0.0 establishes desktop Host API 1.0.0. The core, original UI,
 user data, native authority and cancellation stay in the host; compatible desktop
@@ -58,7 +63,9 @@ cleanup with `own()`. A worker result is not proof that native cleanup completed
 
 ## Manifest and catalog
 
-Manifest schema: `openbot.desktop-plugin/1`; host API version: `1.0.0`.
+Manifest schema: `openbot.desktop-plugin/1`; host API version: `1.1.0`.
+Existing `^1.0.0` plugins remain compatible. BotBar requires `^1.1.0`; the 1.0
+host correctly refuses it because that version has no native BotBar broker.
 `desktop-plugin-contract.js` is the executable schema. All top-level fields are
 required: `id`, `name`, semantic `version`, non-wildcard `hostApi`, `platforms`,
 `architectures`, `minimumOS`, `runtime`, built relative JavaScript `entry`,
@@ -124,6 +131,18 @@ retried. Repeated failures request safe start for that version without deleting
 chats or plugin files. No automatic command replay or crash-restart loop exists.
 
 ## Production adapters
+
+BotBar adds `botbar.status`, `botbar.show`, `botbar.hide` and `botbar.configure`,
+with the capabilities `botbar.read`, `botbar.display` and `botbar.configure`.
+Only the `botbar` plugin identity with a current local BOT scope may invoke them.
+The worker sees window summary counts and preferences only. The host's sandboxed
+renderer receives a bounded projection of local-profile BOT names, avatars and
+activity, excluding hidden BOTs, transcripts, paths and credentials. Its navigation
+IPC checks the owned main frame and current plugin epoch on every request.
+The window is a host-owned resource: disable, update, rollback, uninstall and
+worker failure release it. Dragging blocks an update; stopping the plugin cancels
+the drag. The native shell is part of the Host API implementation, so changing its
+rendering or OS window behavior still requires a reviewed host patch.
 
 Capture runs in a separate Node worker. Host-minted jobs bind BOT, contribution,
 process epoch and signed release. The host checks scope and permissions before

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>BotBar</title>
+  <link rel="stylesheet" href="openbot-macos.css">
+  <link rel="stylesheet" href="openbot-avatars.css">
+  <link rel="stylesheet" href="openbot-avatar-theme.css">
+  <link rel="stylesheet" href="openbot-companion.css">
+  <link rel="stylesheet" href="botbar.css">
+  <script src="openbot-i18n.js"></script>
+</head>
+<body data-edge="bottom" data-orientation="horizontal" data-motion="true">
+  <main id="botbar" class="botbar" aria-label="BotBar">
+    <section class="bar" aria-label="BOT 状态" data-i18n-aria-label-zh="BOT 状态" data-i18n-aria-label-en="BOT status">
+      <header class="toolbar">
+        <div id="bar-drag" class="drag-handle" title="拖动标题沿屏幕边缘移动" data-i18n-title-zh="拖动标题沿屏幕边缘移动" data-i18n-title-en="Drag the title along a screen edge"><span id="bar-name">BotBar</span></div>
+        <button id="bar-attention" type="button" hidden></button>
+        <nav id="bar-pager" class="pager" aria-label="BOT 分页" data-i18n-aria-label-zh="BOT 分页" data-i18n-aria-label-en="BOT pages" hidden>
+          <button id="bar-previous" type="button" aria-label="上一组" data-i18n-aria-label-zh="上一组" data-i18n-aria-label-en="Previous group"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg></button>
+          <span id="bar-page" aria-live="polite"></span>
+          <button id="bar-next" type="button" aria-label="下一组" data-i18n-aria-label-zh="下一组" data-i18n-aria-label-en="Next group"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button>
+        </nav>
+        <button id="bar-more" class="icon-button" type="button" aria-expanded="false" aria-controls="bar-settings" aria-label="更多 BotBar 操作" data-i18n-aria-label-zh="更多 BotBar 操作" data-i18n-aria-label-en="More BotBar actions"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="10" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="16" cy="10" r="1"/></svg></button>
+      </header>
+      <div id="bar-bots" class="bar-bot-list" role="list"></div>
+      <div id="bar-empty" class="empty" hidden>
+        <span data-i18n-zh="还没有 BOT" data-i18n-en="No BOTs yet">还没有 BOT</span>
+        <button id="bar-create" type="button" data-i18n-zh="去创建伙伴" data-i18n-en="Create a BOT">去创建伙伴</button>
+      </div>
+      <p id="bar-error" role="alert" hidden></p>
+    </section>
+    <section id="bar-settings" class="settings" aria-label="BotBar 设置" data-i18n-aria-label-zh="BotBar 设置" data-i18n-aria-label-en="BotBar settings" hidden>
+      <form id="bar-settings-form">
+        <label for="bar-name-input" data-i18n-zh="显示名称" data-i18n-en="Display name">显示名称</label>
+        <input id="bar-name-input" type="text" maxlength="40" required autocomplete="off" spellcheck="false">
+        <label class="motion-setting"><input id="bar-motion" type="checkbox"><span data-i18n-zh="伙伴动态效果" data-i18n-en="Animate companions">伙伴动态效果</span></label>
+        <div class="dock-actions" role="group" aria-label="停靠方向" data-i18n-aria-label-zh="停靠方向" data-i18n-aria-label-en="Dock position">
+          <button type="button" data-edge="top" data-i18n-zh="顶部" data-i18n-en="Top">顶部</button>
+          <button type="button" data-edge="bottom" data-i18n-zh="底部" data-i18n-en="Bottom">底部</button>
+          <button type="button" data-edge="left" data-i18n-zh="左侧" data-i18n-en="Left">左侧</button>
+          <button type="button" data-edge="right" data-i18n-zh="右侧" data-i18n-en="Right">右侧</button>
+        </div>
+        <div class="settings-actions">
+          <button id="bar-hide" type="button" data-i18n-zh="收起 BotBar" data-i18n-en="Hide BotBar">收起 BotBar</button>
+          <button id="bar-save" type="submit" data-i18n-zh="完成" data-i18n-en="Done">完成</button>
+        </div>
+      </form>
+    </section>
+  </main>
+  <script src="openbot-produce-characters.js"></script>
+  <script src="openbot-characters.js"></script>
+  <script src="openbot-agent-avatars.js"></script>
+  <script src="openbot-avatars.js"></script>
+  <script src="botbar.js"></script>
+</body>
+</html>
