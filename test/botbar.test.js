@@ -97,6 +97,16 @@ test('name/motion and placement survive restart without reopening a window or ch
   restored.show(); assert.equal(restored.view().layout.edge, 'left'); assert.equal(restored.expanded, false);
   assert.equal(f.state.bots[0].name, 'A');
 });
+test('configuration during a drag cancels the preview before saving preferences', t => {
+  const f = fixture(t); f.bar.show(); f.bar.configure({name: 'Saved'});
+  const before = {...f.bar.settings.placement};
+  f.bar.startDrag({x: 500, y: 800}); f.bar.moveDrag({x: -1279, y: 400});
+  assert.equal(f.bar.view().layout.edge, 'left');
+  f.bar.configure({motion: false});
+  assert.equal(f.bar.drag, null); assert.deepEqual(f.bar.settings.placement, before);
+  const persisted = JSON.parse(fs.readFileSync(f.bar.file));
+  assert.deepEqual(persisted.placement, before); assert.equal(persisted.motion, false);
+});
 test('failed writes roll back configuration and drag while preserving existing persisted data', t => {
   const f = fixture(t); f.bar.show(); f.bar.configure({name: 'Saved'});
   const before = fs.readFileSync(f.bar.file, 'utf8'), old = {...f.bar.settings.placement};

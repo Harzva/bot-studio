@@ -62,6 +62,9 @@ class BotBarWindow {
   }
   configure(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(k => !['name', 'motion'].includes(k))) throw failure('无效的 BotBar 设置');
+    // Configuration may also arrive through a plugin action while the pointer
+    // is held. Never persist a transient drag placement with those preferences.
+    if (this.drag) this.endDrag(true);
     const next = {...this.settings};
     if (Object.hasOwn(input, 'name')) {
       if (typeof input.name !== 'string' || !input.name.trim() || input.name.length > 40 || /[\u0000-\u001f\u007f]/.test(input.name)) throw failure('名称需要 1–40 个字符');
