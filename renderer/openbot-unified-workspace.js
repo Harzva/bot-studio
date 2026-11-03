@@ -169,6 +169,8 @@
     var showLegacyContent = options.showLegacyContent || function () {};
     var sidebarMount = options.sidebarMount;
     var contentMount = options.contentMount;
+    var contextMount, contextOriginKey = '', sidebarRenderedView = '';
+    var sidebarPositions = Object.create(null), contextExpanded = new Set();
     var navigationMount, switcherMount, listMount, contentRoot, pageHeader, pageHost, composerHost;
     var switcherMarkupKey = '';
     var view = 'bots';
@@ -376,6 +378,10 @@
         if (event.target && event.target.id === 'chat-input') captureLegacyComposerSelection();
       }, true);
       navigationMount.appendChild(switcherMount);
+      contextMount = el('section', 'ouw-context');
+      contextMount.hidden = true;
+      contextMount.setAttribute('aria-label', tr('工作上下文', 'Working context'));
+      navigationMount.appendChild(contextMount);
       var back = button(tr('返回工作视图', 'Return to workspace view'), 'ouw-return-legacy', returnFromLegacy);
       back.hidden = true;
       navigationMount.appendChild(back);
@@ -400,6 +406,7 @@
       header.appendChild(backButton);
       var title = el('h1', 'ouw-content-title', '');
       title.dataset.ouwTitle = 'true';
+      title.tabIndex = -1;
       header.appendChild(title);
       var headerSpacer = el('span', 'ouw-header-spacer');
       header.appendChild(headerSpacer);
@@ -517,6 +524,7 @@
         savePreferences({ navigationView: view }, { render: false });
       }
       syncCentralRootTreeProjection(currentPage());
+      renderContext();
       return changed;
     }
 
@@ -583,11 +591,173 @@
       return selectedRootId ? [selectedRootId] : [];
     }
 
+    // Derive cross-view shortcuts only from scoped DTOs and recorded relations.
+    // Switching a projection never selects another conversation or starts work.
+    function legacyContextBot() {
+      var legacy = getLegacyState() || {};
+      return (snapshot && snapshot.bots || []).find(function (item) { return String(item.botId || item.id) === String(legacy.activeBotId || legacy.botId || ''); });
+    }
+
+    function contextPage() {
+      var explicit = pageCache.get(contextOriginKey) || currentPage();
+      if (explicit) return explicit;
+      var bot = legacyContextBot();
+      return bot ? pageCache.get('BotInstanceRef:' + String(bot.id)) || null : null;
+    }
+
+    function contextTargets(page) {
+      var groups = { bots: [], projects: [], files: [] }, seen = new Set();
+      function add(ref, label, metadata) {
+        ref = normalizeRef(ref);
+        if (!ref || seen.has(refKey(ref))) return;
+        var group = ref.type === 'BotInstanceRef' ? 'bots' : ['Thread', 'WorkTask', 'Project'].indexOf(ref.type) >= 0 ? 'projects' : ['FileRef', 'RootBinding'].indexOf(ref.type) >= 0 ? 'files' : '';
+        if (!group) return;
+        seen.add(refKey(ref));
+        var collection = { BotInstanceRef: 'bots', Thread: 'threads', WorkTask: 'tasks', Project: 'projects', RootBinding: 'roots' }[ref.type];
+        var entity = (snapshot[collection] || []).find(function (item) { return String(item.id) === ref.id; });
+        groups[group].push({ ref: Object.assign({}, metadata || {}, ref), label: label || safeName(entity) || formatEntityType(ref.type) });
+      }
+      var detail = page && !page.error && page.detail;
+      var entity = detail && detail.entity;
+      if (!page) {
+        var legacy = getLegacyState() || {};
+        entity = (snapshot.bots || []).find(function (item) { return String(item.botId || item.id) === String(legacy.activeBotId || legacy.botId || ''); });
+        if (entity) entity = Object.assign({}, entity, { type: 'BotInstanceRef' });
+      }
+      if (!entity) return groups;
+      add(entity, safeName(entity));
+      add(entity.botRef || entity.ownerBotRef || entity.executorBotRef);
+      if (entity.threadId) add({ type: 'Thread', id: entity.threadId });
+      if (entity.rootId) add({ type: 'RootBinding', id: entity.rootId });
+      var task = page && page.threadTaskDetail;
+      var taskId = entity.type === 'WorkTask' ? entity.id : entity.primaryTaskId || entity.taskId;
+      if (task && !page.threadTaskError) {
+        add(task.entity.ownerBotRef);
+        add({ type: 'WorkTask', id: task.entity.id }, safeName(task.entity));
+      }
+      var relatedThreads = detail && detail.threads || [];
+      relatedThreads.forEach(function (thread) { add({ type: 'Thread', id: thread.id }, safeName(thread)); });
+      (snapshot.threads || []).forEach(function (thread) {
+        if (entity.type === 'BotInstanceRef' && thread.botRef && String(thread.botRef.id) === String(entity.id) || taskId && String(threadTaskId(thread)) === String(taskId)) add({ type: 'Thread', id: thread.id }, safeName(thread));
+      });
+      (detail && detail.roots || []).forEach(function (item) { add({ type: 'RootBinding', id: item.id }, safeName(item)); });
+      (detail && detail.files || []).forEach(function (item) { add({ type: 'FileRef', id: item.id }, item.relativePath || safeName(item), { rootId: item.rootId }); });
+      var relations = (detail && detail.relations || []).concat(task && !page.threadTaskError && task.relations || []);
+      relations.forEach(function (relation) {
+        if (!relation || relation.endedAt) return;
+        var subject = normalizeRef(relation.subjectRef), object = normalizeRef(relation.objectRef);
+        if (!subject || !object) return;
+        if (relation.predicate === 'file_produced_by_task' && object.type === 'WorkTask' && (String(object.id) === String(taskId) || entity.type === 'FileRef' && String(subject.id) === String(entity.id))) {
+          add(subject, relation.subjectLabel);
+          (snapshot.threads || []).filter(function (thread) { return String(threadTaskId(thread)) === object.id; }).forEach(function (thread) { add({ type: 'Thread', id: thread.id }, safeName(thread)); add(thread.botRef); });
+        }
+      });
+      return groups;
+    }
+
+    function refreshContextOrigin() {
+      var origin = contextPage();
+      if (!origin || origin === currentPage()) return;
+      if (origin.ref.type === 'FileRef') loadFileReference(origin);
+      else loadDetail(origin);
+      renderContext();
+    }
+
+    function renderContext() {
+      if (!contextMount) return;
+      var activeKey = document.activeElement && contextMount.contains(document.activeElement) ? document.activeElement.dataset.ouwContextRef : '';
+      contextMount.replaceChildren();
+      contextMount.hidden = true;
+      if (activeKey) {
+        var fallback = switcherMount.querySelector('[aria-selected="true"], select');
+        if (fallback) fallback.focus({ preventScroll: true });
+      }
+      if (!snapshot || !sameScope(scope, getCurrentScope())) return;
+      var page = contextPage();
+      if (!page && !currentPageKey) {
+        var bot = legacyContextBot();
+        if (bot) {
+          page = getPage({ type: 'BotInstanceRef', id: String(bot.id) });
+          loadDetail(page);
+          return;
+        }
+      }
+      if (page && (page.codex || page.error || page.loading)) return;
+      var targets = contextTargets(page), items = targets[view];
+      var origin = page && page.ref || targets.bots[0] && targets.bots[0].ref;
+      if (!origin) return;
+      contextMount.hidden = false;
+      var titleText = page ? pageTitle(page) : targets.bots[0].label;
+      var title = el('div', 'ouw-context-title', titleText);
+      title.title = titleText;
+      contextMount.appendChild(title);
+      var labels = { bots: ['关联 BOT', 'Related BOTs'], projects: ['关联会话与任务', 'Related sessions and tasks'], files: ['关联文件与目录', 'Related files and folders'] };
+      var expansionKey = refKey(origin) + ':' + view;
+      var expanded = contextExpanded.has(expansionKey);
+      var caption = el('span', 'ouw-context-caption', tr(labels[view][0], labels[view][1]));
+      caption.id = 'ouw-context-caption';
+      contextMount.appendChild(caption);
+      var links = el('div', 'ouw-context-links');
+      links.id = 'ouw-context-links';
+      links.setAttribute('role', 'group');
+      links.setAttribute('aria-labelledby', caption.id);
+      items.slice(0, expanded ? items.length : 4).forEach(function (item) {
+        var link = button(item.label, 'ouw-context-link', function () {
+          var anchor = page && page.key || '';
+          openEntity(item.ref);
+          contextOriginKey = anchor;
+          renderContext();
+          pageHeader.querySelector('[data-ouw-title]').focus({ preventScroll: true });
+        }, item.label);
+        link.dataset.ouwContextRef = refKey(item.ref);
+        if (currentPageKey === refKey(item.ref)) link.setAttribute('aria-current', 'true');
+        links.appendChild(link);
+      });
+      if (!items.length) links.appendChild(el('span', 'ouw-context-caption', tr('暂无已登记关联，可在下方浏览全部。', 'No recorded links. Browse all below.')));
+      contextMount.appendChild(links);
+      if (items.length > 4) {
+        var more = button(expanded ? tr('收起关联', 'Show fewer') : tr('显示全部 ' + items.length + ' 项', 'Show all ' + items.length), 'ouw-context-locate', function () {
+          if (expanded) contextExpanded.delete(expansionKey); else contextExpanded.add(expansionKey);
+          renderContext();
+        });
+        more.dataset.ouwContextRef = 'more';
+        more.setAttribute('aria-expanded', String(expanded));
+        more.setAttribute('aria-controls', links.id);
+        contextMount.appendChild(more);
+      }
+      var row = Array.from(listMount.querySelectorAll('[data-ouw-row-ref]')).find(function (item) { return item.dataset.ouwRowRef === currentPageKey; });
+      if (row) {
+        var locate = button(tr('定位当前项', 'Locate current item'), 'ouw-context-locate', function () {
+          row.scrollIntoView({ block: 'nearest', behavior: 'auto' }); row.focus({ preventScroll: true });
+        });
+        locate.dataset.ouwContextRef = 'locate'; contextMount.appendChild(locate);
+      }
+      if (activeKey) {
+        var replacement = Array.from(contextMount.querySelectorAll('[data-ouw-context-ref]')).find(function (node) { return node.dataset.ouwContextRef === activeKey; });
+        if (replacement) replacement.focus({ preventScroll: true });
+      }
+    }
+
+    function markSidebarFocusTargets() {
+      var counts = Object.create(null);
+      listMount.querySelectorAll('button, input, select, summary, [tabindex]').forEach(function (node) {
+        var owner = node.closest('[data-ouw-row-ref], [data-ouw-root-id], [data-ouw-project-id]');
+        var identity = owner && (owner.dataset.ouwRowRef || owner.dataset.ouwRootId || owner.dataset.ouwProjectId) || '';
+        var key = identity + ':' + (node.id || node.getAttribute('aria-label') || node.getAttribute('title') || node.className + ':' + node.textContent);
+        counts[key] = (counts[key] || 0) + 1;
+        node.dataset.ouwFocusKey = key + ':' + counts[key];
+      });
+    }
+
     function renderSidebar() {
       if (!listMount) return;
       closeProjectActionMenus(false);
       var viewChanged = ensureVisibleView();
       var activeElement = document.activeElement;
+      var previousView = sidebarRenderedView;
+      if (previousView) sidebarPositions[previousView] = listMount.scrollTop;
+      var focusKey = previousView === view && listMount.contains(activeElement) && activeElement.dataset.ouwFocusKey;
+      sidebarRenderedView = view;
       var restoreSearchFocus = !!(activeElement && activeElement.classList && activeElement.classList.contains('ouw-search-input') && listMount.contains(activeElement));
       var searchSelection = restoreSearchFocus ? [activeElement.selectionStart, activeElement.selectionEnd] : null;
       setSwitcherState();
@@ -597,6 +767,7 @@
       }
       if (viewChanged && snapshot) savePreferences({ navigationView: view }, { render: false });
       listMount.replaceChildren();
+      renderContext();
       var statusNode = el('div', 'ouw-list-status');
       if (!snapshot) {
         showStatus(statusNode, navStatus || tr('正在读取…', 'Loading…'), 'muted');
@@ -656,6 +827,12 @@
           try { nextSearch.setSelectionRange(searchSelection[0], searchSelection[1]); } catch (error) {}
         }
       }
+      markSidebarFocusTargets();
+      if (focusKey && !restoreSearchFocus) {
+        var replacement = Array.from(listMount.querySelectorAll('[data-ouw-focus-key]')).find(function (node) { return node.dataset.ouwFocusKey === focusKey; });
+        if (replacement) replacement.focus({ preventScroll: true });
+      }
+      listMount.scrollTop = sidebarPositions[view] || 0;
       updateSidebarCurrent();
     }
 
@@ -1825,6 +2002,7 @@
         node.classList.toggle('is-current', isCurrent);
         if (isCurrent) node.setAttribute('aria-current', 'true'); else node.removeAttribute('aria-current');
       });
+      renderContext();
     }
 
     function threadActionStatus(thread) {
@@ -2542,6 +2720,7 @@
 
     function setView(nextView) {
       if (sidebarViews().indexOf(nextView) < 0 || view === nextView) return;
+      captureLegacyComposerSelection();
       // This is intentionally a sidebar-only projection change.
       view = nextView;
       viewInteractionRevision += 1;
@@ -3153,6 +3332,7 @@
     function openEntity(inputRef) {
       var ref = normalizeRef(inputRef);
       if (!ref) return;
+      contextOriginKey = '';
       if (ref.type === 'Bot') {
         var legacyBot = (snapshot && snapshot.bots || []).find(function (item) { return String(item.id) === ref.id || String(item.botId) === ref.id; });
         if (legacyBot) openLegacyBot(legacyBot);
@@ -3316,6 +3496,8 @@
       legacyHop = false;
       // 单行化 #5：关闭详情即清当前页标识并同步行高亮，否则旧行残留 is-current/aria-current。
       currentPageKey = '';
+      contextOriginKey = '';
+      backStack = [];
       updateSidebarCurrent();
       setSwitcherState();
     }
@@ -3340,6 +3522,8 @@
     }
 
     function goBack() {
+      rememberThreadSubviewScroll(currentPage());
+      contextOriginKey = '';
       if (!backStack.length) return closeWorkspacePage();
       var key = backStack.pop();
       var page = pageCache.get(key);
@@ -3383,7 +3567,7 @@
       renderPage(page);
       return Promise.resolve(bridge.unifiedWorkspaceDetail({ spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision, ref: page.ref })).then(function (result) {
         if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
-        if (!result || result.ok !== true || String(result.spaceId) !== currentScope.spaceId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) throw new Error(messageForError(result, tr('详情已过期，未显示。', 'Details are stale and were not shown.')));
+        if (!validResponse(result, currentScope) || !result.entity || String(result.entity.type) !== page.ref.type || String(result.entity.id) !== page.ref.id) throw new Error(messageForError(result, tr('详情身份不匹配或已过期，未显示。', 'Details do not match this item or are stale and were not shown.')));
         page.detail = result;
         page.error = '';
         if (page.ref.type === 'Thread') return loadThreadTaskDetail(page, result, currentScope, ticket);
@@ -3392,6 +3576,7 @@
       }).finally(function () {
         if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
         page.loading = false;
+        if (contextPage() === page) renderContext();
         if (currentPageKey === page.key) {
           var titleNode = pageHeader.querySelector('[data-ouw-title]'); if (titleNode) titleNode.textContent = pageTitle(page);
           var backButton = pageHeader.querySelector('[data-ouw-back]'); if (backButton) backButton.hidden = backStack.length === 0;
@@ -3443,6 +3628,7 @@
 
     function renderPage(page) {
       if (!page || !page.body) return;
+      if (contextPage() === page) renderContext();
       if (page.ref.type === 'Thread' && !page.threadScrollAwaitingDetail && !page.threadSubviewScrollTransition && !page.loading && !page.error) rememberThreadSubviewScroll(page);
       rememberThreadFocus(page);
       var activeCodexSearch = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.ouwCodexSearchPage === page.key;
@@ -6652,12 +6838,17 @@
       var currentScope = getCurrentScope();
       if (!currentScope) { navStatus = tr('请选择一个空间。', 'Select a space.'); renderSidebar(); return Promise.resolve(false); }
       var ticket = ++refreshEpoch;
+      var navigationRevision = viewInteractionRevision;
       navStatus = tr('正在读取…', 'Loading…');
       renderSidebar();
       return Promise.resolve(bridge.unifiedWorkspaceState(currentScope)).then(function (result) {
         if (ticket !== refreshEpoch || !sameScope(currentScope, getCurrentScope())) return false;
         if (!result || result.ok !== true || String(result.spaceId) !== currentScope.spaceId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) throw new Error(messageForError(result, tr('工作空间列表已过期，未显示。', 'The workspace list is stale and was not shown.')));
+        if (navigationRevision !== viewInteractionRevision) {
+          result.preferences = Object.assign({}, result.preferences || {}, { navigationView: view });
+        }
         snapshot = result;
+        refreshContextOrigin();
         (snapshot.roots || []).forEach(function (item) {
           var rootId = String(item.id || '');
           if (rootId && item.status === 'revoked' && !revokedIndexRoots.has(rootId)) revokeIndexCoverage(rootId);
@@ -6671,7 +6862,8 @@
         if (page && page.codex) {
           if (page.codex.kind === 'thread') loadCodexThreadHistory(page, false);
           else loadCodexThreadList(page, false);
-        } else if (page && page.ref.type !== 'FileRef') loadDetail(page);
+        } else if (page && page.ref.type === 'FileRef') loadFileReference(page);
+        else if (page) loadDetail(page);
         return true;
       }).catch(function (error) {
         if (ticket === refreshEpoch && sameScope(currentScope, getCurrentScope())) {
@@ -6704,9 +6896,10 @@
       clearTimeout(fileRefreshTimer); fileRefreshTimer = 0;
       clearTimeout(queryPreferenceTimer); queryPreferenceTimer = 0;
       clearTimeout(composerSelectionTimer); composerSelectionTimer = 0;
-      pageCache.forEach(function (page) { if (page.node.parentNode) page.node.parentNode.removeChild(page.node); });
+      pageCache.forEach(function (page) { page.epoch = -1; if (page.node.parentNode) page.node.parentNode.removeChild(page.node); });
       pageCache.clear(); backStack = []; currentPageKey = ''; legacyReturnPageKey = ''; legacyHop = false;
       resetCodexHistoryState(next);
+      contextOriginKey = ''; sidebarPositions = Object.create(null); sidebarRenderedView = ''; contextExpanded.clear();
       snapshot = null; selectedRootId = ''; treeCache.clear(); treeErrors.clear(); treeCursors.clear(); treeRequests.clear(); treeLoading.clear();
       projectSummaries.clear();
       pinnedProjectRootIds.clear(); projectNavigationRequests.clear();
@@ -6846,6 +7039,11 @@
       if (!event || !scope || String(event.spaceId) !== scope.spaceId) return;
       if (event.source === 'files') {
         var fileEffect = handleFileWorkspaceEvent(event);
+        if (['changed', 'unavailable', 'unknown'].indexOf(fileEffect) >= 0) {
+          refreshContextOrigin();
+          var context = contextPage();
+          if (context && context === currentPage() && context.ref.type !== 'FileRef') loadDetail(context);
+        }
         var filePage = currentPage();
         var changedRootId = event.fileEvent && event.fileEvent.rootId || event.rootId || '';
         if (filePage && filePage.ref.type === 'FileRef' && ['changed', 'unavailable', 'unknown'].indexOf(fileEffect) >= 0 &&
