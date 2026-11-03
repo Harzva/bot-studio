@@ -174,7 +174,7 @@ test('HardwareAudio commands retain tail frames before one stop even under delay
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptt-fifo-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const workerPath = path.join(dir, 'worker.js');
   fs.writeFileSync(workerPath, `const {parentPort}=require('node:worker_threads');let epoch=0,frames=[],active=false;
-parentPort.on('message', m=>{if(m.type==='reset'){epoch=m.epoch;active=false;frames=[];return;}
+parentPort.on('message', m=>{if(m.type==='shutdown'){parentPort.close();return;}if(m.type==='reset'){epoch=m.epoch;active=false;frames=[];return;}
 if(m.epoch!==epoch)return;
 if(m.type==='manualStart'){active=true;frames=[];}
 if(m.type==='audio'&&active)frames.push(m.packet[0]);

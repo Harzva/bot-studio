@@ -90,6 +90,7 @@ async function synthesize(text, options = {}) {
 class HardwareAudio extends EventEmitter {
   constructor(options = {}) {
     super(); this.options = options; this.modelDir = options.modelDir || DEFAULT_MODEL_DIR;
+    for (const name of ['modelLoadTimeoutMs', 'workerCloseTimeoutMs']) if (options[name] !== undefined && (!Number.isSafeInteger(options[name]) || options[name] < 1 || options[name] > 120000)) throw failure('AUDIO_TIMEOUT_INVALID');
     if (options.wakeWindowMs !== undefined && (!Number.isSafeInteger(options.wakeWindowMs) || options.wakeWindowMs < 3000 || options.wakeWindowMs > 120000)) throw failure('AUDIO_WAKE_WINDOW_INVALID');
     this.maxQueueFrames = Math.min(64, Math.max(1, options.maxQueueFrames || 64));
     this.manualActive = false; this.manualFrames = 0; this.manualSamples = 0; this.capture = null; this.inFlight = null;
@@ -103,12 +104,23 @@ class HardwareAudio extends EventEmitter {
     this.starting = new Promise((resolve, reject) => {
       this.rejectStart = reject;
       this.workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-hardware-audio-worker-'));
-      const worker = this.worker = new Worker(this.options.workerPath || path.join(__dirname, 'hardware-audio-worker.js'), { workerData: { modelDir: this.modelDir, workDir: this.workDir, wakeWindowMs: this.options.wakeWindowMs || 60000, diagnostics: this.options.diagnostics === true, energyEndpoint: this.options.energyEndpoint === true } });
-      const timer = setTimeout(() => { reject(failure('AUDIO_MODEL_LOAD_TIMEOUT')); this.close().catch(() => {}); }, 45000);
+      this.shutdownFlag = new Int32Array(new SharedArrayBuffer(4));
+      let worker;
+      try { worker = this.worker = new Worker(this.options.workerPath || path.join(__dirname, 'hardware-audio-worker.js'), { workerData: { modelDir: this.modelDir, workDir: this.workDir, shutdownBuffer: this.shutdownFlag.buffer, wakeWindowMs: this.options.wakeWindowMs || 60000, diagnostics: this.options.diagnostics === true, energyEndpoint: this.options.energyEndpoint === true } }); }
+      catch (_) { reject(failure('AUDIO_WORKER_FAILED')); this.close().catch(() => {}); return; }
+      this.workerExit = new Promise(resolve => { this.resolveWorkerExit = resolve; });
+      const failWorker = code => {
+        clearTimeout(this.loadTimer); this.clearCaptureTail(); this.ready = false;
+        if (!this.closed) this.publishError(code);
+        reject(failure(code)); this.close().catch(() => {});
+      };
+      this.loadTimer = setTimeout(() => failWorker('AUDIO_MODEL_LOAD_TIMEOUT'), this.options.modelLoadTimeoutMs || 45000);
       worker.on('message', message => {
-        if (message.type === 'ready') { clearTimeout(timer); if (this.closed) return; this.ready = true; resolve(this); this.emit('state', { state: 'ready', ready: true }); this.resetWorker(); return; }
-        if (message.type === 'fatal') { clearTimeout(timer); this.clearCaptureTail(); this.publishError(message.code || 'AUDIO_WORKER_FAILED'); reject(failure(message.code || 'AUDIO_WORKER_FAILED')); this.close().catch(() => {}); return; }
-        if (message.epoch !== this.epoch || this.closed) return;
+        // ready/fatal are fenced too: neither can resurrect a closing owner.
+        if (this.closed || this.worker !== worker || !message || typeof message !== 'object') return;
+        if (message.type === 'ready') { clearTimeout(this.loadTimer); this.ready = true; resolve(this); this.emit('state', { state: 'ready', ready: true }); this.resetWorker(); return; }
+        if (message.type === 'fatal') { failWorker(message.code || 'AUDIO_WORKER_FAILED'); return; }
+        if (message.epoch !== this.epoch) return;
         if (message.type === 'captureTailCompleted') { this.completeCaptureTail(message); return; }
         if (message.type === 'ack') {
           this.busy = false; this.inFlight = null;
@@ -128,8 +140,13 @@ class HardwareAudio extends EventEmitter {
         if (message.type === 'state') this.emit('state', { ...message.value, ...this.identity() });
         if (message.type === 'diagnostic') this.emit('diagnostic', { ...message.value, ...this.identity() });
       });
-      worker.on('error', () => { clearTimeout(timer); this.clearCaptureTail(); this.ready = false; this.publishError('AUDIO_WORKER_FAILED'); reject(failure('AUDIO_WORKER_FAILED')); });
-      worker.on('exit', code => { clearTimeout(timer); this.clearCaptureTail(); this.ready = false; this.busy = false; if (!this.closed) { this.publishError('AUDIO_WORKER_EXITED'); reject(failure('AUDIO_WORKER_EXITED')); } });
+      worker.on('error', () => failWorker('AUDIO_WORKER_FAILED'));
+      worker.on('exit', code => {
+        clearTimeout(this.loadTimer); this.clearCaptureTail(); this.ready = false; this.busy = false;
+        // A synthetic EventEmitter notification is not an exited native Worker.
+        if (worker.threadId === -1 && this.workerExitCode === undefined) { this.workerExitCode = code; this.resolveWorkerExit({ code }); }
+        if (!this.closed) failWorker('AUDIO_WORKER_EXITED');
+      });
     });
     return this.starting;
   }
@@ -254,12 +271,38 @@ class HardwareAudio extends EventEmitter {
   }
   close() {
     if (this.closing) return this.closing;
-    this.clearCaptureTail(); this.inFlight = null; this.closed = true; this.ready = false; this.epoch++; this.queue = []; this.rejectStart?.(failure('AUDIO_CLOSED'));
-    for (const item of this.speech) item.controller.abort();
-    this.closing = Promise.allSettled([...this.speech].map(item => item.promise).concat(this.worker ? this.worker.terminate() : [])).then(async () => {
-      this.worker = null; if (this.workDir) await fs.promises.rm(this.workDir, { recursive: true, force: true });
-      this.emit('state', { state: 'closed', ready: false });
-    });
+    if (!this.closed) {
+      this.closed = true; this.ready = false; this.epoch++; clearTimeout(this.loadTimer);
+      this.clearCaptureTail(); this.inFlight?.packet?.fill(0); this.inFlight = null;
+      for (const item of this.queue) item.packet?.fill(0);
+      this.queue = []; this.busy = false; this.pendingGap = false; this.rejectStart?.(failure('AUDIO_CLOSED'));
+      for (const item of this.speech) item.controller.abort();
+      // Synchronous native calls cannot service messages. Publish cancellation
+      // before postMessage so their next safe checkpoint observes it directly.
+      if (this.shutdownFlag) Atomics.store(this.shutdownFlag, 0, 1);
+      try { this.worker?.postMessage({ type: 'shutdown' }); } catch (_) { /* Only exit can confirm cleanup. */ }
+    }
+    const worker = this.worker;
+    const attempt = (async () => {
+      let timer;
+      try {
+        const [, result] = await Promise.race([
+          Promise.all([Promise.allSettled([...this.speech].map(item => item.promise)), worker ? this.workerExit : Promise.resolve({ code: 0 })]),
+          new Promise((_, reject) => { timer = setTimeout(() => reject(failure('AUDIO_WORKER_CLOSE_TIMEOUT')), this.options.workerCloseTimeoutMs || 15000); })
+        ]);
+        if (!result || result.code !== 0) throw failure('AUDIO_WORKER_EXIT_FAILED');
+        if (this.workDir) await fs.promises.rm(this.workDir, { recursive: true, force: true });
+        if (this.worker === worker) this.worker = null;
+        this.emit('state', { state: 'closed', ready: false, cleanupConfirmed: true });
+      } catch (error) {
+        this.emit('state', { state: 'cleanup-unknown', ready: false, cleanupConfirmed: false, code: error.code || 'AUDIO_CLEANUP_FAILED' });
+        throw error;
+      } finally { clearTimeout(timer); }
+    })();
+    this.closing = attempt;
+    // Preserve the resource/exit promise after a timeout. A later explicit close
+    // can join an actual late exit instead of caching an old failed wait forever.
+    attempt.catch(() => { if (this.closing === attempt) this.closing = null; });
     return this.closing;
   }
 }

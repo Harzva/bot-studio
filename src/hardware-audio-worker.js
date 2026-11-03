@@ -15,18 +15,41 @@ const root = workerData.modelDir, work = workerData.workDir;
 const wakeWindowMs = Math.min(120000, Math.max(3000, workerData.wakeWindowMs || 60000));
 const energyEndpoint = workerData.energyEndpoint === true ? new EnergyEndpoint() : null;
 const kwsFile = 'encoder-epoch-13-avg-2-chunk-8-left-64.int8.onnx';
-const send = (type, value) => parentPort.postMessage({ type, epoch, value });
-const report = code => parentPort.postMessage({ type: 'error', epoch, code });
+const shutdownFlag = workerData.shutdownBuffer ? new Int32Array(workerData.shutdownBuffer) : null;
+const canceled = new Error('AUDIO_SHUTDOWN');
+let shuttingDown = false;
+const stopping = () => shuttingDown || Boolean(shutdownFlag && Atomics.load(shutdownFlag, 0));
+function checkpoint() { if (stopping()) throw canceled; }
+function nativeCall(operation) { checkpoint(); const value = operation(); checkpoint(); return value; }
+const send = (type, value) => { if (!stopping()) parentPort.postMessage({ type, epoch, value }); };
+const report = code => { if (!stopping()) parentPort.postMessage({ type: 'error', epoch, code }); };
+function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true; session = null; suppressed = true; awakeUntil = pausedWakeMs = 0;
+  try {
+    if (manual) for (const samples of manual.frames) samples.fill(0);
+    manual = manualEnded = null; preRoll.fill(0); preRoll = new Float32Array(0);
+    energyEndpoint?.reset();
+    const oldDecoder = decoder; decoder = null; oldDecoder?.delete();
+    // Sherpa's JS wrappers expose no disposal API. Release references at a
+    // safe boundary and let the worker/event loop exit normally, never force it.
+    keywordStream = spotter = detector = recognizer = sherpa = tokens = englishLexicon = null;
+  } finally {
+    parentPort.removeAllListeners('message'); parentPort.close();
+  }
+}
 function checkedModel(relative, manifest) {
+  checkpoint();
   if (!/^[A-Za-z0-9_./-]+$/.test(relative) || relative.split('/').includes('..')) throw new Error('AUDIO_MODEL_PATH_INVALID');
   const file = path.join(root, relative), entry = manifest.files.find(row => row.path === relative);
   const stat = fs.lstatSync(file);
   if (!entry || !stat.isFile() || stat.isSymbolicLink() || stat.size !== entry.bytes || fs.realpathSync(file) !== file) throw new Error('AUDIO_MODEL_INTEGRITY');
   const hash = crypto.createHash('sha256');
   const descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-  try { const buffer = Buffer.alloc(1024 * 1024); let bytes; while ((bytes = fs.readSync(descriptor, buffer, 0, buffer.length, null))) hash.update(buffer.subarray(0, bytes)); }
+  try { const buffer = Buffer.alloc(1024 * 1024); let bytes; while ((bytes = fs.readSync(descriptor, buffer, 0, buffer.length, null))) { checkpoint(); hash.update(buffer.subarray(0, bytes)); } }
   finally { fs.closeSync(descriptor); }
   if (hash.digest('hex') !== entry.sha256) throw new Error('AUDIO_MODEL_INTEGRITY');
+  checkpoint();
   return file;
 }
 function tokenizeName(name) {
@@ -44,18 +67,20 @@ function tokenizeName(name) {
   return result;
 }
 function resetBuffers(preserveNoise = false) {
+  checkpoint();
   manualEnded = null;
   if (manual) { for (const samples of manual.frames) samples.fill(0); manual = null; }
-  decoder?.delete();
-  const OpusScript = require('opusscript'); decoder = new OpusScript(16000, 1, OpusScript.Application.VOIP);
-  detector?.reset();
-  if (spotter) keywordStream = spotter.createStream();
-  preRoll = new Float32Array(0); sinceReset = 0;
+  const oldDecoder = decoder; decoder = null; oldDecoder?.delete();
+  const OpusScript = require('opusscript'); decoder = nativeCall(() => new OpusScript(16000, 1, OpusScript.Application.VOIP));
+  if (detector) nativeCall(() => detector.reset());
+  if (spotter) keywordStream = nativeCall(() => spotter.createStream());
+  preRoll.fill(0); preRoll = new Float32Array(0); sinceReset = 0;
   metricSquares = 0; metricSamples = 0; metricPeak = 0; metricsAt = Date.now();
   energyEndpoint?.reset({ preserveNoise });
   if (energyEndpoint && session && spotter && !suppressed && awakeUntil > Date.now()) energyEndpoint.arm();
 }
 function configure(message) {
+  checkpoint();
   const previous = session, same = previous && message.session && previous.sessionId === message.session.sessionId && previous.revision === message.session.revision;
   if (!message.preserveWake || !same) { awakeUntil = 0; pausedWakeMs = 0; }
   if (message.preserveWake && same && message.suppressed && !suppressed) { pausedWakeMs = Math.max(0, awakeUntil - Date.now()); awakeUntil = 0; }
@@ -74,22 +99,22 @@ function configure(message) {
         if (!lines.length) throw new Error('AUDIO_WAKE_NAME_UNSUPPORTED');
         const keywords = lines.join('\n') + '\n';
         const file = path.join(work, 'keywords.txt'); fs.writeFileSync(file, keywords, { mode: 0o600 });
-        spotter = new sherpa.KeywordSpotter({ featConfig: { sampleRate: 16000, featureDim: 80 }, modelConfig: {
+        spotter = nativeCall(() => new sherpa.KeywordSpotter({ featConfig: { sampleRate: 16000, featureDim: 80 }, modelConfig: {
           transducer: { encoder: path.join(root, 'kws', kwsFile), decoder: path.join(root, 'kws/decoder-epoch-13-avg-2-chunk-8-left-64.onnx'), joiner: path.join(root, 'kws/joiner-epoch-13-avg-2-chunk-8-left-64.int8.onnx') },
           tokens: path.join(root, 'kws/tokens.txt'), numThreads: 1, provider: 'cpu', debug: 0
-        }, maxActivePaths: 4, numTrailingBlanks: 1, keywordsScore: 1.5, keywordsThreshold: 0.25, keywordsFile: file });
+        }, maxActivePaths: 4, numTrailingBlanks: 1, keywordsScore: 1.5, keywordsThreshold: 0.25, keywordsFile: file }));
         configuredNames = signature;
       }
     }
     resetBuffers(Boolean(message.preserveWake && same));
     send('state', { state: !session ? 'idle' : suppressed ? 'suppressed' : session.inputMode === 'ptt' ? 'ptt-idle' : awakeUntil > Date.now() ? 'awake' : 'listening', ready: Boolean(session), acousticBargeIn: false,
       supportedWakeNames, unsupportedWakeNames, ...(unsupportedWakeNames.length ? { reason: 'some-wake-names-unsupported' } : {}) });
-  } catch (_) { spotter = null; configuredNames = ''; resetBuffers(); report('AUDIO_WAKE_NAME_UNSUPPORTED'); send('state', { state: 'wake-name-unsupported', ready: false }); }
+  } catch (error) { if (stopping()) throw canceled; spotter = null; configuredNames = ''; resetBuffers(); report('AUDIO_WAKE_NAME_UNSUPPORTED'); send('state', { state: 'wake-name-unsupported', ready: false }); }
 }
 function remember(samples) {
   const max = 16000, size = Math.min(max, preRoll.length + samples.length), next = new Float32Array(size);
   const tail = preRoll.subarray(Math.max(0, preRoll.length - (size - samples.length)));
-  next.set(tail); next.set(samples, tail.length); preRoll = next;
+  next.set(tail); next.set(samples, tail.length); preRoll.fill(0); preRoll = next;
 }
 function cleanTranscript(text) {
   let value = String(text || '').replace(/<\|[^|]*\|>/g, '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 3000);
@@ -107,8 +132,10 @@ function cleanTranscript(text) {
   return /[\p{L}\p{N}]/u.test(value) ? value : '';
 }
 function commitUtterance(speech, endpointSource, details = {}) {
-  const neuralDetected = energyEndpoint ? detector.isDetected() : undefined;
-  detector.reset();
+  try {
+  checkpoint();
+  const neuralDetected = energyEndpoint ? nativeCall(() => detector.isDetected()) : undefined;
+  nativeCall(() => detector.reset());
   if (speech.length < 3200 || speech.length > 16000 * (endpointSource === 'ptt' ? 30 : 15)) return false;
   if (endpointSource === 'ptt') {
     let squares = 0; for (const value of speech) squares += value * value;
@@ -125,8 +152,10 @@ function commitUtterance(speech, endpointSource, details = {}) {
       quietFraction: details.quietFraction, longestHighRunMs: details.longestHighRunMs } : {})
   });
   send('state', { state: 'transcribing', ready: true });
-  const stream = recognizer.createStream(); stream.acceptWaveform({ sampleRate: 16000, samples: speech }); recognizer.decode(stream);
-  const text = cleanTranscript(recognizer.getResult(stream).text);
+  const stream = nativeCall(() => recognizer.createStream());
+  nativeCall(() => stream.acceptWaveform({ sampleRate: 16000, samples: speech }));
+  nativeCall(() => recognizer.decode(stream));
+  const text = cleanTranscript(nativeCall(() => recognizer.getResult(stream)).text);
   if (text) {
     send('transcript', { text, utteranceId: 'utterance-' + crypto.randomUUID() + '-' + (++utterance),
       ...(energyEndpoint || endpointSource === 'ptt' ? { endpointSource } : {}) });
@@ -134,6 +163,7 @@ function commitUtterance(speech, endpointSource, details = {}) {
   }
   send('state', { state: endpointSource === 'ptt' ? 'ptt-idle' : 'awake', ready: true });
   return true;
+  } finally { speech.fill(0); }
 }
 function finishManual(reason = 'released', stop = null) {
   const capture = manual;
@@ -173,20 +203,29 @@ function finishManual(reason = 'released', stop = null) {
 function handleAudio(packet) {
   if (!session || suppressed || session.inputMode === 'ptt' && !manual || !manual && !spotter) return;
   if (!packet.length || packet.length > 1276) throw new Error('AUDIO_PACKET_INVALID');
+  checkpoint();
   const pcm = decoder.decode(Buffer.from(packet));
+  try {
+  checkpoint();
   if (pcm.length !== 1920) throw new Error('AUDIO_FRAME_DURATION_INVALID');
   const samples = new Float32Array(960); for (let index = 0; index < samples.length; index++) samples[index] = pcm.readInt16LE(index * 2) / 32768;
-  acceptSamples(samples, 'opus');
+  try { acceptSamples(samples, 'opus'); }
+  finally { if (!manual?.frames.includes(samples)) samples.fill(0); }
+  } finally { pcm.fill(0); }
 }
 function handlePcm(packet) {
   if (!session || suppressed || session.inputMode !== 'ptt' || !manual) return;
   const pcm = Buffer.from(packet);
+  try {
   if (!pcm.length || pcm.length > 3200 || pcm.length % 2) throw new Error('AUDIO_PCM_INVALID');
   const samples = new Float32Array(pcm.length / 2);
   for (let index = 0; index < samples.length; index++) samples[index] = pcm.readInt16LE(index * 2) / 32768;
-  acceptSamples(samples, 'pcm');
+  try { acceptSamples(samples, 'pcm'); }
+  finally { if (!manual?.frames.includes(samples)) samples.fill(0); }
+  } finally { pcm.fill(0); }
 }
 function acceptSamples(samples, inputType) {
+  checkpoint();
   decodedFrames++;
   if (manual) {
     if (manual.inputType && manual.inputType !== inputType) throw new Error('AUDIO_CAPTURE_TYPE_MISMATCH');
@@ -203,67 +242,64 @@ function acceptSamples(samples, inputType) {
     metricSamples += samples.length;
     if (Date.now() - metricsAt >= 1000) {
       send('diagnostic', { decodedFrames, kwsDecodeSteps, rms: Math.sqrt(metricSquares / Math.max(1, metricSamples)), peak: metricPeak, windowSamples: metricSamples, kwsActive: awakeUntil <= Date.now(), awake: awakeUntil > Date.now(),
-        ...(energyEndpoint ? { neuralDetected: detector.isDetected(), energyEndpoint: energyEndpoint.diagnostics() } : {}) });
+        ...(energyEndpoint ? { neuralDetected: nativeCall(() => detector.isDetected()), energyEndpoint: energyEndpoint.diagnostics() } : {}) });
       metricSquares = 0; metricSamples = 0; metricPeak = 0; metricsAt = Date.now();
     }
   }
   remember(samples);
-  if (detector.isDetected() && awakeUntil) awakeUntil = Date.now() + wakeWindowMs;
+  if (nativeCall(() => detector.isDetected()) && awakeUntil) awakeUntil = Date.now() + wakeWindowMs;
   if (awakeUntil <= Date.now()) {
     if (awakeUntil) {
-      awakeUntil = 0; detector.reset(); energyEndpoint?.reset({ preserveNoise: true });
+      awakeUntil = 0; nativeCall(() => detector.reset()); energyEndpoint?.reset({ preserveNoise: true });
       if (energyEndpoint) preRoll = new Float32Array(0);
       send('state', { state: 'listening', ready: true });
     }
-    keywordStream.acceptWaveform({ sampleRate: 16000, samples });
-    while (spotter.isReady(keywordStream)) { spotter.decode(keywordStream); kwsDecodeSteps++; }
-    const match = spotter.getResult(keywordStream), index = /^wake([0-3])$/.exec(match.keyword || '');
+    nativeCall(() => keywordStream.acceptWaveform({ sampleRate: 16000, samples }));
+    while (nativeCall(() => spotter.isReady(keywordStream))) { nativeCall(() => spotter.decode(keywordStream)); kwsDecodeSteps++; }
+    const match = nativeCall(() => spotter.getResult(keywordStream)), index = /^wake([0-3])$/.exec(match.keyword || '');
     if (index && session.wakeNames[Number(index[1])]) {
       awakeUntil = Date.now() + wakeWindowMs;
       send('wake', { name: session.wakeNames[Number(index[1])] }); send('state', { state: 'awake', ready: true });
-      detector.reset();
+      nativeCall(() => detector.reset());
       energyEndpoint?.arm(preRoll);
       // Keep the same bounded feed size as live Opus frames. Feeding the full
       // one-second pre-roll at once shifts Silero's segment start and can cut
       // the first words from speech already present when the keyword fires.
       for (let offset = 0; offset < preRoll.length; offset += 960) {
-        detector.acceptWaveform(preRoll.subarray(offset, offset + 960));
+        nativeCall(() => detector.acceptWaveform(preRoll.subarray(offset, offset + 960)));
       }
-      keywordStream = spotter.createStream(); sinceReset = 0;
+      keywordStream = nativeCall(() => spotter.createStream()); sinceReset = 0;
     } else {
       energyEndpoint?.learn(samples);
-      if (++sinceReset >= 500) { keywordStream = spotter.createStream(); sinceReset = 0; }
+      if (++sinceReset >= 500) { keywordStream = nativeCall(() => spotter.createStream()); sinceReset = 0; }
     }
     return;
   }
-  detector.acceptWaveform(samples);
-  const fallback = energyEndpoint?.accept(samples, { neuralSpeech: detector.isDetected() });
+  nativeCall(() => detector.acceptWaveform(samples));
+  const fallback = energyEndpoint?.accept(samples, { neuralSpeech: nativeCall(() => detector.isDetected()) });
   let committed = false;
   try {
-    while (!detector.isEmpty()) {
-      const segment = detector.front(false);
-      const speech = new Float32Array(segment.samples); detector.pop();
+    while (!nativeCall(() => detector.isEmpty())) {
+      const segment = nativeCall(() => detector.front(false));
+      const speech = new Float32Array(segment.samples);
+      try {
+      nativeCall(() => detector.pop());
       // A completed utterance is a natural recurrent-state boundary. Retaining
       // Silero's state from a loud previous turn can mask a much quieter next
       // turn even though that same waveform is detected by a fresh detector.
       // Only one 60ms frame is accepted at a time; no later utterance is buffered
       // here while synchronous ASR runs. Keep the copied PCM, reset VAD only.
       if (commitUtterance(speech, 'neural')) committed = true;
+      } finally { speech.fill(0); }
     }
     if (fallback && !committed) commitUtterance(fallback.samples, 'energy', fallback);
   } finally { fallback?.samples.fill(0); }
 }
-try {
-  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
-  if (manifest.schema !== 'openbot.hardware-audio-models/1' || !Array.isArray(manifest.files)) throw new Error('AUDIO_MODELS_NOT_PREPARED');
-  const files = ['asr/model.int8.onnx', 'asr/tokens.txt', 'vad/silero_vad.onnx', 'kws/' + kwsFile, 'kws/decoder-epoch-13-avg-2-chunk-8-left-64.onnx', 'kws/joiner-epoch-13-avg-2-chunk-8-left-64.int8.onnx', 'kws/tokens.txt', 'kws/en.phone'];
-  for (const file of files) checkedModel(file, manifest);
-  tokens = new Set(fs.readFileSync(path.join(root, 'kws/tokens.txt'), 'utf8').split(/\r?\n/).map(line => line.split(/\s+/)[0]).filter(Boolean));
-  englishLexicon = new Map(fs.readFileSync(path.join(root, 'kws/en.phone'), 'utf8').split(/\r?\n/).filter(Boolean).map(line => { const [word, ...phones] = line.trim().split(/\s+/); return [word.toUpperCase(), phones]; }));
-  sherpa = require('sherpa-onnx-node');
-  recognizer = new sherpa.OfflineRecognizer({ featConfig: { sampleRate: 16000, featureDim: 80 }, modelConfig: { senseVoice: { model: path.join(root, 'asr/model.int8.onnx'), language: 'auto', useInverseTextNormalization: 1 }, tokens: path.join(root, 'asr/tokens.txt'), numThreads: 2, provider: 'cpu', debug: 0 } });
-  detector = new sherpa.Vad({ sileroVad: { model: path.join(root, 'vad/silero_vad.onnx'), threshold: 0.5, minSilenceDuration: 0.6, minSpeechDuration: 0.2, maxSpeechDuration: 15, windowSize: 512 }, sampleRate: 16000, numThreads: 1, provider: 'cpu', debug: 0 }, 20);
-  parentPort.on('message', message => {
+function handleMessage(message) {
+    if (message?.type === 'shutdown' || stopping()) { message?.packet?.fill(0); shutdown(); return; }
+    if (!message || typeof message !== 'object') return;
+    try {
+    checkpoint();
     if (message.type === 'reset') { configure(message); return; }
     if (message.type === 'keepalive' && message.epoch === epoch && session && Number.isSafeInteger(message.milliseconds) && message.milliseconds >= 1000 && message.milliseconds <= 120000) {
       if (suppressed) pausedWakeMs = Math.max(pausedWakeMs, message.milliseconds);
@@ -283,10 +319,33 @@ try {
         if (message.type === 'pcm') handlePcm(message.packet); else handleAudio(message.packet);
       }
     }
-    catch (error) { report(/^AUDIO_[A-Z_]+$/.test(error.message) ? error.message : 'AUDIO_RECOGNITION_FAILED'); resetBuffers(); }
-    finally { parentPort.postMessage({ type: 'ack', epoch }); }
-  });
+    catch (error) { if (stopping()) throw canceled; report(/^AUDIO_[A-Z_]+$/.test(error.message) ? error.message : 'AUDIO_RECOGNITION_FAILED'); resetBuffers(); }
+    finally { if (!stopping()) parentPort.postMessage({ type: 'ack', epoch }); }
+    } catch (error) {
+      if (!stopping()) throw error;
+    } finally {
+      message.packet?.fill(0);
+      if (stopping()) shutdown();
+    }
+}
+// Install before synchronous initialization; the shared flag also works while
+// this listener cannot run, including a model constructor or inference call.
+parentPort.on('message', handleMessage);
+try {
+  checkpoint();
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+  if (manifest.schema !== 'openbot.hardware-audio-models/1' || !Array.isArray(manifest.files)) throw new Error('AUDIO_MODELS_NOT_PREPARED');
+  const files = ['asr/model.int8.onnx', 'asr/tokens.txt', 'vad/silero_vad.onnx', 'kws/' + kwsFile, 'kws/decoder-epoch-13-avg-2-chunk-8-left-64.onnx', 'kws/joiner-epoch-13-avg-2-chunk-8-left-64.int8.onnx', 'kws/tokens.txt', 'kws/en.phone'];
+  for (const file of files) checkedModel(file, manifest);
+  tokens = new Set(fs.readFileSync(path.join(root, 'kws/tokens.txt'), 'utf8').split(/\r?\n/).map(line => line.split(/\s+/)[0]).filter(Boolean));
+  englishLexicon = new Map(fs.readFileSync(path.join(root, 'kws/en.phone'), 'utf8').split(/\r?\n/).filter(Boolean).map(line => { const [word, ...phones] = line.trim().split(/\s+/); return [word.toUpperCase(), phones]; }));
+  checkpoint();
+  sherpa = require('sherpa-onnx-node');
+  recognizer = nativeCall(() => new sherpa.OfflineRecognizer({ featConfig: { sampleRate: 16000, featureDim: 80 }, modelConfig: { senseVoice: { model: path.join(root, 'asr/model.int8.onnx'), language: 'auto', useInverseTextNormalization: 1 }, tokens: path.join(root, 'asr/tokens.txt'), numThreads: 2, provider: 'cpu', debug: 0 } }));
+  detector = nativeCall(() => new sherpa.Vad({ sileroVad: { model: path.join(root, 'vad/silero_vad.onnx'), threshold: 0.5, minSilenceDuration: 0.6, minSpeechDuration: 0.2, maxSpeechDuration: 15, windowSize: 512 }, sampleRate: 16000, numThreads: 1, provider: 'cpu', debug: 0 }, 20));
+  checkpoint();
   parentPort.postMessage({ type: 'ready' });
 } catch (error) {
-  parentPort.postMessage({ type: 'fatal', code: /^AUDIO_[A-Z_]+$/.test(error.message) ? error.message : 'AUDIO_MODELS_UNAVAILABLE' });
+  if (!stopping()) parentPort.postMessage({ type: 'fatal', code: /^AUDIO_[A-Z_]+$/.test(error.message) ? error.message : 'AUDIO_MODELS_UNAVAILABLE' });
+  shutdown();
 }

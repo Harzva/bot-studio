@@ -13,7 +13,7 @@ const session = revision => ({ sessionId: 'owned-audio-test', revision, wakeName
 function fixture(t, options = {}) {
   const dir = temporary(t), workerPath = path.join(dir, 'worker.js');
   fs.writeFileSync(workerPath, `const {parentPort}=require('node:worker_threads');let epoch=0;
-parentPort.on('message',m=>{if(m.type==='reset'){epoch=m.epoch;parentPort.postMessage({type:'state',epoch,value:{state:m.suppressed?'suppressed':'listening',ready:true,preserveWake:m.preserveWake}});return;}
+parentPort.on('message',m=>{if(m.type==='shutdown'){parentPort.close();return;}if(m.type==='reset'){epoch=m.epoch;parentPort.postMessage({type:'state',epoch,value:{state:m.suppressed?'suppressed':'listening',ready:true,preserveWake:m.preserveWake}});return;}
 if(m.type==='keepalive'){parentPort.postMessage({type:'state',epoch,value:{state:'awake',ready:true,extended:m.milliseconds}});return;}
 if(m.type==='audio'){const captured=m.epoch;setTimeout(()=>{parentPort.postMessage({type:'transcript',epoch:captured,value:{text:'owned fixture transcript '+m.packet[0],utteranceId:'fixture-utterance'}});parentPort.postMessage({type:'ack',epoch:captured});},${options.workerDelayMs || 120});}});
 setTimeout(()=>parentPort.postMessage({type:'ready'}),10);`);

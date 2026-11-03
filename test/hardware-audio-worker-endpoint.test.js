@@ -11,6 +11,7 @@ const source = fs.readFileSync(path.join(__dirname, '../src/hardware-audio-worke
 const identity = revision => ({ sessionId: 'endpoint-owned-session', revision, wakeNames: ['小辉小辉'], sampleRate: 16000, frameDurationMs: 60 });
 
 function fixture(options = {}) {
+  const shutdownFlag = options.shutdownFlag || new Int32Array(new SharedArrayBuffer(4));
   const control = { now: 1000, amplitude: 0.0015, wakeNext: false, neuralNext: false,
     neuralDetected: options.neuralDetected === true, texts: [], decodes: [], messages: [], feeds: [] };
   const files = ['asr/model.int8.onnx', 'asr/tokens.txt', 'vad/silero_vad.onnx',
@@ -20,22 +21,27 @@ function fixture(options = {}) {
     ...pinyin('小辉小辉', { type: 'array', pattern: 'final', toneType: 'symbol' })])].map((value, i) => value + ' ' + i).join('\n');
   const fakeFs = {
     readFileSync(file) {
-      if (file.endsWith('manifest.json')) return JSON.stringify({ schema: 'openbot.hardware-audio-models/1', files: files.map(path => ({ path, bytes: 1, sha256: 'owned-fixture' })) });
+      if (file.endsWith('manifest.json')) { options.onNative?.('manifest', control); return JSON.stringify({ schema: 'openbot.hardware-audio-models/1', files: files.map(path => ({ path, bytes: 1, sha256: 'owned-fixture' })) }); }
       if (file.endsWith('kws/tokens.txt')) return tokenText;
       if (file.endsWith('kws/en.phone')) return 'ECHO EH K OW';
       throw new Error('Unexpected fixture file ' + file);
     },
     lstatSync: () => ({ isFile: () => true, isSymbolicLink: () => false, size: 1 }),
-    realpathSync: file => file, openSync: () => 1, readSync: () => 0, closeSync() {}, writeFileSync() {},
+    realpathSync: file => file, openSync: () => 1, readSync: () => { control.hashReads=(control.hashReads||0)+1; options.onNative?.('model.read', control); return 0; }, closeSync() {}, writeFileSync() {},
     constants: { O_RDONLY: 0, O_NOFOLLOW: 0 }
   };
   class Opus {
-    decode() { const result = Buffer.alloc(1920); for (let i = 0; i < 960; i++) result.writeInt16LE(Math.round((i % 2 ? 1 : -1) * (control.frameAmplitudes?.[Math.floor(i / 320)] ?? control.amplitude) * 32768), i * 2); return result; }
-    delete() {}
+    constructor() { control.decoderCreated = (control.decoderCreated || 0) + 1; }
+    decode() { const result = Buffer.alloc(1920); for (let i = 0; i < 960; i++) result.writeInt16LE(Math.round((i % 2 ? 1 : -1) * (control.frameAmplitudes?.[Math.floor(i / 320)] ?? control.amplitude) * 32768), i * 2); control.decodedPcm = result; options.onNative?.('opus.decode', control); return result; }
+    delete() {
+      if (this.deleted) { control.doubleDeletes = (control.doubleDeletes || 0) + 1; throw Error('Synthetic non-idempotent Opus double delete'); }
+      this.deleted = true; control.decoderDeletes = (control.decoderDeletes || 0) + 1; control.decoderDeleted = true;
+      options.onNative?.('opus.delete', control);
+    }
   }
   Opus.Application = { VOIP: 1 };
   class Vad {
-    constructor() { this.queue = []; }
+    constructor() { this.queue = []; options.onNative?.('vad.construct', control); }
     acceptWaveform(samples) {
       control.feeds.push(samples.length);
       if (control.neuralNext) { control.neuralNext = false; this.queue.push({ samples: new Float32Array(6400).fill(0.005) }); }
@@ -52,14 +58,16 @@ function fixture(options = {}) {
     getResult() { const result = { keyword: control.wakeNext ? 'wake0' : '' }; control.wakeNext = false; return result; }
   }
   class OfflineRecognizer {
+    constructor() { options.onNative?.('recognizer.construct', control); }
     createStream() { return { acceptWaveform({ samples }) { this.samples = samples; } }; }
     decode(stream) {
       control.lastSpeech = stream.samples;
       control.decodes.push({ samples: stream.samples.length, peak: Math.max(...stream.samples.subarray(0, 16000).map(Math.abs)) });
       if (control.failNext) { control.failNext = false; control.failedSpeech = stream.samples; throw new Error('Owned inference failure'); }
       stream.text = control.texts.shift() ?? '我正在测试语音识别';
+      options.onNative?.('recognizer.decode', control);
     }
-    getResult(stream) { return { text: stream.text }; }
+    getResult(stream) { control.resultReads = (control.resultReads || 0) + 1; return { text: stream.text }; }
   }
   class ObservedEndpoint extends EnergyEndpoint {
     _finish(reason) { const result = super._finish(reason); control.endpointCopy = result.samples; return result; }
@@ -67,8 +75,8 @@ function fixture(options = {}) {
   let handler;
   const sandbox = { Buffer, Float32Array, Date: { now: () => control.now },
     require(name) {
-      if (name === 'node:worker_threads') return { parentPort: { on(type, fn) { assert.equal(type, 'message'); handler = fn; }, postMessage(value) { if (value.type === 'captureTailCompleted' && value.value.outcome === 'released') control.erasedAtTail = control.lastSpeech.every(sample => sample === 0); control.messages.push(value); options.onMessage?.(value); } },
-        workerData: { modelDir: '/owned-models', workDir: '/owned-work', wakeWindowMs: options.wakeWindowMs || 60000, energyEndpoint: options.enabled !== false, diagnostics: true } };
+      if (name === 'node:worker_threads') return { parentPort: { on(type, fn) { assert.equal(type, 'message'); handler = fn; }, removeAllListeners(type) { assert.equal(type,'message'); control.listenerRemoved=true; }, close() { control.portClosed=true; }, postMessage(value) { if (value.type === 'captureTailCompleted' && value.value.outcome === 'released') control.erasedAtTail = control.lastSpeech.every(sample => sample === 0); control.messages.push(value); options.onMessage?.(value); } },
+        workerData: { modelDir: '/owned-models', workDir: '/owned-work', shutdownBuffer: shutdownFlag.buffer, wakeWindowMs: options.wakeWindowMs || 60000, energyEndpoint: options.enabled !== false, diagnostics: true } };
       if (name === 'node:fs') return fakeFs;
       if (name === 'node:crypto') return { createHash: () => ({ update() {}, digest: () => 'owned-fixture' }), randomUUID: () => 'owned-uuid' };
       if (name === 'opusscript') return Opus;
@@ -79,12 +87,12 @@ function fixture(options = {}) {
   };
   vm.createContext(sandbox);
   vm.runInContext(source + '\nthis.cleanForTest = cleanTranscript;', sandbox, { filename: 'hardware-audio-worker.js' });
-  assert(control.messages.some(value => value.type === 'ready'));
+  if (!options.expectInitShutdown) assert(control.messages.some(value => value.type === 'ready'));
   let epoch = 1;
   const reset = (session = identity(1), suppressed = false, preserveWake = false) => {
     handler({ type: 'reset', epoch, session, suppressed, preserveWake });
   };
-  reset();
+  if (!options.expectInitShutdown) reset();
   const feed = (amplitude, count = 1, { advanceMs = 60, staleEpoch = null, frameAmplitudes = null } = {}) => {
     for (let i = 0; i < count; i++) {
       control.amplitude = amplitude; control.frameAmplitudes = frameAmplitudes; control.now += advanceMs;
@@ -92,7 +100,7 @@ function fixture(options = {}) {
     }
   };
   const wake = () => { feed(0.0015, 10); control.wakeNext = true; feed(0.0015); };
-  return { control, feed, wake, reset, message: value => handler(value), command: (type, extra = {}) => { if (type === 'manualStart') control.captureId = extra.captureId; handler({ type, epoch, ...extra }); }, clean: value => sandbox.cleanForTest(value),
+  return { control, feed, wake, reset, shutdownFlag, message: value => handler(value), command: (type, extra = {}) => { if (type === 'manualStart') control.captureId = extra.captureId; handler({ type, epoch, ...extra }); }, clean: value => sandbox.cleanForTest(value),
     setEpoch(value) { epoch = value; },
     transcripts: () => control.messages.filter(value => value.type === 'transcript'),
     states: () => control.messages.filter(value => value.type === 'state').map(value => value.value.state),

@@ -11,7 +11,7 @@ async function fixture(t, options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audio-tail-'));
   const workerPath = path.join(dir, 'worker.js');
   fs.writeFileSync(workerPath, `const {parentPort}=require('node:worker_threads');let resets=0;
-parentPort.on('message',message=>{if(message.type==='reset'&&${options.configureError === true}){
+parentPort.on('message',message=>{if(message.type==='shutdown'){parentPort.close();return;}if(message.type==='reset'&&${options.configureError === true}){
 parentPort.postMessage({type:'diagnostic',epoch:message.epoch,value:{resets:++resets}});
 parentPort.postMessage({type:'error',epoch:message.epoch,code:'AUDIO_WAKE_NAME_UNSUPPORTED'});
 parentPort.postMessage({type:'state',epoch:message.epoch,value:{state:'wake-name-unsupported',ready:false}});

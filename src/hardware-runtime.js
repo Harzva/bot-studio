@@ -282,7 +282,10 @@ class HardwareRuntime {
         }
       },
       () => !this.sharedSpeechProvider && this.localRuntime?.close(),
-      () => this.voiceStartPromise,
+      // Join startup before releasing ownership. Its earlier cleanup failure is
+      // retained as diagnostic history; this attempt must still independently
+      // succeed in voice/audio.close above, including a real late worker exit.
+      () => Promise.resolve(this.voiceStartPromise).catch(error => { this.voiceStartupCleanupError = error; }),
       () => this.localStartPromise
     ]);
   }
@@ -306,10 +309,16 @@ class HardwareRuntime {
     if (!this.closePromise) {
       try { this.cleanupTarget = this.getTarget(); } catch (_) { this.cleanupTarget = null; }
       this.closed = true;
-      this.closePromise = (async () => {
-        await settleHardwareCleanup([() => this.startPromise, () => this.disposeResources()]);
+      const attempt = (async () => {
+        await settleHardwareCleanup([
+          () => Promise.resolve(this.startPromise).catch(error => { this.startupCleanupError = error; }),
+          () => this.disposeResources()
+        ]);
+        this.cleanupError = null;
         this.manager.notify();
       })();
+      this.closePromise = attempt;
+      attempt.catch(() => { if (this.closePromise === attempt) this.closePromise = null; });
     }
     return this.closePromise;
   }

@@ -15,7 +15,7 @@ async function until(predicate) { for (let i = 0; i < 300 && !predicate(); i++) 
 function deferred() { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 async function fixture(t, options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-tail-')), workerPath = path.join(dir, 'worker.js');
-  fs.writeFileSync(workerPath, "const {parentPort}=require('node:worker_threads');parentPort.on('message',()=>{});parentPort.postMessage({type:'ready'});");
+  fs.writeFileSync(workerPath, "const {parentPort}=require('node:worker_threads');parentPort.on('message',m=>{if(m.type==='shutdown')parentPort.close();});parentPort.postMessage({type:'ready'});");
   const audio = new HardwareAudio({ workerPath }); await audio.start();
   const physical = { deviceId: 'd', sessionId: 's', generation: 1 }, gateway = new EventEmitter(), sent = [], held = [];
   let target = { id: 'bot-a', name: '灰灰' }, holdTail = options.holdTail === true;
@@ -31,7 +31,11 @@ async function fixture(t, options = {}) {
   production.control.amplitude = options.amplitude ?? 0.005;
   // Preserve an asynchronous FIFO just like worker_threads, including ordered
   // transcript -> completed tail -> ACK delivery from the actual handler.
-  audio.worker.postMessage = message => setImmediate(() => production.message(structuredClone(message)));
+  const postToFixtureThread = audio.worker.postMessage.bind(audio.worker);
+  audio.worker.postMessage = message => {
+    if (message.type === 'shutdown') postToFixtureThread(message);
+    setImmediate(() => production.message(structuredClone(message)));
+  };
   Object.assign(gateway, { status: () => ({}), start: async () => {}, close: async () => {}, cancelSpeech() {},
     getPttCapabilities: () => ({ version: 2, limit_policy: 'cancel', stop_reasons: true }),
     getToolSchemas: () => [{ name: 'self.openbot.set_ptt' }], call: async (deviceId, tool, args) => { calls.push({ deviceId, tool, args }); return { ok: true }; } });

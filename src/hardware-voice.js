@@ -498,14 +498,18 @@ class HardwareVoice extends EventEmitter {
   changed() { this.emit('changed', this.snapshot()); }
   close() {
     if (this.closing) return this.closing;
+    if (!this.closed) {
     this.closed = true; clearInterval(this.timer); this.invalidateTurn('closed');
     for (const [emitter, name, handler] of this.listeners) emitter.removeListener(name, handler);
     this.listeners = [];
     this.session = null; this.audioState = 'closed'; this.changed();
-    this.closing = Promise.allSettled([this.cancelPending?.catch(() => {}), this.audio.close(), this.ownGateway ? this.gateway.close() : undefined]).then(results => {
+    }
+    const attempt = Promise.allSettled([this.cancelPending?.catch(() => {}), this.audio.close(), this.ownGateway ? this.gateway.close() : undefined]).then(results => {
       const failure = results.find(result => result.status === 'rejected');
       if (failure) throw failure.reason;
     });
+    this.closing = attempt;
+    attempt.catch(() => { if (this.closing === attempt) this.closing = null; });
     return this.closing;
   }
 }
