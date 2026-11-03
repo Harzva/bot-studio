@@ -11,6 +11,8 @@ const { ExecutorCatalog } = require('../src/executor-catalog');
 const { ExecutorService } = require('../src/executor-service');
 const { ExecutorDispatch } = require('../src/executor-dispatch');
 const { CodexHomeRuntime } = require('../src/codex-home-runtime');
+const { Store } = require('../src/store');
+const { DesktopTools } = require('../src/desktop-tools');
 const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 function sourceBlock(start, end) {
   const a = source.indexOf(start), b = source.indexOf(end, a);
@@ -29,12 +31,14 @@ async function nativeFixture(t, { missingHome = false, staleIdentity = false, tu
     agent: { id: 'codex', name: 'Codex', transport: 'appserver', model: '' }, permissionRevision: 0, settingsRevision: 0,
     executorBinding: { schema: 1, executorId: 'agent:codex', transport: 'appserver', model: '', revision: 0, generation: 0,
       ...(!missingHome ? { codexHomeId: homes[0].id, codexHomeIdentity: staleIdentity ? '0:0' : homes[0].identity } : {}) } }] };
+  const store = new Store(path.join(root, 'profile'));
+  assert.equal(store.save(currentState).ok, true);
   const catalog = new ExecutorCatalog({ runtime: { CATALOG: [spec], getSpec: id => id === 'codex' ? spec : undefined,
     detectAgents: async () => [{ id: 'codex', installed: true, path: bin }] }, env: { PATH: root, OPENBOT_CODEX_APP_SERVER_BIN: bin },
     resolveCodexHome: async id => homes.find(home => home.id === id) });
   const dispatch = new ExecutorDispatch();
   const service = new ExecutorService({ catalog, getState: () => currentState, commitState: next => {
-    currentState = structuredClone(next); if (context) context.currentState = currentState; return { ok: true };
+    currentState = structuredClone(next); if (context) context.currentState = currentState; return store.save(currentState);
   }, authorize: () => true, checkpoint: () => ({ schema: 1, fixture: true }) });
   const runtime = new CodexHomeRuntime({ dir: path.join(root, 'sessions'), resolveHome: async id => homes.find(home => home.id === id),
     runTurn: async options => {
@@ -49,10 +53,11 @@ async function nativeFixture(t, { missingHome = false, staleIdentity = false, tu
     assertExecutionOpen() {}, agentDriver: require('../src/agent-driver'), dshHost: { runAgentTools: () => { throw new Error('unexpected API execution'); } },
     executorService: service, executorDispatch: dispatch, executionTarget: () => ({}),
     assertTaskBot: options => assert.equal(options.botId, 'bot-a'), assertWorkspaceDispatch() {}, agents,
-    currentState, hasWorkspaceBinding: () => false, codexHomesRuntime: () => runtime,
+    currentState, desktopTools: new DesktopTools({ store }), hasWorkspaceBinding: () => false, codexHomesRuntime: () => runtime,
     agentWorkspace: { run: options => { legacy.push(['workspace', options]); return {}; } },
     agentRuntime: { run: options => { legacy.push(['run', options]); return {}; }, runOnce: options => { legacy.push(['runOnce', options]); return {}; } } };
   vm.createContext(context);
+  vm.runInContext(sourceBlock('function guardBotGeneratedOutput(', '\nfunction emitDesktopTerminal('), context);
   vm.runInContext(sourceBlock('  executionHost = new LocalExecutionHost(', '\n  agentWorkspace = new AgentWorkspaceService('), context);
   t.after(async () => { await runtime.closeAll(); fs.rmSync(root, { recursive: true, force: true }); });
   const options = extra => ({ botId: 'bot-a', spec, model: '', transport: 'appserver', cwd: root, prompt: 'fixture prompt', ...extra });

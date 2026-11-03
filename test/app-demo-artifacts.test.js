@@ -9,8 +9,7 @@ const { execFileSync } = require('node:child_process');
 const { Store } = require('../src/store');
 const viewer = require('../src/file-viewer');
 const { publishDemoArtifacts, LIMITS } = require('../src/app-demo-artifacts');
-const parent = fs.realpathSync(require('node:os').tmpdir());
-assert(!parent.startsWith('/Volumes/'), 'App demo fixtures require internal-disk TMPDIR');
+const parent = require('./ssd-tmp-fixture')();
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(parent, 'fixture-')); fs.chmodSync(dir, 0o700);

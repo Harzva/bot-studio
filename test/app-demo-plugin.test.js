@@ -10,8 +10,7 @@ const { syncBuiltinESMExports } = require('node:module');
 const { DesktopCapturePluginManager } = require('../src/desktop-capture-plugin-manager');
 const { resolveDshRuntimeModule } = require('../src/dsh-module');
 const source = path.resolve(__dirname, '../plugins/desktop-capture');
-const parent = fs.realpathSync(require('node:os').tmpdir());
-assert(!parent.startsWith('/Volumes/'), 'App demo fixtures require internal-disk TMPDIR');
+const parent = require('./ssd-tmp-fixture')();
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 function cleanup(dir) {
   fs.chmodSync(dir, 0o700);

@@ -6,6 +6,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const os = require('node:os');
+const { Store } = require('../src/store');
+const { DesktopTools } = require('../src/desktop-tools');
+const { compactModelMessages } = require('../src/context-compact');
 const { BrowserRecordingHost } = require('../src/browser-recording-host');
 const { createAppObservationTool } = require('../src/app-observation-tools');
 const { BROWSER_TOOLS } = require('../src/delegation');
@@ -75,7 +79,15 @@ function fixture(t) {
   host.start = (botId, options) => { state.starts.push({ botId, options }); return start(botId, options); };
   const bot = { id: 'alpha', toolsEnabled: true, agent: { id: 'fixture-agent', transport: 'cli', model: 'fixture-model' },
     messages: [{ id: 'saved-user', role: 'user', text: 'Record the current browser' }] };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'recording-scope-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = new Store(dir);
+  assert.equal(store.save({ bots: [bot] }).ok, true);
+  const outputTools = new DesktopTools({ store });
   const sandbox = {
+    compactModelMessages,
+    // Reply speech is inactive in this recording/cleanup boundary fixture.
+    syncReplySpeechContext() {},
     hardwareRuntime: null,
     AbortController, AbortSignal, process, Map, Set, console, screens,
     toolLib: { checkAbort: signal => { if (signal?.aborted) throw fail('ABORTED'); } },
@@ -87,7 +99,8 @@ function fixture(t) {
     getGameRoomRecordingHost: async () => ({}),
     stopAppRecording: (botId, id) => host.stop(botId, id),
     browserFileRuns: new Map(), browserFileFactories: new Map(),
-    desktopTools: { assertScope: (caller, id) => assert.equal(caller, id), depsFor: () => ({}) },
+    desktopTools: { assertScope: (caller, id) => assert.equal(caller, id), depsFor: () => ({}),
+      guardMemoryOutput: (id, text) => outputTools.guardMemoryOutput(id, text) },
     delegation: { BROWSER_TOOLS },
     actionLedger: { open: () => ({ id: 'action-task' }), inspect: () => ({ id: 'action-task' }),
       finish: (...args) => state.events.push(['ledger-finish', ...args]) },
@@ -99,7 +112,7 @@ function fixture(t) {
     toolRuns: new Map(), streams: new Map(), screenClaims: new Map(), currentState: { bots: [bot] },
     botById: id => sandbox.currentState.bots.find(value => value.id === id),
     contractForMessage: () => ({}), sendWorkbench() {}, appObservationPrompt: () => [],
-    store: { ensureSpace: () => '/fixture-owned-space', save: value => { state.saved.push(value); return { ok: true }; } },
+    store: { ensureSpace: id => store.ensureSpace(id), save: value => { state.saved.push(value); return store.save(value); } },
     checkActionCompletion: async () => ({ status: 'confirmed' }), uiText: (_zh, en) => en,
     closeBrowserFileRun: id => state.events.push(['file-close', id]),
     finishCompanionRun: (_id, controller) => state.events.push(['finished', controller.cleanupError?.code]),

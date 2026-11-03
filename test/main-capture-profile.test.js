@@ -11,7 +11,7 @@ assert(first >= 0 && last > first);
 function fixture() {
   const context = { executionClosing: false, marketFleetService:null, gameSpaceService:null, gameMarket:null, gameRoomRecordingHost:null, projectWatchDesktop:null, appRecording: null, capturePluginManager: null,
     browserRecordingHost: null, desktopPluginHost: null, localDiscoveryHost: null, projectCollaborationHost: null, magpieManager: null, superterminalManager: null, supervisor: null,
-    botServiceManager: null, feishuManager: null, desktopSteering: null, cloudOnboarding: null,
+    botServiceManager: null, feishuManager: null, desktopSteering: null, cloudOnboarding: null, cliBridgeHost: () => ({ isBusy: () => false }),
     streams: new Set(), toolRuns: new Set(), screenClaims: new Set(), healthChecks: new Set(), executions: new Set(),
     hub: { chains: new Set(), turns: new Set(), pendingBindings: new Set() }, board: { list: () => [] } };
   vm.createContext(context); vm.runInContext(source.slice(first, last), context);
