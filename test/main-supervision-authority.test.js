@@ -11,7 +11,9 @@ function authorityFixture(){
 }
 test('owner IPC permission handlers reject other windows and subframes before any setter call',()=>{
  const f=authorityFixture(),ipc=new Map(),sender={mainFrame:{}},sandbox={profileWriteBlocked:false,unifiedProfileShutdownFence:false,executionClosing:false,OWNER_SETTING_CHANNELS:require('../src/agent-settings-owner-actions').OWNER_SETTING_CHANNELS,ownerSettingHandlers:new Map(),ipcMain:{handle:(k,h)=>ipc.set(k,h)},win:{webContents:sender,isDestroyed:()=>false},supervisionAuthority:f.authority,assertExecutionOpen(){}};
- vm.runInNewContext(slice('  const handle = (channel, handler)',"  handle('app:info',")+slice("  handle('supervision-permission:get'","  handle('supervision:list'"),sandbox);
+ // Register the actual owner-window wrapper and supervision handlers only;
+ // unrelated account/voice factories between them are outside this fixture.
+ vm.runInNewContext(slice('  const handle = (channel, handler)','  for (const [channel, method] of Object.entries({')+slice("  handle('supervision-permission:get'","  handle('supervision:list'"),sandbox);
  const set=ipc.get('supervision-permission:set');
  for(const e of [{sender:{},senderFrame:{}},{sender,senderFrame:{}}])assert.throws(()=>set(e,{botId:'owner',enabled:false,expectedRevision:1}),/拒绝非工作台/);
  assert.equal(f.authority.get({botId:'owner'}).enabled,true);
@@ -33,22 +35,25 @@ test('only the managed owner window personal API entry issues opaque supervision
 });
 test('real native deferred runner sends minimal task projection and revalidates at process start and late result',async()=>{
  const runnerSource=slice('function runLocalQueuedTask(task, ctx) {','\nfunction runApiQueuedTask');
- let authorized=true,captured,finish=0;
- const sandbox={tasksLib,Promise,assertTaskBot:()=>{if(!authorized)throw new Error('revoked');},recordBotCall(){},toolLib:require('../src/tools'),executionTarget:()=>({}),executionHost:{requireCapability(){},runNativeTask:async options=>{captured=options;return{text:'late result'};}},agents:{getSpec:()=>({id:'codex'}),composePrompt:()=>assert.fail('private context compose')},botDirectoryContext:{prepend:()=>assert.fail('private context prepend')},currentState:{bots:[{id:'worker',persona:'PRIVATE'}]},toolHistory:{begin(){},finish(){finish++;}},trackExecution:p=>p};
+ let authorized=true,captured,finish=0,guardCalls=0;
+ // Output filtering has its own real-service suite. This fixture observes that
+ // the actual runner reaches that adapter only after the authority recheck.
+ const sandbox={guardBotGeneratedResult:(id,result)=>{assert.equal(id,'worker');assert.equal(authorized,true);guardCalls++;return result;},tasksLib,Promise,assertTaskBot:()=>{if(!authorized)throw new Error('revoked');},recordBotCall(){},toolLib:require('../src/tools'),executionTarget:()=>({}),executionHost:{requireCapability(){},runNativeTask:async options=>{captured=options;return{text:'late result'};}},agents:{getSpec:()=>({id:'codex'}),composePrompt:()=>assert.fail('private context compose')},botDirectoryContext:{prepend:()=>assert.fail('private context prepend')},currentState:{bots:[{id:'worker',persona:'PRIVATE'}]},toolHistory:{begin(){},finish(){finish++;}},trackExecution:p=>p};
  const run=vm.runInNewContext('('+runnerSource+')',sandbox);
  const task={id:'mission_worker',botId:'worker',supervisionMissionId:'mission',instruction:'task only',prompt:'PRIVATE injected stored prompt',hostId:'local',agentId:'codex',transport:'cli'};
  await run(task,{signal:new AbortController().signal});
  assert(!captured.prompt.includes('PRIVATE'));assert(captured.prompt.includes('task only'));
  authorized=false;assert.throws(()=>captured.beforeExecute(),/revoked/);
  authorized=true;sandbox.executionHost.runNativeTask=async options=>{authorized=false;return{text:'untrusted late result'};};
- await assert.rejects(run(task,{signal:new AbortController().signal}),/revoked/);assert.equal(finish,2);
+ await assert.rejects(run(task,{signal:new AbortController().signal}),/revoked/);assert.equal(finish,2);assert.equal(guardCalls,1);
 });
 test('supervision tool whitelist is additional to personal scope without broadening management defaults',()=>{
  const block=slice('    allowedTools: selfOnly ?', '\n    deps: { ...(!selfOnly');
  const expression=block.slice(block.indexOf(':')+1).trim().replace(/,$/,'');
  const toolLib={TOOLS:[{name:'bots_list'},{name:'tasks_dispatch'},...SUPERVISION_TOOLS.map(name=>({name}))]};
  const phoneTools=vm.runInNewContext(source.match(/const FEISHU_PHONE_TOOLS = (\[[^;]+\]);/)[1]);
- const evaluate=run=>vm.runInNewContext('('+expression+')',{run,selfOnly:false,currentState:{primaryBotId:'brain'},delegation:{BROWSER_TOOLS:['browser_snapshot']},SETTINGS_TOOL_NAMES:['settings_describe'],FEISHU_PHONE_TOOLS:phoneTools,toolLib,SUPERVISION_TOOLS});
+ const appTools=vm.runInNewContext(source.match(/const APP_CONNECTION_TOOLS = (\[[^;]+\]);/)[1]);
+ const evaluate=run=>vm.runInNewContext('('+expression+')',{run,selfOnly:false,currentState:{primaryBotId:'brain'},delegation:{BROWSER_TOOLS:['browser_snapshot']},SETTINGS_TOOL_NAMES:['settings_describe'],FEISHU_PHONE_TOOLS:phoneTools,APP_CONNECTION_TOOLS:appTools,toolLib,SUPERVISION_TOOLS});
  const ordinary=evaluate({botId:'owner'});assert(!ordinary.includes('bots_list'));assert(!ordinary.includes('supervision_start'));
  const granted=evaluate({botId:'owner',supervisionScope:{}});assert(granted.includes('supervision_start'));assert(!granted.includes('tasks_dispatch'));
  assert(!evaluate({botId:'brain'}).includes('supervision_start'));
