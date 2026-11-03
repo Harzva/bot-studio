@@ -35,3 +35,10 @@ test('composed host runs the actual terminal worker and PTY, then drains after c
   closing=true;await host.close();assert.equal(native.isBusy(),false);
   assert.throws(()=>process.kill(opened.pid,0),{code:'ESRCH'});
 });
+
+test('host cleanup drains every resource and retains all failures',async()=>{
+  const {drainDesktopPluginHost}=require('../src/desktop-plugin-host');
+  const seen=[];const a=new Error('manager failure'),b=new Error('capture failure');
+  await assert.rejects(drainDesktopPluginHost([()=>{seen.push('manager');throw a;},async()=>{seen.push('bar');},async()=>{seen.push('capture');throw b;},async()=>{seen.push('terminal');}]),error=>error instanceof AggregateError&&error.errors[0]===a&&error.errors[1]===b);
+  assert.deepEqual(seen,['manager','bar','capture','terminal']);
+});
