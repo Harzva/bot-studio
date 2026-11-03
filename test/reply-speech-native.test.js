@@ -3,6 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { ReplySpeech } = require('../src/reply-speech');
 
@@ -11,7 +13,7 @@ const { ReplySpeech } = require('../src/reply-speech');
 test('Darwin native say synthesizes Chinese stdin to an owned temporary AIFF', {
   skip: process.platform !== 'darwin', timeout: 20000,
 }, async () => {
-  const dir = fs.mkdtempSync('/tmp/openbot-reply-speech-');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-reply-speech-'));
   const output = `${dir}/speech.aiff`;
   let child;
   const service = new ReplySpeech({ maxDurationMs: 12000, spawn: (file, args, options) => {
