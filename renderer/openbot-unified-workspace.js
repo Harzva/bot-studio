@@ -221,6 +221,7 @@
     var searchRange = 'root';
     var composerState = { threadId: '', composing: false, pendingThreadId: null, drafts: new Map() };
     var composerInput = null;
+    var composerStyleCleanup = null;
     var composerSend = null;
     var composerRun = null;
     var composerStatus = null;
@@ -6390,9 +6391,10 @@
       composerLabel = el('span', 'ouw-composer-label', tr('新会话', 'New thread'));
       top.appendChild(composerLabel);
       composerStatus = el('span', 'ouw-composer-status'); composerStatus.hidden = true; top.appendChild(composerStatus);
-      wrapper.appendChild(top);
+      if (root.OpenBotComposerStyle) top.appendChild(root.OpenBotComposerStyle.createControl());
+      composerHost.appendChild(top);
       composerInput = el('textarea', 'ouw-composer-input');
-      composerInput.rows = 2;
+      composerInput.rows = 1;
       composerInput.placeholder = tr('写一条消息…', 'Write a message…');
       composerInput.setAttribute('aria-label', tr('工作空间消息', 'Workspace message'));
       composerInput.addEventListener('input', function () { queueDraftSave(); });
@@ -6442,6 +6444,7 @@
       actions.appendChild(threadActions);
       wrapper.appendChild(actions);
       composerHost.appendChild(wrapper);
+      if (root.OpenBotComposerStyle) composerStyleCleanup = root.OpenBotComposerStyle.watchInput(composerInput);
     }
 
     function activeThreadId() { return composerState.threadId; }
@@ -6606,6 +6609,7 @@
 
     function syncComposerButtons() {
       if (!composerInput) return;
+      if (root.OpenBotComposerStyle) root.OpenBotComposerStyle.resizeInput(composerInput);
       var taskPage = currentPage() && currentPage().ref.type === 'WorkTask';
       var hasText = !!String(composerInput.value || '').trim();
       if (composerSend) composerSend.disabled = !composerState.threadId || !hasText;
@@ -6883,6 +6887,7 @@
 
     function destroy() {
       stopped = true;
+      if (composerStyleCleanup) composerStyleCleanup();
       clearFileParticipation();
       if (fileParticipationVisibilityHandler) document.removeEventListener('visibilitychange', fileParticipationVisibilityHandler);
       cancelSearch();
