@@ -742,7 +742,7 @@ class UnifiedWorkspaceService {
         return file.type === 'FileRef' && fileAvailable(file);
       });
       return { ok: true, spaceId, scopeRevision, entity: contextProjection(this.withCreator(spaceId, current), 'delegationContextRefs'), relations: freshRelations,
-        runs: currentRuns, threads: currentThreads, activities, contextSnapshots: currentSnapshots };
+        runs: this.projectRunOrder(spaceId, currentRuns), threads: currentThreads, activities, contextSnapshots: currentSnapshots };
     }
     snapshots = snapshots.map(snapshot => this.repository.getEntity({ spaceId, ref: reference(snapshot) }));
     const extra = ref.type === 'Thread' ? { messages: this.messages(spaceId, entity), draft: this.transcripts.read({ spaceId, threadId: ref.id }).drafts.text || null } : {};
@@ -768,10 +768,41 @@ class UnifiedWorkspaceService {
       extra.fileLocation = { rootId: entity.rootId, fileId: entity.id, revision: location.revision, sourceRevision: entity.fileRevision,
         expectedRevision: location.revision, relativePath: location.relativePath, hostId: location.hostId, identityVerified: location.identityVerified };
     }
-    return { ok: true, spaceId, scopeRevision, entity: this.withCreator(spaceId, entity), relations, runs, threads: threadIds.map(id => this.withCreator(spaceId, this.thread(spaceId, id))),
+    return { ok: true, spaceId, scopeRevision, entity: this.withCreator(spaceId, entity), relations, runs: ref.type === 'Thread' ? this.projectRunOrder(spaceId, runs) : runs, threads: threadIds.map(id => this.withCreator(spaceId, this.thread(spaceId, id))),
       activities: this.repository.listActivities({ spaceId, ref }), contextSnapshots: snapshots, ...extra };
   }
   label(spaceId, ref) { const entity = this.repository.getEntity({ spaceId, ref }); return entity.name || entity.title || entity.goal || entity.id; }
+  projectRunOrder(spaceId, runs) {
+    return runs.map(run => ({ ...run, createdRevision: this.repository.getHistory({ spaceId, ref: reference(run) })[0]?.revision }));
+  }
+  verifyTaskCompletion(spaceId, task, input) {
+    const reject = () => fail('UW_COMPLETION_STALE', '任务或结果已变化，请重新查看当前会话后确认完成');
+    if (task.revision !== input.expectedRevision || task.status !== 'awaiting_review' || task.sourceRef ||
+        task.asyncTeam || task.asyncParent || task.archivedAt || task.deletedAt) reject();
+    const runs = this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true }).filter(run =>
+      run.taskRef?.type === 'WorkTask' && run.taskRef.id === task.id);
+    if (runs.some(run => ['queued', 'running', 'waiting_input', 'needs_review'].includes(run.status) || run.outcomeUnknown)) reject();
+    const run = runs.find(value => value.id === input.expectedRunId);
+    if (!run || run.status !== 'done' || run.outputMessageId !== input.expectedOutputMessageId || run.outputError ||
+        run.error || run.asyncAttempt || run.archivedAt || run.deletedAt || ['missing', 'corrupt'].includes(run.outputStatus) ||
+        run.returnStatus === 'blocked_missing_output') reject();
+    // First revisions are monotonic repository order; timestamps can tie.
+    const firstRevision = value => this.repository.getHistory({ spaceId, ref: reference(value) })[0]?.revision;
+    const expectedOrder = firstRevision(run);
+    if (!Number.isSafeInteger(expectedOrder) || runs.some(value => value.id !== run.id && firstRevision(value) > expectedOrder)) reject();
+    const thread = this.thread(spaceId, run.threadId);
+    if (thread.messageSourceRef?.sourceType !== 'unified-thread' ||
+        String(thread.primaryTaskId || thread.taskId || '') !== String(task.id) || thread.kind === 'team-attempt') reject();
+    const outputs = this.transcripts.read({ spaceId, threadId: thread.id }).messages.filter(message =>
+      message.id === run.outputMessageId && message.runId === run.id && message.role === 'bot' && !message.resultRef);
+    if (outputs.length !== 1 || typeof outputs[0].text !== 'string' || !outputs[0].text.trim()) reject();
+    const operation = this.repository.getOperation({ spaceId, operationId: run.operationId });
+    const receipt = operation?.steps?.find(step => step.status === 'confirmed' && step.receipt?.runId === run.id &&
+      step.receipt?.messageId === run.outputMessageId && /^[a-f0-9]{64}$/.test(step.receipt?.outputDigest || ''))?.receipt;
+    if (!operation || operation.kind !== 'thread-execution' || operation.intent?.runId !== run.id ||
+        operation.status !== 'confirmed' || !receipt || sha(outputs[0].text) !== receipt.outputDigest) reject();
+    // No await or external dispatch between these checks and repository CAS.
+  }
   command(input) {
     const { spaceId, scopeRevision, operationId, action } = input;
     this.selection(spaceId);
@@ -785,13 +816,30 @@ class UnifiedWorkspaceService {
       case 'createProject': return reply({ entity: this.put(spaceId, operationId, { type: 'Project', id: stableId('project', operationId), name: text(input.name, 160), description: String(input.description || '').slice(0, 8192), status: 'active' }) });
       case 'updateProject': case 'updateTask': {
         const type = action === 'updateProject' ? 'Project' : 'WorkTask';
-        this.read(spaceId, type, input.id);
+        const current = this.read(spaceId, type, input.id);
         const previous = this.repository.getHistory({ spaceId, ref: { type, id: input.id } }).find(entity => entity.revision === input.expectedRevision);
         if (!previous) fail('REVISION_CONFLICT', '对象版本不可用，请重新读取');
         if (previous.asyncTeam || previous.asyncParent) fail('UW_TEAM_COORDINATOR_REQUIRED', '团队任务仅由受限协作模块修改');
         const keys = type === 'Project' ? ['name', 'description', 'status'] : ['goal', 'acceptanceCriteria', 'status', 'primaryProjectId'];
         if (!input.patch || Object.keys(input.patch).some(key => !keys.includes(key))) fail('UW_INVALID_INPUT', '不支持的对象字段');
         const entity = { ...fields(previous), ...input.patch }, commands = [{ kind: 'put', entity, expectedRevision: input.expectedRevision }];
+        // The conversation's completion action is tied to the displayed output.
+        // A queued Run does not yet bump the task revision, so CAS alone cannot
+        // prevent accepting an older result while a newer attempt is queued.
+        const completionProof = Object.hasOwn(input, 'expectedRunId') || Object.hasOwn(input, 'expectedOutputMessageId');
+        if (completionProof) {
+          if (type !== 'WorkTask' || input.patch.status !== 'completed' || Object.keys(input.patch).length !== 1 ||
+              ![input.expectedRunId, input.expectedOutputMessageId].every(value => typeof value === 'string' && value.length > 0 && value.length <= 200 && !value.includes('\0'))) {
+            fail('UW_INVALID_INPUT', '完成确认必须指定原运行和对应输出');
+          }
+          // Replays still go through repository.apply's exact request digest.
+          // Include the proof in that transaction so a reused operation ID
+          // cannot silently refer to a different result.
+          commands.push({ kind: 'activity', event: { action: 'task_completion_confirmed', objectRef: reference(previous),
+            taskRef: reference(previous), runRef: { type: 'Run', id: input.expectedRunId },
+            evidence: { kind: 'explicit-owner-task-completion', runId: input.expectedRunId, messageId: input.expectedOutputMessageId } } });
+          if (!this.repository.getOperation({ spaceId, operationId })?.results) this.verifyTaskCompletion(spaceId, current, input);
+        }
         if (type === 'WorkTask' && Object.hasOwn(input.patch, 'primaryProjectId') && previous.primaryProjectId !== input.patch.primaryProjectId) {
           const historical = this.repository.queryRelations({ spaceId, ref: reference(previous), predicate: 'task_in_project', includeEnded: true })
             .map(relation => this.repository.getHistory({ spaceId, ref: reference(relation) }).filter(version => version.revision <= input.expectedRevision).at(-1)).filter(relation => relation && !relation.endedAt);

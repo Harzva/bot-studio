@@ -2368,3 +2368,9 @@ Integration boundary: base native mainline70f0c651, owned branch `codex/bot-spac
 ## 2026-10-24 · BotBar 真人与团队协作候选
 
 从 a82664c 建立独立 codex/botbar-people-20261024。真人与其数字 BOT 优先，个人 Agent 在后；接入自有团队身份、群聊消息和具备责任记录的派发/接收/交接/提交/验收任务。复用既有身份、权限、回执与导航，不把本机 TeamMode 当跨账号任务。只改本轮所有权文件；范围、协议和验收限制见 botbar-people.md。正式安装和远程节点部署未执行，最终包验收待登记。
+
+## 2026-11-03 — Task delivery within the existing Thread
+
+Isolated task-workbench candidate from 007dd54d / 1.0.25. The existing Thread now brings together the linked task goal, owner, criteria, truthful run state, safe Markdown result, authorized FileRefs and same-thread correction. Technical execution/context details default closed. Explicit completion re-reads current task/result and uses a host-validated exact run/output proof; queued, unknown, stale and governed team results cannot be accepted through this entry. No automatic experience publication or file authority is added.
+
+Independent final source/browser run08 passed 27/27 with 34 screenshots, zero renderer errors/external requests and unchanged product hashes. Host regression120, focused renderer17 and independent overlapping host+renderer27 pass; groups are not additive. Final pixel review, reviewed baseline registration and managed package checks are separately recorded in the task evidence directory. Native packaged lifecycle, formal installation and real-provider acceptance remain pending; no formal App/home/GUI-owner lock changes. Details: docs/task-workbench.md.

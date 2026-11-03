@@ -109,6 +109,55 @@
 
   function isPromise(value) { return value && typeof value.then === 'function'; }
 
+  // These projections never infer files, task ownership or acceptance from reply text.
+  function threadWorkbenchActive(run) {
+    return !!run && ['queued', 'running', 'waiting_input'].indexOf(String(run.status || '').toLowerCase()) >= 0;
+  }
+
+  function threadWorkbenchLatestRun(runs) {
+    return (Array.isArray(runs) ? runs : []).map(function (run, index) { return { run: run, index: index }; })
+      .filter(function (item) { return item.run; }).sort(function (left, right) {
+        if (Number.isSafeInteger(left.run.createdRevision) && Number.isSafeInteger(right.run.createdRevision) && left.run.createdRevision !== right.run.createdRevision) return right.run.createdRevision - left.run.createdRevision;
+        var a = Date.parse(left.run.createdAt || left.run.startedAt || '') || 0;
+        var b = Date.parse(right.run.createdAt || right.run.startedAt || '') || 0;
+        return b - a || right.index - left.index;
+      }).map(function (item) { return item.run; })[0] || null;
+  }
+
+  function threadWorkbenchOutput(run, messages) {
+    if (!run || run.status !== 'done' || run.outcomeUnknown || run.outputError || run.error || run.archivedAt || run.deletedAt || run.asyncAttempt ||
+        ['missing', 'corrupt'].indexOf(run.outputStatus) >= 0 || run.returnStatus === 'blocked_missing_output') return null;
+    return (Array.isArray(messages) ? messages : []).find(function (message) {
+      return message && message.role === 'bot' && !message.resultRef && message.id === run.outputMessageId &&
+        message.runId === run.id && message.sourceAvailable !== false && message.resultAvailable !== false &&
+        ['missing', 'corrupt'].indexOf(message.outputStatus) < 0 && typeof message.text === 'string' && !!message.text.trim();
+    }) || null;
+  }
+
+  function threadWorkbenchFiles(taskDetail) {
+    var task = taskDetail && taskDetail.entity;
+    if (!task || task.type !== 'WorkTask') return [];
+    var seen = new Set();
+    return (taskDetail.relations || []).filter(function (relation) {
+      var file = relation && relation.subjectRef, target = relation && relation.objectRef;
+      if (!relation || relation.endedAt || relation.predicate !== 'file_produced_by_task' ||
+          !file || file.type !== 'FileRef' || !file.id || !target || target.type !== 'WorkTask' || String(target.id) !== String(task.id) || seen.has(String(file.id))) return false;
+      seen.add(String(file.id)); return true;
+    }).map(function (relation) { return { ref: { type: 'FileRef', id: String(relation.subjectRef.id) }, label: relation.subjectLabel || '' }; });
+  }
+
+  function threadWorkbenchCompletion(task, thread, runs, messages, runId) {
+    if (!task || task.status !== 'awaiting_review' || task.sourceRef || task.asyncTeam || task.asyncParent || task.archivedAt || task.deletedAt ||
+        !thread || thread.kind === 'team-attempt' || !thread.messageSourceRef ||
+        thread.messageSourceRef.sourceType !== 'unified-thread' || String(thread.primaryTaskId || thread.taskId || '') !== String(task.id)) return false;
+    runs = Array.isArray(runs) ? runs : [];
+    if (runs.some(function (run) { return threadWorkbenchActive(run) || run.status === 'needs_review' || run.outcomeUnknown; })) return false;
+    var latest = threadWorkbenchLatestRun(runs);
+    return !!(latest && String(latest.id) === String(runId) && String(latest.threadId) === String(thread.id) &&
+      latest.taskRef && latest.taskRef.type === 'WorkTask' && String(latest.taskRef.id) === String(task.id) &&
+      threadWorkbenchOutput(latest, messages));
+  }
+
   function create(options) {
     options = options || {};
     var bridge = options.bridge || root.grokbot;
@@ -184,6 +233,8 @@
     var composerSuppressionTimer = 0;
     var actionOperationIds = new WeakMap();
     var relocateOperations = new Map();
+    // Lives outside rendered nodes: refreshes cannot unlock or replay a completion write.
+    var threadCompletions = new Map();
     var codexHistoryEpoch = 0;
     var codexHistoryState = { scopeKey: '', sources: null, loading: false, error: '', projects: new Map(), epoch: 0 };
     var codexQueryTimers = new Map();
@@ -3233,6 +3284,23 @@
       showPage(page);
     }
 
+    function loadThreadTaskDetail(page, threadDetail, expectedScope, ticket) {
+      var taskId = String(threadDetail.entity.primaryTaskId || threadDetail.entity.taskId || '');
+      if (!taskId) return Promise.resolve();
+      return Promise.resolve(bridge.unifiedWorkspaceDetail(Object.assign({}, expectedScope, { ref: { type: 'WorkTask', id: taskId } }))).then(function (result) {
+        if (page.epoch !== ticket || !sameScope(expectedScope, getCurrentScope())) return;
+        if (!validResponse(result, expectedScope) || !result.entity || result.entity.type !== 'WorkTask' || String(result.entity.id) !== taskId ||
+            !(result.threads || []).some(function (thread) { return String(thread.id) === String(threadDetail.entity.id); })) {
+          throw commandError(result, tr('关联任务当前不可读取，请打开任务核查。', 'The linked task is unavailable. Open the task to inspect it.'));
+        }
+        page.threadTaskDetail = result;
+      }).catch(function (error) {
+        if (page.epoch !== ticket || !sameScope(expectedScope, getCurrentScope())) return;
+        page.threadTaskDetail = null;
+        page.threadTaskError = messageForError(error, tr('关联任务当前不可读取。', 'The linked task is unavailable.'));
+      });
+    }
+
     function loadDetail(page) {
       if (!bridge || typeof bridge.unifiedWorkspaceDetail !== 'function') {
         page.error = tr('工作空间详情服务尚不可用。', 'Workspace details are not available yet.');
@@ -3243,12 +3311,14 @@
       var ticket = ++detailEpoch;
       var composerReadRevision = composerInputRevision;
       page.epoch = ticket; page.loading = true; page.error = '';
+      if (page.ref.type === 'Thread') { page.threadTaskDetail = null; page.threadTaskError = ''; }
       renderPage(page);
       return Promise.resolve(bridge.unifiedWorkspaceDetail({ spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision, ref: page.ref })).then(function (result) {
         if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
         if (!result || result.ok !== true || String(result.spaceId) !== currentScope.spaceId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) throw new Error(messageForError(result, tr('详情已过期，未显示。', 'Details are stale and were not shown.')));
         page.detail = result;
         page.error = '';
+        if (page.ref.type === 'Thread') return loadThreadTaskDetail(page, result, currentScope, ticket);
       }).catch(function (error) {
         if (page.epoch === ticket && sameScope(currentScope, getCurrentScope())) page.error = messageForError(error);
       }).finally(function () {
@@ -3305,6 +3375,7 @@
 
     function renderPage(page) {
       if (!page || !page.body) return;
+      rememberThreadFocus(page);
       var activeCodexSearch = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.ouwCodexSearchPage === page.key;
       var searchSelection = activeCodexSearch ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
       page.body.replaceChildren();
@@ -3313,6 +3384,7 @@
       if (page.codex) renderCodexHistoryPage(page);
       else if (page.ref.type === 'FileRef') renderFilePage(page);
       else renderEntityPage(page);
+      restoreThreadFocus(page);
       if (activeCodexSearch && currentPageKey === page.key) {
         var nextSearch = page.body.querySelector('.ouw-codex-search-input');
         if (nextSearch) { nextSearch.focus(); if (searchSelection) try { nextSearch.setSelectionRange(searchSelection[0], searchSelection[1]); } catch (error) {} }
@@ -3734,6 +3806,12 @@
       var detail = page.detail;
       if (!detail || !detail.entity) { page.body.appendChild(el('div', 'ouw-page-empty', tr('对象详情尚不可用。', 'Object details are not available.'))); return; }
       var entity = detail.entity;
+      if (entity.type === 'Thread' || page.ref.type === 'Thread') {
+        page.body.classList.add('uw-thread-workbench');
+        renderThreadBody(page, detail);
+        renderThreadTechnical(page, detail);
+        return;
+      }
       var meta = el('div', 'ouw-entity-meta');
       meta.appendChild(el('span', 'ouw-entity-type', formatEntityType(entity.type || page.ref.type)));
       if (entity.status) meta.appendChild(el('span', 'ouw-status-pill', formatStatus(entity.status)));
@@ -4212,18 +4290,277 @@
       page.body.appendChild(section);
       var actions = el('div', 'ouw-task-actions');
       actions.appendChild(button(tr('编辑任务', 'Edit task'), 'ouw-inline-action', function () { openEditTaskForm(task); }));
-      var activeRun = (detail.runs || []).find(function (run) { return ['running', 'waiting_input'].indexOf(String(run.status || '').toLowerCase()) >= 0; });
+      var activeRun = (detail.runs || []).find(threadWorkbenchActive);
       if (activeRun) actions.appendChild(button(tr('停止运行', 'Stop run'), 'ouw-danger-action', function (event) { cancelRun(activeRun, event.currentTarget); }));
       actions.appendChild(button(tr('委派…', 'Delegate…'), 'ouw-inline-action', function () { openDelegateForm(task); }));
       page.body.appendChild(actions);
       attachComposer(page, writableThreads[0] && writableThreads[0].id || '');
     }
 
-    function renderThreadBody(page, detail) {
-      var thread = detail.entity;
-      var messages = Array.isArray(detail.messages) ? detail.messages : [];
-      var isWritable = !!(thread.messageSourceRef && thread.messageSourceRef.sourceType === 'unified-thread');
-      renderThreadHandoff(page, detail, thread);
+    function rememberThreadFocus(page) {
+      if (page.ref.type !== 'Thread') return;
+      var active = document.activeElement;
+      if (active && active.dataset && active.dataset.uwThreadFocus && page.body.contains(active)) {
+        page.threadFocus = { key: active.dataset.uwThreadFocus, node: active };
+      } else if (active && active !== document.body && active.isConnected) page.threadFocus = null;
+    }
+
+    function restoreThreadFocus(page) {
+      var saved = page.threadFocus, active = document.activeElement;
+      if (!saved || currentPageKey !== page.key) return;
+      page.threadFocus = null;
+      if (active && active !== document.body && active !== saved.node && active.isConnected) return;
+      var target = Array.from(page.body.querySelectorAll('[data-uw-thread-focus]')).find(function (node) { return node.dataset.uwThreadFocus === saved.key; });
+      if (target && !target.disabled) target.focus({ preventScroll: true });
+    }
+
+    function threadCompletionKey(taskId, currentScope) {
+      return JSON.stringify([currentScope.spaceId, String(taskId)]);
+    }
+
+    function threadCompletionState(taskId, currentScope) {
+      var key = threadCompletionKey(taskId, currentScope), state = threadCompletions.get(key);
+      if (!state) {
+        state = { phase: 'idle', runId: '', error: '', ticket: 0, commandTarget: { disabled: false } };
+        threadCompletions.set(key, state);
+      }
+      return state;
+    }
+
+    function threadWorkbenchTask(thread, page) {
+      var taskId = String(thread.primaryTaskId || thread.taskId || '');
+      var task = page && page.threadTaskDetail && page.threadTaskDetail.entity;
+      return task && String(task.id) === taskId ? task : null;
+    }
+
+    function renderThreadWorkbench(page, detail) {
+      var thread = detail.entity, task = threadWorkbenchTask(thread, page), runs = detail.runs || [];
+      if (task) {
+        var taskSection = el('section', 'uw-thread-task');
+        taskSection.appendChild(el('h3', 'uw-thread-task-goal', task.goal));
+        taskSection.appendChild(el('span', 'uw-thread-task-status', formatStatus(task.status)));
+        var owner = (snapshot && snapshot.bots || []).find(function (bot) { return task.ownerBotRef && String(bot.id) === String(task.ownerBotRef.id); });
+        if (owner) {
+          var ownerLink = button(tr('负责人：', 'Owner: ') + safeName(owner), 'ouw-inline-action uw-thread-task-owner', function () { openEntity({ type: 'BotInstanceRef', id: String(owner.id) }); });
+          taskSection.appendChild(ownerLink);
+        }
+        if (task.acceptanceCriteria) {
+          taskSection.appendChild(el('strong', 'uw-thread-task-criteria-label', tr('验收要求', 'Acceptance criteria')));
+          taskSection.appendChild(el('p', 'uw-thread-task-criteria', task.acceptanceCriteria));
+        }
+        page.body.appendChild(taskSection);
+      }
+      if (page.threadTaskError) {
+        var taskError = el('div', 'uw-thread-task-error', page.threadTaskError); taskError.setAttribute('role', 'alert'); page.body.appendChild(taskError);
+      }
+      var latest = threadWorkbenchLatestRun(runs);
+      if (!latest) return;
+      var output = threadWorkbenchOutput(latest, detail.messages), state = String(latest.status || '');
+      var text = formatStatus(state);
+      if (latest.outcomeUnknown || state === 'needs_review') { state = 'unknown'; text = tr('执行结果待核查，请查看执行详情。', 'The execution outcome needs inspection. Open execution details.'); }
+      else if (latest.status === 'done' && !output) { state = latest.outputStatus === 'corrupt' ? 'corrupt' : 'missing'; text = tr('执行已结束，结果当前不能用于完成确认，请核查执行详情。', 'Execution ended. The result cannot currently be used to confirm task completion. Inspect execution details.'); }
+      else if (latest.status === 'done') { state = task && task.status === 'completed' ? 'completed' : 'awaiting_review'; text = state === 'completed' ? tr('任务已记录完成', 'Task completion recorded') : tr('结果已返回，等待你核对', 'Result returned, ready for your review'); }
+      else if (state === 'queued') text = tr('正在排队', 'Queued');
+      var progress = el('div', 'uw-thread-progress');
+      progress.dataset.state = state;
+      progress.setAttribute('role', ['unknown', 'missing', 'corrupt', 'failed'].indexOf(state) >= 0 ? 'alert' : 'status');
+      progress.appendChild(el('span', 'uw-thread-progress-label', text));
+      if (latest.error) progress.appendChild(el('span', 'uw-thread-progress-error', String(latest.error.message || latest.error.code || '')));
+      var active = runs.find(threadWorkbenchActive);
+      if (active) {
+        var stop = button(tr('停止运行', 'Stop run'), 'ouw-danger-action', function (event) { cancelRun(active, event.currentTarget); });
+        stop.classList.add('uw-thread-stop');
+        stop.dataset.uwThreadFocus = 'stop:' + String(active.id);
+        stop.dataset.ouwThreadStop = String(active.id || active.runId || '');
+        progress.appendChild(stop);
+      }
+      page.body.appendChild(progress);
+      if (task) {
+        var pending = threadCompletionState(task.id, getCurrentScope());
+        var pendingRun = runs.find(function (run) { return String(run.id) === pending.runId; });
+        if (pending.runId && !threadWorkbenchOutput(pendingRun, detail.messages)) renderThreadCompletionStatus(page.body, page, task, pending);
+      }
+    }
+
+    function threadCompletionCurrent(page, expectedScope, state, ticket) {
+      return !stopped && currentPageKey === page.key && pageCache.get(page.key) === page &&
+        sameScope(expectedScope, getCurrentScope()) && state.ticket === ticket;
+    }
+
+    function readThreadCompletion(page, taskId, runId, expectedScope) {
+      if (!bridge || typeof bridge.unifiedWorkspaceDetail !== 'function') return Promise.reject(new Error(tr('任务详情服务尚不可用。', 'Task details are unavailable.')));
+      var taskRef = { type: 'WorkTask', id: String(taskId) }, threadRef = { type: 'Thread', id: String(page.ref.id) };
+      return Promise.all([taskRef, threadRef].map(function (ref) {
+        return Promise.resolve(bridge.unifiedWorkspaceDetail(Object.assign({}, expectedScope, { ref: ref }))).then(function (result) {
+          if (!validResponse(result, expectedScope) || !result.entity || result.entity.type !== ref.type || String(result.entity.id) !== ref.id) {
+            throw commandError(result, tr('任务或会话已变化，请重新读取。', 'The task or thread changed. Reload it.'));
+          }
+          return result;
+        });
+      })).then(function (details) {
+        var taskDetail = details[0], threadDetail = details[1];
+        if (!threadWorkbenchCompletion(taskDetail.entity, threadDetail.entity, taskDetail.runs, threadDetail.messages, runId)) {
+          throw new Error(tr('当前任务或结果不再满足完成条件，请核查最新任务与执行记录。', 'The current task or result is no longer eligible. Inspect the latest task and run.'));
+        }
+        return { task: taskDetail.entity, thread: threadDetail.entity, runId: String(runId),
+          outputMessageId: threadWorkbenchLatestRun(taskDetail.runs).outputMessageId };
+      });
+    }
+
+    function requestThreadCompletion(page, taskId, runId) {
+      var expectedScope = getCurrentScope(); if (!expectedScope) return Promise.resolve(false);
+      var state = threadCompletionState(taskId, expectedScope);
+      if (state.phase !== 'idle') return Promise.resolve(false);
+      var ticket = ++state.ticket;
+      state.phase = 'checking'; state.runId = String(runId); state.error = ''; renderPage(page);
+      return readThreadCompletion(page, taskId, runId, expectedScope).then(function (fresh) {
+        if (!threadCompletionCurrent(page, expectedScope, state, ticket)) { state.phase = 'idle'; return false; }
+        state.task = fresh.task; state.phase = 'confirming'; renderPage(page);
+        var confirm = page.body.querySelector('[data-uw-thread-complete-confirm]'); if (confirm) confirm.focus({ preventScroll: true });
+        return true;
+      }).catch(function (error) {
+        if (state.ticket === ticket) { state.phase = 'idle'; state.error = messageForError(error); }
+        if (threadCompletionCurrent(page, expectedScope, state, ticket)) renderPage(page);
+        return false;
+      });
+    }
+
+    function confirmThreadCompletion(page, taskId, runId) {
+      var expectedScope = getCurrentScope(); if (!expectedScope) return Promise.resolve(false);
+      var state = threadCompletionState(taskId, expectedScope);
+      if (state.phase !== 'confirming' || state.runId !== String(runId)) return Promise.resolve(false);
+      var reviewedRevision = state.task && state.task.revision, ticket = ++state.ticket;
+      state.phase = 'checking'; state.error = ''; renderPage(page);
+      return readThreadCompletion(page, taskId, runId, expectedScope).then(function (fresh) {
+        if (!threadCompletionCurrent(page, expectedScope, state, ticket)) { state.phase = 'idle'; return false; }
+        if (fresh.task.revision !== reviewedRevision) throw new Error(tr('任务内容已变化，请重新核对验收要求。', 'The task changed. Review the acceptance criteria again.'));
+        state.phase = 'saving'; renderPage(page);
+        // A stable target retains runCommand's operation/unknown lock through DOM replacement.
+        return runCommand('updateTask', { id: String(taskId), expectedRevision: fresh.task.revision,
+          expectedRunId: String(runId), expectedOutputMessageId: fresh.outputMessageId, patch: { status: 'completed' } }, function () {
+          state.phase = 'recorded'; state.error = '';
+          refresh();
+        }, null, state.commandTarget).then(function (ok) {
+          if (!ok) {
+            var operation = actionOperationIds.get(state.commandTarget);
+            if (operation && !sameScope(expectedScope, getCurrentScope())) operation.uncertain = true;
+            state.phase = operation && operation.uncertain ? 'unknown' : 'idle';
+            state.error = state.phase === 'unknown' ? tr('完成记录的回执未知。请先读取实际状态，不会重复提交。', 'The completion receipt is unknown. Read the actual state first; it will not be submitted again.') : tr('未确认任务完成，请重新读取任务后再核对。', 'Task completion was not confirmed. Reload and review the task.');
+          }
+          if (sameScope(expectedScope, getCurrentScope()) && currentPageKey === page.key) renderPage(page);
+          return ok;
+        });
+      }).catch(function (error) {
+        if (state.ticket === ticket) { state.phase = 'idle'; state.error = messageForError(error); }
+        if (threadCompletionCurrent(page, expectedScope, state, ticket)) renderPage(page);
+        return false;
+      });
+    }
+
+    function readUnknownThreadCompletion(page, taskId, state) {
+      var expectedScope = getCurrentScope(); if (!expectedScope || state.phase !== 'unknown') return;
+      var ticket = ++state.ticket; state.phase = 'reading_unknown'; renderPage(page);
+      Promise.resolve(bridge.unifiedWorkspaceDetail(Object.assign({}, expectedScope, { ref: { type: 'WorkTask', id: String(taskId) } }))).then(function (result) {
+        if (!validResponse(result, expectedScope) || !result.entity || result.entity.type !== 'WorkTask' || String(result.entity.id) !== String(taskId)) throw commandError(result, tr('无法确认任务当前状态。', 'Could not confirm the current task state.'));
+        // Readback can prove the desired state, but cannot prove an unobserved write never happened.
+        state.phase = result.entity.status === 'completed' ? 'recorded' : 'unknown';
+        state.error = state.phase === 'recorded' ? '' : tr('当前尚未读取到已完成状态，原提交仍不重试；请继续核查任务。', 'Completion has not been observed. The original write remains locked; inspect the task.');
+        if (threadCompletionCurrent(page, expectedScope, state, ticket)) { refresh(); renderPage(page); }
+      }).catch(function (error) {
+        state.phase = 'unknown'; state.error = messageForError(error);
+        if (threadCompletionCurrent(page, expectedScope, state, ticket)) renderPage(page);
+      });
+    }
+
+    function focusThreadComposer(page) {
+      if (currentPageKey !== page.key || composerState.threadId !== String(page.ref.id) || !composerInput || composerState.composing) return;
+      composerInput.focus({ preventScroll: false });
+    }
+
+    function renderThreadResultActions(page, detail, message, item) {
+      var thread = detail.entity, task = threadWorkbenchTask(thread, page), expectedScope = getCurrentScope();
+      if (!task || !expectedScope || message.role !== 'bot') return;
+      var run = (detail.runs || []).find(function (candidate) { return threadWorkbenchOutput(candidate, [message]); });
+      if (!run || !run.taskRef || String(run.taskRef.id) !== String(task.id)) return;
+      item.classList.add('uw-thread-delivery'); item.dataset.uwThreadResult = String(run.id);
+      var actions = el('div', 'uw-thread-result-actions');
+      var viewTask = button(tr('查看任务', 'View task'), 'ouw-inline-action', function () { openEntity({ type: 'WorkTask', id: String(task.id) }); });
+      viewTask.dataset.uwThreadFocus = 'task:' + String(run.id);
+      viewTask.dataset.uwThreadViewTask = String(task.id); actions.appendChild(viewTask);
+      var revise = button(tr('继续修改', 'Continue editing'), 'ouw-inline-action', function () { focusThreadComposer(page); });
+      revise.dataset.uwThreadFocus = 'revise:' + String(run.id);
+      revise.dataset.uwThreadRevise = String(thread.id); actions.appendChild(revise);
+      var state = threadCompletionState(task.id, expectedScope);
+      var taskRuns = page.threadTaskDetail && Array.isArray(page.threadTaskDetail.runs) ? page.threadTaskDetail.runs : [];
+      if (state.phase === 'recorded' && task.status === 'awaiting_review' && state.runId !== String(run.id) && String((threadWorkbenchLatestRun(taskRuns) || {}).id) === String(run.id)) { state.phase = 'idle'; state.error = ''; }
+      var eligible = threadWorkbenchCompletion(task, thread, taskRuns, detail.messages, run.id);
+      if (eligible || state.runId === String(run.id) && state.phase !== 'idle' && state.phase !== 'recorded') {
+        var complete = button(tr('记录任务完成…', 'Record task completion…'), 'ouw-inline-action', function () { requestThreadCompletion(page, task.id, run.id); });
+        complete.dataset.uwThreadFocus = 'complete:' + String(run.id);
+        complete.dataset.uwThreadComplete = String(run.id);
+        complete.disabled = !eligible || state.phase !== 'idle'; actions.appendChild(complete);
+      }
+      item.appendChild(actions);
+      if (state.runId !== String(run.id)) return;
+      if (state.phase === 'confirming') {
+        var confirmation = el('section', 'uw-thread-completion');
+        confirmation.setAttribute('aria-label', tr('确认任务完成', 'Confirm task completion'));
+        confirmation.appendChild(el('p', '', tr('确认已按以下要求核对结果？此操作仅记录任务完成，不发布或升级经验。', 'Have you checked the result against these criteria? This records task completion only.')));
+        confirmation.appendChild(el('p', 'uw-thread-task-criteria', state.task.acceptanceCriteria || tr('此任务未填写验收要求，请核对任务目标。', 'No acceptance criteria were saved. Check the task goal.')));
+        var confirm = button(tr('确认记录完成', 'Confirm task completion'), 'ouw-primary-action', function () { confirmThreadCompletion(page, task.id, run.id); });
+        confirm.dataset.uwThreadFocus = 'confirm:' + String(run.id);
+        confirm.dataset.uwThreadCompleteConfirm = String(run.id);
+        confirm.disabled = !eligible;
+        var cancel = button(tr('取消', 'Cancel'), 'ouw-inline-action', function () { state.ticket++; state.phase = 'idle'; state.error = ''; renderPage(page); var trigger = page.body.querySelector('[data-uw-thread-complete]'); if (trigger) trigger.focus(); });
+        cancel.dataset.uwThreadFocus = 'cancel:' + String(run.id);
+        cancel.dataset.uwThreadCompleteCancel = String(run.id);
+        confirmation.appendChild(confirm); confirmation.appendChild(cancel); item.appendChild(confirmation);
+      }
+      renderThreadCompletionStatus(item, page, task, state);
+    }
+
+    function renderThreadCompletionStatus(container, page, task, state) {
+      if (['checking', 'saving', 'unknown', 'reading_unknown'].indexOf(state.phase) >= 0 || state.error) {
+        var status = el('div', 'uw-thread-completion-status', state.error || tr('正在核对并记录…', 'Checking and recording…'));
+        status.dataset.state = state.phase; status.setAttribute('role', state.error ? 'alert' : 'status'); container.appendChild(status);
+        if (state.phase === 'unknown') {
+          var readback = button(tr('读取实际状态', 'Read actual state'), 'ouw-inline-action', function () { readUnknownThreadCompletion(page, task.id, state); });
+          readback.dataset.uwThreadFocus = 'readback:' + String(state.runId);
+          readback.dataset.uwThreadCompleteReadback = String(state.runId); container.appendChild(readback);
+        }
+      }
+    }
+
+    function renderThreadFiles(page) {
+      var files = threadWorkbenchFiles(page.threadTaskDetail);
+      if (files.length) {
+        var fileSection = el('section', 'uw-thread-files'); fileSection.dataset.uwThreadFiles = String(page.threadTaskDetail.entity.id);
+        fileSection.appendChild(el('h3', '', tr('交付文件', 'Deliverable files')));
+        files.forEach(function (file, index) {
+          var label = file.label && file.label !== file.ref.id ? file.label : tr('交付文件 ' + (index + 1), 'Deliverable ' + (index + 1));
+          var link = button(label, 'ouw-inline-action uw-thread-file', function () { openEntity(file.ref); });
+          link.dataset.uwThreadFile = file.ref.id; link.dataset.uwThreadFocus = 'file:' + file.ref.id;
+          fileSection.appendChild(link);
+        });
+        page.body.appendChild(fileSection);
+      }
+    }
+
+    function renderThreadTechnical(page, detail) {
+      var thread = detail.entity, technical = el('details', 'uw-thread-technical');
+      technical.dataset.uwThreadTechnical = String(thread.id);
+      technical.open = page.threadTechnicalOpen === true;
+      technical.addEventListener('toggle', function () { page.threadTechnicalOpen = technical.open; });
+      var summary = el('summary', '', tr('执行与上下文详情', 'Execution and context details'));
+      summary.dataset.uwThreadFocus = 'technical'; technical.appendChild(summary);
+      var technicalPage = Object.assign({}, page, { body: technical });
+      var metadata = el('div', 'ouw-entity-meta');
+      metadata.appendChild(el('span', '', tr('会话 ID：', 'Thread ID: ') + String(thread.id)));
+      if (thread.revision !== undefined) metadata.appendChild(el('span', 'ouw-entity-revision', tr('修订 ', 'Revision ') + thread.revision));
+      if (thread.archivedAt) metadata.appendChild(el('span', '', tr('已归档', 'Archived')));
+      technical.appendChild(metadata);
+      renderThreadHandoff(technicalPage, detail, thread);
+      technical.appendChild(button(tr('继续并传递上下文…', 'Continue with context…'), 'ouw-inline-action', function () { openContinueThreadForm(thread, detail, page); }));
       var binding = thread.executionBinding && typeof thread.executionBinding === 'object' ? thread.executionBinding : null;
       if (binding && (binding.label || binding.model || binding.executorId || binding.choiceId)) {
         var bindingSection = sectionBlock(tr('已保存的执行选择', 'Saved execution choice'));
@@ -4231,7 +4568,7 @@
           ? tr('默认（DSH）', 'Default (DSH)') : executionChoiceDisplayLabel(binding.choiceId, binding.label);
         var bindingValues = [bindingLabel, binding.model, binding.executorId && ('Executor ' + binding.executorId), binding.choiceId && ('Choice ' + binding.choiceId)].filter(Boolean);
         bindingSection.appendChild(el('div', 'ouw-thread-binding', bindingValues.join(' · ')));
-        page.body.appendChild(bindingSection);
+        technical.appendChild(bindingSection);
       }
       var contextRefs = [];
       if (thread.primaryProjectId) contextRefs.push({ label: tr('所属工程', 'Project'), ref: { type: 'Project', id: String(thread.primaryProjectId) } });
@@ -4247,14 +4584,21 @@
           link.title = display;
           contextSection.appendChild(link);
         });
-        page.body.appendChild(contextSection);
+        technical.appendChild(contextSection);
       }
-      var activeRun = (detail.runs || []).find(function (run) { return ['running', 'waiting_input'].indexOf(String(run.status || '').toLowerCase()) >= 0; });
-      if (activeRun) {
-        var stop = button(tr('停止运行', 'Stop run'), 'ouw-danger-action', function (event) { cancelRun(activeRun, event.currentTarget); });
-        stop.dataset.ouwThreadStop = String(activeRun.id || activeRun.runId || '');
-        page.body.appendChild(stop);
-      }
+
+      renderRelations(technicalPage, detail);
+      renderActivity(technicalPage, detail);
+      renderRuns(technicalPage, detail);
+      renderContextSnapshots(technicalPage, detail);
+      page.body.appendChild(technical);
+    }
+
+    function renderThreadBody(page, detail) {
+      var thread = detail.entity;
+      var messages = Array.isArray(detail.messages) ? detail.messages : [];
+      var isWritable = !!(thread.messageSourceRef && thread.messageSourceRef.sourceType === 'unified-thread');
+      renderThreadWorkbench(page, detail);
       if (thread && thread.origin === 'bot') {
         // M1 遗留补齐：详情页 BOT 自建标识。
         var detailOriginBadge = el('span', 'ouw-row-subtitle ouw-thread-origin-bot', tr('BOT 自建会话', 'BOT-started thread'));
@@ -4322,15 +4666,23 @@
           if (typeof message.text !== 'string') return;
           var item = el('article', 'ouw-message ' + (message.role === 'user' ? 'is-user' : 'is-agent'));
           var head = el('div', 'ouw-message-meta');
-          head.appendChild(el('span', 'ouw-message-role', message.role || tr('消息', 'Message')));
+          var executor = (snapshot && snapshot.bots || []).find(function (bot) { return thread.botRef && String(bot.id) === String(thread.botRef.id); });
+          var roleLabel = message.role === 'user' ? tr('你', 'You') : message.role === 'bot' ? (executor && safeName(executor) || 'Bot') : message.role === 'system' ? tr('系统', 'System') : message.role || tr('消息', 'Message');
+          head.appendChild(el('span', 'ouw-message-role', roleLabel));
           if (message.ts) head.appendChild(el('time', '', new Date(message.ts).toLocaleString()));
           item.appendChild(head);
-          item.appendChild(el('pre', 'ouw-message-text', message.text));
+          var messageBody;
+          if (message.role === 'bot' && root.OpenBotMarkdown && typeof root.OpenBotMarkdown.render === 'function') {
+            messageBody = el('div', 'ouw-message-text uw-thread-markdown');
+            messageBody.appendChild(root.OpenBotMarkdown.render(message.text));
+          } else messageBody = el('pre', 'ouw-message-text', message.text);
+          item.appendChild(messageBody);
+          renderThreadResultActions(page, detail, message, item);
           messageList.appendChild(item);
         });
         page.body.appendChild(messageList);
       }
-      page.body.appendChild(button(tr('继续并传递上下文…', 'Continue with context…'), 'ouw-inline-action', function () { openContinueThreadForm(thread, detail, page); }));
+      renderThreadFiles(page);
       if (isWritable) attachComposer(page, String(thread.id));
       else { switchComposerThread(''); composerHost.hidden = true; }
     }
@@ -5279,7 +5631,7 @@
             if (composerState.threadId === String(threadId)) clearComposerAfterSend(String(threadId));
             else { composerInput.value = ''; syncComposerButtons(); }
           }
-          var page = currentPage(); if (page && page.ref.type === 'WorkTask') loadDetail(page);
+          openEntity({ type: 'Thread', id: String(threadId) });
           refresh();
         }, null, actionNode);
       }
