@@ -93,6 +93,7 @@ const { protectRendererBotSettings, protectRendererPreferences } = require('./sr
 const { openOrgWorkspaceService } = require('./src/org-workspace-service');
 const { createWorkspaceInstanceSettings } = require('./src/workspace-instance-settings');
 const { createWorkspaceExperienceOwner } = require('./src/workspace-experience-owner');
+const { createTemporaryBotPages, bindTemporaryBotPageLifecycle } = require('./src/temporary-bot-pages');
 const { openTeamModeService } = require('./src/team-mode-service');
 const { openGameSpaceService } = require('./src/game-space-service');
 const { createGameRunner } = require('./src/game-space-runner');
@@ -398,6 +399,7 @@ let agentSettings = null;
 let agentPluginManager = null;
 const ownerSettingHandlers = new Map();
 let meetingServicePromise = null;
+let temporaryBotPages = null;
 let meetingScheduleServicePromise = null;
 let meetingScheduleTimer = null;
 let meetingScheduleTickPending = false;
@@ -1522,6 +1524,21 @@ function projectNavigation(service) {
     }
   }));
   return unifiedProjectNavigations.get(service);
+}
+
+function getTemporaryBotPages() {
+  if (!temporaryBotPages) temporaryBotPages = createTemporaryBotPages({
+    getOrganization: getOrgWorkspaceService, getMeetings: getMeetingService, getWorkspace: getUnifiedWorkspaceService,
+    onRevoked: async removed => {
+      projectCollaborationHost?.invalidate('revoked', { reason: 'temporary-bots-left', removed });
+      if (!unifiedWorkspaceServicePromise) return;
+      const workspace = await unifiedWorkspaceServicePromise;
+      for (const spaceId of new Set(removed.map(item => item.spaceId))) {
+        await workspace.leaveTemporaryBots(spaceId, removed.filter(item => item.spaceId === spaceId).map(item => item.botId));
+      }
+    }
+  });
+  return temporaryBotPages;
 }
 
 // Meetings have their own transcript and execution roots. Opening this entry
@@ -3822,6 +3839,12 @@ function registerIpc() {
     return pending.finally(() => inFlightWorkbenchIpc.delete(pending));
     });
   };
+  for (const [channel, method] of Object.entries({
+    'temporary-bots:enter': 'enter', 'temporary-bots:leave': 'leave', 'temporary-bots:join': 'join'
+  })) handle(channel, async (event, input) => {
+    try { return await getTemporaryBotPages()[method](event.sender, input); }
+    catch (error) { return { ok: false, code: error.code || 'TEMP_PAGE_FAILED', message: error.message }; }
+  });
   handle('mobile-web:status', () => getMobileWebManager().status());
   handle('mobile-web:action', async (_event, request) => {
     try { return await handleMobileWebAction(request); }
@@ -5721,6 +5744,9 @@ function createWindow() {
   // macOS can hide a BrowserWindow without changing document.visibilityState.
   // Forward native visibility for display-only motion; it grants no actions.
   const workbenchWindow = win;
+  bindTemporaryBotPageLifecycle(workbenchWindow, () => temporaryBotPages,
+    error => console.warn('临时参与退出失败：' + (error.code || 'TEMP_PAGE_CLEANUP_FAILED')));
+
   const notifyWindowVisibility = () => {
     if (!workbenchWindow.isDestroyed() && !workbenchWindow.webContents.isDestroyed()) {
       workbenchWindow.webContents.send('app:window-visibility', workbenchWindow.isVisible() && !workbenchWindow.isMinimized());

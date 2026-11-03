@@ -50,6 +50,18 @@ function fixture(overrides = {}) {
 }
 const run = (fixture, extra = {}) => fixture.executor.runText({ bot: fixture.state.bot, scope: scope(), messages: messages('工程结果'), ...extra });
 
+test('temporary participation does not open persistent settings, files or plugin tools', async () => {
+  const f = fixture({
+    getSettingsDeps: () => { throw new Error('must not open settings'); },
+    prepareRuntime: () => { throw new Error('must not bind persistent instance'); }
+  });
+  f.state.bot.temporaryContext = true;
+  await run(f);
+  assert.deepEqual(f.state.hosts[0].opts.allowedTools, []);
+  assert.equal('deps' in f.state.hosts[0].opts, false);
+  assert.equal(f.state.calls.length, 1);
+});
+
 test('same Bot uses different space roots and exact isolated transcripts, with no tools or extra model parameters', async () => {
   const f = fixture(), deltas = [];
   const a = await run(f, { onDelta: text => deltas.push(text) });

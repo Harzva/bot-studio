@@ -8,6 +8,7 @@
 <script src="openbot-i18n.js"></script>
 <link rel="stylesheet" href="openbot-agent-workspace.css">
 <link rel="stylesheet" href="openbot-org-workspaces.css">
+<link rel="stylesheet" href="openbot-bot-drag.css">
 <link rel="stylesheet" href="openbot-team-mode.css">
 <link rel="stylesheet" href="openbot-game-space.css">
 <link rel="stylesheet" href="openbot-game-rails.css">
@@ -1666,6 +1667,8 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="org-chart-model.js"></script>
 <script src="openbot-org-chart.js"></script>
 <script src="openbot-bot-dashboard.js"></script>
+<script src="openbot-bot-drag.js"></script>
+<script src="openbot-temporary-bots.js"></script>
 <script src="openbot-org-workspaces.js"></script>
 <script src="openbot-team-mode.js"></script>
 <script src="openbot-game-art.js"></script>
@@ -2982,7 +2985,7 @@ function bindBotNames(container){
 // Counterpart avatars are passive siblings of the main avatar. Updating only
 // this overlay preserves the row button, rename input and IME composition.
 function botAvatarStack(bot, avatar, showPeerFlow){
-  return '<span class="bot-avatar-stack" data-owner-bot="'+esc(bot.id)+'">'+avatar+(bot && bot.id===state.primaryBotId?'<span class="bot-primary-corner" aria-hidden="true" title="'+esc(roleLabelFor(bot,'primary'))+'">★</span>':'')+['outgoing','incoming'].map(function(direction){
+  return '<span class="bot-avatar-stack" data-owner-bot="'+esc(bot.id)+'"'+(showPeerFlow?' data-bot-drag-id="'+esc(bot.id)+'"':'')+'>'+avatar+(bot && bot.id===state.primaryBotId?'<span class="bot-primary-corner" aria-hidden="true" title="'+esc(roleLabelFor(bot,'primary'))+'">★</span>':'')+['outgoing','incoming'].map(function(direction){
     return '<span class="bot-peer-overlay" data-peer-direction="'+direction+'" aria-hidden="true" hidden></span>'
       +(showPeerFlow ? '<span class="bot-peer-flow" data-peer-direction="'+direction+'" aria-hidden="true" hidden><span class="bot-peer-flow-line"></span><span class="bot-peer-flow-dot"></span></span>' : '');
   }).join('')+'</span>';
@@ -9840,6 +9843,7 @@ function init(){
   var agentsBtn = $('#btn-agents');
   if (agentsBtn) agentsBtn.addEventListener('click', openAgents);
   initAgentWorkspace();
+  window.OpenBotTemporaryBots.init({bridge:bridge,getBots:function(){return state.bots;},onError:function(message){toast(message);}});
   window.OpenBotMeetings.init({bridge:bridge});
   window.OpenBotMarket.init({bridge:bridge, getScope:unifiedWorkspaceScope, openBot:function(botId){ selectVisibleBot(botId); }});
   window.OpenBotOrgWorkspaces.init({bridge:bridge,onStateChange:onInlineOrganizationState,onSelectionChange:onInlineSelection,onOpenBot:function(botId){
