@@ -5330,6 +5330,7 @@ function registerIpc() {
     if(['status','cancel','listJobs'].includes(request?.action)){const identity={pluginId:'openscreen',scope:superterminalScope(request.botId)};const result=request.action==='listJobs'?{jobs:h.listJobs(identity)}:request.action==='status'?h.jobStatus(request.jobId,identity):await h.cancelJob(request.jobId,identity);return {ok:true,...result};}
     if(request?.action!=='process')return {ok:true,...await h.videoAction(request)};
     const scope=superterminalScope(request.botId);const canon=require('./src/desktop-plugin-contract').canonical;
+    const binding=desktopPluginHost.manager.service.binding('openscreen');if(binding.record.release.manifest.version!=='0.2.0')throw Object.assign(new Error('请先升级视频处理插件'),{code:'OPENSCREEN_PROTOCOL'});
     if(!await h.prepareOutput(scope))return {ok:true,canceled:true};
     let result;try{result=await desktopPluginHost.contributions.invoke({pluginId:'openscreen',contributionId:'openscreen.process',input:{mediaHandle:request.recordingId,captions:request.captions,annotation:request.annotation}},{scope,guard:()=>{assertExecutionOpen();if(canon(scope)!==canon(superterminalScope(request.botId)))throw new Error('BOT 工作范围已变化');},approve:async details=>{const answer=await dialog.showMessageBox(win,{type:'question',message:'处理所选录屏？',buttons:['取消','处理'],defaultId:0,cancelId:0,signal:details.signal});return answer.response===1;}});}finally{h.discardOutput();}
     return {ok:true,...result};
