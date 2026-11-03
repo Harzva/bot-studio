@@ -116,8 +116,12 @@ class NodeRouteManager {
     this.guard(); const binding = this.binding(selected.id);
     if (!binding) throw fail('ROUTE_NOT_ENROLLED');
     if (typeof selected.token !== 'string' || !selected.token) throw fail('ROUTE_TOKEN_REQUIRED');
-    await this.disconnect(selected.id); this.guard();
-    const generation = this.epochs.get(selected.id), controller = new AbortController(), fixed = JSON.stringify(binding), tokenDigest = sha(selected.token), preference = this.getConfig().preferLan === true;
+    // disconnect advances the epoch synchronously. Capture this request's
+    // epoch before awaiting its cleanup; a concurrent connect must supersede it.
+    const closing = this.disconnect(selected.id), generation = this.epochs.get(selected.id);
+    await closing; this.guard();
+    if (generation !== this.epochs.get(selected.id)) throw fail('STALE_ROUTE');
+    const controller = new AbortController(), fixed = JSON.stringify(binding), tokenDigest = sha(selected.token), preference = this.getConfig().preferLan === true;
     let connection, material; this.starts.set(selected.id, controller);
     const current = () => !this.closed && generation === this.epochs.get(selected.id) && JSON.stringify(this.binding(selected.id)) === fixed && sha(this.getConfig().nodeConfig(null, selected.id).token || '') === tokenDigest && !controller.signal.aborted;
     try {
