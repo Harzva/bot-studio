@@ -1,3 +1,8 @@
+#set-panel-apps .apps-card[data-app="github"] {
+  container-name: github-service;
+  container-type: inline-size;
+}
+
 #set-panel-apps .github-service-state {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -38,6 +43,15 @@
   min-height: 26px;
   padding: 4px 8px;
   font-size: 11.5px;
+}
+
+@container github-service (max-width: 520px) {
+  #set-panel-apps .github-service-state {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #set-panel-apps .github-service-actions {
+    justify-content: flex-start;
+  }
 }
 
 #set-panel-apps .github-connection-dialog {
@@ -259,12 +273,6 @@
 }
 
 @media(max-width:520px) {
-  #set-panel-apps .github-service-state {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  #set-panel-apps .github-service-actions {
-    justify-content: flex-start;
-  }
   #set-panel-apps .github-connection-dialog {
     width: calc(100vw - 24px);
     max-height: 86vh;
