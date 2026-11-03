@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "openbot-composer-roundness-20261103-reviewed",
-  "uiSourceCommit": "3b9ee273cb948ce79fb107d176963805a7cdbf36",
-  "kernelSourceCommit": "3b9ee273cb948ce79fb107d176963805a7cdbf36",
-  "installedSourceSha256": "2a2d9a7a0a95500379930e22231072629d998f1d17796e4f6a95554b16b4686b",
+  "id": "openbot-usb-voice-display-20261104-reviewed",
+  "uiSourceCommit": "b6e34738eee061a7f748f4235d424c0524a527c5",
+  "kernelSourceCommit": "b6e34738eee061a7f748f4235d424c0524a527c5",
+  "installedSourceSha256": "feee6616f4c7075d62d9d7a332f1a2d87154205c61971dfa714f9fcd60652110",
   "files": {
     "renderer/openbot-local-discovery.js": "dce89f01b42f26e16ddc2108359193efbd60493269d2cea2d57c3afdad11ce9c",
     "renderer/openbot-local-discovery.css": "47ce14d4ab61922bc2f820627b972637a5bca80248e84f8d0fb4cb237b9223a6",
@@ -68,7 +68,7 @@
     "renderer/openbot-characters.js": "7aca547bfee099c7e182ab76314676024e19caa92b2862c335528b26bf8ff255",
     "renderer/openbot-chat-layout.css": "77b82fd45252bfc036ae21fcbb97e043d71412017b15d0948b22c2320d339196",
     "renderer/openbot-chat-layout.js": "87d54908f05937b33c5ce56a6ba64e43cf64c8b90acf005cf39ec9d353956680",
-    "renderer/openbot-composer-drafts.js": "4b00987f82001e8261c6a3e693eb5d7c90279e4f7fb3d95cd675f091d380f4ef",
+    "renderer/openbot-composer-drafts.js": "5ccb1e50ee62c62695ea73dae2f8125a9cb8dd308f040c57827e9920b5cab10d",
     "renderer/openbot-computer-capabilities.js": "8abecd00a8205fce77385eb1d0a479460521536dc717893fd3ede692e2fc2637",
     "renderer/openbot-cloud.css": "1a3a24f5afc1c666bb71af337867f8a75fe3f21f528129362e33aad0eb5dc6c0",
     "renderer/openbot-cloud.js": "c11db169251ef6142e8a65c01cda0619858d719ce616749669245b7fdc9b6b20",
@@ -397,9 +397,9 @@
     "renderer/openbot-habblaud-office.js": "181448125799bb8df051cea1e9854b2428b3042b64f1c36434f24b2ae84aed7e",
     "renderer/openbot-habblaud-projection.js": "5dbb186bcaa0f18b9015b18ff7522dd94d1c935c19110bc043da1e56f4f98498",
     "renderer/openbot-hardware-catalog.css": "0d168452a64ea0c30f28b2aff97878331eeb1dba63bb300b59d07de9716c44c6",
-    "renderer/openbot-hardware-catalog.js": "c364844df193e611a83bed75be70ef3bb8942485ee618f83b7b63bd00431daf5",
+    "renderer/openbot-hardware-catalog.js": "f71e0fb015cc23883708c80f28676ca03d91a0ef5862e56e0a9572d48dfe55fa",
     "renderer/openbot-hardware.css": "2bc3d93f5a7313d072889d7b91a5fd2a242cbfcff15fe3b91fe3c228cfab78ea",
-    "renderer/openbot-hardware.js": "b26d7c4963546ce18acd24852962978114da4e8a24a7b0ccdf6834c1cfa7699b",
+    "renderer/openbot-hardware.js": "fa13bb38d14d68d573da0e716e4d55707543aa283802be95a0b02cca9186793a",
     "renderer/plugins/habblaud/runtime.js": "b8bb467b5eaac9e5f3d4baaac85ee862fb5b256bc2451bf89e46df818b675e8e",
     "renderer/assets/agent-hud/README.md": "904661cfb50db159e4d24bc62e248eba84d5c7d00b536d894c199b3f17e9e4af",
     "renderer/assets/agent-hud/SHA256SUMS.txt": "0af47188cec8c4f7b5509ed8b64ac8f8ee12406d427961cb2365b0d30c9bd385",
@@ -488,7 +488,9 @@
     "renderer/openbot-temporary-bots.js": "240e53fe1791dc53cbc32bb826ed2d1a065de7007d9342dfb31d2e9d169ec88f",
     "renderer/openbot-thread-workbench.css": "c3c92c706453f23c3990d17a1ab2e6e3cebaef69f728f0435a6bf190bf1bfb15",
     "renderer/openbot-session-execution.css": "11baae815875955e163b25dfb23445450c76d9832d6b51f041db086f9a7b3468",
-    "renderer/openbot-composer-style.js": "5539fc48f0ed4eae9cd2c5aa195a3e3c65b91b8e854ad7c477fc2ab41a0e6459"
+    "renderer/openbot-composer-style.js": "5539fc48f0ed4eae9cd2c5aa195a3e3c65b91b8e854ad7c477fc2ab41a0e6459",
+    "renderer/openbot-composer-display.js": "49299eb0a993bb641ae662c7d443ba5ea375c6ba699e77757605179bcef60f3a",
+    "renderer/openbot-voice-display-control.js": "6ecfe084abc19022901e824f00967d7ddb67f828b90c841327bf93d585637783"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
@@ -497,7 +499,7 @@
   },
   "externalResources": {
     "file": "renderer/index.html",
-    "tags": 160,
-    "sha256": "171fbd5945c0ea50cc4fb998c8d407d7ff7453065efed8639cf23adb30946677"
+    "tags": 162,
+    "sha256": "b57d4cff7ddbdf3d5f73fc6c0b7f7fbdbd473f34088ad430ea6525d40564df04"
   }
 }
