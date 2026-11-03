@@ -302,7 +302,7 @@ async function ownerApproval(options) {
   } finally {window.removeListener('closed',abort);contents.removeListener('did-start-navigation',navigate);contents.removeListener('render-process-gone',abort);}
 }
 function personalOwnerServices() {
-  if(!personalOwnerServicesHost)personalOwnerServicesHost=require('./src/personal-owner-services').createPersonalOwnerServices({dir:app.getPath('userData')+'.owner-services',safeStorage,getBot:botById,assertOpen:assertExecutionOpen,notifications:quietNotifications,
+  if(!personalOwnerServicesHost)personalOwnerServicesHost=require('./src/personal-owner-services').createPersonalOwnerServices({dir:path.join(app.getPath('userData'),'owner-services'),safeStorage,getBot:botById,assertOpen:assertExecutionOpen,notifications:quietNotifications,
     guardOutput:(botId,text)=>desktopTools.guardMemoryOutput(botId,text),
     confirm:value=>ownerApproval({type:'question',title:uiText('消息与提醒授权','Messages and reminders authorization'),message:value.kind==='send'?uiText('发送这条消息？','Send this message?'):uiText('保存这项拥有者授权？','Save this owner authorization?'),detail:JSON.stringify(value,null,2),buttons:[uiText('取消','Cancel'),uiText('确认','Confirm')],defaultId:0,cancelId:0})});
   return personalOwnerServicesHost;
