@@ -365,6 +365,8 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
     await engineRow.locator('#openscreen-engine-prepare-model').click();
     await page.waitForFunction(() => window.__fixture.openScreenStatus.modelReady === true && !document.getElementById('openscreen-engine-prepare-model'));
     check('停止后可重新准备字幕模型', await page.evaluate(() => window.__fixture.openScreenEngineRequests.filter(action => action === 'prepare-model').length === 2));
+    assert.equal((await engineRow.innerText()).split('字幕模型已准备。').length - 1, 1, 'prepared model status appears once');
+    check('字幕模型准备成功只显示一次状态', (await engineRow.innerText()).split('字幕模型已准备。').length - 1 === 1);
 
     await videoRow.locator('#openscreen-video-bot').selectOption('bot-beta');
     await page.waitForFunction(() => document.querySelector('#openscreen-video-recording option[value="recording-beta-1"]'));
@@ -373,12 +375,24 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
     await videoRow.locator('#openscreen-video-annotation').fill('检查这一段的窗口切换');
     check('选择另一 BOT 后读取其录屏并可关闭字幕', await videoRow.locator('#openscreen-video-recording option').count() === 3 && !(await videoRow.locator('#openscreen-video-captions').isChecked()));
     await videoRow.scrollIntoViewIfNeeded();
+    assert((await videoRow.innerText()).includes('需要单独安装 OpenScreen 插件'), 'uninstalled plugin explains installation');
+    await page.evaluate(() => { window.__fixture.plugins.push({id:'openscreen',name:'OpenScreen',installed:true,enabled:false,version:'0.2.0',capabilities:[],state:'disabled'}); window.__fixture.listeners.forEach(fn=>fn({})); });
+    await page.waitForFunction(() => document.querySelector('.desktop-openscreen-video .desktop-plugin-version')?.textContent.includes('启用 OpenScreen 插件'));
+    check('已安装但停用时提示启用而非安装', true);
+    await page.evaluate(() => { window.__fixture.plugins.find(p=>p.id==='openscreen').enabled=true;window.__fixture.listeners.forEach(fn=>fn({})); });
+    await page.waitForFunction(() => document.querySelector('.desktop-openscreen-video .desktop-plugin-version')?.textContent.includes('为已保存的录屏添加字幕'));
+    check('已启用时说明处理用途而非要求安装', true);
+    await page.evaluate(() => { window.__fixture.plugins=window.__fixture.plugins.filter(p=>p.id!=='openscreen');window.__fixture.listeners.forEach(fn=>fn({})); });
+    await page.waitForFunction(() => document.querySelector('.desktop-openscreen-video .desktop-plugin-version')?.textContent.includes('需要单独安装 OpenScreen 插件'));
     await shot(page, 'openscreen-video-ready-to-process');
     await videoRow.locator('#openscreen-video-process').click();
     await page.waitForFunction(() => window.__fixture.openScreenVideoRequests.some(item => item.action === 'process'));
     check('处理期间明确显示可操作的停止入口', await videoRow.locator('#openscreen-video-status').innerText() === '正在处理' && await videoRow.locator('#openscreen-video-cancel').isVisible() && await videoRow.locator('#openscreen-video-cancel').isEnabled());
     const processRequest = await page.evaluate(() => window.__fixture.openScreenVideoRequests.find(item => item.action === 'process'));
     check('处理请求只发送所选 BOT、录屏、字幕开关和标注', processRequest.botId === 'bot-beta' && processRequest.recordingId === 'recording-beta-2' && processRequest.captions === false && processRequest.annotation === '检查这一段的窗口切换');
+    assert(!(await videoRow.innerText()).includes('需要单独安装 OpenScreen 插件'), 'processing does not claim installation is still required');
+    assert((await videoRow.innerText()).includes('为已保存的录屏添加字幕或文字标注。'));
+    check('处理中不显示相互矛盾的安装提示', !(await videoRow.innerText()).includes('需要单独安装 OpenScreen 插件'));
     await shot(page, 'openscreen-video-processing');
     await videoRow.locator('#openscreen-video-cancel').click();
     await page.waitForFunction(() => window.__fixture.openScreenVideoRequests.some(item => item.action === 'cancel'));

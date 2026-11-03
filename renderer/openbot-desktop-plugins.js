@@ -746,10 +746,13 @@
     status.setAttribute('role', 'status');
     append(identity, heading, status);
     top.appendChild(identity);
-    top.appendChild(node('p', 'desktop-plugin-version', tr(
-      '需要单独安装 OpenScreen 插件后才能添加字幕或文字标注。',
-      'Install the OpenScreen plugin separately to add captions or an annotation to a saved recording.'
-    )));
+    var plugin = state.plugins.find(function (item) { return item && item.id === 'openscreen'; });
+    var videoDescription = processing || (plugin && plugin.installed && plugin.enabled)
+      ? tr('为已保存的录屏添加字幕或文字标注。', 'Add captions or an annotation to a saved recording.')
+      : plugin && plugin.installed
+        ? tr('启用 OpenScreen 插件后即可处理录屏。', 'Enable the OpenScreen plugin to process recordings.')
+        : tr('需要单独安装 OpenScreen 插件后才能添加字幕或文字标注。', 'Install the OpenScreen plugin separately to add captions or an annotation to a saved recording.');
+    top.appendChild(node('p', 'desktop-plugin-version', videoDescription));
     row.appendChild(top);
 
     var body = node('div', 'desktop-plugin-contribution-body');
@@ -1054,7 +1057,8 @@
       return result;
     }).then(function (result) {
       if (action !== 'status' && !canceledWork) {
-        engine.feedback = result && typeof result.message === 'string' && result.message
+        engine.feedback = action === 'prepare-model' && engine.status && engine.status.modelReady === true ? ''
+          : result && typeof result.message === 'string' && result.message
           ? result.message.slice(0, 500)
           : action === 'check' ? tr('OpenScreen 状态已刷新。', 'OpenScreen status refreshed.')
             : action === 'install' ? tr('OpenScreen 运行环境安装完成。', 'OpenScreen runtime installation completed.')
@@ -1107,7 +1111,7 @@
       if (engine.operationRequest !== operationRequest || engine.action !== 'prepare-model') return false;
       if (isRecord(result.status)) engine.status = result.status;
       if (engine.status && engine.status.modelReady === true) {
-        engine.feedback = result.message || tr('字幕模型已准备。', 'Captions model prepared.');
+        engine.feedback = '';
       } else {
         engine.cancelRequested = true;
         engine.feedback = result.message || tr('正在停止字幕模型准备…', 'Stopping captions model preparation…');

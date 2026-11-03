@@ -39,11 +39,25 @@ function fixtureInit() {
     }
     window.__appUseBindResolvers.splice(0).forEach(function (resolve) { resolve(result); });
   };
+  var fixtureBot = {id:'app-use-fixture',name:'Fixture Bot',avatar:'pal-sprout',color:'#5b8cff',model:'fixture',persona:'',messages:[],files:[],skills:[],channels:{},memory:{profile:'',journal:[]}};
+  var fixtureState = {version:4,activeId:fixtureBot.id,primaryBotId:fixtureBot.id,view:'chat',botMode:'all',bots:[fixtureBot],shared:{files:[],skills:[]}};
   window.grokbot = new Proxy({}, { get: function (target, key) {
     if (key === 'then') return undefined;
+    if (Object.prototype.hasOwnProperty.call(target,key)) return target[key];
+    if (key === 'isDesktop') return true;
+    if (key === 'platform') return 'darwin';
+    if (key === 'uiLanguage') return new URLSearchParams(location.search).get('uiLanguage') || 'en';
+    if (key === 'loadState') return function () { return Promise.resolve(structuredClone(fixtureState)); };
+    if (key === 'saveState') return function (next) { fixtureState=structuredClone(next); return Promise.resolve({ok:true}); };
+    if (key === 'info') return function () { return Promise.resolve({version:'fixture'}); };
+    if (key === 'getConfig') return function () { return Promise.resolve({hasKey:false,profiles:[],model:'fixture'}); };
+    if (key === 'channelStatus') return function () { return Promise.resolve({}); };
+    if (key === 'listTasks') return function () { return Promise.resolve({ok:true,tasks:[]}); };
+    if (key === 'listAgents') return function () { return Promise.resolve({ok:true,agents:[]}); };
+    if (key === 'superbotStatus' || key === 'superbotSetEnabled') return function () { return Promise.resolve({enabled:false}); };
     if (key === 'appUseManage') return target[key];
-    if (key === 'onToolApproval') return function (listener) { window.__bridgeListeners.onToolApproval = listener; };
-    if (key === 'onToolEvent') return function (listener) { window.__bridgeListeners.onToolEvent = listener; };
+    if (key === 'onToolApproval') return function (listener) { window.__bridgeListeners.onToolApproval = listener; return function () {}; };
+    if (key === 'onToolEvent') return function (listener) { window.__bridgeListeners.onToolEvent = listener; return function () {}; };
     if (key === 'toolApprove') return function (request) {
       var copy = JSON.parse(JSON.stringify(request));
       window.__toolApproveCalls.push(copy);
@@ -56,6 +70,7 @@ function fixtureInit() {
       window.__cancelTaskCalls.push(String(taskId || ''));
       return Promise.resolve({ ok: true });
     };
+    if (typeof key === 'string' && /^on[A-Z]/.test(key)) return function () { return function () {}; };
     return function () { return Promise.resolve(undefined); };
   } });
   window.__appUseBindings = [];
@@ -317,6 +332,12 @@ async function dispatchOwnerBindingApproval(page, id, botId, appLabel) {
   return approval;
 }
 
+async function assertCleanStartup(page) {
+  await page.waitForFunction(() => document.querySelector('#chat-input') && document.querySelector('#bot-list')?.textContent.includes('Fixture Bot'));
+  const error = await page.locator('body').evaluate(body => Array.from(body.querySelectorAll('div')).find(node => /^(Startup failed:|启动失败：)/.test(node.textContent.trim()))?.textContent || '');
+  assert.equal(error, '', 'production shell must not show a startup failure');
+}
+
 async function installReceiptFixtures(page, bindings, pages, details) {
   await page.evaluate(function (fixture) {
     window.__appUseBindings = fixture.bindings;
@@ -337,6 +358,7 @@ async function installReceiptFixtures(page, bindings, pages, details) {
     const page = await context.newPage();
     page.on('pageerror', function (error) { errors.push(error.message); });
     await page.goto(html + '?uiLanguage=en', { waitUntil: 'domcontentloaded' });
+    await assertCleanStartup(page);
     assert.equal(await page.evaluate(function () { return typeof window.openbot; }), 'undefined', 'only the actual grokbot preload namespace may supply management');
     await page.locator('#menu-app-use').waitFor({ state: 'attached' });
     await page.locator('#btn-more').click();
@@ -508,6 +530,7 @@ async function installReceiptFixtures(page, bindings, pages, details) {
     const zh = await light.newPage();
     zh.on('pageerror', function (error) { errors.push(error.message); });
     await zh.goto(html + '?uiLanguage=zh-CN', { waitUntil: 'domcontentloaded' });
+    await assertCleanStartup(zh);
     await zh.evaluate(function () {
       window.__appUseBindings = [{
         bindingId: 'binding-wechat-light', revision: 2, application: { bundleId: 'com.tencent.xinWeChat' },
@@ -526,6 +549,7 @@ async function installReceiptFixtures(page, bindings, pages, details) {
     const receiptPage = await receiptContext.newPage();
     receiptPage.on('pageerror', function (error) { errors.push(error.message); });
     await receiptPage.goto(html + '?uiLanguage=en', { waitUntil: 'domcontentloaded' });
+    await assertCleanStartup(receiptPage);
     const activeBinding = fixtureBinding('active-records', 'com.apple.Notes', 'Notes', ['read_visible']);
     activeBinding.revision = 4;
     const revokedBinding = fixtureBinding('revoked-records', 'com.tencent.xinWeChat', '', ['read_visible'], { id: 'wechat', compatibility: 'UNVERIFIED', capabilities: ['read_visible'] });
@@ -679,6 +703,7 @@ async function installReceiptFixtures(page, bindings, pages, details) {
     const cancelPage = await cancelContext.newPage();
     cancelPage.on('pageerror', function (error) { errors.push(error.message); });
     await cancelPage.goto(html + '?uiLanguage=en', { waitUntil: 'domcontentloaded' });
+    await assertCleanStartup(cancelPage);
     const cancelBinding = fixtureBinding('cancel-receipt-binding', 'com.apple.Notes', 'Notes', ['read_visible']);
     cancelBinding.revision = 6;
     const cancelRef = fixtureIntentRef(22, 'cancel-owner-note', 'd');
@@ -740,6 +765,7 @@ async function installReceiptFixtures(page, bindings, pages, details) {
     const switchPage = await switchContext.newPage();
     switchPage.on('pageerror', function (error) { errors.push(error.message); });
     await switchPage.goto(html + '?uiLanguage=en', { waitUntil: 'domcontentloaded' });
+    await assertCleanStartup(switchPage);
     const switchBinding = fixtureBinding('switch-receipt-binding', 'com.apple.Notes', 'Notes', ['read_visible']);
     const switchRef = fixtureIntentRef(23, 'switch-owner-note', 'e');
     await installReceiptFixtures(switchPage, [switchBinding], {
@@ -777,6 +803,7 @@ async function installReceiptFixtures(page, bindings, pages, details) {
     const watchPage = await watchContext.newPage();
     watchPage.on('pageerror', function (error) { errors.push(error.message); });
     await watchPage.goto(html + '?uiLanguage=en', { waitUntil: 'domcontentloaded' });
+    await assertCleanStartup(watchPage);
     const activeWatch = fixtureWatch(1, { revision: 2, reason: '', asOf: 123456.5, remainingMilliseconds: 580000, expiryUnchecked: true });
     const activeWatchBinding = fixtureBinding('window-watch-binding', 'com.apple.Notes', 'Notes', ['read_visible', 'watch_visible']);
     activeWatchBinding.revision = 12;
@@ -868,6 +895,7 @@ async function installReceiptFixtures(page, bindings, pages, details) {
     const watchLightPage = await watchLightContext.newPage();
     watchLightPage.on('pageerror', function (error) { errors.push(error.message); });
     await watchLightPage.goto(html + '?uiLanguage=zh-CN', { waitUntil: 'domcontentloaded' });
+    await assertCleanStartup(watchLightPage);
     const lightWatch = fixtureWatch(3, { state: 'paused', reason: 'APP_USE_WATCH_PAUSED', attempts: 2, skippedTicks: 2, asOf: 99000, remainingMilliseconds: 45000, expiryUnchecked: false });
     const lightWatchBinding = fixtureBinding('light-watch-binding', 'com.apple.Notes', 'Notes', ['read_visible', 'watch_visible']);
     lightWatchBinding.watches = [lightWatch];
@@ -884,6 +912,7 @@ async function installReceiptFixtures(page, bindings, pages, details) {
     const receiptLightPage = await receiptLightContext.newPage();
     receiptLightPage.on('pageerror', function (error) { errors.push(error.message); });
     await receiptLightPage.goto(html + '?uiLanguage=zh-CN', { waitUntil: 'domcontentloaded' });
+    await assertCleanStartup(receiptLightPage);
     const lightBinding = fixtureBinding('light-receipt-binding', 'com.tencent.xinWeChat', '', ['read_visible'], { id: 'wechat', compatibility: 'UNVERIFIED', capabilities: ['read_visible'] });
     lightBinding.status = 'revoked';
     lightBinding.revision = 5;
@@ -905,6 +934,7 @@ async function installReceiptFixtures(page, bindings, pages, details) {
     const approvalPage = await approvalContext.newPage();
     approvalPage.on('pageerror', function (error) { errors.push(error.message); });
     await approvalPage.goto(html + '?uiLanguage=en', { waitUntil: 'domcontentloaded' });
+    await assertCleanStartup(approvalPage);
     await openPanel(approvalPage);
     await approvalPage.evaluate(function () { window.__appUsePendingBind = true; });
     await approvalPage.locator('.app-use-bind').click();
@@ -1050,7 +1080,10 @@ async function installReceiptFixtures(page, bindings, pages, details) {
       return window.__appUseCalls.filter(function (item) { return item.action === 'bind'; }).length;
     }), 4, 'retrying cleanup closes the stale panel without issuing another bind');
     check('Bot change cleanup failure keeps the old panel stale and disabled; late approval cannot reclaim it, and retry closes it');
+    await assertCleanStartup(approvalPage);
     await approvalContext.close();
+    for (const openContext of browser.contexts()) for (const openPage of openContext.pages()) await assertCleanStartup(openPage);
+    check('All rendered production shells remain free of startup failures');
 
     assert.deepEqual(errors, [], 'headless renderer should have no page errors');
     console.log('SCREENSHOTS ' + evidence);
