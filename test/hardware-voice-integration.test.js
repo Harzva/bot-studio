@@ -9,6 +9,8 @@ const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 const { HardwareChat } = require('../src/hardware-chat');
 const { HardwareVoice } = require('../src/hardware-voice');
+const { Store } = require('../src/store');
+const { DesktopTools } = require('../src/desktop-tools');
 const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 const renderer = fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
 function block(source, begin, end) {
@@ -82,7 +84,7 @@ test('hardware admission keeps the normal workbench sender boundary', () => {
     win: { isDestroyed: () => false, webContents: sender }, unifiedProfileShutdownFence: false, executionClosing: false, profileWriteBlocked: false,
     assertExecutionOpen() {}, inFlightWorkbenchIpc: new Set() };
   vm.createContext(sandbox);
-  vm.runInContext(block(main, '  const handle = (channel, handler)', "  for (const operation of ['status', 'save', 'probe', 'advise', 'clear', 'classifierSave', 'classifierRemove'])") + '\nthis.bind=handle;', sandbox);
+  vm.runInContext(block(main, '  const handle = (channel, handler)', '  for (const [channel, method] of Object.entries({') + '\nthis.bind=handle;', sandbox);
   sandbox.bind('llm:chat', () => { calls++; return { ok: true }; });
   assert.throws(() => handlers.get('llm:chat')({ sender: {} }), /非工作台/);
   assert.throws(() => handlers.get('llm:chat')({ sender, senderFrame: {} }), /非工作台/);
@@ -129,16 +131,21 @@ test('stop revokes pending completion and active speech without late followup ex
   assert.equal(f.played.length, 0); assert.deepEqual(f.extensions, []);
 });
 
-test('managed completion waits for the coordinator and publishes speech once only', async () => {
+test('managed completion waits for the coordinator and publishes speech once only', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hardware-managed-output-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = new Store(dir);
+  assert.equal(store.save({ bots: [{ id: 'same-bot', messages: [] }] }).ok, true);
   const order = [], controller = { signal: new AbortController().signal, desktopManaged: true, botId: 'same-bot' };
   const chat = new HardwareChat({ getTarget: () => ({ id: 'same-bot' }), send: () => true,
     onReply: reply => order.push(['speech', reply.streamId, reply.text, true]) });
   const ticket = chat.issue({ deviceId: 'd', sessionId: 's', generation: 1, revision: 2, turnEpoch: 3, text: 'question' });
   chat.admit({ hardwareTicketId: ticket, botId: 'same-bot', streamId: 'current', sourceMessageId: 'saved' }, { id: 'saved', text: 'question' });
   const sandbox = { hardwareRuntime: { chat, voiceRuntime: { onTurnSettled: () => ({ ok: true }) } },
+    desktopTools: new DesktopTools({ store }),
     desktopChildDrainRequired: () => false, performance, setTimeout, clearTimeout,
     notifyAttention: () => order.push(['attention']), desktopSteering: { snapshot: () => ({ lanes: [{ botId: 'same-bot', currentStreamId: 'current' }] }) } };
-  vm.createContext(sandbox); vm.runInContext(block(main, 'function desktopTurnCanPublish(', '\nfunction desktopChatSource('), sandbox);
+  vm.createContext(sandbox); vm.runInContext(block(main, 'function guardBotGeneratedOutput(', '\nfunction desktopChatSource('), sandbox);
   const event = { sender: { isDestroyed: () => false, send: (channel, payload) => order.push(['renderer', channel, payload.text]) } };
   sandbox.stageDesktopTerminal(event, controller, 'llm:done', { streamId: 'current', text: '保存后的回答' }, 'completed');
   assert.equal(order.length, 0);
@@ -146,6 +153,7 @@ test('managed completion waits for the coordinator and publishes speech once onl
   await sandbox.publishDesktopCompletion(event, controller, { status: 'succeeded', streamId: 'current', botId: 'same-bot' });
   await sandbox.publishDesktopCompletion(event, controller, { status: 'succeeded', streamId: 'current', botId: 'same-bot' });
   assert.equal(order.filter(row => row[0] === 'speech').length, 1); assert.equal(order.find(row => row[0] === 'speech')[3], true);
+  assert.equal(order.find(row => row[0] === 'speech')[2], '保存后的回答', 'the real output guard admits the unchanged owned answer');
 });
 
 test('desktop companion visibility gates the shared hardware chat and voice binding', () => {

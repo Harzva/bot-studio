@@ -5,6 +5,11 @@ const { HardwareCancellationLedger } = require('../src/hardware-cancellation-led
 const { HardwareRendererCancellation } = require('../src/hardware-renderer-cancellation');
 const { HardwareChat } = require('../src/hardware-chat');
 const { DesktopSteering } = require('../src/desktop-steering');
+const { Store } = require('../src/store');
+const { DesktopTools } = require('../src/desktop-tools');
+const guardDirectories = [];
+test.after(() => { for (const dir of guardDirectories) fs.rmSync(dir, { recursive: true, force: true }); });
+function turnController() { return Object.assign(new AbortController(), { botId: 'a' }); }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 const identity = extra => ({ sessionId: 's', deviceId: 'd', botId: 'a', generation: 1, revision: 2, turnEpoch: 3, captureId: 'capture', cancelSequence: 4, ...extra });
@@ -25,12 +30,19 @@ function renderer(t, stop = id => ({ ok: true, executorProof: { streamId: id, co
 }
 function operation(revoked, extra = {}) { return { streamIds: revoked.streamIds, tickets: revoked.tickets, identity: identity(), cancelSequence: 4, queueDrain: revoked.queueDrain, ...extra }; }
 function mainFixture(chat) {
+  // The production output guard reads committed state, even in a cancellation
+  // fixture. Do not replace it with an identity/pass-through adapter.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hardware-cancel-output-')); guardDirectories.push(dir);
+  const store = new Store(dir);
+  assert.equal(store.save({ bots: [{ id: 'a', messages: [] }] }).ok, true);
   const context = { hardwareRuntime: { chat }, supervisor: null, desktopSteering: null, streams: new Map(), children: false,
+    desktopTools: new DesktopTools({ store }),
     desktopChildDrainRequired: () => context.children, notifications: [], unconfirmed: [],
     desktopTurnCanPublish: controller => !controller.signal.aborted, notifyAttention() {}, trackExecution: promise => promise, Promise, Set, Object, String, performance, setTimeout, clearTimeout };
   context.hardwareRuntime.voiceRuntime = { onTurnSettled: value => { context.notifications.push(value); return { ok: true }; }, onTurnUnconfirmed: value => { context.unconfirmed.push(value); return { ok: false }; } };
   vm.createContext(context);
   const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  vm.runInContext(source.slice(source.indexOf('function guardBotGeneratedOutput('), source.indexOf('\nfunction desktopTurnCanPublish(')), context);
   vm.runInContext(source.slice(source.indexOf('async function stopDesktopStream('), source.indexOf('\nfunction desktopChatSource')), context);
   return context;
 }
@@ -112,7 +124,7 @@ test('main stop differentiates exact revoked preflight, absent stream and stored
 });
 
 test('main stop waits actual controller execution and rejects cleanup and live children', async () => {
-  const f = chatFixture(); f.admit(); f.chat.markExecution('stream'); const main = mainFixture(f.chat), held = deferred(), controller = new AbortController();
+  const f = chatFixture(); f.admit(); f.chat.markExecution('stream'); const main = mainFixture(f.chat), held = deferred(), controller = turnController();
   controller.execution = held.promise; main.streams.set('stream', controller); let settled = false;
   const stopping = main.stopDesktopStream('stream', true).then(value => { settled = true; return value; });
   await tick(); assert(controller.signal.aborted); assert.equal(settled, false); held.resolve();
@@ -142,8 +154,10 @@ test('main stop uses real steering done including dependencies and durable termi
 });
 
 test('trusted postdone callback waits both real executor completion and chat playback drain', async () => {
-  const audio = deferred(), execution = deferred(), f = chatFixture(() => audio.promise); f.admit();
-  const main = mainFixture(f.chat), controller = new AbortController(); controller.botId = 'a'; controller.execution = execution.promise;
+  const audio = deferred(), execution = deferred(), f = chatFixture(reply => {
+    assert.equal(reply.text, 'Final.', 'the real output guard admits the unchanged owned final'); return audio.promise;
+  }); f.admit();
+  const main = mainFixture(f.chat), controller = turnController(); controller.botId = 'a'; controller.execution = execution.promise;
   const event = { sender: { isDestroyed: () => false, send() {} } };
   main.stageDesktopTerminal(event, controller, 'llm:done', { streamId: 'stream', text: 'Final.' }, 'completed');
   await tick(); assert.equal(main.notifications.length, 0); assert.equal(f.chat.runs.get('stream').finished, false);
@@ -154,7 +168,7 @@ test('trusted postdone callback waits both real executor completion and chat pla
 
 test('canceled managed completion drains chat and never publishes renderer terminal or double-notifies', async () => {
   const audio = deferred(), f = chatFixture(() => audio.promise); f.admit(); f.chat.delta('stream', 'Started.');
-  const main = mainFixture(f.chat), controller = new AbortController(); controller.abort();
+  const main = mainFixture(f.chat), controller = turnController(); controller.abort();
   let publishes = 0; const event = { sender: { isDestroyed: () => false, send() { publishes++; } } };
   f.chat.invalidate();
   const receipt = { streamId: 'stream', botId: 'a', status: 'canceled' };
@@ -199,7 +213,7 @@ test('actual acceptDesktopChat preflight revoked during first await cannot regis
 
 test('normal settlement waits actual children before ending turn', async () => {
   const f = chatFixture(); f.admit(); const main = mainFixture(f.chat); main.children = true;
-  const controller = new AbortController(); controller.execution = Promise.resolve();
+  const controller = turnController(); controller.execution = Promise.resolve();
   const pending = main.settleHardwareDesktopTurn('stream', controller, { channel: 'llm:done', payload: { text: 'Final.' } });
   await tick(); assert.equal(main.notifications.length, 0);
   main.children = false; await pending; assert.equal(main.notifications.length, 1); assert.equal(main.unconfirmed.length, 0);
@@ -208,7 +222,7 @@ test('normal settlement waits actual children before ending turn', async () => {
 test('canceled children that never exit yield bounded exact unconfirmed notice and no terminal flag', async () => {
   const f = chatFixture(); f.admit(); const main = mainFixture(f.chat); main.children = true;
   const wait = main.awaitHardwareChildDrain; main.awaitHardwareChildDrain = id => wait(id, 15);
-  const controller = new AbortController(); controller.execution = Promise.resolve(); controller.abort();
+  const controller = turnController(); controller.execution = Promise.resolve(); controller.abort();
   await main.settleHardwareDesktopTurn('stream', controller, { channel: 'llm:done', payload: { text: 'Final.' } });
   assert.equal(main.notifications.length, 0); assert.equal(main.unconfirmed.length, 1);
   assert.equal(main.unconfirmed[0].ticketId, f.id); assert.equal(main.unconfirmed[0].code, 'HARDWARE_CHILD_DRAIN_UNCONFIRMED');
@@ -218,7 +232,7 @@ test('canceled children that never exit yield bounded exact unconfirmed notice a
 test('hung canceled postdone consumer yields unconfirmed notice, while stale runtime callback never sets terminal flag', async () => {
   const held = deferred(), f = chatFixture(() => held.promise); f.admit(); f.chat.delta('stream', 'Already started.'); const main = mainFixture(f.chat);
   const wait = main.awaitHardwareSettlement; main.awaitHardwareSettlement = promise => wait(promise, 15);
-  const controller = new AbortController(); controller.execution = Promise.resolve(); controller.abort();
+  const controller = turnController(); controller.execution = Promise.resolve(); controller.abort();
   await main.settleHardwareDesktopTurn('stream', controller, { channel: 'llm:done', payload: { text: 'Final.' } });
   assert.equal(main.notifications.length, 0); assert.equal(main.unconfirmed[0].code, 'HARDWARE_QUEUE_DRAIN_UNCONFIRMED');
   const run = f.chat.runFor('stream'); assert.equal(run.terminalNotified, undefined);
@@ -232,7 +246,7 @@ test('hung canceled postdone consumer yields unconfirmed notice, while stale run
 
 test('manual abort pending before new PTT remains an exact executor obligation even with no speech consumer', async t => {
   const f = chatFixture(); f.admit(); f.chat.markExecution('stream');
-  const main = mainFixture(f.chat), held = deferred(), controller = new AbortController(); controller.execution = held.promise;
+  const main = mainFixture(f.chat), held = deferred(), controller = turnController(); controller.execution = held.promise;
   main.streams.set('stream', controller);
   // This is the actual llm:abort order: detach chat first, then await executor.
   await f.chat.cancel('stream'); const manualAbort = main.stopDesktopStream('stream');
@@ -280,7 +294,7 @@ function virtualTimers(main) {
 
 test('healthy normal playback lasting over eight seconds waits actual lifecycle without truncation', async () => {
   const held = deferred(), f = chatFixture(() => held.promise); f.admit(); const main = mainFixture(f.chat), clock = virtualTimers(main);
-  const controller = new AbortController(), run = f.chat.runs.get('stream');
+  const controller = turnController(), run = f.chat.runs.get('stream');
   const pending = main.settleHardwareDesktopTurn('stream', controller, { channel: 'llm:done', payload: { text: 'A healthy long reply.' } }, { streamId: 'stream', botId: 'a', status: 'succeeded' });
   await tick(); assert.equal(run.finished, true); assert.equal(clock.timers.size, 0);
   await clock.advance(9000);
@@ -292,7 +306,7 @@ test('healthy normal playback lasting over eight seconds waits actual lifecycle 
 
 test('cancellation after long normal playback starts its own eight-second unknown deadline', async () => {
   const held = deferred(), f = chatFixture(() => held.promise); f.admit(); const main = mainFixture(f.chat), clock = virtualTimers(main);
-  const pending = main.settleHardwareDesktopTurn('stream', new AbortController(), { channel: 'llm:done', payload: { text: 'A healthy long reply.' } }, { streamId: 'stream', botId: 'a', status: 'succeeded' });
+  const pending = main.settleHardwareDesktopTurn('stream', turnController(), { channel: 'llm:done', payload: { text: 'A healthy long reply.' } }, { streamId: 'stream', botId: 'a', status: 'succeeded' });
   await tick(); await clock.advance(9000); assert.equal(main.unconfirmed.length, 0);
   f.chat.cancel('stream'); await tick(); assert.equal(clock.timers.size, 1);
   await clock.advance(7999); assert.equal(main.unconfirmed.length, 0);
@@ -314,7 +328,7 @@ test('immediately aborted or already stale playback keeps bounded cleanup withou
 
 test('healthy delegated child lasting over five seconds is never automatically canceled by parent completion', async () => {
   const f = chatFixture(); f.admit(); const main = mainFixture(f.chat), clock = virtualTimers(main); main.children = true;
-  const run = f.chat.runs.get('stream'), controller = new AbortController();
+  const run = f.chat.runs.get('stream'), controller = turnController();
   const pending = main.settleHardwareDesktopTurn('stream', controller, { channel: 'llm:done', payload: { text: 'Child has finished.' } }, { streamId: 'stream', botId: 'a', status: 'succeeded' });
   await tick(); await clock.advance(6000);
   assert.equal(main.notifications.length, 0); assert.equal(main.unconfirmed.length, 0);
@@ -327,7 +341,7 @@ test('healthy delegated child lasting over five seconds is never automatically c
 test('user abort after long healthy child execution starts a five-second cleanup deadline', async () => {
   for (const kind of ['chat-abort', 'executor-abort']) {
     const f = chatFixture(); f.admit(); const main = mainFixture(f.chat), clock = virtualTimers(main); main.children = true;
-    const controller = new AbortController(), run = f.chat.runs.get('stream');
+    const controller = turnController(), run = f.chat.runs.get('stream');
     const pending = main.settleHardwareDesktopTurn('stream', controller, { channel: 'llm:done', payload: { text: 'Waiting for child.' } }, { streamId: 'stream', botId: 'a', status: 'succeeded' });
     await tick(); await clock.advance(6000); assert.equal(main.unconfirmed.length, 0);
     if (kind === 'chat-abort') f.chat.cancel('stream'); else controller.abort();
@@ -352,7 +366,7 @@ test('stale exact child owner without an abort event cannot receive an unlimited
 test('contradictory successful receipt without a matching done terminal never proves or completes the hardware turn', async () => {
   for (const terminal of [undefined, { channel: 'llm:error', payload: { code: 'FAILED' } }]) {
     const f = chatFixture(); f.admit(); const run = f.chat.runFor('stream'), main = mainFixture(f.chat);
-    await main.settleHardwareDesktopTurn('stream', new AbortController(), terminal,
+    await main.settleHardwareDesktopTurn('stream', turnController(), terminal,
       { streamId: 'stream', botId: 'a', status: 'succeeded', durable: true });
     assert.equal(main.notifications.length, 0);
     assert.equal(main.unconfirmed[0].code, 'HARDWARE_EXECUTOR_SETTLEMENT_UNCONFIRMED');
