@@ -12,9 +12,9 @@ async function main() {
     bytes += chunk.length; if (bytes > 8192) fail('Plugin preparation request too large.'); chunks.push(chunk);
   }
   const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  const keys = ['runtimeModule', 'storeRoot', 'indexUrl', 'packageName', 'version', 'timeoutMs'];
+  const keys = ['runtimeModule', 'storeRoot', 'indexUrl', 'packageName', 'version', 'timeoutMs', 'sourceType'];
   if (!input || Object.getPrototypeOf(input) !== Object.prototype || Object.keys(input).length !== keys.length ||
-      Object.keys(input).some(key => !keys.includes(key))) fail('Invalid plugin preparation request.');
+      Object.keys(input).some(key => !keys.includes(key)) || !['npm', 'git'].includes(input.sourceType)) fail('Invalid plugin preparation request.');
   const moduleFile = fs.realpathSync(fileURLToPath(input.runtimeModule));
   if (!/[\\/]node_modules[\\/]@openbot[\\/]bot-agent-runtime[\\/]src[\\/]index\.js$/.test(moduleFile)) fail('Unexpected runtime module.');
   const pkg = JSON.parse(fs.readFileSync(path.join(path.dirname(moduleFile), '..', 'package.json'), 'utf8'));
@@ -29,7 +29,10 @@ async function main() {
   if (RUNTIME_VERSION !== '0.6.0') fail('Runtime version mismatch.');
   const market = new DshMarketplace({ indexes: [url.href], registry: 'https://registry.npmjs.org/',
     storeRoot: input.storeRoot, timeoutMs: input.timeoutMs });
-  const receipt = await market.prepare({ indexUrl: url.href, packageName: input.packageName, version: input.version });
+  const receipt = input.sourceType === 'git'
+    ? await require('./prepare-git.cjs').prepareGit({ market, indexUrl: url.href, packageName: input.packageName,
+      version: input.version, storeRoot: input.storeRoot, runtime: { fingerprintBundle: (await import(input.runtimeModule)).fingerprintBundle }, timeoutMs: input.timeoutMs })
+    : await market.prepare({ indexUrl: url.href, packageName: input.packageName, version: input.version });
   process.stdout.write(JSON.stringify({ ok: true, receipt }) + '\n');
 }
 main().catch(() => { process.stderr.write('Plugin preparation failed.\n'); process.exitCode = 1; });

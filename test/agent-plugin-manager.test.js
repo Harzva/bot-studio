@@ -145,13 +145,22 @@ test('unavailable preparation runtime is an explicit failure and creates no admi
   finally { await manager.close(); }
   const node = discoverPreparationNode(); assert(path.isAbsolute(node)); assert(fs.existsSync(path.join(path.dirname(node), 'npm')));
 });
-test('the packaged first-party Node helper validates input before any network and never echoes private payloads', async t => {
+test('versioned first-party Node helper upgrades without replacing a previous helper and rejects tampering', async t => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-plugin-helper-'))); t.after(() => fsp.rm(dir, { recursive: true, force: true }));
+  const legacy = path.join(dir, 'prepare-helper.cjs'); fs.writeFileSync(legacy, 'previous owned helper\n', { mode: 0o600 });
   await assert.rejects(prepareInNode({ home: dir, storeRoot: path.join(dir, 'prepared'), indexUrl: 'http://invalid.example.test/index.json',
     packageName: 'controlled', version: '1.0.0', timeoutMs: 1000, discoverNode: discoverPreparationNode }), { code: 'PLUGIN_PREPARE_FAILED' });
-  assert.equal(fs.readFileSync(path.join(dir, 'prepare-helper.cjs'), 'utf8'), fs.readFileSync(path.join(__dirname, '../src/agent-plugin-prepare.cjs'), 'utf8'));
-  assert.equal(fs.statSync(path.join(dir, 'prepare-helper.cjs')).mode & 0o777, 0o600);
+  const root = path.join(dir, 'prepare-helpers'); const versions = fs.readdirSync(root); assert.equal(versions.length, 1);
+  const helper = path.join(root, versions[0], 'prepare-helper.cjs'), gitHelper = path.join(root, versions[0], 'prepare-git.cjs');
+  assert.equal(fs.readFileSync(legacy, 'utf8'), 'previous owned helper\n');
+  assert.equal(fs.readFileSync(helper, 'utf8'), fs.readFileSync(path.join(__dirname, '../src/agent-plugin-prepare.cjs'), 'utf8'));
+  assert.equal(fs.statSync(helper).mode & 0o777, 0o600);
+  assert.equal(fs.readFileSync(gitHelper, 'utf8'), fs.readFileSync(path.join(__dirname, '../src/agent-plugin-git.cjs'), 'utf8'));
+  assert.equal(fs.statSync(gitHelper).mode & 0o777, 0o600);
   assert.equal(fs.existsSync(path.join(dir, 'prepared')), false);
+  fs.appendFileSync(gitHelper, '\n// changed');
+  await assert.rejects(prepareInNode({ home: dir, storeRoot: path.join(dir, 'prepared'), indexUrl: 'http://invalid.example.test/index.json',
+    packageName: 'controlled', version: '1.0.0', timeoutMs: 1000, discoverNode: discoverPreparationNode }), { code: 'PLUGIN_CATALOG_RECOVERY_REQUIRED' });
 });
 test('an uncertain catalog commit seals the manager and retains the actual receipt for inspected restart', { timeout: 30000 }, async t => {
   const f = await fixture(t); await f.manager.close();

@@ -127,14 +127,16 @@ settings_import({
 
 DSH format-1 索引通过 `settings_import` 识别后返回 `applied:false/requiresSelection:true`，再调用 `settings_plugins`。没有把插件索引当作 Bot 设置应用。
 
-1. `action:"catalog"` 查看宿主已审核目录；`action:"list"` 配合明确 `indexUrl` 查看官方解析器返回的精确 npm 包及版本。
+1. `action:"catalog"` 查看宿主已审核目录；`action:"list"` 配合明确 `indexUrl` 查看官方解析器返回的精确 npm 包版本或 GitHub 固定提交版本。宿主只将可安装的来源标记为兼容。
 2. `action:"inspect"` 读取目标 Bot 插件 Profile 的 SHA256 `revision`；仅不存在的 Profile 使用 `expectedRevision:null`。
 3. `action:"install"` 明确指定 `indexUrl/packageName/version/id/capabilities`。宿主审核实际索引指纹、精确包版本、能力及工具声明，标准用户批准后才准备产物。
 4. 准入成功返回 `admitted:true,enabled:false`。重新检查目标 Profile，再用 `action:"configure"` 传入 `plugins:[{id:"reviewed-id"}]` 及准确的 `expectedRevision`，才给该目标启用。
 
-`configure` 替换所选插件清单；可通过 `capabilityIds` 选择其中的能力，`workbench/specialization` 仍按官方 runtime 严格校验。插件版本是 SHA256 字符串，与 Bot 设置的整数版本不同。
+`configure` 替换所选插件清单；可通过 `capabilityIds` 选择其中的能力，`workbench/specialization` 仍按官方 runtime 严格校验。插件版本使用索引中的精确 SemVer；插件 Profile 的 `revision` 是 SHA256 字符串，与 Bot 设置的整数版本不同。
 
-实现固定使用 `@openbot/bot-agent-runtime` 0.6.0 的 `DshMarketplace.list → prepare → verifyReceipt → admit` 和 `BotProfileStore`。只接纳兼容的精确 npmjs 包；忽略生命周期脚本。准备过程必须找到可信的独立 Node/npm 配对安装，不借用没有 npm 的 Electron 或兼容运行 Node；缺失时返回 `PLUGIN_NPM_UNAVAILABLE`。任意 Git 源码构建、远程 JS 导入和模型指定可执行路径不受支持。
+源码候选固定使用 `@openbot/bot-agent-runtime` 0.6.0 的官方索引解析、bundle 指纹及 `BotProfileStore`。npm 来源仍走官方 `DshMarketplace.prepare/verifyReceipt/admit`。Git 来源由宿主适配层准备与验核：仅公开 GitHub HTTPS 仓库、索引中的完整 40 位小写提交及可选包目录；从固定提交的 codeload 地址限量下载，检查归档提交标记、路径、类型及包身份。含依赖的包必须自带只指向固定 npmjs registry 且带强完整性值的锁文件，使用隔离 HOME 的 `npm ci --ignore-scripts --no-bin-links` 准备；不执行 Git checkout、仓库 hook、子模块或包生命周期脚本。提交 SHA 是 GitHub 传输来源约束，归档 SHA256 是本机冻结字节的回执，不表示发布者签名。
+
+准备过程仍须找到可信的独立 Node/npm 配对安装，不借用没有 npm 的 Electron 或兼容运行 Node；缺失时返回 `PLUGIN_NPM_UNAVAILABLE`。非 GitHub Git 地址、任意源码构建、远程 JS 导入和模型指定可执行路径不受支持。Git 回执在启动、读取目录和配置前重新核验归档、锁文件、依赖树与 bundle 指纹；三个宿主批准阶段保持不变。本段为源码候选能力，正式 App 是否已包含它须按实际构建和安装回执另行确认。
 
 私有 `agent-plugins/catalog.json` 保存收据与审核目录，启动及使用时核验产物指纹。损坏、外部替换或提交未确认时停止访问，不静默恢复旧准入。安装、准入、逐实例装配、实际授权与运行验证是不同状态；插件是受信任代码，目录隔离不等于操作系统沙箱。
 
