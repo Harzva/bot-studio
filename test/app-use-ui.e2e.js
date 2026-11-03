@@ -54,6 +54,8 @@ function fixtureInit() {
     if (key === 'channelStatus') return function () { return Promise.resolve({}); };
     if (key === 'listTasks') return function () { return Promise.resolve({ok:true,tasks:[]}); };
     if (key === 'listAgents') return function () { return Promise.resolve({ok:true,agents:[]}); };
+    if (key === 'unifiedWorkspaceState') return function (scope) { return Promise.resolve({ok:true,spaceId:scope.spaceId,scopeRevision:scope.scopeRevision,roots:[],projects:[],tasks:[],threads:[],bots:[]}); };
+    if (key === 'replySpeechStatus' || key === 'stopReplySpeech') return function () { return Promise.resolve({ok:true,status:{available:false,state:'idle',revision:0}}); };
     if (key === 'superbotStatus' || key === 'superbotSetEnabled') return function () { return Promise.resolve({enabled:false}); };
     if (key === 'appUseManage') return target[key];
     if (key === 'onToolApproval') return function (listener) { window.__bridgeListeners.onToolApproval = listener; return function () {}; };
@@ -336,6 +338,8 @@ async function assertCleanStartup(page) {
   await page.waitForFunction(() => document.querySelector('#chat-input') && document.querySelector('#bot-list')?.textContent.includes('Fixture Bot'));
   const error = await page.locator('body').evaluate(body => Array.from(body.querySelectorAll('div')).find(node => /^(Startup failed:|启动失败：)/.test(node.textContent.trim()))?.textContent || '');
   assert.equal(error, '', 'production shell must not show a startup failure');
+  const bodyText = await page.locator('body').textContent();
+  assert(!/工作空间列表已过期|The workspace list is stale|Speech did not finish|朗读未完成/.test(bodyText), 'fixture must preserve a healthy workspace and idle speech shell');
 }
 
 async function installReceiptFixtures(page, bindings, pages, details) {
