@@ -17,7 +17,7 @@ function fixture(t, overrides={}) {
  const state={bots:[bot]},file=path.join(dir,'state.json');fs.writeFileSync(file,JSON.stringify(state));
  const calls=[],journal=[],sent=[],finishes=[],controller=new AbortController();let enabled=true,held;
  const spec={id:'codex',name:'Codex',cli:{}};
- const context={console,process,AbortController,Map,Set,Buffer,fs,currentState:state,streams:new Map(),toolRuns:new Map(),screenClaims:new Map(),
+ const context={memorySummaryReceipts:new (require('../src/memory-summary').MemorySummaryReceipts)(),console,process,AbortController,Map,Set,Buffer,fs,currentState:state,streams:new Map(),toolRuns:new Map(),screenClaims:new Map(),
   require:name=>name==='./src/dsh-module'?{resolveDshNodeExecutable:()=>process.execPath}:require('../'+name.slice(2)),
   agents:{getSpec:()=>spec,composePrompt:messages=>JSON.stringify(messages)},
   botById:id=>context.currentState.bots.find(b=>b.id===id),hasWorkspaceBinding:()=>false,isNodeBot:()=>false,
@@ -31,6 +31,8 @@ function fixture(t, overrides={}) {
   assertDesktopTurn:c=>{if(c.signal.aborted)throw Object.assign(Error('aborted'),{code:'ABORTED'});},
   desktopTurnCanPublish:c=>!c.signal.aborted,sendWorkbench:()=>{},requestToolPermission:async()=>true,requestAgentPermission:async()=>null,
   trackExecution:p=>p,stageDesktopTerminal:(_e,_c,channel,payload,outcome)=>{journal.push(['terminal',channel,outcome]);sent.push([channel,payload,outcome]);},finishCompanionRun:()=>{},compactModelMessages:x=>x,
+  // This routing fixture has no deletion fences; output-guard behavior is covered with real Store memory below.
+  guardBotGeneratedOutput:(_botId,text)=>({text:String(text ?? ""),blocked:false,enabled:false}),
   settleHardwareDesktopTurn: async () => {}, hardwareRuntime: null, assertHardwareAdmission: () => {}, publishHardwareDelta: () => {}, validBotId:id=>id==='owned',mergeTaskResults:require('../src/state').mergeTaskResults,
   protectExecutorState:s=>s,protectWorkspaceBindings:s=>s,protectRendererBotSettings:s=>({state:s}),protectRendererPreferences:s=>({state:s}),
   isDeepStrictEqual:require('node:util').isDeepStrictEqual,normalizePrimary:()=>{},normalizeHiddenBotIds:s=>s.hiddenBotIds||[],

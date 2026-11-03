@@ -166,16 +166,17 @@ test('actual ordinary Pi API route retains its selected executor and settings lo
   assert.equal(f.bot.executorBinding.executorId, 'pi'); assert.equal(f.nativeCalls.length, 0);
 });
 
-test('hardware native route forwards actual native visible deltas without switching to API and final completion does not replay them', async t => {
+test('hardware native route buffers raw deltas and speaks the complete guarded final without switching to API', async t => {
   const entered = deferred(t), held = deferred(t), spoken = [];
   const f = await fixtureContext.buildFixture(t, { bot: { agent: { id: 'fixture-native' } }, runNativeTask: async request => {
     request.onDelta('原生第一句。'); entered.resolve(); await held.promise; request.onDelta('原生第二句。'); return { text: '原生第一句。原生第二句。' };
   } });
   const h = hardware(f); h.chat.onReply = async reply => { spoken.push(reply.text); return { ok: true }; };
   await f.chat(f.request('hardware-native', { hardwareTicketId: h.ticket() })); await entered.promise;
-  assert.deepEqual(spoken, ['原生第一句。']); assert.equal(f.modelCalls.length, 0); assert.equal(f.nativeCalls.length, 1);
+  assert.deepEqual(spoken, []); assert.equal(f.outputs.some(row => row.channel === 'llm:delta'), false); assert.equal(f.modelCalls.length, 0); assert.equal(f.nativeCalls.length, 1);
   assert.equal(typeof f.nativeCalls[0].beforeExecute, 'function'); held.resolve(); assert.equal((await f.terminal('hardware-native')).status, 'succeeded');
-  await Promise.allSettled([...f.sandbox.executionSet]); assert.deepEqual(spoken, ['原生第一句。', '原生第二句。']);
+  await Promise.allSettled([...f.sandbox.executionSet]); assert.equal(spoken.join(''), '原生第一句。原生第二句。');
+  assert.deepEqual(Array.from(f.outputs.filter(row => row.channel === 'llm:delta'), row => row.text), ['原生第一句。原生第二句。']);
 });
 
 function bootRuntime(context, target) {
@@ -326,7 +327,7 @@ test('the real workbench wrapper accepts cleanup ACK during executionClosing whi
   const context = { OWNER_SETTING_CHANNELS: new Set(), ownerSettingHandlers: new Map(), ipcMain: { handle: (channel, cb) => handlers.set(channel, cb) },
     win: { isDestroyed: () => false, webContents: sender }, unifiedProfileShutdownFence: false, executionClosing: true, profileWriteBlocked: false,
     assertExecutionOpen: () => { throw Object.assign(new Error('closing'), { code: 'CLOSING' }); }, inFlightWorkbenchIpc: new Set() };
-  vm.createContext(context); vm.runInContext(block(main, '  const handle = (channel, handler)', "  for (const operation of ['status', 'save', 'probe', 'advise', 'clear', 'classifierSave', 'classifierRemove'])") + '\nthis.bind=handle;', context);
+  vm.createContext(context); vm.runInContext(block(main, '  const handle = (channel, handler)', "  for (const [channel, method]") + '\nthis.bind=handle;', context);
   context.bind('hardware:cancellation-ack', async () => { acked++; return { ok: true }; }); const handler = handlers.get('hardware:cancellation-ack');
   assert.throws(() => handler({ sender: {} }, 'request'), /非工作台/);
   assert.equal((await handler({ sender, senderFrame: sender.mainFrame }, 'request')).ok, true); assert.equal(acked, 1);
@@ -342,8 +343,8 @@ test('the real workbench wrapper accepts cleanup ACK during executionClosing whi
 
 // Production transport is exercised here as well as its isolated parser tests:
 // a missing/renamed chatStream export must fail this real main entry.
-test('hardware API main entry uses the shipped SSE transport and produces speech before provider EOF', async t => {
-  const http = require('node:http'), release = deferred(t), spoken = deferred(t), requests = [];
+test('hardware API main entry uses shipped SSE but releases speech only after the complete guarded final', async t => {
+  const http = require('node:http'), release = deferred(t), firstDelta = deferred(t), spoken = [], requests = [];
   const server = http.createServer((req, res) => {
     const chunks = [];
     req.on('data', part => chunks.push(part));
@@ -351,6 +352,7 @@ test('hardware API main entry uses the shipped SSE transport and produces speech
       requests.push(JSON.parse(Buffer.concat(chunks)));
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: '先回答。' }, finish_reason: null }] }) + '\n\n');
+      firstDelta.resolve();
       await release.promise;
       res.end('data: ' + JSON.stringify({ choices: [{ delta: { content: '已完成。' }, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n');
     });
@@ -361,14 +363,16 @@ test('hardware API main entry uses the shipped SSE transport and produces speech
   f.sandbox.llm = require('../src/llm');
   f.sandbox.botApiSettings = () => ({ apiKey: 'owned-fixture-only', model: 'fixture-model', baseUrl: 'http://127.0.0.1:' + server.address().port + '/v1', timeoutMs: 5000 });
   const h = hardware(f), id = 'hardware-real-sse';
-  h.chat.onReply = async reply => { spoken.resolve(reply); return { ok: true }; };
+  h.chat.onReply = async reply => { spoken.push(reply.text); return { ok: true }; };
   await f.chat(f.request(id, { hardwareTicketId: h.ticket() }));
-  const first = await Promise.race([spoken.promise, f.terminal(id).then(receipt => { throw Error('No speech before terminal: ' + receipt.status); })]);
-  assert.equal(first.text, '先回答。'); assert.equal(requests[0].stream, true);
-  assert.equal(f.outputs.some(row => row.channel === 'llm:done'), false);
+  await firstDelta.promise; await tick();
+  assert.deepEqual(spoken, []); assert.equal(requests[0].stream, true);
+  assert.equal(f.outputs.some(row => ['llm:done', 'llm:delta'].includes(row.channel)), false);
   release.resolve(); assert.equal((await f.terminal(id)).status, 'succeeded');
   await Promise.allSettled([...f.sandbox.executionSet]);
   assert(f.outputs.some(row => row.channel === 'llm:done' && row.text === '先回答。已完成。'));
+  assert.equal(spoken.join(''), '先回答。已完成。');
+  assert.deepEqual(Array.from(f.outputs.filter(row => row.channel === 'llm:delta'), row => row.text), ['先回答。已完成。']);
 });
 
 test('device-ready or pending voice close keeps the renderer; ordinary close and explicit quit preserve native lifecycle', () => {
