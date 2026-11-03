@@ -9,6 +9,10 @@ const {createDesktopBotBarHost}=require('./desktop-plugin-botbar-host');
 const {HOST_API_VERSION}=require('./desktop-plugin-contract');
 const terminalProtocol=require('./desktop-plugin-terminal-protocol');
 const failure=message=>Object.assign(new Error(message),{code:'DESKTOP_PLUGIN_UNAVAILABLE'});
+async function drainDesktopPluginHost(resources){
+  const errors=[];for(const close of resources){try{await close();}catch(error){errors.push(error);}}
+  if(errors.length)throw new AggregateError(errors,'Desktop plugin cleanup incomplete');
+}
 
 async function createDesktopPluginHost({home,trust,nativeTerminal,resolveTerminalScope,resolveBot,nativeCaptureOptions,nativeBotBarOptions,
   execPath=process.execPath,fetch,assertOpen=()=>{},approve,onChanged=()=>{}}){
@@ -76,7 +80,7 @@ async function createDesktopPluginHost({home,trust,nativeTerminal,resolveTermina
   return {manager,terminal,capturePlugin,contributions,perform,
     refreshBotbarCollaboration:()=>botbar.native?.invalidateCollaboration(),
     async start(){return manager.start();},
-    async close(){for(const controller of pendingApprovals)controller.abort();contributions.close();try{await manager.close();}finally{botbar.close();}await capture.close();await nativeTerminal.close();}
+    async close(){for(const controller of pendingApprovals)controller.abort();await drainDesktopPluginHost([()=>contributions.close(),()=>manager.close(),()=>botbar.close(),()=>capture.close(),()=>nativeTerminal.close()]);}
   };
 }
 
@@ -90,4 +94,4 @@ function unavailableDesktopPluginHost(error){
   return {manager,terminal:{status:()=>({...status('superterminal'),settings:{rows:24,cols:100,defaultLauncher:'shell'},launchers:[],activeTerminals:0}),install:fail,enable:fail,disable:fail,configure:fail,invoke:fail,disposeBot:async()=>{},isBusy:()=>false,close:async()=>{}},
     capturePlugin:{status:()=>status('desktop-capture'),busy:()=>false,backend:fail,demoRuntime:fail,download:fail,importFile:fail,cancelDownload:()=>{},setEnabled:fail,uninstall:fail,instance:null},contributions:{list:()=>[],invoke:fail},perform:fail,start:async()=>[],close:async()=>{}};
 }
-module.exports={createDesktopPluginHost,unavailableDesktopPluginHost};
+module.exports={createDesktopPluginHost,unavailableDesktopPluginHost,drainDesktopPluginHost};
