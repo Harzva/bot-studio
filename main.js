@@ -7,6 +7,7 @@ const { isDeepStrictEqual } = require('node:util');
 const { Config } = require('./src/config');
 const { Appearance } = require('./src/appearance');
 const { Store, safeName } = require('./src/store');
+const { ReplySpeechHost } = require('./src/reply-speech-host');
 const { BrowserTaskFiles, readTaskAttachments } = require('./src/browser-task-files');
 const { desktopArtifactRequest } = require('./src/desktop-artifact-request');
 const { Secrets } = require('./src/secrets');
@@ -429,6 +430,19 @@ let executionClosing = false;
 let profileWriteBlocked = false;
 let desktopTools = null;
 let currentState = { bots: [] };
+let replySpeechHost;
+function getReplySpeechHost() {
+  if (!replySpeechHost) {
+    replySpeechHost = new ReplySpeechHost({ getState: () => currentState,
+      canSpeak: () => !executionClosing && !profileWriteBlocked && !unifiedProfileShutdownFence &&
+        !!win && !win.isDestroyed() && !win.webContents.isDestroyed() && win.isVisible() && !win.isMinimized() });
+    replySpeechHost.on('change', status => {
+      if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) sendWorkbench('reply-speech:changed', status);
+    });
+  }
+  return replySpeechHost;
+}
+function syncReplySpeechContext() { replySpeechHost?.syncContext(); }
 let appObservation;
 let appRecording;
 let browserRecordingHost;
@@ -910,7 +924,7 @@ function finishCompanionRun(streamId, controller) {
 
 function openCompanionBot(botId) {
   if (botId && !currentState.bots.some(bot => bot.id === botId)) return;
-  if (botId) { currentState.activeId = botId; store.save(currentState); }
+  if (botId) { currentState.activeId = botId; store.save(currentState); syncReplySpeechContext(); }
   if (!win || win.isDestroyed()) createWindow();
   if (win.isMinimized()) win.restore();
   win.show(); win.focus();
@@ -1695,6 +1709,7 @@ function replaceCurrentState(next) {
   const removedCodexBots = codexHomeRuntime ? currentState.bots.filter(old => !next.bots.some(bot => bot.id === old.id && bot.executionLocation === old.executionLocation)) : [];
   const removedTerminalBots = superterminalManager ? currentState.bots.filter(old => !next.bots.some(bot => bot.id === old.id && bot.executionLocation === old.executionLocation)) : [];
   currentState = next;
+  syncReplySpeechContext();
   for (const bot of removedCodexBots) trackExecution(codexHomeRuntime.resetBot(bot.id)).catch(error => {
     console.warn('[codex-home] BOT session cleanup failed: ' + error.code);
   });
@@ -2661,6 +2676,7 @@ function runNativeBrowserChat(event, streamId, req, bot, turn) {
           ? value.messages : [...(value.messages || []), message] } : value) };
       const saved = store.save(nextState); if (!saved.ok) throw new Error(saved.message);
       currentState = nextState;
+      syncReplySpeechContext();
       toolHistory.finish(streamId, { status: 'done', stop: policyResult.stop, steps: policyResult.steps, completion });
       stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: message.text, model: message.model,
         messageId, message, kind: 'tool-run' }, verified ? 'completed' : 'blocked');
@@ -3311,6 +3327,7 @@ function ingestTaskResult(task) {
   const saved = store.save(st);
   if (!saved || !saved.ok) throw new Error((saved && saved.message) || '任务结果保存失败');
   currentState = st;
+  syncReplySpeechContext();
   // memory 一并回传：渲染层拿到同一份，随后 save 不会把新 journal 冲掉
   return { message: msg, file, memory: bot.memory };
 }
@@ -3470,7 +3487,7 @@ function applyImportedState(next, { allowLocationChange = false } = {}) {
   const saved = store.save(next);
   if (!saved.ok) return { ok: false, message: saved.message };
   // Durable success must remain success even if a runtime notification fails.
-  try { replaceCurrentState(next); } catch (_) { currentState = next; }
+  try { replaceCurrentState(next); } catch (_) { currentState = next; syncReplySpeechContext(); }
   try { syncChannels(next.bots); } catch (e) {}
   return { ok: true };
 }
@@ -3564,6 +3581,7 @@ function profileImportPlan(bundle, useImportedPrimary) {
 async function blockProfileWrites() {
   profileWriteBlocked = true;
   executionClosing = true;
+  replySpeechHost?.stop();
   projectWatchDesktop?.close();
   supervisor?.close();
   if (board) board.close();
@@ -3829,8 +3847,8 @@ function registerIpc() {
     return ipcMain.handle(channel, (event, ...args) => {
     if (!win || win.isDestroyed() || event.sender !== win.webContents ||
         (event.senderFrame && event.senderFrame !== win.webContents.mainFrame)) throw new Error('拒绝非工作台窗口的请求');
-    if (unifiedProfileShutdownFence || (executionClosing && !['mobile-web:action','android-phone:stop','llm:abort','task:cancel','screen:close','org-workspaces:stop','team-mode:task-stop','unified-workspace:stop','unified-workspace:cancel-search'].includes(channel))) assertExecutionOpen();
-    if (profileWriteBlocked && !['mobile-web:action', 'android-phone:stop', 'app:info', 'appearance:get', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop', 'team-mode:task-stop', 'unified-workspace:cancel-search', 'unified-workspace:stop'].includes(channel)) assertExecutionOpen();
+    if ((unifiedProfileShutdownFence && channel !== 'reply-speech:stop') || (executionClosing && !['reply-speech:stop','mobile-web:action','android-phone:stop','llm:abort','task:cancel','screen:close','org-workspaces:stop','team-mode:task-stop','unified-workspace:stop','unified-workspace:cancel-search'].includes(channel))) assertExecutionOpen();
+    if (profileWriteBlocked && !['reply-speech:stop','mobile-web:action', 'android-phone:stop', 'app:info', 'appearance:get', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop', 'team-mode:task-stop', 'unified-workspace:cancel-search', 'unified-workspace:stop'].includes(channel)) assertExecutionOpen();
     if (['llm:chat', 'llm:steer', 'llm:test', 'llm:summarize', 'agents:health-check', 'task:dispatch',
       'screen:open', 'screen:act', 'screen:describe', 'channel:bind', 'channel:probe'].includes(channel)) assertExecutionOpen();
     const result = handler(event, ...args);
@@ -4161,6 +4179,9 @@ function registerIpc() {
   }));
 
   handle('state:save', (_e, state) => saveRendererState(state));
+  handle('reply-speech:status', () => getReplySpeechHost().status());
+  handle('reply-speech:speak', (_event, input) => getReplySpeechHost().speak(input));
+  handle('reply-speech:stop', () => getReplySpeechHost().stop());
 
   handle('bot-dashboard:snapshot', async (_event, request) => {
     const query = request || {};
@@ -5760,6 +5781,10 @@ function createWindow() {
   win.on('minimize', () => browserWorkbench?.detachAll());
   win.on('close', () => browserWorkbench?.detachAll());
   win.webContents.on('did-start-loading', () => browserWorkbench?.detachAll());
+  for (const event of ['hide', 'minimize', 'close']) win.on(event, () => { replySpeechHost?.stop(); });
+  for (const event of ['did-start-loading', 'render-process-gone', 'destroyed']) {
+    win.webContents.on(event, () => { replySpeechHost?.stop(); });
+  }
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 
   win.on('resize', saveState);
@@ -5952,7 +5977,7 @@ app.whenReady().then(async () => {
   // A backup can predate a dispatched effect. Permit a read-only recovery
   // view, never resume execution from a silently rolled-back idle receipt.
   if (store.lastError) profileWriteBlocked = true;
-  if (prev && Array.isArray(prev.bots)) currentState = normalizePrimary(prev);
+  if (prev && Array.isArray(prev.bots)) { currentState = normalizePrimary(prev); syncReplySpeechContext(); }
   const executorMemory = new ExecutorMemory();
   const executorFiles = createExecutorCheckpoint({ store, dir: path.join(app.getPath('userData'), 'executor-checkpoints') });
   const taskOrigin = createTaskOrigin({ getTask: id => board?.get(id),
@@ -6419,6 +6444,8 @@ app.on('before-quit', (event) => {
   executionClosing = true;
   const mobileWebCleanup = mobileWebManager?.close();
   mobileWebCleanup?.catch(() => {});
+  const replySpeechCleanup = replySpeechHost?.dispose();
+  replySpeechCleanup?.catch(() => {});
   stopMeetingScheduleTimer();
   projectWatchDesktop?.close();
   if (desktopCompanion) desktopCompanion.dispose();
@@ -6500,7 +6527,7 @@ app.on('before-quit', (event) => {
         return;
       }
     }
-    const cleanup = [hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), cliBridge && cliBridge.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
+    const cleanup = [replySpeechCleanup, hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), cliBridge && cliBridge.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(),
       multiCodexHomeManager ? multiCodexHomeManager.close() : codexHomeRuntime?.closeAll(),
       agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnectAll(),

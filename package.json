@@ -43,6 +43,8 @@
     "test:avatars": "node test/avatars.e2e.js && node test/character-family.e2e.js",
     "test:chat-handoffs": "node --test test/chat-handoffs.test.js test/bot-exchange.test.js && node test/chat-handoffs.e2e.js",
     "test:chat-layout": "node test/chat-layout.e2e.js",
+    "test:reply-speech": "node --test test/reply-speech.test.js test/reply-speech-host.test.js test/reply-speech-controller.test.js test/reply-speech-native.test.js",
+    "test:reply-speech-ui": "node test/reply-speech-ui.e2e.js",
     "test:chat-drafts": "node --test test/chat-drafts.test.js && node test/chat-drafts.e2e.js",
     "test:dialogs": "node test/dialog-layout.e2e.js",
     "test:workbench": "node test/workbench.e2e.js",

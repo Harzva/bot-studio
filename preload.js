@@ -51,6 +51,10 @@ contextBridge.exposeInMainWorld('grokbot', {
 
   loadState: () => ipcRenderer.invoke('state:load'),
   saveState: (state) => ipcRenderer.invoke('state:save', state),
+  replySpeechStatus: () => ipcRenderer.invoke('reply-speech:status'),
+  speakReply: input => ipcRenderer.invoke('reply-speech:speak', input),
+  stopReplySpeech: () => ipcRenderer.invoke('reply-speech:stop'),
+  onReplySpeechChanged: cb => subscribe('reply-speech:changed', cb),
   localDiscovery: (action, input) => ipcRenderer.invoke('local-discovery:action', action, input),
   unifiedWorkspaceState: input => ipcRenderer.invoke('unified-workspace:state', input),
   unifiedWorkspaceAgentHistory: input => ipcRenderer.invoke('unified-workspace:agent-history', input),

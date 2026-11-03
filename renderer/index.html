@@ -22,6 +22,7 @@
 <link rel="stylesheet" href="openbot-bot-dashboard.css">
 <link rel="stylesheet" href="openbot-chat-handoffs.css">
 <link rel="stylesheet" href="openbot-chat-message-actions.css">
+<link rel="stylesheet" href="openbot-reply-speech-view.css">
 <link rel="stylesheet" href="openbot-app-accounts.css">
 <link rel="stylesheet" href="openbot-hardware-catalog.css">
 <style>
@@ -931,6 +932,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
               </nav>
               <button type="button" id="chat-history-latest" hidden data-i18n-zh="回到最新" data-i18n-en="Back to latest">回到最新</button>
             </div>
+            <div id="reply-speech-mount" hidden></div>
             <div class="chat-input-bar">
               <div class="chat-plan-usage" id="chat-plan-usage" role="status" aria-live="polite" aria-atomic="true" hidden>
                 <span id="chat-plan-usage-label"></span>
@@ -1656,6 +1658,8 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-companion.js"></script>
 <script src="openbot-brand.js"></script>
 <script src="openbot-icons.js"></script>
+<script src="openbot-reply-speech-view.js"></script>
+<script src="openbot-reply-speech.js"></script>
 <script src="openbot-chat-message-actions.js"></script>
 <script src="openbot-sidebar-resize.js"></script>
 <script src="openbot-brand-motion.js"></script>
@@ -1770,6 +1774,7 @@ var runtimeDriverInfo = null; // desktop metadata for the selected bundled harne
 var unread = {};     // botId -> 从渠道进来的未读条数
 /* 每个 bot 自己的一轮执行；切换 bot 只切换可见 turn，不中止其它 bot。 */
 var pendingByBot = Object.create(null);
+var replySpeechController = null;
 var personalComposer = null; // Session-only DOM ownership; never included in saved state.
 var appObservationUi = null;
 var appRecordingUi = null;
@@ -8618,6 +8623,7 @@ function initUnifiedWorkspace(){
     onViewChange:function(view){document.body.dataset.ouwView=view;projectCollaborationNavView=view;setProjectCollaborationOpen(false);syncProjectCollaboration();},
     showLegacyContent:function(visible){
       document.body.classList.toggle('ouw-detail-open',!visible);
+      if(replySpeechController)replySpeechController.syncContext();
       if (!visible){$('#workspace').classList.remove('hidden');$('#empty-state').classList.add('hidden');}
       else { var hasContent = state.botMode === 'space' || !!activeBot(); $('#workspace').classList.toggle('hidden',!hasContent); $('#empty-state').classList.toggle('hidden',hasContent); }
     }
@@ -8641,6 +8647,7 @@ function renderAll(){
   if (!state.activeId && state.bots.length && state.botMode !== 'space') state.activeId = state.bots[0].id;
   var b = activeBot();
   syncPersonalComposer(b);
+  if(replySpeechController)replySpeechController.syncContext();
   document.body.dataset.jarvisMode = state.botMode === 'jarvis' && !!b ? 'true' : 'false';
   document.body.dataset.botMode = state.botMode;
   if (unifiedWorkspaceController){
@@ -9872,6 +9879,11 @@ function init(){
   });
   window.OpenBotChatLayout.init();
   if (window.OpenBotSidebarResize) window.OpenBotSidebarResize.init();
+  if(window.OpenBotReplySpeech)replySpeechController=window.OpenBotReplySpeech.create({
+    bridge:bridge,mount:$('#reply-speech-mount'),translate:tr,flush:flush,
+    getContext:function(){var bot=activeBot();return {botId:bot&&bot.id,botName:bot&&bot.name,messages:bot&&bot.messages||[],view:state.view,botMode:state.botMode,visible:!document.body.classList.contains('ouw-detail-open')};},
+    onAvailabilityChange:function(){renderChat();}
+  });
   if (window.OpenBotChatMessageActions) window.OpenBotChatMessageActions.init($('#messages'), {
     resolveMessage:function(node){
       var botId=node&&node.dataset&&node.dataset.chatBotId;
@@ -9880,6 +9892,7 @@ function init(){
       if(!bot||!Number.isInteger(index)||index<0)return null;
       return bot.messages&&bot.messages[index]||null;
     },
+    onSpeak:function(message,node){return replySpeechController&&replySpeechController.speak(message,node);},
     onCopy:function(text,kind){
       if(!navigator.clipboard||typeof navigator.clipboard.writeText!=='function'){
         toast(tr("无法访问剪贴板", "Clipboard access is unavailable"));
@@ -9933,7 +9946,8 @@ function init(){
   $('#btn-cloud').addEventListener('click', window.OpenBotCloud.open);
   $('#chat-input').addEventListener('keydown', function(e){
     if (e.isComposing || e.keyCode === 229) return;
-    if (e.key === 'Escape' && activePending()){ e.preventDefault(); stopStreaming(); }
+    if (e.key === 'Escape' && activePending()){ e.preventDefault(); stopStreaming(); return; }
+    if (e.key === 'Escape' && replySpeechController && replySpeechController.isActive()){e.preventDefault();replySpeechController.stop();return;}
     if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); sendMessage(); }
   });
 
