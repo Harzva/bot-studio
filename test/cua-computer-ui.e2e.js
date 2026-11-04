@@ -7,11 +7,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright-core');
-const { revealInspector } = require('./ui-helpers');
 
 const root = path.resolve(__dirname, '..');
 const runRoot = path.dirname(root);
-const output = path.resolve(process.env.OPENBOT_CUA_UI_EVIDENCE || path.join(runRoot, 'evidence/cua-ui'));
+const output = path.resolve(process.env.OPENBOT_CUA_UI_EVIDENCE || path.join(runRoot, 'evidence/cua-ui-next'));
 fs.mkdirSync(output, { recursive: true });
 const screenshots = [];
 const checks = [];
@@ -68,8 +67,8 @@ function chromiumPath() {
   return executablePath;
 }
 
-async function openFixture(browser, { language = 'zh-CN', width = 1440, kind = 'local' } = {}) {
-  const context = await browser.newContext({ viewport: { width, height: 1040 }, colorScheme: 'light', reducedMotion: 'reduce' });
+async function openFixture(browser, { language = 'zh-CN', width = 1280, kind = 'local' } = {}) {
+  const context = await browser.newContext({ viewport: { width, height: 820 }, colorScheme: 'light', reducedMotion: 'reduce' });
   const page = await context.newPage();
   const errors = [];
   page.setDefaultTimeout(12000);
@@ -112,6 +111,11 @@ async function openFixture(browser, { language = 'zh-CN', width = 1440, kind = '
       nativeDesktop: { state: 'unsupported', code: 'CUA_LOCAL_REQUIRED', reason: 'Cua requires a verified local Bot.', reasonZh: 'CUA 需要已确认的本机 Bot。' },
       remoteDesktop: { state: 'unsupported', code: 'FIXTURE_REMOTE_VIEW_UNAVAILABLE', reason: 'Remote viewing is not available in this fixture.', reasonZh: '此样例不提供远程观看。' }, requestRequired: true
     }, requests: [], callbacks: { done: [], error: [] } };
+    if (kind === 'remote-browser') {
+      fixture.snapshot.nativeBrowserSupported = true;
+      fixture.snapshot.browserDom = { state: 'ready', reason: 'Browser controls are available on this remote executor.', reasonZh: '此远端执行器可使用浏览器控件。' };
+      fixture.snapshot.browserVisual = { state: 'ready', reason: 'Browser screenshots are available.', reasonZh: '浏览器截图可用。' };
+    }
     const noop = () => {};
     window.__cuaFixture = fixture;
     window.grokbot = {
@@ -143,20 +147,23 @@ async function openFixture(browser, { language = 'zh-CN', width = 1440, kind = '
   return { context, page, errors, kind, language, width };
 }
 
-async function showModePanel(page) {
-  await revealInspector(page, '#native-browser-choice');
-  await page.locator('#computer-capabilities').waitFor({ state: 'visible' });
-  await page.locator('#native-browser-choice').waitFor({ state: 'visible' });
-  const summary = page.locator('#computer-capabilities details summary');
-  if (!await page.locator('#computer-capabilities details').evaluate(element => element.open)) await summary.click();
-  await page.locator('#computer-capabilities').scrollIntoViewIfNeeded();
-  await page.locator('#native-browser-choice').scrollIntoViewIfNeeded();
-  await page.locator('#config-panel').evaluate(panel => { panel.scrollTop += 90; });
+async function waitForComposerMode(page, supported = true) {
+  await page.waitForFunction(() => !!document.querySelector('#computer-capabilities details summary'));
+  await page.waitForFunction(expected => {
+    const mode = document.querySelector('#native-browser-choice');
+    return !!mode && mode.hidden === !expected;
+  }, supported);
+  if (supported) await page.locator('#native-computer-mode').waitFor({ state: 'visible' });
 }
 
 async function capture(page, name) {
   const file = name + '.png';
   await page.screenshot({ path: path.join(output, file) });
+  if (name.startsWith('local-')) {
+    const toolbarFile = name + '-toolbar.png';
+    await page.locator('.composer-tools-actions').screenshot({ path: path.join(output, toolbarFile) });
+    screenshots.push(toolbarFile);
+  }
   screenshots.push(file);
 }
 
@@ -183,47 +190,71 @@ async function sendAndComplete(page, expectedMode, text) {
     // Capture the actual renderer controls at the reference and narrower widths
     // in both product languages. The full page is the renderer; no HTML mock is used.
     for (const language of ['zh-CN', 'en']) {
-      for (const width of [1440, 980]) {
+      for (const width of [1280, 980]) {
         const fixture = await openFixture(browser, { language, width, kind: 'local' });
         const { page } = fixture;
-        await showModePanel(page);
+        await waitForComposerMode(page);
         assert.equal(await page.locator('#native-computer-mode option[value="cua"]').textContent(), language === 'en' ? 'Local apps (CUA)' : '本机应用（CUA）');
         assert.equal(await page.locator('#native-computer-mode option[value="cua"]').isDisabled(), false);
+        await page.locator('.chat-input-bar').hover();
         await page.locator('#native-computer-mode').selectOption('cua');
-        assert((await page.locator('#native-browser-note').innerText()).includes(language === 'en' ? 'current sign-in' : '当前登录状态'));
-        const rowText = await page.locator('#computer-capabilities .space-help').innerText();
-        assert(rowText.includes(language === 'en' ? 'Local apps (CUA)' : '本机应用（CUA）'));
-        assert(rowText.includes(language === 'en' ? 'Checked when used' : '执行时核查'));
+        assert.equal(await page.locator('#native-computer-mode').inputValue(), 'cua');
+        assert.equal(await page.locator('#native-browser-toggle').isVisible(), true);
+        assert((await page.locator('#native-browser-toggle').getAttribute('title')).includes(language === 'en' ? 'current sign-in' : '当前登录状态'));
+        const row = await page.locator('#composer-expand').evaluate(element => {
+          const mode = document.querySelector('#native-browser-choice').getBoundingClientRect();
+          const next = document.querySelector('#native-browser-toggle').getBoundingClientRect();
+          const tools = document.querySelector('.composer-tools-actions').getBoundingClientRect();
+          const composer = document.querySelector('.chat-input-bar .composer').getBoundingClientRect();
+          return { modeRight: mode.right, nextLeft: next.left, nextRight: next.right, toolsRight: tools.right, composerRight: composer.right };
+        });
+        assert(row.modeRight <= row.nextLeft && row.nextRight <= row.toolsRight && row.toolsRight <= row.composerRight, JSON.stringify(row));
+        assert.equal(await page.locator('#config-panel').evaluate(panel => panel.classList.contains('collapsed')), true);
         await capture(page, 'local-' + language + '-' + width);
         assert.deepEqual(fixture.errors, [], fixture.errors.join('\n'));
         await fixture.context.close();
       }
     }
-    record('supported local capability is shown as a selectable next-message mode in zh/en at 1440/980 widths');
+    record('supported local CUA is selectable directly in the collapsed-settings composer in zh/en at 1280/980 widths');
 
     // An explicitly unsupported remote target keeps CUA disabled and explains why.
     for (const language of ['zh-CN', 'en']) {
       const fixture = await openFixture(browser, { language, width: 980, kind: 'remote' });
       const { page } = fixture;
-      await showModePanel(page);
+      await waitForComposerMode(page, false);
       assert.equal(await page.locator('#native-computer-mode option[value="cua"]').isDisabled(), true);
       assert.equal(await page.locator('#native-computer-mode').isDisabled(), true);
+      assert.equal(await page.locator('#native-browser-choice').isHidden(), true);
       assert.equal(await page.locator('#native-browser-toggle').isDisabled(), true);
       assert.equal(await page.locator('#native-browser-toggle').isHidden(), true);
       assert.equal(await page.locator('#native-browser-toggle').getAttribute('data-cua-ready'), 'false');
-      assert((await page.locator('#native-browser-note').innerText()).includes(language === 'en' ? 'does not support this control mode' : '不支持此电脑操作方式'));
+      assert((await page.locator('#native-computer-mode option[value="cua"]').getAttribute('title')).includes(language === 'en' ? 'verified local Bot' : '本机 Bot'));
       assert((await page.locator('#native-computer-mode option[value="cua"]').getAttribute('title')).includes(language === 'en' ? 'verified local Bot' : '本机 Bot'));
       await capture(page, 'remote-cua-disabled-' + language + '-980');
       assert.deepEqual(fixture.errors, [], fixture.errors.join('\n'));
       await fixture.context.close();
     }
-    record('unsupported remote capability keeps the CUA option disabled and never arms the composer');
+    record('unsupported remote capability hides the mode control and never arms the composer');
+
+    // A remote browser mode can be supported while Mac and CUA remain unavailable.
+    const remoteBrowser = await openFixture(browser, { language: 'en', width: 980, kind: 'remote-browser' });
+    await waitForComposerMode(remoteBrowser.page);
+    assert.equal(await remoteBrowser.page.locator('#native-computer-mode').inputValue(), 'browser');
+    assert.equal(await remoteBrowser.page.locator('#native-computer-mode option[value="browser"]').isDisabled(), false);
+    assert.equal(await remoteBrowser.page.locator('#native-computer-mode option[value="mac"]').evaluate(option => option.disabled), true);
+    assert.equal(await remoteBrowser.page.locator('#native-computer-mode option[value="cua"]').evaluate(option => option.disabled), true);
+    assert.equal(await remoteBrowser.page.locator('#native-browser-toggle').getAttribute('data-cua-ready'), 'false');
+    await remoteBrowser.page.locator('.chat-input-bar').hover();
+    await capture(remoteBrowser.page, 'remote-browser-only-cua-disabled-en-980');
+    assert.deepEqual(remoteBrowser.errors, [], remoteBrowser.errors.join('\n'));
+    await remoteBrowser.context.close();
+    record('browser-only remote snapshot offers Browser and keeps Mac/CUA disabled');
 
     // Route CUA, browser, and legacy Mac distinctly; each selection is consumed
     // on send and cannot leak into the following ordinary turn.
-    const fixture = await openFixture(browser, { language: 'en', width: 1440, kind: 'local' });
+    const fixture = await openFixture(browser, { language: 'en', width: 1280, kind: 'local' });
     const { page } = fixture;
-    await showModePanel(page);
+    await waitForComposerMode(page);
     const mode = page.locator('#native-computer-mode'), arm = page.locator('#native-browser-toggle');
     for (const value of ['cua', 'browser', 'mac']) {
       await mode.selectOption(value);
@@ -243,7 +274,7 @@ async function sendAndComplete(page, expectedMode, text) {
     // A changed capability snapshot between selection and dispatch rejects the
     // stale CUA choice before chat reaches the bridge.
     const stale = await openFixture(browser, { language: 'zh-CN', width: 980, kind: 'local' });
-    await showModePanel(stale.page);
+    await waitForComposerMode(stale.page);
     await stale.page.locator('#native-computer-mode').selectOption('cua');
     await stale.page.locator('.chat-input-bar').hover();
     await stale.page.locator('#native-browser-toggle').click();

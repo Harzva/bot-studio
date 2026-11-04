@@ -13,14 +13,14 @@ function deferred() { let resolve; const promise = new Promise(r => { resolve = 
 function fixture(t, extra = {}) {
   const lease = createMacComputerLease(), calls = [], closing = deferred(); let closes = 0;
   const host = createCuaComputerHost({ leaseArbiter: lease, resolveBot: async id => ({ id }), createClient: () => ({
-    start: async () => ({ generation: 'g1' }),
+    start: async () => ({ generation: 'g1', pid: 42 }),
     callTool: async (name, args, options) => {
       calls.push({ name, args });
       if (name === 'list_windows') return result({ windows: extra.windows ? extra.windows(args) : [1, 2].map(n => ({ pid: n, window_id: n, app_name: 'App' + n, title: 'Window' + n })) });
       if (name === 'get_window_state') return result({ pid: args.pid, window_id: args.window_id, snapshot_id: 's00000001', elements: Array.from({ length: extra.elementCount || 1 }, (_, i) => ({ element_token: 's00000001:' + i })) });
       return extra.action ? extra.action(name, args, options) : result({});
     },
-    close: async () => { closes++; if (extra.gateClose) await closing.promise; return { confirmed: true }; }
+    close: async () => { closes++; if (extra.gateClose) await closing.promise; return { confirmed: true, generation: 'g1', pid: 42, exit: { generation: 'g1', code: 0, success: true } }; }
   }) });
   const context = { botId: 'b', runId: 'r', hostId: 'h', guard: () => true, approve: async () => true, actionState: {} };
   const observe = async targetId => { const o = await host.invoke({ operation: 'observe', targetId }, context); return { targetId, observationId: o.observationId, elementToken: 's00000001:0' }; };

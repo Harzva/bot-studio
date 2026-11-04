@@ -31,7 +31,7 @@ function receipt(result) {
 }
 /** The caller MUST inject the same lease used by all other local computer families.
  * A daemon and its opaque handles belong to exactly one host/Bot/run lifetime. */
-function createCuaComputerHost({ leaseArbiter, createClient, resolveBot, clientOptions = {}, now = Date.now, observationTtlMs = 60000, platform = process.platform } = {}) {
+function createCuaComputerHost({ leaseArbiter, createClient, resolveBot, clientOptions = {}, now = Date.now, observationTtlMs = 60000, platform = process.platform, onLifecycle } = {}) {
   if (!leaseArbiter || !['acquire', 'owns', 'release', 'fuse', 'assertAvailable'].every(k => typeof leaseArbiter[k] === 'function')) throw new TypeError('Shared Mac lease required');
   if (typeof createClient !== 'function' || typeof resolveBot !== 'function') throw new TypeError('Trusted client factory and Bot resolver required');
   const turns = new Map(); let closed = false, uncertain = null;
@@ -57,11 +57,42 @@ function createCuaComputerHost({ leaseArbiter, createClient, resolveBot, clientO
       try {
         // A start in progress must settle before close, so it cannot start after release.
         if (s.starting) await s.starting.catch(() => {});
-        if (s.client) { const receipt = await s.client.close(); if (receipt?.confirmed !== true) throw failure('Owned daemon exit unproven', 'CUA_CLEANUP'); }
+        if (s.client) {
+          const receipt = await s.client.close();
+          if (receipt?.confirmed !== true) throw failure('Owned daemon exit unproven', 'CUA_CLEANUP');
+          const generation = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,160}$/.test(value);
+          const daemonExit = generation(receipt.generation) && Number.isSafeInteger(receipt.pid) && receipt.pid > 0 &&
+            receipt.exit?.generation === receipt.generation && typeof receipt.exit.success === 'boolean' &&
+            (receipt.exit.code === undefined || Number.isSafeInteger(receipt.exit.code)) &&
+            (s.info?.generation == null || s.info.generation === receipt.generation) && (s.info?.pid == null || s.info.pid === receipt.pid);
+          const noGeneration = s.info?.generation == null && s.info?.pid == null && receipt.generation == null && receipt.pid == null && receipt.exit == null;
+          if (!daemonExit && !noGeneration) throw failure('Owned daemon exit metadata incomplete or mismatched', 'CUA_CLEANUP');
+          // Closing a client before a generation was established is distinct
+          // from a receipt proving physical exit of a known daemon generation.
+          s.exitReceipt = Object.freeze(daemonExit ? { confirmed: true, generation: receipt.generation, pid: receipt.pid,
+            exit: Object.freeze({ generation: receipt.exit.generation, code: receipt.exit.code, success: receipt.exit.success }) } : { confirmed: true });
+          try { await onLifecycle?.({ type: 'computer-lifecycle', name: 'cua_computer',
+            botId: s.botId, runId: s.runId, hostId: s.hostId,
+            code: daemonExit ? 'CUA_DAEMON_EXIT_CONFIRMED' : 'CUA_RUNTIME_CLOSED_NO_GENERATION',
+            lifecycle: daemonExit ? s.exitReceipt : { confirmed: false }
+          }); } catch (cause) {
+            throw Object.assign(failure('Runtime closed; lifecycle history persistence was not confirmed', 'CUA_LIFECYCLE_RECORD_FAILED'),
+              { cause, ...(daemonExit ? { physicalExitReceipt: s.exitReceipt } : { runtimeCloseReceipt: s.exitReceipt }) });
+          }
+        }
         if (uncertain?.owner === s) uncertain.retired = true;
         if (leaseArbiter.owns(s)) leaseArbiter.release(s);
         turns.delete(s.key); s.turnSignal?.removeEventListener('abort', s.onAbort);
-      } catch (error) { leaseArbiter.fuse(error); throw error; }
+        return s.exitReceipt;
+      } catch (error) {
+        leaseArbiter.fuse(error);
+        if (!s.exitReceipt?.confirmed) {
+          try { await onLifecycle?.({ type: 'computer-lifecycle', name: 'cua_computer',
+            botId: s.botId, runId: s.runId, hostId: s.hostId,
+            code: 'CUA_CLEANUP_UNKNOWN', lifecycle: { confirmed: false } }); } catch (_) {}
+        }
+        throw error;
+      }
     })();
     return s.closing;
   }

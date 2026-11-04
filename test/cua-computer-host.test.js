@@ -9,7 +9,7 @@ function fixture(options = {}) {
   const host = createCuaComputerHost({ leaseArbiter: lease, now: options.now || Date.now, resolveBot: async id => ({ id }), createClient: () => ({
     start: async () => ({ generation: 'g1', pid: 42 }),
     callTool: async (name, args) => { calls.push({ name, args }); if (options.failAction && name === 'click') throw Error('transport timeout'); if (options.call) return options.call(name, args); if (name === 'list_windows') return result({ windows: [{ pid: 5, window_id: 9, app_name: 'Fixture', title: 'Test', bounds: { x: 0, y: 0, width: 100, height: 100 } }] }); if (name === 'get_window_state') return result({ pid: 5, window_id: 9, snapshot_id: 's00000001', elements: [{ element_token: 's00000001:0' }] }); return result({}); },
-    close: async () => { exits++; if (options.close) return options.close(); if (options.closeFail) throw Error('exit unknown'); return { confirmed: true }; }
+    close: async () => { exits++; if (options.close) return options.close(); if (options.closeFail) throw Error('exit unknown'); return { confirmed: true, generation: 'g1', pid: 42, exit: { generation: 'g1', code: 0, success: true } }; }
   }) });
   const context = { botId: 'b', runId: 'r', hostId: 'h', guard: () => true, approve: async () => true, actionState: {} };
   async function observe() { const list = await host.invoke({ operation: 'list' }, context); const targetId = list.targets[0].targetId; const obs = await host.invoke({ operation: 'observe', targetId }, context); return { targetId, observationId: obs.observationId }; }
@@ -114,7 +114,7 @@ test('caller abort cannot release tail or shared lease before pending native inp
   await entered; assert.equal(settled, false); assert.equal(f.lease.busy, true);
   await assert.rejects(f.host.invoke({ operation: 'observe', targetId: o.targetId }, f.context), { code: 'CUA_SCOPE' });
   const legacyOwner = {}; await assert.rejects(f.lease.acquire(legacyOwner), { code: 'MAC_COMPUTER_BUSY' });
-  closeResolve({ confirmed: true }); await assertion; assert.equal(f.lease.busy, false);
+  closeResolve({ confirmed: true, generation: 'g1', pid: 42, exit: { generation: 'g1', code: 0, success: true } }); await assertion; assert.equal(f.lease.busy, false);
   assert.equal(f.calls.filter(c => c.name === 'get_window_state').length, 1);
 });
 test('possibly dispatched failure with unproven cleanup fuses the shared lease', async () => {

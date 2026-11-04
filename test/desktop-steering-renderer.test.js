@@ -155,20 +155,20 @@ function viewFixture() {
     get classList() { return { toggle: (name, on) => { const items = new Set(this.className.split(' ').filter(Boolean)); if (on) items.add(name); else items.delete(name); this.className = [...items].join(' '); } }; }
   }
   const messages = new Element('div'), input = new Element('textarea'), button = new Element('button');
-  const browserButton = new Element('button'), browserChoice = new Element('input');
+  const browserButton = new Element('button');
   messages.root = true; input.placeholder = '发一句话';
   const current = { id:'new', botId:'worker', text:'', queuedCorrection:true }, other = { id:'other', botId:'other', text:'' };
   const pending = { worker:current, other };
   // Capture UI synchronization is outside this steering/status DOM fixture.
   const context = { syncAppObservationUi() {}, tr, nativeBrowserBotId:null, nativeComputerMode:'browser', nativeComputerSnapshotKey:null,
     state:{activeId:'worker',showProgress:true}, correctionDrafts:{}, document:{createElement: tag => new Element(tag)},
-    $: selector => ({'#messages':messages,'#chat-input':input,'#btn-send':button,'#native-browser-toggle':browserButton,'#native-browser-once':browserChoice})[selector],
+    $: selector => ({'#messages':messages,'#chat-input':input,'#btn-send':button,'#native-browser-toggle':browserButton})[selector],
     activeBot: () => ({id:context.state.activeId,toolsEnabled:true}), activePending: () => pending[context.state.activeId], pendingFor: id => pending[id] || null,
     refreshBoard() {}, scrollChat() {}, appendMsg: (role,text) => { const node = new Element('div'); node.className = 'msg '+role; node.textContent = text; messages.appendChild(node); return node; }
   };
   vm.createContext(context);
   vm.runInContext(['pendingStatusFeedback','clearPendingStatus','renderPendingStatus','setPendingStatus','appendTyping','ensurePendingUi','setBusy','clearNativeComputerChoice','nativeComputerReady','syncNativeBrowserChoice','updateActiveBusy'].map(actual).join('\n'), context);
-  return {context,current,other,pending,messages,input,button,browserButton,browserChoice,resetDom: () => { for(const node of messages.children.slice()) node.remove(); }, statuses: () => messages.children.filter(node => node.className === 'msg status')};
+  return {context,current,other,pending,messages,input,button,browserButton,resetDom: () => { for(const node of messages.children.slice()) node.remove(); }, statuses: () => messages.children.filter(node => node.className === 'msg status')};
 }
 
 test('one-turn browser choice is ready only while idle and clears before a run drains or its Bot changes', () => {
@@ -178,14 +178,14 @@ test('one-turn browser choice is ready only while idle and clears before a run d
   f.context.nativeBrowserBotId = 'worker';
   f.context.updateActiveBusy();
   assert.equal(f.browserButton.getAttribute('aria-pressed'), 'true');
-  assert.equal(f.browserChoice.checked, true); assert.equal(f.browserButton.disabled, false);
+  assert.equal(f.browserButton.disabled, false);
   f.pending.worker = f.current; f.current.stopping = true;
   f.context.updateActiveBusy();
   assert.equal(f.browserButton.getAttribute('aria-pressed'), 'false');
-  assert.equal(f.browserChoice.checked, false); assert.equal(f.context.nativeBrowserBotId, null);
-  assert.equal(f.browserButton.disabled, true); assert.equal(f.browserChoice.disabled, true);
+  assert.equal(f.context.nativeBrowserBotId, null);
+  assert.equal(f.browserButton.disabled, true);
   f.context.state.activeId = 'other'; f.context.updateActiveBusy();
-  assert.equal(f.browserButton.getAttribute('aria-pressed'), 'false'); assert.equal(f.browserChoice.checked, false);
+  assert.equal(f.browserButton.getAttribute('aria-pressed'), 'false');
 });
 
 test('critical queue feedback survives progress-off, Bot switches and a rebuilt message DOM without duplicate announcements', () => {
