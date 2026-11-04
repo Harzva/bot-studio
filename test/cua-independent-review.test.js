@@ -16,7 +16,7 @@ function fixture(t, extra = {}) {
     start: async () => ({ generation: 'g1' }),
     callTool: async (name, args, options) => {
       calls.push({ name, args });
-      if (name === 'list_windows') return result({ windows: [1, 2].map(n => ({ pid: n, window_id: n, app_name: 'App' + n, title: 'Window' + n })) });
+      if (name === 'list_windows') return result({ windows: extra.windows ? extra.windows(args) : [1, 2].map(n => ({ pid: n, window_id: n, app_name: 'App' + n, title: 'Window' + n })) });
       if (name === 'get_window_state') return result({ pid: args.pid, window_id: args.window_id, snapshot_id: 's00000001', elements: Array.from({ length: extra.elementCount || 1 }, (_, i) => ({ element_token: 's00000001:' + i })) });
       return extra.action ? extra.action(name, args, options) : result({});
     },
@@ -154,4 +154,40 @@ test('actual main CUA refuses changed persisted source before real MCP dispatch'
   } });
   f.invoke(f.request({ computerUse: 'cua' })); await assert.rejects(f.settle(), { code: 'TASK_SOURCE_REQUIRED' });
   assert.equal(f.effects.length, 0); assert.equal(f.realLedger.list({ botId: 'owned' })[0].reservations.length, 0);
+});
+
+async function retiredOriginal(t) {
+  let replacement = false, oldOffscreen = false;
+  const old = { pid: 1, window_id: 1, app_name: 'Original', title: 'Old window' };
+  const next = { pid: 2, window_id: 2, app_name: 'Replacement', title: 'New window' };
+  const f = fixture(t, { windows: args => replacement ? [next, ...(!args.on_screen_only && oldOffscreen ? [old] : [])] : [old] });
+  const initial = (await f.host.invoke({ operation: 'list' }, f.context)).targets[0];
+  const oldReceipt = await f.host.invoke({ operation: 'click', ...await f.observe(initial.targetId) }, f.context);
+  assert.equal(oldReceipt.resultStatus, 'unknown');
+  await f.host.closeTurn(f.context); assert.equal(f.closes(), 1);
+  replacement = true; f.context.runId = 'new-run';
+  const target = (await f.host.invoke({ operation: 'list' }, f.context)).targets[0];
+  const fresh = await f.observe(target.targetId);
+  assert.equal(f.host.status().uncertain, true);
+  return { ...f, args: { operation: 'click', ...fresh }, reappear: () => { oldOffscreen = true; } };
+}
+test('independent recovery denial cannot clear retired uncertainty or dispatch new action', async t => {
+  const f = await retiredOriginal(t); let approval;
+  f.context.approve = async request => { approval = request; return false; };
+  await assert.rejects(f.host.invoke(f.args, f.context), { code: 'DENIED' });
+  assert.equal(approval.args.hostVerification.previousUnknown.result, 'unknown');
+  assert.equal(approval.args.hostVerification.previousUnknown.daemonExited, true);
+  assert.match(approval.desc, /仅批准下面新操作，不重发旧操作/);
+  assert.equal(f.calls.filter(x => x.name === 'click').length, 1);
+  assert.equal(f.host.status().uncertain, true);
+  await assert.rejects(f.host.invoke(f.args, f.context), { code: 'CUA_STALE' });
+});
+test('independent recovery rejects original reappearing only in unfiltered discovery after approval', async t => {
+  const f = await retiredOriginal(t); let approvals = 0;
+  f.context.approve = async () => { approvals++; f.reappear(); return true; };
+  await assert.rejects(f.host.invoke(f.args, f.context), { code: 'CUA_UNKNOWN' });
+  assert.equal(approvals, 1);
+  assert.equal(f.calls.filter(x => x.name === 'click').length, 1);
+  assert.equal(f.host.status().uncertain, true);
+  assert.ok(f.calls.filter(x => x.name === 'list_windows' && x.args.on_screen_only === false).length >= 2);
 });
