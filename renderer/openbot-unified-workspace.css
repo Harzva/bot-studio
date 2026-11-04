@@ -539,6 +539,8 @@ body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .
   overscroll-behavior:contain;
 }
 .ouw-context[hidden] { display:none!important; }
+/* Keep linked-context text out of the compact sidebar; retain the sibling view switcher. */
+#sidebar[data-compact="true"] .ouw-context { display:none; }
 .ouw-context-title {
   display:-webkit-box;
   min-width:0;

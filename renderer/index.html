@@ -1784,6 +1784,7 @@ var orgWorkspaceSnapshot = { revision:0, organizationRevision:0, primaryBotId:nu
 // inline surface loads, then accept it only if the snapshot still includes it.
 var pendingSpaceBotId = null;
 var moreMenuOpen = false;
+var moreMenuContextKey = '';
 // Hidden-space is a sidebar presentation preference. It never changes the
 // scope projection or the active conversation, so a Bot can remain open even
 // after its row is tucked away.
@@ -3453,21 +3454,41 @@ function closeSpaceModeMenu(restoreFocus){
 }
 
 /* ---------- 头部 ---------- */
+function visibleMoreItems(menu){
+  return Array.prototype.filter.call(menu.querySelectorAll('.more-item'), function(item){
+    return !item.disabled && item.getClientRects().length && (!item.checkVisibility || item.checkVisibility());
+  });
+}
 function setMoreMenu(open, focusFirst){
   var menu = $('#more-menu');
   var trigger = $('#btn-more');
+  moreMenuOpen = !!(open && menu && trigger);
+  moreMenuContextKey = moreMenuOpen ? spaceModePickerContext() : '';
   if (!menu || !trigger) return;
-  moreMenuOpen = !!open;
   menu.classList.toggle('hidden', !moreMenuOpen);
   trigger.setAttribute('aria-expanded', moreMenuOpen ? 'true' : 'false');
   if (moreMenuOpen && focusFirst){
-    var first = Array.prototype.find.call(menu.querySelectorAll('.more-item'), function(item){
-      return !item.disabled && item.getClientRects().length && (!item.checkVisibility || item.checkVisibility());
-    });
+    var first = visibleMoreItems(menu)[0];
     if (first) first.focus();
   } else if (!moreMenuOpen && focusFirst){
     trigger.focus();
   }
+}
+function captureMoreMenu(){
+  var menu = $('#more-menu'), active = document.activeElement;
+  if (!moreMenuOpen || !menu || menu.classList.contains('hidden') || moreMenuContextKey !== spaceModePickerContext()) return null;
+  var inMenu = active && menu.contains(active);
+  return { focusItem:inMenu, focusId:inMenu ? active.id : '', focusTrigger:active === $('#btn-more') };
+}
+function restoreMoreMenu(saved){
+  if (!saved) return;
+  setMoreMenu(true, false);
+  if (document.activeElement !== document.body) return;
+  if (saved.focusItem){
+    var items = visibleMoreItems($('#more-menu'));
+    var item = items.find(function(el){ return el.id === saved.focusId; }) || items[0];
+    (item || $('#btn-more')).focus({preventScroll:true});
+  } else if (saved.focusTrigger) $('#btn-more').focus({preventScroll:true});
 }
 
 function remoteBotStatusFor(bot){
@@ -3490,7 +3511,8 @@ function renderHeader(){
   if (botNameEdit && $('#bot-header').contains(botNameEdit.input)) return;
   var savedSpacePicker=captureSpaceModePicker();
   var pickerOpenerFocused=document.activeElement&&/^(space-mode-trigger|btn-more)$/.test(document.activeElement.id);
-  moreMenuOpen = false;
+  var savedMoreMenu=captureMoreMenu();
+  if (moreMenuOpen && !savedMoreMenu) setMoreMenu(false, false);
   var b = activeBot();
   if (!b){ renderSpaceModeEmptyHeader(); return; }
   var tgs = tgStatus(b);
@@ -3608,9 +3630,7 @@ function renderHeader(){
   $('#more-menu').addEventListener('keydown', function(e){
     if (['ArrowDown','ArrowUp','Home','End'].indexOf(e.key) < 0) return;
     e.preventDefault();
-    var items = Array.prototype.filter.call(this.querySelectorAll('.more-item'), function(item){
-      return !item.disabled && item.getClientRects().length && (!item.checkVisibility || item.checkVisibility());
-    });
+    var items = visibleMoreItems(this);
     if (!items.length) return;
     var index = items.indexOf(document.activeElement);
     if (e.key === 'Home') index = 0;
@@ -3632,7 +3652,6 @@ function renderHeader(){
     setMoreMenu(false, true);
     if (appUseUi) appUseUi.open({botId:b.id,botName:b.name,opener:$('#btn-more')});
   });
-  $('#btn-more').setAttribute('aria-expanded', moreMenuOpen ? 'true' : 'false');
   var spaceTrigger=$('#space-mode-trigger'), spaceMenu=$('#space-mode-menu');
   if (spaceTrigger) spaceTrigger.addEventListener('click',function(){openSpaceModeMenu(spaceTrigger);});
   bindSpaceModeMenuKeyboard(spaceMenu);
@@ -3726,6 +3745,7 @@ function renderHeader(){
       state.view = el.dataset.view; renderAll(); var tab=document.querySelector('.view-tab[data-view="'+state.view+'"]');if(tab)tab.focus({preventScroll:true});
     });
   });
+  restoreMoreMenu(savedMoreMenu);
   restoreSpaceModePicker(savedSpacePicker);
   if(pickerOpenerFocused&&document.activeElement===document.body){var pickerOpener=$('#space-mode-trigger')||$('#btn-more');if(pickerOpener)pickerOpener.focus({preventScroll:true});}
 }
@@ -8752,6 +8772,7 @@ function onInlineSelection(selection){
   syncProjectCollaboration();
 }
 function renderSpaceModeEmptyHeader(){
+  if (moreMenuOpen) setMoreMenu(false, false);
   var savedSpacePicker=captureSpaceModePicker();
   var pickerOpenerFocused=document.activeElement&&/^(space-mode-trigger|btn-more)$/.test(document.activeElement.id);
   var menu=("<div class=\"space-mode-menu hidden\" id=\"space-mode-menu\" role=\"menu\" aria-label=\"" + tr("选择空间", "Choose Space") + "\">")+spaceModeOptionsHtml()+'</div>';
@@ -8908,7 +8929,10 @@ function renderAll(){
     refreshTaskStrip();
     syncBrainActivity();
   }
-  else window.OpenBotChatLayout.beforeChatRender(null);
+  else {
+    if (moreMenuOpen) setMoreMenu(false, false);
+    window.OpenBotChatLayout.beforeChatRender(null);
+  }
   updateActiveBusy();
   if (bridge && b) refreshScreenList();
   scheduleScreenRefresh();
@@ -10379,7 +10403,8 @@ function init(){
   document.addEventListener('keydown', function(e){
     if (e.key === 'Escape' && moreMenuOpen){
       e.preventDefault();
-      setMoreMenu(false, true);
+      var wrap = $('#header-more');
+      setMoreMenu(false, !!(wrap && wrap.contains(document.activeElement)));
       return;
     }
     if (e.key === 'Escape' && (spaceModePickerOpenIntent || ($('#space-mode-menu') && !$('#space-mode-menu').classList.contains('hidden')))){
