@@ -92,6 +92,7 @@ function redact(value, depth) {
 const TOOLS = [
   require('./app-observation-tools').createAppObservationTool(),
   require('./mac-computer-tools').createMacComputerTool(),
+  require('./cua-computer-tools').createCuaComputerTool(),
   require('./app-use-tools').createAppUseTool(),
   ...require('./android-device-tools').createAndroidDeviceTools(),
   ...createAppDemoTools({ RISK, failure }),
@@ -1427,7 +1428,7 @@ function encodeResult(ok, payload, secrets, details) {
     body.requiresObservation = true;
     body.code = details.code || 'OBSERVATION_FAILED';
   }
-  if (details?.macComputerFeedback) {
+  if (details?.macComputerFeedback || details?.cuaComputerFeedback) {
     // Preserve the opaque grant and valid JSON. Truncating serialized AX text
     // can otherwise remove snapshotId and strand both API and MCP callers.
     const clean = scrubSecrets(redact(body), secrets);
@@ -1443,6 +1444,10 @@ function encodeResult(ok, payload, secrets, details) {
         data.returnedCount = data.targets.length;
         if (data.targets.length < total) data.truncated = true;
       }
+      if (details?.cuaComputerFeedback && Array.isArray(payload?.elements) && Array.isArray(data.elements)) {
+        data.elementsTotal = payload.elements.length; data.elementsReturned = data.elements.length;
+        if (data.elements.length < payload.elements.length) data.truncated = true;
+      }
       if (typeof data.tree === 'string') {
         while (data.tree.length && JSON.stringify(clean).length > LIMITS.maxResultChars - 100) {
           data.tree = data.tree.slice(0, Math.max(0, data.tree.length - 500)); data.truncated = true;
@@ -1450,7 +1455,7 @@ function encodeResult(ok, payload, secrets, details) {
       }
     } else if (typeof clean.error === 'string') clean.error = clean.error.slice(0, 2000);
     if (JSON.stringify(clean).length <= LIMITS.maxResultChars) return JSON.stringify(clean);
-    return JSON.stringify({ ok, data: { targetId: payload?.targetId, snapshotId: payload?.snapshotId,
+    return JSON.stringify({ ok, data: { targetId: payload?.targetId, snapshotId: payload?.snapshotId, observationId: payload?.observationId,
       width: payload?.width, height: payload?.height, coordinateSpace: payload?.coordinateSpace,
       actionApplied: payload?.actionApplied, requiresObservation: true, truncated: true,
       message: 'Mac 回执已截断，请缩小应用查询或重新观察；不能重复已发出或结果未知的输入。' } });
@@ -1525,7 +1530,7 @@ function publicArgs(name, args, secrets) {
     if (Object.hasOwn(clean, 'body')) clean.body = '[已隐藏输入内容]';
     if (clean.action?.operation === 'type') clean.action.text = '[已隐藏输入内容]';
   }
-  if ((name === 'screen_type' || name === 'mac_computer' && args.operation === 'type') && Object.hasOwn(clean, 'text')) clean.text = '[已隐藏输入内容]';
+  if ((name === 'screen_type' || ['mac_computer', 'cua_computer'].includes(name) && args.operation === 'type') && Object.hasOwn(clean, 'text')) clean.text = '[已隐藏输入内容]';
   if (['browser_fill', 'browser_select'].includes(name) && Object.hasOwn(clean, 'value')) clean.value = '[已隐藏输入内容]';
   if (name === 'browser_dialog' && Object.hasOwn(clean, 'promptText')) clean.promptText = '[已隐藏输入内容]';
   return clean;
@@ -1604,7 +1609,7 @@ function createToolPolicy(opts) {
 // cannot be raised by ordinary policy options or arguments supplied by a model.
 function createNativeMacComputerToolPolicy(opts) {
   return createToolPolicyWithStepLimit({ maxSteps: 64, ...opts,
-    allowedTools: ['mac_computer', ...(typeof opts?.deps?.appUseInvoke === 'function' ? ['app_use'] : [])], extraTools: [] }, 64);
+    allowedTools: [...(typeof opts?.deps?.macComputerInvoke === 'function' ? ['mac_computer'] : []), ...(typeof opts?.deps?.cuaComputerInvoke === 'function' ? ['cua_computer'] : []), ...(typeof opts?.deps?.appUseInvoke === 'function' ? ['app_use'] : [])], extraTools: [] }, 64);
 }
 
 function createToolPolicyWithStepLimit(opts, stepLimit) {
@@ -1638,6 +1643,7 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
     if (tool.name === 'screen_ocr') return typeof deps.screenOcr === 'function' && process.platform === 'darwin' && o.context?.screenDriverId !== 'linux-desktop';
     if (tool.name === 'app_observe') return typeof deps.appObserve === 'function';
     if (tool.name === 'mac_computer') return typeof deps.macComputerInvoke === 'function';
+    if (tool.name === 'cua_computer') return typeof deps.cuaComputerInvoke === 'function';
     if (tool.name === 'app_use') return typeof deps.appUseInvoke === 'function';
     if (tool.name === 'desktop_plugin') return typeof deps.desktopPluginInvoke === 'function';
     if (tool.name === 'outbound_deliver' || tool.name === 'outbound_status') {
@@ -1880,7 +1886,7 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
           return value;
         }); } catch (_) {}
       }
-      if ((name === 'screen_type' || name === 'phone_act' && args.action === 'type' || name === 'mac_computer' && args.operation === 'type') && typeof args.text === 'string') secrets.add(args.text);
+      if ((name === 'screen_type' || name === 'phone_act' && args.action === 'type' || ['mac_computer', 'cua_computer'].includes(name) && args.operation === 'type') && typeof args.text === 'string') secrets.add(args.text);
       if (name === 'app_use' && typeof args.body === 'string') secrets.add(args.body);
       if (name === 'app_use' && args.action?.operation === 'type' && typeof args.action.text === 'string') secrets.add(args.action.text);
       if (['browser_fill', 'browser_select'].includes(name) && typeof args.value === 'string' && args.value) secrets.add(args.value);
@@ -1949,7 +1955,7 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
             if (screenInput) screenInputs.add(args.botId);
             if (name === 'phone_act') phoneInputs.add(args.deviceId);
             const context = { ...(o.context || {}), callId, toolName: name, ...(approvalId ? { approvalId } : {}), ...(supervisionContract ? { supervisionContract } : {}), ...(demoContract ? { demoContract, approvalId } : {}), ...(o.actionAuthority ? { actionAuthority: o.actionAuthority } : {}), trackDependency: o.trackDependency };
-            try { outcome = await execute(tool, args, deps, o.signal, tool.name === 'app_demo_run' ? demoTimeoutMs : ['mac_computer', 'app_use'].includes(tool.name) ? macComputerTimeoutMs : tool.name === 'app_observe' && ['record','record-room'].includes(args.action) ? recordingTimeoutMs : toolTimeoutMs, context); }
+            try { outcome = await execute(tool, args, deps, o.signal, tool.name === 'app_demo_run' ? demoTimeoutMs : ['mac_computer', 'cua_computer', 'app_use'].includes(tool.name) ? macComputerTimeoutMs : tool.name === 'app_observe' && ['record','record-room'].includes(args.action) ? recordingTimeoutMs : toolTimeoutMs, context); }
             catch (error) {
               if (error.actionApplied) {
                 calls.push({ id: callId, name, ok: false, code: error.code || 'ABORTED', args: publicValue(publicArgs(name, args, secrets)), summary: publicText(scrubSecrets(summary, secrets)), actionApplied: true });
@@ -1962,12 +1968,12 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
         }
       }
       let macObservation;
-      if (outcome.ok && (name === 'app_observe' || name === 'mac_computer' || name === 'app_use' || name.startsWith('phone_') || name.startsWith('screen_') || name.startsWith('desktop_'))) {
+      if (outcome.ok && (name === 'app_observe' || name === 'mac_computer' || name === 'cua_computer' || name === 'app_use' || name.startsWith('phone_') || name.startsWith('screen_') || name.startsWith('desktop_'))) {
         try {
           const image = observation(outcome.data);
           if (image) {
-            const item = { url: image, metadata: name === 'mac_computer' ? JSON.parse(encodeResult(true, outcome.data, secrets, { macComputerFeedback: true })).data : name === 'app_use' ? JSON.parse(encodeResult(true, outcome.data, secrets, { appUseFeedback: true })).data : name.startsWith('phone_') ? JSON.parse(encodeResult(true, outcome.data, secrets, { phoneFeedback: true })).data : redact(outcome.data) };
-            if (name === 'mac_computer') { item.macComputer = true; macObservation = item; }
+            const item = { url: image, metadata: ['mac_computer', 'cua_computer'].includes(name) ? JSON.parse(encodeResult(true, outcome.data, secrets, { macComputerFeedback: true })).data : name === 'app_use' ? JSON.parse(encodeResult(true, outcome.data, secrets, { appUseFeedback: true })).data : name.startsWith('phone_') ? JSON.parse(encodeResult(true, outcome.data, secrets, { phoneFeedback: true })).data : redact(outcome.data) };
+            if (['mac_computer', 'cua_computer'].includes(name)) { item.macComputer = true; macObservation = item; }
             observations.push(item);
             missingObservations.delete(args.botId);
           } else if (screenInput && outcome.data && outcome.data.actionApplied) {
@@ -1993,6 +1999,7 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
       if (outcome.ok && outcome.taskQuery) outcome.data = scrubSecrets(redact(outcome.data), secrets);
       if (name === 'phone_observe' || name === 'phone_act') outcome.phoneFeedback = true;
       if (name === 'mac_computer') outcome.macComputerFeedback = true;
+      if (name === 'cua_computer') outcome.cuaComputerFeedback = true;
       if (name === 'app_use') outcome.appUseFeedback = true;
       if (name === 'memory_read' || name === 'memory_write') outcome.memoryFeedback = true;
       if (name === 'memory_read' && outcome.ok) memoryContract = Number.isSafeInteger(outcome.data?.revision) && outcome.data.revision >= 0 ? 'native' : 'legacy';
@@ -2105,7 +2112,7 @@ async function execute(tool, args, deps, signal, timeoutMs, context) {
   } catch (error) {
     if (actionState.actionApplied) error.actionApplied = true;
     if (error.code === 'ABORTED') throw error;
-    return { ok: false, error: (error.actionApplied ? ['mac_computer', 'app_use'].includes(tool.name) ? '输入可能已部分发出，请先核查，勿直接重复操作。' : '动作已发出，请先重新观察，勿直接重复操作。' : '') + (error.message || String(error)), code: error.code || 'TOOL_ERROR',
+    return { ok: false, error: (error.actionApplied ? ['mac_computer', 'cua_computer', 'app_use'].includes(tool.name) ? '输入可能已部分发出，请先核查，勿直接重复操作。' : '动作已发出，请先重新观察，勿直接重复操作。' : '') + (error.message || String(error)), code: error.code || 'TOOL_ERROR',
       ...(error.actionApplied ? { data: { actionApplied: true, requiresObservation: true,
         ...(tool.name === 'app_use' ? { resultStatus: 'unknown', persistenceCode: error.persistenceCode } : {}) } } : {}) };
   }

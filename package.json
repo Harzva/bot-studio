@@ -250,15 +250,16 @@
     "@openbot/bot-service": "file:vendor/openbot-bot-service-0.3.0-c71c269515d7.tgz",
     "@openbot/project-collaboration": "file:vendor/openbot-project-collaboration-0.1.0-a45d1f3e156d.tgz",
     "@rsi-bot/core": "file:vendor/rsi-bot-core-0.2.0-62538f4e0172.tgz",
+    "@trycua/cua-driver": "0.38.0",
     "@typesafe-ai/sdk": "0.7.0",
     "jose": "6.2.12",
+    "opusscript": "0.1.1",
+    "pinyin-pro": "3.29.5",
     "playwright-core": "1.62.1",
     "rxjs": "7.8.1",
     "semver": "7.8.5",
-    "ws": "8.22.0",
-    "opusscript": "0.1.1",
-    "pinyin-pro": "3.29.5",
-    "sherpa-onnx-node": "1.13.8"
+    "sherpa-onnx-node": "1.13.8",
+    "ws": "8.22.0"
   },
   "optionalDependencies": {
     "node-bin-darwin-arm64": "22.23.3"

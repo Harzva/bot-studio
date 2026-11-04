@@ -115,6 +115,16 @@ function describeComputerCapabilities(input = {}) {
   else macComputer = status('ready', 'MAC_AVAILABLE',
     'Mac tools are available; each operation checks permissions again.', 'Mac 工具可用；每次操作仍会复核权限。');
   const nativeMacSupported = ['MAC_AVAILABLE', 'MAC_PERMISSION_UNCHECKED', 'MAC_SESSION_UNCHECKED'].includes(macComputer.code);
+  const cua = object(options.cuaComputer);
+  let cuaComputer;
+  if (!text(bot.id) || remote || !verified) cuaComputer = status('unsupported', 'CUA_LOCAL_REQUIRED', 'Cua requires a verified local Bot.', 'CUA 需要已确认的本机 Bot。');
+  else if (!hasAgent || options.macComputerBridgeSupported !== true || (workspaceBound && !workspaceMacSupported)) cuaComputer = status('unsupported', 'CUA_EXECUTOR_UNSUPPORTED', 'This executor has no verified Cua connection.', '此执行器尚未支持 CUA 工具连接。');
+  else if (cua.supported !== true || cua.enabled !== true || cua.driverVersion !== '0.38.0' || !/^[a-f0-9]{64}$/.test(cua.binarySha256 || '')) cuaComputer = status('disabled', 'CUA_RUNTIME_UNAVAILABLE', 'The bundled Cua runtime is unavailable on this device.', '此设备尚无可用的内置 CUA 驱动。');
+  else if (nativeMacPermissionMode === 'tools' && bot.toolsEnabled !== true) cuaComputer = status('disabled', 'CUA_TOOLS_DISABLED', 'Enable this Bot’s tools before using Cua.', '先启用此 Bot 的工具，再使用 CUA。');
+  else if (cua.fused === true) cuaComputer = status('disabled', 'CUA_CLEANUP_UNCONFIRMED', 'Previous computer input has not confirmed shutdown.', '上次电脑操作尚未确认停止，请先核查。');
+  else cuaComputer = status('unknown', 'CUA_PERMISSION_UNCHECKED', 'Controls existing local application windows. Runtime integrity and macOS permissions are checked when the turn starts.', '操作本机已有应用窗口；执行时核对驱动完整性与 macOS 权限。');
+  const nativeCuaSupported = cuaComputer.code === 'CUA_PERMISSION_UNCHECKED';
+  cuaComputer = { ...cuaComputer, enabled: cua.enabled === true, driverVersion: cua.driverVersion || null };
   // Only a bounded identity/status projection crosses into the renderer.
   macComputer = { ...macComputer, enabled: mac.enabled === true,
     epoch: Number.isSafeInteger(mac.epoch) ? mac.epoch : null,
@@ -147,8 +157,8 @@ function describeComputerCapabilities(input = {}) {
   // The existing System desktop row describes the selected execution channel.
   // Local native control uses the same verified Mac status as the mode chooser;
   // node desktops and remote takeover keep their cached-report contract.
-  if (!remote) desktop.nativeDesktop = { ...macComputer };
-  return { version: 1, target, executor, nativeBrowserSupported, permissionMode, nativeMacSupported, nativeMacPermissionMode, macComputer,
+  if (!remote) desktop.nativeDesktop = { ...(nativeCuaSupported ? cuaComputer : macComputer) };
+  return { version: 1, target, executor, nativeBrowserSupported, permissionMode, nativeMacSupported, nativeMacPermissionMode, macComputer, nativeCuaSupported, nativeCuaPermissionMode: nativeMacPermissionMode, cuaComputer,
     browserDom: dom, browserVisual: visual,
     ...desktop,
     modelVision: vision, requestRequired: hasAgent,

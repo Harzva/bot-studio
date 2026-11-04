@@ -41,6 +41,15 @@
       [tr('远程观看与接管', 'Remote viewing and takeover'), stateName(value.remoteDesktop && value.remoteDesktop.state) + ' — ' + note(value.remoteDesktop)]
     ];
     entries.forEach(function (entry) { add('dt', list, entry[0]); add('dd', list, entry[1]); });
+    if (value.cuaComputer && typeof value.cuaComputer === 'object') {
+      var cua = value.cuaComputer;
+      var cuaState = value.nativeCuaSupported === true
+        ? tr('执行时核查', 'Checked when used') : stateName(cua.state);
+      var cuaRow = add('p', details, undefined, 'cfg-note');
+      cuaRow.setAttribute('role', 'status');
+      add('strong', cuaRow, tr('本机应用（CUA）', 'Local apps (CUA)'));
+      add('span', cuaRow, ' · ' + cuaState + ' — ' + note(cua));
+    }
     add('p', details, value.permissionMode === 'per-turn'
       ? tr('在输入区选择本轮操作方式，再逐步批准动作。保留已绑定执行器的登录环境与权限设置。此信息本身不会授权。', 'Choose the control mode for this turn, then approve each action. The bound executor keeps its login environment and permission settings. Viewing these details grants no access.')
       : value.requestRequired

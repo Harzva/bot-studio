@@ -4448,6 +4448,13 @@ function nativeComputerCapabilityKey(snapshot,bot){
     bot.settingsRevision,bot.toolsEnabled,bot.executionLocation,bot.nodeHostId]);
 }
 function clearNativeComputerChoice(){ nativeBrowserBotId=null; }
+function nativeComputerModeNote(mode){
+  var select=$('#native-computer-mode'),option=select && select.querySelector('[value="'+mode+'"]'),reason=option && option.title || '';
+  if(select && (select.disabled || option && option.disabled)) return tr('当前执行位置不支持此电脑操作方式。请查看上方能力详情。','This target does not support this control mode. See the capability details above.');
+  return mode==='cua'
+    ? tr('使用这台 Mac 上已打开的应用与窗口；浏览器操作保留当前登录状态。仅下一条消息生效，发送后自动取消；动作仍按原规则审批。','Use apps and windows already open on this Mac; browser actions keep the current sign-in. Applies to the next message only and clears after sending. Action approvals still apply.')
+    : tr('仅下一条消息，发送后自动取消；动作仍按原规则审批。','Only the next message; clears after sending. Action approvals still apply.')+(mode==='mac'&&reason?' Mac: '+reason:'');
+}
 function nativeComputerReady(bot){
   var button=$('#native-browser-toggle');
   return !!bot && !!button && button.getAttribute('data-browser-bot')===bot.id &&
@@ -4458,13 +4465,18 @@ function syncNativeBrowserChoice(){
   var bot=activeBot(),button=$('#native-browser-toggle'),once=$('#native-browser-once'),mode=$('#native-computer-mode');
   if (!bot || !button) return;
   if (nativeBrowserBotId && (nativeBrowserBotId!==bot.id || !nativeComputerReady(bot))) clearNativeComputerChoice();
-  var selected=nativeBrowserBotId===bot.id, mac=nativeComputerMode==='mac';
+  var selected=nativeBrowserBotId===bot.id, mac=nativeComputerMode==='mac', cua=nativeComputerMode==='cua';
   button.disabled=!nativeComputerReady(bot);
   button.setAttribute('aria-pressed',String(selected));
-  button.textContent=mac?(selected?tr('下一条：Mac ✓','Next message: Mac ✓'):tr('下一条使用 Mac','Use Mac for next message')):
-    (selected?tr('下一条：浏览器 ✓','Next message: browser ✓'):tr('下一条使用浏览器','Use browser for next message'));
-  var hint=mac?tr('仅下一条消息使用这台 Mac，发送后自动取消；系统权限在执行前核查。','Use this Mac for the next message only; clears after sending. System permissions are checked before execution.'):
-    tr('仅对下一条发送的消息生效；发送后自动取消。再次使用浏览器请重新选择。','Applies only to the next message; clears after sending. Select again to use the browser later.');
+  button.textContent=cua?(selected?tr('下一条：本机应用（CUA）✓','Next: Local apps (CUA) ✓'):tr('下一条使用本机应用（CUA）','Use local apps (CUA) next')):
+    mac?(selected?tr('下一条：Mac ✓','Next message: Mac ✓'):tr('下一条使用 Mac','Use Mac for next message')):
+      (selected?tr('下一条：浏览器 ✓','Next message: browser ✓'):tr('下一条使用浏览器','Use browser for next message'));
+  var hint=cua?tr('使用这台 Mac 上已打开的应用与窗口；浏览器操作保留当前登录状态。仅下一条消息生效，发送后自动取消；动作仍按原规则审批。','Use apps and windows already open on this Mac; browser actions keep the current sign-in. Applies to the next message only and clears after sending. Action approvals still apply.'):
+    mac?tr('仅下一条消息使用这台 Mac，发送后自动取消；系统权限在执行前核查。','Use this Mac for the next message only; clears after sending. System permissions are checked before execution.'):
+      tr('仅对下一条发送的消息生效；发送后自动取消。再次使用浏览器请重新选择。','Applies only to the next message; clears after sending. Select again to use the browser later.');
+  var note=$('#native-browser-note');
+  if(note) note.textContent=nativeComputerModeNote(nativeComputerMode);
+  if(mode){var selectedOption=mode.querySelector('[value="'+nativeComputerMode+'"]');if(selectedOption&&selectedOption.title)hint+=' '+selectedOption.title;}
   button.setAttribute('title',hint);button.setAttribute('aria-description',hint);
   if(once){once.checked=selected;once.disabled=button.disabled;once.setAttribute('title',hint);once.setAttribute('aria-description',hint);}
   if(mode) mode.value=nativeComputerMode;
@@ -5740,7 +5752,7 @@ function renderConfig(){
     + ("</select><div class=\"cfg-note\" id=\"cfg-harness-note\">" + tr("用于这个 Bot 的 API 聊天与工具任务，下次任务生效。默认使用独立的 DeepSeek Harness 环境；Pi Agent 为可选辅助。已绑定的 CLI、ACP 或 App Server 保持原有入口。", "Used for this Bot's API chat and tool tasks from the next task onward. Defaults to a separate DeepSeek Harness environment; Pi Agent is optional. Existing CLI, ACP, and App Server bindings keep their own entry points.") + "</div></div>")
     + botNodeLocationHtml(b)
     + '<div id="computer-capabilities" class="cfg-note"'+(aguiBot?' hidden':'')+'></div>'
-    + '<label class="tool-switch hidden" id="native-browser-choice" hidden><input type="checkbox" id="native-browser-once"><span class="tool-switch-main"><span class="tool-switch-title">'+tr('下一条消息使用','Use for the next message')+' <select id="native-computer-mode" aria-label="'+tr('电脑操作模式','Computer control mode')+'"><option value="browser">'+tr('浏览器','Browser')+'</option><option value="mac" disabled>Mac</option></select></span><span class="tool-switch-note" id="native-browser-note">'+tr('仅当前 Bot 的下一条消息，发送后自动取消；动作仍按原规则审批。执行器自身权限由其配置管理。','Only this Bot’s next message; clears after sending. Action approvals still apply. The executor manages permissions for its own tools.')+'</span></span></label>'
+    + '<label class="tool-switch hidden" id="native-browser-choice" hidden><input type="checkbox" id="native-browser-once"><span class="tool-switch-main"><span class="tool-switch-title">'+tr('下一条消息使用','Use for the next message')+' <select id="native-computer-mode" aria-label="'+tr('电脑操作模式','Computer control mode')+'"><option value="browser">'+tr('浏览器','Browser')+'</option><option value="mac" disabled>Mac</option><option value="cua" disabled>'+tr('本机应用（CUA）','Local apps (CUA)')+'</option></select></span><span class="tool-switch-note" id="native-browser-note">'+tr('仅当前 Bot 的下一条消息，发送后自动取消；动作仍按原规则审批。执行器自身权限由其配置管理。','Only this Bot’s next message; clears after sending. Action approvals still apply. The executor manages permissions for its own tools.')+'</span></span></label>'
     + (aguiBot ? '' : runtimeHealthHtml(b))
     + '<div class="primary-setting"><span class="cfg-note" style="margin:0;flex:1">'+(b.id===state.primaryBotId?tr("当前是主 bot，已置顶。", "This is the Main Bot, pinned to the top."):tr("主 bot 负责组织与派单。", "The Main Bot organizes work and delegates tasks."))+'</span><button class="btn" id="cfg-primary"'+(b.id===state.primaryBotId?' disabled':'')+(">" + tr("设为主 bot", "Set as Main Bot") + "</button></div></div>")
     + ("<div class=\"cfg-section\"><div class=\"cfg-title\" id=\"cfg-persona-label\">" + tr("人设（系统提示词）", "Persona (system prompt)") + "</div>")
@@ -5899,6 +5911,8 @@ function renderConfig(){
   composerBrowser.setAttribute('data-browser-bot', b.id);
   composerBrowser.setAttribute('data-browser-ready', 'false');
   composerBrowser.setAttribute('data-mac-ready', 'false');
+  composerBrowser.setAttribute('data-cua-ready', 'false');
+  computerMode.disabled = true;
   if (b.workspaceBinding) {
     $('#cfg-tools-enabled').disabled = true;
     $('#cfg-tools-note').textContent = tr('已绑定的执行器保留自己的权限设置。浏览器工具支持时，可在输入区为本轮单独选择，并逐步授权。','The bound executor keeps its own permission settings. When browser tools are supported, select them for this turn and approve each action.');
@@ -5912,6 +5926,11 @@ function renderConfig(){
     nativeComputerSnapshotKey=null;
     composerBrowser.setAttribute('data-browser-ready', 'false');
     composerBrowser.setAttribute('data-mac-ready', 'false');
+    composerBrowser.setAttribute('data-cua-ready', 'false');
+    computerMode.querySelector('[value="cua"]').disabled=true;
+    computerMode.disabled=true;
+    composerBrowser.hidden=true;
+    composerBrowser.classList.add('hidden');
     syncBrowserChoice();
     return bridge.computerCapabilities(b.id).then(function(snapshot){
     if (!capabilityBox.isConnected || !activeBot() || activeBot().id !== b.id || request!==capabilityRequest) return;
@@ -5923,28 +5942,37 @@ function renderConfig(){
     if (nextDetails && keepOpen) nextDetails.open = true;
     if (nextDetails && keepFocus) nextDetails.querySelector('summary').focus({preventScroll:true});
     nativeComputerSnapshotKey=nativeComputerCapabilityKey(snapshot,b);
-    var visible=snapshot.nativeBrowserSupported===true || snapshot.nativeMacSupported===true || (snapshot.target && snapshot.target.kind==='local' && snapshot.executor && snapshot.executor.kind!=='api' && !!snapshot.macComputer);
+    var localExecutor=snapshot.executor && snapshot.executor.kind!=='api';
+    var hasLocalCapabilityContext=localExecutor && snapshot.target && snapshot.target.kind==='local' && (!!snapshot.macComputer || !!snapshot.cuaComputer);
+    var hasRemoteCuaContext=localExecutor && snapshot.target && snapshot.target.kind==='node' && !!snapshot.cuaComputer;
+    var visible=snapshot.nativeBrowserSupported===true || snapshot.nativeMacSupported===true || snapshot.nativeCuaSupported===true || hasLocalCapabilityContext || hasRemoteCuaContext;
+    var modeSupported=snapshot.nativeBrowserSupported===true || snapshot.nativeMacSupported===true || snapshot.nativeCuaSupported===true;
     browserChoice.hidden = !visible;
     browserChoice.classList.toggle('hidden', !visible);
     composerBrowser.setAttribute('data-browser-permission', snapshot.permissionMode || 'tools');
     composerBrowser.setAttribute('data-mac-permission', snapshot.nativeMacPermissionMode || 'tools');
+    composerBrowser.setAttribute('data-cua-permission', snapshot.nativeCuaPermissionMode || 'tools');
     composerBrowser.setAttribute('data-browser-ready', String(snapshot.nativeBrowserSupported === true));
     composerBrowser.setAttribute('data-mac-ready', String(snapshot.nativeMacSupported === true));
+    composerBrowser.setAttribute('data-cua-ready', String(snapshot.nativeCuaSupported === true));
     computerMode.querySelector('[value="browser"]').disabled=snapshot.nativeBrowserSupported!==true;
     computerMode.querySelector('[value="mac"]').disabled=snapshot.nativeMacSupported!==true;
-    composerBrowser.hidden = !visible;
-    composerBrowser.classList.toggle('hidden', !visible);
+    computerMode.querySelector('[value="cua"]').disabled=snapshot.nativeCuaSupported!==true;
+    computerMode.disabled=!modeSupported;
+    composerBrowser.hidden = !modeSupported;
+    composerBrowser.classList.toggle('hidden', !modeSupported);
     var macStatus=snapshot.macComputer || {};
+    var cuaStatus=snapshot.cuaComputer || {};
     var macReason=tr(macStatus.reasonZh || macStatus.reason || '',macStatus.reason || '');
+    var cuaReason=tr(cuaStatus.reasonZh || cuaStatus.reason || '',cuaStatus.reason || '');
     computerMode.querySelector('[value="mac"]').title=macReason;
-    $('#native-browser-note').textContent=tr('仅下一条消息，发送后自动取消；动作仍按原规则审批。','Only the next message; clears after sending. Action approvals still apply.')+
-      (macReason?' Mac: '+macReason:'');
-    if ((nativeComputerMode==='mac'?snapshot.nativeMacPermissionMode:snapshot.permissionMode) === 'per-turn') {
+    computerMode.querySelector('[value="cua"]').title=cuaReason;
+    if ((nativeComputerMode==='mac'?snapshot.nativeMacPermissionMode:nativeComputerMode==='cua'?snapshot.nativeCuaPermissionMode:snapshot.permissionMode) === 'per-turn') {
       var toolsSummary = $('#inspector-tools .inspector-summary-state');
       if (toolsSummary) toolsSummary.textContent = tr('逐轮授权','Per-turn approval');
     }
     syncBrowserChoice();
-  }).catch(function(){ if(capabilityBox.isConnected && activeBot() && activeBot().id===b.id && request===capabilityRequest){capabilityBox.textContent=tr('电脑操作能力暂不可用，请刷新设置。','Computer capabilities are unavailable. Reopen Settings.');clearNativeComputerChoice();composerBrowser.setAttribute('data-browser-ready','false');composerBrowser.setAttribute('data-mac-ready','false');syncBrowserChoice();} });
+  }).catch(function(){ if(capabilityBox.isConnected && activeBot() && activeBot().id===b.id && request===capabilityRequest){capabilityBox.textContent=tr('电脑操作能力暂不可用，请刷新设置。','Computer capabilities are unavailable. Reopen Settings.');clearNativeComputerChoice();composerBrowser.setAttribute('data-browser-ready','false');composerBrowser.setAttribute('data-mac-ready','false');composerBrowser.setAttribute('data-cua-ready','false');computerMode.querySelector('[value="cua"]').disabled=true;computerMode.disabled=true;composerBrowser.hidden=true;composerBrowser.classList.add('hidden');syncBrowserChoice();} });
   }
   refreshActiveComputerCapabilities = function(){
     if (capabilityBox.isConnected && activeBot() && activeBot().id === b.id) return refreshComputerCapabilities();
@@ -5952,7 +5980,7 @@ function renderConfig(){
   if (!aguiBot) refreshComputerCapabilities();
   computerMode.addEventListener('change',function(){
     clearNativeComputerChoice();
-    nativeComputerMode=this.value==='mac'?'mac':'browser';
+    nativeComputerMode=this.value==='mac'?'mac':this.value==='cua'?'cua':'browser';
     syncBrowserChoice();
   });
   browserOnce.addEventListener('change',function(){
@@ -5967,6 +5995,7 @@ function renderConfig(){
     b.toolsEnabled = !!e.target.checked;
     composerBrowser.setAttribute('data-browser-ready', 'false');
     composerBrowser.setAttribute('data-mac-ready', 'false');
+    composerBrowser.setAttribute('data-cua-ready', 'false');
     clearNativeComputerChoice();
     browserOnce.checked = false;
     syncBrowserChoice();

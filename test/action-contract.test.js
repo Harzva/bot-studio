@@ -8,7 +8,7 @@ function run() {
     ...(limits ? { actionContract: { rules: [{ screenBotId: 'alpha', limits }] } } : {}) } });
   test('用户文字的一次上限不会被任务配置更大额度覆盖，页面完成条件仍保留', () => {
     const c = contractForMessage(make('点击提交一次，确认画面显示目标已点击后结束', { click: 5, key: 2 }));
-    assert.deepEqual(c.rules[0].limits, { click: 1, type: 0, key: 0, scroll: 0 });
+    assert.deepEqual(c.rules[0].limits, { click: 1, type: 0, key: 0, scroll: 0, activate: 0 });
     assert.equal(c.postconditions[0].text, '目标已点击');
   });
   test('可信任务配置可以明确复杂多阶段任务的总额度', () => {
