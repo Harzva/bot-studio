@@ -16,10 +16,10 @@ const LIMIT = 8 * 1024 * 1024;
 // never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-release-convergence-20261105-reviewed",
-  "uiSourceCommit": "7d2bdbb60f41e5e70e9d2684de8b70e65ab1aa02",
-  "kernelSourceCommit": "7d2bdbb60f41e5e70e9d2684de8b70e65ab1aa02",
-  "installedSourceSha256": "6ba271c5223fdcfa034637564d31e2c7ba730946dfda98edd2618e515ff9c462"
+  "id": "openbot-release-convergence-footer-20261105-reviewed",
+  "uiSourceCommit": "6f312ba5044978b85baad6636d258e0bb36f0716",
+  "kernelSourceCommit": "6f312ba5044978b85baad6636d258e0bb36f0716",
+  "installedSourceSha256": "15f7474ddcef831d95580c2cffba09a53baaaa98829703ef25da026d45e303a7"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared

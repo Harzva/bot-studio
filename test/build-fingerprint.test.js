@@ -19,7 +19,7 @@ function fixture(root, enabled = true) {
   put(root, 'package.json', JSON.stringify(pkg)); put(root, 'package-lock.json', JSON.stringify({ packages: {} }));
   for (const name of ['main.js', 'preload.js', 'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'src/index.js', 'renderer/index.html',
     'node/index.js', 'desktop-runtime/config.js', 'desktop-runtime/shared-host.js',
-    'cloud-resources/owned.txt', 'scripts/owned.txt', 'vendor/owned.txt']) put(root, name, 'fixture ' + name);
+    'cloud-resources/owned.txt', 'scripts/owned.txt', 'vendor/owned.txt', 'bin/openbot', 'bin/openbot-mcp']) put(root, name, 'fixture ' + name);
   for (const name of ASSETS) put(root, 'mobile-web/' + name, fs.readFileSync(path.join(ROOT, 'mobile-web', name)));
   return pkg;
 }
@@ -47,17 +47,23 @@ test('mobile-enabled source cannot silently follow an asset link; legacy desktop
   const legacy = fingerprint(root); fs.rmSync(path.join(root, 'mobile-web'), { recursive: true });
   assert.deepEqual(fingerprint(root), legacy);
 });
-test('the actual macOS snapshot copy commands include the complete mobile web closure', t => {
+test('the actual macOS snapshot copy commands include the mobile web and shipped CLI closure', t => {
   const root = temporary(t), source = path.join(root, 'source'), snapshot = path.join(root, 'snapshot');
   fixture(source); fs.mkdirSync(snapshot);
   const build = fs.readFileSync(path.join(ROOT, 'scripts/build-mac.sh'), 'utf8');
   const copies = build.split('\n').filter(line => /^cp(?: -R)? .+ "\$SNAP"\/$/.test(line));
-  assert.equal(copies.length, 2); assert(copies.some(line => /\bmobile-web\b/.test(line)));
+  assert.deepEqual(copies, [
+    'cp main.js preload.js package.json package-lock.json LICENSE THIRD_PARTY_LICENSES.txt "$SNAP"/',
+    'cp -R src renderer mobile-web node desktop-runtime scripts cloud-resources vendor "$SNAP"/',
+    'cp -R bin "$SNAP"/',
+  ]);
   execFileSync('/bin/bash', ['-c', 'set -euo pipefail\nSNAP="$1"\n' + copies.join('\n'), 'mobile-snapshot-test', snapshot], { cwd: source, stdio: 'pipe' });
   assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'))).openbotMobileWeb, 1);
   assert.deepEqual(fingerprint(snapshot), fingerprint(source));
   assert.deepEqual(fs.readFileSync(path.join(snapshot, 'desktop-runtime/config.js')), fs.readFileSync(path.join(source, 'desktop-runtime/config.js')));
   for (const name of ASSETS) assert.deepEqual(fs.readFileSync(path.join(snapshot, 'mobile-web', name)), fs.readFileSync(path.join(source, 'mobile-web', name)));
+  // CLI wrappers are copied separately from the existing fingerprint scope.
+  for (const name of ['openbot', 'openbot-mcp']) assert.deepEqual(fs.readFileSync(path.join(snapshot, 'bin', name)), fs.readFileSync(path.join(source, 'bin', name)));
 });
 test('real ASAR verification rejects a missing or tampered mobile asset against the frozen manifest', async t => {
   const asar = await import('@electron/asar'), root = temporary(t), source = path.join(root, 'source'), pkg = fixture(source);
