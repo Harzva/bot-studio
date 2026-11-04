@@ -21,3 +21,4 @@ __pycache__/
 
 # Pinned official CUA runtime is fetched/verified by the managed build.
 /vendor/cua-driver/cua-driver
+/cloud-resources/vendor/cua-driver/cua-driver
