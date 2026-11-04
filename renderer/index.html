@@ -1068,9 +1068,9 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <section class="settings-section" aria-labelledby="set-api-heading"><h4 aria-level="3" id="set-api-heading" data-i18n-zh="连接" data-i18n-en="Connection">连接</h4><div class="settings-group">
     <div class="setting-row" data-setting="API 配置" data-setting-control="set-profile" data-setting-keywords="服务 provider 默认模型"><div class="setting-copy"><label for="set-profile" data-i18n-zh="API 配置" data-i18n-en="API connection">API 配置</label><p id="set-profile-note" data-i18n-zh="跟随默认配置，或为当前 Bot 选择已保存的连接。" data-i18n-en="Use the default connection, or choose a saved connection for this Bot.">跟随默认配置，或为当前 Bot 选择已保存的连接。</p></div><select class="t" id="set-profile" aria-describedby="set-profile-note"><option value="" data-i18n-zh="默认配置" data-i18n-en="Default connection">默认配置</option></select></div>
     <div class="setting-row hidden" id="set-profile-name-row" data-setting="连接名称" data-setting-control="set-profile-name" data-setting-keywords="连接 新建 API profile"><div class="setting-copy"><label for="set-profile-name" data-i18n-zh="连接名称" data-i18n-en="Connection name">连接名称</label><p id="set-profile-name-note" data-i18n-zh="创建命名连接并分配给当前 Bot。修改共享连接会影响使用它的 Bot。" data-i18n-en="Create a named connection for this Bot. Changes to a shared connection affect every Bot using it.">创建命名连接并分配给当前 Bot。修改共享连接会影响使用它的 Bot。</p></div><input class="t" id="set-profile-name" placeholder="例如：DeepSeek 工作区" maxlength="80" autocomplete="off" aria-describedby="set-profile-name-note" data-i18n-placeholder-zh="例如：DeepSeek 工作区" data-i18n-placeholder-en="e.g. DeepSeek workspace"></div>
-    <div class="setting-row" data-setting="模型" data-setting-control="set-model" data-setting-keywords="model 当前 Bot"><div class="setting-copy"><label for="set-model" data-i18n-zh="模型" data-i18n-en="Model">模型</label><p id="set-model-note" data-i18n-zh="仅保存到当前 Bot；命名 API 配置和 CLI 模型不受影响。" data-i18n-en="Saved only to this Bot. Named API connections and CLI models stay unchanged.">仅保存到当前 Bot；命名 API 配置和 CLI 模型不受影响。</p></div><input class="t" id="set-model" placeholder="例如：deepseek-chat" maxlength="160" autocomplete="off" aria-describedby="set-model-note" data-i18n-placeholder-zh="例如：deepseek-chat" data-i18n-placeholder-en="e.g. deepseek-chat"></div>
+    <div class="setting-row" data-setting="模型" data-setting-control="set-model" data-setting-keywords="model 当前 Bot"><div class="setting-copy"><label for="set-model" data-i18n-zh="模型" data-i18n-en="Model">模型</label><p id="set-model-note" data-i18n-zh="仅保存到当前 Bot；命名 API 配置和 CLI 模型不受影响。" data-i18n-en="Saved only to this Bot. Named API connections and CLI models stay unchanged.">仅保存到当前 Bot；命名 API 配置和 CLI 模型不受影响。</p></div><input class="t" id="set-model" placeholder="例如：deepseek-flash" maxlength="160" autocomplete="off" aria-describedby="set-model-note" data-i18n-placeholder-zh="例如：deepseek-flash" data-i18n-placeholder-en="e.g. deepseek-flash"></div>
     <div class="setting-row" data-setting="API Key" data-setting-control="set-key" data-setting-keywords="密钥 key 凭据"><div class="setting-copy"><label for="set-key">API Key</label><p id="set-key-note" data-i18n-zh="留空时保留已有密钥。" data-i18n-en="Leave blank to keep the existing key.">留空时保留已有密钥。</p></div><input class="t" type="password" id="set-key" aria-describedby="set-key-note" placeholder="输入密钥" autocomplete="off" data-i18n-placeholder-zh="输入密钥" data-i18n-placeholder-en="Enter API key"></div>
-    <div class="setting-row" data-setting="Base URL" data-setting-control="set-base" data-setting-keywords="网关 url 地址 本地模型"><div class="setting-copy"><label for="set-base">Base URL</label><p id="set-base-note" data-i18n-zh="模型服务的接口地址。" data-i18n-en="The model provider&#x27;s API endpoint.">模型服务的接口地址。</p></div><input class="t" id="set-base" aria-describedby="set-base-note" placeholder="https://api.x.ai/v1" inputmode="url" autocomplete="url"></div>
+    <div class="setting-row" data-setting="Base URL" data-setting-control="set-base" data-setting-keywords="网关 url 地址 本地模型"><div class="setting-copy"><label for="set-base">Base URL</label><p id="set-base-note" data-i18n-zh="模型服务的接口地址。" data-i18n-en="The model provider&#x27;s API endpoint.">模型服务的接口地址。</p></div><input class="t" id="set-base" aria-describedby="set-base-note" placeholder="https://api.deepseek.com/v1" inputmode="url" autocomplete="url"></div>
     </div></section>
     <div class="cfg-note" id="set-status" role="status" aria-live="polite" data-i18n-zh="也可以指向任意 OpenAI 兼容网关；本地模型同理。" data-i18n-en="Any OpenAI-compatible endpoint, including a local model service, can be used.">也可以指向任意 OpenAI 兼容网关；本地模型同理。</div>
     </div>
@@ -1732,6 +1732,7 @@ function tr(zh, en, params){ return window.OpenBotI18n ? window.OpenBotI18n.t(zh
 var $ = function(s){ return document.querySelector(s); };
 var LS_KEY = 'openbot.release.v1';
 var MODELS = [
+  { id:'deepseek-flash', label:'DeepSeek Flash' },
   { id:'grok-4', label:'Grok 4' },
   { id:'grok-4-fast', label:'Grok 4 Fast' },
   { id:'grok-3', label:'Grok 3' },
@@ -1781,7 +1782,7 @@ var spaceModePickerEpoch = 0;
 var spaceModePickerOpenIntent = false;
 var spaceModePickerContextKey = '';
 var spaceModeOpenerId = '';
-var cfg = { hasKey:false, apiKeyMasked:'', baseUrl:'https://api.x.ai/v1', source:'none', summaryModel:'grok-3-mini', profiles:[], activeProfileId:'' };
+var cfg = { hasKey:false, apiKeyMasked:'', baseUrl:'https://api.deepseek.com/v1', model:'deepseek-flash', source:'none', summaryModel:'deepseek-flash', profiles:[], activeProfileId:'' };
 var chStatus = {};   // botId -> 主进程回报的渠道运行状态
 var tgAccess = {};   // botId -> 主进程保存的 Telegram Chat ID 白名单
 var agentSessionStatus = {}; // botId -> ACP/agent session recovery status
@@ -2763,7 +2764,7 @@ function seed(){
   var t = now();
   return {
     bots: [{
-      id: uid(), name:tr("我的 OpenBot", "My OpenBot"), color:'#5b8cff', avatar:'pal-peek', model:'grok-4', temperature:0.7,
+      id: uid(), name:tr("我的 OpenBot", "My OpenBot"), color:'#5b8cff', avatar:'pal-peek', model:'deepseek-flash', harness:'dsh', temperature:0.7,
       persona:'', toolsEnabled:false, executionLocation:'local',
       channels:{ telegram:{connected:false,token:''} },
       messages:[], files:[], skills:[],
@@ -8178,7 +8179,7 @@ function syncSettingsProfile(preserveDraft){
   var view = settingsProfileView(choice, b);
   var base = $('#set-base');
   var key = $('#set-key');
-  if (base && !preserveDraft) base.value = view && view.baseUrl ? view.baseUrl : (creating ? (cfg.baseUrl || 'https://api.x.ai/v1') : '');
+  if (base && !preserveDraft) base.value = view && view.baseUrl ? view.baseUrl : (creating ? (cfg.baseUrl || 'https://api.deepseek.com/v1') : '');
   if (key && !preserveDraft) key.value = '';
   var model = $('#set-model');
   var modelNote = $('#set-model-note');
@@ -9102,7 +9103,7 @@ function openModal(){
   $('#m-persona').value = '';
   $('#m-persona').disabled = false;
   var defaultProfile = activeProfile();
-  var initialModel = (defaultProfile && defaultProfile.model) || cfg.model || 'grok-4';
+  var initialModel = (defaultProfile && defaultProfile.model) || cfg.model || 'deepseek-flash';
   $('#m-model').value = isKnownModel(initialModel) ? initialModel : 'custom';
   $('#m-model-custom').value = isKnownModel(initialModel) ? '' : initialModel;
   $('#m-model-custom').classList.toggle('hidden', isKnownModel(initialModel));

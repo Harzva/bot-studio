@@ -5232,7 +5232,7 @@ function registerIpc() {
 
   handle('llm:test', async (_e, request) => {
     const eff = config.effective(request?.profileId);
-    return llm.testConnection({ apiKey: eff.apiKey, baseUrl: eff.baseUrl });
+    return llm.testConnection({ apiKey: eff.apiKey, baseUrl: eff.baseUrl, model: eff.model });
   });
 
   handle('agents:list', async () => {
@@ -5273,6 +5273,11 @@ function registerIpc() {
   }));
   handle('executors:list', () => workspaceRequest(() => executorCatalog.list()));
   handle('executors:inspect', (_event, botId) => workspaceRequest(() => ({ ok: true, ...executorService.inspect(botId) })));
+  handle('executors:models', (_event, request) => workspaceRequest(() =>
+    require('./src/executor-model-discovery').listExecutorModels(request, {
+      getBot: botById, inspect: id => executorService.inspect(id),
+      getProvider: bot => config.effective(bot.providerId), listModels: llm.listModels, assertOpen: assertExecutionOpen
+    })));
   handle('executors:configuration', (_event, botId) => workspaceRequest(() => executorConfiguration.snapshot(botId)));
   handle('executors:initialize', (_event, request) => workspaceRequest(async () => {
     const result = await executorConfiguration.initialize(request);

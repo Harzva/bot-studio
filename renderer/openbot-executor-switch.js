@@ -20,6 +20,9 @@
   var selectedId = '';
   var selectedTransport = '';
   var modelDrafts = Object.create(null);
+  var apiModelCache = Object.create(null);
+  var apiModelSequence = 0;
+  var apiModelIdentityKey = '';
   var planModelDrafts = Object.create(null);
   var planModelCache = Object.create(null);
   var planHomeInfo = null;
@@ -45,6 +48,7 @@
   var latestTriggerKey = '';
   var reviewRunId = null;
   var subscribed = false;
+  var apiModelsConfigSubscribed = false;
   var planIndicator = null;
   var planIndicatorLabel = null;
   var planUsageButton = null;
@@ -670,8 +674,29 @@
     settings.appendChild(transportGroup);
 
     var modelGroup = make('div', 'ob-executor-switch-field');
+    var modelLabelRow = make('div', 'ob-executor-switch-model-label-row');
     var modelLabel = make('label', '', t('模型 ID', 'Model ID'));
     modelLabel.htmlFor = 'ob-executor-switch-model';
+    modelLabelRow.appendChild(modelLabel);
+    var apiModelRefresh = make('button', 'ob-executor-switch-text-button ob-executor-switch-api-model-refresh', t('刷新', 'Refresh'));
+    apiModelRefresh.type = 'button';
+    apiModelRefresh.dataset.executorSwitchApiModelRefresh = 'true';
+    apiModelRefresh.hidden = true;
+    apiModelRefresh.addEventListener('click', refreshApiModels);
+    modelLabelRow.appendChild(apiModelRefresh);
+    modelGroup.appendChild(modelLabelRow);
+    var apiModelSelect = make('select', 'ob-executor-switch-select ob-executor-switch-api-model');
+    apiModelSelect.id = 'ob-executor-switch-api-model';
+    apiModelSelect.dataset.executorSwitchApiModel = 'true';
+    apiModelSelect.hidden = true;
+    apiModelSelect.addEventListener('change', onApiModelChange);
+    modelGroup.appendChild(apiModelSelect);
+    var apiModelState = make('p', 'ob-executor-switch-api-model-state');
+    apiModelState.id = 'ob-executor-switch-api-model-state';
+    apiModelState.hidden = true;
+    apiModelState.setAttribute('role', 'status');
+    apiModelState.setAttribute('aria-live', 'polite');
+    modelGroup.appendChild(apiModelState);
     var model = make('input', 'ob-executor-switch-model');
     model.id = 'ob-executor-switch-model';
     model.type = 'text';
@@ -681,7 +706,6 @@
     model.placeholder = t('输入当前 API 配置中的模型 ID', 'Enter a model ID from the current API configuration');
     model.dataset.executorSwitchModel = 'true';
     model.addEventListener('input', onModelInput);
-    modelGroup.appendChild(modelLabel);
     modelGroup.appendChild(model);
     var planModelSelect = make('select', 'ob-executor-switch-select ob-executor-switch-plan-model');
     planModelSelect.id = 'ob-executor-switch-plan-model';
@@ -703,6 +727,9 @@
     els.modelGroup = modelGroup;
     els.model = model;
     els.modelLabel = modelLabel;
+    els.apiModelSelect = apiModelSelect;
+    els.apiModelState = apiModelState;
+    els.apiModelRefresh = apiModelRefresh;
     els.planModelSelect = planModelSelect;
     els.planModelState = planModelState;
     els.planModelRefresh = planModelRefresh;
@@ -976,6 +1003,163 @@
 
   function modelKey(id, transport) { return id + '|' + (transport || ''); }
 
+  function apiBotSettingsIdentity(bot) {
+    if (!bot || typeof bot.id !== 'string' || !bot.id) return '';
+    var settingsRevision = Number.isSafeInteger(bot.settingsRevision) && bot.settingsRevision >= 0
+      ? bot.settingsRevision : 0;
+    return JSON.stringify([bot.id, String(bot.providerId || ''), settingsRevision, String(bot.model || ''),
+      String(bot.harness || ''), bot.agent && bot.agent.id || '', bot.agent && bot.agent.model || '',
+      bot.agent && bot.agent.transport || '']);
+  }
+
+  function apiBindingCacheKey(binding, botIdentity) {
+    if (!binding) return '';
+    return JSON.stringify([botIdentity || apiModelIdentityKey, binding.executorId || '', binding.transport || '',
+      binding.revision, binding.generation || '', binding.providerId || '', binding.model || '']);
+  }
+
+  function apiModelContextFor(row) {
+    var binding = snapshot && snapshot.binding;
+    var bot = activeBot();
+    var botIdentity = apiBotSettingsIdentity(bot);
+    if (!row || row.kind !== 'api' || !botIdentity || String(bot.id) !== botId ||
+        !binding || !Number.isSafeInteger(binding.revision)) return null;
+    var context = {
+      epoch: epoch,
+      botId: botId,
+      executorId: row.id,
+      revision: binding.revision,
+      generation: binding.generation,
+      botIdentity: botIdentity
+    };
+    context.key = JSON.stringify([context.botId, context.executorId, context.revision, context.generation, context.botIdentity]);
+    return context;
+  }
+
+  function apiModelRecordFor(row) {
+    var context = apiModelContextFor(row);
+    return context ? apiModelCache[context.key] || null : null;
+  }
+
+  function clearApiModelDrafts() {
+    catalog.forEach(function (row) {
+      if (row && row.kind === 'api') delete modelDrafts[modelKey(row.id, '')];
+    });
+  }
+
+  function invalidateApiModelRequests(clearCache) {
+    apiModelSequence += 1;
+    if (clearCache) {
+      apiModelCache = Object.create(null);
+      return;
+    }
+    Object.keys(apiModelCache).forEach(function (key) {
+      if (apiModelCache[key] && apiModelCache[key].status === 'loading') delete apiModelCache[key];
+    });
+  }
+
+  function apiModelRequestIsCurrent(context, record) {
+    var binding = snapshot && snapshot.binding;
+    return activeSession(context.epoch, context.botId) && selectedId === context.executorId &&
+      binding && binding.revision === context.revision && binding.generation === context.generation &&
+      apiBotSettingsIdentity(activeBot()) === context.botIdentity &&
+      apiModelSequence === context.sequence && apiModelCache[context.key] === record &&
+      record.sequence === context.sequence;
+  }
+
+  function ensureApiModels(force) {
+    if (actionBusy || loading) return false;
+    var row = selectedRow();
+    var context = apiModelContextFor(row);
+    if (!context) return false;
+    var existing = apiModelCache[context.key];
+    if (!force && existing && (existing.status === 'ready' || existing.status === 'empty' || existing.status === 'error' || existing.status === 'stale' ||
+        (existing.status === 'loading' && existing.sequence === apiModelSequence))) return false;
+
+    context.sequence = ++apiModelSequence;
+    var record = {
+      status: 'loading', sequence: context.sequence, models: null, preferredModel: '',
+      providerId: '', providerName: '', error: ''
+    };
+    apiModelCache[context.key] = record;
+    if (!bridge || typeof bridge.listExecutorModels !== 'function') {
+      record.status = 'error';
+      record.error = 'MODEL_LIST_UNAVAILABLE';
+      return true;
+    }
+
+    var request;
+    try {
+      request = bridge.listExecutorModels({
+        botId: context.botId,
+        executorId: context.executorId,
+        expectedRevision: context.revision
+      });
+    } catch (error) {
+      request = Promise.reject(error);
+    }
+    callResult(request).then(function (result) {
+      if (!apiModelRequestIsCurrent(context, record)) return;
+      if (result.botId !== context.botId || result.executorId !== context.executorId) {
+        record.status = 'error';
+        record.error = 'MODEL_LIST_CONTEXT_MISMATCH';
+        render();
+        return;
+      }
+      if (result.bindingRevision !== context.revision || result.bindingGeneration !== context.generation) {
+        record.status = 'stale';
+        record.error = '';
+        render();
+        return;
+      }
+      if (!Array.isArray(result.models)) {
+        record.status = 'error';
+        record.error = 'INVALID_MODEL_LIST_RESPONSE';
+        render();
+        return;
+      }
+      var seen = Object.create(null);
+      record.models = result.models.filter(function (item) {
+        if (!item || typeof item.id !== 'string' || !item.id || Object.prototype.hasOwnProperty.call(seen, item.id)) return false;
+        seen[item.id] = true;
+        return true;
+      }).map(function (item) {
+        return { id: item.id, name: typeof item.name === 'string' && item.name ? item.name : item.id };
+      });
+      record.preferredModel = typeof result.preferredModel === 'string' ? result.preferredModel : '';
+      record.providerId = typeof result.providerId === 'string' ? result.providerId : '';
+      record.providerName = typeof result.providerName === 'string' ? result.providerName : '';
+      record.status = record.models.length ? 'ready' : 'empty';
+      var draftKey = modelKey(context.executorId, '');
+      var draft = String(modelDrafts[draftKey] || '');
+      if (draft && !record.models.some(function (item) { return item.id === draft; })) delete modelDrafts[draftKey];
+      render();
+    }).catch(function (error) {
+      if (!apiModelRequestIsCurrent(context, record)) return;
+      record.error = String(error && error.code || 'MODEL_LIST_FAILED');
+      record.status = record.error === 'EXECUTOR_STALE_REVISION' ? 'stale' : 'error';
+      render();
+    });
+    return true;
+  }
+
+  function refreshApiModels() {
+    var row = selectedRow();
+    if (!opened || !row || row.kind !== 'api' || loading || actionBusy) return;
+    var record = apiModelRecordFor(row);
+    if (!apiModelContextFor(row)) {
+      retryLoad();
+      return;
+    }
+    if (record && record.status === 'stale') {
+      invalidateApiModelRequests(true);
+      retryLoad();
+      return;
+    }
+    ensureApiModels(true);
+    render();
+  }
+
   function seedModel(row, transport) {
     if (!row) return '';
     var key = modelKey(row.id, transport);
@@ -984,9 +1168,6 @@
     if (binding && binding.executorId === row.id && (!transport || binding.transport === transport)) {
       return String(binding.model || '');
     }
-    var currentRow = binding && catalog.find(function (candidate) { return candidate.id === binding.executorId; });
-    var bot = activeBot();
-    if (row.kind === 'api' && currentRow && currentRow.kind === 'api' && bot && bot.model) return String(bot.model);
     return '';
   }
 
@@ -995,9 +1176,16 @@
     if (!row || row.available !== true || actionBusy) return;
     var oldRow = selectedRow();
     var oldTransport = selectedTransport;
-    if (oldRow && els.model && modelSupports(oldRow, oldTransport)) {
+    if (oldRow && oldRow.kind === 'api' && els.apiModelSelect) {
+      var oldRecord = apiModelRecordFor(oldRow);
+      var oldValue = String(els.apiModelSelect.value || '');
+      if (oldRecord && oldRecord.status === 'ready' && oldRecord.models.some(function (item) { return item.id === oldValue; })) {
+        modelDrafts[modelKey(oldRow.id, '')] = oldValue;
+      }
+    } else if (oldRow && els.model && modelSupports(oldRow, oldTransport)) {
       modelDrafts[modelKey(oldRow.id, oldTransport)] = els.model.value;
     }
+    invalidateApiModelRequests(false);
     selectedId = row.id;
     var keys = transportKeys(row);
     var binding = snapshot && snapshot.binding;
@@ -1006,6 +1194,7 @@
     activeOptionId = row.id;
     acpNotice = '';
     syncAcpConfiguration(false);
+    if (row.kind === 'api' && !loading) ensureApiModels(false);
     render();
   }
 
@@ -1242,6 +1431,114 @@
     return snapshot && snapshot.state && snapshot.state.status || (loading ? 'loading' : 'unavailable');
   }
 
+  function renderApiModelControls(row) {
+    var context = apiModelContextFor(row);
+    var record = context && apiModelCache[context.key];
+    var models = record && Array.isArray(record.models) ? record.models : [];
+    var binding = snapshot && snapshot.binding;
+    var savedModel = binding && binding.executorId === row.id && binding.model != null
+      ? String(binding.model) : '';
+    var hasModel = function (value) {
+      return !!value && models.some(function (item) { return item.id === value; });
+    };
+    var savedUnavailable = !!savedModel && !!record && (record.status === 'ready' || record.status === 'empty') &&
+      !hasModel(savedModel);
+    var signature = JSON.stringify({
+      key: context && context.key,
+      status: record && record.status,
+      models: models,
+      preferredModel: record && record.preferredModel,
+      providerId: record && record.providerId,
+      providerName: record && record.providerName,
+      error: record && record.error,
+      savedModel: savedModel
+    });
+    if (els.apiModelSelect.dataset.renderKey !== signature) {
+      var options = root.document.createDocumentFragment();
+      var placeholder = root.document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = record && record.status === 'loading'
+        ? t('正在读取模型…', 'Loading models…')
+        : !context || (record && record.status === 'stale')
+          ? t('请刷新执行器状态', 'Refresh executor status')
+          : record && record.status === 'error'
+            ? t('无法读取模型', 'Could not read models')
+            : record && record.status === 'empty'
+              ? t('没有可用模型', 'No models available')
+              : t('选择模型…', 'Choose a model…');
+      options.appendChild(placeholder);
+      if (savedUnavailable) {
+        var unavailable = root.document.createElement('option');
+        unavailable.value = savedModel;
+        unavailable.disabled = true;
+        unavailable.textContent = t('已保存模型（当前不可用）：{model}',
+          'Saved model (currently unavailable): {model}', { model: savedModel });
+        options.appendChild(unavailable);
+      }
+      if (record && record.status === 'ready') {
+        models.forEach(function (item) {
+          var option = root.document.createElement('option');
+          option.value = item.id;
+          option.textContent = item.name === item.id ? item.id : item.name + ' · ' + item.id;
+          options.appendChild(option);
+        });
+      }
+      els.apiModelSelect.replaceChildren(options);
+      var draft = String(modelDrafts[modelKey(row.id, '')] || '');
+      var selectedValue = hasModel(draft) ? draft : (hasModel(savedModel) ? savedModel :
+        (savedUnavailable ? savedModel : (hasModel(record && record.preferredModel) ? record.preferredModel : '')));
+      els.apiModelSelect.value = selectedValue;
+      els.apiModelSelect.dataset.renderKey = signature;
+    }
+
+    var state = 'loading';
+    var stateText = t('正在读取 API 配置中的模型…', 'Reading models from the API configuration…');
+    if (!context) {
+      state = 'stale';
+      stateText = t('当前执行器绑定无法读取。刷新状态后再读模型。',
+        'The current executor binding is unavailable. Refresh its status before reading models.');
+    } else if (record && record.status === 'stale') {
+      state = 'stale';
+      stateText = t('绑定版本已变化。请重新读取模型列表。', 'The binding changed. Read the model list again.');
+    } else if (record && record.status === 'error') {
+      state = 'error';
+      stateText = record.error === 'NO_KEY'
+        ? t('此执行器尚未配置 API 连接密钥。请先检查 API 连接设置。',
+          'This executor has no API connection key configured. Check its API connection settings first.')
+        : t('无法读取当前 API 配置的模型列表。', 'Could not read models from the current API configuration.');
+    } else if (record && record.status === 'empty') {
+      state = 'empty';
+      stateText = t('当前 API 配置没有提供可用模型。', 'The current API configuration returned no models.');
+    } else if (record && record.status === 'ready') {
+      state = 'ready';
+      stateText = record.providerName
+        ? t('{provider} · {count} 个模型', '{provider} · {count} models', { provider: record.providerName, count: models.length })
+        : t('{count} 个可用模型', '{count} models available', { count: models.length });
+      if (!els.apiModelSelect.value) stateText += ' · ' + t('请选择模型', 'Choose a model');
+    }
+    if (savedUnavailable) {
+      state = 'unavailable';
+      stateText += (stateText ? ' ' : '') + t('已保存模型 {model} 不在当前列表中。',
+        'Saved model {model} is not in this list.', { model: savedModel });
+    }
+    els.apiModelState.textContent = stateText;
+    els.apiModelState.dataset.state = state;
+    els.apiModelSelect.disabled = actionBusy || loading || !record || record.status !== 'ready' || models.length === 0;
+    els.apiModelSelect.required = true;
+    if (record && record.status === 'loading') els.apiModelSelect.setAttribute('aria-busy', 'true');
+    else els.apiModelSelect.removeAttribute('aria-busy');
+    els.apiModelSelect.setAttribute('aria-required', 'true');
+    els.apiModelSelect.setAttribute('aria-describedby', els.apiModelState.id);
+    els.apiModelRefresh.disabled = actionBusy || loading || !!(record && record.status === 'loading');
+    els.apiModelRefresh.textContent = record && record.status === 'loading'
+      ? t('读取中…', 'Loading…')
+      : state === 'error' || state === 'stale'
+        ? t('重试', 'Retry') : t('刷新', 'Refresh');
+    els.apiModelRefresh.setAttribute('aria-label', state === 'error' || state === 'stale'
+      ? t('重试读取模型列表', 'Retry reading the model list')
+      : t('刷新模型列表', 'Refresh the model list'));
+  }
+
   function renderSettings() {
     var row = selectedRow();
     var transports = transportKeys(row);
@@ -1264,15 +1561,27 @@
     }
     els.transport.disabled = actionBusy || loading;
 
-    var showModel = hasModelInput(row, selectedTransport) && !isAcpSelection(row, selectedTransport);
-    var planContext = showModel ? planContextForSelection(row, selectedTransport) : null;
+    var apiPicker = !!row && row.kind === 'api';
+    var showModel = apiPicker || (hasModelInput(row, selectedTransport) && !isAcpSelection(row, selectedTransport));
+    var planContext = showModel && !apiPicker ? planContextForSelection(row, selectedTransport) : null;
+    var planPicker = !!planContext;
     els.modelGroup.hidden = !showModel;
+    els.apiModelSelect.hidden = !apiPicker;
+    els.apiModelState.hidden = !apiPicker;
+    els.apiModelRefresh.hidden = !apiPicker;
+    els.planModelSelect.hidden = !planPicker;
+    els.planModelState.hidden = !planPicker;
+    els.planModelRefresh.hidden = !planPicker || planContext.authKind !== 'chatgpt-plan';
+    if (!apiPicker) {
+      els.apiModelSelect.required = false;
+      els.apiModelSelect.removeAttribute('aria-required');
+      els.apiModelSelect.removeAttribute('aria-describedby');
+      els.apiModelSelect.removeAttribute('aria-busy');
+    }
     if (showModel) {
-      var planPicker = !!planContext;
-      els.model.hidden = planPicker;
-      els.planModelSelect.hidden = !planPicker;
-      els.planModelState.hidden = !planPicker;
-      els.planModelRefresh.hidden = !planPicker || planContext.authKind !== 'chatgpt-plan';
+      els.model.hidden = planPicker || apiPicker;
+      els.model.required = false;
+      els.model.removeAttribute('aria-required');
       if (planPicker) {
         els.modelLabel.htmlFor = els.planModelSelect.id;
         els.modelLabel.textContent = t('ChatGPT 订阅模型', 'ChatGPT plan model');
@@ -1353,6 +1662,11 @@
         else modelState = t('已读取 {count} 个模型；顺序来自此账号。', '{count} models loaded in the order returned by this account.', { count: modelOptions.length });
         var identity = planContext.account && (planContext.account.label || planContext.account.email);
         els.planModelState.textContent = (identity ? t('账号：{identity} · ', 'Account: {identity} · ', { identity: identity }) : '') + modelState;
+      } else if (apiPicker) {
+        els.modelLabel.htmlFor = els.apiModelSelect.id;
+        els.modelLabel.textContent = t('模型', 'Model');
+        if (!loading) ensureApiModels(false);
+        renderApiModelControls(row);
       } else {
         els.modelLabel.htmlFor = els.model.id;
         els.modelLabel.textContent = t('模型 ID', 'Model ID');
@@ -1375,12 +1689,20 @@
       }
     } else {
       els.model.hidden = false;
+      els.apiModelSelect.hidden = true;
+      els.apiModelState.hidden = true;
+      els.apiModelRefresh.hidden = true;
       els.planModelSelect.hidden = true;
       els.planModelState.hidden = true;
       els.planModelRefresh.hidden = true;
       els.model.required = false;
       els.model.removeAttribute('aria-required');
       els.model.disabled = true;
+      els.apiModelSelect.disabled = true;
+      els.apiModelSelect.required = false;
+      els.apiModelSelect.removeAttribute('aria-required');
+      els.apiModelSelect.removeAttribute('aria-describedby');
+      els.apiModelSelect.removeAttribute('aria-busy');
     }
     els.settings.hidden = els.transportGroup.hidden && els.modelGroup.hidden;
   }
@@ -1663,6 +1985,9 @@
 
   function loadData(token, requestedBotId, preserveDraft) {
     invalidateAcpConfiguration();
+    var previousSnapshot = preserveDraft ? snapshot : null;
+    var previousIdentity = apiModelIdentityKey;
+    var previousBindingKey = previousSnapshot && apiBindingCacheKey(previousSnapshot.binding, previousIdentity);
     loading = true;
     actionError = '';
     if (!preserveDraft) {
@@ -1678,6 +2003,13 @@
       if (!activeSession(token, requestedBotId)) return;
       var inventory = results[0];
       var inspection = results[1];
+      var nextIdentity = apiBotSettingsIdentity(activeBot());
+      var nextBindingKey = apiBindingCacheKey(inspection && inspection.binding, nextIdentity);
+      if (previousIdentity !== nextIdentity || (previousSnapshot && previousBindingKey !== nextBindingKey)) {
+        invalidateApiModelRequests(true);
+        clearApiModelDrafts();
+      }
+      apiModelIdentityKey = nextIdentity;
       catalog = Array.isArray(inventory.executors) ? inventory.executors.slice() : [];
       defaultExecutorId = inventory.defaultExecutorId || '';
       snapshot = inspection;
@@ -1691,6 +2023,8 @@
     }).catch(function (error) {
       if (!activeSession(token, requestedBotId)) return;
       loading = false;
+      invalidateApiModelRequests(true);
+      clearApiModelDrafts();
       snapshot = null;
       actionError = String(error && error.message || error || t('读取失败，请重试。', 'Could not load the executor state. Retry.'));
       render();
@@ -1716,6 +2050,8 @@
     selectedId = executorIdForBot(bot);
     selectedTransport = bot.executorBinding && bot.executorBinding.transport || (bot.agent && bot.agent.transport) || '';
     modelDrafts = Object.create(null);
+    apiModelIdentityKey = apiBotSettingsIdentity(bot);
+    invalidateApiModelRequests(true);
     invalidateAcpConfiguration();
     acpInitializationBusy = false;
     acpOperationKind = '';
@@ -1741,6 +2077,7 @@
     if (!opened) return;
     opened = false;
     epoch += 1;
+    invalidateApiModelRequests(false);
     loading = false;
     actionBusy = false;
     acpInitializationBusy = false;
@@ -1779,7 +2116,11 @@
       var bindingChanged = method === 'switchExecutor' && priorBinding && result.binding &&
         (priorBinding.executorId !== result.binding.executorId || priorBinding.transport !== result.binding.transport ||
           priorBinding.generation !== result.binding.generation || priorBinding.revision !== result.binding.revision);
-      if (bindingChanged) invalidateAcpConfiguration();
+      if (bindingChanged) {
+        invalidateAcpConfiguration();
+        invalidateApiModelRequests(true);
+        clearApiModelDrafts();
+      }
       if (after) after(result);
       var current = activeBot();
       if (trigger && current) updateTrigger(current);
@@ -1788,6 +2129,8 @@
     }).catch(function (error) {
       if (!activeSession(token, requestedBotId)) return;
       actionBusy = false;
+      invalidateApiModelRequests(true);
+      clearApiModelDrafts();
       snapshot = null;
       actionError = apiFailureMessage(error);
       actionNotice = '';
@@ -2037,15 +2380,22 @@
       render();
       return;
     }
-    var model = isAcpSelection(row, transport)
-      ? currentAcpModelValue()
-      : (planContext ? planModelValue : (modelSupports(row, transport) ? String(els.model.value || '').trim() : ''));
-    if (row.kind === 'api' && !model) {
-      actionError = t('请输入当前 API 配置使用的模型 ID。', 'Enter the model ID used by the current API configuration.');
-      render();
-      if (!els.modelGroup.hidden) els.model.focus({ preventScroll: true });
-      return;
-    }
+    var model = '';
+    if (isAcpSelection(row, transport)) model = currentAcpModelValue();
+    else if (planContext) model = planModelValue;
+    else if (row.kind === 'api') {
+      var apiContext = apiModelContextFor(row);
+      var apiRecord = apiContext && apiModelCache[apiContext.key];
+      model = String(els.apiModelSelect && els.apiModelSelect.value || '');
+      if (!apiRecord || apiRecord.status !== 'ready' || !Array.isArray(apiRecord.models) ||
+          !apiRecord.models.some(function (item) { return item.id === model; })) {
+        actionError = t('请选择当前 API 配置提供的可用模型。', 'Choose a model offered by the current API configuration.');
+        render();
+        if (apiRecord && apiRecord.status === 'error') els.apiModelRefresh.focus({ preventScroll: true });
+        else if (!els.apiModelSelect.disabled) els.apiModelSelect.focus({ preventScroll: true });
+        return;
+      }
+    } else if (modelSupports(row, transport)) model = String(els.model.value || '').trim();
     var requestId = root.crypto && typeof root.crypto.randomUUID === 'function'
       ? root.crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
     var request = {
@@ -2085,6 +2435,20 @@
     if (els.submit) els.submit.disabled = !canSwitchCurrent();
   }
 
+  function onApiModelChange() {
+    var row = selectedRow();
+    var context = apiModelContextFor(row);
+    var record = context && apiModelCache[context.key];
+    var value = String(els.apiModelSelect && els.apiModelSelect.value || '');
+    if (!row || !record || record.status !== 'ready' || !Array.isArray(record.models) ||
+        (value && !record.models.some(function (item) { return item.id === value; }))) return;
+    var key = modelKey(row.id, '');
+    if (value) modelDrafts[key] = value;
+    else delete modelDrafts[key];
+    actionError = '';
+    render();
+  }
+
   function canSwitchCurrent() {
     var row = selectedRow();
     var binding = snapshot && snapshot.binding;
@@ -2107,6 +2471,14 @@
       if (!sameBinding) return true;
       var acpModel = currentAcpModelValue();
       return !!acpModel && String(binding.model || '') !== acpModel;
+    }
+    if (row.kind === 'api') {
+      var apiContext = apiModelContextFor(row);
+      var apiRecord = apiContext && apiModelCache[apiContext.key];
+      var apiModel = String(els.apiModelSelect && els.apiModelSelect.value || '');
+      if (!apiRecord || apiRecord.status !== 'ready' || !Array.isArray(apiRecord.models) ||
+          !apiRecord.models.some(function (item) { return item.id === apiModel; })) return false;
+      return !(sameBinding && String(binding.model || '') === apiModel);
     }
     var supports = row && modelSupports(row, selectedTransport);
     var model = supports ? String(els.model.value || '').trim() : '';
@@ -2151,11 +2523,28 @@
   }
 
   function onStateChanged() {
-    updatePlanIndicator(activeBot(), true);
-    if (!opened || loading || actionBusy) return;
-    var token = epoch;
-    var requestedBotId = botId;
-    loadData(token, requestedBotId, true);
+    var bot = activeBot();
+    var nextApiIdentity = apiBotSettingsIdentity(bot);
+    if (apiModelIdentityKey !== nextApiIdentity) {
+      invalidateApiModelRequests(true);
+      clearApiModelDrafts();
+      apiModelIdentityKey = nextApiIdentity;
+    }
+    if (opened && !loading && !actionBusy) {
+      var token = epoch;
+      var requestedBotId = botId;
+      loadData(token, requestedBotId, true);
+    }
+    updatePlanIndicator(bot, true);
+  }
+
+  function onExecutorConfigChanged() {
+    invalidateApiModelRequests(true);
+    clearApiModelDrafts();
+    apiModelIdentityKey = apiBotSettingsIdentity(activeBot());
+    if (!opened || loading) return;
+    if (selectedRow() && selectedRow().kind === 'api') ensureApiModels(false);
+    render();
   }
 
   function sync() {
@@ -2163,8 +2552,16 @@
     header = root.document.getElementById('bot-header');
     var bot = activeBot();
     var nextId = bot ? String(bot.id) : '';
+    var nextApiIdentity = apiBotSettingsIdentity(bot);
+    var apiIdentityChanged = apiModelIdentityKey !== nextApiIdentity;
     if (opened && (!bot || !callbacks.isChatView || callbacks.isChatView() !== true || botId !== nextId)) closeDialog(false);
+    if (botId === nextId && apiIdentityChanged) {
+      invalidateApiModelRequests(true);
+      clearApiModelDrafts();
+    }
     if (botId && botId !== nextId) {
+      invalidateApiModelRequests(true);
+      clearApiModelDrafts();
       catalog = [];
       snapshot = null;
       selectedId = '';
@@ -2179,7 +2576,11 @@
       return;
     }
     botId = nextId;
+    apiModelIdentityKey = nextApiIdentity;
     mountTrigger(bot);
+    if (apiIdentityChanged && opened && !loading && !actionBusy) {
+      loadData(epoch, botId, true);
+    }
     updatePlanIndicator(bot, false);
   }
 
@@ -2202,6 +2603,10 @@
     if (!subscribed && typeof bridge.onStateChanged === 'function') {
       subscribed = true;
       bridge.onStateChanged(onStateChanged);
+    }
+    if (!apiModelsConfigSubscribed && typeof bridge.onConfigChanged === 'function') {
+      apiModelsConfigSubscribed = true;
+      bridge.onConfigChanged(onExecutorConfigChanged);
     }
     if (!planIndicatorSubscribed && typeof bridge.onMultiCodexHomeChanged === 'function') {
       planIndicatorSubscribed = true;

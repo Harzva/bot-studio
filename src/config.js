@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { readJson, writeJson } = require('./persistence');
+const { DEFAULT_API_BASE_URL, DEFAULT_API_MODEL } = require('./api-defaults');
 
 function mask(key) {
   if (!key) return '';
@@ -78,6 +79,9 @@ class Config {
   /** 渲染层可见的安全视图 */
   view() {
     const eff = this.effective();
+    // Profile-only installations predate the new default connection. Their
+    // implicit global summary must not change merely because no legacy key exists.
+    const defaultSummary = this.data.defaultApiModel || !this._profiles().length ? this.effectiveDefault().model : '';
     return {
       hasKey: !!eff.apiKey,
       apiKeyMasked: mask(eff.apiKey),
@@ -86,7 +90,7 @@ class Config {
       source: eff.source,
       activeProfileId: String(this.data.activeProfileId || ''),
       profiles: this._profiles().map(profileView),
-      summaryModel: this.data.summaryModel || 'grok-3-mini',
+      summaryModel: this.data.summaryModel || defaultSummary || 'grok-3-mini',
       preferLan:this.data.preferLan===true,
       configPath: this.file,
       node: this.nodeView()
@@ -236,15 +240,19 @@ class Config {
     const envKey = process.env.OPENBOT_API_KEY || process.env.XAI_API_KEY || process.env.GROK_API_KEY || '';
     const storedKey = this.data.apiKey || '';
     const apiKey = storedKey || envKey;
-    const baseUrl =
+    const configuredBaseUrl =
       this.data.baseUrl ||
       process.env.OPENBOT_API_BASE ||
       process.env.GROK_API_BASE ||
-      'https://api.x.ai/v1';
+      '';
+    // A key-only legacy connection already had an implicit xAI origin. Never
+    // send its credential to a different provider when product defaults change.
+    const fresh = !apiKey && !configuredBaseUrl;
+    const baseUrl = configuredBaseUrl || (fresh ? DEFAULT_API_BASE_URL : 'https://api.x.ai/v1');
     return {
       apiKey,
       baseUrl,
-      model: '',
+      model: String(this.data.defaultApiModel || (fresh ? DEFAULT_API_MODEL : '')),
       profileId: '',
       source: storedKey ? 'file' : (envKey ? 'env' : 'none'),
       // 测试与自建网关用：不配就是官方地址
@@ -322,6 +330,9 @@ class Config {
   set(patch) {
     const p = patch || {};
     const before = this.data;
+    const initialDefaults = this.effectiveDefault();
+    const initializeConnection = !before.defaultApiModel && initialDefaults.model === DEFAULT_API_MODEL &&
+      ((typeof p.apiKey === 'string' && p.apiKey.trim()) || (typeof p.baseUrl === 'string' && p.baseUrl.trim()));
     if(Object.hasOwn(p,'preferLan')&&typeof p.preferLan!=='boolean')return{ok:false,code:'INVALID_LAN_PREFERENCE',message:'局域网优先设置无效'};
     this.data = { ...before };
     if(Object.hasOwn(p,'preferLan'))this.data.preferLan=p.preferLan;
@@ -340,6 +351,13 @@ class Config {
       const v = p.baseUrl.trim();
       if (v) this.data.baseUrl = v;
       else delete this.data.baseUrl;
+    }
+    if (initializeConnection) {
+      // Pin the first connection before its saved key makes it look like a
+      // preexisting key-only legacy connection on the next read/reopen.
+      this.data.baseUrl = this.data.baseUrl || initialDefaults.baseUrl;
+      this.data.defaultApiModel = DEFAULT_API_MODEL;
+      if (!this.data.summaryModel) this.data.summaryModel = DEFAULT_API_MODEL;
     }
     if (typeof p.summaryModel === 'string' && p.summaryModel.trim()) {
       this.data.summaryModel = p.summaryModel.trim();

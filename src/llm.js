@@ -333,6 +333,34 @@ async function chatOnce(opts = {}, messages, extra = {}) {
   finally { scope.dispose(); }
 }
 
+// Passive discovery must never fall back to a billable chat or follow an
+// authenticated redirect. Connection testing retains its separate contract.
+async function listModels(opts = {}) {
+  if (!opts.apiKey) throw failure('请先配置当前连接的 API Key', 'NO_KEY');
+  const scope = requestScope({ ...opts, timeoutMs: opts.timeoutMs || 15000 });
+  try {
+    scope.check();
+    const res = await fetchNetwork(endpoint(opts.baseUrl, '/models'), {
+      method: 'GET', redirect: 'error', headers: { Authorization: 'Bearer ' + opts.apiKey }, signal: scope.signal
+    });
+    const text = await readText(res, scope, MAX_JSON_BYTES);
+    if (!res.ok) throw apiError(res.status, text, opts.apiKey);
+    const json = parseJson(text, opts.apiKey);
+    if (!Array.isArray(json.data) || json.data.length > 2000) throw failure('模型列表格式不正确或超出范围', 'INVALID_RESPONSE');
+    const seen = new Set(), models = [];
+    for (const item of json.data) {
+      const id = item && item.id;
+      if (typeof id !== 'string' || !id || id !== id.trim() || id.length > 120 || /[\u0000-\u001f\u007f]/.test(id) || id.includes(opts.apiKey) || seen.has(id)) continue;
+      seen.add(id);
+      const label = typeof item.name === 'string' ? item.name : typeof item.display_name === 'string' ? item.display_name : id;
+      models.push({ id, name: redact(label, opts.apiKey).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 160) || id });
+      if (models.length > 500) throw failure('模型列表过大，请缩小连接提供的模型范围', 'RESPONSE_TOO_LARGE');
+    }
+    return { models };
+  } catch (error) { throw scope.error(error); }
+  finally { scope.dispose(); }
+}
+
 async function testConnection(opts = {}) {
   const started = Date.now();
   if (!opts.apiKey) return { ok: false, message: '还没有填 API Key', ms: 0 };
@@ -356,4 +384,4 @@ async function testConnection(opts = {}) {
   finally { scope.dispose(); }
 }
 
-module.exports = { streamChat, chatStream, chatOnce, testConnection, DEFAULT_BASE_URL, DEFAULT_MODEL, DEFAULT_TIMEOUT_MS };
+module.exports = { streamChat, chatStream, chatOnce, listModels, testConnection, DEFAULT_BASE_URL, DEFAULT_MODEL, DEFAULT_TIMEOUT_MS };
