@@ -11,9 +11,22 @@ function data(result) {
 function screenshotEvidence(result, d) {
   const image = (result.images || []).find(i => i.mimeType === 'image/png' && typeof i.dataBase64 === 'string');
   if (!image) return { image: null, pixel: false };
+  // Match the model image budget; native frames are never silently resized.
+  const maxBytes = 4 * 1024 * 1024;
+  if (image.dataBase64.length > Math.ceil(maxBytes / 3) * 4) throw failure('Native screenshot exceeds 4 MiB', 'CUA_IMAGE_LIMIT');
   const b = Buffer.from(image.dataBase64, 'base64');
-  if (!(b.length >= 24 && b.length <= 10 * 1024 * 1024 && b.toString('base64') === image.dataBase64 && b.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])))) throw failure('Official screenshot PNG invalid', 'CUA_RESULT');
+  if (b.length > maxBytes) throw failure('Native screenshot exceeds 4 MiB', 'CUA_IMAGE_LIMIT');
+  if (!(b.length >= 24 && b.toString('base64') === image.dataBase64 && b.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])))) throw failure('Official screenshot PNG invalid', 'CUA_RESULT');
   const pixel = typeof d.capture_id === 'string' && d.capture_id.length > 0 && d.screenshot_frame_valid === true && b.readUInt32BE(16) === d.screenshot_width && b.readUInt32BE(20) === d.screenshot_height;
+  // In 0.38.0 the keyboard focus precheck omits the screenshot resize ratio.
+  // Request native pixels and prove both axes match the driver's raw backing
+  // scale. This scale is DPR, not the cached native/delivered resize ratio.
+  const bounds = d.window_bounds, scale = d.screenshot_scale;
+  const nativeFrame = pixel && Number.isFinite(scale) && scale > 0 && bounds &&
+    ['x', 'y', 'width', 'height'].every(k => Number.isFinite(bounds[k])) && bounds.width > 0 && bounds.height > 0 &&
+    Number.isSafeInteger(d.screenshot_width) && d.screenshot_width > 0 && Number.isSafeInteger(d.screenshot_height) && d.screenshot_height > 0 &&
+    Math.round(bounds.width * scale) === d.screenshot_width && Math.round(bounds.height * scale) === d.screenshot_height;
+  if (!nativeFrame) throw failure('Official native screenshot frame could not be proved', 'CUA_NATIVE_FRAME');
   return { image, pixel, pngDigest: createHash('sha256').update(b).digest('hex') };
 }
 const sameBounds = (a, b) => !!a && !!b && ['x', 'y', 'width', 'height'].every(k => Number.isFinite(a[k]) && a[k] === b[k]);
@@ -172,16 +185,25 @@ function createCuaComputerHost({ leaseArbiter, createClient, resolveBot, clientO
     if (!t || t.generation !== s.info.generation) throw failure('Unknown or stale target', 'CUA_STALE');
     if (a.operation === 'observe') {
       s.observations.clear(); await targetCheck(s, o, t); await approve(s, o, a, t); await targetCheck(s, o, t);
-      const result = await call(s, o, 'get_window_state', { pid: t.pid, window_id: t.window_id, include_accessibility_tree: true, include_screenshot: true, max_image_dimension: 1280, tree_format: 'both', max_elements: 250 });
+      const result = await call(s, o, 'get_window_state', { pid: t.pid, window_id: t.window_id, include_accessibility_tree: true, include_screenshot: true, max_image_dimension: 0, tree_format: 'both', max_elements: 250 });
       const d = data(result);
       if (d.pid !== t.pid || d.window_id !== t.window_id) throw failure('Observation target mismatch', 'CUA_RESULT');
       const observationId = token();
       const tokens = new Set((d.elements || []).map(e => e.element_token).filter(v => typeof v === 'string' && /^s[0-9a-f]{8}:[0-9]+$/.test(v) && v.startsWith(d.snapshot_id + ':')));
-      const { image, pixel, pngDigest } = screenshotEvidence(result, d);
+      let evidence, pixelUnavailableCode;
+      try { evidence = screenshotEvidence(result, d); }
+      catch (error) {
+        // Screenshot constraints cannot revoke valid same-snapshot AX grants.
+        // Only these two failures permit AX-only observation, never pixel input.
+        if (!tokens.size || !['CUA_IMAGE_LIMIT', 'CUA_NATIVE_FRAME'].includes(error.code)) throw error;
+        pixelUnavailableCode = error.code;
+        evidence = { image: null, pixel: false };
+      }
+      const { image, pixel, pngDigest } = evidence;
       s.observations.set(observationId, { targetId: a.targetId, generation: s.info.generation, at: now(), tokens, capture: pixel ? d.capture_id : null, width: d.screenshot_width, height: d.screenshot_height, pngDigest, windowBounds: d.window_bounds });
       const reconciledPreviousUnknown = !!uncertain && (uncertain.owner === s || uncertain.retired === true) && uncertain.pid === t.pid && uncertain.window_id === t.window_id && uncertain.appName === t.app_name && (pixel || tokens.size > 0);
       if (reconciledPreviousUnknown) uncertain = null;
-      return { ...receipt(result), targetId: a.targetId, observationId, reconciledPreviousUnknown, priorActionCompletion: reconciledPreviousUnknown ? 'unknown' : undefined, officialSnapshotId: d.snapshot_id,
+      return { ...receipt(result), ...(pixelUnavailableCode ? { degraded: true, pixelUnavailableCode } : {}), targetId: a.targetId, observationId, reconciledPreviousUnknown, priorActionCompletion: reconciledPreviousUnknown ? 'unknown' : undefined, officialSnapshotId: d.snapshot_id,
         tree: typeof d.tree_markdown === 'string' ? d.tree_markdown.slice(0, 8000) : '', elements: [...tokens].slice(0, 100).map(elementToken => ({ elementToken })),
         truncated: d.truncated, hostOutputTruncated: (d.tree_markdown?.length || 0) > 8000 || tokens.size > 100,
         width: d.screenshot_width, height: d.screenshot_height, coordinateSpace: 'official-screenshot-pixels',
@@ -209,7 +231,7 @@ function createCuaComputerHost({ leaseArbiter, createClient, resolveBot, clientO
     fresh();
     if (pixelKeyboard) {
       if (!sameBounds(obs.windowBounds, current.bounds)) throw failure('Window geometry changed since screenshot', 'CUA_STALE');
-      const refreshed = await call(s, o, 'get_window_state', { pid: t.pid, window_id: t.window_id, include_accessibility_tree: false, include_screenshot: true, max_image_dimension: 1280 });
+      const refreshed = await call(s, o, 'get_window_state', { pid: t.pid, window_id: t.window_id, include_accessibility_tree: false, include_screenshot: true, max_image_dimension: 0 });
       const rd = data(refreshed), evidence = screenshotEvidence(refreshed, rd);
       fresh();
       if (rd.pid !== t.pid || rd.window_id !== t.window_id || !evidence.pixel || evidence.pngDigest !== obs.pngDigest || !sameBounds(rd.window_bounds, obs.windowBounds) || rd.screenshot_width !== obs.width || rd.screenshot_height !== obs.height) throw failure('Pixel keyboard requires an unchanged fresh window screenshot', 'CUA_STALE');

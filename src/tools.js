@@ -1412,6 +1412,7 @@ function encodeCuaObservationFeedback(payload, secrets) {
       screenshotFrameValid: provenance.screenshotFrameValid === true, pixelInputAvailable: provenance.pixelInputAvailable === true
     },
     isError: payload.isError === true, degraded: payload.degraded === true,
+    ...(['CUA_IMAGE_LIMIT', 'CUA_NATIVE_FRAME'].includes(payload.pixelUnavailableCode) ? { pixelUnavailableCode: payload.pixelUnavailableCode } : {}),
     reconciledPreviousUnknown: payload.reconciledPreviousUnknown === true,
     ...(payload.priorActionCompletion === 'unknown' ? { priorActionCompletion: 'unknown' } : {}),
     inputAvailable: false, elements: [], elementsTotal: tokens.size, elementsReturned: 0,

@@ -121,3 +121,36 @@ test('CUA native registry and real MCP stdio return bounded semantic refs plus a
   assert.equal(data.dataUrl, undefined);
   c.child.stdin.end(); assert.deepEqual(await c.exit, { code: 0, signal: null });
 });
+
+test('CUA pixel degradation reasons preserve AX feedback and only allow two constant codes', () => {
+  for (const code of ['CUA_IMAGE_LIMIT', 'CUA_NATIVE_FRAME']) {
+    const raw = observation(); delete raw.dataUrl;
+    raw.degraded = true; raw.pixelUnavailableCode = code;
+    raw.captureProvenance = { screenshotFrameValid: true, pixelInputAvailable: false };
+    const data = project(raw);
+    assert.equal(data.degraded, true); assert.equal(data.pixelUnavailableCode, code);
+    assert.equal(data.captureProvenance.pixelInputAvailable, false); assert.equal(data.captureProvenance.officialCaptureId, undefined);
+    assert.equal(data.inputAvailable, true); assert.equal(data.observationId, raw.observationId);
+    assert.ok(data.elements.some(row => row.elementToken === 's00000001:18' && row.ax.includes('Increment counter')));
+  }
+  const raw = observation(), normal = encode(raw);
+  assert.equal(Object.hasOwn(JSON.parse(normal).data, 'pixelUnavailableCode'), false);
+  for (const reason of [undefined, null, 'CUA_RESULT', 'untrusted arbitrary reason', { code: 'CUA_IMAGE_LIMIT' }]) {
+    raw.pixelUnavailableCode = reason;
+    assert.equal(encode(raw), normal, 'ordinary/unknown reason must not change existing feedback bytes');
+  }
+});
+test('CUA pixel degradation yields semantic tool feedback without an image block', async () => {
+  const raw = observation(); delete raw.dataUrl;
+  raw.degraded = true; raw.pixelUnavailableCode = 'CUA_IMAGE_LIMIT';
+  raw.captureProvenance = { screenshotFrameValid: true, pixelInputAvailable: false };
+  const policy = createNativeMacComputerToolPolicy({ context: { botId: 'owned', runId: 'ax-only-fixture' },
+    deps: { cuaComputerInvoke: async () => raw }, callModel: () => { throw Error('unused model'); } });
+  const [call] = policy.acceptReply({ tool_calls: [{ id: 'observe-ax', type: 'function', function: {
+    name: 'cua_computer', arguments: JSON.stringify({ operation: 'observe', targetId: raw.targetId }) } }] });
+  const result = await policy.executeCall(call); policy.finishBatch();
+  const data = JSON.parse(result.content).data;
+  assert.equal(data.pixelUnavailableCode, 'CUA_IMAGE_LIMIT'); assert.equal(data.degraded, true);
+  assert.ok(data.elements.some(row => row.elementToken === 's00000001:18'));
+  assert.equal(policy.messages.some(row => Array.isArray(row.content) && row.content.some(block => block.type === 'image_url')), false);
+});

@@ -86,7 +86,7 @@ test('dispatch error remains unknown; fresh exact-target observation can reconci
 });
 test('official SDK dataBase64 image becomes dataUrl; pixel click forwards real capture only', async () => {
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2YasAAAAASUVORK5CYII=';
-  const f = fixture({ call: async name => name === 'list_windows' ? result({ windows: [{ pid: 5, window_id: 9, app_name: 'Fixture' }] }) : name === 'get_window_state' ? { ...result({ pid: 5, window_id: 9, snapshot_id: 's00000001', capture_id: 'official-capture', screenshot_frame_valid: true, screenshot_width: 1, screenshot_height: 1 }), images: [{ mimeType: 'image/png', dataBase64: png }] } : result({}) });
+  const f = fixture({ call: async name => name === 'list_windows' ? result({ windows: [{ pid: 5, window_id: 9, app_name: 'Fixture' }] }) : name === 'get_window_state' ? { ...result({ pid: 5, window_id: 9, snapshot_id: 's00000001', capture_id: 'official-capture', screenshot_frame_valid: true, screenshot_width: 1, screenshot_height: 1, screenshot_scale: 1, window_bounds: { x: 0, y: 0, width: 1, height: 1 } }), images: [{ mimeType: 'image/png', dataBase64: png }] } : result({}) });
   const listed = await f.host.invoke({ operation: 'list' }, f.context), targetId = listed.targets[0].targetId;
   const obs = await f.host.invoke({ operation: 'observe', targetId }, f.context);
   assert.equal(obs.dataUrl, 'data:image/png;base64,' + png); assert.equal(obs.rawJson, undefined); assert.equal(obs.captureProvenance.pixelInputAvailable, true);
@@ -151,7 +151,7 @@ function pixelFixture(change = {}) {
   const bounds = { x: 10, y: 20, width: 1, height: 1 };
   return fixture({ call: async (name, args) => {
     if (name === 'list_windows') return result({ windows: [{ pid: 5, window_id: 9, app_name: 'NoAX', title: 'Canvas', bounds: change.moved ? { ...bounds, x: 11 } : bounds }] });
-    if (name === 'get_window_state') { reads++; const png = change.changed && reads > 1 ? Buffer.concat([Buffer.from(pixelPng, 'base64'), Buffer.from([0])]).toString('base64') : pixelPng; return { ...result({ pid: 5, window_id: 9, elements: [], capture_id: 'actual-' + reads, screenshot_frame_valid: true, screenshot_width: 1, screenshot_height: 1, window_bounds: bounds }), images: [{ mimeType: 'image/png', dataBase64: png }] }; }
+    if (name === 'get_window_state') { reads++; const png = change.changed && reads > 1 ? Buffer.concat([Buffer.from(pixelPng, 'base64'), Buffer.from([0])]).toString('base64') : pixelPng; return { ...result({ pid: 5, window_id: 9, elements: [], capture_id: 'actual-' + reads, screenshot_frame_valid: true, screenshot_width: 1, screenshot_height: 1, screenshot_scale: 1, window_bounds: bounds }), images: [{ mimeType: 'image/png', dataBase64: png }] }; }
     return result({});
   } });
 }
