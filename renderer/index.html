@@ -8457,7 +8457,7 @@ function openNasView(intent){
 }
 
 function renderAppConnections(){
-  $('#open-platform-account-settings').addEventListener('click',function(){window.OpenBotPlatformAccount.open({bridge:bridge,returnFocus:this});});
+  $('#open-platform-account-settings').onclick=function(){window.OpenBotPlatformAccount.open({bridge:bridge,returnFocus:this});};
   if(window.OpenBotNas)window.OpenBotNas.init({bridge:bridge,root:$('#nas-app-root'),onNavigate:openNasView,onManagePlugin:function(){
     var panel=$('#desktop-plugin-manager-section');if(!panel)return false;
     if(window.OpenBotDesktopPlugins)window.OpenBotDesktopPlugins.readList();

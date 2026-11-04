@@ -10,11 +10,13 @@ const { checkUiBaseline } = require('../scripts/check-ui-baseline');
 
 const root = path.resolve(__dirname, '..');
 const TEMP_ROOT = path.join(os.tmpdir(), 'openbot-ui-baseline-fixtures'); fs.mkdirSync(TEMP_ROOT, { recursive: true });
-const EXPECTED_LEGACY = Object.freeze([
+const EXPECTED_FOOTER = Object.freeze([
   "renderer/openbot-account-sidebar.js",
   "renderer/openbot-account-sidebar.css",
   "renderer/openbot-platform-account.js",
-  "renderer/openbot-platform-account.css",
+  "renderer/openbot-platform-account.css"
+]);
+const EXPECTED_LEGACY = Object.freeze([
   "renderer/openbot-local-discovery.js",
   "renderer/openbot-local-discovery.css",
   "renderer/openbot-executor-switch.js",
@@ -613,9 +615,12 @@ test('CLI fails closed with a relative filename and no source contents when the 
 });
 
 // Explicit literals remain independent from the mutable descriptor under test.
-test('retains all149 legacy paths and exactly337 reviewed additions',()=>{
- assert.equal(EXPECTED_LEGACY.length,149);assert.equal(EXPECTED_ADDITIONS.length,337);
- assert.deepEqual(Object.keys(approved.files),[...EXPECTED_LEGACY,...EXPECTED_ADDITIONS]);
+test('retains all149 legacy paths,337 reviewed additions and4 reviewed footer assets',()=>{
+ assert.equal(EXPECTED_LEGACY.length,149);assert.equal(EXPECTED_ADDITIONS.length,337);assert.equal(EXPECTED_FOOTER.length,4);
+ assert.deepEqual(Object.keys(approved.files),[...EXPECTED_FOOTER,...EXPECTED_LEGACY,...EXPECTED_ADDITIONS]);
+});
+for(const file of EXPECTED_FOOTER)test('rejects changed footer asset: '+file,t=>{
+ const f=fixture(t);fs.appendFileSync(f.file(file),Buffer.from([0,1,2]));rejected(f.source,file,'UI_BASELINE_CHANGED');
 });
 for(const file of EXPECTED_ADDITIONS)test('rejects changed addition: '+file,t=>{
  const f=fixture(t);fs.appendFileSync(f.file(file),Buffer.from([0,1,2]));rejected(f.source,file,'UI_BASELINE_CHANGED');
