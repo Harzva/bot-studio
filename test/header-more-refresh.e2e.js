@@ -11,10 +11,12 @@ const { execFileSync } = require('node:child_process');
 const { chromium } = require('playwright-core');
 
 const source = path.resolve(__dirname, '..');
-const evidence = path.join(path.dirname(source), 'evidence/menu-close-fix');
-const ownedTmp = path.join(evidence, 'tmp');
 const run = process.argv[2];
 assert.match(run || '', /^run\d{2}$/);
+const r6Evidence = process.env.OPENBOT_SIDEBAR_HOME_R6_EVIDENCE;
+assert(r6Evidence === undefined || r6Evidence === '1');
+const evidence = path.join(path.dirname(source), r6Evidence ? 'evidence/sidebar-home-r6' : 'evidence/menu-close-fix');
+const ownedTmp = path.join(evidence, r6Evidence ? 'tmp-' + run : 'tmp');
 assert.equal(process.env.TMPDIR, ownedTmp);
 const output = path.join(evidence, run);
 fs.mkdirSync(output, { mode: 0o700 });
@@ -176,14 +178,14 @@ function withFixture(browser, external) {
       // Space mode hides the legacy #chat-input. The earlier All Bots group
       // covers real Tab-to-composer; here keep a visible, surviving control.
       await trigger.press('Enter'); await visibility(true);
-      await page.locator('#btn-settings').focus();
-      assert.equal(await focusId(), 'btn-settings'); await visibility(true);
+      await page.locator('#ob-sidebar-account-trigger').focus();
+      assert.equal(await focusId(), 'ob-sidebar-account-trigger'); await visibility(true);
       await refresh(); await visibility(true);
-      assert.equal(await focusId(), 'btn-settings');
+      assert.equal(await focusId(), 'ob-sidebar-account-trigger');
       await page.keyboard.press('Escape'); await visibility(false);
-      assert.equal(await focusId(), 'btn-settings');
+      assert.equal(await focusId(), 'ob-sidebar-account-trigger');
       await refresh(); await visibility(false);
-      assert.equal(await focusId(), 'btn-settings', 'Closed-menu opener recovery must not steal surviving focus');
+      assert.equal(await focusId(), 'ob-sidebar-account-trigger', 'Closed-menu opener recovery must not steal surviving focus');
     });
     await step('Original Space opener disappears: production state refresh retains the existing More fallback', async () => {
       await page.locator('#space-mode-trigger').focus();

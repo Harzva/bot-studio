@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright-core');
 const { seed } = require('./settings-renderer-fixture.cjs');
+const { appAction } = require('./ui-helpers');
 const source = path.resolve(__dirname, '..');
 const releaseVersion = JSON.parse(fs.readFileSync(path.join(source, 'package.json'), 'utf8')).version;
 const evidence = process.env.OPENBOT_ACCOUNT_SIDEBAR_EVIDENCE;
@@ -15,11 +16,15 @@ function accountFixture(version) {
     { id: 'account-alice', provider: 'github', displayName: 'Alice Fixture', login: 'alice-fixture' },
     { id: 'account-bob', provider: 'github', displayName: 'Bob Fixture with a very long displayed name', login: 'bob-fixture' }
   ];
-  const fixture = window.sidebarFixture = { account: null, flow: null, calls: [], loginCount: 0, configured: true, hold: false, release: null, firstAccount: people[0], externalAccount: { id: 'account-other', provider: 'github', displayName: 'Other fixture', login: 'other-fixture' } };
+  const fixture = window.sidebarFixture = { account: null, flow: null, calls: [], unexpected: [], loginCount: 0, configured: true, hold: false, release: null, firstAccount: people[0], externalAccount: { id: 'account-other', provider: 'github', displayName: 'Other fixture', login: 'other-fixture' } };
   const status = () => ({ configured: fixture.configured, connected: !!fixture.account, account: fixture.account,
     flow: fixture.flow, sync: { state: 'idle', counts: {}, enabledKinds: [] }, devices: [] });
   function attach(bridge) {
     bridge.info = async () => ({ version });
+    bridge.cloudChoices = async () => ({ ok: true, bots: [], jobs: [] });
+    for (const name of ['chat', 'cloudInspect', 'cloudPrepare', 'cloudDeploy', 'cloudFinish', 'cloudTunnel', 'cloudCancel']) {
+      bridge[name] = async () => { fixture.unexpected.push(name); return { ok: false, code: 'UNEXPECTED_TEST_ACTION' }; };
+    }
     bridge.platformAccountAction = async ({ action, input }) => {
       fixture.calls.push({ action, input });
       if (action === 'status' && fixture.hold) {
@@ -68,25 +73,88 @@ async function scenario(browser, language) {
   const menu = page.locator('#ob-sidebar-account-menu');
   const modal = page.locator('#openbot-platform-account');
   const method = key => menu.locator('[data-account-action=' + JSON.stringify(key) + ']');
+  const destinations = [
+    ['#btn-cloud', '#cloud-mask', '#cloud-close'],
+    ['#btn-agents', '#agent-mask', '#agent-close'],
+    ['#btn-settings', '#set-mask', '#set-close']
+  ];
+  const entry = id => menu.locator(id);
   const control = key => modal.locator('[data-pa-key=' + JSON.stringify(key) + ']');
   const currentState = state => account.and(page.locator('[data-account-state=' + JSON.stringify(state) + ']')).waitFor({ state: 'visible' });
   const inputs = action => page.evaluate(action => window.sidebarFixture.calls.filter(call => call.action === action).map(call => call.input), action);
   const actionCount = async action => (await inputs(action)).length;
-  const focused = async loc => assert.equal(await loc.evaluate(e => e === document.activeElement), true);
+  const focused = async loc => assert.equal(await loc.evaluate(e => e.isConnected && e === document.activeElement), true);
+  const focusId = () => page.evaluate(() => document.activeElement?.isConnected ? document.activeElement.id : null);
+  const assertFooterFocus = async () => assert.equal(await focusId(), 'ob-sidebar-account-trigger');
+  const navigationEffects = () => page.evaluate(() => ({
+    account: window.sidebarFixture.calls.filter(call => call.action !== 'status').map(call => call.action),
+    unexpected: [...window.sidebarFixture.unexpected],
+    tasks: window.__fixture.tasks.length,
+    dispatches: window.__fixture.dispatches.length,
+    approvals: window.__fixture.approvals.length
+  }));
+  const updateAccount = async configured => {
+    await page.evaluate(configured => {
+      window.sidebarFixture.configured = configured;
+      window.dispatchEvent(new Event('focus'));
+    }, configured);
+    await currentState(configured ? 'signed-out' : 'unconfigured');
+  };
+  async function checkRoutes(state, sessionItems) {
+    await currentState(state);
+    const before = await navigationEffects();
+    await trigger.press('ArrowUp');
+    await menu.waitFor({ state: 'visible' });
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+    assert.equal(await menu.getByRole('separator').count(), 1);
+    assert.deepEqual(await menu.evaluate(el => [...el.querySelectorAll('button')]
+      .filter(button => !button.disabled && button.getClientRects().length)
+      .map(button => button.id ? '#' + button.id : button.dataset.accountAction)),
+    [...sessionItems, ...destinations.map(([id]) => id)]);
+    for (const [id] of destinations) {
+      assert.equal(await page.locator(id).count(), 1, 'Duplicate app entry: ' + id);
+      assert.equal(await entry(id).isVisible(), true, 'Missing bottom account menu entry: ' + id);
+      assert.equal(await entry(id).getAttribute('role'), 'menuitem');
+    }
+    assert.equal(await page.locator('#menu-cloud,#menu-agents,#menu-app-settings').count(), 0,
+      'App entries must not also live in the header More menu');
+    await focused(entry('#btn-settings'));
+    await page.keyboard.press('ArrowUp'); await focused(entry('#btn-agents'));
+    await page.keyboard.press('ArrowUp'); await focused(entry('#btn-cloud'));
+    await page.keyboard.press('Escape'); await menu.waitFor({ state: 'hidden' }); await assertFooterFocus();
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+    for (const [id, surface, close] of destinations) {
+      assert.equal(await page.locator(id).isVisible(), false, 'App entry is visible outside the footer menu: ' + id);
+      await trigger.press('Enter');
+      if (state === 'signed-out' && id === '#btn-settings') {
+        await appAction(page, id); // Already-open menus must not be toggled closed by the shared helper.
+      } else {
+        await entry(id).focus(); await focused(entry(id));
+        await page.keyboard.press('Enter');
+      }
+      await page.locator(surface).waitFor({ state: 'visible' });
+      await menu.waitFor({ state: 'hidden' });
+      await page.locator(close).click();
+      await page.locator(surface).waitFor({ state: 'hidden' });
+      await assertFooterFocus();
+    }
+    assert.deepEqual(await navigationEffects(), before, 'App navigation unexpectedly invoked account or business actions');
+  }
   const capture = label => evidence && page.screenshot({ path: path.join(evidence, language + '-' + label + '.png') });
   async function geometry() {
     const base = await sidebar.evaluate(el => {
       const rect = q => el.querySelector(q).getBoundingClientRect();
-      const brand = rect('.ob-sidebar-brand'), account = rect('#ob-sidebar-account'), nav = rect('.side-navigation');
+      const brand = rect('.ob-sidebar-brand'), account = rect('#ob-sidebar-account'), nav = rect('#bot-list');
       const grip = rect('.ob-sidebar-window-space');
       const frame = el.getBoundingClientRect();
-      return { width: Math.round(frame.width), stacked: nav.bottom <= brand.top && brand.bottom <= account.top && account.bottom <= frame.bottom && frame.bottom - account.bottom <= 10,
+      return { width: Math.round(frame.width), stacked: grip.bottom <= brand.top + 1 && brand.bottom <= nav.top + 1 &&
+        nav.bottom <= account.top + 1 && account.bottom <= frame.bottom + 1 && frame.bottom - account.bottom <= 10,
         drag: grip.height >= 40, contained: account.left >= frame.left && account.right <= frame.right };
     });
     assert.equal(base.stacked && base.drag && base.contained, true, JSON.stringify(base));
     return base.width;
   }
-  async function visibleFooter() {
+  async function visibleBrandAndFooter() {
     await menu.waitFor({ state: 'hidden' });
     const check = await sidebar.evaluate(el => {
       const details = selector => {
@@ -100,6 +168,9 @@ async function scenario(browser, language) {
     });
     for (const item of Object.values(check)) assert.ok(item.visible && item.width > 0 && item.height > 0 && item.inside, JSON.stringify(check));
     assert.ok(check.brand.bottom <= check.avatar.top && check.logo.bottom <= check.avatar.top && check.version.bottom <= check.avatar.top, JSON.stringify(check));
+    assert.equal(await sidebar.locator('.ob-sidebar-brand').count(), 1);
+    assert.equal(await sidebar.locator(':scope > .ob-sidebar-window-space + .ob-sidebar-brand').count(), 1);
+    assert.equal(await sidebar.locator('.ob-sidebar-brand .name').textContent(), 'OpenBot');
     assert.equal(await sidebar.locator('#app-ver').innerText(), 'v' + releaseVersion);
   }
   async function fitPopover() {
@@ -122,7 +193,7 @@ async function scenario(browser, language) {
   try {
     await currentState('signed-out');
     assert.equal(await sidebar.locator('.ob-sidebar-brand #app-ver').innerText(), 'v' + releaseVersion);
-    assert.equal(await sidebar.locator('.side-navigation button:visible').count(), 3);
+    assert.equal(await sidebar.locator('#btn-cloud:visible,#btn-agents:visible,#btn-settings:visible').count(), 0);
     assert.ok(await sidebar.locator('#bot-list .bot-select').count() >= 1);
     const handle = page.locator('#sidebar-resize-handle');
     async function dragTo(width) {
@@ -134,10 +205,42 @@ async function scenario(browser, language) {
     }
     await dragTo(232);
     assert.equal(await geometry(), 232);
+    await visibleBrandAndFooter();
+    await checkRoutes('signed-out', ['github']);
+    await trigger.press('Enter');
+    await entry('#btn-agents').focus();
+    const beforeRefresh = await navigationEffects();
+    await page.evaluate(() => { window.sidebarFixture.hold = true; window.dispatchEvent(new Event('focus')); });
+    await page.waitForFunction(() => !!window.sidebarFixture.release);
+    await page.evaluate(async () => {
+      const fixture = window.sidebarFixture;
+      const release = fixture.release;
+      fixture.release = null;
+      release();
+      await Promise.resolve();
+    });
+    await focused(entry('#btn-agents'));
+    assert.equal(await menu.isVisible(), true, 'Same account refresh closed the menu');
+    await updateAccount(false);
+    await menu.waitFor({ state: 'hidden' });
+    await assertFooterFocus();
+    assert.deepEqual(await navigationEffects(), beforeRefresh, 'Account refresh caused a business action');
+    await checkRoutes('unconfigured', ['account']);
+    await trigger.press('Enter');
+    const outside = page.locator('#chat-input');
+    await outside.focus();
+    await menu.waitFor({ state: 'hidden' });
+    await updateAccount(true);
+    assert.equal(await focusId(), 'chat-input', 'Account refresh stole focus from a surviving outside control');
+    assert.equal(await menu.isVisible(), false, 'Account refresh reopened a dismissed menu');
+    assert.deepEqual(await navigationEffects(), beforeRefresh);
     await trigger.press('ArrowDown');
     assert.equal(await menu.getAttribute('aria-label'), t('登入方式', 'Sign-in method'));
     assert.equal(await method('google').isDisabled(), true);
     assert.equal(await method('google').getAttribute('aria-disabled'), 'true');
+    await focused(method('github'));
+    await page.keyboard.press('ArrowDown'); await focused(entry('#btn-cloud'));
+    await page.keyboard.press('ArrowUp'); await focused(method('github'));
     assert.equal(await actionCount('start'), 0);
     await fitPopover();
     await capture('232-sign-in-methods');
@@ -153,16 +256,14 @@ async function scenario(browser, language) {
     await signIn(0);
     assert.equal(await trigger.locator('.ob-account-name').innerText(), 'Alice Fixture');
     assert.equal(await trigger.locator('.ob-account-meta').innerText(), '@alice-fixture · GitHub');
-    await visibleFooter();
+    await visibleBrandAndFooter();
     await capture('232-connected-closed');
+    await checkRoutes('connected', ['account', 'switch', 'logout']);
     await trigger.press('Enter');
     await fitPopover();
     await capture('232-connected-menu');
-    await method('account').press('ArrowDown'); await focused(method('settings'));
-    await method('settings').press('Enter');
-    await page.locator('#set-mask').waitFor({ state: 'visible' });
-    await page.locator('#set-close').click();
-    await focused(trigger);
+    await page.keyboard.press('Escape');
+    await assertFooterFocus();
 
     // The popup still shows Alice when the next status already belongs to a different account.
     await trigger.press('Enter');
@@ -189,8 +290,12 @@ async function scenario(browser, language) {
     await trigger.locator('.ob-account-meta').getByText('@alice-fixture · GitHub', { exact: true }).waitFor();
 
     await trigger.press('Enter');
-    await method('account').press('End'); await focused(method('logout'));
-    await method('logout').press('Enter');
+    await focused(method('account'));
+    await page.keyboard.press('End'); await focused(entry('#btn-settings'));
+    for (const loc of [entry('#btn-agents'), entry('#btn-cloud'), method('logout')]) {
+      await page.keyboard.press('ArrowUp'); await focused(loc);
+    }
+    await page.keyboard.press('Enter');
     await modal.getByRole('heading', { name: t('退出 OpenBot 账户？', 'Sign out of OpenBot?') }).waitFor();
     assert.equal(await actionCount('logout'), 0);
     await control('confirm-back').press('Escape');
@@ -218,7 +323,7 @@ async function scenario(browser, language) {
     assert.equal(await geometry(), 60);
     assert.equal(await account.locator('.ob-account-words').isVisible(), false);
     assert.match(await trigger.getAttribute('aria-label'), /Bob Fixture.*@bob-fixture · GitHub/);
-    await visibleFooter();
+    await visibleBrandAndFooter();
     await capture('060-connected-closed');
     await trigger.press('ArrowDown');
     await fitPopover();
@@ -239,8 +344,11 @@ async function scenario(browser, language) {
     await focused(trigger);
 
     await trigger.press('ArrowUp');
-    await focused(method('logout'));
-    await method('logout').press('Enter');
+    await focused(entry('#btn-settings'));
+    for (const loc of [entry('#btn-agents'), entry('#btn-cloud'), method('logout')]) {
+      await page.keyboard.press('ArrowUp'); await focused(loc);
+    }
+    await page.keyboard.press('Enter');
     await modal.getByRole('heading', { name: t('退出 OpenBot 账户？', 'Sign out of OpenBot?') }).waitFor();
     assert.equal(await actionCount('logout'), 1);
     await control('confirm-submit').click();
@@ -249,7 +357,8 @@ async function scenario(browser, language) {
     await control('close').click();
     await focused(trigger);
     assert.deepEqual(await inputs('logout'), [{ accountId: 'account-alice' }, { accountId: 'account-bob' }]);
-    assert.equal(await page.evaluate(() => window.__fixture.tasks.length + window.__fixture.dispatches.length), 0);
+    assert.deepEqual(await page.evaluate(() => window.sidebarFixture.unexpected), []);
+    assert.equal(await page.evaluate(() => window.__fixture.tasks.length + window.__fixture.dispatches.length + window.__fixture.approvals.length), 0);
     assert.deepEqual(errors, []);
     assert.deepEqual(requests, []);
     console.log('PASS', language, 'visible logo/version and 60/232/360 geometry, composer click-through, sign-in method, stale status, account switch, confirmed logout, app settings, focus');

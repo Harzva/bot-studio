@@ -118,6 +118,8 @@ async function scenario(browser, language) {
   await page.evaluate(installBridge);
   await page.clock.install();
   const opener = page.locator('#btn-more');
+  const footer = page.locator('#sidebar #ob-sidebar-account-trigger');
+  const footerMenu = page.locator('#ob-sidebar-account-menu');
   const openAccount = async () => {
     await opener.focus();
     await opener.press('Enter');
@@ -127,16 +129,26 @@ async function scenario(browser, language) {
   const control = (key) => dialog.locator('[data-pa-key=' + JSON.stringify(key) + ']');
   const action = (name) => page.evaluate(name => window.platformFixture.calls.filter(call => call.action === name).map(call => call.input), name);
   try {
-    await page.evaluate(() => { window.platformFixture.configured = false; });
-    await openAccount();
+    await page.evaluate(() => {
+      window.platformFixture.configured = false;
+      window.dispatchEvent(new Event('focus'));
+    });
+    await visible(page.locator('#ob-sidebar-account[data-account-state="unconfigured"]'));
+    await footer.press('ArrowDown');
+    const footerAccount = footerMenu.locator('[data-account-action="account"]');
+    await focused(footerAccount);
+    await page.keyboard.press('Enter');
+    await hidden(footerMenu);
     await visible(dialog.getByText(t('此版本尚未配置账户服务。', 'The account service is not configured in this build.')));
     assert.equal(await control('start').count(), 0);
     await page.evaluate(() => {
       window.platformFixture.backgroundEscape = 0;
       document.addEventListener('keydown', event => { if (event.key === 'Escape') window.platformFixture.backgroundEscape++; });
     });
-    await page.keyboard.press('Escape'); await hidden(dialog); await focused(opener);
+    await page.keyboard.press('Escape'); await hidden(dialog); await focused(footer);
     assert.equal(await page.evaluate(() => window.platformFixture.backgroundEscape), 0);
+    assert.deepEqual(await action('start'), []);
+    assert.deepEqual(await action('logout'), []);
 
     await page.evaluate(() => { window.platformFixture.configured = true; });
     await openAccount();

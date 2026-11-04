@@ -7,10 +7,17 @@ async function more(page, selector) {
 }
 
 async function appAction(page, selector) {
-  if (await page.locator(selector).isVisible()) return page.locator(selector).click();
-  const menu = { '#btn-settings': '#menu-app-settings', '#btn-cloud': '#menu-cloud', '#btn-agents': '#menu-agents' }[selector];
-  if (!menu) throw new Error('Unknown application action: ' + selector);
-  await more(page, menu);
+  if (!['#btn-settings', '#btn-cloud', '#btn-agents'].includes(selector)) {
+    const control = page.locator(selector);
+    if (!await control.isVisible()) throw new Error('Unknown application action: ' + selector);
+    return control.click();
+  }
+  const trigger = page.locator('#sidebar #ob-sidebar-account-trigger');
+  const menu = page.locator('#ob-sidebar-account-menu');
+  await trigger.waitFor({ state: 'visible' });
+  if (!await menu.isVisible()) await trigger.click();
+  await menu.waitFor({ state: 'visible' });
+  await menu.locator(selector).click();
 }
 
 async function revealInspector(page, selector) {

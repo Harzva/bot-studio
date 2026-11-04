@@ -881,6 +881,11 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <div id="app">
   <aside id="sidebar">
     <div class="ob-sidebar-window-space" aria-hidden="true"></div>
+    <div class="brand ob-sidebar-brand">
+      <div class="logo" aria-hidden="true"><img src="assets/openbot-mark.svg" width="32" height="24" alt=""></div>
+      <div class="name">OpenBot</div>
+      <div class="tag" id="app-ver"></div>
+    </div>
     <div data-openbot-unified-workspace-sidebar></div>
     <div class="side-section-head"><div class="side-label" id="bot-list-label" data-i18n-zh="机器人" data-i18n-en="Bots">机器人</div><button class="new-bot-btn" id="btn-new-bot" aria-label="新建机器人" title="新建机器人" data-i18n-aria-label-zh="新建机器人" data-i18n-aria-label-en="New Bot" data-i18n-title-zh="新建机器人" data-i18n-title-en="New Bot" data-i18n-zh="新建机器人" data-i18n-en="New Bot">新建机器人</button></div>
     <div id="bot-list"></div>
@@ -892,11 +897,6 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     </div>
     <div class="side-footer"><span id="browser-demo-note" data-i18n-zh="浏览器模式仅供演示；真实接入请用桌面版" data-i18n-en="Browser demo only. Use the desktop app for real connections.">浏览器模式仅供演示；真实接入请用桌面版</span></div>
     <div class="ob-sidebar-account-footer">
-      <div class="brand ob-sidebar-brand">
-        <div class="logo" aria-hidden="true"><img src="assets/openbot-mark.svg" width="32" height="24" alt=""></div>
-        <div class="name">OpenBot</div>
-        <div class="tag" id="app-ver"></div>
-      </div>
       <div id="ob-sidebar-account"></div>
     </div>
   </aside>
@@ -1407,6 +1407,10 @@ node integrations/channels/weixin.mjs login</code></pre>
         <div class="setting-row" data-setting="导入配置" data-setting-control="set-fleet-import" data-setting-keywords="导入 import 迁移 profile fleet"><div class="setting-copy"><span class="setting-label" data-i18n-zh="导入配置" data-i18n-en="Import configuration">导入配置</span><p data-i18n-zh="换机后恢复 Bot 配置；模型密钥与本机执行环境需要重新连接。兼容旧版配置包。" data-i18n-en="Restore Bot configuration on a new device. Reconnect model keys and local runtimes separately. Older configuration packages are supported.">换机后恢复 Bot 配置；模型密钥与本机执行环境需要重新连接。兼容旧版配置包。</p></div><button class="btn" id="set-fleet-import" aria-label="导入配置" data-i18n-aria-label-zh="导入配置" data-i18n-aria-label-en="Import configuration" data-i18n-zh="导入" data-i18n-en="Import">导入</button></div>
         <div class="setting-row" data-setting="导入空间管理" data-setting-control="set-workspace-plans" data-setting-keywords="空间 preview 初始化 重置 reset 备份"><div class="setting-copy"><span class="setting-label" data-i18n-zh="导入空间" data-i18n-en="Imported workspaces">导入空间</span><p data-i18n-zh="查看导入的 BOT 设置；重置前核对范围并备份。" data-i18n-en="Review imported BOT settings. Review scope and back up before resetting.">查看导入的 BOT 设置；重置前核对范围并备份。</p></div><button class="btn" id="set-workspace-plans" data-i18n-zh="管理" data-i18n-en="Manage">管理</button></div>
       </div><p class="m-sub" id="meta-profile-status" role="status" aria-live="polite"></p></section>
+      <details class="dialog-disclosure settings-section" id="set-imported-history" data-setting="导入的会话" data-setting-control="set-imported-history-summary" data-setting-keywords="history import 旧会话 智能体历史 codex kimi">
+        <summary id="set-imported-history-summary" data-i18n-zh="导入的会话" data-i18n-en="Imported conversations">导入的会话</summary>
+        <div class="disclosure-body" id="set-imported-history-mount"></div>
+      </details>
     </div>
     </div>
     <div class="modal-actions settings-footer" id="set-footer">
@@ -3547,11 +3551,6 @@ function renderHeader(){
   var hideBotLabel = hideBotBusy ? tr("正在保存…", "Saving…") : (botIsPrimary ? tr("主 Bot 始终显示", "Main Bot is always visible") : (botIsHidden ? tr("移回机器人列表", "Move back to Bots") : tr("移入隐藏空间", "Move to Hidden Bots")));
   var hideBotTitle = hideBotBusy ? tr("正在保存隐藏设置", "Saving hidden Bot preferences") : (botIsPrimary ? tr("主 Bot 始终显示在机器人列表中", "The Main Bot always stays in the Bots list") : (botIsHidden ? tr("将此 Bot 移回默认机器人列表", "Move this Bot back to the default Bots list") : tr("将此 Bot 收起到隐藏空间", "Move this Bot to Hidden Bots")));
   var hideBotDisabled = botIsPrimary || hideBotBusy ? ' disabled aria-disabled="true"' : '';
-  var jarvisGlobalActions = state.botMode === 'jarvis'
-    ? ("<button class=\"more-item\" id=\"menu-cloud\" role=\"menuitem\" title=\"" + tr("连接自己的云端节点", "Connect your cloud node") + "\">" + tr("连接云端", "Connect cloud") + "</button>")
-      + ("<button class=\"more-item\" id=\"menu-agents\" role=\"menuitem\" title=\"" + tr("智能体工作空间", "Local agents") + "\">" + tr("智能体工作空间", "Local agents") + "</button>")
-      + ("<button class=\"more-item\" id=\"menu-app-settings\" role=\"menuitem\" title=\"" + tr("打开应用设置", "Open app settings") + "\">" + tr("设置", "Settings") + "</button>")
-    : '';
   $('#bot-header').innerHTML =
     '<div class="header-identity"><button type="button" id="btn-avatar" data-primary="'+(b.id===state.primaryBotId)+("\" title=\"" + tr("更换形象", "Change avatar") + "\" aria-label=\"" + tr("更换 ", "Change "))+esc(b.name)+(tr(" 的形象", "'s avatar") + "\">")+botAvatarStack(b,headerAvatar)+'</button>'
     + '<div class="hd-identity"><div class="hd-name">'+(state.view === 'board' ? tr("Bot 矩阵", "Bot Board") : botNameMarkup(b)+(b.id===state.primaryBotId?primaryMarkHtml():''))+'</div>'
@@ -3581,7 +3580,6 @@ function renderHeader(){
     + ("<button class=\"more-item\" id=\"btn-market\" role=\"menuitem\">" + tr("市场", "Market") + "</button>")
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="menu-app-use" role="menuitem">'+tr("绑定应用", "Bound apps")+'</button>')
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="toggle-config" role="menuitem" aria-expanded="'+state.configOpen+'">'+(state.configOpen?tr("收起 Bot 设置", "Hide Bot settings"):tr("Bot 设置", "Bot settings"))+'</button>')
-    + jarvisGlobalActions
     + '</div></div></div>';
   $('#btn-avatar').addEventListener('click', function(){ openBotAppearance(b.id, this); });
   var sessionsFilesButton=$('#btn-bot-sessions-files');
@@ -3721,21 +3719,6 @@ function renderHeader(){
   });
   $('#btn-space-mode').addEventListener('click', function(){
     openSpaceModeMenu($('#btn-more'));
-  });
-  var moreCloud = $('#menu-cloud');
-  if (moreCloud) moreCloud.addEventListener('click', function(){
-    setMoreMenu(false, true);
-    window.OpenBotCloud.open();
-  });
-  var moreAgents = $('#menu-agents');
-  if (moreAgents) moreAgents.addEventListener('click', function(){
-    setMoreMenu(false, true);
-    openAgents();
-  });
-  var moreSettings = $('#menu-app-settings');
-  if (moreSettings) moreSettings.addEventListener('click', function(){
-    setMoreMenu(false, true);
-    openSettings('general');
   });
   if(headerFocusId&&document.activeElement===document.body){var restoreHeaderOption=Array.prototype.find.call(document.querySelectorAll('.header-bot-option'),function(button){return button.dataset.botId===headerFocusId;});if(restoreHeaderOption)restoreHeaderOption.focus({preventScroll:true});}
   $('#btn-organize').addEventListener('click', openOrgDrawer);
@@ -8449,6 +8432,7 @@ function openSettings(section){
   window.OpenBotDialogs.settings(section, true);
 }
 function closeSettings(){
+  $('#set-imported-history').open=false;
   if(disposeNativeVoiceSettings){disposeNativeVoiceSettings();disposeNativeVoiceSettings=null;}
   if(disposeMobileWebSettings){disposeMobileWebSettings();disposeMobileWebSettings=null;}
   $('#set-mask').classList.add('hidden');
@@ -8856,6 +8840,8 @@ function initUnifiedWorkspace(){
     openBot:function(botId){selectVisibleBot(botId);},
     sidebarMount:document.querySelector('[data-openbot-unified-workspace-sidebar]'),
     contentMount:document.querySelector('[data-openbot-unified-workspace-content]'),
+    historyMount:document.getElementById('set-imported-history-mount'),
+    onOpenHistory:function(){if(!$('#set-mask').classList.contains('hidden'))closeSettings();},
     onViewChange:function(view){document.body.dataset.ouwView=view;projectCollaborationNavView=view;setProjectCollaborationOpen(false);syncProjectCollaboration();},
     showLegacyContent:function(visible){
       document.body.classList.toggle('ouw-detail-open',!visible);

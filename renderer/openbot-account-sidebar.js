@@ -47,6 +47,32 @@
     menu.setAttribute('role', 'menu');
     menu.hidden = true;
     doc.body.append(menu);
+    const accountGroup = el('div', 'ob-account-menu-account');
+    accountGroup.setAttribute('role', 'group');
+    const actionSeparator = el('div', 'ob-account-menu-separator');
+    actionSeparator.setAttribute('role', 'separator');
+    const actionGroup = el('div', 'ob-account-menu-actions');
+    actionGroup.setAttribute('role', 'group');
+    menu.append(accountGroup, actionSeparator, actionGroup);
+    const sidebarActions = [
+      { id: 'btn-cloud', zh: '连接云端', en: 'Connect cloud' },
+      { id: 'btn-agents', zh: '智能体工作空间', en: 'Local agents' },
+      { id: 'btn-settings', zh: '设置', en: 'Settings' }
+    ].map(spec => ({ ...spec, button: doc.getElementById(spec.id) })).filter(spec => spec.button);
+    sidebarActions.forEach(({ button, zh, en }) => {
+      button.classList.add('ob-account-menu-item');
+      button.dataset.accountAction = button.id;
+      button.setAttribute('role', 'menuitem');
+      button.tabIndex = -1;
+      const caption = button.querySelector(':scope > .ob-action-label');
+      if (caption) {
+        caption.setAttribute('data-i18n-zh', zh);
+        caption.setAttribute('data-i18n-en', en);
+      }
+      button.removeAttribute('data-i18n-zh');
+      button.removeAttribute('data-i18n-en');
+      actionGroup.append(button);
+    });
     let view = { state: 'loading' }, sequence = 0, pendingRefresh = null;
     let menuItems = [];
 
@@ -55,9 +81,10 @@
       menu.hidden = true;
       trigger.setAttribute('aria-expanded', 'false');
       menuItems = [];
-      menu.replaceChildren();
+      accountGroup.replaceChildren();
       if (restoreFocus && trigger.isConnected && trigger.getClientRects().length) trigger.focus({ preventScroll: true });
     }
+    sidebarActions.forEach(({ button }) => button.addEventListener('click', () => hide(true)));
     function paint(next) {
       const changed = next.state !== view.state || next.id !== view.id || next.login !== view.login || next.displayName !== view.displayName;
       if (changed) hide(menu.contains(doc.activeElement));
@@ -77,7 +104,6 @@
       meta.textContent = subtitle;
       trigger.title = [title, subtitle].filter(Boolean).join(' · ');
       trigger.setAttribute('aria-label', trigger.title);
-      trigger.disabled = view.state === 'loading';
     }
     async function refresh(force = false) {
       if ((!force && pendingRefresh) || !target.isConnected) return;
@@ -116,7 +142,7 @@
         menuItems.push(control);
         control.addEventListener('click', action);
       }
-      menu.append(control);
+      accountGroup.append(control);
     }
     function place() {
       if (menu.hidden) return;
@@ -133,26 +159,42 @@
       menu.style.top = (below ? rect.bottom + 5 : Math.max(8, rect.top - menu.offsetHeight - 5)) + 'px';
     }
     function show(last = false) {
-      if (trigger.disabled || !menu.hidden) return;
+      if (!menu.hidden) return;
+      accountGroup.replaceChildren();
       const methods = view.state === 'signed-out';
       const title = methods ? tr('登入方式', 'Sign-in method') : tr('OpenBot 账号', 'OpenBot account');
       menu.setAttribute('aria-label', title);
+      accountGroup.setAttribute('aria-label', methods ? tr('登入方式', 'Sign-in method') : tr('OpenBot 账号', 'OpenBot account'));
+      actionGroup.setAttribute('aria-label', tr('应用操作', 'App actions'));
       const heading = el('div', 'ob-account-menu-heading');
       heading.setAttribute('aria-hidden', 'true');
       if (view.state === 'connected') heading.append(el('strong', '', name.textContent), el('span', '', meta.textContent));
       else heading.textContent = title;
-      menu.append(heading);
+      accountGroup.append(heading);
       if (methods) {
         item('github', 'GitHub', () => openAccount('github'), { github: true });
         item('google', 'Google', null, { disabled: true, note: tr('稍后支持', 'Coming later') });
       } else if (view.state === 'connected') {
         item('account', tr('账号与同步', 'Account and sync'), () => openAccount());
-        if (typeof openSettings === 'function') item('settings', tr('设置', 'Settings'), () => { hide(true); openSettings(); });
         item('switch', tr('切换账号', 'Switch account'), () => openAccount('switch'));
         item('logout', tr('退出登录', 'Sign out'), () => openAccount('logout'));
       } else {
         item('account', tr('查看账号状态', 'View account status'), () => openAccount());
       }
+      sidebarActions.forEach(({ button, zh, en }) => {
+        const label = tr(zh, en);
+        const caption = button.querySelector(':scope > .ob-action-label');
+        if (caption) caption.textContent = label;
+        else {
+          const iconNode = button.querySelector(':scope > .ob-icon');
+          button.replaceChildren();
+          if (iconNode) button.append(iconNode);
+          button.append(el('span', 'ob-action-label', label));
+        }
+        button.title = label;
+        button.setAttribute('aria-label', label);
+        menuItems.push(button);
+      });
       menu.hidden = false;
       trigger.setAttribute('aria-expanded', 'true');
       place();

@@ -18,6 +18,8 @@
   }
   function settings(section,focus){
     var key=Object.prototype.hasOwnProperty.call(settingsTitles,section)?section:'general';
+    var history=document.getElementById('set-imported-history');
+    if(key!=='data' && history)history.open=false;
     var changed=key!==settingsSection;settingsSection=key;
     document.getElementById('set-search').value='';
     syncSearchClear();
@@ -38,6 +40,8 @@
     var input=document.getElementById('set-search'),query=input.value.trim().toLocaleLowerCase();
     syncSearchClear();
     if(!query){settings(settingsSection);return;}
+    var history=document.getElementById('set-imported-history');
+    if(history)history.open=false;
     document.getElementById('set-page-title').textContent=tr('搜索结果',"Search results");
     document.querySelectorAll('.settings-panel').forEach(function(panel){panel.hidden=true;});
     document.getElementById('set-footer').hidden=true;

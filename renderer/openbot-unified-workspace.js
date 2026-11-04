@@ -169,6 +169,9 @@
     var showLegacyContent = options.showLegacyContent || function () {};
     var sidebarMount = options.sidebarMount;
     var contentMount = options.contentMount;
+    var historyMount = options.historyMount;
+    var historyDisclosure = historyMount && historyMount.closest('details');
+    var onOpenHistory = options.onOpenHistory || function () {};
     var contextMount, contextOriginKey = '', sidebarRenderedView = '';
     var sidebarPositions = Object.create(null), contextExpanded = new Set();
     var navigationMount, switcherMount, listMount, contentRoot, pageHeader, pageHost, composerHost;
@@ -750,6 +753,7 @@
     }
 
     function renderSidebar() {
+      renderImportedHistory();
       if (!listMount) return;
       closeProjectActionMenus(false);
       var viewChanged = ensureVisibleView();
@@ -795,26 +799,6 @@
       // ordering. Keep this shared navigation free of a second Bot summary.
       if (view === 'projects') renderProjectsList(listMount);
       else if (view === 'files') renderFilesList(listMount);
-      // 导入的旧会话不再挂在工程视角：作为独立折叠分区放在侧栏底部，
-      // 与本体会话（Bot/工程/文件三视角）解耦，后续可演进为专门的导入功能。
-      if (codexHistoryEnabled() || getCurrentScope() && getCurrentScope().spaceId === 'personal') {
-        var legacyExpanded = !!(localExpanded.legacyHistory && localExpanded.legacyHistory.open === true);
-        var legacySection = el('section', 'ouw-legacy-history-section');
-        var legacyHeading = el('div', 'ouw-list-heading-row');
-        var legacyDisclosure = button(legacyExpanded ? '⌄' : '›', 'ouw-disclosure', function () {
-          localExpanded.legacyHistory = { open: !legacyExpanded };
-          savePreferences({ expanded: { legacyHistory: { open: !legacyExpanded } } });
-        });
-        legacyDisclosure.setAttribute('aria-expanded', String(legacyExpanded));
-        legacyDisclosure.setAttribute('aria-label', legacyExpanded ? tr('折叠旧会话导入', 'Collapse imported history') : tr('展开旧会话导入', 'Expand imported history'));
-        legacyHeading.appendChild(legacyDisclosure);
-        legacyHeading.appendChild(sectionHeading(tr('旧会话（导入）', 'Imported history')));
-        legacySection.appendChild(legacyHeading);
-        if (!legacyExpanded) legacySection.appendChild(el('div', 'ouw-subtle-empty', tr('已导入的其他智能体记录，收起不参与本体会话。', 'Imported records from other agents; kept out of native sessions.')));
-        legacySection.appendChild(el('div', 'ouw-legacy-history-mount'));
-        listMount.appendChild(legacySection);
-        if (legacyExpanded) renderCodexHistorySources(legacySection.querySelector('.ouw-legacy-history-mount'));
-      }
       if (navStatus) {
         var footer = el('div', 'ouw-inline-status');
         showStatus(footer, navStatus, 'error');
@@ -1314,6 +1298,34 @@
       return currentScope ? String(currentScope.spaceId) + ':' + String(currentScope.scopeRevision) : '';
     }
 
+    function historySettingsOpen() {
+      return !!(historyMount && historyMount.isConnected && historyDisclosure && historyDisclosure.open && historyDisclosure.getClientRects().length);
+    }
+
+    function renderImportedHistory() {
+      if (!historyMount || stopped) return;
+      var active = document.activeElement;
+      var focusKey = historyMount.contains(active) && active.dataset.ouwHistoryFocus;
+      historyMount.replaceChildren();
+      if (!historySettingsOpen()) return;
+      if (!snapshot) {
+        historyMount.appendChild(el('div', 'ouw-subtle-empty', navStatus || tr('正在读取…', 'Loading…')));
+        return;
+      }
+      renderCodexHistorySources(historyMount);
+      var counts = Object.create(null);
+      historyMount.querySelectorAll('button').forEach(function (node) {
+        var source = node.closest('[data-ouw-codex-source]');
+        var key = (source && source.dataset.ouwCodexSource || '') + ':' + (node.getAttribute('aria-label') || node.textContent);
+        counts[key] = (counts[key] || 0) + 1;
+        node.dataset.ouwHistoryFocus = key + ':' + counts[key];
+      });
+      if (focusKey && document.activeElement === document.body) {
+        var replacement = Array.from(historyMount.querySelectorAll('[data-ouw-history-focus]')).find(function (node) { return node.dataset.ouwHistoryFocus === focusKey; });
+        if (replacement && !replacement.disabled) replacement.focus({ preventScroll: true });
+      }
+    }
+
     function codexHistoryEnabled() {
       return prefs().codexHistoryEnabled === true && !codexHistoryPreferenceBusy;
     }
@@ -1417,7 +1429,7 @@
       var key = codexScopeKey(currentScope);
       if (codexHistoryState.scopeKey !== key) resetCodexHistoryState(currentScope);
       if (codexHistoryState.sources) {
-        if (view === 'projects') codexHistoryState.sources.forEach(function (source) {
+        if (historySettingsOpen()) codexHistoryState.sources.forEach(function (source) {
           var projectState = source && codexHistoryState.projects.get(String(source.id));
           if (source && ['available', 'partial'].indexOf(String(source.status)) >= 0 && !projectState) loadCodexHistoryProjects(source, currentScope, codexHistoryState.epoch);
         });
@@ -1431,15 +1443,15 @@
         if (!result || codexHistoryState !== ownerState || epoch !== codexHistoryState.epoch || !sameScope(currentScope, getCurrentScope())) return;
         codexHistoryState.sources = Array.isArray(result.sources) ? result.sources : [];
         codexHistoryState.loading = false;
-        if (view === 'projects') codexHistoryState.sources.forEach(function (source) {
+        if (historySettingsOpen()) codexHistoryState.sources.forEach(function (source) {
           if (source && ['available', 'partial'].indexOf(String(source.status)) >= 0) loadCodexHistoryProjects(source, currentScope, epoch);
         });
-        if (view === 'projects') renderSidebar();
+        renderImportedHistory();
       }).catch(function (error) {
         if (codexHistoryState !== ownerState || epoch !== codexHistoryState.epoch || !sameScope(currentScope, getCurrentScope())) return;
         codexHistoryState.loading = false;
         codexHistoryState.error = messageForError(error, tr('无法读取 Codex 来源。', 'Unable to read Codex sources.'));
-        if (view === 'projects') renderSidebar();
+        renderImportedHistory();
       });
       return Promise.resolve(true);
     }
@@ -1458,13 +1470,13 @@
         state.projects = Array.isArray(result.projects) ? result.projects : [];
         state.unassigned = result.unassigned || { threadCount: 0, archivedThreadCount: 0, unknownCount: 0 };
         state.warnings = Array.isArray(result.warnings) ? result.warnings : [];
-        if (view === 'projects') renderSidebar();
+        renderImportedHistory();
         return true;
       }).catch(function (error) {
         if (codexHistoryState !== ownerState || epoch !== codexHistoryState.epoch || !sameScope(currentScope, getCurrentScope())) return false;
         state.loading = false; state.loaded = false;
         state.error = messageForError(error, tr('无法读取此来源中的工程。', 'Unable to read projects from this source.'));
-        if (view === 'projects') renderSidebar();
+        renderImportedHistory();
         return false;
       });
     }
@@ -1508,9 +1520,8 @@
     function renderCodexHistorySources(host) {
       var currentScope = getCurrentScope();
       var section = el('section', 'ouw-codex-history-section');
-      // 嵌入模式（M7 后仅挂在旧会话折叠区内）：外层已有“旧会话（导入）”标题，
-      // 内层不再渲染重复标题与 intro——同时释放垂直空间，保证滚底后两个来源标签
-      // 完整可见（验收阻断②复验回归：980 宽下 home-a 首行被顶部裁掉）。
+      // This existing history browser is mounted only inside Data settings.
+      // The outer disclosure supplies its title and keeps the homepage clear.
       if (!currentScope || currentScope.spaceId !== 'personal') {
         section.appendChild(el('div', 'ouw-subtle-empty', tr('智能体历史仅在个人空间显示。', 'Agent history is available in personal space only.')));
         host.appendChild(section);
@@ -1655,6 +1666,7 @@
     function openCodexPage(page) {
       var currentScope = getCurrentScope();
       if (!currentScope || currentScope.spaceId !== 'personal' || !codexHistoryEnabled()) return;
+      onOpenHistory();
       if (currentPageKey && currentPageKey !== page.key) backStack.push(currentPageKey);
       legacyHop = false;
       contentRoot.hidden = false;
@@ -6878,6 +6890,8 @@
     function handleScopeChange() {
       var next = getCurrentScope();
       if (sameScope(scope, next)) return;
+      if (historyDisclosure) historyDisclosure.open = false;
+      if (historyMount) historyMount.replaceChildren();
       clearFileParticipation();
       codexHistoryPreferenceEpoch += 1;
       codexHistoryPreferenceBusy = false;
@@ -7066,6 +7080,7 @@
       createShell();
       scope = getCurrentScope();
       started = true;
+      if (historyDisclosure) historyDisclosure.addEventListener('toggle', renderImportedHistory);
       if (bridge && typeof bridge.onUnifiedWorkspaceChanged === 'function') {
         try {
           eventUnsubscribe = bridge.onUnifiedWorkspaceChanged(handleWorkspaceEvent);
@@ -7085,6 +7100,8 @@
 
     function destroy() {
       stopped = true;
+      if (historyDisclosure) historyDisclosure.removeEventListener('toggle', renderImportedHistory);
+      if (historyMount) historyMount.replaceChildren();
       if (composerStyleCleanup) composerStyleCleanup();
       clearFileParticipation();
       if (fileParticipationVisibilityHandler) document.removeEventListener('visibilitychange', fileParticipationVisibilityHandler);
