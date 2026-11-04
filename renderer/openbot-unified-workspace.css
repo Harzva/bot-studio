@@ -497,7 +497,7 @@ body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .
 
 /* At narrow workbench widths, give the identity/actions and view controls
    separate rows; the Space label can shrink without hiding its full name. */
-@container workbench (max-width:800px) {
+@container workbench (max-width:1000px) {
   #bot-header:has(.view-switch) {
     height:100px;
     grid-template-columns:minmax(0,1fr) auto;

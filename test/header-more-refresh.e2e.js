@@ -101,6 +101,7 @@ function withFixture(browser, external) {
       await page.keyboard.press('Escape'); await visibility(false);
       assert.equal(await focusId(), 'btn-more');
       await refresh(); await visibility(false);
+      assert.equal(await focusId(), 'btn-more', 'All Bots preserves the exact closed-menu opener');
     });
     await step('Tab to composer, then refresh and Escape: close More without stealing focus', async () => {
       await trigger.press('Enter'); await visibility(true);
@@ -153,6 +154,50 @@ function withFixture(browser, external) {
       await open(); await spaceTrigger.press('Enter'); await visibility(false);
       await selectSpace('alpha'); await refresh(); await visibility(false);
       assert.match(await spaceTrigger.innerText(), /Fixture space alpha/);
+    });
+    await step('Space mode: closed More retains its exact opener; focused Space retains its own opener', async () => {
+      const spaceTrigger = page.locator('#space-mode-trigger');
+      await spaceTrigger.waitFor({ state: 'visible' });
+      await open();
+      await item('btn-jarvis-toggle').press('End');
+      assert.equal(await focusId(), 'btn-market');
+      await page.keyboard.press('Escape'); await visibility(false);
+      assert.equal(await focusId(), 'btn-more');
+      await refresh(); await visibility(false);
+      assert.equal(await focusId(), 'btn-more', 'Space badge must not replace the original More opener');
+      await refresh(); await visibility(false);
+      assert.equal(await focusId(), 'btn-more', 'A repeated refresh must preserve the same opener');
+      await spaceTrigger.focus();
+      assert.equal(await focusId(), 'space-mode-trigger');
+      await refresh(); await visibility(false);
+      assert.equal(await focusId(), 'space-mode-trigger', 'The original Space opener must still be preserved');
+    });
+    await step('Space mode: a surviving sidebar control keeps focus across refresh and Escape', async () => {
+      // Space mode hides the legacy #chat-input. The earlier All Bots group
+      // covers real Tab-to-composer; here keep a visible, surviving control.
+      await trigger.press('Enter'); await visibility(true);
+      await page.locator('#btn-settings').focus();
+      assert.equal(await focusId(), 'btn-settings'); await visibility(true);
+      await refresh(); await visibility(true);
+      assert.equal(await focusId(), 'btn-settings');
+      await page.keyboard.press('Escape'); await visibility(false);
+      assert.equal(await focusId(), 'btn-settings');
+      await refresh(); await visibility(false);
+      assert.equal(await focusId(), 'btn-settings', 'Closed-menu opener recovery must not steal surviving focus');
+    });
+    await step('Original Space opener disappears: production state refresh retains the existing More fallback', async () => {
+      await page.locator('#space-mode-trigger').focus();
+      assert.equal(await focusId(), 'space-mode-trigger');
+      assert.equal(await page.evaluate(() => {
+        const old = document.querySelector('#space-mode-trigger');
+        const state = structuredClone(window.__cuaFixture.state);
+        window.__menuTestState({ ...state, botMode: 'all', activeSpaceId: '', activeId: 'owned_cua' });
+        return !!old && !old.isConnected && !document.querySelector('#space-mode-trigger');
+      }), true, 'The original opener must actually be removed by the product render');
+      await visibility(false);
+      assert.equal(await focusId(), 'btn-more', 'Missing original opener falls back to existing production preference');
+      await refresh(); await visibility(false);
+      assert.equal(await focusId(), 'btn-more');
     });
     assert.deepEqual(report.external, []);
     assert.equal(report.pageErrors.length, 0);

@@ -3510,7 +3510,7 @@ function renderHeader(){
   var headerFocusId=previousHeaderOption?previousHeaderOption.dataset.botId:null;
   if (botNameEdit && $('#bot-header').contains(botNameEdit.input)) return;
   var savedSpacePicker=captureSpaceModePicker();
-  var pickerOpenerFocused=document.activeElement&&/^(space-mode-trigger|btn-more)$/.test(document.activeElement.id);
+  var pickerOpenerId=document.activeElement&&/^(space-mode-trigger|btn-more)$/.test(document.activeElement.id)?document.activeElement.id:'';
   var savedMoreMenu=captureMoreMenu();
   if (moreMenuOpen && !savedMoreMenu) setMoreMenu(false, false);
   var b = activeBot();
@@ -3747,7 +3747,7 @@ function renderHeader(){
   });
   restoreMoreMenu(savedMoreMenu);
   restoreSpaceModePicker(savedSpacePicker);
-  if(pickerOpenerFocused&&document.activeElement===document.body){var pickerOpener=$('#space-mode-trigger')||$('#btn-more');if(pickerOpener)pickerOpener.focus({preventScroll:true});}
+  if(pickerOpenerId&&document.activeElement===document.body){var pickerOpener=document.getElementById(pickerOpenerId)||$('#space-mode-trigger')||$('#btn-more');if(pickerOpener)pickerOpener.focus({preventScroll:true});}
 }
 
 /* One shared character picker, available from the avatar without leaving a chat. */
