@@ -274,6 +274,39 @@ function nasContext() {
   return nasEntryContext;
 }
 let multiCodexHomeManager, codexHomeRuntime;
+let platformAccountClient;
+function platformAccount() {
+  if (!platformAccountClient) {
+    const project = require('./src/platform-sync-projection').createPlatformSyncProjection({
+      getState: () => currentState, getAppearance: () => appearance.view(), getTasks: () => board.list(),
+      getUnifiedService: () => getUnifiedWorkspaceService(), isLocalBot: bot => !isNodeBot(bot.id)
+    });
+    platformAccountClient = new (require('./src/platform-account-client').PlatformAccountClient)({
+      directory: app.getPath('userData') + '.platform-account', url: process.env.OPENBOT_ACCOUNT_URL,
+      safeStorage, assertOpen: assertExecutionOpen,
+      projectLocal: input => project(input),
+      applyPreference: async ({ key, value }) => {
+        assertExecutionOpen();
+        const result = key === 'theme' ? appearance.set(value) : key === 'language' ? appearance.setLanguage(value) :
+          key === 'chatFontSize' ? appearance.setChatTypography({ chatFont: appearance.chatFont, chatFontSize: value }) : { ok: false };
+        if (!result.ok) throw Object.assign(new Error('Preference was not saved'), { code: 'PLATFORM_PREFERENCE_FAILED' });
+        sendWorkbench('appearance:changed', appearance.view());
+      }
+    });
+  }
+  return platformAccountClient;
+}
+app.whenReady().then(() => {
+  if (process.env.OPENBOT_ACCOUNT_URL) setTimeout(() => {
+    try { platformAccount().snapshot().then(state => state.connected ? platformAccountClient.syncNow() : null).catch(() => {}); } catch (_) {}
+  }, 5000).unref();
+});
+const platformSyncTimer = setInterval(() => {
+  if (platformAccountClient && !profileWriteBlocked) platformAccountClient.snapshot().then(state => {
+    if (state.connected) return platformAccountClient.syncNow();
+  }).catch(() => {});
+}, 30000);
+platformSyncTimer.unref();
 let credentialBrokerHost, credentialBrokerTunnel;
 function applicationCredentials() {
   if (!credentialBrokerTunnel) credentialBrokerTunnel = new (require('./src/credential-broker-tunnel').HarzvaCredentialTunnel)();
@@ -4630,6 +4663,13 @@ function registerIpc() {
       return !selected.canceled && selected.filePaths.length === 1 ? selected.filePaths[0] : null;
     }, openExternal: url => shell.openExternal(url), changed: () => sendWorkbench('app-connections:changed', {}) });
   handle('app-connections:action', (_event, request) => applicationActions(request));
+  const platformActions = require('./src/platform-account-actions').createPlatformAccountActions({
+    getClient: platformAccount, defaultDeviceName: () => deviceName().replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 80) || 'OpenBot Mac', assertOpen: assertExecutionOpen, openExternal: url => shell.openExternal(url)
+  });
+  handle('platform-account:action', (event, request) => {
+    if (!event.senderFrame || event.senderFrame !== win.webContents.mainFrame) return { ok: false, code: 'PLATFORM_DENIED' };
+    return platformActions(request);
+  });
   handle('owner-services:action',async(_event,request)=>{try{return await personalOwnerServices().ownerAction(request);}catch(error){return{ok:false,code:error.code||'OWNER_SERVICES_UNAVAILABLE'};}});
   handle('mobile-web:status', () => getMobileWebManager().status());
   handle('native-voice:status', () => getMobileWebManager().nativeStatus());
@@ -7579,7 +7619,7 @@ app.on('before-quit', (event) => {
     }
     const cleanup = [replySpeechCleanup, hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), cliBridge && cliBridge.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(),
-      nodeRouteManager && nodeRouteManager.close(),personalOwnerServicesHost && personalOwnerServicesHost.close(), credentialBrokerHost && credentialBrokerHost.close(), credentialBrokerTunnel && credentialBrokerTunnel.close(),
+      platformAccountClient && platformAccountClient.close(), nodeRouteManager && nodeRouteManager.close(),personalOwnerServicesHost && personalOwnerServicesHost.close(), credentialBrokerHost && credentialBrokerHost.close(), credentialBrokerTunnel && credentialBrokerTunnel.close(),
       multiCodexHomeManager ? multiCodexHomeManager.close() : codexHomeRuntime?.closeAll(),
       agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnectAll(),
       orgWorkspaceServicePromise && orgWorkspaceServicePromise.then(service => service.close(), () => undefined),

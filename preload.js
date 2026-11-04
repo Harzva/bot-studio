@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   info: () => ipcRenderer.invoke('app:info'),
   nodeRouteAction: request => ipcRenderer.invoke('node-route:action',request),
   ownerServicesAction: request => ipcRenderer.invoke('owner-services:action',request),
+  platformAccountAction: request => ipcRenderer.invoke('platform-account:action', request),
   appConnectionsAction: request => ipcRenderer.invoke('app-connections:action', request),
   onAppConnectionsChanged: cb => subscribe('app-connections:changed', cb),
   getAppearance: () => ipcRenderer.invoke('appearance:get'),

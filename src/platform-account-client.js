@@ -1,0 +1,284 @@
+'use strict';
+
+const { randomUUID, randomBytes } = require('node:crypto');
+const { ChatGPTPlanStore } = require('./chatgpt-plan-store');
+const { KINDS, validateRecord, validateRecordId } = require('./platform-sync-schema');
+const clone = value => structuredClone(value);
+const keyOf = (kind, id) => `${kind}:${id}`;
+const fail = (code, message = code) => { throw Object.assign(new Error(message), { code }); };
+const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value);
+const secret = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
+const emptyPartition = () => ({ cursor: 0, records: {}, outbox: [], conflicts: [], enabledKinds: [], pausedKinds: [], manual: {}, published: {}, desired: {}, lastSyncedAt: null });
+const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function serviceUrl(value) {
+  const u = new URL(value);
+  if (u.username || u.password || u.search || u.hash || u.pathname !== '/' ||
+      (u.protocol !== 'https:' && !(u.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(u.hostname)))) fail('PLATFORM_INVALID_SERVICE');
+  return u.origin;
+}
+function account(value) {
+  if (!uuid(value?.id) || value.provider !== 'github' || typeof value.login !== 'string' || value.login.length > 100 || typeof value.displayName !== 'string' || value.displayName.length > 256) fail('PLATFORM_INVALID_RESPONSE');
+  return { id: value.id, provider: 'github', login: value.login, displayName: value.displayName };
+}
+function device(value) {
+  if (!uuid(value?.id) || typeof value.name !== 'string' || value.name.length > 120 || !Number.isSafeInteger(value.createdAt)) fail('PLATFORM_INVALID_RESPONSE');
+  return { id: value.id, name: value.name, createdAt: value.createdAt };
+}
+function record(value) {
+  if (!value || !Number.isSafeInteger(value.seq) || value.seq < 1 || !Number.isSafeInteger(value.rev) || value.rev < 1 || typeof value.tombstone !== 'boolean' || !uuid(value.originDeviceId)) fail('PLATFORM_INVALID_RESPONSE');
+  validateRecordId(value.kind, value.id);
+  if (value.tombstone) { if (value.payload !== null) fail('PLATFORM_INVALID_RESPONSE'); }
+  else validateRecord(value.kind, value.id, value.payload);
+  return clone(value);
+}
+
+// Main-process only. Neither authority tokens nor flow proofs cross the preload.
+// All account data is encrypted locally; replicas never enter an execution store.
+class PlatformAccountClient {
+  constructor({ directory, url, safeStorage, fetchImpl = fetch, assertOpen = () => {}, projectLocal = async () => [], applyPreference = async () => {}, now = Date.now } = {}) {
+    this.url = url ? serviceUrl(url) : null;
+    Object.assign(this, { safeStorage, fetchImpl, assertOpen, projectLocal, applyPreference, now });
+    this.epoch = 0; this.queue = Promise.resolve(); this.controllers = new Set(); this.syncState = 'idle'; this.closed = false;
+    this.store = new ChatGPTPlanStore({ directory, maxBytes: 64 * 1024 * 1024,
+      encrypt: text => { this._encryption(); return safeStorage.encryptString(text); },
+      decrypt: bytes => { this._encryption(); return safeStorage.decryptString(bytes); } });
+  }
+  _encryption() {
+    const safe = this.safeStorage, backend = safe?.getSelectedStorageBackend?.();
+    if (safe?.isEncryptionAvailable?.() !== true || backend === 'basic_text' || (process.platform === 'linux' && (!backend || backend === 'unknown'))) fail('PLATFORM_STORAGE_UNAVAILABLE');
+  }
+  _check(epoch = this.epoch) {
+    if (this.closed || epoch !== this.epoch || this.assertOpen() === false) fail('PLATFORM_CANCELED');
+  }
+  _run(fn) {
+    const epoch = this.epoch;
+    const result = this.queue.catch(() => {}).then(async () => { this._check(epoch); await this._load(); this._check(epoch); return fn(epoch); });
+    this.queue = result.catch(() => {}); return result;
+  }
+  async _load() {
+    if (this.data) return;
+    this._encryption(); await this.store.open();
+    const saved = this.store.read();
+    if (saved && (saved.schema !== 1 || saved.server !== this.url || !uuid(saved.installationId) || !saved.partitions || typeof saved.partitions !== 'object')) fail('PLATFORM_STORAGE_UNAVAILABLE');
+    const next = saved || { schema: 1, server: this.url, installationId: randomUUID(), installationProof: randomBytes(32).toString('base64url'), auth: null, partitions: {} };
+    if (!next.installationProof) next.installationProof = randomBytes(32).toString('base64url');
+    if (!secret(next.installationProof)) fail('PLATFORM_STORAGE_UNAVAILABLE');
+    if (next.auth) { account(next.auth.account); device(next.auth.device); if (!secret(next.auth.token)) fail('PLATFORM_STORAGE_UNAVAILABLE'); }
+    this.data = next;
+  }
+  _save() { this._check(); this.store.write(this.data); }
+  _partition() { const id = this.data.auth?.account.id; if (!id) fail('PLATFORM_SIGN_IN_REQUIRED'); return this.data.partitions[id] ||= emptyPartition(); }
+  _view() {
+    const a = this.data?.auth, p = a ? this._partition() : emptyPartition();
+    const counts = Object.fromEntries(KINDS.map(kind => [kind, Object.values(p.records).filter(r => r.kind === kind && !r.tombstone).length]));
+    return { configured: !!this.url, connected: !!a, account: a ? clone(a.account) : null, device: a ? clone(a.device) : null,
+      flow: this.flow ? clone(this.flow.public) : null, localService: this.url?.startsWith('http:') || false,
+      sync: { state: this.syncState, lastSyncedAt: p.lastSyncedAt, counts, pending: p.outbox.length,
+        enabledKinds: [...p.enabledKinds], conflicts: p.conflicts.map(c => ({ id: c.id, kind: c.local.kind, recordId: c.local.id, reason: c.reason, canKeepLocal: c.reason === 'revision_conflict' && !['task','message'].includes(c.local.kind) })) },
+      devices: clone(this.devicesCache || []), logoutRemotePending: !!this.logoutRemotePending };
+  }
+  snapshot() { if (!this.url) return Promise.resolve({ configured: false, connected: false, account: null, flow: null, sync: { state: 'unconfigured', counts: {}, pending: 0, conflicts: [] }, devices: [] }); return this._run(() => this._view()); }
+  async _http(route, { body, auth = true, epoch = this.epoch } = {}) {
+    this._check(epoch); if (!this.url) fail('PLATFORM_NOT_CONFIGURED');
+    const token = auth ? this.data.auth?.token : null;
+    if (auth && !token) fail('PLATFORM_SIGN_IN_REQUIRED');
+    const controller = new AbortController(); this.controllers.add(controller);
+    const timer = setTimeout(() => controller.abort(), 30000);
+    try {
+      const response = await this.fetchImpl(this.url + route, { method: body === undefined ? 'GET' : 'POST', redirect: 'error', credentials: 'omit',
+        headers: { Accept: 'application/json', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body), signal: controller.signal });
+      this._check(epoch);
+      if (!/^application\/json\b/i.test(response.headers.get('content-type') || '')) fail('PLATFORM_INVALID_RESPONSE');
+      const reader = response.body.getReader(); const chunks = []; let size = 0;
+      for (;;) { const { done, value } = await reader.read(); if (done) break; size += value.byteLength; if (size > 2 * 1024 * 1024) { await reader.cancel(); fail('PLATFORM_INVALID_RESPONSE'); } chunks.push(Buffer.from(value)); }
+      this._check(epoch); const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if (!response.ok) {
+        if (response.status === 401 && auth) { this.data.auth = null; this.devicesCache = []; this.syncState = 'signed_out'; this._save(); }
+        throw Object.assign(new Error('Account request failed'), { code: response.status === 401 ? 'PLATFORM_SIGN_IN_REQUIRED' : 'PLATFORM_REQUEST_FAILED', status: response.status, response: value });
+      }
+      return value;
+    } catch (error) {
+      this._check(epoch);
+      if (error.code?.startsWith('PLATFORM_')) throw error;
+      fail('PLATFORM_OFFLINE');
+    } finally { clearTimeout(timer); this.controllers.delete(controller); }
+  }
+  start({ deviceName = 'OpenBot device' } = {}) { return this._run(async epoch => {
+    if (this.flow && this.now() >= this.flow.public.expiresAt) this.flow = null;
+    if (this.data.auth || this.flow?.public.status === 'pending') return this._view();
+    if (typeof deviceName !== 'string' || !deviceName.trim() || deviceName.length > 80) fail('PLATFORM_INVALID_INPUT');
+    this._save(); // Prove secure persistence before consent.
+    const result = await this._http('/v1/auth/github/start', { body: { deviceName: deviceName.trim(), installationId: this.data.installationId, installationProof: this.data.installationProof }, auth: false, epoch });
+    if (!uuid(result.flowId) || !secret(result.flowProof) || typeof result.userCode !== 'string' || !/^[A-Z0-9-]{4,32}$/.test(result.userCode) || result.verificationUri !== 'https://github.com/login/device' || !Number.isSafeInteger(result.expiresAt) || !Number.isSafeInteger(result.intervalMs) || result.intervalMs < 1000) fail('PLATFORM_INVALID_RESPONSE');
+    this.flow = { proof: result.flowProof, public: { id: result.flowId, userCode: result.userCode, verificationUri: result.verificationUri, expiresAt: result.expiresAt, nextPollAt: this.now() + result.intervalMs, status: 'pending' } };
+    return this._view();
+  }); }
+  poll({ flowId } = {}) { return this._run(async epoch => {
+    const flow = this.flow;
+    if (!flow || flow.public.id !== flowId || flow.public.status !== 'pending') return this._view();
+    if (this.now() >= flow.public.expiresAt) { this.flow = null; return this._view(); }
+    if (this.now() < flow.public.nextPollAt) return this._view();
+    const result = await this._http('/v1/auth/github/poll', { body: { flowId, flowProof: flow.proof }, auth: false, epoch });
+    if (this.flow !== flow) fail('PLATFORM_CANCELED');
+    if (result.status === 'pending') { flow.public.nextPollAt = this.now() + Math.max(1000, Number(result.retryAfterMs) || 5000); return this._view(); }
+    if (['denied', 'expired'].includes(result.status)) { flow.public.status = result.status; flow.proof = null; return this._view(); }
+    if (result.status !== 'authorized' || !secret(result.token)) fail('PLATFORM_INVALID_RESPONSE');
+    this.data.auth = { token: result.token, account: account(result.account), device: device(result.device) }; this.flow = null; this.devicesCache = []; this._partition(); this._save();
+    try { await this._sync(epoch); } catch (error) { if (!this.data.auth) throw error; this.syncState = 'offline'; }
+    return this._view();
+  }); }
+  _abort() { this.epoch++; for (const controller of this.controllers) controller.abort(); }
+  cancel({ flowId } = {}) {
+    const flow = this.flow;
+    if (!flow || flow.public.id !== flowId) return this.snapshot();
+    this.flow = null; this._abort();
+    return this._run(async epoch => { if (flow.proof) await this._http('/v1/auth/github/cancel', { body: { flowId, flowProof: flow.proof }, auth: false, epoch }).catch(() => {}); return this._view(); });
+  }
+  logout({ accountId } = {}) {
+    if (accountId !== undefined && (!uuid(accountId) || this.data && this.data.auth?.account.id !== accountId)) return Promise.reject(Object.assign(new Error('The active account changed'), { code: 'PLATFORM_ACCOUNT_CHANGED' }));
+    this.flow = null; this._abort();
+    return this._run(async epoch => {
+      if (accountId !== undefined && this.data.auth?.account.id !== accountId) fail('PLATFORM_ACCOUNT_CHANGED');
+      this.logoutRemotePending = false;
+      if (this.data.auth) {
+        try { await this._http('/v1/session/logout', { body: {}, epoch }); } catch { this.logoutRemotePending = true; }
+        this._check(epoch); this.data.auth = null; this.devicesCache = []; this.syncState = 'idle'; this._save();
+      }
+      return this._view();
+    });
+  }
+  _enqueue(kind, id, payload, tombstone = false, manual = false) {
+    if (tombstone) validateRecordId(kind, id); else validateRecord(kind, id, payload);
+    const p = this._partition(), key = keyOf(kind, id);
+    if (p.conflicts.some(c => keyOf(c.local.kind, c.local.id) === key)) return;
+    const pending = p.outbox.findLast(op => keyOf(op.kind, op.id) === key);
+    if (pending) {
+      if (!equal(pending.payload, payload) || pending.tombstone !== tombstone) (p.desired ||= {})[key] = { kind, id, payload: clone(payload), tombstone, manual };
+      else { if (p.desired) delete p.desired[key]; if (manual) (p.manual ||= {})[pending.opId] = true; }
+      return; // Keep original receipt identity and persist a successor separately.
+    }
+    const current = p.records[key];
+    if (current?.tombstone && !tombstone) return; // Explicit deletions are never resurrected by projection.
+    if (current && current.tombstone === tombstone && equal(current.payload, payload)) return;
+    const opId = randomUUID();
+    p.outbox.push({ opId, kind, id, baseRev: current?.rev || 0, payload: tombstone ? null : clone(payload), tombstone });
+    if (manual) (p.manual ||= {})[opId] = true;
+  }
+  async _project(epoch) {
+    const p = this._partition(); if (!p.enabledKinds.length) return;
+    const values = await this.projectLocal({ kinds: [...new Set(p.enabledKinds.flatMap(kind => kind === 'setting' ? ['setting','bot'] : kind === 'chat' ? ['chat','message'] : [kind]))], namespace: this.data.installationId }); this._check(epoch);
+    if (!Array.isArray(values) || values.length > 100000) fail('PLATFORM_INVALID_LOCAL_DATA');
+    for (const value of values) {
+      validateRecord(value.kind, value.id, value.payload);
+      const key = keyOf(value.kind, value.id), fingerprint = JSON.stringify(value.payload);
+      // Local fingerprint also records settings applied from the authority, so a
+      // periodic export cannot echo an old local default over a remote update.
+      if (p.published[key] === fingerprint) continue;
+      this._enqueue(value.kind, value.id, value.payload);
+      if (p.outbox.some(op => keyOf(op.kind, op.id) === key && equal(op.payload, value.payload)) || equal(p.records[key]?.payload, value.payload)) p.published[key] = fingerprint;
+    }
+    this._save();
+  }
+  async _applySettings(epoch) {
+    const p = this._partition(); if (!p.enabledKinds.includes('setting')) return;
+    for (const r of Object.values(p.records)) {
+      if (r.kind !== 'setting' || r.tombstone || p.outbox.some(op => op.kind === 'setting' && op.id === r.id) || p.conflicts.some(c => c.local.kind === 'setting' && c.local.id === r.id)) continue;
+      const fingerprint = JSON.stringify(r.payload);
+      if (p.published[keyOf(r.kind, r.id)] === fingerprint) continue;
+      this._check(epoch); await this.applyPreference(r.payload); this._check(epoch); p.published[keyOf(r.kind, r.id)] = fingerprint;
+    }
+  }
+  async _sync(epoch) {
+    const auth = this.data.auth; if (!auth) fail('PLATFORM_SIGN_IN_REQUIRED');
+    this.syncState = 'syncing';
+    try {
+      const session = await this._http('/v1/session', { epoch });
+      if (account(session.account).id !== auth.account.id || device(session.device).id !== auth.device.id) fail('PLATFORM_INVALID_RESPONSE');
+      auth.account = account(session.account); auth.device = device(session.device);
+      await this._project(epoch);
+      const p = this._partition();
+      while (p.outbox.length) {
+        this._check(epoch); const index = p.outbox.findIndex(op => !(p.pausedKinds || []).includes(op.kind === 'bot' ? 'setting' : op.kind === 'message' ? 'chat' : op.kind) || p.manual?.[op.opId]);
+        if (index < 0) break;
+        const op = p.outbox[index];
+        try {
+          const result = await this._http('/v1/sync/write', { body: op, epoch }); const r = record(result.record);
+          if (r.kind !== op.kind || r.id !== op.id) fail('PLATFORM_INVALID_RESPONSE');
+          p.records[keyOf(r.kind, r.id)] = r; p.outbox.splice(index, 1);
+          const next = p.desired?.[keyOf(r.kind, r.id)];
+          if (next) { delete p.desired[keyOf(r.kind, r.id)]; this._enqueue(next.kind, next.id, next.payload, next.tombstone, next.manual === true); }
+          if (p.manual) delete p.manual[op.opId];
+          this._save();
+        } catch (error) {
+          if (error.status === 409 || error.status === 403) {
+            const remote = error.response?.record ? record(error.response.record) : p.records[keyOf(op.kind, op.id)] || null;
+            const successor = p.desired?.[keyOf(op.kind, op.id)]; if (successor) delete p.desired[keyOf(op.kind, op.id)];
+            p.conflicts.push({ id: op.opId, local: { ...clone(op), ...(successor ? { payload: successor.payload, tombstone: successor.tombstone } : {}) }, remote, reason: error.response?.error || 'write_denied' }); p.outbox.splice(index, 1); this._save();
+          } else throw error;
+        }
+      }
+      for (let page = 0; page < 1000; page++) {
+        const result = await this._http(`/v1/sync/changes?after=${p.cursor}&limit=100`, { epoch });
+        if (!Array.isArray(result.changes) || !Number.isSafeInteger(result.cursor) || result.cursor < p.cursor || typeof result.hasMore !== 'boolean') fail('PLATFORM_INVALID_RESPONSE');
+        let previous = p.cursor;
+        for (const value of result.changes) {
+          const r = record(value); if (r.seq !== previous + 1 || r.seq > result.cursor) fail('PLATFORM_INVALID_RESPONSE'); previous = r.seq;
+          const key = keyOf(r.kind, r.id); if (!p.records[key] || p.records[key].rev < r.rev) p.records[key] = r;
+        }
+        if (result.cursor !== previous || (result.hasMore && result.cursor === p.cursor)) fail('PLATFORM_INVALID_RESPONSE');
+        p.cursor = result.cursor; this._save();
+        if (!result.hasMore) break;
+        if (page === 999) fail('PLATFORM_SYNC_LIMIT');
+      }
+      await this._applySettings(epoch); this._check(epoch); p.lastSyncedAt = this.now(); this.syncState = p.conflicts.length ? 'conflict' : 'synced'; this._save();
+    } catch (error) { this.syncState = this.data.auth ? (error.code === 'PLATFORM_OFFLINE' ? 'offline' : 'error') : 'signed_out'; throw error; }
+  }
+  syncNow() { return this._run(async epoch => { await this._sync(epoch); return this._view(); }); }
+  publishLocal({ kinds } = {}) { return this._run(async epoch => {
+    if (!Array.isArray(kinds) || kinds.some(k => !['setting', 'chat', 'task'].includes(k)) || new Set(kinds).size !== kinds.length) fail('PLATFORM_INVALID_INPUT');
+    const p = this._partition(); p.pausedKinds = [...new Set([...(p.pausedKinds || []), ...p.enabledKinds.filter(kind => !kinds.includes(kind))])].filter(kind => !kinds.includes(kind)); p.enabledKinds = [...kinds]; this._save(); await this._sync(epoch); return this._view();
+  }); }
+  savePreference({ key, value } = {}) { return this._run(async epoch => {
+    validateRecord('setting', key, { key, value }); const p = this._partition();
+    if (p.conflicts.some(c => c.local.kind === 'setting' && c.local.id === key)) fail('PLATFORM_RESOLVE_CONFLICT_FIRST');
+    this._enqueue('setting', key, { key, value }, false, true); this._save();
+    await this.applyPreference({ key, value }); this._check(epoch); p.published[keyOf('setting', key)] = JSON.stringify({ key, value }); this._save();
+    await this._sync(epoch); return this._view();
+  }); }
+  records({ kind, chatId } = {}) { return this._run(() => {
+    if (!KINDS.includes(kind) || chatId !== undefined && typeof chatId !== 'string') fail('PLATFORM_INVALID_INPUT');
+    return { records: Object.values(this._partition().records).filter(r => r.kind === kind && !r.tombstone && (!chatId || r.payload.chatId === chatId)).map(r => ({ id: r.id, kind: r.kind, payload: clone(r.payload), updatedAt: r.payload.updatedAt || r.payload.createdAt || null, originDeviceId: r.originDeviceId })) };
+  }); }
+  devices() { return this._run(async epoch => {
+    const result = await this._http('/v1/devices', { epoch }); if (!Array.isArray(result.devices)) fail('PLATFORM_INVALID_RESPONSE');
+    this.devicesCache = result.devices.map(device); return { devices: clone(this.devicesCache) };
+  }); }
+  revokeDevice({ deviceId } = {}) { return this._run(async epoch => {
+    if (!uuid(deviceId)) fail('PLATFORM_INVALID_INPUT');
+    await this._http('/v1/devices/revoke', { body: { deviceId }, epoch });
+    if (this.data.auth.device.id === deviceId) { this.data.auth = null; this._save(); }
+    this.devicesCache = (this.devicesCache || []).filter(d => d.id !== deviceId); return this._view();
+  }); }
+  resolveConflict({ id, choice } = {}) { return this._run(async epoch => {
+    const p = this._partition(), conflict = p.conflicts.find(c => c.id === id);
+    if (!conflict || !['remote', 'local'].includes(choice)) fail('PLATFORM_INVALID_INPUT');
+    const key = keyOf(conflict.local.kind, conflict.local.id);
+    if (choice === 'local') {
+      if (conflict.reason !== 'revision_conflict' || ['message', 'task'].includes(conflict.local.kind)) fail('PLATFORM_CONFLICT_READ_ONLY');
+      const latest = p.records[key], opId = randomUUID(); const { manual: ignored, ...local } = conflict.local;
+      p.outbox.push({ ...local, opId, baseRev: latest?.rev || conflict.remote?.rev || 0 }); (p.manual ||= {})[opId] = true;
+    } else if (conflict.remote && (!p.records[key] || p.records[key].rev < conflict.remote.rev)) p.records[key] = conflict.remote;
+    if (choice === 'remote') {
+      const selected = p.records[key];
+      if (selected?.kind === 'setting' && !selected.tombstone) { await this.applyPreference(selected.payload); this._check(epoch); }
+      const locals = await this.projectLocal({ kinds: [...new Set(p.enabledKinds.flatMap(kind => kind === 'setting' ? ['setting','bot'] : kind === 'chat' ? ['chat','message'] : [kind]))], namespace: this.data.installationId });
+      this._check(epoch); const local = locals.find(value => keyOf(value.kind,value.id) === key);
+      if (local) p.published[key] = JSON.stringify(local.payload);
+      if (p.desired) delete p.desired[key]; if (p.manual) delete p.manual[conflict.local.opId];
+    }
+    p.conflicts = p.conflicts.filter(c => c !== conflict); this._save(); await this._sync(epoch); return this._view();
+  }); }
+  async close() { if (this.closed) return; this._abort(); this.closed = true; await this.queue.catch(() => {}); await this.store.close(); }
+}
+module.exports = { PlatformAccountClient, serviceUrl };

@@ -1,0 +1,143 @@
+.openbot-platform-account {
+  box-sizing: border-box;
+  width: min(580px, calc(100vw - 32px));
+  max-height: min(720px, calc(100vh - 40px));
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-soft);
+  border-radius: 11px;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 18%);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: start;
+}
+.openbot-platform-account[open] { display: flex; flex-direction: column; }
+.openbot-platform-account::backdrop { background: var(--mac-scrim, rgb(0 0 0 / 58%)); }
+.openbot-platform-account .pa-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.openbot-platform-account h2,
+.openbot-platform-account h3 { margin: 0; font-weight: 600; color: var(--text); }
+.openbot-platform-account h2 { font-size: 17px; }
+.openbot-platform-account h3 { font-size: 14px; }
+.openbot-platform-account .pa-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 20px 18px;
+  scrollbar-gutter: stable;
+}
+.openbot-platform-account .pa-body > .pa-note:first-child { margin-top: 0; }
+.openbot-platform-account .pa-note {
+  margin: 5px 0 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.openbot-platform-account .pa-feedback:not(:empty) {
+  flex: none;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.openbot-platform-account .pa-feedback[data-state='error'] { color: var(--danger); }
+.openbot-platform-account .pa-section + .pa-section { margin-top: 17px; }
+.openbot-platform-account .pa-section > h3 { margin-bottom: 5px; }
+.openbot-platform-account .pa-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 10px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.openbot-platform-account .pa-count { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.openbot-platform-account .pa-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+.openbot-platform-account .pa-body > .pa-row { margin-bottom: 14px; }
+.openbot-platform-account .pa-row-copy { min-width: 0; overflow-wrap: anywhere; }
+.openbot-platform-account .pa-row-copy > strong { font-weight: 550; }
+.openbot-platform-account .pa-row-copy > .pa-note { margin-top: 2px; }
+.openbot-platform-account :is(.pa-actions, .pa-code-row) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.openbot-platform-account .pa-section > :is(.pa-actions, .pa-code-row, button) { margin-top: 11px; }
+.openbot-platform-account .pa-row > .pa-actions { justify-content: flex-end; }
+.openbot-platform-account .pa-row > button { flex: none; }
+.openbot-platform-account .pa-scope { display: flex; flex-wrap: wrap; gap: 5px; margin: 10px 0; padding: 0; list-style: none; }
+.openbot-platform-account .pa-scope li { padding: 2px 8px; border: 1px solid var(--border-soft); border-radius: 5px; }
+.openbot-platform-account .pa-code {
+  display: block;
+  padding: 6px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 5px;
+  font-size: 16px;
+  letter-spacing: .04em;
+  user-select: all;
+}
+.openbot-platform-account .pa-publish-choices { min-width: 0; border: 0; margin: 11px 0 0; padding: 0; }
+.openbot-platform-account .pa-publish-choices legend { padding: 0; font-weight: 550; }
+.openbot-platform-account .pa-choice { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin-inline-end: 18px; }
+.openbot-platform-account .pa-choice input { accent-color: var(--accent); }
+.openbot-platform-account .pa-record-title { margin-top: 9px; overflow-wrap: anywhere; }
+.openbot-platform-account .pa-record-text { margin: 5px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.openbot-platform-account .pa-details { margin-top: 5px; }
+.openbot-platform-account .pa-details summary { cursor: pointer; width: fit-content; color: var(--text-2); }
+.openbot-platform-account button.btn {
+  min-height: 30px;
+  padding: 4px 10px;
+  gap: 6px;
+  white-space: normal;
+  color: var(--text);
+  background: var(--bg-hover);
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  box-shadow: none;
+  font: inherit;
+}
+.openbot-platform-account button.pa-primary {
+  color: white;
+  background: var(--mac-action, var(--accent));
+  border-color: transparent;
+  font-weight: 600;
+  /* Match the scope checkbox immediately; a newly enabled action must look available. */
+  transition: none;
+}
+.openbot-platform-account .pa-nav button { border-color: transparent; background: transparent; }
+.openbot-platform-account .pa-nav button[aria-current='page'] { background: var(--bg-hover); font-weight: 600; }
+.openbot-platform-account button:not(:disabled):hover { filter: brightness(.96); }
+.openbot-platform-account .pa-nav button:not(:disabled):hover { background: var(--bg-hover); }
+.openbot-platform-account button:disabled { opacity: .55; cursor: default; }
+.openbot-platform-account button.pa-primary:disabled { color: var(--text-2); background: var(--bg-hover); border-color: var(--border-soft); opacity: 1; }
+.openbot-platform-account :is(button, input, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 520px) {
+  .openbot-platform-account { width: calc(100vw - 20px); max-height: calc(100vh - 20px); }
+  .openbot-platform-account :is(.pa-header, .pa-body, .pa-feedback:not(:empty)) { padding-inline: 13px; }
+  .openbot-platform-account .pa-row { flex-wrap: wrap; }
+  .openbot-platform-account .pa-row > .pa-actions { justify-content: flex-start; }
+}
+.openbot-platform-account .pa-select {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 3px 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  background: var(--bg-hover);
+  color: var(--text);
+  font: inherit;
+}
+.openbot-platform-account .pa-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

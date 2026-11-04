@@ -1,0 +1,128 @@
+#sidebar .ob-sidebar-window-space { display: none; }
+.desktop #sidebar .ob-sidebar-window-space {
+  display: block;
+  flex: 0 0 42px;
+  -webkit-app-region: drag;
+}
+#sidebar .ob-sidebar-account-footer {
+  flex: 0 0 auto;
+  margin-top: auto;
+  padding: 1px 8px 8px;
+  border-top: 1px solid var(--border-soft);
+}
+#sidebar .ob-sidebar-brand {
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 8px 5px;
+  gap: 6px;
+  -webkit-app-region: no-drag;
+}
+#sidebar .ob-sidebar-brand .logo,
+#sidebar .ob-sidebar-brand .logo img,
+#sidebar .ob-sidebar-brand .logo svg {
+  width: 20px;
+  height: 18px;
+  flex-basis: 20px;
+}
+#sidebar .ob-sidebar-brand .name { color: var(--text-2); font-size: 12px; font-weight: 600; }
+#sidebar .ob-sidebar-brand #app-ver { margin-inline-start: auto; color: var(--text-3); font-size: 10px; white-space: nowrap; }
+#ob-sidebar-account { min-width: 0; }
+#ob-sidebar-account .ob-account-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+#ob-sidebar-account .ob-account-trigger:is(:hover, [aria-expanded='true']):not(:disabled) { background: var(--bg-hover); }
+#ob-sidebar-account .ob-account-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#ob-sidebar-account .ob-account-trigger:disabled { cursor: default; }
+.ob-account-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--mac-inset);
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+[data-account-state='connected'] .ob-account-avatar { background: var(--accent-soft); color: var(--accent); }
+[data-account-state='signed-out'] .ob-account-name { color: var(--accent); }
+.ob-account-words { display: grid; min-width: 0; flex: 1 1 auto; gap: 1px; }
+.ob-account-name,
+.ob-account-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-account-name { font-size: 13px; line-height: 17px; font-weight: 600; }
+.ob-account-meta { font-size: 11px; line-height: 15px; color: var(--text-2); }
+.ob-account-arrow { display: grid; place-items: center; flex: 0 0 14px; color: var(--text-2); }
+.ob-account-arrow svg { width: 14px; height: 14px; }
+#sidebar[data-compact='true'] .ob-sidebar-account-footer { padding: 4px 6px 8px; }
+#sidebar[data-compact='true'] .ob-sidebar-brand { flex-direction: column; gap: 1px; padding: 2px 0; }
+#sidebar[data-compact='true'] .ob-sidebar-brand .logo { flex-basis: 18px; }
+#sidebar[data-compact='true'] .ob-sidebar-brand #app-ver { display: block; margin-inline-start: 0; line-height: 13px; }
+#sidebar[data-compact='true'] .ob-account-trigger { justify-content: center; min-height: 40px; padding: 4px; }
+#sidebar[data-compact='true'] .ob-account-words,
+#sidebar[data-compact='true'] .ob-account-arrow { display: none; }
+.ob-account-menu {
+  position: fixed;
+  z-index: 1400;
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid var(--border-soft);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 5px 20px rgb(0 0 0 / 14%);
+  -webkit-app-region: no-drag;
+}
+.ob-account-menu[hidden] { display: none; }
+.ob-account-menu-heading {
+  display: grid;
+  gap: 1px;
+  padding: 6px 8px;
+  margin-bottom: 3px;
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--text-2);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.ob-account-menu-heading strong { color: var(--text); font-size: 13px; }
+.ob-account-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+.ob-account-menu-item:not(:disabled):is(:hover, :focus-visible) { background: var(--bg-hover); }
+.ob-account-menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ob-account-menu-item:disabled { color: var(--text-3); opacity: 1; cursor: default; }
+.ob-account-menu-note { margin-inline-start: auto; font-size: 11px; }
+.ob-account-provider-icon {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: url('assets/app-logos/github.svg') center / contain no-repeat;
+}

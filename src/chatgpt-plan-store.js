@@ -12,9 +12,9 @@ const identity = stat => [stat.dev, stat.ino, stat.uid, stat.mode, stat.nlink, s
 // Tokens are encrypted by Electron safeStorage in the main process. There is
 // deliberately no plaintext fallback and no backup of rotating refresh tokens.
 class ChatGPTPlanStore {
-  constructor({ directory, encrypt, decrypt } = {}) {
-    if (!path.isAbsolute(directory || '') || typeof encrypt !== 'function' || typeof decrypt !== 'function') throw failure();
-    Object.assign(this, { directory, encrypt, decrypt });
+  constructor({ directory, encrypt, decrypt, maxBytes = MAX_BYTES } = {}) {
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < MAX_BYTES || maxBytes > 128 * 1024 * 1024 || !path.isAbsolute(directory || '') || typeof encrypt !== 'function' || typeof decrypt !== 'function') throw failure();
+    Object.assign(this, { directory, encrypt, decrypt, maxBytes });
     this.file = path.join(directory, 'accounts.enc');
     this.closed = false;
   }
@@ -42,7 +42,7 @@ class ChatGPTPlanStore {
     try {
       fd = fs.openSync(this.file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
       const stat = fs.fstatSync(fd);
-      if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid() || (stat.mode & 0o777) !== 0o600 || stat.size > MAX_BYTES) throw failure();
+      if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid() || (stat.mode & 0o777) !== 0o600 || stat.size > this.maxBytes) throw failure();
       const bytes = fs.readFileSync(fd);
       this.guard();
       if (identity(stat) !== identity(fs.fstatSync(fd)) || identity(stat) !== identity(fs.lstatSync(this.file))) throw failure();
@@ -61,7 +61,7 @@ class ChatGPTPlanStore {
       const bytes = Buffer.from(envelope.ciphertext, 'base64');
       if (!bytes.length || bytes.toString('base64') !== envelope.ciphertext) throw failure();
       const text = this.decrypt(bytes);
-      if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_BYTES) throw failure();
+      if (typeof text !== 'string' || Buffer.byteLength(text) > this.maxBytes) throw failure();
       return JSON.parse(text);
     } catch (_) { throw failure(); }
   }
@@ -71,11 +71,11 @@ class ChatGPTPlanStore {
       this.guard();
       const previous = this.readRaw();
       const text = JSON.stringify(value);
-      if (Buffer.byteLength(text) > MAX_BYTES / 2) throw failure();
+      if (Buffer.byteLength(text) > this.maxBytes / 2) throw failure();
       const encrypted = this.encrypt(text);
       if (!Buffer.isBuffer(encrypted) || !encrypted.length) throw failure();
       const bytes = Buffer.from(JSON.stringify({ schema: 1, ciphertext: encrypted.toString('base64') }) + '\n');
-      if (bytes.length > MAX_BYTES) throw failure();
+      if (bytes.length > this.maxBytes) throw failure();
       temp = path.join(this.directory, '.accounts-' + crypto.randomBytes(12).toString('hex'));
       fd = fs.openSync(temp, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY | fs.constants.O_NOFOLLOW, 0o600);
       fs.writeFileSync(fd, bytes); fs.fsyncSync(fd); fs.closeSync(fd); fd = undefined;

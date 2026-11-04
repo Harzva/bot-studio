@@ -1,0 +1,198 @@
+(function (root) {
+  'use strict';
+  const doc = root.document;
+  let mounted = false;
+  const tr = (zh, en) => /^en\b/i.test(doc.documentElement.lang) ? en : zh;
+  const icon = (path) => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + path + '</svg>';
+  const person = icon('<circle cx="12" cy="8" r="3.25"/><path d="M5 20v-1.5a5.5 5.5 0 0 1 5.5-5.5h3a5.5 5.5 0 0 1 5.5 5.5V20"/>');
+  const chevron = icon('<path d="m8 10 4 4 4-4"/>');
+  function el(tag, className, text) {
+    const node = doc.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  function accountView(value) {
+    if (!value || typeof value.configured !== 'boolean' || typeof value.connected !== 'boolean') return { state: 'unavailable' };
+    const account = value.account;
+    if (!value.connected) return { state: value.configured ? 'signed-out' : 'unconfigured' };
+    if (!account || account.provider !== 'github' || typeof account.id !== 'string' || !account.id || typeof account.login !== 'string') return { state: 'unavailable' };
+    return { state: 'connected', id: account.id, login: account.login.slice(0, 100), displayName: typeof account.displayName === 'string' ? account.displayName.slice(0, 256) : '' };
+  }
+  function initial(value) {
+    return Array.from(value.trim())[0]?.toLocaleUpperCase() || '?';
+  }
+  function mount({ target, bridge, openSettings }) {
+    if (mounted || !target) return;
+    mounted = true;
+    const sidebar = target.closest('#sidebar');
+    const trigger = el('button', 'ob-account-trigger');
+    trigger.id = 'ob-sidebar-account-trigger';
+    trigger.type = 'button';
+    trigger.setAttribute('aria-haspopup', 'menu');
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.setAttribute('aria-controls', 'ob-sidebar-account-menu');
+    const avatar = el('span', 'ob-account-avatar');
+    avatar.setAttribute('aria-hidden', 'true');
+    const words = el('span', 'ob-account-words');
+    const name = el('strong', 'ob-account-name');
+    const meta = el('span', 'ob-account-meta');
+    const arrow = el('span', 'ob-account-arrow');
+    arrow.innerHTML = chevron;
+    words.append(name, meta);
+    trigger.append(avatar, words, arrow);
+    target.append(trigger);
+    const menu = el('div', 'ob-account-menu');
+    menu.id = 'ob-sidebar-account-menu';
+    menu.setAttribute('role', 'menu');
+    menu.hidden = true;
+    doc.body.append(menu);
+    let view = { state: 'loading' }, sequence = 0, pendingRefresh = null;
+    let menuItems = [];
+
+    function hide(restoreFocus) {
+      if (menu.hidden) return;
+      menu.hidden = true;
+      trigger.setAttribute('aria-expanded', 'false');
+      menuItems = [];
+      menu.replaceChildren();
+      if (restoreFocus && trigger.isConnected && trigger.getClientRects().length) trigger.focus({ preventScroll: true });
+    }
+    function paint(next) {
+      const changed = next.state !== view.state || next.id !== view.id || next.login !== view.login || next.displayName !== view.displayName;
+      if (changed) hide(menu.contains(doc.activeElement));
+      view = next;
+      target.dataset.accountState = view.state;
+      const connected = view.state === 'connected';
+      const login = connected && view.login ? '@' + view.login : '';
+      const title = connected ? view.displayName || login || 'GitHub' : view.state === 'signed-out' ? tr('登录 OpenBot', 'Sign in to OpenBot') : tr('OpenBot 账号', 'OpenBot account');
+      const subtitle = connected ? [login, 'GitHub'].filter(Boolean).join(' · ')
+        : view.state === 'signed-out' ? tr('选择登入方式', 'Choose sign-in method')
+        : view.state === 'loading' ? tr('正在检查登录', 'Checking sign-in')
+        : view.state === 'unconfigured' ? tr('账户服务未配置', 'Account service not configured')
+        : tr('暂时无法读取账号', 'Account temporarily unavailable');
+      if (connected) avatar.textContent = initial(view.displayName || view.login);
+      else if (!avatar.firstElementChild) avatar.innerHTML = person;
+      name.textContent = title;
+      meta.textContent = subtitle;
+      trigger.title = [title, subtitle].filter(Boolean).join(' · ');
+      trigger.setAttribute('aria-label', trigger.title);
+      trigger.disabled = view.state === 'loading';
+    }
+    async function refresh(force = false) {
+      if ((!force && pendingRefresh) || !target.isConnected) return;
+      if (!bridge || typeof bridge.platformAccountAction !== 'function') { paint({ state: 'unconfigured' }); return; }
+      const current = ++sequence;
+      pendingRefresh = current;
+      try {
+        const result = await bridge.platformAccountAction({ action: 'status', input: {} });
+        if (current === sequence) paint(result && result.ok === true ? accountView(result.status || result) : { state: 'unavailable' });
+      } catch (_) {
+        if (current === sequence) paint({ state: 'unavailable' });
+      } finally { if (pendingRefresh === current) pendingRefresh = null; }
+    }
+    function openAccount(initialAction) {
+      const expectedAccountId = view.state === 'connected' ? view.id : undefined;
+      hide(false);
+      if (root.OpenBotPlatformAccount) root.OpenBotPlatformAccount.open({ bridge, returnFocus: trigger, initialAction, expectedAccountId });
+    }
+    function item(key, title, action, options = {}) {
+      const control = el('button', 'ob-account-menu-item');
+      control.type = 'button';
+      control.tabIndex = -1;
+      control.dataset.accountAction = key;
+      control.setAttribute('role', 'menuitem');
+      if (options.github) {
+        const mark = el('span', 'ob-account-provider-icon');
+        mark.setAttribute('aria-hidden', 'true');
+        control.append(mark);
+      }
+      control.append(el('span', '', title));
+      if (options.note) control.append(el('small', 'ob-account-menu-note', options.note));
+      if (options.disabled) {
+        control.disabled = true;
+        control.setAttribute('aria-disabled', 'true');
+      } else {
+        menuItems.push(control);
+        control.addEventListener('click', action);
+      }
+      menu.append(control);
+    }
+    function place() {
+      if (menu.hidden) return;
+      const rect = trigger.getBoundingClientRect();
+      if (!rect.width || !rect.height) { hide(false); return; }
+      const width = Math.min(Math.max(218, rect.width), root.innerWidth - 16);
+      menu.style.width = width + 'px';
+      menu.style.left = Math.min(Math.max(8, rect.left), root.innerWidth - width - 8) + 'px';
+      const down = root.innerHeight - rect.bottom - 14;
+      const up = rect.top - 14;
+      const height = menu.scrollHeight;
+      const below = down >= height || down >= up;
+      menu.style.maxHeight = Math.max(45, below ? down : up) + 'px';
+      menu.style.top = (below ? rect.bottom + 5 : Math.max(8, rect.top - menu.offsetHeight - 5)) + 'px';
+    }
+    function show(last = false) {
+      if (trigger.disabled || !menu.hidden) return;
+      const methods = view.state === 'signed-out';
+      const title = methods ? tr('登入方式', 'Sign-in method') : tr('OpenBot 账号', 'OpenBot account');
+      menu.setAttribute('aria-label', title);
+      const heading = el('div', 'ob-account-menu-heading');
+      heading.setAttribute('aria-hidden', 'true');
+      if (view.state === 'connected') heading.append(el('strong', '', name.textContent), el('span', '', meta.textContent));
+      else heading.textContent = title;
+      menu.append(heading);
+      if (methods) {
+        item('github', 'GitHub', () => openAccount('github'), { github: true });
+        item('google', 'Google', null, { disabled: true, note: tr('稍后支持', 'Coming later') });
+      } else if (view.state === 'connected') {
+        item('account', tr('账号与同步', 'Account and sync'), () => openAccount());
+        if (typeof openSettings === 'function') item('settings', tr('设置', 'Settings'), () => { hide(true); openSettings(); });
+        item('switch', tr('切换账号', 'Switch account'), () => openAccount('switch'));
+        item('logout', tr('退出登录', 'Sign out'), () => openAccount('logout'));
+      } else {
+        item('account', tr('查看账号状态', 'View account status'), () => openAccount());
+      }
+      menu.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      place();
+      (last ? menuItems.at(-1) : menuItems[0])?.focus({ preventScroll: true });
+    }
+    trigger.addEventListener('click', () => menu.hidden ? show() : hide(true));
+    trigger.addEventListener('keydown', event => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault(); event.stopPropagation(); show(event.key === 'ArrowUp');
+      } else if (event.key === 'Escape' && !menu.hidden) {
+        event.preventDefault(); event.stopPropagation(); hide(true);
+      }
+    });
+    menu.addEventListener('keydown', event => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); hide(true); return; }
+      if (event.key === 'Tab') { hide(true); return; }
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault(); event.stopPropagation();
+      const index = menuItems.indexOf(doc.activeElement);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? menuItems.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + menuItems.length) % menuItems.length;
+      menuItems[next]?.focus({ preventScroll: true });
+    });
+    doc.addEventListener('pointerdown', event => {
+      if (!menu.hidden && !menu.contains(event.target) && !trigger.contains(event.target)) hide(false);
+    });
+    doc.addEventListener('focusin', event => {
+      if (!menu.hidden && !menu.contains(event.target) && !trigger.contains(event.target)) hide(false);
+    });
+    doc.addEventListener('openbot:platform-account-status', event => { ++sequence; paint(accountView(event.detail)); });
+    doc.addEventListener('openbot:platform-account-closed', () => void refresh(true));
+    root.addEventListener('resize', place);
+    if (root.ResizeObserver && sidebar) new root.ResizeObserver(place).observe(sidebar);
+    if (root.MutationObserver) new root.MutationObserver(() => { hide(menu.contains(doc.activeElement)); paint(view); }).observe(doc.documentElement, { attributeFilter: ['lang'] });
+    root.addEventListener('blur', () => hide(false));
+    root.addEventListener('focus', () => void refresh());
+    root.setInterval(() => { if (!doc.hidden) void refresh(); }, 10000);
+    paint(view);
+    void refresh();
+  }
+  root.OpenBotAccountSidebar = Object.freeze({ mount });
+})(window);
