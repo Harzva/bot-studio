@@ -5,7 +5,8 @@ const fields = ['botId', 'runId', 'sourceMessageId', 'hostId'];
 // Host-only adapter. The caller supplies a persisted-source guard and explicit
 // opt-in; model arguments cannot select authority or install/enable a plugin.
 async function createNativeMacComputerTurn({ enabled, bot, scope, assertOwner, computer,
-  nodePath, signal, approve, onEvent, trackDependency, abortRun } = {}) {
+  nodePath, signal, approve, onEvent, trackDependency, abortRun, backend = 'mac' } = {}) {
+  if (!['mac', 'cua'].includes(backend)) fail('MAC_COMPUTER_BACKEND_INVALID');
   if (enabled !== true) fail('MAC_COMPUTER_OPT_IN_REQUIRED');
   if (!scope || fields.some(k => typeof scope[k] !== 'string' || !scope[k]) ||
       scope.botId !== bot?.id || typeof assertOwner !== 'function' ||
@@ -21,12 +22,15 @@ async function createNativeMacComputerTurn({ enabled, bot, scope, assertOwner, c
   }
   guard();
   const status = computer.status();
-  if (status.enabled !== true || !status.releaseDigest || !Number.isSafeInteger(status.epoch)) fail('MAC_COMPUTER_PLUGIN_DISABLED');
-  const generation = [status.epoch, status.releaseDigest];
+  const identity = value => backend === 'cua' ? [value.driverVersion, value.binarySha256] : [value.epoch, value.releaseDigest];
+  if (status.enabled !== true || (backend === 'cua'
+    ? status.driverVersion !== '0.38.0' || !/^[a-f0-9]{64}$/.test(status.binarySha256 || '')
+    : !status.releaseDigest || !Number.isSafeInteger(status.epoch))) fail('MAC_COMPUTER_PLUGIN_DISABLED');
+  const generation = identity(status);
   const live = () => {
     guard();
     const value = computer.status();
-    if (!value.enabled || value.epoch !== generation[0] || value.releaseDigest !== generation[1]) fail('MAC_COMPUTER_GENERATION_CHANGED');
+    if (!value.enabled || JSON.stringify(identity(value)) !== JSON.stringify(generation)) fail('MAC_COMPUTER_GENERATION_CHANGED');
   };
   let abortRequested = false;
   const requestAbortOnce = () => {
@@ -40,9 +44,9 @@ async function createNativeMacComputerTurn({ enabled, bot, scope, assertOwner, c
   };
   const sessionBinding = bot.executorBinding && Object.fromEntries(Object.entries(bot.executorBinding).filter(([key]) => !['revision', 'generation'].includes(key)));
   const bridge = await createNativeMacComputerTools({ ...owner, nodePath, signal: bound,
-    guard: live, sessionScope: { botId: owner.botId, hostId: owner.hostId, generation, agent: bot.agent, workspaceBinding: bot.workspaceBinding, executorBinding: sessionBinding, permissionRevision: bot.permissionRevision, settingsRevision: bot.settingsRevision }, onEvent, trackDependency,
+    guard: live, sessionScope: { backend, botId: owner.botId, hostId: owner.hostId, generation, agent: bot.agent, workspaceBinding: bot.workspaceBinding, executorBinding: sessionBinding, permissionRevision: bot.permissionRevision, settingsRevision: bot.settingsRevision }, onEvent, trackDependency,
     abortRun: requestAbortOnce,
-    invoke: (args, context) => {
+    [backend === 'cua' ? 'cuaInvoke' : 'invoke']: (args, context) => {
       live();
       if (context.botId !== owner.botId || context.runId !== owner.runId) fail('MAC_COMPUTER_OWNER_CHANGED');
       return computer.invoke(args, { ...context, ...owner, turnSignal: bound, guard: live, approve });

@@ -104,9 +104,9 @@ function claimMacComputerAuthority(bot, lease, request) {
 // A private per-turn MCP adapter over the same policy used by PI and DSH. The
 // native driver remains in the host; neither MCP arguments nor CLI config can
 // choose a PID, a helper executable, another BOT or a different execution host.
-async function createNativeMacComputerTools({ botId, runId, invoke, appUseInvoke, close, guard, signal, nodePath,
+async function createNativeMacComputerTools({ botId, runId, invoke, appUseInvoke, cuaInvoke, close, guard, signal, nodePath,
   onEvent, abortRun, trackDependency, sessionScope, toolTimeoutMs } = {}) {
-  if (!botId || !runId || typeof invoke !== 'function' || typeof guard !== 'function') fail('MAC_COMPUTER_HOST_INVALID');
+  if (!botId || !runId || (typeof invoke !== 'function' && typeof cuaInvoke !== 'function') || typeof guard !== 'function') fail('MAC_COMPUTER_HOST_INVALID');
   const local = new AbortController(), bound = signal ? AbortSignal.any([signal, local.signal]) : local.signal;
   const live = () => { if (bound.aborted) fail('ABORTED'); syncGuard(guard); };
   let bridge, calls = 0;
@@ -128,7 +128,8 @@ async function createNativeMacComputerTools({ botId, runId, invoke, appUseInvoke
     const policy = require('./tools').createNativeMacComputerToolPolicy({ context: { botId, runId },
       // Keep underlying host work after cancellation until native/negative
       // journal cleanup settles; policy cancellation alone is not physical stop.
-      deps: { macComputerInvoke: (args, context) => track(invoke, args, context),
+      deps: { ...(typeof invoke === 'function' ? { macComputerInvoke: (args, context) => track(invoke, args, context) } : {}),
+        ...(typeof cuaInvoke === 'function' ? { cuaComputerInvoke: (args, context) => track(cuaInvoke, args, context) } : {}),
         ...(typeof appUseInvoke === 'function' ? { appUseInvoke: (args, context) => track(appUseInvoke, args, context) } : {}) },
       signal: bound, onEvent, trackDependency, toolTimeoutMs, maxSteps: 64, callModel: () => fail('NO_MODEL') });
     bridge = await createComputerToolBridge({ serverName: 'openbot_computer', nodePath,
@@ -142,7 +143,8 @@ async function createNativeMacComputerTools({ botId, runId, invoke, appUseInvoke
         try {
           if (request.signal.aborted) cancel();
           live();
-          if (name === MAC_COMPUTER_TOOL) validateMacComputerArgs(args);
+          if (name === MAC_COMPUTER_TOOL && typeof invoke === 'function') validateMacComputerArgs(args);
+          else if (name === 'cua_computer' && typeof cuaInvoke === 'function') require('./cua-computer-tools').validateCuaComputerArgs(args);
           else if (name === 'app_use' && typeof appUseInvoke === 'function') require('./app-use-tools').validateAppUseArgs(args);
           else fail('MAC_COMPUTER_SCOPE_DENIED');
           if (calls >= policy.maxSteps || policy.stop === 'max-steps') return {
@@ -173,12 +175,12 @@ async function createNativeMacComputerTools({ botId, runId, invoke, appUseInvoke
       result: error => policy.finish(error), close: () => {
         if (!closing) closing = (async () => {
           local.abort();
-          try { try { await bridge.close(); await drain(); } finally { await cleanup(); } }
+          try { try { if (typeof cuaInvoke === 'function') await Promise.all([bridge.close(), cleanup()]); else await bridge.close(); await drain(); } finally { await cleanup(); } }
           catch (cause) { throw Object.assign(new Error('Mac 工具回合尚未确认退出', { cause }), { code: 'AGENT_CLEANUP_FAILED' }); }
         })();
         return closing;
       } };
-  } catch (error) { local.abort(); try { await bridge?.close(); await drain(); } finally { await cleanup(); } throw error; }
+  } catch (error) { local.abort(); try { if (typeof cuaInvoke === 'function') await Promise.all([bridge?.close(), cleanup()]); else await bridge?.close(); await drain(); } finally { await cleanup(); } throw error; }
 }
 function macComputerSessionIdentity(token, servers) {
   const data = identities.get(token);

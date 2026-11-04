@@ -93,6 +93,17 @@ class ToolHistory {
       const value = event[key] !== undefined ? event[key] : event.data && event.data[key];
       if (Number.isSafeInteger(value) && value >= 0) e[key] = value;
     }
+    if (event.type === 'computer-lifecycle' && event.name === 'cua_computer' && event.lifecycle) {
+      const value = event.lifecycle;
+      e.lifecycle = { confirmed: value.confirmed === true };
+      const generation = candidate => typeof candidate === 'string' && /^[A-Za-z0-9_.:-]{1,160}$/.test(candidate);
+      if (generation(value.generation)) e.lifecycle.generation = value.generation;
+      if (Number.isSafeInteger(value.pid) && value.pid > 0) e.lifecycle.pid = value.pid;
+      if (value.exit && generation(value.exit.generation)) {
+        e.lifecycle.exit = { generation: value.exit.generation, success: value.exit.success === true };
+        if (Number.isSafeInteger(value.exit.code)) e.lifecycle.exit.code = value.exit.code;
+      }
+    }
     if (event.ok != null) e.ok = !!event.ok;
     if (event.args) e.args = event.name === 'terminal_manage' ? cleanArgs({ operation: event.args.operation }) : cleanArgs(event.args);
     this.data.events.push(e); this.persist(); return e;

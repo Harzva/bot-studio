@@ -75,7 +75,10 @@ function mainHandlers(globals) {
     desktopRuntimeInfo: { runtimeId: 'runtime_owned_api_routing', platform: process.platform },
     ownedBrowserTaskFiles: new (require('../src/browser-task-files').BrowserTaskFiles)({
       store: globals.store, screens: globals.screens, getState: () => globals.currentState }),
-    require: name => { assert.equal(name, './package.json'); return require('../package.json'); }, ...globals
+    require: name => {
+      if (name === './src/native-computer-terminal') return require('../src/native-computer-terminal');
+      assert.equal(name, './package.json'); return require('../package.json');
+    }, ...globals
   });
 }
 async function fixture(fn, rounds = 1) {

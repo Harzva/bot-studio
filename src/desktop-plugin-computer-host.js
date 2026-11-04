@@ -436,6 +436,6 @@ function createDesktopComputerHost({ getService, resolveBot, nativeOptions = {},
     if (errors.length) throw new AggregateError(errors, 'Mac plugin cleanup incomplete');
     generations.clear(); children.clear(); passiveSlots.clear();
   }
-  return { broker, invoke, withTransaction, readPassiveObservation, selectAppUseTarget, readContinuousClock, releasePassiveTarget, status, closeTurn, close, get busy() { return passiveSlots.size > 0 || children.size > 0 || leaseArbiter.busy || jobs.size > 0 || [...generations.values()].some(g => g.driver.busy); } };
+  return { get leaseArbiter() { return leaseArbiter; }, broker, invoke, withTransaction, readPassiveObservation, selectAppUseTarget, readContinuousClock, releasePassiveTarget, status, closeTurn, close, get busy() { return passiveSlots.size > 0 || children.size > 0 || leaseArbiter.busy || jobs.size > 0 || [...generations.values()].some(g => g.driver.busy); } };
 }
 module.exports = { createDesktopComputerHost, computerManifest };

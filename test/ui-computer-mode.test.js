@@ -15,13 +15,13 @@ function segment(from, to) {
 }
 class Element {
   constructor() { this.attrs = {}; this.listeners = {}; this.disabled = false; this.checked = false; this.isConnected = true;
-    this.classList = { add() {}, toggle() {} }; this.options = {}; }
+    this.classList = { add() {}, toggle() {} }; this.options = {}; this.onchange = null; }
   setAttribute(k,v) { this.attrs[k] = String(v); }
   getAttribute(k) { return this.attrs[k] ?? null; }
   removeAttribute(k) { delete this.attrs[k]; }
   querySelector(k) { return k.startsWith('[value=') ? (this.options[k] ||= new Element()) : null; }
   addEventListener(k, fn) { (this.listeners[k] ||= []).push(fn); }
-  change(value) { if (value !== undefined) this.value = value; for (const fn of this.listeners.change || []) fn.call(this,{ target: this }); }
+  change(value) { if (value !== undefined) this.value = value; for (const fn of this.listeners.change || []) fn.call(this,{ target: this }); if (typeof this.onchange === 'function') this.onchange.call(this,{ target: this }); }
 }
 function setup(snapshot = { nativeBrowserSupported: true, nativeMacSupported: true, permissionMode: 'tools', nativeMacPermissionMode: 'tools' }) {
   const nodes = {}, pending = {}, calls = [];
@@ -48,19 +48,19 @@ function setup(snapshot = { nativeBrowserSupported: true, nativeMacSupported: tr
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-test('existing checkbox and composer dispatch mutually exclusive browser/Mac modes once', async()=> {
+test('composer mode and one-shot button dispatch browser/Mac modes once', async()=> {
   const f=setup(); await f.refresh();
-  const mode=f.nodes['#native-computer-mode'], once=f.nodes['#native-browser-once'], button=f.nodes['#native-browser-toggle'];
-  once.checked=true; once.change(); assert.equal(f.s.nativeBrowserBotId,'a');
-  mode.change('mac'); assert.equal(f.s.nativeBrowserBotId,null); assert.equal(once.checked,false);
-  button.onclick(); assert.equal(button.textContent,'Next message: Mac ✓');
+  const mode=f.nodes['#native-computer-mode'], button=f.nodes['#native-browser-toggle'];
+  mode.change('mac'); button.onclick(); assert.equal(f.s.nativeBrowserBotId,'a');
+  mode.change('browser'); assert.equal(f.s.nativeBrowserBotId,null);
+  mode.change('mac'); button.onclick(); assert.equal(button.textContent,'Next message: Mac ✓');
   f.s.startReal(f.bot,'test'); await tick();
   assert.equal(f.calls[0].computerUse,'mac'); assert.equal(f.s.nativeBrowserBotId,null);
   f.pending.a=null; f.s.startReal(f.bot,'plain'); await tick(); assert.equal(f.calls[1].computerUse,undefined);
-  f.pending.a=null; mode.change('browser'); once.checked=true; once.change(); f.s.startReal(f.bot,'browser'); await tick();
+  f.pending.a=null; mode.change('browser'); button.onclick(); f.s.startReal(f.bot,'browser'); await tick();
   assert.equal(f.calls[2].computerUse,'browser');
 });
-test('Mac-only appserver capability exposes existing row and uses its own per-turn permission',async()=>{
+test('Mac-only appserver capability exposes the composer selector and uses per-turn permission',async()=>{
   const f=setup({nativeBrowserSupported:false,nativeMacSupported:true,permissionMode:'tools',nativeMacPermissionMode:'per-turn'});
   f.bot.toolsEnabled=false; await f.refresh();
   assert.equal(f.nodes['#native-browser-choice'].hidden,false);
@@ -68,33 +68,42 @@ test('Mac-only appserver capability exposes existing row and uses its own per-tu
   f.nodes['#native-computer-mode'].change('mac'); assert.equal(f.nodes['#native-browser-toggle'].disabled,false);
   f.nodes['#native-browser-toggle'].onclick(); f.s.startReal(f.bot,'Mac'); await tick(); assert.equal(f.calls[0].computerUse,'mac');
 });
+test('mode falls back to the first supported option after a capability change',async()=>{
+  const f=setup({nativeBrowserSupported:true,nativeMacSupported:false,nativeCuaSupported:false,permissionMode:'tools'});
+  f.s.nativeComputerMode='cua'; await f.refresh();
+  assert.equal(f.nodes['#native-computer-mode'].querySelector('[value="cua"]').disabled,true);
+  assert.equal(f.nodes['#native-computer-mode'].value,'browser');
+  assert.equal(f.s.nativeComputerMode,'browser');
+});
 test('capability refresh/plugin replacement and tool permission changes revoke old choices',async()=>{
   const f=setup(); await f.refresh(); const button=f.nodes['#native-browser-toggle'];
   button.onclick(); f.snapshot.macComputer={epoch:2,releaseDigest:'b'.repeat(64),reason:'Plugin changed'};
   const request=f.refresh(); assert.equal(f.s.nativeBrowserBotId,null); await request;
   button.onclick(); f.snapshot.nativeMacSupported=false; f.snapshot.macComputer={reason:'Plugin disabled'}; await f.refresh();
   f.nodes['#native-computer-mode'].change('mac'); button.onclick(); assert.equal(f.s.nativeBrowserBotId,null);
-  assert.match(f.nodes['#native-browser-note'].textContent,/Plugin disabled/);
+  assert.match(f.nodes['#native-browser-toggle'].getAttribute('title'),/Plugin disabled/);
   f.nodes['#native-computer-mode'].change('browser'); button.onclick();
   f.nodes['#cfg-tools-enabled'].checked=false; f.nodes['#cfg-tools-enabled'].change(); assert.equal(f.s.nativeBrowserBotId,null); await tick();
 });
 test('Bot change cannot transfer authorization or resurrect it on return',async()=>{
   const f=setup(); await f.refresh(); f.nodes['#native-browser-toggle'].onclick();
   f.s.b={id:'b',toolsEnabled:true}; f.s.syncNativeBrowserChoice(); assert.equal(f.s.nativeBrowserBotId,null);
-  f.s.b=f.bot; f.s.syncNativeBrowserChoice(); assert.equal(f.nodes['#native-browser-once'].checked,false);
+  f.s.b=f.bot; f.s.syncNativeBrowserChoice(); assert.equal(f.nodes['#native-computer-mode'].value,'browser');
 });
 test('stop during deferred persistence prevents dispatch and never preserves the grant',async()=>{
   const f=setup(); await f.refresh(); let resolve;
   f.s.flush=()=>new Promise(done=>{resolve=done;});
   f.nodes['#native-computer-mode'].change('mac'); f.nodes['#native-browser-toggle'].onclick();
   f.s.startReal(f.bot,'cancel'); await f.s.stopStreamingFor('a',false); resolve({ok:true}); await tick();
-  assert.equal(f.calls.length,0); assert.equal(f.s.nativeBrowserBotId,null); assert.equal(f.nodes['#native-browser-once'].checked,false);
+  assert.equal(f.calls.length,0); assert.equal(f.s.nativeBrowserBotId,null); assert.equal(f.nodes['#native-computer-mode'].value,'mac');
   f.s.flush=async()=>({ok:true}); f.s.startReal(f.bot,'plain'); await tick(); assert.equal(f.calls[0].computerUse,undefined);
 });
-test('failed capability IPC disables both modes and cancels selection',async()=>{
+test('failed capability IPC hides the composer selector and cancels selection',async()=>{
   const f=setup(); await f.refresh(); f.nodes['#native-browser-toggle'].onclick();
   f.s.bridge.computerCapabilities=()=>Promise.reject(Error('unavailable')); await f.refresh();
   assert.equal(f.s.nativeBrowserBotId,null); assert.equal(f.nodes['#native-browser-toggle'].disabled,true);
+  assert.equal(f.nodes['#native-browser-choice'].hidden,true);
+  assert.equal(f.nodes['#native-computer-mode'].disabled,true);
 });
 function projection(input) {
   const sandbox={module:{exports:{}},require:createRequire(path.join(baseline,'src/computer-capabilities.js'))};

@@ -5,7 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { writeJson, validBotId } = require('./persistence');
 
-const ACTIONS = ['click', 'type', 'key', 'scroll'];
+const ACTIONS = ['click', 'type', 'key', 'scroll', 'activate'];
 const FINAL = ['done', 'stopped', 'failed', 'canceled', 'needs-review', 'interrupted'];
 const STATES = ['reserved', 'applied', 'not-applied', 'unknown'];
 const MAX_TASKS = 5000;

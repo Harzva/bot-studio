@@ -11,6 +11,7 @@ function helpers(board, state, extras = {}) {
   const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   const start = source.indexOf('\nfunction cancelInvalidToolRuns('), end = source.indexOf('\nfunction changeScreenControl(', start);
   return vm.runInNewContext(source.slice(start, end) + '\n({replaceCurrentState, assertTaskBot});', {
+    hardwareInputModes: null, // Hardware is inactive in this lifecycle-only fixture.
     board, currentState: state, streams: new Map(), toolRuns: new Map(), healthChecks: new Map(), agentRuntime: null,
     macComputerTurnAuthorities: new Map(), // No Mac turns are admitted here.
     // Reply speech is inactive and outside this lifecycle fixture.

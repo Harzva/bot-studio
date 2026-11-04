@@ -550,3 +550,14 @@ Sources: https://github.com/websockets/ws
          https://github.com/zh-lx/pinyin-pro
          https://github.com/k2-fsa/sherpa-onnx/tree/v1.13.8
          https://github.com/microsoft/onnxruntime/tree/v1.28.2
+
+
+Official Cua Driver 0.38.0 and @trycua/cua-driver SDK
+Source: https://github.com/trycua/cua/tree/85e2b1318bd77ccf3cfa88ccdf875a4bb7eaed19
+Copyright (c) 2025 Cua AI, Inc. (MIT)
+License and upstream notices: vendor/cua-driver/LICENSE.md and THIRD_PARTY_NOTICES.md.
+The native Node compatibility runtime is MPL-2.0. See vendor/cua-driver/node-runtime-NOTICE.md;
+corresponding source and deterministic transformations:
+https://github.com/trycua/cua/blob/85e2b1318bd77ccf3cfa88ccdf875a4bb7eaed19/libs/cua-driver/scripts/build-node-runtime.mjs
+https://www.npmjs.com/package/uniffi-bindgen-react-native/v/0.31.0-3
+These official binary files are redistributed unchanged; their original signatures are preserved.

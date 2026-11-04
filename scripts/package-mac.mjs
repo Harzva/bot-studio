@@ -8,7 +8,7 @@ import { packager } from '@electron/packager';
 const lockName = 'integrations/teamai/package-lock.json';
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 export const desktopAsarOptions = Object.freeze({
-  unpackDir: '{node_modules,vendor/dsh-superterminal-openbot,vendor/codexhome-manager/bin,native,bin}',
+  unpackDir: '{node_modules,vendor/dsh-superterminal-openbot,vendor/codexhome-manager/bin,vendor/cua-driver,native,bin}',
   unpack: '**/src/{desktop-plugin-worker,desktop-plugin-contract}.js',
 });
 

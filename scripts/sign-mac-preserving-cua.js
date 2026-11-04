@@ -1,0 +1,144 @@
+#!/usr/bin/env node
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+const { CUA_DRIVER_PINS } = require('../src/cua-driver-client');
+const TEAM = 'YCK386LBJ7';
+const OFFICIAL_FILES = Object.freeze([
+  { relative: 'vendor/cua-driver/cua-driver', sha256: CUA_DRIVER_PINS.binary },
+  { relative: 'node_modules/@trycua/cua-driver-darwin-arm64/cua_driver_node_runtime.node', sha256: CUA_DRIVER_PINS.nodeRuntime },
+  { relative: 'node_modules/@trycua/cua-driver-darwin-arm64/libcua_driver_sdk.dylib', sha256: CUA_DRIVER_PINS.library },
+]);
+const sha256 = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+function runCodesign(args) {
+  try { return execFileSync('/usr/bin/codesign', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); }
+  catch (error) {
+    const detail = String(error.stderr || error.message).trim();
+    throw new Error(`codesign ${args[0]} failed for ${args.at(-1)}: ${detail}`);
+  }
+}
+function signatureDetails(file, run) {
+  // codesign writes display output to stderr, including on success.
+  if (run !== runCodesign) return run(['--display', '--verbose=4', file]);
+  const result = require('node:child_process').spawnSync('/usr/bin/codesign', ['--display', '--verbose=4', file], { encoding: 'utf8' });
+  if (result.status !== 0 || result.error) throw new Error(`Cannot inspect code signature: ${file}`);
+  return result.stdout + result.stderr;
+}
+function trustedFile(file) {
+  let cursor = path.parse(file).root;
+  for (const part of file.slice(cursor.length).split(path.sep).filter(Boolean)) {
+    cursor = path.join(cursor, part);
+    if (fs.lstatSync(cursor).isSymbolicLink()) throw new Error(`Refusing linked official CUA path: ${cursor}`);
+  }
+  const stat = fs.lstatSync(file);
+  if (!stat.isFile() || (stat.mode & 0o022)) throw new Error(`Official CUA file must be regular and not group/world writable: ${file}`);
+  return stat;
+}
+function verifyOfficial(root, records, run) {
+  return records.map(record => {
+    const file = path.join(root, record.relative), stat = trustedFile(file);
+    if (!(stat.mode & 0o111) || sha256(file) !== record.sha256) throw new Error(`Official CUA digest or executable mode mismatch: ${file}`);
+    const details = signatureDetails(file, run);
+    if (!new RegExp(`^TeamIdentifier=${TEAM}$`, 'm').test(details) ||
+        !new RegExp(`^Authority=Developer ID Application: Cua AI, Inc\\. \\(${TEAM}\\)$`, 'm').test(details)) {
+      throw new Error(`Official CUA signing identity mismatch: ${file}`);
+    }
+    run(['--verify', '--strict', file]);
+    return { path: file, sha256: record.sha256, teamIdentifier: TEAM, mode: stat.mode & 0o777 };
+  });
+}
+function isMachO(file) {
+  const fd = fs.openSync(file, 'r');
+  const header = Buffer.alloc(8);
+  try { if (fs.readSync(fd, header, 0, 8, 0) < 4) return false; }
+  finally { fs.closeSync(fd); }
+  const magic = header.readUInt32BE();
+  if ([0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe].includes(magic)) return true;
+  if ([0xcafebabe, 0xcafebabf].includes(magic)) return header.readUInt32BE(4) > 0 && header.readUInt32BE(4) <= 32;
+  if ([0xbebafeca, 0xbfbafeca].includes(magic)) return header.readUInt32LE(4) > 0 && header.readUInt32LE(4) <= 32;
+  return false;
+}
+function insideOut(a, b) { return b.split(path.sep).length - a.split(path.sep).length || a.localeCompare(b); }
+function collectSigningPlan(app, protectedFiles = []) {
+  app = path.resolve(app);
+  if (!app.endsWith('.app') || !fs.lstatSync(app).isDirectory() || fs.lstatSync(app).isSymbolicLink()) throw new Error('Signing target must be a real .app directory');
+  const preserved = new Set(protectedFiles.map(file => path.resolve(file)));
+  const machO = [], bundles = [];
+  function walk(dir) {
+    let hasCode = false;
+    for (const name of fs.readdirSync(dir).sort()) {
+      const file = path.join(dir, name), stat = fs.lstatSync(file);
+      if (stat.isSymbolicLink()) continue; // Framework symlinks point to inventoried Versions/* files.
+      if (stat.isDirectory()) { if (walk(file)) hasCode = true; }
+      else if (stat.isFile() && isMachO(file)) { hasCode = true; if (!preserved.has(file)) machO.push(file); }
+    }
+    if (dir !== app && /\.(app|framework|xpc|appex|bundle)$/.test(dir) && hasCode) bundles.push(dir);
+    return hasCode;
+  }
+  walk(app);
+  return Object.freeze({ nativeFiles: machO.sort(insideOut), nestedBundles: bundles.sort(insideOut), outerBundle: app, preserved: [...preserved].sort() });
+}
+function signMacPreservingCua(app, { sourceRoot = path.resolve(__dirname, '..'), testHooks } = {}) {
+  app = path.resolve(app);
+  const run = testHooks?.run || runCodesign;
+  const records = testHooks?.officialFiles || OFFICIAL_FILES;
+  const unpacked = path.join(app, 'Contents/Resources/app.asar.unpacked');
+  // All pins and original vendor signatures must pass before any signature mutation.
+  const sourceBefore = verifyOfficial(sourceRoot, records, run);
+  const before = verifyOfficial(unpacked, records, run);
+  const plan = collectSigningPlan(app, before.map(record => record.path));
+  // Runtime resources were fingerprinted before packaging. Re-signing any of
+  // these bytes would invalidate the production/native-helper manifest.
+  const resourcesRoot = path.join(app, 'Contents/Resources') + path.sep;
+  const resourceCode = plan.nativeFiles.filter(file => file.startsWith(resourcesRoot));
+  const resourceBundles = plan.nestedBundles.filter(file => file.startsWith(resourcesRoot));
+  const resourceBefore = resourceCode.map(file => ({ path: file, sha256: sha256(file), mode: fs.lstatSync(file).mode & 0o777 }));
+  // Resource bundles are fingerprinted inputs too. Preserve their metadata,
+  // code, and links without imposing new per-file signing requirements on
+  // unrelated (including non-host-architecture) dependency payloads.
+  function bundleInventory() {
+    const inventory = new Map();
+    function walk(file) {
+      if (inventory.has(file)) return;
+      const stat = fs.lstatSync(file);
+      if (stat.isSymbolicLink()) inventory.set(file, { path: file, link: fs.readlinkSync(file) });
+      else if (stat.isFile()) inventory.set(file, { path: file, sha256: sha256(file), mode: stat.mode & 0o777 });
+      else if (stat.isDirectory()) {
+        inventory.set(file, { path: file, directory: true, mode: stat.mode & 0o777 });
+        for (const name of fs.readdirSync(file).sort()) walk(path.join(file, name));
+      } else throw new Error('Unsupported resource bundle entry: ' + file);
+    }
+    for (const bundle of resourceBundles) walk(bundle);
+    return [...inventory.values()].sort((a, b) => a.path.localeCompare(b.path));
+  }
+  const resourceBundlesBefore = bundleInventory();
+  function sign(file) {
+    let signed = false;
+    try { signatureDetails(file, run); signed = true; } catch { /* Unsigned local helper. */ }
+    run(['--force', '--sign', '-', ...(signed ? ['--preserve-metadata=entitlements'] : []), file]);
+  }
+  for (const file of plan.nativeFiles) if (!file.startsWith(resourcesRoot)) sign(file);
+  for (const bundle of plan.nestedBundles) if (!bundle.startsWith(resourcesRoot)) sign(bundle);
+  sign(plan.outerBundle);
+  const after = verifyOfficial(unpacked, records, run);
+  const sourceAfter = verifyOfficial(sourceRoot, records, run);
+  if (JSON.stringify(before) !== JSON.stringify(after) || JSON.stringify(sourceBefore) !== JSON.stringify(sourceAfter)) {
+    throw new Error('Official CUA files changed during enclosing App signing');
+  }
+  for (const record of resourceBefore) if (sha256(record.path) !== record.sha256 || (fs.lstatSync(record.path).mode & 0o777) !== record.mode) throw new Error('Fingerprint-protected runtime resource changed: ' + record.path);
+  if (JSON.stringify(resourceBundlesBefore) !== JSON.stringify(bundleInventory())) throw new Error('Fingerprint-protected resource bundle changed during signing');
+  run(['--verify', '--deep', '--strict', app]);
+  return { app, officialFiles: after, preservedRuntimeResources: resourceBefore, preservedResourceBundles: resourceBundles, signedNativeFiles: plan.nativeFiles.filter(file => !file.startsWith(resourcesRoot)), signedNestedBundles: plan.nestedBundles.filter(file => !file.startsWith(resourcesRoot)), outerSigned: true, verified: true };
+}
+module.exports = { OFFICIAL_FILES, collectSigningPlan, signMacPreservingCua, isMachO };
+if (require.main === module) {
+  const [app, ...extra] = process.argv.slice(2);
+  if (!app || extra.length) { console.error('Usage: node scripts/sign-mac-preserving-cua.js APP'); process.exitCode = 2; }
+  else {
+    try { console.log(JSON.stringify(signMacPreservingCua(app), null, 2)); }
+    catch (error) { console.error(error.message); process.exitCode = 1; }
+  }
+}
