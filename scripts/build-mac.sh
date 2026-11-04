@@ -103,7 +103,7 @@ TMPDIR="$PACKAGER_TMP" node scripts/package-mac.mjs "$SNAP" "$APP_NAME" "$OUT" \
 APP_PATH="$OUT/$APP_NAME-darwin-arm64/$APP_NAME.app"
 
 # 3. ad-hoc 签名（Apple Silicon 上未签名的应用容易被系统判为损坏）
-node scripts/sign-mac-preserving-cua.js "$APP_PATH"
+node "$SNAP/scripts/sign-mac-preserving-cua.js" "$APP_PATH"
 codesign --verify --deep --strict "$APP_PATH"
 
 # Candidate acceptance can validate the complete signed App without creating a
