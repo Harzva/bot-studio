@@ -166,15 +166,53 @@ test('trusted postdone callback waits both real executor completion and chat pla
   assert.equal(main.notifications[0].outcome, 'succeeded'); assert.equal(f.chat.runs.size, 0);
 });
 
-test('canceled managed completion drains chat and never publishes renderer terminal or double-notifies', async () => {
+test('canceled managed completion drains chat and never publishes renderer terminal or double-notifies', async t => {
   const audio = deferred(), f = chatFixture(() => audio.promise); f.admit(); f.chat.delta('stream', 'Started.');
-  const main = mainFixture(f.chat), controller = turnController(); controller.abort();
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'hardware-canceled-steering-'));
+  const steering = new DesktopSteering({ dir }), entered = deferred();
+  t.after(async () => { audio.resolve(); await steering.close(); await fsp.rm(dir, { recursive: true, force: true }); });
+  const main = mainFixture(f.chat); main.desktopSteering = steering;
+  let controller, terminalChecks = 0;
+  // Use the actual canceled coordinator lane and production terminal helper.
+  // Ordinary hardware turns have no native-computer terminal authority.
+  main.require = name => {
+    assert.equal(name, './src/native-computer-terminal');
+    const { stoppedNativeComputerTerminal } = require('../src/native-computer-terminal');
+    return { stoppedNativeComputerTerminal(value) {
+      terminalChecks++;
+      assert.equal(value.receipt.status, 'canceled');
+      assert.notEqual(value.receipt.durable, false);
+      assert.deepEqual(value.receipt, JSON.parse(fs.readFileSync(steering.file, 'utf8')).records.find(row => row.streamId === 'stream'));
+      const terminal = stoppedNativeComputerTerminal(value);
+      assert.equal(terminal, null);
+      return terminal;
+    } };
+  };
+  const started = await steering.start({ botId: 'a', streamId: 'stream', sourceMessageId: 'message', requestId: 'request' }, async turn => {
+    controller = turn.controller; controller.botId = 'a'; entered.resolve();
+    await new Promise(resolve => turn.signal.addEventListener('abort', resolve, { once: true }));
+  });
+  await entered.promise;
   let publishes = 0; const event = { sender: { isDestroyed: () => false, send() { publishes++; } } };
-  f.chat.invalidate();
-  const receipt = { streamId: 'stream', botId: 'a', status: 'canceled' };
+  const revoked = f.chat.invalidate();
+  await steering.stop('stream');
+  const receipt = await started.completion;
+  assert.equal(receipt.status, 'canceled'); assert.notEqual(receipt.durable, false);
+  assert.deepEqual(receipt, JSON.parse(fs.readFileSync(steering.file, 'utf8')).records.find(row => row.streamId === 'stream'));
+  assert.equal(controller.signal.aborted, true);
+  assert.equal(steering.snapshot().lanes[0].currentStreamId, 'stream');
   const done = main.publishDesktopCompletion(event, controller, receipt); await tick(); assert.equal(main.notifications.length, 0);
   audio.resolve(); await done; assert.equal(main.notifications.length, 1); assert.equal(publishes, 0);
+  assert.equal(terminalChecks, 1); assert.equal(main.notifications[0].outcome, 'canceled');
   await main.publishDesktopCompletion(event, controller, receipt); assert.equal(main.notifications.length, 1);
+  assert.equal(terminalChecks, 2); assert.equal(publishes, 0);
+  // Executor/renderer/host drain cannot certify the physical playback outcome.
+  const ledger = new HardwareCancellationLedger(), value = operation(revoked);
+  t.after(() => ledger.close());
+  const helper = renderer(t, id => main.stopDesktopStream(id, true));
+  assert.equal((await ledger.capture(value, { pending: helper.cancel(value) })).ok, true);
+  assert.equal((await ledger.read(value)).devicePlayback, 'unknown');
+  assert.equal(main.notifications.some(value => value.outcome === 'succeeded'), false);
 });
 
 test('same-stack onReply invalidation captures consumer before it returns its Promise', async () => {
