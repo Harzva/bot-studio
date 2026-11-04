@@ -395,7 +395,13 @@ async function captureLongSpaceHeader(width, spaceName, projectTitle) {
   // change that this mode does not permit.
   await page.locator('.view-tab[data-view="board"]').evaluate(node => {
     window.__sidebarUiHeaderClick = null;
-    node.addEventListener('click', event => { window.__sidebarUiHeaderClick = { trusted: event.isTrusted }; }, { once: true, capture: true });
+    if (window.__sidebarUiHeaderClickListener) document.removeEventListener('click', window.__sidebarUiHeaderClickListener, true);
+    window.__sidebarUiHeaderClickListener = event => {
+      if (!event.target.closest('.view-tab[data-view="board"]')) return;
+      window.__sidebarUiHeaderClick = { trusted: event.isTrusted };
+      document.removeEventListener('click', window.__sidebarUiHeaderClickListener, true);
+    };
+    document.addEventListener('click', window.__sidebarUiHeaderClickListener, true);
   });
   await page.locator('.view-tab[data-view="board"]').click();
   const boardInSpaceMode = await page.evaluate(() => ({ click: window.__sidebarUiHeaderClick, view: document.body.dataset.view,
@@ -724,6 +730,25 @@ async function closeApp() {
       unifiedDraft: threadDraft, legacyDraft: '旧聊天草稿：跨工作视角保留', recordCounts: { projects: hiddenState.projects.length, tasks: hiddenState.tasks.length, threads: hiddenState.threads.length }
     });
 
+    // Actual Electron DOM + real service navigation; no execution request.
+    await page.locator('.ouw-switcher-tab[data-ouw-view="projects"]').click(); await waitView('projects');
+    const taskLink = page.locator('.ouw-context-link[data-ouw-context-ref="WorkTask:' + taskResult.entity.id + '"]');
+    await taskLink.waitFor(); await taskLink.focus(); await page.keyboard.press('Enter');
+    await page.locator('[data-ouw-title]').filter({hasText: taskResult.entity.goal}).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.hasAttribute('data-ouw-title')), true);
+    await page.locator('.ouw-context-link[data-ouw-context-ref="Thread:' + threadResult.entity.id + '"]').click();
+    await page.locator('.ouw-composer-input:visible').waitFor();
+    assert.equal(await page.locator('.ouw-composer-input:visible').inputValue(), threadDraft);
+    await page.locator('.ouw-switcher-tab[data-ouw-view="bots"]').click(); await waitView('bots');
+    await page.locator('.ouw-context-link[data-ouw-context-ref="BotInstanceRef:' + botRef.id + '"]').click();
+    await page.locator('.ouw-bot-related-thread').first().waitFor();
+    await page.locator('.ouw-switcher-tab[data-ouw-view="projects"]').click(); await waitView('projects');
+    await page.locator('.ouw-context-link[data-ouw-context-ref="Thread:' + threadResult.entity.id + '"]').click();
+    await page.locator('.ouw-composer-input:visible').waitFor();
+    assert.equal(await page.locator('.ouw-composer-input:visible').inputValue(), threadDraft);
+    await page.screenshot({path:path.join(evidence,'native-context-roundtrip.png')});
+    record('actual context links reach task and BOT then return to exact thread with draft and heading focus', {threadId: threadResult.entity.id, taskId:taskResult.entity.id});
+
     const retainedFileQuery = 'sidebar-query-retained-' + nonce.slice(0, 4);
     await page.locator('.ouw-switcher-tab[data-ouw-view="files"]').click(); await waitView('files');
     await page.locator('.ouw-search-input').fill(retainedFileQuery);
@@ -753,6 +778,17 @@ async function closeApp() {
     await page.evaluate(() => window.OpenBotOrgWorkspaces.refresh());
     await page.waitForTimeout(1500);
     await more(page, '#btn-space-mode');
+    await page.locator('#space-mode-menu').waitFor({state:'visible'});
+    await page.locator('[data-space-mode-select="' + space.id + '"]').focus();
+    const pickerFocus=await page.evaluate(() => document.activeElement.dataset.spaceModeSelect);
+    const sameNavigationState=await page.evaluate(() => window.grokbot.loadState());
+    await page.locator('#space-mode-menu').evaluate(node => {window.__pickerBeforeRefresh=node;});
+    await app.evaluate(({BrowserWindow},next) => {BrowserWindow.getAllWindows()[0].webContents.send('state:changed',next);},sameNavigationState);
+    await page.waitForFunction(() => !window.__pickerBeforeRefresh.isConnected);
+    assert.equal(await page.locator('#space-mode-menu').isVisible(),true);
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.spaceModeSelect),pickerFocus);
+    assert.equal(await page.locator('#btn-more').getAttribute('aria-expanded'),'true');
+    record('open space picker and exact keyboard target survive same-context native state event refresh', {spaceId:space.id});
     await page.locator('[data-space-mode-select="' + space.id + '"]').click();
     await page.waitForFunction(id => document.body.dataset.botMode === 'space' &&
       (document.querySelector('#space-mode-trigger')?.textContent || '').includes('侧栏偏好空间'), space.id);
