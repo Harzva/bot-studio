@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "openbot-release-convergence-bootstrap-20261105-reviewed",
-  "uiSourceCommit": "1bccbe8143771558a066e3cf283972ee2dce3ee8",
-  "kernelSourceCommit": "1bccbe8143771558a066e3cf283972ee2dce3ee8",
-  "installedSourceSha256": "32fe47a9065d52d9055a331d278b7a9d7e9fffe8c33a770961154c0a8500567b",
+  "id": "openbot-release-convergence-host-bootstrap-20261105-reviewed",
+  "uiSourceCommit": "9f414713bfcfd625606d8a80b2c25604a08d958a",
+  "kernelSourceCommit": "9f414713bfcfd625606d8a80b2c25604a08d958a",
+  "installedSourceSha256": "8946ba96ca3013e6c4288e1d134c7c887a8d2aa20691e443a85be944d93af824",
   "files": {
     "renderer/openbot-account-sidebar.js": "b77df1a7e62d6270414a8eee51a02633bbeac24972b99ba3270980f2134a6d0d",
     "renderer/openbot-account-sidebar.css": "8fc53535f64b8a1eddeda0afeeb63e1575829bd4ae50b414d45cca5036807bee",
