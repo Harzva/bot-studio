@@ -144,7 +144,7 @@ async function setupPage(lang, width, dark) {
       if (method === 'preview') return { ok: true, ...await service.files.preview(input) };
       if (method === 'resolve') return { ok: true, ...await service.files.resolve(input) };
       if (method === 'tree') return { ok: true, ...await service.files.tree(input) };
-      if (method === 'participation') return { ok: true, ...service.fileParticipation(input) };
+      if (method === 'participation') return { ok: true, ...await service.fileParticipation(input) };
       throw new Error('Unexpected host method: ' + method);
     } catch (error) {
       return { ok: false, spaceId: input.spaceId, scopeRevision: input.scopeRevision, code: error.code || 'FIXTURE_ERROR', message: error.message };
@@ -351,7 +351,14 @@ async function runLinkageChecks() {
     await file.waitFor(); await file.click();
     await page.locator('.ouw-file-content:visible').waitFor();
     assert.equal((await currentRef()).type, 'FileRef');
+    await page.locator('.ouw-file-collaboration .ouw-file-collab-history').filter({ hasText: '参与记录 · 1' }).waitFor();
+    assert.equal(await page.locator('.ouw-file-collab-status.is-error').count(), 0, 'the matching file participation response must render without an error state');
     await addScreenshot('linkage-file-zh-1440');
+    await page.locator('.ouw-file-collaboration .ouw-file-collab-history').click();
+    const confirmedDeliverable = page.locator('.ouw-file-collab-record').filter({ hasText: '用户确认交付文件' });
+    await confirmedDeliverable.waitFor();
+    assert.equal(await page.locator('.ouw-file-collab-status.is-error').count(), 0, 'successful participation history must not show a stale error');
+    await addScreenshot('linkage-file-history-zh-1440');
     await page.locator('button[data-ouw-view="projects"]').click();
     await page.locator('.ouw-context-link[data-ouw-context-ref="Thread:' + mainThread.id + '"]').click();
     await page.locator('.ouw-composer-input:visible').waitFor();
