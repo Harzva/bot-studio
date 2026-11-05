@@ -44,8 +44,11 @@ test('missing CLI, provider failure and confirmation challenge fail closed witho
  const missing=createAgentlyDelivery({MAIL_PROVIDER:'agently',AGENTLY_ALLOW_AUTOMATED_OTP:'true',AGENTLY_EXPECTED_EMAIL:'sender@agent.qq.com',AGENTLY_CLI_PATH:'/nonexistent/agently-cli'});await assert.rejects(missing.sendOTP(otp),/AgentMail OTP/);await missing.close();
  for(const mode of ['failure','confirmation']){const f=await fixture(t,mode);await assert.rejects(f.delivery.sendOTP(otp),e=>e.code==='HT_MAIL_UNAVAILABLE'&&!e.message.includes('PRIVATE'));assert.equal((await f.events()).filter(e=>e.args.includes('--body-file')).length,1);await clean(f);}
 });
-test('deadline kills actual child and clears private temp; concurrent work is rejected',async t=>{
- const f=await fixture(t,'descendant',1500);const sending=f.delivery.sendOTP(otp);await assert.rejects(f.delivery.sendOTP(otp),/AgentMail OTP/);await assert.rejects(sending,/AgentMail OTP/);await clean(f);
+test('deadline kills actual child and clears private temp; concurrent work is rejected',{timeout:20000},async t=>{
+ // Leave startup room for the executable wrapper and its real descendant on a
+ // busy build host. The configured deadline still expires and must kill both;
+ // timing out before the descendant exists cannot verify that contract.
+ const f=await fixture(t,'descendant',5000);const sending=f.delivery.sendOTP(otp);await assert.rejects(f.delivery.sendOTP(otp),/AgentMail OTP/);await assert.rejects(sending,/AgentMail OTP/);await clean(f);
  const events=await f.events();assert.ok(events.some(event=>event.args.length===0),'fixture created a real wrapper descendant');for(const event of events)assert.throws(()=>process.kill(event.pid,0));
 });
 test('close aborts active send, awaits cleanup and prevents later sends',async t=>{

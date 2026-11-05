@@ -1,12 +1,13 @@
 'use strict';
 const {MacAppCapture}=require('./lib/app-observation-macos.cjs');
+const {WinAppCapture}=require('./lib/app-observation-win32.cjs');
 const {MacRecordingBackend}=require('./lib/app-recording-native.cjs');
 const {verifiedHelper}=require('../desktop-plugin-helper');
 
 // The optional package supplies signed external executables/data; only these
 // host-owned definitions receive Electron objects or approval/lifecycle callbacks.
 function createNativeCapture({record,electron,getWindow,getRecordingWindow=getWindow,isDemoBusy=()=>false,closeDemo=async()=>{}}){
-  const capture=new MacAppCapture({electron,scriptPath:verifiedHelper(record,'application-observer')});
+  const capture=process.platform==='win32'?new WinAppCapture({electron}):new MacAppCapture({electron,scriptPath:verifiedHelper(record,'application-observer')});
   const recording=new MacRecordingBackend({electron,capture,getWindow:getRecordingWindow,helperPath:verifiedHelper(record,'recording')});
   let closed=false,closing;
   return {

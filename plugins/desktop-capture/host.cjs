@@ -1,11 +1,12 @@
 'use strict';
 const path = require('node:path');
 const { MacAppCapture } = require('./lib/app-observation-macos.cjs');
+const { WinAppCapture } = require('./lib/app-observation-win32.cjs');
 const { MacRecordingBackend } = require('./lib/app-recording-native.cjs');
 function createHostCapture({ electron, getWindow, getRecordingWindow = getWindow, isDemoBusy = () => false, closeDemo = async () => {} }) {
   if (!electron || typeof getWindow !== 'function' || typeof getRecordingWindow !== 'function') throw new TypeError('electron and window getters are required');
   if (typeof isDemoBusy !== 'function' || typeof closeDemo !== 'function') throw new TypeError('demo lifecycle callbacks must be functions');
-  const capture = new MacAppCapture({ electron });
+  const capture = process.platform === 'win32' ? new WinAppCapture({ electron }) : new MacAppCapture({ electron });
   const recording = new MacRecordingBackend({ electron, capture, getWindow: getRecordingWindow, helperPath: path.join(__dirname, 'native', 'recording-helper') });
   let closed = false, closing = null;
   const pending = new Set();
@@ -62,4 +63,4 @@ function createHostCapture({ electron, getWindow, getRecordingWindow = getWindow
   };
   return backend;
 }
-module.exports = { createHostCapture, MacAppCapture, MacRecordingBackend };
+module.exports = { createHostCapture, MacAppCapture, WinAppCapture, MacRecordingBackend };

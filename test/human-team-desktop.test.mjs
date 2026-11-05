@@ -38,7 +38,7 @@ async function fixture(t){
   const bots=[{id:'writer',name:'本机编剧',privateMemory:'NEVER-COPY-THIS',messages:[{text:'PRIVATE-HISTORY'}]}];
   async function desktop(name,run){
     const model={available:id=>id==='writer',async run(input){modelCalls.push(input);if(run)return run(input);if(input.privateSuggestion)return JSON.stringify({proposals:[{name:'短剧',projectRefs:[],botRefs:JSON.parse(input.context.at(-1).content).bots.slice(0,1),reason:'制作短剧'}]});return '本机AI答复';},close(){}};
-    const app=await createHumanTeamDesktop({dir:path.join(dir,name),encrypt:token=>Buffer.from(token).map(x=>x^85),decrypt:bytes=>Buffer.from(bytes).map(x=>x^85).toString(),getBots:()=>bots,getPrimaryBotId:()=>bots[0].id,getProjects:async()=>[{id:'season1',name:'第一季',path:'/DO-NOT-SHARE/PATH'}],model,pollMs:50});desktops.push(app);return app;
+    const app=await createHumanTeamDesktop({dir:path.join(dir,name),encrypt:token=>Buffer.from(token).map(x=>x^85),decrypt:bytes=>Buffer.from(bytes).map(x=>x^85).toString(),getBots:()=>bots,getPrimaryBotId:()=>bots[0].id,getProjects:async()=>[{id:'season1',name:'第一季',path:'/DO-NOT-SHARE/PATH'}],model,pollMs:50,collectionOptions:{homes:[]}});desktops.push(app);return app;
   }
   async function login(app,name,nodeURL){await app.handle('configure',{identityURL:url,nodeURL});await app.handle('sendCode',{email:name+'@example.test'});return app.handle('signIn',{email:name+'@example.test',name,otp:codes.at(-1).otp});}
   t.after(async()=>{for(const app of [...desktops].reverse())await app.close();await new Promise(r=>httpServer.close(r));identity.close();fs.rmSync(dir,{recursive:true,force:true});});
@@ -64,7 +64,7 @@ test('desktop host creates real private node, three identities, approved proposa
   const department=(await a.handle('applyProposal',op({teamId:team.teamId,proposal,memberIds:before.members.map(m=>m.id)}))).result;
   assert.ok(department.roomId);assert.equal((await b.handle('state')).departments[0].name,'短剧');
   await assert.rejects(b.handle('applyProposal',op({teamId:team.teamId,proposal,memberIds:[]})),{code:'HT_PROPOSAL_STALE'});
-  for(const action of ['authorization','principal','registerDevice','claimAI','completeAI'])await assert.rejects(a.handle(action,{}),{code:'HT_INVALID_ACTION'});
+  for(const action of ['authorization','principal','registerDevice','claimAI','authorizeAI','renewAI','ackAIStopped','completeAI'])await assert.rejects(a.handle(action,{}),{code:'HT_INVALID_ACTION'});
   await b.handle('bindLocalBot',{teamId:team.teamId,botId:'writer'});const bob=(await b.handle('state')).account;
   await eventually(async()=>{const room=await a.handle('messages',{roomId:team.roomId});return room.members.find(m=>m.accountId===bob.id)?.mode.available;});
   await b.handle('setTakeover',op({roomId:team.roomId,enabled:true}));
@@ -105,4 +105,35 @@ test('legacy account binding never becomes a team binding on desktop restart',as
  const app=await createHumanTeamDesktop({dir,getBots:()=>[],getPrimaryBotId:()=>'',model:{available:()=>true},client:{close(){}}});
  t.after(async()=>{await app.close();fs.rmSync(dir,{recursive:true,force:true});});
  const saved=JSON.parse(fs.readFileSync(path.join(dir,'desktop.json')));assert.equal(saved.schema,2);assert.deepEqual(saved.bindings,{});assert.equal(saved.legacyBindings.account_old.deviceId,'device-legacy');
+});
+
+test('signout fences execution before an offline notice can hang and does not resume polling',async t=>{
+  const f=await fixture(t);let active,finish;
+  const owner=await f.desktop('logout-owner',input=>{active=input;return new Promise(r=>{finish=r;});});
+  const node=(await owner.handle('startLocalNode',{identityURL:f.url})).result.nodeURL;
+  await f.login(owner,'logout-owner',node);const peer=await f.desktop('logout-peer');await f.login(peer,'logout-peer',node);
+  const team=(await owner.handle('createTeam',op({name:'Signout scope'}))).result;
+  const invite=(await owner.handle('createInvite',op({teamId:team.teamId}))).result;
+  await peer.handle('acceptInvite',op({code:invite.code}));
+  await owner.handle('bindLocalBot',{teamId:team.teamId,botId:'writer'});
+  const state=await owner.handle('state'),member=state.members.find(m=>m.accountId===state.account.id);
+  await eventually(async()=>{const r=await peer.handle('messages',{roomId:team.roomId});return r.members.find(m=>m.id===member.id)?.mode.available;});
+  await owner.handle('setTakeover',op({roomId:team.roomId,enabled:true}));
+  const msg=(await peer.handle('sendMessage',op({roomId:team.roomId,text:'Start the owned pending executor'}))).result;
+  await peer.handle('requestAI',op({roomId:team.roomId,targetMemberId:member.id,triggerMessageId:msg.messageId}));
+  await eventually(()=>active);
+  await owner.handle('networkDevices');
+  const network=owner.client.network.bind(owner.client);let offlineStarted=false,releaseOffline;
+  const offline=new Promise(r=>{releaseOffline=r;});
+  owner.client.network=(action,...args)=>{if(action==='offline'){offlineStarted=true;return offline;}return network(action,...args);};
+  t.after(()=>{releaseOffline({ok:true});finish?.('late owned reply');});
+  const exiting=owner.handle('signOut');
+  assert.equal(active.signal.aborted,true,'local abort is synchronous before awaiting network or identity');
+  await eventually(()=>offlineStarted);
+  const result=await Promise.race([exiting,delay(1000).then(()=>{throw Error('signout waited for the offline notice');})]);
+  assert.equal(result.signedIn,false);
+  await assert.rejects(owner.handle('requestAI',{}),{code:'HT_SIGNOUT_PENDING'});
+  const calls=f.modelCalls.length;await delay(120);assert.equal(f.modelCalls.length,calls);
+  releaseOffline({ok:true});finish('late owned reply');
+  const messages=await peer.handle('messages',{roomId:team.roomId});assert.equal(messages.messages.some(m=>m.text==='late owned reply'),false);
 });

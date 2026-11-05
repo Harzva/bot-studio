@@ -39,7 +39,7 @@ function createDeviceNetworkDesktop({dir,client,getExecutionStatus=()=>null}){
       return current.fetchFor(deviceId)(url,options);
     },
     reset(){epoch++;peer?.close();peer=null;scope=null;binding=null;lastSeen=0;},
-    async offline(){const current=peer;try{await current?.offline();}catch{}finally{this.reset();}},
+    async offline(){const current=peer;try{await current?.offline();}catch{}finally{if(peer===current)this.reset();}},
     close(){closed=true;this.reset();}
   };
 }

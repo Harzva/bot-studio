@@ -110,7 +110,22 @@ async function openHumanTeamCore({ dir, clock = Date.now, executorAvailable = ()
     const message={id,role:actorType==='human'?'user':'bot',text:text(content,32000),ts:clock(),seq,actorType,actorName:actor.name,accountId:actor.id,membershipId:scope.me.id,audience:scope.audience.map(m=>m.slot.id),...extra};
     next.outbox.push({id:'publish_'+hash([scope.room.id,operationId,actorType]).slice(0,32),roomId:scope.room.id,message});return {messageId:id,seq};
   }
-  function changed(next,teamId){const team=getTeam(next,teamId);team.revision++;team.aclRevision++;authorityEvents.push({teamId});}
+  function changed(next,teamId){
+    const team=getTeam(next,teamId);team.revision++;team.aclRevision++;
+    // Consent covers the room's existing participation slots. Joining a team or
+    // department must never silently expand another member's Bot audience.
+    for(const mode of next.modes.filter(m=>m.enabled)){
+      const room=next.rooms.find(r=>r.id===mode.roomId)||data.rooms.find(r=>r.id===mode.roomId);
+      if(room?.teamId!==teamId)continue;
+      let sameAudience=false;
+      try{
+        const audience=state=>roomScope(state,mode.roomId,mode.accountId).audience.map(a=>a.slot.id).sort();
+        sameAudience=JSON.stringify(audience(data))===JSON.stringify(audience(next));
+      }catch{/* Lost room participation also invalidates its old consent. */}
+      if(!sameAudience)disable(next,mode.roomId,mode.accountId);
+    }
+    authorityEvents.push({teamId});
+  }
   function disable(next,roomId,accountId){let mode=next.modes.find(m=>m.roomId===roomId&&m.accountId===accountId);if(!mode){mode={roomId,accountId,enabled:false,epoch:0};next.modes.push(mode);}mode.enabled=false;mode.sessionId=null;mode.epoch++;for(const run of next.runs.filter(r=>r.roomId===roomId&&r.accountId===accountId&&r.status==='running'))run.status='cancelled';authorityEvents.push({roomId,accountId});return mode;}
   function addMember(next,teamId,who,departmentIds=[]){
     let m=next.members.find(m=>m.teamId===teamId&&m.accountId===who.id&&m.active);
@@ -177,7 +192,11 @@ async function openHumanTeamCore({ dir, clock = Date.now, executorAvailable = ()
     const scope=roomScope(data,value.roomId,me.id);
     const members=scope.audience.map(({slot,member:m})=>{const a=data.accounts.find(a=>a.id===m.accountId),mode=modeFor(data,value.roomId,m.accountId);return {id:m.id,accountId:m.accountId,name:a?.name||'成员',botId:m.botId,instanceId:'instance_'+hash([value.roomId,slot.id,m.botId]).slice(0,24),presence:clock()-(presence.get(m.accountId)?.at||0)<45000?'online':'offline',mode:{enabled:mode.enabled,epoch:mode.epoch,available:executorAvailable(m.accountId,m.botId,scope.team.id)}};});
     const mine=members.find(m=>m.accountId===me.id);
-    return {ok:true,messages:allMessages(scope.room).filter(m=>canRead(m,scope.participation)).map(clone),members,mode:mine.mode,runs:clone(data.runs.filter(r=>r.roomId===value.roomId&&r.audience.includes(scope.participation.id)).map(({context,sessionId,audience,...r})=>r))};
+    const runs=clone(data.runs.filter(r=>r.roomId===value.roomId&&r.audience.includes(scope.participation.id)).map(({context,sessionId,requesterSessionId,audience,...r})=>r));
+    // Stop nonces are intentionally short-lived. Public receipts remain honest
+    // about elapsed leases even after their in-memory ACK tombstone is gone.
+    for(const run of runs)if(run.executionReceipt?.state==='stop-requested-unconfirmed'&&run.executionReceipt.leaseExpiresAt<=clock())run.executionReceipt.state='lease-expired-unconfirmed';
+    return {ok:true,messages:allMessages(scope.room).filter(m=>canRead(m,scope.participation)).map(clone),members,mode:mine.mode,runs};
   }
   const collaboration = createHumanTeamCollaboration({getData:()=>data, roomScope, canRead, publicState, messages, uid, clock});
   function dispatch(principal,action,value={}){
@@ -267,20 +286,38 @@ async function openHumanTeamCore({ dir, clock = Date.now, executorAvailable = ()
     if(data.runs.filter(r=>r.roomId===value.roomId&&r.triggerMessageId===trigger.id).length>=2)fail('HT_AI_BUDGET','每条真人消息最多唤醒两个BOT');
     const allowed=allMessages(scope.room).filter(m=>scope.audience.every(a=>canRead(m,a.slot)));
     if(!allowed.some(m=>m.id===trigger.id))fail('HT_CONTEXT_FORBIDDEN','此消息不可向当前全部成员转述');
-    const next=clone(data),run={id,teamId:scope.team.id,roomId:scope.room.id,accountId:target.member.accountId,memberId:target.member.id,botId:target.member.botId,instanceId:'instance_'+hash([value.roomId,target.slot.id,target.member.botId]).slice(0,24),epoch:mode.epoch,aclRevision:scope.team.aclRevision,sessionId:mode.sessionId,triggerMessageId:trigger.id,status:'running',startedAt:clock(),audience:scope.audience.map(a=>a.slot.id)};
+    const next=clone(data),run={id,teamId:scope.team.id,roomId:scope.room.id,accountId:target.member.accountId,memberId:target.member.id,botId:target.member.botId,instanceId:'instance_'+hash([value.roomId,target.slot.id,target.member.botId]).slice(0,24),epoch:mode.epoch,aclRevision:scope.team.aclRevision,sessionId:mode.sessionId,requesterAccountId:me.id,requesterMemberId:scope.me.id,requesterSessionId:principal.sessionId,triggerMessageId:trigger.id,status:'running',startedAt:clock(),audience:scope.audience.map(a=>a.slot.id)};
     next.runs.push(run);save(next);
     return {run:clone(run),context:allowed.slice(-40).map(m=>({role:m.role==='bot'?'assistant':'user',content:m.actorName+': '+m.text}))};
   }
   function finishAI(runId,content,error){
     const run=data.runs.find(r=>r.id===runId)||fail('HT_NOT_FOUND','执行记录不存在');if(run.status!=='running')return {ok:false,stale:true};
-    let scope;try{scope=roomScope(data,run.roomId,run.accountId);}catch(_){return rejectRun(runId,'revoked');}
+    let scope,requester;try{scope=roomScope(data,run.roomId,run.accountId);requester=roomScope(data,run.roomId,run.requesterAccountId);}catch(_){return rejectRun(runId,'revoked');}
     const mode=modeFor(data,run.roomId,run.accountId);
-    if(scope.me.id!==run.memberId||scope.me.botId!==run.botId||!mode.enabled||mode.epoch!==run.epoch||scope.team.aclRevision!==run.aclRevision||JSON.stringify(scope.audience.map(a=>a.slot.id))!==JSON.stringify(run.audience))return rejectRun(runId,'authority_changed');
+    if(requester.me.id!==run.requesterMemberId||scope.me.id!==run.memberId||scope.me.botId!==run.botId||!mode.enabled||mode.epoch!==run.epoch||mode.sessionId!==run.sessionId||scope.team.aclRevision!==run.aclRevision||JSON.stringify(scope.audience.map(a=>a.slot.id))!==JSON.stringify(run.audience))return rejectRun(runId,'authority_changed');
     if(error)return rejectRun(runId,'failed',String(error.message||error).slice(0,500));
     const actor=data.accounts.find(a=>a.id===run.accountId),next=clone(data);next.runs.find(r=>r.id===runId).status='done';
     const receipt=enqueue(next,scope,actor,content,runId,'ai_delegate',{botInstanceId:run.instanceId,delegationId:run.id,epoch:run.epoch});save(next);flushOutbox();return {ok:true,...receipt};
   }
   function rejectRun(id,status,error){const next=clone(data),run=next.runs.find(r=>r.id===id)||fail('HT_NOT_FOUND','执行记录不存在');if(run.status!=='running')return {ok:false,stale:true};run.status=status;if(error)run.error=error;save(next);return {ok:false,status};}
+  // Host-only execution checks: the remote protocol must recheck the same room
+  // ACL before starting, renewing and completing, rather than reconstructing a
+  // second grant from device registration or team membership.
+  function validateAIRun(runId){
+    const run=data.runs.find(r=>r.id===runId)||fail('HT_NOT_FOUND','执行记录不存在');
+    if(run.status!=='running')fail('HT_AI_RUN_STALE','执行已结束');
+    const scope=roomScope(data,run.roomId,run.accountId),requester=roomScope(data,run.roomId,run.requesterAccountId),mode=modeFor(data,run.roomId,run.accountId);
+    if(requester.me.id!==run.requesterMemberId||typeof run.requesterSessionId!=='string'||scope.me.id!==run.memberId||scope.me.botId!==run.botId||!mode.enabled||mode.epoch!==run.epoch||mode.sessionId!==run.sessionId||scope.team.aclRevision!==run.aclRevision||JSON.stringify(scope.audience.map(a=>a.slot.id))!==JSON.stringify(run.audience))fail('HT_AI_GRANT_REVOKED','执行授权已变化');
+    return clone(run);
+  }
+  function recordAIExecutionReceipt(runId,receipt){
+    input(receipt,['protocol','state','reason','leaseExpiresAt','requestedAt','acknowledgedAt','providerStopConfirmed']);
+    if(receipt.protocol!==2||!['not-started','stop-requested-unconfirmed','lease-expired-unconfirmed','stopped-acknowledged'].includes(receipt.state)||receipt.providerStopConfirmed!==false||typeof receipt.reason!=='string'||receipt.reason.length>120||['leaseExpiresAt','requestedAt','acknowledgedAt'].some(k=>receipt[k]!==undefined&&(!Number.isFinite(receipt[k])||receipt[k]<0)))fail('HT_INVALID_INPUT','执行停止回执无效');
+    const next=clone(data),run=next.runs.find(r=>r.id===runId)||fail('HT_NOT_FOUND','执行记录不存在');
+    if(run.status==='done')fail('HT_AI_RUN_STALE','执行已完成');
+    if(run.executionReceipt?.state==='stopped-acknowledged')return clone(run.executionReceipt);
+    run.executionReceipt=clone(receipt);save(next);return clone(receipt);
+  }
   // Version 2 replaces shared account Bots, retaining old transcripts/runs verbatim.
   // No legacy bot grant, executor setting or running execution survives migration.
   if(data.botIdentityVersion!==2){
@@ -300,7 +337,7 @@ async function openHumanTeamCore({ dir, clock = Date.now, executorAvailable = ()
     save(next);
   }
   flushOutbox();
-  return {dispatch,beginAI,finishAI,rejectRun,account,teamAuthority,authorizeEmployeeAssignment,assignEmployee,close:async()=>{closed=true;await lock.release();},get revision(){return data.revision;}};
+  return {dispatch,beginAI,finishAI,rejectRun,validateAIRun,recordAIExecutionReceipt,account,teamAuthority,authorizeEmployeeAssignment,assignEmployee,close:async()=>{closed=true;await lock.release();},get revision(){return data.revision;}};
   } catch(error) {await lock.release();throw error;}
 }
 module.exports={openHumanTeamCore};
