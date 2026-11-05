@@ -1770,6 +1770,7 @@ function modelContextOptions(bot){
       platform:local.runtime&&local.runtime.platform||local.platform,executionLocation:'local',connection:'local'}};
 }
 var bridge = window.grokbot || null;
+var bootStateReady = !bridge;
 window.OpenBotBridge = bridge;
 if (bridge) document.getElementById('browser-demo-note').hidden = true;
 
@@ -9969,7 +9970,11 @@ function wireBridge(){
   if (bridge.onToolApproval) bridge.onToolApproval(function(req){ showToolApproval(req); });
   if (bridge.onToolEvent) bridge.onToolEvent(function(ev){ showToolEvent(ev); });
   if (bridge.onScreenUpdate) bridge.onScreenUpdate(function(update){ applyScreenUpdate(update); });
-  if (bridge.onStateChanged) bridge.onStateChanged(function(next){ applyRemoteState(next); });
+  if (bridge.onStateChanged) bridge.onStateChanged(function(next){
+    // An early empty/rejected host snapshot must not render or schedule a
+    // second write while the first authoritative snapshot is pending.
+    if (bootStateReady) applyRemoteState(next);
+  });
   if (bridge.onConfigChanged) bridge.onConfigChanged(function(next){ applyConfigView(next); });
 
   // files_present：bot 把空间文件递给你。卡片作为持久消息落盘（渲染层是
@@ -10410,6 +10415,7 @@ function init(){
     else { refreshScreenList(); }
   });
   window.addEventListener('beforeunload', function(){
+    if (!bootStateReady) return;
     // The main-process archive fence can refuse this last best-effort save.
     // Observe the rejection; never reopen writes after the shutdown boundary.
     flush().catch(function(error){
@@ -10420,22 +10426,26 @@ function init(){
   wireBridge();
 
   var boot = bridge
-    ? bridge.loadState().then(function(remote){
+    ? bridge.loadState().catch(function(){ return null; }).then(function(remote){
         if (remote && remote.recoveryWarning) bootRecoveryWarning = String(remote.recoveryWarning);
         if (remote && Array.isArray(remote.bots) && remote.bots.length){ applySnapshot(remote); return; }
         var local = readLocal();
-        if (local){ applySnapshot(local); save(); return; }  // v0.1 数据迁移
+        if (local) applySnapshot(local);  // v0.1 数据迁移
         ensureData();
-      }).catch(function(){
-        var local = readLocal();
-        if (local) applySnapshot(local);
-        ensureData();
+        // A workspace read can cache its initialization failure for the
+        // process lifetime. Wait for the host to commit the first identity.
+        return flush().then(function(result){
+          if (!result || result.ok !== true || result.skipped){
+            throw new Error((result && result.message) || tr("尚未确认保存首个 Bot。", "The first Bot could not be saved."));
+          }
+        });
       })
     : Promise.resolve().then(function(){
         ensureData();
       });
 
   boot.then(function(){
+    bootStateReady=true;
     state.configOpen=false;
     if (bridge && bridge.getConfig){
       return bridge.getConfig().then(function(c){ if (c) applyConfigView(c); }).catch(function(){});
