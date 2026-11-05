@@ -169,6 +169,8 @@
     var showLegacyContent = options.showLegacyContent || function () {};
     var sidebarMount = options.sidebarMount;
     var contentMount = options.contentMount;
+    var associationsMount = options.associationsMount;
+    var associationEpoch=0, associationKey='', associationStatus='idle', associationDetail=null;
     var historyMount = options.historyMount;
     var historyDisclosure = historyMount && historyMount.closest('details');
     var onOpenHistory = options.onOpenHistory || function () {};
@@ -178,6 +180,7 @@
     var switcherMarkupKey = '';
     var view = 'bots';
     var viewInteractionRevision = 0;
+    var lastNavigationMode = null;
     var lastNotifiedView = '';
     var scope = null;
     var snapshot = null;
@@ -274,7 +277,13 @@
       return snapshot && snapshot.preferences && typeof snapshot.preferences === 'object' ? snapshot.preferences : {};
     }
 
+    function focusedNavigation() {
+      var settings={};try{settings=getSidebarPreferences()||{};}catch(_){}
+      return settings.sidebarNavigationMode!=='views';
+    }
+
     function sidebarViews() {
+      if(focusedNavigation())return ['bots'];
       var settings = {};
       try { settings = getSidebarPreferences() || {}; } catch (error) {}
       var selected = new Set(Array.isArray(settings.sidebarViews) ? settings.sidebarViews.filter(function (name) { return VIEWS.indexOf(name) >= 0; }) : VIEWS);
@@ -433,6 +442,7 @@
       if (!navigationMount) return;
       var visible = sidebarViews();
       var style = sidebarSwitchStyle();
+      switcherMount.hidden=focusedNavigation();
       var key = style + ':' + visible.join(',');
       if (switcherMount && switcherMarkupKey !== key) {
         var activeControl = document.activeElement && switcherMount.contains(document.activeElement) ? document.activeElement : null;
@@ -518,16 +528,20 @@
 
     function syncSidebarPreferences() {
       if (!navigationMount || !sameScope(scope, getCurrentScope())) return false;
-      var changed = ensureVisibleView();
+      var previousView=view, focused=focusedNavigation();
+      if(lastNavigationMode==='focused'&&!focused&&sidebarViews().indexOf(prefs().navigationView)>=0)view=prefs().navigationView;
+      lastNavigationMode=focused?'focused':'views';
+      var changed = ensureVisibleView() || previousView!==view;
       setSwitcherState();
       if (changed) {
         navStatus = '';
         renderSidebar();
         restoreLegacyComposerSelectionSoon();
-        savePreferences({ navigationView: view }, { render: false });
+        if(!focusedNavigation())savePreferences({ navigationView: view }, { render: false });
       }
       syncCentralRootTreeProjection(currentPage());
       renderContext();
+      syncBotAssociations();
       return changed;
     }
 
@@ -598,7 +612,101 @@
     // Switching a projection never selects another conversation or starts work.
     function legacyContextBot() {
       var legacy = getLegacyState() || {};
-      return (snapshot && snapshot.bots || []).find(function (item) { return String(item.botId || item.id) === String(legacy.activeBotId || legacy.botId || ''); });
+      var activeId = String(legacy.activeBotId || legacy.botId || '');
+      if (!activeId || (Array.isArray(legacy.bots) && !legacy.bots.some(function (item) { return String(item.id) === activeId; }))) return null;
+      return (snapshot && snapshot.bots || []).find(function (item) { return String(item.botId || item.id) === activeId; });
+    }
+
+    // A separate scoped projection of the native current Bot. It never uses
+    // the last opened page as authority, nor widens an empty result globally.
+    function clearBotAssociations(){
+      associationEpoch++;associationKey='';associationStatus='idle';associationDetail=null;
+      if(associationsMount){associationsMount.replaceChildren();associationsMount.dataset.state='empty';delete associationsMount.dataset.botId;}
+    }
+    function currentAssociationKey(){
+      var current=getCurrentScope(),legacy=getLegacyState()||{};
+      return current?String(current.spaceId)+'|'+String(current.scopeRevision)+'|'+String(legacy.activeBotId||legacy.botId||''):'';
+    }
+    function associationMessage(message,state){
+      if(!associationsMount)return;
+      associationsMount.replaceChildren();associationsMount.dataset.state=state;
+      var note=el('p','bot-associations-empty',message);note.setAttribute('role',state==='error'?'alert':'status');associationsMount.appendChild(note);
+    }
+    function renderBotAssociations(detail,key){
+      if(!associationsMount||key!==currentAssociationKey())return;
+      var focus=document.activeElement&&associationsMount.contains(document.activeElement)?document.activeElement.dataset.botRelatedRef:'';
+      var scroll=associationsMount.scrollTop;
+      associationsMount.replaceChildren();associationsMount.dataset.state='ready';
+      var heading=el('h2','bot-associations-title',safeName(detail.entity));heading.title=safeName(detail.entity);associationsMount.appendChild(heading);
+      function openRelated(ref){
+        if(key!==currentAssociationKey()||associationDetail!==detail)return;
+        openEntity(ref);
+      }
+      function group(name,label,items){
+        var section=el('section','bot-associations-section');section.dataset.botRelatedKind=name;section.dataset.botRelatedSection=name;
+        var header=el('h3','bot-associations-heading',label);section.appendChild(header);
+        var list=el('div','bot-associations-list');
+        items.slice(0,12).forEach(function(item){
+          var control=button(item.label,'bot-associations-link',function(){openRelated(item.ref);},item.label);
+          control.dataset.botRelatedRef=refKey(item.ref);control.dataset.botRelatedType=item.ref.type;
+          control.setAttribute(item.ref.type==='Thread'?'data-bot-related-thread':item.ref.type==='Project'?'data-bot-related-project':'data-bot-related-file',item.ref.id);
+          if(currentPageKey===refKey(item.ref))control.setAttribute('aria-current','true');
+          list.appendChild(control);
+        });
+        if(!items.length)list.appendChild(el('p','bot-associations-empty',tr('暂无关联','No linked items')));
+        section.appendChild(list);
+        if(items.length>12){
+          var more=button(tr('查看全部 '+items.length+' 项','View all '+items.length),'bot-associations-more',function(){openRelated({type:'BotInstanceRef',id:String(detail.entity.id)});});
+          more.dataset.botRelatedRef='more:'+name;section.appendChild(more);
+        }
+        associationsMount.appendChild(section);
+      }
+      var sessions=(detail.threads||[]).map(function(thread){return {ref:{type:'Thread',id:String(thread.id)},label:safeName(thread)};});
+      var projects=[],seenProjects=new Set();
+      (detail.relations||[]).forEach(function(relation){
+        if(relation.endedAt||['bot_owns_project','bot_participates_project'].indexOf(relation.predicate)<0||!relation.subjectRef||String(relation.subjectRef.id)!==String(detail.entity.id)||!relation.objectRef||relation.objectRef.type!=='Project')return;
+        var id=String(relation.objectRef.id);if(seenProjects.has(id))return;seenProjects.add(id);
+        projects.push({ref:{type:'Project',id:id},label:relation.objectLabel||tr('项目','Project')});
+      });
+      var files=(detail.files||[]).map(function(file){return {ref:{type:'FileRef',id:String(file.id),rootId:file.rootId},label:file.relativePath||safeName(file)};});
+      var roots=(detail.roots||[]).map(function(folder){return {ref:{type:'RootBinding',id:String(folder.id)},label:safeName(folder)};});
+      group('sessions',tr('会话','Sessions'),sessions);
+      group('projects',tr('项目','Projects'),projects);
+      group('files',tr('文件与目录','Files and folders'),files.concat(roots));
+      if(detail.filesTruncated)associationsMount.appendChild(el('p','bot-associations-empty',tr('已登记 '+detail.filesTotal+' 个文件，更多文件可在关联目录中查看。',detail.filesTotal+' registered files. Open a linked folder to browse more.')));
+      if(focus){var replacement=Array.from(associationsMount.querySelectorAll('[data-bot-related-ref]')).find(function(item){return item.dataset.botRelatedRef===focus;});if(replacement)replacement.focus({preventScroll:true});}
+      associationsMount.scrollTop=scroll;
+    }
+    function syncBotAssociations(force){
+      if(!associationsMount||stopped)return Promise.resolve(false);
+      var current=getCurrentScope(),key=currentAssociationKey();
+      var snapshotValid=!!snapshot&&sameScope(scope,current)&&String(snapshot.spaceId)===String(current&&current.spaceId)&&String(snapshot.scopeRevision)===String(current&&current.scopeRevision);
+      var bot=snapshotValid?legacyContextBot():null;
+      var requestKey=key+'|'+String(snapshot&&snapshot.revision)+'|'+String(bot&&bot.id||'');
+      if(force||associationKey!==requestKey){
+        associationEpoch++;associationKey=requestKey;associationStatus='idle';associationDetail=null;
+        associationsMount.replaceChildren();associationsMount.dataset.state='empty';delete associationsMount.dataset.botId;
+      }
+      if(!current||!bot){
+        associationMessage(snapshotValid?tr('当前空间中没有此 Bot 的关联资料。','No linked information for this Bot in the current space.'):tr('正在核对当前 Bot…','Checking the current Bot…'),snapshotValid?'empty':'loading');
+        return Promise.resolve(false);
+      }
+      associationsMount.dataset.botId=String(bot.botId||bot.id);
+      if(associationStatus==='ready'){renderBotAssociations(associationDetail,key);return Promise.resolve(true);}
+      if(associationStatus==='loading'||associationStatus==='error')return Promise.resolve(false);
+      if(associationsMount.hidden||associationsMount.closest('[hidden]'))return Promise.resolve(false);
+      if(!bridge||typeof bridge.unifiedWorkspaceDetail!=='function'){associationMessage(tr('暂时无法读取关联资料。','Linked information is unavailable.'),'error');return Promise.resolve(false);}
+      var ticket=++associationEpoch,expectedBot=String(bot.id);associationStatus='loading';
+      associationMessage(tr('正在读取…','Loading…'),'loading');
+      return Promise.resolve().then(function(){return bridge.unifiedWorkspaceDetail({spaceId:current.spaceId,scopeRevision:current.scopeRevision,ref:{type:'BotInstanceRef',id:expectedBot}});}).then(function(result){
+        if(ticket!==associationEpoch||key!==currentAssociationKey()||requestKey!==associationKey)return false;
+        if(!validResponse(result,current)||!result.entity||result.entity.type!=='BotInstanceRef'||String(result.entity.id)!==expectedBot)throw new Error('Unavailable association');
+        associationStatus='ready';associationDetail=result;renderBotAssociations(result,key);return true;
+      }).catch(function(){
+        if(ticket!==associationEpoch||key!==currentAssociationKey()||requestKey!==associationKey)return false;
+        associationStatus='error';associationDetail=null;associationMessage(tr('关联资料未能读取。','Could not load linked information.'),'error');
+        var retry=button(tr('重试','Retry'),'bot-associations-retry',function(){if(key===currentAssociationKey())syncBotAssociations(true);});associationsMount.appendChild(retry);return false;
+      });
     }
 
     function contextPage() {
@@ -675,7 +783,7 @@
         var fallback = switcherMount.querySelector('[aria-selected="true"], select');
         if (fallback) fallback.focus({ preventScroll: true });
       }
-      if (!snapshot || !sameScope(scope, getCurrentScope())) return;
+      if (focusedNavigation() || !snapshot || !sameScope(scope, getCurrentScope())) return;
       var page = contextPage();
       if (!page && !currentPageKey) {
         var bot = legacyContextBot();
@@ -754,6 +862,7 @@
 
     function renderSidebar() {
       renderImportedHistory();
+      syncBotAssociations();
       if (!listMount) return;
       closeProjectActionMenus(false);
       var viewChanged = ensureVisibleView();
@@ -769,7 +878,7 @@
         lastNotifiedView = view;
         try { onViewChange(view); } catch (error) {}
       }
-      if (viewChanged && snapshot) savePreferences({ navigationView: view }, { render: false });
+      if (viewChanged && snapshot && !focusedNavigation()) savePreferences({ navigationView: view }, { render: false });
       listMount.replaceChildren();
       renderContext();
       var statusNode = el('div', 'ouw-list-status');
@@ -6890,6 +6999,7 @@
     function handleScopeChange() {
       var next = getCurrentScope();
       if (sameScope(scope, next)) return;
+      clearBotAssociations();
       if (historyDisclosure) historyDisclosure.open = false;
       if (historyMount) historyMount.replaceChildren();
       clearFileParticipation();
@@ -7051,6 +7161,7 @@
 
     function handleWorkspaceEvent(event) {
       if (!event || !scope || String(event.spaceId) !== scope.spaceId) return;
+      syncBotAssociations(true);
       if (event.source === 'files') {
         var fileEffect = handleFileWorkspaceEvent(event);
         if (['changed', 'unavailable', 'unknown'].indexOf(fileEffect) >= 0) {
@@ -7100,6 +7211,7 @@
 
     function destroy() {
       stopped = true;
+      clearBotAssociations();
       if (historyDisclosure) historyDisclosure.removeEventListener('toggle', renderImportedHistory);
       if (historyMount) historyMount.replaceChildren();
       if (composerStyleCleanup) composerStyleCleanup();
@@ -7124,6 +7236,7 @@
       close: closeWorkspacePage,
       handleScopeChange: handleScopeChange,
       syncSidebarPreferences: syncSidebarPreferences,
+      syncBotAssociations: syncBotAssociations,
       getState: function () { return { view: view, viewInteractionRevision: viewInteractionRevision, scope: scope && Object.assign({}, scope), currentRef: currentPage() && Object.assign({}, currentPage().ref), backStack: backStack.slice() }; }
     };
     return controller;

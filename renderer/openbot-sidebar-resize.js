@@ -9,7 +9,7 @@
 
   function defaultWidth() {
     var value = parseFloat(root.getComputedStyle(root.document.documentElement).getPropertyValue('--ob-sidebar-width'));
-    return Number.isFinite(value) ? Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, value)) : 232;
+    return Number.isFinite(value) ? Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, value)) : 248;
   }
 
   function savedWidth() {
