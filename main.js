@@ -1460,9 +1460,19 @@ function commitAgentSettingsState(next, ctx = {}) {
   return result;
 }
 
+function assertWorkspaceHostIdentityReady() {
+  // This is a pre-initialization check only. Preserve every existing service
+  // promise, including a failure after a possibly durable write.
+  if (!orgWorkspaceServicePromise && currentState.bots.length === 0 &&
+      primaryIdentity(currentState).primaryStatus === 'unconfigured') {
+    throw Object.assign(new Error('主 Bot 正在初始化，请稍后重试。'), { code: 'ORG_HOST_NOT_READY' });
+  }
+}
+
 function getOrgWorkspaceService() {
   assertExecutionOpen();
   if (!orgWorkspaceServicePromise) {
+    assertWorkspaceHostIdentityReady();
     const home = path.join(app.getPath('userData'), 'org-workspaces');
     const executor = createOrgWorkspaceExecutor({
       rootDir: path.join(home, 'executors'), getBot: botById,
@@ -1689,6 +1699,8 @@ async function getProjectConversationService() {
 
 async function getUnifiedWorkspaceService() {
   assertExecutionOpen();
+  // Check before creating the async initializer: its rejected result is cached.
+  if (!unifiedWorkspaceServicePromise) assertWorkspaceHostIdentityReady();
   if (!unifiedWorkspaceServicePromise) unifiedWorkspaceServicePromise = (async () => {
     const org = await getOrgWorkspaceService();
     org.state();
@@ -6048,7 +6060,17 @@ function registerIpc() {
   }
 
   handle('game-room-recording:request', async (_event,input) => {
-    try { assertExecutionOpen(); return await (await getGameRoomRecordingHost()).request(input); }
+    try {
+      assertExecutionOpen();
+      // The global status bar can subscribe before the first Bot exists. An
+      // unscoped read has no reason to initialize the organization/game stores.
+      if (!gameRoomRecordingHost && (input === undefined ||
+          (input && (input.action === undefined || input.action === 'status') && !input.hallId && !input.botId))) {
+        const { globalRoomRecordingStatus } = require('./src/game-room-recording-host');
+        return globalRoomRecordingStatus(capturePlugins().status(), recordingBackendStatus(), appRecording?.active);
+      }
+      return await (await getGameRoomRecordingHost()).request(input);
+    }
     catch(error) { return {ok:false,code:error.code||'ROOM_CAPTURE_FAILED',message:error.message,active:error.active}; }
   });
 
