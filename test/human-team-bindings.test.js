@@ -32,15 +32,16 @@ test('actual HTTP device registration and claiming cannot cross teams for the sa
  assert.equal((await call('messages',{roomId:b.roomId})).body.mode.available,false);unbind();
  assert.equal((await call('registerDevice',{deviceId:'device-shared'})).status,400);
  assert.equal((await call('registerDevice',{teamId:a.teamId,deviceId:'device-shared',accountId:aa.accountId})).status,400);
- for(const teamId of [a.teamId,b.teamId])assert.equal((await call('registerDevice',{teamId,deviceId:'device-shared'})).status,200);
+ for(const teamId of [a.teamId,b.teamId])assert.equal((await call('registerDevice',{teamId,deviceId:'device-shared',executionProtocol:2})).status,200);
  const trigger=await op('sendMessage',{roomId:a.roomId,text:'only A'});
  await op('setTakeover',{roomId:a.roomId,enabled:true});
  const run=await call('requestAI',{roomId:a.roomId,targetMemberId:aa.memberId,triggerMessageId:trigger.messageId,operationId:'request'});assert.equal(run.status,200);
  assert.equal((await call('claimAI',{teamId:b.teamId,deviceId:'device-shared'})).body.job,null);
  const job=(await call('claimAI',{teamId:a.teamId,deviceId:'device-shared'})).body.job;
  assert.equal(job.botId,aa.botId);assert.equal(job.memberId,aa.memberId);assert.equal(job.teamId,a.teamId);
- const completion={deviceId:'device-shared',runId:job.runId,claimNonce:job.claimNonce,text:'only A answer'};
+ const claim={deviceId:'device-shared',runId:job.runId,claimNonce:job.claimNonce,epoch:job.epoch},completion={...claim,text:'only A answer'};
  assert.equal((await call('completeAI',{...completion,teamId:b.teamId})).status,403);
+ assert.equal((await call('authorizeAI',{...claim,teamId:a.teamId})).status,200);
  assert.equal((await call('completeAI',{...completion,teamId:a.teamId})).status,200);
  assert.equal((await call('messages',{roomId:b.roomId})).body.messages.length,0);
  assert.equal((await call('messages',{roomId:a.roomId})).body.messages.at(-1).text,'only A answer');

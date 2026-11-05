@@ -4,7 +4,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { HumanTeamSSOClient } = require('./human-team-sso-client');
 const { principalFromSession } = require('./human-team-principal');
-const ACTIONS = new Set(['collaborationTask','collaboration','assignTask','acceptTask','submitTask','approveTask','cancelTask','handoffTask','state','messages','createTeam','createDepartment','createInvite','previewInvite','acceptInvite','revokeInvite','removeMember','setDepartmentMembers','transferAdmin','acceptTransfer','cancelTransfer','sendMessage','setTakeover','requestAI','registerDevice','claimAI','completeAI','addEmployee']);
+const ACTIONS = new Set(['collaborationTask','collaboration','assignTask','acceptTask','submitTask','approveTask','cancelTask','handoffTask','state','messages','createTeam','createDepartment','createInvite','previewInvite','acceptInvite','revokeInvite','removeMember','setDepartmentMembers','transferAdmin','acceptTransfer','cancelTransfer','sendMessage','setTakeover','requestAI','registerDevice','claimAI','authorizeAI','renewAI','ackAIStopped','completeAI','addEmployee']);
 const failure = code => Object.assign(new Error(code),{code});
 function origin(value) {
   if(typeof value !== 'string' || !value) throw failure('HT_CLIENT_INVALID_URL');
@@ -17,8 +17,8 @@ function origin(value) {
 }
 class HumanTeamClient {
   #dir;#file;#encrypt;#decrypt;#persistSession;#fetch;#settings;#token=null;#generation=0;#invalidation=null;#queue=Promise.resolve();#controllers=new Set();#closed=false;#sso;#ssoEpoch=0;
-  constructor({dir,encrypt,decrypt,persistSession=true,fetch=globalThis.fetch}) {
-    if(!path.isAbsolute(dir||'')||(persistSession&&(typeof encrypt!=='function'||typeof decrypt!=='function'))||typeof persistSession!=='boolean'||typeof fetch!=='function')throw failure('HT_CLIENT_INVALID_OPTIONS');
+  constructor({dir,encrypt,decrypt,persistSession=true,retrySecureStorage=false,fetch=globalThis.fetch}) {
+    if(!path.isAbsolute(dir||'')||(persistSession&&(typeof encrypt!=='function'||typeof decrypt!=='function'))||typeof persistSession!=='boolean'||typeof retrySecureStorage!=='boolean'||typeof fetch!=='function')throw failure('HT_CLIENT_INVALID_OPTIONS');
     this.#persistSession=persistSession;
     this.#dir=dir;this.#file=path.join(dir,'settings.json');this.#encrypt=encrypt;this.#decrypt=decrypt;this.#fetch=fetch;
     fs.mkdirSync(dir,{recursive:true,mode:0o700});
@@ -28,15 +28,22 @@ class HumanTeamClient {
       const fd=fs.openSync(this.#file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
       let value;
       try{const st=fs.fstatSync(fd);if(!st.isFile()||st.nlink!==1||(typeof process.getuid==='function'&&st.uid!==process.getuid())||(st.mode&0o077)||st.size>65536)throw failure('HT_CLIENT_UNSAFE_STORE');value=JSON.parse(fs.readFileSync(fd,'utf8'));}finally{fs.closeSync(fd);}
-      if(value.schema!=='openbot.human-team-client/1'||!value.identityURL||!value.nodeURL||Object.keys(value).some(k=>!['schema','identityURL','nodeURL','credential'].includes(k)))throw failure('HT_CLIENT_UNSAFE_STORE');
+      if(value.schema!=='openbot.human-team-client/1'||!value.identityURL||!value.nodeURL||value.secureStorageRetryRequired!==undefined&&value.secureStorageRetryRequired!==true||Object.keys(value).some(k=>!['schema','identityURL','nodeURL','credential','secureStorageRetryRequired'].includes(k)))throw failure('HT_CLIENT_UNSAFE_STORE');
       this.#settings={schema:value.schema,identityURL:origin(value.identityURL),nodeURL:origin(value.nodeURL)};
       if(value.credential!==undefined&&persistSession){
         if(typeof value.credential!=='string'||!value.credential||value.credential.length>32768||!/^[A-Za-z0-9+/]+={0,2}$/.test(value.credential))throw failure('HT_CLIENT_UNSAFE_STORE');
-        const token=decrypt(Buffer.from(value.credential,'base64'));
+        // A declined/unavailable Keychain must not be requested again by polling
+        // or the next App launch. Keep the original ciphertext; only an explicit
+        // trusted retry may attempt decryption and clear the persistent pause.
+        if(value.secureStorageRetryRequired&&!retrySecureStorage)throw failure('HT_SECURE_STORAGE_RETRY_REQUIRED');
+        let token;
+        try{token=decrypt(Buffer.from(value.credential,'base64'));}
+        catch{this.#persist({...this.#settings,credential:value.credential,secureStorageRetryRequired:true},null);throw failure('HT_SECURE_STORAGE_RETRY_REQUIRED');}
         if(typeof token!=='string'||!token.includes('.')||!/^[^\s]{1,8192}$/.test(token))throw failure('HT_CLIENT_UNSAFE_STORE');
-        this.#token=token;this.#settings.credential=value.credential;
+        if(value.secureStorageRetryRequired)this.#persist({...this.#settings,credential:value.credential},token);
+        else{this.#token=token;this.#settings.credential=value.credential;}
       }
-    }catch(cause){if(cause.code!=='ENOENT')throw failure('HT_CLIENT_UNSAFE_STORE');}
+    }catch(cause){if(cause.code==='HT_SECURE_STORAGE_RETRY_REQUIRED')throw cause;if(cause.code!=='ENOENT')throw failure('HT_CLIENT_UNSAFE_STORE');}
     this.#sso=new HumanTeamSSOClient({snapshot:()=>this.#snapshot(),http:(...args)=>this.#http(...args),accept:(...args)=>this.#acceptToken(...args)});
   }
   #assertOpen(){if(this.#closed)throw failure('HT_CLIENT_CLOSED');}
@@ -152,7 +159,7 @@ class HumanTeamClient {
   }
   // Trusted main-process integration only. Never register this method as renderer IPC.
   authorization(){const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');return 'Bearer '+s.token;}
-  async request(action,input={}){if(!ACTIONS.has(action)&&action!=='teamResources')throw failure('HT_CLIENT_INVALID_ACTION');const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');try{const data=(await this.#http(s.nodeURL+'/api/human-team/'+action,{body:input,token:s.token})).data;if(s.generation!==this.#generation)throw failure('HT_CLIENT_SESSION_CHANGED');return data;}catch(cause){if(cause.status===401)this.#invalidate(s);throw cause;}}
+  async request(action,input={},options={}){if(!ACTIONS.has(action)&&action!=='teamResources')throw failure('HT_CLIENT_INVALID_ACTION');const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');try{const data=(await this.#http(s.nodeURL+'/api/human-team/'+action,{body:input,token:s.token,signal:options.signal})).data;if(s.generation!==this.#generation)throw failure('HT_CLIENT_SESSION_CHANGED');return data;}catch(cause){if(cause.status===401)this.#invalidate(s);throw cause;}}
   signOut(){const cancelled=this.cancelSSO();return this.#serial(async()=>{await cancelled;const s=this.#snapshot();if(s.token)await this.#http(s.identityURL+'/api/auth/sign-out',{body:{},token:s.token});const {credential,...settings}=this.#settings;this.#persist(settings,null);return {ok:true,configured:true,identityURL:s.identityURL,nodeURL:s.nodeURL,signedIn:false};});}
   close(){this.#ssoEpoch++;this.#sso.close();this.#closed=true;for(const controller of this.#controllers)controller.abort();this.#controllers.clear();this.#token=null;this.#invalidation=null;}
 }

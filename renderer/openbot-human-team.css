@@ -89,6 +89,10 @@
   scrollbar-color: var(--mac-scroll, rgb(65 65 74 / 25%)) transparent;
   scrollbar-width: thin;
 }
+#human-team-dialog .ht-personal-nav { display: flex; align-items: stretch; gap: 18px; padding-top: 7px; border-bottom: 1px solid var(--border-soft, var(--border)); }
+#human-team-dialog .ht-personal-nav > button { min-height: 33px; padding: 6px 0 7px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--text-2, #51515a); font-size: 12px; text-align: left; }
+#human-team-dialog .ht-personal-nav > button:hover { background: transparent; color: var(--text, #222226); }
+#human-team-dialog .ht-personal-nav > button[aria-current="page"] { border-bottom-color: var(--accent, #0866d5); color: var(--text, #222226); font-weight: 620; }
 #human-team-dialog .ht-service-row {
   display: flex;
   align-items: center;
@@ -247,6 +251,8 @@
 #human-team-dialog .ht-muted { margin: 0; color: var(--text-3, #686871); font-size: 11.5px; line-height: 1.55; overflow-wrap: anywhere; }
 #human-team-dialog .ht-error-copy { margin: 0; color: var(--danger, #bd332c); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }
 #human-team-dialog .ht-empty-start { max-width: 760px; margin: 36px auto 0; }
+#human-team-dialog .ht-secure-storage-blocked { display: grid; justify-items: start; gap: 10px; }
+#human-team-dialog .ht-secure-storage-blocked > p { margin: 0; }
 #human-team-dialog .ht-create-team { display: grid; grid-template-columns: minmax(220px, 1fr) auto; align-items: end; gap: 10px; margin-top: 22px; }
 #human-team-dialog .ht-invite-accept { max-width: 480px; margin-top: 32px; padding-top: 18px; border-top: 1px solid var(--border-soft, var(--border)); }
 #human-team-dialog .ht-invite-accept h3 { margin: 0 0 10px; font-size: 13px; font-weight: 620; }
@@ -341,6 +347,8 @@
 #human-team-dialog .ht-takeover > div { display: grid; gap: 2px; }
 #human-team-dialog .ht-takeover strong { font-size: 11.5px; font-weight: 620; }
 #human-team-dialog .ht-takeover span { color: var(--text-3, #686871); font-size: 10.5px; }
+#human-team-dialog .ht-takeover > .ht-button { flex: 0 0 auto; white-space: nowrap; }
+#human-team-dialog .ht-takeover .ht-takeover-scope { max-width: 58em; margin: 4px 0 0; }
 #human-team-dialog .ht-messages { display: flex; min-height: 170px; max-height: 255px; flex: 1 1 auto; flex-direction: column; gap: 10px; overflow: auto; padding: 10px 2px 10px 0; scrollbar-color: var(--mac-scroll, rgb(65 65 74 / 25%)) transparent; scrollbar-width: thin; }
 #human-team-dialog .ht-message { max-width: 88%; min-width: 0; }
 #human-team-dialog .ht-message-meta { display: flex; align-items: baseline; gap: 7px; margin: 0 0 3px 2px; color: var(--text-3, #686871); font-size: 10px; }
@@ -349,9 +357,11 @@
 #human-team-dialog .ht-message > p { margin: 0; padding: 7px 9px; border: 1px solid var(--border, #d3d3d9); border-radius: 8px; background: var(--bg-panel, #fafafa); font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 #human-team-dialog .ht-chat-empty { display: grid; flex: 1; place-items: center; color: var(--text-3, #686871); font-size: 11.5px; text-align: center; }
 #human-team-dialog .ht-chat-empty p { margin: 0; }
-#human-team-dialog .ht-runs { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; color: var(--text-3, #686871); font-size: 10.5px; }
+#human-team-dialog .ht-runs { display: flex; align-items: flex-start; gap: 9px 14px; flex-wrap: wrap; color: var(--text-3, #686871); font-size: 10.5px; }
 #human-team-dialog .ht-runs > strong { color: var(--text-2, #51515a); font-weight: 600; }
 #human-team-dialog .ht-runs p { margin: 0; overflow-wrap: anywhere; }
+#human-team-dialog .ht-run { display: grid; gap: 3px; max-width: min(100%, 420px); }
+#human-team-dialog .ht-run-receipt { color: var(--text-2, #51515a); font-size: 11px; line-height: 1.4; }
 #human-team-dialog .ht-composer { display: grid; gap: 7px; padding-top: 8px; border-top: 1px solid var(--border-soft, var(--border)); }
 #human-team-dialog .ht-composer textarea { min-height: 48px; max-height: 112px; }
 #human-team-dialog .ht-composer-actions { display: flex; align-items: end; justify-content: space-between; gap: 8px; }
@@ -431,6 +441,8 @@
   #human-team-dialog .ht-sso-providers { grid-template-columns: 1fr; }
   #human-team-dialog .ht-team-toolbar { flex-wrap: wrap; }
   #human-team-dialog .ht-team-picker { flex-basis: 100%; }
+  #human-team-dialog .ht-takeover { align-items: flex-start; flex-direction: column; }
+  #human-team-dialog .ht-takeover > .ht-button { align-self: flex-start; }
   #human-team-dialog .ht-layout { grid-template-columns: 1fr; }
   #human-team-dialog .ht-nav { flex-direction: row; overflow-x: auto; padding: 8px 0; border-right: 0; border-bottom: 1px solid var(--border-soft, var(--border)); }
   #human-team-dialog .ht-nav-button { flex: 0 0 auto; }

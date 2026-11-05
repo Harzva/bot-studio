@@ -481,6 +481,8 @@ let unifiedWorkspaceServicePromise = null;
 let teamModeServicePromise = null;
 let gameSpaceServicePromise = null, gameSpaceService = null;
 let humanTeamDesktopPromise = null;
+let humanTeamSecureStorageBlocked = false;
+let humanTeamSecureStorageRetry = false;
 let projectCollaborationHost = null, projectCollaborationTeamPromise = null, projectWatchDesktop = null;
 let agentSettings = null;
 let agentPluginManager = null;
@@ -1499,15 +1501,35 @@ function getOrgWorkspaceService() {
   return orgWorkspaceServicePromise;
 }
 
+function retryHumanTeamSecureStorage() {
+  assertExecutionOpen();
+  // Only the explicit renderer action clears this latch. Background refreshes,
+  // reopening the dialog and BotBar polling must never re-prompt the Keychain.
+  if (!humanTeamDesktopPromise) {
+    humanTeamSecureStorageBlocked = false;
+    humanTeamSecureStorageRetry = true;
+  }
+}
+
+function humanTeamSecureStorageError() {
+  return Object.assign(new Error(uiText('安全存储未能打开，已暂停自动重试。请在需要时重试。',
+    'Secure storage could not be opened. Automatic retries are paused; retry when ready.')),
+  { code: 'HT_SECURE_STORAGE_RETRY_REQUIRED' });
+}
+
 function getHumanTeamDesktop() {
   assertExecutionOpen();
-  if (!humanTeamDesktopPromise) humanTeamDesktopPromise = (async () => {
+  if (humanTeamSecureStorageBlocked) return Promise.reject(humanTeamSecureStorageError());
+  if (!humanTeamDesktopPromise) {
+    const retrySecureStorage = humanTeamSecureStorageRetry;
+    humanTeamSecureStorageRetry = false;
+    humanTeamDesktopPromise = (async () => {
     const dir = path.join(app.getPath('userData'), 'human-team');
     const model = createHumanTeamModel({ rootDir: path.join(dir, 'model'),
       getBot: botId => botById(botId),
       getApi: bot => botApiSettings(bot, config.effective(bot.providerId)),
       assertOpen: assertExecutionOpen, env: process.env });
-    return createHumanTeamDesktop({ dir, model, persistSession: true,
+    return createHumanTeamDesktop({ dir, model, persistSession: true, retrySecureStorage,
       getExecutionStatus: () => remoteExecution?.status() || null,
       encrypt: text => { if (!safeStorage.isEncryptionAvailable()) throw Object.assign(new Error('账号安全存储不可用。'), { code: 'HT_CLIENT_ENCRYPTION_FAILED' }); return safeStorage.encryptString(text); },
       decrypt: bytes => { if (!safeStorage.isEncryptionAvailable()) throw Object.assign(new Error('账号安全存储不可用。'), { code: 'HT_CLIENT_ENCRYPTION_FAILED' }); return safeStorage.decryptString(bytes); },
@@ -1516,7 +1538,15 @@ function getHumanTeamDesktop() {
       getPrimaryBotId: () => currentState.primaryBotId,
       getProjects: async () => (await getUnifiedWorkspaceService()).state({ spaceId: 'personal', scopeRevision: 0 }).projects.filter(project => !project.archivedAt && !project.deletedAt)
     });
-  })().catch(error => { humanTeamDesktopPromise = null; throw error; });
+  })().catch(error => {
+    humanTeamDesktopPromise = null;
+    if (['HT_CLIENT_UNSAFE_STORE', 'HT_CLIENT_ENCRYPTION_FAILED', 'HT_SECURE_STORAGE_RETRY_REQUIRED'].includes(error.code)) {
+      humanTeamSecureStorageBlocked = true;
+      throw humanTeamSecureStorageError();
+    }
+    throw error;
+  });
+  }
   return humanTeamDesktopPromise;
 }
 
@@ -4711,6 +4741,13 @@ function registerIpc() {
   handle('human-team:action', async (_event, request) => {
     try {
       if (!request || typeof request.action !== 'string' || Object.keys(request).some(key => !['action', 'input'].includes(key))) throw Object.assign(new Error('团队请求无效'), { code: 'HT_INVALID_INPUT' });
+      if (request.action === 'retrySecureStorage') {
+        if (request.input !== undefined && (!request.input || typeof request.input !== 'object' || Array.isArray(request.input) || Object.keys(request.input).length)) throw Object.assign(new Error('安全存储重试不接受参数'), { code: 'HT_INVALID_INPUT' });
+        retryHumanTeamSecureStorage();
+        const service = await getHumanTeamDesktop();
+        assertExecutionOpen();
+        return await service.handle('status', {});
+      }
       if (['configure','signOut','signIn','signInPassword','changePassword','setEmployeeCredentials','confirmEmailBinding'].includes(request.action)) desktopPluginHost?.refreshBotbarCollaboration?.();
       const service = await getHumanTeamDesktop();
       assertExecutionOpen();

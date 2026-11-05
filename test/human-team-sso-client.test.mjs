@@ -29,7 +29,7 @@ const input = (html, name) => {
 async function fixture(t) {
   const idp = await createTestIdP(t), dir = await mkdtemp(join(tmpdir(), 'openbot-sso-client-'));
   const sent = [], requests = [], clients = [], apps = [], failures = [];
-  let identity, url, serial = 0;
+  let identity, url, serial = 0, team;
   const server = createServer(async (req, res) => {
     try {
       const chunks = []; for await (const chunk of req) chunks.push(chunk);
@@ -44,20 +44,23 @@ async function fixture(t) {
       res.writeHead(response.status, headers); res.end(Buffer.from(await response.arrayBuffer()));
     } catch (error) { failures.push(error); res.writeHead(500); res.end('{}'); }
   });
+  // Register cleanup before either service can fail to start (including a
+  // deterministic home-gate collision with another independent application).
+  t.after(async () => {
+    for (const app of apps) await app.close();
+    for (const client of clients) client.close();
+    await team?.close(); server.closeAllConnections();
+    if (server.listening) await new Promise(resolve => server.close(resolve));
+    identity?.close(); await rm(dir, { recursive: true, force: true });
+    assert.deepEqual(failures, [], 'HTTP adapter must not hide service exceptions');
+  });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   url = `http://127.0.0.1:${server.address().port}`;
   identity = await createIdentityService({ dir: join(dir, 'identity'), baseURL: url,
     secret: 'test-only-sso-client-private-secret-at-least32', sendOTP: async code => sent.push(code),
     ssoProviders: [{ id: 'company', name: 'Company', issuer: idp.origin, clientId: 'openbot-test',
       clientSecret: 'test-secret', allowedEmailDomains: ['example.test'] }] });
-  const team = await createHumanTeamServer({ dir: join(dir, 'business'), identityURL: url });
-  t.after(async () => {
-    for (const app of apps) await app.close();
-    for (const client of clients) client.close();
-    await team.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
-    identity.close(); await rm(dir, { recursive: true, force: true });
-    assert.deepEqual(failures, [], 'HTTP adapter must not hide service exceptions');
-  });
+  team = await createHumanTeamServer({ dir: join(dir, 'business'), identityURL: url });
   async function host({ fetch: fetcher, openExternal = async () => {}, beforeHost } = {}) {
     const clientDir = join(dir, `client-${++serial}`);
     const forbidden = () => { throw Error('memory-only client touched encryption'); };
@@ -67,7 +70,7 @@ async function fixture(t) {
     beforeHost?.(client);
     const app = await createHumanTeamDesktop({ dir: join(dir, `host-${serial}`), client,
       getBots: () => [], getPrimaryBotId: () => null, model: { available: () => false },
-      openExternal, pollMs: 100000 });
+      openExternal, pollMs: 100000, collectionOptions: { homes: [] } });
     apps.push(app);
     await app.handle('configure', { identityURL: url, nodeURL: team.url });
     return { client, clientDir, app };

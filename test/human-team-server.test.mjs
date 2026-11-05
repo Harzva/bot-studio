@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
@@ -53,7 +53,7 @@ async function fixture(t, options={}) {
     const other=(await call('alice','createDepartment',op({teamId:team.teamId,name:'Production',memberIds:[alice.id,carol.id],createGroup:true}))).result;
     return {team,dept,other,alice};
   }
-  return {server,users,codes,request,call,op,setup,authRequest,identityRequests};
+  return {dir,server,users,codes,request,call,op,setup,authRequest,identityRequests};
 }
 
 test('real email identities: scopes, fresh revoked sessions, fixed JSON routes and CSRF', async t=>{
@@ -130,7 +130,7 @@ test('remote devices: own grant session, one claim, cross-account denial and sta
   await f.authRequest('/email-otp/send-verification-otp',{email:'alice@example.com',type:'sign-in'});
   const secondLogin=await f.authRequest('/sign-in/email-otp',{email:'alice@example.com',otp:f.codes.at(-1).otp});
   assert.equal(secondLogin.status,200);f.users.alice2={token:secondLogin.headers.get('set-auth-token')};
-  for(const [user,deviceId] of [['alice','device-alice1'],['alice','device-alice-alt'],['alice2','device-alice2'],['bob','device-bob']])await f.call(user,'registerDevice',{teamId:team.teamId,deviceId});
+  for(const [user,deviceId] of [['alice','device-alice1'],['alice','device-alice-alt'],['alice2','device-alice2'],['bob','device-bob']])await f.call(user,'registerDevice',{teamId:team.teamId,deviceId,executionProtocol:2});
   await f.call('alice','setTakeover',f.op({roomId:team.roomId,enabled:true}));
   async function trigger(text){const m=await f.call('bob','sendMessage',f.op({roomId:team.roomId,text}));return f.call('bob','requestAI',{roomId:team.roomId,targetMemberId:alice.id,triggerMessageId:m.result.messageId,operationId:'remote_'+(++operation)});}
   await trigger('remote first');
@@ -140,17 +140,18 @@ test('remote devices: own grant session, one claim, cross-account denial and sta
   assert.equal(claims.filter(x=>x.job).length,1);
   const winner=claims.find(x=>x.job);assert.ok(winner.job.instanceId);assert.equal(JSON.stringify(winner).includes(f.users.alice.token),false);
   assert.equal((await f.request('bob','completeAI',{teamId:team.teamId,deviceId:'device-bob',...winner.job,text:'forged'})).status,400, 'unsupported context fields rejected');
-  const payload={teamId:team.teamId,deviceId:winner.deviceId,runId:winner.job.runId,claimNonce:winner.job.claimNonce,text:'real remote answer'};
+  const claim={teamId:team.teamId,deviceId:winner.deviceId,runId:winner.job.runId,claimNonce:winner.job.claimNonce,epoch:winner.job.epoch},payload={...claim,text:'real remote answer'};
   assert.equal((await f.request('bob','completeAI',{...payload,deviceId:'device-bob'})).status,403);
   assert.equal((await f.request('alice2','completeAI',{...payload,deviceId:'device-alice2'})).status,403);
+  await f.call('alice','authorizeAI',claim);
   assert.equal((await f.call('alice','completeAI',payload)).ok,true);
   assert.equal((await f.request('alice','completeAI',payload)).status,403);
   await trigger('remote late takeback');const late=(await f.call('alice','claimAI',{teamId:team.teamId,deviceId:'device-alice1'})).job;
   await f.call('alice','sendMessage',f.op({roomId:team.roomId,text:'back now',takeBack:true}));
-  assert.equal((await f.request('alice','completeAI',{teamId:team.teamId,deviceId:'device-alice1',runId:late.runId,claimNonce:late.claimNonce,text:'late forbidden answer'})).status,403);
+  assert.equal((await f.request('alice','completeAI',{teamId:team.teamId,deviceId:'device-alice1',runId:late.runId,claimNonce:late.claimNonce,epoch:late.epoch,text:'late forbidden answer'})).status,403);
   await f.call('alice','setTakeover',f.op({roomId:team.roomId,enabled:true}));await trigger('remote late logout');const revoked=(await f.call('alice','claimAI',{teamId:team.teamId,deviceId:'device-alice1'})).job;
   await f.authRequest('/sign-out',{},f.users.alice.token);
-  assert.equal((await f.request('alice','completeAI',{teamId:team.teamId,deviceId:'device-alice1',runId:revoked.runId,claimNonce:revoked.claimNonce,text:'logged-out forbidden answer'})).status,401);
+  assert.equal((await f.request('alice','completeAI',{teamId:team.teamId,deviceId:'device-alice1',runId:revoked.runId,claimNonce:revoked.claimNonce,epoch:revoked.epoch,text:'logged-out forbidden answer'})).status,401);
   const messages=(await f.call('bob','messages',{roomId:team.roomId})).messages;
   assert.equal(messages.filter(m=>m.actorType==='ai_delegate').length,1);
   assert.equal(messages.some(m=>m.text.includes('forbidden answer')),false);
@@ -163,8 +164,8 @@ test('same human devices and executor binding require the selected team and memb
  assert.throws(()=>f.server.bindExecutor(f.users.alice.principal,{teamId:two.teamId,botId:a.botId},async()=>''),{code:'HT_EXECUTOR_INVALID'});
  assert.equal((await f.request('alice','registerDevice',{deviceId:'device-same'})).status,400);
  assert.equal((await f.request('bob','registerDevice',{teamId:one.teamId,deviceId:'device-same'})).status,403);
- await f.call('alice','registerDevice',{teamId:one.teamId,deviceId:'device-same'});
- await f.call('alice','registerDevice',{teamId:two.teamId,deviceId:'device-same'});
+ await f.call('alice','registerDevice',{teamId:one.teamId,deviceId:'device-same',executionProtocol:2});
+ await f.call('alice','registerDevice',{teamId:two.teamId,deviceId:'device-same',executionProtocol:2});
  await f.call('alice','setTakeover',f.op({roomId:one.roomId,enabled:true}));
  const trigger=(await f.call('alice','sendMessage',f.op({roomId:one.roomId,text:'team A',takeBack:true}))).result;
  await f.call('alice','setTakeover',f.op({roomId:one.roomId,enabled:true}));
@@ -172,7 +173,40 @@ test('same human devices and executor binding require the selected team and memb
  assert.equal((await f.call('alice','claimAI',{teamId:two.teamId,deviceId:'device-same'})).job,null);
  const job=(await f.call('alice','claimAI',{teamId:one.teamId,deviceId:'device-same'})).job;
  assert.equal(job.botId,a.botId);assert.equal(job.teamId,one.teamId);
- const completion={deviceId:'device-same',runId:job.runId,claimNonce:job.claimNonce,text:'answer'};
+ const claim={deviceId:'device-same',runId:job.runId,claimNonce:job.claimNonce,epoch:job.epoch},completion={...claim,text:'answer'};
  assert.equal((await f.request('alice','completeAI',{...completion,teamId:two.teamId})).status,403);
+ await f.call('alice','authorizeAI',{...claim,teamId:one.teamId});
  assert.equal((await f.call('alice','completeAI',{...completion,teamId:one.teamId})).ok,true);
+});
+
+test('real BetterAuth requester logout stops another owner executor and relogin never revives the old run',async t=>{
+  const f=await fixture(t),{team,alice}=await f.setup();
+  await f.call('alice','registerDevice',{teamId:team.teamId,deviceId:'device-owner-v2',executionProtocol:2});
+  await f.call('alice','setTakeover',f.op({roomId:team.roomId,enabled:true}));
+  const trigger=(await f.call('bob','sendMessage',f.op({roomId:team.roomId,text:'Run while my caller session is valid'}))).result;
+  const input=f.op({roomId:team.roomId,targetMemberId:alice.id,triggerMessageId:trigger.messageId}),begun=await f.call('bob','requestAI',input);
+  const job=(await f.call('alice','claimAI',{teamId:team.teamId,deviceId:'device-owner-v2'})).job;
+  const claim={teamId:team.teamId,deviceId:job.deviceId,runId:job.runId,claimNonce:job.claimNonce,epoch:job.epoch};
+  await f.call('alice','authorizeAI',claim);
+  assert.equal((await f.authRequest('/sign-out',{},f.users.bob.token)).status,200);
+  const renewal=await f.request('alice','renewAI',claim);assert.equal(renewal.status,403);assert.equal(renewal.body.code,'HT_AI_REQUESTER_REVOKED');
+  assert.equal((await f.request('alice','completeAI',{...claim,text:'Never publish after caller logout'})).status,403);
+  await f.call('alice','ackAIStopped',claim);
+  await f.authRequest('/email-otp/send-verification-otp',{email:'bob@example.com',type:'sign-in'});
+  const login=await f.authRequest('/sign-in/email-otp',{email:'bob@example.com',otp:f.codes.at(-1).otp});assert.equal(login.status,200);
+  f.users.bob2={token:login.headers.get('set-auth-token')};
+  const duplicate=await f.call('bob2','requestAI',input);assert.equal(duplicate.duplicate,true);assert.equal(duplicate.run.status,'cancelled');
+  assert.equal((await f.call('alice','claimAI',{teamId:team.teamId,deviceId:'device-owner-v2'})).job,null);
+  assert.equal((await f.request('alice','renewAI',claim)).status,403);
+  const view=await f.call('bob2','messages',{roomId:team.roomId});
+  for(const run of [begun.run,duplicate.run,...view.runs]){assert.equal('sessionId' in run,false);assert.equal('requesterSessionId' in run,false);}
+  assert.equal(JSON.stringify(view).includes(f.users.alice.principal.sessionId),false);assert.equal(JSON.stringify(view).includes(f.users.bob.principal.sessionId),false);
+  assert.equal(view.messages.filter(m=>m.actorType==='ai_delegate').length,0);
+  const store=await readFile(join(f.dir,'business','teams.json'),'utf8');
+  for(const user of Object.values(f.users))assert.equal(store.includes(user.token),false,'bearer credentials never enter the persisted run');
+  const freshTrigger=(await f.call('bob2','sendMessage',f.op({roomId:team.roomId,text:'A new request from the new session'}))).result;
+  const fresh=(await f.call('bob2','requestAI',f.op({roomId:team.roomId,targetMemberId:alice.id,triggerMessageId:freshTrigger.messageId}))).run;assert.notEqual(fresh.id,begun.run.id);
+  const next=(await f.call('alice','claimAI',{teamId:team.teamId,deviceId:'device-owner-v2'})).job;
+  const nextClaim={teamId:team.teamId,deviceId:next.deviceId,runId:next.runId,claimNonce:next.claimNonce,epoch:next.epoch};
+  await f.call('alice','authorizeAI',nextClaim);assert.equal((await f.call('alice','completeAI',{...nextClaim,text:'New session, new authorized run'})).ok,true);
 });
