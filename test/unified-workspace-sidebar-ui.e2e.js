@@ -685,9 +685,46 @@ async function closeApp() {
 
     await setNavigationMode('views');
     assert.equal(await page.locator('#sidebar-views-advanced').isVisible(), true);
+    await closeSettings();
+    await page.setViewportSize({ width: 1440, height: 940 });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const optedSwitcher = await switcherState();
     assert.deepEqual(optedSwitcher.tabs.map(item => item.view), VIEW_ORDER);
     record('Settings radio opts into the preserved three-view sidebar', { prefs: await currentPrefs(), switcher: optedSwitcher });
+    const viewsFooter = await page.evaluate(() => {
+      const footer = document.querySelector('#sidebar-footer-actions');
+      const controls = ['#btn-new-bot', '#btn-human-team', '#ob-sidebar-account-trigger'].map(selector => document.querySelector(selector));
+      const rect = node => { const value = node.getBoundingClientRect(); return { x:value.x, y:value.y, width:value.width, height:value.height }; };
+      const labelState = node => {
+        const label = node?.querySelector('.ob-action-label');
+        if (!label) return { present: false };
+        const style = getComputedStyle(label), bounds = rect(label);
+        return { present: true, position: style.position, width: bounds.width, height: bounds.height, clipPath: style.clipPath };
+      };
+      return {
+        mode: document.querySelector('#sidebar')?.dataset.navigationMode || '',
+        ids: Array.from(footer?.children || []).map(node => node.id),
+        rects: controls.map(rect),
+        labels: controls.slice(0, 2).map(labelState),
+        avatarCount: document.querySelectorAll('#sidebar .ob-account-avatar').length,
+        accountWordsDisplay: getComputedStyle(document.querySelector('#ob-sidebar-account .ob-account-words')).display,
+        accountArrowDisplay: getComputedStyle(document.querySelector('#ob-sidebar-account .ob-account-arrow')).display,
+        menuActionsReachable: ['#btn-cloud', '#btn-agents', '#btn-settings'].every(selector => !!document.querySelector('#ob-sidebar-account-menu ' + selector))
+      };
+    });
+    assert.equal(viewsFooter.mode, 'views');
+    assert.deepEqual(viewsFooter.ids, ['btn-new-bot', 'btn-human-team', 'ob-sidebar-account'], 'views mode keeps exactly the three footer controls');
+    assert(viewsFooter.rects.every(item => item.width > 0 && item.height > 0), 'all three footer controls remain visible in views mode');
+    assert(viewsFooter.rects.every(item => Math.abs(item.y - viewsFooter.rects[0].y) < 2), 'views-mode footer controls stay on one row');
+    assert(viewsFooter.rects.slice(0, 2).every(item => item.width <= 34), 'new Bot and group actions remain compact icon controls');
+    assert(viewsFooter.labels.every(item => item.present && item.position === 'absolute' && item.width <= 1 && item.height <= 1 && item.clipPath.includes('inset')), 'action labels remain available without visible footer text');
+    assert.equal(viewsFooter.avatarCount, 1, 'views mode shows exactly one avatar');
+    assert.equal(viewsFooter.accountWordsDisplay, 'none', 'account name and status stay out of the footer');
+    assert.equal(viewsFooter.accountArrowDisplay, 'none');
+    assert.equal(viewsFooter.menuActionsReachable, true, 'account, cloud, agents and settings actions remain in the avatar menu');
+    await page.screenshot({ path: path.join(evidence, 'views-footer-1440.png'), animations: 'disabled' });
+    report.screenshots.push({ name: 'views-footer-1440.png', viewport: 1440, surface: 'three-view-mode-compact-footer' });
+    record('three-view mode keeps three compact icon controls and one avatar on a single footer row', viewsFooter);
 
     await openSettings();
     for (let mask = 1; mask <= 7; mask++) {

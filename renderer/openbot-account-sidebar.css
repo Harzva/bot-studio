@@ -152,16 +152,14 @@
   mask: url('assets/app-logos/github.svg') center / contain no-repeat;
 }
 
-/* Focused navigation keeps app-level controls in one quiet footer row. */
-#sidebar[data-navigation-mode='focused'] .ob-sidebar-account-footer,
-body[data-sidebar-navigation-mode='focused'] #sidebar .ob-sidebar-account-footer {
+/* App-level actions stay compact in both focused and three-view navigation. */
+#sidebar[data-navigation-mode] .ob-sidebar-account-footer {
   flex: 0 0 auto;
   margin-top: auto;
   padding: 6px 8px max(6px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--border-soft);
 }
-#sidebar[data-navigation-mode='focused'] #sidebar-footer-actions,
-body[data-sidebar-navigation-mode='focused'] #sidebar #sidebar-footer-actions {
+#sidebar[data-navigation-mode] #sidebar-footer-actions {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -169,10 +167,8 @@ body[data-sidebar-navigation-mode='focused'] #sidebar #sidebar-footer-actions {
   width: 100%;
   min-width: 0;
 }
-#sidebar[data-navigation-mode='focused'] #sidebar-footer-actions > #btn-new-bot,
-#sidebar[data-navigation-mode='focused'] #sidebar-footer-actions > #btn-human-team,
-body[data-sidebar-navigation-mode='focused'] #sidebar #sidebar-footer-actions > #btn-new-bot,
-body[data-sidebar-navigation-mode='focused'] #sidebar #sidebar-footer-actions > #btn-human-team {
+#sidebar[data-navigation-mode] #sidebar-footer-actions > #btn-new-bot,
+#sidebar[data-navigation-mode] #sidebar-footer-actions > #btn-human-team {
   display: grid;
   flex: 0 0 32px;
   place-items: center;
@@ -189,25 +185,17 @@ body[data-sidebar-navigation-mode='focused'] #sidebar #sidebar-footer-actions > 
   cursor: pointer;
   -webkit-app-region: no-drag;
 }
-#sidebar[data-navigation-mode='focused'] #sidebar-footer-actions > #btn-new-bot:hover,
-#sidebar[data-navigation-mode='focused'] #sidebar-footer-actions > #btn-human-team:hover,
-body[data-sidebar-navigation-mode='focused'] #sidebar #sidebar-footer-actions > #btn-new-bot:hover,
-body[data-sidebar-navigation-mode='focused'] #sidebar #sidebar-footer-actions > #btn-human-team:hover { color: var(--text); background: var(--bg-hover); }
-#sidebar[data-navigation-mode='focused'] #sidebar-footer-actions > #btn-new-bot:focus-visible,
-#sidebar[data-navigation-mode='focused'] #sidebar-footer-actions > #btn-human-team:focus-visible,
-body[data-sidebar-navigation-mode='focused'] #sidebar #sidebar-footer-actions > #btn-new-bot:focus-visible,
-body[data-sidebar-navigation-mode='focused'] #sidebar #sidebar-footer-actions > #btn-human-team:focus-visible {
+#sidebar[data-navigation-mode] #sidebar-footer-actions > #btn-new-bot:hover,
+#sidebar[data-navigation-mode] #sidebar-footer-actions > #btn-human-team:hover { color: var(--text); background: var(--bg-hover); }
+#sidebar[data-navigation-mode] #sidebar-footer-actions > #btn-new-bot:focus-visible,
+#sidebar[data-navigation-mode] #sidebar-footer-actions > #btn-human-team:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-#sidebar[data-navigation-mode='focused'] #sidebar-footer-actions > .sidebar-footer-action .sidebar-footer-icon,
-body[data-sidebar-navigation-mode='focused'] #sidebar #sidebar-footer-actions > .sidebar-footer-action .sidebar-footer-icon { display:grid; place-items:center; width:20px; height:20px; }
-#sidebar[data-navigation-mode='focused'] #sidebar-footer-actions > .sidebar-footer-action .ob-icon,
-body[data-sidebar-navigation-mode='focused'] #sidebar #sidebar-footer-actions > .sidebar-footer-action .ob-icon { display:block; width:18px; height:18px; margin:0; }
-#sidebar[data-navigation-mode='focused'] #sidebar-footer-actions > #btn-new-bot .ob-action-label,
-#sidebar[data-navigation-mode='focused'] #sidebar-footer-actions > #btn-human-team .ob-action-label,
-body[data-sidebar-navigation-mode='focused'] #sidebar #sidebar-footer-actions > #btn-new-bot .ob-action-label,
-body[data-sidebar-navigation-mode='focused'] #sidebar #sidebar-footer-actions > #btn-human-team .ob-action-label {
+#sidebar[data-navigation-mode] #sidebar-footer-actions > .sidebar-footer-action .sidebar-footer-icon { display:grid; place-items:center; width:20px; height:20px; }
+#sidebar[data-navigation-mode] #sidebar-footer-actions > .sidebar-footer-action .ob-icon { display:block; width:18px; height:18px; margin:0; }
+#sidebar[data-navigation-mode] #sidebar-footer-actions > #btn-new-bot .ob-action-label,
+#sidebar[data-navigation-mode] #sidebar-footer-actions > #btn-human-team .ob-action-label {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -215,21 +203,16 @@ body[data-sidebar-navigation-mode='focused'] #sidebar #sidebar-footer-actions > 
   clip-path: inset(50%);
   white-space: nowrap;
 }
-#sidebar[data-navigation-mode='focused'] #ob-sidebar-account,
-body[data-sidebar-navigation-mode='focused'] #sidebar #ob-sidebar-account { flex: 0 0 32px; width: 32px; }
-#sidebar[data-navigation-mode='focused'] #ob-sidebar-account .ob-account-trigger,
-body[data-sidebar-navigation-mode='focused'] #sidebar #ob-sidebar-account .ob-account-trigger {
+#sidebar[data-navigation-mode] #ob-sidebar-account { flex: 0 0 32px; width: 32px; }
+#sidebar[data-navigation-mode] #ob-sidebar-account .ob-account-trigger {
   justify-content: center;
   width: 32px;
   min-height: 34px;
   padding: 2px;
 }
-#sidebar[data-navigation-mode='focused'] #ob-sidebar-account .ob-account-words,
-#sidebar[data-navigation-mode='focused'] #ob-sidebar-account .ob-account-arrow,
-body[data-sidebar-navigation-mode='focused'] #sidebar #ob-sidebar-account .ob-account-words,
-body[data-sidebar-navigation-mode='focused'] #sidebar #ob-sidebar-account .ob-account-arrow { display: none; }
-#sidebar[data-navigation-mode='focused'] #ob-sidebar-account .ob-account-avatar,
-body[data-sidebar-navigation-mode='focused'] #sidebar #ob-sidebar-account .ob-account-avatar {
+#sidebar[data-navigation-mode] #ob-sidebar-account .ob-account-words,
+#sidebar[data-navigation-mode] #ob-sidebar-account .ob-account-arrow { display: none; }
+#sidebar[data-navigation-mode] #ob-sidebar-account .ob-account-avatar {
   flex: 0 0 26px;
   width: 26px;
   height: 26px;
