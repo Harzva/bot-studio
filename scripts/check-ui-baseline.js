@@ -9,17 +9,17 @@ const HTML = 'renderer/index.html';
 const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
-// Session/history delta visually reviewed in production browser components; prior UI retained.
-// Evidence: docs/session-history-fix.md; native/formal-App acceptance is separate.
+// Focused sidebar and shared right-pane reviewed in production Electron components.
+// Evidence: docs/focused-sidebar-20261105.md; packaged-App acceptance is separate.
 // installedSourceSha256 is the build fingerprint of uiSourceCommit itself. Registering a baseline
 // necessarily rewrites renderer/ui-baseline.json, which IS inside the fingerprint, so this value can
 // never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-release-convergence-host-bootstrap-20261105-reviewed",
-  "uiSourceCommit": "9f414713bfcfd625606d8a80b2c25604a08d958a",
-  "kernelSourceCommit": "9f414713bfcfd625606d8a80b2c25604a08d958a",
-  "installedSourceSha256": "8946ba96ca3013e6c4288e1d134c7c887a8d2aa20691e443a85be944d93af824"
+  "id": "openbot-focused-sidebar-20261105-reviewed",
+  "uiSourceCommit": "7b2c0e62dbe69a69b5781a134ca4efc8566ebf96",
+  "kernelSourceCommit": "7b2c0e62dbe69a69b5781a134ca4efc8566ebf96",
+  "installedSourceSha256": "2178c2d1213ffdd64d6fb18d8f25c4b5384cf4b56afb0a9989ebd82f6958b1ff"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
