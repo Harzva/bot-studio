@@ -4,7 +4,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { HumanTeamSSOClient } = require('./human-team-sso-client');
 const { principalFromSession } = require('./human-team-principal');
-const ACTIONS = new Set(['collaborationTask','collaboration','assignTask','acceptTask','submitTask','approveTask','cancelTask','handoffTask','state','messages','createTeam','createDepartment','createInvite','previewInvite','acceptInvite','revokeInvite','removeMember','setDepartmentMembers','transferAdmin','acceptTransfer','cancelTransfer','sendMessage','setTakeover','requestAI','registerDevice','claimAI','completeAI','addEmployee']);
+const ACTIONS = new Set(['collaborationTask','collaboration','assignTask','acceptTask','submitTask','approveTask','cancelTask','handoffTask','state','messages','createTeam','createDepartment','createInvite','previewInvite','acceptInvite','revokeInvite','removeMember','setDepartmentMembers','transferAdmin','acceptTransfer','cancelTransfer','sendMessage','setTakeover','requestAI','registerDevice','claimAI','authorizeAI','renewAI','ackAIStopped','completeAI','addEmployee']);
 const failure = code => Object.assign(new Error(code),{code});
 function origin(value) {
   if(typeof value !== 'string' || !value) throw failure('HT_CLIENT_INVALID_URL');
@@ -152,7 +152,7 @@ class HumanTeamClient {
   }
   // Trusted main-process integration only. Never register this method as renderer IPC.
   authorization(){const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');return 'Bearer '+s.token;}
-  async request(action,input={}){if(!ACTIONS.has(action)&&action!=='teamResources')throw failure('HT_CLIENT_INVALID_ACTION');const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');try{const data=(await this.#http(s.nodeURL+'/api/human-team/'+action,{body:input,token:s.token})).data;if(s.generation!==this.#generation)throw failure('HT_CLIENT_SESSION_CHANGED');return data;}catch(cause){if(cause.status===401)this.#invalidate(s);throw cause;}}
+  async request(action,input={},options={}){if(!ACTIONS.has(action)&&action!=='teamResources')throw failure('HT_CLIENT_INVALID_ACTION');const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');try{const data=(await this.#http(s.nodeURL+'/api/human-team/'+action,{body:input,token:s.token,signal:options.signal})).data;if(s.generation!==this.#generation)throw failure('HT_CLIENT_SESSION_CHANGED');return data;}catch(cause){if(cause.status===401)this.#invalidate(s);throw cause;}}
   signOut(){const cancelled=this.cancelSSO();return this.#serial(async()=>{await cancelled;const s=this.#snapshot();if(s.token)await this.#http(s.identityURL+'/api/auth/sign-out',{body:{},token:s.token});const {credential,...settings}=this.#settings;this.#persist(settings,null);return {ok:true,configured:true,identityURL:s.identityURL,nodeURL:s.nodeURL,signedIn:false};});}
   close(){this.#ssoEpoch++;this.#sso.close();this.#closed=true;for(const controller of this.#controllers)controller.abort();this.#controllers.clear();this.#token=null;this.#invalidation=null;}
 }

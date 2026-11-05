@@ -115,6 +115,7 @@
       ZW_OUTBOX_FULL: tr('本机同步队列已满，请先处理现有记录。', 'The local sync queue is full. Resolve existing records first.'),
       HT_AUTH_REQUIRED: personalMode ? tr('OpenBot 账号登录状态已失效，请重新登录。', 'Your OpenBot account sign-in expired. Please sign in again.') : tr('登录状态已失效，请重新登录。', 'Your sign-in expired. Please sign in again.'),
       HT_CLIENT_AUTH_REQUIRED: personalMode ? tr('OpenBot 账号登录状态已失效，请重新登录。', 'Your OpenBot account sign-in expired. Please sign in again.') : tr('登录状态已失效，请重新登录。', 'Your sign-in expired. Please sign in again.'),
+      HT_SIGNOUT_PENDING: personalMode ? tr('本机协作已暂停。请完成退出，或重新登录后继续。', 'Local collaboration is paused. Finish signing out or sign in again to continue.') : tr('当前会话正在退出或暂停，请完成退出或重新登录后继续。', 'This session is signing out or paused. Finish signing out or sign in again to continue.'),
       HT_INVALID_CREDENTIALS: personalMode ? tr('账号或密码错误，请重试。', 'Account or password is incorrect. Try again.') : tr('工号或密码错误，请重试。', 'Employee number or password is incorrect. Try again.'),
       HT_PASSWORD_POLICY: tr('密码需为 8–128 个字符。', 'Passwords must be 8–128 characters.'),
       HT_PASSWORD_CHANGE_REQUIRED: personalMode ? tr('请先修改临时密码，再继续使用 OpenBot 账号。', 'Change your temporary password before continuing with your OpenBot account.') : tr('请先修改临时密码，再继续使用团队。', 'Change your temporary password before continuing.'),
@@ -200,6 +201,7 @@
   function isAccountAdmin() {
     return !!(model.status && model.status.signedIn && model.status.user && model.status.user.isAccountAdmin === true);
   }
+  function personalCollaborationActive() { return personalMode && accountPanel === 'collaboration'; }
   function accountMenuMarkup(user) {
     var items = [];
     if (personalMode) {
@@ -229,6 +231,14 @@
   }
   function updateHeader() {
     if (!dom.accountMenu || !dom.signOut) return;
+    if (dom.dialog) {
+      var title = dom.dialog.querySelector('#ht-title');
+      var subtitle = dom.dialog.querySelector('#ht-subtitle');
+      var closeLabel = personalCollaborationActive() ? tr('关闭小组协作', 'Close group collaboration') : personalMode ? tr('关闭账号与设备', 'Close account and devices') : tr('关闭真人团队', 'Close human team');
+      if (title) title.textContent = personalCollaborationActive() ? tr('OpenBot 小组协作', 'OpenBot group collaboration') : personalMode ? tr('账号与设备', 'Account and devices') : tr('真人团队', 'Human team');
+      if (subtitle) subtitle.textContent = personalCollaborationActive() ? tr('OpenBot 账号下的小组、成员与群聊', 'Groups, members and rooms on your OpenBot account') : personalMode ? tr('OpenBot 个人账号与设备', 'Personal OpenBot account and devices') : tr('团队、部门工作空间与群聊', 'Teams, department workspaces and groups');
+      if (dom.close) dom.close.setAttribute('aria-label', closeLabel);
+    }
     var user = model.status && model.status.user;
     var current = user || (model.state && model.state.account);
     var summary = current ? [current.name, current.email || current.employeeNumber].filter(Boolean).join(' · ') : '';
@@ -967,6 +977,33 @@
     focusAccountPanel();
     if (panel === 'employees') loadEmployees();
   }
+  function selectPersonalSection(section) {
+    if (!open || !personalMode || !model.status || !model.status.signedIn || actionBusy) return;
+    var next = section === 'collaboration' ? 'collaboration' : 'devices';
+    if (next === accountPanel) {
+      if (next === 'collaboration' && !model.state) refreshState(lifeEpoch, { force: true }).catch(function () {});
+      return;
+    }
+    accountPanel = next;
+    closeConnectionSettings();
+    setStatus('', '');
+    if (next === 'collaboration') {
+      activePane = 'team';
+      selectedRoomId = '';
+      model.messages = null;
+      messagesRoomId = '';
+      messageEpoch++;
+      messageLoading = false;
+      render();
+      refreshState(lifeEpoch, { force: true }).catch(function () {});
+      return;
+    }
+    stateEpoch++;
+    messageEpoch++;
+    stateLoading = false;
+    messageLoading = false;
+    render();
+  }
   function backAccountPanel() {
     accountPanel = personalMode ? 'devices' : '';
     employeeListEpoch++;
@@ -1040,6 +1077,13 @@
     if (accountPanel === 'bind-email') return renderEmailBindingPanel();
     return '<section class="ht-account-page">' + accountPanelHeading(tr('账户设置', 'Account settings'), '') + '</section>';
   }
+  function renderPersonalSectionNavigation() {
+    if (!personalMode || !model.status || !model.status.signedIn || (model.status.user && model.status.user.mustChangePassword === true)) return '';
+    return '<nav class="ht-personal-nav" aria-label="' + esc(tr('OpenBot 页面', 'OpenBot sections')) + '">' +
+      '<button type="button" data-personal-section="devices" data-focus-key="personal-section-devices" aria-current="' + (accountPanel === 'devices' ? 'page' : 'false') + '">' + esc(tr('账号与设备', 'Account and devices')) + '</button>' +
+      '<button type="button" data-personal-section="collaboration" data-focus-key="personal-section-collaboration" aria-current="' + (personalCollaborationActive() ? 'page' : 'false') + '">' + esc(tr('小组协作', 'Group collaboration')) + '</button>' +
+      '</nav>';
+  }
   function renderMain() {
     if (!model.status) return '<div class="ht-loading" role="status">' + esc(personalMode ? tr('正在检查 OpenBot 账号与设备服务…', 'Checking OpenBot account and device services…') : tr('正在检查团队服务…', 'Checking the team service…')) + '</div>';
     var main = '';
@@ -1049,8 +1093,14 @@
       main = renderPasswordPanel(true);
       return main;
     } else if (personalMode) {
-      if (accountPanel !== 'devices' && accountPanel !== 'change-password') accountPanel = 'devices';
-      return connectionMarkup() + renderAccountPanel();
+      if (accountPanel !== 'devices' && accountPanel !== 'change-password' && accountPanel !== 'collaboration') accountPanel = 'devices';
+      if (personalCollaborationActive()) {
+        main = model.state
+          ? renderTeamApp()
+          : '<div class="ht-loading" role="status">' + esc(stateLoading ? tr('正在读取小组和成员状态…', 'Loading groups and member access…') : tr('小组状态尚未读取。', 'Group state has not loaded.')) +
+            (!stateLoading ? '<button type="button" class="ht-button ht-quiet" data-action="retry-state" data-focus-key="retry-state">' + esc(tr('重试', 'Retry')) + '</button>' : '') + '</div>';
+      } else main = renderAccountPanel();
+      return connectionMarkup() + renderPersonalSectionNavigation() + main;
     } else if (accountPanel) {
       return connectionMarkup() + renderAccountPanel();
     } else if (!model.state) {
@@ -1066,22 +1116,26 @@
     if (!selectedTeamId || !teamById(selectedTeamId)) selectTeam(teamList.length ? teamList[0].id : '');
     setDefaultRoom(selectedTeamId);
     if (!teamList.length) {
-      return '<div class="ht-empty-start"><h2>' + esc(tr('还没有加入团队', 'No team yet')) + '</h2>' +
-        '<p>' + esc(tr('创建一个团队会同时建立独立的团队总群。部门工作空间可以稍后添加。', 'Creating a team also creates its separate team-wide group. Department workspaces can be added later.')) + '</p>' +
-        '<form class="ht-inline-form ht-create-team" data-form="create-team"><label class="ht-field"><span>' + esc(tr('团队名称', 'Team name')) + '</span><input name="name" required maxlength="120" autocomplete="organization" data-focus-key="create-team-name" value="' + esc(inputValue('createTeamName')) + '"></label><button class="ht-button ht-primary" type="submit" data-submit>' + esc(tr('创建团队', 'Create team')) + '</button></form>' +
+      var createGroupForm = '<form class="ht-inline-form ht-create-team" data-form="create-team"><label class="ht-field"><span>' + esc(personalMode ? tr('小组名称', 'Group name') : tr('团队名称', 'Team name')) + '</span><input name="name" required maxlength="120" autocomplete="organization" data-focus-key="create-team-name" value="' + esc(inputValue('createTeamName')) + '"></label><button class="ht-button ht-primary" type="submit" data-submit>' + esc(personalMode ? tr('创建小组', 'Create group') : tr('创建团队', 'Create team')) + '</button></form>';
+      if (personalMode && invitePreview) {
+        return '<div class="ht-empty-start">' + renderInviteAccept() + '<details class="ht-advanced" data-detail-key="create-personal-group"><summary>' + esc(tr('创建自己的小组', 'Create your own group')) + '</summary>' + createGroupForm + '</details></div>';
+      }
+      return '<div class="ht-empty-start"><h2>' + esc(personalMode ? tr('还没有加入小组', 'No group yet') : tr('还没有加入团队', 'No team yet')) + '</h2>' +
+        '<p>' + esc(personalMode ? tr('创建小组会同时建立一个文字群聊；成员加入后，本机 Bot 仍需单独绑定并授权。', 'Creating a group also creates a text room. A local Bot still needs separate binding and room authorization after members join.') : tr('创建一个团队会同时建立独立的团队总群。部门工作空间可以稍后添加。', 'Creating a team also creates its separate team-wide group. Department workspaces can be added later.')) + '</p>' +
+        createGroupForm +
         renderInviteAccept() + '</div>';
     }
     var team = selectedTeam();
-    if (activePane === 'collection' && !canUseCompanyData(team)) activePane = 'team';
+    if (activePane === 'collection' && (personalMode || !canUseCompanyData(team))) activePane = 'team';
     var adminText = isAdmin(team) ? tr('管理员', 'Admin') : tr('成员', 'Member');
     return '<div class="ht-team-app" data-active-pane="' + esc(activePane) + '">' +
-      '<div class="ht-team-toolbar"><label class="ht-team-picker"><span>' + esc(tr('当前团队', 'Current team')) + '</span><select data-change="team" data-focus-key="team-picker">' + teamList.map(function (item) { return '<option value="' + esc(item.id) + '"' + (item.id === selectedTeamId ? ' selected' : '') + '>' + esc(item.name) + '</option>'; }).join('') + '</select></label>' +
+      '<div class="ht-team-toolbar"><label class="ht-team-picker"><span>' + esc(personalMode ? tr('当前小组', 'Current group') : tr('当前团队', 'Current team')) + '</span><select data-change="team" data-focus-key="team-picker">' + teamList.map(function (item) { return '<option value="' + esc(item.id) + '"' + (item.id === selectedTeamId ? ' selected' : '') + '>' + esc(item.name) + '</option>'; }).join('') + '</select></label>' +
         '<span class="ht-role-label">' + esc(adminText) + '</span>' +
-        '<details class="ht-new-team" data-detail-key="new-team"><summary>' + esc(tr('创建团队', 'Create team')) + '</summary><form class="ht-new-team-form" data-form="create-team"><label class="ht-field"><span>' + esc(tr('团队名称', 'Team name')) + '</span><input name="name" required maxlength="120" autocomplete="organization" data-focus-key="create-team-name" value="' + esc(inputValue('createTeamName')) + '"></label><button class="ht-button ht-primary" type="submit" data-submit>' + esc(tr('创建', 'Create')) + '</button></form></details>' +
+        '<details class="ht-new-team" data-detail-key="new-team"><summary>' + esc(personalMode ? tr('创建小组', 'Create group') : tr('创建团队', 'Create team')) + '</summary><form class="ht-new-team-form" data-form="create-team"><label class="ht-field"><span>' + esc(personalMode ? tr('小组名称', 'Group name') : tr('团队名称', 'Team name')) + '</span><input name="name" required maxlength="120" autocomplete="organization" data-focus-key="create-team-name" value="' + esc(inputValue('createTeamName')) + '"></label><button class="ht-button ht-primary" type="submit" data-submit>' + esc(tr('创建', 'Create')) + '</button></form></details>' +
       '</div>' +
       '<div class="ht-layout"><nav class="ht-nav" aria-label="' + esc(tr('团队页面', 'Team pages')) + '">' +
-        paneButton('team', tr('团队与部门', 'Team and departments')) + paneButton('members', tr('成员与邀请', 'Members and invites')) + paneButton('chat', tr('群聊', 'Group chat')) +
-        (canUseCompanyData(team) ? paneButton('collection', tr('团队资料', 'Team records')) : '') +
+        paneButton('team', personalMode ? tr('小组与空间', 'Groups and spaces') : tr('团队与部门', 'Team and departments')) + paneButton('members', tr('成员与邀请', 'Members and invites')) + paneButton('chat', tr('群聊', 'Group chat')) +
+        (!personalMode && canUseCompanyData(team) ? paneButton('collection', tr('团队资料', 'Team records')) : '') +
       '</nav><section class="ht-pane" aria-live="polite">' + renderPane(team) + '</section></div>' +
       '</div>';
   }
@@ -1099,7 +1153,7 @@
     var roomList = teamRooms(team.id);
     var totalRoom = roomList.filter(function (room) { return !room.departmentId; })[0] || null;
     var canManage = isAdmin(team);
-    var localSection = '<details class="ht-advanced" data-detail-key="local-bots"><summary>' + esc(tr('本机 Bot 绑定', 'Bind a local Bot')) + '</summary>' + renderLocalBots() + '</details>';
+    var localSection = '<details class="ht-advanced" data-detail-key="local-bots"><summary>' + esc(personalMode ? tr('绑定本机 Bot', 'Bind a local Bot') : tr('本机 Bot 绑定', 'Bind a local Bot')) + '</summary>' + renderLocalBots() + '</details>';
     var management = canManage ?
       '<section class="ht-section ht-suggest"><h3>' + esc(tr('按目标生成部门建议', 'Suggest departments from a goal')) + '</h3>' +
         '<p class="ht-help">' + esc(tr('提交给主脑的输入仅含目标、团队名称、工程和 BOT 名称；创建前由你确认。', 'The main Bot receives only the goal, team, project and Bot names; you review suggestions before creating them.')) + '</p>' +
@@ -1109,12 +1163,12 @@
       '<details class="ht-advanced" data-detail-key="manual-department"><summary>' + esc(tr('手动新建部门', 'Create a department manually')) + '</summary>' + renderManualDepartment(team) + '</details>' :
       '<p class="ht-help">' + esc(tr('部门工作空间由团队管理员创建和管理。', 'Department workspaces are created and managed by a team admin.')) + '</p>';
     return '<div class="ht-pane-content">' +
-      '<div class="ht-pane-heading"><div><h2>' + esc(team.name) + '</h2><p>' + esc(tr('团队总群与部门工作空间分开管理。', 'The team group and department workspaces have separate membership.')) + '</p></div></div>' +
-      '<section class="ht-section"><h3>' + esc(tr('团队总群', 'Team-wide group')) + '</h3>' +
-        (totalRoom ? '<button class="ht-room-link" type="button" data-open-room="' + esc(totalRoom.id) + '" data-focus-key="team-room">' + esc(totalRoom.name) + '<span>' + esc(tr('全团队成员', 'All team members')) + '</span></button>' : '<p class="ht-muted">' + esc(tr('总群状态尚未返回；请刷新团队状态。', 'The team-wide group is missing from the returned state. Refresh the team state.')) + '</p>') +
+      '<div class="ht-pane-heading"><div><h2>' + esc(team.name) + '</h2><p>' + esc(personalMode ? tr('小组总群与协作空间分开管理。', 'The group room and collaboration spaces are managed separately.') : tr('团队总群与部门工作空间分开管理。', 'The team group and department workspaces have separate membership.')) + '</p></div></div>' +
+      '<section class="ht-section"><h3>' + esc(personalMode ? tr('小组总群', 'Group room') : tr('团队总群', 'Team-wide group')) + '</h3>' +
+        (totalRoom ? '<button class="ht-room-link" type="button" data-open-room="' + esc(totalRoom.id) + '" data-focus-key="team-room">' + esc(totalRoom.name) + '<span>' + esc(personalMode ? tr('所有小组成员', 'All group members') : tr('全团队成员', 'All team members')) + '</span></button>' : '<p class="ht-muted">' + esc(tr('总群状态尚未返回；请刷新团队状态。', 'The team-wide group is missing from the returned state. Refresh the team state.')) + '</p>') +
       '</section>' +
-      '<section class="ht-section"><div class="ht-section-head"><h3>' + esc(tr('部门工作空间', 'Department workspaces')) + '</h3><span class="ht-count">' + deptList.length + '</span></div>' +
-        (deptList.length ? '<div class="ht-list">' + deptList.map(renderDepartmentRow).join('') + '</div>' : '<p class="ht-empty-line">' + esc(canManage ? tr('还没有部门工作空间。', 'No department workspaces yet.') : tr('目前没有可访问的部门工作空间。', 'No department workspaces are available to you yet.')) + '</p>') +
+      '<section class="ht-section"><div class="ht-section-head"><h3>' + esc(personalMode ? tr('协作空间', 'Collaboration spaces') : tr('部门工作空间', 'Department workspaces')) + '</h3><span class="ht-count">' + deptList.length + '</span></div>' +
+        (deptList.length ? '<div class="ht-list">' + deptList.map(renderDepartmentRow).join('') + '</div>' : '<p class="ht-empty-line">' + esc(canManage ? (personalMode ? tr('还没有协作空间。', 'No collaboration spaces yet.') : tr('还没有部门工作空间。', 'No department workspaces yet.')) : (personalMode ? tr('目前没有可访问的协作空间。', 'No collaboration spaces are available to you yet.') : tr('目前没有可访问的部门工作空间。', 'No department workspaces are available to you yet.'))) + '</p>') +
       '</section>' +
       management +
       localSection +
@@ -1184,19 +1238,20 @@
   }
   function renderLocalBots() {
     if (!localBotsLoaded && !localBotsError) {
-      return '<div class="ht-local-bots"><p class="ht-help">' + esc(tr('按需读取当前设备上的 Bot 列表。', 'Load Bots from this device when needed.')) + '</p><button type="button" class="ht-button ht-quiet" data-action="load-local-bots" data-focus-key="local-bot-load">' + esc(tr('读取列表', 'Load list')) + '</button></div>';
+      return '<div class="ht-local-bots"><p class="ht-help">' + esc(personalMode ? tr('读取当前设备上的 Bot 名称，选择一个绑定到你自己的小组成员身份。绑定后仍需在群聊里单独授权。', 'Read Bot names on this device and bind one to your group membership. Room access still needs separate authorization.') : tr('按需读取当前设备上的 Bot 列表。', 'Load Bots from this device when needed.')) + '</p><button type="button" class="ht-button ht-quiet" data-action="load-local-bots" data-focus-key="local-bot-load">' + esc(tr('读取列表', 'Load list')) + '</button></div>';
     }
     if (localBotsError) return '<div class="ht-local-bots"><p class="ht-error-copy">' + esc(localBotsError) + '</p><button type="button" class="ht-button ht-quiet" data-action="load-local-bots" data-focus-key="local-bot-retry">' + esc(tr('重试', 'Retry')) + '</button></div>';
     if (!localBotList.length) return '<p class="ht-help">' + esc(tr('当前设备没有可绑定的本机 Bot。', 'No local Bot is available on this device.')) + '</p>';
-    return '<div class="ht-local-bots"><p class="ht-help">' + esc(tr('绑定只作用于你自己的成员身份，不会自动共享 Bot 凭据或私人记忆。', 'Binding applies to your own membership. It does not share Bot credentials or private memory.')) + '</p>' +
+    return '<div class="ht-local-bots"><p class="ht-help">' + esc(personalMode ? tr('绑定只关联你本人在小组的成员身份，不会自动向任何房间分享 Bot。私人聊天、记忆和密钥不会复制给其他成员。', 'Binding links the Bot only to your membership. It does not share it with any room. Private chats, memory, and keys are not copied to other members.') : tr('绑定只作用于你自己的成员身份，不会自动共享 Bot 凭据或私人记忆。', 'Binding applies to your own membership. It does not share Bot credentials or private memory.')) + '</p>' +
       '<label class="ht-field"><span>' + esc(tr('本机 Bot', 'Local Bot')) + '</span><select data-change="local-bot" data-focus-key="local-bot-select"><option value="">' + esc(tr('选择 Bot', 'Choose a Bot')) + '</option>' + localBotList.map(function (bot) { return '<option value="' + esc(bot.id) + '"' + (bot.id === model.localBoundBotId ? ' selected' : '') + '>' + esc(bot.name) + '</option>'; }).join('') + '</select></label>' +
       '<button type="button" class="ht-button ht-quiet" data-action="bind-local-bot" data-focus-key="bind-local-bot">' + esc(tr('绑定到本人', 'Bind to me')) + '</button></div>';
   }
   function renderInviteAccept() {
     var preview = invitePreview;
-    return '<section class="ht-section ht-invite-accept"><h3>' + esc(tr('使用邀请码加入团队', 'Join a team with an invite code')) + '</h3>' +
+    return '<section class="ht-section ht-invite-accept"><h3>' + esc(personalMode ? tr('使用邀请码加入小组', 'Join a group with an invite code') : tr('使用邀请码加入团队', 'Join a team with an invite code')) + '</h3>' +
+      (personalMode ? '<p class="ht-help">' + esc(tr('请用当前 OpenBot 账号预览并接受。加入小组不会自动共享你绑定的 Bot。', 'Preview and accept with your current OpenBot account. Joining a group does not share your bound Bot.')) + '</p>' : '') +
       '<form class="ht-invite-form" data-form="preview-invite"><label class="ht-field"><span>' + esc(tr('邀请码', 'Invite code')) + '</span><input name="code" required maxlength="200" autocomplete="off" data-focus-key="invite-code" value="' + esc(inputValue('inviteCode')) + '"></label><button class="ht-button" type="submit" data-submit>' + esc(tr('预览邀请', 'Preview invite')) + '</button></form>' +
-      (preview ? '<div class="ht-invite-preview"><h4>' + esc(preview.teamName) + '</h4><p>' + esc(tr('邀请人', 'Invited by')) + ' · ' + esc(preview.inviterName) + '</p><p>' + esc(tr('获得团队总群权限，并加入以下部门：', 'You will get access to the team group and these departments:')) + ' ' + esc((preview.departments || []).map(function (department) { return department.name; }).join('、') || tr('无额外部门', 'No additional departments')) + '</p>' + (preview.expiresAt ? '<p class="ht-muted">' + esc(tr('有效期至', 'Expires')) + ' · ' + esc(formatDate(preview.expiresAt)) + '</p>' : '') + '<button type="button" class="ht-button ht-primary" data-action="accept-invite" data-focus-key="accept-invite">' + esc(tr('接受邀请', 'Accept invite')) + '</button></div>' : '') +
+      (preview ? '<div class="ht-invite-preview"><h4>' + esc(preview.teamName) + '</h4><p>' + esc(tr('邀请人', 'Invited by')) + ' · ' + esc(preview.inviterName) + '</p><p>' + esc(personalMode ? tr('加入小组总群和以下空间：', 'You will join the group room and these spaces:') : tr('获得团队总群权限，并加入以下部门：', 'You will get access to the team group and these departments:')) + ' ' + esc((preview.departments || []).map(function (department) { return department.name; }).join('、') || (personalMode ? tr('无额外空间', 'No additional spaces') : tr('无额外部门', 'No additional departments'))) + '</p>' + (personalMode ? '<p class="ht-muted">' + esc(tr('接受后不会自动共享本机 Bot；Bot 绑定与房间授权需分别确认。', 'Accepting does not share a local Bot. Bot binding and room access need separate confirmation.')) + '</p>' : '') + (preview.expiresAt ? '<p class="ht-muted">' + esc(tr('有效期至', 'Expires')) + ' · ' + esc(formatDate(preview.expiresAt)) + '</p>' : '') + '<button type="button" class="ht-button ht-primary" data-action="accept-invite" data-focus-key="accept-invite">' + esc(tr('接受邀请', 'Accept invite')) + '</button></div>' : '') +
       '</section>';
   }
   function renderMembersPane(team) {
@@ -1204,8 +1259,8 @@
     var admin = isAdmin(team);
     var current = account();
     var teamTransfers = transfers().filter(function (transfer) { return transfer.teamId === team.id; });
-    return '<div class="ht-pane-content"><div class="ht-pane-heading"><div><h2>' + esc(tr('成员与邀请', 'Members and invites')) + '</h2><p>' + esc(tr('团队成员资格与部门成员资格分开记录。', 'Team and department membership are managed separately.')) + '</p></div></div>' +
-      '<section class="ht-section"><div class="ht-section-head"><h3>' + esc(tr('团队成员', 'Team members')) + '</h3><span class="ht-count">' + roster.length + '</span></div>' +
+    return '<div class="ht-pane-content"><div class="ht-pane-heading"><div><h2>' + esc(personalMode ? tr('小组成员与邀请', 'Group members and invites') : tr('成员与邀请', 'Members and invites')) + '</h2><p>' + esc(personalMode ? tr('小组和空间成员资格分开记录；加入小组不会自动共享任何 Bot。', 'Group and space membership are separate. Joining a group does not share a Bot.') : tr('团队成员资格与部门成员资格分开记录。', 'Team and department membership are managed separately.')) + '</p></div></div>' +
+      '<section class="ht-section"><div class="ht-section-head"><h3>' + esc(personalMode ? tr('小组成员', 'Group members') : tr('团队成员', 'Team members')) + '</h3><span class="ht-count">' + roster.length + '</span></div>' +
         (roster.length ? '<div class="ht-list">' + roster.map(function (member) {
           var self = current && member.accountId === current.id;
           var role = member.role === 'admin' ? tr('管理员', 'Admin') : tr('成员', 'Member');
@@ -1213,8 +1268,8 @@
         }).join('') + '</div>' : '<p class="ht-empty-line">' + esc(tr('没有可显示的成员。', 'No members to show.')) + '</p>') +
       '</section>' +
       (admin ? '<section class="ht-section"><h3>' + esc(tr('邀请成员', 'Invite members')) + '</h3>' +
-        '<p class="ht-help">' + esc(tr('持码者先验证自己的邮箱，再预览并接受邀请。邀请码会授予团队总群和下方所选部门权限。', 'The recipient verifies their own email, then previews and accepts the invite. The code grants access to the team group and the selected departments.')) + '</p>' +
-        '<form class="ht-invite-form" data-form="create-invite"><fieldset class="ht-member-choice"><legend>' + esc(tr('允许加入的部门', 'Departments to include')) + '</legend>' + teamDepartments(team.id).map(function (department) { return '<label class="ht-check"><input type="checkbox" name="departmentIds" value="' + esc(department.id) + '"' + (Array.isArray(draft.inviteDepartments) && draft.inviteDepartments.indexOf(department.id) >= 0 ? ' checked' : '') + '><span>' + esc(department.name) + '</span></label>'; }).join('') + (teamDepartments(team.id).length ? '' : '<p class="ht-muted">' + esc(tr('目前没有部门。邀请仍可加入团队总群。', 'There are no departments yet. The invite still grants access to the team group.')) + '</p>') + '</fieldset><button class="ht-button ht-primary" type="submit" data-submit>' + esc(tr('生成邀请码', 'Create invite code')) + '</button></form>' +
+        '<p class="ht-help">' + esc(personalMode ? tr('受邀者需用自己的 OpenBot 账号登录，再预览并接受。邀请码单次有效，7 天后过期；无需好友关系。邀请码只授予所选小组和空间成员资格，不会复制或共享 Bot。', 'The invitee signs in with their own OpenBot account, then previews and accepts. The code works once and expires after 7 days; no friend relationship is required. It grants only the selected group and space membership and does not copy or share a Bot.') : tr('持码者先验证自己的邮箱，再预览并接受邀请。邀请码会授予团队总群和下方所选部门权限。', 'The recipient verifies their own email, then previews and accepts the invite. The code grants access to the team group and the selected departments.')) + '</p>' +
+        '<form class="ht-invite-form" data-form="create-invite"><fieldset class="ht-member-choice"><legend>' + esc(personalMode ? tr('允许加入的空间', 'Spaces to include') : tr('允许加入的部门', 'Departments to include')) + '</legend>' + teamDepartments(team.id).map(function (department) { return '<label class="ht-check"><input type="checkbox" name="departmentIds" value="' + esc(department.id) + '"' + (Array.isArray(draft.inviteDepartments) && draft.inviteDepartments.indexOf(department.id) >= 0 ? ' checked' : '') + '><span>' + esc(department.name) + '</span></label>'; }).join('') + (teamDepartments(team.id).length ? '' : '<p class="ht-muted">' + esc(personalMode ? tr('目前没有协作空间。邀请仍可加入小组总群。', 'There are no spaces yet. The invite still grants group-room membership.') : tr('目前没有部门。邀请仍可加入团队总群。', 'There are no departments yet. The invite still grants access to the team group.')) + '</p>') + '</fieldset><button class="ht-button ht-primary" type="submit" data-submit>' + esc(personalMode ? tr('创建一次性邀请码', 'Create one-time invite') : tr('生成邀请码', 'Create invite code')) + '</button></form>' +
         (createdInvite && createdInvite.teamId === team.id ? '<div class="ht-created-code"><label class="ht-field"><span>' + esc(tr('一次性邀请码', 'Invite code')) + '</span><input readonly value="' + esc(createdInvite.code) + '" data-focus-key="created-invite-code"></label><p>' + esc(tr('有效期至', 'Expires')) + ' · ' + esc(formatDate(createdInvite.expiresAt)) + '</p></div>' : '') +
       '</section>' : '') +
       (admin ? renderTransferAdmin(team, teamTransfers, roster) : renderIncomingTransfers(team, teamTransfers)) +
@@ -1259,21 +1314,44 @@
   function runStatusLabel(status) {
     if (status === 'running') return tr('运行中', 'Running');
     if (status === 'done') return tr('已完成', 'Done');
-    if (status === 'cancelled') return tr('已取消', 'Cancelled');
+    if (status === 'cancelled') return tr('取消请求已记录', 'Cancellation requested');
     if (status === 'failed' || status === 'executor_unavailable' || status === 'grant_unavailable' || status === 'grant_revoked' || status === 'busy' || status === 'invalid') return tr('失败', 'Failed');
     return tr('状态未知', 'Unknown status');
+  }
+  function executionReceiptLabel(receipt) {
+    if (!receipt || receipt.protocol !== 2) return tr('执行状态未确认。', 'Execution status is unconfirmed.');
+    var label = '';
+    if (receipt.state === 'not-started') label = tr('执行尚未启动。', 'Execution has not started.');
+    else if (receipt.state === 'stop-requested-unconfirmed') label = tr('已请求停止，执行端未确认结束。', 'Stop requested; the executor has not confirmed it ended.');
+    else if (receipt.state === 'lease-expired-unconfirmed') label = tr('执行租约已过期，结束状态未确认。', 'The execution lease expired; its end state is unconfirmed.');
+    if (receipt.state === 'stopped-acknowledged') {
+      label = receipt.providerStopConfirmed === true
+        ? tr('执行端已确认结束，供应商停止也已确认。', 'The executor confirmed it ended; provider stop is also confirmed.')
+        : tr('执行端已确认结束，供应商停止未确认。', 'The executor confirmed it ended; provider stop is unconfirmed.');
+    }
+    if (!label) label = tr('执行状态未确认。', 'Execution status is unconfirmed.');
+    if (receipt.reason === 'execution_timeout') label += ' ' + tr('本次文字协作已达 2 分钟上限；请重新发起。', 'This text collaboration reached the 2-minute limit. Start a new request.');
+    else if (receipt.reason === 'queue_timeout') label += ' ' + tr('请求等待超过 60 秒，执行尚未启动；请重新发起。', 'The request waited over 60 seconds and did not start. Start a new request.');
+    return label;
+  }
+  function renderRun(run) {
+    var receipt = run && run.executionReceipt;
+    var runId = value(run && (run.id || run.runId));
+    return '<article class="ht-run" data-run-id="' + esc(runId) + '" data-run-status="' + esc(value(run && run.status, 'unknown')) + '"><p>' + esc(runStatusLabel(run && run.status)) + '</p>' +
+      (receipt ? '<p class="ht-run-receipt" data-run-id="' + esc(runId) + '" data-execution-state="' + esc(value(receipt.state, 'unknown')) + '" data-provider-stop-confirmed="' + String(receipt.providerStopConfirmed === true) + '">' + esc(executionReceiptLabel(receipt)) + '</p>' : '') +
+      '</article>';
   }
   function presenceLabel(member) {
     var presence = member.presence === 'online' ? tr('真人在线', 'Human online') : member.presence === 'offline' ? tr('真人离线', 'Human offline') : tr('在线状态未知', 'Presence unknown');
     var mode = member.mode || {};
-    if (mode.enabled && mode.available) return presence + ' · ' + tr('AI代班已授权，可执行', 'AI delegate authorized and available');
-    if (mode.enabled) return presence + ' · ' + tr('AI代班已授权，等待设备', 'AI delegate authorized, waiting for a device');
-    return presence + ' · ' + tr('AI代班关闭', 'AI delegate off');
+    if (mode.enabled && mode.available) return presence + ' · ' + (personalMode ? tr('Bot 已在本房间分享，可用', 'Bot shared in this room and available') : tr('AI代班已授权，可执行', 'AI delegate authorized and available'));
+    if (mode.enabled) return presence + ' · ' + (personalMode ? tr('Bot 已在本房间分享，等待设备', 'Bot shared in this room, waiting for a device') : tr('AI代班已授权，等待设备', 'AI delegate authorized, waiting for a device'));
+    return presence + ' · ' + (personalMode ? tr('Bot 未在本房间分享', 'Bot not shared in this room') : tr('AI代班关闭', 'AI delegate off'));
   }
   function compactPresenceLabel(member) {
     var presence = member.presence === 'online' ? tr('真人在线', 'Human online') : member.presence === 'offline' ? tr('真人离线', 'Human offline') : tr('真人状态未知', 'Human presence unknown');
     var mode = member.mode || {};
-    var delegate = mode.enabled ? (mode.available ? tr('AI代班可用', 'AI delegate available') : tr('AI代班等待设备', 'AI delegate waiting')) : tr('AI代班关闭', 'AI delegate off');
+    var delegate = personalMode ? (mode.enabled ? (mode.available ? tr('Bot 本房间可用', 'Bot shared here') : tr('Bot 等待设备', 'Bot waiting for a device')) : tr('Bot 未分享', 'Bot not shared')) : mode.enabled ? (mode.available ? tr('AI代班可用', 'AI delegate available') : tr('AI代班等待设备', 'AI delegate waiting')) : tr('AI代班关闭', 'AI delegate off');
     return value(member.name) + ' · ' + presence + ' · ' + delegate;
   }
   function currentRoomMember() {
@@ -1300,18 +1378,27 @@
       var canDisable = isAdmin(team) && member.id !== ownMemberId && member.mode && member.mode.enabled;
       return '<div class="ht-room-member"><div><strong>' + esc(member.name) + '</strong><span>' + esc(presenceLabel(member)) + '</span></div>' + (canDisable ? '<button type="button" class="ht-button ht-quiet" data-disable-takeover="' + esc(member.id) + '" data-focus-key="disable-takeover-' + esc(member.id) + '">' + esc(tr('关闭其代班', 'Disable delegate')) + '</button>' : '') + '</div>';
     }).join('') + '</div></details>' : '<p class="ht-muted">' + esc(tr('读取群成员状态中…', 'Loading group member status…')) + '</p>';
-    var controls = myRoomMember ? '<div class="ht-takeover"><div><strong>' + esc(tr('本人 AI 代班', 'My AI delegate')) + '</strong><span>' + esc(myMode.enabled ? (myMode.available ? tr('已授权，可用', 'Authorized and available') : tr('已授权，等待设备', 'Authorized, waiting for a device')) : tr('已关闭', 'Off')) + '</span></div><button type="button" class="ht-button ' + (myMode.enabled ? 'ht-quiet' : '') + '" data-toggle-takeover="' + (!myMode.enabled) + '" data-focus-key="toggle-takeover">' + esc(myMode.enabled ? tr('关闭代班', 'Turn off delegate') : tr('授权本群代班', 'Authorize for this group')) + '</button></div>' : '<p class="ht-muted">' + esc(tr('当前账号不在此群的成员范围内。', 'Your account is not a member of this group.')) + '</p>';
+    var personalConsentCopy = personalMode
+      ? '<p class="ht-help ht-takeover-scope">' + esc(tr('只有你可以开启；房间管理员可关闭。成员变化后，本房间授权会自动关闭，需你重新确认。协作范围仅限本房间共同文字消息；不会共享私人聊天、记忆或密钥，不开放命令行、鼠标/键盘控制或文件。单次文字协作最长 2 分钟；超时请重新发起。', 'Only you can enable this access; room admins can turn it off. A membership change automatically closes access in this room, so you must confirm again. Collaboration is limited to shared text messages in this room. Private chats, memory and keys stay private; terminal, mouse/keyboard controls and files are not exposed. Each text collaboration lasts at most 2 minutes; start a new request after timeout.')) + '</p>'
+      : '';
+    var hasBoundBot = !!(myRoomMember && myRoomMember.botId);
+    var takeoverAction = personalMode && !hasBoundBot && !myMode.enabled
+      ? '<button type="button" class="ht-button ht-quiet" data-action="open-local-bot-binding" data-focus-key="open-local-bot-binding">' + esc(tr('先绑定本机 Bot', 'Bind a local Bot first')) + '</button>'
+      : '<button type="button" class="ht-button ' + (myMode.enabled ? 'ht-quiet' : '') + '" data-toggle-takeover="' + (!myMode.enabled) + '" data-focus-key="toggle-takeover">' + esc(myMode.enabled ? (personalMode ? tr('关闭本房间授权', 'Turn off room access') : tr('关闭代班', 'Turn off delegate')) : (personalMode ? tr('允许本房间文字协作', 'Allow text collaboration here') : tr('授权本群代班', 'Authorize for this group'))) + '</button>';
+    var controls = myRoomMember
+      ? '<div class="ht-takeover"><div><strong>' + esc(personalMode ? tr('你绑定的 Bot · 本房间', 'Your Bot · this room') : tr('本人 AI 代班', 'My AI delegate')) + '</strong><span>' + esc(myMode.enabled ? (myMode.available ? tr('已授权，可用', 'Authorized and available') : tr('已授权，等待设备', 'Authorized, waiting for a device')) : (personalMode ? tr('未向本房间授权', 'Not shared in this room') : tr('已关闭', 'Off'))) + '</span>' + personalConsentCopy + '</div>' + takeoverAction + '</div>'
+      : '<p class="ht-muted">' + esc(tr('当前账号不在此群的成员范围内。', 'Your account is not a member of this group.')) + '</p>';
     var messages = timeline.length ? timeline.map(function (message) {
       return '<article class="ht-message"><div class="ht-message-meta"><strong>' + esc(message.actorName || tr('未知成员', 'Unknown member')) + '</strong><span>' + esc(actorLabel(message)) + '</span><time>' + esc(formatTime(message.ts)) + '</time></div><p>' + esc(message.text) + '</p></article>';
     }).join('') : '<p class="ht-chat-empty">' + esc(messageLoading ? tr('正在读取群聊…', 'Loading messages…') : tr('还没有群消息。真人消息不会触发模型。', 'No group messages yet. Human messages do not start a model.')) + '</p>';
-    var runLines = runs.length ? '<div class="ht-runs"><strong>' + esc(tr('代班任务', 'Delegate runs')) + '</strong>' + runs.map(function (run) { return '<p>' + esc(runStatusLabel(run.status)) + '</p>'; }).join('') + '</div>' : '';
+    var runLines = runs.length ? '<div class="ht-runs"><strong>' + esc(personalMode ? tr('Bot 协作执行', 'Bot collaboration runs') : tr('代班任务', 'Delegate runs')) + '</strong>' + runs.map(renderRun).join('') + '</div>' : '';
     return '<div class="ht-chat-layout"><nav class="ht-room-list" aria-label="' + esc(tr('群聊列表', 'Group list')) + '"><h3>' + esc(tr('群聊', 'Groups')) + '</h3>' + (roomList.length ? roomList.map(function (room) {
-      return '<button type="button" data-room="' + esc(room.id) + '" aria-current="' + (room.id === selectedRoomId ? 'true' : 'false') + '" data-focus-key="room-' + esc(room.id) + '"><strong>' + esc(room.name) + '</strong><span>' + esc(room.departmentId ? tr('部门群', 'Department group') : tr('团队总群', 'Team-wide group')) + '</span></button>';
+      return '<button type="button" data-room="' + esc(room.id) + '" aria-current="' + (room.id === selectedRoomId ? 'true' : 'false') + '" data-focus-key="room-' + esc(room.id) + '"><strong>' + esc(room.name) + '</strong><span>' + esc(room.departmentId ? (personalMode ? tr('空间群', 'Space room') : tr('部门群', 'Department group')) : (personalMode ? tr('小组群', 'Group room') : tr('团队总群', 'Team-wide group'))) + '</span></button>';
     }).join('') : '<p class="ht-muted">' + esc(tr('没有可访问的群聊。', 'No accessible groups.')) + '</p>') + '</nav>' +
-      '<section class="ht-chat-view">' + (currentRoom ? '<header class="ht-chat-header"><div><h2>' + esc(currentRoom.name) + '</h2><p>' + esc(currentRoom.departmentId ? tr('仅限部门成员', 'Department members only') : tr('团队成员', 'Team members')) + '</p></div></header>' + statuses + controls +
+      '<section class="ht-chat-view">' + (currentRoom ? '<header class="ht-chat-header"><div><h2>' + esc(currentRoom.name) + '</h2><p>' + esc(currentRoom.departmentId ? (personalMode ? tr('仅限空间成员', 'Space members only') : tr('仅限部门成员', 'Department members only')) : (personalMode ? tr('小组成员', 'Group members') : tr('团队成员', 'Team members'))) + '</p></div></header>' + statuses + controls +
         '<div class="ht-messages" role="log" aria-label="' + esc(tr('群聊消息', 'Group messages')) + '" aria-live="polite">' + messages + '</div>' + runLines +
         '<form class="ht-composer" data-form="send-message"><label class="ht-field"><span>' + esc(tr('群消息', 'Group message')) + '</span><textarea name="text" rows="2" maxlength="32000" data-focus-key="group-message" placeholder="' + esc(tr('在群里说点什么…', 'Message this group…')) + '">' + esc(inputValue('message-' + currentRoom.id)) + '</textarea></label>' +
-          '<div class="ht-composer-actions"><label class="ht-mention"><span>' + esc(tr('明确 @AI 代班', 'Explicitly @ an AI delegate')) + '</span><select name="targetMemberId" data-change="mention" data-focus-key="mention-target"><option value="">' + esc(tr('不 @ 成员', 'No mention')) + '</option>' + authorized.map(function (member) { return '<option value="' + esc(member.id) + '"' + (member.id === mentionMemberId ? ' selected' : '') + (member.mode.available ? '' : ' disabled') + '>' + esc(member.name + (member.mode.available ? '' : ' · ' + tr('等待设备', 'waiting for device'))) + '</option>'; }).join('') + '</select></label>' +
+          '<div class="ht-composer-actions"><label class="ht-mention"><span>' + esc(personalMode ? tr('明确 @ 已授权 Bot', 'Explicitly @ an authorized Bot') : tr('明确 @AI 代班', 'Explicitly @ an AI delegate')) + '</span><select name="targetMemberId" data-change="mention" data-focus-key="mention-target"><option value="">' + esc(tr('不 @ 成员', 'No mention')) + '</option>' + authorized.map(function (member) { return '<option value="' + esc(member.id) + '"' + (member.id === mentionMemberId ? ' selected' : '') + (member.mode.available ? '' : ' disabled') + '>' + esc(member.name + (member.mode.available ? '' : ' · ' + tr('等待设备', 'waiting for device'))) + '</option>'; }).join('') + '</select></label>' +
             '<button class="ht-button ht-primary" type="submit" data-submit>' + esc(myMode.enabled ? tr('接回并发送', 'Take back and send') : selectedTarget ? tr('发送并 @ 代班', 'Send and @ delegate') : tr('发送', 'Send')) + '</button></div>' +
           '<p class="ht-help">' + esc(myMode.enabled ? tr('发送时会先关闭你在本群的代班，再保存真人消息。', 'Sending first turns off your delegate in this group, then saves your human message.') : tr('只有已授权且设备可用的成员可以被明确 @。', 'Only an authorized member with an available device can be explicitly @ mentioned.')) + '</p>' +
         '</form>' : '<div class="ht-chat-empty"><p>' + esc(tr('请选择一个群聊。', 'Choose a group.')) + '</p></div>') +
@@ -1341,7 +1428,7 @@
     if (personalMode && dom.overlay) {
       var personalViewStatus = model.status || {};
       var passwordRequired = personalViewStatus.user && personalViewStatus.user.mustChangePassword === true;
-      var personalView = !model.status ? 'loading' : !personalViewStatus.signedIn ? 'login' : (passwordRequired || accountPanel === 'change-password') ? 'password' : 'devices';
+      var personalView = !model.status ? 'loading' : !personalViewStatus.signedIn ? 'login' : (passwordRequired || accountPanel === 'change-password') ? 'password' : personalCollaborationActive() ? 'collaboration' : 'devices';
       dom.overlay.setAttribute('data-personal-view', personalView);
     }
     if (statusMessage) setStatus(statusMessage, statusTone);
@@ -1406,10 +1493,19 @@
       if (!live(ticket) || request !== statusEpoch) return status;
       var previousStatus = JSON.stringify(model.status);
       var wasSignedIn = !!(model.status && model.status.signedIn);
+      var previousAccountId = model.status && model.status.user && model.status.user.id;
+      var nextAccountId = status && status.user && status.user.id;
+      var personalIdentityChanged = wasSignedIn !== !!(status && status.signedIn) || previousAccountId !== nextAccountId;
       model.status = status;
       if (!personalMode) syncSSOProviders(ticket, status);
       syncAuthCapabilities(ticket, status);
       if (!status.signedIn) {
+        if (wasSignedIn || model.state || model.messages || stateLoading || messageLoading) {
+          stateEpoch++;
+          messageEpoch++;
+          stateLoading = false;
+          messageLoading = false;
+        }
         model.state = null;
         model.messages = null;
         messagesRoomId = '';
@@ -1424,14 +1520,26 @@
         employeeBindingPendingEmail = '';
         if (wasSignedIn) authMode = 'employee';
       } else if (status.user && status.user.mustChangePassword === true) {
+        if (model.state || model.messages || stateLoading || messageLoading) {
+          stateEpoch++;
+          messageEpoch++;
+          stateLoading = false;
+          messageLoading = false;
+        }
         model.state = null;
         model.messages = null;
         messagesRoomId = '';
       } else if (personalMode) {
-        model.state = null;
-        model.messages = null;
-        messagesRoomId = '';
-        if (accountPanel !== 'change-password' && accountPanel !== 'devices') accountPanel = 'devices';
+        if (personalIdentityChanged) {
+          stateEpoch++;
+          messageEpoch++;
+          stateLoading = false;
+          messageLoading = false;
+          model.state = null;
+          model.messages = null;
+          messagesRoomId = '';
+        }
+        if (accountPanel !== 'change-password' && accountPanel !== 'devices' && accountPanel !== 'collaboration') accountPanel = 'devices';
       } else if (accountPanel === 'employees' && !isAccountAdmin()) {
         accountPanel = '';
         employeeListEpoch++;
@@ -1445,7 +1553,7 @@
   function refreshState(ticket, options) {
     var request = ++stateEpoch;
     options = options || {};
-    if (personalMode || !model.status || !model.status.signedIn) return Promise.resolve(null);
+    if ((personalMode && !personalCollaborationActive()) || !model.status || !model.status.signedIn) return Promise.resolve(null);
     stateLoading = true;
     if (!model.state) render();
     if (dom.content) dom.content.setAttribute('aria-busy', 'true');
@@ -1478,7 +1586,7 @@
   }
   function refreshMessages(roomId, ticket, options) {
     var room = roomId || selectedRoomId;
-    if (personalMode || !room || !model.status || !model.status.signedIn || !open || activePane !== 'chat') return Promise.resolve(null);
+    if ((personalMode && !personalCollaborationActive()) || !room || !model.status || !model.status.signedIn || !open || activePane !== 'chat') return Promise.resolve(null);
     var request = ++messageEpoch;
     options = options || {};
     messageLoading = true;
@@ -1513,7 +1621,14 @@
     return refreshStatus(ticket).then(function (status) {
       if (!live(ticket)) return status;
       if (personalMode) {
-        if (status.signedIn && !(status.user && status.user.mustChangePassword === true) && accountPanel !== 'devices' && accountPanel !== 'change-password') accountPanel = 'devices';
+        if (!status.signedIn || (status.user && status.user.mustChangePassword === true)) { render(); return status; }
+        if (accountPanel !== 'devices' && accountPanel !== 'change-password' && accountPanel !== 'collaboration') accountPanel = 'devices';
+        if (personalCollaborationActive()) {
+          return refreshState(ticket, { force: force }).then(function () {
+            if (activePane === 'chat' && selectedRoomId) return refreshMessages(selectedRoomId, ticket, { force: force });
+            return null;
+          }).then(function () { return status; });
+        }
         render();
         return status;
       }
@@ -1930,7 +2045,7 @@
     if (kind === 'create-team') {
       var name = value(data.get('name')).trim();
       if (!name) { setStatus(tr('请输入团队名称。', 'Enter a team name.'), 'error'); return; }
-      mutate('createTeam', { name: name, operationId: operationId() }, tr('团队和团队总群已创建。', 'The team and its group were created.'), function (response) {
+      mutate('createTeam', { name: name, operationId: operationId() }, personalMode ? tr('小组和群聊已创建。', 'The group and its room were created.') : tr('团队和团队总群已创建。', 'The team and its group were created.'), function (response) {
         var result = response.result || {};
         if (result.teamId) selectTeam(result.teamId);
         if (result.roomId) selectedRoomId = result.roomId;
@@ -1990,7 +2105,7 @@
       call('previewInvite', { code: code }).then(function (response) {
         if (!live(ticket)) return;
         invitePreview = Object.assign({ code: code }, response.result || {});
-        setStatus(tr('邀请内容已确认。接受前请核对团队和部门。', 'Invite details are ready. Check the team and departments before accepting.'), 'ok');
+        setStatus(personalMode ? tr('邀请内容已确认。接受前请核对小组和空间。', 'Invite details are ready. Check the group and spaces before accepting.') : tr('邀请内容已确认。接受前请核对团队和部门。', 'Invite details are ready. Check the team and departments before accepting.'), 'ok');
         render();
       }).catch(function (error) { if (live(ticket)) { invitePreview = null; setStatus(safeError(error), 'error'); render(); } }).finally(function () { if (live(ticket)) setBusy(false); });
       return;
@@ -2167,6 +2282,7 @@
       if (firstInput) firstInput.focus();
       return;
     }
+    if (target.dataset.personalSection) { selectPersonalSection(target.dataset.personalSection); return; }
     if (target.dataset.action === 'back-account') { backAccountPanel(); return; }
     if (target.dataset.action === 'refresh-devices') { refreshStatus(lifeEpoch); return; }
     if (target.dataset.action === 'connect-device') {
@@ -2270,6 +2386,18 @@
     }
     if (target.dataset.action === 'resend-code') { sendCode(); return; }
     if (target.dataset.action === 'retry-state') { refreshState(lifeEpoch, { force: true }).catch(function () {}); return; }
+    if (target.dataset.action === 'open-local-bot-binding') {
+      activePane = 'team';
+      setStatus('', '');
+      render();
+      var localBotDetails = dom.content.querySelector('details[data-detail-key="local-bots"]');
+      if (localBotDetails) {
+        localBotDetails.open = true;
+        var localBotSummary = localBotDetails.querySelector('summary');
+        if (localBotSummary) localBotSummary.focus();
+      }
+      return;
+    }
     if (target.dataset.action === 'start-local-node') {
       var identityURL = inputValue('identityURL', model.status && model.status.identityURL || '').trim();
       if (!identityURL) { setStatus(tr('请先填写团队身份服务 URL。', 'Enter the identity service URL first.'), 'error'); return; }
@@ -2290,12 +2418,12 @@
     if (target.dataset.action === 'bind-local-bot') {
       var botId = model.selectedLocalBotId || '';
       if (!botId) { setStatus(tr('请先选择本机 Bot。', 'Choose a local Bot first.'), 'error'); return; }
-      mutate('bindLocalBot', { teamId: selectedTeamId, botId: botId }, tr('本机 Bot 已绑定到本人。', 'Local Bot bound to your account.'));
+      mutate('bindLocalBot', { teamId: selectedTeamId, botId: botId }, personalMode ? tr('本机 Bot 已绑定到你的小组身份。分享范围以各房间的授权状态为准。', 'Local Bot bound to your group membership. Each room keeps its own sharing setting.') : tr('本机 Bot 已绑定到本人。', 'Local Bot bound to your account.'));
       return;
     }
     if (target.dataset.action === 'accept-invite') {
       if (!invitePreview || !invitePreview.code) { setStatus(tr('请先预览有效的邀请码。', 'Preview a valid invite first.'), 'error'); return; }
-      mutate('acceptInvite', { code: invitePreview.code, operationId: operationId() }, tr('已加入团队。', 'You joined the team.'), function (response) {
+      mutate('acceptInvite', { code: invitePreview.code, operationId: operationId() }, personalMode ? tr('已加入小组。', 'You joined the group.') : tr('已加入团队。', 'You joined the team.'), function (response) {
         var result = response.result || {};
         if (result.teamId) selectTeam(result.teamId);
         activePane = 'team';
@@ -2372,7 +2500,11 @@
     if (target.dataset.toggleTakeover !== undefined) {
       var room = selectedRoom();
       if (!room) return;
-      mutate('setTakeover', { roomId: room.id, enabled: target.dataset.toggleTakeover === 'true', operationId: operationId() }, target.dataset.toggleTakeover === 'true' ? tr('本群 AI 代班已授权。', 'AI delegate authorized for this group.') : tr('本群 AI 代班已关闭。', 'AI delegate turned off for this group.'), function () {
+      var enableRoomDelegate = target.dataset.toggleTakeover === 'true';
+      var roomDelegateSuccess = personalMode
+        ? (enableRoomDelegate ? tr('已允许成员在本房间请求你的 Bot。成员变化后授权会自动关闭；你可随时关闭。', 'Members can now request your Bot in this room. Access will close if membership changes; you can turn it off anytime.') : tr('本房间的 Bot 授权已关闭。', 'Bot access in this room is off.'))
+        : (enableRoomDelegate ? tr('本群 AI 代班已授权。', 'AI delegate authorized for this group.') : tr('本群 AI 代班已关闭。', 'AI delegate turned off for this group.'));
+      mutate('setTakeover', { roomId: room.id, enabled: enableRoomDelegate, operationId: operationId() }, roomDelegateSuccess, function () {
         model.messages = null;
         messagesRoomId = '';
       });
