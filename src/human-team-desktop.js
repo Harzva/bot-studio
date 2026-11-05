@@ -22,14 +22,14 @@ function readPrivate(file){
 function origin(value){const url=new URL(value);if(url.username||url.password||url.search||url.hash||url.pathname!=='/'||!['http:','https:'].includes(url.protocol)||url.protocol==='http:'&&!['127.0.0.1','[::1]','localhost'].includes(url.hostname))throw failure('HT_INVALID_URL','请输入 HTTPS 服务地址；本机服务可使用 HTTP');return url.origin;}
 
 /** Desktop owns tokens and model bindings. The renderer sees only public projections. */
-async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,getBots,getPrimaryBotId,getProjects=async()=>[],model,client:providedClient,createServer=createHumanTeamServer,pollMs=3000,collectionOptions={},openExternal,getExecutionStatus}){
+async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,retrySecureStorage=false,getBots,getPrimaryBotId,getProjects=async()=>[],model,client:providedClient,createServer=createHumanTeamServer,pollMs=3000,collectionOptions={},openExternal,getExecutionStatus}){
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
   const st=fs.lstatSync(dir);if(!st.isDirectory()||st.isSymbolicLink()||st.mode&0o077||st.uid!==process.getuid())throw failure('HT_UNSAFE_STORE','团队目录必须为当前用户私有');
   const file=path.join(dir,'desktop.json');let settings=readPrivate(file)||{schema:1,localNode:null,bindings:{}};
   if(![1,2].includes(settings.schema)||!settings.bindings||typeof settings.bindings!=='object'||settings.executionSuspended!==undefined&&typeof settings.executionSuspended!=='boolean')throw failure('HT_RECOVERY_REQUIRED','团队连接资料需要核查');
   if(settings.schema===1){settings={...settings,schema:2,legacyBindings:settings.bindings,bindings:{}};atomicWrite(file,settings);}
   const bindingKey=(id,teamId)=>JSON.stringify([id,teamId]);
-  const client=providedClient||new HumanTeamClient({dir:path.join(dir,'client'),encrypt,decrypt,persistSession});
+  const client=providedClient||new HumanTeamClient({dir:path.join(dir,'client'),encrypt,decrypt,persistSession,retrySecureStorage});
   const network=createDeviceNetworkDesktop({dir:path.join(dir,'device-network'),client,getExecutionStatus});
   const collection=createCollectionDesktop({...collectionOptions,dir:path.join(dir,'collection'),client,getBots});
   const localBots=createTeamLocalBots({dir:path.join(dir,'private-team-bots'),getEpoch:()=>generation,request:(action,input)=>client.request(action,input),runText:async({teamId,memberId,botId,context,signal})=>{

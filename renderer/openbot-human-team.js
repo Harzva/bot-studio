@@ -17,6 +17,9 @@
   var pushRefreshTimer = null;
   var ssoPollTimer = null;
   var ssoStartPromise = null;
+  var secureStorageBlocked = false;
+  var secureStorageRetrying = false;
+  var secureStorageEpoch = 0;
   var focusBefore = null;
   var composing = false;
   var actionBusy = false;
@@ -115,6 +118,7 @@
       ZW_OUTBOX_FULL: tr('本机同步队列已满，请先处理现有记录。', 'The local sync queue is full. Resolve existing records first.'),
       HT_AUTH_REQUIRED: personalMode ? tr('OpenBot 账号登录状态已失效，请重新登录。', 'Your OpenBot account sign-in expired. Please sign in again.') : tr('登录状态已失效，请重新登录。', 'Your sign-in expired. Please sign in again.'),
       HT_CLIENT_AUTH_REQUIRED: personalMode ? tr('OpenBot 账号登录状态已失效，请重新登录。', 'Your OpenBot account sign-in expired. Please sign in again.') : tr('登录状态已失效，请重新登录。', 'Your sign-in expired. Please sign in again.'),
+      HT_SECURE_STORAGE_RETRY_REQUIRED: tr('安全存储未能打开，已暂停自动重试。请在需要时重试。', 'Secure storage could not be opened. Automatic retries are paused. Retry when needed.'),
       HT_SIGNOUT_PENDING: personalMode ? tr('本机协作已暂停。请完成退出，或重新登录后继续。', 'Local collaboration is paused. Finish signing out or sign in again to continue.') : tr('当前会话正在退出或暂停，请完成退出或重新登录后继续。', 'This session is signing out or paused. Finish signing out or sign in again to continue.'),
       HT_INVALID_CREDENTIALS: personalMode ? tr('账号或密码错误，请重试。', 'Account or password is incorrect. Try again.') : tr('工号或密码错误，请重试。', 'Employee number or password is incorrect. Try again.'),
       HT_PASSWORD_POLICY: tr('密码需为 8–128 个字符。', 'Passwords must be 8–128 characters.'),
@@ -172,15 +176,72 @@
     };
     return messages[code] || (personalMode ? tr('操作未完成，请检查连接、权限和输入后重试。', 'The action did not complete. Check the connection, access and input, then try again.') : tr('团队操作未完成，请检查连接、权限和输入后重试。', 'The team action did not complete. Check the connection, access and input, then try again.'));
   }
+  function secureStorageError() {
+    var error = new Error('HT_SECURE_STORAGE_RETRY_REQUIRED');
+    error.code = 'HT_SECURE_STORAGE_RETRY_REQUIRED';
+    return error;
+  }
+  function blockSecureStorage() {
+    if (secureStorageBlocked) { secureStorageRetrying = false; return; }
+    var moveFocus = !!(dom.dialog && dom.dialog.contains(root.document.activeElement));
+    secureStorageBlocked = true;
+    secureStorageRetrying = false;
+    secureStorageEpoch++;
+    lifeEpoch++;
+    if (pollTimer) { root.clearInterval(pollTimer); pollTimer = null; }
+    if (pushRefreshTimer) { root.clearTimeout(pushRefreshTimer); pushRefreshTimer = null; }
+    clearSSOPollTimer();
+    ssoProvidersEpoch++;
+    ssoProviderKey = null;
+    ssoProviders = [];
+    ssoProvidersLoaded = false;
+    ssoProvidersLoading = false;
+    ssoProvidersError = '';
+    ssoFlowEpoch++;
+    ssoFlow = null;
+    ssoStarting = false;
+    ssoCancelling = false;
+    ssoStartPromise = null;
+    authCapabilitiesEpoch++;
+    authCapabilitiesKey = null;
+    authCapabilities = { passwordLogin: true, emailLogin: false, emailBinding: false };
+    authCapabilitiesLoaded = false;
+    authCapabilitiesLoading = false;
+    authCapabilitiesError = '';
+    statusEpoch++;
+    stateEpoch++;
+    messageEpoch++;
+    catalogEpoch++;
+    employeeListEpoch++;
+    stateLoading = false;
+    messageLoading = false;
+    catalogLoading = false;
+    employeesLoading = false;
+    model.status = null;
+    model.state = null;
+    model.messages = null;
+    messagesRoomId = '';
+    setBusy(false);
+    setStatus('', '');
+    updateHeader();
+    if (open) render();
+    if (moveFocus && dom.content) {
+      var retryButton = dom.content.querySelector('[data-action="retry-secure-storage"]');
+      if (retryButton) retryButton.focus();
+    }
+  }
   function call(action, input) {
+    if ((secureStorageBlocked || secureStorageRetrying) && action !== 'retrySecureStorage') return Promise.reject(secureStorageError());
     if (!bridge || typeof bridge.humanTeam !== 'function') {
       return Promise.reject(new Error(personalMode ? tr('OpenBot 账号与设备服务尚未连接。请关闭后重试。', 'The OpenBot account and device service is not connected. Close this window and try again.') : tr('真人团队服务尚未连接。请关闭后重试。', 'The human team service is not connected. Close this window and try again.')));
     }
     var result;
+    var requestSecureStorageEpoch = secureStorageEpoch;
     try { result = bridge.humanTeam(action, input || {}); }
     catch (error) { return Promise.reject(error); }
     return Promise.resolve(result).then(function (response) {
       if (!response || response.ok === false) {
+        if (response && response.code === 'HT_SECURE_STORAGE_RETRY_REQUIRED' && requestSecureStorageEpoch === secureStorageEpoch) blockSecureStorage();
         if (dom.overlay) dom.overlay.dataset.lastErrorCode = response && /^HT_[A-Z0-9_]{1,64}$/.test(response.code || '') ? response.code : 'HT_UNAVAILABLE';
         var error = new Error(response && (response.message || response.error) || (personalMode ? tr('OpenBot 服务请求失败。', 'The OpenBot service request failed.') : tr('团队服务请求失败。', 'The team service request failed.')));
         if (response && response.code) error.code = response.code;
@@ -191,6 +252,12 @@
   }
   function live(ticket) { return open && ticket === lifeEpoch; }
   function setStatus(message, tone) {
+    if (secureStorageBlocked) {
+      statusMessage = '';
+      statusTone = '';
+      if (dom.status) dom.status.hidden = true;
+      return;
+    }
     statusMessage = value(message);
     statusTone = tone || '';
     if (!dom.status) return;
@@ -242,14 +309,14 @@
     var user = model.status && model.status.user;
     var current = user || (model.state && model.state.account);
     var summary = current ? [current.name, current.email || current.employeeNumber].filter(Boolean).join(' · ') : '';
-    dom.accountMenu.hidden = !current;
+    dom.accountMenu.hidden = secureStorageBlocked || !current;
     if (!current) dom.accountMenu.open = false;
     if (dom.accountSummary && dom.accountSummary.textContent !== summary) dom.accountSummary.textContent = summary;
     if (dom.accountSummary) dom.accountSummary.setAttribute('aria-label', current ? (personalMode ? tr('账号与设备：', 'Account and devices: ') : tr('账户选项：', 'Account options: ')) + summary : personalMode ? tr('账号与设备', 'Account and devices') : tr('账户选项', 'Account options'));
     if (dom.accountActions) dom.accountActions.setAttribute('aria-label', personalMode ? tr('账号与设备', 'Account and devices') : tr('账户选项', 'Account options'));
     var menuHTML = current ? accountMenuMarkup(current) : '';
     if (dom.accountActions && dom.accountActions.innerHTML !== menuHTML) dom.accountActions.innerHTML = menuHTML;
-    dom.signOut.hidden = !(model.status && model.status.signedIn);
+    dom.signOut.hidden = secureStorageBlocked || !(model.status && model.status.signedIn);
     dom.signOut.textContent = personalMode ? tr('退出 OpenBot 账号', 'Sign out of OpenBot') : tr('退出登录', 'Sign out');
   }
   function currentState() { return model.state || { account: null, teams: [], departments: [], members: [], rooms: [], transfers: [] }; }
@@ -407,7 +474,7 @@
     ssoProvidersError = '';
   }
   function loadSSOProviders(ticket, retry) {
-    if (!live(ticket) || !model.status || !model.status.configured || model.status.signedIn) return Promise.resolve(null);
+    if (secureStorageBlocked || secureStorageRetrying || !live(ticket) || !model.status || !model.status.configured || model.status.signedIn) return Promise.resolve(null);
     if (ssoProvidersLoading || (ssoProvidersLoaded && !retry)) return Promise.resolve(null);
     var request = ++ssoProvidersEpoch;
     var configKey = ssoProviderKey;
@@ -437,6 +504,7 @@
     });
   }
   function syncSSOProviders(ticket, status) {
+    if (secureStorageBlocked || secureStorageRetrying) return;
     var nextKey = status && status.configured && !status.signedIn
       ? value(status.identityURL) + '\u0000' + value(status.nodeURL)
       : '';
@@ -460,7 +528,7 @@
     authMode = 'employee';
   }
   function loadAuthCapabilities(ticket, configKey) {
-    if (!live(ticket) || !model.status || !model.status.configured || authCapabilitiesLoading || authCapabilitiesLoaded) return Promise.resolve(null);
+    if (secureStorageBlocked || secureStorageRetrying || !live(ticket) || !model.status || !model.status.configured || authCapabilitiesLoading || authCapabilitiesLoaded) return Promise.resolve(null);
     var request = ++authCapabilitiesEpoch;
     authCapabilitiesLoading = true;
     authCapabilitiesError = '';
@@ -493,6 +561,7 @@
     });
   }
   function syncAuthCapabilities(ticket, status) {
+    if (secureStorageBlocked || secureStorageRetrying) return;
     var nextKey = status && status.configured
       ? value(status.identityURL) + '\u0000' + value(status.nodeURL)
       : '';
@@ -526,6 +595,7 @@
   }
   function isCurrentSSO(ticket, request) { return live(ticket) && request === ssoFlowEpoch; }
   function scheduleSSOPoll(ticket, request) {
+    if (secureStorageBlocked || secureStorageRetrying || !isCurrentSSO(ticket, request) || !ssoFlow) return;
     clearSSOPollTimer();
     ssoPollTimer = root.setTimeout(function () {
       ssoPollTimer = null;
@@ -533,7 +603,7 @@
     }, 2000);
   }
   function finishSSO(status, ticket, request) {
-    if (!isCurrentSSO(ticket, request)) return Promise.resolve(status);
+    if (secureStorageBlocked || secureStorageRetrying || !isCurrentSSO(ticket, request)) return Promise.resolve(status);
     clearSSOPollTimer();
     ssoFlow = null;
     ssoStarting = false;
@@ -548,7 +618,7 @@
     return refreshAll(ticket, true);
   }
   function pollSSO(ticket, request) {
-    if (!isCurrentSSO(ticket, request) || !ssoFlow) return Promise.resolve(null);
+    if (secureStorageBlocked || secureStorageRetrying || !isCurrentSSO(ticket, request) || !ssoFlow) return Promise.resolve(null);
     return call('pollSSO', {}).then(function (response) {
       if (!isCurrentSSO(ticket, request)) return response;
       if (response.pending === true) { scheduleSSOPoll(ticket, request); return response; }
@@ -570,7 +640,7 @@
     });
   }
   function startSSO(providerId) {
-    if (!open || actionBusy || ssoStarting || ssoCancelling || ssoFlow) return Promise.resolve(null);
+    if (!open || secureStorageBlocked || secureStorageRetrying || actionBusy || ssoStarting || ssoCancelling || ssoFlow) return Promise.resolve(null);
     var ticket = lifeEpoch;
     var request = ++ssoFlowEpoch;
     ssoStarting = true;
@@ -1084,7 +1154,13 @@
       '<button type="button" data-personal-section="collaboration" data-focus-key="personal-section-collaboration" aria-current="' + (personalCollaborationActive() ? 'page' : 'false') + '">' + esc(tr('小组协作', 'Group collaboration')) + '</button>' +
       '</nav>';
   }
+  function renderSecureStorageBlocked() {
+    return '<section class="ht-empty-start ht-secure-storage-blocked" data-secure-storage-panel="blocked" role="alert"><h2>' + esc(tr('安全存储暂时无法打开', 'Secure storage is temporarily unavailable')) + '</h2>' +
+      '<p>' + esc(tr('安全存储未能打开，已暂停自动重试。请在需要时重试。', 'Secure storage could not be opened. Automatic retries are paused. Retry when needed.')) + '</p>' +
+      '<button type="button" class="ht-button ht-primary" data-action="retry-secure-storage" data-focus-key="retry-secure-storage" data-submit' + (secureStorageRetrying ? ' disabled' : '') + '>' + esc(secureStorageRetrying ? tr('正在重试安全存储…', 'Retrying secure storage…') : tr('重试安全存储', 'Retry secure storage')) + '</button></section>';
+  }
   function renderMain() {
+    if (secureStorageBlocked) return renderSecureStorageBlocked();
     if (!model.status) return '<div class="ht-loading" role="status">' + esc(personalMode ? tr('正在检查 OpenBot 账号与设备服务…', 'Checking OpenBot account and device services…') : tr('正在检查团队服务…', 'Checking the team service…')) + '</div>';
     var main = '';
     if (!model.status.signedIn) {
@@ -1417,6 +1493,7 @@
     });
     dom.content.innerHTML = renderMain();
     dom.content.dataset.pane = activePane;
+    if (dom.overlay) dom.overlay.setAttribute('data-secure-storage-blocked', String(secureStorageBlocked));
     if (root.OpenBotCompanyData && typeof root.OpenBotCompanyData.mount === 'function') {
       var companyDataMount = dom.content.querySelector('[data-company-data-mount]');
       root.OpenBotCompanyData.mount(companyDataMount, companyDataMount ? companyDataContext() : null);
@@ -1434,6 +1511,10 @@
     if (statusMessage) setStatus(statusMessage, statusTone);
     updateHeader();
     restoreFocus(focus);
+    if (secureStorageBlocked && focus && focus.key !== 'retry-secure-storage') {
+      var secureRetryButton = dom.content.querySelector('[data-action="retry-secure-storage"]');
+      if (secureRetryButton) secureRetryButton.focus();
+    }
     Array.prototype.forEach.call(dom.content.querySelectorAll('[data-submit]'), function (button) { button.disabled = actionBusy || button.dataset.unavailable === 'true'; });
     applyBusyState();
     if (activePane === 'chat') dom.content.scrollTop = 0;
@@ -1488,6 +1569,7 @@
     }, true);
   }
   function refreshStatus(ticket) {
+    if (secureStorageBlocked || secureStorageRetrying) return Promise.resolve(null);
     var request = ++statusEpoch;
     return call('status').then(function (status) {
       if (!live(ticket) || request !== statusEpoch) return status;
@@ -1551,6 +1633,7 @@
     });
   }
   function refreshState(ticket, options) {
+    if (secureStorageBlocked || secureStorageRetrying) return Promise.resolve(null);
     var request = ++stateEpoch;
     options = options || {};
     if ((personalMode && !personalCollaborationActive()) || !model.status || !model.status.signedIn) return Promise.resolve(null);
@@ -1585,6 +1668,7 @@
     }).finally(function () { if (live(ticket) && request === stateEpoch && dom.content) dom.content.setAttribute('aria-busy', String(actionBusy || stateLoading || messageLoading)); });
   }
   function refreshMessages(roomId, ticket, options) {
+    if (secureStorageBlocked || secureStorageRetrying) return Promise.resolve(null);
     var room = roomId || selectedRoomId;
     if ((personalMode && !personalCollaborationActive()) || !room || !model.status || !model.status.signedIn || !open || activePane !== 'chat') return Promise.resolve(null);
     var request = ++messageEpoch;
@@ -1618,8 +1702,13 @@
     }).finally(function () { if (live(ticket) && request === messageEpoch && dom.content) dom.content.setAttribute('aria-busy', String(actionBusy || stateLoading || messageLoading)); });
   }
   function refreshAll(ticket, force) {
+    if (secureStorageBlocked || secureStorageRetrying) {
+      if (secureStorageBlocked && open) render();
+      return Promise.resolve(null);
+    }
     return refreshStatus(ticket).then(function (status) {
       if (!live(ticket)) return status;
+      if (secureStorageBlocked || secureStorageRetrying) return null;
       if (personalMode) {
         if (!status.signedIn || (status.user && status.user.mustChangePassword === true)) { render(); return status; }
         if (accountPanel !== 'devices' && accountPanel !== 'change-password' && accountPanel !== 'collaboration') accountPanel = 'devices';
@@ -1647,9 +1736,54 @@
     });
   }
   function poll() {
-    if (!open || root.document.hidden || actionBusy) return;
+    if (!open || secureStorageBlocked || secureStorageRetrying || root.document.hidden || actionBusy) return;
     var ticket = lifeEpoch;
     refreshAll(ticket, false);
+  }
+  function startPollTimer() {
+    if (pollTimer) { root.clearInterval(pollTimer); pollTimer = null; }
+    if (open && !secureStorageBlocked && !secureStorageRetrying) pollTimer = root.setInterval(poll, 20000);
+  }
+  function retrySecureStorage() {
+    if (!open || !secureStorageBlocked || secureStorageRetrying || actionBusy) return Promise.resolve(null);
+    var ticket = lifeEpoch;
+    secureStorageEpoch++;
+    secureStorageRetrying = true;
+    setStatus('', '');
+    setBusy(true);
+    render();
+    return call('retrySecureStorage', {}).then(function (response) {
+      if (!live(ticket)) return response;
+      secureStorageBlocked = false;
+      secureStorageRetrying = false;
+      secureStorageEpoch++;
+      model.status = null;
+      model.state = null;
+      model.messages = null;
+      messagesRoomId = '';
+      stateLoading = false;
+      messageLoading = false;
+      setStatus(tr('安全存储已恢复，正在重新读取。', 'Secure storage is available again. Refreshing.'), 'ok');
+      startPollTimer();
+      return refreshAll(ticket, true);
+    }).catch(function () {
+      if (live(ticket)) {
+        secureStorageBlocked = true;
+        secureStorageRetrying = false;
+        setStatus('', '');
+        setBusy(false);
+        render();
+        var retryButton = dom.content && dom.content.querySelector('[data-action="retry-secure-storage"]');
+        if (retryButton) retryButton.focus();
+      }
+      return null;
+    }).finally(function () {
+      if (live(ticket)) {
+        secureStorageRetrying = false;
+        setBusy(false);
+        render();
+      }
+    });
   }
   function loadLocalBots() {
     var ticket = lifeEpoch;
@@ -2272,6 +2406,10 @@
     var target = event.target && event.target.closest ? event.target.closest('button') : null;
     if (!target || !dom.content.contains(target)) return;
     if (actionBusy) return;
+    if (secureStorageBlocked || secureStorageRetrying) {
+      if (target.dataset.action === 'retry-secure-storage') retrySecureStorage();
+      return;
+    }
     if (target.dataset.authMode) {
       if (target.dataset.authMode === 'email' && !authCapabilities.emailLogin) return;
       if (target.dataset.authMode === 'employee' && !authCapabilities.passwordLogin) return;
@@ -2550,8 +2688,7 @@
     render();
     setStatus('', '');
     var ticket = lifeEpoch;
-    if (pollTimer) clearInterval(pollTimer);
-    pollTimer = setInterval(poll, 20000);
+    startPollTimer();
     refreshAll(ticket, true);
     root.setTimeout(function () { if (open && dom.close) dom.close.focus(); }, 0);
   }
@@ -2559,6 +2696,7 @@
     if (!open) return;
     cancelSSOFlow({ render: false }).catch(function () {});
     open = false; botbarNavigation = null; botbarMention = null;
+    secureStorageRetrying = false;
     lifeEpoch++;
     setBusy(false);
     catalogEpoch++;
@@ -2589,11 +2727,11 @@
     // so device readiness follows connect and disconnect without a new poll.
     if (bridge && typeof bridge.onNodeExecutionStatus === 'function' && !executionStatusSub) {
       executionStatusSub = bridge.onNodeExecutionStatus(function () {
-        if (!open || actionBusy || pushRefreshTimer) return;
+        if (!open || secureStorageBlocked || secureStorageRetrying || actionBusy || pushRefreshTimer) return;
         if (!(model.status && model.status.signedIn)) return;
         pushRefreshTimer = root.setTimeout(function () {
           pushRefreshTimer = null;
-          if (!open || actionBusy || !(model.status && model.status.signedIn)) return;
+          if (!open || secureStorageBlocked || secureStorageRetrying || actionBusy || !(model.status && model.status.signedIn)) return;
           refreshStatus(lifeEpoch);
         }, 400);
       });

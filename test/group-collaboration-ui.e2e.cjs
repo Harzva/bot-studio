@@ -100,6 +100,12 @@ async function makePage(browser, options = {}) {
       inviteCode:${JSON.stringify(options.inviteCode || '')},
       createdInvite:null,
       boundBotId:'',
+      secureStorageBlocked:${options.secureStorageBlocked === true ? 'true' : 'false'},
+      delayFirstSecureStorageStatus:${options.delayFirstSecureStorageStatus === true ? 'true' : 'false'},
+      delayedStatusPromise:null,
+      resolveDelayedStatus:null,
+      secureStorageRetryCalls:0,
+      trackPollTimer:${options.trackPollTimer === true ? 'true' : 'false'},
       failNextAction:'',
       failNextCode:'',
       clone(value) { return JSON.parse(JSON.stringify(value)); },
@@ -119,6 +125,16 @@ async function makePage(browser, options = {}) {
         fixture.failNextCode = '';
         return Promise.resolve({ ok:false, code });
       }
+      if (action === 'retrySecureStorage') {
+        fixture.secureStorageRetryCalls++;
+        fixture.secureStorageBlocked = false;
+        return Promise.resolve({ ok:true });
+      }
+      if (action === 'status' && fixture.delayFirstSecureStorageStatus && !fixture.delayedStatusPromise) {
+        fixture.delayedStatusPromise = new Promise((resolve) => { fixture.resolveDelayedStatus = resolve; });
+        return fixture.delayedStatusPromise;
+      }
+      if (action === 'status' && fixture.secureStorageBlocked) return Promise.resolve({ ok:false, code:'HT_SECURE_STORAGE_RETRY_REQUIRED', message:'安全存储未能打开，已暂停自动重试。请在需要时重试。' });
       if (action === 'status') return Promise.resolve(fixture.clone(fixture.status));
       if (action === 'state') return Promise.resolve(fixture.clone(fixture.state));
       if (action === 'messages') return Promise.resolve(fixture.clone(fixture.messages));
@@ -174,13 +190,32 @@ async function makePage(browser, options = {}) {
       }
       return Promise.resolve({ ok:true });
     } };
+    if (fixture.trackPollTimer) {
+      const nativeSetInterval = window.setInterval.bind(window);
+      const nativeClearInterval = window.clearInterval.bind(window);
+      window.__fixturePollTimers = [];
+      window.setInterval = (callback, delay, ...args) => {
+        if (delay === 20000) {
+          const timer = { callback, delay, cleared:false };
+          window.__fixturePollTimers.push(timer);
+          return timer;
+        }
+        return nativeSetInterval(callback, delay, ...args);
+      };
+      window.clearInterval = (timer) => {
+        if (timer && typeof timer === 'object' && Object.prototype.hasOwnProperty.call(timer, 'cleared')) { timer.cleared = true; return; }
+        nativeClearInterval(timer);
+      };
+    }
   `});
   await page.addScriptTag({ path:path.join(root, 'renderer/openbot-human-team.js') });
   await page.evaluate((personal) => {
     OpenBotHumanTeam.init({ bridge, personal });
     OpenBotHumanTeam.open({ opener:document.getElementById('opener') });
   }, options.personal === true);
-  if (options.personal) await page.locator('[data-account-panel="devices"]').waitFor();
+  if (options.delayFirstSecureStorageStatus) await page.locator('.ht-loading').waitFor();
+  else if (options.secureStorageBlocked) await page.locator('[data-secure-storage-panel="blocked"]').waitFor();
+  else if (options.personal) await page.locator('[data-account-panel="devices"]').waitFor();
   else await page.locator('.ht-team-app').waitFor();
   return page;
 }
@@ -223,7 +258,68 @@ async function createVariant(browser, variant) {
   const browser = await chromium.launch({ executablePath, headless:true, args:['--disable-background-networking'] });
   let ownerPage;
   let inviteePage;
+  let secureStoragePage;
+  let delayedStatusPage;
   try {
+    secureStoragePage = await makePage(browser, {
+      personal:true,
+      account:{ id:'fixture-secure-storage', name:'Alex Example' },
+      secureStorageBlocked:true,
+      trackPollTimer:true,
+      viewport:{ width:1440, height:940 },
+      language:'zh-CN',
+      scheme:'light',
+    });
+    check('secure-storage failure shows one simple retry action without technical details', await secureStoragePage.locator('[data-secure-storage-panel="blocked"]').count() === 1 && await secureStoragePage.locator('[data-action="retry-secure-storage"]').count() === 1 && await secureStoragePage.locator('[data-secure-storage-panel="blocked"]').innerText().then((text) => text.includes('安全存储未能打开，已暂停自动重试') && !/keychain|钥匙串|凭据|密钥/.test(text)));
+    await secureStoragePage.evaluate(async () => { document.documentElement.lang = 'en'; await OpenBotHumanTeam.refresh(); });
+    check('blocked screen localizes the retry message and button in English', await secureStoragePage.locator('[data-secure-storage-blocked="true"]').innerText().then((text) => text.includes('Automatic retries are paused') && text.includes('Retry secure storage')));
+    await secureStoragePage.evaluate(async () => { document.documentElement.lang = 'zh-CN'; await OpenBotHumanTeam.refresh(); });
+    check('blocked screen hides other security and account initialization controls', await secureStoragePage.locator('[data-connection-details], [data-form], [data-sso-provider], [data-account-panel]').count() === 0 && await secureStoragePage.locator('.ht-account-menu').isHidden() && await secureStoragePage.locator('.ht-sign-out').isHidden());
+    check('initial secure-storage failure stops authentication and collaboration autoloads', await secureStoragePage.evaluate(() => fixture.calls.map((call) => call.action).join(',') === 'status'));
+    check('secure-storage failure clears the periodic poll timer', await secureStoragePage.evaluate(() => window.__fixturePollTimers.length === 1 && window.__fixturePollTimers[0].cleared));
+    await secureStoragePage.evaluate(async () => { await OpenBotHumanTeam.refresh(); window.__fixturePollTimers[0].callback(); });
+    check('manual refresh and a queued poll do not initialize services while blocked', await secureStoragePage.evaluate(() => fixture.calls.length === 1));
+    await secureStoragePage.evaluate(() => OpenBotHumanTeam.close());
+    const callsBeforeReopen = await secureStoragePage.evaluate(() => fixture.calls.length);
+    await secureStoragePage.evaluate(() => OpenBotHumanTeam.open({ opener:document.getElementById('opener') }));
+    await secureStoragePage.locator('[data-secure-storage-panel="blocked"]').waitFor();
+    check('closing and reopening keeps the blocked view without automatic secure-storage retry', await secureStoragePage.evaluate((before) => fixture.calls.length === before && fixture.secureStorageRetryCalls === 0 && window.__fixturePollTimers.length === 1, callsBeforeReopen));
+    await secureStoragePage.evaluate(() => { fixture.failNextAction = 'retrySecureStorage'; fixture.failNextCode = 'HT_SECURE_STORAGE_RETRY_REQUIRED'; });
+    await secureStoragePage.locator('[data-action="retry-secure-storage"]').click();
+    await secureStoragePage.waitForFunction(() => document.querySelector('[data-secure-storage-panel="blocked"]') && !document.querySelector('[data-action="retry-secure-storage"]').disabled);
+    check('failed explicit retry remains blocked and does not run background retries', await secureStoragePage.evaluate(() => fixture.secureStorageBlocked && fixture.calls.filter((call) => call.action === 'retrySecureStorage').length === 1 && fixture.calls.filter((call) => call.action === 'status').length === 1));
+    check('failed retry keeps exactly one enabled explicit retry button', await secureStoragePage.locator('[data-action="retry-secure-storage"]:not([disabled])').count() === 1);
+    await capture(secureStoragePage, '05-secure-storage-blocked-zh-light-1440.png');
+    const callsAfterFailedRetry = await secureStoragePage.evaluate(() => fixture.calls.length);
+    await secureStoragePage.evaluate(async () => { await OpenBotHumanTeam.refresh(); window.__fixturePollTimers[0].callback(); });
+    check('blocked state remains quiet after a failed retry', await secureStoragePage.evaluate((before) => fixture.calls.length === before, callsAfterFailedRetry));
+    await secureStoragePage.locator('[data-action="retry-secure-storage"]').click();
+    await secureStoragePage.locator('[data-account-panel="devices"]').waitFor();
+    check('successful explicit retry calls the secure-storage action and then refreshes account state', await secureStoragePage.evaluate(() => !fixture.secureStorageBlocked && fixture.calls.filter((call) => call.action === 'retrySecureStorage').length === 2 && fixture.calls.filter((call) => call.action === 'status').length === 2 && fixture.calls.some((call) => call.action === 'authCapabilities')));
+    check('successful retry restores polling and removes the blocked action', await secureStoragePage.evaluate(() => window.__fixturePollTimers.length === 2 && !window.__fixturePollTimers[1].cleared) && await secureStoragePage.locator('[data-secure-storage-panel="blocked"]').count() === 0);
+    await secureStoragePage.evaluate(() => OpenBotHumanTeam.close());
+
+    delayedStatusPage = await makePage(browser, {
+      personal:true,
+      account:{ id:'fixture-delayed-storage', name:'Alex Example' },
+      secureStorageBlocked:true,
+      delayFirstSecureStorageStatus:true,
+      viewport:{ width:1440, height:940 },
+      language:'zh-CN',
+      scheme:'light',
+    });
+    await delayedStatusPage.evaluate(() => { void OpenBotHumanTeam.refresh(); });
+    await delayedStatusPage.locator('[data-secure-storage-panel="blocked"]').waitFor();
+    check('concurrent initial status requests can leave one pre-block response pending', await delayedStatusPage.evaluate(() => fixture.calls.filter((call) => call.action === 'status').length === 2 && typeof fixture.resolveDelayedStatus === 'function'));
+    await delayedStatusPage.locator('[data-action="retry-secure-storage"]').click();
+    await delayedStatusPage.locator('[data-account-panel="devices"]').waitFor();
+    await delayedStatusPage.evaluate(async () => {
+      fixture.resolveDelayedStatus({ ok:false, code:'HT_SECURE_STORAGE_RETRY_REQUIRED', message:'安全存储未能打开，已暂停自动重试。请在需要时重试。' });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    check('a late pre-retry secure-storage error cannot re-block the refreshed page', await delayedStatusPage.locator('[data-account-panel="devices"]').count() === 1 && await delayedStatusPage.locator('[data-secure-storage-panel="blocked"]').count() === 0 && await delayedStatusPage.locator('.ht-status[data-tone="error"]').count() === 0);
+    await delayedStatusPage.evaluate(() => OpenBotHumanTeam.close());
+
     const owner = { id:'fixture-owner', name:'Alex Example' };
     ownerPage = await makePage(browser, { personal:true, account:owner, empty:true, viewport:{ width:1440, height:940 }, language:'zh-CN', scheme:'light' });
     check('personal mode keeps account and device access as the initial page', await ownerPage.locator('[data-account-panel="devices"]').count() === 1);
@@ -387,6 +483,8 @@ async function createVariant(browser, variant) {
   } finally {
     if (ownerPage) { await ownerPage.evaluate(() => OpenBotHumanTeam.close()).catch(() => {}); await ownerPage.close().catch(() => {}); }
     if (inviteePage) { await inviteePage.evaluate(() => OpenBotHumanTeam.close()).catch(() => {}); await inviteePage.close().catch(() => {}); }
+    if (secureStoragePage) { await secureStoragePage.evaluate(() => OpenBotHumanTeam.close()).catch(() => {}); await secureStoragePage.close().catch(() => {}); }
+    if (delayedStatusPage) { await delayedStatusPage.evaluate(() => OpenBotHumanTeam.close()).catch(() => {}); await delayedStatusPage.close().catch(() => {}); }
     await browser.close();
   }
 })().catch((error) => {
