@@ -63,7 +63,7 @@ function skills(value, cap) {
   array(value, cap, '技能'); value.forEach(skill); unique(value.map(item => item.id), '技能');
 }
 function preferences(value) {
-  object(value, [...Object.keys(PREF_DEFAULTS), 'hiddenBotIds', 'sidebarViews', 'sidebarSwitchStyle', 'botRoleLabels'], '显示偏好');
+  object(value, [...Object.keys(PREF_DEFAULTS), 'hiddenBotIds', 'sidebarViews', 'sidebarSwitchStyle', 'sidebarNavigationMode', 'botRoleLabels'], '显示偏好');
   for (const key of Object.keys(PREF_DEFAULTS)) {
     if (PREF_ENUMS[key]) {
       if (!PREF_ENUMS[key].includes(value[key])) fail('显示偏好无效');

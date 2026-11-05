@@ -25,6 +25,8 @@ const FRIENDLY = Object.freeze({
   ABORTED: '执行已取消。',
 });
 const fail = (code, message) => Object.assign(new Error(message ?? FRIENDLY[code] ?? code), { code });
+const unknownOutcomeMessage = bot =>
+  `上一轮执行结果未知：Bot「${bot.name || bot.id}」上一轮执行的实际结果尚未核对。为避免重复执行，本轮未开始，也不会自动重发。请先核查原任务的实际结果，再点击聊天输入区的执行器名称，在「切换执行器」中填写「核对记录」、勾选已检查实际结果，然后点击「记录核对结果」。`;
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const revision = value => Number.isSafeInteger(value) && value >= 0 && value < Number.MAX_SAFE_INTEGER;
 const identifier = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value);
@@ -118,8 +120,7 @@ class ExecutorService {
     if (this.faults.has(bot.id)) throw fail(this.faults.get(bot.id));
     const binding = this._binding(bot);
     if (expectedRevision !== undefined && (!revision(expectedRevision) || expectedRevision !== binding.revision)) throw fail('EXECUTOR_STALE_REVISION');
-    if (this._outcome(bot).status !== 'idle') throw fail('EXECUTOR_OUTCOME_UNKNOWN',
-      `上一轮执行结果未知：Bot「${bot.name || bot.id}」上一个任务提交后未收到回执（常见原因：远端节点断开或应用中途退出）。为避免重复执行，本轮已停止且不会自动重发；请检查该 Bot 的执行环境连接后，在原会话重试或重新派发。`);
+    if (this._outcome(bot).status !== 'idle') throw fail('EXECUTOR_OUTCOME_UNKNOWN', unknownOutcomeMessage(bot));
     return binding;
   }
 
@@ -163,8 +164,9 @@ class ExecutorService {
     const binding = this._binding(bot);
     if (options.expectedRevision !== undefined && options.expectedRevision !== binding.revision) throw fail('EXECUTOR_STALE_REVISION');
     if (state.status !== 'unknown' || !proof || proof.interrupted || proof.taskId === state.runId ||
-        proof.retryOf !== state.runId || !this._sameReview(state.readOnlyReview, proof, state.runId)) throw fail('EXECUTOR_OUTCOME_UNKNOWN',
-      `恢复被拒绝：提交的恢复凭据与 Bot「${bot.name || bot.id}」未知结果的原始任务不匹配。为避免对同一任务重复执行，本次运行未开始；请核对原任务的恢复入口，或人工核查后再试。`);
+        proof.retryOf !== state.runId || !this._sameReview(state.readOnlyReview, proof, state.runId)) throw fail('EXECUTOR_OUTCOME_UNKNOWN', proof
+      ? `恢复被拒绝：受信任宿主提供的只读验收恢复凭据不满足 Bot「${bot.name || bot.id}」未知结果原始任务的恢复条件，本次运行未开始。请核对原任务的恢复入口；如需人工处理，请先核查实际结果，再通过「切换执行器」中的「记录核对结果」完成核对。`
+      : unknownOutcomeMessage(bot));
     // Remain unknown until the new running checkpoint commits under this claim.
     return binding;
   }

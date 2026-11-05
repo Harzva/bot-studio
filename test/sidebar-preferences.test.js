@@ -9,7 +9,7 @@ const { Store } = require('../src/store');
 const { createAgentSettingsHost } = require('../src/agent-settings-host');
 const { protectRendererPreferences } = require('../src/bot-settings-state');
 const { exportProfile, validateProfile, planImport } = require('../src/meta-profile');
-const defaults = { sidebarViews: ['bots', 'projects', 'files'], sidebarSwitchStyle: 'tabs' };
+const defaults = { sidebarViews: ['bots', 'projects', 'files'], sidebarSwitchStyle: 'tabs', sidebarNavigationMode: 'focused' };
 const copy = value => structuredClone(value);
 
 function fixture(t) {
@@ -36,6 +36,7 @@ test('legacy disk data gets sidebar defaults without rewriting it or changing co
   const loaded = f.store.load();
   assert.deepEqual(loaded.sidebarViews, defaults.sidebarViews);
   assert.equal(loaded.sidebarSwitchStyle, defaults.sidebarSwitchStyle);
+  assert.equal(loaded.sidebarNavigationMode, 'focused');
   assert.deepEqual(loaded.bots, f.initial.bots.map(bot => ({ ...bot, supervisionEnabled: false })));
   assert.deepEqual(loaded.shared, f.initial.shared);
   assert.deepEqual(fs.readFileSync(f.store.file), bytes);
@@ -68,6 +69,7 @@ test('empty or invalid visibility/style edits are rejected by host and Store wit
   const sparse = new Array(1), extra = ['bots']; extra.extra = 'files';
   const invalid = [[], ['unknown'], ['bots', 'bots'], 'bots', null, sparse, extra, [1], ['bots', 'projects', 'files', 'bots']].map(sidebarViews => ({ sidebarViews }));
   invalid.push(...['list', '', null, [], 1].map(sidebarSwitchStyle => ({ sidebarSwitchStyle })));
+  invalid.push(...['compact', '', null, [], 1, true].map(sidebarNavigationMode => ({ sidebarNavigationMode })));
   for (const patch of invalid) {
     await assert.rejects(owner.settingsUpdate({ target: 'preferences', expectedRevision: 0, patch }), { code: 'SETTINGS_INVALID' });
     const saved = f.store.save({ ...f.initial, ...patch });
@@ -134,4 +136,47 @@ test('Meta Profile round-trips sidebar preferences, accepts old v1 archives and 
     assert.equal(validateProfile(invalid).ok, false); assert.equal(planImport(invalid, receiver, {}).ok, false);
   }
   assert.deepEqual(receiver.sidebarViews, ['projects'], 'preview/import never mutates the caller snapshot');
+});
+
+
+test('existing view choices migrate to focused layout without changing their saved selections', t => {
+  const f = fixture(t);
+  const legacy = { ...f.initial, sidebarViews: ['files', 'projects'], sidebarSwitchStyle: 'dropdown' };
+  fs.writeFileSync(f.store.file, JSON.stringify(legacy));
+  const bytes = fs.readFileSync(f.store.file);
+  const loaded = f.store.load();
+  assert.equal(loaded.sidebarNavigationMode, 'focused');
+  assert.deepEqual(loaded.sidebarViews, ['files', 'projects']);
+  assert.equal(loaded.sidebarSwitchStyle, 'dropdown');
+  assert.deepEqual(fs.readFileSync(f.store.file), bytes);
+});
+
+test('layout opt-in persists and stale or older renderer cannot undo it', async t => {
+  const f = fixture(t), owner = f.deps();
+  await owner.settingsUpdate({ target: 'preferences', expectedRevision: 0,
+    patch: { sidebarNavigationMode: 'views', sidebarViews: ['projects', 'files'], sidebarSwitchStyle: 'dropdown' } });
+  const committed = new Store(f.home).load();
+  assert.equal(committed.sidebarNavigationMode, 'views');
+  const stale = protectRendererPreferences({ ...copy(committed), sidebarNavigationMode: 'focused', settingsPreferencesRevision: 0 }, committed);
+  assert.equal(stale.stale, true); assert.equal(stale.state.sidebarNavigationMode, 'views');
+  const older = copy(committed); delete older.sidebarNavigationMode;
+  const retained = protectRendererPreferences(older, committed);
+  assert.equal(retained.state.sidebarNavigationMode, 'views');
+  assert.equal(retained.state.settingsPreferencesRevision, committed.settingsPreferencesRevision);
+  await owner.settingsUpdate({ target: 'preferences', expectedRevision: 1, patch: { sidebarNavigationMode: 'focused' } });
+  assert.equal(new Store(f.home).load().sidebarNavigationMode, 'focused');
+  assert.deepEqual(f.state.sidebarViews, ['projects', 'files']);
+});
+
+test('layout preference round-trips while old archives preserve receiver layout', () => {
+  const archive = exportProfile({ bots: [], ...copy(defaults), sidebarNavigationMode: 'views' }, {},
+    { appVersion: '1.0.27', platform: 'darwin', arch: 'arm64', device: 'Fixture' });
+  assert.equal(validateProfile(archive).ok, true);
+  assert.equal(planImport(archive, { bots: [] }, {}).state.sidebarNavigationMode, 'views');
+  const receiver = { bots: [], ...copy(defaults), sidebarNavigationMode: 'views' };
+  const old = copy(archive); delete old.preferences.sidebarNavigationMode;
+  assert.equal(planImport(old, receiver, {}).state.sidebarNavigationMode, 'views');
+  assert.equal(planImport(old, { bots: [] }, {}).state.sidebarNavigationMode, 'focused');
+  const invalid = copy(archive); invalid.preferences.sidebarNavigationMode = 'invented';
+  assert.equal(validateProfile(invalid).ok, false);
 });

@@ -17,7 +17,7 @@ const PERMISSIONS = Object.freeze(['toolsEnabled', 'containerEnabled']);
 const TARGETS = Object.freeze(['class', 'instance', 'workspace', 'preferences']);
 const PREFS = Object.freeze({ showProgress: 'boolean', showBotInteractions: 'boolean', showToolDetails: 'boolean',
   chatHistorySide: ['left', 'right'], companionMode: ['quiet', 'natural', 'lively'], boardLayout: ['stack', 'grid'],
-  sidebarViews: 'sidebar', sidebarSwitchStyle: 'sidebar', botRoleLabels: 'roleLabels' });
+  sidebarViews: 'sidebar', sidebarSwitchStyle: 'sidebar', sidebarNavigationMode: 'sidebar', botRoleLabels: 'roleLabels' });
 
 const entries = [
   ['class.read', 'bot', 'read', 'self', 'readClass'],

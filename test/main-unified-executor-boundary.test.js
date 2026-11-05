@@ -21,7 +21,7 @@ async function fixture(t, status = 'idle', engine = 'dsh', harness = 'dsh') {
     commitState: next => {state=next;return {ok:true};}, authorize:()=>true, checkpoint:()=>({owned:true}) });
   const context = { path, botActivityHost, app:{getPath:()=>home}, unifiedWorkspaceServicePromise:null, unifiedThreadExecutionProfiles:null,
     ThreadExecutionProfiles, executorCatalog:new ExecutorCatalog(),
-    assertExecutionOpen(){},getOrgWorkspaceService:async()=>({state:()=>({spaces:[],instances:[]})}),getTeamModeService:async()=>({}),
+    assertExecutionOpen(){},assertWorkspaceHostIdentityReady(){},getOrgWorkspaceService:async()=>({state:()=>({spaces:[],instances:[]})}),getTeamModeService:async()=>({}),
     isNodeBot:()=>false,hasWorkspaceBinding:()=>false,agentDriver:require('../src/agent-driver'),executionHost:{describe:()=>({id:'local'})},unifiedDigest:()=> 'owned',
     botApiSettings:()=>({model:'owned'}),config:{effective:()=>({})},botById:()=>state.bots[0],
     createOrgWorkspaceExecutor:()=>({runText:async options=>{ options.beforeModel(); await options.onModelDispatch?.(); starts++; return {text:'validated transcript'}; }}),
