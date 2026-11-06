@@ -39,12 +39,11 @@ const LIMIT = 8 * 1024 * 1024;
 // necessarily rewrites renderer/ui-baseline.json, which IS inside the fingerprint, so this value can
 // never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
-// Task Command Hall candidate: native source and separate pixel review before this registration.
 const APPROVED = Object.freeze({
-  "id": "openbot-task-command-hall-20261106-candidate",
-  "uiSourceCommit": "3eb55b6565f0b989ae62c608b119b83bccb03689",
-  "kernelSourceCommit": "3eb55b6565f0b989ae62c608b119b83bccb03689",
-  "installedSourceSha256": "b6757f9bbf2490e314577e9f08ee9f0665ef184e3e14c829d540ddbe0560d9f0"
+  "id": "openbot-sidebar-avatar-20261106-r15.3-local-candidate",
+  "uiSourceCommit": "f03e7d76180c242b05025d45a21ceae85467828e",
+  "kernelSourceCommit": "f03e7d76180c242b05025d45a21ceae85467828e",
+  "installedSourceSha256": "aebe0499c33f4d9fca4853d5d35e909dec0fd8b1dc6865e26d18de3e39c40f3d"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
@@ -542,12 +541,7 @@ const FILES = Object.freeze([
   "renderer/openbot-session-execution.css",
   "renderer/openbot-composer-style.js",
   "renderer/openbot-composer-display.js",
-  "renderer/openbot-voice-display-control.js",
-  "renderer/openbot-task-command.css",
-  "renderer/openbot-task-command-art.js",
-  "renderer/openbot-task-command-scene.js",
-  "renderer/openbot-task-command.js",
-  "renderer/assets/task-command-office/atlas.png"
+  "renderer/openbot-voice-display-control.js"
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);

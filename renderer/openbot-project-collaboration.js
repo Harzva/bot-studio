@@ -492,7 +492,9 @@
         if (!value || !live(ticket) || String(state.selectedTaskId) !== String(task.id)) return;
         if (String(value.taskId || value.ref && value.ref.taskId || '') !== String(task.id) || !value.ref || !value.ref.runId || !value.digest || typeof value.text !== 'string') throw new Error(tr('宿主没有返回可确认的原始成果。', 'The host did not return a confirmed original result.'));
         state.result = value;
-        state.status = tr('成果已读取。请查看后再确认验收。', 'Result loaded. Review it before confirming acceptance.');
+        state.status = canAcceptProjectResult(task, value) ?
+          tr('成果已读取。请查看后再确认验收。', 'Result loaded. Review it before confirming acceptance.') :
+          tr('成果记录已读取。', 'Result record loaded.');
         state.statusTone = 'success';
         state.error = '';
       } catch (error) {
@@ -643,9 +645,14 @@
       });
       if (!sent && state.pendingSubmission && state.pendingSubmission.taskId === String(task.id) && !state.pendingSubmission.uncertain) state.pendingSubmission = null;
     }
+    function canAcceptProjectResult(task, result) {
+      if (!task || !task.business || task.business.code !== 'needsReview' || !result || !result.ref || !result.ref.runId || !result.digest) return false;
+      if (result.evidence === 'team-async-committed-result' && !task.asyncTeam?.schema) return false;
+      return !task.asyncTeam || !task.asyncTeam.hasUnknown && task.asyncTeam.resultCoverage !== 'blocked';
+    }
     async function acceptTask(task) {
       var result = state.result;
-      if (!task || !result || result.taskId && String(result.taskId) !== String(task.id) || !result.ref || !result.digest) return;
+      if (!canAcceptProjectResult(task, result) || String(result.taskId || result.ref.taskId || '') !== String(task.id)) return;
       await submitCommand({ action: 'acceptTask', taskId: task.id, expectedRevision: task.revision, expectedRunId: result.ref.runId, summaryDigest: result.digest, criteriaSatisfied: true }, {
         key: 'acceptTask', success: tr('验收决定已写入宿主。', 'Acceptance was recorded by the host.'),
         onDone: async function () { state.result = null; await refreshAll(); }
@@ -902,13 +909,15 @@
       section.append(el('p', 'opc-entity-id', 'run ' + str(result.ref && result.ref.runId) + ' · ' + tr('宿主版本 ', 'host revision ') + str(result.revision, '—')));
       var pre = el('pre', 'opc-result-text', result.text || '');
       section.append(pre);
-      if (task.business && task.business.code === 'needsReview' && result.ref && result.ref.runId && result.digest) {
+      if (canAcceptProjectResult(task, result)) {
         var confirm = el('label', 'opc-accept-check');
         var check = field('input', 'acceptance-check-' + task.id, ''); check.type = 'checkbox';
         check.addEventListener('change', function () { accept.disabled = !check.checked || !!state.busy.acceptTask; });
         confirm.append(check, el('span', '', tr('我已查看成果，并确认符合本任务的验收标准。', 'I reviewed the result and confirm it meets the task criteria.')));
         var accept = button(tr('确认验收', 'Accept task'), 'opc-button opc-primary', function () { acceptTask(task); }, 'accept-task-' + task.id); accept.disabled = true;
         section.append(confirm, accept);
+      } else if (result.evidence === 'team-async-committed-result' && !task.asyncTeam?.schema) {
+        section.append(el('p', 'opc-subtitle', tr('成员成果在团队总任务中统一验收。', 'Member results are reviewed through the team task.')));
       }
       return section;
     }

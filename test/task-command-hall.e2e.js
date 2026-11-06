@@ -432,6 +432,20 @@ async function verifyTeam() {
     const value = (await detail('WorkTask', teamTask.id)).entity;
     return value.asyncTeam?.phase === 'awaiting_review' && value.asyncTeam.summaryRef ? value : null;
   }, 'real TeamAsync summary receipt');
+  const projectTasks = await invoke('projectCollaboration', { method: 'read', ...await scope(), projectId: project.id });
+  const child = projectTasks.value.tasks.find(task => task.parentTaskId === teamTask.id);
+  assert(child, 'native project contains the actual derived team member task');
+  await selectTask(child);
+  await action('open-task').click();
+  await engine.locator('.opc-message-text').filter({ hasText: '恢复步骤核对：' }).waitFor();
+  const childRead = await invoke('projectCollaboration', { method: 'result', ...await scope(), projectId: project.id,
+    input: { taskId: child.id } });
+  assert.equal(childRead.value.ref.taskId, child.id);
+  assert.match(childRead.value.text, /恢复步骤核对：/);
+  await opc('load-result-' + child.id).click();
+  await engine.locator('.opc-result-text').filter({ hasText: '恢复步骤核对：' }).waitFor();
+  assert.equal(await opc('accept-task-' + child.id).count(), 0, 'member output has no individual team acceptance action');
+  await capture('10b-exact-team-member-result');
   await selectTask(teamTask);
   await action('open-task').click();
   await engine.waitFor();
