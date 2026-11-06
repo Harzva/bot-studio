@@ -1718,6 +1718,18 @@ body[data-ouw-view='files'] #sidebar #sidebar-pinned-bots { display:none!importa
   #sidebar[data-compact='true'] #sidebar-bot-searchbar:not([hidden]) { top:96px; }
 }
 
+/* Keep the titlebar controls clear of the Mac window buttons as the rail narrows. */
+#sidebar-bot-tools > #btn-toggle-sidebar[aria-expanded='true']:not(:hover) { background:transparent; color:var(--text-2); }
+@container sidebar-controls (min-width:201px) and (max-width:236px) {
+  #sidebar-bot-tools { gap:1px; }
+  #sidebar-bot-tools > button { flex-basis:24px; width:24px; min-width:24px; }
+}
+@container sidebar-controls (min-width:113px) and (max-width:200px) {
+  #sidebar-bot-tools { grid-template-columns:repeat(3,24px); width:76px; }
+}
+#sidebar[data-compact='true'] #sidebar-bot-tools > #btn-toggle-sidebar { grid-column:1 / -1; justify-self:center; }
+#sidebar[data-compact='true'] #sidebar-bot-tools > :is(#btn-sidebar-filter,#btn-sidebar-suggest) { display:none; }
+
 #bot-list [data-sidebar-empty-drop] { display:none; }
 #bot-list[data-sidebar-dragging][data-sidebar-drag-intent='sort'] [data-sidebar-empty-drop] {
   display:grid;

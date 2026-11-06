@@ -5,6 +5,7 @@
   var MAX_WIDTH = 360;
   var COMPACT_WIDTH = 112;
   var DEFAULT_KEY = 'openbot.sidebar.width.v1';
+  var EXPANDED_KEY = 'openbot.sidebar.expanded-width.v1';
   var initialized = false;
 
   function defaultWidth() {
@@ -24,9 +25,35 @@
     var sidebar = root.document.getElementById('sidebar');
     var handle = root.document.getElementById('sidebar-resize-handle');
     var app = root.document.getElementById('app');
-    if (!sidebar || !handle || !app) return;
+    if (!sidebar || !handle || !app || !root.document.getElementById('btn-toggle-sidebar')) return;
     initialized = true;
 
+    var toggle = root.document.getElementById('btn-toggle-sidebar');
+    var mac = /mac/i.test(root.navigator.platform);
+    var shortcut = mac ? '⇧⌘S' : 'Ctrl+Shift+S';
+    var expandedWidth = null;
+    try {
+      var saved = Number(root.localStorage.getItem(EXPANDED_KEY));
+      if (saved > COMPACT_WIDTH && saved <= MAX_WIDTH) expandedWidth = saved;
+    } catch (_) {}
+
+    function rememberExpanded(width) {
+      if (width <= COMPACT_WIDTH || width > MAX_WIDTH) return;
+      expandedWidth = Math.round(width);
+      try { root.localStorage.setItem(EXPANDED_KEY,String(expandedWidth)); } catch (_) {}
+    }
+    function updateToggle(compact) {
+      toggle.setAttribute('aria-expanded', String(!compact));
+      toggle.setAttribute('aria-keyshortcuts', mac ? 'Meta+Shift+S' : 'Control+Shift+S');
+      var zh = compact ? '展开侧栏' : '收起侧栏', en = compact ? 'Expand sidebar' : 'Collapse sidebar';
+      for (var pair of [['zh',zh],['en',en]]) {
+        toggle.setAttribute('data-i18n-aria-label-'+pair[0],pair[1]);
+        toggle.setAttribute('data-i18n-title-'+pair[0],pair[1]+' ('+shortcut+')');
+      }
+      var label = root.document.documentElement.lang.startsWith('en') ? en : zh;
+      toggle.setAttribute('aria-label',label);
+      toggle.title=label+' ('+shortcut+')';
+    }
     function apply(width, manual, persist) {
       width = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(width)));
       if (manual) {
@@ -41,7 +68,9 @@
         delete sidebar.dataset.compact;
       }
       handle.setAttribute('aria-valuenow', String(width));
+      updateToggle(manual && width <= COMPACT_WIDTH);
       if (persist) {
+        if (width > COMPACT_WIDTH) rememberExpanded(width);
         try {
           if (manual) root.localStorage.setItem(DEFAULT_KEY, String(width));
           else root.localStorage.removeItem(DEFAULT_KEY);
@@ -53,11 +82,29 @@
     if (stored !== null) apply(stored, true, false);
     else apply(sidebar.getBoundingClientRect().width || defaultWidth(), false, false);
 
+    function toggleWidth() {
+      if (drag) return;
+      var width = sidebar.getBoundingClientRect().width;
+      if (sidebar.dataset.compact === 'true') {
+        apply(expandedWidth || defaultWidth(), true, true);
+      } else {
+        rememberExpanded(width);
+        apply(MIN_WIDTH, true, true);
+      }
+    }
+    toggle.addEventListener('click', toggleWidth);
+    root.document.addEventListener('keydown', function(event) {
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || !event.shiftKey ||
+          event.key.toLowerCase() !== 's' || (mac ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey)) return;
+      if (root.document.querySelector('dialog[open],#modal-mask:not(.hidden)') || toggle.getClientRects().length === 0) return;
+      event.preventDefault(); toggleWidth();
+    });
+
     var drag = null;
     handle.addEventListener('pointerdown', function (event) {
       if (event.button !== undefined && event.button !== 0) return;
       event.preventDefault();
-      drag = { pointerId: event.pointerId };
+      drag = { pointerId: event.pointerId, startWidth:sidebar.getBoundingClientRect().width };
       handle.setPointerCapture(event.pointerId);
       root.document.body.dataset.sidebarResizing = 'true';
       apply(event.clientX - app.getBoundingClientRect().left, true, false);
@@ -69,6 +116,7 @@
     function endDrag(event) {
       if (!drag || (event && event.pointerId !== undefined && event.pointerId !== drag.pointerId)) return;
       var width = sidebar.getBoundingClientRect().width || defaultWidth();
+      rememberExpanded(width > COMPACT_WIDTH ? width : drag.startWidth);
       drag = null;
       delete root.document.body.dataset.sidebarResizing;
       try { root.localStorage.setItem(DEFAULT_KEY, String(Math.round(width))); } catch (_) { /* Keep the width in this window. */ }
