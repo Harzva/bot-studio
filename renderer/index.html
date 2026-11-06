@@ -3164,7 +3164,9 @@ function refreshBotInteractions(snapshot){
     if (row){
       var owner=botById(id), presence=presenceFor(id), select=row.querySelector('.bot-select');
       select.setAttribute('aria-label',tr("切换到 ", "Switch to ")+(row.dataset.accessibleName || owner && owner.name || '')+tr("，", ", ")+presence.label+(text?tr("，", ", ")+text:''));
-      select.title=owner.name+(text?' · '+text:'');
+      var hint = personalSidebarShortcutsVisible() ? tr('拖头像建群或加入群聊，拖名称排序。','Drag the avatar to create or join a chat. Drag the name to reorder.') : '';
+      select.title=(row.dataset.accessibleName || owner.name)+(text?' · '+text:'')+(hint?'\n'+hint:'');
+      if(hint)select.setAttribute('aria-description',hint);else select.removeAttribute('aria-description');
     }
     if (option){
       var ownerBot=botById(id);
