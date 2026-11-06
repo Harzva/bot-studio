@@ -450,7 +450,7 @@
     root.addEventListener('focus', recoverDrop);
     recoverDrop();
     inspectAccount();
-    return { render, openPicker, identityChanged, canMerge, canAdd,
+    return { render, openPicker, identityChanged, canMerge, canAdd, canDragToChat:available,
       create: (sourceBotId, targetBotId, requestId) => drop({ sourceBotId, targetBotId, requestId }, canMerge(sourceBotId, targetBotId)),
       add: (sourceBotId, meetingId, requestId) => drop({ sourceBotId, meetingId, requestId }, canAdd(sourceBotId, meetingId)),
       cancelNavigation: () => { navigationRevision++; } };

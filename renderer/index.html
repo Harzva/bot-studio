@@ -3164,7 +3164,13 @@ function refreshBotInteractions(snapshot){
     if (row){
       var owner=botById(id), presence=presenceFor(id), select=row.querySelector('.bot-select');
       select.setAttribute('aria-label',tr("切换到 ", "Switch to ")+(row.dataset.accessibleName || owner && owner.name || '')+tr("，", ", ")+presence.label+(text?tr("，", ", ")+text:''));
-      var hint = personalSidebarShortcutsVisible() ? tr('拖头像建群或加入群聊，拖名称排序。','Drag the avatar to create or join a chat. Drag the name to reorder.') : '';
+      var hint = '';
+      if(row.parentElement?.hasAttribute('data-sidebar-sort-zone')){
+        hint=$('#sidebar').dataset.compact==='true'?tr('右键菜单可调整位置。','Use the context menu to reorder.'):tr('拖名称排序。','Drag the name to reorder.');
+        if(personalSidebarShortcutsVisible() && sidebarChatShortcuts?.canDragToChat(id)){
+          hint=tr('拖头像建群或加入群聊。','Drag the avatar to create or join a chat.')+' '+hint;
+        }
+      }
       select.title=(row.dataset.accessibleName || owner.name)+(text?' · '+text:'')+(hint?'\n'+hint:'');
       if(hint)select.setAttribute('aria-description',hint);else select.removeAttribute('aria-description');
     }
