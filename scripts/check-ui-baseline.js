@@ -12,6 +12,11 @@ const LIMIT = 8 * 1024 * 1024;
 // Local combined-source candidate: formal 51e544e7ae470c3fe9acdbb37372a9be68f20eba
 // retains R8/collaboration/Keychain UI anchored at 8c6c192c95e6759c7ef68e544d77855749138bec
 // (source 60a4dcf93efd4b2369499ab812b218fdb877213c92d02517b63f87d7c9792896).
+// R4 local anchor: 2415826a029b51498d89bbf0c632fad76c1dde4c; source
+// 49a6b8ffef74db6b8ce10c66a8979775b3bd56c280af5f42086cd0f5a75db60b.
+// R5 source-Electron evidence: evidence/ui/composer-selection-r5-20261106-04/sidebar-ui-report.json.
+// Ordinary and held tab clicks passed; system-select keyboard and joint packaged/native
+// acceptance remain separate. This registration does not claim those pending checks passed.
 // Sidebar R2 registration: 4f40529; R3 source-Electron evidence:
 // evidence/ui/focused-sidebar-r3-20261106-01/sidebar-ui-report.json.
 // Prior source/pixel evidence does not approve this new combination. Joint packaged/native
@@ -23,10 +28,10 @@ const LIMIT = 8 * 1024 * 1024;
 // never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-focused-sidebar-on-formal-28-20261106-local-candidate",
-  "uiSourceCommit": "2415826a029b51498d89bbf0c632fad76c1dde4c",
-  "kernelSourceCommit": "2415826a029b51498d89bbf0c632fad76c1dde4c",
-  "installedSourceSha256": "49a6b8ffef74db6b8ce10c66a8979775b3bd56c280af5f42086cd0f5a75db60b"
+  "id": "openbot-focused-sidebar-on-formal-28-20261106-r5-local-candidate",
+  "uiSourceCommit": "88ea39c1bc774b6debdaeef27507e516c151252d",
+  "kernelSourceCommit": "88ea39c1bc774b6debdaeef27507e516c151252d",
+  "installedSourceSha256": "dfecfaeb77d46ecc9c7342c4b8e19774c77f0c0c0f74c754825f0632f7c3c1d5"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
