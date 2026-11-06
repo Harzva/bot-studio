@@ -886,6 +886,8 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         <button type="button" id="btn-sidebar-create" aria-controls="sidebar-create-menu" aria-haspopup="menu" aria-expanded="false" aria-label="新建" title="新建" data-i18n-aria-label-zh="新建" data-i18n-aria-label-en="Create" data-i18n-title-zh="新建" data-i18n-title-en="Create"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 5v14M5 12h14"/></svg></button>
         <div id="sidebar-create-menu" role="menu" aria-labelledby="btn-sidebar-create" hidden>
           <button type="button" role="menuitem" data-sidebar-create="bot" data-i18n-zh="新建 Bot" data-i18n-en="New Bot">新建 Bot</button>
+          <button type="button" role="menuitem" data-sidebar-create="group-chat" data-sidebar-personal hidden data-i18n-zh="发起群聊" data-i18n-en="Start group chat">发起群聊</button>
+          <button type="button" role="menuitem" data-sidebar-create="workspace" data-sidebar-personal hidden data-i18n-zh="添加工作空间" data-i18n-en="Add workspace">添加工作空间</button>
           <button type="button" role="menuitem" data-sidebar-create="group" data-i18n-zh="新建分组" data-i18n-en="New group">新建分组</button>
         </div>
       </div>
@@ -1654,6 +1656,17 @@ node integrations/channels/weixin.mjs login</code></pre>
     <button type="button" class="app-recording-send" id="app-recording-send" hidden></button>
   </div>
 </aside>
+<dialog id="sidebar-workspace-picker" aria-labelledby="sidebar-workspace-picker-title">
+  <form>
+    <h2 id="sidebar-workspace-picker-title" data-i18n-zh="添加工作空间" data-i18n-en="Add workspace">添加工作空间</h2>
+    <label><span data-i18n-zh="工作空间" data-i18n-en="Workspace">工作空间</span><select required></select></label>
+    <p role="status" aria-live="polite"></p>
+    <div class="sidebar-group-actions">
+      <button type="button" data-dismiss data-i18n-zh="取消" data-i18n-en="Cancel">取消</button>
+      <button type="submit" data-i18n-zh="添加" data-i18n-en="Add">添加</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="sidebar-bot-group-editor" aria-labelledby="sidebar-group-title">
   <form>
     <h2 id="sidebar-group-title"></h2>
@@ -1761,6 +1774,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-project-watch.js"></script>
 <script src="openbot-project-collaboration.js"></script>
 <script src="openbot-meetings.js"></script>
+<script src="openbot-sidebar-chat-shortcuts.js"></script>
 <script src="openbot-game-market.js"></script>
 <script src="openbot-market.js"></script>
 <script src="../src/bot-scope.js"></script>
@@ -3152,6 +3166,7 @@ function refreshBotInteractions(snapshot){
 // This is a local navigation preference. Space membership is always projected first.
 var sidebarOrganizationKey = 'openbot.sidebar.organization.v1';
 var sidebarGroupTarget = null;
+var sidebarChatShortcuts = null;
 function readSidebarOrganization(){
   var saved;
   try { saved = JSON.parse(localStorage.getItem(sidebarOrganizationKey)); } catch (_) {}
@@ -3235,6 +3250,9 @@ function showSidebarGroupEditor(target){
   dialog.showModal();
   (target.bot ? choice : name).focus();
 }
+function personalSidebarShortcutsVisible(){
+  return state.botMode==='all' && !state.orgMinimal && botListView!=='hidden';
+}
 function bindSidebarOrganization(){
   var search=$('#sidebar-bot-search'), menu=$('#sidebar-create-menu'), create=$('#btn-sidebar-create'), dialog=$('#sidebar-bot-group-editor');
   var choice=$('#sidebar-group-choice'), name=$('#sidebar-group-name');
@@ -3243,7 +3261,7 @@ function bindSidebarOrganization(){
   search.addEventListener('keydown',function(e){
     if(e.key==='Escape' && !e.isComposing){e.preventDefault(); toggleSidebarSearch(false);}
     if(e.key==='Enter' && !e.isComposing){
-      var row=$('#bot-list .bot-select');
+      var row=$('#bot-list .bot-select, #bot-list .sidebar-chat-link');
       if(row){e.preventDefault();row.click();toggleSidebarSearch(false);}
     }
   });
@@ -3256,12 +3274,21 @@ function bindSidebarOrganization(){
   document.addEventListener('focusin',function(e){if(!menu.hidden && !menu.contains(e.target) && e.target!==create)closeSidebarCreateMenu(false);});
   menu.addEventListener('keydown',function(e){
     if(e.key==='Escape'){e.preventDefault();closeSidebarCreateMenu(true);}
-    if(['ArrowUp','ArrowDown','Home','End'].includes(e.key)){e.preventDefault();var buttons=Array.from(menu.querySelectorAll('button')),index=buttons.indexOf(document.activeElement);buttons[e.key==='Home'?0:e.key==='End'?buttons.length-1:(index+(e.key==='ArrowDown'?1:buttons.length-1))%buttons.length].focus();}
+    if(['ArrowUp','ArrowDown','Home','End'].includes(e.key)){e.preventDefault();var buttons=Array.from(menu.querySelectorAll('button:not([hidden])')),index=buttons.indexOf(document.activeElement);buttons[e.key==='Home'?0:e.key==='End'?buttons.length-1:(index+(e.key==='ArrowDown'?1:buttons.length-1))%buttons.length].focus();}
   });
   menu.addEventListener('click',function(e){
     var button=e.target.closest('[data-sidebar-create]'); if(!button)return;
     closeSidebarCreateMenu(true);
-    if(button.dataset.sidebarCreate==='bot')openModal(); else showSidebarGroupEditor({});
+    switch(button.dataset.sidebarCreate){
+      case 'bot': openModal(); break;
+      case 'group': showSidebarGroupEditor({}); break;
+      case 'group-chat':
+        if (!button.hidden && personalSidebarShortcutsVisible()) window.OpenBotMeetings.open({newGroupChat:true,opener:create});
+        break;
+      case 'workspace':
+        if (!button.hidden && sidebarChatShortcuts) sidebarChatShortcuts.openPicker();
+        break;
+    }
   });
   choice.addEventListener('change',function(){name.parentElement.hidden=choice.value!=='new'; if(!name.parentElement.hidden)name.focus();});
   name.addEventListener('input',function(){name.setCustomValidity('');});
@@ -3399,6 +3426,12 @@ function renderSidebar(){
   var list = $('#bot-list');
   closeBotRelationsMenus(false);
   list.innerHTML = html;
+  if (sidebarChatShortcuts) {
+    var links = document.createElement('div');
+    links.id = 'sidebar-chat-shortcuts';
+    list.prepend(links);
+    sidebarChatShortcuts.render();
+  }
   var hiddenToggle = $('#btn-hidden-bots');
   if (hiddenToggle){
     var showHiddenToggle = projection.mode !== 'jarvis' && (hiddenCount > 0 || listView === 'hidden');
@@ -10392,6 +10425,10 @@ function init(){
   initAgentWorkspace();
   window.OpenBotTemporaryBots.init({bridge:bridge,getBots:function(){return state.bots;},onError:function(message){toast(message);}});
   window.OpenBotMeetings.init({bridge:bridge});
+  sidebarChatShortcuts = window.OpenBotSidebarChatShortcuts.create({
+    bridge:bridge || {}, tr:tr, personal:personalSidebarShortcutsVisible, notify:toast,
+    openSpace:function(spaceId,snapshot){ orgWorkspaceSnapshot=snapshot; setBotMode('space',{spaceId:spaceId}); }
+  });
   window.OpenBotMarket.init({bridge:bridge, getScope:unifiedWorkspaceScope, openBot:function(botId){ selectVisibleBot(botId); }});
   window.OpenBotOrgWorkspaces.init({bridge:bridge,onStateChange:onInlineOrganizationState,onSelectionChange:onInlineSelection,onOpenBot:function(botId){
     if(!botById(botId))return;

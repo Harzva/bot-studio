@@ -17,9 +17,24 @@ function installStateBridge() {
   const attach = bridge => {
     bridge.loadState = () => window.__loadSidebarTestState();
     bridge.saveState = next => window.__saveSidebarTestState(next);
+    bridge.platformAccountAction = async () => window.__shortcutAccountFailure
+      ? { ok: false } : { ok: true, status: { configured: false, connected: false } };
+    const roomListeners = [];
+    window.__sidebarRooms = [
+      { id: 'room-a', title: 'Design', kind: 'group-chat' },
+      { id: 'room-b', title: 'Design', kind: 'group-chat' }
+    ];
+    window.__notifySidebarRooms = () => roomListeners.forEach(listener => listener());
+    bridge.onMeetingsChanged = listener => { roomListeners.push(listener); return () => {}; };
+    bridge.meetingState = async () => ({ ok: true, groupChats: window.__sidebarRooms,
+      meetings: [{ id: 'meeting-a', title: 'Private meeting' }], bots: [] });
+    const spaceListeners = [];
+    window.__notifySidebarSpaces = () => spaceListeners.forEach(listener => listener());
+    bridge.onOrgWorkspaceChanged = listener => { spaceListeners.push(listener); return () => {}; };
     bridge.orgWorkspaceState = async () => {
       const state = await window.__loadSidebarTestState();
-      const spaces = [{ id: 'limited', name: 'Limited scope', leaderBotId: 'north', memberBotIds: ['north', 'hidden'] }];
+      const spaces = [{ id: 'limited', name: 'Limited scope', leaderBotId: 'north', memberBotIds: ['north', 'hidden'] },
+        { id: 'retired', name: 'Retired', archivedAt: '2026-09-01', leaderBotId: 'north', memberBotIds: ['north'] }].filter(space => !window.__workspaceRevoked || space.id !== 'limited');
       return { ok: true, revision: 1, organizationRevision: 1, primaryBotId: 'main', bots: state.bots, spaces,
         organization: { primaryBotId: 'main', botIds: state.bots.map(bot => bot.id), spaces } };
     };
@@ -104,6 +119,67 @@ async function scenario(browser, profile) {
 
   try {
     await row('main').waitFor();
+    const room = id => list.locator('[data-shortcut="room"][data-record-id="' + id + '"]');
+    const spaceLink = list.locator('[data-shortcut="space"][data-record-id="limited"]');
+    await room('room-a').waitFor();
+    assert.equal(await list.getByText('Private meeting').count(), 0);
+    assert.equal(await list.locator(':scope > :first-child').getAttribute('id'), 'sidebar-chat-shortcuts');
+    await page.evaluate(() => {
+      window.__shortcutOpens = [];
+      window.OpenBotMeetings.open = options => window.__shortcutOpens.push([options.newGroupChat || false, options.meetingId || '', !!options.opener]);
+    });
+    await room('room-b').click();
+    await sidebar.locator('#btn-sidebar-create').click();
+    await sidebar.locator('[data-sidebar-create="group-chat"]').click();
+    assert.deepEqual(await page.evaluate(() => window.__shortcutOpens), [[false, 'room-b', true], [true, '', true]]);
+    const picker = page.locator('#sidebar-workspace-picker');
+    async function pinWorkspace() {
+      await sidebar.locator('#btn-sidebar-create').click();
+      await sidebar.locator('[data-sidebar-create="workspace"]').click();
+      await picker.locator('select').selectOption('limited');
+      assert.equal(await picker.locator('option[value="retired"]').count(), 0);
+      await picker.locator('[type=submit]').click();
+      await spaceLink.waitFor();
+    }
+    await pinWorkspace();
+    if (process.env.OPENBOT_SIDEBAR_CHAT_EVIDENCE) {
+      await page.screenshot({ path: path.join(process.env.OPENBOT_SIDEBAR_CHAT_EVIDENCE, 'source-sidebar-shortcuts.png') });
+      await sidebar.locator('#btn-sidebar-create').click();
+      await page.screenshot({ path: path.join(process.env.OPENBOT_SIDEBAR_CHAT_EVIDENCE, 'source-sidebar-menu.png') });
+      await sidebar.locator('[data-sidebar-create="bot"]').press('Escape');
+    }
+    await page.evaluate(() => { window.__workspaceRevoked = true; window.__notifySidebarSpaces(); });
+    await spaceLink.waitFor({ state: 'detached' });
+    await page.evaluate(() => { window.__workspaceRevoked = false; window.__notifySidebarSpaces(); });
+    await spaceLink.waitFor();
+    await list.locator('[data-shortcut="remove"]').click({ force: true });
+    await spaceLink.waitFor({ state: 'detached' });
+    await pinWorkspace();
+    const switchAccount = id => page.evaluate(id => document.dispatchEvent(new CustomEvent('openbot:platform-account-status', {
+      detail: { configured: true, connected: !!id, account: id ? { id } : null }
+    })), id);
+    await page.evaluate(() => {
+      window.__shortcutAccountFailure = true;
+      document.dispatchEvent(new CustomEvent('openbot:platform-account-closed'));
+    });
+    await spaceLink.waitFor({ state: 'detached' });
+    await room('room-a').click();
+    assert.equal(await page.evaluate(() => window.__shortcutOpens.at(-1)[1]), 'room-a');
+    await sidebar.locator('#btn-sidebar-create').click();
+    await sidebar.locator('[data-sidebar-create="group-chat"]').click();
+    assert.deepEqual(await page.evaluate(() => window.__shortcutOpens.at(-1)), [true, '', true]);
+    await page.evaluate(() => {
+      document.dispatchEvent(new CustomEvent('openbot:platform-account-status', { detail: {} }));
+      window.__shortcutAccountFailure = false;
+    });
+    assert.equal(await spaceLink.count(), 0);
+    await switchAccount('other-account');
+    await spaceLink.waitFor({ state: 'detached' });
+    await switchAccount('');
+    await spaceLink.waitFor();
+    await page.evaluate(() => { window.__sidebarRooms = window.__sidebarRooms.slice(1); window.__notifySidebarRooms(); });
+    await room('room-a').waitFor({ state: 'detached' });
+    await room('room-b').waitFor();
     assert.deepEqual((await allVisibleIds()).sort(), ['alone', 'main', 'north', 'south']);
     assert.equal(await row('hidden').count(), 0);
     assert.deepEqual(await pins.locator('.bot-item').evaluateAll(rows => rows.map(row => row.dataset.id)), ['main'],
@@ -179,8 +255,9 @@ async function scenario(browser, profile) {
     assert.deepEqual(await list.locator('.bot-item').evaluateAll(rows => rows.map(row => row.dataset.id)), ['main']);
     await more(page, '#btn-jarvis-toggle');
     await pinned('south').waitFor();
-    await more(page, '#btn-space-mode');
-    await page.locator('#space-mode-menu [data-space-mode-select="limited"]').click();
+    await spaceLink.click();
+    await spaceLink.waitFor({ state: 'detached' });
+    assert.equal(await list.locator('[data-shortcut="room"]').count(), 0);
     assert.deepEqual(await allVisibleIds(), ['north'], 'Pinned nonmembers must not leak into a selected Space');
     await toggleHiddenView();
     assert.deepEqual(await allVisibleIds(), ['hidden'], 'Hidden Space view contains only hidden members');
@@ -195,7 +272,7 @@ async function scenario(browser, profile) {
     assert.deepEqual(sideEffects, [0, 0, 0]);
     assert.deepEqual(errors, []);
     assert.deepEqual(requests, []);
-    console.log('PASS full renderer: exact-ID pins, group creation and assignment, reload, search, empty groups, native New Bot dialog, hidden, Jarvis and organization Space scopes.');
+    console.log('PASS full renderer: profile-local group chat shortcuts, exact-target opening, scoped workspace links, account failure/revocation, R9 pins, groups, reload, search, hidden, Jarvis and Space scopes.');
   } finally {
     await page.close();
   }
