@@ -976,6 +976,12 @@ async function closeApp() {
     await page.locator('#bot-pane-tab-sessions').click();
     await waitBotPane('sessions', botIds[0]);
     await page.waitForFunction(() => document.activeElement?.id === 'bot-pane-tab-sessions');
+    const alphaAtTabFocus = await composerProbe();
+    assert.equal(alphaAtTabFocus.value, alphaDraft);
+    assert.equal(alphaAtTabFocus.focused, false);
+    // Native focus can settle before Chromium's default caret clamp and the
+    // composer's scheduled frame repair. Sample the range after that frame.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
     const alphaAfterRelatedClick = await composerProbe();
     assert.equal(alphaAfterRelatedClick.activeElementId, 'bot-pane-tab-sessions', 'the Sessions tab stays focused after the click');
     assert.equal(alphaAfterRelatedClick.focused, false, 'selection is observed without refocusing the composer');
@@ -1008,7 +1014,7 @@ async function closeApp() {
     assert.equal(alphaAfterHeldClick.start, 7);
     assert.equal(alphaAfterHeldClick.end, 19, 'a real click held over two frames must retain selection after its default action');
     record('Header and Sessions/Files pane navigation preserve the unfocused personal draft and 7–19 selection', {
-      alphaSetup, alphaAfterHeaderFiles, alphaAfterHeaderSessions, alphaAfterModeTabs, bravoDraft, alphaAfterRelatedClick, alphaAfterRelatedClickFrames, alphaAfterHeldClick,
+      alphaSetup, alphaAfterHeaderFiles, alphaAfterHeaderSessions, alphaAfterModeTabs, bravoDraft, alphaAtTabFocus, alphaAfterRelatedClick, alphaAfterRelatedClickFrames, alphaAfterHeldClick,
       clickTargets: ['header Files shortcut', 'header Sessions shortcut', 'Bravo Bot row', 'Files/Sessions pane tabs', 'Alpha Bot row', 'Sessions pane tab'], holdFrames: 2
     });
     await page.locator('#bot-list .bot-item').nth(1).locator('.bot-select').click();
