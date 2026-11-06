@@ -1076,9 +1076,9 @@ async function closeApp() {
       // transport. Only the two-Bot provider reply is synthetic and loopback-only.
       const savedGroups = () => page.evaluate(() => JSON.parse(localStorage.getItem('openbot.sidebar.organization.v1')));
       await group.locator('[data-edit-sidebar-group]').click();
-      await groupDialog.locator('#sidebar-group-pin').check();
-      await groupDialog.locator('button[type="submit"]').click();
-      await groupDialog.waitFor({ state: 'hidden' });
+      const layoutMenu = page.locator('#sidebar-layout-menu');
+      await layoutMenu.getByRole('menuitem', {name:'置顶分组',exact:true}).click();
+      await layoutMenu.waitFor({state:'hidden'});
       const disclosure = group.locator('[data-collapse-sidebar-group]');
       await disclosure.click();
       assert.equal(await disclosure.getAttribute('aria-expanded'), 'false');
