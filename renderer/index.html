@@ -3256,10 +3256,9 @@ function renderBotSections(bots, renderRow, projection, listView){
     if(org.hiddenGroups.includes(group.id))return '';
     if(query && !members.length)return '';
     var id=esc(group.id), collapsed=group.collapsed===true;
-    var folder='<span class="bot-group-symbol" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.35"><path d="M2.5 5.5h5.1l1.8 2h8.1v8.3h-15z"/></svg>'+
-      (group.pinned?'<span class="bot-group-pin"><svg viewBox="0 0 16 16" fill="currentColor"><path d="m9 1 5 5-2 .6-2 2 .2 2-1 1L6.7 9 3 13l-.8-.8L6 8.3 3.5 5.8l1-1L6.6 5l2-2z"/></svg></span>':'')+'</span>';
+    var pin=group.pinned?'<span class="bot-group-pin" aria-hidden="true"><svg viewBox="0 0 16 16" fill="currentColor"><path d="m9 1 5 5-2 .6-2 2 .2 2-1 1L6.7 9 3 13l-.8-.8L6 8.3 3.5 5.8l1-1L6.6 5l2-2z"/></svg></span>':'';
     var label=(group.pinned?tr('已置顶分组，','Pinned group, '):'')+group.name;
-    return '<section class="bot-list-group'+(editable?'':' bot-list-group--ungrouped')+'" data-sidebar-sort-zone="group" data-group-id="'+(editable?id:'')+'" data-group-pinned="'+Boolean(group.pinned)+'"><div class="bot-group-heading-row"><h3 class="bot-list-group-heading"><button type="button" data-collapse-sidebar-group="'+id+'" aria-label="'+esc(label)+'" aria-expanded="'+(!collapsed)+'"><span class="bot-group-chevron" aria-hidden="true"></span>'+folder+'<span>'+esc(group.name)+'</span></button></h3>'+
+    return '<section class="bot-list-group'+(editable?'':' bot-list-group--ungrouped')+'" data-sidebar-sort-zone="group" data-group-id="'+(editable?id:'')+'" data-group-pinned="'+Boolean(group.pinned)+'"><div class="bot-group-heading-row"><h3 class="bot-list-group-heading"><button type="button" data-collapse-sidebar-group="'+id+'" title="'+esc(label)+'" aria-label="'+esc(label)+'" aria-expanded="'+(!collapsed)+'"><span class="bot-group-chevron" aria-hidden="true"></span>'+pin+'<span class="bot-group-title">'+esc(group.name)+'</span></button></h3>'+
       (editable?'<button type="button" class="bot-group-manage" data-edit-sidebar-group="'+id+'" aria-label="'+esc(tr('管理分组 ','Manage group ')+group.name)+'">⋯</button>':'')+'</div>'+
       (collapsed?'':members.map(function(bot){return renderRow(bot,false);}).join(''))+'</section>';
   }
