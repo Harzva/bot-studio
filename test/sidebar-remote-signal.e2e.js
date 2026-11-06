@@ -34,11 +34,11 @@ const evidence = process.env.OPENBOT_REMOTE_SIGNAL_EVIDENCE ||
         createdAt:Date.now(), messages:[], channels:{}, model:'fixture'
       });
       const bots = [
-        bot('remote-main','远程主脑','peek','#2878f2','host-main'),
-        bot('remote-offline','离线远端','sprout','#7fb690','host-offline'),
-        bot('remote-unconnected','未连接远端','pebble','#d5a36f','host-unconnected'),
-        bot('remote-unread','状态未读取','wink','#d78da9','host-unread'),
-        bot('local-worker','本机伙伴','nook','#a39aca','', 'local')
+        bot('remote-main','远程主脑','peek','#5b8cff','host-main'),
+        bot('remote-offline','离线远端','sprout','#0ea5a4','host-offline'),
+        bot('remote-unconnected','未连接远端','pebble','#f59e0b','host-unconnected'),
+        bot('remote-unread','状态未读取','wink','#ec4899','host-unread'),
+        bot('local-worker','本机伙伴','nook','#64748b','', 'local')
       ];
       const next = Object.assign(structuredClone(window.__fixture.state), {bots, activeId:'remote-main', primaryBotId:'remote-main'});
       window.__fixture.state = next;
@@ -73,6 +73,9 @@ const evidence = process.env.OPENBOT_REMOTE_SIGNAL_EVIDENCE ||
     assert.equal(await badge('remote-unread').getAttribute('data-signal'), 'unknown');
     assert.equal(await row('local-worker').locator('.bot-node-signal').count(), 0, 'local Bots keep a clean avatar');
     assert.equal(await row('remote-main').locator('.bot-primary-corner').count(), 1, 'primary Bot marker stays visible');
+    const avatarAccentCount = await page.locator('#bot-list .bot-item .ob-avatar').evaluateAll(nodes =>
+      new Set(nodes.map(node => node.style.getPropertyValue('--ob-accent'))).size);
+    assert(avatarAccentCount >= 4, 'state badges are compared over several avatar colors');
 
     const styleFor = id => badge(id).evaluate(el => {
       const css = getComputedStyle(el);
