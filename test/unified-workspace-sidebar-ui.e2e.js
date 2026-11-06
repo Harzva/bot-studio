@@ -618,6 +618,95 @@ async function closeApp() {
     assert.equal(await page.locator('#bot-right-pane').getAttribute('data-active-tab'), 'related', 'leaving focus-chat mode should restore the selected related pane');
     await page.screenshot({ path: path.join(evidence, 'focused-default-1440.png'), animations: 'disabled' });
     report.screenshots.push({ name: 'focused-default-1440.png', viewport: 1440, surface: 'focused-bot-chat' });
+
+    // Reproduce a real external-navigation click while the persistent
+    // personal composer owns a non-collapsed selection. Establish the range
+    // with keyboard input, then observe the unfocused DOM without focusing or
+    // rewriting the textarea after navigation.
+    const composer = page.locator('#chat-input');
+    const alphaDraft = 'ALPHA-draft-start-END-' + nonce;
+    const bravoDraft = 'BRAVO-different-draft-' + nonce;
+    const composerProbe = () => composer.evaluate(input => ({
+      value: input.value,
+      start: input.selectionStart,
+      end: input.selectionEnd,
+      activeElementId: input.ownerDocument.activeElement?.id || '',
+      focused: input.ownerDocument.activeElement === input
+    }));
+    const waitTwoFrames = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await composer.fill(alphaDraft);
+    await composer.press('Home');
+    for (let index = 0; index < 7; index++) await composer.press('ArrowRight');
+    for (let index = 0; index < 12; index++) await composer.press('Shift+ArrowRight');
+    const alphaSetup = await composerProbe();
+    assert.equal(alphaSetup.value, alphaDraft);
+    assert.equal(alphaSetup.start, 7);
+    assert.equal(alphaSetup.end, 19);
+    assert.equal(alphaSetup.focused, true, 'the Alpha selection is established in the real Chromium textarea');
+
+    await page.locator('#bot-list .bot-item').nth(1).locator('.bot-select').click();
+    await page.waitForFunction(id => document.querySelector('#bot-list .bot-item.active')?.dataset.id === id, botIds[1]);
+    await page.locator('#bot-pane-tab-profile').click();
+    await page.locator('#bot-pane-tab-related').click();
+    await composer.fill(bravoDraft);
+    assert.equal(await composer.inputValue(), bravoDraft, 'Bravo receives a distinct real textarea draft');
+    await page.locator('#bot-pane-tab-profile').click();
+    await page.locator('#bot-list .bot-item').nth(0).locator('.bot-select').click();
+    await page.waitForFunction(id => document.querySelector('#bot-list .bot-item.active')?.dataset.id === id, botIds[0]);
+    await page.locator('#bot-pane-tab-related').click();
+    await page.waitForFunction(() => document.activeElement?.id === 'bot-pane-tab-related');
+    const alphaAfterRelatedClick = await composerProbe();
+    assert.equal(alphaAfterRelatedClick.activeElementId, 'bot-pane-tab-related', 'the related tab stays focused after the click');
+    assert.equal(alphaAfterRelatedClick.focused, false, 'selection is observed without refocusing the composer');
+    assert.equal(alphaAfterRelatedClick.value, alphaDraft);
+    assert.equal(alphaAfterRelatedClick.start, 7);
+    assert.equal(alphaAfterRelatedClick.end, 19);
+    await waitTwoFrames();
+    const alphaAfterRelatedClickFrames = await composerProbe();
+    assert.equal(alphaAfterRelatedClickFrames.activeElementId, 'bot-pane-tab-related');
+    assert.equal(alphaAfterRelatedClickFrames.value, alphaDraft);
+    assert.equal(alphaAfterRelatedClickFrames.start, 7);
+    assert.equal(alphaAfterRelatedClickFrames.end, 19, 'the selection remains 7–19 after two animation frames');
+
+    // A pointer held across two frames exercises the default click action
+    // arriving after the first scheduled layout restoration.
+    await page.locator('#bot-pane-tab-profile').click();
+    const relatedBox = await page.locator('#bot-pane-tab-related').boundingBox();
+    assert(relatedBox, 'the related tab remains available for a real held pointer click');
+    const relatedPoint = { x: relatedBox.x + relatedBox.width / 2, y: relatedBox.y + relatedBox.height / 2 };
+    await page.mouse.move(relatedPoint.x, relatedPoint.y);
+    await page.mouse.down();
+    await waitTwoFrames();
+    await page.mouse.up();
+    await page.waitForFunction(() => document.activeElement?.id === 'bot-pane-tab-related');
+    await waitTwoFrames();
+    const alphaAfterHeldClick = await composerProbe();
+    assert.equal(alphaAfterHeldClick.activeElementId, 'bot-pane-tab-related');
+    assert.equal(alphaAfterHeldClick.focused, false);
+    assert.equal(alphaAfterHeldClick.value, alphaDraft);
+    assert.equal(alphaAfterHeldClick.start, 7);
+    assert.equal(alphaAfterHeldClick.end, 19, 'a real click held over two frames must retain selection after its default action');
+    record('Bot and related-pane clicks preserve the unfocused personal draft and 7–19 selection', {
+      alphaSetup, bravoDraft, alphaAfterRelatedClick, alphaAfterRelatedClickFrames, alphaAfterHeldClick,
+      clickTargets: ['Bravo Bot row', 'related pane tab', 'Alpha Bot row', 'related pane tab'], holdFrames: 2
+    });
+    await page.locator('#bot-list .bot-item').nth(1).locator('.bot-select').click();
+    await page.waitForFunction(id => document.querySelector('#bot-list .bot-item.active')?.dataset.id === id, botIds[1]);
+    assert.equal(await composer.inputValue(), bravoDraft, 'the separate Bravo draft remains scoped to Bravo');
+    await composer.click();
+    await composer.press('Meta+A');
+    await composer.press('Backspace');
+    await waitTwoFrames();
+    assert.equal(await composer.inputValue(), '', 'the fixture clears the Bravo draft through real keyboard input');
+    await page.locator('#bot-list .bot-item').nth(0).locator('.bot-select').click();
+    await page.waitForFunction(id => document.querySelector('#bot-list .bot-item.active')?.dataset.id === id, botIds[0]);
+    assert.equal(await composer.inputValue(), alphaDraft, 'the separate Alpha draft remains scoped to Alpha');
+    await composer.click();
+    await composer.press('Meta+A');
+    await composer.press('Backspace');
+    await waitTwoFrames();
+    assert.equal(await composer.inputValue(), '', 'the fixture restores the pre-existing empty Alpha composer through real keyboard input');
+
     const resizeHandle = page.locator('#sidebar-resize-handle');
     await resizeHandle.focus();
     for (let index = 0; index < 16; index++) await page.keyboard.press('ArrowLeft');
