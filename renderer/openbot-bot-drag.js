@@ -383,6 +383,15 @@
     function startDrag(session, event) {
       if (!alive || pending || drag !== session) return;
       session.stage = 'dragging';
+      // A normal press focuses the row. Once it becomes a drag, return the
+      // editing caret immediately, without moving focus again after async work.
+      var editor = session.previousEditor;
+      if (editor && editor.isConnected && session.sidebarRow.contains(doc.activeElement)) {
+        editor.focus({ preventScroll: true });
+        if (session.selection && editor.value === session.selection.value) {
+          editor.setSelectionRange(session.selection.start, session.selection.end, session.selection.direction);
+        }
+      }
       session.pointerX = event.clientX;
       session.pointerY = event.clientY;
       session.tailX = event.clientX;
@@ -725,10 +734,15 @@
       if ((!canJoin && !sidebarRow) || !source || isDisabled(source) || !doc.documentElement.contains(source)) return;
       var botId = String(source.dataset.botDragId || '').trim();
       if (!botId) return;
+      var editor = sidebarRow && doc.activeElement;
+      if (!editor || !editor.matches('textarea, input, [contenteditable="true"]')) editor = null;
       armed = {
         source: source,
         downTarget: event.target,
         sidebarRow: sidebarRow,
+        previousEditor: editor,
+        selection: editor && typeof editor.selectionStart === 'number'
+          ? { start: editor.selectionStart, end: editor.selectionEnd, direction: editor.selectionDirection, value: editor.value } : null,
         canJoin: canJoin,
         botId: botId,
         pointerId: event.pointerId,
