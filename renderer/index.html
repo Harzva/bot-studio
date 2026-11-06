@@ -2242,6 +2242,7 @@ function setBotListView(view){
     renderSidebar();
     return;
   }
+  if (next==='hidden') leaveSidebarChat();
   botListView = next;
   renderSidebar();
 }
@@ -2279,6 +2280,7 @@ function setBotMode(mode, options){
   options = options || {};
   var next = ['all','jarvis','space'].indexOf(mode) >= 0 ? mode : 'all';
   var previous = state.botMode;
+  if (next!=='all') leaveSidebarChat();
   if (next === 'jarvis' || previous === 'jarvis') botListView = 'visible';
   var selectingSpace = next === 'space' && options.spaceId !== undefined;
   if (next !== previous || selectingSpace) clearToast();
@@ -3167,6 +3169,21 @@ function refreshBotInteractions(snapshot){
 var sidebarOrganizationKey = 'openbot.sidebar.organization.v1';
 var sidebarGroupTarget = null;
 var sidebarChatShortcuts = null;
+var sidebarChatAnchorBot = null;
+function leaveSidebarChat(){
+  if (sidebarChatShortcuts) sidebarChatShortcuts.cancelNavigation();
+  sidebarChatAnchorBot = null;
+  var meetings = window.OpenBotMeetings;
+  if (meetings && meetings.isGroupChatOpen && meetings.isGroupChatOpen()) meetings.close({restoreFocus:false});
+}
+function openSidebarChat(options){
+  if (!personalSidebarShortcutsVisible()) return;
+  if (sidebarChatShortcuts) sidebarChatShortcuts.cancelNavigation();
+  if (unifiedWorkspaceController && document.body.classList.contains('ouw-detail-open')) unifiedWorkspaceController.close();
+  if (state.view!=='chat') { state.view='chat'; renderAll(); }
+  sidebarChatAnchorBot = state.activeId;
+  window.OpenBotMeetings.open(options);
+}
 function readSidebarOrganization(){
   var saved;
   try { saved = JSON.parse(localStorage.getItem(sidebarOrganizationKey)); } catch (_) {}
@@ -3283,7 +3300,7 @@ function bindSidebarOrganization(){
       case 'bot': openModal(); break;
       case 'group': showSidebarGroupEditor({}); break;
       case 'group-chat':
-        if (!button.hidden && personalSidebarShortcutsVisible()) window.OpenBotMeetings.open({newGroupChat:true,opener:create});
+        if (!button.hidden) openSidebarChat({newGroupChat:true,opener:create});
         break;
       case 'workspace':
         if (!button.hidden && sidebarChatShortcuts) sidebarChatShortcuts.openPicker();
@@ -3551,6 +3568,7 @@ function selectVisibleBot(id){
   var projection = botScopeProjection();
   if (projection.mode === 'jarvis' && state.view !== 'board' && id !== state.primaryBotId){ openOrgDrawer(); return false; }
   if (projection.mode === 'space' && projection.visibleBotIds.indexOf(id) < 0) return false;
+  leaveSidebarChat();
   // Selecting a Bot is navigation. A perspective-only switch keeps the detail
   // open; an explicit native Bot selection returns to its original workspace.
   // Internal legacy hops already hide the page and retain their return link.
@@ -3579,7 +3597,7 @@ function spaceModeOptionsHtml(){
   if (!spaces.length) return all+("<div class=\"space-mode-empty\">" + tr("暂无可用空间", "No Spaces available") + "</div><button type=\"button\" class=\"space-mode-option\" data-space-mode-manage role=\"menuitem\">" + tr("管理空间", "Manage Spaces") + "</button>");
   return all+spaces.map(function(space){
     var selected = state.botMode === 'space' && state.activeSpaceId === space.id;
-    return '<button type="button" class="space-mode-option" data-space-mode-select="'+esc(space.id)+'" role="menuitemradio" aria-checked="'+selected+'"><span>'+esc(space.name)+'</span><small>'+esc(String(space.memberBotIds.length))+(tr(" 个 Bot", " Bots") + "</small></button>");
+    return '<button type="button" class="space-mode-option" data-space-mode-select="'+esc(space.id)+'"'+(personalSidebarShortcutsVisible()?' draggable="true" title="'+esc(tr('拖到左侧栏添加快捷方式','Drag to the sidebar to add a shortcut'))+'"':'')+' role="menuitemradio" aria-checked="'+selected+'"><span>'+esc(space.name)+'</span><small>'+esc(String(space.memberBotIds.length))+(tr(" 个 Bot", " Bots") + "</small></button>");
   }).join('');
 }
 function spaceModePickerContext(){
@@ -3905,6 +3923,7 @@ function renderHeader(){
   });
   $('#btn-team-mode').addEventListener('click', function(){
     setMoreMenu(false, false);
+    leaveSidebarChat();
     window.OpenBotTeamMode.open({opener:$('#btn-more')});
   });
   $('#btn-platform-account').addEventListener('click', function(){
@@ -3948,6 +3967,7 @@ function renderHeader(){
   Array.prototype.forEach.call(document.querySelectorAll('.view-tab'), function(el){
     el.addEventListener('click', function(){
       if (state.botMode === 'space' && el.dataset.view === 'space') return;
+      leaveSidebarChat();
       state.view = el.dataset.view; renderAll(); var tab=document.querySelector('.view-tab[data-view="'+state.view+'"]');if(tab)tab.focus({preventScroll:true});
     });
   });
@@ -9142,8 +9162,9 @@ function initUnifiedWorkspace(){
     historyMount:document.getElementById('set-imported-history-mount'),
     associationsMount:document.getElementById('bot-associations-panel'),
     onOpenHistory:function(){if(!$('#set-mask').classList.contains('hidden'))closeSettings();},
-    onViewChange:function(view){document.body.dataset.ouwView=view;projectCollaborationNavView=view;setProjectCollaborationOpen(false);syncProjectCollaboration();},
+    onViewChange:function(view){if(view!=='bots')leaveSidebarChat();document.body.dataset.ouwView=view;projectCollaborationNavView=view;setProjectCollaborationOpen(false);syncProjectCollaboration();},
     showLegacyContent:function(visible){
+      if (!visible) leaveSidebarChat();
       document.body.classList.toggle('ouw-detail-open',!visible);
       if(replySpeechController)replySpeechController.syncContext();
       if (!visible){$('#workspace').classList.remove('hidden');$('#empty-state').classList.add('hidden');}
@@ -9152,6 +9173,7 @@ function initUnifiedWorkspace(){
   });
 }
 function renderAll(){
+  if (state.botMode!=='all' || state.view!=='chat' || (sidebarChatAnchorBot!==null && sidebarChatAnchorBot!==state.activeId)) leaveSidebarChat();
   publishRoleLabelState();
   // Preserve an open picker across background updates, but invalidate it
   // when the user navigates to another Bot, mode, space or content view.
@@ -10332,7 +10354,8 @@ function wireBridge(){
 
 function init(){
   bindSidebarOrganization();
-  window.OpenBotAccountSidebar.mount({target:$('#ob-sidebar-account'),bridge:bridge,openSettings:openSettings});
+  window.OpenBotAccountSidebar.mount({target:$('#ob-sidebar-account'),bridge:bridge,openSettings:openSettings,
+    onIdentityChange:function(identity){ if(sidebarChatShortcuts) sidebarChatShortcuts.identityChanged(identity); }});
   window.OpenBotBoard.init({
     state:function(){return state;},pending:pendingFor,presence:presenceFor,screen:screenFor,
     avatar:function(b,size,pose){return window.OpenBotAvatars.markup(b.avatar,safeColor(b.color),{size:size,pose:pose});},
@@ -10426,7 +10449,8 @@ function init(){
   window.OpenBotTemporaryBots.init({bridge:bridge,getBots:function(){return state.bots;},onError:function(message){toast(message);}});
   window.OpenBotMeetings.init({bridge:bridge});
   sidebarChatShortcuts = window.OpenBotSidebarChatShortcuts.create({
-    bridge:bridge || {}, tr:tr, personal:personalSidebarShortcutsVisible, notify:toast,
+    bridge:bridge || {}, tr:tr, personal:personalSidebarShortcutsVisible, notify:toast, openRoom:openSidebarChat,
+    closeSpaceMenu:function(){closeSpaceModeMenu(false);},
     openSpace:function(spaceId,snapshot){ orgWorkspaceSnapshot=snapshot; setBotMode('space',{spaceId:spaceId}); }
   });
   window.OpenBotMarket.init({bridge:bridge, getScope:unifiedWorkspaceScope, openBot:function(botId){ selectVisibleBot(botId); }});
@@ -10568,7 +10592,7 @@ function init(){
       toast(st.enabled ? 'Super 模式已开启：主 Bot 派单后，跟进消息直通接收 Bot。' : 'Super 模式已关闭。');
     }).catch(function(e){ toast((e && e.message) || '切换失败'); });
   });
-  $('#set-my-devices').addEventListener('click', function(){ closeSettings(); window.OpenBotHumanTeam.open({opener:$('#btn-settings')}); });
+  $('#set-my-devices').addEventListener('click', function(){ closeSettings(); leaveSidebarChat(); window.OpenBotHumanTeam.open({opener:$('#btn-settings')}); });
   $('#apps-telegram').addEventListener('click', configureAppTelegram);
   $('#set-fleet-export').addEventListener('click', exportFleet);
   $('#set-fleet-import').addEventListener('click', importFleet);
@@ -10588,7 +10612,7 @@ function init(){
   $('#set-show-progress').addEventListener('change', function(e){ setDisplayPreference('showProgress', e.target.checked); });
   $('#set-show-tool-details').addEventListener('change', function(e){ setDisplayPreference('showToolDetails', e.target.checked); });
   ['focused','views'].forEach(function(mode){$('#set-sidebar-navigation-'+mode).addEventListener('change',function(e){if(e.target.checked)commitSidebarPreferences({sidebarViews:state.sidebarViews,sidebarSwitchStyle:state.sidebarSwitchStyle,sidebarNavigationMode:mode});});});
-  $('#btn-human-team').addEventListener('click',function(){if(window.OpenBotHumanTeam)window.OpenBotHumanTeam.open({opener:this});});
+  $('#btn-human-team').addEventListener('click',function(){if(window.OpenBotHumanTeam){leaveSidebarChat();window.OpenBotHumanTeam.open({opener:this});}});
   $('#set-sidebar-view-bots').addEventListener('change', function(e){ setSidebarViewEnabled('bots',e.target.checked); });
   $('#set-sidebar-view-projects').addEventListener('change', function(e){ setSidebarViewEnabled('projects',e.target.checked); });
   $('#set-sidebar-view-files').addEventListener('change', function(e){ setSidebarViewEnabled('files',e.target.checked); });

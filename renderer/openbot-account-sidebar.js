@@ -39,7 +39,7 @@
     // Keep a short complete grapheme, never half of a surrogate pair.
     return upper.length<=16 && (!upper.isWellFormed || upper.isWellFormed()) ? upper : '';
   }
-  function mount({ target, bridge, openSettings }) {
+  function mount({ target, bridge, openSettings, onIdentityChange }) {
     if (mounted || !target) return;
     mounted = true;
     const sidebar = target.closest('#sidebar');
@@ -150,9 +150,15 @@
       avatar.replaceChildren(image);avatar.dataset.avatarKind='image';image.src=next.avatarUrl;
     }
     function paint(next) {
+      const identityChanged = next.state !== view.state || next.id !== view.id;
       const changed = next.state !== view.state || next.id !== view.id || next.login !== view.login || next.displayName !== view.displayName || next.avatarUrl !== view.avatarUrl;
       if (changed) hide(menu.contains(doc.activeElement));
       view = next;
+      if (identityChanged && onIdentityChange) {
+        const detail = next.state === 'connected' ? { connected: true, account: { id: next.id } }
+          : ['signed-out', 'unconfigured'].includes(next.state) ? { configured: next.state === 'signed-out', connected: false } : null;
+        onIdentityChange(detail);
+      }
       target.dataset.accountState = view.state;
       const connected = view.state === 'connected';
       const login = connected && view.login ? '@' + view.login : '';

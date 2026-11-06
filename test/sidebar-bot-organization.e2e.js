@@ -124,6 +124,15 @@ async function scenario(browser, profile) {
     await room('room-a').waitFor();
     assert.equal(await list.getByText('Private meeting').count(), 0);
     assert.equal(await list.locator(':scope > :first-child').getAttribute('id'), 'sidebar-chat-shortcuts');
+    await page.locator('#chat-input').fill('personal draft sentinel');
+    await sidebar.locator('#btn-sidebar-create').click();
+    await sidebar.locator('[data-sidebar-create="group-chat"]').click();
+    await page.locator('#ob-group-chat-new-form').waitFor();
+    await row('north').locator('.bot-select').click();
+    await page.locator('#ob-group-chat-new-form').waitFor({ state: 'hidden' });
+    await row('main').locator('.bot-select').focus();
+    await row('main').locator('.bot-select').press('Enter');
+    assert.equal(await page.locator('#chat-input').inputValue(), 'personal draft sentinel');
     await page.evaluate(() => {
       window.__shortcutOpens = [];
       window.OpenBotMeetings.open = options => window.__shortcutOpens.push([options.newGroupChat || false, options.meetingId || '', !!options.opener]);
@@ -141,7 +150,17 @@ async function scenario(browser, profile) {
       await picker.locator('[type=submit]').click();
       await spaceLink.waitFor();
     }
-    await pinWorkspace();
+    // Drag the actual focused switcher option through Chromium's native HTML drag events.
+    async function dragWorkspace() {
+      await more(page, '#btn-space-mode');
+      const source = page.locator('#space-mode-menu [data-space-mode-select="limited"]');
+      await source.dragTo(list, { targetPosition: { x: 24, y: 22 } });
+      await page.locator('#space-mode-menu').waitFor({ state: 'hidden' });
+      await spaceLink.waitFor();
+    }
+    await dragWorkspace();
+    await dragWorkspace();
+    assert.equal(await spaceLink.count(), 1);
     if (process.env.OPENBOT_SIDEBAR_CHAT_EVIDENCE) {
       await page.screenshot({ path: path.join(process.env.OPENBOT_SIDEBAR_CHAT_EVIDENCE, 'source-sidebar-shortcuts.png') });
       await sidebar.locator('#btn-sidebar-create').click();
@@ -173,6 +192,19 @@ async function scenario(browser, profile) {
       window.__shortcutAccountFailure = false;
     });
     assert.equal(await spaceLink.count(), 0);
+    await page.evaluate(() => {
+      const original = window.grokbot.platformAccountAction;
+      window.__restoreAccount = () => { window.grokbot.platformAccountAction = original; };
+      window.grokbot.platformAccountAction = async () => ({ ok: true, status: {
+        configured: true, connected: true, account: { id: 'externally-switched', provider: 'github', login: 'fixture' }
+      } });
+    });
+    await switchAccount('');
+    await spaceLink.waitFor();
+    await spaceLink.click();
+    await spaceLink.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('body').getAttribute('data-bot-mode'), 'all');
+    await page.evaluate(() => window.__restoreAccount());
     await switchAccount('other-account');
     await spaceLink.waitFor({ state: 'detached' });
     await switchAccount('');

@@ -3,7 +3,7 @@
   'use strict';
 
   function create(options) {
-    const { bridge, tr, personal, openSpace, notify } = options;
+    const { bridge, tr, personal, openSpace, openRoom, closeSpaceMenu, notify } = options;
     const doc = root.document;
     const list = doc.getElementById('bot-list');
     const createButton = doc.getElementById('btn-sidebar-create');
@@ -12,7 +12,9 @@
     const submit = picker.querySelector('[type=submit]');
     const pickerStatus = picker.querySelector('[role=status]');
     let rooms = [], spaces = [], roomRequest = 0, spaceRequest = 0;
-    let accountKey = null, accountRevision = 0;
+    let accountKey = null, accountRevision = 0, navigationRevision = 0;
+    let workspaceDrag = null;
+    const workspaceDragType = 'application/x-openbot-workspace-shortcut';
 
     function storedSpaces() {
       if (!accountKey) return [];
@@ -168,19 +170,36 @@
 
     async function inspectAccount() {
       const revision = ++accountRevision;
-      setAccount(null);
-      if (typeof bridge.platformAccountAction !== 'function') { setAccount(null); return; }
       try {
         const result = await bridge.platformAccountAction({ action: 'status', input: {} });
         if (revision === accountRevision) setAccount(result?.ok ? result.status || result : null);
       } catch (_) { if (revision === accountRevision) setAccount(null); }
+      return revision === accountRevision ? accountKey : null;
     }
 
-    function openPicker() {
+    async function authorizedSpace(account, id, intent) {
+      if (!account || !personal() || accountKey !== account) return null;
+      const snapshot = await refreshSpaces();
+      if (!snapshot || intent !== navigationRevision || account !== accountKey) return null;
+      const verified = await inspectAccount();
+      return verified === account && accountKey === account && intent === navigationRevision && personal() &&
+        spaces.some(space => space.id === id) ? snapshot : null;
+    }
+
+    async function pinSpace(account, id, intent, fromPicker) {
+      const snapshot = await authorizedSpace(account, id, intent);
+      if (!snapshot || (fromPicker && !picker.open)) return false;
+      const saved = storedSpaces();
+      return saved.includes(id) || saveSpaces(saved.concat(id));
+    }
+
+    async function openPicker() {
+      const intent = ++navigationRevision;
       if (!personal() || picker.open) return;
+      await inspectAccount();
+      if (!personal() || picker.open || intent !== navigationRevision) return;
       if (!accountKey) {
         notify(tr('无法确认工作空间账号，请重试', 'Could not verify the workspace account. Try again.'));
-        inspectAccount();
         return;
       }
       select.replaceChildren();
@@ -193,16 +212,19 @@
     list.addEventListener('click', async event => {
       const button = event.target.closest('[data-shortcut]');
       if (!button || !personal()) return;
-      const id = button.dataset.recordId;
+      const id = button.dataset.recordId, intent = ++navigationRevision;
       if (button.dataset.shortcut === 'room') {
-        if (rooms.some(room => room.id === id)) root.OpenBotMeetings.open({ meetingId: id, opener: button });
+        if (rooms.some(room => room.id === id)) openRoom({ meetingId: id, groupChat: true, opener: button });
       } else if (button.dataset.shortcut === 'remove') {
-        saveSpaces(storedSpaces().filter(spaceId => spaceId !== id));
+        const account = accountKey;
+        if (account && await inspectAccount() === account && intent === navigationRevision && personal()) {
+          saveSpaces(storedSpaces().filter(spaceId => spaceId !== id));
+        }
       } else if (button.dataset.shortcut === 'space') {
         const account = accountKey;
-        const snapshot = await refreshSpaces();
-        if (account !== accountKey || !personal() || !storedSpaces().includes(id)) return;
-        if (snapshot && spaces.some(item => item.id === id)) openSpace(id, snapshot);
+        const snapshot = await authorizedSpace(account, id, intent);
+        if (intent !== navigationRevision || account !== accountKey || !personal() || !storedSpaces().includes(id)) return;
+        if (snapshot) openSpace(id, snapshot);
         else notify(tr('无法打开这个工作空间', 'Could not open this workspace'));
       }
     });
@@ -211,19 +233,51 @@
       const account = accountKey, id = select.value;
       if (!id || !account || !personal()) return;
       submit.disabled = true;
-      if (await refreshSpaces() && picker.open && account === accountKey && personal() && spaces.some(space => space.id === id)) {
-        if (saveSpaces(storedSpaces().concat(id))) picker.close();
+      if (await pinSpace(account, id, ++navigationRevision, true)) picker.close();
+    });
+    // Other applications and files can supply text and even the MIME type.
+    // Require a drag that started from our live, visible native space switcher.
+    doc.addEventListener('dragstart', event => {
+      workspaceDrag = null;
+      const source = event.target.closest?.('#space-mode-menu:not(.hidden) [data-space-mode-select][draggable="true"]');
+      if (!source || !personal() || !accountKey || !event.dataTransfer) return;
+      const marker = root.crypto.randomUUID();
+      workspaceDrag = { id: source.dataset.spaceModeSelect, account: accountKey, marker };
+      event.dataTransfer.setData(workspaceDragType, marker);
+      event.dataTransfer.effectAllowed = 'copy';
+    });
+    doc.addEventListener('dragend', () => { workspaceDrag = null; });
+    const sidebar = doc.getElementById('sidebar');
+    function acceptsDrag(event) {
+      return workspaceDrag && workspaceDrag.account === accountKey && personal() &&
+        Array.from(event.dataTransfer?.types || []).includes(workspaceDragType);
+    }
+    sidebar.addEventListener('dragover', event => {
+      if (!acceptsDrag(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+    });
+    sidebar.addEventListener('drop', async event => {
+      if (!acceptsDrag(event) || event.dataTransfer.getData(workspaceDragType) !== workspaceDrag.marker) return;
+      event.preventDefault();
+      const drag = workspaceDrag;
+      workspaceDrag = null;
+      const intent = ++navigationRevision;
+      closeSpaceMenu();
+      if (!await pinSpace(drag.account, drag.id, intent, false) && personal() && intent === navigationRevision) {
+        notify(tr('无法添加这个工作空间', 'Could not add this workspace'));
       }
     });
     picker.querySelector('[data-dismiss]').addEventListener('click', () => picker.close());
     picker.addEventListener('close', () => { if (personal()) createButton.focus(); });
-    doc.addEventListener('openbot:platform-account-status', event => { accountRevision++; setAccount(event.detail); });
+    function identityChanged(detail) { accountRevision++; setAccount(detail); }
+    doc.addEventListener('openbot:platform-account-status', event => identityChanged(event.detail));
     doc.addEventListener('openbot:platform-account-closed', inspectAccount);
     if (bridge.onMeetingsChanged) bridge.onMeetingsChanged(refreshRooms);
     if (bridge.onOrgWorkspaceChanged) bridge.onOrgWorkspaceChanged(() => { if (accountKey && (picker.open || storedSpaces().length)) refreshSpaces(); });
     refreshRooms();
     inspectAccount();
-    return { render, openPicker };
+    return { render, openPicker, identityChanged, cancelNavigation: () => { navigationRevision++; } };
   }
 
   root.OpenBotSidebarChatShortcuts = { create };
