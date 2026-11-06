@@ -49,11 +49,12 @@ class RemoteExecution {
     this.getClient = getClient; this.getBotHost = getBotHost; this.onEvent = onEvent; this.onStatus = onStatus; this.pollMs = pollMs;
     this.getTasks = getTasks; this.saveTasks = saveTasks;
     this.epoch = 0; this.connection = null; this.timer = null; this.busy = null;
+    this.connectionHealth = { state: 'unknown', checkedAt: null };
     this.proxies = new Map(); this.approvals = new Map(); this.lastError = '';
   }
   status() {
     const c = this.connection;
-    return { ok: true, connected: !!c, epoch: this.epoch, host: c?.description.host || null,
+    return { ok: true, connected: !!c, connectionHealth: { ...this.connectionHealth }, epoch: this.epoch, host: c?.description.host || null,
       protocol: c?.description.protocol ?? null,
       screenDriver: c?.description.screenDriver || null, screenDrivers: c?.description.screenDrivers || (c?.description.screenDriver ? [c.description.screenDriver] : []),
       identityRevision: c?.identityRevision || 0,
@@ -93,9 +94,25 @@ class RemoteExecution {
     this._live(); return c;
   }
   async connect() {
-    await this.disconnect();
-    const epoch = ++this.epoch, client = this.getClient();
+    const closing = this.disconnect();
+    const epoch = this.epoch;
+    await closing;
+    if (this.epoch !== epoch) fail('连接设置已变化，请重新连接');
+    const client = this.getClient(), key = connectionKey(client);
+    try {
+      return await this._openSession(epoch, client, key);
+    } catch (error) {
+      if (epoch === this.epoch && !this.connection) {
+        this.connectionHealth = { state: 'offline', checkedAt: Date.now() };
+        this.lastError = '未能连接执行节点，请检查节点设置';
+        this.onStatus(this.status());
+      }
+      throw error;
+    }
+  }
+  async _openSession(epoch, client, key) {
     const description = unwrap(await client.executionDescribe());
+    if (epoch !== this.epoch || connectionKey(this.getClient()) !== key) fail('连接设置已变化，请重新连接');
     if (!description.available || !identity(description.host?.id) || !Array.isArray(description.bots)) fail('这个节点尚未启用屏幕执行，请用 --with-browser 或 --with-desktop 启动');
     if (description.protocol !== undefined && description.protocol !== 1) fail('节点执行协议不受支持，请核对客户端与节点版本', 'REMOTE_PROTOCOL_UNSUPPORTED');
     // A pool validates the saved identity and claims this host before opening
@@ -103,10 +120,10 @@ class RemoteExecution {
     this.validateHost(description.host.id);
     const opened = unwrap(await client.executionOpen('desktop_' + crypto.randomUUID()));
     if (!identity(opened.sessionId)) fail('节点的控制会话无效');
-    if (epoch !== this.epoch || connectionKey(this.getClient()) !== connectionKey(client)) {
+    if (epoch !== this.epoch || connectionKey(this.getClient()) !== key) {
       await client.executionClose(opened.sessionId); fail('连接设置已变化，请重新连接');
     }
-    const candidate = { client, key: connectionKey(client), description, sessionId: opened.sessionId, cursor: 0, heartbeatAt: 0, epoch,
+    const candidate = { client, key, description, sessionId: opened.sessionId, cursor: 0, heartbeatAt: 0, epoch,
       readPollMs: relayClient(client) ? RELAY_READ_MS : 0, reads: new Map(),
       taskSnapshotAt: null, identity: { runtime: null, appVersion: null, primaryBotId: null, primaryBot: null, primaryStatus: 'unreported' } };
     try {
@@ -114,7 +131,7 @@ class RemoteExecution {
       this._updateIdentity(candidate, opened);
       const stale = this.getTasks().filter(task => task.executorKind === 'remote' &&
         task.remoteExecution?.hostId === description.host.id &&
-        (task.remoteExecution.connectionKey !== connectionKey(client) || task.remoteCancelPending || ['canceled', 'interrupted', 'failed'].includes(task.status)));
+        (task.remoteExecution.connectionKey !== key || task.remoteCancelPending || ['canceled', 'interrupted', 'failed'].includes(task.status)));
       if (stale.length) {
         const remoteTasks = unwrap(await client.executionTasks()).tasks || [];
         for (const task of stale) {
@@ -126,11 +143,12 @@ class RemoteExecution {
         }
         this.saveTasks();
       }
-      if (epoch !== this.epoch) fail('连接设置已变化，请重新连接');
+      if (epoch !== this.epoch || connectionKey(this.getClient()) !== key) fail('连接设置已变化，请重新连接');
     } catch (error) {
       await client.executionClose(opened.sessionId); throw error;
     }
     this.connection = candidate;
+    this.connectionHealth = { state: 'online', checkedAt: Date.now() };
     this.lastError = ''; this.onStatus(this.status());
     this.timer = setInterval(() => this._poll().catch(error => { if (this.connection?.epoch === epoch) this._lost(error); }), this.pollMs); this.timer.unref?.();
     try { await this._poll(); } catch (error) { if (this.connection?.epoch === epoch) this._lost(error); throw error; }
@@ -140,7 +158,8 @@ class RemoteExecution {
     if (expectedConnection && this.connection !== expectedConnection) return;
     if (!this.connection) return;
     const old = this.connection; this.connection = null; this.epoch++; clearInterval(this.timer); this.timer = null;
-    this.lastError = error.message || '节点连接中断；请重新连接并交还屏幕';
+    this.connectionHealth = { state: 'offline', checkedAt: Date.now() };
+    this.lastError = '节点连接中断；请重新连接并交还屏幕';
     for (const [id, payload] of this.approvals) this.onEvent('tool:event', { ...payload, id, type: 'approval-resolved', ok: false, reason: this.lastError });
     this.approvals.clear();
     this.onStatus(this.status());
@@ -149,6 +168,8 @@ class RemoteExecution {
     old.client.executionClose(old.sessionId).catch(() => {});
   }
   async disconnect() {
+    this.connectionHealth = { state: 'unknown', checkedAt: null };
+    this.lastError = '';
     const c = this.connection; this.connection = null; this.epoch++; clearInterval(this.timer); this.timer = null;
     for (const [id, payload] of this.approvals) this.onEvent('tool:event', { ...payload, id, type: 'approval-resolved', ok: false, reason: '执行节点已断开' });
     this.approvals.clear(); this.onStatus(this.status());
@@ -297,6 +318,7 @@ class RemoteExecution {
         try { this._updateIdentity(c, heartbeat); }
         catch (error) { this._lost(error, c); throw error; }
         c.heartbeatAt = Date.now();
+        this.connectionHealth = { state: 'online', checkedAt: c.heartbeatAt };
         // Identity is display data. Updating it must not run the connection
         // status callback, which intentionally clears task projections.
         if (JSON.stringify(c.identity) !== before) this.onEvent('execution:identity', { hostId: c.description.host.id, epoch: c.epoch });
@@ -353,6 +375,7 @@ class RemoteExecution {
         if (payload.remoteTaskId && payload.sessionId === c.sessionId && !this.approvals.has(payload.id)) { this.approvals.set(payload.id, payload); this.onEvent('tool:approval', payload); }
       }
       if (Number.isSafeInteger(events.cursor) && events.cursor >= 0) c.cursor = events.cursor;
+      if (this.connection === c) this.connectionHealth = { state: 'online', checkedAt: Date.now() };
     } finally { if (this.busy === c) this.busy = null; }
   }
   async approve(id, allow) {

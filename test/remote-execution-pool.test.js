@@ -220,3 +220,99 @@ test('malformed or duplicate saved identities and missing explicit defaults neve
   config.data = { nodes: [{ id: 'a', url: 'https://a.example' }], defaultNodeId: 'removed' };
   assert.throws(() => config.nodeConfig(), error => error.code === 'NODE_NOT_FOUND');
 });
+
+test('connection health is isolated by node and follows connect, reconnect, and disconnect', async t => {
+  const f = fixture(t), unknown = { state: 'unknown', checkedAt: null };
+  assert.deepEqual(f.pool.statusForHost('host_a').connectionHealth, unknown);
+  assert.deepEqual(f.pool.statusForHost('host_b').connectionHealth, unknown);
+  const client = f.clients.get('host_a'), describe = client.executionDescribe;
+  client.executionDescribe = async () => { throw Object.assign(new Error('simulated timeout'), { code: 'ETIMEDOUT' }); };
+  await assert.rejects(f.pool.connect('host_a'), error => error.code === 'ETIMEDOUT');
+  const failed = f.pool.statusForHost('host_a').connectionHealth;
+  assert.equal(failed.state, 'offline');
+  assert(Number.isFinite(failed.checkedAt) && failed.checkedAt > 0, 'offline health needs a millisecond timestamp');
+  assert.deepEqual(f.pool.statusForHost('host_b').connectionHealth, unknown);
+  client.executionDescribe = describe;
+  await f.pool.connect('host_a');
+  const online = f.pool.statusForHost('host_a').connectionHealth;
+  assert.equal(online.state, 'online');
+  assert(Number.isFinite(online.checkedAt) && online.checkedAt >= failed.checkedAt);
+  assert.deepEqual(f.pool.statusForHost('host_b').connectionHealth, unknown);
+  await f.pool.disconnect('host_a');
+  assert.deepEqual(f.pool.statusForHost('host_a').connectionHealth, unknown);
+  assert.deepEqual(f.pool.statusForHost('host_b').connectionHealth, unknown);
+});
+
+test('explicit polls refresh health without duplicate status broadcasts and report a dropped connection', { timeout: 2000 }, async t => {
+  const f = fixture(t);
+  f.pool.options.pollMs = 25;
+  await f.pool.connect('host_a');
+  const child = f.pool.children.get('host_a'), before = f.pool.statusForHost('host_a').connectionHealth;
+  const broadcasts = f.statuses.length;
+  await new Promise(resolve => setTimeout(resolve, 2));
+  await child._poll();
+  const healthy = f.pool.statusForHost('host_a').connectionHealth;
+  assert.equal(healthy.state, 'online');
+  assert(Number.isFinite(healthy.checkedAt) && healthy.checkedAt > before.checkedAt, 'a successful poll must refresh checkedAt');
+  assert.equal(f.statuses.length, broadcasts, 'a healthy poll must not broadcast an unchanged status');
+  assert.deepEqual(f.pool.statusForHost('host_b').connectionHealth, { state: 'unknown', checkedAt: null });
+  const lost = new Promise(resolve => {
+    const original = f.pool.onStatus;
+    f.pool.onStatus = snapshot => {
+      original(snapshot);
+      if (snapshot.nodes.find(node => node.id === 'host_a').connectionHealth.state === 'offline') resolve();
+    };
+  });
+  f.clients.get('host_a').executionEvents = async () => {
+    throw Object.assign(new Error('simulated poll timeout'), { code: 'ETIMEDOUT' });
+  };
+  // The production interval turns this request failure into a lost session.
+  child.timer.ref();
+  await lost;
+  const offline = f.pool.statusForHost('host_a').connectionHealth;
+  assert.equal(offline.state, 'offline');
+  assert(Number.isFinite(offline.checkedAt) && offline.checkedAt >= healthy.checkedAt);
+  assert.deepEqual(f.pool.statusForHost('host_b').connectionHealth, { state: 'unknown', checkedAt: null });
+});
+
+test('health does not cross configuration changes and pool status never fetches a client or polls', async t => {
+  const f = fixture(t);
+  await Promise.all([f.pool.connect('host_a'), f.pool.connect('host_b')]);
+  assert.equal(f.pool.statusForHost('host_a').connectionHealth.state, 'online');
+  assert.equal(f.pool.statusForHost('host_b').connectionHealth.state, 'online');
+  f.nodes[0].url += '/changed';
+  f.nodes[1].token += '-changed';
+  assert.deepEqual(f.pool.statusForHost('host_a').connectionHealth, { state: 'unknown', checkedAt: null });
+  assert.deepEqual(f.pool.statusForHost('host_b').connectionHealth, { state: 'unknown', checkedAt: null });
+  const getClient = f.pool.getClient;
+  let clientReads = 0, describes = 0;
+  f.pool.getClient = id => { clientReads++; return getClient(id); };
+  for (const client of f.clients.values()) {
+    const describe = client.executionDescribe;
+    client.executionDescribe = async () => { describes++; return describe(); };
+  }
+  const snapshot = f.pool.status();
+  assert.equal(clientReads, 0);
+  assert.equal(describes, 0);
+  assert.deepEqual(snapshot.nodes.map(node => node.connectionHealth), [
+    { state: 'unknown', checkedAt: null }, { state: 'unknown', checkedAt: null }
+  ]);
+});
+
+test('a delayed handshake cannot turn an explicitly disconnected node online or offline', async t => {
+  for (const outcome of ['reject', 'success']) {
+    const f = fixture(t), client = f.clients.get('host_a');
+    const describe = client.executionDescribe;
+    const started = Promise.withResolvers(), result = Promise.withResolvers();
+    client.executionDescribe = () => { started.resolve(); return result.promise; };
+    const pending = f.pool.connect('host_a');
+    await started.promise;
+    assert.deepEqual(f.pool.statusForHost('host_a').connectionHealth, { state: 'unknown', checkedAt: null });
+    await f.pool.disconnect('host_a');
+    if (outcome === 'success') result.resolve(await describe());
+    else result.reject(new Error('owned error'));
+    await assert.rejects(pending);
+    assert.deepEqual(f.pool.statusForHost('host_a').connectionHealth, { state: 'unknown', checkedAt: null });
+    assert.equal(f.calls.some(([,action]) => action === 'open'), false);
+  }
+});

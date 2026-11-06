@@ -1,8 +1,13 @@
 'use strict';
 
 const crypto = require('crypto');
-const { RemoteExecution, validateRemoteExecution } = require('./remote-execution');
+const { RemoteExecution, validateRemoteExecution, connectionKey } = require('./remote-execution');
 const fail = (message, code = 'REMOTE_DISCONNECTED') => { throw Object.assign(new Error(message), { code }); };
+const unknownHealth = () => ({ state: 'unknown', checkedAt: null });
+function healthScopeMatches(scope, node) {
+  return !!scope && scope.key === connectionKey(node) &&
+    ((node.hostId || '') === scope.hostId || (!scope.hostId && node.hostId === scope.verifiedHostId));
+}
 const approvalId = (nodeId, id) => 'node_approval_' + crypto.createHash('sha256').update(JSON.stringify([nodeId, id])).digest('hex');
 
 // Each host retains the existing independent session, epoch, cursor, leases,
@@ -59,7 +64,10 @@ class RemoteExecutionPool {
       },
       onStatus: status => {
         const hostId = status.host?.id || this.lastHosts.get(node.id) || node.hostId;
-        if (status.connected) this.lastHosts.set(node.id, hostId);
+        if (status.connected) {
+          this.lastHosts.set(node.id, hostId);
+          if (child.healthScope) child.healthScope.verifiedHostId = hostId;
+        }
         else for (const [host, owner] of this.claims) if (owner === node.id) this.claims.delete(host);
         this.onStatus({ ...this.status(), changedNodeId: node.id, changedHostId: hostId || '' });
       }
@@ -68,19 +76,24 @@ class RemoteExecutionPool {
     return child;
   }
   _status(node) {
+    const child = this.children.get(node.id), status = child?.status();
+    const scope = child?.healthScope;
+    // Previously observed health belongs to the saved endpoint and its enrolled host.
+    // Reading this projection never constructs a transport or opens credentials.
     return { id: node.id, nodeId: node.id, name: node.name || node.hostId || node.id, hostId: this._host(node), url: node.url,
-      ...(this.children.get(node.id)?.status() || { ok: true, connected: false, epoch: 0, host: null, bots: [], screenDrivers: [], message: '尚未连接执行节点' }) };
+      ...(status || { ok: true, connected: false, epoch: 0, host: null, bots: [], screenDrivers: [], message: '尚未连接执行节点' }),
+      connectionHealth: healthScopeMatches(scope, node) ? status.connectionHealth : unknownHealth() };
   }
   status() {
     const nodes = this._nodes().map(node => this._status(node));
     const defaultNodeId = this.getDefaultNodeId(), selected = nodes.find(node => node.id === defaultNodeId);
-    return { ...(selected || { ok: true, connected: false, epoch: 0, host: null, bots: [], screenDrivers: [], message: '尚未配置云端主机' }),
+    return { ...(selected || { ok: true, connected: false, epoch: 0, host: null, bots: [], screenDrivers: [], connectionHealth: unknownHealth(), message: '尚未配置云端主机' }),
       defaultNodeId, defaultHostId: selected?.hostId || '', nodes, anyConnected: nodes.some(node => node.connected),
       statusRevision: ++this.statusRevision };
   }
   statusForHost(hostId) {
     try { return { ...this._status(this._nodeForHost(hostId)), statusRevision: ++this.statusRevision }; }
-    catch (error) { return { ok: false, connected: false, epoch: 0, host: null, hostId: hostId || '', bots: [], screenDrivers: [], code: error.code, message: error.message, statusRevision: ++this.statusRevision }; }
+    catch (error) { return { ok: false, connected: false, epoch: 0, host: null, hostId: hostId || '', bots: [], screenDrivers: [], connectionHealth: unknownHealth(), code: error.code, message: error.message, statusRevision: ++this.statusRevision }; }
   }
   statusForBot(botId) { return this.statusForHost(this.resolvedBotHost(botId)); }
   async connect(id) {
@@ -95,9 +108,10 @@ class RemoteExecutionPool {
         if (expectedHostId && current.description.host.id !== expectedHostId) fail('已连接主机与保存身份不一致，请核查连接', 'REMOTE_TARGET_MISMATCH');
         // Re-selecting an already live host must not close its control lease,
         // invalidate approvals, or interrupt work on that host.
-        return { ...this.status(), selectedNodeId: node.id, selectedStatus: this._status(node) };
+        if (healthScopeMatches(child.healthScope, node)) return { ...this.status(), selectedNodeId: node.id, selectedStatus: this._status(node) };
       }
     }
+    child.healthScope = { key: connectionKey(node), hostId: node.hostId || '', verifiedHostId: null };
     this.connecting.add(node.id);
     try { await child.connect(); }
     catch (error) {
