@@ -1775,7 +1775,7 @@ body[data-ouw-view='files'] #sidebar #sidebar-pinned-bots { display:none!importa
 }
 
 
-/* Keep the node connection mark on the portrait even when peer overlays widen the row. */
+/* Keep remote node status legible against colorful portraits without adding row text. */
 #bot-list .bot-node-signal {
   position:absolute;
   left:21px;
@@ -1783,18 +1783,25 @@ body[data-ouw-view='files'] #sidebar #sidebar-pinned-bots { display:none!importa
   z-index:3;
   display:grid;
   place-items:center;
-  width:13px;
-  height:13px;
+  box-sizing:border-box;
+  width:16px;
+  height:16px;
   border-radius:50%;
-  background:var(--bg-side,#fff);
-  color:var(--text-3,#74767c);
+  border:2px solid var(--bg-side,#fff);
+  background:#b42332;
+  color:#fff;
   pointer-events:none;
 }
-#bot-list .bot-node-signal[data-signal='online'] { color:light-dark(#19734c,#69d6a4); }
-#bot-list .bot-node-signal[data-signal='offline'] { color:light-dark(#ac3036,#ff898d); }
-#bot-list .bot-node-signal .signal-break { display:none; }
-#bot-list .bot-node-signal[data-signal='offline'] .signal-break { display:block; }
-#bot-list .bot-node-signal[data-signal='unknown'] .signal-bars { stroke-dasharray:1.4 2.4; }
+#bot-list .bot-node-signal[data-signal='online'] { background:#147a48; }
+#bot-list .bot-node-signal-icon { display:block; width:9px; height:9px; overflow:visible; }
+#bot-list .bot-node-signal .signal-bars,
+#bot-list .bot-node-signal .signal-break { fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+#bot-list .bot-node-signal .signal-break,
+#bot-list .bot-node-signal .signal-unknown-mark { display:none; }
+#bot-list .bot-node-signal[data-signal='offline'] .signal-break,
+#bot-list .bot-node-signal[data-signal='unknown'] .signal-unknown-mark { display:block; }
+#bot-list .bot-node-signal[data-signal='unknown'] .signal-bars { stroke-dasharray:1.5 1.2; }
+#bot-list .bot-node-signal .signal-unknown-mark { fill:currentColor; stroke:var(--bg-side,#fff); stroke-width:.8; }
 #bot-list :is(#sidebar-pinned-bots,[data-sidebar-pin-rail]) .bot-node-signal { left:auto; right:-1px; }
 #bot-list .bot-item .bot-avatar-stack:has(.bot-node-signal) > .bot-primary-corner {
   left:21px;

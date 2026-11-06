@@ -817,6 +817,7 @@
         return;
       }
       if (!node || !target || isDisabled(node)) {
+        if (session.sidebarRow) sidebarSort.explainRejected?.(event.clientX, event.clientY);
         hideDrag(session);
         return;
       }

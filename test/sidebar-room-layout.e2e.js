@@ -93,6 +93,17 @@ function fixture() {
     const originals = await page.evaluate(()=>JSON.stringify(window.testRooms));
     assert.equal(await group('').locator('[data-sidebar-chat-id]').count(),2);
     assert.equal(await row('private').count(),0);
+    const face = page.locator('.bot-item[data-id="ui_other"] .bot-avatar-stack .ob-avatar').first();
+    const target = row('release').locator('[data-shortcut=room]');
+    const origin = await face.boundingBox(), destination = await target.boundingBox();
+    assert(origin && destination);
+    await page.mouse.move(origin.x + origin.width / 2, origin.y + origin.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(destination.x + destination.width / 2, destination.y + destination.height / 2, {steps:8});
+    assert.equal(await row('release').getAttribute('data-bot-drop-position'), null);
+    await page.mouse.up();
+    await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('already in the chat'));
+    assert.equal(await page.evaluate(() => JSON.stringify(window.testRooms)),originals);
     await move('release','eng');
     await move('asset','ops');
     assert.equal(await group('eng').locator('[data-sidebar-chat-id="release"]').count(),1,

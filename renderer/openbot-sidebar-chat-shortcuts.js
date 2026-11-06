@@ -13,7 +13,7 @@
     const pickerStatus = picker.querySelector('[role=status]');
     let rooms = [], spaces = [], roomRequest = 0, spaceRequest = 0;
     let accountKey = null, accountRevision = 0, navigationRevision = 0;
-    let eligibleBots = new Set();
+    let groupMemberReasons = new Map();
     let renderedHost = null, renderedLinks = null;
     let participantLimit = 8;
     const pendingDropKey = 'openbot.sidebar.pending-group-drop.v1';
@@ -71,7 +71,7 @@
       const currentRoster = rosterSignature();
       if (currentRoster !== rosterKey) {
         rosterKey = currentRoster;
-        eligibleBots.clear();
+        groupMemberReasons.clear();
         refreshRooms();
       }
       for (const item of doc.querySelectorAll('[data-sidebar-personal]')) item.hidden = !active;
@@ -217,7 +217,7 @@
       try {
         const result = await bridge.meetingState();
         if (ticket !== roomRequest) return;
-        eligibleBots = new Set((result?.bots || []).filter(bot => !(bot.groupChatUnsupportedReason ?? bot.unsupportedReason)).map(bot => bot.id));
+        groupMemberReasons = new Map((result?.bots || []).map(bot => [bot.id, bot.groupChatUnsupportedReason ?? bot.unsupportedReason ?? '']));
         participantLimit = result?.limits?.groupParticipants || result?.limits?.participants || 8;
         const next = new Map();
         for (const item of Array.isArray(result?.groupChats) ? result.groupChats : []) {
@@ -234,32 +234,43 @@
       } catch (_) {
         if (ticket !== roomRequest) return;
         // Keep known links when storage is temporarily unavailable.
-        eligibleBots.clear();
+        groupMemberReasons.clear();
       }
       render();
     }
 
-    function available(id) {
-      return eligibleBots.has(id) && !options.getHiddenBotIds?.().includes(id);
+    function memberReason(id) {
+      if (options.getHiddenBotIds?.().includes(id)) return tr('当前范围不允许此成员加入群聊。', 'This member is outside the current scope.');
+      if (!groupMemberReasons.has(id)) return tr('暂时无法确认成员资格，请刷新群聊后重试。', 'Membership is unavailable. Refresh the chat and try again.');
+      return groupMemberReasons.get(id);
     }
 
-    function canMerge(source, target) {
-      return personal() && source !== target && available(source) && available(target);
+    function dropReason(kind, sourceId, targetId) {
+      if (!personal()) return tr('请在个人侧栏中操作群聊。', 'Open the personal sidebar to manage chats.');
+      if (kind === 'merge') {
+        if (sourceId === targetId) return tr('请选择另一个 Bot 建群。', 'Choose another Bot to create a chat.');
+        return memberReason(sourceId) || memberReason(targetId);
+      }
+      const target = rooms.find(room => room.id === targetId);
+      const source = kind === 'merge-rooms' ? rooms.find(room => room.id === sourceId) : null;
+      if (!target || (kind === 'merge-rooms' && !source)) return tr('目标群聊已不可用。', 'The chat is no longer available.');
+      if (source && source.id === target.id) return tr('请选择另一个群聊合并。', 'Choose a different chat to merge.');
+      if (!source && target.members.includes(sourceId)) return tr('这个 Bot 已在群聊中。', 'This Bot is already in the chat.');
+      if (target.busy || source?.busy) return tr('群聊正在回复，结束后再试。', 'Wait for the current chat reply to finish.');
+      if (target.members.length < 2 || (source && source.members.length < 2)) return tr('群聊成员资料不完整，请刷新后重试。', 'Refresh the chat to update its members.');
+      const union = new Set([...target.members, ...(source ? source.members : [sourceId])]);
+      if (union.size > participantLimit) return tr('群聊最多可容纳 {count} 个 Bot。', 'A chat can have up to {count} Bots.', {count: participantLimit});
+      for (const id of union) {
+        const reason = memberReason(id);
+        if (reason) return reason;
+      }
+      return '';
     }
 
-    function canAdd(source, meetingId) {
-      const room = rooms.find(item => item.id === meetingId);
-      return !!(personal() && available(source) && room && !room.busy && room.members.length >= 2 &&
-        room.members.length < participantLimit && !room.members.includes(source) && room.members.every(available));
-    }
+    const canMerge = (source,target) => !dropReason('merge',source,target);
+    const canAdd = (source,target) => !dropReason('add',source,target);
+    const canMergeRooms = (source,target) => !dropReason('merge-rooms',source,target);
 
-    function canMergeRooms(sourceId,targetId) {
-      if (!personal() || !sourceId || sourceId === targetId) return false;
-      const source = rooms.find(room => room.id === sourceId), target = rooms.find(room => room.id === targetId);
-      if (!source || !target) return false;
-      const members = new Set([...source.members,...target.members]);
-      return source.members.length >= 2 && target.members.length >= 2 && members.size <= participantLimit && [...members].every(available);
-    }
     function moveRoom(id,home) {
       if (!personal() || !rooms.some(room => room.id === id)) return false;
       return options.saveHome(id,home);
@@ -282,8 +293,13 @@
     function confirmed(input, result) {
       const names = { title: result.title, name: result.memberName };
       if (input.targetRoomId) return tr('已合并为新群聊「{title}」','Merged into new chat “{title}”',names);
-      if (input.targetBotId) return tr('已创建「{title}」', 'Created “{title}”', names);
-      return tr('已将 {name} 加入「{title}」', 'Added {name} to “{title}”', names);
+      const message = input.targetBotId ? tr('已创建「{title}」', 'Created “{title}”', names)
+        : tr('已将 {name} 加入「{title}」', 'Added {name} to “{title}”', names);
+      const remote = [input.sourceBotId, input.targetBotId].some(id => {
+        const signal = id && options.getRemoteSignal?.(id);
+        return signal && signal.state !== 'online';
+      });
+      return remote ? message + tr('。远端 Bot 连接节点后即可发言。', '. The remote Bot can reply once its node is connected.') : message;
     }
 
     function reportUnknown(input) {
@@ -323,7 +339,8 @@
     }
 
     async function drop(input, allowed) {
-      if (!allowed || !input.requestId || dropInFlight) return false;
+      if (dropInFlight) { notify(tr('正在保存群聊变更，请稍候。','A chat change is being saved.')); return false; }
+      if (!allowed || !input.requestId) return false;
       if (pendingDrop) { await recoverDrop(); return false; }
       const intent = navigationRevision;
       // Save the gesture before invoking the host. A disconnect or renderer
@@ -524,9 +541,13 @@
     root.addEventListener('focus', recoverDrop);
     recoverDrop();
     inspectAccount();
-    return { render, openPicker, identityChanged, canMerge, canAdd, canDragToChat:available,
+    return { render, openPicker, identityChanged, canMerge, canAdd, canDragToChat:id => !memberReason(id),
       getRooms: () => personal() ? rooms.map(room => ({...room,members:room.members.slice()})) : [],
       canMergeRooms,moveRoom,
+      explainRejected(kind,source,target) {
+        const reason = dropReason(kind,source,target);
+        if (reason) notify(reason);
+      },
       mergeRooms: (sourceRoomId,targetRoomId,requestId) => drop({sourceRoomId,targetRoomId,requestId},canMergeRooms(sourceRoomId,targetRoomId)),
       create: (sourceBotId, targetBotId, requestId) => drop({ sourceBotId, targetBotId, requestId }, canMerge(sourceBotId, targetBotId)),
       add: (sourceBotId, meetingId, requestId) => drop({ sourceBotId, meetingId, requestId }, canAdd(sourceBotId, meetingId)),

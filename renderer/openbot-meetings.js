@@ -1254,7 +1254,8 @@
       row.dataset.speakerBotId = message.speakerBotId;
       row.dataset.runId = message.runId;
       var bot = message.role === 'assistant' ? botById(message.speakerBotId) : null;
-      row.appendChild(bot ? avatar(bot, 'message') : el('span', 'ob-meetings-user-avatar', tr('你',"You")));
+      if (bot) row.appendChild(avatar(bot, 'message'));
+      else if (message.role === 'user' && !options.groupChat) row.appendChild(el('span', 'ob-meetings-user-avatar', tr('你',"You")));
       var body = el('div', 'ob-meetings-message-body');
       var meta = el('div', 'ob-meetings-message-meta');
       meta.appendChild(el('strong', '', speakerName(message)));
@@ -1377,6 +1378,31 @@
     return composer;
   }
 
+  function groupReplyNote(error, summary) {
+    if (!error) return '';
+    var run = meetingView.runs.at(-1);
+    var replies = meetingView.messages.filter(message => message.runId === run.runId && message.role === 'assistant');
+    // A group replies in join order, existing members always keep their slots.
+    var order = summary.participantBotIds;
+    var knownTurn = run.kind === 'discussion' && replies.every((message, index) => message.speakerBotId === order[index]);
+    var memberId = knownTurn ? order[replies.length] : null;
+    var speaker = groupParticipantBots(summary).find(bot => bot.id === memberId);
+    var name = speaker?.name || tr('这位伙伴', 'This member');
+    if (error.includes('远端节点未连接') || error.includes('REMOTE_DISCONNECTED')) {
+      return tr(name + ' 这次没连上。等它连上，再发条消息就好。',
+        name + ' couldn’t connect this time. Send another message once it’s back.');
+    }
+    if (error.includes('节点版本') || error.includes('REMOTE_GROUP_CHAT_UNAVAILABLE')) {
+      return tr(name + ' 在群里了。更新它所在设备上的 OpenBot 后，它就可以一起聊了。',
+        name + ' is in the chat. Update OpenBot on its device so it can join the conversation.');
+    }
+    if (error.includes('节点未授权') || error.includes('REMOTE_GROUP_BOT_UNAVAILABLE')) {
+      return tr(name + ' 还需要群聊发言权限。可以检查一下它的连接和授权。',
+        name + ' needs permission to reply here. Check its connection and permissions.');
+    }
+    return tr('这次没等到完整的回复。你可以稍后再试。', 'The reply didn’t come through. You can try again in a little while.');
+  }
+
   function renderGroupChat(summary) {
     var panel = el('section', 'ob-meetings-meeting ob-group-chat');
     panel.id = 'ob-group-chat-detail';
@@ -1391,12 +1417,18 @@
     var runBanner = renderGroupChatRunBanner(summary);
     if (runBanner) panel.appendChild(runBanner);
     var runError = latestFailedRunError();
-    if (runError) panel.appendChild(el('p', 'ob-meetings-run-error ob-group-chat-run-error', runError));
+
     if (mainError && mainError !== runError) panel.appendChild(el('p', 'ob-meetings-inline-error ob-group-chat-error', mainError));
-    panel.appendChild(renderMessages({
-      id: 'ob-group-chat-messages',
-      emptyText: tr('这里还没有消息。发送第一条消息开始群聊。',"No messages yet. Send the first message to start the chat.")
-    }));
+    var messages = renderMessages({
+      id: 'ob-group-chat-messages', groupChat: true,
+      emptyText: tr('想聊点什么？', 'What’s on your mind?')
+    });
+    if (runError) {
+      var note = el('p', 'ob-group-chat-reply-note', groupReplyNote(runError, summary));
+      note.setAttribute('role', 'status');
+      messages.appendChild(note);
+    }
+    panel.appendChild(messages);
     panel.appendChild(renderGroupChatComposer(summary));
     dom.main.appendChild(panel);
   }

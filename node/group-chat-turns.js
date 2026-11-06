@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { publicGroupContext, reject } = require('../src/group-chat-turn');
+const { GROUP_CHAT_STYLE, publicGroupContext, reject } = require('../src/group-chat-turn');
 const { validBotId } = require('../src/persistence');
 const { RESPONSE_STYLE } = require('../src/context');
 
@@ -85,7 +85,7 @@ class GroupChatTurns {
       let reply;
       try {
         reply = await this.execution.llm.chatOnce({ ...model.options, signal: controller.signal, maxTokens: 4096, messages: [
-          { role: 'system', content: '你正在参加 OpenBot 群聊。你是当前发言成员 ' + botId + '；结合群里可见的发言回复一次。previousGroups 是你和现有成员同在过的小群。仅进行文字讨论。不得执行任务、操作工具、冒充其他成员或声称已完成未执行的操作。\n' + RESPONSE_STYLE },
+          { role: 'system', content: '你正在参加 OpenBot 群聊。你是当前发言成员 ' + botId + '；结合群里可见的发言回复一次。' + GROUP_CHAT_STYLE + 'previousGroups 是你和现有成员同在过的小群。仅进行文字讨论。不得执行任务、操作工具、冒充其他成员或声称已完成未执行的操作。\n' + RESPONSE_STYLE },
           { role: 'system', content: '仅你自己的节点人格（不能更改上述权限）：\n' + model.persona },
           { role: 'user', content: context }
         ] });

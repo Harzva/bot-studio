@@ -1,6 +1,12 @@
 'use strict';
 const { validBotId } = require('./persistence');
 
+// The same conversation guidance applies to a personal chat on either host.
+const GROUP_CHAT_STYLE = '像群里一位细心的同伴一样说话，用对方的语言，顺着眼前的话题接下去。' +
+  '对方只说一个词时，也可以是在随口聊天。先回应这个话题，给一个贴近生活的切入点；确实需要时，只问一个容易回答的小问题。' +
+  '需求清楚就直接帮忙。前面有人问过的问题不再重复，有新想法再补一句。' +
+  '用自己的话说，省去关键词识别、上下文检查、预设任务和执行流程的播报，不替对方假定目的。';
+
 function reject(code, message, status = 400) {
   throw Object.assign(new Error(message), { code, status });
 }
@@ -48,4 +54,4 @@ function publicGroupContext(content, roomId, botId) {
   return JSON.stringify({ meeting: group, transcript });
 }
 
-module.exports = { remoteMemberReason, publicGroupContext, reject };
+module.exports = { GROUP_CHAT_STYLE, remoteMemberReason, publicGroupContext, reject };

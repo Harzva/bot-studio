@@ -189,6 +189,18 @@
       return commitLayout(id,place,context);
     }
 
+    function explainRejected(x, y) {
+      // Give feedback only when a completed avatar drag lands on a concrete chat target.
+      if (!active || active.intent !== 'chat' || !active.chatEnabled || !isCurrent(options.context())) return;
+      var node = document.elementFromPoint(x,y);
+      if (!node || !list.contains(node) || node.closest('[role="menu"]')) return;
+      var room = node.closest('[data-sidebar-chat-id]');
+      var row = node.closest('.bot-item');
+      var chat = options.getChat();
+      if (room) chat?.explainRejected?.(active.roomId ? 'merge-rooms' : 'add', active.roomId || active.row.dataset.id, room.dataset.sidebarChatId);
+      else if (row && !active.roomId && row !== active.row) chat?.explainRejected?.('merge', active.row.dataset.id, row.dataset.id);
+    }
+
     function moveBeside(row, neighbor, after) {
       var zone = row.parentElement, context = options.context();
       if (!list.contains(row) || neighbor.parentElement !== zone || !zone.hasAttribute('data-sidebar-sort-zone') ||
@@ -300,7 +312,7 @@
     }
     root.OpenBotSidebarRoomMerge = {openPicker: openMergePicker};
 
-    return {moveBeside: moveBeside, source: source, begin: begin, target: target, drop: drop, finish: finish, deferRender: deferRender};
+    return {explainRejected: explainRejected, moveBeside: moveBeside, source: source, begin: begin, target: target, drop: drop, finish: finish, deferRender: deferRender};
   }
   root.OpenBotSidebarSort = {ordered: ordered, create: create};
 })(window);

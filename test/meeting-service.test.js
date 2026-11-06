@@ -70,7 +70,8 @@ test('personal group turns retain only group history, can stop and continue, and
     assert.equal(input.scope.orgSpaceId, null);
     assert.deepEqual(input.bot.messages, []);
     assert.doesNotMatch(content(input), /UNRELATED_PRIVATE_HISTORY/);
-    assert.match(input.messages[0].content, /本机群聊.*禁止调用工具/);
+    assert.match(input.messages[0].content, /个人群聊.*禁止调用工具/);
+    assert(input.messages[0].content.includes(require('../src/group-chat-turn').GROUP_CHAT_STYLE));
     if (transcript(input).at(-1).text === 'WAIT') return pending.promise;
     return { text: 'reply from ' + input.bot.id };
   });
