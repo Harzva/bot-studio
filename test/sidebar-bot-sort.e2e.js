@@ -60,7 +60,7 @@ async function scenario(browser) {
 
   const list = page.locator('#bot-list');
   const row = id => list.locator('.bot-item[data-id="' + id + '"]');
-  const group = id => list.locator('[data-group-id="' + id + '"]');
+  const group = id => list.locator('[data-sidebar-sort-zone="group"][data-group-id="' + id + '"]');
   const pins = list.locator('#sidebar-pinned-bots');
   const ids = loc => loc.locator('.bot-item').evaluateAll(nodes => nodes.map(n => n.dataset.id));
   const saved = () => page.evaluate(k => JSON.parse(localStorage.getItem(k)), key);
@@ -204,6 +204,30 @@ async function scenario(browser) {
     await hoverTarget(row('long-29'), 'after');
     await page.mouse.up();
     assert.deepEqual((await ids(group(''))).slice(-2), ['long-29','long-0']);
+    const railLayout = structuredClone(initialLayout);
+    const buildGroup = railLayout.groups.find(g => g.id === 'build');
+    buildGroup.botIds.push('outside');
+    buildGroup.pins = ['worker', 'spare'];
+    await page.evaluate(({key, railLayout}) => {
+      localStorage.removeItem('sort-test-deep-list');
+      localStorage.setItem(key, JSON.stringify(railLayout));
+    }, {key, railLayout});
+    await page.reload();
+    const rail = group('build').locator('[data-sidebar-pin-rail]');
+    await rail.waitFor();
+    assert.deepEqual(await ids(rail), ['worker','spare']);
+    await move('spare', row('worker'), 'before', true);
+    assert.deepEqual(await ids(rail), ['spare','worker']);
+    assert.deepEqual((await saved()).pins, ['main'], 'group pin sorting leaves global pins in place');
+    await move('outside', row('worker'), 'after', true);
+    assert.deepEqual(await ids(rail), ['spare','worker','outside']);
+    await move('worker', row('editor'), 'before');
+    assert.deepEqual(await ids(rail), ['spare','outside']);
+    assert.deepEqual(await ids(group('team')), ['worker','editor']);
+    assert.equal((await saved()).groups.find(g => g.id === 'build').pins.includes('worker'), false);
+    await page.reload();
+    await rail.waitFor();
+    assert.deepEqual(await ids(rail), ['spare','outside'], 'group tile order persists through reload');
     assert.deepEqual(errors, []);
     console.log('PASS real pointer drag across regular rows, groups, collapsed headers, empty lanes, pin tiles, filtered Space/search, Escape, foreign drop, reload and long-list edge scrolling');
   } finally { await page.close(); }
