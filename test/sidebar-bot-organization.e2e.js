@@ -275,7 +275,7 @@ async function scenario(browser, profile) {
     await page.locator('#modal-mask #m-name').waitFor();
     await page.locator('#m-cancel').click();
     await page.locator('#modal-mask').waitFor({ state: 'hidden' });
-    await sidebar.locator('#btn-new-bot').waitFor();
+    await sidebar.locator('#btn-sidebar-create').waitFor();
 
     await setPinned('south', true);
     await toggleHiddenView();
