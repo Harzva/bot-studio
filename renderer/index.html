@@ -3352,7 +3352,16 @@ function bindSidebarOrganization(){
   });
   if(window.OpenBotSidebarGroupPreview)sidebarGroupPreview=window.OpenBotSidebarGroupPreview.mount({
     dialog:$('#sidebar-group-preview'),trigger:$('#btn-sidebar-suggest'),getContext:sidebarGroupingContext,
-    request:function(input){return bridge.suggestSidebarBotGroups(input);},apply:applySidebarGroupProposal,tr:tr
+    request:async function(input){
+      // A space switch can still be waiting in the normal state-save queue.
+      var saved=await (saveTimer ? flush() : saveChain);
+      var current=botScopeProjection();
+      if(saved?.ok===false || input.scope.mode!==current.mode ||
+         (current.mode==='space' && input.scope.spaceId!==state.activeSpaceId)){
+        return {ok:false,message:tr('空间状态已变化，请重新生成建议。','The space changed. Generate suggestions again.')};
+      }
+      return bridge.suggestSidebarBotGroups(input);
+    },apply:applySidebarGroupProposal,tr:tr
   });
   $('#btn-search-bots').addEventListener('click',function(){toggleSidebarSearch($('#sidebar-bot-searchbar').hidden);});
   search.addEventListener('input',renderSidebar);
