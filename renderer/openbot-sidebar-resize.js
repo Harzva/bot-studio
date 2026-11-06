@@ -96,6 +96,8 @@
     root.document.addEventListener('keydown', function(event) {
       if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || !event.shiftKey ||
           event.key.toLowerCase() !== 's' || (mac ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey)) return;
+      var editor = event.target.closest?.('input,textarea,[contenteditable="true"]');
+      if (editor && editor.id !== 'chat-input') return;
       if (root.document.querySelector('dialog[open],#modal-mask:not(.hidden)') || toggle.getClientRects().length === 0) return;
       event.preventDefault(); toggleWidth();
     });

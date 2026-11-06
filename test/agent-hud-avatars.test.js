@@ -57,10 +57,14 @@ test('automatic avatars exhaust unused artwork first, while existing duplicate p
   ];
   assert.equal(avatars.availableAvatar([], 'agent-openai'),'agent-openai');
   const old=[{id:'a',avatar:'orbit'},{id:'b',avatar:'orbit'},{id:'c',avatar:'orbit'}];
-  const projected=avatars.sidebarIdentities(old,'b');
-  assert.equal(projected.has('b'),false);
+  const projected=avatars.sidebarIdentities(old);
+  assert.equal(projected.has('a'),false);
   assert.equal(new Set(old.map(bot=>projected.get(bot.id)?.artwork || bot.avatar)).size,3);
-  assert.deepEqual(projected,avatars.sidebarIdentities([...old].reverse(),'b'));
+  assert.deepEqual(projected,avatars.sidebarIdentities([...old].reverse()));
+  const collision={id:'new',name:'New',createdAt:12345,avatar:projected.get('b').artwork};
+  const afterAddition=avatars.sidebarIdentities([collision,...old]);
+  assert.equal(afterAddition.get('b').artwork,projected.get('b').artwork);
+  assert.notEqual(afterAddition.get(collision.id).artwork,collision.avatar);
   const selected=new Set();
   for(let i=0;i<avatars.legacyIds.length-1;i++){
     const id=avatars.availableAvatar(bots,'agent-openai');
@@ -72,6 +76,6 @@ test('automatic avatars exhaust unused artwork first, while existing duplicate p
   assert.deepEqual(forward.get('fixed-a'),reverse.get('fixed-a'));
   assert.deepEqual(forward.get('fixed-b'),reverse.get('fixed-b'));
   assert.notEqual(forward.get('fixed-a').letter,forward.get('fixed-b').letter);
-  assert.equal(forward.has('main'),false);
+  assert(!forward.get('main')?.artwork);
   assert.equal(bots[1].avatar,'agent-openai');
 });

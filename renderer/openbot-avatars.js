@@ -44,23 +44,24 @@
   // Resolve over the full roster so a search, collapse or reorder cannot change a face.
   // Explicit choices keep their artwork. Legacy profiles carry no provenance, so their
   // visual alternatives are projected here without rewriting the stored Bot records.
-  function sidebarIdentities(bots,primaryId){
-    var result=new Map(), owners=new Set(), occupied=new Set(bots.map(function(bot){return displayFor(bot.avatar);}));
+  function sidebarIdentities(bots){
+    var result=new Map(), usedArt=new Set(), repeated=new Map();
+    var companions=FAMILY_IDS.length?FAMILY_IDS:LEGACY_IDS;
+    // Allocate oldest first. A newly added Bot can use an available face, while
+    // an explicit manual choice is allowed to share an existing one.
     var ordered=bots.slice().sort(function(a,b){
-      return Number(b.avatarChoice==='manual')-Number(a.avatarChoice==='manual') ||
-        Number(b.id===primaryId)-Number(a.id===primaryId) || (a.createdAt||0)-(b.createdAt||0) ||
-        (a.id<b.id?-1:a.id>b.id?1:0);
+      return (a.createdAt||0)-(b.createdAt||0) || (a.id<b.id?-1:a.id>b.id?1:0);
     });
-    var free=(FAMILY_IDS.length?FAMILY_IDS:LEGACY_IDS).filter(function(id){return !occupied.has(displayFor(id));});
-    var repeated=new Map();
     ordered.forEach(function(bot){
-      var original=displayFor(bot.avatar), artwork=original;
-      if(owners.has(original) && bot.avatarChoice!=='manual' && free.length){
-        artwork=free.shift();
-        result.set(bot.id,{artwork:artwork});
+      var shown=displayFor(bot.avatar);
+      if(usedArt.has(shown) && bot.avatarChoice!=='manual'){
+        var free=companions.find(function(id){return !usedArt.has(displayFor(id));});
+        if(free){
+          result.set(bot.id,{artwork:free});
+          shown=displayFor(free);
+        }
       }
-      owners.add(original);
-      var shown=result.has(bot.id)?displayFor(artwork):original;
+      usedArt.add(shown);
       if(!repeated.has(shown))repeated.set(shown,[]);
       repeated.get(shown).push(bot);
     });

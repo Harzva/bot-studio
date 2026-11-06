@@ -3577,7 +3577,7 @@ function renderSidebar(){
     if(!sameNameBots[name])sameNameBots[name]=[];
     sameNameBots[name].push(bot);
   });
-  sidebarIdentityById = window.OpenBotAvatars.sidebarIdentities(state.bots,state.primaryBotId);
+  sidebarIdentityById = window.OpenBotAvatars.sidebarIdentities(state.bots);
   var html = renderBotSections(bots,function(b,pinned,group){
     var cls = b.id===state.activeId ? 'bot-item active' : 'bot-item';
     if(pinned) cls+=' sidebar-pinned-bot';
