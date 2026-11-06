@@ -1000,10 +1000,11 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         </section>
         <aside id="bot-right-pane" hidden aria-label="当前 Bot" data-i18n-aria-label-zh="当前 Bot" data-i18n-aria-label-en="Current Bot">
           <div class="bot-pane-header"><div role="tablist" aria-label="Bot 内容" data-i18n-aria-label-zh="Bot 内容" data-i18n-aria-label-en="Bot content">
-            <button type="button" role="tab" id="bot-pane-tab-related" data-bot-pane-tab="related" aria-controls="bot-associations-panel" aria-selected="true" data-i18n-zh="会话与文件" data-i18n-en="Sessions and files">会话与文件</button>
+            <button type="button" role="tab" id="bot-pane-tab-sessions" data-bot-pane-tab="sessions" aria-controls="bot-associations-panel" aria-selected="true" data-i18n-zh="会话" data-i18n-en="Sessions">会话</button>
+            <button type="button" role="tab" id="bot-pane-tab-files" data-bot-pane-tab="files" aria-controls="bot-associations-panel" aria-selected="false" tabindex="-1" data-i18n-zh="文件" data-i18n-en="Files">文件</button>
             <button type="button" role="tab" id="bot-pane-tab-profile" data-bot-pane-tab="profile" aria-controls="config-panel" aria-selected="false" data-i18n-zh="Bot 设置" data-i18n-en="Bot settings">Bot 设置</button>
           </div><button type="button" id="bot-pane-close" aria-label="收起右栏" title="收起右栏" data-i18n-aria-label-zh="收起右栏" data-i18n-aria-label-en="Close sidebar" data-i18n-title-zh="收起右栏" data-i18n-title-en="Close sidebar">×</button></div>
-          <section id="bot-associations-panel" role="tabpanel" aria-labelledby="bot-pane-tab-related" data-state="empty"></section>
+          <section id="bot-associations-panel" role="tabpanel" aria-labelledby="bot-pane-tab-sessions" data-mode="sessions" data-state="empty"></section>
           <div id="config-panel" role="tabpanel" aria-labelledby="bot-pane-tab-profile"></div>
         </aside>
       </div>
@@ -3193,13 +3194,13 @@ function renderSidebar(){
       ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'list', active:b.id===state.activeId })
       : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
     var tags = botTagsFor(b).slice(0,3).map(function(tag){ return '<span class="bot-type-tag" data-tag-type="'+esc(tag.type || 'custom')+'">'+esc(tag.label || '')+'</span>'; }).join('');
-    var relationsLabel = tr("会话与文件", "Sessions and files");
+    var relationsLabel = tr("Bot 操作", "Bot actions");
     return '<div class="'+cls+'" data-id="'+esc(b.id)+'">'
       + ("<button type=\"button\" class=\"bot-select\" aria-label=\"" + tr("切换到 ", "Switch to "))+esc(accessibleBotName)+'" title="'+esc(accessibleBotName)+'"></button>'+botAvatarStack(b,avatar,true)
       + '<div class="meta"><div class="bname">'+botNameMarkup(b)+(b.id===state.primaryBotId?primaryMarkHtml():'')+'</div>'+(tags?("<div class=\"bot-type-tags\" title=\"" + tr("类型与所属空间", "Types and Spaces") + "\">")+tags+'</div>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
       + dot
       + '<button type="button" class="bot-association-menu-trigger" data-ouw-bot-relations-menu-id="'+esc(b.id)+'" aria-label="'+esc(relationsLabel)+'" title="'+esc(relationsLabel)+'" aria-haspopup="menu" aria-expanded="false">⋯</button>'
-      + '<div class="bot-relations-menu" role="menu" aria-label="'+esc(relationsLabel)+'" hidden><button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-ouw-bot-relations="'+esc(b.id)+'">'+esc(relationsLabel)+'</button></div>'
+      + '<div class="bot-relations-menu" role="menu" aria-label="'+esc(relationsLabel)+'" hidden>'+['sessions','files'].map(function(mode){return '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-ouw-bot-relations="'+esc(b.id)+'" data-bot-pane-mode="'+mode+'">'+(mode==='files'?tr('文件','Files'):tr('会话','Sessions'))+'</button>';}).join('')+'</div>'
       + '</div>';
   }).join('');
   if (projection.mode === 'space' && !bots.length){
@@ -3261,9 +3262,9 @@ function renderSidebar(){
       var menu = row && row.querySelector('.bot-relations-menu');
       var trigger = row && row.querySelector('[data-ouw-bot-relations-menu-id]');
       if (menu) closeBotRelationsMenu(menu, trigger, false);
-      if (!unifiedWorkspaceController) initUnifiedWorkspace();
-      if (unifiedWorkspaceController && typeof unifiedWorkspaceController.openBotRelations === 'function'){
-        unifiedWorkspaceController.openBotRelations(action.dataset.ouwBotRelations);
+      if(selectVisibleBot(action.dataset.ouwBotRelations)){
+        if(state.view!=='chat'){state.view='chat';renderAll();}
+        var mode=normalizeBotPaneTab(action.dataset.botPaneMode);openBotRightPane(mode,'btn-bot-'+mode);
       }
     });
   });
@@ -3306,6 +3307,9 @@ function openBotRelationsMenu(menu, trigger){
     if (event.key === 'Escape'){
       event.preventDefault();
       closeBotRelationsMenu(menu,trigger,true);
+    } else if(['ArrowDown','ArrowUp','Home','End'].indexOf(event.key)>=0){
+      event.preventDefault();var items=Array.prototype.slice.call(menu.querySelectorAll('[role="menuitem"]')),at=items.indexOf(document.activeElement);
+      var next=event.key==='Home'?0:event.key==='End'?items.length-1:(at+(event.key==='ArrowDown'?1:items.length-1))%items.length;if(items[next])items[next].focus();
     } else if (event.key === 'Tab') closeBotRelationsMenu(menu,trigger,false);
   };
   document.addEventListener('pointerdown',menu.__ouwOutside);
@@ -3579,11 +3583,12 @@ function renderHeader(){
     + '<div class="header-actions"><div class="header-channels">'+badges+'</div>'
     + jarvisBadge
     + spaceBadge + spaceModeMenu
-    + (state.view === 'chat' ? '<button class="btn" id="btn-bot-sessions-files" title="'+esc(tr('查看这个 Bot 在当前空间的会话与文件', 'View this BOT’s sessions and files in the current space'))+'">'+tr('会话与文件', 'Sessions and files')+'</button>' : '')
+    + (state.view === 'chat' ? ['sessions','files'].map(function(mode){var pane=$('#bot-right-pane'),selected=!!(pane&&!pane.hidden&&pane.dataset.activeTab===mode);return '<button type="button" class="btn" id="btn-bot-'+mode+'" aria-controls="bot-right-pane" aria-expanded="'+selected+'" aria-pressed="'+selected+'" title="'+esc(mode==='files'?tr('查看当前 Bot 的文件','View the current Bot’s files'):tr('查看当前 Bot 的会话','View the current Bot’s sessions'))+'">'+(mode==='files'?tr('文件','Files'):tr('会话','Sessions'))+'</button>';}).join('') : '')
     + ("<button class=\"btn\" id=\"btn-organize\" title=\"" + tr("展开机器人、任务、屏幕与审计", "Open Bots, tasks, screens and audit") + "\">" + tr("工作区", "Workspace") + "</button>")
     + '<div class="header-more" id="header-more">'
     + ("<button class=\"btn\" id=\"btn-more\" aria-label=\"" + tr("更多操作", "More actions") + "\" title=\"" + tr("更多操作", "More actions") + "\" aria-haspopup=\"menu\" aria-expanded=\"false\" aria-controls=\"more-menu\">" + tr("更多", "More") + "</button>")
     + ("<div class=\"more-menu hidden\" id=\"more-menu\" role=\"menu\" aria-label=\"" + tr("更多操作", "More actions") + "\">")
+    + (state.view==='chat'?['sessions','files'].map(function(mode){return '<button type="button" class="more-item" id="menu-bot-'+mode+'" role="menuitem">'+(mode==='files'?tr('文件','Files'):tr('会话','Sessions'))+'</button>';}).join(''):'')
     + (state.botMode === 'space' ? ("<div class=\"more-note\" role=\"note\">" + tr("空间模式只显示当前空间的会话与状态", "Space mode only shows this Space's conversations and status") + "</div>") : ("<button class=\"more-item\" id=\"btn-task\" role=\"menuitem\" title=\"" + tr("把重活交给本机执行层", "Delegate work to a local executor") + "\">" + tr("派单", "Delegate task") + "</button>"))
     + '<button class="more-item" id="btn-jarvis-toggle" role="menuitemradio" aria-checked="'+(state.botMode==='jarvis')+'" title="'+(state.botMode==='jarvis'?tr("退出贾维斯模式，恢复上一次 Bot", "Leave Brain mode and return to the previous Bot"):tr("只展示主 bot；执行 Bot 在后台运行", "Show only the Main Bot; worker Bots continue in the background"))+'">'+(state.botMode==='jarvis'?tr("退出贾维斯模式", "Leave Brain mode"):tr("贾维斯模式", "Brain mode"))+'</button>'
     + '<button class="more-item" id="btn-space-mode" role="menuitemradio" aria-checked="'+(state.botMode==='space')+("\" title=\"" + tr("只展示所选空间的实际成员", "Show only actual members of the selected Space") + "\">" + tr("空间模式", "Space mode") + "</button>")
@@ -3600,11 +3605,10 @@ function renderHeader(){
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="toggle-config" role="menuitem" aria-expanded="'+state.configOpen+'">'+(state.configOpen?tr("收起 Bot 设置", "Hide Bot settings"):tr("Bot 设置", "Bot settings"))+'</button>')
     + '</div></div></div>';
   $('#btn-avatar').addEventListener('click', function(){ openBotAppearance(b.id, this); });
-  var sessionsFilesButton=$('#btn-bot-sessions-files');
-  if(sessionsFilesButton)sessionsFilesButton.addEventListener('click',function(){
-    if(unifiedWorkspaceController&&typeof unifiedWorkspaceController.openBotRelations==='function'){
-      openBotRightPane('related');
-    }
+  ['sessions','files'].forEach(function(mode){
+    var opener=$('#btn-bot-'+mode),overflow=$('#menu-bot-'+mode);
+    if(opener)opener.addEventListener('click',function(){openBotRightPane(mode,this.id);});
+    if(overflow)overflow.addEventListener('click',function(){setMoreMenu(false,false);openBotRightPane(mode,'btn-more');});
   });
   var botSwitcher=$('#header-bot-switcher');
   if (botSwitcher){
@@ -8813,14 +8817,25 @@ function syncSpaceInline(projection){
     window.OpenBotOrgWorkspaces.mountInline({host:panel,spaceId:state.activeSpaceId,botId:projection.activeBotId||pendingSpaceBotId||'',requireSpace:true,onStateChange:onInlineOrganizationState,onSelectionChange:onInlineSelection});
   }
 }
-var botPaneRequested=false, botPaneDismissed='', botPaneInitialized=false;
+var botPaneRequested=false, botPaneDismissed='', botPaneInitialized=false, botPaneTab='sessions', botPaneOpenerId='';
 var executorReviewEpoch=0, executorReviewKey='', executorReviewRunId='';
 function botPaneContextKey(){var scope=unifiedWorkspaceScope();return state.botMode+'|'+scope.spaceId+'|'+scope.scopeRevision+'|'+String(state.activeId||'');}
-function openBotRightPane(tab){
+function normalizeBotPaneTab(tab){return tab==='files'||tab==='profile'?tab:'sessions';}
+function openBotRightPane(tab,openerId){
+  tab=normalizeBotPaneTab(tab); // Historical "related" callers open Sessions.
   botPaneRequested=true;botPaneDismissed='';
+  if(tab!=='profile')botPaneTab=tab;
+  if(openerId)botPaneOpenerId=openerId;
   state.configOpen=tab==='profile';
   if(state.configOpen&&activeBot())renderConfig();
   syncBotRightPane();save();
+}
+function closeBotRightPane(){
+  botPaneRequested=false;botPaneDismissed=botPaneContextKey();state.configOpen=false;syncBotRightPane();save();
+  var opener=botPaneOpenerId&&$('#'+botPaneOpenerId);
+  if(!opener||opener.disabled||opener.closest('[hidden]')||(opener.getClientRects&&!opener.getClientRects().length))opener=$('#btn-bot-'+normalizeBotPaneTab(botPaneTab));
+  if(opener&&opener.getClientRects&&!opener.getClientRects().length)opener=$('#btn-more');
+  botPaneOpenerId='';if(opener)opener.focus();
 }
 function syncExecutorReview(){
   var node=$('#executor-review-notice'),b=activeBot();if(!node)return;
@@ -8843,7 +8858,10 @@ function syncBotRightPane(){
   var pane=$('#bot-right-pane'),related=$('#bot-associations-panel'),config=$('#config-panel');if(!pane)return;
   var b=activeBot(),context=botPaneContextKey(),focused=normalizeSidebarNavigationMode(state.sidebarNavigationMode)==='focused';
   var visible=!!b&&state.view==='chat'&&(state.configOpen||botPaneRequested||(focused&&botPaneDismissed!==context));
-  pane.hidden=!visible;pane.dataset.activeTab=state.configOpen?'profile':'related';
+  botPaneTab=normalizeBotPaneTab(botPaneTab);
+  pane.hidden=!visible;pane.dataset.activeTab=state.configOpen?'profile':botPaneTab;
+  related.dataset.mode=botPaneTab;related.setAttribute('aria-labelledby','bot-pane-tab-'+botPaneTab);
+  ['sessions','files'].forEach(function(mode){var opener=$('#btn-bot-'+mode);if(opener){var selected=visible&&pane.dataset.activeTab===mode;opener.setAttribute('aria-expanded',String(selected));opener.setAttribute('aria-pressed',String(selected));}});
   related.hidden=!visible||state.configOpen;config.classList.toggle('collapsed',!visible||!state.configOpen);
   document.querySelectorAll('[data-bot-pane-tab]').forEach(function(tab){var active=tab.dataset.botPaneTab===pane.dataset.activeTab;tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;});
   if(unifiedWorkspaceController&&typeof unifiedWorkspaceController.syncBotAssociations==='function')unifiedWorkspaceController.syncBotAssociations();
@@ -8851,9 +8869,10 @@ function syncBotRightPane(){
   if(botPaneInitialized)return;botPaneInitialized=true;
   document.querySelectorAll('[data-bot-pane-tab]').forEach(function(tab){
     tab.addEventListener('click',function(){openBotRightPane(tab.dataset.botPaneTab);});
-    tab.addEventListener('keydown',function(e){if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();var name=e.key==='Home'?'related':e.key==='End'?'profile':tab.dataset.botPaneTab==='related'?'profile':'related';openBotRightPane(name);$('#bot-pane-tab-'+name).focus();});
+    tab.addEventListener('keydown',function(e){if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();var order=['sessions','files','profile'],index=order.indexOf(tab.dataset.botPaneTab),name=order[e.key==='Home'?0:e.key==='End'?2:(index+(e.key==='ArrowRight'?1:2))%3];openBotRightPane(name);$('#bot-pane-tab-'+name).focus();});
   });
-  $('#bot-pane-close').addEventListener('click',function(){botPaneRequested=false;botPaneDismissed=botPaneContextKey();state.configOpen=false;syncBotRightPane();save();var opener=$('#btn-bot-sessions-files');if(opener)opener.focus();});
+  $('#bot-pane-close').addEventListener('click',closeBotRightPane);
+  pane.addEventListener('keydown',function(e){if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();closeBotRightPane();}});
   $('#executor-review-open').addEventListener('click',function(){var current=activeBot();if(current&&String(current.id)===String($('#executor-review-notice').dataset.botId)&&executorReviewRunId)openExecutorPickerForBot(current);});
 }
 var unifiedWorkspaceController = null;

@@ -44,7 +44,7 @@ function associationFixture() {
   const document = documentPort(), mount = document.createElement('section'); document.body.appendChild(mount);
   const control = { scope: { spaceId: 'personal', scopeRevision: 1 }, botId: 'a', liveBots: [{ id: 'a' }, { id: 'b' }], calls: [], opened: [] };
   const snapshot = { ok: true, ...control.scope, revision: 1, bots: [{ id: 'instance-a', botId: 'a' }, { id: 'instance-b', botId: 'b' }], preferences: { navigationView: 'files' } };
-  const context = vm.createContext({ document, root: {}, console, Promise, Set, associationsMount: mount, stopped: false, associationEpoch: 0, associationKey: '', associationStatus: 'idle', associationDetail: null, scope: { ...control.scope }, snapshot,
+  const context = vm.createContext({ document, root: {}, console, Promise, Set, associationsMount: mount, stopped: false, associationEpoch: 0, associationKey: '', associationStatus: 'idle', associationDetail: null, associationExpanded: {}, scope: { ...control.scope }, snapshot,
     getScope: () => control.scope, getLegacyState: () => ({ activeBotId: control.botId, bots: control.liveBots }), tr: (zh, en) => en, currentPageKey: '', openEntity: ref => control.opened.push(plain(ref)),
     bridge: { unifiedWorkspaceDetail(input) { const pending = deferred(); control.calls.push({ input: plain(input), ...pending }); return pending.promise; } } });
   vm.runInContext(functions(unified, ['el', 'button', 'normalizeRef', 'refKey', 'safeName', 'getCurrentScope', 'sameScope', 'validResponse', 'legacyContextBot', 'clearBotAssociations', 'currentAssociationKey', 'associationMessage', 'renderBotAssociations', 'syncBotAssociations']), context);
@@ -107,12 +107,12 @@ test('focused navigation preserves advanced selected view and restores it when o
   f.control.prefs.sidebarNavigationMode = 'views'; f.context.syncSidebarPreferences(); assert.equal(f.context.view, 'files'); assert.deepEqual(f.control.calls, [{ navigationView: 'files' }]);
 });
 function indexFixture(extra = {}) {
-  const document = documentPort(), nodes = Object.create(null); for (const id of ['bot-right-pane', 'bot-associations-panel', 'config-panel', 'bot-pane-close', 'executor-review-open', 'executor-review-notice', 'btn-bot-sessions-files']) { nodes[id] = document.createElement('div'); document.body.appendChild(nodes[id]); }
-  const tabs = ['related', 'profile'].map(name => { const node = document.createElement('button'); node.dataset.botPaneTab = name; node.id = 'bot-pane-tab-' + name; nodes[node.id] = node; return node; }); document.querySelectorAll = selector => selector === '[data-bot-pane-tab]' ? tabs : [];
+  const document = documentPort(), nodes = Object.create(null); for (const id of ['bot-right-pane', 'bot-associations-panel', 'config-panel', 'bot-pane-close', 'executor-review-open', 'executor-review-notice', 'btn-bot-sessions', 'btn-bot-files', 'btn-more']) { nodes[id] = document.createElement('div'); document.body.appendChild(nodes[id]); }
+  const tabs = ['sessions', 'files', 'profile'].map(name => { const node = document.createElement('button'); node.dataset.botPaneTab = name; node.id = 'bot-pane-tab-' + name; nodes[node.id] = node; return node; }); document.querySelectorAll = selector => selector === '[data-bot-pane-tab]' ? tabs : [];
   const requests = [], state = { bots: [{ id: 'a', executorState: { status: 'unknown', runId: 'current-a' }, messages: ['keep'] }, { id: 'b', executorState: { status: 'idle' } }], activeId: 'a', botMode: 'all', view: 'chat', configOpen: false, sidebarNavigationMode: 'focused', sidebarViews: ['projects', 'files'], sidebarSwitchStyle: 'dropdown', settingsPreferencesRevision: 2, boardDrafts: { a: 'keep draft' } };
-  const context = vm.createContext({ state, document, window: {}, Promise, console, $: selector => nodes[selector.slice(1)], unifiedWorkspaceScope: () => ({ spaceId: 'personal', scopeRevision: 1 }), unifiedWorkspaceController: { syncBotAssociations() {}, syncSidebarPreferences() {} }, renderConfig() {}, save() {}, openExecutorPickerForBot() {}, executorReviewEpoch: 0, executorReviewKey: '', executorReviewRunId: '', botPaneRequested: false, botPaneDismissed: '', botPaneInitialized: false, SIDEBAR_VIEW_ORDER: ['bots', 'projects', 'files'], sidebarPreferencesSaveBusy: false, sidebarPreferencesSaveEpoch: 0, sidebarPreferencesNotice: '', sidebarPreferencesNoticeIsError: false, pendingSidebarPreferenceAuthority: null, tr: (zh, en) => en, syncDisplayPreferences() {}, flush: () => Promise.resolve({ ok: true }),
+  const context = vm.createContext({ state, document, window: {}, Promise, console, $: selector => nodes[selector.slice(1)], unifiedWorkspaceScope: () => ({ spaceId: 'personal', scopeRevision: 1 }), unifiedWorkspaceController: { syncBotAssociations() {}, syncSidebarPreferences() {} }, renderConfig() {}, save() {}, openExecutorPickerForBot() {}, executorReviewEpoch: 0, executorReviewKey: '', executorReviewRunId: '', botPaneRequested: false, botPaneDismissed: '', botPaneInitialized: false, botPaneTab: 'sessions', botPaneOpenerId: '', SIDEBAR_VIEW_ORDER: ['bots', 'projects', 'files'], sidebarPreferencesSaveBusy: false, sidebarPreferencesSaveEpoch: 0, sidebarPreferencesNotice: '', sidebarPreferencesNoticeIsError: false, pendingSidebarPreferenceAuthority: null, tr: (zh, en) => en, syncDisplayPreferences() {}, flush: () => Promise.resolve({ ok: true }),
     bridge: { inspectExecutor(id) { const d = deferred(); requests.push({ id, ...d }); return d.promise; }, loadState: () => Promise.resolve(state) }, ...extra });
-  vm.runInContext(functions(index, ['activeBot', 'normalizeSidebarViews', 'normalizeSidebarSwitchStyle', 'normalizeSidebarNavigationMode', 'sidebarPreferenceRecord', 'rememberSidebarPreferenceAuthority', 'applySidebarPreferenceRecord', 'sameSidebarPreferenceValues', 'latestSidebarPreferenceAuthority', 'readSidebarPreferenceAuthority', 'sameSidebarWorkspaceScope', 'preserveVisibleSidebarWorkspaceView', 'commitSidebarPreferences', 'botPaneContextKey', 'openBotRightPane', 'syncExecutorReview', 'syncBotRightPane']), context); return { context, state, document, nodes, tabs, requests };
+  vm.runInContext(functions(index, ['activeBot', 'normalizeSidebarViews', 'normalizeSidebarSwitchStyle', 'normalizeSidebarNavigationMode', 'sidebarPreferenceRecord', 'rememberSidebarPreferenceAuthority', 'applySidebarPreferenceRecord', 'sameSidebarPreferenceValues', 'latestSidebarPreferenceAuthority', 'readSidebarPreferenceAuthority', 'sameSidebarWorkspaceScope', 'preserveVisibleSidebarWorkspaceView', 'commitSidebarPreferences', 'botPaneContextKey', 'normalizeBotPaneTab', 'openBotRightPane', 'closeBotRightPane', 'syncExecutorReview', 'syncBotRightPane']), context); return { context, state, document, nodes, tabs, requests };
 }
 test('typed unknown notice belongs to current Bot/run and ignores prior completed receipt or late A→B→A', async () => {
   const f = indexFixture(); f.context.syncExecutorReview(); await turn(); f.state.activeId = 'b'; f.context.syncExecutorReview(); await turn(); f.state.activeId = 'a'; f.context.syncExecutorReview(); await turn();
@@ -130,9 +130,9 @@ test('right pane repeated background sync binds once; only explicit close or key
   const f = indexFixture(); f.context.syncBotRightPane(); f.context.syncBotRightPane(); f.context.syncBotRightPane();
   for (const tab of f.tabs) { assert.equal(tab.events.click.length, 1); assert.equal(tab.events.keydown.length, 1); }
   assert.equal(f.nodes['bot-pane-close'].events.click.length, 1); assert.equal(f.nodes['executor-review-open'].events.click.length, 1);
-  f.nodes['bot-pane-close'].events.click[0](); assert.equal(f.nodes['bot-right-pane'].hidden, true); assert.equal(f.document.activeElement, f.nodes['btn-bot-sessions-files']);
+  f.nodes['bot-pane-close'].events.click[0](); assert.equal(f.nodes['bot-right-pane'].hidden, true); assert.equal(f.document.activeElement, f.nodes['btn-bot-sessions']);
   let prevented = false; f.tabs[0].events.keydown[0]({ key: 'End', preventDefault() { prevented = true; } });
-  assert.equal(prevented, true); assert.equal(f.state.configOpen, true); assert.equal(f.nodes['bot-right-pane'].hidden, false); assert.equal(f.document.activeElement, f.tabs[1]);
+  assert.equal(prevented, true); assert.equal(f.state.configOpen, true); assert.equal(f.nodes['bot-right-pane'].hidden, false); assert.equal(f.document.activeElement, f.tabs[2]);
 });
 test('saved preference round-trip and a newer remote authority beat a late accepted acknowledgement', async () => {
   const flush = deferred(), loaded = deferred(); const f = indexFixture({ flush: () => flush.promise, bridge: { loadState: () => loaded.promise } });
@@ -175,4 +175,73 @@ test('failed save also rechecks authority after its read reaction without cleari
   await f.context.commitSidebarPreferences({ sidebarViews: ['projects'], sidebarSwitchStyle: 'tabs', sidebarNavigationMode: 'views' });
   assert.equal(f.context.pendingSidebarPreferenceAuthority.settingsPreferencesRevision, 12);
   assert.equal(f.state.settingsPreferencesRevision, 12); assert.equal(f.state.sidebarNavigationMode, 'focused'); assert.deepEqual(plain(f.state.sidebarViews), ['files']); assert.equal(f.context.sidebarPreferencesNoticeIsError, true); assert.equal(f.context.sidebarPreferencesSaveBusy, false);
+});
+
+
+test('sessions/files are exclusive projections of one authorized cached DTO', async () => {
+  const f=associationFixture(), work=f.sync();await turn();
+  f.control.calls[0].resolve(f.reply(0,{files:[{id:'a-file',relativePath:'alpha.txt'}],roots:[{id:'a-root',name:'Alpha folder'}],
+    relations:[{subjectRef:{type:'BotInstanceRef',id:'instance-a'},predicate:'bot_owns_project',objectRef:{type:'Project',id:'a-project'},objectLabel:'Alpha project'}]}));await work;
+  assert.deepEqual(f.mount.querySelectorAll('[data-bot-related-section]').map(n=>n.dataset.botRelatedSection),['sessions','projects']);
+  assert.equal(f.mount.querySelectorAll('[data-bot-related-file]').length,0);
+  f.mount.dataset.mode='files';await f.sync();
+  assert.deepEqual(f.mount.querySelectorAll('[data-bot-related-section]').map(n=>n.dataset.botRelatedSection),['files']);
+  assert.deepEqual(f.mount.querySelectorAll('[data-bot-related-type]').map(n=>n.dataset.botRelatedType),['FileRef','RootBinding']);
+  assert.equal(f.mount.querySelectorAll('[data-bot-related-root-binding]').length,1);assert(!f.mount.textContent.includes('Alpha project'));
+  f.mount.dataset.mode='sessions';await f.sync();assert.equal(f.mount.querySelectorAll('[data-bot-related-file]').length,0);
+  assert.equal(f.control.calls.length,1);
+});
+test('mode change during a detail request paints only the latest projection without a second request',async()=>{
+  const f=associationFixture(),work=f.sync();await turn();f.mount.dataset.mode='files';await f.sync();
+  f.control.calls[0].resolve(f.reply(0,{files:[{id:'safe-file',name:'SAFE FILE'}]}));await work;
+  assert(!f.mount.textContent.includes('instance-a-session'));assert(f.mount.textContent.includes('SAFE FILE'));assert.equal(f.control.calls.length,1);
+});
+test('empty projections are direct and omit empty project sections or unrelated global data',async()=>{
+  const f=associationFixture();f.context.snapshot.threads=[{id:'foreign',title:'GLOBAL THREAD'}];f.context.snapshot.files=[{id:'foreign-file',name:'GLOBAL FILE'}];
+  const work=f.sync();await turn();f.control.calls[0].resolve(f.reply(0,{threads:[],files:[],roots:[],relations:[]}));await work;
+  assert(f.mount.textContent.includes('No sessions'));assert.equal(f.mount.querySelectorAll('[data-bot-related-section]').length,1);
+  f.mount.dataset.mode='files';await f.sync();assert(f.mount.textContent.includes('No files'));assert(!f.mount.textContent.includes('GLOBAL'));
+});
+test('View all expands only the cached category, preserving the other projection and authorization boundary',async()=>{
+  const f=associationFixture();f.mount.dataset.mode='files';const work=f.sync();await turn();
+  f.control.calls[0].resolve(f.reply(0,{files:Array.from({length:15},(_,i)=>({id:'file-'+i,name:'File '+i}))}));await work;
+  assert.equal(f.mount.querySelectorAll('[data-bot-related-file]').length,12);
+  const more=f.mount.querySelectorAll('[data-bot-related-ref]').find(n=>n.dataset.botRelatedRef==='more:files');more.events.click[0]();
+  assert.equal(f.mount.querySelectorAll('[data-bot-related-file]').length,15);assert.equal(more.getAttribute('aria-expanded'),'true');
+  assert.equal(f.control.calls.length,1);assert.deepEqual(f.control.opened,[]);
+  await f.sync();assert.equal(f.mount.querySelectorAll('[data-bot-related-file]').length,15);
+  f.mount.dataset.mode='sessions';await f.sync();assert.equal(f.mount.querySelectorAll('[data-bot-related-file]').length,0);
+});
+test('explicit sessions/files/profile open keeps selection separate, supports legacy related and closes to its actual opener',()=>{
+  const f=indexFixture();f.context.openBotRightPane('files','btn-bot-files');
+  assert.equal(f.nodes['bot-right-pane'].dataset.activeTab,'files');assert.equal(f.nodes['bot-associations-panel'].dataset.mode,'files');
+  assert.equal(f.nodes['btn-bot-files'].getAttribute('aria-pressed'),'true');assert.equal(f.nodes['btn-bot-sessions'].getAttribute('aria-expanded'),'false');
+  f.context.openBotRightPane('files');assert.equal(f.nodes['bot-right-pane'].hidden,false);
+  f.context.openBotRightPane('profile');assert.equal(f.nodes['bot-associations-panel'].hidden,true);
+  f.context.closeBotRightPane();assert.equal(f.document.activeElement,f.nodes['btn-bot-files']);
+  f.context.openBotRightPane('related','btn-bot-sessions');assert.equal(f.nodes['bot-right-pane'].dataset.activeTab,'sessions');
+  assert.equal(f.nodes['bot-associations-panel'].getAttribute('aria-labelledby'),'bot-pane-tab-sessions');
+});
+test('three pane tabs cycle Left/Right, Home/End and Escape without changing the Bot or drafts',()=>{
+  const f=indexFixture(),before=plain(f.state.boardDrafts);f.context.openBotRightPane('sessions','btn-bot-sessions');
+  const key=(tab,key)=>f.tabs[tab].events.keydown[0]({key,preventDefault(){}});
+  key(0,'ArrowRight');assert.equal(f.nodes['bot-right-pane'].dataset.activeTab,'files');assert.equal(f.document.activeElement,f.tabs[1]);
+  key(1,'ArrowRight');assert.equal(f.state.configOpen,true);assert.equal(f.document.activeElement,f.tabs[2]);
+  key(2,'ArrowRight');assert.equal(f.nodes['bot-right-pane'].dataset.activeTab,'sessions');
+  key(0,'ArrowLeft');assert.equal(f.document.activeElement,f.tabs[2]);key(2,'Home');assert.equal(f.document.activeElement,f.tabs[0]);
+  key(0,'End');assert.equal(f.document.activeElement,f.tabs[2]);
+  f.nodes['bot-right-pane'].events.keydown[0]({key:'Escape',preventDefault(){}});assert.equal(f.nodes['bot-right-pane'].hidden,true);
+  assert.equal(f.state.activeId,'a');assert.deepEqual(f.state.boardDrafts,before);assert.equal(f.document.activeElement,f.nodes['btn-bot-sessions']);
+});
+
+test('obsolete buttons from another projection cannot navigate or alter the current selection',async()=>{
+  const f=associationFixture(),work=f.sync();await turn();f.control.calls[0].resolve(f.reply(0,{files:[{id:'file-a',name:'File A'}]}));await work;
+  const oldThread=f.mount.querySelectorAll('[data-bot-related-thread]')[0];
+  f.mount.dataset.mode='files';await f.sync();oldThread.events.click[0]();assert.deepEqual(f.control.opened,[]);assert.equal(f.mount.dataset.mode,'files');
+});
+test('Bot changes retain the files projection while replacing only authorized Bot data',async()=>{
+  const f=associationFixture();f.mount.dataset.mode='files';let work=f.sync();await turn();f.control.calls[0].resolve(f.reply(0,{files:[{id:'a-only',name:'A ONLY'}]}));await work;
+  f.control.botId='b';work=f.sync();await turn();assert(!f.mount.textContent.includes('A ONLY'));
+  f.control.calls[1].resolve(f.reply(1,{files:[{id:'b-only',name:'B ONLY'}]}));await work;
+  assert.equal(f.mount.dataset.mode,'files');assert(f.mount.textContent.includes('B ONLY'));assert(!f.mount.textContent.includes('session'));assert(!f.mount.textContent.includes('A ONLY'));
 });
