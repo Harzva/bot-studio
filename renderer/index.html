@@ -883,7 +883,13 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <div class="ob-sidebar-window-space">
       <div id="sidebar-bot-tools">
         <button type="button" id="btn-search-bots" aria-controls="sidebar-bot-searchbar" aria-expanded="false" aria-label="搜索 Bot" title="搜索 Bot" data-i18n-aria-label-zh="搜索 Bot" data-i18n-aria-label-en="Search Bots" data-i18n-title-zh="搜索 Bot" data-i18n-title-en="Search Bots"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
+        <button type="button" id="btn-sidebar-filter" aria-expanded="false" aria-controls="sidebar-group-filter" aria-label="列表显示" title="列表显示" data-i18n-aria-label-zh="列表显示" data-i18n-aria-label-en="Visible groups" data-i18n-title-zh="列表显示" data-i18n-title-en="Visible groups"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h11M4 18h6"/></svg></button>
+        <button type="button" id="btn-sidebar-suggest" aria-haspopup="dialog" aria-controls="sidebar-group-preview" aria-label="智能分组" title="智能分组" data-i18n-aria-label-zh="智能分组" data-i18n-aria-label-en="Suggest Bot groups" data-i18n-title-zh="智能分组" data-i18n-title-en="Suggest Bot groups"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m4 20 11-11 2 2L6 22zm13-18 .9 3.1L21 6l-3.1.9L17 10l-.9-3.1L13 6l3.1-.9zM7 3l.6 2.4L10 6l-2.4.6L7 9l-.6-2.4L4 6l2.4-.6z"/></svg></button>
         <button type="button" id="btn-sidebar-create" aria-controls="sidebar-create-menu" aria-haspopup="menu" aria-expanded="false" aria-label="新建" title="新建" data-i18n-aria-label-zh="新建" data-i18n-aria-label-en="Create" data-i18n-title-zh="新建" data-i18n-title-en="Create"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 5v14M5 12h14"/></svg></button>
+        <div id="sidebar-group-filter" aria-labelledby="btn-sidebar-filter" role="group" hidden>
+          <div class="sidebar-filter-heading"><strong data-i18n-zh="列表显示" data-i18n-en="Visible groups">列表显示</strong><button type="button" data-show-all-groups data-i18n-zh="显示全部" data-i18n-en="Show all">显示全部</button></div>
+          <div data-sidebar-filter-options></div>
+        </div>
         <div id="sidebar-create-menu" role="menu" aria-labelledby="btn-sidebar-create" hidden>
           <button type="button" role="menuitem" id="btn-new-bot" data-sidebar-create="bot" data-i18n-zh="新建 Bot" data-i18n-en="New Bot">新建 Bot</button>
           <button type="button" role="menuitem" data-sidebar-create="group" data-i18n-zh="新建分组" data-i18n-en="New group">新建分组</button>
@@ -1653,11 +1659,22 @@ node integrations/channels/weixin.mjs login</code></pre>
     <button type="button" class="app-recording-send" id="app-recording-send" hidden></button>
   </div>
 </aside>
+<dialog id="sidebar-group-preview" aria-labelledby="sidebar-preview-title">
+  <h2 id="sidebar-preview-title" data-sg-title></h2>
+  <p data-sg-status role="status" aria-live="polite"></p>
+  <div data-sg-list></div>
+  <div class="sidebar-group-actions">
+    <button type="button" data-sg-cancel data-i18n-zh="取消" data-i18n-en="Cancel">取消</button>
+    <button type="button" data-sg-retry data-i18n-zh="重新生成" data-i18n-en="Try again">重新生成</button>
+    <button type="button" data-sg-apply data-i18n-zh="采用方案" data-i18n-en="Apply groups">采用方案</button>
+  </div>
+</dialog>
 <dialog id="sidebar-bot-group-editor" aria-labelledby="sidebar-group-title">
   <form>
     <h2 id="sidebar-group-title"></h2>
     <label><span data-i18n-zh="分组" data-i18n-en="Group">分组</span><select id="sidebar-group-choice"></select></label>
     <label><span data-i18n-zh="分组名称" data-i18n-en="Group name">分组名称</span><input type="text" id="sidebar-group-name" maxlength="64" autocomplete="off"></label>
+    <label id="sidebar-group-pin-label" hidden><input type="checkbox" id="sidebar-group-pin"><span data-i18n-zh="置顶分组" data-i18n-en="Pin group">置顶分组</span></label>
     <div class="sidebar-group-actions">
       <button type="button" id="sidebar-group-delete" data-i18n-zh="解散分组" data-i18n-en="Dissolve group" hidden>解散分组</button>
       <button type="button" id="sidebar-group-cancel" data-i18n-zh="取消" data-i18n-en="Cancel">取消</button>
@@ -1756,6 +1773,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-human-team.js"></script>
 <script src="openbot-local-discovery.js"></script>
 <script src="openbot-workspace-plan.js"></script>
+<script src="openbot-sidebar-group-preview.js"></script>
 <script src="openbot-unified-workspace.js"></script>
 <script src="openbot-project-watch.js"></script>
 <script src="openbot-project-collaboration.js"></script>
@@ -3151,12 +3169,16 @@ function refreshBotInteractions(snapshot){
 // This is a local navigation preference. Space membership is always projected first.
 var sidebarOrganizationKey = 'openbot.sidebar.organization.v1';
 var sidebarGroupTarget = null;
+var sidebarGroupPreview = null;
+var UNGROUPED_SIDEBAR_ID = '@ungrouped';
 function readSidebarOrganization(){
   var saved;
   try { saved = JSON.parse(localStorage.getItem(sidebarOrganizationKey)); } catch (_) {}
   saved = saved || {};
   return {
     pins: Array.isArray(saved.pins) ? Array.from(new Set(saved.pins.filter(function(id){ return typeof id === 'string'; }))) : (state.primaryBotId ? [state.primaryBotId] : []),
+    hiddenGroups: Array.isArray(saved.hiddenGroups) ? saved.hiddenGroups.filter(function(id){return typeof id==='string';}) : [],
+    ungroupedCollapsed: saved.ungroupedCollapsed===true,
     groups: Array.isArray(saved.groups) ? saved.groups.filter(function(g){ return g && typeof g.id === 'string' && typeof g.name === 'string' && Array.isArray(g.botIds); }) : []
   };
 }
@@ -3186,21 +3208,84 @@ function renderBotSections(bots, renderRow, projection, listView){
   var pinned = org.pins.map(function(id){return byId.get(id);}).filter(Boolean);
   var used = new Set(pinned.map(function(bot){return bot.id;}));
   var html = pinned.length ? '<div id="sidebar-pinned-bots" role="group" aria-label="'+tr('置顶 Bot','Pinned Bots')+'">'+pinned.map(function(bot){return renderRow(bot,true);}).join('')+'</div>' : '';
-  var visibleGroups=0;
-  org.groups.forEach(function(group){
+  var groups=sidebarScopedGroups(org,bots,projection);
+  function section(group, members, editable){
+    if(org.hiddenGroups.includes(group.id))return '';
+    if(query && !members.length)return '';
+    var id=esc(group.id), collapsed=group.collapsed===true;
+    var folder='<span class="bot-group-symbol" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.35"><path d="M2.5 5.5h5.1l1.8 2h8.1v8.3h-15z"/></svg>'+
+      (group.pinned?'<span class="bot-group-pin"><svg viewBox="0 0 16 16" fill="currentColor"><path d="m9 1 5 5-2 .6-2 2 .2 2-1 1L6.7 9 3 13l-.8-.8L6 8.3 3.5 5.8l1-1L6.6 5l2-2z"/></svg></span>':'')+'</span>';
+    var label=(group.pinned?tr('已置顶分组，','Pinned group, '):'')+group.name;
+    return '<section class="bot-list-group'+(editable?'':' bot-list-group--ungrouped')+'" data-group-id="'+(editable?id:'')+'" data-group-pinned="'+Boolean(group.pinned)+'"><div class="bot-group-heading-row"><h3 class="bot-list-group-heading"><button type="button" data-collapse-sidebar-group="'+id+'" aria-label="'+esc(label)+'" aria-expanded="'+(!collapsed)+'"><span class="bot-group-chevron" aria-hidden="true"></span>'+folder+'<span>'+esc(group.name)+'</span></button></h3>'+
+      (editable?'<button type="button" class="bot-group-manage" data-edit-sidebar-group="'+id+'" aria-label="'+esc(tr('管理分组 ','Manage group ')+group.name)+'">⋯</button>':'')+'</div>'+
+      (collapsed?'':members.map(function(bot){return renderRow(bot,false);}).join(''))+'</section>';
+  }
+  groups.forEach(function(group){
     var members=matches.filter(function(bot){return !used.has(bot.id) && group.botIds.includes(bot.id);});
-    var emptyLocal=projection.mode==='all' && !query && !group.botIds.some(function(id){return botById(id);});
-    if (!members.length && !emptyLocal) return;
-    visibleGroups+=1;
     members.forEach(function(bot){used.add(bot.id);});
-    html+='<section class="bot-list-group" data-group-id="'+esc(group.id)+'"><h3 class="bot-list-group-heading"><button type="button" data-edit-sidebar-group="'+esc(group.id)+'" title="'+esc(tr('管理分组','Manage group'))+'">'+esc(group.name)+'</button></h3>'+members.map(function(bot){return renderRow(bot,false);}).join('')+'</section>';
+    html+=section(group,members,true);
   });
   var remaining=matches.filter(function(bot){return !used.has(bot.id);});
   if(remaining.length){
-    var hasGroups=visibleGroups>0;
-    html+='<section class="bot-list-group bot-list-group--ungrouped" data-group-id="">'+(hasGroups?'<h3 class="bot-list-group-heading">'+tr('未分组','Ungrouped')+'</h3>':'')+remaining.map(function(bot){return renderRow(bot,false);}).join('')+'</section>';
+    if(groups.length || org.ungroupedCollapsed){
+      html+=section({id:UNGROUPED_SIDEBAR_ID,name:tr('未分组','Ungrouped'),collapsed:org.ungroupedCollapsed},remaining,false);
+    } else if(!org.hiddenGroups.includes(UNGROUPED_SIDEBAR_ID)){
+      html+='<section class="bot-list-group bot-list-group--ungrouped" data-group-id="">'+remaining.map(function(bot){return renderRow(bot,false);}).join('')+'</section>';
+    }
   }
   return html;
+}
+function sidebarScopedGroups(org,bots,projection){
+  var ids=new Set(bots.map(function(b){return b.id;}));
+  return org.groups.filter(function(g){
+    return g.botIds.some(function(id){return ids.has(id);}) || (projection.mode==='all' && !g.botIds.some(function(id){return botById(id);}));
+  }).sort(function(a,b){return Number(b.pinned===true)-Number(a.pinned===true);});
+}
+function sidebarGroupingContext(){
+  var projection=botScopeProjection(), allowed=new Set(projection.visibleBotIds||[]), hidden=new Set(normalizeHiddenBotIds(state.hiddenBotIds));
+  var bots=state.bots.filter(function(bot){return allowed.has(bot.id) && !hidden.has(bot.id);});
+  var ids=new Set(bots.map(function(bot){return bot.id;})), org=readSidebarOrganization();
+  var assignments=org.groups.map(function(group){
+    return [group.id, group.name, group.botIds.filter(function(id){ return ids.has(id); }).sort()];
+  }).filter(function(group){ return group[2].length; });
+  var brain=botById(state.primaryBotId);
+  return {scope:{mode:projection.mode,spaceId:projection.mode==='space'?state.activeSpaceId:''},
+    scopeLabel:projection.mode==='space'?spaceLabel():tr('全部 Bot','All Bots'),
+    brain:{id:brain?brain.id:'',name:brain?brain.name:''},bots:bots.map(function(b){return {id:b.id,name:b.name};}),
+    assignmentsKey:JSON.stringify(assignments),language:document.documentElement.lang.startsWith('en')?'en':'zh'};
+}
+function applySidebarGroupProposal(groups,expected){
+  var current=sidebarGroupingContext();
+  var ids=new Set(current.bots.map(function(b){return b.id;}));
+  if(current.assignmentsKey!==expected.assignmentsKey || current.scope.mode!==expected.scope.mode || current.scope.spaceId!==expected.scope.spaceId ||
+     current.brain.id!==expected.brain.id || ids.size!==expected.bots.length || expected.bots.some(function(b){return !ids.has(b.id);}))
+    throw new Error(tr('当前列表已变化，请重新生成建议。','The list has changed. Generate a new suggestion.'));
+  var org=readSidebarOrganization(), formerlyOccupied=new Set();
+  org.groups.forEach(function(g){if(g.botIds.some(function(id){return ids.has(id);}))formerlyOccupied.add(g.id);g.botIds=g.botIds.filter(function(id){return !ids.has(id);});});
+  groups.forEach(function(proposed){
+    var existing=org.groups.find(function(g){return g.name.toLocaleLowerCase()===proposed.name.toLocaleLowerCase();});
+    if(!existing){existing={id:crypto.randomUUID(),name:proposed.name,botIds:[]};org.groups.push(existing);}
+    existing.botIds.push(...proposed.botIds);
+  });
+  org.groups=org.groups.filter(function(g){return g.botIds.length || !formerlyOccupied.has(g.id);});
+  var remaining=new Set(org.groups.map(function(g){return g.id;}).concat(UNGROUPED_SIDEBAR_ID));
+  org.hiddenGroups=org.hiddenGroups.filter(function(id){return remaining.has(id);});
+  if(!writeSidebarOrganization(org))throw new Error(tr('保存分组失败','Could not save groups'));
+}
+function closeSidebarFilter(focus){
+  $('#sidebar-group-filter').hidden=true; $('#btn-sidebar-filter').setAttribute('aria-expanded','false');
+  if(focus)$('#btn-sidebar-filter').focus();
+}
+function updateSidebarFilter(){
+  var filter=$('#sidebar-group-filter'),button=$('#btn-sidebar-filter'),org=readSidebarOrganization();
+  button.classList.toggle('has-group-filter',org.hiddenGroups.length>0);
+  if(filter.hidden)return;
+  var oldFocus=document.activeElement?.dataset.sidebarFilterGroup;
+  var ctx=sidebarGroupingContext(),list=sidebarScopedGroups(org,ctx.bots,ctx.scope).map(function(g){return {id:g.id,name:g.name};});
+  list.push({id:UNGROUPED_SIDEBAR_ID,name:tr('未分组','Ungrouped')});
+  var options=filter.querySelector('[data-sidebar-filter-options]');
+  options.innerHTML=list.map(function(g){return '<label><input type="checkbox" data-sidebar-filter-group="'+esc(g.id)+'" '+(org.hiddenGroups.includes(g.id)?'':'checked')+'><span>'+esc(g.name)+'</span></label>';}).join('');
+  if(oldFocus)Array.from(options.querySelectorAll('input')).find(function(el){return el.dataset.sidebarFilterGroup===oldFocus;})?.focus();
 }
 function closeSidebarCreateMenu(restore){
   $('#sidebar-create-menu').hidden=true; $('#btn-sidebar-create').setAttribute('aria-expanded','false');
@@ -3231,12 +3316,44 @@ function showSidebarGroupEditor(target){
   name.parentElement.hidden=choice.value!=='new';
   name.value=editing?editing.name:''; name.setCustomValidity('');
   $('#sidebar-group-delete').hidden=!editing;
+  $('#sidebar-group-pin-label').hidden=!editing; $('#sidebar-group-pin').checked=Boolean(editing && editing.pinned);
   dialog.showModal();
   (target.bot ? choice : name).focus();
 }
 function bindSidebarOrganization(){
   var search=$('#sidebar-bot-search'), menu=$('#sidebar-create-menu'), create=$('#btn-sidebar-create'), dialog=$('#sidebar-bot-group-editor');
   var choice=$('#sidebar-group-choice'), name=$('#sidebar-group-name');
+  var filter=$('#sidebar-group-filter'), filterButton=$('#btn-sidebar-filter');
+  filterButton.addEventListener('click',function(){
+    if(!filter.hidden){closeSidebarFilter(true);return;}
+    if(unifiedWorkspaceController) unifiedWorkspaceController.setView('bots');
+    closeSidebarCreateMenu(false);
+    filter.hidden=false;
+    filterButton.setAttribute('aria-expanded','true');
+    updateSidebarFilter();
+    filter.querySelector('input')?.focus();
+  });
+  filter.addEventListener('change',function(e){
+    var id=e.target.dataset.sidebarFilterGroup;if(!id)return;
+    var org=readSidebarOrganization();org.hiddenGroups=org.hiddenGroups.filter(function(x){return x!==id;});if(!e.target.checked)org.hiddenGroups.push(id);
+    writeSidebarOrganization(org);
+  });
+  filter.querySelector('[data-show-all-groups]').addEventListener('click',function(){
+    var org=readSidebarOrganization();
+    var local=new Set(Array.from(filter.querySelectorAll('[data-sidebar-filter-group]'),function(input){ return input.dataset.sidebarFilterGroup; }));
+    org.hiddenGroups=org.hiddenGroups.filter(function(id){ return !local.has(id); });
+    writeSidebarOrganization(org);
+  });
+  filter.addEventListener('keydown',function(e){if(e.key==='Escape'){e.preventDefault();closeSidebarFilter(true);}});
+  document.addEventListener('pointerdown',function(e){if(!filter.hidden && !filter.contains(e.target) && !filterButton.contains(e.target))closeSidebarFilter(false);});
+  document.addEventListener('focusin',function(e){if(!filter.hidden && !filter.contains(e.target) && e.target!==filterButton)closeSidebarFilter(false);});
+  $('#btn-sidebar-suggest').addEventListener('click',function(){
+    if(unifiedWorkspaceController) unifiedWorkspaceController.setView('bots');
+  });
+  if(window.OpenBotSidebarGroupPreview)sidebarGroupPreview=window.OpenBotSidebarGroupPreview.mount({
+    dialog:$('#sidebar-group-preview'),trigger:$('#btn-sidebar-suggest'),getContext:sidebarGroupingContext,
+    request:function(input){return bridge.suggestSidebarBotGroups(input);},apply:applySidebarGroupProposal,tr:tr
+  });
   $('#btn-search-bots').addEventListener('click',function(){toggleSidebarSearch($('#sidebar-bot-searchbar').hidden);});
   search.addEventListener('input',renderSidebar);
   search.addEventListener('keydown',function(e){
@@ -3266,7 +3383,9 @@ function bindSidebarOrganization(){
   name.addEventListener('input',function(){name.setCustomValidity('');});
   $('#sidebar-group-cancel').addEventListener('click',function(){dialog.close();});
   $('#sidebar-group-delete').addEventListener('click',function(){
-    var org=readSidebarOrganization(); org.groups=org.groups.filter(function(g){return g.id!==sidebarGroupTarget.group;});
+    var org=readSidebarOrganization();
+    org.groups=org.groups.filter(function(g){return g.id!==sidebarGroupTarget.group;});
+    org.hiddenGroups=org.hiddenGroups.filter(function(id){return id!==sidebarGroupTarget.group;});
     if(writeSidebarOrganization(org))dialog.close();
   });
   dialog.addEventListener('close',function(){
@@ -3286,6 +3405,7 @@ function bindSidebarOrganization(){
       var group=duplicate||org.groups.find(function(g){return g.id===t.group;});
       if(!group){group={id:crypto.randomUUID(),name:label,botIds:[]};org.groups.push(group);}
       if(!duplicate)group.name=label;
+      if(t.group)group.pinned=$('#sidebar-group-pin').checked;
       dest=group.id;
     }
     if(t.bot)org.groups.forEach(function(g){g.botIds=g.botIds.filter(function(id){return id!==t.bot;});if(g.id===dest)g.botIds.push(t.bot);});
@@ -3294,6 +3414,15 @@ function bindSidebarOrganization(){
   $('#bot-list').addEventListener('click',function(e){
     var heading=e.target.closest('[data-edit-sidebar-group]');
     if(heading){showSidebarGroupEditor({group:heading.dataset.editSidebarGroup});return;}
+    var disclosure=e.target.closest('[data-collapse-sidebar-group]');
+    if(disclosure){
+      var id=disclosure.dataset.collapseSidebarGroup,org=readSidebarOrganization();
+      if(id===UNGROUPED_SIDEBAR_ID)org.ungroupedCollapsed=!org.ungroupedCollapsed;
+      else{var group=org.groups.find(function(g){return g.id===id;});if(!group)return;group.collapsed=!group.collapsed;}
+      writeSidebarOrganization(org);
+      Array.from($('#bot-list').querySelectorAll('[data-collapse-sidebar-group]')).find(function(el){return el.dataset.collapseSidebarGroup===id;})?.focus();
+      return;
+    }
     var act=e.target.closest('[data-sidebar-action]');if(!act)return;
     var id=act.closest('.bot-item').dataset.id; closeBotRelationsMenus(false);
     if(act.dataset.sidebarAction==='group'){showSidebarGroupEditor({bot:id});return;}
@@ -3331,6 +3460,12 @@ function renderSidebar(){
     bots = bots.filter(function(bot){ return hiddenIds.indexOf(bot.id) < 0; });
   }
   document.body.dataset.botListView = listView;
+  var groupToolsAvailable = projection.mode!=='jarvis' && listView==='visible';
+  $('#btn-sidebar-filter').disabled=!groupToolsAvailable;
+  $('#btn-sidebar-suggest').disabled=!groupToolsAvailable || bots.length<1;
+  if(!groupToolsAvailable)closeSidebarFilter(false);
+  updateSidebarFilter();
+  if(sidebarGroupPreview)sidebarGroupPreview.refresh();
   var listLabel = $('#bot-list');
   if(listLabel){
     var context=projection.mode==='space'?' · '+spaceLabel():'';

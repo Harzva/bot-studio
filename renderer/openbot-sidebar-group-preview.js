@@ -8,7 +8,7 @@
     return {
       scope: { mode: value?.scope?.mode, spaceId: value?.scope?.spaceId },
       brain: value?.brain && { id: value.brain.id, name: value.brain.name },
-      bots, assignmentsKey: value?.assignmentsKey, language: value?.language
+      bots, scopeLabel: value?.scopeLabel, assignmentsKey: value?.assignmentsKey, language: value?.language
     };
   }
 
@@ -140,7 +140,9 @@
       }
       draft = { groups, revision: response.scopeRevision };
       renderPreview(groups);
-      paint('ready', tr(name + ' 的建议已就绪。请核对每个 Bot 的归属。', 'Review the assignments suggested by ' + name + '.'));
+      const scope = base.scopeLabel || tr('当前范围', 'Current scope');
+      paint('ready', tr(name + ' 为「' + scope + '」中的 ' + base.bots.length + ' 个 Bot 给出了分组建议。',
+        name + ' suggested groups for ' + base.bots.length + ' Bots in ' + scope + '.'));
     }
 
     function close() {
