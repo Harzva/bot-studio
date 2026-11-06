@@ -40,10 +40,10 @@ const LIMIT = 8 * 1024 * 1024;
 // never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-organized-bot-sidebar-20261106-r11-local-candidate",
-  "uiSourceCommit": "06863626efbedad4e604b0437c45c5ad83a48577",
-  "kernelSourceCommit": "06863626efbedad4e604b0437c45c5ad83a48577",
-  "installedSourceSha256": "dcfad4c7019c36169b6b90327ba0881d4e2cfdfd63386205386d4fb64f20d101"
+  "id": "openbot-personal-sidebar-chats-20261106-local-candidate",
+  "uiSourceCommit": "bec4a915676c5c88819a736b53c9fdda9414f1a1",
+  "kernelSourceCommit": "bec4a915676c5c88819a736b53c9fdda9414f1a1",
+  "installedSourceSha256": "b36d08d4bb5bb54c55e4893c04f5261e0c0eeeae20233d8cce9184d3c40f103d"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
@@ -538,7 +538,8 @@ const FILES = Object.freeze([
   "renderer/openbot-session-execution.css",
   "renderer/openbot-composer-style.js",
   "renderer/openbot-composer-display.js",
-  "renderer/openbot-voice-display-control.js"
+  "renderer/openbot-voice-display-control.js",
+  "renderer/openbot-sidebar-chat-shortcuts.js"
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);

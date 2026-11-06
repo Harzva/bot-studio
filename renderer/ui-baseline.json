@@ -1,11 +1,11 @@
 {
   "schema": 2,
-  "id": "openbot-organized-bot-sidebar-20261106-r11-local-candidate",
-  "uiSourceCommit": "06863626efbedad4e604b0437c45c5ad83a48577",
-  "kernelSourceCommit": "06863626efbedad4e604b0437c45c5ad83a48577",
-  "installedSourceSha256": "dcfad4c7019c36169b6b90327ba0881d4e2cfdfd63386205386d4fb64f20d101",
+  "id": "openbot-personal-sidebar-chats-20261106-local-candidate",
+  "uiSourceCommit": "bec4a915676c5c88819a736b53c9fdda9414f1a1",
+  "kernelSourceCommit": "bec4a915676c5c88819a736b53c9fdda9414f1a1",
+  "installedSourceSha256": "b36d08d4bb5bb54c55e4893c04f5261e0c0eeeae20233d8cce9184d3c40f103d",
   "files": {
-    "renderer/openbot-account-sidebar.js": "811873a2576ac6e7b1d445d4764d5676c6f207c7004908cbeee4ca99c51b91da",
+    "renderer/openbot-account-sidebar.js": "8f97544051d1fbb35f829a112772551333b09bfd3ea066d69d795d8f416ba641",
     "renderer/openbot-account-sidebar.css": "0203c4be9b026e5b939a61914f86e4d1f90bf257d0dc4f8f80fa6275490133f4",
     "renderer/openbot-platform-account.js": "763647a0c3ea0fd2c26314da12fafcc4924147b58dcc152390f181a749b57316",
     "renderer/openbot-platform-account.css": "d1af6f80db29d21f8f29f43ad71ee5aac9e5089c5a585aeb9962f34126170953",
@@ -36,8 +36,8 @@
     "renderer/openbot-team-mode.css": "42c6b04dcb24d9981baad56b5cd2a6c548e930936a35d73678f93489df5ce371",
     "renderer/openbot-bot-dashboard.js": "2c2876e31cc50e49eab5d70ef9dc46fcbcbac9c4c01bc460d920482e91ee66bd",
     "renderer/openbot-bot-dashboard.css": "ae3c435c5225cf975afcc41e387c036906d4fce4068d630e231c68e5e1388358",
-    "renderer/openbot-meetings.js": "58710f9cde3459cfe017925f8e08d96bff05a103df9d81f39d5f8f37330e8532",
-    "renderer/openbot-meetings.css": "55197874ce0ad55680ce09f57f5fdbfe2556333ed828f3fd8f027075718982fe",
+    "renderer/openbot-meetings.js": "cc2688c7cf398eb21217e07a52615fd989a2b6fb1b2090978af9eb1c6845f1d9",
+    "renderer/openbot-meetings.css": "6abf91fd800f74e9297276df5d2a613c5618539d96c21533cde2110d20cb0507",
     "renderer/phone-connect.html": "a09cfedffa7f95e60cc47838188c139f70ae3549f63413cb8ee2faaa7a340173",
     "renderer/org-chart-model.js": "21d990c62d510502c5893863231d828ec451d4f40059be51dcecb471fa0f9bea",
     "renderer/openbot-org-chart.js": "c04b50386498af281949d3af99eac993431bf95c42e9cafb298442a27d3aedd2",
@@ -151,7 +151,7 @@
     "renderer/openbot-magpie.js": "14a063b2cecbaf6ab6838d05b2b71e9d674cd76e16b06b13058c88fdac0f601f",
     "renderer/openbot-project-collaboration.css": "aebd2317c3c257cebcc7a30d30de625e1d2c31270c524425a0009c0801dd8e3b",
     "renderer/openbot-project-collaboration.js": "f508f4440e6d7bc77b49df7d9b18613f15cde6da69f67729e4678a7032a5703f",
-    "renderer/openbot-unified-workspace.css": "3298e684a9fa9e9738307d6d0786480ee0cb9d256471f120043c5bb0ad2af95e",
+    "renderer/openbot-unified-workspace.css": "aa1c5e92cc53aee8646811b0656d2681185af6eeda3684918aae8979bc5661f6",
     "renderer/openbot-unified-workspace.js": "4a3b111732b53b128377155f99e9c4c2fccb2ab1e2ba4b97aa037d38b6e505e1",
     "src/bot-role-labels.js": "72b5463c8d5c0200d24cea5291375312746008757372bb0f91fce2f8852f9fb3",
     "renderer/openbot-role-label-settings.css": "e486b90df5da244e205261eadf7951140827fafd96b88159a7dd82e2a2c8ffc2",
@@ -494,7 +494,8 @@
     "renderer/openbot-session-execution.css": "11baae815875955e163b25dfb23445450c76d9832d6b51f041db086f9a7b3468",
     "renderer/openbot-composer-style.js": "5539fc48f0ed4eae9cd2c5aa195a3e3c65b91b8e854ad7c477fc2ab41a0e6459",
     "renderer/openbot-composer-display.js": "49299eb0a993bb641ae662c7d443ba5ea375c6ba699e77757605179bcef60f3a",
-    "renderer/openbot-voice-display-control.js": "6ecfe084abc19022901e824f00967d7ddb67f828b90c841327bf93d585637783"
+    "renderer/openbot-voice-display-control.js": "6ecfe084abc19022901e824f00967d7ddb67f828b90c841327bf93d585637783",
+    "renderer/openbot-sidebar-chat-shortcuts.js": "3f9ab198d878381db9426ac38a35e26f7cdc459a729bcedaea19d83f3feba15c"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
@@ -503,7 +504,7 @@
   },
   "externalResources": {
     "file": "renderer/index.html",
-    "tags": 166,
-    "sha256": "ef0e93c5d021ccfc8a5694ae6833922c8a6ecdd12b5db974343cde6a2d2a5ba4"
+    "tags": 167,
+    "sha256": "6e60dca79f507d4669519d57848cacbcaa15ba2e5ec7978dc6b325619c481f22"
   }
 }
