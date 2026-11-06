@@ -161,6 +161,7 @@ const EXPECTED_LEGACY = Object.freeze([
   "renderer/openbot-project-collaboration.js",
   "renderer/openbot-unified-workspace.css",
   "renderer/openbot-sidebar-chat-shortcuts.js",
+  "renderer/openbot-sidebar-room-layout.js",
   "renderer/openbot-sidebar-sort.js",
   "renderer/openbot-sidebar-group-preview.js",
   "renderer/openbot-unified-workspace.js",
@@ -531,11 +532,11 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('combined local candidate validates schema2; joint native acceptance is separate', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, 'openbot-sidebar-avatar-20261106-r15.3-local-candidate');
-  assert.equal(result.uiSourceCommit, 'f03e7d76180c242b05025d45a21ceae85467828e');
+  assert.equal(result.id, 'openbot-sidebar-group-chats-20261106-r16');
+  assert.equal(result.uiSourceCommit, '97abfca7e2065485ce72294976134af4e0e618cd');
   assert.equal(result.kernelSourceCommit, result.uiSourceCommit);
-  assert.equal(result.installedSourceSha256, 'aebe0499c33f4d9fca4853d5d35e909dec0fd8b1dc6865e26d18de3e39c40f3d');
-  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 493); assert.equal(result.externalResourceTags, 169);
+  assert.equal(result.installedSourceSha256, '0191bb2697e0d88e29972b4fa78e930804efe089db2ddbc13aa1bcd95085aae1');
+  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 494); assert.equal(result.externalResourceTags, 170);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
