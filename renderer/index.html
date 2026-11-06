@@ -879,16 +879,10 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <body>
 <script>if(navigator.userAgent.indexOf('Electron')>-1){document.body.classList.add('desktop');}</script>
 <div id="app">
-  <aside id="sidebar">
+  <aside id="sidebar" aria-label="Bot 导航" data-i18n-aria-label-zh="Bot 导航" data-i18n-aria-label-en="Bot navigation">
     <div class="ob-sidebar-window-space" aria-hidden="true"></div>
-    <div class="brand ob-sidebar-brand">
-      <div class="logo" aria-hidden="true"><img src="assets/openbot-mark.svg" width="32" height="24" alt=""></div>
-      <div class="name">OpenBot</div>
-      <div class="tag" id="app-ver"></div>
-    </div>
     <div data-openbot-unified-workspace-sidebar></div>
-    <div class="side-section-head"><div class="side-label" id="bot-list-label" data-i18n-zh="机器人" data-i18n-en="Bots">机器人</div><button class="new-bot-btn" id="btn-new-bot" aria-label="新建机器人" title="新建机器人" data-i18n-aria-label-zh="新建机器人" data-i18n-aria-label-en="New Bot" data-i18n-title-zh="新建机器人" data-i18n-title-en="New Bot" data-i18n-zh="新建机器人" data-i18n-en="New Bot">新建机器人</button></div>
-    <div id="bot-list"></div>
+    <div id="bot-list" role="navigation" aria-label="机器人" data-i18n-aria-label-zh="机器人" data-i18n-aria-label-en="Bots"></div>
     <div class="side-navigation" aria-label="应用操作" data-i18n-aria-label-zh="应用操作" data-i18n-aria-label-en="App actions">
       <button class="side-action" id="btn-hidden-bots" type="button" aria-pressed="false" hidden data-i18n-zh="隐藏空间" data-i18n-en="Hidden Bots">隐藏空间</button>
       <button class="side-action" id="btn-cloud" title="连接云端" data-i18n-title-zh="连接云端" data-i18n-title-en="Connect cloud" data-i18n-zh="连接云端" data-i18n-en="Connect cloud">连接云端</button>
@@ -898,6 +892,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <div class="side-footer"><span id="browser-demo-note" data-i18n-zh="浏览器模式仅供演示；真实接入请用桌面版" data-i18n-en="Browser demo only. Use the desktop app for real connections.">浏览器模式仅供演示；真实接入请用桌面版</span></div>
     <div class="ob-sidebar-account-footer">
       <div id="ob-sidebar-account"></div>
+      <button class="new-bot-btn" id="btn-new-bot" aria-label="新建机器人" title="新建机器人" data-i18n-aria-label-zh="新建机器人" data-i18n-aria-label-en="New Bot" data-i18n-title-zh="新建机器人" data-i18n-title-en="New Bot" data-i18n-zh="新建机器人" data-i18n-en="New Bot">新建机器人</button>
       <button type="button" id="btn-human-team" title="小组协作" aria-label="小组协作" data-i18n-title-zh="小组协作" data-i18n-title-en="Group collaboration" data-i18n-aria-label-zh="小组协作" data-i18n-aria-label-en="Group collaboration">小组协作</button>
     </div>
   </aside>
@@ -1181,6 +1176,10 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <label class="setting-row preference-switch" data-setting="桌面悬浮伙伴" data-setting-control="set-desktop-companion" data-setting-keywords="宠物 pet 机器人 形象"><span class="preference-switch-main"><span class="preference-switch-title" id="set-pet-label" data-i18n-zh="桌面悬浮伙伴" data-i18n-en="Desktop companion">桌面悬浮伙伴</span><span class="preference-switch-note" id="set-pet-note" data-i18n-zh="跟随当前 Bot，收起不会停止任务。仅桌面版可用。" data-i18n-en="Follows the current Bot. Hiding it does not stop tasks. Desktop app only.">跟随当前 Bot，收起不会停止任务。仅桌面版可用。</span></span><input type="checkbox" role="switch" id="set-desktop-companion" aria-labelledby="set-pet-label" aria-describedby="set-pet-note"></label>
     <div class="setting-row" data-setting="陪伴方式" data-setting-control="set-companion-mode" data-setting-keywords="宠物 pet 安静 自然 活泼 动画"><div class="setting-copy"><label for="set-companion-mode" data-i18n-zh="陪伴方式" data-i18n-en="Companion style">陪伴方式</label><p id="set-companion-mode-note" data-i18n-zh="只改变界面互动，不改变 Bot 人设、模型或权限。" data-i18n-en="Only changes interface interactions, without changing the Bot&#x27;s persona, model or permissions.">只改变界面互动，不改变 Bot 人设、模型或权限。</p></div><select class="t" id="set-companion-mode" aria-describedby="set-companion-mode-note"><option value="quiet" data-i18n-zh="安静" data-i18n-en="Quiet">安静</option><option value="natural" data-i18n-zh="自然" data-i18n-en="Natural">自然</option><option value="lively" data-i18n-zh="活泼" data-i18n-en="Lively">活泼</option></select></div>
     </div></section>
+    <section class="settings-section" id="app-about" aria-labelledby="app-about-heading" data-setting="关于" data-setting-keywords="关于 OpenBot 版本 About version">
+      <h4 id="app-about-heading" data-i18n-zh="关于 OpenBot" data-i18n-en="About OpenBot">关于 OpenBot</h4>
+      <div class="setting-row"><span data-i18n-zh="版本" data-i18n-en="Version">版本</span><output id="app-ver" aria-label="版本" data-i18n-aria-label-zh="版本" data-i18n-aria-label-en="Version">—</output></div>
+    </section>
     <p class="settings-auto-note" id="set-auto-note" data-i18n-zh="除语言外，偏好更改即时生效" data-i18n-en="Other preferences apply immediately">除语言外，偏好更改即时生效</p>
     </div>
     <div class="settings-panel" id="set-panel-apps" role="tabpanel" aria-labelledby="set-tab-apps" hidden>
@@ -3156,11 +3155,10 @@ function renderSidebar(){
     bots = bots.filter(function(bot){ return hiddenIds.indexOf(bot.id) < 0; });
   }
   document.body.dataset.botListView = listView;
-  var listLabel = $('#bot-list-label');
-  if (listLabel){
-    var context = projection.mode === 'space' ? ' · '+spaceLabel() : '';
-    listLabel.textContent = (listView === 'hidden' ? tr("隐藏空间", "Hidden Bots") : tr("机器人", "Bots")) + context;
-    listLabel.title = listLabel.textContent;
+  var listLabel = $('#bot-list');
+  if(listLabel){
+    var context=projection.mode==='space'?' · '+spaceLabel():'';
+    listLabel.setAttribute('aria-label',(listView==='hidden'?tr('隐藏空间','Hidden Bots'):tr('机器人','Bots'))+context);
   }
   var sameNameBots = Object.create(null);
   bots.forEach(function(bot){

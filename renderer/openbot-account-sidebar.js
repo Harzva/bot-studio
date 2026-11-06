@@ -4,23 +4,41 @@
   let mounted = false;
   const tr = (zh, en) => /^en\b/i.test(doc.documentElement.lang) ? en : zh;
   const icon = (path) => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + path + '</svg>';
-  const person = icon('<circle cx="12" cy="8" r="3.25"/><path d="M5 20v-1.5a5.5 5.5 0 0 1 5.5-5.5h3a5.5 5.5 0 0 1 5.5 5.5V20"/>');
-  const chevron = icon('<path d="m8 10 4 4 4-4"/>');
+  // A neutral, local account portrait, not a claimed signed-in identity.
+  const localAvatar = '<svg viewBox="0 0 40 40" width="40" height="40" data-local-account-avatar="true" aria-hidden="true" focusable="false">'
+    + '<circle cx="20" cy="20" r="20" fill="currentColor" opacity=".12"/>'
+    + '<path d="M5 39c1-9 6-14 15-14s14 5 15 14" fill="currentColor" opacity=".7"/>'
+    + '<ellipse cx="20" cy="16" rx="8" ry="10" fill="var(--bg-panel,#fff)"/>'
+    + '<path d="M12 15c-2-9 4-12 9-12 7 0 10 7 7 13l-3-7c-3 4-7 5-13 6" fill="currentColor"/>'
+    + '<circle cx="17" cy="17" r="1" fill="currentColor"/><circle cx="23" cy="17" r="1" fill="currentColor"/>'
+    + '<path d="M17 22q3 2 6 0" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
   function el(tag, className, text) {
     const node = doc.createElement(tag);
     if (className) node.className = className;
     if (text !== undefined) node.textContent = text;
     return node;
   }
+  // Same local/data image boundary as the existing app-account avatar,
+  // narrowed to raster photos. Never fetch an upstream tracking avatar URL.
+  function safeAvatarURL(value) {
+    if(typeof value!=='string'||value.length>1500000)return '';
+    if(/^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=\s]+$/i.test(value))return value;
+    if(!/^(?:\.\/)?assets\/[a-z0-9_./-]+\.(?:png|jpe?g|webp)$/i.test(value))return '';
+    if(value.replace(/^\.\//,'').split('/').some(part=>!part||part==='.'||part==='..'))return '';
+    return value;
+  }
   function accountView(value) {
     if (!value || typeof value.configured !== 'boolean' || typeof value.connected !== 'boolean') return { state: 'unavailable' };
     const account = value.account;
     if (!value.connected) return { state: value.configured ? 'signed-out' : 'unconfigured' };
     if (!account || account.provider !== 'github' || typeof account.id !== 'string' || !account.id || typeof account.login !== 'string') return { state: 'unavailable' };
-    return { state: 'connected', id: account.id, login: account.login.slice(0, 100), displayName: typeof account.displayName === 'string' ? account.displayName.slice(0, 256) : '' };
+    return { state: 'connected', id: account.id, login: account.login.trim().slice(0, 100), displayName: typeof account.displayName === 'string' ? account.displayName.trim().slice(0, 256) : '', avatarUrl: safeAvatarURL(account.avatarDataUrl || account.avatarUrl) };
   }
   function initial(value) {
-    return Array.from(value.trim())[0]?.toLocaleUpperCase() || '?';
+    const name=String(value||'').trim();
+    if(!name)return '';
+    const first=typeof Intl.Segmenter==='function'?Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(name))[0]?.segment:Array.from(name)[0];
+    return (first||'').toLocaleUpperCase().slice(0,16);
   }
   function mount({ target, bridge, openSettings }) {
     if (mounted || !target) return;
@@ -35,6 +53,7 @@
       footerActions.setAttribute('aria-label', tr('快捷入口', 'Quick actions'));
       footer.insertBefore(footerActions, target);
     }
+    if (footerActions) footerActions.appendChild(target);
     const newBotButton = doc.getElementById('btn-new-bot');
     if (footerActions && newBotButton) {
       newBotButton.classList.add('sidebar-footer-action');
@@ -42,7 +61,6 @@
       newBotButton.setAttribute('aria-label', tr('新建机器人', 'New Bot'));
       footerActions.appendChild(newBotButton);
     }
-    if (footerActions) footerActions.appendChild(target);
     const trigger = el('button', 'ob-account-trigger');
     trigger.id = 'ob-sidebar-account-trigger';
     trigger.type = 'button';
@@ -51,13 +69,9 @@
     trigger.setAttribute('aria-controls', 'ob-sidebar-account-menu');
     const avatar = el('span', 'ob-account-avatar');
     avatar.setAttribute('aria-hidden', 'true');
-    const words = el('span', 'ob-account-words');
     const name = el('strong', 'ob-account-name');
     const meta = el('span', 'ob-account-meta');
-    const arrow = el('span', 'ob-account-arrow');
-    arrow.innerHTML = chevron;
-    words.append(name, meta);
-    trigger.append(avatar, words, arrow);
+    trigger.append(avatar);
     target.append(trigger);
     function moveTeamButton() {
       const teamButton = doc.getElementById('btn-human-team');
@@ -74,7 +88,7 @@
       label.setAttribute('data-i18n-zh', '小组协作');
       label.setAttribute('data-i18n-en', 'Group collaboration');
       teamButton.replaceChildren(teamIcon, label);
-      footerActions.insertBefore(teamButton, target);
+      footerActions.appendChild(teamButton);
     }
     moveTeamButton();
     const menu = el('div', 'ob-account-menu');
@@ -109,7 +123,7 @@
       button.removeAttribute('data-i18n-en');
       actionGroup.append(button);
     });
-    let view = { state: 'loading' }, sequence = 0, pendingRefresh = null;
+    let view = { state: 'loading' }, sequence = 0, pendingRefresh = null, avatarRevision = 0, avatarReady = false;
     let menuItems = [];
 
     function hide(restoreFocus) {
@@ -121,8 +135,23 @@
       if (restoreFocus && trigger.isConnected && trigger.getClientRects().length) trigger.focus({ preventScroll: true });
     }
     sidebarActions.forEach(({ button }) => button.addEventListener('click', () => hide(true)));
+    function paintAvatar(next) {
+      const revision=++avatarRevision;
+      function fallback(){
+        if(revision!==avatarRevision)return;
+        avatar.replaceChildren();
+        const letter=next.state==='connected'?initial(next.displayName||next.login):'';
+        avatar.dataset.avatarKind=letter?'initial':'local';
+        if(letter)avatar.textContent=letter;else avatar.innerHTML=localAvatar;
+      }
+      fallback();avatarReady=true;
+      if(next.state!=='connected'||!next.avatarUrl)return;
+      const image=el('img','ob-account-avatar-image');image.alt='';image.decoding='async';image.referrerPolicy='no-referrer';
+      image.addEventListener('error',fallback);
+      avatar.replaceChildren(image);avatar.dataset.avatarKind='image';image.src=next.avatarUrl;
+    }
     function paint(next) {
-      const changed = next.state !== view.state || next.id !== view.id || next.login !== view.login || next.displayName !== view.displayName;
+      const changed = next.state !== view.state || next.id !== view.id || next.login !== view.login || next.displayName !== view.displayName || next.avatarUrl !== view.avatarUrl;
       if (changed) hide(menu.contains(doc.activeElement));
       view = next;
       target.dataset.accountState = view.state;
@@ -134,8 +163,7 @@
         : view.state === 'loading' ? tr('正在检查登录', 'Checking sign-in')
         : view.state === 'unconfigured' ? tr('账户服务未配置', 'Account service not configured')
         : tr('暂时无法读取账号', 'Account temporarily unavailable');
-      if (connected) avatar.textContent = initial(view.displayName || view.login);
-      else if (!avatar.firstElementChild) avatar.innerHTML = person;
+      if(changed||!avatarReady)paintAvatar(view);
       name.textContent = title;
       meta.textContent = subtitle;
       trigger.title = [title, subtitle].filter(Boolean).join(' · ');
