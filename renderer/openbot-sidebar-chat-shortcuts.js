@@ -77,8 +77,17 @@
       const query = doc.getElementById('sidebar-bot-searchbar').hidden ? '' : doc.getElementById('sidebar-bot-search').value.trim().toLocaleLowerCase();
       const pinned = storedSpaces();
       const visibleSpaces = spaces.filter(space => pinned.includes(space.id));
+      const botsById = new Map((options.getBots?.() || []).map(bot => [bot.id, bot]));
+      const hidden = new Set(options.getHiddenBotIds?.() || []);
+      function faces(room) {
+        const members = [...new Set(room.members)];
+        return { count: members.length, faces: members.slice(0, 4).map(id => {
+          const bot = botsById.get(id);
+          return bot && !hidden.has(id) ? {avatar:bot.avatar, color:bot.color, identity:options.getIdentity?.(id)} : null;
+        }) };
+      }
       function links(records) {
-        return records.map(item => ({ id: item.id, caption: label(item, records) }))
+        return records.map(item => ({ id: item.id, caption: label(item, records), ...(item.members ? faces(item) : {}) }))
           .filter(item => !query || item.caption.toLocaleLowerCase().includes(query));
       }
       const sections = active ? [
@@ -110,9 +119,30 @@
           button.dataset.shortcut = type;
           button.dataset.recordId = item.id;
           button.title = heading + ' · ' + item.caption;
+          if (type === 'room' && item.count) {
+            button.title += ' · ' + tr('{count} 位成员', '{count} members', {count:item.count});
+            const stack = doc.createElement('span');
+            stack.className = 'sidebar-room-avatars';
+            stack.dataset.count = item.faces.length;
+            stack.setAttribute('aria-hidden','true');
+            for (const face of item.faces) {
+              const disc = doc.createElement('span');
+              disc.className = 'sidebar-room-face';
+              disc.innerHTML = face ? root.OpenBotAvatars.markup(face.avatar, face.color, {size:'mini', identity:face.identity})
+                : root.OpenBotAvatars.neutralMarkup;
+              stack.append(disc);
+            }
+            if (item.count > item.faces.length) {
+              const overflow = doc.createElement('span');
+              overflow.className = 'sidebar-room-overflow';
+              overflow.textContent = '…';
+              stack.append(overflow);
+            }
+            button.append(stack);
+          } else button.innerHTML = root.OpenBotIcons.svg(icon, true);
           button.setAttribute('aria-label', button.title);
-          button.innerHTML = root.OpenBotIcons.svg(icon, true);
           const caption = doc.createElement('span');
+          caption.className = 'sidebar-shortcut-caption';
           caption.textContent = item.caption;
           button.append(caption);
           row.append(button);

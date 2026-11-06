@@ -36,6 +36,37 @@
   function normalize(id){return IDS.indexOf(id)>=0?id:'orbit';}
   function defaultForIndex(index){var n=Number(index);if(!isFinite(n)||n<0)n=0;return LEGACY_IDS[Math.floor(n)%LEGACY_IDS.length];}
   function newForIndex(index){var n=Number(index);if(!isFinite(n)||n<0)n=0;return FAMILY_IDS.length?FAMILY_IDS[Math.floor(n)%FAMILY_IDS.length]:defaultForIndex(n);}
+  // Count rendered identities, including legacy aliases that share the same artwork.
+  function availableAvatar(bots, preferred){
+    var uses=new Map();
+    for(var bot of bots){
+      var key=displayFor(bot.avatar);
+      uses.set(key,(uses.get(key)||0)+1);
+    }
+    var pool=Array.from(new Set([preferred].concat(FAMILY_IDS.length?FAMILY_IDS:LEGACY_IDS).filter(Boolean)));
+    return pool.reduce(function(best,id){return (uses.get(displayFor(id))||0)<(uses.get(displayFor(best))||0)?id:best;});
+  }
+  var identityColors=[['#256788','#d7ecf4'],['#89582f','#f5e5cd'],['#426c4e','#dcece0'],
+    ['#705696','#e9e1f4'],['#924e63','#f6e2e8'],['#386c71','#d5ebea'],['#585f92','#e1e5f7']];
+  function sidebarIdentities(bots){
+    var groups=new Map(),result=new Map();
+    for(var bot of bots){
+      var key=displayFor(bot.avatar);
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(bot);
+    }
+    for(var same of groups.values()){
+      if(same.length<2)continue;
+      var used=new Set();
+      same.slice().sort(function(a,b){return a.id<b.id?-1:a.id>b.id?1:0;}).forEach(function(bot,index){
+        var letters=Array.from(String(bot.name||'').toUpperCase()).filter(function(c){return /^[\p{L}\p{N}]$/u.test(c);});
+        var letter=letters.find(function(c){return !used.has(c);}) || String(index+1);
+        used.add(letter);
+        result.set(bot.id,{letter:letter,colors:identityColors[index%identityColors.length]});
+      });
+    }
+    return result;
+  }
   function defaultForId(value){var text=String(value||'');if(!text)return 'orbit';var hash=7;for(var i=0;i<text.length;i++)hash=(hash*31+text.charCodeAt(i))>>>0;return LEGACY_IDS[hash%LEGACY_IDS.length];}
   function safeTone(value,id){return /^#[0-9a-f]{6}$/i.test(String(value||''))?String(value):META[normalize(id)].tone;}
   var neutralMarkup='<svg data-visual-fallback="neutral" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="#748094"><circle cx="8" cy="8" r="2.4"/><circle cx="16" cy="8" r="2.4"/><circle cx="8" cy="16" r="2.4"/><circle cx="16" cy="16" r="2.4"/></svg>';
@@ -52,7 +83,13 @@
       var asset='assets/agent-hud/'+key.slice(6);
       graphic='<img class="ob-agent-light" src="'+asset+'-light.png" alt="" draggable="false"><img class="ob-agent-dark" src="'+asset+'-dark.png" alt="" draggable="false">';
     }
-    return '<span class="avatar ob-avatar ob-avatar--'+display+' ob-avatar--'+size+(isFamily?' ob-avatar--family':'')+(opts.active?' is-selected':'')+'" data-avatar="'+key+'" data-display-avatar="'+display+'" data-expression="'+expression(opts.pose)+'" style="--ob-accent:'+safeTone(tone,key)+'" aria-hidden="true">'+graphic+'</span>';
+    var identity=opts.identity;
+    var style='--ob-accent:'+safeTone(tone,key);
+    if(identity){
+      style+=';--sidebar-identity-ink:'+identity.colors[0]+';--sidebar-identity-wash:'+identity.colors[1];
+      graphic+='<span class="sidebar-avatar-letter">'+identity.letter+'</span>';
+    }
+    return '<span class="avatar ob-avatar '+(identity?'sidebar-avatar-variant ':'')+'ob-avatar--'+display+' ob-avatar--'+size+(isFamily?' ob-avatar--family':'')+(opts.active?' is-selected':'')+'" data-avatar="'+key+'" data-display-avatar="'+display+'" data-expression="'+expression(opts.pose)+'" style="'+style+'" aria-hidden="true">'+graphic+'</span>';
   }
   function picker(current,tone){
     var selected=displayFor(current);
@@ -102,5 +139,5 @@
     image.dataset.visualFallback='self-contained';
     image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(neutralMarkup);
   },true);
-  root.OpenBotAvatars={fallbackMarkup:fallbackMarkup,neutralMarkup:neutralMarkup,ids:IDS.slice(),legacyIds:LEGACY_IDS.slice(),familyIds:FAMILY_IDS.slice(),meta:META,normalize:normalize,displayFor:displayFor,defaultForIndex:defaultForIndex,newForIndex:newForIndex,defaultForId:defaultForId,label:function(id){return (META[displayFor(id)]||META[normalize(id)]).name;},markup:markup,picker:picker,revealSelection:revealSelection,setExpression:setExpression,expression:expression};
+  root.OpenBotAvatars={fallbackMarkup:fallbackMarkup,neutralMarkup:neutralMarkup,ids:IDS.slice(),legacyIds:LEGACY_IDS.slice(),familyIds:FAMILY_IDS.slice(),meta:META,normalize:normalize,displayFor:displayFor,defaultForIndex:defaultForIndex,newForIndex:newForIndex,availableAvatar:availableAvatar,sidebarIdentities:sidebarIdentities,defaultForId:defaultForId,label:function(id){return (META[displayFor(id)]||META[normalize(id)]).name;},markup:markup,picker:picker,revealSelection:revealSelection,setExpression:setExpression,expression:expression};
 })(window);

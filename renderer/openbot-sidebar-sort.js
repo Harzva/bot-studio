@@ -156,40 +156,59 @@
             !chatTarget(place.node, place.anchor, place.position)) return;
         return commitChat(place, id, active.requestId);
       }
+      return commitLayout(id,place,context);
+    }
+
+    function moveBeside(row, neighbor, after) {
+      var zone = row.parentElement, context = options.context();
+      if (!list.contains(row) || neighbor.parentElement !== zone || !zone.hasAttribute('data-sidebar-sort-zone') ||
+          !context.visibleIds.includes(row.dataset.id) || !context.visibleIds.includes(neighbor.dataset.id)) return false;
+      return commitLayout(row.dataset.id, {zone:zone, anchor:neighbor.dataset.id, position:after?'after':'before'}, context);
+    }
+
+    function commitLayout(id, place, context) {
       var org = options.read();
-      var isPin = place.zone.dataset.sidebarSortZone === 'pins';
+      var zone = place.zone.dataset.sidebarSortZone;
+      var globalPin = zone === 'pins', groupPin = zone === 'group-pins';
       var groupId = place.zone.dataset.groupId;
       var group = org.groups.find(function (g) { return g.id === groupId; });
-      if (!isPin && groupId && !group) return;
-      var lane = Array.from(place.zone.querySelectorAll('.bot-item'), function (el) { return el.dataset.id; });
+      if ((groupId || groupPin) && !group) return;
+      var lane = Array.from(place.zone.querySelectorAll(':scope > .bot-item'), function (el) { return el.dataset.id; });
       if (place.anchor && !lane.includes(place.anchor)) return;
-      if (isPin) {
-        var pins = org.pins.includes(id) ? org.pins : org.pins.concat(id);
-        org.pins = insertAt(pins, lane, id, place.anchor, place.position === 'after');
+      var after = place.position === 'after';
+      if (globalPin || groupPin) {
+        var pins = globalPin ? org.pins : group.pins;
+        var nextPins = insertAt(pins.includes(id) ? pins : pins.concat(id), lane, id, place.anchor, after);
+        if (globalPin) org.pins = nextPins;
+        else group.pins = nextPins;
       } else {
         var all = new Set(context.allIds);
         var order = Array.from(new Set(org.order.filter(function (item) { return all.has(item); }).concat(context.allIds)));
-        // A collapsed heading is an append target too. Its members have no row elements.
+        // A collapsed heading is an append target even though none of its rows are mounted.
         if (!lane.length && !place.zone.hasAttribute('data-sidebar-empty-drop')) {
           var visible = new Set(context.visibleIds);
           var grouped = new Set(org.groups.flatMap(function (g) { return g.botIds; }));
           lane = order.filter(function (item) {
-            return visible.has(item) && !org.pins.includes(item) && (group ? group.botIds.includes(item) : !grouped.has(item));
+            return visible.has(item) && !org.pins.includes(item) &&
+              (group ? group.botIds.includes(item) && !(group.pins || []).includes(item) : !grouped.has(item));
           });
         }
-        org.order = insertAt(order, lane, id, place.anchor, place.position === 'after');
+        org.order = insertAt(order, lane, id, place.anchor, after);
+      }
+      if (!globalPin) {
         org.pins = org.pins.filter(function (item) { return item !== id; });
         org.groups.forEach(function (g) {
           if (g !== group) g.botIds = g.botIds.filter(function (item) { return item !== id; });
+          if (g !== group || !groupPin) g.pins = (g.pins || []).filter(function (item) { return item !== id; });
         });
         if (group && !group.botIds.includes(id)) group.botIds.push(id);
       }
       // write() rerenders on success. A failed write still releases the gesture.
       finish();
-      options.write(org);
+      return options.write(org);
     }
 
-    return {source: source, begin: begin, target: target, drop: drop, finish: finish, deferRender: deferRender};
+    return {moveBeside: moveBeside, source: source, begin: begin, target: target, drop: drop, finish: finish, deferRender: deferRender};
   }
   root.OpenBotSidebarSort = {ordered: ordered, create: create};
 })(window);

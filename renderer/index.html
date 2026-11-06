@@ -3108,7 +3108,7 @@ function bindBotNames(container){
 // Counterpart avatars are passive siblings of the main avatar. Updating only
 // this overlay preserves the row button, rename input and IME composition.
 function botAvatarStack(bot, avatar, showPeerFlow){
-  return '<span class="bot-avatar-stack" data-owner-bot="'+esc(bot.id)+'"'+(showPeerFlow?' data-bot-drag-id="'+esc(bot.id)+'"':'')+'>'+avatar+(bot && bot.id===state.primaryBotId?'<span class="bot-primary-corner" aria-hidden="true" title="'+esc(roleLabelFor(bot,'primary'))+'">★</span>':'')+['outgoing','incoming'].map(function(direction){
+  return '<span class="bot-avatar-stack" data-owner-bot="'+esc(bot.id)+'"'+(showPeerFlow?' data-drag-handle="chat" data-bot-drag-id="'+esc(bot.id)+'"':'')+'>'+avatar+(bot && bot.id===state.primaryBotId?'<span class="bot-primary-corner" aria-hidden="true" title="'+esc(roleLabelFor(bot,'primary'))+'">★</span>':'')+['outgoing','incoming'].map(function(direction){
     return '<span class="bot-peer-overlay" data-peer-direction="'+direction+'" aria-hidden="true" hidden></span>'
       +(showPeerFlow ? '<span class="bot-peer-flow" data-peer-direction="'+direction+'" aria-hidden="true" hidden><span class="bot-peer-flow-line"></span><span class="bot-peer-flow-dot"></span></span>' : '');
   }).join('')+'</span>';
@@ -3191,6 +3191,7 @@ var sidebarSort = null;
 var UNGROUPED_SIDEBAR_ID = '@ungrouped';
 var sidebarChatShortcuts = null;
 var sidebarChatAnchorBot = null;
+var sidebarIdentityById = new Map();
 function leaveSidebarChat(){
   if (sidebarChatShortcuts) sidebarChatShortcuts.cancelNavigation();
   sidebarChatAnchorBot = null;
@@ -3214,10 +3215,15 @@ function readSidebarOrganization(){
     hiddenGroups: Array.isArray(saved.hiddenGroups) ? saved.hiddenGroups.filter(function(id){return typeof id==='string';}) : [],
     order: Array.isArray(saved.order) ? Array.from(new Set(saved.order.filter(function(id){return typeof id==='string';}))) : [],
     ungroupedCollapsed: saved.ungroupedCollapsed===true,
-    groups: Array.isArray(saved.groups) ? saved.groups.filter(function(g){ return g && typeof g.id === 'string' && typeof g.name === 'string' && Array.isArray(g.botIds); }) : []
+    groups: Array.isArray(saved.groups) ? saved.groups.filter(function(g){ return g && typeof g.id === 'string' && typeof g.name === 'string' && Array.isArray(g.botIds); }).map(function(g){
+      return Object.assign({},g,{pins:Array.from(new Set(Array.isArray(g.pins)?g.pins:[])).filter(function(id){return g.botIds.includes(id);})});
+    }) : []
   };
 }
 function writeSidebarOrganization(org){
+  org.groups.forEach(function(g){
+    if(g.pins)g.pins=g.pins.filter(function(id){return g.botIds.includes(id) && !org.pins.includes(id);});
+  });
   try { localStorage.setItem(sidebarOrganizationKey, JSON.stringify(org)); }
   catch (_) { toast(tr('未能保存侧栏布局','Could not save sidebar layout')); return false; }
   renderSidebar();
@@ -3249,7 +3255,7 @@ function renderBotSections(bots, renderRow, projection, listView){
   var byId = new Map(matches.map(function(bot){return [bot.id,bot];}));
   var pinned = org.pins.map(function(id){return byId.get(id);}).filter(Boolean);
   var used = new Set(pinned.map(function(bot){return bot.id;}));
-  var html = pinned.length ? '<div id="sidebar-pinned-bots" data-sidebar-sort-zone="pins" role="group" aria-label="'+tr('置顶 Bot','Pinned Bots')+'">'+pinned.map(function(bot){return renderRow(bot,true);}).join('')+'</div>' :
+  var html = pinned.length ? '<div id="sidebar-pinned-bots" data-sidebar-pin-rail data-sidebar-sort-zone="pins" role="group" aria-label="'+tr('置顶 Bot','Pinned Bots')+'">'+pinned.map(function(bot){return renderRow(bot,true,org.groups.find(function(g){return g.botIds.includes(bot.id);}));}).join('')+'</div>' :
     '<div data-sidebar-sort-zone="pins" data-sidebar-empty-drop>'+tr('拖到这里置顶','Drop here to pin')+'</div>';
   var groups=sidebarScopedGroups(org,bots,projection);
   function section(group, members, editable){
@@ -3258,9 +3264,13 @@ function renderBotSections(bots, renderRow, projection, listView){
     var id=esc(group.id), collapsed=group.collapsed===true;
     var pin=group.pinned?'<span class="bot-group-pin" aria-hidden="true"><svg viewBox="0 0 16 16" fill="currentColor"><path d="m9 1 5 5-2 .6-2 2 .2 2-1 1L6.7 9 3 13l-.8-.8L6 8.3 3.5 5.8l1-1L6.6 5l2-2z"/></svg></span>':'';
     var label=(group.pinned?tr('已置顶分组，','Pinned group, '):'')+group.name;
+    var groupPins=group.pins || [], memberById=new Map(members.map(function(bot){return [bot.id,bot];}));
+    var tiles=groupPins.map(function(id){return memberById.get(id);}).filter(Boolean);
+    var tileHtml=tiles.length?'<div data-sidebar-pin-rail data-sidebar-sort-zone="group-pins" data-group-id="'+id+'" role="group" aria-label="'+esc(group.name+' · '+tr('组内置顶','Pinned in group'))+'">'+tiles.map(function(bot){return renderRow(bot,'group',group);}).join('')+'</div>':'';
+    var rows=members.filter(function(bot){return !groupPins.includes(bot.id);});
     return '<section class="bot-list-group'+(editable?'':' bot-list-group--ungrouped')+'" data-sidebar-sort-zone="group" data-group-id="'+(editable?id:'')+'" data-group-pinned="'+Boolean(group.pinned)+'"><div class="bot-group-heading-row"><h3 class="bot-list-group-heading"><button type="button" data-collapse-sidebar-group="'+id+'" title="'+esc(label)+'" aria-label="'+esc(label)+'" aria-expanded="'+(!collapsed)+'"><span class="bot-group-chevron" aria-hidden="true"></span>'+pin+'<span class="bot-group-title">'+esc(group.name)+'</span></button></h3>'+
       (editable?'<button type="button" class="bot-group-manage" data-edit-sidebar-group="'+id+'" aria-label="'+esc(tr('管理分组 ','Manage group ')+group.name)+'">⋯</button>':'')+'</div>'+
-      (collapsed?'':members.map(function(bot){return renderRow(bot,false);}).join(''))+'</section>';
+      (collapsed?'':tileHtml+rows.map(function(bot){return renderRow(bot,false,editable?group:null);}).join(''))+'</section>';
   }
   groups.forEach(function(group){
     var members=matches.filter(function(bot){return !used.has(bot.id) && group.botIds.includes(bot.id);});
@@ -3491,8 +3501,22 @@ function bindSidebarOrganization(){
     var act=e.target.closest('[data-sidebar-action]');if(!act)return;
     var id=act.closest('.bot-item').dataset.id; closeBotRelationsMenus(false);
     if(act.dataset.sidebarAction==='group'){showSidebarGroupEditor({bot:id});return;}
+    if(act.dataset.sidebarAction==='earlier' || act.dataset.sidebarAction==='later'){
+      var row=act.closest('.bot-item'),siblings=Array.from(row.parentElement.querySelectorAll(':scope > .bot-item'));
+      var neighbor=siblings[siblings.indexOf(row)+(act.dataset.sidebarAction==='earlier'?-1:1)];
+      if(neighbor && sidebarSort.moveBeside(row,neighbor,act.dataset.sidebarAction==='later')){
+        var next=Array.from($('#bot-list').querySelectorAll('.bot-item')).find(function(item){return item.dataset.id===id;});
+        next?.querySelector('.bot-select')?.focus({preventScroll:true});
+      }
+      return;
+    }
     var org=readSidebarOrganization(),at=org.pins.indexOf(id);
-    if(at<0)org.pins.push(id);else org.pins.splice(at,1);
+    if(act.dataset.sidebarAction==='group-pin'){
+      var group=org.groups.find(function(g){return g.botIds.includes(id);});
+      if(!group)return;
+      if(at>=0)org.pins.splice(at,1);
+      group.pins=group.pins.includes(id)?group.pins.filter(function(item){return item!==id;}):group.pins.concat(id);
+    }else if(at<0)org.pins.push(id);else org.pins.splice(at,1);
     writeSidebarOrganization(org);sidebarActionFocus(id);
   });
 }
@@ -3543,7 +3567,8 @@ function renderSidebar(){
     if(!sameNameBots[name])sameNameBots[name]=[];
     sameNameBots[name].push(bot);
   });
-  var html = renderBotSections(bots,function(b,pinned){
+  sidebarIdentityById = window.OpenBotAvatars.sidebarIdentities(state.bots);
+  var html = renderBotSections(bots,function(b,pinned,group){
     var cls = b.id===state.activeId ? 'bot-item active' : 'bot-item';
     if(pinned) cls+=' sidebar-pinned-bot';
     var n = chCount(b);
@@ -3567,17 +3592,17 @@ function renderSidebar(){
     var u = state.botMode === 'space' ? 0 : (unread[b.id] || 0);
     var dot = u ? ("<span class=\"unread\" title=\"" + tr("有新消息", "New messages") + "\">")+esc(u>9?'9+':u)+'</span>' : '';
     var avatar = window.OpenBotAvatars
-      ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'list', active:b.id===state.activeId })
+      ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'list', active:b.id===state.activeId, identity:sidebarIdentityById.get(b.id) })
       : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
     var tags = botTagsFor(b).slice(0,3).map(function(tag){ return '<span class="bot-type-tag" data-tag-type="'+esc(tag.type || 'custom')+'">'+esc(tag.label || '')+'</span>'; }).join('');
     var relationsLabel = tr("Bot 操作", "Bot actions");
     return '<div class="'+cls+'" data-id="'+esc(b.id)+'">'
       + ("<button type=\"button\" class=\"bot-select\" aria-label=\"" + tr("切换到 ", "Switch to "))+esc(accessibleBotName)+'" title="'+esc(accessibleBotName)+'"></button>'+botAvatarStack(b,avatar,true)
-      + '<div class="meta"><div class="bname">'+botNameMarkup(b)+(!pinned && b.id===state.primaryBotId?primaryMarkHtml():'')+'</div>'+(!pinned && tags?("<div class=\"bot-type-tags\" title=\"" + tr("类型与所属空间", "Types and Spaces") + "\">")+tags+'</div>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
+      + '<div class="meta" data-drag-handle="sort"><div class="bname">'+botNameMarkup(b)+(!pinned && b.id===state.primaryBotId?primaryMarkHtml():'')+'</div>'+(!pinned && tags?("<div class=\"bot-type-tags\" title=\"" + tr("类型与所属空间", "Types and Spaces") + "\">")+tags+'</div>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
       + dot
       + '<button type="button" class="bot-association-menu-trigger" data-ouw-bot-relations-menu-id="'+esc(b.id)+'" aria-label="'+esc(relationsLabel)+'" title="'+esc(relationsLabel)+'" aria-haspopup="menu" aria-expanded="false">⋯</button>'
       + '<div class="bot-relations-menu" role="menu" aria-label="'+esc(relationsLabel)+'" hidden>'+['sessions','files'].map(function(mode){return '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-ouw-bot-relations="'+esc(b.id)+'" data-bot-pane-mode="'+mode+'">'+(mode==='files'?tr('文件','Files'):tr('会话','Sessions'))+'</button>';}).join('')
-      + (projection.mode==='jarvis' || listView==='hidden' ? '' : '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="pin">'+(pinned?tr('取消置顶','Unpin'):tr('置顶','Pin'))+'</button><button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="group">'+tr('移入分组…','Move to group…')+'</button>')+'</div>'
+      + (projection.mode==='jarvis' || listView==='hidden' ? '' : '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="pin">'+(pinned===true?tr('取消置顶','Unpin'):group?tr('置顶到侧栏','Pin to sidebar'):tr('置顶','Pin'))+'</button>'+(group?'<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="group-pin">'+(pinned==='group'?tr('取消组内置顶','Unpin from group'):tr('组内置顶','Pin in group'))+'</button>':'')+'<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="group">'+tr('移入分组…','Move to group…')+'</button>')+'</div>'
       + '</div>';
   },projection,listView);
   if (projection.mode === 'space' && !bots.length){
@@ -3691,6 +3716,18 @@ function openBotRelationsMenu(menu, trigger, point, returnFocus){
   closeBotRelationsMenus(false);
   var sidebar = $('#sidebar'), compactSidebar = sidebar && sidebar.dataset.compact === 'true';
   var row = trigger.closest('.bot-item');
+  menu.querySelectorAll('[data-compact-order]').forEach(function(button){button.remove();});
+  if(compactSidebar && row && row.parentElement.hasAttribute('data-sidebar-sort-zone')){
+    var siblings=Array.from(row.parentElement.querySelectorAll(':scope > .bot-item')), at=siblings.indexOf(row);
+    function orderAction(action,label){
+      var button=document.createElement('button');
+      button.type='button';button.className='bot-relations-menu-item';button.tabIndex=-1;
+      button.setAttribute('role','menuitem');button.dataset.compactOrder='';button.dataset.sidebarAction=action;
+      button.textContent=label;menu.append(button);
+    }
+    if(at>0)orderAction('earlier',tr('上移','Move up'));
+    if(at>=0 && at<siblings.length-1)orderAction('later',tr('下移','Move down'));
+  }
   menu.style.position='fixed';
   menu.style.left='0px';
   menu.style.right='auto';
@@ -3967,7 +4004,7 @@ function renderHeader(){
     : (live ? (modelLabel(providerModelForBot(b)) + tr(" · 已接入", " · Connected")) : tr("未接入", "Not connected"));
   var badgeTitle = remoteStatus ? remoteStatus.title : live ? tr("真实模型调用已就绪", "Model connection ready") : tr("点「设置」填入 API Key", "Enter an API key in Settings");
   var headerAvatar = window.OpenBotAvatars
-    ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'header', active:true })
+    ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'header', active:true, identity:sidebarIdentityById.get(b.id) })
     : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
   var jarvisBadge = '';
   if (state.botMode === 'jarvis'){
@@ -9552,7 +9589,7 @@ function updateCreationExecutorForm(){
   if (executor && creationAvatarExecutor !== executor.id){
     creationAvatarExecutor = executor.id;
     if (!creationAvatarManual && window.OpenBotAgentAvatars){
-      state.modalAvatar = window.OpenBotAgentAvatars.forExecutor(executor.id) || window.OpenBotAvatars.newForIndex(state.bots.length);
+      state.modalAvatar = window.OpenBotAvatars.availableAvatar(state.bots,window.OpenBotAgentAvatars.forExecutor(executor.id));
       renderModalAvatars();
     }
   }
@@ -9658,7 +9695,7 @@ function openModal(){
   $('#m-create').disabled = true;
   $('#m-cancel').disabled = false;
   state.modalColor = COLORS[0];
-  state.modalAvatar = window.OpenBotAvatars ? window.OpenBotAvatars.newForIndex(state.bots.length) : 'orbit';
+  state.modalAvatar = window.OpenBotAvatars ? window.OpenBotAvatars.availableAvatar(state.bots) : 'orbit';
   $('#m-appearance').open = false;
   renderModalColors();
   renderModalAvatars();
@@ -10655,7 +10692,7 @@ function init(){
   window.OpenBotMeetings.init({bridge:bridge});
   sidebarChatShortcuts = window.OpenBotSidebarChatShortcuts.create({
     bridge:bridge || {}, tr:tr, personal:personalSidebarShortcutsVisible, notify:toast, openRoom:openSidebarChat,
-    getBots:function(){return state.bots;}, getHiddenBotIds:function(){return state.hiddenBotIds || [];},
+    getBots:function(){return state.bots;}, getIdentity:function(id){return sidebarIdentityById.get(id);}, getHiddenBotIds:function(){return state.hiddenBotIds || [];},
     closeSpaceMenu:function(){closeSpaceModeMenu(false);},
     openSpace:function(spaceId,snapshot){ orgWorkspaceSnapshot=snapshot; setBotMode('space',{spaceId:spaceId}); }
   });
