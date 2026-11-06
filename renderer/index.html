@@ -889,6 +889,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         <button type="button" id="btn-sidebar-create" aria-controls="sidebar-create-menu" aria-haspopup="menu" aria-expanded="false" aria-label="新建" title="新建" data-i18n-aria-label-zh="新建" data-i18n-aria-label-en="Create" data-i18n-title-zh="新建" data-i18n-title-en="Create"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 5v14M5 12h14"/></svg></button>
         <div id="sidebar-group-filter" aria-labelledby="btn-sidebar-filter" role="group" hidden>
           <div class="sidebar-filter-heading"><strong data-i18n-zh="列表显示" data-i18n-en="Visible groups">列表显示</strong><button type="button" data-show-all-groups data-i18n-zh="显示全部" data-i18n-en="Show all">显示全部</button></div>
+          <label data-sidebar-personal hidden><input type="checkbox" data-sidebar-collect-rooms><span data-i18n-zh="集中置顶群聊" data-i18n-en="Pin chats together">集中置顶群聊</span></label>
           <div data-sidebar-filter-options></div>
         </div>
         <div id="sidebar-create-menu" role="menu" aria-labelledby="btn-sidebar-create" hidden>
@@ -1787,6 +1788,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-human-team.js"></script>
 <script src="openbot-local-discovery.js"></script>
 <script src="openbot-workspace-plan.js"></script>
+<script src="openbot-sidebar-room-layout.js"></script>
 <script src="openbot-sidebar-group-preview.js"></script>
 <script src="openbot-sidebar-sort.js"></script>
 <script src="openbot-unified-workspace.js"></script>
@@ -3256,17 +3258,21 @@ function readSidebarOrganization(){
   var saved;
   try { saved = JSON.parse(localStorage.getItem(sidebarOrganizationKey)); } catch (_) {}
   saved = saved || {};
-  return {
+  var layout = {
     pins: Array.isArray(saved.pins) ? Array.from(new Set(saved.pins.filter(function(id){ return typeof id === 'string'; }))) : (state.primaryBotId ? [state.primaryBotId] : []),
     hiddenGroups: Array.isArray(saved.hiddenGroups) ? saved.hiddenGroups.filter(function(id){return typeof id==='string';}) : [],
     order: Array.isArray(saved.order) ? Array.from(new Set(saved.order.filter(function(id){return typeof id==='string';}))) : [],
+    collectRooms: saved.collectRooms===true,
     ungroupedCollapsed: saved.ungroupedCollapsed===true,
     groups: Array.isArray(saved.groups) ? saved.groups.filter(function(g){ return g && typeof g.id === 'string' && typeof g.name === 'string' && Array.isArray(g.botIds); }).map(function(g){
       return Object.assign({},g,{pins:Array.from(new Set(Array.isArray(g.pins)?g.pins:[])).filter(function(id){return g.botIds.includes(id);})});
     }) : []
   };
+  layout.roomHomes=window.OpenBotSidebarRoomLayout.normalizeHomes(saved.roomHomes,layout.groups);
+  return layout;
 }
 function writeSidebarOrganization(org){
+  org.roomHomes=window.OpenBotSidebarRoomLayout.normalizeHomes(org.roomHomes,org.groups);
   org.groups.forEach(function(g){
     if(g.pins)g.pins=g.pins.filter(function(id){return g.botIds.includes(id);});
   });
@@ -3295,7 +3301,12 @@ function sidebarSearchMatches(bots, org, query){
 function renderBotSections(bots, renderRow, projection, listView){
   var org = readSidebarOrganization(), query = sidebarBotQuery();
   var matches = sidebarSearchMatches(bots, org, query);
-  if (query && !matches.length) return '<p class="space-sidebar-empty" role="status">'+tr('没有匹配的 Bot','No matching Bots')+'</p>';
+  var personal=personalSidebarShortcutsVisible();
+  var roomHomes=new Set(personal && !org.collectRooms ? (sidebarChatShortcuts?.getRooms() || [])
+    .filter(function(room){return window.OpenBotSidebarRoomLayout.roomMatches(room,org,query);})
+    .map(function(room){return window.OpenBotSidebarRoomLayout.roomHome(org,room.id);}) : []);
+  var empty=query && !matches.length ? '<p class="space-sidebar-empty" role="status">'+tr('没有匹配的条目','No matching items')+'</p>' : '';
+  if (empty && !personal) return empty;
   if (listView === 'hidden' || projection.mode === 'jarvis') return matches.map(function(bot){return renderRow(bot,false);}).join('');
   matches = window.OpenBotSidebarSort.ordered(matches, org.order);
   var byId = new Map(matches.map(function(bot){return [bot.id,bot];}));
@@ -3306,7 +3317,7 @@ function renderBotSections(bots, renderRow, projection, listView){
   var groups=sidebarScopedGroups(org,bots,projection);
   function section(group, members, editable){
     if(org.hiddenGroups.includes(group.id))return '';
-    if(query && !members.length)return '';
+    if(query && !members.length && !roomHomes.has(editable?group.id:''))return '';
     var id=esc(group.id), collapsed=group.collapsed===true;
     var pin=group.pinned?'<span class="bot-group-pin" aria-hidden="true"><svg viewBox="0 0 16 16" fill="currentColor"><path d="m9 1 5 5-2 .6-2 2 .2 2-1 1L6.7 9 3 13l-.8-.8L6 8.3 3.5 5.8l1-1L6.6 5l2-2z"/></svg></span>':'';
     var label=(group.pinned?tr('已置顶分组，','Pinned group, '):'')+group.name;
@@ -3314,9 +3325,9 @@ function renderBotSections(bots, renderRow, projection, listView){
     var tiles=groupPins.map(function(id){return memberById.get(id);}).filter(Boolean);
     var tileHtml=tiles.length?'<div data-sidebar-pin-rail data-sidebar-sort-zone="group-pins" data-group-id="'+id+'" role="group" aria-label="'+esc(group.name+' · '+tr('组内置顶','Pinned in group'))+'">'+tiles.map(function(bot){return renderRow(bot,'group',group);}).join('')+'</div>':'';
     var rows=members.filter(function(bot){return !groupPins.includes(bot.id);});
-    return '<section class="bot-list-group'+(editable?'':' bot-list-group--ungrouped')+'" data-sidebar-sort-zone="group" data-group-id="'+(editable?id:'')+'" data-group-pinned="'+Boolean(group.pinned)+'"><div class="bot-group-heading-row"><h3 class="bot-list-group-heading"><button type="button" data-collapse-sidebar-group="'+id+'" title="'+esc(label)+'" aria-label="'+esc(label)+'" aria-expanded="'+(!collapsed)+'"><span class="bot-group-chevron" aria-hidden="true"></span>'+pin+'<span class="bot-group-title">'+esc(group.name)+'</span></button></h3>'+
-      (editable?'<button type="button" class="bot-group-manage" data-edit-sidebar-group="'+id+'" aria-label="'+esc(tr('管理分组 ','Manage group ')+group.name)+'">⋯</button>':'')+'</div>'+
-      (collapsed?'':tileHtml+rows.map(function(bot){return renderRow(bot,false,editable?group:null);}).join(''))+'</section>';
+    return '<section class="bot-list-group'+(editable?'':' bot-list-group--ungrouped')+'" data-sidebar-sort-zone="group" data-group-id="'+(editable?id:'')+'" data-group-pinned="'+Boolean(group.pinned)+'"><div class="bot-group-heading-row"'+(editable?' draggable="true" data-group-drag="'+id+'"':'')+'><h3 class="bot-list-group-heading"><button type="button" data-collapse-sidebar-group="'+id+'" title="'+esc(label)+'" aria-label="'+esc(label)+'" aria-expanded="'+(!collapsed)+'"><span class="bot-group-chevron" aria-hidden="true"></span>'+pin+'<span class="bot-group-title">'+esc(group.name)+'</span></button></h3>'+
+      (editable?'<button type="button" class="bot-group-manage" aria-haspopup="menu" aria-expanded="false" data-edit-sidebar-group="'+id+'" aria-label="'+esc(tr('管理分组 ','Manage group ')+group.name)+'">⋯</button>':'')+'</div>'+
+      (collapsed?'':tileHtml+rows.map(function(bot){return renderRow(bot,false,editable?group:null);}).join('')+(personal?'<div data-sidebar-room-slot="'+(editable?id:'')+'"></div>':''))+'</section>';
   }
   groups.forEach(function(group){
     var members=matches.filter(function(bot){return !used.has(bot.id) && group.botIds.includes(bot.id);});
@@ -3324,8 +3335,8 @@ function renderBotSections(bots, renderRow, projection, listView){
     html+=section(group,members,true);
   });
   var remaining=matches.filter(function(bot){return !used.has(bot.id);});
-  if(remaining.length){
-    if(groups.length || org.ungroupedCollapsed){
+  if(remaining.length || roomHomes.has('')){
+    if(groups.length || org.ungroupedCollapsed || roomHomes.has('')){
       html+=section({id:UNGROUPED_SIDEBAR_ID,name:tr('未分组','Ungrouped'),collapsed:org.ungroupedCollapsed},remaining,false);
     } else if(!org.hiddenGroups.includes(UNGROUPED_SIDEBAR_ID)){
       html+='<section class="bot-list-group bot-list-group--ungrouped" data-sidebar-sort-zone="group" data-group-id="">'+remaining.map(function(bot){return renderRow(bot,false);}).join('')+'</section>';
@@ -3333,12 +3344,13 @@ function renderBotSections(bots, renderRow, projection, listView){
   } else if(!org.hiddenGroups.includes(UNGROUPED_SIDEBAR_ID)){
     html+='<div data-sidebar-sort-zone="group" data-group-id="" data-sidebar-empty-drop>'+tr('拖到这里移入未分组','Drop here to ungroup')+'</div>';
   }
-  return html;
+  return html+empty;
 }
 function sidebarScopedGroups(org,bots,projection){
   var ids=new Set(bots.map(function(b){return b.id;}));
+  var roomOwners=projection.mode==='all' && personalSidebarShortcutsVisible()?new Set((sidebarChatShortcuts?.getRooms()||[]).map(function(room){return window.OpenBotSidebarRoomLayout.roomHome(org,room.id);})) : new Set();
   return org.groups.filter(function(g){
-    return g.botIds.some(function(id){return ids.has(id);}) || (projection.mode==='all' && !g.botIds.some(function(id){return botById(id);}));
+    return roomOwners.has(g.id) || g.botIds.some(function(id){return ids.has(id);}) || (projection.mode==='all' && !g.botIds.some(function(id){return botById(id);}));
   }).sort(function(a,b){return Number(b.pinned===true)-Number(a.pinned===true);});
 }
 function sidebarGroupingContext(){
@@ -3367,7 +3379,7 @@ function applySidebarGroupProposal(groups,expected){
     if(!existing){existing={id:crypto.randomUUID(),name:proposed.name,botIds:[]};org.groups.push(existing);}
     existing.botIds.push(...proposed.botIds);
   });
-  org.groups=org.groups.filter(function(g){return g.botIds.length || !formerlyOccupied.has(g.id);});
+  org.groups=org.groups.filter(function(g){return g.botIds.length || Object.values(org.roomHomes).includes(g.id) || !formerlyOccupied.has(g.id);});
   var remaining=new Set(org.groups.map(function(g){return g.id;}).concat(UNGROUPED_SIDEBAR_ID));
   org.hiddenGroups=org.hiddenGroups.filter(function(id){return remaining.has(id);});
   if(!writeSidebarOrganization(org))throw new Error(tr('保存分组失败','Could not save groups'));
@@ -3379,6 +3391,7 @@ function closeSidebarFilter(focus){
 function updateSidebarFilter(){
   var filter=$('#sidebar-group-filter'),button=$('#btn-sidebar-filter'),org=readSidebarOrganization();
   button.classList.toggle('has-group-filter',org.hiddenGroups.length>0);
+  filter.querySelector('[data-sidebar-collect-rooms]').checked=org.collectRooms;
   if(filter.hidden)return;
   var oldFocus=document.activeElement?.dataset.sidebarFilterGroup;
   var ctx=sidebarGroupingContext(),list=sidebarScopedGroups(org,ctx.bots,ctx.scope).map(function(g){return {id:g.id,name:g.name};});
@@ -3402,28 +3415,46 @@ function toggleSidebarSearch(open){
 }
 function showSidebarGroupEditor(target){
   var dialog=$('#sidebar-bot-group-editor'), choice=$('#sidebar-group-choice'), name=$('#sidebar-group-name');
-  var groups=readSidebarOrganization().groups, editing=groups.find(function(g){return g.id===target.group;});
-  var current=groups.find(function(g){return g.botIds.includes(target.bot);});
+  var org=readSidebarOrganization(),groups=org.groups, editing=groups.find(function(g){return g.id===target.group;});
+  var moving=Boolean(target.bot || target.room);
+  var current=groups.find(function(g){return target.room?g.id===window.OpenBotSidebarRoomLayout.roomHome(org,target.room):g.botIds.includes(target.bot);});
   var addOption=function(value,label){choice.add(new Option(label,value));};
   choice.replaceChildren();
   addOption('',tr('未分组','Ungrouped'));
   groups.forEach(function(g){addOption(g.id,g.name);});
   addOption('new',tr('新建分组…','New group…'));
-  choice.value=target.bot ? (current ? current.id : '') : 'new';
+  choice.value=moving ? (current ? current.id : '') : 'new';
   sidebarGroupTarget=target;
-  $('#sidebar-group-title').textContent=target.bot?tr('移入分组','Move to group'):editing?tr('管理分组','Manage group'):tr('新建分组','New group');
-  choice.parentElement.hidden=!target.bot;
+  $('#sidebar-group-title').textContent=moving?tr('移入分组','Move to group'):editing?tr('管理分组','Manage group'):tr('新建分组','New group');
+  choice.parentElement.hidden=!moving;
   name.parentElement.hidden=choice.value!=='new';
   name.value=editing?editing.name:''; name.setCustomValidity('');
   $('#sidebar-group-delete').hidden=!editing;
   $('#sidebar-group-pin-label').hidden=!editing; $('#sidebar-group-pin').checked=Boolean(editing && editing.pinned);
   dialog.showModal();
-  (target.bot ? choice : name).focus();
+  (target.confirmDissolve?$('#sidebar-group-delete'):moving?choice:name).focus();
 }
 function personalSidebarShortcutsVisible(){
   return state.botMode==='all' && !state.orgMinimal && botListView!=='hidden';
 }
+function saveSidebarRoomHome(roomId,groupId){
+  if(!personalSidebarShortcutsVisible())return false;
+  var org=readSidebarOrganization();
+  if(!window.OpenBotSidebarRoomLayout.assign(org,roomId,groupId))return false;
+  return writeSidebarOrganization(org);
+}
+var sidebarLayoutMenu;
 function bindSidebarOrganization(){
+  sidebarLayoutMenu=window.OpenBotSidebarRoomLayout.mount({
+    list:$('#bot-list'),read:readSidebarOrganization,write:writeSidebarOrganization,tr:tr,personal:personalSidebarShortcutsVisible,
+    scope:function(){return JSON.stringify([state.botMode,state.activeSpaceId,botListView,sidebarBotQuery()]);},
+    edit:showSidebarGroupEditor,changeRoomGroup:function(id){showSidebarGroupEditor({room:id});},
+    canMerge:function(id){return sidebarChatShortcuts?.getRooms().some(function(room){return sidebarChatShortcuts.canMergeRooms(id,room.id);});},
+    merge:function(id,opener){window.OpenBotSidebarRoomMerge.openPicker(id,opener);},
+    createIn:function(groupId,opener){openSidebarChat({newGroupChat:true,opener:opener,onGroupCreated:function(id){
+      if(!saveSidebarRoomHome(id,groupId))toast(tr('群聊已创建，可在侧栏调整归属。','Chat created. You can move it from the sidebar.'));
+    }});}
+  });
   var search=$('#sidebar-bot-search'), menu=$('#sidebar-create-menu'), create=$('#btn-sidebar-create'), dialog=$('#sidebar-bot-group-editor');
   var choice=$('#sidebar-group-choice'), name=$('#sidebar-group-name');
   var filter=$('#sidebar-group-filter'), filterButton=$('#btn-sidebar-filter');
@@ -3437,6 +3468,9 @@ function bindSidebarOrganization(){
     filter.querySelector('input')?.focus();
   });
   filter.addEventListener('change',function(e){
+    if(e.target.hasAttribute('data-sidebar-collect-rooms') && personalSidebarShortcutsVisible()){
+      var layout=readSidebarOrganization();layout.collectRooms=e.target.checked;writeSidebarOrganization(layout);return;
+    }
     var id=e.target.dataset.sidebarFilterGroup;if(!id)return;
     var org=readSidebarOrganization();org.hiddenGroups=org.hiddenGroups.filter(function(x){return x!==id;});if(!e.target.checked)org.hiddenGroups.push(id);
     writeSidebarOrganization(org);
@@ -3510,31 +3544,34 @@ function bindSidebarOrganization(){
     if(writeSidebarOrganization(org))dialog.close();
   });
   dialog.addEventListener('close',function(){
+    if(dialog.open)return; // A queued close event may follow an immediately reopened editor.
     var target=sidebarGroupTarget; sidebarGroupTarget=null;
     if(!target)return;
     var heading=Array.from($('#bot-list').querySelectorAll('[data-edit-sidebar-group]')).find(function(el){return el.dataset.editSidebarGroup===target.group;});
-    if(heading)heading.focus(); else sidebarActionFocus(target.bot);
+    var room=target.room && Array.from($('#bot-list').querySelectorAll('[data-sidebar-chat-id]')).find(function(el){return el.dataset.sidebarChatId===target.room;});
+    if(room)room.querySelector('.sidebar-chat-link').focus();else if(heading)heading.focus(); else sidebarActionFocus(target.bot);
   });
   dialog.querySelector('form').addEventListener('submit',function(e){
     e.preventDefault();
     var t=sidebarGroupTarget; if(!t)return;
     var org=readSidebarOrganization(), dest=choice.value;
-    if(!t.bot || dest==='new'){
+    var moving=Boolean(t.bot || t.room);
+    if(!moving || dest==='new'){
       var label=name.value.trim(); if(!label){name.setCustomValidity(tr('请输入分组名称','Enter a group name'));name.reportValidity();return;}
       var duplicate=org.groups.find(function(g){return g.id!==t.group && g.name.toLocaleLowerCase()===label.toLocaleLowerCase();});
-      if(duplicate && !t.bot){name.setCustomValidity(tr('分组名称已存在','Group name already exists'));name.reportValidity();return;}
+      if(duplicate && !moving){name.setCustomValidity(tr('分组名称已存在','Group name already exists'));name.reportValidity();return;}
       var group=duplicate||org.groups.find(function(g){return g.id===t.group;});
       if(!group){group={id:crypto.randomUUID(),name:label,botIds:[]};org.groups.push(group);}
       if(!duplicate)group.name=label;
       if(t.group)group.pinned=$('#sidebar-group-pin').checked;
       dest=group.id;
     }
+    if(t.room && (!personalSidebarShortcutsVisible() || !sidebarChatShortcuts?.getRooms().some(function(room){return room.id===t.room;}) ||
+      !window.OpenBotSidebarRoomLayout.assign(org,t.room,dest))){dialog.close();return;}
     if(t.bot)org.groups.forEach(function(g){g.botIds=g.botIds.filter(function(id){return id!==t.bot;});if(g.id===dest)g.botIds.push(t.bot);});
     if(writeSidebarOrganization(org))dialog.close();
   });
   $('#bot-list').addEventListener('click',function(e){
-    var heading=e.target.closest('[data-edit-sidebar-group]');
-    if(heading){showSidebarGroupEditor({group:heading.dataset.editSidebarGroup});return;}
     var disclosure=e.target.closest('[data-collapse-sidebar-group]');
     if(disclosure){
       var id=disclosure.dataset.collapseSidebarGroup,org=readSidebarOrganization();
@@ -3673,12 +3710,13 @@ function renderSidebar(){
   // Keep that menu mounted only while its rows and navigation scope still match.
   var menuScope=JSON.stringify([projection.mode,state.activeSpaceId,listView,state.view,hiddenCount]);
   if (list.__botListHtml===html && list.__botMenuScope===menuScope &&
-      (list.querySelector('.bot-relations-menu:not([hidden])') || list.contains(document.activeElement) && document.activeElement.closest('.bot-item'))) {
+      (list.dataset.movingGroup || $('#sidebar-layout-menu')?.hidden===false || list.querySelector('.bot-relations-menu:not([hidden])') || list.contains(document.activeElement) && document.activeElement.closest('.bot-item,.sidebar-chat-row,.bot-group-heading-row'))) {
     if (sidebarChatShortcuts) sidebarChatShortcuts.render();
     return;
   }
   list.__botListHtml=html;
   list.__botMenuScope=menuScope;
+  sidebarLayoutMenu?.close(false);
   closeBotRelationsMenus(false);
   list.innerHTML = html;
   if (sidebarChatShortcuts) {
@@ -10760,6 +10798,7 @@ function init(){
   window.OpenBotMeetings.init({bridge:bridge});
   sidebarChatShortcuts = window.OpenBotSidebarChatShortcuts.create({
     bridge:bridge || {}, tr:tr, personal:personalSidebarShortcutsVisible, notify:toast, openRoom:openSidebarChat,
+    readOrganization:readSidebarOrganization,saveHome:saveSidebarRoomHome,refreshLayout:renderSidebar,
     getBots:function(){return state.bots;}, getIdentity:function(id){return sidebarIdentityById.get(id);}, getHiddenBotIds:function(){return state.hiddenBotIds || [];},
     closeSpaceMenu:function(){closeSpaceModeMenu(false);},
     openSpace:function(spaceId,snapshot){ orgWorkspaceSnapshot=snapshot; setBotMode('space',{spaceId:spaceId}); }

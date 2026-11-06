@@ -54,7 +54,7 @@ async function boot(options = {}) {
         body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: response.status, body: await response.json() };
   };
-  const n = { home, runtime, server, call, fake, execution: runtime.execution,
+  const n = { home, runtime, server, call, url: 'http://127.0.0.1:' + bound.port, fake, execution: runtime.execution,
     stop: async (remove = true) => { await server.close(); if (remove) fs.rmSync(home, { recursive: true, force: true }); } };
   if (!options.disabled) {
     const reply = await call('POST', 'session/open', { clientId: 'owned-desktop' });
@@ -230,6 +230,129 @@ async function run() {
       assert.strictEqual(events.events.length, 500); assert.strictEqual(events.reset, true); assert.ok(!JSON.stringify(events).includes('/secret/node/path'));
     } finally { release(); await n.stop(); }
   });
+  const roomId = 'group_00000000-0000-4000-8000-000000000001';
+  const runId = 'meeting_' + 'a'.repeat(64);
+  const groupRequest = n => ({
+    sessionId: n.sessionId,
+    hostId: n.execution.host.describe().id,
+    botId: 'alpha',
+    roomId,
+    runId,
+    context: JSON.stringify({
+      meeting: {
+        id: roomId,
+        participants: [
+          { id: 'user_public', name: 'PUBLIC_GROUP_CONTEXT' },
+          { id: 'alpha', name: 'alpha' }
+        ]
+      },
+      transcript: []
+    })
+  });
+
+  await check('群聊远端执行校验节点令牌、session 与 host', async () => {
+    let calls = 0;
+    const n = await boot({ llm: { chatOnce: async () => { calls++; return { text: '不应执行' }; } } });
+    try {
+      const request = groupRequest(n);
+      assert.strictEqual((await n.call('POST', 'group-chat/turn', request, 'wrong')).status, 401);
+      assert.strictEqual((await n.call('POST', 'group-chat/turn', { ...request, sessionId: 'session_invalid' })).status, 409);
+      assert.strictEqual((await n.call('POST', 'group-chat/turn', { ...request, hostId: 'host_invalid' })).status, 409);
+      assert.strictEqual(calls, 0);
+    } finally { await n.stop(); }
+  });
+
+  await check('真实节点配置在工具关闭时仅发送公共群上下文并返回纯文本', async () => {
+    const calls = [];
+    const n = await boot({ llm: { chatOnce: async opts => { calls.push(opts); return { text: '群聊纯文本回复' }; } } });
+    try {
+      const alpha = n.runtime.state.bots.find(item => item.id === 'alpha');
+      const beta = n.runtime.state.bots.find(item => item.id === 'beta');
+      alpha.toolsEnabled = false;
+      alpha.persona = 'ALPHA_OWN_PERSONA';
+      alpha.messages = [{ role: 'user', content: 'ALPHA_PRIVATE_CHAT_INPUT' }];
+      beta.persona = 'BETA_PRIVATE_PERSONA';
+      beta.messages = [{ role: 'user', content: 'BETA_PRIVATE_CHAT_INPUT' }];
+      const request = groupRequest(n);
+      const clientCredential = await n.call('POST', 'group-chat/turn', {
+        ...request,
+        runId: 'meeting_' + 'b'.repeat(64),
+        apiKey: 'DESKTOP_PRIVATE_KEY'
+      });
+      assert.strictEqual(clientCredential.status, 400);
+      assert.strictEqual(calls.length, 0);
+
+      const reply = await n.call('POST', 'group-chat/turn', request);
+      assert.strictEqual(reply.status, 200, JSON.stringify(reply));
+      assert.deepStrictEqual(reply.body, {
+        ok: true,
+        text: '群聊纯文本回复',
+        runId: request.runId,
+        botId: 'alpha',
+        roomId,
+        hostId: request.hostId
+      });
+      assert.strictEqual(calls.length, 1);
+      assert.strictEqual(calls[0].model, 'owned-model');
+      assert.strictEqual(calls[0].apiKey, 'node-only-owned-key');
+      assert.ok(Array.isArray(calls[0].messages));
+      assert.strictEqual(Object.prototype.hasOwnProperty.call(calls[0], 'tools'), false);
+      const messages = JSON.stringify(calls[0].messages);
+      assert.ok(messages.includes('PUBLIC_GROUP_CONTEXT'));
+      assert.ok(messages.includes(roomId));
+      assert.ok(messages.includes('ALPHA_OWN_PERSONA'));
+      assert.ok(!messages.includes('ALPHA_PRIVATE_CHAT_INPUT'));
+      assert.ok(!messages.includes('BETA_PRIVATE_PERSONA'));
+      assert.ok(!messages.includes('BETA_PRIVATE_CHAT_INPUT'));
+      assert.ok(!JSON.stringify(calls[0]).includes('DESKTOP_PRIVATE_KEY'));
+    } finally { await n.stop(); }
+  });
+
+  await check('群聊 runId 去重且冲突 body 拒绝，撤销 session 后不执行', async () => {
+    let calls = 0;
+    const n = await boot({ llm: { chatOnce: async () => { calls++; return { text: '只执行一次' }; } } });
+    try {
+      const request = groupRequest(n);
+      const first = await n.call('POST', 'group-chat/turn', request);
+      assert.strictEqual(first.status, 200, JSON.stringify(first));
+      const duplicate = await n.call('POST', 'group-chat/turn', request);
+      assert.strictEqual(duplicate.status, 200, JSON.stringify(duplicate));
+      assert.deepStrictEqual(duplicate.body, first.body);
+      assert.strictEqual(calls, 1);
+
+      const conflict = await n.call('POST', 'group-chat/turn', {
+        ...request,
+        context: request.context.replace('PUBLIC_GROUP_CONTEXT', 'CONFLICTING_CONTEXT')
+      });
+      assert.strictEqual(conflict.status, 409);
+      assert.strictEqual(calls, 1);
+
+      assert.strictEqual((await n.call('POST', 'session/close', { sessionId: n.sessionId })).status, 200);
+      const revoked = await n.call('POST', 'group-chat/turn', {
+        ...request,
+        runId: 'meeting_' + 'c'.repeat(64)
+      });
+      assert.strictEqual(revoked.status, 409);
+      assert.strictEqual(calls, 1);
+    } finally { await n.stop(); }
+  });
+
+  await check('群聊模型异常仅返回公开错误', async () => {
+    const n = await boot({ llm: { chatOnce: async () => {
+      throw new Error('PRIVATE_MODEL_FAILURE node-only-owned-key /secret/node/path');
+    } } });
+    try {
+      const reply = await n.call('POST', 'group-chat/turn', groupRequest(n));
+      assert.ok(reply.status >= 400, JSON.stringify(reply));
+      const exposed = JSON.stringify(reply.body);
+      assert.ok(!exposed.includes('PRIVATE_MODEL_FAILURE'));
+      assert.ok(!exposed.includes('node-only-owned-key'));
+      assert.ok(!exposed.includes('/secret/node/path'));
+      assert.ok(!exposed.includes('stack'));
+      assert.strictEqual(Object.prototype.hasOwnProperty.call(reply.body, 'text'), false);
+    } finally { await n.stop(); }
+  });
+
   return results;
 }
 
@@ -297,7 +420,7 @@ async function runBrowser({ executablePath, evidenceDir } = {}) {
   return findings;
 }
 
-module.exports = { run, runBrowser };
+module.exports = { run, runBrowser, boot };
 if (require.main === module) {
   (async () => {
     const results = await run(); console.log(results.join('\n'));

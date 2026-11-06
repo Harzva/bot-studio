@@ -214,7 +214,8 @@
 
     function setHintPosition(x, y) {
       var action = drag && drag.sidebarPreview;
-      var chatHint = action === 'merge' ? tr('松开以新建群聊', 'Release to create a group chat') :
+      var chatHint = action === 'merge-rooms' ? tr('松开以合并为新群聊', 'Release to merge into a new chat') :
+        action === 'merge' ? tr('松开以新建群聊', 'Release to create a group chat') :
         action === 'add' ? tr('松开以加入群聊', 'Release to add to group chat') : '';
       if (!chatHint && drag && drag.sidebarRow && !drag.target) {
         hint.style.display = 'none';
@@ -232,7 +233,7 @@
     }
 
     function avatarElement(source) {
-      if (source.matches && source.matches('.ob-avatar, .avatar')) return source;
+      if (source.matches && source.matches('.sidebar-room-avatars, .ob-avatar, .avatar')) return source;
       return source.querySelector ? source.querySelector('.ob-avatar, .avatar') : null;
     }
 
@@ -287,7 +288,7 @@
 
     function drawTether(session) {
       var preview = session && session.sidebarPreview;
-      var show = !reducedMotion && (preview === 'merge' || preview === 'add');
+      var show = !reducedMotion && (preview === 'merge' || preview === 'add' || preview === 'merge-rooms');
       tether.toggleAttribute('hidden', !show);
       if (!show) {
         bodyPath.setAttribute('d', '');
@@ -412,7 +413,7 @@
       try {
         if (session.source.setPointerCapture) session.source.setPointerCapture(session.pointerId);
       } catch (_) {}
-      resolveBot(session.botId).then(function (record) {
+      if (!session.roomId) resolveBot(session.botId).then(function (record) {
         if (!alive || drag !== session || !record) return;
         session.record = record;
         var color = supportedColor(record.color || record.tone);
@@ -717,7 +718,12 @@
       // surface once, even when pointer capture later retargets events.
       var row = event.target.closest('#bot-list .bot-item');
       var sidebarIntent = null;
-      if (row) {
+      var roomId = sidebarRow && sidebarRow.dataset.sidebarChatId;
+      if (roomId) {
+        source = sidebarRow.querySelector('.sidebar-room-avatars');
+        if (!source) return;
+        sidebarIntent = source.contains(event.target) || sidebarRow.closest('[data-compact="true"]') ? 'chat' : 'sort';
+      } else if (row) {
         if (event.target.closest('button:not(.bot-select), input, textarea, [contenteditable="true"], [role="menu"]')) return;
         var stack = row.querySelector('.bot-avatar-stack[data-bot-drag-id]');
         var face = stack && avatarElement(stack);
@@ -730,10 +736,10 @@
         if (!sidebarRow && !overAvatar) return;
         source = stack;
       }
-      var canJoin = !!source && sidebarIntent !== 'sort' && typeof options.onDrop === 'function';
+      var canJoin = !roomId && !!source && sidebarIntent !== 'sort' && typeof options.onDrop === 'function';
       if ((!canJoin && !sidebarRow) || !source || isDisabled(source) || !doc.documentElement.contains(source)) return;
       var botId = String(source.dataset.botDragId || '').trim();
-      if (!botId) return;
+      if (!botId && !roomId) return;
       var editor = sidebarRow && doc.activeElement;
       if (!editor || !editor.matches('textarea, input, [contenteditable="true"]')) editor = null;
       armed = {
@@ -746,6 +752,7 @@
           ? { start: editor.selectionStart, end: editor.selectionEnd, direction: editor.selectionDirection, value: editor.value } : null,
         canJoin: canJoin,
         botId: botId,
+        roomId: roomId,
         pointerId: event.pointerId,
         startX: event.clientX,
         startY: event.clientY

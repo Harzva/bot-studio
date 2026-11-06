@@ -41,6 +41,10 @@ const renderer = path.resolve(__dirname, '../renderer');
       window.personal = true;
       const chat = {canMerge: (a,b) => allowed && a !== b, canAdd: () => allowed,
         create(...args){ calls.push(['create', ...args]); }, add(...args){ calls.push(['add', ...args]); }};
+      chat.getRooms = () => ['room', 'second'].map(id => ({id, name: id}));
+      chat.canMergeRooms = (a, b) => allowed && a !== b;
+      chat.mergeRooms = (...args) => { calls.push(['merge-rooms', ...args]); return true; };
+      chat.moveRoom = (...args) => { calls.push(['move-room', ...args]); return true; };
       const sorter = OpenBotSidebarSort.create({
         list, getChat: () => chat, context: () => ({key: String(personal), chatEnabled: personal, visibleIds: ids, allIds: ids}),
         read: () => ({order: [], groups: [], pins: []}), write: () => calls.push(['sort']), render() {}
@@ -69,7 +73,7 @@ const renderer = path.resolve(__dirname, '../renderer');
     async function preview(loc, kind, fraction = 0.5) {
       await point(loc, fraction);
       assert.equal(await loc.getAttribute('data-bot-drop-position'), kind);
-      const chatTarget = kind === 'merge' || kind === 'add';
+      const chatTarget = kind === 'merge' || kind === 'add' || kind === 'merge-rooms';
       assert.equal(await hint.isVisible(), chatTarget);
       await page.waitForFunction(expected => {
         const ribbon = document.querySelector('.ob-bot-drag__tether');
@@ -167,6 +171,44 @@ const renderer = path.resolve(__dirname, '../renderer');
     await begin('chat', 'tile');
     await preview(row('c'), 'merge');
     await page.keyboard.press('Escape'); await page.mouse.up();
+    await page.emulateMedia({reducedMotion: 'no-preference'});
+    await page.evaluate(() => {
+      document.querySelector('[data-compact]')?.removeAttribute('data-compact');
+      const source = document.querySelector('[data-sidebar-chat-id]');
+      source.dataset.sidebarRoomHome = 'home';
+      source.innerHTML = '<button data-shortcut="room"><span class="sidebar-room-avatars" style="display:inline-block;width:36px;height:36px">A</span><span>First room</span></button>';
+      const target = source.cloneNode(true);
+      target.dataset.sidebarChatId = 'second';
+      source.after(target);
+    });
+    const first = page.locator('[data-sidebar-chat-id="room"]');
+    const second = page.locator('[data-sidebar-chat-id="second"]');
+    const before = (await calls()).length;
+    await point(first.locator('.sidebar-room-avatars'));
+    await page.mouse.down();
+    await preview(second, 'merge-rooms');
+    assert.equal((await calls()).length, before);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.equal((await calls()).length, before);
+    await point(first.locator('.sidebar-room-avatars'));
+    await page.mouse.down();
+    await preview(second, 'merge-rooms');
+    await page.mouse.up();
+    assert.deepEqual((await calls()).at(-1).slice(0, 3), ['merge-rooms','room','second']);
+    await point(first.getByText('First room'));
+    await page.mouse.down();
+    await preview(second, null);
+    await point(row('b'));
+    assert.equal(await list.locator('[data-sidebar-sort-zone="group"]').getAttribute('data-bot-drop-position'), 'inside');
+    assert.equal(await page.locator('.ob-bot-drag__tether').isVisible(), false);
+    await page.mouse.up();
+    assert.deepEqual((await calls()).at(-1), ['move-room','room','']);
+    await page.evaluate(() => OpenBotSidebarRoomMerge.openPicker('room', document.querySelector('[data-shortcut="room"]')));
+    const picker = page.locator('#sidebar-room-merge-picker');
+    await picker.getByRole('button', {name:'second'}).press('Enter');
+    await picker.waitFor({state:'detached'});
+    assert.deepEqual((await calls()).at(-1).slice(0, 3), ['merge-rooms','room','second']);
     assert.deepEqual(errors, []);
     console.log('PASS avatar and name origins, immediate preview, cancellation, scope and capability revalidation, pin and compact sources, stable intent across boundaries');
   } finally { await browser.close(); }

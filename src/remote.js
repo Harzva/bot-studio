@@ -97,6 +97,9 @@ class NodeClient {
     let timer;
     let reader;
     let timedOut = false;
+    const stop = () => controller.abort();
+    o.signal?.addEventListener('abort', stop, { once: true });
+    if (o.signal?.aborted) stop();
     try {
       const deadline = new Promise((_, reject) => {
         timer = setTimeout(() => {
@@ -159,6 +162,7 @@ class NodeClient {
       const aborted = e && (e.name === 'AbortError' || e.code === 'ABORT_ERR');
       return { ok: false, message: redact(timedOut || aborted ? '节点没有响应（超时 ' + timeout + 'ms）' : '连不上节点：' + describeNetworkError(e), tokens) };
     } finally {
+      o.signal?.removeEventListener('abort', stop);
       clearTimeout(timer);
       // Do not let a broken server's cancellation delay the timeout result.
       if (reader) { try { Promise.resolve(reader.cancel()).catch(() => {}); } catch (_) {} }
@@ -183,6 +187,10 @@ class NodeClient {
   executionOpen(clientId) { return this._req('POST', '/api/v1/execution/session/open', { clientId }); }
   executionHeartbeat(sessionId) { return this._req('POST', '/api/v1/execution/session/heartbeat', { sessionId }); }
   executionClose(sessionId) { return this._req('POST', '/api/v1/execution/session/close', { sessionId }); }
+  executionGroupChatTurn(input, signal) {
+    return this._req('POST', '/api/v1/execution/group-chat/turn', input, { timeout: 125000, signal });
+  }
+  executionGroupChatCancel(input) { return this._req('POST', '/api/v1/execution/group-chat/cancel', input); }
   executionTasks() { return this._req('GET', '/api/v1/execution/tasks'); }
   executionSubmit(task) { return this._req('POST', '/api/v1/execution/tasks', task); }
   executionTask(id) { return this._req('GET', '/api/v1/execution/tasks/' + encodeURIComponent(id)); }

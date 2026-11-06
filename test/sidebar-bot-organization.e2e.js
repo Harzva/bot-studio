@@ -339,6 +339,7 @@ async function scenario(browser, profile) {
     const opsId = await groupNamed('Operations').getAttribute('data-group-id');
     const opsGroup = list.locator('[data-group-id="' + opsId + '"]');
     await opsGroup.locator('[data-edit-sidebar-group]').click();
+    await page.getByRole('menuitem', {name:'Rename',exact:true}).click();
     await editor.getByRole('checkbox', { name: 'Pin group' }).check();
     await editor.getByRole('button', { name: 'Save' }).click();
     await editor.waitFor({ state: 'hidden' });

@@ -285,6 +285,14 @@ function createNodeServer(opts) {
           if (route === 'session/open') result = execution.openSession(body);
           else if (route === 'session/heartbeat') result = execution.heartbeat(body);
           else if (route === 'session/close') result = execution.closeSession(body);
+          else if (route === 'group-chat/turn') {
+            const controller = new AbortController();
+            const abort = () => controller.abort();
+            res.once('close', abort);
+            try { result = await execution.groupChats.run(body, controller.signal); }
+            finally { res.removeListener('close', abort); }
+          }
+          else if (route === 'group-chat/cancel') result = execution.groupChats.cancel(body);
           else if (route === 'tasks') result = execution.submit(body);
           else if (/^tasks\/[^/]+\/cancel$/.test(route)) result = execution.cancel(decodeURIComponent(route.split('/')[1]), body);
           else if (/^tasks\/[^/]+\/artifacts\/[^/]+$/.test(route)) {

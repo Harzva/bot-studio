@@ -48,6 +48,7 @@
   var scheduleModel = { revision: 0, schedules: [], limits: {} };
   var meetingView = null;
   var newDraft = { title: '', topic: '', participantBotIds: [], chairBotId: '', timing: 'now', start: '' };
+  var onGroupCreated = null;
   var groupChatDraft = { title: '', participantBotIds: [] };
   var proposalDrafts = Object.create(null);
   var meetingDrafts = Object.create(null);
@@ -182,10 +183,12 @@
   function normalizeLimits(value) {
     var source = value && typeof value === 'object' ? value : {};
     var min = Number(source.minParticipants || source.min || 2);
-    var max = Number(source.maxParticipants || source.max || 8);
+    var max = Number(source.maxParticipants || source.participants || source.max || 8);
     if (!isFinite(min) || min < 2) min = 2;
     if (!isFinite(max) || max < min) max = Math.max(8, min);
-    return { minParticipants: Math.floor(min), maxParticipants: Math.floor(max) };
+    var groupMax = Number(source.groupParticipants);
+    return { minParticipants: Math.floor(min), maxParticipants: Math.floor(max),
+      groupParticipants: Number.isSafeInteger(groupMax) && groupMax >= min ? groupMax : Math.floor(max) };
   }
 
   function normalizeBot(raw) {
@@ -200,6 +203,7 @@
     };
     if (raw.model) bot.model = text(raw.model);
     if (raw.harness) bot.harness = text(raw.harness);
+    bot.groupChatUnsupportedReason = text(raw.groupChatUnsupportedReason ?? raw.unsupportedReason);
     if (raw.unsupportedReason) bot.unsupportedReason = text(raw.unsupportedReason);
     return bot;
   }
@@ -216,6 +220,7 @@
       permanentBotIds: Array.isArray(raw.permanentBotIds) ? raw.permanentBotIds.map(id) : [],
       participantBotIds: Array.isArray(raw.participantBotIds) ? raw.participantBotIds.map(id) : [],
       participants: Array.isArray(raw.participants) ? raw.participants.map(normalizeBot).filter(Boolean) : [],
+      sourceGroups: (Array.isArray(raw.sourceGroups) ? raw.sourceGroups : []).filter(group => group && Array.isArray(group.participantBotIds)),
       chairBotId: id(raw.chairBotId),
       status: status,
       createdAt: raw.createdAt,
@@ -1055,11 +1060,11 @@
   }
 
   function renderNewGroupChat() {
-    var allowedBots = model.bots.filter(function (bot) { return !bot.unsupportedReason; });
+    var allowedBots = model.bots.filter(function (bot) { return !bot.groupChatUnsupportedReason; });
     var allowedIds = allowedBots.map(function (bot) { return bot.id; });
     groupChatDraft.participantBotIds = groupChatDraft.participantBotIds.filter(function (botId) { return allowedIds.indexOf(botId) >= 0; });
     var minimum = Math.max(2, model.limits.minParticipants);
-    var maximum = model.limits.maxParticipants;
+    var maximum = model.limits.groupParticipants;
     var panel = el('form', 'ob-meetings-new-panel ob-group-chat-new-panel');
     panel.id = 'ob-group-chat-new-form';
     panel.addEventListener('submit', submitCreateGroupChat);
@@ -1098,7 +1103,7 @@
       create.disabled = chosen < minimum || chosen > maximum || busy;
     }
     model.bots.forEach(function (bot, index) {
-      var label = el('label', 'ob-meetings-participant-option ob-group-chat-participant-option' + (bot.unsupportedReason ? ' is-disabled' : ''));
+      var label = el('label', 'ob-meetings-participant-option ob-group-chat-participant-option' + (bot.groupChatUnsupportedReason ? ' is-disabled' : ''));
       var check = el('input');
       check.type = 'checkbox';
       check.id = 'ob-group-chat-participant-' + index;
@@ -1106,7 +1111,7 @@
       check.value = bot.id;
       check.dataset.botId = bot.id;
       check.checked = groupChatDraft.participantBotIds.indexOf(bot.id) >= 0;
-      check.disabled = !!bot.unsupportedReason || (!check.checked && groupChatDraft.participantBotIds.length >= maximum);
+      check.disabled = !!bot.groupChatUnsupportedReason || (!check.checked && groupChatDraft.participantBotIds.length >= maximum);
       check.addEventListener('change', function () {
         if (check.checked) {
           if (groupChatDraft.participantBotIds.indexOf(bot.id) < 0) groupChatDraft.participantBotIds.push(bot.id);
@@ -1120,7 +1125,7 @@
       copy.appendChild(avatar(bot, 'mini'));
       var words = el('span', 'ob-meetings-participant-words');
       words.appendChild(el('strong', '', bot.name));
-      words.appendChild(el('span', '', bot.unsupportedReason ? tr('暂不可用 · ',"Unavailable · ") + reasonLabel(bot.unsupportedReason) : (bot.model || tr('可加入群聊',"Available for chats"))));
+      words.appendChild(el('span', '', bot.groupChatUnsupportedReason ? tr('暂不可用 · ',"Unavailable · ") + reasonLabel(bot.groupChatUnsupportedReason) : (bot.model || tr('可加入群聊',"Available for chats"))));
       copy.appendChild(words);
       label.append(check, copy);
       participantList.appendChild(label);
@@ -1145,7 +1150,7 @@
     if (busy) return;
     var participantBotIds = groupChatDraft.participantBotIds.slice();
     var minimum = Math.max(2, model.limits.minParticipants);
-    var maximum = model.limits.maxParticipants;
+    var maximum = model.limits.groupParticipants;
     if (participantBotIds.length < minimum || participantBotIds.length > maximum) {
       mainError = tr('请选择至少 2 个可用 Bot。',"Choose at least two available Bots.");
       render();
@@ -1171,6 +1176,11 @@
         setStatus(mainError, 'error');
         render();
         return;
+      }
+      if (onGroupCreated) {
+        var assignGroup = onGroupCreated;
+        onGroupCreated = null;
+        assignGroup(chatId);
       }
       selectedMeetingId = chatId;
       selectedScheduleId = '';
@@ -1303,6 +1313,15 @@
       var member = el('div', 'ob-group-chat-member');
       member.appendChild(avatar(bot, 'mini'));
       member.appendChild(el('strong', '', bot.name));
+      var origins = summary.sourceGroups.filter(group => group.participantBotIds.includes(bot.id));
+      if (origins.length) {
+        member.title = origins.map(function (group) {
+          var peers = groupParticipantBots(summary).filter(peer => peer.id !== bot.id && group.participantBotIds.includes(peer.id));
+          return group.title + (peers.length ? ' · ' + peers.map(peer => peer.name).join('、') : '');
+        }).join('\n');
+        member.tabIndex = 0;
+        member.setAttribute('aria-label', bot.name + ' · ' + member.title);
+      }
       section.appendChild(member);
     });
     return section;
@@ -1924,6 +1943,7 @@
     if (!open) return;
     options = options || {};
     open = false;
+    onGroupCreated = null;
     lifeEpoch += 1;
     viewEpoch += 1;
     stateReadSeq += 1;
@@ -1957,6 +1977,7 @@
     stateReadSeq += 1;
     meetingReadSeq += 1;
     scheduleReadSeq += 1;
+    onGroupCreated = options.newGroupChat && typeof options.onGroupCreated === 'function' ? options.onGroupCreated : null;
     var explicitMeeting = Object.prototype.hasOwnProperty.call(options, 'meetingId');
     if (options.newGroupChat) {
       activeKind = 'group-chat';

@@ -145,6 +145,7 @@ class RemoteExecutionPool {
   }
   plan(botId, options) { return this._forBot(botId).plan(botId, options); }
   screen(botId, operation, request) { return this._forBot(botId).screen(botId, operation, request); }
+  groupChatTurn(options) { return this._forBot(options.bot.id).groupChatTurn(options); }
   audit(botId) { return this._forBot(botId).audit(botId); }
   async screens() {
     const live = [...this.children.values()].filter(child => child.status().connected);

@@ -173,6 +173,7 @@ class NodeExecution {
       runAgentTask: createDshHost({ rootDir: path.join(this.runtime.home, 'dsh'),
         runAgentTools: o.runAgentTask || agentDriver.runAgentTools }).runAgentTools });
     this.llm = o.llm || llm;
+    this.groupChats = new (require('./group-chat-turns').GroupChatTurns)(this);
     this.board = new TaskBoard({
       persist: tasks => writeJson(this.file, { version: 1, tasks, requests: Object.fromEntries(this.requests) }),
       notify: task => {
@@ -269,7 +270,7 @@ class NodeExecution {
       }
       return out;
     });
-    return { ok: true, protocol: 1, available, warning, ...this.identityDescription(), ...primary, host: { ...this.host.describe(), name: this.runtime.name, remote: true, connection: 'node' },
+    return { ok: true, protocol: 1, groupChatVersion: 1, available, warning, ...this.identityDescription(), ...primary, host: { ...this.host.describe(), name: this.runtime.name, remote: true, connection: 'node' },
       screenDriver: this.screens ? { ...this.screens.describe(), name: '节点 Chromium 浏览器', remote: true } : null,
       screenDrivers: [...this.screenDrivers.values()].map(driver => ({ ...driver.describe(), remote: true })), desktopWarning: this.desktopUnavailable, leaseMs: this.leaseMs, bots };
   }
@@ -329,6 +330,7 @@ class NodeExecution {
     if (!this.session) return;
     const session = this.session; this.session = null; clearTimeout(this.leaseTimer);
     session.controller.abort();
+    this.groupChats.completed.clear();
     for (const approval of [...this.approvals.values()]) if (approval.sessionId === session.id) approval.finish(false, reason);
     // Taking over changes generations and cancels queued/in-flight old input.
     for (const driver of this.screenDrivers.values()) for (const screen of driver.list()) if (screen.running) driver.control(screen.botId, 'takeover', { invalidate: true, protectResource: false });

@@ -27,7 +27,10 @@
     var frame = 0, speed = 0, pointerX = 0, pointerY = 0;
 
     function source(node) {
-      if (!node || node.closest('input,textarea,[contenteditable="true"],button:not(.bot-select),[role="menu"]')) return null;
+      if (!node) return null;
+      var room = node.closest('[data-sidebar-chat-id]');
+      if (room && list.contains(room) && node.closest('button[data-shortcut="room"]')) return room;
+      if (node.closest('input,textarea,[contenteditable="true"],button:not(.bot-select),[role="menu"]')) return null;
       var row = node.closest('.bot-item');
       return row && list.contains(row) && row.parentElement.hasAttribute('data-sidebar-sort-zone') ? row : null;
     }
@@ -35,8 +38,9 @@
     function begin(row, intent, onPreview) {
       if (!list.contains(row)) return;
       var context = options.context();
-      if (!context.visibleIds.includes(row.dataset.id)) return;
-      active = {row: row, intent: intent, key: context.key, chatEnabled: context.chatEnabled === true,
+      var roomId = row.dataset.sidebarChatId;
+      if (roomId ? !context.chatEnabled : !context.visibleIds.includes(row.dataset.id)) return;
+      active = {row: row, roomId: roomId, intent: intent, key: context.key, chatEnabled: context.chatEnabled === true,
         requestId: 'drag-' + root.crypto.randomUUID(), onPreview: onPreview};
       list.dataset.sidebarDragging = 'true';
       list.dataset.sidebarDragIntent = intent;
@@ -68,8 +72,19 @@
       var node = document.elementFromPoint(x, y);
       if (!node || !list.contains(node) || node.closest('[role="menu"]')) return null;
       var row = node.closest('.bot-item');
-      if (row && row.dataset.id === active.row.dataset.id) return null;
+      if (!active.roomId && row && row.dataset.id === active.row.dataset.id) return null;
       var room = node.closest('[data-sidebar-chat-id]');
+      if (active.roomId) {
+        if (!active.chatEnabled) return null;
+        var chat = options.getChat();
+        if (active.intent === 'chat') {
+          return room && !chatBusy && chat.canMergeRooms(active.roomId, room.dataset.sidebarChatId)
+            ? {node: room, anchor: room.dataset.sidebarChatId, position: 'merge-rooms'} : null;
+        }
+        var home = node.closest('[data-sidebar-sort-zone="group"]');
+        return home && home.dataset.groupId !== active.row.dataset.sidebarRoomHome
+          ? {node: home, position: 'inside', groupId: home.dataset.groupId} : null;
+      }
       if (active.intent === 'chat') {
         if (!active.chatEnabled) return null;
         if (room) return chatTarget(room, room.dataset.sidebarChatId, 'add');
@@ -141,6 +156,7 @@
       chatBusy = true;
       finish();
       try {
+        if (place.position === 'merge-rooms') return await chat.mergeRooms(id, place.anchor, requestId);
         if (place.position === 'merge') return await chat.create(id, place.anchor, requestId);
         return await chat.add(id, place.anchor, requestId);
       } finally { chatBusy = false; }
@@ -149,7 +165,21 @@
     function drop(place) {
       if (!active || !place || !list.contains(place.node)) return;
       var context = options.context(), id = active.row.dataset.id;
-      if (!isCurrent(context) || !context.visibleIds.includes(id)) return;
+      if (!isCurrent(context)) return;
+      if (active.roomId) {
+        var chat = options.getChat();
+        var roomId = active.roomId;
+        if (!context.chatEnabled || !chat) return;
+        if (active.intent === 'chat' && place.position === 'merge-rooms' && !chatBusy && chat.canMergeRooms(roomId, place.anchor)) {
+          return commitChat(place, roomId, active.requestId);
+        }
+        if (active.intent === 'sort' && place.position === 'inside' && place.node.dataset.groupId === place.groupId) {
+          finish();
+          return chat.moveRoom(roomId, place.groupId);
+        }
+        return;
+      }
+      if (!context.visibleIds.includes(id)) return;
       if (active.intent === 'chat') {
         if (!context.chatEnabled || (place.position !== 'merge' && place.position !== 'add') ||
             (place.position === 'merge' && !context.visibleIds.includes(place.anchor)) ||
@@ -207,6 +237,68 @@
       finish();
       return options.write(org);
     }
+
+    // The keyboard action goes through the same eligibility and request receipt as a drop.
+    function openMergePicker(roomId, opener) {
+      var chat = options.getChat();
+      if (!options.context().chatEnabled || !chat) return;
+      var rooms = chat.getRooms();
+      var current = rooms.find(room => room.id === roomId);
+      if (!current || document.getElementById('sidebar-room-merge-picker')) return;
+      var candidates = rooms.filter(room => chat.canMergeRooms(roomId, room.id));
+      var dialog = document.createElement('dialog');
+      dialog.id = 'sidebar-room-merge-picker';
+      dialog.className = 'ob-bot-drag__dialog';
+      dialog.setAttribute('aria-labelledby', 'sidebar-room-merge-title');
+      var t = (zh, en) => root.OpenBotI18n?.t(zh, en) || zh;
+      function item(tag, cls, value) {
+        var node = document.createElement(tag);
+        node.className = cls;
+        node.textContent = value;
+        return node;
+      }
+      var header = item('header', 'ob-bot-drag__dialog-header', '');
+      var title = item('h2', 'ob-bot-drag__dialog-title', t('合并群聊', 'Merge group chats'));
+      title.id = 'sidebar-room-merge-title';
+      var cancel = item('button', 'ob-bot-drag__close', '×');
+      cancel.type = 'button';
+      cancel.setAttribute('aria-label', t('关闭', 'Close'));
+      cancel.onclick = () => dialog.close();
+      header.append(title, cancel);
+      var note = item('p', 'ob-bot-drag__temporary-note',
+        t('选择与「' + current.name + '」合并的群。原群会保留。', 'Choose a chat to merge with “' + current.name + '”. Both originals are kept.'));
+      var entries = item('div', 'ob-bot-drag__candidates', '');
+      var status = item('p', 'ob-bot-drag__dialog-status', '');
+      status.setAttribute('role', 'status');
+      for (const target of candidates) {
+        var label = rooms.some(other => other.id !== target.id && other.name === target.name)
+          ? target.name + ' · ' + target.id.slice(-8) : target.name;
+        var button = item('button', 'ob-bot-drag__candidate', label);
+        button.type = 'button';
+        button.onclick = async function () {
+          if (!options.context().chatEnabled || !chat.canMergeRooms(roomId, target.id)) {
+            status.textContent = t('群聊状态已变化，请重新选择。', 'The chat has changed. Choose again.');
+            return;
+          }
+          entries.inert = true;
+          try {
+            if (await chat.mergeRooms(roomId, target.id, 'merge-' + root.crypto.randomUUID())) dialog.close();
+            else status.textContent = t('未完成合并，请查看群聊状态。', 'Merge incomplete. Check the group status.');
+          } catch (error) { status.textContent = error.message; }
+          finally { entries.inert = false; }
+        };
+        entries.append(button);
+      }
+      if (!candidates.length) status.textContent = t('当前没有可合并的其他群聊。', 'No other chats are available to merge.');
+      dialog.append(header, note, entries, status);
+      dialog.addEventListener('close', function () {
+        dialog.remove();
+        if (opener?.isConnected) opener.focus({preventScroll: true});
+      }, {once: true});
+      document.body.append(dialog);
+      dialog.showModal();
+    }
+    root.OpenBotSidebarRoomMerge = {openPicker: openMergePicker};
 
     return {moveBeside: moveBeside, source: source, begin: begin, target: target, drop: drop, finish: finish, deferRender: deferRender};
   }

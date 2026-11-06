@@ -392,6 +392,44 @@ class RemoteExecution {
     // An uncertain approval is never sent again automatically.
     this.approvals.delete(id); return result;
   }
+  async groupChatTurn({ bot, scope, roomKind, runId, messages, signal, beforeModel }) {
+    const c = this._live();
+    this.assertBotHost(bot.id, c);
+    if (c.description.groupChatVersion !== 1 || typeof c.client.executionGroupChatTurn !== 'function') {
+      fail('请将此 Bot 所在节点升级到支持群聊发言的版本。', 'REMOTE_GROUP_CHAT_UNAVAILABLE');
+    }
+    if (!c.description.bots.some(candidate => candidate.id === bot.id)) {
+      fail('该节点的 Bot 名单中没有这位群成员。', 'REMOTE_GROUP_BOT_UNAVAILABLE');
+    }
+    if (roomKind !== 'group-chat' || scope?.botId !== bot.id || scope.orgSpaceId !== null ||
+        scope.mode !== 'private' || !scope.conversationId?.startsWith('meeting:group_') ||
+        !/^meeting_[a-f0-9]{64}$/.test(runId) || messages?.at(-1)?.role !== 'user') {
+      fail('远端群聊发言没有有效的房间身份。', 'REMOTE_GROUP_CONTEXT_INVALID');
+    }
+    const roomId = scope.conversationId.slice('meeting:'.length), hostId = c.description.host.id;
+    const identity = { hostId, sessionId: c.sessionId, botId: bot.id, roomId, runId };
+    const context = require('./group-chat-turn').publicGroupContext(messages.at(-1).content, roomId, bot.id);
+    const guard = () => {
+      if (signal?.aborted) fail('群聊发言已停止。', 'ABORTED');
+      this._current(c); this.assertBotHost(bot.id, c); beforeModel?.();
+    };
+    const cancel = () => { c.client.executionGroupChatCancel(identity).catch(() => {}); };
+    guard();
+    signal?.addEventListener('abort', cancel, { once: true });
+    try {
+      const result = await c.client.executionGroupChatTurn({ ...identity, context }, signal);
+      guard();
+      if (!result?.ok && (!result?.code || result.code === 'NOT_FOUND')) {
+        fail('未收到节点群聊回执，已停止本次发言。', 'REMOTE_GROUP_RESULT_UNKNOWN');
+      }
+      unwrap(result);
+      if (result.hostId !== hostId || result.botId !== bot.id || result.roomId !== roomId || result.runId !== runId ||
+          typeof result.text !== 'string' || !result.text.trim() || result.text.length > 32000) {
+        fail('节点返回的发言身份或内容无效。', 'REMOTE_TARGET_MISMATCH');
+      }
+      return { text: result.text };
+    } finally { signal?.removeEventListener('abort', cancel); }
+  }
   async screen(botId, operation, request = {}) {
     const c = this._live(); this.assertBotHost(botId,c);
     if (!c.description.bots.some(bot => bot.id === botId)) fail('节点上没有这个 Bot', 'REMOTE_BOT_UNAVAILABLE');
