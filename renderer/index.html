@@ -3222,7 +3222,7 @@ function readSidebarOrganization(){
 }
 function writeSidebarOrganization(org){
   org.groups.forEach(function(g){
-    if(g.pins)g.pins=g.pins.filter(function(id){return g.botIds.includes(id) && !org.pins.includes(id);});
+    if(g.pins)g.pins=g.pins.filter(function(id){return g.botIds.includes(id);});
   });
   try { localStorage.setItem(sidebarOrganizationKey, JSON.stringify(org)); }
   catch (_) { toast(tr('未能保存侧栏布局','Could not save sidebar layout')); return false; }
@@ -3515,7 +3515,8 @@ function bindSidebarOrganization(){
       var group=org.groups.find(function(g){return g.botIds.includes(id);});
       if(!group)return;
       if(at>=0)org.pins.splice(at,1);
-      group.pins=group.pins.includes(id)?group.pins.filter(function(item){return item!==id;}):group.pins.concat(id);
+      if(at<0 && group.pins.includes(id))group.pins=group.pins.filter(function(item){return item!==id;});
+      else if(!group.pins.includes(id))group.pins.push(id);
     }else if(at<0)org.pins.push(id);else org.pins.splice(at,1);
     writeSidebarOrganization(org);sidebarActionFocus(id);
   });
@@ -3602,7 +3603,7 @@ function renderSidebar(){
       + dot
       + '<button type="button" class="bot-association-menu-trigger" data-ouw-bot-relations-menu-id="'+esc(b.id)+'" aria-label="'+esc(relationsLabel)+'" title="'+esc(relationsLabel)+'" aria-haspopup="menu" aria-expanded="false">⋯</button>'
       + '<div class="bot-relations-menu" role="menu" aria-label="'+esc(relationsLabel)+'" hidden>'+['sessions','files'].map(function(mode){return '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-ouw-bot-relations="'+esc(b.id)+'" data-bot-pane-mode="'+mode+'">'+(mode==='files'?tr('文件','Files'):tr('会话','Sessions'))+'</button>';}).join('')
-      + (projection.mode==='jarvis' || listView==='hidden' ? '' : '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="pin">'+(pinned===true?tr('取消置顶','Unpin'):group?tr('置顶到侧栏','Pin to sidebar'):tr('置顶','Pin'))+'</button>'+(group?'<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="group-pin">'+(pinned==='group'?tr('取消组内置顶','Unpin from group'):tr('组内置顶','Pin in group'))+'</button>':'')+'<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="group">'+tr('移入分组…','Move to group…')+'</button>')+'</div>'
+      + (projection.mode==='jarvis' || listView==='hidden' ? '' : '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="pin">'+(pinned===true?tr('取消置顶','Unpin'):group?tr('置顶到侧栏','Pin to sidebar'):tr('置顶','Pin'))+'</button>'+(group?'<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="group-pin">'+(pinned==='group'?tr('取消组内置顶','Unpin from group'):pinned===true?tr('移到组内置顶','Move to group pins'):tr('组内置顶','Pin in group'))+'</button>':'')+'<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="group">'+tr('移入分组…','Move to group…')+'</button>')+'</div>'
       + '</div>';
   },projection,listView);
   if (projection.mode === 'space' && !bots.length){
