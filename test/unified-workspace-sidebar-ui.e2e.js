@@ -112,6 +112,7 @@ let exitPromise = null;
 let fixtureInstalled = false;
 let executorReviewFixtureInstalled = false;
 let humanProject = null;
+let botPaneFixture = null;
 const VIEW_ORDER = ['bots', 'projects', 'files'];
 const CHECKBOX = { bots: '#set-sidebar-view-bots', projects: '#set-sidebar-view-projects', files: '#set-sidebar-view-files' };
 
@@ -144,6 +145,39 @@ async function seedCreatorRepositoryFixture() {
       service.command({ spaceId: 'personal', scopeRevision: 1, operationId: operationId('fixture-relate-' + id), action: 'relate',
         subjectRef: { type: 'WorkTask', id: taskId }, predicate: 'task_in_project', objectRef: { type: 'Project', id: humanProject.id } });
     }
+    // The association pane uses the production UnifiedWorkspaceService scope.
+    // Alpha has an additional same-title session; Bravo keeps its own
+    // app-generated daily session. Both Bots own separate roots containing a
+    // file with the same display path.
+    const threadIds = {};
+    const fileIds = {};
+    const rootIds = {};
+    const rootsHome = path.join(profile, 'fixture-bot-roots');
+    fs.mkdirSync(rootsHome, { mode: 0o700 });
+    const alphaRef = service.botReference('personal', botIds[0]);
+    const alphaThread = service.command({ spaceId: 'personal', scopeRevision: 1,
+      operationId: operationId('fixture-same-title-session-alpha'), action: 'createThread',
+      botRef: alphaRef, title: '同名验收会话' }).entity;
+    threadIds[botIds[0]] = alphaThread.id;
+    service.relate({ spaceId: 'personal', scopeRevision: 1, operationId: operationId('fixture-project-owner-alpha'),
+      subjectRef: alphaRef, predicate: 'bot_owns_project', objectRef: { type: 'Project', id: humanProject.id } });
+    for (const botId of botIds) {
+      const botRef = service.botReference('personal', botId);
+      const rootDir = path.join(rootsHome, botId);
+      fs.mkdirSync(rootDir, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(path.join(rootDir, '同名资料.txt'), 'Owned fixture file metadata for ' + botId + '\n', { mode: 0o600 });
+      const root = service.bindRoot({ spaceId: 'personal', scopeRevision: 1, operationId: operationId('fixture-root-' + botId) }, rootDir).entity;
+      rootIds[botId] = root.id;
+      service.relate({ spaceId: 'personal', scopeRevision: 1, operationId: operationId('fixture-root-owner-' + botId),
+        subjectRef: botRef, predicate: 'bot_owns_root', objectRef: { type: 'RootBinding', id: root.id } });
+      const fileId = 'sidebar-ui-same-name-file-' + botId;
+      service.ensure('personal', { type: 'FileRef', id: fileId, rootId: root.id, relativePath: '同名资料.txt', fileRevision: 'fixture-unverified' });
+      fileIds[botId] = fileId;
+    }
+    botPaneFixture = { threadIds, fileIds, rootIds, sameTitle: '同名验收会话', samePath: '同名资料.txt' };
+    report.botPaneFixture = { kind: 'production-unified-workspace-service-repository-fixture', ...botPaneFixture,
+      rootsAreSeparate: rootIds[botIds[0]] !== rootIds[botIds[1]], fileIdsAreSeparate: fileIds[botIds[0]] !== fileIds[botIds[1]],
+      notes: 'Two private fixture directories contain same-name files. Alpha has one extra same-title thread; Bravo keeps its own app-generated daily thread. No model, provider, or external service is used.' };
     const view = service.state({ spaceId: 'personal', scopeRevision: 1 });
     assert.equal(view.tasks.filter(task => task.primaryProjectId === humanProject.id).length, 2);
     assert.deepEqual(new Set(view.tasks.filter(task => task.primaryProjectId === humanProject.id).map(task => task.creator.name)), new Set(['林予', '周岚']));
@@ -303,6 +337,14 @@ async function switcherState() {
   });
 }
 async function waitView(view) { await page.waitForFunction(expected => document.body.dataset.ouwView === expected, view); }
+async function waitBotPane(mode, botId, timeout = 12000) {
+  await page.waitForFunction(({ mode, botId }) => {
+    const pane = document.querySelector('#bot-right-pane');
+    const panel = document.querySelector('#bot-associations-panel');
+    return pane && !pane.hidden && pane.dataset.activeTab === mode && panel && !panel.hidden &&
+      panel.dataset.mode === mode && panel.dataset.botId === botId && ['ready', 'empty'].includes(panel.dataset.state);
+  }, { mode, botId }, { timeout });
+}
 async function invoke(method, value) {
   return page.evaluate(async ({ method, value }) => window.grokbot[method](value), { method, value });
 }
@@ -366,6 +408,49 @@ async function captureSettings(name, theme, locale, width) {
   report.visualVariants.push({ name, theme, locale, surface: 'sidebar-settings', ...view });
   writeReport();
   await closeSettings();
+}
+async function captureBotPane(name, width) {
+  await page.setViewportSize({ width, height: width === 980 ? 720 : 820 });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const layout = await page.evaluate(() => {
+    const rect = node => {
+      if (!node) return null;
+      const value = node.getBoundingClientRect();
+      return { x:value.x, y:value.y, width:value.width, height:value.height, right:value.right, bottom:value.bottom };
+    };
+    const visible = selector => {
+      const node = document.querySelector(selector);
+      return !!node && !node.hidden && getComputedStyle(node).display !== 'none' && node.getBoundingClientRect().width > 0;
+    };
+    const shortcuts = ['#btn-bot-sessions', '#btn-bot-files'].map(selector => {
+      const node = document.querySelector(selector);
+      return { selector, visible:visible(selector), rect:rect(node), text:node?.textContent.trim() || '', pressed:node?.getAttribute('aria-pressed'), expanded:node?.getAttribute('aria-expanded') };
+    });
+    const tabs = ['#bot-pane-tab-sessions', '#bot-pane-tab-files', '#bot-pane-tab-profile'].map(selector => {
+      const node = document.querySelector(selector);
+      return { selector, visible:visible(selector), rect:rect(node), text:node?.textContent.trim() || '', selected:node?.getAttribute('aria-selected'), tabIndex:node?.tabIndex };
+    });
+    const pane = document.querySelector('#bot-right-pane');
+    const header = document.querySelector('#bot-header');
+    const panel = document.querySelector('#bot-associations-panel');
+    const sections = Array.from(panel?.querySelectorAll('[data-bot-related-section]') || []).map(node => ({
+      mode:node.dataset.botRelatedSection, visible:getComputedStyle(node).display !== 'none', text:node.innerText.trim(),
+      refs:Array.from(node.querySelectorAll('[data-bot-related-ref]')).map(item => item.dataset.botRelatedRef)
+    }));
+    const headerRect=rect(header),shortcutRects=shortcuts.map(item=>item.rect);
+    return { locale:document.documentElement.lang, theme:matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light', width:innerWidth,
+      paneHidden:!!pane?.hidden, paneMode:pane?.dataset.activeTab || '', panelMode:panel?.dataset.mode || '', panelState:panel?.dataset.state || '',
+      botId:panel?.dataset.botId || '', shortcuts, tabs, sections,
+      headerShortcutSetVisible:shortcuts.some(item=>item.visible), tabSetVisible:tabs.some(item=>item.visible),
+      simultaneousSetsVisible:shortcuts.some(item=>item.visible)&&tabs.some(item=>item.visible),
+      headerRect, shortcutPairFitsHeader:shortcutRects.every(item=>item&&headerRect&&item.x>=headerRect.x-1&&item.right<=headerRect.right+1),
+      footerIcons:Array.from(document.querySelectorAll('#sidebar-footer-actions > #btn-new-bot,#sidebar-footer-actions > #btn-human-team,#sidebar-footer-actions > #ob-sidebar-account')).map(rect) };
+  });
+  await page.screenshot({ path:path.join(evidence, name + '.png'), animations:'disabled' });
+  report.screenshots.push({ name:name+'.png', viewport:width, locale:layout.locale, theme:layout.theme, surface:'bot-associations-pane' });
+  report.visualVariants.push({ name, ...layout });
+  writeReport();
+  return layout;
 }
 async function captureLongSpaceHeader(width, spaceName, projectTitle) {
   await page.setViewportSize({ width, height: width === 980 ? 720 : 800 });
@@ -582,6 +667,153 @@ async function closeApp() {
     assert.equal(focusedShell.accountWordsHidden, true);
     assert(focusedShell.footerRects.every(item => Math.abs(item.y - focusedShell.footerRects[0].y) < 2), 'footer controls should share one row');
     assert.equal(focusedShell.paneVisible, true);
+    await waitBotPane('sessions', botIds[0]);
+    const alphaSessionRef = botPaneFixture.threadIds[botIds[0]];
+    const alphaFileRef = botPaneFixture.fileIds[botIds[0]];
+    const bravoFileRef = botPaneFixture.fileIds[botIds[1]];
+    const sessionRow = page.locator('#bot-associations-panel [data-bot-related-thread="' + alphaSessionRef + '"]');
+    await sessionRow.waitFor({ state:'visible' });
+    assert.equal((await sessionRow.textContent()).trim(), botPaneFixture.sameTitle);
+    assert.equal(await page.locator('#bot-associations-panel [data-bot-related-file]').count(), 0, 'Sessions mode should not include file rows');
+    assert((await page.locator('#bot-associations-panel [data-bot-related-section="projects"]').textContent()).includes(humanProject.name),
+      'Sessions mode may retain the current Bot project context');
+    assert.equal(await page.locator('#btn-bot-sessions').isVisible(), false, 'the header shortcuts yield while the pane tabs are visible');
+    const sessionPaneShot = await captureBotPane('bot-pane-sessions-alpha-zh-light-1280', 1280);
+    assert.equal(sessionPaneShot.panelMode, 'sessions');
+    assert.equal(sessionPaneShot.simultaneousSetsVisible, false, 'only the in-pane selector should appear while the pane is open');
+
+    await page.locator('#bot-pane-tab-files').click();
+    await waitBotPane('files', botIds[0]);
+    const alphaFileRow = page.locator('#bot-associations-panel [data-bot-related-file="' + alphaFileRef + '"]');
+    await alphaFileRow.waitFor({ state:'visible' });
+    assert.equal((await alphaFileRow.textContent()).trim(), botPaneFixture.samePath);
+    assert.equal(await page.locator('#bot-associations-panel [data-bot-related-thread]').count(), 0, 'Files mode should not include session rows');
+    assert.equal(await page.locator('#bot-associations-panel [data-bot-related-section="projects"]').count(), 0, 'Files mode should show only files and folders');
+    const filePaneShot = await captureBotPane('bot-pane-files-alpha-zh-light-1280', 1280);
+    assert.equal(filePaneShot.panelMode, 'files');
+    assert.equal(filePaneShot.simultaneousSetsVisible, false);
+
+    await page.locator('#bot-pane-close').click();
+    await page.waitForFunction(() => document.querySelector('#bot-right-pane').hidden);
+    await page.waitForFunction(() => document.activeElement?.id === 'btn-bot-files');
+    const closedShortcutShot = await captureBotPane('bot-pane-shortcuts-closed-zh-light-1280', 1280);
+    assert.deepEqual(closedShortcutShot.shortcuts.map(item => item.visible), [true, true]);
+    assert.equal(closedShortcutShot.tabSetVisible, false, 'closed pane should leave the header shortcuts as the sole entry pair');
+    assert.equal(closedShortcutShot.simultaneousSetsVisible, false);
+    const [sessionsRect, filesRect] = closedShortcutShot.shortcuts.map(item => item.rect);
+    assert(sessionsRect && filesRect && Math.abs(sessionsRect.y - filesRect.y) < 2, 'the two header buttons should share one row');
+    assert(sessionsRect.right <= filesRect.x + 2 || filesRect.right <= sessionsRect.x + 2, 'the two header buttons should not overlap');
+    const narrowShortcutShot = await captureBotPane('bot-pane-shortcuts-closed-zh-light-980', 980);
+    assert.deepEqual(narrowShortcutShot.shortcuts.map(item => item.visible), [true, true], 'both direct shortcuts remain visible at the narrow acceptance width');
+    assert(narrowShortcutShot.shortcutPairFitsHeader, 'the two narrow-width shortcuts remain within the header bounds');
+    const [narrowSessionsRect, narrowFilesRect] = narrowShortcutShot.shortcuts.map(item => item.rect);
+    assert(narrowSessionsRect && narrowFilesRect && Math.abs(narrowSessionsRect.y - narrowFilesRect.y) < 2, 'narrow shortcuts should share one row');
+    await page.setViewportSize({ width:1440, height:940 });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
+    await page.locator('#btn-more').click();
+    await page.locator('#menu-bot-sessions').waitFor({ state:'visible' });
+    await page.locator('#menu-bot-files').waitFor({ state:'visible' });
+    await page.locator('#menu-bot-files').click();
+    await waitBotPane('files', botIds[0]);
+    await page.locator('#bot-pane-close').click();
+    await page.waitForFunction(() => document.querySelector('#bot-right-pane').hidden && document.activeElement?.id === 'btn-more');
+
+    await page.locator('#btn-bot-sessions').focus();
+    await page.keyboard.press('Enter');
+    await waitBotPane('sessions', botIds[0]);
+    await page.waitForFunction(() => document.activeElement?.id === 'bot-pane-tab-sessions', null, { timeout:5000 });
+    await page.keyboard.press('ArrowRight');
+    await waitBotPane('files', botIds[0]);
+    await page.waitForFunction(() => document.activeElement?.id === 'bot-pane-tab-files' && document.querySelector('#bot-pane-tab-files').getAttribute('aria-selected') === 'true');
+    await page.keyboard.press('End');
+    await page.waitForFunction(() => document.querySelector('#bot-right-pane').dataset.activeTab === 'profile' &&
+      document.activeElement?.id === 'bot-pane-tab-profile' && document.querySelector('#bot-associations-panel').hidden);
+    await page.keyboard.press('Home');
+    await waitBotPane('sessions', botIds[0]);
+    await page.waitForFunction(() => document.activeElement?.id === 'bot-pane-tab-sessions');
+    await page.locator('#bot-pane-close').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('#bot-right-pane').hidden && document.activeElement?.id === 'btn-bot-sessions');
+    record('header shortcuts and right-pane tabs expose distinct Sessions/Files projections with roving keyboard focus and close restoration', {
+      fixture:report.botPaneFixture, screenshots:['bot-pane-sessions-alpha-zh-light-1280.png','bot-pane-files-alpha-zh-light-1280.png',
+        'bot-pane-shortcuts-closed-zh-light-1280.png','bot-pane-shortcuts-closed-zh-light-980.png']
+    });
+
+    await page.locator('#btn-bot-files').click();
+    await waitBotPane('files', botIds[0]);
+    await page.locator('#bot-list .bot-item').nth(1).locator('.bot-select').click();
+    await page.waitForFunction(id => document.querySelector('#bot-list .bot-item.active')?.dataset.id === id, botIds[1]);
+    await waitBotPane('files', botIds[1]);
+    assert.equal(await page.locator('#bot-associations-panel').getAttribute('data-bot-id'), botIds[1]);
+    const bravoFileRow = page.locator('#bot-associations-panel [data-bot-related-file="' + bravoFileRef + '"]');
+    await bravoFileRow.waitFor({ state:'visible' });
+    assert.equal((await bravoFileRow.textContent()).trim(), botPaneFixture.samePath, 'A and B have the same visible filename');
+    assert.equal(await page.locator('#bot-associations-panel [data-bot-related-file="' + alphaFileRef + '"]').count(), 0,
+      'Bravo must not inherit Alpha’s same-name FileRef');
+    await page.locator('#bot-pane-close').click();
+    await page.waitForFunction(() => document.querySelector('#bot-right-pane').hidden);
+    const bravoItem = page.locator('#bot-list .bot-item[data-id="' + botIds[1] + '"]');
+    const bravoRelationsTrigger = bravoItem.locator('[data-ouw-bot-relations-menu-id="' + botIds[1] + '"]');
+    // The row's ⋯ control is revealed on row hover/focus; move over its real
+    // Bot selector first so the subsequent click is a normal pointer action.
+    await bravoItem.locator('.bot-select').hover();
+    await bravoRelationsTrigger.waitFor({ state:'visible' });
+    await bravoRelationsTrigger.click();
+    const bravoRelationsMenu = bravoItem.locator('.bot-relations-menu');
+    await bravoRelationsMenu.waitFor({ state:'visible' });
+    await bravoRelationsMenu.locator('[data-bot-pane-mode="files"]').click();
+    await waitBotPane('files', botIds[1]);
+    assert.equal(await page.locator('#bot-associations-panel [data-bot-related-file="' + bravoFileRef + '"]').count(), 1,
+      'the Bravo row menu opens its own Files projection');
+    await page.locator('#bot-pane-close').click();
+    await page.waitForFunction(id => document.querySelector('#bot-right-pane').hidden &&
+      document.activeElement?.matches('[data-ouw-bot-relations-menu-id="' + id + '"]'), botIds[1]);
+    await page.locator('#btn-bot-sessions').click();
+    await waitBotPane('sessions', botIds[1]);
+    const bravoSessionsShot = await captureBotPane('bot-pane-sessions-bravo-zh-light-980', 980);
+    const bravoSessionProbe = await page.evaluate(() => {
+      const pane = document.querySelector('#bot-right-pane');
+      const panel = document.querySelector('#bot-associations-panel');
+      return { activeTab:pane?.dataset.activeTab || '', mode:panel?.dataset.mode || '', state:panel?.dataset.state || '',
+        botId:panel?.dataset.botId || '', sections:Array.from(panel?.querySelectorAll('[data-bot-related-section]') || []).map(section => ({
+          name:section.dataset.botRelatedSection, visible:getComputedStyle(section).display !== 'none', text:section.innerText.trim(),
+          refs:Array.from(section.querySelectorAll('[data-bot-related-ref]')).map(node => ({ type:node.dataset.botRelatedType || '', ref:node.dataset.botRelatedRef || '' }))
+        })) };
+    });
+    report.bravoSessionProbe = bravoSessionProbe;
+    writeReport();
+    assert.equal(bravoSessionsShot.panelMode, 'sessions');
+    assert.equal(bravoSessionsShot.botId, botIds[1]);
+    assert.equal(bravoSessionsShot.simultaneousSetsVisible, false);
+    assert.equal(bravoSessionProbe.activeTab, 'sessions', JSON.stringify(bravoSessionProbe));
+    assert.equal(bravoSessionProbe.mode, 'sessions', JSON.stringify(bravoSessionProbe));
+    assert.equal(bravoSessionProbe.botId, botIds[1], JSON.stringify(bravoSessionProbe));
+    const bravoSessionSection = bravoSessionProbe.sections.find(section => section.name === 'sessions');
+    assert(bravoSessionSection, 'the Bravo Sessions section should be present: ' + JSON.stringify(bravoSessionProbe));
+    assert(bravoSessionSection.refs.length > 0, 'Bravo keeps its own default daily session: ' + JSON.stringify(bravoSessionProbe));
+    assert(bravoSessionSection.refs.every(item => item.type === 'Thread'), 'Bravo Sessions must only contain threads');
+    assert(bravoSessionSection.text.includes('验收 BOT 乙'), 'Bravo should show its own daily session, not an empty state');
+    assert.equal(bravoSessionSection.refs.some(item => item.ref === 'Thread:' + alphaSessionRef), false,
+      'Bravo must not show Alpha’s same-scope thread: ' + JSON.stringify(bravoSessionProbe));
+    assert.equal(await page.locator('#bot-associations-panel [data-bot-related-thread="' + alphaSessionRef + '"]').count(), 0,
+      'Bravo Sessions must not show Alpha’s same-scope thread');
+    await page.locator('#bot-list .bot-item').nth(0).locator('.bot-select').click();
+    await page.waitForFunction(id => document.querySelector('#bot-list .bot-item.active')?.dataset.id === id, botIds[0]);
+    await waitBotPane('sessions', botIds[0]);
+    await page.locator('#bot-pane-tab-files').click();
+    await waitBotPane('files', botIds[0]);
+    assert.equal(await page.locator('#bot-associations-panel [data-bot-related-file="' + alphaFileRef + '"]').count(), 1);
+    assert.equal(await page.locator('#bot-associations-panel [data-bot-related-file="' + bravoFileRef + '"]').count(), 0);
+    record('same-name file references and Sessions projections stay scoped across Alpha/Bravo', {
+      alphaBotId:botIds[0], bravoBotId:botIds[1], alphaFileRef, bravoFileRef, alphaSessionRef,
+      sameFilename:botPaneFixture.samePath, bravoSessionRefs:bravoSessionSection.refs, bravoSessionText:bravoSessionSection.text,
+      screenshot:'bot-pane-sessions-bravo-zh-light-980.png'
+    });
+    await page.setViewportSize({ width:1440, height:940 });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.locator('#bot-pane-tab-sessions').click();
+    await waitBotPane('sessions', botIds[0]);
     await page.locator('#bot-list .bot-item').nth(1).locator('.bot-select').click();
     await page.waitForFunction(id => document.querySelector('#bot-list .bot-item.active')?.dataset.id === id, botIds[1]);
     await page.locator('#bot-list .bot-item').nth(0).locator('.bot-select').click();
@@ -615,7 +847,7 @@ async function closeApp() {
     assert.equal(await page.locator('#bot-right-pane').evaluate(node => getComputedStyle(node).display), 'none', 'focus-chat mode should hide the full right-pane wrapper');
     await page.locator('#composer-focus').evaluate(node => node.click());
     await page.waitForFunction(() => document.body.dataset.chatFocus !== 'true' && !document.querySelector('#bot-right-pane').hidden);
-    assert.equal(await page.locator('#bot-right-pane').getAttribute('data-active-tab'), 'related', 'leaving focus-chat mode should restore the selected related pane');
+    assert.equal(await page.locator('#bot-right-pane').getAttribute('data-active-tab'), 'sessions', 'leaving focus-chat mode should restore the selected Sessions pane');
     await page.screenshot({ path: path.join(evidence, 'focused-default-1440.png'), animations: 'disabled' });
     report.screenshots.push({ name: 'focused-default-1440.png', viewport: 1440, surface: 'focused-bot-chat' });
 
@@ -644,26 +876,58 @@ async function closeApp() {
     assert.equal(alphaSetup.end, 19);
     assert.equal(alphaSetup.focused, true, 'the Alpha selection is established in the real Chromium textarea');
 
+    await page.locator('#bot-pane-close').click();
+    await page.waitForFunction(() => document.querySelector('#bot-right-pane').hidden);
+    await page.locator('#btn-bot-files').click();
+    await waitBotPane('files', botIds[0]);
+    await waitTwoFrames();
+    const alphaAfterHeaderFiles = await composerProbe();
+    assert.equal(alphaAfterHeaderFiles.value, alphaDraft);
+    assert.equal(alphaAfterHeaderFiles.start, 7);
+    assert.equal(alphaAfterHeaderFiles.end, 19, 'the direct Files shortcut preserves the unfocused composer selection');
+    await page.locator('#bot-pane-close').click();
+    await page.waitForFunction(() => document.querySelector('#bot-right-pane').hidden);
+    await page.locator('#btn-bot-sessions').click();
+    await waitBotPane('sessions', botIds[0]);
+    await waitTwoFrames();
+    const alphaAfterHeaderSessions = await composerProbe();
+    assert.equal(alphaAfterHeaderSessions.value, alphaDraft);
+    assert.equal(alphaAfterHeaderSessions.start, 7);
+    assert.equal(alphaAfterHeaderSessions.end, 19, 'the direct Sessions shortcut preserves the unfocused composer selection');
+    await page.locator('#bot-pane-tab-files').click();
+    await waitBotPane('files', botIds[0]);
+    await page.locator('#bot-pane-tab-sessions').click();
+    await waitBotPane('sessions', botIds[0]);
+    const alphaAfterModeTabs = await composerProbe();
+    assert.equal(alphaAfterModeTabs.start, 7);
+    assert.equal(alphaAfterModeTabs.end, 19, 'both pane projections preserve the selected composer range');
+
     await page.locator('#bot-list .bot-item').nth(1).locator('.bot-select').click();
     await page.waitForFunction(id => document.querySelector('#bot-list .bot-item.active')?.dataset.id === id, botIds[1]);
     await page.locator('#bot-pane-tab-profile').click();
-    await page.locator('#bot-pane-tab-related').click();
+    await page.locator('#bot-pane-tab-files').click();
+    await waitBotPane('files', botIds[1]);
+    await page.locator('#bot-pane-tab-sessions').click();
+    await waitBotPane('sessions', botIds[1]);
     await composer.fill(bravoDraft);
     assert.equal(await composer.inputValue(), bravoDraft, 'Bravo receives a distinct real textarea draft');
     await page.locator('#bot-pane-tab-profile').click();
     await page.locator('#bot-list .bot-item').nth(0).locator('.bot-select').click();
     await page.waitForFunction(id => document.querySelector('#bot-list .bot-item.active')?.dataset.id === id, botIds[0]);
-    await page.locator('#bot-pane-tab-related').click();
-    await page.waitForFunction(() => document.activeElement?.id === 'bot-pane-tab-related');
+    await page.locator('#bot-pane-tab-files').click();
+    await waitBotPane('files', botIds[0]);
+    await page.locator('#bot-pane-tab-sessions').click();
+    await waitBotPane('sessions', botIds[0]);
+    await page.waitForFunction(() => document.activeElement?.id === 'bot-pane-tab-sessions');
     const alphaAfterRelatedClick = await composerProbe();
-    assert.equal(alphaAfterRelatedClick.activeElementId, 'bot-pane-tab-related', 'the related tab stays focused after the click');
+    assert.equal(alphaAfterRelatedClick.activeElementId, 'bot-pane-tab-sessions', 'the Sessions tab stays focused after the click');
     assert.equal(alphaAfterRelatedClick.focused, false, 'selection is observed without refocusing the composer');
     assert.equal(alphaAfterRelatedClick.value, alphaDraft);
     assert.equal(alphaAfterRelatedClick.start, 7);
     assert.equal(alphaAfterRelatedClick.end, 19);
     await waitTwoFrames();
     const alphaAfterRelatedClickFrames = await composerProbe();
-    assert.equal(alphaAfterRelatedClickFrames.activeElementId, 'bot-pane-tab-related');
+    assert.equal(alphaAfterRelatedClickFrames.activeElementId, 'bot-pane-tab-sessions');
     assert.equal(alphaAfterRelatedClickFrames.value, alphaDraft);
     assert.equal(alphaAfterRelatedClickFrames.start, 7);
     assert.equal(alphaAfterRelatedClickFrames.end, 19, 'the selection remains 7–19 after two animation frames');
@@ -671,24 +935,24 @@ async function closeApp() {
     // A pointer held across two frames exercises the default click action
     // arriving after the first scheduled layout restoration.
     await page.locator('#bot-pane-tab-profile').click();
-    const relatedBox = await page.locator('#bot-pane-tab-related').boundingBox();
-    assert(relatedBox, 'the related tab remains available for a real held pointer click');
-    const relatedPoint = { x: relatedBox.x + relatedBox.width / 2, y: relatedBox.y + relatedBox.height / 2 };
-    await page.mouse.move(relatedPoint.x, relatedPoint.y);
+    const sessionsBox = await page.locator('#bot-pane-tab-sessions').boundingBox();
+    assert(sessionsBox, 'the Sessions tab remains available for a real held pointer click');
+    const sessionsPoint = { x: sessionsBox.x + sessionsBox.width / 2, y: sessionsBox.y + sessionsBox.height / 2 };
+    await page.mouse.move(sessionsPoint.x, sessionsPoint.y);
     await page.mouse.down();
     await waitTwoFrames();
     await page.mouse.up();
-    await page.waitForFunction(() => document.activeElement?.id === 'bot-pane-tab-related');
+    await page.waitForFunction(() => document.activeElement?.id === 'bot-pane-tab-sessions');
     await waitTwoFrames();
     const alphaAfterHeldClick = await composerProbe();
-    assert.equal(alphaAfterHeldClick.activeElementId, 'bot-pane-tab-related');
+    assert.equal(alphaAfterHeldClick.activeElementId, 'bot-pane-tab-sessions');
     assert.equal(alphaAfterHeldClick.focused, false);
     assert.equal(alphaAfterHeldClick.value, alphaDraft);
     assert.equal(alphaAfterHeldClick.start, 7);
     assert.equal(alphaAfterHeldClick.end, 19, 'a real click held over two frames must retain selection after its default action');
-    record('Bot and related-pane clicks preserve the unfocused personal draft and 7–19 selection', {
-      alphaSetup, bravoDraft, alphaAfterRelatedClick, alphaAfterRelatedClickFrames, alphaAfterHeldClick,
-      clickTargets: ['Bravo Bot row', 'related pane tab', 'Alpha Bot row', 'related pane tab'], holdFrames: 2
+    record('Header and Sessions/Files pane navigation preserve the unfocused personal draft and 7–19 selection', {
+      alphaSetup, alphaAfterHeaderFiles, alphaAfterHeaderSessions, alphaAfterModeTabs, bravoDraft, alphaAfterRelatedClick, alphaAfterRelatedClickFrames, alphaAfterHeldClick,
+      clickTargets: ['header Files shortcut', 'header Sessions shortcut', 'Bravo Bot row', 'Files/Sessions pane tabs', 'Alpha Bot row', 'Sessions pane tab'], holdFrames: 2
     });
     await page.locator('#bot-list .bot-item').nth(1).locator('.bot-select').click();
     await page.waitForFunction(id => document.querySelector('#bot-list .bot-item.active')?.dataset.id === id, botIds[1]);
@@ -706,6 +970,22 @@ async function closeApp() {
     await composer.press('Backspace');
     await waitTwoFrames();
     assert.equal(await composer.inputValue(), '', 'the fixture restores the pre-existing empty Alpha composer through real keyboard input');
+
+    if (process.env.OPENBOT_SIDEBAR_PANE_FOCUS_ONLY === '1') {
+      await closeApp();
+      report.sourceFingerprint.end = fingerprint(root).sourceSha256;
+      report.sourceFingerprint.stable = report.sourceFingerprint.start === report.sourceFingerprint.end;
+      assert.equal(report.sourceFingerprint.stable, true, 'source must remain frozen during focused pane acceptance');
+      report.focusedRunOnly = 'bot-pane shortcuts, panes, projections, keyboard, Bot scope, and composer selection';
+      report.ok = true;
+      report.status = 'passed';
+      report.finishedAt = new Date().toISOString();
+      fs.rmSync(profile, { recursive:true, force:true });
+      for (const dir of [xdgData, xdgConfig, xdgCache, tempDir]) fs.rmSync(dir, { recursive:true, force:true });
+      report.profileRemoved = !fs.existsSync(profile);
+      report.recoveryDirectoryRetained = fs.existsSync(recovery);
+      return;
+    }
 
     const resizeHandle = page.locator('#sidebar-resize-handle');
     await resizeHandle.focus();
@@ -1214,6 +1494,26 @@ async function closeApp() {
     assert.equal(restartedState.tasks.find(item => item.id === 'sidebar-ui-recorded-human-b').creator.name, '周岚');
     record('normal restart persists view preferences, language, project/task/thread and recorded creators', { restarted, appearance,
       entityCounts: { projects: restartedState.projects.length, tasks: restartedState.tasks.length, threads: restartedState.threads.length } });
+
+    if (await page.locator('#btn-bot-sessions').isVisible()) await page.locator('#btn-bot-sessions').click();
+    else if (await page.locator('#bot-pane-tab-sessions').isVisible()) await page.locator('#bot-pane-tab-sessions').click();
+    else throw new Error('English restart must expose a Sessions entry point');
+    await waitBotPane('sessions', botIds[0]);
+    assert.equal((await page.locator('#bot-pane-tab-sessions').textContent()).trim(), 'Sessions');
+    assert.equal((await page.locator('#bot-pane-tab-files').textContent()).trim(), 'Files');
+    await page.locator('#bot-pane-tab-files').click();
+    await waitBotPane('files', botIds[0]);
+    assert.equal(await page.locator('#bot-associations-panel [data-bot-related-file="' + botPaneFixture.fileIds[botIds[0]] + '"]').count(), 1);
+    const englishFilesShot = await captureBotPane('bot-pane-files-alpha-en-light-1280', 1280);
+    assert.equal(englishFilesShot.locale, 'en');
+    await page.locator('#bot-pane-close').click();
+    await page.waitForFunction(() => document.querySelector('#bot-right-pane').hidden && document.activeElement?.id === 'btn-bot-files');
+    const englishShortcutsShot = await captureBotPane('bot-pane-shortcuts-closed-en-light-1280', 1280);
+    assert.deepEqual(englishShortcutsShot.shortcuts.map(item => item.text), ['Sessions', 'Files']);
+    assert.deepEqual(englishShortcutsShot.shortcuts.map(item => item.visible), [true, true]);
+    record('English Sessions/Files labels and separated shortcut/pane states remain visible after profile restart', {
+      paneScreenshot:'bot-pane-files-alpha-en-light-1280.png', shortcutScreenshot:'bot-pane-shortcuts-closed-en-light-1280.png'
+    });
 
     // Reopen the same team space through real UI, assert its content still loads.
     await more(page, '#btn-space-mode');
