@@ -3264,7 +3264,7 @@ function renderSidebar(){
       if (menu) closeBotRelationsMenu(menu, trigger, false);
       if(selectVisibleBot(action.dataset.ouwBotRelations)){
         if(state.view!=='chat'){state.view='chat';renderAll();}
-        var mode=normalizeBotPaneTab(action.dataset.botPaneMode);openBotRightPane(mode,'btn-bot-'+mode);
+        var mode=normalizeBotPaneTab(action.dataset.botPaneMode);openBotRightPane(mode,'bot-relations:'+action.dataset.ouwBotRelations);
       }
     });
   });
@@ -8837,7 +8837,11 @@ function openBotRightPane(tab,openerId){
 }
 function closeBotRightPane(){
   botPaneRequested=false;botPaneDismissed=botPaneContextKey();state.configOpen=false;syncBotRightPane();save();
-  var opener=botPaneOpenerId&&$('#'+botPaneOpenerId);
+  var opener;
+  if(botPaneOpenerId.indexOf('bot-relations:')===0){
+    var openerBotId=botPaneOpenerId.slice('bot-relations:'.length);
+    opener=Array.from(document.querySelectorAll('[data-ouw-bot-relations-menu-id]')).find(function(trigger){return trigger.dataset.ouwBotRelationsMenuId===openerBotId;});
+  }else opener=botPaneOpenerId&&$('#'+botPaneOpenerId);
   if(!opener||opener.disabled||opener.closest('[hidden]')||(opener.getClientRects&&!opener.getClientRects().length))opener=$('#btn-bot-'+normalizeBotPaneTab(botPaneTab));
   if(opener&&opener.getClientRects&&!opener.getClientRects().length)opener=$('#btn-more');
   botPaneOpenerId='';if(opener)opener.focus();

@@ -258,3 +258,13 @@ test('an open without an explicit opener or a hidden empty pane cannot steal foc
   f.state.bots=[];f.context.openBotRightPane('sessions','btn-bot-sessions');assert.equal(f.nodes['bot-right-pane'].hidden,true);
   assert.equal(f.document.activeElement,menu);assert.equal(f.document.focusCalls,before);
 });
+
+test('Bot menu close resolves its current row trigger after a sidebar repaint',()=>{
+  const f=indexFixture(),originalQuery=f.document.querySelectorAll;
+  f.document.querySelectorAll=selector=>selector==='[data-ouw-bot-relations-menu-id]'?f.document.body.querySelectorAll(selector):originalQuery(selector);
+  const old=f.document.createElement('button');old.dataset.ouwBotRelationsMenuId='a';f.document.body.appendChild(old);
+  f.context.openBotRightPane('files','bot-relations:a');assert.equal(f.document.activeElement,f.tabs[1]);
+  const fresh=f.document.createElement('button');fresh.dataset.ouwBotRelationsMenuId='a';
+  f.document.body.replaceChildren(...f.document.body.children.filter(node=>node!==old),fresh);
+  f.context.closeBotRightPane();assert.equal(f.document.activeElement,fresh);assert.notEqual(f.document.activeElement,old);
+});
