@@ -8,18 +8,27 @@ const { chromium } = require('playwright-core');
 const { seed } = require('./settings-renderer-fixture.cjs');
 const { more } = require('./ui-helpers');
 const { Store } = require('../src/store');
+const { createSidebarGroupSuggestions } = require('../src/sidebar-group-suggestions');
 
 const root = path.resolve(__dirname, '..');
+async function waitForFixture(promise, description) {
+  let timer;
+  try {
+    const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Timed out: ' + description)), 6000); });
+    return await Promise.race([promise, timeout]);
+  } finally { clearTimeout(timer); }
+}
 
-// Install only the state IPC port. The complete renderer starts normally,
-// reads a legacy profile, handles real clicks and reloads the saved profile.
+// Connect the real renderer to an isolated Store and production suggestion host.
+// Only the model transport is simulated. The browser cannot reach the network.
 function installStateBridge() {
   const attach = bridge => {
     bridge.loadState = () => window.__loadSidebarTestState();
     bridge.saveState = next => window.__saveSidebarTestState(next);
+    bridge.suggestSidebarBotGroups = input => window.__suggestSidebarTestGroups(input);
     bridge.orgWorkspaceState = async () => {
       const state = await window.__loadSidebarTestState();
-      const spaces = [{ id: 'limited', name: 'Limited scope', leaderBotId: 'north', memberBotIds: ['north', 'hidden'] }];
+      const spaces = await window.__sidebarTestSpaces();
       return { ok: true, revision: 1, organizationRevision: 1, primaryBotId: 'main', bots: state.bots, spaces,
         organization: { primaryBotId: 'main', botIds: state.bots.map(bot => bot.id), spaces } };
     };
@@ -47,21 +56,59 @@ function legacyState() {
 }
 
 async function scenario(browser, profile) {
+  fs.mkdirSync(profile, { mode: 0o700 });
   const store = new Store(profile);
   // Write the on-disk shape predating pin and group preferences.
   fs.writeFileSync(store.file, JSON.stringify(legacyState()));
-  const page = await browser.newPage({
-    viewport: { width: 1280, height: 860 },
-    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/142.0.0.0 Safari/537.36 Electron/39.0.0'
-  });
+  const page = await browser.newPage();
   page.setDefaultTimeout(4500);
   const errors = [], requests = [];
   await page.route(/^https?:/i, route => {
     requests.push(route.request().url());
     return route.abort();
   });
+  const spaces = [{ id: 'limited', name: 'Limited scope', leaderBotId: 'north', memberBotIds: ['north', 'hidden'] }];
+  const suggestions = [], modelCalls = [];
+  let changedRole = false, revoked = false, revokeSpaceMembership = false, failTransport = false;
+  let afterAllSave, holdSpaceSave;
+  const suggestionHost = createSidebarGroupSuggestions({
+    getState() {
+      const current = store.load();
+      if (changedRole) current.bots.find(bot => bot.id === 'north').role = 'Changed after review';
+      if (revoked) current.hiddenBotIds = [...current.hiddenBotIds, 'north'];
+      return current;
+    },
+    getOrganization: () => ({ revision: 1, spaces: revokeSpaceMembership ?
+      spaces.map(space => ({ ...space, memberBotIds: space.memberBotIds.filter(id => id !== 'north') })) : spaces }),
+    assertOpen() {},
+    getApi(bot) {
+      assert.equal(bot.id, 'main');
+      return { apiKey: 'isolated-fixture', model: 'fixture', baseUrl: 'http://127.0.0.1:1' };
+    },
+    chatOnce: async request => {
+      const roster = JSON.parse(request.messages.at(-1).content).bots;
+      modelCalls.push(roster);
+      if (failTransport) throw new Error('Synthetic transport failure');
+      const groups = roster.length === 1 ? [{ name: 'Only this space', botIds: roster.map(bot => bot.id) }] :
+        [{ name: 'Delivery crew', botIds: roster.filter(bot => bot.name === 'Main desk' || bot.role === 'Field').map(bot => bot.id) },
+         { name: 'Operations', botIds: roster.filter(bot => bot.name !== 'Main desk' && bot.role !== 'Field').map(bot => bot.id) }];
+      return { text: JSON.stringify({ groups }) };
+    }
+  });
+  await page.exposeFunction('__sidebarTestSpaces', () => spaces);
+  await page.exposeFunction('__suggestSidebarTestGroups', input => { suggestions.push(input); return suggestionHost.suggest(input); });
   await page.exposeFunction('__loadSidebarTestState', () => store.load());
-  await page.exposeFunction('__saveSidebarTestState', next => store.save(next));
+  await page.exposeFunction('__saveSidebarTestState', async next => {
+    if (next.botMode === 'space' && holdSpaceSave) {
+      const held = holdSpaceSave;
+      holdSpaceSave = null;
+      held.started();
+      await held.release;
+    }
+    const saved = store.save(next);
+    if (next.botMode === 'all' && next.activeId === 'south' && saved.ok) afterAllSave?.();
+    return saved;
+  });
   await page.addInitScript(installStateBridge);
   await seed(page, { root, language: 'en', errors });
 
@@ -75,6 +122,13 @@ async function scenario(browser, profile) {
   const editor = page.locator('#sidebar-bot-group-editor');
   const choice = editor.locator('#sidebar-group-choice');
   const nameInput = editor.locator('#sidebar-group-name');
+  const suggestButton = sidebar.locator('#btn-sidebar-suggest');
+  const preview = page.locator('#sidebar-group-preview');
+  const previewApply = preview.locator('[data-sg-apply]');
+  const previewStatus = preview.locator('[data-sg-status]');
+  const filterButton = sidebar.locator('#btn-sidebar-filter');
+  const filter = sidebar.locator('#sidebar-group-filter');
+  const savedLayout = () => page.evaluate(() => JSON.parse(localStorage.getItem('openbot.sidebar.organization.v1')));
   const allVisibleIds = () => sidebar.locator('.bot-item:visible').evaluateAll(rows => rows.map(row => row.dataset.id));
   async function chooseAction(id, action) {
     const target = row(id);
@@ -169,7 +223,125 @@ async function scenario(browser, profile) {
     await page.locator('#modal-mask').waitFor({ state: 'hidden' });
     await sidebar.locator('#btn-sidebar-create').waitFor();
 
+    // All controls are exercised through the production sidebar. One hidden
+    // group and folded members must never hide or duplicate an individual pin.
+    await groupBot('north', 'new', 'Operations');
+    const opsId = await groupNamed('Operations').getAttribute('data-group-id');
+    const opsGroup = list.locator('[data-group-id="' + opsId + '"]');
+    await opsGroup.locator('[data-edit-sidebar-group]').click();
+    await editor.getByRole('checkbox', { name: 'Pin group' }).check();
+    await editor.getByRole('button', { name: 'Save' }).click();
+    await editor.waitFor({ state: 'hidden' });
+    assert.equal(await groups.first().getAttribute('data-group-id'), opsId);
+    assert.equal(await opsGroup.locator('.bot-group-pin').count(), 1);
+    const fold = opsGroup.getByRole('button', { name: /Operations/ }).first();
+    await fold.focus();
+    await fold.press('Enter');
+    assert.equal(await fold.getAttribute('aria-expanded'), 'false');
+    assert.equal(await opsGroup.locator('.bot-item').count(), 0);
     await setPinned('south', true);
+    const showGroup = name => filter.getByRole('checkbox', { name, exact: true });
+    await filterButton.click();
+    await showGroup('Delivery crew').uncheck();
+    for (const name of ['Empty workspace', 'Ungrouped']) {
+      await showGroup(name).focus();
+      await showGroup(name).press('Space');
+      assert.equal(await showGroup(name).isChecked(), false);
+    }
+    assert.deepEqual(await allVisibleIds(), ['alone', 'south']);
+    assert.equal(await groups.count(), 1);
+    await showGroup('Delivery crew').focus();
+    await showGroup('Delivery crew').press('Space');
+    assert.equal(await groups.count(), 2);
+    const tree = await list.ariaSnapshot();
+    const firstPin = tree.indexOf('Pinned Bots');
+    const groupHeading = tree.indexOf('Pinned group, Operations');
+    assert.ok(firstPin >= 0 && groupHeading > firstPin, 'Accessibility order puts individual pins before pinned groups');
+    assert.equal((tree.match(/button "Pinned group, Operations"/g) || []).length, 1);
+    assert.equal(await pinned('south').count(), 1);
+    assert.equal(await row('south').count(), 1);
+    assert.equal(await deliveryGroup.locator('[data-id="south"]').count(), 0);
+    await showGroup('Delivery crew').press('Escape');
+    await filter.waitFor({ state: 'hidden' });
+    assert.equal(await filterButton.evaluate(el => el === document.activeElement), true);
+    await page.reload();
+    await pinned('south').waitFor();
+    assert.equal(await groups.count(), 2);
+    assert.equal(await groups.first().getAttribute('data-group-id'), opsId);
+    assert.equal(await fold.getAttribute('aria-expanded'), 'false');
+    await filterButton.click();
+    assert.equal(await showGroup('Operations').isChecked(), true);
+    assert.equal(await showGroup('Delivery crew').isChecked(), true);
+    assert.equal(await showGroup('Empty workspace').isChecked(), false);
+    assert.equal(await showGroup('Ungrouped').isChecked(), false);
+    await showGroup('Ungrouped').press('Escape');
+
+    // Model calls use every authorized Bot irrespective of selected/folded groups;
+    // renderer actions and backend validation are real, model answers are synthetic.
+    const beforeSuggestions = await savedLayout();
+    async function openSuggestions() {
+      await suggestButton.click();
+      await preview.waitFor({ state: 'visible' });
+      await preview.locator('[data-sg-apply]:enabled, [data-sg-retry]:visible').first().waitFor();
+      assert.equal(await previewApply.isEnabled(), true, await previewStatus.innerText());
+      assert.match(await previewStatus.innerText(), /Main desk/);
+    }
+    await openSuggestions();
+    assert.deepEqual(suggestions.at(-1).botIds, ['main', 'north', 'south', 'alone']);
+    assert.deepEqual(modelCalls.at(-1).map(bot => bot.name), ['Main desk', 'Twin', 'Twin', 'Research']);
+    assert.deepEqual(await preview.locator('[data-sg-list] h3').allTextContents(), ['Delivery crew', 'Operations']);
+    assert.deepEqual(await preview.locator('[data-sg-list] li').allTextContents(), ['Main desk', 'Twin (north)', 'Twin (south)', 'Research']);
+    await preview.getByRole('button', { name: 'Cancel' }).click();
+    await preview.waitFor({ state: 'hidden' });
+    assert.deepEqual(await savedLayout(), beforeSuggestions);
+    assert.equal(suggestions.filter(request => request.validateOnly).length, 0);
+
+    failTransport = true;
+    await suggestButton.click();
+    const retry = preview.locator('[data-sg-retry]');
+    await retry.waitFor({ state: 'visible' });
+    assert.equal(await previewApply.isEnabled(), false);
+    assert.equal(await preview.locator('[data-sg-list] li').count(), 0);
+    assert.deepEqual(await savedLayout(), beforeSuggestions);
+    failTransport = false;
+    await retry.click();
+    await preview.locator('[data-sg-apply]:enabled').waitFor();
+    changedRole = true;
+    const modelCountBeforeCheck = modelCalls.length;
+    await previewApply.click();
+    await retry.waitFor({ state: 'visible' });
+    assert.match(await previewStatus.innerText(), /changed/i);
+    assert.equal(suggestions.at(-1).validateOnly, true);
+    assert.equal(modelCalls.length, modelCountBeforeCheck, 'Confirmation verifies without a second model call');
+    assert.deepEqual(await savedLayout(), beforeSuggestions);
+    changedRole = false;
+    await retry.click();
+    await preview.locator('[data-sg-apply]:enabled').waitFor();
+    revoked = true;
+    const callsBeforeRevoke = modelCalls.length;
+    await previewApply.click();
+    await retry.waitFor({ state: 'visible' });
+    assert.equal(modelCalls.length, callsBeforeRevoke);
+    assert.equal(await preview.locator('[data-sg-list] li').count(), 0);
+    assert.deepEqual(await savedLayout(), beforeSuggestions, 'a newly hidden Bot invalidates the entire confirmation');
+    revoked = false;
+    await retry.click();
+    await preview.locator('[data-sg-apply]:enabled').waitFor();
+    await previewApply.click();
+    await preview.waitFor({ state: 'hidden' });
+    const applied = await savedLayout();
+    assert.equal(suggestions.at(-1).expectedBrainId, 'main');
+    assert.deepEqual(applied.pins, beforeSuggestions.pins);
+    assert.deepEqual(applied.hiddenGroups, beforeSuggestions.hiddenGroups);
+    assert.deepEqual(applied.groups.find(g => g.id === opsId).botIds, ['south', 'alone']);
+    assert.deepEqual(applied.groups.find(g => g.id === deliveryId).botIds, ['main', 'north']);
+    assert.equal(applied.groups.find(g => g.id === opsId).collapsed, true);
+    await page.reload();
+    await pinned('south').waitFor();
+    assert.deepEqual(await savedLayout(), applied);
+    assert.deepEqual((await allVisibleIds()).sort(), ['alone', 'main', 'north', 'south']);
+    assert.equal(await row('south').count(), 1);
+
     await toggleHiddenView();
     assert.deepEqual(await allVisibleIds(), ['hidden']);
     await toggleHiddenView();
@@ -182,12 +354,60 @@ async function scenario(browser, profile) {
     await more(page, '#btn-space-mode');
     await page.locator('#space-mode-menu [data-space-mode-select="limited"]').click();
     assert.deepEqual(await allVisibleIds(), ['north'], 'Pinned nonmembers must not leak into a selected Space');
+    // A queued write can finish after closing the dialog and moving to a
+    // different scope. Release it only once the new scope is live.
+    const limited = page.locator('#space-mode-menu [data-space-mode-select="limited"]');
+    const leaveSpace = async () => { await more(page, '#btn-space-mode'); await page.locator('#space-mode-menu [data-space-mode-all]').click(); };
+    await leaveSpace();
+    let started, release;
+    const began = new Promise(resolve => { started = resolve; });
+    holdSpaceSave = { started, release: new Promise(resolve => { release = resolve; }) };
+    await more(page, '#btn-space-mode');
+    await limited.click();
+    const requestsBeforeScopeChange = suggestions.length;
+    await suggestButton.click();
+    await waitForFixture(began, 'space save must start');
+    await preview.locator('[data-sg-cancel]').click();
+    await leaveSpace();
+    assert.equal(await row('main').count(), 1);
+    release();
+    await openSuggestions();
+    assert.equal(suggestions.length, requestsBeforeScopeChange + 1);
+    assert.deepEqual(suggestions.at(-1).scope, { mode: 'all', spaceId: '' });
+    await preview.locator('[data-sg-cancel]').click();
+    await more(page, '#btn-space-mode');
+    await limited.click();
+    await openSuggestions();
+    assert.deepEqual(suggestions.at(-1).botIds, ['north']);
+    assert.deepEqual(await preview.locator('[data-sg-list] li').allTextContents(), ['Twin']);
+    const layoutBeforeRevocation = await savedLayout(), inferenceBeforeRevocation = modelCalls.length;
+    revokeSpaceMembership = true;
+    await previewApply.click();
+    await retry.waitFor({ state: 'visible' });
+    assert.equal(modelCalls.length, inferenceBeforeRevocation);
+    assert.equal(await preview.locator('[data-sg-list] li').count(), 0);
+    assert.deepEqual(await savedLayout(), layoutBeforeRevocation, 'revoked Space membership must reject even without a bumped revision');
+    revokeSpaceMembership = false;
+    await retry.click();
+    await preview.locator('[data-sg-apply]:enabled').waitFor();
+    await previewApply.click();
+    await preview.waitFor({ state: 'hidden' });
+    const inSpace = await savedLayout();
+    assert.deepEqual(inSpace.groups.find(g => g.id === deliveryId).botIds, ['main']);
+    assert.deepEqual(inSpace.groups.find(g => g.id === opsId).botIds, ['south', 'alone']);
+    assert.deepEqual(inSpace.groups.find(g => g.name === 'Only this space').botIds, ['north']);
     await toggleHiddenView();
+    assert.equal(await suggestButton.isEnabled(), false);
     assert.deepEqual(await allVisibleIds(), ['hidden'], 'Hidden Space view contains only hidden members');
     await toggleHiddenView();
     assert.deepEqual(store.load().bots.map(bot => bot.id), ['main', 'north', 'south', 'alone', 'hidden']);
     assert.equal(store.load().primaryBotId, 'main');
     assert.deepEqual(store.load().hiddenBotIds, ['hidden']);
+    const finalSave = new Promise(resolve => { afterAllSave = resolve; });
+    await leaveSpace();
+    await pinned('south').locator('.bot-select').click();
+    await waitForFixture(finalSave, 'final all-scope selection must persist before exit');
+    assert.equal(store.load().botMode, 'all');
     const sideEffects = await page.evaluate(() => {
       const f = window.__fixture;
       return [f.tasks.length, f.dispatches.length, f.approvals.length];
@@ -195,18 +415,45 @@ async function scenario(browser, profile) {
     assert.deepEqual(sideEffects, [0, 0, 0]);
     assert.deepEqual(errors, []);
     assert.deepEqual(requests, []);
-    console.log('PASS full renderer: exact-ID pins, group creation and assignment, reload, search, empty groups, native New Bot dialog, hidden, Jarvis and organization Space scopes.');
+    console.log('PASS full renderer: exact-ID individual and group pins, single/multiple group filters, collapse, reload, draft cancel, provider failure, stale validation, apply and isolated Space membership. Synthetic model transport, zero network requests.');
+    return inSpace;
   } finally {
+    await suggestionHost.close();
     await page.close();
   }
 }
 
 (async () => {
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-sidebar-organization-'));
-  const browser = await chromium.launch({
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-sidebar-organization-'));
+  const profile = path.join(work, 'owned-store');
+  const browserProfile = path.join(work, 'chromium');
+  const options = {
     executablePath: process.env.OPENBOT_TEST_CHROMIUM || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    headless: true
-  });
-  try { await scenario(browser, profile); }
-  finally { await browser.close(); fs.rmSync(profile, { recursive: true, force: true }); }
+    headless: true,
+    viewport: { width: 1280, height: 860 },
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/142.0.0.0 Safari/537.36 Electron/39.0.0'
+  };
+  let context;
+  try {
+    context = await chromium.launchPersistentContext(browserProfile, options);
+    const expected = await scenario(context, profile);
+    await context.close();
+    context = await chromium.launchPersistentContext(browserProfile, options);
+    const page = await context.newPage();
+    const store = new Store(profile), errors = [];
+    await page.route(/^https?:/i, route => route.abort());
+    await page.exposeFunction('__loadSidebarTestState', () => store.load());
+    await page.exposeFunction('__saveSidebarTestState', next => store.save(next));
+    await page.exposeFunction('__sidebarTestSpaces', () => [{ id: 'limited', name: 'Limited scope', leaderBotId: 'north', memberBotIds: ['north', 'hidden'] }]);
+    await page.addInitScript(installStateBridge);
+    await seed(page, { root, language: 'en', errors });
+    await page.locator('#bot-list .bot-item[data-id="north"]').waitFor();
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('openbot.sidebar.organization.v1'))), expected);
+    assert.deepEqual(await page.locator('#bot-list .bot-item:visible').evaluateAll(rows => rows.map(el => el.dataset.id).sort()), ['alone', 'main', 'north', 'south']);
+    assert.deepEqual(errors, []);
+    console.log('PASS clean Chromium process restart: saved groups, filters, collapsed and pinned choices persisted in the isolated profile.');
+  } finally {
+    try { await context?.close(); }
+    finally { fs.rmSync(work, { recursive: true, force: true }); }
+  }
 })().catch(error => { console.error(error); process.exitCode = 1; });
