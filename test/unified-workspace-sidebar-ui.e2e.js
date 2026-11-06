@@ -646,7 +646,7 @@ async function closeApp() {
     const blocked = await app.evaluate(() => globalThis.__sidebarUiNetworkBlocks || []);
     report.blockedRequests.push(...blocked.map(item => ({ ...item, launch: report.runtimeIdentities.length - 1 })));
   } catch (error) { report.errors.push({ stage: 'network-evidence', message: error.message }); }
-  const proof = await gracefulClose(closing, evidence);
+  const proof = await gracefulClose(closing, evidence, { timeoutMs: 90000 });
   app = null; page = null;
   const exit = await Promise.race([exitPromise || Promise.resolve(null), new Promise(resolve => setTimeout(() => resolve(null), 5000))]);
   report.exits.push({ ...exit, graceful: proof.graceful, processSignalSent: proof.processSignalSent, lifecycle: proof.lifecycle });
