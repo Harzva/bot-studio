@@ -203,6 +203,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   onDesktopSteering: (cb) => subscribe('desktop:steering', cb),
   // 本机异构智能体：探测 PATH（只读），生成 bot 后由 llm:chat 分流过去
   importAgentAdapter: () => ipcRenderer.invoke('agents:adapter-import'),
+  suggestSidebarBotGroups: input => ipcRenderer.invoke('sidebar:suggest-bot-groups', input),
   listCreationExecutors: () => ipcRenderer.invoke('bots:creation-options'),
   createBot: (request) => ipcRenderer.invoke('bots:create', request),
   aguiConnectionsStatus: () => ipcRenderer.invoke('agui-connections:status'),

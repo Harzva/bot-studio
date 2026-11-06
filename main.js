@@ -481,6 +481,7 @@ let unifiedWorkspaceServicePromise = null;
 let teamModeServicePromise = null;
 let gameSpaceServicePromise = null, gameSpaceService = null;
 let humanTeamDesktopPromise = null;
+let sidebarGroupSuggestions;
 let humanTeamSecureStorageBlocked = false;
 let humanTeamSecureStorageRetry = false;
 let projectCollaborationHost = null, projectCollaborationTeamPromise = null, projectWatchDesktop = null;
@@ -4696,6 +4697,12 @@ function registerIpc() {
     try { return await getTemporaryBotPages()[method](event.sender, input); }
     catch (error) { return { ok: false, code: error.code || 'TEMP_PAGE_FAILED', message: error.message }; }
   });
+  sidebarGroupSuggestions = require('./src/sidebar-group-suggestions').createSidebarGroupSuggestions({
+    getState: () => currentState,
+    getOrganization: () => orgWorkspaceService?.organizationSnapshot(),
+    getApi: bot => botApiSettings(bot, config.effective(bot.providerId)), assertOpen: assertExecutionOpen
+  });
+  handle('sidebar:suggest-bot-groups', (_event, input) => trackExecution(sidebarGroupSuggestions.suggest(input)));
   const applicationActions = require('./src/credential-broker-desktop-actions').createCredentialDesktopActions({
     getHost: applicationCredentials, getTunnel: () => { applicationCredentials(); return credentialBrokerTunnel; },
     assertOpen: assertExecutionOpen,
@@ -7605,6 +7612,7 @@ app.on('before-quit', (event) => {
   // Managed desktop turns first persist cancellation in close(); other entry
   // points retain their existing shutdown cancellation path.
   streams.forEach((controller) => { if (!controller.isCurrent) controller.abort(); });
+  const sidebarSuggestionsClosed = sidebarGroupSuggestions?.close();
   healthChecks.forEach((controller) => controller.abort());
   // 正在跑的执行层任务：进程跟着退出，状态留给下次启动标成「中断」
   (async () => {
@@ -7613,6 +7621,7 @@ app.on('before-quit', (event) => {
     // aggregate without allowing an early rejection to become unhandled.
     steeringCleanup?.catch(() => {});
     try {
+      await sidebarSuggestionsClosed;
       await hardwareCleanup;
       await appDemoHost?.close();
       await openScreenHost?.close();
