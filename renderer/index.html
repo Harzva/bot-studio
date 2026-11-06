@@ -3163,7 +3163,7 @@ function refreshBotInteractions(snapshot){
     stack.title=text;
     if (row){
       var owner=botById(id), presence=presenceFor(id), select=row.querySelector('.bot-select');
-      select.setAttribute('aria-label',tr("切换到 ", "Switch to ")+(owner && owner.name || '')+tr("，", ", ")+presence.label+(text?tr("，", ", ")+text:''));
+      select.setAttribute('aria-label',tr("切换到 ", "Switch to ")+(row.dataset.accessibleName || owner && owner.name || '')+tr("，", ", ")+presence.label+(text?tr("，", ", ")+text:''));
       select.title=owner.name+(text?' · '+text:'');
     }
     if (option){
@@ -3597,7 +3597,7 @@ function renderSidebar(){
       : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
     var tags = botTagsFor(b).slice(0,3).map(function(tag){ return '<span class="bot-type-tag" data-tag-type="'+esc(tag.type || 'custom')+'">'+esc(tag.label || '')+'</span>'; }).join('');
     var relationsLabel = tr("Bot 操作", "Bot actions");
-    return '<div class="'+cls+'" data-id="'+esc(b.id)+'">'
+    return '<div class="'+cls+'" data-id="'+esc(b.id)+'" data-accessible-name="'+esc(accessibleBotName)+'">'
       + ("<button type=\"button\" class=\"bot-select\" aria-label=\"" + tr("切换到 ", "Switch to "))+esc(accessibleBotName)+'" title="'+esc(accessibleBotName)+'"></button>'+botAvatarStack(b,avatar,true)
       + '<div class="meta" data-drag-handle="sort"><div class="bname">'+botNameMarkup(b)+(!pinned && b.id===state.primaryBotId?primaryMarkHtml():'')+'</div>'+(!pinned && tags?("<div class=\"bot-type-tags\" title=\"" + tr("类型与所属空间", "Types and Spaces") + "\">")+tags+'</div>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
       + dot
@@ -3718,7 +3718,7 @@ function openBotRelationsMenu(menu, trigger, point, returnFocus){
   var sidebar = $('#sidebar'), compactSidebar = sidebar && sidebar.dataset.compact === 'true';
   var row = trigger.closest('.bot-item');
   menu.querySelectorAll('[data-compact-order]').forEach(function(button){button.remove();});
-  if(compactSidebar && row && row.parentElement.hasAttribute('data-sidebar-sort-zone')){
+  if((compactSidebar || returnFocus && !point) && row && row.parentElement.hasAttribute('data-sidebar-sort-zone')){
     var siblings=Array.from(row.parentElement.querySelectorAll(':scope > .bot-item')), at=siblings.indexOf(row);
     function orderAction(action,label){
       var button=document.createElement('button');
