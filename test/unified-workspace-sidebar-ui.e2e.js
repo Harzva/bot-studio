@@ -995,6 +995,14 @@ async function closeApp() {
     if (process.env.OPENBOT_SIDEBAR_PANE_FOCUS_ONLY === '1') {
       const bravoRow = page.locator('#bot-list .bot-item[data-id="'+botIds[1]+'"]');
       const pinnedList = page.locator('#sidebar-pinned-bots');
+      const pinnedStyle = await pinnedList.evaluate(section => {
+        const tile=section.querySelector('.sidebar-pinned-bot');
+        return {avatar:tile.querySelector('.bot-avatar-stack').getBoundingClientRect().width,
+          name:parseFloat(getComputedStyle(tile.querySelector('.bname')).fontSize),
+          divider:parseFloat(getComputedStyle(section).borderBottomWidth)};
+      });
+      assert(pinnedStyle.avatar >= 52 && pinnedStyle.name >= 12, 'pinned identity is visibly larger than an ordinary row');
+      assert.equal(pinnedStyle.divider, 0, 'space alone separates pinned Bots and list groups');
       assert.equal(await pinnedList.locator('.bot-item[data-id="'+botIds[0]+'"]').count(), 1);
       async function chooseBravoAction(action) {
         await bravoRow.hover();
