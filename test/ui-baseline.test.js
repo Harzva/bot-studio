@@ -161,7 +161,6 @@ const EXPECTED_LEGACY = Object.freeze([
   "renderer/openbot-project-collaboration.js",
   "renderer/openbot-unified-workspace.css",
   "renderer/openbot-sidebar-chat-shortcuts.js",
-  "renderer/openbot-sidebar-room-layout.js",
   "renderer/openbot-sidebar-sort.js",
   "renderer/openbot-sidebar-group-preview.js",
   "renderer/openbot-unified-workspace.js",
@@ -508,7 +507,8 @@ const EXPECTED_ADDITIONS = Object.freeze([
   "renderer/openbot-session-execution.css",
   "renderer/openbot-composer-style.js",
   "renderer/openbot-composer-display.js",
-  "renderer/openbot-voice-display-control.js"
+  "renderer/openbot-voice-display-control.js",
+  "renderer/openbot-sidebar-room-layout.js"
 ]);
 const descriptorPath = 'renderer/ui-baseline.json';
 const approved = JSON.parse(fs.readFileSync(path.join(root, descriptorPath), 'utf8'));
@@ -630,8 +630,8 @@ test('CLI fails closed with a relative filename and no source contents when the 
 });
 
 // Explicit literals remain independent from the mutable descriptor under test.
-test('retains all152 legacy paths,337 reviewed additions and4 reviewed footer assets',()=>{
- assert.equal(EXPECTED_LEGACY.length,152);assert.equal(EXPECTED_ADDITIONS.length,337);assert.equal(EXPECTED_FOOTER.length,4);
+test('retains all 152 legacy paths, 338 reviewed additions and 4 reviewed footer assets',()=>{
+ assert.equal(EXPECTED_LEGACY.length,152);assert.equal(EXPECTED_ADDITIONS.length,338);assert.equal(EXPECTED_FOOTER.length,4);
  assert.deepEqual(Object.keys(approved.files),[...EXPECTED_FOOTER,...EXPECTED_LEGACY,...EXPECTED_ADDITIONS]);
 });
 for(const file of EXPECTED_FOOTER)test('rejects changed footer asset: '+file,t=>{
