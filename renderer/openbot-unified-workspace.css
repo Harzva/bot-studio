@@ -1773,3 +1773,32 @@ body[data-ouw-view='files'] #sidebar #sidebar-pinned-bots { display:none!importa
   color:var(--text-2,#51515a);
   box-shadow:0 1px 3px rgb(0 0 0 / 12%);
 }
+
+
+/* Keep the node connection mark on the portrait even when peer overlays widen the row. */
+#bot-list .bot-node-signal {
+  position:absolute;
+  left:21px;
+  bottom:-1px;
+  z-index:3;
+  display:grid;
+  place-items:center;
+  width:13px;
+  height:13px;
+  border-radius:50%;
+  background:var(--bg-side,#fff);
+  color:var(--text-3,#74767c);
+  pointer-events:none;
+}
+#bot-list .bot-node-signal[data-signal='online'] { color:light-dark(#19734c,#69d6a4); }
+#bot-list .bot-node-signal[data-signal='offline'] { color:light-dark(#ac3036,#ff898d); }
+#bot-list .bot-node-signal .signal-break { display:none; }
+#bot-list .bot-node-signal[data-signal='offline'] .signal-break { display:block; }
+#bot-list .bot-node-signal[data-signal='unknown'] .signal-bars { stroke-dasharray:1.4 2.4; }
+#bot-list :is(#sidebar-pinned-bots,[data-sidebar-pin-rail]) .bot-node-signal { left:auto; right:-1px; }
+#bot-list .bot-item .bot-avatar-stack:has(.bot-node-signal) > .bot-primary-corner {
+  left:-1px;
+  right:auto;
+  top:-1px;
+  bottom:auto;
+}

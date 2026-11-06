@@ -3108,8 +3108,36 @@ function bindBotNames(container){
 
 // Counterpart avatars are passive siblings of the main avatar. Updating only
 // this overlay preserves the row button, rename input and IME composition.
+function sidebarRemoteSignal(bot){
+  if (!bot || bot.executionLocation !== 'node' && bot.executionLocation !== 'remote') return null;
+  var status = sidebarSignalSnapshot || nodeInfo?.execution;
+  var rows = status?.nodes || [];
+  var row = bot.nodeHostId
+    ? rows.find(function(item){ return item.hostId === bot.nodeHostId; })
+    : rows.find(function(item){ return item.nodeId === status.defaultNodeId; });
+  var health = row?.connectionHealth;
+  var checkedAt = health?.checkedAt;
+  var age = Date.now() - checkedAt;
+  var fresh = Number.isFinite(checkedAt) && checkedAt > 0 && age >= 0 && age <= 60000;
+  var signal = fresh && (health.state === 'online' || health.state === 'offline') ? health.state : 'unknown';
+  var label = signal === 'online' ? tr('节点连接正常','Node connected') : signal === 'offline'
+    ? tr('节点连接失败','Node connection failed') : tr('节点状态待确认','Node status unknown');
+  var host = row?.name || bot.nodeHostId || tr('默认远端节点','Default remote node');
+  var checked = Number.isFinite(checkedAt) && checkedAt > 0
+    ? tr('上次检测 ','Last checked ') + new Date(checkedAt).toLocaleTimeString() : tr('尚无检测记录','No check recorded');
+  return {state:signal, description:host+' · '+label+' · '+checked};
+}
+
+function remoteSignalMarkup(bot){
+  var signal = sidebarRemoteSignal(bot);
+  if (!signal) return '';
+  return '<span class="bot-node-signal" data-signal="'+signal.state+'" aria-hidden="true">'
+    + '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">'
+    + '<path class="signal-bars" d="M3 12v-2m4 2V7m4 5V3"/><path class="signal-break" d="m3 3 10 10"/></svg></span>';
+}
+
 function botAvatarStack(bot, avatar, showPeerFlow){
-  return '<span class="bot-avatar-stack" data-owner-bot="'+esc(bot.id)+'"'+(showPeerFlow?' data-drag-handle="chat" data-bot-drag-id="'+esc(bot.id)+'"':'')+'>'+avatar+(bot && bot.id===state.primaryBotId?'<span class="bot-primary-corner" aria-hidden="true" title="'+esc(roleLabelFor(bot,'primary'))+'">★</span>':'')+['outgoing','incoming'].map(function(direction){
+  return '<span class="bot-avatar-stack" data-owner-bot="'+esc(bot.id)+'"'+(showPeerFlow?' data-drag-handle="chat" data-bot-drag-id="'+esc(bot.id)+'"':'')+'>'+avatar+(showPeerFlow?remoteSignalMarkup(bot):'')+(bot && bot.id===state.primaryBotId?'<span class="bot-primary-corner" aria-hidden="true" title="'+esc(roleLabelFor(bot,'primary'))+'">★</span>':'')+['outgoing','incoming'].map(function(direction){
     return '<span class="bot-peer-overlay" data-peer-direction="'+direction+'" aria-hidden="true" hidden></span>'
       +(showPeerFlow ? '<span class="bot-peer-flow" data-peer-direction="'+direction+'" aria-hidden="true" hidden><span class="bot-peer-flow-line"></span><span class="bot-peer-flow-dot"></span></span>' : '');
   }).join('')+'</span>';
@@ -3173,6 +3201,15 @@ function refreshBotInteractions(snapshot){
         }
       }
       select.title=(row.dataset.accessibleName || owner.name)+(text?' · '+text:'')+(hint?'\n'+hint:'');
+      var badge = stack.querySelector('.bot-node-signal');
+      if (badge) {
+        var signal = sidebarRemoteSignal(owner);
+        if (signal) {
+          if (badge.dataset.signal !== signal.state) badge.dataset.signal = signal.state;
+          select.title += '\n'+signal.description;
+          hint = signal.description+(hint?' · '+hint:'');
+        }
+      }
       if(hint)select.setAttribute('aria-description',hint);else select.removeAttribute('aria-description');
     }
     if (option){
@@ -7872,6 +7909,7 @@ function nodeExecutionWithRows(result,rows){
 }
 
 function renderNodeExecutionStatus(result){
+  acceptSidebarSignalSnapshot(result);
   var status = $('#node-execution-status');
   var connect = $('#node-execution-connect');
   var disconnect = $('#node-execution-disconnect');
@@ -7958,6 +7996,23 @@ function loadNodeExecution(){
     if(request===nodeInfo.executionRequest)reportNodeExecutionActionError(nodeInfo.selectedNodeId,tr("读取执行会话失败：", "Couldn't read execution session: ")+((e && e.message) || e));
     throw e;
   }).finally(function(){if(request===nodeInfo.executionRequest)nodeInfo.executionLoading=false;});
+}
+
+// This snapshot reads the existing execution pool. Opening the sidebar never connects to a host.
+var sidebarSignalSnapshot = null;
+var sidebarSignalReadPending = false;
+function acceptSidebarSignalSnapshot(result){
+  if (!result || !Array.isArray(result.nodes)) return;
+  if (sidebarSignalSnapshot && result.statusRevision < sidebarSignalSnapshot.statusRevision) return;
+  sidebarSignalSnapshot = result;
+}
+function readSidebarSignalSnapshot(){
+  if (document.hidden || sidebarSignalReadPending || !bridge?.nodeExecutionStatus ||
+      !document.querySelector('#bot-list .bot-node-signal')) return;
+  sidebarSignalReadPending = true;
+  Promise.resolve().then(function(){ return bridge.nodeExecutionStatus(); }).then(acceptSidebarSignalSnapshot)
+    .catch(function(){ /* The last verified reading expires on its own. */ })
+    .finally(function(){ sidebarSignalReadPending = false; });
 }
 
 function requestInitialNodeExecutionStatus(){
@@ -10915,6 +10970,8 @@ function init(){
     });
   }
   requestInitialNodeExecutionStatus();
+  setInterval(readSidebarSignalSnapshot, 15000);
+  document.addEventListener('visibilitychange', readSidebarSignalSnapshot);
   $('#vault-pick').addEventListener('click', function(){
     if (desktopOnly(tr("选择共享目录", "Choose shared folder"))) return;
     bridge.vaultPick().then(function(r){
