@@ -77,9 +77,13 @@
     }
   }
   function init(options) {
-    if (bridge || !options.bridge || typeof options.bridge.temporaryBotEnter !== 'function') return;
+    if (drag) return;
+    if (!options.bridge || typeof options.bridge.temporaryBotEnter !== 'function') {
+      if (options.sidebarSort) drag = root.OpenBotBotDrag.init({ sidebarSort: options.sidebarSort });
+      return;
+    }
     bridge = options.bridge; getBots = options.getBots || getBots; onError = options.onError || onError;
-    drag = root.OpenBotBotDrag.init({ getBot: function (id) { return getBots().find(function (bot) { return bot.id === id; }); },
+    drag = root.OpenBotBotDrag.init({ sidebarSort: options.sidebarSort, getBot: function (id) { return getBots().find(function (bot) { return bot.id === id; }); },
       getCandidates: function (target) { syncPage(); return candidates(active && target.kind === active.target.kind && target.id === active.target.id ? active.target : target); },
       onDrop: join, onError: report });
     observer = new MutationObserver(syncPage);

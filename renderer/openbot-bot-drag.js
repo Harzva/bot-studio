@@ -66,6 +66,7 @@
       ? options.onDrop
       : function () { return Promise.reject(new Error('Bot participation is not connected.')); };
     var onError = typeof options.onError === 'function' ? options.onError : function () {};
+    var sidebarSort = options.sidebarSort;
     var alive = true;
     var pending = false;
     var armed = null;
@@ -212,6 +213,10 @@
     }
 
     function setHintPosition(x, y) {
+      if (drag && drag.sidebarRow && !drag.target) {
+        hint.style.display = 'none';
+        return;
+      }
       hint.textContent = leaveHint(drag && drag.target);
       hint.style.display = '';
       var hintRect = hint.getBoundingClientRect();
@@ -380,6 +385,7 @@
       session.tailY = event.clientY;
       session.tailVx = 0;
       session.tailVy = 0;
+      if (session.sidebarRow) sidebarSort.begin(session.sidebarRow);
       setGhostAvatar(session.source, null);
       session.source.setAttribute('data-ob-bot-drag-source', 'true');
       overlay.hidden = false;
@@ -402,7 +408,8 @@
     }
 
     function updateTarget(session, event) {
-      var next = targetAt(event.clientX, event.clientY);
+      session.sidebarTarget = session.sidebarRow && sidebarSort.target(event.clientX, event.clientY);
+      var next = !session.sidebarTarget && session.canJoin && targetAt(event.clientX, event.clientY);
       setDropTarget(next);
       session.targetNode = next;
       session.target = targetFromNode(next);
@@ -445,6 +452,7 @@
       stopAnimation();
       if (session && session.source) session.source.removeAttribute('data-ob-bot-drag-source');
       if (session && session.source) releaseCapture(session);
+      if (session && session.sidebarRow) sidebarSort.finish();
       overlay.hidden = true;
       delete overlay.dataset.state;
       delete overlay.dataset.targetKind;
@@ -704,12 +712,17 @@
           }
         }
       }
-      if (!source || isDisabled(source) || !doc.documentElement.contains(source)) return;
+      var canJoin = !!source && typeof options.onDrop === 'function';
+      var sidebarRow = sidebarSort && sidebarSort.source(event.target);
+      if (!source && sidebarRow) source = sidebarRow.querySelector('.bot-avatar-stack[data-bot-drag-id]');
+      if ((!canJoin && !sidebarRow) || !source || isDisabled(source) || !doc.documentElement.contains(source)) return;
       var botId = String(source.dataset.botDragId || '').trim();
       if (!botId) return;
       armed = {
         source: source,
         downTarget: event.target,
+        sidebarRow: sidebarRow,
+        canJoin: canJoin,
         botId: botId,
         pointerId: event.pointerId,
         startX: event.clientX,
@@ -753,8 +766,17 @@
       var target = session.target;
       drag = null;
       armed = null;
-      makeClickGuard(session, node);
+      makeClickGuard(session, session.sidebarTarget ? session.sidebarTarget.node : node);
       releaseCapture(session);
+      if (session.sidebarRow && !session.sidebarRow.isConnected) {
+        hideDrag(session);
+        return;
+      }
+      if (session.sidebarTarget) {
+        try { sidebarSort.drop(session.sidebarTarget); }
+        finally { hideDrag(session); }
+        return;
+      }
       if (!node || !target || isDisabled(node)) {
         hideDrag(session);
         return;
