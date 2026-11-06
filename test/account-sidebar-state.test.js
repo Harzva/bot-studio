@@ -58,6 +58,7 @@ test('real account names supply Chinese/English/grapheme initials and remain ava
   f.trigger.fire('click');assert.match(f.doc.getElementById('ob-sidebar-account-menu').textContent,/林舟/);
   f.update(account('Alice Fixture','alice'));assert.equal(f.avatar.textContent,'A');
   f.update(account('e\u0301mile','emile'));assert.equal(f.avatar.textContent,'E\u0301');
+  f.update(account('👩‍👩‍👩‍👩‍👩‍👩','person'));assert.equal(f.avatar.dataset.avatarKind,'local');
   f.update(account('   ','bob'));assert.equal(f.avatar.textContent,'B');
   f.update({configured:true,connected:false});assert.equal(f.avatar.dataset.avatarKind,'local');
 });

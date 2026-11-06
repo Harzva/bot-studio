@@ -38,7 +38,9 @@
     const name=String(value||'').trim();
     if(!name)return '';
     const first=typeof Intl.Segmenter==='function'?Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(name))[0]?.segment:Array.from(name)[0];
-    return (first||'').toLocaleUpperCase().slice(0,16);
+    const upper=(first||'').toLocaleUpperCase();
+    // Keep a short complete grapheme, never half of a surrogate pair.
+    return upper.length<=16 && (!upper.isWellFormed || upper.isWellFormed()) ? upper : '';
   }
   function mount({ target, bridge, openSettings }) {
     if (mounted || !target) return;

@@ -661,7 +661,7 @@ async function closeApp() {
           visibleHeading: sidebar.innerText.split('\n').some(line => ['机器人','Bots','OpenBot'].includes(line.trim()))
         },
         avatarCount: document.querySelectorAll('#sidebar .ob-account-avatar').length,
-        accountWordsHidden: getComputedStyle(document.querySelector('#ob-sidebar-account .ob-account-words')).display === 'none',
+        accountWordsHidden: !document.querySelector('#ob-sidebar-account .ob-account-words')?.getClientRects().length,
         paneVisible: !document.querySelector('#bot-right-pane').hidden,
         paneState: document.querySelector('#bot-associations-panel').dataset.state,
         paneBotId: document.querySelector('#bot-associations-panel').dataset.botId || ''
@@ -1097,7 +1097,7 @@ async function closeApp() {
         rects: controls.map(rect),
         labels: controls.slice(0, 2).map(labelState),
         avatarCount: document.querySelectorAll('#sidebar .ob-account-avatar').length,
-        accountWordsDisplay: getComputedStyle(document.querySelector('#ob-sidebar-account .ob-account-words')).display,
+        accountWordsDisplay: document.querySelector('#ob-sidebar-account .ob-account-words')?.getClientRects().length ? 'visible' : 'none',
         accountArrowDisplay: getComputedStyle(document.querySelector('#ob-sidebar-account .ob-account-arrow')).display,
         menuActionsReachable: ['#btn-cloud', '#btn-agents', '#btn-settings'].every(selector => !!document.querySelector('#ob-sidebar-account-menu ' + selector))
       };
