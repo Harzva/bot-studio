@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const os = require('node:os');
+const http = require('node:http');
 const { _electron } = require('playwright-core');
 const { Store } = require('../src/store');
 const { fingerprint } = require('../src/build-fingerprint');
@@ -33,6 +34,38 @@ if (selectedApp) {
 }
 
 const nonce = crypto.randomBytes(8).toString('hex');
+const focusedGroups = process.env.OPENBOT_SIDEBAR_PANE_FOCUS_ONLY === '1';
+let groupProvider, groupProviderUrl;
+const groupRequests = [];
+async function startGroupProvider() {
+  groupProvider = http.createServer(async (request, response) => {
+    if (request.method !== 'POST' || request.url !== '/v1/chat/completions' ||
+        request.headers.authorization !== 'Bearer ' + nonce) { response.writeHead(403).end(); return; }
+    try {
+      let body = '';
+      for await (const chunk of request) {
+        body += chunk;
+        if (body.length > 65536) { response.writeHead(413).end(); return; }
+      }
+      const payload = JSON.parse(body);
+      assert.equal(payload.model, 'no-provider-ui-fixture');
+      assert.equal(payload.tools, undefined);
+      const roster = JSON.parse(payload.messages.at(-1).content).bots;
+      assert.deepEqual(roster.map(bot => bot.name), bots.map(bot => bot.name));
+      groupRequests.push(roster.map(bot => bot.id));
+      const groups = [{ name: '指挥组', botIds: [roster[0].id] }, { name: '产品设计', botIds: [roster[1].id] }];
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify({ groups }) } }] }));
+    } catch (error) {
+      report.errors.push({ stage: 'owned-loopback-model', message: error.message });
+      response.writeHead(400).end();
+    }
+  });
+  await new Promise((resolve, reject) => { groupProvider.once('error', reject); groupProvider.listen(0, '127.0.0.1', resolve); });
+  groupProviderUrl = 'http://127.0.0.1:' + groupProvider.address().port + '/v1';
+  const config = { activeProfileId: 'test-local', profiles: [{ id: 'test-local', name: 'Fixture', baseUrl: groupProviderUrl, apiKey: nonce, model: 'no-provider-ui-fixture' }] };
+  fs.writeFileSync(path.join(profile, 'config.json'), JSON.stringify(config), { mode: 0o600 });
+}
 const defaultEvidence = path.join(evidenceBase, 'sidebar-ui-' + new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14) + '-' + process.pid + '-' + nonce);
 const evidence = process.env.OPENBOT_UNIFIED_UI_EVIDENCE ? path.resolve(process.env.OPENBOT_UNIFIED_UI_EVIDENCE) : defaultEvidence;
 if (process.env.OPENBOT_UNIFIED_UI_EVIDENCE && !path.isAbsolute(process.env.OPENBOT_UNIFIED_UI_EVIDENCE)) {
@@ -206,18 +239,19 @@ async function launchApp() {
   const launchIndex = report.runtimeIdentities.length;
   page.on('pageerror', error => report.pageErrors.push({ launch: launchIndex, message: error.message }));
   page.on('request', request => { if (/^https?:/i.test(request.url())) report.pageRequests.push({ launch: launchIndex, url: request.url() }); });
-  const network = await app.evaluate(({ BrowserWindow, session }) => {
+  const network = await app.evaluate(({ BrowserWindow, session }, fixtureEndpoint) => {
     const win = BrowserWindow.getAllWindows()[0];
     if (win) { win.setSize(1440, 940); win.show(); }
     globalThis.__sidebarUiNetworkBlocks = [];
     session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+      if (fixtureEndpoint && details.method === 'POST' && details.url === fixtureEndpoint) { callback({}); return; }
       globalThis.__sidebarUiNetworkBlocks.push({ url: details.url, resourceType: details.resourceType });
       callback({ cancel: true });
     });
     return { installed: typeof session.defaultSession.webRequest.onBeforeRequest === 'function', session: 'defaultSession' };
-  });
+  }, groupProviderUrl ? groupProviderUrl + '/chat/completions' : '');
   assert.equal(network.installed, true);
-  report.networkEnforcement = { method: 'Electron defaultSession webRequest cancel for all HTTP/HTTPS', ...network };
+  report.networkEnforcement = { method: 'Electron defaultSession blocks HTTP/HTTPS except the optional owned loopback POST', loopbackModel: Boolean(groupProviderUrl), ...network };
   writeReport();
   await page.locator('#chat-input').waitFor({ state: 'visible' });
   await page.waitForFunction(() => !document.querySelector('#set-theme')?.disabled);
@@ -628,6 +662,7 @@ async function closeApp() {
 
 (async () => {
   try {
+    if (focusedGroups) await startGroupProvider();
     await seedCreatorRepositoryFixture();
     await launchApp();
     const initial = await currentPrefs();
@@ -1031,6 +1066,60 @@ async function closeApp() {
       await page.locator('#sidebar').screenshot({path:path.join(evidence,'organization-sidebar.png'),animations:'disabled'});
       report.screenshots.push({name:'organization-sidebar.png',surface:'pinned Bot and named group'});
       record('Pinned Bots, saved group, scoped search, create menu and preserved footer work in the running desktop', {pinnedDefault:botIds[0],groupedBot:botIds[1]});
+      // Exercise the packaged preload, IPC sender guard, resolver and actual HTTP
+      // transport. Only the two-Bot provider reply is synthetic and loopback-only.
+      const savedGroups = () => page.evaluate(() => JSON.parse(localStorage.getItem('openbot.sidebar.organization.v1')));
+      await group.locator('[data-edit-sidebar-group]').click();
+      await groupDialog.locator('#sidebar-group-pin').check();
+      await groupDialog.locator('button[type="submit"]').click();
+      await groupDialog.waitFor({ state: 'hidden' });
+      const disclosure = group.locator('[data-collapse-sidebar-group]');
+      await disclosure.click();
+      assert.equal(await disclosure.getAttribute('aria-expanded'), 'false');
+      assert.equal(await group.locator('.bot-group-pin').count(), 1);
+      assert.deepEqual(await page.locator('#bot-list .bot-item').evaluateAll(rows => rows.map(row => row.dataset.id)), [botIds[0]]);
+      const filter = page.locator('#sidebar-group-filter');
+      await page.locator('#btn-sidebar-filter').click();
+      await filter.getByRole('checkbox', { name: '产品设计', exact: true }).uncheck();
+      await page.locator('#sidebar').screenshot({ path: path.join(evidence, 'smart-groups-filter.png'), animations: 'disabled' });
+      report.screenshots.push({ name: 'smart-groups-filter.png', surface: 'group filter and always-visible personal pin' });
+      await filter.getByRole('checkbox', { name: '产品设计', exact: true }).press('Escape');
+      assert.equal(await group.count(), 0);
+      assert.equal(await pinnedList.locator('.bot-item').count(), 1);
+      const before = await savedGroups();
+      const preview = page.locator('#sidebar-group-preview');
+      async function previewGroups() {
+        await page.locator('#btn-sidebar-suggest').click();
+        await preview.locator('[data-sg-apply]:enabled, [data-sg-retry]:visible').first().waitFor();
+        assert.equal(await preview.locator('[data-sg-apply]').isEnabled(), true, await preview.locator('[data-sg-status]').innerText());
+        assert.match(await preview.locator('[data-sg-status]').innerText(), /验收 BOT 甲/);
+        assert.deepEqual(await preview.locator('[data-sg-list] li').allTextContents(), bots.map(bot => bot.name));
+      }
+      await previewGroups();
+      await preview.screenshot({ path: path.join(evidence, 'smart-groups-preview.png'), animations: 'disabled' });
+      report.screenshots.push({ name: 'smart-groups-preview.png', surface: 'suggested group assignments before confirmation' });
+      await preview.locator('[data-sg-cancel]').click();
+      assert.deepEqual(await savedGroups(), before);
+      await previewGroups();
+      await preview.locator('[data-sg-apply]').click();
+      await preview.waitFor({ state: 'hidden' });
+      const after = await savedGroups();
+      assert.equal(groupRequests.length, 2, 'two generations, no model call on confirmation');
+      assert.deepEqual(after.groups.find(g => g.name === '指挥组').botIds, [botIds[0]]);
+      const kept = after.groups.find(g => g.name === '产品设计');
+      assert.deepEqual(kept.botIds, [botIds[1]]);
+      assert.equal(kept.pinned, true);
+      assert.equal(kept.collapsed, true);
+      assert.deepEqual(after.hiddenGroups, before.hiddenGroups);
+      assert.deepEqual(after.pins, before.pins);
+      await page.locator('#btn-sidebar-filter').click();
+      await filter.locator('[data-show-all-groups]').click();
+      await filter.getByRole('checkbox', { name: '产品设计', exact: true }).press('Escape');
+      assert.equal(await group.locator('[data-collapse-sidebar-group]').getAttribute('aria-expanded'), 'false');
+      assert.equal(await page.locator('#bot-list .bot-list-group').first().getAttribute('data-group-id'), kept.id);
+      await group.locator('[data-collapse-sidebar-group]').click();
+      assert.equal(await bravoRow.count(), 1);
+      record('Actual desktop suggestion preview, cancel, confirm, pinned group, filtering and folding with two owned loopback model calls', { modelCalls: groupRequests.length, pinnedBot: botIds[0], retainedGroupId: kept.id });
       await closeApp();
       report.sourceFingerprint.end = fingerprint(root).sourceSha256;
       report.sourceFingerprint.stable = report.sourceFingerprint.start === report.sourceFingerprint.end;
@@ -1615,6 +1704,10 @@ async function closeApp() {
     }
     report.preservedDiagnostics = { profile, recovery };
   } finally {
+    if (groupProvider?.listening) {
+      groupProvider.closeAllConnections();
+      await new Promise(resolve => groupProvider.close(resolve));
+    }
     try {
       report.sourceFingerprint.end = fingerprint(root).sourceSha256;
       report.sourceFingerprint.stable = report.sourceFingerprint.start === report.sourceFingerprint.end;
