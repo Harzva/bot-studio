@@ -1,7 +1,6 @@
 'use strict';
 
-// Exercise the production pointer controller and its actual dwell timer with
-// reduced motion. Record the two commit callbacks without touching a real room.
+// Exercise trusted pointer events against the production controllers with reduced motion.
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { chromium } = require('playwright-core');
@@ -34,6 +33,7 @@ const renderer = path.resolve(__dirname, '../renderer');
       }
       const pins = document.createElement('section');
       pins.dataset.sidebarSortZone = 'pins';
+      pins.dataset.sidebarPinRail = '';
       pins.append(list.querySelector('[data-id="tile"]'));
       list.append(pins);
       window.calls = [];
@@ -45,7 +45,7 @@ const renderer = path.resolve(__dirname, '../renderer');
         list, getChat: () => chat, context: () => ({key: String(personal), chatEnabled: personal, visibleIds: ids, allIds: ids}),
         read: () => ({order: [], groups: [], pins: []}), write: () => calls.push(['sort']), render() {}
       });
-      OpenBotBotDrag.init({ sidebarSort: sorter });
+      OpenBotBotDrag.init({ sidebarSort: sorter, onDrop: () => { calls.push(['guest']); } });
     });
 
     const row = id => page.locator('.bot-item[data-id="' + id + '"]');
@@ -57,99 +57,105 @@ const renderer = path.resolve(__dirname, '../renderer');
       const r = await loc.boundingBox();
       await page.mouse.move(r.x + r.width / 2, r.y + r.height * fraction);
     }
-    async function begin() {
-      await point(row('a'));
+    const list = page.locator('#bot-list');
+    const workspace = page.getByText('Workspace shortcut', {exact:true});
+    async function begin(intent = 'chat', id = 'a') {
+      const origin = intent === 'chat' ? row(id).locator('.avatar') : row(id);
+      await point(origin);
       await page.mouse.down();
-      await point(row('a'), 0.75);
-      assert.equal(await page.locator('#bot-list').getAttribute('data-sidebar-dragging'), 'true');
+      await point(row(id), 0.85);
+      assert.equal(await list.getAttribute('data-sidebar-drag-intent'), intent);
     }
-    async function waitPreview(loc, kind) {
-      await point(loc);
-      await marked(kind).waitFor({ timeout: 2000 });
-      assert.equal(await hint.isVisible(), true, 'a motion-reduced stationary pointer shows the release hint');
+    async function preview(loc, kind, fraction = 0.5) {
+      await point(loc, fraction);
+      assert.equal(await loc.getAttribute('data-bot-drop-position'), kind);
+      assert.equal(await hint.isVisible(), kind === 'merge' || kind === 'add');
     }
 
+    // Starting on the avatar commits on release, anywhere on an eligible row.
     await begin();
-    await point(row('b'));
-    await page.mouse.up();
-    assert.deepEqual(await calls(), [], 'a quick center release is inert');
-
-    await begin();
-    await waitPreview(row('b'), 'merge');
+    await preview(row('b'), 'merge', 0.1);
+    await preview(row('c'), 'merge', 0.9);
     assert.deepEqual(await calls(), [], 'preview performs no writes');
-    await point(row('c'), 0.1);
-    assert.equal(await marked('merge').count(), 0);
-    assert.equal(await marked('before').count(), 1);
-    await point(row('b'));
+    await point(workspace);
+    assert.equal(await marked('merge').count(), 0, 'leaving the target clears the preview');
     await page.mouse.up();
-    assert.deepEqual(await calls(), [], 're-entry must earn a fresh dwell');
+    assert.deepEqual(await calls(), [], 'release over a workspace shortcut is inert');
 
     await begin();
-    await waitPreview(row('b'), 'merge');
+    await preview(row('b'), 'merge');
     await page.evaluate(() => { window.allowed = false; });
     await page.mouse.up();
-    assert.deepEqual(await calls(), [], 'capability revocation blocks a previously ready drop');
+    assert.deepEqual(await calls(), [], 'capability revocation blocks the drop');
 
     await page.evaluate(() => { window.allowed = true; });
     await begin();
-    await waitPreview(row('b'), 'merge');
+    await preview(row('b'), 'merge');
     await page.mouse.up();
     const created = (await calls())[0];
     assert.deepEqual(created.slice(0,3), ['create','a','b']);
     assert.match(created[3], /^drag-[\da-f-]+$/);
 
     await begin();
-    await waitPreview(room, 'add');
+    await preview(room, 'add');
     await page.keyboard.press('Escape');
     await page.mouse.up();
     assert.equal((await calls()).length, 1);
     await begin();
-    await waitPreview(room, 'add');
+    await preview(room, 'add');
     await page.mouse.up();
     const joined = (await calls())[1];
     assert.deepEqual(joined.slice(0,3), ['add','a','room']);
     assert.notEqual(created[3], joined[3]);
 
     await begin();
-    await waitPreview(row('c'), 'merge');
+    await preview(row('c'), 'merge');
     await page.evaluate(() => window.dispatchEvent(new Event('blur')));
     await page.mouse.up();
-    assert.equal((await calls()).length, 2, 'changing windows cancels an armed merge');
+    assert.equal((await calls()).length, 2, 'changing windows cancels an avatar drag');
 
     await begin();
-    await waitPreview(row('c'), 'merge');
+    await preview(row('c'), 'merge');
     await page.mouse.move(-5, 80);
     await point(row('c'));
     await page.mouse.up();
-    assert.equal((await calls()).length, 2, 're-entering from outside the window cannot resume a cancelled gesture');
+    assert.equal((await calls()).length, 2, 're-entering cannot resume a cancelled gesture');
 
     await begin();
-    await waitPreview(row('c'), 'merge');
+    await preview(row('c'), 'merge');
     await page.evaluate(() => { window.personal = false; });
     await page.mouse.up();
-    assert.equal((await calls()).length, 2, 'scope changes invalidate a ready drop');
+    assert.equal((await calls()).length, 2, 'scope changes invalidate a preview');
     await begin();
-    await point(row('b'));
-    assert.equal(await marked('after').count(), 1, 'non-personal lists retain their midpoint sorting gesture');
+    await preview(row('b'), null);
+    await page.mouse.up();
+    assert.equal((await calls()).length, 2, 'an unavailable chat never falls back to sorting');
+    await begin('sort');
+    await preview(row('b'), 'after');
     await page.mouse.up();
     assert.deepEqual((await calls()).at(-1), ['sort']);
 
     await page.evaluate(() => { window.personal = true; });
     const tile = row('tile'), box = await tile.boundingBox();
-    await begin();
+    await begin('sort');
     await page.mouse.move(box.x + box.width * 0.15, box.y + box.height / 2);
-    assert.equal(await marked('before').count(), 1, 'expanded pinned tiles sort on the horizontal axis');
-    await waitPreview(tile, 'merge');
-    await page.keyboard.press('Escape');
+    assert.equal(await tile.getAttribute('data-bot-drop-position'), 'before', 'pin rails use the horizontal axis');
+    await preview(room, null);
     await page.mouse.up();
+    assert.equal((await calls()).length, 3, 'name drags never add members to a room');
+    await begin('sort', 'tile');
+    await point(row('b').locator('.avatar'));
+    await page.waitForTimeout(500);
+    assert.equal(await row('b').getAttribute('data-bot-drop-position'), 'before', 'a name drag stays a sort over an avatar');
+    await preview(row('b'), 'after', 0.55);
+    await page.mouse.up();
+    assert.deepEqual((await calls()).at(-1), ['sort']);
     await page.evaluate(() => { document.body.dataset.compact = 'true'; });
-    await begin();
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.15);
-    assert.equal(await marked('before').count(), 1, 'collapsed pinned tiles sort on the vertical axis');
-    await waitPreview(tile, 'merge');
+    await begin('chat', 'tile');
+    await preview(row('c'), 'merge');
     await page.mouse.up();
-    assert.deepEqual((await calls()).at(-1).slice(0,3), ['create','a','tile']);
+    assert.deepEqual((await calls()).at(-1).slice(0,3), ['create','tile','c']);
     assert.deepEqual(errors, []);
-    console.log('PASS pointer dwell, cancel, edge and reduced-motion feedback, commit-time validation, unique gesture IDs, room drops, window leave and scope changes');
+    console.log('PASS avatar and name origins, immediate preview, cancellation, scope and capability revalidation, pin and compact sources, stable intent across boundaries');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

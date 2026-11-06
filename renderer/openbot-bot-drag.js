@@ -398,7 +398,7 @@
       session.tailY = event.clientY;
       session.tailVx = 0;
       session.tailVy = 0;
-      if (session.sidebarRow) sidebarSort.begin(session.sidebarRow, function (position) {
+      if (session.sidebarRow) sidebarSort.begin(session.sidebarRow, session.sidebarIntent, function (position) {
         session.sidebarPreview = position;
         if (drag === session) setHintPosition(session.pointerX, session.pointerY);
       });
@@ -708,29 +708,28 @@
 
     function onPointerDown(event) {
       if (!alive || pending || event.button !== 0 || armed || drag) return;
-      var source = event.target && event.target.closest
-        ? event.target.closest('[data-bot-drag-id]')
-        : null;
-      // The sidebar's full-row .bot-select sits above its passive avatar stack
-      // to preserve normal row clicks. When that button receives pointerdown,
-      // arm a drag only if the coordinates are over the visible avatar itself.
-      if (!source && event.target && event.target.closest) {
-        var rowButton = event.target.closest('#bot-list .bot-item .bot-select');
-        var row = rowButton && rowButton.closest('.bot-item');
-        var stack = row && row.querySelector('.bot-avatar-stack[data-bot-drag-id]');
-        var face = stack && avatarElement(stack);
-        if (face) {
-          var faceBounds = face.getBoundingClientRect();
-          if (event.clientX >= faceBounds.left && event.clientX <= faceBounds.right &&
-              event.clientY >= faceBounds.top && event.clientY <= faceBounds.bottom) {
-            source = stack;
-          }
-        }
-      }
-      var canJoin = !!source && typeof options.onDrop === 'function';
+      if (!event.target || !event.target.closest) return;
+      var source = event.target.closest('[data-bot-drag-id]');
       var sidebarRow = sidebarSort && sidebarSort.source(event.target);
       if (sidebarRow && !event.isTrusted) return;
-      if (!source && sidebarRow) source = sidebarRow.querySelector('.bot-avatar-stack[data-bot-drag-id]');
+      // The row button covers the passive avatar and name. Resolve the starting
+      // surface once, even when pointer capture later retargets events.
+      var row = event.target.closest('#bot-list .bot-item');
+      var sidebarIntent = null;
+      if (row) {
+        if (event.target.closest('button:not(.bot-select), input, textarea, [contenteditable="true"], [role="menu"]')) return;
+        var stack = row.querySelector('.bot-avatar-stack[data-bot-drag-id]');
+        var face = stack && avatarElement(stack);
+        if (!face) return;
+        var bounds = face.getBoundingClientRect();
+        var overAvatar = !!row.closest('[data-compact="true"]') ||
+          (event.clientX >= bounds.left && event.clientX < bounds.right &&
+           event.clientY >= bounds.top && event.clientY < bounds.bottom);
+        sidebarIntent = overAvatar ? 'chat' : 'sort';
+        if (!sidebarRow && !overAvatar) return;
+        source = stack;
+      }
+      var canJoin = !!source && sidebarIntent !== 'sort' && typeof options.onDrop === 'function';
       if ((!canJoin && !sidebarRow) || !source || isDisabled(source) || !doc.documentElement.contains(source)) return;
       var botId = String(source.dataset.botDragId || '').trim();
       if (!botId) return;
@@ -740,6 +739,7 @@
         source: source,
         downTarget: event.target,
         sidebarRow: sidebarRow,
+        sidebarIntent: sidebarIntent,
         previousEditor: editor,
         selection: editor && typeof editor.selectionStart === 'number'
           ? { start: editor.selectionStart, end: editor.selectionEnd, direction: editor.selectionDirection, value: editor.value } : null,

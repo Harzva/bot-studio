@@ -2,8 +2,6 @@
 (function (root) {
   'use strict';
 
-  var CHAT_DWELL_MS = 450;
-
   function ordered(bots, order) {
     var rank = new Map(order.map(function (id, index) { return [id, index]; }));
     return bots.slice().sort(function (a, b) {
@@ -25,7 +23,7 @@
   function create(options) {
     var list = options.list;
     var active = null, marker = null, deferred = false;
-    var dwell = null, chatBusy = false;
+    var chatBusy = false;
     var frame = 0, speed = 0, pointerX = 0, pointerY = 0;
 
     function source(node) {
@@ -34,13 +32,14 @@
       return row && list.contains(row) && row.parentElement.hasAttribute('data-sidebar-sort-zone') ? row : null;
     }
 
-    function begin(row, onPreview) {
+    function begin(row, intent, onPreview) {
       if (!list.contains(row)) return;
       var context = options.context();
       if (!context.visibleIds.includes(row.dataset.id)) return;
-      active = {row: row, key: context.key, chatEnabled: context.chatEnabled === true,
+      active = {row: row, intent: intent, key: context.key, chatEnabled: context.chatEnabled === true,
         requestId: 'drag-' + root.crypto.randomUUID(), onPreview: onPreview};
       list.dataset.sidebarDragging = 'true';
+      list.dataset.sidebarDragIntent = intent;
     }
 
     function isCurrent(context) {
@@ -50,8 +49,7 @@
 
     function mark(next) {
       if (marker && (!next || marker.node !== next.node)) delete marker.node.dataset.botDropPosition;
-      if (next && next.position !== 'hold') next.node.dataset.botDropPosition = next.position;
-      else if (next) delete next.node.dataset.botDropPosition;
+      if (next) next.node.dataset.botDropPosition = next.position;
       var previous = marker && marker.position;
       marker = next;
       if (active && active.onPreview && previous !== (next && next.position)) {
@@ -63,51 +61,27 @@
       var chat = options.getChat && options.getChat();
       var botId = active.row.dataset.id;
       var eligible = chat && !chatBusy && (position === 'merge' ? chat.canMerge(botId, id) : chat.canAdd(botId, id));
-      return {node: node, anchor: id, position: eligible ? position : 'hold'};
-    }
-
-    function clearDwell() {
-      if (dwell) root.clearTimeout(dwell.timer);
-      dwell = null;
-    }
-
-    function updateMarker() {
-      var place = locate(pointerX, pointerY);
-      if (!place || (place.position !== 'merge' && place.position !== 'add')) {
-        clearDwell();
-        mark(place);
-        return;
-      }
-      var moving = dwell && !dwell.ready && Math.hypot(pointerX - dwell.x, pointerY - dwell.y) > 7;
-      if (!dwell || dwell.node !== place.node || dwell.id !== place.anchor || moving) {
-        clearDwell();
-        dwell = {node: place.node, id: place.anchor, x: pointerX, y: pointerY, ready: false};
-        // Recheck the pixel and current permissions even if the pointer stands still.
-        dwell.timer = root.setTimeout(function () {
-          if (!isCurrent(options.context())) { finish(); return; }
-          dwell.ready = true;
-          updateMarker();
-        }, CHAT_DWELL_MS);
-      }
-      mark(dwell.ready ? place : {node: place.node, position: 'hold'});
+      return eligible ? {node: node, anchor: id, position: position} : null;
     }
 
     function locate(x, y) {
       var node = document.elementFromPoint(x, y);
       if (!node || !list.contains(node) || node.closest('[role="menu"]')) return null;
+      var row = node.closest('.bot-item');
+      if (row && row.dataset.id === active.row.dataset.id) return null;
       var room = node.closest('[data-sidebar-chat-id]');
-      if (room) return active.chatEnabled ? chatTarget(room, room.dataset.sidebarChatId, 'add') : null;
+      if (active.intent === 'chat') {
+        if (!active.chatEnabled) return null;
+        if (room) return chatTarget(room, room.dataset.sidebarChatId, 'add');
+        return row ? chatTarget(row, row.dataset.id, 'merge') : null;
+      }
+      if (room) return null;
       var zone = node.closest('[data-sidebar-sort-zone]');
       if (!zone) return null;
-      var row = node.closest('.bot-item');
-      if (row === active.row) return null;
       if (!row) return {zone: zone, node: zone, position: 'inside'};
       var bounds = row.getBoundingClientRect();
-      var horizontal = zone.dataset.sidebarSortZone === 'pins' && !list.closest('[data-compact="true"]');
-      // The first and last quarters retain the existing insertion gesture,
-      // including the left/right edges of tiles in the expanded pinned grid.
+      var horizontal = zone.hasAttribute('data-sidebar-pin-rail') && !list.closest('[data-compact="true"]');
       var fraction = horizontal ? (x - bounds.left) / bounds.width : (y - bounds.top) / bounds.height;
-      if (active.chatEnabled && fraction > 0.25 && fraction < 0.75) return chatTarget(row, row.dataset.id, 'merge');
       var after = fraction >= 0.5;
       return {zone: zone, node: row, position: after ? 'after' : 'before', anchor: row.dataset.id};
     }
@@ -118,7 +92,7 @@
       var top = list.scrollTop;
       list.scrollTop += speed;
       if (list.scrollTop === top) return;
-      updateMarker();
+      mark(locate(pointerX, pointerY));
       frame = root.requestAnimationFrame(scrollStep);
     }
 
@@ -134,17 +108,17 @@
         else if (y > bounds.bottom - edge) speed = Math.ceil((y - bounds.bottom + edge) / 3);
       }
       if (speed && !frame) frame = root.requestAnimationFrame(scrollStep);
-      updateMarker();
+      mark(locate(pointerX, pointerY));
       return marker;
     }
 
     function finish() {
-      clearDwell();
       if (frame) root.cancelAnimationFrame(frame);
       frame = speed = 0;
       mark(null);
       active = null;
       delete list.dataset.sidebarDragging;
+      delete list.dataset.sidebarDragIntent;
       if (deferred) {
         deferred = false;
         options.render();
@@ -176,11 +150,10 @@
       if (!active || !place || !list.contains(place.node)) return;
       var context = options.context(), id = active.row.dataset.id;
       if (!isCurrent(context) || !context.visibleIds.includes(id)) return;
-      if (place.position === 'hold') return;
-      if (place.position === 'merge' || place.position === 'add') {
-        if (!context.chatEnabled || (place.position === 'merge' && !context.visibleIds.includes(place.anchor)) ||
-            !dwell || !dwell.ready || dwell.node !== place.node ||
-            chatTarget(place.node, place.anchor, place.position).position !== place.position) return;
+      if (active.intent === 'chat') {
+        if (!context.chatEnabled || (place.position !== 'merge' && place.position !== 'add') ||
+            (place.position === 'merge' && !context.visibleIds.includes(place.anchor)) ||
+            !chatTarget(place.node, place.anchor, place.position)) return;
         return commitChat(place, id, active.requestId);
       }
       var org = options.read();

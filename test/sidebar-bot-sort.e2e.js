@@ -65,17 +65,17 @@ async function scenario(browser) {
   const ids = loc => loc.locator('.bot-item').evaluateAll(nodes => nodes.map(n => n.dataset.id));
   const saved = () => page.evaluate(k => JSON.parse(localStorage.getItem(k)), key);
 
-  async function begin(id, avatar = false) {
+  async function begin(id) {
     await row(id).scrollIntoViewIfNeeded();
-    const box = await row(id).boundingBox();
-    const face = await row(id).locator('.bot-avatar-stack').boundingBox();
-    const x = avatar ? face.x + face.width / 2 : box.x + box.width * 0.52;
-    const y = avatar ? face.y + face.height / 2 : box.y + box.height * 0.65;
+    const name = await row(id).locator('.bot-name-text').boundingBox();
+    assert(name, 'the source Bot has a visible name');
+    const x = name.x + name.width / 2;
+    const y = name.y + name.height / 2;
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + 9, y, { steps: 3 });
     await list.locator('[data-sidebar-sort-zone]').first().waitFor({state: 'attached'});
-    assert.equal(await list.getAttribute('data-sidebar-dragging'), 'true', 'a real pointer gesture starts a sidebar drag for ' + id);
+    assert.equal(await list.getAttribute('data-sidebar-drag-intent'), 'sort', 'the visible name starts sorting for ' + id);
   }
 
   async function hoverTarget(target, position = 'inside', horizontal = false) {
@@ -85,8 +85,8 @@ async function scenario(browser) {
     await page.mouse.move(box.x + box.width * (horizontal ? frac : 0.5), box.y + box.height * (horizontal ? 0.5 : frac), {steps: 8});
   }
 
-  async function move(id, target, position = 'inside', horizontal = false, avatar = false) {
-    await begin(id, avatar);
+  async function move(id, target, position = 'inside', horizontal = false) {
+    await begin(id);
     await hoverTarget(target, position, horizontal);
     assert.equal(await list.locator('[data-bot-drop-position="' + position + '"]').count(), 1, 'the real hit target and insertion edge match');
     await page.mouse.up();
@@ -98,7 +98,7 @@ async function scenario(browser) {
     assert.deepEqual(await ids(group('')), ['a', 'b', 'outside', 'c']);
     await move('c', row('a'), 'before');
     assert.deepEqual(await ids(group('')), ['c', 'a', 'b', 'outside']);
-    await move('spare', row('worker'), 'before', false, true);
+    await move('spare', row('worker'), 'before');
     assert.deepEqual(await ids(group('build')), ['spare', 'worker']);
     await move('worker', row('editor'), 'after');
     assert.deepEqual(await ids(group('team')), ['editor', 'worker']);
