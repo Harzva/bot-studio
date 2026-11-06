@@ -1125,7 +1125,7 @@ async function closeApp() {
       const menu = bravoRow.getByRole('menu');
       await select.click({ button: 'right', position: { x: 12, y: 12 } });
       await menu.waitFor();
-      assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['会话','文件','置顶','移入分组…']);
+      assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['会话','文件','置顶到侧栏','组内置顶','移入分组…']);
       assert.equal(await page.locator('#bot-list .bot-item.active').getAttribute('data-id'),otherId);
       await menu.screenshot({path:path.join(evidence,'bot-context-actions.png')});
       report.screenshots.push({name:'bot-context-actions.png',surface:'context menu opened from a Bot row'});
@@ -1135,12 +1135,12 @@ async function closeApp() {
       await menu.getByRole('menuitem',{name:'文件',exact:true}).click();
       await page.waitForFunction(id=>document.querySelector('#bot-list .bot-item.active')?.dataset.id===id,botIds[1]);
       assert.equal(await page.locator('#bot-pane-tab-files').getAttribute('aria-selected'),'true');
-      const face = await bravoRow.locator('.bot-avatar-stack').boundingBox();
-      assert(face);
-      await page.mouse.move(face.x+face.width/2,face.y+face.height/2);
+      const name = await bravoRow.locator('.bot-name-text').boundingBox();
+      assert(name);
+      await page.mouse.move(name.x+name.width/2,name.y+name.height/2);
       await page.mouse.down();
-      await page.mouse.move(face.x+face.width/2+12,face.y+face.height/2,{steps:4});
-      await page.waitForFunction(()=>document.querySelector('#bot-list').dataset.sidebarDragging==='true');
+      await page.mouse.move(name.x+name.width/2+12,name.y+name.height/2,{steps:4});
+      await page.waitForFunction(()=>document.querySelector('#bot-list').dataset.sidebarDragIntent==='sort');
       const target = await pinnedList.locator('.bot-item').first().boundingBox();
       await page.mouse.move(target.x+target.width*.80,target.y+target.height*.50,{steps:10});
       await page.mouse.up();
