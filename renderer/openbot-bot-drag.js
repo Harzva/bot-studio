@@ -213,11 +213,15 @@
     }
 
     function setHintPosition(x, y) {
-      if (drag && drag.sidebarRow && !drag.target) {
+      var action = drag && drag.sidebarPreview;
+      var chatHint = action === 'merge' ? tr('松开以新建群聊', 'Release to create a group chat') :
+        action === 'add' ? tr('松开以加入群聊', 'Release to add to group chat') : '';
+      if (!chatHint && drag && drag.sidebarRow && !drag.target) {
         hint.style.display = 'none';
         return;
       }
-      hint.textContent = leaveHint(drag && drag.target);
+      var text = chatHint || leaveHint(drag && drag.target);
+      if (hint.textContent !== text) hint.textContent = text;
       hint.style.display = '';
       var hintRect = hint.getBoundingClientRect();
       var left = Math.min(Math.max(8, x + 18), Math.max(8, root.innerWidth - hintRect.width - 8));
@@ -385,7 +389,10 @@
       session.tailY = event.clientY;
       session.tailVx = 0;
       session.tailVy = 0;
-      if (session.sidebarRow) sidebarSort.begin(session.sidebarRow);
+      if (session.sidebarRow) sidebarSort.begin(session.sidebarRow, function (position) {
+        session.sidebarPreview = position;
+        if (drag === session) setHintPosition(session.pointerX, session.pointerY);
+      });
       setGhostAvatar(session.source, null);
       session.source.setAttribute('data-ob-bot-drag-source', 'true');
       overlay.hidden = false;
@@ -415,7 +422,6 @@
       session.target = targetFromNode(next);
       if (session.target) overlay.dataset.targetKind = session.target.kind;
       else delete overlay.dataset.targetKind;
-      hint.textContent = leaveHint(session.target);
     }
 
     function makeClickGuard(session, targetNode) {
@@ -714,6 +720,7 @@
       }
       var canJoin = !!source && typeof options.onDrop === 'function';
       var sidebarRow = sidebarSort && sidebarSort.source(event.target);
+      if (sidebarRow && !event.isTrusted) return;
       if (!source && sidebarRow) source = sidebarRow.querySelector('.bot-avatar-stack[data-bot-drag-id]');
       if ((!canJoin && !sidebarRow) || !source || isDisabled(source) || !doc.documentElement.contains(source)) return;
       var botId = String(source.dataset.botDragId || '').trim();
@@ -731,6 +738,13 @@
     }
 
     function onPointerMove(event) {
+      var session = drag || armed;
+      if (session && session.pointerId === event.pointerId && session.sidebarRow &&
+          (event.clientX < 0 || event.clientX >= root.innerWidth || event.clientY < 0 || event.clientY >= root.innerHeight)) {
+        makeClickGuard(session, null);
+        cancelDrag();
+        return;
+      }
       if (drag) {
         if (event.pointerId !== drag.pointerId || drag.stage !== 'dragging') return;
       } else {
@@ -773,7 +787,10 @@
         return;
       }
       if (session.sidebarTarget) {
-        try { sidebarSort.drop(session.sidebarTarget); }
+        try {
+          var result = sidebarSort.drop(session.sidebarTarget);
+          if (result && typeof result.catch === 'function') result.catch(callOnError);
+        }
         finally { hideDrag(session); }
         return;
       }
@@ -811,11 +828,12 @@
     }
 
     function onWindowBlur() {
+      if (drag) makeClickGuard(drag, null);
       cancelDrag();
     }
 
     function onVisibilityChange() {
-      if (doc.visibilityState === 'hidden') cancelDrag();
+      if (doc.visibilityState === 'hidden') onWindowBlur();
     }
 
     function onClick(event) {
