@@ -134,6 +134,14 @@
         if(shown&&allowed(owner)&&owner===target&&!composing&&!settling)layout(entry(owner).snapshot);
         else cancelLayout();
       },true);
+      input.ownerDocument.addEventListener('click',function(event){
+        if(event.target===input||!externalFocus||!selectionProtected)return;
+        // A held navigation press can outlast the pointerdown RAF. Its later
+        // click default still needs a repair; newer editor intent clears the
+        // protection flags and must never be overridden by this old press.
+        var record=allowed(owner)?drafts.get(owner):null;
+        if(record&&record.snapshot.value===input.value&&shown&&owner===target&&!composing&&!settling)layout(record.snapshot);
+      },true);
     }
     input.addEventListener('compositionstart',function(){
       remember();cancelLayout();composing=true;settling=false;compositionEpoch++;

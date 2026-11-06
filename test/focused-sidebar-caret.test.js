@@ -12,6 +12,7 @@ function fixture(){
   const fire=name=>{for(const fn of events[name]||[])fn({type:name,target:input});};
   const flush=()=>{while(frames.length)frames.shift()();};
   const outside=()=>{for(const fn of documentEvents.pointerdown||[])fn({type:'pointerdown',target:outsideNode});document.activeElement=outsideNode;};
+  const outsideClick=()=>{for(const fn of documentEvents.click||[])fn({type:'click',target:outsideNode});};
   const type=(value,start,end)=>{document.activeElement=input;Object.assign(input,{value,selectionStart:start,selectionEnd:end,selectionDirection:'forward'});fire('input');};
   const clamp=()=>Object.assign(input,{selectionStart:0,selectionEnd:0,selectionDirection:'none'});
   const focus=()=>{document.activeElement=input;fire('focus');flush();};
@@ -20,7 +21,7 @@ function fixture(){
     drafts.bind('personal:B');flush();type('UNSENT bravo personal draft',7,19);outside();fire('blur');drafts.bind('personal:A');
     assert.equal(input.value,'UNSENT alpha personal draft');assert.deepEqual([input.selectionStart,input.selectionEnd],[7,19]);assert.equal(document.activeElement,outsideNode);
   }
-  return {input,document,drafts,fire,flush,outside,type,clamp,focus,alphaBravoAlpha};
+  return {input,document,drafts,fire,flush,outside,outsideClick,type,clamp,focus,alphaBravoAlpha};
 }
 test('a pending owned repair protects cached caret even if unrelated-tab default clamps unfocused DOM',()=>{
   const f=fixture();f.alphaBravoAlpha();f.clamp();f.outside();f.flush();
@@ -70,4 +71,23 @@ test('new text and Bot ownership supersede an external-tab repair',()=>{
   assert.equal(f.input.value,'new alpha input');assert.deepEqual([f.input.selectionStart,f.input.selectionEnd],[3,4]);
   f.outside();f.drafts.bind('personal:B');f.flush();
   assert.equal(f.input.value,'UNSENT bravo personal draft');assert.deepEqual([f.input.selectionStart,f.input.selectionEnd],[7,19]);
+});
+
+// Source Chromium run composer-selection-r5-20261106-02 established 7..19
+// with trusted keys, passed ordinary clicks, then lost it on a related-tab
+// press held across two RAFs. The click-end clamp occurs after the down repair.
+test('a related-tab press held beyond the down RAF repairs its late click default',()=>{
+  const f=fixture();f.alphaBravoAlpha();f.flush();f.outside();f.flush();
+  f.outsideClick();f.clamp();f.flush();
+  assert.equal(f.input.value,'UNSENT alpha personal draft');
+  assert.deepEqual([f.input.selectionStart,f.input.selectionEnd],[7,19]);
+  assert.notEqual(f.document.activeElement,f.input);
+});
+test('an old external click cannot undo a newer editor selection or text',()=>{
+  const f=fixture();f.alphaBravoAlpha();f.flush();f.outside();f.flush();
+  f.fire('pointerdown');f.document.activeElement=f.input;
+  Object.assign(f.input,{selectionStart:2,selectionEnd:5,selectionDirection:'forward'});
+  f.outsideClick();f.flush();assert.deepEqual([f.input.selectionStart,f.input.selectionEnd],[2,5]);
+  f.type('new text after held press',3,6);f.outsideClick();f.flush();
+  assert.equal(f.input.value,'new text after held press');assert.deepEqual([f.input.selectionStart,f.input.selectionEnd],[3,6]);
 });
