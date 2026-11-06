@@ -8829,6 +8829,11 @@ function openBotRightPane(tab,openerId){
   state.configOpen=tab==='profile';
   if(state.configOpen&&activeBot())renderConfig();
   syncBotRightPane();save();
+  // Explicit header/menu entry points become hidden when the pane opens.
+  // Move focus into the selected visible tab, while retaining the opener ID
+  // for close. Background/internal sync without an opener never moves focus.
+  var pane=$('#bot-right-pane'),selectedTab=$('#bot-pane-tab-'+tab);
+  if(openerId&&pane&&!pane.hidden&&selectedTab)selectedTab.focus();
 }
 function closeBotRightPane(){
   botPaneRequested=false;botPaneDismissed=botPaneContextKey();state.configOpen=false;syncBotRightPane();save();

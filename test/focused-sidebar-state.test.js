@@ -245,3 +245,16 @@ test('Bot changes retain the files projection while replacing only authorized Bo
   f.control.calls[1].resolve(f.reply(1,{files:[{id:'b-only',name:'B ONLY'}]}));await work;
   assert.equal(f.mount.dataset.mode,'files');assert(f.mount.textContent.includes('B ONLY'));assert(!f.mount.textContent.includes('session'));assert(!f.mount.textContent.includes('A ONLY'));
 });
+
+test('explicit header and overflow opens focus the visible tab and close to the original trigger',()=>{
+  const f=indexFixture();f.nodes['btn-bot-files'].focus();f.context.openBotRightPane('files','btn-bot-files');
+  assert.equal(f.document.activeElement,f.tabs[1]);f.context.closeBotRightPane();assert.equal(f.document.activeElement,f.nodes['btn-bot-files']);
+  f.context.openBotRightPane('sessions','btn-more');assert.equal(f.document.activeElement,f.tabs[0]);
+  f.context.closeBotRightPane();assert.equal(f.document.activeElement,f.nodes['btn-more']);
+});
+test('an open without an explicit opener or a hidden empty pane cannot steal focus',()=>{
+  const f=indexFixture(),menu=f.document.createElement('button');menu.focus();const before=f.document.focusCalls;
+  f.context.openBotRightPane('files');assert.equal(f.document.activeElement,menu);assert.equal(f.document.focusCalls,before);
+  f.state.bots=[];f.context.openBotRightPane('sessions','btn-bot-sessions');assert.equal(f.nodes['bot-right-pane'].hidden,true);
+  assert.equal(f.document.activeElement,menu);assert.equal(f.document.focusCalls,before);
+});
