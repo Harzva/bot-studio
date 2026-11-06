@@ -45,3 +45,29 @@ test('when the input really owns focus, a new keyboard selection replaces restor
   f.fire('keydown');Object.assign(f.input,{selectionStart:3,selectionEnd:6,selectionDirection:'forward'});f.fire('blur');f.outside();
   f.drafts.bind('personal:B');f.drafts.bind('personal:A');f.flush();const actualSaved=f.drafts.take('personal:A').snapshot;assert.deepEqual([actualSaved.start,actualSaved.end],[3,6]);
 });
+
+// R4 native trace: switching back has finished its RAF repair; the related
+// tab's pointerdown/focusin still sees 7..19, then the unfocused DOM becomes
+// 0..0 without an input/select event. Keep navigation focus and repair the DOM,
+// rather than testing only the cached selection after refocusing the editor.
+test('related-tab default clamp is repaired while focus stays on the tab',()=>{
+  const f=fixture();f.alphaBravoAlpha();f.flush();
+  f.outside();f.clamp();f.flush();
+  assert.equal(f.input.value,'UNSENT alpha personal draft');
+  assert.deepEqual([f.input.selectionStart,f.input.selectionEnd],[7,19]);
+  assert.notEqual(f.document.activeElement,f.input);
+});
+test('a later editor selection cancels an external-tab repair',()=>{
+  const f=fixture();f.alphaBravoAlpha();f.flush();f.outside();f.clamp();
+  f.fire('pointerdown');f.document.activeElement=f.input;
+  Object.assign(f.input,{selectionStart:2,selectionEnd:5,selectionDirection:'forward'});
+  f.fire('focus');f.flush();
+  assert.deepEqual([f.input.selectionStart,f.input.selectionEnd],[2,5]);
+});
+test('new text and Bot ownership supersede an external-tab repair',()=>{
+  const f=fixture();f.alphaBravoAlpha();f.flush();f.outside();f.clamp();
+  f.type('new alpha input',3,4);f.flush();
+  assert.equal(f.input.value,'new alpha input');assert.deepEqual([f.input.selectionStart,f.input.selectionEnd],[3,4]);
+  f.outside();f.drafts.bind('personal:B');f.flush();
+  assert.equal(f.input.value,'UNSENT bravo personal draft');assert.deepEqual([f.input.selectionStart,f.input.selectionEnd],[7,19]);
+});

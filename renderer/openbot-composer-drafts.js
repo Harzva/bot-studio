@@ -125,7 +125,14 @@
         // An external menu click can clear Chromium's unfocused textarea
         // selection before the later mode change. Save it before that default.
         // remember also keeps any still-pending owned post-layout selection.
-        remember(!externalFocus);selectionProtected=true;externalFocus=true;cancelLayout();
+        remember(!externalFocus);selectionProtected=true;externalFocus=true;
+        // The later button-focus default can also clamp the DOM selection
+        // after this capture handler, without an input/select event. Repair
+        // it after that default while leaving focus on the navigation target.
+        // layout's owner/value/epoch checks and editorIntent/input cancellation
+        // prevent this repair from overwriting a later edit or selection.
+        if(shown&&allowed(owner)&&owner===target&&!composing&&!settling)layout(entry(owner).snapshot);
+        else cancelLayout();
       },true);
     }
     input.addEventListener('compositionstart',function(){
