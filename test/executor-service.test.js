@@ -336,14 +336,16 @@ test('未知结果拒绝新任务时报人话原因：含 Bot 名、纪律与下
   await assert.rejects(x.service.run(request()), error => {
     assert.equal(error.code, 'EXECUTOR_OUTCOME_UNKNOWN');
     assert.match(error.message, /Bot「a」/);
-    assert.match(error.message, /恢复被拒绝/);
-    assert.match(error.message, /避免对同一任务重复执行/);
+    assert.match(error.message, /上一轮执行结果未知/);
+    assert.match(error.message, /避免重复执行/);
+    assert.match(error.message, /切换执行器.*核对记录.*记录核对结果/);
+    assert.doesNotMatch(error.message, /恢复凭据/);
     return true;
   });
   await assert.rejects(x.service.switch(request()), error => {
     assert.equal(error.code, 'EXECUTOR_OUTCOME_UNKNOWN');
     assert.match(error.message, /不会自动重发/);
-    assert.match(error.message, /远端节点断开或应用中途退出/);
+    assert.match(error.message, /核查原任务的实际结果/);
     return true;
   });
 });

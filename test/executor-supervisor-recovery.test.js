@@ -81,6 +81,53 @@ test('ambiguous worker effect stops review and further workers, including after 
   assert.deepEqual(f.calls, { worker: 1, review: 0 });
 });
 
+test('missing and mismatched recovery proofs explain the refusal without dispatch or changing the durable unknown outcome', async t => {
+  for (const kind of ['missing', 'mismatched']) await t.test(kind, async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'owned-admission-proof-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const file = path.join(dir, 'bots.json');
+    let state = { bots: [{ id: 'owner', name: 'Review Bot', harness: 'legacy', model: 'fixture-model' }] };
+    const proof = { kind: 'supervision-text-review', missionId: 'original-mission', taskId: 'original-review',
+      ownerBotId: 'owner', authority: 'a'.repeat(64), retryOf: null, interrupted: false };
+    let currentProof = proof, dispatches = 0, preflights = 0;
+    const options = {
+      catalog: { bindingForBot: bot => ({ executorId: bot.harness, model: bot.model }),
+        preflight: async request => { preflights++; return { id: request.executorId, kind: 'api', model: request.model }; } },
+      getState: () => state,
+      commitState(next) { writeJson(file, next); state = next; return { ok: true }; },
+      authorize: () => true, checkpoint: () => ({ schema: 1 }), describeReadOnlyRun: () => currentProof
+    };
+    let executor = new ExecutorService(options);
+    await assert.rejects(executor.run({ botId: 'owner', runId: 'original-review' }, () => {
+      dispatches++;
+      throw new Error('connection lost after dispatch');
+    }), /connection lost/);
+    const before = fs.readFileSync(file), outcome = structuredClone(state.bots[0].executorState);
+    assert.equal(outcome.status, 'unknown');
+    // Recreate the service from the committed receipt to cover restart as well
+    // as an in-memory rejection. There is no live executor or provider here.
+    state = JSON.parse(before);
+    currentProof = kind === 'missing' ? null : { ...proof, taskId: 'retry-review', retryOf: 'original-review', missionId: 'unrelated-mission' };
+    executor = new ExecutorService(options);
+    await assert.rejects(executor.run({ botId: 'owner', runId: 'retry-review' }, () => { dispatches++; }), error => {
+      assert.equal(error.code, 'EXECUTOR_OUTCOME_UNKNOWN');
+      if (kind === 'missing') {
+        assert.match(error.message, /上一轮执行结果未知/);
+        assert.match(error.message, /切换执行器.*核对记录.*记录核对结果/);
+        assert.doesNotMatch(error.message, /恢复凭据|在原会话重试或重新派发/);
+      } else {
+        assert.match(error.message, /只读验收恢复凭据不满足/);
+      }
+      return true;
+    });
+    assert.equal(dispatches, 1, 'the rejected run never reaches its execution callback');
+    assert.equal(preflights, 1, 'the rejected run never reaches executor preflight');
+    assert.deepEqual(state.bots[0].executorState, outcome);
+    assert.deepEqual(fs.readFileSync(file), before, 'rejection cannot clear or rewrite the unknown receipt');
+    assert.equal(executor.inspect('owner').busy, false, 'the refused claim is released');
+  });
+});
+
 test('normal close preserves unknown review and resumes only its proved read-only lineage', async t => {
   const f = fixture(t, { holdReviews: 1 }), m = f.start();
   await until(() => f.calls.review === 1); const oldId = f.supervisor.get(m.id).pending.id;

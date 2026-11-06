@@ -1,0 +1,178 @@
+'use strict';
+// Independent semantic tests of actual production function chunks. DOM primitives
+// and IPC ports are fakes; no Electron, provider, real profile, or browser runs.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const root = path.resolve(__dirname, '..');
+const index = fs.readFileSync(path.join(root, 'renderer/index.html'), 'utf8');
+const unified = fs.readFileSync(path.join(root, 'renderer/openbot-unified-workspace.js'), 'utf8');
+function productionFunction(source, name) {
+  const start = source.indexOf('function ' + name + '(');
+  assert(start >= 0, 'production function missing: ' + name);
+  // Let the JS parser find the first complete function, including nested blocks
+  // and braces in strings, rather than a test-owned reimplementation.
+  for (let end = source.indexOf('}', start); end >= 0; end = source.indexOf('}', end + 1)) {
+    const candidate = source.slice(start, end + 1);
+    try { new vm.Script('(' + candidate + ')'); return candidate; } catch (_) {}
+  }
+  assert.fail('production function is incomplete: ' + name);
+}
+const functions = (source, names) => names.map(name => productionFunction(source, name)).join('\n');
+const plain = value => JSON.parse(JSON.stringify(value));
+const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
+const turn = () => new Promise(resolve => setImmediate(resolve));
+const dataKey = name => name.replace(/^data-/, '').replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+class Node {
+  constructor(tag, document) { this.tagName = tag.toUpperCase(); this.document = document; this.children = []; this.dataset = {}; this.attrs = {}; this.events = {}; this.hidden = false; this.scrollTop = 0; this._text = ''; this.classes = new Set(); this.classList = { toggle: (name, force) => { if (force === undefined) force = !this.classes.has(name); if (force) this.classes.add(name); else this.classes.delete(name); }, contains: name => this.classes.has(name) }; }
+  appendChild(node) { node.parentNode = this; this.children.push(node); return node; }
+  replaceChildren(...nodes) { this.children.forEach(node => { node.parentNode = null; }); this.children = []; this._text = ''; nodes.forEach(node => this.appendChild(node)); }
+  set textContent(value) { this._text = String(value); this.children = []; }
+  get textContent() { return this._text + this.children.map(node => node.textContent).join(''); }
+  setAttribute(name, value) { this.attrs[name] = String(value); if (name.startsWith('data-')) this.dataset[dataKey(name)] = String(value); }
+  getAttribute(name) { return name.startsWith('data-') ? this.dataset[dataKey(name)] ?? null : this.attrs[name] ?? null; }
+  addEventListener(name, handler) { (this.events[name] ||= []).push(handler); }
+  contains(node) { return node === this || this.children.some(child => child.contains(node)); }
+  closest(selector) { if (selector !== '[hidden]') return null; for (let node = this; node; node = node.parentNode) if (node.hidden) return node; return null; }
+  querySelectorAll(selector) { const match = selector.match(/^\[([^\]=]+)(?:="([^"]*)")?\]$/); const all = []; const visit = node => node.children.forEach(child => { if (match && child.getAttribute(match[1]) !== null && (match[2] === undefined || child.getAttribute(match[1]) === match[2])) all.push(child); visit(child); }); visit(this); return all; }
+  focus() { this.document.activeElement = this; this.document.focusCalls++; }
+}
+function documentPort() { const document = { activeElement: null, focusCalls: 0, createElement(tag) { return new Node(tag, this); } }; document.body = document.createElement('body'); document.activeElement = document.body; return document; }
+function associationFixture() {
+  const document = documentPort(), mount = document.createElement('section'); document.body.appendChild(mount);
+  const control = { scope: { spaceId: 'personal', scopeRevision: 1 }, botId: 'a', liveBots: [{ id: 'a' }, { id: 'b' }], calls: [], opened: [] };
+  const snapshot = { ok: true, ...control.scope, revision: 1, bots: [{ id: 'instance-a', botId: 'a' }, { id: 'instance-b', botId: 'b' }], preferences: { navigationView: 'files' } };
+  const context = vm.createContext({ document, root: {}, console, Promise, Set, associationsMount: mount, stopped: false, associationEpoch: 0, associationKey: '', associationStatus: 'idle', associationDetail: null, scope: { ...control.scope }, snapshot,
+    getScope: () => control.scope, getLegacyState: () => ({ activeBotId: control.botId, bots: control.liveBots }), tr: (zh, en) => en, currentPageKey: '', openEntity: ref => control.opened.push(plain(ref)),
+    bridge: { unifiedWorkspaceDetail(input) { const pending = deferred(); control.calls.push({ input: plain(input), ...pending }); return pending.promise; } } });
+  vm.runInContext(functions(unified, ['el', 'button', 'normalizeRef', 'refKey', 'safeName', 'getCurrentScope', 'sameScope', 'validResponse', 'legacyContextBot', 'clearBotAssociations', 'currentAssociationKey', 'associationMessage', 'renderBotAssociations', 'syncBotAssociations']), context);
+  return { document, mount, control, context, sync: force => context.syncBotAssociations(force), clear: () => context.clearBotAssociations(), reply(index, extra = {}) { const call = control.calls[index]; return { ok: true, spaceId: call.input.spaceId, scopeRevision: call.input.scopeRevision, entity: { type: 'BotInstanceRef', id: call.input.ref.id, name: call.input.ref.id }, threads: [{ id: call.input.ref.id + '-thread', title: call.input.ref.id + '-session' }], files: [], roots: [], relations: [], ...extra }; } };
+}
+test('production associations reject A→B→A delayed successes and errors', async () => {
+  const f = associationFixture(); const oldA = f.sync(); await turn(); f.control.botId = 'b'; const b = f.sync(); await turn(); f.control.botId = 'a'; const newA = f.sync(); await turn();
+  assert.equal(f.control.calls.length, 3);
+  f.control.calls[2].resolve(f.reply(2)); await newA; assert.equal(f.mount.dataset.state, 'ready'); const fresh = f.mount.textContent;
+  f.control.calls[0].resolve(f.reply(0, { threads: [{ id: 'old-a', title: 'STALE OLD A' }] })); f.control.calls[1].reject(Error('late B failure')); await Promise.all([oldA, b]);
+  assert.equal(f.mount.dataset.state, 'ready'); assert.equal(f.mount.textContent, fresh); assert(!f.mount.textContent.includes('STALE'));
+});
+test('scope change and destroy invalidate in-flight responses without global fallback', async () => {
+  const f = associationFixture(), pending = f.sync(); await turn(); f.control.scope = { spaceId: 'other', scopeRevision: 2 }; await f.sync(); assert(!f.mount.textContent.includes('session'));
+  f.control.calls[0].resolve(f.reply(0)); await pending; assert(!f.mount.textContent.includes('instance-a-session'));
+  f.control.scope = { spaceId: 'personal', scopeRevision: 1 }; const current = f.sync(true); await turn(); f.context.stopped = true; f.clear(); f.control.calls[1].resolve(f.reply(1)); await current;
+  assert.equal(f.mount.children.length, 0); assert.equal(f.mount.dataset.state, 'empty');
+});
+test('removed Bot from refreshed scoped snapshot immediately clears prior links', async () => {
+  const f = associationFixture(), work = f.sync(); await turn(); f.control.calls[0].resolve(f.reply(0)); await work;
+  f.context.snapshot = { ...f.context.snapshot, revision: 2, bots: [{ id: 'instance-b', botId: 'b' }] }; await f.sync();
+  assert.equal(f.mount.dataset.state, 'empty'); assert.equal(f.mount.dataset.botId, undefined); assert(!f.mount.textContent.includes('instance-a-session')); assert.equal(f.control.calls.length, 1);
+});
+test('removed live Bot cannot reappear from an older workspace snapshot or late detail', async () => {
+  const f = associationFixture(), pending = f.sync(); await turn(); f.control.liveBots = [{ id: 'b' }]; await f.sync();
+  f.control.calls[0].resolve(f.reply(0)); await pending;
+  assert.equal(f.mount.dataset.botId, undefined); assert.equal(f.mount.querySelectorAll('[data-bot-related-ref]').length, 0); assert(!f.mount.textContent.includes('instance-a-session'));
+});
+test('revoked or mismatched detail is an empty error projection with explicit retry only', async () => {
+  const f = associationFixture(); let work = f.sync(); await turn(); f.control.calls[0].resolve(f.reply(0)); await work;
+  work = f.sync(true); await turn(); assert(!f.mount.textContent.includes('instance-a-session')); f.control.calls[1].resolve(f.reply(1, { ok: false, entity: { type: 'BotInstanceRef', id: 'foreign', name: 'DO NOT SHOW' } })); await work;
+  assert.equal(f.mount.dataset.state, 'error'); assert(!f.mount.textContent.includes('DO NOT SHOW')); assert.equal(f.mount.querySelectorAll('[data-bot-related-ref]').length, 0); await f.sync(); assert.equal(f.control.calls.length, 2);
+});
+test('ok:true cannot authorize a foreign entity or a stale scoped detail', async () => {
+  for (const extra of [{ entity: { type: 'BotInstanceRef', id: 'foreign', name: 'FOREIGN' } }, { entity: { type: 'Project', id: 'instance-a', name: 'FOREIGN' } }, { scopeRevision: 9 }, { spaceId: 'other' }]) {
+    const f = associationFixture(), work = f.sync(); await turn(); f.control.calls[0].resolve(f.reply(0, extra)); await work;
+    assert.equal(f.mount.dataset.state, 'error'); assert.equal(f.mount.querySelectorAll('[data-bot-related-ref]').length, 0); assert(!f.mount.textContent.includes('FOREIGN'));
+  }
+});
+test('empty current detail cannot fall back to unrelated global sessions or files', async () => {
+  const f = associationFixture(); f.context.snapshot.threads = [{ id: 'global-thread', title: 'GLOBAL THREAD' }]; f.context.snapshot.files = [{ id: 'global-file', name: 'GLOBAL FILE' }];
+  const work = f.sync(); await turn(); f.control.calls[0].resolve(f.reply(0, { threads: [], files: [], roots: [], relations: [] })); await work;
+  assert.equal(f.mount.dataset.state, 'ready'); assert.equal(f.mount.querySelectorAll('[data-bot-related-ref]').length, 0); assert(!f.mount.textContent.includes('GLOBAL'));
+});
+test('association repaint preserves internal link focus but never steals menu/body focus', async () => {
+  const f = associationFixture(), work = f.sync(); await turn(); const menu = f.document.createElement('button'); f.document.body.appendChild(menu); menu.focus(); const focusCalls = f.document.focusCalls;
+  f.control.calls[0].resolve(f.reply(0)); await work; assert.equal(f.document.activeElement, menu); assert.equal(f.document.focusCalls, focusCalls);
+  const link = f.mount.querySelectorAll('[data-bot-related-ref]')[0]; link.focus(); f.mount.scrollTop = 37; await f.sync();
+  assert.equal(f.document.activeElement.dataset.botRelatedRef, link.dataset.botRelatedRef); assert.equal(f.mount.scrollTop, 37);
+  f.document.body.focus(); const bodyFocus = f.document.focusCalls; await f.sync(); assert.equal(f.document.activeElement, f.document.body); assert.equal(f.document.focusCalls, bodyFocus);
+});
+function navigationFixture() {
+  const control = { prefs: { sidebarViews: ['files', 'projects'], sidebarSwitchStyle: 'dropdown', sidebarNavigationMode: 'focused' }, calls: [] };
+  const context = vm.createContext({ VIEWS: ['bots', 'projects', 'files'], snapshot: { preferences: { navigationView: 'files' } }, view: 'files', lastNavigationMode: '', navigationMount: {}, scope: { spaceId: 'personal', scopeRevision: '1' }, viewInteractionRevision: 0, navStatus: '', getScope: () => ({ spaceId: 'personal', scopeRevision: 1 }), getSidebarPreferences: () => control.prefs,
+    setSwitcherState() {}, renderSidebar() {}, restoreLegacyComposerSelectionSoon() {}, savePreferences(patch) { control.calls.push(plain(patch)); }, syncCentralRootTreeProjection() {}, currentPage: () => null, renderContext() {}, syncBotAssociations() {} });
+  vm.runInContext(functions(unified, ['getCurrentScope', 'sameScope', 'prefs', 'focusedNavigation', 'sidebarViews', 'ensureVisibleView', 'syncSidebarPreferences']), context); return { control, context };
+}
+test('focused navigation preserves advanced selected view and restores it when opted in', () => {
+  const f = navigationFixture(); f.context.syncSidebarPreferences(); assert.equal(f.context.view, 'bots'); assert.deepEqual(f.control.calls, []); assert.equal(f.context.snapshot.preferences.navigationView, 'files'); assert.deepEqual(f.control.prefs.sidebarViews, ['files', 'projects']);
+  f.control.prefs.sidebarNavigationMode = 'views'; f.context.syncSidebarPreferences(); assert.equal(f.context.view, 'files'); assert.deepEqual(f.control.calls, [{ navigationView: 'files' }]);
+});
+function indexFixture(extra = {}) {
+  const document = documentPort(), nodes = Object.create(null); for (const id of ['bot-right-pane', 'bot-associations-panel', 'config-panel', 'bot-pane-close', 'executor-review-open', 'executor-review-notice', 'btn-bot-sessions-files']) { nodes[id] = document.createElement('div'); document.body.appendChild(nodes[id]); }
+  const tabs = ['related', 'profile'].map(name => { const node = document.createElement('button'); node.dataset.botPaneTab = name; node.id = 'bot-pane-tab-' + name; nodes[node.id] = node; return node; }); document.querySelectorAll = selector => selector === '[data-bot-pane-tab]' ? tabs : [];
+  const requests = [], state = { bots: [{ id: 'a', executorState: { status: 'unknown', runId: 'current-a' }, messages: ['keep'] }, { id: 'b', executorState: { status: 'idle' } }], activeId: 'a', botMode: 'all', view: 'chat', configOpen: false, sidebarNavigationMode: 'focused', sidebarViews: ['projects', 'files'], sidebarSwitchStyle: 'dropdown', settingsPreferencesRevision: 2, boardDrafts: { a: 'keep draft' } };
+  const context = vm.createContext({ state, document, window: {}, Promise, console, $: selector => nodes[selector.slice(1)], unifiedWorkspaceScope: () => ({ spaceId: 'personal', scopeRevision: 1 }), unifiedWorkspaceController: { syncBotAssociations() {}, syncSidebarPreferences() {} }, renderConfig() {}, save() {}, openExecutorPickerForBot() {}, executorReviewEpoch: 0, executorReviewKey: '', executorReviewRunId: '', botPaneRequested: false, botPaneDismissed: '', botPaneInitialized: false, SIDEBAR_VIEW_ORDER: ['bots', 'projects', 'files'], sidebarPreferencesSaveBusy: false, sidebarPreferencesSaveEpoch: 0, sidebarPreferencesNotice: '', sidebarPreferencesNoticeIsError: false, pendingSidebarPreferenceAuthority: null, tr: (zh, en) => en, syncDisplayPreferences() {}, flush: () => Promise.resolve({ ok: true }),
+    bridge: { inspectExecutor(id) { const d = deferred(); requests.push({ id, ...d }); return d.promise; }, loadState: () => Promise.resolve(state) }, ...extra });
+  vm.runInContext(functions(index, ['activeBot', 'normalizeSidebarViews', 'normalizeSidebarSwitchStyle', 'normalizeSidebarNavigationMode', 'sidebarPreferenceRecord', 'rememberSidebarPreferenceAuthority', 'applySidebarPreferenceRecord', 'sameSidebarPreferenceValues', 'latestSidebarPreferenceAuthority', 'readSidebarPreferenceAuthority', 'sameSidebarWorkspaceScope', 'preserveVisibleSidebarWorkspaceView', 'commitSidebarPreferences', 'botPaneContextKey', 'openBotRightPane', 'syncExecutorReview', 'syncBotRightPane']), context); return { context, state, document, nodes, tabs, requests };
+}
+test('typed unknown notice belongs to current Bot/run and ignores prior completed receipt or late A→B→A', async () => {
+  const f = indexFixture(); f.context.syncExecutorReview(); await turn(); f.state.activeId = 'b'; f.context.syncExecutorReview(); await turn(); f.state.activeId = 'a'; f.context.syncExecutorReview(); await turn();
+  f.requests[2].resolve({ ok: true, botId: 'a', state: { status: 'unknown', runId: 'current-a', receipt: { runId: 'old-done', outcome: 'completed' } } }); await turn();
+  assert.equal(f.nodes['executor-review-notice'].hidden, false); assert.equal(f.nodes['executor-review-notice'].dataset.runId, 'current-a');
+  f.requests[0].resolve({ ok: true, botId: 'a', state: { status: 'unknown', runId: 'stale-a' } }); f.requests[1].reject(Error('late B')); await turn(); assert.equal(f.nodes['executor-review-notice'].dataset.runId, 'current-a');
+  f.state.bots[0].executorState = { status: 'idle', receipt: { runId: 'current-a', outcome: 'completed' } }; f.context.syncExecutorReview(); await turn(); f.requests[3].resolve({ ok: true, botId: 'a', state: f.state.bots[0].executorState }); await turn(); assert.equal(f.nodes['executor-review-notice'].hidden, true);
+});
+test('right pane background sync does not steal menu focus or reset active conversation', () => {
+  const f = indexFixture(), menu = f.document.createElement('button'); menu.focus(); const calls = f.document.focusCalls, bots = plain(f.state.bots), drafts = plain(f.state.boardDrafts); f.context.syncBotRightPane();
+  assert.equal(f.nodes['bot-right-pane'].hidden, false); assert.equal(f.nodes['bot-associations-panel'].hidden, false); assert.equal(f.document.activeElement, menu); assert.equal(f.document.focusCalls, calls); assert.equal(f.state.activeId, 'a'); assert.deepEqual(f.state.bots, bots); assert.deepEqual(f.state.boardDrafts, drafts);
+  f.state.bots = []; f.context.syncBotRightPane(); assert.equal(f.nodes['bot-right-pane'].hidden, true);
+});
+test('right pane repeated background sync binds once; only explicit close or keyboard moves focus', () => {
+  const f = indexFixture(); f.context.syncBotRightPane(); f.context.syncBotRightPane(); f.context.syncBotRightPane();
+  for (const tab of f.tabs) { assert.equal(tab.events.click.length, 1); assert.equal(tab.events.keydown.length, 1); }
+  assert.equal(f.nodes['bot-pane-close'].events.click.length, 1); assert.equal(f.nodes['executor-review-open'].events.click.length, 1);
+  f.nodes['bot-pane-close'].events.click[0](); assert.equal(f.nodes['bot-right-pane'].hidden, true); assert.equal(f.document.activeElement, f.nodes['btn-bot-sessions-files']);
+  let prevented = false; f.tabs[0].events.keydown[0]({ key: 'End', preventDefault() { prevented = true; } });
+  assert.equal(prevented, true); assert.equal(f.state.configOpen, true); assert.equal(f.nodes['bot-right-pane'].hidden, false); assert.equal(f.document.activeElement, f.tabs[1]);
+});
+test('saved preference round-trip and a newer remote authority beat a late accepted acknowledgement', async () => {
+  const flush = deferred(), loaded = deferred(); const f = indexFixture({ flush: () => flush.promise, bridge: { loadState: () => loaded.promise } });
+  const previousBots = plain(f.state.bots), draft = plain(f.state.boardDrafts); const work = f.context.commitSidebarPreferences({ sidebarViews: ['projects', 'files'], sidebarSwitchStyle: 'dropdown', sidebarNavigationMode: 'views' }); assert.equal(f.state.sidebarNavigationMode, 'views');
+  f.context.rememberSidebarPreferenceAuthority({ sidebarViews: ['files'], sidebarSwitchStyle: 'tabs', sidebarNavigationMode: 'focused', settingsPreferencesRevision: 5 }); flush.resolve({ ok: true }); await turn(); loaded.resolve({ sidebarViews: ['projects', 'files'], sidebarSwitchStyle: 'dropdown', sidebarNavigationMode: 'views', settingsPreferencesRevision: 3 }); await work;
+  assert.equal(f.state.sidebarNavigationMode, 'focused'); assert.deepEqual(plain(f.state.sidebarViews), ['files']); assert.equal(f.state.settingsPreferencesRevision, 5); assert.equal(f.context.sidebarPreferencesSaveBusy, false); assert.deepEqual(f.state.bots, previousBots); assert.deepEqual(f.state.boardDrafts, draft);
+});
+test('failed durable preference save restores layout and retained views without changing conversation', async () => {
+  const f = indexFixture({ flush: () => Promise.resolve({ ok: false, message: 'owned fixture rejected write' }), bridge: { loadState: () => Promise.reject(Error('owned fixture unavailable')) } });
+  const bots = plain(f.state.bots), drafts = plain(f.state.boardDrafts);
+  await f.context.commitSidebarPreferences({ sidebarViews: ['bots'], sidebarSwitchStyle: 'tabs', sidebarNavigationMode: 'views' });
+  assert.equal(f.state.sidebarNavigationMode, 'focused'); assert.deepEqual(plain(f.state.sidebarViews), ['projects', 'files']); assert.equal(f.state.sidebarSwitchStyle, 'dropdown'); assert.equal(f.state.settingsPreferencesRevision, 2);
+  assert.equal(f.context.sidebarPreferencesSaveBusy, false); assert.equal(f.context.sidebarPreferencesNoticeIsError, true); assert.deepEqual(f.state.bots, bots); assert.deepEqual(f.state.boardDrafts, drafts);
+});
+test('new preference authority arriving after the read reaction still wins before the apply reaction', async () => {
+  const older = { sidebarViews: ['projects'], sidebarSwitchStyle: 'tabs', sidebarNavigationMode: 'views', settingsPreferencesRevision: 11 };
+  const newer = { sidebarViews: ['files'], sidebarSwitchStyle: 'dropdown', sidebarNavigationMode: 'focused', settingsPreferencesRevision: 12 };
+  let f;
+  f = indexFixture({ bridge: { loadState() {
+    const read = Promise.resolve(older);
+    // This normal independent Promise reaction queues a remote notification
+    // after readSidebarPreferenceAuthority's reaction selects its record,
+    // before commitSidebarPreferences's outer success reaction applies it.
+    read.then(() => queueMicrotask(() => f.context.rememberSidebarPreferenceAuthority(newer)));
+    return read;
+  } } });
+  await f.context.commitSidebarPreferences({ sidebarViews: ['projects'], sidebarSwitchStyle: 'tabs', sidebarNavigationMode: 'views' });
+  assert.equal(f.context.pendingSidebarPreferenceAuthority.settingsPreferencesRevision, 12);
+  assert.equal(f.state.settingsPreferencesRevision, 12); assert.equal(f.state.sidebarNavigationMode, 'focused'); assert.deepEqual(plain(f.state.sidebarViews), ['files']);
+});
+test('failed save also rechecks authority after its read reaction without clearing the new notification', async () => {
+  const older = { sidebarViews: ['projects'], sidebarSwitchStyle: 'tabs', sidebarNavigationMode: 'views', settingsPreferencesRevision: 11 };
+  const newer = { sidebarViews: ['files'], sidebarSwitchStyle: 'dropdown', sidebarNavigationMode: 'focused', settingsPreferencesRevision: 12 };
+  let f;
+  f = indexFixture({ flush: () => Promise.resolve({ ok: false, message: 'owned fixture rejected write' }), bridge: { loadState() {
+    const read = Promise.resolve(older);
+    read.then(() => queueMicrotask(() => f.context.rememberSidebarPreferenceAuthority(newer)));
+    return read;
+  } } });
+  await f.context.commitSidebarPreferences({ sidebarViews: ['projects'], sidebarSwitchStyle: 'tabs', sidebarNavigationMode: 'views' });
+  assert.equal(f.context.pendingSidebarPreferenceAuthority.settingsPreferencesRevision, 12);
+  assert.equal(f.state.settingsPreferencesRevision, 12); assert.equal(f.state.sidebarNavigationMode, 'focused'); assert.deepEqual(plain(f.state.sidebarViews), ['files']); assert.equal(f.context.sidebarPreferencesNoticeIsError, true); assert.equal(f.context.sidebarPreferencesSaveBusy, false);
+});

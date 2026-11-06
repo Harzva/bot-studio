@@ -51,7 +51,7 @@
         apply();pendingLayout=null;
       });
     }
-    function write(snapshot){input.value=snapshot.value;selectionProtected=true;externalFocus=false;layout(snapshot);}
+    function write(snapshot){input.value=snapshot.value;selectionProtected=true;externalFocus=!!(input.ownerDocument&&input.ownerDocument.activeElement!==input);layout(snapshot);}
     function mount(){
       if(composing||settling||owner===target)return;
       remember();owner=target;

@@ -26,6 +26,23 @@
     if (mounted || !target) return;
     mounted = true;
     const sidebar = target.closest('#sidebar');
+    const footer = target.closest('.ob-sidebar-account-footer');
+    let footerActions = doc.getElementById('sidebar-footer-actions');
+    if (!footerActions && footer) {
+      footerActions = el('div', 'sidebar-footer-actions');
+      footerActions.id = 'sidebar-footer-actions';
+      footerActions.setAttribute('role', 'group');
+      footerActions.setAttribute('aria-label', tr('快捷入口', 'Quick actions'));
+      footer.insertBefore(footerActions, target);
+    }
+    const newBotButton = doc.getElementById('btn-new-bot');
+    if (footerActions && newBotButton) {
+      newBotButton.classList.add('sidebar-footer-action');
+      newBotButton.title = tr('新建机器人', 'New Bot');
+      newBotButton.setAttribute('aria-label', tr('新建机器人', 'New Bot'));
+      footerActions.appendChild(newBotButton);
+    }
+    if (footerActions) footerActions.appendChild(target);
     const trigger = el('button', 'ob-account-trigger');
     trigger.id = 'ob-sidebar-account-trigger';
     trigger.type = 'button';
@@ -42,6 +59,24 @@
     words.append(name, meta);
     trigger.append(avatar, words, arrow);
     target.append(trigger);
+    function moveTeamButton() {
+      const teamButton = doc.getElementById('btn-human-team');
+      if (!teamButton || !footerActions || teamButton.dataset.sidebarFooterReady === 'true') return;
+      teamButton.classList.add('sidebar-footer-action');
+      teamButton.dataset.sidebarFooterReady = 'true';
+      teamButton.title = tr('小组协作', 'Group collaboration');
+      teamButton.setAttribute('aria-label', teamButton.title);
+      const teamIcon = doc.createElement('span');
+      teamIcon.className = 'sidebar-footer-icon';
+      teamIcon.setAttribute('aria-hidden', 'true');
+      teamIcon.innerHTML = root.OpenBotIcons ? root.OpenBotIcons.svg('organization') : icon('<rect x="8" y="3" width="8" height="6" rx="1.5"/><rect x="2.5" y="16" width="7" height="5" rx="1.5"/><rect x="14.5" y="16" width="7" height="5" rx="1.5"/><path d="M12 9v4m-6 3v-3h12v3"/>');
+      const label = el('span', 'ob-action-label', teamButton.title);
+      label.setAttribute('data-i18n-zh', '小组协作');
+      label.setAttribute('data-i18n-en', 'Group collaboration');
+      teamButton.replaceChildren(teamIcon, label);
+      footerActions.insertBefore(teamButton, target);
+    }
+    moveTeamButton();
     const menu = el('div', 'ob-account-menu');
     menu.id = 'ob-sidebar-account-menu';
     menu.setAttribute('role', 'menu');
@@ -55,6 +90,7 @@
     actionGroup.setAttribute('role', 'group');
     menu.append(accountGroup, actionSeparator, actionGroup);
     const sidebarActions = [
+      { id: 'btn-hidden-bots', zh: '隐藏空间', en: 'Hidden Bots' },
       { id: 'btn-cloud', zh: '连接云端', en: 'Connect cloud' },
       { id: 'btn-agents', zh: '智能体工作空间', en: 'Local agents' },
       { id: 'btn-settings', zh: '设置', en: 'Settings' }
@@ -182,6 +218,7 @@
         item('account', tr('查看账号状态', 'View account status'), () => openAccount());
       }
       sidebarActions.forEach(({ button, zh, en }) => {
+        if (button.hidden) return;
         const label = tr(zh, en);
         const caption = button.querySelector(':scope > .ob-action-label');
         if (caption) caption.textContent = label;

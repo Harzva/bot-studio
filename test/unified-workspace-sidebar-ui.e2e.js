@@ -64,7 +64,8 @@ const report = {
   fixtureNotes: [
     'Two distinct persisted-human creator DTOs are inserted through the real UnifiedWorkspaceService repository before launch; this is a trusted repo fixture, not multi-user login evidence.',
     'Legacy Human/BOT/unknown creator cases come from isolated tasks.json dispatch provenance and the real service projection.',
-    'The optional state:save error and delayed-response cases wrap the production IPC handler in-process and are labeled fixtures.'
+    'The optional state:save error and delayed-response cases wrap the production IPC handler in-process and are labeled fixtures.',
+    'The executor-review notice screenshot uses a bounded synthetic unknown receipt returned by a temporary executors:inspect IPC wrapper; it does not exercise an external executor or provider.'
   ],
   runtimeIdentities: [], checks: [], screenshots: [], visualVariants: [], pageErrors: [], pageRequests: [], blockedRequests: [],
   exits: [], archives: [], ipcFixture: { attempted: false, events: [] }, errors: [], startedAt: new Date().toISOString()
@@ -109,6 +110,7 @@ let app = null;
 let page = null;
 let exitPromise = null;
 let fixtureInstalled = false;
+let executorReviewFixtureInstalled = false;
 let humanProject = null;
 const VIEW_ORDER = ['bots', 'projects', 'files'];
 const CHECKBOX = { bots: '#set-sidebar-view-bots', projects: '#set-sidebar-view-projects', files: '#set-sidebar-view-files' };
@@ -197,9 +199,9 @@ async function launchApp() {
   if (selectedExecutable) assert.equal(fs.realpathSync(identity.executable), fs.realpathSync(selectedExecutable), 'candidate executable must actually run');
   report.runtimeIdentities.push({ ...identity, runtimeInfo: info });
   await page.waitForFunction(() => {
-    const switcher = document.querySelector('.ouw-switcher');
-    return switcher && switcher.querySelector('.ouw-switcher-tab, .ouw-switcher-select');
+    return document.querySelector('#bot-list .bot-item') && document.querySelector('#sidebar');
   });
+  await page.waitForFunction(() => document.querySelector('#sidebar-footer-actions #ob-sidebar-account-trigger'));
   return page;
 }
 
@@ -207,8 +209,20 @@ async function currentPrefs() {
   return page.evaluate(async () => {
     const state = await window.grokbot.loadState();
     return { sidebarViews: state.sidebarViews, sidebarSwitchStyle: state.sidebarSwitchStyle,
+      sidebarNavigationMode: state.sidebarNavigationMode,
       settingsPreferencesRevision: state.settingsPreferencesRevision };
   });
+}
+async function waitNavigationMode(mode, timeout = 10000) {
+  await page.waitForFunction(expected => {
+    const sidebar = document.querySelector('#sidebar');
+    return window.grokbot.loadState().then(state => state.sidebarNavigationMode === expected && sidebar?.dataset.navigationMode === expected);
+  }, mode, { timeout });
+}
+async function setNavigationMode(mode) {
+  assert(['focused', 'views'].includes(mode));
+  await page.locator(mode === 'focused' ? '#set-sidebar-navigation-focused' : '#set-sidebar-navigation-views').check();
+  await waitNavigationMode(mode);
 }
 async function waitPrefs(views, style, timeout = 10000) {
   const deadline = Date.now() + timeout;
@@ -239,9 +253,12 @@ async function waitForEval(predicate, arg, label, timeout = 10000) {
   throw new Error('Timed out waiting for ' + label);
 }
 async function openSettings() {
-  if (!(await page.locator('#set-mask').isVisible())) await page.locator('#btn-settings').click();
+  if (!(await page.locator('#set-mask').isVisible())) {
+    if (!(await page.locator('#btn-settings').isVisible())) await page.locator('#ob-sidebar-account-trigger').click();
+    await page.locator('#btn-settings').click();
+  }
   await page.locator('#set-mask').waitFor({ state: 'visible' });
-  await page.locator('#set-panel-general .sidebar-views-group').waitFor({ state: 'visible' });
+  await page.locator('#set-panel-general #set-sidebar-views-heading').waitFor({ state: 'visible' });
 }
 async function closeSettings() {
   if (await page.locator('#set-mask').isVisible()) {
@@ -460,8 +477,39 @@ async function installIpcFixture() {
   fixtureInstalled = result.installed;
   return result;
 }
+async function installExecutorReviewFixture() {
+  const result = await app.evaluate(({ ipcMain }) => {
+    const channel = 'executors:inspect';
+    const registry = ipcMain._invokeHandlers;
+    const original = registry instanceof Map ? registry.get(channel) : null;
+    if (typeof original !== 'function') return { installed: false, reason: 'production executors:inspect handler unavailable' };
+    globalThis.__sidebarUiExecutorReview = { channel, original, calls: [] };
+    ipcMain.removeHandler(channel);
+    ipcMain.handle(channel, async (_event, botId) => {
+      globalThis.__sidebarUiExecutorReview.calls.push(String(botId || ''));
+      return { ok: true, botId: String(botId || ''), state: { status: 'unknown', runId: 'fixture-unresolved-run', reason: 'EXECUTOR_RESULT_UNCONFIRMED', effectMayHaveStarted: true } };
+    });
+    return { installed: true, kind: 'synthetic-ui-only-unknown-receipt', runId: 'fixture-unresolved-run' };
+  });
+  executorReviewFixtureInstalled = result.installed;
+  report.executorReviewFixture = { attempted: true, ...result };
+  return result;
+}
+async function restoreExecutorReviewFixture() {
+  if (!executorReviewFixtureInstalled || !app) return;
+  const restored = await app.evaluate(({ ipcMain }) => {
+    const fixture = globalThis.__sidebarUiExecutorReview;
+    if (!fixture) return { restored: false, reason: 'fixture missing' };
+    ipcMain.removeHandler(fixture.channel);
+    ipcMain.handle(fixture.channel, fixture.original);
+    return { restored: true, calls: fixture.calls };
+  });
+  report.executorReviewFixture = { ...(report.executorReviewFixture || {}), ...restored };
+  executorReviewFixtureInstalled = false;
+}
 async function closeApp() {
   if (!app) return;
+  await restoreExecutorReviewFixture();
   const closing = app;
   if (fixtureInstalled) {
     const restored = await app.evaluate(({ ipcMain }) => {
@@ -500,10 +548,183 @@ async function closeApp() {
     const initial = await currentPrefs();
     assert.deepEqual(initial.sidebarViews, VIEW_ORDER);
     assert.equal(initial.sidebarSwitchStyle, 'tabs');
+    assert.equal(initial.sidebarNavigationMode, 'focused', 'missing mode in an old saved snapshot should migrate to focused');
     await waitView('bots');
+    await page.locator('#sidebar-footer-actions #btn-human-team').waitFor({ state: 'visible' });
+    await page.waitForFunction(() => {
+      const pane = document.querySelector('#bot-right-pane');
+      return pane && !pane.hidden && ['ready', 'empty'].includes(document.querySelector('#bot-associations-panel')?.dataset.state);
+    });
+    const focusedShell = await page.evaluate(() => {
+      const rect = node => { const r = node.getBoundingClientRect(); return { x:r.x, y:r.y, width:r.width, height:r.height }; };
+      const sidebar = document.querySelector('#sidebar'), footer = document.querySelector('#sidebar-footer-actions');
+      const actions = ['#btn-new-bot','#btn-human-team','#ob-sidebar-account-trigger'].map(selector => document.querySelector(selector));
+      return {
+        mode: sidebar.dataset.navigationMode,
+        sidebarWidth: sidebar.getBoundingClientRect().width,
+        tabsHidden: getComputedStyle(document.querySelector('.ouw-switcher')).display === 'none',
+        contextHidden: getComputedStyle(document.querySelector('.ouw-context')).display === 'none',
+        footerCount: footer?.querySelectorAll(':scope > #btn-new-bot,:scope > #btn-human-team,:scope > #ob-sidebar-account').length || 0,
+        footerRects: actions.map(rect),
+        avatarCount: document.querySelectorAll('#sidebar .ob-account-avatar').length,
+        accountWordsHidden: getComputedStyle(document.querySelector('#ob-sidebar-account .ob-account-words')).display === 'none',
+        paneVisible: !document.querySelector('#bot-right-pane').hidden,
+        paneState: document.querySelector('#bot-associations-panel').dataset.state,
+        paneBotId: document.querySelector('#bot-associations-panel').dataset.botId || ''
+      };
+    });
+    assert.equal(focusedShell.mode, 'focused');
+    assert(focusedShell.sidebarWidth >= 240 && focusedShell.sidebarWidth <= 256, 'default focused width should be compact around 248px');
+    assert.equal(focusedShell.tabsHidden, true);
+    assert.equal(focusedShell.contextHidden, true);
+    assert.equal(focusedShell.footerCount, 3, 'footer should contain exactly two icon actions and one account trigger');
+    assert.equal(focusedShell.avatarCount, 1);
+    assert.equal(focusedShell.accountWordsHidden, true);
+    assert(focusedShell.footerRects.every(item => Math.abs(item.y - focusedShell.footerRects[0].y) < 2), 'footer controls should share one row');
+    assert.equal(focusedShell.paneVisible, true);
+    await page.locator('#bot-list .bot-item').nth(1).locator('.bot-select').click();
+    await page.waitForFunction(id => document.querySelector('#bot-list .bot-item.active')?.dataset.id === id, botIds[1]);
+    await page.locator('#bot-list .bot-item').nth(0).locator('.bot-select').click();
+    await page.waitForFunction(id => document.querySelector('#bot-list .bot-item.active')?.dataset.id === id, botIds[0]);
+    const teamEntry = await page.evaluate(() => {
+      const original = window.OpenBotHumanTeam.open;
+      window.__sidebarTeamOpenCount = 0;
+      window.OpenBotHumanTeam.open = function (options) { window.__sidebarTeamOpenCount += 1; return original.call(this, options); };
+      return { count: document.querySelectorAll('#btn-human-team').length,
+        inFooter: !!document.querySelector('#sidebar-footer-actions #btn-human-team'),
+        footerControls: document.querySelectorAll('#sidebar-footer-actions > #btn-new-bot,#sidebar-footer-actions > #btn-human-team,#sidebar-footer-actions > #ob-sidebar-account').length };
+    });
+    assert.deepEqual(teamEntry, { count: 1, inFooter: true, footerControls: 3 }, 'repeated header renders must not duplicate the static team trigger');
+    const emptyListFooter = await page.evaluate(() => {
+      const list = document.querySelector('#bot-list'), rows = Array.from(list.children);
+      rows.forEach(row => { row.hidden = true; });
+      const result = { rowCount: Array.from(list.children).filter(row => !row.hidden).length,
+        buttonCount: document.querySelectorAll('#sidebar-footer-actions #btn-human-team').length,
+        buttonVisible: document.querySelector('#sidebar-footer-actions #btn-human-team').getBoundingClientRect().width > 0 };
+      rows.forEach(row => { row.hidden = false; });
+      return result;
+    });
+    assert.deepEqual(emptyListFooter, { rowCount: 0, buttonCount: 1, buttonVisible: true }, 'a temporary empty-list DOM fixture must leave one team trigger visible');
+    await page.locator('#btn-human-team').click();
+    await page.locator('#human-team-dialog').waitFor({ state: 'visible' });
+    assert.equal(await page.evaluate(() => window.__sidebarTeamOpenCount), 1, 'one footer click should open the team dialog exactly once');
+    await page.locator('#human-team-dialog .ht-close').click();
+    await page.waitForFunction(() => document.activeElement?.id === 'btn-human-team');
+    await page.locator('#composer-focus').evaluate(node => node.click());
+    await page.waitForFunction(() => document.body.dataset.chatFocus === 'true');
+    assert.equal(await page.locator('#bot-right-pane').evaluate(node => getComputedStyle(node).display), 'none', 'focus-chat mode should hide the full right-pane wrapper');
+    await page.locator('#composer-focus').evaluate(node => node.click());
+    await page.waitForFunction(() => document.body.dataset.chatFocus !== 'true' && !document.querySelector('#bot-right-pane').hidden);
+    assert.equal(await page.locator('#bot-right-pane').getAttribute('data-active-tab'), 'related', 'leaving focus-chat mode should restore the selected related pane');
+    await page.screenshot({ path: path.join(evidence, 'focused-default-1440.png'), animations: 'disabled' });
+    report.screenshots.push({ name: 'focused-default-1440.png', viewport: 1440, surface: 'focused-bot-chat' });
+    const resizeHandle = page.locator('#sidebar-resize-handle');
+    await resizeHandle.focus();
+    for (let index = 0; index < 16; index++) await page.keyboard.press('ArrowLeft');
+    const narrowFooter = await page.evaluate(() => ({
+      width: document.querySelector('#sidebar').getBoundingClientRect().width,
+      buttons: ['#btn-new-bot','#btn-human-team','#ob-sidebar-account-trigger'].map(selector => {
+        const node = document.querySelector(selector), rect = node.getBoundingClientRect();
+        return { visible: rect.width > 0 && rect.height > 0, y: rect.y, left: rect.left, right: rect.right };
+      })
+    }));
+    assert.equal(Math.round(narrowFooter.width), 60);
+    assert(narrowFooter.buttons.every(item => item.visible), 'all three footer controls must remain visible at the minimum width');
+    assert(narrowFooter.buttons.every(item => Math.abs(item.y - narrowFooter.buttons[0].y) < 2), 'minimum-width footer must remain one row');
+    await resizeHandle.press('Home');
+    assert.equal(Math.round(await page.locator('#sidebar').evaluate(node => node.getBoundingClientRect().width)), 248);
+    const reviewFixture = await installExecutorReviewFixture();
+    assert.equal(reviewFixture.installed, true, 'synthetic unknown-receipt fixture should wrap the real inspect IPC handler');
+    await page.locator('#bot-list .bot-item').nth(1).locator('.bot-select').click();
+    await page.waitForFunction(id => document.querySelector('#bot-list .bot-item.active')?.dataset.id === id, botIds[1]);
+    await page.locator('#bot-list .bot-item').nth(0).locator('.bot-select').click();
+    await page.waitForFunction(id => document.querySelector('#bot-list .bot-item.active')?.dataset.id === id, botIds[0]);
+    await page.locator('#executor-review-notice').waitFor({ state: 'visible' });
+    const reviewNotice = await page.evaluate(() => {
+      const notice = document.querySelector('#executor-review-notice'), button = document.querySelector('#executor-review-open');
+      const style = getComputedStyle(notice), buttonStyle = getComputedStyle(button);
+      return { botId:notice.dataset.botId, runId:notice.dataset.runId, text:notice.innerText.trim(),
+        noticeDisplay:style.display, noticeBackground:style.backgroundColor, buttonDisplay:buttonStyle.display,
+        buttonMinHeight:buttonStyle.minHeight };
+    });
+    assert.equal(reviewNotice.botId, botIds[0]);
+    assert.equal(reviewNotice.runId, 'fixture-unresolved-run');
+    assert(reviewNotice.text.includes('核查上一轮'));
+    await page.screenshot({ path: path.join(evidence, 'executor-review-synthetic-unknown.png'), animations: 'disabled' });
+    report.screenshots.push({ name: 'executor-review-synthetic-unknown.png', viewport: 1440, surface: 'synthetic-unknown-receipt-notice' });
+    await setTheme('dark');
+    await page.screenshot({ path: path.join(evidence, 'executor-review-synthetic-unknown-dark.png'), animations: 'disabled' });
+    report.screenshots.push({ name: 'executor-review-synthetic-unknown-dark.png', viewport: 1440, theme: 'dark', surface: 'synthetic-unknown-receipt-notice' });
+    await setTheme('light');
+    await page.locator('#executor-review-open').focus();
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'executor-review-open', 'the review action must receive keyboard focus');
+    await page.keyboard.press('Enter');
+    await page.locator('#ob-executor-switch-overlay').waitFor({ state: 'visible' });
+    await page.locator('#ob-executor-switch-overlay .ob-executor-switch-close').click();
+    await restoreExecutorReviewFixture();
+    await page.locator('#bot-list .bot-item').nth(1).locator('.bot-select').click();
+    await page.waitForFunction(id => document.querySelector('#bot-list .bot-item.active')?.dataset.id === id, botIds[1]);
+    await page.locator('#bot-list .bot-item').nth(0).locator('.bot-select').click();
+    await page.waitForFunction(id => document.querySelector('#bot-list .bot-item.active')?.dataset.id === id, botIds[0]);
+    await page.waitForFunction(() => document.querySelector('#executor-review-notice')?.hidden === true);
+    record('synthetic unresolved receipt shows a compact, keyboard-reachable review action and opens the existing executor review surface', { reviewNotice, fixture: report.executorReviewFixture });
+    await page.setViewportSize({ width: 980, height: 720 });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.screenshot({ path: path.join(evidence, 'focused-default-980.png'), animations: 'disabled' });
+    report.screenshots.push({ name: 'focused-default-980.png', viewport: 980, surface: 'focused-bot-chat' });
+    await page.setViewportSize({ width: 1440, height: 940 });
+    await openSettings();
+    assert.equal(await page.locator('#set-sidebar-navigation-focused').isChecked(), true);
+    assert.equal(await page.locator('#sidebar-views-advanced').isVisible(), false, 'three-view controls should be hidden until opted in');
+    await captureSettings('focused-settings-light-1440', 'light', 'zh-CN', 1440);
     const initialSwitcher = await switcherState();
-    assert.deepEqual(initialSwitcher.tabs.map(item => item.view), VIEW_ORDER);
-    record('default preferences render all three views as tabs', { persisted: initial, switcher: initialSwitcher });
+    await openSettings();
+    assert.equal(await page.locator('#set-sidebar-navigation-focused').isChecked(), true);
+    assert.equal(await page.locator('.ouw-switcher').isVisible(), false, 'focused mode should hide the three perspective tabs');
+    record('legacy three-view snapshot defaults to focused layout with compact sidebar, related Bot pane and one-row footer', { persisted: initial, layout: focusedShell, switcher: initialSwitcher });
+
+    await setNavigationMode('views');
+    assert.equal(await page.locator('#sidebar-views-advanced').isVisible(), true);
+    await closeSettings();
+    await page.setViewportSize({ width: 1440, height: 940 });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const optedSwitcher = await switcherState();
+    assert.deepEqual(optedSwitcher.tabs.map(item => item.view), VIEW_ORDER);
+    record('Settings radio opts into the preserved three-view sidebar', { prefs: await currentPrefs(), switcher: optedSwitcher });
+    const viewsFooter = await page.evaluate(() => {
+      const footer = document.querySelector('#sidebar-footer-actions');
+      const controls = ['#btn-new-bot', '#btn-human-team', '#ob-sidebar-account-trigger'].map(selector => document.querySelector(selector));
+      const rect = node => { const value = node.getBoundingClientRect(); return { x:value.x, y:value.y, width:value.width, height:value.height }; };
+      const labelState = node => {
+        const label = node?.querySelector('.ob-action-label');
+        if (!label) return { present: false };
+        const style = getComputedStyle(label), bounds = rect(label);
+        return { present: true, position: style.position, width: bounds.width, height: bounds.height, clipPath: style.clipPath };
+      };
+      return {
+        mode: document.querySelector('#sidebar')?.dataset.navigationMode || '',
+        ids: Array.from(footer?.children || []).map(node => node.id),
+        rects: controls.map(rect),
+        labels: controls.slice(0, 2).map(labelState),
+        avatarCount: document.querySelectorAll('#sidebar .ob-account-avatar').length,
+        accountWordsDisplay: getComputedStyle(document.querySelector('#ob-sidebar-account .ob-account-words')).display,
+        accountArrowDisplay: getComputedStyle(document.querySelector('#ob-sidebar-account .ob-account-arrow')).display,
+        menuActionsReachable: ['#btn-cloud', '#btn-agents', '#btn-settings'].every(selector => !!document.querySelector('#ob-sidebar-account-menu ' + selector))
+      };
+    });
+    assert.equal(viewsFooter.mode, 'views');
+    assert.deepEqual(viewsFooter.ids, ['btn-new-bot', 'btn-human-team', 'ob-sidebar-account'], 'views mode keeps exactly the three footer controls');
+    assert(viewsFooter.rects.every(item => item.width > 0 && item.height > 0), 'all three footer controls remain visible in views mode');
+    assert(viewsFooter.rects.every(item => Math.abs(item.y - viewsFooter.rects[0].y) < 2), 'views-mode footer controls stay on one row');
+    assert(viewsFooter.rects.slice(0, 2).every(item => item.width <= 34), 'new Bot and group actions remain compact icon controls');
+    assert(viewsFooter.labels.every(item => item.present && item.position === 'absolute' && item.width <= 1 && item.height <= 1 && item.clipPath.includes('inset')), 'action labels remain available without visible footer text');
+    assert.equal(viewsFooter.avatarCount, 1, 'views mode shows exactly one avatar');
+    assert.equal(viewsFooter.accountWordsDisplay, 'none', 'account name and status stay out of the footer');
+    assert.equal(viewsFooter.accountArrowDisplay, 'none');
+    assert.equal(viewsFooter.menuActionsReachable, true, 'account, cloud, agents and settings actions remain in the avatar menu');
+    await page.screenshot({ path: path.join(evidence, 'views-footer-1440.png'), animations: 'disabled' });
+    report.screenshots.push({ name: 'views-footer-1440.png', viewport: 1440, surface: 'three-view-mode-compact-footer' });
+    record('three-view mode keeps three compact icon controls and one avatar on a single footer row', viewsFooter);
 
     await openSettings();
     for (let mask = 1; mask <= 7; mask++) {
@@ -709,6 +930,22 @@ async function closeApp() {
     }, threadResult.entity.id, 'real unified-thread draft persistence');
     const currentTitle = await page.locator('[data-ouw-title]').textContent();
     assert(currentTitle.includes(threadResult.entity.title));
+    const modeStateBefore = await page.evaluate(async () => { const state = await window.grokbot.loadState(); return { activeId: state.activeId, view: document.body.dataset.ouwView || '', title: document.querySelector('[data-ouw-title]')?.textContent || '' }; });
+    await openSettings(); await setNavigationMode('focused'); await closeSettings();
+    await page.waitForFunction(() => document.body.dataset.ouwView === 'bots');
+    const modeStateFocused = await page.evaluate(async () => { const state = await window.grokbot.loadState(); return { activeId: state.activeId, view: document.body.dataset.ouwView || '', title: document.querySelector('[data-ouw-title]')?.textContent || '' }; });
+    assert.equal(modeStateFocused.activeId, modeStateBefore.activeId, 'switching modes must keep the selected Bot');
+    assert.equal(modeStateFocused.title, modeStateBefore.title, 'switching modes must keep the exact open thread');
+    assert.equal(modeStateFocused.view, 'bots', 'focused navigation should return the left sidebar to its Bot list projection');
+    assert.equal(await page.locator('.ouw-composer-input').inputValue(), threadDraft);
+    assert.equal(await page.locator('#chat-input').inputValue(), '旧聊天草稿：跨工作视角保留');
+    await openSettings(); await setNavigationMode('views'); await closeSettings();
+    await page.waitForFunction(expected => document.body.dataset.ouwView === expected, modeStateBefore.view);
+    assert.equal(await page.evaluate(() => document.body.dataset.ouwView || ''), modeStateBefore.view, 'opting back into three-view navigation should restore its previously selected view');
+    assert.equal(await page.locator('[data-ouw-title]').textContent(), currentTitle);
+    assert.equal(await page.locator('.ouw-composer-input').inputValue(), threadDraft);
+    assert.equal(await page.locator('#chat-input').inputValue(), '旧聊天草稿：跨工作视角保留');
+    record('focused/views mode toggles preserve selected Bot, active thread and both composer drafts', { modeStateBefore, modeStateFocused, threadDraft });
     await openSettings();
     await setViews(['bots', 'files'], 'tabs');
     await closeSettings();
@@ -822,6 +1059,8 @@ async function closeApp() {
       return { activeId: state.activeId, primaryBotId: state.primaryBotId, botMode: state.botMode, activeSpaceId: state.activeSpaceId, view: state.view };
     });
     await page.locator('#set-sidebar-views-reset').click();
+    await waitNavigationMode('focused');
+    await setNavigationMode('views');
     await waitPrefs(VIEW_ORDER, 'tabs');
     const broadAfterReset = await page.evaluate(async () => {
       const state = await window.grokbot.loadState();
@@ -916,6 +1155,7 @@ async function closeApp() {
     const finalState = await page.evaluate(async () => window.grokbot.loadState());
     assert.deepEqual(finalState.sidebarViews, VIEW_ORDER);
     assert.equal(finalState.sidebarSwitchStyle, 'dropdown');
+    assert.equal(finalState.sidebarNavigationMode, 'views');
     await closeApp();
     report.sourceFingerprint.end = fingerprint(root).sourceSha256;
     report.sourceFingerprint.stable = report.sourceFingerprint.start === report.sourceFingerprint.end;
