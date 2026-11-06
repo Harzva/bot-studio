@@ -651,6 +651,15 @@ async function closeApp() {
         contextHidden: getComputedStyle(document.querySelector('.ouw-context')).display === 'none',
         footerCount: footer?.querySelectorAll(':scope > #btn-new-bot,:scope > #btn-human-team,:scope > #ob-sidebar-account').length || 0,
         footerRects: actions.map(rect),
+        chrome: {
+          footerOrder: [...footer.children].filter(n => n.matches('#ob-sidebar-account,#btn-new-bot,#btn-human-team')).map(n => n.id),
+          account: rect(document.querySelector('#sidebar .ob-account-avatar')),
+          firstBotY: rect(document.querySelector('#bot-list .bot-item')).y - rect(sidebar).y,
+          railX: rect(sidebar).x,
+          brandOrVersion: !!sidebar.querySelector('.ob-sidebar-brand,#app-ver'),
+          listLabel: document.querySelector('#bot-list').getAttribute('aria-label'),
+          visibleHeading: sidebar.innerText.split('\n').some(line => ['机器人','Bots','OpenBot'].includes(line.trim()))
+        },
         avatarCount: document.querySelectorAll('#sidebar .ob-account-avatar').length,
         accountWordsHidden: getComputedStyle(document.querySelector('#ob-sidebar-account .ob-account-words')).display === 'none',
         paneVisible: !document.querySelector('#bot-right-pane').hidden,
@@ -662,6 +671,18 @@ async function closeApp() {
     assert(focusedShell.sidebarWidth >= 240 && focusedShell.sidebarWidth <= 256, 'default focused width should be compact around 248px');
     assert.equal(focusedShell.tabsHidden, true);
     assert.equal(focusedShell.contextHidden, true);
+    assert.equal(focusedShell.chrome.brandOrVersion, false);
+    assert.equal(focusedShell.chrome.visibleHeading, false);
+    assert(focusedShell.chrome.listLabel, 'Bot navigation keeps its accessible name');
+    assert(focusedShell.chrome.firstBotY <= 60 && focusedShell.chrome.firstBotY >= 20, 'First Bot starts directly below the traffic-light drag region');
+    assert.deepEqual(focusedShell.chrome.footerOrder, ['ob-sidebar-account','btn-new-bot','btn-human-team']);
+    assert(focusedShell.chrome.account.x - focusedShell.chrome.railX <= 24 && focusedShell.chrome.account.width >= 28, 'Account avatar visibly anchors the bottom left');
+    const accountButton = page.locator('#ob-sidebar-account-trigger');
+    await accountButton.focus(); await page.keyboard.press('Enter');
+    await page.locator('#ob-sidebar-account-menu').waitFor({state:'visible'});
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.activeElement?.id === 'ob-sidebar-account-trigger' && document.querySelector('#ob-sidebar-account-menu').hidden);
+    record('Lean top, leftmost account avatar and keyboard-accessible account menu', focusedShell.chrome);
     assert.equal(focusedShell.footerCount, 3, 'footer should contain exactly two icon actions and one account trigger');
     assert.equal(focusedShell.avatarCount, 1);
     assert.equal(focusedShell.accountWordsHidden, true);
