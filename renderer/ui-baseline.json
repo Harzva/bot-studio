@@ -1,9 +1,9 @@
 {
   "schema": 2,
   "id": "openbot-account-avatar-clean-sidebar-20261106-r7-local-candidate",
-  "uiSourceCommit": "413a9669a39c4fc000d0fe005d73e780a20f64a5",
-  "kernelSourceCommit": "413a9669a39c4fc000d0fe005d73e780a20f64a5",
-  "installedSourceSha256": "473fdec1484a732227c19a7bee34fbae978ffc8110c6044fd0d5e595fff5999b",
+  "uiSourceCommit": "dac9bb1ccaeac02e5b22113911e79797e15eac5f",
+  "kernelSourceCommit": "dac9bb1ccaeac02e5b22113911e79797e15eac5f",
+  "installedSourceSha256": "1924dc883877530e23c9689663a8706537d4cf18eb6e408ce89e1697d9cea783",
   "files": {
     "renderer/openbot-account-sidebar.js": "2db90b5bc45befe8478f3bdb3e8c64f3605326432e1f0f8513054edb569d67c7",
     "renderer/openbot-account-sidebar.css": "ff0db680537b93ce222f438d6e732fd2eb1a29743550280a00af344f4fb318ec",
