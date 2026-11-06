@@ -23,6 +23,7 @@
   var focusBefore = null;
   var activeTab = 'tasks';
   var selectedSpaceId = '';
+  var taskRoute = null;
   var chatTargetBySpace = Object.create(null);
   var chatActorBySpace = Object.create(null);
   var memoryBotBySpace = Object.create(null);
@@ -315,7 +316,7 @@
   }
   function selectSpace(spaceId) {
     var space = spaceFor(spaceId); if (!space) return;
-    selectedSpaceId = space.id; ensureSelection(); chatEpoch++; memoryEpoch++; chatLoading = false; memoryLoading = false; chatPane = null; memoryPane = null; chatRun = null; taskCreateOpen = false; render();
+    taskRoute = null; selectedSpaceId = space.id; ensureSelection(); chatEpoch++; memoryEpoch++; chatLoading = false; memoryLoading = false; chatPane = null; memoryPane = null; chatRun = null; taskCreateOpen = false; render();
     if (activeTab === 'chat') loadChat();
     if (activeTab === 'memory') loadMemory();
   }
@@ -591,16 +592,27 @@
     var requestTicket = ticket === undefined ? lifeEpoch : ticket, requestEpoch = ++stateEpoch; setStatus(tr('正在读取团队状态…', 'Loading team state…'));
     return call('teamModeState').then(function (value) {
       if (!live(requestTicket) || requestEpoch !== stateEpoch) return value;
-      state = normalizeState(value); ensureSelection(); notifyOrganization(); render();
-      if (activeTab === 'chat') loadChat(); if (activeTab === 'memory') loadMemory(); setStatus(''); return value;
-    }).catch(function (error) { if (live(requestTicket) && requestEpoch === stateEpoch) { state = normalizeState({ organization: rawOrganization || {} }); ensureSelection(); render(); setStatus(tr('读取团队状态失败：', 'Could not load team state: ') + safeError(error), 'error'); } });
+      state = normalizeState(value);
+      if (taskRoute) selectedSpaceId = spaceFor(taskRoute.spaceId) ? taskRoute.spaceId : '';
+      if (!taskRoute || selectedSpaceId) ensureSelection();
+      notifyOrganization(); render();
+      if (activeTab === 'chat') loadChat(); if (activeTab === 'memory') loadMemory();
+      if (taskRoute && activeTab === 'tasks') {
+        var row = Array.from(dom.dialog.querySelectorAll('.team-task-row')).find(function (item) { return item.dataset.taskId === taskRoute.taskId; });
+        if (!row) { setStatus(tr('该空间或任务当前不可访问。', 'This space or task is not currently available.'), 'error'); return value; }
+        if (!taskRoute.focused) {
+          taskRoute.focused = true; row.tabIndex = -1; row.focus(); row.scrollIntoView({ block: 'nearest' });
+        }
+      }
+      setStatus(''); return value;
+    }).catch(function (error) { if (live(requestTicket) && requestEpoch === stateEpoch) { state = normalizeState({ organization: rawOrganization || {} }); if (taskRoute) selectedSpaceId = ''; else ensureSelection(); render(); setStatus(tr('读取团队状态失败：', 'Could not load team state: ') + safeError(error), 'error'); } });
   }
   function refreshState() { if (!open || composing) { refreshQueued = true; return Promise.resolve(); } return loadState(lifeEpoch); }
   function handleChanged() { if (!open) return; if (composing) { refreshQueued = true; return; } refreshState(); }
 
   function closeDialog() {
     if (!open) return;
-    open = false; lifeEpoch++; stateEpoch++; chatEpoch++; memoryEpoch++; composing = false; refreshQueued = false; chatLoading = false; memoryLoading = false; memoryActionBusy = false; chatPane = null; memoryPane = null; chatRun = null; setStatus(''); if (dom.overlay) { dom.overlay.hidden = true; dom.overlay.setAttribute('aria-hidden', 'true'); }
+    open = false; taskRoute = null; lifeEpoch++; stateEpoch++; chatEpoch++; memoryEpoch++; composing = false; refreshQueued = false; chatLoading = false; memoryLoading = false; memoryActionBusy = false; chatPane = null; memoryPane = null; chatRun = null; setStatus(''); if (dom.overlay) { dom.overlay.hidden = true; dom.overlay.setAttribute('aria-hidden', 'true'); }
     var target = focusBefore && focusBefore.isConnected ? focusBefore : focusBefore && focusBefore.id ? root.document.getElementById(focusBefore.id) : null; focusBefore = null; if (target && typeof target.focus === 'function') { try { target.focus({ preventScroll: true }); } catch (_) { target.focus(); } }
   }
   function focusables() {
@@ -626,8 +638,14 @@
     options = options || {};
     if (open) { if (dom.close) dom.close.focus(); return; }
     focusBefore = options.opener && options.opener.isConnected ? options.opener : root.document.activeElement; activeTab = options.tab && ['tasks', 'people', 'chat', 'memory'].indexOf(options.tab) >= 0 ? options.tab : 'tasks'; open = true; lifeEpoch++; stateEpoch++; chatEpoch++; memoryEpoch++; chatLoading = false; memoryLoading = false; chatPane = null; memoryPane = null; chatRun = null;
-    if (options.spaceId) selectedSpaceId = id(options.spaceId); if (dom.overlay) { dom.overlay.hidden = false; dom.overlay.setAttribute('aria-hidden', 'false'); }
-    ensureSelection(); render(); setTimeout(function () { if (dom.close && open) dom.close.focus(); }, 0); loadState(lifeEpoch);
+    var requestedTask = id(options.taskId), requestedSpace = id(options.spaceId);
+    taskRoute = requestedTask && requestedSpace ? {taskId:requestedTask,spaceId:requestedSpace,focused:false} : null;
+    if (requestedSpace) selectedSpaceId = taskRoute && !spaceFor(requestedSpace) ? '' : requestedSpace;
+    if (dom.overlay) { dom.overlay.hidden = false; dom.overlay.setAttribute('aria-hidden', 'false'); }
+    if (!taskRoute || selectedSpaceId) ensureSelection();
+    render();
+    if (dom.close) dom.close.focus();
+    loadState(lifeEpoch);
   }
   root.OpenBotTeamMode = { init: init, open: openDialog, close: closeDialog };
 })(window);

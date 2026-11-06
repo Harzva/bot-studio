@@ -211,6 +211,7 @@
       state.error = '';
       epochs.project++; epochs.conversation++; epochs.context++; epochs.result++;
     }
+    var requestedTask = null;
     function clearAllData() {
       state.space = null;
       clearPrivate();
@@ -403,7 +404,12 @@
           await refreshProject();
           return;
         }
-        if (!taskFor(state.selectedTaskId)) state.selectedTaskId = tasks()[0] ? String(tasks()[0].id) : '';
+        if (requestedTask && requestedTask.scope === currentKey() && requestedTask.projectId === projectId) {
+          var exact = requestedTask.id;
+          requestedTask = null;
+          state.selectedTaskId = taskFor(exact) ? exact : '';
+          if (!state.selectedTaskId) state.error = tr('该任务当前不可访问。', 'This task is not currently available.');
+        } else if (!taskFor(state.selectedTaskId)) state.selectedTaskId = tasks()[0] ? String(tasks()[0].id) : '';
         renderAll();
         if (state.selectedTaskId) await loadConversation(state.selectedTaskId);
       } catch (error) {
@@ -1174,6 +1180,17 @@
       renderEngineering();
       if (enabled && (changed || !state.space)) refreshAll();
     }
+    async function openTask(container, projectId, taskId) {
+      ensureCurrentScope();
+      var expectedScope = currentKey();
+      engineeringMount = container || null;
+      syncMountOptions({ projectId: projectId, botId: '' });
+      state.tab = 'tasks';
+      requestedTask = { scope: expectedScope, projectId: String(projectId), id: String(taskId) };
+      renderEngineering();
+      // Keep the existing feature's explicit activation screen if disabled.
+      if (enabled) await refreshAll();
+    }
     function mountChatCard(container, mountOptions) {
       chatMount = container || null;
       var changed = syncMountOptions(mountOptions);
@@ -1181,6 +1198,7 @@
       if (enabled && (changed || !state.space)) refreshAll();
     }
     function handleScopeChange() {
+      requestedTask = null;
       generation++; securityEpoch++;
       scopeKey = currentKey();
       state.selectedProjectId = '';
@@ -1211,7 +1229,7 @@
     root.addEventListener('openbot-temporary-bots-changed', handleTemporaryChange);
     function handleTemporaryChange(){if(enabled&&!destroyed)refreshAll();}
     scopeKey = currentKey();
-    return { mountEngineering: mountEngineering, mountChatCard: mountChatCard, handleScopeChange: handleScopeChange, destroy: destroy, openProjectWatch: handleProjectWatchOpen };
+    return { mountEngineering: mountEngineering, openTask: openTask, mountChatCard: mountChatCard, handleScopeChange: handleScopeChange, destroy: destroy, openProjectWatch: handleProjectWatchOpen };
   }
 
   root.OpenBotProjectCollaboration = { create: create };

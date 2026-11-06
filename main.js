@@ -15,6 +15,7 @@ const { ChannelHub } = require('./src/channel-hub');
 const { ScreenManager } = require('./src/screen');
 const { ScreenRunHolds } = require('./src/screen-run-holds');
 const { RemoteTaskProjection } = require('./src/remote-task-projection');
+const { requestOf: taskCommandRequest, projectTaskCommand } = require('./src/task-command-projection');
 const { createRuntimeInfo } = require('./src/runtime-info');
 const { primaryIdentity } = require('./src/primary-identity');
 const { screenResourceOptions } = require('./src/screen-resource-config');
@@ -1767,7 +1768,10 @@ async function getUnifiedWorkspaceService() {
       bindThreadExecution: input => profiles.bind(input), resolveThreadExecution: input => profiles.resolve(input),
       getSnapshot: spaceId => {
         const scoped = spaceId === 'personal' ? { spaces: [], instances: [] } : org.state();
-        return { bots: currentState.bots, spaces: scoped.spaces, instances: scoped.instances, legacyTasks: [...readTasks(), ...(spaceId === 'personal' ? [] : team.sourceSnapshot(spaceId).tasks.map(task => ({ ...task, botId: task.assigneeBotId, sourceType: 'team-task', storeId: 'team-mode' })))] };
+        return { bots: currentState.bots, spaces: scoped.spaces, instances: scoped.instances,
+          // Entity authority checks only use membership. Read legacy task bodies
+          // on demand for the two native import/source paths that need them.
+          get legacyTasks() { return [...readTasks(), ...(spaceId === 'personal' ? [] : team.sourceSnapshot(spaceId).tasks.map(task => ({ ...task, botId: task.assigneeBotId, sourceType: 'team-task', storeId: 'team-mode' })))]; } };
       },
       getBot: effectiveBot, describeExecution, authorizeBotContextEntry: input => org.authorizeUnifiedContextSource(input),
       getLegacyMessages: ({ spaceId, thread }) => {
@@ -5472,6 +5476,48 @@ function registerIpc() {
     tasks: workbenchTasks(botId ? String(botId) : ''),
     remoteTruncated: remoteTaskProjection.truncated
   }));
+  handle('task-command:snapshot', async (_event, input) => {
+    const request = taskCommandRequest(input);
+    if (!request) return { ok: false, code: 'INVALID_TASK_COMMAND_SCOPE' };
+    const { spaceId, scopeRevision } = request;
+    const personal = spaceId === 'personal';
+    let workspace, selected, team, org, teamAsync;
+    try { workspace = await getUnifiedWorkspaceService(); }
+    catch (_) { /* The personal TaskBoard can still be read. */ }
+    if (!personal && workspace) {
+      try { [team, org] = await Promise.all([getTeamModeService(), getOrgWorkspaceService()]); }
+      catch (_) { /* Workspace data can still be read if Team Mode is unavailable. */ }
+      // Do not start or restore a coordinator for a dashboard read.
+      try { if (projectCollaborationTeamPromise) teamAsync = await projectCollaborationTeamPromise; }
+      catch (_) { /* Coordinator authority is not available. */ }
+    }
+    try {
+      assertExecutionOpen();
+      if (workspace) selected = workspace.selection(spaceId);
+      const localTasks = personal ? board.list() : [];
+      const remote = personal ? remoteExecution?.status() : null;
+      const remoteBots = personal ? currentState.bots.filter(bot => bot.executionLocation === 'node') : [];
+      const connections = remote?.nodes || (remote ? [remote] : []);
+      const boundConnections = remoteBots.map(bot => connections.find(node =>
+        (node.host?.id || node.hostId) === (bot.nodeHostId || remote?.defaultHostId || remote?.host?.id) && node.connected === true));
+      const remoteStatus = !remoteBots.length ? 'not-configured' : !boundConnections.some(Boolean) ? 'unavailable' :
+        !boundConnections.every(Boolean) ? 'partial' : 'ready';
+      let teamTasks;
+      if (!personal && selected && team && org) {
+        try { teamTasks = team.taskCommandSnapshot(spaceId, org, new Set(selected.bots.map(bot => bot.id))); }
+        catch (_) { /* Unavailable Team Mode does not hide authorized workspace work. */ }
+      }
+      return projectTaskCommand(request, { workspace, selected, bots: personal ? currentState.bots : undefined,
+        localTasks, tasks: personal ? workbenchTasks() : [], audit: personal ? toolHistory.list({ limit: 200 }) : null,
+        approvalRunIds: personal ? new Set([...approvals.values()].map(approval => approval.runId)) : undefined,
+        boardPartial: personal && !supervisionTaskIntegrity.reliable && !supervisionTaskIntegrity.missing,
+        teamTasks, teamAsync, remoteStatus, remoteTruncated: personal && remoteTaskProjection.truncated,
+        guard: (botId, text) => guardBotGeneratedOutput(botId, text).text });
+    } catch (error) {
+      return { ok: false, spaceId, scopeRevision,
+        code: error.code === 'UW_SCOPE_REVOKED' ? 'SCOPE_REVOKED' : 'TASK_COMMAND_UNAVAILABLE' };
+    }
+  });
 
   handle('bot:exchange', (_e, request) => botExchange.read({
     ...request, context:request && request.context === 'personal' && currentState.botMode !== 'space' ? 'personal' : 'space',

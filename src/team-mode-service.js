@@ -268,6 +268,16 @@ async function openTeamModeService({ home, getOrgService, onChanged = () => {} }
         const { result, error, ...metadata } = task; return clone(metadata);
       }) };
     },
+    taskCommandSnapshot(spaceId, org, memberBotIds) {
+      ready();
+      return document.tasks.filter(task => task.spaceId === spaceId &&
+        (!task.assigneeBotId || memberBotIds.has(task.assigneeBotId))).map(task => ({
+        id: task.id, spaceId: task.spaceId, title: task.title, assigneeBotId: task.assigneeBotId,
+        status: task.status, operatorType: task.operatorType, runId: task.runId, errorCode: task.errorCode,
+        outputMessageId: task.outputMessageId, createdAt: task.createdAt, updatedAt: task.updatedAt,
+        resultAvailable: ['review', 'done'].includes(task.status) && Boolean(taskView(task, org).result?.trim())
+      }));
+    },
     state() { return serial(async () => {
       const org = await organization(), state = org.state();
       return { revision: document.revision, employees: document.employees.map(item => employeeView(item, state)),
@@ -327,7 +337,17 @@ async function openTeamModeService({ home, getOrgService, onChanged = () => {} }
       await start(org, task, true); return taskView(taskById(task.id), org);
     }); },
     taskStop(input) { return serial(async () => {
-      object(input, ['taskId']); const task = taskById(input.taskId), org = await organization();
+      object(input, ['taskId', 'expected'], ['taskId']); const org = await organization(), task = taskById(input.taskId);
+      if (input.expected !== undefined) {
+        object(input.expected, ['spaceId', 'assigneeBotId', 'status', 'runId', 'updatedAt'],
+          ['spaceId', 'assigneeBotId', 'status', 'runId', 'updatedAt']);
+        const exact = input.expected;
+        if (exact.spaceId !== task.spaceId || exact.assigneeBotId !== task.assigneeBotId || exact.status !== task.status ||
+            exact.runId !== (task.runId || null) || exact.updatedAt !== task.updatedAt || task.operatorType !== 'ai') {
+          fail('TEAM_TASK_CONFLICT', '任务或当前接班已变化，请重新读取。');
+        }
+        member(org, task.spaceId, task.assigneeBotId);
+      }
       if (!['running', 'claimed'].includes(task.status)) fail('TEAM_TASK_CONFLICT', '任务当前没有可停止的接班。');
       const next = clone(document), changed = next.tasks.find(item => item.id === task.id);
       stamp(changed, { status: 'claimed', operatorType: 'human', requestId: null, result: '', outputMessageId: null, error: '', errorCode: '' });

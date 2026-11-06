@@ -4865,7 +4865,11 @@
       return readThreadCompletion(page, taskId, runId, expectedScope).then(function (fresh) {
         if (!threadCompletionCurrent(page, expectedScope, state, ticket)) { state.phase = 'idle'; return false; }
         state.task = fresh.task; state.phase = 'confirming'; renderPage(page);
-        var confirm = page.body.querySelector('[data-uw-thread-complete-confirm]'); if (confirm) confirm.focus({ preventScroll: true });
+        var confirm = page.body.querySelector('[data-uw-thread-complete-confirm]');
+        if (confirm) {
+          confirm.focus({ preventScroll: true });
+          confirm.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        }
         return true;
       }).catch(function (error) {
         if (state.ticket === ticket) { state.phase = 'idle'; state.error = messageForError(error); }

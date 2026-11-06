@@ -154,7 +154,13 @@ test('taskStop blocks a late result and keeps the employee queue busy until its 
   const pending = deferred();
   const f = await fixture(t, () => pending.promise); await save(f, 'worker', 'ai');
   const task = await create(f); await tick();
-  await f.team.taskStop({ taskId: task.id });
+  const expected = {spaceId: task.spaceId, assigneeBotId: task.assigneeBotId, status: task.status, runId: task.runId, updatedAt: task.updatedAt};
+  await assert.rejects(f.team.taskStop({taskId: task.id, expected: {...expected, spaceId: f.elsewhere.id}}), {code:'TEAM_TASK_CONFLICT'});
+  await assert.rejects(f.team.taskStop({taskId: task.id, expected: {...expected, runId: 'previous_run'}}), {code:'TEAM_TASK_CONFLICT'});
+  assert.equal((await f.team.state()).tasks[0].status, 'running');
+  const receipt = await f.team.taskStop({taskId: task.id, expected});
+  assert.equal(receipt.status, 'claimed');
+  assert.equal(receipt.operatorType, 'human');
   await assert.rejects(f.team.taskRun({ taskId: task.id }), { code: 'TEAM_BOT_BUSY' });
   pending.resolve({ text: 'STOPPED_RESULT' }); await tick(); await tick();
   assert.equal((await f.team.state()).tasks[0].status, 'claimed');

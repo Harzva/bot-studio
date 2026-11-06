@@ -1751,6 +1751,10 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="plugins/habblaud/runtime.js"></script>
 <script src="openbot-habblaud-projection.js"></script>
 <script src="openbot-habblaud-office.js"></script>
+<link rel="stylesheet" href="openbot-task-command.css">
+<script src="openbot-task-command-art.js"></script>
+<script src="openbot-task-command-scene.js"></script>
+<script src="openbot-task-command.js"></script>
 <script src="openbot-brain.js"></script>
 <script src="openbot-interactions.js"></script>
 <script src="../src/chat-handoffs.js"></script>
@@ -1934,6 +1938,7 @@ var screenRefreshTimer = 0;
 var screenRefreshBusy = false;
 var screenPreviewOpen = Object.create(null);
 var orgTab = 'bots';
+var officeTaskCommandOpen = false;
 var orgTaskView = 'list';
 var orgScreenBotId = null;
 var orgGraphSelectedTaskId = '';
@@ -10100,11 +10105,94 @@ function openOrgDrawer(){
   var mode = $('#org-minimal');
   if (mode) mode.checked = state.botMode === 'jarvis';
   renderOrgDrawer();
+  if (orgTab === 'office' && officeTaskCommandOpen) return;
   loadAudit();
   jarvisOrgTasksLoaded = true;
   if (state.botMode !== 'space') loadOrgTasks();
 }
-function closeOrgDrawer(){ var drawer=$('#org-drawer'); if (!drawer || drawer.classList.contains('hidden')) return; if(window.OpenBotHabblaudOffice)window.OpenBotHabblaudOffice.destroy($('#org-body')); delete $('#org-body').dataset.officePlugin; drawer.classList.add('hidden'); restoreFocus($('#btn-organize')); }
+function closeOrgDrawer(){
+  var drawer=$('#org-drawer'), body=$('#org-body');
+  if (!drawer || drawer.classList.contains('hidden')) return;
+  if(window.OpenBotHabblaudOffice)window.OpenBotHabblaudOffice.destroy(body);
+  if(window.OpenBotTaskCommand)window.OpenBotTaskCommand.destroy(body);
+  delete body.dataset.officePlugin;
+  delete drawer.dataset.officeSurface;
+  drawer.classList.add('hidden');
+  restoreFocus($('#btn-organize'));
+}
+function openOfficeTaskDestination(task, purpose){
+  var target=task.destination;
+  if(!target)return;
+  var scope=unifiedWorkspaceScope();
+  if(target.kind==='workspace-task' && unifiedWorkspaceController){
+    closeOrgDrawer();
+    unifiedWorkspaceController.open(purpose==='result'&&target.threadId
+      ? {type:'Thread',id:target.threadId} : {type:'WorkTask',id:target.taskId});
+  } else if(target.kind==='team-execution' && projectCollaborationController && target.projectId){
+    closeOrgDrawer();
+    setProjectCollaborationOpen(true);
+    projectCollaborationController.openTask(document.getElementById('project-collaboration-engineering'),target.projectId,target.taskId);
+  } else if(target.kind==='team-task' && window.OpenBotTeamMode && scope.spaceId!=='personal'){
+    closeOrgDrawer();
+    window.OpenBotTeamMode.open({opener:$('#btn-organize'),spaceId:scope.spaceId,taskId:target.taskId,tab:'tasks'});
+  } else if(target.kind==='bot' && scope.spaceId==='personal'){
+    // The existing delegation graph owns TaskBoard detail, including deleted-Bot history.
+    orgTab='tasks'; orgTaskView='graph'; orgGraphSelectedTaskId=target.taskId; orgGraphSelection=null;
+    renderOrgDrawer(); loadOrgTasks();
+    var tab=$('#org-drawer [data-org-tab="tasks"]'); if(tab)tab.focus({preventScroll:true});
+  }
+}
+function stopOfficeTask(task, scope){
+  var target=task.stop;
+  if(!bridge||!target)return Promise.resolve({ok:false});
+  if(target.kind==='workspace-run'&&bridge.unifiedWorkspaceStop)return bridge.unifiedWorkspaceStop(Object.assign({
+    runId:target.runId,operationId:crypto.randomUUID()
+  },scope));
+  if(target.kind==='task'&&bridge.cancelTask&&scope.spaceId==='personal')return bridge.cancelTask(target.taskId);
+  if(target.kind==='team-task'&&bridge.teamTaskStop&&target.expected&&target.expected.spaceId===scope.spaceId){
+    return bridge.teamTaskStop({taskId:target.taskId,expected:target.expected}).then(function(result){
+      return {ok:!!result&&result.id===target.taskId&&result.spaceId===scope.spaceId&&result.status==='claimed'&&result.operatorType==='human'};
+    });
+  }
+  if(target.kind==='team-execution'&&bridge.projectCollaboration&&scope.spaceId!=='personal'){
+    return bridge.projectCollaboration(Object.assign({method:'command',projectId:target.projectId,
+      input:{action:'stopTeamTask',taskId:target.taskId,operationId:crypto.randomUUID()}},scope));
+  }
+  return Promise.resolve({ok:false});
+}
+function officeTaskCommandScope(){
+  var scope=unifiedWorkspaceScope();
+  return state.botMode==='space'&&!state.activeSpaceId?{spaceId:'',scopeRevision:scope.scopeRevision}:scope;
+}
+function officeTaskCommandScopes(){
+  return [{id:'personal',name:tr('个人工作区','Personal workspace')}].concat(
+    (orgWorkspaceSnapshot.spaces||[]).map(function(space){return {id:space.id,name:space.name};}));
+}
+function switchOfficeTaskScope(id){
+  if(!officeTaskCommandScopes().some(function(scope){return scope.id===id;}))return;
+  if(id==='personal')setBotMode('all');else setBotMode('space',{spaceId:id});
+  var picker=$('[data-tc-focus="scope"]');if(picker)picker.focus({preventScroll:true});
+}
+function officeTaskBotIdentity(id){
+  var b=botById(id);
+  if(!b)return null;
+  var scope=unifiedWorkspaceScope(),space=scope.spaceId==='personal'?null:activeSpace();
+  if(scope.spaceId!=='personal' && (!space||!Array.isArray(space.memberBotIds)||!space.memberBotIds.includes(id)))return null;
+  var identity=sidebarIdentityById.get(b.id);
+  return {avatar:b.avatar,identity:identity,artwork:window.OpenBotAvatars.displayFor(identity&&identity.artwork||b.avatar),
+    color:identity&&identity.colors?identity.colors[0]:safeColor(b.color),canOpen:true,
+    harness:botHasAgent(b)?b.agent.name:b.harness||'',model:botHasAgent(b)?b.agent.model||b.model||'':b.model||''};
+}
+function officeTaskAvatarSource(artwork){
+  if(window.OpenBotAvatars.familyIds.includes(artwork)&&window.OpenBotCharacters){
+    return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(window.OpenBotCharacters.svg(artwork.slice(4),{state:'idle',motion:'off',size:64}));
+  }
+  if(window.OpenBotAgentAvatars&&window.OpenBotAgentAvatars.ids.includes(artwork)){
+    return 'assets/agent-hud/'+artwork.slice(6)+'-light.png';
+  }
+  return '';
+
+}
 function captureOrgDrawerView(drawer, body){
   var snapshot = { scrollTop: body ? body.scrollTop : 0, focus: null };
   if (!drawer || !body) return snapshot;
@@ -10151,6 +10239,22 @@ function renderOrgDrawer(){
   drawer.classList.toggle('org-graph-open', orgTab === 'tasks' && orgTaskView === 'graph');
   var viewSnapshot = captureOrgDrawerView(drawer, body);
   Array.prototype.forEach.call(drawer.querySelectorAll('.org-tab'), function(tab){ var selected=tab.dataset.orgTab === orgTab; tab.classList.toggle('on', selected); tab.setAttribute('aria-selected', String(selected)); tab.tabIndex=selected?0:-1; });
+  if (orgTab === 'office' && officeTaskCommandOpen && window.OpenBotTaskCommand){
+    if(body.dataset.officePlugin==='habblaud'){window.OpenBotHabblaudOffice.destroy(body);delete body.dataset.officePlugin;}
+    drawer.dataset.officeSurface='task-command';
+    window.OpenBotTaskCommand.sync(body,{bridge:bridge,scope:officeTaskCommandScope(),getScope:officeTaskCommandScope,
+      getScopes:officeTaskCommandScopes,onScopeChange:switchOfficeTaskScope,
+      refreshScopes:function(){return window.OpenBotOrgWorkspaces.refresh().then(function(next){orgWorkspaceSnapshot=next;});},
+      locale:window.OpenBotI18n&&window.OpenBotI18n.locale,botIdentity:officeTaskBotIdentity,avatarSource:officeTaskAvatarSource,
+      avatarMarkup:function(bot){return window.OpenBotAvatars.markup(bot.avatar,safeColor(bot.color),{size:'list',pose:'idle',identity:bot.identity});},
+      onOpenBot:openOrgTaskSession,onOpenTask:openOfficeTaskDestination,onStop:stopOfficeTask,
+      onBack:function(){officeTaskCommandOpen=false;renderOrgDrawer();var entry=body.querySelector('[data-office-task-command]');if(entry)entry.focus();}});
+    return;
+  }
+  if(drawer.dataset.officeSurface==='task-command'){
+    if(window.OpenBotTaskCommand)window.OpenBotTaskCommand.destroy(body);
+    delete drawer.dataset.officeSurface;
+  }
   if (orgTab === 'office' && projectOffice && window.OpenBotHabblaudOffice && window.OpenBotHabblaudRuntime) {
     try {
       refreshOfficeAvailability(false);
@@ -10169,6 +10273,10 @@ function renderOrgDrawer(){
         scopeKey:state.botMode==='space'?'space:'+String(state.activeSpaceId||''):'global',
         reducedMotion:window.matchMedia('(prefers-reduced-motion: reduce)').matches,
         onOpenGames:function(opener){ if(window.OpenBotGameSpace)window.OpenBotGameSpace.open({opener:opener}); },
+        onOpenTaskCommand:bridge&&bridge.taskCommandSnapshot&&window.OpenBotTaskCommand?function(){
+          officeTaskCommandOpen=true;renderOrgDrawer();
+          var entry=body.querySelector('[data-tc-action="back"]');if(entry)entry.focus();
+        }:null,
         onSelectBot:function(id){ if(officeSnapshot.agents.some(function(a){return a.id===id;}))openOrgTaskSession(id); },
         avatarMarkup:function(agent){return window.OpenBotAvatars.markup(agent.openbot.avatar,agent.openbot.color,{size:'list',pose:agent.openbot.status});}};
       if (body.dataset.officePlugin === 'habblaud') window.OpenBotHabblaudOffice.update(body,officeSnapshot,officeOptions);

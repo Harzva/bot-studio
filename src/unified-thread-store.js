@@ -80,6 +80,12 @@ function openUnifiedThreadStore({ dir, authorize, write = atomicWrite }) {
   }
   return {
     file, read,
+    readMessage({ spaceId, threadId, messageId }) {
+      allowed(spaceId, threadId, 'read');
+      if (!identifier(messageId)) fail('UW_INVALID_INPUT', 'Invalid message identity');
+      const matches = data.threads[scopeKey(spaceId, threadId)]?.messages.filter(message => message.id === messageId);
+      return matches?.length === 1 ? clone(matches[0]) : null;
+    },
     append(input) {
       const messages = input.messages;
       if (!Array.isArray(messages) || !messages.length || messages.length > 50) fail('UW_INVALID_INPUT', 'Invalid message batch');

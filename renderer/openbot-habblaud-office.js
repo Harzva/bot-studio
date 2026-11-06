@@ -161,6 +161,7 @@
       + '<button type="button" data-office-plaza="harness"></button>'
       + '<button type="button" data-office-plaza="models"></button>'
       + '</div>'
+      + '<button type="button" class="ob-habblaud-games" data-office-task-command hidden></button>'
       + '<button type="button" class="ob-habblaud-games" data-office-games></button>'
       + '<div class="ob-habblaud-camera">'
       + '<button type="button" data-habblaud-action="zoom-out"></button>'
@@ -255,6 +256,9 @@
     state.hallDirectory.setAttribute('aria-label', labels.hallsTitle);
     state.hallEmpty.textContent = roomCount ? labels.hallNoMatch : labels.hallEmpty;
     state.gamesButton.hidden = typeof state.options.onOpenGames !== 'function';
+    var taskCommand = state.view.querySelector('[data-office-task-command]');
+    taskCommand.hidden = typeof state.options.onOpenTaskCommand !== 'function';
+    taskCommand.textContent = isEnglish ? 'Task Command Hall' : '任务指挥大厅';
     state.view.querySelector('[data-habblaud-action="zoom-out"]').textContent = '−';
     state.view.querySelector('[data-habblaud-action="zoom-out"]').setAttribute('aria-label', labels.zoomOut);
     state.view.querySelector('[data-habblaud-action="zoom-out"]').title = labels.zoomOut;
@@ -952,6 +956,11 @@
 
   function bindEvents(container, state) {
     state.onClick = function (event) {
+      var taskCommand = event.target && event.target.closest('[data-office-task-command]');
+      if (taskCommand && state.view.contains(taskCommand) && typeof state.options.onOpenTaskCommand === 'function') {
+        state.options.onOpenTaskCommand();
+        return;
+      }
       var locate = event.target && event.target.closest ? event.target.closest('[data-office-locate]') : null;
       if (locate && state.view.contains(locate)) {
         locateFromList(state, locate.getAttribute('data-office-locate'));
