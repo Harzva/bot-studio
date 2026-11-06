@@ -31,20 +31,13 @@
   function expression(value){return POSES.indexOf(value)>=0?value:'idle';}
   function familyState(pose){return {thinking:'thinking',waiting:'peeking',done:'done',pet:'done',wave:'peeking',cheer:'done',interrupted:'rest',rest:'rest'}[expression(pose)]||'idle';}
   // Old saved identities are presentation aliases, not selectable legacy artwork.
-  var LEGACY_REPLACEMENTS={orbit:'pal-capsule',sprout:'pal-sprout',pebble:'pal-mochi',wink:'pal-tuantuan',luma:'pal-moon',nook:'pal-fold',peek:'pal-peek'};
-  function displayFor(id){var key=normalize(id);return LEGACY_REPLACEMENTS[key]||key;}
+  function displayFor(id){var key=normalize(id);return agents?agents.artworkFor(key):key;}
   function normalize(id){return IDS.indexOf(id)>=0?id:'orbit';}
   function defaultForIndex(index){var n=Number(index);if(!isFinite(n)||n<0)n=0;return LEGACY_IDS[Math.floor(n)%LEGACY_IDS.length];}
   function newForIndex(index){var n=Number(index);if(!isFinite(n)||n<0)n=0;return FAMILY_IDS.length?FAMILY_IDS[Math.floor(n)%FAMILY_IDS.length]:defaultForIndex(n);}
   // Count rendered identities, including legacy aliases that share the same artwork.
   function availableAvatar(bots, preferred){
-    var uses=new Map();
-    for(var bot of bots){
-      var key=displayFor(bot.avatar);
-      uses.set(key,(uses.get(key)||0)+1);
-    }
-    var pool=Array.from(new Set([preferred].concat(FAMILY_IDS.length?FAMILY_IDS:LEGACY_IDS).filter(Boolean)));
-    return pool.reduce(function(best,id){return (uses.get(displayFor(id))||0)<(uses.get(displayFor(best))||0)?id:best;});
+    return agents?agents.availableForRoster(bots,preferred,FAMILY_IDS.length?FAMILY_IDS:LEGACY_IDS):newForIndex(bots.length);
   }
   var identityColors=[['#256788','#d7ecf4'],['#89582f','#f5e5cd'],['#426c4e','#dcece0'],
     ['#705696','#e9e1f4'],['#924e63','#f6e2e8'],['#386c71','#d5ebea'],['#585f92','#e1e5f7']];

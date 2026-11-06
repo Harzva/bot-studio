@@ -9739,7 +9739,8 @@ async function createBot(){
   var apiExecutor = isApiCreationExecutor(executor);
   var chosenModel = apiExecutor ? ($('#m-model').value === 'custom' ? $('#m-model-custom').value.trim() : $('#m-model').value) : '';
   if (apiExecutor && !chosenModel){ toast(tr("请填写自定义模型名称", "Enter a custom model name")); $('#m-model-custom').focus(); return; }
-  var request = { name:name, executorId:executor.id, persona:$('#m-persona').value.trim(), color:state.modalColor, avatar:state.modalAvatar };
+  var request = { name:name, executorId:executor.id, persona:$('#m-persona').value.trim(), color:state.modalColor };
+  if(creationAvatarManual)request.avatar=state.modalAvatar;
   if (apiExecutor) request.model = chosenModel;
   var payloadKey = JSON.stringify(request);
   if (!creationRequestId || (creationLastPayloadKey && creationLastPayloadKey !== payloadKey)) creationRequestId = newCreationRequestId();
