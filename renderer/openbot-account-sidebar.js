@@ -4,14 +4,11 @@
   let mounted = false;
   const tr = (zh, en) => /^en\b/i.test(doc.documentElement.lang) ? en : zh;
   const icon = (path) => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + path + '</svg>';
-  // A neutral, local account portrait, not a claimed signed-in identity.
+  // A neutral local contact silhouette, not a claimed signed-in identity.
   const localAvatar = '<svg viewBox="0 0 40 40" width="40" height="40" data-local-account-avatar="true" aria-hidden="true" focusable="false">'
-    + '<circle cx="20" cy="20" r="20" fill="currentColor" opacity=".12"/>'
-    + '<path d="M5 39c1-9 6-14 15-14s14 5 15 14" fill="currentColor" opacity=".7"/>'
-    + '<ellipse cx="20" cy="16" rx="8" ry="10" fill="var(--bg-panel,#fff)"/>'
-    + '<path d="M12 15c-2-9 4-12 9-12 7 0 10 7 7 13l-3-7c-3 4-7 5-13 6" fill="currentColor"/>'
-    + '<circle cx="17" cy="17" r="1" fill="currentColor"/><circle cx="23" cy="17" r="1" fill="currentColor"/>'
-    + '<path d="M17 22q3 2 6 0" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
+    + '<circle cx="20" cy="14.5" r="6.2" fill="currentColor"/>'
+    + '<path d="M16.6 20h6.8v5.3h-6.8z" fill="currentColor"/>'
+    + '<path d="M6 38c.7-7.6 5.6-12.3 14-12.3S33.3 30.4 34 38H6Z" fill="currentColor"/></svg>';
   function el(tag, className, text) {
     const node = doc.createElement(tag);
     if (className) node.className = className;

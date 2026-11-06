@@ -43,14 +43,15 @@
   height: 30px;
   overflow: hidden;
   border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--bg-hover, #e9e9ed);
+  color: var(--text-2, #51515a);
   font-size: 14px;
   font-weight: 600;
   line-height: 1;
 }
-#ob-sidebar-account .ob-account-avatar[data-avatar-kind='initial'] { background: var(--accent); color: var(--accent-ink, #fff); }
-#ob-sidebar-account .ob-account-avatar[data-avatar-kind='image'] { background: var(--bg-hover); color: var(--text-2); }
+#ob-sidebar-account .ob-account-avatar[data-avatar-kind='local'],
+#ob-sidebar-account .ob-account-avatar[data-avatar-kind='initial'] { background: var(--bg-hover, #e9e9ed); color: var(--text-2, #51515a); }
+#ob-sidebar-account .ob-account-avatar[data-avatar-kind='image'] { background: var(--bg-hover, #e9e9ed); color: var(--text-2, #51515a); }
 #ob-sidebar-account .ob-account-avatar > svg[data-local-account-avatar='true'],
 #ob-sidebar-account .ob-account-avatar > img.ob-account-avatar-image {
   display: block;
