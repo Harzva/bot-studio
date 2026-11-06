@@ -48,7 +48,7 @@ function fixture(initial={configured:false,connected:false}){
 }
 test('avatar is the first actual footer action; offline portrait has no permanent account label',async()=>{
   const f=fixture();await tick();
-  assert.deepEqual(f.doc.getElementById('sidebar-footer-actions').children.map(n=>n.id),['ob-sidebar-account','btn-new-bot','btn-human-team']);
+  assert.deepEqual(f.doc.getElementById('sidebar-footer-actions').children.map(n=>n.id),['ob-sidebar-account']);
   assert.equal(f.trigger.children.length,1);assert.equal(f.avatar.dataset.avatarKind,'local');assert.match(f.avatar.innerHTML,/data-local-account-avatar="true"/);
   assert(!f.trigger.querySelector('.ob-account-words'));assert(!f.trigger.querySelector('.ob-account-arrow'));
   assert.match(f.trigger.getAttribute('aria-label'),/Account service not configured/);assert(f.calls.every(c=>c.action==='status'));
@@ -82,7 +82,7 @@ test('top brand and list heading are actually removed; version lives in About an
   const start=html.indexOf('<aside id="sidebar"'),sidebar=html.slice(start,html.indexOf('</aside>',start));
   assert(!sidebar.includes('ob-sidebar-brand'));assert(!sidebar.includes('id="app-ver"'));assert(!sidebar.includes('id="bot-list-label"'));assert(!sidebar.includes('side-section-head'));
   assert.match(sidebar,/ob-sidebar-window-space/);assert.match(sidebar,/id="bot-list" role="navigation" aria-label=/);
-  assert(sidebar.indexOf('id="ob-sidebar-account"')<sidebar.indexOf('id="btn-new-bot"'));assert(sidebar.indexOf('id="btn-new-bot"')<sidebar.indexOf('id="btn-human-team"'));
+  assert.match(sidebar, /id="btn-new-bot" data-sidebar-create="bot"/);assert(!sidebar.slice(sidebar.indexOf('class="ob-sidebar-account-footer"')).includes('id="btn-human-team"'));
   const about=html.slice(html.indexOf('id="app-about"'),html.indexOf('id="set-auto-note"'));assert.match(about,/id="app-ver"/);
   const from=html.indexOf('function applyAppInfo('),to=html.indexOf('function modelCanAdoptProfile(',from),output={textContent:''};
   const context=vm.createContext({$:()=>output,nodeInfo:{},renderNodeRuntimeInfo(){},renderNodeExecutionStatus(){}});vm.runInContext(html.slice(from,to),context);

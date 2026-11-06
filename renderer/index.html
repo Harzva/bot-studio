@@ -885,7 +885,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         <button type="button" id="btn-search-bots" aria-controls="sidebar-bot-searchbar" aria-expanded="false" aria-label="搜索 Bot" title="搜索 Bot" data-i18n-aria-label-zh="搜索 Bot" data-i18n-aria-label-en="Search Bots" data-i18n-title-zh="搜索 Bot" data-i18n-title-en="Search Bots"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
         <button type="button" id="btn-sidebar-create" aria-controls="sidebar-create-menu" aria-haspopup="menu" aria-expanded="false" aria-label="新建" title="新建" data-i18n-aria-label-zh="新建" data-i18n-aria-label-en="Create" data-i18n-title-zh="新建" data-i18n-title-en="Create"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 5v14M5 12h14"/></svg></button>
         <div id="sidebar-create-menu" role="menu" aria-labelledby="btn-sidebar-create" hidden>
-          <button type="button" role="menuitem" data-sidebar-create="bot" data-i18n-zh="新建 Bot" data-i18n-en="New Bot">新建 Bot</button>
+          <button type="button" role="menuitem" id="btn-new-bot" data-sidebar-create="bot" data-i18n-zh="新建 Bot" data-i18n-en="New Bot">新建 Bot</button>
           <button type="button" role="menuitem" data-sidebar-create="group" data-i18n-zh="新建分组" data-i18n-en="New group">新建分组</button>
         </div>
       </div>
@@ -895,6 +895,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <div id="bot-list" role="navigation" aria-label="机器人" data-i18n-aria-label-zh="机器人" data-i18n-aria-label-en="Bots"></div>
     <div class="side-navigation" aria-label="应用操作" data-i18n-aria-label-zh="应用操作" data-i18n-aria-label-en="App actions">
       <button class="side-action" id="btn-hidden-bots" type="button" aria-pressed="false" hidden data-i18n-zh="隐藏空间" data-i18n-en="Hidden Bots">隐藏空间</button>
+      <button type="button" class="side-action" id="btn-human-team" title="小组协作" aria-label="小组协作" data-i18n-title-zh="小组协作" data-i18n-title-en="Group collaboration" data-i18n-aria-label-zh="小组协作" data-i18n-aria-label-en="Group collaboration">小组协作</button>
       <button class="side-action" id="btn-cloud" title="连接云端" data-i18n-title-zh="连接云端" data-i18n-title-en="Connect cloud" data-i18n-zh="连接云端" data-i18n-en="Connect cloud">连接云端</button>
       <button class="side-action" id="btn-agents" title="智能体工作空间" data-i18n-title-zh="智能体工作空间" data-i18n-title-en="Local agents" data-i18n-zh="智能体工作空间" data-i18n-en="Local agents">智能体工作空间</button>
       <button class="side-action" id="btn-settings" title="设置" data-i18n-title-zh="设置" data-i18n-title-en="Settings" data-i18n-zh="设置" data-i18n-en="Settings">设置</button>
@@ -902,8 +903,6 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <div class="side-footer"><span id="browser-demo-note" data-i18n-zh="浏览器模式仅供演示；真实接入请用桌面版" data-i18n-en="Browser demo only. Use the desktop app for real connections.">浏览器模式仅供演示；真实接入请用桌面版</span></div>
     <div class="ob-sidebar-account-footer">
       <div id="ob-sidebar-account"></div>
-      <button class="new-bot-btn" id="btn-new-bot" aria-label="新建机器人" title="新建机器人" data-i18n-aria-label-zh="新建机器人" data-i18n-aria-label-en="New Bot" data-i18n-title-zh="新建机器人" data-i18n-title-en="New Bot" data-i18n-zh="新建机器人" data-i18n-en="New Bot">新建机器人</button>
-      <button type="button" id="btn-human-team" title="小组协作" aria-label="小组协作" data-i18n-title-zh="小组协作" data-i18n-title-en="Group collaboration" data-i18n-aria-label-zh="小组协作" data-i18n-aria-label-en="Group collaboration">小组协作</button>
     </div>
   </aside>
   <div id="sidebar-resize-handle" role="separator" aria-orientation="vertical" aria-valuemin="60" aria-valuemax="360" aria-valuenow="232" aria-label="调整 BOT 侧栏宽度" title="拖动调整宽度；双击恢复默认" tabindex="0" data-i18n-aria-label-zh="调整 BOT 侧栏宽度" data-i18n-aria-label-en="Resize BOT sidebar" data-i18n-title-zh="拖动调整宽度；双击恢复默认" data-i18n-title-en="Drag to resize; double-click to restore default"></div>
@@ -9431,7 +9430,7 @@ function closeModal(force){
   creationBusy = false;
   if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.close(false);
   $('#modal-mask').classList.add('hidden');
-  restoreFocus($('#btn-new-bot'));
+  restoreFocus($('#btn-sidebar-create'));
 }
 
 async function createBot(){
@@ -10347,13 +10346,12 @@ function init(){
     if (!creationBusy) loadCreationExecutors(creationModalEpoch);
   });
 
-  $('#btn-new-bot').addEventListener('click', openModal);
   $('#btn-hidden-bots').addEventListener('click', function(){
     var next = botListView === 'hidden' ? 'visible' : 'hidden';
     setBotListView(next);
     if (!this.hidden && !this.classList.contains('hidden')) this.focus({preventScroll:true});
     else {
-      var fallback = $('#bot-list .bot-select') || $('#btn-new-bot');
+      var fallback = $('#bot-list .bot-select') || $('#btn-sidebar-create');
       if (fallback) fallback.focus({preventScroll:true});
     }
   });
@@ -10551,7 +10549,7 @@ function init(){
   $('#set-show-progress').addEventListener('change', function(e){ setDisplayPreference('showProgress', e.target.checked); });
   $('#set-show-tool-details').addEventListener('change', function(e){ setDisplayPreference('showToolDetails', e.target.checked); });
   ['focused','views'].forEach(function(mode){$('#set-sidebar-navigation-'+mode).addEventListener('change',function(e){if(e.target.checked)commitSidebarPreferences({sidebarViews:state.sidebarViews,sidebarSwitchStyle:state.sidebarSwitchStyle,sidebarNavigationMode:mode});});});
-  $('#btn-human-team').addEventListener('click',function(){if(window.OpenBotHumanTeam)window.OpenBotHumanTeam.open({opener:this});});
+  $('#btn-human-team').addEventListener('click',function(){if(window.OpenBotHumanTeam)window.OpenBotHumanTeam.open({opener:$('#ob-sidebar-account-trigger')});});
   $('#set-sidebar-view-bots').addEventListener('change', function(e){ setSidebarViewEnabled('bots',e.target.checked); });
   $('#set-sidebar-view-projects').addEventListener('change', function(e){ setSidebarViewEnabled('projects',e.target.checked); });
   $('#set-sidebar-view-files').addEventListener('change', function(e){ setSidebarViewEnabled('files',e.target.checked); });

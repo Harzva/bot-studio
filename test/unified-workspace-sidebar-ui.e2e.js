@@ -635,7 +635,7 @@ async function closeApp() {
     assert.equal(initial.sidebarSwitchStyle, 'tabs');
     assert.equal(initial.sidebarNavigationMode, 'focused', 'missing mode in an old saved snapshot should migrate to focused');
     await waitView('bots');
-    await page.locator('#sidebar-footer-actions #btn-human-team').waitFor({ state: 'visible' });
+    await page.locator('#sidebar-footer-actions #ob-sidebar-account-trigger').waitFor({ state: 'visible' });
     await page.waitForFunction(() => {
       const pane = document.querySelector('#bot-right-pane');
       return pane && !pane.hidden && ['ready', 'empty'].includes(document.querySelector('#bot-associations-panel')?.dataset.state);
@@ -643,7 +643,7 @@ async function closeApp() {
     const focusedShell = await page.evaluate(() => {
       const rect = node => { const r = node.getBoundingClientRect(); return { x:r.x, y:r.y, width:r.width, height:r.height }; };
       const sidebar = document.querySelector('#sidebar'), footer = document.querySelector('#sidebar-footer-actions');
-      const actions = ['#btn-new-bot','#btn-human-team','#ob-sidebar-account-trigger'].map(selector => document.querySelector(selector));
+      const actions = ['#ob-sidebar-account-trigger'].map(selector => document.querySelector(selector));
       return {
         mode: sidebar.dataset.navigationMode,
         sidebarWidth: sidebar.getBoundingClientRect().width,
@@ -675,7 +675,7 @@ async function closeApp() {
     assert.equal(focusedShell.chrome.visibleHeading, false);
     assert(focusedShell.chrome.listLabel, 'Bot navigation keeps its accessible name');
     assert(focusedShell.chrome.firstBotY <= 60 && focusedShell.chrome.firstBotY >= 20, 'First Bot starts directly below the traffic-light drag region');
-    assert.deepEqual(focusedShell.chrome.footerOrder, ['ob-sidebar-account','btn-new-bot','btn-human-team']);
+    assert.deepEqual(focusedShell.chrome.footerOrder, ['ob-sidebar-account']);
     assert(focusedShell.chrome.account.x - focusedShell.chrome.railX <= 24 && focusedShell.chrome.account.width >= 28, 'Account avatar visibly anchors the bottom left');
     const accountButton = page.locator('#ob-sidebar-account-trigger');
     await accountButton.focus(); await page.keyboard.press('Enter');
@@ -683,7 +683,7 @@ async function closeApp() {
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.activeElement?.id === 'ob-sidebar-account-trigger' && document.querySelector('#ob-sidebar-account-menu').hidden);
     record('Lean top, leftmost account avatar and keyboard-accessible account menu', focusedShell.chrome);
-    assert.equal(focusedShell.footerCount, 3, 'footer should contain exactly two icon actions and one account trigger');
+    assert.equal(focusedShell.footerCount, 1, 'only the account avatar belongs in the footer');
     assert.equal(focusedShell.avatarCount, 1);
     assert.equal(focusedShell.accountWordsHidden, true);
     assert(focusedShell.footerRects.every(item => Math.abs(item.y - focusedShell.footerRects[0].y) < 2), 'footer controls should share one row');
@@ -847,22 +847,23 @@ async function closeApp() {
         inFooter: !!document.querySelector('#sidebar-footer-actions #btn-human-team'),
         footerControls: document.querySelectorAll('#sidebar-footer-actions > #btn-new-bot,#sidebar-footer-actions > #btn-human-team,#sidebar-footer-actions > #ob-sidebar-account').length };
     });
-    assert.deepEqual(teamEntry, { count: 1, inFooter: true, footerControls: 3 }, 'repeated header renders must not duplicate the static team trigger');
+    assert.deepEqual(teamEntry, { count: 1, inFooter: false, footerControls: 1 }, 'repeated header renders must not duplicate the static team trigger');
     const emptyListFooter = await page.evaluate(() => {
       const list = document.querySelector('#bot-list'), rows = Array.from(list.children);
       rows.forEach(row => { row.hidden = true; });
       const result = { rowCount: Array.from(list.children).filter(row => !row.hidden).length,
-        buttonCount: document.querySelectorAll('#sidebar-footer-actions #btn-human-team').length,
-        buttonVisible: document.querySelector('#sidebar-footer-actions #btn-human-team').getBoundingClientRect().width > 0 };
+        buttonCount: document.querySelectorAll('#sidebar-footer-actions button').length,
+        buttonVisible: document.querySelector('#ob-sidebar-account-trigger').getBoundingClientRect().width > 0 };
       rows.forEach(row => { row.hidden = false; });
       return result;
     });
-    assert.deepEqual(emptyListFooter, { rowCount: 0, buttonCount: 1, buttonVisible: true }, 'a temporary empty-list DOM fixture must leave one team trigger visible');
-    await page.locator('#btn-human-team').click();
+    assert.deepEqual(emptyListFooter, { rowCount: 0, buttonCount: 1, buttonVisible: true }, 'an empty list still leaves the account reachable');
+    await page.locator('#ob-sidebar-account-trigger').click();
+    await page.locator('#ob-sidebar-account-menu #btn-human-team').click();
     await page.locator('#human-team-dialog').waitFor({ state: 'visible' });
-    assert.equal(await page.evaluate(() => window.__sidebarTeamOpenCount), 1, 'one footer click should open the team dialog exactly once');
+    assert.equal(await page.evaluate(() => window.__sidebarTeamOpenCount), 1, 'the account menu opens the team dialog exactly once');
     await page.locator('#human-team-dialog .ht-close').click();
-    await page.waitForFunction(() => document.activeElement?.id === 'btn-human-team');
+    await page.waitForFunction(() => document.activeElement?.id === 'ob-sidebar-account-trigger');
     await page.locator('#composer-focus').evaluate(node => node.click());
     await page.waitForFunction(() => document.body.dataset.chatFocus === 'true');
     assert.equal(await page.locator('#bot-right-pane').evaluate(node => getComputedStyle(node).display), 'none', 'focus-chat mode should hide the full right-pane wrapper');
@@ -1050,13 +1051,13 @@ async function closeApp() {
     for (let index = 0; index < 16; index++) await page.keyboard.press('ArrowLeft');
     const narrowFooter = await page.evaluate(() => ({
       width: document.querySelector('#sidebar').getBoundingClientRect().width,
-      buttons: ['#btn-new-bot','#btn-human-team','#ob-sidebar-account-trigger'].map(selector => {
+      buttons: ['#ob-sidebar-account-trigger'].map(selector => {
         const node = document.querySelector(selector), rect = node.getBoundingClientRect();
         return { visible: rect.width > 0 && rect.height > 0, y: rect.y, left: rect.left, right: rect.right };
       })
     }));
     assert.equal(Math.round(narrowFooter.width), 60);
-    assert(narrowFooter.buttons.every(item => item.visible), 'all three footer controls must remain visible at the minimum width');
+    assert(narrowFooter.buttons.every(item => item.visible), 'the account control must remain visible at the minimum width');
     assert(narrowFooter.buttons.every(item => Math.abs(item.y - narrowFooter.buttons[0].y) < 2), 'minimum-width footer must remain one row');
     await resizeHandle.press('Home');
     assert.equal(Math.round(await page.locator('#sidebar').evaluate(node => node.getBoundingClientRect().width)), 248);
@@ -1120,38 +1121,30 @@ async function closeApp() {
     record('Settings radio opts into the preserved three-view sidebar', { prefs: await currentPrefs(), switcher: optedSwitcher });
     const viewsFooter = await page.evaluate(() => {
       const footer = document.querySelector('#sidebar-footer-actions');
-      const controls = ['#btn-new-bot', '#btn-human-team', '#ob-sidebar-account-trigger'].map(selector => document.querySelector(selector));
+      const controls = ['#ob-sidebar-account-trigger'].map(selector => document.querySelector(selector));
       const rect = node => { const value = node.getBoundingClientRect(); return { x:value.x, y:value.y, width:value.width, height:value.height }; };
-      const labelState = node => {
-        const label = node?.querySelector('.ob-action-label');
-        if (!label) return { present: false };
-        const style = getComputedStyle(label), bounds = rect(label);
-        return { present: true, position: style.position, width: bounds.width, height: bounds.height, clipPath: style.clipPath };
-      };
-      return {
+            return {
         mode: document.querySelector('#sidebar')?.dataset.navigationMode || '',
         ids: Array.from(footer?.children || []).map(node => node.id),
         rects: controls.map(rect),
-        labels: controls.slice(0, 2).map(labelState),
         avatarCount: document.querySelectorAll('#sidebar .ob-account-avatar').length,
         accountWordsDisplay: document.querySelector('#ob-sidebar-account .ob-account-words')?.getClientRects().length ? 'visible' : 'none',
-        accountArrowDisplay: getComputedStyle(document.querySelector('#ob-sidebar-account .ob-account-arrow')).display,
-        menuActionsReachable: ['#btn-cloud', '#btn-agents', '#btn-settings'].every(selector => !!document.querySelector('#ob-sidebar-account-menu ' + selector))
+        accountArrowDisplay: document.querySelector('#ob-sidebar-account .ob-account-arrow')?.getClientRects().length ? 'visible' : 'none',
+        menuActionsReachable: ['#btn-human-team', '#btn-cloud', '#btn-agents', '#btn-settings'].every(selector => !!document.querySelector('#ob-sidebar-account-menu ' + selector))
       };
     });
     assert.equal(viewsFooter.mode, 'views');
-    assert.deepEqual(viewsFooter.ids, ['btn-new-bot', 'btn-human-team', 'ob-sidebar-account'], 'views mode keeps exactly the three footer controls');
-    assert(viewsFooter.rects.every(item => item.width > 0 && item.height > 0), 'all three footer controls remain visible in views mode');
+    assert.deepEqual(viewsFooter.ids, ['ob-sidebar-account'], 'views mode keeps the account avatar in the footer');
+    assert(viewsFooter.rects.every(item => item.width > 0 && item.height > 0), 'the account control remain visible in views mode');
     assert(viewsFooter.rects.every(item => Math.abs(item.y - viewsFooter.rects[0].y) < 2), 'views-mode footer controls stay on one row');
     assert(viewsFooter.rects.slice(0, 2).every(item => item.width <= 34), 'new Bot and group actions remain compact icon controls');
-    assert(viewsFooter.labels.every(item => item.present && item.position === 'absolute' && item.width <= 1 && item.height <= 1 && item.clipPath.includes('inset')), 'action labels remain available without visible footer text');
     assert.equal(viewsFooter.avatarCount, 1, 'views mode shows exactly one avatar');
     assert.equal(viewsFooter.accountWordsDisplay, 'none', 'account name and status stay out of the footer');
     assert.equal(viewsFooter.accountArrowDisplay, 'none');
     assert.equal(viewsFooter.menuActionsReachable, true, 'account, cloud, agents and settings actions remain in the avatar menu');
     await page.screenshot({ path: path.join(evidence, 'views-footer-1440.png'), animations: 'disabled' });
     report.screenshots.push({ name: 'views-footer-1440.png', viewport: 1440, surface: 'three-view-mode-compact-footer' });
-    record('three-view mode keeps three compact icon controls and one avatar on a single footer row', viewsFooter);
+    record('three-view mode keeps a single account avatar in the footer', viewsFooter);
 
     await openSettings();
     for (let mask = 1; mask <= 7; mask++) {
