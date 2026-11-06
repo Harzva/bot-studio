@@ -38,13 +38,17 @@
   var scheduleUnsubscribe = null;
   var focusBefore = null;
   var selectedMeetingId = '';
+  var lastMeetingId = '';
   var selectedScheduleId = '';
+  var activeKind = 'meeting';
+  var groupChatIntent = false;
   var screen = 'home';
   var meetingTab = 'discussion';
-  var model = { revision: 0, bots: [], meetings: [], limits: { minParticipants: 2, maxParticipants: 8 } };
+  var model = { revision: 0, bots: [], meetings: [], groupChats: [], limits: { minParticipants: 2, maxParticipants: 8 } };
   var scheduleModel = { revision: 0, schedules: [], limits: {} };
   var meetingView = null;
   var newDraft = { title: '', topic: '', participantBotIds: [], chairBotId: '', timing: 'now', start: '' };
+  var groupChatDraft = { title: '', participantBotIds: [] };
   var proposalDrafts = Object.create(null);
   var meetingDrafts = Object.create(null);
   var statusMessage = '';
@@ -205,14 +209,18 @@
     var status = ['open', 'closing', 'closed'].indexOf(raw.status) >= 0 ? raw.status : 'closed';
     return {
       id: id(raw.id),
-      title: text(raw.title, tr('未命名会议',"Untitled meeting")),
+      title: text(raw.title, raw.kind === 'group-chat' ? tr('未命名群聊',"Untitled chat") : tr('未命名会议',"Untitled meeting")),
+      kind: raw.kind === 'group-chat' ? 'group-chat' : 'meeting',
       topic: text(raw.topic),
       temporaryBotIds: Array.isArray(raw.temporaryBotIds) ? raw.temporaryBotIds.map(id) : [],
+      permanentBotIds: Array.isArray(raw.permanentBotIds) ? raw.permanentBotIds.map(id) : [],
       participantBotIds: Array.isArray(raw.participantBotIds) ? raw.participantBotIds.map(id) : [],
+      participants: Array.isArray(raw.participants) ? raw.participants.map(normalizeBot).filter(Boolean) : [],
       chairBotId: id(raw.chairBotId),
       status: status,
       createdAt: raw.createdAt,
       closedAt: raw.closedAt,
+      lastMessageAt: raw.lastMessageAt,
       hasProposal: raw.hasProposal === true,
       activeRun: raw.activeRun && typeof raw.activeRun === 'object' ? normalizeRun(raw.activeRun) : null
     };
@@ -315,15 +323,28 @@
       if (!summary.id || meetings.some(function (item) { return item.id === summary.id; })) return;
       meetings.push(summary);
     });
+    var groupChats = [];
+    (Array.isArray(value.groupChats) ? value.groupChats : []).forEach(function (raw) {
+      var summary = normalizeSummary(raw);
+      if (!summary.id || groupChats.some(function (item) { return item.id === summary.id; })) return;
+      summary.kind = 'group-chat';
+      groupChats.push(summary);
+    });
     meetings.sort(function (a, b) {
       var at = new Date(a.createdAt || 0).getTime();
       var bt = new Date(b.createdAt || 0).getTime();
+      return (isNaN(bt) ? 0 : bt) - (isNaN(at) ? 0 : at);
+    });
+    groupChats.sort(function (a, b) {
+      var at = Number(a.lastMessageAt) || new Date(a.createdAt || 0).getTime();
+      var bt = Number(b.lastMessageAt) || new Date(b.createdAt || 0).getTime();
       return (isNaN(bt) ? 0 : bt) - (isNaN(at) ? 0 : at);
     });
     return {
       revision: Number.isSafeInteger(value.revision) ? value.revision : 0,
       bots: bots,
       meetings: meetings,
+      groupChats: groupChats,
       limits: normalizeLimits(value.limits)
     };
   }
@@ -412,6 +433,69 @@
 
   function meetingTitle(summary) {
     return summary ? text(summary.title, tr('未命名会议',"Untitled meeting")) : tr('未命名会议',"Untitled meeting");
+  }
+
+  function groupChatTitle(summary) {
+    return summary ? text(summary.title, tr('未命名群聊',"Untitled chat")) : tr('未命名群聊',"Untitled chat");
+  }
+
+  function isGroupSurface() {
+    return activeKind === 'group-chat';
+  }
+
+  function applySurfaceChrome() {
+    if (!dom.title) return;
+    var groupSurface = isGroupSurface();
+    dom.title.textContent = groupSurface ? tr('群聊',"Chats") : tr('会议室',"Meetings");
+    dom.subtitle.textContent = groupSurface
+      ? tr('与选定的 Bot 在本机聊天。',"Private chats with the Bots you choose.")
+      : tr('召集 Bot 讨论方案；结束后会议解散，记录和最终方案永久留档。',"Bring Bots together to discuss a plan. When the meeting ends, its transcript and final proposal remain archived.");
+    dom.indexTitle.textContent = groupSurface ? tr('群聊',"Chats") : tr('会议',"Meetings");
+    dom.newButton.textContent = tr('新建',"New");
+    dom.newButton.setAttribute('aria-label', groupSurface ? tr('新建群聊',"New chat") : tr('新建会议',"New meeting"));
+    if (dom.window) {
+      if (groupSurface) {
+        dom.window.setAttribute('role', 'region');
+        dom.window.setAttribute('aria-label', tr('群聊内容',"Chat conversation"));
+        dom.window.removeAttribute('aria-modal');
+        dom.close.setAttribute('aria-label', tr('返回当前聊天',"Return to the current chat"));
+        dom.close.title = tr('返回当前聊天',"Return to the current chat");
+      } else {
+        dom.window.setAttribute('role', 'dialog');
+        dom.window.setAttribute('aria-modal', 'true');
+        dom.window.removeAttribute('aria-label');
+        dom.close.setAttribute('aria-label', tr('关闭会议室',"Close Meetings"));
+        dom.close.title = tr('关闭',"Close");
+      }
+    }
+  }
+
+  function mountSurface() {
+    if (!dom.overlay) return;
+    var groupSurface = isGroupSurface();
+    var host = groupSurface ? document.getElementById('chat-panel') : null;
+    if (host) {
+      host.classList.add('ob-group-chat-host');
+      if (dom.overlay.parentNode !== host) host.appendChild(dom.overlay);
+      dom.overlay.classList.add('ob-group-chat-dialog');
+      dom.overlay.classList.remove('ob-group-chat-dialog-fallback');
+      return;
+    }
+    if (groupSurface) {
+      dom.overlay.classList.add('ob-group-chat-dialog-fallback');
+      dom.overlay.classList.remove('ob-group-chat-dialog');
+      if (dom.overlay.parentNode !== document.body) document.body.appendChild(dom.overlay);
+      return;
+    }
+    mountSurfaceToBody();
+  }
+
+  function mountSurfaceToBody() {
+    if (!dom.overlay) return;
+    var previousHost = dom.overlay.parentNode;
+    if (previousHost && previousHost.classList) previousHost.classList.remove('ob-group-chat-host');
+    dom.overlay.classList.remove('ob-group-chat-dialog', 'ob-group-chat-dialog-fallback');
+    if (dom.overlay.parentNode !== document.body) document.body.appendChild(dom.overlay);
   }
 
   function speakerName(message) {
@@ -560,7 +644,8 @@
     var aside = el('aside', 'ob-meetings-index');
     aside.setAttribute('aria-label', tr('会议列表',"Meeting list"));
     var indexHead = el('div', 'ob-meetings-index-head');
-    indexHead.appendChild(el('h3', 'ob-meetings-index-title', tr('会议',"Meetings")));
+    var indexTitle = el('h3', 'ob-meetings-index-title', tr('会议',"Meetings"));
+    indexHead.appendChild(indexTitle);
     var newButton = button('ob-meetings-new', 'ob-meetings-new', tr('新建',"New"));
     newButton.setAttribute('aria-label', tr('新建会议',"New meeting"));
     indexHead.appendChild(newButton);
@@ -578,10 +663,17 @@
     dom.status = status;
     dom.list = list;
     dom.main = main;
+    dom.title = title;
+    dom.subtitle = subtitle;
+    dom.indexTitle = indexTitle;
     dom.close = close;
     dom.newButton = newButton;
     close.addEventListener('click', closeDialog);
     newButton.addEventListener('click', function () {
+      if (isGroupSurface()) {
+        startNewGroupChat();
+        return;
+      }
       invalidateOperations();
       selectedMeetingId = '';
       selectedScheduleId = '';
@@ -602,6 +694,9 @@
   function renderList() {
     if (!dom.list) return;
     dom.list.replaceChildren();
+    if (isGroupSurface()) {
+      return;
+    }
     var openMeetings = model.meetings.filter(function (item) { return item.status !== 'closed'; });
     var closedMeetings = model.meetings.filter(function (item) { return item.status === 'closed'; });
     function group(title, items) {
@@ -645,6 +740,13 @@
     group(tr('进行中',"In progress"), openMeetings);
     group(tr('归档',"Archive"), closedMeetings);
     if (!model.meetings.length && !scheduleModel.schedules.length) dom.list.appendChild(el('p', 'ob-meetings-list-empty', tr('还没有会议记录',"No meeting records yet")));
+  }
+
+  function groupParticipantBots(summary) {
+    if (meetingView && meetingView.meeting && summary && meetingView.meeting.id === summary.id && Array.isArray(meetingView.participants) && meetingView.participants.length) return meetingView.participants;
+    if (summary && Array.isArray(summary.participants) && summary.participants.length) return summary.participants;
+    var ids = summary && Array.isArray(summary.participantBotIds) ? summary.participantBotIds : [];
+    return ids.map(botById).filter(Boolean);
   }
 
   function scheduleParticipantBots(schedule) {
@@ -747,6 +849,25 @@
       focusTarget(document.getElementById('ob-meetings-new-title'));
     });
     panel.appendChild(create);
+    if (mainError) panel.appendChild(el('p', 'ob-meetings-inline-error', mainError));
+    dom.main.appendChild(panel);
+  }
+
+  function renderEmptyGroupChat() {
+    var panel = el('section', 'ob-meetings-empty ob-group-chat-empty');
+    panel.appendChild(el('h3', 'ob-meetings-empty-title', tr('群聊',"Chats")));
+    panel.appendChild(el('p', 'ob-meetings-empty-note', tr('从左侧打开一个群聊，或新建群聊。',"Open a chat from the sidebar or start a new one.")));
+    var create = button('ob-group-chat-empty-create', 'ob-meetings-primary', tr('新建群聊',"New chat"));
+    create.addEventListener('click', startNewGroupChat);
+    panel.appendChild(create);
+    if (mainError) panel.appendChild(el('p', 'ob-meetings-inline-error', mainError));
+    dom.main.appendChild(panel);
+  }
+
+  function renderOpeningGroupChat() {
+    var panel = el('section', 'ob-meetings-empty ob-group-chat-opening');
+    panel.setAttribute('role', 'status');
+    panel.appendChild(el('p', 'ob-meetings-empty-note', tr('正在打开群聊…',"Opening chat…")));
     if (mainError) panel.appendChild(el('p', 'ob-meetings-inline-error', mainError));
     dom.main.appendChild(panel);
   }
@@ -917,6 +1038,161 @@
     dom.main.appendChild(panel);
   }
 
+  function startNewGroupChat() {
+    invalidateOperations();
+    activeKind = 'group-chat';
+    groupChatIntent = true;
+    selectedMeetingId = '';
+    selectedScheduleId = '';
+    meetingView = null;
+    closing = false;
+    screen = 'group-new';
+    groupChatDraft = { title: '', participantBotIds: [] };
+    mainError = '';
+    setStatus('');
+    render({ preserveInput: false });
+    focusTarget(document.getElementById('ob-group-chat-new-title'));
+  }
+
+  function renderNewGroupChat() {
+    var allowedBots = model.bots.filter(function (bot) { return !bot.unsupportedReason; });
+    var allowedIds = allowedBots.map(function (bot) { return bot.id; });
+    groupChatDraft.participantBotIds = groupChatDraft.participantBotIds.filter(function (botId) { return allowedIds.indexOf(botId) >= 0; });
+    var minimum = Math.max(2, model.limits.minParticipants);
+    var maximum = model.limits.maxParticipants;
+    var panel = el('form', 'ob-meetings-new-panel ob-group-chat-new-panel');
+    panel.id = 'ob-group-chat-new-form';
+    panel.addEventListener('submit', submitCreateGroupChat);
+
+    var top = el('div', 'ob-meetings-panel-heading');
+    top.appendChild(el('h3', '', tr('新建群聊',"New chat")));
+    top.appendChild(el('p', '', tr('选好 Bot 后即可进入群聊；创建时不会自动发送消息。',"Choose the Bots to include, then open the chat. Nothing is sent automatically.")));
+    panel.appendChild(top);
+
+    var titleField = el('div', 'ob-meetings-field');
+    var titleLabel = el('label', '', tr('群名（可选）',"Chat name (optional)"));
+    titleLabel.htmlFor = 'ob-group-chat-new-title';
+    var titleInput = el('input');
+    titleInput.id = 'ob-group-chat-new-title';
+    titleInput.maxLength = 120;
+    titleInput.autocomplete = 'off';
+    titleInput.placeholder = tr('例如：产品讨论',"e.g. Product discussion");
+    titleInput.value = groupChatDraft.title;
+    titleInput.addEventListener('input', function () { groupChatDraft.title = titleInput.value; });
+    wireComposition(titleInput);
+    titleField.append(titleLabel, titleInput);
+    panel.appendChild(titleField);
+
+    var membersField = el('fieldset', 'ob-meetings-field ob-group-chat-members-field');
+    membersField.appendChild(el('legend', '', tr('选择 Bot',"Choose Bots")));
+    membersField.appendChild(el('p', 'ob-meetings-field-note', tr('至少选择 ',"Choose at least ") + minimum + tr(' 个可用 Bot。最多 ' ," available Bots. Up to ") + maximum + tr(' 个。暂不可用的 Bot 不可选择。',". Unavailable Bots cannot be selected.")));
+    var participantList = el('div', 'ob-meetings-participant-options ob-group-chat-participant-options');
+    if (!allowedBots.length) participantList.appendChild(el('p', 'ob-meetings-muted', tr('当前没有可用的 Bot。',"No Bots are currently available.")));
+    var create = null;
+    var count = el('p', 'ob-meetings-field-note ob-group-chat-selected-count');
+    count.id = 'ob-group-chat-selected-count';
+    function syncAvailability() {
+      var chosen = groupChatDraft.participantBotIds.length;
+      count.textContent = countLabel(chosen, ' 个 Bot', 'Bot');
+      if (!create) return;
+      create.disabled = chosen < minimum || chosen > maximum || busy;
+    }
+    model.bots.forEach(function (bot, index) {
+      var label = el('label', 'ob-meetings-participant-option ob-group-chat-participant-option' + (bot.unsupportedReason ? ' is-disabled' : ''));
+      var check = el('input');
+      check.type = 'checkbox';
+      check.id = 'ob-group-chat-participant-' + index;
+      check.name = 'participantBotIds';
+      check.value = bot.id;
+      check.dataset.botId = bot.id;
+      check.checked = groupChatDraft.participantBotIds.indexOf(bot.id) >= 0;
+      check.disabled = !!bot.unsupportedReason || (!check.checked && groupChatDraft.participantBotIds.length >= maximum);
+      check.addEventListener('change', function () {
+        if (check.checked) {
+          if (groupChatDraft.participantBotIds.indexOf(bot.id) < 0) groupChatDraft.participantBotIds.push(bot.id);
+        } else {
+          groupChatDraft.participantBotIds = groupChatDraft.participantBotIds.filter(function (value) { return value !== bot.id; });
+        }
+        mainError = '';
+        render();
+      });
+      var copy = el('span', 'ob-meetings-participant-copy');
+      copy.appendChild(avatar(bot, 'mini'));
+      var words = el('span', 'ob-meetings-participant-words');
+      words.appendChild(el('strong', '', bot.name));
+      words.appendChild(el('span', '', bot.unsupportedReason ? tr('暂不可用 · ',"Unavailable · ") + reasonLabel(bot.unsupportedReason) : (bot.model || tr('可加入群聊',"Available for chats"))));
+      copy.appendChild(words);
+      label.append(check, copy);
+      participantList.appendChild(label);
+    });
+    membersField.append(count, participantList);
+    panel.appendChild(membersField);
+
+    var actions = el('div', 'ob-meetings-form-actions');
+    var cancel = button('ob-group-chat-new-cancel', 'ob-meetings-secondary', tr('取消',"Cancel"));
+    cancel.addEventListener('click', function () { screen = 'home'; mainError = ''; render({ preserveInput: false }); });
+    create = button('ob-group-chat-create', 'ob-meetings-primary', tr('创建并进入群聊',"Create and open chat"));
+    create.type = 'submit';
+    syncAvailability();
+    actions.append(cancel, create);
+    panel.appendChild(actions);
+    if (mainError) panel.appendChild(el('p', 'ob-meetings-inline-error', mainError));
+    dom.main.appendChild(panel);
+  }
+
+  function submitCreateGroupChat(event) {
+    event.preventDefault();
+    if (busy) return;
+    var participantBotIds = groupChatDraft.participantBotIds.slice();
+    var minimum = Math.max(2, model.limits.minParticipants);
+    var maximum = model.limits.maxParticipants;
+    if (participantBotIds.length < minimum || participantBotIds.length > maximum) {
+      mainError = tr('请选择至少 2 个可用 Bot。',"Choose at least two available Bots.");
+      render();
+      return;
+    }
+    var args = {
+      kind: 'group-chat',
+      participantBotIds: participantBotIds,
+      requestId: requestId('group-chat')
+    };
+    var title = text(groupChatDraft.title).trim();
+    if (title) args.title = title;
+    var operation = beginOperation('group-chat-create', '');
+    mainError = '';
+    setStatus(tr('正在创建群聊…',"Creating chat…"));
+    render();
+    call('meetingCreate', args).then(function (result) {
+      if (!isCurrentOperation(operation)) return;
+      var chatId = id(result && result.meetingId);
+      endOperation(operation);
+      if (!chatId) {
+        mainError = tr('未能打开新群聊，请重试。',"Could not open the new chat. Try again.");
+        setStatus(mainError, 'error');
+        render();
+        return;
+      }
+      selectedMeetingId = chatId;
+      selectedScheduleId = '';
+      activeKind = 'group-chat';
+      groupChatIntent = true;
+      screen = 'home';
+      meetingView = null;
+      closing = false;
+      groupChatDraft = { title: '', participantBotIds: [] };
+      viewEpoch += 1;
+      setStatus(result && result.duplicate ? tr('已打开群聊。',"Chat opened.") : tr('群聊已创建。',"Chat created."), 'ok');
+      render();
+      loadState(lifeEpoch, true);
+    }).catch(function (error) {
+      if (!isCurrentOperation(operation)) return;
+      endOperation(operation);
+      mainError = text(error && error.message, tr('创建群聊失败。',"Failed to create chat."));
+      setStatus(mainError, 'error');
+      render();
+    });
+  }
+
   function renderParticipants(summary) {
     var section = el('section', 'ob-meetings-participant-strip');
     section.setAttribute('aria-label', tr('参会 Bot',"Participants"));
@@ -954,11 +1230,12 @@
     return banner;
   }
 
-  function renderMessages() {
+  function renderMessages(options) {
+    options = options || {};
     var list = el('div', 'ob-meetings-messages');
-    list.id = 'ob-meetings-messages';
+    list.id = options.id || 'ob-meetings-messages';
     if (!meetingView.messages.length) {
-      list.appendChild(el('p', 'ob-meetings-chat-empty', tr('会议还没有发言。先告诉 Bot 你希望解决的问题。',"No messages yet. Tell the Bots what you want to resolve.")));
+      list.appendChild(el('p', 'ob-meetings-chat-empty', options.emptyText || tr('会议还没有发言。先告诉 Bot 你希望解决的问题。',"No messages yet. Tell the Bots what you want to resolve.")));
       return list;
     }
     meetingView.messages.forEach(function (message) {
@@ -1017,6 +1294,92 @@
     composer.append(input, send);
     section.appendChild(composer);
     return section;
+  }
+
+  function renderGroupChatMembers(summary) {
+    var section = el('section', 'ob-meetings-participant-strip ob-group-chat-members');
+    section.setAttribute('aria-label', tr('群聊成员',"Chat members"));
+    groupParticipantBots(summary).forEach(function (bot) {
+      var member = el('div', 'ob-group-chat-member');
+      member.appendChild(avatar(bot, 'mini'));
+      member.appendChild(el('strong', '', bot.name));
+      section.appendChild(member);
+    });
+    return section;
+  }
+
+  function renderGroupChatRunBanner(summary) {
+    var run = currentActiveRun();
+    if (!run || !hasActiveRun()) return null;
+    var banner = el('div', 'ob-meetings-run-banner ob-group-chat-run-banner');
+    banner.dataset.runId = run.runId;
+    banner.dataset.runStatus = run.status;
+    var bot = botById(run.currentBotId || run.botId || run.speakerBotId);
+    var copy = el('div', 'ob-meetings-run-copy');
+    copy.appendChild(el('strong', '', run.stopping ? tr('正在停止',"Stopping") : tr('正在回复',"Replying")));
+    copy.appendChild(el('span', '', bot ? bot.name : tr('群成员正在回复',"A chat member is replying")));
+    if (run.progress) copy.appendChild(el('span', '', run.progress));
+    banner.appendChild(copy);
+    var stop = button('ob-group-chat-stop-run', 'ob-meetings-stop', tr('停止回复',"Stop reply"));
+    stop.disabled = busy || !run.runId || run.stopping || summary.status !== 'open';
+    stop.addEventListener('click', function () { stopRun(run.runId); });
+    banner.appendChild(stop);
+    return banner;
+  }
+
+  function renderGroupChatComposer(summary) {
+    var composer = el('form', 'ob-meetings-composer ob-group-chat-composer');
+    var input = el('textarea');
+    input.id = 'ob-group-chat-composer-input';
+    input.rows = 1;
+    input.maxLength = 8000;
+    input.setAttribute('aria-label', tr('给群聊发消息',"Message this chat"));
+    input.placeholder = summary.status === 'open' ? tr('给群聊发消息…',"Message this chat…") : tr('群聊已关闭',"This chat is closed");
+    input.disabled = summary.status !== 'open' || busy || closing || hasActiveRun();
+    var draft = meetingDrafts[summary.id];
+    input.value = draft === undefined ? '' : draft;
+    input.addEventListener('input', function () { meetingDrafts[summary.id] = input.value; });
+    input.addEventListener('keydown', function (event) {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        composer.requestSubmit ? composer.requestSubmit() : sendMessage(input.value);
+      }
+    });
+    wireComposition(input);
+    var send = button('ob-group-chat-send', 'ob-meetings-primary', tr('发送',"Send"));
+    send.type = 'submit';
+    send.disabled = summary.status !== 'open' || busy || closing || hasActiveRun();
+    composer.addEventListener('submit', function (event) {
+      event.preventDefault();
+      sendMessage(input.value);
+    });
+    composer.append(input, send);
+    return composer;
+  }
+
+  function renderGroupChat(summary) {
+    var panel = el('section', 'ob-meetings-meeting ob-group-chat');
+    panel.id = 'ob-group-chat-detail';
+    panel.setAttribute('aria-label', tr('群聊',"Group chat"));
+    var head = el('header', 'ob-meetings-meeting-head ob-group-chat-head');
+    var copy = el('div', 'ob-meetings-meeting-copy');
+    copy.appendChild(el('h3', '', groupChatTitle(summary)));
+    copy.appendChild(el('span', 'ob-meetings-meeting-meta', countLabel(groupParticipantBots(summary).length, ' 个 Bot', 'Bot')));
+    head.appendChild(copy);
+    panel.appendChild(head);
+    panel.appendChild(renderGroupChatMembers(summary));
+    var runBanner = renderGroupChatRunBanner(summary);
+    if (runBanner) panel.appendChild(runBanner);
+    var runError = latestFailedRunError();
+    if (runError) panel.appendChild(el('p', 'ob-meetings-run-error ob-group-chat-run-error', runError));
+    if (mainError && mainError !== runError) panel.appendChild(el('p', 'ob-meetings-inline-error ob-group-chat-error', mainError));
+    panel.appendChild(renderMessages({
+      id: 'ob-group-chat-messages',
+      emptyText: tr('这里还没有消息。发送第一条消息开始群聊。',"No messages yet. Send the first message to start the chat.")
+    }));
+    panel.appendChild(renderGroupChatComposer(summary));
+    dom.main.appendChild(panel);
   }
 
   function renderProposal(summary) {
@@ -1081,6 +1444,10 @@
       return;
     }
     var summary = view.meeting;
+    if (summary.kind === 'group-chat') {
+      renderGroupChat(summary);
+      return;
+    }
     var panel = el('section', 'ob-meetings-meeting');
     var head = el('header', 'ob-meetings-meeting-head');
     var copy = el('div', 'ob-meetings-meeting-copy');
@@ -1119,10 +1486,15 @@
 
   function render(options) {
     if (!dom.main) return;
+    mountSurface();
+    applySurfaceChrome();
     var inputState = !(options && options.preserveInput === false) ? captureInputState() : null;
     renderList();
     dom.main.replaceChildren();
-    if (screen === 'new') renderNewMeeting();
+    if (screen === 'group-new' && activeKind === 'group-chat') renderNewGroupChat();
+    else if (screen === 'new') renderNewMeeting();
+    else if (isGroupSurface() && selectedMeetingId && !meetingView) renderOpeningGroupChat();
+    else if (activeKind === 'group-chat' && !selectedMeetingId) renderEmptyGroupChat();
     else if (screen === 'schedule' && selectedScheduleId) {
       var schedule = scheduleModel.schedules.find(function (item) { return item.id === selectedScheduleId; });
       if (schedule) dom.main.appendChild(renderScheduleDetail(schedule));
@@ -1136,23 +1508,60 @@
 
   function loadState(epoch, preserveStatus) {
     var read = ++stateReadSeq;
-    if (!preserveStatus) setStatus(tr('正在读取会议记录…',"Loading meeting records…"));
+    var loadingMessage = isGroupSurface() ? tr('正在读取群聊…',"Loading chats…") : tr('正在读取会议记录…',"Loading meeting records…");
+    if (!preserveStatus) setStatus(loadingMessage);
     return call('meetingState').then(function (value) {
       if (!open || epoch !== lifeEpoch || read !== stateReadSeq) return null;
+      var wasPending = activeKind === 'pending';
       model = normalizeState(value);
-      if (selectedMeetingId && !model.meetings.some(function (item) { return item.id === selectedMeetingId; })) {
-        selectedMeetingId = '';
-        meetingView = null;
-        screen = 'home';
+      if (selectedMeetingId) {
+        var foundGroupChat = model.groupChats.some(function (item) { return item.id === selectedMeetingId; });
+        var foundMeeting = model.meetings.some(function (item) { return item.id === selectedMeetingId; });
+        if (foundGroupChat) {
+          activeKind = 'group-chat';
+          groupChatIntent = true;
+          selectedScheduleId = '';
+          if (screen === 'opening') screen = 'home';
+        } else if (foundMeeting && groupChatIntent) {
+          selectedMeetingId = '';
+          meetingView = null;
+          activeKind = 'group-chat';
+          screen = 'home';
+          mainError = tr('这个群聊暂时不可用。',"This chat is unavailable.");
+        } else if (foundMeeting) {
+          activeKind = 'meeting';
+          groupChatIntent = false;
+          lastMeetingId = selectedMeetingId;
+          if (screen === 'opening') screen = 'home';
+        } else if (activeKind === 'pending' || activeKind === 'group-chat') {
+          var expectedGroupChat = groupChatIntent;
+          selectedMeetingId = '';
+          meetingView = null;
+          screen = 'home';
+          if (expectedGroupChat) {
+            activeKind = 'group-chat';
+            mainError = tr('找不到这个群聊。',"This chat could not be found.");
+          } else if (activeKind === 'pending') {
+            activeKind = 'meeting';
+            groupChatIntent = false;
+          }
+        } else {
+          selectedMeetingId = '';
+          meetingView = null;
+          screen = 'home';
+        }
       }
-      if (!selectedMeetingId && screen !== 'new' && screen !== 'schedule') screen = 'home';
-      if (statusMessage === tr('正在读取会议记录…',"Loading meeting records…")) setStatus('');
+      if (!selectedMeetingId && screen !== 'new' && screen !== 'schedule' && screen !== 'group-new') screen = 'home';
+      if (statusMessage === loadingMessage) setStatus('');
       render();
+      if (wasPending && activeKind === 'meeting') loadSchedules(epoch, true);
       if (selectedMeetingId) return loadMeeting(selectedMeetingId, viewEpoch);
       return model;
     }).catch(function (error) {
       if (!open || epoch !== lifeEpoch || read !== stateReadSeq) return null;
-      mainError = combinedError(text(error && error.message, tr('读取会议记录失败。',"Failed to load meeting records.")));
+      mainError = isGroupSurface()
+        ? text(error && error.message, tr('读取群聊失败。',"Failed to load chats."))
+        : combinedError(text(error && error.message, tr('读取会议记录失败。',"Failed to load meeting records.")));
       setStatus(mainError, 'error');
       render();
       return null;
@@ -1190,10 +1599,29 @@
     var targetId = id(meetingId);
     if (!targetId) return Promise.resolve(null);
     var read = ++meetingReadSeq;
-    setStatus(tr('正在读取会议…',"Loading meeting…"));
+    setStatus(isGroupSurface() ? tr('正在读取群聊…',"Loading chat…") : tr('正在读取会议…',"Loading meeting…"));
     return call('meetingView', { meetingId: targetId }).then(function (value) {
       if (!open || epoch !== viewEpoch || targetId !== selectedMeetingId || read !== meetingReadSeq) return null;
-      meetingView = normalizeMeeting(value);
+      var loadedView = normalizeMeeting(value);
+      if (groupChatIntent && loadedView.meeting.kind !== 'group-chat') {
+        selectedMeetingId = '';
+        meetingView = null;
+        activeKind = 'group-chat';
+        screen = 'home';
+        mainError = tr('这个群聊暂时不可用。',"This chat is unavailable.");
+        setStatus(mainError, 'error');
+        render();
+        return null;
+      }
+      meetingView = loadedView;
+      if (meetingView.meeting.kind === 'group-chat') {
+        activeKind = 'group-chat';
+        groupChatIntent = true;
+      } else if (activeKind === 'pending') {
+        activeKind = 'meeting';
+        groupChatIntent = false;
+      }
+      if (activeKind === 'meeting') lastMeetingId = targetId;
       if (meetingView.meeting.status === 'closed') closing = false;
       else if (meetingView.meeting.status === 'closing') closing = true;
       else if (meetingView.meeting.status === 'open') closing = false;
@@ -1201,13 +1629,15 @@
       if (meetingView.proposal && meetingView.proposal.text && !Object.prototype.hasOwnProperty.call(proposalDrafts, currentMeetingId)) {
         proposalDrafts[currentMeetingId] = meetingView.proposal.text;
       }
-      mainError = combinedError(latestFailedRunError());
+      mainError = activeKind === 'group-chat' ? latestFailedRunError() : combinedError(latestFailedRunError());
       setStatus('');
       render();
       return meetingView;
     }).catch(function (error) {
       if (!open || epoch !== viewEpoch || targetId !== selectedMeetingId || read !== meetingReadSeq) return null;
-      mainError = combinedError(text(error && error.message, tr('读取会议失败。',"Failed to load meeting.")));
+      mainError = isGroupSurface()
+        ? text(error && error.message, tr('读取群聊失败。',"Failed to load chat."))
+        : combinedError(text(error && error.message, tr('读取会议失败。',"Failed to load meeting.")));
       setStatus(mainError, 'error');
       render();
       return null;
@@ -1217,6 +1647,9 @@
   function selectMeeting(meetingId) {
     invalidateOperations();
     selectedMeetingId = id(meetingId);
+    lastMeetingId = selectedMeetingId;
+    activeKind = 'meeting';
+    groupChatIntent = false;
     selectedScheduleId = '';
     meetingView = null;
     closing = false;
@@ -1230,6 +1663,8 @@
 
   function selectSchedule(scheduleId) {
     invalidateOperations();
+    activeKind = 'meeting';
+    groupChatIntent = false;
     selectedScheduleId = id(scheduleId);
     selectedMeetingId = '';
     meetingView = null;
@@ -1237,6 +1672,21 @@
     screen = 'schedule';
     mainError = scheduleError;
     render({ preserveInput: false });
+  }
+
+  function selectGroupChat(groupChatId) {
+    invalidateOperations();
+    selectedMeetingId = id(groupChatId);
+    selectedScheduleId = '';
+    activeKind = 'group-chat';
+    groupChatIntent = true;
+    meetingView = null;
+    closing = false;
+    screen = 'home';
+    mainError = '';
+    viewEpoch += 1;
+    render({ preserveInput: false });
+    loadMeeting(selectedMeetingId, viewEpoch);
   }
 
   function submitCreate(event) {
@@ -1354,7 +1804,7 @@
     meetingDrafts[meetingId] = '';
     var operation = beginOperation('send', meetingId);
     mainError = '';
-    setStatus(tr('正在请求 Bot 发言…',"Requesting a Bot response…"));
+    setStatus(activeKind === 'group-chat' ? tr('正在发送消息…',"Sending message…") : tr('正在请求 Bot 发言…',"Requesting a Bot response…"));
     render({ preserveInput: false });
     call('meetingSend', { meetingId: meetingId, text: body, requestId: requestId('send') }).then(function () {
       if (!isCurrentOperation(operation)) return;
@@ -1365,7 +1815,7 @@
       if (!isCurrentOperation(operation)) return;
       endOperation(operation);
       meetingDrafts[meetingId] = body;
-      mainError = text(error && error.message, tr('发送失败，会议仍可继续。',"Send failed. The meeting can continue."));
+      mainError = text(error && error.message, activeKind === 'group-chat' ? tr('发送失败，请重试。',"Message failed to send. Try again.") : tr('发送失败，会议仍可继续。',"Send failed. The meeting can continue."));
       setStatus(mainError, 'error');
       render();
     });
@@ -1375,17 +1825,17 @@
     if (!meetingView || !meetingView.meeting || !runId || busy) return;
     var meetingId = meetingView.meeting.id;
     var operation = beginOperation('stop', meetingId);
-    setStatus(tr('正在停止这一轮…',"Stopping this round…"));
+    setStatus(activeKind === 'group-chat' ? tr('正在停止回复…',"Stopping reply…") : tr('正在停止这一轮…',"Stopping this round…"));
     render();
     call('meetingStop', { meetingId: meetingId, runId: id(runId) }).then(function () {
       if (!isCurrentOperation(operation)) return;
       endOperation(operation);
-      setStatus(tr('已请求停止。',"Stop requested."), 'ok');
+      setStatus(activeKind === 'group-chat' ? tr('已请求停止回复。',"Stop requested.") : tr('已请求停止。',"Stop requested."), 'ok');
       loadMeeting(meetingId, viewEpoch);
     }).catch(function (error) {
       if (!isCurrentOperation(operation)) return;
       endOperation(operation);
-      mainError = text(error && error.message, tr('停止失败。',"Failed to stop."));
+      mainError = text(error && error.message, activeKind === 'group-chat' ? tr('停止回复失败。',"Could not stop the reply.") : tr('停止失败。',"Failed to stop."));
       setStatus(mainError, 'error');
       render();
     });
@@ -1470,8 +1920,9 @@
     loadSchedules(lifeEpoch, true);
   }
 
-  function closeDialog() {
+  function closeDialog(options) {
     if (!open) return;
+    options = options || {};
     open = false;
     lifeEpoch += 1;
     viewEpoch += 1;
@@ -1487,9 +1938,10 @@
     if (dom.overlay) {
       dom.overlay.hidden = true;
       dom.overlay.setAttribute('aria-hidden', 'true');
+      mountSurfaceToBody();
     }
     setStatus('');
-    var target = focusBefore && focusBefore.isConnected ? focusBefore : null;
+    var target = options.restoreFocus === false ? null : (focusBefore && focusBefore.isConnected ? focusBefore : null);
     focusBefore = null;
     focusTarget(target);
   }
@@ -1501,10 +1953,43 @@
     focusBefore = options.opener || document.activeElement;
     open = true;
     lifeEpoch += 1;
-    selectedMeetingId = id(options.meetingId || selectedMeetingId);
-    if (selectedMeetingId) selectedScheduleId = '';
-    else if (options.scheduleId) selectedScheduleId = id(options.scheduleId);
-    screen = options.newMeeting ? 'new' : (selectedMeetingId ? 'home' : (selectedScheduleId ? 'schedule' : 'home'));
+    viewEpoch += 1;
+    stateReadSeq += 1;
+    meetingReadSeq += 1;
+    scheduleReadSeq += 1;
+    var explicitMeeting = Object.prototype.hasOwnProperty.call(options, 'meetingId');
+    if (options.newGroupChat) {
+      activeKind = 'group-chat';
+      groupChatIntent = true;
+      selectedMeetingId = '';
+      selectedScheduleId = '';
+      groupChatDraft = { title: '', participantBotIds: [] };
+      screen = 'group-new';
+    } else if (explicitMeeting) {
+      selectedMeetingId = id(options.meetingId);
+      selectedScheduleId = '';
+      groupChatIntent = !!options.groupChat;
+      activeKind = selectedMeetingId ? (groupChatIntent ? 'group-chat' : 'pending') : 'meeting';
+      screen = selectedMeetingId ? 'opening' : 'home';
+    } else if (options.newMeeting) {
+      activeKind = 'meeting';
+      groupChatIntent = false;
+      selectedMeetingId = '';
+      selectedScheduleId = '';
+      screen = 'new';
+    } else if (options.scheduleId) {
+      activeKind = 'meeting';
+      groupChatIntent = false;
+      selectedMeetingId = '';
+      selectedScheduleId = id(options.scheduleId);
+      screen = 'schedule';
+    } else {
+      activeKind = 'meeting';
+      groupChatIntent = false;
+      selectedMeetingId = lastMeetingId;
+      if (selectedMeetingId) selectedScheduleId = '';
+      screen = selectedMeetingId ? 'home' : (selectedScheduleId ? 'schedule' : 'home');
+    }
     meetingTab = options.tab === 'proposal' ? 'proposal' : 'discussion';
     meetingView = null;
     mainError = '';
@@ -1517,8 +2002,11 @@
     render();
     var epoch = lifeEpoch;
     loadState(epoch);
-    loadSchedules(epoch, true);
-    setTimeout(function () { focusTarget(dom.close); }, 0);
+    if (activeKind === 'meeting') loadSchedules(epoch, true);
+    setTimeout(function () {
+      if (activeKind === 'group-chat' && screen === 'group-new') focusTarget(document.getElementById('ob-group-chat-new-title'));
+      else focusTarget(dom.close);
+    }, 0);
   }
 
   function init(options) {
@@ -1552,6 +2040,7 @@
     getState: function () { return JSON.parse(JSON.stringify(model)); },
     getSchedules: function () { return JSON.parse(JSON.stringify(scheduleModel)); },
     refresh: handleChanged,
-    getMeeting: function () { return meetingView ? JSON.parse(JSON.stringify(meetingView)) : null; }
+    getMeeting: function () { return meetingView ? JSON.parse(JSON.stringify(meetingView)) : null; },
+    isGroupChatOpen: function () { return open && activeKind === 'group-chat'; }
   };
 })(window);

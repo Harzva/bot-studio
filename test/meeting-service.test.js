@@ -38,6 +38,89 @@ function make(service, requestId = 'create_one', title = '产品会议', partici
 function send(service, meetingId, requestId = 'round_one', text = 'QUESTION') { return service.send({ meetingId, requestId, text }); }
 const content = input => input.messages.map(message => message.content).join('\n');
 const transcript = input => JSON.parse(input.messages.at(-1).content).transcript;
+
+test('personal groups are explicitly typed, persist separately from legacy meetings and create without model calls', async t => {
+  const f = await fixture(t);
+  const meeting = await make(f.service);
+  const request = { kind: 'group-chat', participantBotIds: ['beta', 'alpha'], requestId: 'group_create' };
+  const [group, retry] = await Promise.all([f.service.create(request), f.service.create(request)]);
+  assert.deepEqual(retry, { meetingId: group.meetingId, duplicate: true });
+  await assert.rejects(f.service.create({ ...request, title: 'Different' }), { code: 'MEETING_REQUEST_CONFLICT' });
+  await assert.rejects(make(f.service, request.requestId), { code: 'MEETING_REQUEST_CONFLICT' });
+  const persisted = saved(f);
+  assert.equal(Object.hasOwn(persisted.meetings[0], 'kind'), false);
+  assert.equal(persisted.meetings[1].kind, 'group-chat');
+  assert.deepEqual(persisted.meetings[1].messages, []);
+  const expectedTitle = [f.host.bots[1].name, f.host.bots[0].name].join('、');
+  f.host.bots[1].name = 'Renamed';
+  await f.reopen();
+  const state = f.service.state();
+  assert.deepEqual(state.meetings.map(room => room.id), [meeting.meetingId]);
+  assert.deepEqual(state.groupChats.map(room => room.id), [group.meetingId]);
+  assert.deepEqual(f.service.view({ meetingId: group.meetingId }).meeting, state.groupChats[0]);
+  assert.equal(state.groupChats[0].title, expectedTitle);
+  assert.deepEqual(state.groupChats[0].participantBotIds, ['beta', 'alpha']);
+  assert.deepEqual(await f.service.create(request), retry);
+  assert.equal(f.host.calls.length, 0);
+});
+
+test('personal group turns retain only group history, can stop and continue, and never auto-finish', async t => {
+  const pending = deferred();
+  const f = await fixture(t, input => {
+    assert.equal(input.scope.orgSpaceId, null);
+    assert.deepEqual(input.bot.messages, []);
+    assert.doesNotMatch(content(input), /UNRELATED_PRIVATE_HISTORY/);
+    assert.match(input.messages[0].content, /本机群聊.*禁止调用工具/);
+    if (transcript(input).at(-1).text === 'WAIT') return pending.promise;
+    return { text: 'reply from ' + input.bot.id };
+  });
+  f.host.bots[0].messages = [{ content: 'UNRELATED_PRIVATE_HISTORY' }];
+  const group = await f.service.create({ kind: 'group-chat', participantBotIds: ['alpha', 'beta'],
+    title: '讨论组', requestId: 'group_create' });
+  const meetingId = group.meetingId;
+  const waitingRun = send(f.service, meetingId, 'first', 'WAIT');
+  await tick();
+  f.service.stop({ meetingId, runId: waitingRun.runId });
+  pending.resolve({ text: 'LATE' });
+  assert.equal((await f.service.wait(waitingRun.runId)).status, 'cancelled');
+  assert.equal(f.host.calls.length, 1);
+  for (let turn = 0; turn < 4; turn++) {
+    const run = send(f.service, meetingId, 'turn_' + turn, 'message ' + turn);
+    assert.equal((await f.service.wait(run.runId)).status, 'done');
+    assert.equal(send(f.service, meetingId, 'turn_' + turn, 'message ' + turn).duplicate, true);
+  }
+  assert.deepEqual(f.host.calls.slice(1).map(call => call.bot.id), Array(4).fill(['alpha', 'beta']).flat());
+  assert.equal(transcript(f.host.calls.at(-1)).length, 12);
+  assert.throws(() => f.service.finish({ meetingId, requestId: 'finish_group' }), { code: 'GROUP_FINISH_UNSUPPORTED' });
+  assert.throws(() => f.service.finish({ meetingId, requestId: 'finish_manually', proposalText: 'manual' }), { code: 'GROUP_FINISH_UNSUPPORTED' });
+  assert.throws(() => f.service.joinTemporary({ meetingId, botId: 'other', sessionId: 'guest' }), { code: 'GROUP_FIXED_MEMBERS' });
+  await f.reopen();
+  const view = f.service.view({ meetingId });
+  assert.equal(view.meeting.kind, 'group-chat');
+  assert.equal(view.meeting.title, '讨论组');
+  assert.equal(view.meeting.status, 'open');
+  assert.equal(view.proposal, null);
+  assert.equal(view.messages.length, 13);
+  assert(!view.messages.some(message => message.text === 'LATE'));
+});
+
+test('personal group creation rejects unsupported, duplicate and unknown members, kinds and fields', async t => {
+  const f = await fixture(t);
+  f.host.bots[2].executionLocation = 'remote';
+  const request = { kind: 'group-chat', participantBotIds: ['alpha', 'beta'], requestId: 'group_check' };
+  for (const [extra, code] of [
+    [{ participantBotIds: ['alpha'] }, 'MEETING_INVALID_MEMBERS'],
+    [{ participantBotIds: ['alpha', 'alpha'] }, 'MEETING_INVALID_MEMBERS'],
+    [{ participantBotIds: ['alpha', 'other'] }, 'MEETING_EXECUTOR_UNSUPPORTED'],
+    [{ participantBotIds: ['alpha', 'missing'] }, 'MEETING_BOT_CHANGED'],
+    [{ kind: 'unknown' }, 'MEETING_INVALID_INPUT'],
+    [{ spaceId: 'fake' }, 'MEETING_INVALID_INPUT'],
+    [{ chairBotId: 'other' }, 'MEETING_INVALID_INPUT']
+  ]) await assert.rejects(f.service.create({ ...request, ...extra }), { code });
+  assert.deepEqual(f.service.state().groupChats, []);
+  assert.deepEqual(f.service.state().meetings, []);
+  assert.equal(f.host.calls.length, 0);
+});
 function saved(f) { return JSON.parse(fs.readFileSync(path.join(f.home, FILE_NAME), 'utf8')); }
 function rewrite(f, value) { fs.writeFileSync(path.join(f.home, FILE_NAME), JSON.stringify(value), { mode: 0o600 }); }
 
