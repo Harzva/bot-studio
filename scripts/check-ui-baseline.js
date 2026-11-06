@@ -16,6 +16,7 @@ const LIMIT = 8 * 1024 * 1024;
 // 49a6b8ffef74db6b8ce10c66a8979775b3bd56c280af5f42086cd0f5a75db60b.
 // R5 local source anchor: 88ea39c1bc774b6debdaeef27507e516c151252d; source
 // dfecfaeb77d46ecc9c7342c4b8e19774c77f0c0c0f74c754825f0632f7c3c1d5.
+// R9 desktop sidebar acceptance: /Volumes/T7/Builds/openbot-formal-sidebar-avatar-20261106/evidence/source-org-final/sidebar-ui-report.json.
 // R8 contact avatar and sidebar interactions: /Volumes/T7/Builds/openbot-sidebar-contact-check.JSoWg7ul/source-evidence/sidebar-ui-report.json.
 // R7 source-Electron evidence: /Volumes/T7/Builds/openbot-avatar-r7-20261106/full-source.PzTzpX/evidence/sidebar-ui-report.json.
 // Four focused checks passed for the actual avatar footer, compact header and retained sidebar flows.
@@ -37,10 +38,10 @@ const LIMIT = 8 * 1024 * 1024;
 // never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-account-avatar-clean-sidebar-20261106-r8-local-candidate",
-  "uiSourceCommit": "fca0b042fe6be303dcbe92268da91fedfd0c1826",
-  "kernelSourceCommit": "fca0b042fe6be303dcbe92268da91fedfd0c1826",
-  "installedSourceSha256": "d050b780b064062a3601f5066974271cc49d71b95bbe3b623fc84a2f248ff7b3"
+  "id": "openbot-organized-bot-sidebar-20261106-r9-local-candidate",
+  "uiSourceCommit": "6acc25b6f018d0b59a78dfe8fc11e5a3aece39b2",
+  "kernelSourceCommit": "6acc25b6f018d0b59a78dfe8fc11e5a3aece39b2",
+  "installedSourceSha256": "eee08e5452bdf4b3ab5c203f1754ad330ff280554c7408767d272f488976ea24"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
