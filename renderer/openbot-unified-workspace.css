@@ -204,7 +204,7 @@
 #sidebar[data-navigation-mode='focused'] > [data-openbot-unified-workspace-sidebar],
 body[data-sidebar-navigation-mode='focused'] #sidebar > [data-openbot-unified-workspace-sidebar] { flex:0 0 auto; }
 #sidebar[data-navigation-mode='focused'] .ouw-sidebar,
-body[data-sidebar-navigation-mode='focused'] #sidebar .ouw-sidebar { padding:3px 7px 0; border:0; }
+body[data-sidebar-navigation-mode='focused'] #sidebar .ouw-sidebar { padding:0 7px; border:0; }
 #sidebar[data-navigation-mode='focused'] .ouw-switcher,
 #sidebar[data-navigation-mode='focused'] .ouw-context,
 body[data-sidebar-navigation-mode='focused'] #sidebar .ouw-switcher,

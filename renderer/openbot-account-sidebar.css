@@ -1,86 +1,69 @@
 #sidebar .ob-sidebar-window-space { display: none; }
 .desktop #sidebar .ob-sidebar-window-space {
   display: block;
-  flex: 0 0 42px;
+  flex: 0 0 32px;
+  width: 100%;
+  height: 32px;
+  min-height: 32px;
   -webkit-app-region: drag;
 }
 #sidebar .ob-sidebar-account-footer {
   flex: 0 0 auto;
   margin-top: auto;
-  padding: 1px 8px 8px;
+  padding: 6px 8px max(6px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--border-soft);
 }
-#sidebar > .ob-sidebar-brand {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  min-width: 0;
-  min-height: 38px;
-  padding: 7px 14px 6px;
-  gap: 7px;
-  border-bottom: 1px solid var(--border-soft);
-  -webkit-app-region: no-drag;
-}
-#sidebar > .ob-sidebar-brand .logo,
-#sidebar > .ob-sidebar-brand .logo img,
-#sidebar > .ob-sidebar-brand .logo svg {
-  width: 20px;
-  height: 18px;
-  flex-basis: 20px;
-}
-#sidebar > .ob-sidebar-brand .name { color: var(--text-2); font-size: 12px; font-weight: 600; }
-#sidebar > .ob-sidebar-brand #app-ver { margin-inline-start: auto; color: var(--text-3); font-size: 10px; white-space: nowrap; }
 #sidebar .side-navigation:has(> #btn-hidden-bots[hidden]:only-child) { display: none; }
 #ob-sidebar-account { min-width: 0; }
 #ob-sidebar-account .ob-account-trigger {
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  min-height: 44px;
-  padding: 5px 7px;
+  justify-content: center;
+  width: 32px;
+  min-width: 32px;
+  min-height: 34px;
+  padding: 2px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   color: var(--text);
   font: inherit;
-  text-align: start;
+  text-align: center;
   cursor: pointer;
   -webkit-app-region: no-drag;
 }
 #ob-sidebar-account .ob-account-trigger:is(:hover, [aria-expanded='true']):not(:disabled) { background: var(--bg-hover); }
-#ob-sidebar-account .ob-account-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#ob-sidebar-account .ob-account-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #ob-sidebar-account .ob-account-trigger:disabled { cursor: default; }
-.ob-account-avatar {
+#ob-sidebar-account .ob-account-avatar {
   display: grid;
   place-items: center;
   flex: 0 0 30px;
   width: 30px;
   height: 30px;
+  overflow: hidden;
   border-radius: 50%;
-  background: var(--mac-inset);
-  color: var(--text-2);
+  background: var(--accent-soft);
+  color: var(--accent);
   font-size: 14px;
   font-weight: 600;
+  line-height: 1;
 }
-[data-account-state='connected'] .ob-account-avatar { background: var(--accent-soft); color: var(--accent); }
+#ob-sidebar-account .ob-account-avatar[data-avatar-kind='initial'] { background: var(--accent); color: var(--accent-ink, #fff); }
+#ob-sidebar-account .ob-account-avatar[data-avatar-kind='image'] { background: var(--bg-hover); color: var(--text-2); }
+#ob-sidebar-account .ob-account-avatar > svg[data-local-account-avatar='true'],
+#ob-sidebar-account .ob-account-avatar > img.ob-account-avatar-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+#ob-sidebar-account .ob-account-avatar > img.ob-account-avatar-image { object-fit: cover; }
 [data-account-state='signed-out'] .ob-account-name { color: var(--accent); }
-.ob-account-words { display: grid; min-width: 0; flex: 1 1 auto; gap: 1px; }
 .ob-account-name,
 .ob-account-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ob-account-name { font-size: 13px; line-height: 17px; font-weight: 600; }
 .ob-account-meta { font-size: 11px; line-height: 15px; color: var(--text-2); }
-.ob-account-arrow { display: grid; place-items: center; flex: 0 0 14px; color: var(--text-2); }
-.ob-account-arrow svg { width: 14px; height: 14px; }
-#sidebar[data-compact='true'] .ob-sidebar-account-footer { padding: 4px 6px 8px; }
-#sidebar[data-compact='true'] > .brand.ob-sidebar-brand { flex-direction: column; justify-content: center; gap: 1px; padding: 7px 2px 6px; }
-#sidebar[data-compact='true'] > .brand.ob-sidebar-brand .logo { width: 18px; height: 16px; flex-basis: 16px; }
-#sidebar[data-compact='true'] > .brand.ob-sidebar-brand .name { display: block; max-width: 100%; font-size: 9px; line-height: 11px; text-align: center; }
-#sidebar[data-compact='true'] > .brand.ob-sidebar-brand #app-ver { display: block; max-width: 100%; margin-inline-start: 0; overflow: hidden; font-size: 8px; line-height: 10px; text-align: center; text-overflow: ellipsis; }
-#sidebar[data-compact='true'] .ob-account-trigger { justify-content: center; min-height: 40px; padding: 4px; }
-#sidebar[data-compact='true'] .ob-account-words,
-#sidebar[data-compact='true'] .ob-account-arrow { display: none; }
 .ob-account-menu {
   position: fixed;
   z-index: 1400;
@@ -162,7 +145,7 @@
 #sidebar[data-navigation-mode] #sidebar-footer-actions {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
   gap: 4px;
   width: 100%;
   min-width: 0;
@@ -203,19 +186,18 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-#sidebar[data-navigation-mode] #ob-sidebar-account { flex: 0 0 32px; width: 32px; }
+#sidebar[data-navigation-mode] #ob-sidebar-account { flex: 0 0 32px; width: 32px; min-width: 32px; }
 #sidebar[data-navigation-mode] #ob-sidebar-account .ob-account-trigger {
   justify-content: center;
   width: 32px;
+  min-width: 32px;
   min-height: 34px;
   padding: 2px;
 }
-#sidebar[data-navigation-mode] #ob-sidebar-account .ob-account-words,
-#sidebar[data-navigation-mode] #ob-sidebar-account .ob-account-arrow { display: none; }
 #sidebar[data-navigation-mode] #ob-sidebar-account .ob-account-avatar {
-  flex: 0 0 26px;
-  width: 26px;
-  height: 26px;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
 }
 #sidebar[data-compact='true'] .ob-sidebar-account-footer { padding: 4px 1px max(4px, env(safe-area-inset-bottom)); }
 #sidebar[data-compact='true'] #sidebar-footer-actions { justify-content: space-between; gap: 0; }
@@ -224,7 +206,5 @@
 #sidebar[data-compact='true'] #sidebar-footer-actions > .sidebar-footer-action .sidebar-footer-icon { width:16px; height:16px; }
 #sidebar[data-compact='true'] #sidebar-footer-actions > .sidebar-footer-action .ob-icon { width:16px; height:16px; }
 #sidebar[data-compact='true'] #ob-sidebar-account { flex-basis: 22px; width: 22px; }
-#sidebar[data-compact='true'] #ob-sidebar-account .ob-account-trigger { width: 22px; min-height: 28px; padding: 0; }
+#sidebar[data-compact='true'] #ob-sidebar-account .ob-account-trigger { width: 22px; min-width: 22px; min-height: 28px; padding: 0; }
 #sidebar[data-compact='true'] #ob-sidebar-account .ob-account-avatar { flex-basis: 22px; width: 22px; height: 22px; font-size: 11px; }
-#sidebar[data-compact='true'] #ob-sidebar-account .ob-account-words,
-#sidebar[data-compact='true'] #ob-sidebar-account .ob-account-arrow { display: none; }
