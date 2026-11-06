@@ -21,8 +21,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     dir: snapshot, name, out, electronVersion,
     platform: 'win32', arch: 'x64', icon,
     appVersion: pkg.version,
-    // Explorer 属性页与任务栏悬浮显示的产品名，取自源内 package.json。
-    win32metadata: { ProductName: pkg.productName || name, FileDescription: pkg.description || pkg.productName || name },
+    // Explorer 属性页与任务栏悬浮显示的产品信息。CompanyName 必须显式给：
+    // packager 在 win32 下缺 CompanyName 时会强制要求 package.json 的
+    // author 字段（源 package.json 没有 author）。
+    win32metadata: { CompanyName: pkg.productName || name, ProductName: pkg.productName || name, FileDescription: pkg.description || pkg.productName || name },
     asar: desktopAsarOptions, prune: false,
     ...(electronZipDir ? { electronZipDir } : {}),
     ignore: ['^/dist', '^/scripts', '^/build/', '^/test', '^/docs', '^/work', '^/outputs', '^/\\.git', '\\.DS_Store'],
