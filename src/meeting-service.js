@@ -233,17 +233,17 @@ async function openMeetingService({ home, getBots, getSidebarDropBotIds = () => 
   const file = path.join(home, FILE_NAME), backup = file + '.bak', lockFile = path.join(home, LOCK_NAME);
   let document = { schema: SCHEMA, revision: 0, meetings: [] }, homeStat, parentStat, fileStat, backupStat, lockStat;
   let lock = null, lockAttempt = null, sealed = false, closing = false, closed = false, closeAttempt = null;
-  const active = new Map(), temporarySessions = new Map();
+  const active = new Map(), temporarySessions = new Map(), groupWrites = new Set();
   let visitSequence = 0;
   function notify() { try { onChanged(); } catch (_) {} }
   function ready() {
     if (closed || closing) fail('MEETING_CLOSED', '会议服务正在关闭。');
     if (sealed) fail('MEETING_RECOVERY_REQUIRED', '会议资料无法确认，请关闭后核查原文件。');
   }
-  function seal() {
+  function seal(code = 'MEETING_RECOVERY_REQUIRED', message = '会议资料读写无法确认，已停止执行；不会恢复旧备份或清空记录。') {
     sealed = true;
     for (const runtime of active.values()) runtime.controller.abort();
-    fail('MEETING_RECOVERY_REQUIRED', '会议资料读写无法确认，已停止执行；不会恢复旧备份或清空记录。');
+    fail(code, message);
   }
   function checkedFile(target) {
     const stat = regular(target);
@@ -303,7 +303,25 @@ async function openMeetingService({ home, getBots, getSidebarDropBotIds = () => 
     })().finally(() => { lockAttempt = null; });
     return lockAttempt;
   }
-  function persist(next) {
+  function sameStore() {
+    return sameDirectory(parentStat, directory(path.dirname(home), false)) && sameDirectory(homeStat, directory(home)) &&
+      lock && unchanged(lockStat, regular(lockFile));
+  }
+  function verifyPublished(normalized) {
+    if (!sameStore()) throw new Error('changed storage owner');
+    const fd = fs.openSync(home, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+    try {
+      if (!sameDirectory(homeStat, fs.fstatSync(fd))) throw new Error('changed meeting directory');
+      fs.fsyncSync(fd);
+    } finally { fs.closeSync(fd); }
+    const published = checkedFile(file), saved = normalizeDocument(readPrivateJson(file, LIMITS.bytes));
+    if (JSON.stringify(saved) !== JSON.stringify(normalized) || !unchanged(published, checkedFile(file)) || !sameStore()) {
+      throw new Error('unconfirmed write');
+    }
+    const savedBackup = checkedFile(backup);
+    fileStat = published; backupStat = savedBackup; document = normalized;
+  }
+  function persist(next, sidebarDrop) {
     storageGuard();
     if (!lock) fail('MEETING_INVALID_HOST', '会议写入尚未取得独占锁。');
     const normalized = normalizeDocument(next);
@@ -315,17 +333,30 @@ async function openMeetingService({ home, getBots, getSidebarDropBotIds = () => 
     }
     try {
       writeJson(file, normalized);
-      const fd = fs.openSync(home, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
-      try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-      const saved = normalizeDocument(readPrivateJson(file, LIMITS.bytes));
-      if (JSON.stringify(saved) !== JSON.stringify(normalized)) throw new Error('unconfirmed write');
-      fileStat = checkedFile(file); backupStat = checkedFile(backup);
-      document = normalized;
-    } catch (_) { seal(); }
+      verifyPublished(normalized);
+    } catch (_) {
+      if (!sidebarDrop) seal();
+      // A failure after rename can leave the complete new document on disk.
+      // Reconfirm that exact transaction under the same lock; never write it twice.
+      let originalIntact = false;
+      try {
+        if (sameStore()) {
+          originalIntact = unchanged(fileStat, checkedFile(file));
+          if (!originalIntact) {
+            const previous = fileStat ? normalizeDocument(readPrivateJson(backup, LIMITS.bytes)) : null;
+            if (fileStat ? JSON.stringify(previous) !== JSON.stringify(document) : checkedFile(backup)) throw new Error('unexpected backup');
+            verifyPublished(normalized);
+            return;
+          }
+        }
+      } catch (_) { /* A read failure cannot decide the published request. */ }
+      if (originalIntact) seal('GROUP_DROP_NOT_WRITTEN', '群聊写入失败，原记录已保留。');
+      seal('GROUP_DROP_UNCONFIRMED', '群聊变更结果待核对。');
+    }
   }
-  function commit(next) {
+  function commit(next, sidebarDrop = false) {
     if (document.revision === Number.MAX_SAFE_INTEGER) fail('MEETING_LIMIT', '会议版本已达上限。');
-    next.revision = document.revision + 1; persist(next); notify();
+    next.revision = document.revision + 1; persist(next, sidebarDrop); notify();
   }
   function roomById(meetingId) {
     const room = document.meetings.find(item => item.id === id(meetingId));
@@ -546,10 +577,49 @@ async function openMeetingService({ home, getBots, getSidebarDropBotIds = () => 
     return selectedBots({ participantBotIds: botIds });
   }
 
+  // A reconnect only reads an exact gesture receipt. It cannot create a room,
+  // admit a member, obtain a write lock or confuse two chats with the same roster.
+  function lookupDrop(input, source, request) {
+    ready(); storageGuard();
+    const target = Object.hasOwn(input, 'targetBotId');
+    let expected;
+    if (target) {
+      const participants = members([id(input.targetBotId), source]);
+      expected = digest({ kind: GROUP_CHAT, title: '', topic: '', participantBotIds: participants, chairBotId: participants[0] });
+    } else expected = digest(['join-group', id(input.meetingId), source]);
+    const receipt = priorRequest(request, expected);
+    if (!receipt) return { outcome: 'absent' };
+    const room = roomById(receipt.meetingId);
+    try { assertDropBots(room.participantBotIds); }
+    catch (error) {
+      if (['GROUP_DROP_SCOPE', 'MEETING_BOT_CHANGED', 'MEETING_EXECUTOR_UNSUPPORTED'].includes(error.code)) {
+        return { outcome: 'confirmed' };
+      }
+      throw error;
+    }
+    return { ...receipt, title: room.title,
+      ...(!target && { memberName: room.participants.find(bot => bot.id === source).name }) };
+  }
   async function groupDrop(input) {
-    data(input, ['sourceBotId', 'targetBotId', 'meetingId', 'requestId'], ['sourceBotId', 'requestId']);
+    data(input, ['sourceBotId', 'targetBotId', 'meetingId', 'requestId', 'verifyOnly'], ['sourceBotId', 'requestId']);
     const source = id(input.sourceBotId), request = requestId(input.requestId);
     if (Object.hasOwn(input, 'targetBotId') === Object.hasOwn(input, 'meetingId')) fail('MEETING_INVALID_INPUT', '请选择一个 Bot 或群聊。');
+    if (Object.hasOwn(input, 'verifyOnly')) {
+      if (input.verifyOnly !== true) fail('MEETING_INVALID_INPUT', '仅支持只读核对。');
+      // A reconnect may overtake the original writer's asynchronous first lock.
+      if (groupWrites.size) await Promise.allSettled(groupWrites);
+      return lookupDrop(input, source, request);
+    }
+    const write = applyGroupDrop(input, source, request);
+    groupWrites.add(write);
+    try { return await write; }
+    catch (error) {
+      if (error.code === 'GROUP_DROP_NOT_WRITTEN') return { outcome: 'rejected', requestId: input.requestId, message: error.message };
+      if (error.code === 'GROUP_DROP_UNCONFIRMED') return { outcome: 'unknown', requestId: input.requestId };
+      throw error;
+    } finally { groupWrites.delete(write); }
+  }
+  async function applyGroupDrop(input, source, request) {
     if (Object.hasOwn(input, 'targetBotId')) {
       const created = await createRoom({ kind: GROUP_CHAT, participantBotIds: [id(input.targetBotId), source], requestId: request }, true);
       return { ...created, title: roomById(created.meetingId).title };
@@ -571,7 +641,7 @@ async function openMeetingService({ home, getBots, getSidebarDropBotIds = () => 
     target.participantBotIds.push(source);
     target.participants.push(newMember);
     (target.groupJoins ||= []).push({ botId: source, requestId: request, messageIndex: target.messages.length });
-    commit(next);
+    commit(next, true);
     return { ...receipt, duplicate: false };
   }
 
@@ -602,7 +672,7 @@ async function openMeetingService({ home, getBots, getSidebarDropBotIds = () => 
       title: roomTitle, topic, participantBotIds, chairBotId, participants,
       status: 'open', createdAt: Date.now(), closedAt: 0, createRequestId: request, createRequestDigest: requestDigest,
       messages: [], runs: [], proposal: null });
-    commit(next); return { meetingId, duplicate: false };
+    commit(next, sidebarDrop); return { meetingId, duplicate: false };
   }
 
   return Object.freeze({

@@ -16,6 +16,16 @@
     let eligibleBots = new Set();
     let renderedHost = null, renderedLinks = null;
     let participantLimit = 8;
+    const pendingDropKey = 'openbot.sidebar.pending-group-drop.v1';
+    let pendingDrop = null, dropInFlight = false, checkingDrop = null, reportedUnknown = null;
+    try {
+      const stored = JSON.parse(root.localStorage.getItem(pendingDropKey));
+      if (stored && typeof stored.sourceBotId === 'string' && typeof stored.requestId === 'string' &&
+          (typeof stored.meetingId === 'string') !== (typeof stored.targetBotId === 'string')) {
+        pendingDrop = { sourceBotId: stored.sourceBotId, requestId: stored.requestId,
+          ...(stored.meetingId ? { meetingId: stored.meetingId } : { targetBotId: stored.targetBotId }) };
+      }
+    } catch (_) {}
     function rosterSignature() {
       const bots = options.getBots?.() || [];
       return JSON.stringify(bots.map(bot => [bot.id, !!bot.agent, bot.workspaceBinding != null, bot.nodeHostId || '',
@@ -145,7 +155,7 @@
           .map(item => ({ id: item.id, name: item.title, members: item.participantBotIds || [], busy: !!item.activeRun }));
       } catch (_) {
         if (ticket !== roomRequest) return;
-        rooms = [];
+        // Keep known links when storage is temporarily unavailable.
         eligibleBots.clear();
       }
       render();
@@ -165,24 +175,90 @@
         room.members.length < participantLimit && !room.members.includes(source) && room.members.every(available));
     }
 
+    function forgetDrop() {
+      pendingDrop = null;
+      reportedUnknown = null;
+      try { root.localStorage.removeItem(pendingDropKey); } catch (_) {}
+    }
+
+    function confirmed(input, result) {
+      const names = { title: result.title, name: result.memberName };
+      if (input.targetBotId) return tr('已创建「{title}」', 'Created “{title}”', names);
+      return tr('已将 {name} 加入「{title}」', 'Added {name} to “{title}”', names);
+    }
+
+    function reportUnknown(input) {
+      if (reportedUnknown === input.requestId) return;
+      reportedUnknown = input.requestId;
+      notify(tr('群聊变更结果待核对，重开后会自动检查。', 'The group change is unconfirmed. It will be checked when you reopen.'));
+    }
+
+    function confirmedMessage() {
+      return tr('已核对，上次群聊变更已保存。', 'Checked the previous group change. It was saved.');
+    }
+
+    async function verifyDrop(input) {
+      try { return await bridge.meetingGroupDrop({ ...input, verifyOnly: true }); }
+      catch (_) { return { outcome: 'unknown' }; }
+    }
+
+    async function recoverDrop() {
+      if (!pendingDrop || dropInFlight || !personal()) return;
+      if (checkingDrop) return checkingDrop;
+      const input = pendingDrop;
+      checkingDrop = (async () => {
+        const result = await verifyDrop(input);
+        if (pendingDrop !== input) return;
+        if (result?.meetingId || ['confirmed', 'absent'].includes(result?.outcome)) {
+          forgetDrop();
+          refreshRooms();
+          if (personal()) notify(result.outcome === 'absent'
+            ? tr('已核对，上次群聊变更未保存。', 'Checked the previous group change. It was not saved.') : confirmedMessage());
+        } else if (personal()) reportUnknown(input);
+      })().finally(() => { checkingDrop = null; });
+      return checkingDrop;
+    }
+
     async function drop(input, allowed) {
-      if (!allowed || !input.requestId) return false;
+      if (!allowed || !input.requestId || dropInFlight) return false;
+      if (pendingDrop) { await recoverDrop(); return false; }
       const intent = navigationRevision;
-      try {
-        const result = await bridge.meetingGroupDrop(input);
-        if (result?.ok === false || !result?.meetingId) throw new Error(result?.error || tr('未能更新群聊', 'Could not update the group chat'));
-        if (intent === navigationRevision && personal()) {
-          const names = { title: result.title, name: result.memberName };
-          if (input.targetBotId) notify(tr('已创建「{title}」', 'Created “{title}”', names));
-          else if (result.duplicate) notify(tr('{name} 已在「{title}」中', '{name} is already in “{title}”', names));
-          else notify(tr('已将 {name} 加入「{title}」', 'Added {name} to “{title}”', names));
-        }
-        refreshRooms();
-        return true;
-      } catch (error) {
-        if (intent === navigationRevision && personal()) notify(error.message || tr('未能更新群聊', 'Could not update the group chat'));
+      // Save the gesture before invoking the host. A disconnect or renderer
+      // restart can only verify this ID; it never replays a write.
+      try { root.localStorage.setItem(pendingDropKey, JSON.stringify(input)); }
+      catch (_) {
+        notify(tr('无法保存群聊请求，请稍后重试。', 'Could not save the group request. Please try again.'));
         return false;
       }
+      pendingDrop = input;
+      dropInFlight = true;
+      let result, failure;
+      try {
+        try { result = await bridge.meetingGroupDrop(input); }
+        catch (error) { failure = error.message; }
+        if (result?.outcome === 'unknown' || (!result?.meetingId && result?.outcome !== 'rejected')) {
+          const receipt = await verifyDrop(input);
+          if (receipt?.meetingId || ['confirmed', 'absent'].includes(receipt?.outcome)) result = receipt;
+          else result = { outcome: 'unknown' };
+        }
+        if (result?.outcome === 'unknown') {
+          if (intent === navigationRevision && personal()) reportUnknown(input);
+          refreshRooms();
+          return false;
+        }
+        forgetDrop();
+        const saved = !!result?.meetingId || result?.outcome === 'confirmed';
+        if (intent === navigationRevision && personal()) {
+          if (result?.outcome === 'confirmed') notify(confirmedMessage());
+          else if (result?.meetingId) {
+            notify(result.duplicate && !failure && input.meetingId
+              ? tr('{name} 已在「{title}」中', '{name} is already in “{title}”', { name: result.memberName, title: result.title })
+              : confirmed(input, result));
+          } else notify(result?.message || failure || tr('未能更新群聊', 'Could not update the group chat'));
+        }
+        if (saved) refreshRooms();
+        return saved;
+      } finally { dropInFlight = false; }
     }
 
     function showOptions() {
@@ -341,6 +417,8 @@
     if (bridge.onMeetingsChanged) bridge.onMeetingsChanged(refreshRooms);
     if (bridge.onOrgWorkspaceChanged) bridge.onOrgWorkspaceChanged(() => { if (accountKey && (picker.open || storedSpaces().length)) refreshSpaces(); });
     refreshRooms();
+    root.addEventListener('focus', recoverDrop);
+    recoverDrop();
     inspectAccount();
     return { render, openPicker, identityChanged, canMerge, canAdd,
       create: (sourceBotId, targetBotId, requestId) => drop({ sourceBotId, targetBotId, requestId }, canMerge(sourceBotId, targetBotId)),

@@ -234,6 +234,57 @@ test('group drops reject out-of-view, ordinary meeting, unsupported and overflow
   assert.equal(f.host.calls.length, 0);
 });
 
+test('group gesture receipts reconcile an interrupted publish without replaying a write', async t => {
+  let visible = ['alpha', 'beta', 'other'];
+  const f = await fixture(t, undefined, { getSidebarDropBotIds: () => visible });
+  const untouched = { sourceBotId: 'other', targetBotId: 'alpha', requestId: 'untouched' };
+  assert.deepEqual(await f.service.groupDrop({ ...untouched, verifyOnly: true }), { outcome: 'absent' });
+  assert(!fs.existsSync(f.home), 'verifying an unknown request does not initialize storage');
+
+  const create = { sourceBotId: 'beta', targetBotId: 'alpha', requestId: 'reconciled-create' };
+  const first = f.service.groupDrop(create);
+  const receipt = await f.service.groupDrop({ ...create, verifyOnly: true });
+  assert.equal(receipt.meetingId, (await first).meetingId, 'a receipt waits for an in-flight write');
+
+  const directory = fs.statSync(f.home);
+  async function withSyncFault(times, op) {
+    const original = fs.fsyncSync;
+    let faults = 0;
+    fs.fsyncSync = function(fd) {
+      const stat = fs.fstatSync(fd);
+      if (stat.dev === directory.dev && stat.ino === directory.ino && faults < times) {
+        faults++;
+        throw Object.assign(new Error('simulated sync failure after rename'), { code: 'EIO' });
+      }
+      return original.call(fs, fd);
+    };
+    try { return await op(); }
+    finally { fs.fsyncSync = original; assert.equal(faults, times); }
+  }
+  const sibling = { ...create, requestId: 'fsync-retried' };
+  const recovered = await withSyncFault(1, () => f.service.groupDrop(sibling));
+  assert(recovered.meetingId);
+  assert.notEqual(recovered.meetingId, receipt.meetingId);
+  assert.equal((await f.service.groupDrop({ ...sibling, verifyOnly: true })).meetingId, recovered.meetingId);
+  const add = { sourceBotId: 'other', meetingId: receipt.meetingId, requestId: 'two-fsync-failures' };
+  assert.deepEqual(await withSyncFault(2, () => f.service.groupDrop(add)), { outcome: 'unknown', requestId: add.requestId });
+  await assert.rejects(f.service.groupDrop({ ...add, verifyOnly: true }), { code: 'MEETING_RECOVERY_REQUIRED' });
+  const published = saved(f);
+  await f.reopen();
+  const confirmed = await f.service.groupDrop({ ...add, verifyOnly: true });
+  assert.equal(confirmed.meetingId, add.meetingId);
+  assert.equal(confirmed.memberName, 'Other');
+  visible = [];
+  assert.deepEqual(await f.service.groupDrop({ ...add, verifyOnly: true }), { outcome: 'confirmed' });
+  assert.deepEqual(await f.service.groupDrop({ ...create, verifyOnly: true }), { outcome: 'confirmed' });
+  visible = ['alpha', 'beta', 'other'];
+  f.host.bots[0].executionLocation = 'remote';
+  assert.deepEqual(await f.service.groupDrop({ ...sibling, verifyOnly: true }), { outcome: 'confirmed' });
+  await assert.rejects(f.service.groupDrop({ ...add, meetingId: recovered.meetingId, verifyOnly: true }),
+    { code: 'MEETING_REQUEST_CONFLICT' });
+  assert.deepEqual(saved(f), published);
+});
+
 test('personal group creation rejects unsupported, duplicate and unknown members, kinds and fields', async t => {
   const f = await fixture(t);
   f.host.bots[2].executionLocation = 'remote';
