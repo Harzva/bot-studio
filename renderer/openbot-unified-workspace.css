@@ -1797,8 +1797,13 @@ body[data-ouw-view='files'] #sidebar #sidebar-pinned-bots { display:none!importa
 #bot-list .bot-node-signal[data-signal='unknown'] .signal-bars { stroke-dasharray:1.4 2.4; }
 #bot-list :is(#sidebar-pinned-bots,[data-sidebar-pin-rail]) .bot-node-signal { left:auto; right:-1px; }
 #bot-list .bot-item .bot-avatar-stack:has(.bot-node-signal) > .bot-primary-corner {
-  left:-1px;
+  left:21px;
   right:auto;
   top:-1px;
   bottom:auto;
+}
+
+#bot-list :is(#sidebar-pinned-bots,[data-sidebar-pin-rail]) .bot-avatar-stack:has(.bot-node-signal) > .bot-primary-corner {
+  left:auto;
+  right:-1px;
 }
