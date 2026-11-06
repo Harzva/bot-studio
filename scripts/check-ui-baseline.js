@@ -17,6 +17,7 @@ const LIMIT = 8 * 1024 * 1024;
 // R5 local source anchor: 88ea39c1bc774b6debdaeef27507e516c151252d; source
 // dfecfaeb77d46ecc9c7342c4b8e19774c77f0c0c0f74c754825f0632f7c3c1d5.
 // R10 pinned size and spacing: /Volumes/T7/Builds/openbot-formal-sidebar-avatar-20261106/evidence/source-org-r10/sidebar-ui-report.json.
+// R11 account-only footer: /Volumes/T7/Builds/openbot-formal-sidebar-avatar-20261106/evidence/source-org-r11/sidebar-ui-report.json.
 // R9 desktop sidebar acceptance: /Volumes/T7/Builds/openbot-formal-sidebar-avatar-20261106/evidence/source-org-final/sidebar-ui-report.json.
 // R8 contact avatar and sidebar interactions: /Volumes/T7/Builds/openbot-sidebar-contact-check.JSoWg7ul/source-evidence/sidebar-ui-report.json.
 // R7 source-Electron evidence: /Volumes/T7/Builds/openbot-avatar-r7-20261106/full-source.PzTzpX/evidence/sidebar-ui-report.json.
@@ -39,10 +40,10 @@ const LIMIT = 8 * 1024 * 1024;
 // never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-organized-bot-sidebar-20261106-r10-local-candidate",
-  "uiSourceCommit": "3ae8b79e1da4f8b7835d2576f621f1616915b9ce",
-  "kernelSourceCommit": "3ae8b79e1da4f8b7835d2576f621f1616915b9ce",
-  "installedSourceSha256": "130f8ded54bb54997cdb9cf553e802fce5c74ea30d00268e132041f5be1350e2"
+  "id": "openbot-organized-bot-sidebar-20261106-r11-local-candidate",
+  "uiSourceCommit": "06863626efbedad4e604b0437c45c5ad83a48577",
+  "kernelSourceCommit": "06863626efbedad4e604b0437c45c5ad83a48577",
+  "installedSourceSha256": "dcfad4c7019c36169b6b90327ba0881d4e2cfdfd63386205386d4fb64f20d101"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
