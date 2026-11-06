@@ -8,7 +8,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { _electron, chromium } = require('/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-unified-workspace/node_modules/playwright-core');
+const { _electron, chromium } = require('playwright-core');
 
 const root = path.resolve(__dirname, '..');
 const jsPath = path.join(root, 'renderer/openbot-project-collaboration.js');
@@ -141,7 +141,7 @@ async function installHarness() {
       ['b-3', { spaceId: 'rd', projectId: 'beta', taskId: 'b-3', threadId: 'thread-qa', revision: 11, messages: [{ id: 'msg-qa-1', role: 'assistant', text: '验收前请先读取原始运行成果。', createdAt: '2026-10-22T10:03:00Z', runId: 'run-review' }] }],
       ['a-1', { spaceId: 'rd', projectId: 'alpha', taskId: 'a-1', threadId: 'thread-team', revision: 11, messages: [] }]
     ]);
-    const state = { projects, all, alpha, beta, bots, conversations, revoked: false, enabled: false, calls: [], listeners: new Set(), modelCalls: 0, navigations: [], openedBots: [], delayResult: false, pendingResultResolve: null };
+    const state = { projects, all, alpha, beta, bots, conversations, revoked: false, enabled: false, calls: [], listeners: new Set(), modelCalls: 0, navigations: [], openedBots: [], delayResult: false, pendingResultResolve: null, delayProjectRead: false, pendingProjectReads: [], denyProjectRead: false };
     const view = (projectId, botId) => {
       const tasks = projectId ? state.all.filter(t => t.projectId === projectId) : state.all;
       const selectedProjects = projectId ? state.projects.filter(p => p.id === projectId) : state.projects;
@@ -154,11 +154,14 @@ async function installHarness() {
         state.calls.push({ kind: 'api', method: payload.method, projectId: payload.projectId || null, botId: payload.botId || null, input: structuredClone(payload.input) });
         if (!state.enabled) return { ok: false, spaceId: 'rd', scopeRevision: 21, code: 'DISABLED', message: 'Disabled' };
         if (payload.method === 'read') {
+          if (state.denyProjectRead && payload.projectId) return { ok: false, spaceId: 'rd', scopeRevision: 21, code: 'FORBIDDEN', message: 'Project read denied' };
           const authorizedProjects = state.revoked ? state.projects.filter(p => p.id === 'alpha') : state.projects;
           const result = payload.projectId && !authorizedProjects.some(p => p.id === payload.projectId) ? null : view(payload.projectId, payload.botId);
           if (!result) return { ok: false, spaceId: 'rd', scopeRevision: 21, code: 'PROJECT_NOT_FOUND', message: 'Project no longer authorized' };
           if (state.revoked && !payload.projectId) result.projects = authorizedProjects.map(p => ({ ...p, counts: counters(state.all.filter(t => t.projectId === p.id)) }));
-          return { ok: true, spaceId: 'rd', scopeRevision: 21, value: result };
+          const reply = { ok: true, spaceId: 'rd', scopeRevision: 21, value: result };
+          if (state.delayProjectRead && payload.projectId) return new Promise(resolve => { state.pendingProjectReads.push(() => resolve(reply)); });
+          return reply;
         }
         if (payload.method === 'conversation') {
           const conversation = state.conversations.get(payload.input.taskId);
@@ -351,6 +354,54 @@ async function testUI() {
   })));
   await page.locator('[data-opc-focus="task-row-b-3"]').click();
   await waitForText('.opc-message-list', '验收前请先读取原始运行成果');
+  const resultReads = () => window.__opcFixture.calls.filter(call => call.method === 'result').length;
+  const initialReads = await page.evaluate(resultReads);
+  await page.evaluate(() => { window.__opcFixture.delayResult = true; });
+  await page.getByRole('button', { name: '查看成果' }).click();
+  await page.waitForFunction(() => typeof window.__opcFixture.pendingResultResolve === 'function');
+  await page.evaluate(() => {
+    window.__opcFixture.delayProjectRead = true;
+    window.__opcEmit({ type: 'changed', spaceId: 'rd' });
+  });
+  await page.waitForFunction(() => window.__opcFixture.pendingProjectReads.length === 1);
+  await page.evaluate(() => window.__opcEmit({ type: 'changed', spaceId: 'rd' }));
+  await page.waitForFunction(() => window.__opcFixture.pendingProjectReads.length === 2);
+  const beforeLatest = await page.evaluate(async () => {
+    const fixture = window.__opcFixture;
+    fixture.pendingProjectReads.shift()();
+    fixture.pendingResultResolve();
+    fixture.pendingResultResolve = null;
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    return { reads: fixture.calls.filter(call => call.method === 'result').length, visible: !!document.querySelector('.opc-result-text') };
+  });
+  assert.deepEqual(beforeLatest, { reads: initialReads + 1, visible: false });
+  await page.evaluate(() => {
+    const fixture = window.__opcFixture;
+    fixture.delayProjectRead = fixture.delayResult = false;
+    fixture.pendingProjectReads.shift()();
+  });
+  await waitForText('.opc-result-text', '已确认的宿主成果');
+  assert.equal(await page.evaluate(resultReads), initialReads + 2);
+  const latestRead = await page.evaluate(() => window.__opcFixture.calls.filter(call => call.method === 'result').at(-1));
+  assert.equal(latestRead.input.taskId, 'b-3');
+  assert.equal(latestRead.projectId, 'beta');
+  check('ordinary-facts-refresh-rereads-exact-result-only-after-latest-authorized-project', latestRead);
+
+  await page.evaluate(() => {
+    window.__opcFixture.denyProjectRead = true;
+    window.__opcEmit({ type: 'changed', spaceId: 'rd' });
+  });
+  await waitForText('.opc-notice.is-error', 'Project read denied');
+  assert.equal(await page.locator('.opc-result-text').count(), 0);
+  await page.evaluate(() => {
+    window.__opcFixture.denyProjectRead = false;
+    window.__opcEmit({ type: 'changed', spaceId: 'rd' });
+  });
+  await page.locator('[data-opc-focus="load-result-b-3"]').waitFor({ state: 'visible' });
+  assert.equal(await page.evaluate(resultReads), initialReads + 2, 'permission recovery requires a fresh explicit result click');
+  assert.equal(await page.locator('.opc-result-text').count(), 0);
+  check('denied-project-refresh-clears-result-intent', { reads: initialReads + 2 });
+
   await page.getByRole('button', { name: '查看成果' }).click();
   await waitForText('.opc-result-text', '已确认的宿主成果');
   // Generic host state notifications also fence authorization. Retain only

@@ -107,6 +107,8 @@
     var securityEpoch = 0;
     var epochs = { space: 0, project: 0, conversation: 0, context: 0, result: 0, command: 0 };
     var scopeKey = '';
+    var resultIntent = null;
+    var waitingForResultFacts = false;
     var state = {
       space: null, project: null, selectedProjectId: '', selectedBotId: '', selectedTaskId: '',
       tab: 'tasks', conversation: null, context: null, result: null, pendingSubmission: null,
@@ -201,15 +203,20 @@
       for (var i = 0; i < all.length; i++) if (String(all[i].id) === String(id)) return all[i];
       return null;
     }
+    function clearResult() {
+      resultIntent = null;
+      state.result = null;
+      epochs.result++;
+    }
     function clearPrivate() {
       state.project = null;
       state.conversation = null;
       state.context = null;
-      state.result = null;
+      clearResult();
       state.pendingSubmission = null;
       state.selectedTaskId = '';
       state.error = '';
-      epochs.project++; epochs.conversation++; epochs.context++; epochs.result++;
+      epochs.project++; epochs.conversation++; epochs.context++;
     }
     var requestedTask = null;
     function clearAllData() {
@@ -335,11 +342,15 @@
         return;
       }
       if (type === 'changed' || type === 'change' || type === 'workspace-change' || type === 'facts-changed') {
+        // A facts change can replace the stored output. Keep only the user's
+        // selection and wait for a fresh authorized project before reading it.
+        waitingForResultFacts = true;
         state.result = null;
         state.context = null;
         epochs.result++; epochs.context++;
         state.status = '';
         state.error = '';
+        renderAll();
         refreshAll();
       }
     }
@@ -350,7 +361,8 @@
       try {
         scope = ensureCurrentScope();
         var rootView = await call('read', {}, undefined, rootTicket);
-        if (!rootView || !live(rootTicket)) return;
+        if (!live(rootTicket)) return;
+        if (!rootView) throw new Error(tr('宿主没有返回空间记录。', 'The host did not return workspace records.'));
         state.space = rootView;
         var projects = Array.isArray(rootView.projects) ? rootView.projects : [];
         if (state.selectedProjectId && !projects.some(function (p) { return String(p.id) === String(state.selectedProjectId); })) {
@@ -361,14 +373,16 @@
         }
         if (state.selectedProjectId) {
           renderAll();
-          await refreshProject();
+          await refreshProject(rootTicket);
         } else {
+          waitingForResultFacts = false;
           clearPrivate();
           state.error = '';
           renderAll();
         }
       } catch (error) {
         if (!live(rootTicket)) return;
+        waitingForResultFacts = false;
         var pendingSubmission = state.pendingSubmission;
         var selectedTaskId = state.selectedTaskId;
         clearAllData();
@@ -378,22 +392,26 @@
         renderAll();
       }
     }
-    async function refreshProject() {
+    async function refreshProject(rootTicket) {
       if (!enabled || !state.selectedProjectId || destroyed) return;
       var projectId = state.selectedProjectId;
       var ticket = newTicket('project');
+      function current() { return live(rootTicket) && live(ticket) && projectId === state.selectedProjectId; }
       var summary = projectFor(projectId);
       if (state.selectedBotId && summary && Array.isArray(summary.botIds)) {
         var selectedBot = botFor(state.selectedBotId);
         var selectedRef = selectedBot ? refId(selectedBot) : state.selectedBotId;
         var selectedNative = selectedBot ? String(selectedBot.nativeBotId || '') : state.selectedBotId;
-        if (!summary.botIds.some(function (id) { return refId(id) === selectedRef || String(id) === selectedRef || String(id) === selectedNative; })) state.selectedBotId = '';
+        if (!summary.botIds.some(function (id) { return refId(id) === selectedRef || String(id) === selectedRef || String(id) === selectedNative; })) {
+          state.selectedBotId = '';
+          clearResult();
+        }
       }
       var selectValue = { projectId: projectId, botId: state.selectedBotId };
       try {
         var project = await call('read', selectValue, undefined, ticket);
-        if (!project || !live(ticket)) return;
-        if (String(project.projectId || '') !== String(projectId)) throw new Error(tr('宿主返回了其他工程的数据。', 'The host returned data for a different project.'));
+        if (!current()) return;
+        if (!project || String(project.projectId || '') !== String(projectId)) throw new Error(tr('宿主没有返回当前工程的数据。', 'The host did not return data for the current project.'));
         state.project = project;
         state.error = '';
         var authorizedBots = bots();
@@ -401,19 +419,26 @@
           state.selectedBotId = '';
           clearPrivate();
           renderAll();
-          await refreshProject();
+          await refreshProject(rootTicket);
           return;
         }
+        var previousTaskId = state.selectedTaskId;
         if (requestedTask && requestedTask.scope === currentKey() && requestedTask.projectId === projectId) {
           var exact = requestedTask.id;
           requestedTask = null;
           state.selectedTaskId = taskFor(exact) ? exact : '';
           if (!state.selectedTaskId) state.error = tr('该任务当前不可访问。', 'This task is not currently available.');
         } else if (!taskFor(state.selectedTaskId)) state.selectedTaskId = tasks()[0] ? String(tasks()[0].id) : '';
+        if (state.selectedTaskId !== previousTaskId) clearResult();
+        var restoreResult = waitingForResultFacts && resultIntent;
+        waitingForResultFacts = false;
         renderAll();
-        if (state.selectedTaskId) await loadConversation(state.selectedTaskId);
+        if (state.selectedTaskId) await Promise.all([
+          loadConversation(state.selectedTaskId), restoreResult ? readResult(restoreResult) : undefined
+        ]);
       } catch (error) {
-        if (!live(ticket)) return;
+        if (!current()) return;
+        waitingForResultFacts = false;
         var pendingSubmission = state.pendingSubmission;
         var selectedTaskId = state.selectedTaskId;
         clearPrivate();
@@ -478,28 +503,40 @@
       }
       renderAll();
     }
-    async function loadResult(taskId) {
+    function loadResult(taskId) {
       if (!enabled || !state.selectedProjectId) return;
       var task = taskFor(taskId);
-      if (!task) return;
+      if (!task || String(task.id) !== state.selectedTaskId) return;
+      resultIntent = { scope: currentKey(), projectId: state.selectedProjectId, botId: state.selectedBotId, taskId: String(task.id) };
+      if (waitingForResultFacts) return;
+      return readResult(resultIntent);
+    }
+    async function readResult(intent) {
+      function current() {
+        return resultIntent === intent && intent.scope === currentKey() && intent.projectId === state.selectedProjectId &&
+          intent.botId === state.selectedBotId && intent.taskId === state.selectedTaskId;
+      }
+      if (!current() || !taskFor(intent.taskId)) return;
       var ticket = newTicket('result');
-      state.result = { taskId: String(task.id), loading: true };
+      state.result = { taskId: intent.taskId, loading: true };
       state.status = tr('正在从宿主读取成果…', 'Reading the result from the host…');
       state.statusTone = 'muted';
       renderAll();
       try {
-        var value = await call('result', selection(), { taskId: String(task.id) }, ticket);
-        if (!value || !live(ticket) || String(state.selectedTaskId) !== String(task.id)) return;
-        if (String(value.taskId || value.ref && value.ref.taskId || '') !== String(task.id) || !value.ref || !value.ref.runId || !value.digest || typeof value.text !== 'string') throw new Error(tr('宿主没有返回可确认的原始成果。', 'The host did not return a confirmed original result.'));
+        var value = await call('result', selection(), { taskId: intent.taskId }, ticket);
+        if (!live(ticket) || !current()) return;
+        if (!value || String(value.spaceId || '') !== currentScope().spaceId || String(value.projectId || '') !== intent.projectId ||
+            String(value.ref && value.ref.taskId || '') !== intent.taskId || (value.taskId && String(value.taskId) !== intent.taskId) ||
+            !value.ref.runId || !value.digest || typeof value.text !== 'string') throw new Error(tr('宿主没有返回可确认的原始成果。', 'The host did not return a confirmed original result.'));
         state.result = value;
-        state.status = canAcceptProjectResult(task, value) ?
+        state.status = canAcceptProjectResult(taskFor(intent.taskId), value) ?
           tr('成果已读取。请查看后再确认验收。', 'Result loaded. Review it before confirming acceptance.') :
           tr('成果记录已读取。', 'Result record loaded.');
         state.statusTone = 'success';
         state.error = '';
       } catch (error) {
-        if (!live(ticket)) return;
-        state.result = null;
+        if (!live(ticket) || !current()) return;
+        clearResult();
         state.status = '';
         state.error = errorOf(error);
       }
@@ -551,11 +588,11 @@
       state.selectedTaskId = taskId;
       state.conversation = null;
       state.context = null;
-      state.result = null;
+      clearResult();
       state.pendingSubmission = null;
       state.status = '';
       state.error = '';
-      epochs.conversation++; epochs.context++; epochs.result++;
+      epochs.conversation++; epochs.context++;
       renderAll();
       if (taskId) await loadConversation(taskId);
     }
@@ -655,7 +692,7 @@
       if (!canAcceptProjectResult(task, result) || String(result.taskId || result.ref.taskId || '') !== String(task.id)) return;
       await submitCommand({ action: 'acceptTask', taskId: task.id, expectedRevision: task.revision, expectedRunId: result.ref.runId, summaryDigest: result.digest, criteriaSatisfied: true }, {
         key: 'acceptTask', success: tr('验收决定已写入宿主。', 'Acceptance was recorded by the host.'),
-        onDone: async function () { state.result = null; await refreshAll(); }
+        onDone: async function () { clearResult(); await refreshAll(); }
       });
     }
     async function startTeam(task) {
@@ -1194,6 +1231,7 @@
       var expectedScope = currentKey();
       engineeringMount = container || null;
       syncMountOptions({ projectId: projectId, botId: '' });
+      if (String(taskId) !== state.selectedTaskId) clearResult();
       state.tab = 'tasks';
       requestedTask = { scope: expectedScope, projectId: String(projectId), id: String(taskId) };
       renderEngineering();

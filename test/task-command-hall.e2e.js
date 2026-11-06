@@ -171,7 +171,7 @@ async function launch(label) {
   app = await _electron.launch({
     executablePath: candidate ? path.join(candidate, 'Contents/MacOS/OpenBot') : require('electron'),
     args: [...(candidate ? [] : [source]), '--disable-background-networking'],
-    cwd: source, env, timeout: 35000
+    cwd: source, env, timeout: candidate ? 120000 : 35000
   });
   const identity = await app.evaluate(({ app }) => ({ path: app.getAppPath(), profile: app.getPath('userData'),
     home: process.env.HOME, pid: process.pid, packaged: app.isPackaged }));
@@ -466,7 +466,7 @@ async function verifyTeam() {
   await until(async () => (await detail('WorkTask', teamTask.id)).entity.asyncTeam?.phase === 'completed',
     'team acceptance persisted with the original summary identity');
   assert.deepEqual(report.requests.map(item => item.kind), ['complete', 'hold-for-stop', 'team-plan', 'team-member', 'team-summary']);
-  check('the hall shows authorized team members and opens the exact team summary for explicit acceptance', {
+  check('the hall shows authorized team members, reads the exact child result, and accepts only the root summary', {
     taskId: teamTask.id, memberRef: teamMemberRef.id, runId: reviewed.asyncTeam.summaryRef.runId, digest: reviewed.asyncTeam.summaryRef.digest
   });
   await changeWorkspace('personal');
