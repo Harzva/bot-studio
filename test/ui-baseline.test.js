@@ -526,9 +526,13 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
   assert.throws(() => checkUiBaseline(source), error => error.code === code && error.file === file && error.message.includes(file));
 }
 
-test('draft snapshot validates its schema2 mechanism; this is not visual approval', () => {
+test('combined local candidate validates schema2; joint native acceptance is separate', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, 'openbot-formal-28-r8-collaboration-20261105-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 490); assert.equal(result.externalResourceTags, 166);
+  assert.equal(result.id, 'openbot-focused-sidebar-on-formal-28-20261106-local-candidate');
+  assert.equal(result.uiSourceCommit, '2415826a029b51498d89bbf0c632fad76c1dde4c');
+  assert.equal(result.kernelSourceCommit, result.uiSourceCommit);
+  assert.equal(result.installedSourceSha256, '49a6b8ffef74db6b8ce10c66a8979775b3bd56c280af5f42086cd0f5a75db60b');
+  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 490); assert.equal(result.externalResourceTags, 166);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
@@ -571,6 +575,10 @@ test('missing protected files and weakened or escaped descriptor paths fail befo
 test('unknown metadata, changed provenance and malformed hashes cannot silently redefine the baseline', t => {
   const f = fixture(t), original = fs.readFileSync(f.file(descriptorPath));
   for (const mutate of [value => { value.privatePath = '/OWNED_PRIVATE_FIXTURE'; },
+    value => { Object.assign(value, { id: 'openbot-formal-28-r8-collaboration-20261105-reviewed',
+      uiSourceCommit: '8c6c192c95e6759c7ef68e544d77855749138bec',
+      kernelSourceCommit: '8c6c192c95e6759c7ef68e544d77855749138bec',
+      installedSourceSha256: '60a4dcf93efd4b2369499ab812b218fdb877213c92d02517b63f87d7c9792896' }); },
     value => { value.uiSourceCommit = 'a'.repeat(40); }, value => { value.installedSourceSha256 = 'b'.repeat(64); },
     value => { value.files['src/board-layout.js'] = 'not-a-digest'; },
     value => { value.inlineStyles.file = '../owned-private-fixture'; }]) {
