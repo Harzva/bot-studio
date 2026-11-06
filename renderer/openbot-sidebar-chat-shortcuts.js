@@ -179,10 +179,11 @@
 
     async function authorizedSpace(account, id, intent) {
       if (!account || !personal() || accountKey !== account) return null;
+      const request = spaceRequest + 1;
       const snapshot = await refreshSpaces();
       if (!snapshot || intent !== navigationRevision || account !== accountKey) return null;
       const verified = await inspectAccount();
-      return verified === account && accountKey === account && intent === navigationRevision && personal() &&
+      return request === spaceRequest && verified === account && accountKey === account && intent === navigationRevision && personal() &&
         spaces.some(space => space.id === id) ? snapshot : null;
     }
 
