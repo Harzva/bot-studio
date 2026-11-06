@@ -993,6 +993,35 @@ async function closeApp() {
     assert.equal(await composer.inputValue(), '', 'the fixture restores the pre-existing empty Alpha composer through real keyboard input');
 
     if (process.env.OPENBOT_SIDEBAR_PANE_FOCUS_ONLY === '1') {
+      const bravoRow = page.locator('#bot-list .bot-item[data-id="'+botIds[1]+'"]');
+      const pinnedList = page.locator('#sidebar-pinned-bots');
+      assert.equal(await pinnedList.locator('.bot-item[data-id="'+botIds[0]+'"]').count(), 1);
+      async function chooseBravoAction(action) {
+        await bravoRow.hover();
+        await bravoRow.locator('.bot-association-menu-trigger').click();
+        await bravoRow.locator('[data-sidebar-action="'+action+'"]').click();
+      }
+      await chooseBravoAction('group');
+      const groupDialog = page.locator('#sidebar-bot-group-editor');
+      await groupDialog.locator('select').selectOption('new');
+      await groupDialog.locator('#sidebar-group-name').fill('产品设计');
+      await groupDialog.locator('button[type="submit"]').click();
+      const group = page.locator('.bot-list-group').filter({has:page.locator('.bot-list-group-heading', {hasText:'产品设计'})});
+      await group.locator('[data-id="'+botIds[1]+'"]').waitFor();
+      await chooseBravoAction('pin');
+      assert.deepEqual(await pinnedList.locator('.bot-item').evaluateAll(rows=>rows.map(row=>row.dataset.id)), botIds);
+      await chooseBravoAction('pin');
+      await group.locator('[data-id="'+botIds[1]+'"]').waitFor();
+      await page.locator('#btn-search-bots').click();
+      await page.locator('#sidebar-bot-search').fill('产品设计');
+      assert.deepEqual(await page.locator('#bot-list .bot-item').evaluateAll(rows=>rows.map(row=>row.dataset.id)), [botIds[1]]);
+      await page.locator('#sidebar-bot-search').press('Escape');
+      await page.locator('#btn-sidebar-create').click();
+      await page.locator('#sidebar-create-menu [data-sidebar-create="group"]').waitFor({state:'visible'});
+      await page.keyboard.press('Escape');
+      await page.locator('#sidebar').screenshot({path:path.join(evidence,'organization-sidebar.png'),animations:'disabled'});
+      report.screenshots.push({name:'organization-sidebar.png',surface:'pinned Bot and named group'});
+      record('Pinned Bots, saved group, scoped search, create menu and preserved footer work in the running desktop', {pinnedDefault:botIds[0],groupedBot:botIds[1]});
       await closeApp();
       report.sourceFingerprint.end = fingerprint(root).sourceSha256;
       report.sourceFingerprint.stable = report.sourceFingerprint.start === report.sourceFingerprint.end;

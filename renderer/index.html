@@ -880,7 +880,17 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <script>if(navigator.userAgent.indexOf('Electron')>-1){document.body.classList.add('desktop');}</script>
 <div id="app">
   <aside id="sidebar" aria-label="Bot 导航" data-i18n-aria-label-zh="Bot 导航" data-i18n-aria-label-en="Bot navigation">
-    <div class="ob-sidebar-window-space" aria-hidden="true"></div>
+    <div class="ob-sidebar-window-space">
+      <div id="sidebar-bot-tools">
+        <button type="button" id="btn-search-bots" aria-controls="sidebar-bot-searchbar" aria-expanded="false" aria-label="搜索 Bot" title="搜索 Bot" data-i18n-aria-label-zh="搜索 Bot" data-i18n-aria-label-en="Search Bots" data-i18n-title-zh="搜索 Bot" data-i18n-title-en="Search Bots"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
+        <button type="button" id="btn-sidebar-create" aria-controls="sidebar-create-menu" aria-haspopup="menu" aria-expanded="false" aria-label="新建" title="新建" data-i18n-aria-label-zh="新建" data-i18n-aria-label-en="Create" data-i18n-title-zh="新建" data-i18n-title-en="Create"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 5v14M5 12h14"/></svg></button>
+        <div id="sidebar-create-menu" role="menu" aria-labelledby="btn-sidebar-create" hidden>
+          <button type="button" role="menuitem" data-sidebar-create="bot" data-i18n-zh="新建 Bot" data-i18n-en="New Bot">新建 Bot</button>
+          <button type="button" role="menuitem" data-sidebar-create="group" data-i18n-zh="新建分组" data-i18n-en="New group">新建分组</button>
+        </div>
+      </div>
+    </div>
+    <div id="sidebar-bot-searchbar" hidden><input type="search" id="sidebar-bot-search" aria-label="搜索 Bot 或分组" placeholder="搜索 Bot 或分组" data-i18n-placeholder-zh="搜索 Bot 或分组" data-i18n-placeholder-en="Search Bots or groups" data-i18n-aria-label-zh="搜索 Bot 或分组" data-i18n-aria-label-en="Search Bots or groups"><button type="button" id="sidebar-search-close" aria-label="关闭搜索" data-i18n-aria-label-zh="关闭搜索" data-i18n-aria-label-en="Close search">×</button></div>
     <div data-openbot-unified-workspace-sidebar></div>
     <div id="bot-list" role="navigation" aria-label="机器人" data-i18n-aria-label-zh="机器人" data-i18n-aria-label-en="Bots"></div>
     <div class="side-navigation" aria-label="应用操作" data-i18n-aria-label-zh="应用操作" data-i18n-aria-label-en="App actions">
@@ -1644,6 +1654,18 @@ node integrations/channels/weixin.mjs login</code></pre>
     <button type="button" class="app-recording-send" id="app-recording-send" hidden></button>
   </div>
 </aside>
+<dialog id="sidebar-bot-group-editor" aria-labelledby="sidebar-group-title">
+  <form>
+    <h2 id="sidebar-group-title"></h2>
+    <label><span data-i18n-zh="分组" data-i18n-en="Group">分组</span><select id="sidebar-group-choice"></select></label>
+    <label><span data-i18n-zh="分组名称" data-i18n-en="Group name">分组名称</span><input type="text" id="sidebar-group-name" maxlength="64" autocomplete="off"></label>
+    <div class="sidebar-group-actions">
+      <button type="button" id="sidebar-group-delete" data-i18n-zh="解散分组" data-i18n-en="Dissolve group" hidden>解散分组</button>
+      <button type="button" id="sidebar-group-cancel" data-i18n-zh="取消" data-i18n-en="Cancel">取消</button>
+      <button type="submit" data-i18n-zh="保存" data-i18n-en="Save">保存</button>
+    </div>
+  </form>
+</dialog>
 <dialog class="app-recording-preview-dialog" id="app-recording-preview-dialog" aria-labelledby="app-recording-preview-title">
   <header class="app-recording-preview-header"><strong id="app-recording-preview-title"></strong><button type="button" id="app-recording-preview-close" class="app-recording-preview-close" aria-label="关闭录制预览" data-i18n-aria-label-zh="关闭录制预览" data-i18n-aria-label-en="Close recording preview">×</button></header>
   <p id="app-recording-preview-status" role="status" aria-live="polite" aria-atomic="true" hidden></p>
@@ -3127,6 +3149,161 @@ function refreshBotInteractions(snapshot){
   });
 }
 
+// This is a local navigation preference. Space membership is always projected first.
+var sidebarOrganizationKey = 'openbot.sidebar.organization.v1';
+var sidebarGroupTarget = null;
+function readSidebarOrganization(){
+  var saved;
+  try { saved = JSON.parse(localStorage.getItem(sidebarOrganizationKey)); } catch (_) {}
+  saved = saved || {};
+  return {
+    pins: Array.isArray(saved.pins) ? Array.from(new Set(saved.pins.filter(function(id){ return typeof id === 'string'; }))) : (state.primaryBotId ? [state.primaryBotId] : []),
+    groups: Array.isArray(saved.groups) ? saved.groups.filter(function(g){ return g && typeof g.id === 'string' && typeof g.name === 'string' && Array.isArray(g.botIds); }) : []
+  };
+}
+function writeSidebarOrganization(org){
+  try { localStorage.setItem(sidebarOrganizationKey, JSON.stringify(org)); }
+  catch (_) { toast(tr('未能保存侧栏布局','Could not save sidebar layout')); return false; }
+  renderSidebar();
+  return true;
+}
+function sidebarActionFocus(id){
+  var item = Array.from($('#bot-list').querySelectorAll('.bot-item')).find(function(el){ return el.dataset.id === id; });
+  var next = item && item.querySelector('.bot-association-menu-trigger');
+  (next || $('#btn-sidebar-create')).focus();
+}
+function renderBotSections(bots, renderRow, projection, listView){
+  var org = readSidebarOrganization(), field = $('#sidebar-bot-search');
+  var query = $('#sidebar-bot-searchbar').hidden ? '' : field.value.trim().toLocaleLowerCase();
+  var matches = bots.filter(function(bot){
+    var group = org.groups.find(function(g){ return g.botIds.includes(bot.id); });
+    return !query || [bot.name, bot.role, bot.title, bot.section, group && group.name].some(function(value){
+      return typeof value === 'string' && value.toLocaleLowerCase().includes(query);
+    });
+  });
+  if (query && !matches.length) return '<p class="space-sidebar-empty" role="status">'+tr('没有匹配的 Bot','No matching Bots')+'</p>';
+  if (listView === 'hidden' || projection.mode === 'jarvis') return matches.map(function(bot){return renderRow(bot,false);}).join('');
+  var byId = new Map(matches.map(function(bot){return [bot.id,bot];}));
+  var pinned = org.pins.map(function(id){return byId.get(id);}).filter(Boolean);
+  var used = new Set(pinned.map(function(bot){return bot.id;}));
+  var html = pinned.length ? '<div id="sidebar-pinned-bots" role="group" aria-label="'+tr('置顶 Bot','Pinned Bots')+'">'+pinned.map(function(bot){return renderRow(bot,true);}).join('')+'</div>' : '';
+  var visibleGroups=0;
+  org.groups.forEach(function(group){
+    var members=matches.filter(function(bot){return !used.has(bot.id) && group.botIds.includes(bot.id);});
+    var emptyLocal=projection.mode==='all' && !query && !group.botIds.some(function(id){return botById(id);});
+    if (!members.length && !emptyLocal) return;
+    visibleGroups+=1;
+    members.forEach(function(bot){used.add(bot.id);});
+    html+='<section class="bot-list-group" data-group-id="'+esc(group.id)+'"><h3 class="bot-list-group-heading"><button type="button" data-edit-sidebar-group="'+esc(group.id)+'" title="'+esc(tr('管理分组','Manage group'))+'">'+esc(group.name)+'</button></h3>'+members.map(function(bot){return renderRow(bot,false);}).join('')+'</section>';
+  });
+  var remaining=matches.filter(function(bot){return !used.has(bot.id);});
+  if(remaining.length){
+    var hasGroups=visibleGroups>0;
+    html+='<section class="bot-list-group bot-list-group--ungrouped" data-group-id="">'+(hasGroups?'<h3 class="bot-list-group-heading">'+tr('未分组','Ungrouped')+'</h3>':'')+remaining.map(function(bot){return renderRow(bot,false);}).join('')+'</section>';
+  }
+  return html;
+}
+function closeSidebarCreateMenu(restore){
+  $('#sidebar-create-menu').hidden=true; $('#btn-sidebar-create').setAttribute('aria-expanded','false');
+  if(restore) $('#btn-sidebar-create').focus();
+}
+function toggleSidebarSearch(open){
+  var bar=$('#sidebar-bot-searchbar'), input=$('#sidebar-bot-search');
+  if(open && unifiedWorkspaceController) unifiedWorkspaceController.setView('bots');
+  bar.hidden=!open;
+  $('#btn-search-bots').setAttribute('aria-expanded',String(open));
+  if(!open) input.value='';
+  renderSidebar();
+  if(open) input.focus(); else $('#btn-search-bots').focus();
+}
+function showSidebarGroupEditor(target){
+  var dialog=$('#sidebar-bot-group-editor'), choice=$('#sidebar-group-choice'), name=$('#sidebar-group-name');
+  var groups=readSidebarOrganization().groups, editing=groups.find(function(g){return g.id===target.group;});
+  var current=groups.find(function(g){return g.botIds.includes(target.bot);});
+  var addOption=function(value,label){choice.add(new Option(label,value));};
+  choice.replaceChildren();
+  addOption('',tr('未分组','Ungrouped'));
+  groups.forEach(function(g){addOption(g.id,g.name);});
+  addOption('new',tr('新建分组…','New group…'));
+  choice.value=target.bot ? (current ? current.id : '') : 'new';
+  sidebarGroupTarget=target;
+  $('#sidebar-group-title').textContent=target.bot?tr('移入分组','Move to group'):editing?tr('管理分组','Manage group'):tr('新建分组','New group');
+  choice.parentElement.hidden=!target.bot;
+  name.parentElement.hidden=choice.value!=='new';
+  name.value=editing?editing.name:''; name.setCustomValidity('');
+  $('#sidebar-group-delete').hidden=!editing;
+  dialog.showModal();
+  (target.bot ? choice : name).focus();
+}
+function bindSidebarOrganization(){
+  var search=$('#sidebar-bot-search'), menu=$('#sidebar-create-menu'), create=$('#btn-sidebar-create'), dialog=$('#sidebar-bot-group-editor');
+  var choice=$('#sidebar-group-choice'), name=$('#sidebar-group-name');
+  $('#btn-search-bots').addEventListener('click',function(){toggleSidebarSearch($('#sidebar-bot-searchbar').hidden);});
+  search.addEventListener('input',renderSidebar);
+  search.addEventListener('keydown',function(e){
+    if(e.key==='Escape' && !e.isComposing){e.preventDefault(); toggleSidebarSearch(false);}
+    if(e.key==='Enter' && !e.isComposing){
+      var row=$('#bot-list .bot-select');
+      if(row){e.preventDefault();row.click();toggleSidebarSearch(false);}
+    }
+  });
+  $('#sidebar-search-close').addEventListener('click',function(){toggleSidebarSearch(false);});
+  create.addEventListener('click',function(){
+    if(!menu.hidden){closeSidebarCreateMenu(true);return;}
+    menu.hidden=false;create.setAttribute('aria-expanded','true');menu.querySelector('button').focus();
+  });
+  document.addEventListener('pointerdown',function(e){if(!menu.hidden && !menu.contains(e.target) && !create.contains(e.target))closeSidebarCreateMenu(false);});
+  document.addEventListener('focusin',function(e){if(!menu.hidden && !menu.contains(e.target) && e.target!==create)closeSidebarCreateMenu(false);});
+  menu.addEventListener('keydown',function(e){
+    if(e.key==='Escape'){e.preventDefault();closeSidebarCreateMenu(true);}
+    if(['ArrowUp','ArrowDown','Home','End'].includes(e.key)){e.preventDefault();var buttons=Array.from(menu.querySelectorAll('button')),index=buttons.indexOf(document.activeElement);buttons[e.key==='Home'?0:e.key==='End'?buttons.length-1:(index+(e.key==='ArrowDown'?1:buttons.length-1))%buttons.length].focus();}
+  });
+  menu.addEventListener('click',function(e){
+    var button=e.target.closest('[data-sidebar-create]'); if(!button)return;
+    closeSidebarCreateMenu(true);
+    if(button.dataset.sidebarCreate==='bot')openModal(); else showSidebarGroupEditor({});
+  });
+  choice.addEventListener('change',function(){name.parentElement.hidden=choice.value!=='new'; if(!name.parentElement.hidden)name.focus();});
+  name.addEventListener('input',function(){name.setCustomValidity('');});
+  $('#sidebar-group-cancel').addEventListener('click',function(){dialog.close();});
+  $('#sidebar-group-delete').addEventListener('click',function(){
+    var org=readSidebarOrganization(); org.groups=org.groups.filter(function(g){return g.id!==sidebarGroupTarget.group;});
+    if(writeSidebarOrganization(org))dialog.close();
+  });
+  dialog.addEventListener('close',function(){
+    var target=sidebarGroupTarget; sidebarGroupTarget=null;
+    if(!target)return;
+    var heading=Array.from($('#bot-list').querySelectorAll('[data-edit-sidebar-group]')).find(function(el){return el.dataset.editSidebarGroup===target.group;});
+    if(heading)heading.focus(); else sidebarActionFocus(target.bot);
+  });
+  dialog.querySelector('form').addEventListener('submit',function(e){
+    e.preventDefault();
+    var t=sidebarGroupTarget; if(!t)return;
+    var org=readSidebarOrganization(), dest=choice.value;
+    if(!t.bot || dest==='new'){
+      var label=name.value.trim(); if(!label){name.setCustomValidity(tr('请输入分组名称','Enter a group name'));name.reportValidity();return;}
+      var duplicate=org.groups.find(function(g){return g.id!==t.group && g.name.toLocaleLowerCase()===label.toLocaleLowerCase();});
+      if(duplicate && !t.bot){name.setCustomValidity(tr('分组名称已存在','Group name already exists'));name.reportValidity();return;}
+      var group=duplicate||org.groups.find(function(g){return g.id===t.group;});
+      if(!group){group={id:crypto.randomUUID(),name:label,botIds:[]};org.groups.push(group);}
+      if(!duplicate)group.name=label;
+      dest=group.id;
+    }
+    if(t.bot)org.groups.forEach(function(g){g.botIds=g.botIds.filter(function(id){return id!==t.bot;});if(g.id===dest)g.botIds.push(t.bot);});
+    if(writeSidebarOrganization(org))dialog.close();
+  });
+  $('#bot-list').addEventListener('click',function(e){
+    var heading=e.target.closest('[data-edit-sidebar-group]');
+    if(heading){showSidebarGroupEditor({group:heading.dataset.editSidebarGroup});return;}
+    var act=e.target.closest('[data-sidebar-action]');if(!act)return;
+    var id=act.closest('.bot-item').dataset.id; closeBotRelationsMenus(false);
+    if(act.dataset.sidebarAction==='group'){showSidebarGroupEditor({bot:id});return;}
+    var org=readSidebarOrganization(),at=org.pins.indexOf(id);
+    if(at<0)org.pins.push(id);else org.pins.splice(at,1);
+    writeSidebarOrganization(org);sidebarActionFocus(id);
+  });
+}
+
 /* ---------- 侧栏 ---------- */
 function renderSidebar(){
   // Background task updates must not interrupt an in-progress name/IME edit.
@@ -3166,8 +3343,9 @@ function renderSidebar(){
     if(!sameNameBots[name])sameNameBots[name]=[];
     sameNameBots[name].push(bot);
   });
-  var html = bots.map(function(b){
+  var html = renderBotSections(bots,function(b,pinned){
     var cls = b.id===state.activeId ? 'bot-item active' : 'bot-item';
+    if(pinned) cls+=' sidebar-pinned-bot';
     var n = chCount(b);
     var sub = (isAguiBot(b) ? tr("AG-UI · 已绑定", "AG-UI · bound") : botHasAgent(b) ? b.agent.name + ' \u00b7 ' + agentTransportLabel(b) : modelLabel(providerModelForBot(b)))
       + (n ? ' \u00b7 ' + n + tr(" 个渠道", " channels") : '');
@@ -3195,12 +3373,13 @@ function renderSidebar(){
     var relationsLabel = tr("Bot 操作", "Bot actions");
     return '<div class="'+cls+'" data-id="'+esc(b.id)+'">'
       + ("<button type=\"button\" class=\"bot-select\" aria-label=\"" + tr("切换到 ", "Switch to "))+esc(accessibleBotName)+'" title="'+esc(accessibleBotName)+'"></button>'+botAvatarStack(b,avatar,true)
-      + '<div class="meta"><div class="bname">'+botNameMarkup(b)+(b.id===state.primaryBotId?primaryMarkHtml():'')+'</div>'+(tags?("<div class=\"bot-type-tags\" title=\"" + tr("类型与所属空间", "Types and Spaces") + "\">")+tags+'</div>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
+      + '<div class="meta"><div class="bname">'+botNameMarkup(b)+(!pinned && b.id===state.primaryBotId?primaryMarkHtml():'')+'</div>'+(!pinned && tags?("<div class=\"bot-type-tags\" title=\"" + tr("类型与所属空间", "Types and Spaces") + "\">")+tags+'</div>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
       + dot
       + '<button type="button" class="bot-association-menu-trigger" data-ouw-bot-relations-menu-id="'+esc(b.id)+'" aria-label="'+esc(relationsLabel)+'" title="'+esc(relationsLabel)+'" aria-haspopup="menu" aria-expanded="false">⋯</button>'
-      + '<div class="bot-relations-menu" role="menu" aria-label="'+esc(relationsLabel)+'" hidden>'+['sessions','files'].map(function(mode){return '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-ouw-bot-relations="'+esc(b.id)+'" data-bot-pane-mode="'+mode+'">'+(mode==='files'?tr('文件','Files'):tr('会话','Sessions'))+'</button>';}).join('')+'</div>'
+      + '<div class="bot-relations-menu" role="menu" aria-label="'+esc(relationsLabel)+'" hidden>'+['sessions','files'].map(function(mode){return '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-ouw-bot-relations="'+esc(b.id)+'" data-bot-pane-mode="'+mode+'">'+(mode==='files'?tr('文件','Files'):tr('会话','Sessions'))+'</button>';}).join('')
+      + (projection.mode==='jarvis' || listView==='hidden' ? '' : '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="pin">'+(pinned?tr('取消置顶','Unpin'):tr('置顶','Pin'))+'</button><button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="group">'+tr('移入分组…','Move to group…')+'</button>')+'</div>'
       + '</div>';
-  }).join('');
+  },projection,listView);
   if (projection.mode === 'space' && !bots.length){
     if (!scopedBotCount){
       html = ("<div class=\"space-sidebar-empty\"><strong>" + tr("当前空间暂无成员", "No members in this Space") + "</strong><span>" + tr("空间模式只显示实际成员，选择另一个空间或返回全部 Bot。", "Space mode shows its actual members. Choose another Space or return to All Bots.") + "</span><button type=\"button\" class=\"side-action\" data-open-space-mode>" + tr("选择空间", "Choose Space") + "</button></div>");
@@ -3279,23 +3458,18 @@ function openBotRelationsMenu(menu, trigger){
   closeBotRelationsMenus(false);
   var sidebar = $('#sidebar'), compactSidebar = sidebar && sidebar.dataset.compact === 'true';
   var row = trigger.closest('.bot-item');
-  if (compactSidebar){
-    menu.style.position = 'fixed';
-    menu.style.left = '0px';
-    menu.style.right = 'auto';
-    menu.style.top = '0px';
-  }
-  menu.hidden = false;
-  if (compactSidebar && row){
-    var sidebarRect = sidebar.getBoundingClientRect();
-    var rowRect = row.getBoundingClientRect();
-    var menuRect = menu.getBoundingClientRect();
-    var maxLeft = Math.max(8, window.innerWidth - menuRect.width - 8);
-    var left = Math.min(sidebarRect.right + 4, maxLeft);
-    var maxTop = Math.max(8, window.innerHeight - menuRect.height - 8);
-    menu.style.left = Math.round(left) + 'px';
-    menu.style.top = Math.round(Math.max(8, Math.min(rowRect.top, maxTop))) + 'px';
-  }
+  menu.style.position='fixed';
+  menu.style.left='0px';
+  menu.style.right='auto';
+  menu.style.top='0px';
+  menu.hidden=false;
+  var anchor=trigger.getBoundingClientRect(), box=menu.getBoundingClientRect();
+  var left=compactSidebar ? sidebar.getBoundingClientRect().right+4 : anchor.right-box.width;
+  var below=anchor.bottom+3;
+  var top=compactSidebar && row ? row.getBoundingClientRect().top :
+    (below+box.height<=window.innerHeight-6 ? below : anchor.top-box.height-3);
+  menu.style.left=Math.round(Math.max(6,Math.min(left,window.innerWidth-box.width-6)))+'px';
+  menu.style.top=Math.round(Math.max(6,Math.min(top,window.innerHeight-box.height-6)))+'px';
   trigger.setAttribute('aria-expanded','true');
   menu.__ouwTrigger = trigger;
   menu.__ouwOutside = function(event){
@@ -10124,6 +10298,7 @@ function wireBridge(){
 }
 
 function init(){
+  bindSidebarOrganization();
   window.OpenBotAccountSidebar.mount({target:$('#ob-sidebar-account'),bridge:bridge,openSettings:openSettings});
   window.OpenBotBoard.init({
     state:function(){return state;},pending:pendingFor,presence:presenceFor,screen:screenFor,
