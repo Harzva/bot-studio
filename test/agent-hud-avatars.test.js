@@ -47,3 +47,26 @@ test('all 40 shipped images match their recorded hashes and proprietary Clawd sp
   assert(fs.statSync(path.join(root,'vendor/agent-hud-artwork/LICENSE')).size>10000);
   assert(fs.statSync(path.join(root,'vendor/agent-hud-artwork/src/assets/LobeIcons-LICENSE.txt')).size>1000);
 });
+
+test('automatic avatars exhaust unused artwork first, while existing duplicate portraits keep distinct, stable identities',()=>{
+  const avatars=renderer();
+  const bots=[
+    {id:'fixed-a',name:'🤖',avatar:'agent-openai'},
+    {id:'fixed-b',name:'🤖',avatar:'agent-openai'},
+    {id:'main',name:'主脑',avatar:'orbit'}
+  ];
+  assert.equal(avatars.availableAvatar([], 'agent-openai'),'agent-openai');
+  const selected=new Set();
+  for(let i=0;i<avatars.legacyIds.length-1;i++){
+    const id=avatars.availableAvatar(bots,'agent-openai');
+    assert(!bots.some(bot=>avatars.displayFor(bot.avatar)===avatars.displayFor(id)));
+    selected.add(id); bots.push({id:'new-'+i,name:'Bot',avatar:id});
+  }
+  assert.equal(selected.size,6);
+  const forward=avatars.sidebarIdentities(bots), reverse=avatars.sidebarIdentities([...bots].reverse());
+  assert.deepEqual(forward.get('fixed-a'),reverse.get('fixed-a'));
+  assert.deepEqual(forward.get('fixed-b'),reverse.get('fixed-b'));
+  assert.notEqual(forward.get('fixed-a').letter,forward.get('fixed-b').letter);
+  assert.equal(forward.has('main'),false);
+  assert.equal(bots[1].avatar,'agent-openai');
+});
