@@ -3600,9 +3600,9 @@ function renderSidebar(){
   var list = $('#bot-list');
   // A status refresh may repaint the same rows while a menu is under the pointer.
   // Keep that menu mounted only while its rows and navigation scope still match.
-  var menuScope=JSON.stringify([projection.mode,state.activeSpaceId,listView,state.view]);
+  var menuScope=JSON.stringify([projection.mode,state.activeSpaceId,listView,state.view,hiddenCount]);
   if (list.__botListHtml===html && list.__botMenuScope===menuScope &&
-      list.querySelector('.bot-relations-menu:not([hidden])')) {
+      (list.querySelector('.bot-relations-menu:not([hidden])') || list.contains(document.activeElement) && document.activeElement.closest('.bot-item'))) {
     if (sidebarChatShortcuts) sidebarChatShortcuts.render();
     return;
   }
@@ -3717,6 +3717,7 @@ function openBotRelationsMenu(menu, trigger, point, returnFocus){
   menu.__ouwKeydown = function(event){
     if (event.key === 'Escape'){
       event.preventDefault();
+      event.stopPropagation();
       closeBotRelationsMenu(menu,trigger,true);
     } else if(['ArrowDown','ArrowUp','Home','End'].indexOf(event.key)>=0){
       event.preventDefault();var items=Array.prototype.slice.call(menu.querySelectorAll('[role="menuitem"]')),at=items.indexOf(document.activeElement);
