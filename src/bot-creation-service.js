@@ -75,6 +75,7 @@ class BotCreationService {
     const id = 'bot_' + crypto.randomUUID();
     if (!validBotId(id)) throw fail('BOT_CREATION_INVALID', '无法分配 Bot 标识');
     const bot = { id, name: input.name, color: input.color || '#5b8cff', avatar: input.avatar || availableForRoster(state.bots,agentAvatarForExecutor(prepared.id),companionArt),
+      ...(input.avatar ? {avatarChoice:'manual'} : {}),
       persona: input.persona || '', model, harness, agent, providerId: '', temperature: 0.7,
       supervisionEnabled: false, toolsEnabled: false, containerEnabled: false, permissionRevision: 0, settingsRevision: 0,
       executionLocation: 'local', channels: { telegram: { connected: false, token: '' } },

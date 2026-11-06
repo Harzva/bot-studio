@@ -3576,7 +3576,7 @@ function renderSidebar(){
     if(!sameNameBots[name])sameNameBots[name]=[];
     sameNameBots[name].push(bot);
   });
-  sidebarIdentityById = window.OpenBotAvatars.sidebarIdentities(state.bots);
+  sidebarIdentityById = window.OpenBotAvatars.sidebarIdentities(state.bots,state.primaryBotId);
   var html = renderBotSections(bots,function(b,pinned,group){
     var cls = b.id===state.activeId ? 'bot-item active' : 'bot-item';
     if(pinned) cls+=' sidebar-pinned-bot';
@@ -4223,7 +4223,7 @@ function openBotAppearance(id, anchor){
   pop.id='bot-appearance-popover';pop.setAttribute('popover','auto');
   pop.setAttribute('role','dialog');pop.setAttribute('aria-labelledby','appearance-title');
   pop.innerHTML=("<header><div><h2 id=\"appearance-title\">" + tr("选择形象", "Choose avatar") + "</h2><p>")+esc(b.name)+("</p></div><button type=\"button\" class=\"appearance-close\" aria-label=\"" + tr("关闭形象选择", "Close avatar picker") + "\">")+window.OpenBotIcons.svg('close')+'</button></header>'
-    +'<div class="avatar-picker">'+window.OpenBotAvatars.picker(b.avatar,safeColor(b.color))+'</div>';
+    +'<div class="avatar-picker">'+window.OpenBotAvatars.picker(sidebarIdentityById.get(b.id)?.artwork || b.avatar,safeColor(b.color))+'</div>';
   var classic=pop.querySelector('.avatar-legacy');if(classic)classic.open=false;
   document.body.appendChild(pop);
   function close(){pop.hidePopover();}
@@ -4232,6 +4232,7 @@ function openBotAppearance(id, anchor){
     var option=e.target.closest('button.avatar-option');if(!option)return;
     var target=botById(id);if(!target){close();return;}
     target.avatar=window.OpenBotAvatars.normalize(option.dataset.avatar);
+    target.avatarChoice='manual';
     save();renderAll();close();
   });
   pop.addEventListener('toggle',function(e){
@@ -6212,7 +6213,7 @@ function renderConfig(){
     return '<button type="button" class="swatch'+(c===b.color?' sel':'')+'" data-c="'+c+'" style="background:'+c+("\" aria-label=\"" + tr("选择", "Select "))+COLOR_LABELS[index]+'" aria-pressed="'+(c===b.color)+'"></button>';
   }).join('');
   var avatarPicker = window.OpenBotAvatars
-    ? window.OpenBotAvatars.picker(b.avatar, safeColor(b.color))
+    ? window.OpenBotAvatars.picker(sidebarIdentityById.get(b.id)?.artwork || b.avatar, safeColor(b.color))
     : '';
   var modelValue = modelOptionValue(b.model);
   var options = MODELS.map(function(m){
@@ -6576,6 +6577,7 @@ function renderConfig(){
       var selectedId = el.dataset.avatar;
       var pickerScroll = el.closest('.avatar-family-options').scrollTop;
       b.avatar = window.OpenBotAvatars ? window.OpenBotAvatars.normalize(selectedId) : 'orbit';
+      b.avatarChoice='manual';
       save(); renderConfig(); renderSidebar(); renderHeader(); refreshAppearance();
       var next = p.querySelector('.avatar-option[data-avatar="'+selectedId+'"]');
       if (next) next.closest('.avatar-family-options').scrollTop = pickerScroll;

@@ -41,23 +41,39 @@
   }
   var identityColors=[['#256788','#d7ecf4'],['#89582f','#f5e5cd'],['#426c4e','#dcece0'],
     ['#705696','#e9e1f4'],['#924e63','#f6e2e8'],['#386c71','#d5ebea'],['#585f92','#e1e5f7']];
-  function sidebarIdentities(bots){
-    var groups=new Map(),result=new Map();
-    for(var bot of bots){
-      var key=displayFor(bot.avatar);
-      if(!groups.has(key))groups.set(key,[]);
-      groups.get(key).push(bot);
-    }
-    for(var same of groups.values()){
-      if(same.length<2)continue;
+  // Resolve over the full roster so a search, collapse or reorder cannot change a face.
+  // Explicit choices keep their artwork. Legacy profiles carry no provenance, so their
+  // visual alternatives are projected here without rewriting the stored Bot records.
+  function sidebarIdentities(bots,primaryId){
+    var result=new Map(), owners=new Set(), occupied=new Set(bots.map(function(bot){return displayFor(bot.avatar);}));
+    var ordered=bots.slice().sort(function(a,b){
+      return Number(b.avatarChoice==='manual')-Number(a.avatarChoice==='manual') ||
+        Number(b.id===primaryId)-Number(a.id===primaryId) || (a.createdAt||0)-(b.createdAt||0) ||
+        (a.id<b.id?-1:a.id>b.id?1:0);
+    });
+    var free=(FAMILY_IDS.length?FAMILY_IDS:LEGACY_IDS).filter(function(id){return !occupied.has(displayFor(id));});
+    var repeated=new Map();
+    ordered.forEach(function(bot){
+      var original=displayFor(bot.avatar), artwork=original;
+      if(owners.has(original) && bot.avatarChoice!=='manual' && free.length){
+        artwork=free.shift();
+        result.set(bot.id,{artwork:artwork});
+      }
+      owners.add(original);
+      var shown=result.has(bot.id)?displayFor(artwork):original;
+      if(!repeated.has(shown))repeated.set(shown,[]);
+      repeated.get(shown).push(bot);
+    });
+    repeated.forEach(function(same){
+      if(same.length<2)return;
       var used=new Set();
-      same.slice().sort(function(a,b){return a.id<b.id?-1:a.id>b.id?1:0;}).forEach(function(bot,index){
+      same.forEach(function(bot,index){
         var letters=Array.from(String(bot.name||'').toUpperCase()).filter(function(c){return /^[\p{L}\p{N}]$/u.test(c);});
         var letter=letters.find(function(c){return !used.has(c);}) || String(index+1);
         used.add(letter);
-        result.set(bot.id,{letter:letter,colors:identityColors[index%identityColors.length]});
+        result.set(bot.id,Object.assign({},result.get(bot.id),{letter:letter,colors:identityColors[index%identityColors.length]}));
       });
-    }
+    });
     return result;
   }
   function defaultForId(value){var text=String(value||'');if(!text)return 'orbit';var hash=7;for(var i=0;i<text.length;i++)hash=(hash*31+text.charCodeAt(i))>>>0;return LEGACY_IDS[hash%LEGACY_IDS.length];}
@@ -70,13 +86,13 @@
   }
   function markup(id,tone,opts){
     opts=opts||{};var key=normalize(id),size=['list','header','picker','companion','mini','office','peer','task-peer'].indexOf(opts.size)>=0?opts.size:'list';
-    var display=displayFor(key),isFamily=FAMILY_IDS.indexOf(display)>=0;
+    var display=displayFor(opts.identity?.artwork || key),isFamily=FAMILY_IDS.indexOf(display)>=0;
     var graphic=isFamily?family.svg(display.slice(4),{state:familyState(opts.pose),withStyle:false}):'<img src="assets/openbot-mark.svg" alt="">';
-    if(AGENT_IDS.indexOf(key)>=0){
-      var asset='assets/agent-hud/'+key.slice(6);
+    if(AGENT_IDS.indexOf(display)>=0){
+      var asset='assets/agent-hud/'+display.slice(6);
       graphic='<img class="ob-agent-light" src="'+asset+'-light.png" alt="" draggable="false"><img class="ob-agent-dark" src="'+asset+'-dark.png" alt="" draggable="false">';
     }
-    var identity=opts.identity;
+    var identity=opts.identity?.colors && opts.identity;
     var style='--ob-accent:'+safeTone(tone,key);
     if(identity){
       style+=';--sidebar-identity-ink:'+identity.colors[0]+';--sidebar-identity-wash:'+identity.colors[1];

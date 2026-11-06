@@ -51,11 +51,16 @@ test('all 40 shipped images match their recorded hashes and proprietary Clawd sp
 test('automatic avatars exhaust unused artwork first, while existing duplicate portraits keep distinct, stable identities',()=>{
   const avatars=renderer();
   const bots=[
-    {id:'fixed-a',name:'🤖',avatar:'agent-openai'},
-    {id:'fixed-b',name:'🤖',avatar:'agent-openai'},
+    {id:'fixed-a',name:'🤖',avatar:'agent-openai',avatarChoice:'manual'},
+    {id:'fixed-b',name:'🤖',avatar:'agent-openai',avatarChoice:'manual'},
     {id:'main',name:'主脑',avatar:'orbit'}
   ];
   assert.equal(avatars.availableAvatar([], 'agent-openai'),'agent-openai');
+  const old=[{id:'a',avatar:'orbit'},{id:'b',avatar:'orbit'},{id:'c',avatar:'orbit'}];
+  const projected=avatars.sidebarIdentities(old,'b');
+  assert.equal(projected.has('b'),false);
+  assert.equal(new Set(old.map(bot=>projected.get(bot.id)?.artwork || bot.avatar)).size,3);
+  assert.deepEqual(projected,avatars.sidebarIdentities([...old].reverse(),'b'));
   const selected=new Set();
   for(let i=0;i<avatars.legacyIds.length-1;i++){
     const id=avatars.availableAvatar(bots,'agent-openai');
