@@ -10639,6 +10639,7 @@ function init(){
   initAgentWorkspace();
   sidebarSort = window.OpenBotSidebarSort.create({
     list:$('#bot-list'), read:readSidebarOrganization, write:writeSidebarOrganization, render:renderSidebar,
+    getChat:function(){return sidebarChatShortcuts;},
     context:function(){
       var projection=botScopeProjection(), hidden=new Set(normalizeHiddenBotIds(state.hiddenBotIds));
       var org=readSidebarOrganization(), query=sidebarBotQuery(), members=new Set(projection.visibleBotIds);
@@ -10646,7 +10647,8 @@ function init(){
       var allIds=state.bots.map(function(bot){return bot.id;});
       // Older layouts displayed the primary Bot first in an unsorted list.
       allIds=allIds.filter(function(id){return id===state.primaryBotId;}).concat(allIds.filter(function(id){return id!==state.primaryBotId;}));
-      return {allIds:allIds,visibleIds:visibleIds,key:JSON.stringify([projection.mode,state.activeSpaceId,botListView,
+      var chatEnabled=personalSidebarShortcutsVisible() && (document.body.dataset.ouwView || 'bots')==='bots';
+      return {allIds:allIds,visibleIds:visibleIds,chatEnabled:chatEnabled,key:JSON.stringify([projection.mode,state.activeSpaceId,botListView,
         document.body.dataset.ouwView,query,allIds,visibleIds,org])};
     }
   });
@@ -10654,6 +10656,7 @@ function init(){
   window.OpenBotMeetings.init({bridge:bridge});
   sidebarChatShortcuts = window.OpenBotSidebarChatShortcuts.create({
     bridge:bridge || {}, tr:tr, personal:personalSidebarShortcutsVisible, notify:toast, openRoom:openSidebarChat,
+    getBots:function(){return state.bots;}, getHiddenBotIds:function(){return state.hiddenBotIds || [];},
     closeSpaceMenu:function(){closeSpaceModeMenu(false);},
     openSpace:function(spaceId,snapshot){ orgWorkspaceSnapshot=snapshot; setBotMode('space',{spaceId:spaceId}); }
   });
