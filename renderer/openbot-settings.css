@@ -58,6 +58,13 @@
 #set-mask .chat-typography-controls>#set-chat-font-size{flex-grow:.85}
 #set-mask .chat-typography-controls>select.t{padding-right:22px}
 #set-mask .chat-typography-controls>.t:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-color:var(--accent)}
+#set-mask .setting-row>.sidebar-avatar-size-options{display:flex;align-items:center;justify-content:flex-end;gap:2px;flex:0 0 auto;width:auto;max-width:48%}
+#set-mask .sidebar-avatar-size-options>button{display:inline-grid;place-items:center;box-sizing:border-box;min-width:46px;min-height:32px;padding:6px 12px;border:0;border-radius:7px;background:transparent;color:var(--text);font:inherit;font-size:12px;font-weight:400;line-height:1.3;cursor:pointer;box-shadow:none;transition:background-color .12s ease,color .12s ease}
+#set-mask .sidebar-avatar-size-options>button:hover:not(:disabled):not([aria-checked="true"]){background:var(--bg-hover)}
+#set-mask .sidebar-avatar-size-options>button[aria-checked="true"]{background:var(--settings-selected);color:var(--text);font-weight:500}
+#set-mask .sidebar-avatar-size-options>button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#set-mask .sidebar-avatar-size-options>button:disabled{cursor:default;opacity:.62}
+#set-mask .sidebar-avatar-size-status{min-height:1em;color:var(--settings-muted);font-size:11px;line-height:1.35}
 #set-mask .setting-row>.t:focus-visible,#config-panel .t:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-color:var(--accent)}
 #set-mask .setting-row>#set-companion-mode{flex:0 0 94px;width:94px;max-width:40%}
 #set-mask .setting-row>.btn{flex:0 0 auto;min-height:30px;padding:5px 10px;border:0;border-radius:7px;background:var(--settings-selected);font-size:12px;color:var(--text)}
@@ -432,5 +439,31 @@
     flex:1 1 100%;
     width:100%;
     max-width:none;
+  }
+  #set-panel-general .setting-row>.sidebar-avatar-size-options{flex:1 1 100%;width:100%;max-width:none;justify-content:flex-start}
+}
+
+/* General settings controls use their surface colour for shape, not a resting
+   stroke. Keep one clear keyboard ring on every interactive control. */
+#set-mask #set-panel-general :is(input.t,select.t,textarea.t){
+  border:0;
+  box-shadow:none;
+  background-color:var(--settings-control,var(--mac-control));
+}
+#set-mask #set-panel-general :is(input.t,select.t,textarea.t):hover:not(:disabled){
+  background-color:var(--bg-hover);
+}
+#set-mask #set-panel-general :is(input.t,select.t,textarea.t):focus-visible,
+#set-mask #set-panel-general :is(.btn,.role-label-reset-menu>summary):focus-visible{
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+#set-mask #set-panel-general .btn{
+  border:0;
+  box-shadow:none;
+}
+@media(prefers-color-scheme:light){
+  #set-mask #set-panel-general :is(input.t,select.t,textarea.t){
+    background-color:var(--mac-inset,var(--bg-hover));
   }
 }

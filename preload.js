@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   setAppearance: (theme) => ipcRenderer.invoke('appearance:set', theme),
   setLanguage: (language) => ipcRenderer.invoke('appearance:set-language', language),
   setChatTypography: (value) => ipcRenderer.invoke('appearance:set-chat-typography', value),
+  setSidebarAvatarSize: (size) => ipcRenderer.invoke('appearance:set-sidebar-avatar-size', size),
   onAppearanceChanged: (cb) => subscribe('appearance:changed', cb),
   onWindowVisibility: (cb) => {
     if (typeof cb !== 'function') return () => {};

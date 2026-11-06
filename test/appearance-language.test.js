@@ -49,6 +49,7 @@ test('schema-1 theme-only preferences retain the theme and resolve a default lan
   assert.equal(preference.view().language, 'system');
   assert.equal(preference.view().chatFont, 'system');
   assert.equal(preference.view().chatFontSize, 14);
+  assert.equal(preference.view().sidebarAvatarSize, 'medium');
   assert.equal(preference.view().activeLanguage, 'en');
   assert.equal(preference.view().requiresRestart, false);
   assert.deepEqual(fs.readFileSync(f.file), before);
@@ -128,7 +129,7 @@ test('a writer that reports failure after commit confirms disk state and remains
   assert.equal(preference.setLanguage('en').ok, true);
   assert.equal(preference.set('light').ok, true);
   assert.equal(native.themeSource, 'light');
-  assert.deepEqual(f.saved(), { schema: 1, theme: 'light', language: 'en', chatFont: 'system', chatFontSize: 14 });
+  assert.deepEqual(f.saved(), { schema: 1, theme: 'light', language: 'en', chatFont: 'system', chatFontSize: 14, sidebarAvatarSize: 'medium' });
   const restarted = new Appearance(f.dir, nativeTheme(), { systemLocale: 'zh-CN' });
   assert.equal(restarted.view().theme, 'light');
   assert.equal(restarted.view().activeLanguage, 'en');
@@ -158,7 +159,7 @@ test('chat typography survives theme and language updates and restart', t => {
   assert.equal(result.requiresRestart, false);
   assert.equal(preference.set('light').ok, true);
   assert.equal(preference.setLanguage('en').ok, true);
-  assert.deepEqual(f.saved(), { schema: 1, theme: 'light', language: 'en', chatFont: 'serif', chatFontSize: 18 });
+  assert.deepEqual(f.saved(), { schema: 1, theme: 'light', language: 'en', chatFont: 'serif', chatFontSize: 18, sidebarAvatarSize: 'medium' });
   assert.equal(preference.view().chatFont, 'serif');
   assert.equal(preference.view().chatFontSize, 18);
   assert.equal(preference.view().activeLanguage, 'zh-CN');
@@ -177,7 +178,7 @@ test('every supported font and size combination persists and loads', t => {
     for (const chatFontSize of [13, 14, 15, 16, 18, 20]) {
       const result = preference.setChatTypography({ chatFont, chatFontSize });
       assert.deepEqual(result, { ok: true, ...preference.view() });
-      assert.deepEqual(f.saved(), { schema: 1, theme: 'system', language: 'system', chatFont, chatFontSize });
+      assert.deepEqual(f.saved(), { schema: 1, theme: 'system', language: 'system', chatFont, chatFontSize, sidebarAvatarSize: 'medium' });
       const restarted = new Appearance(f.dir, nativeTheme());
       assert.equal(restarted.view().chatFont, chatFont);
       assert.equal(restarted.view().chatFontSize, chatFontSize);
@@ -244,10 +245,46 @@ test('postcommit typography success confirms all preferences and survives restar
   });
   const preference = new AfterCommitAppearance(f.dir, nativeTheme());
   assert.equal(preference.setChatTypography({ chatFont: 'pingfang', chatFontSize: 15 }).ok, true);
-  assert.deepEqual(f.saved(), { schema: 1, theme: 'dark', language: 'en', chatFont: 'pingfang', chatFontSize: 15 });
+  assert.deepEqual(f.saved(), { schema: 1, theme: 'dark', language: 'en', chatFont: 'pingfang', chatFontSize: 15, sidebarAvatarSize: 'medium' });
   const restarted = new Appearance(f.dir, nativeTheme());
   assert.equal(restarted.view().chatFont, 'pingfang');
   assert.equal(restarted.view().chatFontSize, 15);
+});
+
+test('sidebar avatar sizes use the real device appearance file and survive a fresh store instance', t => {
+  const f = fixture(t, { schema: 1, theme: 'dark', language: 'en', chatFont: 'serif', chatFontSize: 18 });
+  const preference = new Appearance(f.dir, nativeTheme());
+  assert.equal(preference.view().sidebarAvatarSize, 'medium');
+  for (const sidebarAvatarSize of ['small', 'medium', 'large']) {
+    const result = preference.setSidebarAvatarSize(sidebarAvatarSize);
+    assert.equal(result.ok, true);
+    assert.equal(result.sidebarAvatarSize, sidebarAvatarSize);
+    assert.equal(f.saved().sidebarAvatarSize, sidebarAvatarSize);
+    assert.equal(f.saved().theme, 'dark');
+    assert.equal(f.saved().chatFont, 'serif');
+    assert.equal(f.saved().chatFontSize, 18);
+    const reopened = new Appearance(f.dir, nativeTheme());
+    assert.equal(reopened.view().sidebarAvatarSize, sidebarAvatarSize);
+  }
+});
+
+test('invalid sidebar avatar sizes are rejected without changing memory or disk', t => {
+  const f = fixture(t, { schema: 1, theme: 'light', language: 'en', sidebarAvatarSize: 'small' });
+  const preference = new Appearance(f.dir, nativeTheme());
+  const before = fs.readFileSync(f.file);
+  const view = preference.view();
+  for (const value of [null, undefined, {}, [], true, false, '', 'Small', 'extra-large', '../large']) {
+    assert.equal(preference.setSidebarAvatarSize(value).ok, false, `rejected ${String(value)}`);
+    assert.deepEqual(preference.view(), view);
+  }
+  assert.deepEqual(fs.readFileSync(f.file), before);
+});
+
+test('sidebar size writes preserve the existing theme, language, and typography settings', t => {
+  const f = fixture(t, { schema: 1, theme: 'dark', language: 'zh-CN', chatFont: 'mono', chatFontSize: 16 });
+  const preference = new Appearance(f.dir, nativeTheme());
+  assert.equal(preference.setSidebarAvatarSize('large').ok, true);
+  assert.deepEqual(f.saved(), { schema: 1, theme: 'dark', language: 'zh-CN', chatFont: 'mono', chatFontSize: 16, sidebarAvatarSize: 'large' });
 });
 
 test('a matching typography backup cannot confirm an unreadable current file', t => {

@@ -4906,6 +4906,11 @@ function registerIpc() {
     if (result.ok) sendWorkbench('appearance:changed', appearance.view());
     return result;
   });
+  handle('appearance:set-sidebar-avatar-size', (_event, size) => {
+    const result = appearance.setSidebarAvatarSize(size);
+    if (result.ok) sendWorkbench('appearance:changed', appearance.view());
+    return result;
+  });
   handle('appearance:set', (_event, theme) => appearance.set(theme));
   handle('appearance:set-language', (_event, language) => {
     const result = appearance.setLanguage(language);
