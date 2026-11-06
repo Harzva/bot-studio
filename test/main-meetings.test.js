@@ -24,6 +24,7 @@ test('actual meeting host uses isolated text execution and counts a participant 
   const service = { state: () => ({ meetings: [] }) };
   const sandbox = {
     path, botActivityHost, meetingServicePromise: null, currentState: { bots: [bot] },
+    normalizeHiddenBotIds: require('../src/bot-scope').normalizeHiddenBotIds,
     app: { getPath: () => home }, assertExecutionOpen() {},
     botById: id => id === bot.id ? bot : null,
     config: { effective: () => ({}) }, botApiSettings() {},
@@ -44,6 +45,15 @@ test('actual meeting host uses isolated text execution and counts a participant 
   assert.equal(opens, 1);
   assert.equal(serviceOptions.home, path.join(home, 'meetings'));
   assert.equal(executorOptions.rootDir, path.join(home, 'meetings/executors'));
+  sandbox.currentState.bots.push({ id: 'hidden' });
+  sandbox.currentState.hiddenBotIds = ['hidden'];
+  assert.deepEqual(Array.from(serviceOptions.getSidebarDropBotIds()), ['writer']);
+  sandbox.currentState.botMode = 'space';
+  assert.deepEqual(Array.from(serviceOptions.getSidebarDropBotIds()), []);
+  sandbox.currentState.botMode = 'all';
+  sandbox.currentState.orgMinimal = true;
+  assert.deepEqual(Array.from(serviceOptions.getSidebarDropBotIds()), []);
+  sandbox.currentState.orgMinimal = false;
   assert.equal(calls.length, 0, 'opening a meeting view cannot count or start work');
   assert.equal(ledger.snapshot().status, 'not-started');
   assert.equal(fs.existsSync(ledger.file), false);

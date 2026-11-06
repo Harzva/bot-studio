@@ -104,6 +104,136 @@ test('personal group turns retain only group history, can stop and continue, and
   assert(!view.messages.some(message => message.text === 'LATE'));
 });
 
+test('sidebar drag is scoped, concurrent duplicates are idempotent and independently created chats stay separate', async t => {
+  let visible = ['alpha', 'beta', 'other'];
+  const f = await fixture(t, undefined, { getSidebarDropBotIds: () => visible });
+  const create = { sourceBotId: 'beta', targetBotId: 'alpha', requestId: 'drag-one' };
+  const [one, retry] = await Promise.all([f.service.groupDrop(create), f.service.groupDrop(create)]);
+  assert.equal(one.meetingId, retry.meetingId);
+  assert.equal(retry.duplicate, true);
+  const independent = await f.service.groupDrop({ ...create, requestId: 'drag-two' });
+  assert.notEqual(one.meetingId, independent.meetingId);
+  await assert.rejects(f.service.groupDrop({ ...create, targetBotId: 'beta' }), { code: 'MEETING_INVALID_MEMBERS' });
+  await assert.rejects(f.service.groupDrop({ ...create, targetBotId: 'other' }), { code: 'MEETING_REQUEST_CONFLICT' });
+  const add = { sourceBotId: 'other', meetingId: one.meetingId, requestId: 'drag-add' };
+  visible = ['other'];
+  await assert.rejects(f.service.groupDrop(add), { code: 'GROUP_DROP_SCOPE' });
+  visible = ['alpha', 'beta', 'other'];
+  const [added, duplicate] = await Promise.all([f.service.groupDrop(add), f.service.groupDrop(add)]);
+  assert.equal(added.duplicate, false);
+  assert.equal(added.title, 'Alpha、Beta');
+  assert.equal(added.memberName, 'Other');
+  assert.equal(duplicate.duplicate, true);
+  assert.deepEqual(f.service.view({ meetingId: one.meetingId }).meeting.participantBotIds, ['alpha', 'beta', 'other']);
+  const stable = saved(f);
+  await f.reopen();
+  assert.equal((await f.service.groupDrop(add)).duplicate, true);
+  assert.equal((await f.service.groupDrop({ ...add, requestId: 'fresh-drag-same-member' })).duplicate, true);
+  await assert.rejects(f.service.groupDrop({ ...add, meetingId: independent.meetingId }), { code: 'MEETING_REQUEST_CONFLICT' });
+  assert.deepEqual(saved(f), stable);
+  assert.equal(f.host.calls.length, 0);
+});
+
+test('adding a Bot to an R13 group preserves old rounds and public identities, with joining-speaker-only history floor', async t => {
+  const wait = deferred();
+  const f = await fixture(t, async input => {
+    if (transcript(input).at(-1).text === 'hold') await wait.promise;
+    return { text: 'message from ' + input.bot.id };
+  }, { getSidebarDropBotIds: () => ['alpha', 'beta', 'other'] });
+  for (const bot of f.host.bots) {
+    bot.avatar = 'avatar-' + bot.id;
+    bot.messages = [{ text: 'UNRELATED_PRIVATE_CHAT_' + bot.id }];
+    bot.files = [{ name: 'UNRELATED_PRIVATE_FILE_' + bot.id }];
+  }
+  const before = structuredClone(f.host.bots);
+  const { meetingId } = await f.service.create({ kind: 'group-chat', title: 'A title',
+    participantBotIds: ['alpha', 'beta'], requestId: 'old-create' });
+  const old = send(f.service, meetingId, 'old-round', 'PRE_JOIN_GROUP_CANARY');
+  await f.service.wait(old.runId);
+  const active = send(f.service, meetingId, 'waiting-round', 'hold');
+  await tick();
+  const add = { meetingId, sourceBotId: 'other', requestId: 'join-now' };
+  await assert.rejects(f.service.groupDrop(add), { code: 'MEETING_BUSY' });
+  wait.resolve();
+  await f.service.wait(active.runId);
+  const original = f.service.view({ meetingId });
+  await f.reopen();
+  await f.service.groupDrop(add);
+  await f.reopen();
+  const ready = f.service.view({ meetingId });
+  assert.deepEqual(ready.messages, original.messages);
+  assert.deepEqual(ready.runs, original.runs);
+  assert.deepEqual(ready.meeting.participants.slice(0, 2), original.meeting.participants);
+  assert.equal(ready.meeting.title, 'A title');
+  assert.equal(ready.meeting.participants[2].avatar, 'avatar-other');
+  assert.equal(ready.meeting.chairBotId, original.meeting.chairBotId);
+  const next = send(f.service, meetingId, 'new-round', 'resume');
+  await f.service.wait(next.runId);
+  const last = f.host.calls.slice(-3);
+  assert.deepEqual(last.map(call => call.bot.id), ['alpha', 'beta', 'other']);
+  assert.match(content(last[0]), /PRE_JOIN_GROUP_CANARY/);
+  assert.match(content(last[1]), /PRE_JOIN_GROUP_CANARY/);
+  assert.doesNotMatch(content(last[2]), /PRE_JOIN_GROUP_CANARY/);
+  assert.equal(transcript(last[2])[0].text, 'resume');
+  for (const call of last) {
+    assert.doesNotMatch(content(call), /UNRELATED_PRIVATE_/);
+    assert.deepEqual(call.bot.messages, []);
+    assert.deepEqual(call.bot.files, []);
+  }
+  const document = saved(f);
+  for (const edit of [
+    join => { join.messageIndex += 1; },
+    join => { join.botId = 'alpha'; },
+    join => { join.requestId = 'old-round'; }
+  ]) {
+    const forged = copy(document);
+    edit(forged.meetings[0].groupJoins[0]);
+    assert.throws(() => normalizeDocument(forged), { code: 'MEETING_INVALID_INPUT' });
+  }
+  assert.deepEqual(f.host.bots, before);
+  await f.reopen();
+  assert.equal(f.service.view({ meetingId }).messages.length, original.messages.length + 4);
+});
+
+test('drag revalidates personal scope after acquiring its write lock', async t => {
+  let personal = true;
+  const f = await fixture(t, undefined, { getSidebarDropBotIds: () => personal ? ['alpha', 'beta'] : [] });
+  const request = { sourceBotId: 'beta', targetBotId: 'alpha', requestId: 'revoked-mid-gesture' };
+  const opening = f.service.groupDrop(request);
+  personal = false;
+  await assert.rejects(opening, { code: 'GROUP_DROP_SCOPE' });
+  assert.deepEqual(f.service.state().groupChats, []);
+  assert.equal(fs.existsSync(path.join(f.home, FILE_NAME)), false);
+});
+
+test('group drops reject out-of-view, ordinary meeting, unsupported and overflowing memberships without mutation', async t => {
+  let visible = ['alpha', 'beta', 'other'];
+  const f = await fixture(t, undefined, { getSidebarDropBotIds: () => visible });
+  const ordinary = await make(f.service);
+  const { meetingId } = await f.service.groupDrop({ sourceBotId: 'beta', targetBotId: 'alpha', requestId: 'build-group' });
+  const before = saved(f);
+  const add = { sourceBotId: 'other', meetingId, requestId: 'same-input' };
+  await assert.rejects(f.service.groupDrop({ ...add, meetingId: ordinary.meetingId }), { code: 'GROUP_DROP_NOT_GROUP' });
+  await assert.rejects(f.service.groupDrop({ ...add, targetBotId: 'beta' }), { code: 'MEETING_INVALID_INPUT' });
+  visible = ['alpha', 'beta'];
+  await assert.rejects(f.service.groupDrop(add), { code: 'GROUP_DROP_SCOPE' });
+  visible.push('other');
+  f.host.bots[2].executionLocation = 'remote';
+  await assert.rejects(f.service.groupDrop(add), { code: 'MEETING_EXECUTOR_UNSUPPORTED' });
+  assert.deepEqual(saved(f), before);
+  for (let i = 0; i < 7; i++) {
+    const id = 'extra_' + i;
+    f.host.bots.push({ id, name: id, harness: 'dsh' });
+    visible.push(id);
+    const op = f.service.groupDrop({ sourceBotId: id, meetingId, requestId: 'append_' + i });
+    if (i < 6) await op;
+    else await assert.rejects(op, { code: 'MEETING_INVALID_MEMBERS' });
+  }
+  await f.reopen();
+  assert.equal(f.service.view({ meetingId }).meeting.participants.length, 8);
+  assert.equal(f.host.calls.length, 0);
+});
+
 test('personal group creation rejects unsupported, duplicate and unknown members, kinds and fields', async t => {
   const f = await fixture(t);
   f.host.bots[2].executionLocation = 'remote';

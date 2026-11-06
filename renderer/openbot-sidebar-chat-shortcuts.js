@@ -13,6 +13,15 @@
     const pickerStatus = picker.querySelector('[role=status]');
     let rooms = [], spaces = [], roomRequest = 0, spaceRequest = 0;
     let accountKey = null, accountRevision = 0, navigationRevision = 0;
+    let eligibleBots = new Set();
+    let renderedHost = null, renderedLinks = null;
+    let participantLimit = 8;
+    function rosterSignature() {
+      const bots = options.getBots?.() || [];
+      return JSON.stringify(bots.map(bot => [bot.id, !!bot.agent, bot.workspaceBinding != null, bot.nodeHostId || '',
+        bot.executionLocation || '', bot.harness || '', bot.unsupportedReason || '']));
+    }
+    let rosterKey = rosterSignature();
     let workspaceDrag = null;
     const workspaceDragType = 'application/x-openbot-workspace-shortcut';
 
@@ -45,33 +54,56 @@
 
     function render() {
       const active = personal();
+      const currentRoster = rosterSignature();
+      if (currentRoster !== rosterKey) {
+        rosterKey = currentRoster;
+        eligibleBots.clear();
+        refreshRooms();
+      }
       for (const item of doc.querySelectorAll('[data-sidebar-personal]')) item.hidden = !active;
       if (!active && picker.open) picker.close();
       const host = doc.getElementById('sidebar-chat-shortcuts');
       if (!host) return;
       const query = doc.getElementById('sidebar-bot-searchbar').hidden ? '' : doc.getElementById('sidebar-bot-search').value.trim().toLocaleLowerCase();
+      const pinned = storedSpaces();
+      const visibleSpaces = spaces.filter(space => pinned.includes(space.id));
+      function links(records) {
+        return records.map(item => ({ id: item.id, caption: label(item, records) }))
+          .filter(item => !query || item.caption.toLocaleLowerCase().includes(query));
+      }
+      const sections = active ? [
+        { type: 'room', heading: tr('群聊', 'Group chats'), icon: 'chat', entries: links(rooms) },
+        { type: 'space', heading: tr('工作空间', 'Workspaces'), icon: 'folder', entries: links(visibleSpaces) }
+      ] : [];
+      const removeLabel = tr('移除快捷方式', 'Remove shortcut');
+      const signature = JSON.stringify([sections, removeLabel]);
+      const noBots = list.querySelector('p.space-sidebar-empty');
+      if (noBots) noBots.hidden = !!(query && sections.some(section => section.entries.length));
+      // A room's run state, roster or background refresh must not detach a
+      // stationary pointer's drop target when the displayed links are the same.
+      if (host === renderedHost && signature === renderedLinks) return;
       const fragment = doc.createDocumentFragment();
-      function section(records, type, heading, icon) {
-        const matches = records.filter(item => !query || label(item, records).toLocaleLowerCase().includes(query));
-        if (!matches.length) return;
+      for (const { entries, type, heading, icon } of sections) {
+        if (!entries.length) continue;
         const group = doc.createElement('section');
         const title = doc.createElement('h3');
         title.className = 'bot-list-group-heading';
         title.textContent = heading;
         group.append(title);
-        for (const item of matches) {
+        for (const item of entries) {
           const row = doc.createElement('div');
           row.className = 'sidebar-chat-row';
+          if (type === 'room') row.dataset.sidebarChatId = item.id;
           const button = doc.createElement('button');
           button.type = 'button';
           button.className = 'sidebar-chat-link';
           button.dataset.shortcut = type;
           button.dataset.recordId = item.id;
-          button.title = heading + ' · ' + label(item, records);
+          button.title = heading + ' · ' + item.caption;
           button.setAttribute('aria-label', button.title);
           button.innerHTML = root.OpenBotIcons.svg(icon, true);
           const caption = doc.createElement('span');
-          caption.textContent = label(item, records);
+          caption.textContent = item.caption;
           button.append(caption);
           row.append(button);
           if (type === 'space') {
@@ -80,7 +112,7 @@
             remove.className = 'sidebar-shortcut-remove';
             remove.dataset.shortcut = 'remove';
             remove.dataset.recordId = item.id;
-            remove.setAttribute('aria-label', tr('移除快捷方式', 'Remove shortcut') + ' · ' + label(item, records));
+            remove.setAttribute('aria-label', removeLabel + ' · ' + item.caption);
             remove.title = remove.getAttribute('aria-label');
             remove.innerHTML = root.OpenBotIcons.svg('minus', true);
             row.append(remove);
@@ -89,21 +121,16 @@
         }
         fragment.append(group);
       }
-      if (active) {
-        section(rooms, 'room', tr('群聊', 'Group chats'), 'chat');
-        const links = storedSpaces();
-        section(spaces.filter(space => links.includes(space.id)), 'space', tr('工作空间', 'Workspaces'), 'folder');
-      }
       // Background refreshes should preserve an existing focused action.
       const focused = host.contains(doc.activeElement) ? doc.activeElement.dataset : null;
       host.replaceChildren(fragment);
+      renderedHost = host;
+      renderedLinks = signature;
       if (focused) {
         const next = [...host.querySelectorAll('button')].find(button =>
           button.dataset.recordId === focused.recordId && button.dataset.shortcut === focused.shortcut);
         (next || createButton).focus({ preventScroll: true });
       }
-      const noBots = list.querySelector('p.space-sidebar-empty');
-      if (noBots) noBots.hidden = !!(query && host.childElementCount);
     }
 
     async function refreshRooms() {
@@ -111,14 +138,51 @@
       try {
         const result = await bridge.meetingState();
         if (ticket !== roomRequest) return;
+        eligibleBots = new Set((result?.bots || []).filter(bot => !bot.unsupportedReason).map(bot => bot.id));
+        participantLimit = result?.limits?.participants || 8;
         rooms = (Array.isArray(result?.groupChats) ? result.groupChats : [])
           .filter(item => item && typeof item.id === 'string' && item.id && typeof item.title === 'string')
-          .map(item => ({ id: item.id, name: item.title }));
+          .map(item => ({ id: item.id, name: item.title, members: item.participantBotIds || [], busy: !!item.activeRun }));
       } catch (_) {
         if (ticket !== roomRequest) return;
         rooms = [];
+        eligibleBots.clear();
       }
       render();
+    }
+
+    function available(id) {
+      return eligibleBots.has(id) && !options.getHiddenBotIds?.().includes(id);
+    }
+
+    function canMerge(source, target) {
+      return personal() && source !== target && available(source) && available(target);
+    }
+
+    function canAdd(source, meetingId) {
+      const room = rooms.find(item => item.id === meetingId);
+      return !!(personal() && available(source) && room && !room.busy && room.members.length >= 2 &&
+        room.members.length < participantLimit && !room.members.includes(source) && room.members.every(available));
+    }
+
+    async function drop(input, allowed) {
+      if (!allowed || !input.requestId) return false;
+      const intent = navigationRevision;
+      try {
+        const result = await bridge.meetingGroupDrop(input);
+        if (result?.ok === false || !result?.meetingId) throw new Error(result?.error || tr('未能更新群聊', 'Could not update the group chat'));
+        if (intent === navigationRevision && personal()) {
+          const names = { title: result.title, name: result.memberName };
+          if (input.targetBotId) notify(tr('已创建「{title}」', 'Created “{title}”', names));
+          else if (result.duplicate) notify(tr('{name} 已在「{title}」中', '{name} is already in “{title}”', names));
+          else notify(tr('已将 {name} 加入「{title}」', 'Added {name} to “{title}”', names));
+        }
+        refreshRooms();
+        return true;
+      } catch (error) {
+        if (intent === navigationRevision && personal()) notify(error.message || tr('未能更新群聊', 'Could not update the group chat'));
+        return false;
+      }
     }
 
     function showOptions() {
@@ -278,7 +342,10 @@
     if (bridge.onOrgWorkspaceChanged) bridge.onOrgWorkspaceChanged(() => { if (accountKey && (picker.open || storedSpaces().length)) refreshSpaces(); });
     refreshRooms();
     inspectAccount();
-    return { render, openPicker, identityChanged, cancelNavigation: () => { navigationRevision++; } };
+    return { render, openPicker, identityChanged, canMerge, canAdd,
+      create: (sourceBotId, targetBotId, requestId) => drop({ sourceBotId, targetBotId, requestId }, canMerge(sourceBotId, targetBotId)),
+      add: (sourceBotId, meetingId, requestId) => drop({ sourceBotId, meetingId, requestId }, canAdd(sourceBotId, meetingId)),
+      cancelNavigation: () => { navigationRevision++; } };
   }
 
   root.OpenBotSidebarChatShortcuts = { create };

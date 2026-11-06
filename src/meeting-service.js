@@ -114,7 +114,7 @@ function normalizeDocument(raw) {
   for (const room of array(raw.meetings, LIMITS.meetings)) {
     const fields = ['id', 'title', 'topic', 'participantBotIds', 'chairBotId', 'participants', 'status', 'createdAt',
       'closedAt', 'createRequestId', 'createRequestDigest', 'messages', 'runs', 'proposal'];
-    data(room, [...fields, 'kind'], fields);
+    data(room, [...fields, 'kind', 'groupJoins'], fields);
     const group = room.kind === GROUP_CHAT;
     if (Object.hasOwn(room, 'kind') && !group) fail('MEETING_INVALID_INPUT', '未知会话类型。');
     const item = { id: id(room.id), ...(group ? { kind: GROUP_CHAT } : {}),
@@ -136,6 +136,26 @@ function normalizeDocument(raw) {
     if (JSON.stringify(item.participants.map(person => person.id)) !== JSON.stringify(item.participantBotIds)) {
       fail('MEETING_INVALID_INPUT', '会议名单与公开身份快照不一致。');
     }
+    const messages = array(room.messages, LIMITS.messages);
+    // Membership only grows. Each receipt pins the transcript position at which
+    // a new member joined, leaving old messages and public identities intact.
+    const joins = Object.hasOwn(room, 'groupJoins') ? array(room.groupJoins, LIMITS.participants - 2) : [];
+    if (Object.hasOwn(room, 'groupJoins')) {
+      if (!group || !joins.length || item.participantBotIds.length - joins.length < 2) fail('MEETING_INVALID_INPUT', '群聊成员变更记录无效。');
+      let previousIndex = 0;
+      item.groupJoins = joins.map((join, index) => {
+        data(join, ['botId', 'requestId', 'messageIndex']);
+        const messageIndex = integer(join.messageIndex);
+        if (id(join.botId) !== item.participantBotIds[item.participantBotIds.length - joins.length + index] ||
+            messageIndex < previousIndex || messageIndex > messages.length ||
+            (messageIndex < messages.length && messages[messageIndex]?.role !== 'user')) {
+          fail('MEETING_INVALID_INPUT', '入群位置不是完整发言轮次的边界。');
+        }
+        previousIndex = messageIndex;
+        return { botId: join.botId, requestId: uniqueRequest(join.requestId), messageIndex };
+      });
+    }
+    const roundSizes = new Map();
     for (const run of array(room.runs, LIMITS.runs)) {
       data(run, ['id', 'runId', 'requestId', 'requestDigest', 'kind', 'status', 'error', 'startedAt', 'endedAt',
         'participantBotIds', 'participants'], ['id', 'runId', 'requestId', 'requestDigest', 'kind', 'status', 'error', 'startedAt', 'endedAt']);
@@ -164,10 +184,12 @@ function normalizeDocument(raw) {
       runIds.add(normalized.id); item.runs.push(normalized);
     }
     const byRun = new Map(item.runs.map(run => [run.id, run])), counts = new Map();
-    for (const message of array(room.messages, LIMITS.messages)) {
+    for (const message of messages) {
       data(message, ['id', 'role', 'speakerBotId', 'text', 'at', 'runId']);
       const run = byRun.get(message.runId), count = counts.get(message.runId) || 0;
-      if (!run || run.kind !== 'discussion' || messageIds.has(message.id) ||
+      if (group && !count) roundSizes.set(message.runId,
+        item.participantBotIds.length - joins.filter(join => join.messageIndex > item.messages.length).length);
+      if (!run || run.kind !== 'discussion' || messageIds.has(message.id) || (group && count > roundSizes.get(message.runId)) ||
           (count === 0 ? message.role !== 'user' || message.speakerBotId !== null :
             message.role !== 'assistant' || message.speakerBotId !== (run.participantBotIds || item.participantBotIds)[count - 1])) {
         fail('MEETING_INVALID_INPUT', '会议发言与执行或发言顺序不一致。');
@@ -178,7 +200,7 @@ function normalizeDocument(raw) {
       if (++messageCount > LIMITS.messages) fail('MEETING_LIMIT', '会议发言已达上限。');
     }
     if (item.runs.some(run => run.kind === 'discussion' && (!counts.has(run.id) ||
-        (run.status === 'done' && counts.get(run.id) !== (run.participantBotIds || item.participantBotIds).length + 1)))) {
+        (run.status === 'done' && counts.get(run.id) !== (roundSizes.get(run.id) || (run.participantBotIds || item.participantBotIds).length) + 1)))) {
       fail('MEETING_INVALID_INPUT', '会议讨论缺少对应发言。');
     }
     if (room.proposal !== null) {
@@ -203,10 +225,10 @@ function normalizeDocument(raw) {
   return result;
 }
 
-async function openMeetingService({ home, getBots, runText, onChanged = () => {} } = {}) {
+async function openMeetingService({ home, getBots, getSidebarDropBotIds = () => [], runText, onChanged = () => {} } = {}) {
   if (typeof home !== 'string' || !path.isAbsolute(home) || home.includes('\0') ||
       [path.parse(home).root, os.homedir()].includes(path.resolve(home)) ||
-      [getBots, runText, onChanged].some(fn => typeof fn !== 'function')) fail('MEETING_INVALID_HOST', '会议宿主配置无效。');
+      [getBots, getSidebarDropBotIds, runText, onChanged].some(fn => typeof fn !== 'function')) fail('MEETING_INVALID_HOST', '会议宿主配置无效。');
   home = path.resolve(home);
   const file = path.join(home, FILE_NAME), backup = file + '.bak', lockFile = path.join(home, LOCK_NAME);
   let document = { schema: SCHEMA, revision: 0, meetings: [] }, homeStat, parentStat, fileStat, backupStat, lockStat;
@@ -316,6 +338,11 @@ async function openMeetingService({ home, getBots, runText, onChanged = () => {}
         if (room.createRequestDigest !== expected) fail('MEETING_REQUEST_CONFLICT', '这个请求标识已用于其他会议操作。');
         return { meetingId: room.id, duplicate: true };
       }
+      const join = room.groupJoins?.find(item => item.requestId === request);
+      if (join) {
+        if (digest(['join-group', room.id, join.botId]) !== expected) fail('MEETING_REQUEST_CONFLICT', '这个请求标识已用于其他群聊操作。');
+        return { meetingId: room.id, duplicate: true };
+      }
       const run = room.runs.find(item => item.requestId === request);
       if (run) {
         if (run.requestDigest !== expected) fail('MEETING_REQUEST_CONFLICT', '这个请求标识已用于其他会议操作。');
@@ -405,6 +432,8 @@ async function openMeetingService({ home, getBots, runText, onChanged = () => {}
   }
   function modelMessages(room, own, runtime) {
     const kind = runtime.kind, run = room.runs.find(item => item.id === runtime.id);
+    const joined = room.groupJoins?.find(join => join.botId === own.id);
+    const historyFloor = Math.max(runtime.historyFloor, joined?.messageIndex || 0);
     const setting = room.kind === GROUP_CHAT
       ? '你正在参加 OpenBot 本机群聊。请自然回应用户的问题，也可以接续其他成员的发言。'
       : '你正在参加 OpenBot 独立会议，只能讨论和起草方案。';
@@ -417,9 +446,9 @@ async function openMeetingService({ home, getBots, runText, onChanged = () => {}
       chairBotId: room.chairBotId, participants: run.participants || room.participants },
     // One bounded JSON transcript keeps every utterance intact without the
     // executor's 512-message envelope silently truncating a long meeting.
-    // Every speaker shares the newest present guest's visit floor. Otherwise a
-    // permanent member could repeat older private meeting history to a guest.
-    transcript: room.messages.slice(runtime.historyFloor).map(message => ({ id: message.id, role: message.role, speakerBotId: message.speakerBotId,
+    // Temporary meeting guests share one floor. Permanent group members start
+    // at their own admission, independently of the other speakers.
+    transcript: room.messages.slice(historyFloor).map(message => ({ id: message.id, role: message.role, speakerBotId: message.speakerBotId,
       text: message.text, at: message.at })) }) }];
   }
   function settle(runtime, status, error = '') {
@@ -511,6 +540,71 @@ async function openMeetingService({ home, getBots, runText, onChanged = () => {}
     fail('MEETING_RECOVERY_REQUIRED', '会议原文件无法安全读取，未恢复旧备份或清空记录。');
   }
 
+  function assertDropBots(botIds) {
+    const visible = new Set(getSidebarDropBotIds());
+    if (botIds.some(botId => !visible.has(botId))) fail('GROUP_DROP_SCOPE', '请在个人列表中使用当前可见的 Bot。');
+    return selectedBots({ participantBotIds: botIds });
+  }
+
+  async function groupDrop(input) {
+    data(input, ['sourceBotId', 'targetBotId', 'meetingId', 'requestId'], ['sourceBotId', 'requestId']);
+    const source = id(input.sourceBotId), request = requestId(input.requestId);
+    if (Object.hasOwn(input, 'targetBotId') === Object.hasOwn(input, 'meetingId')) fail('MEETING_INVALID_INPUT', '请选择一个 Bot 或群聊。');
+    if (Object.hasOwn(input, 'targetBotId')) {
+      const created = await createRoom({ kind: GROUP_CHAT, participantBotIds: [id(input.targetBotId), source], requestId: request }, true);
+      return { ...created, title: roomById(created.meetingId).title };
+    }
+    const meetingId = id(input.meetingId);
+    ready(); storageGuard(); roomById(meetingId);
+    await ensureWrite();
+    ready(); storageGuard();
+    const room = roomById(meetingId);
+    if (room.kind !== GROUP_CHAT) fail('GROUP_DROP_NOT_GROUP', '请选择已有的个人群聊。');
+    const roster = assertDropBots([...new Set([...room.participantBotIds, source])]);
+    const newMember = publicIdentity(roster.find(bot => bot.id === source));
+    const receipt = { meetingId, title: room.title, memberName: newMember.name };
+    const prior = priorRequest(request, digest(['join-group', meetingId, source]));
+    if (prior || room.participantBotIds.includes(source)) return { ...receipt, duplicate: true };
+    assertRoomFree(room);
+    if (room.participantBotIds.length >= LIMITS.participants) fail('MEETING_INVALID_MEMBERS', '群聊最多支持 8 个 Bot。');
+    const next = clone(document), target = next.meetings.find(item => item.id === meetingId);
+    target.participantBotIds.push(source);
+    target.participants.push(newMember);
+    (target.groupJoins ||= []).push({ botId: source, requestId: request, messageIndex: target.messages.length });
+    commit(next);
+    return { ...receipt, duplicate: false };
+  }
+
+  async function createRoom(input, sidebarDrop = false) {
+    data(input, ['kind', 'title', 'topic', 'participantBotIds', 'chairBotId', 'requestId'], ['participantBotIds', 'requestId']);
+    ready(); storageGuard();
+    const group = input.kind === GROUP_CHAT;
+    if (group) data(input, ['kind', 'title', 'participantBotIds', 'requestId'], ['kind', 'participantBotIds', 'requestId']);
+    else data(input, ['title', 'topic', 'participantBotIds', 'chairBotId', 'requestId']);
+    const participantBotIds = members(input.participantBotIds), request = requestId(input.requestId);
+    const title = group && !Object.hasOwn(input, 'title') ? '' : text(input.title, LIMITS.title, group).trim();
+    const topic = group ? '' : text(input.topic, LIMITS.topic);
+    const chairBotId = group ? participantBotIds[0] : id(input.chairBotId);
+    if (!participantBotIds.includes(chairBotId)) fail('MEETING_INVALID_MEMBERS', '主持人必须在参会名单中。');
+    const requestDigest = digest({ kind: group ? GROUP_CHAT : 'create', title, topic, participantBotIds, chairBotId });
+    if (sidebarDrop) assertDropBots(participantBotIds);
+    const prior = priorRequest(request, requestDigest); if (prior) return prior;
+    await ensureWrite();
+    ready(); storageGuard();
+    const dropBots = sidebarDrop ? assertDropBots(participantBotIds) : null;
+    const repeated = priorRequest(request, requestDigest); if (repeated) return repeated;
+    if (document.meetings.length >= LIMITS.meetings) fail('MEETING_LIMIT', '会议数量已达上限，原记录已保留。');
+    const meetingId = uid(group ? 'group_' : 'meeting_');
+    const participants = (dropBots || selectedBots({ participantBotIds })).map(publicIdentity);
+    const roomTitle = title || participants.map(person => person.name).join('、').slice(0, LIMITS.title);
+    const next = clone(document);
+    next.meetings.push({ id: meetingId, ...(group ? { kind: GROUP_CHAT } : {}),
+      title: roomTitle, topic, participantBotIds, chairBotId, participants,
+      status: 'open', createdAt: Date.now(), closedAt: 0, createRequestId: request, createRequestDigest: requestDigest,
+      messages: [], runs: [], proposal: null });
+    commit(next); return { meetingId, duplicate: false };
+  }
+
   return Object.freeze({
     state() {
       ready(); storageGuard();
@@ -519,37 +613,12 @@ async function openMeetingService({ home, getBots, runText, onChanged = () => {}
         meetings: rooms.filter(room => room.kind !== GROUP_CHAT),
         groupChats: rooms.filter(room => room.kind === GROUP_CHAT), limits: { ...LIMITS } };
     },
-    async create(input) {
-      data(input, ['kind', 'title', 'topic', 'participantBotIds', 'chairBotId', 'requestId'], ['participantBotIds', 'requestId']);
-      ready(); storageGuard();
-      const group = input.kind === GROUP_CHAT;
-      if (group) data(input, ['kind', 'title', 'participantBotIds', 'requestId'], ['kind', 'participantBotIds', 'requestId']);
-      else data(input, ['title', 'topic', 'participantBotIds', 'chairBotId', 'requestId']);
-      const participantBotIds = members(input.participantBotIds), request = requestId(input.requestId);
-      const title = group && !Object.hasOwn(input, 'title') ? '' : text(input.title, LIMITS.title, group).trim();
-      const topic = group ? '' : text(input.topic, LIMITS.topic);
-      const chairBotId = group ? participantBotIds[0] : id(input.chairBotId);
-      if (!participantBotIds.includes(chairBotId)) fail('MEETING_INVALID_MEMBERS', '主持人必须在参会名单中。');
-      const requestDigest = digest({ kind: group ? GROUP_CHAT : 'create', title, topic, participantBotIds, chairBotId });
-      const prior = priorRequest(request, requestDigest); if (prior) return prior;
-      await ensureWrite();
-      ready(); storageGuard();
-      const repeated = priorRequest(request, requestDigest); if (repeated) return repeated;
-      if (document.meetings.length >= LIMITS.meetings) fail('MEETING_LIMIT', '会议数量已达上限，原记录已保留。');
-      const bots = selectedBots({ participantBotIds }), meetingId = uid(group ? 'group_' : 'meeting_');
-      const participants = bots.map(publicIdentity);
-      const roomTitle = title || participants.map(person => person.name).join('、').slice(0, LIMITS.title);
-      const next = clone(document);
-      next.meetings.push({ id: meetingId, ...(group ? { kind: GROUP_CHAT } : {}),
-        title: roomTitle, topic, participantBotIds, chairBotId, participants,
-        status: 'open', createdAt: Date.now(), closedAt: 0, createRequestId: request, createRequestDigest: requestDigest,
-        messages: [], runs: [], proposal: null });
-      commit(next); return { meetingId, duplicate: false };
-    },
+    create: createRoom,
+    groupDrop,
     joinTemporary(input) {
       data(input, ['meetingId', 'botId', 'sessionId']); ready(); storageGuard();
       const room = roomById(input.meetingId), botId = id(input.botId), session = requestId(input.sessionId);
-      if (room.kind === GROUP_CHAT) fail('GROUP_FIXED_MEMBERS', '本群仅对创建时选择的本机成员开放。');
+      if (room.kind === GROUP_CHAT) fail('GROUP_FIXED_MEMBERS', '个人群聊只能添加正式成员。');
       if (room.status !== 'open') fail('MEETING_NOT_OPEN', '会议已归档或正在整理方案，不能临时加入。');
       if (room.participantBotIds.includes(botId)) return { ok: true, meetingId: room.id, botId, duplicate: true, temporary: false };
       const key = room.id + ':' + botId, visits = temporarySessions.get(session);

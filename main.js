@@ -1921,6 +1921,11 @@ function getMeetingService() {
     meetingServicePromise = openMeetingService({
       home,
       getBots: () => currentState.bots.map(bot => ({ ...bot, unsupportedReason: executor.unsupportedReason(bot) })),
+      getSidebarDropBotIds: () => {
+        if (currentState.orgMinimal || (currentState.botMode && currentState.botMode !== 'all')) return [];
+        const hidden = new Set(normalizeHiddenBotIds(currentState));
+        return currentState.bots.filter(bot => !hidden.has(bot.id)).map(bot => bot.id);
+      },
       runText: options => withBotActivity({ bot: options.bot, source: 'meeting', runId: options.runId,
         signal: options.signal }, () => trackExecution(executor.runText(options))),
       onChanged: payload => sendWorkbench('meetings:changed', payload)
@@ -5229,7 +5234,7 @@ function registerIpc() {
   });
 
   for (const [channel, method] of Object.entries({
-    'meetings:state': 'state', 'meetings:create': 'create', 'meetings:view': 'view',
+    'meetings:state': 'state', 'meetings:create': 'create', 'meetings:view': 'view', 'meetings:group-drop': 'groupDrop',
     'meetings:send': 'send', 'meetings:finish': 'finish', 'meetings:export': 'export'
   })) handle(channel, async (_event, input) => {
     const service = await getMeetingService();
