@@ -286,13 +286,14 @@
     }
 
     function drawTether(session) {
-      if (!session || reducedMotion) {
-        tether.hidden = true;
+      var preview = session && session.sidebarPreview;
+      var show = !reducedMotion && (preview === 'merge' || preview === 'add');
+      tether.toggleAttribute('hidden', !show);
+      if (!show) {
         bodyPath.setAttribute('d', '');
         shinePath.setAttribute('d', '');
         return;
       }
-      tether.hidden = false;
       var origin = getPointerOrigin(session);
       var endX = session.tailX;
       var endY = session.tailY;
@@ -359,7 +360,7 @@
       if (!alive || !session) return;
       positionGhost(session);
       drawTether(session);
-      if (session.stage === 'dragging' && !reducedMotion) {
+      if (session.stage === 'dragging' && session.sidebarIntent === 'chat' && !reducedMotion) {
         var dx = session.pointerX - session.tailX;
         var dy = session.pointerY - session.tailY;
         session.tailVx = (session.tailVx + dx * 0.24) * 0.69;

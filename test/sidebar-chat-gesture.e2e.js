@@ -1,6 +1,6 @@
 'use strict';
 
-// Exercise trusted pointer events against the production controllers with reduced motion.
+// Exercise trusted pointer events against the production controllers with normal and reduced motion.
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { chromium } = require('playwright-core');
@@ -12,7 +12,7 @@ const renderer = path.resolve(__dirname, '../renderer');
     headless: true
   });
   try {
-    const page = await browser.newPage({ viewport: { width: 850, height: 600 }, reducedMotion: 'reduce' });
+    const page = await browser.newPage({ viewport: { width: 850, height: 600 }, reducedMotion: 'no-preference' });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.route('http://localhost/sidebar-test', route => route.fulfill({ contentType: 'text/html',
@@ -69,7 +69,15 @@ const renderer = path.resolve(__dirname, '../renderer');
     async function preview(loc, kind, fraction = 0.5) {
       await point(loc, fraction);
       assert.equal(await loc.getAttribute('data-bot-drop-position'), kind);
-      assert.equal(await hint.isVisible(), kind === 'merge' || kind === 'add');
+      const chatTarget = kind === 'merge' || kind === 'add';
+      assert.equal(await hint.isVisible(), chatTarget);
+      await page.waitForFunction(expected => {
+        const ribbon = document.querySelector('.ob-bot-drag__tether');
+        const body = ribbon.querySelector('.ob-bot-drag__tether-body');
+        return expected
+          ? !ribbon.hasAttribute('hidden') && body.getTotalLength() > 0
+          : ribbon.hasAttribute('hidden') && !body.getAttribute('d');
+      }, chatTarget && !await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches));
     }
 
     // Starting on the avatar commits on release, anywhere on an eligible row.
@@ -155,6 +163,10 @@ const renderer = path.resolve(__dirname, '../renderer');
     await preview(row('c'), 'merge');
     await page.mouse.up();
     assert.deepEqual((await calls()).at(-1).slice(0,3), ['create','tile','c']);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await begin('chat', 'tile');
+    await preview(row('c'), 'merge');
+    await page.keyboard.press('Escape'); await page.mouse.up();
     assert.deepEqual(errors, []);
     console.log('PASS avatar and name origins, immediate preview, cancellation, scope and capability revalidation, pin and compact sources, stable intent across boundaries');
   } finally { await browser.close(); }
