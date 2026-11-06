@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "openbot-organized-bot-sidebar-20261106-r11-local-candidate",
-  "uiSourceCommit": "06863626efbedad4e604b0437c45c5ad83a48577",
-  "kernelSourceCommit": "06863626efbedad4e604b0437c45c5ad83a48577",
-  "installedSourceSha256": "dcfad4c7019c36169b6b90327ba0881d4e2cfdfd63386205386d4fb64f20d101",
+  "id": "openbot-smart-sidebar-groups-20261106-r12-local-candidate",
+  "uiSourceCommit": "23ac9aa821908a406db2677da20c30811bf49b65",
+  "kernelSourceCommit": "23ac9aa821908a406db2677da20c30811bf49b65",
+  "installedSourceSha256": "d81a1e8059c0836eddceb1aee1daed871ad408b00f72e17805ac88d981d24542",
   "files": {
     "renderer/openbot-account-sidebar.js": "811873a2576ac6e7b1d445d4764d5676c6f207c7004908cbeee4ca99c51b91da",
     "renderer/openbot-account-sidebar.css": "0203c4be9b026e5b939a61914f86e4d1f90bf257d0dc4f8f80fa6275490133f4",
@@ -151,7 +151,8 @@
     "renderer/openbot-magpie.js": "14a063b2cecbaf6ab6838d05b2b71e9d674cd76e16b06b13058c88fdac0f601f",
     "renderer/openbot-project-collaboration.css": "aebd2317c3c257cebcc7a30d30de625e1d2c31270c524425a0009c0801dd8e3b",
     "renderer/openbot-project-collaboration.js": "f508f4440e6d7bc77b49df7d9b18613f15cde6da69f67729e4678a7032a5703f",
-    "renderer/openbot-unified-workspace.css": "3298e684a9fa9e9738307d6d0786480ee0cb9d256471f120043c5bb0ad2af95e",
+    "renderer/openbot-unified-workspace.css": "f11b756357f5aadb9d831057cbbcbc557f2823300b53a5c9d7f1f7b07cf590ec",
+    "renderer/openbot-sidebar-group-preview.js": "8ababa52d7d12b7d2afcf5e21377c28fe21f92cf45b5cf9101d62c66b7a0b162",
     "renderer/openbot-unified-workspace.js": "4a3b111732b53b128377155f99e9c4c2fccb2ab1e2ba4b97aa037d38b6e505e1",
     "src/bot-role-labels.js": "72b5463c8d5c0200d24cea5291375312746008757372bb0f91fce2f8852f9fb3",
     "renderer/openbot-role-label-settings.css": "e486b90df5da244e205261eadf7951140827fafd96b88159a7dd82e2a2c8ffc2",
@@ -503,7 +504,7 @@
   },
   "externalResources": {
     "file": "renderer/index.html",
-    "tags": 166,
-    "sha256": "ef0e93c5d021ccfc8a5694ae6833922c8a6ecdd12b5db974343cde6a2d2a5ba4"
+    "tags": 167,
+    "sha256": "58362bb2ff9f639c5ec80798591390558c6ddf7e34dac3a7d1f3180f63fb3c96"
   }
 }

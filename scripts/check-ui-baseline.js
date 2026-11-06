@@ -40,10 +40,10 @@ const LIMIT = 8 * 1024 * 1024;
 // never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-organized-bot-sidebar-20261106-r11-local-candidate",
-  "uiSourceCommit": "06863626efbedad4e604b0437c45c5ad83a48577",
-  "kernelSourceCommit": "06863626efbedad4e604b0437c45c5ad83a48577",
-  "installedSourceSha256": "dcfad4c7019c36169b6b90327ba0881d4e2cfdfd63386205386d4fb64f20d101"
+  "id": "openbot-smart-sidebar-groups-20261106-r12-local-candidate",
+  "uiSourceCommit": "23ac9aa821908a406db2677da20c30811bf49b65",
+  "kernelSourceCommit": "23ac9aa821908a406db2677da20c30811bf49b65",
+  "installedSourceSha256": "d81a1e8059c0836eddceb1aee1daed871ad408b00f72e17805ac88d981d24542"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
@@ -196,6 +196,7 @@ const FILES = Object.freeze([
   "renderer/openbot-project-collaboration.css",
   "renderer/openbot-project-collaboration.js",
   "renderer/openbot-unified-workspace.css",
+  "renderer/openbot-sidebar-group-preview.js",
   "renderer/openbot-unified-workspace.js",
   "src/bot-role-labels.js",
   "renderer/openbot-role-label-settings.css",

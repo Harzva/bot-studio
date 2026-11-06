@@ -160,6 +160,7 @@ const EXPECTED_LEGACY = Object.freeze([
   "renderer/openbot-project-collaboration.css",
   "renderer/openbot-project-collaboration.js",
   "renderer/openbot-unified-workspace.css",
+  "renderer/openbot-sidebar-group-preview.js",
   "renderer/openbot-unified-workspace.js",
   "src/bot-role-labels.js",
   "renderer/openbot-role-label-settings.css",
@@ -528,11 +529,11 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('combined local candidate validates schema2; joint native acceptance is separate', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, 'openbot-organized-bot-sidebar-20261106-r11-local-candidate');
-  assert.equal(result.uiSourceCommit, '06863626efbedad4e604b0437c45c5ad83a48577');
+  assert.equal(result.id, 'openbot-smart-sidebar-groups-20261106-r12-local-candidate');
+  assert.equal(result.uiSourceCommit, '23ac9aa821908a406db2677da20c30811bf49b65');
   assert.equal(result.kernelSourceCommit, result.uiSourceCommit);
-  assert.equal(result.installedSourceSha256, 'dcfad4c7019c36169b6b90327ba0881d4e2cfdfd63386205386d4fb64f20d101');
-  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 490); assert.equal(result.externalResourceTags, 166);
+  assert.equal(result.installedSourceSha256, 'd81a1e8059c0836eddceb1aee1daed871ad408b00f72e17805ac88d981d24542');
+  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 491); assert.equal(result.externalResourceTags, 167);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
@@ -547,7 +548,7 @@ test('a source copy without Git still verifies and permits new inline backend bi
   assert(!fs.existsSync(f.file('.git')));
 });
 
-for (const file of ['renderer/openbot-account-sidebar.js', 'renderer/openbot-account-sidebar.css', 'renderer/openbot-unified-workspace.js', 'renderer/openbot-unified-workspace.css', 'renderer/openbot-agui-connections.js', 'renderer/openbot-agui-connections.css', 'renderer/openbot-local-discovery.js', 'renderer/openbot-local-discovery.css', 'src/bot-role-labels.js', 'renderer/openbot-role-label-settings.css', 'renderer/openbot-executor-switch.js', 'renderer/openbot-executor-switch.css', 'renderer/openbot-team-mode.js', 'renderer/openbot-team-mode.css', 'renderer/openbot-bot-service.js', 'renderer/openbot-bot-service.css', 'src/chat-handoffs.js', 'renderer/openbot-chat-handoffs.js', 'renderer/openbot-chat-handoffs.css', 'renderer/openbot-avatar-theme.css', 'renderer/openbot-i18n.js', 'renderer/openbot-browser.js', 'renderer/openbot-browser.css', 'renderer/assets/app-logos/aliyundrive.png', 'renderer/assets/app-logos/baidu-netdisk.png', 'renderer/assets/app-logos/quark-drive.png', 'renderer/phone-connect.html', 'renderer/openbot-meetings.js', 'renderer/openbot-meetings.css', 'renderer/openbot-bot-dashboard.js', 'renderer/openbot-bot-dashboard.css', 'renderer/org-chart-model.js', 'renderer/openbot-org-chart.js', 'renderer/openbot-org-chart.css', 'renderer/openbot-org-workspaces.js', 'renderer/openbot-org-workspaces.css', 'renderer/openbot-agent-workspace.js', 'renderer/openbot-agent-workspace.css', 'renderer/openbot-quiet-ui.css', 'renderer/openbot-avatars.js', 'src/board-layout.js', 'src/bot-scope.js',
+for (const file of ['renderer/openbot-account-sidebar.js', 'renderer/openbot-account-sidebar.css', 'renderer/openbot-sidebar-group-preview.js', 'renderer/openbot-unified-workspace.js', 'renderer/openbot-unified-workspace.css', 'renderer/openbot-agui-connections.js', 'renderer/openbot-agui-connections.css', 'renderer/openbot-local-discovery.js', 'renderer/openbot-local-discovery.css', 'src/bot-role-labels.js', 'renderer/openbot-role-label-settings.css', 'renderer/openbot-executor-switch.js', 'renderer/openbot-executor-switch.css', 'renderer/openbot-team-mode.js', 'renderer/openbot-team-mode.css', 'renderer/openbot-bot-service.js', 'renderer/openbot-bot-service.css', 'src/chat-handoffs.js', 'renderer/openbot-chat-handoffs.js', 'renderer/openbot-chat-handoffs.css', 'renderer/openbot-avatar-theme.css', 'renderer/openbot-i18n.js', 'renderer/openbot-browser.js', 'renderer/openbot-browser.css', 'renderer/assets/app-logos/aliyundrive.png', 'renderer/assets/app-logos/baidu-netdisk.png', 'renderer/assets/app-logos/quark-drive.png', 'renderer/phone-connect.html', 'renderer/openbot-meetings.js', 'renderer/openbot-meetings.css', 'renderer/openbot-bot-dashboard.js', 'renderer/openbot-bot-dashboard.css', 'renderer/org-chart-model.js', 'renderer/openbot-org-chart.js', 'renderer/openbot-org-chart.css', 'renderer/openbot-org-workspaces.js', 'renderer/openbot-org-workspaces.css', 'renderer/openbot-agent-workspace.js', 'renderer/openbot-agent-workspace.css', 'renderer/openbot-quiet-ui.css', 'renderer/openbot-avatars.js', 'src/board-layout.js', 'src/bot-scope.js',
   'renderer/openbot-app-catalog.js', 'renderer/openbot-history-media.js', 'renderer/openbot-interactions.js', 'renderer/openbot-interactions.css', 'renderer/openbot-composer-drafts.js', 'renderer/openbot-computer-capabilities.js', 'renderer/openbot-desktop.js', 'renderer/openbot-desktop.css', 'renderer/assets/app-logos/telegram.svg', 'renderer/assets/app-logos/feishu.png', 'renderer/openbot-executor-picker.js', 'renderer/openbot-executor-picker.css', 'renderer/assets/agent-logos/codex.svg', 'renderer/assets/agent-logos/aider.png', 'renderer/assets/agent-logos/generic.svg', 'renderer/assets/agent-logos/manifest.json']) {
   test('rejects a changed native visual asset: ' + file, t => {
     const f = fixture(t); fs.appendFileSync(f.file(file), '\n/* owned old-UI replacement */\n');
@@ -626,8 +627,8 @@ test('CLI fails closed with a relative filename and no source contents when the 
 });
 
 // Explicit literals remain independent from the mutable descriptor under test.
-test('retains all149 legacy paths,337 reviewed additions and4 reviewed footer assets',()=>{
- assert.equal(EXPECTED_LEGACY.length,149);assert.equal(EXPECTED_ADDITIONS.length,337);assert.equal(EXPECTED_FOOTER.length,4);
+test('retains all150 legacy paths,337 reviewed additions and4 reviewed footer assets',()=>{
+ assert.equal(EXPECTED_LEGACY.length,150);assert.equal(EXPECTED_ADDITIONS.length,337);assert.equal(EXPECTED_FOOTER.length,4);
  assert.deepEqual(Object.keys(approved.files),[...EXPECTED_FOOTER,...EXPECTED_LEGACY,...EXPECTED_ADDITIONS]);
 });
 for(const file of EXPECTED_FOOTER)test('rejects changed footer asset: '+file,t=>{
