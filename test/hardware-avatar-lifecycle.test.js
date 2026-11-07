@@ -39,7 +39,7 @@ test('avatar close waits for an aborted render through its finally and temporary
 });
 test('avatar cache hits create no in-flight owner and close does not wait for a returned buffer', async t => {
   const { renderer } = pendingRender(t);
-  const config = { avatar: 'orbit', color: '#719be9', name: 'fixture', pose: 'idle', presence: 'idle', status: '', width: 160, height: 160, profile: 'avatar-only' };
+  const config = { avatar: 'orbit', color: '#719be9', name: 'fixture', pose: 'idle', presence: 'idle', status: '', width: 160, height: 160, profile: 'avatar-only', v: 3 };
   const key = require('node:crypto').createHash('sha256').update(JSON.stringify(config)).digest('hex');
   renderer.cache.set(key, Buffer.from('cached'));
   const hit = renderer.render({ avatar: 'orbit', name: 'fixture' });
