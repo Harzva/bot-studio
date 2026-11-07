@@ -15,8 +15,6 @@
     return i18n && typeof i18n.t === 'function' ? i18n.t(zh, en, params) : zh;
   };
 
-  // Reuse the browser workbench's text/quoted-attribute escaping. The same
-  // established fallback also keeps this module usable without that workbench.
   function escapeHtml(value) {
     if (root.OpenBotBrowser && typeof root.OpenBotBrowser.escapeHtml === 'function') {
       return root.OpenBotBrowser.escapeHtml(value);
@@ -24,6 +22,10 @@
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
       return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch];
     });
+  }
+
+  function safeColor(value) {
+    return /^#[0-9a-f]{6}$/i.test(String(value || '')) ? String(value) : '#075BFF';
   }
 
   let activeSeriesId = 'cats';
@@ -56,6 +58,17 @@
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
         osc.connect(gain); gain.connect(ctx.destination);
         osc.start(now); osc.stop(now + 0.17);
+      } else if (charId === 'clawd' || charId.includes('spark') || charId.includes('gem') || charId.includes('saturn') || charId.includes('whale') || charId.includes('star')) {
+        // Synthesize retro 8-bit cute pixel arpeggio for Clawd & AI companions
+        const osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(523.25, now);
+        osc.frequency.setValueAtTime(659.25, now + 0.05);
+        osc.frequency.setValueAtTime(783.99, now + 0.10);
+        gain.gain.setValueAtTime(0.03, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.20);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(now); osc.stop(now + 0.20);
       } else {
         // Synthesize soft mochi boop
         const osc = ctx.createOscillator(), gain = ctx.createGain();
@@ -85,6 +98,73 @@
     toast._timer = setTimeout(() => { toast.style.opacity = '0'; }, 2400);
   }
 
+  function updateCompanionBadge(container, st) {
+    if (!container || !st) return;
+    const badge = container.querySelector('#skin-market-pet-badge');
+    const textEl = container.querySelector('#skin-market-status-text');
+    const dot = container.querySelector('.skin-market-dot');
+    if (!badge || !textEl || !dot) return;
+    const count = Array.isArray(st.pinnedBots) ? st.pinnedBots.length : (st.botId ? 1 : 0);
+    if (st.enabled) {
+      dot.classList.add('active');
+      textEl.textContent = tr(`桌面在席：${count} 只桌宠`, `Active on desktop: ${count} pets`, { count });
+    } else {
+      dot.classList.remove('active');
+      textEl.textContent = tr(`桌宠已收回（待命 ${count} 只）`, `Pets recalled (${count} on deck)`, { count });
+    }
+  }
+
+  function companionBridge() {
+    return root.grokbot || root.openbot || null;
+  }
+
+  function applyCompanionStatus(status) {
+    if (status && typeof root.applyDesktopCompanionStatus === 'function') {
+      root.applyDesktopCompanionStatus(status);
+    }
+    return status;
+  }
+
+  function pinKey(pin) {
+    return String(pin && pin.botId || '') + '\u0000' + String(pin && pin.avatar || '');
+  }
+
+  function validPinnedBots(value) {
+    return Array.isArray(value) ? value.filter(pin => pin && typeof pin.botId === 'string' && pin.botId) : [];
+  }
+
+  async function pinCompanionForBot(botId, avatar, placement) {
+    const bridge = companionBridge();
+    if (!bridge || typeof botId !== 'string' || !botId || typeof avatar !== 'string' || !/^pal-[a-z0-9_.-]+$/i.test(avatar)) {
+      throw new Error('COMPANION_PIN_CONTEXT_REQUIRED');
+    }
+    const target = { botId, avatar };
+    let status;
+    if (typeof bridge.desktopCompanionStatus === 'function' && typeof bridge.setDesktopCompanion === 'function') {
+      const current = await bridge.desktopCompanionStatus();
+      const pins = validPinnedBots(current && current.pinnedBots);
+      const rest = pins.filter(pin => pinKey(pin) !== pinKey(target));
+      let next;
+      if (placement === 'primary') {
+        next = [target, ...rest];
+      } else if (placement === 'secondary') {
+        next = rest.length ? [rest[0], target, ...rest.slice(1)] : [target];
+      } else {
+        next = [...rest, target];
+      }
+      status = await bridge.setDesktopCompanion(true, { pinnedBots: next, singleOnly: false });
+    } else if (typeof bridge.setDesktopCompanionPinned === 'function') {
+      status = await bridge.setDesktopCompanionPinned({ botId, avatar, action: 'pin' });
+    } else {
+      throw new Error('COMPANION_PIN_UNAVAILABLE');
+    }
+    if (!status || !status.enabled || !Array.isArray(status.pinnedBots) ||
+        !status.pinnedBots.some(pin => pinKey(pin) === pinKey(target))) {
+      throw new Error('COMPANION_PIN_NOT_CONFIRMED');
+    }
+    return applyCompanionStatus(status);
+  }
+
   function renderMarket(container) {
     if (!container || !doc) return;
     const registry = root.OpenBotSkinRegistry;
@@ -104,8 +184,20 @@
         <span>🎨 ${tr('主题皮肤与桌宠工坊', 'Theme Skin & Mascot Market')}</span>
         <span class="skin-market-badge-spec">DSH ${registry.SCHEMA_VERSION}</span>
       </h3>
-      <p class="skin-market-desc">${tr('浏览角色系列，悬停预览动作，并为当前 Bot 添加桌宠。',
-        'Browse character series, preview their motion, and pin a companion for the current Bot.')}</p>
+      <p class="skin-market-desc">${tr('每个系列均为统一的品牌 Logo、头像与活体桌面宠物；鼠标悬停即刻试玩，支持召唤多只群宠同屏互动，随时一键收回。',
+        'Each series offers unified brand logos, avatars and desktop companions. Hover to test live gaze tracking. Supports multi-pet concurrency with one-click recall.')}</p>
+    </div>
+    <div class="skin-market-header-actions">
+      <div class="skin-market-pet-badge" id="skin-market-pet-badge">
+        <span class="skin-market-dot"></span>
+        <span id="skin-market-status-text">${tr('桌宠状态同步中…', 'Syncing companion state…')}</span>
+      </div>
+      <button type="button" class="skin-market-action-btn danger" id="skin-market-recall-all" title="${tr('一键收回全部桌面桌宠，随时可一键唤回', 'Recall all pets from desktop')}">
+        🧹 ${tr('一键收回全部', 'Recall All')}
+      </button>
+      <button type="button" class="skin-market-action-btn primary" id="skin-market-summon-all" title="${tr('唤回所有已选桌宠至桌面', 'Summon all pinned pets to desktop')}">
+        🐾 ${tr('召唤已选桌宠', 'Summon Pinned')}
+      </button>
     </div>
   </div>
 
@@ -120,20 +212,29 @@
 
   <div class="skin-market-grid" id="skin-market-grid">
     ${characters.map(c => `
-      <div class="skin-card" data-char-id="${c.id}" data-color="${c.color || '#075BFF'}">
+      <div class="skin-card" data-char-id="${escapeHtml(c.id)}" data-color="${safeColor(c.color)}">
         <div class="skin-card-stage" title="${tr('点击揉捏试听微音效', 'Click to squish & test audio')}">
           ${charsApi.svg(c.id, { state: 'idle', size: 84 })}
         </div>
         <div class="skin-card-info">
           <div class="skin-card-name">
-            <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${c.color || '#075BFF'};margin-right:2px;"></span>
-            <span>${c.name}</span>
+            <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${safeColor(c.color)};margin-right:2px;"></span>
+            <span>${escapeHtml(c.name)}</span>
           </div>
-          <p class="skin-card-motto">${c.note || ''}</p>
+          <p class="skin-card-motto">${escapeHtml(c.note || '')}</p>
         </div>
         <div class="skin-card-actions">
-          <button type="button" class="skin-card-btn skin-card-btn-primary" data-action="pin" title="${tr('为当前 Bot 添加桌宠', 'Pin a companion for the current Bot')}">
-            ${tr('设为桌宠', 'Pin companion')}
+          <button type="button" class="skin-card-btn skin-card-btn-summon" data-action="summon-pet" title="${tr('将此角色召唤至桌面（支持多只群宠同屏）', 'Summon this pet to desktop')}">
+            🐾 ${tr('召唤', 'Summon')}
+          </button>
+          <button type="button" class="skin-card-btn skin-card-btn-primary" data-action="pin-primary" title="${tr('设为 1 号主桌宠', 'Set as Companion #1')}">
+            ${tr('主桌宠', 'Pet #1')}
+          </button>
+          <button type="button" class="skin-card-btn" data-action="pin-secondary" title="${tr('设为 2 号伴侣桌宠', 'Set as Companion #2')}">
+            ${tr('伴侣宠', 'Pet #2')}
+          </button>
+          <button type="button" class="skin-card-btn" data-action="apply-avatar" title="${tr('设为当前 Bot 头像', 'Set as Bot Avatar')}">
+            ${tr('换头像', 'Avatar')}
           </button>
         </div>
       </div>
@@ -154,6 +255,55 @@
 </div>`;
 
     container.innerHTML = html;
+
+    // Fetch and bind companion state through the desktop bridge.
+    const bridge = companionBridge();
+    if (bridge && typeof bridge.desktopCompanionStatus === 'function') {
+      bridge.desktopCompanionStatus().then(st => updateCompanionBadge(container, st)).catch(() => {});
+    }
+    if (bridge && !container._subscribedCompanion && typeof bridge.onDesktopCompanionChanged === 'function') {
+      container._subscribedCompanion = true;
+      bridge.onDesktopCompanionChanged(st => updateCompanionBadge(container, st));
+    }
+
+    // Attach Header Toolbar actions
+    const recallBtn = container.querySelector('#skin-market-recall-all');
+    if (recallBtn) {
+      recallBtn.addEventListener('click', async () => {
+        const activeBridge = companionBridge();
+        if (!activeBridge) return;
+        recallBtn.disabled = true;
+        try {
+          const status = typeof activeBridge.recallAllDesktopCompanions === 'function'
+            ? await activeBridge.recallAllDesktopCompanions()
+            : await activeBridge.setDesktopCompanion(false);
+          applyCompanionStatus(status);
+          updateCompanionBadge(container, status);
+          showToast(tr('🧹 已一键收回全部桌面桌宠，随时可重新召唤！', '🧹 Recalled all desktop companions!'));
+        } catch (_) {
+          showToast(tr('收回桌宠失败，请重试', 'Could not recall companions; please try again'));
+        } finally {
+          recallBtn.disabled = false;
+        }
+      });
+    }
+    const summonBtn = container.querySelector('#skin-market-summon-all');
+    if (summonBtn) {
+      summonBtn.addEventListener('click', async () => {
+        const activeBridge = companionBridge();
+        if (!activeBridge || typeof activeBridge.setDesktopCompanion !== 'function') return;
+        summonBtn.disabled = true;
+        try {
+          const status = applyCompanionStatus(await activeBridge.setDesktopCompanion(true));
+          updateCompanionBadge(container, status);
+          showToast(tr('🐾 已将全部已选桌宠召唤至桌面！', '🐾 Summoned all pinned companions to desktop!'));
+        } catch (_) {
+          showToast(tr('召唤桌宠失败，请重试', 'Could not summon companions; please try again'));
+        } finally {
+          summonBtn.disabled = false;
+        }
+      });
+    }
 
     // Attach Tab switching
     container.querySelectorAll('.skin-market-tab-btn').forEach(btn => {
@@ -199,27 +349,42 @@
           e.stopPropagation();
           const action = btn.dataset.action;
           const palAvatar = 'pal-' + charId;
+          const petName = card.querySelector('.skin-card-name span:last-child')?.textContent || charId;
 
-          if (action === 'pin') {
-            const bot = typeof root.activeBot === 'function' ? root.activeBot() : null;
-            const bridge = root.grokbot;
-            if (!bot || typeof bot.id !== 'string' || !bot.id || !bridge || typeof bridge.setDesktopCompanionPinned !== 'function') {
-              showToast(tr('请在桌面版中选择一个 Bot 后再添加桌宠', 'Select a Bot in the desktop app before pinning a companion'));
-              return;
+          if (action === 'apply-avatar') {
+            const avatarPicker = doc.querySelector('#cfg-avatar, #set-avatar');
+            if (avatarPicker) {
+              avatarPicker.value = palAvatar;
+              avatarPicker.dispatchEvent(new Event('change', { bubbles: true }));
             }
-            btn.disabled = true;
-            try {
-              const status = await bridge.setDesktopCompanionPinned({ botId: bot.id, avatar: palAvatar });
-              if (!status || !status.enabled || !Array.isArray(status.pinnedBots) || !status.pinnedBots.some(pin => pin.botId === bot.id && pin.avatar === palAvatar)) {
-                throw new Error('Companion was not pinned');
-              }
-              if (typeof root.applyDesktopCompanionStatus === 'function') root.applyDesktopCompanionStatus(status);
-              showToast(tr('已添加桌宠：', 'Companion pinned: ') + card.querySelector('.skin-card-name span:last-child').textContent);
-            } catch (_) {
-              showToast(tr('桌宠添加失败，请重试', 'Could not pin the companion; please try again'));
-            } finally {
-              btn.disabled = false;
+            showToast(tr('已应用为当前 Bot 头像：', 'Applied as Bot Avatar: ') + petName);
+            return;
+          }
+
+          const bot = typeof root.activeBot === 'function' ? root.activeBot() : null;
+          if (!bot || typeof bot.id !== 'string' || !bot.id) {
+            showToast(tr('请在桌面版中选择一个 Bot 后再添加桌宠', 'Select a Bot in the desktop app before pinning a companion'));
+            return;
+          }
+
+          const placements = { 'summon-pet': 'append', 'pin-primary': 'primary', 'pin-secondary': 'secondary' };
+          const placement = placements[action];
+          if (!placement) return;
+          btn.disabled = true;
+          try {
+            const status = await pinCompanionForBot(bot.id, palAvatar, placement);
+            updateCompanionBadge(container, status);
+            if (placement === 'primary') {
+              showToast(tr('已设为主桌宠：', 'Set as Companion #1: ') + petName);
+            } else if (placement === 'secondary') {
+              showToast(tr('已设为伴侣桌宠：', 'Set as Companion #2: ') + petName);
+            } else {
+              showToast(tr('已将桌宠召唤至桌面：', 'Summoned pet to desktop: ') + petName);
             }
+          } catch (_) {
+            showToast(tr('桌宠添加失败，请重试', 'Could not pin the companion; please try again'));
+          } finally {
+            btn.disabled = false;
           }
         });
       });

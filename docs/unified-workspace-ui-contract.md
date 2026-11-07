@@ -45,6 +45,47 @@ ContextSnapshot items show their `planned`, `submitted`, `confirmed`, or `tool_r
 
 Switcher tabs implement Arrow keys, Home, and End with roving tab focus and an associated tab panel. Root selectors retain the complete path as their accessible name while visually truncating long paths.
 
+## Task receipt strip (v0, implemented and e2e verified)
+
+The service returns `detail.taskReceipt` for every `WorkTask`, and the renderer
+implements the strip below. The shared UI baseline and packaged release remain
+blocked on their respective owners; a passing e2e run does not satisfy those
+separate gates.
+
+The receipt sits as one compact strip directly under the task title. Activating
+it expands in place inside the existing task detail; it does not add a
+right-panel tab and does not duplicate Run, approval, or file rows.
+
+- Collapsed text must stay truthful: `尚未封存` for `unsealed`, `部分记录` or
+  `存在未知` when any domain is `partial`/`unknown`, and never a safety check,
+  "complete", "secure", or "authorized".
+- Expanded content separates `sealed` from `current`. A `stale` or `mismatch`
+  receipt shows the old sealed aggregates under a sealed heading and the fresh
+  Run groups under a current-evidence heading. Current evidence is never
+  presented as sealed evidence.
+- Unknown domains show their controlled reason. Zero relations or zero
+  approvals are rendered as unknown, not as "zero occurrences". A domain with
+  `unknown`, `not_applicable`, or `missing` coverage never renders a bare zero
+  count.
+- The reseal action sends
+  `unifiedWorkspaceCommand({action:'sealTaskReceipt', taskId,
+  expectedEvidenceSetDigest: detail.taskReceipt.current.watermark.evidenceSetDigest,
+  operationId})`. After any result, including success, the page re-reads the
+  WorkTask detail and uses `detail.taskReceipt.state`; the command response
+  alone never proves `sealed`.
+- `UW_RECEIPT_STALE` and `UW_RECEIPT_CONFLICT` also trigger a detail re-read
+  before showing a message. An unknown outcome keeps the page's uncertain lock
+  across DOM rebuilds and is never auto-retried.
+- Receipt `expanded`, `uncertain`, and focus state live on the page-level stable
+  object, not a button-local `WeakMap`, so `renderPage()` restores
+  `aria-expanded`, the lock, and focus.
+- Keyboard focus and the current page scope stay unchanged when the strip
+  expands. The strip is a disclosure control, not a route.
+
+The real Electron suite covers unsealed, sealed, stale, known stale/conflict,
+unknown, rebuild recovery, and focus behavior through `RCPT01` through
+`RCPT07`.
+
 ## Bridge surface
 
 The renderer expects Promise-returning bridge methods supplied by the host:

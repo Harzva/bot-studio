@@ -1071,6 +1071,45 @@ function openCompanionBot(botId) {
   if (win.webContents.isLoadingMainFrame()) win.webContents.once('did-finish-load', notify); else notify();
 }
 
+function feedCompanionBot(botId, fileData) {
+  if (!fileData) return;
+  const targetId = botId || currentState.activeId || (currentState.bots[0] && currentState.bots[0].id);
+  const bot = botById(targetId) || currentState.bots[0];
+  if (!bot) return;
+
+  const fileName = fileData.name || (fileData.path ? path.basename(fileData.path) : 'file');
+  let fileRecord = {
+    id: 'f_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+    name: fileName,
+    size: Number(fileData.size) || 0,
+    updatedAt: Date.now()
+  };
+
+  if (fileData.path && fs.existsSync(fileData.path)) {
+    try {
+      const stat = fs.statSync(fileData.path);
+      fileRecord.size = stat.size;
+      const dir = store.ensureSpace(bot.id);
+      const target = path.join(dir, safeName(fileName));
+      fs.copyFileSync(fileData.path, target);
+    } catch (_) {}
+  }
+
+  if (!Array.isArray(bot.files)) bot.files = [];
+  const existingIdx = bot.files.findIndex(f => f && f.name === fileName);
+  if (existingIdx >= 0) bot.files[existingIdx] = fileRecord;
+  else bot.files.push(fileRecord);
+  try { store.save(currentState); } catch (_) {}
+
+  openCompanionBot(bot.id);
+  sendWorkbench('companion:feed-file', {
+    botId: bot.id,
+    file: fileRecord,
+    name: fileName,
+    path: fileData.path || null
+  });
+}
+
 function openBotbarCollaboration(target) {
   if (!win || win.isDestroyed()) createWindow();
   if (win.isMinimized()) win.restore();
@@ -7554,7 +7593,9 @@ app.whenReady().then(async () => {
     desktopCompanion ? { ...desktopCompanion.pinnedConfig(), sessionHints: buildCompanionSessionHints() } : null);
   desktopCompanion = new DesktopCompanion({ BrowserWindow, screen, ipcMain, root: __dirname, dir: app.getPath('userData'), language: appearance.activeLanguage,
     getView: currentCompanionView,
-    openMain: openCompanionBot, changed: status => {
+    openMain: openCompanionBot,
+    onFeedFile: (slot, data) => feedCompanionBot(data && data.botId, data),
+    changed: status => {
       hardwareRuntime?.refresh();
       sendWorkbench('companion:changed', status);
     } });

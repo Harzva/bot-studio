@@ -12,10 +12,16 @@
   } else {
     cats = root.OpenBotCatProduce || (typeof OpenBotCatProduce !== 'undefined' ? OpenBotCatProduce : null);
   }
-  const api = factory(produce, cats, root);
+  let ai = null;
+  if (typeof module === 'object' && module.exports) {
+    try { ai = require('./openbot-ai-characters'); } catch (_) {}
+  } else {
+    ai = root.OpenBotAIProduce || (typeof OpenBotAIProduce !== 'undefined' ? OpenBotAIProduce : null);
+  }
+  const api = factory(produce, cats, ai, root);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.OpenBotCharacters = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (produce, initialCats, root) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (produce, initialCats, initialAi, root) {
   'use strict';
   const tr = (zh, en, params) => {
     const i18n = typeof window === 'object' && window.OpenBotI18n;
@@ -35,6 +41,9 @@
 
   function getCats() {
     return initialCats || (typeof root !== 'undefined' && root.OpenBotCatProduce) || (typeof window !== 'undefined' ? window.OpenBotCatProduce : null);
+  }
+  function getAi() {
+    return initialAi || (typeof root !== 'undefined' && root.OpenBotAIProduce) || (typeof window !== 'undefined' ? window.OpenBotAIProduce : null);
   }
 
   const originalCharacters = [
@@ -56,27 +65,37 @@
   const charactersList = [];
   const produceIds = new Set(produce ? produce.characters.map(c => c.id) : []);
   const catIds = new Set();
+  const aiIds = new Set();
 
-  function registerItem(item, isCat) {
+  function registerItem(item, isCat, isAi) {
     if (!item || !item.id || characterMap.has(item.id)) return;
     characterMap.set(item.id, item);
     charactersList.push(item);
     if (isCat) catIds.add(item.id);
+    if (isAi) aiIds.add(item.id);
   }
 
-  for (const c of originalCharacters) registerItem(c, false);
+  for (const c of originalCharacters) registerItem(c, false, false);
   if (produce && Array.isArray(produce.characters)) {
-    for (const c of produce.characters) registerItem(c, false);
+    for (const c of produce.characters) registerItem(c, false, false);
   }
   const initCats = getCats();
   if (initCats && Array.isArray(initCats.characters)) {
-    for (const c of initCats.characters) registerItem(c, true);
+    for (const c of initCats.characters) registerItem(c, true, false);
+  }
+  const initAi = getAi();
+  if (initAi && Array.isArray(initAi.characters)) {
+    for (const c of initAi.characters) registerItem(c, false, true);
   }
 
   function syncCats() {
     const currentCats = getCats();
     if (currentCats && Array.isArray(currentCats.characters)) {
-      for (const c of currentCats.characters) registerItem(c, true);
+      for (const c of currentCats.characters) registerItem(c, true, false);
+    }
+    const currentAi = getAi();
+    if (currentAi && Array.isArray(currentAi.characters)) {
+      for (const c of currentAi.characters) registerItem(c, false, true);
     }
     return charactersList;
   }
@@ -204,6 +223,8 @@ ${excited ? `<g class="obf-mouth-idle"><path d="M-6-3Q0-6 6-3Q7 7 0 8Q-6 7-6-3Z"
   function svg(id = 'peek', options = {}) {
     const activeCats = getCats();
     if (activeCats && (catIds.has(id) || activeCats.characters.some(c => c.id === id))) return activeCats.svg(id, options);
+    const activeAi = getAi();
+    if (activeAi && (aiIds.has(id) || activeAi.characters.some(c => c.id === id))) return activeAi.svg(id, options);
     if (produceIds.has(id) && produce) return produce.svg(id, options);
     const charList = syncCats();
     const index = charList.findIndex(c => c.id === id);
@@ -221,6 +242,11 @@ ${excited ? `<g class="obf-mouth-idle"><path d="M-6-3Q0-6 6-3Q7 7 0 8Q-6 7-6-3Z"
     const activeCats = getCats();
     if (activeCats && element && element.matches('svg.obc-avatar')) return activeCats.setState(element, state);
     if (produce && element && element.matches('svg.obx-avatar')) return produce.setState(element, state);
+    const activeAi = getAi();
+    if (activeAi && element && element.matches('svg.ob-ai-avatar')) {
+      element.dataset.state = state;
+      return true;
+    }
     if (!element || !element.matches('svg.obf-avatar')) return false;
     const validState = states.find(s => s.id === state);
     const charList = syncCats();
@@ -239,7 +265,8 @@ ${excited ? `<g class="obf-mouth-idle"><path d="M-6-3Q0-6 6-3Q7 7 0 8Q-6 7-6-3Z"
     states: Object.freeze(states.map(Object.freeze)),
     get css() {
       const activeCats = getCats();
-      return css + (produce ? produce.css : '') + (activeCats ? activeCats.css : '');
+      const activeAi = getAi();
+      return css + (produce ? produce.css : '') + (activeCats ? activeCats.css : '') + (activeAi ? activeAi.css : '');
     },
     svg,
     setState,

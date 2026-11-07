@@ -104,3 +104,31 @@ test('mirror-only host keeps device audio disabled while a companion image is en
   await until(() => f.display.snapshot().status === 'synced');
   assert(!f.calls.some(call => call.name.endsWith('set_audio_enabled') && call.args.enabled));
 });
+test('hardware display synchronizes multi-pet count matching desktop pets', async t => {
+  let renderedDesired = null;
+  const f = fixture(t, async options => {
+    renderedDesired = options;
+    return Buffer.from('multi-pet GIF');
+  });
+  f.setView({
+    enabled: true,
+    bot: { id: 'bot-1', name: 'Clawd', avatar: 'pal-clawd' },
+    pets: [
+      { slot: 'primary', bot: { id: 'bot-1', name: 'Clawd', avatar: 'pal-clawd' }, presence: { status: 'idle' } },
+      { slot: 'secondary', bot: { id: 'bot-2', name: 'Whale', avatar: 'pal-deepseek-whale' }, presence: { status: 'idle' } },
+      { slot: 'slot-2', bot: { id: 'bot-3', name: 'Spark', avatar: 'pal-openai-spark' }, presence: { status: 'working' } },
+      { slot: 'slot-3', bot: { id: 'bot-4', name: 'Saturn', avatar: 'pal-grok-saturn' }, presence: { status: 'idle' } }
+    ]
+  });
+  f.connect();
+  await until(() => f.setCalls().length === 1);
+  assert.equal(renderedDesired.pets.length, 4);
+  assert.equal(renderedDesired.pets[0].avatar, 'pal-clawd');
+  assert.equal(renderedDesired.pets[1].avatar, 'pal-deepseek-whale');
+  assert.equal(renderedDesired.pets[2].avatar, 'pal-openai-spark');
+  assert.equal(renderedDesired.pets[3].avatar, 'pal-grok-saturn');
+  const args = f.setCalls()[0].args;
+  f.accept(args);
+  await until(() => f.display.snapshot().status === 'synced');
+  assert.equal(f.display.snapshot().active.botId, 'bot-1');
+});

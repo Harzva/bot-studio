@@ -3768,6 +3768,7 @@
       if (contextPage() === page) renderContext();
       if (page.ref.type === 'Thread' && !page.threadScrollAwaitingDetail && !page.threadSubviewScrollTransition && !page.loading && !page.error) rememberThreadSubviewScroll(page);
       rememberThreadFocus(page);
+      rememberReceiptFocus(page);
       var activeCodexSearch = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.ouwCodexSearchPage === page.key;
       var searchSelection = activeCodexSearch ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
       page.body.replaceChildren();
@@ -3777,6 +3778,7 @@
       else if (page.ref.type === 'FileRef') renderFilePage(page);
       else renderEntityPage(page);
       restoreThreadFocus(page);
+      restoreReceiptFocus(page);
       if (currentPageKey === page.key && (page.ref.type === 'Thread' || page.ref.type === 'Run')) {
         if (page.ref.type === 'Thread') {
           if (!page.loading && !page.error) page.threadScrollAwaitingDetail = false;
@@ -4683,8 +4685,297 @@
       });
     }
 
+    var receiptDomainLabels = {
+      authorization: ['授权', 'Authorization'],
+      context: ['上下文', 'Context'],
+      runs: ['运行', 'Runs'],
+      file_reads: ['文件读取', 'File reads'],
+      file_writes: ['文件修改', 'File writes'],
+      approvals: ['审批', 'Approvals'],
+      proposals: ['提案', 'Proposals'],
+      external_effects: ['外部副作用', 'External effects'],
+      network: ['网络', 'Network'],
+      process: ['进程', 'Process'],
+      credentials: ['凭据', 'Credentials'],
+      delegation: ['委派', 'Delegation'],
+      external_api: ['外部 API', 'External API']
+    };
+    var receiptCoverageLabels = {
+      observed: ['已记录', 'Recorded'],
+      partial: ['部分记录', 'Partially recorded'],
+      missing: ['缺失', 'Missing'],
+      unknown: ['未知', 'Unknown'],
+      not_applicable: ['不适用', 'Not applicable']
+    };
+    var receiptOverallLabels = {
+      observed: ['已记录', 'Recorded'],
+      partial: ['部分记录', 'Partially recorded'],
+      missing: ['缺少完成记录', 'Missing completion evidence'],
+      unknown: ['无法核对', 'Unverifiable'],
+      not_applicable: ['尚未执行', 'No execution yet']
+    };
+
+    function receiptLabel(entry, fallback) {
+      return entry ? tr(entry[0], entry[1]) : String(fallback || '');
+    }
+
+    function receiptOverallLabel(value) {
+      return receiptLabel(receiptOverallLabels[String(value || '')], value || 'unknown');
+    }
+
+    function receiptState(page) {
+      if (!page.receipt) page.receipt = { expanded: false, busy: false, uncertain: false, operationId: '', fingerprint: '', error: '', notice: '' };
+      return page.receipt;
+    }
+
+    function receiptShortDigest(value) {
+      return value ? String(value).slice(0, 12) : tr('无', 'none');
+    }
+
+    function receiptSummaryLabel(receipt) {
+      var state = String(receipt && receipt.state || 'unsealed');
+      if (state === 'sealed') return tr('已封存 · ', 'Sealed · ') + receiptOverallLabel(receipt.sealed && receipt.sealed.overallCoverage);
+      if (state === 'stale') return tr('需重新封存', 'Reseal needed');
+      if (state === 'mismatch') return tr('摘要不一致', 'Digest mismatch');
+      return tr('尚未封存', 'Not sealed');
+    }
+
+    function receiptCountItem(zh, en, count, coverageValue) {
+      var coverage = String(coverageValue || 'unknown');
+      if (coverage === 'observed' || coverage === 'partial') return tr(zh + ' ' + count, en + ' ' + count);
+      return tr(zh + ' ' + receiptLabel(receiptCoverageLabels[coverage], coverage),
+        en + ' ' + receiptLabel(receiptCoverageLabels[coverage], coverage));
+    }
+
+    function receiptCountsLine(counts, coverage) {
+      if (!counts) return '';
+      var observed = coverage || {};
+      return [
+        receiptCountItem('运行', 'Runs', counts.runs, observed.runs),
+        receiptCountItem('上下文', 'Context', counts.contextSnapshots, observed.context),
+        receiptCountItem('读取', 'Reads', counts.fileReads, observed.file_reads),
+        receiptCountItem('修改', 'Writes', counts.fileWrites, observed.file_writes),
+        receiptCountItem('审批', 'Approvals', counts.approvals, observed.approvals),
+        tr('已记录完成事件 ' + counts.completions + ' 条', counts.completions + ' recorded completion events')
+      ].join(' · ');
+    }
+
+    function receiptCoverageChips(coverage) {
+      var wrap = el('div', 'ouw-receipt-coverage');
+      Object.keys(receiptDomainLabels).forEach(function (domain) {
+        var value = coverage && coverage[domain];
+        if (!value) return;
+        var chip = el('span', 'ouw-receipt-chip', receiptLabel(receiptDomainLabels[domain]) + ': ' + receiptLabel(receiptCoverageLabels[value], value));
+        chip.dataset.coverage = String(value);
+        wrap.appendChild(chip);
+      });
+      return wrap;
+    }
+
+    function receiptUnknownList(entries) {
+      var wrap = el('div', 'ouw-receipt-unknown');
+      wrap.appendChild(el('strong', 'ouw-receipt-subheading', tr('未知域', 'Unknown domains')));
+      if (!entries || !entries.length) { wrap.appendChild(el('span', 'ouw-receipt-muted', tr('无', 'None'))); return wrap; }
+      entries.forEach(function (entry) {
+        var domain = entry && receiptDomainLabels[entry.domain] || [entry && entry.domain || 'unknown', entry && entry.domain || 'unknown'];
+        wrap.appendChild(el('span', 'ouw-receipt-chip', receiptLabel(domain) + ': ' + String(entry && entry.reason || '')));
+      });
+      return wrap;
+    }
+
+    function receiptRuns(groups, coverage) {
+      var wrap = el('div', 'ouw-receipt-runs');
+      if (!groups || !groups.length) { wrap.appendChild(el('div', 'ouw-receipt-muted', tr('尚无运行记录。', 'No run groups yet.'))); return wrap; }
+      groups.forEach(function (group) {
+        var row = el('div', 'ouw-receipt-run');
+        var head = el('div', 'ouw-receipt-run-head');
+        head.appendChild(el('strong', 'ouw-receipt-run-id', tr('运行 ', 'Run ') + String(group.runRef && group.runRef.id || '').slice(0, 16)));
+        head.appendChild(el('span', 'ouw-status-pill', formatStatus(group.status || 'unknown')));
+        if (group.outcomeUnknown) head.appendChild(el('span', 'ouw-receipt-chip', tr('结果未知', 'Outcome unknown')));
+        row.appendChild(head);
+        var observed = coverage || {};
+        row.appendChild(el('div', 'ouw-receipt-run-counts', [
+          receiptCountItem('上下文', 'Context', group.contextSnapshots.length, observed.context),
+          receiptCountItem('读取', 'Reads', group.fileReads.length, observed.file_reads),
+          receiptCountItem('修改', 'Writes', group.fileWrites.length, observed.file_writes),
+          receiptCountItem('审批', 'Approvals', group.approvals.length, observed.approvals),
+          tr('已记录完成 ' + group.completions.length, group.completions.length + ' recorded completions')
+        ].join(' · ')));
+        var truncated = group.truncated && Object.keys(group.truncated).some(function (key) { return group.truncated[key]; });
+        if (truncated) row.appendChild(el('div', 'ouw-receipt-muted', tr('显示已截断；摘要仍按完整证据计算。', 'Display is truncated; the digest still covers the full evidence set.')));
+        wrap.appendChild(row);
+      });
+      return wrap;
+    }
+
+    function renderTaskReceipt(page, task, detail) {
+      var receipt = detail && detail.taskReceipt;
+      if (!receipt || !receipt.current) return;
+      var state = receiptState(page), current = receipt.current, sealed = receipt.sealed;
+      var strip = el('div', 'ouw-receipt-strip');
+      strip.dataset.ouwReceiptState = String(receipt.state || 'unsealed');
+      strip.dataset.ouwReceiptTask = String(task.id);
+      var panelId = 'ouw-receipt-panel-' + String(task.id).replace(/[^A-Za-z0-9_-]/g, '_');
+      var toggle = button('', 'ouw-receipt-toggle', function () {
+        state.expanded = !state.expanded;
+        state.notice = '';
+        renderPage(page);
+      });
+      toggle.dataset.ouwReceiptFocus = 'toggle';
+      toggle.setAttribute('aria-expanded', String(state.expanded));
+      toggle.setAttribute('aria-controls', panelId);
+      var toolbar = el('span', 'ouw-receipt-toolbar');
+      toolbar.appendChild(el('span', 'ouw-receipt-kicker', tr('任务回执', 'Task receipt')));
+      var badge = el('span', 'ouw-receipt-badge', receiptSummaryLabel(receipt));
+      badge.dataset.state = String(receipt.state || 'unsealed');
+      toolbar.appendChild(badge);
+      toolbar.appendChild(el('span', 'ouw-receipt-overview', tr(
+        current.counts.runs + ' 次运行 · ' + current.unknownDomains.length + ' 个未知域',
+        current.counts.runs + (current.counts.runs === 1 ? ' run' : ' runs') + ' · ' + current.unknownDomains.length + ' unknown')));
+      toggle.appendChild(toolbar);
+      toggle.appendChild(el('span', 'ouw-receipt-chevron', state.expanded ? '▾' : '▸'));
+      strip.appendChild(toggle);
+      page.body.appendChild(strip);
+
+      var panel = el('div', 'ouw-receipt-panel');
+      panel.id = panelId;
+      panel.hidden = !state.expanded;
+      if (state.error) {
+        var alert = el('div', 'ouw-receipt-alert', state.error);
+        alert.setAttribute('role', 'alert');
+        panel.appendChild(alert);
+      } else if (state.notice) panel.appendChild(el('div', 'ouw-receipt-notice', state.notice));
+
+      if (sealed) {
+        var sealedBlock = el('section', 'ouw-receipt-block');
+        sealedBlock.dataset.ouwReceiptBlock = 'sealed';
+        sealedBlock.appendChild(el('h3', 'ouw-receipt-heading', tr('已封存回执', 'Sealed receipt')));
+        var meta = el('div', 'ouw-receipt-meta');
+        meta.appendChild(el('span', '', tr('回执 ', 'Receipt ') + receiptShortDigest(sealed.receiptId)));
+        meta.appendChild(el('span', '', tr('触发 ', 'Trigger ') + String(sealed.trigger || '')));
+        meta.appendChild(el('span', '', tr('封存时间 ', 'Sealed at ') + String(sealed.sealedAt || '')));
+        meta.appendChild(el('span', '', tr('整体 ', 'Overall ') + receiptOverallLabel(sealed.overallCoverage)));
+        meta.appendChild(el('span', '', tr('授权引用 ', 'Authorization ') +
+          (sealed.authorizationRef ? String(sealed.authorizationRef.id || '') : tr('无（v0 无 typed 授权）', 'none (no typed grant in v0)'))));
+        sealedBlock.appendChild(meta);
+        sealedBlock.appendChild(el('div', 'ouw-receipt-counts', receiptCountsLine(sealed.counts, sealed.coverage)));
+        sealedBlock.appendChild(receiptCoverageChips(sealed.coverage));
+        sealedBlock.appendChild(receiptUnknownList(sealed.unknownDomains));
+        panel.appendChild(sealedBlock);
+      }
+
+      var currentBlock = el('section', 'ouw-receipt-block');
+      currentBlock.dataset.ouwReceiptBlock = 'current';
+      currentBlock.appendChild(el('h3', 'ouw-receipt-heading', receipt.state === 'sealed' ? tr('当前证据', 'Current evidence') : tr('当前证据（尚未封存）', 'Current evidence (not sealed)')));
+      if (receipt.state === 'stale' || receipt.state === 'mismatch') {
+        var warning = el('div', 'ouw-receipt-warning', receipt.state === 'stale'
+          ? tr('当前证据与封存时不同；以下内容尚未封存。', 'Current evidence differs from the sealed receipt; the content below is not sealed.')
+          : tr('同一证据集得到不同投影摘要；请核查。', 'The same evidence set produced a different projection digest; inspect it.'));
+        warning.setAttribute('role', 'status');
+        currentBlock.appendChild(warning);
+      }
+      currentBlock.appendChild(el('div', 'ouw-receipt-counts', receiptCountsLine(current.counts, current.coverage)));
+      currentBlock.appendChild(receiptCoverageChips(current.coverage));
+      currentBlock.appendChild(receiptUnknownList(current.unknownDomains));
+      currentBlock.appendChild(receiptRuns(current.runs, current.coverage));
+      var limits = current.limits || {};
+      var truncatedRuns = !!(limits.truncated && limits.truncated.runs);
+      currentBlock.appendChild(el('div', 'ouw-receipt-muted', tr(
+        '显示上限：运行 ' + limits.maxRuns + ' / 每运行关系 ' + limits.maxRelationsPerRun + ' / 活动 ' + limits.maxActivities + (truncatedRuns ? '（已截断）' : ''),
+        'Display limits: ' + limits.maxRuns + ' runs / ' + limits.maxRelationsPerRun + ' relations per run / ' + limits.maxActivities + ' activities' + (truncatedRuns ? ' (truncated)' : ''))));
+      panel.appendChild(currentBlock);
+
+      var actions = el('div', 'ouw-receipt-actions');
+      var reseal = button(state.uncertain ? tr('重新读取状态', 'Reload state') : tr('重新封存', 'Seal receipt'), 'ouw-primary-action ouw-receipt-reseal', function () {
+        if (state.uncertain) reloadReceiptAfterUnknown(page);
+        else sealTaskReceipt(page, task, receipt);
+      });
+      reseal.dataset.ouwReceiptFocus = 'reseal';
+      reseal.disabled = state.busy;
+      reseal.title = tr('使用当前证据集摘要封存；结果以重新读取的任务详情为准。', 'Seal with the current evidence digest; the reloaded task detail decides the result.');
+      actions.appendChild(reseal);
+      actions.appendChild(el('span', 'ouw-receipt-muted', state.busy ? tr('正在提交…', 'Submitting…') : tr('封存不会改变任务状态。', 'Sealing does not change the task status.')));
+      panel.appendChild(actions);
+      strip.appendChild(panel);
+    }
+
+    function reloadReceiptAfterUnknown(page) {
+      var state = receiptState(page);
+      if (state.busy) return;
+      state.busy = true; renderPage(page);
+      return loadDetail(page).then(function () {
+        state.busy = false;
+        if (page.error) {
+          state.error = tr('未能读取当前证据；请稍后重试。', 'Could not read the current evidence; try again later.');
+        } else {
+          state.uncertain = false;
+          state.error = '';
+          state.notice = tr('已重新读取当前证据；请核对后再封存。', 'Current evidence reloaded; inspect it before sealing.');
+        }
+        renderPage(page);
+      });
+    }
+
+    function sealTaskReceipt(page, task, receipt) {
+      var state = receiptState(page);
+      if (state.busy) return;
+      var scope = getCurrentScope();
+      if (!scope) return;
+      var expected = String(receipt && receipt.current && receipt.current.watermark && receipt.current.watermark.evidenceSetDigest || '');
+      if (!/^[a-f0-9]{64}$/.test(expected)) {
+        state.error = tr('当前证据摘要不可用；请重新读取任务详情后再封存。', 'The current evidence digest is unavailable; reload the task before sealing.');
+        renderPage(page); return;
+      }
+      if (!bridge || typeof bridge.unifiedWorkspaceCommand !== 'function') {
+        state.error = tr('工作空间操作服务尚不可用。', 'Workspace actions are not available yet.');
+        renderPage(page); return;
+      }
+      var fingerprint = 'sealTaskReceipt\n' + stablePayload({ taskId: String(task.id), expectedEvidenceSetDigest: expected });
+      if (state.fingerprint !== fingerprint) { state.fingerprint = fingerprint; state.operationId = makeOperationId(); }
+      if (!state.operationId) state.operationId = makeOperationId();
+      state.busy = true; state.error = ''; state.notice = '';
+      renderPage(page);
+      var request = { spaceId: scope.spaceId, scopeRevision: scope.scopeRevision, operationId: state.operationId,
+        action: 'sealTaskReceipt', taskId: String(task.id), expectedEvidenceSetDigest: expected };
+      return Promise.resolve(bridge.unifiedWorkspaceCommand(request)).then(function (result) {
+        if (!sameScope(scope, getCurrentScope())) { state.busy = false; return; }
+        if (!result || result.ok !== true) throw commandError(result, tr('封存未能完成。', 'Sealing did not complete.'));
+        if (String(result.spaceId) !== String(scope.spaceId) || String(result.scopeRevision) !== String(scope.scopeRevision)) {
+          throw Object.assign(new Error(tr('封存回执范围不匹配。', 'The seal receipt scope did not match.')), { unknownOutcome: true });
+        }
+        state.busy = false; state.operationId = ''; state.fingerprint = '';
+        state.notice = tr('封存请求已被接受；正在重新读取任务回执。', 'Seal request accepted; reloading the task receipt.');
+        // The command response never proves `sealed`; the reloaded detail does.
+        return loadDetail(page);
+      }).catch(function (error) {
+        if (!sameScope(scope, getCurrentScope())) { state.busy = false; return; }
+        state.busy = false;
+        var code = String(error && error.code || '');
+        if (isUnknownOutcome(error) || /UNKNOWN_OUTCOME|OUTCOME_UNKNOWN|(?:COMMIT_)?UNCERTAIN/.test(code)) {
+          state.uncertain = true;
+          state.error = tr('封存回执未知，正在读取当前状态；请勿重复提交。', 'The seal receipt is unknown. Reading current state; do not submit again.');
+          renderPage(page);
+          return loadDetail(page);
+        }
+        state.operationId = '';
+        var knownMessage = messageForError(error, tr('封存未能完成。', 'Sealing did not complete.'));
+        if (code === 'UW_RECEIPT_STALE' || code === 'UW_RECEIPT_CONFLICT') {
+          state.busy = true;
+          return loadDetail(page).then(function () {
+            state.busy = false;
+            state.error = page.error ? tr('未能读取当前证据；请稍后重试。', 'Could not read the current evidence; try again later.') : knownMessage;
+            if (!page.error) state.notice = tr('已重新读取任务回执；请核对后再决定。', 'The task receipt was reloaded; inspect it before deciding.');
+            renderPage(page);
+          });
+        }
+        state.error = knownMessage;
+        renderPage(page);
+      });
+    }
+
     function renderTaskBody(page, detail) {
       var task = detail.entity;
+      renderTaskReceipt(page, task, detail);
       var threads = Array.isArray(detail.threads) ? detail.threads : [];
       var writableThreads = threads.filter(function (thread) { return thread.messageSourceRef && thread.messageSourceRef.sourceType === 'unified-thread'; });
       var section = sectionBlock(tr('会话', 'Threads'));
@@ -4708,6 +4999,14 @@
       } else if (active && active !== document.body && active.isConnected) page.threadFocus = null;
     }
 
+    function rememberReceiptFocus(page) {
+      if (page.ref.type !== 'WorkTask' || !page.receipt) return;
+      var active = document.activeElement;
+      if (active && active.dataset && active.dataset.ouwReceiptFocus && page.body.contains(active)) {
+        page.receiptFocus = { key: active.dataset.ouwReceiptFocus, node: active };
+      } else if (active && active !== document.body && active.isConnected) page.receiptFocus = null;
+    }
+
     function restoreThreadFocus(page) {
       var saved = page.threadFocus, active = document.activeElement;
       if (!saved || currentPageKey !== page.key) return;
@@ -4715,6 +5014,17 @@
       if (active && active !== document.body && active !== saved.node && active.isConnected) return;
       var target = Array.from(page.body.querySelectorAll('[data-uw-thread-focus]')).find(function (node) { return node.dataset.uwThreadFocus === saved.key; });
       if (target && !target.disabled) target.focus({ preventScroll: true });
+    }
+
+    function restoreReceiptFocus(page) {
+      var saved = page.receiptFocus, active = document.activeElement;
+      if (!saved || currentPageKey !== page.key || page.ref.type !== 'WorkTask') return;
+      if (active && active !== document.body && active !== saved.node && active.isConnected) { page.receiptFocus = null; return; }
+      var target = Array.from(page.body.querySelectorAll('[data-ouw-receipt-focus]')).find(function (node) { return node.dataset.ouwReceiptFocus === saved.key; });
+      if (!target) { page.receiptFocus = null; return; }
+      if (target.disabled || target.hidden) return;
+      page.receiptFocus = null;
+      target.focus({ preventScroll: true });
     }
 
     function threadCompletionKey(taskId, currentScope) {
@@ -6646,7 +6956,7 @@
     function readAfterUnknown(action, payload, expectedScope) {
       var ref = null;
       if (action === 'sendThread') ref = { type: 'Thread', id: payload.threadId };
-      else if (action === 'startTask' || action === 'delegateTask' || action === 'updateTask' || action === 'attachArtifact') ref = { type: 'WorkTask', id: payload.taskId || payload.id };
+      else if (action === 'startTask' || action === 'delegateTask' || action === 'updateTask' || action === 'attachArtifact' || action === 'sealTaskReceipt') ref = { type: 'WorkTask', id: payload.taskId || payload.id };
       else if (action === 'updateProject') ref = { type: 'Project', id: payload.id };
       else if (action === 'repairReturn') ref = { type: 'Run', id: payload.runId };
       else if (action === 'endRelation') ref = { type: 'Relation', id: payload.relationId };

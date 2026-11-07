@@ -30,9 +30,13 @@
             <button type="button" data-dock-edge="right" data-i18n-zh="停靠右侧" data-i18n-en="Dock right">停靠右侧</button>
             <button type="button" data-dock-edge="free" data-i18n-zh="恢复浮动" data-i18n-en="Float freely">恢复浮动</button>
             <button id="pet-skin-market" type="button" data-i18n-zh="🎨 皮肤工坊" data-i18n-en="🎨 Skin Market">🎨 皮肤工坊</button>
-            <button id="pet-hide" type="button" title="收起，不停止任务"
-              data-i18n-title-zh="收起，不停止任务" data-i18n-title-en="Hide without stopping tasks"
-              data-i18n-zh="收起伙伴" data-i18n-en="Hide companion">收起伙伴</button>
+            <button id="pet-trigger-chase" type="button" data-i18n-zh="🎮 多宠追逐打闹！" data-i18n-en="🎮 Chase & Play!">🎮 多宠追逐打闹！</button>
+            <button id="pet-hide" type="button" title="仅收起当前桌宠，不停止任务"
+              data-i18n-title-zh="仅收起当前桌宠，不停止任务" data-i18n-title-en="Hide current pet only"
+              data-i18n-zh="收起此宠" data-i18n-en="Hide current">收起此宠</button>
+            <button id="pet-recall-all" type="button" title="一键收回所有桌面伙伴，随时可重新召唤"
+              data-i18n-title-zh="一键收回所有桌面伙伴，随时可重新召唤" data-i18n-title-en="Recall all companions from desktop"
+              data-i18n-zh="🧹 一键收回全部" data-i18n-en="🧹 Recall all">🧹 一键收回全部</button>
           </nav>
         </details>
       </div>
@@ -78,9 +82,19 @@
     <footer class="pet-footer">
       <button id="pet-open" type="button" data-i18n-zh="回到聊天" data-i18n-en="Back to chat">回到聊天</button>
     </footer>
+
+    <div id="pet-drop-cue" class="pet-drop-overlay" hidden>
+      <div class="pet-drop-box">
+        <span class="pet-drop-icon">🍖</span>
+        <span class="pet-drop-text" data-i18n-zh="投喂文件给桌宠" data-i18n-en="Feed file to companion">投喂文件给桌宠</span>
+        <span class="pet-drop-hint" data-i18n-zh="松开鼠标开始消化分析" data-i18n-en="Drop to digest and analyze">松开鼠标开始消化分析</span>
+      </div>
+    </div>
   </main>
   <script src="openbot-produce-characters.js"></script>
   <script src="openbot-cat-characters.js"></script>
+  <script src="openbot-clawd-sprites-data.js"></script>
+  <script src="openbot-ai-characters.js"></script>
   <script src="openbot-skin-registry.js"></script>
   <script src="openbot-characters.js"></script>
   <script src="openbot-agent-avatars.js"></script>

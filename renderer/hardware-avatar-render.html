@@ -165,6 +165,8 @@
       filter: none !important;
     }
     #pet-avatar-secondary[hidden],
+    #pet-avatar-3[hidden],
+    #pet-avatar-4[hidden],
     #hw-pet-bubble[hidden],
     #hw-pet-badge[hidden] {
       display: none !important;
@@ -252,6 +254,70 @@
       height: 74px;
       filter: none !important;
     }
+    html[data-hardware-avatar-profile="avatar-only"][data-pet-count="3"] .hardware-avatar-screen .pet-touch.ob-companion-pet {
+      display: grid;
+      grid-template-columns: 58px 58px;
+      grid-template-rows: 56px 56px;
+      gap: 3px 6px;
+      justify-content: center;
+      align-content: center;
+      padding: 16px 0 0;
+      place-items: center;
+      overflow: hidden;
+    }
+    html[data-hardware-avatar-profile="avatar-only"][data-pet-count="3"] .hardware-avatar-screen #pet-avatar {
+      grid-column: 1 / -1;
+      width: 58px;
+      height: 56px;
+      display: grid;
+      place-items: center;
+      overflow: visible;
+    }
+    html[data-hardware-avatar-profile="avatar-only"][data-pet-count="3"] .hardware-avatar-screen #pet-avatar-secondary,
+    html[data-hardware-avatar-profile="avatar-only"][data-pet-count="3"] .hardware-avatar-screen #pet-avatar-3 {
+      width: 58px;
+      height: 56px;
+      display: grid;
+      place-items: center;
+      overflow: visible;
+    }
+    html[data-hardware-avatar-profile="avatar-only"][data-pet-count="3"] .hardware-avatar-screen .ob-avatar {
+      width: 54px !important;
+      height: 54px !important;
+      filter: none !important;
+    }
+    html[data-hardware-avatar-profile="avatar-only"][data-pet-count="4"] .hardware-avatar-screen .pet-touch.ob-companion-pet,
+    html[data-hardware-avatar-profile="avatar-only"][data-multi-pets="true"]:not([data-pet-count="3"]) .hardware-avatar-screen .pet-touch.ob-companion-pet {
+      display: grid;
+      grid-template-columns: 56px 56px;
+      grid-template-rows: 56px 56px;
+      gap: 4px 6px;
+      justify-content: center;
+      align-content: center;
+      padding: 16px 0 0;
+      place-items: center;
+      overflow: hidden;
+    }
+    html[data-hardware-avatar-profile="avatar-only"][data-pet-count="4"] .hardware-avatar-screen #pet-avatar,
+    html[data-hardware-avatar-profile="avatar-only"][data-pet-count="4"] .hardware-avatar-screen #pet-avatar-secondary,
+    html[data-hardware-avatar-profile="avatar-only"][data-pet-count="4"] .hardware-avatar-screen #pet-avatar-3,
+    html[data-hardware-avatar-profile="avatar-only"][data-pet-count="4"] .hardware-avatar-screen #pet-avatar-4,
+    html[data-hardware-avatar-profile="avatar-only"][data-multi-pets="true"]:not([data-pet-count="3"]) .hardware-avatar-screen #pet-avatar,
+    html[data-hardware-avatar-profile="avatar-only"][data-multi-pets="true"]:not([data-pet-count="3"]) .hardware-avatar-screen #pet-avatar-secondary,
+    html[data-hardware-avatar-profile="avatar-only"][data-multi-pets="true"]:not([data-pet-count="3"]) .hardware-avatar-screen #pet-avatar-3,
+    html[data-hardware-avatar-profile="avatar-only"][data-multi-pets="true"]:not([data-pet-count="3"]) .hardware-avatar-screen #pet-avatar-4 {
+      width: 56px;
+      height: 56px;
+      display: grid;
+      place-items: center;
+      overflow: visible;
+    }
+    html[data-hardware-avatar-profile="avatar-only"][data-pet-count="4"] .hardware-avatar-screen .ob-avatar,
+    html[data-hardware-avatar-profile="avatar-only"][data-multi-pets="true"]:not([data-pet-count="3"]) .hardware-avatar-screen .ob-avatar {
+      width: 52px !important;
+      height: 52px !important;
+      filter: none !important;
+    }
     html[data-hardware-avatar-profile="avatar-only"] .hardware-avatar-screen #pet-avatar .ob-avatar.hardware-plush-render {
       position: relative;
       overflow: visible;
@@ -293,6 +359,8 @@
         <span id="hw-pet-badge" class="hw-pet-badge" hidden></span>
         <span id="pet-avatar"></span>
         <span id="pet-avatar-secondary" hidden></span>
+        <span id="pet-avatar-3" hidden></span>
+        <span id="pet-avatar-4" hidden></span>
       </div>
     </section>
     <footer>
@@ -301,6 +369,8 @@
   </main>
   <script src="openbot-produce-characters.js"></script>
   <script src="openbot-cat-characters.js"></script>
+  <script src="openbot-clawd-sprites-data.js"></script>
+  <script src="openbot-ai-characters.js"></script>
   <script src="openbot-skin-registry.js"></script>
   <script src="openbot-characters.js"></script>
   <script src="openbot-agent-avatars.js"></script>

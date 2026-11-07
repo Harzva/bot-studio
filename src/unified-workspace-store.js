@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+const { validateTaskReceiptAnchor, contextSnapshotItemDigest } = require('./task-receipt');
 
 // M5 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：冻结式迁移链（对齐上游 BASELINE_V8_SCHEMA_SQL 与逐版追加纪律）。
 // 纪律：① 每版 schema 冻结为一条迁移，发布后只追加不修改；② 新库从 user_version=0 逐版升到最新；
@@ -398,11 +399,16 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
     storeOperation(spaceId, operationId, prior.kind, prior.request_digest, status, result);
     return result;
   }
-  function apply({ spaceId, operationId, actorRef, commands, externalOperations = [] } = {}) {
+  function apply({ spaceId, operationId, actorRef, commands, externalOperations = [], operationMetadata = null } = {}) {
     scope(spaceId, 'write'); string(operationId, 'operationId'); actorRef = actor(actorRef);
     if (!Array.isArray(commands) || !commands.length || commands.length > 1000) fail('INVALID_ARGUMENT', 'Expected 1–1000 commands.');
     if (!Array.isArray(externalOperations) || externalOperations.length > 1000) fail('INVALID_ARGUMENT', 'Invalid external operation batch.');
-    const requestDigest = digest({ actorRef, commands, ...(externalOperations.length ? { externalOperations } : {}) });
+    if (operationMetadata !== null) {
+      object(operationMetadata, 'operation metadata');
+      if (Buffer.byteLength(canonical(operationMetadata)) > 8192) fail('LIMIT_EXCEEDED', 'Operation metadata exceeds 8 KiB.');
+    }
+    const requestDigest = digest({ actorRef, commands, ...(externalOperations.length ? { externalOperations } : {}),
+      ...(operationMetadata === null ? {} : { operationMetadata }) });
     return transaction(() => {
       const prior = operationRow(spaceId, operationId);
       if (prior) {
@@ -438,6 +444,13 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
           return { entity: save(entity) };
         }
         if (command.kind === 'activity') {
+          // Validate the caller-supplied event before writeSpecial injects
+          // host-owned fields. A task receipt anchor is an immutable evidence
+          // record, so its allowlist and derived identity must be checked here.
+          if (command.event?.action === 'task_receipt_anchored' ||
+              command.event?.evidence?.kind === 'task-receipt-anchor') {
+            validateTaskReceiptAnchor(command.event, { spaceId });
+          }
           const entity = writeSpecial(spaceId, command.event, 'ActivityEvent', rev, time);
           string(entity.action, 'activity action'); entity.actorRef = actorRef;
           entity.objectRef = reference(spaceId, entity.objectRef);
@@ -470,7 +483,8 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
         if (input.action === 'step') return stepExternal(spaceId, input, rev, time);
         fail('INVALID_ARGUMENT', 'Unknown external operation command.');
       });
-      const result = { operationId, revision: rev, results, replayed: false, ...(external.length ? { externalOperations: external } : {}) };
+      const result = { operationId, revision: rev, results, replayed: false, ...(external.length ? { externalOperations: external } : {}),
+        ...(operationMetadata === null ? {} : { operationMetadata: clone(operationMetadata) }) };
       storeOperation(spaceId, operationId, 'mutation', requestDigest, 'applied', result);
       return clone(result);
     });
@@ -488,6 +502,20 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
     tombstoneEntity: args => one('tombstone', args),
     appendActivity: args => one('activity', args),
     appendContextSnapshot: args => one('context', args),
+    recordOperationResult({ spaceId, operationId, actorRef, kind, request, result } = {}) {
+      scope(spaceId, 'write'); string(operationId, 'operationId'); actorRef = actor(actorRef);
+      string(kind, 'operation kind'); object(request, 'operation request'); object(result, 'operation result');
+      const requestDigest = digest({ kind, actorRef, request });
+      return transaction(() => {
+        const prior = operationRow(spaceId, operationId);
+        if (prior) {
+          if (prior.kind !== kind || prior.request_digest !== requestDigest) fail('OPERATION_CONFLICT', 'Operation id was used for different input.');
+          return presentOperation(spaceId, JSON.parse(prior.body));
+        }
+        storeOperation(spaceId, operationId, kind, requestDigest, 'applied', result);
+        return presentOperation(spaceId, clone(result));
+      });
+    },
     getRevision({ spaceId }) { scope(spaceId); return currentRevision(spaceId); },
     getEntity({ spaceId, ref }) { scope(spaceId); const entity = existing(spaceId, ref); if (!visible(spaceId, entity)) fail('SCOPE_DENIED', 'Workspace object is unavailable.'); return present(spaceId, entity); },
     listEntities({ spaceId, type, includeArchived = false, includeDeleted = false } = {}) {
@@ -514,6 +542,22 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
     listActivities({ spaceId, ref } = {}) {
       scope(spaceId); if (ref) existing(spaceId, ref);
       return api.listEntities({ spaceId, type: 'ActivityEvent' }).filter(entity => !ref || [entity.objectRef, entity.taskRef, entity.runRef, entity.actorRef].filter(Boolean).some(end => end.type === ref.type && end.id === ref.id));
+    },
+    listContextSnapshotReceiptEvidence({ spaceId } = {}) {
+      scope(spaceId);
+      return db.prepare('SELECT body FROM entities WHERE space_id=? AND type=? ORDER BY revision,id').all(spaceId, 'ContextSnapshot')
+        .map(row => JSON.parse(row.body))
+        .filter(snapshot => !snapshot.archivedAt && !snapshot.deletedAt && visible(spaceId, snapshot))
+        .map(snapshot => ({
+          id: snapshot.id,
+          revision: snapshot.revision,
+          runId: snapshot.runId,
+          completeness: snapshot.completeness,
+          itemDigest: snapshot.itemDigest ?? contextSnapshotItemDigest(snapshot.items || []),
+          createdAt: snapshot.createdAt,
+          updatedAt: snapshot.updatedAt,
+          collectedAt: snapshot.collectedAt
+        }));
     },
     getHistory({ spaceId, ref }) {
       scope(spaceId); api.getEntity({ spaceId, ref });

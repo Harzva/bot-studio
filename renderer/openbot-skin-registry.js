@@ -35,6 +35,24 @@
       tags: ['cat', 'opcat', 'mascot', 'cyber', 'kawaii']
     },
     {
+      id: 'openbot.skin.ai-pals',
+      seriesId: 'ai-pals',
+      name: tr('AI 明星伙伴系列 (Clawd 家族)', 'AI Model Pals (Clawd & Friends)'),
+      version: '1.0.0',
+      badge: '🤖',
+      category: 'ai',
+      official: true,
+      featured: true,
+      description: tr('汇聚全球主流 AI 模型专属形象：主打 Claude 原版像素桌宠 Clawd（珊瑚橙软萌体，具备打字/思考/跳舞等18套原版动画）、ChatGPT 智慧光环、DeepSeek 湛蓝小鲸鱼、Grok 星环机器人、Antigravity 四芒星、Kimi 极客紫星与 Qwen 水晶灵石。',
+        'All-star AI companion pack: Anthropic Claude official Clawd pixel mascot with 18 animations, ChatGPT wisdom halo, DeepSeek blue whale, Grok Saturn robot, Antigravity star, Kimi star and Qwen gem.'),
+      author: { name: 'OpenBot Studio × OpenSource Community', url: 'https://github.com/jazzenchen/agent-hud-open' },
+      characters: ['clawd', 'openai-spark', 'deepseek-whale', 'grok-saturn', 'antigravity-spark', 'kimi-star', 'qwen-gem'],
+      defaultCharacterId: 'clawd',
+      tags: ['claude', 'clawd', 'chatgpt', 'deepseek', 'grok', 'antigravity', 'kimi', 'qwen', 'pixel', 'mascot'],
+      attribution: tr('致敬 Anthropic PBC (Clawd 像素精灵)、OpenAI、DeepSeek、xAI、Google DeepMind、Moonshot AI 与阿里巴巴通义，资源规范提取自开源仓库 jazzenchen/agent-hud-open。',
+        'Attribution: Anthropic PBC (Clawd pixel sprites), OpenAI, DeepSeek, xAI, Google DeepMind, Moonshot AI, and Alibaba Qwen; extracted via jazzenchen/agent-hud-open.')
+    },
+    {
       id: 'openbot.skin.dogs',
       seriesId: 'dogs',
       name: tr('忠诚狗狗系列 (OpDog 家族)', 'Dog Series (OpDog Family)'),

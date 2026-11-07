@@ -1730,6 +1730,8 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="../src/board-layout.js"></script>
 <script src="openbot-produce-characters.js"></script>
 <script src="openbot-cat-characters.js"></script>
+<script src="openbot-clawd-sprites-data.js"></script>
+<script src="openbot-ai-characters.js"></script>
 <script src="openbot-skin-registry.js"></script>
 <script src="openbot-characters.js"></script>
 <script src="openbot-agent-avatars.js"></script>
@@ -2048,7 +2050,19 @@ function isBotPinnedToCompanion(botId){
 function companionPetAvatarForBot(bot){
   if (!bot) return 'orbit';
   var shown = (sidebarIdentityById && sidebarIdentityById.get(bot.id) && sidebarIdentityById.get(bot.id).artwork) || bot.avatar || 'orbit';
+  var agentToPetMap = {
+    'agent-claude': 'pal-clawd',
+    'agent-openai': 'pal-openai-spark',
+    'agent-deepseek': 'pal-deepseek-whale',
+    'agent-grok': 'pal-grok-saturn',
+    'agent-grok-bot': 'pal-grok-saturn',
+    'agent-antigravity': 'pal-antigravity-spark',
+    'agent-kimi': 'pal-kimi-star',
+    'agent-qwen': 'pal-qwen-gem'
+  };
+  if (typeof shown === 'string' && agentToPetMap[shown]) return agentToPetMap[shown];
   if (window.OpenBotAgentAvatars && typeof window.OpenBotAgentAvatars.artworkFor === 'function') shown = window.OpenBotAgentAvatars.artworkFor(shown);
+  if (typeof shown === 'string' && agentToPetMap[shown]) return agentToPetMap[shown];
   if (typeof shown === 'string' && shown.indexOf('agent-') === 0 && window.OpenBotCharacters && Array.isArray(window.OpenBotCharacters.characters) && window.OpenBotCharacters.characters.length){
     var seed = String(bot.id || bot.name || shown), hash = 2166136261;
     for (var i = 0; i < seed.length; i++) hash = Math.imul(hash ^ seed.charCodeAt(i), 16777619) >>> 0;
@@ -10586,6 +10600,32 @@ function wireBridge(){
     var msgBox = $('#messages');
     if (msgBox) msgBox.scrollTop = msgBox.scrollHeight;
     if ($('#chat-input')) $('#chat-input').focus();
+  });
+  if (bridge.onCompanionFeedFile) bridge.onCompanionFeedFile(function(value){
+    if (value && value.botId && botById(value.botId)) {
+      if (state.botMode === 'jarvis' && value.botId !== (jarvisPrimary() && jarvisPrimary().id)) {
+        state.botMode = 'all'; state.orgMinimal = false;
+      } else if (state.botMode === 'space') {
+        var proj = botScopeProjection();
+        if (!proj.visibleBots.some(function(b){ return b.id === value.botId; })) {
+          state.botMode = 'all'; state.orgMinimal = false;
+        }
+      }
+      state.activeId = value.botId;
+      save();
+    }
+    state.view='chat'; state.configOpen=false; closeOrgDrawer(); renderAll();
+    var fileName = value && (value.name || (value.file && value.file.name) || '文件');
+    var prompt = tr('😋 刚刚为你投喂了文件《' + fileName + '》，请阅读并给出主要分析与建议。',
+                    '😋 Just fed you file "' + fileName + '", please review and analyze it.');
+    var chatInput = $('#chat-input');
+    if (chatInput) {
+      chatInput.value = prompt;
+      chatInput.focus();
+    }
+    var targetBot = value && botById(value.botId);
+    toast(tr('🍖 投喂成功！《' + fileName + '》已交给 ' + (targetBot ? targetBot.name : 'Bot'),
+             '🍖 Fed successfully! "' + fileName + '" sent to ' + (targetBot ? targetBot.name : 'Bot')));
   });
   // Keep revocations for this renderer lifetime: delayed IPC delivery must not
   // recreate a user message or pending save after its cleanup ACK. At capacity,

@@ -84,29 +84,80 @@
     }
 
     delete document.body.dataset.hardwareAvatarReady;
-    var isDual = Boolean(secondaryAvatarId && secondHolder);
+
+    var petList = [];
+    if (Array.isArray(config.pets) && config.pets.length > 0) {
+      petList = config.pets.map(function (p) {
+        var aId = String(p.avatar || 'orbit');
+        if (avatars.ids.indexOf(aId) < 0) aId = 'orbit';
+        var c = p.color && /^#[0-9a-f]{6}$/i.test(p.color)
+          ? String(p.color)
+          : avatars.meta[avatars.displayFor(aId)].tone;
+        var n = p.name ? String(p.name) : avatars.label(aId);
+        var ps = p.pose && poses.indexOf(p.pose) >= 0 ? String(p.pose) : 'idle';
+        return { avatarId: aId, color: c, name: n, pose: ps };
+      });
+    } else {
+      petList.push({ avatarId: avatarId, color: color, name: name, pose: pose });
+      if (secondaryAvatarId) {
+        var secName = config.secondaryName ? String(config.secondaryName) : (secondaryAvatarId ? avatars.label(secondaryAvatarId) : 'Bot');
+        petList.push({ avatarId: secondaryAvatarId, color: secondaryColor, name: secName, pose: secondaryPose });
+      }
+    }
+
+    var petCount = petList.length;
+    var isDual = petCount === 2;
+    var isMulti = petCount >= 3;
+
+    document.documentElement.dataset.petCount = String(petCount);
+    document.body.dataset.petCount = String(petCount);
     document.documentElement.dataset.dualPets = isDual ? 'true' : 'false';
     document.body.dataset.dualPets = isDual ? 'true' : 'false';
+    document.documentElement.dataset.multiPets = isMulti ? 'true' : 'false';
+    document.body.dataset.multiPets = isMulti ? 'true' : 'false';
+
     var secondaryName = config.secondaryName ? String(config.secondaryName) : (secondaryAvatarId ? avatars.label(secondaryAvatarId) : 'Bot');
-    activeRenderState = { pose: pose, avatarId: avatarId, name: name, profile: profile, isDual: isDual, secondaryPose: secondaryPose, secondaryAvatarId: secondaryAvatarId, secondaryName: secondaryName };
+    activeRenderState = {
+      pose: pose,
+      avatarId: avatarId,
+      name: name,
+      profile: profile,
+      petCount: petCount,
+      isDual: isDual,
+      isMulti: isMulti,
+      secondaryPose: secondaryPose,
+      secondaryAvatarId: secondaryAvatarId,
+      secondaryName: secondaryName,
+      petList: petList
+    };
     nameElement.textContent = name;
     statusElement.textContent = status;
     touch.dataset.pose = pose;
     stage.dataset.pose = pose;
-    holder.innerHTML = avatars.markup(avatarId, color, { size: 'companion', pose: pose });
-    var avatar = holder.querySelector('.ob-avatar');
-    if (!avatar) throw new Error('avatar markup did not produce a companion');
-    avatars.setExpression(avatar, pose);
-    if (secondHolder) {
-      secondHolder.hidden = !isDual;
-      if (isDual) {
-        secondHolder.innerHTML = avatars.markup(secondaryAvatarId, secondaryColor, { size: 'companion', pose: secondaryPose });
-        var secondAvatar = secondHolder.querySelector('.ob-avatar');
-        if (secondAvatar) avatars.setExpression(secondAvatar, secondaryPose);
+
+    var holders = [
+      holder,
+      secondHolder,
+      document.getElementById('pet-avatar-3'),
+      document.getElementById('pet-avatar-4')
+    ];
+    for (var hIdx = 0; hIdx < holders.length; hIdx++) {
+      var curHolder = holders[hIdx];
+      if (!curHolder) continue;
+      if (hIdx < petList.length) {
+        curHolder.hidden = false;
+        var curPet = petList[hIdx];
+        curHolder.innerHTML = avatars.markup(curPet.avatarId, curPet.color, { size: 'companion', pose: curPet.pose });
+        var curAv = curHolder.querySelector('.ob-avatar');
+        if (curAv) avatars.setExpression(curAv, curPet.pose);
       } else {
-        secondHolder.innerHTML = '';
+        curHolder.hidden = true;
+        curHolder.innerHTML = '';
       }
     }
+
+    var avatar = holder.querySelector('.ob-avatar');
+    if (!avatar) throw new Error('avatar markup did not produce a companion');
     Array.prototype.forEach.call(touch.querySelectorAll('svg.obf-avatar, svg.obx-avatar'), function (svg) {
       svg.dataset.motion = 'auto';
     });
@@ -351,30 +402,51 @@
       badgeEl.hidden = true;
       return;
     }
-    var poseA = activeRenderState.pose || 'idle';
-    var poseB = activeRenderState.secondaryPose || 'idle';
-    var nameA = String(activeRenderState.name || 'OpenBot').slice(0, 8);
-    var nameB = String(activeRenderState.secondaryName || '伙伴').slice(0, 8);
+    var pList = activeRenderState.petList || [{ name: activeRenderState.name, pose: activeRenderState.pose }];
+    var petCount = activeRenderState.petCount || pList.length;
+
+    var waitingPet = pList.find(function (p) { return p.pose === 'waiting'; });
+    var errorPet = pList.find(function (p) { return p.pose === 'error' || p.pose === 'interrupted'; });
+    var workingPet = pList.find(function (p) { return p.pose === 'working' || p.pose === 'thinking' || p.pose === 'queued'; });
+    var donePet = pList.find(function (p) { return p.pose === 'done'; });
+
     var tone = 'chat', text = '', badge = '';
-    if (poseA === 'waiting' || poseB === 'waiting') {
+    if (waitingPet) {
       tone = 'waiting';
-      text = '⚠️ ' + (poseA === 'waiting' ? nameA : nameB) + ' · 待审批!';
+      text = '⚠️ ' + String(waitingPet.name).slice(0, 8) + ' · 待审批!';
       badge = '!';
-    } else if (poseA === 'error' || poseA === 'interrupted' || poseB === 'error' || poseB === 'interrupted') {
+    } else if (errorPet) {
       tone = 'error';
-      text = '❗ ' + (poseA === 'error' || poseA === 'interrupted' ? nameA : nameB) + ' · 需查看';
+      text = '❗ ' + String(errorPet.name).slice(0, 8) + ' · 需查看';
       badge = '!';
-    } else if (poseA === 'working' || poseB === 'working' || poseA === 'thinking' || poseB === 'thinking' || poseA === 'queued' || poseB === 'queued') {
+    } else if (workingPet) {
       tone = 'working';
-      var busyName = (poseA === 'working' || poseA === 'thinking' || poseA === 'queued') ? nameA : nameB;
-      text = '⚡ ' + busyName + ' · 执行中…';
+      text = '⚡ ' + String(workingPet.name).slice(0, 8) + ' · 执行中…';
       badge = '⚡';
-    } else if (poseA === 'done' || poseB === 'done') {
+    } else if (donePet) {
       tone = 'done';
-      var doneName = poseA === 'done' ? nameA : nameB;
-      text = '✅ ' + doneName + ' · 已完成!';
+      text = '✅ ' + String(donePet.name).slice(0, 8) + ' · 已完成!';
       badge = '✨';
+    } else if (petCount >= 3) {
+      if (stepIndex < 6) {
+        text = '✨ ' + petCount + ' 宠在岗 · 效率加倍';
+        badge = String(petCount);
+      } else if (stepIndex < 12) {
+        text = '♥ 团队协同 · 元气满满';
+        badge = '♥';
+      } else if (stepIndex < 18) {
+        text = '🎵 欢快互动 · 桌面守护';
+        badge = '♪';
+      } else if (stepIndex < 24) {
+        text = '👀 敏锐巡检 · 随时待命';
+        badge = '👀';
+      } else {
+        text = '⭐ ' + petCount + ' 宠齐聚 · OpenBot';
+        badge = '⭐';
+      }
     } else if (activeRenderState.isDual) {
+      var nameA = String(activeRenderState.name || 'OpenBot').slice(0, 8);
+      var nameB = String(activeRenderState.secondaryName || '伙伴').slice(0, 8);
       if (stepIndex < 4) {
         text = '👀 ' + nameA + ' & ' + nameB;
         badge = '';
@@ -407,6 +479,7 @@
         badge = '🤸';
       }
     } else {
+      var nameA = String(activeRenderState.name || 'OpenBot').slice(0, 8);
       if (stepIndex >= 4 && stepIndex < 10) {
         text = '✨ ' + nameA + ' · 元气满满';
       } else if (stepIndex >= 10 && stepIndex < 15) {
@@ -432,7 +505,7 @@
     } else {
       bubbleEl.hidden = true;
     }
-    if (activeRenderState.isDual && badge) {
+    if ((activeRenderState.isDual || petCount >= 3) && badge) {
       badgeEl.hidden = false;
       badgeEl.textContent = badge;
       var popScale = (stepIndex % 2 === 0) ? 1.08 : 0.94;
@@ -446,6 +519,26 @@
     var holder = document.getElementById('pet-avatar');
     var avatar = holder && holder.querySelector('.ob-avatar');
     if (!avatar || avatar.classList.contains('hardware-plush-render')) return;
+    if (activeRenderState.petCount >= 3) {
+      var holders = [
+        holder,
+        document.getElementById('pet-avatar-secondary'),
+        document.getElementById('pet-avatar-3'),
+        document.getElementById('pet-avatar-4')
+      ];
+      var stepBase = Math.max(0, Math.round(timeMs / 125));
+      for (var pIdx = 0; pIdx < activeRenderState.petList.length && pIdx < holders.length; pIdx++) {
+        var h = holders[pIdx];
+        var av = h && h.querySelector('.ob-avatar');
+        if (!av) continue;
+        var sIndex = (stepBase + pIdx * 4) % idleChoreography.length;
+        var sFrame = idleChoreography[sIndex];
+        var baseP = activeRenderState.petList[pIdx].pose || 'idle';
+        applyStepToAvatar(av, sFrame, baseP, sIndex);
+      }
+      applyHardwareOverlays(stepBase % idleChoreography.length);
+      return;
+    }
     if (activeRenderState.isDual) {
       var secondHolder = document.getElementById('pet-avatar-secondary');
       var secondAvatar = secondHolder && secondHolder.querySelector('.ob-avatar');

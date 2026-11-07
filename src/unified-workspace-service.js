@@ -11,6 +11,16 @@ const { CodexHistoryService } = require('./codex-history-service');
 const { publicTask } = require('./tasks');
 const { projectSessionExecution, projectSessionSummary } = require('./session-execution-projection');
 const { sha, botAssetToken, sessionIdentity, modelEvidence, capabilityMatrix, assembleManifest } = require('./unified-provenance');
+const {
+  RECEIPT_ACTION,
+  RECEIPT_EVIDENCE_KIND,
+  RECEIPT_PROTOCOL_VERSION,
+  RECEIPT_PROJECTION_VERSION,
+  autoTaskReceiptOperationId,
+  buildTaskReceiptProjection,
+  buildTaskReceiptSnapshot,
+  receiptIdFor
+} = require('./task-receipt');
 // M4 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：对齐上游 acp-flavor——执行框架差异=声明式钩子表。
 const executorFlavors = require('./executor-flavors');
 // M14 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：执行器工具路由——执行中的模型自主调用适应能力。
@@ -297,7 +307,10 @@ class UnifiedWorkspaceService {
     this.changed(event.spaceId, 'files', { fileEvent });
   }
   read(spaceId, type, id) { return this.repository.getEntity({ spaceId, ref: { type, id } }); }
-  write(spaceId, operationId, commands) { return this.repository.apply({ spaceId, operationId, actorRef: actor, commands }); }
+  write(spaceId, operationId, commands, operationMetadata = null) {
+    return this.repository.apply({ spaceId, operationId, actorRef: actor, commands,
+      ...(operationMetadata === null ? {} : { operationMetadata }) });
+  }
   put(spaceId, operationId, entity, previous) {
     return this.write(spaceId, operationId, [{ kind: 'put', entity, expectedRevision: previous?.revision || 0 }]).results[0].entity;
   }
@@ -309,6 +322,195 @@ class UnifiedWorkspaceService {
     if (previous) return previous.creator ? { creator: clone(previous.creator) } : {};
     return { creator: { kind: 'human', id: 'human:desktop-owner:local:owner', name: 'Human', avatar: '', color: '',
       actorRef: clone(actor), evidence: { kind: 'desktop-owner-command' } } };
+  }
+  // TaskReceipt v0 evidence collection. This deliberately re-reads the
+  // authoritative store instead of reusing detail's root/file availability
+  // filters: an offline file worker must not look like changed evidence.
+  taskReceiptEvidenceSet(spaceId, task) {
+    const taskRef = reference(task);
+    const runs = this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true })
+      .filter(run => run.taskRef?.type === 'WorkTask' && run.taskRef.id === task.id);
+    const relations = new Map();
+    for (const relation of this.repository.queryRelations({ spaceId, ref: taskRef, includeEnded: true })) relations.set(relation.id, relation);
+    for (const run of runs) {
+      for (const relation of this.repository.queryRelations({ spaceId, ref: reference(run), includeEnded: true })) relations.set(relation.id, relation);
+    }
+    const runIds = new Set(runs.map(run => run.id));
+    const contextSnapshots = this.repository.listContextSnapshotReceiptEvidence({ spaceId })
+      .filter(snapshot => runIds.has(snapshot.runId));
+    // Run-only events are read separately: a Run activity is not guaranteed to
+    // carry taskRef, and approvals are Run activities.
+    const activities = new Map();
+    for (const event of this.repository.listActivities({ spaceId, ref: taskRef })) activities.set(event.id, event);
+    for (const run of runs) {
+      for (const event of this.repository.listActivities({ spaceId, ref: reference(run) })) activities.set(event.id, event);
+    }
+    return { task: this.read(spaceId, 'WorkTask', task.id), runs, relations: [...relations.values()],
+      contextSnapshots, activities: [...activities.values()] };
+  }
+  taskReceiptCompletionReceipts(spaceId, activities) {
+    const receipts = {};
+    for (const activity of activities) {
+      if (activity.action !== 'task_completion_confirmed') continue;
+      const runId = activity.evidence?.runId || activity.runRef?.id;
+      const messageId = activity.evidence?.messageId;
+      if (!runId || !messageId) continue;
+      try {
+        const run = this.read(spaceId, 'Run', runId);
+        const operation = this.repository.getOperation({ spaceId, operationId: run.operationId });
+        const receipt = operation?.steps?.find(step => step.status === 'confirmed' &&
+          step.receipt?.runId === runId && step.receipt?.messageId === messageId &&
+          /^[a-f0-9]{64}$/.test(step.receipt?.outputDigest || ''))?.receipt;
+        if (receipt) receipts[activity.id] = { operationId: run.operationId || null, outputDigest: receipt.outputDigest };
+      } catch (_) { /* Keep the completion indexed even when its receipt is unavailable. */ }
+    }
+    return receipts;
+  }
+  latestTaskReceiptAnchor(spaceId, taskId) {
+    const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+    return this.repository.listActivities({ spaceId, ref: { type: 'WorkTask', id: taskId } })
+      .filter(event => event.action === RECEIPT_ACTION)
+      .sort((a, b) => (b.revision - a.revision) ||
+        compare(String(b.occurredAt || ''), String(a.occurredAt || '')) ||
+        compare(String(b.id), String(a.id)))[0] || null;
+  }
+  taskReceiptProjection(spaceId, task) {
+    const evidence = this.taskReceiptEvidenceSet(spaceId, task);
+    return buildTaskReceiptProjection({ ...evidence,
+      completionReceipts: this.taskReceiptCompletionReceipts(spaceId, evidence.activities),
+      spaceRevision: this.repository.getRevision({ spaceId }),
+      anchor: this.latestTaskReceiptAnchor(spaceId, task.id) });
+  }
+  taskReceiptAnchorEvent(spaceId, task, snapshot, { trigger, asOf }) {
+    const receiptId = receiptIdFor({ spaceId, taskId: task.id, evidenceSetDigest: snapshot.evidenceSetDigest });
+    return {
+      id: receiptId,
+      action: RECEIPT_ACTION,
+      objectRef: { type: 'WorkTask', id: task.id },
+      taskRef: { type: 'WorkTask', id: task.id },
+      evidence: {
+        kind: RECEIPT_EVIDENCE_KIND,
+        protocolVersion: RECEIPT_PROTOCOL_VERSION,
+        projectionVersion: RECEIPT_PROJECTION_VERSION,
+        receiptId,
+        scope: 'task',
+        trigger,
+        watermark: {
+          spaceRevision: this.repository.getRevision({ spaceId }),
+          taskRevision: task.revision,
+          asOf,
+          runSetDigest: snapshot.runSetDigest,
+          evidenceSetDigest: snapshot.evidenceSetDigest
+        },
+        coverage: snapshot.coverage,
+        unknownDomains: snapshot.unknownDomains,
+        counts: snapshot.counts,
+        overallCoverage: snapshot.overallCoverage,
+        authorizationRef: null,
+        projectionDigest: snapshot.projectionDigest
+      }
+    };
+  }
+  sealTaskReceipt({ spaceId, taskId, trigger, expectedEvidenceSetDigest, expectedTaskRevision, operationId }) {
+    const task = this.read(spaceId, 'WorkTask', taskId);
+    const hasExpectedTaskRevision = expectedTaskRevision !== undefined && expectedTaskRevision !== null;
+    if (hasExpectedTaskRevision && (!Number.isSafeInteger(expectedTaskRevision) || expectedTaskRevision < 0)) {
+      fail('UW_INVALID_INPUT', '任务版本格式无效');
+    }
+    const operationMetadata = {
+      schema: 'openbot.task-receipt.seal-operation/1',
+      operationKind: 'task_receipt_seal',
+      taskId: task.id,
+      trigger,
+      expectedEvidenceSetDigest,
+      expectedTaskRevisionPresent: hasExpectedTaskRevision,
+      expectedTaskRevision: hasExpectedTaskRevision ? expectedTaskRevision : null
+    };
+    const prior = this.repository.getOperation({ spaceId, operationId });
+    if (prior?.results) {
+      // A replay returns the first anchor even after evidence changed. It must
+      // never recompute asOf, receiptId or digests from the current store.
+      const anchor = prior.results.map(result => result.entity)
+        .find(entity => entity?.type === 'ActivityEvent' && entity.action === RECEIPT_ACTION);
+      const metadata = prior.operationMetadata;
+      const sameMetadata = metadata && metadata.schema === operationMetadata.schema &&
+        metadata.operationKind === operationMetadata.operationKind &&
+        metadata.taskId === operationMetadata.taskId &&
+        metadata.trigger === operationMetadata.trigger &&
+        metadata.expectedEvidenceSetDigest === operationMetadata.expectedEvidenceSetDigest &&
+        metadata.expectedTaskRevisionPresent === operationMetadata.expectedTaskRevisionPresent &&
+        metadata.expectedTaskRevision === operationMetadata.expectedTaskRevision;
+      if (!anchor || !sameMetadata ||
+          anchor.taskRef?.id !== task.id || anchor.evidence?.trigger !== trigger ||
+          (expectedEvidenceSetDigest !== undefined && anchor.evidence?.watermark?.evidenceSetDigest !== expectedEvidenceSetDigest) ||
+          (hasExpectedTaskRevision && anchor.evidence?.watermark?.taskRevision !== expectedTaskRevision)) {
+        fail('OPERATION_CONFLICT', '该操作标识对应另一请求');
+      }
+      return { anchor, duplicate: true, replayed: true };
+    }
+    if (hasExpectedTaskRevision) {
+      if (task.revision !== expectedTaskRevision) fail('UW_RECEIPT_STALE', '任务在读取回执后已变化，请重新读取');
+    }
+    const evidence = this.taskReceiptEvidenceSet(spaceId, task);
+    const snapshot = buildTaskReceiptSnapshot({ ...evidence,
+      completionReceipts: this.taskReceiptCompletionReceipts(spaceId, evidence.activities) });
+    if (expectedEvidenceSetDigest !== undefined && snapshot.evidenceSetDigest !== expectedEvidenceSetDigest) {
+      fail('UW_RECEIPT_STALE', '证据已变化，请重新读取任务回执');
+    }
+    const receiptId = receiptIdFor({ spaceId, taskId: task.id, evidenceSetDigest: snapshot.evidenceSetDigest });
+    const existing = this.repository.listActivities({ spaceId, ref: { type: 'WorkTask', id: task.id } })
+      .find(event => event.action === RECEIPT_ACTION && event.id === receiptId);
+    if (existing) {
+      if (existing.evidence?.projectionDigest !== snapshot.projectionDigest) {
+        fail('UW_RECEIPT_CONFLICT', '同一证据集得到不同投影摘要');
+      }
+      this.repository.recordOperationResult({
+        spaceId,
+        operationId,
+        actorRef: actor,
+        kind: 'task_receipt_seal',
+        request: {
+          taskId: task.id,
+          trigger,
+          expectedEvidenceSetDigest: snapshot.evidenceSetDigest,
+          expectedTaskRevision: hasExpectedTaskRevision ? expectedTaskRevision : null
+        },
+        result: {
+          operationId,
+          revision: existing.revision,
+          results: [{ entity: existing }],
+          duplicate: true,
+          replayed: false,
+          operationMetadata
+        }
+      });
+      return { anchor: existing, duplicate: true, replayed: false };
+    }
+    const asOf = new Date().toISOString();
+    const event = this.taskReceiptAnchorEvent(spaceId, task, snapshot, { trigger, asOf });
+    return { anchor: this.write(spaceId, operationId, [{ kind: 'activity', event }], operationMetadata).results[0].entity,
+      duplicate: false, replayed: false };
+  }
+  trySealTaskReceipt(spaceId, taskId, trigger, runId = null) {
+    // At-most-once automatic sealing: a failure is swallowed and never retried.
+    // The visible result is `unsealed` or an older anchor turning `stale`.
+    try {
+      const task = this.read(spaceId, 'WorkTask', taskId);
+      const evidence = this.taskReceiptEvidenceSet(spaceId, task);
+      const snapshot = buildTaskReceiptSnapshot({ ...evidence,
+        completionReceipts: this.taskReceiptCompletionReceipts(spaceId, evidence.activities) });
+      const receiptId = receiptIdFor({ spaceId, taskId, evidenceSetDigest: snapshot.evidenceSetDigest });
+      const existing = this.repository.listActivities({ spaceId, ref: { type: 'WorkTask', id: taskId } })
+        .find(event => event.action === RECEIPT_ACTION && event.id === receiptId);
+      if (existing) return existing;
+      const operationId = autoTaskReceiptOperationId({ spaceId, taskId, trigger, runId,
+        evidenceSetDigest: snapshot.evidenceSetDigest });
+      if (this.repository.getOperation({ spaceId, operationId })?.results) return null;
+      const event = this.taskReceiptAnchorEvent(spaceId, task, snapshot, { trigger, asOf: new Date().toISOString() });
+      return this.write(spaceId, operationId, [{ kind: 'activity', event }]).results[0].entity;
+    } catch (_) {
+      return null;
+    }
   }
   withCreator(spaceId, entity, selectedScope = null) {
     if (!['WorkTask', 'Thread'].includes(entity.type)) return entity;
@@ -757,8 +959,11 @@ class UnifiedWorkspaceService {
         if (!file) return true;
         return file.type === 'FileRef' && fileAvailable(file);
       });
+      // Derived synchronously after the final await, from the same authoritative
+      // store snapshot. Repeated reads must be byte-identical without new evidence.
+      const taskReceipt = this.taskReceiptProjection(spaceId, current);
       return { ok: true, spaceId, scopeRevision, entity: contextProjection(this.withCreator(spaceId, current), 'delegationContextRefs'), relations: freshRelations,
-        runs: this.projectRunOrder(spaceId, currentRuns), threads: currentThreads, activities, contextSnapshots: currentSnapshots };
+        runs: this.projectRunOrder(spaceId, currentRuns), threads: currentThreads, activities, contextSnapshots: currentSnapshots, taskReceipt };
     }
     snapshots = snapshots.map(snapshot => this.repository.getEntity({ spaceId, ref: reference(snapshot) }));
     const extra = ref.type === 'Thread' ? { messages: this.messages(spaceId, entity), draft: this.transcripts.read({ spaceId, threadId: ref.id }).drafts.text || null } : {};
@@ -964,7 +1169,25 @@ class UnifiedWorkspaceService {
           }
           if (input.patch.primaryProjectId) commands.push(this.relationCommand(reference(previous), 'task_in_project', { type: 'Project', id: input.patch.primaryProjectId }, operationId));
         }
-        return reply({ entity: this.write(spaceId, operationId, commands).results[0].entity });
+        const applied = this.write(spaceId, operationId, commands);
+        const written = applied.results[0].entity;
+        // Completion confirmation commits first; automatic sealing is a
+        // separate, non-blocking evidence record and never changes task status.
+        if (!applied.replayed && type === 'WorkTask' && input.patch.status === 'completed') {
+          this.trySealTaskReceipt(spaceId, written.id, 'task_completed');
+        }
+        return reply({ entity: written });
+      }
+      case 'sealTaskReceipt': {
+        if (typeof input.taskId !== 'string' || !input.taskId || input.taskId.length > 200) fail('UW_INVALID_INPUT', '缺少任务标识');
+        if (typeof input.expectedEvidenceSetDigest !== 'string' || !/^[a-f0-9]{64}$/.test(input.expectedEvidenceSetDigest)) {
+          fail('UW_INVALID_INPUT', '封存前必须提供当前证据集摘要');
+        }
+        const trigger = input.trigger === undefined ? 'owner_requested' : input.trigger;
+        if (trigger !== 'owner_requested') fail('UW_INVALID_INPUT', '显式封存只能使用 owner_requested');
+        return reply(this.sealTaskReceipt({ spaceId, taskId: input.taskId, trigger,
+          expectedEvidenceSetDigest: input.expectedEvidenceSetDigest,
+          expectedTaskRevision: input.expectedTaskRevision, operationId }));
       }
       case 'createTask': {
         this.botId(spaceId, input.ownerBotRef);
@@ -1621,6 +1844,9 @@ class UnifiedWorkspaceService {
     tail.finally(() => {
       this.active.delete(runId); if (this.threadRuns.get(lane) === runId) this.threadRuns.delete(lane);
       if (this.executionQueues.get(queueKey) === tail) this.executionQueues.delete(queueKey);
+      // M15：Run 结算即封存本次证据集。必须早于续办派发，否则下一轮 Run 会
+      // 混入本次锚点；自动封存失败只表现为 unsealed/stale，不影响结算。
+      if (runtime.task?.id) this.trySealTaskReceipt(spaceId, runtime.task.id, 'run_settled', runId);
       // M2 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：对齐上游 drain-scheduler——运行结算即事件唤醒，
       // 不靠轮询。会话若登记了续办意图，释放执行槽后立即派发下一轮。
       this.wakeContinuation(spaceId, threadId, runId, input.scopeRevision);

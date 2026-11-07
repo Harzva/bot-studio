@@ -245,6 +245,11 @@ class DesktopCompanion {
       this.refresh();
       return {ok:true};
     });
+    handle('companion:pet-trigger-chase',()=>this.triggerChase());
+    handle('companion:pet-feed-file',(slot,data)=>{
+      if(typeof this.onFeedFile==='function')return this.onFeedFile(slot,data);
+      return {ok:true};
+    });
 
     this.displayChanged=()=>{
       const displays=this.screen.getAllDisplays();
@@ -552,105 +557,144 @@ class DesktopCompanion {
     return {ok:true,bounds:nextBounds};
   }
 
-  stepSocialDirector(base){
-    if(!this.enabled||!base?.bot||!base?.secondaryBot)return;
-    const w1=this.petWindows.get('primary'),w2=this.petWindows.get('secondary');
-    if(!w1||w1.isDestroyed()||!w2||w2.isDestroyed())return;
-    if(this.draggingSlot||Date.now()<(this.draggingUntil||0))return;
-    const st1=this.getSlotState('primary'),st2=this.getSlotState('secondary');
-    if(st1.edge!=='free'||st2.edge!=='free')return;
-    if(st1.expanded||st2.expanded||base.mode==='quiet')return;
+  triggerChase(){
+    this.socialPhase='chase';
+    this.socialScene='chase';
+    this.socialTick=0;
+    this.socialBeat=(this.socialBeat||0)+1;
+    this.chaseDir=Math.random()<0.5?-1:1;
+    this.refresh();
+    return {ok:true,phase:'chase'};
+  }
 
-    const b1=w1.getBounds(),b2=w2.getBounds();
+  stepSocialDirector(base){
+    if(!this.enabled||!base?.bot)return;
+    const activeSlots=Array.from(this.petWindows.keys()).filter(slot=>{
+      const w=this.petWindows.get(slot);
+      return w&&!w.isDestroyed();
+    });
+    if(activeSlots.length<2)return;
+    if(this.draggingSlot||Date.now()<(this.draggingUntil||0))return;
+
     const displays=this.screen.getAllDisplays();
-    const area=workArea(b1,displays);
-    const minX=area.x+24,maxX=Math.max(minX,area.x+area.width-b1.width-24);
-    const minY=area.y+24,maxY=Math.max(minY,area.y+area.height-b1.height-24);
+    const primaryWin=this.petWindows.get(activeSlots[0]);
+    if(!primaryWin||primaryWin.isDestroyed())return;
+    const area=workArea(primaryWin.getBounds(),displays);
+    const pBounds=primaryWin.getBounds();
+    const minX=area.x+24,maxX=Math.max(minX,area.x+area.width-pBounds.width-24);
+    const minY=area.y+24,maxY=Math.max(minY,area.y+area.height-pBounds.height-24);
     const clampX=v=>Math.round(Math.max(minX,Math.min(v,maxX)));
     const clampY=v=>Math.round(Math.max(minY,Math.min(v,maxY)));
     const stepToward=(cur,target,maxStep)=>Math.abs(target-cur)<=maxStep?target:cur+Math.sign(target-cur)*maxStep;
-    const p1Left=b1.x<=b2.x;
-    const dx=b2.x-b1.x,dy=b2.y-b1.y,dist=Math.hypot(dx,dy);
-    const pStatus=base.presence?.status||'idle',sStatus=base.secondaryBot.status||'idle';
-    const someoneBusy=['working','running','thinking','waiting'].includes(pStatus)||['working','running','thinking','waiting'].includes(sStatus);
+
     this.socialBeat=(this.socialBeat||0)+1;
     this.socialTick=(this.socialTick||0)+1;
-    let next1={...b1},next2={...b2};
-    if(someoneBusy&&dist>165){
-      this.socialPhase='seek';
+
+    let someoneBusy=false;
+    for(const slot of activeSlots){
+      const pet=this.petForSlot(slot,base);
+      const st=pet?.status||pet?.presence?.status||'idle';
+      if(['working','running','thinking','waiting'].includes(st))someoneBusy=true;
     }
-    if(this.socialPhase==='seek'){
-      this.socialScene='seek';
-      const midX=clampX((b1.x+b2.x)/2);
-      const midY=clampY((b1.y+b2.y)/2);
-      const gap=132;
-      const target1X=clampX(midX+(p1Left?-gap/2:gap/2));
-      const target2X=clampX(midX+(p1Left?gap/2:-gap/2));
-      next1.x=stepToward(b1.x,target1X,26);
-      next2.x=stepToward(b2.x,target2X,26);
-      next1.y=stepToward(b1.y,midY,16);
-      next2.y=stepToward(b2.y,midY,16);
-      if((Math.abs(next1.x-target1X)<=8&&Math.abs(next2.x-target2X)<=8&&Math.abs(next1.y-next2.y)<=12)||this.socialTick>=10){
-        this.socialPhase='interact';this.socialTick=0;
-      }
-    }else if(this.socialPhase==='interact'){
-      const midY=clampY((b1.y+b2.y)/2);
-      const midX=clampX((b1.x+b2.x)/2);
-      const scenes=['highfive','seesaw','gossip','toss','syncjump'];
-      const sc=someoneBusy?'cheer':scenes[Math.floor(this.socialTick/3)%scenes.length];
-      this.socialScene=sc;
-      const desiredGap=sc==='highfive'?118:sc==='toss'?142:134;
-      const target1X=clampX(midX+(p1Left?-desiredGap/2:desiredGap/2));
-      const target2X=clampX(midX+(p1Left?desiredGap/2:-desiredGap/2));
-      next1.x=stepToward(b1.x,target1X,16);
-      next2.x=stepToward(b2.x,target2X,16);
-      next1.y=stepToward(b1.y,midY,10);
-      next2.y=stepToward(b2.y,midY,10);
-      if(!someoneBusy&&this.socialTick>=12){
-        this.socialPhase='chase';this.socialTick=0;
-        this.chaseDir=(midX>(area.x+area.width/2))?-1:1;
-      }
-    }else if(this.socialPhase==='chase'){
+
+    const runnerSlot=activeSlots[0];
+    const chaserSlots=activeSlots.slice(1);
+    const runnerWin=this.petWindows.get(runnerSlot);
+    const runnerBounds=runnerWin.getBounds();
+
+    if(someoneBusy){
+      this.socialPhase='roam';
+      this.socialScene='cheer';
+    }
+
+    if(this.socialPhase==='chase'){
       this.socialScene='chase';
-      const stepX=this.chaseDir*24;
-      const waveY=Math.round(Math.sin(this.socialBeat*0.9)*6);
-      next1.x=clampX(b1.x+stepX);
-      next2.x=clampX(b2.x+stepX);
-      next1.y=clampY(b1.y+waveY);
-      next2.y=clampY(b2.y-waveY);
-      if(next1.x<=minX+10||next2.x<=minX+10)this.chaseDir=1;
-      if(next1.x>=maxX-10||next2.x>=maxX-10)this.chaseDir=-1;
+      const stepX=this.chaseDir*10;
+      const waveY=Math.round(Math.sin(this.socialBeat*0.5)*4);
+      const nextRunner={
+        ...runnerBounds,
+        x:clampX(runnerBounds.x+stepX),
+        y:clampY(runnerBounds.y+waveY)
+      };
+      if(nextRunner.x<=minX+10)this.chaseDir=1;
+      if(nextRunner.x>=maxX-10)this.chaseDir=-1;
+
+      let closestDist=9999;
+      for(const cSlot of chaserSlots){
+        const cWin=this.petWindows.get(cSlot);
+        if(!cWin||cWin.isDestroyed())continue;
+        const cb=cWin.getBounds();
+        const dist=Math.hypot(runnerBounds.x-cb.x,runnerBounds.y-cb.y);
+        if(dist<closestDist)closestDist=dist;
+        const nextC={
+          ...cb,
+          x:stepToward(cb.x,nextRunner.x,10),
+          y:stepToward(cb.y,nextRunner.y,6)
+        };
+        const st=this.getSlotState(cSlot);
+        st.bounds=nextC;
+        if(typeof cWin.setPosition==='function')cWin.setPosition(nextC.x,nextC.y,false);
+      }
+
+      const stRunner=this.getSlotState(runnerSlot);
+      stRunner.bounds=nextRunner;
+      if(typeof runnerWin.setPosition==='function')runnerWin.setPosition(nextRunner.x,nextRunner.y,false);
+
+      if(closestDist<=120||this.socialTick>=12){
+        this.socialPhase='roughhouse';
+        this.socialScene='roughhouse';
+        this.socialTick=0;
+      }
+    }else if(this.socialPhase==='roughhouse'){
+      this.socialScene='roughhouse';
+      const midX=runnerBounds.x,midY=runnerBounds.y;
+      for(let i=0;i<activeSlots.length;i++){
+        const slot=activeSlots[i];
+        const win=this.petWindows.get(slot);
+        if(!win||win.isDestroyed())continue;
+        const b=win.getBounds();
+        const bounceY=(this.socialTick%2===(i%2)?-4:2);
+        const wobbleX=(i%2===0?-1:1)*(6+(this.socialTick%2)*3);
+        const next={...b,x:clampX(midX+wobbleX),y:clampY(midY+bounceY)};
+        const st=this.getSlotState(slot);
+        st.bounds=next;
+        if(typeof win.setPosition==='function')win.setPosition(next.x,next.y,false);
+      }
       if(this.socialTick>=6){
-        this.socialPhase='disperse';this.socialTick=0;
+        this.socialPhase='disperse';
+        this.socialScene='disperse';
+        this.socialTick=0;
       }
     }else if(this.socialPhase==='disperse'){
       this.socialScene='disperse';
-      const dir1=p1Left?-1:1;
-      next1.x=clampX(b1.x+dir1*22);
-      next2.x=clampX(b2.x-dir1*22);
-      if(Math.abs(next2.x-next1.x)>=236||this.socialTick>=4){
-        this.socialPhase='roam';this.socialTick=0;
+      for(let i=0;i<activeSlots.length;i++){
+        const slot=activeSlots[i];
+        const win=this.petWindows.get(slot);
+        if(!win||win.isDestroyed())continue;
+        const b=win.getBounds();
+        const dir=(i%2===0?-1:1);
+        const next={...b,x:clampX(b.x+dir*10)};
+        const st=this.getSlotState(slot);
+        st.bounds=next;
+        if(typeof win.setPosition==='function')win.setPosition(next.x,next.y,false);
+      }
+      if(this.socialTick>=5){
+        this.socialPhase='roam';
+        this.socialScene='roam';
+        this.socialTick=0;
       }
     }else{
       this.socialScene='roam';
-      const drift1=Math.round(Math.sin(this.socialBeat*0.6)*14);
-      const drift2=Math.round(Math.cos(this.socialBeat*0.6)*14);
-      next1.x=clampX(b1.x+drift1);
-      next2.x=clampX(b2.x+drift2);
-      if(this.socialTick>=4||dist<=190){
-        this.socialPhase=dist<=190?'interact':'seek';
+      // In calm roam state, pets stay comfortably docked without jittering the window every 650ms.
+      // Bio-rhythm: 75% quiet loafing / breathing, 25% playful chase trigger.
+      if(!someoneBusy&&this.socialTick>=20){
         this.socialTick=0;
+        if(Math.random()<0.25){
+          this.socialPhase='chase';
+          this.socialScene='chase';
+          this.chaseDir=Math.random()<0.5?-1:1;
+        }
       }
-    }
-    if(!sameBounds(next1,b1)){
-      st1.bounds=next1;
-      if(typeof w1.setPosition==='function')w1.setPosition(next1.x,next1.y,false);
-      else w1.setBounds(next1);
-    }
-    if(!sameBounds(next2,b2)){
-      st2.bounds=next2;
-      if(typeof w2.setPosition==='function')w2.setPosition(next2.x,next2.y,false);
-      else w2.setBounds(next2);
     }
   }
 

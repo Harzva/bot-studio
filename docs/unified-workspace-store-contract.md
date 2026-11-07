@@ -19,13 +19,13 @@ Entity refs: `{type,id}`. Source refs: `{sourceType,nativeId,storeId? ,hostId?}`
 ## Atomic writes
 
 ```js
-store.apply({spaceId, operationId, actorRef, commands:[
+store.apply({spaceId, operationId, actorRef, operationMetadata:null, commands:[
   {kind:'put', entity:{type:'Project',id:'p1',name:'Goal'}, expectedRevision:0},
 ]});
 // => {operationId, revision, replayed:false, results:[{entity, ignored:false}]}
 ```
 
-`actorRef` is a typed entity ref or source ref identifying the actual actor. `operationId` is durable and unique per space. Repeating the exact actor+commands returns the saved result (`replayed:true`) without writing again; changing any input with that ID throws `OPERATION_CONFLICT`. All commands, source mappings, space revision, entity history, and operation result commit together or all roll back. Operation replay checks current access before returning evidence. No async callback is accepted by a transaction.
+`actorRef` is a typed entity ref or source ref identifying the actual actor. `operationId` is durable and unique per space. Optional `operationMetadata` is a small JSON object that participates in operation identity; it is stored in the saved result and is never exposed as entity data. Repeating the exact actor+metadata+commands returns the saved result (`replayed:true`) without writing again; changing any input with that ID throws `OPERATION_CONFLICT`. All commands, source mappings, space revision, entity history, and operation result commit together or all roll back. Operation replay checks current access before returning evidence. No async callback is accepted by a transaction.
 
 The `put` command supports optional `sourceRef` and required numeric `sourceRevision` when a source is supplied. Source-backed updates preserve identity; older revisions are ignored, equal revisions must have identical metadata. Normal updates require `expectedRevision` from the last read; input is a complete replacement of caller fields. Old archive state is preserved. Deleted identities cannot be reused.
 
@@ -99,6 +99,44 @@ Example snapshot:
 ```
 
 Completeness is `partial` or `complete_submitted_manifest`, never an assertion about external hidden context. Inclusion is `planned`, `submitted`, `confirmed`, or `tool_read`. Every item requires sourceKind, sourceRef, sourceRevision or digest, and explicit boolean truncated. The store stamps accessScope and collectedAt. Items are immutable. All context read paths consult current source authorization; inaccessible source items return only sourceRef/redacted/reason. Store history and idempotent results use the same redaction. Authorization of original source deletion must be implemented by the host source resolver.
+
+## Task receipts (v0)
+
+A task receipt anchor is an immutable `ActivityEvent` with
+`action = "task_receipt_anchored"` and `evidence.kind =
+"task-receipt-anchor"`. It indexes one `WorkTask` in one Space; it does not add
+an entity type, table, migration, or write permission.
+
+The store validates the caller's raw `command.event` before `writeSpecial()`
+injects `type`, `schemaVersion`, `spaceId`, `actorRef`, `observedAt`, and
+revision fields. Both directions are rejected:
+
+- `action === "task_receipt_anchored"` requires the full receipt allowlist.
+- `evidence.kind === "task-receipt-anchor"` under any other action is rejected.
+
+The event allowlist is `id`, `action`, `objectRef`, `taskRef`, `runRef`,
+`evidence`, and optional `occurredAt`. The event id MUST equal
+`evidence.receiptId`; `objectRef` and `taskRef` MUST be the same `WorkTask`;
+`runRef` MUST be absent or `null`; `authorizationRef` MUST be `null`;
+proposal and external-effect counts MUST be `null`. Unknown fields at the
+event, evidence, watermark, coverage, counts, or unknown-domain levels are
+rejected with `INVALID_EVIDENCE`/`INVALID_ARGUMENT` and roll back the whole
+transaction.
+
+The store re-derives the receipt id from
+`sha256(canonical({schema:"openbot.task-receipt.id/1", spaceId, taskId,
+protocolVersion, projectionVersion, evidenceSetDigest})).slice(0,32)` and
+compares it with the carried id. It does not recompute the real evidence set;
+that is the service's sealing check and the reader's projection check. A
+bypassing writer with a wrong digest produces an anchor that reads as
+`stale`/`mismatch`, never as `sealed`.
+
+Anchors are append-only. A second write with the same id hits the existing
+`IMMUTABLE` rule, and an `operationId` replay returns the stored result. Writing
+an anchor only advances the Space revision; `Task.revision`, relations,
+snapshots, existing activities, and the evidence digest are unchanged. Receipt
+coverage, digest preimages, the projection shape, the state machine, and
+automatic sealing are defined in `docs/task-receipt.md`.
 
 ## Reads and recovery
 

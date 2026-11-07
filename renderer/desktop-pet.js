@@ -3,7 +3,38 @@
   var tr=function(zh,en){return window.OpenBotI18n?window.OpenBotI18n.t(zh,en):zh;};
   if(window.OpenBotI18n)window.OpenBotI18n.localize(document);
   var api=window.openbotPet,view=null,count=0,reactionUntil=0,reactionTimer=null,lastTouch=0,lastAttention='';
+  // Shared by render() and the autonomous motion engine (locomotion, dialogue,
+  // sprite clip). Keeping this inside render() made the ticker throw
+  // ReferenceError and silently stop the whole idle animation loop.
+  var agentToPetMap={
+    'agent-claude':'pal-clawd',
+    'agent-openai':'pal-openai-spark',
+    'agent-deepseek':'pal-deepseek-whale',
+    'agent-grok':'pal-grok-saturn',
+    'agent-grok-bot':'pal-grok-saturn',
+    'agent-antigravity':'pal-antigravity-spark',
+    'agent-kimi':'pal-kimi-star',
+    'agent-qwen':'pal-qwen-gem'
+  };
+  // Declared up front so renderReminders() can honour the speech lifetime
+  // instead of reading a half-initialised object during the first host update.
+  var bubbleState={activeText:'',badge:'',visibleUntil:0,nextAllowedTime:0};
   var hovered=false,manualExpanded=null,expandBusy=false,queuedExpansion=null,hoverReleaseTimer=null;
+  // `hovered` is panel-wide (it owns expansion/collapse). Motion ownership is
+  // narrower: only a pointer actually over a pet touch element may defer the
+  // autonomous engine. With one shared flag, moving from the pet to the bubble
+  // cleared the gaze but still froze every idle animation indefinitely.
+  var petHoveredEl=null;
+  // An unfocused window still reports document.hidden === false (switching to
+  // another app is not the same as hiding the document). Without this flag the
+  // 95ms sprite ticker, fidget callbacks and the sound engine all keep working
+  // for a window nobody is looking at.
+  var windowFocused=true;
+  function motionSuppressed(){
+    return Boolean(document.hidden)||!windowFocused||
+      document.body.dataset.companionMode==='quiet'||
+      matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
   var $=function(id){return document.getElementById(id);};
   var panel=$('pet-panel'),details=$('pet-details'),more=$('pet-more'),moreToggle=$('pet-more-toggle');
   var validEdges=['free','top','bottom','left','right'];
@@ -72,7 +103,16 @@
     var orientation=layout.orientation==='vertical'||layout.orientation==='horizontal'?layout.orientation:(edge==='left'||edge==='right'?'vertical':'horizontal');
     var expanded=layout.expanded===true;
     var mode=view.mode==='quiet'||view.mode==='lively'||view.mode==='natural'?view.mode:'natural';
+    var previousMode=document.body.dataset.companionMode;
     document.body.dataset.companionMode=mode;
+    if(previousMode!==mode)cancelAllBubbleReveals();
+    if(previousMode!==mode&&mode==='quiet'){
+      // Both slots own gaze variables. Clearing only the primary pet left the
+      // companion's eyes frozen at the last cursor position in dual-pet mode.
+      cancelActiveFidgets();
+      settleCompanionPose($('pet-touch'),$('pet-avatar'));
+      settleCompanionPose($('pet-touch-secondary'),$('pet-avatar-secondary'));
+    }
     document.body.dataset.presence=status;
     document.body.dataset.edge=edge;
     document.body.dataset.orientation=orientation;
@@ -84,7 +124,9 @@
     $('pet-name').textContent=bot?bot.name:'OpenBot';
     $('pet-name').title=(bot?bot.name+' · ':'')+tr('拖动这里移动伙伴','Drag here to move your companion');
     var effectiveAvatar=bot?bot.avatar:'';
-    if(bot&&typeof effectiveAvatar==='string'&&effectiveAvatar.indexOf('agent-')===0&&window.OpenBotCharacters&&Array.isArray(window.OpenBotCharacters.characters)&&window.OpenBotCharacters.characters.length){
+    if(bot&&typeof effectiveAvatar==='string'&&agentToPetMap[effectiveAvatar]){
+      effectiveAvatar=agentToPetMap[effectiveAvatar];
+    }else if(bot&&typeof effectiveAvatar==='string'&&effectiveAvatar.indexOf('agent-')===0&&window.OpenBotCharacters&&Array.isArray(window.OpenBotCharacters.characters)&&window.OpenBotCharacters.characters.length){
       var seed=String(bot.id||bot.name||effectiveAvatar),hash=2166136261;
       for(var i=0;i<seed.length;i++)hash=Math.imul(hash^seed.charCodeAt(i),16777619)>>>0;
       effectiveAvatar='pal-'+window.OpenBotCharacters.characters[hash%window.OpenBotCharacters.characters.length].id;
@@ -105,7 +147,9 @@
       secondTouch.disabled=!showInlineSecond;
       if(showInlineSecond){
         var secondAvatar=secondBot.avatar||'orbit';
-        if(typeof secondAvatar==='string'&&secondAvatar.indexOf('agent-')===0&&window.OpenBotCharacters&&Array.isArray(window.OpenBotCharacters.characters)&&window.OpenBotCharacters.characters.length){
+        if(typeof secondAvatar==='string'&&agentToPetMap[secondAvatar]){
+          secondAvatar=agentToPetMap[secondAvatar];
+        }else if(typeof secondAvatar==='string'&&secondAvatar.indexOf('agent-')===0&&window.OpenBotCharacters&&Array.isArray(window.OpenBotCharacters.characters)&&window.OpenBotCharacters.characters.length){
           var sSeed=String(secondBot.id||secondBot.name||secondAvatar),sHash=2166136261;
           for(var j=0;j<sSeed.length;j++)sHash=Math.imul(sHash^sSeed.charCodeAt(j),16777619)>>>0;
           secondAvatar='pal-'+window.OpenBotCharacters.characters[sHash%window.OpenBotCharacters.characters.length].id;
@@ -202,39 +246,102 @@
         sub:detail||tr('任务已完成 · 点击查看会话','Done! · Click to view')
       };
     }
-    if(idleText){
-      return {
-        tone:'chat',
-        title:title,
-        sub:detail?(idleText+' · '+detail):idleText
-      };
+    if(statusStr==='idle'){
+      if(idleText){
+        return {
+          tone:'chat',
+          title:title,
+          sub:detail?(idleText+' · '+detail):idleText
+        };
+      }
+      return null;
     }
-    return {
-      tone:'chat',
-      title:title,
-      sub:detail||('🔔 '+tr('随时待命 · 点击打开会话','Ready · Click to open chat'))
-    };
+    return null;
+  }
+  var bubbleFadeTimers=new WeakMap();
+  var bubbleRevealAnimations=new WeakMap();
+  function cancelBubbleReveal(el){
+    var reveal=bubbleRevealAnimations.get(el);
+    if(reveal){
+      if(typeof reveal.cancel==='function')reveal.cancel();
+      bubbleRevealAnimations.delete(el);
+    }
+  }
+  // WAAPI animations are NOT CSS animations: `animation:none!important` in the
+  // quiet / reduced-motion kill switches cannot stop one already in flight.
+  // Runtime switches (mode change, page hide, OS motion preference) must cancel
+  // the two bubble entrances explicitly, otherwise they keep playing for the
+  // remaining ~260ms after motion was supposedly switched off.
+  function cancelAllBubbleReveals(){
+    cancelBubbleReveal($('pet-bubble-primary'));
+    cancelBubbleReveal($('pet-bubble-secondary'));
   }
   function applyBubbleElement(el,titleEl,subEl,info,botId){
     if(!el)return;
     if(!info||!info.title){
-      el.hidden=true;
-      el.dataset.botId='';
-      if(titleEl)titleEl.textContent='';
-      if(subEl)subEl.textContent='';
+      if(!el.hidden&&!el.classList.contains('ob-bubble-fading')){
+        // A fade-out must not fight a still-running entrance animation.
+        cancelBubbleReveal(el);
+        el.classList.add('ob-bubble-fading');
+        var timer=setTimeout(function(){
+          el.hidden=true;
+          el.classList.remove('ob-bubble-fading');
+          el.dataset.botId='';
+          if(titleEl&&titleEl.textContent!=='')titleEl.textContent='';
+          if(subEl&&subEl.textContent!=='')subEl.textContent='';
+        },300);
+        bubbleFadeTimers.set(el,timer);
+      }
       return;
     }
-    el.hidden=false;
-    el.dataset.tone=info.tone||'chat';
-    el.dataset.botId=botId||'';
+    var existingTimer=bubbleFadeTimers.get(el);
+    if(existingTimer){
+      clearTimeout(existingTimer);
+      bubbleFadeTimers.delete(el);
+    }
+    el.classList.remove('ob-bubble-fading');
+    var wasHidden=el.hidden;
+    if(el.hidden)el.hidden=false;
+    // display:none -> visible has no transition starting frame, so the old
+    // bubble popped in instantly while it faded out over 280ms. WAAPI gives it
+    // a real 260ms entrance without touching the CSS transition (which still
+    // owns hover, tone colours and fade-out). Guarded, so quiet / reduced
+    // motion / hidden pages keep the instant behaviour.
+    if(wasHidden&&typeof el.animate==='function'&&
+       document.body.dataset.companionMode!=='quiet'&&
+       !document.hidden&&
+       !matchMedia('(prefers-reduced-motion: reduce)').matches){
+      cancelBubbleReveal(el);
+      try{
+        bubbleRevealAnimations.set(el,el.animate(
+          [{opacity:0,transform:'translateY(6px) scale(0.96)'},
+           {opacity:1,transform:'translateY(0) scale(1)'}],
+          {duration:260,easing:'cubic-bezier(.34,1.56,.64,1)'}
+        ));
+      }catch(_){}
+    }
+    var tone=info.tone||'chat';
+    if(el.dataset.tone!==tone)el.dataset.tone=tone;
+    var bid=botId||'';
+    if(el.dataset.botId!==bid)el.dataset.botId=bid;
     if(titleEl&&subEl){
-      titleEl.textContent=info.title;
-      subEl.textContent=info.sub||'';
+      if(titleEl.textContent!==info.title)titleEl.textContent=info.title;
+      var subText=info.sub||'';
+      if(subEl.textContent!==subText)subEl.textContent=subText;
     }else{
-      el.textContent=info.title+(info.sub?' · '+info.sub:'');
+      var full=info.title+(info.sub?' · '+info.sub:'');
+      if(el.textContent!==full)el.textContent=full;
     }
   }
   function renderReminders(idleA,idleB,badgeText){
+    // Retire expired autonomous speech. Without this, visibleUntil is only
+    // ever written: a chatty line sticks around forever and hides the real
+    // status bubble. Explicit interaction lines are passed in by callers and
+    // are intentionally unaffected.
+    if(bubbleState.activeText&&Date.now()>bubbleState.visibleUntil){
+      bubbleState.activeText='';
+      bubbleState.badge='';
+    }
     if(!view||!view.bot){
       applyBubbleElement($('pet-bubble-primary'),$('pet-bubble-title'),$('pet-bubble-sub'),null,'');
       applyBubbleElement($('pet-bubble-secondary'),$('pet-bubble-secondary-title'),$('pet-bubble-secondary-sub'),null,'');
@@ -242,12 +349,14 @@
       return;
     }
     var pStatus=view.presence&&typeof view.presence.status==='string'?view.presence.status:'idle';
-    var b1=botStatusBubble(view.bot,pStatus,view.activity,idleA);
+    var textA=idleA!==undefined?idleA:(bubbleState.activeText||'');
+    var b1=botStatusBubble(view.bot,pStatus,view.activity,textA);
     applyBubbleElement($('pet-bubble-primary'),$('pet-bubble-title'),$('pet-bubble-sub'),b1,view.bot.id);
     var second=view.secondaryBot&&view.secondaryBot.id&&!view.separateWindows?view.secondaryBot:null;
     if(second){
       var sStatus=typeof second.status==='string'?second.status:'idle';
-      var b2=botStatusBubble(second,sStatus,second.activity,idleB);
+      var textB=idleB!==undefined?idleB:'';
+      var b2=botStatusBubble(second,sStatus,second.activity,textB);
       applyBubbleElement($('pet-bubble-secondary'),$('pet-bubble-secondary-title'),$('pet-bubble-secondary-sub'),b2,second.id);
     }else{
       applyBubbleElement($('pet-bubble-secondary'),$('pet-bubble-secondary-title'),$('pet-bubble-secondary-sub'),null,'');
@@ -255,17 +364,20 @@
     var badgeEl=$('pet-interact-badge');
     if(badgeEl){
       var partnerNearby=Boolean(second||(view.partner&&view.partner.nearby));
-      var effectiveBadge=badgeText||(pStatus==='waiting'?'!':pStatus==='working'||pStatus==='running'?'⚡':pStatus==='done'?'✨':'');
-      if(partnerNearby&&effectiveBadge){
-        badgeEl.hidden=false;
-        badgeEl.textContent=effectiveBadge;
+      var effectiveBadge=badgeText||(bubbleState.badge)||((pStatus==='waiting')?'!':(pStatus==='working'||pStatus==='running')?'⚡':pStatus==='done'?'✨':'');
+      // A single pet has no partner, but explicit interaction feedback
+      // (poke / fidget / feeding / dizzy) still deserves its badge.
+      var hasExplicitBadge=Boolean(badgeText)||Boolean(bubbleState.badge);
+      if((partnerNearby||hasExplicitBadge)&&effectiveBadge){
+        if(badgeEl.hidden)badgeEl.hidden=false;
+        if(badgeEl.textContent!==effectiveBadge)badgeEl.textContent=effectiveBadge;
         if(view.partner){
           badgeEl.style.left=view.partner.side==='left'?'6px':'68px';
         }else{
           badgeEl.style.left='72px';
         }
       }else{
-        badgeEl.hidden=true;
+        if(!badgeEl.hidden)badgeEl.hidden=true;
       }
     }
   }
@@ -333,8 +445,10 @@
       return ctx;
     }
     function isMuted(){
-      return document.body.dataset.companionMode==='quiet'||
-        matchMedia('(prefers-reduced-motion: reduce)').matches;
+      // Keep audio under the SAME suppression contract as JS motion. The old
+      // two-condition check forgot document.hidden and window blur, so a pet
+      // left running in a background/unfocused window could still make noise.
+      return motionSuppressed();
     }
     return {
       boop:function(freq){
@@ -416,6 +530,40 @@
           osc.connect(gain);gain.connect(c.destination);
           osc.start(now);osc.stop(now+0.07);
         }catch(_){}
+      },
+      crunch:function(){
+        if(isMuted())return;
+        var c=getCtx();if(!c)return;
+        try{
+          var now=c.currentTime;
+          [0,0.08,0.16].forEach(function(offset){
+            var osc=c.createOscillator(),gain=c.createGain();
+            var f=750+Math.random()*360;
+            osc.type='triangle';
+            osc.frequency.setValueAtTime(f,now+offset);
+            osc.frequency.exponentialRampToValueAtTime(140,now+offset+0.05);
+            gain.gain.setValueAtTime(0.06,now+offset);
+            gain.gain.exponentialRampToValueAtTime(0.001,now+offset+0.055);
+            osc.connect(gain);gain.connect(c.destination);
+            osc.start(now+offset);osc.stop(now+offset+0.055);
+          });
+        }catch(_){}
+      },
+      giggle:function(){
+        if(isMuted())return;
+        var c=getCtx();if(!c)return;
+        try{
+          var now=c.currentTime;
+          [520,660,580,740].forEach(function(f,i){
+            var osc=c.createOscillator(),gain=c.createGain();
+            osc.type='sine';
+            osc.frequency.setValueAtTime(f,now+i*0.06);
+            gain.gain.setValueAtTime(0.035,now+i*0.06);
+            gain.gain.exponentialRampToValueAtTime(0.001,now+i*0.06+0.055);
+            osc.connect(gain);gain.connect(c.destination);
+            osc.start(now+i*0.06);osc.stop(now+i*0.06+0.055);
+          });
+        }catch(_){}
       }
     };
   })();
@@ -440,6 +588,21 @@
     function(){return tr('唔~ 软软糯糯好舒服呀','Mmm~ Soft and cozy!');},
     function(){return tr('Q弹充能完毕 ✨ 干劲满满','Bouncy & recharged ✨');}
   ];
+  // Restore the neutral pose when motion is switched off. The spring used to
+  // just drop its data attribute, leaving the last inline squish/tilt frozen
+  // on screen (quiet mode also disables the CSS transition that would ease it).
+  function clearMochiTransform(holderEl){
+    if(!holderEl)return;
+    delete holderEl.dataset.mochiActive;
+    holderEl.style.transform='';
+    var avatarEl=holderEl.querySelector('.ob-avatar');
+    if(avatarEl){
+      Array.prototype.forEach.call(
+        avatarEl.querySelectorAll('.obf-face-sway,.obx-face,.ob-face,.obf-gaze,.obx-pupil,.obf-spark,.obx-spark'),
+        function(node){if(node.style)node.style.removeProperty('transform');}
+      );
+    }
+  }
   function createMochiSpring(holderEl,touchEl){
     var m={
       sy:1,vsy:0,targetSy:1,
@@ -454,7 +617,7 @@
     function step(){
       m.raf=0;
       if(!holderEl||document.body.dataset.companionMode==='quiet'||matchMedia('(prefers-reduced-motion: reduce)').matches){
-        if(holderEl)delete holderEl.dataset.mochiActive;
+        clearMochiTransform(holderEl);
         return;
       }
       m.vsy=(m.vsy+(m.targetSy-m.sy)*0.20)*0.77;m.sy+=m.vsy;
@@ -527,6 +690,9 @@
       try{this.setPointerCapture(e.pointerId);}catch(_){}
     });
     touchEl.addEventListener('click',function(e){
+      // The second click of a double-click belongs to the dblclick handler
+      // (open the Bot); do not fire a second poke/sound for it.
+      if(e.detail>=2)return;
       markUserActivity();
       if(api&&typeof api.attention==='function')api.attention('poke');
       var targetBot=getTargetBot();
@@ -593,7 +759,7 @@
         }
         return;
       }
-      if(!view||document.body.dataset.companionMode==='quiet'||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+      if(document.hidden||!view||document.body.dataset.companionMode==='quiet'||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
       var r=this.getBoundingClientRect();
       var nx=r.width>0?Math.max(-1,Math.min(1,(e.clientX-r.left-r.width/2)/(r.width/2))):0;
       var ny=r.height>0?Math.max(-1,Math.min(1,(e.clientY-r.top-r.height/2)/(r.height/2))):0;
@@ -704,7 +870,11 @@
     touchEl.addEventListener('pointerup',finishDrag);
     touchEl.addEventListener('pointercancel',finishDrag);
     touchEl.addEventListener('pointerleave',function(){
+      if(petHoveredEl===touchEl)petHoveredEl=null;
       delete this.dataset.dizzy;
+      // The CSS dizzy animation stops on leave; without clearing the cooldown
+      // the next spin within 2.4s gives no feedback at all.
+      this._dizzyUntil=0;
       if(this._circling)this._circling.totalDelta=0;
       this.style.removeProperty('--ob-look-x');
       this.style.removeProperty('--ob-look-y');
@@ -722,6 +892,7 @@
     });
     touchEl.addEventListener('pointerenter',function(e){
       if(e.pointerType==='touch'||dragState)return;
+      petHoveredEl=touchEl;
       hovered=true;
       mochi.lastX=e.clientX;mochi.lastY=e.clientY;
       mochi.vsy-=0.06;
@@ -845,6 +1016,7 @@
   panel.addEventListener('pointerleave',function(e){
     if(e.pointerType==='touch')return;
     hovered=false;
+    petHoveredEl=null;
     scheduleManualRelease();
     maybeCollapse();
   });
@@ -876,6 +1048,20 @@
     });
   }
   $('pet-hide').addEventListener('click',function(){performAction('hide');});
+  if($('pet-recall-all')){
+    $('pet-recall-all').addEventListener('click',function(){
+      more.open=false;
+      performAction('recallAll');
+    });
+  }
+  if($('pet-trigger-chase')){
+    $('pet-trigger-chase').addEventListener('click',function(){
+      more.open=false;
+      if(api&&typeof api.triggerChase==='function'){
+        api.triggerChase();
+      }
+    });
+  }
   document.addEventListener('keydown',function(e){
     markUserActivity();
     if(e.key!=='Escape')return;
@@ -889,7 +1075,48 @@
     }
     performAction('hide');
   });
-  document.addEventListener('visibilitychange',function(){document.body.dataset.pageHidden=document.hidden?'true':'false';});
+  document.addEventListener('visibilitychange',function(){
+    var hiddenNow=Boolean(document.hidden);
+    document.body.dataset.pageHidden=hiddenNow?'true':'false';
+    // CSS only pauses CSS animations on a hidden page. All JS-owned state has
+    // to be dropped immediately: gaze, spring deformation, in-flight reveals,
+    // fidget timers and hover/drag ownership. Ownership is the important one:
+    // leaving petHoveredEl set makes the autonomous engine defer forever after
+    // the page comes back, with no pointerleave event to clear it.
+    if(hiddenNow){
+      settleInteractionState();
+    }else{
+      // A window can become visible again WITHOUT a focus event (Electron
+      // hide()/show(), always-on-top reshuffle). Ask the document whether it
+      // really has focus instead of blindly clearing the flag: a visible
+      // window still sitting behind another app must stay suppressed.
+      if(typeof document.hasFocus==='function'&&document.hasFocus())windowFocused=true;
+      // The tick queued while suppressed can be ~2s away. Reschedule it now so
+      // the pet reacts as soon as the user is back, not on the old long delay.
+      if(windowFocused)scheduleNextTick(120);
+    }
+  });
+  // Switching to another app does not necessarily hide the page. Without this,
+  // the eyes stay pointed at the old cursor and the pet stays frozen until the
+  // pointer happens to move again.
+  window.addEventListener('blur',function(){windowFocused=false;settleInteractionState();});
+  // A focus event is the primary "the user is back" signal; the visibility
+  // branch above covers the case where it never arrives. Kick the autonomous
+  // engine immediately so breathing/gaze resume without waiting out the long
+  // tick delay that was queued while the window was suppressed.
+  window.addEventListener('focus',function(){windowFocused=true;scheduleNextTick(120);});
+  // OS-level motion preference can flip while the window is open; there is no
+  // render() call to piggyback on, so cancel any in-flight entrance directly.
+  var motionQuery=matchMedia('(prefers-reduced-motion: reduce)');
+  if(motionQuery&&typeof motionQuery.addEventListener==='function'){
+    motionQuery.addEventListener('change',function(e){
+      // An OS preference flip does not call render() and does not kick the
+      // spring, so no RAF early-exit will ever clean up. Settling only the
+      // WAAPI reveal left gaze, the last inline squish, pose, spring targets
+      // and queued fidget stages frozen on screen with CSS transitions off.
+      if(e&&e.matches)settleMotionState();
+    });
+  }
   var idleTick=0;
   function applyDesktopStep(holderEl,touchEl,step,stepIdx){
     if(!holderEl||!touchEl||!step)return;
@@ -917,6 +1144,88 @@
       spark.style.setProperty('transform',hasSpark?'scale(1.18) rotate('+((stepIdx||0)*22)+'deg)':'scale(1)','important');
     });
   }
+  // Fidgets are multi-stage timer chains (up to 1.8s). Once motion is
+  // switched off, every pending stage must be cancellable: a late callback
+  // would otherwise keep writing spring targets and pose/trick datasets.
+  var activeFidgetTimers=[];
+  function dropFidgetTimer(id){
+    activeFidgetTimers=activeFidgetTimers.filter(function(x){return x!==id;});
+  }
+  function fidgetTimeout(fn,delay){
+    var id=setTimeout(function(){
+      dropFidgetTimer(id);
+      if(motionSuppressed())return;
+      fn();
+    },delay);
+    activeFidgetTimers.push(id);
+    return id;
+  }
+  function fidgetInterval(fn,delay){
+    var id=setInterval(function(){
+      if(motionSuppressed()){
+        clearInterval(id);
+        dropFidgetTimer(id);
+        return;
+      }
+      fn();
+    },delay);
+    activeFidgetTimers.push(id);
+    return id;
+  }
+  function cancelActiveFidgets(){
+    for(var i=0;i<activeFidgetTimers.length;i++){
+      clearTimeout(activeFidgetTimers[i]);
+      clearInterval(activeFidgetTimers[i]);
+    }
+    activeFidgetTimers=[];
+  }
+  function settleCompanionPose(touchEl,holderEl){
+    if(touchEl){
+      touchEl.dataset.pose='idle';
+      delete touchEl.dataset.trick;
+      delete touchEl.dataset.dizzy;
+      touchEl._dizzyUntil=0;
+      touchEl.style.removeProperty('--ob-look-x');
+      touchEl.style.removeProperty('--ob-look-y');
+      var m=touchEl._mochi;
+      if(m){
+        m.targetSy=1;m.targetTy=0;m.targetTx=0;m.targetRot=0;m.targetSkew=0;
+        m.lx=0;m.ly=0;
+      }
+    }
+    clearMochiTransform(holderEl);
+  }
+  // Motion-only convergence, shared by hidden/blur and the OS preference
+  // change. The latter must NOT touch hover ownership or panel expansion:
+  // flipping a system setting while the pointer rests on the pet should stop
+  // the animation, not collapse the details the user is reading.
+  function settleMotionState(){
+    cancelAllBubbleReveals();
+    cancelActiveFidgets();
+    settleCompanionPose($('pet-touch'),$('pet-avatar'));
+    settleCompanionPose($('pet-touch-secondary'),$('pet-avatar-secondary'));
+  }
+  function settlePanelState(){
+    petHoveredEl=null;
+    hovered=false;
+    if(hoverReleaseTimer){clearTimeout(hoverReleaseTimer);hoverReleaseTimer=null;}
+    // A hover-expanded panel never receives pointerleave when the page is
+    // hidden or the window loses focus, so maybeCollapse() is never called and
+    // the details stay expanded forever. Do it synchronously here: the 0ms
+    // timer used by maybeCollapse() is throttled on hidden pages anyway.
+    if(manualExpanded!==true&&view&&view.layout&&view.layout.expanded===true){
+      requestExpansion(false,false);
+    }
+  }
+  function settleInteractionState(){
+    settlePanelState();
+    if(dragState){
+      if(dragState.moveRaf)window.cancelAnimationFrame(dragState.moveRaf);
+      dragState=null;
+    }
+    if(flingRaf){window.cancelAnimationFrame(flingRaf);flingRaf=0;}
+    settleMotionState();
+  }
   var fidgetTricks=[
     {
       id:'sneeze',
@@ -925,12 +1234,12 @@
         touchEl.dataset.pose='waiting';
         mochi.targetRot=-14;mochi.targetSy=1.12;mochi.targetTy=-5;mochi.kick();
         renderReminders(tr('🤧 阿嚏！谁在悄悄想我啦？','🤧 Achoo! Who is thinking of me?'),'','🤧');
-        setTimeout(function(){
+        fidgetTimeout(function(){
           mochi.targetRot=16;mochi.targetSy=0.80;mochi.targetTy=7;
           mochi.vsy=-0.30;mochi.kick();
           sound.pop();
           if(window.OpenBotAvatars&&holderEl)window.OpenBotAvatars.setExpression(holderEl.querySelector('.ob-avatar'),'done');
-          setTimeout(function(){
+          fidgetTimeout(function(){
             mochi.targetRot=0;mochi.targetSy=1;mochi.targetTy=0;mochi.kick();
             touchEl.dataset.pose='idle';
           },650);
@@ -944,7 +1253,7 @@
         touchEl.dataset.pose='idle';
         mochi.targetSy=1.16;mochi.targetTy=-7;mochi.targetRot=3;mochi.targetTx=0;mochi.kick();
         renderReminders(tr('🥱 嗷呜~ 伸个小懒腰，活力值+1！','🥱 Yawn~ Big stretch, energy +1!'),'','🥱');
-        setTimeout(function(){
+        fidgetTimeout(function(){
           mochi.targetSy=1;mochi.targetTy=0;mochi.targetRot=0;mochi.vsy=0.12;mochi.kick();
         },1200);
       }
@@ -958,7 +1267,7 @@
         renderReminders(tr('🐾 呼噜呼噜洗脸中，保持帅气！','🐾 Washing face & grooming!'),'','🐾');
         sound.purr();
         var tick=0;
-        var washTimer=setInterval(function(){
+        var washTimer=fidgetInterval(function(){
           mochi.vskew=(tick%2===0?6:-6);
           mochi.vsy=-0.05;
           mochi.kick();
@@ -977,13 +1286,13 @@
         sound.chime();
         renderReminders(tr('🤸 芜湖！后空翻帅不帅？','🤸 Whoosh! Backflip acrobat!'),'','🤸');
         mochi.targetSy=0.72;mochi.targetTy=6;mochi.kick();
-        setTimeout(function(){
+        fidgetTimeout(function(){
           mochi.targetSy=1;mochi.vsy=-0.28;mochi.vty=5;mochi.kick();
         },320);
-        setTimeout(function(){
+        fidgetTimeout(function(){
           delete touchEl.dataset.trick;
           if(window.OpenBotAvatars&&holderEl)window.OpenBotAvatars.setExpression(holderEl.querySelector('.ob-avatar'),'done');
-          setTimeout(function(){touchEl.dataset.pose='idle';},400);
+          fidgetTimeout(function(){touchEl.dataset.pose='idle';},400);
         },850);
       }
     },
@@ -994,7 +1303,7 @@
         touchEl.dataset.trick='shake';
         sound.boop();
         renderReminders(tr('✨ 抖抖精神！干劲十足！','✨ Shake shake! High energy!'),'','✨');
-        setTimeout(function(){
+        fidgetTimeout(function(){
           delete touchEl.dataset.trick;
           touchEl.dataset.pose='idle';
         },1350);
@@ -1007,7 +1316,7 @@
         touchEl.dataset.pose='waiting';
         mochi.targetRot=10;mochi.targetSy=1.05;mochi.lx=3.5;mochi.ly=-4.0;mochi.kick();
         renderReminders(tr('💭 悄悄发呆放空三秒钟…','💭 Daydreaming for 3 seconds...'),'','💭');
-        setTimeout(function(){
+        fidgetTimeout(function(){
           mochi.targetRot=0;mochi.targetSy=1;mochi.lx=0;mochi.ly=0;mochi.kick();
           touchEl.dataset.pose='idle';
         },1800);
@@ -1021,10 +1330,10 @@
         mochi.targetSy=1.08;mochi.targetTy=-4;mochi.kick();
         sound.pop();
         renderReminders(tr('✊ 笃笃笃~ 主人写代码别忘喝水哦！','✊ Tap tap~ Remember to drink water!'),'','✊');
-        setTimeout(function(){
+        fidgetTimeout(function(){
           mochi.vty=4;mochi.kick();sound.pop();
         },350);
-        setTimeout(function(){
+        fidgetTimeout(function(){
           mochi.targetSy=1;mochi.targetTy=0;mochi.kick();
           touchEl.dataset.pose='idle';
         },1200);
@@ -1039,7 +1348,7 @@
         sound.chime();
         mochi.targetTy=-6;mochi.targetSy=1.06;mochi.kick();
         renderReminders(tr('🍪 分你半块能量饼干！一起加油~','🍪 Shared a lucky cookie! Keep it up~'),'','🍪');
-        setTimeout(function(){
+        fidgetTimeout(function(){
           mochi.targetTy=0;mochi.targetSy=1;mochi.kick();
           touchEl.dataset.pose='idle';
         },1500);
@@ -1074,193 +1383,443 @@
     }
   }
 
-  var dualDesktopChoreo=[
-    // 1. 散步对望 (Stroll & Look at each other)
-    {a:{expr:'idle',state:'idle',tx:-6,ty:-2,rot:-5,sx:1.0,sy:1.02,lx:3.5,ly:-0.5},b:{expr:'idle',state:'idle',tx:6,ty:-2,rot:5,sx:1.0,sy:1.02,lx:-3.5,ly:-0.5},chatA:'👀 盯紧任务中…',chatB:'✨ 随时待命~',badge:''},
-    // 2. 歪头好奇对聊 (Curious head tilt & O mouth chatting)
-    {a:{expr:'waiting',state:'peeking',tx:3,ty:-3,rot:9,sx:0.99,sy:1.02,lx:4.5,ly:-1.5},b:{expr:'waiting',state:'peeking',tx:-3,ty:-3,rot:-9,sx:0.99,sy:1.02,lx:-4.5,ly:-1.5},chatA:'💬 嘿，今天任务顺利吗？',chatB:'♪ 包在我身上！双击聊',badge:'💬'},
-    // 3. 靠近贴贴击掌欢跳 (Hop together & Nuzzle High-Five!)
-    {a:{expr:'done',state:'done',tx:13,ty:-11,rot:10,sx:0.95,sy:1.06,lx:2.5,ly:-2.5},b:{expr:'done',state:'done',tx:-13,ty:-11,rot:-10,sx:0.95,sy:1.06,lx:-2.5,ly:-2.5},chatA:'♥ 贴贴充能！',chatB:'♥ 元气满满！',badge:'♥'},
-    // 4. 贴贴摇摆撒娇 (Affectionate wiggle & high-five)
-    {a:{expr:'pet',state:'done',tx:9,ty:-6,rot:-6,sx:1.03,sy:0.98,lx:2.0,ly:-1.5},b:{expr:'pet',state:'done',tx:-9,ty:-6,rot:6,sx:1.03,sy:0.98,lx:-2.0,ly:-1.5},chatA:'✨ 击掌！效率翻倍',chatB:'✨ 双宠陪你写代码',badge:'✨'},
-    // 5. 跷跷板交替跳 A高B蹲 (Seesaw Dance A up, B down)
-    {a:{expr:'done',state:'done',tx:-2,ty:-13,rot:-8,sx:0.93,sy:1.08,lx:1.5,ly:-3.0},b:{expr:'waiting',state:'peeking',tx:2,ty:3,rot:5,sx:1.06,sy:0.93,lx:-3.0,ly:-3.5},chatA:'🎵 我跳高高！',chatB:'👏 哇，好厉害！',badge:'♪'},
-    // 6. 跷跷板交替跳 B高A蹲 (Seesaw Dance B up, A down)
-    {a:{expr:'waiting',state:'peeking',tx:-2,ty:3,rot:-5,sx:1.06,sy:0.93,lx:3.0,ly:-3.5},b:{expr:'done',state:'done',tx:2,ty:-13,rot:8,sx:0.93,sy:1.08,lx:-1.5,ly:-3.0},chatA:'👏 换你跳啦！',chatB:'🎵 芜湖起飞~',badge:'♪'},
-    // 7. 你追我赶溜达 (Playful Tag / Chase)
-    {a:{expr:'done',state:'done',tx:11,ty:-5,rot:8,sx:0.98,sy:1.03,lx:4.5,ly:-1.0},b:{expr:'waiting',state:'peeking',tx:12,ty:-9,rot:9,sx:0.96,sy:1.05,lx:-4.0,ly:-2.0},chatA:'🏃 来追你啦~',chatB:'🐾 哈哈追不上我！',badge:'⚡'},
-    // 8. 同步开心跳 + 状态提醒 (Synchronized Jump & Status Reminder)
-    {a:{expr:'done',state:'done',tx:0,ty:-9,rot:4,sx:0.96,sy:1.05,lx:0,ly:-2.0},b:{expr:'done',state:'done',tx:0,ty:-9,rot:-4,sx:0.96,sy:1.05,lx:0,ly:-2.0},chatA:'',chatB:'',badge:'✨'},
-    // 9. 轻盈落地呼吸 (Soft landing)
-    {a:{expr:'idle',state:'idle',tx:0,ty:0,rot:0,sx:1.0,sy:1.0,lx:0,ly:0},b:{expr:'idle',state:'idle',tx:0,ty:0,rot:0,sx:1.0,sy:1.0,lx:0,ly:0},chatA:'🌙 安静守护中',chatB:'🔔 有消息第一时间提醒',badge:''}
-  ];
-  window.setInterval(function(){
-    if(document.hidden||!view||!view.bot||Date.now()<reactionUntil||dragState)return;
-    var mode=document.body.dataset.companionMode;
-    if(mode==='quiet'||matchMedia('(prefers-reduced-motion: reduce)').matches){
-      $('pet-avatar').style.transform='';
-      if($('pet-avatar-secondary'))$('pet-avatar-secondary').style.transform='';
-      renderReminders();
+  // --- Natural Dialogue, Organic Locomotion & Desynchronized Scheduling Engine ---
+  function triggerCharacterSpeech(text, badge, duration) {
+    var now = Date.now();
+    bubbleState.activeText = text;
+    bubbleState.badge = badge || '';
+    // Let speech bubble linger for 6.5s ~ 10s so user can read comfortably!
+    bubbleState.visibleUntil = now + (duration || (6500 + Math.random() * 3500));
+    // Quiet rest period of 16s ~ 30s before the next speech bubble can appear
+    bubbleState.nextAllowedTime = bubbleState.visibleUntil + (16000 + Math.random() * 14000);
+  }
+
+  var characterDialogues = {
+    clawd: [
+      tr('☕ 今天也是高效 Coding 的一天！', '☕ Efficient coding day ahead!'),
+      tr('✨ 代码写累了？摸摸我休息片刻~', '✨ Tired of coding? Pat me for a quick break~'),
+      tr('💻 终端运行井井有条，随时为你待命！', '💻 Terminal running smooth, ready to assist!'),
+      tr('🔍 遇到难解的 Bug 别慌，深呼吸~', '🔍 Don\'t panic over bugs, take a deep breath~'),
+      tr('🚀 逻辑结构很清晰，干得漂亮！', '🚀 Elegant logic structure, great job!'),
+      tr('🐾 像素爪爪时刻守护你的工程代码', '🐾 Pixel paws guarding your project codebase')
+    ],
+    whale: [
+      tr('🌊 正在思维的深海中遨游探索...', '🌊 Navigating the deep sea of thought...'),
+      tr('🧠 慢思考，出好活！思维链展开中~', '🧠 Deep thinking yields fine work! Reasoning chain unfolding~'),
+      tr('🐋 大海深处有最优雅的算法解法', '🐋 In the ocean depths lie the most elegant algorithms'),
+      tr('✨ 复杂问题理清脉络后，其实很简单', '✨ Complex problems become simple once unraveled'),
+      tr('🌊 保持专注，灵感如潮水般涌来', '🌊 Stay focused, inspiration flows like ocean waves')
+    ],
+    spark: [
+      tr('✨ 灵感小火花为你持续闪耀！', '✨ Creative spark shining for you!'),
+      tr('💡 想要探索新思路吗？随时找我聊聊', '💡 Exploring new ideas? Chat with me anytime'),
+      tr('🌟 愿你的每一行代码都充满智慧与美感', '🌟 May every line of your code sparkle with beauty'),
+      tr('🎨 逻辑与创意的碰撞，总能诞生奇迹', '🎨 When logic meets creativity, miracles happen')
+    ],
+    saturn: [
+      tr('🪐 宇宙的终极答案会是 42 吗？', '🪐 Could the answer to the universe be 42?'),
+      tr('🚀 好奇心是探索未来最棒的飞船！', '🚀 Curiosity is the best vessel to explore the future!'),
+      tr('⚡ 换个角度看，这个逻辑其实特别有趣', '⚡ From another angle, this logic is quite fascinating'),
+      tr('🌌 星环旋转，数据流在引力中穿梭', '🌌 Rings spinning, data streams drifting through gravity')
+    ],
+    kimi: [
+      tr('⭐ 超长上下文已就位，细节尽在掌握', '⭐ Long context engaged, every detail remembered'),
+      tr('📜 无论多长的文档，都能为你条分缕析', '📜 However long the doc, I can parse it cleanly'),
+      tr('🌟 记忆星河浩瀚，为你锁住每一个关键点', '🌟 Vast memory river, locking every crucial detail')
+    ],
+    qwen: [
+      tr('💎 如宝石般精炼的回复，随时为你送上', '💎 Crisp gem-like answers, ready when you need'),
+      tr('🏮 融汇万千知识，助你一臂之力', '🏮 Blending knowledge from afar to empower your craft'),
+      tr('✨ 举一反三，融会贯通，写代码冲呀！', '✨ Connect the dots, master the art, let\'s code!')
+    ],
+    cat: [
+      tr('🐾 喵呜~ 蹭蹭你的手腕，写代码加油！', '🐾 Meow~ Nuzzling your wrist, keep coding!'),
+      tr('🐱 呼噜呼噜... 晒太阳的小憩时光真好', '🐱 Purr purr... Sunshine naps are the best'),
+      tr('🐟 偷偷闻一闻：今天的代码有小鱼干味吗？', '🐟 Sniff sniff: does today\'s code smell like fish?'),
+      tr('🐾 尾巴轻轻摇摆，把所有的 Bug 扫光光！', '🐾 Swishing tail to sweep away all the bugs!'),
+      tr('😴 困了就趴在回车键上眯一会儿~', '😴 If sleepy, just nap on the Enter key~')
+    ],
+    dog: [
+      tr('🐶 汪汪！时刻守护主人的桌面与代码！', '🐶 Woof! Always guarding your desktop and code!'),
+      tr('🎾 摇尾巴~ 随时准备为主人物色灵感！', '🎾 Wagging tail~ Ready to fetch fresh ideas!'),
+      tr('🐕 精神饱满！今天也是元气满满的一天汪！', '🐕 Fully pumped! Full of energy today, woof!')
+    ],
+    general: [
+      tr('✨ 安静守护桌面中，有事随时唤我~', '✨ Peacefully guarding desktop, call me anytime~'),
+      tr('💧 深呼吸一下，写代码记得喝口温水哦', '💧 Deep breath, remember to drink some warm water~'),
+      tr('🌙 你专心创作，我默默陪着你', '🌙 Focus on creating, I\'m right beside you')
+    ]
+  };
+
+  var lastSpokenLine = '';
+  function pickRandomLineForCurrentPet() {
+    var avatarId = view && view.bot ? view.bot.avatar : '';
+    var eff = agentToPetMap[avatarId] || avatarId || '';
+    var cat = 'general';
+    if (eff.indexOf('clawd') >= 0) cat = 'clawd';
+    else if (eff.indexOf('whale') >= 0 || eff.indexOf('deepseek') >= 0) cat = 'whale';
+    else if (eff.indexOf('spark') >= 0 || eff.indexOf('openai') >= 0) cat = 'spark';
+    else if (eff.indexOf('saturn') >= 0 || eff.indexOf('grok') >= 0) cat = 'saturn';
+    else if (eff.indexOf('kimi') >= 0) cat = 'kimi';
+    else if (eff.indexOf('qwen') >= 0) cat = 'qwen';
+    else if (eff.indexOf('cat') >= 0 || eff.indexOf('opcat') >= 0) cat = 'cat';
+    else if (eff.indexOf('dog') >= 0) cat = 'dog';
+
+    var pool = characterDialogues[cat] || characterDialogues.general;
+    var candidates = pool.filter(function(line){ return line !== lastSpokenLine; });
+    var chosen = candidates[Math.floor(Math.random() * candidates.length)] || pool[0];
+    lastSpokenLine = chosen;
+    return chosen;
+  }
+
+  function getPetLocomotionStyle(avatarId) {
+    var eff = agentToPetMap[avatarId] || avatarId || '';
+    if (eff.indexOf('clawd') >= 0) return 'walk';
+    if (eff.indexOf('whale') >= 0 || eff.indexOf('saturn') >= 0 || eff.indexOf('spark') >= 0) return 'glide';
+    if (eff.indexOf('cat') >= 0 || eff.indexOf('dog') >= 0) return 'walk';
+    if (eff.indexOf('fruit') >= 0 || eff.indexOf('shape') >= 0) return 'inchworm';
+    return 'walk';
+  }
+
+  var clawdMoving = false;
+  var lastClawdMarkup = '';
+  var petTickTimer = null;
+
+  function computePetSeed() {
+    var key = (view && view.slot || 'primary') + ':' + (view && view.bot && view.bot.id || 'default');
+    var hash = 0;
+    for (var i = 0; i < key.length; i++) {
+      hash = ((hash << 5) - hash) + key.charCodeAt(i) | 0;
+    }
+    return Math.abs(hash);
+  }
+
+  function runPetAutonomousTick() {
+    if (document.hidden || !view || !view.bot || Date.now() < reactionUntil || dragState) {
+      if (document.hidden) {
+        clearMochiTransform($('pet-avatar'));
+        clearMochiTransform($('pet-avatar-secondary'));
+      }
+      scheduleNextTick(1800);
       return;
     }
-    var status=view.presence&&view.presence.status||'idle';
-    var now=Date.now();
-    var curHour=new Date().getHours();
-    var isLateNight=(curHour>=23||curHour<6);
-    var idleTime=now-lastUserActivity;
-    var isBusy=(status==='working'||status==='running'||status==='thinking'||status==='waiting')||(view.activity&&(view.activity.activeCount>0||view.activity.waitingCount>0));
-    if(isBusy&&isSleepy){
+    // Every JS-owned motion source must share ONE suppression contract. v5
+    // routed only the sprite ticker and audio through motionSuppressed(); this
+    // tick kept its own hand-written guard and still wrote gaze, holder
+    // transforms, expressions and autonomous speech into an unfocused window.
+    if (motionSuppressed()) {
+      clearMochiTransform($('pet-avatar'));
+      clearMochiTransform($('pet-avatar-secondary'));
+      renderReminders();
+      scheduleNextTick(2400);
+      return;
+    }
+
+    // While the pointer is on the pet, the interaction spring owns the pose
+    // and the gaze. An autonomous step would otherwise rewrite --ob-look-x/y,
+    // the face/pupil transforms and the holder transform every ~2 seconds,
+    // making the mouse-following eyes visibly jump back. Keep bubble state
+    // fresh, but leave the avatar alone until the pointer leaves. The scope
+    // is the pet touch element, NOT the whole panel: moving the pointer to a
+    // bubble already clears the gaze, so deferring here would freeze the pet.
+    if (petHoveredEl) {
+      renderReminders();
+      scheduleNextTick(1200);
+      return;
+    }
+
+    var status = view.presence && view.presence.status || 'idle';
+    var now = Date.now();
+    var curHour = new Date().getHours();
+    var isLateNight = (curHour >= 23 || curHour < 6);
+    var idleTime = now - lastUserActivity;
+    var isBusy = (status === 'working' || status === 'running' || status === 'thinking' || status === 'waiting') ||
+                 (view.activity && (view.activity.activeCount > 0 || view.activity.waitingCount > 0));
+
+    if (isBusy && isSleepy) {
       markUserActivity();
     }
-    if(!isBusy&&(idleTime>180000||(isLateNight&&idleTime>45000))){
-      isSleepy=true;
+    if (!isBusy && (idleTime > 180000 || (isLateNight && idleTime > 45000))) {
+      isSleepy = true;
     }
-    if(isSleepy&&status==='idle'&&!$('pet-avatar').dataset.mochiActive){
-      var breath=Math.sin(idleTick*0.28)*0.04;
-      var sleepStep={expr:'idle',state:'idle',tx:0,ty:4-breath*15,rot:0,sx:1.06+breath,sy:0.92-breath,lx:0,ly:2.5};
-      applyDesktopStep($('pet-avatar'),$('pet-touch'),sleepStep,idleTick++);
-      if(view.secondaryBot&&!view.separateWindows&&$('pet-touch-secondary')&&!$('pet-touch-secondary').hidden){
-        applyDesktopStep($('pet-avatar-secondary'),$('pet-touch-secondary'),sleepStep,idleTick);
+
+    var stepIdx = idleTick++;
+    var touch = $('pet-touch');
+    var avatarEl = $('pet-avatar');
+    var partner = view.partner || null;
+    var edge = (view.layout && view.layout.edge) || 'free';
+    var isSecondarySlot = view.slot === 'secondary';
+    var dirToPartner = partner ? (partner.side === 'left' ? -1 : 1) : (isSecondarySlot ? -1 : 1);
+    var scene = partner && partner.scene ? partner.scene : 'roam';
+    var beat = partner && typeof partner.beat === 'number' ? partner.beat : stepIdx;
+
+    if (isSleepy && status === 'idle' && !avatarEl.dataset.mochiActive) {
+      var breath = Math.sin(idleTick * 0.28) * 0.04;
+      var sleepStep = { expr: 'idle', state: 'idle', tx: 0, ty: 4 - breath * 15, rot: 0, sx: 1.06 + breath, sy: 0.92 - breath, lx: 0, ly: 2.5 };
+      applyDesktopStep(avatarEl, touch, sleepStep, idleTick);
+      if (view.secondaryBot && !view.separateWindows && $('pet-touch-secondary') && !$('pet-touch-secondary').hidden) {
+        applyDesktopStep($('pet-avatar-secondary'), $('pet-touch-secondary'), sleepStep, idleTick);
       }
-      var botName=(view.bot&&view.bot.name)||'Bot';
-      var sleepText=tr('💤 '+botName+' · 呼噜小憩中… (点击唤醒)','💤 '+botName+' · Snoozing peacefully... (click to wake)');
-      renderReminders(sleepText,tr('💤 呼噜小憩中…','💤 Snoozing...'),'💤');
+      var botName = (view.bot && view.bot.name) || 'Bot';
+      var sleepText = tr('💤 ' + botName + ' · 呼噜小憩中… (点击唤醒)', '💤 ' + botName + ' · Snoozing peacefully... (click to wake)');
+      renderReminders(sleepText, tr('💤 呼噜小憩中…', '💤 Snoozing...'), '💤');
+      scheduleNextTick(2200);
       return;
     }
-    var frame=dualDesktopChoreo[idleTick%dualDesktopChoreo.length];
-    var stepIdx=idleTick++;
-    var partner=view.partner||null;
-    var edge=(view.layout&&view.layout.edge)||'free';
-    var isSecondarySlot=view.slot==='secondary';
-    var dirToPartner=partner?(partner.side==='left'?-1:1):(isSecondarySlot?-1:1);
-    var scene=partner&&partner.scene?partner.scene:'roam';
-    var beat=partner&&typeof partner.beat==='number'?partner.beat:stepIdx;
-    var idlePrimaryText=isSecondarySlot?frame.chatB:frame.chatA;
-    var activeBadge=frame.badge;
-    if(status==='idle'&&!$('pet-avatar').dataset.mochiActive){
-      if(view.attention&&view.attention.slot!==view.slot&&(now-(view.attention.time||0)<3200)){
-        var act=view.attention.action;
-        var dir=dirToPartner;
-        var specStep={
-          expr:'done',state:'done',
-          tx:11*dir,ty:-7,rot:9*dir,sx:0.95,sy:1.05,
-          lx:4.8*dir,ly:-1.2
+
+    var avatarStyle = getPetLocomotionStyle(view.bot && view.bot.avatar);
+
+    if (status === 'idle' && !avatarEl.dataset.mochiActive) {
+      // Partner attention reaction
+      if (view.attention && view.attention.slot !== view.slot && (now - (view.attention.time || 0) < 3200)) {
+        var specStep = {
+          expr: 'done', state: 'done',
+          tx: 11 * dirToPartner, ty: -7, rot: 9 * dirToPartner, sx: 0.95, sy: 1.05,
+          lx: 4.8 * dirToPartner, ly: -1.2
         };
-        if(act==='stroke'){
-          idlePrimaryText=tr('👀 哇，伙伴被摸得好舒服呀~','👀 Wow, partner is loving head pats~');
-          activeBadge='👀';
-        }else if(act==='poke'||act==='press'){
-          idlePrimaryText=tr('😆 哈哈，软糯团子被戳扁啦！','😆 Haha, squishy mochi got poked!');
-          activeBadge='😆';
-        }else if(act==='fling'||act==='drag'){
-          idlePrimaryText=tr('🚀 哇塞起飞啦！小心别撞墙~','🚀 Wheee! Flying high, watch the walls~');
-          activeBadge='🚀';
-        }else{
-          idlePrimaryText=tr('♥ 也在看你和伙伴互动呢~','♥ Watching you and partner~');
-          activeBadge='♥';
-        }
-        applyDesktopStep($('pet-avatar'),$('pet-touch'),specStep,stepIdx);
-        var specBText=(status==='working'||status==='running'||status==='thinking')?tr('👏 加油！陪你一起忙~','👏 Cheering you on!'):frame.chatB;
-        renderReminders(idlePrimaryText,specBText,activeBadge);
+        applyDesktopStep(avatarEl, touch, specStep, stepIdx);
+        scheduleNextTick(1800);
         return;
       }
-      if((!partner||!partner.nearby)&&edge==='free'){
-        maybeTriggerRandomFidget();
-      }
-      var baseStep=isSecondarySlot?frame.b:frame.a;
-      if(partner){
-        var pStatus=partner.status||'idle';
-        if(pStatus==='working'||pStatus==='running'||pStatus==='thinking'||scene==='cheer'){
-          baseStep={expr:'done',state:'done',tx:12*dirToPartner,ty:-9*(beat%2),rot:9*dirToPartner,sx:0.95,sy:1.06,lx:4.5*dirToPartner,ly:-1.5};
-          idlePrimaryText=tr('👏 陪 ','👏 With ')+(partner.name||'Bot')+tr(' 一起加油~',' cheering on~');
-          activeBadge='✨';
-        }else if(scene==='seek'){
-          var hop=(beat%2===0)?-8:-1;
-          baseStep={expr:'done',state:'done',tx:10*dirToPartner,ty:hop,rot:8*dirToPartner*(beat%2===0?1:0.4),sx:beat%2===0?0.94:1.05,sy:beat%2===0?1.07:0.95,lx:4.5*dirToPartner,ly:-1.0};
-          idlePrimaryText=tr('🐾 哒哒哒~ 去找 ','🐾 Trotting to ')+(partner.name||'伙伴')+tr(' 玩！','!');
-          activeBadge='🐾';
-        }else if(scene==='highfive'){
-          var lunge=(beat%2===0);
-          baseStep={expr:lunge?'done':'pet',state:'done',tx:(lunge?20:10)*dirToPartner,ty:lunge?-13:-4,rot:(lunge?13:-6)*dirToPartner,sx:lunge?0.92:1.06,sy:lunge?1.10:0.94,lx:3.5*dirToPartner,ly:-2.0};
-          idlePrimaryText=isSecondarySlot?tr('✨ 击掌！软糯团子合体~','✨ High-five! Mochi power~'):tr('♥ 贴贴充能！元气满满~','♥ Nuzzle recharge! Full energy~');
-          activeBadge='♥';
-        }else if(scene==='seesaw'){
-          var up=((beat+(isSecondarySlot?1:0))%2===0);
-          baseStep=up
-            ?{expr:'done',state:'done',tx:8*dirToPartner,ty:-15,rot:-9*dirToPartner,sx:0.90,sy:1.12,lx:3.0*dirToPartner,ly:-3.0}
-            :{expr:'waiting',state:'peeking',tx:6*dirToPartner,ty:5,rot:6*dirToPartner,sx:1.12,sy:0.89,lx:3.5*dirToPartner,ly:-3.5};
-          idlePrimaryText=up?tr('🎵 噗叽~ 我跳高高！','🎵 Boing~ Jumping high!'):tr('👏 哇！默契跷跷板~','👏 Yay! Seesaw dance~');
-          activeBadge='♪';
-        }else if(scene==='gossip'){
-          baseStep={expr:'waiting',state:'peeking',tx:12*dirToPartner,ty:-3*(beat%2),rot:11*dirToPartner*(beat%2===0?1:-0.6),sx:0.98,sy:1.03,lx:4.8*dirToPartner,ly:-1.5};
-          idlePrimaryText=isSecondarySlot?tr('👀 有消息我第一时间提醒！','👀 I’ll alert you right away!'):tr('💬 悄悄话：一起盯紧任务~','💬 Whisper: watching tasks together~');
-          activeBadge='💬';
-        }else if(scene==='toss'){
-          var throwPhase=beat%4;
-          if(throwPhase<2){
-            if(!isSecondarySlot){
-              baseStep={expr:'done',state:'done',tx:14*dirToPartner,ty:-14,rot:12*dirToPartner,sx:0.92,sy:1.12,lx:4.5*dirToPartner,ly:-3.5};
-              idlePrimaryText=tr('⭐ 噗叽！给你扔一颗能量星~','⭐ Toss! Threw you an energy star~');
-              activeBadge='⭐';
-            }else{
-              baseStep={expr:'waiting',state:'peeking',tx:4*dirToPartner,ty:2,rot:6*dirToPartner,sx:1.06,sy:0.94,lx:4.0*dirToPartner,ly:-3.5};
-              idlePrimaryText=tr('👀 哇！准备稳稳接住~','👀 Whoa! Getting ready to catch~');
-              activeBadge='✨';
-            }
-          }else{
-            if(isSecondarySlot){
-              baseStep={expr:'done',state:'done',tx:12*dirToPartner,ty:-12,rot:-10*dirToPartner,sx:0.94,sy:1.10,lx:2.5*dirToPartner,ly:-2.5};
-              idlePrimaryText=tr('♥ 稳稳接住啦！充能完毕~','♥ Caught it! Energy full~');
-              activeBadge='♥';
-            }else{
-              baseStep={expr:'done',state:'done',tx:8*dirToPartner,ty:-6,rot:6*dirToPartner,sx:1.02,sy:0.98,lx:3.5*dirToPartner,ly:-1.5};
-              idlePrimaryText=tr('👏 默契满分！写代码冲呀~','👏 Perfect teamwork! Let’s code~');
-              activeBadge='👏';
-            }
-          }
-          if(throwPhase===0||throwPhase===2)sound.chime();
-        }else if(scene==='chase'){
-          var bounce=(beat%2===0)?-11:-2;
-          baseStep={expr:isSecondarySlot?'waiting':'done',state:isSecondarySlot?'peeking':'done',tx:14*dirToPartner,ty:bounce,rot:10*dirToPartner,sx:beat%2===0?0.93:1.06,sy:beat%2===0?1.08:0.94,lx:4.5*dirToPartner,ly:-1.5};
-          idlePrimaryText=isSecondarySlot?tr('🐾 略略略~ 追不上我！','🐾 Catch me if you can!'):tr('🏃 别跑！软乎乎追来啦~','🏃 Coming to catch you~');
-          activeBadge='⚡';
-        }else if(partner.nearby){
-          baseStep={
-            expr:baseStep.expr,
-            state:baseStep.state,
-            tx:Math.abs(baseStep.tx||6)*dirToPartner,
-            ty:baseStep.ty,
-            rot:Math.abs(baseStep.rot||6)*dirToPartner,
-            sx:baseStep.sx,
-            sy:baseStep.sy,
-            lx:Math.abs(baseStep.lx||3.5)*dirToPartner,
-            ly:baseStep.ly
-          };
+
+      // Check partner choreo scenes
+      var baseStep = { expr: 'idle', state: 'idle', tx: 0, ty: 0, rot: 0, sx: 1.0, sy: 1.0, lx: 0, ly: 0 };
+      var activeFacing = dirToPartner < 0 ? 'left' : 'right';
+
+      if (partner && scene === 'chase') {
+        var isLeader = !isSecondarySlot;
+        touch.dataset.facing = activeFacing;
+        touch.dataset.gait = isLeader ? (avatarStyle === 'inchworm' ? 'inchworm' : 'hop') : avatarStyle;
+        if (avatarStyle === 'walk') clawdMoving = true;
+        var bounce = (beat % 2 === 0) ? -12 : -2;
+        baseStep = {
+          expr: isLeader ? 'waiting' : 'done',
+          state: isLeader ? 'peeking' : 'done',
+          tx: 14 * dirToPartner, ty: bounce, rot: 10 * dirToPartner,
+          sx: beat % 2 === 0 ? 0.92 : 1.07, sy: beat % 2 === 0 ? 1.08 : 0.93,
+          lx: 4.5 * dirToPartner, ly: -1.5
+        };
+        var chaseLine = isLeader ? tr('💨 略略略~ 追不上我！', '💨 Catch me if you can!') : tr('🏃 别跑！等等我呀~', '🏃 Don\'t run! Wait for me~');
+        triggerCharacterSpeech(chaseLine, '⚡', 5000);
+      } else if (partner && scene === 'roughhouse') {
+        touch.dataset.pose = 'pet';
+        touch.dataset.gait = 'hop';
+        clawdMoving = false;
+        var tumbleWobble = (stepIdx % 2 === 0 ? 12 : -12);
+        baseStep = {
+          expr: 'done', state: 'done',
+          tx: (stepIdx % 2 === 0 ? 8 : -8) * dirToPartner, ty: -10, rot: tumbleWobble,
+          sx: 0.90, sy: 1.12, lx: 0, ly: -2.0
+        };
+        sound.giggle();
+        var roughLine = tr('💥 扑倒！抓到你啦~ 哈哈打闹！', '💥 Tag! Caught you~ Rolling & tumbling!');
+        triggerCharacterSpeech(roughLine, '🎉', 4500);
+      } else if (partner && scene === 'highfive') {
+        var lunge = (beat % 2 === 0);
+        baseStep = {
+          expr: lunge ? 'done' : 'pet', state: 'done',
+          tx: (lunge ? 18 : 8) * dirToPartner, ty: lunge ? -12 : -4, rot: (lunge ? 12 : -6) * dirToPartner,
+          sx: lunge ? 0.92 : 1.06, sy: lunge ? 1.10 : 0.94, lx: 3.5 * dirToPartner, ly: -2.0
+        };
+      } else {
+        // Natural gentle idle loafing
+        touch.dataset.pose = 'idle';
+        delete touch.dataset.gait;
+        clawdMoving = false;
+        var sway = Math.sin(stepIdx * 0.35) * 0.03;
+        baseStep = {
+          expr: 'idle', state: 'idle',
+          tx: Math.round(Math.sin(stepIdx * 0.4) * 4),
+          ty: Math.round(Math.cos(stepIdx * 0.3) * 2),
+          rot: Math.round(Math.sin(stepIdx * 0.25) * 3),
+          sx: 1.0 + sway, sy: 1.0 - sway,
+          lx: Math.sin(stepIdx * 0.2) * 3, ly: 0
+        };
+
+        // Occasional organic roaming locomotion (walking, sliding, inching)
+        if (!hovered && !dragState && edge === 'free' && api && typeof api.move === 'function' && stepIdx % 6 === 0) {
+          var roamDx = (stepIdx % 12 === 0) ? 14 : -14;
+          var roamDy = Math.round(Math.cos(stepIdx * 0.3) * 4);
+          var gait = getPetLocomotionStyle(view.bot && view.bot.avatar);
+          touch.dataset.facing = roamDx < 0 ? 'left' : 'right';
+          touch.dataset.gait = gait;
+          if (avatarStyle === 'walk') clawdMoving = true;
+          api.move(roamDx, roamDy, false);
+          setTimeout(function(){
+            delete touch.dataset.gait;
+            clawdMoving = false;
+          }, 1100);
+        } else if ((!partner || !partner.nearby) && edge === 'free' && Math.random() < 0.15) {
+          maybeTriggerRandomFidget();
         }
       }
-      applyDesktopStep($('pet-avatar'),$('pet-touch'),baseStep,stepIdx);
-    }else if(status!=='idle'&&!$('pet-avatar').dataset.mochiActive){
-      $('pet-avatar').style.transform='';
+
+      applyDesktopStep(avatarEl, touch, baseStep, stepIdx);
+
+      // Autonomous speech trigger: only when cooldown has passed!
+      if (now >= bubbleState.nextAllowedTime) {
+        if (Math.random() < 0.22) {
+          var randomLine = pickRandomLineForCurrentPet();
+          triggerCharacterSpeech(randomLine, '✨');
+        } else {
+          bubbleState.nextAllowedTime = now + 4000;
+        }
+      }
+    } else if (status !== 'idle' && !avatarEl.dataset.mochiActive) {
+      avatarEl.style.transform = '';
+      delete touch.dataset.gait;
+      clawdMoving = false;
     }
-    if(!hovered&&!dragState&&!partner&&edge==='free'&&api&&typeof api.move==='function'&&stepIdx%2===0){
-      var roamDx=Math.round(Math.sin(stepIdx*0.5)*14);
-      var roamDy=Math.round(Math.cos(stepIdx*0.35)*4);
-      if(roamDx!==0||roamDy!==0)api.move(roamDx,roamDy,false);
+
+    renderReminders();
+    scheduleNextTick();
+  }
+
+  function scheduleNextTick(exactMs) {
+    if (petTickTimer) clearTimeout(petTickTimer);
+    var seed = computePetSeed();
+    var delay = exactMs || (1900 + ((seed * 37 + idleTick * 19) % 1100));
+    petTickTimer = setTimeout(runPetAutonomousTick, delay);
+  }
+
+  // Initial desynchronized boot
+  var initialBootDelay = 500 + (computePetSeed() % 2000);
+  setTimeout(runPetAutonomousTick, initialBootDelay);
+
+  // File Feeding Drag & Drop
+  var dropCueEl = $('pet-drop-cue');
+  var dragCounter = 0;
+
+  window.addEventListener('dragenter', function(e) {
+    e.preventDefault();
+    dragCounter++;
+    if (dropCueEl) dropCueEl.hidden = false;
+    document.body.classList.add('is-dragover');
+  });
+
+  window.addEventListener('dragover', function(e) {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  });
+
+  window.addEventListener('dragleave', function(e) {
+    e.preventDefault();
+    dragCounter = Math.max(0, dragCounter - 1);
+    if (dragCounter === 0) {
+      if (dropCueEl) dropCueEl.hidden = true;
+      document.body.classList.remove('is-dragover');
     }
-    if(view.secondaryBot&&!view.separateWindows&&$('pet-touch-secondary')&&!$('pet-touch-secondary').hidden){
-      var sStatus=view.secondaryBot.status||'idle';
-      if(sStatus==='idle'){
-        var stepB=(status==='working'||status==='running'||status==='thinking')
-          ?{expr:'done',state:'done',tx:-6,ty:-7*(stepIdx%2),rot:-7,sx:0.97,sy:1.04,lx:-4.0,ly:-1.5}
-          :frame.b;
-        applyDesktopStep($('pet-avatar-secondary'),$('pet-touch-secondary'),stepB,stepIdx);
-      }else{
-        $('pet-avatar-secondary').style.transform='';
+  });
+
+  window.addEventListener('drop', function(e) {
+    e.preventDefault();
+    dragCounter = 0;
+    if (dropCueEl) dropCueEl.hidden = true;
+    document.body.classList.remove('is-dragover');
+
+    var files = e.dataTransfer && e.dataTransfer.files;
+    if (!files || files.length === 0) return;
+    var file = files[0];
+    var filePath = file.path || '';
+    var fileName = file.name || 'file';
+    var fileSize = file.size || 0;
+
+    var targetBot = view ? view.bot : null;
+    var secTouch = $('pet-touch-secondary');
+    if (secTouch && !secTouch.hidden && view && view.secondaryBot) {
+      var secRect = secTouch.getBoundingClientRect();
+      if (e.clientX >= secRect.left && e.clientX <= secRect.right &&
+          e.clientY >= secRect.top && e.clientY <= secRect.bottom) {
+        targetBot = view.secondaryBot;
       }
     }
-    var idleBText=(status==='working'||status==='running'||status==='thinking')?tr('👏 加油！陪你一起忙~','👏 Cheering you on!'):frame.chatB;
-    renderReminders(idlePrimaryText,idleBText,activeBadge);
-  },650);
+    if (!targetBot) return;
+
+    sound.crunch();
+
+    var targetTouch = (targetBot === (view && view.secondaryBot) && secTouch) ? secTouch : $('pet-touch');
+    if (targetTouch) {
+      targetTouch.classList.add('ob-eating');
+      setTimeout(function(){ targetTouch.classList.remove('ob-eating'); }, 2200);
+      if (targetTouch._mochi) {
+        targetTouch._mochi.targetSy = 0.72;
+        targetTouch._mochi.targetTy = 6;
+        targetTouch._mochi.vsy = -0.28;
+        targetTouch._mochi.kick();
+      }
+    }
+
+    var eatingLine = tr('😋 嚼嚼嚼~ 收到《' + fileName + '》！正在飞速阅读消化中...',
+                        '😋 Om nom nom~ Got "' + fileName + '"! Reading & digesting now...');
+    triggerCharacterSpeech(eatingLine, '🍖', 9000);
+    render();
+
+    if (api && typeof api.feedFile === 'function') {
+      api.feedFile({
+        botId: targetBot.id,
+        path: filePath,
+        name: fileName,
+        size: fileSize
+      });
+    }
+  });
+
+  // Live animated frame ticker for Anthropic Clawd pixel pet
+  var clawdFrameIndex = 0;
+  var currentClawdClip = 'Swaying';
+  setInterval(function(){
+    // The quiet / reduced-motion kill switches only disable CSS animations
+    // and transitions. This ticker swaps SVG markup via innerHTML, so without
+    // an explicit JS gate the Clawd pet keeps visibly changing frames in
+    // "quiet" mode (and keeps doing DOM work 10 times a second).
+    // Window focus is a separate axis from document.hidden/quiet/reduced:
+    // keep it as its own early return so the three mode gates below stay
+    // independently observable (and independently mutable).
+    if(!windowFocused)return;
+    if (document.hidden ||
+        document.body.dataset.companionMode==='quiet' ||
+        matchMedia('(prefers-reduced-motion: reduce)').matches ||
+        !window.OpenBotAIProduce) return;
+    var botObj = view ? view.bot : null;
+    var eff = botObj ? (agentToPetMap[botObj.avatar] || botObj.avatar) : '';
+    if (eff !== 'pal-clawd' && eff !== 'clawd') return;
+
+    var clawdHolder = $('pet-avatar');
+    if (!clawdHolder) return;
+    var targetSvg = clawdHolder.querySelector('.ob-ai-clawd');
+    if (!targetSvg) return;
+
+    var p = view ? view.presence : null;
+    var st = p && p.status ? p.status : (view && view.bot && view.bot.status ? view.bot.status : 'idle');
+    var clipName = 'Swaying';
+    if (clawdMoving) clipName = 'Walking';
+    else if (st === 'working' || st === 'running') clipName = 'Laptop';
+    else if (st === 'thinking') clipName = 'Thinking';
+    else if (st === 'done') clipName = 'DancingHappy';
+    else if (st === 'error' || st === 'alert') clipName = 'Dizzy';
+    else if (st === 'rest') clipName = 'Meditating';
+    else if (st === 'pet') clipName = 'Excited';
+    else if (st === 'wave') clipName = 'Waving';
+
+    var clip = window.OpenBotAIProduce.getClawdClip(clipName);
+    if (!clip || !clip.frames || clip.frames.length === 0) return;
+
+    if (currentClawdClip !== clipName) {
+      currentClawdClip = clipName;
+      clawdFrameIndex = 0;
+    }
+
+    clawdFrameIndex = (clawdFrameIndex + 1) % clip.frames.length;
+    var svgMarkup = window.OpenBotAIProduce.generateClawdSvg(clipName, clawdFrameIndex, 128, 'ob-ai-state-' + st);
+    if (svgMarkup !== lastClawdMarkup) {
+      lastClawdMarkup = svgMarkup;
+      var parent = targetSvg.parentNode;
+      if (parent) {
+        parent.innerHTML = svgMarkup;
+      }
+    }
+  }, 95);
+
   if(api&&typeof api.onUpdate==='function')api.onUpdate(render);
   if(api&&typeof api.state==='function'){
     Promise.resolve().then(function(){return api.state();}).then(render).catch(function(){
