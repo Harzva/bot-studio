@@ -1729,6 +1729,8 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="../src/bot-role-labels.js"></script>
 <script src="../src/board-layout.js"></script>
 <script src="openbot-produce-characters.js"></script>
+<script src="openbot-cat-characters.js"></script>
+<script src="openbot-skin-registry.js"></script>
 <script src="openbot-characters.js"></script>
 <script src="openbot-agent-avatars.js"></script>
 <script src="openbot-avatars.js"></script>
@@ -1817,7 +1819,7 @@ node integrations/channels/weixin.mjs login</code></pre>
       link.rel = 'stylesheet';
       link.href = 'openbot-skin-market.css';
       head.appendChild(link);
-      ['openbot-cat-characters.js', 'openbot-skin-registry.js', 'openbot-skin-market.js'].forEach(function(src){
+      ['openbot-skin-market.js'].forEach(function(src){
         var s = document.createElement('script');
         s.src = src;
         s.async = false;

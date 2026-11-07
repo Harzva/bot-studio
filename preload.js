@@ -44,6 +44,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   },
   desktopCompanionStatus: () => ipcRenderer.invoke('companion:status'),
   setDesktopCompanion: (enabled, options) => ipcRenderer.invoke('companion:set-enabled', enabled, options),
+  setDesktopCompanionPinned: (pin, unpin) => ipcRenderer.invoke('companion:set-pinned', pin, unpin),
+  recallAllDesktopCompanions: () => ipcRenderer.invoke('companion:recall-all'),
   onDesktopCompanionChanged: (cb) => subscribe('companion:changed', cb),
   onCompanionOpenBot: (cb) => subscribe('companion:open-bot', cb),
   mobileWebStatus: () => ipcRenderer.invoke('mobile-web:status'),

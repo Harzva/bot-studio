@@ -5306,6 +5306,8 @@ function registerIpc() {
 
   handle('companion:status', () => desktopCompanion.status());
   handle('companion:set-enabled', (_e, enabled, options) => { assertExecutionOpen(); return desktopCompanion.setEnabled(enabled, options); });
+  handle('companion:set-pinned', (_e, pin, unpin) => { assertExecutionOpen(); return desktopCompanion.setPinned(pin, unpin); });
+  handle('companion:recall-all', () => { assertExecutionOpen(); return desktopCompanion.recallAll(); });
   handle('hardware:reject-utterance', (_e, ticketId) => {
     hardwareRuntime?.chat?.tickets.delete(ticketId);
     return { ok: true };

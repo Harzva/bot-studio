@@ -3,10 +3,10 @@
  * one-click companion pinning, and DSH plugin upload support.
  */
 (function (root, factory) {
-  const api = factory();
+  const api = factory(root);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.OpenBotSkinMarket = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (root) {
   'use strict';
 
   const doc = typeof document !== 'undefined' ? document : null;
@@ -14,6 +14,17 @@
     const i18n = typeof window === 'object' && window.OpenBotI18n;
     return i18n && typeof i18n.t === 'function' ? i18n.t(zh, en, params) : zh;
   };
+
+  // Reuse the browser workbench's text/quoted-attribute escaping. The same
+  // established fallback also keeps this module usable without that workbench.
+  function escapeHtml(value) {
+    if (root.OpenBotBrowser && typeof root.OpenBotBrowser.escapeHtml === 'function') {
+      return root.OpenBotBrowser.escapeHtml(value);
+    }
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch];
+    });
+  }
 
   let activeSeriesId = 'cats';
 
@@ -93,16 +104,16 @@
         <span>🎨 ${tr('主题皮肤与桌宠工坊', 'Theme Skin & Mascot Market')}</span>
         <span class="skin-market-badge-spec">DSH ${registry.SCHEMA_VERSION}</span>
       </h3>
-      <p class="skin-market-desc">${tr('每个系列均为统一的品牌 Logo、头像与活体桌面宠物；鼠标悬停即刻试玩，支持一键换装与设为主/伴侣桌宠。',
-        'Each series offers unified brand logos, avatars and desktop companions. Hover to test live gaze tracking.')}</p>
+      <p class="skin-market-desc">${tr('浏览角色系列，悬停预览动作，并为当前 Bot 添加桌宠。',
+        'Browse character series, preview their motion, and pin a companion for the current Bot.')}</p>
     </div>
   </div>
 
   <div class="skin-market-tabs" role="tablist">
     ${packs.map(p => `
-      <button type="button" class="skin-market-tab-btn" data-series="${p.seriesId}" data-active="${p.seriesId === currentPack.seriesId}">
-        <span>${p.badge || '🎨'}</span>
-        <span>${p.name}</span>
+      <button type="button" class="skin-market-tab-btn" data-series="${escapeHtml(p.seriesId)}" data-active="${p.seriesId === currentPack.seriesId}">
+        <span>${escapeHtml(p.badge || '🎨')}</span>
+        <span>${escapeHtml(p.name)}</span>
       </button>
     `).join('')}
   </div>
@@ -121,14 +132,8 @@
           <p class="skin-card-motto">${c.note || ''}</p>
         </div>
         <div class="skin-card-actions">
-          <button type="button" class="skin-card-btn skin-card-btn-primary" data-action="pin-primary" title="${tr('设为 1 号主桌宠', 'Set as Companion #1')}">
-            ${tr('主桌宠', 'Pet #1')}
-          </button>
-          <button type="button" class="skin-card-btn" data-action="pin-secondary" title="${tr('设为 2 号伴侣桌宠', 'Set as Companion #2')}">
-            ${tr('伴侣宠', 'Pet #2')}
-          </button>
-          <button type="button" class="skin-card-btn" data-action="apply-avatar" title="${tr('设为当前 Bot 头像', 'Set as Bot Avatar')}">
-            ${tr('换头像', 'Avatar')}
+          <button type="button" class="skin-card-btn skin-card-btn-primary" data-action="pin" title="${tr('为当前 Bot 添加桌宠', 'Pin a companion for the current Bot')}">
+            ${tr('设为桌宠', 'Pin companion')}
           </button>
         </div>
       </div>
@@ -190,28 +195,31 @@
 
       // Actions
       card.querySelectorAll('button[data-action]').forEach(btn => {
-        btn.addEventListener('click', e => {
+        btn.addEventListener('click', async e => {
           e.stopPropagation();
           const action = btn.dataset.action;
           const palAvatar = 'pal-' + charId;
 
-          if (action === 'pin-primary') {
-            if (typeof window !== 'undefined' && window.openbot && typeof window.openbot.setDesktopCompanionPinned === 'function') {
-              window.openbot.setDesktopCompanionPinned({ avatar: palAvatar });
-              showToast(tr('已设为 1 号主桌宠：', 'Set as Companion #1: ') + card.querySelector('.skin-card-name span:last-child').textContent);
+          if (action === 'pin') {
+            const bot = typeof root.activeBot === 'function' ? root.activeBot() : null;
+            const bridge = root.grokbot;
+            if (!bot || typeof bot.id !== 'string' || !bot.id || !bridge || typeof bridge.setDesktopCompanionPinned !== 'function') {
+              showToast(tr('请在桌面版中选择一个 Bot 后再添加桌宠', 'Select a Bot in the desktop app before pinning a companion'));
+              return;
             }
-          } else if (action === 'pin-secondary') {
-            if (typeof window !== 'undefined' && window.openbot && typeof window.openbot.setDesktopCompanionPinned === 'function') {
-              window.openbot.setDesktopCompanionPinned({ secondaryAvatar: palAvatar, dual: true });
-              showToast(tr('已设为 2 号伴侣桌宠：', 'Set as Companion #2: ') + card.querySelector('.skin-card-name span:last-child').textContent);
+            btn.disabled = true;
+            try {
+              const status = await bridge.setDesktopCompanionPinned({ botId: bot.id, avatar: palAvatar });
+              if (!status || !status.enabled || !Array.isArray(status.pinnedBots) || !status.pinnedBots.some(pin => pin.botId === bot.id && pin.avatar === palAvatar)) {
+                throw new Error('Companion was not pinned');
+              }
+              if (typeof root.applyDesktopCompanionStatus === 'function') root.applyDesktopCompanionStatus(status);
+              showToast(tr('已添加桌宠：', 'Companion pinned: ') + card.querySelector('.skin-card-name span:last-child').textContent);
+            } catch (_) {
+              showToast(tr('桌宠添加失败，请重试', 'Could not pin the companion; please try again'));
+            } finally {
+              btn.disabled = false;
             }
-          } else if (action === 'apply-avatar') {
-            const avatarPicker = doc.querySelector('#cfg-avatar, #set-avatar');
-            if (avatarPicker) {
-              avatarPicker.value = palAvatar;
-              avatarPicker.dispatchEvent(new Event('change', { bubbles: true }));
-            }
-            showToast(tr('已应用为当前 Bot 头像：', 'Applied as Bot Avatar: ') + card.querySelector('.skin-card-name span:last-child').textContent);
           }
         });
       });

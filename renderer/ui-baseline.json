@@ -71,8 +71,8 @@
     "renderer/openbot-canvas.js": "583a6cc06067b679516061161d5863fff1267e623c655ce15135f76b65267acf",
     "renderer/openbot-characters.js": "59dfb350ed413eeb82f5239731a0dae9d14b716cf1b88a9631f97242e0c0de98",
     "renderer/openbot-cat-characters.js": "cfa4ed891c1121db1fb52e607552c605e226d978e0503c81cab17f1a4da83e28",
-    "renderer/openbot-skin-registry.js": "ca4a1979f9dc5f0caeed1a49604ad0e398748b80e1f4dfa9f89d1173b9a60127",
-    "renderer/openbot-skin-market.js": "1dc77bc79282d4d76e9d3a4b3ce337b2cecf65c5bdf8eec576d351907154f9fc",
+    "renderer/openbot-skin-registry.js": "72574a7b0bc0bf73eb7994279a16b2990b2fd8b68c36d786c1bcb2125e3ff06a",
+    "renderer/openbot-skin-market.js": "2c55147ce891cd2b05d5a561240f7040cdbf43007812c320016ce6ca19f4787e",
     "renderer/openbot-skin-market.css": "36f123f52775ef2ec46071550df5a11f4369c0089c533bdaddf39d42ed8751be",
     "renderer/openbot-chat-layout.css": "94450f0d949f56c9bdd5c75458830ad5323fb052c7380cf6a30e4859d120450a",
     "renderer/openbot-chat-layout.js": "bfaf8751eeebfe57b9db8fc55ef83af6d1c31e14dfa7780949e41d7c20bb1900",
@@ -511,7 +511,7 @@
   },
   "externalResources": {
     "file": "renderer/index.html",
-    "tags": 170,
-    "sha256": "9a1386ff4ae62e71f30d0a99501401b3709ef8bcaa3935cf7a8f7d56c3f0a158"
+    "tags": 172,
+    "sha256": "1f480a3195a1820669739991cd442663bedae07cc64cdd8aea93b92311076fca"
   }
 }

@@ -103,20 +103,29 @@
   }
 
   function validateSkinManifest(manifest) {
-    if (!manifest || typeof manifest !== 'object') {
+    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
       return { ok: false, error: tr('清单必须是非空 JSON 对象', 'Manifest must be a non-empty JSON object') };
     }
     if (manifest.schemaVersion !== SCHEMA_VERSION) {
       return { ok: false, error: tr('无效规范版本，必须为 ' + SCHEMA_VERSION, 'Invalid schemaVersion, expected ' + SCHEMA_VERSION) };
     }
-    if (!manifest.id || !/^[a-z0-9_.-]+$/.test(manifest.id)) {
+    if (typeof manifest.id !== 'string' || !/^[a-z0-9_.-]+$/.test(manifest.id)) {
       return { ok: false, error: tr('无效包 ID (仅限小写字母/数字/连字符)', 'Invalid package id') };
     }
-    if (!manifest.name || typeof manifest.name !== 'string') {
+    if (typeof manifest.name !== 'string' || !manifest.name.trim()) {
       return { ok: false, error: tr('缺少名称字段 (name)', 'Missing name field') };
+    }
+    if (typeof manifest.seriesId !== 'string' || !/^[a-z0-9_.-]+$/i.test(manifest.seriesId)) {
+      return { ok: false, error: tr('无效系列标识 (seriesId)', 'Invalid seriesId') };
+    }
+    if (manifest.badge !== undefined && typeof manifest.badge !== 'string') {
+      return { ok: false, error: tr('徽标必须为文本 (badge)', 'Badge must be text') };
     }
     if (!Array.isArray(manifest.characters) || manifest.characters.length === 0) {
       return { ok: false, error: tr('皮肤包必须包含至少一个角色', 'Skin pack must contain at least one character') };
+    }
+    if (!manifest.characters.every(id => typeof id === 'string' && /^[a-z0-9_.-]+$/i.test(id))) {
+      return { ok: false, error: tr('角色标识必须为文本标识符', 'Character ids must be text identifiers') };
     }
     return { ok: true, manifest };
   }
