@@ -887,6 +887,11 @@ function summarizeCall(name, args) {
   const tool = getTool(name);
   const a = args || {};
   switch (tool ? tool.name : normalizeName(name)) {
+    case 'harness_read': return '读取工作文件：\n' + (typeof a.file_path === 'string' ? a.file_path : '');
+    case 'harness_write': return '写入工作文件：\n' + (typeof a.file_path === 'string' ? a.file_path : '') +
+      '\n内容：' + (typeof a.content === 'string' ? Buffer.byteLength(a.content, 'utf8') : 0) + ' 字节';
+    case 'harness_bash': return '将在本机以当前用户执行以下命令。工作目录不是沙箱；命令可访问当前用户有权访问的其他路径和网络：\n' +
+      (typeof a.command === 'string' ? a.command : '');
     case 'app_connections_list': return '正在查看已授权应用';
     case 'app_connection_call': return '正在读取已授权应用';
     case 'bots_list': return '正在查机器人列表';
