@@ -39,6 +39,7 @@ body.desktop[data-jarvis-mode="true"] #bot-header{padding-left:92px}
 /* The board hides low-frequency controls in ordinary mode; Jarvis still needs its global More entry. */
 body[data-jarvis-mode="true"][data-view="board"] #header-more{display:block}
 body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-bar{max-width:960px}
+body[data-chat-focus="true"] #chat-history-surface{--ob-history-reading-max:960px}
 @media(max-width:1100px){.composer-hint{display:none}.composer-tools{justify-content:flex-start}}
 @media(max-width:720px){
   body:not([data-chat-focus="true"]) .chat-input-bar{padding-left:8px;padding-right:8px}
@@ -344,11 +345,11 @@ body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-
 }
 
 @container workbench (max-width:760px){
-  #chat-history-surface>#chat-history-rail{
+  #chat-history-surface{
     --ob-history-rail-width:30px;
     --ob-history-rail-gap:4px;
     --ob-history-rail-tick-left:10px;
-    left:4px;
+    --ob-history-rail-left:4px;
   }
   #chat-history-rail .chat-history-rail-item::before{margin-left:10px;width:6px}
   #chat-history-rail .chat-history-rail-item[aria-current="location"]::before{width:20px}
@@ -402,6 +403,19 @@ body[data-history-side="right"] #chat-history-surface>#chat-history-rail::before
 }
 @container workbench (max-width:760px){
   body[data-history-side="right"] #chat-history-surface>#chat-history-rail .chat-history-rail-item::before{margin-right:10px}
+}
+
+/* The overlay rail needs a real text gutter when the reading column reaches
+   the edge. Subtract the centered column margin so wide layouts keep their
+   existing reading width. Reserve space only while navigation is visible. */
+#chat-history-surface{
+  --ob-history-content-gutter:max(clamp(16px,2.8vw,32px),calc(var(--ob-history-rail-left) + var(--ob-history-rail-width) + 20px - max(0px,(100% - var(--ob-history-reading-max)) / 2)));
+}
+body:not([data-history-side="right"]) #chat-history-surface:has(>#chat-history-rail:not([hidden]))>#messages{
+  padding-left:var(--ob-history-content-gutter);
+}
+body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:not([hidden]))>#messages{
+  padding-right:calc(var(--ob-history-right-inset,var(--ob-history-drawer-width,0px)) + var(--ob-history-content-gutter));
 }
 
 /* Jarvis identity strip: the primary stays prominent, companions open their

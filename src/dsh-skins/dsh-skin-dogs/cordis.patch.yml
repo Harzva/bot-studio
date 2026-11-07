@@ -1,0 +1,4 @@
+- service: skin-manager
+  register:
+    id: openbot.skin.dogs
+    manifest: ./skin.manifest.json

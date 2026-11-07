@@ -1,0 +1,84 @@
+{
+  "$schema": "https://openbot.harzva.online/schemas/openbot.skin-pack-v1.json",
+  "schemaVersion": "openbot.skin-pack/1",
+  "id": "openbot.skin.cats",
+  "seriesId": "cats",
+  "name": "官方猫咪系列 (OpCat 家族)",
+  "nameI18n": {
+    "zh-CN": "官方猫咪系列 (OpCat 家族)",
+    "en-US": "Official Cat Series (OpCat Family)"
+  },
+  "version": "1.0.0",
+  "badge": "🐱",
+  "category": "animals",
+  "official": true,
+  "author": {
+    "name": "OpenBot Studio",
+    "url": "https://github.com/OpenBot"
+  },
+  "description": "“标志即桌宠，桌宠即标志”；包含极客蓝白、元气暖橘、黑客黑猫、奶盖三花。专为程序员设计的终极陪伴，自带揣手手与抓Bug物理。",
+  "tags": ["cat", "opcat", "mascot", "cyber", "kawaii"],
+  "characters": [
+    {
+      "id": "opcat",
+      "name": "喵码 (极客蓝白猫)",
+      "color": "#075BFF",
+      "badge": "🐱",
+      "note": "OpenBot 官方首席猫咪，科技发光项圈，一爪拍扁所有Bug",
+      "motion": "科技立耳 · 灵动注视 · 揣手手",
+      "physics": {
+        "jellyStiffness": 280,
+        "jellyDamping": 18,
+        "mass": 1.0,
+        "hasLoaf": true,
+        "hasPurr": true,
+        "hasPounce": true
+      }
+    },
+    {
+      "id": "cat-ginger",
+      "name": "大橘 (元气暖橘猫)",
+      "color": "#FF8A00",
+      "badge": "🐾",
+      "note": "大橘为重，代码跑通！阳光般温暖的日常陪伴",
+      "motion": "元气歪头 · 呼噜打哈欠 · 暖萌贴贴",
+      "physics": {
+        "jellyStiffness": 240,
+        "jellyDamping": 16,
+        "mass": 1.25,
+        "hasLoaf": true,
+        "hasPurr": true
+      }
+    },
+    {
+      "id": "cat-tuxedo",
+      "name": "黑客猫 (黑曜礼服)",
+      "color": "#181924",
+      "badge": "🕶️",
+      "note": "黑夜敲代码的神秘极客，白手套配赛博荧光绿眼睛",
+      "motion": "优雅侧目 · 荧光微闪 · 矫健飞扑",
+      "physics": {
+        "jellyStiffness": 300,
+        "jellyDamping": 20,
+        "mass": 0.95,
+        "hasPounce": true
+      }
+    },
+    {
+      "id": "cat-calico",
+      "name": "三花 (奶盖团子)",
+      "color": "#D27939",
+      "badge": "🍡",
+      "note": "焦糖奶香糯米团子，软软糯糯揉一揉写代码更专注",
+      "motion": "软糯呼吸 · 娇羞眨单眼 · 踩奶呼噜",
+      "physics": {
+        "jellyStiffness": 220,
+        "jellyDamping": 15,
+        "mass": 1.15,
+        "hasPurr": true,
+        "hasLoaf": true
+      }
+    }
+  ],
+  "defaultCharacterId": "opcat"
+}

@@ -5,11 +5,17 @@
  */
 (function (root, factory) {
   const produce = typeof module === 'object' && module.exports
-    ? require('./openbot-produce-characters') : root.OpenBotProduce;
-  const api = factory(produce);
+    ? require('./openbot-produce-characters') : (root.OpenBotProduce || (typeof OpenBotProduce !== 'undefined' ? OpenBotProduce : null));
+  let cats = null;
+  if (typeof module === 'object' && module.exports) {
+    try { cats = require('./openbot-cat-characters'); } catch (_) {}
+  } else {
+    cats = root.OpenBotCatProduce || (typeof OpenBotCatProduce !== 'undefined' ? OpenBotCatProduce : null);
+  }
+  const api = factory(produce, cats, root);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.OpenBotCharacters = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (produce) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (produce, initialCats, root) {
   'use strict';
   const tr = (zh, en, params) => {
     const i18n = typeof window === 'object' && window.OpenBotI18n;
@@ -26,6 +32,11 @@
   const faceInk = fallback => cssVar('--ob-avatar-face-ink', fallback);
   const faceLine = fallback => cssVar('--ob-avatar-face-line', fallback);
   const faceAccent = fallback => cssVar('--ob-avatar-mouth-accent', fallback);
+
+  function getCats() {
+    return initialCats || (typeof root !== 'undefined' && root.OpenBotCatProduce) || (typeof window !== 'undefined' ? window.OpenBotCatProduce : null);
+  }
+
   const originalCharacters = [
     { id: 'peek', name: tr('门门', 'Peek'), color: '#2875FF', note: tr('悄悄探头，看看你在忙什么', 'Peeks out quietly to see what you are working on'), motion: tr('探头 · 眨眼', 'Peeking · blink') },
     { id: 'sprout', name: tr('芽芽', 'Sprout'), color: '#99CD45', note: tr('想法正在悄悄发芽', 'An idea is quietly taking root'), motion: tr('叶片轻摇 · 偷看', 'Leaves sway · peek') },
@@ -40,8 +51,36 @@
     { id: 'seed', name: tr('粒粒', 'Seed'), color: '#8EB84B', note: tr('小小一粒，认真生长', 'Small, steady, and growing with care'), motion: tr('轻轻倾身 · 偷看', 'Lean in · peek') },
     { id: 'capsule', name: tr('啵啵', 'Capsule'), color: '#54BFF3', note: tr('听见啦，马上就来', 'Heard you; on my way'), motion: tr('耳朵轻动 · 开心眨眼', 'Ears twitch · happy blink') },
   ];
-  const characters = originalCharacters.concat(produce ? produce.characters : []);
+
+  const characterMap = new Map();
+  const charactersList = [];
   const produceIds = new Set(produce ? produce.characters.map(c => c.id) : []);
+  const catIds = new Set();
+
+  function registerItem(item, isCat) {
+    if (!item || !item.id || characterMap.has(item.id)) return;
+    characterMap.set(item.id, item);
+    charactersList.push(item);
+    if (isCat) catIds.add(item.id);
+  }
+
+  for (const c of originalCharacters) registerItem(c, false);
+  if (produce && Array.isArray(produce.characters)) {
+    for (const c of produce.characters) registerItem(c, false);
+  }
+  const initCats = getCats();
+  if (initCats && Array.isArray(initCats.characters)) {
+    for (const c of initCats.characters) registerItem(c, true);
+  }
+
+  function syncCats() {
+    const currentCats = getCats();
+    if (currentCats && Array.isArray(currentCats.characters)) {
+      for (const c of currentCats.characters) registerItem(c, true);
+    }
+    return charactersList;
+  }
+
   const states = [
     { id: 'idle', label: tr('待机', 'Idle') }, { id: 'thinking', label: tr('思考', 'Thinking') },
     { id: 'peeking', label: tr('偷看', 'Peeking') }, { id: 'done', label: tr('完成', 'Done') },
@@ -163,9 +202,12 @@ ${excited ? `<g class="obf-mouth-idle"><path d="M-6-3Q0-6 6-3Q7 7 0 8Q-6 7-6-3Z"
     return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
   }
   function svg(id = 'peek', options = {}) {
-    if (produceIds.has(id)) return produce.svg(id, options);
-    const index = characters.findIndex(c => c.id === id);
-    const character = characters[index < 0 ? 0 : index];
+    const activeCats = getCats();
+    if (activeCats && (catIds.has(id) || activeCats.characters.some(c => c.id === id))) return activeCats.svg(id, options);
+    if (produceIds.has(id) && produce) return produce.svg(id, options);
+    const charList = syncCats();
+    const index = charList.findIndex(c => c.id === id);
+    const character = charList[index < 0 ? 0 : index];
     const state = states.some(s => s.id === options.state) ? options.state : 'idle';
     const motion = ['off', 'paused'].includes(options.motion) ? options.motion : 'auto';
     const size = Number.isFinite(options.size) ? Math.min(2048, Math.max(12, Math.round(options.size))) : 128;
@@ -176,10 +218,13 @@ ${excited ? `<g class="obf-mouth-idle"><path d="M-6-3Q0-6 6-3Q7 7 0 8Q-6 7-6-3Z"
   }
 
   function setState(element, state) {
+    const activeCats = getCats();
+    if (activeCats && element && element.matches('svg.obc-avatar')) return activeCats.setState(element, state);
     if (produce && element && element.matches('svg.obx-avatar')) return produce.setState(element, state);
     if (!element || !element.matches('svg.obf-avatar')) return false;
     const validState = states.find(s => s.id === state);
-    const character = characters.find(c => c.id === element.dataset.character);
+    const charList = syncCats();
+    const character = charList.find(c => c.id === element.dataset.character);
     if (!validState || !character) return false;
     const label = `${character.name} · ${validState.label}`;
     const title = element.querySelector('title');
@@ -189,5 +234,19 @@ ${excited ? `<g class="obf-mouth-idle"><path d="M-6-3Q0-6 6-3Q7 7 0 8Q-6 7-6-3Z"
     return true;
   }
 
-  return Object.freeze({ characters: Object.freeze(characters.map(Object.freeze)), states: Object.freeze(states.map(Object.freeze)), css: css + (produce ? produce.css : ''), svg, setState });
+  return Object.freeze({
+    get characters() { return syncCats(); },
+    states: Object.freeze(states.map(Object.freeze)),
+    get css() {
+      const activeCats = getCats();
+      return css + (produce ? produce.css : '') + (activeCats ? activeCats.css : '');
+    },
+    svg,
+    setState,
+    registerFamily(family) {
+      if (family && Array.isArray(family.characters)) {
+        for (const c of family.characters) registerItem(c, true);
+      }
+    }
+  });
 });

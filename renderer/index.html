@@ -1808,6 +1808,27 @@ node integrations/channels/weixin.mjs login</code></pre>
 (function(){
 'use strict';
 
+// Dynamic extension loader for Skin Market and animal mascot plugins
+(function(){
+  try {
+    var head = document.head || document.getElementsByTagName('head')[0];
+    if (head) {
+      var link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = 'openbot-skin-market.css';
+      head.appendChild(link);
+      ['openbot-cat-characters.js', 'openbot-skin-registry.js', 'openbot-skin-market.js'].forEach(function(src){
+        var s = document.createElement('script');
+        s.src = src;
+        s.async = false;
+        head.appendChild(s);
+      });
+    }
+  } catch (e) {
+    console.error('Skin market loader error:', e);
+  }
+})();
+
 // Only product copy is localized; Bot content and stable identifiers stay intact.
 function tr(zh, en, params){ return window.OpenBotI18n ? window.OpenBotI18n.t(zh, en, params) : zh; }
 

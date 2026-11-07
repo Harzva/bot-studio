@@ -2,9 +2,10 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {EventEmitter}=require('node:events');
 const {DesktopCompanion,companionView,clampBounds,dockBounds,nearestEdge,petSize}=require('../src/companion-window');
-test('all thirty-two family identities cross the desktop bridge, unknown IDs remain rejected',()=>{
+test('all thirty-eight family identities cross the desktop bridge, unknown IDs remain rejected',()=>{
   const {characters}=require('../renderer/openbot-characters');
-  assert.equal(characters.length,32);
+  assert.equal(characters.length,38);
+  for(const id of ['opcat','cat-ginger','cat-tuxedo','cat-calico','dog-shiba','dog-corgi'])assert.ok(characters.some(c=>c.id===id));
   for(const c of characters){
     const avatar='pal-'+c.id;
     const view=companionView({bots:[{id:'a',avatar,apiKey:'SECRET'}]},[],new Map(),new Map(),new Map());

@@ -150,13 +150,16 @@
   }
   function botStatusBubble(botObj,statusStr,actObj,idleText){
     if(!botObj)return null;
-    var shortName=String(botObj.name||'Bot').slice(0,14);
+    var shortName=String(botObj.name||'Bot');
     var hint=botObj.sessionHint&&typeof botObj.sessionHint==='object'?botObj.sessionHint:null;
     var title=(hint&&hint.topic)?String(hint.topic):shortName;
+    title=title.replace(/ · (需要查看|待审批|执行中|思考中|已完成).*$/,'').trim();
+    if([...title].length>22)title=[...title].slice(0,21).join('')+'…';
     var detail=(hint&&hint.detail)?String(hint.detail):'';
     var waiting=actObj&&isCount(actObj.waitingCount)?actObj.waitingCount:0;
     var active=actObj&&isCount(actObj.activeCount)?actObj.activeCount:0;
     var tasks=actObj&&isCount(actObj.taskCount)?actObj.taskCount:0;
+    var isCat=typeof botObj.avatar==='string'&&(botObj.avatar.includes('cat')||botObj.avatar.includes('opcat'));
     if(statusStr==='waiting'||waiting>0){
       return {
         tone:'waiting',
@@ -168,7 +171,7 @@
       return {
         tone:'error',
         title:'❗ '+title,
-        sub:detail||(tr('需要查看 · 点击进入会话','Needs attention · Click to open'))
+        sub:detail||(isCat?tr('🐱 抓到小Bug已被按住 · 点击查看','Caught bug · Click to inspect'):tr('需要查看 · 点击进入会话','Needs attention · Click to open'))
       };
     }
     if(statusStr==='working'||statusStr==='running'||active>0){
@@ -353,16 +356,34 @@
         if(isMuted())return;
         var c=getCtx();if(!c)return;
         try{
+          var now=c.currentTime;
+          var osc1=c.createOscillator(),osc2=c.createOscillator(),gain=c.createGain();
+          osc1.type='sine';osc1.frequency.setValueAtTime(32,now);
+          osc1.frequency.linearRampToValueAtTime(38,now+0.15);
+          osc1.frequency.linearRampToValueAtTime(30,now+0.32);
+          osc2.type='triangle';osc2.frequency.setValueAtTime(64,now);
+          osc2.frequency.linearRampToValueAtTime(72,now+0.15);
+          gain.gain.setValueAtTime(0.045,now);
+          gain.gain.exponentialRampToValueAtTime(0.001,now+0.35);
+          osc1.connect(gain);osc2.connect(gain);gain.connect(c.destination);
+          osc1.start(now);osc2.start(now);osc1.stop(now+0.35);osc2.stop(now+0.35);
+        }catch(_){}
+      },
+      meow:function(){
+        if(isMuted())return;
+        var c=getCtx();if(!c)return;
+        try{
           var osc=c.createOscillator(),gain=c.createGain();
           var now=c.currentTime;
-          osc.type='triangle';
-          osc.frequency.setValueAtTime(140,now);
-          osc.frequency.linearRampToValueAtTime(180,now+0.1);
-          osc.frequency.linearRampToValueAtTime(130,now+0.2);
-          gain.gain.setValueAtTime(0.035,now);
-          gain.gain.exponentialRampToValueAtTime(0.001,now+0.22);
+          osc.type='sine';
+          osc.frequency.setValueAtTime(680,now);
+          osc.frequency.exponentialRampToValueAtTime(840,now+0.08);
+          osc.frequency.exponentialRampToValueAtTime(560,now+0.25);
+          gain.gain.setValueAtTime(0.001,now);
+          gain.gain.linearRampToValueAtTime(0.04,now+0.04);
+          gain.gain.exponentialRampToValueAtTime(0.001,now+0.26);
           osc.connect(gain);gain.connect(c.destination);
-          osc.start(now);osc.stop(now+0.22);
+          osc.start(now);osc.stop(now+0.26);
         }catch(_){}
       },
       chime:function(){
@@ -651,19 +672,27 @@
           mochi.vtx+=Math.max(-2.0,Math.min(2.0,mvx*0.10));
           mochi.rubDist+=dist;
           mochi.kick();
-          if(mochi.rubDist>165&&Date.now()-lastTouch>600){
+          if(mochi.rubDist>155&&Date.now()-lastTouch>600){
             mochi.rubDist=0;
             markUserActivity();
             if(api&&typeof api.attention==='function')api.attention('stroke');
-            sound.purr();
+            var isChin=ny>0.15;
+            var isCatPet=view&&view.bot&&typeof view.bot.avatar==='string'&&(view.bot.avatar.includes('cat')||view.bot.avatar.includes('opcat'));
+            if(isCatPet){
+              sound.purr();
+              if(isChin)sound.meow();
+            }else{
+              sound.purr();
+            }
             lastTouch=Date.now();
-            mochi.vsy=-0.18;
-            mochi.vskew+=6;
+            mochi.vsy=-0.20;
+            mochi.vskew+=5;
             mochi.kick();
             reactionUntil=Date.now()+1800;
             touchEl.dataset.pose='pet';
             if(window.OpenBotAvatars&&holderEl)window.OpenBotAvatars.setExpression(holderEl.querySelector('.ob-avatar'),'pet');
-            renderReminders(tr('♥ 唔~ 软乎乎好舒服呀~','♥ Mmm~ Soft and cozy~'),tr('✨ 被摸头啦，开心~','✨ Happy head pats~'),'♥');
+            var petText=isCatPet?(isChin?tr('🐱 呼噜呼噜… 挠下巴最舒服啦~','🐱 Purr purr... Chin scratch feels best~'):tr('🐾 踩奶踩奶！元气充能完毕~','🐾 Kneading! Full of cat energy~')):(isChin?tr('♥ 挠挠下巴，软乎乎好舒服~','♥ Chin rubs, so soft and cozy~'):tr('♥ 唔~ 软乎乎好舒服呀~','♥ Mmm~ Soft and cozy~'));
+            renderReminders(petText,tr('✨ 伙伴被摸头啦，超开心~','✨ Partner is petted, so happy~'),'♥');
             clearTimeout(reactionTimer);
             reactionTimer=setTimeout(function(){render();},1850);
           }
@@ -840,6 +869,12 @@
     });
   });
   $('pet-open').addEventListener('click',function(){performAction('open');});
+  if($('pet-skin-market')){
+    $('pet-skin-market').addEventListener('click',function(){
+      more.open=false;
+      performAction('open');
+    });
+  }
   $('pet-hide').addEventListener('click',function(){performAction('hide');});
   document.addEventListener('keydown',function(e){
     markUserActivity();

@@ -1,0 +1,4 @@
+- service: skin-manager
+  register:
+    id: openbot.skin.shapes
+    manifest: ./skin.manifest.json
