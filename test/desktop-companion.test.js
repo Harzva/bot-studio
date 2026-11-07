@@ -25,7 +25,7 @@ test('desktop snapshot is a whitelist and reflects live work while main window i
 test('disconnected monitor and negative monitor coordinates stay reachable',()=>{
   const displays=[{workArea:{x:-1440,y:0,width:1440,height:900}},{workArea:{x:0,y:0,width:1200,height:800}}];
   assert.equal(clampBounds({x:-3000,y:3000},displays).x,-1440);
-  const b=clampBounds({x:-100,y:-20},displays);assert.equal(b.x,-400);assert.equal(b.y,0);
+  const b=clampBounds({x:-100,y:-20},displays);assert.equal(b.x,-280);assert.equal(b.y,0);
 });
 test('only pet window IPC may open or hide it; enabled and position survive restart',()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ob-desktop-pet-'));const handles=new Map();let opens=0;
@@ -49,7 +49,7 @@ test('only pet window IPC may open or hide it; enabled and position survive rest
 
 test('four edges respect the work area, orientation, expansion and small displays',()=>{
   const area={x:-1200,y:30,width:1200,height:770}, displays=[{workArea:area}];
-  const start={x:-800,y:300,width:400,height:148};
+  const start={x:-800,y:300,width:280,height:148};
   for(const edge of ['left','right','top','bottom']){
     const compact=dockBounds(start,displays,edge,false), expanded=dockBounds(compact,displays,edge,true);
     for(const b of [compact,expanded]){
@@ -66,7 +66,7 @@ test('four edges respect the work area, orientation, expansion and small display
   assert.equal(nearestEdge(start,displays),'free');
   const tiny=dockBounds(start,[{workArea:{x:0,y:0,width:240,height:200}}],'right',true);
   assert.deepEqual(tiny,{x:0,y:0,width:240,height:200});
-  assert.deepEqual(dockBounds({x:-4000,y:8000},[{workArea:{x:0,y:30,width:1000,height:700}}],'bottom'),{x:0,y:582,width:400,height:148});
+  assert.deepEqual(dockBounds({x:-4000,y:8000},[{workArea:{x:0,y:30,width:1000,height:700}}],'bottom'),{x:0,y:582,width:280,height:148});
 });
 
 test('activity counts stay scoped to selected Bot and expose no task or approval content',()=>{
@@ -172,4 +172,75 @@ test('pinned desktop pet overrides activeId and persists pinned botId and avatar
     const unpinned=restored.setEnabled(false,null);
     assert.equal(unpinned.enabled,false);assert.equal(Object.hasOwn(unpinned,'botId'),false);
   }finally{pet?.dispose();restored?.dispose();fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('dual pinned desktop pets persist up to two pets, expose secondaryBot, and unpin individually',()=>{
+  const state={activeId:'a',primaryBotId:'a',bots:[
+    {id:'a',name:'HarvisBrain',avatar:'pal-tuantuan'},
+    {id:'b',name:'长期任务 Codex',avatar:'pal-ghost'},
+    {id:'c',name:'DeepSeek',avatar:'pal-peek'}
+  ]};
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ob-pet-dual-'));
+  const handles=new Map();
+  let openedBot=null;
+  class Window extends EventEmitter{
+    constructor(options){super();this.bounds={...options};this.webContents=new EventEmitter();this.webContents.mainFrame={};this.webContents.send=()=>{};this.webContents.setWindowOpenHandler=()=>{};}
+    isDestroyed(){return !!this.dead;}loadFile(){}showInactive(){}getBounds(){return this.bounds;}setPosition(x,y){this.bounds={...this.bounds,x,y};}
+    setBounds(bounds){this.bounds={...bounds};this.emit('move');}destroy(){this.dead=true;this.emit('closed');}
+  }
+  let pet;
+  try{
+    pet=new DesktopCompanion({dir,root:'/app',BrowserWindow:Window,screen:{getAllDisplays:()=>[{workArea:{x:0,y:0,width:1200,height:800}}]},ipcMain:{handle:(name,fn)=>handles.set(name,fn)},
+      getView:()=>companionView(state,[],new Map(),new Map(),new Map(),pet?.pinnedConfig()),openMain:id=>{openedBot=id;},changed:()=>{}});
+    pet.setEnabled(true,{botId:'a',avatar:'pal-tuantuan',action:'pin'});
+    const s2=pet.setEnabled(true,{botId:'b',avatar:'pal-ghost',action:'pin'});
+    assert.deepEqual(s2.pinnedBotIds,['a','b']);
+    assert.equal(pet.view().bot.id,'a');
+    assert.equal(pet.view().secondaryBot.id,'b');
+    assert.equal(pet.view().secondaryBot.avatar,'pal-ghost');
+    handles.get('companion:pet-open')({sender:pet.window.webContents,senderFrame:pet.window.webContents.mainFrame},'b');
+    assert.equal(openedBot,'b');
+    const s3=pet.setEnabled(true,{botId:'a',action:'unpin'});
+    assert.equal(s3.enabled,true);
+    assert.deepEqual(s3.pinnedBotIds,['b']);
+    assert.equal(pet.view().bot.id,'b');
+    assert.equal(pet.view().secondaryBot,null);
+    const s4=pet.setEnabled(true,{botId:'b',action:'unpin'});
+    assert.equal(s4.enabled,false);
+  }finally{pet?.dispose();fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('separate pet windows receive their own session and activity and reject another frame',()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ob-pet-window-scope-')),handles=new Map(),opened=[];
+  const state={activeId:'a',primaryBotId:'a',bots:[{id:'a',name:'Alpha',avatar:'orbit'},{id:'b',name:'Beta',avatar:'peek'}]};
+  const hints={a:{topic:'Alpha session',detail:'Alpha reply',messageCount:2},b:{topic:'Beta session',detail:'Beta reply',messageCount:5}};
+  const live=new AbortController();live.botId='b';live.companionReceived=true;
+  class Window extends EventEmitter{
+    constructor(options){super();this.bounds={...options};this.webContents=new EventEmitter();this.webContents.mainFrame={};this.webContents.send=()=>{};this.webContents.setWindowOpenHandler=()=>{};}
+    isDestroyed(){return !!this.dead;}loadFile(){}showInactive(){}getBounds(){return this.bounds;}
+    setBounds(bounds){this.bounds={...bounds};this.emit('move');}destroy(){this.dead=true;this.emit('closed');}
+  }
+  let pet;
+  try{
+    pet=new DesktopCompanion({dir,root:'/app',BrowserWindow:Window,screen:{getAllDisplays:()=>[{workArea:{x:0,y:0,width:1200,height:800}}]},
+      ipcMain:{handle:(name,fn)=>handles.set(name,fn)},getView:()=>companionView(state,[{botId:'b',status:'running'}],new Map([['run-b',live]]),new Map(),new Map(),{...pet?.pinnedConfig(),sessionHints:hints}),
+      openMain:id=>opened.push(id),changed:()=>{}});
+    pet.setEnabled(true,{botId:'a',avatar:'orbit',action:'pin'});
+    pet.setEnabled(true,{botId:'b',avatar:'peek',action:'pin'});
+    assert.ok(pet.window);assert.ok(pet.secondaryWindow);assert.notEqual(pet.window,pet.secondaryWindow);
+    const event=window=>({sender:window.webContents,senderFrame:window.webContents.mainFrame});
+    const primary=event(pet.window),secondary=event(pet.secondaryWindow),snapshot=handles.get('companion:pet-state');
+    assert.equal(snapshot(primary).slot,'primary');assert.equal(snapshot(primary).bot.id,'a');
+    assert.deepEqual(snapshot(primary).bot.sessionHint,hints.a);assert.equal(snapshot(primary).activity.taskCount,0);
+    assert.equal(snapshot(secondary).slot,'secondary');assert.equal(snapshot(secondary).bot.id,'b');
+    assert.deepEqual(snapshot(secondary).bot.sessionHint,hints.b);assert.equal(snapshot(secondary).activity.taskCount,1);
+    // The secondary Bot owns both the running task and the live reply.
+    assert.equal(snapshot(secondary).presence.activeCount,2);assert.equal(snapshot(secondary).secondaryBot,null);
+    assert.throws(()=>snapshot({...secondary,senderFrame:{}}),/拒绝/);
+    handles.get('companion:pet-open')(secondary);assert.deepEqual(opened,['b']);
+    handles.get('companion:pet-hide')(secondary);
+    assert.deepEqual(pet.status().pinnedBotIds,['a']);assert.equal(pet.status().enabled,true);
+    assert.equal(pet.secondaryWindow,null);assert.equal(snapshot(primary).bot.id,'a');
+    assert.throws(()=>snapshot(secondary),/拒绝/);
+  }finally{pet?.dispose();fs.rmSync(dir,{recursive:true,force:true});}
 });

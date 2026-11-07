@@ -10554,8 +10554,22 @@ function wireBridge(){
   if (bridge.desktopCompanionStatus) bridge.desktopCompanionStatus().then(applyDesktopCompanionStatus).catch(function(){});
   if (bridge.onDesktopCompanionChanged) bridge.onDesktopCompanionChanged(applyDesktopCompanionStatus);
   if (bridge.onCompanionOpenBot) bridge.onCompanionOpenBot(function(value){
-    if (value && value.botId && botById(value.botId)) state.activeId=value.botId;
-    state.view='chat'; closeOrgDrawer(); renderAll(); $('#chat-input').focus();
+    if (value && value.botId && botById(value.botId)) {
+      if (state.botMode === 'jarvis' && value.botId !== (jarvisPrimary() && jarvisPrimary().id)) {
+        state.botMode = 'all'; state.orgMinimal = false;
+      } else if (state.botMode === 'space') {
+        var proj = botScopeProjection();
+        if (!proj.visibleBots.some(function(b){ return b.id === value.botId; })) {
+          state.botMode = 'all'; state.orgMinimal = false;
+        }
+      }
+      state.activeId = value.botId;
+      save();
+    }
+    state.view='chat'; state.configOpen=false; closeOrgDrawer(); renderAll();
+    var msgBox = $('#messages');
+    if (msgBox) msgBox.scrollTop = msgBox.scrollHeight;
+    if ($('#chat-input')) $('#chat-input').focus();
   });
   // Keep revocations for this renderer lifetime: delayed IPC delivery must not
   // recreate a user message or pending save after its cleanup ACK. At capacity,

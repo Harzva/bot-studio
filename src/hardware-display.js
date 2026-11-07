@@ -95,6 +95,7 @@ class HardwareDisplay extends EventEmitter {
       ...(second ? {
         secondaryAvatar: second.avatar || 'orbit',
         secondaryColor: second.color || undefined,
+        secondaryName: second.name || 'OpenBot',
         secondaryPose: secondPose
       } : {})
     } : null;

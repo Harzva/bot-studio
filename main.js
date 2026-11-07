@@ -1052,7 +1052,18 @@ function finishCompanionRun(streamId, controller) {
 
 function openCompanionBot(botId) {
   if (botId && !currentState.bots.some(bot => bot.id === botId)) return;
-  if (botId) { currentState.activeId = botId; store.save(currentState); syncReplySpeechContext(); }
+  if (botId) {
+    currentState.activeId = botId;
+    if (currentState.botMode === 'jarvis' && botId !== currentState.primaryBotId) {
+      currentState.botMode = 'all';
+      currentState.orgMinimal = false;
+    } else if (currentState.botMode === 'space') {
+      currentState.botMode = 'all';
+      currentState.orgMinimal = false;
+    }
+    store.save(currentState);
+    syncReplySpeechContext();
+  }
   if (!win || win.isDestroyed()) createWindow();
   if (win.isMinimized()) win.restore();
   win.show(); win.focus();
@@ -7497,8 +7508,48 @@ app.whenReady().then(async () => {
     if (win && !win.isDestroyed()) win.webContents.send('channel:message', m);
   });
 
+  const buildCompanionSessionHints = () => {
+    const hints = {};
+    const bots = Array.isArray(currentState?.bots) ? currentState.bots : [];
+    const taskList = Array.isArray(board?.tasks) ? board.tasks : [];
+    const cleanLine = (text, max = 26) => {
+      const s = String(text || '')
+        .replace(/```[\s\S]*?```/g, ' ')
+        .replace(/[`#*>\[\]]+/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!s) return '';
+      return [...s].length > max ? [...s].slice(0, max).join('') + '…' : s;
+    };
+    for (const b of bots) {
+      if (!b || !b.id) continue;
+      const msgs = Array.isArray(b.messages) ? b.messages : [];
+      const lastUser = [...msgs].reverse().find(m => m && typeof m === 'object' && m.role === 'user' && typeof m.text === 'string' && m.text.trim());
+      const lastBot = [...msgs].reverse().find(m => m && typeof m === 'object' && (m.role === 'bot' || m.role === 'assistant') && typeof m.text === 'string' && m.text.trim());
+      const activeTask = taskList.find(t => t && t.botId === b.id && ['running', 'queued'].includes(t.status));
+      const userLine = cleanLine(lastUser?.text, 22);
+      const botLine = cleanLine(lastBot?.text, 26);
+      const taskLine = cleanLine(activeTask?.title || activeTask?.name || '', 22);
+      let topic = taskLine || userLine || '';
+      if (topic && [...topic].length <= 4 && botLine) {
+        topic = `${b.name} · ${cleanLine(botLine, 16)}`;
+      } else if (topic) {
+        topic = `${b.name} · ${topic}`;
+      } else if (botLine) {
+        topic = `${b.name} · ${cleanLine(botLine, 16)}`;
+      } else {
+        topic = `${b.name}`;
+      }
+      hints[b.id] = {
+        topic,
+        detail: botLine || (userLine ? `最新提问：${userLine}` : ''),
+        messageCount: msgs.length
+      };
+    }
+    return hints;
+  };
   const currentCompanionView = () => companionView(currentState, board ? board.tasks : [], streams, approvals, companionOutcomes,
-    desktopCompanion ? desktopCompanion.pinnedConfig() : null);
+    desktopCompanion ? { ...desktopCompanion.pinnedConfig(), sessionHints: buildCompanionSessionHints() } : null);
   desktopCompanion = new DesktopCompanion({ BrowserWindow, screen, ipcMain, root: __dirname, dir: app.getPath('userData'), language: appearance.activeLanguage,
     getView: currentCompanionView,
     openMain: openCompanionBot, changed: status => {

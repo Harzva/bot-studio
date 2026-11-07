@@ -38,6 +38,17 @@
     </header>
 
     <section class="pet-main" aria-label="伙伴状态" data-i18n-aria-label-zh="伙伴状态" data-i18n-aria-label-en="Companion status">
+      <div id="pet-bubble-stage" class="pet-bubble-stage">
+        <button id="pet-bubble-primary" class="pet-bubble" type="button" hidden title="点击跳转到对应会话">
+          <span id="pet-bubble-title" class="pet-bubble-title"></span>
+          <span id="pet-bubble-sub" class="pet-bubble-sub"></span>
+        </button>
+        <span id="pet-interact-badge" class="pet-interact-badge" hidden></span>
+        <button id="pet-bubble-secondary" class="pet-bubble" type="button" hidden title="点击跳转到对应会话">
+          <span id="pet-bubble-secondary-title" class="pet-bubble-title"></span>
+          <span id="pet-bubble-secondary-sub" class="pet-bubble-sub"></span>
+        </button>
+      </div>
       <button id="pet-touch" class="pet-touch" type="button" aria-label="摸摸伙伴"
         data-i18n-aria-label-zh="摸摸伙伴" data-i18n-aria-label-en="Pet your companion">
         <span id="pet-avatar"></span>

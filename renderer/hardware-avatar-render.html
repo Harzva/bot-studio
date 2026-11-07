@@ -164,15 +164,78 @@
       height: 132px;
       filter: none !important;
     }
-    #pet-avatar-secondary[hidden] {
+    #pet-avatar-secondary[hidden],
+    #hw-pet-bubble[hidden],
+    #hw-pet-badge[hidden] {
       display: none !important;
+    }
+    html[data-hardware-avatar-profile="avatar-only"] .hardware-avatar-screen .pet-touch.ob-companion-pet {
+      position: relative;
+    }
+    .hw-pet-bubble {
+      position: absolute;
+      top: 6px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: 150px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: #1e2430;
+      color: #ffffff;
+      border: 1.5px solid #3b4459;
+      font-size: 10.5px;
+      font-weight: 700;
+      line-height: 1.25;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      z-index: 6;
+      pointer-events: none;
+    }
+    .hw-pet-bubble[data-tone="waiting"],
+    .hw-pet-bubble[data-tone="error"] {
+      background: #c81e2b;
+      border-color: #ff6b78;
+      color: #ffffff;
+    }
+    .hw-pet-bubble[data-tone="working"],
+    .hw-pet-bubble[data-tone="thinking"] {
+      background: #1d4ed8;
+      border-color: #60a5fa;
+      color: #ffffff;
+    }
+    .hw-pet-bubble[data-tone="done"] {
+      background: #15803d;
+      border-color: #4ade80;
+      color: #ffffff;
+    }
+    .hw-pet-badge {
+      position: absolute;
+      top: 42px;
+      left: 50%;
+      transform: translateX(-50%);
+      min-width: 24px;
+      height: 24px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: #ff3b66;
+      color: #ffffff;
+      border: 2px solid #ffffff;
+      font-size: 13px;
+      font-weight: 800;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 6;
+      pointer-events: none;
     }
     html[data-hardware-avatar-profile="avatar-only"][data-dual-pets="true"] .hardware-avatar-screen .pet-touch.ob-companion-pet {
       display: flex;
       align-items: center;
       justify-content: center;
       gap: 2px;
-      padding: 0 2px;
+      padding: 18px 2px 0;
     }
     html[data-hardware-avatar-profile="avatar-only"][data-dual-pets="true"] .hardware-avatar-screen #pet-avatar,
     html[data-hardware-avatar-profile="avatar-only"][data-dual-pets="true"] .hardware-avatar-screen #pet-avatar-secondary {
@@ -226,6 +289,8 @@
     </header>
     <section id="pet-stage" class="ob-companion-stage" data-pose="idle" aria-hidden="true">
       <div id="pet-touch" class="pet-touch ob-companion-pet" data-pose="idle">
+        <div id="hw-pet-bubble" class="hw-pet-bubble" hidden></div>
+        <span id="hw-pet-badge" class="hw-pet-badge" hidden></span>
         <span id="pet-avatar"></span>
         <span id="pet-avatar-secondary" hidden></span>
       </div>

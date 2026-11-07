@@ -87,7 +87,8 @@
     var isDual = Boolean(secondaryAvatarId && secondHolder);
     document.documentElement.dataset.dualPets = isDual ? 'true' : 'false';
     document.body.dataset.dualPets = isDual ? 'true' : 'false';
-    activeRenderState = { pose: pose, avatarId: avatarId, profile: profile, isDual: isDual, secondaryPose: secondaryPose, secondaryAvatarId: secondaryAvatarId };
+    var secondaryName = config.secondaryName ? String(config.secondaryName) : (secondaryAvatarId ? avatars.label(secondaryAvatarId) : 'Bot');
+    activeRenderState = { pose: pose, avatarId: avatarId, name: name, profile: profile, isDual: isDual, secondaryPose: secondaryPose, secondaryAvatarId: secondaryAvatarId, secondaryName: secondaryName };
     nameElement.textContent = name;
     statusElement.textContent = status;
     touch.dataset.pose = pose;
@@ -278,27 +279,111 @@
     var svg = avatar.querySelector('svg.obf-avatar, svg.obx-avatar');
     if (svg) svg.setAttribute('data-state', svgState);
     avatar.style.transformOrigin = '50% 62%';
-    avatar.style.transform = 'translate(' + step.tx + 'px, ' + step.ty + 'px) rotate(' + step.rot + 'deg) scale(' + step.sx + ', ' + step.sy + ')';
+    avatar.style.setProperty('transform', 'translate(' + step.tx + 'px, ' + step.ty + 'px) rotate(' + step.rot + 'deg) scale(' + step.sx + ', ' + step.sy + ')', 'important');
     avatar.style.setProperty('--ob-look-x', step.lx + 'px');
     avatar.style.setProperty('--ob-look-y', step.ly + 'px');
+    Array.prototype.forEach.call(avatar.querySelectorAll('.obf-body, .obx-body'), function (body) {
+      body.style.setProperty('transform', 'translate(0px, 0px) scale(1, 1)', 'important');
+    });
     Array.prototype.forEach.call(avatar.querySelectorAll('.obf-face-sway, .obx-face, .ob-face'), function (face) {
       face.style.transformOrigin = '64px 74px';
-      face.style.transform = 'translate(' + (step.lx * 0.85).toFixed(2) + 'px, ' + (step.ly * 0.85).toFixed(2) + 'px) rotate(' + (step.rot * 0.45).toFixed(2) + 'deg)';
+      face.style.setProperty('transform', 'translate(' + (step.lx * 0.95).toFixed(2) + 'px, ' + (step.ly * 0.95).toFixed(2) + 'px) rotate(' + (step.rot * 0.5).toFixed(2) + 'deg)', 'important');
     });
     Array.prototype.forEach.call(avatar.querySelectorAll('.obf-gaze, .obx-pupil'), function (pupil) {
-      pupil.style.transform = 'translate(' + (step.lx * 0.65).toFixed(2) + 'px, ' + (step.ly * 0.65).toFixed(2) + 'px)';
+      pupil.style.setProperty('transform', 'translate(' + (step.lx * 0.85).toFixed(2) + 'px, ' + (step.ly * 0.85).toFixed(2) + 'px)', 'important');
     });
-    Array.prototype.forEach.call(avatar.querySelectorAll('.obf-eye, .obx-eye-idle, .ob-face-open'), function (eye) {
-      eye.style.transformBox = 'fill-box';
-      eye.style.transformOrigin = 'center';
-      eye.style.transform = step.blink < 1 ? 'scaleY(' + step.blink + ')' : '';
+    Array.prototype.forEach.call(avatar.querySelectorAll('.obf-eye-lid, .obx-lid'), function (lid) {
+      lid.style.transformBox = 'fill-box';
+      lid.style.transformOrigin = 'center';
+      lid.style.setProperty('transform', step.blink < 1 ? 'scaleY(' + step.blink + ')' : 'scaleY(1)', 'important');
     });
     Array.prototype.forEach.call(avatar.querySelectorAll('.obf-spark, .obx-spark'), function (spark) {
-      spark.style.opacity = step.spark ? String(step.spark) : '';
+      spark.style.setProperty('display', step.spark ? 'inline' : 'none', 'important');
+      spark.style.setProperty('opacity', step.spark ? String(step.spark) : '0', 'important');
       spark.style.transformBox = 'fill-box';
       spark.style.transformOrigin = 'center';
-      spark.style.transform = step.spark ? 'scale(1.18) rotate(' + (stepIndex * 18) + 'deg)' : '';
+      spark.style.setProperty('transform', step.spark ? 'scale(1.22) rotate(' + (stepIndex * 18) + 'deg)' : 'scale(1)', 'important');
     });
+  }
+
+  function applyHardwareOverlays(stepIndex) {
+    var bubbleEl = document.getElementById('hw-pet-bubble');
+    var badgeEl = document.getElementById('hw-pet-badge');
+    if (!bubbleEl || !badgeEl) return;
+    if (activeRenderState.profile !== 'avatar-only') {
+      bubbleEl.hidden = true;
+      badgeEl.hidden = true;
+      return;
+    }
+    var poseA = activeRenderState.pose || 'idle';
+    var poseB = activeRenderState.secondaryPose || 'idle';
+    var nameA = String(activeRenderState.name || 'OpenBot').slice(0, 8);
+    var nameB = String(activeRenderState.secondaryName || '伙伴').slice(0, 8);
+    var tone = 'chat', text = '', badge = '';
+    if (poseA === 'waiting' || poseB === 'waiting') {
+      tone = 'waiting';
+      text = '⚠️ ' + (poseA === 'waiting' ? nameA : nameB) + ' · 待审批!';
+      badge = '!';
+    } else if (poseA === 'error' || poseA === 'interrupted' || poseB === 'error' || poseB === 'interrupted') {
+      tone = 'error';
+      text = '❗ ' + (poseA === 'error' || poseA === 'interrupted' ? nameA : nameB) + ' · 需查看';
+      badge = '!';
+    } else if (poseA === 'working' || poseB === 'working' || poseA === 'thinking' || poseB === 'thinking' || poseA === 'queued' || poseB === 'queued') {
+      tone = 'working';
+      var busyName = (poseA === 'working' || poseA === 'thinking' || poseA === 'queued') ? nameA : nameB;
+      text = '⚡ ' + busyName + ' · 执行中…';
+      badge = '⚡';
+    } else if (poseA === 'done' || poseB === 'done') {
+      tone = 'done';
+      var doneName = poseA === 'done' ? nameA : nameB;
+      text = '✅ ' + doneName + ' · 已完成!';
+      badge = '✨';
+    } else if (activeRenderState.isDual) {
+      if (stepIndex < 4) {
+        text = '👀 ' + nameA + ' & ' + nameB;
+        badge = '';
+      } else if (stepIndex < 8) {
+        text = stepIndex < 6 ? '💬 嘿，一起盯任务!' : '♪ 收到！随时待命';
+        badge = '💬';
+      } else if (stepIndex < 13) {
+        text = '♥ 贴贴充能 · 元气满满';
+        badge = '♥';
+      } else if (stepIndex < 17) {
+        text = '🎵 欢快蹦跶 · 效率加倍';
+        badge = '♪';
+      } else if (stepIndex < 21) {
+        text = '🏃 你追我赶 · 活力守护';
+        badge = '✨';
+      } else {
+        text = '🔔 双宠待命 · OpenBot';
+        badge = '';
+      }
+    } else {
+      if (stepIndex >= 4 && stepIndex < 10) {
+        text = '✨ ' + nameA + ' · 元气满满';
+      } else if (stepIndex >= 10 && stepIndex < 15) {
+        text = '👀 ' + nameA + ' · 盯任务中';
+      } else if (stepIndex >= 16 && stepIndex < 20) {
+        text = '♥ ' + nameA + ' · 贴心陪伴';
+      } else {
+        text = '🔔 ' + nameA + ' · 待命中';
+      }
+    }
+    if (text) {
+      bubbleEl.hidden = false;
+      bubbleEl.dataset.tone = tone;
+      bubbleEl.textContent = text;
+    } else {
+      bubbleEl.hidden = true;
+    }
+    if (activeRenderState.isDual && badge) {
+      badgeEl.hidden = false;
+      badgeEl.textContent = badge;
+      var popScale = (stepIndex % 2 === 0) ? 1.08 : 0.94;
+      badgeEl.style.transform = 'translateX(-50%) translateY(' + (stepIndex % 2 === 0 ? '-3px' : '1px') + ') scale(' + popScale + ')';
+    } else {
+      badgeEl.hidden = true;
+    }
   }
 
   function applyChoreography(timeMs) {
@@ -312,11 +397,13 @@
       var dFrame = dualChoreography[dIndex];
       applyStepToAvatar(avatar, dFrame.a, activeRenderState.pose || 'idle', dIndex);
       if (secondAvatar) applyStepToAvatar(secondAvatar, dFrame.b, activeRenderState.secondaryPose || 'idle', dIndex);
+      applyHardwareOverlays(dIndex);
       return;
     }
     var stepIndex = Math.max(0, Math.round(timeMs / 125)) % idleChoreography.length;
     var step = idleChoreography[stepIndex];
     applyStepToAvatar(avatar, step, activeRenderState.pose || 'idle', stepIndex);
+    applyHardwareOverlays(stepIndex);
   }
 
   function setTime(milliseconds) {
