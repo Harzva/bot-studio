@@ -1,0 +1,44 @@
+{
+  "$schema": "https://openbot.harzva.online/schemas/openbot.skin-pack-v1.json",
+  "schemaVersion": "openbot.skin-pack/1",
+  "id": "openbot.skin.fruits",
+  "seriesId": "fruits",
+  "name": "鲜美果蔬系列 (果蔬乐园)",
+  "nameI18n": {
+    "zh-CN": "鲜美果蔬系列 (果蔬乐园)",
+    "en-US": "Produce Series (Fruit & Veggie)"
+  },
+  "version": "1.0.0",
+  "badge": "🍓",
+  "category": "produce",
+  "official": true,
+  "author": {
+    "name": "OpenBot Studio",
+    "url": "https://github.com/OpenBot"
+  },
+  "description": "20 个鲜艳多汁的角色（草莓、桃子、香蕉、柠檬、蓝莓、闪闪、冻冻等），萌趣活泼，日常任务轻松愉快。",
+  "tags": ["fruit", "vegetable", "nature", "colorful"],
+  "characters": [
+    { "id": "strawberry", "name": "莓莓", "color": "#F5354A" },
+    { "id": "peach", "name": "桃桃", "color": "#FF8277" },
+    { "id": "banana", "name": "蕉蕉", "color": "#FFD324" },
+    { "id": "lemon", "name": "柠柠", "color": "#FFE22C" },
+    { "id": "pear", "name": "梨梨", "color": "#B8DD39" },
+    { "id": "watermelon", "name": "瓜瓜", "color": "#FF535C" },
+    { "id": "pineapple", "name": "菠菠", "color": "#FFB911" },
+    { "id": "blueberry", "name": "蓝蓝", "color": "#414DC8" },
+    { "id": "eggplant", "name": "茄茄", "color": "#7827A4" },
+    { "id": "chili", "name": "椒椒", "color": "#F4243E" },
+    { "id": "carrot", "name": "卜卜", "color": "#FF861C" },
+    { "id": "mushroom", "name": "菇菇", "color": "#F22D42" },
+    { "id": "peas", "name": "豌豌", "color": "#AADC42" },
+    { "id": "broccoli", "name": "西兰兰", "color": "#15985B" },
+    { "id": "garlic", "name": "蒜蒜", "color": "#F7F0DF" },
+    { "id": "pumpkin", "name": "南南", "color": "#FF951C" },
+    { "id": "cloud", "name": "云朵", "color": "#91C1FF" },
+    { "id": "bolt", "name": "闪闪", "color": "#1462FF" },
+    { "id": "jelly", "name": "冻冻", "color": "#42DEBE" },
+    { "id": "ink", "name": "墨墨", "color": "#292B31" }
+  ],
+  "defaultCharacterId": "strawberry"
+}

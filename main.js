@@ -1050,12 +1050,62 @@ function finishCompanionRun(streamId, controller) {
 
 function openCompanionBot(botId) {
   if (botId && !currentState.bots.some(bot => bot.id === botId)) return;
-  if (botId) { currentState.activeId = botId; store.save(currentState); syncReplySpeechContext(); }
+  if (botId) {
+    currentState.activeId = botId;
+    if (currentState.botMode === 'jarvis' && botId !== currentState.primaryBotId) {
+      currentState.botMode = 'all';
+      currentState.orgMinimal = false;
+    } else if (currentState.botMode === 'space') {
+      currentState.botMode = 'all';
+      currentState.orgMinimal = false;
+    }
+    store.save(currentState);
+    syncReplySpeechContext();
+  }
   if (!win || win.isDestroyed()) createWindow();
   if (win.isMinimized()) win.restore();
   win.show(); win.focus();
   const notify = () => sendWorkbench('companion:open-bot', { botId: botId || null });
   if (win.webContents.isLoadingMainFrame()) win.webContents.once('did-finish-load', notify); else notify();
+}
+
+function feedCompanionBot(botId, fileData) {
+  if (!fileData) return;
+  const targetId = botId || currentState.activeId || (currentState.bots[0] && currentState.bots[0].id);
+  const bot = botById(targetId) || currentState.bots[0];
+  if (!bot) return;
+
+  const fileName = fileData.name || (fileData.path ? path.basename(fileData.path) : 'file');
+  let fileRecord = {
+    id: 'f_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+    name: fileName,
+    size: Number(fileData.size) || 0,
+    updatedAt: Date.now()
+  };
+
+  if (fileData.path && fs.existsSync(fileData.path)) {
+    try {
+      const stat = fs.statSync(fileData.path);
+      fileRecord.size = stat.size;
+      const dir = store.ensureSpace(bot.id);
+      const target = path.join(dir, safeName(fileName));
+      fs.copyFileSync(fileData.path, target);
+    } catch (_) {}
+  }
+
+  if (!Array.isArray(bot.files)) bot.files = [];
+  const existingIdx = bot.files.findIndex(f => f && f.name === fileName);
+  if (existingIdx >= 0) bot.files[existingIdx] = fileRecord;
+  else bot.files.push(fileRecord);
+  try { store.save(currentState); } catch (_) {}
+
+  openCompanionBot(bot.id);
+  sendWorkbench('companion:feed-file', {
+    botId: bot.id,
+    file: fileRecord,
+    name: fileName,
+    path: fileData.path || null
+  });
 }
 
 function openBotbarCollaboration(target) {
@@ -5269,7 +5319,9 @@ function registerIpc() {
   });
 
   handle('companion:status', () => desktopCompanion.status());
-  handle('companion:set-enabled', (_e, enabled) => { assertExecutionOpen(); return desktopCompanion.setEnabled(enabled); });
+  handle('companion:set-enabled', (_e, enabled, options) => { assertExecutionOpen(); return desktopCompanion.setEnabled(enabled, options); });
+  handle('companion:set-pinned', (_e, pin, unpin) => { assertExecutionOpen(); return desktopCompanion.setPinned(pin, unpin); });
+  handle('companion:recall-all', () => { assertExecutionOpen(); return desktopCompanion.recallAll(); });
   handle('hardware:reject-utterance', (_e, ticketId) => {
     hardwareRuntime?.chat?.tickets.delete(ticketId);
     return { ok: true };
@@ -7472,14 +7524,58 @@ app.whenReady().then(async () => {
     if (win && !win.isDestroyed()) win.webContents.send('channel:message', m);
   });
 
+  const buildCompanionSessionHints = () => {
+    const hints = {};
+    const bots = Array.isArray(currentState?.bots) ? currentState.bots : [];
+    const taskList = Array.isArray(board?.tasks) ? board.tasks : [];
+    const cleanLine = (text, max = 26) => {
+      const s = String(text || '')
+        .replace(/```[\s\S]*?```/g, ' ')
+        .replace(/[`#*>\[\]]+/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!s) return '';
+      return [...s].length > max ? [...s].slice(0, max).join('') + '…' : s;
+    };
+    for (const b of bots) {
+      if (!b || !b.id) continue;
+      const msgs = Array.isArray(b.messages) ? b.messages : [];
+      const lastUser = [...msgs].reverse().find(m => m && typeof m === 'object' && m.role === 'user' && typeof m.text === 'string' && m.text.trim());
+      const lastBot = [...msgs].reverse().find(m => m && typeof m === 'object' && (m.role === 'bot' || m.role === 'assistant') && typeof m.text === 'string' && m.text.trim());
+      const activeTask = taskList.find(t => t && t.botId === b.id && ['running', 'queued'].includes(t.status));
+      const userLine = cleanLine(lastUser?.text, 22);
+      const botLine = cleanLine(lastBot?.text, 26);
+      const taskLine = cleanLine(activeTask?.title || activeTask?.name || '', 22);
+      let topic = taskLine || userLine || '';
+      if (topic && [...topic].length <= 4 && botLine) {
+        topic = `${b.name} · ${cleanLine(botLine, 16)}`;
+      } else if (topic) {
+        topic = `${b.name} · ${topic}`;
+      } else if (botLine) {
+        topic = `${b.name} · ${cleanLine(botLine, 16)}`;
+      } else {
+        topic = `${b.name}`;
+      }
+      hints[b.id] = {
+        topic,
+        detail: botLine || (userLine ? `最新提问：${userLine}` : ''),
+        messageCount: msgs.length
+      };
+    }
+    return hints;
+  };
+  const currentCompanionView = () => companionView(currentState, board ? board.tasks : [], streams, approvals, companionOutcomes,
+    desktopCompanion ? { ...desktopCompanion.pinnedConfig(), sessionHints: buildCompanionSessionHints() } : null);
   desktopCompanion = new DesktopCompanion({ BrowserWindow, screen, ipcMain, root: __dirname, dir: app.getPath('userData'), language: appearance.activeLanguage,
-    getView: () => companionView(currentState, board ? board.tasks : [], streams, approvals, companionOutcomes),
-    openMain: openCompanionBot, changed: status => {
+    getView: currentCompanionView,
+    openMain: openCompanionBot,
+    onFeedFile: (slot, data) => feedCompanionBot(data && data.botId, data),
+    changed: status => {
       hardwareRuntime?.refresh();
       sendWorkbench('companion:changed', status);
     } });
   hardwareManager = new HardwareManager({ dir: app.getPath('userData'),
-    getCompanion: () => ({ ...companionView(currentState, board ? board.tasks : [], streams, approvals, companionOutcomes), enabled: desktopCompanion.enabled }),
+    getCompanion: () => ({ ...currentCompanionView(), enabled: desktopCompanion.enabled }),
     changed: snapshot => sendWorkbench('hardware:changed', snapshot) });
   hardwareManager.start();
   const bindHardwareModeReaders = () => {
@@ -7496,7 +7592,7 @@ app.whenReady().then(async () => {
     inputArbiter: voiceInputArbiter, speechProvider: getVoiceSpeechProvider(),
     dir: app.getPath('userData'), root: __dirname, BrowserWindow, manager: hardwareManager,
     getTarget: () => desktopCompanion.enabled
-      ? companionView(currentState, board ? board.tasks : [], streams, approvals, companionOutcomes).bot : null,
+      ? currentCompanionView().bot : null,
     send: (channel, payload) => {
       if (!win || win.isDestroyed() || win.webContents.isDestroyed() || win.webContents.isLoadingMainFrame()) return false;
       win.webContents.send(channel, payload); return true;
@@ -7507,7 +7603,7 @@ app.whenReady().then(async () => {
       try { return new URL(item.baseUrl).hostname === 'token-plan.cn-beijing.maas.aliyuncs.com' && item.apiKey; } catch (_) { return false; }
     }),
     isExecutionOpen: () => !profileWriteBlocked && !executionClosing && !shutdownStarted,
-    getCompanion: () => ({ ...companionView(currentState, board ? board.tasks : [], streams, approvals, companionOutcomes), enabled: desktopCompanion.enabled })
+    getCompanion: () => ({ ...currentCompanionView(), enabled: desktopCompanion.enabled })
     });
     hardwareRuntime = owner;
     bindHardwareModeReaders();

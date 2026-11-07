@@ -1,0 +1,23 @@
+{
+  "name": "@openbot/dsh-skin-dogs",
+  "version": "1.0.0",
+  "description": "OpenBot Official Dog Series Theme Skin (OpDog Family)",
+  "keywords": ["openbot", "openbot-skin", "dsh-plugin", "mascot", "desktop-pet", "dog", "shiba", "corgi"],
+  "license": "MIT",
+  "type": "module",
+  "main": "./index.js",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "skin": {
+      "schema": "openbot.skin-pack/1",
+      "manifest": "./skin.manifest.json"
+    }
+  },
+  "openbot": {
+    "kind": "theme-skin",
+    "seriesId": "dogs",
+    "apiVersion": "1.1.0"
+  }
+}

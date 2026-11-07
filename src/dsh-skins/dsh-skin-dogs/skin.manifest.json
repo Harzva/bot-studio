@@ -1,0 +1,50 @@
+{
+  "$schema": "https://openbot.harzva.online/schemas/openbot.skin-pack-v1.json",
+  "schemaVersion": "openbot.skin-pack/1",
+  "id": "openbot.skin.dogs",
+  "seriesId": "dogs",
+  "name": "忠诚狗狗系列 (OpDog 家族)",
+  "nameI18n": {
+    "zh-CN": "忠诚狗狗系列 (OpDog 家族)",
+    "en-US": "Loyal Dog Series (OpDog Family)"
+  },
+  "version": "1.0.0",
+  "badge": "🐕",
+  "category": "animals",
+  "official": true,
+  "author": {
+    "name": "OpenBot Studio",
+    "url": "https://github.com/OpenBot"
+  },
+  "description": "元气满满、摇尾应援的小伙伴；包含呆萌柴犬与短腿柯基，活泼热情，守护每一个自动化与长时构建任务。",
+  "tags": ["dog", "corgi", "shiba", "cheer", "companion"],
+  "characters": [
+    {
+      "id": "dog-shiba",
+      "name": "柴柴 (呆萌赤柴)",
+      "color": "#E5983B",
+      "badge": "🐕",
+      "note": "治愈笑容与白眉毛，摇晃卷卷尾巴陪你攻克难题",
+      "motion": "开怀大笑 · 摇晃卷尾 · 欢快蹦跳",
+      "physics": {
+        "jellyStiffness": 260,
+        "jellyDamping": 16,
+        "mass": 1.1
+      }
+    },
+    {
+      "id": "dog-corgi",
+      "name": "柯基 (蜜桃短腿)",
+      "color": "#F2A33A",
+      "badge": "🍑",
+      "note": "大耳朵桃心屁股，虽然腿短但跑任务比谁都勤快",
+      "motion": "大耳扇动 · 扭动电臀 · 扑地撒娇",
+      "physics": {
+        "jellyStiffness": 250,
+        "jellyDamping": 15,
+        "mass": 1.15
+      }
+    }
+  ],
+  "defaultCharacterId": "dog-shiba"
+}

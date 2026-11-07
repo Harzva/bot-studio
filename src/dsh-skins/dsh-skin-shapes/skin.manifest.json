@@ -1,0 +1,36 @@
+{
+  "$schema": "https://openbot.harzva.online/schemas/openbot.skin-pack-v1.json",
+  "schemaVersion": "openbot.skin-pack/1",
+  "id": "openbot.skin.shapes",
+  "seriesId": "shapes",
+  "name": "极简几何系列 (原生经典)",
+  "nameI18n": {
+    "zh-CN": "极简几何系列 (原生经典)",
+    "en-US": "Shape Series (Original Classics)"
+  },
+  "version": "1.0.0",
+  "badge": "🔷",
+  "category": "geometry",
+  "official": true,
+  "author": {
+    "name": "OpenBot Studio",
+    "url": "https://github.com/OpenBot"
+  },
+  "description": "12 个原生极简几何角色（门门、芽芽、团团、啵啵、糯糯等），纯粹克制，高对比度，专注沉浸工作流。",
+  "tags": ["minimal", "geometry", "classic"],
+  "characters": [
+    { "id": "peek", "name": "门门", "color": "#2875FF" },
+    { "id": "sprout", "name": "芽芽", "color": "#99CD45" },
+    { "id": "tuantuan", "name": "团团", "color": "#FF6068" },
+    { "id": "bubble", "name": "泡泡", "color": "#49CFD6" },
+    { "id": "fold", "name": "方方", "color": "#A38AF7" },
+    { "id": "mochi", "name": "糯糯", "color": "#FFCE48" },
+    { "id": "ghost", "name": "咕咕", "color": "#9664F5" },
+    { "id": "moon", "name": "眠眠", "color": "#6C9BEF" },
+    { "id": "curl", "name": "卷卷", "color": "#FF953E" },
+    { "id": "clover", "name": "点点", "color": "#F65B8B" },
+    { "id": "seed", "name": "粒粒", "color": "#8EB84B" },
+    { "id": "capsule", "name": "啵啵", "color": "#54BFF3" }
+  ],
+  "defaultCharacterId": "capsule"
+}

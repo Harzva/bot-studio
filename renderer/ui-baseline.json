@@ -49,9 +49,9 @@
     "renderer/assets/openbot-mark.png": "a2c006f6d61e27de3f080a2471ce67809159d313d19e5af2713a92c7b3de38d9",
     "renderer/assets/openbot-mark.svg": "cb659e41b945d9c7326c8abcbd393e4fa3171df53cf627391e6c17b9c6900ae3",
     "renderer/delegation-graph-view.js": "dd441b88c20482fbd554515961aa830457bff746ef660d5b121b3ef1e9c1ed6f",
-    "renderer/desktop-pet.css": "8030a913fc58bc88ce55fe517ca2f0b08bcc1d05f5cbea12a67cd970ead3c6f6",
-    "renderer/desktop-pet.html": "520909a360d77d1276d2c1e2c8087145da214a4426a7ab3398d295a6c6e31fb0",
-    "renderer/desktop-pet.js": "3fb6381b1dd16b6aeea280d19faffb74408d1444a556a612be8d16bece0d9df3",
+    "renderer/desktop-pet.css": "a71f85efca08bcb46ffa7ffec26ddb388633c17e9cdf978ebbf4139b3d56f03d",
+    "renderer/desktop-pet.html": "d3bfb6f35de6fa2f5d822e68443deada0290c8222f7d1bd2573827a3218fc36a",
+    "renderer/desktop-pet.js": "d4922048d2dc5f779cf73e8299a3626bce7317e9828ec7bdb1dd5e8249cdc33a",
     "renderer/file-viewer.css": "8a7d09652c683fba4b4ea31284f513612987d4b7f8e8145381fb6a90e22df915",
     "renderer/file-viewer.html": "706abfe3754ac010e07f920331c9247780909019a17401e22fe5eb4fe7e34fa9",
     "renderer/file-viewer.js": "226e594567cf576e9c3aec1352de7eede64752ced490bf7800380f77fc6091a8",
@@ -69,7 +69,7 @@
     "renderer/openbot-i18n.js": "1f94b110e8bd0ddf1433366d4d183c95fc331b55956920769c9405da73521d20",
     "renderer/openbot-theme.js": "a45594ca81d91bf96d50c6703d4f40f078066c5f443656553792af5ffb560a2e",
     "renderer/openbot-canvas.js": "583a6cc06067b679516061161d5863fff1267e623c655ce15135f76b65267acf",
-    "renderer/openbot-characters.js": "7aca547bfee099c7e182ab76314676024e19caa92b2862c335528b26bf8ff255",
+    "renderer/openbot-characters.js": "69a27b515cf2095a828b94c08f9adcfae977a84ef05776e1732f175fbb18fb2b",
     "renderer/openbot-chat-layout.css": "571e2aa0d65115ecd34f7fa431b0e8cbf6ef794d2576e1a96389cfaf30c19e09",
     "renderer/openbot-chat-layout.js": "87d54908f05937b33c5ce56a6ba64e43cf64c8b90acf005cf39ec9d353956680",
     "renderer/openbot-composer-drafts.js": "0ec2ad48aae1003b0755bc0c788e170fe0470a7985e5e084030973b3b3f09079",
@@ -472,10 +472,10 @@
     "renderer/assets/hardware-plush/working.png": "7d58e020ebc3bee9b06aff8a81841aacb6493888dddffe8db35ae54b57222320",
     "renderer/botbar-collaboration.js": "d6e42d264b55a6fa2e741ebd7d35c729d76e2e0b3e28ce9902dc259014501d6a",
     "renderer/botbar.css": "163b67ac5506d0350b635556049641cf19bd4db9c4479a122e483d7dce358a16",
-    "renderer/botbar.html": "226a2e8e43d0b8fa2087c46ead002d9f00e7625caa97504e76f5b27785e3814c",
+    "renderer/botbar.html": "da429932b9f0ed0a2c6b456a021a9d24228311ae7693c442eddec60eff05b475",
     "renderer/botbar.js": "65dfbfbca6dcc4fc23babb151f208b56e1f592196132f4b1e023cb38e05477b0",
-    "renderer/hardware-avatar-render.html": "6c08891f23130b6491854bf7767b9d95bebe70ea3a6273145350c46d4293957b",
-    "renderer/hardware-avatar-runtime.js": "b633a816a6d59997c0aa25c6158e43d8c116d1af2a231c0ee9087316ac121521",
+    "renderer/hardware-avatar-render.html": "9c74fc971c5bb57fb74f183c8546404084c9e730cedbc0ef37d442388e6bf605",
+    "renderer/hardware-avatar-runtime.js": "246031ab8ee88ea0fdfd0f05fde6cba9c57ccfa8773ae41fde4991fdf2b0a9ae",
     "renderer/openbot-app-use.css": "6d4f0877981277c815e160f7a65ba0a1bf13d6e62aa2b66c94a08e0dad14924c",
     "renderer/openbot-app-use.js": "49404a36846d06de82f0810489122abac6b1b5b808703c1706e63f6ef483f6f1",
     "renderer/openbot-bot-drag.css": "f4213fca6678e1fd7893414d0d4b17a0b2db8206c00bbf74694828706ff4bbce",
@@ -507,7 +507,7 @@
   },
   "externalResources": {
     "file": "renderer/index.html",
-    "tags": 170,
-    "sha256": "9a1386ff4ae62e71f30d0a99501401b3709ef8bcaa3935cf7a8f7d56c3f0a158"
+    "tags": 175,
+    "sha256": "9ae8a0e4eda9f142ae355c80a82db76063b1f463d1010d6743a785a77a5a5b69"
   }
 }

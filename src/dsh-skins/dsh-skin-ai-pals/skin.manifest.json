@@ -1,0 +1,131 @@
+{
+  "$schema": "https://openbot.harzva.online/schemas/openbot.skin-pack-v1.json",
+  "schemaVersion": "openbot.skin-pack/1",
+  "id": "openbot.skin.ai-pals",
+  "seriesId": "ai-pals",
+  "name": "AI 明星伙伴系列 (Clawd 家族)",
+  "nameI18n": {
+    "zh-CN": "AI 明星伙伴系列 (Clawd 家族)",
+    "en-US": "AI Model Pals (Clawd & Friends)"
+  },
+  "version": "1.0.0",
+  "badge": "🤖",
+  "category": "ai",
+  "official": true,
+  "author": {
+    "name": "OpenBot Studio × OpenSource Community",
+    "url": "https://github.com/jazzenchen/agent-hud-open"
+  },
+  "description": "汇聚全球主流 AI 模型专属形象：主打 Claude 原版像素桌宠 Clawd（珊瑚橙软萌体，具备打字/思考/跳舞等18套原版动画）、ChatGPT 智慧光环、DeepSeek 湛蓝小鲸鱼、Grok 星环机器人、Antigravity 四芒星、Kimi 极客紫星与 Qwen 水晶灵石。",
+  "tags": ["claude", "clawd", "chatgpt", "deepseek", "grok", "antigravity", "kimi", "qwen", "pixel", "mascot"],
+  "attribution": "致敬 Anthropic PBC (Clawd 像素精灵)、OpenAI、DeepSeek、xAI、Google DeepMind、Moonshot AI 与阿里巴巴通义，资源规范提取自开源仓库 jazzenchen/agent-hud-open。",
+  "characters": [
+    {
+      "id": "clawd",
+      "name": "Clawd (克劳德)",
+      "color": "#D97757",
+      "badge": "🦀",
+      "note": "Claude 官方经典像素桌宠，呆萌软糯，拥有打字、思考、跳舞等 18 套原版动画 (Anthropic PBC 原创)",
+      "motion": "打字 · 沉思 · 胜利跳舞 · 软萌摇摆",
+      "attribution": "Anthropic PBC / Clawd Quest (via jazzenchen/agent-hud-open)",
+      "physics": {
+        "jellyStiffness": 260,
+        "jellyDamping": 16,
+        "mass": 0.85,
+        "isPixel": true,
+        "hasBounce": true,
+        "hasPurr": true
+      }
+    },
+    {
+      "id": "openai-spark",
+      "name": "Sparky (ChatGPT)",
+      "color": "#10A37F",
+      "badge": "🟢",
+      "note": "翠绿智慧光环，灵动旋转与注视，陪伴思维火花迸发 (致敬 OpenAI Codex/ChatGPT)",
+      "motion": "光环旋转 · 灵动注视 · 思考脉冲",
+      "attribution": "OpenAI / Codex (via jazzenchen/agent-hud-open)",
+      "physics": {
+        "jellyStiffness": 310,
+        "jellyDamping": 22,
+        "mass": 0.9,
+        "hasSpin": true
+      }
+    },
+    {
+      "id": "deepseek-whale",
+      "name": "DeepWhale (DeepSeek)",
+      "color": "#3F5AE6",
+      "badge": "🐋",
+      "note": "湛蓝深海小鲸鱼，扑腾双鳍与软萌白肚皮，探索深邃逻辑 (致敬 DeepSeek)",
+      "motion": "摇动小鱼鳍 · 欢快吐泡泡 · 跃水欢呼",
+      "attribution": "DeepSeek / DeepSeek AI (via jazzenchen/agent-hud-open)",
+      "physics": {
+        "jellyStiffness": 220,
+        "jellyDamping": 14,
+        "mass": 1.3,
+        "hasTailWag": true,
+        "hasBubble": true
+      }
+    },
+    {
+      "id": "grok-saturn",
+      "name": "StarGrok (Grok)",
+      "color": "#1F2328",
+      "badge": "🪐",
+      "note": "带土星光环的极客小机器人，幽默机智，环绕公转与倾角微动 (致敬 xAI Grok)",
+      "motion": "星环倾转 · 陀螺自旋 · 眨单眼",
+      "attribution": "xAI / Grok (via jazzenchen/agent-hud-open)",
+      "physics": {
+        "jellyStiffness": 290,
+        "jellyDamping": 18,
+        "mass": 1.1,
+        "hasRing": true
+      }
+    },
+    {
+      "id": "antigravity-spark",
+      "name": "AntiStar (Antigravity)",
+      "color": "#4285F4",
+      "badge": "✨",
+      "note": "璀璨四芒星火花体，零重力悬浮跃动，折射灵感光芒 (致敬 Google DeepMind)",
+      "motion": "零重力悬浮 · 星芒伸缩 · 辉光闪耀",
+      "attribution": "Google DeepMind / Antigravity",
+      "physics": {
+        "jellyStiffness": 330,
+        "jellyDamping": 24,
+        "mass": 0.75,
+        "zeroG": true
+      }
+    },
+    {
+      "id": "kimi-star",
+      "name": "KimiStar (Kimi)",
+      "color": "#7E57C2",
+      "badge": "⭐",
+      "note": "极客紫星折纸伴侣，长文本思维敏捷穿梭 (致敬 Moonshot AI Kimi)",
+      "motion": "星角舒展 · 快速穿梭 · 欢快脉动",
+      "attribution": "Moonshot AI / Kimi (via jazzenchen/agent-hud-open)",
+      "physics": {
+        "jellyStiffness": 300,
+        "jellyDamping": 20,
+        "mass": 0.8
+      }
+    },
+    {
+      "id": "qwen-gem",
+      "name": "QwenGem (Qwen)",
+      "color": "#6F42C1",
+      "badge": "💎",
+      "note": "通义多面水晶灵石，折射全能智慧，晶莹剔透 (致敬 Alibaba Qwen)",
+      "motion": "水晶微转 · 棱镜折光 · 核心共鸣",
+      "attribution": "Alibaba Cloud / Qwen (via jazzenchen/agent-hud-open)",
+      "physics": {
+        "jellyStiffness": 350,
+        "jellyDamping": 25,
+        "mass": 1.2
+      }
+    }
+  ],
+  "defaultCharacterId": "clawd"
+}

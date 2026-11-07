@@ -32,9 +32,38 @@ class HardwareAvatarRenderer {
         (input.color !== undefined && !/^#[0-9a-f]{6}$/i.test(input.color))) throw fail('COMPANION_RENDER_INPUT_INVALID');
     const pose = input.pose || 'idle';
     if (!['idle', 'queued', 'thinking', 'working', 'waiting', 'done', 'error', 'interrupted'].includes(pose)) throw fail('COMPANION_RENDER_INPUT_INVALID');
+    if (input.secondaryAvatar !== undefined && (!ids.has(input.secondaryAvatar) ||
+        (input.secondaryColor !== undefined && !/^#[0-9a-f]{6}$/i.test(input.secondaryColor)) ||
+        (input.secondaryName !== undefined && !/^[^\x00-\x1f\x7f]{1,96}$/u.test(input.secondaryName)) ||
+        (input.secondaryPose !== undefined && !['idle', 'queued', 'thinking', 'working', 'waiting', 'done', 'error', 'interrupted'].includes(input.secondaryPose)))) {
+      throw fail('COMPANION_RENDER_INPUT_INVALID');
+    }
+    let validatedPets = null;
+    if (Array.isArray(input.pets) && input.pets.length > 0) {
+      validatedPets = [];
+      for (const p of input.pets) {
+        if (!p || typeof p !== 'object') continue;
+        const pAvatar = ids.has(p.avatar) ? p.avatar : 'orbit';
+        const pDefaultColor = legacyColors[pAvatar] || characters.find(item => 'pal-' + item.id === pAvatar)?.color || '#719be9';
+        const pColor = p.color && /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : pDefaultColor;
+        const pName = [...(p.name || 'OpenBot')].slice(0, 48).join('');
+        const pPose = ['idle', 'queued', 'thinking', 'working', 'waiting', 'done', 'error', 'interrupted'].includes(p.pose) ? p.pose : 'idle';
+        validatedPets.push({ avatar: pAvatar, color: pColor, name: pName, pose: pPose });
+      }
+    }
     const defaultColor = legacyColors[input.avatar] || characters.find(item => 'pal-' + item.id === input.avatar)?.color || '#719be9';
+    const secondaryDefaultColor = input.secondaryAvatar
+      ? (legacyColors[input.secondaryAvatar] || characters.find(item => 'pal-' + item.id === input.secondaryAvatar)?.color || '#719be9')
+      : undefined;
     const config = { avatar: input.avatar, color: input.color || defaultColor, name: [...input.name].slice(0, 48).join(''),
-      pose, presence: pose, status: '', width: 160, height: 160, profile: 'avatar-only' };
+      pose, presence: pose, status: '', width: 160, height: 160, profile: 'avatar-only', v: 5,
+      ...(input.secondaryAvatar ? {
+        secondaryAvatar: input.secondaryAvatar,
+        secondaryColor: input.secondaryColor || secondaryDefaultColor,
+        secondaryName: [...(input.secondaryName || 'OpenBot')].slice(0, 48).join(''),
+        secondaryPose: input.secondaryPose || 'idle'
+      } : {}),
+      ...(validatedPets && validatedPets.length > 0 ? { pets: validatedPets } : {}) };
     const key = crypto.createHash('sha256').update(JSON.stringify(config)).digest('hex');
     if (this.cache.has(key)) return Buffer.from(this.cache.get(key));
     const task = this.renderFrames(input, config, key).finally(() => this.pending.delete(task));
