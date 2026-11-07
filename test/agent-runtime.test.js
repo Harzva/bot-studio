@@ -249,7 +249,7 @@ async function run() {
     const outcome = await settled;
     assert(outcome.error && /已停止/.test(outcome.error.message));
     assert.strictEqual(operation.signal.aborted, true);
-    assert.strictEqual(firstSignal.aborted, false);
+    assert.strictEqual(firstSignal.aborted, true, 'settled prior-turn approvals lose authority before the next turn');
     assert.strictEqual(f.runtime.status('chat:a').active, false);
   });
 

@@ -52,6 +52,48 @@ test('ACP retains chronological stdout/stderr tails at valid UTF-8 boundaries', 
   }
 });
 
+test('Kimi terminal environment stays exact, noninteractive and subject to host approval', async t => {
+  const cwd = directory(t, 'acp-kimi-env-boundary-'), approvals = [];
+  let allow = true, id = 0;
+  const tools = await createAcpHostTools({ cwd, approve: request => {
+    approvals.push(request);
+    return request.options.find(option => option.kind === (allow ? 'allow_once' : 'reject_once')).optionId;
+  } });
+  t.after(() => tools.close());
+  const env = [{ name: 'NO_COLOR', value: '1' }, { name: 'TERM', value: 'dumb' },
+    { name: 'GIT_TERMINAL_PROMPT', value: '0' }, { name: 'SHELL', value: '/bin/sh' }];
+  const args = ['-c', 'printf "%s|%s|%s|%s" "$NO_COLOR" "$TERM" "$GIT_TERMINAL_PROMPT" "$SHELL"'];
+  const terminal = await tools.invoke('terminal/create', { sessionId: 'owned', command: '/bin/sh', args, env,
+    outputByteLimit: 4 * 1024 * 1024 }, ++id);
+  assert.deepEqual(await tools.invoke('terminal/wait_for_exit', { sessionId: 'owned', ...terminal }, ++id), { exitCode: 0, signal: null });
+  const output = await tools.invoke('terminal/output', { sessionId: 'owned', ...terminal }, ++id);
+  assert.equal(output.output, '1|dumb|0|/bin/sh');
+  assert.deepEqual(approvals[0].toolCall.rawInput, { argv: ['/bin/sh', ...args], cwd, env });
+  await tools.invoke('terminal/release', { sessionId: 'owned', ...terminal }, ++id);
+  const marker = path.join(cwd, 'must-not-run');
+  const blocked = { sessionId: 'owned', command: '/bin/sh', args: ['-c', 'printf reached > must-not-run'] };
+  for (const invalid of [
+    { env: env.map(item => item.name === 'SHELL' ? { ...item, value: '/bin/zsh' } : item) },
+    { command: 'sh', env: env.map(item => item.name === 'SHELL' ? { ...item, value: 'sh' } : item) },
+    { env: env.map(item => item.name === 'GIT_TERMINAL_PROMPT' ? { ...item, value: '1' } : item) },
+    { env: env.map(item => item.name === 'GIT_TERMINAL_PROMPT' ? { ...item, value: '' } : item) }
+  ]) await assert.rejects(tools.invoke('terminal/create', { ...blocked, ...invalid }, ++id), { code: 'ACP_HOST_DENIED' });
+  assert.equal(approvals.length, 1, 'Invalid environment overrides never reach host approval or spawn');
+  allow = false;
+  await assert.rejects(tools.invoke('terminal/create', { ...blocked, env }, ++id), { code: 'ACP_HOST_DENIED' });
+  assert.equal(approvals.length, 2, 'A compatible Kimi environment still needs exact command approval');
+  assert.equal(fs.existsSync(marker), false);
+  allow = true;
+  const capped = await tools.invoke('terminal/create', { sessionId: 'owned', command: process.execPath,
+    args: ['-e', 'process.stdout.write("x".repeat(1048580))'], outputByteLimit: 4 * 1024 * 1024 }, ++id);
+  assert.deepEqual(await tools.invoke('terminal/wait_for_exit', { sessionId: 'owned', ...capped }, ++id), { exitCode: 0, signal: null });
+  const cappedOutput = await tools.invoke('terminal/output', { sessionId: 'owned', ...capped }, ++id);
+  assert.equal(cappedOutput.truncated, true);
+  assert.equal(Buffer.byteLength(cappedOutput.output), 1024 * 1024);
+  assert.equal(cappedOutput.output, 'x'.repeat(1024 * 1024));
+  await tools.invoke('terminal/release', { sessionId: 'owned', ...capped }, ++id);
+});
+
 test('ACP reads require current turn authority and reject replacement of the held parent', async t => {
   const cwd = directory(t, 'acp-read-boundaries-'), outside = directory(t, 'acp-read-outside-');
   const parent = path.join(cwd, 'parent'), moved = path.join(cwd, 'moved');

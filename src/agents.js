@@ -856,7 +856,14 @@ class AcpClient {
     const line = params.line === undefined ? 1 : params.line;
     const limit = params.limit;
     if (!Number.isSafeInteger(line) || line < 1 || (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1))) throw new Error('文件行范围无效');
-    const opened = require('./scoped-file-io').openScopedFile({ root, path: params.path, signal: bound.signal, guard: current });
+    let opened;
+    try { opened = require('./scoped-file-io').openScopedFile({ root, path: params.path, signal: bound.signal, guard: current }); }
+    catch (error) {
+      if (error.code === 'SCOPED_PATH_DENIED' || error.code === 'ELOOP' || error.code === 'ENOTDIR') {
+        throw Object.assign(new Error('文件超出工作目录或路径不受支持'), { code: error.code });
+      }
+      throw error;
+    }
     const fd = opened.fd;
     try {
       const stat = fs.fstatSync(fd);

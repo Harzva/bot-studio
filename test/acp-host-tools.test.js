@@ -92,9 +92,17 @@ test('ACP stop/close joins a live child and scrubs ambient credentials/hooks whi
   const pidFile = path.join(f.cwd, 'pid'), envFile = path.join(f.cwd, 'env');
   const script = `const child=require('child_process').spawn(process.execPath,['-e','process.on("SIGTERM",()=>{});setInterval(()=>{},1000)'],{stdio:'ignore'});require('fs').writeFileSync(${JSON.stringify(pidFile)},JSON.stringify([process.pid,child.pid]));require('fs').writeFileSync(${JSON.stringify(envFile)},JSON.stringify({home:process.env.HOME,hook:process.env.BASH_ENV,node:process.env.NODE_OPTIONS}));setInterval(()=>{},1000)`;
   assert((await f.call('terminal/create', command(script))).result);
-  for (let tries = 0; !fs.existsSync(pidFile) && tries < 100; tries++) await new Promise(resolve => setTimeout(resolve, 10));
-  const pids = JSON.parse(fs.readFileSync(pidFile, 'utf8')); assert(pids.every(alive));
-  const childEnv = JSON.parse(fs.readFileSync(envFile)); assert.notEqual(childEnv.home, os.homedir());
+  let pids, childEnv;
+  for (let tries = 0; tries < 100; tries++) {
+    try {
+      pids = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
+      childEnv = JSON.parse(fs.readFileSync(envFile, 'utf8'));
+      if (pids.length === 2 && childEnv.home) break;
+    } catch (error) { if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error; }
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert(pids?.length === 2 && childEnv?.home, 'both complete fixture receipts must exist');
+  assert(pids.every(alive)); assert.notEqual(childEnv.home, os.homedir());
   assert.equal(childEnv.hook, undefined); assert.equal(childEnv.node, undefined);
   f.client.cancel('owned-session'); await f.client.close();
   for (let tries = 0; pids.some(alive) && tries < 50; tries++) await new Promise(resolve => setTimeout(resolve, 10));

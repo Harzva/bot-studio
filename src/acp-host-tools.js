@@ -7,7 +7,7 @@ const { randomUUID, createHash } = require('node:crypto');
 const { resolveDshRuntimeModule } = require('./dsh-module');
 const fail = (message, code = 'ACP_HOST_DENIED') => Object.assign(new Error(message), { code });
 const METHODS = new Set(['fs/write_text_file', 'terminal/create', 'terminal/output', 'terminal/wait_for_exit', 'terminal/kill', 'terminal/release']);
-const SAFE_ENV = new Set(['LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'NO_COLOR', 'PAGER', 'GIT_PAGER']);
+const SAFE_ENV = new Set(['LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'NO_COLOR', 'PAGER', 'GIT_PAGER', 'SHELL', 'GIT_TERMINAL_PROMPT']);
 function appendTerminalOutput(entry, text) {
   const bytes = Buffer.from(entry.output + text, 'utf8');
   if (bytes.length <= entry.limit) { entry.output = bytes.toString('utf8'); return; }
@@ -145,8 +145,12 @@ async function createAcpHostTools({ cwd, signal, guard = () => {}, approve, getS
       if (!text(params.command, 4096) || params.args !== undefined && (!Array.isArray(params.args) || params.args.length > 128 || !params.args.every(arg => typeof arg === 'string' && arg.length <= 32768 && !arg.includes('\0'))) ||
           params.cwd !== undefined && params.cwd !== root) throw fail('Invalid command or unbound working directory');
       if (terminals.size >= 16) throw fail('ACP terminal limit reached');
-      const limit = params.outputByteLimit ?? 65536;
-      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1048576) throw fail('Invalid terminal output byte limit');
+      const requestedLimit = params.outputByteLimit ?? 65536;
+      if (!Number.isSafeInteger(requestedLimit) || requestedLimit < 1) throw fail('Invalid terminal output byte limit');
+      // The provider requests a retention budget; the host may retain less.
+      // Kimi requests 4 MiB, while this host keeps its existing 1 MiB cap and
+      // reports actual truncation instead of refusing otherwise valid commands.
+      const limit = Math.min(requestedLimit, 1048576);
       const childEnv = Object.fromEntries(Object.keys(process.env).map(key => [key, undefined]));
       Object.assign(childEnv, { HOME: home, PATH: env.PATH || '/usr/bin:/bin', TMPDIR: fs.realpathSync(os.tmpdir()), LANG: 'en_US.UTF-8', TERM: 'dumb', NO_COLOR: '1', PAGER: 'cat', GIT_PAGER: 'cat' });
       const keys = new Set();
@@ -154,6 +158,11 @@ async function createAcpHostTools({ cwd, signal, guard = () => {}, approve, getS
       for (const item of params.env || []) {
         fields(item, ['name', 'value']);
         if (!SAFE_ENV.has(item.name) || keys.has(item.name) || typeof item.value !== 'string' || item.value.length > 1024 || item.value.includes('\0')) throw fail('Terminal environment override denied');
+        // Kimi's native terminal adapter supplies these two non-secret facts.
+        // SHELL must name the exact approved executable, and Git prompting can
+        // only be disabled; shell hooks and arbitrary ambient overrides stay out.
+        if (item.name === 'SHELL' && (!path.isAbsolute(item.value) || item.value !== params.command) ||
+            item.name === 'GIT_TERMINAL_PROMPT' && item.value !== '0') throw fail('Terminal environment override denied');
         keys.add(item.name); childEnv[item.name] = item.value;
       }
       const argv = [params.command, ...(params.args || [])];
