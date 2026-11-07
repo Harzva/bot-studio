@@ -34,6 +34,7 @@ async function createNativeSettingsTools({ botId, guard, signal, nodePath, getDe
     return getDeps(operationSignal, current)[name](args, context);
   }]));
   const policy = createToolPolicy({ allowedTools: ['settings_manage', ...(typeof dependencies.terminalInvoke === 'function' ? ['terminal_manage'] : []),
+    ...(typeof dependencies.desktopPluginInvoke === 'function' ? ['desktop_plugin'] : []),
     ...(appConnections ? ['app_connections_list','app_connection_call'] : []),...(outboundDelivery?['outbound_deliver','outbound_status']:[])], maxSteps: 64,
     signal: boundSignal, deps, toolTimeoutMs, context: { botId, runId, ...(appConnections ? { appConnections } : {}),...(outboundDelivery?{outboundDelivery}:{}) },
     onEvent, trackDependency, callModel: () => fail('NO_MODEL') });

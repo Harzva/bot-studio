@@ -549,7 +549,7 @@ function redactAgentError(text) {
 function normalizeMcpServers(value) {
   const invalid = () => { throw Object.assign(new Error('受控工具配置无效'), { code: 'BAD_AGENT_MCP_CONFIG' }); };
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 3) return invalid();
+  if (!Array.isArray(value) || value.length > 4) return invalid();
   const names = value.map(s => s?.name);
   if (new Set(names).size !== names.length || (names.includes('openbot_browser') && names.length !== 1)) return invalid();
   const plain = v => v && typeof v === 'object' && !Array.isArray(v) &&
@@ -574,15 +574,29 @@ function normalizeMcpServers(value) {
   });
 }
 
+// The spec comes from the trusted, admitted adapter registry. Task arguments
+// cannot select an injection format or turn an unsupported CLI into an MCP host.
+function agentMcpStrategy(spec, transport) {
+  if (transport === 'acp') return spec?.acp && (!spec.adapter || spec.adapter.capabilities?.mcp === 'acp') ? 'acp' : 'none';
+  if (transport === 'appserver') return spec?.id === 'codex' ? 'codex-cli' : 'none';
+  if (transport !== 'cli') return 'none';
+  if (spec?.id === 'codex') return 'codex-cli';
+  if (spec?.id === 'claude') return 'claude-cli';
+  if (!spec?.cli) return 'none';
+  const declared = spec.adapter?.capabilities?.mcp;
+  return ['codex-cli', 'claude-cli'].includes(declared) ? declared : 'none';
+}
+
 function assertMcpSupport(spec, transport, servers) {
-  if (servers.length && (transport === 'acp' ? !spec.acp || (spec.adapter && spec.adapter.capabilities.mcp !== 'acp') : !['codex', 'claude'].includes(spec.id))) {
+  if (servers.length && agentMcpStrategy(spec, transport) === 'none') {
     throw Object.assign(new Error('这个智能体执行方式尚未适配受控工具'), { code: 'AGENT_MCP_UNSUPPORTED' });
   }
 }
 
 function appendMcpArgs(args, spec, servers, macComputerSessionIdentity) {
   if (!servers.length) return;
-  if (spec.id === 'codex') {
+  assertMcpSupport(spec, 'cli', servers);
+  if (agentMcpStrategy(spec, 'cli') === 'codex-cli') {
     const computerServers = servers.filter(server => server.name === 'openbot_computer');
     // Only the live, privately branded host bridge may delegate Codex's outer
     // approval to the host's per-operation/window/snapshot approval policy.
@@ -652,6 +666,38 @@ class AcpClient {
     this.closed = false;
     this.started = false;
     this.closePromise = null;
+    this.hostContext = o;
+    this.hostTurnController = new AbortController();
+    this.hostTools = null;
+    this.hostToolsPrepared = false;
+  }
+
+  async setHostContext(options) {
+    await this.clearHostContext();
+    this.hostContext = options;
+    this.hostTurnController = new AbortController();
+    this.hostToolsPrepared = false;
+    await this.prepareHostTools();
+  }
+  async prepareHostTools() {
+    if (this.hostToolsPrepared) return;
+    this.hostToolsPrepared = true;
+    if (typeof this.onPermission !== 'function' || !this.hostContext) return;
+    const bound = this.hostContext;
+    const approve = this.onPermission;
+    this.hostTools = await require('./acp-host-tools').createAcpHostTools({ cwd: this.cwd, env: bound.env || this.env,
+      signal: bound.signal, maxFileBytes: this.maxFileBytes, permissionTimeoutMs: this.permissionTimeoutMs,
+      getSessionId: () => this.sessionId,
+      guard: () => { if (this.closed || this.hostContext !== bound) throw new Error('ACP 宿主回合已变化'); checkBeforeExecute(bound); },
+      approve: (...args) => approve(...args) });
+  }
+  async clearHostContext() {
+    const tools = this.hostTools;
+    this.hostTurnController?.abort(Object.assign(new Error('ACP 宿主回合已结束'), { code: 'ABORTED' }));
+    this.cancelPermissions();
+    this.hostContext = null;
+    if (tools) await tools.close();
+    if (this.hostTools === tools) this.hostTools = null;
   }
 
   start() {
@@ -743,24 +789,37 @@ class AcpClient {
       if (this.permissions.has(msg.id)) { this.respondError(msg.id, -32600, '重复的请求 ID'); return; }
       if (this.permissions.size >= 32) { this.respond(msg.id, { outcome: { outcome: 'cancelled' } }); return; }
       const options = Array.isArray(params.options) ? params.options : [];
+      const bound = this.hostContext, callback = this.onPermission;
+      const controller = new AbortController();
+      const signal = AbortSignal.any([controller.signal, this.hostTurnController.signal, ...(bound?.signal ? [bound.signal] : [])]);
+      const current = () => {
+        if (!bound || this.hostContext !== bound || this.closed || signal.aborted ||
+            this.sessionId && params.sessionId !== this.sessionId) return false;
+        try { checkBeforeExecute(bound); return true; } catch (_) { return false; }
+      };
       return new Promise((done) => {
-        const finish = (choice) => {
+        const finish = choice => {
           if (!this.permissions.has(msg.id)) return;
           const entry = this.permissions.get(msg.id);
-          clearTimeout(entry.timer);
+          clearTimeout(entry.timer); signal.removeEventListener('abort', cancelled);
           this.permissions.delete(msg.id);
           let matches = [];
-          if (typeof choice === 'string') matches = options.filter((o) => o && o.optionId === choice);
-          else if (choice && typeof choice.optionId === 'string') matches = options.filter((o) => o && o.optionId === choice.optionId && (!choice.kind || o.kind === choice.kind));
-          else if (choice && typeof choice.kind === 'string') matches = options.filter((o) => o && o.kind === choice.kind);
+          if (current()) {
+            if (typeof choice === 'string') matches = options.filter(o => o && o.optionId === choice);
+            else if (choice && typeof choice.optionId === 'string') matches = options.filter(o => o && o.optionId === choice.optionId && (!choice.kind || o.kind === choice.kind));
+            else if (choice && typeof choice.kind === 'string') matches = options.filter(o => o && o.kind === choice.kind);
+          }
           const pick = matches.length === 1 && typeof matches[0].optionId === 'string' ? matches[0] : null;
           this.respond(msg.id, { outcome: pick ? { outcome: 'selected', optionId: pick.optionId } : { outcome: 'cancelled' } });
+          controller.abort(Object.assign(new Error('ACP 审批已结束'), { code: 'ABORTED' }));
           done();
         };
-        const timer = setTimeout(() => finish(null), this.permissionTimeoutMs);
-        this.permissions.set(msg.id, { finish, timer });
-        if (typeof this.onPermission !== 'function') { finish(null); return; }
-        Promise.resolve().then(() => this.onPermission(params)).then(finish, () => finish(null));
+        const cancelled = () => finish(null);
+        const timer = setTimeout(cancelled, this.permissionTimeoutMs);
+        this.permissions.set(msg.id, { finish, timer, controller });
+        signal.addEventListener('abort', cancelled, { once: true });
+        if (!current() || typeof callback !== 'function') { finish(null); return; }
+        Promise.resolve().then(() => current() ? callback(params, { signal }) : null).then(finish, () => finish(null));
       });
     }
     if (msg.method === 'fs/read_text_file') {
@@ -768,19 +827,37 @@ class AcpClient {
       catch (e) { this.respondError(msg.id, -32000, e.message); }
       return;
     }
+    if (require('./acp-host-tools').ACP_HOST_METHODS.has(msg.method)) {
+      if (!this.sessionId || params.sessionId !== this.sessionId || !this.hostTools) {
+        this.respondError(msg.id, -32000, 'ACP 宿主操作没有当前会话授权'); return;
+      }
+      try { this.respond(msg.id, await this.hostTools.invoke(msg.method, params, msg.id)); }
+      catch (error) {
+        this.respondError(msg.id, -32000, error.message, error.actionApplied ? { actionApplied: true } : undefined);
+        if (error.code === 'AGENT_CLEANUP_FAILED') await this.close(error);
+      }
+      return;
+    }
     this.respondError(msg.id, -32601, '不支持的方法：' + msg.method);
   }
 
   readTextFile(params) {
     if (typeof params.path !== 'string' || !path.isAbsolute(params.path)) throw new Error('文件路径必须是绝对路径');
-    const root = fs.realpathSync(this.cwd);
-    const target = fs.realpathSync(params.path);
-    const relative = path.relative(root, target);
-    if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) throw new Error('文件超出工作目录');
+    const bound = this.hostContext;
+    const current = () => {
+      if (!bound || this.hostContext !== bound || this.closed || this.hostTurnController.signal.aborted ||
+          this.sessionId && params.sessionId !== this.sessionId) throw new Error('ACP 读取没有当前回合授权');
+      checkBeforeExecute(bound);
+    };
+    current();
+    // Preserve the host-bound spelling. Resolving a replaced cwd symlink here
+    // would silently turn its new target into a freshly authorized root.
+    const root = path.resolve(this.cwd);
     const line = params.line === undefined ? 1 : params.line;
     const limit = params.limit;
     if (!Number.isSafeInteger(line) || line < 1 || (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1))) throw new Error('文件行范围无效');
-    const fd = fs.openSync(target, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+    const opened = require('./scoped-file-io').openScopedFile({ root, path: params.path, signal: bound.signal, guard: current });
+    const fd = opened.fd;
     try {
       const stat = fs.fstatSync(fd);
       if (!stat.isFile()) throw new Error('仅支持普通文本文件');
@@ -793,11 +870,12 @@ class AcpClient {
         count += got;
       }
       if (count > this.maxFileBytes) throw new Error('文件超过读取上限');
-      const text = bytes.subarray(0, count).toString('utf8');
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, count));
       if (text.includes('\0')) throw new Error('仅支持文本文件');
+      opened.verify(); current();
       if (line === 1 && limit === undefined) return text;
       return text.split(/(?<=\n)/).slice(line - 1, limit === undefined ? undefined : line - 1 + limit).join('');
-    } finally { fs.closeSync(fd); }
+    } finally { opened.close(); }
   }
 
   handleNotification(msg) {
@@ -815,7 +893,7 @@ class AcpClient {
   }
 
   respond(id, result) { this.write({ jsonrpc: '2.0', id, result }); }
-  respondError(id, code, message) { this.write({ jsonrpc: '2.0', id, error: { code, message } }); }
+  respondError(id, code, message, data) { this.write({ jsonrpc: '2.0', id, error: { code, message, ...(data ? { data } : {}) } }); }
 
   write(obj) {
     if (this.closed || !this.child || !this.child.stdin || this.child.stdin.destroyed || !this.child.stdin.writable) return false;
@@ -851,10 +929,11 @@ class AcpClient {
   cancelPermissions() { [...this.permissions.values()].forEach((p) => p.finish(null)); }
 
   async initialize(timeoutMs) {
+    await this.prepareHostTools();
     const res = await this.request('initialize', {
       protocolVersion: 1,
       clientInfo: { name: 'openbot', version: require('../package.json').version },
-      clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false,
+      clientCapabilities: { fs: { readTextFile: true, writeTextFile: !!this.hostTools }, terminal: !!this.hostTools,
         session: { configOptions: { boolean: {} } } }
     }, timeoutMs || 20000);
     if (!res || res.protocolVersion !== 1) throw new Error('ACP 协议版本不兼容');
@@ -938,6 +1017,7 @@ class AcpClient {
   }
   cancel(sessionId) {
     this.cancelPermissions();
+    this.hostTools?.cancel();
     if (sessionId) this.notify('session/cancel', { sessionId });
   }
   close(err) {
@@ -946,7 +1026,8 @@ class AcpClient {
     this.closed = true;
     this.buf = '';
     this.failAll(err || new Error('ACP 会话已关闭'));
-    this.closePromise = stopOwnedChild(this.child, this.killGraceMs).catch((error) => {
+    this.hostTools?.cancel();
+    this.closePromise = Promise.all([stopOwnedChild(this.child, this.killGraceMs), this.clearHostContext()]).catch((error) => {
       this.closePromise = null;
       throw error;
     });
@@ -1040,9 +1121,9 @@ async function runAgent(opts) {
     const client = new AcpClient({
       ...o, bin: launch?.command || bin, args: launch ? [...launch.args, ...launch.acpArgs] : spec.acp.args || [],
       ...(launch ? { env: launch.env } : {}), cwd, mcpServers,
-      onPermission: typeof o.onPermission === 'function' ? async params => {
+      onPermission: typeof o.onPermission === 'function' ? async (params, operation) => {
         checkBeforeExecute(o);
-        const choice = await o.onPermission(params);
+        const choice = await o.onPermission(params, operation);
         checkBeforeExecute(o);
         return choice;
       } : undefined,
@@ -1102,7 +1183,7 @@ async function runAgent(opts) {
   return new Promise((resolve, reject) => {
     let child;
     try { checkBeforeExecute(o);
-      if (spec.id === 'codex' && mcpServers.some(server => server.name === 'openbot_computer')) require('./mac-computer-tools').macComputerSessionIdentity(o.macComputerSessionIdentity, mcpServers.filter(server => server.name === 'openbot_computer'));
+      if (agentMcpStrategy(spec, 'cli') === 'codex-cli' && mcpServers.some(server => server.name === 'openbot_computer')) require('./mac-computer-tools').macComputerSessionIdentity(o.macComputerSessionIdentity, mcpServers.filter(server => server.name === 'openbot_computer'));
     }
     catch (e) { reject(e); return; }
     try {
@@ -1110,7 +1191,7 @@ async function runAgent(opts) {
       child = (o.spawn || spawn)(launch?.product === 'codex' ? launch.command : bin, args, { cwd, env: launch?.product === 'codex' ? launch.env : o.env || process.env, detached: !IS_WIN, stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) { reject(new Error('启动失败：' + redactMcpSecrets(e.message, mcpServers))); return; }
     const record = ownChild(child, null, cwd, o.processOwner);
-    let buf = '', text = '', errBuf = '', protocolError = '', outputBytes = 0;
+    let buf = '', text = '', errBuf = '', protocolError = '', protocolErrorCode = '', outputBytes = 0;
     let nativeSessionId = null, usage = null;
     let finished = false;
     const done = (err) => {
@@ -1150,6 +1231,27 @@ async function runAgent(opts) {
       if (spec.id === 'codex' && obj.type === 'turn.completed' && obj.usage && typeof obj.usage === 'object') {
         const observed = Object.fromEntries(['input_tokens', 'cached_input_tokens', 'output_tokens'].filter(key => Number.isSafeInteger(obj.usage[key]) && obj.usage[key] >= 0).map(key => [key, obj.usage[key]]));
         if (Object.keys(observed).length) usage = { ...observed, evidence: 'codex-turn-completed' };
+      }
+      if (spec.id === 'pi') {
+        // Pi --mode json emits native agent events, and can exit zero even
+        // when its final assistant message records a provider failure.
+        const message = ['message_end', 'turn_end'].includes(obj.type) ? obj.message
+          : obj.type === 'agent_end' && Array.isArray(obj.messages) ? obj.messages.findLast(item => item?.role === 'assistant')
+            : obj.type === 'message_update' && obj.assistantMessageEvent?.type === 'error' ? obj.assistantMessageEvent.error : null;
+        if (message?.role === 'assistant' && ['error', 'aborted'].includes(message.stopReason)) {
+          if (!protocolError) {
+            protocolError = redactAgentError(typeof message.errorMessage === 'string' && message.errorMessage || 'Pi 模型请求' + (message.stopReason === 'error' ? '失败' : '已中止'));
+            if (prompt.length >= 8) protocolError = protocolError.split(prompt).join('[PROMPT OMITTED]');
+            protocolErrorCode = message.stopReason === 'error' ? 'PI_MODEL_ERROR' : 'PI_REQUEST_ABORTED';
+          }
+          return;
+        }
+        const delta = obj.type === 'message_update' && obj.assistantMessageEvent;
+        if (delta?.type === 'text_delta' && typeof delta.delta === 'string') { emit(delta.delta); return; }
+        if (message?.role === 'assistant' && !text.trim() && Array.isArray(message.content)) {
+          const final = message.content.filter(item => item?.type === 'text' && typeof item.text === 'string').map(item => item.text).join('');
+          if (final) { emit(final); return; }
+        }
       }
       if (obj.type === 'error' || obj.type === 'turn.failed' || (obj.type === 'result' && obj.is_error === true)) {
         const detail = (typeof obj.message === 'string' && obj.message) || (obj.error && obj.error.message) || (typeof obj.result === 'string' && obj.result) || '智能体报告执行失败';
@@ -1191,7 +1293,9 @@ async function runAgent(opts) {
       try { if (buf.trim()) take(buf); } catch (e) { done(e); return; }
       if (protocolError || code !== 0) {
         const tail = protocolError || redactAgentError(errBuf.trim().split('\n').slice(-3).join(' ')).slice(0, 300);
-        done(new Error('智能体退出（code ' + code + '）' + (tail ? '：' + tail : ''))); return;
+        const error = new Error('智能体退出（code ' + code + '）' + (tail ? '：' + tail : ''));
+        if (protocolErrorCode) error.code = protocolErrorCode;
+        done(error); return;
       }
       if (!text.trim()) { done(new Error('CLI 智能体没有返回文本')); return; }
       done();
@@ -1222,6 +1326,7 @@ module.exports = {
   readAcpUpdate,
   checkBeforeExecute,
   normalizeMcpServers,
+  agentMcpStrategy,
   assertMcpSupport,
   appendMcpArgs,
   AcpClient,

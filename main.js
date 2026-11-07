@@ -82,6 +82,8 @@ let unifiedProfileShutdownFence = false;
 const inFlightWorkbenchIpc = new Set();
 const toolLib = require('./src/tools');
 const agentDriver = require('./src/agent-driver');
+const { HARNESS_CODING_TOOL_NAMES, createHarnessCodingDependency } = require('./src/harness-coding-tools');
+const { apiRuntimeContext, nativeRuntimeContext } = require('./src/harness-runtime-context');
 const { createDshHost } = require('./src/dsh-host');
 const { createAgentSettingsHost } = require('./src/agent-settings-host');
 const { openAgentPluginManager } = require('./src/agent-plugin-manager');
@@ -1385,6 +1387,12 @@ function getAppUseManagement() {
   return appUseManagement;
 }
 
+function harnessCodingAvailable(bot, scope = {}) {
+  return !!bot && !bot.agent?.id && !scope.spaceId && (!scope.mode || scope.mode === 'private') &&
+    !['node', 'remote'].includes(bot.executionLocation) && !isNodeBot(bot.id) &&
+    !/^agui:/.test(bot.executorBinding?.executorId || bot.harness || '');
+}
+
 function settingsDependencies(botId, scope, hostContext) {
   assertExecutionOpen();
   if (!agentSettings) throw Object.assign(new Error('设置宿主尚未就绪。'), { code: 'SETTINGS_UNAVAILABLE' });
@@ -1425,6 +1433,19 @@ function settingsDependencies(botId, scope, hostContext) {
     },
     approve: dependencies.approveTool, signal: hostContext.signal, changed: superterminalChanged
   });
+  if (harnessCodingAvailable(botById(botId), scope)) {
+    dependencies.harnessInvoke = createHarnessCodingDependency({
+      scope: () => superterminalScope(botId, scope), signal: hostContext.signal,
+      guard: () => {
+        assertExecutionOpen();
+        const result = (hostContext.assertCurrent || hostContext.guard)?.();
+        if (result && typeof result.then === 'function') {
+          result.catch(() => {});
+          throw Object.assign(new Error('基础工具需要同步回合核验。'), { code: 'HARNESS_SCOPE' });
+        }
+      }
+    });
+  }
   dependencies.desktopPluginInvoke=require('./src/desktop-plugin-contributions').createDesktopPluginDependency({
     host:()=>desktopPluginHost.contributions,scope:()=>superterminalScope(botId,scope),signal:hostContext.signal,
     allowPlugin:id=>id!=='nas',
@@ -2508,7 +2529,7 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
       ...(run.parentRunId ? { parentRunId: run.parentRunId, parentTaskId: run.parentTaskId, dispatchApprovalId: run.dispatchApprovalId } : {}) },
     actionAuthority,
     afterAction: ({ signal: operationSignal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations, assertScope, signal: operationSignal, trackDependency }),
-    allowedTools: selfOnly ? [...delegation.BROWSER_TOOLS, ...(run.nativeBrowser ? ['app_observe'] : [])] : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES,'app_observe','terminal_manage','desktop_plugin','mac_computer','app_use','phone_observe','phone_act',...FEISHU_PHONE_TOOLS,...APP_CONNECTION_TOOLS] : toolLib.TOOLS.filter(tool=>!tool.name.startsWith('desktop_')&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
+    allowedTools: selfOnly ? [...delegation.BROWSER_TOOLS, ...(run.nativeBrowser ? ['app_observe'] : [])] : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES,...HARNESS_CODING_TOOL_NAMES,'app_observe','terminal_manage','desktop_plugin','mac_computer','app_use','phone_observe','phone_act',...FEISHU_PHONE_TOOLS,...APP_CONNECTION_TOOLS] : toolLib.TOOLS.filter(tool=>(tool.name === 'desktop_plugin' || !tool.name.startsWith('desktop_'))&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
     deps: { ...(!selfOnly ? { ...appObservationDeps(run.botId, { signal, guard }), ...androidPhoneDeps(run.botId, { runId: run.id, signal, guard }), ...settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run }) } : run.nativeBrowser ? appObservationDeps(run.botId, { signal, guard, browserOnly: true }) : {}), ...fileDeps },
     approve: request => requestToolPermission(request, run, request.signal || signal, () => {
       guard(); toolLib.checkAbort(signal);
@@ -3111,8 +3132,8 @@ async function runAgentChat(event, streamId, r, turn) {
     try {
       guard();
       const { resolveDshNodeExecutable } = require('./src/dsh-module');
-      const settingsSupported = transport === 'acp' ? spec.acp && (!spec.adapter || spec.adapter.capabilities.mcp === 'acp') : ['codex', 'claude'].includes(spec.id);
-      let settingsHint = '此执行器尚未接通 OpenBot 设置及应用授权工具；不能声称已修改设置或读取授权应用，也不能通过配置文件或凭据绕过宿主。';
+      const settingsSupported = agents.agentMcpStrategy(spec, transport) !== 'none';
+      let settingsHint = nativeRuntimeContext(spec, transport, settingsSupported);
       if (settingsSupported) {
         const { createNativeSettingsTools, SETTINGS_INSTRUCTIONS } = require('./src/native-settings-tools');
         const settingsGuard = () => {
@@ -3130,7 +3151,7 @@ async function runAgentChat(event, streamId, r, turn) {
         const bot = currentState.bots.find(bot => bot.id === botId);
         if (hasWorkspaceBinding(bot)) workspaceSettingsAuthority = createWorkspaceSettingsAuthority({ bot,
           mcpServers: settingsBridge.mcpServers, signal: controller.signal, guard });
-        settingsHint = SETTINGS_INSTRUCTIONS;
+        settingsHint += SETTINGS_INSTRUCTIONS;
       }
       if (appObservationStatus(botId, false).supported && (capturePlugins().status().enabled || r.appObservationHistory?.length || r.appRecordingHistory?.length)) {
         observationBridge = await require('./src/app-observation-tools').createNativeAppObservationTools({
@@ -3561,6 +3582,10 @@ function launchDesktopChat(event, r, bot, turn) {
     // Persisted history and media message indices are never rewritten by it.
     const taskText = (bot.messages || []).findLast(message => message.role === 'user' && typeof message.text === 'string')?.text;
     r = { ...r, messages: compactModelMessages(r.messages, { taskText }) };
+    if (!bot.agent?.id) {
+      const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
+      r = { ...r, messages: [{ role: 'system', content: apiRuntimeContext(bot, driver, harnessCodingAvailable(bot)) }, ...r.messages] };
+    }
     const streamId = r.streamId;
     if (r.computerUse !== undefined) {
       if (r.computerUse === 'mac' || r.computerUse === 'cua') return runNativeMacComputerChat(event, streamId, r, bot, turn);
@@ -3608,7 +3633,7 @@ function launchDesktopChat(event, r, bot, turn) {
         settingsGuard();
         const out = await executionHost.runAgentTask({
           botId: bot.id, context: { botId: bot.id, runId: streamId, feishuPhone: feishuPhoneForBot(bot.id) },
-          allowedTools: [...SETTINGS_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || [])], maxSteps: desktopPluginHost?.computer?.status().enabled ? 32 : 8, beforeModel: settingsGuard,
+          allowedTools: [...SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || [])], maxSteps: desktopPluginHost?.computer?.status().enabled ? 32 : 8, beforeModel: settingsGuard,
           maxImages: r.appRecordingHistory?.length ? 6 : undefined,
           appRecordingTimeoutMs: 180000,
           deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...androidPhoneDeps(bot.id, { runId: streamId, signal: controller.signal, guard: settingsGuard }), ...appDemoDependencies(demoTurn) },

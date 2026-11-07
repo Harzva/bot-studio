@@ -99,6 +99,7 @@ const TOOLS = [
   ...createSettingsTools({ RISK, failure }),
   ...createOutboundDeliveryTools(),
   ...require('./superterminal-tools').createSuperterminalTools({ RISK, failure }),
+  ...require('./harness-coding-tools').createHarnessCodingTools({ RISK, failure }),
   ...require('./desktop-plugin-contributions').createDesktopPluginTools({ RISK, failure }),
   ...createRsiTools({ RISK, failure }),
   {
@@ -1460,7 +1461,62 @@ function encodeCuaObservationFeedback(payload, secrets) {
   return encoded();
 }
 
+function encodeCodingFeedback(payload, name, secrets) {
+  const raw = payload?.value && typeof payload.value === 'object' ? payload.value : {};
+  const value = {};
+  for (const key of ['path', 'file_path', 'cwd', 'offset', 'limit', 'totalLines', 'truncatedByBytes',
+    'exitCode', 'timedOut', 'signal', 'killed', 'bytes', 'created', 'kind']) {
+    if (['string', 'number', 'boolean'].includes(typeof raw[key])) value[key] = raw[key];
+  }
+  const data = scrubSecrets(redact({ tool: name, actionApplied: payload?.actionApplied === true, value }), secrets);
+  const encoded = () => JSON.stringify({ ok: true, data });
+  if (Array.isArray(raw.lines)) {
+    // Keep upstream line identities and continuation facts, without duplicating
+    // the same file in its formatted content block, value and presentation.
+    data.value.lines = [];
+    for (const line of raw.lines) {
+      if (!Number.isSafeInteger(line?.number) || typeof line.text !== 'string') continue;
+      const projected = scrubSecrets(redact({ number: line.number, text: line.text }), secrets);
+      data.value.lines.push(projected);
+      if (encoded().length > LIMITS.maxResultChars - 180) {
+        data.value.lines.pop(); data.resultTruncated = true; break;
+      }
+    }
+    const last = data.value.lines.at(-1)?.number;
+    const offset = Number.isSafeInteger(raw.offset) ? raw.offset : raw.lines[0]?.number || 1;
+    data.value.offset = offset;
+    data.value.nextOffset = last === undefined ? offset : last + 1;
+    data.value.hasMore = data.resultTruncated === true || raw.truncatedByBytes === true ||
+      Number.isSafeInteger(raw.totalLines) && data.value.nextOffset <= raw.totalLines;
+    data.resultTruncated ||= data.value.lines.length < raw.lines.length;
+  } else if (raw.stdout || raw.stderr) {
+    for (const key of ['stdout', 'stderr']) {
+      const stream = raw[key];
+      if (!stream || typeof stream.text !== 'string') continue;
+      const text = scrubSecrets(redact(stream.text), secrets);
+      data.value[key] = { text: text.slice(-1200), truncated: stream.truncated === true || text.length > 1200 };
+      data.resultTruncated ||= data.value[key].truncated;
+    }
+    while (encoded().length > LIMITS.maxResultChars - 100) {
+      const streams = ['stdout', 'stderr'].map(key => data.value[key]).filter(stream => stream?.text);
+      if (!streams.length) break;
+      const stream = streams.sort((a, b) => b.text.length - a.text.length)[0];
+      stream.text = stream.text.slice(Math.ceil(stream.text.length / 2));
+      stream.truncated = true; data.resultTruncated = true;
+    }
+  } else {
+    // A write receipt is not another copy of the complete before/after file.
+    data.message = name === 'harness_write' ? '写入已完成；需要内容时请回读文件。' :
+      scrubSecrets(redact((payload?.content || []).filter(block => block.type === 'text').map(block => block.text).join('\n')), secrets).slice(0, 1000);
+  }
+  if (encoded().length <= LIMITS.maxResultChars) return encoded();
+  return JSON.stringify({ ok: true, data: { tool: name, actionApplied: data.actionApplied,
+    value: { exitCode: raw.exitCode, timedOut: raw.timedOut, offset: raw.offset, totalLines: raw.totalLines },
+    resultTruncated: true, message: '回执超过限制；请缩小读取范围。不要重复结果未知的写入或命令。' } });
+}
+
 function encodeResult(ok, payload, secrets, details) {
+  if (ok && details?.codingFeedback) return encodeCodingFeedback(payload, details.codingFeedback, secrets);
   if (ok && details?.cuaComputerFeedback && payload &&
       /^[a-f0-9]{32}$/.test(payload.targetId || '') && /^[a-f0-9]{32}$/.test(payload.observationId || '') &&
       /^s[0-9a-f]{8}$/.test(payload.officialSnapshotId || '') && typeof payload.tree === 'string' && Array.isArray(payload.elements)) {
@@ -1593,6 +1649,7 @@ function publicArgs(name, args, secrets) {
   // The unified adapter transports JSON as text for CLI/ACP schema parity.
   // Never persist that payload (credentials, files or private configuration).
   if (name === 'terminal_manage') return { operation: args.operation, json: '[终端参数未保存]' };
+  if (name === 'harness_write') return { file_path: args.file_path, content: '[内容未保存]' };
   if (name === 'settings_manage') return { actionId: typeof args.actionId === 'string' ? args.actionId.slice(0, 200) : '', json: '[内容未保存]' };
   const safe = name.startsWith('browser_') ? publicBrowserData(args) : args;
   const clean = scrubSecrets(redact(safe), secrets);
@@ -1718,6 +1775,7 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
     if (tool.name === 'cua_computer') return typeof deps.cuaComputerInvoke === 'function';
     if (tool.name === 'app_use') return typeof deps.appUseInvoke === 'function';
     if (tool.name === 'desktop_plugin') return typeof deps.desktopPluginInvoke === 'function';
+    if (require('./harness-coding-tools').HARNESS_CODING_TOOL_NAMES.includes(tool.name)) return typeof deps.harnessInvoke === 'function';
     if (tool.name === 'outbound_deliver' || tool.name === 'outbound_status') {
       const method = tool.name === 'outbound_deliver' ? 'deliver' : 'status';
       return typeof o.context?.outboundDelivery?.[method] === 'function';
@@ -2161,8 +2219,14 @@ async function requestApproval(approve, req, signal, timeoutMs, trackDependency)
 
 async function execute(tool, args, deps, signal, timeoutMs, context) {
   const actionState = { actionApplied: false };
+  const coding = require('./harness-coding-tools').HARNESS_CODING_TOOL_NAMES.includes(tool.name);
+  let codingDependency;
   try {
-    const data = await bounded((childSignal) => tool.run(args, deps, { ...context, signal: childSignal, actionState }), signal, timeoutMs, tool.title, context && context.trackDependency);
+    const data = await bounded((childSignal) => {
+      const pending = Promise.resolve().then(() => tool.run(args, deps, { ...context, signal: childSignal, actionState }));
+      if (coding) codingDependency = pending;
+      return pending;
+    }, signal, timeoutMs, tool.title, context && context.trackDependency);
     checkAbort(signal);
     const taskQuery = tool.name === 'tasks_wait';
     const queriedTask = taskQuery && isTaskQueryResult(data, args.taskId);
@@ -2178,13 +2242,23 @@ async function execute(tool, args, deps, signal, timeoutMs, context) {
         data: data.actionApplied ? { ...data, requiresObservation: true } : data };
     }
     return queriedTask ? { ok: true, data: projectTaskQueryResult(data), taskQuery: true }
-      : { ok: true, data, ...(tool.name === 'settings_manage' ? { settingsFeedback: true } : {}),
+      : { ok: true, data, ...(coding ? { codingFeedback: tool.name } : {}), ...(tool.name === 'settings_manage' ? { settingsFeedback: true } : {}),
         ...(tool.name === 'app_demo_prepare' ? { appDemoFeedback: args.action } : {}),
         ...(['app_connections_list', 'app_connection_call'].includes(tool.name) ? { appConnectionFeedback: tool.name } : {}) };
   } catch (error) {
+    // These upstream tools own real writes and process ranges. A timeout/abort
+    // may win the model-facing race, but it must not free the turn before that
+    // operation and its managed cleanup have actually settled.
+    if (codingDependency) {
+      try { await codingDependency; }
+      catch (settled) {
+        if (settled?.actionApplied) actionState.actionApplied = true;
+        if (settled?.code === 'AGENT_CLEANUP_FAILED') error = settled;
+      }
+    }
     if (actionState.actionApplied) error.actionApplied = true;
-    if (error.code === 'ABORTED') throw error;
-    return { ok: false, error: (error.actionApplied ? ['mac_computer', 'cua_computer', 'app_use'].includes(tool.name) ? '输入可能已部分发出，请先核查，勿直接重复操作。' : '动作已发出，请先重新观察，勿直接重复操作。' : '') + (error.message || String(error)), code: error.code || 'TOOL_ERROR',
+    if (error.code === 'ABORTED' || coding && error.code === 'AGENT_CLEANUP_FAILED') throw error;
+    return { ok: false, error: (error.actionApplied ? coding ? '操作可能已生效，请核对文件或命令结果，勿直接重试。' : ['mac_computer', 'cua_computer', 'app_use'].includes(tool.name) ? '输入可能已部分发出，请先核查，勿直接重复操作。' : '动作已发出，请先重新观察，勿直接重复操作。' : '') + (error.message || String(error)), code: error.code || 'TOOL_ERROR',
       ...(error.actionApplied ? { data: { actionApplied: true, requiresObservation: true,
         ...(tool.name === 'app_use' ? { resultStatus: 'unknown', persistenceCode: error.persistenceCode } : {}) } } : {}) };
   }

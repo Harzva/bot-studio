@@ -186,6 +186,7 @@ class AgentRuntime {
     const stableServers = mcpServers.map(s => s.name === 'app_observation' && observationIdentity ? observationIdentity : s.name === 'openbot_settings' && settingsIdentity ? settingsIdentity : s.name === 'android_phone' && phoneIdentity ? phoneIdentity : s.name === 'openbot_computer' && computerIdentity ? computerIdentity : s);
     const mcpTransportKey = crypto.createHash('sha256').update(JSON.stringify(mcpServers)).digest('hex');
     const provider = crypto.createHash('sha256').update(JSON.stringify(stable({ spec, bin, transport, cwd, executableIdentity, credentialContext,
+      ...(transport === 'acp' && typeof opts.onPermission === 'function' ? { hostTools: 'acp-host-tools-v1' } : {}),
       ...(mcpServers.length ? { mcpServers: stableServers } : {}) }))).digest('hex');
     const status = (message) => { if (typeof opts.onStatus === 'function') opts.onStatus(message); };
     if (this.loadWarning) { status(this.loadWarning); this.loadWarning = ''; }
@@ -247,9 +248,9 @@ class AgentRuntime {
       if (update.status) status(update.status);
     };
     const onPermission = typeof opts.onPermission === 'function'
-      ? async params => {
+      ? async (params, operation) => {
         beforeExecute(opts);
-        const choice = await opts.onPermission(params, { signal });
+        const choice = await opts.onPermission(params, { signal: operation?.signal ? AbortSignal.any([signal, operation.signal]) : signal });
         beforeExecute(opts);
         return choice;
       } : undefined;
@@ -277,6 +278,7 @@ class AgentRuntime {
     const timeoutMs = opts.timeoutMs || 180000;
     const timer = setTimeout(() => client.close(new Error('智能体超时')).catch(() => {}), timeoutMs);
     try {
+      if (typeof client.setHostContext === 'function') await client.setHostContext({ ...opts, cwd, signal });
       if (signal.aborted) throw stopped();
       if (!client.started) {
         beforeExecute(opts);
@@ -369,6 +371,7 @@ class AgentRuntime {
       deliver = false;
       clearTimeout(timer);
       signal.removeEventListener('abort', onAbort);
+      if (typeof client.clearHostContext === 'function') await client.clearHostContext();
       client.onUpdate = () => {};
       client.onPermission = undefined;
       client.onState = undefined;

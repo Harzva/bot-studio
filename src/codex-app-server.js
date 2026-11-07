@@ -50,9 +50,9 @@ const sandboxPolicy = cwd => ({ type: 'workspaceWrite', writableRoots: [cwd], ne
 // replay, fresh fallback or retry is permitted after uncertain dispatch.
 class CodexAppServerClient {
   constructor({ bin = 'codex', cwd = process.cwd(), env = process.env, spawn = spawnChild,
-    onPermission, onAccountNotification, beforeExecute, credentialStore, mcpServers, macComputerSessionIdentity, runtimeAuthorization, timeoutMs = 180000, requestTimeoutMs = 15000, killGraceMs = 350,
+    onPermission, onStatus, onAccountNotification, beforeExecute, credentialStore, mcpServers, macComputerSessionIdentity, runtimeAuthorization, timeoutMs = 180000, requestTimeoutMs = 15000, killGraceMs = 350,
     maxLineBytes = 4 * 1024 * 1024, maxOutputBytes = 8 * 1024 * 1024, [PLAN_PREFLIGHT]: planPreflight = false } = {}) {
-    Object.assign(this, { bin, env, spawn, onPermission, onAccountNotification, beforeExecute, timeoutMs, requestTimeoutMs,
+    Object.assign(this, { bin, env, spawn, onPermission, onStatus, onAccountNotification, beforeExecute, timeoutMs, requestTimeoutMs,
       killGraceMs, maxLineBytes, maxOutputBytes });
     if (credentialStore !== undefined && credentialStore !== 'file') throw failure('CODEX_CREDENTIAL_STORE_INVALID');
     this.runtimeAuthorization = runtimeAuthorization ? require('./codex-plan-runtime').planRuntime(runtimeAuthorization, runtimeAuthorization.home) : null;
@@ -396,6 +396,30 @@ class CodexAppServerClient {
     // Retryable error notifications alone are not a terminal receipt.
   }
   async reverseRequest(message) {
+    // The installed app-server schema distinguishes these interactions from a
+    // one-command approval. The existing host dialog cannot collect forms or
+    // grant a permission profile. Answer with the protocol's non-grant shape;
+    // never reinterpret its Allow Once button as either of those capabilities.
+    const kind = message.method === 'mcpServer/elicitation/request' ? 'elicitation'
+      : message.method === 'item/permissions/requestApproval' ? 'permissions'
+      : message.method === 'item/tool/requestUserInput' ? 'input' : null;
+    if (kind) {
+      if (this.closed || this.closing || this.terminalError) return;
+      const params = message.params || {}, active = this.active;
+      const current = active && !active.terminal && !active.aborting && !active.signal?.aborted &&
+        active.turnId && params.threadId === this.thread?.threadId && params.turnId === active.turnId;
+      if (kind === 'elicitation') this.write({ id: message.id, result: { action: current ? 'decline' : 'cancel' } });
+      else if (kind === 'permissions') this.write({ id: message.id, result: { permissions: {}, scope: 'turn' } });
+      // RequestUserInputResponse has answers only, with no decline/cancel
+      // variant. An empty map would pretend that the host collected answers.
+      else this.write({ id: message.id, error: { code: -32601, message: 'OpenBot cannot collect Codex user-input answers on this connection' } });
+      if (current && typeof this.onStatus === 'function') {
+        try { this.onStatus(kind === 'input' ? 'Codex 请求填写回答；当前连接尚未支持，未提交回答。'
+          : kind === 'permissions' ? 'Codex 请求额外权限；当前连接尚未支持，未授予权限。'
+            : 'Codex 请求 MCP 交互授权或表单；当前连接尚未支持，已拒绝。'); } catch (_) {}
+      }
+      return;
+    }
     if (!APPROVAL_METHODS.has(message.method)) {
       this.write({ id: message.id, error: { code: -32601, message: 'Unsupported host request' } }); return;
     }

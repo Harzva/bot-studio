@@ -13,6 +13,8 @@ const { ExecutorDispatch, validateApiExecutorResult } = require('../src/executor
 const { createExecutorCheckpoint } = require('../src/executor-checkpoint');
 const { Store } = require('../src/store');
 const { SETTINGS_TOOL_NAMES } = require('../src/agent-settings-tools');
+const { HARNESS_CODING_TOOL_NAMES } = require('../src/harness-coding-tools');
+const { apiRuntimeContext, nativeRuntimeContext } = require('../src/harness-runtime-context');
 const { createSupervisionAuthority, SUPERVISION_TOOLS } = require('../src/supervision-authority');
 const { OWNER_SETTING_CHANNELS } = require('../src/agent-settings-owner-actions');
 const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
@@ -69,13 +71,14 @@ async function fixture(t, options = {}) {
     superbotEnabled: () => false,
     syncReplySpeechContext() {},
     withBotActivity: (input, execute) => { calls.push([input.bot.id, input.source]); return execute(); },
-    fs, path, crypto, Buffer, console, process, AbortController, Set, Map, SETTINGS_TOOL_NAMES, OWNER_SETTING_CHANNELS, SUPERVISION_TOOLS, validateApiExecutorResult,
+    fs, path, crypto, Buffer, console, process, AbortController, Set, Map, SETTINGS_TOOL_NAMES, HARNESS_CODING_TOOL_NAMES, apiRuntimeContext, nativeRuntimeContext, OWNER_SETTING_CHANNELS, SUPERVISION_TOOLS, validateApiExecutorResult,
     // runAgentChat resolves this local dependency before entering the owned
     // native runner. Keep the seam explicit; never load an unreviewed module or
     // start a real CLI from this routing/lifecycle fixture.
     require: id => {
-      if (id === './src/native-mac-computer-turn') return require(id.replace('./src/', '../src/'));
+      if (['./src/native-mac-computer-turn', './src/native-computer-terminal'].includes(id)) return require(id.replace('./src/', '../src/'));
       if (id === './src/credential-broker-desktop-actions') return require('../src/credential-broker-desktop-actions');
+      if (id === './src/sidebar-group-suggestions') return require('../src/sidebar-group-suggestions');
       assert.equal(id, './src/dsh-module');
       return { resolveDshNodeExecutable: () => process.execPath };
     },
@@ -139,7 +142,7 @@ async function fixture(t, options = {}) {
     llm: { streamChat: async () => { throw new Error('ordinary API chat must use chatOnce through the settings loop'); },
       chatOnce: async request => { modelCalls.push(request); return options.chatOnce ? options.chatOnce(request) : { text: 'new response', usage: null }; } },
     board: { list: () => options.tasks || [], live: options.live || new Map() },
-    agents: { getSpec: id => catalog.runtime.getSpec(id), composePrompt: messages => JSON.stringify(messages) },
+    agents: { agentMcpStrategy: require('../src/agents').agentMcpStrategy, getSpec: id => catalog.runtime.getSpec(id), composePrompt: messages => JSON.stringify(messages) },
     toolHistory: { begin() {}, finish() {}, record() {}, updateUsage() {} },
     actionLedger: { open: () => ({ id: 'action-owned' }), inspect: () => ({}), finish() {} },
     contractForMessage: () => ({}), checkActionCompletion: async () => ({ status: 'confirmed' }),
@@ -170,6 +173,7 @@ async function fixture(t, options = {}) {
   sandbox.executorService = executorService;
   // Use the actual desktop host callback, including its Bot identity check and
   // lazy application binding, before the controlled model/tool adapter.
+  vm.runInContext(slice('function harnessCodingAvailable(', '\nfunction settingsDependencies('), sandbox);
   vm.runInContext(slice('function desktopToolContext(', '\nfunction appConnectionsForBot('),sandbox);
   sandbox.dshHost = { runAgentTools: sandbox.executionHost.runAgentTask };
   const hostCallback = source.match(/runAgentTask: (\(options, engine\) => \{[\s\S]*?\n    \}),\n    runNativeTask:/);
@@ -182,7 +186,7 @@ async function fixture(t, options = {}) {
     .replace('let browserTaskFiles = null;', 'let browserTaskFiles = ownedBrowserTaskFiles;'), sandbox);
   vm.runInContext(slice('function finishCompanionRun(', '\nfunction openCompanionBot('), sandbox);
   vm.runInContext(slice('function browserToolOptions(', '\nfunction runApiQueuedTask(') + '\nthis.executionSet = executions;', sandbox);
-  vm.runInContext(slice('  const handle = (channel, handler)', "  handle('app:info'," ) + '\nthis.secureHandle = handle;', sandbox);
+  vm.runInContext(slice('  const handle = (channel, handler)', '\n  for (const [channel, method]') + '\nthis.secureHandle = handle;', sandbox);
   vm.runInContext(slice('async function stopDesktopChat(', '\nfunction registerIpc('), sandbox);
   vm.runInContext(slice("  handle('llm:chat',", "\n  handle('llm:summarize',"), sandbox);
   const event = { sender, senderFrame: sender.mainFrame };
@@ -246,7 +250,7 @@ test('actual API correction requires explicit stop and review, preserves input, 
   assert.equal(f.modelCalls[0].onDelta, undefined, 'chatOnce never installs an unguarded streaming delta callback');
   assert.equal(f.sandbox.desktopTurnCanPublish(oldController), true, 'refusal leaves the active task current');
   assert.equal(f.agentCalls[0].maxSteps, 8);
-  assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', 'feishu_phone_targets', 'feishu_phone_notify', 'app_connections_list', 'app_connection_call', 'outbound_deliver', 'outbound_status']);
+  assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', 'feishu_phone_targets', 'feishu_phone_notify', 'app_connections_list', 'app_connection_call', 'outbound_deliver', 'outbound_status']);
   assert.deepEqual(Object.keys(f.agentCalls[0].context.appConnections), ['listForBot', 'call'],
     'desktop routing exposes only the Bot-bound application operations');
   assert.equal(typeof f.agentCalls[0].deps.settingsDescribe, 'function');

@@ -31,9 +31,7 @@ function nativeCapabilities(spec, transport) {
   };
   const cliModel = spec.id === 'codex' || (spec.adapter?.capabilities.models === 'cli-flag' && !!spec.adapter.modelFlag);
   const sessions = transport === 'acp' && spec.adapter?.capabilities.sessions !== 'oneshot';
-  const mcp = transport === 'acp'
-    ? (!spec.adapter || spec.adapter.capabilities.mcp === 'acp' ? 'acp' : 'none')
-    : spec.id === 'codex' ? 'codex-cli' : spec.id === 'claude' ? 'claude-cli' : 'none';
+  const mcp = builtin.agentMcpStrategy(spec, transport);
   return {
     modelSelection: transport === 'acp' ? 'acp-config-if-negotiated' : cliModel ? 'cli-flag' : 'native-default',
     modelSelectionSupported: transport === 'cli' && cliModel,

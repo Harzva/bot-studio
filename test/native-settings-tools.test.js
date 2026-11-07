@@ -11,6 +11,7 @@ const { EventEmitter } = require('node:events');
 const { Store } = require('../src/store');
 const { createAgentSettingsHost } = require('../src/agent-settings-host');
 const { createNativeSettingsTools } = require('../src/native-settings-tools');
+const { createDesktopPluginContributions, createDesktopPluginDependency } = require('../src/desktop-plugin-contributions');
 const { TOOLS } = require('../src/tools');
 const timeout = 15000;
 function deferred() { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; }
@@ -30,7 +31,8 @@ function fixture(t, options = {}) {
         signal: controller.signal, guard: () => {}, abortRun: () => controller.abort(), onEvent: event => events.push(event),
         toolTimeoutMs: options.toolTimeoutMs,
         appConnections: options.appConnections,
-        getDeps: signal => host.depsFor({ botId, spaceId: null }, { signal }) });
+        getDeps: (signal, guard) => ({ ...host.depsFor({ botId, spaceId: null }, { signal }),
+          ...options.extraDeps?.({ botId, signal, guard }) }) });
       bridges.push(bridge); return bridge;
     } };
 }
@@ -149,6 +151,64 @@ test('native MCP app tools await broker results, pin the turn Bot, and expose no
   assert(owner.error || owner.result?.isError); assert.equal(calls.length, 2);
 });
 
+function pluginFixture(t, approve = async () => true) {
+  const calls = [], contexts = [], approvals = [];
+  const item = { pluginId: 'fixture-plugin', id: 'fixture.echo', kind: 'tools', title: 'Fixture echo', capabilities: [],
+    input: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false } };
+  const contributions = createDesktopPluginContributions({ getService: () => ({
+    contributions: () => [item],
+    binding: () => ({ epoch: 1, releaseDigest: 'fixture-release', record: { release: { manifest: { version: '1.0.0' } } } }),
+    invoke: async (pluginId, contributionId, input, options) => {
+      calls.push({ pluginId, contributionId, input, ...options }); return { echoed: input.text };
+    }
+  }) });
+  t.after(() => contributions.close());
+  const f = fixture(t, { extraDeps: ({ botId, signal, guard }) => {
+    const invoke = createDesktopPluginDependency({ host: () => contributions, scope: () => ({ botId, cwd: '/fixture/' + botId }),
+      signal, guard, approve: async details => { approvals.push(details); return approve(details); } });
+    return { desktopPluginInvoke: (input, context) => { contexts.push(context); return invoke(input, context); } };
+  } });
+  return { ...f, calls, contexts, pluginApprovals: approvals };
+}
+
+test('native MCP exposes the bound desktop plugin schema and preserves host approval and BOT identity', { timeout }, async t => {
+  let allow = false;
+  const f = pluginFixture(t, async () => allow), bridge = await f.bridge('worker'), x = client(t, bridge);
+  await x.initialize();
+  const list = (await x.rpc('tools/list')).result.tools;
+  assert.deepEqual(list.map(tool => tool.name), ['settings_manage', 'desktop_plugin']);
+  assert.deepEqual(list[1].inputSchema, TOOLS.find(tool => tool.name === 'desktop_plugin').params);
+  const inventory = await x.rpc('tools/call', { name: 'desktop_plugin', arguments: { operation: 'list' } });
+  assert.equal(inventory.result.structuredContent.data.contributions[0].pluginId, 'fixture-plugin');
+  assert.equal(f.pluginApprovals.length, 0); assert.equal(f.calls.length, 0);
+  const invoke = text => x.rpc('tools/call', { name: 'desktop_plugin', arguments: {
+    operation: 'invoke', pluginId: 'fixture-plugin', contributionId: 'fixture.echo', json: JSON.stringify({ text }) } });
+  assert.equal((await invoke('denied')).result.isError, true); assert.equal(f.calls.length, 0);
+  allow = true;
+  assert.equal((await invoke('accepted')).result.structuredContent.data.echoed, 'accepted');
+  assert.equal(f.calls.length, 1); assert.equal(f.calls[0].scope.botId, 'worker');
+  assert.equal(f.calls[0].scope.cwd, '/fixture/worker'); assert(f.calls[0].signal instanceof AbortSignal);
+  assert.equal(f.contexts.at(-1).botId, 'worker'); assert.equal(f.contexts.at(-1).runId, 'native-settings-test');
+  assert(f.pluginApprovals.every(approval => approval.name === 'desktop_plugin' && approval.signal instanceof AbortSignal));
+  const forged = await x.rpc('tools/call', { name: 'desktop_plugin', arguments: { operation: 'list', botId: 'brain' } });
+  assert.equal(forged.error.code, -32602); assert.equal(f.calls.length, 1);
+});
+
+test('native MCP plugin cancellation during approval aborts the bound operation and blocks late effects', { timeout }, async t => {
+  const entered = deferred(), release = deferred(); let approvalSignal;
+  t.after(() => release.resolve(true));
+  const f = pluginFixture(t, async details => { approvalSignal = details.signal; entered.resolve(); return release.promise; });
+  const bridge = await f.bridge('worker'), x = client(t, bridge); await x.initialize();
+  x.send({ id: 'plugin-invoke', method: 'tools/call', params: { name: 'desktop_plugin', arguments: {
+    operation: 'invoke', pluginId: 'fixture-plugin', contributionId: 'fixture.echo', json: '{"text":"late"}' } } });
+  await entered.promise;
+  const aborted = new Promise(resolve => approvalSignal.addEventListener('abort', resolve, { once: true }));
+  x.send({ method: 'notifications/cancelled', params: { requestId: 'plugin-invoke' } });
+  await aborted; assert.equal(f.controller.signal.aborted, true);
+  release.resolve(true); await bridge.close(); await x.exit;
+  assert.equal(f.calls.length, 0);
+});
+
 test('native MCP cancellation aborts an in-flight broker request and fences late data', { timeout }, async t => {
   const entered = deferred(), release = deferred(); let providerSignal;
   t.after(() => release.resolve());
@@ -205,6 +265,7 @@ for (const bound of [false, true]) test('the actual desktop native chat injects 
   const run = vm.runInNewContext('(' + block + ')', {
     require: createRequire(path.join(__dirname, '../main.js')), process, AbortController,
     compactModelMessages: require('../src/context-compact').compactModelMessages,
+    nativeRuntimeContext: require('../src/harness-runtime-context').nativeRuntimeContext,
     executionTarget: () => ({}),
     executionHost: { requireCapability() {}, describe: () => ({ id: 'local' }), async runNativeTask(request) {
       server = request.mcpServers[0]; assert.equal(server.name, 'openbot_settings');
@@ -216,7 +277,8 @@ for (const bound of [false, true]) test('the actual desktop native chat injects 
       assert.deepEqual(apps.structuredContent.data.connections, []);
       const result = (await x.call('preferences.update', { expectedRevision: 0, patch: { showProgress: false } })).result;
       assert.equal(result.isError, undefined); return { text: 'done', model: 'fixture' };
-    } }, agents: { getSpec: () => ({ id: 'codex', cli: true }), composePrompt: messages => JSON.stringify(messages) },
+    } }, agents: { getSpec: () => ({ id: 'codex', cli: true }), agentMcpStrategy: require('../src/agents').agentMcpStrategy,
+      composePrompt: messages => JSON.stringify(messages) },
     currentState: f.state, organization: { instructions: () => '' }, store: f.store, streams,
     botById: id => f.state.bots.find(bot => bot.id === id),
     appObservationStatus: () => ({ supported: false }), appObservationPrompt: () => [],
