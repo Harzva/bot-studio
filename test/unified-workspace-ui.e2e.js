@@ -139,7 +139,7 @@ async function assertReceiptRunCountsTruthful(receipt) {
   const texts = await rows.allInnerTexts();
   assert(texts.length > 0, 'the receipt must expose at least one Run evidence row');
   for (const text of texts) {
-    assert.doesNotMatch(text, /(?:^|\D)0\s+(?:reads|writes|approvals)\b/i,
+    assert.doesNotMatch(text, /(?:\b0\s+(?:reads|writes|approvals)\b|\b(?:reads|writes|approvals)\s+0\b)/i,
       'unknown/missing coverage must not render as a bare zero: ' + text);
     assert.match(text, /Unknown/i, 'this fixture has unknown file and approval coverage: ' + text);
   }

@@ -323,16 +323,15 @@ function approvalEvents(activities) {
   return activities.filter(event => event.evidence?.kind === 'native-approval' && typeof event.evidence.approvalId === 'string');
 }
 
-function approvalCoverage(activities) {
-  const events = approvalEvents(activities);
+function approvalCoverageFrom(events) {
   if (!events.length) return { status: 'unknown', reason: 'COLLECTION_UNAVAILABLE' };
   const groups = new Map();
   for (const event of events) {
-    const id = event.evidence.approvalId;
+    const id = event.approvalId;
     const group = groups.get(id) || { phases: new Set(), decisions: new Set(), resolvedWithoutDecision: false };
-    group.phases.add(event.evidence.phase);
-    if (event.evidence.phase === 'resolved') {
-      if (typeof event.evidence.decision === 'string') group.decisions.add(event.evidence.decision);
+    group.phases.add(event.phase);
+    if (event.phase === 'resolved') {
+      if (typeof event.decision === 'string') group.decisions.add(event.decision);
       else group.resolvedWithoutDecision = true;
     }
     groups.set(id, group);
@@ -342,10 +341,23 @@ function approvalCoverage(activities) {
   return { status: complete ? 'observed' : 'partial' };
 }
 
+function approvalCoverage(activities) {
+  return approvalCoverageFrom(approvalEvents(activities).map(event => ({
+    approvalId: event.evidence.approvalId,
+    phase: event.evidence.phase,
+    decision: event.evidence.decision
+  })));
+}
+
+function relationCoverage(relations) {
+  if (!relations.length) return 'unknown';
+  return relations.some(relation => relation.endedAt) ? 'partial' : 'observed';
+}
+
 function fileCoverage(relations, predicate) {
   const matched = relations.filter(relation => relation.predicate === predicate);
   if (!matched.length) return { status: 'unknown', reason: 'COLLECTION_UNAVAILABLE' };
-  return { status: matched.some(relation => relation.endedAt) ? 'partial' : 'observed' };
+  return { status: relationCoverage(matched) };
 }
 
 function contextCoverage(runs, snapshots) {
@@ -450,6 +462,12 @@ function runProjectionPreimage(run, snapshots, relations, activities, completion
 
 function runGroup(run, snapshots, relations, activities, completions) {
   const related = runRelations(relations, run.id);
+  const contextSnapshots = runSnapshots(snapshots, run.id);
+  const fileReads = related.filter(relation => relation.predicate === 'run_reads_file').map(relationPreimage)
+    .sort((a, b) => compareText(a.id, b.id));
+  const fileWrites = related.filter(relation => relation.predicate === 'run_modifies_file').map(relationPreimage)
+    .sort((a, b) => compareText(a.id, b.id));
+  const approvals = runApprovals(activities, run.id);
   return {
     runRef: { type: 'Run', id: run.id },
     createdRevision: run.createdRevision ?? null,
@@ -462,13 +480,17 @@ function runGroup(run, snapshots, relations, activities, completions) {
     errorCode: run.error?.code ?? null,
     returnStatus: run.returnStatus ?? null,
     asyncAttemptId: run.asyncAttempt?.id ?? null,
-    contextSnapshots: runSnapshots(snapshots, run.id),
-    fileReads: related.filter(relation => relation.predicate === 'run_reads_file').map(relationPreimage)
-      .sort((a, b) => compareText(a.id, b.id)),
-    fileWrites: related.filter(relation => relation.predicate === 'run_modifies_file').map(relationPreimage)
-      .sort((a, b) => compareText(a.id, b.id)),
-    approvals: runApprovals(activities, run.id),
-    completions: runCompletions(completions, run.id)
+    contextSnapshots,
+    fileReads,
+    fileWrites,
+    approvals,
+    completions: runCompletions(completions, run.id),
+    coverage: {
+      context: contextSnapshots.length ? 'observed' : 'unknown',
+      file_reads: relationCoverage(fileReads),
+      file_writes: relationCoverage(fileWrites),
+      approvals: approvalCoverageFrom(approvals).status
+    }
   };
 }
 

@@ -4783,7 +4783,7 @@
       return wrap;
     }
 
-    function receiptRuns(groups, coverage) {
+    function receiptRuns(groups) {
       var wrap = el('div', 'ouw-receipt-runs');
       if (!groups || !groups.length) { wrap.appendChild(el('div', 'ouw-receipt-muted', tr('尚无运行记录。', 'No run groups yet.'))); return wrap; }
       groups.forEach(function (group) {
@@ -4793,7 +4793,7 @@
         head.appendChild(el('span', 'ouw-status-pill', formatStatus(group.status || 'unknown')));
         if (group.outcomeUnknown) head.appendChild(el('span', 'ouw-receipt-chip', tr('结果未知', 'Outcome unknown')));
         row.appendChild(head);
-        var observed = coverage || {};
+        var observed = group.coverage || {};
         row.appendChild(el('div', 'ouw-receipt-run-counts', [
           receiptCountItem('上下文', 'Context', group.contextSnapshots.length, observed.context),
           receiptCountItem('读取', 'Reads', group.fileReads.length, observed.file_reads),
@@ -4877,7 +4877,7 @@
       currentBlock.appendChild(el('div', 'ouw-receipt-counts', receiptCountsLine(current.counts, current.coverage)));
       currentBlock.appendChild(receiptCoverageChips(current.coverage));
       currentBlock.appendChild(receiptUnknownList(current.unknownDomains));
-      currentBlock.appendChild(receiptRuns(current.runs, current.coverage));
+      currentBlock.appendChild(receiptRuns(current.runs));
       var limits = current.limits || {};
       var truncatedRuns = !!(limits.truncated && limits.truncated.runs);
       currentBlock.appendChild(el('div', 'ouw-receipt-muted', tr(

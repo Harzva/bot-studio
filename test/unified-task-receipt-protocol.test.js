@@ -398,6 +398,25 @@ test('coverage treats a running Run as usable evidence even before observations'
   assert.equal(withRoot.coverage.file_reads, 'unknown');
 });
 
+test('per-Run coverage does not borrow evidence from another Run', () => {
+  const snapshot = buildTaskReceiptSnapshot({
+    task: makeTask({ status: 'awaiting_review' }),
+    runs: [makeRun({ id: 'run-1', revision: 3 }), makeRun({ id: 'run-2', revision: 4 })],
+    contextSnapshots: [makeSnapshotRun({ id: 'snapshot-run-1', runId: 'run-1' })],
+    relations: [readRelation({ id: 'relation-read-run-1', subjectRef: { type: 'Run', id: 'run-1' } })]
+  });
+  assert.equal(snapshot.coverage.context, 'partial');
+  assert.equal(snapshot.coverage.file_reads, 'observed');
+  const first = snapshot.runGroups.find(group => group.runRef.id === 'run-1');
+  const second = snapshot.runGroups.find(group => group.runRef.id === 'run-2');
+  assert.equal(first.coverage.context, 'observed');
+  assert.equal(first.coverage.file_reads, 'observed');
+  assert.equal(second.coverage.context, 'unknown');
+  assert.equal(second.coverage.file_reads, 'unknown');
+  assert.equal(second.coverage.file_writes, 'unknown');
+  assert.equal(second.coverage.approvals, 'unknown');
+});
+
 test('observed domains, approval pairing and unknown reason ordering are stable', () => {
   const snapshot = buildTaskReceiptSnapshot(fullEvidence({ task: makeTask({ status: 'awaiting_review' }) }));
   assert.equal(snapshot.coverage.context, 'observed');

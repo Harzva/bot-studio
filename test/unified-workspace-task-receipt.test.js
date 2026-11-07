@@ -472,6 +472,55 @@ test('a duplicate anchor binds the caller operation for later replay', async t =
     expectedEvidenceSetDigest: changed.taskReceipt.current.watermark.evidenceSetDigest }), code('OPERATION_CONFLICT'));
 });
 
+test('duplicates of automatic anchors replay after evidence changes', async t => {
+  const f = await serviceFixture(t);
+  const task = f.createTask('service-task-5c');
+  const thread = f.command('createThread', 'service-thread-5c', { botRef: task.ownerBotRef, taskId: task.id, title: 'Automatic duplicate replay' }).entity;
+  const runId = f.command('sendThread', 'service-run-5c', { threadId: thread.id, text: 'Prepare output' }).runId;
+  await f.service.active.get(runId)?.promise;
+  const automatic = await until(() => anchorCount(f.service, task.id)[0], 'run anchor');
+  assert.equal(automatic.evidence.trigger, 'run_settled');
+
+  const digest = (await f.detail(task.id)).taskReceipt.current.watermark.evidenceSetDigest;
+  const payload = { taskId: task.id, expectedEvidenceSetDigest: digest };
+  const duplicate = f.command('sealTaskReceipt', 'duplicate-auto-run', payload);
+  assert.equal(duplicate.duplicate, true);
+  assert.equal(duplicate.replayed, false);
+  assert.equal(duplicate.anchor.id, automatic.id);
+  assert.equal(f.service.repository.getOperation({ spaceId: SPACE, operationId: 'duplicate-auto-run' })
+    .operationMetadata.trigger, 'owner_requested');
+
+  f.service.repository.appendActivity({ spaceId: SPACE, operationId: 'duplicate-auto-run-later', actorRef: ACTOR,
+    event: { action: 'owner_note', objectRef: { type: 'WorkTask', id: task.id },
+      taskRef: { type: 'WorkTask', id: task.id }, evidence: { kind: 'owner-note', note: 'run duplicate evidence' } } });
+  const changed = await f.detail(task.id);
+  assert.notEqual(changed.taskReceipt.current.watermark.evidenceSetDigest, digest);
+  const replay = f.command('sealTaskReceipt', 'duplicate-auto-run', payload);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.anchor.id, automatic.id);
+
+  const settledRun = f.service.read(SPACE, 'Run', runId);
+  const revision = f.service.read(SPACE, 'WorkTask', task.id).revision;
+  f.command('updateTask', 'service-complete-5c', { id: task.id, expectedRevision: revision,
+    patch: { status: 'completed' }, expectedRunId: runId, expectedOutputMessageId: settledRun.outputMessageId });
+  const completion = await until(() => anchorCount(f.service, task.id)
+    .find(anchor => anchor.evidence.trigger === 'task_completed'), 'completion anchor');
+  const completionDigest = (await f.detail(task.id)).taskReceipt.current.watermark.evidenceSetDigest;
+  const completionPayload = { taskId: task.id, expectedEvidenceSetDigest: completionDigest };
+  const completionDuplicate = f.command('sealTaskReceipt', 'duplicate-auto-completion', completionPayload);
+  assert.equal(completionDuplicate.duplicate, true);
+  assert.equal(completionDuplicate.anchor.id, completion.id);
+
+  f.service.repository.appendActivity({ spaceId: SPACE, operationId: 'duplicate-auto-completion-later', actorRef: ACTOR,
+    event: { action: 'owner_note', objectRef: { type: 'WorkTask', id: task.id },
+      taskRef: { type: 'WorkTask', id: task.id }, evidence: { kind: 'owner-note', note: 'completion duplicate evidence' } } });
+  const completionChanged = await f.detail(task.id);
+  assert.notEqual(completionChanged.taskReceipt.current.watermark.evidenceSetDigest, completionDigest);
+  const completionReplay = f.command('sealTaskReceipt', 'duplicate-auto-completion', completionPayload);
+  assert.equal(completionReplay.replayed, true);
+  assert.equal(completionReplay.anchor.id, completion.id);
+});
+
 test('an anchor with a different projection digest is a conflict, not a silent reseal', async t => {
   const f = await serviceFixture(t);
   const task = f.createTask('service-task-6');
@@ -684,4 +733,32 @@ test('latest anchor selection is revision first, then occurredAt, then id', () =
   assert.equal(select.call(host(sameInstant), SPACE, 'task-1').id, 'receipt_zzz');
 
   assert.equal(select.call(host([]), SPACE, 'task-1'), null);
+});
+
+test('per-Run receipt rows do not render another Run aggregate as a bare zero', () => {
+  const renderer = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'openbot-unified-workspace.js'), 'utf8');
+  const countSource = renderer.slice(renderer.indexOf('    function receiptCountItem('),
+    renderer.indexOf('    function receiptCountsLine('));
+  const runsSource = renderer.slice(renderer.indexOf('    function receiptRuns('),
+    renderer.indexOf('    function renderTaskReceipt('));
+  const el = (tag, className, text = '') => ({ tag, className, text, children: [],
+    appendChild(node) { this.children.push(node); } });
+  const renderRuns = new Function('tr', 'receiptLabel', 'receiptCoverageLabels', 'el', 'formatStatus',
+    countSource + runsSource + '; return receiptRuns;')(
+    (zh, en) => en, (entry, fallback) => entry?.[1] || fallback,
+    { unknown: ['未知', 'Unknown'] }, el, value => value);
+  const groups = [
+    { runRef: { type: 'Run', id: 'run-a' }, status: 'done', contextSnapshots: [], fileReads: [{ id: 'read-a' }],
+      fileWrites: [], approvals: [], completions: [],
+      coverage: { context: 'unknown', file_reads: 'observed', file_writes: 'unknown', approvals: 'unknown' } },
+    { runRef: { type: 'Run', id: 'run-b' }, status: 'done', contextSnapshots: [], fileReads: [],
+      fileWrites: [], approvals: [], completions: [],
+      coverage: { context: 'unknown', file_reads: 'unknown', file_writes: 'unknown', approvals: 'unknown' } }
+  ];
+  const rendered = renderRuns(groups);
+  const rows = rendered.children.filter(node => node.className === 'ouw-receipt-run');
+  const texts = rows.map(row => row.children.find(node => node.className === 'ouw-receipt-run-counts').text);
+  assert.match(texts[0], /Reads 1/);
+  assert.match(texts[1], /Reads Unknown/);
+  assert.doesNotMatch(texts[1], /Reads 0/);
 });

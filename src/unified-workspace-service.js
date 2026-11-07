@@ -433,6 +433,9 @@ class UnifiedWorkspaceService {
       const anchor = prior.results.map(result => result.entity)
         .find(entity => entity?.type === 'ActivityEvent' && entity.action === RECEIPT_ACTION);
       const metadata = prior.operationMetadata;
+      // A duplicate operation may point at an immutable anchor produced by an
+      // earlier automatic trigger. Replay is bound to the saved request
+      // metadata; the anchor keeps the trigger that actually created it.
       const sameMetadata = metadata && metadata.schema === operationMetadata.schema &&
         metadata.operationKind === operationMetadata.operationKind &&
         metadata.taskId === operationMetadata.taskId &&
@@ -441,7 +444,7 @@ class UnifiedWorkspaceService {
         metadata.expectedTaskRevisionPresent === operationMetadata.expectedTaskRevisionPresent &&
         metadata.expectedTaskRevision === operationMetadata.expectedTaskRevision;
       if (!anchor || !sameMetadata ||
-          anchor.taskRef?.id !== task.id || anchor.evidence?.trigger !== trigger ||
+          anchor.taskRef?.id !== task.id ||
           (expectedEvidenceSetDigest !== undefined && anchor.evidence?.watermark?.evidenceSetDigest !== expectedEvidenceSetDigest) ||
           (hasExpectedTaskRevision && anchor.evidence?.watermark?.taskRevision !== expectedTaskRevision)) {
         fail('OPERATION_CONFLICT', '该操作标识对应另一请求');
