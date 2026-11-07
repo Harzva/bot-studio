@@ -2020,8 +2020,20 @@ var companionClicks = Object.create(null);
 var companionBarSignature = '';
 var companionPanelSignature = '';
 var companionLastTouch = 0;
-var desktopCompanionState = {enabled:false,available:false};
+var desktopCompanionState = {enabled:false,available:false,botId:null,botAvatar:null};
 var desktopCompanionBusy = false;
+
+function companionPetAvatarForBot(bot){
+  if (!bot) return 'orbit';
+  var shown = (sidebarIdentityById && sidebarIdentityById.get(bot.id) && sidebarIdentityById.get(bot.id).artwork) || bot.avatar || 'orbit';
+  if (window.OpenBotAgentAvatars && typeof window.OpenBotAgentAvatars.artworkFor === 'function') shown = window.OpenBotAgentAvatars.artworkFor(shown);
+  if (typeof shown === 'string' && shown.indexOf('agent-') === 0 && window.OpenBotCharacters && Array.isArray(window.OpenBotCharacters.characters) && window.OpenBotCharacters.characters.length){
+    var seed = String(bot.id || bot.name || shown), hash = 2166136261;
+    for (var i = 0; i < seed.length; i++) hash = Math.imul(hash ^ seed.charCodeAt(i), 16777619) >>> 0;
+    shown = 'pal-' + window.OpenBotCharacters.characters[hash % window.OpenBotCharacters.characters.length].id;
+  }
+  return shown;
+}
 
 function companionAvatar(bot,pose){
   return window.OpenBotAvatars.markup(bot.avatar, safeColor(bot.color), {size:'companion',pose:pose || presenceFor(bot.id).status});
@@ -2052,14 +2064,27 @@ function refreshCompanion(){
   if (panelKey !== companionPanelSignature){ companionPanelSignature = panelKey; renderOrgDrawer(); }
 }
 function applyDesktopCompanionStatus(value){
-  desktopCompanionState = {enabled:!!(value && value.enabled),available:!!(value && value.available)};
-  syncDisplayPreferences(); refreshCompanion();
+  desktopCompanionState = {
+    enabled:!!(value && value.enabled),
+    available:!!(value && value.available),
+    botId:value && typeof value.botId === 'string' ? value.botId : null,
+    botAvatar:value && typeof value.botAvatar === 'string' ? value.botAvatar : null
+  };
+  syncDisplayPreferences(); refreshCompanion(); renderSidebar();
 }
-function setDesktopCompanionEnabled(enabled){
+function setDesktopCompanionEnabled(enabled, options){
   if (!bridge || !bridge.setDesktopCompanion){ toast(tr("桌面伙伴需要在桌面版中开启", "Enable the desktop companion in the desktop app")); return; }
   if (desktopCompanionBusy) return;
   desktopCompanionBusy = true; syncDisplayPreferences(); refreshCompanion();
-  Promise.resolve(bridge.setDesktopCompanion(!!enabled)).then(applyDesktopCompanionStatus).catch(function(e){
+  Promise.resolve(bridge.setDesktopCompanion(!!enabled, options)).then(function(status){
+    applyDesktopCompanionStatus(status);
+    if (options && options.botId && enabled){
+      var b = botById(options.botId);
+      if (b) toast(tr("已将「", "Pinned “") + b.name + tr("」Pin 到桌面与硬件屏幕", "” pet to desktop & hardware screen"));
+    } else if (options === null && !enabled){
+      toast(tr("已收起桌面宠物", "Hidden desktop pet"));
+    }
+  }).catch(function(e){
     toast((e && e.message) || tr("桌面伙伴暂时无法打开", "Desktop companion is currently unavailable"));
   }).then(function(){ desktopCompanionBusy = false; syncDisplayPreferences(); refreshCompanion(); });
 }
@@ -3594,6 +3619,14 @@ function bindSidebarOrganization(){
     }
     var act=e.target.closest('[data-sidebar-action]');if(!act)return;
     var id=act.closest('.bot-item').dataset.id; closeBotRelationsMenus(false);
+    if(act.dataset.sidebarAction==='companion-pin'){
+      var targetBot=botById(id);
+      var isPinnedHere=!!(desktopCompanionState.enabled && desktopCompanionState.botId===id);
+      if(isPinnedHere)setDesktopCompanionEnabled(false,null);
+      else setDesktopCompanionEnabled(true,{botId:id,avatar:companionPetAvatarForBot(targetBot)});
+      sidebarActionFocus(id);
+      return;
+    }
     if(act.dataset.sidebarAction==='group'){showSidebarGroupEditor({bot:id});return;}
     if(act.dataset.sidebarAction==='earlier' || act.dataset.sidebarAction==='later'){
       var row=act.closest('.bot-item'),siblings=Array.from(row.parentElement.querySelectorAll(':scope > .bot-item'));
@@ -3697,6 +3730,7 @@ function renderSidebar(){
       + dot
       + '<button type="button" class="bot-association-menu-trigger" data-ouw-bot-relations-menu-id="'+esc(b.id)+'" aria-label="'+esc(relationsLabel)+'" title="'+esc(relationsLabel)+'" aria-haspopup="menu" aria-expanded="false">⋯</button>'
       + '<div class="bot-relations-menu" role="menu" aria-label="'+esc(relationsLabel)+'" hidden>'+['sessions','files'].map(function(mode){return '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-ouw-bot-relations="'+esc(b.id)+'" data-bot-pane-mode="'+mode+'">'+(mode==='files'?tr('文件','Files'):tr('会话','Sessions'))+'</button>';}).join('')
+      + '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="companion-pin">'+(desktopCompanionState.enabled && desktopCompanionState.botId===b.id?tr('收起桌面宠物','Unpin desktop pet'):tr('Pin 宠物到桌面','Pin pet to desktop'))+'</button>'
       + (projection.mode==='jarvis' || listView==='hidden' ? '' : '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="pin">'+(pinned===true?tr('取消置顶','Unpin'):group?tr('置顶到侧栏','Pin to sidebar'):tr('置顶','Pin'))+'</button>'+(group?'<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="group-pin">'+(pinned==='group'?tr('取消组内置顶','Unpin from group'):pinned===true?tr('移到组内置顶','Move to group pins'):tr('组内置顶','Pin in group'))+'</button>':'')+'<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="group">'+tr('移入分组…','Move to group…')+'</button>')+'</div>'
       + '</div>';
   },projection,listView);
@@ -3719,7 +3753,7 @@ function renderSidebar(){
   var list = $('#bot-list');
   // A status refresh may repaint the same rows while a menu is under the pointer.
   // Keep that menu mounted only while its rows and navigation scope still match.
-  var menuScope=JSON.stringify([projection.mode,state.activeSpaceId,listView,state.view,hiddenCount]);
+  var menuScope=JSON.stringify([projection.mode,state.activeSpaceId,listView,state.view,hiddenCount,desktopCompanionState.enabled,desktopCompanionState.botId]);
   if (list.__botListHtml===html && list.__botMenuScope===menuScope &&
       (list.dataset.movingGroup || $('#sidebar-layout-menu')?.hidden===false || list.querySelector('.bot-relations-menu:not([hidden])') || list.contains(document.activeElement) && document.activeElement.closest('.bot-item,.sidebar-chat-row,.bot-group-heading-row'))) {
     if (sidebarChatShortcuts) sidebarChatShortcuts.render();
@@ -4320,7 +4354,11 @@ function openBotAppearance(id, anchor){
     var target=botById(id);if(!target){close();return;}
     target.avatar=window.OpenBotAvatars.normalize(option.dataset.avatar);
     target.avatarChoice='manual';
-    save();renderAll();close();
+    save();renderAll();
+    if(desktopCompanionState.enabled&&desktopCompanionState.botId===target.id&&bridge&&bridge.setDesktopCompanion){
+      Promise.resolve(bridge.setDesktopCompanion(true,{botId:target.id,avatar:companionPetAvatarForBot(target)})).then(applyDesktopCompanionStatus).catch(function(){});
+    }
+    close();
   });
   pop.addEventListener('toggle',function(e){
     if(e.newState!=='closed')return;
@@ -6666,6 +6704,9 @@ function renderConfig(){
       b.avatar = window.OpenBotAvatars ? window.OpenBotAvatars.normalize(selectedId) : 'orbit';
       b.avatarChoice='manual';
       save(); renderConfig(); renderSidebar(); renderHeader(); refreshAppearance();
+      if(desktopCompanionState.enabled&&desktopCompanionState.botId===b.id&&bridge&&bridge.setDesktopCompanion){
+        Promise.resolve(bridge.setDesktopCompanion(true,{botId:b.id,avatar:companionPetAvatarForBot(b)})).then(applyDesktopCompanionStatus).catch(function(){});
+      }
       var next = p.querySelector('.avatar-option[data-avatar="'+selectedId+'"]');
       if (next) next.closest('.avatar-family-options').scrollTop = pickerScroll;
       if (next && next.focus) next.focus({ preventScroll:true });

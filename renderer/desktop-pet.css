@@ -1,7 +1,8 @@
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent!important;font:12px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;color:var(--text)}
 *,*::before,*::after{box-sizing:border-box}
 body{padding:0}
-.desktop-pet{--pet-gutter:clamp(4px,2vw,8px);position:relative;display:grid;grid-template-rows:22px minmax(0,1fr) 26px;gap:5px;width:calc(100% - 2 * var(--pet-gutter));height:calc(100% - 2 * var(--pet-gutter));margin:var(--pet-gutter);padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--bg-panel);color:var(--text)}
+.desktop-pet:not(.hardware-avatar-screen){--pet-gutter:clamp(4px,2vw,8px);position:relative;display:grid;grid-template-rows:22px minmax(0,1fr) 26px;gap:2px;width:calc(100% - 2 * var(--pet-gutter));height:calc(100% - 2 * var(--pet-gutter));margin:var(--pet-gutter);padding:2px 6px;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;color:var(--text)}
+.desktop-pet:not(.hardware-avatar-screen):has(#pet-touch:not(:disabled)) :is(#pet-name,#pet-details-toggle,.pet-more>summary,.pet-copy,.pet-details,.pet-footer){opacity:0!important}
 .pet-drag{min-width:0;display:flex;align-items:center;justify-content:space-between;gap:8px;-webkit-app-region:drag;user-select:none}
 #pet-name{min-width:0;max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600;line-height:1.3}
 .pet-header-actions{display:flex;align-items:center;gap:4px;-webkit-app-region:no-drag}
@@ -18,11 +19,13 @@ body{padding:0}
 .pet-menu button:hover{background:var(--bg-hover)}
 body[data-orientation="horizontal"] .pet-menu{grid-template-columns:repeat(2,minmax(0,1fr));width:min(252px,calc(100vw - 20px))}
 body[data-orientation="horizontal"] .pet-menu button:last-child{grid-column:1/-1}
-.pet-main{min-width:0;min-height:0;display:flex;align-items:center;gap:8px}
-.pet-touch{width:52px;height:52px;flex:0 0 52px;display:grid;place-items:center;padding:0;border:0;border-radius:8px;background:transparent;touch-action:manipulation}
-.pet-touch .ob-avatar{width:48px;height:48px}
-.pet-touch:hover:not(:disabled){background:var(--mac-inset)}
-.pet-touch:active:not(:disabled){background:var(--bg-active)}
+.pet-main{min-width:0;min-height:0;display:flex;align-items:center;gap:10px}
+.pet-touch{width:82px;height:82px;flex:0 0 82px;display:grid;place-items:center;padding:0;border:0;border-radius:14px;background:transparent!important;outline:none!important;cursor:grab;touch-action:none}
+.pet-touch:focus-visible{outline:none!important}
+.pet-touch:active:not(:disabled){cursor:grabbing}
+.pet-touch .ob-avatar{width:78px;height:78px;filter:drop-shadow(0 6px 14px rgb(0 0 0 / 26%));transition:transform 180ms ease}
+.pet-touch:hover:not(:disabled) .ob-avatar{transform:translateY(-2px) scale(1.04)}
+.pet-touch:active:not(:disabled) .ob-avatar{transform:scale(0.96)}
 .pet-copy{min-width:0;flex:1;display:flex;flex-direction:column;justify-content:center;gap:3px}
 .pet-state-line{min-width:0;display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 8px}
 #pet-status{min-width:0;color:var(--text-2);font-size:12px;font-weight:600;overflow-wrap:anywhere}
@@ -46,15 +49,15 @@ body[data-presence="waiting"] #pet-status,body[data-presence="error"] #pet-statu
 body[data-companion-mode="natural"] .pet-touch[data-pose="thinking"] .ob-avatar,body[data-companion-mode="lively"] .pet-touch[data-pose="thinking"] .ob-avatar{animation:ob-companion-think 4s ease-in-out infinite}
 body[data-companion-mode="natural"] .pet-touch[data-pose="working"] .ob-avatar,body[data-companion-mode="natural"] .pet-touch[data-pose="running"] .ob-avatar,body[data-companion-mode="lively"] .pet-touch[data-pose="working"] .ob-avatar,body[data-companion-mode="lively"] .pet-touch[data-pose="running"] .ob-avatar{animation:ob-companion-work 1.8s ease-in-out infinite}
 body[data-companion-mode="natural"] .pet-touch[data-pose="done"] .ob-avatar,body[data-companion-mode="lively"] .pet-touch[data-pose="done"] .ob-avatar{animation:ob-companion-cheer 700ms ease-out 1}
-body[data-companion-mode="lively"] .pet-touch[data-pose="idle"] .ob-avatar{animation:ob-companion-think 5.5s ease-in-out infinite}
+body[data-companion-mode="natural"] .pet-touch[data-pose="idle"] .ob-avatar,body[data-companion-mode="lively"] .pet-touch[data-pose="idle"] .ob-avatar{animation:ob-companion-think 5s ease-in-out infinite}
 body[data-companion-mode="quiet"] .desktop-pet *{animation:none!important;transition:none!important}
 body[data-page-hidden="true"] .desktop-pet *{animation-play-state:paused!important}
 @media(prefers-reduced-motion:reduce){.desktop-pet *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
 body[data-orientation="vertical"] .desktop-pet{grid-template-rows:22px minmax(0,1fr) 30px}
 body[data-orientation="vertical"] .pet-main{flex-direction:column;justify-content:center;gap:7px;text-align:center}
-body[data-orientation="vertical"] .pet-touch{width:66px;height:66px;flex-basis:66px}
-body[data-orientation="vertical"] .pet-touch .ob-avatar{width:60px;height:60px}
+body[data-orientation="vertical"] .pet-touch{width:76px;height:76px;flex-basis:76px}
+body[data-orientation="vertical"] .pet-touch .ob-avatar{width:72px;height:72px}
 body[data-orientation="vertical"] .pet-copy{width:100%;flex:none;align-items:center;text-align:center}
 body[data-orientation="vertical"] .pet-state-line{justify-content:center}
 body[data-orientation="vertical"] .pet-counts{justify-content:center}

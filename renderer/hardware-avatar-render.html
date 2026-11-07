@@ -127,8 +127,10 @@
       border: 0;
       border-radius: 0;
       display: grid;
+      grid-template-rows: minmax(0, 1fr) !important;
+      grid-template-columns: minmax(0, 1fr) !important;
       place-items: center;
-      background: #f4f6f8;
+      background: #f4f6f8 !important;
       box-shadow: none;
       overflow: hidden;
     }
@@ -157,8 +159,9 @@
       height: 160px;
     }
     html[data-hardware-avatar-profile="avatar-only"] .hardware-avatar-screen #pet-avatar .ob-avatar {
-      width: 142px;
-      height: 142px;
+      width: 132px;
+      height: 132px;
+      filter: none !important;
     }
     html[data-hardware-avatar-profile="avatar-only"] .hardware-avatar-screen #pet-avatar .ob-avatar.hardware-plush-render {
       position: relative;

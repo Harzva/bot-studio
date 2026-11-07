@@ -34,7 +34,7 @@ class HardwareAvatarRenderer {
     if (!['idle', 'queued', 'thinking', 'working', 'waiting', 'done', 'error', 'interrupted'].includes(pose)) throw fail('COMPANION_RENDER_INPUT_INVALID');
     const defaultColor = legacyColors[input.avatar] || characters.find(item => 'pal-' + item.id === input.avatar)?.color || '#719be9';
     const config = { avatar: input.avatar, color: input.color || defaultColor, name: [...input.name].slice(0, 48).join(''),
-      pose, presence: pose, status: '', width: 160, height: 160, profile: 'avatar-only' };
+      pose, presence: pose, status: '', width: 160, height: 160, profile: 'avatar-only', v: 2 };
     const key = crypto.createHash('sha256').update(JSON.stringify(config)).digest('hex');
     if (this.cache.has(key)) return Buffer.from(this.cache.get(key));
     const task = this.renderFrames(input, config, key).finally(() => this.pending.delete(task));

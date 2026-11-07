@@ -5294,7 +5294,7 @@ function registerIpc() {
   });
 
   handle('companion:status', () => desktopCompanion.status());
-  handle('companion:set-enabled', (_e, enabled) => { assertExecutionOpen(); return desktopCompanion.setEnabled(enabled); });
+  handle('companion:set-enabled', (_e, enabled, options) => { assertExecutionOpen(); return desktopCompanion.setEnabled(enabled, options); });
   handle('hardware:reject-utterance', (_e, ticketId) => {
     hardwareRuntime?.chat?.tickets.delete(ticketId);
     return { ok: true };
@@ -7497,14 +7497,16 @@ app.whenReady().then(async () => {
     if (win && !win.isDestroyed()) win.webContents.send('channel:message', m);
   });
 
+  const currentCompanionView = () => companionView(currentState, board ? board.tasks : [], streams, approvals, companionOutcomes,
+    desktopCompanion && desktopCompanion.botId ? { botId: desktopCompanion.botId, avatar: desktopCompanion.botAvatar } : null);
   desktopCompanion = new DesktopCompanion({ BrowserWindow, screen, ipcMain, root: __dirname, dir: app.getPath('userData'), language: appearance.activeLanguage,
-    getView: () => companionView(currentState, board ? board.tasks : [], streams, approvals, companionOutcomes),
+    getView: currentCompanionView,
     openMain: openCompanionBot, changed: status => {
       hardwareRuntime?.refresh();
       sendWorkbench('companion:changed', status);
     } });
   hardwareManager = new HardwareManager({ dir: app.getPath('userData'),
-    getCompanion: () => ({ ...companionView(currentState, board ? board.tasks : [], streams, approvals, companionOutcomes), enabled: desktopCompanion.enabled }),
+    getCompanion: () => ({ ...currentCompanionView(), enabled: desktopCompanion.enabled }),
     changed: snapshot => sendWorkbench('hardware:changed', snapshot) });
   hardwareManager.start();
   const bindHardwareModeReaders = () => {
@@ -7521,7 +7523,7 @@ app.whenReady().then(async () => {
     inputArbiter: voiceInputArbiter, speechProvider: getVoiceSpeechProvider(),
     dir: app.getPath('userData'), root: __dirname, BrowserWindow, manager: hardwareManager,
     getTarget: () => desktopCompanion.enabled
-      ? companionView(currentState, board ? board.tasks : [], streams, approvals, companionOutcomes).bot : null,
+      ? currentCompanionView().bot : null,
     send: (channel, payload) => {
       if (!win || win.isDestroyed() || win.webContents.isDestroyed() || win.webContents.isLoadingMainFrame()) return false;
       win.webContents.send(channel, payload); return true;
@@ -7532,7 +7534,7 @@ app.whenReady().then(async () => {
       try { return new URL(item.baseUrl).hostname === 'token-plan.cn-beijing.maas.aliyuncs.com' && item.apiKey; } catch (_) { return false; }
     }),
     isExecutionOpen: () => !profileWriteBlocked && !executionClosing && !shutdownStarted,
-    getCompanion: () => ({ ...companionView(currentState, board ? board.tasks : [], streams, approvals, companionOutcomes), enabled: desktopCompanion.enabled })
+    getCompanion: () => ({ ...currentCompanionView(), enabled: desktopCompanion.enabled })
     });
     hardwareRuntime = owner;
     bindHardwareModeReaders();

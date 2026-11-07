@@ -66,6 +66,7 @@
     if (!nameElement || !statusElement || !touch || !stage || !holder) throw new Error('avatar render page is missing required elements');
 
     delete document.body.dataset.hardwareAvatarReady;
+    activeRenderState = { pose: pose, avatarId: avatarId, profile: profile };
     nameElement.textContent = name;
     statusElement.textContent = status;
     touch.dataset.pose = pose;
@@ -150,6 +151,72 @@
     };
   }
 
+  var activeRenderState = { pose: 'idle', avatarId: 'orbit', profile: 'avatar-only' };
+  var idleChoreography = [
+    { expr: 'idle', state: 'idle', tx: -2, ty: 0, rot: -4, sx: 1.01, sy: 0.99, lx: -3.5, ly: -0.5, blink: 1 },
+    { expr: 'idle', state: 'idle', tx: -4, ty: -2, rot: -6, sx: 0.99, sy: 1.02, lx: -4.5, ly: -1.5, blink: 1 },
+    { expr: 'idle', state: 'idle', tx: -2, ty: 1, rot: -3, sx: 1.02, sy: 0.98, lx: -2.0, ly: 0, blink: 1 },
+    { expr: 'idle', state: 'idle', tx: 0, ty: 3, rot: 0, sx: 1.06, sy: 0.93, lx: 0, ly: 1.0, blink: 0.12 },
+    { expr: 'done', state: 'done', tx: 2, ty: -8, rot: 6, sx: 0.95, sy: 1.06, lx: 2.0, ly: -2.5, blink: 1, spark: 1 },
+    { expr: 'done', state: 'done', tx: 4, ty: -10, rot: 8, sx: 0.96, sy: 1.05, lx: 3.0, ly: -3.0, blink: 1, spark: 1 },
+    { expr: 'done', state: 'done', tx: 1, ty: -3, rot: -4, sx: 1.03, sy: 0.97, lx: 1.0, ly: -1.0, blink: 1, spark: 0.8 },
+    { expr: 'done', state: 'done', tx: -3, ty: -9, rot: -7, sx: 0.95, sy: 1.06, lx: -2.5, ly: -2.5, blink: 1, spark: 1 },
+    { expr: 'done', state: 'done', tx: -1, ty: -5, rot: 4, sx: 0.98, sy: 1.02, lx: 0, ly: -1.5, blink: 1, spark: 0.9 },
+    { expr: 'done', state: 'done', tx: 0, ty: 2, rot: 0, sx: 1.05, sy: 0.94, lx: 0, ly: 0.5, blink: 1, spark: 0.4 },
+    { expr: 'waiting', state: 'peeking', tx: 3, ty: -2, rot: 5, sx: 1.0, sy: 1.01, lx: 4.0, ly: -2.0, blink: 1 },
+    { expr: 'waiting', state: 'peeking', tx: 5, ty: -4, rot: 8, sx: 0.98, sy: 1.03, lx: 5.0, ly: -3.0, blink: 1 },
+    { expr: 'waiting', state: 'peeking', tx: 3, ty: -1, rot: 4, sx: 1.01, sy: 0.99, lx: 3.5, ly: 1.5, blink: 1 },
+    { expr: 'waiting', state: 'peeking', tx: -3, ty: -3, rot: -6, sx: 0.99, sy: 1.02, lx: -4.5, ly: -2.0, blink: 1 },
+    { expr: 'waiting', state: 'peeking', tx: -5, ty: -4, rot: -8, sx: 0.98, sy: 1.03, lx: -5.0, ly: 1.5, blink: 1 },
+    { expr: 'idle', state: 'idle', tx: -2, ty: 1, rot: -3, sx: 1.03, sy: 0.97, lx: -1.5, ly: 0, blink: 0.12 },
+    { expr: 'pet', state: 'done', tx: 3, ty: -6, rot: 7, sx: 0.97, sy: 1.04, lx: 2.5, ly: -2.0, blink: 1, spark: 1 },
+    { expr: 'pet', state: 'done', tx: -4, ty: -7, rot: -8, sx: 0.96, sy: 1.05, lx: -2.5, ly: -2.0, blink: 1, spark: 1 },
+    { expr: 'pet', state: 'done', tx: 4, ty: -6, rot: 8, sx: 0.97, sy: 1.04, lx: 2.0, ly: -1.5, blink: 1, spark: 1 },
+    { expr: 'pet', state: 'done', tx: -3, ty: -4, rot: -5, sx: 0.99, sy: 1.02, lx: -1.5, ly: -1.0, blink: 1, spark: 0.7 },
+    { expr: 'idle', state: 'idle', tx: 2, ty: 1, rot: 3, sx: 1.03, sy: 0.97, lx: 2.5, ly: 0.5, blink: 1 },
+    { expr: 'idle', state: 'idle', tx: 1, ty: -1, rot: 2, sx: 1.0, sy: 1.0, lx: 1.5, ly: -0.5, blink: 0.15 },
+    { expr: 'idle', state: 'idle', tx: 0, ty: -1, rot: -1, sx: 1.0, sy: 1.0, lx: -1.0, ly: 0, blink: 1 },
+    { expr: 'idle', state: 'idle', tx: -1, ty: 0, rot: -2, sx: 1.0, sy: 1.0, lx: -2.0, ly: 0, blink: 1 }
+  ];
+
+  function applyChoreography(timeMs) {
+    var holder = document.getElementById('pet-avatar');
+    var avatar = holder && holder.querySelector('.ob-avatar');
+    if (!avatar || avatar.classList.contains('hardware-plush-render')) return;
+    var stepIndex = Math.max(0, Math.round(timeMs / 125)) % idleChoreography.length;
+    var step = idleChoreography[stepIndex];
+    var isIdle = activeRenderState.pose === 'idle';
+    var expr = isIdle ? step.expr : activeRenderState.pose;
+    var svgState = isIdle ? step.state : ({ thinking: 'thinking', waiting: 'peeking', done: 'done', pet: 'done', wave: 'peeking', cheer: 'done', interrupted: 'rest', rest: 'rest' }[expr] || 'idle');
+    if (root.OpenBotAvatars && typeof root.OpenBotAvatars.setExpression === 'function') {
+      root.OpenBotAvatars.setExpression(avatar, expr);
+    }
+    var svg = avatar.querySelector('svg.obf-avatar, svg.obx-avatar');
+    if (svg) svg.setAttribute('data-state', svgState);
+    avatar.style.transformOrigin = '50% 62%';
+    avatar.style.transform = 'translate(' + step.tx + 'px, ' + step.ty + 'px) rotate(' + step.rot + 'deg) scale(' + step.sx + ', ' + step.sy + ')';
+    avatar.style.setProperty('--ob-look-x', step.lx + 'px');
+    avatar.style.setProperty('--ob-look-y', step.ly + 'px');
+    Array.prototype.forEach.call(avatar.querySelectorAll('.obf-face-sway, .obx-face, .ob-face'), function (face) {
+      face.style.transformOrigin = '64px 74px';
+      face.style.transform = 'translate(' + (step.lx * 0.85).toFixed(2) + 'px, ' + (step.ly * 0.85).toFixed(2) + 'px) rotate(' + (step.rot * 0.45).toFixed(2) + 'deg)';
+    });
+    Array.prototype.forEach.call(avatar.querySelectorAll('.obf-gaze, .obx-pupil'), function (pupil) {
+      pupil.style.transform = 'translate(' + (step.lx * 0.65).toFixed(2) + 'px, ' + (step.ly * 0.65).toFixed(2) + 'px)';
+    });
+    Array.prototype.forEach.call(avatar.querySelectorAll('.obf-eye, .obx-eye-idle, .ob-face-open'), function (eye) {
+      eye.style.transformBox = 'fill-box';
+      eye.style.transformOrigin = 'center';
+      eye.style.transform = step.blink < 1 ? 'scaleY(' + step.blink + ')' : '';
+    });
+    Array.prototype.forEach.call(avatar.querySelectorAll('.obf-spark, .obx-spark'), function (spark) {
+      spark.style.opacity = step.spark ? String(step.spark) : '';
+      spark.style.transformBox = 'fill-box';
+      spark.style.transformOrigin = 'center';
+      spark.style.transform = step.spark ? 'scale(1.18) rotate(' + (stepIndex * 18) + 'deg)' : '';
+    });
+  }
+
   function setTime(milliseconds) {
     var time = Number(milliseconds);
     if (!Number.isFinite(time) || time < 0 || time > 600000) throw new TypeError('time must be a number between 0 and 600000 milliseconds');
@@ -160,6 +227,7 @@
         animation.currentTime = time;
       } catch (_) {}
     });
+    applyChoreography(time);
     return { timeMs: time, animationCount: animations.length };
   }
 

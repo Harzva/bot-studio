@@ -83,10 +83,16 @@
     $('pet-details-toggle').textContent=expanded?tr('收起详情','Hide details'):tr('详情','Details');
     $('pet-name').textContent=bot?bot.name:'OpenBot';
     $('pet-name').title=(bot?bot.name+' · ':'')+tr('拖动这里移动伙伴','Drag here to move your companion');
-    var avatar=bot?[bot.id,bot.avatar,bot.color].join(':'):'';
+    var effectiveAvatar=bot?bot.avatar:'';
+    if(bot&&typeof effectiveAvatar==='string'&&effectiveAvatar.indexOf('agent-')===0&&window.OpenBotCharacters&&Array.isArray(window.OpenBotCharacters.characters)&&window.OpenBotCharacters.characters.length){
+      var seed=String(bot.id||bot.name||effectiveAvatar),hash=2166136261;
+      for(var i=0;i<seed.length;i++)hash=Math.imul(hash^seed.charCodeAt(i),16777619)>>>0;
+      effectiveAvatar='pal-'+window.OpenBotCharacters.characters[hash%window.OpenBotCharacters.characters.length].id;
+    }
+    var avatar=bot?[bot.id,effectiveAvatar,bot.color].join(':'):'';
     if($('pet-avatar').dataset.key!==avatar){
       $('pet-avatar').dataset.key=avatar;
-      $('pet-avatar').innerHTML=bot&&window.OpenBotAvatars?window.OpenBotAvatars.markup(bot.avatar,bot.color,{size:'companion'}):'';
+      $('pet-avatar').innerHTML=bot&&window.OpenBotAvatars?window.OpenBotAvatars.markup(effectiveAvatar,bot.color,{size:'companion'}):'';
       reactionUntil=0;
     }
     $('pet-touch').disabled=!bot;
@@ -164,8 +170,14 @@
       if(!hovered&&!focusWithin()&&manualExpanded!==true)requestExpansion(false,false);
     },0);
   }
+  var dragState=null,suppressClickUntil=0;
+  $('pet-touch').addEventListener('pointerdown',function(e){
+    if(e.button!==0||!e.isPrimary)return;
+    dragState={id:e.pointerId,x:e.screenX,y:e.screenY,moved:false};
+    try{this.setPointerCapture(e.pointerId);}catch(_){}
+  });
   $('pet-touch').addEventListener('click',function(){
-    if(!view||!view.bot||Date.now()-lastTouch<300)return;
+    if(Date.now()<suppressClickUntil||!view||!view.bot||Date.now()-lastTouch<300)return;
     var status=view.presence&&view.presence.status;
     var waitingCount=view.activity&&isCount(view.activity.waitingCount)?view.activity.waitingCount:0;
     if(status==='waiting'||status==='error'||status==='interrupted'||waitingCount>0)return;
@@ -179,23 +191,47 @@
     reactionTimer=setTimeout(function(){render();},r.ttl+10);
   });
   $('pet-touch').addEventListener('pointermove',function(e){
+    if(dragState&&e.pointerId===dragState.id){
+      var dx=Math.round(e.screenX-dragState.x),dy=Math.round(e.screenY-dragState.y);
+      if(dragState.moved||Math.hypot(dx,dy)>=4){
+        if(!dragState.moved&&manualExpanded!==true&&view&&view.layout&&view.layout.expanded===true)requestExpansion(false,false);
+        dragState.moved=true;dragState.x=e.screenX;dragState.y=e.screenY;
+        if(api&&typeof api.move==='function')api.move(dx,dy);
+      }
+      return;
+    }
     if(!view||view.mode!=='lively'||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
     var r=this.getBoundingClientRect();
     this.style.setProperty('--ob-look-x',(Math.max(-1,Math.min(1,(e.clientX-r.left-r.width/2)/(r.width/2)))*.8)+'px');
     this.style.setProperty('--ob-look-y',(Math.max(-1,Math.min(1,(e.clientY-r.top-r.height/2)/(r.height/2)))*.6)+'px');
   });
+  function finishDrag(e){
+    if(!dragState||e.pointerId!==dragState.id)return;
+    if(dragState.moved)suppressClickUntil=Date.now()+250;
+    dragState=null;
+  }
+  $('pet-touch').addEventListener('pointerup',finishDrag);
+  $('pet-touch').addEventListener('pointercancel',finishDrag);
   $('pet-touch').addEventListener('pointerleave',function(){this.style.removeProperty('--ob-look-x');this.style.removeProperty('--ob-look-y');});
   $('pet-details-toggle').addEventListener('click',function(){
     var next=!(view&&view.layout&&view.layout.expanded===true);
     requestExpansion(next,true);
   });
-  panel.addEventListener('pointerenter',function(e){
-    if(e.pointerType==='touch')return;
+  $('pet-touch').addEventListener('dblclick',function(){
+    if(Date.now()<suppressClickUntil)return;
+    performAction('open');
+  });
+  $('pet-touch').addEventListener('pointerenter',function(e){
+    if(e.pointerType==='touch'||dragState)return;
     hovered=true;
     clearTimeout(hoverReleaseTimer);
     hoverReleaseTimer=null;
-    if(manualExpanded===false)return;
-    requestExpansion(true,false);
+  });
+  panel.addEventListener('pointerenter',function(e){
+    if(e.pointerType==='touch'||dragState)return;
+    hovered=true;
+    clearTimeout(hoverReleaseTimer);
+    hoverReleaseTimer=null;
   });
   panel.addEventListener('pointerleave',function(e){
     if(e.pointerType==='touch')return;
@@ -204,7 +240,7 @@
     maybeCollapse();
   });
   panel.addEventListener('focusin',function(e){
-    if(e.target===moreToggle)return;
+    if(e.target===moreToggle||e.target===$('pet-touch'))return;
     if(manualExpanded!==false)requestExpansion(true,false);
   });
   panel.addEventListener('focusout',maybeCollapse);
@@ -238,6 +274,29 @@
     performAction('hide');
   });
   document.addEventListener('visibilitychange',function(){document.body.dataset.pageHidden=document.hidden?'true':'false';});
+  var idleTick=0;
+  window.setInterval(function(){
+    if(document.hidden||!view||!view.bot||Date.now()<reactionUntil||dragState)return;
+    var mode=document.body.dataset.companionMode;
+    if(mode==='quiet'||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    var status=view.presence&&view.presence.status||'idle';
+    if(status!=='idle')return;
+    var avatarEl=$('pet-avatar').querySelector('.ob-avatar');
+    if(!avatarEl)return;
+    var cycle=[
+      {expr:'idle',state:'idle',lx:-3,ly:-1},
+      {expr:'done',state:'done',lx:2.5,ly:-2},
+      {expr:'waiting',state:'peeking',lx:3.5,ly:-1.5},
+      {expr:'pet',state:'done',lx:-2.5,ly:-2},
+      {expr:'idle',state:'idle',lx:0,ly:0}
+    ];
+    var step=cycle[idleTick++%cycle.length];
+    if(window.OpenBotAvatars)window.OpenBotAvatars.setExpression(avatarEl,step.expr);
+    var svg=avatarEl.querySelector('svg.obf-avatar,svg.obx-avatar');
+    if(svg)svg.setAttribute('data-state',step.state);
+    $('pet-touch').style.setProperty('--ob-look-x',step.lx+'px');
+    $('pet-touch').style.setProperty('--ob-look-y',step.ly+'px');
+  },2200);
   if(api&&typeof api.onUpdate==='function')api.onUpdate(render);
   if(api&&typeof api.state==='function'){
     Promise.resolve().then(function(){return api.state();}).then(render).catch(function(){

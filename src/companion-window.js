@@ -4,8 +4,28 @@ const {readJson,writeJson} = require('./persistence');
 const {summarize} = require('../renderer/openbot-presence');
 const {normalizeMode} = require('../renderer/openbot-companion');
 const {characters} = require('../renderer/openbot-characters');
-const {ids:agentAvatarIds} = require('../renderer/openbot-agent-avatars');
-const AVATARS = new Set(['orbit','sprout','pebble','wink','luma','nook','peek',...characters.map(c=>'pal-'+c.id),...agentAvatarIds]);
+const {ids:agentAvatarIds,artworkFor} = require('../renderer/openbot-agent-avatars');
+const FAMILY_IDS = characters.map(c=>'pal-'+c.id);
+const AVATARS = new Set(['orbit','sprout','pebble','wink','luma','nook','peek',...FAMILY_IDS,...agentAvatarIds]);
+function projectedSidebarAvatar(bots, targetBot) {
+  const raw = targetBot && AVATARS.has(targetBot.avatar) ? targetBot.avatar : 'orbit';
+  if (!targetBot || !Array.isArray(bots) || bots.length < 2) return raw;
+  const usedArt = new Set();
+  const ordered = bots.slice().sort((a,b)=>(a.createdAt||0)-(b.createdAt||0)||(a.id<b.id?-1:a.id>b.id?1:0));
+  let resolved = raw;
+  for (const b of ordered) {
+    const bRaw = AVATARS.has(b.avatar) ? b.avatar : 'orbit';
+    let shown = typeof artworkFor === 'function' ? artworkFor(bRaw) : bRaw;
+    let actual = bRaw;
+    if (usedArt.has(shown) && b.avatarChoice !== 'manual') {
+      const free = FAMILY_IDS.find(id => !usedArt.has(typeof artworkFor === 'function' ? artworkFor(id) : id));
+      if (free) { actual = free; shown = typeof artworkFor === 'function' ? artworkFor(free) : free; }
+    }
+    usedArt.add(shown);
+    if (b.id === targetBot.id) resolved = actual;
+  }
+  return resolved;
+}
 const EDGES = new Set(['free','top','bottom','left','right']);
 const SNAP_DISTANCE = 28;
 function petSize(edge, expanded) {
@@ -44,10 +64,12 @@ function nearestEdge(bounds, displays) {
 function sameBounds(a,b){return a && b && ['x','y','width','height'].every(k=>a[k]===b[k]);}
 
 // Explicit projection: never send messages, credentials, files or task arguments.
-function companionView(state, tasks, live, approvals, outcomes) {
+function companionView(state, tasks, live, approvals, outcomes, pinned) {
   state=state||{};tasks=tasks||[];
   const bots=state.bots||[];
-  const bot=bots.find(b=>b.id===state.activeId)||bots.find(b=>b.id===state.primaryBotId)||bots[0];
+  const pinnedBotId=typeof pinned==='string'?pinned:(pinned&&typeof pinned.botId==='string'?pinned.botId:null);
+  const pinnedAvatar=pinned&&typeof pinned==='object'&&typeof pinned.avatar==='string'?pinned.avatar:null;
+  const bot=(pinnedBotId&&bots.find(b=>b.id===pinnedBotId))||bots.find(b=>b.id===state.activeId)||bots.find(b=>b.id===state.primaryBotId)||bots[0];
   if(!bot)return {bot:null,presence:{status:'idle',label:'先认识一个伙伴',activeCount:0},activity:{activeCount:0,waitingCount:0,taskCount:0},mode:normalizeMode(state.companionMode)};
   const runs=Array.from(live.entries()).filter(([,c])=>c.botId===bot.id && !c.signal.aborted);
   const waitingRuns=new Set(runs.filter(([,c])=>c.companionWaiting).map(([id])=>id));
@@ -58,7 +80,9 @@ function companionView(state, tasks, live, approvals, outcomes) {
   // representative turn; retain its semantics while avoiding a single-turn undercount.
   presence.activeCount+=Math.max(0,runs.length-1);
   const activity={activeCount:presence.activeCount,waitingCount:waitingRuns.size,taskCount:tasks.filter(t=>t && t.botId===bot.id && ['running','queued'].includes(t.status)).length};
-  return {bot:{id:bot.id,name:String(bot.name||'OpenBot').slice(0,60),avatar:AVATARS.has(bot.avatar)?bot.avatar:'orbit',color:/^#[0-9a-f]{6}$/i.test(bot.color)?bot.color:'#5b8cff'},presence,activity,mode:normalizeMode(state.companionMode)};
+  const fallbackAvatar=projectedSidebarAvatar(bots,bot);
+  const effectiveAvatar=(bot.id===pinnedBotId&&pinnedAvatar&&AVATARS.has(pinnedAvatar)&&(bot.avatarChoice!=='manual'||String(bot.avatar||'').startsWith('agent-')))?pinnedAvatar:fallbackAvatar;
+  return {bot:{id:bot.id,name:String(bot.name||'OpenBot').slice(0,60),avatar:effectiveAvatar,color:/^#[0-9a-f]{6}$/i.test(bot.color)?bot.color:'#5b8cff'},presence,activity,mode:normalizeMode(state.companionMode)};
 }
 
 class DesktopCompanion {
@@ -67,6 +91,8 @@ class DesktopCompanion {
     this.file=path.join(this.dir,'companion-window.json');
     const saved=readJson(this.file,{},v=>v && typeof v==='object' && !Array.isArray(v)).value;
     this.enabled=saved.enabled===true;this.bounds=saved.bounds;this.compactBounds=null;this.edge=EDGES.has(saved.edge)?saved.edge:'free';this.expanded=false;
+    this.botId=typeof saved.botId==='string'&&saved.botId?saved.botId:null;
+    this.botAvatar=typeof saved.botAvatar==='string'&&AVATARS.has(saved.botAvatar)?saved.botAvatar:null;
     this.window=null;this.disposing=false;this.signature='';
     const handle=(channel,fn)=>this.ipcMain.handle(channel,(event,...args)=>{
       if(!this.window||this.window.isDestroyed()||event.sender!==this.window.webContents||
@@ -78,16 +104,26 @@ class DesktopCompanion {
     handle('companion:pet-hide',()=>this.setEnabled(false));
     handle('companion:pet-dock',edge=>this.setDock(edge));
     handle('companion:pet-expand',expanded=>this.setExpanded(expanded));
+    handle('companion:pet-move',(dx,dy)=>this.moveBy(dx,dy));
     this.displayChanged=()=>{
       if(this.compactBounds)this.compactBounds=dockBounds(this.compactBounds,this.screen.getAllDisplays(),this.edge,false);
       if(this.window&&!this.window.isDestroyed())this.applyLayout(this.compactBounds||this.bounds);
     };
     for(const event of ['display-added','display-removed','display-metrics-changed'])this.screen.on?.(event,this.displayChanged);
   }
-  status(){return {enabled:this.enabled,available:true};}
+  status(){return {enabled:this.enabled,available:true,...(this.botId?{botId:this.botId}:{}),...(this.botAvatar?{botAvatar:this.botAvatar}:{})};}
   view(){return {...this.getView(),layout:{edge:this.edge,expanded:this.expanded,orientation:['left','right'].includes(this.edge)?'vertical':'horizontal'}};}
-  persist(){writeJson(this.file,{enabled:this.enabled,bounds:this.compactBounds||this.bounds,edge:this.edge});}
+  persist(){writeJson(this.file,{enabled:this.enabled,bounds:this.compactBounds||this.bounds,edge:this.edge,...(this.botId?{botId:this.botId}:{}),...(this.botAvatar?{botAvatar:this.botAvatar}:{})});}
   restore(){if(this.enabled)this.create();}
+  moveBy(dx,dy){
+    if(!Number.isFinite(dx)||!Number.isFinite(dy))return {ok:false};
+    if(!this.window||this.window.isDestroyed())return {ok:false};
+    const current=this.window.getBounds();
+    const x=Math.round(current.x+dx),y=Math.round(current.y+dy);
+    if(typeof this.window.setPosition==='function')this.window.setPosition(x,y);
+    else this.window.setBounds({...current,x,y});
+    return {ok:true};
+  }
   applyLayout(bounds){
     this.bounds=dockBounds(bounds,this.screen.getAllDisplays(),this.edge,this.expanded);
     if(this.window&&!this.window.isDestroyed()&&!sameBounds(this.window.getBounds(),this.bounds))this.window.setBounds(this.bounds);
@@ -117,13 +153,22 @@ class DesktopCompanion {
     }
     return this.view();
   }
-  setEnabled(value){
+  setEnabled(value,pin){
     if(typeof value!=='boolean')throw new Error('伙伴开关必须是布尔值');
     if(!value&&this.window&&!this.window.isDestroyed())this.bounds=dockBounds(this.compactBounds||this.window.getBounds(),this.screen.getAllDisplays(),this.edge,false);
-    const previous=this.enabled;this.enabled=value;
-    try{this.persist();}catch(e){this.enabled=previous;throw e;}
-    try{if(value)this.create();else if(this.window&&!this.window.isDestroyed())this.window.destroy();}
-    catch(e){this.enabled=previous;try{this.persist();}catch(_){}throw e;}
+    const previous={enabled:this.enabled,botId:this.botId,botAvatar:this.botAvatar};
+    this.enabled=value;
+    if(typeof pin==='string'){
+      this.botId=pin||null;this.botAvatar=null;
+    }else if(pin&&typeof pin==='object'){
+      if(Object.hasOwn(pin,'botId'))this.botId=typeof pin.botId==='string'&&pin.botId?pin.botId:null;
+      if(Object.hasOwn(pin,'avatar'))this.botAvatar=typeof pin.avatar==='string'&&AVATARS.has(pin.avatar)?pin.avatar:null;
+    }else if(pin===null){
+      this.botId=null;this.botAvatar=null;
+    }
+    try{this.persist();}catch(e){Object.assign(this,previous);throw e;}
+    try{if(value){this.create();this.refresh();}else if(this.window&&!this.window.isDestroyed())this.window.destroy();}
+    catch(e){Object.assign(this,previous);try{this.persist();}catch(_){}throw e;}
     this.changed(this.status());return this.status();
   }
   create(){

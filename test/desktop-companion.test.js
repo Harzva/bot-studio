@@ -134,3 +134,42 @@ test('dock/expand IPC is sender-restricted, validated, persistent and survives d
     assert.equal(restored.view().layout.edge,'bottom');assert.deepEqual(restored.window.getBounds(),old);
   }finally{pet?.dispose();restored?.dispose();fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('pinned desktop pet overrides activeId and persists pinned botId and avatar across restarts',()=>{
+  const state={activeId:'a',primaryBotId:'a',bots:[
+    {id:'a',name:'HarvisBrain',avatar:'orbit'},
+    {id:'b',name:'平台运维 Bot',avatar:'orbit'},
+    {id:'c',name:'DeepSeek',avatar:'agent-deepseek'}
+  ]};
+  const pinnedView=companionView(state,[],new Map(),new Map(),new Map(),{botId:'b',avatar:'pal-tuantuan'});
+  assert.equal(pinnedView.bot.id,'b');
+  assert.equal(pinnedView.bot.name,'平台运维 Bot');
+  assert.equal(pinnedView.bot.avatar,'pal-tuantuan');
+  const agentPinned=companionView(state,[],new Map(),new Map(),new Map(),{botId:'c',avatar:'pal-mochi'});
+  assert.equal(agentPinned.bot.id,'c');
+  assert.equal(agentPinned.bot.avatar,'pal-mochi');
+
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ob-pet-pin-'));
+  const handles=new Map();
+  class Window extends EventEmitter{
+    constructor(options){super();this.bounds={...options};this.webContents=new EventEmitter();this.webContents.mainFrame={};this.webContents.send=()=>{};this.webContents.setWindowOpenHandler=()=>{};}
+    isDestroyed(){return !!this.dead;}loadFile(){}showInactive(){}getBounds(){return this.bounds;}setPosition(x,y){this.bounds={...this.bounds,x,y};}
+    setBounds(bounds){this.bounds={...bounds};this.emit('move');}destroy(){this.dead=true;this.emit('closed');}
+  }
+  let pet,restored;
+  try{
+    const options={dir,root:'/app',BrowserWindow:Window,screen:{getAllDisplays:()=>[{workArea:{x:0,y:0,width:1200,height:800}}]},ipcMain:{handle:(name,fn)=>handles.set(name,fn)},
+      getView:()=>companionView(state,[],new Map(),new Map(),new Map(),pet?.botId?{botId:pet.botId,avatar:pet.botAvatar}:null),openMain:()=>{},changed:()=>{}};
+    pet=new DesktopCompanion(options);
+    const status=pet.setEnabled(true,{botId:'b',avatar:'pal-tuantuan'});
+    assert.equal(status.enabled,true);assert.equal(status.botId,'b');assert.equal(status.botAvatar,'pal-tuantuan');
+    assert.equal(pet.view().bot.id,'b');assert.equal(pet.view().bot.avatar,'pal-tuantuan');
+    pet.dispose();
+    restored=new DesktopCompanion({...options,getView:()=>companionView(state,[],new Map(),new Map(),new Map(),restored?.botId?{botId:restored.botId,avatar:restored.botAvatar}:null)});
+    restored.restore();
+    assert.equal(restored.status().botId,'b');assert.equal(restored.status().botAvatar,'pal-tuantuan');
+    assert.equal(restored.view().bot.id,'b');assert.equal(restored.view().bot.avatar,'pal-tuantuan');
+    const unpinned=restored.setEnabled(false,null);
+    assert.equal(unpinned.enabled,false);assert.equal(Object.hasOwn(unpinned,'botId'),false);
+  }finally{pet?.dispose();restored?.dispose();fs.rmSync(dir,{recursive:true,force:true});}
+});
