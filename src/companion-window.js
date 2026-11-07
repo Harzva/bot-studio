@@ -63,14 +63,25 @@ function nearestEdge(bounds, displays) {
 }
 function sameBounds(a,b){return a && b && ['x','y','width','height'].every(k=>a[k]===b[k]);}
 
-// Explicit projection: never send messages, credentials, files or task arguments.
-function companionView(state, tasks, live, approvals, outcomes, pinned) {
-  state=state||{};tasks=tasks||[];
-  const bots=state.bots||[];
-  const pinnedBotId=typeof pinned==='string'?pinned:(pinned&&typeof pinned.botId==='string'?pinned.botId:null);
-  const pinnedAvatar=pinned&&typeof pinned==='object'&&typeof pinned.avatar==='string'?pinned.avatar:null;
-  const bot=(pinnedBotId&&bots.find(b=>b.id===pinnedBotId))||bots.find(b=>b.id===state.activeId)||bots.find(b=>b.id===state.primaryBotId)||bots[0];
-  if(!bot)return {bot:null,presence:{status:'idle',label:'先认识一个伙伴',activeCount:0},activity:{activeCount:0,waitingCount:0,taskCount:0},mode:normalizeMode(state.companionMode)};
+function normalizePinnedBots(list, fallbackBotId, fallbackAvatar) {
+  const out = [], seen = new Set();
+  const items = Array.isArray(list) ? list : [];
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const botId = typeof item.botId === 'string' && item.botId ? item.botId : null;
+    if (!botId || seen.has(botId)) continue;
+    seen.add(botId);
+    const avatar = typeof item.avatar === 'string' && AVATARS.has(item.avatar) ? item.avatar : null;
+    out.push(avatar ? { botId, avatar } : { botId });
+  }
+  if (!out.length && typeof fallbackBotId === 'string' && fallbackBotId) {
+    const avatar = typeof fallbackAvatar === 'string' && AVATARS.has(fallbackAvatar) ? fallbackAvatar : null;
+    out.push(avatar ? { botId: fallbackBotId, avatar } : { botId: fallbackBotId });
+  }
+  return out.slice(-2);
+}
+
+function summarizeCompanionBot(bot, bots, tasks, live, approvals, outcomes, pinnedBotId, pinnedAvatar) {
   const runs=Array.from(live.entries()).filter(([,c])=>c.botId===bot.id && !c.signal.aborted);
   const waitingRuns=new Set(runs.filter(([,c])=>c.companionWaiting).map(([id])=>id));
   for(const approval of approvals.values())if(runs.some(([id])=>id===approval.runId))waitingRuns.add(approval.runId);
@@ -82,7 +93,40 @@ function companionView(state, tasks, live, approvals, outcomes, pinned) {
   const activity={activeCount:presence.activeCount,waitingCount:waitingRuns.size,taskCount:tasks.filter(t=>t && t.botId===bot.id && ['running','queued'].includes(t.status)).length};
   const fallbackAvatar=projectedSidebarAvatar(bots,bot);
   const effectiveAvatar=(bot.id===pinnedBotId&&pinnedAvatar&&AVATARS.has(pinnedAvatar)&&(bot.avatarChoice!=='manual'||String(bot.avatar||'').startsWith('agent-')))?pinnedAvatar:fallbackAvatar;
-  return {bot:{id:bot.id,name:String(bot.name||'OpenBot').slice(0,60),avatar:effectiveAvatar,color:/^#[0-9a-f]{6}$/i.test(bot.color)?bot.color:'#5b8cff'},presence,activity,mode:normalizeMode(state.companionMode)};
+  return {
+    bot:{id:bot.id,name:String(bot.name||'OpenBot').slice(0,60),avatar:effectiveAvatar,color:/^#[0-9a-f]{6}$/i.test(bot.color)?bot.color:'#5b8cff'},
+    presence,
+    activity
+  };
+}
+
+// Explicit projection: never send messages, credentials, files or task arguments.
+function companionView(state, tasks, live, approvals, outcomes, pinned) {
+  state=state||{};tasks=tasks||[];
+  const bots=state.bots||[];
+  const pinnedList=pinned&&typeof pinned==='object'&&Array.isArray(pinned.pinnedBots)?normalizePinnedBots(pinned.pinnedBots):[];
+  const pinnedBotId=typeof pinned==='string'?pinned:(pinned&&typeof pinned.botId==='string'?pinned.botId:(pinnedList[0]?.botId||null));
+  const pinnedAvatar=pinned&&typeof pinned==='object'&&typeof pinned.avatar==='string'?pinned.avatar:(pinnedList[0]?.avatar||null);
+  const bot=(pinnedBotId&&bots.find(b=>b.id===pinnedBotId))||bots.find(b=>b.id===state.activeId)||bots.find(b=>b.id===state.primaryBotId)||bots[0];
+  if(!bot)return {bot:null,secondaryBot:null,presence:{status:'idle',label:'先认识一个伙伴',activeCount:0},activity:{activeCount:0,waitingCount:0,taskCount:0},mode:normalizeMode(state.companionMode)};
+  const primary=summarizeCompanionBot(bot,bots,tasks,live,approvals,outcomes,pinnedBotId,pinnedAvatar);
+  let secondEntry=pinnedList.find(item=>item.botId!==bot.id)||null;
+  if(!secondEntry&&pinned&&typeof pinned==='object'&&typeof pinned.secondaryBotId==='string'&&pinned.secondaryBotId!==bot.id){
+    secondEntry={botId:pinned.secondaryBotId,avatar:typeof pinned.secondaryAvatar==='string'?pinned.secondaryAvatar:null};
+  }
+  let secondBot=secondEntry?bots.find(b=>b.id===secondEntry.botId&&b.id!==bot.id):null;
+  if(!secondBot&&pinned&&typeof pinned==='object'&&pinned.dual===true&&!pinned.singleOnly&&bots.length>=2){
+    secondBot=bots.find(b=>b.id!==bot.id&&b.id===state.activeId)
+      ||bots.find(b=>b.id!==bot.id&&typeof b.avatar==='string'&&b.avatar.startsWith('pal-'))
+      ||bots.find(b=>b.id!==bot.id)||null;
+    if(secondBot)secondEntry={botId:secondBot.id,avatar:null};
+  }
+  let secondaryBot=null;
+  if(secondBot){
+    const secondSummary=summarizeCompanionBot(secondBot,bots,tasks,live,approvals,outcomes,secondEntry?.botId||secondBot.id,secondEntry?.avatar||null);
+    secondaryBot={...secondSummary.bot,status:secondSummary.presence.status,label:secondSummary.presence.label};
+  }
+  return {bot:primary.bot,secondaryBot,presence:primary.presence,activity:primary.activity,mode:normalizeMode(state.companionMode)};
 }
 
 class DesktopCompanion {
@@ -93,6 +137,9 @@ class DesktopCompanion {
     this.enabled=saved.enabled===true;this.bounds=saved.bounds;this.compactBounds=null;this.edge=EDGES.has(saved.edge)?saved.edge:'free';this.expanded=false;
     this.botId=typeof saved.botId==='string'&&saved.botId?saved.botId:null;
     this.botAvatar=typeof saved.botAvatar==='string'&&AVATARS.has(saved.botAvatar)?saved.botAvatar:null;
+    this.pinnedBots=normalizePinnedBots(saved.pinnedBots,this.botId,this.botAvatar);
+    if(this.pinnedBots.length&&!this.botId){this.botId=this.pinnedBots[0].botId;this.botAvatar=this.pinnedBots[0].avatar||null;}
+    this.singleOnly=saved.singleOnly===true;
     this.window=null;this.disposing=false;this.signature='';
     const handle=(channel,fn)=>this.ipcMain.handle(channel,(event,...args)=>{
       if(!this.window||this.window.isDestroyed()||event.sender!==this.window.webContents||
@@ -100,7 +147,13 @@ class DesktopCompanion {
       return fn(...args);
     });
     handle('companion:pet-state',()=>this.view());
-    handle('companion:pet-open',()=>{const view=this.getView();this.openMain(view.bot&&view.bot.id);return {ok:true};});
+    handle('companion:pet-open',requestedBotId=>{
+      const view=this.getView();
+      const targetId=(typeof requestedBotId==='string'&&requestedBotId&&(view.bot?.id===requestedBotId||view.secondaryBot?.id===requestedBotId))
+        ?requestedBotId:(view.bot&&view.bot.id);
+      this.openMain(targetId);
+      return {ok:true};
+    });
     handle('companion:pet-hide',()=>this.setEnabled(false));
     handle('companion:pet-dock',edge=>this.setDock(edge));
     handle('companion:pet-expand',expanded=>this.setExpanded(expanded));
@@ -111,9 +164,37 @@ class DesktopCompanion {
     };
     for(const event of ['display-added','display-removed','display-metrics-changed'])this.screen.on?.(event,this.displayChanged);
   }
-  status(){return {enabled:this.enabled,available:true,...(this.botId?{botId:this.botId}:{}),...(this.botAvatar?{botAvatar:this.botAvatar}:{})};}
+  pinnedConfig(){
+    return {
+      ...(this.botId?{botId:this.botId}:{}),
+      ...(this.botAvatar?{avatar:this.botAvatar}:{}),
+      ...(this.pinnedBots.length?{pinnedBots:this.pinnedBots.map(item=>({...item}))}:{}),
+      singleOnly:this.singleOnly===true,
+      dual:true
+    };
+  }
+  status(){
+    return {
+      enabled:this.enabled,
+      available:true,
+      ...(this.botId?{botId:this.botId}:{}),
+      ...(this.botAvatar?{botAvatar:this.botAvatar}:{}),
+      ...(this.pinnedBots.length?{pinnedBots:this.pinnedBots.map(item=>({...item})),pinnedBotIds:this.pinnedBots.map(item=>item.botId)}:{}),
+      ...(this.singleOnly?{singleOnly:true}:{})
+    };
+  }
   view(){return {...this.getView(),layout:{edge:this.edge,expanded:this.expanded,orientation:['left','right'].includes(this.edge)?'vertical':'horizontal'}};}
-  persist(){writeJson(this.file,{enabled:this.enabled,bounds:this.compactBounds||this.bounds,edge:this.edge,...(this.botId?{botId:this.botId}:{}),...(this.botAvatar?{botAvatar:this.botAvatar}:{})});}
+  persist(){
+    writeJson(this.file,{
+      enabled:this.enabled,
+      bounds:this.compactBounds||this.bounds,
+      edge:this.edge,
+      ...(this.botId?{botId:this.botId}:{}),
+      ...(this.botAvatar?{botAvatar:this.botAvatar}:{}),
+      ...(this.pinnedBots.length?{pinnedBots:this.pinnedBots}:{}),
+      ...(this.singleOnly?{singleOnly:true}:{})
+    });
+  }
   restore(){if(this.enabled)this.create();}
   moveBy(dx,dy){
     if(!Number.isFinite(dx)||!Number.isFinite(dy))return {ok:false};
@@ -156,18 +237,55 @@ class DesktopCompanion {
   setEnabled(value,pin){
     if(typeof value!=='boolean')throw new Error('伙伴开关必须是布尔值');
     if(!value&&this.window&&!this.window.isDestroyed())this.bounds=dockBounds(this.compactBounds||this.window.getBounds(),this.screen.getAllDisplays(),this.edge,false);
-    const previous={enabled:this.enabled,botId:this.botId,botAvatar:this.botAvatar};
+    const previous={enabled:this.enabled,botId:this.botId,botAvatar:this.botAvatar,pinnedBots:this.pinnedBots.map(item=>({...item})),singleOnly:this.singleOnly};
     this.enabled=value;
     if(typeof pin==='string'){
       this.botId=pin||null;this.botAvatar=null;
+      this.pinnedBots=pin?[{botId:pin}]:[];this.singleOnly=false;
     }else if(pin&&typeof pin==='object'){
-      if(Object.hasOwn(pin,'botId'))this.botId=typeof pin.botId==='string'&&pin.botId?pin.botId:null;
-      if(Object.hasOwn(pin,'avatar'))this.botAvatar=typeof pin.avatar==='string'&&AVATARS.has(pin.avatar)?pin.avatar:null;
+      const targetId=typeof pin.botId==='string'&&pin.botId?pin.botId:null;
+      const targetAvatar=typeof pin.avatar==='string'&&AVATARS.has(pin.avatar)?pin.avatar:null;
+      if(pin.action==='pin'&&targetId){
+        const entry=targetAvatar?{botId:targetId,avatar:targetAvatar}:{botId:targetId};
+        const rest=this.pinnedBots.filter(item=>item.botId!==targetId);
+        this.pinnedBots=[...rest,entry].slice(-2);
+        this.botId=this.pinnedBots[0].botId;
+        this.botAvatar=this.pinnedBots[0].avatar||null;
+        this.singleOnly=false;
+      }else if(pin.action==='unpin'&&targetId){
+        this.pinnedBots=this.pinnedBots.filter(item=>item.botId!==targetId);
+        if(this.pinnedBots.length){
+          this.enabled=true;
+          this.botId=this.pinnedBots[0].botId;
+          this.botAvatar=this.pinnedBots[0].avatar||null;
+          this.singleOnly=true;
+        }else{
+          this.enabled=false;
+          this.botId=null;this.botAvatar=null;this.singleOnly=false;
+        }
+      }else if(Array.isArray(pin.pinnedBots)){
+        this.pinnedBots=normalizePinnedBots(pin.pinnedBots);
+        this.botId=this.pinnedBots[0]?.botId||null;
+        this.botAvatar=this.pinnedBots[0]?.avatar||null;
+        if(Object.hasOwn(pin,'singleOnly'))this.singleOnly=pin.singleOnly===true;
+      }else{
+        if(Object.hasOwn(pin,'botId'))this.botId=targetId;
+        if(Object.hasOwn(pin,'avatar'))this.botAvatar=targetAvatar;
+        if(Object.hasOwn(pin,'singleOnly'))this.singleOnly=pin.singleOnly===true;
+        if(this.botId){
+          const entry=this.botAvatar?{botId:this.botId,avatar:this.botAvatar}:{botId:this.botId};
+          const others=this.pinnedBots.filter(item=>item.botId!==this.botId);
+          this.pinnedBots=[entry,...others].slice(0,2);
+        }else if(Object.hasOwn(pin,'botId')){
+          this.pinnedBots=[];
+        }
+      }
     }else if(pin===null){
-      this.botId=null;this.botAvatar=null;
+      this.botId=null;this.botAvatar=null;this.pinnedBots=[];this.singleOnly=false;
     }
+    const nextEnabled=this.enabled;
     try{this.persist();}catch(e){Object.assign(this,previous);throw e;}
-    try{if(value){this.create();this.refresh();}else if(this.window&&!this.window.isDestroyed())this.window.destroy();}
+    try{if(nextEnabled){this.create();this.refresh();}else if(this.window&&!this.window.isDestroyed())this.window.destroy();}
     catch(e){Object.assign(this,previous);try{this.persist();}catch(_){}throw e;}
     this.changed(this.status());return this.status();
   }

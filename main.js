@@ -7498,7 +7498,7 @@ app.whenReady().then(async () => {
   });
 
   const currentCompanionView = () => companionView(currentState, board ? board.tasks : [], streams, approvals, companionOutcomes,
-    desktopCompanion && desktopCompanion.botId ? { botId: desktopCompanion.botId, avatar: desktopCompanion.botAvatar } : null);
+    desktopCompanion ? desktopCompanion.pinnedConfig() : null);
   desktopCompanion = new DesktopCompanion({ BrowserWindow, screen, ipcMain, root: __dirname, dir: app.getPath('userData'), language: appearance.activeLanguage,
     getView: currentCompanionView,
     openMain: openCompanionBot, changed: status => {

@@ -95,6 +95,35 @@
       $('pet-avatar').innerHTML=bot&&window.OpenBotAvatars?window.OpenBotAvatars.markup(effectiveAvatar,bot.color,{size:'companion'}):'';
       reactionUntil=0;
     }
+    var secondBot=view.secondaryBot&&view.secondaryBot.id?view.secondaryBot:null;
+    var secondTouch=$('pet-touch-secondary'),secondHolder=$('pet-avatar-secondary');
+    document.body.dataset.dualPets=secondBot?'true':'false';
+    if(secondTouch&&secondHolder){
+      secondTouch.hidden=!secondBot;
+      secondTouch.disabled=!secondBot;
+      if(secondBot){
+        var secondAvatar=secondBot.avatar||'orbit';
+        if(typeof secondAvatar==='string'&&secondAvatar.indexOf('agent-')===0&&window.OpenBotCharacters&&Array.isArray(window.OpenBotCharacters.characters)&&window.OpenBotCharacters.characters.length){
+          var sSeed=String(secondBot.id||secondBot.name||secondAvatar),sHash=2166136261;
+          for(var j=0;j<sSeed.length;j++)sHash=Math.imul(sHash^sSeed.charCodeAt(j),16777619)>>>0;
+          secondAvatar='pal-'+window.OpenBotCharacters.characters[sHash%window.OpenBotCharacters.characters.length].id;
+        }
+        var secondKey=[secondBot.id,secondAvatar,secondBot.color].join(':');
+        if(secondHolder.dataset.key!==secondKey){
+          secondHolder.dataset.key=secondKey;
+          secondHolder.innerHTML=window.OpenBotAvatars?window.OpenBotAvatars.markup(secondAvatar,secondBot.color,{size:'companion'}):'';
+        }
+        secondTouch.setAttribute('aria-label',tr('摸摸','Pet ')+secondBot.name);
+        var secondStatus=typeof secondBot.status==='string'?secondBot.status:'idle';
+        secondTouch.dataset.pose=secondStatus==='running'?'working':secondStatus;
+        if(Date.now()>=reactionUntil&&window.OpenBotAvatars){
+          window.OpenBotAvatars.setExpression(secondHolder.querySelector('.ob-avatar'),secondStatus);
+        }
+      }else{
+        secondHolder.dataset.key='';
+        secondHolder.innerHTML='';
+      }
+    }
     $('pet-touch').disabled=!bot;
     $('pet-touch').setAttribute('aria-label',bot?tr('摸摸','Pet ')+bot.name:tr('先创建一个机器人','Create a Bot first'));
     $('pet-status').textContent=bot?(statusText[status]?statusText[status]():p.label||''):tr('还没有伙伴','No companion yet');
@@ -114,7 +143,7 @@
       $('pet-touch').dataset.pose=pose;
       if(window.OpenBotAvatars)window.OpenBotAvatars.setExpression($('pet-avatar').querySelector('.ob-avatar'),status);
     }
-    panel.setAttribute('aria-label',bot?tr('桌面伙伴：','Desktop companion: ')+bot.name:tr('OpenBot 桌面伙伴','OpenBot Companion'));
+    panel.setAttribute('aria-label',bot?tr('桌面伙伴：','Desktop companion: ')+bot.name+(secondBot?' · '+secondBot.name:''):tr('OpenBot 桌面伙伴','OpenBot Companion'));
     if(hovered&&manualExpanded!==false&&!expanded)requestExpansion(true,false);
   }
   function requestExpansion(expanded,manual){
@@ -154,13 +183,13 @@
       showError(tr('操作未完成，请稍后重试。','The action failed. Try again shortly.'));
     });
   }
-  function performAction(name){
+  function performAction(name,arg){
     if(!api||typeof api[name]!=='function'){
       showError(tr('主窗口暂时无法连接，请重试。','The main window is unavailable. Try again.'));
       return Promise.resolve();
     }
     clearError();
-    return Promise.resolve().then(function(){return api[name]();}).catch(function(){
+    return Promise.resolve().then(function(){return api[name](arg);}).catch(function(){
       showError(tr('主窗口暂时无法连接，请重试。','The main window is unavailable. Try again.'));
     });
   }
@@ -171,61 +200,72 @@
     },0);
   }
   var dragState=null,suppressClickUntil=0;
-  $('pet-touch').addEventListener('pointerdown',function(e){
-    if(e.button!==0||!e.isPrimary)return;
-    dragState={id:e.pointerId,x:e.screenX,y:e.screenY,moved:false};
-    try{this.setPointerCapture(e.pointerId);}catch(_){}
-  });
-  $('pet-touch').addEventListener('click',function(){
-    if(Date.now()<suppressClickUntil||!view||!view.bot||Date.now()-lastTouch<300)return;
-    var status=view.presence&&view.presence.status;
-    var waitingCount=view.activity&&isCount(view.activity.waitingCount)?view.activity.waitingCount:0;
-    if(status==='waiting'||status==='error'||status==='interrupted'||waitingCount>0)return;
-    lastTouch=Date.now();
-    var r=window.OpenBotCompanion.react('pet',count++);
-    reactionUntil=Date.now()+r.ttl;
-    $('pet-speech').textContent=r.text;
-    $('pet-touch').dataset.pose='pet';
-    if(window.OpenBotAvatars)window.OpenBotAvatars.setExpression($('pet-avatar').querySelector('.ob-avatar'),'pet');
-    clearTimeout(reactionTimer);
-    reactionTimer=setTimeout(function(){render();},r.ttl+10);
-  });
-  $('pet-touch').addEventListener('pointermove',function(e){
-    if(dragState&&e.pointerId===dragState.id){
-      var dx=Math.round(e.screenX-dragState.x),dy=Math.round(e.screenY-dragState.y);
-      if(dragState.moved||Math.hypot(dx,dy)>=4){
-        if(!dragState.moved&&manualExpanded!==true&&view&&view.layout&&view.layout.expanded===true)requestExpansion(false,false);
-        dragState.moved=true;dragState.x=e.screenX;dragState.y=e.screenY;
-        if(api&&typeof api.move==='function')api.move(dx,dy);
+  function bindPetTouchInteractions(touchEl,holderEl,getTargetBot,partnerTouchEl,partnerHolderEl){
+    if(!touchEl)return;
+    touchEl.addEventListener('pointerdown',function(e){
+      if(e.button!==0||!e.isPrimary)return;
+      dragState={id:e.pointerId,x:e.screenX,y:e.screenY,moved:false};
+      try{this.setPointerCapture(e.pointerId);}catch(_){}
+    });
+    touchEl.addEventListener('click',function(){
+      var targetBot=getTargetBot();
+      if(Date.now()<suppressClickUntil||!view||!targetBot||Date.now()-lastTouch<300)return;
+      var status=view.presence&&view.presence.status;
+      var waitingCount=view.activity&&isCount(view.activity.waitingCount)?view.activity.waitingCount:0;
+      if(status==='waiting'||status==='error'||status==='interrupted'||waitingCount>0)return;
+      lastTouch=Date.now();
+      var r=window.OpenBotCompanion.react('pet',count++);
+      reactionUntil=Date.now()+r.ttl;
+      $('pet-speech').textContent=r.text;
+      touchEl.dataset.pose='pet';
+      if(window.OpenBotAvatars&&holderEl)window.OpenBotAvatars.setExpression(holderEl.querySelector('.ob-avatar'),'pet');
+      if(partnerTouchEl&&partnerHolderEl&&!partnerTouchEl.hidden){
+        partnerTouchEl.dataset.pose='done';
+        if(window.OpenBotAvatars)window.OpenBotAvatars.setExpression(partnerHolderEl.querySelector('.ob-avatar'),'done');
       }
-      return;
-    }
-    if(!view||view.mode!=='lively'||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-    var r=this.getBoundingClientRect();
-    this.style.setProperty('--ob-look-x',(Math.max(-1,Math.min(1,(e.clientX-r.left-r.width/2)/(r.width/2)))*.8)+'px');
-    this.style.setProperty('--ob-look-y',(Math.max(-1,Math.min(1,(e.clientY-r.top-r.height/2)/(r.height/2)))*.6)+'px');
-  });
+      clearTimeout(reactionTimer);
+      reactionTimer=setTimeout(function(){render();},r.ttl+10);
+    });
+    touchEl.addEventListener('pointermove',function(e){
+      if(dragState&&e.pointerId===dragState.id){
+        var dx=Math.round(e.screenX-dragState.x),dy=Math.round(e.screenY-dragState.y);
+        if(dragState.moved||Math.hypot(dx,dy)>=4){
+          if(!dragState.moved&&manualExpanded!==true&&view&&view.layout&&view.layout.expanded===true)requestExpansion(false,false);
+          dragState.moved=true;dragState.x=e.screenX;dragState.y=e.screenY;
+          if(api&&typeof api.move==='function')api.move(dx,dy);
+        }
+        return;
+      }
+      if(!view||view.mode!=='lively'||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+      var r=this.getBoundingClientRect();
+      this.style.setProperty('--ob-look-x',(Math.max(-1,Math.min(1,(e.clientX-r.left-r.width/2)/(r.width/2)))*.8)+'px');
+      this.style.setProperty('--ob-look-y',(Math.max(-1,Math.min(1,(e.clientY-r.top-r.height/2)/(r.height/2)))*.6)+'px');
+    });
+    touchEl.addEventListener('pointerup',finishDrag);
+    touchEl.addEventListener('pointercancel',finishDrag);
+    touchEl.addEventListener('pointerleave',function(){this.style.removeProperty('--ob-look-x');this.style.removeProperty('--ob-look-y');});
+    touchEl.addEventListener('dblclick',function(){
+      if(Date.now()<suppressClickUntil)return;
+      var targetBot=getTargetBot();
+      performAction('open',targetBot&&targetBot.id);
+    });
+    touchEl.addEventListener('pointerenter',function(e){
+      if(e.pointerType==='touch'||dragState)return;
+      hovered=true;
+      clearTimeout(hoverReleaseTimer);
+      hoverReleaseTimer=null;
+    });
+  }
   function finishDrag(e){
     if(!dragState||e.pointerId!==dragState.id)return;
     if(dragState.moved)suppressClickUntil=Date.now()+250;
     dragState=null;
   }
-  $('pet-touch').addEventListener('pointerup',finishDrag);
-  $('pet-touch').addEventListener('pointercancel',finishDrag);
-  $('pet-touch').addEventListener('pointerleave',function(){this.style.removeProperty('--ob-look-x');this.style.removeProperty('--ob-look-y');});
+  bindPetTouchInteractions($('pet-touch'),$('pet-avatar'),function(){return view&&view.bot;},$('pet-touch-secondary'),$('pet-avatar-secondary'));
+  bindPetTouchInteractions($('pet-touch-secondary'),$('pet-avatar-secondary'),function(){return view&&view.secondaryBot;},$('pet-touch'),$('pet-avatar'));
   $('pet-details-toggle').addEventListener('click',function(){
     var next=!(view&&view.layout&&view.layout.expanded===true);
     requestExpansion(next,true);
-  });
-  $('pet-touch').addEventListener('dblclick',function(){
-    if(Date.now()<suppressClickUntil)return;
-    performAction('open');
-  });
-  $('pet-touch').addEventListener('pointerenter',function(e){
-    if(e.pointerType==='touch'||dragState)return;
-    hovered=true;
-    clearTimeout(hoverReleaseTimer);
-    hoverReleaseTimer=null;
   });
   panel.addEventListener('pointerenter',function(e){
     if(e.pointerType==='touch'||dragState)return;
@@ -240,7 +280,7 @@
     maybeCollapse();
   });
   panel.addEventListener('focusin',function(e){
-    if(e.target===moreToggle||e.target===$('pet-touch'))return;
+    if(e.target===moreToggle||e.target===$('pet-touch')||e.target===$('pet-touch-secondary'))return;
     if(manualExpanded!==false)requestExpansion(true,false);
   });
   panel.addEventListener('focusout',maybeCollapse);
@@ -275,28 +315,57 @@
   });
   document.addEventListener('visibilitychange',function(){document.body.dataset.pageHidden=document.hidden?'true':'false';});
   var idleTick=0;
-  window.setInterval(function(){
-    if(document.hidden||!view||!view.bot||Date.now()<reactionUntil||dragState)return;
-    var mode=document.body.dataset.companionMode;
-    if(mode==='quiet'||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-    var status=view.presence&&view.presence.status||'idle';
-    if(status!=='idle')return;
-    var avatarEl=$('pet-avatar').querySelector('.ob-avatar');
+  function applyDesktopStep(holderEl,touchEl,step){
+    if(!holderEl||!touchEl||!step)return;
+    var avatarEl=holderEl.querySelector('.ob-avatar');
     if(!avatarEl)return;
-    var cycle=[
-      {expr:'idle',state:'idle',lx:-3,ly:-1},
-      {expr:'done',state:'done',lx:2.5,ly:-2},
-      {expr:'waiting',state:'peeking',lx:3.5,ly:-1.5},
-      {expr:'pet',state:'done',lx:-2.5,ly:-2},
-      {expr:'idle',state:'idle',lx:0,ly:0}
-    ];
-    var step=cycle[idleTick++%cycle.length];
     if(window.OpenBotAvatars)window.OpenBotAvatars.setExpression(avatarEl,step.expr);
     var svg=avatarEl.querySelector('svg.obf-avatar,svg.obx-avatar');
     if(svg)svg.setAttribute('data-state',step.state);
-    $('pet-touch').style.setProperty('--ob-look-x',step.lx+'px');
-    $('pet-touch').style.setProperty('--ob-look-y',step.ly+'px');
-  },2200);
+    holderEl.style.transform='translate('+(step.tx||0)+'px,'+(step.ty||0)+'px) rotate('+(step.rot||0)+'deg) scale('+(step.sx||1)+','+(step.sy||1)+')';
+    touchEl.style.setProperty('--ob-look-x',(step.lx||0)+'px');
+    touchEl.style.setProperty('--ob-look-y',(step.ly||0)+'px');
+  }
+  var dualDesktopChoreo=[
+    // 1. 散步对望 (Stroll & Look at each other)
+    {a:{expr:'idle',state:'idle',tx:-6,ty:-2,rot:-5,sx:1.0,sy:1.02,lx:3.5,ly:-0.5},b:{expr:'idle',state:'idle',tx:6,ty:-2,rot:5,sx:1.0,sy:1.02,lx:-3.5,ly:-0.5}},
+    // 2. 歪头好奇说话 (Curious head tilt & O mouth)
+    {a:{expr:'waiting',state:'peeking',tx:2,ty:-3,rot:8,sx:0.99,sy:1.02,lx:4.5,ly:-1.5},b:{expr:'waiting',state:'peeking',tx:-2,ty:-3,rot:-8,sx:0.99,sy:1.02,lx:-4.5,ly:-1.5}},
+    // 3. 靠近贴贴击掌欢跳 (Hop together & Nuzzle High-Five!)
+    {a:{expr:'done',state:'done',tx:12,ty:-11,rot:9,sx:0.95,sy:1.06,lx:2.5,ly:-2.5},b:{expr:'done',state:'done',tx:-12,ty:-11,rot:-9,sx:0.95,sy:1.06,lx:-2.5,ly:-2.5}},
+    // 4. 贴贴摇摆撒娇 (Affectionate wiggle)
+    {a:{expr:'pet',state:'done',tx:8,ty:-6,rot:-6,sx:1.03,sy:0.98,lx:2.0,ly:-1.5},b:{expr:'pet',state:'done',tx:-8,ty:-6,rot:6,sx:1.03,sy:0.98,lx:-2.0,ly:-1.5}},
+    // 5. 跷跷板交替跳 A高B蹲 (Seesaw Dance A up, B down)
+    {a:{expr:'done',state:'done',tx:-2,ty:-13,rot:-8,sx:0.93,sy:1.08,lx:1.5,ly:-3.0},b:{expr:'waiting',state:'peeking',tx:2,ty:3,rot:5,sx:1.06,sy:0.93,lx:-3.0,ly:-3.5}},
+    // 6. 跷跷板交替跳 B高A蹲 (Seesaw Dance B up, A down)
+    {a:{expr:'waiting',state:'peeking',tx:-2,ty:3,rot:-5,sx:1.06,sy:0.93,lx:3.0,ly:-3.5},b:{expr:'done',state:'done',tx:2,ty:-13,rot:8,sx:0.93,sy:1.08,lx:-1.5,ly:-3.0}},
+    // 7. 向外溜达张望 (Roam outward & look around)
+    {a:{expr:'idle',state:'idle',tx:-10,ty:-4,rot:-7,sx:0.98,sy:1.03,lx:-4.0,ly:-1.0},b:{expr:'idle',state:'idle',tx:10,ty:-4,rot:7,sx:0.98,sy:1.03,lx:4.0,ly:-1.0}},
+    // 8. 同步开心跳 + 看向主人 (Synchronized Jump & Smile at user)
+    {a:{expr:'done',state:'done',tx:0,ty:-9,rot:4,sx:0.96,sy:1.05,lx:0,ly:-2.0},b:{expr:'done',state:'done',tx:0,ty:-9,rot:-4,sx:0.96,sy:1.05,lx:0,ly:-2.0}},
+    // 9. 轻盈落地回正 (Soft landing)
+    {a:{expr:'idle',state:'idle',tx:0,ty:0,rot:0,sx:1.0,sy:1.0,lx:0,ly:0},b:{expr:'idle',state:'idle',tx:0,ty:0,rot:0,sx:1.0,sy:1.0,lx:0,ly:0}}
+  ];
+  window.setInterval(function(){
+    if(document.hidden||!view||!view.bot||Date.now()<reactionUntil||dragState)return;
+    var mode=document.body.dataset.companionMode;
+    if(mode==='quiet'||matchMedia('(prefers-reduced-motion: reduce)').matches){
+      $('pet-avatar').style.transform='';
+      if($('pet-avatar-secondary'))$('pet-avatar-secondary').style.transform='';
+      return;
+    }
+    var status=view.presence&&view.presence.status||'idle';
+    if(status!=='idle'){
+      $('pet-avatar').style.transform='';
+      if($('pet-avatar-secondary'))$('pet-avatar-secondary').style.transform='';
+      return;
+    }
+    var frame=dualDesktopChoreo[idleTick++%dualDesktopChoreo.length];
+    applyDesktopStep($('pet-avatar'),$('pet-touch'),frame.a);
+    if(view.secondaryBot&&$('pet-touch-secondary')&&!$('pet-touch-secondary').hidden){
+      applyDesktopStep($('pet-avatar-secondary'),$('pet-touch-secondary'),frame.b);
+    }
+  },1100);
   if(api&&typeof api.onUpdate==='function')api.onUpdate(render);
   if(api&&typeof api.state==='function'){
     Promise.resolve().then(function(){return api.state();}).then(render).catch(function(){

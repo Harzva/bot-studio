@@ -2,7 +2,7 @@
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('openbotPet',{
   state:()=>ipcRenderer.invoke('companion:pet-state'),
-  open:()=>ipcRenderer.invoke('companion:pet-open'),
+  open:botId=>ipcRenderer.invoke('companion:pet-open',typeof botId==='string'?botId:undefined),
   hide:()=>ipcRenderer.invoke('companion:pet-hide'),
   dock:edge=>ipcRenderer.invoke('companion:pet-dock',edge),
   expand:expanded=>ipcRenderer.invoke('companion:pet-expand',expanded),

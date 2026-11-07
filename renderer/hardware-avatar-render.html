@@ -152,6 +152,7 @@
     html[data-hardware-avatar-profile="avatar-only"] .hardware-avatar-screen .pet-touch.ob-companion-pet {
       width: 160px;
       height: 160px;
+      flex: 0 0 160px;
       border-radius: 0;
     }
     html[data-hardware-avatar-profile="avatar-only"] .hardware-avatar-screen #pet-avatar {
@@ -161,6 +162,31 @@
     html[data-hardware-avatar-profile="avatar-only"] .hardware-avatar-screen #pet-avatar .ob-avatar {
       width: 132px;
       height: 132px;
+      filter: none !important;
+    }
+    #pet-avatar-secondary[hidden] {
+      display: none !important;
+    }
+    html[data-hardware-avatar-profile="avatar-only"][data-dual-pets="true"] .hardware-avatar-screen .pet-touch.ob-companion-pet {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      padding: 0 2px;
+    }
+    html[data-hardware-avatar-profile="avatar-only"][data-dual-pets="true"] .hardware-avatar-screen #pet-avatar,
+    html[data-hardware-avatar-profile="avatar-only"][data-dual-pets="true"] .hardware-avatar-screen #pet-avatar-secondary {
+      width: 76px;
+      height: 76px;
+      flex: 0 0 76px;
+      display: grid;
+      place-items: center;
+      overflow: visible;
+    }
+    html[data-hardware-avatar-profile="avatar-only"][data-dual-pets="true"] .hardware-avatar-screen #pet-avatar .ob-avatar,
+    html[data-hardware-avatar-profile="avatar-only"][data-dual-pets="true"] .hardware-avatar-screen #pet-avatar-secondary .ob-avatar {
+      width: 74px;
+      height: 74px;
       filter: none !important;
     }
     html[data-hardware-avatar-profile="avatar-only"] .hardware-avatar-screen #pet-avatar .ob-avatar.hardware-plush-render {
@@ -201,6 +227,7 @@
     <section id="pet-stage" class="ob-companion-stage" data-pose="idle" aria-hidden="true">
       <div id="pet-touch" class="pet-touch ob-companion-pet" data-pose="idle">
         <span id="pet-avatar"></span>
+        <span id="pet-avatar-secondary" hidden></span>
       </div>
     </section>
     <footer>

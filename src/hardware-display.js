@@ -87,8 +87,17 @@ class HardwareDisplay extends EventEmitter {
     if (this.closed || !this.isActive() || !this.session) return;
     const view = this.getCompanion() || {}, bot = view.enabled && view.bot?.id ? view.bot : null;
     const pose = ['idle', 'queued', 'thinking', 'working', 'waiting', 'done', 'error', 'interrupted'].includes(view.presence?.status) ? view.presence.status : 'idle';
-    const desired = bot ? { botId: bot.id, avatar: bot.avatar || 'orbit', color: bot.color || undefined,
-      name: bot.name || 'OpenBot', pose } : null;
+    const second = bot && view.secondaryBot?.id && view.secondaryBot.id !== bot.id ? view.secondaryBot : null;
+    const secondPose = second && ['idle', 'queued', 'thinking', 'working', 'waiting', 'done', 'error', 'interrupted'].includes(second.status) ? second.status : 'idle';
+    const desired = bot ? {
+      botId: bot.id, avatar: bot.avatar || 'orbit', color: bot.color || undefined,
+      name: bot.name || 'OpenBot', pose,
+      ...(second ? {
+        secondaryAvatar: second.avatar || 'orbit',
+        secondaryColor: second.color || undefined,
+        secondaryPose: secondPose
+      } : {})
+    } : null;
     const revision = hash(JSON.stringify(desired));
     const key = JSON.stringify([this.session.sessionId, this.session.generation, revision]);
     if (key === this.key && (!this.retryAt || Date.now() < this.retryAt)) return;
