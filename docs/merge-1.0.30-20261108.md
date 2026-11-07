@@ -10,7 +10,8 @@
 | 分支 | `integration/desktop-pet-1.0.30` |
 | 合并前目标 HEAD | `b7e301bd8adf060d0af9f24599d194a835b9e8e6` |
 | 被合并桌宠提交 | `69743bf6cfc0580579526b74d1a52e55a721e735` |
-| 合并后 HEAD | `4ae048d3b6570af430c459b5072d46ae29889291` |
+| 产品合并 HEAD | `4ae048d3b6570af430c459b5072d46ae29889291` |
+| 记录提交 | 本记录之后可能追加只改文档的提交；它不改变 `src`/`renderer` 指纹 |
 | 目标版本 | `1.0.30` |
 | TaskReceipt 来源工作树 | `/Volumes/T7/Builds/openbot-desktop-dev-slot/source` |
 | TaskReceipt 来源 HEAD | `f70c8f55115725e96fc90c84ddaa7afb20788950`（1.0.28；TaskReceipt 为未提交增量） |
@@ -27,7 +28,9 @@
 `/Volumes/T7/Builds/openbot-harness-adapter-20261107-01a1b522/source-current`
 （分支 `codex/history-rail-gutter-20261107`，已快进到同一个合并提交
 `4ae048d3…`，版本仍为 `1.0.30`）重新执行；报告和 receipt 不使用隔离树
-r13 的旧值。
+r13 的旧值。合并记录本身的后续文档提交不进入
+`src/build-fingerprint` 的 desktop 指纹范围，因此 `44cedbd5…c60` 始终对应
+产品合并提交 `4ae048d` 的 `src`/`renderer` 内容。
 目标树指纹比隔离树多 2 个文件，差异仅是目标树原有、被 Git 忽略且被指纹
 计入的两个 `vendor/cua-driver/cua-driver` 二进制；跟踪源码与合并提交一致，
 因此两个指纹不能混用。
