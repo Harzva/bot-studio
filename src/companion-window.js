@@ -155,6 +155,7 @@ class DesktopCompanion {
     this.singleOnly=saved.singleOnly===true;
     this.window=null;this.secondaryWindow=null;this.disposing=false;this.signature='';this.secondarySignature='';
     this.draggingSlot=null;this.draggingUntil=0;
+    this.lastAttention=null;
     this.socialPhase='seek';this.socialScene='seek';this.socialTick=0;this.socialBeat=0;this.chaseDir=1;
     this.slotForSender=event=>{
       if(this.window&&!this.window.isDestroyed()&&event.sender===this.window.webContents&&
@@ -190,6 +191,11 @@ class DesktopCompanion {
     handle('companion:pet-dock',(slot,edge)=>this.setDock(edge,slot));
     handle('companion:pet-expand',(slot,expanded)=>this.setExpanded(expanded,slot));
     handle('companion:pet-move',(slot,dx,dy,userDrag)=>this.moveBy(dx,dy,slot,userDrag));
+    handle('companion:pet-attention',(slot,action)=>{
+      this.lastAttention={slot,action,time:Date.now()};
+      this.refresh();
+      return {ok:true};
+    });
     this.displayChanged=()=>{
       const displays=this.screen.getAllDisplays();
       if(this.compactBounds)this.compactBounds=dockBounds(this.compactBounds,displays,this.edge,false);
@@ -269,12 +275,14 @@ class DesktopCompanion {
   viewForSlot(slot='primary'){
     const base=this.getView()||{};
     const partner=this.partnerProximity(base,slot);
+    const attention=(this.lastAttention&&(Date.now()-this.lastAttention.time<3500))?this.lastAttention:null;
     if(slot==='secondary'&&base.secondaryBot){
       const sec=base.secondaryBot;
       return {
         ...base,
         slot:'secondary',
         separateWindows:true,
+        attention,
         bot:{
           id:sec.id,
           name:sec.name,
@@ -302,6 +310,7 @@ class DesktopCompanion {
       slot:'primary',
       separateWindows:Boolean(base.secondaryBot),
       partner,
+      attention,
       layout:{
         edge:this.edge,
         expanded:this.expanded,
@@ -331,27 +340,30 @@ class DesktopCompanion {
     const displays=this.screen.getAllDisplays();
     const area=workArea(current,displays);
     const isDragMove=userDrag==='move';
+    const isFling=userDrag==='fling';
     const isDragEnd=userDrag===true||userDrag==='end';
-    if(!isDragMove&&!isDragEnd){
+    if(!isDragMove&&!isDragEnd&&!isFling){
       const curEdge=isSecondary?this.secondaryEdge:this.edge;
       const curExpanded=isSecondary?this.secondaryExpanded:this.expanded;
       if(curEdge!=='free'||curExpanded)return {ok:false};
     }
-    const margin=(isDragMove||isDragEnd)?0:28;
+    const margin=(isDragMove||isDragEnd||isFling)?0:28;
     const rawX=Math.round(current.x+dx),rawY=Math.round(current.y+dy);
     const minX=area.x+margin,maxX=Math.max(minX,area.x+area.width-current.width-margin);
     const minY=area.y+margin,maxY=Math.max(minY,area.y+area.height-current.height-margin);
     const x=Math.max(minX,Math.min(rawX,maxX));
     const y=Math.max(minY,Math.min(rawY,maxY));
+    const bouncedX=isFling&&(rawX<=minX||rawX>=maxX);
+    const bouncedY=isFling&&(rawY<=minY||rawY>=maxY);
     const nextBounds={...current,x,y};
     if(isSecondary)this.secondaryBounds=nextBounds;
     else this.bounds=nextBounds;
-    if(isDragMove){
+    if(isDragMove||isFling){
       this.draggingSlot=slot;
-      this.draggingUntil=Date.now()+400;
+      this.draggingUntil=Date.now()+(isFling?200:400);
       if(typeof targetWin.setPosition==='function')targetWin.setPosition(x,y,false);
       else targetWin.setBounds(nextBounds);
-      return {ok:true,bounds:nextBounds};
+      return {ok:true,bounds:nextBounds,bouncedX,bouncedY};
     }
     if(typeof targetWin.setPosition==='function')targetWin.setPosition(x,y,false);
     else targetWin.setBounds(nextBounds);
@@ -419,10 +431,10 @@ class DesktopCompanion {
     }else if(this.socialPhase==='interact'){
       const midY=clampY((b1.y+b2.y)/2);
       const midX=clampX((b1.x+b2.x)/2);
-      const scenes=['highfive','seesaw','gossip','syncjump'];
+      const scenes=['highfive','seesaw','gossip','toss','syncjump'];
       const sc=someoneBusy?'cheer':scenes[Math.floor(this.socialTick/3)%scenes.length];
       this.socialScene=sc;
-      const desiredGap=sc==='highfive'?118:134;
+      const desiredGap=sc==='highfive'?118:sc==='toss'?142:134;
       const target1X=clampX(midX+(p1Left?-desiredGap/2:desiredGap/2));
       const target2X=clampX(midX+(p1Left?desiredGap/2:-desiredGap/2));
       next1.x=stepToward(b1.x,target1X,16);

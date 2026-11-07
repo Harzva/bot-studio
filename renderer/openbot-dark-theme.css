@@ -142,7 +142,6 @@
   .bot-item:hover,
   .side-action:hover,
   .new-bot-btn:hover,
-  .chat-history-item:hover,
   .chat-history-rail-item:hover,
   .more-menu .more-item:hover,
   .org-row:hover,
@@ -158,7 +157,6 @@
 
   .bot-item.active,
   .screen-bot-row.selected,
-  .chat-history-item[aria-current="location"],
   .view-tab.on,
   #bot-header .view-tab.on {
     background: var(--bg-active);
@@ -291,7 +289,6 @@
   }
 
   .view-tab,
-  .chat-history-item,
   .chat-history-rail-item,
   .settings-nav button,
   .settings-tabs button,
@@ -393,7 +390,6 @@
   .apps-guide[open],
   .more-menu,
   #toast,
-  #chat-history-panel,
   .chat-history-preview {
     background: var(--bg-panel);
     border-color: var(--border);

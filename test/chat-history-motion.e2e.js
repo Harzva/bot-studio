@@ -53,7 +53,7 @@ const intact = () => protectedFields(saved().bots) === original && credentialsIn
 const preview = () => page.locator('#chat-history-preview');
 const rail = () => page.locator('#chat-history-rail');
 const tick = index => page.locator('#chat-history-rail .chat-history-rail-item[data-question-index="' + index + '"]');
-const item = index => page.locator('#chat-history-list .chat-history-item[data-question-index="' + index + '"]');
+const item = index => page.locator('#chat-history-rail .chat-history-rail-item[data-question-index="' + index + '"]');
 function check(name, condition, detail) {
   assert.ok(condition, name + (detail ? '\n' + JSON.stringify(detail) : ''));
   checks.push({ name, ok: true });
@@ -266,7 +266,7 @@ async function run() {
   const a = available[Math.floor(available.length * .25)], b = available[Math.floor(available.length * .45)];
   const c = available[Math.floor(available.length * .6)], d = available[Math.floor(available.length * .75)];
   check('A 120-question history starts with no preview and keeps all original messages, memory and permissions',
-    await preview().isHidden() && await page.locator('#chat-history-list .chat-history-item').count() === 120 && intact());
+    await preview().isHidden() && await page.locator('#chat-history-rail .chat-history-rail-item').count() === 120 && intact());
 
   let passed;
   for (let trial = 1; trial <= MAX_POINTER_TRIALS; trial++) {
@@ -364,7 +364,7 @@ async function run() {
   await page.keyboard.press('Enter');
   await until(() => saved().activeId === otherId, 'pending hover switches Bot');
   check('Switching Bot cancels pending work instead of resurrecting a preview from the previous conversation',
-    await noLatePreview('Bot switch') && await page.locator('#chat-history-list .chat-history-item').count() === 14);
+    await noLatePreview('Bot switch') && await page.locator('#chat-history-rail .chat-history-rail-item').count() === 14);
   await point(4);
   await waitPreview(4, '伙伴');
   check('The next Bot previews only its own matching question and answer',
@@ -402,18 +402,17 @@ async function run() {
     geometries.push(bounds);
     check(side + ' 120-question rail and animated preview remain bounded beside the 1024px workspace', bounds.safe, bounds);
     await shot(side + '-motion-preview-1024-workspace');
-    await page.locator('#chat-history-toggle').click();
-    await page.locator('#chat-history-panel').waitFor({ state: 'visible' });
+    await tick(a).focus();
     await page.keyboard.press('Home');
     await page.keyboard.press('Enter');
     const firstFocused = await page.locator('#messages .msg.user[data-question-index="0"]').evaluate(element => document.activeElement === element);
-    await page.locator('#chat-history-toggle').click();
+    await tick(a).focus();
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');
-    check(side + ' complete directory still reaches the first and final original question with real keyboard navigation',
-      firstFocused && await page.locator('#chat-history-list .chat-history-item').count() === 120 &&
+    check(side + ' only rail still reaches the first and final original question with real keyboard navigation',
+      firstFocused && await page.locator('#chat-history-rail .chat-history-rail-item').count() === 120 &&
       await page.locator('#messages .msg.user[data-question-index="119"]').evaluate(element => document.activeElement === element) &&
-      await noLatePreview('directory jump ' + side));
+      await noLatePreview('rail jump ' + side));
     await page.locator('#org-close').click();
   }
 

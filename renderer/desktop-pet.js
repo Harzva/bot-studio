@@ -320,6 +320,99 @@
     },0);
   }
   var dragState=null,suppressClickUntil=0;
+  var sound=(function(){
+    var ctx=null;
+    function getCtx(){
+      if(!ctx&&typeof window.AudioContext!=='undefined'){
+        try{ctx=new (window.AudioContext||window.webkitAudioContext)();}catch(_){}
+      }
+      if(ctx&&ctx.state==='suspended')ctx.resume().catch(function(){});
+      return ctx;
+    }
+    function isMuted(){
+      return document.body.dataset.companionMode==='quiet'||
+        matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
+    return {
+      boop:function(freq){
+        if(isMuted())return;
+        var c=getCtx();if(!c)return;
+        try{
+          var osc=c.createOscillator(),gain=c.createGain();
+          var f=freq||360,now=c.currentTime;
+          osc.type='sine';
+          osc.frequency.setValueAtTime(f,now);
+          osc.frequency.exponentialRampToValueAtTime(f*1.4,now+0.07);
+          gain.gain.setValueAtTime(0.045,now);
+          gain.gain.exponentialRampToValueAtTime(0.001,now+0.10);
+          osc.connect(gain);gain.connect(c.destination);
+          osc.start(now);osc.stop(now+0.10);
+        }catch(_){}
+      },
+      purr:function(){
+        if(isMuted())return;
+        var c=getCtx();if(!c)return;
+        try{
+          var osc=c.createOscillator(),gain=c.createGain();
+          var now=c.currentTime;
+          osc.type='triangle';
+          osc.frequency.setValueAtTime(140,now);
+          osc.frequency.linearRampToValueAtTime(180,now+0.1);
+          osc.frequency.linearRampToValueAtTime(130,now+0.2);
+          gain.gain.setValueAtTime(0.035,now);
+          gain.gain.exponentialRampToValueAtTime(0.001,now+0.22);
+          osc.connect(gain);gain.connect(c.destination);
+          osc.start(now);osc.stop(now+0.22);
+        }catch(_){}
+      },
+      chime:function(){
+        if(isMuted())return;
+        var c=getCtx();if(!c)return;
+        try{
+          var now=c.currentTime;
+          [880,1318.5].forEach(function(f,i){
+            var osc=c.createOscillator(),gain=c.createGain();
+            osc.type='sine';
+            osc.frequency.setValueAtTime(f,now+i*0.07);
+            gain.gain.setValueAtTime(0.04,now+i*0.07);
+            gain.gain.exponentialRampToValueAtTime(0.001,now+i*0.07+0.24);
+            osc.connect(gain);gain.connect(c.destination);
+            osc.start(now+i*0.07);osc.stop(now+i*0.07+0.24);
+          });
+        }catch(_){}
+      },
+      pop:function(){
+        if(isMuted())return;
+        var c=getCtx();if(!c)return;
+        try{
+          var osc=c.createOscillator(),gain=c.createGain();
+          var now=c.currentTime;
+          osc.type='sine';
+          osc.frequency.setValueAtTime(620,now);
+          osc.frequency.exponentialRampToValueAtTime(260,now+0.06);
+          gain.gain.setValueAtTime(0.04,now);
+          gain.gain.exponentialRampToValueAtTime(0.001,now+0.07);
+          osc.connect(gain);gain.connect(c.destination);
+          osc.start(now);osc.stop(now+0.07);
+        }catch(_){}
+      }
+    };
+  })();
+  var lastUserActivity=Date.now(),isSleepy=false;
+  function markUserActivity(){
+    lastUserActivity=Date.now();
+    if(isSleepy){
+      isSleepy=false;
+      var touch=$('pet-touch');
+      if(touch&&touch._mochi){
+        var m=touch._mochi;
+        m.targetSy=1.18;m.targetTy=-8;m.vsy=0.22;
+        m.kick();
+      }
+      sound.chime();
+      renderReminders(tr('✨ 伸个大懒腰！随时待命~','✨ Big stretch! Ready to help~'),tr('✨ 精神饱满！','✨ Fully charged!'),'✨');
+    }
+  }
   var mochiLines=[
     function(){return tr('噗叽~ 软乎乎糯米团子！','Squishy mochi companion!');},
     function(){return tr('咕啾 ♥ 再揉揉我嘛~','So soft! Rub me again~');},
@@ -385,6 +478,10 @@
     touchEl._mochi=mochi;
     touchEl.addEventListener('pointerdown',function(e){
       if(e.button!==0||!e.isPrimary)return;
+      markUserActivity();
+      if(api&&typeof api.attention==='function')api.attention('press');
+      if(flingRaf){window.cancelAnimationFrame(flingRaf);flingRaf=0;}
+      sound.boop();
       dragState={
         id:e.pointerId,
         touchEl:touchEl,
@@ -409,12 +506,15 @@
       try{this.setPointerCapture(e.pointerId);}catch(_){}
     });
     touchEl.addEventListener('click',function(e){
+      markUserActivity();
+      if(api&&typeof api.attention==='function')api.attention('poke');
       var targetBot=getTargetBot();
       if(Date.now()<suppressClickUntil||!view||!targetBot||Date.now()-lastTouch<240)return;
       var status=view.presence&&view.presence.status;
       var waitingCount=view.activity&&isCount(view.activity.waitingCount)?view.activity.waitingCount:0;
       if(status==='waiting'||status==='error'||status==='interrupted'||waitingCount>0)return;
       lastTouch=Date.now();
+      sound.pop();
       var rect=this.getBoundingClientRect();
       var relX=rect.width>0?Math.max(-1,Math.min(1,(e.clientX-rect.left-rect.width/2)/(rect.width/2))):0;
       // 方向性戳一戳 Q弹形变 (Directional Mochi Poke)
@@ -476,10 +576,70 @@
       var r=this.getBoundingClientRect();
       var nx=r.width>0?Math.max(-1,Math.min(1,(e.clientX-r.left-r.width/2)/(r.width/2))):0;
       var ny=r.height>0?Math.max(-1,Math.min(1,(e.clientY-r.top-r.height/2)/(r.height/2))):0;
-      this.style.setProperty('--ob-look-x',(nx*1.2)+'px');
-      this.style.setProperty('--ob-look-y',(ny*0.9)+'px');
-      mochi.lx=nx*4.8;
-      mochi.ly=ny*3.6;
+
+      // 1. 光标快速绕圈逗弄检测 (Circling & Dizzy Whirl)
+      var cx=r.left+r.width/2,cy=r.top+r.height/2;
+      var curAngle=Math.atan2(e.clientY-cy,e.clientX-cx);
+      var nowTime=Date.now();
+      if(!touchEl._circling)touchEl._circling={lastAngle:curAngle,lastTime:nowTime,totalDelta:0};
+      var cData=touchEl._circling;
+      var dTheta=curAngle-cData.lastAngle;
+      if(dTheta>Math.PI)dTheta-=2*Math.PI;
+      else if(dTheta<-Math.PI)dTheta+=2*Math.PI;
+      cData.lastAngle=curAngle;
+      if(nowTime-cData.lastTime<1400){
+        cData.totalDelta+=dTheta;
+      }else{
+        cData.totalDelta=dTheta;
+      }
+      cData.lastTime=nowTime;
+      if(Math.abs(cData.totalDelta)>=3.6*Math.PI&&Date.now()>(touchEl._dizzyUntil||0)){
+        touchEl._dizzyUntil=Date.now()+2400;
+        cData.totalDelta=0;
+        touchEl.dataset.dizzy='true';
+        mochi.vrot=dTheta>0?30:-30;
+        mochi.vskew=dTheta>0?20:-20;
+        mochi.vsy=-0.18;
+        mochi.kick();
+        sound.boop();
+        renderReminders(tr('💫 晕乎乎~ 别转啦！','💫 Dizzy~ Stop spinning!'),tr('💫 呜哇好晕呀~','💫 So dizzy!'),'💫');
+        setTimeout(function(){
+          delete touchEl.dataset.dizzy;
+        },2400);
+      }
+
+      // 2. 四向空间感知姿态 (Left/Right Lean, Top Stretch, Bottom Crouch)
+      if(Date.now()>(touchEl._dizzyUntil||0)){
+        if(nx<-0.22){
+          mochi.targetRot=nx*8.5;
+          mochi.targetSkew=nx*5.5;
+          mochi.targetTx=nx*5.0;
+        }else if(nx>0.22){
+          mochi.targetRot=nx*8.5;
+          mochi.targetSkew=nx*5.5;
+          mochi.targetTx=nx*5.0;
+        }else{
+          mochi.targetRot=0;
+          mochi.targetSkew=0;
+          mochi.targetTx=0;
+        }
+        if(ny<-0.30){
+          mochi.targetSy=Math.min(1.22,1.0-ny*0.26);
+          mochi.targetTy=Math.max(-9,ny*8);
+        }else if(ny>0.28){
+          mochi.targetSy=Math.max(0.80,1.0-ny*0.24);
+          mochi.targetTy=Math.min(7,ny*6);
+        }else{
+          mochi.targetSy=1;
+          mochi.targetTy=0;
+        }
+      }
+
+      this.style.setProperty('--ob-look-x',(nx*1.35)+'px');
+      this.style.setProperty('--ob-look-y',(ny*1.15)+'px');
+      mochi.lx=nx*5.2;
+      mochi.ly=ny*4.2;
+      mochi.kick();
       if(mochi.lastX!==null&&mochi.lastY!==null){
         var mvx=e.clientX-mochi.lastX,mvy=e.clientY-mochi.lastY;
         var dist=Math.hypot(mvx,mvy);
@@ -493,6 +653,9 @@
           mochi.kick();
           if(mochi.rubDist>165&&Date.now()-lastTouch>600){
             mochi.rubDist=0;
+            markUserActivity();
+            if(api&&typeof api.attention==='function')api.attention('stroke');
+            sound.purr();
             lastTouch=Date.now();
             mochi.vsy=-0.18;
             mochi.vskew+=6;
@@ -512,6 +675,8 @@
     touchEl.addEventListener('pointerup',finishDrag);
     touchEl.addEventListener('pointercancel',finishDrag);
     touchEl.addEventListener('pointerleave',function(){
+      delete this.dataset.dizzy;
+      if(this._circling)this._circling.totalDelta=0;
       this.style.removeProperty('--ob-look-x');
       this.style.removeProperty('--ob-look-y');
       mochi.lastX=null;mochi.lastY=null;mochi.rubDist=0;
@@ -536,6 +701,62 @@
       hoverReleaseTimer=null;
     });
   }
+  var flingRaf=0;
+  function startFling(initVx,initVy){
+    if(api&&typeof api.attention==='function')api.attention('fling');
+    if(flingRaf){window.cancelAnimationFrame(flingRaf);flingRaf=0;}
+    var curVx=Math.max(-28,Math.min(28,initVx*1.25));
+    var curVy=Math.max(-28,Math.min(28,initVy*1.25));
+    var friction=0.89;
+    var touch=$('pet-touch');
+    var m=touch&&touch._mochi;
+    if(m){
+      m.vrot=Math.max(-22,Math.min(22,-curVx*1.1));
+      m.vskew=Math.max(-14,Math.min(14,curVx*0.7));
+      m.kick();
+    }
+    sound.boop();
+    function flingStep(){
+      flingRaf=0;
+      curVx*=friction;
+      curVy*=friction;
+      var stepDx=Math.round(curVx);
+      var stepDy=Math.round(curVy);
+      var spd=Math.hypot(curVx,curVy);
+      if(spd<0.6||(stepDx===0&&stepDy===0)){
+        if(api&&typeof api.move==='function')api.move(0,0,'end');
+        if(m){
+          m.targetSy=1;m.targetTy=0;m.targetRot=0;m.targetSkew=0;
+          m.vsy=-0.22;m.vty=4.0;
+          m.kick();
+        }
+        return;
+      }
+      if(api&&typeof api.move==='function'){
+        Promise.resolve(api.move(stepDx,stepDy,'fling')).then(function(res){
+          if(res&&(res.bouncedX||res.bouncedY)){
+            sound.boop();
+            if(res.bouncedX){
+              curVx=-curVx*0.55;
+              if(m){m.vrot=-m.vrot*0.8;m.vskew=-m.vskew*0.8;m.vsy=-0.20;m.kick();}
+            }
+            if(res.bouncedY){
+              curVy=-curVy*0.55;
+              if(m){m.vsy=-0.24;m.vty=-m.vty*0.5;m.kick();}
+            }
+          }
+          if(Math.hypot(curVx,curVy)>=0.6&&!dragState){
+            flingRaf=window.requestAnimationFrame(flingStep);
+          }else if(api&&typeof api.move==='function'){
+            api.move(0,0,'end');
+          }
+        }).catch(function(){
+          if(api&&typeof api.move==='function')api.move(0,0,'end');
+        });
+      }
+    }
+    flingRaf=window.requestAnimationFrame(flingStep);
+  }
   function finishDrag(e){
     if(!dragState||e.pointerId!==dragState.id)return;
     if(dragState.moveRaf){
@@ -546,6 +767,8 @@
     var wasMoved=dragState.moved;
     var remDx=Math.round(dragState.latestX-dragState.sentX);
     var remDy=Math.round(dragState.latestY-dragState.sentY);
+    var vx=dragState.vx||0,vy=dragState.vy||0;
+    var speed=Math.hypot(vx,vy);
     dragState=null;
     if(m){
       m.targetSy=1;m.targetTy=0;m.targetTx=0;m.targetRot=0;m.targetSkew=0;
@@ -556,7 +779,11 @@
     }
     if(wasMoved){
       suppressClickUntil=Date.now()+260;
-      if(api&&typeof api.move==='function')api.move(remDx,remDy,'end');
+      if(speed>=6.5){
+        startFling(vx,vy);
+      }else if(api&&typeof api.move==='function'){
+        api.move(remDx,remDy,'end');
+      }
     }
   }
   bindPetTouchInteractions($('pet-touch'),$('pet-avatar'),function(){return view&&view.bot;},$('pet-touch-secondary'),$('pet-avatar-secondary'));
@@ -582,6 +809,7 @@
   panel.addEventListener('pointerenter',function(e){
     if(e.pointerType==='touch'||dragState)return;
     hovered=true;
+    markUserActivity();
     clearTimeout(hoverReleaseTimer);
     hoverReleaseTimer=null;
   });
@@ -614,6 +842,7 @@
   $('pet-open').addEventListener('click',function(){performAction('open');});
   $('pet-hide').addEventListener('click',function(){performAction('hide');});
   document.addEventListener('keydown',function(e){
+    markUserActivity();
     if(e.key!=='Escape')return;
     if(more.open){more.open=false;moreToggle.focus();e.preventDefault();return;}
     if(view&&view.layout&&view.layout.expanded===true){
@@ -653,6 +882,163 @@
       spark.style.setProperty('transform',hasSpark?'scale(1.18) rotate('+((stepIdx||0)*22)+'deg)':'scale(1)','important');
     });
   }
+  var fidgetTricks=[
+    {
+      id:'sneeze',
+      weight:12,
+      run:function(touchEl,holderEl,mochi){
+        touchEl.dataset.pose='waiting';
+        mochi.targetRot=-14;mochi.targetSy=1.12;mochi.targetTy=-5;mochi.kick();
+        renderReminders(tr('🤧 阿嚏！谁在悄悄想我啦？','🤧 Achoo! Who is thinking of me?'),'','🤧');
+        setTimeout(function(){
+          mochi.targetRot=16;mochi.targetSy=0.80;mochi.targetTy=7;
+          mochi.vsy=-0.30;mochi.kick();
+          sound.pop();
+          if(window.OpenBotAvatars&&holderEl)window.OpenBotAvatars.setExpression(holderEl.querySelector('.ob-avatar'),'done');
+          setTimeout(function(){
+            mochi.targetRot=0;mochi.targetSy=1;mochi.targetTy=0;mochi.kick();
+            touchEl.dataset.pose='idle';
+          },650);
+        },450);
+      }
+    },
+    {
+      id:'yawn',
+      weight:14,
+      run:function(touchEl,holderEl,mochi){
+        touchEl.dataset.pose='idle';
+        mochi.targetSy=1.16;mochi.targetTy=-7;mochi.targetRot=3;mochi.targetTx=0;mochi.kick();
+        renderReminders(tr('🥱 嗷呜~ 伸个小懒腰，活力值+1！','🥱 Yawn~ Big stretch, energy +1!'),'','🥱');
+        setTimeout(function(){
+          mochi.targetSy=1;mochi.targetTy=0;mochi.targetRot=0;mochi.vsy=0.12;mochi.kick();
+        },1200);
+      }
+    },
+    {
+      id:'paw_wash',
+      weight:16,
+      run:function(touchEl,holderEl,mochi){
+        touchEl.dataset.pose='pet';
+        if(window.OpenBotAvatars&&holderEl)window.OpenBotAvatars.setExpression(holderEl.querySelector('.ob-avatar'),'pet');
+        renderReminders(tr('🐾 呼噜呼噜洗脸中，保持帅气！','🐾 Washing face & grooming!'),'','🐾');
+        sound.purr();
+        var tick=0;
+        var washTimer=setInterval(function(){
+          mochi.vskew=(tick%2===0?6:-6);
+          mochi.vsy=-0.05;
+          mochi.kick();
+          if(++tick>5){
+            clearInterval(washTimer);
+            touchEl.dataset.pose='idle';
+          }
+        },160);
+      }
+    },
+    {
+      id:'acrobat_flip',
+      weight:10,
+      run:function(touchEl,holderEl,mochi){
+        touchEl.dataset.trick='flip';
+        sound.chime();
+        renderReminders(tr('🤸 芜湖！后空翻帅不帅？','🤸 Whoosh! Backflip acrobat!'),'','🤸');
+        mochi.targetSy=0.72;mochi.targetTy=6;mochi.kick();
+        setTimeout(function(){
+          mochi.targetSy=1;mochi.vsy=-0.28;mochi.vty=5;mochi.kick();
+        },320);
+        setTimeout(function(){
+          delete touchEl.dataset.trick;
+          if(window.OpenBotAvatars&&holderEl)window.OpenBotAvatars.setExpression(holderEl.querySelector('.ob-avatar'),'done');
+          setTimeout(function(){touchEl.dataset.pose='idle';},400);
+        },850);
+      }
+    },
+    {
+      id:'puppy_shake',
+      weight:14,
+      run:function(touchEl,holderEl,mochi){
+        touchEl.dataset.trick='shake';
+        sound.boop();
+        renderReminders(tr('✨ 抖抖精神！干劲十足！','✨ Shake shake! High energy!'),'','✨');
+        setTimeout(function(){
+          delete touchEl.dataset.trick;
+          touchEl.dataset.pose='idle';
+        },1350);
+      }
+    },
+    {
+      id:'bubble_dream',
+      weight:12,
+      run:function(touchEl,holderEl,mochi){
+        touchEl.dataset.pose='waiting';
+        mochi.targetRot=10;mochi.targetSy=1.05;mochi.lx=3.5;mochi.ly=-4.0;mochi.kick();
+        renderReminders(tr('💭 悄悄发呆放空三秒钟…','💭 Daydreaming for 3 seconds...'),'','💭');
+        setTimeout(function(){
+          mochi.targetRot=0;mochi.targetSy=1;mochi.lx=0;mochi.ly=0;mochi.kick();
+          touchEl.dataset.pose='idle';
+        },1800);
+      }
+    },
+    {
+      id:'tap_glass',
+      weight:11,
+      run:function(touchEl,holderEl,mochi){
+        touchEl.dataset.pose='pet';
+        mochi.targetSy=1.08;mochi.targetTy=-4;mochi.kick();
+        sound.pop();
+        renderReminders(tr('✊ 笃笃笃~ 主人写代码别忘喝水哦！','✊ Tap tap~ Remember to drink water!'),'','✊');
+        setTimeout(function(){
+          mochi.vty=4;mochi.kick();sound.pop();
+        },350);
+        setTimeout(function(){
+          mochi.targetSy=1;mochi.targetTy=0;mochi.kick();
+          touchEl.dataset.pose='idle';
+        },1200);
+      }
+    },
+    {
+      id:'lucky_treat',
+      weight:11,
+      run:function(touchEl,holderEl,mochi){
+        touchEl.dataset.pose='done';
+        if(window.OpenBotAvatars&&holderEl)window.OpenBotAvatars.setExpression(holderEl.querySelector('.ob-avatar'),'done');
+        sound.chime();
+        mochi.targetTy=-6;mochi.targetSy=1.06;mochi.kick();
+        renderReminders(tr('🍪 分你半块能量饼干！一起加油~','🍪 Shared a lucky cookie! Keep it up~'),'','🍪');
+        setTimeout(function(){
+          mochi.targetTy=0;mochi.targetSy=1;mochi.kick();
+          touchEl.dataset.pose='idle';
+        },1500);
+      }
+    }
+  ];
+  var lastTrickId=null,nextTrickTime=Date.now()+5500;
+  function maybeTriggerRandomFidget(){
+    if(Date.now()<nextTrickTime||Date.now()<reactionUntil||hovered||dragState||isSleepy)return;
+    var status=view&&view.presence&&view.presence.status;
+    if(status!=='idle')return;
+    nextTrickTime=Date.now()+(5500+Math.random()*5000);
+    var totalW=0;
+    for(var i=0;i<fidgetTricks.length;i++){
+      var w=fidgetTricks[i].weight;
+      if(fidgetTricks[i].id===lastTrickId)w*=0.15;
+      totalW+=w;
+    }
+    var rnd=Math.random()*totalW;
+    var selected=fidgetTricks[0];
+    for(var j=0;j<fidgetTricks.length;j++){
+      var curW=fidgetTricks[j].weight;
+      if(fidgetTricks[j].id===lastTrickId)curW*=0.15;
+      if(rnd<=curW){selected=fidgetTricks[j];break;}
+      rnd-=curW;
+    }
+    lastTrickId=selected.id;
+    var touch=$('pet-touch'),holder=$('pet-avatar');
+    if(touch&&holder&&touch._mochi){
+      selected.run(touch,holder,touch._mochi);
+      reactionUntil=Date.now()+1800;
+    }
+  }
+
   var dualDesktopChoreo=[
     // 1. 散步对望 (Stroll & Look at each other)
     {a:{expr:'idle',state:'idle',tx:-6,ty:-2,rot:-5,sx:1.0,sy:1.02,lx:3.5,ly:-0.5},b:{expr:'idle',state:'idle',tx:6,ty:-2,rot:5,sx:1.0,sy:1.02,lx:-3.5,ly:-0.5},chatA:'👀 盯紧任务中…',chatB:'✨ 随时待命~',badge:''},
@@ -683,6 +1069,29 @@
       return;
     }
     var status=view.presence&&view.presence.status||'idle';
+    var now=Date.now();
+    var curHour=new Date().getHours();
+    var isLateNight=(curHour>=23||curHour<6);
+    var idleTime=now-lastUserActivity;
+    var isBusy=(status==='working'||status==='running'||status==='thinking'||status==='waiting')||(view.activity&&(view.activity.activeCount>0||view.activity.waitingCount>0));
+    if(isBusy&&isSleepy){
+      markUserActivity();
+    }
+    if(!isBusy&&(idleTime>180000||(isLateNight&&idleTime>45000))){
+      isSleepy=true;
+    }
+    if(isSleepy&&status==='idle'&&!$('pet-avatar').dataset.mochiActive){
+      var breath=Math.sin(idleTick*0.28)*0.04;
+      var sleepStep={expr:'idle',state:'idle',tx:0,ty:4-breath*15,rot:0,sx:1.06+breath,sy:0.92-breath,lx:0,ly:2.5};
+      applyDesktopStep($('pet-avatar'),$('pet-touch'),sleepStep,idleTick++);
+      if(view.secondaryBot&&!view.separateWindows&&$('pet-touch-secondary')&&!$('pet-touch-secondary').hidden){
+        applyDesktopStep($('pet-avatar-secondary'),$('pet-touch-secondary'),sleepStep,idleTick);
+      }
+      var botName=(view.bot&&view.bot.name)||'Bot';
+      var sleepText=tr('💤 '+botName+' · 呼噜小憩中… (点击唤醒)','💤 '+botName+' · Snoozing peacefully... (click to wake)');
+      renderReminders(sleepText,tr('💤 呼噜小憩中…','💤 Snoozing...'),'💤');
+      return;
+    }
     var frame=dualDesktopChoreo[idleTick%dualDesktopChoreo.length];
     var stepIdx=idleTick++;
     var partner=view.partner||null;
@@ -694,6 +1103,35 @@
     var idlePrimaryText=isSecondarySlot?frame.chatB:frame.chatA;
     var activeBadge=frame.badge;
     if(status==='idle'&&!$('pet-avatar').dataset.mochiActive){
+      if(view.attention&&view.attention.slot!==view.slot&&(now-(view.attention.time||0)<3200)){
+        var act=view.attention.action;
+        var dir=dirToPartner;
+        var specStep={
+          expr:'done',state:'done',
+          tx:11*dir,ty:-7,rot:9*dir,sx:0.95,sy:1.05,
+          lx:4.8*dir,ly:-1.2
+        };
+        if(act==='stroke'){
+          idlePrimaryText=tr('👀 哇，伙伴被摸得好舒服呀~','👀 Wow, partner is loving head pats~');
+          activeBadge='👀';
+        }else if(act==='poke'||act==='press'){
+          idlePrimaryText=tr('😆 哈哈，软糯团子被戳扁啦！','😆 Haha, squishy mochi got poked!');
+          activeBadge='😆';
+        }else if(act==='fling'||act==='drag'){
+          idlePrimaryText=tr('🚀 哇塞起飞啦！小心别撞墙~','🚀 Wheee! Flying high, watch the walls~');
+          activeBadge='🚀';
+        }else{
+          idlePrimaryText=tr('♥ 也在看你和伙伴互动呢~','♥ Watching you and partner~');
+          activeBadge='♥';
+        }
+        applyDesktopStep($('pet-avatar'),$('pet-touch'),specStep,stepIdx);
+        var specBText=(status==='working'||status==='running'||status==='thinking')?tr('👏 加油！陪你一起忙~','👏 Cheering you on!'):frame.chatB;
+        renderReminders(idlePrimaryText,specBText,activeBadge);
+        return;
+      }
+      if((!partner||!partner.nearby)&&edge==='free'){
+        maybeTriggerRandomFidget();
+      }
       var baseStep=isSecondarySlot?frame.b:frame.a;
       if(partner){
         var pStatus=partner.status||'idle';
@@ -722,6 +1160,30 @@
           baseStep={expr:'waiting',state:'peeking',tx:12*dirToPartner,ty:-3*(beat%2),rot:11*dirToPartner*(beat%2===0?1:-0.6),sx:0.98,sy:1.03,lx:4.8*dirToPartner,ly:-1.5};
           idlePrimaryText=isSecondarySlot?tr('👀 有消息我第一时间提醒！','👀 I’ll alert you right away!'):tr('💬 悄悄话：一起盯紧任务~','💬 Whisper: watching tasks together~');
           activeBadge='💬';
+        }else if(scene==='toss'){
+          var throwPhase=beat%4;
+          if(throwPhase<2){
+            if(!isSecondarySlot){
+              baseStep={expr:'done',state:'done',tx:14*dirToPartner,ty:-14,rot:12*dirToPartner,sx:0.92,sy:1.12,lx:4.5*dirToPartner,ly:-3.5};
+              idlePrimaryText=tr('⭐ 噗叽！给你扔一颗能量星~','⭐ Toss! Threw you an energy star~');
+              activeBadge='⭐';
+            }else{
+              baseStep={expr:'waiting',state:'peeking',tx:4*dirToPartner,ty:2,rot:6*dirToPartner,sx:1.06,sy:0.94,lx:4.0*dirToPartner,ly:-3.5};
+              idlePrimaryText=tr('👀 哇！准备稳稳接住~','👀 Whoa! Getting ready to catch~');
+              activeBadge='✨';
+            }
+          }else{
+            if(isSecondarySlot){
+              baseStep={expr:'done',state:'done',tx:12*dirToPartner,ty:-12,rot:-10*dirToPartner,sx:0.94,sy:1.10,lx:2.5*dirToPartner,ly:-2.5};
+              idlePrimaryText=tr('♥ 稳稳接住啦！充能完毕~','♥ Caught it! Energy full~');
+              activeBadge='♥';
+            }else{
+              baseStep={expr:'done',state:'done',tx:8*dirToPartner,ty:-6,rot:6*dirToPartner,sx:1.02,sy:0.98,lx:3.5*dirToPartner,ly:-1.5};
+              idlePrimaryText=tr('👏 默契满分！写代码冲呀~','👏 Perfect teamwork! Let’s code~');
+              activeBadge='👏';
+            }
+          }
+          if(throwPhase===0||throwPhase===2)sound.chime();
         }else if(scene==='chase'){
           var bounce=(beat%2===0)?-11:-2;
           baseStep={expr:isSecondarySlot?'waiting':'done',state:isSecondarySlot?'peeking':'done',tx:14*dirToPartner,ty:bounce,rot:10*dirToPartner,sx:beat%2===0?0.93:1.06,sy:beat%2===0?1.08:0.94,lx:4.5*dirToPartner,ly:-1.5};

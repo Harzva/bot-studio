@@ -237,11 +237,23 @@ test('separate pet windows receive their own session and activity and reject ano
     // The secondary Bot owns both the running task and the live reply.
     assert.equal(snapshot(secondary).presence.activeCount,2);assert.equal(snapshot(secondary).secondaryBot,null);
     assert.throws(()=>snapshot({...secondary,senderFrame:{}}),/拒绝/);
+    const attention=handles.get('companion:pet-attention'),beforeAttention=Date.now();
+    assert.equal(snapshot(primary).attention,null);
+    assert.deepEqual(attention(secondary,'touch'),{ok:true});
+    const gesture=snapshot(primary).attention;
+    assert.equal(gesture.slot,'secondary');assert.equal(gesture.action,'touch');
+    assert.ok(gesture.time>=beforeAttention&&gesture.time<=Date.now());
+    assert.deepEqual(snapshot(secondary).attention,gesture);
+    assert.throws(()=>attention({...secondary,senderFrame:{}},'drag'),/拒绝/);
+    assert.throws(()=>attention({sender:{},senderFrame:{}},'touch'),/拒绝/);
+    assert.deepEqual(snapshot(primary).attention,gesture);assert.deepEqual(opened,[]);
     handles.get('companion:pet-open')(secondary);assert.deepEqual(opened,['b']);
     handles.get('companion:pet-hide')(secondary);
     assert.deepEqual(pet.status().pinnedBotIds,['a']);assert.equal(pet.status().enabled,true);
     assert.equal(pet.secondaryWindow,null);assert.equal(snapshot(primary).bot.id,'a');
     assert.throws(()=>snapshot(secondary),/拒绝/);
+    assert.throws(()=>attention(secondary,'touch'),/拒绝/);
+    assert.deepEqual(snapshot(primary).attention,gesture);
   }finally{pet?.dispose();fs.rmSync(dir,{recursive:true,force:true});}
 });
 

@@ -265,7 +265,43 @@
     { a: { expr: 'idle', state: 'idle', tx: -3, ty: 1, rot: -3, sx: 1.02, sy: 0.98, lx: 2.0, ly: 0, blink: 1 },
       b: { expr: 'idle', state: 'idle', tx: 3, ty: 1, rot: 3, sx: 1.02, sy: 0.98, lx: -2.0, ly: 0, blink: 1 } },
     { a: { expr: 'idle', state: 'idle', tx: -4, ty: 0, rot: -4, sx: 1.0, sy: 1.0, lx: 3.0, ly: 0, blink: 1 },
-      b: { expr: 'idle', state: 'idle', tx: 4, ty: 0, rot: 4, sx: 1.0, sy: 1.0, lx: -3.0, ly: 0, blink: 1 } }
+      b: { expr: 'idle', state: 'idle', tx: 4, ty: 0, rot: 4, sx: 1.0, sy: 1.0, lx: -3.0, ly: 0, blink: 1 } },
+    // Phase 6 (24..27): 抛接能量星 (Tossing & catching energy star)
+    { a: { expr: 'done', state: 'done', tx: 10, ty: -13, rot: 11, sx: 0.93, sy: 1.08, lx: 4.5, ly: -3.0, blink: 1, spark: 1 },
+      b: { expr: 'waiting', state: 'peeking', tx: -3, ty: 2, rot: 5, sx: 1.05, sy: 0.95, lx: -3.5, ly: -3.0, blink: 1 } },
+    { a: { expr: 'done', state: 'done', tx: 6, ty: -7, rot: 7, sx: 0.98, sy: 1.03, lx: 4.0, ly: -2.0, blink: 1, spark: 0.8 },
+      b: { expr: 'waiting', state: 'peeking', tx: -1, ty: -4, rot: 8, sx: 1.0, sy: 1.02, lx: -3.0, ly: -3.5, blink: 1 } },
+    { a: { expr: 'pet', state: 'done', tx: 4, ty: 1, rot: 4, sx: 1.03, sy: 0.97, lx: 3.5, ly: -1.0, blink: 1 },
+      b: { expr: 'done', state: 'done', tx: -8, ty: -12, rot: -10, sx: 0.93, sy: 1.09, lx: -2.5, ly: -2.5, blink: 1, spark: 1 } },
+    { a: { expr: 'pet', state: 'done', tx: 2, ty: 2, rot: 2, sx: 1.04, sy: 0.96, lx: 2.5, ly: 0, blink: 1, spark: 0.6 },
+      b: { expr: 'done', state: 'done', tx: -5, ty: -6, rot: -5, sx: 0.98, sy: 1.03, lx: -2.0, ly: -1.5, blink: 1, spark: 1 } },
+    // Phase 7 (28..31): 软萌小憩并排打瞌睡 (Gentle mochi loaf nap)
+    { a: { expr: 'idle', state: 'idle', tx: -3, ty: 4, rot: -2, sx: 1.08, sy: 0.90, lx: 1.0, ly: 2.0, blink: 0.1 },
+      b: { expr: 'idle', state: 'idle', tx: 3, ty: 4, rot: 2, sx: 1.08, sy: 0.90, lx: -1.0, ly: 2.0, blink: 0.1 } },
+    { a: { expr: 'idle', state: 'idle', tx: -3, ty: 5, rot: -3, sx: 1.10, sy: 0.88, lx: 1.0, ly: 2.5, blink: 0.08 },
+      b: { expr: 'idle', state: 'idle', tx: 3, ty: 5, rot: 3, sx: 1.10, sy: 0.88, lx: -1.0, ly: 2.5, blink: 0.08 } },
+    { a: { expr: 'idle', state: 'idle', tx: -3, ty: 4, rot: -2, sx: 1.08, sy: 0.90, lx: 1.0, ly: 2.0, blink: 0.1 },
+      b: { expr: 'idle', state: 'idle', tx: 3, ty: 4, rot: 2, sx: 1.08, sy: 0.90, lx: -1.0, ly: 2.0, blink: 0.1 } },
+    { a: { expr: 'idle', state: 'idle', tx: -3, ty: 2, rot: 0, sx: 1.04, sy: 0.96, lx: 1.5, ly: 1.0, blink: 0.4 },
+      b: { expr: 'idle', state: 'idle', tx: 3, ty: 2, rot: 0, sx: 1.04, sy: 0.96, lx: -1.5, ly: 1.0, blink: 0.4 } },
+    // Phase 8 (32..35): 打喷嚏与打哈欠 (A: sneeze, B: yawn)
+    { a: { expr: 'waiting', state: 'peeking', tx: -3, ty: -5, rot: -14, sx: 0.96, sy: 1.12, lx: 1.0, ly: -3.0, blink: 1 },
+      b: { expr: 'idle', state: 'idle', tx: 3, ty: -6, rot: 3, sx: 1.06, sy: 1.15, lx: -2.0, ly: -2.5, blink: 0.2 } },
+    { a: { expr: 'done', state: 'done', tx: 4, ty: 6, rot: 16, sx: 1.12, sy: 0.80, lx: 2.5, ly: 3.0, blink: 1, spark: 1 },
+      b: { expr: 'idle', state: 'idle', tx: 3, ty: -6, rot: 3, sx: 1.06, sy: 1.15, lx: -2.0, ly: -2.5, blink: 0.1 } },
+    { a: { expr: 'pet', state: 'done', tx: 1, ty: 1, rot: 4, sx: 1.02, sy: 0.98, lx: 1.5, ly: 0, blink: 1, spark: 0.5 },
+      b: { expr: 'idle', state: 'idle', tx: 2, ty: 1, rot: 1, sx: 1.02, sy: 0.98, lx: -1.0, ly: 0, blink: 1 } },
+    { a: { expr: 'idle', state: 'idle', tx: 0, ty: 0, rot: 0, sx: 1.0, sy: 1.0, lx: 0, ly: 0, blink: 1 },
+      b: { expr: 'idle', state: 'idle', tx: 0, ty: 0, rot: 0, sx: 1.0, sy: 1.0, lx: 0, ly: 0, blink: 1 } },
+    // Phase 9 (36..39): 杂技后空翻与敲敲屏幕 (A: flip, B: tap glass)
+    { a: { expr: 'done', state: 'done', tx: -2, ty: 6, rot: 0, sx: 1.16, sy: 0.74, lx: 0, ly: 2.0, blink: 1 },
+      b: { expr: 'pet', state: 'done', tx: 4, ty: -4, rot: -4, sx: 0.96, sy: 1.08, lx: 0, ly: -1.5, blink: 1 } },
+    { a: { expr: 'done', state: 'done', tx: -2, ty: -16, rot: -180, sx: 0.95, sy: 1.08, lx: 0, ly: -3.0, blink: 1, spark: 1 },
+      b: { expr: 'pet', state: 'done', tx: 4, ty: 2, rot: -2, sx: 1.04, sy: 0.96, lx: 0, ly: 0, blink: 1 } },
+    { a: { expr: 'pet', state: 'done', tx: -2, ty: 2, rot: -360, sx: 1.08, sy: 0.92, lx: 0, ly: 1.0, blink: 1, spark: 1 },
+      b: { expr: 'done', state: 'done', tx: 4, ty: -4, rot: -4, sx: 0.96, sy: 1.08, lx: 0, ly: -1.5, blink: 1, spark: 0.6 } },
+    { a: { expr: 'done', state: 'done', tx: 0, ty: 0, rot: 0, sx: 1.0, sy: 1.0, lx: 0, ly: 0, blink: 1 },
+      b: { expr: 'idle', state: 'idle', tx: 0, ty: 0, rot: 0, sx: 1.0, sy: 1.0, lx: 0, ly: 0, blink: 1 } }
   ];
 
   function applyStepToAvatar(avatar, step, basePose, stepIndex) {
@@ -354,9 +390,21 @@
       } else if (stepIndex < 21) {
         text = '🏃 你追我赶 · 活力守护';
         badge = '✨';
-      } else {
+      } else if (stepIndex < 24) {
         text = '🔔 双宠待命 · OpenBot';
         badge = '';
+      } else if (stepIndex < 28) {
+        text = '⭐ 能量星抛接 · 默契满分';
+        badge = '⭐';
+      } else if (stepIndex < 32) {
+        text = '💤 双宠小憩中 · 呼噜呼噜';
+        badge = '💤';
+      } else if (stepIndex < 36) {
+        text = '🤧 趣味自发 · 打喷嚏与打哈欠';
+        badge = '✨';
+      } else {
+        text = '🤸 杂技后空翻 · 敲敲屏幕';
+        badge = '🤸';
       }
     } else {
       if (stepIndex >= 4 && stepIndex < 10) {
@@ -365,6 +413,14 @@
         text = '👀 ' + nameA + ' · 盯任务中';
       } else if (stepIndex >= 16 && stepIndex < 20) {
         text = '♥ ' + nameA + ' · 贴心陪伴';
+      } else if (stepIndex >= 24 && stepIndex < 28) {
+        text = '⭐ ' + nameA + ' · 能量满满';
+      } else if (stepIndex >= 28 && stepIndex < 32) {
+        text = '💤 ' + nameA + ' · 呼噜小憩中';
+      } else if (stepIndex >= 32 && stepIndex < 36) {
+        text = '🤧 ' + nameA + ' · 阿嚏！';
+      } else if (stepIndex >= 36) {
+        text = '🤸 ' + nameA + ' · 帅气后空翻';
       } else {
         text = '🔔 ' + nameA + ' · 待命中';
       }

@@ -139,21 +139,21 @@ async function safeGeometry(side, kind) {
         width: rect.width, height: rect.height, visible: !!element.getClientRects().length && (!element.checkVisibility || element.checkVisibility()) };
     };
     const surface = box('#chat-history-surface'), composer = box('.chat-input-bar'), rail = box('#chat-history-rail');
-    const drawer = box('#org-drawer'), toggle = box('#chat-history-toggle');
-    const target = box(kind === 'preview' ? '#chat-history-preview' : '#chat-history-panel');
+    const drawer = box('#org-drawer');
+    const target = box('#chat-history-preview');
     const availableRight = drawer.visible ? Math.min(surface.right, drawer.left) : surface.right;
     const middle = (surface.left + availableRight) / 2;
     const overlap = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
       Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
-    const correctSide = side === 'left' ? rail.left + rail.width / 2 < middle && toggle.left + toggle.width / 2 < middle
-      : rail.left + rail.width / 2 > middle && toggle.left + toggle.width / 2 > middle;
+    const correctSide = side === 'left' ? rail.left + rail.width / 2 < middle
+      : rail.left + rail.width / 2 > middle;
     const safe = target.visible && rail.visible && correctSide && target.width > 120 && target.height > 40 &&
       target.left >= surface.left - 1 && target.right <= availableRight + 1 && target.top >= surface.top - 1 &&
       target.bottom <= surface.bottom + 1 && rail.bottom <= composer.top + 1 &&
-      !overlap(target, composer) && (!drawer.visible || (!overlap(target, drawer) && !overlap(rail, drawer) && !overlap(toggle, drawer))) &&
+      !overlap(target, composer) && (!drawer.visible || (!overlap(target, drawer) && !overlap(rail, drawer))) &&
       document.body.scrollWidth <= innerWidth + 1;
     return { side, kind, viewport: { width: innerWidth, height: innerHeight }, safe, correctSide,
-      surface, composer, rail, drawer, toggle, target };
+      surface, composer, rail, drawer, target };
   }, { side, kind });
 }
 async function verifyNavigation(side, width, withDrawer) {
@@ -168,21 +168,16 @@ async function verifyNavigation(side, width, withDrawer) {
     preview.safe && (await page.locator('#chat-history-preview').innerText()).includes('资料问题 8') &&
     (await page.locator('#chat-history-preview').innerText()).includes('资料答复 8'), preview);
   await shot(side + '-preview-' + width + (withDrawer ? '-workspace' : ''));
-  await page.locator('#chat-history-toggle').click();
-  await page.locator('#chat-history-panel').waitFor({ state: 'visible' });
-  const directory = await safeGeometry(side, 'directory');
-  geometry.push(directory);
-  const target = page.locator('#chat-history-list .chat-history-item[data-question-index="3"]');
-  check(side + ' full directory fits ' + width + 'px' + (withDrawer ? ' without covering workspace or composer' : ' within the conversation'),
-    directory.safe && await page.locator('#chat-history-list .chat-history-item').count() === 18, directory);
-  await shot(side + '-directory-' + width + (withDrawer ? '-workspace' : ''));
+  assert.equal(await page.locator('#chat-history-navigation,#chat-history-toggle,#chat-history-panel,#chat-history-list').count(),0);
+  const target = tick(3);
+  await target.scrollIntoViewIfNeeded();
   await target.click();
   await settle();
   const destination = await page.locator('#messages .msg.user[data-question-index="3"]').evaluate(element => {
     const rect = element.getBoundingClientRect(), box = document.querySelector('#messages').getBoundingClientRect();
     return rect.top >= box.top - 2 && rect.bottom <= box.bottom + 2 && document.activeElement === element;
   });
-  assert.equal(destination, true, side + ' directory reaches and focuses the original message');
+  assert.equal(destination, true, side + ' only rail reaches and focuses the original message');
   if (withDrawer) await page.locator('#org-close').click();
 }
 
