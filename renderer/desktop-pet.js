@@ -147,7 +147,6 @@
       renderReminders();
     }
     panel.setAttribute('aria-label',bot?tr('桌面伙伴：','Desktop companion: ')+bot.name+(secondBot?' · '+secondBot.name:''):tr('OpenBot 桌面伙伴','OpenBot Companion'));
-    if(hovered&&manualExpanded!==false&&!expanded)requestExpansion(true,false);
   }
   function botStatusBubble(botObj,statusStr,actObj,idleText){
     if(!botObj)return null;
@@ -321,21 +320,114 @@
     },0);
   }
   var dragState=null,suppressClickUntil=0;
+  var mochiLines=[
+    function(){return tr('噗叽~ 软乎乎糯米团子！','Squishy mochi companion!');},
+    function(){return tr('咕啾 ♥ 再揉揉我嘛~','So soft! Rub me again~');},
+    function(){return tr('唔~ 软软糯糯好舒服呀','Mmm~ Soft and cozy!');},
+    function(){return tr('Q弹充能完毕 ✨ 干劲满满','Bouncy & recharged ✨');}
+  ];
+  function createMochiSpring(holderEl,touchEl){
+    var m={
+      sy:1,vsy:0,targetSy:1,
+      skew:0,vskew:0,targetSkew:0,
+      rot:0,vrot:0,targetRot:0,
+      tx:0,vtx:0,targetTx:0,
+      ty:0,vty:0,targetTy:0,
+      lx:0,ly:0,
+      rubDist:0,lastX:null,lastY:null,
+      raf:0
+    };
+    function step(){
+      m.raf=0;
+      if(!holderEl||document.body.dataset.companionMode==='quiet'||matchMedia('(prefers-reduced-motion: reduce)').matches){
+        if(holderEl)delete holderEl.dataset.mochiActive;
+        return;
+      }
+      m.vsy=(m.vsy+(m.targetSy-m.sy)*0.20)*0.77;m.sy+=m.vsy;
+      m.vskew=(m.vskew+(m.targetSkew-m.skew)*0.22)*0.76;m.skew+=m.vskew;
+      m.vrot=(m.vrot+(m.targetRot-m.rot)*0.22)*0.76;m.rot+=m.vrot;
+      m.vtx=(m.vtx+(m.targetTx-m.tx)*0.22)*0.76;m.tx+=m.vtx;
+      m.vty=(m.vty+(m.targetTy-m.ty)*0.22)*0.76;m.ty+=m.vty;
+      var cSy=Math.max(0.66,Math.min(1.36,m.sy));
+      var cSx=1/Math.pow(cSy,0.86);
+      holderEl.dataset.mochiActive='true';
+      holderEl.style.transform='translate3d('+m.tx.toFixed(2)+'px,'+m.ty.toFixed(2)+'px,0) rotate('+m.rot.toFixed(2)+'deg) skewX('+m.skew.toFixed(2)+'deg) scale('+cSx.toFixed(3)+','+cSy.toFixed(3)+')';
+      var avatarEl=holderEl.querySelector('.ob-avatar');
+      if(avatarEl){
+        Array.prototype.forEach.call(avatarEl.querySelectorAll('.obf-face-sway,.obx-face,.ob-face'),function(face){
+          face.style.transformOrigin='64px 74px';
+          face.style.setProperty('transform','translate('+(m.lx*0.95).toFixed(2)+'px,'+(m.ly*0.95).toFixed(2)+'px) rotate('+(m.rot*0.35).toFixed(2)+'deg)','important');
+        });
+        Array.prototype.forEach.call(avatarEl.querySelectorAll('.obf-gaze,.obx-pupil'),function(pupil){
+          pupil.style.setProperty('transform','translate('+(m.lx*0.85).toFixed(2)+'px,'+(m.ly*0.85).toFixed(2)+'px)','important');
+        });
+      }
+      var settled=!dragState&&
+        Math.abs(m.vsy)<0.0015&&Math.abs(m.sy-m.targetSy)<0.003&&
+        Math.abs(m.vskew)<0.02&&Math.abs(m.skew-m.targetSkew)<0.04&&
+        Math.abs(m.vrot)<0.02&&Math.abs(m.rot-m.targetRot)<0.04&&
+        Math.abs(m.vtx)<0.03&&Math.abs(m.tx-m.targetTx)<0.05&&
+        Math.abs(m.vty)<0.03&&Math.abs(m.ty-m.targetTy)<0.05;
+      if(!settled){
+        m.raf=window.requestAnimationFrame(step);
+      }else if(m.targetSy===1&&m.targetTy===0&&m.targetRot===0&&m.targetSkew===0){
+        delete holderEl.dataset.mochiActive;
+      }
+    }
+    m.kick=function(){
+      if(!m.raf)m.raf=window.requestAnimationFrame(step);
+    };
+    return m;
+  }
   function bindPetTouchInteractions(touchEl,holderEl,getTargetBot,partnerTouchEl,partnerHolderEl){
-    if(!touchEl)return;
+    if(!touchEl||!holderEl)return;
+    var mochi=createMochiSpring(holderEl,touchEl);
+    touchEl._mochi=mochi;
     touchEl.addEventListener('pointerdown',function(e){
       if(e.button!==0||!e.isPrimary)return;
-      dragState={id:e.pointerId,x:e.screenX,y:e.screenY,moved:false};
+      dragState={
+        id:e.pointerId,
+        touchEl:touchEl,
+        holderEl:holderEl,
+        mochi:mochi,
+        startX:e.screenX,
+        startY:e.screenY,
+        sentX:e.screenX,
+        sentY:e.screenY,
+        latestX:e.screenX,
+        latestY:e.screenY,
+        vx:0,
+        vy:0,
+        moved:false,
+        moveRaf:0
+      };
+      // 按下瞬间像软糯米团子一样压扁 (Mochi Press Squish)
+      mochi.targetSy=0.78;
+      mochi.targetTy=6;
+      mochi.vsy-=0.14;
+      mochi.kick();
       try{this.setPointerCapture(e.pointerId);}catch(_){}
     });
-    touchEl.addEventListener('click',function(){
+    touchEl.addEventListener('click',function(e){
       var targetBot=getTargetBot();
-      if(Date.now()<suppressClickUntil||!view||!targetBot||Date.now()-lastTouch<300)return;
+      if(Date.now()<suppressClickUntil||!view||!targetBot||Date.now()-lastTouch<240)return;
       var status=view.presence&&view.presence.status;
       var waitingCount=view.activity&&isCount(view.activity.waitingCount)?view.activity.waitingCount:0;
       if(status==='waiting'||status==='error'||status==='interrupted'||waitingCount>0)return;
       lastTouch=Date.now();
-      var r=window.OpenBotCompanion.react('pet',count++);
+      var rect=this.getBoundingClientRect();
+      var relX=rect.width>0?Math.max(-1,Math.min(1,(e.clientX-rect.left-rect.width/2)/(rect.width/2))):0;
+      // 方向性戳一戳 Q弹形变 (Directional Mochi Poke)
+      mochi.targetSy=1;mochi.targetTy=0;mochi.targetTx=0;mochi.targetRot=0;mochi.targetSkew=0;
+      mochi.vsy=-0.25;
+      mochi.vty=4.5;
+      mochi.vtx=-relX*7.5;
+      mochi.vrot=relX*15;
+      mochi.vskew=-relX*11;
+      mochi.kick();
+      var idx=count++;
+      var r=window.OpenBotCompanion.react('pet',idx);
+      var mochiText=mochiLines[idx%mochiLines.length]();
       reactionUntil=Date.now()+r.ttl;
       $('pet-speech').textContent=r.text;
       touchEl.dataset.pose='pet';
@@ -345,28 +437,90 @@
         if(window.OpenBotAvatars)window.OpenBotAvatars.setExpression(partnerHolderEl.querySelector('.ob-avatar'),'done');
       }
       var isPrimaryTouch=touchEl.id==='pet-touch';
-      renderReminders(isPrimaryTouch?'♥ '+r.text:tr('👏 好耶！一起加油~','👏 Yay! Let’s go~'),!isPrimaryTouch?'♥ '+r.text:tr('👏 贴贴！元气满满~','👏 Nuzzle! Full of energy~'),'♥');
+      renderReminders(isPrimaryTouch?'♥ '+mochiText:tr('👏 好耶！一起加油~','👏 Yay! Let’s go~'),!isPrimaryTouch?'♥ '+mochiText:tr('👏 贴贴！元气满满~','👏 Nuzzle! Full of energy~'),'♥');
       clearTimeout(reactionTimer);
       reactionTimer=setTimeout(function(){render();},r.ttl+10);
     });
     touchEl.addEventListener('pointermove',function(e){
       if(dragState&&e.pointerId===dragState.id){
-        var dx=Math.round(e.screenX-dragState.x),dy=Math.round(e.screenY-dragState.y);
-        if(dragState.moved||Math.hypot(dx,dy)>=4){
-          if(!dragState.moved&&manualExpanded!==true&&view&&view.layout&&view.layout.expanded===true)requestExpansion(false,false);
-          dragState.moved=true;dragState.x=e.screenX;dragState.y=e.screenY;
-          if(api&&typeof api.move==='function')api.move(dx,dy);
+        var totalDx=e.screenX-dragState.startX,totalDy=e.screenY-dragState.startY;
+        dragState.vx=e.screenX-dragState.latestX;
+        dragState.vy=e.screenY-dragState.latestY;
+        dragState.latestX=e.screenX;
+        dragState.latestY=e.screenY;
+        if(dragState.moved||Math.hypot(totalDx,totalDy)>=4){
+          dragState.moved=true;
+          // 拎起悬空弹性拉伸 + 速度钟摆倾斜 (Elastic Dangling Pendulum)
+          mochi.targetSy=1.13;
+          mochi.targetTy=-6;
+          mochi.targetRot=Math.max(-20,Math.min(20,-dragState.vx*0.95));
+          mochi.targetSkew=Math.max(-12,Math.min(12,dragState.vx*0.55));
+          mochi.kick();
+          if(!dragState.moveRaf){
+            dragState.moveRaf=window.requestAnimationFrame(function(){
+              if(!dragState)return;
+              dragState.moveRaf=0;
+              var stepDx=Math.round(dragState.latestX-dragState.sentX);
+              var stepDy=Math.round(dragState.latestY-dragState.sentY);
+              if((stepDx!==0||stepDy!==0)&&api&&typeof api.move==='function'){
+                dragState.sentX+=stepDx;
+                dragState.sentY+=stepDy;
+                api.move(stepDx,stepDy,'move');
+              }
+            });
+          }
         }
         return;
       }
-      if(!view||view.mode!=='lively'||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+      if(!view||document.body.dataset.companionMode==='quiet'||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
       var r=this.getBoundingClientRect();
-      this.style.setProperty('--ob-look-x',(Math.max(-1,Math.min(1,(e.clientX-r.left-r.width/2)/(r.width/2)))*.8)+'px');
-      this.style.setProperty('--ob-look-y',(Math.max(-1,Math.min(1,(e.clientY-r.top-r.height/2)/(r.height/2)))*.6)+'px');
+      var nx=r.width>0?Math.max(-1,Math.min(1,(e.clientX-r.left-r.width/2)/(r.width/2))):0;
+      var ny=r.height>0?Math.max(-1,Math.min(1,(e.clientY-r.top-r.height/2)/(r.height/2))):0;
+      this.style.setProperty('--ob-look-x',(nx*1.2)+'px');
+      this.style.setProperty('--ob-look-y',(ny*0.9)+'px');
+      mochi.lx=nx*4.8;
+      mochi.ly=ny*3.6;
+      if(mochi.lastX!==null&&mochi.lastY!==null){
+        var mvx=e.clientX-mochi.lastX,mvy=e.clientY-mochi.lastY;
+        var dist=Math.hypot(mvx,mvy);
+        if(dist>0.5&&dist<60){
+          // 鼠标滑过身体时的软糯果冻轻抚形变 (Soft Mochi Stroking)
+          mochi.vskew+=Math.max(-3.5,Math.min(3.5,mvx*0.22));
+          mochi.vrot+=Math.max(-3.0,Math.min(3.0,mvx*0.18));
+          mochi.vsy-=Math.min(0.038,dist*0.0022);
+          mochi.vtx+=Math.max(-2.0,Math.min(2.0,mvx*0.10));
+          mochi.rubDist+=dist;
+          mochi.kick();
+          if(mochi.rubDist>165&&Date.now()-lastTouch>600){
+            mochi.rubDist=0;
+            lastTouch=Date.now();
+            mochi.vsy=-0.18;
+            mochi.vskew+=6;
+            mochi.kick();
+            reactionUntil=Date.now()+1800;
+            touchEl.dataset.pose='pet';
+            if(window.OpenBotAvatars&&holderEl)window.OpenBotAvatars.setExpression(holderEl.querySelector('.ob-avatar'),'pet');
+            renderReminders(tr('♥ 唔~ 软乎乎好舒服呀~','♥ Mmm~ Soft and cozy~'),tr('✨ 被摸头啦，开心~','✨ Happy head pats~'),'♥');
+            clearTimeout(reactionTimer);
+            reactionTimer=setTimeout(function(){render();},1850);
+          }
+        }
+      }
+      mochi.lastX=e.clientX;
+      mochi.lastY=e.clientY;
     });
     touchEl.addEventListener('pointerup',finishDrag);
     touchEl.addEventListener('pointercancel',finishDrag);
-    touchEl.addEventListener('pointerleave',function(){this.style.removeProperty('--ob-look-x');this.style.removeProperty('--ob-look-y');});
+    touchEl.addEventListener('pointerleave',function(){
+      this.style.removeProperty('--ob-look-x');
+      this.style.removeProperty('--ob-look-y');
+      mochi.lastX=null;mochi.lastY=null;mochi.rubDist=0;
+      mochi.lx=0;mochi.ly=0;
+      if(!dragState){
+        mochi.targetSy=1;mochi.targetTy=0;mochi.targetTx=0;mochi.targetRot=0;mochi.targetSkew=0;
+        mochi.kick();
+      }
+    });
     touchEl.addEventListener('dblclick',function(){
       if(Date.now()<suppressClickUntil)return;
       var targetBot=getTargetBot();
@@ -375,18 +529,35 @@
     touchEl.addEventListener('pointerenter',function(e){
       if(e.pointerType==='touch'||dragState)return;
       hovered=true;
+      mochi.lastX=e.clientX;mochi.lastY=e.clientY;
+      mochi.vsy-=0.06;
+      mochi.kick();
       clearTimeout(hoverReleaseTimer);
       hoverReleaseTimer=null;
     });
   }
   function finishDrag(e){
     if(!dragState||e.pointerId!==dragState.id)return;
-    var wasMoved=dragState.moved;
-    if(wasMoved){
-      suppressClickUntil=Date.now()+250;
-      if(api&&typeof api.move==='function')api.move(0,0,true);
+    if(dragState.moveRaf){
+      window.cancelAnimationFrame(dragState.moveRaf);
+      dragState.moveRaf=0;
     }
+    var m=dragState.mochi;
+    var wasMoved=dragState.moved;
+    var remDx=Math.round(dragState.latestX-dragState.sentX);
+    var remDy=Math.round(dragState.latestY-dragState.sentY);
     dragState=null;
+    if(m){
+      m.targetSy=1;m.targetTy=0;m.targetTx=0;m.targetRot=0;m.targetSkew=0;
+      // 松手时注入 Q 弹果冻落地回弹冲量 (Jelly Boing Landing)
+      m.vsy=wasMoved?-0.26:-0.16;
+      m.vty=wasMoved?5.5:2.5;
+      m.kick();
+    }
+    if(wasMoved){
+      suppressClickUntil=Date.now()+260;
+      if(api&&typeof api.move==='function')api.move(remDx,remDy,'end');
+    }
   }
   bindPetTouchInteractions($('pet-touch'),$('pet-avatar'),function(){return view&&view.bot;},$('pet-touch-secondary'),$('pet-avatar-secondary'));
   bindPetTouchInteractions($('pet-touch-secondary'),$('pet-avatar-secondary'),function(){return view&&view.secondaryBot;},$('pet-touch'),$('pet-avatar'));
@@ -518,19 +689,51 @@
     var edge=(view.layout&&view.layout.edge)||'free';
     var isSecondarySlot=view.slot==='secondary';
     var dirToPartner=partner?(partner.side==='left'?-1:1):(isSecondarySlot?-1:1);
-    if(status==='idle'){
+    var scene=partner&&partner.scene?partner.scene:'roam';
+    var beat=partner&&typeof partner.beat==='number'?partner.beat:stepIdx;
+    var idlePrimaryText=isSecondarySlot?frame.chatB:frame.chatA;
+    var activeBadge=frame.badge;
+    if(status==='idle'&&!$('pet-avatar').dataset.mochiActive){
       var baseStep=isSecondarySlot?frame.b:frame.a;
-      if(partner&&partner.nearby){
+      if(partner){
         var pStatus=partner.status||'idle';
-        if(pStatus==='working'||pStatus==='running'||pStatus==='thinking'){
-          baseStep={expr:'done',state:'done',tx:6*dirToPartner,ty:-7*(stepIdx%2),rot:7*dirToPartner,sx:0.97,sy:1.04,lx:4.0*dirToPartner,ly:-1.5};
-        }else{
+        if(pStatus==='working'||pStatus==='running'||pStatus==='thinking'||scene==='cheer'){
+          baseStep={expr:'done',state:'done',tx:12*dirToPartner,ty:-9*(beat%2),rot:9*dirToPartner,sx:0.95,sy:1.06,lx:4.5*dirToPartner,ly:-1.5};
+          idlePrimaryText=tr('👏 陪 ','👏 With ')+(partner.name||'Bot')+tr(' 一起加油~',' cheering on~');
+          activeBadge='✨';
+        }else if(scene==='seek'){
+          var hop=(beat%2===0)?-8:-1;
+          baseStep={expr:'done',state:'done',tx:10*dirToPartner,ty:hop,rot:8*dirToPartner*(beat%2===0?1:0.4),sx:beat%2===0?0.94:1.05,sy:beat%2===0?1.07:0.95,lx:4.5*dirToPartner,ly:-1.0};
+          idlePrimaryText=tr('🐾 哒哒哒~ 去找 ','🐾 Trotting to ')+(partner.name||'伙伴')+tr(' 玩！','!');
+          activeBadge='🐾';
+        }else if(scene==='highfive'){
+          var lunge=(beat%2===0);
+          baseStep={expr:lunge?'done':'pet',state:'done',tx:(lunge?20:10)*dirToPartner,ty:lunge?-13:-4,rot:(lunge?13:-6)*dirToPartner,sx:lunge?0.92:1.06,sy:lunge?1.10:0.94,lx:3.5*dirToPartner,ly:-2.0};
+          idlePrimaryText=isSecondarySlot?tr('✨ 击掌！软糯团子合体~','✨ High-five! Mochi power~'):tr('♥ 贴贴充能！元气满满~','♥ Nuzzle recharge! Full energy~');
+          activeBadge='♥';
+        }else if(scene==='seesaw'){
+          var up=((beat+(isSecondarySlot?1:0))%2===0);
+          baseStep=up
+            ?{expr:'done',state:'done',tx:8*dirToPartner,ty:-15,rot:-9*dirToPartner,sx:0.90,sy:1.12,lx:3.0*dirToPartner,ly:-3.0}
+            :{expr:'waiting',state:'peeking',tx:6*dirToPartner,ty:5,rot:6*dirToPartner,sx:1.12,sy:0.89,lx:3.5*dirToPartner,ly:-3.5};
+          idlePrimaryText=up?tr('🎵 噗叽~ 我跳高高！','🎵 Boing~ Jumping high!'):tr('👏 哇！默契跷跷板~','👏 Yay! Seesaw dance~');
+          activeBadge='♪';
+        }else if(scene==='gossip'){
+          baseStep={expr:'waiting',state:'peeking',tx:12*dirToPartner,ty:-3*(beat%2),rot:11*dirToPartner*(beat%2===0?1:-0.6),sx:0.98,sy:1.03,lx:4.8*dirToPartner,ly:-1.5};
+          idlePrimaryText=isSecondarySlot?tr('👀 有消息我第一时间提醒！','👀 I’ll alert you right away!'):tr('💬 悄悄话：一起盯紧任务~','💬 Whisper: watching tasks together~');
+          activeBadge='💬';
+        }else if(scene==='chase'){
+          var bounce=(beat%2===0)?-11:-2;
+          baseStep={expr:isSecondarySlot?'waiting':'done',state:isSecondarySlot?'peeking':'done',tx:14*dirToPartner,ty:bounce,rot:10*dirToPartner,sx:beat%2===0?0.93:1.06,sy:beat%2===0?1.08:0.94,lx:4.5*dirToPartner,ly:-1.5};
+          idlePrimaryText=isSecondarySlot?tr('🐾 略略略~ 追不上我！','🐾 Catch me if you can!'):tr('🏃 别跑！软乎乎追来啦~','🏃 Coming to catch you~');
+          activeBadge='⚡';
+        }else if(partner.nearby){
           baseStep={
             expr:baseStep.expr,
             state:baseStep.state,
-            tx:Math.abs(baseStep.tx||4)*dirToPartner,
+            tx:Math.abs(baseStep.tx||6)*dirToPartner,
             ty:baseStep.ty,
-            rot:Math.abs(baseStep.rot||5)*dirToPartner,
+            rot:Math.abs(baseStep.rot||6)*dirToPartner,
             sx:baseStep.sx,
             sy:baseStep.sy,
             lx:Math.abs(baseStep.lx||3.5)*dirToPartner,
@@ -539,30 +742,12 @@
         }
       }
       applyDesktopStep($('pet-avatar'),$('pet-touch'),baseStep,stepIdx);
-    }else{
+    }else if(status!=='idle'&&!$('pet-avatar').dataset.mochiActive){
       $('pet-avatar').style.transform='';
     }
-    if(!hovered&&!dragState&&edge==='free'&&api&&typeof api.move==='function'&&stepIdx%2===0){
-      var roamDx=0,roamDy=0;
-      if(partner){
-        var socialPhase=Math.floor(stepIdx/6)%3;
-        if(socialPhase===0&&partner.distance>210){
-          // Social seek: stroll gently toward partner pet on the desktop
-          roamDx=dirToPartner*16;
-          roamDy=(isSecondarySlot?1:-1)*((stepIdx%4===0)?4:-4);
-        }else if(socialPhase===2||partner.distance<150){
-          // Autonomous wander apart: stroll freely to separate spots on the desktop
-          roamDx=-dirToPartner*15;
-          roamDy=Math.round(Math.sin(stepIdx*0.7)*6);
-        }else{
-          // Gentle bobbing while interacting nearby
-          roamDx=Math.round(Math.cos(stepIdx*0.8)*4);
-          roamDy=Math.round(Math.sin(stepIdx*0.8)*3);
-        }
-      }else{
-        roamDx=Math.round(Math.sin(stepIdx*0.5)*14);
-        roamDy=Math.round(Math.cos(stepIdx*0.35)*4);
-      }
+    if(!hovered&&!dragState&&!partner&&edge==='free'&&api&&typeof api.move==='function'&&stepIdx%2===0){
+      var roamDx=Math.round(Math.sin(stepIdx*0.5)*14);
+      var roamDy=Math.round(Math.cos(stepIdx*0.35)*4);
       if(roamDx!==0||roamDy!==0)api.move(roamDx,roamDy,false);
     }
     if(view.secondaryBot&&!view.separateWindows&&$('pet-touch-secondary')&&!$('pet-touch-secondary').hidden){
@@ -576,16 +761,9 @@
         $('pet-avatar-secondary').style.transform='';
       }
     }
-    var idlePrimaryText=isSecondarySlot?frame.chatB:frame.chatA;
-    if(partner&&partner.nearby){
-      var ps=partner.status||'idle';
-      if(ps==='working'||ps==='running'||ps==='thinking'){
-        idlePrimaryText=tr('👏 陪 ','👏 With ')+(partner.name||'Bot')+tr(' 一起加油~',' cheering on~');
-      }
-    }
     var idleBText=(status==='working'||status==='running'||status==='thinking')?tr('👏 加油！陪你一起忙~','👏 Cheering you on!'):frame.chatB;
-    renderReminders(idlePrimaryText,idleBText,frame.badge);
-  },1100);
+    renderReminders(idlePrimaryText,idleBText,activeBadge);
+  },650);
   if(api&&typeof api.onUpdate==='function')api.onUpdate(render);
   if(api&&typeof api.state==='function'){
     Promise.resolve().then(function(){return api.state();}).then(render).catch(function(){

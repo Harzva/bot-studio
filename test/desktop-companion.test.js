@@ -244,3 +244,39 @@ test('separate pet windows receive their own session and activity and reject ano
     assert.throws(()=>snapshot(secondary),/拒绝/);
   }finally{pet?.dispose();fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('pet social movement stays in the work area and yields to quiet mode, dragging and docking',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ob-pet-social-')),handles=new Map();
+  const area={x:0,y:0,width:1200,height:800};
+  const state={activeId:'a',primaryBotId:'a',companionMode:'natural',bots:[{id:'a',name:'Alpha',avatar:'orbit'},{id:'b',name:'Beta',avatar:'peek'}]};
+  fs.writeFileSync(path.join(dir,'companion-window.json'),JSON.stringify({enabled:true,botId:'a',botAvatar:'orbit',
+    bounds:{x:200,y:220,width:280,height:148},secondaryBounds:{x:700,y:220,width:280,height:148},edge:'free',secondaryEdge:'free',
+    pinnedBots:[{botId:'a',avatar:'orbit'},{botId:'b',avatar:'peek'}]}));
+  class Window extends EventEmitter{
+    constructor(options){super();this.bounds={x:options.x,y:options.y,width:options.width,height:options.height};this.webContents=new EventEmitter();this.webContents.mainFrame={};this.webContents.send=()=>{};this.webContents.setWindowOpenHandler=()=>{};}
+    isDestroyed(){return !!this.dead;}loadFile(){}showInactive(){}getBounds(){return this.bounds;}
+    setPosition(x,y){this.bounds={...this.bounds,x,y};}setBounds(bounds){this.bounds={...bounds};this.emit('move');}destroy(){this.dead=true;this.emit('closed');}
+  }
+  let pet;
+  t.after(()=>{pet?.dispose();fs.rmSync(dir,{recursive:true,force:true});});
+  pet=new DesktopCompanion({dir,root:'/app',BrowserWindow:Window,screen:{getAllDisplays:()=>[{workArea:area}]},
+    ipcMain:{handle:(name,fn)=>handles.set(name,fn)},getView:()=>companionView(state,[],new Map(),new Map(),new Map(),pet?.pinnedConfig()),openMain:()=>{},changed:()=>{}});
+  pet.restore();
+  const positions=()=>[pet.window,pet.secondaryWindow].map(w=>({...w.getBounds()}));
+  const distance=()=>Math.abs(pet.window.getBounds().x-pet.secondaryWindow.getBounds().x);
+  const beforeDistance=distance();pet.stepSocialDirector(pet.getView());assert.ok(distance()<beforeDistance);
+  for(const b of positions()){assert.ok(b.x>=area.x&&b.y>=area.y);assert.ok(b.x+b.width<=area.width&&b.y+b.height<=area.height);}
+  state.companionMode='quiet';const quiet=positions();pet.stepSocialDirector(pet.getView());assert.deepEqual(positions(),quiet);
+  state.companionMode='natural';
+  const event={sender:pet.window.webContents,senderFrame:pet.window.webContents.mainFrame},move=handles.get('companion:pet-move');
+  handles.get('companion:pet-dock')(event,'left');const docked=positions();
+  pet.stepSocialDirector(pet.getView());assert.deepEqual(positions(),docked);
+  assert.equal(move(event,20,0,false).ok,false);assert.deepEqual(positions(),docked);
+  handles.get('companion:pet-dock')(event,'free');const manualBase=positions();
+  assert.throws(()=>move({...event,senderFrame:{}},40,0,'move'),/拒绝/);assert.deepEqual(positions(),manualBase);
+  assert.equal(move(event,40,0,'move').ok,true);const dragging=positions();
+  pet.stepSocialDirector(pet.getView());assert.deepEqual(positions(),dragging);
+  assert.equal(move(event,0,0,true).ok,true);const released=positions();
+  pet.stepSocialDirector(pet.getView());assert.deepEqual(positions(),released);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,'companion-window.json'))).bounds,released[0]);
+});

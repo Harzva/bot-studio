@@ -6,6 +6,6 @@ contextBridge.exposeInMainWorld('openbotPet',{
   hide:()=>ipcRenderer.invoke('companion:pet-hide'),
   dock:edge=>ipcRenderer.invoke('companion:pet-dock',edge),
   expand:expanded=>ipcRenderer.invoke('companion:pet-expand',expanded),
-  move:(dx,dy,userDrag)=>ipcRenderer.invoke('companion:pet-move',dx,dy,userDrag===true),
+  move:(dx,dy,mode)=>ipcRenderer.invoke('companion:pet-move',dx,dy,mode==='move'?'move':(mode==='end'||mode===true)),
   onUpdate:cb=>{if(typeof cb!=='function')return ()=>{};const handler=(_event,state)=>cb(state);ipcRenderer.on('companion:pet-update',handler);return ()=>ipcRenderer.removeListener('companion:pet-update',handler);}
 });

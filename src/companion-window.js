@@ -154,6 +154,8 @@ class DesktopCompanion {
     if(this.pinnedBots.length&&!this.botId){this.botId=this.pinnedBots[0].botId;this.botAvatar=this.pinnedBots[0].avatar||null;}
     this.singleOnly=saved.singleOnly===true;
     this.window=null;this.secondaryWindow=null;this.disposing=false;this.signature='';this.secondarySignature='';
+    this.draggingSlot=null;this.draggingUntil=0;
+    this.socialPhase='seek';this.socialScene='seek';this.socialTick=0;this.socialBeat=0;this.chaseDir=1;
     this.slotForSender=event=>{
       if(this.window&&!this.window.isDestroyed()&&event.sender===this.window.webContents&&
         (!event.senderFrame||event.senderFrame===this.window.webContents.mainFrame))return 'primary';
@@ -235,6 +237,11 @@ class DesktopCompanion {
     const dx=cx2-cx1,dy=cy2-cy1;
     const distance=Math.round(Math.hypot(dx,dy));
     const nearby=distance<=260&&Math.abs(dy)<=160;
+    const social={
+      phase:this.socialPhase||'roam',
+      scene:this.socialScene||'roam',
+      beat:this.socialBeat||0
+    };
     if(slot==='secondary'){
       return {
         id:baseView.bot.id,
@@ -243,7 +250,8 @@ class DesktopCompanion {
         status:baseView.presence?.status||'idle',
         nearby,
         side:dx>=0?'left':'right',
-        distance
+        distance,
+        ...social
       };
     }
     return {
@@ -253,7 +261,8 @@ class DesktopCompanion {
       status:baseView.secondaryBot.status||'idle',
       nearby,
       side:dx>=0?'right':'left',
-      distance
+      distance,
+      ...social
     };
   }
   view(){return this.viewForSlot('primary');}
@@ -321,7 +330,14 @@ class DesktopCompanion {
     const current=targetWin.getBounds();
     const displays=this.screen.getAllDisplays();
     const area=workArea(current,displays);
-    const margin=userDrag?0:32;
+    const isDragMove=userDrag==='move';
+    const isDragEnd=userDrag===true||userDrag==='end';
+    if(!isDragMove&&!isDragEnd){
+      const curEdge=isSecondary?this.secondaryEdge:this.edge;
+      const curExpanded=isSecondary?this.secondaryExpanded:this.expanded;
+      if(curEdge!=='free'||curExpanded)return {ok:false};
+    }
+    const margin=(isDragMove||isDragEnd)?0:28;
     const rawX=Math.round(current.x+dx),rawY=Math.round(current.y+dy);
     const minX=area.x+margin,maxX=Math.max(minX,area.x+area.width-current.width-margin);
     const minY=area.y+margin,maxY=Math.max(minY,area.y+area.height-current.height-margin);
@@ -330,9 +346,18 @@ class DesktopCompanion {
     const nextBounds={...current,x,y};
     if(isSecondary)this.secondaryBounds=nextBounds;
     else this.bounds=nextBounds;
-    if(typeof targetWin.setPosition==='function')targetWin.setPosition(x,y);
+    if(isDragMove){
+      this.draggingSlot=slot;
+      this.draggingUntil=Date.now()+400;
+      if(typeof targetWin.setPosition==='function')targetWin.setPosition(x,y,false);
+      else targetWin.setBounds(nextBounds);
+      return {ok:true,bounds:nextBounds};
+    }
+    if(typeof targetWin.setPosition==='function')targetWin.setPosition(x,y,false);
     else targetWin.setBounds(nextBounds);
-    if(userDrag){
+    if(isDragEnd){
+      this.draggingSlot=null;
+      this.draggingUntil=Date.now()+600;
       if(isSecondary){
         this.secondaryEdge=nearestEdge(nextBounds,displays);
         this.applyLayout(nextBounds,'secondary');
@@ -340,11 +365,116 @@ class DesktopCompanion {
         this.edge=nearestEdge(nextBounds,displays);
         this.applyLayout(nextBounds,'primary');
       }
+      if(this.window&&!this.window.isDestroyed()&&this.secondaryWindow&&!this.secondaryWindow.isDestroyed()){
+        const b1=this.window.getBounds(),b2=this.secondaryWindow.getBounds();
+        if(Math.hypot((b2.x||0)-(b1.x||0),(b2.y||0)-(b1.y||0))<=220){
+          this.socialPhase='interact';this.socialScene='highfive';this.socialTick=0;this.socialBeat++;
+        }
+      }
       try{this.persist();}catch(_){}
+      this.refresh();
     }else{
       this.refresh();
     }
     return {ok:true,bounds:nextBounds};
+  }
+  stepSocialDirector(base){
+    if(!this.enabled||!base?.bot||!base?.secondaryBot)return;
+    if(!this.window||this.window.isDestroyed()||!this.secondaryWindow||this.secondaryWindow.isDestroyed())return;
+    if(this.draggingSlot||Date.now()<(this.draggingUntil||0))return;
+    if(this.edge!=='free'||this.secondaryEdge!=='free')return;
+    if(this.expanded||this.secondaryExpanded||base.mode==='quiet')return;
+    const b1=this.window.getBounds(),b2=this.secondaryWindow.getBounds();
+    const displays=this.screen.getAllDisplays();
+    const area=workArea(b1,displays);
+    const minX=area.x+24,maxX=Math.max(minX,area.x+area.width-b1.width-24);
+    const minY=area.y+24,maxY=Math.max(minY,area.y+area.height-b1.height-24);
+    const clampX=v=>Math.round(Math.max(minX,Math.min(v,maxX)));
+    const clampY=v=>Math.round(Math.max(minY,Math.min(v,maxY)));
+    const stepToward=(cur,target,maxStep)=>Math.abs(target-cur)<=maxStep?target:cur+Math.sign(target-cur)*maxStep;
+    const p1Left=b1.x<=b2.x;
+    const dx=b2.x-b1.x,dy=b2.y-b1.y,dist=Math.hypot(dx,dy);
+    const pStatus=base.presence?.status||'idle',sStatus=base.secondaryBot.status||'idle';
+    const someoneBusy=['working','running','thinking','waiting'].includes(pStatus)||['working','running','thinking','waiting'].includes(sStatus);
+    this.socialBeat=(this.socialBeat||0)+1;
+    this.socialTick=(this.socialTick||0)+1;
+    let next1={...b1},next2={...b2};
+    if(someoneBusy&&dist>165){
+      this.socialPhase='seek';
+    }
+    if(this.socialPhase==='seek'){
+      this.socialScene='seek';
+      const midX=clampX((b1.x+b2.x)/2);
+      const midY=clampY((b1.y+b2.y)/2);
+      const gap=132;
+      const target1X=clampX(midX+(p1Left?-gap/2:gap/2));
+      const target2X=clampX(midX+(p1Left?gap/2:-gap/2));
+      next1.x=stepToward(b1.x,target1X,26);
+      next2.x=stepToward(b2.x,target2X,26);
+      next1.y=stepToward(b1.y,midY,16);
+      next2.y=stepToward(b2.y,midY,16);
+      if((Math.abs(next1.x-target1X)<=8&&Math.abs(next2.x-target2X)<=8&&Math.abs(next1.y-next2.y)<=12)||this.socialTick>=10){
+        this.socialPhase='interact';this.socialTick=0;
+      }
+    }else if(this.socialPhase==='interact'){
+      const midY=clampY((b1.y+b2.y)/2);
+      const midX=clampX((b1.x+b2.x)/2);
+      const scenes=['highfive','seesaw','gossip','syncjump'];
+      const sc=someoneBusy?'cheer':scenes[Math.floor(this.socialTick/3)%scenes.length];
+      this.socialScene=sc;
+      const desiredGap=sc==='highfive'?118:134;
+      const target1X=clampX(midX+(p1Left?-desiredGap/2:desiredGap/2));
+      const target2X=clampX(midX+(p1Left?desiredGap/2:-desiredGap/2));
+      next1.x=stepToward(b1.x,target1X,16);
+      next2.x=stepToward(b2.x,target2X,16);
+      next1.y=stepToward(b1.y,midY,10);
+      next2.y=stepToward(b2.y,midY,10);
+      if(!someoneBusy&&this.socialTick>=12){
+        this.socialPhase='chase';this.socialTick=0;
+        this.chaseDir=(midX>(area.x+area.width/2))?-1:1;
+      }
+    }else if(this.socialPhase==='chase'){
+      this.socialScene='chase';
+      const stepX=this.chaseDir*24;
+      const waveY=Math.round(Math.sin(this.socialBeat*0.9)*6);
+      next1.x=clampX(b1.x+stepX);
+      next2.x=clampX(b2.x+stepX);
+      next1.y=clampY(b1.y+waveY);
+      next2.y=clampY(b2.y-waveY);
+      if(next1.x<=minX+10||next2.x<=minX+10)this.chaseDir=1;
+      if(next1.x>=maxX-10||next2.x>=maxX-10)this.chaseDir=-1;
+      if(this.socialTick>=6){
+        this.socialPhase='disperse';this.socialTick=0;
+      }
+    }else if(this.socialPhase==='disperse'){
+      this.socialScene='disperse';
+      const dir1=p1Left?-1:1;
+      next1.x=clampX(b1.x+dir1*22);
+      next2.x=clampX(b2.x-dir1*22);
+      if(Math.abs(next2.x-next1.x)>=236||this.socialTick>=4){
+        this.socialPhase='roam';this.socialTick=0;
+      }
+    }else{
+      this.socialScene='roam';
+      const drift1=Math.round(Math.sin(this.socialBeat*0.6)*14);
+      const drift2=Math.round(Math.cos(this.socialBeat*0.6)*14);
+      next1.x=clampX(b1.x+drift1);
+      next2.x=clampX(b2.x+drift2);
+      if(this.socialTick>=4||dist<=190){
+        this.socialPhase=dist<=190?'interact':'seek';
+        this.socialTick=0;
+      }
+    }
+    if(!sameBounds(next1,b1)){
+      this.bounds=next1;
+      if(typeof this.window.setPosition==='function')this.window.setPosition(next1.x,next1.y,false);
+      else this.window.setBounds(next1);
+    }
+    if(!sameBounds(next2,b2)){
+      this.secondaryBounds=next2;
+      if(typeof this.secondaryWindow.setPosition==='function')this.secondaryWindow.setPosition(next2.x,next2.y,false);
+      else this.secondaryWindow.setBounds(next2);
+    }
   }
   applyLayout(bounds,slot='primary'){
     const displays=this.screen.getAllDisplays();
@@ -542,7 +672,11 @@ class DesktopCompanion {
     w.loadFile(path.join(this.root,'renderer','desktop-pet.html'),{query:{uiLanguage:this.language==='en'?'en':'zh-CN',slot:'primary'}});
     const base=this.getView()||{};
     if(base.secondaryBot)this.ensureSecondaryWindow();
-    this.timer=setInterval(()=>this.refresh(),750);this.timer.unref();
+    this.timer=setInterval(()=>{
+      const b=this.getView()||{};
+      this.stepSocialDirector(b);
+      this.refresh();
+    },650);this.timer.unref();
   }
   refresh(){
     if(!this.window||this.window.isDestroyed())return;
