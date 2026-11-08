@@ -306,7 +306,9 @@ async function scenario(browser) {
     assert.equal(await row('worker').locator('.bot-avatar-stack').isVisible(), true, 'the Bot avatar remains visible');
     const mainAvatar = await row('main').locator('.bot-avatar-stack').boundingBox();
     const workerAvatar = await row('worker').locator('.bot-avatar-stack').boundingBox();
+    const editorAvatar = await row('editor').locator('.bot-avatar-stack').boundingBox();
     assert(Math.abs((mainAvatar.x + mainAvatar.width / 2) - (workerAvatar.x + workerAvatar.width / 2)) <= 1, 'pinned and grouped Bot avatars share one horizontal axis');
+    assert(Math.abs((workerAvatar.x + workerAvatar.width / 2) - (editorAvatar.x + editorAvatar.width / 2)) <= 1, 'grid and list groups share one avatar axis');
     if (process.env.OPENBOT_SIDEBAR_EVIDENCE) {
       await page.screenshot({ path: process.env.OPENBOT_SIDEBAR_EVIDENCE, clip: await page.locator('#sidebar').boundingBox() });
     }

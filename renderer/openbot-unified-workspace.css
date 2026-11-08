@@ -1896,6 +1896,17 @@ body[data-ouw-view='files'] #sidebar #sidebar-pinned-bots { display:none!importa
   }
   #sidebar:not([data-compact='true']) #bot-list .bot-item > .bot-select { cursor:grab; }
   #sidebar:not([data-compact='true']) #bot-list .bot-item:active > .bot-select { cursor:grabbing; }
+  #sidebar:not([data-compact='true']) #bot-list .bot-item > .bot-association-menu-trigger {
+    position:absolute;
+    z-index:4;
+    top:3px;
+    right:3px;
+    width:22px;
+    min-width:22px;
+    height:22px;
+    min-height:22px;
+    margin:0;
+  }
   #sidebar:not([data-compact='true']) #bot-list .bot-item > .bot-avatar-stack { margin-inline:auto; }
   #sidebar:not([data-compact='true']) #bot-list > .bot-list-group[data-group-layout='grid'] > .bot-item:not(.sidebar-pinned-bot) {
     min-height:calc(var(--sidebar-bot-avatar-size) + 16px);
