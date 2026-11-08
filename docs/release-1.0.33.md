@@ -2,8 +2,8 @@
 
 日期：2026-11-08
 版本：`1.0.33`
-分支：`fix/1.0.33-startup-archive-progress`
-源码树：`/Volumes/SanDisk/OpenBot/release-1.0.32-sidebar-matrix-20261108/source`
+分支：`release/1.0.33-composer-20261108`
+源码树：`/Volumes/SanDisk/OpenBot/release-1.0.33-composer-20261108/source`
 基线：`df40f89`（`v1.0.32` 正式安装回执）
 UI 基线：`openbot-1.0.32-group-pets-r23`（500 个保护文件、1 个 inline style、178 个外部资源标签，未改动）
 UI 基线指纹：`7966fb718d826eeaeda4b19bfc111619d5df8bae698da0df0fb6d3655f72efc2`
@@ -12,7 +12,7 @@ UI 基线指纹：`7966fb718d826eeaeda4b19bfc111619d5df8bae698da0df0fb6d3655f72e
 
 1.0.33 只解决一个用户可见问题：首次启动或上次退出归档未完成时，主窗口长时间不出现，用户不知道 OpenBot 在做什么。1.0.32 的首次启动实测曾等待退出归档 fence 约 2 分钟。
 
-本版不重做侧栏、矩阵、桌宠、右栏或三视角，不改默认导航，也不改归档、恢复、资料写入语义。
+本版同时把执行器切换入口放到输入区，并在切换面板显示模型来源与每个执行器支持的 harness。不重做侧栏、矩阵、桌宠、右栏或三视角，不改默认导航，也不改归档、恢复、资料写入语义。
 
 ## 方案：可见进度，不是后台归档
 
@@ -43,6 +43,18 @@ UI 基线指纹：`7966fb718d826eeaeda4b19bfc111619d5df8bae698da0df0fb6d3655f72e
 - `src/unified-workspace-profile.js`：`prepareUnifiedProfile`、`finishPendingProfileArchive` 透传 `onProgress`。
 - `test/unified-workspace-recovery.test.js`：进度单调递增与阶段覆盖测试。
 
+## 输入区执行器切换与模型/harness 来源
+
+- 输入框下方工具栏新增常驻执行器按钮（与头部执行器按钮同一对话框），不再需要先把鼠标移到窗口顶部；按钮在安静工具栏模式下保持可见。
+- 两种入口共用同一份状态和键盘焦点返回：从输入区打开，关闭后焦点回到输入区按钮；从头部打开，回到头部按钮。
+- 切换面板顶部显示模型与执行器目录摘要：`Magpie：已启用 · N 个模型` / `未启用` / `未安装` / `状态未知`，以及当前执行器目录里的 harness 数量。Magpie 状态通过 `magpie:status` 只读获取，不触发安装、启用或同步。
+- 每个执行器条目显示它支持的 harness 徽标（`App Server`、`CLI`、`ACP`、`API`、`AG-UI`）、可获取模型清单/状态和模型来源：
+  - Codex：使用已缓存的 App Server 模型目录显示真实模型名，来源为 Codex 目录 + CLI 默认/参数；未读取时标为未知，不猜测在线。
+  - API：显示当前 API 连接已读取的模型；没有连接级清单时显示 Magpie 网关模型名，仍没有则明确标为“选择后读取”；来源为 OpenBot 模型连接 / Magpie 网关。
+  - 其他原生执行器：ACP 协商或 CLI 默认/参数；模型清单未读取时明确标为“需 ACP 协商”或“CLI 默认”，不把未知写成可用。
+  - AG-UI：远端 AG-UI 配置，OpenBot 不读取其模型清单。
+- 搜索同时匹配执行器名称、ID、描述、harness、模型清单文本和模型来源。
+
 ## 隔离 QA
 
 全部使用 `/Volumes/SanDisk/OpenBot/qa/` 下 0700 隔离资料，不读写真实资料。
@@ -53,6 +65,7 @@ UI 基线指纹：`7966fb718d826eeaeda4b19bfc111619d5df8bae698da0df0fb6d3655f72e
 | 热启动 | 已有 marker，0ms 延迟 | splash 出现 → 0.32s 后主窗接管，splash 已关闭 |
 | 慢启动 | 8000 文件 / 64.5MB 恢复归档校验，0ms 延迟 | splash 出现 → 4.0s 后主窗接管，splash 已关闭 |
 | 归档进度 | 8000 文件 / 64.5MB 首次归档 | 显示 9% · 736/8000 文件、5.9MB/64.5MB、已用 4 秒 |
+| 输入区执行器面板 | 980×720 隔离 Electron，假桥 | 6/6 通过：输入区按钮、Magpie/harness 状态、Codex 模型名、Magpie 模型名、ACP 未知态、关闭焦点返回 |
 
 证据目录：`/Volumes/SanDisk/OpenBot/release-1.0.32-sidebar-matrix-20261108/evidence/startup-progress-1.0.33/`
 
@@ -62,6 +75,9 @@ UI 基线指纹：`7966fb718d826eeaeda4b19bfc111619d5df8bae698da0df0fb6d3655f72e
 - `warm-splash.png` / `warm-main.png`：热启动
 - `cold-main.png`：快速冷启动不弹 splash
 - `splash-light.png` / `splash-dark.png`：明暗主题
+- 输入区执行器证据：`/Volumes/SanDisk/OpenBot/release-1.0.33-composer-20261108/evidence/composer-executor-models-1.0.33.png`
+- Codex 模型清单：`composer-codex-models-1.0.33.png`
+- Magpie/API 模型清单：`composer-magpie-models-1.0.33.png`
 
 QA 过程中发现：首次归档若把 Chromium 自身 SQLite 文件纳入一致性快照，超大文件集扫描会放大 Chromium 并发写入窗口，触发既有的 `ERR_SQLITE_ERROR`/源变化中止保护。该行为与本版进度窗无关，正常资料规模下扫描窗口远小于此；本次交接验收改用恢复归档校验慢路径完成。
 

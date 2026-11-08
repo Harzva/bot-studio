@@ -52,28 +52,55 @@ function lamp(health, quota) {
   if (quota.state === 'available') return ['unknown', 'quota-available'];
   return ['unknown', 'not-observed'];
 }
+function modelView(value, limit = 100) {
+  if (!Array.isArray(value) || limit < 1) return [];
+  const rows = [], seen = new Set();
+  for (const item of value) {
+    if (rows.length >= limit) break;
+    const id = label(item?.id || item?.model);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const name = label(item?.name || item?.displayName) || id;
+    rows.push({ id, name });
+  }
+  return rows;
+}
 function magpieView(value) {
+  const models = modelView(value?.models);
+  const reportedCount = Number.isSafeInteger(value?.modelCount) && value.modelCount >= 0 ? value.modelCount : 0;
   return { installed: typeof value?.installed === 'boolean' ? value.installed : null,
     enabled: typeof value?.enabled === 'boolean' ? value.enabled : null,
     state: ['active', 'pending', 'failed', 'stopped'].includes(value?.state) ? value.state : 'unknown',
-    modelCount: Number.isSafeInteger(value?.modelCount) && value.modelCount >= 0 ? value.modelCount : 0 };
+    modelCount: Math.max(reportedCount, models.length),
+    models };
 }
 const evidenceState = value => value === true || value === 'yes' ? 'yes'
   : value === false || value === 'no' ? 'no' : 'unknown';
-function harnessesView(catalog, detection) {
+function harnessesView(catalog, detection, workspace = null) {
   const rows = new Map();
   for (const descriptor of catalog) {
     const id = label(descriptor?.id), kind = descriptor?.kind;
     if (!id || !/^(?:[a-z0-9][a-z0-9_-]{0,79}|agent:[a-z0-9][a-z0-9_-]{0,79})$/.test(id) ||
         !['api', 'native'].includes(kind) || (kind === 'native') !== id.startsWith('agent:') || rows.has(id)) continue;
     const found = kind === 'native' && detection.find(row => row?.id === id.slice(6));
+    // Only cached Codex model discovery is safe to expose here. API and ACP
+    // model lists are scoped to a selected BOT/connection and are read on
+    // demand by the executor dialog; inventing a shared list would mislabel
+    // what the provider actually offers.
+    const agents = kind === 'native' && id === 'agent:codex'
+      ? (Array.isArray(workspace?.agents) ? workspace.agents.filter(agent => agent?.agentId === 'codex' && agent.installed === true) : [])
+      : [];
+    const models = modelView(agents.flatMap(agent => Array.isArray(agent.models) ? agent.models : []));
+    const modelStatus = models.length
+      ? agents.some(agent => agent.modelStatus === 'live') ? 'live' : 'cached'
+      : 'unknown';
     rows.set(id, { id, name: label(descriptor.name) || id, kind,
       installed: kind === 'api' ? 'yes' : evidenceState(found?.installed),
       // A saved BOT binding is occupancy, not credential/configuration evidence.
       // Only the host may supply this explicit cached configuration fact.
       configured: evidenceState(descriptor.configured),
       // Installation and declared capabilities cannot prove login/protocol/run readiness.
-      readiness: 'unknown' });
+      readiness: 'unknown', modelStatus, models });
   }
   return [...rows.values()];
 }
@@ -113,7 +140,7 @@ function officeAvailability({ getState, bindingForBot, describeHarness, inspectH
   // admitted catalog; an explicitly empty catalog stays empty, even with BOTs.
   if (!Array.isArray(catalog)) catalog = boundDescriptions;
   return { observedAt: time(observed), bots,
-    harnesses: harnessesView(catalog, Array.isArray(detection) ? detection : []), magpie: magpieView(magpie) };
+    harnesses: harnessesView(catalog, Array.isArray(detection) ? detection : [], workspace), magpie: magpieView(magpie) };
 }
 // Observe only operations explicitly requested through the existing Magpie host.
 // Keeping this adapter here preserves the byte-pinned upstream host untouched.
@@ -124,7 +151,7 @@ function withMagpieAvailabilityCache(host) {
       const result = await operation(...args);
       const status = result?.status;
       cached = status ? magpieView({ installed: !!status.installed, enabled: status.enabled,
-        state: status.state, modelCount: Array.isArray(status.models) ? status.models.length : 0 }) : null;
+        state: status.state, models: status.models, modelCount: Array.isArray(status.models) ? status.models.length : 0 }) : null;
       return result;
     } catch (error) { cached = null; throw error; }
   };

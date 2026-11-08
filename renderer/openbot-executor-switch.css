@@ -1,10 +1,9 @@
-#bot-header .ob-executor-switch-trigger {
+.ob-executor-switch-trigger {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   flex: 0 1 auto;
   min-width: 0;
-  max-width: min(136px, 16vw);
   min-height: 34px;
   padding: 4px 8px;
   border: 1px solid var(--border);
@@ -18,16 +17,62 @@
   -webkit-app-region: no-drag;
 }
 
-#bot-header .ob-executor-switch-trigger:hover {
+#bot-header .ob-executor-switch-trigger {
+  max-width: min(136px, 16vw);
+}
+
+.ob-executor-switch-trigger:hover {
   border-color: var(--text-3);
   background: var(--bg-hover);
   color: var(--text);
 }
 
-#bot-header .ob-executor-switch-trigger:focus-visible,
+.ob-executor-switch-trigger:focus-visible,
 .ob-executor-switch-dialog :is(button, input, select, textarea):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+.ob-executor-switch-trigger-composer {
+  max-width: 150px;
+  min-height: 26px;
+  padding: 2px 7px;
+  border-color: transparent;
+  border-radius: 999px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.ob-executor-switch-trigger-composer:hover,
+.ob-executor-switch-trigger-composer[aria-expanded="true"] {
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.ob-executor-switch-trigger-composer .ob-executor-switch-trigger-logo {
+  flex-basis: 16px;
+  width: 16px;
+  height: 16px;
+}
+
+.ob-executor-switch-trigger-composer .ob-executor-switch-trigger-logo img {
+  width: 15px;
+  height: 15px;
+}
+
+.composer-executor-slot {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+/* The executor is a primary switch, not a secondary hover action. Keep it
+   visible while the rest of the quiet composer toolbar fades in on hover. */
+@media (hover: hover) and (pointer: fine) {
+  .chat-input-bar .composer-tools button.ob-executor-switch-trigger {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .ob-executor-switch-trigger-logo,
@@ -207,7 +252,7 @@
 
 .ob-executor-switch-options {
   min-height: 0;
-  max-height: 208px;
+  max-height: 268px;
   margin: 0 20px;
   overflow: auto;
   overscroll-behavior: contain;
@@ -303,6 +348,68 @@
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ob-executor-switch-option-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 1px;
+}
+
+.ob-executor-switch-badge {
+  padding: 1px 5px;
+  border: 1px solid var(--border-soft, var(--border));
+  border-radius: 999px;
+  background: var(--bg-hover);
+  color: var(--text-3);
+  font-size: 9.5px;
+  font-weight: 540;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.ob-executor-switch-option-source {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 10px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ob-executor-switch-option-models {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 10px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ob-executor-switch-option-models[data-state="available"] {
+  color: var(--text-2);
+}
+
+.ob-executor-switch-option-models[data-state="unknown"] {
+  color: var(--text-3);
+}
+
+.ob-executor-switch-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 20px 0;
+}
+
+.ob-executor-switch-source-chip {
+  padding: 3px 7px;
+  border: 1px solid var(--border-soft, var(--border));
+  border-radius: 999px;
+  background: var(--bg-hover);
+  color: var(--text-3);
+  font-size: 10.5px;
+  line-height: 1.4;
 }
 
 .ob-executor-switch-option-meta {

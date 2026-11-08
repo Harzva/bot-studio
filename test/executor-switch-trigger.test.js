@@ -45,14 +45,18 @@ function fixture() {
   const identity = makeElement('div');
   identity.className = 'header-identity';
   header.appendChild(identity);
+  const composerMount = makeElement('span');
+  composerMount.id = 'composer-executor-mount';
   const document = {
     body: makeElement('body'),
     documentElement: { lang: 'zh-CN' },
     addEventListener() {}, removeEventListener() {},
-    getElementById: id => (id === 'bot-header' ? header : null),
+    getElementById: id => (id === 'bot-header' ? header : id === 'composer-executor-mount' ? composerMount : null),
     createElement: tag => makeElement(tag),
     activeElement: null
   };
+  document.body.attached = true;
+  document.body.appendChild(composerMount);
   const bridge = {
     listExecutors: () => Promise.resolve({ ok: true, executors: [] }),
     inspectExecutor: () => Promise.resolve({ ok: true }),
@@ -75,8 +79,9 @@ function fixture() {
     isChatView: () => chat.value
   });
   return {
-    window, header, identity,
+    window, header, identity, composerMount,
     triggerConnected: () => !!(identity.children.concat(header.children).find(child => child.dataset.executorSwitchTrigger === 'true') || header.querySelector('[data-executor-switch-trigger]')),
+    composerTriggerConnected: () => composerMount.children.some(child => child.dataset.executorSwitchTrigger === 'true'),
     setBot: value => { bot = value; context.OpenBotExecutorSwitch.sync(); },
     setChat: value => { chat.value = value; context.OpenBotExecutorSwitch.sync(); }
   };
@@ -89,6 +94,7 @@ test('the local executor trigger mounts for a local Bot in the chat view', () =>
   const f = fixture();
   f.setBot(localBot);
   assert.equal(f.triggerConnected(), true);
+  assert.equal(f.composerTriggerConnected(), true, 'the same switch is available beside the composer');
 });
 
 test('a node Bot never offers the local executor switch, and it returns when the Bot is back on this machine', () => {
@@ -109,4 +115,5 @@ test('leaving the chat view still removes the trigger for either Bot kind', () =
   assert.equal(f.triggerConnected(), true);
   f.setChat(false);
   assert.equal(f.triggerConnected(), false);
+  assert.equal(f.composerTriggerConnected(), false);
 });

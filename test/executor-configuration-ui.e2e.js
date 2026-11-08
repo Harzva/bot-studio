@@ -385,10 +385,10 @@ const enterAuthRequired = async ({ start='auth-required', lang='zh', theme='ligh
     'the existing CLI model text field remains available');
   await page.locator('[data-executor-switch-search]').fill('API fixture');
   await page.locator('[data-executor-id="api:fixture"]').click();
-  assert.equal(await page.locator('[data-executor-switch-model]').isVisible(), true,
-    'the existing API model text field remains available');
-  assert.equal(await page.locator('[data-executor-switch-model]').getAttribute('aria-required'), 'true');
-  pass('CLI and API keep their existing text model inputs');
+  assert.equal(await page.locator('[data-executor-switch-api-model]').isVisible(), true,
+    'the API model chooser remains available');
+  assert.equal(await page.locator('[data-executor-switch-api-model]').getAttribute('aria-required'), 'true');
+  pass('CLI keeps its text model input and API keeps its model chooser');
   await page.keyboard.press('Escape');
   await page.locator('[data-executor-switch-overlay]').waitFor({ state:'hidden' });
   await waitFor(() => document.activeElement === document.querySelector('[data-executor-switch-trigger]'), 'close restores trigger focus');
