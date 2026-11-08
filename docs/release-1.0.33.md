@@ -5,8 +5,8 @@
 分支：`release/1.0.33-composer-20261108`
 源码树：`/Volumes/SanDisk/OpenBot/release-1.0.33-composer-20261108/source`
 基线：`df40f89`（`v1.0.32` 正式安装回执）
-UI 基线：`openbot-1.0.32-group-pets-r23`（500 个保护文件、1 个 inline style、178 个外部资源标签，未改动）
-UI 基线指纹：`7966fb718d826eeaeda4b19bfc111619d5df8bae698da0df0fb6d3655f72efc2`
+UI 基线：`openbot-1.0.33-appserver-r1`（500 个保护文件、1 个 inline style、178 个外部资源标签）
+UI 基线指纹：`7a8feeaba015f831b4297f890d505a6d808a915627d271e7789efcebae3b2318`
 
 ## 版本边界
 
@@ -98,7 +98,14 @@ QA 过程中发现：首次归档若把 Chromium 自身 SQLite 文件纳入一�
 | --- | --- |
 | 语法检查 `node --check main.js` 等 | 通过 |
 | `test/unified-workspace-recovery.test.js` + profile + lifecycle | 43/43 通过 |
-| `npm run check:ui-baseline` | `ok:true`，UI 基线未变 |
+| 定向 App Server / 预热 / 生命周期 | 46/46 与 40/40 通过 |
+| `npm run test:multi-codex-home` | 127/127 通过 |
+| `npm run test:executors` | 230 通过，1 跳过 |
+| `npm run test:unified-workspace` | 504/504 通过 |
+| `npm run test:agent-adapters` | 67/67 通过 |
+| `npm run check:ui-baseline` | `ok:true`，`openbot-1.0.33-appserver-r1`，500 个保护文件 |
+| `test/ui-baseline.test.js` | 429/429 通过 |
+| 工程会话选择器视觉检查 | 隔离 Chromium 中显示并选中 `Codex · App Server` |
 | 隔离启动交接 QA | 快速/热/慢三条路径通过 |
 | 候选包构建与验收 | 待构建后追加 |
 | 正式安装 | 待候选包通过后追加 |
