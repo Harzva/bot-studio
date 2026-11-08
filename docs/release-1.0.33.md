@@ -1,6 +1,6 @@
 # OpenBot 1.0.33 发布记录
 
-日期：2026-11-08
+日期：2026-11-08（候选构建与实包验收完成于 2026-11-09）
 版本：`1.0.33`
 分支：`release/1.0.33-composer-20261108`
 源码树：`/Volumes/SanDisk/OpenBot/release-1.0.33-composer-20261108/source`
@@ -76,6 +76,7 @@ UI 基线指纹：`7a8feeaba015f831b4297f890d505a6d808a915627d271e7789efcebae3b2
 | 归档进度 | 8000 文件 / 64.5MB 首次归档 | 显示 9% · 736/8000 文件、5.9MB/64.5MB、已用 4 秒 |
 | 输入区执行器面板 | 980×720 隔离 Electron，假桥 | 6/6 通过：输入区按钮、Magpie/harness 状态、Codex 模型名、Magpie 模型名、ACP 未知态、关闭焦点返回 |
 | App Server 选择器 | Chromium 隔离渲染层，真实 renderer | 工程会话选择器显示并选中 `Codex · App Server`；截图见 `appserver-thread-dialog-browser.png` |
+| 打包 App Server 端到端 | SanDisk 候选 App、隔离 profile/Home/工程、假 App Server | 12/12 通过：预热 313ms 且零 Turn/零 Run；首轮 337ms、次轮 375ms 均复用同一进程；失败显式返回 `CODEX_TURN_FAILED` 且无回退；正常退出 0，暖子进程已清理 |
 
 证据目录：`/Volumes/SanDisk/OpenBot/release-1.0.32-sidebar-matrix-20261108/evidence/startup-progress-1.0.33/`
 
@@ -89,6 +90,11 @@ UI 基线指纹：`7a8feeaba015f831b4297f890d505a6d808a915627d271e7789efcebae3b2
 - Codex 模型清单：`composer-codex-models-1.0.33.png`
 - Magpie/API 模型清单：`composer-magpie-models-1.0.33.png`
 - App Server 选择器证据：`/Volumes/SanDisk/OpenBot/release-1.0.33-composer-20261108/evidence/verification-1.0.33/appserver-thread-dialog-browser.png`
+- 打包 App Server 实包证据：`/Volumes/SanDisk/OpenBot/release-1.0.33-composer-20261108/evidence/package-acceptance-run-2/`
+  - `report.json`：12 项检查、预热/两轮复用/失败不回退/退出清理
+  - `main-window.png`：主窗口已接管，启动进度窗已关闭
+  - `appserver-requests.jsonl`：一次 `thread/start`、三次显式 `turn/start`
+  - 验收脚本：`/Volumes/SanDisk/OpenBot/release-1.0.33-composer-20261108/evidence/packaged-appserver-acceptance.js`
 
 QA 过程中发现：首次归档若把 Chromium 自身 SQLite 文件纳入一致性快照，超大文件集扫描会放大 Chromium 并发写入窗口，触发既有的 `ERR_SQLITE_ERROR`/源变化中止保护。该行为与本版进度窗无关，正常资料规模下扫描窗口远小于此；本次交接验收改用恢复归档校验慢路径完成。
 
@@ -107,11 +113,17 @@ QA 过程中发现：首次归档若把 Chromium 自身 SQLite 文件纳入一�
 | `test/ui-baseline.test.js` | 429/429 通过 |
 | 工程会话选择器视觉检查 | 隔离 Chromium 中显示并选中 `Codex · App Server` |
 | 隔离启动交接 QA | 快速/热/慢三条路径通过 |
-| 候选包构建与验收 | 待构建后追加 |
-| 正式安装 | 待候选包通过后追加 |
+| 候选包构建 | SanDisk `build.srx2y97k`，生命周期 `exitCode=0` |
+| `scripts/release-check.js --app-only` | 通过；712 个生产依赖，DSH 0.6.0，CodexHome 0.3.0-alpha.1 |
+| 候选包版本/指纹 | `1.0.33`；源码 SHA-256 `8d59ec8c4317ab58031d5b13fa0b6389a270f582834e983371421bfe27de812d` 与当前源码一致 |
+| ASAR 与签名 | ASAR SHA-256 `061f809a863f955020ef75270881eebfdba05917329c277568ab7551f8dd2b9e`；`codesign --verify --deep --strict` 通过 |
+| 打包 App Server 端到端 | 12/12 通过；默认 App Server、预热复用、禁止回退、正常退出与子进程清理 |
+| 正式安装 | 未执行；未获授权覆盖当前正式版 `/Users/mac/Applications/OpenBot.app` |
 
 ## 构建与安装
 
-- 构建根固定 SanDisk：`/Volumes/SanDisk/OpenBot/release-1.0.32-sidebar-matrix-20261108/`
+- 源码树：`/Volumes/SanDisk/OpenBot/release-1.0.33-composer-20261108/source`（HEAD `09ec570`）
+- 受管构建根：`/Volumes/SanDisk/OpenBot/build-runs/`（本候选 run：`build.srx2y97k`）
+- 候选 App：`/Volumes/SanDisk/OpenBot/build-runs/build.srx2y97k/output/OpenBot-darwin-arm64/OpenBot.app`
 - 必须走受管入口 `/Users/mac/WorkBuddy/2026-10-18-01-38-45/build-on-kulang.sh`，不使用 T7。
 - 不覆盖 `v1.0.32` 标签、正式版回退备份或真实用户资料。
