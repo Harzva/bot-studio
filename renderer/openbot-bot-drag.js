@@ -760,7 +760,9 @@
         var overAvatar = !!row.closest('[data-compact="true"]') ||
           (event.clientX >= bounds.left && event.clientX < bounds.right &&
            event.clientY >= bounds.top && event.clientY < bounds.bottom);
-        sidebarIntent = overAvatar ? 'chat' : 'sort';
+        var meta = row.querySelector('.meta');
+        var avatarOnly = !!meta && getComputedStyle(meta).display === 'none';
+        sidebarIntent = overAvatar && !avatarOnly ? 'chat' : 'sort';
         if (!sidebarRow && !overAvatar) return;
         source = stack;
       }

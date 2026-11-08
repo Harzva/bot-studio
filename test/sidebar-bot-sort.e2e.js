@@ -310,6 +310,12 @@ async function scenario(browser) {
     if (process.env.OPENBOT_SIDEBAR_EVIDENCE) {
       await page.screenshot({ path: process.env.OPENBOT_SIDEBAR_EVIDENCE, clip: await page.locator('#sidebar').boundingBox() });
     }
+    await page.mouse.move(workerAvatar.x + workerAvatar.width / 2, workerAvatar.y + workerAvatar.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(workerAvatar.x + workerAvatar.width / 2 + 9, workerAvatar.y + workerAvatar.height / 2, { steps: 3 });
+    assert.equal(await list.getAttribute('data-sidebar-drag-intent'), 'sort', 'an avatar-only row starts sorting from the avatar itself');
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
     assert.equal(await group('build').locator('[data-pin-sidebar-group-companions]').isHidden(), true, 'the hidden group heading takes its pet action with it');
     assert.equal(await group('empty').locator('[data-pin-sidebar-group-companions]').count(), 0, 'empty groups do not render a pet action');
     await begin('outside');
