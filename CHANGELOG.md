@@ -1,4 +1,4 @@
-## 1.0.31 — 暖会话、三视角实验与设置 rail（候选，2026-11-08）
+## 1.0.31 — 暖会话、三视角实验与设置 rail（2026-11-08）
 
 - Codex 工程 Thread 改为常驻 app-server + Thread 预热：打开工程会话即 attach，后续轮次复用同一连接，消除每轮握手；daemon/direct 两种宿主、warm key、A/B/A 可见性、TTL/LRU 与空预热安全删除均按既有边界实现。预热不写 Run/transcript/operation/activity，不调用 turn/start。
 - 记忆迁移与 Markdown：支持从 Grok Bot、Codex、Kimi 等本机会话只读扫描、预览、脱敏和去重导入；导入会话与普通聊天统一保留 Markdown 显示。
@@ -7,7 +7,7 @@
 - 桌面 rail：设置入口移到最左侧常驻 rail；新增固定/隐藏当前 Bot、聊天记录导航和 rail 菜单定位；保留 1.0.30 的桌宠、皮肤、侧栏分组、TaskReceipt 与执行器功能。
 - 三视角联动（实验，默认关闭）：顶部单按钮轮换 BOT、任务会话和文件；左栏只显示一种，右栏补充另外两类关联；偏好按空间持久化，不与同轮保存竞争。
 - 设置页继续沿用 1.0.30 的自然控件、头像尺寸和浅/深色主题；本轮重新登记 UI 保护基线 `openbot-1.0.31-warm-perspectives-r17`。
-- 验收：unified workspace 502/502、UI baseline 429/429、功能包 122/122、focused sidebar/perspective 88/88、侧栏头像实机渲染 52 项通过；三视角 EX12–EX16 隔离验收通过。真实包与正式安装见 `docs/release-1.0.31.md`。
+- 验收：unified workspace 502/502、UI baseline 429/429、功能包 122/122、focused sidebar/perspective 88/88、侧栏头像实机渲染 52 项通过；三视角 EX12–EX16 隔离验收通过。候选包暖会话 12/12，submit→`turn/start` P50 234 ms / P95 332 ms；正式 App 已安装并通过普通 LaunchServices 启动。构建、备份、安装与回退证据见 `docs/release-1.0.31.md`。
 
 ## 1.0.25 — 19 组功能统一集成（验收中，2026-11-03）
 

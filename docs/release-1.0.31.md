@@ -99,9 +99,29 @@ TaskReceipt v0 保留完成回执、按 Run 证据、unknown 锁和显式解封�
 - `/Volumes/SanDisk/OpenBot/release-1.0.31-20261108/evidence/warm-package-20261108/candidate-matrix-20261108T101347.json`
 - `/Volumes/SanDisk/OpenBot/release-1.0.31-20261108/evidence/perspectives-candidate-20261108/perspectives-acceptance.json`
 
+## 正式安装
+
+安装前备份并逐文件校验了原正式版：
+
+| 项目 | 值 |
+| --- | --- |
+| 旧正式版 | `1.0.29` |
+| 旧 ASAR | `e2497c5f97e6898ceffd3ea465129021d706d10a96957313f3ac56b4b36fae7f` |
+| T7 回退副本 | `/Volumes/T7/OpenBot/backups/openbot-1.0.29-pre-1.0.31-20261108/OpenBot-1.0.29.app` |
+| 备份文件数 | 73904（与原 App 逐文件 SHA-256 清单一致） |
+| 备份清单 SHA-256 | `7f98ebfc1a3b1cc0a307de6182e396e319acf682b75a37882f9a497f2de179a4` |
+| 内盘 held 包 | `/Users/mac/Applications/.OpenBot.held-1.0.29-pre-1.0.31-20261108.app` |
+
+原 1.0.29 实例 `32761` 正常退出，未发现活跃 canonical 安装锁。新候选先复制为同卷 stage，再原子替换到 `/Users/mac/Applications/OpenBot.app`；候选与正式实体 73904 个文件逐项比较无差异，严格签名、版本、ASAR、CUA 驱动均复核通过。`/Applications/OpenBot.app` 兼容链接仍指向正式实体。
+
+首次普通 LaunchServices 启动触发了 macOS“OpenBot 想访问可移除宗卷上的文件”授权提示；按用户既有“始终允许、不用问我”的 OpenBot/T7 授权点击允许后，启动继续完成。该阻塞不是产品启动崩溃。最终普通实例：
+
+- PID `96142`，PPID `1`，Renderer 进程存在，窗口正常显示。
+- 真实资料保持 `43 Bots / 33 DeepSeek / 1465 条消息`，与安装前记录一致；主 Bot 仍为 `wave_brain`。
+- 正式安装回执：`/Volumes/SanDisk/OpenBot/release-1.0.31-20261108/evidence/formal-install-20261108/install.json`。
+
 ## 尚未由本记录声称完成
 
-- 正式安装、备份、运行实例替换与普通 LaunchServices 启动在安装完成后单独追加；候选包验收不等同于正式安装验收。
-- 三视角为默认关闭实验；候选包验收覆盖隔离资料下的实验路径，正式安装后仍需核对关闭时无行为变化。
-- 暖会话延迟是 submit→`turn/start` 的本机夹具测量，不含真实模型推理耗时；不能据此宣称所有真实任务的主观时延。
+- 暖会话延迟只在隔离候选包测得，未在真实用户资料上重放一轮真实模型任务；延迟数字不包含模型推理耗时。
+- 三视角为默认关闭实验；候选包覆盖隔离资料下的实验路径，正式安装后未在真实资料中切换到实验模式。
 - 不使用旧 1.0.29/1.0.30 包、旧 ASAR `e2497c5f…` 或旧候选作为 1.0.31 证据。
