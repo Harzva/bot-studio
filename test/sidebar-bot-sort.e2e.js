@@ -26,9 +26,42 @@ async function scenario(browser) {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(layout));
     const attach = bridge => {
       window.testGuestJoins = [];
+      window.testCompanionRequests = [];
       bridge.temporaryBotEnter = async () => ({ token: 'test' });
       bridge.temporaryBotLeave = async () => ({ ok: true });
       bridge.temporaryBotJoin = async payload => { window.testGuestJoins.push(payload); return { ok: true }; };
+      const companionKey = 'sidebar-companion-test';
+      const readCompanion = () => {
+        try {
+          const saved = JSON.parse(localStorage.getItem(companionKey) || 'null');
+          if (saved && typeof saved === 'object' && Array.isArray(saved.pinnedBots)) return saved;
+        } catch (_) {}
+        return { enabled: true, pinnedBots: [{ botId: 'outside', avatar: 'orbit' }] };
+      };
+      const companionStatus = companion => ({
+        enabled: companion.enabled === true,
+        available: true,
+        ...(companion.pinnedBots[0] ? { botId: companion.pinnedBots[0].botId, botAvatar: companion.pinnedBots[0].avatar || null } : {}),
+        pinnedBotIds: companion.pinnedBots.map(entry => entry.botId),
+        pinnedBots: companion.pinnedBots
+      });
+      bridge.desktopCompanionStatus = async () => companionStatus(readCompanion());
+      bridge.setDesktopCompanion = async (enabled, options) => {
+        window.testCompanionRequests.push({ enabled, options: structuredClone(options || null) });
+        const companion = readCompanion();
+        companion.enabled = !!enabled;
+        if (options && Array.isArray(options.pinnedBots)) {
+          companion.pinnedBots = options.pinnedBots.map(entry => ({ ...entry }));
+        } else if (options && options.action === 'pin') {
+          const avatar = options.avatar || null;
+          companion.pinnedBots = companion.pinnedBots.filter(entry => !(entry.botId === options.botId && (entry.avatar || null) === avatar));
+          companion.pinnedBots.push({ botId: options.botId, ...(avatar ? { avatar } : {}) });
+        } else if (options && options.action === 'unpin') {
+          companion.pinnedBots = companion.pinnedBots.filter(entry => entry.botId !== options.botId);
+        }
+        localStorage.setItem(companionKey, JSON.stringify(companion));
+        return companionStatus(companion);
+      };
       const originalLoad = bridge.loadState;
       let initialized = false;
       bridge.loadState = async () => {
@@ -308,8 +341,76 @@ async function scenario(browser) {
     assert.equal(await group('build').evaluate(node => getComputedStyle(node).display), 'flex', 'compact rail keeps a single icon column');
     await page.locator('#btn-toggle-sidebar').click();
     assert.equal(await page.locator('#sidebar').getAttribute('data-compact'), 'false');
+
+    // Whole-group pet pinning is one atomic companion update. It includes
+    // every visible group member, preserves unrelated pets and unpins only
+    // that group on the second press.
+    const companionButton = group('build').locator('[data-pin-sidebar-group-companions]');
+    await companionButton.waitFor();
+    assert.equal(await companionButton.getAttribute('data-group-companion-count'), '3');
+    assert.equal(await companionButton.getAttribute('aria-pressed'), 'false');
+    await companionButton.click();
+    await page.waitForFunction(() => document.querySelector('[data-group-id="build"] [data-pin-sidebar-group-companions]')?.getAttribute('aria-pressed') === 'true');
+    let companionRequests = await page.evaluate(() => window.testCompanionRequests);
+    assert.equal(companionRequests.length, 1, 'one group action sends one companion request');
+    assert.equal(companionRequests[0].enabled, true);
+    assert.equal(Object.hasOwn(companionRequests[0].options, 'action'), false, 'batch pinning never uses the single-Bot action');
+    assert.deepEqual(companionRequests[0].options.pinnedBots.map(entry => entry.botId), ['outside', 'worker', 'spare']);
+    assert.equal(companionRequests[0].options.singleOnly, false);
+    await page.reload();
+    await group('build').locator('[data-pin-sidebar-group-companions]').waitFor();
+    await page.waitForFunction(() => document.querySelector('[data-group-id="build"] [data-pin-sidebar-group-companions]')?.getAttribute('aria-pressed') === 'true');
+    assert.equal(await page.evaluate(() => window.testCompanionRequests.length), 0, 'a reload restores the persisted batch state');
+    await companionButton.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('[data-group-id="build"] [data-pin-sidebar-group-companions]')?.getAttribute('aria-pressed') === 'false');
+    companionRequests = await page.evaluate(() => window.testCompanionRequests);
+    assert.deepEqual(companionRequests[0].options.pinnedBots, [], 'unpin removes only the group pets');
+    assert.equal(companionRequests[0].enabled, false);
+
+    await page.locator('#btn-search-bots').click();
+    await page.locator('#sidebar-bot-search').fill('Spare');
+    await page.waitForFunction(() => document.querySelector('[data-group-id="build"] [data-pin-sidebar-group-companions]')?.getAttribute('data-group-companion-count') === '3');
+    await group('build').locator('[data-pin-sidebar-group-companions]').click();
+    await page.waitForFunction(() => document.querySelector('[data-group-id="build"] [data-pin-sidebar-group-companions]')?.getAttribute('aria-pressed') === 'true');
+    companionRequests = await page.evaluate(() => window.testCompanionRequests);
+    assert.deepEqual(companionRequests.at(-1).options.pinnedBots.map(entry => entry.botId), ['worker', 'spare', 'outside'], 'search filters the rows, not the whole-group action');
+    await page.locator('#sidebar-bot-search').press('Escape');
+    await more(page, '#btn-space-mode');
+    await page.locator('#space-mode-menu [data-space-mode-select="limited"]').click();
+    await page.waitForFunction(() => document.querySelector('[data-group-id="build"] [data-pin-sidebar-group-companions]')?.getAttribute('data-group-companion-count') === '1');
+    await group('build').locator('[data-pin-sidebar-group-companions]').press('Enter');
+    await page.waitForFunction(() => document.querySelector('[data-group-id="build"] [data-pin-sidebar-group-companions]')?.getAttribute('aria-pressed') === 'false');
+    companionRequests = await page.evaluate(() => window.testCompanionRequests);
+    assert.deepEqual(companionRequests.at(-1).options.pinnedBots.map(entry => entry.botId), ['spare', 'outside'], 'Space mode only changes its visible member');
+
+    const setCompanion = async count => page.evaluate(({count}) => {
+      localStorage.setItem('sidebar-companion-test', JSON.stringify({enabled:true,
+        pinnedBots:Array.from({length:count}, (_, index) => ({botId:'fixture-pet-'+index,avatar:'orbit'}))}));
+    }, {count});
+    await setCompanion(31);
+    await page.reload();
+    await more(page, '#btn-space-mode');
+    await page.locator('#space-mode-menu [data-space-mode-all]').click();
+    await group('build').locator('[data-pin-sidebar-group-companions]').waitFor();
+    assert.equal(await page.evaluate(() => window.testCompanionRequests.length), 0);
+    await group('build').locator('[data-pin-sidebar-group-companions]').click();
+    await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('32'));
+    assert.equal(await page.evaluate(() => window.testCompanionRequests.length), 0, 'an over-capacity group is rejected without a partial write');
+    await setCompanion(29);
+    await page.reload();
+    await group('build').locator('[data-pin-sidebar-group-companions]').waitFor();
+    await group('build').locator('[data-pin-sidebar-group-companions]').click();
+    await page.waitForFunction(() => document.querySelector('[data-group-id="build"] [data-pin-sidebar-group-companions]')?.getAttribute('aria-pressed') === 'true');
+    companionRequests = await page.evaluate(() => window.testCompanionRequests);
+    assert.equal(companionRequests.length, 1);
+    assert.equal(companionRequests[0].options.pinnedBots.length, 32, 'the exact 32-pet boundary is allowed');
+    await page.locator('#btn-toggle-sidebar').click();
+    assert.equal(await group('build').locator('[data-pin-sidebar-group-companions]').isHidden(), true, 'compact rail hides the group pet action');
+    await page.locator('#btn-toggle-sidebar').click();
+    assert.equal(await list.locator('.bot-list-group--ungrouped [data-pin-sidebar-group-companions]').count(), 0, 'ungrouped rows do not get a group action');
     assert.deepEqual(errors, []);
-    console.log('PASS real pointer drag across regular rows, groups, collapsed headers, empty lanes, pin tiles, filtered Space/search, Escape, foreign drop, reload, long-list edge scrolling and persisted card layouts');
+    console.log('PASS real pointer drag, groups, collapsed headers, empty lanes, pin tiles, filtered Space/search, Escape, foreign drop, reload, long-list edge scrolling, persisted card layouts and atomic group pet pinning');
   } finally { await page.close(); }
 }
 

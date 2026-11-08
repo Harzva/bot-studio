@@ -287,6 +287,39 @@ test('multi-pet concurrency supports 3+ desktop pets and one-click recall all',(
   }finally{pet?.dispose();restored?.dispose();fs.rmSync(dir,{recursive:true,force:true});}
 });
 
+test('batch pinnedBots replaces the pet set atomically, preserves order and survives restart',()=>{
+  const state={activeId:'main',primaryBotId:'main',bots:[
+    {id:'main',name:'MainBot',avatar:'orbit'},
+    {id:'worker',name:'Worker',avatar:'peek'},
+    {id:'spare',name:'Spare',avatar:'pal-clawd'}
+  ]};
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ob-pet-batch-'));
+  const handles=new Map();
+  class Window extends EventEmitter{
+    constructor(options){super();this.bounds={...options};this.webContents=new EventEmitter();this.webContents.mainFrame={};this.webContents.send=()=>{};this.webContents.setWindowOpenHandler=()=>{};}
+    isDestroyed(){return !!this.dead;}loadFile(){}showInactive(){}getBounds(){return this.bounds;}setPosition(x,y){this.bounds={...this.bounds,x,y};}
+    setBounds(bounds){this.bounds={...bounds};this.emit('move');}destroy(){this.dead=true;this.emit('closed');}
+  }
+  let pet,restored;
+  try{
+    const options={dir,root:'/app',BrowserWindow:Window,screen:{getAllDisplays:()=>[{workArea:{x:0,y:0,width:1600,height:900}}]},ipcMain:{handle:(name,fn)=>handles.set(name,fn)},
+      getView:()=>companionView(state,[],new Map(),new Map(),new Map(),(pet||restored)?.pinnedConfig()),openMain:()=>{},changed:()=>{}};
+    pet=new DesktopCompanion(options);
+    const pinned=[{botId:'spare',avatar:'pal-clawd'},{botId:'main',avatar:'orbit'},{botId:'worker',avatar:'peek'}];
+    const status=pet.setEnabled(true,{pinnedBots:pinned,singleOnly:false});
+    assert.equal(status.enabled,true);
+    assert.deepEqual(status.pinnedBotIds,['spare','main','worker']);
+    assert.equal(pet.petWindows.size,3);
+    assert.deepEqual(pet.getView().pets.map(item=>item.bot.id),['spare','main','worker']);
+
+    pet.dispose();pet=null;
+    restored=new DesktopCompanion(options);
+    restored.restore();
+    assert.deepEqual(restored.status().pinnedBotIds,['spare','main','worker'],'batch order persists through restart');
+    assert.equal(restored.petWindows.size,3);
+  }finally{pet?.dispose();restored?.dispose();fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 test('setPinned supports multiple avatars on same bot and specific unpin',()=>{
   const state={activeId:'main',primaryBotId:'main',bots:[
     {id:'main',name:'MainBot',avatar:'orbit'}

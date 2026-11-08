@@ -2097,11 +2097,66 @@ var companionPanelSignature = '';
 var companionLastTouch = 0;
 var desktopCompanionState = {enabled:false,available:false,botId:null,botAvatar:null,pinnedBotIds:[],pinnedBots:[]};
 var desktopCompanionBusy = false;
+var DESKTOP_COMPANION_MAX = 32;
 
 function isBotPinnedToCompanion(botId){
   if (!desktopCompanionState.enabled || !botId) return false;
   if (Array.isArray(desktopCompanionState.pinnedBotIds) && desktopCompanionState.pinnedBotIds.indexOf(botId) >= 0) return true;
   return desktopCompanionState.botId === botId;
+}
+function desktopCompanionPinnedEntries(){
+  var entries = Array.isArray(desktopCompanionState.pinnedBots) ? desktopCompanionState.pinnedBots : [];
+  var valid = entries.filter(function(entry){ return entry && typeof entry.botId === 'string' && entry.botId; }).map(function(entry){
+    return Object.assign({}, entry);
+  });
+  if (valid.length) return valid;
+  var ids = Array.isArray(desktopCompanionState.pinnedBotIds) ? desktopCompanionState.pinnedBotIds : [];
+  if (!ids.length && desktopCompanionState.botId) ids = [desktopCompanionState.botId];
+  return Array.from(new Set(ids.filter(function(id){ return typeof id === 'string' && id; }))).map(function(id){ return {botId:id}; });
+}
+function desktopCompanionGroupPinned(bots){
+  return desktopCompanionState.enabled && bots.length > 0 && bots.every(function(bot){ return isBotPinnedToCompanion(bot.id); });
+}
+function focusGroupCompanion(groupId){
+  var next = Array.from($('#bot-list').querySelectorAll('[data-pin-sidebar-group-companions]')).find(function(el){
+    return el.dataset.pinSidebarGroupCompanions === groupId;
+  });
+  if (next) next.focus({preventScroll:true});
+}
+function pinDesktopCompanionGroup(group, bots){
+  if (!bots.length){
+    toast(tr('这个分组没有可 Pin 到桌面的 Bot', 'This group has no Bots to pin'));
+    return;
+  }
+  var current = desktopCompanionPinnedEntries();
+  var memberIds = new Set(bots.map(function(bot){ return bot.id; }));
+  var pinnedIds = new Set(current.map(function(entry){ return entry.botId; }));
+  var allPinned = desktopCompanionGroupPinned(bots);
+  var next;
+  if (allPinned){
+    next = current.filter(function(entry){ return !memberIds.has(entry.botId); });
+  } else {
+    next = current.slice();
+    bots.forEach(function(bot){
+      if (pinnedIds.has(bot.id)) return;
+      var avatar = companionPetAvatarForBot(bot);
+      next.push(avatar ? {botId:bot.id,avatar:avatar} : {botId:bot.id});
+      pinnedIds.add(bot.id);
+    });
+    if (next.length > DESKTOP_COMPANION_MAX){
+      toast(tr('桌面最多 32 个宠物；当前已有 ', 'The desktop holds up to 32 pets; there are already ')+current.length+
+        tr(' 个，这组加入后会超出上限。请先收起部分宠物。', ' pinned, and this group would exceed the limit. Unpin a few pets first.'));
+      return;
+    }
+  }
+  var message = allPinned
+    ? tr('已收起「', 'Unpinned “')+group.name+tr('」的 ', '” · ')+bots.length+tr(' 个桌面宠物', ' desktop pets')
+    : tr('已将「', 'Pinned “')+group.name+tr('」的 ', '” · ')+bots.length+tr(' 个宠物 Pin 到桌面', ' pets to the desktop');
+  setDesktopCompanionEnabled(next.length > 0, {pinnedBots:next,singleOnly:next.length === 1}, {
+    message:message,
+    busyMessage:tr('桌面宠物正在更新，请稍候', 'Desktop pets are updating. Try again in a moment.'),
+    focusGroup:group.id
+  });
 }
 
 function companionPetAvatarForBot(bot){
@@ -2167,13 +2222,19 @@ function applyDesktopCompanionStatus(value){
   };
   syncDisplayPreferences(); refreshCompanion(); renderSidebar();
 }
-function setDesktopCompanionEnabled(enabled, options){
-  if (!bridge || !bridge.setDesktopCompanion){ toast(tr("桌面伙伴需要在桌面版中开启", "Enable the desktop companion in the desktop app")); return; }
-  if (desktopCompanionBusy) return;
+function setDesktopCompanionEnabled(enabled, options, feedback){
+  feedback = feedback || {};
+  if (!bridge || !bridge.setDesktopCompanion){ toast(tr("桌面伙伴需要在桌面版中开启", "Enable the desktop companion in the desktop app")); return null; }
+  if (desktopCompanionBusy){
+    if (feedback.busyMessage) toast(feedback.busyMessage);
+    return null;
+  }
   desktopCompanionBusy = true; syncDisplayPreferences(); refreshCompanion();
-  Promise.resolve(bridge.setDesktopCompanion(!!enabled, options)).then(function(status){
+  return Promise.resolve(bridge.setDesktopCompanion(!!enabled, options)).then(function(status){
     applyDesktopCompanionStatus(status);
-    if (options && options.action === 'unpin'){
+    if (feedback.message){
+      toast(feedback.message);
+    } else if (options && options.action === 'unpin'){
       toast(tr("已收起该桌面宠物", "Unpinned desktop pet"));
     } else if (options && options.botId && enabled){
       var b = botById(options.botId);
@@ -2183,7 +2244,10 @@ function setDesktopCompanionEnabled(enabled, options){
     }
   }).catch(function(e){
     toast((e && e.message) || tr("桌面伙伴暂时无法打开", "Desktop companion is currently unavailable"));
-  }).then(function(){ desktopCompanionBusy = false; syncDisplayPreferences(); refreshCompanion(); });
+  }).then(function(){
+    desktopCompanionBusy = false; syncDisplayPreferences(); refreshCompanion();
+    if (feedback.focusGroup) focusGroupCompanion(feedback.focusGroup);
+  });
 }
 function setCompanionMode(value){
   state.companionMode = window.OpenBotCompanion.normalizeMode(value);
@@ -3524,6 +3588,15 @@ function renderBotSections(bots, renderRow, projection, listView){
     if(org.hiddenGroups.includes(group.id))return '';
     if(query && !members.length && !roomHomes.has(editable?group.id:''))return '';
     var id=esc(group.id), collapsed=group.collapsed===true;
+    var groupBots=editable?group.botIds.map(function(botId){return bots.find(function(bot){return bot.id===botId;});}).filter(Boolean):[];
+    var companionPinned=desktopCompanionGroupPinned(groupBots);
+    var companionCount=groupBots.length;
+    var companionDescription=companionPinned
+      ? tr('收起「','Unpin “')+group.name+tr('」的 ','” · ')+companionCount+tr(' 个桌面宠物',' desktop pets')
+      : tr('将「','Pin “')+group.name+tr('」的 ','” · ')+companionCount+tr(' 个宠物 Pin 到桌面',' pets to the desktop');
+    var companionToggle=editable && companionCount
+      ? '<button type="button" class="bot-group-companion" data-pin-sidebar-group-companions="'+id+'" data-group-companion-count="'+companionCount+'" aria-pressed="'+companionPinned+'" draggable="false" title="'+esc(companionDescription)+'" aria-label="'+esc(companionDescription)+'"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><rect x="1.8" y="2.5" width="9" height="6.4" rx="1.2"/><path d="M6.3 8.9v2.1M4.5 12.5h3.6M12.5 8.3v4.4M10.3 10.5h4.4"/></svg></button>'
+      : '';
     var layout=sidebarGroupLayout(org,group.id), nextLayout=layout==='grid'?'list':'grid';
     var layoutDescription=group.name+(layout==='grid'
       ? tr('：当前为网格布局，点击切换为列表布局',': grid layout. Click for list layout.')
@@ -3540,7 +3613,7 @@ function renderBotSections(bots, renderRow, projection, listView){
     var tiles=groupPins.map(function(id){return memberById.get(id);}).filter(Boolean);
     var tileHtml=tiles.length?'<div data-sidebar-pin-rail data-sidebar-sort-zone="group-pins" data-group-id="'+id+'" role="group" aria-label="'+esc(group.name+' · '+tr('组内置顶','Pinned in group'))+'">'+tiles.map(function(bot){return renderRow(bot,'group',group);}).join('')+'</div>':'';
     var rows=members.filter(function(bot){return !groupPins.includes(bot.id);});
-    return '<section class="bot-list-group'+(editable?'':' bot-list-group--ungrouped')+'" data-sidebar-sort-zone="group" data-group-id="'+(editable?id:'')+'" data-group-pinned="'+Boolean(group.pinned)+'" data-group-layout="'+layout+'"><div class="bot-group-heading-row"'+(editable?' draggable="true" data-group-drag="'+id+'"':'')+'><h3 class="bot-list-group-heading"><button type="button" data-collapse-sidebar-group="'+id+'" title="'+esc(label)+'" aria-label="'+esc(label)+'" aria-expanded="'+(!collapsed)+'"><span class="bot-group-chevron" aria-hidden="true"></span>'+pin+'<span class="bot-group-title">'+esc(group.name)+'</span></button></h3>'+layoutToggle+
+    return '<section class="bot-list-group'+(editable?'':' bot-list-group--ungrouped')+'" data-sidebar-sort-zone="group" data-group-id="'+(editable?id:'')+'" data-group-pinned="'+Boolean(group.pinned)+'" data-group-layout="'+layout+'"><div class="bot-group-heading-row"'+(editable?' draggable="true" data-group-drag="'+id+'"':'')+'><h3 class="bot-list-group-heading"><button type="button" data-collapse-sidebar-group="'+id+'" title="'+esc(label)+'" aria-label="'+esc(label)+'" aria-expanded="'+(!collapsed)+'"><span class="bot-group-chevron" aria-hidden="true"></span>'+pin+'<span class="bot-group-title">'+esc(group.name)+'</span></button></h3>'+companionToggle+layoutToggle+
       (editable?'<button type="button" class="bot-group-manage" aria-haspopup="menu" aria-expanded="false" data-edit-sidebar-group="'+id+'" aria-label="'+esc(tr('管理分组 ','Manage group ')+group.name)+'">⋯</button>':'')+'</div>'+
       (collapsed?'':tileHtml+rows.map(function(bot){return renderRow(bot,false,editable?group:null);}).join('')+(personal?'<div data-sidebar-room-slot="'+(editable?id:'')+'"></div>':''))+'</section>';
   }
@@ -3814,6 +3887,19 @@ function bindSidebarOrganization(){
       if(writeSidebarOrganization(org)){
         Array.from($('#bot-list').querySelectorAll('[data-toggle-sidebar-group-layout]')).find(function(el){return el.dataset.toggleSidebarGroupLayout===layoutGroupId;})?.focus({preventScroll:true});
       }
+      return;
+    }
+    var companionToggle=e.target.closest('[data-pin-sidebar-group-companions]');
+    if(companionToggle){
+      var companionGroupId=companionToggle.dataset.pinSidebarGroupCompanions,companionOrg=readSidebarOrganization();
+      var companionGroup=companionOrg.groups.find(function(g){return g.id===companionGroupId;});
+      if(!companionGroup)return;
+      var companionProjection=botScopeProjection(),companionAllowed=new Set(companionProjection.visibleBotIds||[]);
+      var companionHidden=new Set(normalizeHiddenBotIds(state.hiddenBotIds));
+      var companionBots=companionGroup.botIds.map(botById).filter(function(bot){
+        return bot && companionAllowed.has(bot.id) && !companionHidden.has(bot.id);
+      });
+      pinDesktopCompanionGroup(companionGroup,companionBots);
       return;
     }
     var act=e.target.closest('[data-sidebar-action]');if(!act)return;

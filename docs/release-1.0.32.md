@@ -8,10 +8,11 @@
 
 ## 版本边界
 
-1.0.32 是基于 1.0.31 正式版的窄范围 UI 修复版，解决用户实际看到的两个问题：
+1.0.32 是基于 1.0.31 正式版的窄范围 UI 修复版，解决用户实际看到的三个问题：
 
 1. 最左侧 app rail 压住设置页和部分内容。
 2. 已实现的小组矩阵/卡片布局没有进入 1.0.31，拖到 Bot 右侧不会变成卡片。
+3. 分组只能逐个 Pin 桌面宠物，不能把整个小组一次放到桌面。
 
 本版不重做导航信息架构，不覆盖 1.0.31 的暖会话、TaskReceipt、上下文治理、记忆迁移和右栏关联实现。
 
@@ -42,6 +43,15 @@
 - 空 lane 在排序起手时加入布局会导致行位置变化，现按 `scrollTop` 补偿，指针下的行不再跳动。
 - 紧凑 rail、大字号且存在活动 peer 时，Bot 行宽补到 58px，避免头像、远程信号和主 Bot 星标被 60px 侧栏裁切。
 
+### 整组 Pin 桌面宠物
+
+- 有成员的真实分组在标题行显示小型“投放桌面”按钮，按钮状态区分“Pin 本组”和“收起本组”；紧凑 rail 和“未分组”不显示该操作。
+- 点击后通过现有 `companion:set-enabled` 的 `pinnedBots` 原子路径一次提交全组，不循环调用单 Bot 接口，也不受 renderer 全局单飞锁影响。
+- 保留其他分组和单个 Bot 已 Pin 的宠物；再次点击只移除当前分组成员，其他桌面宠物继续保留。
+- 搜索只过滤侧栏行，不缩小“整组”的成员范围；Space 模式只处理当前空间实际可见的成员，不把其他空间的 Bot 带入桌面。
+- 桌面宠物最多 32 只。若整组加入后超限，本次不写入，并用汇总 toast 明确说明原因，不静默丢弃部分成员。
+- 成功和失败都只显示一条汇总反馈，不逐 Bot 弹 toast；批量状态在 reload 后恢复，键盘 Enter/空格可操作。
+
 ### 右栏与三视角
 
 - 代码审计确认 1.0.31 已包含 `workspacePerspectiveExperiment`、右栏关联、任务会话分类、bounded files、current/return anchor、file participation 和 native task sessions。
@@ -56,6 +66,7 @@
 - 分组列表/卡片切换与持久化。
 - 拖到 Bot 右侧进入卡片布局。
 - 卡片预览、持久化、列数响应式和紧凑 rail 回退。
+- 分组一键 Pin/收起整组桌面宠物、原子批量写入和 32 只上限保护。
 - 空 lane 起手补偿。
 - 紧凑大字号 peer 行宽修正。
 - 右栏/三视角 EX12–EX17 实包验收与右栏折叠持久化验收。
@@ -81,10 +92,11 @@
 | 门禁 | 结果 |
 | --- | --- |
 | 设置/弹层布局（`test/dialog-layout.e2e.js`） | 56 项通过，含 1440/1024/390 宽度、浅深色、rail 隐藏与焦点恢复 |
-| 侧栏排序与卡片矩阵（`test/sidebar-bot-sort.e2e.js`） | 通过，含 1/2/3 列、右侧落点、预览零写入、reload 持久化、普通 grid 边线、紧凑 rail |
+| 侧栏排序与卡片矩阵（`test/sidebar-bot-sort.e2e.js`） | 通过，含 1/2/3 列、右侧落点、预览零写入、reload 持久化、普通 grid 边线、紧凑 rail、整组 Pin/收起、搜索与 Space 成员范围、32 只边界 |
 | 侧栏手势（`test/sidebar-chat-gesture.e2e.js`） | 通过 |
 | 侧栏分组（`test/sidebar-bot-organization.e2e.js`） | 2 项通过 |
-| 侧栏头像尺寸（`test/sidebar-avatar-size.e2e.js`） | 20 项通过 |
+| 桌面宠物批量与恢复（`test/desktop-companion.test.js`） | 14 项通过 |
+| 侧栏头像尺寸（`test/sidebar-avatar-size.e2e.js`） | 52 项通过 |
 | 群聊布局（`test/sidebar-room-layout.e2e.js`） | 通过 |
 | 三视角实包（`test/unified-workspace-perspectives-acceptance.e2e.js`） | EX12–EX17 通过 |
 
@@ -98,6 +110,7 @@
 - `/private/tmp/openbot-dialog-evidence-Tc8uj4/14a-settings-narrow.png`
 - `/tmp/ob-group-grid.png`
 - `/tmp/ob-group-drop-preview.png`
+- `/Volumes/SanDisk/OpenBot/release-1.0.32-sidebar-matrix-20261108/evidence/group-pet-20261108.png`
 
 ## 构建与安装
 
