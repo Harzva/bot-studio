@@ -473,6 +473,9 @@ const os = require('os');
 
 const APP_NAME = 'OpenBot';
 let win = null;
+let startupSplash = null;
+let startupSplashTimer = null;
+let startupProgress = null;
 let store = null;
 let config = null;
 let appearance = null;
@@ -7214,6 +7217,85 @@ async function smokeMemoryMigration(shotPath) {
 }
 
 let browserWorkbench = null;
+const STARTUP_PROGRESS_COPY = {
+  checking: { title: '检查资料', detail: '确认备份位置、资料版本与恢复状态' },
+  waiting: { title: '完成上次退出的归档', detail: '归档完成后会自动进入 OpenBot' },
+  archiving: { title: '归档资料', detail: '正在复制聊天、Bot 与文件索引' },
+  verifying: { title: '校验归档完整性', detail: '确认备份内容与清单一致' },
+  publishing: { title: '写入完成回执', detail: '正在保存归档结果' },
+  ready: { title: '资料就绪', detail: '正在加载 Bot、会话与聊天记录' }
+};
+function reportStartupProgress(payload) {
+  if (!payload || typeof payload !== 'object') return;
+  const copy = STARTUP_PROGRESS_COPY[payload.phase];
+  if (copy) payload = { ...copy, ...payload };
+  startupProgress = payload;
+  if (!startupSplash || startupSplash.isDestroyed() || startupSplash.webContents.isDestroyed()) return;
+  const script = 'window.__openbotStartupProgress && window.__openbotStartupProgress(' + JSON.stringify(payload) + ');';
+  startupSplash.webContents.executeJavaScript(script, true).catch(() => {});
+}
+
+function scheduleStartupSplash() {
+  if (startupSplash || startupSplashTimer) return;
+  const configuredDelay = Number(process.env.OPENBOT_STARTUP_SPLASH_DELAY_MS);
+  const delay = Number.isFinite(configuredDelay) ? Math.max(0, Math.min(5000, configuredDelay)) : 250;
+  startupSplashTimer = setTimeout(() => {
+    startupSplashTimer = null;
+    if (startupSplash) return;
+    startupSplash = new BrowserWindow({
+      width: 460,
+      height: 280,
+      frame: false,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      hasShadow: true,
+      roundedCorners: true,
+      show: false,
+      center: true,
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#161719' : '#f5f5f6',
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        devTools: false
+      }
+    });
+    const splash = startupSplash;
+    splash.setMenuBarVisibility(false);
+    splash.once('ready-to-show', () => {
+      if (startupSplash !== splash || splash.isDestroyed()) return;
+      splash.showInactive();
+      if (startupProgress) reportStartupProgress(startupProgress);
+    });
+    splash.webContents.once('did-finish-load', () => {
+      if (startupProgress) reportStartupProgress(startupProgress);
+    });
+    splash.on('closed', () => {
+      if (startupSplash === splash) startupSplash = null;
+    });
+    splash.loadFile(path.join(__dirname, 'renderer', 'startup-recovery.html')).catch(error => {
+      console.warn('启动进度窗加载失败：' + (error && error.message || error));
+      if (startupSplash === splash) dismissStartupSplash();
+    });
+  }, delay);
+  startupSplashTimer.unref?.();
+}
+
+function dismissStartupSplash() {
+  if (startupSplashTimer) {
+    clearTimeout(startupSplashTimer);
+    startupSplashTimer = null;
+  }
+  const splash = startupSplash;
+  startupSplash = null;
+  if (splash && !splash.isDestroyed()) splash.close();
+}
+
 function createWindow() {
   const state = ensureOnScreen(loadState());
   const smokeTheme = process.env.GROKBOT_SMOKE_THEME;
@@ -7256,7 +7338,12 @@ function createWindow() {
   for (const event of ['show', 'hide', 'minimize', 'restore']) workbenchWindow.on(event, notifyWindowVisibility);
   workbenchWindow.webContents.on('did-finish-load', notifyWindowVisibility);
 
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => {
+    win.show();
+    dismissStartupSplash();
+  });
+  win.webContents.once('did-fail-load', dismissStartupSplash);
+  win.webContents.once('render-process-gone', dismissStartupSplash);
   win.on('hide', () => browserWorkbench?.detachAll());
   win.on('minimize', () => browserWorkbench?.detachAll());
   win.on('close', event => {
@@ -7356,9 +7443,12 @@ function createWindow() {
 
 app.whenReady().then(async () => {
   if (!ownsInstanceLock) return;
+  scheduleStartupSplash();
+  app.on('before-quit', dismissStartupSplash);
   try { recoverProfileTransaction(app.getPath('userData')); }
   catch (_) {
     profileWriteBlocked = true;
+    dismissStartupSplash();
     dialog.showErrorBox(uiText('OpenBot 配置需要恢复', 'OpenBot Profile Recovery Required'), uiText('配置迁移尚未安全恢复，未启动 Bot 或渠道。请保留数据目录并联系维护者检查迁移日志。', 'Profile migration could not be recovered safely. Bots and channels have not started. Keep your data directory and ask a maintainer to inspect the migration log.'));
     app.quit();
     return;
@@ -7366,12 +7456,15 @@ app.whenReady().then(async () => {
   unifiedProfileStartupFence = true;
   try {
     await prepareUnifiedProfile({ home: app.getPath('userData'),
+      onProgress: reportStartupProgress,
       isBoundaryHeld: () => ownsInstanceLock && unifiedProfileStartupFence && !store && !shutdownStarted });
+    reportStartupProgress({ phase: 'checking', title: '准备界面', detail: '检查工作空间与版本状态' });
     await prepareWorkspacePlanReset({ home: app.getPath('userData'), requireExternalBackup: true,
       isBoundaryHeld: () => ownsInstanceLock && unifiedProfileStartupFence && !store && !shutdownStarted });
   } catch (error) {
     profileWriteBlocked = true;
     unifiedProfileStartupFence = false;
+    dismissStartupSplash();
     dialog.showErrorBox('OpenBot 资料需要核查 / Profile recovery required',
       '备份、空间重置或版本检查未完成，尚未启动业务写入。请保留原资料目录、备份位置配置和对应恢复归档。\n' + error.message);
     app.quit(); return;
@@ -8041,6 +8134,7 @@ app.whenReady().then(async () => {
   powerMonitor.on('suspend', () => projectWatchDesktop?.invalidate({ kind: 'host_suspend' }));
   powerMonitor.on('resume', () => projectWatchDesktop?.invalidate({ kind: 'host_resume' }));
   buildMenu();
+  reportStartupProgress({ phase: 'ready', title: '正在打开 OpenBot', detail: '加载会话、Bot 与布局' });
   createWindow();
   desktopCompanion.restore();
   // The owner CLI bridge is a convenience entry: desktop stays fully usable

@@ -26,6 +26,10 @@ const RUNTIME_ENTRIES = new Set(['Cache','Code Cache','GPUCache','DawnCache','Da
 const VERSIONS = { 'unified-workspace/workspace.db': [1, 2], 'unified-workspace/file-index/file-identities.sqlite': [1],
   'unified-workspace/file-index/file-content-index.sqlite': [2] };
 const fail = (code,message) => { throw Object.assign(new Error(message),{code}); };
+function reportProgress(onProgress,payload) {
+  if (typeof onProgress !== 'function') return;
+  try { onProgress(payload); } catch (_) { /* Progress is advisory and never gates recovery. */ }
+}
 function processIdentity(pid = process.pid) {
   const boot = hostBoot ||= process.platform === 'darwin' ? execFileSync('/usr/sbin/sysctl', ['-n','kern.bootsessionuuid'], { encoding:'utf8',timeout:1500 }).trim()
     : fs.readFileSync('/proc/sys/kernel/random/boot_id','utf8').trim();
@@ -93,7 +97,7 @@ async function confirmedPendingArchive(home,pending) {
   if(!pending.archiveDirectory||marker?.lastPostUpgradeArchive!==pending.archiveDirectory)fail('UW_PROFILE_RECOVERY_REQUIRED','退出归档回执与资料标记不一致');
   await verifyArchive({archiveDirectory:pending.archiveDirectory});return pending;
 }
-async function finishPendingProfileArchive({home,archiveRoot,isBoundaryHeld,expectedNonce}={}) {
+async function finishPendingProfileArchive({home,archiveRoot,isBoundaryHeld,expectedNonce,onProgress}={}) {
   home=fs.realpathSync(home);const root=archiveDirectory(home,archiveRoot);
   let pending=pendingArchive(home,root);
   if(!pending)return null;
@@ -102,6 +106,7 @@ async function finishPendingProfileArchive({home,archiveRoot,isBoundaryHeld,expe
   if(pending.status==='complete')return confirmedPendingArchive(home,pending);
   if(parentAlive(pending.parent))fail('UW_PROFILE_ARCHIVE_PENDING','原桌面进程尚未退出，持久浏览器资料尚不能归档');
   if(typeof isBoundaryHeld!=='function'||isBoundaryHeld()!==true)fail('HOST_WRITE_FENCE_REQUIRED','恢复退出归档需要宿主启动栅栏');
+  reportProgress(onProgress,{phase:'waiting',title:'完成上次退出的归档',detail:'归档完成后会自动进入 OpenBot，不会修改聊天、Bot 或文件'});
   const deadline=Date.now()+15000;let lock;
   while(!lock){
     pending=pendingArchive(home,root);assertPendingNonce(pending,expectedNonce);if(pending.status==='complete')return confirmedPendingArchive(home,pending);
@@ -113,7 +118,7 @@ async function finishPendingProfileArchive({home,archiveRoot,isBoundaryHeld,expe
     pending=pendingArchive(home,root);assertPendingNonce(pending,expectedNonce);if(pending.status==='complete')return confirmedPendingArchive(home,pending);
     if(parentAlive(pending.parent)||isBoundaryHeld()!==true)fail('HOST_WRITE_FENCE_REQUIRED','退出归档写入栅栏已失效');
     writePending(home,root,{...pending,status:'archiving',worker:processIdentity(),attemptedAt:new Date().toISOString()});
-    const result=await archiveUnifiedProfileOnClose({home,archiveRoot:root,isBoundaryHeld:()=>held&&isBoundaryHeld()===true});
+    const result=await archiveUnifiedProfileOnClose({home,archiveRoot:root,isBoundaryHeld:()=>held&&isBoundaryHeld()===true,onProgress});
     if(!result.archiveDirectory)fail('UW_PROFILE_RECOVERY_REQUIRED','退出归档未生成资料包');
     const complete={...pending,status:'complete',archiveDirectory:result.archiveDirectory,finishedAt:new Date().toISOString()};writePending(home,root,complete);return complete;
   }catch(error){if(pending?.nonce===expectedNonce&&pendingArchive(home,root)?.nonce===expectedNonce)writePending(home,root,{...pending,status:'failed',failedAt:new Date().toISOString(),error:{code:error.code||'UW_ARCHIVE_FAILED',message:String(error.message).slice(0,1000)}});throw error;}
@@ -199,7 +204,7 @@ function businessInventory(home, { excludeOrganizationLock = false } = {}) {
   includePaths.forEach(walk);
   return {includePaths,excluded,sqlite,schemas:{profile:'openbot-unified-compatible/1',...schemas},revisions};
 }
-async function archiveAtBoundary({home,phase,isBoundaryHeld,kind,archiveRoot,excludeOrganizationLock=false}) {
+async function archiveAtBoundary({home,phase,isBoundaryHeld,kind,archiveRoot,excludeOrganizationLock=false,onProgress}) {
   if(!path.isAbsolute(home)||!['startup','shutdown'].includes(phase)||typeof isBoundaryHeld!=='function'||isBoundaryHeld()!==true)fail('HOST_WRITE_FENCE_REQUIRED','必须由已停止业务写入的桌面宿主持有资料栅栏');
 home=fs.realpathSync(home);const location=backupLocation.resolveBackupLocation(home,archiveRoot);location.assertCurrent();
   const inventory=businessInventory(home,{excludeOrganizationLock});
@@ -208,7 +213,7 @@ home=fs.realpathSync(home);const location=backupLocation.resolveBackupLocation(h
   const epoch=crypto.randomUUID(),destination=path.join(archiveRoot,kind+'-'+Date.now()+'-'+epoch.slice(0,8));
   let held=true;
   try{
-    const result=await createWorkspaceArchive({destination,kind,sources:[{name:'profile',path:home,includePaths:inventory.includePaths,sqlite:inventory.sqlite,...(excludeOrganizationLock?{excludeOrganizationLock:true}:{})}],
+    const result=await createWorkspaceArchive({destination,kind,onProgress,sources:[{name:'profile',path:home,includePaths:inventory.includePaths,sqlite:inventory.sqlite,...(excludeOrganizationLock?{excludeOrganizationLock:true}:{})}],
       withWriteFence:async callback=>callback({epoch,assertHeld:()=>{storage.assertCurrent();return held&&isBoundaryHeld()===true;},readState:()=>{
         const current=businessInventory(home,{excludeOrganizationLock});
         return {epoch,schemas:current.schemas,revisions:{...current.revisions,selectedEntries:sha(current.includePaths)}};
@@ -216,29 +221,36 @@ home=fs.realpathSync(home);const location=backupLocation.resolveBackupLocation(h
     return {...result,phase,excluded:inventory.excluded,selectedEntries:inventory.includePaths};
   }catch(error){storage.assertCurrent();throw error;}finally{held=false;}
 }
-async function prepareUnifiedProfile({home,isBoundaryHeld,archiveRoot}) {
+async function prepareUnifiedProfile({home,isBoundaryHeld,archiveRoot,onProgress}) {
   // Resolve configured storage before creating even a new profile directory.
+  reportProgress(onProgress,{phase:'checking',title:'检查资料',detail:'确认备份位置、资料版本与恢复状态'});
   const location=backupLocation.resolveBackupLocation(home,archiveRoot);location.assertCurrent();
   fs.mkdirSync(home,{recursive:true,mode:0o700});home=fs.realpathSync(home);
   const root=location.root;
-  if(fs.existsSync(path.join(root,PENDING)))await finishPendingProfileArchive({home,archiveRoot:root,isBoundaryHeld});
+  if(fs.existsSync(path.join(root,PENDING)))await finishPendingProfileArchive({home,archiveRoot:root,isBoundaryHeld,onProgress});
   const marker=readMarker(home);
   businessInventory(home); // Refuse future workspace schemas before any writer.
   if(marker){
-    if(marker.preUpgradeArchive)await verifyArchive({archiveDirectory:marker.preUpgradeArchive});
+    if(marker.preUpgradeArchive){
+      reportProgress(onProgress,{phase:'verifying',title:'校验恢复归档',detail:'确认升级前资料仍然完整'});
+      await verifyArchive({archiveDirectory:marker.preUpgradeArchive});
+    }
+    reportProgress(onProgress,{phase:'ready',title:'资料就绪',detail:'正在加载 Bot、会话与聊天记录'});
     return {status:'existing',marker};
   }
-  const archive=await archiveAtBoundary({home,phase:'startup',isBoundaryHeld,kind:'backup',archiveRoot});
+  const archive=await archiveAtBoundary({home,phase:'startup',isBoundaryHeld,kind:'backup',archiveRoot,onProgress});
   const next={schema:'openbot.unified-profile/1',preparedAt:new Date().toISOString(),preUpgradeArchive:archive.empty?null:archive.archiveDirectory||archive.destination,
     originalBusinessEntries:archive.selectedEntries||[],excludedRuntimeEntries:archive.excluded,projection:'stable-sidecar-source-references'};
-  location.assertCurrent();atomicWrite(path.join(home,MARKER),next);return {status:'prepared',marker:next,archive};
+  location.assertCurrent();atomicWrite(path.join(home,MARKER),next);
+  reportProgress(onProgress,{phase:'ready',title:'资料就绪',detail:'正在加载 Bot、会话与聊天记录'});
+  return {status:'prepared',marker:next,archive};
 }
-async function archiveUnifiedProfileOnClose({home,isBoundaryHeld,archiveRoot,afterExit=false}) {
+async function archiveUnifiedProfileOnClose({home,isBoundaryHeld,archiveRoot,afterExit=false,onProgress}) {
   const location=backupLocation.resolveBackupLocation(home,archiveRoot);location.assertCurrent();
   if(!fs.existsSync(path.join(home,'unified-workspace','workspace.db')))return {status:'unused'};
   const marker=readMarker(home);if(!marker)fail('UW_PROFILE_RECOVERY_REQUIRED','缺少升级前恢复记录');
   if(afterExit)return queueProfileArchiveAfterExit({home,archiveRoot,isBoundaryHeld});
-  const result=await archiveAtBoundary({home,phase:'shutdown',isBoundaryHeld,kind:'post-upgrade',archiveRoot});
+  const result=await archiveAtBoundary({home,phase:'shutdown',isBoundaryHeld,kind:'post-upgrade',archiveRoot,onProgress});
   location.assertCurrent();atomicWrite(path.join(home,MARKER),{...marker,lastPostUpgradeArchive:result.archiveDirectory||result.destination,lastArchivedAt:new Date().toISOString()});
   return result;
 }

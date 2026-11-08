@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenBot 正在启动</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f5f6;
+    --card: #ffffff;
+    --text: #1c1c1e;
+    --muted: #6b6d72;
+    --line: rgba(20, 20, 22, .09);
+    --track: rgba(20, 20, 22, .08);
+    --accent: #4f46e5;
+    --accent-soft: rgba(79, 70, 229, .12);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161719;
+      --card: #202124;
+      --text: #f4f4f5;
+      --muted: #a2a5ab;
+      --line: rgba(255, 255, 255, .09);
+      --track: rgba(255, 255, 255, .10);
+      --accent: #8b87ff;
+      --accent-soft: rgba(139, 135, 255, .16);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: grid;
+    place-items: center;
+    background: var(--bg);
+    color: var(--text);
+    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -webkit-user-select: none;
+    user-select: none;
+    overflow: hidden;
+  }
+  .card {
+    width: 100%;
+    height: 100%;
+    padding: 26px 28px 22px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .02em;
+    color: var(--muted);
+  }
+  .mark {
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    background: var(--accent-soft);
+    border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+    display: grid;
+    place-items: center;
+  }
+  .mark::before {
+    content: "";
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    border: 2px solid var(--accent);
+  }
+  h1 {
+    margin: 0;
+    font-size: 17px;
+    line-height: 1.35;
+    font-weight: 600;
+    letter-spacing: -.01em;
+  }
+  .detail {
+    margin: -6px 0 0;
+    min-height: 36px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .track {
+    position: relative;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--track);
+    overflow: hidden;
+  }
+  .bar {
+    height: 100%;
+    width: 0%;
+    border-radius: inherit;
+    background: var(--accent);
+    transition: width .25s cubic-bezier(.2, .8, .2, 1);
+  }
+  .track.indeterminate .bar {
+    width: 38%;
+    animation: slide 1.35s cubic-bezier(.45, 0, .55, 1) infinite;
+  }
+  .track.verifying .bar {
+    width: 100%;
+    opacity: .5;
+    animation: breathe 1.6s ease-in-out infinite;
+  }
+  @keyframes slide {
+    0% { transform: translateX(-110%); }
+    100% { transform: translateX(300%); }
+  }
+  @keyframes breathe {
+    0%, 100% { opacity: .35; }
+    50% { opacity: .85; }
+  }
+  .meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 11.5px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .hint {
+    margin-top: auto;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .track.indeterminate .bar, .track.verifying .bar { animation: none; }
+    .bar { transition: none; }
+  }
+</style>
+</head>
+<body>
+<main class="card" role="status" aria-live="polite">
+  <div class="brand"><span class="mark" aria-hidden="true"></span>OpenBot</div>
+  <h1 id="title">正在准备 OpenBot</h1>
+  <p class="detail" id="detail">检查资料与归档状态…</p>
+  <div class="track indeterminate" id="track"><div class="bar" id="bar"></div></div>
+  <div class="meta"><span id="stage">启动检查</span><span id="elapsed">已用 0 秒</span></div>
+  <div class="hint">不会修改你的聊天、Bot、文件或备份。</div>
+</main>
+<script>
+  (function () {
+    var startedAt = Date.now();
+    var state = { phase: 'checking', processedFiles: 0, totalFiles: 0, processedBytes: 0, totalBytes: 0 };
+    var title = document.getElementById('title');
+    var detail = document.getElementById('detail');
+    var track = document.getElementById('track');
+    var bar = document.getElementById('bar');
+    var stage = document.getElementById('stage');
+    var elapsed = document.getElementById('elapsed');
+
+    function formatBytes(bytes) {
+      if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
+      var units = ['B', 'KB', 'MB', 'GB'];
+      var value = bytes, index = 0;
+      while (value >= 1024 && index < units.length - 1) { value /= 1024; index += 1; }
+      return (value >= 100 || index === 0 ? Math.round(value) : value.toFixed(1)) + ' ' + units[index];
+    }
+
+    function renderElapsed() {
+      var seconds = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
+      elapsed.textContent = '已用 ' + seconds + ' 秒';
+    }
+
+    function render() {
+      var percent = state.totalFiles > 0 ? Math.min(100, Math.round(state.processedFiles / state.totalFiles * 100)) : 0;
+      if (state.phase === 'archiving' && state.totalFiles > 0) {
+        track.classList.remove('indeterminate', 'verifying');
+        bar.style.width = percent + '%';
+        stage.textContent = percent + '% · ' + state.processedFiles + '/' + state.totalFiles + ' 个文件';
+        detail.textContent = '正在归档 ' + formatBytes(state.processedBytes) + ' / ' + formatBytes(state.totalBytes) + '，请不要退出 OpenBot。';
+      } else if (state.phase === 'verifying') {
+        track.classList.remove('indeterminate');
+        track.classList.add('verifying');
+        bar.style.width = '100%';
+        stage.textContent = state.totalFiles > 0 ? '校验中 · ' + state.totalFiles + ' 个文件' : '校验归档完整性';
+      } else if (state.phase === 'publishing') {
+        track.classList.remove('indeterminate');
+        track.classList.add('verifying');
+        bar.style.width = '100%';
+        stage.textContent = '正在发布归档';
+      } else if (state.phase === 'ready') {
+        track.classList.remove('indeterminate', 'verifying');
+        bar.style.width = '100%';
+        stage.textContent = '资料就绪';
+      } else if (state.phase === 'waiting') {
+        track.classList.add('indeterminate');
+        track.classList.remove('verifying');
+        bar.style.width = '';
+        stage.textContent = '等待上次退出归档完成';
+      } else {
+        track.classList.add('indeterminate');
+        track.classList.remove('verifying');
+        bar.style.width = '';
+        stage.textContent = '启动检查';
+      }
+      renderElapsed();
+    }
+
+    window.__openbotStartupProgress = function (payload) {
+      if (!payload || typeof payload !== 'object') return;
+      state = Object.assign(state, payload);
+      if (payload.title) title.textContent = payload.title;
+      if (payload.detail) detail.textContent = payload.detail;
+      render();
+    };
+
+    setInterval(renderElapsed, 500);
+    render();
+  }());
+</script>
+</body>
+</html>
