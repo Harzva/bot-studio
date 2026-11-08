@@ -1,0 +1,106 @@
+# OpenBot 1.0.32 发布记录
+
+日期：2026-11-08
+版本：`1.0.32`
+分支：`fix/1.0.32-sidebar-matrix`
+源码树：`/Volumes/SanDisk/OpenBot/release-1.0.32-sidebar-matrix-20261108/source`
+基线：`7216c69`（`v1.0.31`）
+
+## 版本边界
+
+1.0.32 是基于 1.0.31 正式版的窄范围 UI 修复版，解决用户实际看到的两个问题：
+
+1. 最左侧 app rail 压住设置页和部分内容。
+2. 已实现的小组矩阵/卡片布局没有进入 1.0.31，拖到 Bot 右侧不会变成卡片。
+
+本版不重做导航信息架构，不覆盖 1.0.31 的暖会话、TaskReceipt、上下文治理、记忆迁移和右栏关联实现。
+
+## 修复与新增
+
+### 设置页与 app rail 层级
+
+- `#modal-mask/#set-mask/#ctx-mask/#agent-mask/#task-mask/#node-mask` 的层级由 `50` 提到 `80`，高于 52px app rail 的 `65`。
+- 打开设置时给 `#app-rail` 加 `inert`、`aria-hidden` 和 `body.settings-open`，rail 让出窗口最左侧；关闭时按顺序恢复 rail，再把焦点还给 `#btn-settings`。
+- 不只设置页受益，其他 modal 也不会再被 rail 压住 52px。
+
+### 分组列表/卡片布局
+
+- organization 增加 `groupLayouts`，键为分组 ID 和 `@ungrouped`，值只接受 `list`/`grid`；缺省仍是 `list`，升级后不会自动把现有分组变成卡片。
+- 分组标题行增加 24×24 布局切换按钮，点击后写入并保持焦点；删除分组时清理对应布局，最多保留 500 项。
+- 卡片列数跟随现有 `sidebar-controls` 容器查询：窄于一列阈值时 1 列，169–299px 两列，≥300px 三列；紧凑 rail 始终是单列图标导航。
+
+### 拖到 Bot 右侧变卡片
+
+- 仅对非紧凑、列表布局、行宽至少 180px 的分组启用最右 58px 落点。
+- 悬停时返回 `{position:'after', layout:'grid', edge:'right', layoutChange:true}`，分组显示卡片背景，目标行显示虚线卡片槽。
+- 拖动 ghost 变形为小卡片并显示 Bot 名称与“松开以卡片排列”提示；预览期间不写 organization。
+- 松手后才写入 `groupLayouts[groupId]='grid'` 与新的 order，reload 后保持。
+- 普通多列 grid 的左/右插入仍使用普通边线，不出现卡片槽或 ghost 变形。
+
+### 拖动稳定性与紧凑大字号
+
+- 空 lane 在排序起手时加入布局会导致行位置变化，现按 `scrollTop` 补偿，指针下的行不再跳动。
+- 紧凑 rail、大字号且存在活动 peer 时，Bot 行宽补到 58px，避免头像、远程信号和主 Bot 星标被 60px 侧栏裁切。
+
+### 右栏与三视角
+
+- 代码审计确认 1.0.31 已包含 `workspacePerspectiveExperiment`、右栏关联、任务会话分类、bounded files、current/return anchor、file participation 和 native task sessions。
+- 1.0.32 补齐 EX17 实包验收：BOT 视角右栏自动显示 tasks/files 两类关联；右栏可用单个 Related 按钮收起/恢复；折叠状态写入空间偏好并在视角轮换后保持。
+- 三视角实验仍是显式开关，默认关闭。本版不改默认导航，避免未授权地改变现有用户的工作路径。
+
+## 功能盘点
+
+### 本轮已合入
+
+- 设置页 rail 遮挡修复。
+- 分组列表/卡片切换与持久化。
+- 拖到 Bot 右侧进入卡片布局。
+- 卡片预览、持久化、列数响应式和紧凑 rail 回退。
+- 空 lane 起手补偿。
+- 紧凑大字号 peer 行宽修正。
+- 右栏/三视角 EX12–EX17 实包验收与右栏折叠持久化验收。
+
+### 已存在，不改默认
+
+- 三视角联动（实验，设置中显式开启）。
+- 右栏 Sessions/Files 关联、bounded files、返回锚点、文件参与记录。
+- 聊天记录 rail + preview + latest。
+
+### 本轮不混入
+
+- 旧侧栏“更多”收纳菜单：与 1.0.31 的独立 app rail 信息架构冲突，恢复会造成两套工具栏。
+- Classic/Dynamic 侧栏视觉切换：1.0.31 已主动下线，恢复需产品确认。
+- 聊天历史目录面板：1.0.31 已主动移除，恢复需产品确认。
+- 任务 HTML artifact 安全预览：需要主进程文件映射、令牌、`openbot-preview` 协议、CSP、导航拦截、持久化和 benchmark 绑定整链移植，禁止只接 renderer 卡片。
+- GrokBot fleet 导入：独立离线转换器，适合单独 PR。
+- 空间队长管理记忆/切换 leader：权限面变更，需独立验收。
+- 跨 Bot 消息幂等与 thread 绑定：作为 1.0.33 hardening。
+
+## 验收
+
+| 门禁 | 结果 |
+| --- | --- |
+| 设置/弹层布局（`test/dialog-layout.e2e.js`） | 56 项通过，含 1440/1024/390 宽度、浅深色、rail 隐藏与焦点恢复 |
+| 侧栏排序与卡片矩阵（`test/sidebar-bot-sort.e2e.js`） | 通过，含 1/2/3 列、右侧落点、预览零写入、reload 持久化、普通 grid 边线、紧凑 rail |
+| 侧栏手势（`test/sidebar-chat-gesture.e2e.js`） | 通过 |
+| 侧栏分组（`test/sidebar-bot-organization.e2e.js`） | 2 项通过 |
+| 侧栏头像尺寸（`test/sidebar-avatar-size.e2e.js`） | 20 项通过 |
+| 群聊布局（`test/sidebar-room-layout.e2e.js`） | 通过 |
+| 三视角实包（`test/unified-workspace-perspectives-acceptance.e2e.js`） | EX12–EX17 通过 |
+
+三视角证据：
+
+`/Volumes/SanDisk/OpenBot/workspace-perspectives-20261108/evidence/perspectives-acceptance-20261108131037-16692`
+
+设置页与矩阵视觉证据：
+
+- `/private/tmp/openbot-dialog-evidence-Tc8uj4/02-general-settings.png`
+- `/private/tmp/openbot-dialog-evidence-Tc8uj4/14a-settings-narrow.png`
+- `/tmp/ob-group-grid.png`
+- `/tmp/ob-group-drop-preview.png`
+
+## 构建与安装
+
+- 构建根固定 SanDisk：`/Volumes/SanDisk/OpenBot/release-1.0.32-sidebar-matrix-20261108/`
+- 构建前更新 UI 基线并完成独立复核；构建、候选包实包验收和正式安装回执在完成后追加。
+- 不覆盖 `v1.0.31` 标签、正式版回退备份或真实用户资料。

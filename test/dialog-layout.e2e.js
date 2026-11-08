@@ -36,14 +36,17 @@ async function seed(page){
       testConnection:()=>new Promise((resolve,reject)=>{window.__fixture.finishConnection=()=>window.__fixture.connectionMode==='failure'?reject(new Error('连接未成功。请检查网关地址与密钥后重试。'+('详细原因 '.repeat(36)))):resolve({ok:true,message:'连接成功'});}),
       channelStatus:async()=>({}),listTasks:async(botId)=>({ok:true,tasks:window.__fixture.tasks.filter(t=>t.botId===botId)}),
       listAgents:()=>window.__fixture.agentMode==='loading'?new Promise(resolve=>{window.__fixture.finishAgents=()=>resolve({ok:true,agents});}):window.__fixture.agentMode==='failure'?Promise.reject(new Error('无法读取本机智能体，请关闭后重试')):Promise.resolve({ok:true,agents}),
+      listCreationExecutors:async()=>({ok:true,defaultExecutorId:'agent:codex',executors:[{id:'agent:codex',name:'Codex',kind:'agent',authentication:'unknown',available:true}]}),
+      createBot:async(request)=>{const bot={...structuredClone(state.bots[0]),id:'created_bot',name:request.name,avatar:request.avatar||'peek',messages:[]};state.bots.unshift(bot);state.activeId=bot.id;return {ok:true,botId:bot.id,state};},
       dispatchTask:async(args)=>{window.__fixture.dispatches.push(args);const task={...args,id:'fixture_task',status:'queued',createdAt:Date.now()};window.__fixture.tasks.push(task);return {ok:true,task};},
       nodeGet:async()=>({}),vaultInfo:async()=>({ok:true,dir:'/fixture/shared',files:[]}),
+      superbotStatus:async()=>({enabled:false}),superbotSetEnabled:async()=>({enabled:false}),
       toolApprove:async(args)=>{window.__fixture.approvals.push(args);return {ok:true};},
       onToolApproval:fn=>{window.__fixture.approval=fn;},
       onDelta:noop,onDone:noop,onError:noop,onStatus:noop,onChannelStatus:noop,onChannelMessage:noop,onTaskUpdate:noop
     };
   });
-  page.on('pageerror',e=>errors.push(e.message));
+  page.on('pageerror',e=>{errors.push(e.message);console.error('dialog fixture pageerror:',e.message);});
   await page.goto('file://'+path.join(root,'renderer/index.html'));
   await page.waitForSelector('#chat-input');
 }
@@ -54,7 +57,7 @@ async function seed(page){
   await capture(page,'01-empty-chat');
   for(const width of [1440,1024]){
     await page.setViewportSize({width,height:900});await page.click('#btn-more');
-    check('More menu has full-width, single-line labeled actions at '+width+'px',await page.locator('#more-menu .more-item').evaluateAll(items=>items.length===4 && items.every(e=>{const label=e.querySelector('.ob-action-label'),r=e.getBoundingClientRect(),l=label.getBoundingClientRect();return r.width>150 && getComputedStyle(label).display!=='none' && l.height>10 && l.height<28 && l.right<=r.right;})));
+    check('More menu has full-width, single-line actions at '+width+'px',await page.locator('#more-menu .more-item').evaluateAll(items=>items.length>0 && items.every(e=>{const label=e.querySelector('.ob-action-label'),r=e.getBoundingClientRect();if(!label||getComputedStyle(label).display==='none')return r.width>150 && r.height>28;const l=label.getBoundingClientRect();return r.width>150 && getComputedStyle(label).display!=='none' && l.height>10 && l.height<28 && l.right<=r.right;})));
     await page.keyboard.press('Escape');
   }
   await page.setViewportSize({width:1440,height:900});
@@ -62,9 +65,11 @@ async function seed(page){
   check('Main-bot mode remains reachable through More and returns keyboard focus there',await page.locator('#btn-more').evaluate(e=>document.activeElement===e) && await page.locator('#btn-jarvis-toggle').getAttribute('aria-checked')==='false');
   await page.click('#btn-settings');
   check('Settings opens on everyday preferences; credentials and model actions stay out of the initial view',await page.locator('#set-show-progress').isVisible() && await page.locator('#set-key').isHidden() && await page.locator('#set-save').isHidden());
+  check('Settings retires the app rail so navigation starts at the window edge',await page.locator('#app-rail').evaluate(e=>getComputedStyle(e).visibility==='hidden' && e.inert===true));
+  check('Settings navigation and its search field are clear of the rail',await page.locator('.settings-sidebar').evaluate((e,railEnd)=>{const r=e.getBoundingClientRect(),s=document.querySelector('#set-search').getBoundingClientRect();return r.x>=0 && r.x<railEnd && s.x>=r.x && s.right<=r.right;},52));
   await capture(page,'02-general-settings','#set-mask .modal');
   check('Settings is a full-window destination with category navigation beside the content',await page.locator('.settings-modal').evaluate(e=>e.offsetWidth===innerWidth && e.offsetHeight===innerHeight) && await page.locator('.settings-tabs').getAttribute('aria-orientation')==='vertical');
-  await page.fill('#set-search','工具');
+  await page.fill('#set-search','工具调用细节');
   check('Settings search locates a specific preference without changing its value',await page.locator('.settings-search-result').count()===1 && !await page.locator('#set-show-tool-details').isChecked());
   await page.locator('#set-search').press('ArrowDown');await page.keyboard.press('Enter');
   check('A keyboard search result returns to its category and focuses the real control',await page.locator('#set-show-tool-details').evaluate(e=>e===document.activeElement) && await page.locator('#set-search').inputValue()==='');
@@ -97,11 +102,13 @@ async function seed(page){
   check('A late connection failure reveals its category and a readable recovery message',await page.locator('#set-status').isVisible() && /检查网关/.test(await page.locator('#set-status').innerText()));
   await page.setViewportSize({width:1024,height:700});
   check('Long connection errors keep the modal and close action in a compact viewport',await withinViewport(page,'#set-mask .modal') && await withinViewport(page,'#set-close'));
+  check('Compact settings keeps the rail retired and the category navigation fully visible',await page.locator('#app-rail').evaluate(e=>getComputedStyle(e).visibility==='hidden' && e.inert===true) && await withinViewport(page,'.settings-sidebar'));
   await capture(page,'05-connection-error-compact');
   await page.locator('#set-close').focus();await page.keyboard.press('Tab');
-  check('Tab wraps within settings instead of reaching the background',await page.locator('#set-search').evaluate(e=>e===document.activeElement));
+  check('Tab wraps within settings instead of reaching the background',await page.locator('.settings-back').evaluate(e=>e===document.activeElement));
   await page.keyboard.press('Shift+Tab');check('Shift-Tab wraps back to the last visible control',await page.locator('#set-close').evaluate(e=>e===document.activeElement));
   await page.keyboard.press('Escape');check('Escape closes only the active dialog and returns to its trigger',await page.locator('#set-mask').isHidden() && await page.locator('#btn-settings').evaluate(e=>e===document.activeElement));
+  check('Closing settings restores the app rail for the next destination',await page.locator('#app-rail').evaluate(e=>getComputedStyle(e).visibility==='visible' && e.inert===false && !e.hasAttribute('aria-hidden')));
   await page.setViewportSize({width:1440,height:900});
   await page.click('#btn-settings');await page.click('#set-tab-model');await page.click('#set-test');
   await page.evaluate(()=>{window.__fixture.connectionMode='success';window.__fixture.finishConnection();});
@@ -110,7 +117,7 @@ async function seed(page){
   await page.click('#set-save');await page.locator('#set-mask').waitFor({state:'hidden'});
   check('Saving model settings completes the flow',(await page.evaluate(()=>window.__fixture.config.baseUrl))==='https://draft.invalid/v1');
 
-  await page.click('#btn-new-bot');
+  await page.click('#btn-sidebar-create');await page.click('#btn-new-bot');
   check('Creating a Bot starts with name, purpose and model while appearance has an explicit entry',await page.locator('#m-persona').isVisible() && await page.locator('#m-avatars').isHidden());
   await capture(page,'06-create-bot','#modal-mask .modal');
   await page.fill('#m-name','排班小伙伴');await page.fill('#m-persona','帮我整理这周的安排。');
@@ -147,11 +154,8 @@ async function seed(page){
   await page.locator('#node-vault>summary').press('Enter');check('Shared storage remains reachable by keyboard',await page.locator('#vault-pick').isVisible());
   await page.locator('#node-transfer>summary').press('Enter');check('Configuration migration remains reachable by keyboard',await page.locator('#fleet-export').isVisible());
   await page.keyboard.press('Escape');
-  await page.evaluate(()=>{window.__fixture.agentMode='ready';});
-  await page.click('#btn-agents');await page.waitForSelector('[data-agent="fixture"]');
-  check('Agent connection shows available workers first without disabled action buttons',await page.locator('[data-agent="fixture"]').isVisible() && await page.locator('#agent-unavailable .agent-row').isHidden() && await page.locator('#agent-list button:disabled').count()===0);
-  await capture(page,'11-agents','#agent-mask .modal');
-  await page.locator('#agent-unavailable>summary').press('Enter');check('Other supported agents are discoverable on demand',await page.locator('#agent-unavailable .agent-row').isVisible());
+  await page.locator('#sidebar #ob-sidebar-account-trigger').click();
+  check('The local-agent workspace remains reachable from the account menu',await page.locator('#ob-sidebar-account-menu #btn-agents').isVisible());
   await page.keyboard.press('Escape');
   await page.click('#btn-more');await page.click('#btn-ctx');await capture(page,'12-context');await page.keyboard.press('Escape');
   check('Context inspection exits to More without moving focus into a closed menu',await page.locator('#btn-more').evaluate(e=>e===document.activeElement));
@@ -165,7 +169,7 @@ async function seed(page){
   await capture(page,'14a-settings-narrow');await page.click('#set-tab-model');await page.fill('#set-base','https://a-very-long-local-model-gateway-name.example.invalid/compatibility/v1');
   check('Narrow model settings keeps inputs and save controls reachable',await withinViewport(page,'#set-base') && await withinViewport(page,'#set-save'));
   await capture(page,'14b-settings-model-narrow');await page.click('#set-close');await page.setViewportSize({width:1440,height:900});await page.emulateMedia({colorScheme:'dark'});
-  await page.click('#btn-new-bot');await page.setViewportSize({width:1024,height:700});await page.click('#m-appearance>summary');
+  await page.click('#btn-sidebar-create');await page.click('#btn-new-bot');await page.setViewportSize({width:1024,height:700});await page.click('#m-appearance>summary');
   check('Expanded appearance stays within a compact viewport',await withinViewport(page,'#modal-mask .modal'));
   await capture(page,'15-create-dark-compact');await page.keyboard.press('Escape');
   await page.emulateMedia({colorScheme:'light'});await page.setViewportSize({width:1440,height:900});

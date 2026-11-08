@@ -104,16 +104,84 @@
 .ob-bot-drag__ghost {
   position: fixed;
   z-index: 1;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  box-sizing:border-box;
   width: max-content;
   height: max-content;
+  padding:0;
+  border:0;
+  border-radius:10px;
   opacity: .98;
+  background:transparent;
   filter: drop-shadow(0 2px 4px rgb(0 0 0 / 18%));
+  will-change:left,top;
+}
+
+.ob-bot-drag__ghost::before {
+  content:'';
+  position:absolute;
+  z-index:0;
+  top:-6px;
+  bottom:-25px;
+  left:50%;
+  width:88px;
+  box-sizing:border-box;
+  border:1px solid var(--border-soft,var(--border,#d8dade));
+  border-radius:10px;
+  background:var(--bg-panel,#fff);
+  box-shadow:0 7px 20px rgb(0 0 0 / 17%);
+  opacity:0;
+  transform:translateX(-50%) translateY(3px) scale(.82);
+  transform-origin:50% 35%;
+  pointer-events:none;
+  transition:opacity .09s ease,transform .15s cubic-bezier(.2,.8,.2,1);
+}
+
+.ob-bot-drag__ghost[data-layout='card']::before {
+  opacity:1;
+  transform:translateX(-50%) translateY(0) scale(1);
+}
+
+.ob-bot-drag__ghost-label {
+  display:block;
+  position:absolute;
+  z-index:1;
+  top:calc(100% + 4px);
+  left:50%;
+  width:max-content;
+  max-width:82px;
+  overflow:hidden;
+  color:var(--text,#25272b);
+  font-size:10.5px;
+  font-weight:550;
+  line-height:1.25;
+  text-align:center;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  opacity:0;
+  transform:translate(-50%,-2px);
+  pointer-events:none;
+  transition:opacity .07s ease,transform .13s cubic-bezier(.2,.8,.2,1);
+}
+
+.ob-bot-drag__ghost[data-layout='card'] .ob-bot-drag__ghost-label {
+  opacity:1;
+  transform:translate(-50%,0);
 }
 
 .ob-bot-drag__ghost-avatar {
+  position:relative;
+  z-index:1;
   display: grid;
   place-items: center;
   overflow: visible;
+  transition:transform .14s cubic-bezier(.2,.8,.2,1);
+}
+
+.ob-bot-drag__ghost[data-layout='card'] .ob-bot-drag__ghost-avatar {
+  transform:scale(.92);
 }
 
 .ob-bot-drag__ghost-avatar > .ob-avatar {
@@ -128,6 +196,12 @@
   display: block;
   width: 100%;
   height: 100%;
+}
+
+@media (prefers-reduced-motion:reduce) {
+  .ob-bot-drag__ghost::before,
+  .ob-bot-drag__ghost-label,
+  .ob-bot-drag__ghost-avatar { transition:none; }
 }
 
 .ob-bot-drag__fallback-avatar {

@@ -99,9 +99,11 @@
 
     var ghost = element('div', 'ob-bot-drag__ghost');
     var ghostAvatar = element('div', 'ob-bot-drag__ghost-avatar');
+    var ghostLabel = element('div', 'ob-bot-drag__ghost-label');
+    ghostLabel.setAttribute('aria-hidden', 'true');
     var hint = element('div', 'ob-bot-drag__hint');
     hint.setAttribute('role', 'presentation');
-    ghost.append(ghostAvatar);
+    ghost.append(ghostAvatar, ghostLabel);
     overlay.append(tether, ghost, hint);
     doc.body.appendChild(overlay);
 
@@ -217,11 +219,13 @@
       var chatHint = action === 'merge-rooms' ? tr('松开以合并为新群聊', 'Release to merge into a new chat') :
         action === 'merge' ? tr('松开以新建群聊', 'Release to create a group chat') :
         action === 'add' ? tr('松开以加入群聊', 'Release to add to group chat') : '';
-      if (!chatHint && drag && drag.sidebarRow && !drag.target) {
+      var cardHint = drag && drag.sidebarRow && drag.sidebarPreviewLayoutChange
+        ? tr('松开以卡片排列', 'Release for card layout') : '';
+      if (!chatHint && !cardHint && drag && drag.sidebarRow && !drag.target) {
         hint.style.display = 'none';
         return;
       }
-      var text = chatHint || leaveHint(drag && drag.target);
+      var text = chatHint || cardHint || leaveHint(drag && drag.target);
       if (hint.textContent !== text) hint.textContent = text;
       hint.style.display = '';
       var hintRect = hint.getBoundingClientRect();
@@ -349,12 +353,18 @@
     }
 
     function positionGhost(session) {
-      var rect = ghostAvatar.getBoundingClientRect();
+      var rect = ghost.getBoundingClientRect();
       var width = rect.width || 36;
       var height = rect.height || 36;
       ghost.style.left = Math.round(session.pointerX - width / 2) + 'px';
       ghost.style.top = Math.round(session.pointerY - height / 2) + 'px';
       setHintPosition(session.pointerX, session.pointerY);
+    }
+
+    function setGhostPreview(session) {
+      var card = Boolean(session && session.sidebarIntent === 'sort' && session.sidebarPreviewLayoutChange);
+      if (card) ghost.dataset.layout = 'card';
+      else delete ghost.dataset.layout;
     }
 
     function renderDrag(session) {
@@ -400,11 +410,27 @@
       session.tailY = event.clientY;
       session.tailVx = 0;
       session.tailVy = 0;
-      if (session.sidebarRow) sidebarSort.begin(session.sidebarRow, session.sidebarIntent, function (position) {
-        session.sidebarPreview = position;
-        if (drag === session) setHintPosition(session.pointerX, session.pointerY);
+      if (session.sidebarRow) sidebarSort.begin(session.sidebarRow, session.sidebarIntent, function (preview) {
+        session.sidebarPreview = preview && preview.position || null;
+        session.sidebarPreviewLayout = preview && preview.layout || '';
+        session.sidebarPreviewLayoutChange = Boolean(preview && preview.layoutChange);
+        if (drag === session) {
+          setGhostPreview(session);
+          positionGhost(session);
+          setHintPosition(session.pointerX, session.pointerY);
+        }
       });
       setGhostAvatar(session.source, null);
+      var sourceLabel = session.sidebarRow && session.sidebarRow.querySelector('.bot-name-text');
+      if (!sourceLabel && session.sidebarRow) {
+        var sourceName = session.sidebarRow.querySelector('.bname');
+        if (sourceName) {
+          sourceLabel = sourceName.cloneNode(true);
+          sourceLabel.querySelectorAll('.primary-mark, .bsub, .bot-type-tags').forEach(function (node) { node.remove(); });
+        }
+      }
+      ghostLabel.textContent = sourceLabel ? String(sourceLabel.textContent || '').trim().slice(0, 80) : '';
+      delete ghost.dataset.layout;
       session.source.setAttribute('data-ob-bot-drag-source', 'true');
       overlay.hidden = false;
       overlay.dataset.state = 'dragging';
@@ -427,6 +453,7 @@
 
     function updateTarget(session, event) {
       session.sidebarTarget = session.sidebarRow && sidebarSort.target(event.clientX, event.clientY);
+      setGhostPreview(session);
       var next = !session.sidebarTarget && session.canJoin && targetAt(event.clientX, event.clientY);
       setDropTarget(next);
       session.targetNode = next;
@@ -471,6 +498,7 @@
       if (session && session.source) releaseCapture(session);
       if (session && session.sidebarRow) sidebarSort.finish();
       overlay.hidden = true;
+      delete ghost.dataset.layout;
       delete overlay.dataset.state;
       delete overlay.dataset.targetKind;
       delete overlay.dataset.botName;

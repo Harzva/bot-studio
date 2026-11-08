@@ -461,6 +461,42 @@ try {
   pass('EX14 perspective and file browsing preserve collaboration counts', { finalView: await currentView(),
     botMessages: afterBrowse.botMessages.length, waits: afterBrowse.botWaits.length });
 
+  await goTo('bots');
+  await page.waitForFunction(() => {
+    const panel = document.querySelector('#bot-associations-panel');
+    return panel?.dataset.mode === 'experiment' &&
+      panel.querySelectorAll('[data-ouw-assoc-section]').length === 2;
+  }, null, { timeout: 15000 });
+  const complementary = await page.evaluate(() => Array.from(
+    document.querySelectorAll('#bot-associations-panel [data-ouw-assoc-section]')
+  ).map(section => section.dataset.ouwAssocSection));
+  assert.deepEqual(complementary, ['tasks', 'files'], 'BOT view complements the right rail with tasks and files');
+  assert.equal(await page.locator('#bot-right-pane').isVisible(), true);
+  await page.locator('#btn-workspace-associations').click();
+  await page.locator('#bot-right-pane').waitFor({ state: 'hidden' });
+  await page.locator('#btn-workspace-associations').click();
+  await page.locator('#bot-right-pane').waitFor({ state: 'visible' });
+  const taskSection = page.locator('[data-ouw-assoc-toggle="tasks"]');
+  await taskSection.click();
+  await page.waitForFunction(() => document.querySelector('#ouw-exp-assoc-body-tasks')?.hidden === true);
+  let collapsedPersisted = false;
+  for (let index = 0; index < 20; index += 1) {
+    const state = await workspaceState();
+    if (state?.preferences?.experimentalCollapsedSections?.tasks === true) { collapsedPersisted = true; break; }
+    await page.waitForTimeout(100);
+  }
+  assert.equal(collapsedPersisted, true, 'right-section collapse is written to space preferences');
+  await goTo('files');
+  await goTo('bots');
+  await page.waitForFunction(() => document.querySelector('#ouw-exp-assoc-body-tasks')?.hidden === true);
+  assert.equal(await page.locator('[data-ouw-assoc-toggle="tasks"]').getAttribute('aria-expanded'), 'false',
+    'right-section collapse survives perspective rotation');
+  await page.locator('[data-ouw-assoc-toggle="tasks"]').click();
+  await page.waitForFunction(() => document.querySelector('#ouw-exp-assoc-body-tasks')?.hidden === false);
+  pass('EX17 right rail complements the active view and keeps its own collapse state', {
+    complementary, collapsedPersisted, paneToggle:'hidden-visible', persistedAcrossViews:true
+  });
+
   assert.deepEqual(report.pageErrors, []);
   assert.deepEqual(report.externalRequests, []);
   await closeApp();

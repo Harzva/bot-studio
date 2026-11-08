@@ -228,8 +228,88 @@ async function scenario(browser) {
     await page.reload();
     await rail.waitFor();
     assert.deepEqual(await ids(rail), ['spare','outside'], 'group tile order persists through reload');
+
+    // Group cards are a local layout choice. List stays the default; the header
+    // action or a right-edge drop promotes exactly one group and persists it.
+    const cardLayout = { pins: ['main'], groups: [
+      { id: 'build', name: 'Build', botIds: ['worker', 'spare'] },
+      { id: 'team', name: 'Team', botIds: ['editor'] }
+    ], hiddenGroups: [] };
+    const setOrg = async layout => page.evaluate(({ key, layout }) => {
+      localStorage.removeItem('sort-test-deep-list');
+      localStorage.setItem(key, JSON.stringify(layout));
+    }, { key, layout });
+    const setSidebarWidth = async width => page.evaluate(value => {
+      if (value === null) localStorage.removeItem('openbot.sidebar.width.v1');
+      else localStorage.setItem('openbot.sidebar.width.v1', String(value));
+    }, width);
+    const columns = async id => group(id).evaluate(node => getComputedStyle(node).gridTemplateColumns.split(' ').filter(Boolean).length);
+    await setOrg(cardLayout);
+    await setSidebarWidth(null);
+    await page.reload();
+    await group('build').waitFor();
+    assert.equal(await group('build').getAttribute('data-group-layout'), 'list', 'existing groups keep the list default');
+    const layoutToggle = group('build').locator('[data-toggle-sidebar-group-layout]');
+    await layoutToggle.click();
+    assert.equal(await group('build').getAttribute('data-group-layout'), 'grid');
+    assert.equal((await saved()).groupLayouts.build, 'grid');
+    assert.equal(await layoutToggle.evaluate(node => node === document.activeElement && node.dataset.currentLayout === 'grid'), true);
+    assert.equal(await columns('build'), 2, 'default width uses two card columns');
+    await page.reload();
+    await group('build').waitFor();
+    assert.equal(await group('build').getAttribute('data-group-layout'), 'grid', 'header choice survives reload');
+    await setSidebarWidth(320);
+    await page.reload();
+    await group('build').waitFor();
+    assert.equal(await columns('build'), 3, 'wide sidebar uses three card columns');
+    await setSidebarWidth(113);
+    await page.reload();
+    await group('build').waitFor();
+    assert.equal(await columns('build'), 1, 'narrow but expanded sidebar uses one card column');
+    await begin('outside');
+    const narrowRow = await row('worker').boundingBox();
+    await page.mouse.move(narrowRow.x + narrowRow.width - 8, narrowRow.y + narrowRow.height / 2, { steps: 8 });
+    assert.equal(await group('build').getAttribute('data-bot-drop-layout-preview'), null, 'narrow rows keep ordinary insertion');
+    assert.equal(await page.locator('.ob-bot-drag__ghost').getAttribute('data-layout'), null);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await setSidebarWidth(null);
+    await page.reload();
+    await group('build').waitFor();
+    await group('build').locator('[data-toggle-sidebar-group-layout]').click();
+    assert.equal(await group('build').getAttribute('data-group-layout'), 'list');
+
+    await begin('outside');
+    const listRow = await row('worker').boundingBox();
+    await page.mouse.move(listRow.x + listRow.width - 10, listRow.y + listRow.height / 2, { steps: 8 });
+    assert.equal(await group('build').getAttribute('data-bot-drop-layout-preview'), 'grid');
+    assert.equal(await row('worker').getAttribute('data-bot-drop-layout'), 'grid');
+    assert.equal(await row('worker').getAttribute('data-bot-drop-edge'), 'right');
+    assert.equal(await page.locator('.ob-bot-drag__ghost').getAttribute('data-layout'), 'card');
+    assert.match(await page.locator('.ob-bot-drag__hint').innerText(), /card layout/i);
+    assert.equal((await saved()).groupLayouts?.build || 'list', 'list', 'preview alone never writes the layout');
+    await page.mouse.up();
+    assert.equal(await group('build').getAttribute('data-group-layout'), 'grid');
+    assert.equal((await saved()).groupLayouts.build, 'grid');
+    assert.deepEqual(await ids(group('build')), ['worker', 'outside', 'spare']);
+    await page.reload();
+    await group('build').waitFor();
+    assert.equal(await group('build').getAttribute('data-group-layout'), 'grid', 'drop choice survives reload');
+    assert.deepEqual(await ids(group('build')), ['worker', 'outside', 'spare'], 'dropped order survives reload');
+    await begin('spare');
+    await hoverTarget(row('worker'), 'before', true);
+    assert.equal(await group('build').getAttribute('data-bot-drop-layout-preview'), null, 'ordinary card insertion does not show a card slot');
+    assert.equal(await page.locator('.ob-bot-drag__ghost').getAttribute('data-layout'), null);
+    await page.mouse.up();
+    assert.deepEqual(await ids(group('build')), ['spare', 'worker', 'outside']);
+    await page.locator('#btn-toggle-sidebar').click();
+    assert.equal(await page.locator('#sidebar').getAttribute('data-compact'), 'true');
+    assert.equal(await group('build').locator('[data-toggle-sidebar-group-layout]').isHidden(), true, 'compact rail hides the card toggle');
+    assert.equal(await group('build').evaluate(node => getComputedStyle(node).display), 'flex', 'compact rail keeps a single icon column');
+    await page.locator('#btn-toggle-sidebar').click();
+    assert.equal(await page.locator('#sidebar').getAttribute('data-compact'), 'false');
     assert.deepEqual(errors, []);
-    console.log('PASS real pointer drag across regular rows, groups, collapsed headers, empty lanes, pin tiles, filtered Space/search, Escape, foreign drop, reload and long-list edge scrolling');
+    console.log('PASS real pointer drag across regular rows, groups, collapsed headers, empty lanes, pin tiles, filtered Space/search, Escape, foreign drop, reload, long-list edge scrolling and persisted card layouts');
   } finally { await page.close(); }
 }
 

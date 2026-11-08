@@ -42,8 +42,13 @@
       if (roomId ? !context.chatEnabled : !context.visibleIds.includes(row.dataset.id)) return;
       active = {row: row, roomId: roomId, intent: intent, key: context.key, chatEnabled: context.chatEnabled === true,
         requestId: 'drag-' + root.crypto.randomUUID(), onPreview: onPreview};
+      var anchorTop = row.getBoundingClientRect().top;
       list.dataset.sidebarDragging = 'true';
       list.dataset.sidebarDragIntent = intent;
+      // Empty-lane targets only enter the flow for a sort gesture. Compensate
+      // their height so the row under the pointer does not jump on mouse-down.
+      var shiftedTop = row.getBoundingClientRect().top;
+      if (Math.abs(shiftedTop - anchorTop) >= .5) list.scrollTop += shiftedTop - anchorTop;
     }
 
     function isCurrent(context) {
@@ -51,13 +56,40 @@
         (context.chatEnabled === true) === active.chatEnabled;
     }
 
+    function clearMarker(node) {
+      if (!node) return;
+      delete node.dataset.botDropPosition;
+      delete node.dataset.botDropLayout;
+      delete node.dataset.botDropEdge;
+    }
+
+    function previewKey(next) {
+      return next ? [next.position, next.layout || '', next.edge || '', Boolean(next.layoutChange)].join('|') : '';
+    }
+
     function mark(next) {
-      if (marker && (!next || marker.node !== next.node)) delete marker.node.dataset.botDropPosition;
-      if (next) next.node.dataset.botDropPosition = next.position;
-      var previous = marker && marker.position;
+      if (marker && (!next || marker.node !== next.node)) clearMarker(marker.node);
+      if (marker && marker.zone && (!next || marker.zone !== next.zone)) delete marker.zone.dataset.botDropLayoutPreview;
+      if (next) {
+        next.node.dataset.botDropPosition = next.position;
+        if (next.layout) next.node.dataset.botDropLayout = next.layout;
+        else delete next.node.dataset.botDropLayout;
+        if (next.edge) next.node.dataset.botDropEdge = next.edge;
+        else delete next.node.dataset.botDropEdge;
+        if (next.zone) {
+          if (next.layoutChange) next.zone.dataset.botDropLayoutPreview = 'grid';
+          else delete next.zone.dataset.botDropLayoutPreview;
+        }
+      }
+      var previous = previewKey(marker);
       marker = next;
-      if (active && active.onPreview && previous !== (next && next.position)) {
-        active.onPreview(next && next.position);
+      if (active && active.onPreview && previous !== previewKey(next)) {
+        active.onPreview(next ? {
+          position: next.position,
+          layout: next.layout || '',
+          edge: next.edge || '',
+          layoutChange: Boolean(next.layoutChange)
+        } : null);
       }
     }
 
@@ -95,10 +127,22 @@
       if (!zone) return null;
       if (!row) return {zone: zone, node: zone, position: 'inside'};
       var bounds = row.getBoundingClientRect();
-      var horizontal = zone.hasAttribute('data-sidebar-pin-rail') && !list.closest('[data-compact="true"]');
+      var compact = Boolean(list.closest('[data-compact="true"]'));
+      var gridGroup = zone.matches('.bot-list-group[data-group-layout="grid"]') ? zone : null;
+      var gridColumns = gridGroup ? getComputedStyle(gridGroup).gridTemplateColumns.split(/\s+/).filter(Boolean).length : 0;
+      var pinRail = zone.hasAttribute('data-sidebar-pin-rail');
+      var horizontal = !compact && (pinRail || gridColumns > 1);
       var fraction = horizontal ? (x - bounds.left) / bounds.width : (y - bounds.top) / bounds.height;
       var after = fraction >= 0.5;
-      return {zone: zone, node: row, position: after ? 'after' : 'before', anchor: row.dataset.id};
+      var listGroup = zone.matches('.bot-list-group[data-group-layout="list"]');
+      var rightZone = !compact && listGroup && bounds.width >= 180 && x >= bounds.right - 58;
+      if (rightZone) {
+        return {zone: zone, node: row, position: 'after', anchor: row.dataset.id,
+          layout: 'grid', edge: 'right', layoutChange: true};
+      }
+      return {zone: zone, node: row, position: after ? 'after' : 'before', anchor: row.dataset.id,
+        layout: pinRail || gridColumns ? 'grid' : 'list',
+        edge: horizontal ? (after ? 'right' : 'left') : (after ? 'bottom' : 'top')};
     }
 
     function scrollStep() {
@@ -244,6 +288,13 @@
           if (g !== group || !groupPin) g.pins = (g.pins || []).filter(function (item) { return item !== id; });
         });
         if (group && !group.botIds.includes(id)) group.botIds.push(id);
+      }
+      if (place.layout === 'grid' && place.layoutChange && !globalPin && !groupPin &&
+          place.zone.matches('.bot-list-group')) {
+        if (!org.groupLayouts || typeof org.groupLayouts !== 'object' || Array.isArray(org.groupLayouts)) {
+          org.groupLayouts = Object.create(null);
+        }
+        org.groupLayouts[groupId || options.ungroupedLayoutId || '@ungrouped'] = 'grid';
       }
       // write() rerenders on success. A failed write still releases the gesture.
       finish();

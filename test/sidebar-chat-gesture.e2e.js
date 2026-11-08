@@ -16,7 +16,7 @@ const renderer = path.resolve(__dirname, '../renderer');
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.route('http://localhost/sidebar-test', route => route.fulfill({ contentType: 'text/html',
-      body: '<style>#bot-list{margin:80px;width:220px}.bot-item,.sidebar-chat-row{position:relative;height:52px}.bot-select{position:absolute;inset:0;z-index:1;opacity:0}.avatar{display:block;width:30px;height:30px}</style><div id="bot-list"><section data-sidebar-sort-zone="group" data-group-id=""></section><div class="sidebar-chat-row" data-sidebar-chat-id="room">Room</div><div class="sidebar-chat-row">Workspace shortcut</div></div>' }));
+      body: '<style>#bot-list{margin:80px;width:220px}.bot-item,.sidebar-chat-row{position:relative;height:52px}.bot-select{position:absolute;inset:0;z-index:1;opacity:0}.avatar{display:block;width:30px;height:30px}</style><div id="bot-list"><section class="bot-list-group" data-sidebar-sort-zone="group" data-group-id="" data-group-layout="list"></section><div class="sidebar-chat-row" data-sidebar-chat-id="room">Room</div><div class="sidebar-chat-row">Workspace shortcut</div></div>' }));
     await page.goto('http://localhost/sidebar-test');
     await page.addStyleTag({path: path.join(renderer, 'openbot-bot-drag.css')});
     await page.addScriptTag({path: path.join(renderer, 'openbot-sidebar-sort.js')});
@@ -28,7 +28,7 @@ const renderer = path.resolve(__dirname, '../renderer');
         const row = document.createElement('div');
         row.className = 'bot-item';
         row.dataset.id = id;
-        row.innerHTML = '<button class="bot-select"></button><span class="bot-avatar-stack" data-bot-drag-id="' + id + '"><span class="avatar">O</span></span>' + id;
+        row.innerHTML = '<button class="bot-select"></button><span class="bot-avatar-stack" data-bot-drag-id="' + id + '"><span class="avatar">O</span></span><span class="bname">' + id + '</span>';
         list.firstElementChild.append(row);
       }
       const pins = document.createElement('section');
@@ -37,6 +37,7 @@ const renderer = path.resolve(__dirname, '../renderer');
       pins.append(list.querySelector('[data-id="tile"]'));
       list.append(pins);
       window.calls = [];
+      window.lastSortedOrg = null;
       window.allowed = true;
       window.personal = true;
       const chat = {canMerge: (a,b) => allowed && a !== b, canAdd: () => allowed,
@@ -47,7 +48,7 @@ const renderer = path.resolve(__dirname, '../renderer');
       chat.moveRoom = (...args) => { calls.push(['move-room', ...args]); return true; };
       const sorter = OpenBotSidebarSort.create({
         list, getChat: () => chat, context: () => ({key: String(personal), chatEnabled: personal, visibleIds: ids, allIds: ids}),
-        read: () => ({order: [], groups: [], pins: []}), write: () => calls.push(['sort']), render() {}
+        read: () => ({order: [], groups: [], pins: []}), write: org => { window.lastSortedOrg = org; calls.push(['sort']); }, render() {}
       });
       OpenBotBotDrag.init({ sidebarSort: sorter, onDrop: () => { calls.push(['guest']); } });
     });
@@ -147,14 +148,33 @@ const renderer = path.resolve(__dirname, '../renderer');
     await page.mouse.up();
     assert.deepEqual((await calls()).at(-1), ['sort']);
 
+    await begin('sort');
+    const cardTarget = await row('b').boundingBox();
+    await page.mouse.move(cardTarget.x + cardTarget.width - 8, cardTarget.y + cardTarget.height / 2);
+    assert.deepEqual(await row('b').evaluate(node => ({
+      position: node.dataset.botDropPosition,
+      layout: node.dataset.botDropLayout,
+      edge: node.dataset.botDropEdge
+    })), {position:'after', layout:'grid', edge:'right'});
+    assert.equal(await page.locator('#bot-list > .bot-list-group').getAttribute('data-bot-drop-layout-preview'), 'grid');
+    assert.equal(await page.locator('.ob-bot-drag__ghost').getAttribute('data-layout'), 'card');
+    assert.equal(await page.locator('.ob-bot-drag__ghost-label').innerText(), 'a');
+    assert.match(await hint.innerText(), /卡片排列|card layout/);
+    const callsBeforeCardDrop = (await calls()).length;
+    await page.mouse.up();
+    assert.equal((await calls()).length, callsBeforeCardDrop + 1, 'card preview writes only on release');
+    assert.deepEqual((await calls()).at(-1), ['sort']);
+    assert.equal(await page.evaluate(() => window.lastSortedOrg.groupLayouts['@ungrouped']), 'grid');
+
     await page.evaluate(() => { window.personal = true; });
     const tile = row('tile'), box = await tile.boundingBox();
+    const callsBeforeNameDrag = (await calls()).length;
     await begin('sort');
     await page.mouse.move(box.x + box.width * 0.15, box.y + box.height / 2);
     assert.equal(await tile.getAttribute('data-bot-drop-position'), 'before', 'pin rails use the horizontal axis');
     await preview(room, null);
     await page.mouse.up();
-    assert.equal((await calls()).length, 3, 'name drags never add members to a room');
+    assert.equal((await calls()).length, callsBeforeNameDrag, 'name drags never add members to a room');
     await begin('sort', 'tile');
     await point(row('b').locator('.avatar'));
     await page.waitForTimeout(500);
@@ -210,6 +230,6 @@ const renderer = path.resolve(__dirname, '../renderer');
     await picker.waitFor({state:'detached'});
     assert.deepEqual((await calls()).at(-1).slice(0, 3), ['merge-rooms','room','second']);
     assert.deepEqual(errors, []);
-    console.log('PASS avatar and name origins, immediate preview, cancellation, scope and capability revalidation, pin and compact sources, stable intent across boundaries');
+    console.log('PASS avatar and name origins, immediate preview, card-layout drop persistence, cancellation, scope and capability revalidation, pin and compact sources, stable intent across boundaries');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

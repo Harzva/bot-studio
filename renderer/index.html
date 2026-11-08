@@ -130,7 +130,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .es-sub{font-size:12.5px;color:var(--text-3);text-align:center;line-height:1.8;max-width:340px}
 
 /* ===== 弹窗 ===== */
-#modal-mask,#set-mask,#ctx-mask,#agent-mask,#task-mask,#node-mask{position:fixed;inset:0;background:rgba(0,0,0,.62);display:flex;align-items:center;justify-content:center;z-index:50}
+#modal-mask,#set-mask,#ctx-mask,#agent-mask,#task-mask,#node-mask{position:fixed;inset:0;background:rgba(0,0,0,.62);display:flex;align-items:center;justify-content:center;z-index:80}
 .modal{width:460px;max-width:calc(100vw - 40px);background:var(--bg-side);border:1px solid var(--border);border-radius:14px;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
 .modal h3{font-size:16px;margin-bottom:4px}
 .modal .m-sub{font-size:12px;color:var(--text-3);margin-bottom:18px}
@@ -3388,6 +3388,22 @@ var UNGROUPED_SIDEBAR_ID = '@ungrouped';
 var sidebarChatShortcuts = null;
 var sidebarChatAnchorBot = null;
 var sidebarIdentityById = new Map();
+function normalizeSidebarGroupLayout(value){
+  return value === 'grid' || value === 'list' ? value : '';
+}
+function readSidebarGroupLayouts(saved){
+  var layouts = Object.create(null), source = saved && saved.groupLayouts;
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return layouts;
+  Object.keys(source).slice(0, 500).forEach(function(id){
+    var layout = normalizeSidebarGroupLayout(source[id]);
+    var key = id === '' ? UNGROUPED_SIDEBAR_ID : id;
+    if (key && key.length <= 200 && layout) layouts[key] = layout;
+  });
+  return layouts;
+}
+function sidebarGroupLayout(org,id){
+  return normalizeSidebarGroupLayout(org && org.groupLayouts && org.groupLayouts[id]) || 'list';
+}
 function leaveSidebarChat(){
   if (sidebarChatShortcuts) sidebarChatShortcuts.cancelNavigation();
   sidebarChatAnchorBot = null;
@@ -3405,13 +3421,14 @@ function openSidebarChat(options){
 function readSidebarOrganization(){
   var saved;
   try { saved = JSON.parse(localStorage.getItem(sidebarOrganizationKey)); } catch (_) {}
-  saved = saved || {};
+  saved = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
   var layout = {
     pins: Array.isArray(saved.pins) ? Array.from(new Set(saved.pins.filter(function(id){ return typeof id === 'string'; }))) : (state.primaryBotId ? [state.primaryBotId] : []),
     hiddenGroups: Array.isArray(saved.hiddenGroups) ? saved.hiddenGroups.filter(function(id){return typeof id==='string';}) : [],
     order: Array.isArray(saved.order) ? Array.from(new Set(saved.order.filter(function(id){return typeof id==='string';}))) : [],
     collectRooms: saved.collectRooms===true,
     ungroupedCollapsed: saved.ungroupedCollapsed===true,
+    groupLayouts: readSidebarGroupLayouts(saved),
     groups: Array.isArray(saved.groups) ? saved.groups.filter(function(g){ return g && typeof g.id === 'string' && typeof g.name === 'string' && Array.isArray(g.botIds); }).map(function(g){
       return Object.assign({},g,{pins:Array.from(new Set(Array.isArray(g.pins)?g.pins:[])).filter(function(id){return g.botIds.includes(id);})});
     }) : []
@@ -3420,6 +3437,15 @@ function readSidebarOrganization(){
   return layout;
 }
 function writeSidebarOrganization(org){
+  var validLayoutIds = new Set([UNGROUPED_SIDEBAR_ID]);
+  org.groups.forEach(function(group){ validLayoutIds.add(group.id); });
+  var layouts = Object.create(null);
+  Object.keys(org.groupLayouts || {}).slice(0, 500).forEach(function(id){
+    var key = id === '' ? UNGROUPED_SIDEBAR_ID : id;
+    var layout = normalizeSidebarGroupLayout(org.groupLayouts[id]);
+    if (validLayoutIds.has(key) && layout && !layouts[key]) layouts[key] = layout;
+  });
+  org.groupLayouts = layouts;
   org.roomHomes=window.OpenBotSidebarRoomLayout.normalizeHomes(org.roomHomes,org.groups);
   org.groups.forEach(function(g){
     if(g.pins)g.pins=g.pins.filter(function(id){return g.botIds.includes(id);});
@@ -3498,13 +3524,23 @@ function renderBotSections(bots, renderRow, projection, listView){
     if(org.hiddenGroups.includes(group.id))return '';
     if(query && !members.length && !roomHomes.has(editable?group.id:''))return '';
     var id=esc(group.id), collapsed=group.collapsed===true;
+    var layout=sidebarGroupLayout(org,group.id), nextLayout=layout==='grid'?'list':'grid';
+    var layoutDescription=group.name+(layout==='grid'
+      ? tr('：当前为网格布局，点击切换为列表布局',': grid layout. Click for list layout.')
+      : tr('：当前为列表布局，点击切换为网格布局',': list layout. Click for grid layout.'));
+    var layoutIcon=layout==='grid'
+      ? '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.25" y="2.25" width="4.5" height="4.5" rx="1"/><rect x="9.25" y="2.25" width="4.5" height="4.5" rx="1"/><rect x="2.25" y="9.25" width="4.5" height="4.5" rx="1"/><rect x="9.25" y="9.25" width="4.5" height="4.5" rx="1"/></svg>'
+      : '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"><path d="M4 4h9M4 8h9M4 12h9"/><circle cx="2" cy="4" r=".7" fill="currentColor" stroke="none"/><circle cx="2" cy="8" r=".7" fill="currentColor" stroke="none"/><circle cx="2" cy="12" r=".7" fill="currentColor" stroke="none"/></svg>';
+    var layoutToggle=group.id
+      ? '<button type="button" class="bot-group-layout-toggle" data-toggle-sidebar-group-layout="'+id+'" data-current-layout="'+layout+'" data-next-layout="'+nextLayout+'" draggable="false" title="'+esc(layoutDescription)+'" aria-label="'+esc(layoutDescription)+'">'+layoutIcon+'</button>'
+      : '';
     var pin=group.pinned?'<span class="bot-group-pin" aria-hidden="true"><svg viewBox="0 0 16 16" fill="currentColor"><path d="m9 1 5 5-2 .6-2 2 .2 2-1 1L6.7 9 3 13l-.8-.8L6 8.3 3.5 5.8l1-1L6.6 5l2-2z"/></svg></span>':'';
     var label=(group.pinned?tr('已置顶分组，','Pinned group, '):'')+group.name;
     var groupPins=group.pins || [], memberById=new Map(members.map(function(bot){return [bot.id,bot];}));
     var tiles=groupPins.map(function(id){return memberById.get(id);}).filter(Boolean);
     var tileHtml=tiles.length?'<div data-sidebar-pin-rail data-sidebar-sort-zone="group-pins" data-group-id="'+id+'" role="group" aria-label="'+esc(group.name+' · '+tr('组内置顶','Pinned in group'))+'">'+tiles.map(function(bot){return renderRow(bot,'group',group);}).join('')+'</div>':'';
     var rows=members.filter(function(bot){return !groupPins.includes(bot.id);});
-    return '<section class="bot-list-group'+(editable?'':' bot-list-group--ungrouped')+'" data-sidebar-sort-zone="group" data-group-id="'+(editable?id:'')+'" data-group-pinned="'+Boolean(group.pinned)+'"><div class="bot-group-heading-row"'+(editable?' draggable="true" data-group-drag="'+id+'"':'')+'><h3 class="bot-list-group-heading"><button type="button" data-collapse-sidebar-group="'+id+'" title="'+esc(label)+'" aria-label="'+esc(label)+'" aria-expanded="'+(!collapsed)+'"><span class="bot-group-chevron" aria-hidden="true"></span>'+pin+'<span class="bot-group-title">'+esc(group.name)+'</span></button></h3>'+
+    return '<section class="bot-list-group'+(editable?'':' bot-list-group--ungrouped')+'" data-sidebar-sort-zone="group" data-group-id="'+(editable?id:'')+'" data-group-pinned="'+Boolean(group.pinned)+'" data-group-layout="'+layout+'"><div class="bot-group-heading-row"'+(editable?' draggable="true" data-group-drag="'+id+'"':'')+'><h3 class="bot-list-group-heading"><button type="button" data-collapse-sidebar-group="'+id+'" title="'+esc(label)+'" aria-label="'+esc(label)+'" aria-expanded="'+(!collapsed)+'"><span class="bot-group-chevron" aria-hidden="true"></span>'+pin+'<span class="bot-group-title">'+esc(group.name)+'</span></button></h3>'+layoutToggle+
       (editable?'<button type="button" class="bot-group-manage" aria-haspopup="menu" aria-expanded="false" data-edit-sidebar-group="'+id+'" aria-label="'+esc(tr('管理分组 ','Manage group ')+group.name)+'">⋯</button>':'')+'</div>'+
       (collapsed?'':tileHtml+rows.map(function(bot){return renderRow(bot,false,editable?group:null);}).join('')+(personal?'<div data-sidebar-room-slot="'+(editable?id:'')+'"></div>':''))+'</section>';
   }
@@ -3518,7 +3554,7 @@ function renderBotSections(bots, renderRow, projection, listView){
     if(groups.length || org.ungroupedCollapsed || roomHomes.has('')){
       html+=section({id:UNGROUPED_SIDEBAR_ID,name:tr('未分组','Ungrouped'),collapsed:org.ungroupedCollapsed},remaining,false);
     } else if(!org.hiddenGroups.includes(UNGROUPED_SIDEBAR_ID)){
-      html+='<section class="bot-list-group bot-list-group--ungrouped" data-sidebar-sort-zone="group" data-group-id="">'+remaining.map(function(bot){return renderRow(bot,false);}).join('')+'</section>';
+      html+='<section class="bot-list-group bot-list-group--ungrouped" data-sidebar-sort-zone="group" data-group-id="" data-group-layout="'+sidebarGroupLayout(org,UNGROUPED_SIDEBAR_ID)+'">'+remaining.map(function(bot){return renderRow(bot,false);}).join('')+'</section>';
     }
   } else if(!org.hiddenGroups.includes(UNGROUPED_SIDEBAR_ID)){
     html+='<div data-sidebar-sort-zone="group" data-group-id="" data-sidebar-empty-drop>'+tr('拖到这里移入未分组','Drop here to ungroup')+'</div>';
@@ -3769,6 +3805,15 @@ function bindSidebarOrganization(){
       else{var group=org.groups.find(function(g){return g.id===id;});if(!group)return;group.collapsed=!group.collapsed;}
       writeSidebarOrganization(org);
       Array.from($('#bot-list').querySelectorAll('[data-collapse-sidebar-group]')).find(function(el){return el.dataset.collapseSidebarGroup===id;})?.focus();
+      return;
+    }
+    var layoutToggle=e.target.closest('[data-toggle-sidebar-group-layout]');
+    if(layoutToggle){
+      var layoutGroupId=layoutToggle.dataset.toggleSidebarGroupLayout,org=readSidebarOrganization();
+      org.groupLayouts[layoutGroupId]=sidebarGroupLayout(org,layoutGroupId)==='grid'?'list':'grid';
+      if(writeSidebarOrganization(org)){
+        Array.from($('#bot-list').querySelectorAll('[data-toggle-sidebar-group-layout]')).find(function(el){return el.dataset.toggleSidebarGroupLayout===layoutGroupId;})?.focus({preventScroll:true});
+      }
       return;
     }
     var act=e.target.closest('[data-sidebar-action]');if(!act)return;
@@ -9278,6 +9323,9 @@ function openSettings(section){
   if(window.OpenBotNativeVoice)disposeNativeVoiceSettings=window.OpenBotNativeVoice.mount($('#native-voice-root'),{currentBotId:settingsBotId});
   var primary = botById(state.primaryBotId);
   if (primary) loadChannelAccess(primary, true);
+  var rail = $('#app-rail');
+  if (rail) { rail.inert = true; rail.setAttribute('aria-hidden', 'true'); }
+  document.body.classList.add('settings-open');
   $('#set-mask').classList.remove('hidden');
   window.OpenBotDialogs.settings(section, true);
 }
@@ -9286,6 +9334,9 @@ function closeSettings(){
   if(disposeNativeVoiceSettings){disposeNativeVoiceSettings();disposeNativeVoiceSettings=null;}
   if(disposeMobileWebSettings){disposeMobileWebSettings();disposeMobileWebSettings=null;}
   $('#set-mask').classList.add('hidden');
+  document.body.classList.remove('settings-open');
+  var rail = $('#app-rail');
+  if (rail) { rail.inert = false; rail.removeAttribute('aria-hidden'); }
   settingsBotId = null;
   settingsNewProfileId = null;
   restoreFocus($('#btn-settings'));
@@ -11107,6 +11158,7 @@ function init(){
   initAgentWorkspace();
   sidebarSort = window.OpenBotSidebarSort.create({
     list:$('#bot-list'), read:readSidebarOrganization, write:writeSidebarOrganization, render:renderSidebar,
+    ungroupedLayoutId:UNGROUPED_SIDEBAR_ID,
     getChat:function(){return sidebarChatShortcuts;},
     context:function(){
       var projection=botScopeProjection(), hidden=new Set(normalizeHiddenBotIds(state.hiddenBotIds));

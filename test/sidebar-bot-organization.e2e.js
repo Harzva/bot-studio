@@ -129,6 +129,7 @@ async function scenario(browser, profile) {
   await seed(page, { root, language: 'en', errors });
 
   const sidebar = page.locator('#sidebar');
+  const rail = page.locator('#app-rail');
   const list = sidebar.locator('#bot-list');
   const pins = sidebar.locator('#sidebar-pinned-bots');
   const row = id => sidebar.locator('.bot-item[data-id="' + id + '"]');
@@ -138,12 +139,12 @@ async function scenario(browser, profile) {
   const editor = page.locator('#sidebar-bot-group-editor');
   const choice = editor.locator('#sidebar-group-choice');
   const nameInput = editor.locator('#sidebar-group-name');
-  const suggestButton = sidebar.locator('#btn-sidebar-suggest');
+  const suggestButton = rail.locator('#btn-sidebar-suggest');
   const preview = page.locator('#sidebar-group-preview');
   const previewApply = preview.locator('[data-sg-apply]');
   const previewStatus = preview.locator('[data-sg-status]');
-  const filterButton = sidebar.locator('#btn-sidebar-filter');
-  const filter = sidebar.locator('#sidebar-group-filter');
+  const filterButton = rail.locator('#btn-sidebar-filter');
+  const filter = rail.locator('#sidebar-group-filter');
   const savedLayout = () => page.evaluate(() => JSON.parse(localStorage.getItem('openbot.sidebar.organization.v1')));
   const allVisibleIds = () => sidebar.locator('.bot-item:visible').evaluateAll(rows => rows.map(row => row.dataset.id));
   async function chooseAction(id, action) {
@@ -181,10 +182,10 @@ async function scenario(browser, profile) {
     assert.equal(await list.locator(':scope > :first-child').getAttribute('id'), 'sidebar-pinned-bots');
     assert.equal(await list.locator('#sidebar-pinned-bots + #sidebar-chat-shortcuts').count(),1);
     await page.locator('#chat-input').fill('personal draft sentinel');
-    await sidebar.locator('#btn-sidebar-create').click();
-    await sidebar.locator('[data-sidebar-create="group-chat"]').click();
+    await rail.locator('#btn-sidebar-create').click();
+    await rail.locator('[data-sidebar-create="group-chat"]').click();
     await page.locator('#ob-group-chat-new-form').waitFor();
-    await row('north').locator('.bot-select').click();
+    await row('north').locator('.bot-select').click({position:{x:12,y:12}});
     await page.locator('#ob-group-chat-new-form').waitFor({ state: 'hidden' });
     await row('main').locator('.bot-select').focus();
     await row('main').locator('.bot-select').press('Enter');
@@ -194,13 +195,13 @@ async function scenario(browser, profile) {
       window.OpenBotMeetings.open = options => window.__shortcutOpens.push([options.newGroupChat || false, options.meetingId || '', !!options.opener]);
     });
     await room('room-b').click();
-    await sidebar.locator('#btn-sidebar-create').click();
-    await sidebar.locator('[data-sidebar-create="group-chat"]').click();
+    await rail.locator('#btn-sidebar-create').click();
+    await rail.locator('[data-sidebar-create="group-chat"]').click();
     assert.deepEqual(await page.evaluate(() => window.__shortcutOpens), [[false, 'room-b', true], [true, '', true]]);
     const picker = page.locator('#sidebar-workspace-picker');
     async function pinWorkspace() {
-      await sidebar.locator('#btn-sidebar-create').click();
-      await sidebar.locator('[data-sidebar-create="workspace"]').click();
+      await rail.locator('#btn-sidebar-create').click();
+      await rail.locator('[data-sidebar-create="workspace"]').click();
       await picker.locator('select').selectOption('limited');
       assert.equal(await picker.locator('option[value="retired"]').count(), 0);
       await picker.locator('[type=submit]').click();
@@ -219,9 +220,9 @@ async function scenario(browser, profile) {
     assert.equal(await spaceLink.count(), 1);
     if (process.env.OPENBOT_SIDEBAR_CHAT_EVIDENCE) {
       await page.screenshot({ path: path.join(process.env.OPENBOT_SIDEBAR_CHAT_EVIDENCE, 'source-sidebar-shortcuts.png') });
-      await sidebar.locator('#btn-sidebar-create').click();
+      await rail.locator('#btn-sidebar-create').click();
       await page.screenshot({ path: path.join(process.env.OPENBOT_SIDEBAR_CHAT_EVIDENCE, 'source-sidebar-menu.png') });
-      await sidebar.locator('[data-sidebar-create="bot"]').press('Escape');
+      await rail.locator('[data-sidebar-create="bot"]').press('Escape');
     }
     await page.evaluate(() => { window.__workspaceRevoked = true; window.__notifySidebarSpaces(); });
     await spaceLink.waitFor({ state: 'detached' });
@@ -240,8 +241,8 @@ async function scenario(browser, profile) {
     await spaceLink.waitFor({ state: 'detached' });
     await room('room-a').click();
     assert.equal(await page.evaluate(() => window.__shortcutOpens.at(-1)[1]), 'room-a');
-    await sidebar.locator('#btn-sidebar-create').click();
-    await sidebar.locator('[data-sidebar-create="group-chat"]').click();
+    await rail.locator('#btn-sidebar-create').click();
+    await rail.locator('[data-sidebar-create="group-chat"]').click();
     assert.deepEqual(await page.evaluate(() => window.__shortcutOpens.at(-1)), [true, '', true]);
     await page.evaluate(() => {
       document.dispatchEvent(new CustomEvent('openbot:platform-account-status', { detail: {} }));
@@ -290,13 +291,13 @@ async function scenario(browser, profile) {
     await groupBot('south', deliveryId);
     assert.deepEqual(await deliveryGroup.locator('.bot-item').evaluateAll(rows => rows.map(row => row.dataset.id)), ['north', 'south']);
 
-    await row('south').locator('.bot-select').click();
+    await row('south').locator('.bot-select').click({position:{x:12,y:12}});
     await row('south').and(page.locator('.active')).waitFor();
     await setPinned('north', true);
     assert.equal(await deliveryGroup.locator('[data-id="north"]').count(), 0);
     await setPinned('alone', true);
     assert.deepEqual(await pins.locator('[data-id="north"], [data-id="alone"]').evaluateAll(rows => rows.map(row => row.dataset.id)), ['north', 'alone']);
-    await pinned('north').locator('.bot-select').click();
+    await pinned('north').locator('.bot-select').click({position:{x:12,y:12}});
     await pinned('north').and(page.locator('.active')).waitFor();
     await page.reload();
     await pinned('north').waitFor();
@@ -309,7 +310,7 @@ async function scenario(browser, profile) {
     assert.equal(await deliveryGroup.locator('[data-id="north"]').count(), 0);
     await row('north').waitFor();
 
-    await sidebar.locator('#btn-search-bots').click();
+    await rail.locator('#btn-search-bots').click();
     const search = sidebar.locator('#sidebar-bot-search');
     await search.fill('Twin');
     assert.deepEqual((await allVisibleIds()).sort(), ['north', 'south']);
@@ -319,19 +320,19 @@ async function scenario(browser, profile) {
     await search.waitFor({ state: 'hidden' });
     assert.deepEqual((await allVisibleIds()).sort(), ['alone', 'main', 'north', 'south']);
 
-    await sidebar.locator('#btn-sidebar-create').click();
-    await sidebar.locator('[data-sidebar-create="group"]').click();
+    await rail.locator('#btn-sidebar-create').click();
+    await rail.locator('[data-sidebar-create="group"]').click();
     await nameInput.fill('Empty workspace');
     await editor.locator('form [type=submit]').click();
     await groupNamed('Empty workspace').waitFor();
     assert.equal(await groupNamed('Empty workspace').locator('.bot-item').count(), 0);
 
-    await sidebar.locator('#btn-sidebar-create').click();
-    await sidebar.locator('[data-sidebar-create="bot"]').click();
+    await rail.locator('#btn-sidebar-create').click();
+    await rail.locator('[data-sidebar-create="bot"]').click();
     await page.locator('#modal-mask #m-name').waitFor();
     await page.locator('#m-cancel').click();
     await page.locator('#modal-mask').waitFor({ state: 'hidden' });
-    await sidebar.locator('#btn-sidebar-create').waitFor();
+    await rail.locator('#btn-sidebar-create').waitFor();
 
     // All controls are exercised through the production sidebar. One hidden
     // group and folded members must never hide or duplicate an individual pin.
@@ -517,7 +518,7 @@ async function scenario(browser, profile) {
     assert.deepEqual(store.load().hiddenBotIds, ['hidden']);
     const finalSave = new Promise(resolve => { afterAllSave = resolve; });
     await leaveSpace();
-    await pinned('south').locator('.bot-select').click();
+    await pinned('south').locator('.bot-select').click({position:{x:12,y:12}});
     await waitForFixture(finalSave, 'final all-scope selection must persist before exit');
     assert.equal(store.load().botMode, 'all');
     const sideEffects = await page.evaluate(() => {
