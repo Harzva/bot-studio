@@ -11,26 +11,27 @@
 | 合并前目标 HEAD | `b7e301bd8adf060d0af9f24599d194a835b9e8e6` |
 | 被合并桌宠提交 | `69743bf6cfc0580579526b74d1a52e55a721e735` |
 | 产品合并 HEAD | `4ae048d3b6570af430c459b5072d46ae29889291` |
+| 产品修复 / 复审 HEAD | `c9d01580dfd787b191a8b7ab91b81c0a849674b0` |
 | 记录提交 | 本记录之后可能追加只改文档的提交；它不改变 `src`/`renderer` 指纹 |
 | 目标版本 | `1.0.30` |
 | TaskReceipt 来源工作树 | `/Volumes/T7/Builds/openbot-desktop-dev-slot/source` |
 | TaskReceipt 来源 HEAD | `f70c8f55115725e96fc90c84ddaa7afb20788950`（1.0.28；TaskReceipt 为未提交增量） |
 | 桌宠动效来源 | `/Volumes/SanDisk/OpenBot/pet-motion-20261108-62ee5eef/`（isolated optimization only） |
-| 最终源码指纹（1.0.30 目标树） | `44cedbd50744f2a854485f9a2984e70f44907e2ff3b4a3604030b5b409487c60`（1636 文件） |
-| 隔离合并树源码指纹 | `0c99a5a10cf40655b7fb472f6c4ad75b918915d18aa6340fe38e132b21d6a934`（1634 文件） |
-| UI 报告 | `task-receipt-ui-1.0.30-20261108-r14-target-focused/unified-workspace-ui.json` |
-| UI 报告 SHA-256 | `87c9c0cb7af29dce76df1b37d71c5dcfab08c3948e0de70fac28d28b7bec1372` |
-| 最终 receipt ID | `receipt_dbd8b16cc111334f5668be1897b3a5ca` |
+| 最终源码指纹（1.0.30 目标树） | `e7b362676847d2f01e989c49d2006f74474db39ca5048b1ed7a9e09dbded0a55`（1636 文件） |
+| 隔离合并树源码指纹（修复后） | `f8fa58f053aa9dc5ec598827ff84e6757a6d88f0124053824fd7859835e71eac`（1634 文件） |
+| UI 报告 | `task-receipt-ui-1.0.30-20261108-r15-r6-fix-focused/unified-workspace-ui.json` |
+| UI 报告 SHA-256 | `5ad6bb865e4d068013b86cf304c7d4448db0c653e06324b68bf56c61c1f6e132` |
+| 最终 receipt ID | `receipt_b5a02bef139d6eb41c2ec20b441a5bfb` |
 | 左侧栏默认 | `focused-one-bot`；三视角仅作兼容 opt-in |
-| R6 ACCEPT | **1.0.30 尚未重新取得** |
+| R6-1.0.30 ACCEPT | **已取得；仅覆盖 `c9d0158` 源码增量与绑定证据** |
 
 最终验收在目标工作树
 `/Volumes/T7/Builds/openbot-harness-adapter-20261107-01a1b522/source-current`
 （分支 `codex/history-rail-gutter-20261107`，已快进到同一个合并提交
-`4ae048d3…`，版本仍为 `1.0.30`）重新执行；报告和 receipt 不使用隔离树
-r13 的旧值。合并记录本身的后续文档提交不进入
-`src/build-fingerprint` 的 desktop 指纹范围，因此 `44cedbd5…c60` 始终对应
-产品合并提交 `4ae048d` 的 `src`/`renderer` 内容。
+`c9d0158`，版本仍为 `1.0.30`）重新执行；报告和 receipt 不使用隔离树
+r13、r14 或 1.0.28 的旧值。`c9d0158` 含两处 R6 缺陷修复，后续文档提交
+不进入 `src/build-fingerprint` 的 desktop 指纹范围，因此 `e7b362…0a55`
+始终对应修复提交 `c9d0158` 的 `src`/`renderer` 内容。
 目标树指纹比隔离树多 2 个文件，差异仅是目标树原有、被 Git 忽略且被指纹
 计入的两个 `vendor/cua-driver/cua-driver` 二进制；跟踪源码与合并提交一致，
 因此两个指纹不能混用。
@@ -140,21 +141,26 @@ SanDisk 行为门禁在 1.0.30 文件上重新执行：`51/55`。通过的 51 �
 
 | 验收组 | 结果 | 证据 |
 | --- | --- | --- |
-| TaskReceipt 定向（1.0.30 目标树） | `50/50` | `target-task-receipt-50.log` / `/tmp/openbot-130-target-task-receipt-50.log` |
-| 全量 unified workspace（1.0.30 目标树） | `463/463` | `target-unified-workspace-463.log` / `/tmp/openbot-130-target-unified.log` |
-| 桌宠/硬件/皮肤定向（1.0.30 目标树） | `28/28` | `target-pet-28.log` / `/tmp/openbot-130-target-pet-28.log` |
+| TaskReceipt 定向（`c9d0158` 目标树） | `53/53` | `r6-1.0.30-review/fix-task-receipt.log` |
+| 全量 unified workspace（`c9d0158` 目标树） | `466/466` | `r6-1.0.30-review/fix-unified-workspace.log` |
+| reviewer 原始 5 个独立反例 | `5/5` | `r6-1.0.30-review/independent-counterexamples-after-fix.log` |
+| reviewer 新增 coverage 对比场景 | `6/6` | `r6-1.0.30-review/reviewer-fix-coverage-check.log` |
+| 桌宠/硬件/皮肤定向 | `28/28`；在修复前 `e45e518` 执行 | `target-pet-28.log` |
 | 桌宠 v6 行为门禁 | `51/55`；4 项为预期 CSS 快照差异 | `pet-gates-1.0.30/receipt-motion-checks.json` |
-| focused 真实 Electron UI e2e | `ok=true`，RCPT01–RCPT07 全部通过 | 见下方 UI 证据 |
+| focused 真实 Electron UI e2e（r15） | `ok=true`，RCPT01–RCPT07 全部通过 | 见下方 UI 证据 |
 
-以上三组日志均在目标树
+TaskReceipt 定向、全量 unified workspace、reviewer 反例和 coverage 场景均在
+目标树
 `/Volumes/T7/Builds/openbot-harness-adapter-20261107-01a1b522/source-current`
-重新执行，不复制 1.0.28 的 `463` 数字。
+的 `c9d0158` 上重新执行，不复制 1.0.28 或修复前的 `50` / `463` 数字。
+`c9d0158` 没有触碰桌宠文件，因此没有因 TaskReceipt 修复重跑桌宠 `28/28`；
+该结果仍绑定修复前 `e45e518`，不伪装成修复后的新执行。
 
 focused UI e2e 关键结果：
 
 - `pageErrors=[]`
 - `requests=[]`
-- `sourceSha256=44cedbd50744f2a854485f9a2984e70f44907e2ff3b4a3604030b5b409487c60`
+- `sourceSha256=e7b362676847d2f01e989c49d2006f74474db39ca5048b1ed7a9e09dbded0a55`
 - `sourceFingerprint.stable=true`
 - `exits=[{"code":0,"signal":null}]`
 - `autoSealTrigger=run_settled`
@@ -166,11 +172,55 @@ focused UI e2e 关键结果：
 
 UI 证据目录：
 
-`/Volumes/T7/Builds/openbot-merge-pet-formal-20261108-061203/task-receipt-ui-1.0.30-20261108-r14-target-focused`
+`/Volumes/T7/Builds/openbot-merge-pet-formal-20261108-061203/task-receipt-ui-1.0.30-20261108-r15-r6-fix-focused`
 
 包含 focused 单 Bot 侧栏、项目详情、回执展开、stale、unknown、重载和封存截图。
-报告 SHA-256 为 `87c9c0cb7af29dce76df1b37d71c5dcfab08c3948e0de70fac28d28b7bec1372`，
-最终 receipt 为 `receipt_dbd8b16cc111334f5668be1897b3a5ca`。
+报告 SHA-256 为 `5ad6bb865e4d068013b86cf304c7d4448db0c653e06324b68bf56c61c1f6e132`，
+最终 receipt 为 `receipt_b5a02bef139d6eb41c2ec20b441a5bfb`。
+
+## R6-1.0.30 独立复审
+
+同一独立 reviewer（`/root/r6_130_reviewer`）先对修复前树 `e45e518`
+（指纹 `44cedbd5…c60`）给出 `REJECT`，确认两个可复现缺陷：
+
+1. **R6-130-1（P1）**：自动 anchor（`run_settled` / `task_completed`）被
+   owner duplicate 后，证据变化再重放会错误返回 `OPERATION_CONFLICT`。
+2. **R6-130-2（P2）**：混合 Run 证据下，空 Run 行借用 task 聚合 coverage，
+   显示 `Reads 0` 而不是 `Unknown`。
+
+修复提交为 `c9d01580dfd787b191a8b7ab91b81c0a849674b0`，共 6 个文件、
+`+140/-19`：
+
+- `src/unified-workspace-service.js`：replay 校验绑定保存的
+  `operationMetadata`，不再要求不可变 anchor 的原始 trigger 等于后续请求
+  trigger；anchor task/digest/revision 仍被校验。
+- `src/task-receipt.js`：按每个 Run 自己的完整证据派生 context/read/write/
+  approval coverage；展示截断发生在 coverage 计算之后。
+- `renderer/openbot-unified-workspace.js`：按 Run 行使用 `group.coverage`。
+- 三个测试文件补充 cross-trigger duplicate replay、混合 Run coverage 和裸零
+  断言。
+
+同一 reviewer 对 `c9d0158` 的复审判定为 **`ACCEPT`**：
+
+- `R6-130-1`：`CLOSED`
+- `R6-130-2`：`CLOSED`
+- 新 P0 / P1 / P2：无
+- 独立复核 HEAD `c9d0158`、版本 `1.0.30`、目标树指纹 `e7b362…0a55`、
+  1636 文件、工作树干净
+- 13/13 `fix-file-manifest.json` 摘要和 r15 UI 报告 SHA-256 匹配
+- reviewer 独立重跑原始 5 个反例（5/5）、定向测试（53/53）和
+  coverage 对比（6/6）
+
+复审原始证据在
+`openspec/changes/task-receipt-v0/evidence/merge-1.0.30-20261108/r6-1.0.30-review/`：
+`review.md` / `verdict.json` 保留首次 `REJECT`，
+`fix-review.md` / `fix-verdict.json` 记录修复增量 `ACCEPT`。
+
+**复审限制（必须保留）**：reviewer 没有独立重跑 `466/466` 全量套件，也没有
+独立重新启动 Electron；它直接检查了提供的主套件日志、r15 报告和 hash，
+并独立重跑了反例、定向测试与 coverage 场景。`ACCEPT` 只覆盖
+`c9d0158` 的源码增量及绑定证据，不覆盖构建、安装、正式 App、真实用户配置
+或 UI 基线。
 
 ## 边界核对
 
@@ -196,9 +246,10 @@ UI 证据目录：
 
 ## 未完成 / 阻断项
 
-1. **R6 ACCEPT 尚未在 1.0.30 重新取得。** 当前只有 1.0.30 树重新执行的测试、
-   UI e2e 和证据；没有独立 reviewer 针对 1.0.30 给出新的 R6 ACCEPT。
-   因此不能写“1.0.30 已通过 R6”。
+1. **R6-1.0.30 ACCEPT 已取得，但范围仅限源码增量和绑定证据。** 结论绑定
+   `c9d0158`、目标树指纹 `e7b362…0a55`、53/53 定向、466/466 全量日志和
+   r15 UI 报告；不复用 1.0.28 的 R6。它不覆盖构建、安装、正式 App、
+   真实用户配置或 UI 基线。
 2. UI 基线 owner 仍未解除阻断；`check:ui-baseline` 与基线更新保持未完成。
    当前基线对 4 个文件已过期：`renderer/desktop-pet.css`、
    `renderer/desktop-pet.js`、`renderer/openbot-unified-workspace.css`、
@@ -215,5 +266,14 @@ UI 证据目录：
 
 TaskReceipt v0 已语义并入 1.0.30 树，保留 1.0.30 架构和 focused 单 Bot
 侧栏；SanDisk 桌宠 v6 已按 JS 精确、CSS 增量的方式吸收。1.0.30 树的定向
-测试、全量 unified workspace 和真实 focused Electron UI e2e 已重新通过。
-这仍不是 1.0.30 的最终 R6 ACCEPT，也不是构建、安装或正式 App 发布结论。
+测试 `53/53`、全量 unified workspace `466/466`、reviewer 反例 `5/5` 和真实
+focused Electron UI e2e RCPT01–RCPT07 已重新通过。
+
+**TaskReceipt v0 的 `R6-1.0.30 ACCEPT` 已在当前 1.0.30 树上重新取得**，
+绑定 `c9d01580dfd787b191a8b7ab91b81c0a849674b0`、目标树指纹
+`e7b362676847d2f01e989c49d2006f74474db39ca5048b1ed7a9e09dbded0a55`
+和 r15 报告 `5ad6bb86…e132` / `receipt_b5a02bef…a5bfb`。首次
+`e45e518` 的 `REJECT` 和两个 finding 保留在证据目录中，不删改。
+
+这不是 1.0.30 的构建、安装或正式发布结论；UI 基线与正式 App 安装仍未完成，
+CXF 仍为 timeout / unknown。
