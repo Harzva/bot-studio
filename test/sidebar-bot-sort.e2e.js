@@ -304,6 +304,12 @@ async function scenario(browser) {
     assert.equal(await group('build').locator('.bot-group-heading-row').isHidden(), true, 'single-column mode omits the group heading');
     assert.equal(await row('worker').locator('.meta').isHidden(), true, 'single-column mode shows avatars without Bot metadata');
     assert.equal(await row('worker').locator('.bot-avatar-stack').isVisible(), true, 'the Bot avatar remains visible');
+    const mainAvatar = await row('main').locator('.bot-avatar-stack').boundingBox();
+    const workerAvatar = await row('worker').locator('.bot-avatar-stack').boundingBox();
+    assert(Math.abs((mainAvatar.x + mainAvatar.width / 2) - (workerAvatar.x + workerAvatar.width / 2)) <= 1, 'pinned and grouped Bot avatars share one horizontal axis');
+    if (process.env.OPENBOT_SIDEBAR_EVIDENCE) {
+      await page.screenshot({ path: process.env.OPENBOT_SIDEBAR_EVIDENCE, clip: await page.locator('#sidebar').boundingBox() });
+    }
     assert.equal(await group('build').locator('[data-pin-sidebar-group-companions]').isHidden(), true, 'the hidden group heading takes its pet action with it');
     assert.equal(await group('empty').locator('[data-pin-sidebar-group-companions]').count(), 0, 'empty groups do not render a pet action');
     await begin('outside');

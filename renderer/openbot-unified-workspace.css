@@ -1884,6 +1884,9 @@ body[data-ouw-view='files'] #sidebar #sidebar-pinned-bots { display:none!importa
   #sidebar:not([data-compact='true']) #bot-list > .bot-list-group[data-group-layout='grid'] {
     grid-template-columns: minmax(0, 1fr);
   }
+  #sidebar:not([data-compact='true']) #bot-list :is(#sidebar-pinned-bots,[data-sidebar-pin-rail]):not([hidden]) {
+    grid-template-columns:minmax(0,1fr);
+  }
   #sidebar:not([data-compact='true']) #bot-list > .bot-list-group > .bot-group-heading-row { display:none; }
   #sidebar:not([data-compact='true']) #bot-list .bot-item > .meta { display:none; }
   #sidebar:not([data-compact='true']) #bot-list .bot-item {
