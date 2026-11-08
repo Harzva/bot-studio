@@ -266,7 +266,8 @@ async function scenario(browser) {
     // action or a right-edge drop promotes exactly one group and persists it.
     const cardLayout = { pins: ['main'], groups: [
       { id: 'build', name: 'Build', botIds: ['worker', 'spare'] },
-      { id: 'team', name: 'Team', botIds: ['editor'] }
+      { id: 'team', name: 'Team', botIds: ['editor'] },
+      { id: 'empty', name: 'Empty', botIds: [] }
     ], hiddenGroups: [] };
     const setOrg = async layout => page.evaluate(({ key, layout }) => {
       localStorage.removeItem('sort-test-deep-list');
@@ -299,6 +300,9 @@ async function scenario(browser) {
     await page.reload();
     await group('build').waitFor();
     assert.equal(await columns('build'), 1, 'narrow but expanded sidebar uses one card column');
+    assert.equal(await group('build').locator('.bot-group-heading-row').evaluate(node => getComputedStyle(node).flexWrap), 'wrap', 'narrow headers give the group name its own row');
+    assert.ok(await group('build').locator('.bot-group-title').evaluate(node => node.getBoundingClientRect().width) > 40, 'the group name remains readable beside pet, layout and manage controls');
+    assert.equal(await group('empty').locator('[data-pin-sidebar-group-companions]').count(), 0, 'empty groups do not render a pet action');
     await begin('outside');
     const narrowRow = await row('worker').boundingBox();
     await page.mouse.move(narrowRow.x + narrowRow.width - 8, narrowRow.y + narrowRow.height / 2, { steps: 8 });
@@ -345,17 +349,22 @@ async function scenario(browser) {
     // Whole-group pet pinning is one atomic companion update. It includes
     // every visible group member, preserves unrelated pets and unpins only
     // that group on the second press.
+    await page.evaluate(() => localStorage.setItem('sidebar-companion-test', JSON.stringify({enabled:true,
+      pinnedBots:[{botId:'editor',avatar:'orbit'}]})));
+    await page.reload();
     const companionButton = group('build').locator('[data-pin-sidebar-group-companions]');
     await companionButton.waitFor();
     assert.equal(await companionButton.getAttribute('data-group-companion-count'), '3');
     assert.equal(await companionButton.getAttribute('aria-pressed'), 'false');
+    assert.match(await companionButton.getAttribute('aria-label'), /Pin “Build” · 3 pets to the desktop/);
+    assert.match(await companionButton.getAttribute('title'), /Pin “Build” · 3 pets to the desktop/);
     await companionButton.click();
     await page.waitForFunction(() => document.querySelector('[data-group-id="build"] [data-pin-sidebar-group-companions]')?.getAttribute('aria-pressed') === 'true');
     let companionRequests = await page.evaluate(() => window.testCompanionRequests);
     assert.equal(companionRequests.length, 1, 'one group action sends one companion request');
     assert.equal(companionRequests[0].enabled, true);
     assert.equal(Object.hasOwn(companionRequests[0].options, 'action'), false, 'batch pinning never uses the single-Bot action');
-    assert.deepEqual(companionRequests[0].options.pinnedBots.map(entry => entry.botId), ['outside', 'worker', 'spare']);
+    assert.deepEqual(companionRequests[0].options.pinnedBots.map(entry => entry.botId), ['editor', 'worker', 'spare', 'outside']);
     assert.equal(companionRequests[0].options.singleOnly, false);
     await page.reload();
     await group('build').locator('[data-pin-sidebar-group-companions]').waitFor();
@@ -364,9 +373,10 @@ async function scenario(browser) {
     await companionButton.focus();
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.querySelector('[data-group-id="build"] [data-pin-sidebar-group-companions]')?.getAttribute('aria-pressed') === 'false');
+    await page.waitForFunction(() => document.activeElement?.dataset.pinSidebarGroupCompanions === 'build');
     companionRequests = await page.evaluate(() => window.testCompanionRequests);
-    assert.deepEqual(companionRequests[0].options.pinnedBots, [], 'unpin removes only the group pets');
-    assert.equal(companionRequests[0].enabled, false);
+    assert.deepEqual(companionRequests[0].options.pinnedBots.map(entry => entry.botId), ['editor'], 'unpin removes only the group pets and keeps another group');
+    assert.equal(companionRequests[0].enabled, true);
 
     await page.locator('#btn-search-bots').click();
     await page.locator('#sidebar-bot-search').fill('Spare');
@@ -374,15 +384,16 @@ async function scenario(browser) {
     await group('build').locator('[data-pin-sidebar-group-companions]').click();
     await page.waitForFunction(() => document.querySelector('[data-group-id="build"] [data-pin-sidebar-group-companions]')?.getAttribute('aria-pressed') === 'true');
     companionRequests = await page.evaluate(() => window.testCompanionRequests);
-    assert.deepEqual(companionRequests.at(-1).options.pinnedBots.map(entry => entry.botId), ['worker', 'spare', 'outside'], 'search filters the rows, not the whole-group action');
+    assert.deepEqual(companionRequests.at(-1).options.pinnedBots.map(entry => entry.botId), ['editor', 'worker', 'spare', 'outside'], 'search filters the rows, not the whole-group action');
     await page.locator('#sidebar-bot-search').press('Escape');
     await more(page, '#btn-space-mode');
     await page.locator('#space-mode-menu [data-space-mode-select="limited"]').click();
     await page.waitForFunction(() => document.querySelector('[data-group-id="build"] [data-pin-sidebar-group-companions]')?.getAttribute('data-group-companion-count') === '1');
-    await group('build').locator('[data-pin-sidebar-group-companions]').press('Enter');
+    await group('build').locator('[data-pin-sidebar-group-companions]').press('Space');
     await page.waitForFunction(() => document.querySelector('[data-group-id="build"] [data-pin-sidebar-group-companions]')?.getAttribute('aria-pressed') === 'false');
+    await page.waitForFunction(() => document.activeElement?.dataset.pinSidebarGroupCompanions === 'build');
     companionRequests = await page.evaluate(() => window.testCompanionRequests);
-    assert.deepEqual(companionRequests.at(-1).options.pinnedBots.map(entry => entry.botId), ['spare', 'outside'], 'Space mode only changes its visible member');
+    assert.deepEqual(companionRequests.at(-1).options.pinnedBots.map(entry => entry.botId), ['editor', 'spare', 'outside'], 'Space mode only changes its visible member');
 
     const setCompanion = async count => page.evaluate(({count}) => {
       localStorage.setItem('sidebar-companion-test', JSON.stringify({enabled:true,

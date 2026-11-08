@@ -312,11 +312,17 @@ test('batch pinnedBots replaces the pet set atomically, preserves order and surv
     assert.equal(pet.petWindows.size,3);
     assert.deepEqual(pet.getView().pets.map(item=>item.bot.id),['spare','main','worker']);
 
+    const tooMany=Array.from({length:33},(_,index)=>({botId:'limit-'+index,avatar:'orbit'}));
+    assert.throws(()=>pet.setEnabled(false,{pinnedBots:tooMany}),error=>error.code==='COMPANION_PIN_LIMIT'&&/32/.test(error.message));
+    assert.equal(pet.enabled,true,'an over-limit batch cannot disable or partially replace the current set');
+    assert.deepEqual(pet.status().pinnedBotIds,['spare','main','worker']);
     pet.dispose();pet=null;
     restored=new DesktopCompanion(options);
     restored.restore();
     assert.deepEqual(restored.status().pinnedBotIds,['spare','main','worker'],'batch order persists through restart');
     assert.equal(restored.petWindows.size,3);
+    const deduped=[...Array.from({length:32},(_,index)=>({botId:'limit-'+index,avatar:'orbit'})),{botId:'limit-0',avatar:'orbit'}];
+    assert.equal(restored.setEnabled(true,{pinnedBots:deduped}).pinnedBotIds.length,32,'duplicate pins do not consume the limit');
   }finally{pet?.dispose();restored?.dispose();fs.rmSync(dir,{recursive:true,force:true});}
 });
 

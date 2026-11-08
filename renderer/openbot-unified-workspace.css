@@ -2004,6 +2004,9 @@ body[data-ouw-view='files'] #sidebar #sidebar-pinned-bots { display:none!importa
   }
   #sidebar[data-compact='true'] #sidebar-group-filter:not([hidden]) { top:96px; }
   #sidebar[data-compact='true'] #sidebar-bot-searchbar:not([hidden]) { top:96px; }
+  #sidebar:not([data-compact='true']) #bot-list .bot-group-heading-row { flex-wrap:wrap; row-gap:0; }
+  #sidebar:not([data-compact='true']) #bot-list .bot-group-heading-row > .bot-list-group-heading { flex:1 0 100%; }
+  #sidebar:not([data-compact='true']) #bot-list .bot-group-heading-row > .bot-group-companion { margin-inline-start:auto; }
 }
 
 /* Keep the titlebar controls clear of the Mac window buttons as the rail narrows. */

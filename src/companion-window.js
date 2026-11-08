@@ -63,7 +63,7 @@ function nearestEdge(bounds, displays) {
 }
 function sameBounds(a,b){return a && b && ['x','y','width','height'].every(k=>a[k]===b[k]);}
 
-function normalizePinnedBots(list, fallbackBotId, fallbackAvatar) {
+function normalizePinnedBots(list, fallbackBotId, fallbackAvatar, limit = 32) {
   const out = [], seen = new Set();
   const items = Array.isArray(list) ? list : [];
   for (const item of items) {
@@ -82,7 +82,7 @@ function normalizePinnedBots(list, fallbackBotId, fallbackAvatar) {
     const avatar = typeof fallbackAvatar === 'string' && AVATARS.has(fallbackAvatar) ? fallbackAvatar : null;
     out.push(avatar ? { botId: fallbackBotId, avatar } : { botId: fallbackBotId });
   }
-  return out.slice(0, 32);
+  return out.slice(0, limit);
 }
 
 function summarizeCompanionBot(bot, bots, tasks, live, approvals, outcomes, pinnedBotId, pinnedAvatar, sessionHint) {
@@ -760,6 +760,13 @@ class DesktopCompanion {
 
   setEnabled(value,pin){
     if(typeof value!=='boolean')throw new Error('伙伴开关必须是布尔值');
+    let normalizedBatch=null;
+    if(pin&&typeof pin==='object'&&pin.action!=='pin'&&pin.action!=='unpin'&&Array.isArray(pin.pinnedBots)){
+      normalizedBatch=normalizePinnedBots(pin.pinnedBots,null,null,33);
+      if(normalizedBatch.length>32){
+        throw Object.assign(new Error('桌面宠物最多保留 32 个；本次未写入任何变更'),{code:'COMPANION_PIN_LIMIT'});
+      }
+    }
     for(const [slot,win] of this.petWindows.entries()){
       if(win&&!win.isDestroyed()){
         const st=this.getSlotState(slot);
@@ -805,7 +812,7 @@ class DesktopCompanion {
           this.singleOnly=false;
         }
       }else if(Array.isArray(pin.pinnedBots)){
-        this.pinnedBots=normalizePinnedBots(pin.pinnedBots);
+        this.pinnedBots=normalizedBatch;
         this.botId=this.pinnedBots[0]?.botId||null;
         this.botAvatar=this.pinnedBots[0]?.avatar||null;
         if(Object.hasOwn(pin,'singleOnly'))this.singleOnly=pin.singleOnly===true;
