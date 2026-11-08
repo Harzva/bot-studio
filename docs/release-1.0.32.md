@@ -120,5 +120,18 @@ UI 基线指纹：`7966fb718d826eeaeda4b19bfc111619d5df8bae698da0df0fb6d3655f72e
 ## 构建与安装
 
 - 构建根固定 SanDisk：`/Volumes/SanDisk/OpenBot/release-1.0.32-sidebar-matrix-20261108/`
-- 构建前更新 UI 基线并完成独立复核；构建、候选包实包验收和正式安装回执在完成后追加。
+- 构建前更新 UI 基线并完成独立复核；候选包实包验收和正式安装回执已追加。
 - 不覆盖 `v1.0.31` 标签、正式版回退备份或真实用户资料。
+
+### 正式安装（2026-11-08）
+
+- 正式实体：`/Users/mac/Applications/OpenBot.app`，`1.0.32`，ASAR `6ce7420fe49012e49766512dd6d56088512404afc08a8aae9d64b5ec5afa6a9d`，严格 `codesign --verify --deep --strict` 通过（adhoc）。
+- 源码：`/Volumes/SanDisk/OpenBot/release-1.0.32-sidebar-matrix-20261108/source`，分支 `fix/1.0.32-sidebar-matrix`，提交 `dde1191a04e8b29e811d22d41a4c076b5cda9b3b`，标签 `v1.0.32`。
+- 候选：`build.904d4zg5`，UI 基线 `openbot-1.0.32-group-pets-r23`；`release-check --app-only` 通过（sourceSha `7f921584…`，productionSha `ecc4c5dd…`）。
+- 备份：`/Volumes/T7/OpenBot/backups/openbot-1.0.31-pre-1.0.32-20261108/OpenBot-1.0.31.app`，80,849 项 / 73,904 文件逐 SHA、类型、权限、软链比对 0 差异，签名通过；旧实体保留为 `/Users/mac/Applications/.OpenBot.held-1.0.31-pre-1.0.32-20261108.app`。
+- 安装：同卷 stage 与候选 0 差异后原子切换；锁 `.OpenBot.canonical-install.lock.completed-b7c1c0de`；普通 LaunchServices 启动，主进程 PID `42925`/PPID `1`，Renderer `43305`。
+- 真实资料：43 Bots / 1465 消息 / activeId `supervisor`，安装前后一致。
+- 真机验收：设置页从窗口最左缘开始、app rail 隐藏；关于页显示 `v1.0.32`；侧栏 124px 时进入单列仅头像，所有头像行共用同一布局轴。
+- 整组桌宠是单键切换：未全 Pin 时一键把整组宠物 Pin 到桌面；全部 Pin 后再点同一按钮整组收回。主进程/渲染层均限制 32 只，超限不部分写入；安装包 ASAR 内已核对该分支。
+- 证据：`/Volumes/SanDisk/OpenBot/release-1.0.32-sidebar-matrix-20261108/evidence/install-1.0.32/`、`docs/install-receipt-1.0.32.json`。
+- 首次启动曾等待 1.0.31 退出后的资料归档 fence 约 2 分钟；归档完成后正常出窗，不涉及第二次安装或资料改写。

@@ -1,0 +1,49 @@
+{
+  "schema": "openbot.install-receipt/1",
+  "version": "1.0.32",
+  "installedAt": "2026-11-08T14:30:00Z",
+  "canonicalApp": "/Users/mac/Applications/OpenBot.app",
+  "candidate": {
+    "app": "/Volumes/SanDisk/OpenBot/build-runs/build.904d4zg5/output/OpenBot-darwin-arm64/OpenBot.app",
+    "asarSha256": "6ce7420fe49012e49766512dd6d56088512404afc08a8aae9d64b5ec5afa6a9d",
+    "sourceSha256": "7f921584fd6982e19b7e501b5eecacf735cf9b1d44985c71a9449e21d52a3651",
+    "productionSha256": "ecc4c5ddeade5683d75d44d7ef05fff2e9659e10d4939ff6d0c20f505577db34",
+    "uiBaseline": "openbot-1.0.32-group-pets-r23",
+    "signature": "ad-hoc; codesign --verify --deep --strict passed"
+  },
+  "backup": {
+    "app": "/Volumes/T7/OpenBot/backups/openbot-1.0.31-pre-1.0.32-20261108/OpenBot-1.0.31.app",
+    "entries": 80849,
+    "files": 73904,
+    "bytes": 1581613823,
+    "manifest": "/Volumes/SanDisk/OpenBot/release-1.0.32-sidebar-matrix-20261108/evidence/install-1.0.32/backup-target-1.0.31.json",
+    "manifestSha256": "b4e22939e173d6a8c4bb953df219ec2b61d2514aa7944bfe736292273bde63c5",
+    "comparison": "0 problems against live 1.0.31 bundle"
+  },
+  "install": {
+    "nonce": "b7c1c0de",
+    "lock": "/Users/mac/Applications/.OpenBot.canonical-install.lock.completed-b7c1c0de",
+    "heldPreviousApp": "/Users/mac/Applications/.OpenBot.held-1.0.31-pre-1.0.32-20261108.app",
+    "stageComparison": "80849 entries, 73904 files, 0 problems",
+    "waitNote": "First launch waited on the 1.0.31 post-exit profile archive (~2 min); no second instance is launched during that fence."
+  },
+  "runtime": {
+    "mainPid": 42925,
+    "mainPpid": 1,
+    "rendererPid": 43305,
+    "bundleShortVersion": "1.0.32",
+    "asarSha256": "6ce7420fe49012e49766512dd6d56088512404afc08a8aae9d64b5ec5afa6a9d"
+  },
+  "profile": {
+    "path": "/Users/mac/Library/Application Support/openbot/bots.json",
+    "bots": 43,
+    "messages": 1465,
+    "activeId": "supervisor"
+  },
+  "acceptance": {
+    "settingsRail": "settings opens at the window's left edge; app rail hidden and inert",
+    "aboutVersion": "v1.0.32 shown in Settings > About OpenBot",
+    "singleColumn": "sidebar at 124px CSS width hides group headings and labels; all avatar rows share one layout axis (artwork centres 851-857px, 6px glyph asymmetry)",
+    "evidence": "/Volumes/SanDisk/OpenBot/release-1.0.32-sidebar-matrix-20261108/evidence/install-1.0.32/"
+  }
+}
