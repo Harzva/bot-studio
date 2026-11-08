@@ -54,7 +54,7 @@ UI 基线指纹：`cffb53c2d4d5d134392511b3761bb931996135e60d7b5ecb3f7af12908589
 - 搜索只过滤侧栏行，不缩小“整组”的成员范围；Space 模式只处理当前空间实际可见的成员，不把其他空间的 Bot 带入桌面。
 - 桌面宠物最多 32 只。renderer 和主进程都先校验批量结果；若整组加入后超限，本次不写入，并用汇总 toast 明确说明原因，不静默丢弃部分成员。
 - 成功和失败都只显示一条汇总反馈，不逐 Bot 弹 toast；批量状态在 reload 后恢复，键盘 Enter/空格可操作。
-- 宽度低于 200px 但未进入紧凑 rail 时，分组标题换到独立一行，避免组名被桌宠、布局和管理按钮挤没。
+- 单列宽度（≤167px）隐藏分组标题和 Bot 文本，只显示头像；Bot 名称仍保留在按钮的可访问标签和 tooltip 中。168–200px 的分组标题换到独立一行，避免被操作按钮挤没。
 
 ### 右栏与三视角
 
@@ -96,7 +96,7 @@ UI 基线指纹：`cffb53c2d4d5d134392511b3761bb931996135e60d7b5ecb3f7af12908589
 | 门禁 | 结果 |
 | --- | --- |
 | 设置/弹层布局（`test/dialog-layout.e2e.js`） | 56 项通过，含 1440/1024/390 宽度、浅深色、rail 隐藏与焦点恢复 |
-| 侧栏排序与卡片矩阵（`test/sidebar-bot-sort.e2e.js`） | 通过，含 1/2/3 列、右侧落点、预览零写入、reload 持久化、普通 grid 边线、紧凑 rail、窄栏标题换行、整组 Pin/收起、保留其他组、搜索与 Space 成员范围、32 只边界 |
+| 侧栏排序与卡片矩阵（`test/sidebar-bot-sort.e2e.js`） | 通过，含 1/2/3 列、右侧落点、预览零写入、reload 持久化、普通 grid 边线、紧凑 rail、单列仅头像、整组 Pin/收起、保留其他组、搜索与 Space 成员范围、32 只边界 |
 | 侧栏手势（`test/sidebar-chat-gesture.e2e.js`） | 通过 |
 | 侧栏分组（`test/sidebar-bot-organization.e2e.js`） | 2 项通过 |
 | 桌面宠物批量与恢复（`test/desktop-companion.test.js`） | 14 项通过，含主进程 32 只上限拒绝、去重和重启恢复 |
@@ -115,7 +115,7 @@ UI 基线指纹：`cffb53c2d4d5d134392511b3761bb931996135e60d7b5ecb3f7af12908589
 - `/tmp/ob-group-grid.png`
 - `/tmp/ob-group-drop-preview.png`
 - `/Volumes/SanDisk/OpenBot/release-1.0.32-sidebar-matrix-20261108/evidence/group-pet-20261108.png`
-- `/Volumes/SanDisk/OpenBot/release-1.0.32-sidebar-matrix-20261108/evidence/group-pet-narrow-20261108.png`
+- `/Volumes/SanDisk/OpenBot/release-1.0.32-sidebar-matrix-20261108/evidence/group-pet-single-column-20261108.png`
 
 ## 构建与安装
 

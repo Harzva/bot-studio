@@ -101,9 +101,10 @@ async function scenario(browser) {
   async function begin(id) {
     await row(id).scrollIntoViewIfNeeded();
     const name = await row(id).locator('.bot-name-text').boundingBox();
-    assert(name, 'the source Bot has a visible name');
-    const x = name.x + name.width / 2;
-    const y = name.y + name.height / 2;
+    const fallback = name ? null : await row(id).boundingBox();
+    assert(name || fallback, 'the source Bot has a visible drag surface');
+    const x = name ? name.x + name.width / 2 : fallback.x + 2;
+    const y = name ? name.y + name.height / 2 : fallback.y + fallback.height / 2;
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + 9, y, { steps: 3 });
@@ -300,8 +301,10 @@ async function scenario(browser) {
     await page.reload();
     await group('build').waitFor();
     assert.equal(await columns('build'), 1, 'narrow but expanded sidebar uses one card column');
-    assert.equal(await group('build').locator('.bot-group-heading-row').evaluate(node => getComputedStyle(node).flexWrap), 'wrap', 'narrow headers give the group name its own row');
-    assert.ok(await group('build').locator('.bot-group-title').evaluate(node => node.getBoundingClientRect().width) > 40, 'the group name remains readable beside pet, layout and manage controls');
+    assert.equal(await group('build').locator('.bot-group-heading-row').isHidden(), true, 'single-column mode omits the group heading');
+    assert.equal(await row('worker').locator('.meta').isHidden(), true, 'single-column mode shows avatars without Bot metadata');
+    assert.equal(await row('worker').locator('.bot-avatar-stack').isVisible(), true, 'the Bot avatar remains visible');
+    assert.equal(await group('build').locator('[data-pin-sidebar-group-companions]').isHidden(), true, 'the hidden group heading takes its pet action with it');
     assert.equal(await group('empty').locator('[data-pin-sidebar-group-companions]').count(), 0, 'empty groups do not render a pet action');
     await begin('outside');
     const narrowRow = await row('worker').boundingBox();
