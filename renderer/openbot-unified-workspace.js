@@ -73,7 +73,7 @@
   }
 
   function executionChoiceDisplayLabel(choiceId, label) {
-    if (String(choiceId || '') === 'codex-appserver') return tr('Codex · 持续会话', 'Codex · Persistent session');
+    if (String(choiceId || '') === 'codex-appserver') return tr('Codex · App Server', 'Codex · App Server');
     return label;
   }
 

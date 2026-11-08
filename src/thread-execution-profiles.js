@@ -5,6 +5,7 @@ const runtime = require('./agents');
 const { resolveModelCapability, endpointDigest } = require('./model-capabilities');
 const sha = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
+const CODEX_APP_SERVER_LABEL = 'Codex · App Server';
 
 // A Thread freezes a portable execution selection, never a credential or an
 // executable supplied by the renderer. Connections remain config-owned.
@@ -29,6 +30,13 @@ class ThreadExecutionProfiles {
       modelId: binding.model,
     });
   }
+  codexAppServerChoice(choiceId) {
+    const spec = this.agents.getSpec('codex');
+    if (!spec?.appserver) fail('UW_THREAD_EXECUTOR_INVALID', 'Codex App Server 不可用；不会回退到 Codex CLI');
+    return { schema: 1, kind: 'thread-execution', choiceId, executorId: 'agent:codex',
+      label: CODEX_APP_SERVER_LABEL, providerSource: null, providerId: '', model: '',
+      transport: 'appserver', definitionDigest: sha(spec) };
+  }
   choice(choiceId = 'default') {
     if (typeof choiceId !== 'string') fail('UW_THREAD_EXECUTOR_INVALID', '请选择有效的智能体');
     if (choiceId.startsWith('codex-home:')) {
@@ -39,13 +47,10 @@ class ThreadExecutionProfiles {
         label: 'Codex · ' + home.label, providerSource: null, providerId: '', model: '',
         transport: 'appserver', definitionDigest: sha(spec), codexHomeId: home.id, codexHomeIdentity: home.identity };
     }
-    if (choiceId === 'codex-appserver') {
-      const spec = this.agents.getSpec('codex');
-      if (!spec?.appserver) fail('UW_THREAD_EXECUTOR_INVALID', 'Codex 持续会话不可用');
-      return { schema: 1, kind: 'thread-execution', choiceId, executorId: 'agent:codex',
-        label: 'Codex · 持续会话', providerSource: null, providerId: '', model: '',
-        transport: 'appserver', definitionDigest: sha(spec) };
-    }
+    // A project Thread may still receive the legacy selector from an old
+    // renderer or caller. It creates a new App Server binding; only bindings
+    // already persisted with choiceId=agent:codex/transport=cli keep using CLI.
+    if (choiceId === 'codex-appserver' || choiceId === 'agent:codex') return this.codexAppServerChoice('codex-appserver');
     if (choiceId === 'default' || choiceId.startsWith('api:')) {
       const effective = choiceId === 'default' ? this.config.effective() : this.config.effective(choiceId.slice(4));
       const model = String(effective.model || (choiceId === 'default' ? this.getDefaultModel(effective) : '') || '').trim();
@@ -63,6 +68,10 @@ class ThreadExecutionProfiles {
   }
   bind({ executionChoice = 'default' }) {
     const binding = this.choice(executionChoice);
+    if (binding.transport === 'appserver' && typeof this.executorCatalog.appServerAvailable === 'function' &&
+        !this.executorCatalog.appServerAvailable()) {
+      fail('CODEX_APP_SERVER_UNAVAILABLE', '未检测到可用的 Codex App Server；不会回退到 Codex CLI');
+    }
     if (binding.providerSource) {
       if (!binding.model || binding.model === 'custom') fail('BOT_MODEL_REQUIRED', '请先在模型连接中配置默认 API 模型');
       this.api(binding);
@@ -94,6 +103,8 @@ class ThreadExecutionProfiles {
     const spec = this.agents.getSpec(binding.executorId.slice(6));
     if (!spec || sha(spec) !== binding.definitionDigest) fail('EXECUTOR_CATALOG_CHANGED', '此会话的智能体适配配置已变化，请核对后新建会话');
     if (!spec[binding.transport]) fail('AGENT_TRANSPORT_UNSUPPORTED', '此会话使用的智能体协议已不可用');
+    if (spec.id === 'codex' && (binding.choiceId === 'codex-appserver' || String(binding.choiceId || '').startsWith('codex-home:')) &&
+        binding.transport !== 'appserver') fail('AGENT_TRANSPORT_UNSUPPORTED', 'Codex 工程会话必须使用 App Server；未切换其他传输');
     if (binding.codexHomeId !== undefined && (spec.id !== 'codex' || binding.transport !== 'appserver' ||
         !/^[a-f0-9]{12}$/.test(binding.codexHomeId) || !/^\d+:\d+$/.test(binding.codexHomeIdentity || ''))) fail('CODEX_HOME_INVALID', '此会话的 Codex Home 绑定无效');
     return { ...common, harness: '', providerId: '', model: spec.id,
@@ -116,11 +127,11 @@ class ThreadExecutionProfiles {
     addApi('default');
     for (const profile of this.config.view().profiles) addApi('api:' + profile.id);
     const catalog = await this.executorCatalog.list();
-    for (const row of catalog.executors.filter(item => item.kind === 'native')) choices.push({ id: row.id, label: row.name,
+    for (const row of catalog.executors.filter(item => item.kind === 'native' && item.id !== 'agent:codex')) choices.push({ id: row.id, label: row.name,
       kind: 'native', available: row.available, ...(row.available ? {} : { reason: '未检测到本机智能体' }) });
     const codex = catalog.executors.find(item => item.id === 'agent:codex');
     const appServerAvailable = typeof this.executorCatalog.appServerAvailable === 'function' ? this.executorCatalog.appServerAvailable() : codex?.available === true;
-    if (this.agents.getSpec('codex')?.appserver) choices.push({ id: 'codex-appserver', label: 'Codex · 持续会话',
+    if (this.agents.getSpec('codex')?.appserver) choices.push({ id: 'codex-appserver', label: CODEX_APP_SERVER_LABEL,
       kind: 'native', available: appServerAvailable,
       ...(appServerAvailable ? {} : { reason: '未检测到本机 Codex' }) });
     let homes;

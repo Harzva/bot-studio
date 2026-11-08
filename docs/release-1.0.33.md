@@ -10,9 +10,9 @@ UI 基线指纹：`7966fb718d826eeaeda4b19bfc111619d5df8bae698da0df0fb6d3655f72e
 
 ## 版本边界
 
-1.0.33 只解决一个用户可见问题：首次启动或上次退出归档未完成时，主窗口长时间不出现，用户不知道 OpenBot 在做什么。1.0.32 的首次启动实测曾等待退出归档 fence 约 2 分钟。
+1.0.33 解决两个用户可见问题：首次启动或上次退出归档未完成时，主窗口长时间不出现；工程视角的 Codex 会话没有默认建立可复用的 App Server 连接。1.0.32 的首次启动实测曾等待退出归档 fence 约 2 分钟。
 
-本版同时把执行器切换入口放到输入区，并在切换面板显示模型来源与每个执行器支持的 harness。不重做侧栏、矩阵、桌宠、右栏或三视角，不改默认导航，也不改归档、恢复、资料写入语义。
+本版同时把执行器切换入口放到输入区，并在切换面板显示每个执行器支持的 harness、可获取模型清单/状态与模型来源。不重做侧栏、矩阵、桌宠、右栏或三视角，不改默认导航，也不改归档、恢复、资料写入语义。
 
 ## 方案：可见进度，不是后台归档
 
@@ -55,6 +55,15 @@ UI 基线指纹：`7966fb718d826eeaeda4b19bfc111619d5df8bae698da0df0fb6d3655f72e
   - AG-UI：远端 AG-UI 配置，OpenBot 不读取其模型清单。
 - 搜索同时匹配执行器名称、ID、描述、harness、模型清单文本和模型来源。
 
+## 工程视角默认 App Server 与 Thread 预热
+
+- 新建工程任务会话时，Codex 选择器只提供 `Codex · App Server`；旧 renderer 传入的 `agent:codex` 也按新规则建立 App Server 绑定，不再新建 Codex CLI 绑定。
+- 已持久化的 `choiceId=agent:codex, transport=cli` 历史 Thread 继续按 CLI 解析，只做兼容读取，不迁移、不改写，也不影响新 Thread 的默认路线。
+- 打开或切换工程 Thread 时，renderer 只发送 `{spaceId, scopeRevision, threadId, visible}` 到 `unified-workspace:warm-thread`。主进程按 Thread 已冻结的 Home、模型、工作目录和会话身份预热 `thread/start` 或 `thread/resume`。
+- 预热只建立 App Server 连接和原生 Thread，不调用 `onSession`、`onDispatch`、`turn/start`，不创建 Run、transcript、activity 或 NativeSessionLink。首次发送复用同一连接，后续发送继续复用同一个 App Server 进程。
+- 缺 App Server、预热失败、`thread/start`/`thread/resume` 拒绝和 `turn/start` 失败都保持显式结果：预热失败只返回 skipped，用户可见发送失败保留失败/待核对状态。任何一步都不静默回退到 CLI、ACP、API、另一个 Home 或其他执行器。
+- `direct` 与 `daemon/proxy` 都是 App Server 宿主形态；探测失败只会在 App Server 的 direct 宿主内继续，不跨协议降级。
+
 ## 隔离 QA
 
 全部使用 `/Volumes/SanDisk/OpenBot/qa/` 下 0700 隔离资料，不读写真实资料。
@@ -66,6 +75,7 @@ UI 基线指纹：`7966fb718d826eeaeda4b19bfc111619d5df8bae698da0df0fb6d3655f72e
 | 慢启动 | 8000 文件 / 64.5MB 恢复归档校验，0ms 延迟 | splash 出现 → 4.0s 后主窗接管，splash 已关闭 |
 | 归档进度 | 8000 文件 / 64.5MB 首次归档 | 显示 9% · 736/8000 文件、5.9MB/64.5MB、已用 4 秒 |
 | 输入区执行器面板 | 980×720 隔离 Electron，假桥 | 6/6 通过：输入区按钮、Magpie/harness 状态、Codex 模型名、Magpie 模型名、ACP 未知态、关闭焦点返回 |
+| App Server 选择器 | Chromium 隔离渲染层，真实 renderer | 工程会话选择器显示并选中 `Codex · App Server`；截图见 `appserver-thread-dialog-browser.png` |
 
 证据目录：`/Volumes/SanDisk/OpenBot/release-1.0.32-sidebar-matrix-20261108/evidence/startup-progress-1.0.33/`
 
@@ -78,6 +88,7 @@ UI 基线指纹：`7966fb718d826eeaeda4b19bfc111619d5df8bae698da0df0fb6d3655f72e
 - 输入区执行器证据：`/Volumes/SanDisk/OpenBot/release-1.0.33-composer-20261108/evidence/composer-executor-models-1.0.33.png`
 - Codex 模型清单：`composer-codex-models-1.0.33.png`
 - Magpie/API 模型清单：`composer-magpie-models-1.0.33.png`
+- App Server 选择器证据：`/Volumes/SanDisk/OpenBot/release-1.0.33-composer-20261108/evidence/verification-1.0.33/appserver-thread-dialog-browser.png`
 
 QA 过程中发现：首次归档若把 Chromium 自身 SQLite 文件纳入一致性快照，超大文件集扫描会放大 Chromium 并发写入窗口，触发既有的 `ERR_SQLITE_ERROR`/源变化中止保护。该行为与本版进度窗无关，正常资料规模下扫描窗口远小于此；本次交接验收改用恢复归档校验慢路径完成。
 
