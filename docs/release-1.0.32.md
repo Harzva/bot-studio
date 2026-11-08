@@ -5,9 +5,9 @@
 分支：`fix/1.0.32-sidebar-matrix`
 源码树：`/Volumes/SanDisk/OpenBot/release-1.0.32-sidebar-matrix-20261108/source`
 基线：`7216c69`（`v1.0.31`）
-功能源码提交：`de5cee20ce47d5c2f6e042106f1fbe893556b751`
-UI 基线：`openbot-1.0.32-group-pets-r20`（500 个保护文件、1 个 inline style、178 个外部资源标签）
-UI 基线指纹：`cffb53c2d4d5d134392511b3761bb931996135e60d7b5ecb3f7af12908589ed3`
+功能源码提交：`4725572b8a43f0dade459ff40fbdf70020d2f714`
+UI 基线：`openbot-1.0.32-group-pets-r21`（500 个保护文件、1 个 inline style、178 个外部资源标签）
+UI 基线指纹：`eab51c913e8dab417610e2a063b811ca340c3b4dbd929b05d53d0e550b768b89`
 
 ## 版本边界
 
