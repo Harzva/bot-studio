@@ -6,6 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { Config } = require('../src/config');
 const { ThreadExecutionProfiles } = require('../src/thread-execution-profiles');
+const { rememberModelCapabilities, endpointDigest, clearModelCapabilities } = require('../src/model-capabilities');
+test.beforeEach(() => clearModelCapabilities());
 function fixture(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-thread-profiles-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
@@ -43,4 +45,23 @@ test('native Kimi is a separate configured execution path and adapter changes fa
   assert.equal((await f.profiles.catalog()).choices.find(c => c.id === 'api:deepseek').model, 'deepseek-test');
   f.native.acp.args.push('--changed');
   assert.throws(() => f.profiles.resolve({ binding, thread: { id: 'thread_native' } }), { code: 'EXECUTOR_CATALOG_CHANGED' });
+});
+
+test('a thread binding freezes model capability and records later drift without mixing old values', t => {
+  const f = fixture(t);
+  const endpoint = 'http://127.0.0.1:1234/v1';
+  rememberModelCapabilities({ providerId: '', endpoint, accountIdentityDigest: endpointDigest('owned-key'),
+    models: [{ id: 'initial-model', contextWindowTokens: 1000, maxOutputTokens: 500 }] });
+  const binding = f.profiles.bind({});
+  assert.equal(binding.capabilityDigest.length, 64);
+  assert.equal(binding.modelCapability.contextWindowTokens, 1000);
+  assert.equal(JSON.stringify(binding).includes('owned-key'), false);
+
+  rememberModelCapabilities({ providerId: '', endpoint, accountIdentityDigest: endpointDigest('owned-key'),
+    models: [{ id: 'initial-model', contextWindowTokens: 2000, maxOutputTokens: 1000 }] });
+  const bot = f.profiles.resolve({ binding, thread: { id: 'thread_drift' } });
+  assert.equal(bot.modelCapability.contextWindowTokens, 2000);
+  assert.equal(bot.capabilityDrift.previousDigest, binding.capabilityDigest);
+  assert.equal(bot.capabilityDrift.currentDigest, bot.modelCapability.digest);
+  assert.equal(binding.modelCapability.contextWindowTokens, 1000);
 });

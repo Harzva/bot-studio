@@ -25,7 +25,10 @@ async function fixture(t, options = {}) {
   ], spaces: [{ id: 'team-a', name: 'Team A', memberBotIds: ['b1'] }, { id: 'team-b', name: 'Team B', memberBotIds: ['b1'] }],
   instances: [{ spaceId: 'team-a', botId: 'b1', instanceId: 'instance-a', name: 'Team A BOT' }, { spaceId: 'team-b', botId: 'b1', instanceId: 'instance-b', name: 'Team B BOT' }], legacyTasks: [] };
   const legacy = new Map();
-  const descriptor = { adapterId: options.transport === 'acp' ? 'fixture-acp' : 'fixture-cli', hostId: 'local', transport: options.transport || 'cli', configIdentity: 'binding-1', requestedModel: 'requested-model', resolvedModel: 'resolved-model', providerId: 'fixture-provider', spec: { cli: {}, acp: {}, adapter: { capabilities: { sessions: 'acp-load' } } } };
+  const transport = options.transport || 'cli';
+  const descriptor = { adapterId: transport === 'acp' ? 'fixture-acp' : transport === 'appserver' ? 'fixture-appserver' : 'fixture-cli',
+    hostId: 'local', transport, configIdentity: 'binding-1', requestedModel: 'requested-model', resolvedModel: 'resolved-model',
+    providerId: 'fixture-provider', spec: { cli: {}, acp: {}, adapter: { capabilities: { sessions: 'acp-load' } } } };
   const calls = [], changed = [], releases = [];
   let service;
   const config = { dir: path.join(home, 'profile'), getSnapshot: () => structuredClone(snapshot),
@@ -34,6 +37,7 @@ async function fixture(t, options = {}) {
     describeExecution: () => structuredClone(descriptor),
     execute: async input => {
       calls.push({ threadId: input.thread.id, botId: input.bot.id, taskId: input.taskId, runId: input.runId, cwd: input.cwd, sessionKey: input.sessionKey, messages: structuredClone(input.messages), descriptor: structuredClone(input.descriptor) });
+      calls[calls.length - 1].previousNativeLink = input.previousNativeLink ? structuredClone(input.previousNativeLink) : null;
       if (options.execute) return options.execute(input, { calls, service, snapshot, descriptor, releases });
       input.beforeExecute();
       const evidence = input.descriptor.transport === 'acp'
@@ -747,6 +751,266 @@ test('M3 上下文压缩：超预算时确定性折叠并记录状态', { timeou
   assert.equal(f.service.read('personal', 'Thread', small.id).contextCompaction, undefined);
 });
 
+test('M2 token budget: known window compacts against trigger and records estimator evidence', { timeout: 20000 }, async t => {
+  const f = await fixture(t);
+  const { capability } = require('../src/model-capabilities');
+  f.descriptor.modelCapability = capability({ modelId: 'resolved-model', contextWindowTokens: 6000, maxOutputTokens: 1000 });
+  f.service.contextCompaction = { keepMessages: 4 };
+  const thread = f.thread('token-budget-thread');
+  await f.execute(thread, 'token-run-1', '第一轮：' + 'A'.repeat(4000));
+  await f.execute(thread, 'token-run-2', '第二轮：' + 'B'.repeat(4000));
+  const run = await f.execute(thread, 'token-run-3', '第三轮：' + 'C'.repeat(4000));
+  assert.equal(run.status, 'done', JSON.stringify(run.error || run));
+  assert.equal(run.contextBudget.mode, 'token');
+  assert.equal(run.contextBudget.contextWindowTokens, 6000);
+  assert.equal(run.contextBudget.outputReserveTokens, 1000);
+  assert.ok(run.contextBudget.estimatedAfter <= run.contextBudget.effectiveInputTokens);
+  assert.equal(run.contextBudget.uncompressed, false);
+  assert.equal(run.contextBudget.estimator.version, '1');
+  const stored = f.service.read('personal', 'Thread', thread.id);
+  assert.equal(stored.contextCompaction.mode, 'token');
+  assert.equal(stored.contextCompaction.reason, 'context-token-threshold');
+  assert.ok(f.calls[2].messages.some(message => String(message.content ?? message.text ?? '').includes('估算不是计费用量')));
+  const original = (await f.detail(thread)).messages.some(message => String(message.text || '').includes('第一轮'));
+  assert.equal(original, true, 'compaction must not delete visible history');
+});
+
+test('M2 hard budget failure happens before dispatch with zero provider calls', { timeout: 15000 }, async t => {
+  const f = await fixture(t);
+  const { capability } = require('../src/model-capabilities');
+  f.descriptor.modelCapability = capability({ modelId: 'resolved-model', contextWindowTokens: 4000, maxOutputTokens: 1000 });
+  const thread = f.thread('hard-budget-thread');
+  const run = await f.execute(thread, 'hard-budget-run', 'X'.repeat(20000));
+  assert.equal(run.status, 'failed');
+  assert.equal(run.error.code, 'CONTEXT_BUDGET_EXCEEDED');
+  assert.equal(run.outcomeUnknown, false);
+  assert.equal(run.contextBudget.mode, 'token');
+  assert.ok(run.contextBudget.estimatedBefore > run.contextBudget.effectiveInputTokens);
+  assert.equal(f.calls.length, 0);
+});
+
+test('M2 character fallback records its mode and never presents a token threshold', { timeout: 15000 }, async t => {
+  const f = await fixture(t);
+  f.service.contextCompaction = { thresholdChars: 200, keepMessages: 2 };
+  const thread = f.thread('fallback-budget-thread');
+  const run = await f.execute(thread, 'fallback-budget-run', '短输入');
+  assert.equal(run.status, 'done');
+  assert.equal(run.contextBudget.mode, 'char-fallback');
+  assert.equal(run.contextBudget.thresholdChars, 200);
+  assert.equal(run.contextBudget.uncompressed, true);
+  assert.equal(run.contextBudget.triggerTokens, null);
+});
+
+test('M2 summary persistence failure leaves the turn uncompressed instead of claiming compaction', { timeout: 20000 }, async t => {
+  const f = await fixture(t);
+  const { capability } = require('../src/model-capabilities');
+  f.descriptor.modelCapability = capability({ modelId: 'resolved-model', contextWindowTokens: 6000, maxOutputTokens: 1000 });
+  f.service.contextCompaction = { keepMessages: 4 };
+  const thread = f.thread('summary-persist-thread');
+  await f.execute(thread, 'summary-persist-run-1', '第一轮：' + 'A'.repeat(4000));
+  await f.execute(thread, 'summary-persist-run-2', '第二轮：' + 'B'.repeat(4000));
+  const append = f.service.transcripts.append.bind(f.service.transcripts);
+  f.service.transcripts.append = payload => {
+    if ((payload.messages || []).some(message => message && message.kind === 'compaction')) throw new Error('disk full');
+    return append(payload);
+  };
+  const run = await f.execute(thread, 'summary-persist-run-3', '第三轮：' + 'C'.repeat(4000));
+  assert.equal(run.status, 'done');
+  assert.equal(run.contextBudget.mode, 'token');
+  assert.equal(run.contextBudget.summaryPersisted, false);
+  assert.equal(run.contextBudget.uncompressed, true);
+  assert.equal(run.contextBudget.compactedMessages, 0);
+  assert.ok(!f.calls.at(-1).messages.some(message => String(message.content ?? message.text ?? '').includes('上下文压缩')),
+    'an unpersisted summary must not be submitted');
+  assert.equal((await f.detail(thread)).messages.some(message => String(message.text || '').includes('第一轮')), true);
+});
+
+test('M3 Codex terminal overflow invalidates only the resumable native link and does not replay', { timeout: 20000 }, async t => {
+  let attempts = 0;
+  const f = await fixture(t, { transport: 'appserver', execute: async input => {
+    attempts += 1;
+    input.beforeExecute();
+    const evidence = { transport: 'appserver', sessionId: attempts < 3 ? 'native-old' : 'native-new',
+      sessionMode: attempts === 1 || attempts === 3 ? 'start' : 'resume', resumed: attempts === 2,
+      environmentIdentity: 'fixture-environment', adapterState: { capabilities: { loadSession: true } } };
+    await input.onSession(evidence);
+    input.onDispatch();
+    if (attempts === 2) {
+      throw Object.assign(new Error('Codex context window exceeded'), {
+        code: 'CODEX_TURN_FAILED',
+        outcomeUnknown: false,
+        nativeTurnStatus: 'failed',
+        nativeEvidence: { sessionId: 'native-old', turnId: 'turn-old', environmentIdentity: 'fixture-environment' },
+        contextRecovery: {
+          reason: 'CONTEXT_WINDOW_EXCEEDED', rawCode: 'contextWindowExceeded', matchedBy: 'code',
+          terminal: true, transport: 'appserver', detached: false, persistence: 'not-needed',
+          previousNativeSessionId: 'native-old', nextSessionMode: 'new-codex-thread',
+        },
+      });
+    }
+    return { ...evidence, text: 'fixture result ' + attempts, nativeTurnStatus: 'completed' };
+  } });
+  const thread = f.thread('codex-overflow-thread');
+  const first = await f.execute(thread, 'codex-overflow-first', 'first');
+  completed(first);
+  const originalLink = f.service.read('personal', 'NativeSessionLink', first.nativeSessionLinkId);
+  assert.equal(originalLink.canResume, true);
+
+  const failed = await f.execute(thread, 'codex-overflow-second', 'second');
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.outcomeUnknown, false);
+  assert.equal(failed.contextRecovery.reason, 'CONTEXT_WINDOW_EXCEEDED');
+  assert.equal(failed.contextRecovery.terminal, true);
+  assert.equal(failed.contextRecovery.detached, true);
+  assert.equal(failed.contextRecovery.previousNativeSessionId, 'native-old');
+  assert.match(failed.error.message, /下一轮将使用新的原生上下文/);
+  assert.equal(failed.contextBudget.mode, 'char-fallback');
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.calls[1].previousNativeLink.canResume, true);
+
+  const invalidated = f.service.read('personal', 'NativeSessionLink', first.nativeSessionLinkId);
+  assert.equal(invalidated.canResume, false);
+  assert.equal(invalidated.nativeSessionId, 'native-old');
+  assert.equal(invalidated.invalidationReason, 'CONTEXT_WINDOW_EXCEEDED');
+  assert.equal(invalidated.invalidatedByRunId, failed.id);
+  assert.ok(invalidated.invalidatedAt);
+
+  const next = await f.execute(thread, 'codex-overflow-third', 'third');
+  completed(next);
+  assert.equal(f.calls.length, 3);
+  assert.equal(f.calls[2].previousNativeLink, null);
+  const replacement = f.service.read('personal', 'NativeSessionLink', next.nativeSessionLinkId);
+  assert.equal(replacement.nativeSessionId, 'native-new');
+  assert.equal(replacement.canResume, true);
+  assert.equal(f.service.read('personal', 'NativeSessionLink', first.nativeSessionLinkId).canResume, false);
+});
+
+test('M3 Codex invalidation persistence failure fences the old link across restart', { timeout: 20000 }, async t => {
+  let attempts = 0;
+  const f = await fixture(t, { transport: 'appserver', execute: async input => {
+    attempts += 1;
+    input.beforeExecute();
+    const evidence = { transport: 'appserver', sessionId: attempts === 2 ? 'native-old' : attempts === 1 ? 'native-old' : 'native-new',
+      sessionMode: attempts === 2 ? 'resume' : 'start', resumed: attempts === 2,
+      environmentIdentity: 'fixture-environment', adapterState: { capabilities: { loadSession: true } } };
+    await input.onSession(evidence);
+    input.onDispatch();
+    if (attempts === 2) {
+      throw Object.assign(new Error('Codex context window exceeded'), {
+        code: 'CODEX_TURN_FAILED',
+        outcomeUnknown: false,
+        nativeTurnStatus: 'failed',
+        nativeEvidence: { sessionId: 'native-old', turnId: 'turn-old', environmentIdentity: 'fixture-environment' },
+        contextRecovery: {
+          reason: 'CONTEXT_WINDOW_EXCEEDED', rawCode: 'contextWindowExceeded', matchedBy: 'code',
+          terminal: true, transport: 'appserver', detached: false, persistence: 'not-needed',
+          previousNativeSessionId: 'native-old', nextSessionMode: 'new-codex-thread',
+        },
+      });
+    }
+    return { ...evidence, text: 'fixture result ' + attempts, nativeTurnStatus: 'completed' };
+  } });
+  const thread = f.thread('codex-persist-fence-thread');
+  const first = await f.execute(thread, 'codex-persist-fence-first', 'first');
+  completed(first);
+  const link = f.service.read('personal', 'NativeSessionLink', first.nativeSessionLinkId);
+  assert.equal(link.canResume, true);
+
+  const put = f.service.put.bind(f.service);
+  let failedInvalidationWrite = false;
+  f.service.put = (spaceId, operationId, entity, expected) => {
+    if (!failedInvalidationWrite && operationId.endsWith(':native-invalidated')) {
+      failedInvalidationWrite = true;
+      throw Object.assign(new Error('fixture persistence failure'), { code: 'UW_PERSISTENCE_FAILED' });
+    }
+    return put(spaceId, operationId, entity, expected);
+  };
+  const failed = await f.execute(thread, 'codex-persist-fence-second', 'second');
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.contextRecovery.detached, false);
+  assert.equal(failed.contextRecovery.persistence, 'failed');
+  assert.equal(failed.contextRecovery.blockedNativeSessionLinkId, link.id);
+  assert.equal(f.service.read('personal', 'NativeSessionLink', link.id).canResume, true);
+
+  await f.restart();
+  const next = await f.execute(thread, 'codex-persist-fence-third', 'third');
+  completed(next);
+  assert.equal(f.calls.length, 3);
+  assert.equal(f.calls[2].previousNativeLink, null, 'a failed invalidation must keep the old link ineligible');
+  assert.equal(f.service.read('personal', 'NativeSessionLink', link.id).canResume, true);
+  assert.equal(f.service.read('personal', 'NativeSessionLink', next.nativeSessionLinkId).nativeSessionId, 'native-new');
+});
+
+test('M3 unknown Codex overflow keeps the native link resumable and records needs_review', { timeout: 20000 }, async t => {
+  let attempts = 0;
+  const f = await fixture(t, { transport: 'appserver', execute: async input => {
+    attempts += 1;
+    input.beforeExecute();
+    const evidence = { transport: 'appserver', sessionId: 'native-unknown', sessionMode: 'start', resumed: false,
+      environmentIdentity: 'fixture-environment', adapterState: { capabilities: { loadSession: true } } };
+    await input.onSession(evidence);
+    input.onDispatch();
+    if (attempts === 2) {
+      throw Object.assign(new Error('Codex stream disconnected after a possible context overflow'), {
+        code: 'CODEX_PROCESS_EXITED',
+        outcomeUnknown: true,
+        contextRecovery: {
+          reason: 'CONTEXT_WINDOW_EXCEEDED', rawCode: 'contextWindowExceeded', matchedBy: 'code',
+          terminal: false, transport: 'appserver', detached: false, persistence: 'not-needed',
+          previousNativeSessionId: 'native-unknown', nextSessionMode: 'new-codex-thread',
+        },
+      });
+    }
+    return { ...evidence, text: 'fixture result ' + attempts, nativeTurnStatus: 'completed' };
+  } });
+  const thread = f.thread('codex-unknown-thread');
+  const first = await f.execute(thread, 'codex-unknown-first', 'first');
+  completed(first);
+  const failed = await f.execute(thread, 'codex-unknown-second', 'second');
+  assert.equal(failed.status, 'needs_review');
+  assert.equal(failed.outcomeUnknown, true);
+  assert.equal(failed.contextRecovery.terminal, false);
+  assert.equal(failed.contextRecovery.detached, false);
+  assert.match(failed.error.message, /结果未确认/);
+  assert.equal(f.calls.length, 2);
+  const link = f.service.read('personal', 'NativeSessionLink', first.nativeSessionLinkId);
+  assert.equal(link.canResume, true);
+  assert.equal(link.invalidatedAt, undefined);
+});
+
+test('M3 CLI terminal overflow asks for a manual retry and never claims continuation recovery', { timeout: 20000 }, async t => {
+  let attempts = 0;
+  const f = await fixture(t, { transport: 'cli', execute: async input => {
+    attempts += 1;
+    input.beforeExecute();
+    await input.onSession({ transport: 'cli', sessionId: null, sessionMode: 'oneshot' });
+    input.onDispatch();
+    if (attempts === 2) {
+      throw Object.assign(new Error('CLI context window exceeded'), {
+        code: 'CLI_CONTEXT_OVERFLOW',
+        outcomeUnknown: false,
+        contextRecovery: {
+          reason: 'CONTEXT_WINDOW_EXCEEDED', rawCode: 'contextWindowExceeded', matchedBy: 'code',
+          terminal: true, transport: 'cli', detached: false, persistence: 'not-needed',
+          previousNativeSessionId: null, nextSessionMode: 'manual-cli-retry',
+        },
+      });
+    }
+    return { transport: 'cli', sessionId: null, sessionMode: 'oneshot', text: 'fixture result ' + attempts };
+  } });
+  const thread = f.thread('cli-overflow-thread');
+  const first = await f.execute(thread, 'cli-overflow-first', 'first');
+  assert.equal(first.status, 'done');
+  const failed = await f.execute(thread, 'cli-overflow-second', 'second');
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.outcomeUnknown, false);
+  assert.equal(failed.contextRecovery.terminal, true);
+  assert.equal(failed.contextRecovery.detached, false);
+  assert.match(failed.error.message, /CLI 没有可接续的原生会话，请人工重试/);
+  assert.doesNotMatch(failed.error.message, /下一轮将使用新的原生上下文|下一轮将新建 ACP 会话/);
+  assert.equal(f.calls.length, 2, 'CLI overflow must not replay the dispatched turn');
+});
+
 test('M4 executor-flavors: 声明式钩子表与缺省行为纪律', () => {
   const { defineExecutorFlavor, flavorFor, turnFailureMessage, sessionLost, emptyAnswerFailure } = require('../src/executor-flavors');
   defineExecutorFlavor({ name: 'flavor-test-adapter', adapterId: 'flavor-test-adapter', transport: 'cli', version: '单元测试登记',
@@ -890,7 +1154,7 @@ test('M9 AG-UI 桥：agui 传输的 outcomeUnknown 语义透传', { timeout: 150
   const threadA = fAgui.thread('m9-agui-thread');
   const startedA = fAgui.command('sendThread', 'm9-agui-run', { threadId: threadA.id, text: 'x' });
   const runA = await fAgui.settle(startedA.runId);
-  assert.equal(runA.status, 'failed');
+  assert.equal(runA.status, 'needs_review');
   assert.equal(runA.outcomeUnknown, true, 'agui 传输必须采信 outcomeUnknown=true');
   assert.equal(runA.error.code, 'AGUI_NETWORK_ERROR');
   // 对照：cli 传输同样的错误声明不采信（保持原有 runtime.sent 语义）。

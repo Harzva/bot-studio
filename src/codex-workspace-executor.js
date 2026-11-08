@@ -4,10 +4,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { CodexAppServerClient } = require('./codex-app-server');
+const { CodexAppServerHostManager } = require('./codex-appserver-host');
+const { CodexThreadSessionPool } = require('./codex-session-pool');
 const { sha } = require('./unified-provenance');
 const { normalizeMcpServers, checkBeforeExecute } = require('./agents');
 const { resolveCodexCliLaunch, executable } = require('./codex-runtime-resolver');
 const { executorFileIdentity } = require('./executor-file-identity');
+const { classifyContextOverflow, recoveryEvidence } = require('./context-recovery');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 
 function validateCodexHome(value) {
@@ -48,10 +51,26 @@ function explicitRuntime(binary, env) {
     .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   return { env: launch.env, identities, pathPrefix: launch.pathPrefix };
 }
-// NativeSessionLink is the durable authority; this adapter owns only this turn's
-// process. Reopening the app never sends a prompt or guesses a missing receipt.
-async function runCodexWorkspaceTurn(options) {
-  const { continuation, previousLink, bin, cwd, signal, beforeExecute, onSession, onDispatch, prompt, onPermission } = options;
+const safeWarmValue = value => typeof value === 'string' && value.length > 0 && value.length <= 512 && !/[\x00-\x1f\x7f]/.test(value);
+function warmKeyFor(environmentIdentity, warmIdentity) {
+  if (!warmIdentity || typeof warmIdentity !== 'object' || Array.isArray(warmIdentity)) return null;
+  if (!['spaceId', 'threadId', 'botRefId', 'sessionIdentitySha256'].every(key => safeWarmValue(warmIdentity[key]))) return null;
+  return sha({
+    environmentIdentity,
+    warmIdentity: {
+      spaceId: warmIdentity.spaceId,
+      threadId: warmIdentity.threadId,
+      botRefId: warmIdentity.botRefId,
+      sessionIdentitySha256: warmIdentity.sessionIdentitySha256,
+      ...(safeWarmValue(warmIdentity.configIdentity) ? { configIdentity: warmIdentity.configIdentity } : {}),
+      ...(safeWarmValue(warmIdentity.settingsIdentity) ? { settingsIdentity: warmIdentity.settingsIdentity } : {})
+    }
+  });
+}
+// Resolve every execution-identity input before either a connection or a warm
+// key exists. The returned guard re-validates all mutable sources per dispatch.
+function resolveCodexWorkspaceContext(options = {}) {
+  const { continuation, previousLink, bin, cwd } = options;
   const explicit = options.codexHome !== undefined ? validateCodexHome(options.codexHome) : null;
   const authorization = require('./codex-plan-runtime').planRuntime(options.runtimeAuthorization, explicit);
   const runEnv = options.env || process.env;
@@ -71,8 +90,8 @@ async function runCodexWorkspaceTurn(options) {
     ...(stableMcp.length ? { mcpServers: stableMcp } : {}) });
   if (previousLink && previousLink.nativeEnvironmentIdentity !== environmentIdentity) fail('CODEX_SESSION_ENVIRONMENT_CHANGED', 'Codex 执行程序、账号目录或项目目录已变化；未自动恢复，请重新建立接续');
   const guard = () => {
-    if (signal?.aborted) fail('ABORTED', '已停止');
-    checkBeforeExecute({ signal, beforeExecute });
+    if (options.signal?.aborted) fail('ABORTED', '已停止');
+    checkBeforeExecute({ signal: options.signal, beforeExecute: options.beforeExecute });
     authorization?.guard();
     stableMcpIdentity(options); // Revalidate this turn's live tool authority before every dispatch.
     if (explicit) validateCodexHome(explicit);
@@ -84,48 +103,243 @@ async function runCodexWorkspaceTurn(options) {
         executable.dev !== binaryStat.dev || executable.ino !== binaryStat.ino || executable.size !== binaryStat.size || executable.mtimeMs !== binaryStat.mtimeMs) fail('CODEX_SOURCE_CHANGED', 'Codex 执行来源已变化');
   };
   guard();
-  const client = new CodexAppServerClient({ bin: binary, cwd, env: runtime.env, beforeExecute: guard,
-    credentialStore: explicit?.credentialStore, mcpServers: options.mcpServers, macComputerSessionIdentity: options.macComputerSessionIdentity, runtimeAuthorization: authorization,
-    onStatus: options.onStatus,
-    onPermission: (params, operation) => onPermission?.({
-      options: [{ optionId: 'accept', kind: 'allow_once' }],
-      toolCall: { toolCallId: params.itemId, title: params.method === 'item/fileChange/requestApproval' ? 'Codex 请求修改文件' : 'Codex 请求运行命令',
-        kind: params.method, locations: [{ command: params.command || null, cwd: params.cwd || cwd, reason: params.reason || null, grantRoot: params.grantRoot || null }] }
-    }, operation) });
-  const mode = previousLink ? 'resume' : continuation?.mode || 'start';
-  const threadId = previousLink?.nativeSessionId || continuation?.nativeThreadId;
-  const evidence = result => ({ ...result, environmentIdentity, sessionEvidence: 'codex-app-server-thread-response',
-    adapterState: { capabilities: { loadSession: true }, session: { id: result.sessionId } } });
-  // Stop also owns initialization/resume, before runTurn installs its own
-  // interrupt handler. A stalled handshake must not hold app shutdown open.
-  const stopAttaching = () => { client.close().catch(() => {}); };
-  signal?.addEventListener('abort', stopAttaching, { once: true });
+  // A project Thread can use the default Home (no explicit descriptor). It
+  // still needs a stable, non-secret Home scope for warm capacity/invalidation.
+  const homeId = explicit?.id || sha({ home, identity: [homeStat.dev, homeStat.ino] }).slice(0, 12);
+  return {
+    explicit, authorization, home, homePath: home, homeIdentity: [homeStat.dev, homeStat.ino].join(':'),
+    homeId, binary, canonicalCwd, cwd: options.cwd, cwdStat,
+    runtime, stableMcp, environmentIdentity, guard,
+    warmKey: warmKeyFor(environmentIdentity, options.warmIdentity),
+    mode: previousLink ? 'resume' : continuation?.mode || 'start',
+    threadId: previousLink?.nativeSessionId || continuation?.nativeThreadId || null,
+    previousLink: previousLink || null
+  };
+}
+function permissionHandler(options, context) {
+  return (params, operation) => options.onPermission?.({
+    options: [{ optionId: 'accept', kind: 'allow_once' }],
+    toolCall: { toolCallId: params.itemId, title: params.method === 'item/fileChange/requestApproval' ? 'Codex 请求修改文件' : 'Codex 请求运行命令',
+      kind: params.method, locations: [{ command: params.command || null, cwd: params.cwd || context.cwd, reason: params.reason || null, grantRoot: params.grantRoot || null }] }
+  }, operation);
+}
+function makeClient(options, context, transport, onMetric) {
+  return new CodexAppServerClient({
+    bin: context.binary, cwd: context.cwd, env: context.runtime.env, beforeExecute: context.guard,
+    credentialStore: context.explicit?.credentialStore, mcpServers: options.mcpServers,
+    macComputerSessionIdentity: options.macComputerSessionIdentity, runtimeAuthorization: context.authorization,
+    onStatus: options.onStatus, ...(transport ? { transport } : {}), ...(onMetric ? { onMetric } : {}),
+    onPermission: permissionHandler(options, context)
+  });
+}
+function evidence(context, result) {
+  return { ...result, environmentIdentity: context.environmentIdentity, sessionEvidence: 'codex-app-server-thread-response',
+    adapterState: { capabilities: { loadSession: true }, session: { id: result.sessionId } } };
+}
+function hostContext(options, context) {
+  return {
+    bin: context.binary, env: context.runtime.env,
+    home: { id: context.homeId, path: context.homePath, identity: context.homeIdentity },
+    cwd: context.canonicalCwd, credentialStore: context.explicit?.credentialStore,
+    runtimeAuthorization: context.authorization, mcpServers: options.mcpServers
+  };
+}
+async function chooseBackend(options, context) {
+  const host = options.appServerHost || codexWarmRuntime().host;
+  let probe = null;
+  try { probe = await host.probe(hostContext(options, context)); }
+  catch (_) { probe = { backend: 'direct', reason: 'probe-error' }; }
+  if (probe.backend === 'daemon') {
+    let daemon = null;
+    try { daemon = await host.ensureDaemon(hostContext(options, context)); }
+    catch (_) { daemon = null; }
+    if (daemon) return { backend: 'proxy', transport: { backend: 'proxy', socketPath: daemon.socketPath },
+      hostStarted: daemon.startedNow === true, hostReused: daemon.startedNow !== true, reason: probe.reason };
+  }
+  return { backend: 'direct', transport: null, hostStarted: true, hostReused: false, reason: probe?.reason || 'probe-error' };
+}
+function warmCreate(options, context, { onMetric, onAttached } = {}) {
+  return async () => {
+    const selection = await chooseBackend(options, context);
+    const client = makeClient(options, context, selection.transport, onMetric);
+    const abortClose = () => { client.close().catch(() => {}); };
+    options.signal?.addEventListener('abort', abortClose, { once: true });
+    try {
+      context.guard();
+      const attached = await client.attach({ mode: context.mode, ...(context.threadId ? { threadId: context.threadId } : {}),
+        cwd: context.cwd, ...(options.model ? { model: options.model } : {}) });
+      context.guard();
+      onAttached?.({ detachAbort: () => options.signal?.removeEventListener('abort', abortClose) });
+      return {
+        client, thread: attached, backend: selection.backend,
+        environmentIdentity: context.environmentIdentity,
+        nativeThreadId: attached.threadId,
+        createdEmptyThread: context.mode === 'start',
+        hostStarted: selection.hostStarted, hostReused: selection.hostReused,
+        close: () => client.close()
+      };
+    } catch (error) {
+      options.signal?.removeEventListener('abort', abortClose);
+      await client.close().catch(() => {});
+      throw error;
+    }
+  };
+}
+async function prewarmCodexWorkspaceThread(options = {}) {
+  if (!options.sessionPool || typeof options.sessionPool.warm !== 'function' || !options.warmIdentity) {
+    fail('CODEX_WARM_UNAVAILABLE', '暖会话未启用');
+  }
+  const context = resolveCodexWorkspaceContext(options);
+  if (!context.warmKey) fail('CODEX_WARM_UNAVAILABLE', '暖会话缺少固定执行身份');
+  const result = await options.sessionPool.warm({
+    key: context.warmKey, homeId: context.homeId, visible: options.visible === true,
+    meta: { ...options.warmIdentity, botRefId: options.warmIdentity.botRefId,
+      ...(typeof options.botId === 'string' ? { botId: options.botId } : {}) },
+    create: warmCreate(options, context)
+  });
+  return {
+    status: result.status,
+    backend: result.backend || null,
+    reused: result.reused === true,
+    ...(result.status === 'skipped' ? {} : { threadId: context.threadId || null }),
+    ...(result.reason ? { reason: result.reason } : {})
+  };
+}
+// NativeSessionLink is the durable authority; this adapter owns only this turn's
+// connection. Reopening the app never sends a prompt or guesses a missing receipt.
+async function runCodexWorkspaceTurn(options = {}) {
+  const { signal, onSession, onDispatch, prompt } = options;
+  const context = resolveCodexWorkspaceContext(options);
+  const continuation = options.continuation || null;
+  const previousLink = options.previousLink || null;
+  const authorization = context.authorization;
+  const pool = options.sessionPool && typeof options.sessionPool.acquire === 'function' ? options.sessionPool : null;
+  const usePool = !!(pool && context.warmKey);
+  let lease = null;
+  let warmAbortCleanup = null;
+  let client = null;
   try {
-    guard();
-    const attached = await client.attach({ mode, ...(threadId ? { threadId } : {}), cwd, ...(options.model ? { model: options.model } : {}) });
-    guard();
-    // Commit the native binding before turn/start; an uncertain commit prevents
-    // dispatch and remains inspectable through the existing Run outbox.
-    await onSession?.(evidence(attached));
-    signal?.removeEventListener('abort', stopAttaching);
-    const result = await client.runTurn({ text: prompt, signal, beforeExecute: guard, onDispatch,
-      onDelta: options.onDelta, ...(options.effort ? { effort: options.effort } : {}) });
-    guard();
-    if (authorization && result.nativeTurnStatus === 'completed') authorization.markUsed();
-    return evidence(result);
+    if (usePool) {
+      const create = warmCreate(options, context, {
+        onMetric: (name, value) => lease?.note(name, value),
+        onAttached: info => { warmAbortCleanup = info.detachAbort; }
+      });
+      lease = await pool.acquire({
+        key: context.warmKey, homeId: context.homeId,
+        expectedNativeThreadId: options.previousLink?.nativeSessionId || null,
+        visible: options.visible !== false,
+        meta: { ...options.warmIdentity, ...(typeof options.botId === 'string' ? { botId: options.botId } : {}) }, create
+      });
+      client = lease.session.client;
+      // A warm client outlives the turn that created it. Its constructor guard
+      // and host callbacks must not stay bound to that first turn's
+      // signal/runId/taskId. Execution identity (MCP/auth) still comes from the
+      // warm key and is never rebound per turn.
+      client.beforeExecute = context.guard;
+      client.onPermission = permissionHandler(options, context);
+      client.onStatus = options.onStatus;
+      warmAbortCleanup?.(); warmAbortCleanup = null;
+      context.guard();
+      await onSession?.(evidence(context, lease.session.thread));
+      const result = await client.runTurn({ text: prompt, signal, beforeExecute: context.guard, onDispatch,
+        onDelta: options.onDelta, ...(options.effort ? { effort: options.effort } : {}) });
+      context.guard();
+      if (context.authorization && result.nativeTurnStatus === 'completed') context.authorization.markUsed();
+      await lease.release({ outcome: 'completed', bound: true });
+      return evidence(context, result);
+    }
+    client = makeClient(options, context, null, null);
+    // Stop also owns initialization/resume, before runTurn installs its own
+    // interrupt handler. A stalled handshake must not hold app shutdown open.
+    const stopAttaching = () => { client.close().catch(() => {}); };
+    signal?.addEventListener('abort', stopAttaching, { once: true });
+    try {
+      context.guard();
+      const attached = await client.attach({ mode: context.mode, ...(context.threadId ? { threadId: context.threadId } : {}),
+        cwd: context.cwd, ...(options.model ? { model: options.model } : {}) });
+      context.guard();
+      // Commit the native binding before turn/start; an uncertain commit prevents
+      // dispatch and remains inspectable through the existing Run outbox.
+      await onSession?.(evidence(context, attached));
+      signal?.removeEventListener('abort', stopAttaching);
+      const result = await client.runTurn({ text: prompt, signal, beforeExecute: context.guard, onDispatch,
+        onDelta: options.onDelta, ...(options.effort ? { effort: options.effort } : {}) });
+      context.guard();
+      if (context.authorization && result.nativeTurnStatus === 'completed') context.authorization.markUsed();
+      return evidence(context, result);
+    } finally {
+      signal?.removeEventListener('abort', stopAttaching);
+    }
   } catch (error) {
+    // A cancel that never wrote turn/start has a known terminal outcome even
+    // though the adapter reports only the signal code.
+    if (error.code === 'ABORTED' && error.outcomeUnknown === undefined &&
+        (!client || client.everDispatched !== true)) error.outcomeUnknown = false;
+    if (lease) {
+      if (error.outcomeUnknown === true) await lease.release({ outcome: 'unknown', bound: true });
+      else if (error.code === 'CODEX_THREAD_BUSY') {
+        if (!(await pool.invalidate(context.warmKey, 'busy'))) pool.noteInvalidation('busy');
+      }
+      else if (error.code === 'ABORTED' || error.nativeTurnStatus === 'interrupted') await lease.release({ outcome: 'interrupted', bound: true });
+      else if (error.code === 'CODEX_TURN_FAILED' && error.outcomeUnknown === false) {
+        const healthy = client && client.closed !== true && !client.terminalError;
+        await lease.release({ outcome: 'failed', bound: true, reusable: healthy });
+      } else await lease.release({ outcome: 'failed', bound: false });
+    } else if (usePool && error.code === 'CODEX_THREAD_BUSY') {
+      // acquire() reported an already active lease. Reject this caller only:
+      // invalidating the key here would close the first Turn's live client.
+      pool.noteInvalidation('busy');
+    }
     if (error.code === 'CODEX_THREAD_BUSY') error.message = '该会话正由另一处 Codex 持有。请使用原客户端继续，或返回历史创建分支；本次没有发送任务。';
-    if (authorization && error.code === 'CODEX_TURN_FAILED') {
+    if (context.authorization && error.code === 'CODEX_TURN_FAILED') {
       const reason = error.nativeError;
       if (['usageLimitExceeded', 'sessionBudgetExceeded'].includes(reason?.code)) error.message = 'ChatGPT 订阅服务报告已达到使用限制。请在设置 → 应用连接 → Codex 多账号中打开“管理用量”查看；本次没有自动重试。';
       else if (reason?.code === 'rateLimitExceeded' || reason?.httpStatusCode === 429) error.message = 'ChatGPT 订阅请求暂时受限。请稍后手动重试，或在 Codex 多账号中打开“管理用量”查看。';
-      else if (reason?.code === 'unauthorized' || reason?.httpStatusCode === 401) error.message = 'ChatGPT 授权未被服务接受。请在 Codex 多账号中重新登录后再试。';
+      else if (reason?.code === 'unauthorized' || reason?.httpStatusCode === 401) error.message = 'ChatGPT 授权未被服务接受，请在 Codex 多账号中重新登录后再试。';
       else error.message = 'ChatGPT 订阅请求失败，本次没有自动重试。请检查该 Home 的授权状态。';
     }
-    if (authorization && ['CHATGPT_CONFIG_UNSAFE', 'CHATGPT_CONFIG_CHANGED'].includes(error.code)) error.message = '此 Home 或项目的 Codex 配置不符合订阅执行要求，或在检查后发生了变化；任务未发送。请检查配置后重试。';
-    if (error.nativeEvidence?.sessionId) error.nativeEvidence = evidence(error.nativeEvidence);
+    if (context.authorization && ['CHATGPT_CONFIG_UNSAFE', 'CHATGPT_CONFIG_CHANGED'].includes(error.code)) error.message = '此 Home 或项目的 Codex 配置不符合订阅执行要求，或在检查后发生了变化；任务未发送。请检查配置后重试。';
+    if (error.nativeEvidence?.sessionId) error.nativeEvidence = evidence(context, error.nativeEvidence);
+    const overflow = classifyContextOverflow(error, { transport: 'appserver', structured: error.nativeError,
+      terminal: error.outcomeUnknown === false && ['failed', 'interrupted'].includes(error.nativeTurnStatus) });
+    if (overflow.matched) {
+      error.contextRecovery = recoveryEvidence(overflow, { transport: 'appserver', terminal: overflow.terminal,
+        nextSessionMode: 'new-codex-thread', detached: false, persistence: 'not-needed',
+        previousNativeSessionId: previousLink?.nativeSessionId || continuation?.nativeThreadId || null,
+        nativeTurnId: error.nativeEvidence?.turnId || null, nativeTurnStatus: error.nativeTurnStatus || null });
+      error.message = overflow.terminal
+        ? '上下文超限，本轮未重放，记录已保留；原生接续是否失效以运行详情为准。'
+        : '上下文可能超限，但结果未确认；未自动重放，也未切换原生接续。请先核对本轮记录。';
+    }
     throw error;
-  } finally { signal?.removeEventListener('abort', stopAttaching); await client.close(); }
+  } finally {
+    warmAbortCleanup?.();
+    if (!usePool && client) await client.close();
+  }
 }
 
-module.exports = { runCodexWorkspaceTurn, validateCodexHome, codexHomeEnvironment };
+let warmRuntime = null;
+function codexWarmRuntime() {
+  if (!warmRuntime) {
+    const host = new CodexAppServerHostManager();
+    const pool = new CodexThreadSessionPool();
+    warmRuntime = {
+      host,
+      pool,
+      close: async () => {
+        const current = warmRuntime;
+        try {
+          await pool.closeAll('app-quit');
+          await host.stopAllOwned();
+        } finally {
+          host.close();
+          if (warmRuntime === current) warmRuntime = null;
+        }
+      }
+    };
+  }
+  return warmRuntime;
+}
+
+module.exports = { runCodexWorkspaceTurn, resolveCodexWorkspaceContext, prewarmCodexWorkspaceThread,
+  codexWarmRuntime, validateCodexHome, codexHomeEnvironment };

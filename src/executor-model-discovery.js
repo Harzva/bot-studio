@@ -1,6 +1,7 @@
 'use strict';
 
 const { validBotId } = require('./persistence');
+const { normalizeCatalogEntry, rememberModelCapabilities, endpointDigest, catalogVersion } = require('./model-capabilities');
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const revision = value => Number.isSafeInteger(value) && value >= 0 && value < Number.MAX_SAFE_INTEGER;
 const API_EXECUTORS = new Set(['dsh', 'pi', 'legacy']);
@@ -35,12 +36,23 @@ async function listExecutorModels(request, { getBot, inspect, getProvider, listM
   if (before.identity !== after.identity) throw fail('EXECUTOR_MODELS_CHANGED', '账号或执行配置已变化，请重新读取模型列表。');
   const models = result.models;
   if (!Array.isArray(models)) throw fail('INVALID_RESPONSE', '当前连接未返回模型列表。');
-  const includes = id => id && models.some(row => row.id === id);
+  const normalized = models.map(item => normalizeCatalogEntry(item, {
+    source: item.capabilitySource || 'provider-catalog',
+    observedAt: item.capabilityObservedAt || new Date().toISOString(),
+  }));
+  rememberModelCapabilities({
+    providerId: before.connection.profileId,
+    endpointDigest: endpointDigest(before.connection.baseUrl),
+    accountIdentityDigest: endpointDigest(before.connection.apiKey),
+    models: normalized,
+    version: catalogVersion(normalized),
+  });
+  const includes = id => id && normalized.some(row => row.id === id);
   const preferredModel = [before.botModel, before.connection.model, 'deepseek-flash'].find(includes) || '';
   return { ok: true, botId: input.botId, executorId: input.executorId,
     bindingRevision: before.binding.revision, bindingGeneration: before.binding.generation,
     providerId: before.connection.profileId, providerName: before.connection.profileId,
-    models, preferredModel };
+    models: normalized, preferredModel };
 }
 
 module.exports = { listExecutorModels };

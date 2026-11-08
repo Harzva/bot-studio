@@ -154,9 +154,9 @@ function createAgentHistoryAdapter({homes=[],snapshotRoot}={}) {
     return {items:items.slice(offset,offset+limit),nextCursor:offset+limit<items.length?Buffer.from(JSON.stringify({scope,offset:offset+limit})).toString('base64url'):null};}
   function discoverSources(){return [...codex.discoverSources().map(s=>({...s,capabilities:{...s.capabilities,discover:true,handoff:true}})),...[...sources.values()].filter(s=>fs.existsSync(s.home)).map(s=>{try{return catalog(s).source;}catch(e){return publicSource(s,{status:/UNSUPPORTED/.test(e.code)?'unsupported':'unavailable',errorCode:e.code||'AGENT_HISTORY_UNAVAILABLE',threadCount:null,projectCount:null});}})];}
   function listProjects(id){if(id.startsWith('codex-source-'))return codex.listProjects(id);const c=catalog(sourceFor(id));const {threads,...result}=c;return result;}
-  function listThreads(id,args={}) {if(id.startsWith('codex-source-'))return codex.listThreads(id,args);const c=catalog(sourceFor(id));const pid=args.projectId??null;
-    if(pid&&!c.projects.some(p=>p.id===pid))fail('AGENT_HISTORY_INVALID_ARGUMENT');const matched=c.threads.filter(t=>t.projectId===pid&&t.archived===(args.archived??false)&&t.title.toLowerCase().includes(String(args.query||'').toLowerCase())).map(clean);
-    return {...pageOf(matched,hash(JSON.stringify([id,pid,args.archived,args.query,matched])),args),total:matched.length,warnings:c.warnings,truncated:c.truncated};}
+  function listThreads(id,args={}) {if(id.startsWith('codex-source-'))return codex.listThreads(id,args);const c=catalog(sourceFor(id));const pid=args.projectId??null,all=args.allProjects===true;
+    if(!all&&pid&&!c.projects.some(p=>p.id===pid))fail('AGENT_HISTORY_INVALID_ARGUMENT');const matched=c.threads.filter(t=>(all||t.projectId===pid)&&t.archived===(args.archived??false)&&t.title.toLowerCase().includes(String(args.query||'').toLowerCase())).map(clean);
+    return {...pageOf(matched,hash(JSON.stringify([id,all?'*':pid,args.archived,args.query,matched])),args),total:matched.length,warnings:c.warnings,truncated:c.truncated};}
   function readThread(id,tid,args={}) {
     if(id.startsWith('codex-source-')){const result=codex.readThread(id,tid,args);result.thread.sourceType='codex';return result;}
     const s=sourceFor(id),c=catalog(s),thread=c.threads.find(t=>t.id===tid);if(!thread)fail('AGENT_HISTORY_THREAD_NOT_FOUND');

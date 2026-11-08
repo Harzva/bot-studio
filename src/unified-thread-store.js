@@ -108,7 +108,7 @@ function openUnifiedThreadStore({ dir, authorize, write = atomicWrite }) {
         return { ok: true, draft: saved };
       });
     },
-    preferences({ spaceId }) { allowed(spaceId, '', 'read'); return clone({ navigationView: 'bots', expanded: [], selectedRootId: null, queries: {}, codexHistoryEnabled: false, agentHistoryEnabled: false, pinnedProjectIds: [], ...data.preferences[scopeKey(spaceId)] }); },
+    preferences({ spaceId }) { allowed(spaceId, '', 'read'); return clone({ navigationView: 'bots', experimentalMainPerspective: 'bots', experimentalCollapsedSections: {}, expanded: [], selectedRootId: null, queries: {}, codexHistoryEnabled: false, agentHistoryEnabled: false, pinnedProjectIds: [], ...data.preferences[scopeKey(spaceId)] }); },
     setProjectPin(input) {
       if (!identifier(input.projectId) || typeof input.pinned !== 'boolean') fail('UW_INVALID_INPUT', 'Invalid project pin');
       return mutate({ ...input, threadId: '' }, 'project-pin', [input.projectId, input.pinned], next => {
@@ -122,10 +122,23 @@ function openUnifiedThreadStore({ dir, authorize, write = atomicWrite }) {
     },
     savePreferences(input) {
       const patch = input.patch;
-      if (!patch || Object.keys(patch).some(key => !['navigationView', 'expanded', 'selectedRootId', 'queries', 'codexHistoryEnabled', 'agentHistoryEnabled'].includes(key)) || patch.navigationView !== undefined && !['bots', 'projects', 'files'].includes(patch.navigationView) || patch.codexHistoryEnabled !== undefined && typeof patch.codexHistoryEnabled !== 'boolean' || patch.agentHistoryEnabled !== undefined && typeof patch.agentHistoryEnabled !== 'boolean' || JSON.stringify(patch).length > 32768) fail('UW_INVALID_INPUT', 'Invalid navigation preference');
+      const allowed = ['navigationView', 'experimentalMainPerspective', 'experimentalCollapsedSections', 'expanded', 'selectedRootId', 'queries', 'codexHistoryEnabled', 'agentHistoryEnabled'];
+      const perspectiveViews = ['bots', 'projects', 'files'];
+      const sectionViews = ['bots', 'tasks', 'files'];
+      if (!patch || Object.keys(patch).some(key => !allowed.includes(key)) ||
+          patch.navigationView !== undefined && !perspectiveViews.includes(patch.navigationView) ||
+          patch.experimentalMainPerspective !== undefined && !perspectiveViews.includes(patch.experimentalMainPerspective) ||
+          patch.codexHistoryEnabled !== undefined && typeof patch.codexHistoryEnabled !== 'boolean' ||
+          patch.agentHistoryEnabled !== undefined && typeof patch.agentHistoryEnabled !== 'boolean' ||
+          patch.experimentalCollapsedSections !== undefined && (
+            !patch.experimentalCollapsedSections || typeof patch.experimentalCollapsedSections !== 'object' ||
+            Array.isArray(patch.experimentalCollapsedSections) ||
+            Object.keys(patch.experimentalCollapsedSections).some(key => !sectionViews.includes(key) || typeof patch.experimentalCollapsedSections[key] !== 'boolean')
+          ) ||
+          JSON.stringify(patch).length > 32768) fail('UW_INVALID_INPUT', 'Invalid navigation preference');
       return mutate({ ...input, threadId: '' }, 'preferences', patch, next => {
         const key = scopeKey(input.spaceId);
-        const previous = { navigationView: 'bots', expanded: [], selectedRootId: null, queries: {}, codexHistoryEnabled: false, agentHistoryEnabled: false, ...next.preferences[key] };
+        const previous = { navigationView: 'bots', experimentalMainPerspective: 'bots', experimentalCollapsedSections: {}, expanded: [], selectedRootId: null, queries: {}, codexHistoryEnabled: false, agentHistoryEnabled: false, ...next.preferences[key] };
         const update = clone(patch);
         // Each disclosure control submits one complete category map. Keep the
         // other categories, while allowing an explicit empty map to clear one.

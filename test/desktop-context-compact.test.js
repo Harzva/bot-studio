@@ -10,6 +10,9 @@ const crypto = require('node:crypto');
 const context = require('../src/context');
 const directory = require('../src/bot-directory-context');
 const compact = require('../src/context-compact');
+const { apiRuntimeContext, nativeRuntimeContext } = require('../src/harness-runtime-context');
+const { HARNESS_CODING_TOOL_NAMES } = require('../src/harness-coding-tools');
+const { SETTINGS_TOOL_NAMES } = require('../src/agent-settings-tools');
 const { Store } = require('../src/store');
 const { ExternalExecutor } = require('../src/external-executor');
 
@@ -99,6 +102,12 @@ function desktopFixture(t, { messages = history(), iterate = false, observation 
     browserToolOptions: () => ({ deps: {}, allowedTools: [], signal: new AbortController().signal }),
     screenRunHolds: { release() {} }, closeBrowserFileRun() {}, syncBrowserFileRun: async () => {}, sendWorkbench() {},
     checkActionCompletion: async () => ({ status: 'confirmed' }), desktopTools: { assertScope() {} },
+    hardwareRuntime: null, assertHardwareAdmission() {}, harnessCodingAvailable: () => false,
+    apiRuntimeContext, nativeRuntimeContext, HARNESS_CODING_TOOL_NAMES, SETTINGS_TOOL_NAMES,
+    APP_CONNECTION_TOOLS: ['app_connections_list', 'app_connection_call'],
+    guardBotGeneratedResult: (_botId, result) => result,
+    guardDesktopTerminal: (_controller, _channel, payload) => payload,
+    desktopPluginHost: null,
   };
   vm.createContext(sandbox);
   vm.runInContext(segment('function desktopChatSource(', '\nfunction desktopChildDrainRequired(')
@@ -132,7 +141,8 @@ test('actual desktop source gate rebuilds a goal already lost by the renderer wi
 
 test('a short desktop conversation reaches the model with the same assembled messages', async t => {
   const f = desktopFixture(t, { messages: [{ id: 'current', role: 'user', text: 'Short task.' }] });
-  const expected = directory.prepend(f.renderer, f.bot, f.options);
+  const expected = [{ role: 'system', content: apiRuntimeContext(f.bot, { id: 'legacy' }, false) },
+    ...directory.prepend(f.renderer, f.bot, f.options)];
   await f.send();
   assert.deepEqual(clone(f.calls[0].messages), clone(expected));
 });

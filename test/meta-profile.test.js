@@ -23,6 +23,7 @@ const state = (extra = {}) => ({ version: 6, bots: [bot()], primaryBotId: 'brain
   showProgress: false, showToolDetails: true, showBotInteractions: false, chatHistorySide: 'right',
   companionMode: 'quiet', configOpen: false, view: 'board', boardLayout: 'stack',
   sidebarViews: ['bots', 'projects', 'files'], sidebarSwitchStyle: 'tabs', sidebarNavigationMode: 'focused',
+  workspacePerspectiveExperiment: false,
   boardDrafts: { brain: 'SECRET_BOARD_DRAFT' }, boardCanvas: { 'SECRET_LAYOUT': {} },
   shared: { skills: [{ id: 'shared_research', name: '共享调研', desc: '引用证据' }], files: [{ name: 'SECRET_SHARED_FILE', content: 'SECRET_SHARED_BYTES' }] }, ...extra });
 const config = (extra = {}) => ({ profiles: [api()], activeProfileId: 'api_main', apiKey: 'SECRET_LEGACY',

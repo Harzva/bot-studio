@@ -51,9 +51,22 @@ const sandboxPolicy = cwd => ({ type: 'workspaceWrite', writableRoots: [cwd], ne
 class CodexAppServerClient {
   constructor({ bin = 'codex', cwd = process.cwd(), env = process.env, spawn = spawnChild,
     onPermission, onStatus, onAccountNotification, beforeExecute, credentialStore, mcpServers, macComputerSessionIdentity, runtimeAuthorization, timeoutMs = 180000, requestTimeoutMs = 15000, killGraceMs = 350,
-    maxLineBytes = 4 * 1024 * 1024, maxOutputBytes = 8 * 1024 * 1024, [PLAN_PREFLIGHT]: planPreflight = false } = {}) {
+    maxLineBytes = 4 * 1024 * 1024, maxOutputBytes = 8 * 1024 * 1024, transport, onMetric, [PLAN_PREFLIGHT]: planPreflight = false } = {}) {
     Object.assign(this, { bin, env, spawn, onPermission, onStatus, onAccountNotification, beforeExecute, timeoutMs, requestTimeoutMs,
       killGraceMs, maxLineBytes, maxOutputBytes });
+    // The only additional transport is a stdio proxy to a verified daemon
+    // socket. Never accept arbitrary launch arguments through this option.
+    let proxySocket = null;
+    if (transport !== undefined) {
+      if (!transport || typeof transport !== 'object' || transport.backend !== 'proxy' ||
+          typeof transport.socketPath !== 'string' || !path.isAbsolute(transport.socketPath) ||
+          transport.socketPath.length > 1000 || /[\x00-\x1f\x7f]/.test(transport.socketPath) ||
+          Object.keys(transport).some(key => !['backend', 'socketPath'].includes(key))) throw failure('CODEX_INPUT_INVALID');
+      proxySocket = transport.socketPath;
+    }
+    this.transport = proxySocket ? { backend: 'proxy', socketPath: proxySocket } : { backend: 'direct' };
+    this.onMetric = typeof onMetric === 'function' ? onMetric : null;
+    this.everDispatched = false;
     if (credentialStore !== undefined && credentialStore !== 'file') throw failure('CODEX_CREDENTIAL_STORE_INVALID');
     this.runtimeAuthorization = runtimeAuthorization ? require('./codex-plan-runtime').planRuntime(runtimeAuthorization, runtimeAuthorization.home) : null;
     this.planPreflight = planPreflight;
@@ -62,7 +75,7 @@ class CodexAppServerClient {
       this.env = { ...env }; delete this.env.ACCESS_TOKEN;
       if (!planPreflight) Object.assign(this.env, this.runtimeAuthorization.env);
     }
-    this.launchArgs = ['app-server'];
+    this.launchArgs = proxySocket ? ['app-server', 'proxy', '--sock', proxySocket] : ['app-server'];
     if (credentialStore === 'file') this.launchArgs.push('-c', 'cli_auth_credentials_store="file"');
     if (this.runtimeAuthorization) this.launchArgs.push(...this.runtimeAuthorization.providerArgs);
     const trustedMcp = normalizeMcpServers(mcpServers);
@@ -192,19 +205,49 @@ class CodexAppServerClient {
     if (!['canceled', 'notFound'].includes(result?.status)) throw failure('CODEX_LOGIN_CANCEL_INVALID');
     return { status: result.status };
   }
-  _request(method, params = {}, { timeoutMs = this.requestTimeoutMs, signal } = {}) {
+  _request(method, params = {}, { timeoutMs = this.requestTimeoutMs, signal, cleanup = false, turnStart = false, onWrite } = {}) {
     return new Promise((resolve, reject) => {
-      try { this.guard(signal); } catch (error) { reject(error); return; }
+      try {
+        // turn/interrupt revokes this connection's own active turn after the
+        // caller's guard has already been aborted. The normal guard would
+        // reject it for the very cancellation it is meant to deliver. Cleanup
+        // still writes through the transport, which refuses a closed client.
+        if (cleanup) {
+          if (this.closed || this.closing || this.terminalError) throw this.terminalError || failure('CODEX_CLIENT_CLOSED');
+        } else this.guard(signal);
+      } catch (error) { reject(error); return; }
       const id = this.nextId++;
       const finish = (error, value) => {
         clearTimeout(timer); signal?.removeEventListener('abort', abort); this.pending.delete(id);
+        if (turnStart && this.turnStartPendingId === id) this.turnStartPendingId = null;
         if (error) reject(error); else resolve(value);
       };
       const abort = () => { const error = failure('ABORTED'); finish(error); this.fail(error); };
-      const timer = setTimeout(() => { const error = failure('CODEX_REQUEST_TIMEOUT'); finish(error); this.fail(error); }, timeoutMs);
-      this.pending.set(id, { resolve: value => finish(null, value), reject: error => finish(error) });
+      const timer = setTimeout(() => {
+        const error = failure('CODEX_REQUEST_TIMEOUT');
+        finish(error);
+        // A cleanup RPC timeout must not poison a connection that may already
+        // have delivered the matching turn terminal.
+        if (!cleanup) this.fail(error);
+      }, timeoutMs);
+      this.pending.set(id, { turnStart, resolve: value => finish(null, value), reject: error => finish(error) });
+      if (turnStart) this.turnStartPendingId = id;
       signal?.addEventListener('abort', abort, { once: true });
-      try { this.write({ id, method, params }); } catch (error) { finish(error); }
+      try { this.write({ id, method, params }); onWrite?.(); } catch (error) { finish(error); }
+    });
+  }
+  _waitFor(promise, timeoutMs) {
+    return new Promise(resolve => {
+      let settled = false;
+      const finish = value => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      };
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      timer.unref?.();
+      Promise.resolve(promise).then(() => finish(true), () => finish(false));
     });
   }
   consume(chunk) {
@@ -220,10 +263,15 @@ class CodexAppServerClient {
         if (!message || typeof message !== 'object' || Array.isArray(message)) throw failure('CODEX_PROTOCOL_INVALID');
         if (this.closing && typeof message.method === 'string') {
           // Closing revokes host approvals. Only reject reverse requests; never
-          // run callbacks or deliver additional turn events after revocation.
+          // run callbacks. A matching turn terminal is still required to settle
+          // an active turn that close is interrupting, so it must reach the
+          // abort state machine instead of being discarded.
           if (message.id != null) this.child.stdin.write(JSON.stringify({ id: message.id,
             ...(APPROVAL_METHODS.has(message.method) ? { result: { decision: 'cancel' } }
               : { error: { code: -32601, message: 'Client closing' } }) }) + '\n');
+          else if (message.method === 'turn/completed' && this.active && !this.active.terminal) {
+            this.notification(message);
+          }
           continue;
         }
         if (typeof message.method === 'string') {
@@ -292,12 +340,41 @@ class CodexAppServerClient {
     const completion = new Promise((yes, no) => { resolve = yes; reject = no; });
     // A rejection may occur while onSession/onDispatch is awaiting the host.
     completion.catch(() => {});
+    let signalTurnReady, signalAbortTerminal;
+    const turnReady = new Promise(resolve => { signalTurnReady = resolve; });
+    const abortTerminalReady = new Promise(resolve => { signalAbortTerminal = resolve; });
     const active = { resolve, reject, signal, onDelta, beforeExecute, controller: new AbortController(), turnId: null, events: [], text: '',
-      bytes: 0, eventBytes: 0, dispatched: false, terminal: false, aborting: false, itemTexts: new Map() };
+      bytes: 0, eventBytes: 0, dispatched: false, terminal: false, aborting: false, abortTerminal: null,
+      pendingAbortTerminals: [], turnReady, abortTerminalReady, signalTurnReady, signalAbortTerminal, itemTexts: new Map() };
     this.active = active;
-    const abort = () => { active.aborting = true; this.interrupt().finally(() => {
-      this.fail(failure('ABORTED')); this.close().catch(() => {});
-    }).catch(() => {}); };
+    const abort = () => { active.aborting = true; (async () => {
+      // A cancel can race the turn/start response. Do not poll on a short
+      // timer: Electron can be busy long enough to miss the response, which
+      // used to skip turn/interrupt and turn a known cancel into unknown.
+      const abortGraceMs = Math.max(1000, Number(this.requestTimeoutMs) || 15000);
+      await this._waitFor(active.turnReady, abortGraceMs);
+      let interruptAttempted = false;
+      if (active.turnId && !active.terminal && !active.abortTerminal) {
+        interruptAttempted = true;
+        // The interrupt ack is separate from the terminal. Waiting for the
+        // terminal (not the ack) keeps a slow or missing ack from discarding
+        // an already-observed known outcome.
+        this.interrupt().catch(() => {});
+      }
+      if (interruptAttempted) await this._waitFor(active.abortTerminalReady, abortGraceMs);
+      const error = failure('ABORTED');
+      if (active.abortTerminal) {
+        error.outcomeUnknown = false;
+        error.nativeTurnStatus = active.abortTerminal;
+        error.nativeEvidence = this.evidence(active);
+        // A matching native terminal proves the turn settled. Keep this
+        // connection and its warm thread usable instead of tearing them down.
+        active.terminal = true;
+        active.reject(error);
+        return;
+      }
+      this.fail(error); this.close().catch(() => {});
+    })().catch(() => {}); };
     signal?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(() => { this.fail(failure('CODEX_TURN_TIMEOUT')); this.close().catch(() => {}); }, this.timeoutMs);
     try {
@@ -306,23 +383,42 @@ class CodexAppServerClient {
       if (onDispatch) await Promise.race([Promise.resolve().then(() => onDispatch()), completion]);
       this.guard(signal, beforeExecute);
       active.dispatched = true;
-      const result = await this._request('turn/start', { threadId: this.thread.threadId,
+      // Mark before writing: a failed write is still uncertain, never a fresh
+      // empty thread that may be deleted.
+      this.everDispatched = true;
+      const writeStarted = Date.now();
+      const request = this._request('turn/start', { threadId: this.thread.threadId,
         input: [{ type: 'text', text, text_elements: [] }], cwd: this.cwd, approvalPolicy: 'on-request', approvalsReviewer: 'user',
-        sandboxPolicy: sandboxPolicy(this.cwd), ...(effort ? { effort } : {}) });
+        sandboxPolicy: sandboxPolicy(this.cwd), ...(effort ? { effort } : {}) }, { turnStart: true });
+      if (this.onMetric) {
+        try { this.onMetric('turnStartWriteMs', Math.max(0, Date.now() - writeStarted)); } catch (_) {}
+      }
+      const result = await request;
       if (!token(result?.turn?.id)) throw failure('CODEX_TURN_IDENTITY_MISMATCH');
       active.turnId = result.turn.id;
+      active.signalTurnReady?.();
+      for (const terminal of active.pendingAbortTerminals.splice(0)) {
+        if (terminal.turnId === active.turnId) {
+          active.abortTerminal = terminal.status;
+          active.signalAbortTerminal?.();
+          break;
+        }
+      }
       for (const event of active.events.splice(0)) this.notification(event);
       return await completion;
     } catch (error) {
+      active.signalTurnReady?.();
       if (!active.terminal && active.dispatched) {
-        error.outcomeUnknown = true;
-        error.nativeEvidence = this.evidence(active);
+        if (error.outcomeUnknown === undefined) error.outcomeUnknown = true;
+        if (!error.nativeEvidence) error.nativeEvidence = this.evidence(active);
         this.fail(error); await this.close();
       }
       throw error;
     } finally {
       clearTimeout(timer); signal?.removeEventListener('abort', abort);
       active.controller.abort();
+      active.signalTurnReady?.();
+      active.signalAbortTerminal?.();
       if (this.active === active) this.active = null;
     }
   }
@@ -347,9 +443,27 @@ class CodexAppServerClient {
       }
       return;
     }
-    const active = this.active;
-    if (!active || active.terminal || active.aborting) return;
     const params = message.params || {};
+    const active = this.active;
+    if (!active || active.terminal) return;
+    if (active.aborting) {
+      if (message.method === 'turn/completed' && params.threadId === this.thread.threadId &&
+          params.turn && token(params.turn.id) &&
+          ['completed', 'failed', 'interrupted'].includes(params.turn.status)) {
+        // A terminal may arrive before turn/start names this connection's
+        // turn. Buffer it by native turn id; an older turn's terminal must
+        // never settle the current cancellation once the id is known.
+        if (!active.turnId) {
+          if (active.pendingAbortTerminals.length < 64) {
+            active.pendingAbortTerminals.push({ turnId: params.turn.id, status: params.turn.status });
+          }
+        } else if (params.turn.id === active.turnId && !active.abortTerminal) {
+          active.abortTerminal = params.turn.status;
+          active.signalAbortTerminal?.();
+        }
+      }
+      return;
+    }
     const turnScoped = ['item/agentMessage/delta', 'item/completed', 'turn/completed', 'turn/started', 'error'].includes(message.method);
     if (!turnScoped && message.method !== 'thread/tokenUsage/updated') return;
     if (params.threadId !== this.thread.threadId) return; // Other native threads may be broadcast.
@@ -449,8 +563,25 @@ class CodexAppServerClient {
   interrupt() {
     const active = this.active;
     if (!active?.turnId || !active.dispatched || active.terminal || this.closed || this.terminalError) return Promise.resolve();
-    active.interruptRequested = true;
-    return this._request('turn/interrupt', { threadId: this.thread.threadId, turnId: active.turnId }, { timeoutMs: 1000 });
+    return this._request('turn/interrupt', { threadId: this.thread.threadId, turnId: active.turnId },
+      { timeoutMs: Math.max(1000, this.requestTimeoutMs), cleanup: true,
+        onWrite: () => { active.interruptRequested = true; } });
+  }
+  // A pre-warmed empty thread created by this feature may be deleted only
+  // before any turn was dispatched. Resume/bound threads are never eligible;
+  // the pool enforces that wider rule, this method enforces the connection one.
+  async deleteUndispatchedThread() {
+    if (this.closed || this.closing || this.terminalError) throw failure('CODEX_DELETE_NOT_ALLOWED');
+    if (this.active || this.everDispatched || !this.thread ||
+        this.subscribedThreadId !== this.thread.threadId) throw failure('CODEX_DELETE_NOT_ALLOWED');
+    const threadId = this.thread.threadId;
+    const result = await this._request('thread/delete', { threadId });
+    if (result && typeof result.status === 'string' && !['deleted', 'notFound', 'notLoaded'].includes(result.status)) {
+      throw failure('CODEX_RPC_REJECTED');
+    }
+    this.thread = null;
+    this.subscribedThreadId = null;
+    return result || { status: 'deleted' };
   }
   fail(error) {
     if (this.closing) {
@@ -461,7 +592,7 @@ class CodexAppServerClient {
     this.terminalError = error;
     if (this.active && !this.active.terminal) {
       this.active.controller.abort();
-      error.outcomeUnknown = this.active.dispatched;
+      if (error.outcomeUnknown === undefined) error.outcomeUnknown = this.active.dispatched;
       error.nativeEvidence = this.evidence();
       this.active.reject(error);
     }
@@ -474,9 +605,25 @@ class CodexAppServerClient {
     const error = this.terminalError || failure('CODEX_CLIENT_CLOSED');
     if (this.active && !this.active.terminal) {
       this.active.controller.abort();
-      error.outcomeUnknown = this.active.dispatched; error.nativeEvidence = this.evidence(); this.active.reject(error);
+      if (!this.terminalError && this.active.dispatched) {
+        // A dispatched turn can still be settled by its native interrupted
+        // terminal after close interrupts and detaches. Do not reject it here;
+        // `_close()` waits for that terminal before unsubscribe and then
+        // settles the run with the strongest evidence available.
+        this.active.aborting = true;
+        this.active.closeRequested = true;
+      } else {
+        if (error.outcomeUnknown === undefined) error.outcomeUnknown = this.active.dispatched;
+        if (!error.nativeEvidence) error.nativeEvidence = this.evidence();
+        this.active.reject(error);
+      }
     }
-    for (const slot of [...this.pending.values()]) slot.reject(error);
+    for (const slot of [...this.pending.values()]) {
+      // Keep only the active turn/start request alive long enough to learn its
+      // native turn id; `_close()` then interrupts that exact turn.
+      if (slot.turnStart && this.active?.dispatched && !this.active.turnId && !this.active.terminal) continue;
+      slot.reject(error);
+    }
     this.closeEvidence = { processId: this.child?.pid || null, subscribedThreadId: this.subscribedThreadId,
       unsubscribe: { status: 'not-attempted' }, signals: [] };
     this.closePromise = this._close(); return this.closePromise;
@@ -501,12 +648,26 @@ class CodexAppServerClient {
       await this.preflightClient?.close();
       if (this.ready && this.subscribedThreadId && !this.protocolBroken && !this.childClosed && this.child?.stdin.writable) {
         const active = this.active;
+        if (active?.dispatched && !active.turnId && !active.terminal) {
+          await this._waitFor(active.turnReady, Math.min(Math.max(0, Number(this.requestTimeoutMs) || 0), 2000));
+        }
         if (active?.dispatched && active.turnId && !active.terminal && !active.interruptRequested) {
           active.interruptRequested = true;
           try {
             await this._closeRequest('turn/interrupt', { threadId: this.subscribedThreadId, turnId: active.turnId });
             this.closeEvidence.interrupt = 'acknowledged';
           } catch (error) { this.closeEvidence.interrupt = error.code; }
+        }
+        if (active?.closeRequested && active.turnId && !active.terminal && !active.abortTerminal) {
+          // The interrupt ack and the turn terminal are separate frames. Wait
+          // briefly for the terminal so a known interrupted outcome is not
+          // downgraded to unknown by an app quit that races the final frame.
+          await this._waitFor(active.abortTerminalReady, 2000);
+        }
+        const closeError = this._settleClosingTurn(active);
+        if (!active?.turnId && this.turnStartPendingId != null) {
+          const slot = this.pending.get(this.turnStartPendingId);
+          if (slot) slot.reject(closeError || failure('CODEX_CLIENT_CLOSED', { outcomeUnknown: active?.dispatched === true }));
         }
         try {
           const result = await this._closeRequest('thread/unsubscribe', { threadId: this.subscribedThreadId });
@@ -516,12 +677,24 @@ class CodexAppServerClient {
           this.closeEvidence.unsubscribe = { status: 'unconfirmed', code: error.code };
         }
       }
+      this._settleClosingTurn(this.active);
       // Unsubscribe is connection-scoped. It does NOT promise immediate thread
       // unload or writer-lock release: the server retains an inactivity grace
       // period and may have other subscribers. EOF also removes this connection.
       await this._stop();
       return this.closeEvidence;
     } finally { this.closed = true; }
+  }
+  _settleClosingTurn(active) {
+    if (!active?.closeRequested || active.terminal) return null;
+    const interrupted = typeof active.abortTerminal === 'string';
+    const error = failure(interrupted ? 'ABORTED' : 'CODEX_CLIENT_CLOSED');
+    error.outcomeUnknown = !interrupted;
+    if (interrupted) error.nativeTurnStatus = active.abortTerminal;
+    error.nativeEvidence = this.evidence(active);
+    active.terminal = true;
+    active.reject(error);
+    return error;
   }
   async _stop() {
     const child = this.child;

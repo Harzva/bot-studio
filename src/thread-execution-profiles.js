@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const runtime = require('./agents');
+const { resolveModelCapability, endpointDigest } = require('./model-capabilities');
 const sha = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 
@@ -17,6 +18,16 @@ class ThreadExecutionProfiles {
     if (sha(effective.baseUrl) !== binding.endpointDigest) fail('UW_THREAD_CONNECTION_CHANGED', '此会话的模型连接地址已变化，请核对连接设置');
     if (!effective.apiKey) fail('NO_KEY', '请先配置此会话使用的模型连接');
     return { ...effective, model: binding.model };
+  }
+  capabilityFor(binding) {
+    if (!binding?.providerSource) return null;
+    const effective = this.api(binding);
+    return resolveModelCapability({
+      providerId: binding.providerId,
+      endpoint: effective.baseUrl,
+      accountIdentityDigest: endpointDigest(effective.apiKey),
+      modelId: binding.model,
+    });
   }
   choice(choiceId = 'default') {
     if (typeof choiceId !== 'string') fail('UW_THREAD_EXECUTOR_INVALID', '请选择有效的智能体');
@@ -55,6 +66,10 @@ class ThreadExecutionProfiles {
     if (binding.providerSource) {
       if (!binding.model || binding.model === 'custom') fail('BOT_MODEL_REQUIRED', '请先在模型连接中配置默认 API 模型');
       this.api(binding);
+      const modelCapability = this.capabilityFor(binding);
+      binding.modelCapability = modelCapability;
+      binding.capabilityDigest = modelCapability.digest;
+      binding.capabilityObservedAt = modelCapability.observedAt;
     }
     return binding;
   }
@@ -65,8 +80,15 @@ class ThreadExecutionProfiles {
       memory: { profile: '', journal: [] }, messages: [], permissionRevision: 0, settingsRevision: 0 };
     if (binding.providerSource) {
       this.api(binding);
+      const modelCapability = this.capabilityFor(binding);
+      const capabilityDrift = binding.capabilityDigest && binding.capabilityDigest !== modelCapability.digest
+        ? { previousDigest: binding.capabilityDigest, currentDigest: modelCapability.digest,
+          modelId: binding.model, previousSource: binding.modelCapability?.source || 'unknown',
+          currentSource: modelCapability.source, observedAt: modelCapability.observedAt } : null;
       return { ...common, harness: 'dsh', providerId: binding.providerId, model: binding.model, agent: null,
-        executorBinding: { schema: 1, executorId: 'dsh', model: binding.model, transport: null, revision: 0, generation: 0 } };
+        modelCapability, ...(capabilityDrift ? { capabilityDrift } : {}),
+        executorBinding: { schema: 1, executorId: 'dsh', model: binding.model, transport: null, revision: 0, generation: 0,
+          capabilityDigest: binding.capabilityDigest || null, modelCapability: binding.modelCapability || null } };
     }
     if (!binding.executorId?.startsWith('agent:')) fail('UW_THREAD_EXECUTOR_INVALID', '会话执行配置不可用');
     const spec = this.agents.getSpec(binding.executorId.slice(6));

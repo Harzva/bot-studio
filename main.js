@@ -66,6 +66,8 @@ const { ProjectConversationService } = require('./src/project-conversation-servi
 let localDiscoveryHost, projectConversationService;
 const { UnifiedProjectNavigation } = require('./src/unified-project-navigation');
 const { ThreadExecutionProfiles } = require('./src/thread-execution-profiles');
+const { resolveModelCapability, resolveModelCapabilityForAdapter, endpointDigest } = require('./src/model-capabilities');
+const { recoverNativeContextOverflow } = require('./src/context-recovery');
 const unifiedProjectNavigations = new WeakMap();
 let unifiedThreadExecutionProfiles;
 const { TeamAsyncService } = require('./src/team-async-service');
@@ -135,6 +137,7 @@ const { nextPermissionRevision } = require('./src/bot-permissions');
 const { desktopEnvironment } = require('./src/environment');
 const fleetLib = require('./src/fleet');
 const metaProfile = require('./src/meta-profile');
+const agentMemoryMigration = require('./src/agent-memory-migration');
 const { normalizeProfile: normalizeWorkspaceProfile } = require('./src/workspace-meta-profile');
 const { commitProfile, recoverProfileTransaction } = require('./src/meta-profile-transaction');
 const { readProfileFile, reservedBotIds, retainedRecords, assertDshProfilesExportable, assertOrgWorkspaceCompatibility, MAX_PROFILE_BYTES } = require('./src/meta-profile-host');
@@ -353,10 +356,20 @@ function appConnectionsForBot(botId) {
     call: input => applicationCredentials().forBot(botId).call(input)
   });
 }
+function codexWarmRuntime() {
+  const factory = require('./src/codex-workspace-executor').codexWarmRuntime;
+  return typeof factory === 'function' ? factory() : null;
+}
+function closeCodexWarmRuntime() {
+  const runtime = codexWarmRuntime();
+  return runtime ? runtime.close() : null;
+}
 function codexHomesRuntime() {
+  const warmRuntime = codexWarmRuntime();
   if (!codexHomeRuntime) codexHomeRuntime = new (require('./src/codex-home-runtime').CodexHomeRuntime)({
     dir: path.join(app.getPath('userData'), 'codex-home-sessions'),
-    resolveHome: id => multiCodexHomes().resolveHome(id), prepareRuntime: id => multiCodexHomes().prepareRuntime(id), assertOpen: assertExecutionOpen });
+    resolveHome: id => multiCodexHomes().resolveHome(id), prepareRuntime: id => multiCodexHomes().prepareRuntime(id),
+    ...(warmRuntime?.pool ? { sessionPool: warmRuntime.pool } : {}), assertOpen: assertExecutionOpen });
   return codexHomeRuntime;
 }
 function multiCodexBotBusy(id) {
@@ -1799,6 +1812,53 @@ async function getProjectConversationService() {
   return projectConversationService;
 }
 
+function warmThreadInput(input) {
+  const invalid = message => Object.assign(new Error(message), { code: 'UW_INVALID_INPUT' });
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid('预热请求格式无效');
+  if (Object.keys(input).some(key => !['spaceId', 'scopeRevision', 'threadId', 'visible'].includes(key))) throw invalid('预热请求包含未允许的字段');
+  if (typeof input.spaceId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/.test(input.spaceId)) throw invalid('空间标识无效');
+  if (!Number.isSafeInteger(input.scopeRevision) || input.scopeRevision < 0) throw invalid('工作空间版本无效');
+  if (typeof input.threadId !== 'string' || !input.threadId || input.threadId.length > 200 || /[\x00-\x1f\x7f]/.test(input.threadId)) throw invalid('会话标识无效');
+  if (typeof input.visible !== 'boolean') throw invalid('可见性标记无效');
+  return { spaceId: input.spaceId, scopeRevision: input.scopeRevision, threadId: input.threadId, visible: input.visible };
+}
+async function prewarmUnifiedWorkspaceThread(request = {}) {
+  assertExecutionOpen();
+  const thread = request.thread;
+  const binding = thread?.executionBinding;
+  const bot = request.bot;
+  if (!binding || binding.transport !== 'appserver' || !bot) return { status: 'skipped', reason: 'not-codex-appserver' };
+  const prepared = await executorCatalog.preflight({ executorId: binding.executorId, transport: binding.transport,
+    model: binding.model, ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}) }, { purpose: 'run', bot });
+  assertExecutionOpen();
+  assertExecutorExecutable(prepared.executableIdentity);
+  const warmIdentity = { spaceId: request.spaceId, threadId: request.threadId, botRefId: thread.botRef?.id,
+    sessionIdentitySha256: request.sessionIdentity?.identitySha256 };
+  const common = { botId: bot.id, bin: prepared.executableIdentity.path, cwd: request.cwd,
+    previousLink: request.previousLink || null, continuation: thread.nativeContinuation || null,
+    model: binding.model || bot.agent?.model, warmIdentity, visible: request.visible === true };
+  if (prepared.codexHome) return codexHomesRuntime().prewarmThread({ ...common, codexHome: prepared.codexHome,
+    codexHomeIdentity: binding.codexHomeIdentity });
+  const runtime = codexWarmRuntime();
+  if (!runtime?.pool) return { status: 'skipped', reason: 'warm-unavailable' };
+  return require('./src/codex-workspace-executor').prewarmCodexWorkspaceThread({ ...common, sessionPool: runtime.pool });
+}
+async function warmUnifiedWorkspaceThread(input) {
+  let request;
+  try { request = warmThreadInput(input); }
+  catch (error) { return { ok: false, spaceId: input?.spaceId, scopeRevision: input?.scopeRevision,
+    code: error.code || 'UW_INVALID_INPUT', message: error.message }; }
+  if (!unifiedWorkspaceServicePromise) return { ok: true, spaceId: request.spaceId, scopeRevision: request.scopeRevision,
+    status: 'skipped', reason: 'service-uninitialized' };
+  try {
+    const service = await getUnifiedWorkspaceService(); assertExecutionOpen();
+    return await service.warmThread(request);
+  } catch (error) {
+    return { ok: false, spaceId: request.spaceId, scopeRevision: request.scopeRevision,
+      code: error.code || 'UW_FAILED', message: error.message || '工作空间预热失败' };
+  }
+}
+
 async function getUnifiedWorkspaceService() {
   assertExecutionOpen();
   // Check before creating the async initializer: its rejected result is cached.
@@ -1820,13 +1880,27 @@ async function getUnifiedWorkspaceService() {
       if (native && !spec) throw Object.assign(new Error('执行器配置不可用'), { code: 'UW_EXECUTOR_UNAVAILABLE' });
       const transport = native ? bot.agent.transport || spec.defaultTransport || (spec.cli ? 'cli' : 'acp') : 'api';
       const api = native ? null : botApiSettings(bot, thread?.executionBinding ? profiles.api(thread.executionBinding) : config.effective(bot.providerId));
+      const providerId = native ? spec.vendor || spec.id : thread?.executionBinding ? thread.executionBinding.providerId || null : bot.providerId || config.effective(bot.providerId).profileId || null;
+      const codexScope = native && spec.id === 'codex' && typeof agentWorkspace !== 'undefined'
+        ? agentWorkspace?.codexCapabilityScope?.(bot) || null : null;
+      const nativeCapability = native && spec.id === 'codex'
+        ? resolveModelCapabilityForAdapter({ providerId: 'codex', modelId: bot.agent.model || bot.model || '',
+          accountIdentityDigest: codexScope || '' })
+        : null;
+      const modelCapability = native ? nativeCapability : resolveModelCapability({ providerId: providerId || '',
+        endpoint: api.baseUrl, accountIdentityDigest: endpointDigest(api.apiKey), modelId: api.model });
+      const capabilityDrift = !native && thread?.executionBinding?.capabilityDigest &&
+        thread.executionBinding.capabilityDigest !== modelCapability.digest
+        ? { previousDigest: thread.executionBinding.capabilityDigest, currentDigest: modelCapability.digest,
+          modelId: api.model, previousSource: thread.executionBinding.modelCapability?.source || 'unknown',
+          currentSource: modelCapability.source, observedAt: modelCapability.observedAt } : null;
       if (thread?.kind === 'chat' && (native || api.model !== 'deepseek-flash' || agentDriver.describeAgentDriver(bot.harness || undefined).id !== 'dsh')) {
         throw Object.assign(new Error('项目讨论需要本机 DSH + DeepSeek Flash BOT；请核对原 BOT 配置'), { code: 'PC_MODEL_REQUIRED' });
       }
       return { adapterId: native ? spec.id : agentDriver.describeAgentDriver(bot.harness || undefined).id, transport, spec,
         hostId: executionHost.describe().id, requestedModel: native ? bot.agent.model || null : bot.model || null,
         resolvedModel: native ? transport === 'cli' && (spec.id === 'codex' || spec.adapter?.capabilities?.models === 'cli-flag') ? bot.agent.model || null : null : api.model,
-        providerId: native ? spec.vendor || spec.id : thread?.executionBinding ? thread.executionBinding.providerId || null : bot.providerId || config.effective(bot.providerId).profileId || null,
+        providerId, modelCapability, ...(capabilityDrift ? { capabilityDrift } : {}),
         configIdentity: unifiedDigest([spaceId, bot.id, bot.workspaceInstanceId, bot.workspaceInstanceRevision, bot.agent, bot.workspaceBinding,
           bot.model, bot.providerId, bot.harness, bot.persona, bot.skills, bot.sharedAssetsStamp, (bot.unifiedContextItems || []).map(item => item.id), api,
           ...(thread?.nativeContinuation ? [thread.nativeContinuation] : [])]) };
@@ -1835,6 +1909,7 @@ async function getUnifiedWorkspaceService() {
       getEffectiveConfig: providerId => config.effective(providerId), apiSettings: botApiSettings, assertOpen: assertExecutionOpen,
       getEffectiveBot: (spaceId, botId) => effectiveBot({ spaceId, botId }) });
     const workspace = new UnifiedWorkspaceService({ dir, runtimeGate: sharedBotRuntimeGate, startupSpaceIds: ['personal', ...org.state().spaces.map(space => space.id)],
+      prewarm: typeof prewarmUnifiedWorkspaceThread === 'function' ? prewarmUnifiedWorkspaceThread : null,
       bindThreadExecution: input => profiles.bind(input), resolveThreadExecution: input => profiles.resolve(input),
       getSnapshot: spaceId => {
         const scoped = spaceId === 'personal' ? { spaces: [], instances: [] } : org.state();
@@ -1888,6 +1963,20 @@ async function getUnifiedWorkspaceService() {
             executorDispatch.withLease(lease, () => runApi(executorDispatch.api(boundary, descriptor.adapterId)))));
           return trackExecution(runApi(boundary));
         }
+        const recoverNativeDispatch = error => recoverNativeContextOverflow(error, {
+          transport: descriptor.transport,
+          sessionKey: options.sessionKey,
+          runId: options.runId,
+          structured: error?.nativeError,
+          terminalHint: descriptor.transport === 'acp' &&
+            (error?.code === 'ACP_MODEL_REQUEST_FAILED' || Number.isSafeInteger(error?.rpcCode)),
+          invalidateAcp: (key, detail) => agentRuntime.invalidateSession(key, detail),
+          invalidateCodexHome: (key, reason) => codexHomesRuntime().invalidate(key, reason),
+        });
+        const nativeDispatch = promise => trackExecution(Promise.resolve(promise).catch(async error => {
+          try { await recoverNativeDispatch(error); } catch (_) { /* preserve executor error */ }
+          throw error;
+        }));
         const nativeOptions = { botId: options.bot.id, spec: descriptor.spec, transport: descriptor.transport,
           model: options.bot.agent?.model, cwd: options.cwd, sessionKey: options.sessionKey,
           prompt: agents.composePrompt(options.messages), signal: options.signal, timeoutMs: 180000,
@@ -1906,24 +1995,30 @@ async function getUnifiedWorkspaceService() {
           if (binding.transport === 'appserver') {
             const threadOptions = { ...nativeOptions, bin: prepared.executableIdentity.path, beforeExecute: beforeThreadNative,
               continuation: options.thread.nativeContinuation || null, previousLink: options.previousNativeLink || null };
-            if (prepared.codexHome) return trackExecution(codexHomesRuntime().runThread({ ...threadOptions, sessionKey: undefined,
+            const warmRuntime = codexWarmRuntime();
+            if (warmRuntime?.pool && options.sessionIdentity?.identitySha256) {
+              Object.assign(threadOptions, { sessionPool: warmRuntime.pool, visible: true,
+                warmIdentity: { spaceId: options.spaceId, threadId: options.thread.id, botRefId: options.thread.botRef?.id,
+                  sessionIdentitySha256: options.sessionIdentity.identitySha256 } });
+            }
+            if (prepared.codexHome) return nativeDispatch(codexHomesRuntime().runThread({ ...threadOptions, sessionKey: undefined,
               codexHome: prepared.codexHome, codexHomeIdentity: binding.codexHomeIdentity }));
-            return trackExecution(require('./src/codex-workspace-executor').runCodexWorkspaceTurn(threadOptions));
+            return nativeDispatch(require('./src/codex-workspace-executor').runCodexWorkspaceTurn(threadOptions));
           }
-          return trackExecution(agentRuntime.run({ ...nativeOptions, bin: prepared.executableIdentity.path, beforeExecute: beforeThreadNative }));
+          return nativeDispatch(agentRuntime.run({ ...nativeOptions, bin: prepared.executableIdentity.path, beforeExecute: beforeThreadNative }));
         }
         // Personal bindings retain their existing credential/adapter policy.
         // Scoped instances use the explicitly resolved instance configuration;
         // no personal chat, memory or native session is reused.
-        if (options.spaceId === 'personal') return trackExecution(executionHost.runNativeTask(nativeOptions));
+        if (options.spaceId === 'personal') return nativeDispatch(executionHost.runNativeTask(nativeOptions));
         if (nativeOptions.transport === 'appserver') {
           const prepared = await executorCatalog.preflight({ executorId: 'agent:codex', transport: 'appserver',
             model: options.bot.agent?.model, codexHomeId: options.bot.executorBinding?.codexHomeId }, { purpose: 'run', bot: options.bot });
           if (!prepared.codexHome) throw Object.assign(new Error('请为此工作空间 BOT 明确绑定 Codex Home。'), { code: 'CODEX_HOME_REQUIRED' });
-          return trackExecution(codexHomesRuntime().run({ ...nativeOptions, bin: prepared.executableIdentity.path,
+          return nativeDispatch(codexHomesRuntime().run({ ...nativeOptions, bin: prepared.executableIdentity.path,
             codexHome: prepared.codexHome, codexHomeIdentity: options.bot.executorBinding.codexHomeIdentity }));
         }
-        return trackExecution(agentRuntime.run(nativeOptions));
+        return nativeDispatch(agentRuntime.run(nativeOptions));
         });
       },
       onChanged: payload => sendWorkbench('unified-workspace:changed', payload)
@@ -5124,6 +5219,7 @@ function registerIpc() {
     if (!unifiedWorkspaceServicePromise) return { ok: true };
     return (await unifiedWorkspaceServicePromise).command({ ...input, action: 'cancelRun' });
   });
+  handle('unified-workspace:warm-thread', (_event, input) => warmUnifiedWorkspaceThread(input));
   handle('unified-workspace:command', (_event, input) => unifiedReply(input, service => service.command(input)));
   handle('unified-workspace:detail', (_event, input) => unifiedReply(input, service => service.detail(input)));
   handle('unified-workspace:file-participation', (_event, input) => unifiedReply(input, service => service.fileParticipation(input)));
@@ -6100,6 +6196,175 @@ function registerIpc() {
     }
   });
   handle('meta-profile:import', (_e, req) => importMetaProfile(req));
+
+  /* ---------- 记忆迁移：Grok Bot 与本机其他智能体 ---------- */
+  let agentMemoryMigrator = null;
+  const memoryMigrator = () => agentMemoryMigrator ||
+    (agentMemoryMigrator = agentMemoryMigration.createMigrator());
+  const memoryProviders = () => {
+    const profiles = Array.isArray(config.data.profiles) ? config.data.profiles : [];
+    return profiles.filter(profile => profile && typeof profile.id === 'string')
+      .map(profile => ({ id: profile.id, name: profile.name || profile.model || profile.id, model: profile.model || '' }));
+  };
+  handle('memory-migration:sources', () => {
+    try {
+      const scanned = memoryMigrator().sources();
+      return { ok: true, activeProfileId: config.data.activeProfileId || '',
+        providers: memoryProviders(), sources: scanned.sources, warnings: scanned.warnings, magpie: scanned.magpie };
+    } catch (error) {
+      return { ok: false, code: error.code || 'MEMORY_SOURCES_FAILED', message: '无法扫描本机会话来源。' };
+    }
+  });
+  handle('memory-migration:sessions', (_event, request) => {
+    try {
+      const sourceId = typeof request?.sourceId === 'string' ? request.sourceId.slice(0, 200) : '';
+      if (!sourceId) return { ok: false, message: '请选择会话来源。' };
+      const result = memoryMigrator().sessions(sourceId);
+      return { ok: true, source: result.source, sessions: result.sessions, warnings: result.warnings };
+    } catch (error) {
+      return { ok: false, code: error.code || 'MEMORY_SESSIONS_FAILED', message: '无法读取这个来源的会话。' };
+    }
+  });
+  handle('memory-migration:preview', (_event, request) => {
+    try {
+      const sourceId = typeof request?.sourceId === 'string' ? request.sourceId.slice(0, 200) : '';
+      const sessionId = typeof request?.sessionId === 'string' ? request.sessionId.slice(0, 300) : '';
+      if (!sourceId || !sessionId) return { ok: false, message: '请选择要预览的会话。' };
+      return { ok: true, ...memoryMigrator().preview(sourceId, sessionId) };
+    } catch (error) {
+      return { ok: false, code: error.code || 'MEMORY_PREVIEW_FAILED', message: '无法预览这个会话。' };
+    }
+  });
+  handle('memory-migration:apply', async (_event, request) => {
+    const createdBotIds = [];
+    try {
+      assertExecutionOpen();
+      const sourceId = typeof request?.sourceId === 'string' ? request.sourceId.slice(0, 200) : '';
+      const sessionIds = Array.from(new Set(Array.isArray(request?.sessionIds)
+        ? request.sessionIds.filter(id => typeof id === 'string' && id.length <= 300) : []));
+      if (!sourceId || !sessionIds.length) return { ok: false, message: '请选择 1–20 个会话。' };
+      if (sessionIds.length > 20) return { ok: false, message: '一次最多导入 20 个会话，请减少选择。' };
+      const mode = request?.target?.mode === 'existing' ? 'existing' : 'new';
+      const targetBotId = mode === 'existing' && typeof request.target.botId === 'string' ? request.target.botId : '';
+      const targetBot = mode === 'existing' ? currentState.bots.find(bot => bot.id === targetBotId) : null;
+      if (mode === 'existing' && !targetBot) return { ok: false, message: '目标 Bot 不存在。' };
+      const providerId = typeof request?.providerId === 'string' && request.providerId
+        ? request.providerId.slice(0, 120) : (config.data.activeProfileId || '');
+      const model = String(request?.model || config.effective(providerId || undefined)?.model || '').slice(0, 120);
+      if (!model) return { ok: false, message: '当前没有可用的模型配置，请先到“模型接入”完成设置。' };
+      if (mode === 'new' && currentState.bots.length + sessionIds.length > 500) {
+        return { ok: false, message: 'Bot 数量将超过上限。' };
+      }
+      const migrator = memoryMigrator();
+      const plans = [];
+      for (const sessionId of sessionIds) {
+        let result;
+        try { result = migrator.read(sourceId, sessionId); }
+        catch (error) { return { ok: false, message: `会话读取失败：${error.message}` }; }
+        const converted = migrator.convert({ sourceId, sessionId, messages: result.messages });
+        if (!converted.messages.length) continue;
+        plans.push({ sessionId, title: agentMemoryMigration.redactSecrets(result.session.title || '迁移会话').text,
+          messages: converted.messages, redactions: converted.redactions });
+      }
+      if (!plans.length) return { ok: false, message: '所选会话没有可导入的文本消息。' };
+      const cleanName = value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 40) || '迁移会话';
+      const uniqueName = base => {
+        const used = new Set(currentState.bots.map(bot => bot.name));
+        if (!used.has(base)) return base;
+        for (let index = 2; index < 100; index += 1) {
+          const candidate = `${base.slice(0, 36)} (${index})`;
+          if (!used.has(candidate)) return candidate;
+        }
+        return `${base.slice(0, 31)} ${crypto.randomBytes(2).toString('hex')}`;
+      };
+      const report = { ok: true, providerId, model, created: [], reused: [], merged: null, redactions: 0 };
+      if (mode === 'new') {
+        const created = [];
+        const reused = [];
+        for (const plan of plans) {
+          const existing = currentState.bots.find(bot => (bot.messages || []).some(message =>
+            message && message.importedFrom && message.importedFrom.sourceId === sourceId &&
+            message.importedFrom.sessionId === plan.sessionId));
+          if (existing) {
+            reused.push({ botId: existing.id, name: existing.name, plan });
+            continue;
+          }
+          const name = uniqueName(cleanName(plan.title));
+          const result = await botCreation.create({
+            name, executorId: 'dsh', model, persona: '',
+            requestId: 'mem_' + crypto.createHash('sha256').update(sourceId + '|' + plan.sessionId).digest('hex').slice(0, 32)
+          });
+          if (!result || result.ok === false) throw new Error(result?.message || '创建 Bot 失败');
+          if (!result.reused) createdBotIds.push(result.botId);
+          created.push({ botId: result.botId, name, plan });
+        }
+        const next = structuredClone(currentState);
+        for (const row of created) {
+          const bot = next.bots.find(item => item.id === row.botId);
+          if (!bot) throw new Error('创建回执丢失');
+          bot.providerId = providerId;
+          bot.model = model;
+          const merged = agentMemoryMigration.mergeMessages(bot.messages, row.plan.messages);
+          bot.messages = merged.messages;
+          bot.summary = null;
+          report.redactions += row.plan.redactions;
+          report.created.push({ botId: bot.id, name: bot.name, messages: merged.added, skipped: merged.skipped });
+        }
+        for (const row of reused) {
+          const bot = next.bots.find(item => item.id === row.botId);
+          if (!bot) throw new Error('迁移目标丢失');
+          bot.providerId = providerId;
+          bot.model = model;
+          const merged = agentMemoryMigration.mergeMessages(bot.messages, row.plan.messages);
+          bot.messages = merged.messages;
+          bot.summary = null;
+          report.redactions += row.plan.redactions;
+          report.reused.push({ botId: bot.id, name: bot.name, messages: merged.added, skipped: merged.skipped });
+        }
+        const applied = applyImportedState(next);
+        if (!applied.ok) {
+          throw Object.assign(new Error(applied.message || '导入状态保存失败。'),
+            { code: applied.code || 'MEMORY_IMPORT_FAILED' });
+        }
+      } else {
+        const next = structuredClone(currentState);
+        const bot = next.bots.find(item => item.id === targetBotId);
+        let added = 0;
+        let skipped = 0;
+        for (const plan of plans) {
+          const result = agentMemoryMigration.mergeMessages(bot.messages, plan.messages);
+          bot.messages = result.messages;
+          added += result.added;
+          skipped += result.skipped;
+          report.redactions += plan.redactions;
+        }
+        report.merged = { botId: bot.id, botName: bot.name, added, skipped };
+        const applied = applyImportedState(next);
+        if (!applied.ok) {
+          throw Object.assign(new Error(applied.message || '导入状态保存失败。'),
+            { code: applied.code || 'MEMORY_IMPORT_FAILED' });
+        }
+      }
+      try { sendWorkbench('state:changed', currentState); } catch (_) {}
+      createdBotIds.length = 0;
+      return report;
+    } catch (error) {
+      let rollbackFailed = false;
+      if (createdBotIds.length) {
+        const next = structuredClone(currentState);
+        next.bots = next.bots.filter(bot => !createdBotIds.includes(bot.id));
+        if (!next.bots.some(bot => bot.id === next.activeId)) next.activeId = next.bots[0]?.id || null;
+        const rolledBack = applyImportedState(next);
+        rollbackFailed = !rolledBack.ok;
+        if (!rollbackFailed) {
+          try { sendWorkbench('state:changed', currentState); } catch (_) {}
+        }
+      }
+      return { ok: false, code: error.code || 'MEMORY_IMPORT_FAILED',
+        message: rollbackFailed ? '导入失败，且回滚未完成；请检查 Bot 列表。'
+          : /^BOT_|^MEMORY_/.test(error.code || '') ? error.message : '导入失败，未写入任何会话。' };
+    }
+  });
   handle('workspace-plan:action', async (_event, action, input) => {
     try {
       const { importer, reset } = workspacePlans();
@@ -6877,15 +7142,90 @@ async function smokeSetKey() {
   await sleep(700);
 }
 
+/* 记忆迁移冒烟：打开 设置 → 数据与同步 → 记忆迁移，扫描、预览，可选真实导入一次。 */
+async function smokeMemoryMigration(shotPath) {
+  const js = code => win.webContents.executeJavaScript(code);
+  const out = { section: false, sources: 0, sessions: 0, preview: '', imported: '', botCountBefore: 0, botCountAfter: 0, status: '', magpie: '' };
+  console.log('SMOKE_MEMORY step=start');
+  out.botCountBefore = await js("document.querySelectorAll('.bot-item').length");
+  await js("document.querySelector('#btn-settings').click()");
+  await sleep(350);
+  await js("document.querySelector('#set-tab-data').click()");
+  await sleep(250);
+  out.section = await js("!!document.querySelector('#mem-migrate-root')");
+  console.log('SMOKE_MEMORY step=settings section=' + out.section);
+  if (!out.section) return out;
+  await js("document.querySelector('#mem-migrate-scan').click()");
+  for (let index = 0; index < 120; index += 1) {
+    await sleep(250);
+    out.status = await js("(document.querySelector('#mem-migrate-status')||{}).textContent||''");
+    out.sessions = await js("document.querySelectorAll('.mem-session').length");
+    if (out.sessions || /失败|没有找到|没有可导入/.test(out.status) && index > 8) break;
+  }
+  out.sources = await js("document.querySelectorAll('#mem-migrate-source option').length");
+  console.log('SMOKE_MEMORY step=scanned sources=' + out.sources + ' sessions=' + out.sessions + ' status=' + out.status);
+  out.magpie = await js("(document.querySelector('#mem-migrate-magpie')||{}).textContent||''");
+  if (process.env.GROKBOT_SMOKE_MEMORY_MODE === 'existing') {
+    await js("(function(){var m=document.querySelector('#mem-migrate-mode');m.value='existing';m.dispatchEvent(new Event('change'));})()");
+    await sleep(200);
+    out.existingVisible = await js("(function(){var f=document.querySelector('#mem-migrate-existing-field');return !!f && f.offsetParent !== null;})()");
+    console.log('SMOKE_MEMORY step=mode-existing visible=' + out.existingVisible);
+  }
+  const sourcePick = process.env.GROKBOT_SMOKE_MEMORY_SOURCE || '';
+  if (sourcePick) {
+    await js("(function(){var s=document.querySelector('#mem-migrate-source');var i=[].slice.call(s.options).findIndex(function(o){return o.textContent.indexOf(" + JSON.stringify(sourcePick) + ")>=0;});if(i>=0){s.selectedIndex=i;s.dispatchEvent(new Event('change'));}})()");
+    const start = Date.now();
+    while (Date.now() - start < 20000) {
+      await sleep(250);
+      out.status = await js("(document.querySelector('#mem-migrate-status')||{}).textContent||''");
+      out.sessions = await js("document.querySelectorAll('.mem-session').length");
+      if (out.sessions || /失败|没有可导入/.test(out.status)) break;
+    }
+    console.log('SMOKE_MEMORY step=source-pick source=' + sourcePick + ' sessions=' + out.sessions + ' status=' + out.status);
+  }
+  if (process.env.GROKBOT_SMOKE_MEMORY_PREVIEW && out.sessions) {
+    await js("document.querySelector('.mem-session-preview').click()");
+    for (let index = 0; index < 40; index += 1) {
+      await sleep(200);
+      out.preview = await js("(document.querySelector('.mem-preview-text')||{}).textContent||''");
+      if (out.preview) break;
+    }
+    console.log('SMOKE_MEMORY step=preview bytes=' + out.preview.length);
+  }
+  if (process.env.GROKBOT_SMOKE_MEMORY_IMPORT && out.sessions) {
+    console.log('SMOKE_MEMORY step=import click');
+    await js("window.confirm=function(){return true};document.querySelector('.mem-session input[type=checkbox]').click();document.querySelector('#mem-migrate-apply').click()");
+    for (let index = 0; index < 120; index += 1) {
+      await sleep(250);
+      out.status = await js("(document.querySelector('#mem-migrate-status')||{}).textContent||''");
+      out.botCountAfter = await js("document.querySelectorAll('.bot-item').length");
+      if (out.botCountAfter > out.botCountBefore || /失败/.test(out.status)) break;
+    }
+    out.imported = out.status;
+    console.log('SMOKE_MEMORY step=import done bots=' + out.botCountAfter + ' status=' + out.status);
+  }
+  if (shotPath) {
+    await js("(document.querySelector('#set-memory-migrate-heading')||document.querySelector('#mem-migrate-root')).scrollIntoView({block:'start'})");
+    await sleep(400);
+    const img = await win.webContents.capturePage();
+    fs.writeFileSync(shotPath, img.toPNG());
+  }
+  return out;
+}
+
 let browserWorkbench = null;
 function createWindow() {
   const state = ensureOnScreen(loadState());
+  const smokeTheme = process.env.GROKBOT_SMOKE_THEME;
+  if (process.env.GROKBOT_SMOKE && /^(light|dark)$/.test(smokeTheme || '')) nativeTheme.themeSource = smokeTheme;
+  const smokeWidth = Number(process.env.GROKBOT_SMOKE_WIDTH) || 0;
+  const smokeHeight = Number(process.env.GROKBOT_SMOKE_HEIGHT) || 0;
 
   win = new BrowserWindow({
     x: state.x,
     y: state.y,
-    width: state.width,
-    height: state.height,
+    width: smokeWidth >= 980 ? smokeWidth : state.width,
+    height: smokeHeight >= 640 ? smokeHeight : state.height,
     minWidth: 980,
     minHeight: 640,
     title: APP_NAME,
@@ -6983,6 +7323,10 @@ function createWindow() {
             token: process.env.GROKBOT_NODE_TOKEN || ''
           });
         }
+        let memoryInfo = null;
+        if (process.env.GROKBOT_SMOKE_MEMORY_MIGRATION) {
+          memoryInfo = await smokeMemoryMigration(process.env.GROKBOT_SMOKE_MEMORY_MIGRATION);
+        }
         // 需要等异步链路（摘要 / 渠道收发）落地时，多留一会儿再截图
         if (process.env.GROKBOT_SMOKE_HOLD) {
           await sleep(Math.min(Number(process.env.GROKBOT_SMOKE_HOLD) || 1000, 15000));
@@ -6996,9 +7340,9 @@ function createWindow() {
         }
         const img = await win.webContents.capturePage();
         fs.writeFileSync(process.env.GROKBOT_SMOKE, img.toPNG());
-        console.log('SMOKE_OK ' + JSON.stringify({ ...info, chat, screen: screenInfo, agent: agentInfo, task: taskInfo, node: nodeInfo }));
+        console.log('SMOKE_OK ' + JSON.stringify({ ...info, chat, screen: screenInfo, agent: agentInfo, task: taskInfo, node: nodeInfo, memory: memoryInfo }));
       } catch (err) {
-        console.log('SMOKE_FAIL ' + err.message);
+        console.log('SMOKE_FAIL ' + (err && err.stack || err && err.message || err));
       }
       setTimeout(() => app.quit(), 120);
     });
@@ -7824,6 +8168,7 @@ app.on('before-quit', (event) => {
     }
     const cleanup = [replySpeechCleanup, hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), cliBridge && cliBridge.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(),
+      closeCodexWarmRuntime(),
       platformAccountClient && platformAccountClient.close(), nodeRouteManager && nodeRouteManager.close(),personalOwnerServicesHost && personalOwnerServicesHost.close(), credentialBrokerHost && credentialBrokerHost.close(), credentialBrokerTunnel && credentialBrokerTunnel.close(),
       multiCodexHomeManager ? multiCodexHomeManager.close() : codexHomeRuntime?.closeAll(),
       agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnectAll(),

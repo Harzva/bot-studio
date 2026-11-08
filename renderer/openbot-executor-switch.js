@@ -78,6 +78,30 @@
     return root.OpenBotI18n ? root.OpenBotI18n.t(zh, en, params) : (root.document.documentElement.lang === 'en' ? en : zh);
   }
 
+  function tokenCount(value) {
+    if (!Number.isSafeInteger(value) || value <= 0) return '';
+    if (value >= 1000000) return (value / 1000000).toFixed(value % 1000000 ? 1 : 0) + 'M';
+    if (value >= 1000) return (value / 1000).toFixed(value % 1000 ? 1 : 0) + 'K';
+    return String(value);
+  }
+
+  function capabilitySourceLabel(source) {
+    if (source === 'local-override') return t('本地覆盖', 'local override');
+    if (source === 'provider-catalog') return t('目录', 'catalog');
+    if (source === 'codex-catalog') return t('Codex 目录', 'Codex catalog');
+    if (source === 'builtin-catalog') return t('内置目录', 'built-in catalog');
+    return t('未知', 'unknown');
+  }
+
+  function modelCapabilitySummary(item) {
+    var window = tokenCount(item && item.contextWindowTokens);
+    var output = tokenCount(item && item.maxOutputTokens);
+    if (!window) return t('窗口未知 · 字符回退', 'window unknown · character fallback');
+    return t('窗口 {window} · 输出 {output} · {source}', 'window {window} · output {output} · {source}', {
+      window: window, output: output || t('未知', 'unknown'), source: capabilitySourceLabel(item && item.capabilitySource)
+    });
+  }
+
   function make(tag, className, text) {
     var node = root.document.createElement(tag);
     if (className) node.className = className;
@@ -1479,7 +1503,7 @@
         models.forEach(function (item) {
           var option = root.document.createElement('option');
           option.value = item.id;
-          option.textContent = item.name === item.id ? item.id : item.name + ' · ' + item.id;
+          option.textContent = (item.name === item.id ? item.id : item.name + ' · ' + item.id) + ' · ' + modelCapabilitySummary(item);
           options.appendChild(option);
         });
       }
@@ -1515,6 +1539,8 @@
         ? t('{provider} · {count} 个模型', '{provider} · {count} models', { provider: record.providerName, count: models.length })
         : t('{count} 个可用模型', '{count} models available', { count: models.length });
       if (!els.apiModelSelect.value) stateText += ' · ' + t('请选择模型', 'Choose a model');
+      var selectedModel = models.find(function (item) { return item.id === els.apiModelSelect.value; });
+      if (selectedModel) stateText += ' · ' + modelCapabilitySummary(selectedModel);
     }
     if (savedUnavailable) {
       state = 'unavailable';
@@ -1620,7 +1646,7 @@
             modelOptions.forEach(function (item) {
               var option = root.document.createElement('option');
               option.value = item.id;
-              option.textContent = item.name + (item.name === item.id ? '' : ' · ' + item.id);
+              option.textContent = item.name + (item.name === item.id ? '' : ' · ' + item.id) + ' · ' + modelCapabilitySummary(item);
               options.appendChild(option);
             });
           }
@@ -1660,6 +1686,8 @@
         else if (!modelOptions) modelState = t('模型列表尚未读取；请明确刷新。', 'Models have not been read. Refresh explicitly.');
         else if (!modelOptions.length) modelState = t('此账号没有提供可选模型。', 'This account returned no selectable models.');
         else modelState = t('已读取 {count} 个模型；顺序来自此账号。', '{count} models loaded in the order returned by this account.', { count: modelOptions.length });
+        var selectedPlanModel = modelOptions && modelOptions.find(function (item) { return item.id === els.planModelSelect.value; });
+        if (selectedPlanModel) modelState += ' · ' + modelCapabilitySummary(selectedPlanModel);
         var identity = planContext.account && (planContext.account.label || planContext.account.email);
         els.planModelState.textContent = (identity ? t('账号：{identity} · ', 'Account: {identity} · ', { identity: identity }) : '') + modelState;
       } else if (apiPicker) {

@@ -47,7 +47,7 @@ function associationFixture() {
   const context = vm.createContext({ document, root: {}, console, Promise, Set, associationsMount: mount, stopped: false, associationEpoch: 0, associationKey: '', associationStatus: 'idle', associationDetail: null, associationExpanded: {}, scope: { ...control.scope }, snapshot,
     getScope: () => control.scope, getLegacyState: () => ({ activeBotId: control.botId, bots: control.liveBots }), tr: (zh, en) => en, currentPageKey: '', openEntity: ref => control.opened.push(plain(ref)),
     bridge: { unifiedWorkspaceDetail(input) { const pending = deferred(); control.calls.push({ input: plain(input), ...pending }); return pending.promise; } } });
-  vm.runInContext(functions(unified, ['el', 'button', 'normalizeRef', 'refKey', 'safeName', 'getCurrentScope', 'sameScope', 'validResponse', 'legacyContextBot', 'clearBotAssociations', 'currentAssociationKey', 'associationMessage', 'renderBotAssociations', 'syncBotAssociations']), context);
+  vm.runInContext(functions(unified, ['el', 'button', 'normalizeRef', 'refKey', 'safeName', 'getCurrentScope', 'sameScope', 'validResponse', 'legacyContextBot', 'clearBotAssociations', 'currentAssociationKey', 'associationMessage', 'renderBotAssociations', 'experimentEnabled', 'syncBotAssociations']), context);
   return { document, mount, control, context, sync: force => context.syncBotAssociations(force), clear: () => context.clearBotAssociations(), reply(index, extra = {}) { const call = control.calls[index]; return { ok: true, spaceId: call.input.spaceId, scopeRevision: call.input.scopeRevision, entity: { type: 'BotInstanceRef', id: call.input.ref.id, name: call.input.ref.id }, threads: [{ id: call.input.ref.id + '-thread', title: call.input.ref.id + '-session' }], files: [], roots: [], relations: [], ...extra }; } };
 }
 test('production associations reject A→B→A delayed successes and errors', async () => {
@@ -98,9 +98,9 @@ test('association repaint preserves internal link focus but never steals menu/bo
 });
 function navigationFixture() {
   const control = { prefs: { sidebarViews: ['files', 'projects'], sidebarSwitchStyle: 'dropdown', sidebarNavigationMode: 'focused' }, calls: [] };
-  const context = vm.createContext({ VIEWS: ['bots', 'projects', 'files'], snapshot: { preferences: { navigationView: 'files' } }, view: 'files', lastNavigationMode: '', navigationMount: {}, scope: { spaceId: 'personal', scopeRevision: '1' }, viewInteractionRevision: 0, navStatus: '', getScope: () => ({ spaceId: 'personal', scopeRevision: 1 }), getSidebarPreferences: () => control.prefs,
-    setSwitcherState() {}, renderSidebar() {}, restoreLegacyComposerSelectionSoon() {}, savePreferences(patch) { control.calls.push(plain(patch)); }, syncCentralRootTreeProjection() {}, currentPage: () => null, renderContext() {}, syncBotAssociations() {} });
-  vm.runInContext(functions(unified, ['getCurrentScope', 'sameScope', 'prefs', 'focusedNavigation', 'sidebarViews', 'ensureVisibleView', 'syncSidebarPreferences']), context); return { control, context };
+  const context = vm.createContext({ VIEWS: ['bots', 'projects', 'files'], snapshot: { preferences: { navigationView: 'files' } }, view: 'files', lastNavigationMode: '', lastExperimentEnabled: null, navigationMount: {}, scope: { spaceId: 'personal', scopeRevision: '1' }, viewInteractionRevision: 0, navStatus: '', getScope: () => ({ spaceId: 'personal', scopeRevision: 1 }), getSidebarPreferences: () => control.prefs,
+    setSwitcherState() {}, renderSidebar() {}, restoreLegacyComposerSelectionSoon() {}, savePreferences(patch) { control.calls.push(plain(patch)); }, syncCentralRootTreeProjection() {}, currentPage: () => null, renderContext() {}, syncBotAssociations() {}, saveExperimentPreferencePatch() {}, syncExperimentPreferenceState() {} });
+  vm.runInContext(functions(unified, ['getCurrentScope', 'sameScope', 'prefs', 'experimentEnabled', 'focusedNavigation', 'sidebarViews', 'ensureVisibleView', 'syncSidebarPreferences']), context); return { control, context };
 }
 test('focused navigation preserves advanced selected view and restores it when opted in', () => {
   const f = navigationFixture(); f.context.syncSidebarPreferences(); assert.equal(f.context.view, 'bots'); assert.deepEqual(f.control.calls, []); assert.equal(f.context.snapshot.preferences.navigationView, 'files'); assert.deepEqual(f.control.prefs.sidebarViews, ['files', 'projects']);
@@ -112,7 +112,7 @@ function indexFixture(extra = {}) {
   const requests = [], state = { bots: [{ id: 'a', executorState: { status: 'unknown', runId: 'current-a' }, messages: ['keep'] }, { id: 'b', executorState: { status: 'idle' } }], activeId: 'a', botMode: 'all', view: 'chat', configOpen: false, sidebarNavigationMode: 'focused', sidebarViews: ['projects', 'files'], sidebarSwitchStyle: 'dropdown', settingsPreferencesRevision: 2, boardDrafts: { a: 'keep draft' } };
   const context = vm.createContext({ state, document, window: {}, Promise, console, $: selector => nodes[selector.slice(1)], unifiedWorkspaceScope: () => ({ spaceId: 'personal', scopeRevision: 1 }), unifiedWorkspaceController: { syncBotAssociations() {}, syncSidebarPreferences() {} }, renderConfig() {}, save() {}, openExecutorPickerForBot() {}, executorReviewEpoch: 0, executorReviewKey: '', executorReviewRunId: '', botPaneRequested: false, botPaneDismissed: '', botPaneInitialized: false, botPaneTab: 'sessions', botPaneOpenerId: '', SIDEBAR_VIEW_ORDER: ['bots', 'projects', 'files'], sidebarPreferencesSaveBusy: false, sidebarPreferencesSaveEpoch: 0, sidebarPreferencesNotice: '', sidebarPreferencesNoticeIsError: false, pendingSidebarPreferenceAuthority: null, tr: (zh, en) => en, syncDisplayPreferences() {}, flush: () => Promise.resolve({ ok: true }),
     bridge: { inspectExecutor(id) { const d = deferred(); requests.push({ id, ...d }); return d.promise; }, loadState: () => Promise.resolve(state) }, ...extra });
-  vm.runInContext(functions(index, ['activeBot', 'normalizeSidebarViews', 'normalizeSidebarSwitchStyle', 'normalizeSidebarNavigationMode', 'sidebarPreferenceRecord', 'rememberSidebarPreferenceAuthority', 'applySidebarPreferenceRecord', 'sameSidebarPreferenceValues', 'latestSidebarPreferenceAuthority', 'readSidebarPreferenceAuthority', 'sameSidebarWorkspaceScope', 'preserveVisibleSidebarWorkspaceView', 'commitSidebarPreferences', 'botPaneContextKey', 'normalizeBotPaneTab', 'openBotRightPane', 'closeBotRightPane', 'syncExecutorReview', 'syncBotRightPane']), context); return { context, state, document, nodes, tabs, requests };
+  vm.runInContext(functions(index, ['activeBot', 'normalizeSidebarViews', 'normalizeSidebarSwitchStyle', 'normalizeSidebarNavigationMode', 'normalizeWorkspacePerspectiveExperiment', 'sidebarPreferenceRecord', 'rememberSidebarPreferenceAuthority', 'applySidebarPreferenceRecord', 'sameSidebarPreferenceValues', 'latestSidebarPreferenceAuthority', 'readSidebarPreferenceAuthority', 'sameSidebarWorkspaceScope', 'preserveVisibleSidebarWorkspaceView', 'commitSidebarPreferences', 'botPaneContextKey', 'normalizeBotPaneTab', 'openBotRightPane', 'closeBotRightPane', 'syncExecutorReview', 'syncBotRightPane']), context); return { context, state, document, nodes, tabs, requests };
 }
 test('typed unknown notice belongs to current Bot/run and ignores prior completed receipt or late A→B→A', async () => {
   const f = indexFixture(); f.context.syncExecutorReview(); await turn(); f.state.activeId = 'b'; f.context.syncExecutorReview(); await turn(); f.state.activeId = 'a'; f.context.syncExecutorReview(); await turn();
@@ -267,4 +267,91 @@ test('Bot menu close resolves its current row trigger after a sidebar repaint',(
   const fresh=f.document.createElement('button');fresh.dataset.ouwBotRelationsMenuId='a';
   f.document.body.replaceChildren(...f.document.body.children.filter(node=>node!==old),fresh);
   f.context.closeBotRightPane();assert.equal(f.document.activeElement,fresh);assert.notEqual(f.document.activeElement,old);
+});
+
+function experimentAnchorFixture() {
+  const control = {
+    page: null, view: 'bots',
+    snapshot: {
+      revision: 7,
+      bots: [{ id: 'bot-a', name: 'Alpha BOT' }, { id: 'bot-b', name: 'Beta BOT' }],
+      threads: [
+        { id: 'daily-a', title: '同名会话', kind: 'daily', botRef: { type: 'BotInstanceRef', id: 'bot-a' } },
+        { id: 'task-a', title: '同名会话', kind: 'task', primaryProjectId: 'project-a', participatingBotRef: { type: 'BotInstanceRef', id: 'bot-a' } },
+        { id: 'task-b', title: '另一个任务', kind: 'task', participatingBotRef: { type: 'BotInstanceRef', id: 'bot-b' } },
+        { id: 'legacy-a', title: '旧任务', kind: 'legacy-task' }
+      ],
+      tasks: [{ id: 'work-a', primaryProjectId: 'project-a' }],
+      projects: [{ id: 'project-a', name: '工程 A' }],
+      files: [], roots: [], runs: []
+    }
+  };
+  const context = vm.createContext({
+    control, snapshot: control.snapshot, VIEWS: ['bots', 'projects', 'files'], view: 'bots',
+    currentPage: () => control.page, pageTitle: page => page && page.title || '',
+    legacyContextBot: () => null, tr: (zh, en) => en, getCurrentScope: () => ({ spaceId: 'personal', scopeRevision: 4 }),
+    messageForError: error => error && error.message || String(error || '')
+  });
+  vm.runInContext(functions(unified, ['normalizeRef', 'refKey', 'safeName', 'threadTaskId', 'projectIdForThread',
+    'experimentAnchor', 'experimentAnchorKey', 'experimentCategories', 'experimentRefLabel',
+    'experimentBotEntries', 'experimentTaskEntries', 'experimentFileEntries', 'experimentSectionMeta']), context);
+  return { control, context };
+}
+
+test('experiment anchor stays on the centre object while the main perspective changes', () => {
+  const f = experimentAnchorFixture();
+  assert.equal(f.context.experimentAnchor(), null);
+  f.control.page = { ref: { type: 'FileRef', id: 'file-a', rootId: 'root-a', revision: 3 }, file: { revision: 3, rootId: 'root-a' }, title: 'alpha.txt' };
+  const anchor = f.context.experimentAnchor();
+  assert.equal(anchor.kind, 'files');
+  assert.equal(anchor.key, 'FileRef:file-a|root-a|3');
+  assert.equal(f.context.experimentAnchorKey(anchor, { spaceId: 'personal', scopeRevision: 4 }), 'personal|4|FileRef:file-a|root-a|3|7');
+  f.context.view = 'projects';
+  assert.equal(f.context.experimentAnchor().ref.id, 'file-a', 'view rotation cannot replace the anchor');
+});
+
+test('complementary categories are a fixed two-of-three complement', () => {
+  const f = experimentAnchorFixture();
+  f.context.view = 'bots'; assert.deepEqual(Array.from(f.context.experimentCategories()), ['tasks', 'files']);
+  f.context.view = 'projects'; assert.deepEqual(Array.from(f.context.experimentCategories()), ['bots', 'files']);
+  f.context.view = 'files'; assert.deepEqual(Array.from(f.context.experimentCategories()), ['bots', 'tasks']);
+});
+
+test('task association accepts only standalone task threads; daily keeps its own home', () => {
+  const f = experimentAnchorFixture();
+  f.control.page = { ref: { type: 'BotInstanceRef', id: 'bot-a' }, title: 'Alpha BOT' };
+  const anchor = f.context.experimentAnchor();
+  const scopedThreads = f.control.snapshot.threads.filter(thread => !thread.participatingBotRef || thread.participatingBotRef.id === 'bot-a');
+  const tasks = f.context.experimentTaskEntries(anchor, { detail: { entity: { type: 'BotInstanceRef', id: 'bot-a' }, threads: scopedThreads } });
+  assert.deepEqual(Array.from(tasks, item => item.ref.id).sort(), ['task-a'], 'daily and legacy records never enter the task-session projection');
+  assert.equal(tasks[0].label, '同名会话');
+});
+
+test('file collaboration records can trace back to their standalone task session', () => {
+  const f = experimentAnchorFixture();
+  f.control.page = { ref: { type: 'FileRef', id: 'file-a', rootId: 'root-a', revision: 3 }, file: { revision: 3, rootId: 'root-a' }, title: 'alpha.txt' };
+  const anchor = f.context.experimentAnchor();
+  const tasks = f.context.experimentTaskEntries(anchor, { participation: { records: [
+    { threadRef: { type: 'Thread', id: 'task-b' } },
+    { threadRef: { type: 'Thread', id: 'daily-a' } }
+  ] } });
+  assert.deepEqual(Array.from(tasks, item => item.ref.id), ['task-b']);
+  const files = f.context.experimentFileEntries(anchor, { detail: { files: [{ id: 'file-a', rootId: 'root-a', relativePath: 'alpha.txt' }], relations: [] } });
+  assert.deepEqual(Array.from(files, item => item.ref.id), ['file-a']);
+  assert.deepEqual(Array.from(files[0].roles), ['Current file']);
+});
+
+test('project and participant roles are projected separately from actual executors', () => {
+  const f = experimentAnchorFixture();
+  f.control.page = { ref: { type: 'Thread', id: 'task-a' }, title: '同名会话' };
+  const anchor = f.context.experimentAnchor();
+  const bots = f.context.experimentBotEntries(anchor, { detail: {
+    entity: { type: 'Thread', id: 'task-a', participatingBotRef: { type: 'BotInstanceRef', id: 'bot-a' } },
+    relations: [{ subjectRef: { type: 'BotInstanceRef', id: 'bot-b' }, predicate: 'bot_owns_project', objectRef: { type: 'Project', id: 'project-a' }, subjectLabel: 'Beta BOT' }],
+    threads: []
+  } });
+  const byId = Object.fromEntries(Array.from(bots, item => [item.ref.id, Array.from(item.roles)]));
+  assert.deepEqual(byId['bot-a'], ['Thread participant']);
+  assert.deepEqual(byId['bot-b'], ['Project manager']);
+  assert.equal(byId.threadexec_missing, undefined);
 });

@@ -78,8 +78,7 @@
       { id: 'btn-hidden-bots', zh: '隐藏空间', en: 'Hidden Bots' },
       { id: 'btn-human-team', zh: '小组协作', en: 'Group collaboration' },
       { id: 'btn-cloud', zh: '连接云端', en: 'Connect cloud' },
-      { id: 'btn-agents', zh: '智能体工作空间', en: 'Local agents' },
-      { id: 'btn-settings', zh: '设置', en: 'Settings' }
+      { id: 'btn-agents', zh: '智能体工作空间', en: 'Local agents' }
     ].map(spec => ({ ...spec, button: doc.getElementById(spec.id) })).filter(spec => spec.button);
     sidebarActions.forEach(({ button, zh, en }) => {
       button.classList.add('ob-account-menu-item');

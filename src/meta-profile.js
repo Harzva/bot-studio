@@ -18,7 +18,8 @@ const MAX_SHARED_SKILLS = 100;
 const DENIED_IDS = new Set(['__proto__', 'constructor', 'prototype']);
 const PREF_DEFAULTS = Object.freeze({ orgMinimal: false, showProgress: true,
   showToolDetails: false, showBotInteractions: true, chatHistorySide: 'left',
-  companionMode: 'natural', configOpen: true, view: 'chat', boardLayout: 'grid' });
+  companionMode: 'natural', configOpen: true, view: 'chat', boardLayout: 'grid',
+  workspacePerspectiveExperiment: false });
 const PREF_ENUMS = { chatHistorySide: ['left', 'right'], companionMode: ['quiet', 'natural', 'lively'],
   view: ['chat', 'space', 'board'], boardLayout: ['grid', 'stack'] };
 const BOT_FIELDS = ['id', 'name', 'title', 'section', 'avatar', 'color', 'persona', 'model',

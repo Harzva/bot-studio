@@ -57,9 +57,10 @@ function capabilityMatrix({ adapterId, transport, spec, result }) {
 // Exact submitted prompt parts are captured by the assembler. A source ref and
 // digest describe EACH item, rather than re-labelling an entire current prompt
 // as historical context. The reader must re-authorize every source before text.
-function assembleManifest({ spaceId, thread, botRef, bot, messages, task, fileItems = [], handoffItems = [] }) {
+function assembleManifest({ spaceId, thread, botRef, bot, messages, task, fileItems = [], handoffItems = [], contextOptions = null }) {
   const scopedPersona = spaceId !== 'personal' && !bot.unifiedRoleStyleApplied ? [bot.persona, bot.role ? '本空间角色说明：' + bot.role : '', bot.style ? '本空间表达风格：' + bot.style : ''].filter(Boolean).join('\n') : bot.persona;
-  const assembled = context.assemble({ ...bot, persona: scopedPersona, messages, summary: null }, { returnEvidence: true });
+  const assembled = context.assemble({ ...bot, persona: scopedPersona, messages, summary: null },
+    { ...(contextOptions || {}), returnEvidence: true });
   const storeId = spaceId + ':' + botRef.id;
   const items = assembled.evidence.map(item => {
     const sourceRef = item.messageId ? ref('unified-message', thread.id, item.messageId)

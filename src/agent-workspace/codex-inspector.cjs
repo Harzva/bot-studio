@@ -2,6 +2,7 @@
 
 const { spawn: spawnChild } = require('node:child_process');
 const { unknownQuota, normalizeCodexQuota } = require('./quota.cjs');
+const { normalizeCatalogEntry, rememberModelCapabilities, catalogVersion } = require('../model-capabilities');
 
 const token = value => typeof value === 'string' && value.length > 0 && value.length <= 240 && !/[\u0000-\u001f\u007f]/.test(value);
 
@@ -12,8 +13,10 @@ function normalizeModels(response) {
     if (!Array.isArray(m.supportedReasoningEfforts)) throw new Error('invalid-model-data');
     const efforts = m.supportedReasoningEfforts.map(e => e && e.reasoningEffort);
     if (efforts.some(e => !token(e))) throw new Error('invalid-model-data');
-    return { id: token(m.model) ? m.model : m.id,
-      name: token(m.displayName) ? m.displayName : (m.model || m.id),
+    const id = token(m.model) ? m.model : m.id;
+    return { ...normalizeCatalogEntry({ ...m, id, name: token(m.displayName) ? m.displayName : (m.model || m.id) }, {
+      source: 'codex-catalog', observedAt: new Date().toISOString(),
+    }),
       reasoningEfforts: [...new Set(efforts)],
       defaultReasoningEffort: efforts.includes(m.defaultReasoningEffort) ? m.defaultReasoningEffort : null,
       source: 'codex:model/list' };
@@ -107,7 +110,12 @@ async function inspectCodex({ bin = 'codex', cwd, env = process.env, timeoutMs =
           models.push(...normalizeModels(response));
           if (response.nextCursor == null) {
             result.models = [...new Map(models.map(m => [m.id, m])).values()];
-            result.modelStatus = 'live'; return;
+            result.modelStatus = 'live';
+            try {
+              rememberModelCapabilities({ providerId: 'codex', accountIdentityDigest: String(scopeKey || ''),
+                models: result.models, version: catalogVersion(result.models) });
+            } catch (_) { /* capability caching must not break model inspection */ }
+            return;
           }
           if (!token(response.nextCursor) || cursors.has(response.nextCursor)) throw new Error('invalid-model-pagination');
           cursor = response.nextCursor; cursors.add(cursor);
@@ -133,4 +141,4 @@ async function inspectCodex({ bin = 'codex', cwd, env = process.env, timeoutMs =
   return result;
 }
 
-module.exports = { inspectCodex };
+module.exports = { inspectCodex, normalizeModels };

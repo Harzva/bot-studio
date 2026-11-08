@@ -37,3 +37,23 @@ test('post-turn component drift fails the existing result guard rather than fabr
 test('known protocol failure never retries or switches the explicitly selected AppServer',async t=>{
  const f=fixture(t),{runCodexWorkspaceTurn}=loader()('codex-workspace-executor.js');await assert.rejects(runCodexWorkspaceTurn({...f.options,env:{...f.env,FAKE_MODE:'failed'}}),{code:'CODEX_TURN_FAILED'});assert.equal(f.read('starts.jsonl').length,1);assert.equal(f.read('requests.jsonl').filter(x=>x.method==='turn/start').length,1);
 });
+test('terminal context overflow is classified and never replayed',async t=>{
+ const f=fixture(t),{runCodexWorkspaceTurn}=loader()('codex-workspace-executor.js');
+ const first=await runCodexWorkspaceTurn(f.options);
+ const before=f.read('requests.jsonl').filter(x=>x.method==='turn/start').length;
+ await assert.rejects(runCodexWorkspaceTurn({...f.options,env:{...f.env,FAKE_MODE:'context-window'},
+   previousLink:{nativeSessionId:first.sessionId,nativeEnvironmentIdentity:first.environmentIdentity}}),error=>{
+  assert.equal(error.code,'CODEX_TURN_FAILED');
+  assert.equal(error.outcomeUnknown,false);
+  assert.equal(error.nativeTurnStatus,'failed');
+  assert.equal(error.contextRecovery.reason,'CONTEXT_WINDOW_EXCEEDED');
+  assert.equal(error.contextRecovery.rawCode,'contextWindowExceeded');
+  assert.equal(error.contextRecovery.terminal,true);
+  assert.equal(error.contextRecovery.previousNativeSessionId,first.sessionId);
+  assert.equal(error.contextRecovery.detached,false);
+  assert.match(error.message,/本轮未重放/);
+  return true;
+ });
+ assert.equal(f.read('requests.jsonl').filter(x=>x.method==='turn/start').length,before+1);
+ assert.equal(f.read('starts.jsonl').length,2);
+});

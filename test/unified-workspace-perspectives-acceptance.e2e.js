@@ -1,0 +1,480 @@
+#!/usr/bin/env node
+'use strict';
+
+// Isolated EX12–EX16 acceptance for the linked-perspectives experiment.
+// Owned profile, owned Codex home, owned workspace repository and one small
+// owned file root. No model, executor, provider or external request is used.
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
+const { _electron } = require('playwright-core');
+const { Store } = require('../src/store');
+const { fingerprint } = require('../src/build-fingerprint');
+const { UnifiedWorkspaceService, stableId } = require('../src/unified-workspace-service');
+const { openUnifiedThreadStore } = require('../src/unified-thread-store');
+const { waitForProfileArchive } = require('../src/unified-workspace-profile');
+const { gracefulClose } = require('./org-chart-fixtures');
+
+const root = path.resolve(__dirname, '..');
+const canonicalApp = path.resolve('/Users/mac/Applications/OpenBot.app');
+const selectedApp = process.env.OPENBOT_PERSPECTIVES_UI_APP ? path.resolve(process.env.OPENBOT_PERSPECTIVES_UI_APP) : '';
+if (selectedApp && (selectedApp === canonicalApp || selectedApp.startsWith(canonicalApp + path.sep))) {
+  throw new Error('Refusing to launch the canonical OpenBot.app from this fixture.');
+}
+const appExecutable = selectedApp && (selectedApp.endsWith('.app') ? path.join(selectedApp, 'Contents', 'MacOS', 'OpenBot') : selectedApp);
+const stamp = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
+const evidence = path.resolve(process.env.OPENBOT_PERSPECTIVES_UI_EVIDENCE ||
+  path.join('/Volumes/SanDisk/OpenBot/workspace-perspectives-20261108/evidence', 'perspectives-acceptance-' + stamp + '-' + process.pid));
+if (fs.existsSync(evidence) && fs.readdirSync(evidence).length) throw new Error('Evidence directory must be fresh: ' + evidence);
+fs.mkdirSync(evidence, { recursive: true, mode: 0o700 });
+fs.chmodSync(evidence, 0o700);
+
+const profile = path.join(evidence, 'owned-profile');
+const codexHome = path.join(evidence, 'owned-codex-home');
+const fixtureRoot = path.join(evidence, 'owned-project-root');
+for (const dir of [profile, codexHome, fixtureRoot]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+fs.chmodSync(codexHome, 0o700);
+fs.chmodSync(fixtureRoot, 0o700);
+const reportPath = path.join(evidence, 'perspectives-acceptance.json');
+const sourceStart = fingerprint(root);
+const report = {
+  schema: 'openbot.unified-workspace-perspectives-acceptance/1', ok: false,
+  evidence, profile, codexHome, fixtureRoot, evidenceType: selectedApp ? 'candidate-app' : 'source-electron',
+  targetApp: selectedApp || null,
+  sourceFingerprint: { start: sourceStart.sourceSha256, end: null, stable: null },
+  checks: [], screenshots: [], pageErrors: [], externalRequests: [], launches: [],
+  exits: [], archives: [], startedAt: new Date().toISOString()
+};
+const writeReport = () => fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
+function pass(id, detail = {}) {
+  report.checks.push({ id, ok: true, detail });
+  console.log('PASS ' + id);
+  writeReport();
+}
+
+const bots = [
+  { id: 'fixture-bot-a', name: '工程负责人 A', avatar: 'orbit', color: '#075bff', model: 'fixture-no-provider', providerId: '', harness: 'legacy', toolsEnabled: false, containerEnabled: false, persona: 'Owned perspective fixture', messages: [], files: [], skills: [], channels: {}, memory: { profile: '', journal: [] } },
+  { id: 'fixture-bot-b', name: '协作 BOT B', avatar: 'sprout', color: '#99cd45', model: 'fixture-no-provider', providerId: '', harness: 'legacy', toolsEnabled: false, containerEnabled: false, persona: 'Owned perspective fixture', messages: [], files: [], skills: [], channels: {}, memory: { profile: '', journal: [] } },
+  { id: 'fixture-bot-c', name: '执行 BOT C', avatar: 'blob', color: '#ff7a45', model: 'fixture-no-provider', providerId: '', harness: 'legacy', toolsEnabled: false, containerEnabled: false, persona: 'Owned perspective fixture', messages: [], files: [], skills: [], channels: {}, memory: { profile: '', journal: [] } }
+];
+assert.equal(new Store(profile).save({
+  bots, activeId: bots[0].id, primaryBotId: bots[0].id, configOpen: false, botMode: 'all', view: 'chat',
+  workspacePerspectiveExperiment: true, sidebarNavigationMode: 'focused', sidebarViews: ['bots'],
+  shared: { files: [], skills: [] }
+}).ok, true);
+fs.writeFileSync(path.join(profile, 'config.json'), '{}\n', { mode: 0o600 });
+fs.writeFileSync(path.join(profile, 'ui-appearance.json'), JSON.stringify({ schema: 1, theme: 'light', language: 'zh-CN' }) + '\n', { mode: 0o600 });
+fs.writeFileSync(path.join(fixtureRoot, '工程说明.txt'), 'Owned perspective fixture file.\n', { mode: 0o600 });
+
+function createCodexHome() {
+  fs.mkdirSync(path.join(codexHome, 'sessions'), { recursive: true, mode: 0o700 });
+  const state = new DatabaseSync(path.join(codexHome, 'state_5.sqlite'));
+  state.exec(`CREATE TABLE _sqlx_migrations(version INTEGER,success INTEGER); INSERT INTO _sqlx_migrations VALUES(61,1);
+    CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT,position INTEGER);
+    CREATE TABLE project_roots(project_id TEXT,position INTEGER,path TEXT);
+    CREATE TABLE threads(id TEXT PRIMARY KEY,rollout_path TEXT,project_id TEXT,title TEXT,name TEXT,created_at INTEGER,updated_at INTEGER,model TEXT,model_provider TEXT,cwd TEXT,source TEXT,history_mode TEXT,archived INTEGER);`);
+  const history = new DatabaseSync(path.join(codexHome, 'thread_history_1.sqlite'));
+  history.exec(`CREATE TABLE _sqlx_migrations(version INTEGER,success INTEGER); INSERT INTO _sqlx_migrations VALUES(8,1);
+    CREATE TABLE thread_items(thread_id TEXT,turn_id TEXT,item_id TEXT,rollout_ordinal INTEGER,created_at_ms INTEGER,item_json TEXT,item_type TEXT,updated_at_ordinal INTEGER DEFAULT 0);
+    CREATE TABLE thread_history_projection_state(thread_id TEXT,next_rollout_byte_offset INTEGER,next_rollout_ordinal INTEGER);`);
+  const now = Math.floor(Date.now() / 1000);
+  const projects = [
+    { id: 'fixture-project-alpha', name: '原生工程甲' },
+    { id: 'fixture-project-beta', name: '原生工程乙' }
+  ];
+  projects.forEach((project, index) => {
+    state.prepare('INSERT INTO projects VALUES(?,?,?)').run(project.id, project.name, index);
+    state.prepare('INSERT INTO project_roots VALUES(?,?,?)').run(project.id, 0, fs.realpathSync(fixtureRoot));
+  });
+  const insertThread = state.prepare('INSERT INTO threads VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)');
+  const insertItem = history.prepare('INSERT INTO thread_items VALUES(?,?,?,?,?,?,?,?)');
+  const threads = [
+    { id: 'native-thread-1', title: '同名会话', projectId: 'fixture-project-alpha' },
+    { id: 'native-thread-2', title: '同名会话', projectId: 'fixture-project-alpha' },
+    { id: 'native-thread-3', title: '同名会话', projectId: 'fixture-project-beta' }
+  ];
+  threads.forEach((thread, index) => {
+    const rolloutPath = path.join(codexHome, 'sessions', 'rollout-' + thread.id + '.jsonl');
+    fs.writeFileSync(rolloutPath, JSON.stringify({ type: 'session_meta', payload: { id: thread.id } }) + '\n', { mode: 0o600 });
+    insertThread.run(thread.id, rolloutPath, thread.projectId, thread.title, thread.title,
+      now - 300 + index, now + index, 'fixture-model', 'fixture-provider', fs.realpathSync(fixtureRoot),
+      'cli', 'paginated', 0);
+  });
+  const first = threads[0];
+  insertItem.run(first.id, 'fixture-turn', 'fixture-user', 1, Date.now(),
+    JSON.stringify({ type: 'userMessage', content: [{ type: 'text', text: '原生任务会话的只读问题。' }] }), 'userMessage', 1);
+  insertItem.run(first.id, 'fixture-turn', 'fixture-assistant', 2, Date.now() + 1,
+    JSON.stringify({ type: 'agentMessage', text: '原生任务会话的只读答复。' }), 'agentMessage', 2);
+  state.close(); history.close();
+  return 'codex-source-' + crypto.createHash('sha256').update(fs.realpathSync(codexHome)).digest('hex').slice(0, 32);
+}
+const nativeSourceId = createCodexHome();
+const nativeThreadId = name => nativeSourceId + ':thread:' + name;
+
+async function seedWorkspace() {
+  const snapshot = { bots, spaces: [], instances: [], legacyTasks: [] };
+  const service = new UnifiedWorkspaceService({
+    dir: path.join(profile, 'unified-workspace'), startupSpaceIds: ['personal'],
+    getSnapshot: () => structuredClone(snapshot),
+    getBot: ({ botId }) => structuredClone(bots.find(bot => bot.id === botId) || null),
+    getLegacyMessages: () => [],
+    describeExecution: () => ({ adapterId: 'fixture-executor', hostId: 'local', transport: 'fixture', requestedModel: null, resolvedModel: null, providerId: null }),
+    execute: async () => { throw new Error('The perspective acceptance fixture must never execute a task'); },
+    fileOptions: { watch: false, rescanIntervalMs: 60000 }
+  });
+  try {
+    await service.files.ready();
+    service.state({ spaceId: 'personal', scopeRevision: 1 });
+    const project = service.command({ spaceId: 'personal', scopeRevision: 1, operationId: 'fixture-project-perspectives',
+      action: 'createProject', name: '工程甲', description: 'Perspective role fixture' }).entity;
+    const firstTask = service.command({ spaceId: 'personal', scopeRevision: 1, operationId: 'fixture-task-alpha',
+      action: 'createTask', ownerBotRef: service.botReference('personal', bots[2].id), goal: '同名会话',
+      primaryProjectId: project.id }).entity;
+    const secondTask = service.command({ spaceId: 'personal', scopeRevision: 1, operationId: 'fixture-task-beta',
+      action: 'createTask', ownerBotRef: service.botReference('personal', bots[1].id), goal: '同名会话',
+      primaryProjectId: project.id }).entity;
+    const actorRef = { sourceType: 'fixture-owner', storeId: 'trusted-repo-seed', nativeId: 'owner' };
+    const put = (operationId, entity) => service.repository.putEntity({
+      spaceId: 'personal', operationId, actorRef, entity, expectedRevision: 0
+    }).results[0].entity;
+    const ref = entity => ({ type: entity.type, id: entity.id });
+    const botRef = id => service.botReference('personal', id);
+    const continuation = thread => ({ sourceId: nativeSourceId, sourceThreadId: nativeThreadId(thread),
+      nativeThreadId: thread, cwd: fs.realpathSync(fixtureRoot), home: fs.realpathSync(codexHome),
+      homeIdentity: 'owned-fixture', model: 'fixture-model', mode: 'fork',
+      selectionEvidence: { kind: 'explicit-owner-selection', operationId: 'fixture-native-' + thread } });
+    const firstThread = put('fixture-thread-alpha', {
+      type: 'Thread', id: 'fixture-task-thread-alpha', kind: 'task', title: '同名会话',
+      botRef: botRef(bots[2].id), participatingBotRef: botRef(bots[1].id),
+      primaryTaskId: firstTask.id, primaryProjectId: project.id,
+      messageSourceRef: { sourceType: 'unified-thread', storeId: 'personal', nativeId: 'fixture-task-thread-alpha' },
+      nativeContinuation: continuation('native-thread-1')
+    });
+    const virtualExecutorId = stableId('threadexec', 'personal', 'fixture-task-thread-beta');
+    put('fixture-virtual-executor', {
+      type: 'BotInstanceRef', id: virtualExecutorId, botId: 'thread_exec_fixture-task-thread-beta',
+      instanceId: 'thread_exec_fixture-task-thread-beta', name: '会话执行器',
+      executionThreadId: 'fixture-task-thread-beta', identityStatus: 'resolved'
+    });
+    put('fixture-thread-beta', {
+      type: 'Thread', id: 'fixture-task-thread-beta', kind: 'task', title: '同名会话',
+      botRef: { type: 'BotInstanceRef', id: virtualExecutorId },
+      participatingBotRef: botRef(bots[1].id), primaryTaskId: secondTask.id, primaryProjectId: project.id,
+      messageSourceRef: { sourceType: 'unified-thread', storeId: 'personal', nativeId: 'fixture-task-thread-beta' }
+    });
+    put('fixture-thread-empty', {
+      type: 'Thread', id: 'fixture-task-thread-empty', kind: 'task', title: '无 BOT 会话',
+      messageSourceRef: { sourceType: 'unified-thread', storeId: 'personal', nativeId: 'fixture-task-thread-empty' }
+    });
+    put('fixture-thread-legacy', {
+      type: 'Thread', id: 'fixture-legacy-thread', kind: 'legacy-task', title: '历史任务记录甲',
+      botRef: botRef(bots[1].id), primaryTaskId: secondTask.id,
+      messageSourceRef: { sourceType: 'unified-thread', storeId: 'personal', nativeId: 'fixture-legacy-thread' }
+    });
+    put('fixture-run-alpha-1', {
+      type: 'Run', id: 'fixture-run-alpha-1', threadId: firstThread.id, taskRef: ref(firstTask),
+      projectRef: ref(project), executorBotRef: botRef(bots[2].id), adapterId: 'fixture-executor-c',
+      hostId: 'local', status: 'running', startedAt: new Date().toISOString()
+    });
+    put('fixture-run-alpha-2', {
+      type: 'Run', id: 'fixture-run-alpha-2', threadId: firstThread.id, taskRef: ref(firstTask),
+      projectRef: ref(project), executorBotRef: botRef(bots[2].id), adapterId: 'fixture-executor-c2',
+      hostId: 'local', status: 'done', startedAt: new Date().toISOString(),
+      endedAt: new Date().toISOString()
+    });
+    const state = service.state({ spaceId: 'personal', scopeRevision: 1 });
+    const dailyB = state.threads.find(thread => thread.kind === 'daily' && thread.botRef?.id === botRef(bots[1].id).id);
+    assert.ok(dailyB, 'daily B thread must be projected before attaching the native identity');
+    const strip = entity => {
+      const { spaceId, schemaVersion, revision, createdAt, updatedAt, archivedAt, deletedAt, ...rest } = entity;
+      return rest;
+    };
+    service.repository.putEntity({ spaceId: 'personal', operationId: 'fixture-daily-native', actorRef,
+      entity: { ...strip(dailyB), nativeContinuation: continuation('native-thread-3') },
+      expectedRevision: dailyB.revision });
+    put('fixture-run-daily-b', {
+      type: 'Run', id: 'fixture-run-daily-b', threadId: dailyB.id,
+      executorBotRef: botRef(bots[1].id), adapterId: 'fixture-daily-executor',
+      hostId: 'local', status: 'done', startedAt: new Date().toISOString(), endedAt: new Date().toISOString()
+    });
+    service.command({ spaceId: 'personal', scopeRevision: 1, operationId: 'fixture-relate-task-daily',
+      action: 'relate', subjectRef: ref(firstTask), predicate: 'task_uses_thread', objectRef: ref(dailyB) });
+    service.command({ spaceId: 'personal', scopeRevision: 1, operationId: 'fixture-relate-task-thread',
+      action: 'relate', subjectRef: ref(firstTask), predicate: 'task_uses_thread', objectRef: ref(firstThread) });
+    service.command({ spaceId: 'personal', scopeRevision: 1, operationId: 'fixture-relate-owner-a',
+      action: 'relate', subjectRef: botRef(bots[0].id), predicate: 'bot_owns_project', objectRef: ref(project) });
+    service.command({ spaceId: 'personal', scopeRevision: 1, operationId: 'fixture-relate-collab-b',
+      action: 'relate', subjectRef: botRef(bots[1].id), predicate: 'bot_participates_project', objectRef: ref(project) });
+    service.command({ spaceId: 'personal', scopeRevision: 1, operationId: 'fixture-relate-participant-b',
+      action: 'relate', subjectRef: botRef(bots[1].id), predicate: 'bot_participates_thread', objectRef: ref(firstThread) });
+    const bound = service.bindRoot({ spaceId: 'personal', scopeRevision: 1, operationId: 'fixture-root-perspectives' }, fixtureRoot).entity;
+    await service.files.startIndex({ spaceId: 'personal', rootId: bound.id, scopeRevision: 1 });
+    const tree = await service.files.tree({ spaceId: 'personal', rootId: bound.id, scopeRevision: 1, limit: 20 });
+    assert.ok(tree.items.some(item => item.name === '工程说明.txt'));
+    return { projectId: project.id, firstThreadId: firstThread.id, secondThreadId: 'fixture-task-thread-beta',
+      emptyThreadId: 'fixture-task-thread-empty', legacyThreadId: 'fixture-legacy-thread',
+      firstTaskId: firstTask.id, rootId: bound.id };
+  } finally {
+    await service.close();
+  }
+}
+(async () => {
+const fixture = await seedWorkspace();
+
+const prefs = openUnifiedThreadStore({ dir: path.join(profile, 'unified-workspace', 'transcripts'), authorize: () => true });
+const seeded = prefs.savePreferences({ spaceId: 'personal', operationId: 'fixture-enable-history',
+  patch: { codexHistoryEnabled: true, agentHistoryEnabled: false, experimentalMainPerspective: 'bots' } });
+assert.equal(seeded.ok, true);
+
+const env = { ...process.env };
+const sensitive = /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD|OPENAI|ANTHROPIC|GEMINI|XAI|GROQ|DEEPSEEK|MOONSHOT|KIMI|CLAUDE|MODEL_PROVIDER/i;
+for (const key of Object.keys(env)) {
+  if (/^(OPENBOT_|GROKBOT_)/.test(key) || sensitive.test(key) || ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CODEX_HOME'].includes(key)) delete env[key];
+}
+Object.assign(env, {
+  OPENBOT_USERDATA: profile,
+  OPENBOT_CODEX_HISTORY_SOURCES: JSON.stringify([codexHome]),
+  OPENBOT_AGENT_HISTORY_SOURCES: JSON.stringify([{ runtime: 'codex', path: codexHome, label: 'Codex · owned' }])
+});
+
+let app, page, processExit;
+async function launchOwnedApp() {
+  app = await _electron.launch({ executablePath: appExecutable || require('electron'), args: appExecutable ? [] : [root],
+    cwd: root, env, timeout: 45000 });
+  processExit = new Promise(resolve => app.process().once('exit', (code, signal) => resolve({ code, signal })));
+  page = await app.firstWindow();
+  page.setDefaultTimeout(15000);
+  await page.emulateMedia({ colorScheme: null, reducedMotion: 'reduce' });
+  page.on('pageerror', error => report.pageErrors.push(error.message));
+  page.on('request', request => { if (/^https?:/.test(request.url())) report.externalRequests.push(request.url()); });
+  await page.locator('#chat-input').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.querySelector('#btn-workspace-perspective')?.hidden === false);
+  const identity = await app.evaluate(({ app, BrowserWindow }) => ({
+    userData: app.getPath('userData'), appPath: app.getAppPath(), pid: process.pid,
+    packaged: app.isPackaged, windowCount: BrowserWindow.getAllWindows().length
+  }));
+  assert.equal(identity.userData, profile);
+  assert.equal(identity.packaged, Boolean(selectedApp));
+  if (selectedApp) assert.ok(identity.appPath.startsWith(path.join(selectedApp, 'Contents', 'Resources')));
+  else assert.equal(identity.appPath, root);
+  await app.evaluate(({ BrowserWindow }) => { const win = BrowserWindow.getAllWindows()[0]; win.setSize(1440, 940); win.show(); });
+  report.launches.push(identity);
+}
+
+async function closeApp() {
+  if (!app) return;
+  const closing = app;
+  const proof = await gracefulClose(closing, evidence, { timeoutMs: 45000 });
+  report.closeProofs = (report.closeProofs || []).concat(proof);
+  const exit = await Promise.race([processExit, new Promise(resolve => setTimeout(() => resolve(null), 5000))]);
+  report.exits.push(exit);
+  if (!exit || exit.code !== 0 || exit.signal !== null) throw new Error('Electron did not exit normally: ' + JSON.stringify(exit));
+  app = null;
+  report.archives.push(await waitForProfileArchive({ home: profile, timeoutMs: 60000 }));
+}
+
+async function currentView() {
+  return page.evaluate(() => document.body.dataset.ouwView || '');
+}
+async function clickPerspective() {
+  const button = page.locator('#btn-workspace-perspective');
+  await button.click();
+  await page.waitForTimeout(120);
+}
+async function goTo(view) {
+  for (let index = 0; index < 4; index += 1) {
+    if (await currentView() === view) return;
+    await clickPerspective();
+  }
+  throw new Error('Unable to reach perspective ' + view);
+}
+async function workspaceState() {
+  for (let revision = 0; revision < 16; revision += 1) {
+    const state = await page.evaluate(async ({ spaceId, scopeRevision }) =>
+      window.grokbot.unifiedWorkspaceState({ spaceId, scopeRevision }), { spaceId: 'personal', scopeRevision: revision });
+    if (state?.ok) return state;
+  }
+  throw new Error('Real unified-workspace state did not return');
+}
+async function workspaceDetail(ref) {
+  const state = await workspaceState();
+  const detail = await page.evaluate(async input => window.grokbot.unifiedWorkspaceDetail(input),
+    { spaceId: 'personal', scopeRevision: state.scopeRevision, ref });
+  assert.equal(detail.ok, true, JSON.stringify(detail));
+  return detail;
+}
+async function settle() {
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+async function screenshot(name) {
+  const file = path.join(evidence, name + '.png');
+  await page.screenshot({ path: file, animations: 'disabled' });
+  report.screenshots.push(file);
+}
+
+async function waitNativeRows(minimum) {
+  await page.waitForFunction(count => {
+    const section = document.querySelector('.ouw-experiment-native-tasks');
+    if (!section) return false;
+    return section.querySelectorAll('[data-ouw-experiment-native-task]').length >= count;
+  }, minimum, { timeout: 20000 });
+}
+async function taskRows() {
+  return page.evaluate(() => Array.from(document.querySelectorAll('[data-ouw-experiment-task-thread]'))
+    .filter(node => !node.closest('.ouw-experiment-history'))
+    .map(node => ({ id: node.dataset.ouwExperimentTaskThread, text: String(node.innerText || '') })));
+}
+
+try {
+  await launchOwnedApp();
+  assert.equal(await page.evaluate(() => document.body.dataset.workspacePerspectiveExperiment), 'true');
+  await goTo('projects');
+  await waitNativeRows(2);
+  await settle();
+
+  const rows = await taskRows();
+  const byId = new Map(rows.map(row => [row.id, row]));
+  assert.ok(byId.has(fixture.firstThreadId));
+  assert.ok(byId.has(fixture.secondThreadId));
+  assert.ok(byId.has(fixture.emptyThreadId));
+  assert.equal(rows.filter(row => row.text.includes('同名会话')).length >= 2, true, 'same-title task identities stay separate');
+  assert.equal(rows.some(row => row.id === fixture.legacyThreadId), false, 'historical records stay outside the task-session list');
+  const stateBeforeNative = await workspaceState();
+  assert.equal(stateBeforeNative.threads.some(thread => thread.kind === 'daily' && rows.some(row => row.id === thread.id)), false,
+    'daily chats must never enter the task-session list');
+  assert.match(byId.get(fixture.firstThreadId).text, /原生来源已归并/);
+  assert.match(byId.get(fixture.firstThreadId).text, /会话参与 · 协作 BOT B/);
+  assert.match(byId.get(fixture.firstThreadId).text, /实际执行器 · 执行 BOT C/);
+  assert.match(byId.get(fixture.secondThreadId).text, /会话参与 · 协作 BOT B/);
+  assert.doesNotMatch(byId.get(fixture.secondThreadId).text, /threadexec_/);
+  const historyText = await page.locator('.ouw-experiment-history').evaluate(node => String(node.textContent || ''));
+  assert.match(historyText, /历史任务记录/);
+  assert.match(historyText, /不等同于可续作任务会话/);
+  pass('EX12 task/daily/native classification', { rows: rows.map(row => ({ id: row.id, text: row.text })) });
+
+  const nativeRows = await page.evaluate(() => Array.from(document.querySelectorAll('[data-ouw-experiment-native-task]'))
+    .map(node => ({ id: node.dataset.ouwExperimentNativeTask, source: node.dataset.ouwNativeSource, text: String(node.innerText || '') })));
+  assert.deepEqual(nativeRows.map(row => row.id).sort(), [nativeThreadId('native-thread-2'), nativeThreadId('native-thread-3')].sort());
+  assert.equal(nativeRows.every(row => row.source === nativeSourceId), true);
+  try {
+    await page.waitForFunction(() => {
+      const roles = document.querySelector('.ouw-experiment-project-roles');
+      const text = String(roles?.innerText || '');
+      return /工程管理/.test(text) && /工程协作/.test(text) && /实际执行器/.test(text);
+    }, null, { timeout: 15000 });
+  } catch (error) {
+    const diagnostics = await page.evaluate(() => ({
+      owuView: document.body.dataset.ouwView || null,
+      bodyExperiment: document.body.dataset.workspacePerspectiveExperiment || null,
+      sidebarExperiment: document.getElementById('sidebar')?.dataset.workspacePerspectiveExperiment || null,
+      perspectiveButtonHidden: document.getElementById('btn-workspace-perspective')?.hidden ?? null,
+      roles: Array.from(document.querySelectorAll('.ouw-experiment-project-roles'))
+        .map(node => ({ id: node.dataset.ouwExperimentProjectRoles || null, text: String(node.innerText || '') })),
+      listText: String(document.getElementById('ouw-list-panel')?.innerText || '').slice(0, 1200),
+      nativeSections: document.querySelectorAll('.ouw-experiment-native-tasks').length,
+      taskRows: document.querySelectorAll('[data-ouw-experiment-task-thread]').length
+    }));
+    console.error('ROLE DIAGNOSTICS ' + JSON.stringify(diagnostics, null, 2));
+    throw error;
+  }
+  const roleText = await page.locator('.ouw-experiment-project-roles').first().innerText();
+  assert.match(roleText, /工程管理/);
+  assert.match(roleText, /工程协作/);
+  assert.match(roleText, /实际执行器/);
+  pass('EX13 verified native identity merge and daily non-promotion', { nativeRows, sourceId: nativeSourceId });
+
+  const threadCountBefore = stateBeforeNative.threads.length;
+  await page.locator('[data-ouw-experiment-native-task="' + nativeThreadId('native-thread-2') + '"]').click();
+  await page.locator('.ouw-codex-continuation').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.body.dataset.ouwPageKind === 'codex' ||
+    !!document.querySelector('.ouw-codex-message-list') || !!document.querySelector('.ouw-codex-readonly-note'));
+  const threadCountAfter = (await workspaceState()).threads.length;
+  assert.equal(threadCountAfter, threadCountBefore, 'opening a native session must not synthesize a unified Thread');
+  const unavailable = await page.waitForFunction(() => {
+    const panel = document.querySelector('#bot-associations-panel');
+    if (!panel || panel.dataset.mode !== 'experiment') return false;
+    const sections = Array.from(panel.querySelectorAll('[data-ouw-assoc-section]'));
+    return sections.length === 2 && sections.every(section => section.dataset.state === 'error' &&
+      /尚无核实的统一关联|No verified unified links/.test(String(section.innerText || '')));
+  }, null, { timeout: 15000 });
+  assert.ok(unavailable);
+  assert.ok(await page.locator('[data-ouw-codex-continuation-mode]').count());
+  assert.ok(await page.locator('[data-ouw-codex-continuation-project]').count());
+  await screenshot('native-task-unavailable-associations');
+  pass('EX12/EX13 native read-only identity and unavailable associations', { threadCountBefore, threadCountAfter });
+
+  await page.locator('[data-ouw-experiment-task-thread="' + fixture.firstThreadId + '"]').click();
+  await page.waitForFunction(() => /同名会话/.test(String(document.querySelector('[data-ouw-title]')?.textContent || '')));
+  await page.waitForTimeout(200);
+  const messageStateBefore = await workspaceState();
+  const detailBefore = await workspaceDetail({ type: 'Thread', id: fixture.firstThreadId });
+  const before = { botMessages: messageStateBefore.botMessages.length,
+    threads: messageStateBefore.threads.length, tasks: messageStateBefore.tasks.length,
+    deliveries: detailBefore.messages.filter(message => message.kind === 'bot-message').length };
+  const sendButton = page.getByRole('button', { name: /发消息给参与 BOT/ });
+  await sendButton.click();
+  const form = page.locator('[data-ouw-bot-message-form="true"]');
+  await form.waitFor({ state: 'visible' });
+  await form.locator('select').selectOption({ label: bots[0].name });
+  await form.locator('input.ouw-field-input').fill('请核对执行中的结果');
+  await form.getByRole('button', { name: /发送（对方运行结束后自动唤醒回复）/ }).click();
+  for (let index = 0; index < 80; index += 1) {
+    if ((await workspaceState()).botMessages.length === before.botMessages + 1) break;
+    await page.waitForTimeout(100);
+  }
+  const afterSend = await workspaceState();
+  assert.equal(afterSend.botMessages.length, before.botMessages + 1, 'one explicit send must create exactly one BotMessage');
+  const detailAfter = await workspaceDetail({ type: 'Thread', id: fixture.firstThreadId });
+  assert.equal(detailAfter.messages.filter(message => message.kind === 'bot-message').length, before.deliveries + 1,
+    'one explicit send must append exactly one delivery to the target transcript');
+  assert.equal(afterSend.threads.length, before.threads, 'sending a message must not create a Thread');
+  assert.equal(afterSend.tasks.length, before.tasks, 'sending a message must not create a WorkTask');
+  assert.equal(afterSend.botWaits.filter(wait => wait.threadId === fixture.firstThreadId).length, 1,
+    'expectsReply must register exactly one continuation wait');
+  pass('EX16 one explicit cross-BOT delivery', { before, after: { botMessages: afterSend.botMessages.length,
+    threads: afterSend.threads.length, tasks: afterSend.tasks.length, waits: afterSend.botWaits.length } });
+
+  for (let index = 0; index < 6; index += 1) {
+    await clickPerspective();
+    await settle();
+  }
+  await goTo('files');
+  const disclosure = page.locator('.ouw-root-row .ouw-disclosure').first();
+  if (await disclosure.count()) {
+    const expanded = await disclosure.getAttribute('aria-expanded');
+    if (expanded !== 'true') await disclosure.click();
+  }
+  await page.locator('.ouw-root-group [data-ouw-tree-item-kind="file"]').first().waitFor({ state: 'attached', timeout: 15000 });
+  await page.locator('.ouw-root-group [data-ouw-tree-item-kind="file"]').first().click();
+  await page.waitForFunction(() => /工程说明\.txt/.test(String(document.querySelector('[data-ouw-title]')?.textContent || '')));
+  const afterBrowse = await workspaceState();
+  const detailBrowse = await workspaceDetail({ type: 'Thread', id: fixture.firstThreadId });
+  assert.equal(afterBrowse.botMessages.length, before.botMessages + 1);
+  assert.equal(afterBrowse.threads.length, before.threads);
+  assert.equal(afterBrowse.tasks.length, before.tasks);
+  assert.equal(detailBrowse.messages.filter(message => message.kind === 'bot-message').length, before.deliveries + 1);
+  assert.equal(afterBrowse.botWaits.filter(wait => wait.threadId === fixture.firstThreadId).length, 1);
+  await screenshot('file-view-after-collaboration');
+  pass('EX14 perspective and file browsing preserve collaboration counts', { finalView: await currentView(),
+    botMessages: afterBrowse.botMessages.length, waits: afterBrowse.botWaits.length });
+
+  assert.deepEqual(report.pageErrors, []);
+  assert.deepEqual(report.externalRequests, []);
+  await closeApp();
+  report.sourceFingerprint.end = fingerprint(root).sourceSha256;
+  report.sourceFingerprint.stable = report.sourceFingerprint.start === report.sourceFingerprint.end;
+  report.ok = true;
+  report.finishedAt = new Date().toISOString();
+  writeReport();
+  console.log('PERSPECTIVES ACCEPTANCE PASS ' + evidence);
+} catch (error) {
+  report.error = { message: error.message, stack: error.stack };
+  writeReport();
+  try { await screenshot('failure'); } catch (_) {}
+  try { await closeApp(); } catch (closeError) { report.closeError = closeError.message; writeReport(); }
+  throw error;
+}
+})();

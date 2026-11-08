@@ -6,7 +6,6 @@ const TRIGGER = '[data-executor-switch-trigger]';
 const OVERLAY = '[data-executor-switch-overlay]';
 const SEARCH = '[data-executor-switch-search]';
 const OPTIONS = '[data-executor-switch-options]';
-const MODEL = '[data-executor-switch-model]';
 const SUBMIT = '[data-executor-switch-submit]';
 const ENGLISH_BUILTIN_DESCRIPTIONS = Object.freeze({
   dsh: 'Default executor',
@@ -372,9 +371,9 @@ async function run({ page, app, capture, pass, inspect }) {
     assert.match(await piCore.innerText(), /API/);
     assert.equal(await piCore.getAttribute('aria-disabled'), 'false');
     await piCore.click();
-    const model = page.locator(MODEL);
+    const model = page.locator('[data-executor-switch-api-model]');
     await model.waitFor({ state: 'visible' });
-    assert.equal(await model.inputValue(), 'owned-model', 'the API model draft comes from the owned fixture config');
+    assert.equal(await model.inputValue(), 'owned-model', 'the API model comes from the owned fixture model list');
     assert.equal(await page.locator('[data-executor-switch-transport]').isVisible(), false, 'API selection does not expose a native protocol selector');
     assert.equal(await piCore.getAttribute('aria-selected'), 'true');
     const submit = page.locator(SUBMIT);
@@ -388,7 +387,7 @@ async function run({ page, app, capture, pass, inspect }) {
     const dsh = page.locator(OPTIONS + ' [data-executor-id="dsh"]');
     await dsh.waitFor({ state: 'visible' });
     await dsh.click();
-    assert.equal(await model.inputValue(), 'owned-model', 'the API model remains present when selecting DSH again');
+    assert.equal(await model.inputValue(), 'owned-model', 'the API model remains selected when selecting DSH again');
     await page.waitForFunction(() => {
       const row = document.querySelector('[data-executor-switch-options] [data-executor-id="dsh"]');
       const submit = document.querySelector('[data-executor-switch-submit]');

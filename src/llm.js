@@ -1,6 +1,7 @@
 /** OpenAI compatible requests with bounded bodies, cancellation and complete SSE responses. */
 'use strict';
 const { fetchNetwork } = require('./network');
+const { normalizeCatalogEntry } = require('./model-capabilities');
 
 const DEFAULT_BASE_URL = 'https://api.x.ai/v1';
 const DEFAULT_MODEL = 'grok-4';
@@ -353,7 +354,10 @@ async function listModels(opts = {}) {
       if (typeof id !== 'string' || !id || id !== id.trim() || id.length > 120 || /[\u0000-\u001f\u007f]/.test(id) || id.includes(opts.apiKey) || seen.has(id)) continue;
       seen.add(id);
       const label = typeof item.name === 'string' ? item.name : typeof item.display_name === 'string' ? item.display_name : id;
-      models.push({ id, name: redact(label, opts.apiKey).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 160) || id });
+      const name = redact(label, opts.apiKey).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 160) || id;
+      models.push(normalizeCatalogEntry({ ...item, id, name }, {
+        source: 'provider-catalog', observedAt: new Date().toISOString(),
+      }));
       if (models.length > 500) throw failure('模型列表过大，请缩小连接提供的模型范围', 'RESPONSE_TOO_LARGE');
     }
     return { models };

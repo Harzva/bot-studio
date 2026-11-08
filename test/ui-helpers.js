@@ -7,7 +7,12 @@ async function more(page, selector) {
 }
 
 async function appAction(page, selector) {
-  if (!['#btn-settings', '#btn-cloud', '#btn-agents'].includes(selector)) {
+  if (selector === '#btn-settings') {
+    const settings = page.locator('#app-rail #btn-settings');
+    if (!await settings.isVisible()) throw new Error('Missing visible app rail settings button');
+    return settings.click();
+  }
+  if (!['#btn-cloud', '#btn-agents'].includes(selector)) {
     const control = page.locator(selector);
     if (!await control.isVisible()) throw new Error('Unknown application action: ' + selector);
     return control.click();

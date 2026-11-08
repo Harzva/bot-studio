@@ -92,6 +92,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   unifiedWorkspaceStop: (input) => ipcRenderer.invoke('unified-workspace:stop', input),
   unifiedWorkspaceCommand: input => ipcRenderer.invoke('unified-workspace:command', input),
   unifiedWorkspaceDetail: input => ipcRenderer.invoke('unified-workspace:detail', input),
+  unifiedWorkspaceWarmThread: input => ipcRenderer.invoke('unified-workspace:warm-thread', input),
   unifiedWorkspaceBindRoot: input => ipcRenderer.invoke('unified-workspace:bind-root', input),
   unifiedWorkspaceRelocateRoot: input => ipcRenderer.invoke('unified-workspace:relocate-root', input),
   unifiedWorkspaceFileTree: input => ipcRenderer.invoke('unified-workspace:file-tree', input),
@@ -343,6 +344,11 @@ contextBridge.exposeInMainWorld('grokbot', {
   // Meta Profile 配置迁移（不带聊天、文件、学习记忆或专用凭据）。
   exportMetaProfile: () => ipcRenderer.invoke('meta-profile:export'),
   importMetaProfile: (req) => ipcRenderer.invoke('meta-profile:import', req),
+  // 记忆迁移：只读导入 Grok Bot 与本机其他智能体的会话。
+  memoryMigrationSources: () => ipcRenderer.invoke('memory-migration:sources'),
+  memoryMigrationSessions: (req) => ipcRenderer.invoke('memory-migration:sessions', req),
+  memoryMigrationPreview: (req) => ipcRenderer.invoke('memory-migration:preview', req),
+  memoryMigrationApply: (req) => ipcRenderer.invoke('memory-migration:apply', req),
   workspacePlan: (action, input) => ipcRenderer.invoke('workspace-plan:action', action, input),
   // 市场：来源管理与 Bot 模板安装。
   gameMarketList: () => ipcRenderer.invoke('game-market:list'),

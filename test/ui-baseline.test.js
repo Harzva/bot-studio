@@ -512,7 +512,9 @@ const EXPECTED_ADDITIONS = Object.freeze([
   "renderer/openbot-cat-characters.js",
   "renderer/openbot-skin-registry.js",
   "renderer/openbot-skin-market.js",
-  "renderer/openbot-skin-market.css"
+  "renderer/openbot-skin-market.css",
+  "renderer/openbot-memory-migration.css",
+  "renderer/openbot-memory-migration.js"
 ]);
 const descriptorPath = 'renderer/ui-baseline.json';
 const approved = JSON.parse(fs.readFileSync(path.join(root, descriptorPath), 'utf8'));
@@ -536,11 +538,11 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('combined local candidate validates schema2; joint native acceptance is separate', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, 'openbot-sidebar-avatar-size-r16.2');
-  assert.equal(result.uiSourceCommit, '82b25073c1337ce22bc9e4c7b5cdb3e9b9ae21fc');
+  assert.equal(result.id, 'openbot-1.0.31-warm-perspectives-r17');
+  assert.equal(result.uiSourceCommit, 'd574d855ae408f5e11a3c9958a7e405fd49f8111');
   assert.equal(result.kernelSourceCommit, result.uiSourceCommit);
-  assert.equal(result.installedSourceSha256, '7510e624a00ddfe51daed8f7eaed4c3f932c11c93a55760d279eff606c6e7007');
-  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 498); assert.equal(result.externalResourceTags, 174);
+  assert.equal(result.installedSourceSha256, '99ae154925e981cdf87252540e65a20ac40671c1eaf33382f67bf67182d2ccac');
+  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 500); assert.equal(result.externalResourceTags, 178);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
@@ -634,8 +636,8 @@ test('CLI fails closed with a relative filename and no source contents when the 
 });
 
 // Explicit literals remain independent from the mutable descriptor under test.
-test('retains all 152 legacy paths, 342 reviewed additions and 4 reviewed footer assets',()=>{
- assert.equal(EXPECTED_LEGACY.length,152);assert.equal(EXPECTED_ADDITIONS.length,342);assert.equal(EXPECTED_FOOTER.length,4);
+test('retains all 152 legacy paths, 344 reviewed additions and 4 reviewed footer assets',()=>{
+ assert.equal(EXPECTED_LEGACY.length,152);assert.equal(EXPECTED_ADDITIONS.length,344);assert.equal(EXPECTED_FOOTER.length,4);
  assert.deepEqual([...Object.keys(approved.files)].sort(),[...EXPECTED_FOOTER,...EXPECTED_LEGACY,...EXPECTED_ADDITIONS].sort());
 });
 for(const file of EXPECTED_FOOTER)test('rejects changed footer asset: '+file,t=>{

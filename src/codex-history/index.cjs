@@ -234,11 +234,11 @@ function createCodexHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     const c = catalog(sourceFor(sourceId));
     return { source: c.source, projects: c.projects, unassigned: c.unassigned, warnings: c.warnings, truncated: c.truncated };
   }
-  function listThreads(sourceId, { projectId: pid = null, archived = false, query = '', cursor = null, limit } = {}) {
+  function listThreads(sourceId, { projectId: pid = null, allProjects = false, archived = false, query = '', cursor = null, limit } = {}) {
     const source = sourceFor(sourceId), c = catalog(source), size = limitOf(limit);
-    if (typeof archived !== 'boolean' || typeof query !== 'string' || query.length > 512 || (pid !== null && !c.projects.some(p => p.id === pid))) fail('CODEX_HISTORY_INVALID_ARGUMENT');
-    const matched = c.threads.filter(t => t.projectId === pid && t.archived === archived && t.title.toLowerCase().includes(query.toLowerCase()));
-    const scope = hash(JSON.stringify([sourceId, pid, archived, query, matched.map(t => [t.id, t.updatedAt, t.title])]));
+    if (typeof allProjects !== 'boolean' || typeof archived !== 'boolean' || typeof query !== 'string' || query.length > 512 || (!allProjects && pid !== null && !c.projects.some(p => p.id === pid))) fail('CODEX_HISTORY_INVALID_ARGUMENT');
+    const matched = c.threads.filter(t => (allProjects || t.projectId === pid) && t.archived === archived && t.title.toLowerCase().includes(query.toLowerCase()));
+    const scope = hash(JSON.stringify([sourceId, allProjects ? '*' : pid, archived, query, matched.map(t => [t.id, t.updatedAt, t.title])]));
     const page = cursorRead(cursor, scope); const start = page?.offset || 0;
     const items = matched.slice(start, start + size).map(cleanThread);
     return { items, total: matched.length, nextCursor: start + size < matched.length ? cursorWrite(scope, start + size) : null, warnings: c.warnings, truncated: c.truncated };

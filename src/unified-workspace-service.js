@@ -25,6 +25,8 @@ const {
 const executorFlavors = require('./executor-flavors');
 // M14 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：执行器工具路由——执行中的模型自主调用适应能力。
 const { buildExecutorTools } = require('./executor-tools');
+const { compactContext } = require('./context-compact');
+const { planContextBudget, estimateMessagesTokens } = require('./context-budget');
 // M1 (OPENBOT-UPSTREAM-ADOPTION-PLAN): 对齐上游 AGENT_STARTED_OPEN_TASKS 的 BOT 自建会话开数上限。
 const BOT_OPEN_THREAD_LIMIT = 8;
 // M3 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：对齐上游 CONTEXT_COMPACTION_THRESHOLD 的提交上下文预算与保留条数。
@@ -38,11 +40,29 @@ const reference = entity => ({ type: entity.type, id: entity.id });
 const actor = { sourceType: 'desktop-owner', storeId: 'local', nativeId: 'owner' };
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const fields = entity => Object.fromEntries(Object.entries(entity).filter(([key]) => !['spaceId', 'schemaVersion', 'revision', 'createdAt', 'updatedAt', 'archivedAt', 'deletedAt'].includes(key)));
+const unresolvedRun = run => Boolean(run && (run.outcomeUnknown === true ||
+  (run.status === 'needs_review' && run.outcomeUnknown !== false)));
+const nativeLinkKey = (spaceId, id) => String(spaceId) + '\u0000' + String(id);
 const text = (value, max = 8192) => {
   if (typeof value !== 'string' || !value.trim() || value.length > max || value.includes('\0')) fail('UW_INVALID_INPUT', '文字为空或超过长度上限');
   return value.trim();
 };
 const stableId = (type, ...parts) => type + '_' + sha(parts).slice(0, 40);
+function contextRecoveryMessage(recovery, transport) {
+  if (!recovery) return null;
+  if (recovery.terminal !== true) {
+    return '上下文可能超限，但结果未确认；本轮未自动重放，也未切换原生接续。请先核对本轮记录。';
+  }
+  if (transport === 'cli' || recovery.nextSessionMode === 'manual-cli-retry') {
+    return '上下文超限，本轮未重放，记录已保留；CLI 没有可接续的原生会话，请人工重试。';
+  }
+  if (recovery.detached !== true || recovery.persistence === 'failed') {
+    return '上下文超限，本轮未重放，记录已保留；未能确认原生接续已失效，请先核对运行详情。';
+  }
+  return transport === 'acp'
+    ? '上下文超限，本轮未重放，记录已保留；下一轮将新建 ACP 会话。'
+    : '上下文超限，本轮未重放，记录已保留；下一轮将使用新的原生上下文。';
+}
 function inspectWorktree(canonicalPath) {
   try {
     const git = execFileSync('git', ['-C', canonicalPath, 'rev-parse', '--show-toplevel', '--absolute-git-dir', '--git-common-dir'], { encoding: 'utf8', timeout: 300, maxBuffer: 32768, stdio: ['ignore', 'pipe', 'pipe'] }).trim().split('\n');
@@ -55,10 +75,10 @@ function inspectWorktree(canonicalPath) {
 // public operation re-resolves the original space/BOT authority and only fixed
 // commands reach metadata. IPC cannot provide SQL, an executable, or a path.
 class UnifiedWorkspaceService {
-  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, bindThreadExecution = null, resolveThreadExecution = null, runtimeGate = null, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, codexHistoryOptions = {}, contextCompaction = null, providerBudgets = null, onRunSettled = null }) {
+  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, prewarm = null, bindThreadExecution = null, resolveThreadExecution = null, runtimeGate = null, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, codexHistoryOptions = {}, contextCompaction = null, providerBudgets = null, onRunSettled = null }) {
     if (!path.isAbsolute(dir || '') || [getSnapshot, getBot, getLegacyMessages, describeExecution, execute].some(fn => typeof fn !== 'function')) fail('UW_HOST_POLICY_REQUIRED', '统一工作空间需要宿主权威与执行接口');
     this.dir = dir; this.getSnapshot = getSnapshot; this.getBot = getBot; this.getLegacyMessages = getLegacyMessages;
-    this.describeExecution = describeExecution; this.execute = execute; this.onChanged = onChanged; this.runtimeGate = runtimeGate;
+    this.describeExecution = describeExecution; this.execute = execute; this.prewarm = prewarm; this.onChanged = onChanged; this.runtimeGate = runtimeGate;
     this.bindThreadExecution = bindThreadExecution; this.resolveThreadExecution = resolveThreadExecution;
     // M3：宿主可注入压缩预算（测试可覆写实例字段）。
     this.contextCompaction = contextCompaction;
@@ -69,6 +89,7 @@ class UnifiedWorkspaceService {
     this.authorizeBotContextEntry = authorizeBotContextEntry;
     this.codexHistoryOptions = codexHistoryOptions; this.codexHistory = null;
     this.active = new Map(); this.threadRuns = new Map(); this.executionQueues = new Map(); this.fileProofs = new Map(); this.closed = false; this.closing = false;
+    this.blockedNativeLinks = new Set();
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.repository = openUnifiedWorkspaceStore({ file: path.join(dir, 'workspace.db'), authorize: input => this.authorize(input) });
     this.transcripts = openUnifiedThreadStore({ dir: path.join(dir, 'transcripts'), authorize: input => this.authorize(input) });
@@ -100,6 +121,9 @@ class UnifiedWorkspaceService {
         const ids = new Set(runs.map(run => run.id));
         let changed = 0;
         for (const run of runs) {
+          if (run.contextRecovery?.persistence === 'failed' && typeof run.contextRecovery.blockedNativeSessionLinkId === 'string') {
+            this.blockedNativeLinks.add(nativeLinkKey(spaceId, run.contextRecovery.blockedNativeSessionLinkId));
+          }
           if (this.active.has(run.id)) continue;
           if (this.reconcileRecoveredRun(spaceId, run)) changed++;
         }
@@ -1476,6 +1500,53 @@ class UnifiedWorkspaceService {
         return reply({ entity });
       }
       case 'sendThread': case 'startTask': return this.start(input);
+      case 'resolveUnknownRun': {
+        const invalid = message => fail('UW_INVALID_INPUT', message);
+        if (typeof input.runId !== 'string' || !input.runId || input.runId.length > 200 || input.runId.includes('\0')) invalid('缺少要确认的执行标识');
+        if (typeof input.threadId !== 'string' || !input.threadId || input.threadId.length > 200 || input.threadId.includes('\0')) invalid('缺少执行所属的会话标识');
+        const prior = this.repository.getOperation({ spaceId, operationId });
+        if (prior) {
+          const saved = prior.results?.find(result => result.entity?.type === 'Run' && result.entity.id === input.runId)?.entity;
+          if (!saved || saved.threadId !== input.threadId || saved.resolution !== 'user-confirmed-unknown') {
+            fail('OPERATION_CONFLICT', '该操作标识已用于另一项执行确认');
+          }
+          return reply({ entity: saved, duplicate: true });
+        }
+        const run = this.read(spaceId, 'Run', input.runId);
+        const thread = this.thread(spaceId, input.threadId);
+        if (run.threadId !== thread.id) fail('UW_RUN_THREAD_MISMATCH', '执行不属于指定会话，未确认结果');
+        if (!unresolvedRun(run)) fail('UW_RUN_NOT_UNKNOWN', '该执行结果已确认，无需再次确认');
+        const endedAt = new Date().toISOString();
+        const resolved = {
+          ...fields(run), status: 'failed', outcomeUnknown: false,
+          resolution: 'user-confirmed-unknown', resolvedAt: endedAt, endedAt
+        };
+        const execution = run.operationId ? this.repository.getOperation({ spaceId, operationId: run.operationId }) : null;
+        const externalOperations = execution?.kind === 'thread-execution' && !['confirmed', 'failed'].includes(execution.status) ? [{
+          operationId: run.operationId,
+          action: 'step',
+          stepId: 'unknown-resolved-v1',
+          status: 'failed',
+          receipt: { runId: run.id, threadId: thread.id, resolution: 'user-confirmed-unknown',
+            resolvedByOperationId: operationId, automaticReplayAllowed: false }
+        }] : [];
+        const applied = this.repository.apply({
+          spaceId, operationId, actorRef: actor,
+          commands: [
+            { kind: 'put', entity: resolved, expectedRevision: run.revision },
+            { kind: 'activity', event: {
+              action: 'run_outcome_unknown_resolved',
+              objectRef: reference(run),
+              runRef: reference(run),
+              ...(run.taskRef ? { taskRef: run.taskRef } : {}),
+              evidence: { kind: 'explicit-owner-action', operationId, runId: run.id, threadId: thread.id,
+                previousStatus: run.status, resolution: 'user-confirmed-unknown', automaticReplayAllowed: false }
+            } }
+          ],
+          externalOperations
+        });
+        return reply({ entity: applied.results[0].entity });
+      }
       case 'cancelRun': {
         const run = this.read(spaceId, 'Run', input.runId);
         if (run.asyncAttempt) fail('UW_TEAM_COORDINATOR_REQUIRED', '团队执行仅由受限协作模块停止');
@@ -1613,6 +1684,7 @@ class UnifiedWorkspaceService {
       byRun.set(runId, { rank, run, record: {
         id: stableId('fileparticipation', spaceId, rootId, fileId, runId), actorRef, actorKind, actorName, action,
         occurredAt, runRef: reference(run), taskRef: run.taskRef ? clone(run.taskRef) : null,
+        threadRef: run.threadId ? { type: 'Thread', id: String(run.threadId) } : null,
         adapterId: run.adapterId, modelEvidence: safeModel(run.modelEvidence), sourceRevision: sourceRevision ?? null, evidenceKind
       } });
     };
@@ -1642,7 +1714,10 @@ class UnifiedWorkspaceService {
           confirmations.set(dedupe, { id: stableId('fileparticipation', spaceId, rootId, fileId, 'confirmation', dedupe),
             actorRef: clone(actor), actorKind: 'human', actorName: 'Human', action: 'deliverable_confirmed',
             occurredAt: relation.validFrom || relation.createdAt, runRef: evidence.runId ? { type: 'Run', id: evidence.runId } : null,
-            taskRef: clone(relation.objectRef), adapterId: null, modelEvidence: null,
+            taskRef: clone(relation.objectRef),
+            threadRef: evidence.runId && visible('Run', evidence.runId)?.threadId
+              ? { type: 'Thread', id: String(visible('Run', evidence.runId).threadId) } : null,
+            adapterId: null, modelEvidence: null,
             sourceRevision: evidence.observedRevision ?? null, evidenceKind: 'manual_attestation' });
         }
       }
@@ -1766,6 +1841,10 @@ class UnifiedWorkspaceService {
       if (sha(prior.intent) !== sha(intent)) fail('OPERATION_CONFLICT', '该操作标识对应另一请求');
       return { ok: true, duplicate: true, spaceId, scopeRevision, runId: prior.intent.runId, operationStatus: prior.status, recoveryAction: 'inspect_existing_run' };
     }
+    if (this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true })
+      .some(run => run.threadId === threadId && unresolvedRun(run))) {
+      fail('UW_OUTCOME_UNKNOWN', '上一轮执行结果未知，请先在执行详情中确认处理后再发送；本次没有发送任务。');
+    }
     const lane = spaceId + ':' + threadId;
     if (this.threadRuns.has(lane)) fail('UW_THREAD_BUSY', '这个会话正在执行，请先停止或等待完成');
     const bot = this.resolveThreadBot(spaceId, thread), botId = bot.id;
@@ -1808,6 +1887,7 @@ class UnifiedWorkspaceService {
       taskRef: task ? reference(task) : null, projectRef: projectId ? { type: 'Project', id: projectId } : null,
       executorBotRef: thread.botRef, status: 'queued', requestedModel: descriptor.requestedModel || null, resolvedModel: descriptor.resolvedModel || null,
       modelEvidence: modelEvidence({ ...descriptor }), nativeSessionLinkId: null, sessionIdentity: identity, cwd, rootId: root?.id || null,
+      modelCapability: descriptor.modelCapability || null, ...(descriptor.capabilityDrift ? { capabilityDrift: descriptor.capabilityDrift } : {}),
       capabilities: capabilityMatrix(descriptor), operationId, error: null };
     const run = this.repository.prepareOperation({ spaceId, operationId, kind: 'thread-execution', intent, initialRun }).initialRun;
     try {
@@ -1859,6 +1939,59 @@ class UnifiedWorkspaceService {
     this.changed(spaceId);
     return { ok: true, spaceId, scopeRevision, runId, entity: run };
   }
+  // Opening or switching a project Thread may only establish a warm native
+  // connection. It never creates a Run, binds a native session, writes a
+  // transcript/activity entry, or reports a business change.
+  async warmThread(input = {}) {
+    if (this.closing || this.closed) fail('UW_CLOSING', '工作空间正在停止');
+    const { spaceId, scopeRevision, threadId, visible } = input;
+    if (typeof spaceId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/.test(spaceId) ||
+        !Number.isSafeInteger(scopeRevision) || scopeRevision < 0 ||
+        typeof threadId !== 'string' || !threadId || threadId.length > 200 || /[\x00-\x1f\x7f]/.test(threadId) ||
+        typeof visible !== 'boolean') fail('UW_INVALID_INPUT', '预热请求格式无效');
+    this.selection(spaceId);
+    const thread = this.thread(spaceId, threadId);
+    const bot = this.resolveThreadBot(spaceId, thread);
+    const descriptor = clone(this.describeExecution({ spaceId, bot, thread }));
+    const skipped = reason => ({ ok: true, spaceId, scopeRevision, status: 'skipped', reason });
+    if (!thread.executionBinding || descriptor.transport !== 'appserver' || descriptor.adapterId !== 'codex') return skipped('not-codex-appserver');
+    if (typeof this.prewarm !== 'function') return skipped('prewarm-unavailable');
+    let root = null;
+    if (thread.primaryProjectId) {
+      const rootIds = this.validateThreadProject(spaceId, thread);
+      if (rootIds.length > 1 && !thread.rootId) return skipped('root-required');
+      const rootId = thread.rootId || rootIds[0];
+      if (rootId) root = this.root(spaceId, rootId);
+    }
+    if (root && root.hostId !== undefined && root.hostId !== 'local') return skipped('root-required');
+    const cwd = root ? fs.realpathSync(root.path) : path.join(this.dir, 'thread-work', sha([spaceId, threadId]));
+    if (!root) fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
+    const identity = sessionIdentity({ spaceId, botInstanceId: this.read(spaceId, 'BotInstanceRef', thread.botRef.id).instanceId || thread.botRef.id,
+      botId: bot.id, threadId, adapterId: descriptor.adapterId, hostId: descriptor.hostId, rootId: root?.id,
+      locatorRevision: root?.locatorRevision, configIdentity: descriptor.configIdentity, sessionGeneration: thread.sessionGeneration || 0 });
+    const previousLink = this.repository.listEntities({ spaceId, type: 'NativeSessionLink' })
+      .filter(link => link.threadId === threadId && link.identity?.identitySha256 === identity.identitySha256)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] || null;
+    // Recheck authority after filesystem reads and before any warm side effect.
+    this.selection(spaceId);
+    this.thread(spaceId, threadId);
+    let result;
+    try {
+      result = await this.prewarm({ spaceId, scopeRevision, threadId, visible,
+        bot: clone(bot), thread: clone(thread), descriptor: clone(descriptor),
+        sessionIdentity: clone(identity), previousLink: clone(previousLink),
+        cwd, rootId: root?.id || null });
+    } catch (error) {
+      const code = String(error?.code || 'prewarm-failed');
+      return skipped(/^[A-Za-z0-9_.:-]{1,80}$/.test(code) ? code : 'prewarm-failed');
+    }
+    // A revoked scope or replaced Thread cannot inherit a warm receipt.
+    this.selection(spaceId);
+    this.thread(spaceId, threadId);
+    const status = result && ['attached', 'existing', 'skipped'].includes(result.status) ? result.status : 'skipped';
+    const reason = result && typeof result.reason === 'string' && /^[A-Za-z0-9_.:-]{1,80}$/.test(result.reason) ? result.reason : undefined;
+    return { ok: true, spaceId, scopeRevision, status, ...(reason ? { reason } : {}) };
+  }
   wakeContinuation(spaceId, threadId, completedRunId, scopeRevision) {
     // M2：仅在运行结算事件里触发。意图先消费后派发（崩溃安全：消费落库后若派发失败，
     // 用户可见意图消失而非重复续办；派发使用稳定操作标识可重试）。
@@ -1898,6 +2031,9 @@ class UnifiedWorkspaceService {
       const root = this.root(runtime.spaceId, runtime.root.id);
       if (root.locatorRevision !== runtime.root.locatorRevision || fs.realpathSync(root.path) !== runtime.cwd) fail('UW_ROOT_CHANGED', '执行目录身份已变化');
     }
+  }
+  nativeLinkUsable(spaceId, link) {
+    return link?.canResume === true && !this.blockedNativeLinks.has(nativeLinkKey(spaceId, link.id));
   }
   updateRun(runtime, patch, suffix) {
     const previous = this.read(runtime.spaceId, 'Run', runtime.runId);
@@ -1966,34 +2102,141 @@ class UnifiedWorkspaceService {
         ? allMessages.filter(message => message.runId === runId && message.role === 'user') : allMessages;
       // M3 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：对齐上游 context-compaction——提交上下文超预算时
       // 确定性折叠旧消息（原文保留在会话存储，仅压缩提交给执行器的部分）。
-      let submittedMessages = messages;
-      if (descriptor.transport !== 'appserver') {
-        const policy = this.contextCompaction || { thresholdChars: CONTEXT_COMPACTION_THRESHOLD_CHARS, keepMessages: CONTEXT_COMPACTION_KEEP_MESSAGES };
-        const totalChars = allMessages.reduce((sum, message) => sum + String(message.text || '').length, 0);
-        if (allMessages.length > policy.keepMessages && totalChars > policy.thresholdChars) {
-          const kept = allMessages.slice(-policy.keepMessages);
-          const compactedMessages = allMessages.length - kept.length;
+      const policy = this.contextCompaction || { thresholdChars: CONTEXT_COMPACTION_THRESHOLD_CHARS, keepMessages: CONTEXT_COMPACTION_KEEP_MESSAGES };
+      const budgetPlan = planContextBudget(descriptor.modelCapability || null,
+        { ratio: policy.triggerRatio, protocolOverheadTokens: policy.protocolOverheadTokens });
+      let contextBudget = { mode: budgetPlan.mode, model: descriptor.resolvedModel || descriptor.requestedModel || null,
+        capabilityDigest: budgetPlan.capabilityDigest || null, capabilitySource: budgetPlan.source || 'unknown',
+        contextWindowTokens: budgetPlan.contextWindowTokens ?? null, maxOutputTokens: budgetPlan.maxOutputTokens ?? null,
+        outputReserveTokens: budgetPlan.outputReserveTokens ?? null, protocolOverheadTokens: budgetPlan.protocolOverheadTokens ?? null,
+        effectiveInputTokens: budgetPlan.effectiveInputTokens ?? null, triggerTokens: budgetPlan.triggerTokens ?? null,
+        estimator: budgetPlan.estimator, ...(budgetPlan.fallbackReason ? { fallbackReason: budgetPlan.fallbackReason } : {}) };
+      runtime.contextBudget = contextBudget;
+      let submittedMessages = messages, contextCompaction = null, manifest = null;
+      if (budgetPlan.mode === 'token') {
+        const contextOptions = { windowTurns: Math.max(32, messages.length + 1),
+          charBudget: Math.max(9000, messages.reduce((sum, message) => sum + String(message.text || '').length, 0) + 10000) };
+        manifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages, task: runtime.task, fileItems: contextItems, contextOptions });
+        const estimatedBefore = estimateMessagesTokens(manifest.messages);
+        contextBudget.estimatedBefore = estimatedBefore;
+        contextBudget.estimatedAfter = estimatedBefore;
+        runtime.contextBudget = contextBudget;
+        if (estimatedBefore > budgetPlan.triggerTokens && descriptor.transport !== 'appserver') {
+          const emptyManifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages: [], task: runtime.task, fileItems: contextItems, contextOptions });
+          const fixedOverhead = estimateMessagesTokens(emptyManifest.messages);
+          const currentUser = [...messages].reverse().find(message => message && message.role === 'user');
+          const currentUserTokens = currentUser ? estimateMessagesTokens([currentUser]) : 0;
+          if (currentUserTokens + fixedOverhead > budgetPlan.hardInputTokens) throw Object.assign(new Error(
+            '当前用户输入估算 ' + currentUserTokens + ' token，加上必保留规则后超过本模型有效输入预算 '
+              + budgetPlan.hardInputTokens + ' token；本轮未派发，也不会截断用户输入。'),
+          { code: 'CONTEXT_BUDGET_EXCEEDED', details: { currentUserTokens, fixedOverhead,
+            hardInputTokens: budgetPlan.hardInputTokens, contextWindowTokens: budgetPlan.contextWindowTokens } });
+          const messageBudget = Math.max(1, budgetPlan.triggerTokens - fixedOverhead);
+          let compacted;
+          if (currentUserTokens > messageBudget) {
+            contextBudget.compactionSkipped = 'current-input-over-trigger';
+          } else {
+            try {
+              compacted = compactContext(messages, { maxTokens: messageBudget, keepRecent: policy.keepMessages, minKeep: 2 });
+            } catch (error) {
+              if (error.code !== 'CONTEXT_BUDGET_EXCEEDED') throw error;
+              contextBudget.compactionError = 'CONTEXT_BUDGET_EXCEEDED';
+            }
+          }
+          if (compacted && compacted.compacted) {
+            let digest = null;
+            if (compacted.summary) {
+              digest = { id: stableId('message', runId, 'compaction'), role: 'user', kind: 'compaction', ts: Date.now(), runId,
+                text: '[OpenBot 上下文压缩] 提交上下文超过按模型窗口计算的触发阈值：此前 ' + compacted.originalCount
+                  + ' 条消息（估算 ' + compacted.estimatedBefore + ' token）已折叠，保留 ' + compacted.keptCount
+                  + ' 条。最终提交估算见运行详情；原文仍在会话存储中，可随时查阅。估算不是计费用量。' };
+              try {
+                // 摘要必须先落 transcript：manifest 按消息标识做 unified-message 授权校验，
+                // 未落库的消息会让快照事务被拒（SCOPE_DENIED）。落库失败则放弃本轮压缩。
+                this.transcripts.append({ spaceId, threadId, operationId: operationId + ':compact', messages: [digest] });
+                contextBudget.summaryPersisted = true;
+              } catch (_) { compacted = null; contextBudget.summaryPersisted = false; }
+            }
+            if (compacted) {
+              submittedMessages = digest ? [digest, ...compacted.messages] : compacted.messages;
+              manifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages: submittedMessages, task: runtime.task, fileItems: contextItems, contextOptions });
+              const compactedManifestTokens = estimateMessagesTokens(manifest.messages);
+              contextCompaction = { compactedAt: new Date().toISOString(), reason: 'context-token-threshold', mode: 'token',
+                model: contextBudget.model, capabilityDigest: contextBudget.capabilityDigest, capabilitySource: contextBudget.capabilitySource,
+                contextWindowTokens: contextBudget.contextWindowTokens, outputReserveTokens: contextBudget.outputReserveTokens,
+                protocolOverheadTokens: contextBudget.protocolOverheadTokens, effectiveInputTokens: contextBudget.effectiveInputTokens,
+                triggerTokens: contextBudget.triggerTokens, estimatedBefore, estimatedAfter: compactedManifestTokens,
+                messageEstimatedBefore: compacted.estimatedBefore, messageEstimatedAfter: compacted.estimatedAfter,
+                estimator: compacted.estimator,
+                compactedMessages: compacted.originalCount - compacted.keptCount, keptMessages: compacted.keptCount, fallbackReason: null };
+              contextBudget.compactedMessages = contextCompaction.compactedMessages;
+              contextBudget.keptMessages = contextCompaction.keptMessages;
+              contextBudget.uncompressed = false;
+              try {
+                this.put(spaceId, operationId + ':compact-state', { ...fields(thread), contextCompaction }, thread);
+              } catch (_) { /* 压缩记录失败不阻断本轮执行 */ }
+            }
+          }
+        }
+        if (!manifest) manifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages: submittedMessages, task: runtime.task, fileItems: contextItems, contextOptions });
+        const estimatedAfter = estimateMessagesTokens(manifest.messages);
+        contextBudget.estimatedBefore = estimatedBefore;
+        contextBudget.estimatedAfter = estimatedAfter;
+        if (contextBudget.uncompressed !== false) {
+          contextBudget.uncompressed = true;
+          contextBudget.compactedMessages = 0;
+          contextBudget.keptMessages = messages.length;
+        }
+        runtime.contextBudget = contextBudget;
+        if (estimatedAfter > budgetPlan.hardInputTokens) throw Object.assign(new Error(
+          '上下文估算 ' + estimatedAfter + ' token，超过本模型有效输入预算 ' + budgetPlan.hardInputTokens + ' token；本轮未派发。'),
+        { code: 'CONTEXT_BUDGET_EXCEEDED', details: { estimatedAfter, hardInputTokens: budgetPlan.hardInputTokens,
+          contextWindowTokens: budgetPlan.contextWindowTokens, outputReserveTokens: budgetPlan.outputReserveTokens } });
+      } else {
+        const totalChars = messages.reduce((sum, message) => sum + String(message.text || '').length, 0);
+        contextBudget.thresholdChars = policy.thresholdChars || CONTEXT_COMPACTION_THRESHOLD_CHARS;
+        contextBudget.keepMessages = policy.keepMessages || CONTEXT_COMPACTION_KEEP_MESSAGES;
+        contextBudget.totalChars = totalChars;
+        // Keep the before/after estimates on the same manifest basis. Estimator
+        // versions and locally added protocol text must not make the two values
+        // look comparable when they were measured from different shapes.
+        manifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages, task: runtime.task, fileItems: contextItems });
+        contextBudget.estimatedBefore = estimateMessagesTokens(manifest.messages);
+        if (descriptor.transport !== 'appserver' && messages.length > contextBudget.keepMessages && totalChars > contextBudget.thresholdChars) {
+          const kept = messages.slice(-contextBudget.keepMessages);
+          const compactedMessages = messages.length - kept.length;
           const keptChars = kept.reduce((sum, message) => sum + String(message.text || '').length, 0);
-          // 角色用 user：context.assemble 只放行 user/bot，system 会被过滤掉；
-          // 渲染层按 kind=compaction 特殊渲染为系统提示，不会显示为用户气泡。
           const digest = { id: stableId('message', runId, 'compaction'), role: 'user', kind: 'compaction', ts: Date.now(), runId,
-            text: '[OpenBot 上下文压缩] 提交上下文超过预算：此前 ' + compactedMessages + ' 条消息（约 ' + (totalChars - keptChars) + ' 字符）已折叠，保留最近 ' + kept.length + ' 条。原文仍在会话存储中，可随时查阅。' };
+            text: '[OpenBot 上下文压缩] 提交上下文超过字符回退预算：此前 ' + compactedMessages + ' 条消息（约 ' + (totalChars - keptChars) + ' 字符）已折叠，保留最近 ' + kept.length + ' 条。原文仍在会话存储中，可随时查阅。' };
           try {
-            // 摘要必须先落 transcript：manifest 按消息标识做 unified-message 授权校验，
-            // 未落库的消息会让快照事务被拒（SCOPE_DENIED）。落库失败则放弃本轮压缩。
             this.transcripts.append({ spaceId, threadId, operationId: operationId + ':compact', messages: [digest] });
             submittedMessages = [digest, ...kept];
-          } catch (_) { /* 摘要落库失败则不压缩，不影响执行 */ }
-          try {
-            this.put(spaceId, operationId + ':compact-state', { ...fields(thread), contextCompaction: { compactedAt: new Date().toISOString(), reason: 'context-threshold',
-              thresholdChars: policy.thresholdChars, totalChars, submittedChars: keptChars + digest.text.length,
-              compactedMessages, keptMessages: kept.length } }, thread);
-          } catch (_) { /* 压缩记录失败不阻断本轮执行 */ }
+            contextBudget.submittedChars = keptChars + digest.text.length;
+            contextBudget.compactedMessages = compactedMessages;
+            contextBudget.keptMessages = kept.length;
+            contextBudget.uncompressed = false;
+            contextCompaction = { compactedAt: new Date().toISOString(), reason: 'context-threshold', mode: 'char-fallback',
+              fallbackReason: contextBudget.fallbackReason, thresholdChars: contextBudget.thresholdChars, totalChars,
+              submittedChars: contextBudget.submittedChars, compactedMessages, keptMessages: kept.length };
+            try {
+              this.put(spaceId, operationId + ':compact-state', { ...fields(thread), contextCompaction }, thread);
+            } catch (_) { /* 压缩记录失败不阻断本轮执行 */ }
+          } catch (_) { contextBudget.summaryPersisted = false; }
         }
+        if (contextBudget.uncompressed !== false) {
+          contextBudget.uncompressed = true;
+          contextBudget.compactedMessages = 0;
+          contextBudget.keptMessages = messages.length;
+          contextBudget.submittedChars = totalChars;
+        }
+        if (submittedMessages !== messages) manifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages: submittedMessages, task: runtime.task, fileItems: contextItems });
+        contextBudget.estimatedAfter = estimateMessagesTokens(manifest.messages);
+        runtime.contextBudget = contextBudget;
       }
-      const manifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages: submittedMessages, task: runtime.task, fileItems: contextItems });
+      runtime.contextCompaction = contextCompaction;
       runtime.manifest = manifest; this.snapshot(runtime, manifest, 'planned');
-      this.updateRun(runtime, { status: 'running', startedAt: new Date().toISOString() }, 'running');
+      this.updateRun(runtime, { status: 'running', startedAt: new Date().toISOString(), contextBudget: runtime.contextBudget,
+        ...(runtime.contextCompaction ? { contextCompaction: runtime.contextCompaction } : {}) }, 'running');
       if (runtime.task) {
         const task = this.read(spaceId, 'WorkTask', runtime.task.id);
         this.put(spaceId, operationId + ':task-running', { ...fields(task), status: 'running' }, task);
@@ -2018,7 +2261,10 @@ class UnifiedWorkspaceService {
         const linkId = stableId('session', runtime.identity.identitySha256, result.sessionId || runId);
         let link;
         try { link = this.read(spaceId, 'NativeSessionLink', linkId); } catch (error) { if (error.code !== 'NOT_FOUND') throw error; }
-        const previousLink = this.repository.listEntities({ spaceId, type: 'NativeSessionLink' }).filter(value => value.threadId === threadId && value.id !== linkId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+        const previousLink = this.repository.listEntities({ spaceId, type: 'NativeSessionLink' })
+          .filter(value => value.threadId === threadId && value.id !== linkId &&
+            value.identity?.identitySha256 === runtime.identity.identitySha256 && this.nativeLinkUsable(spaceId, value))
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
         if (!link) link = this.put(spaceId, operationId + ':native-link', { type: 'NativeSessionLink', id: linkId, threadId, adapterId: descriptor.adapterId, hostId: descriptor.hostId,
           nativeSessionId: result.sessionId || null, identity: runtime.identity, canResume: ['acp', 'appserver'].includes(descriptor.transport) && result.adapterState?.capabilities?.loadSession === true && Boolean(result.sessionId),
           ...(descriptor.transport === 'appserver' ? { nativeEnvironmentIdentity: result.environmentIdentity, sourceNativeThreadId: result.sourceThreadId || null } : {}),
@@ -2037,10 +2283,10 @@ class UnifiedWorkspaceService {
       let observation = 0;
       const observedApprovals = new Map();
       const result = await this.execute({ spaceId, bot, thread, runId, taskId: runtime.task?.id, cwd: runtime.cwd,
-        sessionKey: runtime.identity.sessionKey, descriptor, messages: manifest.messages, signal: controller.signal,
+        sessionKey: runtime.identity.sessionKey, sessionIdentity: clone(runtime.identity), descriptor, messages: manifest.messages, signal: controller.signal,
         tools: buildExecutorTools(this, runtime),
         previousNativeLink: descriptor.transport === 'appserver' ? this.repository.listEntities({ spaceId, type: 'NativeSessionLink' })
-          .filter(link => link.threadId === threadId && link.identity?.identitySha256 === runtime.identity.identitySha256)
+          .filter(link => link.threadId === threadId && link.identity?.identitySha256 === runtime.identity.identitySha256 && this.nativeLinkUsable(spaceId, link))
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] || null : null,
         beforeExecute: () => this.guard(runtime), onSession, onDispatch,
         onApproval: event => {
@@ -2100,19 +2346,55 @@ class UnifiedWorkspaceService {
       if (runtime.executionConfirmed) { runtime.persistenceError = error.code || 'UW_RETURN_FAILED'; return; }
       const canceled = controller.signal.aborted || error.code === 'ABORTED';
       try {
-        this.updateRun(runtime, { status: canceled ? 'canceled' : runtime.sent ? 'needs_review' : 'failed', endedAt: new Date().toISOString(),
+        let recovery = error.contextRecovery && error.contextRecovery.reason === 'CONTEXT_WINDOW_EXCEEDED'
+          ? { ...error.contextRecovery } : null;
+        if (recovery && recovery.terminal === true && descriptor.transport === 'appserver') {
+          const link = this.repository.listEntities({ spaceId, type: 'NativeSessionLink' })
+            .filter(value => value.threadId === threadId && value.identity?.identitySha256 === runtime.identity.identitySha256 &&
+              this.nativeLinkUsable(spaceId, value))
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+          if (link) {
+            try {
+              this.put(spaceId, operationId + ':native-invalidated', { ...fields(link), canResume: false,
+                invalidatedAt: new Date().toISOString(), invalidationReason: 'CONTEXT_WINDOW_EXCEEDED',
+                invalidatedByRunId: runId }, link);
+              recovery = { ...recovery, detached: true, detachedAt: new Date().toISOString(),
+                previousNativeSessionId: link.nativeSessionId, nextSessionMode: 'new-codex-thread', persistence: 'confirmed' };
+            } catch (linkError) {
+              this.blockedNativeLinks.add(nativeLinkKey(spaceId, link.id));
+              runtime.persistenceError = linkError.code || 'UW_PERSISTENCE_FAILED';
+              recovery = { ...recovery, detached: false, persistence: 'failed',
+                blockedNativeSessionLinkId: link.id,
+                persistenceError: { code: linkError.code || 'UW_PERSISTENCE_FAILED' } };
+            }
+          }
+        }
+        const terminalOverflow = !!recovery && recovery.terminal === true;
+        const unknownOverflow = !!recovery && recovery.terminal !== true;
+        const outcomeUnknown = recovery ? !terminalOverflow
+          : ['appserver', 'agui'].includes(descriptor.transport) && typeof error.outcomeUnknown === 'boolean' ? error.outcomeUnknown : runtime.sent;
+        const status = canceled ? 'canceled' : terminalOverflow ? 'failed' : unknownOverflow ? 'needs_review'
+          : outcomeUnknown ? 'needs_review' : 'failed';
+        const failureMessage = contextRecoveryMessage(recovery, descriptor.transport)
+          || executorFlavors.turnFailureMessage(executorFlavors.flavorFor(descriptor), error,
+            String(error.message).slice(0, 1000), descriptor.resolvedModel || null);
+        this.updateRun(runtime, { status, endedAt: new Date().toISOString(),
           error: { code: error.code || 'UW_EXECUTION_FAILED',
-            message: executorFlavors.turnFailureMessage(executorFlavors.flavorFor(descriptor), error, String(error.message).slice(0, 1000), descriptor.resolvedModel || null).slice(0, 1000) },
-          outcomeUnknown: ['appserver', 'agui'].includes(descriptor.transport) && typeof error.outcomeUnknown === 'boolean' ? error.outcomeUnknown : runtime.sent,
+            message: failureMessage.slice(0, 1000) },
+          outcomeUnknown, ...(recovery ? { contextRecovery: recovery } : {}),
+          ...(runtime.contextBudget ? { contextBudget: runtime.contextBudget } : {}),
+          ...(runtime.contextCompaction ? { contextCompaction: runtime.contextCompaction } : {}),
           ...(descriptor.transport === 'appserver' && error.nativeEvidence ? {
             nativeTurnId: error.nativeEvidence.turnId || null, nativeTurnStatus: error.nativeTurnStatus || null,
             nativeConfiguredModel: error.nativeEvidence.configuredModel || null, usage: error.nativeEvidence.usage || null
           } : {}) }, 'failure');
         if (runtime.task) {
           const task = this.read(spaceId, 'WorkTask', runtime.task.id);
-          this.put(spaceId, operationId + ':task-failed', { ...fields(task), status: canceled ? 'canceled' : runtime.sent ? 'waiting_input' : 'failed' }, task);
+          this.put(spaceId, operationId + ':task-failed', { ...fields(task), status: canceled ? 'canceled' : outcomeUnknown ? 'waiting_input' : 'failed' }, task);
         }
-        this.repository.recordOperationStep({ spaceId, operationId, stepId: 'failure', status: runtime.sent ? 'needs_review' : 'failed', receipt: { runId, code: error.code || 'UW_EXECUTION_FAILED' } });
+        this.repository.recordOperationStep({ spaceId, operationId, stepId: 'failure', status: outcomeUnknown ? 'needs_review' : 'failed',
+          receipt: { runId, code: error.code || 'UW_EXECUTION_FAILED',
+          ...(recovery ? { contextRecovery: recovery.reason, terminal: recovery.terminal === true } : {}) } });
       } catch (persistError) { runtime.persistenceError = persistError.code || 'UW_PERSISTENCE_FAILED'; }
     } finally { try { this.changed(spaceId); } catch (_) {} }
   }

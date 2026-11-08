@@ -132,6 +132,15 @@ class AgentWorkspaceService {
 
   hasBinding(bot) { return hasWorkspaceBinding(bot); }
 
+  codexCapabilityScope(bot) {
+    if (!bot || bot.agent?.id !== 'codex' || bot.executorBinding?.codexHomeId) return null;
+    if (!hasWorkspaceBinding(bot)) return this.workspace.contextKey('codex');
+    const state = this.workspace.store.read();
+    if (!state) return null;
+    const bound = state.bots.find(item => sameBinding(bot.workspaceBinding, state.id, item));
+    return bound?.binding?.agentId === 'codex' ? bound.binding.scopeKey || null : null;
+  }
+
   _assertMutable(host) {
     if (host.executorState && !['idle', 'running', 'unknown'].includes(host.executorState.status)) throw fail('EXECUTOR_STATE_INVALID', '执行器状态无法核实');
     if (host.executorState?.status === 'unknown' || host.executorState?.status === 'running') throw fail('EXECUTOR_OUTCOME_UNKNOWN', '上一轮执行结果尚未核实，不能更改绑定');

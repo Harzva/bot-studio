@@ -11,6 +11,7 @@ const { spawn } = require('node:child_process');
 const agents = require('../src/agents');
 const { AgentRuntime } = require('../src/agent-runtime');
 const { AgentWorkspaceService } = require('../src/agent-workspace-service');
+const { recoverNativeContextOverflow } = require('../src/context-recovery');
 
 const FAKE = path.join(__dirname, 'fake-agent.js');
 let sequence = 0;
@@ -70,6 +71,21 @@ test('existing Codex/Claude/Pi ordinary CLI argv and empty-tool semantics remain
   assert.equal(f.spawned.length, 3);
 });
 
+test('CLI protocol-terminal overflow is recognized without replay or a persistent session', async t => {
+  const f = fixture(t, { FAKE_AGENT_JSON_ERROR: 'prompt is too long: context window exceeded' });
+  const spec = agents.registerAdapter(manifest(cli(), { sessions: 'oneshot' }));
+  const error = await agents.runAgent({ ...f.options, spec, transport: 'cli', mcpServers: [] }).then(() => null, value => value);
+  assert.ok(error);
+  assert.equal(error.outcomeUnknown, false, 'an explicit protocol error is terminal evidence');
+  const recovery = await recoverNativeContextOverflow(error, { transport: 'cli' });
+  assert.equal(recovery.reason, 'CONTEXT_WINDOW_EXCEEDED');
+  assert.equal(recovery.matchedBy, 'bounded-text');
+  assert.equal(recovery.terminal, true);
+  assert.equal(recovery.detached, false);
+  assert.equal(recovery.nextSessionMode, 'manual-cli-retry');
+  assert.equal(f.spawned.length, 1, 'the failed one-shot process is not replayed');
+});
+
 test('ACP-only extension defaults to ACP and exposes current initialize/session evidence without credential persistence', async t => {
   const f = fixture(t), spec = agents.registerAdapter(manifest(acp(), { sessions: 'acp-load' }));
   const runtime = f.runtime();
@@ -108,6 +124,77 @@ test('manifest oneshot policy starts fresh ACP processes even when the agent adv
   assert.equal(runtime.status(request.sessionKey).sessionId, null);
   const index = path.join(f.dir, 'agent-sessions.json');
   if (fs.existsSync(index)) assert.equal(JSON.parse(fs.readFileSync(index, 'utf8')).sessions[request.sessionKey], undefined);
+});
+
+test('ACP context recovery invalidates only the named session and the next turn creates a new one', async t => {
+  const f = fixture(t, { FAKE_AGENT_ECHO: '1' });
+  const spec = agents.registerAdapter(manifest(acp(), { sessions: 'acp-load' })), runtime = f.runtime();
+  const first = await runtime.run({ ...f.options, spec, sessionKey: 'owned:one' });
+  const other = await runtime.run({ ...f.options, spec, sessionKey: 'owned:other' });
+  const savedBefore = JSON.parse(fs.readFileSync(path.join(f.dir, 'agent-sessions.json'), 'utf8')).sessions;
+  assert.equal(savedBefore['owned:one'].sessionId, first.sessionId);
+  assert.equal(savedBefore['owned:other'].sessionId, other.sessionId);
+  const invalidated = await runtime.invalidateSession('owned:one', { reason: 'CONTEXT_WINDOW_EXCEEDED', runId: 'run-one' });
+  assert.equal(invalidated.alreadyDetached, false);
+  assert.equal(invalidated.previousSessionId, first.sessionId);
+  assert.equal(runtime.status('owned:one').sessionId, null);
+  assert.equal(runtime.status('owned:other').sessionId, other.sessionId);
+  const savedAfter = JSON.parse(fs.readFileSync(path.join(f.dir, 'agent-sessions.json'), 'utf8')).sessions;
+  assert.equal(savedAfter['owned:one'], undefined);
+  assert.equal(savedAfter['owned:other'].sessionId, other.sessionId);
+  const second = await runtime.run({ ...f.options, spec, sessionKey: 'owned:one' });
+  assert.notEqual(second.sessionId, first.sessionId);
+  assert.equal(second.sessionMode, 'new');
+  const duplicate = await runtime.invalidateSession('owned:one', { reason: 'CONTEXT_WINDOW_EXCEEDED', runId: 'run-two' });
+  assert.equal(duplicate.alreadyDetached, false);
+  const already = await runtime.invalidateSession('owned:one', { reason: 'CONTEXT_WINDOW_EXCEEDED', runId: 'run-two' });
+  assert.equal(already.alreadyDetached, true);
+});
+
+test('ACP invalidation restores the in-memory index when persistence fails', async t => {
+  const f = fixture(t), spec = agents.registerAdapter(manifest(acp(), { sessions: 'acp-load' })), runtime = f.runtime();
+  const key = 'owned:persist-failure';
+  const result = await runtime.run({ ...f.options, spec, sessionKey: key });
+  const persist = runtime.persist;
+  runtime.persist = () => { throw new Error('owned disk failure'); };
+  await assert.rejects(runtime.invalidateSession(key, { reason: 'CONTEXT_WINDOW_EXCEEDED' }),
+    { code: 'CONTEXT_RECOVERY_PERSIST_FAILED' });
+  assert.equal(runtime.saved[key].sessionId, result.sessionId);
+  assert.equal(runtime.status(key).sessionId, result.sessionId);
+  assert.equal(runtime.status(key).recoveryBlocked, true);
+  const eventCount = f.events().length;
+  await assert.rejects(runtime.run({ ...f.options, spec, sessionKey: key }), { code: 'CONTEXT_RECOVERY_PERSIST_FAILED' });
+  assert.equal(f.events().length, eventCount, 'a fenced session must not start or load the old ACP session');
+  runtime.persist = persist;
+  await runtime.invalidateSession(key, { reason: 'CONTEXT_WINDOW_EXCEEDED' });
+  assert.equal(runtime.status(key).sessionId, null);
+  assert.equal(runtime.status(key).recoveryBlocked, false);
+});
+
+test('ACP overflow recovery uses the real serial invalidation and leaves other sessions intact', async t => {
+  const f = fixture(t, { FAKE_AGENT_ECHO: '1' });
+  const spec = agents.registerAdapter(manifest(acp(), { sessions: 'acp-load' })), runtime = f.runtime();
+  const first = await runtime.run({ ...f.options, spec, sessionKey: 'owned:one' });
+  const other = await runtime.run({ ...f.options, spec, sessionKey: 'owned:other' });
+  const error = Object.assign(new Error('context window exceeded'), {
+    code: 'ACP_MODEL_REQUEST_FAILED',
+    rpcCode: -32000,
+  });
+  const recovery = await recoverNativeContextOverflow(error, {
+    transport: 'acp',
+    sessionKey: 'owned:one',
+    runId: 'run-one',
+    terminalHint: true,
+    invalidateAcp: (key, detail) => runtime.invalidateSession(key, detail),
+  });
+  assert.equal(recovery.terminal, true);
+  assert.equal(recovery.detached, true);
+  assert.equal(recovery.previousNativeSessionId, first.sessionId);
+  assert.equal(runtime.status('owned:one').sessionId, null);
+  assert.equal(runtime.status('owned:other').sessionId, other.sessionId);
+  const second = await runtime.run({ ...f.options, spec, sessionKey: 'owned:one' });
+  assert.notEqual(second.sessionId, first.sessionId);
+  assert.equal(second.sessionMode, 'new');
 });
 
 test('wire initialize/new/update responses reach the bounded snapshot without invented authentication or model selection', async t => {

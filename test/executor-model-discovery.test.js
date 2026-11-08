@@ -31,15 +31,21 @@ function json(response, value, status = 200) {
 
 test('real GET models normalizes names and duplicate IDs without any chat request', async t => {
   const fixture = await server(t, (_request, response) => json(response, { data: [
-    { id: 'deepseek-flash', name: 'DeepSeek\nFlash' }, { id: 'provider/model', display_name: ' Provider Model ' },
+    { id: 'deepseek-flash', name: 'DeepSeek\nFlash', context_window: 131072, max_output_tokens: 8192 },
+    { id: 'provider/model', display_name: ' Provider Model ' },
     { id: 'deepseek-flash', name: 'duplicate' }, { id: ' padded' }, { id: '' }, { id: 'control\u0000id' },
     { id: 'x'.repeat(121) }, null, { id: 'long-name', name: 'n'.repeat(200), private: 'must-not-return' }
   ] }));
   const result = await listModels({ apiKey: 'owned-key', baseUrl: fixture.baseUrl });
-  assert.deepEqual(result.models, [
+  assert.deepEqual(result.models.map(({ id, name }) => ({ id, name })), [
     { id: 'deepseek-flash', name: 'DeepSeek Flash' }, { id: 'provider/model', name: 'Provider Model' },
     { id: 'long-name', name: 'n'.repeat(160) }
   ]);
+  const flash = result.models.find(model => model.id === 'deepseek-flash');
+  assert.equal(flash.contextWindowTokens, 131072);
+  assert.equal(flash.maxOutputTokens, 8192);
+  assert.equal(flash.capabilitySource, 'provider-catalog');
+  assert.equal(result.models.find(model => model.id === 'provider/model').contextWindowTokens, null);
   assert.deepEqual(fixture.calls, [{ method: 'GET', url: '/v1/models', authorization: 'Bearer owned-key' }]);
 });
 

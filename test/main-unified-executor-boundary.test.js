@@ -10,7 +10,7 @@ const { ExecutorDispatch } = require('../src/executor-dispatch');
 const { ThreadExecutionProfiles } = require('../src/thread-execution-profiles');
 const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 async function fixture(t, status = 'idle', engine = 'dsh', harness = 'dsh') {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'unified-activity-boundary-'));
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'unified-activity-boundary-')));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const ledger = new BotActivityLedger({ dir: home });
   const botActivityHost = new BotActivityHost({ ledger, hostId: 'local' });
@@ -21,6 +21,7 @@ async function fixture(t, status = 'idle', engine = 'dsh', harness = 'dsh') {
     commitState: next => {state=next;return {ok:true};}, authorize:()=>true, checkpoint:()=>({owned:true}) });
   const context = { path, botActivityHost, app:{getPath:()=>home}, unifiedWorkspaceServicePromise:null, unifiedThreadExecutionProfiles:null,
     ThreadExecutionProfiles, executorCatalog:new ExecutorCatalog(),
+    ...require('../src/model-capabilities'), recoverNativeContextOverflow: require('../src/context-recovery').recoverNativeContextOverflow,
     assertExecutionOpen(){},assertWorkspaceHostIdentityReady(){},getOrgWorkspaceService:async()=>({state:()=>({spaces:[],instances:[]})}),getTeamModeService:async()=>({}),
     isNodeBot:()=>false,hasWorkspaceBinding:()=>false,agentDriver:require('../src/agent-driver'),executionHost:{describe:()=>({id:'local'})},unifiedDigest:()=> 'owned',
     botApiSettings:()=>({model:'owned'}),config:{effective:()=>({})},botById:()=>state.bots[0],

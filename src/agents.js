@@ -1302,6 +1302,9 @@ async function runAgent(opts) {
         const tail = protocolError || redactAgentError(errBuf.trim().split('\n').slice(-3).join(' ')).slice(0, 300);
         const error = new Error('智能体退出（code ' + code + '）' + (tail ? '：' + tail : ''));
         if (protocolErrorCode) error.code = protocolErrorCode;
+        // An explicit CLI error/result event is terminal protocol evidence.
+        // A bare stderr tail or nonzero exit remains outcome-unknown.
+        if (protocolError) error.outcomeUnknown = false;
         done(error); return;
       }
       if (!text.trim()) { done(new Error('CLI 智能体没有返回文本')); return; }

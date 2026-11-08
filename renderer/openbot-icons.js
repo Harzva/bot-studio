@@ -42,7 +42,9 @@
     plug: '<path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4"/>',
     key: '<circle cx="8" cy="8" r="5"/><path d="m11.5 11.5 9 9M16 16l3-3m-6 0 3-3"/>',
     shield: '<path d="m12 3 8 3v6c0 4.5-4 7.8-8 9-4-1.2-8-4.5-8-9V6l8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
-    document: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Zm0 0v6h6M8 13h8M8 17h5"/>'
+    document: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Zm0 0v6h6M8 13h8M8 17h5"/>',
+    pin: '<path d="M9.5 3h5l-.8 4.6 3.3 2.9v1.5H7v-1.5l3.3-2.9L9.5 3Z"/><path d="M12 12v9"/>',
+    archive: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M9.5 12h5"/>'
   };
   function svg(name, decorative) {
     if (name === 'openbot') return brand.svg('blue', undefined, decorative === true);
@@ -54,6 +56,7 @@
     var mappings = {
       'btn-cloud':'cloud', 'btn-agents':'terminal', 'btn-hidden-bots':'folder', 'btn-new-bot':'plus', 'empty-new':'plus',
       'btn-task':'dispatch', 'btn-organize':'organization', 'btn-jarvis-toggle':'organization', 'btn-ctx':'context', 'btn-space-mode':'folder', 'btn-settings':'settings', 'btn-more':'more', 'btn-bot-dashboard':'board', 'btn-meetings':'chat',
+      'btn-pin-active-bot':'pin', 'btn-hide-active-bot':'archive',
       'menu-cloud':'cloud', 'menu-agents':'terminal', 'menu-app-settings':'settings',
       'ws-screen-shot':'refresh', 'ws-screen-send':'send', 'set-node':'cloud',
       'set-fleet-export':'download', 'set-fleet-import':'upload', 'set-test':'plug', 'set-save':'check',
@@ -81,7 +84,7 @@
         if (button.getAttribute('aria-label') !== accessible) button.setAttribute('aria-label', accessible);
         button.dataset.obLabel = 'generated';
       }
-      if (['btn-ctx','btn-settings','toggle-config','org-close'].includes(button.id)) {
+      if (['btn-ctx','toggle-config','org-close'].includes(button.id)) {
         if (!button.dataset.obOriginalTitle) button.dataset.obOriginalTitle = button.title || 'label';
         button.title = button.dataset.obOriginalTitle === 'label' ? label : button.dataset.obOriginalTitle;
       }

@@ -6,8 +6,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { CodexHomeRuntime } = require('../src/codex-home-runtime');
 const { runCodexWorkspaceTurn, codexHomeEnvironment } = require('../src/codex-workspace-executor');
+const { recoverNativeContextOverflow } = require('../src/context-recovery');
 const tick = () => new Promise(resolve => setImmediate(resolve));
-function fixture(t, runTurn) {
+function fixture(t, runTurn, extra = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(process.env.OPENBOT_CODEX_TEST_ROOT || os.tmpdir(), 'runtime-')));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const homes = ['aaaaaaaaaaaa', 'bbbbbbbbbbbb'].map(id => {
@@ -18,12 +19,32 @@ function fixture(t, runTurn) {
   fs.writeFileSync(bin, '#!' + process.execPath + '\n' +
     'require("node:fs").appendFileSync(process.env.START_LOG, JSON.stringify({pid:process.pid,args:process.argv.slice(2),home:process.env.CODEX_HOME,sqlite:process.env.CODEX_SQLITE_HOME,api:process.env.OPENAI_API_KEY,base:process.env.OPENAI_BASE_URL})+"\\n");\n' +
     'require(' + JSON.stringify(path.join(__dirname, 'fixtures/codex-app-server.cjs')) + ');\n', { mode: 0o700 });
-  const config = { dir: path.join(dir, 'index'), resolveHome: async id => homes.find(h => h.id === id), ...(runTurn ? { runTurn } : {}) };
+  const config = { dir: path.join(dir, 'index'), resolveHome: async id => homes.find(h => h.id === id), ...(runTurn ? { runTurn } : {}), ...extra };
   const runtime = new CodexHomeRuntime(config); t.after(() => runtime.closeAll());
   const opts = (n = 0, extra = {}) => ({ botId: 'bot-' + n, homeId: homes[n].id, bin, cwd: dir, sessionKey: 'chat-' + n,
     prompt: 'PRIVATE PROMPT', beforeExecute: () => true, env: { ...process.env, START_LOG: path.join(dir, 'starts.jsonl'), FAKE_LOG: path.join(dir, 'requests.jsonl'),
       OPENAI_API_KEY: 'AMBIENT PRIVATE', OPENAI_BASE_URL: 'https://ambient.invalid', CODEX_HOME: '/missing-ambient' }, ...extra });
   return { dir, homes, bin, runtime, config, opts, requests: () => fs.existsSync(path.join(dir, 'requests.jsonl')) ? fs.readFileSync(path.join(dir, 'requests.jsonl'), 'utf8').trim().split('\n').map(JSON.parse) : [] };
+}
+function warmPoolSpy() {
+  const calls = { warm: [], invalidateHome: [], invalidateBot: [], closeAll: [] };
+  return {
+    calls,
+    async warm(input) { calls.warm.push(input); return { status: 'attached', backend: 'direct', threadId: 'warm-native-thread' }; },
+    async invalidateHome(id, reason) { calls.invalidateHome.push([id, reason]); },
+    async invalidateBot(id, reason) { calls.invalidateBot.push([id, reason]); },
+    async closeAll(reason) { calls.closeAll.push(reason); }
+  };
+}
+function warmIdentity(n = 0) {
+  return { spaceId: 'personal', threadId: 'warm-thread-' + n, botRefId: 'bot-' + n,
+    sessionIdentitySha256: String(n).padStart(64, '0') };
+}
+function prewarmOptions(x, homeIndex = 0, extra = {}) {
+  return { botId: 'bot-' + homeIndex, homeId: x.homes[homeIndex].id, bin: x.bin, cwd: x.dir,
+    codexHome: x.homes[homeIndex], codexHomeIdentity: x.homes[homeIndex].identity,
+    warmIdentity: warmIdentity(homeIndex), visible: true, beforeExecute: () => true,
+    env: { ...process.env, FAKE_LOG: path.join(x.dir, 'requests.jsonl'), START_LOG: path.join(x.dir, 'starts.jsonl') }, ...extra };
 }
 function fakeTurn(gate) {
   return async options => {
@@ -52,6 +73,103 @@ test('two real child AppServers use explicit Homes and persisted native resume w
   assert.equal(x.requests().filter(r => r.method === 'thread/resume').length, 1);
   const saved = fs.readFileSync(x.runtime.file, 'utf8');
   assert(!saved.includes('PRIVATE')); assert(!saved.includes('prompt')); assert(!saved.includes('chat-0'));
+});
+
+test('context invalidation removes only the idle session index and the next turn starts a new thread', async t => {
+  let sequence = 0;
+  const x = fixture(t, async options => {
+    const receipt = { sessionId: 'native-' + (++sequence), environmentIdentity: options.codexHome.id.padEnd(64, '0'),
+      nativeTurnStatus: 'completed', text: 'ok' };
+    await options.onSession(receipt); await options.onDispatch(); return receipt;
+  });
+  const first = await x.runtime.run(x.opts(0));
+  await x.runtime.run(x.opts(1));
+  const saved = JSON.parse(fs.readFileSync(x.runtime.file, 'utf8')).sessions;
+  const key0 = Object.keys(saved).find(key => saved[key].botId === 'bot-0');
+  const invalidated = await x.runtime.invalidate('chat-0', 'CONTEXT_WINDOW_EXCEEDED');
+  assert.equal(invalidated.alreadyDetached, false);
+  assert.equal(invalidated.previousNativeSessionId, first.sessionId);
+  const after = JSON.parse(fs.readFileSync(x.runtime.file, 'utf8')).sessions;
+  assert.equal(after[key0], undefined);
+  assert.equal(Object.values(after).some(row => row.botId === 'bot-1'), true);
+  const duplicate = await x.runtime.invalidate('chat-0', 'CONTEXT_WINDOW_EXCEEDED');
+  assert.equal(duplicate.alreadyDetached, true);
+  const second = await x.runtime.run(x.opts(0));
+  assert.notEqual(second.sessionId, first.sessionId);
+});
+
+test('Codex Home overflow recovery reports the real prior thread and preserves other session keys', async t => {
+  let sequence = 0;
+  const x = fixture(t, async options => {
+    const receipt = { sessionId: 'native-' + (++sequence), environmentIdentity: options.codexHome.id.padEnd(64, '0'),
+      nativeTurnStatus: 'completed', text: 'ok' };
+    await options.onSession(receipt); await options.onDispatch(); return receipt;
+  });
+  const first = await x.runtime.run(x.opts(0));
+  const other = await x.runtime.run(x.opts(1));
+  const error = Object.assign(new Error('resume rejected'), {
+    code: 'CODEX_TURN_FAILED',
+    outcomeUnknown: false,
+    nativeError: { code: 'contextWindowExceeded' },
+    nativeTurnStatus: 'failed',
+  });
+  const recovery = await recoverNativeContextOverflow(error, {
+    transport: 'appserver',
+    sessionKey: 'chat-0',
+    runId: 'run-one',
+    structured: error.nativeError,
+    terminalHint: true,
+    invalidateCodexHome: (key, reason) => x.runtime.invalidate(key, reason),
+  });
+  assert.equal(recovery.terminal, true);
+  assert.equal(recovery.detached, true);
+  assert.equal(recovery.previousNativeSessionId, first.sessionId);
+  assert.equal(recovery.nextSessionMode, 'new-codex-thread');
+  assert.equal(x.runtime.activeForHome(x.homes[0].id), 0);
+  const saved = JSON.parse(fs.readFileSync(x.runtime.file, 'utf8')).sessions;
+  assert.equal(Object.values(saved).some(row => row.nativeSessionId === first.sessionId), false);
+  assert.equal(Object.values(saved).some(row => row.nativeSessionId === other.sessionId), true);
+});
+
+test('unknown outcomes and active turns are never auto-invalidated', async t => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  let mode = 'unknown';
+  const x = fixture(t, async options => {
+    if (mode === 'active') {
+      await options.onSession({ sessionId: 'native-active', environmentIdentity: options.codexHome.id.padEnd(64, '0') });
+      await options.onDispatch();
+      await gate;
+      return { sessionId: 'native-active', environmentIdentity: options.codexHome.id.padEnd(64, '0'), nativeTurnStatus: 'completed', text: 'ok' };
+    }
+    await options.onSession({ sessionId: 'native-unknown', environmentIdentity: options.codexHome.id.padEnd(64, '0') });
+    await options.onDispatch();
+    throw Object.assign(new Error('lost'), { outcomeUnknown: true });
+  });
+  await assert.rejects(x.runtime.run(x.opts(0)), { outcomeUnknown: true });
+  await assert.rejects(x.runtime.invalidate('chat-0', 'CONTEXT_WINDOW_EXCEEDED'), { code: 'CODEX_SESSION_OUTCOME_UNKNOWN' });
+  assert.equal(x.runtime.status().unknown, 1);
+  await x.runtime.reset('chat-0');
+  mode = 'active';
+  const active = x.runtime.run(x.opts(0)); active.catch(() => {});
+  while (x.runtime.active.size !== 1) await tick();
+  await assert.rejects(x.runtime.invalidate('chat-0', 'CONTEXT_WINDOW_EXCEEDED'), { code: 'CODEX_SESSION_BUSY' });
+  release(); await active;
+  await x.runtime.invalidate('chat-0', 'CONTEXT_WINDOW_EXCEEDED');
+});
+
+test('home invalidation restores its index when persistence fails', async t => {
+  const x = fixture(t, fakeTurn());
+  const result = await x.runtime.run(x.opts(0));
+  const key = Object.keys(x.runtime.saved)[0], row = x.runtime.saved[key];
+  const save = x.runtime._save;
+  x.runtime._save = () => { throw Object.assign(new Error('disk'), { code: 'CODEX_SESSION_COMMIT_UNKNOWN' }); };
+  await assert.rejects(x.runtime.invalidate('chat-0', 'CONTEXT_WINDOW_EXCEEDED'), { code: 'CONTEXT_RECOVERY_PERSIST_FAILED' });
+  assert.equal(x.runtime.saved[key], row);
+  assert.equal(row.nativeSessionId, result.sessionId);
+  x.runtime._save = save;
+  await x.runtime.invalidate('chat-0', 'CONTEXT_WINDOW_EXCEEDED');
+  assert.equal(x.runtime.saved[key], undefined);
 });
 
 test('different Homes and same-Home different sessions run concurrently; one cancellation owns only its lane', async t => {
@@ -181,4 +299,81 @@ test('stopping one Home drains its keyed and project runs, preserves uncertainty
   await assert.rejects(x.runtime.run(x.opts(0)), { code: 'CODEX_SESSION_OUTCOME_UNKNOWN' });
   release.get('bot-1')(); await other;
   assert.equal(x.runtime.status().unknown, 1);
+});
+
+test('prewarmThread attaches a Home-owned warm session without an active Turn or a codex-home-sessions.json write', async t => {
+  const pool = warmPoolSpy();
+  const x = fixture(t, undefined, { sessionPool: pool });
+  const result = await x.runtime.prewarmThread(prewarmOptions(x));
+  assert.equal(result.status, 'attached');
+  assert.equal(x.runtime.activeForHome(x.homes[0].id), 0);
+  assert.equal(x.runtime.status().active, 0);
+  assert.equal(fs.existsSync(x.runtime.file), false);
+  assert.equal(pool.calls.warm.length, 1);
+  assert.equal(pool.calls.warm[0].visible, true);
+  assert.equal(x.requests().filter(request => request.method === 'turn/start').length, 0);
+});
+
+test('stopHome invalidates its warm Home first and rejects new prewarm while the stop is pending', async t => {
+  const pool = warmPoolSpy();
+  let enteredResolve;
+  const entered = new Promise(resolve => { enteredResolve = resolve; });
+  const gate = options => new Promise((resolve, reject) => {
+    enteredResolve();
+    options.signal.addEventListener('abort', () => reject(Object.assign(new Error('abort'), {
+      code: 'ABORTED', outcomeUnknown: true
+    })), { once: true });
+  });
+  const x = fixture(t, fakeTurn(gate), { sessionPool: pool });
+  const running = x.runtime.run(x.opts(0)); running.catch(() => {});
+  await entered;
+  const stopping = x.runtime.stopHome(x.homes[0].id);
+  await assert.rejects(x.runtime.prewarmThread(prewarmOptions(x)), { code: 'CODEX_HOME_BUSY' });
+  assert.deepEqual(pool.calls.invalidateHome, [[x.homes[0].id, 'home-stop']]);
+  await assert.rejects(running, { code: 'ABORTED' });
+  await stopping;
+});
+
+test('resetBot invalidates the Bot warm sessions before reporting success', async t => {
+  const pool = warmPoolSpy();
+  const x = fixture(t, undefined, { sessionPool: pool });
+  await x.runtime.resetBot('bot-0');
+  assert.deepEqual(pool.calls.invalidateBot[0], ['bot-0', 'bot-reset']);
+});
+
+test('normal run() never enters the warm pool while project runThread() carries it', async t => {
+  const pool = warmPoolSpy();
+  let received;
+  const x = fixture(t, async options => {
+    received = options;
+    const receipt = { sessionId: options.previousLink?.nativeSessionId || 'native-warm-' + options.codexHome.id,
+      environmentIdentity: options.codexHome.id.padEnd(64, '0'), nativeTurnStatus: 'completed' };
+    await options.onSession(receipt); await options.onDispatch(); return receipt;
+  }, { sessionPool: pool });
+  await x.runtime.run(x.opts(0));
+  assert.equal(received.sessionPool, undefined);
+  assert.equal(pool.calls.warm.length, 0);
+  assert.equal(fs.existsSync(x.runtime.file), true);
+
+  const y = fixture(t, async options => {
+    received = options;
+    const receipt = { sessionId: 'project-native', environmentIdentity: y.homes[0].id.padEnd(64, '0'),
+      nativeTurnStatus: 'completed' };
+    await options.onSession(receipt); await options.onDispatch(); return receipt;
+  }, { sessionPool: pool });
+  const continuation = { mode: 'resume', home: y.homes[0].path, homeIdentity: y.homes[0].identity,
+    nativeThreadId: 'project-native' };
+  const previousLink = { nativeSessionId: 'project-native', nativeEnvironmentIdentity: y.homes[0].id.padEnd(64, '0') };
+  await y.runtime.runThread(y.opts(0, { sessionKey: undefined, continuation, previousLink,
+    warmIdentity: warmIdentity(0) }));
+  assert.equal(received.sessionPool, pool);
+  assert.equal(fs.existsSync(y.runtime.file), false);
+});
+
+test('closeAll closes the warm pool with the runtime-close reason after draining active work', async t => {
+  const pool = warmPoolSpy();
+  const x = fixture(t, undefined, { sessionPool: pool });
+  await x.runtime.closeAll();
+  assert.deepEqual(pool.calls.closeAll, ['runtime-close']);
+  await assert.rejects(x.runtime.prewarmThread(prewarmOptions(x)), { code: 'CODEX_RUNTIME_CLOSED' });
 });

@@ -71,6 +71,45 @@ test('Codex history opt-in persists explicit booleans, stays scope-local, and de
   assert.equal(reopen().preferences(input).navigationView, 'projects');
 });
 
+test('experimental perspective and related-section disclosure persist independently per space', t => {
+  const { store, reopen } = setup(t, { authorize: () => true });
+  store.savePreferences({
+    ...input,
+    operationId: 'experimental-perspective',
+    patch: {
+      experimentalMainPerspective: 'projects',
+      experimentalCollapsedSections: { tasks: true, files: false }
+    }
+  });
+  store.savePreferences({
+    ...input,
+    spaceId: 'team',
+    operationId: 'team-experimental-perspective',
+    patch: { experimentalMainPerspective: 'files', experimentalCollapsedSections: { bots: true } }
+  });
+
+  const opened = reopen();
+  assert.equal(opened.preferences(input).experimentalMainPerspective, 'projects');
+  assert.deepEqual(opened.preferences(input).experimentalCollapsedSections, { tasks: true, files: false });
+  assert.equal(opened.preferences({ spaceId: 'team' }).experimentalMainPerspective, 'files');
+  assert.deepEqual(opened.preferences({ spaceId: 'team' }).experimentalCollapsedSections, { bots: true });
+  assert.equal(opened.preferences(input).navigationView, 'bots');
+
+  for (const [i, patch] of [
+    { experimentalCollapsedSections: { projects: true } },
+    { experimentalCollapsedSections: { tasks: 'yes' } },
+    { experimentalMainPerspective: 'tasks' }
+  ].entries()) {
+    assert.throws(() => opened.savePreferences({
+      ...input,
+      operationId: 'invalid-experimental-' + i,
+      patch
+    }), { code: 'UW_INVALID_INPUT' });
+  }
+  assert.equal(opened.preferences(input).experimentalMainPerspective, 'projects');
+  assert.deepEqual(opened.preferences({ spaceId: 'team' }).experimentalCollapsedSections, { bots: true });
+});
+
 test('interleaved project pins, root and directory disclosure saves survive reopen without replacing sibling categories', t => {
   const { store, reopen } = setup(t, { authorize: () => true });
   const project = { ...input, operationId: 'expand-project', patch: { expanded: { projects: { project1: true } } } };
@@ -84,6 +123,7 @@ test('interleaved project pins, root and directory disclosure saves survive reop
   const opened = reopen();
   assert.deepEqual(opened.preferences(input), {
     navigationView: 'files', selectedRootId: 'root1', queries: { text: 'evidence.txt', kind: 'name' }, codexHistoryEnabled: false, agentHistoryEnabled: false, pinnedProjectIds: ['project1'],
+    experimentalMainPerspective: 'bots', experimentalCollapsedSections: {},
     expanded: { projects: { project1: true }, roots: { root1: false }, dirs: { 'root1:src': true } }
   });
   const beforeReplay = opened.preferences(input), revision = opened.revision;

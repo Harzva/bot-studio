@@ -8,10 +8,18 @@
   -webkit-app-region: drag;
 }
 #sidebar .ob-sidebar-account-footer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   flex: 0 0 auto;
   margin-top: auto;
   padding: 6px 8px max(6px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--border-soft);
+}
+#sidebar-footer-actions {
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 #sidebar .side-navigation:has(> #btn-hidden-bots[hidden]:only-child) { display: none; }
 #ob-sidebar-account { min-width: 0; }
@@ -165,7 +173,7 @@
   width: 30px;
   height: 30px;
 }
-#sidebar[data-compact='true'] .ob-sidebar-account-footer { padding: 4px 1px max(4px, env(safe-area-inset-bottom)); }
+#sidebar[data-compact='true'] .ob-sidebar-account-footer { gap: 0; padding: 4px 1px max(4px, env(safe-area-inset-bottom)); }
 #sidebar[data-compact='true'] #sidebar-footer-actions { justify-content: flex-start; gap: 0; }
 #sidebar[data-compact='true'] #ob-sidebar-account { flex-basis: 22px; width: 22px; }
 #sidebar[data-compact='true'] #ob-sidebar-account .ob-account-trigger { width: 22px; min-width: 22px; min-height: 28px; padding: 0; }

@@ -75,6 +75,145 @@ async function shot(name) {
   await page.screenshot({ path: path.join(evidence, name + '.png'), animations: 'disabled' });
   report.screenshots.push(name + '.png');
 }
+async function captureSyntheticContextUi() {
+  return page.evaluate(async () => {
+    const scope = { spaceId: 'personal', scopeRevision: 1 };
+    const state = {
+      ok: true, ...scope, bots: [{ id: 'context-ui-bot', botId: 'context-ui-bot', name: 'Context UI BOT',
+        avatar: 'orbit', color: '#075bff', model: 'fixture-model', harness: 'legacy' }],
+      projects: [], roots: [], tasks: [], threads: [], runs: [],
+      preferences: { sidebarNavigationMode: 'views', sidebarViews: ['bots', 'projects', 'files'] }
+    };
+    const cases = [
+      { mode: 'known-uncompressed', budget: { mode: 'token', contextWindowTokens: 131072, maxOutputTokens: 8192,
+        outputReserveTokens: 8192, protocolOverheadTokens: 512, effectiveInputTokens: 122368, triggerTokens: 91776,
+        estimatedBefore: 80000, estimatedAfter: 80000, estimator: { name: 'openbot-heuristic', version: '1' },
+        uncompressed: true, compactedMessages: 0, keptMessages: 4 } },
+      { mode: 'known-compacted', budget: { mode: 'token', contextWindowTokens: 131072, maxOutputTokens: 8192,
+        outputReserveTokens: 8192, protocolOverheadTokens: 512, effectiveInputTokens: 122368, triggerTokens: 91776,
+        estimatedBefore: 99000, estimatedAfter: 90000, estimator: { name: 'openbot-heuristic', version: '1' },
+        uncompressed: false, compactedMessages: 12, keptMessages: 20 } },
+      { mode: 'char-fallback', budget: { mode: 'char-fallback', fallbackReason: 'missing-window',
+        thresholdChars: 98304, keepMessages: 20, uncompressed: true, compactedMessages: 0, keptMessages: 4,
+        estimator: { name: 'openbot-heuristic', version: '1' } }, capabilityUnknown: true },
+      { mode: 'terminal-recovery', budget: { mode: 'token', contextWindowTokens: 131072, maxOutputTokens: 8192,
+        outputReserveTokens: 8192, protocolOverheadTokens: 512, effectiveInputTokens: 122368, triggerTokens: 91776,
+        estimatedBefore: 99000, estimatedAfter: 90000, estimator: { name: 'openbot-heuristic', version: '1' },
+        uncompressed: false, compactedMessages: 12, keptMessages: 20 },
+        recovery: { reason: 'CONTEXT_WINDOW_EXCEEDED', rawCode: 'contextWindowExceeded', matchedBy: 'code',
+          rawMessageExcerpt: 'redacted provider receipt', transport: 'appserver', terminal: true, detached: true,
+          persistence: 'confirmed', previousNativeSessionId: 'native-old', nextSessionMode: 'new-codex-thread' } },
+      { mode: 'unknown-recovery', budget: { mode: 'char-fallback', fallbackReason: 'missing-window',
+        thresholdChars: 98304, keepMessages: 20, uncompressed: true, compactedMessages: 0, keptMessages: 4,
+        estimator: { name: 'openbot-heuristic', version: '1' } }, capabilityUnknown: true,
+        recovery: { reason: 'CONTEXT_WINDOW_EXCEEDED', rawCode: 'contextWindowExceeded', matchedBy: 'bounded-text',
+          rawMessageExcerpt: 'connection ended', transport: 'appserver', terminal: false, detached: false,
+          persistence: 'not-needed', previousNativeSessionId: 'native-old', nextSessionMode: 'new-codex-thread' } },
+      // Runs created before this change have no contextBudget/modelCapability.
+      { mode: 'historical', budget: null, capability: null }
+    ];
+    const results = [];
+    for (const entry of cases) {
+      const host = document.createElement('div');
+      host.className = 'ouw-synthetic-context-host';
+      host.style.cssText = 'position:fixed;inset:24px;z-index:9999;background:var(--bg,#111);display:grid;grid-template-columns:280px minmax(0,1fr);overflow:auto';
+      const sidebarMount = document.createElement('aside');
+      const contentMount = document.createElement('main');
+      host.append(sidebarMount, contentMount);
+      document.body.appendChild(host);
+      const runId = 'run-' + entry.mode;
+      const run = {
+        type: 'Run', id: runId, threadId: 'thread-context-ui', adapterId: 'fixture-appserver', hostId: 'local',
+        status: entry.recovery && entry.recovery.terminal === false ? 'needs_review' : 'failed',
+        outcomeUnknown: !!(entry.recovery && entry.recovery.terminal === false),
+        requestedModel: 'fixture-model', resolvedModel: 'fixture-model', nativeSessionId: 'native-old',
+        modelEvidence: { requested: 'fixture-model', resolved: 'fixture-model', providerId: 'fixture-provider',
+          evidence: { kind: 'fixture' }, observedAt: '2026-11-08T00:00:00.000Z' },
+        modelCapability: entry.capability === null ? undefined : entry.capabilityUnknown
+          ? { contextWindowTokens: null, maxOutputTokens: null, source: 'unknown', unknownReason: 'missing' }
+          : { contextWindowTokens: 131072, maxOutputTokens: 8192, source: 'provider-catalog' },
+        contextBudget: entry.budget, capabilities: { resume: { available: false } }
+      };
+      if (entry.capability === null) delete run.modelCapability;
+      if (entry.budget === null) delete run.contextBudget;
+      if (entry.recovery) run.contextRecovery = entry.recovery;
+      const detail = { ok: true, ...scope, entity: run, relations: [], activities: [], contextSnapshots: [] };
+      const bridge = {
+        unifiedWorkspaceState: async () => state,
+        unifiedWorkspaceDetail: async () => detail,
+        onUnifiedWorkspaceChanged: () => () => {}
+      };
+      const controller = window.OpenBotUnifiedWorkspace.create({
+        bridge,
+        getScope: () => scope,
+        sidebarMount,
+        contentMount,
+        showLegacyContent: () => {}
+      });
+      controller.start();
+      await controller.refresh();
+      controller.open({ type: 'Run', id: runId });
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        if (host.querySelector('[data-ouw-run-budget]') &&
+            (!entry.recovery || host.querySelector('[data-ouw-run-recovery]'))) break;
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      const pageBody = host.querySelector('.ouw-page:not([hidden]) .ouw-page-body') || host;
+      const budgetNode = host.querySelector('[data-ouw-run-budget]');
+      const recoveryNode = host.querySelector('[data-ouw-run-recovery]');
+      const action = recoveryNode && recoveryNode.querySelector('.ouw-run-recovery-action');
+      results.push({
+        mode: entry.mode,
+        bodyText: pageBody.innerText,
+        budgetScale: budgetNode && budgetNode.getAttribute('data-ouw-run-budget'),
+        budgetText: budgetNode && budgetNode.innerText,
+        recoveryState: recoveryNode && recoveryNode.getAttribute('data-ouw-run-recovery'),
+        recoveryDetached: recoveryNode && recoveryNode.getAttribute('data-ouw-run-recovery-detached'),
+        recoveryNativeId: recoveryNode && recoveryNode.getAttribute('data-ouw-run-recovery-native-id'),
+        recoveryNext: recoveryNode && recoveryNode.getAttribute('data-ouw-run-recovery-next'),
+        recoveryText: recoveryNode && recoveryNode.innerText,
+        actionText: action && action.innerText
+      });
+      controller.destroy();
+      host.remove();
+    }
+    return results;
+  });
+}
+function assertContextUiSurfaces(syntheticContextUi) {
+  const contextUi = Object.fromEntries(syntheticContextUi.map(item => [item.mode, item]));
+  assert.equal(contextUi['known-uncompressed'].budgetScale, 'token');
+  assert.match(contextUi['known-uncompressed'].budgetText, /131\.1K window/);
+  assert.match(contextUi['known-uncompressed'].budgetText, /not compacted/);
+  assert.match(contextUi['known-uncompressed'].budgetText, /Estimates are not billed usage/);
+  assert.equal(contextUi['known-compacted'].budgetScale, 'token');
+  assert.match(contextUi['known-compacted'].budgetText, /folded 12, kept 20/);
+  assert.equal(contextUi['char-fallback'].budgetScale, 'char-fallback');
+  assert.match(contextUi['char-fallback'].budgetText, /Character fallback/);
+  assert.match(contextUi['char-fallback'].budgetText, /missing-window/);
+  assert.doesNotMatch(contextUi['char-fallback'].budgetText, /trigger/i);
+  assert.equal(contextUi['terminal-recovery'].recoveryState, 'terminal');
+  assert.equal(contextUi['terminal-recovery'].recoveryDetached, 'true');
+  assert.equal(contextUi['terminal-recovery'].recoveryNativeId, 'native-old');
+  assert.equal(contextUi['terminal-recovery'].recoveryNext, 'new-codex-thread');
+  assert.match(contextUi['terminal-recovery'].recoveryText, /this turn was not replayed/);
+  assert.match(contextUi['terminal-recovery'].recoveryText, /closed continuation to the old native context/);
+  assert.match(contextUi['terminal-recovery'].recoveryText, /Previous native ID: native-old/);
+  assert.match(contextUi['terminal-recovery'].actionText, /Open thread to continue manually/);
+  assert.equal(contextUi['unknown-recovery'].recoveryState, 'unknown');
+  assert.equal(contextUi['unknown-recovery'].recoveryDetached, 'false');
+  assert.match(contextUi['unknown-recovery'].recoveryText, /outcome is unconfirmed/);
+  assert.match(contextUi['unknown-recovery'].recoveryText, /native continuation was not changed/);
+  assert.doesNotMatch(contextUi['unknown-recovery'].recoveryText, /closed continuation to the old native context/);
+  assert.equal(contextUi['historical'].budgetScale, 'historical');
+  assert.match(contextUi['historical'].budgetText, /not recorded historically/);
+  assert.match(contextUi['historical'].bodyText, /Not recorded historically/);
+  for (const item of syntheticContextUi) {
+    assert.doesNotMatch(item.bodyText || '', /already recovered|recovered automatically|successfully continued|billing has stopped/i, item.mode);
+    assert.doesNotMatch(item.recoveryText || '', /already recovered|recovered automatically|successfully continued|billing has stopped/i, item.mode);
+  }
+  return contextUi;
+}
 async function expectView(name) {
   await page.waitForFunction(value => document.body.dataset.ouwView === value, name);
 }
@@ -349,6 +488,20 @@ async function runFocusedTaskReceiptAcceptance() {
       detail.taskReceipt?.state === 'sealed' ? detail : false;
   }, String(createdTask.id), { timeout: 30000, message: 'Run settlement should await review and auto-seal its receipt' });
   assert.equal(completedTaskDetail.taskReceipt.sealed?.trigger, 'run_settled');
+  const focusedCompletedRun = (completedTaskDetail.runs || []).find(run => run.status === 'done');
+  assert(focusedCompletedRun && focusedCompletedRun.id, 'the focused run should settle with a recorded Run');
+  assert.equal(focusedCompletedRun.contextBudget.mode, 'char-fallback');
+  const focusedSyntheticContextUi = await captureSyntheticContextUi();
+  const focusedContextUi = assertContextUiSurfaces(focusedSyntheticContextUi);
+  report.contextUiFocused = { actual: { mode: focusedCompletedRun.contextBudget.mode,
+    source: focusedCompletedRun.contextBudget.capabilitySource }, synthetic: focusedSyntheticContextUi };
+  accept('CTX02-focused-run-budget-recovery', {
+    actual: { mode: focusedCompletedRun.contextBudget.mode, source: focusedCompletedRun.contextBudget.capabilitySource },
+    modes: focusedSyntheticContextUi.map(item => item.mode),
+    terminal: focusedContextUi['terminal-recovery'], unknown: focusedContextUi['unknown-recovery']
+  });
+  check('The focused 1.0.30 shell records character fallback and renders budget/recovery surfaces without claiming automatic recovery');
+  await shot('focused-run-context-budget-recovery-surfaces');
   await page.locator('.ouw-page:not([hidden])').getByRole('button', { name: 'View task', exact: true }).click();
   await page.waitForFunction(goal => document.querySelector('[data-ouw-title]')?.textContent === goal, taskGoal);
   await page.waitForFunction(() => document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-strip')?.dataset.ouwReceiptState === 'sealed');
@@ -1048,6 +1201,21 @@ async function closeAndWaitForArchive() {
     assert.match(runEvidenceText, /Resolved model: owned-loopback-model/);
     assert.match(runEvidenceText, /Executor-reported model: Executor did not report/);
     assert.match(await page.locator('.ouw-page:not([hidden]) .ouw-page-body').innerText(), /Resume unavailable/);
+    assert.equal(completedRun.contextBudget.mode, 'char-fallback');
+    const actualBudgetText = await page.locator('.ouw-page:not([hidden]) [data-ouw-run-budget]').innerText();
+    assert.match(actualBudgetText, /Character fallback/);
+    assert.match(actualBudgetText, /not compacted/);
+    const syntheticContextUi = await captureSyntheticContextUi();
+    const contextUi = assertContextUiSurfaces(syntheticContextUi);
+    report.contextUi = { actualBudgetText, synthetic: syntheticContextUi };
+    accept('CTX02-run-budget-recovery', {
+      actual: { mode: completedRun.contextBudget.mode, text: actualBudgetText },
+      modes: syntheticContextUi.map(item => item.mode),
+      terminal: contextUi['terminal-recovery'],
+      unknown: contextUi['unknown-recovery']
+    });
+    check('Run detail distinguishes token budget, character fallback, uncompressed and compacted states, and shows non-replay recovery cards for terminal and unknown overflow');
+    await shot('run-context-budget-recovery-surfaces');
     const contextSnapshot = page.locator('.ouw-page:not([hidden]) .ouw-context-snapshot').first();
     await contextSnapshot.locator(':scope > summary').click();
     assert.match(await contextSnapshot.innerText(), /submitted/i);

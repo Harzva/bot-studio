@@ -8,6 +8,16 @@ body[data-openbot-composer-shape="pill"]{--ob-composer-radius:24px}
 .msg.bot{max-width:100%}
 .msg.user{max-width:min(92%,78ch);padding:10px 14px}
 .msg .meta{font-size:12px;line-height:1.4}
+.msg .msg-body{display:block;min-width:0;max-width:100%}
+.msg.user .msg-body{white-space:pre-wrap}
+.msg .msg-body.uw-thread-markdown{white-space:normal}
+.uw-thread-markdown .md-h4{font-size:.98em}
+.uw-thread-markdown .md-h5{font-size:.94em}
+.uw-thread-markdown .md-h6{font-size:.9em;color:var(--text-2,#686c74)}
+.uw-thread-markdown .md-link{color:var(--accent,#5b8cff);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
+.uw-thread-markdown .md-link:hover{text-decoration-thickness:2px}
+.uw-thread-markdown .md-task{display:flex;align-items:flex-start;gap:6px;list-style:none;margin-inline-start:-1.35em}
+.uw-thread-markdown .md-task input{flex:none;margin:.32em 0 0;accent-color:var(--accent,#5b8cff)}
 .chat-input-bar{max-width:900px;display:flex;flex-direction:column;gap:7px;padding:10px clamp(16px,2.8vw,32px) 18px}
 .chat-input-bar .composer{min-width:0;border-radius:var(--ob-composer-radius,24px);padding:6px 8px 6px 12px;gap:8px;background:transparent;border-color:var(--border-soft,var(--border,#dedfe3));box-shadow:none}
 .chat-input-bar .composer:focus-within{border-color:var(--accent);box-shadow:none}

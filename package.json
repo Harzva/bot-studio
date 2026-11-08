@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "1.0.30",
+  "version": "1.0.31",
   "openbotMobileWeb": 1,
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
@@ -154,6 +154,7 @@
     "test:executors-native": "node test/executor-native-local.e2e.js",
     "test:local-discovery": "node --test test/local-discovery.test.js test/discovery-profile.test.js test/local-discovery-host.test.js test/discovery-application.test.js test/project-conversation-service.test.js test/main-local-discovery.test.js test/discovery-import.test.js test/discovery-agent-selection.test.js test/discovery-import-selection.test.js",
     "test:agent-history": "node --test test/agent-history.test.js",
+    "test:memory-migration": "node --test test/agent-memory-migration.test.js test/openbot-markdown.test.js test/main-memory-migration.test.js",
     "test:project-navigation-ui": "node test/project-navigation-threads.e2e.js",
     "test:jev": "node --test test/jev-advisor.test.js test/jev-dsh.test.js",
     "test:jev-ui": "node test/jev-ui.e2e.js",

@@ -34,6 +34,8 @@ class AgentRuntime {
     this.processOwners = new Map();
     this.cleanupFailures = new Map();
     this.drains = new Map();
+    this.invalidations = new Map();
+    this.recoveryFailures = new Map();
     this.saved = Object.create(null);
     this.closed = false;
     this.loadWarning = '';
@@ -71,8 +73,24 @@ class AgentRuntime {
       active: !!(state && !state.client.closed),
       authentication: state?.authentication || 'unknown',
       cleanupPending: this.cleanupFailures.has(sessionKey) || this.drains.has(sessionKey),
+      recoveryBlocked: !!this._recoveryFailure(sessionKey),
       ...(typeof state?.client.snapshot === 'function' ? { adapterState: state.client.snapshot() } : {}),
       queued: [...this.operations].filter((op) => op.key === sessionKey).length };
+  }
+
+  _recoveryFailure(sessionKey) {
+    const failure = this.recoveryFailures.get(sessionKey);
+    if (!failure) return null;
+    const sessionId = this.saved[sessionKey]?.sessionId || this.sessions.get(sessionKey)?.sessionId || null;
+    if (sessionId !== failure.previousSessionId) { this.recoveryFailures.delete(sessionKey); return null; }
+    return failure;
+  }
+
+  _recoveryFailureError(sessionKey, failure) {
+    return Object.assign(new Error('上下文恢复尚未写入会话索引；旧会话已禁止复用，请先完成失效或显式重置。'), {
+      code: 'CONTEXT_RECOVERY_PERSIST_FAILED', sessionKey, previousSessionId: failure.previousSessionId,
+      persistence: 'failed',
+    });
   }
 
   sessionKeys() {
@@ -95,6 +113,8 @@ class AgentRuntime {
   _run(opts, oneShot, action = 'prompt') {
     if (this.closed) return Promise.reject(new Error('智能体运行时已关闭'));
     if (typeof opts.sessionKey !== 'string' || !opts.sessionKey) return Promise.reject(new Error('没有指定 sessionKey'));
+    const recoveryFailure = this._recoveryFailure(opts.sessionKey);
+    if (recoveryFailure) return Promise.reject(this._recoveryFailureError(opts.sessionKey, recoveryFailure));
     if (this.cleanupFailures.has(opts.sessionKey)) return Promise.reject(this.cleanupFailures.get(opts.sessionKey));
     if (this.drains.has(opts.sessionKey)) return Promise.reject(Object.assign(new Error('智能体进程仍在清理'), { code: 'AGENT_RUNTIME_DRAINING' }));
     // Capture the trusted host's bridge lease before enqueueing. Later mutation
@@ -114,6 +134,8 @@ class AgentRuntime {
     const previous = this.queues.get(opts.sessionKey) || Promise.resolve();
     const work = previous.catch(() => {}).then(() => {
       if (controller.signal.aborted || this.closed) throw stopped();
+      const blocked = this._recoveryFailure(opts.sessionKey);
+      if (blocked) throw this._recoveryFailureError(opts.sessionKey, blocked);
       if (this.cleanupFailures.has(opts.sessionKey)) throw this.cleanupFailures.get(opts.sessionKey);
       operation.started = true;
       return this.execute({ ...opts, processOwner: owner, signal: controller.signal }, oneShot, action);
@@ -380,6 +402,43 @@ class AgentRuntime {
 
   reset(sessionKey) { return this._drain(sessionKey, true); }
 
+  invalidateSession(sessionKey, { reason = 'CONTEXT_WINDOW_EXCEEDED', runId = null } = {}) {
+    if (this.closed) return Promise.reject(new Error('智能体运行时已关闭'));
+    if (typeof sessionKey !== 'string' || !sessionKey) return Promise.reject(new Error('没有指定 sessionKey'));
+    const previous = this.invalidations.get(sessionKey) || Promise.resolve();
+    const work = previous.catch(() => {}).then(() => this._invalidateSession(sessionKey, { reason, runId }));
+    const tail = work.catch(() => {}).finally(() => { if (this.invalidations.get(sessionKey) === tail) this.invalidations.delete(sessionKey); });
+    this.invalidations.set(sessionKey, tail);
+    return work;
+  }
+
+  async _invalidateSession(sessionKey, { reason, runId }) {
+    if (this.drains.has(sessionKey)) await this.drains.get(sessionKey).catch(() => {});
+    if ([...this.operations].some(operation => operation.key === sessionKey)) {
+      throw Object.assign(new Error('该会话仍有活动轮次，尚未失效原生接续'), { code: 'CONTEXT_RECOVERY_BUSY' });
+    }
+    const saved = this.saved[sessionKey], state = this.sessions.get(sessionKey);
+    const previousSessionId = saved?.sessionId || state?.sessionId || null;
+    if (!saved && !state) return { ok: true, alreadyDetached: true, sessionKey, reason, runId, previousSessionId: null, persistence: 'not-needed' };
+    if (saved) {
+      delete this.saved[sessionKey];
+      try { this.persist(); }
+      catch (error) {
+        this.saved[sessionKey] = saved;
+        this.recoveryFailures.set(sessionKey, { previousSessionId, reason, runId, failedAt: new Date().toISOString() });
+        throw Object.assign(new Error('上下文恢复未能写入会话索引；未声称已切换新会话'), {
+          code: 'CONTEXT_RECOVERY_PERSIST_FAILED', cause: error, sessionKey, previousSessionId });
+      }
+    }
+    this.recoveryFailures.delete(sessionKey);
+    if (state) {
+      try { await state.client.close(); } catch (_) {}
+      this.sessions.delete(sessionKey);
+    }
+    return { ok: true, alreadyDetached: false, sessionKey, reason, runId, previousSessionId,
+      persistence: this.file ? 'confirmed' : 'not-needed' };
+  }
+
   _drain(sessionKey, forget) {
     if (this.drains.has(sessionKey)) return this.drains.get(sessionKey);
     const work = (async () => {
@@ -405,6 +464,7 @@ class AgentRuntime {
         delete this.saved[sessionKey];
         try { this.persist(); }
         catch (error) { if (saved) this.saved[sessionKey] = saved; throw error; }
+        this.recoveryFailures.delete(sessionKey);
       }
       this.sessions.delete(sessionKey);
       this.processOwners.delete(sessionKey);

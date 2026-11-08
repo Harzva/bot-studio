@@ -5,7 +5,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright-core');
 const { seed } = require('./settings-renderer-fixture.cjs');
-const { appAction } = require('./ui-helpers');
 const source = path.resolve(__dirname, '..');
 const releaseVersion = JSON.parse(fs.readFileSync(path.join(source, 'package.json'), 'utf8')).version;
 const evidence = process.env.OPENBOT_ACCOUNT_SIDEBAR_EVIDENCE;
@@ -75,10 +74,10 @@ async function scenario(browser, language) {
   const method = key => menu.locator('[data-account-action=' + JSON.stringify(key) + ']');
   const destinations = [
     ['#btn-cloud', '#cloud-mask', '#cloud-close'],
-    ['#btn-agents', '#agent-mask', '#agent-close'],
-    ['#btn-settings', '#set-mask', '#set-close']
+    ['#btn-agents', '#agent-mask', '#agent-close']
   ];
   const entry = id => menu.locator(id);
+  const settingsButton = page.locator('#app-rail #btn-settings');
   const control = key => modal.locator('[data-pa-key=' + JSON.stringify(key) + ']');
   const currentState = state => account.and(page.locator('[data-account-state=' + JSON.stringify(state) + ']')).waitFor({ state: 'visible' });
   const inputs = action => page.evaluate(action => window.sidebarFixture.calls.filter(call => call.action === action).map(call => call.input), action);
@@ -118,26 +117,29 @@ async function scenario(browser, language) {
     }
     assert.equal(await page.locator('#menu-cloud,#menu-agents,#menu-app-settings').count(), 0,
       'App entries must not also live in the header More menu');
-    await focused(entry('#btn-settings'));
-    await page.keyboard.press('ArrowUp'); await focused(entry('#btn-agents'));
+    await focused(entry('#btn-agents'));
     await page.keyboard.press('ArrowUp'); await focused(entry('#btn-cloud'));
     await page.keyboard.press('Escape'); await menu.waitFor({ state: 'hidden' }); await assertFooterFocus();
     assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+    assert.equal(await settingsButton.count(), 1, 'Settings entry must exist once at the bottom of the app rail');
+    assert.equal(await entry('#btn-settings').count(), 0, 'Settings must not be duplicated in the account menu');
     for (const [id, surface, close] of destinations) {
       assert.equal(await page.locator(id).isVisible(), false, 'App entry is visible outside the footer menu: ' + id);
       await trigger.press('Enter');
-      if (state === 'signed-out' && id === '#btn-settings') {
-        await appAction(page, id); // Already-open menus must not be toggled closed by the shared helper.
-      } else {
-        await entry(id).focus(); await focused(entry(id));
-        await page.keyboard.press('Enter');
-      }
+      await entry(id).focus(); await focused(entry(id));
+      await page.keyboard.press('Enter');
       await page.locator(surface).waitFor({ state: 'visible' });
       await menu.waitFor({ state: 'hidden' });
       await page.locator(close).click();
       await page.locator(surface).waitFor({ state: 'hidden' });
       await assertFooterFocus();
     }
+    assert.equal(await settingsButton.isVisible(), true, 'Settings must stay reachable without opening the account menu');
+    await settingsButton.click();
+    await page.locator('#set-mask').waitFor({ state: 'visible' });
+    await page.locator('#set-close').click();
+    await page.locator('#set-mask').waitFor({ state: 'hidden' });
+    await focused(settingsButton);
     assert.deepEqual(await navigationEffects(), before, 'App navigation unexpectedly invoked account or business actions');
   }
   const capture = label => evidence && page.screenshot({ path: path.join(evidence, language + '-' + label + '.png') });
@@ -193,7 +195,8 @@ async function scenario(browser, language) {
   try {
     await currentState('signed-out');
     assert.equal(await sidebar.locator('.ob-sidebar-brand #app-ver').innerText(), 'v' + releaseVersion);
-    assert.equal(await sidebar.locator('#btn-cloud:visible,#btn-agents:visible,#btn-settings:visible').count(), 0);
+    assert.equal(await sidebar.locator('#btn-cloud:visible,#btn-agents:visible').count(), 0);
+    assert.equal(await settingsButton.isVisible(), true);
     assert.ok(await sidebar.locator('#bot-list .bot-select').count() >= 1);
     const handle = page.locator('#sidebar-resize-handle');
     async function dragTo(width) {
@@ -291,8 +294,8 @@ async function scenario(browser, language) {
 
     await trigger.press('Enter');
     await focused(method('account'));
-    await page.keyboard.press('End'); await focused(entry('#btn-settings'));
-    for (const loc of [entry('#btn-agents'), entry('#btn-cloud'), method('logout')]) {
+    await page.keyboard.press('End'); await focused(entry('#btn-agents'));
+    for (const loc of [entry('#btn-cloud'), method('logout')]) {
       await page.keyboard.press('ArrowUp'); await focused(loc);
     }
     await page.keyboard.press('Enter');
@@ -344,8 +347,8 @@ async function scenario(browser, language) {
     await focused(trigger);
 
     await trigger.press('ArrowUp');
-    await focused(entry('#btn-settings'));
-    for (const loc of [entry('#btn-agents'), entry('#btn-cloud'), method('logout')]) {
+    await focused(entry('#btn-agents'));
+    for (const loc of [entry('#btn-cloud'), method('logout')]) {
       await page.keyboard.press('ArrowUp'); await focused(loc);
     }
     await page.keyboard.press('Enter');

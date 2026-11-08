@@ -101,6 +101,14 @@ test('onboard is idempotent and preserves the original primary, data, permission
   assert.equal(x.state().agentWorkspaceRevision, 1);
 });
 
+test('Codex capability scope is the bound credential context and multi-home is unknown', async t => {
+  const x = fixture(t); await x.service.onboard();
+  const codex = x.bot('codex'), kimi = x.bot('kimi');
+  assert.equal(x.service.codexCapabilityScope(codex), x.service.workspace.contextKey('codex'));
+  assert.equal(x.service.codexCapabilityScope(kimi), null);
+  assert.equal(x.service.codexCapabilityScope({ ...codex, executorBinding: { ...codex.executorBinding, codexHomeId: 'home-fixture' } }), null);
+});
+
 test('first onboarding reads Codex capabilities and quota once without running a task or changing existing Bots', async t => {
   const x = fixture(t); let inspections = 0;
   x.setInspector(async () => {

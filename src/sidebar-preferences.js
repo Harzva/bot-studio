@@ -26,6 +26,10 @@ function normalizeSidebarPreferences(source = {}, { partial = false } = {}) {
     if (!SIDEBAR_NAVIGATION_MODES.includes(source.sidebarNavigationMode)) invalid('sidebarNavigationMode');
     result.sidebarNavigationMode = source.sidebarNavigationMode;
   } else if (!partial) result.sidebarNavigationMode = 'focused';
+  if (Object.hasOwn(source, 'workspacePerspectiveExperiment')) {
+    if (typeof source.workspacePerspectiveExperiment !== 'boolean') invalid('workspacePerspectiveExperiment');
+    result.workspacePerspectiveExperiment = source.workspacePerspectiveExperiment;
+  } else if (!partial) result.workspacePerspectiveExperiment = false;
   return result;
 }
 
