@@ -40,7 +40,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     appBundleId: 'app.openbot.desktop', appVersion: JSON.parse(fs.readFileSync(path.join(snapshot, 'package.json'))).version,
     asar: desktopAsarOptions, prune: false,
     ...(electronZipDir ? { electronZipDir } : {}),
-    ignore: ['^/dist', '^/scripts', '^/build/', '^/test', '^/docs', '^/work', '^/outputs', '^/\\.git', '\\.DS_Store'],
+    ignore: ['^/dist', '^/scripts', '^/build/', '^/test', '^/docs', '^/work', '^/outputs', '^/\\.git', '^/desktop-pruning\\.json$', '\\.DS_Store'],
     afterCopy: [preserveTeamLock(snapshot)],
   });
   console.log('Wrote new app to: ' + outputs.join(', '));

@@ -31,7 +31,10 @@ function productionFingerprint(base = root) {
     };
     visit(name);
   }
-  return { productionDependencies, productionFiles,
+  const receipt = path.join(base, require('../src/desktop-package-policy').RECEIPT);
+  const desktopPruning = fs.existsSync(receipt) ? require('../src/desktop-package-policy').validateReceipt(JSON.parse(fs.readFileSync(receipt)), lock) : undefined;
+  if (desktopPruning) require('../src/desktop-package-policy').verifyPrunedDistribution(desktopPruning, lock, productionFiles, [], base);
+  return { productionDependencies, productionFiles, ...(desktopPruning ? { desktopPruning } : {}),
     productionSha256: hash(JSON.stringify({ productionDependencies, productionFiles })) };
 }
 if (require.main === module) {

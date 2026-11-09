@@ -1,9 +1,0 @@
-{
-  "name": "@openbot/dsh-superterminal",
-  "version": "0.1.0-openbot.2",
-  "private": true,
-  "license": "MIT",
-  "description": "OpenBot scoped local PTY adapter derived from DSH SuperTerminal",
-  "upstreamVersion": "0.1.0-alpha.18",
-  "main": "scoped-core.mjs"
-}

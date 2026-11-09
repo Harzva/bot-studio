@@ -5,6 +5,7 @@ const fs = require('fs'), path = require('path'), os = require('os'), crypto = r
 const { spawn } = require('child_process');
 const { NodeClient, normalizeUrl } = require('./remote');
 const { readJson, writeJson } = require('./persistence');
+const { inventoryVendor, readVendorLayout } = require('./cloud-vendor-layout');
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const sameOrigin = (a,b) => {try{return !!a&&!!b&&new URL(a).origin===new URL(b).origin;}catch{return false;}};
 const quote = value => "'" + String(value).replace(/'/g,"'\\''") + "'";
@@ -99,16 +100,46 @@ class CloudOnboarding {
   async payload() {
     const temp=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-node-source-'));fs.chmodSync(temp,0o700);const stage=path.join(temp,'source');fs.mkdirSync(stage);
     const files={};
-    const copy=(source,name)=>{const s=fs.lstatSync(source);if(s.isSymbolicLink())fail('安装源码不能包含符号链接');if(s.isDirectory()){fs.mkdirSync(path.join(stage,name),{recursive:true});for(const child of fs.readdirSync(source).sort())copy(path.join(source,child),path.posix.join(name,child));}else if(s.isFile()){const b=fs.readFileSync(source);fs.mkdirSync(path.dirname(path.join(stage,name)),{recursive:true});fs.writeFileSync(path.join(stage,name),b);files[name]=hash(b);}};
-    for(const name of ['src','node','desktop-runtime'])copy(path.join(this.root,name),name);
-    for(const name of ['LICENSE','THIRD_PARTY_LICENSES.txt'])copy(path.join(this.root,name),name);
-    copy(path.join(this.resources,'npm-package.json'),'package.json');copy(path.join(this.resources,'npm-lock.json'),'package-lock.json');copy(path.join(this.resources,'node'),'deploy/node');copy(path.join(this.resources,'desktop'),'deploy/desktop');copy(path.join(this.resources,'vendor'),'vendor');
-    // BSD tar otherwise emits AppleDouble files for macOS provenance xattrs,
-    // which are not source files and must not enter the verified manifest.
-    const archive=path.join(temp,'source.tgz'),metadata=process.platform==='darwin'?['--no-mac-metadata','--no-xattrs']:[];
-    const made=await this.run('/usr/bin/tar',[...metadata,'-czf',archive,'-C',stage,'.'],{timeout:30000});if(made.code!==0)fail('无法打包节点源码');
-    const bytes=fs.readFileSync(archive),digest=hash(bytes),version=JSON.parse(this.resource('npm-package.json')).version;
-    return {temp,bytes,files,archiveSha256:digest,release:version+'-'+digest.slice(0,12)};
+    const stageFile=(name,bytes,digest=hash(bytes))=>{
+      const target=path.join(stage,name);fs.mkdirSync(path.dirname(target),{recursive:true});
+      fs.writeFileSync(target,bytes);files[name]=digest;
+    };
+    const copy=(source,name)=>{
+      const stat=fs.lstatSync(source);
+      if(stat.isDirectory()){
+        fs.mkdirSync(path.join(stage,name),{recursive:true});
+        for(const child of fs.readdirSync(source).sort())copy(path.join(source,child),path.posix.join(name,child));
+      }else if(stat.isFile())stageFile(name,fs.readFileSync(source));
+      else fail('安装源码只能包含普通文件和目录');
+    };
+    try {
+      let pkg;
+      try {
+        const layout=readVendorLayout(this.resources);
+        copy(path.join(this.resources,'npm-package.json'),'package.json');
+        copy(path.join(this.resources,'npm-lock.json'),'package-lock.json');
+        pkg=JSON.parse(fs.readFileSync(path.join(stage,'package.json'),'utf8'));
+        const lock=JSON.parse(fs.readFileSync(path.join(stage,'package-lock.json'),'utf8'));
+        const actual=inventoryVendor(this.root,pkg,lock,stageFile);
+        if(actual.fileCount!==layout.fileCount||actual.vendorSha256!==layout.vendorSha256) {
+          throw new Error('Cloud vendor inventory does not match the bundled files');
+        }
+      }catch(error){
+        fail('本机云端部署资源不完整或已变更，请重新安装 OpenBot。'+error.message,'CLOUD_VENDOR_RESOURCES');
+      }
+      for(const name of ['src','node','desktop-runtime'])copy(path.join(this.root,name),name);
+      for(const name of ['LICENSE','THIRD_PARTY_LICENSES.txt'])copy(path.join(this.root,name),name);
+      copy(path.join(this.resources,'node'),'deploy/node');copy(path.join(this.resources,'desktop'),'deploy/desktop');
+      // BSD tar otherwise emits AppleDouble files for macOS provenance xattrs,
+      // which are not source files and must not enter the verified manifest.
+      const archive=path.join(temp,'source.tgz'),metadata=process.platform==='darwin'?['--no-mac-metadata','--no-xattrs']:[];
+      const made=await this.run('/usr/bin/tar',[...metadata,'-czf',archive,'-C',stage,'.'],{timeout:30000});if(made.code!==0)fail('无法打包节点源码');
+      const bytes=fs.readFileSync(archive),digest=hash(bytes);
+      return {temp,bytes,files,archiveSha256:digest,release:pkg.version+'-'+digest.slice(0,12)};
+    } catch(error) {
+      fs.rmSync(temp,{recursive:true,force:true});
+      throw error;
+    }
   }
   async deploy(request={}) {
     this.assertOpen();const plan=this.plans.get(request.planId);

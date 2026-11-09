@@ -64,6 +64,7 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
   if (JSON.stringify(embedded.uiBaseline) !== JSON.stringify(build.uiBaseline)) {
     throw new Error('Packaged UI baseline record does not match this build');
   }
+  if (JSON.stringify(embedded.desktopPruning) !== JSON.stringify(build.desktopPruning)) throw new Error('Packaged desktop pruning record does not match this build');
   if (!build.productionDependencies || !build.productionFiles || !build.productionSha256) {
     throw new Error('Missing production dependency manifest; rebuild before releasing');
   }
@@ -123,6 +124,8 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
     if (hash(asar.extractFile(archive, name)) !== digest) throw new Error('Packaged dependency digest mismatch: ' + name);
   }
   const entries = asar.listPackage(archive).map((name) => name.replace(/^\//, ''));
+  if (build.files['src/desktop-package-policy.js'] && !build.desktopPruning) throw new Error('Missing desktop pruning receipt; rebuild before releasing');
+  const desktopPruning = build.desktopPruning ? require('../src/desktop-package-policy').verifyPrunedDistribution(build.desktopPruning, lock, build.productionFiles, entries, archive + '.unpacked') : undefined;
   for (const name of entries) {
     // Upstream dependencies can contain tests; only first-party development/data
     // directories are forbidden. Every dependency package must be in the manifest.
@@ -138,7 +141,7 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
     }
   }
   return { dependencyCount: Object.keys(build.productionDependencies).length, productionSha256: build.productionSha256,
-    ...(dshRuntime ? { dshRuntime } : {}), ...(codexHome ? { codexHome } : {}) };
+    ...(dshRuntime ? { dshRuntime } : {}), ...(codexHome ? { codexHome } : {}), ...(desktopPruning ? { desktopPruning } : {}) };
 }
 
 async function main() {
