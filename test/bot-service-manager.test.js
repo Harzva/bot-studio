@@ -188,6 +188,32 @@ test('native manager publishes a private capability once; live API/MCP share rec
   assert.equal(afterRestart.body.duplicate, true); assert.equal(afterRestart.body.request.id, first.body.request.id); assert.equal(f.calls.length, 3);
 });
 
+test('MCP validates service tool schemas and rejects invalid submits without model access', options, async t => {
+  const f = await fixture(t), publication = await f.publish(), grant = await f.grant(publication);
+  await f.manager.start();
+  const client = await f.mcp(publication, grant.token);
+  const { tools } = await client.listTools();
+  const schema = tools.find(tool => tool.name === 'openbot_submit').inputSchema;
+  assert.equal(schema.type, 'object');
+  assert.ok(schema.required.includes('text'));
+  for (const args of [
+    { request_id: 'invalid-empty', conversation_id: 'validation', text: '' },
+    { request_id: 'invalid-type', conversation_id: 'validation', text: 42 },
+    { request_id: 'invalid-missing', conversation_id: 'validation' },
+  ]) {
+    const result = await client.callTool({ name: 'openbot_submit', arguments: args });
+    assert.equal(result.isError, true, JSON.stringify(result));
+  }
+  assert.equal(f.calls.length, 0);
+  const submitted = await f.call(client, 'openbot_submit', {
+    request_id: 'valid-after-rejections', conversation_id: 'validation', text: 'VALID_SCHEMA_REQUEST',
+  });
+  const done = await f.done(grant.token, '/v1/bots/' + publication, submitted.request.id);
+  assert.equal(done.request.status, 'done');
+  assert.match(done.request.text, /FIXTURE_RESULT: VALID_SCHEMA_REQUEST/);
+  assert.equal(f.calls.length, 1);
+});
+
 test('revoking a caller cancels a real in-flight model request and blocks existing MCP authority', options, async t => {
   const f = await fixture(t), pub = await f.publish(), root = '/v1/bots/' + pub;
   const alice = await f.grant(pub), bob = await f.grant(pub, 'Bob'); await f.manager.start();

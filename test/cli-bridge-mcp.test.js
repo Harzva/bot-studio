@@ -56,6 +56,34 @@ test('mcp server exposes exactly the four bridge tools', { ...options }, async t
     ['openbot_bots', 'openbot_cancel', 'openbot_dispatch', 'openbot_task']);
 });
 
+test('MCP argument validation rejects malformed requests before bridge dispatch', options, async t => {
+  let bridgeCalls = 0;
+  const server = createOpenBotMcpServer({ client: { call: async () => {
+    bridgeCalls++;
+    throw new Error('invalid arguments reached the bridge');
+  } } });
+  const client = new Client({ name: 'bridge-validation-test', version: '1.0.0' });
+  t.after(async () => { await client.close(); await server.close(); });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  const { tools } = await client.listTools();
+  const schema = tools.find(tool => tool.name === 'openbot_dispatch').inputSchema;
+  assert.deepEqual([...schema.required].sort(), ['bot', 'text']);
+  assert.equal(schema.properties.text.minLength, 1);
+  assert.equal(schema.properties.text.maxLength, 20000);
+  for (const args of [
+    { bot: '', text: 'x' }, { bot: 'Lily', text: 7 }, { bot: 'Lily', text: '' },
+    { bot: 'Lily', text: 'x'.repeat(20001) },
+    { bot: 'Lily', text: 'x', waitSeconds: 0 },
+    { bot: 'Lily', text: 'x', waitSeconds: 1.5 },
+    { bot: 'Lily', text: 'x', waitSeconds: 3601 },
+  ]) {
+    const result = await client.callTool({ name: 'openbot_dispatch', arguments: args });
+    assert.equal(result.isError, true);
+  }
+  assert.equal(bridgeCalls, 0);
+});
+
 test('openbot_bots lists bots with availability reasons', { ...options }, async t => {
   const { client } = await fixture(t);
   const result = await client.callTool({ name: 'openbot_bots', arguments: {} });
