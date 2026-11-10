@@ -39,11 +39,12 @@ const LIMIT = 8 * 1024 * 1024;
 // necessarily rewrites renderer/ui-baseline.json, which IS inside the fingerprint, so this value can
 // never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
+// WeChat account UI visually reviewed against isolated renderer evidence.
 const APPROVED = Object.freeze({
-  "id": "openbot-1.0.32-group-pets-r23",
-  "uiSourceCommit": "a20b77da078313e2ccad32fa06a561a336dcb884",
-  "kernelSourceCommit": "a20b77da078313e2ccad32fa06a561a336dcb884",
-  "installedSourceSha256": "7966fb718d826eeaeda4b19bfc111619d5df8bae698da0df0fb6d3655f72efc2"
+  "id": "openbot-1.0.32-wechat-account-r24",
+  "uiSourceCommit": "b111f7abd803a0505997eeb2a5f7f63b3cce4a1e",
+  "kernelSourceCommit": "b111f7abd803a0505997eeb2a5f7f63b3cce4a1e",
+  "installedSourceSha256": "a4a3430805230f4efa7f768a237cc7bb4f31c36cfb316ed57eff2663a5279465"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
