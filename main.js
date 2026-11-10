@@ -6109,6 +6109,9 @@ function registerIpc() {
     return result;
   }));
   handle('executors:switch', (_event, request) => workspaceRequest(async () => {
+    if (request?.botId && board?.list().some(task => task.botId === request.botId && ['queued', 'running'].includes(task.status))) {
+      throw Object.assign(new Error('该 Bot 当前仍有运行中或排队中的任务，请等待完成或取消后再切换执行器。'), { code: 'EXECUTOR_BUSY' });
+    }
     const result = await executorService.switch(request);
     sendWorkbench('state:changed', currentState);
     return result;
@@ -8418,7 +8421,7 @@ app.whenReady().then(async () => {
     },
     executeNative: options => options.sessionKey ? agentRuntime.run(options) : agents.runAgent(options),
     isBusy: hostBotId => Array.from(streams.values()).some(stream => stream.botId === hostBotId) ||
-      toolRuns.has(hostBotId) || healthChecks.has(hostBotId) || !!board?.list().some(task => task.botId === hostBotId && ['queued', 'running'].includes(task.status))
+      toolRuns.has(hostBotId) || healthChecks.has(hostBotId) || !!board?.list().some(task => task.botId === hostBotId && task.status === 'running')
   });
 
   // 派单：执行层跑在 bot 自己的工作目录，结果回写会话
