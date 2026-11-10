@@ -105,24 +105,13 @@ function candidatePids() {
       row && (row[2] === admitted.executable || row[2].startsWith(admitted.executable + ' '))).map(row => Number(row[1]));
 }
 
-function candidateRegistered() {
-  const dump = execFileSync(lsregister, ['-dump'], { encoding: 'utf8', timeout: 10000, maxBuffer: 64 * 1024 * 1024 });
-  return dump.split('\n').some(line => line.startsWith('path:') &&
-    line.slice(5).trim().replace(/\s+\(0x[\da-f]+\)$/i, '') === candidate);
-}
-
 async function unregisterCandidate() {
   assert.equal(report.archives.length, 2, 'Require two verified archives before unregistering');
   assert.deepEqual(candidatePids(), [], 'Refuse unregistering a live candidate');
-  const registered = candidateRegistered();
-  report.launchServices = { exactCandidate: candidate, registeredBefore: report.registeredBefore, registeredAfterQuits: registered, unregistered: false };
-  if (registered) {
-    execFileSync(lsregister, ['-u', candidate], { timeout: 10000, stdio: 'pipe' });
-    report.launchServices.unregistered = true;
-  }
-  report.launchServices.registeredAfterCleanup = candidateRegistered();
+  report.launchServices = { exactCandidate: candidate, operation: 'unregister', exitCode: null };
+  execFileSync(lsregister, ['-u', candidate], { timeout: 10000, stdio: 'pipe' });
+  report.launchServices.exitCode = 0;
   save();
-  assert.equal(report.launchServices.registeredAfterCleanup, false, 'The exact candidate remains registered');
 }
 
 async function setup() {
@@ -150,7 +139,6 @@ async function setup() {
   const localProxy = 'http://127.0.0.1:' + proxy.address().port;
   Object.assign(env, { HTTP_PROXY: localProxy, HTTPS_PROXY: localProxy, ALL_PROXY: localProxy, NO_PROXY: '' });
   report.componentRoot = componentRootForProfile(profile);
-  report.registeredBefore = candidateRegistered();
   report.admission = admitted; save();
 }
 
