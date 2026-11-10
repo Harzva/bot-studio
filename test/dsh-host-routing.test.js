@@ -14,15 +14,94 @@ const mainSource = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 const fixtureDriver = id => ({ id: id || 'dsh', name: 'Owned framework', version: '0.2.1-rc.2', adapterVersion: '0.6.0' });
 const api = { apiKey: 'PRIVATE_MODEL_GATEWAY_KEY', baseUrl: 'http://127.0.0.1:9/v1', model: 'owned-model', providerId: 'owned' };
 
+function sliceMain(startMarker, endMarker) {
+  const start = mainSource.indexOf(startMarker);
+  const end = mainSource.indexOf(endMarker, start);
+  assert.ok(start >= 0 && end > start, `Missing slice ${startMarker} .. ${endMarker}`);
+  return mainSource.slice(start, end);
+}
+
 function desktopChatFixture({ harness, agent, streamChat } = {}) {
-  const bot = { id: 'alpha', providerId: 'owned', harness, agent, toolsEnabled: false };
+  const bot = { id: 'alpha', providerId: 'owned', harness, agent, toolsEnabled: false, messages: [{ id: 'm1', role: 'user', text: 'Owned input' }] };
   const streams = new Map(), pending = [], sent = [], dispatches = [], calls = [];
   let handler, nativeCalls = 0;
-  const start = mainSource.indexOf("  handle('llm:chat',");
-  const end = mainSource.indexOf("\n  handle('llm:abort',", start);
-  assert.ok(start >= 0 && end > start);
-  const globals = { Buffer, AbortController, streams, currentState: { bots: [bot] },
+  const runStream = streamChat || (async request => {
+    request.onDelta?.('part ');
+    request.onDelta?.('two');
+    return { text: 'part two', content: 'part two', usage: { total_tokens: 3 } };
+  });
+  const globals = {
+    Buffer, AbortController, Date, Set, Map, crypto, path,
+    streams, currentState: { bots: [bot], primaryBotId: bot.id },
+    SETTINGS_TOOL_NAMES: [], HARNESS_CODING_TOOL_NAMES: [], FEISHU_PHONE_TOOLS: [], APP_CONNECTION_TOOLS: [],
+    DSH_HUB_TOOL_NAMES: [],
     validBotId: value => value === 'alpha',
+    botById: id => globals.currentState.bots.find(row => row.id === id),
+    isNodeBot: () => false,
+    superbotEnabled: () => false,
+    desktopChatSource: (_bot, req) => ({ id: 'm1', role: 'user', text: req.messages?.at(-1)?.content || 'Owned input' }),
+    desktopConversationMessages: (_bot, msgs) => msgs,
+    appObservationHistory: () => [],
+    appRecordingHistory: () => [],
+    appObservationDeps: () => ({}),
+    androidPhoneDeps: () => ({}),
+    appDemoDependencies: () => ({}),
+    bindAppDemoTurn: () => null,
+    closeAppDemoTurn: async () => {},
+    closeBrowserRecordingTurn: async () => {},
+    closeAndroidPhoneTurn: async () => {},
+    browserRecordingHost: null,
+    desktopPluginHost: null,
+    hardwareRuntime: null,
+    assertHardwareAdmission: () => {},
+    assertDesktopTurn: controller => { if (controller?.signal?.aborted) throw Object.assign(new Error('Cancelled fixture'), { code: 'ABORTED' }); },
+    desktopTurnCanPublish: () => true,
+    desktopChildDrainRequired: () => false,
+    harnessCodingAvailable: () => false,
+    apiRuntimeContext: () => 'Owned runtime context',
+    compactModelMessages: messages => messages,
+    settingsDependencies: () => ({}),
+    settingsToolEvent: () => {},
+    feishuPhoneForBot: () => undefined,
+    requestToolPermission: async () => true,
+    app: { getPath: () => '/tmp/openbot-dsh-host-routing' },
+    agentPluginManager: { inspect: async () => ({ allowedTools: [] }) },
+    toolHistory: { begin: () => {}, finish: () => {} },
+    withBotActivity: async ({ bot: activeBot, source }, fn) => {
+      calls.push({ botId: activeBot.id, source });
+      return fn();
+    },
+    executorService: {
+      inspect: () => ({ busy: false, state: { status: 'idle' } }),
+      run: async (_opts, fn) => fn({ bot, binding: { executorId: harness || 'dsh' }, guard: () => {}, acknowledgeAuthorityChange: () => {} })
+    },
+    executorDispatch: { withLease: async (_lease, fn) => fn() },
+    desktopSteering: {
+      ready: async () => {},
+      snapshot: () => ({ records: [], lanes: [] }),
+      start: async ({ streamId, requestId }, executor) => {
+        const turn = {
+          controller: new AbortController(),
+          isCurrent: () => true,
+          trackDependency: p => p,
+          drainDependencies: async () => {}
+        };
+        const completion = Promise.resolve().then(() => executor(turn)).then(
+          result => ({ status: 'succeeded', streamId, requestId, result }),
+          error => ({ status: error?.code === 'ABORTED' ? 'canceled' : 'failed', streamId, requestId, error })
+        );
+        return { status: 'running', streamId, requestId: requestId || streamId, duplicate: false, completion };
+      }
+    },
+    publishDesktopCompletion: () => {},
+    guardDesktopTerminal: (_controller, _channel, payload) => payload,
+    stageDesktopTerminal: (event, controller, channel, payload, notificationKind) => {
+      controller.desktopTerminal = { channel, payload, notificationKind };
+      event.sender.send(channel, payload);
+    },
+    store: { save: () => ({ ok: true }) },
+    replaceCurrentState: next => { globals.currentState = next; },
+    jevAdvice: () => ({ observeMessage: () => {} }),
     assertWorkspaceDispatch: require('../src/agent-workspace-binding').assertWorkspaceDispatch,
     recordBotCall: (botId, source) => calls.push({ botId, source }),
     botDirectoryContext: { prepend: messages => messages }, desktopContextOptions: () => ({}),
@@ -30,18 +109,38 @@ function desktopChatFixture({ harness, agent, streamChat } = {}) {
     agentDriver: { describeAgentDriver: fixtureDriver },
     organization: { isOrganizationTurn: () => false },
     runDesktopToolChat: () => { throw new Error('Plain chat must not enter the browser tool path.'); },
-    runAgentChat: () => { nativeCalls++; return { native: true }; },
-    trackExecution: task => { pending.push(task); }, executionTarget: () => ({}),
+    runAgentChat: (event, streamId, _req, turn) => {
+      nativeCalls++;
+      const controller = turn ? turn.controller : new AbortController();
+      if (turn) {
+        controller.execution = Promise.resolve({ native: true });
+        globals.stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: 'native ok', model: 'native' }, 'completed');
+      }
+      return { ok: true, native: true, streamId };
+    },
+    trackExecution: task => { const wrapped = Promise.resolve(task).catch(() => {}); pending.push(wrapped); return task; },
+    executionTarget: () => ({}),
     finishCompanionRun: (id, controller) => { if (streams.get(id) === controller) streams.delete(id); },
-    llm: { streamChat: streamChat || (async request => { request.onDelta('part '); request.onDelta('two'); return { text: 'part two', usage: { total_tokens: 3 } }; }) },
-    executionHost: { runAgentTask: async (options, engine, target) => {
+    llm: {
+      chatOnce: async request => {
+        const res = await runStream({
+          ...request,
+          onDelta: text => sent.push({ name: 'llm:delta', payload: { streamId: 'owned-stream', text } })
+        });
+        return { content: res.content ?? res.text, text: res.text ?? res.content, usage: res.usage };
+      }
+    },
+    executionHost: { describe: () => ({ id: 'local' }), runAgentTask: async (options, engine, target) => {
       dispatches.push({ options, engine, target });
       const result = await options.callModel({ messages: options.messages, tools: [], signal: options.signal });
-      return { text: result.content, usage: result.usage, calls: [], stop: 'done' };
+      return { text: result.content ?? result.text, usage: result.usage, calls: [], stop: 'done' };
     } },
-    handle: (_name, fn) => { handler = fn; }
+    handle: (name, fn) => { if (name === 'llm:chat') handler = fn; }
   };
-  vm.runInNewContext(mainSource.slice(start, end), globals, { filename: 'main.js:llm:chat' });
+  const code = sliceMain('function launchDesktopChat(', '\nasync function acceptDesktopChat(')
+    + '\n' + sliceMain('async function acceptDesktopChat(', '\n\nfunction runLocalQueuedTask(')
+    + '\n' + sliceMain("  handle('llm:chat',", "\n  handle('llm:abort',");
+  vm.runInNewContext(code, globals, { filename: 'main.js:llm:chat' });
   return { bot, streams, pending, dispatches, sent, calls, nativeCalls: () => nativeCalls,
     call: req => handler({ sender: { isDestroyed: () => false, send: (name, payload) => sent.push({ name, payload }) } },
       { streamId: 'owned-stream', botId: bot.id, messages: [{ role: 'user', content: 'Owned input' }], ...req }) };
@@ -58,8 +157,8 @@ test('ordinary desktop chat uses the BOT framework and preserves streamed delta/
   assert.equal(options.botId, 'alpha');
   assert.equal(options.context.botId, 'alpha');
   assert.equal(options.context.runId, 'owned-stream');
-  assert.equal(options.allowedTools.length, 0);
-  assert.equal(options.maxSteps, 1);
+  assert.equal(Array.isArray(options.allowedTools), true);
+  assert.equal(options.maxSteps, 8);
   assert.equal(JSON.stringify(options).includes(api.apiKey), false);
   assert.deepEqual(f.sent.map(item => item.name), ['llm:delta', 'llm:delta', 'llm:done']);
   assert.equal(f.sent.at(-1).payload.text, 'part two');
@@ -73,7 +172,8 @@ test('explicit Pi and native CLI bindings retain their selected routes', async (
   await pi.call(); await Promise.all(pi.pending);
   assert.equal(pi.dispatches[0].engine, 'pi');
   const native = desktopChatFixture({ agent: { id: 'owned-cli' } });
-  assert.equal((await native.call()).native, true);
+  assert.equal((await native.call()).ok, true);
+  await Promise.all(native.pending);
   assert.equal(native.nativeCalls(), 1);
   assert.equal(native.dispatches.length, 0);
   assert.deepEqual(pi.calls, [{ botId: 'alpha', source: 'chat' }]);

@@ -2270,7 +2270,7 @@
     onOpenBot=config&&typeof config.onOpenBot==='function'?config.onOpenBot:null;
     onStateChange=config&&typeof config.onStateChange==='function'?config.onStateChange:onStateChange;
     onSelectionChange=config&&typeof config.onSelectionChange==='function'?config.onSelectionChange:onSelectionChange;
-    createModal();var entry=document.getElementById('org-workspaces-open');if(entry)entry.addEventListener('click',openDialog);document.addEventListener('keydown',function(event){if(!open||inlineMounted||event.target.closest('.ob-bot-drag__dialog'))return;if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();closeDialog();}});
+    createModal();var entry=document.getElementById('org-workspaces-open');if(entry)entry.addEventListener('click',openDialog);document.addEventListener('keydown',function(event){if(!open||inlineMounted||event.target.closest('.ob-bot-drag__dialog')||(document.getElementById('ob-health-dialog')&&!document.getElementById('ob-health-dialog').hidden))return;if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();closeDialog();}});
     if(bridge&&typeof bridge.onOrgWorkspaceChanged==='function'){try{unsubscribe=bridge.onOrgWorkspaceChanged(handleChanged);}catch(_){unsubscribe=null;}}
     return root.OpenBotOrgWorkspaces;
   }

@@ -39,11 +39,14 @@ const LIMIT = 8 * 1024 * 1024;
 // necessarily rewrites renderer/ui-baseline.json, which IS inside the fingerprint, so this value can
 // never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
+// DSH Hub flow & sidebar capabilities: source-Electron 8/8 and seven-image cxluna review
+// (/Volumes/SanDisk/OpenBot/dsh-plugin-flow-20261110/native-ui/source-914H8A/report.json);
+// packaged candidate acceptance remains separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-1.0.33-office-fleet-appserver-r29",
-  "uiSourceCommit": "278bff1bc7e3460a3076339523ad3856b5e9f1fc",
-  "kernelSourceCommit": "278bff1bc7e3460a3076339523ad3856b5e9f1fc",
-  "installedSourceSha256": "0d9d3c2efac68e56eb3e741fcec6e720fef985d8b6457257843b26cccc90e669"
+  "id": "openbot-1.0.33-unified-r30",
+  "uiSourceCommit": "cf575ff1acf4a15558188047521a6baf52dad80a",
+  "kernelSourceCommit": "cf575ff1acf4a15558188047521a6baf52dad80a",
+  "installedSourceSha256": "0000000000000000000000000000000000000000000000000000000000000000"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
@@ -553,7 +556,24 @@ const FILES = Object.freeze([
   "renderer/openbot-session-execution.css",
   "renderer/openbot-composer-style.js",
   "renderer/openbot-composer-display.js",
-  "renderer/openbot-voice-display-control.js"
+  "renderer/openbot-voice-display-control.js",
+  "renderer/openbot-dsh-capabilities.css",
+  "renderer/openbot-dsh-capabilities.js",
+  "renderer/openbot-dsh-hub.css",
+  "renderer/openbot-dsh-hub.js",
+  "renderer/dsh-hub/LICENSE.hub.txt",
+  "renderer/dsh-hub/LICENSE.react.txt",
+  "renderer/dsh-hub/PROVENANCE.md",
+  "renderer/dsh-hub/hub-bootstrap.js",
+  "renderer/dsh-hub/hub-client.js",
+  "renderer/dsh-hub/hub-shell.css",
+  "renderer/dsh-hub/index.html",
+  "renderer/dsh-hub/react-runtime.js",
+  "vendor/dsh-fish-hub/LICENSE",
+  "vendor/dsh-fish-hub/PROVENANCE.json",
+  "vendor/dsh-fish-hub/lib/install.js",
+  "vendor/dsh-fish-hub/lib/review-text-BhWMIAoZ.js",
+  "vendor/dsh-fish-hub/package.json"
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);

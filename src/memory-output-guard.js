@@ -131,8 +131,24 @@ function guardMemoryOutput(data, botId, text) {
     windows += count; characters += count * length;
   }
   if (windows > LIMITS.scanWindows || characters > LIMITS.scanCharacters) return blocked('MEMORY_OUTPUT_SCAN_LIMIT');
-  for (const [length, digests] of byLength) for (let i = 0; i + length <= normalized.length; i++) {
-    if (digests.has(hash(guard.salt, botId, normalized.slice(i, i + length)))) return blocked('MEMORY_OUTPUT_MATCH');
+  const useDedup = (() => {
+    try { return require('./algorithm-lab').isAlgorithmSwitchEnabled('ahoCorasickMatch'); }
+    catch (_) { return false; }
+  })();
+  if (useDedup) {
+    for (const [length, digests] of byLength) {
+      const seenSlices = new Set();
+      for (let i = 0; i + length <= normalized.length; i++) {
+        const slice = normalized.slice(i, i + length);
+        if (seenSlices.has(slice)) continue;
+        seenSlices.add(slice);
+        if (digests.has(hash(guard.salt, botId, slice))) return blocked('MEMORY_OUTPUT_MATCH');
+      }
+    }
+  } else {
+    for (const [length, digests] of byLength) for (let i = 0; i + length <= normalized.length; i++) {
+      if (digests.has(hash(guard.salt, botId, normalized.slice(i, i + length)))) return blocked('MEMORY_OUTPUT_MATCH');
+    }
   }
   return { text, blocked: false, enabled: true, ...(!guard ? { reason: 'HISTORICAL_TOMBSTONE_NO_FINGERPRINT' } : {}) };
 }

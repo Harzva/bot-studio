@@ -86,6 +86,23 @@
       "channels": [
         "stable"
       ]
+    },
+    {
+      "id": "openbot-algorithm-lab-2026-11",
+      "publisher": "openbot-algorithm-lab",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAWbWDlOYHQiOwSMZTaGScwVKYEAk4gnne2/jUUt/9kkg=\n-----END PUBLIC KEY-----\n",
+      "artifactOrigins": [
+        "https://github.com",
+        "https://release-assets.githubusercontent.com",
+        "https://objects.githubusercontent.com",
+        "https://github-releases.githubusercontent.com"
+      ],
+      "pluginIds": [
+        "algorithm-lab"
+      ],
+      "channels": [
+        "stable"
+      ]
     }
   ],
   "catalogs": [

@@ -9,6 +9,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { createHash, randomUUID } = require('node:crypto');
 const { spawn } = require('node:child_process');
+const { createRequire } = require('node:module');
 const { fileURLToPath } = require('node:url');
 const MAX_ARCHIVE = 32 * 1024 * 1024;
 const MAX_EXPANDED = 128 * 1024 * 1024;
@@ -105,6 +106,35 @@ function safeDependencies(manifest) {
     }
   }
 }
+function canSkipDependencies(manifest) {
+  if (Object.keys(manifest.dependencies || {}).length || Object.keys(manifest.optionalDependencies || {}).length) return false;
+  const meta = manifest.peerDependenciesMeta;
+  return Object.keys(manifest.peerDependencies || {}).every(name => meta && Object.getPrototypeOf(meta) === Object.prototype &&
+    Object.hasOwn(meta, name) && meta[name] && Object.getPrototypeOf(meta[name]) === Object.prototype &&
+    Object.hasOwn(meta[name], 'optional') && meta[name].optional === true);
+}
+function assertSharedPeerCompatibility(manifest, runtimeModule) {
+  if (!runtimeModule) return;
+  const req = createRequire(fileURLToPath(runtimeModule));
+  const semver = createRequire(req.resolve('@deepseek-ai/dsh-plugin-market-index/package.json'))('semver');
+  const dshVersion = req('@deepseek-ai/dsh/package.json').version;
+  const declared = manifest.engines?.dsh;
+  if (declared !== undefined && (typeof declared !== 'string' || !semver.satisfies(dshVersion, declared, { includePrerelease: true }))) {
+    fail('Git bundle does not support the pinned DSH runtime.', 'PLUGIN_VERSION_UNAVAILABLE');
+  }
+  for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+    for (const [name, range] of Object.entries(manifest[field] || {})) {
+      const optionalPeer = field === 'peerDependencies' && canSkipDependencies(manifest);
+      if (optionalPeer && !semver.validRange(range, { includePrerelease: true })) fail('Git bundle has an invalid optional peer range.', 'PLUGIN_GIT_DEPENDENCIES');
+      if (!optionalPeer && !name.startsWith('@deepseek-ai/')) continue;
+      let installed;
+      try { installed = req(name + '/package.json'); } catch (_) { continue; }
+      if (installed?.name !== name || !semver.satisfies(installed.version, range, { includePrerelease: true })) {
+        fail('Git bundle dependency conflicts with the shared DSH runtime.', 'PLUGIN_VERSION_UNAVAILABLE');
+      }
+    }
+  }
+}
 function safeLock(bytes, manifest) {
   let lock; try { lock = JSON.parse(bytes.toString('utf8')); } catch { fail('Git package lock is invalid.'); }
   if (!Number.isInteger(lock.lockfileVersion) || lock.lockfileVersion < 2 || !lock.packages || typeof lock.packages !== 'object' ||
@@ -161,12 +191,21 @@ function treeHash(root) {
 }
 async function npmDependencies(project, signal) {
   const manifest = JSON.parse(await fsp.readFile(path.join(project, 'package.json'), 'utf8'));
-  if (!Object.keys(manifest.dependencies || {}).length && !Object.keys(manifest.optionalDependencies || {}).length && !Object.keys(manifest.peerDependencies || {}).length) {
-    const file = path.join(project, 'package-lock.json');
+  const file = path.join(project, 'package-lock.json');
+  const peers = manifest.peerDependencies || {};
+  const hasPeers = Object.keys(peers).length > 0;
+  // Optional peers do not cause npm to fetch anything when no other
+  // dependencies exist. A source lock, when provided for a package with
+  // peers, still uses the existing verified installation path.
+  if (canSkipDependencies(manifest) && (!hasPeers || !fs.existsSync(file))) {
     if (fs.existsSync(file)) safeLock(regular(file, 16 * 1024 * 1024), manifest);
-    else await fsp.writeFile(file, JSON.stringify({ name: manifest.name, version: manifest.version, lockfileVersion: 3, packages: { '': { name: manifest.name, version: manifest.version } } }) + '\n', { mode: 0o600 });
+    else await fsp.writeFile(file, JSON.stringify({ name: manifest.name, version: manifest.version, lockfileVersion: 3, packages: {
+      '': { name: manifest.name, version: manifest.version,
+        ...(hasPeers ? { peerDependencies: peers, peerDependenciesMeta: manifest.peerDependenciesMeta } : {}) },
+    } }) + '\n', { mode: 0o600 });
     return;
   }
+  if (!fs.existsSync(file)) fail('Git bundle dependencies require a checked-in package lock.', 'PLUGIN_GIT_DEPENDENCIES');
   let npm;
   try { npm = fs.realpathSync(path.join(path.dirname(process.execPath), 'npm')); }
   catch { fail('Git dependencies require an installed Node/npm pair.', 'PLUGIN_NPM_UNAVAILABLE'); }
@@ -192,7 +231,7 @@ async function npmDependencies(project, signal) {
     safeLock(afterLock, manifest);
   } finally { await fsp.rm(home, { recursive: true, force: true }); }
 }
-async function prepareGit({ market, indexUrl, packageName, version, storeRoot, runtime, fetchImpl = globalThis.fetch, signal, timeoutMs = 120000 }) {
+async function prepareGit({ market, indexUrl, packageName, version, storeRoot, runtime, runtimeModule, fetchImpl = globalThis.fetch, signal, timeoutMs = 120000 }) {
   const bounded = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...signal ? [signal] : []]);
   const index = await market.list({ indexUrl, signal: bounded });
   const selected = index.plugins.find(item => item.name === packageName)?.versions.find(item => item.version === version);
@@ -214,6 +253,7 @@ async function prepareGit({ market, indexUrl, packageName, version, storeRoot, r
     let manifest; try { manifest = JSON.parse(files.get('package.json').toString('utf8')); } catch { fail('Git package manifest is invalid.'); }
     if (manifest.name !== packageName || manifest.version !== version) fail('Git package identity differs from the index.', 'PLUGIN_GIT_IDENTITY');
     safeDependencies(manifest);
+    assertSharedPeerCompatibility(manifest, runtimeModule);
     await fsp.mkdir(stage, { mode: 0o700 }); const project = path.join(stage, 'project'); await fsp.mkdir(project, { mode: 0o700 });
     await fsp.writeFile(path.join(stage, 'archive.tgz'), archive, { mode: 0o600 });
     for (const [name, bytes] of files) { const target = path.join(project, name); await fsp.mkdir(path.dirname(target), { recursive: true, mode: 0o700 }); await fsp.writeFile(target, bytes, { flag: 'wx', mode: 0o600 }); }
@@ -250,6 +290,16 @@ function verifyGit(receipt, { storeRoot, runtime, indexUrl }) {
   const fingerprint = runtime.fingerprintBundle(bundlePath, { version: receipt.version });
   for (const [name, bytes] of files) if (!regular(path.join(bundlePath, name), MAX_EXPANDED).equals(bytes)) fail('Installed Git package differs from its source archive.', 'PLUGIN_GIT_CHANGED');
   if (files.has('package-lock.json')) safeLock(files.get('package-lock.json'), manifest);
+  else {
+    const generated = safeLock(regular(path.join(bundlePath, 'package-lock.json'), 16 * 1024 * 1024), manifest);
+    const peers = manifest.peerDependencies || {};
+    const main = generated.packages[''];
+    if (!canSkipDependencies(manifest) || Object.keys(generated.packages).length !== 1 ||
+        Object.keys(peers).length && (JSON.stringify(main.peerDependencies) !== JSON.stringify(peers) ||
+          JSON.stringify(main.peerDependenciesMeta) !== JSON.stringify(manifest.peerDependenciesMeta))) {
+      fail('Generated Git package lock does not match the optional peers.', 'PLUGIN_GIT_CHANGED');
+    }
+  }
   if (fingerprint.bundlePath !== bundlePath || fingerprint.packageName !== receipt.packageName || fingerprint.sha256 !== receipt.bundleSha256 ||
       sha(regular(path.join(bundlePath, 'package-lock.json'), 16 * 1024 * 1024)) !== receipt.lockSha256 ||
       treeHash(path.join(bundlePath, 'node_modules')) !== receipt.dependencySha256) fail('Git package or dependencies changed.', 'PLUGIN_GIT_CHANGED');

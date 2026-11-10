@@ -286,6 +286,8 @@ function getMemory(input, resolvedScope, organization, memoryId) {
   const byId = new Map(state.records.map(item => [item.id, item])), item = byId.get(memoryId);
   return item && permitted(item, current, env, byId) ? item : null;
 }
+const { isAlgorithmSwitchEnabled } = require('./algorithm-lab');
+
 function queryMemories(input, resolvedScope, organization, options = {}) {
   const env = environment(organization), state = normalized(input, env), current = scope(resolvedScope, env);
   object(options, ['query', 'limit'], 'memory query');
@@ -294,13 +296,49 @@ function queryMemories(input, resolvedScope, organization, options = {}) {
   if (typeof query !== 'string' || query.length > LIMITS.query || !Number.isSafeInteger(limit) || limit < 1 || limit > LIMITS.results) {
     fail('INVALID_QUERY', 'Invalid memory query or result limit.');
   }
-  const terms = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
   const byId = new Map(state.records.map(item => [item.id, item]));
   // Authorization is deliberately evaluated before examining text relevance.
   const memo = new Map();
-  return state.records.filter(item => permitted(item, current, env, byId, new Set(), 0, memo))
-    .filter(item => terms.every(term => item.text.toLocaleLowerCase().includes(term)))
-    .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id)).slice(0, limit);
+  if (!isAlgorithmSwitchEnabled('memoryTrieTopK')) {
+    const rawTerms = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
+    return state.records.filter(item => permitted(item, current, env, byId, new Set(), 0, memo))
+      .filter(item => rawTerms.every(term => item.text.toLocaleLowerCase().includes(term)))
+      .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id)).slice(0, limit);
+  }
+  const terms = [...new Set(query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean))]
+    .sort((a, b) => b.length - a.length);
+  const worse = (a, b) => a.updatedAt !== b.updatedAt ? a.updatedAt < b.updatedAt : a.id.localeCompare(b.id) > 0;
+  const heap = [];
+  for (const item of state.records) {
+    if (!permitted(item, current, env, byId, new Set(), 0, memo)) continue;
+    if (terms.length > 0) {
+      const lowered = item.text.toLocaleLowerCase();
+      if (!terms.every(term => lowered.includes(term))) continue;
+    }
+    if (heap.length < limit) {
+      heap.push(item);
+      let idx = heap.length - 1;
+      while (idx > 0) {
+        const parent = (idx - 1) >>> 1;
+        if (!worse(heap[idx], heap[parent])) break;
+        [heap[parent], heap[idx]] = [heap[idx], heap[parent]];
+        idx = parent;
+      }
+    } else if (worse(heap[0], item)) {
+      heap[0] = item;
+      let idx = 0;
+      while (true) {
+        const left = (idx << 1) + 1, right = left + 1;
+        let smallest = idx;
+        if (left < heap.length && worse(heap[left], heap[smallest])) smallest = left;
+        if (right < heap.length && worse(heap[right], heap[smallest])) smallest = right;
+        if (smallest === idx) break;
+        [heap[idx], heap[smallest]] = [heap[smallest], heap[idx]];
+        idx = smallest;
+      }
+    }
+  }
+  return heap.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
 }
 
 module.exports = { normalizeMemoryState, applyMemoryCommand, queryMemories, getMemory, LIMITS };

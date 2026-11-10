@@ -1,6 +1,7 @@
 'use strict';
 const { randomUUID, createHash } = require('node:crypto');
 const { normalizeWatchAttention, watchNoticeUrgent } = require('./project-watch-attention');
+const { analyzeTaskDependencyGraph, countRecentWindowBisect, isAlgorithmSwitchEnabled } = require('./algorithm-lab');
 const DAY = 86400000;
 const FINAL = new Set(['stopped', 'completed']);
 const DEFAULT_LIMITS = Object.freeze({ assessments24h: 8, assessmentsTotal: 32, dispatches24h: 2, dispatchesTotal: 4 });
@@ -19,10 +20,13 @@ function quiet(watch, at) {
 // This service owns only contracts, reservations and cursors. Tasks and runs
 // always come from the host's authoritative project projection.
 class ProjectWatchService {
-  constructor({ repository, host, now = Date.now, onChanged = () => {}, spaceIds = () => ['personal'] }) {
+  constructor({ repository, host, now = Date.now, onChanged = () => {}, spaceIds = () => ['personal'], algorithmLab = null }) {
     if (!repository || !host) fail('WATCH_INVALID', 'Repository and project host are required.');
-    Object.assign(this, { repository, host, now, onChanged, spaceIds });
+    Object.assign(this, { repository, host, now, onChanged, spaceIds, algorithmLab });
     this.spaces = new Set(); this.running = new Map(); this.assessments = new Map(); this.started = new Set(); this.closed = false; this.failedClosed = false;
+  }
+  analyzeSteps(steps, tasks = []) {
+    return analyzeTaskDependencyGraph(steps, tasks);
   }
   _list(spaceId, type = 'ProjectWatch') {
     this.spaces.add(spaceId);
@@ -54,8 +58,21 @@ class ProjectWatchService {
     if (existing && !FINAL.has(existing.status)) fail('WATCH_EXISTS', 'This project already has a watch.');
     // Unresolved old actions survive tombstones and cannot be laundered by a new watch.
     if (this.state(input).watches.some(w => Object.values(w.actions).some(a => ['intent', 'unknown', 'admitted', 'cancel_unknown'].includes(a.status)))) fail('WATCH_UNRESOLVED', 'Reconcile previous watch work first.');
-    const steps = clone(input.steps || []), ids = steps.map(s => text(s.taskId, 'taskId'));
+    let steps = clone(input.steps || []), ids = steps.map(s => text(s.taskId, 'taskId'));
     if (steps.length > 100 || new Set(ids).size !== ids.length) fail('WATCH_INVALID', 'Approved steps must be unique.');
+    const allowReorder = input.allowTopologicalReorder === true ||
+      (input.allowTopologicalReorder !== false && Boolean(this.algorithmLab && typeof this.algorithmLab.isEnabled === 'function' && this.algorithmLab.isEnabled('taskDependencyGraph')));
+    if (allowReorder && steps.length > 0) {
+      const analysis = analyzeTaskDependencyGraph(steps);
+      if (!analysis.valid) {
+        if (analysis.hasCycle) fail('WATCH_INVALID', `Cyclic step dependency detected: ${analysis.cyclePath.join(' -> ')}`);
+        fail('WATCH_INVALID', 'Dependencies must reference valid approved steps.');
+      }
+      if (!analysis.preSorted || input.allowTopologicalReorder === true) {
+        steps = clone(analysis.normalizedSteps);
+        ids = steps.map(s => s.taskId);
+      }
+    }
     steps.forEach((s, i) => { if (!(s.dependsOn || []).every(id => ids.indexOf(id) >= 0 && ids.indexOf(id) < i)) fail('WATCH_INVALID', 'Dependencies must precede their step.'); });
     const expiresAt = count(input.expiresAt ?? at + 7 * DAY, 'expiresAt');
     if (expiresAt <= at) fail('WATCH_INVALID', 'Watch expiry must be in the future.');
@@ -175,7 +192,10 @@ class ProjectWatchService {
   _current(w) { const fresh = this._get(w.spaceId, w.id); return fresh.generation === w.generation && fresh.status === 'active' && !this.closed && !this.failedClosed ? fresh : null; }
   _limit(w, kind, at) {
     const values = w.budget[kind], prefix = kind === 'assessments' ? 'assessments' : 'dispatches';
-    return values.length < w.limits[prefix + 'Total'] && values.filter(t => t > at - DAY).length < w.limits[prefix + '24h'];
+    const recentCount = isAlgorithmSwitchEnabled('slidingWindowRate', this.algorithmLab)
+      ? countRecentWindowBisect(values, at - DAY)
+      : values.filter(t => t > at - DAY).length;
+    return values.length < w.limits[prefix + 'Total'] && recentCount < w.limits[prefix + '24h'];
   }
   _need(w, conditionId, message, category = 'approval', source = 'decision') {
     w.status = 'needs_user'; w.phase = 'needs_user'; w.decision = { action: 'needs_user', message, conditionId };
@@ -232,8 +252,15 @@ class ProjectWatchService {
       a.drainDeadline = Math.min(a.drainDeadline, recovered.rootDeadline ?? a.drainDeadline);
       if (recovered.receipt) a.receipt = clone(recovered.receipt);
     }
+    const useIndexedMerge = isAlgorithmSwitchEnabled('slidingWindowRate', this.algorithmLab);
+    const taskById = useIndexedMerge ? new Map() : null;
+    if (taskById) {
+      for (const t of snapshot.tasks) {
+        if (t && t.id !== undefined && !taskById.has(t.id)) taskById.set(t.id, t);
+      }
+    }
     for (const a of Object.values(w.actions)) {
-      const task = snapshot.tasks.find(t => t.id === a.taskId);
+      const task = taskById ? taskById.get(a.taskId) : snapshot.tasks.find(t => t.id === a.taskId);
       // Completed/canceled/failed receipts never revive from mere admission data.
       if (['admitted', 'settled'].includes(a.status) && task) {
         if (['completed', 'failed', 'canceled'].includes(task.status)) a.status = task.status;

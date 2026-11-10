@@ -59,10 +59,100 @@
   }
 
   // 按需再读：用户这条消息里提到了哪个文件（@文件名 / 文件名 / 去扩展名的名字）
+  var fileAutomatonCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+
+  function buildFileAutomaton(files) {
+    var nodes = [{ next: Object.create(null), fail: 0, outputs: [] }];
+    function addPattern(pat, idx) {
+      if (!pat) return;
+      var cur = 0;
+      for (var i = 0; i < pat.length; i++) {
+        var ch = pat.charCodeAt(i);
+        var nxt = nodes[cur].next[ch];
+        if (nxt === undefined) {
+          nxt = nodes.length;
+          nodes.push({ next: Object.create(null), fail: 0, outputs: [] });
+          nodes[cur].next[ch] = nxt;
+        }
+        cur = nxt;
+      }
+      if (nodes[cur].outputs.indexOf(idx) < 0) nodes[cur].outputs.push(idx);
+    }
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      if (!f || !f.name) continue;
+      var full = String(f.name);
+      var base = baseName(full);
+      addPattern('@' + full, i);
+      addPattern('@' + base, i);
+      if (full.length >= 2) addPattern(full, i);
+      if (base.length >= 3) addPattern(base, i);
+    }
+    var queue = [];
+    var rootKeys = Object.keys(nodes[0].next);
+    for (var r = 0; r < rootKeys.length; r++) {
+      var rn = nodes[0].next[rootKeys[r]];
+      nodes[rn].fail = 0;
+      queue.push(rn);
+    }
+    var head = 0;
+    while (head < queue.length) {
+      var u = queue[head++];
+      var keys = Object.keys(nodes[u].next);
+      for (var k = 0; k < keys.length; k++) {
+        var c = keys[k];
+        var v = nodes[u].next[c];
+        queue.push(v);
+        var fl = nodes[u].fail;
+        while (fl > 0 && nodes[fl].next[c] === undefined) fl = nodes[fl].fail;
+        var target = nodes[fl].next[c] || 0;
+        nodes[v].fail = target === v ? 0 : target;
+        var fOut = nodes[nodes[v].fail].outputs;
+        for (var m = 0; m < fOut.length; m++) {
+          if (nodes[v].outputs.indexOf(fOut[m]) < 0) nodes[v].outputs.push(fOut[m]);
+        }
+      }
+    }
+    return nodes;
+  }
+
   function matchFiles(bot, text) {
     var files = (bot && bot.files) || [];
     var t = String(text || '');
     if (!t || !files.length) return [];
+    var useAc = Boolean(
+      (bot && bot.useAhoCorasick) ||
+      (typeof require === 'function' && (function () {
+        try { return require('./algorithm-lab').isAlgorithmSwitchEnabled('ahoCorasickMatch'); }
+        catch (_) { return false; }
+      })())
+    );
+    if (useAc && files.length >= 2 && fileAutomatonCache) {
+      var sig = files.map(function (f) { return (f && f.name) || ''; }).join('\u0000');
+      var cached = fileAutomatonCache.get(files);
+      if (!cached || cached.sig !== sig) {
+        cached = { sig: sig, nodes: buildFileAutomaton(files) };
+        fileAutomatonCache.set(files, cached);
+      }
+      var nodes = cached.nodes;
+      var matched = Object.create(null);
+      var state = 0;
+      for (var p = 0; p < t.length; p++) {
+        var ch = t.charCodeAt(p);
+        while (state > 0 && nodes[state].next[ch] === undefined) state = nodes[state].fail;
+        state = nodes[state].next[ch] || 0;
+        var out = nodes[state].outputs;
+        for (var q = 0; q < out.length; q++) matched[out[q]] = true;
+      }
+      var acHits = [];
+      for (var idx = 0; idx < files.length; idx++) {
+        if (matched[idx]) {
+          acHits.push(files[idx]);
+          if (acHits.length >= 2) break;
+        }
+      }
+      return acHits;
+    }
     var hits = [];
     for (var i = 0; i < files.length; i++) {
       var f = files[i];

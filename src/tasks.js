@@ -21,6 +21,7 @@ const { validateApiExecution } = require('./delegation');
 const { validateRemoteExecution } = require('./remote-execution');
 const { taskExecution, taskEvent } = require('./executor-task-trace');
 const { normalizeDesktopArtifact } = require('./action-ledger');
+const { selectNextTaskLinear, isAlgorithmSwitchEnabled } = require('./algorithm-lab');
 const COMPLETION_STATUS = ['confirmed', 'unmet', 'unknown', 'not-required'];
 
 const LIMITS = {
@@ -354,22 +355,97 @@ function composeSupervisionPrompt(task) {
 }
 
 /** 已交付终态任务按 bot 分组保留最近 keep 条；未完成、待保存或执行者尚未退出的不动 */
-function pruneTasks(tasks, keep, liveIds, pinnedIds) {
+function isMoreEvictableTaskEntry(a, b) {
+  return a.created < b.created || (a.created === b.created && a.idx > b.idx);
+}
+
+function siftUpTaskEntry(heap, idx) {
+  while (idx > 0) {
+    const parent = (idx - 1) >>> 1;
+    if (!isMoreEvictableTaskEntry(heap[idx], heap[parent])) break;
+    const tmp = heap[parent];
+    heap[parent] = heap[idx];
+    heap[idx] = tmp;
+    idx = parent;
+  }
+}
+
+function siftDownTaskEntry(heap, idx) {
+  const n = heap.length;
+  while (true) {
+    const left = (idx << 1) + 1;
+    const right = left + 1;
+    let smallest = idx;
+    if (left < n && isMoreEvictableTaskEntry(heap[left], heap[smallest])) smallest = left;
+    if (right < n && isMoreEvictableTaskEntry(heap[right], heap[smallest])) smallest = right;
+    if (smallest === idx) break;
+    const tmp = heap[idx];
+    heap[idx] = heap[smallest];
+    heap[smallest] = tmp;
+    idx = smallest;
+  }
+}
+
+function pruneTasks(tasks, keep, liveIds, pinnedIds, options) {
   const cap = keep || LIMITS.keepPerBot;
+  const useTopK = Boolean((options && options.useTopK) || isAlgorithmSwitchEnabled('taskTopKPrune', options && options.algorithmLab));
+  if (!useTopK) {
+    const groups = new Map();
+    (tasks || []).forEach((t) => {
+      if (!t || !t.id) return;
+      const k = t.botId || 'default';
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(t);
+    });
+    const drop = new Set();
+    groups.forEach((list) => {
+      const ended = list
+        .filter((t) => t.status !== 'running' && t.status !== 'queued' && t.resultPending !== true && t.remoteCancelPending !== true &&
+          !['sending', 'unknown'].includes(t.remoteSubmission) && !(liveIds && liveIds.has(t.id)) && !(pinnedIds && pinnedIds.has(t.id)))
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      ended.slice(cap).forEach((t) => drop.add(t.id));
+    });
+    if (!drop.size) return tasks;
+    return tasks.filter((t) => !drop.has(t.id));
+  }
   const groups = new Map();
-  (tasks || []).forEach((t) => {
+  (tasks || []).forEach((t, idx) => {
     if (!t || !t.id) return;
+    if (t.status === 'running' || t.status === 'queued' || t.resultPending === true || t.remoteCancelPending === true ||
+        ['sending', 'unknown'].includes(t.remoteSubmission) || (liveIds && liveIds.has(t.id)) || (pinnedIds && pinnedIds.has(t.id))) {
+      return;
+    }
     const k = t.botId || 'default';
     if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(t);
+    groups.get(k).push({ task: t, created: Number(t.createdAt || 0), idx });
   });
   const drop = new Set();
-  groups.forEach((list) => {
-    const ended = list
-      .filter((t) => t.status !== 'running' && t.status !== 'queued' && t.resultPending !== true && t.remoteCancelPending !== true &&
-        !['sending', 'unknown'].includes(t.remoteSubmission) && !(liveIds && liveIds.has(t.id)) && !(pinnedIds && pinnedIds.has(t.id)))
-      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-    ended.slice(cap).forEach((t) => drop.add(t.id));
+  groups.forEach((ended) => {
+    // Under-capacity O(1) bypass: no sorting needed when ended.length <= cap
+    if (ended.length <= cap) return;
+    if (ended.some((e) => !Number.isFinite(e.created))) {
+      ended
+        .map((e) => e.task)
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+        .slice(cap)
+        .forEach((t) => drop.add(t.id));
+      return;
+    }
+    // Bounded Min-Heap (LeetCode #215) retaining top `cap` newest tasks in O(M log K)
+    const heap = [];
+    for (let i = 0; i < ended.length; i++) {
+      const entry = ended[i];
+      if (heap.length < cap) {
+        heap.push(entry);
+        siftUpTaskEntry(heap, heap.length - 1);
+      } else if (isMoreEvictableTaskEntry(heap[0], entry)) {
+        drop.add(heap[0].task.id);
+        heap[0] = entry;
+        siftDownTaskEntry(heap, 0);
+      } else {
+        drop.add(entry.task.id);
+      }
+    }
   });
   if (!drop.size) return tasks;
   return tasks.filter((t) => !drop.has(t.id));
@@ -393,6 +469,8 @@ class TaskBoard {
     // fields cannot grant concurrency, and resolver failures stay exclusive.
     this.concurrencyKey = typeof o.concurrencyKey === 'function' ? o.concurrencyKey : null;
     this.pinnedTaskIds = typeof o.pinnedTaskIds === 'function' ? o.pinnedTaskIds : () => new Set();
+    this.algorithmLab = o.algorithmLab || null;
+    this.useLinearTaskSelect = Boolean(o.useLinearTaskSelect);
     this.live = new Map(); // taskId -> AbortController
     this.closed = false;
   }
@@ -454,7 +532,7 @@ class TaskBoard {
     }
     task.instanceId = task.id;
     const before = this.tasks;
-    this.tasks = pruneTasks(this.tasks.concat(task), this.limits.keepPerBot, this.live, this.pinnedTaskIds());
+    this.tasks = pruneTasks(this.tasks.concat(task), this.limits.keepPerBot, this.live, this.pinnedTaskIds(), { algorithmLab: this.algorithmLab });
     try { this.save(); } catch (e) { this.tasks = before; throw e; }
     this.notify(publicTask(task));
     this.pump();
@@ -478,13 +556,16 @@ class TaskBoard {
       // A cancelled runner still owns its workspace until its process settles.
       if (this.closed || this.live.size >= this.limits.parallel) return;
       const busy = Array.from(this.live.values()).map(ctrl => ctrl.lane);
-      const next = this.tasks
-        .filter((t) => {
-          if (t.status !== 'queued') return false;
-          const lane = this.lane(t);
-          return !busy.some(active => active.key === lane.key || active.botId === lane.botId && (active.exclusive || lane.exclusive));
-        })
-        .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))[0];
+      const useLinear = this.useLinearTaskSelect || isAlgorithmSwitchEnabled('taskMinSelect', this.algorithmLab);
+      const next = useLinear
+        ? selectNextTaskLinear(this.tasks, busy, t => this.lane(t))
+        : this.tasks
+          .filter((t) => {
+            if (t.status !== 'queued') return false;
+            const lane = this.lane(t);
+            return !busy.some(active => active.key === lane.key || active.botId === lane.botId && (active.exclusive || lane.exclusive));
+          })
+          .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))[0];
       if (!next) return;
       this.start(next);
     }

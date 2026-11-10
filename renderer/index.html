@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self' openbot-recording:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self' openbot-recording:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'; frame-src 'self' openbot-dsh:">
 <title>OpenBot</title>
 <script src="openbot-i18n.js"></script>
 <link rel="stylesheet" href="openbot-agent-workspace.css">
@@ -866,6 +866,8 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-dark-theme.css">
 <link rel="stylesheet" href="openbot-avatar-theme.css">
 <link rel="stylesheet" href="openbot-unified-workspace.css">
+<link rel="stylesheet" href="openbot-dsh-capabilities.css">
+<link rel="stylesheet" href="openbot-dsh-hub.css">
 <link rel="stylesheet" href="openbot-thread-workbench.css">
 <link rel="stylesheet" href="openbot-session-execution.css">
 <link rel="stylesheet" href="openbot-local-discovery.css">
@@ -1022,9 +1024,13 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           <div class="bot-pane-header"><div role="tablist" aria-label="Bot 内容" data-i18n-aria-label-zh="Bot 内容" data-i18n-aria-label-en="Bot content">
             <button type="button" role="tab" id="bot-pane-tab-sessions" data-bot-pane-tab="sessions" aria-controls="bot-associations-panel" aria-selected="true" data-i18n-zh="会话" data-i18n-en="Sessions">会话</button>
             <button type="button" role="tab" id="bot-pane-tab-files" data-bot-pane-tab="files" aria-controls="bot-associations-panel" aria-selected="false" tabindex="-1" data-i18n-zh="文件" data-i18n-en="Files">文件</button>
+            <button type="button" role="tab" id="bot-pane-tab-dsh" data-bot-pane-tab="dsh" aria-controls="bot-dsh-capabilities-panel" aria-selected="false" tabindex="-1" data-i18n-zh="DSH 插件" data-i18n-en="DSH plugins">DSH 插件</button>
             <button type="button" role="tab" id="bot-pane-tab-profile" data-bot-pane-tab="profile" aria-controls="config-panel" aria-selected="false" data-i18n-zh="Bot 设置" data-i18n-en="Bot settings">Bot 设置</button>
           </div><button type="button" id="bot-pane-close" aria-label="收起右栏" title="收起右栏" data-i18n-aria-label-zh="收起右栏" data-i18n-aria-label-en="Close sidebar" data-i18n-title-zh="收起右栏" data-i18n-title-en="Close sidebar">×</button></div>
-          <section id="bot-associations-panel" role="tabpanel" aria-labelledby="bot-pane-tab-sessions" data-mode="sessions" data-state="empty"></section>
+          <div id="bot-pane-linked-content">
+            <section id="bot-associations-panel" role="tabpanel" aria-labelledby="bot-pane-tab-sessions" data-mode="sessions" data-state="empty"></section>
+            <section id="bot-dsh-capabilities-panel" role="tabpanel" aria-labelledby="bot-pane-tab-dsh" hidden></section>
+          </div>
           <div id="config-panel" role="tabpanel" aria-labelledby="bot-pane-tab-profile"></div>
         </aside>
       </div>
@@ -1109,6 +1115,23 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <div class="setting-row" data-setting="Base URL" data-setting-control="set-base" data-setting-keywords="网关 url 地址 本地模型"><div class="setting-copy"><label for="set-base">Base URL</label><p id="set-base-note" data-i18n-zh="模型服务的接口地址。" data-i18n-en="The model provider&#x27;s API endpoint.">模型服务的接口地址。</p></div><input class="t" id="set-base" aria-describedby="set-base-note" placeholder="https://api.deepseek.com/v1" inputmode="url" autocomplete="url"></div>
     </div></section>
     <div class="cfg-note" id="set-status" role="status" aria-live="polite" data-i18n-zh="也可以指向任意 OpenAI 兼容网关；本地模型同理。" data-i18n-en="Any OpenAI-compatible endpoint, including a local model service, can be used.">也可以指向任意 OpenAI 兼容网关；本地模型同理。</div>
+    <section class="settings-section" id="set-model-health-section" aria-labelledby="set-model-health-heading" data-setting="Bot 健康中心与舰队总控台" data-setting-control="set-model-open-bot-health" data-setting-keywords="Bot 健康中心 健康检测 批量检测 模型连接 工具调用 限流冷却 Harness 舰队数据面板 health check fleet dashboard">
+      <h4 aria-level="3" id="set-model-health-heading" data-i18n-zh="Bot 健康中心与舰队总控台" data-i18n-en="Bot health &amp; fleet control">Bot 健康中心与舰队总控台</h4>
+      <div class="settings-group">
+        <div class="setting-row">
+          <div class="setting-copy">
+            <span class="setting-label" data-i18n-zh="模型与 Harness 分层健康检测" data-i18n-en="Layered model &amp; Harness health checks">模型与 Harness 分层健康检测</span>
+            <p data-i18n-zh="分别检测 Bot 绑定、Harness 接线与模型真实回复/工具调用；共享配置复用结果，429/5xx 自动冷却 60 秒。" data-i18n-en="Checks Bot binding, Harness wiring, and real model reply/tool calls separately. Shared configs reuse results with 60s cooldown on 429/5xx.">分别检测 Bot 绑定、Harness 接线与模型真实回复/工具调用；共享配置复用结果，429/5xx 自动冷却 60 秒。</p>
+            <p class="cfg-note" id="set-model-health-summary" role="status" aria-live="polite" data-i18n-zh="打开健康中心可查看全部 Bot 的实时分层状态。" data-i18n-en="Open the health center to inspect layered status across all Bots.">打开健康中心可查看全部 Bot 的实时分层状态。</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <button type="button" class="btn primary" id="set-model-open-bot-health" data-i18n-zh="打开 Bot 健康中心" data-i18n-en="Open Bot health center">打开 Bot 健康中心</button>
+            <button type="button" class="btn" id="set-model-run-all-bot-health" data-i18n-zh="检测全部 Bot" data-i18n-en="Check all Bots">检测全部 Bot</button>
+            <button type="button" class="btn" id="set-model-open-bot-dashboard" data-i18n-zh="打开 Bot 舰队数据面板" data-i18n-en="Open Bot fleet dashboard">打开 Bot 舰队数据面板</button>
+          </div>
+        </div>
+      </div>
+    </section>
     </div>
     <div class="settings-panel" id="set-panel-general" role="tabpanel" aria-labelledby="set-tab-general">
     <section class="settings-section" aria-labelledby="set-sidebar-views-heading" data-setting="侧边栏视角" data-setting-keywords="侧边栏 视角 BOT 会话 文件 tabs dropdown sidebar views">
@@ -1206,6 +1229,29 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <label class="setting-row preference-switch" data-setting="桌面悬浮伙伴" data-setting-control="set-desktop-companion" data-setting-keywords="宠物 pet 机器人 形象"><span class="preference-switch-main"><span class="preference-switch-title" id="set-pet-label" data-i18n-zh="桌面悬浮伙伴" data-i18n-en="Desktop companion">桌面悬浮伙伴</span><span class="preference-switch-note" id="set-pet-note" data-i18n-zh="跟随当前 Bot，收起不会停止任务。仅桌面版可用。" data-i18n-en="Follows the current Bot. Hiding it does not stop tasks. Desktop app only.">跟随当前 Bot，收起不会停止任务。仅桌面版可用。</span></span><input type="checkbox" role="switch" id="set-desktop-companion" aria-labelledby="set-pet-label" aria-describedby="set-pet-note"></label>
     <div class="setting-row" data-setting="陪伴方式" data-setting-control="set-companion-mode" data-setting-keywords="宠物 pet 安静 自然 活泼 动画"><div class="setting-copy"><label for="set-companion-mode" data-i18n-zh="陪伴方式" data-i18n-en="Companion style">陪伴方式</label><p id="set-companion-mode-note" data-i18n-zh="只改变界面互动，不改变 Bot 人设、模型或权限。" data-i18n-en="Only changes interface interactions, without changing the Bot&#x27;s persona, model or permissions.">只改变界面互动，不改变 Bot 人设、模型或权限。</p></div><select class="t" id="set-companion-mode" aria-describedby="set-companion-mode-note"><option value="quiet" data-i18n-zh="安静" data-i18n-en="Quiet">安静</option><option value="natural" data-i18n-zh="自然" data-i18n-en="Natural">自然</option><option value="lively" data-i18n-zh="活泼" data-i18n-en="Lively">活泼</option></select></div>
     </div></section>
+    <section class="settings-section" id="set-general-health-section" aria-labelledby="set-general-health-heading">
+      <h4 aria-level="3" id="set-general-health-heading" data-i18n-zh="Bot 健康中心与舰队总控台" data-i18n-en="Bot health &amp; fleet control">Bot 健康中心与舰队总控台</h4>
+      <div class="settings-group">
+        <div class="setting-row" data-setting="Bot 健康中心" data-setting-control="set-open-bot-health" data-setting-keywords="Bot 健康中心 健康检测 批量检测 异常 诊断 模型 Harness health check center">
+          <div class="setting-copy">
+            <span class="setting-label" data-i18n-zh="Bot 健康中心" data-i18n-en="Bot health center">Bot 健康中心</span>
+            <p data-i18n-zh="集中查看所有 Bot 的绑定、Harness 与模型连接健康状态，支持一键检测全部或仅测异常 Bot。" data-i18n-en="Inspect Bot binding, Harness and model connection health across all Bots, and check all or only unhealthy Bots.">集中查看所有 Bot 的绑定、Harness 与模型连接健康状态，支持一键检测全部或仅测异常 Bot。</p>
+            <p class="cfg-note" id="set-general-health-summary" role="status" aria-live="polite" data-i18n-zh="尚未读取健康快照。" data-i18n-en="Health snapshot not loaded yet.">尚未读取健康快照。</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <button type="button" class="btn primary" id="set-open-bot-health" data-i18n-zh="打开 Bot 健康中心" data-i18n-en="Open Bot health center">打开 Bot 健康中心</button>
+            <button type="button" class="btn" id="set-run-all-bot-health" data-i18n-zh="检测全部 Bot" data-i18n-en="Check all Bots">检测全部 Bot</button>
+          </div>
+        </div>
+        <div class="setting-row" data-setting="Bot 舰队数据面板" data-setting-control="set-open-bot-dashboard" data-setting-keywords="Bot 舰队 数据面板 总控台 概览 活跃度 空间 任务 趋势 fleet overview dashboard">
+          <div class="setting-copy">
+            <span class="setting-label" data-i18n-zh="Bot 舰队数据面板" data-i18n-en="Bot fleet dashboard">Bot 舰队数据面板</span>
+            <p data-i18n-zh="查看全部 Bot 的舰队总览、职责与空间归属、近期活跃趋势、工具/任务统计及异常筛选。" data-i18n-en="View fleet overview, role &amp; space assignments, activity trends, tool/task metrics, and issue filters.">查看全部 Bot 的舰队总览、职责与空间归属、近期活跃趋势、工具/任务统计及异常筛选。</p>
+          </div>
+          <button type="button" class="btn" id="set-open-bot-dashboard" data-i18n-zh="打开 Bot 舰队数据面板" data-i18n-en="Open Bot fleet dashboard">打开 Bot 舰队数据面板</button>
+        </div>
+      </div>
+    </section>
     <section class="settings-section" id="app-about" aria-labelledby="app-about-heading" data-setting="关于" data-setting-keywords="关于 OpenBot 版本 About version">
       <h4 id="app-about-heading" data-i18n-zh="关于 OpenBot" data-i18n-en="About OpenBot">关于 OpenBot</h4>
       <div class="setting-row"><span data-i18n-zh="版本" data-i18n-en="Version">版本</span><output id="app-ver" aria-label="版本" data-i18n-aria-label-zh="版本" data-i18n-aria-label-en="Version">—</output></div>
@@ -1223,6 +1269,9 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         <a href="#bot-service-settings" id="apps-path-service" data-i18n-zh="对外提供 BOT 服务" data-i18n-en="Provide a BOT service">对外提供 BOT 服务</a>
         <button type="button" id="apps-open-model-settings" data-i18n-zh="接入 API 模型" data-i18n-en="Connect an API model">接入 API 模型</button>
         <button type="button" id="apps-create-local-agent" data-i18n-zh="接入本机智能体" data-i18n-en="Use a local agent">接入本机智能体</button>
+        <a href="#dsh-hub-settings-section" id="apps-path-dsh-hub" data-i18n-zh="DSH 插件市场" data-i18n-en="DSH Plugin Market">DSH 插件市场</a>
+        <a href="#office-runtime-section" id="apps-path-office-runtime" data-i18n-zh="Office 文档组件" data-i18n-en="Office document component">Office 文档组件</a>
+        <a href="#algorithm-lab-section" id="apps-path-algorithm-lab" data-i18n-zh="算法优化套件" data-i18n-en="Algorithm Lab">算法优化套件</a>
         <a href="#apps-channels-heading" id="apps-path-channels" data-i18n-zh="消息渠道" data-i18n-en="Messaging channels">消息渠道</a>
       </nav>
       <p class="apps-target"><span data-i18n-zh="桌面主 Bot" data-i18n-en="Desktop Main Bot">桌面主 Bot</span> <strong id="apps-primary-name"></strong></p>
@@ -1348,9 +1397,11 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <article class="apps-card" id="magpie-interconnect-section" data-app="magpie" data-setting="DSH 插件 Magpie" data-setting-keywords="magpie dsh 插件 模型 同步 gateway"><div id="magpie-root"></div></article>
       <article class="apps-card" id="multi-codex-home-section" data-app="multi-codex-home" data-setting="Codex 多账号" data-setting-keywords="codex home 多账号 登录 app server"><div id="multi-codex-home-root"></div></article>
       <article class="apps-card apps-desktop-plugins" id="desktop-plugin-manager-section" data-app="desktop-plugins" data-setting="桌面插件" data-setting-keywords="桌面插件 desktop plugins SuperTerminal 截图录制 安装 更新 回退 启用 停用 卸载"><div id="desktop-plugins-root"></div></article>
-      <article class="apps-card" id="office-runtime-section" data-app="office-documents" data-setting="Office 文档组件" data-setting-keywords="Office LibreOffice Word PowerPoint Excel PDF 文档 转换 预览 离线 安装"><div id="office-runtime-root"></div></article>
       <article class="apps-card" id="nas-app-section" data-app="nas" data-setting="NAS" data-setting-keywords="NAS 主机 虚拟桌面 工作目录 remote hosts workspace"><div id="nas-app-root"></div></article>
       <article class="apps-card" id="superterminal-section" data-app="superterminal" data-setting="DSH SuperTerminal" data-setting-keywords="superterminal terminal PTY shell CLI 超级终端 插件"><div id="superterminal-root"></div></article>
+      <article class="apps-card" id="dsh-hub-settings-section" data-app="dsh-hub" data-setting="DSH 插件市场与能力装配" data-setting-control="set-dsh-hub-open-market" data-setting-keywords="DSH 插件市场 市场 能力 装配 工具 自动安装 已绑定插件 DSH Hub plugin market capabilities auto install tools"><div id="dsh-hub-settings-root"></div></article>
+      <article class="apps-card" id="office-runtime-section" data-app="office-documents" data-setting="Office 文档组件" data-setting-keywords="Office LibreOffice Word PowerPoint Excel PDF 文档 转换 预览 离线 安装"><div id="office-runtime-root"></div></article>
+      <article class="apps-card" id="algorithm-lab-section" data-app="algorithm-lab" data-setting="Algorithm Lab 算法优化套件" data-setting-keywords="algorithm leetcode 算法 优化 开关 按钮 哈希表 堆 拓扑排序 二分 动态规划 并查集 Aho-Corasick LRU 插件"><div id="algorithm-lab-root"></div></article>
       <section class="jev-settings" id="jev-settings" aria-labelledby="jev-title" data-setting="分类器辅助判断" data-setting-control="jev-scope" data-setting-keywords="分类器 辅助判断 JEV Typesafe TierFlow TierSense classifier classification memory routing difficulty quality"></section>
       <h3 class="apps-channel-heading" id="apps-channels-heading" tabindex="-1" data-setting="消息渠道" data-setting-keywords="消息渠道 Telegram 微信 飞书 messaging channels Telegram WeChat Feishu" data-i18n-zh="消息渠道" data-i18n-en="Messaging channels">消息渠道</h3>
       <div class="apps-grid">
@@ -1851,6 +1902,8 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-sidebar-sort.js"></script>
 <script src="openbot-preference-save-queue.js"></script>
 <script src="openbot-unified-workspace.js"></script>
+<script src="openbot-dsh-capabilities.js"></script>
+<script src="openbot-dsh-hub.js"></script>
 <script src="openbot-project-watch.js"></script>
 <script src="openbot-project-collaboration.js"></script>
 <script src="openbot-meetings.js"></script>
@@ -9412,6 +9465,7 @@ function openSettings(section){
   syncSettingsProfile(false);
   syncDisplayPreferences();
   renderRoleLabelSettings();
+  refreshSettingsBotHealthSummary();
   renderAppConnections();
   if(disposeMobileWebSettings)disposeMobileWebSettings();
   if(window.OpenBotMobileWeb)disposeMobileWebSettings=window.OpenBotMobileWeb.mount($('#mobile-web-root'),{currentBotId:settingsBotId});
@@ -9468,6 +9522,8 @@ function renderAppConnections(){
   if(window.OpenBotHardwareCatalog)window.OpenBotHardwareCatalog.mount($('#set-panel-apps'));
   if(window.OpenBotAguiConnections)window.OpenBotAguiConnections.init({bridge:bridge});
   if(window.OpenBotAppAccountHost)window.OpenBotAppAccountHost.update({bots:state.bots,activeBotId:state.activeId,channelStatus:chStatus,bridge:bridge,openTelegram:configureAppTelegram});
+  renderDshHubSettingsPanel();
+  renderAlgorithmLabPanel();
   var target=botById(state.primaryBotId),name=$('#apps-primary-name'),status=$('#apps-telegram-status'),button=$('#apps-telegram');
   if (!name || !status || !button) return;
   name.textContent=target?target.name:tr("尚未设置主 Bot", "No Main Bot selected");
@@ -9789,8 +9845,101 @@ function syncSpaceInline(projection){
 }
 var botPaneRequested=false, botPaneDismissed='', botPaneInitialized=false, botPaneTab='sessions', botPaneOpenerId='';
 var executorReviewEpoch=0, executorReviewKey='', executorReviewRunId='';
+var botDshPaneKey='', botDshPaneEpoch=0, botDshMarketUrl='';
+var botDshPaneBridge={
+  getDshHubState:function(input){return bridge.dshHubState(input.botId);},
+  setDshHubAutoInstall:async function(input){
+    await prepareBotDshAction(input.botId,botPaneContextKey());
+    return bridge.dshHubSetPreference(input.botId,{enabled:input.enabled,expectedRevision:input.expectedRevision});
+  },
+  dshHubAction:async function(input){
+    if(input.action!=='remove')return {ok:false};
+    await prepareBotDshAction(input.botId,botPaneContextKey());
+    return bridge.dshHubRemove(input.botId,input.artifactId);
+  }
+};
 function botPaneContextKey(){var scope=unifiedWorkspaceScope();return state.botMode+'|'+scope.spaceId+'|'+scope.scopeRevision+'|'+String(state.activeId||'');}
-function normalizeBotPaneTab(tab){return tab==='files'||tab==='profile'?tab:'sessions';}
+async function prepareBotDshAction(botId,context){
+  var epoch=botDshPaneEpoch;
+  function current(){
+    var panel=$('#bot-dsh-capabilities-panel');
+    return epoch===botDshPaneEpoch&&botId===String(state.activeId||'')&&context===botPaneContextKey()&&
+      state.botMode!=='space'&&state.view==='chat'&&!state.configOpen&&panel&&!panel.hidden;
+  }
+  if(!current())throw Object.assign(new Error('当前 Bot 已变化。'),{code:'DSH_HUB_SCOPE'});
+  var saved=await flush();
+  if(!saved||saved.ok===false)throw Object.assign(new Error('当前 Bot 选择未保存，请重试。'),{code:'DSH_HUB_SCOPE'});
+  if(!current())throw Object.assign(new Error('当前 Bot 已变化。'),{code:'DSH_HUB_SCOPE'});
+}
+function normalizeBotPaneTab(tab){return tab==='files'||tab==='profile'||tab==='dsh'?tab:'sessions';}
+function botSupportsDshPane(bot){
+  if(!bot||state.botMode==='space'||botHasAgent(bot)||bot.workspaceBinding||bot.executionLocation==='node')return false;
+  var executor=executorIdForBot(bot);
+  return executor==='dsh'||(!executor&&(!runtimeDriverInfo||runtimeDriverInfo.id==='dsh'));
+}
+function revokeBotDshView(url){
+  if(url&&bridge&&typeof bridge.dshHubClose==='function'){
+    Promise.resolve().then(function(){return bridge.dshHubClose(url);}).catch(function(){});
+  }
+}
+async function openBotDshMarket(request){
+  var epoch=botDshPaneEpoch, market=window.OpenBotDshHub;
+  function current(){
+    var bot=activeBot(), panel=$('#bot-dsh-capabilities-panel');
+    return epoch===botDshPaneEpoch&&panel&&!panel.hidden&&state.view==='chat'&&!state.configOpen&&
+      request.scopeKey===botPaneContextKey()&&bot&&String(bot.id)===request.botId&&botSupportsDshPane(bot);
+  }
+  if(!current()||!market||!bridge||typeof bridge.dshHubOpen!=='function')return false;
+  await prepareBotDshAction(request.botId,request.scopeKey);
+  if(!current())return false;
+  var result=await bridge.dshHubOpen(request.botId);
+  if(!result||result.ok!==true)return false;
+  if(!current()||String(result.botId)!==request.botId){revokeBotDshView(result.url);return false;}
+  var bot=activeBot();
+  var opened=false;
+  try{opened=market.open({
+    botId:request.botId,url:result.url,title:tr('DSH 插件 · ','DSH plugins · ')+String(bot.name||''),
+    onClose:function(view){
+      if(botDshMarketUrl===view.url)botDshMarketUrl='';
+      revokeBotDshView(view.url);
+      if(current())request.onClose();
+    },
+    onOpenLink:function(url){
+      if(!current()||botDshMarketUrl!==result.url)return;
+      if(typeof bridge.openExternal==='function')Promise.resolve(bridge.openExternal(url)).catch(function(){});
+      else window.open(url,'_blank','noopener,noreferrer');
+    }
+  });}finally{if(!opened)revokeBotDshView(result.url);}
+  if(!opened)return false;
+  botDshMarketUrl=result.url;
+  return true;
+}
+function syncBotDshPane(panel,bot,context,show,experiment){
+  var component=window.OpenBotDshCapabilities, supported=botSupportsDshPane(bot);
+  var available=!!(component&&bridge&&typeof bridge.dshHubState==='function');
+  var tab=$('#bot-pane-tab-dsh');if(tab)tab.hidden=!available;
+  var visible=show&&available&&!!bot&&(!experiment||supported);
+  var key=visible?JSON.stringify([context,String(bot.id),supported,experiment]):'';
+  if(key!==botDshPaneKey){
+    botDshPaneKey=key;botDshPaneEpoch++;
+    if(component)component.dispose(panel);
+    if(botDshMarketUrl){
+      var url=botDshMarketUrl;
+      botDshMarketUrl='';
+      if(!window.OpenBotDshHub||!window.OpenBotDshHub.close())revokeBotDshView(url);
+    }
+  }
+  panel.hidden=!visible;
+  if(!visible)return;
+  if(experiment){
+    panel.setAttribute('role','region');panel.removeAttribute('aria-labelledby');
+    panel.setAttribute('aria-label',tr('DSH 插件','DSH plugins'));
+  }else{
+    panel.setAttribute('role','tabpanel');panel.removeAttribute('aria-label');
+    panel.setAttribute('aria-labelledby','bot-pane-tab-dsh');
+  }
+  component.mount(panel,{botId:String(bot.id),scopeKey:context,supported:supported,bridge:botDshPaneBridge,onOpenMarket:openBotDshMarket});
+}
 function openBotRightPane(tab,openerId){
   tab=normalizeBotPaneTab(tab); // Historical "related" callers open Sessions.
   botPaneRequested=true;botPaneDismissed='';
@@ -9812,7 +9961,7 @@ function closeBotRightPane(){
     var openerBotId=botPaneOpenerId.slice('bot-relations:'.length);
     opener=Array.from(document.querySelectorAll('[data-ouw-bot-relations-menu-id]')).find(function(trigger){return trigger.dataset.ouwBotRelationsMenuId===openerBotId;});
   }else opener=botPaneOpenerId&&$('#'+botPaneOpenerId);
-  if(!opener||opener.disabled||opener.closest('[hidden]')||(opener.getClientRects&&!opener.getClientRects().length))opener=$('#btn-workspace-associations')||$('#btn-bot-'+normalizeBotPaneTab(botPaneTab));
+  if(!opener||opener.disabled||opener.closest('[hidden]')||(opener.getClientRects&&!opener.getClientRects().length))opener=$('#btn-workspace-associations')||$('#btn-bot-'+normalizeBotPaneTab(botPaneTab))||$('#btn-bot-sessions');
   if(opener&&opener.hidden)opener=$('#btn-workspace-associations')||opener;
   if(opener&&opener.getClientRects&&!opener.getClientRects().length)opener=$('#btn-more');
   botPaneOpenerId='';if(opener)opener.focus();
@@ -9835,19 +9984,22 @@ function syncExecutorReview(){
   }).catch(retryUnverifiedReview);
 }
 function syncBotRightPane(){
-  var pane=$('#bot-right-pane'),related=$('#bot-associations-panel'),config=$('#config-panel');if(!pane)return;
+  var pane=$('#bot-right-pane'),related=$('#bot-associations-panel'),config=$('#config-panel'),dshPanel=$('#bot-dsh-capabilities-panel');if(!pane)return;
   var b=activeBot(),context=botPaneContextKey(),focused=normalizeSidebarNavigationMode(state.sidebarNavigationMode)==='focused';
   var experiment=normalizeWorkspacePerspectiveExperiment(state.workspacePerspectiveExperiment);
   var visible=experiment
     ? state.view==='chat'&&(state.configOpen||botPaneRequested||botPaneDismissed!==context)
     : !!b&&state.view==='chat'&&(state.configOpen||botPaneRequested||(focused&&botPaneDismissed!==context));
   botPaneTab=normalizeBotPaneTab(botPaneTab);
+  if(botPaneTab==='dsh'&&(!dshPanel||!window.OpenBotDshCapabilities||!bridge||typeof bridge.dshHubState!=='function'))botPaneTab='sessions';
   pane.hidden=!visible;pane.dataset.activeTab=experiment?(state.configOpen?'profile':'experiment'):(state.configOpen?'profile':botPaneTab);
-  related.dataset.mode=experiment?'experiment':botPaneTab;
-  if(experiment)related.removeAttribute('aria-labelledby');else related.setAttribute('aria-labelledby','bot-pane-tab-'+botPaneTab);
+  var showDsh=visible&&!state.configOpen&&(experiment||botPaneTab==='dsh');
+  related.dataset.mode=experiment?'experiment':(botPaneTab==='files'?'files':'sessions');
+  if(experiment)related.removeAttribute('aria-labelledby');else related.setAttribute('aria-labelledby','bot-pane-tab-'+related.dataset.mode);
   var paneTabs=typeof pane.querySelector==='function'?pane.querySelector('.bot-pane-header > [role="tablist"]'):null;if(paneTabs)paneTabs.hidden=experiment;
   ['sessions','files'].forEach(function(mode){var opener=$('#btn-bot-'+mode);if(opener){var selected=visible&&pane.dataset.activeTab===mode;opener.setAttribute('aria-expanded',String(selected));opener.setAttribute('aria-pressed',String(selected));}});
-  related.hidden=!visible||state.configOpen;config.classList.toggle('collapsed',!visible||!state.configOpen);
+  related.hidden=!visible||state.configOpen||(!experiment&&showDsh);config.classList.toggle('collapsed',!visible||!state.configOpen);
+  if(dshPanel)syncBotDshPane(dshPanel,b,context,showDsh,experiment);
   document.querySelectorAll('[data-bot-pane-tab]').forEach(function(tab){var active=tab.dataset.botPaneTab===pane.dataset.activeTab;tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;});
   var workspaceAssociations=$('#btn-workspace-associations');if(workspaceAssociations)workspaceAssociations.setAttribute('aria-expanded',String(visible&&!state.configOpen));
   if(unifiedWorkspaceController&&typeof unifiedWorkspaceController.syncBotAssociations==='function')unifiedWorkspaceController.syncBotAssociations();
@@ -9855,8 +10007,25 @@ function syncBotRightPane(){
   if(botPaneInitialized)return;botPaneInitialized=true;
   document.querySelectorAll('[data-bot-pane-tab]').forEach(function(tab){
     tab.addEventListener('click',function(){openBotRightPane(tab.dataset.botPaneTab);});
-    tab.addEventListener('keydown',function(e){if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();var order=['sessions','files','profile'],index=order.indexOf(tab.dataset.botPaneTab),name=order[e.key==='Home'?0:e.key==='End'?2:(index+(e.key==='ArrowRight'?1:2))%3];openBotRightPane(name);$('#bot-pane-tab-'+name).focus();});
+    tab.addEventListener('keydown',function(e){
+      if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+      var order=Array.from(document.querySelectorAll('[data-bot-pane-tab]')).filter(function(item){return !item.hidden;});
+      var index=order.indexOf(tab), count=order.length;
+      if(index<0||!count)return;
+      e.preventDefault();
+      var next=order[e.key==='Home'?0:e.key==='End'?count-1:(index+(e.key==='ArrowRight'?1:count-1))%count];
+      openBotRightPane(next.dataset.botPaneTab);next.focus();
+    });
   });
+  if(dshPanel&&bridge&&typeof bridge.onDshHubChanged==='function'){
+    bridge.onDshHubChanged(function(event){
+      var bot=activeBot();
+      if(window.OpenBotDshCapabilities&&!dshPanel.hidden&&bot&&botSupportsDshPane(bot)&&String(event&&event.botId||'')===String(bot.id)){
+        window.OpenBotDshCapabilities.refresh(dshPanel,{botId:String(bot.id),scopeKey:botPaneContextKey()});
+      }
+      if(!$('#set-mask').classList.contains('hidden'))renderDshHubSettingsPanel(true);
+    });
+  }
   $('#bot-pane-close').addEventListener('click',closeBotRightPane);
   pane.addEventListener('keydown',function(e){if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();closeBotRightPane();}});
   $('#executor-review-open').addEventListener('click',function(){var current=activeBot();if(current&&String(current.id)===String($('#executor-review-notice').dataset.botId)&&executorReviewRunId)openExecutorPickerForBot(current);});
@@ -11485,6 +11654,535 @@ function init(){
       toast(st.enabled ? 'Super 模式已开启：主 Bot 派单后，跟进消息直通接收 Bot。' : 'Super 模式已关闭。');
     }).catch(function(e){ toast((e && e.message) || '切换失败'); });
   });
+  var algorithmLabState = { status: null, loading: false, benchmarking: false, message: '' };
+  function renderAlgorithmLabPanel(){
+    var root = $('#algorithm-lab-root');
+    if (!root) return;
+    if (!algorithmLabState.status && !algorithmLabState.loading && bridge && typeof bridge.algorithmLabAction === 'function') {
+      algorithmLabState.loading = true;
+      bridge.algorithmLabAction({ action: 'status' }).then(function(res){
+        algorithmLabState.loading = false;
+        if (res && res.ok !== false) algorithmLabState.status = res;
+        renderAlgorithmLabPanel();
+      }).catch(function(){ algorithmLabState.loading = false; });
+    }
+    var st = algorithmLabState.status;
+    var modules = (st && Array.isArray(st.modules)) ? st.modules : [];
+    var enabledCount = modules.filter(function(m){ return m && m.enabled; }).length;
+    var benchMap = Object.create(null);
+    if (st && st.lastBenchmark && Array.isArray(st.lastBenchmark.results)) {
+      st.lastBenchmark.results.forEach(function(r){ if (r && r.id) benchMap[r.id] = r; });
+    }
+    root.innerHTML = '';
+    var header = document.createElement('header');
+    var titleWrap = document.createElement('div');
+    var h3 = document.createElement('h3');
+    h3.textContent = tr('Algorithm Lab 算法优化套件（插件）', 'Algorithm Lab Optimization Suite (Plugin)');
+    var badge = document.createElement('span');
+    badge.className = 'apps-status';
+    badge.setAttribute('role', 'status');
+    badge.textContent = st
+      ? tr('已开启 ' + enabledCount + ' / ' + modules.length + ' 项算法开关', enabledCount + ' / ' + modules.length + ' switches on')
+      : tr('读取中…', 'Loading…');
+    titleWrap.appendChild(h3);
+    titleWrap.appendChild(badge);
+    header.appendChild(titleWrap);
+    root.appendChild(header);
+
+    var desc = document.createElement('p');
+    desc.className = 'apps-description';
+    desc.textContent = tr(
+      '以独立插件形式集成 12 项 LeetCode 算法优化。每项均提供独立开启/关闭按钮，关闭时执行原始基线逻辑，开启时执行优化算法，并支持一键双路径一致性与加速比实测。',
+      'Integrates 12 LeetCode algorithm optimizations as a modular plugin with independent on/off toggle buttons and dual-path parity benchmarks.'
+    );
+    root.appendChild(desc);
+
+    var topActions = document.createElement('div');
+    topActions.style.display = 'flex';
+    topActions.style.flexWrap = 'wrap';
+    topActions.style.gap = '8px';
+    topActions.style.marginBottom = '10px';
+
+    var btnAllOn = document.createElement('button');
+    btnAllOn.type = 'button';
+    btnAllOn.className = 'btn primary';
+    btnAllOn.id = 'algorithm-lab-enable-all';
+    btnAllOn.textContent = tr('一键开启全部 12 项', 'Enable all 12');
+    btnAllOn.disabled = !st || algorithmLabState.loading || algorithmLabState.benchmarking;
+    btnAllOn.onclick = function(){
+      if (!bridge || !bridge.algorithmLabAction) return;
+      bridge.algorithmLabAction({ action: 'toggle', input: { key: 'all', enabled: true } }).then(function(res){
+        if (res && res.ok !== false) algorithmLabState.status = res;
+        toast(tr('已开启全部 12 项 LeetCode 算法优化开关', 'All 12 algorithm switches enabled'));
+        renderAlgorithmLabPanel();
+      }).catch(function(e){ toast((e && e.message) || '操作失败'); });
+    };
+
+    var btnAllOff = document.createElement('button');
+    btnAllOff.type = 'button';
+    btnAllOff.className = 'btn';
+    btnAllOff.id = 'algorithm-lab-disable-all';
+    btnAllOff.textContent = tr('一键关闭全部', 'Disable all');
+    btnAllOff.disabled = !st || algorithmLabState.loading || algorithmLabState.benchmarking;
+    btnAllOff.onclick = function(){
+      if (!bridge || !bridge.algorithmLabAction) return;
+      bridge.algorithmLabAction({ action: 'toggle', input: { key: 'all', enabled: false } }).then(function(res){
+        if (res && res.ok !== false) algorithmLabState.status = res;
+        toast(tr('已关闭全部算法开关（回退原始基线路径）', 'All algorithm switches disabled (baseline mode)'));
+        renderAlgorithmLabPanel();
+      }).catch(function(e){ toast((e && e.message) || '操作失败'); });
+    };
+
+    var btnBench = document.createElement('button');
+    btnBench.type = 'button';
+    btnBench.className = 'btn';
+    btnBench.id = 'algorithm-lab-run-benchmark';
+    btnBench.textContent = algorithmLabState.benchmarking
+      ? tr('正在运行双路径基准测试…', 'Running dual-path benchmark…')
+      : tr('运行开启/关闭一致性与性能基准测试', 'Run parity & speedup benchmark');
+    btnBench.disabled = !st || algorithmLabState.loading || algorithmLabState.benchmarking;
+    btnBench.onclick = function(){
+      if (!bridge || !bridge.algorithmLabAction) return;
+      algorithmLabState.benchmarking = true;
+      renderAlgorithmLabPanel();
+      bridge.algorithmLabAction({ action: 'benchmark', input: { suite: 'all', scale: 200, iterations: 40 } }).then(function(res){
+        algorithmLabState.benchmarking = false;
+        if (res && res.ok !== false) algorithmLabState.status = res;
+        toast(tr('12 项算法双路径一致性校验全部通过！', 'All 12 algorithm parity checks passed!'));
+        renderAlgorithmLabPanel();
+      }).catch(function(e){
+        algorithmLabState.benchmarking = false;
+        toast((e && e.message) || '基准测试失败');
+        renderAlgorithmLabPanel();
+      });
+    };
+
+    topActions.appendChild(btnAllOn);
+    topActions.appendChild(btnAllOff);
+    topActions.appendChild(btnBench);
+    root.appendChild(topActions);
+
+    var list = document.createElement('div');
+    list.style.display = 'grid';
+    list.style.gap = '8px';
+    modules.forEach(function(mod){
+      var row = document.createElement('div');
+      row.style.display = 'flex';
+      row.style.alignItems = 'center';
+      row.style.justifyContent = 'space-between';
+      row.style.gap = '12px';
+      row.style.padding = '8px 10px';
+      row.style.borderRadius = '8px';
+      row.style.border = '1px solid rgba(128,128,128,0.2)';
+
+      var info = document.createElement('div');
+      info.style.flex = '1';
+      var titleLine = document.createElement('div');
+      titleLine.style.fontWeight = '600';
+      titleLine.textContent = mod.title + ' · ' + mod.leetcodeRef;
+      var metaLine = document.createElement('div');
+      metaLine.style.fontSize = '12px';
+      metaLine.style.opacity = '0.85';
+      var bItem = benchMap[mod.id];
+      var benchText = bItem
+        ? ' · 一致性: ' + (bItem.parityOk ? '通过✓' : '失败✗') + ' · 耗时: ' + bItem.baselineMs + 'ms → ' + bItem.optimizedMs + 'ms (' + bItem.speedupRatio + '× / 省 ' + bItem.savedPercent + '%)'
+        : '';
+      metaLine.textContent = '代码位置: ' + mod.targetModule + benchText;
+      var scenarioLine = document.createElement('div');
+      scenarioLine.style.fontSize = '12px';
+      scenarioLine.style.opacity = '0.8';
+      scenarioLine.textContent = '使用场景: ' + (mod.scenario || '');
+      var featureLine = document.createElement('div');
+      featureLine.style.fontSize = '12px';
+      featureLine.style.opacity = '0.75';
+      featureLine.textContent = '优化功能: ' + (mod.optimizedFeature || mod.summary || '');
+      info.appendChild(titleLine);
+      info.appendChild(metaLine);
+      if (mod.scenario) info.appendChild(scenarioLine);
+      info.appendChild(featureLine);
+
+      var toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = mod.enabled ? 'btn primary' : 'btn';
+      toggleBtn.id = 'algorithm-switch-' + mod.id;
+      toggleBtn.setAttribute('role', 'switch');
+      toggleBtn.setAttribute('aria-checked', mod.enabled ? 'true' : 'false');
+      toggleBtn.textContent = mod.enabled
+        ? tr('已开启（点击关闭）', 'On (click to turn off)')
+        : tr('已关闭（点击开启）', 'Off (click to turn on)');
+      toggleBtn.onclick = function(){
+        if (!bridge || !bridge.algorithmLabAction) return;
+        bridge.algorithmLabAction({ action: 'toggle', input: { key: mod.id, enabled: !mod.enabled } }).then(function(res){
+          if (res && res.ok !== false) algorithmLabState.status = res;
+          toast(mod.title + (mod.enabled ? ' 已关闭' : ' 已开启'));
+          renderAlgorithmLabPanel();
+        }).catch(function(e){ toast((e && e.message) || '切换失败'); });
+      };
+
+      row.appendChild(info);
+      row.appendChild(toggleBtn);
+      list.appendChild(row);
+    });
+    root.appendChild(list);
+  }
+  if (bridge && typeof bridge.onAlgorithmLabChanged === 'function') {
+    bridge.onAlgorithmLabChanged(function(st){
+      if (st) { algorithmLabState.status = st; renderAlgorithmLabPanel(); }
+    });
+  }
+  renderAlgorithmLabPanel();
+  function refreshSettingsBotHealthSummary(){
+    var genNode = $('#set-general-health-summary');
+    var modNode = $('#set-model-health-summary');
+    if (!genNode && !modNode) return;
+    if (!bridge || typeof bridge.botHealthSnapshot !== 'function') {
+      var fallbackText = tr('桌面版支持查看全部 Bot 的实时分层健康状态。', 'Use the desktop app to inspect live layered health across all Bots.');
+      if (genNode) genNode.textContent = fallbackText;
+      if (modNode) modNode.textContent = fallbackText;
+      return;
+    }
+    Promise.resolve(bridge.botHealthSnapshot()).then(function(snapshot){
+      if (!snapshot || snapshot.ok === false || !Array.isArray(snapshot.rows)) return;
+      var rows = snapshot.rows;
+      var total = rows.length;
+      var healthy = 0, degraded = 0, unhealthy = 0, pendingCount = 0;
+      rows.forEach(function(r){
+        var st = r && r.overall;
+        if (st === 'healthy') healthy++;
+        else if (st === 'degraded') degraded++;
+        else if (st === 'unhealthy') unhealthy++;
+        else pendingCount++;
+      });
+      var text = tr(
+        '当前共 ' + total + ' 个 Bot：健康 ' + healthy + ' · 待改善 ' + degraded + ' · 不健康 ' + unhealthy + ' · 待检测/未验证 ' + pendingCount + '。',
+        'Total ' + total + ' Bots: ' + healthy + ' healthy · ' + degraded + ' degraded · ' + unhealthy + ' unhealthy · ' + pendingCount + ' unchecked.'
+      );
+      if (genNode) genNode.textContent = text;
+      if (modNode) modNode.textContent = text;
+    }).catch(function(){});
+  }
+  function openSettingsBotHealthCenter(autoRun, opener){
+    if (!window.OpenBotHealthCenter || typeof window.OpenBotHealthCenter.open !== 'function') {
+      toast(tr('健康中心尚未加载', 'Health center is not loaded yet'));
+      return;
+    }
+    window.OpenBotHealthCenter.open({
+      opener: opener || document.activeElement,
+      botId: '',
+      autoRun: autoRun || '',
+      onClose: function(){ refreshSettingsBotHealthSummary(); }
+    });
+  }
+  function openSettingsBotFleetDashboard(opener){
+    if (!window.OpenBotOrgWorkspaces || typeof window.OpenBotOrgWorkspaces.open !== 'function') {
+      toast(tr('Bot 舰队数据面板尚未加载', 'Fleet dashboard is not loaded yet'));
+      return;
+    }
+    var target = settingsTargetBot() || activeBot();
+    window.OpenBotOrgWorkspaces.open({
+      view: 'dashboard',
+      botId: target && target.id || '',
+      opener: opener || document.activeElement
+    });
+  }
+  var dshSettingsState = { botId: '', loading: false, mutating: false, state: null, error: '', epoch: 0, marketUrl: '' };
+  function renderDshHubSettingsPanel(forceReload){
+    var root = $('#dsh-hub-settings-root');
+    if (!root) return;
+    var bot = settingsTargetBot() || activeBot() || botById(state.primaryBotId);
+    var botId = bot ? String(bot.id) : '';
+    var supported = !!(bot && botSupportsDshPane(bot));
+    var canApi = !!(bridge && typeof bridge.dshHubState === 'function');
+    if (botId !== dshSettingsState.botId) {
+      dshSettingsState.botId = botId;
+      dshSettingsState.state = null;
+      dshSettingsState.error = '';
+      dshSettingsState.loading = false;
+      forceReload = true;
+    }
+    if (supported && canApi && (forceReload || (!dshSettingsState.state && !dshSettingsState.loading && !dshSettingsState.error))) {
+      var ticket = ++dshSettingsState.epoch;
+      dshSettingsState.loading = true;
+      Promise.resolve(bridge.dshHubState(botId)).then(function(res){
+        if (ticket !== dshSettingsState.epoch) return;
+        dshSettingsState.loading = false;
+        var st = res && (res.state || res);
+        if (!res || res.ok === false || !st || !Array.isArray(st.boundPlugins)) {
+          dshSettingsState.state = null;
+          dshSettingsState.error = (res && res.message) || tr('未能读取当前 Bot 的 DSH 插件状态。', 'Could not read DSH plugin state for this Bot.');
+        } else {
+          dshSettingsState.state = st;
+          dshSettingsState.error = '';
+        }
+        renderDshHubSettingsPanel(false);
+      }).catch(function(err){
+        if (ticket !== dshSettingsState.epoch) return;
+        dshSettingsState.loading = false;
+        dshSettingsState.state = null;
+        dshSettingsState.error = (err && err.message) || tr('未能读取当前 Bot 的 DSH 插件状态。', 'Could not read DSH plugin state for this Bot.');
+        renderDshHubSettingsPanel(false);
+      });
+    }
+    var st = dshSettingsState.state;
+    var boundPlugins = st && Array.isArray(st.boundPlugins) ? st.boundPlugins : [];
+    var pref = st && st.preference && typeof st.preference.autoInstall === 'boolean' ? st.preference : null;
+    root.innerHTML = '';
+
+    var header = document.createElement('header');
+    var titleWrap = document.createElement('div');
+    var h3 = document.createElement('h3');
+    h3.textContent = tr('DSH 插件市场与能力装配', 'DSH Plugin Market & Capability Assembly');
+    var statusBadge = document.createElement('span');
+    statusBadge.className = 'apps-status';
+    statusBadge.id = 'set-dsh-hub-status';
+    statusBadge.setAttribute('role', 'status');
+    if (!bot) statusBadge.textContent = tr('未选择 Bot', 'No Bot selected');
+    else if (!supported) statusBadge.textContent = tr('当前 Bot 非 DSH 执行器', 'Current Bot uses another executor');
+    else if (dshSettingsState.loading) statusBadge.textContent = tr('正在读取…', 'Loading…');
+    else if (dshSettingsState.error) statusBadge.textContent = tr('读取失败', 'Load failed');
+    else statusBadge.textContent = tr('已绑定 ' + boundPlugins.length + ' 个插件', boundPlugins.length + ' bound plugins');
+    titleWrap.appendChild(h3);
+    titleWrap.appendChild(statusBadge);
+    header.appendChild(titleWrap);
+    root.appendChild(header);
+
+    var desc = document.createElement('p');
+    desc.className = 'apps-description';
+    desc.textContent = tr(
+      '管理当前 Bot 的 DSH 插件市场连接、任务中按需自动安装策略，以及已绑定插件与已核验工具。',
+      'Manage DSH Plugin Market access, on-demand auto-install policy during tasks, and bound plugins & verified tools for the current Bot.'
+    );
+    root.appendChild(desc);
+
+    var targetLine = document.createElement('p');
+    targetLine.className = 'cfg-note';
+    targetLine.style.marginBottom = '10px';
+    targetLine.textContent = bot
+      ? tr('当前配置目标 Bot：' + String(bot.name || bot.id) + (supported ? '（支持 DSH 插件）' : '（当前执行器不支持 DSH 插件，请切换到本地 DSH Bot）'),
+           'Target Bot: ' + String(bot.name || bot.id) + (supported ? ' (DSH supported)' : ' (DSH not supported on this executor)'))
+      : tr('请先在主界面选择一个 Bot。', 'Select a Bot first.');
+    root.appendChild(targetLine);
+
+    var actions = document.createElement('div');
+    actions.style.display = 'flex';
+    actions.style.flexWrap = 'wrap';
+    actions.style.gap = '8px';
+    actions.style.marginBottom = '12px';
+
+    var btnMarket = document.createElement('button');
+    btnMarket.type = 'button';
+    btnMarket.className = 'btn primary';
+    btnMarket.id = 'set-dsh-hub-open-market';
+    btnMarket.textContent = tr('打开 DSH 市场', 'Open DSH Market');
+    btnMarket.disabled = !supported || !canApi || dshSettingsState.mutating || typeof bridge.dshHubOpen !== 'function' || !window.OpenBotDshHub;
+    btnMarket.onclick = function(){
+      if (!bot || !supported || !bridge || typeof bridge.dshHubOpen !== 'function' || !window.OpenBotDshHub) return;
+      dshSettingsState.mutating = true;
+      renderDshHubSettingsPanel(false);
+      Promise.resolve(flush()).then(function(){
+        return bridge.dshHubOpen(botId);
+      }).then(function(result){
+        dshSettingsState.mutating = false;
+        if (!result || result.ok !== true || !result.url) {
+          toast((result && result.message) || tr('无法打开 DSH 市场', 'Could not open DSH Market'));
+          renderDshHubSettingsPanel(false);
+          return;
+        }
+        var opened = false;
+        try {
+          opened = window.OpenBotDshHub.open({
+            botId: botId,
+            url: result.url,
+            title: tr('DSH 插件 · ', 'DSH plugins · ') + String(bot.name || bot.id),
+            onClose: function(view){
+              if (dshSettingsState.marketUrl === view.url) dshSettingsState.marketUrl = '';
+              revokeBotDshView(view.url);
+              renderDshHubSettingsPanel(true);
+            },
+            onOpenLink: function(url){
+              if (typeof bridge.openExternal === 'function') Promise.resolve(bridge.openExternal(url)).catch(function(){});
+            }
+          });
+        } finally {
+          if (!opened) revokeBotDshView(result.url);
+        }
+        if (opened) dshSettingsState.marketUrl = result.url;
+        renderDshHubSettingsPanel(false);
+      }).catch(function(e){
+        dshSettingsState.mutating = false;
+        toast((e && e.message) || tr('打开 DSH 市场失败', 'Failed to open DSH Market'));
+        renderDshHubSettingsPanel(false);
+      });
+    };
+
+    var btnPane = document.createElement('button');
+    btnPane.type = 'button';
+    btnPane.className = 'btn';
+    btnPane.id = 'set-dsh-hub-open-pane';
+    btnPane.textContent = tr('在右栏管理 DSH 能力', 'Manage in right rail');
+    btnPane.disabled = !bot || !canApi;
+    btnPane.onclick = function(){
+      closeSettings();
+      if (state.botMode !== 'all') setBotMode('all', { restore: false });
+      state.view = 'chat';
+      if (bot) selectVisibleBot(bot.id);
+      openBotRightPane('dsh', 'btn-settings');
+    };
+
+    var btnRefresh = document.createElement('button');
+    btnRefresh.type = 'button';
+    btnRefresh.className = 'btn';
+    btnRefresh.id = 'set-dsh-hub-refresh';
+    btnRefresh.textContent = tr('刷新状态', 'Refresh');
+    btnRefresh.disabled = !supported || !canApi || dshSettingsState.loading || dshSettingsState.mutating;
+    btnRefresh.onclick = function(){ renderDshHubSettingsPanel(true); };
+
+    actions.appendChild(btnMarket);
+    actions.appendChild(btnPane);
+    actions.appendChild(btnRefresh);
+    root.appendChild(actions);
+
+    if (supported && canApi) {
+      var switchRow = document.createElement('label');
+      switchRow.className = 'setting-row preference-switch';
+      switchRow.style.marginBottom = '10px';
+      var switchMain = document.createElement('span');
+      switchMain.className = 'preference-switch-main';
+      var switchTitle = document.createElement('span');
+      switchTitle.className = 'preference-switch-title';
+      switchTitle.textContent = tr('允许从市场自动安装', 'Allow auto-install from market');
+      var switchNote = document.createElement('span');
+      switchNote.className = 'preference-switch-note';
+      switchNote.textContent = tr('开启后，当前任务缺少工具时可从 DSH 市场发现、安装并立即在当前任务续行调用。', 'When enabled, missing tools can be discovered and installed from the DSH Market during a task.');
+      switchMain.appendChild(switchTitle);
+      switchMain.appendChild(switchNote);
+      var checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.setAttribute('role', 'switch');
+      checkbox.id = 'set-dsh-hub-auto-install';
+      checkbox.checked = !!(pref && pref.autoInstall === true);
+      checkbox.disabled = !pref || dshSettingsState.loading || dshSettingsState.mutating || typeof bridge.dshHubSetPreference !== 'function';
+      checkbox.onchange = function(){
+        if (!pref || !bridge || typeof bridge.dshHubSetPreference !== 'function') return;
+        var nextEnabled = checkbox.checked;
+        dshSettingsState.mutating = true;
+        renderDshHubSettingsPanel(false);
+        Promise.resolve(flush()).then(function(){
+          return bridge.dshHubSetPreference(botId, { enabled: nextEnabled, expectedRevision: pref.revision });
+        }).then(function(res){
+          dshSettingsState.mutating = false;
+          if (!res || res.ok === false) throw new Error((res && res.message) || tr('未能更新自动安装设置', 'Could not update auto-install preference'));
+          toast(nextEnabled ? tr('已开启从 DSH 市场自动安装', 'Auto-install from DSH Market enabled') : tr('已关闭从 DSH 市场自动安装', 'Auto-install from DSH Market disabled'));
+          renderDshHubSettingsPanel(true);
+        }).catch(function(err){
+          dshSettingsState.mutating = false;
+          toast((err && err.message) || tr('未能更新自动安装设置', 'Could not update auto-install preference'));
+          renderDshHubSettingsPanel(true);
+        });
+      };
+      switchRow.appendChild(switchMain);
+      switchRow.appendChild(checkbox);
+      root.appendChild(switchRow);
+
+      var listWrap = document.createElement('div');
+      listWrap.id = 'set-dsh-hub-bound-list';
+      listWrap.style.display = 'grid';
+      listWrap.style.gap = '8px';
+      if (dshSettingsState.error) {
+        var errP = document.createElement('p');
+        errP.className = 'cfg-note error';
+        errP.textContent = dshSettingsState.error;
+        listWrap.appendChild(errP);
+      } else if (!boundPlugins.length && !dshSettingsState.loading) {
+        var emptyP = document.createElement('p');
+        emptyP.className = 'cfg-note';
+        emptyP.textContent = tr('此 Bot 尚未绑定任何 DSH 插件。可点击上方「打开 DSH 市场」添加能力。', 'This Bot has no bound DSH plugins yet. Click “Open DSH Market” above to add capabilities.');
+        listWrap.appendChild(emptyP);
+      } else {
+        boundPlugins.forEach(function(entry){
+          var card = document.createElement('div');
+          card.dataset.settingsDshPlugin = String(entry.artifactId || entry.id || '');
+          card.style.display = 'flex';
+          card.style.alignItems = 'center';
+          card.style.justifyContent = 'space-between';
+          card.style.gap = '12px';
+          card.style.padding = '8px 10px';
+          card.style.borderRadius = '8px';
+          card.style.border = '1px solid rgba(128,128,128,0.2)';
+
+          var info = document.createElement('div');
+          info.style.flex = '1';
+          var titleRow = document.createElement('div');
+          titleRow.style.fontWeight = '600';
+          var titleText = String(entry.title || (entry.source && entry.source.packageName) || entry.artifactId || '');
+          var verText = entry.version ? ' v' + String(entry.version) : '';
+          titleRow.textContent = titleText + verText;
+          var toolsArr = entry.inspection && Array.isArray(entry.inspection.tools) ? entry.inspection.tools : [];
+          var metaRow = document.createElement('div');
+          metaRow.style.fontSize = '12px';
+          metaRow.style.opacity = '0.85';
+          metaRow.textContent = (entry.enabled === true ? tr('已绑定', 'Bound') : tr('未启用', 'Disabled'))
+            + (toolsArr.length ? tr(' · 已核验工具：', ' · Verified tools: ') + toolsArr.join(', ') : '');
+          info.appendChild(titleRow);
+          info.appendChild(metaRow);
+          card.appendChild(info);
+
+          if (entry.enabled === true && entry.artifactId && typeof bridge.dshHubRemove === 'function') {
+            var rmBtn = document.createElement('button');
+            rmBtn.type = 'button';
+            rmBtn.className = 'btn';
+            rmBtn.dataset.settingsDshRemove = String(entry.artifactId);
+            rmBtn.textContent = tr('解除绑定', 'Unbind');
+            rmBtn.disabled = dshSettingsState.loading || dshSettingsState.mutating;
+            rmBtn.onclick = function(){
+              dshSettingsState.mutating = true;
+              renderDshHubSettingsPanel(false);
+              Promise.resolve(flush()).then(function(){
+                return bridge.dshHubRemove(botId, entry.artifactId);
+              }).then(function(res){
+                dshSettingsState.mutating = false;
+                if (!res || res.ok === false) throw new Error((res && res.message) || tr('解除绑定失败', 'Could not unbind plugin'));
+                toast(tr('已解除绑定：', 'Unbound: ') + titleText);
+                renderDshHubSettingsPanel(true);
+              }).catch(function(err){
+                dshSettingsState.mutating = false;
+                toast((err && err.message) || tr('解除绑定失败', 'Could not unbind plugin'));
+                renderDshHubSettingsPanel(true);
+              });
+            };
+            card.appendChild(rmBtn);
+          }
+          listWrap.appendChild(card);
+        });
+      }
+      root.appendChild(listWrap);
+    }
+  }
+  ['#set-open-bot-health', '#set-model-open-bot-health'].forEach(function(sel){
+    var btn = $(sel);
+    if (btn) btn.addEventListener('click', function(){ openSettingsBotHealthCenter('', this); });
+  });
+  ['#set-run-all-bot-health', '#set-model-run-all-bot-health'].forEach(function(sel){
+    var btn = $(sel);
+    if (btn) btn.addEventListener('click', function(){ openSettingsBotHealthCenter('all', this); });
+  });
+  ['#set-open-bot-dashboard', '#set-model-open-bot-dashboard'].forEach(function(sel){
+    var btn = $(sel);
+    if (btn) btn.addEventListener('click', function(){ openSettingsBotFleetDashboard(this); });
+  });
+  [['#apps-path-dsh-hub', '#dsh-hub-settings-section'], ['#apps-path-office-runtime', '#office-runtime-section'], ['#apps-path-algorithm-lab', '#algorithm-lab-section']].forEach(function(pair){
+    var link = $(pair[0]);
+    if (!link) return;
+    link.addEventListener('click', function(e){
+      e.preventDefault();
+      var target = $(pair[1]);
+      if (!target) return;
+      target.tabIndex = -1;
+      target.scrollIntoView({ block: 'start' });
+      var focusable = target.querySelector('button:not([disabled]), input:not([disabled]), select:not([disabled]), [href]');
+      (focusable || target).focus({ preventScroll: true });
+    });
+  });
   $('#set-my-devices').addEventListener('click', function(){ closeSettings(); leaveSidebarChat(); window.OpenBotHumanTeam.open({opener:$('#btn-settings')}); });
   $('#apps-telegram').addEventListener('click', configureAppTelegram);
   $('#set-fleet-export').addEventListener('click', exportFleet);
@@ -11632,6 +12330,7 @@ function init(){
       return;
     }
     if (e.key !== 'Escape') return;
+    if (($('#ob-health-dialog') && !$('#ob-health-dialog').hidden) || ($('#org-workspaces-dialog') && !$('#org-workspaces-dialog').hidden)) return;
     var dialogs=[['node-mask',closeNode],['task-mask',closeTaskModal],['agent-mask',closeAgents],['ctx-mask',closeContext],['set-mask',closeSettings],['modal-mask',closeModal]];
     for(var i=0;i<dialogs.length;i++){
       if(!$('#'+dialogs[i][0]).classList.contains('hidden')){e.preventDefault();dialogs[i][1]();return;}

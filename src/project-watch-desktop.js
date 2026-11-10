@@ -8,7 +8,7 @@ const CREATE_FIELDS = new Set(['action', 'spaceId', 'scopeRevision', 'projectId'
 // Desktop lifecycle only. Contracts live in the workspace DB and execution
 // stays in the existing project facade and its single TeamAsyncService.
 function createProjectWatchDesktop({ getWorkspace, getOrg, getProjectCollaboration, getTeamAsync, getState, getApi,
-  assertOpen, notify, attentionNotifications, onChanged = () => {}, onError = () => {}, timerMs = 1000 }) {
+  assertOpen, notify, attentionNotifications, onChanged = () => {}, onError = () => {}, timerMs = 1000, algorithmLab = null }) {
   let readyPromise, workspace, org, host, service, attentionPort, timer, closing = false, pending = null, calls = 0;
   const pendingCommands = new Set();
   function spaces() { return org ? org.state().spaces.map(s => s.id) : []; }
@@ -30,7 +30,7 @@ function createProjectWatchDesktop({ getWorkspace, getOrg, getProjectCollaborati
       if (attentionNotifications) attentionPort = createProjectWatchAttention({ notifications: attentionNotifications,
         getWatch: input => workspace.repository.getEntity({ spaceId: input.spaceId, ref: { type: 'ProjectWatch', id: input.watchId } }),
         authorizeWatch: host.authorize, assertWatch: input => { if (closing) fail('WATCH_CLOSED'); return host.assertExecution(input); } });
-      service = new ProjectWatchService({ repository: workspace.repository, host, spaceIds: spaces, onChanged });
+      service = new ProjectWatchService({ repository: workspace.repository, host, spaceIds: spaces, onChanged, algorithmLab });
       if (closing) { service.close(); fail('WATCH_CLOSED'); }
       start(); return service;
     })().catch(error => { readyPromise = null; throw error; });

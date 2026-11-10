@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const { writeJson, validBotId } = require('./persistence');
 const { readAccounting, normalizeUsage } = require('./usage-accounting');
 const { activityLockPaths, ensureActivityLockDirectory, assertNoLegacyLock, assertActivityWriterLease } = require('./bot-activity-lock');
+const { isAlgorithmSwitchEnabled } = require('./algorithm-lab');
 const DAY = 86400000;
 const SOURCES = new Set(['chat', 'task', 'space', 'unified-workspace', 'meeting', 'external-service', 'game-model']);
 const STATUSES = new Set(['done', 'failed', 'canceled', 'interrupted', 'unknown']);
@@ -158,6 +159,20 @@ class BotActivityLedger {
     data.records = data.records.filter(r => { if (r.status && r.startedAt < cutoff) { drop(r); return false; } return true; });
     // Even empty retention periods advance the replay fence.
     c.watermark = Math.max(c.watermark, cutoff);
+    if (isAlgorithmSwitchEnabled('intervalScheduleSweep', this.algorithmLab) && data.records.length > this.maxRecords) {
+      const excess = data.records.length - this.maxRecords;
+      const terminalIndices = [];
+      for (let i = 0; i < data.records.length; i++) {
+        if (data.records[i].status) terminalIndices.push(i);
+      }
+      if (terminalIndices.length < excess) fail('active-capacity-exceeded');
+      terminalIndices.sort((a, b) => data.records[a].startedAt - data.records[b].startedAt || a - b);
+      const dropIndices = new Set(terminalIndices.slice(0, excess));
+      data.records = data.records.filter((r, idx) => {
+        if (dropIndices.has(idx)) { drop(r); return false; }
+        return true;
+      });
+    }
     const size = () => Buffer.byteLength(JSON.stringify(data, null, 2) + '\n');
     while (data.records.length > this.maxRecords || size() > this.maxBytes) {
       let candidate = -1;

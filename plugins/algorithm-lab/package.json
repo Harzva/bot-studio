@@ -1,0 +1,10 @@
+{
+  "name": "@openbot/algorithm-lab",
+  "version": "0.1.0",
+  "description": "Pluggable LeetCode-inspired algorithm optimizations, switches and parity benchmarks for OpenBot Host API 1.1",
+  "license": "MIT",
+  "main": "./worker.cjs",
+  "files": ["worker.cjs", "desktop-plugin.json", "cordis.patch.yml", "README.md", "LICENSE"],
+  "dsh": {"bundle": {"patch": "./cordis.patch.yml"}},
+  "engines": {"node": ">=22 <23"}
+}

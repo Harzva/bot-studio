@@ -90,6 +90,7 @@
   var dom = {};
   var focusBefore = null;
   var keyHandler = null;
+  var onCloseCallback = null;
 
   function detailText(code, meta) {
     var status = meta && Number(meta.httpStatus);
@@ -560,6 +561,11 @@
     dom.overlay.hidden = true;
     dom.overlay.setAttribute('aria-hidden', 'true');
     state.running = 0;
+    var cb = onCloseCallback;
+    onCloseCallback = null;
+    if (typeof cb === 'function') {
+      try { cb(); } catch (_) {}
+    }
     if (focusBefore && typeof focusBefore.focus === 'function' && document.contains(focusBefore)) focusBefore.focus();
   }
 
@@ -645,16 +651,29 @@
     options = options || {};
     ensureModal();
     focusBefore = options.opener || document.activeElement;
+    onCloseCallback = typeof options.onClose === 'function' ? options.onClose : null;
     state.focusBotId = typeof options.botId === 'string' && options.botId.length > 0 && options.botId.length <= 200
       ? options.botId : '';
     dom.overlay.hidden = false;
     dom.overlay.setAttribute('aria-hidden', 'false');
     setProgress('');
-    load();
+    var loaded = load();
+    if (options.autoRun === 'all' || options.autoRun === 'issues') {
+      var mode = options.autoRun;
+      Promise.resolve(loaded).then(function () {
+        if (!dom.overlay || dom.overlay.hidden) return;
+        if (mode === 'issues') {
+          runQueue(state.rows.filter(function (row) { return canCheck(row) && baseStatus(row) !== 'healthy'; }));
+        } else {
+          runQueue(state.rows.filter(canCheck));
+        }
+      });
+    }
     if (!keyHandler) {
       keyHandler = function (event) {
         if (event.key === 'Escape' && dom.overlay && !dom.overlay.hidden) {
           event.preventDefault();
+          event.stopImmediatePropagation();
           closeDialog();
         }
       };

@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "openbot-1.0.33-office-fleet-appserver-r29",
-  "uiSourceCommit": "278bff1bc7e3460a3076339523ad3856b5e9f1fc",
-  "kernelSourceCommit": "278bff1bc7e3460a3076339523ad3856b5e9f1fc",
-  "installedSourceSha256": "0d9d3c2efac68e56eb3e741fcec6e720fef985d8b6457257843b26cccc90e669",
+  "id": "openbot-1.0.33-unified-r30",
+  "uiSourceCommit": "cf575ff1acf4a15558188047521a6baf52dad80a",
+  "kernelSourceCommit": "cf575ff1acf4a15558188047521a6baf52dad80a",
+  "installedSourceSha256": "0000000000000000000000000000000000000000000000000000000000000000",
   "files": {
     "renderer/openbot-office-runtime.js": "dd46c42dd943ff2b4163d191b00c257999311f9cbd9fb449f1a73f44cf2c319b",
     "renderer/openbot-account-sidebar.js": "446d7a62b675841c76b667fde00e7d6f460a6eab1b67c821b60535e09473c13d",
@@ -31,13 +31,13 @@
     "renderer/openbot-desktop.css": "f9777ad2c39e6a6e85cf22cdfef7e8b85bd565cd8ce495b8acffe66c5a6fb477",
     "renderer/openbot-agent-workspace.js": "b544a16a0f24b8959e46b0d88b312b027080d321d81e43e0479cee902bacc184",
     "renderer/openbot-agent-workspace.css": "a4595f4a44d7e8e1e458cf04af876aae3695ce71a3fc1a8cb6eb5412e4cb6dd9",
-    "renderer/openbot-org-workspaces.js": "e88e124fbad395b927b62d5b4ffc1a74b0152194ee74e932771a5f7712e41c4b",
-    "renderer/openbot-org-workspaces.css": "f9f72b79caa83effce1b00a01a8e62e5b4cad942ee3c91de38616ba4ef47b0d6",
+    "renderer/openbot-org-workspaces.js": "d2f55dfea4d2cc37a32522a8360665cfff7d3d00c5a4a1884ac79fe058e7c646",
+    "renderer/openbot-org-workspaces.css": "92890989c4d739fcc09a043882be379ee023de1bd46b27a466496ef7264322fe",
     "renderer/openbot-team-mode.js": "1b24eb90add9d6cf00ce9ec0672cb6bdbc8b0c5703b38948ed3975d1f9ab0087",
     "renderer/openbot-team-mode.css": "42c6b04dcb24d9981baad56b5cd2a6c548e930936a35d73678f93489df5ce371",
     "renderer/openbot-bot-dashboard.js": "6b7a5396fec32d667e43868c90fa1fbfefa649f530712b03e518da561bf0b373",
     "renderer/openbot-bot-dashboard.css": "dde48371955ebcd21d8492953bffb602497ca669e10c4e231b01bb4569358564",
-    "renderer/openbot-health-center.js": "0e2ed2c81185f8482381fd49eca6de1ef55ea626e5f9672a60b81eb3d13ec868",
+    "renderer/openbot-health-center.js": "5e5245c767990dc8eed30ae138c8426875afc547e2ffd02ad6c9dac4ba56f505",
     "renderer/openbot-health-center.css": "26497014cdcc85256d416e0dae8f773937e23e8a169d14e71670b389b8b5a934",
     "renderer/openbot-meetings.js": "c806f5235cb3d21d89988a3811f2afc3c86a5c4b2d1eab5c78f05afab91e2b26",
     "renderer/openbot-meetings.css": "10f89a603638c186c453d30b9a2e127345143afaf6a418ad43eefbf77fc10bb7",
@@ -508,7 +508,24 @@
     "renderer/openbot-session-execution.css": "11baae815875955e163b25dfb23445450c76d9832d6b51f041db086f9a7b3468",
     "renderer/openbot-composer-style.js": "5539fc48f0ed4eae9cd2c5aa195a3e3c65b91b8e854ad7c477fc2ab41a0e6459",
     "renderer/openbot-composer-display.js": "49299eb0a993bb641ae662c7d443ba5ea375c6ba699e77757605179bcef60f3a",
-    "renderer/openbot-voice-display-control.js": "6ecfe084abc19022901e824f00967d7ddb67f828b90c841327bf93d585637783"
+    "renderer/openbot-voice-display-control.js": "6ecfe084abc19022901e824f00967d7ddb67f828b90c841327bf93d585637783",
+    "renderer/openbot-dsh-capabilities.css": "14cb7f0adec07a7edbe1e5bfbc57164dae14d61ce30b0b98c802e9cb500002aa",
+    "renderer/openbot-dsh-capabilities.js": "6f4d8c64ceae4945779540b5282f652e05f82c6b067c4deb0414b2cf2f330941",
+    "renderer/openbot-dsh-hub.css": "f949fbef3953ff0f7daf8b51047c9c9657c564f66a61991eee0e95d077dcf34e",
+    "renderer/openbot-dsh-hub.js": "d395efd10d9ad91a2d4a0da204c01283d82d30c0129c6012cfe873a13ebf56f8",
+    "renderer/dsh-hub/LICENSE.hub.txt": "bc3f5a9037c261ddc1f66a19ec3eeb0ddff9ce00e7838a37261c71ad6d1720a8",
+    "renderer/dsh-hub/LICENSE.react.txt": "52412d7bc7ce4157ea628bbaacb8829e0a9cb3c58f57f99176126bc8cf2bfc85",
+    "renderer/dsh-hub/PROVENANCE.md": "7fa533d128608925289ccb8be0d58120355475e1f1a56334084160fbc48ca459",
+    "renderer/dsh-hub/hub-bootstrap.js": "99d378b7f88719b18398b5d89cbd7dabcabacecb62c7b64da5d390ee14a1223e",
+    "renderer/dsh-hub/hub-client.js": "b761828e229b239473e06aa5b67aa4a406cab58cec52abdbcd8047b7c6657eed",
+    "renderer/dsh-hub/hub-shell.css": "355fe7ed6314a46a43ebdf6826a96bcf0a514655f63c14d0919c7904f57b5829",
+    "renderer/dsh-hub/index.html": "b367e665d2e6e826abec89d03999b661edfbf72083ae25c84d5c737e436315cf",
+    "renderer/dsh-hub/react-runtime.js": "ddcf4bae9c0e7ac636947238eb4750f66b2e98b01a176a58eda1ca23315c4345",
+    "vendor/dsh-fish-hub/LICENSE": "bc3f5a9037c261ddc1f66a19ec3eeb0ddff9ce00e7838a37261c71ad6d1720a8",
+    "vendor/dsh-fish-hub/PROVENANCE.json": "ca47e0c06a263c3c2e0737915ac8117a54af94dcf37de5bff678e895d3607977",
+    "vendor/dsh-fish-hub/lib/install.js": "9a718a42122cdc016a069ddf1829efdd2401cad87adfc91118dfbd505d324bc2",
+    "vendor/dsh-fish-hub/lib/review-text-BhWMIAoZ.js": "2d741aa3e7945bfe890c0e49e9b034045687a4f79af448ec20e3fea698a48d99",
+    "vendor/dsh-fish-hub/package.json": "84cd39c212ae91ba08ad58eae8c43ced5ac3d43de23e16740a994d5739346514"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
@@ -517,7 +534,7 @@
   },
   "externalResources": {
     "file": "renderer/index.html",
-    "tags": 182,
-    "sha256": "cbdfb4b9a95c4223207987ebf10613be29975a1f2229f28652678119879bb254"
+    "tags": 186,
+    "sha256": "c4a5950e610d08eb9f8ca994fc5c61d0e4f173acc7489bae8bd635b2a67ebe0c"
   }
 }

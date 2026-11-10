@@ -39,7 +39,11 @@ function createDshHost({ rootDir, pluginCatalog = [], getPluginCatalog, runtimeM
     runAgentTools(options = {}, id) {
       const currentCatalog = getPluginCatalog === undefined ? catalog : freeze(structuredClone(getPluginCatalog()));
       if (!Array.isArray(currentCatalog)) throw Object.assign(new Error('受信插件目录无效'), { code: 'DSH_HOST_INVALID' });
-      const nodeExecutable = agentDriver.describeAgentDriver(id).id === 'dsh' ? resolveDshNodeExecutable() : undefined;
+      const isDsh = agentDriver.describeAgentDriver(id).id === 'dsh';
+      if (!isDsh && options.dshPluginFlow !== undefined) {
+        throw Object.assign(new Error('当前执行器不支持本轮 DSH 插件装配'), { code: 'DSH_PLUGIN_FLOW_UNAVAILABLE' });
+      }
+      const nodeExecutable = isDsh ? resolveDshNodeExecutable() : undefined;
       return runAgentTools({ ...options, dshRuntimeRoot: root, dshRuntimeModule: runtimeModule, dshPluginCatalog: currentCatalog,
         dshNodeExecutable: nodeExecutable }, id);
     },

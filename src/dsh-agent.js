@@ -1,8 +1,10 @@
 'use strict';
 
+const fs = require('node:fs');
 const path = require('path');
 const os = require('os');
 const { createHash } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const { validBotId } = require('./persistence');
 const { resolveDshRuntimeModule } = require('./dsh-module');
 const { instanceIdOf, dshInstanceDirectory } = require('./task-instance');
@@ -11,7 +13,32 @@ const { createToolPolicy, bounded, checkAbort, failure, normalizeReply, getTool,
 const DSH_VERSION = '0.2.1-rc.2';
 const DSH_RUNTIME_VERSION = '0.6.0';
 const PROXY_TOOL = 'openbot_policy_execute';
+const MAX_PLUGIN_ACTIVATIONS = 3;
 const profileInitializations = new Map();
+
+function clearManagedBundleLinks(profile) {
+  if (!profile?.envDir || !profile?.profileDir) return;
+  try { fs.lstatSync(path.join(profile.envDir, 'run.lock')); return; }
+  catch (error) { if (error.code !== 'ENOENT') return; }
+  const recordFile = path.join(profile.profileDir, '.openbot-managed-bundles.json');
+  let stat;
+  try { stat = fs.lstatSync(recordFile); }
+  catch (error) { if (error.code === 'ENOENT') return; throw error; }
+  if (!stat.isFile() || stat.isSymbolicLink()) return;
+  const record = JSON.parse(fs.readFileSync(recordFile, 'utf8'));
+  if (record?.schema !== 1 || !record.links || typeof record.links !== 'object' || Array.isArray(record.links)) return;
+  const modules = path.join(profile.profileDir, 'node_modules');
+  for (const [name, target] of Object.entries(record.links)) {
+    if (!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name) || typeof target !== 'string' || path.resolve(target) !== target) continue;
+    const link = path.join(modules, name);
+    let info;
+    try { info = fs.lstatSync(link); }
+    catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+    if (info.isSymbolicLink() && path.resolve(path.dirname(link), fs.readlinkSync(link)) === target) {
+      fs.unlinkSync(link);
+    }
+  }
+}
 
 async function readOrCreateProfile(profiles, botId, rootDir, expectedWorkbench) {
   const key = rootDir + '\0' + botId;
@@ -125,6 +152,26 @@ function assertExpectedWorkbench(expected, profile, plan) {
   }
 }
 
+function approvedPluginSchemas(catalog, profile) {
+  const approved = new Map();
+  for (const plugin of profile.plugins) {
+    const entry = catalog.find(item => item.id === plugin.id && item.version === plugin.version);
+    if (!entry || !Object.hasOwn(entry, 'toolSchemas')) continue; // legacy entries have no inspected schema
+    const names = new Set(entry.capabilities.flatMap(capability => capability.tools));
+    if (!Array.isArray(entry.toolSchemas) || !names.size || entry.toolSchemas.length !== names.size) {
+      throw failure('已审核 DSH 插件工具清单不完整', 'DSH_PLUGIN_SCHEMA_INVALID');
+    }
+    for (const schema of entry.toolSchemas) {
+      if (!schema || !names.delete(schema.name) || approved.has(schema.name) || typeof schema.description !== 'string' ||
+          !schema.parameters || schema.parameters.type !== 'object') {
+        throw failure('已审核 DSH 插件工具清单不一致', 'DSH_PLUGIN_SCHEMA_INVALID');
+      }
+      approved.set(schema.name, schema);
+    }
+  }
+  return approved;
+}
+
 /** Backend composition helper: read an existing BOT without creating its environment. */
 async function readDshProfileContext(options = {}) {
   checkAbort(options.signal);
@@ -149,9 +196,20 @@ async function runDshAgent(options = {}, expectedWorkbench) {
   if (options.extraTools !== undefined) throw failure('DSH 插件工具必须通过受信任插件目录装配', 'DSH_PLUGIN_CATALOG_REQUIRED');
   const botId = resolveBotId(options);
   const rootDir = resolveRuntimeHome(options);
+  const flow = options.dshPluginFlow;
+  if (flow !== undefined && (!flow || typeof flow.hasPendingActivation !== 'function' || typeof flow.activate !== 'function' ||
+      options.instanceId !== undefined || options.context?.instanceId !== undefined || options.context?.orgSpaceId ||
+      expectedWorkbench || options.dshExpectedProfileRevision !== undefined)) {
+    throw failure('当前 DSH 执行范围不支持本轮插件装配', 'DSH_PLUGIN_FLOW_UNAVAILABLE');
+  }
+  const epochTimeout = options.dshTimeoutMs ?? 120000;
+  if (flow && (!Number.isFinite(epochTimeout) || epochTimeout < 1 || epochTimeout > 3600000)) {
+    throw failure('DSH 执行时限无效', 'INVALID_RUN');
+  }
   const runtime = await loadRuntime(options);
   checkAbort(options.signal);
-  const profiles = new runtime.BotProfileStore({ rootDir, pluginCatalog: options.dshPluginCatalog || [] });
+  let catalog = options.dshPluginCatalog || [];
+  const profiles = new runtime.BotProfileStore({ rootDir, pluginCatalog: catalog });
   const canonicalProfile = await readOrCreateProfile(profiles, botId, rootDir, expectedWorkbench);
   const canonicalPlan = createTaskPlan(runtime, canonicalProfile, options);
   // Reviewed workbench revisions contain canonical paths. Check them before
@@ -187,7 +245,14 @@ async function runDshAgent(options = {}, expectedWorkbench) {
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
   const privateStrings = privatePluginStrings(profile);
-  let policy, pluginSchemas, activePluginDispatch;
+  let approvedSchemas = approvedPluginSchemas(catalog, profile);
+  let policy, pluginSchemas, activePluginDispatch, allowSchemaAppend = false, rotate = false, nextEpochUnverified = false;
+  const deadline = performance.now() + epochTimeout;
+  const remainingTime = () => {
+    const remaining = Math.floor(deadline - performance.now());
+    if (remaining < 1) throw failure('DSH 运行已达到本轮时限', 'DSH_TIMEOUT');
+    return remaining;
+  };
   const originalCalls = new Map();
   let batchOpen = false;
   let fatalError;
@@ -208,6 +273,10 @@ async function runDshAgent(options = {}, expectedWorkbench) {
       const tool = raw && raw.function;
       if (!tool || !selected.has(tool.name)) continue;
       if (seen.has(tool.name) || tool.name === PROXY_TOOL || getTool(tool.name)) throw failure('DSH 插件工具名与已注册工具冲突', 'DSH_PLUGIN_TOOL_CONFLICT');
+      const approved = approvedSchemas.get(tool.name);
+      if (approved && !isDeepStrictEqual({ name: tool.name, description: tool.description || '', parameters: tool.parameters }, approved)) {
+        throw failure('DSH 插件实际工具定义与已审核版本不一致，请停用或核对该插件', 'DSH_PLUGIN_SCHEMA_CHANGED');
+      }
       const serializedSchema = JSON.stringify(tool.parameters) || '';
       if (privateStrings.some(value => serializedSchema.includes(JSON.stringify(value).slice(1, -1)))) {
         // Defaults, enums and consts affect validation. Reject private data
@@ -217,19 +286,17 @@ async function runDshAgent(options = {}, expectedWorkbench) {
       seen.add(tool.name);
       definitions.push({ name: tool.name, description: tool.description || '', parameters: tool.parameters });
     }
-    if ([...selected].some(name => !seen.has(name))) throw failure('DSH 插件工具清单与 Profile 能力不一致', 'DSH_PLUGIN_SCHEMA_INVALID');
+    const missing = [...selected].filter(name => !seen.has(name));
+    if (missing.length) throw failure(missing.some(name => approvedSchemas.has(name))
+      ? '已审核的 DSH 插件工具未能加载，请停用或核对该插件'
+      : 'DSH 插件工具清单与 Profile 能力不一致', 'DSH_PLUGIN_SCHEMA_INVALID');
     definitions.sort((a, b) => a.name.localeCompare(b.name));
-    const signature = JSON.stringify(definitions);
-    if (policy) {
-      if (signature !== pluginSchemas) throw failure('执行中的 DSH 插件工具清单已变化', 'DSH_PLUGIN_SCHEMA_CHANGED');
-      return;
-    }
-    pluginSchemas = signature;
     const extraTools = definitions.map(definition => ({ name: definition.name,
       title: scrubPluginData(profile.capabilities.find(capability => capability.tools.includes(definition.name))?.title || definition.name, privateStrings),
-      desc: scrubPluginData(definition.description, privateStrings), risk: (options.dshPluginCatalog || []).some(plugin =>
+      desc: scrubPluginData(definition.description, privateStrings), risk: catalog.some(plugin =>
         profile.plugins.some(selectedPlugin => selectedPlugin.id === plugin.id)
-        && (plugin.risk === RISK.danger || plugin.capabilities?.some(capability => capability.tools?.includes(definition.name) && capability.risk === RISK.danger))) ? RISK.danger : RISK.confirm,
+        && plugin.capabilities?.some(capability => capability.tools?.includes(definition.name) &&
+          (plugin.risk === RISK.danger || capability.risk === RISK.danger))) ? RISK.danger : RISK.confirm,
       params: definition.parameters,
       async run(args, _deps, context) {
         const dispatch = activePluginDispatch;
@@ -246,7 +313,19 @@ async function runDshAgent(options = {}, expectedWorkbench) {
         return scrubPluginData(Object.hasOwn(result, 'value') ? result.value : result.content, privateStrings);
       }
     }));
-    policy = createToolPolicy({ ...options, extraTools, signal });
+    const signature = new Map(extraTools.map(({ name, title, desc, risk, params }) =>
+      [name, JSON.stringify({ title, desc, risk, params })]));
+    if (!policy) policy = createToolPolicy({ ...options, extraTools, signal });
+    else {
+      const changed = [...pluginSchemas].some(([name, original]) => signature.get(name) !== original);
+      if (changed || (!allowSchemaAppend && signature.size !== pluginSchemas.size)) {
+        throw failure('执行中的 DSH 插件工具清单已变化', 'DSH_PLUGIN_SCHEMA_CHANGED');
+      }
+      if (allowSchemaAppend) policy.appendExtraTools(extraTools.filter(tool => !pluginSchemas.has(tool.name)));
+    }
+    pluginSchemas = signature;
+    allowSchemaAppend = false;
+    nextEpochUnverified = false;
   };
 
   const callModel = request => withRuntimeSignal(request.signal, async () => {
@@ -256,14 +335,23 @@ async function runDshAgent(options = {}, expectedWorkbench) {
       checkAbort(signal);
       await assertCanonicalCurrent();
       initializePolicy(request.tools);
-      if (batchOpen) { policy.finishBatch(); batchOpen = false; }
+      const completedBatch = batchOpen;
+      if (completedBatch) { policy.finishBatch(); batchOpen = false; }
       if (policy.stop !== 'done') return { content: policy.text || '本轮执行已停止。', tool_calls: [] };
+      if (flow && completedBatch && flow.hasPendingActivation() === true) {
+        if (originalCalls.size) throw failure('DSH 尚有未完成的工具调用', 'DSH_TOOL_CONTEXT_INVALID');
+        rotate = true;
+        // Ends only the immutable DSH child. Never add this marker to the
+        // provider transcript or count it as a provider reply.
+        return { content: 'OpenBot 插件装配交接。', tool_calls: [] };
+      }
+      if (rotate) throw failure('DSH 子进程未按装配交接结束', 'DSH_PLUGIN_FLOW_INVALID');
       await policy.beforeModel();
       await assertCanonicalCurrent();
       checkAbort(signal);
       const response = await bounded(childSignal => options.callModel({
         messages: policy.messages.slice(), tools: policy.schemas, signal: childSignal
-      }), request.signal || signal, policy.modelTimeoutMs, '模型调用', options.trackDependency);
+      }), request.signal ? AbortSignal.any([request.signal, signal]) : signal, policy.modelTimeoutMs, '模型调用', options.trackDependency);
       const reply = normalizeReply(response);
       const batch = policy.acceptReply(response);
       originalCalls.clear();
@@ -286,7 +374,7 @@ async function runDshAgent(options = {}, expectedWorkbench) {
         if (fatalError) throw fatalError;
         checkAbort(signal);
         await assertCanonicalCurrent();
-        if (policy.stop !== 'done') return { content: '本轮执行已停止，未执行后续操作。', isError: true };
+        if (policy.stop !== 'done' || rotate) return { content: '本轮执行已停止，未执行后续操作。', isError: true };
         const original = originalCalls.get(request.id);
         if (request.name !== PROXY_TOOL || !original) throw failure('DSH 工具调用上下文已失效', 'DSH_TOOL_CONTEXT_INVALID');
         originalCalls.delete(request.id);
@@ -306,23 +394,90 @@ async function runDshAgent(options = {}, expectedWorkbench) {
     await assertCanonicalCurrent();
     const latestUser = [...(options.messages || [])].reverse().find(message => message.role === 'user');
     const prompt = typeof latestUser?.content === 'string' ? latestUser.content : '执行当前 OpenBot 用户任务。';
-    const result = await runtime.runDshProfile({ profile, harnessPlan, prompt, signal, callModel, executeTool, nodeExecutable: options.dshNodeExecutable,
-      tools: [{ type: 'function', function: { name: PROXY_TOOL, description: 'Execute one already-resolved OpenBot policy call.',
-        parameters: { type: 'object', properties: {}, additionalProperties: false } } }],
-      ...(Number.isFinite(options.dshTimeoutMs) ? { timeoutMs: options.dshTimeoutMs } : {}) });
-    await toolQueue;
-    if (fatalError) throw fatalError;
-    checkAbort(signal);
-    await assertCanonicalCurrent();
-    if (!policy) throw failure('DSH 未启动模型调度', 'DSH_MODEL_NOT_STARTED');
-    if (batchOpen) policy.finishBatch();
+    const sessionIds = [];
+    let result, toolCalls = 0, pluginCalls = 0, schedulerModelCalls = 0;
+    let allowedTools = normalizedAllowedTools(options.allowedTools);
+    for (;;) {
+      try {
+        result = await runtime.runDshProfile({ profile, harnessPlan, prompt, signal, callModel, executeTool, nodeExecutable: options.dshNodeExecutable,
+          tools: [{ type: 'function', function: { name: PROXY_TOOL, description: 'Execute one already-resolved OpenBot policy call.',
+            parameters: { type: 'object', properties: {}, additionalProperties: false } } }],
+          ...(flow ? { timeoutMs: remainingTime() } : Number.isFinite(options.dshTimeoutMs) ? { timeoutMs: options.dshTimeoutMs } : {}) });
+      } finally {
+        clearManagedBundleLinks(profile);
+      }
+      // Runtime resolves after closing the DSH process and clearing its lock.
+      await toolQueue;
+      if (fatalError) throw fatalError;
+      checkAbort(signal);
+      await assertCanonicalCurrent();
+      if (!policy) throw failure('DSH 未启动模型调度', 'DSH_MODEL_NOT_STARTED');
+      if (batchOpen) { policy.finishBatch(); batchOpen = false; }
+      sessionIds.push(result.sessionId);
+      schedulerModelCalls += result.modelCalls;
+      toolCalls += result.toolCalls;
+      pluginCalls += result.pluginCalls;
+      if (!rotate) break;
+      if (sessionIds.length > MAX_PLUGIN_ACTIVATIONS) throw failure('已达到本轮插件装配次数上限', 'DSH_PLUGIN_FLOW_LIMIT');
+      if (result.profileRevision !== profile.revision || originalCalls.size || policy.stop !== 'done') {
+        throw failure('DSH 插件装配交接未确认', 'DSH_PLUGIN_FLOW_INVALID');
+      }
+      const activation = await bounded(childSignal => flow.activate({ profileRevision: profile.revision, signal: childSignal }),
+        signal, remainingTime(), '装配 DSH 插件', options.trackDependency);
+      checkAbort(signal);
+      if (!activation || !Array.isArray(activation.catalog) || !Array.isArray(activation.allowedTools) ||
+          !/^[a-f0-9]{64}$/.test(activation.profileRevision || '') || activation.profileRevision === profile.revision) {
+        throw failure('未确认新 DSH 插件配置', 'DSH_PLUGIN_FLOW_INVALID');
+      }
+      nextEpochUnverified = true;
+      const nextCatalog = structuredClone(activation.catalog);
+      const nextProfile = await new runtime.BotProfileStore({ rootDir, pluginCatalog: nextCatalog }).get(botId);
+      checkAbort(signal);
+      const priorTools = new Set(profile.allowedTools);
+      const added = nextProfile.allowedTools.filter(name => !priorTools.has(name));
+      const enabled = nextProfile.plugins.filter(current => !profile.plugins.some(previous => previous.id === current.id));
+      const newTools = new Set(enabled.flatMap(plugin => plugin.capabilities.flatMap(capability => capability.tools)));
+      if (nextProfile.revision !== activation.profileRevision ||
+          !isDeepStrictEqual([...activation.allowedTools].sort(), [...nextProfile.allowedTools].sort()) ||
+          enabled.length !== 1 ||
+          !profile.plugins.every(previous => nextProfile.plugins.some(current => isDeepStrictEqual(current, previous))) ||
+          !profile.configuration.plugins.every(previous => nextProfile.configuration.plugins.some(current =>
+            isDeepStrictEqual(current, previous) || previous.id === enabled[0]?.id && previous.enabled === false && current.enabled === true &&
+              isDeepStrictEqual(current, { ...previous, enabled: true }))) ||
+          !nextProfile.configuration.plugins.every(current => current.id === enabled[0]?.id ||
+            profile.configuration.plugins.some(previous => previous.id === current.id)) ||
+          !isDeepStrictEqual(nextProfile.configuration.workbench, profile.configuration.workbench) ||
+          !isDeepStrictEqual(nextProfile.configuration.specialization, profile.configuration.specialization) ||
+          !added.length || added.some(name => !newTools.has(name) || name === PROXY_TOOL || getTool(name))) {
+        throw failure('新 DSH 插件配置超出已确认的追加范围', 'DSH_PLUGIN_FLOW_INVALID');
+      }
+      if (allowedTools) allowedTools = [...new Set([...allowedTools, ...added])];
+      const nextPlan = createTaskPlan(runtime, nextProfile, { ...options, allowedTools });
+      if (!harnessPlan.allowedTools.every(name => nextPlan.allowedTools.includes(name)) ||
+          !added.every(name => nextPlan.allowedTools.includes(name))) {
+        throw failure('DSH 插件装配与当前任务能力不一致', 'DSH_PLUGIN_FLOW_INVALID');
+      }
+      privateStrings.push(...privatePluginStrings(nextProfile));
+      approvedSchemas = approvedPluginSchemas(nextCatalog, nextProfile);
+      catalog = nextCatalog;
+      profile = nextProfile;
+      harnessPlan = nextPlan;
+      allowSchemaAppend = true;
+      rotate = false;
+    }
     return { ...policy.finish(), dsh: { sessionId: result.sessionId, profileRevision: result.profileRevision,
+      ...(flow ? { sessionIds, schedulerModelCalls } : {}),
       ...(instanceId ? { instanceId, canonicalProfileRevision: canonicalProfile.revision, instanceProfileRevision: profile.revision } : {}),
       capabilities: capabilityInventory(profile, harnessPlan.allowedTools, harnessPlan.capabilities), harnessPlan: publicHarnessPlan(profile, harnessPlan),
-      workbench: workbenchSnapshot(harnessPlan), modelCalls: result.modelCalls, toolCalls: result.toolCalls, pluginCalls: result.pluginCalls } };
+      workbench: workbenchSnapshot(harnessPlan), modelCalls: flow ? policy.steps : result.modelCalls, toolCalls, pluginCalls } };
   } catch (error) {
-    const original = fatalError || (options.signal?.aborted ? failure('已取消', 'ABORTED') : error);
-    const finalError = failure((policy ? policy.publicText(scrubPluginData(original?.message || String(original), privateStrings)) : scrubPluginData(original?.message || String(original), privateStrings)),
+    const original = flow && error?.code === 'RUNTIME_CLEANUP_FAILED'
+      ? failure('DSH 子进程退出未确认，已保留运行锁', 'AGENT_CLEANUP_FAILED')
+      : fatalError || (options.signal?.aborted ? failure('已取消', 'ABORTED') : error);
+    const note = nextEpochUnverified && original?.code !== 'AGENT_CLEANUP_FAILED'
+      ? ' 插件绑定已写入，本轮未确认加载；请在该 Bot 的能力面板核对绑定，必要时停用后重试。' : '';
+    const message = scrubPluginData((original?.message || String(original)) + note, privateStrings);
+    const finalError = failure(policy ? policy.publicText(message) : message,
       typeof original?.code === 'string' ? scrubPluginData(original.code, privateStrings) : 'DSH_RUNTIME_ERROR');
     if (typeof original?.name === 'string') finalError.name = scrubPluginData(original.name, privateStrings);
     if (original?.actionApplied === true) finalError.actionApplied = true;

@@ -1,0 +1,12 @@
+{
+  "package": "@dsh-fish/hub",
+  "version": "0.5.1",
+  "source": "https://registry.npmjs.org/@dsh-fish/hub/-/hub-0.5.1.tgz",
+  "use": "Exact anonymous HubClient implementation with host-bound transport adapter; native installer is not executed. Exact original UI is under renderer/dsh-hub.",
+  "files": {
+    "package.json": "84cd39c212ae91ba08ad58eae8c43ced5ac3d43de23e16740a994d5739346514",
+    "LICENSE": "bc3f5a9037c261ddc1f66a19ec3eeb0ddff9ce00e7838a37261c71ad6d1720a8",
+    "lib/install.js": "9a718a42122cdc016a069ddf1829efdd2401cad87adfc91118dfbd505d324bc2",
+    "lib/review-text-BhWMIAoZ.js": "2d741aa3e7945bfe890c0e49e9b034045687a4f79af448ec20e3fea698a48d99"
+  }
+}

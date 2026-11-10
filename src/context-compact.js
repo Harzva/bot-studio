@@ -215,10 +215,35 @@ function compactChars(messages, options = {}) {
   const older = history.filter(group => !selectedIndices.has(group[0].index));
   const candidates = firstGoal && !selectedIndices.has(firstGoal[0].index)
     ? [firstGoal, ...older.slice().reverse().filter(group => group !== firstGoal)] : older.slice().reverse();
-  for (const group of candidates) {
-    const chars = groupChars(group);
-    if (chars > available) continue;
-    selected.push(...group); available -= chars;
+  const useKnapsack = (() => {
+    try { return require('./algorithm-lab').isAlgorithmSwitchEnabled('contextKnapsack', options && options.algorithmLab); }
+    catch (_) { return false; }
+  })();
+  if (useKnapsack && available > 0 && candidates.length > 1 && candidates.length <= 200) {
+    const { evaluateContextKnapsack } = require('./algorithm-lab');
+    const dpInput = candidates.map((group, idx) => ({
+      id: 'g-' + idx,
+      chars: groupChars(group),
+      score: group === firstGoal ? 1000 : Math.max(1, candidates.length - idx),
+      mandatory: false
+    }));
+    const dpRes = evaluateContextKnapsack(dpInput, available);
+    const chosenSet = new Set(dpRes.knapsack.selectedIds);
+    for (let idx = 0; idx < candidates.length; idx++) {
+      if (!chosenSet.has('g-' + idx)) continue;
+      const group = candidates[idx];
+      const chars = groupChars(group);
+      if (chars <= available) {
+        selected.push(...group);
+        available -= chars;
+      }
+    }
+  } else {
+    for (const group of candidates) {
+      const chars = groupChars(group);
+      if (chars > available) continue;
+      selected.push(...group); available -= chars;
+    }
   }
   selected.sort((a, b) => a.index - b.index);
   const byIndex = new Map(selected.map(item => [item.index, item.message]));

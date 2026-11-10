@@ -1,0 +1,474 @@
+{
+  "schema": "openbot.desktop-plugin/1",
+  "id": "algorithm-lab",
+  "name": "Algorithm Lab 算法优化套件",
+  "version": "0.1.0",
+  "hostApi": "^1.1.0",
+  "platforms": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "architectures": [
+    "arm64",
+    "x64"
+  ],
+  "minimumOS": {},
+  "runtime": {
+    "kind": "node-process",
+    "node": ">=22 <23",
+    "nativeAddons": false
+  },
+  "entry": "worker.cjs",
+  "dataVersion": 1,
+  "capabilities": [
+    "algorithm.read",
+    "algorithm.configure",
+    "algorithm.benchmark",
+    "algorithm.analyze"
+  ],
+  "contributions": {
+    "tools": [
+      {
+        "id": "algorithm.analyze-dag",
+        "title": "分析任务依赖图（拓扑排序与环检测）",
+        "description": "对多 Bot 协作步骤执行确定性 Kahn 拓扑排序、环路检测、并行波次分层与失败影响传播分析。",
+        "method": "analyze-dag",
+        "input": {
+          "type": "object",
+          "properties": {
+            "steps": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "taskId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "dependsOn": {
+                    "type": "array",
+                    "maxItems": 200,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    }
+                  }
+                },
+                "required": [
+                  "taskId"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "tasks": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "status": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  },
+                  "acceptanceSatisfied": {
+                    "type": "boolean"
+                  },
+                  "dependenciesSatisfied": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "status"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "steps"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "algorithm.analyze"
+        ]
+      },
+      {
+        "id": "algorithm.locate-history",
+        "title": "按时间二分定位历史记录",
+        "description": "在校验时间戳单调性的前提下用 O(log N) 二分下界查找起始记录，乱序自动安全回退线性扫描。",
+        "method": "locate-history",
+        "input": {
+          "type": "object",
+          "properties": {
+            "records": {
+              "type": "array",
+              "maxItems": 2048,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "timestamp": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 9000000000000
+                  }
+                },
+                "required": [
+                  "id",
+                  "timestamp"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "targetMs": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 9000000000000
+            },
+            "endMs": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 9000000000000
+            },
+            "useBisect": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "records",
+            "targetMs"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "algorithm.analyze"
+        ]
+      },
+      {
+        "id": "algorithm.evaluate-context",
+        "title": "评估有限上下文预算选择（动态规划对照）",
+        "description": "在固定保留必需上下文项的前提下，对比 0/1 背包动态规划与近因贪心基线的字符预算及信息得分。",
+        "method": "evaluate-context",
+        "input": {
+          "type": "object",
+          "properties": {
+            "budgetChars": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            "candidates": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "chars": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000
+                  },
+                  "score": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "mandatory": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "chars"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "budgetChars",
+            "candidates"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "algorithm.analyze"
+        ]
+      },
+      {
+        "id": "algorithm.analyze-provinces",
+        "title": "并查集分析 Bot 协作群落与任务最近公共祖先",
+        "description": "使用路径压缩并查集（Union-Find）划分多 Bot 协作连通域、检测冗余环边，并计算任务树最近公共祖先（LCA）。",
+        "method": "analyze-provinces",
+        "input": {
+          "type": "object",
+          "properties": {
+            "bots": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              }
+            },
+            "edges": {
+              "type": "array",
+              "maxItems": 2000,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "to": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
+                },
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "taskTree": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "parentTaskId": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "lcaQuery": {
+              "type": "object",
+              "properties": {
+                "taskA": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "taskB": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                }
+              },
+              "required": [
+                "taskA",
+                "taskB"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "bots",
+            "edges"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "algorithm.analyze"
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "algorithm.toggle",
+        "title": "一键切换算法优化开关按钮",
+        "description": "按模块 ID 独立开启/关闭单项算法开关，或传入 key=\"all\" 一键开启/关闭全部 12 项算法优化。",
+        "method": "toggle",
+        "input": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "enum": [
+                "all",
+                "habblaudIndex",
+                "taskMinSelect",
+                "taskDependencyGraph",
+                "historyTimeBisect",
+                "contextKnapsack",
+                "taskTopKPrune",
+                "memoryTrieTopK",
+                "slidingWindowRate",
+                "intervalScheduleSweep",
+                "unionFindCommunities",
+                "ahoCorasickMatch",
+                "lruResourceCache"
+              ]
+            },
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "key"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "algorithm.configure"
+        ]
+      },
+      {
+        "id": "algorithm.benchmark",
+        "title": "运行 12 项算法开启/关闭一致性与耗时基准",
+        "description": "对比全套 12 项 LeetCode 算法在开启与关闭状态下的结果一致性（parityOk）、加速比与节省百分比。",
+        "method": "benchmark",
+        "input": {
+          "type": "object",
+          "properties": {
+            "suite": {
+              "type": "string",
+              "enum": [
+                "all",
+                "habblaudIndex",
+                "taskMinSelect",
+                "taskDependencyGraph",
+                "historyTimeBisect",
+                "contextKnapsack",
+                "taskTopKPrune",
+                "memoryTrieTopK",
+                "slidingWindowRate",
+                "intervalScheduleSweep",
+                "unionFindCommunities",
+                "ahoCorasickMatch",
+                "lruResourceCache"
+              ]
+            },
+            "scale": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 2000
+            },
+            "iterations": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "algorithm.benchmark"
+        ]
+      }
+    ],
+    "settings": [
+      {
+        "id": "algorithm.configure",
+        "title": "配置 12 项算法优化开关",
+        "description": "按模块独立开启或关闭 12 项 LeetCode 算法优化开关。",
+        "method": "configure",
+        "input": {
+          "type": "object",
+          "properties": {
+            "habblaudIndex": {
+              "type": "boolean"
+            },
+            "taskMinSelect": {
+              "type": "boolean"
+            },
+            "taskDependencyGraph": {
+              "type": "boolean"
+            },
+            "historyTimeBisect": {
+              "type": "boolean"
+            },
+            "contextKnapsack": {
+              "type": "boolean"
+            },
+            "taskTopKPrune": {
+              "type": "boolean"
+            },
+            "memoryTrieTopK": {
+              "type": "boolean"
+            },
+            "slidingWindowRate": {
+              "type": "boolean"
+            },
+            "intervalScheduleSweep": {
+              "type": "boolean"
+            },
+            "unionFindCommunities": {
+              "type": "boolean"
+            },
+            "ahoCorasickMatch": {
+              "type": "boolean"
+            },
+            "lruResourceCache": {
+              "type": "boolean"
+            },
+            "expectedRevision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            }
+          },
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "algorithm.configure"
+        ]
+      }
+    ],
+    "panels": [
+      {
+        "id": "algorithm.status",
+        "title": "算法开关与基准状态",
+        "description": "查看当前已注册的 12 项算法优化模块、开启/关闭状态及最近一次双路径一致性校验摘要。",
+        "method": "status",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "algorithm.read"
+        ]
+      }
+    ]
+  },
+  "nativeHelpers": []
+}

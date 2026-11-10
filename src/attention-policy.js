@@ -2,6 +2,7 @@
 
 // Attention is granted by the owner for a producer and category. A model's
 // urgency label is data and is deliberately absent from this decision.
+const { isAlgorithmSwitchEnabled } = require('./algorithm-lab');
 const ID = /^[A-Za-z0-9_.:-]{1,180}$/;
 function fail(code = 'ATTENTION_INVALID', message = 'Invalid attention policy.') { throw Object.assign(new Error(message), { code }); }
 function identifier(value) { if (typeof value !== 'string' || !ID.test(value)) fail(); return value; }
@@ -39,8 +40,31 @@ function quietUntil(hours, at) {
     return hours.startHour < hours.endHour ? hour >= hours.startHour && hour < hours.endHour : hour >= hours.startHour || hour < hours.endHour;
   };
   if (!within(at)) return at;
-  // Walk real instants, rather than adding local clock hours across DST.
-  for (let next = Math.floor(at / 60000) * 60000 + 60000; next <= at + 49 * 3600000; next += 60000) if (!within(next)) return next;
+  if (!isAlgorithmSwitchEnabled('intervalScheduleSweep')) {
+    // Walk real instants, rather than adding local clock hours across DST.
+    for (let next = Math.floor(at / 60000) * 60000 + 60000; next <= at + 49 * 3600000; next += 60000) if (!within(next)) return next;
+    fail('ATTENTION_CLOCK_UNAVAILABLE', 'Quiet hours cannot be resolved.');
+  }
+  // Because startHour and endHour are distinct whole hours, any non-quiet
+  // window spans >= 60 minutes; step in 15-minute increments and bisect.
+  const baseMinute = Math.floor(at / 60000) * 60000;
+  const maxSteps = Math.floor((at + 49 * 3600000 - baseMinute) / 60000);
+  const step = 15;
+  let prevK = 0;
+  for (let hiK = step; prevK < maxSteps; hiK += step) {
+    const clampedHi = hiK > maxSteps ? maxSteps : hiK;
+    if (!within(baseMinute + clampedHi * 60000)) {
+      let lo = prevK + 1;
+      let right = clampedHi;
+      while (lo < right) {
+        const mid = (lo + right) >>> 1;
+        if (!within(baseMinute + mid * 60000)) right = mid;
+        else lo = mid + 1;
+      }
+      return baseMinute + lo * 60000;
+    }
+    prevK = clampedHi;
+  }
   fail('ATTENTION_CLOCK_UNAVAILABLE', 'Quiet hours cannot be resolved.');
 }
 function decision(policy, event, at) {

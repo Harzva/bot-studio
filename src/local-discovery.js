@@ -32,7 +32,11 @@ async function scanLocalDiscovery(options = {}) {
   }
   const coverage = { directoriesVisited: 0, entriesVisited: 0, filesRead: 0, bytesRead: 0, skipped: {}, exceptions: [], limitsReached: [], complete: true };
   const inventory = { schemaVersion: 'openbot.local-discovery/1', id: '', generatedAt: new Date().toISOString(), roots: [...new Set(options.roots.map(p => path.resolve(p)))], projects: [], evidence: [], skills: [], memorySources: [], agentSources: [], coverage, status: 'complete' };
-  const seen = new Set(), projectMap = new Map(), skillSet = new Set(), sourceSet = new Set();
+  const seen = new Set(), projectMap = new Map(), skillSet = new Set(), sourceSet = new Set(), evidenceById = new Map();
+  const useIndexedEvidence = (() => {
+    try { return require('./algorithm-lab').isAlgorithmSwitchEnabled('memoryTrieTopK', options && options.algorithmLab); }
+    catch (_) { return false; }
+  })();
   const approved = [], rootAliases = [];
   const skip = reason => { coverage.skipped[reason] = (coverage.skipped[reason] || 0) + 1; };
   const limited = reason => { if (!coverage.limitsReached.includes(reason)) coverage.limitsReached.push(reason); coverage.complete = false; };
@@ -40,7 +44,11 @@ async function scanLocalDiscovery(options = {}) {
   const exception = (p, code) => { if (coverage.exceptions.length < 100) coverage.exceptions.push({ path: p, code }); coverage.complete = false; };
   const addEvidence = (kind, locator, details) => {
     const evidence = { id: id('evidence', kind + '\0' + locator), kind, path: locator, observedAt: inventory.generatedAt, ...details };
-    if (!inventory.evidence.some(e => e.id === evidence.id)) inventory.evidence.push(evidence);
+    if (useIndexedEvidence) {
+      if (!evidenceById.has(evidence.id)) { evidenceById.set(evidence.id, evidence); inventory.evidence.push(evidence); }
+    } else {
+      if (!inventory.evidence.some(e => e.id === evidence.id)) { evidenceById.set(evidence.id, evidence); inventory.evidence.push(evidence); }
+    }
     return evidence.id;
   };
   for (const root of inventory.roots) {
@@ -171,7 +179,7 @@ async function scanLocalDiscovery(options = {}) {
       e.isDirectory() && /^(?:Sources|src|app|firmware|hermes|\d+_(?:Core|Memory|Project_Capsules))$/i.test(e.name) ||
       e.isFile() && /\.(?:py|swift|ts|js|rs|ino)$/.test(e.name) && !SECRET.test(e.name));
     if(selectedLayout?.length && (title || selectedLayout.length >= 2)) evidenceRefs.push(addEvidence('selected-project-layout',dir,{entries:selectedLayout.map(e=>safeText(e.name)).slice(0,20),confidence:0.7}));
-    const qualifies = commonDir || manifests.length || (title && (markers.length || evidenceRefs.some(ref => inventory.evidence.find(e => e.id === ref)?.kind === 'memory-entry') || contentLayout)) || selectedLayout?.length && (title || selectedLayout.length >= 2);
+    const qualifies = commonDir || manifests.length || (title && (markers.length || evidenceRefs.some(ref => (useIndexedEvidence ? evidenceById.get(ref) : inventory.evidence.find(e => e.id === ref))?.kind === 'memory-entry') || contentLayout)) || selectedLayout?.length && (title || selectedLayout.length >= 2);
     let descendantSoftware = parentSoftware;
     if (qualifies) {
       if (!commonDir && manifests.length && parentSoftware) {
@@ -197,7 +205,8 @@ async function scanLocalDiscovery(options = {}) {
         else {
           project = { id: projectId, name: name || title || safeText(path.basename(dir)), type: commonDir || manifests.length ? 'software' : 'content-candidate', canonicalPath: commonDir && commonDir !== path.join(dir, '.git') ? null : dir, checkoutPaths: [dir], checkoutIdentities: [directoryIdentity], gitCommonDir: commonDir, manifests, agentMarkers: markers, components: [], confidence: commonDir ? 1 : manifests.length ? 0.95 : 0.6, evidenceRefs, ownership: 'unknown' };
           projectMap.set(projectId, project); inventory.projects.push(project);
-          if (typeof options.onBatch === 'function') await options.onBatch({ projects: [JSON.parse(JSON.stringify(project))], evidence: inventory.evidence.filter(e => evidenceRefs.includes(e.id)) });
+          const refSet = useIndexedEvidence ? new Set(evidenceRefs) : null;
+          if (typeof options.onBatch === 'function') await options.onBatch({ projects: [JSON.parse(JSON.stringify(project))], evidence: inventory.evidence.filter(e => refSet ? refSet.has(e.id) : evidenceRefs.includes(e.id)) });
         }
         if (project) descendantSoftware = project.type === 'software' ? project : null;
       }

@@ -3,6 +3,7 @@
 // Pure projection: no filesystem access and no membership-based attribution.
 const { readAccounting, emptyAccounting, unknownAccounting, mergeAccounting } = require('./usage-accounting');
 const { buildFleetOverview } = require('./fleet-overview');
+const { locateCalendarBinBisect, isAlgorithmSwitchEnabled } = require('./algorithm-lab');
 const DAY = 86400000;
 function invalid(message) { throw Object.assign(new Error(message), { code: 'BOT_ACTIVITY_INVALID_REQUEST' }); }
 function dateNumber(value) {
@@ -118,8 +119,16 @@ function buildBotActivity(snapshot, request = {}, context = {}) {
     dailyAverage: null, dailyAverageDays: 0, measuredDurationCount: 0, averageDurationMs: null, knownUsageRuns: 0, missingUsageRuns: 0, accounting: emptyAccounting() };
   let measuredDuration = 0;
   const byBot = new Map(), activeDays = new Set();
+  const useBisectBins = isAlgorithmSwitchEnabled('slidingWindowRate', context && context.algorithmLab);
   for (const r of selected) {
-    const date = cal.date(r.startedAt), bin = bins.find(b => b.date === date);
+    let date, bin;
+    if (useBisectBins) {
+      bin = locateCalendarBinBisect(bins, r.startedAt) || bins.find(b => b.date === cal.date(r.startedAt));
+      date = bin ? bin.date : cal.date(r.startedAt);
+    } else {
+      date = cal.date(r.startedAt);
+      bin = bins.find(b => b.date === date);
+    }
     const key = r.kind === 'model-request' ? 'modelRequests' : 'invocations';
     s[key]++; if (bin) { bin[key]++; if (bin.coverage === 'none') bin.coverage = 'partial'; }
     if (r.kind === 'invocation') {

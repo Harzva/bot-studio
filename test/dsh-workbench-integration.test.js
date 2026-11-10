@@ -8,8 +8,11 @@ const os = require('node:os');
 const { pathToFileURL } = require('node:url');
 const { runDshAgent } = require('../src/dsh-agent');
 const { inspectDshWorkbench, runDshWorkbenchAction } = require('../src/dsh-workbench');
+const { resolveDshRuntimeModule } = require('../src/dsh-module');
 
-const runtimeModule = process.env.OPENBOT_DSH_TEST_RUNTIME_MODULE || pathToFileURL(path.resolve(__dirname, '../../openbot-dsh/src/index.js')).href;
+const siblingRuntime = path.resolve(__dirname, '../../openbot-dsh/src/index.js');
+const runtimeModule = process.env.OPENBOT_DSH_TEST_RUNTIME_MODULE
+  || (require('node:fs').existsSync(siblingRuntime) ? pathToFileURL(siblingRuntime).href : resolveDshRuntimeModule('@openbot/bot-agent-runtime'));
 const timeout = 60000;
 
 async function fixture(t) {
