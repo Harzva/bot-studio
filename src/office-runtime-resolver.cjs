@@ -1,5 +1,12 @@
 'use strict';
 
+// Electron gives virtual ASAR and physical unpacked paths separate module-cache
+// identities. Forward every virtual load to the one configured physical module.
+const physicalFile = __filename.replace(/([\\/])app\.asar(?=[\\/])/, '$1app.asar.unpacked');
+if (physicalFile !== __filename) {
+  module.exports = require(physicalFile);
+} else {
+
 const path = require('node:path');
 const { defaultRelease, engineDirectory, verifyInstalledSync } = require('./office-runtime-integrity');
 const { physicalLocation, explicitOrDefaultRoot } = require('./office-runtime-paths');
@@ -37,3 +44,5 @@ function resolveEnginePackage(name) {
 }
 
 module.exports = { configureOfficeRuntime, resolveEnginePackage };
+
+}
