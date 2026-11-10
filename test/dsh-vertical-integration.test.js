@@ -7,8 +7,11 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { inspectDshSpecialization, runDshVerticalTask } = require('../src/dsh-vertical');
+const { resolveDshRuntimeModule } = require('../src/dsh-module');
 
-const runtimeModule = process.env.OPENBOT_DSH_TEST_RUNTIME_MODULE || pathToFileURL(path.resolve(__dirname, '../../openbot-dsh/src/index.js')).href;
+const siblingRuntime = path.resolve(__dirname, '../../openbot-dsh/src/index.js');
+const runtimeModule = process.env.OPENBOT_DSH_TEST_RUNTIME_MODULE
+  || (require('node:fs').existsSync(siblingRuntime) ? pathToFileURL(siblingRuntime).href : resolveDshRuntimeModule('@openbot/bot-agent-runtime'));
 const timeout = 60000;
 const validOutput = { verdict: 'supported', source: 'reference:claim' };
 const tool = (name, args = { claim: 'claim' }) => ({ id: 'controlled-call', type: 'function', function: { name, arguments: JSON.stringify(args) } });

@@ -3230,7 +3230,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
       guard();
       if (screens.status(bot.id).running) screenRunHolds.touch(streamId, bot.id);
       const browserOptions = browserToolOptions({ run, signal: controller.signal, actionTask, observations, touched, guard, onEvent: sendEvent, trackDependency: turn?.trackDependency });
-      hubRun = openDesktopDshHubRun(event, req, bot, run, controller.signal, guard);
+      hubRun = typeof openDesktopDshHubRun === 'function' ? openDesktopDshHubRun(event, req, bot, run, controller.signal, guard) : null;
       const hubTools = hubRun ? (await agentPluginManager.inspect({
         rootDir: dshHost.rootDir, botId: bot.id, signal: controller.signal
       })).allowedTools : [];
@@ -3930,7 +3930,7 @@ function launchDesktopChat(event, r, bot, turn) {
       try {
         settingsGuard();
         toolHistory.begin({ ...settingsRun, model: api.model, engine: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion });
-        hubRun = openDesktopDshHubRun(event, r, bot, settingsRun, controller.signal, settingsGuard);
+        hubRun = typeof openDesktopDshHubRun === 'function' ? openDesktopDshHubRun(event, r, bot, settingsRun, controller.signal, settingsGuard) : null;
         const pluginProfile = await agentPluginManager.inspect({ rootDir: path.join(app.getPath('userData'), 'dsh'), botId: bot.id, signal: controller.signal });
         settingsGuard();
         const out = await executionHost.runAgentTask({

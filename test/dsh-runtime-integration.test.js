@@ -9,8 +9,11 @@ const { pathToFileURL, fileURLToPath } = require('node:url');
 const { runAgentTools, describeAgentDriver } = require('../src/agent-driver');
 const { createToolPolicy, getTool, TOOLS, RISK } = require('../src/tools');
 const { inspectDshCapabilities } = require('../src/dsh-agent');
+const { resolveDshRuntimeModule } = require('../src/dsh-module');
 
-const runtimeModule = process.env.OPENBOT_DSH_TEST_RUNTIME_MODULE || pathToFileURL(path.resolve(__dirname, '../../openbot-dsh/src/index.js')).href;
+const siblingRuntime = path.resolve(__dirname, '../../openbot-dsh/src/index.js');
+const runtimeModule = process.env.OPENBOT_DSH_TEST_RUNTIME_MODULE
+  || (require('node:fs').existsSync(siblingRuntime) ? pathToFileURL(siblingRuntime).href : resolveDshRuntimeModule('@openbot/bot-agent-runtime'));
 const timeout = 60000;
 
 function tool(name, args, id = 'provider-id') {

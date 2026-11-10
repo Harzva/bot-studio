@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
-const { openAgentPluginManager } = require('../src/agent-plugin-manager');
+const { openAgentPluginManager, discoverPreparationNode } = require('../src/agent-plugin-manager');
 const { validateToolSchemas } = require('../src/dsh-plugin-inspect.cjs');
 
 async function fixture(t) {
@@ -49,10 +49,17 @@ export async function apply(ctx) {
   }] }] };
   let prepares = 0, manager;
   const downloads = [];
+  const preparationNode = discoverPreparationNode();
   const options = { home, timeoutMs: 15000,
     prepareBundle: async ({ market, indexUrl, packageName, version, signal }) => {
       prepares++;
-      return market.prepare({ indexUrl, packageName, version, signal });
+      const prevExecPath = process.execPath;
+      process.execPath = preparationNode;
+      try {
+        return await market.prepare({ indexUrl, packageName, version, signal });
+      } finally {
+        process.execPath = prevExecPath;
+      }
     },
     fetchImpl: async (address, options) => {
       downloads.push(address);
