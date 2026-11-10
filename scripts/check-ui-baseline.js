@@ -40,10 +40,10 @@ const LIMIT = 8 * 1024 * 1024;
 // never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-1.0.32-office-runtime-r24",
-  "uiSourceCommit": "c047c2fa6d2a6e7f291ca79ed659d77d1c1104d0",
-  "kernelSourceCommit": "c047c2fa6d2a6e7f291ca79ed659d77d1c1104d0",
-  "installedSourceSha256": "81f85081af444f0a3211ad5beb6ec98a742bfcda3f3555306a58bedfacb1ae81"
+  "id": "openbot-1.0.33-office-fleet-appserver-r29",
+  "uiSourceCommit": "278bff1bc7e3460a3076339523ad3856b5e9f1fc",
+  "kernelSourceCommit": "278bff1bc7e3460a3076339523ad3856b5e9f1fc",
+  "installedSourceSha256": "0d9d3c2efac68e56eb3e741fcec6e720fef985d8b6457257843b26cccc90e669"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
@@ -82,6 +82,8 @@ const FILES = Object.freeze([
   "renderer/openbot-team-mode.css",
   "renderer/openbot-bot-dashboard.js",
   "renderer/openbot-bot-dashboard.css",
+  "renderer/openbot-health-center.js",
+  "renderer/openbot-health-center.css",
   "renderer/openbot-meetings.js",
   "renderer/openbot-meetings.css",
   "renderer/phone-connect.html",
@@ -456,6 +458,7 @@ const FILES = Object.freeze([
   "renderer/openbot-habblaud-office.css",
   "renderer/openbot-habblaud-office.js",
   "renderer/openbot-habblaud-projection.js",
+  "renderer/openbot-fleet-office-link.js",
   "renderer/openbot-hardware-catalog.css",
   "renderer/openbot-hardware-catalog.js",
   "renderer/openbot-hardware.css",
