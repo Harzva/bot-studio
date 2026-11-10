@@ -280,6 +280,7 @@ function nasContext() {
 }
 let multiCodexHomeManager, codexHomeRuntime;
 let platformAccountClient;
+const officialAccountUrl = process.env.OPENBOT_ACCOUNT_URL ?? 'https://wave.sh.cn/openbot-account';
 function platformAccount() {
   if (!platformAccountClient) {
     const project = require('./src/platform-sync-projection').createPlatformSyncProjection({
@@ -287,7 +288,7 @@ function platformAccount() {
       getUnifiedService: () => getUnifiedWorkspaceService(), isLocalBot: bot => !isNodeBot(bot.id)
     });
     platformAccountClient = new (require('./src/platform-account-client').PlatformAccountClient)({
-      directory: app.getPath('userData') + '.platform-account', url: process.env.OPENBOT_ACCOUNT_URL,
+      directory: app.getPath('userData') + '.platform-account', url: officialAccountUrl,
       safeStorage, assertOpen: assertExecutionOpen,
       projectLocal: input => project(input),
       applyPreference: async ({ key, value }) => {
@@ -302,7 +303,7 @@ function platformAccount() {
   return platformAccountClient;
 }
 app.whenReady().then(() => {
-  if (process.env.OPENBOT_ACCOUNT_URL) setTimeout(() => {
+  if (officialAccountUrl) setTimeout(() => {
     try { platformAccount().snapshot().then(state => state.connected ? platformAccountClient.syncNow() : null).catch(() => {}); } catch (_) {}
   }, 5000).unref();
 });

@@ -1,6 +1,7 @@
 'use strict';
 
 const { randomUUID, randomBytes } = require('node:crypto');
+const qrCode = require('../vendor/qrcode-generator/qrcode');
 const { ChatGPTPlanStore } = require('./chatgpt-plan-store');
 const { KINDS, validateRecord, validateRecordId } = require('./platform-sync-schema');
 const clone = value => structuredClone(value);
@@ -10,15 +11,19 @@ const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-
 const secret = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
 const emptyPartition = () => ({ cursor: 0, records: {}, outbox: [], conflicts: [], enabledKinds: [], pausedKinds: [], manual: {}, published: {}, desired: {}, lastSyncedAt: null });
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Local display deadline tolerates at most 30 seconds of clock skew; the
+// authority remains responsible for enforcing its real flow expiry.
+const WECHAT_CLOCK_SKEW_MS = 30000, WECHAT_FLOW_MAX_MS = 300000;
 function serviceUrl(value) {
   const u = new URL(value);
-  if (u.username || u.password || u.search || u.hash || u.pathname !== '/' ||
+  if (u.username || u.password || u.search || u.hash || !/^\/(?:[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*)?$/.test(u.pathname) ||
+      ![u.origin + u.pathname, u.origin].includes(value) ||
       (u.protocol !== 'https:' && !(u.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(u.hostname)))) fail('PLATFORM_INVALID_SERVICE');
-  return u.origin;
+  return u.origin + (u.pathname === '/' ? '' : u.pathname);
 }
 function account(value) {
-  if (!uuid(value?.id) || value.provider !== 'github' || typeof value.login !== 'string' || value.login.length > 100 || typeof value.displayName !== 'string' || value.displayName.length > 256) fail('PLATFORM_INVALID_RESPONSE');
-  return { id: value.id, provider: 'github', login: value.login, displayName: value.displayName };
+  if (!uuid(value?.id) || !['github', 'wechat'].includes(value.provider) || typeof value.login !== 'string' || value.login.length > 100 || typeof value.displayName !== 'string' || value.displayName.length > 256) fail('PLATFORM_INVALID_RESPONSE');
+  return { id: value.id, provider: value.provider, login: value.login, displayName: value.displayName };
 }
 function device(value) {
   if (!uuid(value?.id) || typeof value.name !== 'string' || value.name.length > 120 || !Number.isSafeInteger(value.createdAt)) fail('PLATFORM_INVALID_RESPONSE');
@@ -65,6 +70,15 @@ class PlatformAccountClient {
     if (!secret(next.installationProof)) fail('PLATFORM_STORAGE_UNAVAILABLE');
     if (next.auth) { account(next.auth.account); device(next.auth.device); if (!secret(next.auth.token)) fail('PLATFORM_STORAGE_UNAVAILABLE'); }
     this.data = next;
+    if (next.wechatFlow) {
+      const flow = next.wechatFlow, p = flow.public;
+      if (!secret(flow.proof) || !p || !uuid(p.id) || p.provider !== 'wechat' || !['pending', 'review'].includes(p.status) ||
+          !Number.isSafeInteger(p.expiresAt) || !Number.isSafeInteger(p.nextPollAt) || typeof p.label !== 'string' || !/^[A-F0-9]{6}$/.test(p.label) ||
+          typeof p.qrDataUrl !== 'string' || p.qrDataUrl.length > 500000 || !/^data:image\/gif;base64,[A-Za-z0-9+/]+=*$/.test(p.qrDataUrl)) fail('PLATFORM_STORAGE_UNAVAILABLE');
+      if (next.auth || p.expiresAt <= this.now() || p.expiresAt > this.now() + WECHAT_FLOW_MAX_MS + WECHAT_CLOCK_SKEW_MS) {
+        delete next.wechatFlow; this._save();
+      } else this.flow = clone(flow);
+    }
   }
   _save() { this._check(); this.store.write(this.data); }
   _partition() { const id = this.data.auth?.account.id; if (!id) fail('PLATFORM_SIGN_IN_REQUIRED'); return this.data.partitions[id] ||= emptyPartition(); }
@@ -105,8 +119,8 @@ class PlatformAccountClient {
     } finally { clearTimeout(timer); this.controllers.delete(controller); }
   }
   start({ deviceName = 'OpenBot device' } = {}) { return this._run(async epoch => {
-    if (this.flow && this.now() >= this.flow.public.expiresAt) this.flow = null;
-    if (this.data.auth || this.flow?.public.status === 'pending') return this._view();
+    if (this.flow && this.now() >= this.flow.public.expiresAt) { this.flow = null; delete this.data.wechatFlow; }
+    if (this.data.auth || ['pending', 'review'].includes(this.flow?.public.status)) return this._view();
     if (typeof deviceName !== 'string' || !deviceName.trim() || deviceName.length > 80) fail('PLATFORM_INVALID_INPUT');
     this._save(); // Prove secure persistence before consent.
     const result = await this._http('/v1/auth/github/start', { body: { deviceName: deviceName.trim(), installationId: this.data.installationId, installationProof: this.data.installationProof }, auth: false, epoch });
@@ -114,17 +128,37 @@ class PlatformAccountClient {
     this.flow = { proof: result.flowProof, public: { id: result.flowId, userCode: result.userCode, verificationUri: result.verificationUri, expiresAt: result.expiresAt, nextPollAt: this.now() + result.intervalMs, status: 'pending' } };
     return this._view();
   }); }
+  startWechat({ deviceName = 'OpenBot device' } = {}) { return this._run(async epoch => {
+    if (this.flow && this.now() >= this.flow.public.expiresAt) { this.flow = null; delete this.data.wechatFlow; }
+    if (this.data.auth || ['pending', 'review'].includes(this.flow?.public.status)) return this._view();
+    if (typeof deviceName !== 'string' || !deviceName.trim() || deviceName.length > 80) fail('PLATFORM_INVALID_INPUT');
+    this._save();
+    const result = await this._http('/v1/auth/wechat/start', { body: { deviceName: deviceName.trim(), installationId: this.data.installationId, installationProof: this.data.installationProof }, auth: false, epoch });
+    let qr;
+    if (typeof result.qrUrl !== 'string' || result.qrUrl.length > 512) fail('PLATFORM_INVALID_RESPONSE');
+    try { qr = new URL(result.qrUrl); } catch { fail('PLATFORM_INVALID_RESPONSE'); }
+    const receivedAt = this.now();
+    const base = new URL(this.url);
+    const basePath = base.pathname === '/' ? '' : base.pathname;
+    if (!uuid(result.flowId) || !secret(result.flowProof) || qr.origin !== base.origin || qr.username || qr.password || qr.hash || qr.pathname !== basePath + '/v1/auth/wechat/scan' || [...qr.searchParams.keys()].length !== 1 || !/^[a-f0-9]{64}$/.test(qr.searchParams.get('state') || '') || typeof result.label !== 'string' || !/^[A-F0-9]{6}$/.test(result.label) || !Number.isSafeInteger(result.expiresAt) || result.expiresAt <= receivedAt - WECHAT_CLOCK_SKEW_MS || result.expiresAt > receivedAt + WECHAT_FLOW_MAX_MS + WECHAT_CLOCK_SKEW_MS || !Number.isSafeInteger(result.intervalMs) || result.intervalMs < 1000 || result.intervalMs > 30000) fail('PLATFORM_INVALID_RESPONSE');
+    const image = qrCode(0, 'M'); image.addData(qr.href, 'Byte'); image.make();
+    const qrDataUrl = image.createDataURL(6, 24);
+    if (!/^data:image\/gif;base64,[A-Za-z0-9+/]+=*$/.test(qrDataUrl)) fail('PLATFORM_INVALID_RESPONSE');
+    this.flow = { proof: result.flowProof, public: { id: result.flowId, provider: 'wechat', qrDataUrl, label: result.label, expiresAt: Math.min(result.expiresAt + WECHAT_CLOCK_SKEW_MS, receivedAt + WECHAT_FLOW_MAX_MS + WECHAT_CLOCK_SKEW_MS), nextPollAt: receivedAt + result.intervalMs, status: 'pending' } };
+    this.data.wechatFlow = clone(this.flow); this._save();
+    return this._view();
+  }); }
   poll({ flowId } = {}) { return this._run(async epoch => {
     const flow = this.flow;
-    if (!flow || flow.public.id !== flowId || flow.public.status !== 'pending') return this._view();
-    if (this.now() >= flow.public.expiresAt) { this.flow = null; return this._view(); }
+    if (!flow || flow.public.id !== flowId || !['pending', 'review'].includes(flow.public.status)) return this._view();
+    if (this.now() >= flow.public.expiresAt) { this.flow = null; if (this.data.wechatFlow) { delete this.data.wechatFlow; this._save(); } return this._view(); }
     if (this.now() < flow.public.nextPollAt) return this._view();
-    const result = await this._http('/v1/auth/github/poll', { body: { flowId, flowProof: flow.proof }, auth: false, epoch });
+    const result = await this._http(flow.public.provider === 'wechat' ? '/v1/auth/wechat/poll' : '/v1/auth/github/poll', { body: { flowId, flowProof: flow.proof }, auth: false, epoch });
     if (this.flow !== flow) fail('PLATFORM_CANCELED');
-    if (result.status === 'pending') { flow.public.nextPollAt = this.now() + Math.max(1000, Number(result.retryAfterMs) || 5000); return this._view(); }
-    if (['denied', 'expired'].includes(result.status)) { flow.public.status = result.status; flow.proof = null; return this._view(); }
-    if (result.status !== 'authorized' || !secret(result.token)) fail('PLATFORM_INVALID_RESPONSE');
-    this.data.auth = { token: result.token, account: account(result.account), device: device(result.device) }; this.flow = null; this.devicesCache = []; this._partition(); this._save();
+    if (result.status === 'pending' || (flow.public.provider === 'wechat' && result.status === 'review')) { flow.public.status = result.status; flow.public.nextPollAt = this.now() + Math.max(1000, Number(result.retryAfterMs) || 5000); return this._view(); }
+    if (['denied', 'expired'].includes(result.status)) { flow.public.status = result.status; flow.proof = null; if (this.data.wechatFlow) { delete this.data.wechatFlow; this._save(); } return this._view(); }
+    if (result.status !== (flow.public.provider === 'wechat' ? 'complete' : 'authorized') || !secret(result.token) || result.account?.provider !== (flow.public.provider === 'wechat' ? 'wechat' : 'github')) fail('PLATFORM_INVALID_RESPONSE');
+    this.data.auth = { token: result.token, account: account(result.account), device: device(result.device) }; delete this.data.wechatFlow; this.flow = null; this.devicesCache = []; this._partition(); this._save();
     try { await this._sync(epoch); } catch (error) { if (!this.data.auth) throw error; this.syncState = 'offline'; }
     return this._view();
   }); }
@@ -133,13 +167,14 @@ class PlatformAccountClient {
     const flow = this.flow;
     if (!flow || flow.public.id !== flowId) return this.snapshot();
     this.flow = null; this._abort();
-    return this._run(async epoch => { if (flow.proof) await this._http('/v1/auth/github/cancel', { body: { flowId, flowProof: flow.proof }, auth: false, epoch }).catch(() => {}); return this._view(); });
+    return this._run(async epoch => { if (this.data.wechatFlow) { delete this.data.wechatFlow; this._save(); } if (flow.proof) await this._http(flow.public.provider === 'wechat' ? '/v1/auth/wechat/cancel' : '/v1/auth/github/cancel', { body: { flowId, flowProof: flow.proof }, auth: false, epoch }).catch(() => {}); return this._view(); });
   }
   logout({ accountId } = {}) {
     if (accountId !== undefined && (!uuid(accountId) || this.data && this.data.auth?.account.id !== accountId)) return Promise.reject(Object.assign(new Error('The active account changed'), { code: 'PLATFORM_ACCOUNT_CHANGED' }));
     this.flow = null; this._abort();
     return this._run(async epoch => {
       if (accountId !== undefined && this.data.auth?.account.id !== accountId) fail('PLATFORM_ACCOUNT_CHANGED');
+      if (this.data.wechatFlow) { delete this.data.wechatFlow; this._save(); }
       this.logoutRemotePending = false;
       if (this.data.auth) {
         try { await this._http('/v1/session/logout', { body: {}, epoch }); } catch { this.logoutRemotePending = true; }

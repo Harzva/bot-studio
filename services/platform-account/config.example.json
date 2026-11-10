@@ -1,0 +1,18 @@
+{
+  "enabled": false,
+  "public_origin": "https://wave.sh.cn/openbot-account",
+  "trusted_proxy": true,
+  "port": 14860,
+  "data_dir": "/var/lib/openbot-accounts",
+  "wechat_config_file": "/run/credentials/openbot-accounts.service/wechat",
+  "rate_limits": {
+    "httpRequests": 12000,
+    "wechatStart": 600,
+    "wechatPoll": 12000,
+    "wechatCancel": 600,
+    "wechatBrowser": 6000,
+    "githubStart": 600,
+    "githubStartGlobal": 600,
+    "githubPoll": 12000
+  }
+}

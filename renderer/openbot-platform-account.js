@@ -82,7 +82,7 @@
   function flowId(s) { return s.status && s.status.flow && s.status.flow.id; }
   function accountId(s) { return s.status && s.status.connected && s.status.account && s.status.account.id || ''; }
   function validFlow(flow) {
-    return flow && flow.id && flow.userCode && (!flow.status || ['pending', 'authorization_pending', 'slow_down', 'waiting'].includes(flow.status));
+    return flow && flow.id && (flow.provider === 'wechat' ? !!flow.qrDataUrl && !!flow.label : !!flow.userCode) && (!flow.status || ['pending', 'authorization_pending', 'slow_down', 'waiting', 'review', 'approved'].includes(flow.status));
   }
   function setStatus(s, response) {
     const next = response.status && typeof response.status === 'object' ? response.status : response;
@@ -190,6 +190,7 @@
       if (accountId(s) && s.expectedAccountId === accountId(s) && (initialAction === 'logout' || initialAction === 'switch')) confirm(s, initialAction);
       else if (!accountId(s) && initialAction === 'github' && s.status?.configured && (!validFlow(s.status.flow) || epoch(s.status.flow.expiresAt) <= Date.now())) { void run(s, 'start'); return; }
       else if (initialAction === 'github' && validFlow(s.status?.flow)) focusKey(s, 'github');
+      else if (!accountId(s) && initialAction === 'wechat' && s.status?.configured && (!validFlow(s.status.flow) || epoch(s.status.flow.expiresAt) <= Date.now())) { void run(s, 'startWechat'); return; }
       schedulePoll(s);
       if (accountId(s)) void loadDevices(s);
     }
@@ -250,8 +251,30 @@
     const expired = Number.isFinite(expires) && expires <= Date.now();
     if (!validFlow(flow) || expired) {
       if (expired || (flow && flow.status === 'expired')) signIn.append(note(tr('授权码已过期，请重新获取。', 'This code has expired. Get a new code.')));
-      if (flow && ['denied', 'access_denied'].includes(flow.status)) signIn.append(note(tr('GitHub 未授权本次登录。', 'GitHub authorization was declined.')));
-      return signIn.append(button('start', tr('使用 GitHub 登录', 'Sign in with GitHub'), () => void run(s, 'start'), { primary: true, disabled: s.busy }));
+      if (flow && ['denied', 'access_denied'].includes(flow.status)) signIn.append(note(flow.provider === 'wechat' ? tr('微信未授权本次登录。', 'WeChat authorization was declined.') : tr('GitHub 未授权本次登录。', 'GitHub authorization was declined.')));
+      const choices = node('div', 'pa-actions');
+      choices.append(button('start', tr('使用 GitHub 登录', 'Sign in with GitHub'), () => void run(s, 'start'), { primary: true, disabled: s.busy }),
+        button('start-wechat', tr('使用微信登录', 'Sign in with WeChat'), () => void run(s, 'startWechat'), { disabled: s.busy }));
+      return signIn.append(choices);
+    }
+    if (flow.provider === 'wechat') {
+      const auth = section(container, tr('用微信扫码登录', 'Sign in with WeChat'));
+      const qr = string(flow.qrDataUrl, 500000);
+      if (/^data:image\/gif;base64,[A-Za-z0-9+/]+={0,2}$/.test(qr)) {
+        const image = node('img', 'pa-wechat-qr');
+        image.src = qr; image.width = 200; image.height = 200;
+        image.alt = tr('微信登录二维码', 'WeChat sign-in QR code');
+        auth.append(image);
+      } else auth.append(note(tr('无法显示二维码，请取消并重试。', 'Could not display the QR code. Cancel and try again.')));
+      auth.append(note(tr('请使用微信扫一扫，并在手机上确认登录。', 'Scan with WeChat and confirm on your phone.')));
+      const label = node('code', 'pa-code', string(flow.label, 32));
+      label.setAttribute('aria-label', tr('配对标记', 'Pairing code'));
+      auth.append(note(tr('请核对手机显示的配对标记：', 'Check that the pairing code matches your phone:')), label);
+      const actions = node('div', 'pa-actions');
+      actions.append(button('poll', tr('检查登录状态', 'Check sign-in'), () => void poll(s, flow.id), { disabled: s.busy || s.poll }),
+        button('cancel', tr('取消登录', 'Cancel sign-in'), () => void run(s, 'cancel', { flowId: flow.id }), { disabled: s.busy }));
+      auth.append(actions, note(flow.status === 'review' ? tr('已扫码，请在微信中确认。', 'Scanned. Confirm in WeChat.') : tr('正在等待微信扫码。', 'Waiting for the WeChat scan.')), note(tr('如需切换登录方式，请先取消本次微信登录。', 'To change sign-in method, first cancel this WeChat sign-in.')));
+      return;
     }
     const auth = section(container, tr('在 GitHub 确认登录', 'Confirm on GitHub'));
     auth.append(note(tr('在 GitHub 输入下方验证码，再返回 OpenBot。', 'Enter the code below on GitHub, then return to OpenBot.')));
@@ -271,7 +294,7 @@
       button('poll', tr('检查登录状态', 'Check sign-in'), () => void poll(s, flow.id), { disabled: s.busy || s.poll }),
       button('cancel', tr('取消登录', 'Cancel sign-in'), () => void run(s, 'cancel', input), { disabled: s.busy })
     );
-    auth.append(actions, note(tr('正在等待 GitHub 授权。', 'Waiting for GitHub authorization.')));
+    auth.append(actions, note(tr('正在等待 GitHub 授权。', 'Waiting for GitHub authorization.')), note(tr('如需切换登录方式，请先取消本次 GitHub 登录。', 'To change sign-in method, first cancel this GitHub sign-in.')));
   }
   function count(sync, kind) { return Math.max(0, Number(sync.counts && sync.counts[kind]) || 0); }
   function enabledKinds(status) {
@@ -283,7 +306,7 @@
       if (!id) return;
       const account = s.status.account;
       const login = string(account.login);
-      value = { accountId: id, identity: login ? '@' + login : string(account.displayName) || 'GitHub' };
+      value = { accountId: id, identity: account.provider === 'wechat' ? (string(account.displayName) || tr('微信用户', 'WeChat user')) : login ? '@' + login : string(account.displayName) || 'GitHub' };
     }
     s.confirm = { kind, value };
     if (kind === 'publish') s.selection = new Set(enabledKinds(s.status));
@@ -310,8 +333,10 @@
     const sync = status.sync || {};
     const account = status.account || {};
     const login = string(account.login);
-    const name = string(account.displayName) || (login ? '@' + login : tr('已登录', 'Signed in'));
-    container.append(row(name, login && name !== '@' + login ? 'GitHub · @' + login : 'GitHub', button('logout', tr('退出登录', 'Sign out'), () => confirm(s, 'logout'), { disabled: s.busy })));
+    const isWechat = account.provider === 'wechat';
+    const name = string(account.displayName) || (isWechat ? tr('微信用户', 'WeChat user') : login ? '@' + login : tr('已登录', 'Signed in'));
+    const provider = isWechat ? tr('微信', 'WeChat') : login && name !== '@' + login ? 'GitHub · @' + login : 'GitHub';
+    container.append(row(name, provider, button('logout', tr('退出登录', 'Sign out'), () => confirm(s, 'logout'), { disabled: s.busy })));
     if (status.localService) container.append(localServiceNote());
     const syncing = section(container, tr('同步', 'Sync'));
     const state = s.busy === 'syncNow' ? 'syncing' : sync.state;

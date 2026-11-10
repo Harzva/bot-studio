@@ -1,0 +1,19 @@
+[Unit]
+Description=Verified OpenBot account SQLite online backup
+After=openbot-accounts.service
+
+[Service]
+Type=oneshot
+User=openbot-accounts
+Group=openbot-accounts
+WorkingDirectory=/opt/openbot-accounts/current
+ExecStart=/usr/local/bin/node /opt/openbot-accounts/current/services/platform-account/backup.cjs
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+StateDirectory=openbot-accounts-backup
+StateDirectoryMode=0700
+ReadOnlyPaths=/var/lib/openbot-accounts
+ReadWritePaths=/var/lib/openbot-accounts-backup

@@ -27,8 +27,8 @@
     if (!value || typeof value.configured !== 'boolean' || typeof value.connected !== 'boolean') return { state: 'unavailable' };
     const account = value.account;
     if (!value.connected) return { state: value.configured ? 'signed-out' : 'unconfigured' };
-    if (!account || account.provider !== 'github' || typeof account.id !== 'string' || !account.id || typeof account.login !== 'string') return { state: 'unavailable' };
-    return { state: 'connected', id: account.id, login: account.login.trim().slice(0, 100), displayName: typeof account.displayName === 'string' ? account.displayName.trim().slice(0, 256) : '', avatarUrl: safeAvatarURL(account.avatarDataUrl || account.avatarUrl) };
+    if (!account || !['github', 'wechat'].includes(account.provider) || typeof account.id !== 'string' || !account.id || typeof account.login !== 'string') return { state: 'unavailable' };
+    return { state: 'connected', provider: account.provider, id: account.id, login: account.login.trim().slice(0, 100), displayName: typeof account.displayName === 'string' ? account.displayName.trim().slice(0, 256) : '', avatarUrl: safeAvatarURL(account.avatarDataUrl || account.avatarUrl) };
   }
   function initial(value) {
     const name=String(value||'').trim();
@@ -123,7 +123,7 @@
     }
     function paint(next) {
       const identityChanged = next.state !== view.state || next.id !== view.id;
-      const changed = next.state !== view.state || next.id !== view.id || next.login !== view.login || next.displayName !== view.displayName || next.avatarUrl !== view.avatarUrl;
+      const changed = next.state !== view.state || next.id !== view.id || next.provider !== view.provider || next.login !== view.login || next.displayName !== view.displayName || next.avatarUrl !== view.avatarUrl;
       if (changed) hide(menu.contains(doc.activeElement));
       view = next;
       if (identityChanged && onIdentityChange) {
@@ -133,9 +133,10 @@
       }
       target.dataset.accountState = view.state;
       const connected = view.state === 'connected';
-      const login = connected && view.login ? '@' + view.login : '';
-      const title = connected ? view.displayName || login || 'GitHub' : view.state === 'signed-out' ? tr('登录 OpenBot', 'Sign in to OpenBot') : tr('OpenBot 账号', 'OpenBot account');
-      const subtitle = connected ? [login, 'GitHub'].filter(Boolean).join(' · ')
+      const provider = connected && view.provider === 'wechat' ? tr('微信', 'WeChat') : 'GitHub';
+      const login = connected && view.provider === 'github' && view.login ? '@' + view.login : '';
+      const title = connected ? view.displayName || login || provider : view.state === 'signed-out' ? tr('登录 OpenBot', 'Sign in to OpenBot') : tr('OpenBot 账号', 'OpenBot account');
+      const subtitle = connected ? [login, provider].filter(Boolean).join(' · ')
         : view.state === 'signed-out' ? tr('选择登入方式', 'Choose sign-in method')
         : view.state === 'loading' ? tr('正在检查登录', 'Checking sign-in')
         : view.state === 'unconfigured' ? tr('账户服务未配置', 'Account service not configured')
@@ -214,6 +215,7 @@
       accountGroup.append(heading);
       if (methods) {
         item('github', 'GitHub', () => openAccount('github'), { github: true });
+        item('wechat', tr('微信', 'WeChat'), () => openAccount('wechat'));
         item('google', 'Google', null, { disabled: true, note: tr('稍后支持', 'Coming later') });
       } else if (view.state === 'connected') {
         item('account', tr('账号与同步', 'Account and sync'), () => openAccount());

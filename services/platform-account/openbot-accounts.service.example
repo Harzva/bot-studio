@@ -1,0 +1,29 @@
+[Unit]
+Description=OpenBot account service (candidate; isolated storage)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=openbot-accounts
+Group=openbot-accounts
+WorkingDirectory=/opt/openbot-accounts/current
+Environment=NODE_ENV=production
+Environment=OPENBOT_ACCOUNT_CONFIG=/etc/openbot-accounts/config.json
+# PID 1 reads the existing private source and supplies a private runtime credential.
+# Verify systemd LoadCredential support and source permissions before enabling.
+LoadCredential=wechat:/etc/wedding-story-bot/wechat.json
+ExecStart=/usr/local/bin/node /opt/openbot-accounts/current/services/platform-account/start.cjs
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+StateDirectory=openbot-accounts
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/openbot-accounts
+
+[Install]
+WantedBy=multi-user.target

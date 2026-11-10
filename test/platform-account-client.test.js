@@ -50,8 +50,9 @@ test('actions never forward arbitrary methods, endpoints or authentication proof
  await dispatch({action:'cancel',input:{flowId:s.status.flow.id}});assert.equal((await dispatch({action:'openGitHub',input:{flowId:s.status.flow.id}})).ok,false);
 });
 test('transport endpoints require TLS except explicit loopback and safe storage has no plaintext fallback',async t=>{
- for(const url of ['http://192.168.1.1','http://localhost','https://user:pass@example.com','https://example.com/other','https://example.com/?token=x'])assert.throws(()=>serviceUrl(url));
+ for(const url of ['http://192.168.1.1','http://localhost','https://user:pass@example.com','https://example.com/?token=x','https://example.com/a/../b','https://example.com/a%2fb','https://example.com/a//b','https://example.com/a?x=y'])assert.throws(()=>serviceUrl(url));
  assert.equal(serviceUrl('https://accounts.example.test'),'https://accounts.example.test');
+ assert.equal(serviceUrl('https://accounts.example.test/openbot-account'),'https://accounts.example.test/openbot-account');
  const f=await fixture(t),c=f.make('unsafe',{safeStorage:{isEncryptionAvailable:()=>false}});await assert.rejects(c.start(),{code:'PLATFORM_STORAGE_UNAVAILABLE'});
 });
 test('logout targets the confirmed account and cannot sign out a changed active identity',async t=>{
