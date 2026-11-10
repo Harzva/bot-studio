@@ -587,7 +587,7 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
     const entries = [...u.searchParams.keys()];
     const cookie = String(req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith('ob_wx_phone='))?.slice(12);
     const headers = { 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer', 'X-Frame-Options':'DENY', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" };
-    const html = (status, body) => { res.writeHead(status, { ...headers, 'Content-Type':'text/html; charset=utf-8' }); res.end('<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenBot 微信登录</title><main style="font:16px system-ui;max-width:30rem;margin:12vh auto;padding:1.5rem;line-height:1.6">'+body+'</main></html>'); };
+    const html = (status, body, referrerPolicy = 'no-referrer') => { res.writeHead(status, { ...headers, 'Referrer-Policy':referrerPolicy, 'Content-Type':'text/html; charset=utf-8' }); res.end('<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenBot 微信登录</title><main style="font:16px system-ui;max-width:30rem;margin:12vh auto;padding:1.5rem;line-height:1.6">'+body+'</main></html>'); };
     if (req.method === 'GET' && pathname === '/v1/auth/wechat/scan') {
       if (entries.length !== 1 || entries[0] !== 'state') fail(400, 'invalid_query');
       const result = wechatAuth.scan(u.searchParams.get('state'));
@@ -597,7 +597,7 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
       if (entries.length !== 2 || !entries.includes('state') || !entries.includes('code')) fail(400, 'invalid_query');
       const state = u.searchParams.get('state'); await wechatAuth.callback({state,code:u.searchParams.get('code'),phoneCookie:cookie});
       const info = wechatAuth.confirmation({state,phoneCookie:cookie});
-      return html(200, `<h1>确认登录 OpenBot</h1><p>请核对电脑上的配对标记：</p><strong>${info.label}</strong><form method="post" action="${publicPrefix}/v1/auth/wechat/confirm"><input type="hidden" name="state" value="${state}"><input type="hidden" name="csrf" value="${info.csrf}"><button type="submit">确认是我，登录这台设备</button></form>`);
+      return html(200, `<h1>确认登录 OpenBot</h1><p>请核对电脑上的配对标记：</p><strong>${info.label}</strong><form method="post" action="${publicPrefix}/v1/auth/wechat/confirm"><input type="hidden" name="state" value="${state}"><input type="hidden" name="csrf" value="${info.csrf}"><button type="submit">确认是我，登录这台设备</button></form>`, 'origin');
     }
     if (req.method === 'POST' && pathname === '/v1/auth/wechat/confirm') {
       if (u.search || req.headers.origin !== publicOrigin || !/^application\/x-www-form-urlencoded(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '') || req.headers['content-encoding']) fail(403, 'origin_not_allowed');

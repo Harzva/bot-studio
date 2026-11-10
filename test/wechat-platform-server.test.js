@@ -159,3 +159,36 @@ test('desktop restart recovers unreceived issuance using encrypted flow proof an
   const stored=JSON.parse(safeStorage.decryptString(Buffer.from(read().ciphertext,'base64')));assert.equal(stored.wechatFlow,undefined);
  } finally {await c.close()}
 }));
+
+let chromium;
+try { chromium=require('playwright-core').chromium; } catch {}
+test('Chromium confirms with real same-origin form and keeps OAuth query out of referrer', {skip:!chromium}, async()=>{
+ const net=require('node:net');const reservation=net.createServer();await new Promise((resolve,reject)=>reservation.once('error',reject).listen(0,'127.0.0.1',resolve));const port=reservation.address().port;await new Promise(resolve=>reservation.close(resolve));
+ mkdirSync(tmpBase,{recursive:true,mode:0o700});const dir=mkdtempSync(join(tmpBase,'chromium-form-'));let server,browser;
+ const origin=`http://127.0.0.1:${port}`,base=origin+'/openbot-account';
+ try {
+  server=await createPlatformAccountServer({directory:dir,host:'127.0.0.1',port,wechat:{publicOrigin:base,appId:'test-app',exchange:async code=>({openid:code})}});
+  const post=(p,b,headers={})=>fetch(base+p,{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(b)});
+  const flow=await (await post('/v1/auth/wechat/start',{deviceName:'Mac',installationId:randomUUID(),installationProof:token()})).json();
+  const state=new URL(flow.qrUrl).searchParams.get('state');const scan=await fetch(flow.qrUrl,{redirect:'manual'});assert.equal(scan.headers.get('referrer-policy'),'no-referrer');
+  const cookie=scan.headers.get('set-cookie').split(';')[0],cookieValue=cookie.split('=')[1];
+  browser=await chromium.launch({executablePath:process.env.OPENBOT_TEST_CHROMIUM||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+  const context=await browser.newContext();await context.addCookies([{name:'ob_wx_phone',value:cookieValue,domain:'127.0.0.1',path:'/openbot-account/v1/auth/wechat/'}]);
+  const page=await context.newPage(),callbackUrl=base+'/v1/auth/wechat/callback?state='+state+'&code=synthetic-user';
+  const response=await page.goto(callbackUrl);assert.equal(response.status(),200);assert.equal(response.headers()['referrer-policy'],'origin');
+  const csrf=await page.locator('input[name=csrf]').inputValue();
+  const invalid=async(headers,body)=>fetch(base+'/v1/auth/wechat/confirm',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded',...headers},body:new URLSearchParams(body)});
+  assert.equal((await invalid({origin:'null',cookie},{state,csrf})).status,403);
+  assert.equal((await invalid({origin:'https://attacker.test',cookie},{state,csrf})).status,403);
+  assert.equal((await invalid({cookie},{state,csrf})).status,403);
+  assert.equal((await invalid({origin,cookie,'content-type':'application/json'},{state,csrf})).status,403);
+  assert.notEqual((await invalid({origin},{state,csrf})).status,200);
+  assert.notEqual((await invalid({origin,cookie},{state,csrf:token()})).status,200);
+  const requestPromise=page.waitForRequest(r=>r.method()==='POST'&&r.url()===base+'/v1/auth/wechat/confirm');
+  const confirmedPromise=page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===base+'/v1/auth/wechat/confirm');
+  await page.locator('button[type=submit]').click();const request=await requestPromise,confirmed=await confirmedPromise;
+  assert.equal(confirmed.status(),200);assert.equal(confirmed.headers()['referrer-policy'],'no-referrer');
+  const sent=await request.allHeaders();assert.equal(sent.origin,origin);assert.equal(sent.referer,origin+'/');assert(!sent.referer.includes(state));assert(!sent.referer.includes('synthetic-user'));
+  const result=await (await post('/v1/auth/wechat/poll',{flowId:flow.flowId,flowProof:flow.flowProof})).json();assert.equal(result.status,'complete');
+ } finally {if(browser)await browser.close();if(server)await server.close();rmSync(dir,{recursive:true,force:true})}
+});
