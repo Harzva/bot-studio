@@ -44,9 +44,9 @@ const LIMIT = 8 * 1024 * 1024;
 // packaged candidate acceptance remains separate.
 const APPROVED = Object.freeze({
   "id": "openbot-1.0.33-unified-r30",
-  "uiSourceCommit": "cf575ff1acf4a15558188047521a6baf52dad80a",
-  "kernelSourceCommit": "cf575ff1acf4a15558188047521a6baf52dad80a",
-  "installedSourceSha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  "uiSourceCommit": "b69d5d82b439b89405684d6c1b3b3213f03e63c9",
+  "kernelSourceCommit": "b69d5d82b439b89405684d6c1b3b3213f03e63c9",
+  "installedSourceSha256": "f80f6946fa1c86d0e69722259047bae79d01cf7f4b94e51cfe77f0d5071a80d2"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
