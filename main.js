@@ -87,6 +87,9 @@ const agentDriver = require('./src/agent-driver');
 const { HARNESS_CODING_TOOL_NAMES, createHarnessCodingDependency } = require('./src/harness-coding-tools');
 const { apiRuntimeContext, nativeRuntimeContext } = require('./src/harness-runtime-context');
 const { createDshHost } = require('./src/dsh-host');
+const { createDshHubService } = require('./src/dsh-hub-service');
+const { createDshHubProtocol, SCHEME: DSH_HUB_SCHEME } = require('./src/dsh-hub-protocol');
+const { DSH_HUB_TOOL_NAMES } = require('./src/dsh-hub-tools');
 const { createAgentSettingsHost } = require('./src/agent-settings-host');
 const { openAgentPluginManager } = require('./src/agent-plugin-manager');
 const { createOwnerSettingsActions, OWNER_SETTING_CHANNELS } = require('./src/agent-settings-owner-actions');
@@ -510,6 +513,8 @@ let humanTeamSecureStorageRetry = false;
 let projectCollaborationHost = null, projectCollaborationTeamPromise = null, projectWatchDesktop = null;
 let agentSettings = null;
 let agentPluginManager = null;
+let dshHubService = null, dshHubProtocol = null;
+const dshHubOwnerLifetimes = new WeakMap();
 const ownerSettingHandlers = new Map();
 let meetingServicePromise = null;
 let temporaryBotPages = null;
@@ -933,7 +938,8 @@ try {
 // ERR_UNKNOWN_URL_SCHEME（沙箱与否无关）。
 protocol.registerSchemesAsPrivileged([
   { scheme: require('./src/app-recording').SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
-  { scheme: fileViewerLib.VIEW_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }
+  { scheme: fileViewerLib.VIEW_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+  { scheme: DSH_HUB_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }
 ]);
 
 // 单实例：再次打开时聚焦已有窗口
@@ -1540,6 +1546,125 @@ function settingsDependencies(botId, scope, hostContext) {
       }, approve: dependencies.approveTool }));
   }
   return dependencies;
+}
+
+function dshHubEligible(bot) {
+  if (!bot || !validBotId(bot.id) || bot.agent?.id || bot.workspaceBinding || hasWorkspaceBinding(bot) ||
+      bot.nodeHostId || ['node', 'remote'].includes(bot.executionLocation) ||
+      organization.isOrganizationTurn(currentState, bot)) return false;
+  try {
+    return (!bot.executorBinding?.executorId || bot.executorBinding.executorId === 'dsh') &&
+      agentDriver.describeAgentDriver(bot.harness || undefined).id === 'dsh';
+  } catch (_) { return false; }
+}
+
+function requireDshHubBot(botId) {
+  assertExecutionOpen();
+  if (!dshHubService) throw Object.assign(new Error('DSH 插件服务不可用。'), { code: 'DSH_HUB_UNAVAILABLE' });
+  const bot = validBotId(botId) && botById(botId);
+  if (!dshHubEligible(bot)) throw Object.assign(new Error('仅本机个人 API DSH Bot 支持插件。'), { code: 'DSH_HUB_SCOPE' });
+  return bot;
+}
+
+function dshHubApprovalView(detail, bot) {
+  const phase = {
+    prepare: ['准备 DSH 插件', 'Prepare DSH plugin'],
+    admit: ['检查 DSH 插件代码', 'Inspect DSH plugin code'],
+    commit: ['接纳并启用 DSH 插件', 'Approve DSH plugin and tools'],
+    enable: ['启用已接纳的 DSH 插件', 'Enable approved DSH plugin'],
+    disable: ['解除 DSH 插件绑定', 'Unbind DSH plugin']
+  }[detail.phase];
+  if (!phase) throw Object.assign(new Error('插件审批阶段无效。'), { code: 'DSH_HUB_INVALID' });
+  const clean = value => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 4096) : '';
+  const git = detail.git;
+  const tools = [...new Set((detail.capabilities || []).flatMap(capability => capability.tools || []).map(clean).filter(Boolean))];
+  const title = uiText(...phase);
+  const source = clean(git?.url || detail.registry || detail.indexUrl);
+  const summary = clean(bot.name || bot.id) + ' · ' + clean(detail.packageName || detail.artifactId) + (detail.version ? '@' + clean(detail.version) : '');
+  const desc = [
+    source && uiText('来源：', 'Source: ') + source,
+    git?.commit && uiText('提交：', 'Commit: ') + clean(git.commit),
+    git?.path && uiText('包目录：', 'Package directory: ') + clean(git.path),
+    detail.indexSha256 && uiText('目录摘要：', 'Catalog SHA-256: ') + clean(detail.indexSha256),
+    detail.bundleSha256 && uiText('插件摘要：', 'Bundle SHA-256: ') + clean(detail.bundleSha256),
+    detail.integrity && uiText('完整性：', 'Integrity: ') + clean(detail.integrity),
+    tools.length && uiText('已检查工具：', 'Inspected tools: ') + tools.join(', '),
+    detail.inspectRunsPluginCode && uiText('此步骤将在本机加载插件代码以检查工具。', 'This step loads the plugin code locally to inspect its tools.'),
+    detail.phase !== 'disable' && uiText('不会运行安装或构建脚本。', 'Installation and build scripts are blocked.')
+  ].filter(Boolean).join('\n');
+  return { title, summary, desc, args: {
+    phase: detail.phase, artifactId: clean(detail.artifactId), packageName: clean(detail.packageName), version: clean(detail.version),
+    source, commit: clean(git?.commit), bundleSha256: clean(detail.bundleSha256), integrity: clean(detail.integrity),
+    indexSha256: clean(detail.indexSha256), tools
+  } };
+}
+
+function openDesktopDshHubRun(event, request, bot, run, signal, guard) {
+  if (!dshHubService || !dshHubEligible(bot) || event.sender !== win?.webContents ||
+      !event.senderFrame || event.senderFrame !== win.webContents.mainFrame ||
+      ['orgSpaceId', 'spaceId', 'workspaceId', 'instanceId'].some(key => Object.hasOwn(request, key))) return null;
+  const lease = executorDispatch.current(bot.id);
+  if (!lease || lease.binding.executorId !== 'dsh') return null;
+  const assertCurrent = () => {
+    guard(); lease.guard(); requireDshHubBot(bot.id);
+    if (event.sender !== win?.webContents || event.senderFrame !== win.webContents.mainFrame) {
+      throw Object.assign(new Error('工作台窗口已变化。'), { code: 'DSH_HUB_SCOPE' });
+    }
+  };
+  assertCurrent();
+  return dshHubService.openRun({ botId: bot.id, runId: run.id, signal, guard: assertCurrent,
+    approve: (detail, ctx) => requestToolPermission({
+      ...dshHubApprovalView(detail, requireDshHubBot(bot.id)),
+      id: ctx.callId || crypto.randomUUID(), name: 'hub_install', risk: toolLib.RISK.confirm
+    }, run, ctx.signal, assertCurrent) });
+}
+
+function dshHubOwnerContext(event, botId, selected = false) {
+  const owner = event.sender, frame = event.senderFrame, window = win;
+  const checkOwner = () => {
+    assertExecutionOpen();
+    if (!window || win !== window || window.isDestroyed() || owner !== window.webContents ||
+        owner.isDestroyed() || !frame || frame !== owner.mainFrame) {
+      throw Object.assign(new Error('插件视图的工作台已变化。'), { code: 'DSH_HUB_SCOPE' });
+    }
+  };
+  checkOwner();
+  const controller = dshHubOwnerLifetimes.get(owner) || new AbortController();
+  dshHubOwnerLifetimes.set(owner, controller);
+  const expected = requireDshHubBot(botId);
+  const expectedRevision = expected.settingsRevision || 0;
+  const guard = () => {
+    checkOwner(); toolLib.checkAbort(controller.signal);
+    const bot = requireDshHubBot(botId);
+    if ((bot.settingsRevision || 0) !== expectedRevision ||
+        selected && (currentState.activeId !== botId || currentState.botMode === 'space')) {
+      throw Object.assign(new Error('当前 Bot 或插件视图已变化。'), { code: 'DSH_HUB_SCOPE' });
+    }
+    return true;
+  };
+  guard();
+  const auditRunId = crypto.randomUUID();
+  return {
+    ownerId: owner.id, signal: controller.signal, guard,
+    isCurrent: () => { try { return guard(); } catch (_) { return false; } },
+    async approve(detail, ctx) {
+      guard(); toolLib.checkAbort(ctx.signal);
+      const copy = dshHubApprovalView(detail, expected);
+      const answer = await dialog.showMessageBox(window, { type: 'warning', title: copy.title, message: copy.summary,
+        detail: copy.desc, buttons: [uiText('取消', 'Cancel'), uiText('批准', 'Approve')], defaultId: 0, cancelId: 0, signal: ctx.signal });
+      guard(); toolLib.checkAbort(ctx.signal);
+      const allowed = answer.response === 1;
+      toolHistory.record({ type: 'approval', name: detail.phase === 'disable' ? 'hub_remove' : 'hub_install',
+        title: copy.title, risk: toolLib.RISK.confirm, botId, runId: auditRunId, decision: allowed ? 'allowed' : 'denied', args: copy.args });
+      return allowed;
+    }
+  };
+}
+
+function invalidateDshHubOwner(contents, ownerId) {
+  dshHubOwnerLifetimes.get(contents)?.abort();
+  dshHubOwnerLifetimes.delete(contents);
+  dshHubProtocol?.closeOwner(ownerId);
 }
 
 function commitAgentSettingsState(next, ctx = {}) {
@@ -2254,6 +2379,13 @@ function resetDeletedAgentSessions() {
 
 function replaceCurrentState(next) {
   const previousPrimary = currentState.primaryBotId;
+  // Revoke UI capabilities at the selection transition, including A→B→A.
+  // A later guard must not revive an old view or a native approval dialog.
+  // Model runs have their own lifetime and can continue in the background.
+  if (currentState.activeId !== next.activeId || currentState.botMode !== next.botMode ||
+      currentState.activeSpaceId !== next.activeSpaceId) {
+    if (win && !win.isDestroyed()) invalidateDshHubOwner(win.webContents, win.webContents.id);
+  }
   const removedCodexBots = codexHomeRuntime ? currentState.bots.filter(old => !next.bots.some(bot => bot.id === old.id && bot.executionLocation === old.executionLocation)) : [];
   const removedTerminalBots = superterminalManager ? currentState.bots.filter(old => !next.bots.some(bot => bot.id === old.id && bot.executionLocation === old.executionLocation)) : [];
   currentState = next;
@@ -3092,11 +3224,17 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
     catch (_) { controller.abort(); }
     sendWorkbench('tool:event', { ...ev, streamId, runId: streamId, botId: bot.id });
   };
+  let hubRun;
   controller.execution = trackExecution((async () => {
     try {
       guard();
       if (screens.status(bot.id).running) screenRunHolds.touch(streamId, bot.id);
       const browserOptions = browserToolOptions({ run, signal: controller.signal, actionTask, observations, touched, guard, onEvent: sendEvent, trackDependency: turn?.trackDependency });
+      hubRun = openDesktopDshHubRun(event, req, bot, run, controller.signal, guard);
+      const hubTools = hubRun ? (await agentPluginManager.inspect({
+        rootDir: dshHost.rootDir, botId: bot.id, signal: controller.signal
+      })).allowedTools : [];
+      guard();
       const output = await executionHost.runAgentTask({
         messages: [{ role: 'system', content: '你在 OpenBot 中执行用户明确交办的任务。当前机器人 ID：' + bot.id +
           '；主机器人 ID：' + currentState.primaryBotId + '。使用工具前先确认对象。屏幕是独立浏览器，不是完整操作系统。' +
@@ -3107,8 +3245,10 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
           '本次由宿主固定的操作上限与核查条件：' + JSON.stringify(contract) + '。预算耗尽不等于任务完成；不可通过换调用ID或重试提高上限。' +
           organization.instructions(currentState, bot, true) }, ...req.messages],
         ...browserOptions,
-        allowedTools: [...browserOptions.allowedTools, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : [])],
-        deps: { ...browserOptions.deps, ...appDemoDependencies(demoTurn) },
+        allowedTools: [...new Set([...browserOptions.allowedTools, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []),
+          ...(hubRun ? [...DSH_HUB_TOOL_NAMES, ...hubTools] : [])])],
+        deps: { ...browserOptions.deps, ...appDemoDependencies(demoTurn), ...(hubRun ? { dshHubInvoke: hubRun.invoke } : {}) },
+        ...(hubRun ? { dshPluginFlow: hubRun.flow } : {}),
         maxImages: req.appRecordingHistory?.length ? 6 : undefined,
         appRecordingTimeoutMs: 180000,
         ...(turn ? { trackDependency: turn.trackDependency } : {}),
@@ -3162,6 +3302,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
       }
       throw error;
     } finally {
+      hubRun?.close();
       controller.signal.removeEventListener('abort', stopChildren);
       try { await closeAppDemoTurn(demoTurn, controller); }
       catch (_) { /* Recorded below as an unconfirmed cleanup, never release the screen claim. */ }
@@ -3784,18 +3925,21 @@ function launchDesktopChat(event, r, bot, turn) {
     const settingsRun = { id: streamId, botId: bot.id, hostId: executionHost.describe().id };
     const demoTurn = bindAppDemoTurn(bot.id, { turnId: streamId, signal: controller.signal, guard: settingsGuard });
 
+    let hubRun;
     controller.execution = trackExecution((async () => {
       try {
         settingsGuard();
         toolHistory.begin({ ...settingsRun, model: api.model, engine: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion });
+        hubRun = openDesktopDshHubRun(event, r, bot, settingsRun, controller.signal, settingsGuard);
         const pluginProfile = await agentPluginManager.inspect({ rootDir: path.join(app.getPath('userData'), 'dsh'), botId: bot.id, signal: controller.signal });
         settingsGuard();
         const out = await executionHost.runAgentTask({
           botId: bot.id, context: { botId: bot.id, runId: streamId, feishuPhone: feishuPhoneForBot(bot.id) },
-          allowedTools: [...SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || [])], maxSteps: desktopPluginHost?.computer?.status().enabled ? 32 : 8, beforeModel: settingsGuard,
+          allowedTools: [...SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || []), ...(hubRun ? DSH_HUB_TOOL_NAMES : [])], maxSteps: desktopPluginHost?.computer?.status().enabled ? 32 : 8, beforeModel: settingsGuard,
           maxImages: r.appRecordingHistory?.length ? 6 : undefined,
           appRecordingTimeoutMs: 180000,
-          deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...androidPhoneDeps(bot.id, { runId: streamId, signal: controller.signal, guard: settingsGuard }), ...appDemoDependencies(demoTurn) },
+          deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...androidPhoneDeps(bot.id, { runId: streamId, signal: controller.signal, guard: settingsGuard }), ...appDemoDependencies(demoTurn), ...(hubRun ? { dshHubInvoke: hubRun.invoke } : {}) },
+          ...(hubRun ? { dshPluginFlow: hubRun.flow } : {}),
           approve: request => requestToolPermission(request, settingsRun, request.signal || controller.signal, settingsGuard),
           onEvent: event => settingsToolEvent(event, { botId: bot.id, runId: streamId }),
           ...(turn ? { trackDependency: turn.trackDependency } : {}),
@@ -3844,6 +3988,7 @@ function launchDesktopChat(event, r, bot, turn) {
         }
         throw e;
       } finally {
+        hubRun?.close();
         try { await closeAppDemoTurn(demoTurn, controller); }
         finally { try { await closeBrowserRecordingTurn(controller); }
           finally { try { await closeAndroidPhoneTurn(streamId, controller); } finally { finishCompanionRun(streamId, controller); } } }
@@ -4886,6 +5031,46 @@ function registerIpc() {
     return pending.finally(() => inFlightWorkbenchIpc.delete(pending));
     });
   };
+  function hubIpc(method) {
+    return async (event, ...args) => {
+      try { return await method(event, ...args); }
+      catch (error) {
+        const code = typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{0,80}$/.test(error.code) ? error.code : 'DSH_HUB_FAILED';
+        return { ok: false, code, message: /^(?:DSH_HUB_|PLUGIN_|PROFILE_|STALE_REVISION$|ABORTED$)/.test(code)
+          ? String(error.message).slice(0, 500) : '插件操作未完成，请核对后重试。' };
+      }
+    };
+  }
+  handle('dsh-hub:state', hubIpc(async (event, botId) => {
+    const owner = dshHubOwnerContext(event, botId);
+    return { ok: true, botId, state: await dshHubService.request(botId, 'state', {}, owner) };
+  }));
+  handle('dsh-hub:preference', hubIpc((event, botId) => {
+    dshHubOwnerContext(event, botId);
+    return { ok: true, botId, preference: dshHubService.getPreference(botId) };
+  }));
+  handle('dsh-hub:set-preference', hubIpc((event, botId, input) => {
+    dshHubOwnerContext(event, botId, true);
+    if (!input || Object.getPrototypeOf(input) !== Object.prototype ||
+        Object.keys(input).some(key => key !== 'enabled' && key !== 'expectedRevision')) {
+      throw Object.assign(new Error('插件安装偏好格式无效。'), { code: 'DSH_HUB_INVALID' });
+    }
+    return { ok: true, botId, preference: dshHubService.setAutoInstall(botId, input.enabled, input.expectedRevision) };
+  }));
+  handle('dsh-hub:remove', hubIpc(async (event, botId, artifactId) => {
+    const owner = dshHubOwnerContext(event, botId, true);
+    return { ok: true, botId, result: await dshHubService.request(botId, 'remove', { artifactId }, owner) };
+  }));
+  handle('dsh-hub:open', hubIpc((event, botId) => {
+    const owner = dshHubOwnerContext(event, botId, true);
+    return { ok: true, ...dshHubProtocol.open({ botId, ...owner }) };
+  }));
+  handle('dsh-hub:close', hubIpc((event, url) => {
+    if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame || typeof url !== 'string' || url.length > 300) {
+      throw Object.assign(new Error('插件视图请求无效。'), { code: 'DSH_HUB_INVALID' });
+    }
+    return { ok: true, closed: dshHubProtocol?.close(event.sender.id, url) === true };
+  }));
   for (const [channel, method] of Object.entries({
     'temporary-bots:enter': 'enter', 'temporary-bots:leave': 'leave', 'temporary-bots:join': 'join'
   })) handle(channel, async (event, input) => {
@@ -6011,6 +6196,7 @@ function registerIpc() {
   };
   protocol.handle(fileViewerLib.VIEW_SCHEME, openbotViewHandler);
   protocol.handle(require('./src/app-recording').SCHEME, request => appRecordingService().mediaResponse(request));
+  if (dshHubProtocol) protocol.handle(DSH_HUB_SCHEME, request => trackExecution(dshHubProtocol.handle(request)));
   session.fromPartition('openbot-file-viewer').protocol.handle(fileViewerLib.VIEW_SCHEME, openbotViewHandler);
 
   handle('viewer:open-space', (_e, req) => {
@@ -7264,6 +7450,15 @@ function createWindow() {
   // macOS can hide a BrowserWindow without changing document.visibilityState.
   // Forward native visibility for display-only motion; it grants no actions.
   const workbenchWindow = win;
+  const dshHubContents = workbenchWindow.webContents;
+  const dshHubOwnerId = dshHubContents.id;
+  const revokeDshHubViews = () => invalidateDshHubOwner(dshHubContents, dshHubOwnerId);
+  dshHubContents.on('did-start-navigation', (details, _url, _inPlace, isMainFrame) => {
+    if ((details?.isMainFrame ?? isMainFrame) === true) revokeDshHubViews();
+  });
+  dshHubContents.on('render-process-gone', revokeDshHubViews);
+  dshHubContents.on('destroyed', revokeDshHubViews);
+  workbenchWindow.on('close', revokeDshHubViews);
   bindTemporaryBotPageLifecycle(workbenchWindow, () => temporaryBotPages,
     error => console.warn('临时参与退出失败：' + (error.code || 'TEMP_PAGE_CLEANUP_FAILED')));
 
@@ -7428,6 +7623,15 @@ app.whenReady().then(async () => {
   agentPluginManager = await openAgentPluginManager({ home: path.join(app.getPath('userData'), 'agent-plugins'),
     profileRoots: [path.join(app.getPath('userData'), 'dsh'), path.join(app.getPath('userData'), 'org-workspaces', 'executors')] });
   dshHost = createDshHost({ rootDir: path.join(app.getPath('userData'), 'dsh'), getPluginCatalog: () => agentPluginManager.getCatalog() });
+  try {
+    dshHubService = createDshHubService({ home: app.getPath('userData'), rootDir: dshHost.rootDir, manager: agentPluginManager,
+      assertBot: botId => { assertExecutionOpen(); return dshHubEligible(botById(botId)); },
+      onChange: event => sendWorkbench('dsh-hub:changed', event) });
+    dshHubProtocol = createDshHubProtocol({ service: dshHubService, assertOpen: assertExecutionOpen });
+  } catch (error) {
+    dshHubService = null;
+    console.warn('DSH Hub unavailable: ' + (error.code || 'DSH_HUB_UNAVAILABLE'));
+  }
   supervisionAuthority=createSupervisionAuthority({getState:()=>currentState,
     commitState:next=>{assertExecutionOpen();const result=store.save(next);if(result.ok)replaceCurrentState(next);return result;},
     onRevoke:id=>{let failure;try{supervisor?.revokeOwner(id);}catch(e){failure=e;}finally{for(const controller of streams.values())if(controller.botId===id)controller.abort();}if(failure)throw failure;},
@@ -8093,6 +8297,8 @@ app.on('before-quit', (event) => {
   if (shutdownStarted) return;
   shutdownStarted = true;
   executionClosing = true;
+  dshHubProtocol?.dispose();
+  if (win && !win.isDestroyed()) invalidateDshHubOwner(win.webContents, win.webContents.id);
   const replySpeechCleanup = replySpeechHost?.dispose();
   replySpeechCleanup?.catch(() => {});
   stopMeetingScheduleTimer();

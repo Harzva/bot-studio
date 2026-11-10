@@ -24,6 +24,7 @@ const fleetHygiene = require('./fleet-hygiene');
 const viewer = require('./file-viewer');
 const { accumulateUsage, normalizeUsage } = require('./usage-accounting');
 const { createSettingsTools } = require('./agent-settings-tools');
+const { createDshHubTools, DSH_HUB_TOOL_NAMES } = require('./dsh-hub-tools');
 const { createRsiTools, RSI_TOOL_NAMES } = require('./rsi-tools');
 const { createOutboundDeliveryTools } = require('./outbound-delivery-tools');
 const { createAppDemoTools, validateDemoRun, freezeDemoContract, encodeDemoPrepareFeedback, redactDemoApprovalArgs } = require('./app-demo-tools');
@@ -97,6 +98,7 @@ const TOOLS = [
   ...require('./android-device-tools').createAndroidDeviceTools(),
   ...createAppDemoTools({ RISK, failure }),
   ...createSettingsTools({ RISK, failure }),
+  ...createDshHubTools({ RISK, failure }),
   ...createOutboundDeliveryTools(),
   ...require('./superterminal-tools').createSuperterminalTools({ RISK, failure }),
   ...require('./harness-coding-tools').createHarnessCodingTools({ RISK, failure }),
@@ -1780,6 +1782,7 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
     if (tool.name === 'cua_computer') return typeof deps.cuaComputerInvoke === 'function';
     if (tool.name === 'app_use') return typeof deps.appUseInvoke === 'function';
     if (tool.name === 'desktop_plugin') return typeof deps.desktopPluginInvoke === 'function';
+    if (DSH_HUB_TOOL_NAMES.includes(tool.name)) return typeof deps.dshHubInvoke === 'function';
     if (require('./harness-coding-tools').HARNESS_CODING_TOOL_NAMES.includes(tool.name)) return typeof deps.harnessInvoke === 'function';
     if (tool.name === 'outbound_deliver' || tool.name === 'outbound_status') {
       const method = tool.name === 'outbound_deliver' ? 'deliver' : 'status';
@@ -1955,6 +1958,24 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
   };
   const policy = {
     available, get schemas() { return modelSchemas(); }, messages, maxSteps, modelTimeoutMs,
+    // Trusted DSH host only, between completed tool batches. Preserve the
+    // existing registry, approvals, transcript, evidence and budget counters.
+    appendExtraTools(definitions) {
+      checkAbort(o.signal);
+      const additions = localExtraTools(definitions);
+      if (extraNames.size + additions.length > 128 || additions.some(tool => registry.has(tool.name))) {
+        throw extraToolFailure('追加工具超过上限或与本轮已有工具冲突');
+      }
+      const additionsSchemas = toolSchemas(additions);
+      if (additionsSchemas.length !== additions.length) throw extraToolFailure('追加工具不在当前工具策略范围内');
+      for (const tool of additions) {
+        registry.set(tool.name, tool);
+        extraNames.add(tool.name);
+        availableNames.add(tool.name);
+        available.push(tool);
+      }
+      schemas.push(...additionsSchemas);
+    },
     get steps() { return steps; },
     get stop() { return stop; },
     get text() { return text; },

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self' openbot-recording:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self' openbot-recording:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'; frame-src 'self' openbot-dsh:">
 <title>OpenBot</title>
 <script src="openbot-i18n.js"></script>
 <link rel="stylesheet" href="openbot-agent-workspace.css">
@@ -865,6 +865,8 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-dark-theme.css">
 <link rel="stylesheet" href="openbot-avatar-theme.css">
 <link rel="stylesheet" href="openbot-unified-workspace.css">
+<link rel="stylesheet" href="openbot-dsh-capabilities.css">
+<link rel="stylesheet" href="openbot-dsh-hub.css">
 <link rel="stylesheet" href="openbot-thread-workbench.css">
 <link rel="stylesheet" href="openbot-session-execution.css">
 <link rel="stylesheet" href="openbot-local-discovery.css">
@@ -1021,9 +1023,13 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           <div class="bot-pane-header"><div role="tablist" aria-label="Bot 内容" data-i18n-aria-label-zh="Bot 内容" data-i18n-aria-label-en="Bot content">
             <button type="button" role="tab" id="bot-pane-tab-sessions" data-bot-pane-tab="sessions" aria-controls="bot-associations-panel" aria-selected="true" data-i18n-zh="会话" data-i18n-en="Sessions">会话</button>
             <button type="button" role="tab" id="bot-pane-tab-files" data-bot-pane-tab="files" aria-controls="bot-associations-panel" aria-selected="false" tabindex="-1" data-i18n-zh="文件" data-i18n-en="Files">文件</button>
+            <button type="button" role="tab" id="bot-pane-tab-dsh" data-bot-pane-tab="dsh" aria-controls="bot-dsh-capabilities-panel" aria-selected="false" tabindex="-1" data-i18n-zh="DSH 插件" data-i18n-en="DSH plugins">DSH 插件</button>
             <button type="button" role="tab" id="bot-pane-tab-profile" data-bot-pane-tab="profile" aria-controls="config-panel" aria-selected="false" data-i18n-zh="Bot 设置" data-i18n-en="Bot settings">Bot 设置</button>
           </div><button type="button" id="bot-pane-close" aria-label="收起右栏" title="收起右栏" data-i18n-aria-label-zh="收起右栏" data-i18n-aria-label-en="Close sidebar" data-i18n-title-zh="收起右栏" data-i18n-title-en="Close sidebar">×</button></div>
-          <section id="bot-associations-panel" role="tabpanel" aria-labelledby="bot-pane-tab-sessions" data-mode="sessions" data-state="empty"></section>
+          <div id="bot-pane-linked-content">
+            <section id="bot-associations-panel" role="tabpanel" aria-labelledby="bot-pane-tab-sessions" data-mode="sessions" data-state="empty"></section>
+            <section id="bot-dsh-capabilities-panel" role="tabpanel" aria-labelledby="bot-pane-tab-dsh" hidden></section>
+          </div>
           <div id="config-panel" role="tabpanel" aria-labelledby="bot-pane-tab-profile"></div>
         </aside>
       </div>
@@ -1848,6 +1854,8 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-sidebar-sort.js"></script>
 <script src="openbot-preference-save-queue.js"></script>
 <script src="openbot-unified-workspace.js"></script>
+<script src="openbot-dsh-capabilities.js"></script>
+<script src="openbot-dsh-hub.js"></script>
 <script src="openbot-project-watch.js"></script>
 <script src="openbot-project-collaboration.js"></script>
 <script src="openbot-meetings.js"></script>
@@ -9781,8 +9789,101 @@ function syncSpaceInline(projection){
 }
 var botPaneRequested=false, botPaneDismissed='', botPaneInitialized=false, botPaneTab='sessions', botPaneOpenerId='';
 var executorReviewEpoch=0, executorReviewKey='', executorReviewRunId='';
+var botDshPaneKey='', botDshPaneEpoch=0, botDshMarketUrl='';
+var botDshPaneBridge={
+  getDshHubState:function(input){return bridge.dshHubState(input.botId);},
+  setDshHubAutoInstall:async function(input){
+    await prepareBotDshAction(input.botId,botPaneContextKey());
+    return bridge.dshHubSetPreference(input.botId,{enabled:input.enabled,expectedRevision:input.expectedRevision});
+  },
+  dshHubAction:async function(input){
+    if(input.action!=='remove')return {ok:false};
+    await prepareBotDshAction(input.botId,botPaneContextKey());
+    return bridge.dshHubRemove(input.botId,input.artifactId);
+  }
+};
 function botPaneContextKey(){var scope=unifiedWorkspaceScope();return state.botMode+'|'+scope.spaceId+'|'+scope.scopeRevision+'|'+String(state.activeId||'');}
-function normalizeBotPaneTab(tab){return tab==='files'||tab==='profile'?tab:'sessions';}
+async function prepareBotDshAction(botId,context){
+  var epoch=botDshPaneEpoch;
+  function current(){
+    var panel=$('#bot-dsh-capabilities-panel');
+    return epoch===botDshPaneEpoch&&botId===String(state.activeId||'')&&context===botPaneContextKey()&&
+      state.botMode!=='space'&&state.view==='chat'&&!state.configOpen&&panel&&!panel.hidden;
+  }
+  if(!current())throw Object.assign(new Error('当前 Bot 已变化。'),{code:'DSH_HUB_SCOPE'});
+  var saved=await flush();
+  if(!saved||saved.ok===false)throw Object.assign(new Error('当前 Bot 选择未保存，请重试。'),{code:'DSH_HUB_SCOPE'});
+  if(!current())throw Object.assign(new Error('当前 Bot 已变化。'),{code:'DSH_HUB_SCOPE'});
+}
+function normalizeBotPaneTab(tab){return tab==='files'||tab==='profile'||tab==='dsh'?tab:'sessions';}
+function botSupportsDshPane(bot){
+  if(!bot||state.botMode==='space'||botHasAgent(bot)||bot.workspaceBinding||bot.executionLocation==='node')return false;
+  var executor=executorIdForBot(bot);
+  return executor==='dsh'||(!executor&&(!runtimeDriverInfo||runtimeDriverInfo.id==='dsh'));
+}
+function revokeBotDshView(url){
+  if(url&&bridge&&typeof bridge.dshHubClose==='function'){
+    Promise.resolve().then(function(){return bridge.dshHubClose(url);}).catch(function(){});
+  }
+}
+async function openBotDshMarket(request){
+  var epoch=botDshPaneEpoch, market=window.OpenBotDshHub;
+  function current(){
+    var bot=activeBot(), panel=$('#bot-dsh-capabilities-panel');
+    return epoch===botDshPaneEpoch&&panel&&!panel.hidden&&state.view==='chat'&&!state.configOpen&&
+      request.scopeKey===botPaneContextKey()&&bot&&String(bot.id)===request.botId&&botSupportsDshPane(bot);
+  }
+  if(!current()||!market||!bridge||typeof bridge.dshHubOpen!=='function')return false;
+  await prepareBotDshAction(request.botId,request.scopeKey);
+  if(!current())return false;
+  var result=await bridge.dshHubOpen(request.botId);
+  if(!result||result.ok!==true)return false;
+  if(!current()||String(result.botId)!==request.botId){revokeBotDshView(result.url);return false;}
+  var bot=activeBot();
+  var opened=false;
+  try{opened=market.open({
+    botId:request.botId,url:result.url,title:tr('DSH 插件 · ','DSH plugins · ')+String(bot.name||''),
+    onClose:function(view){
+      if(botDshMarketUrl===view.url)botDshMarketUrl='';
+      revokeBotDshView(view.url);
+      if(current())request.onClose();
+    },
+    onOpenLink:function(url){
+      if(!current()||botDshMarketUrl!==result.url)return;
+      if(typeof bridge.openExternal==='function')Promise.resolve(bridge.openExternal(url)).catch(function(){});
+      else window.open(url,'_blank','noopener,noreferrer');
+    }
+  });}finally{if(!opened)revokeBotDshView(result.url);}
+  if(!opened)return false;
+  botDshMarketUrl=result.url;
+  return true;
+}
+function syncBotDshPane(panel,bot,context,show,experiment){
+  var component=window.OpenBotDshCapabilities, supported=botSupportsDshPane(bot);
+  var available=!!(component&&bridge&&typeof bridge.dshHubState==='function');
+  var tab=$('#bot-pane-tab-dsh');if(tab)tab.hidden=!available;
+  var visible=show&&available&&!!bot&&(!experiment||supported);
+  var key=visible?JSON.stringify([context,String(bot.id),supported,experiment]):'';
+  if(key!==botDshPaneKey){
+    botDshPaneKey=key;botDshPaneEpoch++;
+    if(component)component.dispose(panel);
+    if(botDshMarketUrl){
+      var url=botDshMarketUrl;
+      botDshMarketUrl='';
+      if(!window.OpenBotDshHub||!window.OpenBotDshHub.close())revokeBotDshView(url);
+    }
+  }
+  panel.hidden=!visible;
+  if(!visible)return;
+  if(experiment){
+    panel.setAttribute('role','region');panel.removeAttribute('aria-labelledby');
+    panel.setAttribute('aria-label',tr('DSH 插件','DSH plugins'));
+  }else{
+    panel.setAttribute('role','tabpanel');panel.removeAttribute('aria-label');
+    panel.setAttribute('aria-labelledby','bot-pane-tab-dsh');
+  }
+  component.mount(panel,{botId:String(bot.id),scopeKey:context,supported:supported,bridge:botDshPaneBridge,onOpenMarket:openBotDshMarket});
+}
 function openBotRightPane(tab,openerId){
   tab=normalizeBotPaneTab(tab); // Historical "related" callers open Sessions.
   botPaneRequested=true;botPaneDismissed='';
@@ -9804,7 +9905,7 @@ function closeBotRightPane(){
     var openerBotId=botPaneOpenerId.slice('bot-relations:'.length);
     opener=Array.from(document.querySelectorAll('[data-ouw-bot-relations-menu-id]')).find(function(trigger){return trigger.dataset.ouwBotRelationsMenuId===openerBotId;});
   }else opener=botPaneOpenerId&&$('#'+botPaneOpenerId);
-  if(!opener||opener.disabled||opener.closest('[hidden]')||(opener.getClientRects&&!opener.getClientRects().length))opener=$('#btn-workspace-associations')||$('#btn-bot-'+normalizeBotPaneTab(botPaneTab));
+  if(!opener||opener.disabled||opener.closest('[hidden]')||(opener.getClientRects&&!opener.getClientRects().length))opener=$('#btn-workspace-associations')||$('#btn-bot-'+normalizeBotPaneTab(botPaneTab))||$('#btn-bot-sessions');
   if(opener&&opener.hidden)opener=$('#btn-workspace-associations')||opener;
   if(opener&&opener.getClientRects&&!opener.getClientRects().length)opener=$('#btn-more');
   botPaneOpenerId='';if(opener)opener.focus();
@@ -9827,19 +9928,22 @@ function syncExecutorReview(){
   }).catch(retryUnverifiedReview);
 }
 function syncBotRightPane(){
-  var pane=$('#bot-right-pane'),related=$('#bot-associations-panel'),config=$('#config-panel');if(!pane)return;
+  var pane=$('#bot-right-pane'),related=$('#bot-associations-panel'),config=$('#config-panel'),dshPanel=$('#bot-dsh-capabilities-panel');if(!pane)return;
   var b=activeBot(),context=botPaneContextKey(),focused=normalizeSidebarNavigationMode(state.sidebarNavigationMode)==='focused';
   var experiment=normalizeWorkspacePerspectiveExperiment(state.workspacePerspectiveExperiment);
   var visible=experiment
     ? state.view==='chat'&&(state.configOpen||botPaneRequested||botPaneDismissed!==context)
     : !!b&&state.view==='chat'&&(state.configOpen||botPaneRequested||(focused&&botPaneDismissed!==context));
   botPaneTab=normalizeBotPaneTab(botPaneTab);
+  if(botPaneTab==='dsh'&&(!dshPanel||!window.OpenBotDshCapabilities||!bridge||typeof bridge.dshHubState!=='function'))botPaneTab='sessions';
   pane.hidden=!visible;pane.dataset.activeTab=experiment?(state.configOpen?'profile':'experiment'):(state.configOpen?'profile':botPaneTab);
-  related.dataset.mode=experiment?'experiment':botPaneTab;
-  if(experiment)related.removeAttribute('aria-labelledby');else related.setAttribute('aria-labelledby','bot-pane-tab-'+botPaneTab);
+  var showDsh=visible&&!state.configOpen&&(experiment||botPaneTab==='dsh');
+  related.dataset.mode=experiment?'experiment':(botPaneTab==='files'?'files':'sessions');
+  if(experiment)related.removeAttribute('aria-labelledby');else related.setAttribute('aria-labelledby','bot-pane-tab-'+related.dataset.mode);
   var paneTabs=typeof pane.querySelector==='function'?pane.querySelector('.bot-pane-header > [role="tablist"]'):null;if(paneTabs)paneTabs.hidden=experiment;
   ['sessions','files'].forEach(function(mode){var opener=$('#btn-bot-'+mode);if(opener){var selected=visible&&pane.dataset.activeTab===mode;opener.setAttribute('aria-expanded',String(selected));opener.setAttribute('aria-pressed',String(selected));}});
-  related.hidden=!visible||state.configOpen;config.classList.toggle('collapsed',!visible||!state.configOpen);
+  related.hidden=!visible||state.configOpen||(!experiment&&showDsh);config.classList.toggle('collapsed',!visible||!state.configOpen);
+  if(dshPanel)syncBotDshPane(dshPanel,b,context,showDsh,experiment);
   document.querySelectorAll('[data-bot-pane-tab]').forEach(function(tab){var active=tab.dataset.botPaneTab===pane.dataset.activeTab;tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;});
   var workspaceAssociations=$('#btn-workspace-associations');if(workspaceAssociations)workspaceAssociations.setAttribute('aria-expanded',String(visible&&!state.configOpen));
   if(unifiedWorkspaceController&&typeof unifiedWorkspaceController.syncBotAssociations==='function')unifiedWorkspaceController.syncBotAssociations();
@@ -9847,8 +9951,24 @@ function syncBotRightPane(){
   if(botPaneInitialized)return;botPaneInitialized=true;
   document.querySelectorAll('[data-bot-pane-tab]').forEach(function(tab){
     tab.addEventListener('click',function(){openBotRightPane(tab.dataset.botPaneTab);});
-    tab.addEventListener('keydown',function(e){if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();var order=['sessions','files','profile'],index=order.indexOf(tab.dataset.botPaneTab),name=order[e.key==='Home'?0:e.key==='End'?2:(index+(e.key==='ArrowRight'?1:2))%3];openBotRightPane(name);$('#bot-pane-tab-'+name).focus();});
+    tab.addEventListener('keydown',function(e){
+      if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+      var order=Array.from(document.querySelectorAll('[data-bot-pane-tab]')).filter(function(item){return !item.hidden;});
+      var index=order.indexOf(tab), count=order.length;
+      if(index<0||!count)return;
+      e.preventDefault();
+      var next=order[e.key==='Home'?0:e.key==='End'?count-1:(index+(e.key==='ArrowRight'?1:count-1))%count];
+      openBotRightPane(next.dataset.botPaneTab);next.focus();
+    });
   });
+  if(dshPanel&&bridge&&typeof bridge.onDshHubChanged==='function'){
+    bridge.onDshHubChanged(function(event){
+      var bot=activeBot();
+      if(window.OpenBotDshCapabilities&&!dshPanel.hidden&&bot&&botSupportsDshPane(bot)&&String(event&&event.botId||'')===String(bot.id)){
+        window.OpenBotDshCapabilities.refresh(dshPanel,{botId:String(bot.id),scopeKey:botPaneContextKey()});
+      }
+    });
+  }
   $('#bot-pane-close').addEventListener('click',closeBotRightPane);
   pane.addEventListener('keydown',function(e){if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();closeBotRightPane();}});
   $('#executor-review-open').addEventListener('click',function(){var current=activeBot();if(current&&String(current.id)===String($('#executor-review-notice').dataset.botId)&&executorReviewRunId)openExecutorPickerForBot(current);});

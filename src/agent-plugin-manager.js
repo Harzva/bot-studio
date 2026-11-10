@@ -10,8 +10,9 @@ const { spawn, execFileSync } = require('node:child_process');
 const { fileURLToPath } = require('node:url');
 const { acquireNodeInstanceLock } = require('./node-instance-lock');
 const { writeJson, validBotId } = require('./persistence');
-const { resolveDshRuntimeModule } = require('./dsh-module');
+const { resolveDshRuntimeModule, resolveDshNodeExecutable } = require('./dsh-module');
 const git = require('./agent-plugin-git.cjs');
+const { inspectDshBundle, validateToolSchemas } = require('./dsh-plugin-inspect.cjs');
 const SCHEMA = 'openbot.agent-plugin-catalog/1';
 const REGISTRY = 'https://registry.npmjs.org/';
 const CATALOG_FILE = 'catalog.json';
@@ -21,6 +22,7 @@ const HASH = /^[a-f0-9]{64}$/;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const hash = data => createHash('sha256').update(data).digest('hex');
 const clone = value => JSON.parse(JSON.stringify(value));
+const resolvedCapabilityId = id => id.length <= 115 ? id + '.plugin-tools' : 'hub-tools.' + hash(id);
 function fail(message, code = 'PLUGIN_SETTINGS_INVALID') { throw Object.assign(new Error(message), { code }); }
 function check(signal) { signal?.throwIfAborted(); }
 function data(value, depth = 0) {
@@ -72,6 +74,11 @@ function https(value) {
   }
   return url.href;
 }
+function resolvedUrl(value) {
+  const url = new URL(https(value));
+  if (url.origin !== 'https://dsh.fish' || !/^\/api\/v1\/artifacts\/[^/]+\/install-plan$/.test(url.pathname)) fail('插件解析来源必须是 dsh.fish 安装计划。');
+  return url.href;
+}
 function regular(file, maximum = LIMIT, privateFile = true) {
   let before; try { before = fs.lstatSync(file); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
   if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1 || before.size > maximum ||
@@ -114,17 +121,28 @@ function publicEntry(record) {
     source: { indexUrl: record.receipt.indexUrl, indexSha256: record.receipt.indexSha256,
       packageName: record.receipt.packageName, version: record.receipt.version, integrity: record.receipt.integrity,
       bundleSha256: record.receipt.bundleSha256,
-      ...(record.receipt.sourceType === 'git' ? { type: 'git', git: clone(record.receipt.source), archiveSha256: record.receipt.archiveSha256 } : {}) } };
+      ...(record.receipt.sourceType === 'git' ? { type: 'git', git: clone(record.receipt.source), archiveSha256: record.receipt.archiveSha256 }
+        : record.indexSnapshotSha256 ? { type: 'npm' } : {}) },
+    ...(record.indexSnapshotSha256 ? { toolSchemas: clone(record.toolSchemas), resolved: true } : {}) };
 }
 function validateState(value) {
   const input = object(value, ['schema', 'revision', 'records'], ['schema', 'revision', 'records']);
   if (input.schema !== SCHEMA || !Number.isSafeInteger(input.revision) || input.revision < 0 || !Array.isArray(input.records) || input.records.length > MAX_PLUGINS) fail('插件目录格式无效。', 'PLUGIN_CATALOG_RECOVERY_REQUIRED');
   const ids = new Set();
   for (const raw of input.records) {
-    const record = object(raw, ['receipt', 'review', 'entry'], ['receipt', 'review', 'entry']);
+    const record = object(raw, ['receipt', 'review', 'entry', 'indexSnapshotSha256', 'toolSchemas'], ['receipt', 'review', 'entry']);
     const review = object(record.review, ['id', 'capabilities', 'workbench'], ['id', 'capabilities']);
     if (!ID.test(review.id) || ids.has(review.id) || !record.receipt || !record.entry || record.entry.id !== review.id) fail('插件目录身份无效。', 'PLUGIN_CATALOG_RECOVERY_REQUIRED');
     capabilities(review.capabilities); ids.add(review.id);
+    if (Object.hasOwn(record, 'indexSnapshotSha256') !== Object.hasOwn(record, 'toolSchemas')) fail('插件解析回执不完整。', 'PLUGIN_CATALOG_RECOVERY_REQUIRED');
+    if (record.indexSnapshotSha256) {
+      if (!HASH.test(record.indexSnapshotSha256) || record.indexSnapshotSha256 !== record.receipt.indexSha256 ||
+          resolvedUrl(record.receipt.indexUrl) !== record.receipt.indexUrl || review.capabilities.length !== 1 ||
+          review.capabilities[0].id !== resolvedCapabilityId(review.id) ||
+          JSON.stringify(validateToolSchemas(record.toolSchemas).map(tool => tool.name)) !== JSON.stringify(review.capabilities[0].tools)) {
+        fail('插件解析回执与工具清单不一致。', 'PLUGIN_CATALOG_RECOVERY_REQUIRED');
+      }
+    } else if (Object.hasOwn(record, 'indexSnapshotSha256')) fail('插件解析回执无效。', 'PLUGIN_CATALOG_RECOVERY_REQUIRED');
   }
   return input;
 }
@@ -150,7 +168,7 @@ function discoverPreparationNode() {
   }
   fail('未找到配对安装的 Node/npm；请先通过本机软件管理安装 Node。没有将插件标记为已安装。', 'PLUGIN_NPM_UNAVAILABLE');
 }
-async function prepareInNode({ home, storeRoot, indexUrl, packageName, version, sourceType = 'npm', signal, timeoutMs, discoverNode = discoverPreparationNode }) {
+async function prepareInNode({ home, storeRoot, indexUrl, indexSnapshot, packageName, version, sourceType = 'npm', signal, timeoutMs, discoverNode = discoverPreparationNode }) {
   check(signal);
   const node = discoverNode();
   if (typeof node !== 'string' || !path.isAbsolute(node)) fail('插件准备运行时无效。', 'PLUGIN_NPM_UNAVAILABLE');
@@ -169,7 +187,7 @@ async function prepareInNode({ home, storeRoot, indexUrl, packageName, version, 
   const runtimeModule = resolveDshRuntimeModule('@openbot/bot-agent-runtime');
   // This private HOME and tiny environment cannot inherit npm/login credentials.
   const envHome = path.join(home, 'prepare-home'); directory(envHome, true);
-  const input = { runtimeModule, storeRoot, indexUrl, packageName, version, timeoutMs, sourceType };
+  const input = { runtimeModule, storeRoot, indexUrl, indexSnapshot, packageName, version, timeoutMs, sourceType };
   return new Promise((resolve, reject) => {
     let output = '', problem = null, killTimer;
     const child = spawn(node, [helper], { cwd: home, detached: process.platform !== 'win32',
@@ -203,6 +221,7 @@ async function openAgentPluginManager({ home, profileRoots = [], authorize, runt
   const lock = await acquireNodeInstanceLock(home);
   let closed = false, sealed = false, queue = Promise.resolve();
   const root = lock.home, artifacts = path.join(root, 'prepared'), file = path.join(root, CATALOG_FILE);
+  const snapshotRoot = path.join(root, 'resolved-indexes');
   const roots = (profileRoots.length ? profileRoots : [path.join(root, 'profiles')]).map(value => path.resolve(value));
   let rt;
   try { rt = runtime || await import(resolveDshRuntimeModule('@openbot/bot-agent-runtime')); }
@@ -215,7 +234,32 @@ async function openAgentPluginManager({ home, profileRoots = [], authorize, runt
     const current = fs.lstatSync(root);
     if (current.ino !== homeStat.ino || current.dev !== homeStat.dev) { sealed = true; fail('插件目录被替换，请核对资料。', 'PLUGIN_CATALOG_RECOVERY_REQUIRED'); }
   }
-  function market(indexUrl) { return new rt.DshMarketplace({ indexes: [indexUrl], registry: REGISTRY, storeRoot: artifacts, fetchImpl, timeoutMs }); }
+  function artifactStore(snapshotSha, indexUrl) { return snapshotSha ? path.join(snapshotRoot, hash(JSON.stringify([indexUrl, snapshotSha]))) : artifacts; }
+  function market(indexUrl, indexSnapshot, snapshotSha) {
+    const fetch = indexSnapshot === undefined ? fetchImpl : (address, options) => {
+      options?.signal?.throwIfAborted();
+      if (address === indexUrl) return new Response(indexSnapshot, { headers: { 'content-type': 'application/json' } });
+      if (new URL(address).origin !== new URL(REGISTRY).origin) fail('插件解析访问了非受信任的 registry。');
+      return fetchImpl(address, { ...options, redirect: 'error', credentials: 'omit' });
+    };
+    return new rt.DshMarketplace({ indexes: [indexUrl], registry: REGISTRY, storeRoot: artifactStore(snapshotSha, indexUrl), fetchImpl: fetch, timeoutMs });
+  }
+  function verifySnapshot(snapshotSha) {
+    if (!snapshotSha) return;
+    directory(snapshotRoot);
+    if (hash(regular(path.join(snapshotRoot, snapshotSha + '.json')) || '') !== snapshotSha) fail('插件解析索引已变化。', 'PLUGIN_CATALOG_RECOVERY_REQUIRED');
+  }
+  function retainSnapshot(snapshotSha, snapshot) {
+    directory(snapshotRoot, true);
+    const location = path.join(snapshotRoot, snapshotSha + '.json');
+    if (!regular(location)) {
+      const fd = fs.openSync(location, 'wx', 0o600);
+      try { fs.writeFileSync(fd, snapshot); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+      const dir = fs.openSync(snapshotRoot, fs.constants.O_RDONLY);
+      try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
+    }
+    verifySnapshot(snapshotSha);
+  }
   function supportedVersion(version) {
     if (!version.compatible) return false;
     if (version.source.type === 'npm') return !version.install.registry || version.install.registry === REGISTRY;
@@ -234,12 +278,14 @@ async function openAgentPluginManager({ home, profileRoots = [], authorize, runt
     // Full official verification is async at startup/configuration. This sync
     // read protects every host catalog snapshot between those boundaries.
     const r = record.receipt;
+    verifySnapshot(record.indexSnapshotSha256);
+    const store = artifactStore(record.indexSnapshotSha256, r?.indexUrl);
     if (r?.sourceType === 'git') {
-      try { git.verifyGit(r, { storeRoot: artifacts, runtime: rt, indexUrl: r.indexUrl }); }
+      try { git.verifyGit(r, { storeRoot: store, runtime: rt, indexUrl: r.indexUrl }); }
       catch (_) { fail('Git 插件包或回执已变化，已停止使用。', 'PLUGIN_CATALOG_RECOVERY_REQUIRED'); }
       return;
     }
-    if (!r || r.registry !== REGISTRY || r.bundlePath !== path.join(artifacts, 'artifacts', r.artifactId, 'project', 'node_modules', ...String(r.packageName).split('/')) || !HASH.test(r.bundleSha256 || '')) fail('插件回执路径无效。', 'PLUGIN_CATALOG_RECOVERY_REQUIRED');
+    if (!r || r.registry !== REGISTRY || r.bundlePath !== path.join(store, 'artifacts', r.artifactId, 'project', 'node_modules', ...String(r.packageName).split('/')) || !HASH.test(r.bundleSha256 || '')) fail('插件回执路径无效。', 'PLUGIN_CATALOG_RECOVERY_REQUIRED');
     const actual = rt.fingerprintBundle(r.bundlePath, { version: r.version });
     if (actual.sha256 !== r.bundleSha256 || actual.packageName !== r.packageName || JSON.stringify(JSON.parse(regular(path.join(r.artifactDir, 'receipt.json')) || 'null')) !== JSON.stringify(r) ||
         hash(regular(path.join(r.artifactDir, 'project/package-lock.json'), 16 * 1024 * 1024, false) || '') !== r.lockSha256) fail('插件包或回执已变化，已停止使用。', 'PLUGIN_CATALOG_RECOVERY_REQUIRED');
@@ -248,6 +294,12 @@ async function openAgentPluginManager({ home, profileRoots = [], authorize, runt
     ready(); unchanged();
     try { for (const record of state.records) fingerprint(record); return clone(catalog); }
     catch (error) { sealed = true; throw publicError(error); }
+  }
+  function runtimeCatalog() {
+    const entries = trustedCatalog();
+    const reviewed = new Map(state.records.filter(record => record.indexSnapshotSha256)
+      .map(record => [record.entry.id, record.toolSchemas]));
+    return entries.map(entry => reviewed.has(entry.id) ? { ...entry, toolSchemas: clone(reviewed.get(entry.id)) } : entry);
   }
   function serialize(fn) { const operation = queue.then(() => { ready(); return fn(); }).catch(error => { throw publicError(error); }); queue = operation.catch(() => {}); return operation; }
   function profileRoot(input) {
@@ -266,16 +318,16 @@ async function openAgentPluginManager({ home, profileRoots = [], authorize, runt
   }
   async function verifiedCatalog() {
     trustedCatalog();
-    for (const record of state.records) { await verifyReceipt(record.receipt); ready(); unchanged(); }
+    for (const record of state.records) { await verifyReceipt(record.receipt, record.indexSnapshotSha256); ready(); unchanged(); }
     return trustedCatalog();
   }
-  async function verifyReceipt(receipt) {
-    if (receipt?.sourceType === 'git') return git.verifyGit(receipt, { storeRoot: artifacts, runtime: rt, indexUrl: https(receipt.indexUrl) });
-    return market(https(receipt.indexUrl)).verifyReceipt(receipt);
+  async function verifyReceipt(receipt, snapshotSha) {
+    if (receipt?.sourceType === 'git') return git.verifyGit(receipt, { storeRoot: artifactStore(snapshotSha, receipt.indexUrl), runtime: rt, indexUrl: https(receipt.indexUrl) });
+    return market(https(receipt.indexUrl), undefined, snapshotSha).verifyReceipt(receipt);
   }
-  async function admit(receipt, review) {
-    if (receipt?.sourceType === 'git') return git.admitGit(receipt, review, { storeRoot: artifacts, runtime: rt, indexUrl: https(receipt.indexUrl), runtimeModule: resolveDshRuntimeModule('@openbot/bot-agent-runtime') });
-    return market(https(receipt.indexUrl)).admit(receipt, review);
+  async function admit(receipt, review, snapshotSha) {
+    if (receipt?.sourceType === 'git') return git.admitGit(receipt, review, { storeRoot: artifactStore(snapshotSha, receipt.indexUrl), runtime: rt, indexUrl: https(receipt.indexUrl), runtimeModule: resolveDshRuntimeModule('@openbot/bot-agent-runtime') });
+    return market(https(receipt.indexUrl), undefined, snapshotSha).admit(receipt, review);
   }
   function commit(next, entries) {
     unchanged(); regular(file); regular(file + '.bak');
@@ -288,15 +340,92 @@ async function openAgentPluginManager({ home, profileRoots = [], authorize, runt
     if (rt.RUNTIME_VERSION !== '0.6.0' || typeof rt.DshMarketplace !== 'function' || typeof rt.BotProfileStore !== 'function' || typeof rt.fingerprintBundle !== 'function') fail('DSH 插件底座版本或接口不匹配。');
     state = readState();
     for (const record of state.records) {
-      await verifyReceipt(record.receipt);
-      const entry = await admit(record.receipt, record.review);
+      verifySnapshot(record.indexSnapshotSha256);
+      await verifyReceipt(record.receipt, record.indexSnapshotSha256);
+      const entry = await admit(record.receipt, record.review, record.indexSnapshotSha256);
       if (JSON.stringify(entry) !== JSON.stringify(record.entry)) fail('插件目录与已审核回执不一致。', 'PLUGIN_CATALOG_RECOVERY_REQUIRED'); catalog.push(entry);
     }
     new rt.BotProfileStore({ rootDir: path.join(root, 'validation'), pluginCatalog: catalog });
   } catch (error) { await lock.release(); throw error; }
 
+  async function install(input, signal, options, resolved) {
+    const callback = options.authorize || authorize;
+    const inspect = options.inspect === undefined ? inspectDshBundle : options.inspect;
+    if (resolved && typeof inspect !== 'function') fail('插件检查入口无效。');
+    return serialize(async () => {
+      check(signal);
+      const indexUrl = resolved ? resolvedUrl(input.indexUrl) : https(input.indexUrl);
+      if (!ID.test(input.id) || typeof input.packageName !== 'string' || !/^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/.test(input.packageName) || input.packageName.length > 214 || typeof input.version !== 'string' || input.version.length > 120) fail('插件选择无效。');
+      let snapshot, snapshotSha;
+      if (resolved) {
+        const doc = input.indexDocument;
+        if (!doc || doc.format !== 1 || !Array.isArray(doc.plugins) || doc.plugins.length !== 1 ||
+            doc.plugins[0]?.name !== input.packageName || doc.plugins[0]?.versions?.length !== 1 ||
+            doc.plugins[0].versions[0]?.version !== input.version) fail('解析结果必须包含唯一的固定插件版本。');
+        snapshot = JSON.stringify(doc);
+        if (Buffer.byteLength(snapshot) > LIMIT) fail('插件解析索引超过大小限制。');
+        snapshotSha = hash(snapshot);
+      }
+      const m = market(indexUrl, snapshot, snapshotSha);
+      const review = { id: input.id, ...(!resolved ? { capabilities: capabilities(input.capabilities),
+        ...(input.workbench === undefined ? {} : { workbench: data(input.workbench) }) } : {}) };
+      if (state.records.some(record => record.entry.id === input.id)) fail('该插件 ID 已存在；不能静默替换已审核代码。', 'PLUGIN_ALREADY_ADMITTED');
+      if (state.records.length >= MAX_PLUGINS) fail('插件目录已达上限。');
+      const listing = await m.list({ indexUrl, signal }); check(signal); ready(); unchanged();
+      if (resolved && listing.indexSha256 !== snapshotSha) fail('插件解析索引不一致。', 'PLUGIN_SOURCE_CHANGED');
+      const selected = listing.plugins.find(plugin => plugin.name === input.packageName)?.versions.find(version => version.version === input.version);
+      if (!selected || !supportedVersion(selected)) fail('请选择兼容当前 DSH 的精确插件版本。', 'PLUGIN_VERSION_UNAVAILABLE');
+      const description = { phase: 'prepare', indexUrl, indexSha256: listing.indexSha256, packageName: input.packageName,
+        version: input.version, id: review.id, capabilities: resolved ? [] : clone(review.capabilities), lifecycleScripts: 'blocked',
+        ...(resolved ? { resolved: true } : {}),
+        ...(selected.source.type === 'git' ? { sourceType: 'git', git: clone(selected.source) } : { sourceType: 'npm', registry: REGISTRY }) };
+      if (typeof callback !== 'function' || await callback(clone(description)) !== true) fail('插件安装未获宿主和用户授权。', 'PLUGIN_APPROVAL_REQUIRED');
+      check(signal); ready(); unchanged();
+      if (resolved) retainSnapshot(snapshotSha, snapshot);
+      const storeRoot = artifactStore(snapshotSha, indexUrl);
+      const receipt = prepareBundle ? await prepareBundle({ market: m, ...input, indexUrl, storeRoot, signal, sourceType: selected.source.type,
+        ...(resolved ? { indexSnapshot: snapshot } : {}) })
+        : await prepareInNode({ home: root, storeRoot, indexUrl, indexSnapshot: snapshot, packageName: input.packageName, version: input.version, sourceType: selected.source.type, signal, timeoutMs, discoverNode });
+      check(signal); ready(); unchanged();
+      await verifyReceipt(receipt, snapshotSha);
+      if (resolved && receipt.indexUrl !== indexUrl || receipt.indexSha256 !== listing.indexSha256 || receipt.packageName !== input.packageName || receipt.version !== input.version ||
+          selected.source.type === 'git' && (receipt.sourceType !== 'git' || JSON.stringify(receipt.source) !== JSON.stringify(selected.source)) ||
+          selected.source.type === 'npm' && receipt.sourceType === 'git') fail('插件索引在下载期间发生变化，未启用。', 'PLUGIN_SOURCE_CHANGED');
+      const prepared = { ...description, phase: 'admit', bundleSha256: receipt.bundleSha256, integrity: receipt.integrity,
+        ...(resolved ? { inspectRunsPluginCode: true } : {}) };
+      if (await callback(clone(prepared)) !== true) fail('安装后的插件未获最终授权，仍保持未启用。', 'PLUGIN_APPROVAL_REQUIRED');
+      check(signal); ready(); unchanged();
+      let toolSchemas;
+      if (resolved) {
+        verifySnapshot(snapshotSha);
+        await verifyReceipt(receipt, snapshotSha);
+        toolSchemas = validateToolSchemas(data(await inspect({ home: root, receipt: clone(receipt), signal,
+          node: resolveDshNodeExecutable() || discoverNode(), runtimeModule: resolveDshRuntimeModule('@openbot/bot-agent-runtime'), timeoutMs: Math.min(timeoutMs, 25000) })));
+        check(signal); ready(); unchanged(); verifySnapshot(snapshotSha);
+        review.capabilities = capabilities([{ id: resolvedCapabilityId(input.id), title: input.packageName, tools: toolSchemas.map(tool => tool.name) }]);
+      }
+      const entry = await admit(receipt, review, snapshotSha), entries = [...trustedCatalog(), entry];
+      new rt.BotProfileStore({ rootDir: path.join(root, 'validation'), pluginCatalog: entries });
+      const final = { ...prepared, phase: 'commit',
+        ...(resolved ? { capabilities: review.capabilities, toolSchemas, inspectRunsPluginCode: false } : {}) };
+      if (await callback(clone(final)) !== true) fail('宿主授权已变化，插件未写入可用目录。', 'PLUGIN_APPROVAL_REQUIRED');
+      check(signal); ready(); unchanged();
+      if (resolved) {
+        verifySnapshot(snapshotSha);
+        await verifyReceipt(receipt, snapshotSha);
+        check(signal); ready(); unchanged();
+      }
+      if (state.revision === Number.MAX_SAFE_INTEGER) fail('插件目录版本已用尽。');
+      const next = { schema: SCHEMA, revision: state.revision + 1, records: [...state.records, { receipt, review, entry,
+        ...(resolved ? { indexSnapshotSha256: snapshotSha, toolSchemas } : {}) }] };
+      if (resolved && Buffer.byteLength(JSON.stringify(next, null, 2)) + 1 > LIMIT) fail('插件目录已达大小上限。');
+      commit(next, entries);
+      return { ok: true, admitted: true, enabled: false, catalogRevision: state.revision, ...publicEntry(state.records.at(-1)) };
+    });
+  }
+
   return Object.freeze({
-    getCatalog: trustedCatalog,
+    getCatalog: runtimeCatalog,
     catalogView() { trustedCatalog(); return { revision: state.revision, plugins: state.records.map(publicEntry) }; },
     async list({ indexUrl, packageName, signal } = {}) {
       ready(); const url = https(indexUrl); check(signal);
@@ -308,38 +437,12 @@ async function openAgentPluginManager({ home, profileRoots = [], authorize, runt
     },
     async install(request, options = {}) {
       const { signal, input } = command(request, ['indexUrl', 'packageName', 'version', 'id', 'capabilities', 'workbench'], ['indexUrl', 'packageName', 'version', 'id', 'capabilities']);
-      const callback = options.authorize || authorize;
-      return serialize(async () => {
-        check(signal); const indexUrl = https(input.indexUrl), m = market(indexUrl);
-        if (!ID.test(input.id) || typeof input.packageName !== 'string' || !/^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/.test(input.packageName) || input.packageName.length > 214 || typeof input.version !== 'string' || input.version.length > 120) fail('插件选择无效。');
-        const review = { id: input.id, capabilities: capabilities(input.capabilities), ...(input.workbench === undefined ? {} : { workbench: data(input.workbench) }) };
-        if (state.records.some(record => record.entry.id === input.id)) fail('该插件 ID 已存在；不能静默替换已审核代码。', 'PLUGIN_ALREADY_ADMITTED');
-        if (state.records.length >= MAX_PLUGINS) fail('插件目录已达上限。');
-        const listing = await m.list({ indexUrl, signal }); check(signal); ready(); unchanged();
-        const selected = listing.plugins.find(plugin => plugin.name === input.packageName)?.versions.find(version => version.version === input.version);
-        if (!selected || !supportedVersion(selected)) fail('请选择兼容当前 DSH 的精确插件版本。', 'PLUGIN_VERSION_UNAVAILABLE');
-        const description = { phase: 'prepare', indexUrl, indexSha256: listing.indexSha256, packageName: input.packageName,
-          version: input.version, id: review.id, capabilities: clone(review.capabilities), lifecycleScripts: 'blocked',
-          ...(selected.source.type === 'git' ? { sourceType: 'git', git: clone(selected.source) } : { sourceType: 'npm', registry: REGISTRY }) };
-        if (typeof callback !== 'function' || await callback(clone(description)) !== true) fail('插件安装未获宿主和用户授权。', 'PLUGIN_APPROVAL_REQUIRED');
-        check(signal); ready(); unchanged();
-        const receipt = prepareBundle ? await prepareBundle({ market: m, ...input, indexUrl, storeRoot: artifacts, signal, sourceType: selected.source.type })
-          : await prepareInNode({ home: root, storeRoot: artifacts, indexUrl, packageName: input.packageName, version: input.version, sourceType: selected.source.type, signal, timeoutMs, discoverNode });
-        check(signal); ready(); unchanged();
-        await verifyReceipt(receipt);
-        if (receipt.indexSha256 !== listing.indexSha256 || receipt.packageName !== input.packageName || receipt.version !== input.version ||
-            selected.source.type === 'git' && (receipt.sourceType !== 'git' || JSON.stringify(receipt.source) !== JSON.stringify(selected.source)) ||
-            selected.source.type === 'npm' && receipt.sourceType === 'git') fail('插件索引在下载期间发生变化，未启用。', 'PLUGIN_SOURCE_CHANGED');
-        if (await callback({ ...clone(description), phase: 'admit', bundleSha256: receipt.bundleSha256, integrity: receipt.integrity }) !== true) fail('安装后的插件未获最终授权，仍保持未启用。', 'PLUGIN_APPROVAL_REQUIRED');
-        check(signal); ready(); unchanged();
-        const entry = await admit(receipt, review), entries = [...trustedCatalog(), entry];
-        new rt.BotProfileStore({ rootDir: path.join(root, 'validation'), pluginCatalog: entries });
-        if (await callback({ ...clone(description), phase: 'commit', bundleSha256: receipt.bundleSha256, integrity: receipt.integrity }) !== true) fail('宿主授权已变化，插件未写入可用目录。', 'PLUGIN_APPROVAL_REQUIRED');
-        check(signal); ready(); unchanged();
-        if (state.revision === Number.MAX_SAFE_INTEGER) fail('插件目录版本已用尽。');
-        commit({ schema: SCHEMA, revision: state.revision + 1, records: [...state.records, { receipt, review, entry }] }, entries);
-        return { ok: true, admitted: true, enabled: false, catalogRevision: state.revision, ...publicEntry(state.records.at(-1)) };
-      });
+      return install(input, signal, options, false);
+    },
+    async installResolved(request, options = {}) {
+      const keys = ['indexUrl', 'indexDocument', 'packageName', 'version', 'id'];
+      const { signal, input } = command(request, keys, keys);
+      return install(input, signal, options, true);
     },
     inspect({ rootDir, botId, signal } = {}) {
       return serialize(async () => { check(signal); if (!validBotId(botId)) fail('插件目标 Bot 无效。');
