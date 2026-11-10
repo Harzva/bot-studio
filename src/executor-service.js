@@ -387,7 +387,9 @@ class ExecutorService {
         // TaskBoard and Supervisor must not interpret ambiguous execution as
         // an ordinary failure that may automatically launch a new attempt.
         const reported = Object.assign(new Error(error?.message || String(error)), {
-          code: error?.code || 'EXECUTOR_FAILED', completionStatus: 'unknown', cause: error
+          code: error?.code || 'EXECUTOR_FAILED', completionStatus: 'unknown', cause: error,
+          ...(typeof error?.partialOutput === 'string' ? { partialOutput: error.partialOutput } : {}),
+          ...(Array.isArray(error?.partialFiles) ? { partialFiles: error.partialFiles } : {})
         });
         throw reported;
       }

@@ -685,12 +685,14 @@ class TaskBoard {
       t.chars = 0;
     } else if (err) {
       t.status = 'failed';
-      const partialFilesSuffix = Array.isArray(err.partialFiles) && err.partialFiles.length
-        ? '（工作区已产生半成品文件：' + err.partialFiles.slice(0, 6).join('、') + '）'
+      const partialFiles = Array.isArray(err.partialFiles) ? err.partialFiles : (Array.isArray(err.cause?.partialFiles) ? err.cause.partialFiles : null);
+      const partialOutput = typeof err.partialOutput === 'string' ? err.partialOutput : (typeof err.cause?.partialOutput === 'string' ? err.cause.partialOutput : '');
+      const partialFilesSuffix = partialFiles && partialFiles.length
+        ? '（工作区已产生半成品文件：' + partialFiles.slice(0, 6).join('、') + '）'
         : '';
       t.error = clip((err.message || String(err)) + partialFilesSuffix, 800);
-      t.output = typeof err.partialOutput === 'string' && err.partialOutput.trim()
-        ? clip(err.partialOutput.trim(), this.limits.maxOutput)
+      t.output = partialOutput && partialOutput.trim()
+        ? clip(partialOutput.trim(), this.limits.maxOutput)
         : '';
       t.chars = t.output.length;
       if (typeof err.code === 'string' && /^[A-Z][A-Z0-9_]{0,79}$/.test(err.code)) t.errorCode = err.code;
