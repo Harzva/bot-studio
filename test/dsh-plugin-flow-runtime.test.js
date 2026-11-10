@@ -183,3 +183,60 @@ test('an inspected tool cannot change its schema on activation or on a later run
   assert.equal(modelCalls, 2);
   assert.equal(writes, 1);
 });
+
+test('bundle plugin execution cleans up ephemeral profile symlinks so unified profile inventory succeeds across runs', { timeout }, async t => {
+  const rootDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'openbot-dsh-bundle-inv-')));
+  t.after(() => fs.rm(rootDir, { recursive: true, force: true }));
+  const { BotProfileStore, fingerprintBundle } = await runtime;
+  const bundleDir = path.join(rootDir, 'bundles', 'pace-fixture');
+  await fs.mkdir(bundleDir, { recursive: true, mode: 0o700 });
+  const packageName = 'openbot-pace-fixture', version = '1.0.0';
+  await fs.writeFile(path.join(bundleDir, 'package.json'), JSON.stringify({
+    name: packageName, version, type: 'module', main: './index.js',
+    exports: { '.': './index.js', './package.json': './package.json' },
+    dsh: { bundle: { patch: './cordis.patch.yml' } }
+  }));
+  await fs.writeFile(path.join(bundleDir, 'cordis.patch.yml'), JSON.stringify([{ insert: [{ id: 'pace-fixture', name: packageName }] }]));
+  await fs.writeFile(path.join(bundleDir, 'index.js'), `
+export const name = 'pace-fixture';
+export const inject = ['tools'];
+export async function apply(ctx) {
+  ctx.tools.register({
+    name: 'pace_fixture_calc',
+    description: 'Fixture pace tool',
+    parameters: { type: 'object', properties: { km: { type: 'number' } }, required: ['km'] },
+    output: { schema: { type: 'string' }, render: (_a, x) => [{ type: 'text', text: String(x) }] },
+    async execute(args) { return 'km=' + args.km; }
+  });
+}
+`);
+  const fp = fingerprintBundle(bundleDir, { version });
+  const catalog = [{
+    id: 'pace-fixture', kind: 'bundle', version, packageName, bundlePath: fp.bundlePath, sha256: fp.sha256,
+    capabilities: [{ id: 'pace.tools', title: 'Pace fixture', tools: ['pace_fixture_calc'] }]
+  }];
+  const dshRoot = path.join(rootDir, 'dsh');
+  const store = new BotProfileStore({ rootDir: dshRoot, pluginCatalog: catalog });
+  await store.configure({ botId, plugins: [{ id: 'pace-fixture', enabled: true }], capabilityIds: ['pace.tools'] });
+  const host = createDshHost({ rootDir: dshRoot, getPluginCatalog: () => catalog });
+  const { businessInventory } = require('../src/unified-workspace-profile');
+  for (let epoch = 0; epoch < 2; epoch++) {
+    let step = 0;
+    const res = await host.runAgentTools({
+      botId, messages: [{ role: 'user', content: 'run pace fixture' }],
+      allowedTools: ['pace_fixture_calc'], maxSteps: 2, approve: async () => true,
+      async callModel({ messages, tools }) {
+        if (++step === 1) {
+          assert(tools.some(row => row.function.name === 'pace_fixture_calc'));
+          return { tool_calls: [tool('pace_fixture_calc', { km: 5 + epoch }, 'call-' + epoch)] };
+        }
+        assert.match(messages.find(row => row.role === 'tool').content, new RegExp('km=' + (5 + epoch)));
+        return { content: 'done-' + epoch };
+      }
+    }, 'dsh');
+    assert.equal(res.stop, 'done');
+    assert.equal(res.dsh.pluginCalls, 1);
+    const inv = businessInventory(rootDir);
+    assert(inv.includePaths.includes('dsh'));
+  }
+});

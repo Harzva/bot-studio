@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('node:fs');
 const path = require('path');
 const os = require('os');
 const { createHash } = require('node:crypto');
@@ -14,6 +15,30 @@ const DSH_RUNTIME_VERSION = '0.6.0';
 const PROXY_TOOL = 'openbot_policy_execute';
 const MAX_PLUGIN_ACTIVATIONS = 3;
 const profileInitializations = new Map();
+
+function clearManagedBundleLinks(profile) {
+  if (!profile?.envDir || !profile?.profileDir) return;
+  try { fs.lstatSync(path.join(profile.envDir, 'run.lock')); return; }
+  catch (error) { if (error.code !== 'ENOENT') return; }
+  const recordFile = path.join(profile.profileDir, '.openbot-managed-bundles.json');
+  let stat;
+  try { stat = fs.lstatSync(recordFile); }
+  catch (error) { if (error.code === 'ENOENT') return; throw error; }
+  if (!stat.isFile() || stat.isSymbolicLink()) return;
+  const record = JSON.parse(fs.readFileSync(recordFile, 'utf8'));
+  if (record?.schema !== 1 || !record.links || typeof record.links !== 'object' || Array.isArray(record.links)) return;
+  const modules = path.join(profile.profileDir, 'node_modules');
+  for (const [name, target] of Object.entries(record.links)) {
+    if (!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name) || typeof target !== 'string' || path.resolve(target) !== target) continue;
+    const link = path.join(modules, name);
+    let info;
+    try { info = fs.lstatSync(link); }
+    catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+    if (info.isSymbolicLink() && path.resolve(path.dirname(link), fs.readlinkSync(link)) === target) {
+      fs.unlinkSync(link);
+    }
+  }
+}
 
 async function readOrCreateProfile(profiles, botId, rootDir, expectedWorkbench) {
   const key = rootDir + '\0' + botId;
@@ -373,10 +398,14 @@ async function runDshAgent(options = {}, expectedWorkbench) {
     let result, toolCalls = 0, pluginCalls = 0, schedulerModelCalls = 0;
     let allowedTools = normalizedAllowedTools(options.allowedTools);
     for (;;) {
-      result = await runtime.runDshProfile({ profile, harnessPlan, prompt, signal, callModel, executeTool, nodeExecutable: options.dshNodeExecutable,
-        tools: [{ type: 'function', function: { name: PROXY_TOOL, description: 'Execute one already-resolved OpenBot policy call.',
-          parameters: { type: 'object', properties: {}, additionalProperties: false } } }],
-        ...(flow ? { timeoutMs: remainingTime() } : Number.isFinite(options.dshTimeoutMs) ? { timeoutMs: options.dshTimeoutMs } : {}) });
+      try {
+        result = await runtime.runDshProfile({ profile, harnessPlan, prompt, signal, callModel, executeTool, nodeExecutable: options.dshNodeExecutable,
+          tools: [{ type: 'function', function: { name: PROXY_TOOL, description: 'Execute one already-resolved OpenBot policy call.',
+            parameters: { type: 'object', properties: {}, additionalProperties: false } } }],
+          ...(flow ? { timeoutMs: remainingTime() } : Number.isFinite(options.dshTimeoutMs) ? { timeoutMs: options.dshTimeoutMs } : {}) });
+      } finally {
+        clearManagedBundleLinks(profile);
+      }
       // Runtime resolves after closing the DSH process and clearing its lock.
       await toolQueue;
       if (fatalError) throw fatalError;
