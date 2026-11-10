@@ -5440,7 +5440,7 @@ function queueCorrection(bot, previous, text, composerLease, userMessage){
         }
         return bridge.inspectExecutor(bot.id);
       }).then(function(st){
-        if (st && st.state && st.state.status === 'unknown' && st.state.reason === 'ABORTED'){
+        if (st && st.state && st.state.status === 'unknown' && (st.state.runId === previous.id || st.state.reason === 'ABORTED' || st.state.reason === 'ABORT_ERR')){
           return bridge.resolveExecutor({
             botId: bot.id,
             runId: st.state.runId,
@@ -5846,16 +5846,17 @@ async function stopStreamingFor(botId, silent){
     }
     return;
   }
-  if (pendingFor(botId) !== cur) return;
-  settleConfirmedCanceledStream(botId, cur.id, {
-    silent: silent,
-    canceled: false,
-    notice: tr("已停止生成", "Generation stopped")
-  });
+  if (pendingFor(botId) === cur){
+    settleConfirmedCanceledStream(botId, cur.id, {
+      silent: silent,
+      canceled: false,
+      notice: tr("已停止生成", "Generation stopped")
+    });
+  }
   if (bridge && typeof bridge.inspectExecutor === 'function' && typeof bridge.resolveExecutor === 'function'){
     try {
       var execSt = await bridge.inspectExecutor(botId);
-      if (execSt && execSt.state && execSt.state.status === 'unknown' && execSt.state.reason === 'ABORTED'){
+      if (execSt && execSt.state && execSt.state.status === 'unknown' && (execSt.state.runId === cur.id || execSt.state.reason === 'ABORTED' || execSt.state.reason === 'ABORT_ERR')){
         await bridge.resolveExecutor({
           botId: botId,
           runId: execSt.state.runId,
