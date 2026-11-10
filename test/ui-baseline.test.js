@@ -515,7 +515,24 @@ const EXPECTED_ADDITIONS = Object.freeze([
   "renderer/openbot-skin-market.js",
   "renderer/openbot-skin-market.css",
   "renderer/openbot-memory-migration.css",
-  "renderer/openbot-memory-migration.js"
+  "renderer/openbot-memory-migration.js",
+  "renderer/openbot-dsh-capabilities.css",
+  "renderer/openbot-dsh-capabilities.js",
+  "renderer/openbot-dsh-hub.css",
+  "renderer/openbot-dsh-hub.js",
+  "renderer/dsh-hub/LICENSE.hub.txt",
+  "renderer/dsh-hub/LICENSE.react.txt",
+  "renderer/dsh-hub/PROVENANCE.md",
+  "renderer/dsh-hub/hub-bootstrap.js",
+  "renderer/dsh-hub/hub-client.js",
+  "renderer/dsh-hub/hub-shell.css",
+  "renderer/dsh-hub/index.html",
+  "renderer/dsh-hub/react-runtime.js",
+  "vendor/dsh-fish-hub/LICENSE",
+  "vendor/dsh-fish-hub/PROVENANCE.json",
+  "vendor/dsh-fish-hub/lib/install.js",
+  "vendor/dsh-fish-hub/lib/review-text-BhWMIAoZ.js",
+  "vendor/dsh-fish-hub/package.json"
 ]);
 const descriptorPath = 'renderer/ui-baseline.json';
 const approved = JSON.parse(fs.readFileSync(path.join(root, descriptorPath), 'utf8'));
@@ -539,11 +556,11 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('combined local candidate validates schema2; joint native acceptance is separate', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, 'openbot-1.0.32-office-runtime-r24');
-  assert.equal(result.uiSourceCommit, 'c047c2fa6d2a6e7f291ca79ed659d77d1c1104d0');
+  assert.equal(result.id, 'openbot-1.0.32-dsh-hub-flow-r25');
+  assert.equal(result.uiSourceCommit, '3c401bc81b56b2c6f3ace60cd4bd174f7e4add8d');
   assert.equal(result.kernelSourceCommit, result.uiSourceCommit);
-  assert.equal(result.installedSourceSha256, '81f85081af444f0a3211ad5beb6ec98a742bfcda3f3555306a58bedfacb1ae81');
-  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 501); assert.equal(result.externalResourceTags, 179);
+  assert.equal(result.installedSourceSha256, '1bc65252c52cb11e2cebcfe3373c7aab6907e9680abc1180c8d72c842aa44e20');
+  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 518); assert.equal(result.externalResourceTags, 183);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
@@ -637,8 +654,8 @@ test('CLI fails closed with a relative filename and no source contents when the 
 });
 
 // Explicit literals remain independent from the mutable descriptor under test.
-test('retains all 152 legacy paths, 344 reviewed additions and 4 reviewed footer assets',()=>{
- assert.equal(EXPECTED_LEGACY.length,152);assert.equal(EXPECTED_ADDITIONS.length,345);assert.equal(EXPECTED_FOOTER.length,4);
+test('retains all 152 legacy paths, 362 reviewed additions and 4 reviewed footer assets',()=>{
+ assert.equal(EXPECTED_LEGACY.length,152);assert.equal(EXPECTED_ADDITIONS.length,362);assert.equal(EXPECTED_FOOTER.length,4);
  assert.deepEqual([...Object.keys(approved.files)].sort(),[...EXPECTED_FOOTER,...EXPECTED_LEGACY,...EXPECTED_ADDITIONS].sort());
 });
 for(const file of EXPECTED_FOOTER)test('rejects changed footer asset: '+file,t=>{

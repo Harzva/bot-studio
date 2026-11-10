@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "openbot-1.0.32-office-runtime-r24",
-  "uiSourceCommit": "c047c2fa6d2a6e7f291ca79ed659d77d1c1104d0",
-  "kernelSourceCommit": "c047c2fa6d2a6e7f291ca79ed659d77d1c1104d0",
-  "installedSourceSha256": "81f85081af444f0a3211ad5beb6ec98a742bfcda3f3555306a58bedfacb1ae81",
+  "id": "openbot-1.0.32-dsh-hub-flow-r25",
+  "uiSourceCommit": "3c401bc81b56b2c6f3ace60cd4bd174f7e4add8d",
+  "kernelSourceCommit": "3c401bc81b56b2c6f3ace60cd4bd174f7e4add8d",
+  "installedSourceSha256": "1bc65252c52cb11e2cebcfe3373c7aab6907e9680abc1180c8d72c842aa44e20",
   "files": {
     "renderer/openbot-account-sidebar.js": "446d7a62b675841c76b667fde00e7d6f460a6eab1b67c821b60535e09473c13d",
     "renderer/openbot-account-sidebar.css": "c93eb9563a4628422bda14a95c5f9c96454511e43e0d7a7741e0a82922c60988",
@@ -505,7 +505,24 @@
     "renderer/openbot-sidebar-room-layout.js": "63e43510400c718481e96a4d39a7b4becd68540f23ad7808bc062ed0e1fda556",
     "renderer/openbot-memory-migration.css": "7e1f97d60a6082cff961a1c35ac22e04a7d17cb79f03a4327e6a4e72f385a143",
     "renderer/openbot-memory-migration.js": "716af822b8d797f6d4110245cbac8c3f3245a82da345c5bdbc37c3d1507379cb",
-    "renderer/openbot-office-runtime.js": "dd46c42dd943ff2b4163d191b00c257999311f9cbd9fb449f1a73f44cf2c319b"
+    "renderer/openbot-office-runtime.js": "dd46c42dd943ff2b4163d191b00c257999311f9cbd9fb449f1a73f44cf2c319b",
+    "renderer/openbot-dsh-capabilities.css": "14cb7f0adec07a7edbe1e5bfbc57164dae14d61ce30b0b98c802e9cb500002aa",
+    "renderer/openbot-dsh-capabilities.js": "6f4d8c64ceae4945779540b5282f652e05f82c6b067c4deb0414b2cf2f330941",
+    "renderer/openbot-dsh-hub.css": "f949fbef3953ff0f7daf8b51047c9c9657c564f66a61991eee0e95d077dcf34e",
+    "renderer/openbot-dsh-hub.js": "d395efd10d9ad91a2d4a0da204c01283d82d30c0129c6012cfe873a13ebf56f8",
+    "renderer/dsh-hub/LICENSE.hub.txt": "bc3f5a9037c261ddc1f66a19ec3eeb0ddff9ce00e7838a37261c71ad6d1720a8",
+    "renderer/dsh-hub/LICENSE.react.txt": "52412d7bc7ce4157ea628bbaacb8829e0a9cb3c58f57f99176126bc8cf2bfc85",
+    "renderer/dsh-hub/PROVENANCE.md": "7fa533d128608925289ccb8be0d58120355475e1f1a56334084160fbc48ca459",
+    "renderer/dsh-hub/hub-bootstrap.js": "99d378b7f88719b18398b5d89cbd7dabcabacecb62c7b64da5d390ee14a1223e",
+    "renderer/dsh-hub/hub-client.js": "b761828e229b239473e06aa5b67aa4a406cab58cec52abdbcd8047b7c6657eed",
+    "renderer/dsh-hub/hub-shell.css": "355fe7ed6314a46a43ebdf6826a96bcf0a514655f63c14d0919c7904f57b5829",
+    "renderer/dsh-hub/index.html": "b367e665d2e6e826abec89d03999b661edfbf72083ae25c84d5c737e436315cf",
+    "renderer/dsh-hub/react-runtime.js": "ddcf4bae9c0e7ac636947238eb4750f66b2e98b01a176a58eda1ca23315c4345",
+    "vendor/dsh-fish-hub/LICENSE": "bc3f5a9037c261ddc1f66a19ec3eeb0ddff9ce00e7838a37261c71ad6d1720a8",
+    "vendor/dsh-fish-hub/PROVENANCE.json": "ca47e0c06a263c3c2e0737915ac8117a54af94dcf37de5bff678e895d3607977",
+    "vendor/dsh-fish-hub/lib/install.js": "9a718a42122cdc016a069ddf1829efdd2401cad87adfc91118dfbd505d324bc2",
+    "vendor/dsh-fish-hub/lib/review-text-BhWMIAoZ.js": "2d741aa3e7945bfe890c0e49e9b034045687a4f79af448ec20e3fea698a48d99",
+    "vendor/dsh-fish-hub/package.json": "84cd39c212ae91ba08ad58eae8c43ced5ac3d43de23e16740a994d5739346514"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
@@ -514,7 +531,7 @@
   },
   "externalResources": {
     "file": "renderer/index.html",
-    "tags": 179,
-    "sha256": "3c090fb5660aa999e047b1d4b598f85669c9e0881b998dd65d5693812ca5389f"
+    "tags": 183,
+    "sha256": "d37b9adae184544e5d1593a38add8b496fa018e2bd2acc8fe5c7af2efd4639c6"
   }
 }
