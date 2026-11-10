@@ -43,10 +43,10 @@ const LIMIT = 8 * 1024 * 1024;
 // (/Volumes/SanDisk/OpenBot/dsh-plugin-flow-20261110/native-ui/source-914H8A/report.json);
 // packaged candidate acceptance remains separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-1.0.33-reliability-r31",
-  "uiSourceCommit": "477804839e6bb522bdaee75c0f62016bd00c1f29",
-  "kernelSourceCommit": "477804839e6bb522bdaee75c0f62016bd00c1f29",
-  "installedSourceSha256": "1acf49f95cf1a8fb4f1f2579bdc62c5fae1f472b8f3d6a68b1918fcd4dc2c106"
+  "id": "openbot-1.0.33-reliability-r32",
+  "uiSourceCommit": "4ff214e3b43983a8492db4c1201ad1c5d5e6c1f2",
+  "kernelSourceCommit": "4ff214e3b43983a8492db4c1201ad1c5d5e6c1f2",
+  "installedSourceSha256": "5a67364665d77c59ac9ed33663ae9816e5c370b058e8324c7753369286f2b736"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
