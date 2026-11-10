@@ -11617,6 +11617,12 @@ function wireBridge(){
   }
 }
 
+var renderAlgorithmLabPanel = function(){};
+var refreshSettingsBotHealthSummary = function(){};
+var openSettingsBotHealthCenter = function(){};
+var openSettingsBotFleetDashboard = function(){};
+var renderDshHubSettingsPanel = function(){};
+
 function init(){
   bindSidebarOrganization();
   window.OpenBotAccountSidebar.mount({target:$('#ob-sidebar-account'),bridge:bridge,openSettings:openSettings,
@@ -11908,7 +11914,7 @@ function init(){
     }).catch(function(e){ toast((e && e.message) || '切换失败'); });
   });
   var algorithmLabState = { status: null, loading: false, benchmarking: false, message: '' };
-  function renderAlgorithmLabPanel(){
+  renderAlgorithmLabPanel = function(){
     var root = $('#algorithm-lab-root');
     if (!root) return;
     if (!algorithmLabState.status && !algorithmLabState.loading && bridge && typeof bridge.algorithmLabAction === 'function') {
@@ -12084,7 +12090,7 @@ function init(){
     });
   }
   renderAlgorithmLabPanel();
-  function refreshSettingsBotHealthSummary(){
+  refreshSettingsBotHealthSummary = function(){
     var genNode = $('#set-general-health-summary');
     var modNode = $('#set-model-health-summary');
     if (!genNode && !modNode) return;
@@ -12114,7 +12120,7 @@ function init(){
       if (modNode) modNode.textContent = text;
     }).catch(function(){});
   }
-  function openSettingsBotHealthCenter(autoRun, opener){
+  openSettingsBotHealthCenter = function(autoRun, opener){
     if (!window.OpenBotHealthCenter || typeof window.OpenBotHealthCenter.open !== 'function') {
       toast(tr('健康中心尚未加载', 'Health center is not loaded yet'));
       return;
@@ -12125,8 +12131,8 @@ function init(){
       autoRun: autoRun || '',
       onClose: function(){ refreshSettingsBotHealthSummary(); }
     });
-  }
-  function openSettingsBotFleetDashboard(opener){
+  };
+  openSettingsBotFleetDashboard = function(opener){
     if (!window.OpenBotOrgWorkspaces || typeof window.OpenBotOrgWorkspaces.open !== 'function') {
       toast(tr('Bot 舰队数据面板尚未加载', 'Fleet dashboard is not loaded yet'));
       return;
@@ -12137,9 +12143,9 @@ function init(){
       botId: target && target.id || '',
       opener: opener || document.activeElement
     });
-  }
+  };
   var dshSettingsState = { botId: '', loading: false, mutating: false, state: null, error: '', epoch: 0, marketUrl: '' };
-  function renderDshHubSettingsPanel(forceReload){
+  renderDshHubSettingsPanel = function(forceReload){
     var root = $('#dsh-hub-settings-root');
     if (!root) return;
     var bot = settingsTargetBot() || activeBot() || botById(state.primaryBotId);
