@@ -8255,7 +8255,7 @@ app.whenReady().then(async () => {
     },
     isBusy: id => Array.from(streams.values()).some(stream => stream.botId === id) ||
       toolRuns.has(id) || healthChecks.has(id) || !!board?.list().some(task => task.botId === id &&
-        (['queued', 'running'].includes(task.status) || task.remoteCancelPending || ['sending', 'unknown'].includes(task.remoteSubmission))),
+        (task.status === 'running' || task.remoteCancelPending || ['sending', 'unknown'].includes(task.remoteSubmission))),
     closeSessions: async (id, { operation } = {}) => {
       const keys = agentRuntime.sessionKeys();
       for (const key of keys) if (sessionBotId(key) === id) await agentRuntime.reset(key);
