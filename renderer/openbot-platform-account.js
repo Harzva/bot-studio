@@ -348,15 +348,18 @@
     container.append(identity);
     if (status.localService) container.append(localServiceNote());
     const syncing = section(container, tr('同步', 'Sync'));
+    const enabled = enabledKinds(status);
     const state = s.busy === 'syncNow' ? 'syncing' : sync.state;
     const last = date(sync.lastSyncedAt);
     const conflicts = list(sync.conflicts).length ? list(sync.conflicts) : list(status.conflicts);
     const syncNotes = [];
-    if (last) syncNotes.push(tr('上次同步：', 'Last sync: ') + last);
+    if (last && enabled.length) syncNotes.push(tr('上次同步：', 'Last sync: ') + last);
     if (Number(sync.pending) > 0) syncNotes.push(tr('待同步：', 'Pending: ') + Number(sync.pending));
     const conflictCount = conflicts.length || Number(sync.conflicts) || 0;
     if (conflictCount > 0) syncNotes.push(tr('待处理冲突：', 'Conflicts: ') + conflictCount);
-    syncing.append(row(tr(...(Object.hasOwn(states, state) ? states[state] : states.idle)), syncNotes.join(' · '), button('sync', tr('立即同步', 'Sync now'), () => void run(s, 'syncNow'), { disabled: s.busy })));
+    const syncTitle = !enabled.length && ['synced', 'ready'].includes(state)
+      ? tr('账户已连接', 'Account connected') : tr(...(Object.hasOwn(states, state) ? states[state] : states.idle));
+    syncing.append(row(syncTitle, syncNotes.join(' · '), button('sync', tr('立即同步', 'Sync now'), () => void run(s, 'syncNow'), { disabled: s.busy })));
     for (const conflict of conflicts) {
       if (!conflict || !conflict.id) continue;
       const controls = node('div', 'pa-actions');
@@ -366,7 +369,6 @@
       }
       syncing.append(row(string(conflict.title) || label(conflict.kind), tr('两台设备修改了同一条记录。', 'The same record changed on two devices.'), controls));
     }
-    const enabled = enabledKinds(status);
     if (status.localPublishAvailable !== false) syncing.append(row(
       tr('本机同步范围', 'Data synced from this device'),
       enabled.length ? enabled.map(label).join(tr('、', ', ')) : tr('尚未开启本机资料同步。', 'Sync from this device is off.'),
