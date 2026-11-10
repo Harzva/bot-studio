@@ -8424,6 +8424,10 @@ app.whenReady().then(async () => {
   // 派单：执行层跑在 bot 自己的工作目录，结果回写会话
   board = new tasksLib.TaskBoard({
     preserveUnstartedQueued: true,
+    canStart: task => {
+      try { return executorService.inspect(task.botId)?.state?.status !== 'unknown'; }
+      catch (_) { return true; }
+    },
     pinnedTaskIds: () => supervisor?.pinnedTaskIds() || new Set(),
     algorithmLab: { isEnabled: key => Boolean((typeof desktopPluginHost !== 'undefined' ? desktopPluginHost : null)?.algorithm?.isEnabled?.(key)) },
     // A Bot has one durable executor binding and outcome at a time.
@@ -8515,20 +8519,6 @@ app.whenReady().then(async () => {
         if (binding.executorId !== current.driver.id) throw Object.assign(new Error('任务执行器与当前绑定不一致'), { code: 'EXECUTOR_BINDING_CHANGED' });
       } else if (binding.executorId !== 'agent:' + task.agentId || binding.transport !== task.transport || binding.model !== (task.model || '')) {
         throw Object.assign(new Error('任务执行器与当前绑定不一致'), { code: 'EXECUTOR_BINDING_CHANGED' });
-      }
-      if (typeof executorService.resolveUnknown === 'function') {
-        try {
-          const currentExec = executorService.inspect(task.botId);
-          if (currentExec?.state?.status === 'unknown' && currentExec.state.reason === 'ABORTED') {
-            await executorService.resolveUnknown({
-              botId: task.botId,
-              runId: currentExec.state.runId,
-              expectedRevision: currentExec.binding.revision,
-              confirmed: true,
-              note: '前序已取消任务子进程已确认退出，继续执行排队任务'
-            });
-          }
-        } catch (_) {}
       }
       return trackExecution(executorService.run(taskOrigin.options(task, ctx.signal), lease =>
         executorDispatch.withLease(lease, async () => {
