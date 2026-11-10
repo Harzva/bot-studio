@@ -51,6 +51,7 @@ node "$SNAP/scripts/sync-market-resources.js" --check
 # 只在快照中从 lockfile 安装生产依赖；禁止生命周期脚本，也不触及工作区的 Electron。
 # 不能直接复制工作区 node_modules，否则会把开发依赖或未锁定的本地修改带进产物。
 npm --prefix "$SNAP" ci --omit=dev --ignore-scripts --engine-strict --no-audit --no-fund
+node "$SNAP/scripts/prepare-office-runtime.js"
 node "$SNAP/scripts/prepare-node-pty.js"
 node "$SNAP/scripts/prune-desktop-dependencies.js"
 node "$SNAP/scripts/build-manifest.js"

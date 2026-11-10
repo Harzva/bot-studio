@@ -271,6 +271,14 @@ let magpieManager;
 let superterminalManager;
 let nativeSuperterminalManager;
 let desktopPluginHost;
+let officeRuntimeHost;
+function officeDocuments() {
+  if (!officeRuntimeHost) officeRuntimeHost = require('./src/office-runtime-host').createOfficeRuntimeHost({
+    profile: app.getPath('userData'), dialog, getWindow: () => win, assertOpen: assertExecutionOpen,
+    onChanged: () => sendWorkbench('office-runtime:changed', {})
+  });
+  return officeRuntimeHost;
+}
 let nasEntryContext, nasNavigation;
 function nasContext() {
   if (!nasEntryContext) nasEntryContext = require('./src/desktop-plugin-nas-context').createNasEntryContext({
@@ -913,6 +921,12 @@ function desktopContextOptions(bot, task) {
 // 导致单实例锁冲突、应用启动即退出。测试可显式指定目录。
 const dataDirectory = selectDataDirectory(app.getPath('appData'));
 app.setPath('userData', dataDirectory.dir);
+// Configure the exact physical resolver before any optional in-process Office
+// consumer can load. Selecting a location does not create or download a runtime.
+try {
+  require('./src/office-runtime-host').physicalResolver().configureOfficeRuntime(
+    require('./src/office-runtime-paths').componentRootForProfile(dataDirectory.dir));
+} catch (error) { console.warn('Office component location is unavailable:', error.message); }
 
 // 文件查看协议必须在 ready 前注册为特权方案；内容只从令牌表放行。
 // corsEnabled 是实测要求：Electron 44 里没有它，渲染进程 fetch 自定义方案一律
@@ -4555,6 +4569,7 @@ function stampName() {
 
 function profileIdle({ marketCommit = false } = {}) {
   if (!marketCommit && marketFleetService?.isBusy()) return false;
+  if (officeRuntimeHost?.busy()) return false;
   if (typeof multiCodexHomeManager !== 'undefined' && multiCodexHomeManager?.isBusy()) return false;
   if (browserRecordingHost?.busy) return false;
   return !executionClosing && !desktopPluginHost?.manager.busy() && !appRecording?.active && !capturePluginManager?.busy() && !gameRoomRecordingHost?.coordinator?.active && !gameSpaceService?.isBusy() && !gameMarket?.isBusy() && !projectWatchDesktop?.isBusy() && !(typeof localDiscoveryHost !== 'undefined' && localDiscoveryHost?.job) && !projectCollaborationHost?.isBusy() && !magpieManager?.isBusy() && !superterminalManager?.isBusy() && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !cliBridgeHost().isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
@@ -5755,6 +5770,10 @@ function registerIpc() {
     catch(error){return {ok:false,code:error.code||'DESKTOP_PLUGIN_NAS_NAVIGATION',message:error.message};}
   });
   handle('capture-plugin:status', () => capturePluginOperation(() => {}));
+  handle('office-runtime:action', async (_event, request) => {
+    try { return { ok: true, ...await officeDocuments().action(request) }; }
+    catch (error) { return { ok: false, code: error.code || 'OFFICE_RUNTIME_ERROR', message: error.message }; }
+  });
   handle('capture-plugin:download', () => capturePluginOperation(manager => manager.download()));
   handle('capture-plugin:cancel-download', () => capturePluginOperation(manager => manager.cancelDownload()));
   handle('capture-plugin:enabled', (_e, req) => capturePluginOperation(manager => {
@@ -8115,6 +8134,7 @@ app.on('before-quit', (event) => {
       await cuaComputerHost?.close();
       if (cuaIpcRoot) { require('node:fs').rmdirSync(cuaIpcRoot); cuaIpcRoot = undefined; }
       await desktopPluginHost?.close();
+      await officeRuntimeHost?.close();
     } catch (error) {
       console.error('Desktop plugin shutdown failed', error);
       shutdownStarted = false;

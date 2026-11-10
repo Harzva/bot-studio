@@ -65,6 +65,8 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
     throw new Error('Packaged UI baseline record does not match this build');
   }
   if (JSON.stringify(embedded.desktopPruning) !== JSON.stringify(build.desktopPruning)) throw new Error('Packaged desktop pruning record does not match this build');
+  if (JSON.stringify(embedded.officeRuntime) !== JSON.stringify(build.officeRuntime)) throw new Error('Packaged office runtime record does not match this build');
+  if (build.files['src/office-runtime-packaging.js'] && !build.officeRuntime) throw new Error('Missing office runtime packaging receipt; rebuild before releasing');
   if (!build.productionDependencies || !build.productionFiles || !build.productionSha256) {
     throw new Error('Missing production dependency manifest; rebuild before releasing');
   }
@@ -124,6 +126,8 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
     if (hash(asar.extractFile(archive, name)) !== digest) throw new Error('Packaged dependency digest mismatch: ' + name);
   }
   const entries = asar.listPackage(archive).map((name) => name.replace(/^\//, ''));
+  const officeRuntime = build.officeRuntime ?
+    require('../src/office-runtime-packaging').verifyPackagedDistribution(asar, archive, build, lock, entries) : undefined;
   if (build.files['src/desktop-package-policy.js'] && !build.desktopPruning) throw new Error('Missing desktop pruning receipt; rebuild before releasing');
   const desktopPruning = build.desktopPruning ? require('../src/desktop-package-policy').verifyPrunedDistribution(build.desktopPruning, lock, build.productionFiles, entries, archive + '.unpacked') : undefined;
   for (const name of entries) {
@@ -141,7 +145,8 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
     }
   }
   return { dependencyCount: Object.keys(build.productionDependencies).length, productionSha256: build.productionSha256,
-    ...(dshRuntime ? { dshRuntime } : {}), ...(codexHome ? { codexHome } : {}), ...(desktopPruning ? { desktopPruning } : {}) };
+    ...(dshRuntime ? { dshRuntime } : {}), ...(codexHome ? { codexHome } : {}), ...(desktopPruning ? { desktopPruning } : {}),
+    ...(officeRuntime ? { officeRuntime } : {}) };
 }
 
 async function main() {

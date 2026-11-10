@@ -10,8 +10,10 @@ const PACKAGER_LOCKFILES = new Set(['package-lock.json', 'yarn.lock', 'pnpm-lock
 
 // The lockfile defines package locations, including nested versions. Hash package
 // contents separately so a developer's devDependencies never enter the release.
-function productionFingerprint(base = root) {
+function productionFingerprint(base = root, { requireOfficeRuntime = false } = {}) {
   const lock = JSON.parse(fs.readFileSync(path.join(base, 'package-lock.json'), 'utf8'));
+  const officePackaging = require('../src/office-runtime-packaging');
+  const officeRuntime = officePackaging.readReceipt(base, lock, requireOfficeRuntime);
   const productionDependencies = {}, productionFiles = {};
   for (const [name, locked] of Object.entries(lock.packages).sort(([a], [b]) => a.localeCompare(b))) {
     if (!name || locked.dev) continue;
@@ -34,7 +36,8 @@ function productionFingerprint(base = root) {
   const receipt = path.join(base, require('../src/desktop-package-policy').RECEIPT);
   const desktopPruning = fs.existsSync(receipt) ? require('../src/desktop-package-policy').validateReceipt(JSON.parse(fs.readFileSync(receipt)), lock) : undefined;
   if (desktopPruning) require('../src/desktop-package-policy').verifyPrunedDistribution(desktopPruning, lock, productionFiles, [], base);
-  return { productionDependencies, productionFiles, ...(desktopPruning ? { desktopPruning } : {}),
+  if (officeRuntime) officePackaging.verifyProduction(officeRuntime, lock, productionDependencies, productionFiles, base);
+  return { productionDependencies, productionFiles, ...(desktopPruning ? { desktopPruning } : {}), ...(officeRuntime ? { officeRuntime } : {}),
     productionSha256: hash(JSON.stringify({ productionDependencies, productionFiles })) };
 }
 if (require.main === module) {
@@ -42,7 +45,8 @@ if (require.main === module) {
   fs.writeFileSync(path.join(root, 'build-info.json'), JSON.stringify({
     product: pkg.productName, version: pkg.version, builtAt: new Date().toISOString(),
     nativeHelpers: { 'native/browser-ocr': hash(fs.readFileSync(path.join(root, 'native/browser-ocr'))) },
-    platform: 'darwin', arch: 'arm64', signature: 'ad-hoc', uiBaseline: checkUiBaseline(root), ...fingerprint(), ...productionFingerprint()
+    platform: 'darwin', arch: 'arm64', signature: 'ad-hoc', uiBaseline: checkUiBaseline(root), ...fingerprint(),
+    ...productionFingerprint(root, { requireOfficeRuntime: true })
   }, null, 2) + '\n');
 }
 module.exports = { fingerprint, productionFingerprint, hash };

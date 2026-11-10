@@ -9,7 +9,7 @@ const lockName = 'integrations/teamai/package-lock.json';
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 export const desktopAsarOptions = Object.freeze({
   unpackDir: '{node_modules,vendor/dsh-superterminal-openbot,vendor/codexhome-manager/bin,vendor/cua-driver,native,bin}',
-  unpack: '**/src/{desktop-plugin-worker,desktop-plugin-contract}.js',
+  unpack: '**/src/{desktop-plugin-worker.js,desktop-plugin-contract.js,office-runtime-resolver.cjs,office-runtime-integrity.js,office-runtime-release.json,office-runtime-paths.js}',
 });
 
 // Packager drops installation lockfiles at every depth. This optional backend's
@@ -40,7 +40,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     appBundleId: 'app.openbot.desktop', appVersion: JSON.parse(fs.readFileSync(path.join(snapshot, 'package.json'))).version,
     asar: desktopAsarOptions, prune: false,
     ...(electronZipDir ? { electronZipDir } : {}),
-    ignore: ['^/dist', '^/scripts', '^/build/', '^/test', '^/docs', '^/work', '^/outputs', '^/\\.git', '^/desktop-pruning\\.json$', '\\.DS_Store'],
+    ignore: ['^/dist', '^/scripts', '^/build/', '^/test', '^/docs', '^/work', '^/outputs', '^/\\.git', '^/desktop-pruning\\.json$', '^/office-runtime-packaging\\.json$', '\\.DS_Store'],
     afterCopy: [preserveTeamLock(snapshot)],
   });
   console.log('Wrote new app to: ' + outputs.join(', '));
