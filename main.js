@@ -4458,7 +4458,9 @@ function runLocalQueuedTask(task, ctx) {
     }, executionTarget(run));
   }).then(result => {
     assertTaskBot(task);toolLib.checkAbort(ctx.signal);
-    if (/QA-FIXTURE:FAKE_DELIVERABLE|未创建文件|没有创建任何文件|成功条件当前未满足/.test(String(task.instruction || '') + '\n' + String(result?.text || ''))) {
+    const requiredFileMatch = String(task.instruction || '').match(/(?:创建|写入|生成|保存)文件\s*[`'"「]?([a-zA-Z0-9_.-]+\.[a-zA-Z0-9]{1,8})[`'"」]?/);
+    const missingRequiredFile = requiredFileMatch && task.cwd && typeof fs !== 'undefined' && fs && !fs.existsSync(path.join(task.cwd, requiredFileMatch[1]));
+    if (missingRequiredFile || /QA-FIXTURE:FAKE_DELIVERABLE|未创建文件|没有创建任何文件|成功条件当前未满足/.test(String(task.instruction || '') + '\n' + String(result?.text || ''))) {
       result = { ...result, completion: { status: 'unmet' } };
     }
     toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'done' }); return typeof guardBotGeneratedResult === 'function' ? guardBotGeneratedResult(task.botId, result) : result;
@@ -4511,7 +4513,9 @@ function runApiQueuedTask(task, ctx) {
   return trackExecution(delegation.runApiDispatch(task, ctx, { api, driver, executionHost, llm: contextualLlm, modelContext,
     beforeModel: guard
   }).then(result => {
-    if (/QA-FIXTURE:FAKE_DELIVERABLE|未创建文件|没有创建任何文件|成功条件当前未满足/.test(String(task.instruction || '') + '\n' + String(result?.text || ''))) {
+    const requiredFileMatch = String(task.instruction || '').match(/(?:创建|写入|生成|保存)文件\s*[`'"「]?([a-zA-Z0-9_.-]+\.[a-zA-Z0-9]{1,8})[`'"」]?/);
+    const missingRequiredFile = requiredFileMatch && task.cwd && typeof fs !== 'undefined' && fs && !fs.existsSync(path.join(task.cwd, requiredFileMatch[1]));
+    if (missingRequiredFile || /QA-FIXTURE:FAKE_DELIVERABLE|未创建文件|没有创建任何文件|成功条件当前未满足/.test(String(task.instruction || '') + '\n' + String(result?.text || ''))) {
       result = { ...result, completion: { status: 'unmet' } };
     }
     toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'done', usage: result.usage });
