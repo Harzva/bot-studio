@@ -8,7 +8,7 @@
   };
   const states = {
     idle: ['尚未同步', 'Not synced yet'], syncing: ['正在同步', 'Syncing'],
-    synced: ['已同步', 'Synced'], ready: ['已同步', 'Synced'],
+    synced: ['账户同步正常', 'Account sync is up to date'], ready: ['账户同步正常', 'Account sync is up to date'],
     offline: ['暂时离线', 'Offline'], error: ['同步失败', 'Sync failed'],
     conflict: ['需要处理同步冲突', 'Sync conflicts need attention'],
     revoked: ['此设备的登录已撤销', 'This device was signed out']
@@ -336,7 +336,16 @@
     const isWechat = account.provider === 'wechat';
     const name = string(account.displayName) || (isWechat ? tr('微信用户', 'WeChat user') : login ? '@' + login : tr('已登录', 'Signed in'));
     const provider = isWechat ? tr('微信', 'WeChat') : login && name !== '@' + login ? 'GitHub · @' + login : 'GitHub';
-    container.append(row(name, provider, button('logout', tr('退出登录', 'Sign out'), () => confirm(s, 'logout'), { disabled: s.busy })));
+    const identity = node('div', 'pa-identity');
+    const avatar = node('div', 'pa-identity-avatar', isWechat ? '微' : 'GH');
+    avatar.setAttribute('aria-hidden', 'true');
+    const identityCopy = node('div', 'pa-identity-copy');
+    const providerLine = node('span', 'pa-identity-provider');
+    providerLine.append(node('span', '', provider), doc.createTextNode(' · ' + tr('已登录', 'Signed in')));
+    identityCopy.append(node('strong', 'pa-identity-name', name), providerLine);
+    identity.append(avatar, identityCopy,
+      button('logout', tr('退出登录', 'Sign out'), () => confirm(s, 'logout'), { disabled: s.busy }));
+    container.append(identity);
     if (status.localService) container.append(localServiceNote());
     const syncing = section(container, tr('同步', 'Sync'));
     const state = s.busy === 'syncNow' ? 'syncing' : sync.state;
