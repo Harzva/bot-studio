@@ -57,3 +57,5 @@ The wrapper forwards the pinned kit's `convert`, `render` and `recalculate` argu
 ## Acceptance boundary
 
 Browser UI tests use the complete renderer with a synthetic bridge and do not prove native IPC, native file choosing or actual conversion. Source manager tests, real download/import/conversion, packaged CLI/API parity, native App restart, signature and release checks are recorded separately in the round-3 evidence. No formal App update or real user data migration is performed by this development task.
+
+The 2026-11-10 signed candidate was also exercised through its actual Electron download action (one uncached pinned HTTPS GET, HTTP 200, 67,261,855 bytes), offline import, virtual/physical in-process API paths, normal shutdown and same-profile restart. Seven CLI conversion/render/recalculation outputs matched the prior engine's decoded content. Independent DSH PDF-preview and archive audits passed. The integrating installer still must execute the first-upgrade pre-swap hook; a tested candidate is not a formal installation receipt.
