@@ -197,8 +197,16 @@
     var memoryRevision = Number.isSafeInteger(mem.revision) ? mem.revision
       : (mem._personal && Number.isSafeInteger(mem._personal.revision) ? mem._personal.revision : 0);
 
-    var all = ((bot && bot.messages) || []).filter(function (m) {
-      return m && m.text && (m.role === 'user' || m.role === 'bot');
+    var rawMessages = (bot && bot.messages) || [];
+    if (bot && bot.agent && bot.agent.id && Number.isInteger(bot.agentSessionResetIndex) && bot.agentSessionResetIndex > 0) {
+      rawMessages = rawMessages.slice(bot.agentSessionResetIndex);
+    }
+    var all = rawMessages.filter(function (m) {
+      if (!m || !m.text || (m.role !== 'user' && m.role !== 'bot')) return false;
+      if (m.error === true || m.kind === 'error' || m.emptyPlaceholder === true) return false;
+      var trimmed = String(m.text).trim();
+      if (m.role === 'bot' && (trimmed === '（这次没有返回内容）' || trimmed === '(No content returned)')) return false;
+      return true;
     });
 
     // 1) 切分：更早的（折叠） vs 最近原文
@@ -222,12 +230,15 @@
     }
 
     // 2) 摘要层：已覆盖的前缀用 LLM 摘要，未覆盖但已被折叠的用本地 digest 兜住
-    var summary = (bot && bot.summary) || null;
+    var rawSummary = (bot && bot.summary) || null;
+    var summary = typeof rawSummary === 'string' && rawSummary.trim()
+      ? { text: rawSummary.trim(), upTo: splitAt, memoryRevision: 0 }
+      : rawSummary;
     var staleMemorySummary = !!(summary && summary.invalidated) ||
       (summary ? (summary.memoryRevision || 0) !== memoryRevision : memoryRevision > 0);
     if (staleMemorySummary) summary = null;
     var covered = summary && typeof summary.upTo === 'number' ? Math.min(summary.upTo, splitAt) : 0;
-    var summaryText = covered > 0 ? String(summary.text || '') : '';
+    var summaryText = (covered > 0 || (typeof rawSummary === 'string' && summary && summary.text)) ? String(summary.text || '') : '';
     var uncovered = older.slice(covered);
     // Do not immediately reintroduce the invalidated summary's old contents
     // through the fallback digest. Original recent messages remain history.
@@ -322,11 +333,19 @@
     }
 
     // 6) 最近原文
+    var currentExecutorLabel = bot && bot.agent && bot.agent.id
+      ? String(bot.agent.name || bot.agent.id)
+      : String((bot && bot.model) || '');
     for (var j = 0; j < kept.length; j++) {
-      messages.push({ role: kept[j].role === 'bot' ? 'assistant' : 'user', content: String(kept[j].text) });
+      var rawContent = String(kept[j].text);
+      if (kept[j].role === 'bot' && kept[j].model && currentExecutorLabel && kept[j].model !== currentExecutorLabel &&
+          rawContent.indexOf('[历史回复来源：') !== 0) {
+        rawContent = '[历史回复来源：' + kept[j].model + ']\n' + rawContent;
+      }
+      messages.push({ role: kept[j].role === 'bot' ? 'assistant' : 'user', content: rawContent });
     }
     layers.push(layer('recent', '最近原文', '最近 ' + kept.length + ' 条消息逐字保留', kept.map(function (m) {
-      return (m.role === 'user' ? '用户：' : '机器人：') + m.text;
+      return (m.role === 'user' ? '用户：' : '机器人' + (m.model ? '（' + m.model + '）' : '') + '：') + m.text;
     }).join('\n')));
 
     var tokens = 0;

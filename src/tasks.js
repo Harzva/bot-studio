@@ -26,8 +26,8 @@ const COMPLETION_STATUS = ['confirmed', 'unmet', 'unknown', 'not-required'];
 
 const LIMITS = {
   keepPerBot: 30,        // 每个 bot 最多留 30 条任务记录（终结态的旧的自动清）
-  maxInstruction: 6000,  // 单条任务指令上限
-  maxOutput: 20000,      // 结果正文入库上限（再长就落文件）
+  maxInstruction: 24000, // 单条任务指令上限
+  maxOutput: 100000,     // 结果正文入库上限（再长就落文件）
   timeoutMs: 15 * 60 * 1000,
   parallel: 2            // 全局同时跑 2 个；默认每 Bot 排他，可信宿主可启用独立文字实例
 };
@@ -96,7 +96,7 @@ function newTask(input) {
     instruction: clip(String(i.instruction || '').trim(), LIMITS.maxInstruction),
     prompt: String(i.prompt || ''),
     cwd: String(i.cwd || ''),
-    attach: Array.isArray(i.attach) ? i.attach.slice(0, 8) : [],
+    attach: Array.isArray(i.attach) ? i.attach.slice(0, 20) : [],
     status: 'queued',
     createdAt: i.createdAt || Date.now(),
     startedAt: 0,
@@ -134,7 +134,7 @@ function newTask(input) {
     }
     task.executorKind = 'api'; task.apiExecution = descriptor;
   }
-  for (const key of ['runId', 'actionTaskId', 'hostId', 'screenDriverId', 'parentRunId', 'parentTaskId', 'dispatchApprovalId']) {
+  for (const key of ['runId', 'actionTaskId', 'hostId', 'screenDriverId', 'parentRunId', 'parentTaskId', 'dispatchApprovalId', 'requestId']) {
     if (i[key] !== undefined) {
       if (typeof i[key] !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(i[key])) throw new Error('任务执行关联无效：' + key);
       task[key] = i[key];
@@ -166,7 +166,8 @@ function publicTask(t) {
     cwd: t.cwd,
     attach: t.attach,
     status: t.status,
-    statusText: STATUS_TEXT[t.status] || t.status,
+    statusText: t.cancelPending === true ? '停止中…' : (STATUS_TEXT[t.status] || t.status),
+    ...(t.cancelPending === true ? { cancelPending: true } : {}),
     createdAt: t.createdAt,
     startedAt: t.startedAt,
     endedAt: t.endedAt,
@@ -210,8 +211,18 @@ function publicTask(t) {
   if (execution) task.execution = execution;
   task.executionEvent = taskEvent(t);
   if (typeof t.errorCode === 'string' && /^[A-Z][A-Z0-9_]{0,79}$/.test(t.errorCode)) task.errorCode = t.errorCode;
-  for (const key of ['runId', 'actionTaskId', 'hostId', 'screenDriverId', 'parentRunId', 'parentTaskId', 'dispatchApprovalId']) {
+  for (const key of ['runId', 'actionTaskId', 'hostId', 'screenDriverId', 'parentRunId', 'parentTaskId', 'dispatchApprovalId', 'requestId']) {
     if (typeof t[key] === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(t[key])) task[key] = t[key];
+  }
+  const followupItems = Array.isArray(t.followups) && t.followups.length
+    ? t.followups
+    : (Array.isArray(t.drainedFollowups) && t.drainedFollowups.length ? t.drainedFollowups : null);
+  if (followupItems) {
+    task.followups = followupItems.slice(0, 20).map(f => ({
+      text: String(f?.text || '').slice(0, 8000),
+      source: String(f?.source || f?.from || '').slice(0, 80),
+      at: Number(f?.at) || 0
+    }));
   }
   return task;
 }
@@ -469,6 +480,8 @@ class TaskBoard {
     // fields cannot grant concurrency, and resolver failures stay exclusive.
     this.concurrencyKey = typeof o.concurrencyKey === 'function' ? o.concurrencyKey : null;
     this.pinnedTaskIds = typeof o.pinnedTaskIds === 'function' ? o.pinnedTaskIds : () => new Set();
+    this.canStart = typeof o.canStart === 'function' ? o.canStart : null;
+    this.preserveUnstartedQueued = Boolean(o.preserveUnstartedQueued);
     this.algorithmLab = o.algorithmLab || null;
     this.useLinearTaskSelect = Boolean(o.useLinearTaskSelect);
     this.live = new Map(); // taskId -> AbortController
@@ -487,7 +500,10 @@ class TaskBoard {
     let changed = false;
     this.tasks.forEach((t) => {
       if (t.instanceId !== t.id) { t.instanceId = t.id; changed = true; }
-      if (t.status === 'running' || t.status === 'queued') {
+      const shouldInterrupt = this.preserveUnstartedQueued
+        ? (t.status === 'running' || (t.status === 'queued' && Boolean(t.startedAt)))
+        : (t.status === 'running' || t.status === 'queued');
+      if (shouldInterrupt) {
         t.status = 'interrupted';
         t.error = t.error || '应用退出，任务没跑完（可复制指令重新派）';
         t.endedAt = t.endedAt || Date.now();
@@ -556,12 +572,16 @@ class TaskBoard {
       // A cancelled runner still owns its workspace until its process settles.
       if (this.closed || this.live.size >= this.limits.parallel) return;
       const busy = Array.from(this.live.values()).map(ctrl => ctrl.lane);
+      const canRun = (t) => {
+        if (typeof this.canStart !== 'function') return true;
+        try { return Boolean(this.canStart(t)); } catch (_) { return false; }
+      };
       const useLinear = this.useLinearTaskSelect || isAlgorithmSwitchEnabled('taskMinSelect', this.algorithmLab);
       const next = useLinear
-        ? selectNextTaskLinear(this.tasks, busy, t => this.lane(t))
+        ? selectNextTaskLinear(this.tasks.filter(canRun), busy, t => this.lane(t))
         : this.tasks
           .filter((t) => {
-            if (t.status !== 'queued') return false;
+            if (t.status !== 'queued' || !canRun(t)) return false;
             const lane = this.lane(t);
             return !busy.some(active => active.key === lane.key || active.botId === lane.botId && (active.exclusive || lane.exclusive));
           })
@@ -629,8 +649,9 @@ class TaskBoard {
     const list = t && Array.isArray(t.followups) ? t.followups.slice() : [];
     if (t && t.followups && t.followups.length) {
       const before = this.tasks.slice();
+      t.drainedFollowups = list;
       t.followups = [];
-      try { this.save(); } catch (e) { this.tasks = before; t.followups = list; throw e; }
+      try { this.save(); } catch (e) { this.tasks = before; t.followups = list; delete t.drainedFollowups; throw e; }
     }
     return list;
   }
@@ -648,8 +669,10 @@ class TaskBoard {
 
     // 取消是用户意图，不是失败：先被 cancel() 标过就保持 canceled
     if (t.status === 'canceled') {
+      const wasCancelPending = t.cancelPending === true;
+      delete t.cancelPending;
       try { this.save(); } catch (e) { this.lastError = e.message; }
-      if (t.completionStatus !== previousCompletion) {
+      if (t.completionStatus !== previousCompletion || wasCancelPending) {
         try { this.notify(publicTask(t), { final: true }); } catch (e) { this.lastError = e.message; }
       }
       setImmediate(() => this.pump());
@@ -662,8 +685,14 @@ class TaskBoard {
       t.chars = 0;
     } else if (err) {
       t.status = 'failed';
-      t.error = clip(err.message || String(err), 800);
-      t.output = '';
+      const partialFilesSuffix = Array.isArray(err.partialFiles) && err.partialFiles.length
+        ? '（工作区已产生半成品文件：' + err.partialFiles.slice(0, 6).join('、') + '）'
+        : '';
+      t.error = clip((err.message || String(err)) + partialFilesSuffix, 800);
+      t.output = typeof err.partialOutput === 'string' && err.partialOutput.trim()
+        ? clip(err.partialOutput.trim(), this.limits.maxOutput)
+        : '';
+      t.chars = t.output.length;
       if (typeof err.code === 'string' && /^[A-Z][A-Z0-9_]{0,79}$/.test(err.code)) t.errorCode = err.code;
       else delete t.errorCode;
       if (COMPLETION_STATUS.includes(err.completionStatus)) t.completionStatus = err.completionStatus;
@@ -697,10 +726,11 @@ class TaskBoard {
     t.endedAt = Date.now();
     const ctrl = this.live.get(id);
     if (ctrl) {
+      t.cancelPending = true;
       try { ctrl.abort(); } catch (e) {}
     }
     this.save();
-    this.notify(publicTask(t), { final: true });
+    this.notify(publicTask(t), { final: wasQueued });
     if (wasQueued) setImmediate(() => this.pump());
     return { ok: true, task: publicTask(t) };
   }

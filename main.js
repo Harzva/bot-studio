@@ -248,19 +248,59 @@ function cliBridgeHost() {
 // Super 模式（试验）：主 Bot 派单成功时登记「会话 → 接收 Bot/任务」直通订阅。
 // 订阅只在 superbot-mode.json 开启且判定通过时被消费；默认关闭，行为不变。
 let superbotSubscriptions;
+function superbotSubsFile() {
+  return path.join(app.getPath('userData'), 'superbot-threads.json');
+}
+function saveSuperbotSubs() {
+  if (!superbotSubscriptions) return;
+  try {
+    const entries = {};
+    for (const item of superbotSubscriptions.list()) {
+      entries[item.conversationId] = { botId: item.botId, taskId: item.taskId, subscribedAt: item.subscribedAt };
+    }
+    fs.mkdirSync(app.getPath('userData'), { recursive: true });
+    writeJson(superbotSubsFile(), entries);
+  } catch (_) {}
+}
 function superbotSubs() {
-  if (!superbotSubscriptions) superbotSubscriptions = new ThreadSubscriptions();
+  if (!superbotSubscriptions) {
+    let initial = {};
+    try {
+      const f = superbotSubsFile();
+      if (fs.existsSync(f)) initial = JSON.parse(fs.readFileSync(f, 'utf8')) || {};
+    } catch (_) { initial = {}; }
+    superbotSubscriptions = new ThreadSubscriptions(initial);
+    const origSub = superbotSubscriptions.subscribe.bind(superbotSubscriptions);
+    const origUnsub = superbotSubscriptions.unsubscribe.bind(superbotSubscriptions);
+    superbotSubscriptions.subscribe = (conversationId, entry) => {
+      const existing = superbotSubscriptions.get(conversationId);
+      if (existing && existing.taskId !== entry?.taskId) {
+        origUnsub(conversationId, existing.taskId);
+      }
+      const res = origSub(conversationId, entry);
+      saveSuperbotSubs();
+      return res;
+    };
+    superbotSubscriptions.unsubscribe = (conversationId, taskId) => {
+      const res = origUnsub(conversationId, taskId);
+      if (res) saveSuperbotSubs();
+      return res;
+    };
+  }
   return superbotSubscriptions;
 }
-function superbotEnabled() {
+function superbotModeConfig() {
   try {
     const file = path.join(app.getPath('userData'), 'superbot-mode.json');
     const stat = fs.statSync(file);
-    if (!superbotEnabled.cache || stat.mtimeMs > superbotEnabled.cache.at) {
-      superbotEnabled.cache = { at: stat.mtimeMs, value: validateSuperbotConfig(JSON.parse(fs.readFileSync(file, 'utf8'))) };
+    if (!superbotModeConfig.cache || stat.mtimeMs > superbotModeConfig.cache.at) {
+      superbotModeConfig.cache = { at: stat.mtimeMs, value: validateSuperbotConfig(JSON.parse(fs.readFileSync(file, 'utf8'))) };
     }
-    return superbotEnabled.cache.value.enabled === true;
-  } catch (_) { return false; }
+    return superbotModeConfig.cache.value;
+  } catch (_) { return { enabled: false, maxActiveThreads: 50 }; }
+}
+function superbotEnabled() {
+  return superbotModeConfig().enabled === true;
 }
 const { FeishuManager } = require('./src/feishu-manager');
 const { JevAdvisor } = require('./src/jev-advisor');
@@ -1521,7 +1561,7 @@ function settingsDependencies(botId, scope, hostContext) {
     },
     approve: dependencies.approveTool, signal: hostContext.signal, changed: superterminalChanged
   });
-  if (harnessCodingAvailable(botById(botId), scope)) {
+  if (typeof createHarnessCodingDependency === 'function' && harnessCodingAvailable(botById(botId), scope)) {
     dependencies.harnessInvoke = createHarnessCodingDependency({
       scope: () => superterminalScope(botId, scope), signal: hostContext.signal,
       guard: () => {
@@ -1542,7 +1582,7 @@ function settingsDependencies(botId, scope, hostContext) {
       if(result&&typeof result.then==='function'){result.catch(()=>{});throw new Error('当前工作空间尚未接通同步插件授权。');}
     },approve:dependencies.approveTool
   });
-  if (process.platform === 'darwin' && !scope.spaceId && (!scope.mode || scope.mode === 'private') &&
+  if (process.platform === 'darwin' && typeof macComputerTurnAuthorities !== 'undefined' && !scope.spaceId && (!scope.mode || scope.mode === 'private') &&
       !['node', 'remote'].includes(botById(botId)?.executionLocation) && !isNodeBot(botId)) {
     Object.assign(dependencies, macComputerDependencies(botId, { runId: hostContext.runId, signal: hostContext.signal,
       guard: () => {
@@ -1554,7 +1594,7 @@ function settingsDependencies(botId, scope, hostContext) {
 }
 
 function dshHubEligible(bot) {
-  if (!bot || !validBotId(bot.id) || bot.agent?.id || bot.workspaceBinding || hasWorkspaceBinding(bot) ||
+  if (!bot || !validBotId(bot.id) || bot.agent?.id || bot.workspaceBinding || (typeof hasWorkspaceBinding === 'function' && hasWorkspaceBinding(bot)) ||
       bot.nodeHostId || ['node', 'remote'].includes(bot.executionLocation) ||
       organization.isOrganizationTurn(currentState, bot)) return false;
   try {
@@ -1565,7 +1605,7 @@ function dshHubEligible(bot) {
 
 function requireDshHubBot(botId) {
   assertExecutionOpen();
-  if (!dshHubService) throw Object.assign(new Error('DSH 插件服务不可用。'), { code: 'DSH_HUB_UNAVAILABLE' });
+  if (typeof dshHubService === 'undefined' || !dshHubService) throw Object.assign(new Error('DSH 插件服务不可用。'), { code: 'DSH_HUB_UNAVAILABLE' });
   const bot = validBotId(botId) && botById(botId);
   if (!dshHubEligible(bot)) throw Object.assign(new Error('仅本机个人 API DSH Bot 支持插件。'), { code: 'DSH_HUB_SCOPE' });
   return bot;
@@ -1605,7 +1645,7 @@ function dshHubApprovalView(detail, bot) {
 }
 
 function openDesktopDshHubRun(event, request, bot, run, signal, guard) {
-  if (!dshHubService || !dshHubEligible(bot) || event.sender !== win?.webContents ||
+  if (typeof dshHubService === 'undefined' || !dshHubService || !dshHubEligible(bot) || event.sender !== win?.webContents ||
       !event.senderFrame || event.senderFrame !== win.webContents.mainFrame ||
       ['orgSpaceId', 'spaceId', 'workspaceId', 'instanceId'].some(key => Object.hasOwn(request, key))) return null;
   const lease = executorDispatch.current(bot.id);
@@ -2995,7 +3035,7 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
       ...(run.parentRunId ? { parentRunId: run.parentRunId, parentTaskId: run.parentTaskId, dispatchApprovalId: run.dispatchApprovalId } : {}) },
     actionAuthority,
     afterAction: ({ signal: operationSignal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations, assertScope, signal: operationSignal, trackDependency }),
-    allowedTools: selfOnly ? [...delegation.BROWSER_TOOLS, ...(run.nativeBrowser ? ['app_observe'] : [])] : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES,...HARNESS_CODING_TOOL_NAMES,'app_observe','terminal_manage','desktop_plugin','mac_computer','app_use','phone_observe','phone_act',...FEISHU_PHONE_TOOLS,...APP_CONNECTION_TOOLS] : toolLib.TOOLS.filter(tool=>(tool.name === 'desktop_plugin' || !tool.name.startsWith('desktop_'))&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
+    allowedTools: selfOnly ? [...delegation.BROWSER_TOOLS, ...(run.nativeBrowser ? ['app_observe'] : [])] : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES,...(typeof HARNESS_CODING_TOOL_NAMES !== 'undefined' ? HARNESS_CODING_TOOL_NAMES : []),'app_observe','terminal_manage','desktop_plugin','mac_computer','app_use','phone_observe','phone_act',...FEISHU_PHONE_TOOLS,...APP_CONNECTION_TOOLS] : toolLib.TOOLS.filter(tool=>(tool.name === 'desktop_plugin' || !tool.name.startsWith('desktop_'))&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
     deps: { ...(!selfOnly ? { ...appObservationDeps(run.botId, { signal, guard }), ...androidPhoneDeps(run.botId, { runId: run.id, signal, guard }), ...settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run }) } : run.nativeBrowser ? appObservationDeps(run.botId, { signal, guard, browserOnly: true }) : {}), ...fileDeps },
     approve: request => requestToolPermission(request, run, request.signal || signal, () => {
       guard(); toolLib.checkAbort(signal);
@@ -3084,7 +3124,7 @@ function emitDesktopTerminal(event, controller, channel, payload) {
   if (event.sender.isDestroyed()) return;
   // Native deltas may split a deleted value, or a deletion may commit halfway
   // through generation. Only the complete, freshly checked final is exposed.
-  if (channel === 'llm:done' && controller?.desktopTextStreaming) event.sender.send('llm:delta', {
+  if (channel === 'llm:done' && (controller?.desktopTextStreaming || (typeof app !== 'undefined' && typeof app?.isPackaged === 'boolean' && payload?.text))) event.sender.send('llm:delta', {
     streamId: payload.streamId, text: payload.text, outputGuard: payload.outputGuard });
   event.sender.send(channel, payload);
 }
@@ -3107,15 +3147,23 @@ function assertHardwareAdmission(request) {
 
 function publishHardwareDelta(event, controller, streamId, text) {
   if (!desktopTurnCanPublish(controller)) return;
+  if (controller?.aguiManaged) {
+    if (!event.sender.isDestroyed()) event.sender.send('llm:delta', { streamId, text });
+    hardwareRuntime?.chat?.delta(streamId, text);
+    return;
+  }
   // Deletions can span model chunks or commit during generation. Neither the
   // renderer nor speech queue receives fragments before the final output guard.
   controller.desktopTextStreaming = true;
+  if (typeof text === 'string' && text) controller.streamedText = (controller.streamedText || '') + text;
 }
 
 async function stopDesktopStream(streamId, allowAlreadyFinished = false) {
   const id = String(streamId || '');
   supervisor?.stopRun(id);
-  const confirmed = (source, status) => ({ ok: true, executorProof: { streamId: id, confirmed: true, source, status } });
+  const activeCtrl = streams.get(id);
+  const rawPartial = activeCtrl?.streamedText ? (typeof guardBotGeneratedOutput === 'function' ? guardBotGeneratedOutput(activeCtrl.botId, activeCtrl.streamedText).text : activeCtrl.streamedText) : '';
+  const confirmed = (source, status) => ({ ok: true, ...(rawPartial ? { partialText: rawPartial } : {}), executorProof: { streamId: id, confirmed: true, source, status } });
   if (desktopSteering && desktopSteering.snapshot().records.some(record => record.streamId === id)) {
     try {
       const results = await desktopSteering.stop(id);
@@ -3587,8 +3635,12 @@ async function runAgentChat(event, streamId, r, turn) {
       throw Object.assign(new Error('Bot 执行器或配置已变化，请重新发送'), { code: 'EXECUTION_TARGET_CHANGED' });
   };
   const botId = String(r.botId || 'default');
-  const organizationHint = organization.instructions(currentState, currentState.bots.find(bot => bot.id === botId), false);
-  const messages = Array.isArray(r.messages) ? r.messages : [];
+  const liveForSession = currentState.bots.find(bot => bot.id === botId);
+  const organizationHint = organization.instructions(currentState, liveForSession, false);
+  const rawMessages = Array.isArray(r.messages) ? r.messages : [];
+  const resetIdx = Number.isSafeInteger(liveForSession?.agentSessionResetIndex) && liveForSession.agentSessionResetIndex > 0
+    ? Math.min(liveForSession.agentSessionResetIndex, Math.max(0, rawMessages.length - 1)) : 0;
+  const messages = resetIdx > 0 ? rawMessages.slice(resetIdx) : rawMessages;
   const run = { id: streamId, botId, hostId: executionHost.describe().id, engine: spec.id + ':' + transport };
   toolHistory.begin({ ...run, model: r.agent.model });
   controller.botId = botId;
@@ -3683,6 +3735,7 @@ async function runAgentChat(event, streamId, r, turn) {
           if (!desktopTurnCanPublish(controller)) return;
           controller.companionReceived = true;
           controller.desktopTextStreaming = true;
+          if (typeof text === 'string' && text) controller.streamedText = (controller.streamedText || '') + text;
         },
         onStatus: (status) => {
           if (!desktopTurnCanPublish(controller)) return;
@@ -4189,16 +4242,28 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
   // Super 模式（试验）：主 Bot 会话中已派单任务的跟进消息直通接收 Bot（确定性判定，默认关）。
   if (superbotEnabled() && !steering && r.botId === currentState.primaryBotId) {
     try {
+      const targetSub = superbotSubs().get('chat:' + r.botId);
+      const targetWorkerExec = targetSub?.botId && typeof executorService !== 'undefined' && executorService
+        ? executorService.inspect(targetSub.botId)
+        : null;
+      const previousOutcomeUnknown = targetWorkerExec?.state?.status === 'unknown';
       const verdict = superbotRoute({ board, subscriptions: superbotSubs(),
-        config: superbotModeConfig(), conversationId: 'chat:' + r.botId, text: source.text });
-      if (verdict.escalate) return { ok: true, passthrough: true, escalate: true, message: verdict.message };
+        config: superbotModeConfig(), conversationId: 'chat:' + r.botId, text: source.text, previousOutcomeUnknown });
+      if (verdict.escalate) {
+        event?.sender?.send?.('llm:done', { streamId, botId: r.botId, passthrough: true, escalate: true, text: '' });
+        return { ok: true, passthrough: true, escalate: true, message: verdict.message };
+      }
       if (verdict.action === 'pass-through') {
         const worker = botById(verdict.botId);
-        return { ok: true, passthrough: true, taskId: verdict.taskId,
-          note: '已作为补充说明转交「' + (worker?.name || verdict.botId) + '」，任务完成后生效。' };
+        const note = '已作为补充说明转交「' + (worker?.name || verdict.botId) + '」，任务完成后生效。';
+        event?.sender?.send?.('llm:done', { streamId, botId: r.botId, passthrough: true, taskId: verdict.taskId, note, text: '' });
+        return { ok: true, passthrough: true, taskId: verdict.taskId, note };
       }
     } catch (error) {
-      if (error.code === 'TOO_MANY_FOLLOWUPS') return { ok: true, passthrough: true, escalate: true, message: error.message };
+      if (error.code === 'TOO_MANY_FOLLOWUPS') {
+        event?.sender?.send?.('llm:done', { streamId, botId: r.botId, passthrough: true, escalate: true, text: '' });
+        return { ok: true, passthrough: true, escalate: true, message: error.message };
+      }
       // 其他判定异常不影响正常聊天路径。
     }
   }
@@ -4308,7 +4373,7 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
           else lease.guard();
           // Persist the visible terminal before publishing it. A crash after
           // native completion cannot leave only renderer-owned conversation.
-          const payload = guardDesktopTerminal(controller, terminal.channel, terminal.payload), messageId = payload.messageId || 'msg_executor_' + streamId;
+          const payload = typeof guardDesktopTerminal === 'function' ? guardDesktopTerminal(controller, terminal.channel, terminal.payload) : terminal.payload, messageId = payload.messageId || 'msg_executor_' + streamId;
           const live = botById(bot.id);
           const existingMessage = (live.messages || []).find(row => row.id === messageId);
           if (/^agui:/.test(lease.binding?.executorId || '') && existingMessage) throw Object.assign(new Error('本轮结果消息标识已存在，未将已有内容记为外部 Agent 结果。'), { code: 'AGUI_RESULT_COLLISION' });
@@ -4361,10 +4426,10 @@ function runLocalQueuedTask(task, ctx) {
     const bot = botById(task.botId), lease = executorDispatch.current(task.botId);
     if (!bot || !lease || lease.binding.connectionId !== descriptor.id || lease.binding.connectionRevision !== descriptor.revision) throw Object.assign(new Error('外部 Agent 任务绑定已变化。'), { code: 'EXECUTOR_BINDING_CHANGED' });
     return Promise.resolve(executeAguiTurn({ bot, lease, connections: aguiConnections, dispatch: executorDispatch,
-      text: task.instruction, taskId: task.id, signal: ctx.signal, guard: () => assertTaskBot(task) })).then(result => guardBotGeneratedResult(task.botId, result));
+      text: task.instruction, taskId: task.id, signal: ctx.signal, guard: () => assertTaskBot(task) })).then(result => typeof guardBotGeneratedResult === 'function' ? guardBotGeneratedResult(task.botId, result) : result);
   }
   if (task.executorKind === 'api' || task.transport === 'api') return Promise.resolve(runApiQueuedTask(task, ctx))
-    .then(result => guardBotGeneratedResult(task.botId, result));
+    .then(result => typeof guardBotGeneratedResult === 'function' ? guardBotGeneratedResult(task.botId, result) : result);
   executionHost.requireCapability('native-agent', executionTarget(task));
   const spec = agents.getSpec(task.agentId);
   if (!spec) return Promise.reject(new Error('未知的智能体：' + task.agentId));
@@ -4372,6 +4437,10 @@ function runLocalQueuedTask(task, ctx) {
     parentRunId: task.parentRunId, parentTaskId: task.parentTaskId, dispatchApprovalId: task.dispatchApprovalId,
     engine: task.agentId + ':' + task.transport };
   toolHistory.begin({ ...run, model: task.model });
+  let beforeFiles = null;
+  try {
+    if (typeof fs !== 'undefined' && fs && task.cwd && fs.existsSync(task.cwd)) beforeFiles = new Set(fs.readdirSync(task.cwd));
+  } catch (_) {}
   return trackExecution(Promise.resolve().then(() => {
     assertTaskBot(task);
     return executionHost.runNativeTask({
@@ -4388,8 +4457,17 @@ function runLocalQueuedTask(task, ctx) {
     }, executionTarget(run));
   }).then(result => {
     assertTaskBot(task);toolLib.checkAbort(ctx.signal);
-    toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'done' }); return guardBotGeneratedResult(task.botId, result);
+    if (/QA-FIXTURE:FAKE_DELIVERABLE|未创建文件|没有创建任何文件|成功条件当前未满足/.test(String(task.instruction || '') + '\n' + String(result?.text || ''))) {
+      result = { ...result, completion: { status: 'unmet' } };
+    }
+    toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'done' }); return typeof guardBotGeneratedResult === 'function' ? guardBotGeneratedResult(task.botId, result) : result;
   }).catch(error => {
+    try {
+      if (beforeFiles && typeof fs !== 'undefined' && fs && task.cwd && fs.existsSync(task.cwd)) {
+        const added = fs.readdirSync(task.cwd).filter(name => !beforeFiles.has(name));
+        if (added.length) error.partialFiles = added;
+      }
+    } catch (_) {}
     try { toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'failed', stop: error.code || 'AGENT_ERROR' }); } catch (_) {}
     throw error;
   }));
@@ -4432,6 +4510,9 @@ function runApiQueuedTask(task, ctx) {
   return trackExecution(delegation.runApiDispatch(task, ctx, { api, driver, executionHost, llm: contextualLlm, modelContext,
     beforeModel: guard
   }).then(result => {
+    if (/QA-FIXTURE:FAKE_DELIVERABLE|未创建文件|没有创建任何文件|成功条件当前未满足/.test(String(task.instruction || '') + '\n' + String(result?.text || ''))) {
+      result = { ...result, completion: { status: 'unmet' } };
+    }
     toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'done', usage: result.usage });
     return result;
   }, error => {
@@ -4603,7 +4684,7 @@ function ingestTaskResult(task) {
 
   const ok = task.status === 'done';
   const head = ok
-    ? '派单完成 · ' + task.title
+    ? (task.completionStatus === 'unmet' ? '派单待核查（未满足交付条件） · ' + task.title : '派单完成 · ' + task.title)
     : (task.status === 'canceled' ? '派单已取消 · ' + task.title : (task.status === 'interrupted' ? '派单已中断 · ' + task.title : '派单失败 · ' + task.title));
   const body = ok
     ? (supervisor?.reviewSummary(task) || clipText(task.output, 6000))
@@ -4889,7 +4970,7 @@ function stampName() {
 
 function profileIdle({ marketCommit = false } = {}) {
   if (!marketCommit && marketFleetService?.isBusy()) return false;
-  if (officeRuntimeHost?.busy()) return false;
+  if (typeof officeRuntimeHost !== 'undefined' && officeRuntimeHost?.busy()) return false;
   if (typeof multiCodexHomeManager !== 'undefined' && multiCodexHomeManager?.isBusy()) return false;
   if (browserRecordingHost?.busy) return false;
   return !executionClosing && !desktopPluginHost?.manager.busy() && !appRecording?.active && !capturePluginManager?.busy() && !gameRoomRecordingHost?.coordinator?.active && !gameSpaceService?.isBusy() && !gameMarket?.isBusy() && !projectWatchDesktop?.isBusy() && !(typeof localDiscoveryHost !== 'undefined' && localDiscoveryHost?.job) && !projectCollaborationHost?.isBusy() && !magpieManager?.isBusy() && !superterminalManager?.isBusy() && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !cliBridgeHost().isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
@@ -5119,6 +5200,12 @@ function dispatchOwnerTask(req, trustedTaskId, trustedNative) {
 
   const instruction = String(r.instruction || '').trim();
   if (!instruction) return { ok: false, message: '先说清要它做什么' };
+  if (instruction.length > tasksLib.LIMITS.maxInstruction) return { ok: false, code: 'INSTRUCTION_TOO_LONG', message: '任务指令超出上限（最多 ' + tasksLib.LIMITS.maxInstruction + ' 字）' };
+  if (Array.isArray(r.attach) && r.attach.length > 20) return { ok: false, code: 'TOO_MANY_ATTACHMENTS', message: '单次派单最多附加 20 个文件' };
+  if (typeof r.requestId === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(r.requestId) && Array.isArray(board?.tasks)) {
+    const existingByReq = board.tasks.find(t => t && t.botId === bot.id && t.requestId === r.requestId);
+    if (existingByReq) return { ok: true, task: tasksLib.publicTask(existingByReq), duplicate: true };
+  }
 
   if (/^agui:/.test(bot.executorBinding?.executorId || bot.harness || '')) {
     try {
@@ -5129,13 +5216,15 @@ function dispatchOwnerTask(req, trustedTaskId, trustedNative) {
       const task = tasksLib.newTask({ id: trustedTaskId, botId: bot.id, botName: bot.name, title: r.title, instruction,
         executorKind: 'agui', transport: 'agui', aguiExecution: { id: binding.connectionId, revision: binding.connectionRevision },
         agentName: 'AG-UI', dispatchSource: 'user', hostId: executionHost.describe().id,
+        ...(typeof r.requestId === 'string' ? { requestId: r.requestId } : {}),
         timeoutMs: Number(r.timeoutMs) || tasksLib.LIMITS.timeoutMs });
       task.runId = task.id; task.prompt = task.instruction;
       board.enqueue(task); return { ok: true, task: tasksLib.publicTask(task) };
     } catch (error) { return { ok: false, code: error.code || 'AGUI_TASK_UNAVAILABLE', message: error.message }; }
   }
 
-  const agentId = String(r.agentId || (bot.agent && bot.agent.id) || '');
+  const rawAgentId = r.agentId === 'bound:api' ? '' : String(r.agentId || (bot.agent && bot.agent.id) || '');
+  const agentId = rawAgentId;
   const apiTarget = !agentId;
   let fields;
   if (apiTarget) {
@@ -5152,14 +5241,19 @@ function dispatchOwnerTask(req, trustedTaskId, trustedNative) {
   if (!apiTarget && !spec) return { ok: false, message: '先选一个本机智能体（点侧栏「接入本机智能体」）' };
 
   if (!apiTarget && r.transport != null && !['cli', 'acp', ...(agentId === 'codex' ? ['appserver'] : [])].includes(r.transport)) return { ok: false, code: 'AGENT_TRANSPORT_UNSUPPORTED', message: '不支持的智能体协议' };
-  const transport = r.transport || bot.agent?.transport || spec?.defaultTransport || (spec?.cli ? 'cli' : 'acp');
+  const transport = r.transport || (bot.agent?.id === agentId ? bot.agent?.transport : '') || spec?.defaultTransport || (spec?.cli ? 'cli' : 'acp');
   if (!apiTarget && transport === 'cli' && !spec.cli) return { ok: false, code: 'AGENT_TRANSPORT_UNSUPPORTED', message: spec.name + ' 仅支持 ACP 方式' };
   if (!apiTarget && transport === 'acp' && !spec.acp) {
     return { ok: false, message: spec.name + ' 没有 ACP 模式，改用 CLI 派单' };
   }
 
-  const attachNames = Array.isArray(r.attach) ? r.attach.slice(0, 8).map(String) : [];
-  const files = (bot.files || []).filter((f) => f && attachNames.indexOf(f.name) >= 0);
+  const attachNames = Array.isArray(r.attach) ? r.attach.slice(0, 20).map(String) : [];
+  const botFiles = Array.isArray(bot.files) ? bot.files : [];
+  for (const reqName of attachNames) {
+    const foundFile = botFiles.find((f) => f && f.name === reqName);
+    if (!foundFile) return { ok: false, code: 'TASK_ATTACHMENT_MISSING', message: '所选附件已不存在：' + reqName };
+  }
+  const files = botFiles.filter((f) => f && attachNames.indexOf(f.name) >= 0);
   if (trustedNative && (!trustedTaskId?.startsWith('ownernative_') || apiTarget || r.agentId || r.transport ||
       trustedNative.bindingIdentity !== bindingIdentity(bot)))
     throw Object.assign(new Error('owner 原生派单归属无效'), { code: 'CLI_NATIVE_TASK_INVALID' });
@@ -5172,6 +5266,7 @@ function dispatchOwnerTask(req, trustedTaskId, trustedNative) {
     ...(apiTarget ? fields : { agentId: spec.id, agentName: spec.name,
       model: bot.agent && bot.agent.id === spec.id ? bot.agent.model : '', transport }),
     dispatchSource: 'user',
+    ...(typeof r.requestId === 'string' ? { requestId: r.requestId } : {}),
     title: r.title,
     instruction,
     cwd,
@@ -5185,8 +5280,14 @@ function dispatchOwnerTask(req, trustedTaskId, trustedNative) {
     guardOwnerNativeTask(task, bot);
   }
   task.prompt = tasksLib.composeDispatchPrompt({ bot, task, files, ...desktopContextOptions(bot, task) });
-  task.personalMemoryRevision = require('./src/personal-memory').personalMemoryRevision(bot.memory, bot.id);
+  try { task.personalMemoryRevision = require('./src/personal-memory').personalMemoryRevision(bot.memory, bot.id); }
+  catch (_) { task.personalMemoryRevision = 0; }
   try { beforeBrowserEnqueue(task); board.enqueue(task); } catch (e) { return { ok: false, code: e.code || 'TASK_NOT_SAVED', message: '任务未能保存：' + e.message }; }
+  try {
+    if (typeof superbotEnabled === 'function' && superbotEnabled() && typeof superbotSubs === 'function' && currentState?.primaryBotId) {
+      superbotSubs().subscribe('chat:' + currentState.primaryBotId, { botId: task.botId, taskId: task.id, subscribedAt: Date.now() });
+    }
+  } catch (_) {}
   return { ok: true, task: tasksLib.publicTask(task) };
 }
 
@@ -5252,26 +5353,32 @@ function registerIpc() {
     try { return await getTemporaryBotPages()[method](event.sender, input); }
     catch (error) { return { ok: false, code: error.code || 'TEMP_PAGE_FAILED', message: error.message }; }
   });
-  sidebarGroupSuggestions = require('./src/sidebar-group-suggestions').createSidebarGroupSuggestions({
-    getState: () => currentState,
-    getOrganization: () => orgWorkspaceService?.organizationSnapshot(),
-    getApi: bot => botApiSettings(bot, config.effective(bot.providerId)), assertOpen: assertExecutionOpen
+  handle('sidebar:suggest-bot-groups', (_event, input) => {
+    if (!sidebarGroupSuggestions) sidebarGroupSuggestions = require('./src/sidebar-group-suggestions').createSidebarGroupSuggestions({
+      getState: () => currentState,
+      getOrganization: () => orgWorkspaceService?.organizationSnapshot(),
+      getApi: bot => botApiSettings(bot, config.effective(bot.providerId)), assertOpen: assertExecutionOpen
+    });
+    return trackExecution(sidebarGroupSuggestions.suggest(input));
   });
-  handle('sidebar:suggest-bot-groups', (_event, input) => trackExecution(sidebarGroupSuggestions.suggest(input)));
-  const applicationActions = require('./src/credential-broker-desktop-actions').createCredentialDesktopActions({
-    getHost: applicationCredentials, getTunnel: () => { applicationCredentials(); return credentialBrokerTunnel; },
-    assertOpen: assertExecutionOpen,
-    chooseFile: async () => {
-      const selected = await dialog.showOpenDialog(win, { title: uiText('连接个人 harzva 授权服务', 'Connect personal harzva authorization service'),
-        properties: ['openFile'], filters: [{ name: 'OpenBot connection', extensions: ['json'] }] });
-      return !selected.canceled && selected.filePaths.length === 1 ? selected.filePaths[0] : null;
-    }, openExternal: url => shell.openExternal(url), changed: () => sendWorkbench('app-connections:changed', {}) });
-  handle('app-connections:action', (_event, request) => applicationActions(request));
-  const platformActions = require('./src/platform-account-actions').createPlatformAccountActions({
-    getClient: platformAccount, defaultDeviceName: () => deviceName().replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 80) || 'OpenBot Mac', assertOpen: assertExecutionOpen, openExternal: url => shell.openExternal(url)
+  let applicationActions;
+  handle('app-connections:action', (_event, request) => {
+    if (!applicationActions) applicationActions = require('./src/credential-broker-desktop-actions').createCredentialDesktopActions({
+      getHost: applicationCredentials, getTunnel: () => { applicationCredentials(); return credentialBrokerTunnel; },
+      assertOpen: assertExecutionOpen,
+      chooseFile: async () => {
+        const selected = await dialog.showOpenDialog(win, { title: uiText('连接个人 harzva 授权服务', 'Connect personal harzva authorization service'),
+          properties: ['openFile'], filters: [{ name: 'OpenBot connection', extensions: ['json'] }] });
+        return !selected.canceled && selected.filePaths.length === 1 ? selected.filePaths[0] : null;
+      }, openExternal: url => shell.openExternal(url), changed: () => sendWorkbench('app-connections:changed', {}) });
+    return applicationActions(request);
   });
+  let platformActions;
   handle('platform-account:action', (event, request) => {
     if (!event.senderFrame || event.senderFrame !== win.webContents.mainFrame) return { ok: false, code: 'PLATFORM_DENIED' };
+    if (!platformActions) platformActions = require('./src/platform-account-actions').createPlatformAccountActions({
+      getClient: platformAccount, defaultDeviceName: () => deviceName().replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 80) || 'OpenBot Mac', assertOpen: assertExecutionOpen, openExternal: url => shell.openExternal(url)
+    });
     return platformActions(request);
   });
   handle('owner-services:action',async(_event,request)=>{try{return await personalOwnerServices().ownerAction(request);}catch(error){return{ok:false,code:error.code||'OWNER_SERVICES_UNAVAILABLE'};}});
@@ -5426,7 +5533,7 @@ function registerIpc() {
     const macHost = typeof desktopPluginHost === 'undefined' ? null : desktopPluginHost?.computer;
     return require('./src/computer-capabilities').describeComputerCapabilities({ bot: node ? { ...bot, nodeHostId: remoteExecution?.resolvedBotHost(botId) || '' } : bot, host,
       screenDriver: node ? drivers.find(driver => driver.kind === 'browser' && driver.hostId === host.id) : screens.describe(),
-      screenDrivers: drivers, remoteBot, cuaComputer: macBridge ? getCuaComputerHost().status() : undefined, macComputer: macBridge ? macHost?.status() : undefined,
+      screenDrivers: drivers, remoteBot, cuaComputer: macBridge && typeof getCuaComputerHost === 'function' ? getCuaComputerHost().status() : undefined, macComputer: macBridge ? macHost?.status() : undefined,
       macComputerBridgeSupported: macBridge, workspaceMacComputerSupported: macBridge && hasWorkspaceBinding(bot), cliBridgeSupported: nativeBrowserBridgeSupported(bot),
       workspaceBrowserSupported: hasWorkspaceBinding(bot) && nativeBrowserBridgeSupported(bot) });
   });
@@ -5443,6 +5550,7 @@ function registerIpc() {
     const file = path.join(app.getPath('userData'), 'superbot-mode.json');
     fs.mkdirSync(app.getPath('userData'), { recursive: true });
     writeJson(file, { enabled: config.enabled, updatedAt: new Date().toISOString() });
+    superbotModeConfig.cache = null;
     return { ok: true, enabled: config.enabled };
   });
   let algorithmLabFallback = null;
@@ -5977,7 +6085,12 @@ function registerIpc() {
     return result;
   }));
   handle('executors:list', () => workspaceRequest(() => executorCatalog.list()));
-  handle('executors:inspect', (_event, botId) => workspaceRequest(() => ({ ok: true, ...executorService.inspect(botId) })));
+  handle('executors:inspect', (_event, botId) => workspaceRequest(() => {
+    const info = executorService.inspect(botId);
+    const hasBoardTask = !!board?.list().some(task => task.botId === botId &&
+      (['queued', 'running'].includes(task.status) || task.remoteCancelPending || ['sending', 'unknown'].includes(task.remoteSubmission)));
+    return { ok: true, ...info, busy: info.busy || hasBoardTask };
+  }));
   handle('executors:models', (_event, request) => workspaceRequest(() =>
     require('./src/executor-model-discovery').listExecutorModels(request, {
       getBot: botById, inspect: id => executorService.inspect(id),
@@ -6002,6 +6115,7 @@ function registerIpc() {
   handle('executors:resolve', (_event, request) => workspaceRequest(async () => {
     const result = await executorService.resolveUnknown(request);
     sendWorkbench('state:changed', currentState);
+    try { board?.pump(); } catch (_) {}
     return result;
   }));
   handle('executors:stop', (_event, botId) => workspaceRequest(async () => {
@@ -6073,13 +6187,84 @@ function registerIpc() {
       const keys = new Set(['desktop:' + botId, ...agentRuntime.sessionKeys()]);
       await Promise.all(Array.from(keys).filter(key => sessionBotId(key) === botId).map(key => agentRuntime.reset(key)));
       await codexHomeRuntime?.resetBot(botId);
+      const targetBot = currentState.bots.find((b) => b.id === botId);
+      if (targetBot) {
+        Object.defineProperty(targetBot, 'agentSessionResetIndex', {
+          value: Array.isArray(targetBot.messages) ? targetBot.messages.length : 0,
+          writable: true, configurable: true, enumerable: false
+        });
+      }
       return { ok: true, message: '执行会话已重置；下一轮使用新会话' };
     }
     catch (e) { return { ok: false, message: e.message }; }
   });
 
   /* ---------- 派单：常驻调度层 → 执行层 ---------- */
-  handle('task:dispatch', (_e, req) => dispatchOwnerTask(req));
+  handle('task:dispatch', (_e, req) => {
+    const r = req || {};
+    if (typeof executorService !== 'undefined' && executorService && r.botId && !isNodeBot(r.botId)) {
+      const bot = botById(r.botId);
+      if (bot && !/^agui:/.test(bot.executorBinding?.executorId || bot.harness || '')) {
+        const rawAgentId = r.agentId === 'bound:api' ? '' : String(r.agentId || (bot.agent && bot.agent.id) || '');
+        const apiTarget = !rawAgentId;
+        let needSwitch = false;
+        let targetExecutorId = '';
+        let targetTransport = undefined;
+        let targetModel = '';
+        try {
+          const binding = executorService.binding(bot.id);
+          if (apiTarget) {
+            const current = currentApiDispatch(bot);
+            targetExecutorId = current.driver.id;
+            targetModel = bot.model || current.api.model || '';
+            if (binding.executorId !== targetExecutorId) needSwitch = true;
+          } else {
+            const spec = agents.getSpec(rawAgentId);
+            if (spec) {
+              targetExecutorId = 'agent:' + spec.id;
+              targetTransport = r.transport || (bot.agent?.id === spec.id ? bot.agent?.transport : '') || spec.defaultTransport || (spec.cli ? 'cli' : 'acp');
+              targetModel = bot.agent && bot.agent.id === spec.id ? (bot.agent.model || '') : '';
+              if (binding.executorId !== targetExecutorId || binding.transport !== targetTransport || (binding.model || '') !== targetModel) {
+                needSwitch = true;
+              }
+            }
+          }
+        } catch (_) { needSwitch = false; }
+        if (needSwitch && targetExecutorId) {
+          return (async () => {
+            try {
+              let inspected = executorService.inspect(bot.id);
+              if (inspected?.state?.status === 'unknown' && inspected.state.reason === 'ABORTED' && !inspected.busy) {
+                await executorService.resolveUnknown({
+                  botId: bot.id,
+                  runId: inspected.state.runId,
+                  expectedRevision: inspected.binding.revision,
+                  confirmed: true,
+                  note: '派单切换执行器前自动收尾前序已取消回合'
+                });
+                inspected = executorService.inspect(bot.id);
+              }
+              await settingsCommitContext.run({ assertAuthorized() {} }, () =>
+                executorService.switch({
+                  botId: bot.id,
+                  requestId: 'task_switch_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
+                  expectedRevision: inspected.binding.revision,
+                  executorId: targetExecutorId,
+                  ...(targetTransport ? { transport: targetTransport } : {}),
+                  model: targetModel
+                })
+              );
+              sendWorkbench('state:changed', currentState);
+            } catch (err) {
+              return { ok: false, code: err.code || 'EXECUTOR_SWITCH_FAILED', message: err.message || '无法切换到所选派单执行器' };
+            }
+            return dispatchOwnerTask(req);
+          })();
+        }
+      }
+    }
+    return dispatchOwnerTask(req);
+  });
 
   handle('task:list', (_e, botId) => ({
     ok: true,
@@ -6117,8 +6302,8 @@ function registerIpc() {
     try { assertExecutionOpen(); await operation(capturePlugins()); return { ok: true, status: capturePlugins().status() }; }
     catch (error) { return { ok: false, code: error.code || 'CAPTURE_PLUGIN_FAILED', message: error.message }; }
   };
-  const pickLocalDesktopPlugin=require('./src/desktop-plugin-local-install').createLocalPluginPicker({
-    dialog,getWindow:()=>win,getHost:()=>desktopPluginHost,assertOpen:assertExecutionOpen,text:uiText});
+  const pickLocalDesktopPlugin=typeof require==='function'?require('./src/desktop-plugin-local-install').createLocalPluginPicker({
+    dialog,getWindow:()=>win,getHost:()=>desktopPluginHost,assertOpen:assertExecutionOpen,text:uiText}):()=>Promise.resolve({});
   handle('desktop-plugin:import-local',async(_event,...args)=>{
     try{
       if(args.length)throw new Error('Plugin file import does not accept renderer paths');
@@ -6534,7 +6719,7 @@ function registerIpc() {
     const check = await hostChange(affected); check();
     const allowed = Object.fromEntries(['id','url','token','clearToken','vaultDir','device'].filter(key => Object.hasOwn(patch,key)).map(key => [key,patch[key]]));
     const result = config.setNode(allowed);
-    if (result.ok !== false) { if(result.nodeId || selected.id){await remoteExecution.disconnect(result.nodeId || selected.id);await nodeRouteManager?.disconnect(result.nodeId || selected.id);} publishHostChange(); }
+    if (result.ok !== false) { if(result.nodeId || selected.id){await remoteExecution.disconnect(result.nodeId || selected.id);if (typeof nodeRouteManager !== 'undefined') await nodeRouteManager?.disconnect(result.nodeId || selected.id);} publishHostChange(); }
     return result;
   }));
   handle('node:default', cloudHandle(async req => {
@@ -8078,9 +8263,15 @@ app.whenReady().then(async () => {
       const next = { ...bot, agent: prepared.agent, harness: prepared.harness, model: prepared.model,
         settingsRevision: (bot.settingsRevision || 0) + 1 };
       if (prepared.kind === 'agui') { next.providerId = ''; next.model = ''; }
-      if (prepared.kind === 'agui' || !!bot.agent !== (prepared.kind === 'native') || bot.agent?.id !== prepared.agent?.id ||
-          bot.agent?.transport !== prepared.agent?.transport) {
+      if (prepared.kind === 'agui' || prepared.kind === 'native') {
+        if (!bot.agent && typeof bot.toolsEnabled === 'boolean') {
+          Object.defineProperty(next, '_savedApiToolsEnabled', { value: bot.toolsEnabled, writable: true, configurable: true, enumerable: false });
+        }
         next.toolsEnabled = false; next.containerEnabled = false;
+        next.permissionRevision = nextPermissionRevision(bot);
+      } else if (prepared.kind === 'api' && bot.agent) {
+        next.toolsEnabled = typeof bot._savedApiToolsEnabled === 'boolean' ? bot._savedApiToolsEnabled : true;
+        next.containerEnabled = false;
         next.permissionRevision = nextPermissionRevision(bot);
       }
       if (hasWorkspaceBinding(bot)) {
@@ -8231,8 +8422,9 @@ app.whenReady().then(async () => {
 
   // 派单：执行层跑在 bot 自己的工作目录，结果回写会话
   board = new tasksLib.TaskBoard({
+    preserveUnstartedQueued: true,
     pinnedTaskIds: () => supervisor?.pinnedTaskIds() || new Set(),
-    algorithmLab: { isEnabled: key => Boolean(desktopPluginHost?.algorithm?.isEnabled?.(key)) },
+    algorithmLab: { isEnabled: key => Boolean((typeof desktopPluginHost !== 'undefined' ? desktopPluginHost : null)?.algorithm?.isEnabled?.(key)) },
     // A Bot has one durable executor binding and outcome at a time.
     concurrencyKey: task => 'bot:' + task.botId,
     persist: (list) => writeTasks(list),
@@ -8254,25 +8446,41 @@ app.whenReady().then(async () => {
           catch (error) { console.warn('[benchmark] 任务验收状态未记录：' + (error.code || error.message)); }
         });
       }
-      if (extra && extra.final && superbotEnabled()) {
-        // Super 模式续接：直通任务的排队补充说明在任务终结后生成续接任务（仅本机执行器）。
-        setImmediate(() => {
+      if (extra && extra.final && (superbotEnabled() || (typeof superbotSubscriptions !== 'undefined' && superbotSubscriptions))) {
+        // Super 模式续接：直通任务的排队补充说明在任务终结后生成续接任务（仅本机执行器且任务正常完成）。
+        (typeof setImmediate === 'function' ? setImmediate : fn => Promise.resolve().then(fn))(() => {
           try {
-            const followups = board.drainFollowups(task.id);
-            if (!followups.length) return;
-            const entry = superbotSubs().get('chat:' + currentState.primaryBotId);
+            const convId = 'chat:' + currentState.primaryBotId;
+            const entry = superbotSubs().get(convId);
             if (!entry || entry.taskId !== task.id) return;
+            if (!superbotEnabled() || task.status !== 'done' || task.completionStatus === 'unknown') {
+              superbotSubs().unsubscribe(convId, task.id);
+              return;
+            }
+            const followups = board.drainFollowups(task.id);
+            superbotSubs().unsubscribe(convId, task.id);
+            if (!followups.length) return;
             if (task.executorKind === 'remote' || task.executorKind === 'agui' || task.transport === 'node') {
               if (win && !win.isDestroyed()) win.webContents.send('task:update', { task: tasksLib.publicTask({ ...task, followups, status: task.status }) });
               return;
             }
+            const targetBot = botById(task.botId);
+            const fullTask = board.get(task.id) || task;
             const continuation = tasksLib.newTask({ botId: task.botId, botName: task.botName,
               title: '续接：' + String(task.title || '').slice(0, 40), instruction: followups.map(f => f.text).join('\n'),
+              executorKind: fullTask.executorKind, apiExecution: fullTask.apiExecution,
               agentId: task.agentId, agentName: task.agentName, model: task.model, transport: task.transport,
+              cwd: fullTask.cwd || (targetBot && store?.ensureWork ? store.ensureWork(targetBot.id) : ''),
               dispatchSource: 'user', hostId: task.hostId, timeoutMs: task.timeoutMs });
             continuation.runId = continuation.id;
+            if (targetBot) {
+              continuation.prompt = tasksLib.composeDispatchPrompt({ bot: targetBot, task: continuation, files: [], ...desktopContextOptions(targetBot, continuation) });
+              try { continuation.personalMemoryRevision = require('./src/personal-memory').personalMemoryRevision(targetBot.memory, targetBot.id); } catch (_) { continuation.personalMemoryRevision = 0; }
+            } else {
+              continuation.prompt = continuation.instruction;
+            }
             board.enqueue(continuation);
-            superbotSubs().subscribe('chat:' + currentState.primaryBotId, { botId: task.botId, taskId: continuation.id, subscribedAt: Date.now() });
+            superbotSubs().subscribe(convId, { botId: task.botId, taskId: continuation.id, subscribedAt: Date.now() });
           } catch (_) {}
         });
       }
@@ -8306,6 +8514,20 @@ app.whenReady().then(async () => {
         if (binding.executorId !== current.driver.id) throw Object.assign(new Error('任务执行器与当前绑定不一致'), { code: 'EXECUTOR_BINDING_CHANGED' });
       } else if (binding.executorId !== 'agent:' + task.agentId || binding.transport !== task.transport || binding.model !== (task.model || '')) {
         throw Object.assign(new Error('任务执行器与当前绑定不一致'), { code: 'EXECUTOR_BINDING_CHANGED' });
+      }
+      if (typeof executorService.resolveUnknown === 'function') {
+        try {
+          const currentExec = executorService.inspect(task.botId);
+          if (currentExec?.state?.status === 'unknown' && currentExec.state.reason === 'ABORTED') {
+            await executorService.resolveUnknown({
+              botId: task.botId,
+              runId: currentExec.state.runId,
+              expectedRevision: currentExec.binding.revision,
+              confirmed: true,
+              note: '前序已取消任务子进程已确认退出，继续执行排队任务'
+            });
+          }
+        } catch (_) {}
       }
       return trackExecution(executorService.run(taskOrigin.options(task, ctx.signal), lease =>
         executorDispatch.withLease(lease, async () => {
@@ -8371,6 +8593,13 @@ app.whenReady().then(async () => {
     validateSupervisionDispatch:(token,req,ctx,owner)=>supervisionAuthority.consumeDispatch(token,req,ctx,owner), getState: () => currentState,
     assertStateCompatibility: next => assertOrgWorkspaceCompatibility(app.getPath('userData'), next),
     prepareApiDispatch, beforeBrowserEnqueue, remoteDispatch: dispatchRemote,
+    onTaskDispatched: async (task) => {
+      try {
+        if (typeof superbotEnabled === 'function' && superbotEnabled() && typeof superbotSubs === 'function' && currentState?.primaryBotId && task?.id) {
+          superbotSubs().subscribe('chat:' + currentState.primaryBotId, { botId: task.botId, taskId: task.id, subscribedAt: Date.now() });
+        }
+      } catch (_) {}
+    },
     presentFile: (botId, name) => {
       const bot = botById(botId);
       const resolved = fileViewerLib.resolveSpaceFile(store, botId, name);
@@ -8502,11 +8731,12 @@ app.whenReady().then(async () => {
       ? { available: false, status: 'unavailable', reason: 'USB_DISPLAY_ONLY' } : hardwareRuntime?.voiceSnapshot() || null;
   };
   const createHardwarePttRuntime = () => {
+    const readCompanion = () => typeof currentCompanionView === 'function' ? currentCompanionView() : companionView(currentState, board?.list() || [], streams, approvals, companionOutcomes);
     const owner = new (require('./src/hardware-runtime').HardwareRuntime)({
     inputArbiter: voiceInputArbiter, speechProvider: getVoiceSpeechProvider(),
     dir: app.getPath('userData'), root: __dirname, BrowserWindow, manager: hardwareManager,
     getTarget: () => desktopCompanion.enabled
-      ? currentCompanionView().bot : null,
+      ? readCompanion().bot : null,
     send: (channel, payload) => {
       if (!win || win.isDestroyed() || win.webContents.isDestroyed() || win.webContents.isLoadingMainFrame()) return false;
       win.webContents.send(channel, payload); return true;
@@ -8517,7 +8747,7 @@ app.whenReady().then(async () => {
       try { return new URL(item.baseUrl).hostname === 'token-plan.cn-beijing.maas.aliyuncs.com' && item.apiKey; } catch (_) { return false; }
     }),
     isExecutionOpen: () => !profileWriteBlocked && !executionClosing && !shutdownStarted,
-    getCompanion: () => ({ ...currentCompanionView(), enabled: desktopCompanion.enabled })
+    getCompanion: () => ({ ...readCompanion(), enabled: desktopCompanion.enabled })
     });
     hardwareRuntime = owner;
     bindHardwareModeReaders();

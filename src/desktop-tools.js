@@ -132,6 +132,9 @@ class DesktopTools {
       if (checked && typeof checked.then === 'function') fail('浏览器派单前检查必须同步', 'BAD_EXECUTION_GUARD');
     }
     this.board.enqueue(task);
+    if (typeof this.onTaskDispatched === 'function') {
+      try { await this.onTaskDispatched(task, { delegatorId, supervised, ctx }); } catch (_) {}
+    }
     return tasks.publicTask(task);
   }
   async waitTask(id, timeoutMs, signal) {

@@ -371,15 +371,19 @@ class ExecutorService {
       });
       return { ...result, executorReceipt: receipt, executorCheckpoint: after };
     } catch (error) {
+      const knownNoEffect = error?.outcomeUnknown === false && !this.faults.has(botId);
       if (savedRunning) {
         try { this._save(botId, current => {
           if (current.executorState?.runId !== op.runId) throw fail('EXECUTOR_AUTHORITY_CHANGED');
+          if (knownNoEffect) {
+            return { ...current, executorState: { ...current.executorState, status: 'idle', updatedAt: this.now() } };
+          }
           return { ...current, executorState: { ...current.executorState, status: 'unknown',
             reason: error.code || (op.controller.signal.aborted && !op.abortedForFailure ? 'ABORTED' : 'EXECUTOR_FAILED'),
             effectMayHaveStarted: started, updatedAt: this.now() } };
         }); } catch (_) { this.faults.set(botId, 'EXECUTOR_COMMIT_UNKNOWN'); }
       }
-      if (savedRunning || this.faults.has(botId)) {
+      if ((savedRunning && !knownNoEffect) || this.faults.has(botId)) {
         // TaskBoard and Supervisor must not interpret ambiguous execution as
         // an ordinary failure that may automatically launch a new attempt.
         const reported = Object.assign(new Error(error?.message || String(error)), {

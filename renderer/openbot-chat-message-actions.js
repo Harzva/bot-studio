@@ -37,18 +37,23 @@
   function markup(message, index, botId) {
     if (!message || (message.role !== 'user' && message.role !== 'bot')) return '';
     var hasRequestId = !!requestIdFor(message);
+    var canRetry = message.role === 'user' || message.error === true || message.kind === 'error';
+    var isError = message.error === true || message.kind === 'error';
     var more = tr('更多消息操作', 'More message actions');
     var copy = tr('复制', 'Copy');
+    var retryLabel = tr('重试', 'Retry');
     var request = tr('复制请求 ID', 'Copy request ID');
     var canSpeak = message.role === 'bot' && speakable(message) && speechAvailable();
     var speak = tr('朗读', 'Read aloud');
     var menuId = 'chat-message-menu-' + String(index).replace(/[^a-zA-Z0-9_-]/g, '') + '-' + String(botId || '').replace(/[^a-zA-Z0-9_-]/g, '');
     return '<div class="chat-message-actions">'
+      + (isError ? '<button type="button" class="chat-message-retry" data-chat-action="retry" aria-label="' + retryLabel + '" title="' + retryLabel + '">' + retryLabel + '</button>' : '')
       + (canSpeak ? '<button type="button" class="chat-message-speak" data-chat-action="speak" aria-label="' + speak + '" title="' + speak + '">' + speakerIcon() + '</button>' : '')
       + '<button type="button" class="chat-message-more" data-chat-action="toggle" aria-haspopup="menu" aria-expanded="false" aria-label="' + more + '" title="' + more + '" aria-controls="' + menuId + '">'
       + (root.OpenBotIcons ? root.OpenBotIcons.svg('more') : '<span aria-hidden="true">···</span>')
       + '</button><div class="chat-message-menu" id="' + menuId + '" role="menu" hidden>'
       + '<button type="button" role="menuitem" data-chat-action="copy">' + copy + '</button>'
+      + (canRetry ? '<button type="button" role="menuitem" data-chat-action="retry">' + retryLabel + '</button>' : '')
       + (hasRequestId ? '<button type="button" role="menuitem" data-chat-action="copy-request-id">' + request + '</button>' : '')
       + '</div></div>';
   }
@@ -102,6 +107,14 @@
         event.preventDefault();
         if (control.getAttribute('aria-expanded') === 'true') closeActions(actions, false);
         else openActions(actions, false);
+        return;
+      }
+      if (action === 'retry') {
+        event.preventDefault();
+        var retryNode = control.closest('.msg[data-chat-index]');
+        var retryMsg = retryNode && typeof options.resolveMessage === 'function' ? options.resolveMessage(retryNode) : null;
+        closeActions(actions, false);
+        if (retryMsg && typeof options.onRetry === 'function') options.onRetry(retryMsg, retryNode);
         return;
       }
       if (action !== 'copy' && action !== 'copy-request-id') return;

@@ -8,11 +8,50 @@
   function create(input,options){
     options=options||{};
     var drafts=new Map(),valid=null,owner=null,target=null,shown=true,composing=false,settling=false,compositionEpoch=0;
-    var generation=0,layoutEpoch=0,pendingLayout=null,selectionProtected=false,externalFocus=false;
+    var generation=0,layoutEpoch=0,pendingLayout=null,selectionProtected=false,externalFocus=false,internalSelection=false;
+    var hasCustomDefer=typeof options.defer==='function';
     var defer=options.defer||function(fn){if(typeof requestAnimationFrame==='function')requestAnimationFrame(fn);else setTimeout(fn,0);};
+    var storage=options.storage||null,storageKey=options.storageKey||'openbot.composerDrafts.v1';
+    function loadStoredDrafts(){
+      if(!storage||typeof storage.getItem!=='function')return {};
+      try{var raw=storage.getItem(storageKey);return raw?JSON.parse(raw)||{}:{};}catch(_){return {};}
+    }
+    var persisted=loadStoredDrafts();
+    function saveStoredDrafts(){
+      if(!storage||typeof storage.setItem!=='function')return;
+      try{
+        var out={};
+        drafts.forEach(function(rec,k){
+          if(rec&&rec.snapshot&&rec.snapshot.value){
+            out[k]={value:rec.snapshot.value,start:rec.snapshot.start,end:rec.snapshot.end,direction:rec.snapshot.direction||'none',scrollTop:rec.snapshot.scrollTop||0};
+          }
+        });
+        storage.setItem(storageKey,JSON.stringify(out));
+      }catch(_){}
+    }
+    var origSetSelectionRange=typeof input.setSelectionRange==='function'?input.setSelectionRange.bind(input):null;
+    if(origSetSelectionRange){
+      input.setSelectionRange=function(start,end,direction){
+        origSetSelectionRange(start,end,direction);
+        if(!internalSelection&&allowed(owner)&&shown&&!composing&&!settling){
+          selectionProtected=false;externalFocus=false;cancelLayout();remember(true);
+        }
+      };
+    }
     function empty(){return {value:'',start:0,end:0,direction:'none',scrollTop:0};}
     function allowed(key){return key!==null&&(!valid||valid.has(key));}
-    function entry(key){if(!drafts.has(key))drafts.set(key,{generation:++generation,revision:0,snapshot:empty()});return drafts.get(key);}
+    function entry(key){
+      if(!drafts.has(key)){
+        var saved=persisted&&persisted[key]&&typeof persisted[key].value==='string'
+          ?{value:persisted[key].value,start:typeof persisted[key].start==='number'?persisted[key].start:persisted[key].value.length,
+            end:typeof persisted[key].end==='number'?persisted[key].end:persisted[key].value.length,
+            direction:persisted[key].direction||'none',scrollTop:persisted[key].scrollTop||0}
+          :empty();
+        if(persisted)delete persisted[key];
+        drafts.set(key,{generation:++generation,revision:0,snapshot:saved});
+      }
+      return drafts.get(key);
+    }
     function read(){
       var value=String(input.value||'');
       return {value:value,start:typeof input.selectionStart==='number'?input.selectionStart:value.length,
@@ -33,14 +72,16 @@
         snapshot.direction=pendingLayout.snapshot.direction;snapshot.scrollTop=pendingLayout.snapshot.scrollTop;
       }
       if(record.snapshot.value!==snapshot.value)record.revision++;
-      record.snapshot=snapshot;
+      record.snapshot=snapshot;saveStoredDrafts();
     }
     function cancelLayout(){layoutEpoch++;pendingLayout=null;}
     function layout(snapshot){
       cancelLayout();var ticket=layoutEpoch,key=owner,record=key===null?null:entry(key);
       function apply(){
         if(options.resize)options.resize();
-        try{input.setSelectionRange(snapshot.start,snapshot.end,snapshot.direction);}catch(error){}
+        internalSelection=true;
+        try{if(origSetSelectionRange)origSetSelectionRange(snapshot.start,snapshot.end,snapshot.direction);else input.setSelectionRange(snapshot.start,snapshot.end,snapshot.direction);}catch(error){}
+        internalSelection=false;
         input.scrollTop=snapshot.scrollTop;
       }
       apply();pendingLayout={epoch:ticket,key:key,snapshot:snapshot};
@@ -66,15 +107,19 @@
     }
     function reconcile(keys){
       valid=new Set((keys||[]).map(String));
-      drafts.forEach(function(record,key){if(!valid.has(key))drafts.delete(key);});
+      drafts.forEach(function(record,key){if(!valid.has(key)){drafts.delete(key);if(persisted)delete persisted[key];}});
       if(owner!==null&&!valid.has(owner)){
         // Do not capture a deleted Bot's mounted text back into the Map.
         // An in-flight IME keeps its commit barrier, with no owner to save to.
         owner=null;cancelLayout();input.value='';
-        try{input.setSelectionRange(0,0);}catch(error){}input.scrollTop=0;
+        internalSelection=true;
+        try{if(origSetSelectionRange)origSetSelectionRange(0,0);else input.setSelectionRange(0,0);}catch(error){}
+        internalSelection=false;
+        input.scrollTop=0;
         if(options.resize)options.resize();
       }
       if(target!==null&&!valid.has(target))target=null;
+      saveStoredDrafts();
     }
     function ready(key){return shown&&key!==null&&key!==undefined&&!composing&&!settling&&owner===String(key)&&owner===target;}
     // Read-only ownership metadata for the explicitly enabled display bridge.
@@ -88,7 +133,7 @@
     function take(key){
       if(!ready(key))return null;
       remember();var record=entry(owner),snapshot=record.snapshot;
-      record.revision++;record.snapshot=empty();write(record.snapshot);
+      record.revision++;record.snapshot=empty();saveStoredDrafts();write(record.snapshot);
       return {key:owner,generation:record.generation,revision:record.revision,snapshot:snapshot};
     }
     function restore(lease){
@@ -98,14 +143,14 @@
       // Re-adding the same Bot ID creates a new generation. Old async leases
       // cannot match it, nor a later edit/send that happens to be empty again.
       if(record.generation!==lease.generation||record.revision!==lease.revision||record.snapshot.value!=='')return false;
-      record.revision++;record.snapshot=lease.snapshot;
+      record.revision++;record.snapshot=lease.snapshot;saveStoredDrafts();
       if(owner===lease.key&&!composing&&!settling)write(record.snapshot);
       return true;
     }
     input.addEventListener('input',function(){
       cancelLayout();selectionProtected=false;externalFocus=false;
       if(!allowed(owner))return;
-      var record=entry(owner);record.revision++;record.snapshot=read();
+      var record=entry(owner);record.revision++;record.snapshot=read();saveStoredDrafts();
     });
     function editorIntent(){selectionProtected=false;externalFocus=false;cancelLayout();}
     input.addEventListener('pointerdown',editorIntent);
@@ -149,9 +194,11 @@
     });
     input.addEventListener('compositionend',function(){
       composing=false;settling=true;var epoch=++compositionEpoch;
+      function finish(){if(epoch!==compositionEpoch||composing)return;remember();settling=false;mount();}
+      if(!hasCustomDefer&&owner!==target){finish();return;}
       // Native IMEs may deliver their final input after compositionend. Keep
       // the old DOM owner until that commit has had a chance to arrive.
-      defer(function(){if(epoch!==compositionEpoch||composing)return;remember();settling=false;mount();});
+      defer(finish);
     });
     return {bind:bind,reconcile:reconcile,ready:ready,take:take,restore:restore,remember:remember,inspect:inspect};
   }

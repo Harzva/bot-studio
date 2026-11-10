@@ -4271,6 +4271,8 @@ function selectVisibleBot(id){
   var projection = botScopeProjection();
   if (projection.mode === 'jarvis' && state.view !== 'board' && id !== state.primaryBotId){ openOrgDrawer(); return false; }
   if (projection.mode === 'space' && projection.visibleBotIds.indexOf(id) < 0) return false;
+  var chatInput = $('#chat-input');
+  if (chatInput && document.activeElement === chatInput) chatInput.blur();
   leaveSidebarChat();
   // Selecting a Bot is navigation. A perspective-only switch keeps the detail
   // open; an explicit native Bot selection returns to its original workspace.
@@ -4282,6 +4284,7 @@ function selectVisibleBot(id){
   if (state.view === 'board') window.OpenBotBoard.focusBot(id);
   return true;
 }
+function selectBot(id){ return selectVisibleBot(id); }
 
 function headerBotSwitcher(){
   if (state.view !== 'chat' || state.botMode !== 'jarvis' || state.bots.length < 2) return '';
@@ -4743,9 +4746,9 @@ function openBotAppearance(id, anchor){
 function scrollChat(){ window.OpenBotChatLayout.followLatest(); }
 
 function metaBits(model, usage, ctx){
-  if (state.showToolDetails !== true) return [];
   if (!model) return [];
   var bits = [modelLabel(model)];
+  if (state.showToolDetails !== true) return bits;
   if (usage && usage.total_tokens) bits.push(usage.total_tokens + ' tokens');
   if (ctx && ctx.tokens) bits.push(tr("上下文 ", "Context ") + ctx.tokens + ' tokens');
   return bits;
@@ -4963,6 +4966,7 @@ function renderChat(){
     var messageActions = window.OpenBotChatMessageActions
       ? window.OpenBotChatMessageActions.markup(m,index,b.id) : '';
     if (m.role === 'user') return '<div class="msg user" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'"><div class="msg-body">'+esc(m.text)+'</div>'+messageActions+'</div>';
+    if (m.role === 'error' || m.error === true) return '<div class="msg error" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'" role="status"><div class="msg-body">'+esc(m.text)+'</div>'+messageActions+'</div>';
     var bits = metaBits(m.model, m.usage, m.ctx);
     if (state.showToolDetails === true && m.kind === 'task') bits.unshift(tr("派单 · ", "Delegation · ") + (m.agent || tr("执行层", "Executor")));
     if (state.showToolDetails === true && m.look) bits.unshift(tr("看一眼", "Inspect") + (m.shotAt ? ' · ' + timeAgo(m.shotAt) + tr("的屏幕", "'s screen") : ''));
@@ -4972,7 +4976,7 @@ function renderChat(){
   Array.prototype.forEach.call(box.querySelectorAll('.msg[data-chat-index]'), function(node){
     var index = Number(node.dataset.chatIndex);
     var message = b.messages[index];
-    if (!message || message.role === 'user') return;
+    if (!message || message.role === 'user' || message.role === 'error' || message.error === true) return;
     fillMessageBody(node, message.text, message.role === 'bot' || message.role === 'assistant');
   });
   Array.prototype.forEach.call(box.querySelectorAll('[data-view-msg-file]'), function(x){
@@ -5064,7 +5068,7 @@ function appendToolUi(b, target){
     var owner = entry.bot;
     var req = entry.req;
     var card = document.createElement('div');
-    card.className = 'tool-approval ' + (req.state && req.state !== 'pending' ? 'done' : 'pending');
+    card.className = 'tool-approval tool-approval-card ' + (req.state && req.state !== 'pending' ? 'done' : 'pending');
     card.dataset.approvalId = req.id;
     card.dataset.approvalBot = owner.id;
     var stateText = req.state === 'allowed' ? tr("已允许", "Allowed") : req.state === 'denied' ? tr("已拒绝", "Denied") : req.state === 'cancelled' ? tr("已停止", "Stopped") : '';
@@ -5084,7 +5088,7 @@ function appendToolUi(b, target){
       + (isAppDemoApproval ? renderAppDemoApprovalReview(appDemoContract) : '')
       + (approvalRisk ? ("<div class=\"tool-approval-risk\">" + tr("风险：", "Risk: "))+esc(approvalRisk)+'</div>' : '')
       + (argsText ? ("<details class=\"tool-approval-details\" open><summary>" + tr("查看本次参数", "View parameters") + "</summary><pre>")+esc(argsText)+'</pre></details>' : '')
-      + (stateText ? '<div class="tool-approval-result">'+esc(stateText)+resultText+'</div>' : '<div class="tool-approval-actions"><button class="btn primary" data-approval-allow="'+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+("\">" + tr("允许一次", "Allow once") + "</button><button class=\"btn\" data-approval-deny=\"")+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+("\">" + tr("拒绝", "Deny") + "</button><button class=\"btn danger\" data-approval-stop=\"")+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+'" data-approval-task="'+esc(approvalTaskId)+("\">" + tr("停止本轮", "Stop this run") + "</button></div>"));
+      + (stateText ? '<div class="tool-approval-result">'+esc(stateText)+resultText+'</div>' : '<div class="tool-approval-actions"><button class="btn primary tool-approval-approve" data-approval-allow="'+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+("\">" + tr("允许一次", "Allow once") + "</button><button class=\"btn tool-approval-reject\" data-approval-deny=\"")+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+("\">" + tr("拒绝", "Deny") + "</button><button class=\"btn danger tool-approval-stop\" data-approval-stop=\"")+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+'" data-approval-task="'+esc(approvalTaskId)+("\">" + tr("停止本轮", "Stop this run") + "</button></div>"));
     box.appendChild(card);
   });
   var eventOwners = [b];
@@ -5415,10 +5419,10 @@ function activateCorrectionDraft(botId, streamId){
   syncBrainActivity(); updateActiveBusy(); refreshBoard();
 }
 
-function queueCorrection(bot, previous, text, composerLease){
+function queueCorrection(bot, previous, text, composerLease, userMessage){
   var ctx = CTX.assemble(bot,modelContextOptions(bot));
   var streamId = 'st_' + now().toString(36) + Math.random().toString(36).slice(2,8);
-  var draft = {previous:previous,activated:false,composerLease:composerLease,next:{id:streamId,botId:bot.id,text:'',node:null,typing:null,startedAt:now(),phase:'thinking',queuedCorrection:true,computerUse:previous.computerUse}};
+  var draft = {previous:previous,activated:false,composerLease:composerLease,userMessage:userMessage,next:{id:streamId,botId:bot.id,text:'',node:null,typing:null,startedAt:now(),phase:'thinking',queuedCorrection:true,computerUse:previous.computerUse}};
   correctionDrafts[bot.id] = draft;
   boardNotices[bot.id] = tr("正在保存更正", "Saving correction");
   if (state.activeId === bot.id) renderPendingStatus(previous);
@@ -5426,10 +5430,32 @@ function queueCorrection(bot, previous, text, composerLease){
   draft.request = flush().then(function(result){
     if (correctionDrafts[bot.id] !== draft) return null;
     if (result && result.ok === false) throw new Error(result.message || tr("状态保存失败", "State save failed"));
-    draft.dispatched = true;
-    return bridge.steerChat({streamId:streamId,requestId:streamId,expectedStreamId:previous.id,
-      sourceMessageId:(bot.messages.slice().reverse().find(function(m){return m.role==='user';})||{}).id,
-      messages:ctx.messages,botId:bot.id,...(previous.computerUse ? {computerUse:previous.computerUse} : {})});
+    var preStop = Promise.resolve();
+    if (bridge && typeof bridge.inspectExecutor === 'function' && typeof bridge.resolveExecutor === 'function' && (bridge.llmStop || bridge.abort)){
+      preStop = Promise.resolve(bridge.llmStop ? bridge.llmStop(previous.id) : bridge.abort(previous.id)).then(function(stopRec){
+        if (stopRec && typeof stopRec.partialText === 'string' && stopRec.partialText.trim() && !String(previous.text || '').trim()){
+          previous.text = stopRec.partialText;
+        }
+        return bridge.inspectExecutor(bot.id);
+      }).then(function(st){
+        if (st && st.state && st.state.status === 'unknown' && st.state.reason === 'ABORTED'){
+          return bridge.resolveExecutor({
+            botId: bot.id,
+            runId: st.state.runId,
+            expectedRevision: st.binding.revision,
+            confirmed: true,
+            note: '中途更正自动收尾上一轮并继续'
+          });
+        }
+      }).catch(function(){});
+    }
+    return preStop.then(function(){
+      if (correctionDrafts[bot.id] !== draft) return null;
+      draft.dispatched = true;
+      return bridge.steerChat({streamId:streamId,requestId:streamId,expectedStreamId:previous.id,
+        sourceMessageId:(bot.messages.slice().reverse().find(function(m){return m.role==='user';})||{}).id,
+        messages:ctx.messages,botId:bot.id,...(previous.computerUse ? {computerUse:previous.computerUse} : {})});
+    });
   }).then(function(result){
     if (!result) return;
     if (result.ok === false) throw new Error(result.message || tr("更正未能接收", "Correction was not accepted"));
@@ -5440,6 +5466,14 @@ function queueCorrection(bot, previous, text, composerLease){
     if (draft.activated) { failPending(error.message || tr("更正未能接续", "Couldn't continue with the correction"),bot.id,streamId); return; }
     if (correctionDrafts[bot.id] !== draft) return;
     delete correctionDrafts[bot.id];
+    if (draft.userMessage && bot && Array.isArray(bot.messages)){
+      var uIdx = bot.messages.indexOf(draft.userMessage);
+      if (uIdx >= 0){
+        bot.messages.splice(uIdx, 1);
+        save();
+        if (state.activeId === bot.id) renderChat();
+      }
+    }
     boardNotices[bot.id] = tr("更正未接收，上一轮状态未改变：", "Correction wasn't accepted; the previous run is unchanged: ")+(error.message || tr("请重试", "Please retry"));
     if (draft.composerLease && personalComposer) personalComposer.restore(draft.composerLease);
     if (state.activeId === bot.id) renderPendingStatus(previous);
@@ -5453,7 +5487,10 @@ function setBusy(pending){
   var busy = !!pending;
   var feedback = pendingStatusFeedback(pending);
   var stopping = !!(pending && (pending.stopping || pending.stopUnconfirmed));
-  btn.classList.toggle('stop', busy);
+  var input = $('#chat-input');
+  var hasDraft = !!(input && String(input.value || '').trim());
+  var showStop = busy && (stopping || !hasDraft);
+  btn.classList.toggle('stop', showStop);
   // 按钮本身是白色圆形箭头（CSS 画），文字只留给读屏与提示。
   // 停止请求尚未确认时仍保持 stop affordance，避免把未确认误报成空闲。
   if (!busy){
@@ -5463,11 +5500,13 @@ function setBusy(pending){
     var stopLabel = pending.stopUnconfirmed ? tr("停止未确认，等待执行器退出", "Stop unconfirmed; waiting for the executor to exit") : tr("正在停止，等待执行器退出", "Stopping; waiting for the executor to exit");
     btn.setAttribute('aria-label', stopLabel);
     btn.setAttribute('title', pending.stopUnconfirmed ? stopLabel+tr("（Esc 可重试）", " (Esc to retry)") : stopLabel+tr("；请稍候", "; please wait"));
+  } else if (hasDraft){
+    btn.setAttribute('aria-label', tr("发送更正", "Send correction"));
+    btn.setAttribute('title', tr("发送更正（Enter）；按 Esc 停止当前轮", "Send correction (Enter); press Esc to stop current turn"));
   } else {
     btn.setAttribute('aria-label', tr("停止生成", "Stop generating"));
     btn.setAttribute('title', tr("停止生成（Esc）", "Stop generating (Esc)")+(feedback.text ? tr("；", "; ")+feedback.text : tr("；输入更正后按 Enter 发送", "; enter a correction and press Enter to send")));
   }
-  var input = $('#chat-input');
   if (input){
     input.disabled = false;
     if (busy){
@@ -5601,14 +5640,19 @@ function failPending(message, botId, expectedStreamId){
   syncBrainActivity();
   updateActiveBusy();
   if (!cur) { toast(message); return; }
-  boardNotices[cur.botId] = tr("调用失败：", "Request failed: ") + message;
+  var errText = tr("调用失败：", "Request failed: ") + message;
+  boardNotices[cur.botId] = errText;
+  var bot = botById(cur.botId);
+  if (bot && Array.isArray(bot.messages)){
+    bot.messages.push({ id:'msg_err_'+now().toString(36)+'_'+Math.random().toString(36).slice(2,7), role:'error', error:true, text:errText, ts:now() });
+    save();
+  }
   refreshBoard();
   if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
   clearPendingStatus(cur);
   if (cur.node && cur.node.parentNode) cur.node.parentNode.removeChild(cur.node);
   if (state.activeId === cur.botId) {
-    var d = appendMsg('error', tr("调用失败：", "Request failed: ") + message);
-    if (d) d.classList.remove('user');
+    renderChat();
   }
   toast(message);
 }
@@ -5625,11 +5669,23 @@ function sendMessage(){
 
 window.OpenBotRoomRecordingSend = function(botId,text,composerLease,metadata) { return sendBotMessage(botId,text,composerLease,metadata); };
 function sendBotMessage(botId,value,composerLease,attachment,hardwareTicketId){
-  var bot = botById(botId), text = String(value || '').trim();
+  var rawValue = String(value || '');
+  var trimmedRight = rawValue.replace(/[\s\uFEFF\xA0]+$/, '');
+  var text = trimmedRight.trim() ? trimmedRight : '';
+  var bot = botById(botId);
   var previous = pendingFor(botId);
   if (!text || !bot) return false;
   if (hardwareTicketId && (previous || !botLive(bot))) {
     toast(previous ? tr('当前 Bot 仍在处理其他任务，请结束后再按住说话。', 'This Bot is still working on another task. Try again when it finishes.') : tr('当前 Bot 尚未接入模型，请先完成连接。', 'Connect this Bot to a model first.'));
+    return false;
+  }
+  if (!previous && !botLive(bot)) {
+    showNoEngineNotice(bot);
+    return false;
+  }
+  var byteLen = typeof Blob === 'function' ? new Blob([text]).size : text.length * 3;
+  if (byteLen > 2 * 1024 * 1024) {
+    toast(tr("本轮消息过大（超过 2 MB 上限），已保留草稿，请精简后再发送。", "Message exceeds the 2 MB limit. Your draft has been kept; shorten it before sending."));
     return false;
   }
   if (previous && (previous.stopping || previous.stopUnconfirmed || correctionDrafts[botId])) { toast(tr("正在保存或停止，请稍候", "Saving or stopping; please wait")); return false; }
@@ -5664,7 +5720,7 @@ function sendBotMessage(botId,value,composerLease,attachment,hardwareTicketId){
     if (userBubble) userBubble.dataset.chatIndex = String(chatIndex);
   }
   if (state.activeId === botId && appObservationUi) appObservationUi.renderHistory(bot);
-  if (previous) queueCorrection(bot,previous,text,composerLease);
+  if (previous) queueCorrection(bot,previous,text,composerLease,userMessage);
   else if (botLive(bot)) startReal(bot, text, hardwareTicketId);
   else showNoEngineNotice(bot);
   refreshBoard();
@@ -5752,6 +5808,9 @@ async function stopStreamingFor(botId, silent){
     } catch(error){
       primaryError = error;
     }
+    if (receipt && typeof receipt.partialText === 'string' && receipt.partialText.trim() && !String(cur.text || '').trim()){
+      cur.text = receipt.partialText;
+    }
     if (primaryError) stopErrors.push(tr("旧轮：", "Previous run: ")+(primaryError.message || String(primaryError)));
     else if (!stopReceiptConfirmed(receipt)) stopErrors.push(stopReceiptError(receipt, tr("旧轮", "Previous run")));
     // A queued correction may have been durably accepted while its ack was
@@ -5791,12 +5850,27 @@ async function stopStreamingFor(botId, silent){
     canceled: false,
     notice: tr("已停止生成", "Generation stopped")
   });
+  if (bridge && typeof bridge.inspectExecutor === 'function' && typeof bridge.resolveExecutor === 'function'){
+    try {
+      var execSt = await bridge.inspectExecutor(botId);
+      if (execSt && execSt.state && execSt.state.status === 'unknown' && execSt.state.reason === 'ABORTED'){
+        await bridge.resolveExecutor({
+          botId: botId,
+          runId: execSt.state.runId,
+          expectedRevision: execSt.binding.revision,
+          confirmed: true,
+          note: '用户主动停止当前对话回合'
+        });
+      }
+    } catch(_){}
+  }
 }
 
 /* ---------- 摘要（滚动折叠） ---------- */
 function maybeSummarize(bot){
   // 完成事件可能来自后台 bot；按该 bot 的 profile 判断，避免切换会话后漏掉摘要。
   if (!bot || !botLive(bot)) return;
+  if (!Array.isArray(bot.messages) || bot.messages.length <= 64) return;
   var c = CTX.assemble(bot,modelContextOptions(bot));
   if (!c.stats.needsSummary) return;
   var slice = bot.messages.slice(c.stats.covered, c.stats.splitAt)
@@ -7867,6 +7941,7 @@ function queuedApprovalTaskId(req){
 }
 
 function taskStatusLabel(t){
+  if (t && t.cancelPending) return t.statusText || tr("停止中…", "Stopping…");
   var labels = { queued:tr("排队中", "Queued"), running:tr("执行中", "Running"), done:tr("已完成", "Completed"), failed:tr("失败", "Failed"), canceled:tr("已取消", "Canceled"), interrupted:tr("已中断", "Interrupted") };
   return labels[t && t.status] || (t && t.statusText) || (t && t.status) || tr("等待", "Waiting");
 }
@@ -8000,7 +8075,11 @@ function refreshTaskStrip(){
   el.classList.remove('hidden');
   var runningCount=act.filter(function(t){return t.status==='running';}).length;
   var queuedCount=act.filter(function(t){return t.status==='queued';}).length;
-  var label=runningCount ? runningCount+tr("个任务进行中", " tasks running") : queuedCount ? queuedCount+tr("个任务排队中", " tasks queued") : act.length+tr("个任务处理中", " tasks processing");
+  var label=(runningCount && queuedCount)
+    ? (runningCount+tr("个任务进行中 · ", " running · ")+queuedCount+tr("个排队中", " queued"))
+    : runningCount ? runningCount+tr("个任务进行中", " tasks running")
+    : queuedCount ? queuedCount+tr("个任务排队中", " tasks queued")
+    : act.length+tr("个任务处理中", " tasks processing");
   var latest=act.slice().sort(function(a,b){return Number(b.updatedAt||b.startedAt||0)-Number(a.updatedAt||a.startedAt||0);})[0];
   var owner=latest && botById(latest.botId), latestText=latest ? taskMetaLabel(latest,owner && owner.id!==b.id?owner.name:tr("执行层", "Executor")) : '';
   var route=latest && interactions.byTask[latest.id] ? '<span class="bot-task-route" aria-hidden="true">'+window.OpenBotAvatars.markup(b.avatar,safeColor(b.color),{size:'task-peer',pose:'idle'})+'</span>' : '<span class="ti-dot"></span>';
@@ -8020,8 +8099,30 @@ function refreshTaskStrip(){
     });
   });
   Array.prototype.forEach.call(el.querySelectorAll('[data-task-expand-bot]'),function(btn){
-    btn.addEventListener('click',function(){orgTab='tasks';orgTaskView='list';openOrgDrawer();});
+    btn.addEventListener('click',function(){
+      window.__orgTaskFilterBotId = btn.dataset.taskExpandBot || b.id;
+      orgTab='tasks';orgTaskView='list';openOrgDrawer();
+    });
   });
+}
+
+var taskModalEpoch = 0;
+var taskModalBotId = '';
+var taskModalRequestId = '';
+var submitTaskBusy = false;
+var taskDraftsByBot = Object.create(null);
+
+function saveCurrentTaskModalDraft(){
+  if (!taskModalBotId) return;
+  var titleEl = $('#task-title'), instEl = $('#task-instruction'), filesBox = $('#task-files'), sel = $('#task-agent');
+  if (!titleEl || !instEl) return;
+  var checked = filesBox ? Array.prototype.map.call(filesBox.querySelectorAll('input:checked'), function(i){ return i.value; }) : [];
+  taskDraftsByBot[taskModalBotId] = {
+    title: titleEl.value || '',
+    instruction: instEl.value || '',
+    attach: checked,
+    agentId: sel ? (sel.value || '') : ''
+  };
 }
 
 function openTaskModal(){
@@ -8041,11 +8142,15 @@ function openTaskModal(){
     toast(botHasAgent(b) ? tr("当前只能对话规划；需配置 API 主脑后才能派单", "Chat and planning are available. Configure an API Main Bot to delegate.") : tr("当前只能对话规划；先在主 bot 设置里开启工具执行", "Chat and planning are available. Enable tools in Main Bot settings to delegate."));
     return;
   }
+  var modalEpoch = ++taskModalEpoch;
+  taskModalBotId = b.id;
+  taskModalRequestId = 'treq_' + now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+  var savedDraft = taskDraftsByBot[b.id] || { title: '', instruction: '', attach: [], agentId: '' };
   rememberFocus();
   if (moreMenuOpen){ modalFocus = $('#btn-more'); setMoreMenu(false, false); }
   $('#task-mask').classList.remove('hidden');
-  $('#task-title').value = '';
-  $('#task-instruction').value = '';
+  $('#task-title').value = savedDraft.title || '';
+  $('#task-instruction').value = savedDraft.instruction || '';
   $('#task-start').disabled = true;
   $('#task-options').open = false;
   $('#task-note').textContent = tr("跑在这个 bot 自己的工作目录下，结果回写会话，结论进记忆。", "Runs in this Bot's own working directory. Results return to chat and conclusions go into memory.");
@@ -8053,14 +8158,23 @@ function openTaskModal(){
   var sel = $('#task-agent');
   var filesBox = $('#task-files');
   var mine = (b.files || []);
+  var savedAttach = Array.isArray(savedDraft.attach) ? savedDraft.attach : [];
   filesBox.innerHTML = mine.length
     ? mine.map(function(f){
-        return '<label class="task-file"><input type="checkbox" value="'+esc(f.name)+'">'+esc(f.name)+'</label>';
+        var isChecked = savedAttach.indexOf(f.name) >= 0;
+        return '<label class="task-file'+(isChecked?' on':'')+'"><input type="checkbox" value="'+esc(f.name)+'"'+(isChecked?' checked':'')+'>'+esc(f.name)+'</label>';
       }).join('')
     : ("<span class=\"cfg-note\">" + tr("这个 bot 的空间里还没有文件", "No files in this Bot's Space yet") + "</span>");
   Array.prototype.forEach.call(filesBox.querySelectorAll('.task-file input'), function(inp){
     inp.addEventListener('change', function(){
+      var checkedCount = filesBox.querySelectorAll('.task-file input:checked').length;
+      if (checkedCount > 20){
+        inp.checked = false;
+        toast(tr("单次派单最多勾选 20 个附件", "You can attach at most 20 files per task"));
+        return;
+      }
       inp.parentNode.classList.toggle('on', inp.checked);
+      saveCurrentTaskModalDraft();
     });
   });
   window.OpenBotDialogs.taskOptions();
@@ -8079,24 +8193,38 @@ function openTaskModal(){
   if (taskAgentLabel) taskAgentLabel.textContent = tr("执行者", "Executor");
   sel.disabled = false;
 
-  var defaultId = botHasAgent(b) ? b.agent.id : '';
+  var isApiBot = !botHasAgent(b) && !/^agui:/.test((b.executorBinding && b.executorBinding.executorId) || b.harness || '');
+  var defaultId = savedDraft.agentId || (botHasAgent(b) ? b.agent.id : (isApiBot ? 'bound:api' : ''));
   sel.innerHTML = ("<option value=\"\">" + tr("正在探测 PATH…", "Checking PATH…") + "</option>");
   if (bridge.listAgents){
     bridge.listAgents().then(function(r){
+      if (modalEpoch !== taskModalEpoch || taskModalBotId !== b.id) return;
       var installed = (r && r.ok ? r.agents : []).filter(function(a){ return a.installed; });
-      if (!installed.length){
+      var opts = [];
+      if (isApiBot){
+        var apiPick = (defaultId === 'bound:api' || !defaultId) ? ' selected' : '';
+        opts.push('<option value="bound:api"'+apiPick+'>'+esc(tr("当前绑定 API 模型 · ", "Bound API model · ") + (b.model || providerModelForBot(b) || 'API'))+'</option>');
+      } else if (botHasAgent(b) && !installed.some(function(a){ return a.id === b.agent.id; })){
+        opts.push('<option value="" selected disabled>'+esc(tr("当前绑定执行器不可用：", "Bound executor unavailable: ") + (b.agent.name || b.agent.id))+'</option>');
+      }
+      installed.forEach(function(a){
+        var pick = (a.id === defaultId) ? ' selected' : '';
+        opts.push('<option value="'+esc(a.id)+'"'+pick+'>'+esc(a.name)+(a.vendor ? ' · '+esc(a.vendor) : '')+(a.version ? ' · v'+esc(a.version) : '')+'</option>');
+      });
+      if (!opts.length){
         sel.innerHTML = ("<option value=\"\">" + tr("没检测到本机智能体", "No local agents detected") + "</option>");
         $('#task-start').disabled = true;
         $('#task-note').textContent = tr("PATH 里没找到可用的智能体。先打开「智能体工作空间」看看本机装了什么。", "No available agents found in PATH. Open Local agents to see what's installed.");
         return;
       }
-      sel.innerHTML = installed.map(function(a){
-        var pick = (a.id === defaultId) ? ' selected' : '';
-        return '<option value="'+esc(a.id)+'"'+pick+'>'+esc(a.name)+(a.vendor ? ' · '+esc(a.vendor) : '')+(a.version ? ' · v'+esc(a.version) : '')+'</option>';
-      }).join('');
-      $('#task-start').disabled = false;
-      $('#task-note').textContent = tr("在这个 Bot 的独立工作区执行，结果回到对话，结论存入记忆。", "Runs in this Bot's separate working directory. Results return to chat and conclusions go into memory.");
+      sel.innerHTML = opts.join('');
+      var hasValidSelection = !!sel.value;
+      $('#task-start').disabled = !hasValidSelection;
+      $('#task-note').textContent = hasValidSelection
+        ? tr("在这个 Bot 的独立工作区执行，结果回到对话，结论存入记忆。", "Runs in this Bot's separate working directory. Results return to chat and conclusions go into memory.")
+        : tr("当前绑定的本机智能体未安装或不可用，请先修复或切换其他可用执行器。", "The bound local agent is not installed or unavailable. Repair it or select another available executor.");
     }).catch(function(e){
+      if (modalEpoch !== taskModalEpoch || taskModalBotId !== b.id) return;
       sel.innerHTML = ("<option value=\"\">" + tr("探测失败", "Detection failed") + "</option>");
       $('#task-start').disabled = true;
       $('#task-note').textContent = tr("探测失败：", "Detection failed: ") + ((e && e.message) || e);
@@ -8105,36 +8233,75 @@ function openTaskModal(){
   $('#task-instruction').focus();
 }
 
-function closeTaskModal(){ $('#task-mask').classList.add('hidden'); restoreFocus($('#btn-more')); }
+function closeTaskModal(clearDraft){
+  if (clearDraft === true && taskModalBotId) delete taskDraftsByBot[taskModalBotId];
+  else saveCurrentTaskModalDraft();
+  taskModalEpoch++;
+  $('#task-mask').classList.add('hidden');
+  restoreFocus($('#btn-more'));
+}
 
 function submitTask(){
+  if (submitTaskBusy) return;
   var b = activeBot();
   if (!b || !bridge || !bridge.dispatchTask) return;
+  var submitEpoch = taskModalEpoch;
+  var targetBotId = taskModalBotId || b.id;
+  var reqId = taskModalRequestId || ('treq_' + now().toString(36) + '_' + Math.random().toString(36).slice(2, 8));
   var agentId = $('#task-agent').value;
   var remoteLocation = b.executionLocation === 'node';
   var title = $('#task-title').value.trim();
   var instruction = $('#task-instruction').value.trim();
   if (!remoteLocation && !agentId){ toast(tr("没有可用的执行者", "No executor available")); return; }
   if (!instruction){ toast(tr("写清要它做什么", "Describe what it should do")); $('#task-instruction').focus(); return; }
+  if (instruction.length > 24000){
+    toast(tr("任务指令超出上限（最多 24000 字），请精简后再派发", "Task instruction exceeds the 24,000-character limit. Shorten it before delegating."));
+    $('#task-instruction').focus();
+    return;
+  }
   var attach = Array.prototype.map.call(
     $('#task-files').querySelectorAll('input:checked'),
     function(i){ return i.value; }
   );
+  if (attach.length > 20){
+    toast(tr("单次派单最多附加 20 个文件", "You can attach at most 20 files per task"));
+    return;
+  }
+  var currentBot = botById(targetBotId) || b;
+  var currentFiles = Array.isArray(currentBot && currentBot.files) ? currentBot.files : [];
+  for (var ai = 0; ai < attach.length; ai++){
+    var fname = attach[ai];
+    if (!currentFiles.some(function(f){ return f && f.name === fname; })){
+      toast(tr("所选附件已不存在：", "Selected attachment no longer exists: ") + fname);
+      return;
+    }
+  }
+  submitTaskBusy = true;
   var btn = $('#task-start');
   btn.disabled = true;
   btn.textContent = tr("派出中…", "Delegating…");
   bridge.dispatchTask({
-    botId: b.id, executionLocation: remoteLocation ? 'node' : 'local', agentId: remoteLocation ? '' : agentId, title: title || truncate(instruction, 20),
-    instruction: instruction, attach: attach
+    botId: targetBotId,
+    requestId: reqId,
+    executionLocation: remoteLocation ? 'node' : 'local',
+    agentId: remoteLocation ? '' : agentId,
+    title: title || truncate(instruction, 20),
+    instruction: instruction,
+    attach: attach
   }).then(function(r){
+    submitTaskBusy = false;
     btn.disabled = false;
     btn.textContent = tr("派出去", "Delegate");
     if (!r || !r.ok){ toast((r && r.message) || tr("派单失败", "Delegation failed")); return; }
-    closeTaskModal();
+    delete taskDraftsByBot[targetBotId];
+    if (submitEpoch === taskModalEpoch && !$('#task-mask').classList.contains('hidden')){
+      closeTaskModal(true);
+    }
     recordTask(r.task, true);
     refreshTaskStrip();
     toast(tr("已派出去，跑完会回到这个会话", "Task delegated. Results will return to this chat."));
   }).catch(function(e){
+    submitTaskBusy = false;
     btn.disabled = false;
     btn.textContent = tr("派出去", "Delegate");
     toast(tr("派单失败：", "Delegation failed: ")+((e && e.message) || e));
@@ -10603,7 +10770,12 @@ function resolveToolApproval(botId, id, allow){
   refreshPresence();
   if (bridge && bridge.toolApprove){
     Promise.resolve(bridge.toolApprove({ id:id, allow:!!allow })).then(function(r){
-      if (!r || r.ok === false){ req.state = 'pending'; syncBrainActivity(); toast((r && r.message) || tr("授权没有生效", "Authorization did not take effect")); }
+      if (!r || r.ok === false){
+        var msg = (r && r.message) || '';
+        if (/已结束|不存在|已过期|not found|expired/i.test(msg)) req.state = 'cancelled';
+        else { req.state = 'pending'; toast(msg || tr("授权没有生效", "Authorization did not take effect")); }
+        syncBrainActivity();
+      }
       renderChat();
       refreshPresence();
     }).catch(function(e){ req.state = 'pending'; syncBrainActivity(); refreshPresence(); toast((e && e.message) || tr("授权没有生效", "Authorization did not take effect")); renderChat(); });
@@ -10647,7 +10819,7 @@ function showToolEvent(ev){
       if (req.id === ev.id) req.state = ev.ok === false ? 'denied' : 'allowed';
       if (req.id === ev.id && ev.reason) req.result = String(ev.reason).slice(0,240);
     });
-    if (appUseUi && typeof appUseUi.onBindingApprovalResolved === 'function') appUseUi.onBindingApprovalResolved(ev);
+    if (typeof appUseUi !== 'undefined' && appUseUi && typeof appUseUi.onBindingApprovalResolved === 'function') appUseUi.onBindingApprovalResolved(ev);
   }
   // 审批卡本身承担等待/结果展示，避免把 approval 事件再堆成一条聊天记录。
   if (!/approval[-_]?resolved|^approval$/i.test(eventKind)) {
@@ -10912,7 +11084,18 @@ function renderOrgDrawer(){
   } else if (orgTab === 'tasks' && state.botMode === 'space'){
     html = ("<div class=\"org-section\"><div class=\"org-empty\">" + tr("空间模式不读取全局 TaskBoard 任务。当前空间会话的执行状态显示在主聊天区域。", "Space mode does not read global TaskBoard tasks. Execution status for this Space's conversation appears in the main chat.") + "</div></div>");
   } else if (orgTab === 'tasks'){
-    var taskList = taskCache.length ? taskCache.map(function(t){
+    var scopedBotId = window.__orgTaskFilterBotId || '';
+    var scopedBot = scopedBotId ? botById(scopedBotId) : null;
+    var visibleTasks = scopedBot
+      ? taskCache.filter(function(t){ return t && (t.botId === scopedBot.id || t.delegatorBotId === scopedBot.id); })
+      : taskCache;
+    var scopePills = scopedBot || activeBot()
+      ? '<div class="org-task-scope-filter" style="display:inline-flex;gap:6px;margin-left:8px">'
+        + '<button type="button" class="org-task-view-tab'+(scopedBot ? ' on' : '')+'" data-task-scope-bot="'+esc((scopedBot || activeBot()).id)+'">'+esc(tr("当前 Bot：", "Current Bot: ") + (scopedBot || activeBot()).name)+'</button>'
+        + '<button type="button" class="org-task-view-tab'+(!scopedBot ? ' on' : '')+'" data-task-scope-all="1">'+esc(tr("全部任务", "All tasks"))+'</button>'
+        + '</div>'
+      : '';
+    var taskList = visibleTasks.length ? visibleTasks.map(function(t){
       var summary = taskSummary(t);
       var status = taskStatusLabel(t);
       var owner = taskOwnerName(t);
@@ -10930,7 +11113,7 @@ function renderOrgDrawer(){
       + ("<div class=\"org-task-tools\"><div class=\"org-task-view-tabs\" role=\"tablist\" aria-label=\"" + tr("任务展示方式", "Task view") + "\">")
       + '<button type="button" class="org-task-view-tab'+(orgTaskView === 'list' ? ' on' : '')+'" data-task-view="list" role="tab" aria-selected="'+(orgTaskView === 'list' ? 'true' : 'false')+("\">" + tr("列表", "List") + "</button>")
       + '<button type="button" class="org-task-view-tab'+(orgTaskView === 'graph' ? ' on' : '')+'" data-task-view="graph" role="tab" aria-selected="'+(orgTaskView === 'graph' ? 'true' : 'false')+("\">" + tr("关系图", "Graph") + "</button>")
-      + '</div></div>'
+      + '</div>'+scopePills+'</div>'
       + '<div id="org-task-content">'+(orgTaskView === 'list' ? taskList : '')+'</div></div>';
   } else if (orgTab === 'screens'){
     if (!orgScreenBotId || !botById(orgScreenBotId)) orgScreenBotId = state.primaryBotId || (state.bots[0] && state.bots[0].id) || null;
@@ -10993,6 +11176,18 @@ function renderOrgDrawer(){
     });
   });
   if (orgTab === 'tasks'){
+    Array.prototype.forEach.call(body.querySelectorAll('[data-task-scope-bot]'), function(btn){
+      btn.addEventListener('click', function(){
+        window.__orgTaskFilterBotId = btn.dataset.taskScopeBot || '';
+        renderOrgDrawer();
+      });
+    });
+    Array.prototype.forEach.call(body.querySelectorAll('[data-task-scope-all]'), function(btn){
+      btn.addEventListener('click', function(){
+        window.__orgTaskFilterBotId = '';
+        renderOrgDrawer();
+      });
+    });
     Array.prototype.forEach.call(body.querySelectorAll('[data-task-view]'), function(tab){
       tab.addEventListener('click', function(){
         orgTaskView = tab.dataset.taskView === 'graph' ? 'graph' : 'list';
@@ -11263,6 +11458,7 @@ function wireBridge(){
     scrollChat();
   });
   bridge.onDone(function(p){
+    if (p && p.passthrough) return;
     var cur = pendingFromEvent(p);
     if (!cur || !p) return;
     presenceOutcomes[cur.botId] = {status:'done',at:now()};
@@ -11287,11 +11483,14 @@ function wireBridge(){
       if (returnedMessage.runId && !persisted.runId) persisted.runId = String(returnedMessage.runId);
     }
     if (persisted && persisted.text) finalText = String(persisted.text);
+    var isEmptyResponse = !finalText && !persisted;
     if (!finalText) finalText = tr("（这次没有返回内容）", "(No content returned)");
     if (bot){
       if (!persisted){
         var message = p.message && typeof p.message === 'object' ? p.message : {
-          role:'bot', text: finalText, ts: now(),
+          role: isEmptyResponse ? 'error' : 'bot',
+          ...(isEmptyResponse ? { error: true, emptyResponse: true } : {}),
+          text: finalText, ts: now(),
           model: p.model || providerModelForBot(bot),
           usage: p.usage || null,
           ctx: bot.lastCtx || null
@@ -11441,7 +11640,10 @@ function init(){
   if (window.OpenBotExecutorSwitch) window.OpenBotExecutorSwitch.init({
     bridge:bridge,
     getActiveBot:function(){ return state.view === 'chat' ? activeBot() : null; },
-    isChatView:function(){ return state.view === 'chat'; }
+    isChatView:function(){ return state.view === 'chat'; },
+    onOpenCodexHomes:function(botId){
+      if (typeof openAgents === 'function') openAgents();
+    }
   });
   $('#m-executor-retry').addEventListener('click', function(){
     if (!creationBusy) loadCreationExecutors(creationModalEpoch);
@@ -11530,15 +11732,21 @@ function init(){
     }).catch(function(error){toast(error.message || tr('无法打开工作空间','Could not open Spaces'));});
   }});
   window.OpenBotHumanTeam.init({bridge:bridge,personal:true});
-  $('#task-cancel').addEventListener('click', closeTaskModal);
+  $('#task-cancel').addEventListener('click', function(){ closeTaskModal(true); });
   $('#task-start').addEventListener('click', submitTask);
-  $('#task-mask').addEventListener('click', function(e){ if (e.target === this) closeTaskModal(); });
+  $('#task-mask').addEventListener('click', function(e){ if (e.target === this) closeTaskModal(false); });
   $('#m-cancel').addEventListener('click', closeModal);
   $('#m-create').addEventListener('click', createBot);
   $('#modal-mask').addEventListener('click', function(e){ if (e.target === this) closeModal(); });
 
   $('#btn-send').addEventListener('click', function(){
-    if (activePending()) stopStreaming(); else sendMessage();
+    var p = activePending();
+    var hasDraft = !!($('#chat-input') && String($('#chat-input').value || '').trim());
+    if (p && (p.stopping || p.stopUnconfirmed || !hasDraft)) stopStreaming();
+    else sendMessage();
+  });
+  $('#chat-input').addEventListener('input', function(){
+    if (activePending()) updateActiveBusy();
   });
   window.OpenBotChatLayout.init();
   if (window.OpenBotSidebarResize) window.OpenBotSidebarResize.init();
@@ -11556,6 +11764,25 @@ function init(){
       return bot.messages&&bot.messages[index]||null;
     },
     onSpeak:function(message,node){return replySpeechController&&replySpeechController.speak(message,node);},
+    onRetry:function(message,node){
+      var botId=(node&&node.dataset&&node.dataset.chatBotId)||(activeBot()&&activeBot().id);
+      var index=Number(node&&node.dataset&&node.dataset.chatIndex);
+      var bot=botId&&botById(botId);
+      if(!bot||!Array.isArray(bot.messages))return false;
+      var retryText='';
+      if(message&&message.role==='user'&&message.text){
+        retryText=String(message.text);
+      }else if(Number.isInteger(index)&&index>=0){
+        for(var ri=index;ri>=0;ri--){
+          if(bot.messages[ri]&&bot.messages[ri].role==='user'&&bot.messages[ri].text){
+            retryText=String(bot.messages[ri].text);
+            break;
+          }
+        }
+      }
+      if(!retryText)return false;
+      return sendBotMessage(bot.id,retryText,null);
+    },
     onCopy:function(text,kind){
       if(!navigator.clipboard||typeof navigator.clipboard.writeText!=='function'){
         toast(tr("无法访问剪贴板", "Clipboard access is unavailable"));
@@ -11570,7 +11797,7 @@ function init(){
       });
     }
   });
-  personalComposer=window.OpenBotComposerDrafts.create($('#chat-input'),{resize:window.OpenBotChatLayout.resize});
+  personalComposer=window.OpenBotComposerDrafts.create($('#chat-input'),{resize:window.OpenBotChatLayout.resize,storage:typeof window!=='undefined'&&window.localStorage?window.localStorage:null});
   if(window.OpenBotVoiceDisplayControl){
     window.openBotVoiceDisplay=window.OpenBotVoiceDisplayControl.create({
       bridge:bridge,input:$('#chat-input'),
@@ -11648,8 +11875,12 @@ function init(){
   if (superbtn) bridge.superbotStatus().then(function(st){ refreshSuperbtn(st); }).catch(function(){});
   if (superbtn) superbtn.addEventListener('click', function(){
     bridge.superbotStatus().then(function(st){
-      return bridge.superbotSetEnabled(!st.enabled);
+      return bridge.superbotSetEnabled(!(st && st.enabled));
     }).then(function(st){
+      if (!st || st.ok === false){
+        toast((st && st.message) || '切换失败');
+        return bridge.superbotStatus().then(function(cur){ if (cur) refreshSuperbtn(cur); });
+      }
       refreshSuperbtn(st);
       toast(st.enabled ? 'Super 模式已开启：主 Bot 派单后，跟进消息直通接收 Bot。' : 'Super 模式已关闭。');
     }).catch(function(e){ toast((e && e.message) || '切换失败'); });

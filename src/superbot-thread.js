@@ -12,7 +12,7 @@ function fail(code, message) { throw Object.assign(new Error(message), { code })
 function validateConfig(config) {
   if (config === undefined) return { enabled: false, maxActiveThreads: 50 };
   if (!config || typeof config !== 'object' || Array.isArray(config)) fail('INVALID_ARGUMENT', 'Super 模式配置无效。');
-  if (Object.keys(config).some(k => !['enabled', 'maxActiveThreads'].includes(k))) fail('INVALID_ARGUMENT', 'Super 模式配置含无效字段。');
+  if (Object.keys(config).some(k => !['enabled', 'maxActiveThreads', 'updatedAt'].includes(k))) fail('INVALID_ARGUMENT', 'Super 模式配置含无效字段。');
   const enabled = config.enabled === true;
   const maxActiveThreads = Number.isInteger(config.maxActiveThreads) && config.maxActiveThreads > 0
     ? Math.min(config.maxActiveThreads, 200) : 50;

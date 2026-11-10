@@ -1353,6 +1353,15 @@
       record.preferredModel = typeof result.preferredModel === 'string' ? result.preferredModel : '';
       record.providerId = typeof result.providerId === 'string' ? result.providerId : '';
       record.providerName = typeof result.providerName === 'string' ? result.providerName : '';
+      if (!record.models.length) {
+        var emptyBot = activeBot();
+        var emptyFallback = String((emptyBot && emptyBot.model) || result.preferredModel || 'deepseek-flash').trim();
+        if (emptyFallback) {
+          record.models = [{ id: emptyFallback, name: emptyFallback }];
+          record.preferredModel = emptyFallback;
+          record.fallback = true;
+        }
+      }
       record.status = record.models.length ? 'ready' : 'empty';
       var draftKey = modelKey(context.executorId, '');
       var draft = String(modelDrafts[draftKey] || '');
@@ -1361,6 +1370,18 @@
     }).catch(function (error) {
       if (!apiModelRequestIsCurrent(context, record)) return;
       record.error = String(error && error.code || 'MODEL_LIST_FAILED');
+      if (record.error !== 'NO_KEY' && record.error !== 'EXECUTOR_STALE_REVISION') {
+        var curBot = activeBot();
+        var fallbackModel = String((curBot && curBot.model) || 'deepseek-flash').trim();
+        if (fallbackModel) {
+          record.models = [{ id: fallbackModel, name: fallbackModel }];
+          record.preferredModel = fallbackModel;
+          record.status = 'ready';
+          record.fallback = true;
+          render();
+          return;
+        }
+      }
       record.status = record.error === 'EXECUTOR_STALE_REVISION' ? 'stale' : 'error';
       render();
     });
@@ -2197,6 +2218,28 @@
       footerNote = t('先切换到此 ACP 执行器，之后再明确初始化。', 'Switch to this ACP executor first, then initialize it explicitly.');
     }
     els.footerNote.textContent = footerNote;
+    if (needsCodexHome(row, selectedTransport) && status === 'idle') {
+      var openHomesBtn = make('button', 'ob-executor-switch-inline-link', t('前往 Codex 多账号绑定 Home', 'Open Codex Accounts to bind a Home'));
+      openHomesBtn.type = 'button';
+      openHomesBtn.dataset.executorOpenCodexHomes = 'true';
+      openHomesBtn.style.marginLeft = '8px';
+      openHomesBtn.addEventListener('click', function () {
+        closeDialog(false);
+        if (callbacks && typeof callbacks.onOpenCodexHomes === 'function') {
+          callbacks.onOpenCodexHomes();
+          return;
+        }
+        var settingsNav = root.document.querySelector('[data-nav="settings"], #nav-settings, #btn-settings');
+        if (settingsNav && typeof settingsNav.click === 'function') settingsNav.click();
+        setTimeout(function () {
+          var appsTab = root.document.querySelector('[data-settings-tab="apps"]');
+          if (appsTab && typeof appsTab.click === 'function') appsTab.click();
+          var target = root.document.querySelector('#multi-codex-home-section, #multi-codex-home-root, #settings-codex-homes, [data-settings-section="codex-homes"], [data-codex-homes-root]');
+          if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 80);
+      });
+      els.footerNote.appendChild(openHomesBtn);
+    }
     keepFocusInsideDialog();
   }
 

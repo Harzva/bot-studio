@@ -1017,7 +1017,7 @@ class AcpClient {
     if (error || result?._meta?.['codebuddy.ai/outcome'] === 'FAILED_MODEL_REQUEST') {
       const required = error?.data?.category === 'auth';
       throw Object.assign(new Error(redactAgentError(required ? 'Authentication required：请在执行器设置中完成官方登录' : error?.message || '执行器模型请求失败')),
-        { code: required ? 'ACP_AUTH_REQUIRED' : 'ACP_MODEL_REQUEST_FAILED', ...(Number.isSafeInteger(error?.code) ? { rpcCode: error.code } : {}) });
+        { code: required ? 'ACP_AUTH_REQUIRED' : 'ACP_MODEL_REQUEST_FAILED', ...(required ? { outcomeUnknown: false } : {}), ...(Number.isSafeInteger(error?.code) ? { rpcCode: error.code } : {}) });
     }
     if (result?.stopReason === 'refusal') throw Object.assign(new Error('执行器拒绝了本轮请求'), { code: 'ACP_PROMPT_REFUSED' });
     return result;
@@ -1302,6 +1302,7 @@ async function runAgent(opts) {
         const tail = protocolError || redactAgentError(errBuf.trim().split('\n').slice(-3).join(' ')).slice(0, 300);
         const error = new Error('智能体退出（code ' + code + '）' + (tail ? '：' + tail : ''));
         if (protocolErrorCode) error.code = protocolErrorCode;
+        if (text && text.trim()) error.partialOutput = text.trim();
         // An explicit CLI error/result event is terminal protocol evidence.
         // A bare stderr tail or nonzero exit remains outcome-unknown.
         if (protocolError) error.outcomeUnknown = false;

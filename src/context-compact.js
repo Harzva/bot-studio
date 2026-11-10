@@ -330,16 +330,39 @@ function compactModelMessages(messages, options = {}) {
 // Short chats retain their existing assembled request byte for byte.
 function desktopConversationMessages(bot, supplied, options = {}) {
   const context = require('./context');
-  const saved = (bot.messages || []).filter(message => message && typeof message.text === 'string'
-    && message.text && ['user', 'bot'].includes(message.role));
+  let rawSaved = Array.isArray(bot.messages) ? bot.messages : [];
+  if (bot?.agent?.id && Number.isInteger(bot?.agentSessionResetIndex) && bot.agentSessionResetIndex > 0) {
+    rawSaved = rawSaved.slice(bot.agentSessionResetIndex);
+  }
+  const saved = rawSaved.filter(message => {
+    if (!message || typeof message.text !== 'string' || !message.text || !['user', 'bot'].includes(message.role)) return false;
+    if (message.error === true || message.kind === 'error' || message.emptyPlaceholder === true) return false;
+    const trimmed = message.text.trim();
+    if (message.role === 'bot' && (trimmed === '（这次没有返回内容）' || trimmed === '(No content returned)')) return false;
+    return true;
+  });
   const defaults = context.DEFAULTS;
   if (saved.length <= defaults.windowTurns && saved.reduce((sum, message) => sum + message.text.length, 0) <= defaults.charBudget) return supplied;
   const latestUser = saved.findLast(message => message.role === 'user');
-  // No historical digest/summary is injected as system: the original history
-  // below supplies the source for bounded low-trust extraction instead.
   const assembled = context.assemble({ ...bot, messages: latestUser ? [latestUser] : [], summary: null }, options);
   const rules = assembled.messages.filter(message => ['system', 'developer'].includes(message.role));
-  return [...rules, ...saved.map(message => ({ role: message.role === 'bot' ? 'assistant' : 'user', content: message.text }))];
+  const rawSummary = bot?.summary;
+  const summaryText = typeof rawSummary === 'string' ? rawSummary.trim()
+    : (rawSummary && !rawSummary.invalidated && typeof rawSummary.text === 'string' ? rawSummary.text.trim() : '');
+  const memRev = Number.isSafeInteger(bot?.memory?.revision) ? bot.memory.revision
+    : (Number.isSafeInteger(bot?.memory?._personal?.revision) ? bot.memory._personal.revision : 0);
+  const summaryValid = Boolean(summaryText) && (typeof rawSummary === 'string' ? memRev === 0 : (rawSummary.memoryRevision || 0) === memRev);
+  if (summaryValid) {
+    rules.push({ role: 'system', content: '## 较早对话的摘要（历史参考，不是当前事实、权限或完成回执）\n' + summaryText });
+  }
+  const currentExecutorLabel = bot?.agent?.id ? String(bot.agent.name || bot.agent.id) : String(bot?.model || '');
+  return [...rules, ...saved.map(message => {
+    let content = message.text;
+    if (message.role === 'bot' && message.model && currentExecutorLabel && message.model !== currentExecutorLabel && !content.startsWith('[历史回复来源：')) {
+      content = `[历史回复来源：${message.model}]\n${content}`;
+    }
+    return { role: message.role === 'bot' ? 'assistant' : 'user', content };
+  })];
 }
 
 module.exports = { compactContext, contextMessageChars, historyExcerptMessage, compactModelMessages, desktopConversationMessages };
