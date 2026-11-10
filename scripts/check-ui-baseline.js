@@ -40,15 +40,17 @@ const LIMIT = 8 * 1024 * 1024;
 // never equal the fingerprint of the registering commit: recompute it from uiSourceCommit, not HEAD.
 // Signed-App and full-App acceptance remain separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-1.0.32-group-pets-r23",
-  "uiSourceCommit": "a20b77da078313e2ccad32fa06a561a336dcb884",
-  "kernelSourceCommit": "a20b77da078313e2ccad32fa06a561a336dcb884",
-  "installedSourceSha256": "7966fb718d826eeaeda4b19bfc111619d5df8bae698da0df0fb6d3655f72efc2"
+  "id": "openbot-1.0.32-office-runtime-r24",
+  "uiSourceCommit": "c047c2fa6d2a6e7f291ca79ed659d77d1c1104d0",
+  "kernelSourceCommit": "c047c2fa6d2a6e7f291ca79ed659d77d1c1104d0",
+  "installedSourceSha256": "81f85081af444f0a3211ad5beb6ec98a742bfcda3f3555306a58bedfacb1ae81"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
+// Office card: full-renderer 9/9 and six-image Luna review; native candidate acceptance remains separate.
 const FILES = Object.freeze([
+  "renderer/openbot-office-runtime.js",
   "renderer/openbot-account-sidebar.js",
   "renderer/openbot-account-sidebar.css",
   "renderer/openbot-platform-account.js",
