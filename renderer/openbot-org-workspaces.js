@@ -94,6 +94,7 @@
   var chartController = null;
   var dashboardController = null;
   var dashboardSnapshot = null;
+  var dashboardHealthSnapshot = null;
   var dashboardQuery = null;
   var dashboardEpoch = 0;
   var dom = Object.create(null);
@@ -679,6 +680,7 @@
     view = 'chat';
     dashboardQuery = null;
     dashboardSnapshot = null;
+    dashboardHealthSnapshot = null;
     dashboardEpoch++;
     showCreate = false;
     pane = null;
@@ -724,6 +726,7 @@
     }
     dashboardController = root.OpenBotBotDashboard.mount(host, {
       snapshot:dashboardSnapshot || { loading:true },
+      health:dashboardHealthSnapshot,
       query:dashboardQuery || {},
       onQueryChange:function(query){
         dashboardQuery=Object.assign({},dashboardQuery||{},query||{});
@@ -2091,9 +2094,17 @@
     dashboardSnapshot={loading:true};
     setStatus(tr('正在读取 Bot 数据…',"Loading Bot data…"));
     if(dashboardController&&typeof dashboardController.update==='function') dashboardController.update(dashboardSnapshot);
-    return apiCall('botDashboardSnapshot',query).then(function(value){
-      if(!open||ticket!==lifeEpoch||view!=='dashboard'||requestEpoch!==dashboardEpoch)return value;
+    var healthRequest = typeof bridge.botHealthSnapshot === 'function'
+      ? apiCall('botHealthSnapshot').catch(function(error){
+        return {ok:false,message:safeText(error&&error.message,error)||tr('健康数据暂不可用',"Health data is unavailable")};
+      })
+      : Promise.resolve({ok:false,message:tr('健康数据暂不可用',"Health data is unavailable")});
+    return Promise.all([apiCall('botDashboardSnapshot',query), healthRequest]).then(function(results){
+      if(!open||ticket!==lifeEpoch||view!=='dashboard'||requestEpoch!==dashboardEpoch)return results[0];
+      var value=results[0];
       dashboardSnapshot=value&&typeof value==='object'?value:{ok:false,message:tr('Bot 数据返回无效。',"Invalid Bot data returned.")};
+      dashboardHealthSnapshot=results[1]&&typeof results[1]==='object'?results[1]:{ok:false,message:tr('健康数据暂不可用',"Health data is unavailable")};
+      if(dashboardController&&typeof dashboardController.updateHealth==='function') dashboardController.updateHealth(dashboardHealthSnapshot);
       if(dashboardController&&typeof dashboardController.update==='function') dashboardController.update(dashboardSnapshot); else renderMain();
       setStatus('');
       return value;
@@ -2192,7 +2203,7 @@
     if(inlineRoot && inlineRoot.parentNode) inlineRoot.parentNode.removeChild(inlineRoot);
     if(dom.layout && dom.main && dom.main.parentNode!==dom.layout) dom.layout.appendChild(dom.main);
     inlineMounted=false; inlineHost=null; inlineRoot=null; inlineSpaceSelect=null; inlineSelectionRequired=false; dom.inlineStatus=null;
-    open=false; lifeEpoch++; viewEpoch++; stateEpoch++; dashboardEpoch++; destroyChart(); destroyDashboard(); dashboardSnapshot=null; dashboardQuery=null; pane=null; setStatus('');
+    open=false; lifeEpoch++; viewEpoch++; stateEpoch++; dashboardEpoch++; destroyChart(); destroyDashboard(); dashboardSnapshot=null; dashboardHealthSnapshot=null; dashboardQuery=null; pane=null; setStatus('');
     if(!options.keepSession)inlineResume=null;
     return true;
   }
@@ -2227,7 +2238,7 @@
       if(options&&options.dashboardQuery&&typeof options.dashboardQuery==='object') dashboardQuery=Object.assign({},options.dashboardQuery);
       if(options&&Object.prototype.hasOwnProperty.call(options,'botId')&&options.botId) dashboardQuery.botId=idFor(options.botId);
     }
-    syncViewSwitch();open=true;lifeEpoch++;dashboardEpoch++;showCreate=false;pane=null;dashboardSnapshot=null;memoryUi={open:false,editor:null,access:null};clearAssetsUi();dom.overlay.hidden=false;dom.overlay.setAttribute('aria-hidden','false');
+    syncViewSwitch();open=true;lifeEpoch++;dashboardEpoch++;showCreate=false;pane=null;dashboardSnapshot=null;dashboardHealthSnapshot=null;memoryUi={open:false,editor:null,access:null};clearAssetsUi();dom.overlay.hidden=false;dom.overlay.setAttribute('aria-hidden','false');
     var ready;if(view==='dashboard'){renderMain();ready=loadDashboardSnapshot(lifeEpoch);}else{renderSpaces();renderMain();ready=loadState();}
     setTimeout(function(){if(dom.close)dom.close.focus();},0);
     return ready;
@@ -2246,7 +2257,7 @@
   }
   function closeDialog(){
     if(inlineMounted){unmountInline();return;}
-    if(!open)return;if(assetsUi.open)clearAssetsUi();if(profileUi.open){captureProfileForm();if(profileUi.spaceId&&profileUi.draft)profileDrafts[profileUi.spaceId]=profileUi.draft;profileUi.open=false;profileUi.loading=false;profileUi.saving=false;profileUi.casConflict=false;profileTicket++;}rememberComposer();open=false;lifeEpoch++;viewEpoch++;stateEpoch++;dashboardEpoch++;destroyChart();destroyDashboard();dashboardSnapshot=null;dashboardQuery=null;dom.overlay.hidden=true;dom.overlay.setAttribute('aria-hidden','true');setStatus('');var entry=document.getElementById('org-workspaces-open');var target=(focusBefore&&focusBefore.isConnected?focusBefore:null)||(entry&&entry.isConnected?entry:null);if(target&&typeof target.focus==='function')target.focus();focusBefore=null;
+    if(!open)return;if(assetsUi.open)clearAssetsUi();if(profileUi.open){captureProfileForm();if(profileUi.spaceId&&profileUi.draft)profileDrafts[profileUi.spaceId]=profileUi.draft;profileUi.open=false;profileUi.loading=false;profileUi.saving=false;profileUi.casConflict=false;profileTicket++;}rememberComposer();open=false;lifeEpoch++;viewEpoch++;stateEpoch++;dashboardEpoch++;destroyChart();destroyDashboard();dashboardSnapshot=null;dashboardHealthSnapshot=null;dashboardQuery=null;dom.overlay.hidden=true;dom.overlay.setAttribute('aria-hidden','true');setStatus('');var entry=document.getElementById('org-workspaces-open');var target=(focusBefore&&focusBefore.isConnected?focusBefore:null)||(entry&&entry.isConnected?entry:null);if(target&&typeof target.focus==='function')target.focus();focusBefore=null;
     if(inlineResume){var resume=inlineResume;inlineResume=null;mountInline(resume);}
   }
   function handleChanged(){

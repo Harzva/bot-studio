@@ -2380,3 +2380,11 @@ Integration boundary: base native mainline70f0c651, owned branch `codex/bot-spac
 Isolated task-workbench candidate from 007dd54d / 1.0.25. The existing Thread now brings together the linked task goal, owner, criteria, truthful run state, safe Markdown result, authorized FileRefs and same-thread correction. Technical execution/context details default closed. Explicit completion re-reads current task/result and uses a host-validated exact run/output proof; queued, unknown, stale and governed team results cannot be accepted through this entry. No automatic experience publication or file authority is added.
 
 Independent final source/browser run08 passed 27/27 with 34 screenshots, zero renderer errors/external requests and unchanged product hashes. Host regression120, focused renderer17 and independent overlapping host+renderer27 pass; groups are not additive. Final pixel review, reviewed baseline registration and managed package checks are separately recorded in the task evidence directory. Native packaged lifecycle, formal installation and real-provider acceptance remain pending; no formal App/home/GUI-owner lock changes. Details: docs/task-workbench.md.
+
+## 2026-11-09 — 1.0.33 unified health projection and fleet dashboard
+
+总控台、像素办公室和 Bot 健康中心现在共享同一份脱敏三层健康投影（Bot / Harness / 模型）。总控台增加舰队健康网格、排行榜三层健康列和 Bot 深链；办公室舰队条与 Bot 行复用同一徽标；健康中心支持 `open({ botId })` 单 Bot 筛选。投影不包含回复样本、检查理由、identityKey、凭据、聊天、命令或路径。
+
+数据面板总览恢复为 6 格：调用与模型请求按选中时间范围从活动账本读取，任务与空间保持当前保留/已确认口径；旧 v1 调用计数保持冻结，不再参与汇总。舰队详情新增“打开 Bot 数据”，排行榜仍负责协作、伙伴和消耗下钻。
+
+验证：健康中心 E2E 29/29、总控台单测 68/68、总控台 E2E 15/15（源码与打包候选各一次）、办公室 74/74、旧活动面板 10/10、舰队渲染 9/9、办公室联动 11/11、UI 基线 434/434。候选 `build.9jga4tey` 通过 ad-hoc 深度签名校验；13 个关键 ASAR 文件 SHA 与源码一致。UI 基线登记为 `openbot-1.0.33-fleet-office-r28`（503 个保护文件、181 个外部资源标签）。正式 App 未安装，等待用户明确批准。证据见 `evidence/ui/dashboard-packaged-build.9jga4tey/` 与 `evidence/ui/bot-health-center-20261109-011713/`。

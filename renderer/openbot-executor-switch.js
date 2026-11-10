@@ -8,6 +8,11 @@
   var observer = null;
   var header = null;
   var trigger = null;
+  var composerTrigger = null;
+  var openerTrigger = null;
+  var availability = null;
+  var availabilityRequestAt = 0;
+  var availabilityRequest = null;
   var overlay = null;
   var dialog = null;
   var els = {};
@@ -259,10 +264,164 @@
     return isEnglish && copy && description === copy[0] ? copy[1] : description;
   }
 
-  function makeTrigger() {
-    var button = make('button', 'ob-executor-switch-trigger');
+  function harnessLabels(row) {
+    var transports = row && row.transports || {};
+    var labels = [];
+    if (transports.appserver) labels.push('App Server');
+    if (transports.cli) labels.push('CLI');
+    if (transports.acp) labels.push('ACP');
+    if (transports.api) labels.push('API');
+    if (transports.agui) labels.push('AG-UI');
+    return labels;
+  }
+
+  function modelSourceText(row) {
+    if (!row) return '';
+    if (row.kind === 'api') return t('模型来源：OpenBot 模型连接 / Magpie 网关', 'Models: OpenBot model connections / Magpie gateway');
+    if (row.kind === 'agui') return t('模型来源：远端 AG-UI 配置', 'Models: remote AG-UI configuration');
+    var sources = [];
+    if (row.transports && row.transports.appserver) sources.push(t('Codex 目录', 'Codex catalog'));
+    if (row.transports && row.transports.acp) sources.push(t('ACP 协商', 'ACP negotiation'));
+    if (row.transports && row.transports.cli) sources.push(t('CLI 默认/参数', 'CLI default/flag'));
+    return sources.length
+      ? t('模型来源：{sources}', 'Models: {sources}', { sources: sources.join(' · ') })
+      : t('模型来源：未知', 'Models: unknown');
+  }
+
+  function availabilityHarness(row) {
+    var rows = availability && Array.isArray(availability.harnesses) ? availability.harnesses : [];
+    return rows.find(function (item) { return item && item.id === row.id; }) || null;
+  }
+
+  function apiInventory(row) {
+    var context = apiModelContextFor(row);
+    var record = context && apiModelCache[context.key];
+    if (record && Array.isArray(record.models) && record.models.length) {
+      return { models: record.models, status: record.status || 'cached' };
+    }
+    var magpie = availability && availability.magpie;
+    if (magpie && Array.isArray(magpie.models) && magpie.models.length) {
+      return { models: magpie.models, status: 'magpie' };
+    }
+    return null;
+  }
+
+  function modelInventory(row) {
+    var known = null;
+    if (row.kind === 'api') {
+      known = apiInventory(row);
+    } else {
+      var harness = availabilityHarness(row);
+      if (harness && Array.isArray(harness.models) && harness.models.length) {
+        known = { models: harness.models, status: harness.modelStatus || 'cached' };
+      }
+    }
+    if (known && known.models.length) {
+      var names = known.models.map(function (item) {
+        return item && (item.name || item.id) || '';
+      }).filter(Boolean);
+      var title = names.join('、');
+      var shown = names.slice(0, 3).join('、');
+      var count = names.length;
+      var prefix = known.status === 'live' || known.status === 'ready'
+        ? t('可获取模型：{models}', 'Models available: {models}', { models: shown })
+        : known.status === 'magpie'
+          ? t('Magpie 模型：{models}', 'Magpie models: {models}', { models: shown })
+          : t('已缓存模型：{models}', 'Cached models: {models}', { models: shown });
+      return {
+        text: prefix + (count > 3 ? t(' 等 {count} 个', ' + {count} total', { count: count }) : ''),
+        title: t('可获取模型（{count}）：{models}', 'Available models ({count}): {models}', { count: count, models: title }),
+        state: known.status === 'live' || known.status === 'ready' || known.status === 'magpie' ? 'available' : 'cached'
+      };
+    }
+    if (row.kind === 'api') {
+      return { text: t('模型状态：未知 · 选择后读取当前 API 连接', 'Models: unknown · read from this API connection after selecting'),
+        title: t('当前执行器还没有读取模型列表', 'This executor has not read its model list yet'), state: 'unknown' };
+    }
+    if (row.kind === 'agui') {
+      return { text: t('模型状态：由远端 AG-UI 配置管理', 'Models: managed by the remote AG-UI configuration'),
+        title: t('OpenBot 不读取远端 AG-UI 的模型列表', 'OpenBot does not read the remote AG-UI model list'), state: 'unknown' };
+    }
+    if (row.transports && row.transports.appserver) {
+      return { text: t('模型状态：未知 · 需 Codex 登录后读取目录', 'Models: unknown · read the catalog after Codex sign-in'),
+        title: t('Codex 模型目录尚未读取', 'The Codex model catalog has not been read'), state: 'unknown' };
+    }
+    if (row.transports && row.transports.acp) {
+      return { text: t('模型状态：未知 · 由 ACP 协商获取', 'Models: unknown · discovered through ACP negotiation'),
+        title: t('ACP 模型列表在选中并建立会话后读取', 'The ACP model list is read after selecting and establishing a session'), state: 'unknown' };
+    }
+    return { text: t('模型状态：使用 CLI 默认模型', 'Models: CLI default'),
+      title: t('此执行器由 CLI 自身选择默认模型', 'This executor uses the model selected by its CLI'), state: 'unknown' };
+  }
+
+  function magpieSummary() {
+    var magpie = availability && availability.magpie || null;
+    if (!magpie) return t('Magpie：状态未知', 'Magpie: status unknown');
+    if (magpie.installed === false) return t('Magpie：未安装', 'Magpie: not installed');
+    if (magpie.installed === null) return t('Magpie：状态未知', 'Magpie: status unknown');
+    if (magpie.enabled === false) return t('Magpie：未启用', 'Magpie: disabled');
+    var count = Number.isSafeInteger(magpie.modelCount) ? magpie.modelCount : 0;
+    return t('Magpie：已启用 · {count} 个模型', 'Magpie: enabled · {count} models', { count: count });
+  }
+
+  function renderAvailability() {
+    if (!els.sources) return;
+    var chips = [];
+    chips.push(make('span', 'ob-executor-switch-source-chip', magpieSummary()));
+    var harnessCount = availability && Array.isArray(availability.harnesses) ? availability.harnesses.length : null;
+    chips.push(make('span', 'ob-executor-switch-source-chip',
+      harnessCount === null
+        ? t('执行器目录：读取中', 'Executor catalog: loading')
+        : t('执行器目录：{count} 个 harness', 'Executor catalog: {count} harnesses', { count: harnessCount })));
+    els.sources.replaceChildren.apply(els.sources, chips);
+  }
+
+  function refreshAvailability(force) {
+    if (!opened || !bridge || typeof bridge.officeAvailability !== 'function') return;
+    if (!force && (availabilityRequest || Date.now() - availabilityRequestAt < 10000)) return;
+    availabilityRequest = true;
+    Promise.resolve(bridge.officeAvailability()).then(function (next) {
+      availabilityRequest = false;
+      availabilityRequestAt = Date.now();
+      availability = next && (next.magpie || Array.isArray(next.harnesses)) ? next : null;
+      if (opened) render();
+      else renderAvailability();
+      // The cached office view is intentionally observation-only and may be
+      // empty before the Magpie panel is opened. A status read fills in the
+      // installed/enabled/model count without installing or syncing anything.
+      if (bridge && typeof bridge.magpieStatus === 'function') {
+        Promise.resolve(bridge.magpieStatus()).then(function (result) {
+          var status = result && result.ok === true && result.status || null;
+          if (!status) return;
+          availability = Object.assign({}, availability || {}, {
+            magpie: {
+              installed: status.installed === true,
+              enabled: status.enabled === true,
+              state: ['active', 'pending', 'failed', 'stopped'].includes(status.state) ? status.state : 'unknown',
+              modelCount: Array.isArray(status.models) ? status.models.length : 0,
+              models: Array.isArray(status.models) ? status.models.slice(0, 100).map(function (item) {
+                return { id: String(item && (item.id || item.model) || ''), name: String(item && (item.name || item.displayName) || item && (item.id || item.model) || '') };
+              }).filter(function (item) { return item.id; }) : []
+            }
+          });
+          if (opened) render();
+          else renderAvailability();
+        }).catch(function () {});
+      }
+    }).catch(function () {
+      availabilityRequest = false;
+      availabilityRequestAt = Date.now();
+      availability = null;
+      if (opened) render();
+      else renderAvailability();
+    });
+  }
+
+  function makeTrigger(scope) {
+    var button = make('button', 'ob-executor-switch-trigger' + (scope === 'composer' ? ' ob-executor-switch-trigger-composer' : ''));
     button.type = 'button';
     button.dataset.executorSwitchTrigger = 'true';
+    button.dataset.executorSwitchScope = scope || 'header';
     button.setAttribute('aria-haspopup', 'dialog');
     button.setAttribute('aria-controls', 'ob-executor-switch-overlay');
     button.setAttribute('aria-expanded', 'false');
@@ -273,25 +432,32 @@
     button.appendChild(logo);
     button.appendChild(name);
     button.appendChild(chevron);
-    button.addEventListener('click', open);
+    button.addEventListener('click', function () { open(button); });
     return button;
   }
 
-  function updateTrigger(bot) {
-    if (!trigger || !bot) return;
+  function applyTrigger(element, bot) {
+    if (!element || !bot) return '';
     var id = executorIdForBot(bot);
     var name = executorName(id, bot);
     var label = t('执行器：{name}', 'Executor: {name}', { name: name });
     var key = id + '|' + name;
-    if (latestTriggerKey !== key) {
-      var logoWrap = trigger.querySelector('.ob-executor-switch-trigger-logo');
+    if (element.dataset.executorSwitchKey !== key) {
+      var logoWrap = element.querySelector('.ob-executor-switch-trigger-logo');
       logoWrap.replaceChildren(logoElement(id, 'ob-executor-switch-logo'));
-      trigger.querySelector('.ob-executor-switch-trigger-name').textContent = shortNames[brandForId(id)] || name;
-      trigger.setAttribute('aria-label', label);
-      trigger.title = t('切换此 Bot 的执行器：{name}', 'Change this Bot’s executor: {name}', { name: name });
-      latestTriggerKey = key;
+      element.querySelector('.ob-executor-switch-trigger-name').textContent = shortNames[brandForId(id)] || name;
+      element.setAttribute('aria-label', label);
+      element.title = t('切换此 Bot 的执行器：{name}', 'Change this Bot’s executor: {name}', { name: name });
+      element.dataset.executorSwitchKey = key;
     }
-    trigger.setAttribute('aria-expanded', opened ? 'true' : 'false');
+    element.setAttribute('aria-expanded', opened ? 'true' : 'false');
+    return key;
+  }
+
+  function updateTrigger(bot) {
+    if (!bot) return;
+    if (trigger) latestTriggerKey = applyTrigger(trigger, bot);
+    if (composerTrigger) applyTrigger(composerTrigger, bot);
   }
 
   function mountTrigger(bot) {
@@ -304,15 +470,27 @@
       if (trigger && trigger.isConnected) trigger.remove();
       trigger = null;
       latestTriggerKey = '';
+      if (composerTrigger && composerTrigger.isConnected) composerTrigger.remove();
+      composerTrigger = null;
       return;
     }
     if (!trigger || !trigger.isConnected) {
-      trigger = makeTrigger();
+      trigger = makeTrigger('header');
       latestTriggerKey = '';
     }
     var identity = header.querySelector('.header-identity');
     if (identity && trigger.parentElement !== identity) identity.appendChild(trigger);
     else if (!identity && trigger.parentElement !== header) header.appendChild(trigger);
+    var composerMount = root.document.getElementById('composer-executor-mount');
+    if (composerMount) {
+      if (!composerTrigger || !composerTrigger.isConnected) {
+        composerTrigger = makeTrigger('composer');
+      }
+      if (composerTrigger.parentElement !== composerMount) composerMount.appendChild(composerTrigger);
+    } else if (composerTrigger && composerTrigger.isConnected) {
+      composerTrigger.remove();
+      composerTrigger = null;
+    }
     updateTrigger(bot);
   }
 
@@ -637,6 +815,13 @@
     els.status = status;
     dialog.appendChild(status);
 
+    var sources = make('div', 'ob-executor-switch-sources');
+    sources.id = 'ob-executor-switch-sources';
+    sources.setAttribute('role', 'group');
+    sources.setAttribute('aria-label', t('模型来源与执行器目录', 'Model sources and executor catalog'));
+    els.sources = sources;
+    dialog.appendChild(sources);
+
     var searchGroup = make('div', 'ob-executor-switch-search-group');
     var searchLabel = make('label', '', t('查找执行器', 'Find an executor'));
     searchLabel.htmlFor = 'ob-executor-switch-search';
@@ -937,7 +1122,8 @@
     var query = String(els.search.value || '').trim().toLocaleLowerCase();
     if (!query) return catalog.slice();
     return catalog.filter(function (row) {
-      return [row.name, row.id, row.description, executorDescription(row)].join(' ').toLocaleLowerCase().indexOf(query) >= 0;
+      return [row.name, row.id, row.description, executorDescription(row), harnessLabels(row).join(' '), modelSourceText(row)]
+        .join(' ').toLocaleLowerCase().indexOf(query) >= 0;
     });
   }
 
@@ -973,6 +1159,20 @@
       var description = make('span', 'ob-executor-switch-option-description', descriptionText);
       copy.appendChild(name);
       if (descriptionText) copy.appendChild(description);
+      var labels = harnessLabels(row);
+      if (labels.length) {
+        var badges = make('span', 'ob-executor-switch-option-badges');
+        labels.forEach(function (label) {
+          badges.appendChild(make('span', 'ob-executor-switch-badge', label));
+        });
+        copy.appendChild(badges);
+      }
+      var inventory = modelInventory(row);
+      var inventoryLine = make('span', 'ob-executor-switch-option-models', inventory.text);
+      inventoryLine.dataset.state = inventory.state;
+      inventoryLine.title = inventory.title;
+      copy.appendChild(inventoryLine);
+      copy.appendChild(make('span', 'ob-executor-switch-option-source', modelSourceText(row)));
       option.appendChild(copy);
       var meta = make('span', 'ob-executor-switch-option-meta', statusLabel(row));
       option.appendChild(meta);
@@ -1971,6 +2171,7 @@
 
   function render() {
     if (!opened || !dialog) return;
+    renderAvailability();
     renderOptions();
     renderSettings();
     renderAcpConfiguration();
@@ -2065,10 +2266,11 @@
     loadData(token, botId, true);
   }
 
-  function open() {
+  function open(sourceTrigger) {
     var bot = activeBot();
     if (!initialized || !bot || !bridge || opened) return;
     opened = true;
+    openerTrigger = sourceTrigger && sourceTrigger.isConnected ? sourceTrigger : null;
     botId = String(bot.id);
     epoch += 1;
     var token = epoch;
@@ -2096,6 +2298,9 @@
     els.confirm.checked = false;
     overlay.hidden = false;
     if (trigger) trigger.setAttribute('aria-expanded', 'true');
+    if (composerTrigger) composerTrigger.setAttribute('aria-expanded', 'true');
+    renderAvailability();
+    refreshAvailability(false);
     render();
     root.requestAnimationFrame(function () { if (opened && els.search) els.search.focus({ preventScroll: true }); });
     loadData(token, botId, false);
@@ -2115,11 +2320,17 @@
     invalidateAcpConfiguration();
     overlay.hidden = true;
     if (trigger) trigger.setAttribute('aria-expanded', 'false');
+    if (composerTrigger) composerTrigger.setAttribute('aria-expanded', 'false');
     if (restoreFocus) {
       root.requestAnimationFrame(function () {
-        var currentTrigger = header && header.querySelector('[data-executor-switch-trigger]');
+        var currentTrigger = openerTrigger && openerTrigger.isConnected
+          ? openerTrigger
+          : header && header.querySelector('[data-executor-switch-trigger]');
+        openerTrigger = null;
         if (currentTrigger && currentTrigger.isConnected) currentTrigger.focus({ preventScroll: true });
       });
+    } else {
+      openerTrigger = null;
     }
   }
 
@@ -2601,6 +2812,8 @@
       if (trigger && trigger.isConnected) trigger.remove();
       trigger = null;
       latestTriggerKey = '';
+      if (composerTrigger && composerTrigger.isConnected) composerTrigger.remove();
+      composerTrigger = null;
       return;
     }
     botId = nextId;

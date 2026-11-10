@@ -426,6 +426,28 @@ test('real fake app-server: Busy rejects with one resume attempt, zero turn/star
   assert.equal(warmPool.snapshot().sessions.length, 0);
 });
 
+test('real fake app-server: resume rejection stays on App Server with no fresh thread or CLI fallback', async t => {
+  const fx = liveFixture(t, 'resume-fail');
+  const clock = fakeClock();
+  const warmPool = pool(clock);
+  t.after(() => warmPool.closeAll('test'));
+  const base = { bin: fx.bin, cwd: fx.cwd, codexHome: fx.codexHome, env: fx.env,
+    warmIdentity: fx.warmIdentity, sessionPool: warmPool, appServerHost: fx.host,
+    prompt: 'synthetic resume failure', beforeExecute: () => true };
+  const context = resolveCodexWorkspaceContext(base);
+  await assert.rejects(runCodexWorkspaceTurn({ ...base,
+    previousLink: { nativeSessionId: 'native-existing', nativeEnvironmentIdentity: context.environmentIdentity } }),
+  { code: 'CODEX_RPC_REJECTED' });
+
+  assert.equal(fx.starts().length, 1, 'the rejection must not start a replacement executable');
+  const requests = fx.requests();
+  assert.equal(requests.filter(request => request.method === 'thread/resume').length, 1);
+  assert.equal(requests.filter(request => request.method === 'thread/start').length, 0,
+    'resume failure must not create a fresh native Thread');
+  assert.equal(requests.filter(request => request.method === 'turn/start').length, 0);
+  assert.equal(warmPool.snapshot().sessions.length, 0, 'a rejected resume leaves no reusable or fallback session');
+});
+
 test('real fake app-server: abort before dispatch keeps the same connection reusable for the next send', async t => {
   const fx = liveFixture(t);
   const clock = fakeClock();

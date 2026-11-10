@@ -2,6 +2,7 @@
 
 // Pure projection: no filesystem access and no membership-based attribution.
 const { readAccounting, emptyAccounting, unknownAccounting, mergeAccounting } = require('./usage-accounting');
+const { buildFleetOverview } = require('./fleet-overview');
 const DAY = 86400000;
 function invalid(message) { throw Object.assign(new Error(message), { code: 'BOT_ACTIVITY_INVALID_REQUEST' }); }
 function dateNumber(value) {
@@ -173,6 +174,7 @@ function buildBotActivity(snapshot, request = {}, context = {}) {
     const d = latest && duration(latest); if (d != null) { p.latencyCount++; p.durationSum += d; }
   }
   response.partners = [...partners.values()].map(({ durationSum, ...p }) => ({ ...p, averageDurationMs: p.latencyCount ? durationSum / p.latencyCount : null })).sort((a, b) => b.taskCount - a.taskCount || a.botId.localeCompare(b.botId));
+  if (context.fleet && scope === 'class') response.fleet = buildFleetOverview(selected, ids);
   return response;
 }
 module.exports = { buildBotActivity };

@@ -34,7 +34,7 @@
 
 | 稳定 ID | 程序 | 已声明的 ACP 参数 | 新绑定 | 现有 CLI 入口 |
 | --- | --- | --- | --- | --- |
-| `agent:codex` | `codex` | 无；另有 `app-server` 原生协议 | 默认 CLI；明确绑定 Home 时可选 App Server | `exec --json --skip-git-repo-check --sandbox workspace-write --color never -`，stdin |
+| `agent:codex` | `codex` | 无；另有 `app-server` 原生协议 | 工程 Thread 默认 App Server；历史 CLI 绑定只保留兼容 | `exec --json --skip-git-repo-check --sandbox workspace-write --color never -`，stdin（仅旧绑定） |
 | `agent:claude` | `claude` | 无 | CLI | `-p --output-format stream-json --verbose`，stdin |
 | `agent:gemini` | `gemini` | 无 | CLI | `-p {prompt} --output-format json` |
 | `agent:kimi` | `kimi` | `acp` | ACP | `-p {prompt} --output-format text` |
@@ -52,7 +52,7 @@
 | `agent:cline` | `cline` | `--acp` | ACP | 无 |
 | `agent:workbuddy` | WorkBuddy App 配套执行器 | `--acp` | ACP | 无 |
 
-`agent:agy` 的显示名称为 Antigravity CLI。`agent:codebuddy` 是独立 CodeBuddy Code，`agent:workbuddy` 使用 WorkBuddy App 配套执行器，二者不能互代。WorkBuddy 的配套执行器接入不等于接管其 Desktop 当前任务。Codex `app-server` 已接入任务与持续会话，是独立协议而不是 ACP；既有 CLI Bot 不会因目录更新自动迁移到 App Server。未声明 ACP 的预设不能根据品牌猜测启动参数。OpenAI 官方在核对日另将 app-server 命令与 WebSocket 传输均标为实验性、不支持生产工作负载；本地已集成不等于上游承诺生产支持，见[官方 App Server 文档](https://learn.chatgpt.com/docs/app-server)。
+`agent:agy` 的显示名称为 Antigravity CLI。`agent:codebuddy` 是独立 CodeBuddy Code，`agent:workbuddy` 使用 WorkBuddy App 配套执行器，二者不能互代。WorkBuddy 的配套执行器接入不等于接管其 Desktop 当前任务。Codex `app-server` 已接入任务与持续会话，是独立协议而不是 ACP；工程 Thread 的新 Codex 绑定默认使用 App Server，既有 CLI Bot/Thread 不会因目录更新自动迁移，仍按已保存协议运行。App Server 不可用、预热失败或原生 Thread/Turn 失败时不会静默回退到 CLI/ACP/API。未声明 ACP 的预设不能根据品牌猜测启动参数。OpenAI 官方在核对日另将 app-server 命令与 WebSocket 传输均标为实验性、不支持生产工作负载；本地已集成不等于上游承诺生产支持，见[官方 App Server 文档](https://learn.chatgpt.com/docs/app-server)。
 
 认证使用所选原生配置或明确绑定的 Home。目录发现的认证状态为 `unknown`；`detectAgents` 只查程序并运行有界 `--version`，不会登录。当前宿主已通过 `ExecutorConfiguration` 提供显式 initialize/authenticate：只允许选择对端实际广告且非 `terminal` 的登录方式，不在发现时偷偷认证。Codex 多 Home 另有原生登录及账号检查入口。认证状态、当前账号身份和一次真实模型任务结果仍需分别确认。
 

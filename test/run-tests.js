@@ -19,6 +19,7 @@ const toolsTest = require('./tools.test');
 const piAgentTest = require('./pi-agent.test');
 const agentHealthTest = require('./agent-health.test');
 const botHealthTest = require('./bot-health.test');
+const botHealthCenterTest = require('./bot-health-center.test');
 const runtimeTest = require('./agent-runtime.test');
 const releaseTest = require('./release.test');
 const environmentTest = require('./environment.test');
@@ -86,6 +87,7 @@ const watchdog = setTimeout(() => { console.error('FATAL: unit suite did not fin
   all = all.concat(await piAgentTest.run());
   all = all.concat(await agentHealthTest.run());
   all = all.concat(await botHealthTest.run());
+  all = all.concat(await botHealthCenterTest.run());
   all = all.concat(await runtimeTest.run());
   all = all.concat(await releaseTest.run());
   all = all.concat(await environmentTest.run());

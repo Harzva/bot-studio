@@ -100,7 +100,7 @@ test('unobserved Magpie does not alter independent BOT health or invoke refresh/
     const host = withMagpieAvailabilityCache(createMagpieHost({ home: dir, config: { upsertProfile() { throw Error('config touched'); } } }));
     options.peekMagpie = () => host.peekStatus();
     const result = officeAvailability(options);
-    assert.deepEqual(result.magpie, { installed: null, enabled: null, state: 'unknown', modelCount: 0 });
+    assert.deepEqual(result.magpie, { installed: null, enabled: null, state: 'unknown', modelCount: 0, models: [] });
     assert.equal(result.bots[1].light, 'on'); assert.equal(result.bots[2].light, 'off');
     assert.deepEqual(fs.readdirSync(dir), []);
   } finally {
@@ -138,7 +138,8 @@ test('Magpie cache observes explicit host calls only and sheds raw configuration
   }, importSelectedBundle: async () => ({}), close: () => {} });
   assert.equal(host.peekStatus(), null); assert.equal(calls, 0);
   await host.invoke('disable');
-  assert.deepEqual(host.peekStatus(), { installed: true, enabled: false, state: 'stopped', modelCount: 1 });
+  assert.deepEqual(host.peekStatus(), { installed: true, enabled: false, state: 'stopped', modelCount: 1,
+    models: [{ id: 'model', name: 'model' }] });
   assert.equal(calls, 1); const copy = host.peekStatus(); copy.enabled = true;
   assert.equal(host.peekStatus().enabled, false);
   assert.ok(!JSON.stringify(host.peekStatus()).includes('secret'));
@@ -181,6 +182,17 @@ test('API and native Pi keep separate halls; only cached native installation fac
   assert.equal(halls.get('agent:pi').readiness,'unknown');assert.equal(halls.get('agent:codex').readiness,'unknown');
   assert.ok(!JSON.stringify(result.harnesses).includes('private'));assert.ok(!JSON.stringify(result.harnesses).includes('SECRET'));
 });
+test('cached Codex model inventory is visible without probing other harnesses',()=>{
+  const f=fullDirectoryFixture();
+  f.options.getWorkspaceSnapshot=()=>({...f.workspace,agents:[
+    {id:'codex-a',agentId:'codex',installed:true,modelStatus:'live',models:[
+      {id:'gpt-6-sol',name:'GPT-6 Sol'},{id:'gpt-6-astra',name:'GPT-6 Astra'}]},
+    {id:'kimi-a',agentId:'kimi',installed:true,modelStatus:'live',models:[{id:'not-exposed',name:'Not exposed'}]}
+  ]});
+  const rows=officeAvailability(f.options).harnesses,codex=rows.find(row=>row.id==='agent:codex'),kimi=rows.find(row=>row.id==='agent:kimi');
+  assert.equal(codex.modelStatus,'live');assert.deepEqual(codex.models,[{id:'gpt-6-sol',name:'GPT-6 Sol'},{id:'gpt-6-astra',name:'GPT-6 Astra'}]);
+  assert.deepEqual(kimi.models,[]);assert.equal(kimi.modelStatus,'unknown');
+});
 test('bound BOTs and quota/health cannot manufacture configured or ready halls',()=>{
   const f=fullDirectoryFixture(),first=officeAvailability(f.options);
   assert.equal(first.bots.find(row=>row.botId==='native').quota.state,'depleted');
@@ -208,7 +220,7 @@ test('hall metadata is strictly whitelisted and invalid IDs/kind mismatches are 
     {id:'agent:wrong-kind',kind:'api'}, {id:'https://private',kind:'native'}];
   const rows=officeAvailability(f.options).harnesses;
   assert.deepEqual(rows.map(row=>row.id),['dsh','agent:good']);assert.equal(rows[1].name,'agent:good');
-  assert.deepEqual(Object.keys(rows[0]).sort(),['id','name','kind','installed','configured','readiness'].sort());
+  assert.deepEqual(Object.keys(rows[0]).sort(),['id','name','kind','installed','configured','readiness','modelStatus','models'].sort());
   assert.ok(!JSON.stringify(rows).includes('SECRET'));assert.ok(!JSON.stringify(rows).includes('/Users'));
 });
 

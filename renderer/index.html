@@ -20,6 +20,7 @@
 <link rel="stylesheet" href="openbot-market.css">
 <link rel="stylesheet" href="openbot-org-chart.css">
 <link rel="stylesheet" href="openbot-bot-dashboard.css">
+<link rel="stylesheet" href="openbot-health-center.css">
 <link rel="stylesheet" href="openbot-chat-handoffs.css">
 <link rel="stylesheet" href="openbot-chat-message-actions.css">
 <link rel="stylesheet" href="openbot-reply-speech-view.css">
@@ -1009,7 +1010,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
               <p class="app-observation-feedback" id="app-observation-feedback" role="status" aria-live="polite" aria-atomic="true" hidden></p>
               <div class="executor-review-notice" id="executor-review-notice" hidden role="status"><span data-i18n-zh="上一轮结果待核查" data-i18n-en="The previous run needs review">上一轮结果待核查</span><button type="button" id="executor-review-open" data-i18n-zh="核查上一轮" data-i18n-en="Review previous run">核查上一轮</button></div>
               <div class="composer-tools" role="toolbar" aria-label="输入与阅读布局" data-i18n-aria-label-zh="输入与阅读布局" data-i18n-aria-label-en="Input and reading layout">
-                <div class="composer-tools-actions"><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false" data-i18n-zh="展开输入" data-i18n-en="Expand input">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复" data-i18n-title-zh="临时收起左右侧栏，退出后恢复" data-i18n-title-en="Temporarily hide both sidebars; restore them when you leave" data-i18n-zh="专注对话" data-i18n-en="Focus on chat">专注对话</button><label class="composer-mode-control" id="native-browser-choice" hidden><select id="native-computer-mode" aria-label="电脑操作模式" data-i18n-aria-label-zh="电脑操作模式" data-i18n-aria-label-en="Computer control mode" disabled><option value="browser" data-i18n-zh="浏览器" data-i18n-en="Browser">浏览器</option><option value="mac" disabled>Mac</option><option value="cua" disabled data-i18n-zh="本机应用（CUA）" data-i18n-en="Local apps (CUA)">本机应用（CUA）</option></select></label><button type="button" class="hidden" id="native-browser-toggle" hidden aria-pressed="false"></button></div>
+                <div class="composer-tools-actions"><span class="composer-executor-slot" id="composer-executor-mount"></span><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false" data-i18n-zh="展开输入" data-i18n-en="Expand input">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复" data-i18n-title-zh="临时收起左右侧栏，退出后恢复" data-i18n-title-en="Temporarily hide both sidebars; restore them when you leave" data-i18n-zh="专注对话" data-i18n-en="Focus on chat">专注对话</button><label class="composer-mode-control" id="native-browser-choice" hidden><select id="native-computer-mode" aria-label="电脑操作模式" data-i18n-aria-label-zh="电脑操作模式" data-i18n-aria-label-en="Computer control mode" disabled><option value="browser" data-i18n-zh="浏览器" data-i18n-en="Browser">浏览器</option><option value="mac" disabled>Mac</option><option value="cua" disabled data-i18n-zh="本机应用（CUA）" data-i18n-en="Local apps (CUA)">本机应用（CUA）</option></select></label><button type="button" class="hidden" id="native-browser-toggle" hidden aria-pressed="false"></button></div>
                 <span class="composer-hint" data-i18n-zh="Enter 发送 · Shift+Enter 换行" data-i18n-en="Enter to send · Shift+Enter for a new line">Enter 发送 · Shift+Enter 换行</span>
               </div>
             </div>
@@ -1805,6 +1806,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <link rel="stylesheet" href="openbot-habblaud-office.css">
 <script src="plugins/habblaud/runtime.js"></script>
 <script src="openbot-habblaud-projection.js"></script>
+<script src="openbot-fleet-office-link.js"></script>
 <script src="openbot-habblaud-office.js"></script>
 <script src="openbot-brain.js"></script>
 <script src="openbot-interactions.js"></script>
@@ -1826,6 +1828,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="org-chart-model.js"></script>
 <script src="openbot-org-chart.js"></script>
 <script src="openbot-bot-dashboard.js"></script>
+<script src="openbot-health-center.js"></script>
 <script src="openbot-bot-drag.js"></script>
 <script src="openbot-temporary-bots.js"></script>
 <script src="openbot-org-workspaces.js"></script>
@@ -4472,6 +4475,7 @@ function renderHeader(){
     + ("<button class=\"more-item\" id=\"btn-game-space\" role=\"menuitem\">" + tr("游戏空间", "Game space") + "</button>")
     + '<button class="more-item" id="btn-platform-account" role="menuitem">'+tr('OpenBot 账号','OpenBot account')+'</button>'
     + ("<button class=\"more-item\" id=\"btn-bot-dashboard\" role=\"menuitem\">" + tr("数据面板", "Dashboard") + "</button>")
+    + ("<button class=\"more-item\" id=\"btn-bot-health\" role=\"menuitem\">" + tr("Bot 健康中心", "Bot health") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-meetings\" role=\"menuitem\">" + tr("会议室", "Meeting room") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-market\" role=\"menuitem\">" + tr("市场", "Market") + "</button>")
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="menu-app-use" role="menuitem">'+tr("绑定应用", "Bound apps")+'</button>')
@@ -4593,6 +4597,10 @@ function renderHeader(){
   $('#btn-bot-dashboard').addEventListener('click', function(){
     setMoreMenu(false, false);
     window.OpenBotOrgWorkspaces.open({view:'dashboard',botId:activeBot() && activeBot().id,opener:$('#btn-more')});
+  });
+  $('#btn-bot-health').addEventListener('click', function(){
+    setMoreMenu(false, false);
+    window.OpenBotHealthCenter.open({opener:$('#btn-more')});
   });
   $('#btn-market').addEventListener('click', function(){
     setMoreMenu(false, false);
@@ -10567,7 +10575,7 @@ function captureOrgDrawerView(drawer, body){
   if (!drawer || !body) return snapshot;
   var active = document.activeElement;
   if (!active || !drawer.contains(active)) return snapshot;
-  var focusAttrs = ['data-org-bot-open', 'data-graph-task', 'data-graph-node', 'data-graph-relation', 'data-graph-edge-select', 'data-task-view', 'data-graph-open'];
+  var focusAttrs = ['data-org-bot-open', 'data-graph-task', 'data-graph-node', 'data-graph-relation', 'data-graph-edge-select', 'data-task-view', 'data-graph-open', 'data-office-fleet-bot', 'data-office-fleet-open', 'data-office-fleet-retry'];
   for (var i = 0; i < focusAttrs.length; i++){
     var attr = focusAttrs[i];
     if (active.hasAttribute(attr)){
@@ -10583,7 +10591,7 @@ function restoreOrgDrawerView(body, snapshot){
   if (snapshot.focus){
     // Keep the selector static and compare the dataset value directly. Task
     // ids are persisted data and must never become selector syntax.
-    var candidates = body.querySelectorAll('[data-org-bot-open], [data-graph-task], [data-graph-node], [data-graph-relation], [data-graph-edge-select], [data-task-view], [data-graph-open]');
+    var candidates = body.querySelectorAll('[data-org-bot-open], [data-graph-task], [data-graph-node], [data-graph-relation], [data-graph-edge-select], [data-task-view], [data-graph-open], [data-office-fleet-bot], [data-office-fleet-open], [data-office-fleet-retry]');
     for (var i = 0; i < candidates.length; i++){
       if (candidates[i].getAttribute(snapshot.focus.attr) === snapshot.focus.value){
         target = candidates[i];
@@ -10596,6 +10604,56 @@ function restoreOrgDrawerView(body, snapshot){
     catch (e){ target.focus(); }
   }
   body.scrollTop = snapshot.scrollTop;
+}
+var officeFleetCache = { fleet:null, at:0, health:null, healthAt:0, healthStatus:'idle', attemptAt:0, status:'idle', loading:false, token:0 };
+var officeFleetRefreshMs = 60000;
+function officeFleetRequest(){
+  return {range:'7d', scope:'class', timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'};
+}
+function refreshOfficeFleet(force){
+  if (!bridge || typeof bridge.botDashboardSnapshot !== 'function'){
+    officeFleetCache.status = 'unavailable';
+    return;
+  }
+  var now = Date.now();
+  if (!force && (officeFleetCache.loading || now - officeFleetCache.attemptAt < officeFleetRefreshMs)) return;
+  officeFleetCache.loading = true;
+  officeFleetCache.attemptAt = now;
+  officeFleetCache.status = officeFleetCache.fleet ? 'ready' : 'loading';
+  officeFleetCache.healthStatus = officeFleetCache.health ? 'ready' : 'loading';
+  var token = ++officeFleetCache.token;
+  var fleetRequest = bridge.botDashboardSnapshot(officeFleetRequest()).catch(function(){ return null; });
+  var healthRequest = typeof bridge.botHealthSnapshot === 'function'
+    ? bridge.botHealthSnapshot().catch(function(){ return null; })
+    : Promise.resolve(null);
+  Promise.all([fleetRequest, healthRequest]).then(function(results){
+    if (token !== officeFleetCache.token) return;
+    officeFleetCache.loading = false;
+    var snapshot = results[0];
+    var health = results[1];
+    var activity = snapshot && snapshot.ok !== false && snapshot.activity;
+    if (!activity || !['ready','degraded'].includes(activity.status) || !activity.fleet){
+      officeFleetCache.status = 'unavailable';
+    } else {
+      officeFleetCache.fleet = activity.fleet;
+      officeFleetCache.at = Date.now();
+      officeFleetCache.status = 'ready';
+    }
+    if (health && health.ok !== false && Array.isArray(health.rows)){
+      officeFleetCache.health = health;
+      officeFleetCache.healthAt = health.at || Date.now();
+      officeFleetCache.healthStatus = 'ready';
+    } else {
+      officeFleetCache.healthStatus = 'unavailable';
+    }
+    if (orgTab === 'office' && !$('#org-drawer').classList.contains('hidden')) renderOrgDrawer();
+  }).catch(function(){
+    if (token !== officeFleetCache.token) return;
+    officeFleetCache.loading = false;
+    officeFleetCache.status = 'unavailable';
+    officeFleetCache.healthStatus = 'unavailable';
+    if (orgTab === 'office' && !$('#org-drawer').classList.contains('hidden')) renderOrgDrawer();
+  });
 }
 function renderOrgDrawer(){
   taskCache = taskCache.filter(taskViewBelongs);
@@ -10611,11 +10669,17 @@ function renderOrgDrawer(){
   if (orgTab === 'office' && projectOffice && window.OpenBotHabblaudOffice && window.OpenBotHabblaudRuntime) {
     try {
       refreshOfficeAvailability(false);
+      refreshOfficeFleet(false);
       var officeSnapshot = projectOffice({bots:state.bots,spaces:orgWorkspaceSnapshot && orgWorkspaceSnapshot.spaces,
         spaceMode:state.botMode==='space',spaceId:state.botMode==='space'?state.activeSpaceId:null,activeId:state.activeId,presence:presenceFor,
         availability:officeAvailability,
         locale:window.OpenBotI18n && window.OpenBotI18n.locale});
       var officeVisibleIds = new Set(officeSnapshot.agents.map(function(agent){return agent.id;}));
+      var officeFleet = officeFleetCache.status === 'ready' && officeFleetCache.fleet && window.OpenBotFleetOfficeLink
+        ? window.OpenBotFleetOfficeLink.project(officeFleetCache.fleet, officeVisibleIds) : null;
+      var officeHealth = officeFleetCache.healthStatus === 'ready' && officeFleetCache.health && window.OpenBotFleetOfficeLink
+        && typeof window.OpenBotFleetOfficeLink.projectHealth === 'function'
+        ? window.OpenBotFleetOfficeLink.projectHealth(officeFleetCache.health, officeVisibleIds) : null;
       var officeVisibleHarnesses = new Set(officeSnapshot.rooms.map(function(room){return room.openbot.harnessId;}));
       var scopedAvailability = officeAvailability ? {observedAt:officeAvailability.observedAt,
         bots:(officeAvailability.bots||[]).filter(function(bot){return officeVisibleIds.has(bot.botId);}),
@@ -10623,9 +10687,21 @@ function renderOrgDrawer(){
         magpie:officeAvailability.magpie} : null;
       var officeOptions = {locale:window.OpenBotI18n && window.OpenBotI18n.locale,
         availability:scopedAvailability,
+        fleet:officeFleet,
+        fleetStatus:officeFleetCache.status,
+        fleetAt:officeFleetCache.at || null,
+        health:officeHealth,
+        healthStatus:officeFleetCache.healthStatus,
+        healthAt:officeFleetCache.healthAt || null,
         scopeKey:state.botMode==='space'?'space:'+String(state.activeSpaceId||''):'global',
         reducedMotion:window.matchMedia('(prefers-reduced-motion: reduce)').matches,
         onOpenGames:function(opener){ if(window.OpenBotGameSpace)window.OpenBotGameSpace.open({opener:opener}); },
+        onOpenDashboard:window.OpenBotOrgWorkspaces ? function(){
+          closeOrgDrawer();
+          window.OpenBotOrgWorkspaces.open({view:'dashboard',botId:state.activeId,opener:$('#btn-organize')});
+        } : undefined,
+        onOpenHealth:function(opener){ if(window.OpenBotHealthCenter)window.OpenBotHealthCenter.open({opener:opener}); },
+        onRefreshFleet:function(){ refreshOfficeFleet(true); },
         onSelectBot:function(id){ if(officeSnapshot.agents.some(function(a){return a.id===id;}))openOrgTaskSession(id); },
         avatarMarkup:function(agent){return window.OpenBotAvatars.markup(agent.openbot.avatar,agent.openbot.color,{size:'list',pose:agent.openbot.status});}};
       if (body.dataset.officePlugin === 'habblaud') window.OpenBotHabblaudOffice.update(body,officeSnapshot,officeOptions);

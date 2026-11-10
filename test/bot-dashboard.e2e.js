@@ -66,7 +66,7 @@ async function invoke(method, value) {
   }, { method, value });
 }
 async function snapshot(query, label) {
-  const result = await invoke('botDashboardSnapshot', query);
+  const result = await invoke('botDashboardSnapshot', { range: '7d', ...query });
   assert.equal(result.ok, true, JSON.stringify(result));
   assert(!/OWNED_PRIVATE_|OWNED_GRAPH_LOOPBACK_KEY|127\.0\.0\.1|requestDigest|conversationId|apiKey/.test(JSON.stringify(result)),
     'Read model must contain public metadata and counts only');
@@ -259,7 +259,7 @@ async function releaseDashboardResponse() {
     assert.equal(result.view, 'bot'); assert.equal(result.summary.invocations, 1);
     assert.equal(result.coverage.callsStatus, 'recorded'); assert(result.coverage.callsSince > 0);
     assert.equal(requests.filter(item => item.marker === 'DASH_CHAT').length, 1);
-    assert.equal(fs.statSync(path.join(home, 'bot-call-stats.json')).mode & 0o777, 0o600);
+    assert.equal(fs.statSync(path.join(home, 'bot-activity.json')).mode & 0o777, 0o600);
     record('ordinary no-tool API chat persists one top-level invocation with a real start date');
 
     for (const spec of [
@@ -327,11 +327,13 @@ async function releaseDashboardResponse() {
     assert.equal(await page.locator(UI.refresh).evaluate(node => document.activeElement === node), true);
     assert(Math.abs(await page.locator('#org-bot-dashboard-scroll').evaluate(node => node.scrollTop) - scrollBeforeRefresh) <= 1);
     record('refresh restores the actual initiating button focus and dashboard scroll position after an asynchronous response');
-    await page.locator(UI.row + '[data-dashboard-bot="devlead"]').click(); await profile('研发组长');
+    await page.locator('[data-fleet-bot="devlead"]').click();
+    await page.locator('.org-bot-dashboard-fleet-open-profile').click(); await profile('研发组长');
     assert.equal(await metric('invocations'), '2'); assert.equal(await metric('taskCount'), '未知');
-    assert.equal(await page.locator(UI.row).count(), 3);
+    assert.equal(await page.locator('[data-fleet-bot]').count(), 3);
     await capture('04-leader-light');
-    await page.locator(UI.row + '[data-dashboard-bot="verify"]').click(); await profile('VerifyBot');
+    await page.locator('[data-fleet-bot="verify"]').click();
+    await page.locator('.org-bot-dashboard-fleet-open-profile').click(); await profile('VerifyBot');
     assert.equal(await metric('invocations'), '4'); assert.equal(await metric('doneTasks'), '1');
     assert((await page.locator(UI.profile).innerText()).includes('质量验证'));
     assert(!(await page.locator(UI.profile).innerText()).includes('[object Object]'));
@@ -382,11 +384,11 @@ async function releaseDashboardResponse() {
     assert.equal(await page.locator(UI.dashboard).count(), 0);
     record('late real dashboard refresh cannot overwrite the selected private conversation or its unsent draft');
 
-    const countBeforeRead = requests.length, statsBeforeRead = fs.readFileSync(path.join(home, 'bot-call-stats.json'));
+    const countBeforeRead = requests.length, statsBeforeRead = fs.readFileSync(path.join(home, 'bot-activity.json'));
     const readonlyBefore = privateTrees();
     await page.locator(UI.dashboardMode).click(); await page.locator(UI.refresh).waitFor({ state: 'visible' });
     await page.locator(UI.refresh).click(); await sleep(200);
-    assert.equal(requests.length, countBeforeRead); assert.deepEqual(fs.readFileSync(path.join(home, 'bot-call-stats.json')), statsBeforeRead);
+    assert.equal(requests.length, countBeforeRead); assert.deepEqual(fs.readFileSync(path.join(home, 'bot-activity.json')), statsBeforeRead);
     assert.deepEqual(privateTrees(), readonlyBefore);
     record('dashboard navigation and refresh leave existing organization, execution stores and call ledger byte-identical');
     await page.keyboard.press('Escape'); await page.locator(UI.dialog).waitFor({ state: 'hidden' });

@@ -114,6 +114,10 @@ contextBridge.exposeInMainWorld('grokbot', {
   onProjectWatchOpen: cb => subscribe('project-watch:open', cb),
 
   botDashboardSnapshot: (request) => ipcRenderer.invoke('bot-dashboard:snapshot', request || {}),
+  botHealthSnapshot: () => ipcRenderer.invoke('bot-health:snapshot'),
+  botHealthCheck: (botId, options) => ipcRenderer.invoke('bot-health:check', {
+    botId, force: Boolean(options && options.force === true),
+  }),
   temporaryBotEnter: input => ipcRenderer.invoke('temporary-bots:enter', input),
   temporaryBotLeave: input => ipcRenderer.invoke('temporary-bots:leave', input),
   temporaryBotJoin: input => ipcRenderer.invoke('temporary-bots:join', input),

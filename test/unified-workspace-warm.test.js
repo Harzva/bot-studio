@@ -159,10 +159,48 @@ test('a revoked scope rejects warmThread and starts no warm session', async t =>
 test('prewarm failures stay silent and safe at the service boundary', async t => {
   const f = await fixture(t);
   const thread = f.createThread('thread-capacity');
+  const binding = structuredClone(thread.executionBinding);
   f.state.failWarm = 'CODEX_WARM_CAPACITY';
   const result = await f.service.warmThread({ ...scope, threadId: thread.id, visible: true });
   assert.deepEqual(result, { ok: true, ...scope, status: 'skipped', reason: 'CODEX_WARM_CAPACITY' });
+  assert.deepEqual(f.service.thread('personal', thread.id).executionBinding, binding,
+    'a warm failure must not rewrite the Thread binding or fall back to CLI');
+  assert.equal(f.service.describeExecution({ spaceId: 'personal', bot: f.service.resolveThreadBot('personal', thread), thread }).transport,
+    'appserver', 'the project Thread remains an App Server Thread after warm failure');
+  assert.equal(f.state.executeCalls, 0);
   assert.equal(f.service.repository.listEntities({ ...scope, type: 'Run' }).length, 0);
+  assert.equal(f.service.repository.listEntities({ ...scope, type: 'NativeSessionLink' }).length, 0);
+});
+
+test('App Server send failure is terminal and never silently falls back to another executor', async t => {
+  const attempts = [];
+  const f = await fixture(t, { execute: async input => {
+    attempts.push({ descriptor: structuredClone(input.descriptor), binding: structuredClone(input.thread.executionBinding),
+      bot: structuredClone(input.bot) });
+    input.beforeExecute();
+    throw Object.assign(new Error('App Server unavailable'), { code: 'CODEX_APP_SERVER_UNAVAILABLE', outcomeUnknown: false });
+  } });
+  const thread = f.createThread('thread-appserver-failure');
+  const binding = structuredClone(thread.executionBinding);
+  const sent = f.command('sendThread', 'appserver-failure', { threadId: thread.id, text: 'must stay on App Server' });
+  await f.service.active.get(sent.runId).promise;
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(attempts.length, 1, 'a failed App Server send must not be re-dispatched');
+  assert.equal(attempts[0].descriptor.adapterId, 'codex');
+  assert.equal(attempts[0].descriptor.transport, 'appserver');
+  assert.equal(attempts[0].binding.choiceId, 'codex-appserver');
+  assert.equal(attempts[0].binding.executorId, 'agent:codex');
+  assert.equal(attempts[0].binding.transport, 'appserver');
+  assert.equal(attempts[0].bot.agent?.id || undefined, undefined,
+    'the Thread executor must not be replaced by a persisted Bot CLI binding');
+
+  const run = f.service.read('personal', 'Run', sent.runId);
+  assert.equal(run.status, 'failed');
+  assert.equal(run.outcomeUnknown, false);
+  assert.equal(run.error.code, 'CODEX_APP_SERVER_UNAVAILABLE');
+  assert.deepEqual(f.service.thread('personal', thread.id).executionBinding, binding);
+  assert.equal(f.service.repository.listEntities({ ...scope, type: 'Run', includeArchived: true }).length, 1);
   assert.equal(f.service.repository.listEntities({ ...scope, type: 'NativeSessionLink' }).length, 0);
 });
 

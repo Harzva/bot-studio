@@ -29,7 +29,7 @@ body:has(#org-drawer[data-work-tab="office"]:not(.hidden)) {
   width: 100%;
   height: 100%;
   min-height: 0;
-  grid-template-rows: auto minmax(260px, min(48vh, 440px)) auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(260px, min(48vh, 440px)) auto auto minmax(0, 1fr) auto;
   gap: 8px;
   color: var(--text);
   font: inherit;
@@ -141,6 +141,183 @@ body:has(#org-drawer[data-work-tab="office"]:not(.hidden)) {
   margin-left: auto;
 }
 
+.ob-habblaud-fleet {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  padding: 7px 8px;
+  border: 1px solid var(--office-border-subtle);
+  border-radius: var(--office-radius);
+  background: var(--office-surface);
+}
+
+.ob-habblaud-fleet[hidden] {
+  display: none;
+}
+
+.ob-habblaud-fleet-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.ob-habblaud-fleet-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.ob-habblaud-fleet-at {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ob-habblaud-fleet-open,
+.ob-habblaud-fleet-health-open,
+.ob-habblaud-fleet-retry {
+  flex: 0 0 auto;
+  min-height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--office-border-subtle);
+  border-radius: var(--office-radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.ob-habblaud-fleet-open:hover,
+.ob-habblaud-fleet-health-open:hover,
+.ob-habblaud-fleet-retry:hover {
+  border-color: var(--office-border);
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.ob-habblaud-fleet-open[hidden],
+.ob-habblaud-fleet-health-open[hidden],
+.ob-habblaud-fleet-retry[hidden] {
+  display: none;
+}
+
+.ob-habblaud-fleet-summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ob-habblaud-fleet[data-fleet-state="loading"] .ob-habblaud-fleet-summary {
+  color: var(--text-3);
+}
+
+.ob-habblaud-fleet[data-fleet-state="unavailable"] .ob-habblaud-fleet-summary,
+.ob-habblaud-fleet[data-fleet-state="error"] .ob-habblaud-fleet-summary {
+  color: color-mix(in srgb, #d97706 65%, var(--text) 35%);
+}
+
+.ob-habblaud-fleet-health-line {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 10.5px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ob-habblaud-fleet-health-line[hidden] {
+  display: none;
+}
+
+.ob-habblaud-fleet-health-line[data-health-state="unavailable"],
+.ob-habblaud-fleet-health-line[data-health-state="error"] {
+  color: color-mix(in srgb, #d97706 65%, var(--text) 35%);
+}
+
+.ob-habblaud-fleet-signals {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 4px;
+}
+
+.ob-habblaud-fleet-signal {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+  padding: 4px 6px;
+  overflow: hidden;
+  border: 1px solid var(--office-border-subtle);
+  border-radius: var(--office-radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.ob-habblaud-fleet-signal:hover {
+  border-color: var(--office-border);
+  background: var(--bg-hover);
+}
+
+.ob-habblaud-fleet-signal[hidden] {
+  display: none;
+}
+
+.ob-habblaud-fleet-signal-label {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ob-habblaud-fleet-signal-value {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ob-habblaud-fleet-signal.is-bottleneck .ob-habblaud-fleet-signal-value {
+  color: color-mix(in srgb, #dc2626 60%, var(--text) 40%);
+}
+
+.ob-habblaud-fleet-signal.is-hub .ob-habblaud-fleet-signal-value,
+.ob-habblaud-fleet-signal.is-reciprocal .ob-habblaud-fleet-signal-value {
+  color: var(--text);
+}
+
 .ob-habblaud-camera button {
   display: inline-grid;
   min-width: 26px;
@@ -177,6 +354,8 @@ body:has(#org-drawer[data-work-tab="office"]:not(.hidden)) {
 .ob-habblaud-plazas button:focus-visible,
 .ob-habblaud-games:focus-visible,
 .ob-habblaud-agent:focus-visible,
+.ob-habblaud-fleet-open:focus-visible,
+.ob-habblaud-fleet-health-open:focus-visible,
 .ob-habblaud-hall:focus-visible,
 .ob-habblaud-hall-search input:focus-visible,
 .ob-habblaud-hall-header button:focus-visible,
@@ -702,11 +881,19 @@ body:has(#org-drawer[data-work-tab="office"]:not(.hidden)) {
   font-weight: 650;
 }
 
+.ob-habblaud-avatar-wrap {
+  position: relative;
+  display: inline-grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  place-items: center;
+}
+
 .ob-habblaud-avatar {
   display: grid;
   width: 32px;
   height: 32px;
-  flex: 0 0 32px;
   place-items: center;
   overflow: hidden;
   border-radius: var(--office-radius-sm);
@@ -721,6 +908,48 @@ body:has(#org-drawer[data-work-tab="office"]:not(.hidden)) {
   width: 32px;
   height: 32px;
   border: 0;
+}
+
+.ob-habblaud-rank {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  min-width: 18px;
+  height: 14px;
+  box-sizing: border-box;
+  padding: 0 3px;
+  border: 1px solid var(--office-border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: 9px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.ob-habblaud-rank[hidden] {
+  display: none;
+}
+
+.ob-habblaud-rank.is-first {
+  border-color: color-mix(in srgb, #b17d0a 55%, transparent);
+  background: color-mix(in srgb, #f4c542 30%, var(--bg));
+  color: color-mix(in srgb, #7a5600 70%, var(--text) 30%);
+}
+
+.ob-habblaud-rank.is-second {
+  border-color: color-mix(in srgb, #7b8492 45%, transparent);
+  background: color-mix(in srgb, #c4ccd6 34%, var(--bg));
+  color: color-mix(in srgb, #4a5565 70%, var(--text) 30%);
+}
+
+.ob-habblaud-rank.is-third {
+  border-color: color-mix(in srgb, #a36a3b 45%, transparent);
+  background: color-mix(in srgb, #d59a65 28%, var(--bg));
+  color: color-mix(in srgb, #73421f 70%, var(--text) 30%);
 }
 
 .ob-habblaud-agent-copy {
@@ -794,6 +1023,36 @@ body:has(#org-drawer[data-work-tab="office"]:not(.hidden)) {
   display: none;
 }
 
+.ob-habblaud-agent-fleet {
+  display: block;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ob-habblaud-agent-fleet[hidden] {
+  display: none;
+}
+
+.ob-habblaud-agent-health {
+  display: block;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ob-habblaud-agent-health[hidden] {
+  display: none;
+}
+
 .ob-habblaud-locate {
   display: inline-flex;
   align-items: center;
@@ -854,6 +1113,10 @@ body:has(#org-drawer[data-work-tab="office"]:not(.hidden)) {
   min-height: 230px;
 }
 
+.ob-habblaud-office[data-office-view="models"] .ob-habblaud-fleet {
+  display: none;
+}
+
 @media (hover: none) {
   .ob-habblaud-locate {
     opacity: 0.85;
@@ -882,7 +1145,7 @@ body:has(#org-drawer[data-work-tab="office"]:not(.hidden)) {
   }
 
   .ob-habblaud-office {
-    grid-template-rows: auto minmax(210px, 44vh) auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(210px, 44vh) auto auto minmax(0, 1fr) auto;
     gap: 6px;
   }
 
@@ -892,6 +1155,18 @@ body:has(#org-drawer[data-work-tab="office"]:not(.hidden)) {
 
   .ob-habblaud-agents {
     grid-template-columns: 1fr;
+  }
+
+  .ob-habblaud-fleet-signals {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    padding-bottom: 1px;
+    scrollbar-width: thin;
+  }
+
+  .ob-habblaud-fleet-signal {
+    flex: 0 0 148px;
   }
 
   .ob-habblaud-toolbar {
@@ -950,6 +1225,10 @@ body:has(#org-drawer[data-work-tab="office"]:not(.hidden)) {
   .ob-habblaud-games,
   .ob-habblaud-agent,
   .ob-habblaud-agent-item,
+  .ob-habblaud-fleet-open,
+  .ob-habblaud-fleet-health-open,
+  .ob-habblaud-fleet-retry,
+  .ob-habblaud-fleet-signal,
   .ob-habblaud-hall,
   .ob-habblaud-hall-header button,
   .ob-habblaud-locate,

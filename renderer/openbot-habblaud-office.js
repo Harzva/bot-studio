@@ -46,7 +46,24 @@
       hallNoMatch: 'No matching halls.', hallClose: 'Close hall directory', hallTypeApi: 'API', hallTypeNative: 'Native', hallTypeUnknown: 'Type unknown',
       installed: 'Installed', notInstalled: 'Not installed', installUnknown: 'Install status unknown',
       configured: 'Configured', notConfigured: 'Not configured', configUnknown: 'Configuration unknown', readinessUnknown: 'Readiness unknown',
-      noBots: 'No Bots', bot: 'Bot'
+      noBots: 'No Bots', bot: 'Bot',
+      fleetTitle: 'Bot fleet', fleetWindow: 'Last 7 days', fleetDashboard: 'Dashboard',
+      fleetLoading: 'Loading fleet activity for the last 7 days…', fleetUnavailable: 'Fleet activity is unavailable.',
+      fleetRetry: 'Retry', fleetEmpty: 'No fleet activity recorded in the last 7 days.',
+      fleetActive: 'with activity', fleetCalls: 'calls', fleetDelegations: 'delegations',
+      fleetUsage: 'usage reported', fleetUpdated: 'Updated', fleetNoRecord: 'No records in 7 days',
+      fleetCallsShort: 'calls', fleetModelsShort: 'model requests', fleetCommonPartner: 'to',
+      fleetNoPartner: 'No collaboration', fleetOutgoing: 'out', fleetIncoming: 'in',
+      fleetIssues: 'unfinished', fleetPartners: 'partners', fleetIsolatedBots: 'Bots',
+      fleetHub: 'Dispatch hub', fleetBottleneck: 'Delivery bottleneck', fleetHotspot: 'Resource hotspot',
+      fleetIsolated: 'Isolated', fleetReciprocal: 'Mutual work', fleetUnknown: 'Unknown',
+      fleetLocate: 'Locate on the office map', fleetDetailCalls: 'Calls', fleetDetailOutgoing: 'Sent',
+      fleetDetailIncoming: 'Received', fleetDetailIssues: 'Unfinished', fleetDetailCoverage: 'Usage reported',
+      fleetDetailTopOut: 'Most sent to', fleetDetailTopIn: 'Most received from', fleetDetailRank: 'Rank',
+      healthTitle: 'Health', healthOpen: 'Health center', healthUnavailable: 'Health data unavailable.',
+      healthBot: 'Bot', healthHarness: 'Harness', healthModel: 'Model', healthHealthy: 'Healthy',
+      healthDegraded: 'Needs attention', healthUnhealthy: 'Failed', healthUnverified: 'Unverified',
+      healthUnchecked: 'Not checked', healthSummary: 'Health'
     } : {
       zoomOut: '缩小', zoomIn: '放大', fit: '显示整个广场', canvas: 'Habblaud Harness 广场。选择 Bot 可打开对应会话。',
       bots: 'Harness 房屋中的 Bot', listHeading: '已入驻 Bot', empty: '当前范围内没有可见 Bot。',
@@ -62,7 +79,24 @@
       hallNoMatch: '没有匹配的大厅。', hallClose: '关闭大厅目录', hallTypeApi: 'API', hallTypeNative: '本机', hallTypeUnknown: '类型未知',
       installed: '已安装', notInstalled: '未安装', installUnknown: '安装状态未知',
       configured: '已配置', notConfigured: '未配置', configUnknown: '配置状态未知', readinessUnknown: '可用状态未知',
-      noBots: '未入驻 Bot', bot: '个 Bot'
+      noBots: '未入驻 Bot', bot: '个 Bot',
+      fleetTitle: 'Bot 舰队', fleetWindow: '近 7 天', fleetDashboard: '数据面板',
+      fleetLoading: '正在读取近 7 天舰队数据…', fleetUnavailable: '舰队数据暂不可用。',
+      fleetRetry: '重试', fleetEmpty: '近 7 天暂无舰队活动记录。',
+      fleetActive: '个有记录', fleetCalls: '次调用', fleetDelegations: '次派单',
+      fleetUsage: '用量覆盖', fleetUpdated: '更新于', fleetNoRecord: '近 7 天无记录',
+      fleetCallsShort: '次调用', fleetModelsShort: '次模型请求', fleetCommonPartner: '常找',
+      fleetNoPartner: '暂无协作', fleetOutgoing: '发出', fleetIncoming: '收到',
+      fleetIssues: '未完成', fleetPartners: '个伙伴', fleetIsolatedBots: '个',
+      fleetHub: '调度枢纽', fleetBottleneck: '交付瓶颈', fleetHotspot: '资源热点',
+      fleetIsolated: '协作孤岛', fleetReciprocal: '双向协作', fleetUnknown: '未知',
+      fleetLocate: '在地图定位', fleetDetailCalls: '调用', fleetDetailOutgoing: '发出',
+      fleetDetailIncoming: '收到', fleetDetailIssues: '未完成', fleetDetailCoverage: '用量覆盖',
+      fleetDetailTopOut: '最常派给', fleetDetailTopIn: '最常收到', fleetDetailRank: '排名',
+      healthTitle: '健康', healthOpen: '健康中心', healthUnavailable: '健康数据暂不可用。',
+      healthBot: 'Bot', healthHarness: 'Harness', healthModel: '模型', healthHealthy: '正常',
+      healthDegraded: '待改善', healthUnhealthy: '异常', healthUnverified: '未验证',
+      healthUnchecked: '未检测', healthSummary: '健康'
     };
   }
   function agentIdSet(snapshot) {
@@ -182,6 +216,21 @@
       + '<div class="ob-habblaud-model-groups"></div>'
       + '<div class="ob-habblaud-model-empty" role="status" aria-live="polite" hidden></div>'
       + '</section></div>'
+      + '<section class="ob-habblaud-fleet" data-office-fleet hidden aria-label="Bot fleet">'
+      + '<div class="ob-habblaud-fleet-head"><span class="ob-habblaud-fleet-title" data-office-fleet-title></span>'
+      + '<span class="ob-habblaud-fleet-at" data-office-fleet-at></span>'
+      + '<button type="button" class="ob-habblaud-fleet-retry" data-office-fleet-retry hidden></button>'
+      + '<button type="button" class="ob-habblaud-fleet-health-open" data-office-health-open hidden></button>'
+      + '<button type="button" class="ob-habblaud-fleet-open" data-office-fleet-open hidden></button></div>'
+      + '<div class="ob-habblaud-fleet-summary" data-office-fleet-summary role="status" aria-live="polite"></div>'
+      + '<div class="ob-habblaud-fleet-health-line" data-office-health-line hidden><span data-office-health-summary></span></div>'
+      + '<div class="ob-habblaud-fleet-signals" data-office-fleet-signals>'
+      + '<button type="button" class="ob-habblaud-fleet-signal is-hub" data-office-fleet-signal="hub" data-office-fleet-bot="" hidden><span class="ob-habblaud-fleet-signal-label"></span><span class="ob-habblaud-fleet-signal-value"></span></button>'
+      + '<button type="button" class="ob-habblaud-fleet-signal is-bottleneck" data-office-fleet-signal="bottleneck" data-office-fleet-bot="" hidden><span class="ob-habblaud-fleet-signal-label"></span><span class="ob-habblaud-fleet-signal-value"></span></button>'
+      + '<button type="button" class="ob-habblaud-fleet-signal is-hotspot" data-office-fleet-signal="hotspot" data-office-fleet-bot="" hidden><span class="ob-habblaud-fleet-signal-label"></span><span class="ob-habblaud-fleet-signal-value"></span></button>'
+      + '<button type="button" class="ob-habblaud-fleet-signal is-reciprocal" data-office-fleet-signal="reciprocal" data-office-fleet-bot="" hidden><span class="ob-habblaud-fleet-signal-label"></span><span class="ob-habblaud-fleet-signal-value"></span></button>'
+      + '<button type="button" class="ob-habblaud-fleet-signal is-isolated" data-office-fleet-signal="isolated" data-office-fleet-bot="" hidden><span class="ob-habblaud-fleet-signal-label"></span><span class="ob-habblaud-fleet-signal-value"></span></button>'
+      + '</div></section>'
       + '<div class="ob-habblaud-list-header"><div class="ob-habblaud-agents-heading"></div>'
       + '<button type="button" class="ob-habblaud-details" data-office-details aria-pressed="false"></button>'
       + '<input class="ob-habblaud-bot-search" type="search" data-office-bot-search autocomplete="off" spellcheck="false"></div>'
@@ -225,6 +274,22 @@
       modelNote: view.querySelector('.ob-habblaud-model-header p'),
       modelGroups: view.querySelector('.ob-habblaud-model-groups'),
       modelEmpty: view.querySelector('.ob-habblaud-model-empty'),
+      fleetPanel: view.querySelector('[data-office-fleet]'),
+      fleetTitle: view.querySelector('[data-office-fleet-title]'),
+      fleetAt: view.querySelector('[data-office-fleet-at]'),
+      fleetRetry: view.querySelector('[data-office-fleet-retry]'),
+      fleetOpen: view.querySelector('[data-office-fleet-open]'),
+      fleetSummary: view.querySelector('[data-office-fleet-summary]'),
+      healthLine: view.querySelector('[data-office-health-line]'),
+      healthSummary: view.querySelector('[data-office-health-summary]'),
+      healthOpen: view.querySelector('[data-office-health-open]'),
+      fleetSignals: {
+        hub: view.querySelector('[data-office-fleet-signal="hub"]'),
+        bottleneck: view.querySelector('[data-office-fleet-signal="bottleneck"]'),
+        hotspot: view.querySelector('[data-office-fleet-signal="hotspot"]'),
+        reciprocal: view.querySelector('[data-office-fleet-signal="reciprocal"]'),
+        isolated: view.querySelector('[data-office-fleet-signal="isolated"]')
+      },
       rows: new Map(),
       hallRows: new Map(),
       groups: new Map()
@@ -570,9 +635,16 @@
     button.className = 'ob-habblaud-agent';
     button.setAttribute('data-habblaud-agent', agent.id);
     button.setAttribute('data-office-actor', agent.id);
+    var avatarWrap = document.createElement('span');
+    avatarWrap.className = 'ob-habblaud-avatar-wrap';
     var avatar = document.createElement('span');
     avatar.className = 'ob-habblaud-avatar';
     avatar.setAttribute('aria-hidden', 'true');
+    var rank = document.createElement('span');
+    rank.className = 'ob-habblaud-rank';
+    rank.hidden = true;
+    avatarWrap.appendChild(avatar);
+    avatarWrap.appendChild(rank);
     var text = document.createElement('span');
     text.className = 'ob-habblaud-agent-copy';
     var name = document.createElement('span');
@@ -581,10 +653,18 @@
     status.className = 'ob-habblaud-agent-status';
     var route = document.createElement('span');
     route.className = 'ob-habblaud-agent-route';
+    var fleet = document.createElement('span');
+    fleet.className = 'ob-habblaud-agent-fleet';
+    fleet.hidden = true;
+    var health = document.createElement('span');
+    health.className = 'ob-habblaud-agent-health';
+    health.hidden = true;
     text.appendChild(name);
     text.appendChild(status);
     text.appendChild(route);
-    button.appendChild(avatar);
+    text.appendChild(fleet);
+    text.appendChild(health);
+    button.appendChild(avatarWrap);
     button.appendChild(text);
     li.appendChild(button);
     var locate = document.createElement('button');
@@ -593,7 +673,8 @@
     locate.setAttribute('data-office-locate', agent.id);
     locate.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg>';
     li.appendChild(locate);
-    var row = { li: li, button: button, locate: locate, avatar: avatar, name: name, status: status, route: route, agent: agent, avatarSignature: '' };
+    var row = { li: li, button: button, locate: locate, avatarWrap: avatarWrap, avatar: avatar, rank: rank,
+      name: name, status: status, route: route, fleet: fleet, health: health, agent: agent, avatarSignature: '' };
     state.rows.set(agent.id, row);
     return row;
   }
@@ -766,7 +847,257 @@
     updateHallSelection(state);
   }
 
+  function fleetNumber(value, options) {
+    var number = Number.isSafeInteger(value) && value > 0 ? value : 0;
+    try {
+      return new Intl.NumberFormat(english(options) ? 'en' : 'zh-CN').format(number);
+    } catch (_) {
+      return String(number);
+    }
+  }
+
+  function fleetTime(value, options) {
+    if (!Number.isFinite(value)) return '';
+    try {
+      var locale = english(options) ? 'en' : 'zh-CN';
+      if (!timeFormatters.has(locale + ':fleet')) timeFormatters.set(locale + ':fleet',
+        new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }));
+      return timeFormatters.get(locale + ':fleet').format(new Date(value));
+    } catch (_) {
+      return new Date(value).toLocaleTimeString();
+    }
+  }
+
+  function fleetName(state, id) {
+    return (state.fleetNames && state.fleetNames.get(id)) || String(id || '');
+  }
+
+  function fleetPartnerName(state, partner) {
+    return partner && partner.botId ? fleetName(state, partner.botId) : '';
+  }
+
+  function fleetRowMeta(state, entry) {
+    if (!entry) return '';
+    var labels = copy(state.options);
+    if (!entry.hasActivity) return labels.fleetNoRecord;
+    var parts = [];
+    if (entry.invocations > 0) parts.push(fleetNumber(entry.invocations, state.options) + ' ' + labels.fleetCallsShort);
+    else if (entry.modelRequests > 0) parts.push(fleetNumber(entry.modelRequests, state.options) + ' ' + labels.fleetModelsShort);
+    if (entry.topOutgoing) {
+      parts.push(labels.fleetCommonPartner + ' ' + fleetPartnerName(state, entry.topOutgoing) +
+        ' ' + fleetNumber(entry.topOutgoing.taskCount, state.options));
+    } else if (entry.outgoingTasks > 0) {
+      parts.push(labels.fleetOutgoing + ' ' + fleetNumber(entry.outgoingTasks, state.options));
+    } else if (entry.incomingTasks > 0) {
+      parts.push(labels.fleetIncoming + ' ' + fleetNumber(entry.incomingTasks, state.options));
+    }
+    return parts.join(' · ');
+  }
+
+  function healthStatusLabel(state, value) {
+    var labels = copy(state.options);
+    return ({
+      healthy: labels.healthHealthy,
+      degraded: labels.healthDegraded,
+      unhealthy: labels.healthUnhealthy,
+      unverified: labels.healthUnverified,
+      unchecked: labels.healthUnchecked
+    })[value] || labels.healthUnchecked;
+  }
+
+  function healthLayerText(state, entry, layerId, letter, label) {
+    var layer = entry && entry.layers && entry.layers[layerId];
+    if (!layer) return letter + '—';
+    if (Number.isFinite(layer.score) && layer.score >= 0 && layer.score <= 100) return letter + Math.round(layer.score);
+    return letter + healthStatusLabel(state, layer.status);
+  }
+
+  function healthRowMeta(state, entry) {
+    if (!entry) return '';
+    var labels = copy(state.options);
+    return labels.healthSummary + ' ' + [
+      healthLayerText(state, entry, 'bot', 'B', labels.healthBot),
+      healthLayerText(state, entry, 'harness', 'H', labels.healthHarness),
+      healthLayerText(state, entry, 'model', 'M', labels.healthModel)
+    ].join(' · ');
+  }
+
+  function healthRowDetail(state, entry) {
+    if (!entry) return '';
+    var labels = copy(state.options);
+    return [
+      [labels.healthBot, 'bot'], [labels.healthHarness, 'harness'], [labels.healthModel, 'model']
+    ].map(function (item) {
+      var layer = entry.layers && entry.layers[item[1]] || { status: 'unchecked', score: null };
+      return item[0] + ': ' + healthStatusLabel(state, layer.status) +
+        (Number.isFinite(layer.score) ? ' ' + Math.round(layer.score) : '');
+    }).join(' · ');
+  }
+
+  function fleetRowDetail(state, entry) {
+    if (!entry) return '';
+    var labels = copy(state.options), parts = [];
+    if (entry.rank) parts.push(labels.fleetDetailRank + ' ' + entry.rank);
+    parts.push(labels.fleetDetailCalls + ' ' + fleetNumber(entry.invocations, state.options));
+    if (entry.modelRequests) parts.push(fleetNumber(entry.modelRequests, state.options) + ' ' + labels.fleetModelsShort);
+    parts.push(labels.fleetDetailOutgoing + ' ' + fleetNumber(entry.outgoingTasks, state.options) +
+      ' (' + fleetNumber(entry.partnerCount, state.options) + ' ' + labels.fleetPartners + ')');
+    parts.push(labels.fleetDetailIncoming + ' ' + fleetNumber(entry.incomingTasks, state.options));
+    if (entry.outgoingTasks) {
+      parts.push(labels.fleetDetailIssues + ' ' + fleetNumber(entry.outgoingIssues, state.options) +
+        '/' + fleetNumber(entry.outgoingTasks, state.options));
+    }
+    if (entry.usageCoverage == null) parts.push(labels.fleetDetailCoverage + ' ' + labels.fleetUnknown);
+    else {
+      parts.push(labels.fleetDetailCoverage + ' ' + entry.usageCoverage + '% (' +
+        fleetNumber(entry.usageKnownRuns, state.options) + '/' +
+        fleetNumber(entry.usageKnownRuns + entry.usageMissingRuns, state.options) + ')');
+    }
+    if (entry.topOutgoing) parts.push(labels.fleetDetailTopOut + ' ' + fleetPartnerName(state, entry.topOutgoing) +
+      ' ' + fleetNumber(entry.topOutgoing.taskCount, state.options));
+    if (entry.topIncoming) parts.push(labels.fleetDetailTopIn + ' ' + fleetPartnerName(state, entry.topIncoming) +
+      ' ' + fleetNumber(entry.topIncoming.taskCount, state.options));
+    return parts.join(' · ');
+  }
+
+  function setFleetSignal(state, key, label, value, botId) {
+    var node = state.fleetSignals[key];
+    if (!node) return;
+    var active = !!(value && botId);
+    node.hidden = !active;
+    if (!active) return;
+    setText(node.querySelector('.ob-habblaud-fleet-signal-label'), label);
+    setText(node.querySelector('.ob-habblaud-fleet-signal-value'), value);
+    setAttr(node, 'data-office-fleet-bot', botId);
+    var copyText = copy(state.options);
+    var accessible = label + ': ' + value + '. ' + copyText.fleetLocate;
+    setAttr(node, 'aria-label', accessible);
+    node.title = accessible;
+  }
+
+  function renderFleet(state, snapshot) {
+    var optedIn = Object.prototype.hasOwnProperty.call(state.options || {}, 'fleet') ||
+      Object.prototype.hasOwnProperty.call(state.options || {}, 'fleetStatus');
+    if (!optedIn) {
+      state.fleetPanel.hidden = true;
+      state.fleetById = null;
+      state.healthById = null;
+      return;
+    }
+    var labels = copy(state.options);
+    var fleet = state.options.fleet || null;
+    var health = state.options.health || null;
+    var healthOptedIn = Object.prototype.hasOwnProperty.call(state.options || {}, 'health') ||
+      Object.prototype.hasOwnProperty.call(state.options || {}, 'healthStatus');
+    if (state.fleetRef !== fleet) {
+      state.fleetRef = fleet;
+      state.fleetById = fleet && Array.isArray(fleet.bots) ? new Map(fleet.bots.map(function (bot) {
+        return [bot.botId, bot];
+      })) : null;
+    }
+    state.healthById = health && health.byBot instanceof Map ? health.byBot : null;
+    state.fleetNames = new Map();
+    (snapshot && Array.isArray(snapshot.agents) ? snapshot.agents : []).forEach(function (agent) {
+      if (agent && typeof agent.id === 'string') state.fleetNames.set(agent.id, String(agent.name || agent.id));
+    });
+    var status = ['loading', 'ready', 'unavailable', 'error'].includes(state.options.fleetStatus)
+      ? state.options.fleetStatus : fleet ? 'ready' : 'unavailable';
+    state.fleetPanel.hidden = state.plaza === 'models';
+    state.fleetPanel.dataset.fleetState = status;
+    state.fleetPanel.setAttribute('aria-label', labels.fleetTitle);
+    setText(state.fleetTitle, labels.fleetTitle + ' · ' + labels.fleetWindow);
+    setText(state.fleetAt, Number.isFinite(state.options.fleetAt)
+      ? labels.fleetUpdated + ' ' + fleetTime(state.options.fleetAt, state.options) : '');
+    state.fleetRetry.hidden = !['unavailable', 'error'].includes(status) ||
+      typeof state.options.onRefreshFleet !== 'function';
+    state.fleetRetry.textContent = labels.fleetRetry;
+    state.fleetOpen.hidden = typeof state.options.onOpenDashboard !== 'function';
+    state.fleetOpen.textContent = labels.fleetDashboard;
+
+    var summary = fleet && fleet.summary || null;
+    var summaryText = labels.fleetLoading;
+    if (['unavailable', 'error'].includes(status)) summaryText = labels.fleetUnavailable;
+    else if (status === 'ready') {
+      if (!summary || !summary.activeBots) summaryText = labels.fleetEmpty;
+      else {
+        var parts = [
+          fleetNumber(summary.activeBots, state.options) + '/' + fleetNumber(summary.botCount, state.options) +
+            ' ' + labels.fleetActive,
+          fleetNumber(summary.totalInvocations, state.options) + ' ' + labels.fleetCalls,
+          fleetNumber(summary.totalDelegations, state.options) + ' ' + labels.fleetDelegations
+        ];
+        if (Number.isSafeInteger(summary.usageCoverage)) {
+          parts.push(labels.fleetUsage + ' ' + summary.usageCoverage + '%');
+        }
+        summaryText = parts.join(' · ');
+      }
+    }
+    setText(state.fleetSummary, summaryText);
+
+    if (!healthOptedIn) {
+      state.healthLine.hidden = true;
+      state.healthOpen.hidden = true;
+    } else {
+      var healthState = ['loading', 'ready', 'unavailable', 'error'].includes(state.options.healthStatus)
+        ? state.options.healthStatus : health ? 'ready' : 'unavailable';
+      var healthText = labels.healthUnavailable;
+      if (healthState === 'loading') healthText = english(state.options) ? 'Loading health status…' : '正在读取健康状态…';
+      else if (health && health.summary && health.summary.total) {
+        var hs = health.summary;
+        var layerCounts = hs.layers || {};
+        function healthyCount(id) {
+          var count = layerCounts[id] && layerCounts[id].healthy || 0;
+          return fleetNumber(count, state.options) + '/' + fleetNumber(hs.total, state.options);
+        }
+        healthText = labels.healthSummary + ' · ' + [
+          labels.healthBot + ' ' + healthyCount('bot'),
+          labels.healthHarness + ' ' + healthyCount('harness'),
+          labels.healthModel + ' ' + healthyCount('model')
+        ].join(' · ') + ' · ' + (english(state.options) ? 'Checked ' : '已检测 ') +
+          fleetNumber(hs.checked, state.options) + '/' + fleetNumber(hs.total, state.options);
+      } else if (healthState === 'ready') healthText = english(state.options) ? 'No health records in this range.' : '此范围暂无健康记录。';
+      state.healthLine.hidden = false;
+      state.healthLine.dataset.healthState = healthState;
+      setText(state.healthSummary, healthText);
+      state.healthOpen.hidden = typeof state.options.onOpenHealth !== 'function';
+      state.healthOpen.textContent = labels.healthOpen;
+      state.healthOpen.setAttribute('aria-label', labels.healthOpen);
+      state.healthOpen.title = labels.healthOpen;
+    }
+
+    var signals = status === 'ready' && fleet && fleet.signals || {};
+    var hub = signals.hub;
+    setFleetSignal(state, 'hub', labels.fleetHub, hub
+      ? fleetName(state, hub.botId) + ' · ' + fleetNumber(hub.outgoingTasks, state.options) + ' ' +
+        labels.fleetOutgoing + ' / ' + fleetNumber(hub.uniquePartners, state.options) + ' ' + labels.fleetPartners
+      : '', hub && hub.botId);
+    var bottleneck = signals.bottleneck;
+    setFleetSignal(state, 'bottleneck', labels.fleetBottleneck, bottleneck
+      ? fleetName(state, bottleneck.botId) + ' · ' + fleetNumber(bottleneck.issues, state.options) + '/' +
+        fleetNumber(bottleneck.outgoingTasks, state.options) + ' ' + labels.fleetIssues
+      : '', bottleneck && bottleneck.botId);
+    var hotspot = signals.hotspot;
+    setFleetSignal(state, 'hotspot', labels.fleetHotspot, hotspot
+      ? fleetName(state, hotspot.botId) + ' · ' + fleetNumber(hotspot.modelRequests, state.options) + ' ' +
+        labels.fleetModelsShort
+      : '', hotspot && hotspot.botId);
+    var reciprocal = signals.reciprocal;
+    setFleetSignal(state, 'reciprocal', labels.fleetReciprocal, reciprocal
+      ? fleetName(state, reciprocal.fromBotId) + ' ⇄ ' + fleetName(state, reciprocal.toBotId) + ' · ' +
+        fleetNumber((reciprocal.outgoing || 0) + (reciprocal.incoming || 0), state.options) + ' ' +
+        labels.fleetCallsShort
+      : '', reciprocal && reciprocal.fromBotId);
+    var isolated = signals.isolated;
+    var isolatedCount = summary && summary.isolatedCount || 0;
+    setFleetSignal(state, 'isolated', labels.fleetIsolated, isolated
+      ? fleetNumber(isolatedCount, state.options) + ' ' +
+        (english(state.options) && isolatedCount === 1 ? 'Bot' : labels.fleetIsolatedBots) + ' · ' +
+        fleetName(state, isolated.botId)
+      : '', isolated && isolated.botId);
+  }
+
   function renderAgents(state, snapshot) {
+    renderFleet(state, snapshot);
     var allAgents = snapshot && Array.isArray(snapshot.agents) ? snapshot.agents.filter(function (agent) {
       return agent && agent.openbot && typeof agent.id === 'string';
     }) : [];
@@ -794,11 +1125,18 @@
     agents.forEach(function (agent) {
       var row = state.rows.get(agent.id) || buildRow(state, agent);
       row.agent = agent;
+      var fleetEntry = state.fleetById ? state.fleetById.get(agent.id) || null : null;
+      var fleetText = fleetRowMeta(state, fleetEntry);
+      var fleetDetail = fleetRowDetail(state, fleetEntry);
+      var healthEntry = state.healthById ? state.healthById.get(agent.id) || null : null;
+      var healthText = healthRowMeta(state, healthEntry);
+      var healthDetail = healthRowDetail(state, healthEntry);
       var name = String(agent.name || agent.id);
       var taskStatus = String(agent.openbot.label || agent.openbot.status || '');
       var healthStatus = routeLabel(agent, state.options);
       var light = routeLight(agent);
-      var presentation = JSON.stringify([name, taskStatus, agent.openbot, state.options.locale, state.showRouteDetails]);
+      var presentation = JSON.stringify([name, taskStatus, agent.openbot, state.options.locale, state.showRouteDetails,
+        fleetText, fleetDetail, healthText, healthDetail]);
       if (row.presentation !== presentation) {
         row.presentation = presentation;
         setText(row.name, name);
@@ -820,7 +1158,24 @@
         row.route.setAttribute('title', routeTitle(agent, state.options));
         row.button.setAttribute('data-office-light', light);
         row.button.setAttribute('data-light-state', light);
-        row.button.setAttribute('aria-label', name + (english(state.options) ? ', task: ' : '，任务：') + taskStatus + (english(state.options) ? ', route: ' : '，路由：') + healthStatus + (english(state.options) ? ', open Bot' : '，打开 Bot'));
+        setText(row.fleet, fleetText);
+        row.fleet.hidden = !fleetText;
+        row.fleet.title = fleetDetail;
+        setText(row.health, healthText);
+        row.health.hidden = !healthText;
+        row.health.title = healthDetail;
+        row.rank.hidden = !fleetEntry || !fleetEntry.rank;
+        if (fleetEntry && fleetEntry.rank) {
+          setText(row.rank, '#' + fleetEntry.rank);
+          row.rank.className = 'ob-habblaud-rank' +
+            (fleetEntry.rank === 1 ? ' is-first' : fleetEntry.rank === 2 ? ' is-second' : fleetEntry.rank === 3 ? ' is-third' : '');
+          row.rank.setAttribute('aria-label', copy(state.options).fleetDetailRank + ' ' + fleetEntry.rank);
+        }
+        row.button.setAttribute('aria-label', name + (english(state.options) ? ', task: ' : '，任务：') + taskStatus +
+          (english(state.options) ? ', route: ' : '，路由：') + healthStatus +
+          (fleetText ? (english(state.options) ? ', fleet: ' : '，舰队：') + fleetText : '') +
+          (healthText ? (english(state.options) ? ', health: ' : '，健康：') + healthDetail : '') +
+          (english(state.options) ? ', open Bot' : '，打开 Bot'));
       }
       // The host creates a fresh callback on each update. Compare its output so
       // equivalent callbacks do not replace the avatar DOM, while changed
@@ -1012,6 +1367,27 @@
       var games = event.target && event.target.closest ? event.target.closest('[data-office-games]') : null;
       if (games && state.view.contains(games)) {
         if (typeof state.options.onOpenGames === 'function') state.options.onOpenGames(games);
+        return;
+      }
+      var fleetOpen = event.target && event.target.closest ? event.target.closest('[data-office-fleet-open]') : null;
+      if (fleetOpen && state.view.contains(fleetOpen)) {
+        if (typeof state.options.onOpenDashboard === 'function') state.options.onOpenDashboard(fleetOpen);
+        return;
+      }
+      var healthOpen = event.target && event.target.closest ? event.target.closest('[data-office-health-open]') : null;
+      if (healthOpen && state.view.contains(healthOpen)) {
+        if (typeof state.options.onOpenHealth === 'function') state.options.onOpenHealth(healthOpen);
+        return;
+      }
+      var fleetRetry = event.target && event.target.closest ? event.target.closest('[data-office-fleet-retry]') : null;
+      if (fleetRetry && state.view.contains(fleetRetry)) {
+        if (typeof state.options.onRefreshFleet === 'function') state.options.onRefreshFleet();
+        return;
+      }
+      var fleetBot = event.target && event.target.closest ? event.target.closest('[data-office-fleet-bot]') : null;
+      if (fleetBot && state.view.contains(fleetBot)) {
+        var fleetBotId = fleetBot.getAttribute('data-office-fleet-bot');
+        if (fleetBotId) locateFromList(state, fleetBotId);
         return;
       }
       var row = event.target && event.target.closest ? event.target.closest('[data-office-actor]') : null;

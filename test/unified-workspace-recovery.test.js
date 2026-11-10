@@ -47,6 +47,24 @@ test('recovery fixture: no fence, lost fence, revision drift and epoch drift can
   assert.equal(fs.existsSync(f.destination('revision-change')),false);assert.equal(fs.existsSync(f.destination('epoch-change')),false);
 });
 
+test('recovery fixture: progress reports monotonic file counts through verify and publish',{timeout:15000},async t=>{
+  const f=fixture(t),events=[];
+  const result=await f.backup('progress',{onProgress:event=>events.push({...event})});
+  const archiving=events.filter(event=>event.phase==='archiving');
+  assert.ok(archiving.length>=2,'progress starts before the first file and reports again');
+  assert.equal(archiving[0].processedFiles,0);
+  assert.ok(archiving[0].totalFiles>=3);
+  for(let i=1;i<archiving.length;i+=1){
+    assert.ok(archiving[i].processedFiles>=archiving[i-1].processedFiles,'file progress never goes backwards');
+    assert.ok(archiving[i].processedBytes>=archiving[i-1].processedBytes,'byte progress never goes backwards');
+  }
+  assert.equal(archiving.at(-1).processedFiles,result.files);
+  assert.equal(archiving.at(-1).totalFiles,result.files);
+  assert.ok(events.some(event=>event.phase==='verifying'));
+  assert.ok(events.some(event=>event.phase==='publishing'));
+  assert.equal(events.at(-1).phase,'publishing');
+});
+
 test('recovery fixture: noncooperating JSON and WAL writes are detected before publication',{timeout:15000},async t=>{
   const f=fixture(t);let changed=false;
   await assert.rejects(f.backup('json-raced',{fault:({phase})=>{if(phase==='after-copy'&&!changed){changed=true;fs.appendFileSync(path.join(f.source,'files/old.txt'),' external edit');}}}),{code:'SOURCE_CHANGED'});

@@ -218,6 +218,14 @@ node -e "const {CodexAppServerHostManager}=require('./src/codex-appserver-host')
 | `unsupported-identity` | MCP/电脑工具/bearer/身份不可固定；不使用共享 daemon |
 | `CODEX_WARM_UNAVAILABLE` | 未提供 pool/warmIdentity 或池已关闭 |
 | `CODEX_WARM_CAPACITY` | 无保护的 idle 连接可回收后仍超限 |
+
+## 12. 工程默认路线与禁止静默回退
+
+- 新建工程任务会话默认走 Codex App Server。选择器只展示 `Codex · App Server`；旧调用方传入的 `agent:codex` 也建立 `choiceId=codex-appserver`、`transport=appserver` 的新绑定。
+- 已存在的 `choiceId=agent:codex, transport=cli` 只作为历史兼容读取；不会自动迁移、改写或影响新 Thread 的默认选择。
+- App Server 适配器、程序或 Home 不可用时，新绑定直接失败并提示；不会创建 Codex CLI 绑定，也不会改用其他 Home。
+- 预热失败只返回 `skipped`，不弹“已准备”状态；Thread 绑定保持不变。`thread/start`、`thread/resume`、`onSession`、`onDispatch` 或 `turn/start` 失败都不会触发 CLI/ACP/API 的新执行，也不会自动重放或换会话。
+- `daemon` 探测失败回退的是同一 App Server 协议的 `direct` 宿主，不是另一套执行器。
 | `CODEX_THREAD_BUSY` | 目标 Thread 已有 writer；不 fork、不重放 |
 | `CODEX_DELETE_NOT_ALLOWED` | 非空预热/已发送/resume/绑定/无订阅，禁止 delete |
 | `CODEX_SESSION_ENVIRONMENT_CHANGED` | Home/cwd/二进制/授权/MCP 变化，需重新建立接续 |

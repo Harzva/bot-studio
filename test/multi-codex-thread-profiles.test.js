@@ -1,11 +1,13 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { Config } = require('../src/config');
 const { ThreadExecutionProfiles } = require('../src/thread-execution-profiles');
+const sha = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 function deferred() { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 function fixture(t) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(process.env.OPENBOT_CODEX_TEST_ROOT || os.tmpdir(), 'home-profiles-')));
@@ -43,6 +45,42 @@ test('catalog Home choices freeze id and directory identity into the thread and 
   x.homes[0].identity = '100:200'; x.homes[0].label = 'changed-after-fetch';
   assert.equal(x.profiles.choice(binding.choiceId).codexHomeIdentity, binding.codexHomeIdentity);
   assert.equal(x.profiles.resolve({ binding, thread: { id: 'thread-home-a' } }).executorBinding.codexHomeIdentity, binding.codexHomeIdentity);
+});
+
+test('project Codex new bindings use App Server while persisted CLI bindings remain compatible', async t => {
+  const x = fixture(t), catalog = await x.profiles.catalog();
+  assert.equal(catalog.choices.some(choice => choice.id === 'agent:codex'), false);
+  const appServerChoice = catalog.choices.find(choice => choice.id === 'codex-appserver');
+  assert.equal(appServerChoice.available, true);
+  assert.equal(appServerChoice.label, 'Codex · App Server');
+
+  for (const executionChoice of ['codex-appserver', 'agent:codex']) {
+    const binding = x.profiles.bind({ executionChoice });
+    assert.equal(binding.choiceId, 'codex-appserver');
+    assert.equal(binding.executorId, 'agent:codex');
+    assert.equal(binding.transport, 'appserver');
+    assert.equal(x.profiles.resolve({ binding, thread: { id: 'new-' + executionChoice } }).agent.transport, 'appserver');
+  }
+
+  const legacy = { schema: 1, kind: 'thread-execution', choiceId: 'agent:codex', executorId: 'agent:codex',
+    label: 'Codex CLI', providerSource: null, providerId: '', model: '', transport: 'cli', definitionDigest: sha(x.specs.codex) };
+  const resolved = x.profiles.resolve({ binding: legacy, thread: { id: 'legacy-cli' } });
+  assert.equal(resolved.agent.transport, 'cli');
+
+  x.appserver(false); await x.profiles.catalog();
+  assert.throws(() => x.profiles.bind({ executionChoice: 'agent:codex' }), { code: 'CODEX_APP_SERVER_UNAVAILABLE' });
+  assert.throws(() => x.profiles.bind({ executionChoice: 'codex-appserver' }), { code: 'CODEX_APP_SERVER_UNAVAILABLE' });
+  assert.equal(x.profiles.resolve({ binding: legacy, thread: { id: 'legacy-cli-after-appserver-loss' } }).agent.transport, 'cli');
+});
+
+test('missing Codex App Server adapter never falls back to a new CLI binding', async t => {
+  const x = fixture(t);
+  delete x.specs.codex.appserver;
+  assert.throws(() => x.profiles.bind({ executionChoice: 'agent:codex' }), { code: 'UW_THREAD_EXECUTOR_INVALID' });
+  assert.throws(() => x.profiles.bind({ executionChoice: 'codex-appserver' }), { code: 'UW_THREAD_EXECUTOR_INVALID' });
+  const catalog = await x.profiles.catalog();
+  assert.equal(catalog.choices.some(choice => choice.id === 'codex-appserver'), false);
+  assert.equal(catalog.choices.some(choice => choice.id === 'agent:codex'), false);
 });
 
 test('catalog refresh keeps prior Home choices until one complete result atomically replaces them', async t => {

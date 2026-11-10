@@ -120,6 +120,7 @@ const { ActionLedger } = require('./src/action-ledger');
 const { contractForMessage, contractForDispatch } = require('./src/action-contract');
 const { checkActionCompletion } = require('./src/action-completion');
 const { AgentHealth, completeHealthProbe } = require('./src/agent-health');
+const { BotHealthCenter } = require('./src/bot-health-center');
 const { officeAvailability, withMagpieAvailabilityCache } = require('./src/office-availability');
 const { DesktopTools, normalizePrimary } = require('./src/desktop-tools');
 const { normalizeHiddenBotIds } = require('./src/bot-scope');
@@ -481,6 +482,9 @@ const os = require('os');
 
 const APP_NAME = 'OpenBot';
 let win = null;
+let startupSplash = null;
+let startupSplashTimer = null;
+let startupProgress = null;
 let store = null;
 let config = null;
 let appearance = null;
@@ -532,6 +536,7 @@ let botActivityLedger = null, botActivityHost = null;
 const taskActivityEntries = new Map();
 let actionLedger = null;
 let runtimeHealth = null;
+let botHealthCenter = null;
 let desktopCompanion = null;
 let hardwareManager = null;
 let hardwareRuntime = null;
@@ -2504,6 +2509,175 @@ async function inspectBotHealth(botId, check = false) {
     const health = error.receipt || (plan && runtimeHealth.inspect(plan.identity)) || { status: 'unavailable', reason: error.message };
     return { ok: false, health, message: error.message || '健康检测失败' };
   }
+}
+
+// Fleet health view: fast static grading for every Bot plus two explicit paid
+// probes ("你好" reply and one tool call). Probes are keyed by the exact
+// provider/model/credential identity, so Bots sharing a configuration share one
+// request instead of sending the same prompt once per Bot.
+function botHealthBinding(bot) {
+  try {
+    const binding = executorService.binding(bot.id);
+    return {
+      ok: true,
+      executorId: binding.executorId,
+      transport: binding.transport || '',
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      executorId: bot?.executorBinding?.executorId || bot?.harness || '',
+      transport: bot?.executorBinding?.transport || '',
+      detailCode: 'binding_invalid',
+      reason: error?.message || '',
+    };
+  }
+}
+
+function botHealthDescribe(bot) {
+  const binding = botHealthBinding(bot);
+  const externalId = bot?.executorBinding?.executorId || bot?.harness || '';
+  if (/^agui:/.test(externalId)) {
+    return {
+      identity: null,
+      external: true,
+      detailCode: 'external_unsupported',
+      binding,
+      wiring: { ok: false, status: 'unverified', detailCode: 'external_unsupported', harness: externalId },
+    };
+  }
+  if (bot.toolsEnabled !== true && bot.agent && bot.agent.id) {
+    const spec = agents.getSpec(bot.agent.id);
+    return {
+      identity: null,
+      external: true,
+      detailCode: spec ? 'native_executor' : 'agent_missing',
+      binding,
+      wiring: spec
+        ? { ok: false, status: 'unverified', detailCode: 'native_unprobed', harness: 'agent:' + bot.agent.id }
+        : { ok: false, detailCode: 'agent_missing', harness: 'agent:' + bot.agent.id },
+    };
+  }
+  let eff;
+  try { eff = config.effective(bot.providerId); }
+  catch (error) {
+    return {
+      identity: null,
+      external: false,
+      detailCode: 'provider_invalid',
+      status: 'unhealthy',
+      binding,
+      wiring: botHealthWiring(bot),
+    };
+  }
+  let model = '';
+  try { model = botApiModel(bot, eff, { required: false }); }
+  catch (error) { model = ''; }
+  return {
+    identity: { apiKey: eff.apiKey || '', baseUrl: eff.baseUrl || '', model,
+      providerId: String(bot.providerId || eff.profileId || '') },
+    external: false,
+    providerId: String(bot.providerId || eff.profileId || ''),
+    model,
+    inherited: !bot.providerId,
+    binding,
+    wiring: botHealthWiring(bot),
+  };
+}
+
+function botHealthWiring(bot) {
+  const externalId = bot?.executorBinding?.executorId || bot?.harness || '';
+  if (/^agui:/.test(externalId)) {
+    return { ok: false, status: 'unverified', detailCode: 'external_unsupported', harness: externalId };
+  }
+  if (bot?.executionLocation === 'node') {
+    return { ok: false, status: 'unverified', detailCode: 'remote_unprobed', harness: externalId || 'remote' };
+  }
+  if (bot?.toolsEnabled !== true && bot.agent && bot.agent.id) {
+    const spec = agents.getSpec(bot.agent.id);
+    return spec
+      ? { ok: false, status: 'unverified', detailCode: 'native_unprobed', harness: 'agent:' + bot.agent.id }
+      : { ok: false, detailCode: 'agent_missing', harness: 'agent:' + bot.agent.id };
+  }
+  try {
+    const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
+    if (driver.id === 'dsh' && dshHost) {
+      try { dshHost.assertAvailable(bot.id); }
+      catch (error) {
+        return {
+          ok: false,
+          harness: driver.id,
+          detailCode: error?.code === 'DSH_RUNTIME_LOCKED' ? 'harness_locked' : 'harness_unavailable',
+          reason: error?.message || '',
+        };
+      }
+    }
+    if (executorService) {
+      const state = executorService.inspect(bot.id).state;
+      if (state?.status === 'unknown') {
+        return { ok: false, harness: driver.id, detailCode: 'executor_outcome_unknown' };
+      }
+    }
+    return { ok: true, harness: driver.id, evidence: 'static' };
+  } catch (error) {
+    return {
+      ok: false,
+      harness: String(bot.harness || ''),
+      detailCode: 'wiring_missing',
+      reason: error?.message || '',
+    };
+  }
+}
+
+async function probeBotHarness(bot) {
+  const wiring = botHealthWiring(bot);
+  if (wiring.ok || wiring.status !== 'unverified' || !bot?.agent?.id || !executorCatalog) return wiring;
+  try {
+    const listing = await executorCatalog.list();
+    const executorId = 'agent:' + bot.agent.id;
+    const row = (listing?.executors || []).find((item) => item.id === executorId);
+    if (!row) return { ...wiring, detailCode: 'harness_missing', reason: '执行器目录中没有这个绑定。' };
+    if (row.available !== true) {
+      return { ...wiring, detailCode: 'harness_missing', reason: '未检测到执行器程序，请先安装后刷新。' };
+    }
+    return {
+      ...wiring,
+      detailCode: 'native_login_unverified',
+      evidence: 'installed',
+    };
+  } catch (error) {
+    return { ...wiring, detailCode: 'harness_detection_unavailable', reason: error?.message || '' };
+  }
+}
+
+async function checkBotHealth(botId, { signal, force = false } = {}) {
+  if (!botHealthCenter) return { ok: false, message: '健康中心尚未初始化' };
+  const bot = (currentState.bots || []).find((row) => row && row.id === botId);
+  if (!bot) return { ok: false, message: '找不到这个机器人' };
+  const described = botHealthDescribe(bot);
+  const binding = described.binding || botHealthBinding(bot);
+  const wiring = await probeBotHarness(bot);
+  if (!described.identity) {
+    const health = await botHealthCenter.check(bot, {
+      identity: null,
+      binding,
+      wiring,
+      modelFailure: described.status === 'unhealthy' ? described.detailCode : null,
+      signal,
+      force,
+    });
+    return { ok: health.status === 'healthy', external: described.external !== false, health, message: described.detailCode };
+  }
+  const eff = config.effective(bot.providerId);
+  let api = null;
+  try { api = botApiSettings(bot, eff); } catch (error) { api = null; }
+  const identity = described.identity;
+  const chat = api
+    ? (options) => llm.chatOnce({ apiKey: api.apiKey, baseUrl: api.baseUrl, model: api.model, temperature: 0,
+      maxTokens: options.maxTokens, messages: options.messages, tools: options.tools, signal: options.signal })
+    : async () => { throw Object.assign(new Error('模型未就绪'), { code: identity.apiKey ? 'INVALID_RESPONSE' : 'NO_KEY' }); };
+  const health = await botHealthCenter.check(bot, { identity, chat, wiring, binding, signal, force });
+  return { ok: health.status === 'healthy', health };
 }
 
 const executionTarget = value => Object.fromEntries(['hostId', 'screenDriverId']
@@ -5291,8 +5465,23 @@ function registerIpc() {
         .filter(key => query[key] !== undefined).map(key => [key, query[key]]));
       const activity = await botActivityLedger.query(activityQuery, { now: dashboard.at, bots: dashboard.subjects,
         botIds: dashboard.bots.map(bot => bot.id), selectedBotId: dashboard.selectedBotId, view: dashboard.view,
+        fleet: dashboard.view === 'ceo' || dashboard.view === 'leader',
         ...(dashboard.view === 'leader' ? { spaceIds: dashboard.spaces.map(space => space.id) } : {}) });
-      return { ...dashboard, activity };
+      // The legacy v1 counter is frozen. Read-model totals now come from the
+      // activity ledger for the selected range, while task/organization counts
+      // remain the retained TaskBoard projection.
+      const activitySummary = activity && activity.summary || {};
+      const summary = { ...dashboard.summary };
+      if (Object.prototype.hasOwnProperty.call(activitySummary, 'invocations')) summary.invocations = activitySummary.invocations;
+      if (Object.prototype.hasOwnProperty.call(activitySummary, 'modelRequests')) summary.modelRequests = activitySummary.modelRequests;
+      const coverage = { ...dashboard.coverage };
+      if (activity && activity.status !== 'unavailable') {
+        coverage.callsStatus = activity.status === 'not-started' ? 'not-started' : 'recorded';
+        if (activity.coverage && activity.coverage.since != null) coverage.callsSince = activity.coverage.since;
+      } else {
+        coverage.callsStatus = 'unavailable';
+      }
+      return { ...dashboard, summary, coverage, activity };
     } catch (error) {
       return error.code === 'BOT_ACTIVITY_INVALID_REQUEST'
         ? { ok: false, code: 'INVALID_ACTIVITY_REQUEST', message: '统计时间或实例范围无效。' }
@@ -5651,6 +5840,16 @@ function registerIpc() {
   }));
   handle('agents:health', (_event, botId) => inspectBotHealth(botId));
   handle('agents:health-check', (_event, botId) => trackExecution(inspectBotHealth(botId, true)));
+  handle('bot-health:snapshot', () => {
+    if (!botHealthCenter) return { ok: false, message: '健康中心尚未初始化' };
+    const rows = botHealthCenter.rows(currentState.bots, botHealthDescribe);
+    return { ok: true, at: Date.now(), warning: botHealthCenter.warning || '', rows };
+  });
+  handle('bot-health:check', (_event, input) => {
+    const botId = typeof input === 'string' ? input : String(input?.botId || '');
+    const force = Boolean(input && typeof input === 'object' && input.force === true);
+    return trackExecution(checkBotHealth(botId, { force }));
+  });
 
   handle('agents:reset-session', async (_e, botId) => {
     if (!validBotId(botId) || !currentState.bots.some((b) => b.id === botId)) return { ok: false, message: '找不到这个机器人' };
@@ -7233,6 +7432,85 @@ async function smokeMemoryMigration(shotPath) {
 }
 
 let browserWorkbench = null;
+const STARTUP_PROGRESS_COPY = {
+  checking: { title: '检查资料', detail: '确认备份位置、资料版本与恢复状态' },
+  waiting: { title: '完成上次退出的归档', detail: '归档完成后会自动进入 OpenBot' },
+  archiving: { title: '归档资料', detail: '正在复制聊天、Bot 与文件索引' },
+  verifying: { title: '校验归档完整性', detail: '确认备份内容与清单一致' },
+  publishing: { title: '写入完成回执', detail: '正在保存归档结果' },
+  ready: { title: '资料就绪', detail: '正在加载 Bot、会话与聊天记录' }
+};
+function reportStartupProgress(payload) {
+  if (!payload || typeof payload !== 'object') return;
+  const copy = STARTUP_PROGRESS_COPY[payload.phase];
+  if (copy) payload = { ...copy, ...payload };
+  startupProgress = payload;
+  if (!startupSplash || startupSplash.isDestroyed() || startupSplash.webContents.isDestroyed()) return;
+  const script = 'window.__openbotStartupProgress && window.__openbotStartupProgress(' + JSON.stringify(payload) + ');';
+  startupSplash.webContents.executeJavaScript(script, true).catch(() => {});
+}
+
+function scheduleStartupSplash() {
+  if (startupSplash || startupSplashTimer) return;
+  const configuredDelay = Number(process.env.OPENBOT_STARTUP_SPLASH_DELAY_MS);
+  const delay = Number.isFinite(configuredDelay) ? Math.max(0, Math.min(5000, configuredDelay)) : 250;
+  startupSplashTimer = setTimeout(() => {
+    startupSplashTimer = null;
+    if (startupSplash) return;
+    startupSplash = new BrowserWindow({
+      width: 460,
+      height: 280,
+      frame: false,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      hasShadow: true,
+      roundedCorners: true,
+      show: false,
+      center: true,
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#161719' : '#f5f5f6',
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        devTools: false
+      }
+    });
+    const splash = startupSplash;
+    splash.setMenuBarVisibility(false);
+    splash.once('ready-to-show', () => {
+      if (startupSplash !== splash || splash.isDestroyed()) return;
+      splash.showInactive();
+      if (startupProgress) reportStartupProgress(startupProgress);
+    });
+    splash.webContents.once('did-finish-load', () => {
+      if (startupProgress) reportStartupProgress(startupProgress);
+    });
+    splash.on('closed', () => {
+      if (startupSplash === splash) startupSplash = null;
+    });
+    splash.loadFile(path.join(__dirname, 'renderer', 'startup-recovery.html')).catch(error => {
+      console.warn('启动进度窗加载失败：' + (error && error.message || error));
+      if (startupSplash === splash) dismissStartupSplash();
+    });
+  }, delay);
+  startupSplashTimer.unref?.();
+}
+
+function dismissStartupSplash() {
+  if (startupSplashTimer) {
+    clearTimeout(startupSplashTimer);
+    startupSplashTimer = null;
+  }
+  const splash = startupSplash;
+  startupSplash = null;
+  if (splash && !splash.isDestroyed()) splash.close();
+}
+
 function createWindow() {
   const state = ensureOnScreen(loadState());
   const smokeTheme = process.env.GROKBOT_SMOKE_THEME;
@@ -7275,7 +7553,12 @@ function createWindow() {
   for (const event of ['show', 'hide', 'minimize', 'restore']) workbenchWindow.on(event, notifyWindowVisibility);
   workbenchWindow.webContents.on('did-finish-load', notifyWindowVisibility);
 
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => {
+    win.show();
+    dismissStartupSplash();
+  });
+  win.webContents.once('did-fail-load', dismissStartupSplash);
+  win.webContents.once('render-process-gone', dismissStartupSplash);
   win.on('hide', () => browserWorkbench?.detachAll());
   win.on('minimize', () => browserWorkbench?.detachAll());
   win.on('close', event => {
@@ -7375,9 +7658,12 @@ function createWindow() {
 
 app.whenReady().then(async () => {
   if (!ownsInstanceLock) return;
+  scheduleStartupSplash();
+  app.on('before-quit', dismissStartupSplash);
   try { recoverProfileTransaction(app.getPath('userData')); }
   catch (_) {
     profileWriteBlocked = true;
+    dismissStartupSplash();
     dialog.showErrorBox(uiText('OpenBot 配置需要恢复', 'OpenBot Profile Recovery Required'), uiText('配置迁移尚未安全恢复，未启动 Bot 或渠道。请保留数据目录并联系维护者检查迁移日志。', 'Profile migration could not be recovered safely. Bots and channels have not started. Keep your data directory and ask a maintainer to inspect the migration log.'));
     app.quit();
     return;
@@ -7385,12 +7671,15 @@ app.whenReady().then(async () => {
   unifiedProfileStartupFence = true;
   try {
     await prepareUnifiedProfile({ home: app.getPath('userData'),
+      onProgress: reportStartupProgress,
       isBoundaryHeld: () => ownsInstanceLock && unifiedProfileStartupFence && !store && !shutdownStarted });
+    reportStartupProgress({ phase: 'checking', title: '准备界面', detail: '检查工作空间与版本状态' });
     await prepareWorkspacePlanReset({ home: app.getPath('userData'), requireExternalBackup: true,
       isBoundaryHeld: () => ownsInstanceLock && unifiedProfileStartupFence && !store && !shutdownStarted });
   } catch (error) {
     profileWriteBlocked = true;
     unifiedProfileStartupFence = false;
+    dismissStartupSplash();
     dialog.showErrorBox('OpenBot 资料需要核查 / Profile recovery required',
       '备份、空间重置或版本检查未完成，尚未启动业务写入。请保留原资料目录、备份位置配置和对应恢复归档。\n' + error.message);
     app.quit(); return;
@@ -7501,6 +7790,7 @@ app.whenReady().then(async () => {
   }).catch(() => { desktopSteeringWarning = '桌面对话记录无法安全读取，已停止新桌面对话；请保留数据目录并检查存储。'; });
   actionLedger = new ActionLedger(app.getPath('userData'));
   runtimeHealth = new AgentHealth(app.getPath('userData'));
+  botHealthCenter = new BotHealthCenter(app.getPath('userData'));
   let prev;
   try { prev = store.load(); }
   catch (error) {
@@ -8060,6 +8350,7 @@ app.whenReady().then(async () => {
   powerMonitor.on('suspend', () => projectWatchDesktop?.invalidate({ kind: 'host_suspend' }));
   powerMonitor.on('resume', () => projectWatchDesktop?.invalidate({ kind: 'host_resume' }));
   buildMenu();
+  reportStartupProgress({ phase: 'ready', title: '正在打开 OpenBot', detail: '加载会话、Bot 与布局' });
   createWindow();
   desktopCompanion.restore();
   // The owner CLI bridge is a convenience entry: desktop stays fully usable

@@ -169,11 +169,19 @@ async function copyPrivate(source,destination) {
   } finally {await src.close();await out.close();}
 }
 function syncTree(dir) { for(const entry of fs.readdirSync(dir,{withFileTypes:true}))if(entry.isDirectory())syncTree(path.join(dir,entry.name));syncDirectory(dir); }
-async function createWorkspaceArchive({destination,sources,withWriteFence,kind='backup',migrationId=null,fault}={}) {
+async function createWorkspaceArchive({destination,sources,withWriteFence,kind='backup',migrationId=null,fault,onProgress}={}) {
   sources=sourceConfig(sources); destination=newDestination(destination,sources.map(source=>source.path));
   if(!['backup','post-upgrade'].includes(kind))fail('INVALID_ARGUMENT','Invalid archive kind.');
   return fenced(withWriteFence,async({lease,assertHeld,state})=>{
     const before=await Promise.all(sources.map(inventory)); assertHeld();
+    const totalFiles=before.reduce((sum,item)=>sum+item.files.filter(entry=>entry.kind!=='sqlite-wal'&&entry.kind!=='sqlite-journal').length,0);
+    const totalBytes=before.reduce((sum,item)=>sum+item.files.filter(entry=>entry.kind!=='sqlite-wal'&&entry.kind!=='sqlite-journal').reduce((bytes,entry)=>bytes+(entry.size||0),0),0);
+    let processedFiles=0,processedBytes=0,lastProgressAt=0;
+    const progress=(phase,extra={})=>{
+      if(typeof onProgress!=='function')return;
+      try{onProgress({phase,processedFiles,totalFiles,processedBytes,totalBytes,...extra});}catch(_){}
+    };
+    progress('archiving');
     const stage=path.join(path.dirname(destination),'.'+path.basename(destination)+'.stage-'+crypto.randomUUID());fs.mkdirSync(stage,{mode:0o700});
     const manifest={schema:ARCHIVE_SCHEMA,archiveId:crypto.randomUUID(),kind,migrationId,createdAt:new Date().toISOString(),sourceState:state,sources:sources.map(source=>({...source})),directories:['data'],files:[]};
     fs.mkdirSync(path.join(stage,'data'),{mode:0o700});
@@ -195,15 +203,19 @@ async function createWorkspaceArchive({destination,sources,withWriteFence,kind='
             const archived=new DatabaseSync(to);try{const row=archived.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();if(row.busy)fail('SQLITE_BUSY','Private SQLite snapshot checkpoint failed.');archived.exec('PRAGMA journal_mode=DELETE');}finally{archived.close();}
           }else await copyPrivate(from,to);
           const digest=await hashFile(to);manifest.files.push({path:rel,kind:entry.kind,...(entry.kind==='sqlite'?{userVersion:entry.userVersion}:{}),...digest});
+          processedFiles+=1;processedBytes+=digest.size||0;
+          if(processedFiles===totalFiles||processedFiles%32===0||Date.now()-lastProgressAt>=150){lastProgressAt=Date.now();progress('archiving');}
           if(fault)await fault({phase:'after-copy',relativePath:rel});
         }
       }
       assertHeld();const after=await Promise.all(sources.map(inventory)),stateAfter=await lease.readState();assertHeld();
       if(stable(before)!==stable(after)||stable(state)!==stable(stateAfter))fail('SOURCE_CHANGED','Source files, WAL, schema, revision or epoch changed during backup.');
       manifest.directories.sort();manifest.files.sort((a,b)=>a.path.localeCompare(b.path));
-      jsonWrite(path.join(stage,'manifest.json'),manifest);await verifyArchive({archiveDirectory:stage});syncTree(stage);
+      jsonWrite(path.join(stage,'manifest.json'),manifest);progress('verifying',{processedFiles:totalFiles,processedBytes:totalBytes});
+      await verifyArchive({archiveDirectory:stage});syncTree(stage);
       if(fault)await fault({phase:'before-publish'});assertHeld();
       if(noLinks(destination,true))fail('DESTINATION_EXISTS','Recovery never overwrites an existing path.');
+      progress('publishing',{processedFiles:totalFiles,processedBytes:totalBytes});
       fs.renameSync(stage,destination);syncDirectory(path.dirname(destination));return {archiveDirectory:destination,archiveId:manifest.archiveId,kind,files:manifest.files.length,bytes:manifest.files.reduce((sum,file)=>sum+file.size,0),manifestSha256:sha(fs.readFileSync(path.join(destination,'manifest.json')))};
     }catch(error){error.stageDirectory=stage;try{jsonWrite(path.join(stage,'failure.json'),{schema:'openbot.recovery-failure/1',code:error.code||'IO_ERROR',at:new Date().toISOString(),state:'incomplete_not_publishable'});}catch(_){}throw error;}
   });
