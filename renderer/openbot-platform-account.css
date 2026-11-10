@@ -1,6 +1,6 @@
 .openbot-platform-account {
   box-sizing: border-box;
-  width: min(580px, calc(100vw - 32px));
+  width: min(620px, calc(100vw - 32px));
   max-height: min(720px, calc(100vh - 40px));
   margin: auto;
   padding: 0;
@@ -22,7 +22,7 @@
   justify-content: space-between;
   gap: 12px;
   flex: none;
-  padding: 14px 20px;
+  padding: 16px 24px;
   border-bottom: 1px solid var(--border-soft);
 }
 .openbot-platform-account h2,
@@ -33,7 +33,7 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 14px 20px 18px;
+  padding: 12px 24px 24px;
   scrollbar-gutter: stable;
 }
 .openbot-platform-account .pa-body > .pa-note:first-child { margin-top: 0; }
@@ -50,23 +50,49 @@
   overflow-wrap: anywhere;
 }
 .openbot-platform-account .pa-feedback[data-state='error'] { color: var(--danger); }
-.openbot-platform-account .pa-section + .pa-section { margin-top: 17px; }
-.openbot-platform-account .pa-section > h3 { margin-bottom: 5px; }
+.openbot-platform-account .pa-section + .pa-section { margin-top: 24px; }
+.openbot-platform-account .pa-section > h3 { margin-bottom: 8px; }
 .openbot-platform-account .pa-nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin: 0 0 10px;
-  padding-bottom: 9px;
+  gap: 6px;
+  margin: 0 0 20px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--border-soft);
 }
 .openbot-platform-account .pa-count { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.openbot-platform-account .pa-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  margin-bottom: 24px;
+  padding: 15px 16px;
+  border-radius: 10px;
+  background: var(--bg-hover);
+}
+.openbot-platform-account .pa-identity-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 650;
+}
+.openbot-platform-account .pa-identity-copy { display: grid; min-width: 0; flex: 1; gap: 2px; }
+.openbot-platform-account .pa-identity-name { overflow-wrap: anywhere; font-size: 15px; font-weight: 600; }
+.openbot-platform-account .pa-identity-provider { color: var(--text-2); overflow-wrap: anywhere; }
+.openbot-platform-account .pa-identity > button.btn { flex: none; background: var(--bg); }
 .openbot-platform-account .pa-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px 14px;
-  padding: 9px 0;
+  padding: 12px 0;
   border-bottom: 1px solid var(--border-soft);
 }
 .openbot-platform-account .pa-body > .pa-row { margin-bottom: 14px; }
@@ -127,6 +153,8 @@
   .openbot-platform-account { width: calc(100vw - 20px); max-height: calc(100vh - 20px); }
   .openbot-platform-account :is(.pa-header, .pa-body, .pa-feedback:not(:empty)) { padding-inline: 13px; }
   .openbot-platform-account .pa-row { flex-wrap: wrap; }
+  .openbot-platform-account .pa-identity { padding: 12px; }
+  .openbot-platform-account .pa-identity-avatar { width: 36px; height: 36px; }
   .openbot-platform-account .pa-row > .pa-actions { justify-content: flex-start; }
 }
 .openbot-platform-account .pa-select {
@@ -141,3 +169,5 @@
   font: inherit;
 }
 .openbot-platform-account .pa-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.openbot-platform-account .pa-wechat-qr { display: block; width: 200px; height: 200px; max-width: 100%; object-fit: contain; margin-top: 10px; background: white; }

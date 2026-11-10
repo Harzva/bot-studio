@@ -211,3 +211,23 @@ test('Super mode & ExecutorService fixes: updatedAt config acceptance, drainedFo
   );
   assert.equal(svc.inspect('bot_acp').state.status, 'idle', 'known pre-execution auth error leaves executor in idle state (C26)');
 });
+
+test('Settings UI: Sidebar Bot avatar size (小/中/大) and separated App Connections tabs (应用连接 / 插件与组件 / 消息与设备)', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
+  const dialogsJs = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'openbot-dialogs.js'), 'utf8');
+
+  // Verify Sidebar Bot avatar size (小 / 中 / 大) radio buttons
+  assert.match(html, /id="set-sidebar-avatar-size"/);
+  assert.match(html, /data-avatar-size-option="small"[^>]*>小<\/button>/);
+  assert.match(html, /data-avatar-size-option="medium"[^>]*>中<\/button>/);
+  assert.match(html, /data-avatar-size-option="large"[^>]*>大<\/button>/);
+
+  // Verify separated Settings sidebar tabs (常规 / 模型接入 / 应用连接 / 插件与组件 / 消息与设备 / 数据与同步)
+  for (const tabId of ['general', 'model', 'apps', 'plugins', 'channels', 'data']) {
+    assert.match(html, new RegExp(`id="set-tab-${tabId}"[^>]*data-settings-tab="${tabId}"`), `Settings tab ${tabId} exists`);
+  }
+  assert.match(dialogsJs, /plugins:tr\('插件与组件',"Plugins & components"\)/);
+  assert.match(dialogsJs, /channels:tr\('消息与设备',"Channels & devices"\)/);
+  assert.match(dialogsJs, /function syncAppsCategory\(/);
+});
+

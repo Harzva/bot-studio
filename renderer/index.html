@@ -11754,7 +11754,7 @@ function init(){
     }).catch(function(error){toast(error.message || tr('无法打开工作空间','Could not open Spaces'));});
   }});
   window.OpenBotHumanTeam.init({bridge:bridge,personal:true});
-  $('#task-cancel').addEventListener('click', function(){ closeTaskModal(true); });
+  $('#task-cancel').addEventListener('click', function(){ closeTaskModal(false); });
   $('#task-start').addEventListener('click', submitTask);
   $('#task-mask').addEventListener('click', function(e){ if (e.target === this) closeTaskModal(false); });
   $('#m-cancel').addEventListener('click', closeModal);
