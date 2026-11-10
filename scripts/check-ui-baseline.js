@@ -41,10 +41,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Signed-App and full-App acceptance remain separate.
 // WeChat account UI visually reviewed against isolated renderer evidence.
 const APPROVED = Object.freeze({
-  "id": "openbot-1.0.32-wechat-account-r24",
-  "uiSourceCommit": "b111f7abd803a0505997eeb2a5f7f63b3cce4a1e",
-  "kernelSourceCommit": "b111f7abd803a0505997eeb2a5f7f63b3cce4a1e",
-  "installedSourceSha256": "a4a3430805230f4efa7f768a237cc7bb4f31c36cfb316ed57eff2663a5279465"
+  "id": "openbot-1.0.32-account-overview-r25",
+  "uiSourceCommit": "42b04122955e097329e1ef0e945d24bdf7e03070",
+  "kernelSourceCommit": "42b04122955e097329e1ef0e945d24bdf7e03070",
+  "installedSourceSha256": "5bd09affd6d55c96c210fccf3c9ce693a7dab505b3716904f24a3c3b73db7b48"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
