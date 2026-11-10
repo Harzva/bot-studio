@@ -1,13 +1,13 @@
 {
   "schema": 2,
-  "id": "openbot-1.0.32-account-overview-r25",
-  "uiSourceCommit": "42b04122955e097329e1ef0e945d24bdf7e03070",
-  "kernelSourceCommit": "42b04122955e097329e1ef0e945d24bdf7e03070",
-  "installedSourceSha256": "5bd09affd6d55c96c210fccf3c9ce693a7dab505b3716904f24a3c3b73db7b48",
+  "id": "openbot-1.0.32-account-overview-r26",
+  "uiSourceCommit": "e6efb0e78f1d9c71d05774fa18e2c03b3510bcb4",
+  "kernelSourceCommit": "e6efb0e78f1d9c71d05774fa18e2c03b3510bcb4",
+  "installedSourceSha256": "e8c7bbd1293acb9eda0fe1adb5523ec8b74adadaf1c58733cb11ee570adc7b45",
   "files": {
     "renderer/openbot-account-sidebar.js": "8998585eb5a3bc5aaa69b7a1cf187e94d4434c4e432de9acb2d858678349a82e",
     "renderer/openbot-account-sidebar.css": "c93eb9563a4628422bda14a95c5f9c96454511e43e0d7a7741e0a82922c60988",
-    "renderer/openbot-platform-account.js": "b69396f57fa7b17e685128640e1deea6975a29d1582a8ca3fa4c7672614bd82b",
+    "renderer/openbot-platform-account.js": "cdf5218c2a6715d079d32815908d687e8522f7c3658341c68190c598c84294c6",
     "renderer/openbot-platform-account.css": "4a871cceb4f736505e8defdb7b958a19221f968ea49c6ae614d3654b289d063f",
     "renderer/openbot-local-discovery.js": "dce89f01b42f26e16ddc2108359193efbd60493269d2cea2d57c3afdad11ce9c",
     "renderer/openbot-local-discovery.css": "47ce14d4ab61922bc2f820627b972637a5bca80248e84f8d0fb4cb237b9223a6",
