@@ -5432,8 +5432,9 @@ function queueCorrection(bot, previous, text, composerLease, userMessage){
   draft.request = flush().then(function(result){
     if (correctionDrafts[bot.id] !== draft) return null;
     if (result && result.ok === false) throw new Error(result.message || tr("状态保存失败", "State save failed"));
+    var hasPreStop = Boolean(bridge && typeof bridge.inspectExecutor === 'function' && typeof bridge.resolveExecutor === 'function' && (bridge.llmStop || bridge.abort));
     var preStop = Promise.resolve();
-    if (bridge && typeof bridge.inspectExecutor === 'function' && typeof bridge.resolveExecutor === 'function' && (bridge.llmStop || bridge.abort)){
+    if (hasPreStop){
       preStop = Promise.resolve(bridge.llmStop ? bridge.llmStop(previous.id) : bridge.abort(previous.id)).then(function(stopRec){
         if (stopRec && typeof stopRec.partialText === 'string' && stopRec.partialText.trim() && !String(previous.text || '').trim()){
           previous.text = stopRec.partialText;
@@ -5454,8 +5455,24 @@ function queueCorrection(bot, previous, text, composerLease, userMessage){
     return preStop.then(function(){
       if (correctionDrafts[bot.id] !== draft) return null;
       draft.dispatched = true;
+      var srcId = (bot.messages.slice().reverse().find(function(m){return m.role==='user';})||{}).id;
+      if (hasPreStop && bridge && typeof bridge.chat === 'function'){
+        return bridge.chat({
+          streamId: streamId,
+          requestId: streamId,
+          sourceMessageId: srcId,
+          messages: ctx.messages,
+          model: providerModelForBot(bot),
+          temperature: bot.temperature,
+          botId: bot.id,
+          providerId: bot.providerId || '',
+          agent: bot.agent || null,
+          toolsEnabled: bot.toolsEnabled === true,
+          ...(previous.computerUse ? {computerUse:previous.computerUse} : {})
+        });
+      }
       return bridge.steerChat({streamId:streamId,requestId:streamId,expectedStreamId:previous.id,
-        sourceMessageId:(bot.messages.slice().reverse().find(function(m){return m.role==='user';})||{}).id,
+        sourceMessageId:srcId,
         messages:ctx.messages,botId:bot.id,...(previous.computerUse ? {computerUse:previous.computerUse} : {})});
     });
   }).then(function(result){
