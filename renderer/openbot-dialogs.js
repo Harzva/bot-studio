@@ -2,8 +2,28 @@
   'use strict';
   function tr(zh,en){return root.OpenBotI18n?root.OpenBotI18n.t(zh,en):zh;}
   var settingsSection='general';
-  var settingsTitles={general:tr('常规',"General"),model:tr('模型接入',"API connection"),apps:tr('应用连接',"App connections"),data:tr('数据与同步',"Data and sync")};
-  var sectionKeywords={general:'general appearance theme language preferences chat',model:'model models api provider connection',apps:'apps app application applications connections',data:'data sync storage spaces memory import export'};
+  var settingsTitles={general:tr('常规',"General"),model:tr('模型接入',"API connection"),apps:tr('应用连接',"App connections"),plugins:tr('插件与组件',"Plugins & components"),channels:tr('消息与设备',"Channels & devices"),data:tr('数据与同步',"Data and sync")};
+  var sectionKeywords={general:'general appearance theme language preferences chat',model:'model models api provider connection',apps:'apps app application applications connections service agui codex account',plugins:'plugins plugin components dsh hub market office libreoffice algorithm superterminal magpie classifier',channels:'channels messaging telegram wechat weixin feishu mobile voice hardware usb nas devices',data:'data sync storage spaces memory import export'};
+  function isAppsSubTab(key){return key==='apps'||key==='plugins'||key==='channels';}
+  function syncAppsCategory(key){
+    var current=key||settingsSection;
+    if(!isAppsSubTab(current))return;
+    var panel=document.getElementById('set-panel-apps');
+    if(!panel)return;
+    var hw=document.getElementById('apps-hardware');
+    if(hw&&!hw.dataset.appsGroup)hw.dataset.appsGroup='channels';
+    var swTitle=document.getElementById('apps-software-title');
+    if(swTitle&&!swTitle.dataset.appsGroup)swTitle.dataset.appsGroup='channels';
+    Array.from(panel.children).forEach(function(child){
+      var grp=child.dataset&&child.dataset.appsGroup;
+      if(!grp)return;
+      if(child.id==='apps-empty'){
+        if(current!=='channels')child.hidden=true;
+        return;
+      }
+      child.hidden=grp!==current;
+    });
+  }
   function visible(el){return !!(el && el.getClientRects().length && (!el.checkVisibility || el.checkVisibility()));}
   function syncSearchClear(){
     var clear=document.getElementById('set-search-clear');
@@ -25,10 +45,18 @@
     syncSearchClear();
     document.getElementById('set-search-results').hidden=true;
     document.getElementById('set-page-title').textContent=settingsTitles[key];
+    var activePanelId=isAppsSubTab(key)?'set-panel-apps':('set-panel-'+key);
+    document.querySelectorAll('.settings-panel').forEach(function(panel){
+      panel.hidden=panel.id!==activePanelId;
+    });
+    var appsPanel=document.getElementById('set-panel-apps');
+    if(appsPanel&&isAppsSubTab(key)){
+      appsPanel.setAttribute('aria-labelledby','set-tab-'+key);
+      syncAppsCategory(key);
+    }
     document.querySelectorAll('[data-settings-tab]').forEach(function(tab){
       var active=tab.dataset.settingsTab===key;
       tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;
-      document.getElementById(tab.getAttribute('aria-controls')).hidden=!active;
       if(active && focus)tab.focus();
     });
     document.getElementById('set-model-actions').hidden=key!=='model';
@@ -49,6 +77,11 @@
     results.hidden=false;list.replaceChildren();
     document.querySelectorAll('[data-setting]').forEach(function(row){
       var section=row.closest('.settings-panel').id.replace('set-panel-','');
+      if(section==='apps'){
+        var grpEl=row.closest('[data-apps-group]');
+        if(grpEl&&grpEl.dataset.appsGroup&&settingsTitles[grpEl.dataset.appsGroup])section=grpEl.dataset.appsGroup;
+        else if(row.closest('#apps-hardware'))section='channels';
+      }
       var title=row.querySelector('.setting-copy > label,.setting-label,.preference-switch-title,.apps-name,.apps-card-name,.cfg-title,h3');
       var displayName=title?title.textContent.trim():(row.getAttribute('aria-label')||row.dataset.setting);
       var bilingualTitles=Array.from(row.querySelectorAll('[data-i18n-zh],[data-i18n-en]')).map(function(node){return (node.dataset.i18nZh||'')+' '+(node.dataset.i18nEn||'');}).join(' ');
@@ -137,6 +170,21 @@
     });
     document.getElementById('task-title').addEventListener('input',taskOptions);
     document.getElementById('task-files').addEventListener('change',taskOptions);
+    [
+      ['apps-path-dsh-hub','plugins','dsh-hub-settings-section'],
+      ['apps-path-office-runtime','plugins','office-runtime-section'],
+      ['apps-path-algorithm-lab','plugins','algorithm-lab-section'],
+      ['apps-path-channels','channels','apps-channels-heading']
+    ].forEach(function(pair){
+      var link=document.getElementById(pair[0]);
+      if(!link)return;
+      link.addEventListener('click',function(e){
+        e.preventDefault();
+        settings(pair[1]);
+        var target=document.getElementById(pair[2]);
+        if(target){target.scrollIntoView({block:'start'});}
+      });
+    });
     document.addEventListener('keydown',function(e){
       if(e.key!=='Tab')return;
       var dialogs=Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]')).filter(visible);
@@ -149,5 +197,5 @@
       }
     });
   }
-  root.OpenBotDialogs={init:init,settings:settings,taskOptions:taskOptions};
+  root.OpenBotDialogs={init:init,settings:settings,taskOptions:taskOptions,syncAppsCategory:syncAppsCategory};
 })(window);

@@ -1097,7 +1097,9 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <div class="settings-tabs" role="tablist" aria-label="设置分类" aria-orientation="vertical" data-i18n-aria-label-zh="设置分类" data-i18n-aria-label-en="Settings categories">
       <button type="button" id="set-tab-general" role="tab" data-settings-tab="general" aria-controls="set-panel-general" aria-selected="true"><span data-settings-icon="settings"></span><span data-i18n-zh="常规" data-i18n-en="General">常规</span></button>
       <button type="button" id="set-tab-model" role="tab" data-settings-tab="model" aria-controls="set-panel-model" aria-selected="false" tabindex="-1"><span data-settings-icon="plug"></span><span data-i18n-zh="模型接入" data-i18n-en="API connection">模型接入</span></button>
-      <button type="button" id="set-tab-apps" role="tab" data-settings-tab="apps" aria-controls="set-panel-apps" aria-selected="false" tabindex="-1"><span data-settings-icon="chat"></span><span data-i18n-zh="应用连接" data-i18n-en="App connections">应用连接</span></button>
+      <button type="button" id="set-tab-apps" role="tab" data-settings-tab="apps" aria-controls="set-panel-apps" aria-selected="false" tabindex="-1"><span data-settings-icon="external"></span><span data-i18n-zh="应用连接" data-i18n-en="App connections">应用连接</span></button>
+      <button type="button" id="set-tab-plugins" role="tab" data-settings-tab="plugins" aria-controls="set-panel-apps" aria-selected="false" tabindex="-1"><span data-settings-icon="terminal"></span><span data-i18n-zh="插件与组件" data-i18n-en="Plugins &amp; components">插件与组件</span></button>
+      <button type="button" id="set-tab-channels" role="tab" data-settings-tab="channels" aria-controls="set-panel-apps" aria-selected="false" tabindex="-1"><span data-settings-icon="chat"></span><span data-i18n-zh="消息与设备" data-i18n-en="Channels &amp; devices">消息与设备</span></button>
       <button type="button" id="set-tab-data" role="tab" data-settings-tab="data" aria-controls="set-panel-data" aria-selected="false" tabindex="-1"><span data-settings-icon="folder"></span><span data-i18n-zh="数据与同步" data-i18n-en="Data and sync">数据与同步</span></button>
     </div>
     </aside>
@@ -1259,13 +1261,13 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <p class="settings-auto-note" id="set-auto-note" data-i18n-zh="除语言外，偏好更改即时生效" data-i18n-en="Other preferences apply immediately">除语言外，偏好更改即时生效</p>
     </div>
     <div class="settings-panel" id="set-panel-apps" role="tabpanel" aria-labelledby="set-tab-apps" hidden>
-      <p class="apps-intro" data-i18n-zh="双向连接：向外提供 BOT API / MCP，接入模型与本机智能体，也可连接消息渠道。" data-i18n-en="Connect in both directions: expose a BOT through API / MCP, connect model providers and local agents, or add messaging channels.">双向连接：向外提供 BOT API / MCP，接入模型与本机智能体，也可连接消息渠道。</p>
-      <section class="apps-section" aria-labelledby="platform-account-settings-title">
+      <p class="apps-intro" data-apps-group="apps" data-i18n-zh="双向连接：向外提供 BOT API / MCP，接入模型与本机智能体，也可连接消息渠道。" data-i18n-en="Connect in both directions: expose a BOT through API / MCP, connect model providers and local agents, or add messaging channels.">双向连接：向外提供 BOT API / MCP，接入模型与本机智能体，也可连接消息渠道。</p>
+      <section class="apps-section" data-apps-group="apps" aria-labelledby="platform-account-settings-title">
         <header><h3 id="platform-account-settings-title">OpenBot <span data-i18n-zh="账号" data-i18n-en="account">账号</span></h3></header>
         <p data-i18n-zh="用 GitHub 登录，同步设置、聊天和任务。" data-i18n-en="Sign in with GitHub to sync settings, chats and tasks.">用 GitHub 登录，同步设置、聊天和任务。</p>
         <button type="button" class="btn" id="open-platform-account-settings" data-i18n-zh="打开 OpenBot 账号" data-i18n-en="Open OpenBot account">打开 OpenBot 账号</button>
       </section>
-      <nav class="apps-pathways" aria-label="连接方向" data-i18n-aria-label-zh="连接方向" data-i18n-aria-label-en="Connection paths" data-setting="接入外部能力" data-setting-control="apps-open-model-settings" data-setting-keywords="API 模型 provider 接入外部能力 external capabilities 外部智能体 本机 CLI ACP 新建 BOT connect model provider external agent local harness create BOT">
+      <nav class="apps-pathways" data-apps-group="apps" aria-label="连接方向" data-i18n-aria-label-zh="连接方向" data-i18n-aria-label-en="Connection paths" data-setting="接入外部能力" data-setting-control="apps-open-model-settings" data-setting-keywords="API 模型 provider 接入外部能力 external capabilities 外部智能体 本机 CLI ACP 新建 BOT connect model provider external agent local harness create BOT">
         <a href="#bot-service-settings" id="apps-path-service" data-i18n-zh="对外提供 BOT 服务" data-i18n-en="Provide a BOT service">对外提供 BOT 服务</a>
         <button type="button" id="apps-open-model-settings" data-i18n-zh="接入 API 模型" data-i18n-en="Connect an API model">接入 API 模型</button>
         <button type="button" id="apps-create-local-agent" data-i18n-zh="接入本机智能体" data-i18n-en="Use a local agent">接入本机智能体</button>
@@ -1274,8 +1276,8 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         <a href="#algorithm-lab-section" id="apps-path-algorithm-lab" data-i18n-zh="算法优化套件" data-i18n-en="Algorithm Lab">算法优化套件</a>
         <a href="#apps-channels-heading" id="apps-path-channels" data-i18n-zh="消息渠道" data-i18n-en="Messaging channels">消息渠道</a>
       </nav>
-      <p class="apps-target"><span data-i18n-zh="桌面主 Bot" data-i18n-en="Desktop Main Bot">桌面主 Bot</span> <strong id="apps-primary-name"></strong></p>
-      <section class="agui-connections" id="agui-connections" aria-labelledby="agui-connections-title" data-setting="外部 AG-UI 智能体" data-setting-control="agui-connections-add" data-setting-keywords="外部智能体 AG-UI Agent endpoint Bearer 连接 停用 remote agent connection">
+      <p class="apps-target" data-apps-group="channels"><span data-i18n-zh="桌面主 Bot" data-i18n-en="Desktop Main Bot">桌面主 Bot</span> <strong id="apps-primary-name"></strong></p>
+      <section class="agui-connections" id="agui-connections" data-apps-group="apps" aria-labelledby="agui-connections-title" data-setting="外部 AG-UI 智能体" data-setting-control="agui-connections-add" data-setting-keywords="外部智能体 AG-UI Agent endpoint Bearer 连接 停用 remote agent connection">
         <header class="agui-connections-heading">
           <div>
             <h3 id="agui-connections-title" data-i18n-zh="外部 AG-UI 智能体" data-i18n-en="External AG-UI agents">外部 AG-UI 智能体</h3>
@@ -1304,11 +1306,11 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           </form>
         </details>
       </section>
-      <article class="apps-card" id="mobile-web-section" data-app="mobile-web" data-setting="手机网页" data-setting-keywords="手机 网页 扫码 连接 局域网 mobile web phone QR"><div id="mobile-web-root"></div></article>
-      <article class="apps-card" id="native-voice-section" data-app="native-voice" data-setting="Android 原生语音" data-setting-keywords="Android 手机 原生 语音 按住说话 配对 证书 voice native phone pairing" data-setting-control="nvv-start"><div id="native-voice-root"></div></article>
-      <article class="apps-card" id="hardware-section" data-app="hardware" data-setting="USB 串口设备" data-setting-control="hardware-usb-refresh" data-setting-keywords="硬件 ESP32 USB 串口 设备 连接 状态 固件 PSRAM Flash Wi-Fi BLE probe hardware firmware"><div id="hardware-root"></div></article>
-      <p class="apps-empty" id="apps-empty" hidden data-i18n-zh="先设置主 Bot 才能连接 Telegram；飞书连接可单独指定 BOT。" data-i18n-en="Set a Main Bot to connect Telegram. Each Feishu connection can select its own BOT.">先设置主 Bot 才能连接 Telegram；飞书连接可单独指定 BOT。</p>
-      <section class="bot-service" id="bot-service-settings" tabindex="-1" aria-labelledby="bot-service-title" data-setting="BOT 服务发布" data-setting-control="bot-service-refresh" data-setting-keywords="BOT API MCP AG-UI 观察 本机服务 发布 调用者 token 凭据 配额 端口 连接 bot api local service publish caller token credential quota port observe">
+      <article class="apps-card" id="mobile-web-section" data-apps-group="channels" data-app="mobile-web" data-setting="手机网页" data-setting-keywords="手机 网页 扫码 连接 局域网 mobile web phone QR"><div id="mobile-web-root"></div></article>
+      <article class="apps-card" id="native-voice-section" data-apps-group="channels" data-app="native-voice" data-setting="Android 原生语音" data-setting-keywords="Android 手机 原生 语音 按住说话 配对 证书 voice native phone pairing" data-setting-control="nvv-start"><div id="native-voice-root"></div></article>
+      <article class="apps-card" id="hardware-section" data-apps-group="channels" data-app="hardware" data-setting="USB 串口设备" data-setting-control="hardware-usb-refresh" data-setting-keywords="硬件 ESP32 USB 串口 设备 连接 状态 固件 PSRAM Flash Wi-Fi BLE probe hardware firmware"><div id="hardware-root"></div></article>
+      <p class="apps-empty" id="apps-empty" data-apps-group="channels" hidden data-i18n-zh="先设置主 Bot 才能连接 Telegram；飞书连接可单独指定 BOT。" data-i18n-en="Set a Main Bot to connect Telegram. Each Feishu connection can select its own BOT.">先设置主 Bot 才能连接 Telegram；飞书连接可单独指定 BOT。</p>
+      <section class="bot-service" id="bot-service-settings" data-apps-group="apps" tabindex="-1" aria-labelledby="bot-service-title" data-setting="BOT 服务发布" data-setting-control="bot-service-refresh" data-setting-keywords="BOT API MCP AG-UI 观察 本机服务 发布 调用者 token 凭据 配额 端口 连接 bot api local service publish caller token credential quota port observe">
         <header class="bot-service-heading">
           <div>
             <h3 id="bot-service-title" data-i18n-zh="对外提供 BOT 服务" data-i18n-en="Provide a BOT service">对外提供 BOT 服务</h3>
@@ -1394,17 +1396,17 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           </div>
         </dialog>
       </section>
-      <article class="apps-card" id="magpie-interconnect-section" data-app="magpie" data-setting="DSH 插件 Magpie" data-setting-keywords="magpie dsh 插件 模型 同步 gateway"><div id="magpie-root"></div></article>
-      <article class="apps-card" id="multi-codex-home-section" data-app="multi-codex-home" data-setting="Codex 多账号" data-setting-keywords="codex home 多账号 登录 app server"><div id="multi-codex-home-root"></div></article>
-      <article class="apps-card apps-desktop-plugins" id="desktop-plugin-manager-section" data-app="desktop-plugins" data-setting="桌面插件" data-setting-keywords="桌面插件 desktop plugins SuperTerminal 截图录制 安装 更新 回退 启用 停用 卸载"><div id="desktop-plugins-root"></div></article>
-      <article class="apps-card" id="nas-app-section" data-app="nas" data-setting="NAS" data-setting-keywords="NAS 主机 虚拟桌面 工作目录 remote hosts workspace"><div id="nas-app-root"></div></article>
-      <article class="apps-card" id="superterminal-section" data-app="superterminal" data-setting="DSH SuperTerminal" data-setting-keywords="superterminal terminal PTY shell CLI 超级终端 插件"><div id="superterminal-root"></div></article>
-      <article class="apps-card" id="dsh-hub-settings-section" data-app="dsh-hub" data-setting="DSH 插件市场与能力装配" data-setting-control="set-dsh-hub-open-market" data-setting-keywords="DSH 插件市场 市场 能力 装配 工具 自动安装 已绑定插件 DSH Hub plugin market capabilities auto install tools"><div id="dsh-hub-settings-root"></div></article>
-      <article class="apps-card" id="office-runtime-section" data-app="office-documents" data-setting="Office 文档组件" data-setting-keywords="Office LibreOffice Word PowerPoint Excel PDF 文档 转换 预览 离线 安装"><div id="office-runtime-root"></div></article>
-      <article class="apps-card" id="algorithm-lab-section" data-app="algorithm-lab" data-setting="Algorithm Lab 算法优化套件" data-setting-keywords="algorithm leetcode 算法 优化 开关 按钮 哈希表 堆 拓扑排序 二分 动态规划 并查集 Aho-Corasick LRU 插件"><div id="algorithm-lab-root"></div></article>
-      <section class="jev-settings" id="jev-settings" aria-labelledby="jev-title" data-setting="分类器辅助判断" data-setting-control="jev-scope" data-setting-keywords="分类器 辅助判断 JEV Typesafe TierFlow TierSense classifier classification memory routing difficulty quality"></section>
-      <h3 class="apps-channel-heading" id="apps-channels-heading" tabindex="-1" data-setting="消息渠道" data-setting-keywords="消息渠道 Telegram 微信 飞书 messaging channels Telegram WeChat Feishu" data-i18n-zh="消息渠道" data-i18n-en="Messaging channels">消息渠道</h3>
-      <div class="apps-grid">
+      <article class="apps-card" id="magpie-interconnect-section" data-apps-group="plugins" data-app="magpie" data-setting="DSH 插件 Magpie" data-setting-keywords="magpie dsh 插件 模型 同步 gateway"><div id="magpie-root"></div></article>
+      <article class="apps-card" id="multi-codex-home-section" data-apps-group="apps" data-app="multi-codex-home" data-setting="Codex 多账号" data-setting-keywords="codex home 多账号 登录 app server"><div id="multi-codex-home-root"></div></article>
+      <article class="apps-card apps-desktop-plugins" id="desktop-plugin-manager-section" data-apps-group="plugins" data-app="desktop-plugins" data-setting="桌面插件" data-setting-keywords="桌面插件 desktop plugins SuperTerminal 截图录制 安装 更新 回退 启用 停用 卸载"><div id="desktop-plugins-root"></div></article>
+      <article class="apps-card" id="nas-app-section" data-apps-group="channels" data-app="nas" data-setting="NAS" data-setting-keywords="NAS 主机 虚拟桌面 工作目录 remote hosts workspace"><div id="nas-app-root"></div></article>
+      <article class="apps-card" id="superterminal-section" data-apps-group="plugins" data-app="superterminal" data-setting="DSH SuperTerminal" data-setting-keywords="superterminal terminal PTY shell CLI 超级终端 插件"><div id="superterminal-root"></div></article>
+      <article class="apps-card" id="dsh-hub-settings-section" data-apps-group="plugins" data-app="dsh-hub" data-setting="DSH 插件市场与能力装配" data-setting-control="set-dsh-hub-open-market" data-setting-keywords="DSH 插件市场 市场 能力 装配 工具 自动安装 已绑定插件 DSH Hub plugin market capabilities auto install tools"><div id="dsh-hub-settings-root"></div></article>
+      <article class="apps-card" id="office-runtime-section" data-apps-group="plugins" data-app="office-documents" data-setting="Office 文档组件" data-setting-keywords="Office LibreOffice Word PowerPoint Excel PDF 文档 转换 预览 离线 安装"><div id="office-runtime-root"></div></article>
+      <article class="apps-card" id="algorithm-lab-section" data-apps-group="plugins" data-app="algorithm-lab" data-setting="Algorithm Lab 算法优化套件" data-setting-keywords="algorithm leetcode 算法 优化 开关 按钮 哈希表 堆 拓扑排序 二分 动态规划 并查集 Aho-Corasick LRU 插件"><div id="algorithm-lab-root"></div></article>
+      <section class="jev-settings" id="jev-settings" data-apps-group="plugins" aria-labelledby="jev-title" data-setting="分类器辅助判断" data-setting-control="jev-scope" data-setting-keywords="分类器 辅助判断 JEV Typesafe TierFlow TierSense classifier classification memory routing difficulty quality"></section>
+      <h3 class="apps-channel-heading" id="apps-channels-heading" data-apps-group="channels" tabindex="-1" data-setting="消息渠道" data-setting-keywords="消息渠道 Telegram 微信 飞书 messaging channels Telegram WeChat Feishu" data-i18n-zh="消息渠道" data-i18n-en="Messaging channels">消息渠道</h3>
+      <div class="apps-grid" data-apps-group="channels">
         <article class="apps-card" data-app="telegram" data-setting="Telegram" data-setting-control="apps-telegram" data-setting-keywords="apps application 应用 连接 消息 主Bot telegram">
           <header><span class="app-connection-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m3 10 18-7-5 18-5-7-8-4Zm8 4L21 3"/></svg></span><div><h3>Telegram</h3><span class="apps-status" id="apps-telegram-status" role="status" data-i18n-zh="未连接" data-i18n-en="Not connected">未连接</span></div></header>
           <p class="apps-description" data-i18n-zh="在 Telegram 中与主 Bot 对话，接收任务结果。" data-i18n-en="Chat with the Main Bot and receive task results in Telegram.">在 Telegram 中与主 Bot 对话，接收任务结果。</p>
@@ -1489,7 +1491,7 @@ node integrations/channels/weixin.mjs login</code></pre>
           </dialog>
         </article>
       </div>
-      <details class="apps-cooperation apps-guide"><summary data-i18n-zh="Codex / Claude Code 协作" data-i18n-en="Codex / Claude Code collaboration">Codex / Claude Code 协作</summary><p data-i18n-zh="可以把 OpenBot 主 Bot 作为它们可调用的子智能体。请在自建节点创建独立的 MCP 入口，再将 integrations/mcp.mjs 和该入口的凭据文件加入客户端配置；每个客户端使用自己的入口。此连接用于交办任务。" data-i18n-en="Use the OpenBot Main Bot as a callable subagent. Create a dedicated MCP entry on your node, then add integrations/mcp.mjs and that entry&#x27;s credential file to each client&#x27;s configuration. Each client needs its own entry. This connection is for assigning tasks.">可以把 OpenBot 主 Bot 作为它们可调用的子智能体。请在自建节点创建独立的 MCP 入口，再将 integrations/mcp.mjs 和该入口的凭据文件加入客户端配置；每个客户端使用自己的入口。此连接用于交办任务。</p></details>
+      <details class="apps-cooperation apps-guide" data-apps-group="apps"><summary data-i18n-zh="Codex / Claude Code 协作" data-i18n-en="Codex / Claude Code collaboration">Codex / Claude Code 协作</summary><p data-i18n-zh="可以把 OpenBot 主 Bot 作为它们可调用的子智能体。请在自建节点创建独立的 MCP 入口，再将 integrations/mcp.mjs 和该入口的凭据文件加入客户端配置；每个客户端使用自己的入口。此连接用于交办任务。" data-i18n-en="Use the OpenBot Main Bot as a callable subagent. Create a dedicated MCP entry on your node, then add integrations/mcp.mjs and that entry&#x27;s credential file to each client&#x27;s configuration. Each client needs its own entry. This connection is for assigning tasks.">可以把 OpenBot 主 Bot 作为它们可调用的子智能体。请在自建节点创建独立的 MCP 入口，再将 integrations/mcp.mjs 和该入口的凭据文件加入客户端配置；每个客户端使用自己的入口。此连接用于交办任务。</p></details>
     </div>
     <div class="settings-panel" id="set-panel-data" role="tabpanel" aria-labelledby="set-tab-data" hidden>
       <section class="settings-section" aria-labelledby="set-sync-heading"><h4 aria-level="3" id="set-sync-heading" data-i18n-zh="同步" data-i18n-en="Sync">同步</h4><div class="settings-group">
@@ -9681,6 +9683,7 @@ function openNasView(intent){
 function renderAppConnections(){
   $('#open-platform-account-settings').onclick=function(){window.OpenBotPlatformAccount.open({bridge:bridge,returnFocus:this});};
   if(window.OpenBotNas)window.OpenBotNas.init({bridge:bridge,root:$('#nas-app-root'),onNavigate:openNasView,onManagePlugin:function(){
+    if(window.OpenBotDialogs)window.OpenBotDialogs.settings('plugins');
     var panel=$('#desktop-plugin-manager-section');if(!panel)return false;
     if(window.OpenBotDesktopPlugins)window.OpenBotDesktopPlugins.readList();
     panel.tabIndex=-1;panel.scrollIntoView({block:'start'});panel.focus();return true;
@@ -9691,10 +9694,11 @@ function renderAppConnections(){
   if(window.OpenBotAppAccountHost)window.OpenBotAppAccountHost.update({bots:state.bots,activeBotId:state.activeId,channelStatus:chStatus,bridge:bridge,openTelegram:configureAppTelegram});
   renderDshHubSettingsPanel();
   renderAlgorithmLabPanel();
+  if(window.OpenBotDialogs&&typeof window.OpenBotDialogs.syncAppsCategory==='function')window.OpenBotDialogs.syncAppsCategory();
   var target=botById(state.primaryBotId),name=$('#apps-primary-name'),status=$('#apps-telegram-status'),button=$('#apps-telegram');
   if (!name || !status || !button) return;
   name.textContent=target?target.name:tr("尚未设置主 Bot", "No Main Bot selected");
-  $('#apps-empty').hidden=!!target;
+  $('#apps-empty').hidden=!!target || ($('#set-tab-channels') && $('#set-tab-channels').getAttribute('aria-selected') !== 'true');
   button.disabled=!target||!bridge||!bridge.bindChannel;
   button.textContent=target&&(target.channels.telegram||{}).connected?tr("管理连接", "Manage connection"):tr("连接", "Connect");
   var text=tr("未连接", "Not connected"),tone='idle';
@@ -11852,7 +11856,7 @@ function init(){
   initRoleLabelSettings();
   window.OpenBotCloud.init({bridge:bridge,onAdvanced:openNode});
   if(window.OpenBotNas)window.OpenBotNas.init({bridge:bridge,root:$('#nas-app-root'),onNavigate:openNasView,onManagePlugin:function(){
-    openSettings('apps');var panel=$('#desktop-plugin-manager-section');panel.tabIndex=-1;panel.scrollIntoView({block:'start'});panel.focus();return true;
+    openSettings('plugins');var panel=$('#desktop-plugin-manager-section');panel.tabIndex=-1;panel.scrollIntoView({block:'start'});panel.focus();return true;
   }});
   $('#btn-cloud').addEventListener('click', window.OpenBotCloud.open);
   $('#chat-input').addEventListener('keydown', function(e){

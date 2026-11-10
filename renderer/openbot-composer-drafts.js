@@ -38,6 +38,15 @@
         }
       };
     }
+    var origSelect=typeof input.select==='function'?input.select.bind(input):null;
+    if(origSelect){
+      input.select=function(){
+        origSelect();
+        if(!internalSelection&&allowed(owner)&&shown&&!composing&&!settling){
+          selectionProtected=false;externalFocus=false;cancelLayout();remember(true);
+        }
+      };
+    }
     function empty(){return {value:'',start:0,end:0,direction:'none',scrollTop:0};}
     function allowed(key){return key!==null&&(!valid||valid.has(key));}
     function entry(key){

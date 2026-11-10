@@ -46,7 +46,7 @@ const APPROVED = Object.freeze({
   "id": "openbot-1.0.33-reliability-r31",
   "uiSourceCommit": "477804839e6bb522bdaee75c0f62016bd00c1f29",
   "kernelSourceCommit": "477804839e6bb522bdaee75c0f62016bd00c1f29",
-  "installedSourceSha256": "4f5ca090b0f3db2edd69d0f73a4532cedfad2f3e3262d02aaa6f798694ea1906"
+  "installedSourceSha256": "1acf49f95cf1a8fb4f1f2579bdc62c5fae1f472b8f3d6a68b1918fcd4dc2c106"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared

@@ -563,7 +563,7 @@ test('combined local candidate validates schema2; joint native acceptance is sep
   assert.equal(result.id, "openbot-1.0.33-reliability-r31");
   assert.equal(result.uiSourceCommit, "477804839e6bb522bdaee75c0f62016bd00c1f29");
   assert.equal(result.kernelSourceCommit, result.uiSourceCommit);
-  assert.equal(result.installedSourceSha256, "4f5ca090b0f3db2edd69d0f73a4532cedfad2f3e3262d02aaa6f798694ea1906");
+  assert.equal(result.installedSourceSha256, "1acf49f95cf1a8fb4f1f2579bdc62c5fae1f472b8f3d6a68b1918fcd4dc2c106");
   assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 521); assert.equal(result.externalResourceTags, 186);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
