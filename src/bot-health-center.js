@@ -51,9 +51,14 @@ function buildUsageIndex(telemetry = {}, bots = []) {
   const callStats = telemetry?.callStats && typeof telemetry.callStats === 'object' ? telemetry.callStats : null;
 
   const botNameMap = new Map();
+  const botProfileMap = new Map();
   for (const bot of Array.isArray(bots) ? bots : []) {
     if (bot && typeof bot.id === 'string' && bot.id) {
       botNameMap.set(bot.id, String(bot.name || bot.id));
+      botProfileMap.set(bot.id, {
+        avatar: typeof bot.avatar === 'string' ? bot.avatar.slice(0, 80) : '',
+        color: /^#[0-9a-f]{6}$/i.test(String(bot.color || '')) ? String(bot.color) : '#5b8cff',
+      });
     }
   }
 
@@ -191,6 +196,7 @@ function buildUsageIndex(telemetry = {}, bots = []) {
     groupRepliesByBot,
     partnersByBot,
     botNameMap,
+    botProfileMap,
     callBots: callStats && callStats.status === 'recorded' && callStats.bots && typeof callStats.bots === 'object'
       ? callStats.bots : null,
     findActivityForRun,
@@ -289,14 +295,19 @@ function summarizeBotUsage(bot, usageIndex) {
   if (Number.isSafeInteger(callTotal) && callTotal > invocations) invocations = callTotal;
 
   const peerMap = index.partnersByBot ? index.partnersByBot.get(botId) : null;
-  const peers = peerMap ? [...peerMap.values()].map((peer) => ({
-    botId: peer.botId,
-    name: (index.botNameMap && index.botNameMap.get(peer.botId)) || peer.botId,
-    delegations: peer.delegations,
-    chatRooms: peer.chatRooms,
-    chatTurns: peer.chatTurns,
-    interactions: peer.delegations + (peer.chatTurns > 0 ? peer.chatTurns : peer.chatRooms),
-  })).sort((a, b) => (b.interactions - a.interactions)
+  const peers = peerMap ? [...peerMap.values()].map((peer) => {
+    const profile = index.botProfileMap && index.botProfileMap.get(peer.botId);
+    return {
+      botId: peer.botId,
+      name: (index.botNameMap && index.botNameMap.get(peer.botId)) || peer.botId,
+      avatar: profile ? profile.avatar : '',
+      color: profile ? profile.color : '#5b8cff',
+      delegations: peer.delegations,
+      chatRooms: peer.chatRooms,
+      chatTurns: peer.chatTurns,
+      interactions: peer.delegations + (peer.chatTurns > 0 ? peer.chatTurns : peer.chatRooms),
+    };
+  }).sort((a, b) => (b.interactions - a.interactions)
     || ((b.delegations + b.chatTurns) - (a.delegations + a.chatTurns))
     || a.botId.localeCompare(b.botId)) : [];
   const botInteractions = peers.reduce((sum, item) => sum + item.interactions, 0);

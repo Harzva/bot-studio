@@ -67,7 +67,7 @@ async function scenario(browser, language) {
   await seed(page, { root: source, language, errors });
   await page.clock.install();
   const sidebar = page.locator('#sidebar');
-  const account = sidebar.locator('#ob-sidebar-account');
+  const account = page.locator('#app-rail #ob-sidebar-account');
   const trigger = account.locator('#ob-sidebar-account-trigger');
   const menu = page.locator('#ob-sidebar-account-menu');
   const modal = page.locator('#openbot-platform-account');
@@ -144,23 +144,25 @@ async function scenario(browser, language) {
   }
   const capture = label => evidence && page.screenshot({ path: path.join(evidence, language + '-' + label + '.png') });
   async function geometry() {
-    const base = await sidebar.evaluate(el => {
-      const rect = q => el.querySelector(q).getBoundingClientRect();
+    const base = await page.evaluate(() => {
+      const el = document.querySelector('#sidebar'), rail = document.querySelector('#app-rail');
+      const rect = q => (el.querySelector(q) || rail.querySelector(q)).getBoundingClientRect();
       const brand = rect('.ob-sidebar-brand'), account = rect('#ob-sidebar-account'), nav = rect('#bot-list');
       const grip = rect('.ob-sidebar-window-space');
-      const frame = el.getBoundingClientRect();
+      const frame = el.getBoundingClientRect(), railFrame = rail.getBoundingClientRect();
       return { width: Math.round(frame.width), stacked: grip.bottom <= brand.top + 1 && brand.bottom <= nav.top + 1 &&
-        nav.bottom <= account.top + 1 && account.bottom <= frame.bottom + 1 && frame.bottom - account.bottom <= 10,
-        drag: grip.height >= 40, contained: account.left >= frame.left && account.right <= frame.right };
+        account.bottom <= railFrame.bottom + 1 && railFrame.bottom - account.bottom <= 14,
+        drag: grip.height >= 32, contained: account.left >= railFrame.left && account.right <= railFrame.right };
     });
     assert.equal(base.stacked && base.drag && base.contained, true, JSON.stringify(base));
     return base.width;
   }
   async function visibleBrandAndFooter() {
     await menu.waitFor({ state: 'hidden' });
-    const check = await sidebar.evaluate(el => {
+    const check = await page.evaluate(() => {
+      const el = document.querySelector('#sidebar'), rail = document.querySelector('#app-rail');
       const details = selector => {
-        const element = el.querySelector(selector), box = element.getBoundingClientRect();
+        const element = el.querySelector(selector) || rail.querySelector(selector), box = element.getBoundingClientRect();
         return { visible: element.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
           width: box.width, height: box.height, inside: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
           top: box.top, bottom: box.bottom };

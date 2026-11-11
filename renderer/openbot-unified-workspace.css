@@ -2497,13 +2497,21 @@ body.settings-open #app-rail {
   cursor: pointer;
   -webkit-app-region: no-drag;
 }
-#app-rail .ob-rail-action {
+#app-rail .ob-rail-action,
+#app-rail #btn-settings {
   margin-bottom: 4px;
+}
+#app-rail .ob-rail-bottom-divider {
+  margin: 0 0 6px;
 }
 #app-rail .ob-rail-action:is(:hover, :focus-visible),
 #app-rail #btn-settings:is(:hover, :focus-visible) {
   background: var(--bg-hover);
   color: var(--text);
+}
+#app-rail .ob-rail-action:is(.is-active, [aria-expanded='true']) {
+  background: var(--bg-active);
+  color: var(--accent, var(--text));
 }
 #app-rail :is(.ob-rail-action, #btn-settings) > .ob-icon {
   display: block;

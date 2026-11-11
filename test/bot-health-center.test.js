@@ -380,8 +380,8 @@ async function run() {
       ],
     };
     const rows = center.rows([
-      { ...botA, name: 'AlphaBot' },
-      { ...botCli, name: 'CliBot' },
+      { ...botA, name: 'AlphaBot', avatar: 'pal-shiba', color: '#f59e0b' },
+      { ...botCli, name: 'CliBot', avatar: 'blob-mint', color: '#10b981' },
     ], describeApi, telemetry);
     assert.deepEqual(rows[0].usage, {
       botReplies: 3, // 2 direct + 1 group
@@ -398,6 +398,8 @@ async function run() {
       topPartner: {
         botId: 'bot_usage_cli',
         name: 'CliBot',
+        avatar: 'blob-mint',
+        color: '#10b981',
         delegations: 1,
         chatRooms: 1,
         chatTurns: 1,
@@ -420,6 +422,8 @@ async function run() {
       topPartner: {
         botId: 'bot_usage_a',
         name: 'AlphaBot',
+        avatar: 'pal-shiba',
+        color: '#f59e0b',
         delegations: 1,
         chatRooms: 1,
         chatTurns: 1,

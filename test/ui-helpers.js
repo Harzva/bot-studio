@@ -17,7 +17,7 @@ async function appAction(page, selector) {
     if (!await control.isVisible()) throw new Error('Unknown application action: ' + selector);
     return control.click();
   }
-  const trigger = page.locator('#sidebar #ob-sidebar-account-trigger');
+  const trigger = page.locator('#app-rail #ob-sidebar-account-trigger');
   const menu = page.locator('#ob-sidebar-account-menu');
   await trigger.waitFor({ state: 'visible' });
   if (!await menu.isVisible()) await trigger.click();

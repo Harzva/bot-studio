@@ -100,6 +100,7 @@
     document.getElementById('set-auto-note').hidden=key!=='general';
     document.getElementById('set-footer').hidden=key!=='model';
     if(changed)document.querySelector('.settings-panels').scrollTop=0;
+    if(typeof root.CustomEvent==='function')document.dispatchEvent(new root.CustomEvent('openbot:settings-section-change',{detail:{section:key,searching:false}}));
   }
   function searchSettings(){
     var input=document.getElementById('set-search'),query=input.value.trim().toLocaleLowerCase();
@@ -108,6 +109,7 @@
     var history=document.getElementById('set-imported-history');
     if(history)history.open=false;
     document.getElementById('set-page-title').textContent=tr('搜索结果',"Search results");
+    if(typeof root.CustomEvent==='function')document.dispatchEvent(new root.CustomEvent('openbot:settings-section-change',{detail:{section:settingsSection,searching:true}}));
     document.querySelectorAll('.settings-panel').forEach(function(panel){panel.hidden=true;});
     document.getElementById('set-footer').hidden=true;
     var results=document.getElementById('set-search-results'),list=document.getElementById('set-search-list');
@@ -249,5 +251,5 @@
       }
     });
   }
-  root.OpenBotDialogs={init:init,settings:settings,taskOptions:taskOptions,syncAppsCategory:syncAppsCategory};
+  root.OpenBotDialogs={init:init,settings:settings,getSection:function(){return settingsSection;},taskOptions:taskOptions,syncAppsCategory:syncAppsCategory};
 })(window);

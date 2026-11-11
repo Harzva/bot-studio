@@ -118,7 +118,7 @@ async function scenario(browser, language) {
   await page.evaluate(installBridge);
   await page.clock.install();
   const opener = page.locator('#btn-more');
-  const footer = page.locator('#sidebar #ob-sidebar-account-trigger');
+  const footer = page.locator('#app-rail #ob-sidebar-account-trigger');
   const footerMenu = page.locator('#ob-sidebar-account-menu');
   const openAccount = async () => {
     await opener.focus();

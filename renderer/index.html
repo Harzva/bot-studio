@@ -878,6 +878,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-executor-switch.css">
 <link rel="stylesheet" href="openbot-app-observation.css">
 <link rel="stylesheet" href="openbot-app-recording.css">
+<link rel="stylesheet" href="openbot-rail-shortcuts.css">
 <script src="openbot-theme.js" defer></script>
 </head>
 <body>
@@ -912,9 +913,16 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       </div>
     </div>
     <div class="ob-rail-spacer" aria-hidden="true"></div>
-    <button type="button" id="btn-rail-health" class="ob-rail-action" title="Bot 健康中心" aria-label="Bot 健康中心" aria-haspopup="dialog" data-i18n-title-zh="Bot 健康中心" data-i18n-title-en="Bot health center" data-i18n-aria-label-zh="Bot 健康中心" data-i18n-aria-label-en="Bot health center"><svg class="ob-icon" data-ob-icon="bot-health" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20.5s-7-4.4-7-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7 3.3c0 5.8-7 10.2-7 10.2Z"/><path d="M7.8 12h2.1l1.3-2.6 1.8 5 1.3-2.4h1.9"/></svg></button>
-    <button type="button" id="btn-rail-skin" class="ob-rail-action" title="主题皮肤与桌宠" aria-label="主题皮肤与桌宠" aria-haspopup="dialog" data-i18n-title-zh="主题皮肤与桌宠" data-i18n-title-en="Themes & desktop pets" data-i18n-aria-label-zh="主题皮肤与桌宠" data-i18n-aria-label-en="Themes & desktop pets"><svg class="ob-icon" data-ob-icon="skin-market" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3a9 9 0 0 0 0 18h1.3a2.2 2.2 0 0 0 1.6-3.7 1.8 1.8 0 0 1 1.3-3h1.3A3.5 3.5 0 0 0 21 10.8C21 6.4 16.9 3 12 3Z"/><circle cx="7.8" cy="10.5" r=".9" fill="currentColor"/><circle cx="10.6" cy="7.5" r=".9" fill="currentColor"/><circle cx="14.6" cy="7.8" r=".9" fill="currentColor"/></svg></button>
+    <div class="ob-rail-divider ob-rail-bottom-divider" role="presentation" aria-hidden="true"></div>
+    <div id="rail-custom-shortcuts" class="ob-rail-shortcuts-slot" role="group" aria-label="侧边栏快捷入口" data-i18n-aria-label-zh="侧边栏快捷入口" data-i18n-aria-label-en="Left rail shortcuts">
+      <button type="button" id="btn-rail-health" class="ob-rail-action" data-rail-shortcut="bot-health" title="Bot 健康中心" aria-label="Bot 健康中心" aria-haspopup="dialog" aria-expanded="false" data-i18n-title-zh="Bot 健康中心" data-i18n-title-en="Bot health center" data-i18n-aria-label-zh="Bot 健康中心" data-i18n-aria-label-en="Bot health center"><svg class="ob-icon" data-ob-icon="bot-health" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20.5s-7-4.4-7-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7 3.3c0 5.8-7 10.2-7 10.2Z"/><path d="M7.8 12h2.1l1.3-2.6 1.8 5 1.3-2.4h1.9"/></svg></button>
+      <button type="button" id="btn-rail-skin" class="ob-rail-action" data-rail-shortcut="skin-market" title="主题皮肤与桌宠" aria-label="主题皮肤与桌宠" aria-haspopup="dialog" aria-expanded="false" data-i18n-title-zh="主题皮肤与桌宠" data-i18n-title-en="Themes & desktop pets" data-i18n-aria-label-zh="主题皮肤与桌宠" data-i18n-aria-label-en="Themes & desktop pets"><svg class="ob-icon" data-ob-icon="skin-market" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3a9 9 0 0 0 0 18h1.3a2.2 2.2 0 0 0 1.6-3.7 1.8 1.8 0 0 1 1.3-3h1.3A3.5 3.5 0 0 0 21 10.8C21 6.4 16.9 3 12 3Z"/><circle cx="7.8" cy="10.5" r=".9" fill="currentColor"/><circle cx="10.6" cy="7.5" r=".9" fill="currentColor"/><circle cx="14.6" cy="7.8" r=".9" fill="currentColor"/></svg></button>
+    </div>
+    <button type="button" id="btn-rail-customize" class="ob-rail-action ob-rail-customize-btn" title="管理侧边栏快捷显示" aria-label="管理侧边栏快捷显示" aria-haspopup="dialog" aria-expanded="false" data-i18n-title-zh="管理侧边栏快捷显示" data-i18n-title-en="Customize left rail shortcuts" data-i18n-aria-label-zh="管理侧边栏快捷显示" data-i18n-aria-label-en="Customize left rail shortcuts"><svg class="ob-icon" data-ob-icon="rail-customize" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2.6"/><path d="M8.5 4v16"/><path d="M14.75 9.5v5M12.25 12h5"/></svg></button>
     <button type="button" id="btn-settings" class="ob-rail-settings" title="设置" aria-label="设置" aria-haspopup="dialog" data-i18n-title-zh="设置" data-i18n-title-en="Settings" data-i18n-aria-label-zh="设置" data-i18n-aria-label-en="Settings"><svg class="ob-icon" data-ob-icon="settings" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m10 3-.6 2.4-2 .9L5.2 5 3 8.8l1.7 1.6v2.4L3 14.4l2.2 3.8 2.2-1.3 2 .9.6 2.4h4l.6-2.4 2-.9 2.2 1.3 2.2-3.8-1.7-1.6v-2.4L21 8.8 18.8 5l-2.2 1.3-2-.9L14 3h-4Z"/><circle cx="12" cy="11.6" r="3.1"/></svg></button>
+    <div class="ob-sidebar-account-footer">
+      <div id="ob-sidebar-account"></div>
+    </div>
   </nav>
   <aside id="sidebar" aria-label="Bot 导航" data-i18n-aria-label-zh="Bot 导航" data-i18n-aria-label-en="Bot navigation">
     <div class="ob-sidebar-window-space" aria-hidden="true"></div>
@@ -928,9 +936,6 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <button class="side-action" id="btn-agents" title="智能体工作空间" data-i18n-title-zh="智能体工作空间" data-i18n-title-en="Local agents" data-i18n-zh="智能体工作空间" data-i18n-en="Local agents">智能体工作空间</button>
     </div>
     <div class="side-footer"><span id="browser-demo-note" data-i18n-zh="浏览器模式仅供演示；真实接入请用桌面版" data-i18n-en="Browser demo only. Use the desktop app for real connections.">浏览器模式仅供演示；真实接入请用桌面版</span></div>
-    <div class="ob-sidebar-account-footer">
-      <div id="ob-sidebar-account"></div>
-    </div>
   </aside>
   <div id="sidebar-resize-handle" role="separator" aria-orientation="vertical" aria-valuemin="60" aria-valuemax="360" aria-valuenow="232" aria-label="调整 BOT 侧栏宽度" title="拖动调整宽度；双击恢复默认" tabindex="0" data-i18n-aria-label-zh="调整 BOT 侧栏宽度" data-i18n-aria-label-en="Resize BOT sidebar" data-i18n-title-zh="拖动调整宽度；双击恢复默认" data-i18n-title-en="Drag to resize; double-click to restore default"></div>
   <main id="main">
@@ -1107,7 +1112,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     </aside>
     <div class="settings-main">
     <div class="settings-panels">
-    <div class="settings-page-head"><h2 id="set-page-title" data-i18n-zh="常规" data-i18n-en="General">常规</h2></div>
+    <div class="settings-page-head"><h2 id="set-page-title" data-i18n-zh="常规" data-i18n-en="General">常规</h2><div class="settings-page-head-actions" id="set-page-rail-actions"><button type="button" class="ob-settings-pin-rail-btn" id="set-pin-to-rail" aria-pressed="false" data-i18n-zh="+ 添加到左侧栏" data-i18n-en="+ Pin to left rail">+ 添加到左侧栏</button><button type="button" class="ob-settings-manage-rail-btn" id="set-manage-rail" data-i18n-zh="管理侧边栏…" data-i18n-en="Manage rail…">管理侧边栏…</button></div></div>
     <div class="settings-search-results" id="set-search-results" hidden><p id="set-search-status" role="status" aria-live="polite"></p><div id="set-search-list" class="settings-group"></div></div>
     <div class="settings-panel" id="set-panel-model" role="tabpanel" aria-labelledby="set-tab-model" hidden>
     <div class="cfg-note settings-intro" id="set-sub" data-i18n-zh="支持 OpenAI 兼容网关与本地模型。密钥只在桌面端保存和使用。" data-i18n-en="Supports OpenAI-compatible endpoints and local models. Keys are stored and used only by the desktop app.">支持 OpenAI 兼容网关与本地模型。密钥只在桌面端保存和使用。</div>
@@ -1186,6 +1191,19 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           <button type="button" class="btn" id="set-sidebar-views-reset" data-setting-control="set-sidebar-views-reset" data-i18n-zh="恢复默认" data-i18n-en="Restore defaults">恢复默认</button>
           <p class="sidebar-views-status" id="set-sidebar-views-status" role="status" aria-live="polite"></p>
         </div>
+    </section>
+    <section class="settings-section" id="set-rail-shortcuts-section" aria-labelledby="set-rail-shortcuts-heading" data-setting="左侧栏快捷显示" data-setting-control="set-open-rail-customizer" data-setting-keywords="左侧栏 快捷入口 自定义 图标 添加 删除 排序 rail shortcuts customize">
+      <h4 aria-level="3" id="set-rail-shortcuts-heading" data-i18n-zh="左侧栏快捷显示" data-i18n-en="Left rail shortcuts">左侧栏快捷显示</h4>
+      <div class="settings-group">
+        <div class="setting-row">
+          <div class="setting-copy">
+            <span class="setting-label" data-i18n-zh="自定义最左侧边栏快捷入口" data-i18n-en="Customize leftmost rail shortcuts">自定义最左侧边栏快捷入口</span>
+            <p data-i18n-zh="可将常用设置分类、健康中心或全局协作面板添加到最左侧边栏，随时添加、移除或调整顺序。" data-i18n-en="Add, remove, or reorder frequently used settings categories and global panels in the leftmost rail.">可将常用设置分类、健康中心或全局协作面板添加到最左侧边栏，随时添加、移除或调整顺序。</p>
+            <p class="cfg-note" id="set-rail-shortcuts-summary" role="status" aria-live="polite"></p>
+          </div>
+          <button type="button" class="btn" id="set-open-rail-customizer" data-i18n-zh="管理快捷显示…" data-i18n-en="Manage shortcuts…">管理快捷显示…</button>
+        </div>
+      </div>
     </section>
     <section class="settings-section" id="set-bot-role-labels" aria-labelledby="set-bot-role-labels-heading" data-setting="BOT 职责标签" data-setting-control="set-role-label-primary-zh" data-setting-keywords="BOT 机器人 标签 称呼 主 BOT 组长 成员 role label name primary leader member badge">
       <h4 aria-level="3" id="set-bot-role-labels-heading" data-i18n-zh="BOT 职责标签" data-i18n-en="BOT role labels">BOT 职责标签</h4>
@@ -1887,6 +1905,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-org-chart.js"></script>
 <script src="openbot-bot-dashboard.js"></script>
 <script src="openbot-health-center.js"></script>
+<script src="openbot-rail-shortcuts.js"></script>
 <script src="openbot-bot-drag.js"></script>
 <script src="openbot-temporary-bots.js"></script>
 <script src="openbot-org-workspaces.js"></script>
@@ -11694,6 +11713,11 @@ function init(){
       if (fallback) fallback.focus({preventScroll:true});
     }
   });
+  window.activeBot = function(){
+    var target = activeBot();
+    if (!target || typeof target.id !== 'string' || !target.id) return null;
+    return { id: target.id, name: String(target.name || target.id), avatar: String(target.avatar || ''), color: String(target.color || '') };
+  };
   window.applyBotAvatarChoice = function(avatarId){
     var target = activeBot();
     if (!target || !window.OpenBotAvatars || typeof window.OpenBotAvatars.normalize !== 'function') return false;
@@ -11706,18 +11730,84 @@ function init(){
     }
     return true;
   };
+  window.OpenBotSelectBotFromHealth = function(botId){
+    if (!botId) return false;
+    if (unifiedWorkspaceController && document.body.classList.contains('ouw-detail-open')) unifiedWorkspaceController.close();
+    openOrgTaskSession(botId);
+    var input = $('#chat-input');
+    if (input && typeof input.focus === 'function') input.focus();
+    return true;
+  };
   var railHealthBtn = $('#btn-rail-health');
+  var railSkinBtn = $('#btn-rail-skin');
+  function setRailExpanded(btn, expanded){
+    if (!btn) return;
+    btn.classList.toggle('is-active', Boolean(expanded));
+    btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  }
   if (railHealthBtn) railHealthBtn.addEventListener('click', function(){
     if (typeof closeSidebarMenus === 'function') closeSidebarMenus();
+    var hDialog = $('#ob-health-dialog');
+    if (hDialog && !hDialog.hidden && window.OpenBotHealthCenter && typeof window.OpenBotHealthCenter.close === 'function'){
+      window.OpenBotHealthCenter.close();
+      return;
+    }
+    if (window.OpenBotRailShortcuts && typeof window.OpenBotRailShortcuts.close === 'function') window.OpenBotRailShortcuts.close({restoreFocus:false});
     if (window.OpenBotSkinMarket && typeof window.OpenBotSkinMarket.close === 'function') window.OpenBotSkinMarket.close({restoreFocus:false});
-    if (window.OpenBotHealthCenter && typeof window.OpenBotHealthCenter.open === 'function') window.OpenBotHealthCenter.open({opener:this});
+    if (window.OpenBotHealthCenter && typeof window.OpenBotHealthCenter.open === 'function'){
+      setRailExpanded(railHealthBtn, true);
+      window.OpenBotHealthCenter.open({opener:this, onClose:function(){ setRailExpanded(railHealthBtn, false); }});
+    }
   });
-  var railSkinBtn = $('#btn-rail-skin');
   if (railSkinBtn) railSkinBtn.addEventListener('click', function(){
     if (typeof closeSidebarMenus === 'function') closeSidebarMenus();
+    var sDialog = $('#ob-skin-dialog');
+    if (sDialog && !sDialog.hidden && window.OpenBotSkinMarket && typeof window.OpenBotSkinMarket.close === 'function'){
+      window.OpenBotSkinMarket.close();
+      return;
+    }
+    if (window.OpenBotRailShortcuts && typeof window.OpenBotRailShortcuts.close === 'function') window.OpenBotRailShortcuts.close({restoreFocus:false});
     if (window.OpenBotHealthCenter && typeof window.OpenBotHealthCenter.close === 'function') window.OpenBotHealthCenter.close({restoreFocus:false});
-    if (window.OpenBotSkinMarket && typeof window.OpenBotSkinMarket.open === 'function') window.OpenBotSkinMarket.open({opener:this});
+    if (window.OpenBotSkinMarket && typeof window.OpenBotSkinMarket.open === 'function'){
+      setRailExpanded(railSkinBtn, true);
+      window.OpenBotSkinMarket.open({opener:this, onClose:function(){ setRailExpanded(railSkinBtn, false); }});
+    }
   });
+  function openRailTarget(targetKey, openerBtn){
+    if (typeof closeSidebarMenus === 'function') closeSidebarMenus();
+    if (window.OpenBotRailShortcuts && typeof window.OpenBotRailShortcuts.close === 'function') window.OpenBotRailShortcuts.close({restoreFocus:false});
+    if (window.OpenBotHealthCenter && typeof window.OpenBotHealthCenter.close === 'function') window.OpenBotHealthCenter.close({restoreFocus:false});
+    if (window.OpenBotSkinMarket && typeof window.OpenBotSkinMarket.close === 'function') window.OpenBotSkinMarket.close({restoreFocus:false});
+    if (typeof targetKey === 'string' && targetKey.indexOf('settings-') === 0){
+      if (openerBtn && typeof openerBtn.focus === 'function') openerBtn.focus({preventScroll:true});
+      openSettings(targetKey.slice('settings-'.length));
+      return true;
+    }
+    if (targetKey === 'bot-dashboard' && window.OpenBotOrgWorkspaces && typeof window.OpenBotOrgWorkspaces.open === 'function'){
+      window.OpenBotOrgWorkspaces.open({view:'dashboard'});
+      return true;
+    }
+    if (targetKey === 'local-agents'){
+      if (openerBtn && typeof openerBtn.focus === 'function') openerBtn.focus({preventScroll:true});
+      openAgents();
+      return true;
+    }
+    if (targetKey === 'cloud-connect' && window.OpenBotCloud && typeof window.OpenBotCloud.open === 'function'){
+      if (openerBtn && typeof openerBtn.focus === 'function') openerBtn.focus({preventScroll:true});
+      window.OpenBotCloud.open();
+      return true;
+    }
+    if (targetKey === 'human-team' && window.OpenBotHumanTeam && typeof window.OpenBotHumanTeam.open === 'function'){
+      leaveSidebarChat();
+      window.OpenBotHumanTeam.open({opener:openerBtn || $('#ob-sidebar-account-trigger')});
+      return true;
+    }
+    return false;
+  }
+  window.OpenBotOpenRailTarget = openRailTarget;
+  if (window.OpenBotRailShortcuts && typeof window.OpenBotRailShortcuts.init === 'function'){
+    window.OpenBotRailShortcuts.init({onOpenTarget:openRailTarget});
+  }
   $('#btn-settings').addEventListener('click', openSettings);
   $('#empty-new').addEventListener('click', openModal);
   $('#org-close').addEventListener('click', closeOrgDrawer);

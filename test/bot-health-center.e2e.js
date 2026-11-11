@@ -238,22 +238,52 @@ async function waitForSettled() {
     await page.locator('#app-recording-status').evaluate((node) => node.hidden === true));
   await page.click('.bot-item[data-id="health_ok"] .bot-select');
 
-  // Verify leftmost #app-rail buttons for Health Center & Skin Market
-  check('最左小侧边栏包含健康中心与皮肤按钮',
-    await page.locator('#app-rail #btn-rail-health').isVisible()
-    && await page.locator('#app-rail #btn-rail-skin').isVisible());
+  // Verify leftmost #app-rail buttons for Health Center, Skin Market, Settings, and bottom-most Account Avatar ("微")
+  await page.evaluate(() => {
+    document.dispatchEvent(new CustomEvent('openbot:platform-account-status', {
+      detail: {
+        configured: true,
+        connected: true,
+        account: { id: 'wx_demo_1', provider: 'wechat', login: 'wx_user', displayName: '微信用户' },
+      },
+    }));
+  });
+  check('最左小侧边栏底部依次排列健康中心、皮肤、管理侧边栏、设置与最底部微信号头像',
+    await page.evaluate(() => {
+      const h = document.querySelector('#app-rail #btn-rail-health')?.getBoundingClientRect();
+      const s = document.querySelector('#app-rail #btn-rail-skin')?.getBoundingClientRect();
+      const c = document.querySelector('#app-rail #btn-rail-customize')?.getBoundingClientRect();
+      const g = document.querySelector('#app-rail #btn-settings')?.getBoundingClientRect();
+      const a = document.querySelector('#app-rail #ob-sidebar-account-trigger')?.getBoundingClientRect();
+      const avText = document.querySelector('#app-rail #ob-sidebar-account .ob-account-avatar')?.textContent?.trim();
+      const inSidebar = Boolean(document.querySelector('#sidebar #ob-sidebar-account'));
+      return Boolean(h && s && c && g && a && h.width >= 32 && c.width >= 32 && a.width >= 32
+        && h.top < s.top && s.top < c.top && c.top < g.top && g.top < a.top
+        && avText === '微' && !inSidebar);
+    }));
 
   await page.click('#app-rail #btn-rail-skin');
   await page.waitForSelector('#ob-skin-dialog:not([hidden])');
-  check('点击最左侧栏皮肤按钮打开主题皮肤与桌宠工坊且无重复 DOM ID',
+  check('点击最左侧栏皮肤按钮打开主题皮肤与桌宠工坊、高亮侧栏按钮并显示当前头像目标且无重复 DOM ID',
     await page.locator('#ob-skin-dialog .skin-card').count() > 0
+    && (await page.locator('#app-rail #btn-rail-skin').getAttribute('aria-expanded')) === 'true'
+    && (await page.locator('#ob-skin-dialog [data-skin-el="target-bot"]').innerText()).includes('健康样例')
     && await page.evaluate(() => {
       const ids = [...document.querySelectorAll('[id]')].map((el) => el.id).filter(Boolean);
       return ids.length === new Set(ids).size;
     }));
+  await page.locator('#ob-skin-dialog .skin-card').first().locator('button[data-action="apply-avatar"]').click();
+  check('皮肤工坊内点击换头像即时标记当前头像',
+    (await page.locator('#ob-skin-dialog .skin-card').first().getAttribute('data-current-avatar')) === 'true'
+    && (await page.locator('#ob-skin-dialog .skin-card').first().locator('button[data-action="apply-avatar"]').innerText()).includes('当前头像'));
+  await page.screenshot({ path: path.join(out, 'skin-light.png') });
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await page.screenshot({ path: path.join(out, 'skin-dark.png') });
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   await page.keyboard.press('Escape');
-  check('Escape 关闭皮肤工坊并恢复最左侧栏按钮焦点',
+  check('Escape 关闭皮肤工坊并恢复最左侧栏按钮焦点与状态',
     await page.locator('#ob-skin-dialog').isHidden()
+    && (await page.locator('#app-rail #btn-rail-skin').getAttribute('aria-expanded')) === 'false'
     && await page.evaluate(() => document.activeElement && document.activeElement.id === 'btn-rail-skin'));
 
   await page.click('#app-rail #btn-rail-health');
@@ -310,16 +340,26 @@ async function waitForSettled() {
     && (await page.locator('.ob-health-summary').innerText()).includes('模型 ')
     && (await page.locator('.ob-health-summary').innerText()).includes('累计发言 13 次')
     && (await page.locator('.ob-health-summary').innerText()).includes('累计 Token 62.7k'));
-  check('卡片显示去重后的发言次数、Token 用量与常搭档伙伴，CLI 未计量显示未上报',
+  check('卡片显示去重后的发言次数、Token 用量、常搭档伙伴小头像，且同行卡片等高对齐',
     (await rowOf('health_ok').locator('.ob-health-usage').innerText()).includes('2 次')
     && (await rowOf('health_ok').locator('.ob-health-usage').innerText()).includes('14.5k')
     && (await rowOf('health_ok').locator('.ob-health-partner').innerText()).includes('ScoutBot')
+    && await rowOf('health_ok').locator('.ob-health-partner-avatar .ob-avatar').isVisible()
     && (await rowOf('health_remote').locator('.ob-health-partner').innerText()).includes('健康样例')
+    && await rowOf('health_remote').locator('.ob-health-partner-avatar .ob-avatar').isVisible()
     && (await rowOf('health_twin').locator('.ob-health-usage').innerText()).includes('5 次')
     && (await rowOf('health_twin').locator('.ob-health-usage').innerText()).includes('48.2k')
     && (await rowOf('health_cli').locator('.ob-health-usage').innerText()).includes('6 次')
     && (await rowOf('health_cli').locator('.ob-health-usage').innerText()).includes('未上报')
-    && (await rowOf('health_bad').locator('.ob-health-usage').innerText()).includes('0 次'));
+    && (await rowOf('health_bad').locator('.ob-health-usage').innerText()).includes('0 次')
+    && await page.evaluate(() => {
+      const c1 = document.querySelector('.ob-health-card[data-bot-id="health_cli"]')?.getBoundingClientRect();
+      const c2 = document.querySelector('.ob-health-card[data-bot-id="health_remote"]')?.getBoundingClientRect();
+      return Boolean(c1 && c2 && Math.abs(c1.top - c2.top) < 2 && Math.abs(c1.height - c2.height) < 2);
+    }));
+  await rowOf('health_remote').locator('.ob-health-partner-jump').click();
+  check('点击常搭档胶囊可平滑定位并高亮对应伙伴 Bot 卡片',
+    await rowOf('health_ok').evaluate((el) => el.classList.contains('is-spotlight')));
   check('健康中心提供一键打开关系与数据面板按钮',
     await page.locator('#ob-health-open-dashboard').isVisible());
 
@@ -378,8 +418,91 @@ async function waitForSettled() {
   await page.screenshot({ path: path.join(out, 'health-light.png') });
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
   await page.screenshot({ path: path.join(out, 'health-dark.png') });
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await rowOf('health_twin').locator('.ob-health-expand').click();
+  await rowOf('health_twin').locator('.ob-health-jump-chat').click();
+  check('展开详情点击去对话关闭健康中心并直接切换至该 Bot 会话',
+    await page.locator('#ob-health-dialog').isHidden()
+    && (await page.locator('#bot-header .hd-name').innerText()).trim() === '共享样例');
+  await page.evaluate(() => {
+    document.dispatchEvent(new CustomEvent('openbot:platform-account-status', {
+      detail: {
+        configured: true,
+        connected: true,
+        account: { id: 'wx_demo_1', provider: 'wechat', login: 'wx_user', displayName: '微信用户' },
+      },
+    }));
+  });
+  await page.screenshot({ path: path.join(out, 'workspace-rail-light.png') });
+  await page.click('#app-rail #ob-sidebar-account-trigger');
+  await page.waitForSelector('#ob-sidebar-account-menu:not([hidden])');
+  check('点击最左栏最底部微信号头像弹出账号与应用操作菜单',
+    (await page.locator('#ob-sidebar-account-menu').innerText()).includes('微信用户'));
+  await page.screenshot({ path: path.join(out, 'workspace-rail-account-menu.png') });
   await page.keyboard.press('Escape');
-  check('Escape 关闭面板', await page.locator('#ob-health-dialog').isHidden());
+
+  // Verify user-customizable left rail shortcuts (#btn-rail-customize + #ob-rail-customizer-dialog + Settings header pin)
+  await page.click('#app-rail #btn-rail-customize');
+  await page.waitForSelector('#ob-rail-customizer-dialog:not([hidden])');
+  check('点击管理侧边栏快捷显示按钮打开自定义面板并列出当前快捷入口与可选设置项',
+    (await page.locator('#ob-rail-active-list .ob-rail-active-row').count()) === 2
+    && (await page.locator('#ob-rail-catalog-settings .ob-rail-catalog-card').count()) === 6
+    && (await page.locator('#ob-rail-catalog-panels .ob-rail-catalog-card').count()) === 6);
+  await page.click('#ob-rail-customizer-dialog button[data-rail-customizer-action="toggle"][data-rail-key="settings-plugins"]');
+  await page.click('#ob-rail-customizer-dialog button[data-rail-customizer-action="toggle"][data-rail-key="settings-channels"]');
+  await page.click('#ob-rail-customizer-dialog button[data-rail-customizer-action="toggle"][data-rail-key="bot-dashboard"]');
+  await page.click('#ob-rail-customizer-dialog button[data-rail-customizer-action="up"][data-rail-key="settings-plugins"]');
+  check('在自定义面板中添加设置项与数据面板并上移排序后实时生效',
+    await page.evaluate(() => {
+      const keys = [...document.querySelectorAll('#rail-custom-shortcuts > button')].map((b) => b.dataset.railShortcut);
+      return JSON.stringify(keys) === JSON.stringify(['bot-health', 'settings-plugins', 'skin-market', 'settings-channels', 'bot-dashboard']);
+    }));
+  await page.screenshot({ path: path.join(out, 'rail-customizer-light.png') });
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await page.screenshot({ path: path.join(out, 'rail-customizer-dark.png') });
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await page.keyboard.press('Escape');
+  check('Escape 关闭侧边栏管理弹窗并恢复管理按钮焦点',
+    await page.locator('#ob-rail-customizer-dialog').isHidden()
+    && await page.evaluate(() => document.activeElement?.id === 'btn-rail-customize'));
+  await page.screenshot({ path: path.join(out, 'workspace-rail-custom-shortcuts-light.png') });
+
+  // Click pinned Settings shortcut directly on #app-rail
+  await page.click('#app-rail #btn-rail-shortcut-settings-plugins');
+  await page.waitForSelector('#set-mask:not(.hidden)');
+  check('点击左侧栏已固定的设置快捷图标直接打开对应设置分类且顶栏显示已在左侧栏',
+    (await page.locator('#set-page-title').textContent()).trim() === '插件与组件'
+    && (await page.locator('#set-pin-to-rail').getAttribute('aria-pressed')) === 'true');
+  await page.screenshot({ path: path.join(out, 'settings-pinned-header-light.png') });
+
+  // Switch to 模型接入 inside Settings and pin it in one click from the Settings page header
+  await page.click('#set-tab-model');
+  check('切换到未固定的设置分类时顶栏按钮显示添加到左侧栏',
+    (await page.locator('#set-pin-to-rail').getAttribute('aria-pressed')) === 'false');
+  await page.click('#set-pin-to-rail');
+  check('在设置页顶栏一键点击添加到左侧栏立即将该分类加入左侧栏',
+    (await page.locator('#set-pin-to-rail').getAttribute('aria-pressed')) === 'true'
+    && await page.evaluate(() => Boolean(document.querySelector('#rail-custom-shortcuts #btn-rail-shortcut-settings-model'))));
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#set-mask.hidden', { state: 'attached' });
+  check('关闭设置后恢复原左侧栏快捷按钮焦点且新固定的模型接入图标可见',
+    await page.locator('#app-rail #btn-rail-shortcut-settings-model').isVisible()
+    && await page.evaluate(() => document.activeElement?.id === 'btn-rail-shortcut-settings-plugins'));
+
+  // Remove a shortcut and restore defaults
+  await page.click('#app-rail #btn-rail-customize');
+  await page.waitForSelector('#ob-rail-customizer-dialog:not([hidden])');
+  await page.click('#ob-rail-customizer-dialog button[data-rail-customizer-action="remove"][data-rail-key="skin-market"]');
+  check('在侧边栏管理弹窗中点击移除可删除对应侧栏快捷显示',
+    await page.evaluate(() => !document.querySelector('#rail-custom-shortcuts #btn-rail-skin')));
+  await page.click('#ob-rail-customizer-reset');
+  check('点击恢复默认后恢复健康中心与皮肤两个默认快捷入口且原有点击事件完好',
+    await page.evaluate(() => {
+      const keys = [...document.querySelectorAll('#rail-custom-shortcuts > button')].map((b) => b.dataset.railShortcut);
+      return JSON.stringify(keys) === JSON.stringify(['bot-health', 'skin-market']);
+    }));
+  await page.keyboard.press('Escape');
+
   check('页面无脚本错误', errors.length === 0);
   console.log('EVIDENCE ' + out);
   await app.close();

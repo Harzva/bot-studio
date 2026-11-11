@@ -84,8 +84,11 @@ test('top brand and list heading are actually removed; version lives in About an
   assert.match(sidebar,/ob-sidebar-window-space/);assert.match(sidebar,/id="bot-list" role="navigation" aria-label=/);
   const railStart=html.indexOf('<nav id="app-rail"'),rail=html.slice(railStart,html.indexOf('</nav>',railStart));
   assert.match(rail,/id="sidebar-bot-tools"/);assert.match(rail,/id="btn-new-bot" data-sidebar-create="bot"/);assert.match(rail,/id="btn-settings"/);
+  assert.match(rail,/id="ob-sidebar-account"/);
+  assert(rail.indexOf('id="ob-sidebar-account"') > rail.indexOf('id="btn-settings"'));
   assert(!sidebar.includes('sidebar-bot-tools'));assert(!sidebar.includes('id="btn-new-bot"'));
-  assert(!sidebar.slice(sidebar.indexOf('class="ob-sidebar-account-footer"')).includes('id="btn-human-team"'));
+  assert(!sidebar.includes('ob-sidebar-account'));
+  assert(!rail.slice(rail.indexOf('class="ob-sidebar-account-footer"')).includes('id="btn-human-team"'));
   const about=html.slice(html.indexOf('id="app-about"'),html.indexOf('id="set-auto-note"'));assert.match(about,/id="app-ver"/);
   const from=html.indexOf('function applyAppInfo('),to=html.indexOf('function modelCanAdoptProfile(',from),output={textContent:''};
   const context=vm.createContext({$:()=>output,nodeInfo:{},renderNodeRuntimeInfo(){},renderNodeExecutionStatus(){}});vm.runInContext(html.slice(from,to),context);

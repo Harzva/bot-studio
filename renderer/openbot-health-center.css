@@ -52,47 +52,59 @@
 #ob-health-dialog .ob-health-primary:hover:not([disabled]){background:var(--accent,#0866d5);color:#fff;opacity:.92}
 #ob-health-dialog .ob-health-quiet{background:transparent}
 #ob-health-dialog .ob-health-note{
-  flex:0 0 auto;margin:0;padding:0 22px;color:var(--text-3,#686871);font-size:10.5px;line-height:1.5;
+  flex:0 0 auto;margin:0;padding:0 22px;color:var(--text-3,#686871);font-size:10.5px;line-height:1.45;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 #ob-health-dialog .ob-health-progress{
   flex:0 0 auto;min-height:17px;margin:0;padding:4px 22px 2px;color:var(--accent,#0866d5);font-size:10.5px;line-height:1.45;
 }
 #ob-health-dialog .ob-health-progress:empty{display:none}
 #ob-health-dialog .ob-health-controls{
-  display:flex;align-items:center;gap:9px;flex:0 0 auto;padding:8px 22px 10px;
+  display:flex;align-items:center;gap:9px;flex:0 0 auto;padding:7px 22px 10px;
 }
 #ob-health-dialog .ob-health-search{
-  width:218px;min-width:150px;height:29px;padding:4px 9px;border:1px solid var(--border,#d3d3d9);
+  width:214px;min-width:148px;height:28px;padding:4px 9px;border:1px solid var(--border-soft,var(--border,#d3d3d9));
   border-radius:7px;background:var(--mac-control,#fff);color:var(--text,#222226);font:inherit;font-size:11px;
 }
 #ob-health-dialog .ob-health-search::placeholder{color:var(--text-3,#686871)}
 #ob-health-dialog .ob-health-filters{display:flex;flex-wrap:wrap;gap:4px;min-width:0;flex:1}
-#ob-health-dialog .ob-health-filter,
-#ob-health-dialog .ob-health-sort{
-  min-height:27px;padding:3px 9px;border:1px solid transparent;border-radius:7px;
+#ob-health-dialog .ob-health-filter{
+  min-height:26px;padding:3px 9px;border:1px solid transparent;border-radius:7px;
   background:transparent;color:var(--text-3,#686871);font:inherit;font-size:10.5px;cursor:pointer;white-space:nowrap;
 }
-#ob-health-dialog .ob-health-filter:hover,
-#ob-health-dialog .ob-health-sort:hover{background:var(--bg-hover,#e9e9ed);color:var(--text-2,#51515a)}
-#ob-health-dialog .ob-health-filter.is-active,
-#ob-health-dialog .ob-health-sort.is-active{
-  border-color:var(--border,#d3d3d9);background:var(--mac-control,#fff);color:var(--text,#222226);font-weight:550;
+#ob-health-dialog .ob-health-filter:hover{background:var(--bg-hover,#e9e9ed);color:var(--text-2,#51515a)}
+#ob-health-dialog .ob-health-filter.is-active{
+  border-color:var(--border-soft,var(--border,#d3d3d9));background:var(--mac-control,#fff);color:var(--text,#222226);font-weight:560;
 }
 #ob-health-dialog .ob-health-sorts{
-  display:inline-flex;align-items:center;gap:3px;flex:0 0 auto;padding-left:8px;
-  border-left:1px solid var(--border-soft,#e0e0e5);
+  display:inline-flex;align-items:center;gap:2px;flex:0 0 auto;padding:2px;
+  border-radius:8px;background:color-mix(in srgb,var(--bg-hover,#e9e9ed) 78%,transparent);
+}
+#ob-health-dialog .ob-health-sort{
+  min-height:24px;padding:2px 8px;border:1px solid transparent;border-radius:6px;
+  background:transparent;color:var(--text-3,#686871);font:inherit;font-size:10.5px;cursor:pointer;white-space:nowrap;
+}
+#ob-health-dialog .ob-health-sort:hover{color:var(--text-2,#51515a)}
+#ob-health-dialog .ob-health-sort.is-active{
+  background:var(--mac-control,#fff);color:var(--text,#222226);font-weight:560;
+  box-shadow:0 1px 2px rgba(0,0,0,.06);
 }
 #ob-health-dialog .ob-health-body{
   flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 22px 24px;
 }
 #ob-health-dialog .ob-health-grid{
-  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;align-items:start;
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;align-items:stretch;
 }
 #ob-health-dialog .ob-health-card{
-  min-width:0;padding:12px 12px 10px;border:1px solid var(--border-soft,#e0e0e5);border-radius:11px;
+  display:flex;flex-direction:column;min-width:0;padding:12px 12px 10px;
+  border:1px solid var(--border-soft,#e0e0e5);border-radius:11px;
   background:color-mix(in srgb,var(--bg-panel,#fafafa) 88%,var(--bg-hover,#e9e9ed));
 }
 #ob-health-dialog .ob-health-card.is-expanded{grid-column:1/-1}
+#ob-health-dialog .ob-health-card.is-spotlight{
+  border-color:var(--accent,#0866d5);
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--accent,#0866d5) 26%,transparent);
+}
 #ob-health-dialog .ob-health-card-head{display:flex;align-items:center;gap:10px;min-width:0}
 #ob-health-dialog .ob-health-avatar{
   display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;flex:0 0 34px;
@@ -160,21 +172,50 @@
   color:var(--text-3,#686871);font-size:9px;line-height:1.3;
 }
 #ob-health-dialog .ob-health-partner{
-  grid-column:1/-1;display:flex;align-items:baseline;gap:5px;min-width:0;padding:4px 7px;border-radius:7px;
-  background:rgba(8,102,213,.06);color:var(--text-2,#51515a);font-variant-numeric:tabular-nums;
+  grid-column:1/-1;display:flex;align-items:center;gap:5px;width:100%;min-width:0;padding:4px 7px;
+  border:1px solid transparent;border-radius:7px;background:rgba(8,102,213,.06);color:var(--text-2,#51515a);
+  font:inherit;text-align:left;font-variant-numeric:tabular-nums;
+}
+#ob-health-dialog .ob-health-partner-jump{cursor:pointer}
+#ob-health-dialog .ob-health-partner-jump:hover{
+  background:rgba(8,102,213,.11);border-color:rgba(8,102,213,.18);
+}
+#ob-health-dialog .ob-health-partner-avatar{
+  display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;flex:0 0 17px;overflow:visible;
+}
+#ob-health-dialog .ob-health-partner-avatar .ob-avatar{width:17px!important;height:17px!important;flex:0 0 17px}
+#ob-health-dialog .ob-health-partner-avatar-fallback{
+  display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;
+  color:#fff;font-size:9px;font-weight:600;
 }
 #ob-health-dialog .ob-health-partner-name{
-  min-width:0;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  min-width:0;max-width:128px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   color:var(--accent,#0866d5);font-size:10.5px;line-height:1.3;font-weight:580;
 }
+#ob-health-dialog .ob-health-partner-arrow{
+  margin-left:auto;flex:0 0 auto;color:var(--text-3,#686871);font-size:10px;line-height:1;opacity:.65;
+}
+#ob-health-dialog .ob-health-partner-jump:hover .ob-health-partner-arrow{color:var(--accent,#0866d5);opacity:1}
 #ob-health-dialog .ob-health-issue{
-  margin:8px 0 0;color:#9d2b25;font-size:10.5px;line-height:1.45;overflow-wrap:anywhere;
+  margin:7px 0 0;color:#9d2b25;font-size:10.5px;line-height:1.45;overflow-wrap:anywhere;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
 }
 #ob-health-dialog .ob-health-card-foot{
-  display:flex;align-items:center;gap:8px;min-width:0;margin-top:9px;padding-top:8px;
+  display:flex;align-items:center;gap:8px;min-width:0;margin-top:auto;padding-top:9px;
   border-top:1px solid var(--border-soft,#e0e0e5);
 }
+#ob-health-dialog .ob-health-usage + .ob-health-card-foot,
+#ob-health-dialog .ob-health-issue + .ob-health-card-foot{
+  padding-top:8px;
+}
+#ob-health-dialog .ob-health-usage,
+#ob-health-dialog .ob-health-issue{
+  margin-bottom:8px;
+}
+#ob-health-dialog .ob-health-usage:has(+ .ob-health-issue){
+  margin-bottom:0;
+}
+#ob-health-dialog .ob-health-card.is-expanded .ob-health-card-foot{margin-top:2px}
 #ob-health-dialog .ob-health-foot-meta{
   min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   color:var(--text-3,#686871);font-size:9.5px;line-height:1.4;
@@ -202,7 +243,9 @@
 #ob-health-dialog .ob-health-detail-stat-note{
   color:var(--text-3,#686871);font-size:9.5px;line-height:1.4;overflow-wrap:anywhere;
 }
-#ob-health-dialog .ob-health-detail-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+#ob-health-dialog .ob-health-detail-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#ob-health-dialog .ob-health-detail-actions{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+#ob-health-dialog .ob-health-detail-btn{min-height:23px;padding:2px 8px;font-size:10px}
 #ob-health-dialog .ob-health-detail-title{margin:0;font-size:11.5px;line-height:1.35;font-weight:600}
 #ob-health-dialog .ob-health-detail-score{color:var(--text-3,#686871);font-size:10px;font-variant-numeric:tabular-nums}
 #ob-health-dialog .ob-health-check-row{padding:7px 0;border-top:1px solid var(--border-soft,#e0e0e5)}
@@ -227,14 +270,77 @@
 #ob-health-dialog .ob-health-close:focus-visible,
 #ob-health-dialog .ob-health-filter:focus-visible,
 #ob-health-dialog .ob-health-sort:focus-visible,
+#ob-health-dialog .ob-health-partner-jump:focus-visible,
 #ob-health-dialog .ob-health-chip-focus:focus-visible,
 #ob-health-dialog .ob-health-search:focus-visible{outline:2px solid var(--accent,#0866d5);outline-offset:2px}
+
+@media (prefers-color-scheme: dark){
+  #ob-health-dialog .ob-health-window{
+    border-color:var(--border-soft,rgba(255,255,255,.11));
+    box-shadow:0 20px 60px rgba(0,0,0,.48);
+  }
+  #ob-health-dialog .ob-health-close,
+  #ob-health-dialog .ob-health-btn:not(.ob-health-primary):not(.ob-health-quiet),
+  #ob-health-dialog .ob-health-search{
+    border-color:var(--border-soft,rgba(255,255,255,.11));
+  }
+  #ob-health-dialog .ob-health-primary{
+    background:var(--mac-action,#356dcc);border-color:rgba(255,255,255,.14);color:#fff;
+  }
+  #ob-health-dialog .ob-health-chip-ok,
+  #ob-health-dialog .ob-health-status-healthy,
+  #ob-health-dialog .ob-health-layer-healthy{
+    background:rgba(91,211,154,.14);color:var(--ok,#79d3a5);
+  }
+  #ob-health-dialog .ob-health-chip-warn,
+  #ob-health-dialog .ob-health-status-degraded,
+  #ob-health-dialog .ob-health-status-stale,
+  #ob-health-dialog .ob-health-layer-degraded{
+    background:rgba(230,174,68,.15);color:#f0c36d;
+  }
+  #ob-health-dialog .ob-health-chip-bad,
+  #ob-health-dialog .ob-health-status-unhealthy,
+  #ob-health-dialog .ob-health-layer-unhealthy{
+    background:rgba(240,124,116,.15);color:var(--danger,#f07c74);
+  }
+  #ob-health-dialog .ob-health-chip-stat,
+  #ob-health-dialog .ob-health-status-checking,
+  #ob-health-dialog .ob-health-layer-checking{
+    background:rgba(91,140,255,.16);color:#8ab4ff;
+  }
+  #ob-health-dialog .ob-health-chip-focus{
+    border-color:rgba(91,140,255,.36);background:rgba(91,140,255,.15);color:#9ec0ff;
+  }
+  #ob-health-dialog .ob-health-progress,
+  #ob-health-dialog .ob-health-partner-name{
+    color:#8ab4ff;
+  }
+  #ob-health-dialog .ob-health-partner{
+    background:rgba(91,140,255,.1);
+  }
+  #ob-health-dialog .ob-health-partner-jump:hover{
+    background:rgba(91,140,255,.17);border-color:rgba(91,140,255,.3);
+  }
+  #ob-health-dialog .ob-health-card{
+    background:color-mix(in srgb,var(--bg-panel,#2b2b2b) 74%,var(--bg-side,#242424));
+    border-color:var(--border-soft,rgba(255,255,255,.09));
+  }
+  #ob-health-dialog .ob-health-issue,
+  #ob-health-dialog .ob-health-check-fail .ob-health-check-result,
+  #ob-health-dialog .ob-health-check-fail .ob-health-check-reason,
+  #ob-health-dialog .ob-health-error{
+    color:var(--danger,#f07c74);
+  }
+  #ob-health-dialog .ob-health-check-pass .ob-health-check-result{
+    color:var(--ok,#79d3a5);
+  }
+}
 
 @media (max-width:1060px){
   #ob-health-dialog .ob-health-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   #ob-health-dialog .ob-health-controls{align-items:flex-start;flex-wrap:wrap}
   #ob-health-dialog .ob-health-search{width:100%}
-  #ob-health-dialog .ob-health-sorts{padding-left:0;border-left:none}
+  #ob-health-dialog .ob-health-note{white-space:normal}
 }
 @media (max-width:760px){
   #ob-health-dialog{padding:10px}

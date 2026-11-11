@@ -154,7 +154,7 @@ async function seed(page){
   await page.locator('#node-vault>summary').press('Enter');check('Shared storage remains reachable by keyboard',await page.locator('#vault-pick').isVisible());
   await page.locator('#node-transfer>summary').press('Enter');check('Configuration migration remains reachable by keyboard',await page.locator('#fleet-export').isVisible());
   await page.keyboard.press('Escape');
-  await page.locator('#sidebar #ob-sidebar-account-trigger').click();
+  await page.locator('#app-rail #ob-sidebar-account-trigger').click();
   check('The local-agent workspace remains reachable from the account menu',await page.locator('#ob-sidebar-account-menu #btn-agents').isVisible());
   await page.keyboard.press('Escape');
   await page.click('#btn-more');await page.click('#btn-ctx');await capture(page,'12-context');await page.keyboard.press('Escape');

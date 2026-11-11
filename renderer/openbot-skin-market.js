@@ -101,6 +101,7 @@
   const mountedContainers = new Set();
   let dialogDom = null;
   let dialogOpener = null;
+  let dialogOnClose = null;
   let dialogKeyHandler = null;
 
   function updateCompanionBadge(container, st) {
@@ -192,10 +193,21 @@
     const currentPack = registry.getSkinPack(activeSeriesId) || packs[0];
     const charIds = currentPack.characters || [];
     const characters = charIds.map(id => charsApi.characters.find(c => c.id === id)).filter(Boolean);
+    const currentBot = typeof root.activeBot === 'function' ? root.activeBot() : null;
+    const currentBotAvatar = currentBot && typeof currentBot.avatar === 'string' ? currentBot.avatar : '';
+    const currentBotMiniAvatar = currentBot && root.OpenBotAvatars && typeof root.OpenBotAvatars.markup === 'function'
+      ? root.OpenBotAvatars.markup(currentBot.avatar, safeColor(currentBot.color), { size: 'list', pose: 'idle' })
+      : '';
+    const targetBotChip = currentBot ? `
+      <span class="skin-market-target-bot" data-skin-el="target-bot">
+        <span class="skin-market-target-label">${tr('当前头像目标', 'Avatar target')}</span>
+        <span class="skin-market-target-avatar" aria-hidden="true">${currentBotMiniAvatar}</span>
+        <strong class="skin-market-target-name">${escapeHtml(currentBot.name || currentBot.id)}</strong>
+      </span>` : '';
 
     const headerTitleBlock = inDialog ? `
-    <div class="skin-market-title-area">
-      <span class="skin-market-badge-spec">DSH ${registry.SCHEMA_VERSION}</span>
+    <div class="skin-market-title-area skin-market-title-area--dialog">
+      <span class="skin-market-badge-spec">DSH ${registry.SCHEMA_VERSION}</span>${targetBotChip}
     </div>` : `
     <div class="skin-market-title-area">
       <h3>
@@ -234,8 +246,10 @@
   </div>
 
   <div class="skin-market-grid" data-skin-el="grid"${idAttr('skin-market-grid')}>
-    ${characters.map(c => `
-      <div class="skin-card" data-char-id="${escapeHtml(c.id)}" data-color="${safeColor(c.color)}">
+    ${characters.map(c => {
+      const isCurrentAvatar = Boolean(currentBot && currentBotAvatar === ('pal-' + c.id));
+      return `
+      <div class="skin-card" data-char-id="${escapeHtml(c.id)}" data-color="${safeColor(c.color)}" data-current-avatar="${isCurrentAvatar ? 'true' : 'false'}">
         <div class="skin-card-stage" title="${tr('点击揉捏试听微音效', 'Click to squish & test audio')}">
           ${charsApi.svg(c.id, { state: 'idle', size: 84 })}
         </div>
@@ -256,12 +270,13 @@
           <button type="button" class="skin-card-btn" data-action="pin-secondary" title="${tr('设为 2 号伴侣桌宠', 'Set as Companion #2')}">
             ${tr('伴侣宠', 'Pet #2')}
           </button>
-          <button type="button" class="skin-card-btn" data-action="apply-avatar" title="${tr('设为当前 Bot 头像', 'Set as Bot Avatar')}">
-            ${tr('换头像', 'Avatar')}
+          <button type="button" class="skin-card-btn${isCurrentAvatar ? ' is-current-avatar' : ''}" data-action="apply-avatar" title="${tr('设为当前 Bot 头像', 'Set as Bot Avatar')}">
+            ${isCurrentAvatar ? '✓ ' + tr('当前头像', 'Current') : tr('换头像', 'Avatar')}
           </button>
         </div>
       </div>
-    `).join('')}
+    `;
+    }).join('')}
   </div>
 
   <div class="skin-market-dev-box">
@@ -383,6 +398,9 @@
                 showToast(tr('请先在侧栏选择一个 Bot 后再更换头像', 'Select a Bot first before changing its avatar'));
                 return;
               }
+              mountedContainers.forEach(target => {
+                if (target && (!doc.contains || doc.contains(target))) renderMarket(target);
+              });
               showToast(tr('已应用为当前 Bot 头像：', 'Applied as Bot Avatar: ') + petName);
               return;
             }
@@ -455,6 +473,11 @@
     if (!dialogDom || !dialogDom.overlay || dialogDom.overlay.hidden) return;
     dialogDom.overlay.hidden = true;
     dialogDom.overlay.setAttribute('aria-hidden', 'true');
+    const cb = dialogOnClose;
+    dialogOnClose = null;
+    if (typeof cb === 'function') {
+      try { cb(); } catch (_) {}
+    }
     const restore = !(options && options.restoreFocus === false);
     const opener = dialogOpener;
     dialogOpener = null;
@@ -518,12 +541,14 @@
     const dom = ensureDialog();
     if (!dom) return;
     dialogOpener = opts.opener || (doc && doc.activeElement) || null;
+    dialogOnClose = typeof opts.onClose === 'function' ? opts.onClose : null;
     dom.title.textContent = '🎨 ' + tr('主题皮肤与桌宠工坊', 'Theme Skin & Mascot Market');
     dom.subtitle.textContent = tr('每个系列均为统一的品牌 Logo、头像与活体桌面宠物；鼠标悬停即刻试玩，支持召唤多只群宠同屏互动，随时一键收回。',
       'Each series offers unified brand logos, avatars and desktop companions. Hover to test live gaze tracking. Supports multi-pet concurrency with one-click recall.');
     dom.close.textContent = tr('关闭', 'Close');
     dom.close.setAttribute('aria-label', tr('关闭主题皮肤与桌宠工坊', 'Close Theme Skin & Mascot Market'));
     renderMarket(dom.body, { inDialog: true });
+    dom.body.scrollTop = 0;
     dom.overlay.hidden = false;
     dom.overlay.setAttribute('aria-hidden', 'false');
     if (!dialogKeyHandler && doc) {

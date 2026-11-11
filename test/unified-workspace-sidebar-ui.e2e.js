@@ -688,14 +688,14 @@ async function closeApp() {
         footerRects: actions.map(rect),
         chrome: {
           footerOrder: [...footer.children].filter(n => n.matches('#ob-sidebar-account,#btn-new-bot,#btn-human-team')).map(n => n.id),
-          account: rect(document.querySelector('#sidebar .ob-account-avatar')),
+          account: rect(document.querySelector('#app-rail .ob-account-avatar')),
           firstBotY: rect(document.querySelector('#bot-list .bot-item')).y - rect(sidebar).y,
-          railX: rect(sidebar).x,
+          railX: rect(document.querySelector('#app-rail')).x,
           brandOrVersion: !!sidebar.querySelector('.ob-sidebar-brand,#app-ver'),
           listLabel: document.querySelector('#bot-list').getAttribute('aria-label'),
           visibleHeading: sidebar.innerText.split('\n').some(line => ['机器人','Bots','OpenBot'].includes(line.trim()))
         },
-        avatarCount: document.querySelectorAll('#sidebar .ob-account-avatar').length,
+        avatarCount: document.querySelectorAll('#app-rail .ob-account-avatar').length,
         accountWordsHidden: !document.querySelector('#ob-sidebar-account .ob-account-words')?.getClientRects().length,
         paneVisible: !document.querySelector('#bot-right-pane').hidden,
         paneState: document.querySelector('#bot-associations-panel').dataset.state,
@@ -1260,7 +1260,7 @@ async function closeApp() {
         mode: document.querySelector('#sidebar')?.dataset.navigationMode || '',
         ids: Array.from(footer?.children || []).map(node => node.id),
         rects: controls.map(rect),
-        avatarCount: document.querySelectorAll('#sidebar .ob-account-avatar').length,
+        avatarCount: document.querySelectorAll('#app-rail .ob-account-avatar').length,
         accountWordsDisplay: document.querySelector('#ob-sidebar-account .ob-account-words')?.getClientRects().length ? 'visible' : 'none',
         accountArrowDisplay: document.querySelector('#ob-sidebar-account .ob-account-arrow')?.getClientRects().length ? 'visible' : 'none',
         menuActionsReachable: ['#btn-human-team', '#btn-cloud', '#btn-agents', '#btn-settings'].every(selector => !!document.querySelector('#ob-sidebar-account-menu ' + selector))

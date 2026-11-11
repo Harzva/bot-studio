@@ -41,7 +41,7 @@
   function mount({ target, bridge, openSettings, onIdentityChange }) {
     if (mounted || !target) return;
     mounted = true;
-    const sidebar = target.closest('#sidebar');
+    const sidebar = target.closest('#app-rail') || target.closest('#sidebar');
     const footer = target.closest('.ob-sidebar-account-footer');
     let footerActions = doc.getElementById('sidebar-footer-actions');
     if (!footerActions && footer) {

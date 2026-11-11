@@ -156,7 +156,7 @@ async function scenario(browser, profile) {
     await menu.locator('[data-sidebar-action="' + action + '"]').click();
   }
   async function toggleHiddenView() {
-    await sidebar.locator('#ob-sidebar-account-trigger').click();
+    await page.locator('#app-rail #ob-sidebar-account-trigger').click();
     await page.locator('#ob-sidebar-account-menu #btn-hidden-bots').click();
   }
   async function setPinned(id, desired) {

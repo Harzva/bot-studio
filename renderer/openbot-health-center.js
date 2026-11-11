@@ -214,6 +214,8 @@
       topPartner: u.topPartner && typeof u.topPartner === 'object' ? {
         botId: String(u.topPartner.botId || ''),
         name: String(u.topPartner.name || u.topPartner.botId || ''),
+        avatar: String(u.topPartner.avatar || ''),
+        color: String(u.topPartner.color || ''),
         interactions: num(u.topPartner.interactions),
         delegations: num(u.topPartner.delegations),
         chatRooms: num(u.topPartner.chatRooms),
@@ -304,7 +306,7 @@
         ' · Invocations: ' + formatExact(s.usage.invocations)));
     var fleetTokenText = s.usage.meteredRuns > 0
       ? tr('累计 Token ' + formatCompact(s.usage.totalTokens), 'Tokens ' + formatCompact(s.usage.totalTokens))
-      : (s.usage.botReplies > 0 ? tr('Token 未上报', 'Tokens unreported') : tr('累计 Token 0', 'Tokens 0'));
+      : ((s.usage.botReplies > 0 || s.usage.invocations > 0) ? tr('Token 未上报', 'Tokens unreported') : tr('累计 Token 0', 'Tokens 0'));
     var fleetTokenTitle = s.usage.meteredRuns > 0
       ? tr('已计量合计 ' + formatExact(s.usage.totalTokens) + ' Token（输入 ' + formatExact(s.usage.inputTokens) +
           ' · 输出 ' + formatExact(s.usage.outputTokens) +
@@ -404,7 +406,58 @@
     return item;
   }
 
-  function renderUsageStrip(row) {
+  function renderMiniAvatar(peer, identities) {
+    var wrap = el('span', 'ob-health-partner-avatar');
+    wrap.setAttribute('aria-hidden', 'true');
+    var avatars = root.OpenBotAvatars;
+    var peerId = peer && (peer.id || peer.botId);
+    if (avatars && typeof avatars.markup === 'function') {
+      wrap.innerHTML = avatars.markup(peer && peer.avatar, safeColor(peer && peer.color), {
+        size: 'list',
+        pose: 'idle',
+        identity: identities && peerId ? identities.get(peerId) : undefined,
+      });
+      return wrap;
+    }
+    var fb = el('span', 'ob-health-partner-avatar-fallback',
+      Array.from(String((peer && (peer.name || peerId)) || '?').trim())[0] || 'B');
+    fb.style.background = safeColor(peer && peer.color);
+    wrap.appendChild(fb);
+    return wrap;
+  }
+
+  function spotlightBot(targetBotId) {
+    if (!targetBotId || !dom.body) return;
+    var targetRow = state.rows.find(function (item) { return item.id === targetBotId; });
+    if (!targetRow) return;
+    if (!matchesFilter(targetRow) || !matchesSearch(targetRow)) {
+      state.focusBotId = '';
+      state.filter = 'all';
+      state.search = '';
+      if (dom.search) dom.search.value = '';
+      render();
+    }
+    var cards = dom.body.querySelectorAll('.ob-health-card');
+    var found = null;
+    for (var i = 0; i < cards.length; i += 1) {
+      if (cards[i].dataset.botId === targetBotId) {
+        found = cards[i];
+        break;
+      }
+    }
+    if (!found) return;
+    if (typeof found.scrollIntoView === 'function') {
+      found.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    found.classList.remove('is-spotlight');
+    void found.offsetWidth;
+    found.classList.add('is-spotlight');
+    setTimeout(function () { found.classList.remove('is-spotlight'); }, 1400);
+    var expandBtn = found.querySelector('.ob-health-expand');
+    if (expandBtn && typeof expandBtn.focus === 'function') expandBtn.focus({ preventScroll: true });
+  }
+
+  function renderUsageStrip(row, identities) {
     var u = usageOf(row);
     var strip = el('div', 'ob-health-usage');
     var repliesItem = el('div', 'ob-health-usage-item');
@@ -448,18 +501,32 @@
     strip.appendChild(repliesItem);
     strip.appendChild(tokenItem);
     if (u.topPartner && u.topPartner.name) {
-      var partnerNode = el('div', 'ob-health-partner');
+      var partnerRow = u.topPartner.botId
+        ? state.rows.find(function (item) { return item.id === u.topPartner.botId; })
+        : null;
+      var partnerNode = partnerRow
+        ? button('', 'ob-health-partner ob-health-partner-jump')
+        : el('div', 'ob-health-partner');
+      if (partnerRow) partnerNode.textContent = '';
       partnerNode.dataset.partnerBotId = u.topPartner.botId;
       partnerNode.appendChild(el('span', 'ob-health-usage-label', tr('常搭档', 'Top peer')));
-      partnerNode.appendChild(el('strong', 'ob-health-partner-name', u.topPartner.name));
+      partnerNode.appendChild(renderMiniAvatar(partnerRow || u.topPartner, identities));
+      partnerNode.appendChild(el('strong', 'ob-health-partner-name', partnerRow ? partnerRow.name : u.topPartner.name));
       var pBits = [];
       if (u.topPartner.chatRooms > 0) pBits.push(tr('群聊 ' + u.topPartner.chatRooms + ' 场', u.topPartner.chatRooms + ' rooms'));
       if (u.topPartner.delegations > 0) pBits.push(tr('协作 ' + u.topPartner.delegations + ' 次', u.topPartner.delegations + ' tasks'));
       if (u.partnerCount > 1) pBits.push(tr('共 ' + u.partnerCount + ' 位伙伴', u.partnerCount + ' peers'));
       if (pBits.length) partnerNode.appendChild(el('span', 'ob-health-usage-sub', pBits.join(' · ')));
-      partnerNode.title = tr('最常同场群聊或任务协作的 Bot：' + u.topPartner.name +
-        '（群聊/会议 ' + u.topPartner.chatRooms + ' 场、发言 ' + u.topPartner.chatTurns + ' 次、任务派单 ' + u.topPartner.delegations + ' 次）',
-        'Top peer Bot: ' + u.topPartner.name);
+      if (partnerRow) {
+        partnerNode.appendChild(el('span', 'ob-health-partner-arrow', '→'));
+        partnerNode.setAttribute('aria-label', tr('定位常搭档 Bot：' + partnerRow.name, 'Locate peer Bot: ' + partnerRow.name));
+        partnerNode.addEventListener('click', function () { spotlightBot(partnerRow.id); });
+      }
+      var peerDisplayName = partnerRow ? partnerRow.name : u.topPartner.name;
+      partnerNode.title = tr('最常同场群聊或任务协作的 Bot：' + peerDisplayName +
+        '（群聊/会议 ' + u.topPartner.chatRooms + ' 场、发言 ' + u.topPartner.chatTurns + ' 次、任务派单 ' + u.topPartner.delegations + ' 次' +
+        (partnerRow ? ' · 点击定位到该 Bot 卡片' : '') + '）',
+        'Top peer Bot: ' + peerDisplayName);
       strip.appendChild(partnerNode);
     }
     return strip;
@@ -474,9 +541,28 @@
     var usageBox = el('section', 'ob-health-detail-section ob-health-detail-usage');
     var usageHead = el('div', 'ob-health-detail-head');
     usageHead.appendChild(el('h4', 'ob-health-detail-title', tr('会话与 Token 统计', 'Conversation & token stats')));
-    usageHead.appendChild(el('span', 'ob-health-detail-score',
+    var usageRight = el('div', 'ob-health-detail-actions');
+    usageRight.appendChild(el('span', 'ob-health-detail-score',
       u.lastActiveAt ? tr('最近活跃：' + timeAgo(u.lastActiveAt), 'Last active: ' + timeAgo(u.lastActiveAt))
         : tr('暂无对话记录', 'No activity yet')));
+    if (!row.external && typeof root.OpenBotSelectBotFromHealth === 'function') {
+      var jumpChat = button(tr('去对话', 'Open chat'), 'ob-health-btn ob-health-detail-btn ob-health-jump-chat');
+      jumpChat.addEventListener('click', function () {
+        closeDialog({ restoreFocus: false });
+        root.OpenBotSelectBotFromHealth(row.id);
+      });
+      usageRight.appendChild(jumpChat);
+    }
+    if (root.OpenBotOrgWorkspaces && typeof root.OpenBotOrgWorkspaces.open === 'function') {
+      var jumpDash = button(tr('协作分析', 'Analytics'), 'ob-health-btn ob-health-detail-btn ob-health-jump-dashboard');
+      jumpDash.addEventListener('click', function () {
+        var openerEl = focusBefore || null;
+        closeDialog({ restoreFocus: false });
+        root.OpenBotOrgWorkspaces.open({ view: 'dashboard', botId: row.id, opener: openerEl });
+      });
+      usageRight.appendChild(jumpDash);
+    }
+    usageHead.appendChild(usageRight);
     usageBox.appendChild(usageHead);
     var usageGrid = el('div', 'ob-health-detail-usage-grid');
     var addStatCell = function (label, val, note) {
@@ -493,7 +579,7 @@
       tr('其中 ' + formatExact(u.meteredRuns) + ' 次上报了 Token 明细',
         formatExact(u.meteredRuns) + ' runs reported token counts'));
     addStatCell(tr('累计总 Token', 'Total tokens'),
-      u.meteredRuns > 0 ? formatExact(u.totalTokens) : (u.botReplies > 0 ? tr('未上报', 'Unreported') : '0'),
+      u.meteredRuns > 0 ? formatExact(u.totalTokens) : ((u.botReplies > 0 || u.invocations > 0) ? tr('未上报', 'Unreported') : '0'),
       u.meteredRuns > 0
         ? tr('输入 ' + formatExact(u.inputTokens) + ' · 输出 ' + formatExact(u.outputTokens) +
             (u.cachedTokens ? ' · 缓存命中 ' + formatExact(u.cachedTokens) : ''),
@@ -578,7 +664,7 @@
     var layers = el('div', 'ob-health-layers');
     LAYERS.forEach(function (id) { layers.appendChild(renderLayerSegment(row, id)); });
     card.appendChild(layers);
-    card.appendChild(renderUsageStrip(row));
+    card.appendChild(renderUsageStrip(row, identities));
 
     var issue = issueText(row);
     if (issue) card.appendChild(el('p', 'ob-health-issue', issue));
@@ -635,7 +721,9 @@
   function matchesSearch(row) {
     var query = String(state.search || '').trim().toLocaleLowerCase();
     if (!query) return true;
-    return [row.name, row.id, row.providerId, row.model, row.harness]
+    var u = usageOf(row);
+    return [row.name, row.id, row.providerId, row.model, row.harness,
+      u.topPartner && u.topPartner.name, displayStatus(row)]
       .filter(Boolean).join(' ').toLocaleLowerCase().includes(query);
   }
 
@@ -649,6 +737,7 @@
       if (state.filter === filter.id) node.classList.add('is-active');
       node.addEventListener('click', function () {
         state.filter = filter.id;
+        if (dom.body) dom.body.scrollTop = 0;
         render();
       });
       dom.filters.appendChild(node);
@@ -662,6 +751,7 @@
         if (state.sort === sortOpt.id) sbtn.classList.add('is-active');
         sbtn.addEventListener('click', function () {
           state.sort = sortOpt.id;
+          if (dom.body) dom.body.scrollTop = 0;
           render();
         });
         dom.sorts.appendChild(sbtn);
@@ -849,8 +939,10 @@
     actions.appendChild(refresh);
     toolbar.appendChild(summary);
     toolbar.appendChild(actions);
-    var note = el('p', 'ob-health-note', tr('模型检测会真实调用：每个不同的“服务 + 模型 + 凭据”只发 2 次小请求（你好、工具）。共享配置复用结果；429/5xx 后冷却 60 秒，批量检测会跳过，单个 Bot 可强制重试。Harness 只做安全接线与安装探测，不自动登录或安装。',
-      'Model checks make real calls: each distinct service + model + credential sends two small requests (hello, tool). Shared configurations reuse the result; 429/5xx rests for 60 seconds. Harness checks only inspect wiring and installation; they never log in or install automatically.'));
+    var note = el('p', 'ob-health-note', tr('共享模型配置复用检测结果，429/5xx 自动冷却 60 秒；发言次数、Token 与常搭档均读取本地真实记录，零额外请求。',
+      'Shared model configs reuse check results (60s cooldown on 429/5xx); reply, token, and peer stats read local records with zero extra calls.'));
+    note.title = tr('模型检测会真实调用：每个不同的“服务 + 模型 + 凭据”只发 2 次小请求（你好、工具）。共享配置复用结果；429/5xx 后冷却 60 秒，批量检测会跳过，单个 Bot 可强制重试。Harness 只做安全接线与安装探测，不自动登录或安装。',
+      'Model checks make real calls: each distinct service + model + credential sends two small requests (hello, tool). Shared configurations reuse the result; 429/5xx rests for 60 seconds. Harness checks only inspect wiring and installation; they never log in or install automatically.');
     var progress = el('p', 'ob-health-progress');
     progress.setAttribute('role', 'status');
     progress.setAttribute('aria-live', 'polite');
@@ -858,7 +950,7 @@
     var search = el('input', 'ob-health-search');
     search.type = 'search';
     search.id = 'ob-health-search';
-    search.placeholder = tr('搜索 Bot、模型、Harness…', 'Search Bot, model, Harness…');
+    search.placeholder = tr('搜索 Bot、模型、搭档…', 'Search Bot, model, peer…');
     search.setAttribute('aria-label', tr('搜索 Bot', 'Search Bots'));
     search.addEventListener('input', function () {
       state.search = search.value;
@@ -913,6 +1005,7 @@
       ? options.botId : '';
     dom.overlay.hidden = false;
     dom.overlay.setAttribute('aria-hidden', 'false');
+    if (dom.body) dom.body.scrollTop = 0;
     setProgress('');
     var loaded = load();
     if (options.autoRun === 'all' || options.autoRun === 'issues') {
