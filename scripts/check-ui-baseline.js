@@ -43,10 +43,10 @@ const LIMIT = 8 * 1024 * 1024;
 // (/Volumes/SanDisk/OpenBot/dsh-plugin-flow-20261110/native-ui/source-914H8A/report.json);
 // packaged candidate acceptance remains separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-1.0.33-reliability-r35",
-  "uiSourceCommit": "0cc05bc816166517b737b54db419dde068a5573a",
-  "kernelSourceCommit": "0cc05bc816166517b737b54db419dde068a5573a",
-  "installedSourceSha256": "fb6fcc47343b25cf193ad22c92ad7900502a986a322029402350f05252c6084c"
+  "id": "openbot-1.0.33-reliability-r36",
+  "uiSourceCommit": "d923590cbeb7950c4b89319aebfb65b0e80f235a",
+  "kernelSourceCommit": "d923590cbeb7950c4b89319aebfb65b0e80f235a",
+  "installedSourceSha256": "5450c94b2c2ed54e6503288bc6c6a635732d15c4b1a97a762ff5fbfc5d17a9ad"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
@@ -87,6 +87,8 @@ const FILES = Object.freeze([
   "renderer/openbot-bot-dashboard.css",
   "renderer/openbot-health-center.js",
   "renderer/openbot-health-center.css",
+  "renderer/openbot-rail-shortcuts.js",
+  "renderer/openbot-rail-shortcuts.css",
   "renderer/openbot-meetings.js",
   "renderer/openbot-meetings.css",
   "renderer/phone-connect.html",
