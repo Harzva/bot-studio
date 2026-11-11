@@ -6,6 +6,25 @@
   var sectionKeywords={general:'general appearance theme language preferences chat',model:'model models api provider connection',apps:'apps app application applications connections service agui codex account github gitlab notion obsidian drive netdisk gmail outlook calendar zoom linear jira figma todoist dropbox microsoft',plugins:'plugins plugin components dsh hub market office libreoffice algorithm superterminal magpie classifier skin theme pet mascot 皮肤 主题 桌宠 工坊',channels:'channels messaging telegram wechat weixin feishu dingtalk qq slack discord teams mobile voice hardware usb nas devices',data:'data sync storage spaces memory import export'};
   var channelAppIds={telegram:1,weixin:1,feishu:1,dingtalk:1,qq:1,slack:1,discord:1,teams:1};
   function isAppsSubTab(key){return key==='apps'||key==='plugins'||key==='channels';}
+  function ensureAppsGroupTags(panel){
+    if(!panel)panel=document.getElementById('set-panel-apps');
+    if(!panel)return null;
+    var hw=document.getElementById('apps-hardware');
+    if(hw&&!hw.dataset.appsGroup)hw.dataset.appsGroup='channels';
+    var swTitle=document.getElementById('apps-software-title');
+    if(swTitle&&!swTitle.dataset.appsGroup)swTitle.dataset.appsGroup='channels';
+    var skinMount=document.getElementById('skin-market-mount-point');
+    if(skinMount&&!skinMount.dataset.appsGroup)skinMount.dataset.appsGroup='plugins';
+    var grid=panel.querySelector('.apps-grid');
+    if(grid){
+      Array.from(grid.children).forEach(function(card){
+        if(!card.dataset||card.dataset.appsGroup)return;
+        var appId=card.dataset.app||'',cat=card.dataset.category||'';
+        card.dataset.appsGroup=(channelAppIds[appId]||cat==='消息'||cat==='Messaging')?'channels':'apps';
+      });
+    }
+    return panel;
+  }
   function classifyGridCards(grid,current){
     if(!grid)return;
     Array.from(grid.children).forEach(function(card){
@@ -19,15 +38,8 @@
   }
   function syncAppsCategory(key){
     var current=key||settingsSection;
-    if(!isAppsSubTab(current))return;
-    var panel=document.getElementById('set-panel-apps');
-    if(!panel)return;
-    var hw=document.getElementById('apps-hardware');
-    if(hw&&!hw.dataset.appsGroup)hw.dataset.appsGroup='channels';
-    var swTitle=document.getElementById('apps-software-title');
-    if(swTitle&&!swTitle.dataset.appsGroup)swTitle.dataset.appsGroup='channels';
-    var skinMount=document.getElementById('skin-market-mount-point');
-    if(skinMount&&!skinMount.dataset.appsGroup)skinMount.dataset.appsGroup='plugins';
+    var panel=ensureAppsGroupTags();
+    if(!isAppsSubTab(current)||!panel)return;
     Array.from(panel.children).forEach(function(child){
       if(child.tagName==='DIALOG')return;
       if(child.classList&&child.classList.contains('apps-grid')){
@@ -100,6 +112,7 @@
     document.getElementById('set-footer').hidden=true;
     var results=document.getElementById('set-search-results'),list=document.getElementById('set-search-list');
     results.hidden=false;list.replaceChildren();
+    ensureAppsGroupTags();
     document.querySelectorAll('[data-setting]').forEach(function(row){
       var section=row.closest('.settings-panel').id.replace('set-panel-','');
       if(section==='apps'){
@@ -217,6 +230,7 @@
     var appsPanel=document.getElementById('set-panel-apps');
     if(appsPanel&&typeof root.MutationObserver==='function'){
       var appsObserver=new root.MutationObserver(function(){
+        ensureAppsGroupTags(appsPanel);
         if(isAppsSubTab(settingsSection))syncAppsCategory(settingsSection);
       });
       appsObserver.observe(appsPanel,{childList:true});

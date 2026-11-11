@@ -186,6 +186,12 @@ async function openApps() {
   await page.locator('#set-tab-apps').click();
   await apps().waitFor({ state: 'visible' });
 }
+async function openChannels() {
+  await appAction(page, '#btn-settings');
+  await page.locator('#set-mask').waitFor({ state: 'visible' });
+  await page.locator('#set-tab-channels').click();
+  await apps().waitFor({ state: 'visible' });
+}
 async function selectBot(id) {
   const button = page.locator('.bot-item[data-id="' + id + '"] .bot-select');
   await button.focus();
@@ -240,6 +246,7 @@ async function run() {
   check('The primary name is rendered literally as plain text with no injected markup',
     await page.locator('#apps-primary-name').textContent() === primaryName &&
     await page.locator('#apps-primary-name b, #apps-primary-name img, #apps-primary-name script').count() === 0);
+  await page.locator('#set-tab-channels').click();
   check('Unbound Telegram reports its real state and global settings contains no duplicate channel controls',
     /未绑定|未连接/.test(await page.locator('#apps-telegram-status').innerText()) &&
     /连接/.test(await telegram().innerText()) && await telegram().isEnabled() &&
@@ -329,7 +336,7 @@ async function run() {
     await page.locator('#btn-more').evaluate(element => document.activeElement === element));
   await more(page, '#btn-jarvis-toggle');
   await selectBot(workerId);
-  await openApps();
+  await openChannels();
   await telegram().click();
   await page.locator('#ch-telegram').waitFor({ state: 'visible' });
   await until(() => saved().activeId === primaryId, 'Telegram route selects the primary Bot');
@@ -348,7 +355,7 @@ async function run() {
   assert.equal(await page.locator('#composer-focus').getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('#config-panel').isHidden(), true);
   await more(page, '#menu-app-settings');
-  await page.locator('#set-tab-apps').click();
+  await page.locator('#set-tab-channels').click();
   await telegram().click();
   await page.locator('#ch-telegram').waitFor({ state: 'visible' });
   check('Focused conversation More-to-Apps Telegram exits focus and reveals the original primary advanced channel editor',
@@ -367,7 +374,7 @@ async function run() {
 
   await closeApp();
   await launch();
-  await openApps();
+  await openChannels();
   await page.emulateMedia({ colorScheme: 'dark' });
   await (await app.browserWindow(page)).evaluate(win => win.setSize(1024, 780));
   await shot('apps-compact-dark');
@@ -389,7 +396,7 @@ async function run() {
   emptyProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-apps-empty-profile-'));
   assert.equal(new Store(emptyProfile).save({ bots: [], activeId: null, primaryBotId: null, orgMinimal: false, configOpen: false, view: 'chat', shared: { files: [], skills: [] } }).ok, true);
   await launch(emptyProfile);
-  await openApps();
+  await openChannels();
   const seededState = JSON.parse(fs.readFileSync(path.join(emptyProfile, 'bots.json'), 'utf8'));
   const seededBot = seededState.bots[0];
   const validDefault = seededState.bots.length === 1 && seededBot.name === '我的 OpenBot' && seededBot.avatar === 'pal-peek' && seededBot.toolsEnabled === false && seededBot.messages.length === 0 && seededState.primaryBotId === seededBot.id;
@@ -424,7 +431,7 @@ async function run() {
   const unsavedIds = '123456789, -100987654321';
   await page.locator('#ch-tg-ids').fill(unsavedIds);
   const accessStatus = await page.locator('#ch-tg-access-status').textContent();
-  await openApps();
+  await openChannels();
   const actualAccess = await page.evaluate(id => window.grokbot.getChannelAccess(id), primaryId);
   await page.locator('#set-close').click();
   check('Refreshing Application Connections preserves the original unsaved Telegram access-list draft and status',

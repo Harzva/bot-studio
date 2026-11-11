@@ -147,19 +147,20 @@ async function launch(){
   await page.click('[data-view="chat"]');
   await page.locator('#chat-input').waitFor({state:'visible'});
   await replaceComposer('这是一条未发送的草稿。');await moreAction('#menu-app-settings');await shot('harvis-settings');
-  for(const tab of ['general','apps','data','model']){
-    await page.click('#set-tab-'+tab);await page.locator('#set-panel-'+tab).waitFor({state:'visible'});
+  for(const tab of ['general','apps','plugins','channels','data','model']){
+    const panelId=(tab==='apps'||tab==='plugins'||tab==='channels')?'set-panel-apps':('set-panel-'+tab);
+    await page.click('#set-tab-'+tab);await page.locator('#'+panelId).waitFor({state:'visible'});
     check('Settings '+tab+' navigation selects the real tab panel',await page.locator('#set-tab-'+tab).getAttribute('aria-selected')==='true');
     await shot('settings-'+tab+'-light');
-    if(tab==='apps'){
+    if(tab==='plugins'){
       const appsContext=await page.evaluate(()=>{
         const panel=document.querySelector('#set-panel-apps');
         const magpie=document.querySelector('#magpie-interconnect-section');
         const terminal=document.querySelector('#superterminal-section');
-        return {panelContainsMagpie:!!panel&&panel.contains(magpie),panelContainsSuperTerminal:!!panel&&panel.contains(terminal),
+        return {panelContainsMagpie:!!panel&&panel.contains(magpie)&&!magpie.hidden,panelContainsSuperTerminal:!!panel&&panel.contains(terminal)&&!terminal.hidden,
           magpieBeforeSuperTerminal:!!magpie&&!!terminal&&!!(magpie.compareDocumentPosition(terminal)&Node.DOCUMENT_POSITION_FOLLOWING)};
       });
-      check('App Connections keeps the existing Magpie card and SuperTerminal card in the same ordered settings page',
+      check('Plugins & Components keeps the existing Magpie card and SuperTerminal card visible in order',
         appsContext.panelContainsMagpie&&appsContext.panelContainsSuperTerminal&&appsContext.magpieBeforeSuperTerminal);
       await page.locator('#magpie-interconnect-section').scrollIntoViewIfNeeded();
       await shot('settings-app-connections-magpie-context-light');

@@ -84,6 +84,21 @@ async function visibleSignature(page) {
   await page.click('#btn-settings');
   await page.locator('#set-mask').waitFor({ state: 'visible' });
 
+  // Cold-start search from General tab BEFORE visiting any of the 3 sub-tabs:
+  // dynamically mounted catalog channel cards (e.g. DingTalk) must already route to 消息与设备.
+  await page.fill('#set-search', '钉钉');
+  const coldDingCategory = await page
+    .locator('#set-search-list button .settings-result-category')
+    .first()
+    .textContent();
+  await page.locator('#set-search-list button').filter({ hasText: '钉钉' }).first().click();
+  check(
+    'Cold-start Settings search from General routes catalog messaging card (钉钉) directly to 消息与设备',
+    coldDingCategory === '消息与设备' &&
+      (await page.locator('#set-tab-channels').getAttribute('aria-selected')) === 'true' &&
+      (await page.locator('.apps-grid [data-app="dingtalk"]').isVisible())
+  );
+
   await page.click('#set-tab-apps');
   const appsSig = await visibleSignature(page);
   await page.screenshot({ path: path.join(out, '01-tab-apps-light.png') });
