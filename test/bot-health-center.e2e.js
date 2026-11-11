@@ -92,14 +92,45 @@ function writeState() {
       { id: 'blank', name: 'Unconfigured', baseUrl: '', apiKey: '', model: '' },
     ],
   }, null, 2));
+  const { activityId } = require('../src/bot-activity-host');
+  const { normalizeUsage } = require('../src/usage-accounting');
+  const nowTs = Date.now() - 120000;
+  const hostId = 'local_e2e_host_1';
+  const sharedRunId = 'run_health_ok_1';
   const bots = [
-    bot('health_ok', '健康样例', { providerId: 'good', model: 'health-test' }),
-    bot('health_twin', '共享样例', { providerId: 'good', model: 'health-test' }),
+    bot('health_ok', '健康样例', {
+      providerId: 'good', model: 'health-test',
+      messages: [
+        { id: 'm1', role: 'user', content: '你好', ts: nowTs - 3000 },
+        {
+          id: 'm2', role: 'bot', content: '你好！', ts: nowTs - 2000, runId: sharedRunId,
+          usage: { prompt_tokens: 9000, completion_tokens: 1000, total_tokens: 10000 },
+        },
+        { id: 'm3', role: 'user', content: '总结一下', ts: nowTs - 1000 },
+        {
+          id: 'm4', role: 'bot', content: '已总结。', ts: nowTs,
+          usage: { prompt_tokens: 4000, completion_tokens: 500, total_tokens: 4500 },
+        },
+      ],
+    }),
+    bot('health_twin', '共享样例', {
+      providerId: 'good', model: 'health-test',
+      messages: [
+        { id: 't1', role: 'user', content: '1', ts: nowTs - 5000 },
+        { id: 't2', role: 'bot', content: 'r1', ts: nowTs - 4800, usage: { prompt_tokens: 20000, completion_tokens: 2200, total_tokens: 22200 } },
+        { id: 't3', role: 'user', content: '2', ts: nowTs - 4000 },
+        { id: 't4', role: 'bot', content: 'r2', ts: nowTs - 3800, usage: { prompt_tokens: 24000, completion_tokens: 2000, total_tokens: 26000 } },
+        { id: 't5', role: 'bot', content: 'r3', ts: nowTs - 3500 },
+        { id: 't6', role: 'bot', content: 'r4', ts: nowTs - 3200 },
+        { id: 't7', role: 'bot', content: 'r5', ts: nowTs - 3000 },
+      ],
+    }),
     bot('health_bad', '坏凭据样例', { providerId: 'bad', model: 'health-test' }),
     bot('health_rate', '限流样例', { providerId: 'rate', model: 'health-test' }),
     bot('health_empty', '未配置样例', { providerId: 'blank' }),
-      bot('health_cli', 'CLI 样例', {
+    bot('health_cli', 'CLI 样例', {
       agent: { id: 'codex', transport: 'cli' }, model: 'codex', toolsEnabled: false, avatar: 'agent-openai',
+      messages: Array.from({ length: 6 }, (_, idx) => ({ id: 'c' + idx, role: 'bot', content: 'ok', ts: nowTs - idx * 100 })),
     }),
     bot('health_remote', 'ScoutBot', {
       executionLocation: 'node', nodeHostId: 'aliyun-ts', agent: { id: 'codex', transport: 'cli' }, model: 'codex', toolsEnabled: false, avatar: 'pal-whale',
@@ -108,6 +139,50 @@ function writeState() {
   fs.writeFileSync(path.join(data, 'bots.json'), JSON.stringify({ version: 6, bots,
     activeId: bots[0].id, primaryBotId: bots[0].id, configOpen: false, view: 'chat', companionMode: 'natural',
     shared: { files: [], skills: [] } }));
+  fs.writeFileSync(path.join(data, 'tool-history.json'), JSON.stringify({
+    version: 1,
+    runs: [
+      {
+        id: sharedRunId, botId: 'health_ok', model: 'health-test', status: 'done',
+        startedAt: nowTs - 2500, endedAt: nowTs - 2000,
+        usage: { prompt_tokens: 9000, completion_tokens: 1000, total_tokens: 10000 },
+      },
+    ],
+    events: [],
+  }));
+  fs.writeFileSync(path.join(data, 'bot-activity.json'), JSON.stringify({
+    version: 1,
+    records: [
+      {
+        id: activityId(hostId, 'chat', sharedRunId),
+        hostId, botId: 'health_ok', source: 'chat', kind: 'invocation',
+        startedAt: nowTs - 2500, endedAt: nowTs - 2000, selection: 'unknown', status: 'done', completionStatus: 'unknown',
+        accounting: normalizeUsage({ prompt_tokens: 9000, completion_tokens: 1000, total_tokens: 10000 }),
+      },
+    ],
+    coverage: { since: nowTs - 5000, retainedFrom: nowTs - 5000, watermark: nowTs, gaps: [], reasons: [], truncated: false },
+  }));
+  fs.mkdirSync(path.join(data, 'meetings'), { recursive: true });
+  fs.writeFileSync(path.join(data, 'meetings', 'meetings.json'), JSON.stringify({
+    schema: 1,
+    revision: 1,
+    meetings: [
+      {
+        id: 'meet_e2e_1',
+        kind: 'group-chat',
+        title: '协作群聊',
+        participantBotIds: ['health_ok', 'health_remote'],
+        messages: [],
+      },
+      {
+        id: 'meet_e2e_2',
+        kind: 'group-chat',
+        title: '双群聊',
+        participantBotIds: ['health_ok', 'health_remote'],
+        messages: [],
+      },
+    ],
+  }));
 }
 
 async function launch() {
@@ -230,14 +305,44 @@ async function waitForSettled() {
     .includes('请求受限或额度不足（HTTP 429）')
     && (await rowOf('health_rate').locator('.ob-health-card-foot').innerText()).includes('冷却'));
   check('共享模型只显示共享标记', (await rowOf('health_ok').locator('.ob-health-card-foot').innerText()).includes('共享 ×2'));
-  check('汇总分别显示 Bot、Harness 和模型', (await page.locator('.ob-health-summary').innerText()).includes('Bot ')
+  check('汇总分别显示 Bot、Harness、模型以及全队发言与 Token 统计', (await page.locator('.ob-health-summary').innerText()).includes('Bot ')
     && (await page.locator('.ob-health-summary').innerText()).includes('Harness ')
-    && (await page.locator('.ob-health-summary').innerText()).includes('模型 '));
+    && (await page.locator('.ob-health-summary').innerText()).includes('模型 ')
+    && (await page.locator('.ob-health-summary').innerText()).includes('累计发言 13 次')
+    && (await page.locator('.ob-health-summary').innerText()).includes('累计 Token 62.7k'));
+  check('卡片显示去重后的发言次数、Token 用量与常搭档伙伴，CLI 未计量显示未上报',
+    (await rowOf('health_ok').locator('.ob-health-usage').innerText()).includes('2 次')
+    && (await rowOf('health_ok').locator('.ob-health-usage').innerText()).includes('14.5k')
+    && (await rowOf('health_ok').locator('.ob-health-partner').innerText()).includes('ScoutBot')
+    && (await rowOf('health_remote').locator('.ob-health-partner').innerText()).includes('健康样例')
+    && (await rowOf('health_twin').locator('.ob-health-usage').innerText()).includes('5 次')
+    && (await rowOf('health_twin').locator('.ob-health-usage').innerText()).includes('48.2k')
+    && (await rowOf('health_cli').locator('.ob-health-usage').innerText()).includes('6 次')
+    && (await rowOf('health_cli').locator('.ob-health-usage').innerText()).includes('未上报')
+    && (await rowOf('health_bad').locator('.ob-health-usage').innerText()).includes('0 次'));
+  check('健康中心提供一键打开关系与数据面板按钮',
+    await page.locator('#ob-health-open-dashboard').isVisible());
+
+  await page.click('.ob-health-sort[data-sort="tokens"]');
+  check('按 Token 最多排序时将高消耗 Bot 排在最前',
+    await page.locator('.ob-health-card').nth(0).getAttribute('data-bot-id') === 'health_twin'
+    && await page.locator('.ob-health-card').nth(1).getAttribute('data-bot-id') === 'health_ok');
+  await page.click('.ob-health-sort[data-sort="replies"]');
+  check('按发言最多排序时将高频发言 Bot 排在最前',
+    await page.locator('.ob-health-card').nth(0).getAttribute('data-bot-id') === 'health_cli'
+    && await page.locator('.ob-health-card').nth(1).getAttribute('data-bot-id') === 'health_twin');
+  await page.click('.ob-health-sort[data-sort="partners"]');
+  check('按互动最多排序时将常群聊/协作 Bot 排在最前',
+    ['health_ok', 'health_remote'].includes(await page.locator('.ob-health-card').nth(0).getAttribute('data-bot-id'))
+    && ['health_ok', 'health_remote'].includes(await page.locator('.ob-health-card').nth(1).getAttribute('data-bot-id')));
+  await page.click('.ob-health-sort[data-sort="status"]');
 
   await rowOf('health_ok').locator('.ob-health-expand').click();
   check('详情按钮展开无障碍状态', (await rowOf('health_ok').locator('.ob-health-expand').getAttribute('aria-expanded')) === 'true');
   const detail = rowOf('health_ok').locator('.ob-health-detail');
-  check('展开详情显示三层检查项', (await detail.innerText()).includes('Bot 绑定')
+  check('展开详情显示会话与 Token 精确明细及三层检查项', (await detail.innerText()).includes('会话与 Token 统计')
+    && (await detail.innerText()).includes('14,500')
+    && (await detail.innerText()).includes('Bot 绑定')
     && (await detail.innerText()).includes('模型配置') && (await detail.innerText()).includes('工具调用'));
   check('展开详情展示“你好”的真实回复', (await detail.locator('.ob-health-sample').textContent()).includes('你好'));
 
@@ -265,6 +370,11 @@ async function waitForSettled() {
   check('单个 Bot 可强制重试', (providerCalls.get('Bearer ' + RATE_KEY) || 0) === rateCalls + 2);
 
   await page.mouse.move(200, 300);
+  await page.screenshot({ path: path.join(out, 'health-expanded-light.png') });
+  await rowOf('health_ok').locator('.ob-health-expand').click();
+  await page.click('.ob-health-sort[data-sort="tokens"]');
+  await page.screenshot({ path: path.join(out, 'health-tokens-sort-light.png') });
+  await page.click('.ob-health-sort[data-sort="status"]');
   await page.screenshot({ path: path.join(out, 'health-light.png') });
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
   await page.screenshot({ path: path.join(out, 'health-dark.png') });

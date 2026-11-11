@@ -6178,9 +6178,22 @@ function registerIpc() {
   }));
   handle('agents:health', (_event, botId) => inspectBotHealth(botId));
   handle('agents:health-check', (_event, botId) => trackExecution(inspectBotHealth(botId, true)));
-  handle('bot-health:snapshot', () => {
+  handle('bot-health:snapshot', async () => {
     if (!botHealthCenter) return { ok: false, message: '健康中心尚未初始化' };
-    const rows = botHealthCenter.rows(currentState.bots, botHealthDescribe);
+    const activitySnap = botActivityLedger ? await botActivityLedger.snapshot() : null;
+    const callSnap = botCallStats ? botCallStats.snapshot() : null;
+    const meetingsFile = path.join(app.getPath('userData'), 'meetings', 'meetings.json');
+    const meetingsSnap = fs.existsSync(meetingsFile)
+      ? readJson(meetingsFile, { meetings: [] }, (d) => Boolean(d) && Array.isArray(d.meetings)).value.meetings
+      : [];
+    const rows = botHealthCenter.rows(currentState.bots, botHealthDescribe, {
+      activityRecords: Array.isArray(activitySnap?.records) ? activitySnap.records : [],
+      toolRuns: Array.isArray(toolHistory?.data?.runs) ? toolHistory.data.runs : [],
+      callStats: callSnap,
+      groups: Array.isArray(currentState.groups) ? currentState.groups : [],
+      meetings: meetingsSnap,
+      tasks: workbenchTasks(),
+    });
     return { ok: true, at: Date.now(), warning: botHealthCenter.warning || '', rows };
   });
   handle('bot-health:check', (_event, input) => {

@@ -4,7 +4,8 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { BotHealthCenter, identityOf, layersOf } = require('../src/bot-health-center');
+const { BotHealthCenter, summarizeBotUsage, identityOf, layersOf } = require('../src/bot-health-center');
+const { activityId } = require('../src/bot-activity-host');
 
 const BOT = {
   id: 'bot_a', name: 'Alpha', providerId: 'deepseek', model: 'deepseek-flash',
@@ -303,6 +304,133 @@ async function run() {
     assert.equal(receipt.score, 100);
     assert(center.warning);
     assert.equal(center.inspect(IDENTITY).status, 'healthy');
+  });
+
+  await check('健康中心：跨消息、tool-history 与 bot-activity 精确去重统计发言次数与 Token', async (dir) => {
+    const center = new BotHealthCenter(dir);
+    const hostId = 'local_host_test';
+    const actId1 = activityId(hostId, 'chat', 'run_shared_1');
+    const botA = {
+      ...BOT,
+      id: 'bot_usage_a',
+      messages: [
+        { id: 'u1', role: 'user', text: 'hello', ts: 1000 },
+        {
+          id: 'b1', role: 'bot', text: 'hi', ts: 1100, runId: 'run_shared_1',
+          usage: { prompt_tokens: 8000, completion_tokens: 289, total_tokens: 8289 },
+        },
+        { id: 'u2', role: 'user', text: 'more', ts: 2000 },
+        {
+          id: 'b2', role: 'assistant', text: 'done', ts: 2200,
+          usage: { input_tokens: 1500, output_tokens: 500 },
+        },
+      ],
+    };
+    const botCli = {
+      ...BOT,
+      id: 'bot_usage_cli',
+      messages: [
+        { id: 'u3', role: 'user', text: 'q', ts: 3000 },
+        { id: 'b3', role: 'bot', text: 'cli answer', ts: 3100 },
+      ],
+    };
+    const telemetry = {
+      activityRecords: [
+        {
+          id: actId1, hostId, botId: 'bot_usage_a', source: 'chat', kind: 'invocation',
+          startedAt: 1050, endedAt: 1105, status: 'done',
+          usage: { prompt_tokens: 8000, completion_tokens: 289, total_tokens: 8289, prompt_cache_hit_tokens: 2000 },
+        },
+      ],
+      toolRuns: [
+        // Duplicate of run_shared_1: must NOT double-count invocations or tokens
+        {
+          id: 'run_shared_1', botId: 'bot_usage_a', startedAt: 1050, endedAt: 1105,
+          usage: { prompt_tokens: 8000, completion_tokens: 289, total_tokens: 8289 },
+        },
+        // Background task run not in chat messages: MUST be added once
+        {
+          id: 'run_bg_2', botId: 'bot_usage_a', startedAt: 4000, endedAt: 4500,
+          usage: { prompt_tokens: 4000, completion_tokens: 211, total_tokens: 4211 },
+        },
+      ],
+      groups: [
+        {
+          id: 'grp_1',
+          messages: [
+            { id: 'gm1', role: 'bot', botId: 'bot_usage_a', text: 'group reply', ts: 5000 },
+          ],
+        },
+      ],
+      callStats: {
+        status: 'recorded',
+        bots: { bot_usage_cli: { total: 4, chat: 4, task: 0, space: 0 } },
+      },
+      tasks: [
+        { id: 'task_collab_1', dispatchSource: 'bot', delegatorBotId: 'bot_usage_a', botId: 'bot_usage_cli', status: 'done' },
+      ],
+      meetings: [
+        {
+          id: 'meet_1',
+          participantBotIds: ['bot_usage_a', 'bot_usage_cli'],
+          messages: [
+            { id: 'mm1', role: 'bot', speakerBotId: 'bot_usage_cli', text: 'meeting ping', at: 5500 },
+          ],
+        },
+      ],
+    };
+    const rows = center.rows([
+      { ...botA, name: 'AlphaBot' },
+      { ...botCli, name: 'CliBot' },
+    ], describeApi, telemetry);
+    assert.deepEqual(rows[0].usage, {
+      botReplies: 3, // 2 direct + 1 group
+      userMessages: 2,
+      totalMessages: 5,
+      invocations: 2, // run_shared_1 (deduped across 3 sources) + run_bg_2
+      meteredRuns: 3, // run_shared_1 + msg b2 + run_bg_2
+      inputTokens: 13500, // 8000 + 1500 + 4000
+      outputTokens: 1000, // 289 + 500 + 211
+      totalTokens: 14500, // 8289 + 2000 + 4211
+      cachedTokens: 2000,
+      partnerCount: 1,
+      botInteractions: 2, // 1 delegation + 1 meeting turn
+      topPartner: {
+        botId: 'bot_usage_cli',
+        name: 'CliBot',
+        delegations: 1,
+        chatRooms: 1,
+        chatTurns: 1,
+        interactions: 2,
+      },
+      lastActiveAt: 5000,
+    });
+    assert.deepEqual(rows[1].usage, {
+      botReplies: 2, // 1 direct + 1 meeting turn
+      userMessages: 1,
+      totalMessages: 3,
+      invocations: 4, // reconciled from callStats
+      meteredRuns: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      cachedTokens: 0,
+      partnerCount: 1,
+      botInteractions: 2,
+      topPartner: {
+        botId: 'bot_usage_a',
+        name: 'AlphaBot',
+        delegations: 1,
+        chatRooms: 1,
+        chatTurns: 1,
+        interactions: 2,
+      },
+      lastActiveAt: 5500,
+    });
+    const standalone = summarizeBotUsage({ id: 'bot_empty', messages: [] });
+    assert.equal(standalone.botReplies, 0);
+    assert.equal(standalone.totalTokens, 0);
+    assert.equal(standalone.lastActiveAt, null);
   });
 
   return results;

@@ -8,6 +8,315 @@
 const crypto = require('crypto');
 const path = require('path');
 const { readJson, writeJson } = require('./persistence');
+const { readAccounting, normalizeUsage } = require('./usage-accounting');
+const { activityId } = require('./bot-activity-host');
+
+const ACTIVITY_SOURCES = Object.freeze(['chat', 'task', 'space', 'meeting', 'agent', 'feishu', 'telegram', 'wechat']);
+
+function safeTimestamp(value) {
+  return Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
+}
+
+function extractUsageTokens(rawOrAcc) {
+  if (!rawOrAcc || typeof rawOrAcc !== 'object') return null;
+  let acc = null;
+  try {
+    acc = readAccounting(rawOrAcc) || readAccounting(rawOrAcc.accounting) || normalizeUsage(rawOrAcc);
+  } catch (_) {
+    acc = null;
+  }
+  if (!acc || !acc.tokens) return null;
+  const knownValue = (metric) => (metric && metric.known > 0 && Number.isSafeInteger(metric.value) && metric.value >= 0
+    ? metric.value : null);
+  const input = knownValue(acc.tokens.input);
+  const output = knownValue(acc.tokens.output);
+  const total = knownValue(acc.tokens.total);
+  const cached = knownValue(acc.cache?.hit);
+  if (input === null && output === null && total === null) return null;
+  const effectiveTotal = total !== null ? total : (input || 0) + (output || 0);
+  return {
+    input: input || 0,
+    output: output || 0,
+    total: Number.isSafeInteger(effectiveTotal) ? effectiveTotal : 0,
+    cached: cached || 0,
+  };
+}
+
+function buildUsageIndex(telemetry = {}, bots = []) {
+  const activityRecords = Array.isArray(telemetry?.activityRecords) ? telemetry.activityRecords : [];
+  const toolRuns = Array.isArray(telemetry?.toolRuns) ? telemetry.toolRuns : [];
+  const groups = Array.isArray(telemetry?.groups) ? telemetry.groups : [];
+  const meetings = Array.isArray(telemetry?.meetings) ? telemetry.meetings : [];
+  const tasks = Array.isArray(telemetry?.tasks) ? telemetry.tasks : [];
+  const callStats = telemetry?.callStats && typeof telemetry.callStats === 'object' ? telemetry.callStats : null;
+
+  const botNameMap = new Map();
+  for (const bot of Array.isArray(bots) ? bots : []) {
+    if (bot && typeof bot.id === 'string' && bot.id) {
+      botNameMap.set(bot.id, String(bot.name || bot.id));
+    }
+  }
+
+  const activityByBot = new Map();
+  const activityById = new Map();
+  const hostSet = new Set();
+  const sourceSet = new Set(ACTIVITY_SOURCES);
+  for (const record of activityRecords) {
+    if (!record || typeof record !== 'object' || typeof record.botId !== 'string') continue;
+    if (typeof record.id === 'string' && record.id) activityById.set(record.id, record);
+    if (typeof record.hostId === 'string' && record.hostId) hostSet.add(record.hostId);
+    if (typeof record.source === 'string' && record.source) sourceSet.add(record.source);
+    let list = activityByBot.get(record.botId);
+    if (!list) { list = []; activityByBot.set(record.botId, list); }
+    list.push(record);
+  }
+
+  const toolRunsByBot = new Map();
+  for (const run of toolRuns) {
+    if (!run || typeof run !== 'object' || typeof run.botId !== 'string') continue;
+    let list = toolRunsByBot.get(run.botId);
+    if (!list) { list = []; toolRunsByBot.set(run.botId, list); }
+    list.push(run);
+  }
+
+  const groupRepliesByBot = new Map();
+  const pushGroupReply = (speakerId, msg) => {
+    if (!speakerId) return;
+    let list = groupRepliesByBot.get(speakerId);
+    if (!list) { list = []; groupRepliesByBot.set(speakerId, list); }
+    list.push(msg);
+  };
+  for (const group of groups) {
+    if (!group || !Array.isArray(group.messages)) continue;
+    for (const msg of group.messages) {
+      if (!msg || (msg.role !== 'bot' && msg.role !== 'assistant')) continue;
+      const speakerId = typeof msg.botId === 'string' && msg.botId ? msg.botId
+        : (typeof msg.speakerBotId === 'string' && msg.speakerBotId ? msg.speakerBotId : '');
+      pushGroupReply(speakerId, msg);
+    }
+  }
+  for (const meeting of meetings) {
+    if (!meeting || !Array.isArray(meeting.messages)) continue;
+    for (const msg of meeting.messages) {
+      if (!msg || msg.role === 'user') continue;
+      const speakerId = typeof msg.speakerBotId === 'string' && msg.speakerBotId ? msg.speakerBotId
+        : (typeof msg.botId === 'string' && msg.botId ? msg.botId : '');
+      pushGroupReply(speakerId, msg);
+    }
+  }
+
+  // Bot-to-Bot interaction & chat partner index (deduplicated delegations + multi-Bot rooms)
+  const partnersByBot = new Map();
+  const ensurePeer = (fromId, peerId) => {
+    let map = partnersByBot.get(fromId);
+    if (!map) { map = new Map(); partnersByBot.set(fromId, map); }
+    let entry = map.get(peerId);
+    if (!entry) {
+      entry = { botId: peerId, delegations: 0, chatRooms: 0, chatTurns: 0 };
+      map.set(peerId, entry);
+    }
+    return entry;
+  };
+  const seenDelegations = new Set();
+  const addDelegation = (taskId, fromId, toId) => {
+    if (typeof fromId !== 'string' || typeof toId !== 'string' || !fromId || !toId || fromId === toId) return;
+    if (botNameMap.size > 0 && (!botNameMap.has(fromId) || !botNameMap.has(toId))) return;
+    const key = `${taskId || ''}\0${fromId}\0${toId}`;
+    if (taskId && seenDelegations.has(key)) return;
+    if (taskId) seenDelegations.add(key);
+    ensurePeer(fromId, toId).delegations += 1;
+    ensurePeer(toId, fromId).delegations += 1;
+  };
+  for (const record of activityRecords) {
+    if (record && record.kind === 'invocation' && record.taskId && record.delegatorBotId && record.botId) {
+      addDelegation(record.taskId, record.delegatorBotId, record.botId);
+    }
+  }
+  for (const task of tasks) {
+    if (task && task.id && (task.dispatchSource === 'bot' || task.delegatorBotId) && task.delegatorBotId && task.botId) {
+      addDelegation(task.id, task.delegatorBotId, task.botId);
+    }
+  }
+  for (const room of [...meetings, ...groups]) {
+    if (!room || typeof room !== 'object') continue;
+    const rawIds = Array.isArray(room.participantBotIds) ? room.participantBotIds
+      : (Array.isArray(room.botIds) ? room.botIds : []);
+    const participantSet = new Set();
+    for (const id of rawIds) {
+      if (typeof id === 'string' && id && (botNameMap.size === 0 || botNameMap.has(id))) participantSet.add(id);
+    }
+    const turnCounts = new Map();
+    for (const msg of Array.isArray(room.messages) ? room.messages : []) {
+      if (!msg || msg.role === 'user') continue;
+      const speakerId = typeof msg.speakerBotId === 'string' && msg.speakerBotId ? msg.speakerBotId
+        : (typeof msg.botId === 'string' && msg.botId ? msg.botId : '');
+      if (!speakerId || (botNameMap.size > 0 && !botNameMap.has(speakerId))) continue;
+      participantSet.add(speakerId);
+      turnCounts.set(speakerId, (turnCounts.get(speakerId) || 0) + 1);
+    }
+    const participants = [...participantSet];
+    if (participants.length < 2) continue;
+    for (let i = 0; i < participants.length; i += 1) {
+      for (let j = i + 1; j < participants.length; j += 1) {
+        const a = participants[i];
+        const b = participants[j];
+        const turns = (turnCounts.get(a) || 0) + (turnCounts.get(b) || 0);
+        const pa = ensurePeer(a, b);
+        const pb = ensurePeer(b, a);
+        pa.chatRooms += 1;
+        pb.chatRooms += 1;
+        pa.chatTurns += turns;
+        pb.chatTurns += turns;
+      }
+    }
+  }
+
+  const hostIds = [...hostSet];
+  const sources = [...sourceSet];
+  function findActivityForRun(runId) {
+    if (typeof runId !== 'string' || !runId) return null;
+    if (activityById.has(runId)) return activityById.get(runId);
+    for (const hostId of hostIds) {
+      for (const source of sources) {
+        const candidateId = activityId(hostId, source, runId);
+        if (candidateId && activityById.has(candidateId)) return activityById.get(candidateId);
+      }
+    }
+    return null;
+  }
+
+  return {
+    activityByBot,
+    toolRunsByBot,
+    groupRepliesByBot,
+    partnersByBot,
+    botNameMap,
+    callBots: callStats && callStats.status === 'recorded' && callStats.bots && typeof callStats.bots === 'object'
+      ? callStats.bots : null,
+    findActivityForRun,
+  };
+}
+
+function summarizeBotUsage(bot, usageIndex) {
+  const index = usageIndex && typeof usageIndex.findActivityForRun === 'function'
+    ? usageIndex : buildUsageIndex(usageIndex);
+  const botId = bot && typeof bot.id === 'string' ? bot.id : '';
+  let botReplies = 0;
+  let userMessages = 0;
+  let invocations = 0;
+  let meteredRuns = 0;
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let totalTokens = 0;
+  let cachedTokens = 0;
+  let lastActiveAt = 0;
+
+  const countedRuns = new Set();
+  const meteredKeys = new Set();
+  const addTokens = (tokens, dedupeKey) => {
+    if (!tokens) return;
+    if (dedupeKey && meteredKeys.has(dedupeKey)) return;
+    if (dedupeKey) meteredKeys.add(dedupeKey);
+    meteredRuns += 1;
+    inputTokens += tokens.input;
+    outputTokens += tokens.output;
+    totalTokens += tokens.total;
+    cachedTokens += tokens.cached;
+  };
+  const bumpTime = (ts) => {
+    const clean = safeTimestamp(ts);
+    if (clean > lastActiveAt) lastActiveAt = clean;
+  };
+
+  for (const record of index.activityByBot.get(botId) || []) {
+    const recKey = typeof record.id === 'string' && record.id ? record.id : '';
+    if (recKey && countedRuns.has(recKey)) continue;
+    if (recKey) countedRuns.add(recKey);
+    invocations += 1;
+    bumpTime(record.endedAt || record.startedAt);
+    addTokens(extractUsageTokens(record.accounting || record.usage), recKey || null);
+  }
+
+  for (const run of index.toolRunsByBot.get(botId) || []) {
+    const runId = typeof run.id === 'string' && run.id ? run.id : '';
+    const matchedAct = runId ? index.findActivityForRun(runId) : null;
+    if (runId) {
+      if (!matchedAct && !countedRuns.has(runId)) invocations += 1;
+      countedRuns.add(runId);
+    } else {
+      invocations += 1;
+    }
+    bumpTime(run.endedAt || run.startedAt);
+    const dedupeKey = matchedAct?.id || runId || null;
+    addTokens(extractUsageTokens(run.accounting || run.usage), dedupeKey);
+  }
+
+  const messages = Array.isArray(bot?.messages) ? bot.messages : [];
+  for (const msg of messages) {
+    if (!msg || typeof msg !== 'object') continue;
+    bumpTime(msg.ts || msg.at || msg.createdAt);
+    if (msg.role === 'bot' || msg.role === 'assistant') {
+      botReplies += 1;
+      const runId = typeof msg.runId === 'string' && msg.runId ? msg.runId : '';
+      if (runId) {
+        const matchedAct = index.findActivityForRun(runId);
+        if (!matchedAct && !countedRuns.has(runId)) {
+          invocations += 1;
+          countedRuns.add(runId);
+        }
+        if (msg.usage) addTokens(extractUsageTokens(msg.usage), matchedAct?.id || runId);
+      } else if (msg.usage) {
+        const msgKey = typeof msg.id === 'string' && msg.id ? 'msg:' + msg.id : null;
+        addTokens(extractUsageTokens(msg.usage), msgKey);
+      }
+    } else if (msg.role === 'user') {
+      userMessages += 1;
+    }
+  }
+
+  for (const groupMsg of index.groupRepliesByBot.get(botId) || []) {
+    botReplies += 1;
+    bumpTime(groupMsg.ts || groupMsg.at || groupMsg.createdAt);
+    if (groupMsg.usage) {
+      const runId = typeof groupMsg.runId === 'string' && groupMsg.runId ? groupMsg.runId : '';
+      const matchedAct = runId ? index.findActivityForRun(runId) : null;
+      const key = matchedAct?.id || runId || (typeof groupMsg.id === 'string' && groupMsg.id ? 'gmsg:' + groupMsg.id : null);
+      addTokens(extractUsageTokens(groupMsg.usage), key);
+    }
+  }
+
+  const callTotal = index.callBots?.[botId]?.total;
+  if (Number.isSafeInteger(callTotal) && callTotal > invocations) invocations = callTotal;
+
+  const peerMap = index.partnersByBot ? index.partnersByBot.get(botId) : null;
+  const peers = peerMap ? [...peerMap.values()].map((peer) => ({
+    botId: peer.botId,
+    name: (index.botNameMap && index.botNameMap.get(peer.botId)) || peer.botId,
+    delegations: peer.delegations,
+    chatRooms: peer.chatRooms,
+    chatTurns: peer.chatTurns,
+    interactions: peer.delegations + (peer.chatTurns > 0 ? peer.chatTurns : peer.chatRooms),
+  })).sort((a, b) => (b.interactions - a.interactions)
+    || ((b.delegations + b.chatTurns) - (a.delegations + a.chatTurns))
+    || a.botId.localeCompare(b.botId)) : [];
+  const botInteractions = peers.reduce((sum, item) => sum + item.interactions, 0);
+
+  return {
+    botReplies,
+    userMessages,
+    totalMessages: botReplies + userMessages,
+    invocations,
+    meteredRuns,
+    inputTokens,
+    outputTokens,
+    totalTokens,
+    cachedTokens,
+    partnerCount: peers.length,
+    botInteractions,
+    topPartner: peers.length ? peers[0] : null,
+    lastActiveAt: lastActiveAt || null,
+  };
+}
 
 const TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_RECEIPTS = 200;
@@ -318,8 +627,9 @@ class BotHealthCenter {
     return { ...receipt, identityKey: key, cooling: this.now() < receipt.restUntil };
   }
 
-  rows(bots, describe) {
+  rows(bots, describe, telemetry = {}) {
     const counts = new Map();
+    const usageIndex = buildUsageIndex(telemetry, bots);
     const rows = [];
     for (const bot of Array.isArray(bots) ? bots : []) {
       if (!bot || typeof bot.id !== 'string') continue;
@@ -408,6 +718,7 @@ class BotHealthCenter {
         restUntil: health.restUntil || 0,
         cooling: Boolean(health.cooling),
         sharedWith: health.identityKey ? counts.get(health.identityKey) || 1 : 1,
+        usage: summarizeBotUsage(bot, usageIndex),
       });
     }
     for (const row of rows) row.sharedWith = row.identityKey ? counts.get(row.identityKey) || 1 : 1;
@@ -504,6 +815,8 @@ class BotHealthCenter {
 
 module.exports = {
   BotHealthCenter,
+  buildUsageIndex,
+  summarizeBotUsage,
   identityOf,
   layersOf,
   overallOf,
