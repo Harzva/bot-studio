@@ -25,8 +25,8 @@
     native_login_unverified: tr('已检测到执行器程序；登录与握手未验证',
       'Executor is installed; login and protocol handshake are unverified'),
     remote_unprobed: tr('节点端 Harness 尚未接入自检', 'Remote harness is not probed here'),
-    executor_outcome_unknown: tr('上次执行结果未知，Harness 暂不能接新任务',
-      'A prior outcome is unknown; the harness cannot admit a new run'),
+    executor_outcome_unknown: tr('上次执行结果未知，Harness 暂不能接新任务；可在该 Bot 设置 → 切换执行器 →「记录核对结果」完成核对后恢复',
+      'Last run outcome is unknown; the harness cannot admit a new run. Use Bot settings → Switch executor → "Record verified outcome" to resolve it'),
     external_unsupported: tr('外部 AG-UI 执行器，尚未接入自检', 'External AG-UI executor; not probed here'),
     reply_ok: tr('已回复“你好”', 'Replied to hello'),
     reply_empty: tr('没有返回文字', 'Empty reply'),
@@ -87,13 +87,30 @@
     { id: 'tokens', label: tr('Token 最多', 'Most tokens') },
     { id: 'replies', label: tr('发言最多', 'Most replies') },
     { id: 'partners', label: tr('互动最多', 'Most social') },
+    { id: 'recent', label: tr('最近活跃', 'Recently active') },
   ];
+  var VIEWS = [
+    { id: 'cards', label: tr('卡片', 'Cards') },
+    { id: 'list', label: tr('列表', 'List') },
+  ];
+  var VIEW_KEY = 'ob-health-view';
+
+  function initialView() {
+    try { return window.localStorage && window.localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'cards'; }
+    catch (_) { return 'cards'; }
+  }
+
+  function persistView() {
+    try { if (window.localStorage) window.localStorage.setItem(VIEW_KEY, state.view); } catch (_) {}
+  }
 
   var state = {
     rows: [], at: 0, warning: '', loading: false, error: '',
     running: 0, filter: 'all', sort: 'status', search: '', focusBotId: '', expanded: Object.create(null),
+    view: initialView(),
   };
   var dom = {};
+  var office = { availability: null, readAt: 0 };
   var focusBefore = null;
   var keyHandler = null;
   var onCloseCallback = null;
@@ -189,6 +206,9 @@
         if (ub.botInteractions !== ua.botInteractions) return ub.botInteractions - ua.botInteractions;
         if (ub.partnerCount !== ua.partnerCount) return ub.partnerCount - ua.partnerCount;
         if (ub.botReplies !== ua.botReplies) return ub.botReplies - ua.botReplies;
+      } else if (state.sort === 'recent') {
+        if (ub.lastActiveAt !== ua.lastActiveAt) return (ub.lastActiveAt || 0) - (ua.lastActiveAt || 0);
+        if (ub.botReplies !== ua.botReplies) return ub.botReplies - ua.botReplies;
       }
       var rank = statusRank(a) - statusRank(b);
       if (rank) return rank;
@@ -221,6 +241,17 @@
         chatRooms: num(u.topPartner.chatRooms),
         chatTurns: num(u.topPartner.chatTurns),
       } : null,
+      spaces: Array.isArray(u.spaces) ? u.spaces.slice(0, 3).map(function (space) {
+        return space && typeof space === 'object' ? {
+          spaceId: String(space.spaceId || ''),
+          name: String(space.name || space.spaceId || ''),
+          replies: num(space.replies),
+          invocations: num(space.invocations),
+          lastActiveAt: num(space.lastActiveAt) || null,
+          role: ['leader', 'member', 'guest'].includes(space.role) ? space.role : 'guest',
+        } : null;
+      }).filter(Boolean) : [],
+      spaceCount: num(u.spaceCount),
       lastActiveAt: num(u.lastActiveAt) || null,
     };
   }
@@ -235,6 +266,54 @@
     if (n >= 1000000) return (n / 1000000).toFixed(n >= 10000000 ? 1 : 2).replace(/\.?0+$/, '') + 'M';
     if (n >= 1000) return (n / 1000).toFixed(n >= 100000 ? 0 : 1).replace(/\.0$/, '') + 'k';
     return String(n);
+  }
+
+  // The pixel office (Habblaud plaza) renders presence from host state and
+  // route lights from the availability read model. The list reuses exactly
+  // those projections so the two views can never disagree.
+  var PRESENCE_FALLBACK = {
+    idle: tr('待命', 'Ready'), queued: tr('排队中', 'Queued'), thinking: tr('思考中', 'Thinking'),
+    working: tr('执行中', 'Running'), waiting: tr('等你批准', 'Awaiting your approval'),
+    done: tr('已完成', 'Completed'), error: tr('执行失败', 'Run failed'), interrupted: tr('已中断', 'Interrupted'),
+  };
+  var LIGHT_LABEL = {
+    on: tr('路线可用', 'Route ready'), dim: tr('路线受限', 'Route degraded'),
+    off: tr('路线不可用', 'Route unavailable'), unknown: tr('路线未知', 'Route unknown'),
+  };
+
+  function officeBridge() {
+    var bridge = root.OpenBotHealthOfficeBridge;
+    if (typeof bridge !== 'function') return null;
+    try { return bridge() || null; } catch (_) { return null; }
+  }
+
+  function officePresence(row) {
+    var ctx = officeBridge();
+    var fn = ctx && typeof ctx.presenceFor === 'function' ? ctx.presenceFor : null;
+    if (!fn) return null;
+    try {
+      var presence = fn(row.id);
+      return presence && typeof presence.status === 'string' ? presence : null;
+    } catch (_) { return null; }
+  }
+
+  function officeRoute(row) {
+    var bots = office.availability && Array.isArray(office.availability.bots) ? office.availability.bots : [];
+    return bots.find(function (item) { return item && item.botId === row.id; }) || null;
+  }
+
+  function presenceLabel(status) {
+    var labels = root.OpenBotPresence && root.OpenBotPresence.labels;
+    return (labels && labels[status]) || PRESENCE_FALLBACK[status] || status;
+  }
+
+  function loadOfficeAvailability() {
+    if (!root.grokbot || typeof root.grokbot.officeAvailability !== 'function') return Promise.resolve();
+    return Promise.resolve().then(function () { return root.grokbot.officeAvailability(); }).then(function (next) {
+      office.availability = next && Array.isArray(next.bots) ? next : null;
+      office.readAt = Date.now();
+      if (dom.overlay && !dom.overlay.hidden && state.view === 'list') render();
+    }).catch(function () { office.availability = null; });
   }
 
   function checkOf(row, id) {
@@ -437,7 +516,7 @@
       if (dom.search) dom.search.value = '';
       render();
     }
-    var cards = dom.body.querySelectorAll('.ob-health-card');
+    var cards = dom.body.querySelectorAll('.ob-health-card, .ob-health-listrow');
     var found = null;
     for (var i = 0; i < cards.length; i += 1) {
       if (cards[i].dataset.botId === targetBotId) {
@@ -722,9 +801,30 @@
     var query = String(state.search || '').trim().toLocaleLowerCase();
     if (!query) return true;
     var u = usageOf(row);
+    var spaceNames = u.spaces.map(function (space) { return space.name; });
     return [row.name, row.id, row.providerId, row.model, row.harness,
-      u.topPartner && u.topPartner.name, displayStatus(row)]
+      u.topPartner && u.topPartner.name, displayStatus(row)].concat(spaceNames)
       .filter(Boolean).join(' ').toLocaleLowerCase().includes(query);
+  }
+
+  function renderViews() {
+    if (!dom.views) return;
+    dom.views.textContent = '';
+    VIEWS.forEach(function (view) {
+      var node = button(view.label, 'ob-health-view');
+      node.dataset.view = view.id;
+      node.setAttribute('aria-pressed', state.view === view.id ? 'true' : 'false');
+      if (state.view === view.id) node.classList.add('is-active');
+      node.addEventListener('click', function () {
+        if (state.view === view.id) return;
+        state.view = view.id;
+        persistView();
+        if (dom.body) dom.body.scrollTop = 0;
+        if (state.view === 'list' && Date.now() - office.readAt > 15000) loadOfficeAvailability();
+        render();
+      });
+      dom.views.appendChild(node);
+    });
   }
 
   function renderFilters() {
@@ -762,6 +862,7 @@
   function render() {
     if (!dom.body) return;
     renderSummary();
+    renderViews();
     renderFilters();
     dom.body.textContent = '';
     if (state.error) {
@@ -783,14 +884,238 @@
       var identities = root.OpenBotAvatars && typeof root.OpenBotAvatars.sidebarIdentities === 'function'
         ? root.OpenBotAvatars.sidebarIdentities(state.rows)
         : null;
-      var grid = el('div', 'ob-health-grid');
-      rows.forEach(function (row) { grid.appendChild(renderCard(row, identities)); });
-      dom.body.appendChild(grid);
+      if (state.view === 'list') {
+        dom.body.appendChild(renderList(rows, identities));
+      } else {
+        var grid = el('div', 'ob-health-grid');
+        rows.forEach(function (row) { grid.appendChild(renderCard(row, identities)); });
+        dom.body.appendChild(grid);
+      }
     }
     dom.runAll.disabled = state.running > 0 || !state.rows.some(canCheck);
     dom.runIssues.disabled = state.running > 0 || !state.rows.some(function (row) {
       return canCheck(row) && baseStatus(row) !== 'healthy';
     });
+  }
+
+  function openCardFor(botId) {
+    if (state.view !== 'cards') {
+      state.view = 'cards';
+      persistView();
+      renderViews();
+    }
+    render();
+    spotlightBot(botId);
+  }
+
+  var LIST_COLUMNS = [
+    { id: 'bot', label: tr('Bot', 'Bot') },
+    { id: 'status', label: tr('状态', 'Status'), sort: 'status' },
+    { id: 'replies', label: tr('发言', 'Replies'), sort: 'replies' },
+    { id: 'tokens', label: 'Token', sort: 'tokens' },
+    { id: 'partner', label: tr('常搭档', 'Top peer'), sort: 'partners' },
+    { id: 'spaces', label: tr('空间', 'Spaces') },
+    { id: 'office', label: tr('办公室', 'Office') },
+    { id: 'recent', label: tr('最近活跃', 'Last active'), sort: 'recent' },
+    { id: 'actions', label: '' },
+  ];
+
+  function spaceRoleLabel(role) {
+    if (role === 'leader') return tr('负责', 'Lead');
+    if (role === 'member') return tr('成员', 'Member');
+    return tr('参与', 'Guest');
+  }
+
+  function renderSpacesCell(row) {
+    var u = usageOf(row);
+    var cell = el('td', 'ob-health-cell-spaces');
+    if (!u.spaces.length) {
+      cell.appendChild(el('span', 'ob-health-cell-empty', '—'));
+      cell.title = tr('尚无空间归属或空间内活动记录', 'No space membership or activity recorded yet');
+      return cell;
+    }
+    var lines = el('div', 'ob-health-cell-spacebits');
+    u.spaces.forEach(function (space) {
+      var bit = el('span', 'ob-health-spacebit ob-health-spacebit-' + space.role);
+      bit.appendChild(el('span', 'ob-health-spacebit-role', spaceRoleLabel(space.role)));
+      bit.appendChild(el('span', 'ob-health-spacebit-name', space.name));
+      var activity = space.invocations + space.replies;
+      if (activity > 0) bit.appendChild(el('span', 'ob-health-spacebit-count', formatCompact(activity)));
+      var detail = tr((space.role === 'leader' ? '负责空间' : space.role === 'member' ? '成员空间' : '参与空间') + '：' + space.name +
+        '（调用 ' + formatExact(space.invocations) + ' 次 · 发言 ' + formatExact(space.replies) + ' 次' +
+        (space.lastActiveAt ? ' · 最近 ' + timeAgo(space.lastActiveAt) : '') + '）',
+        'Space: ' + space.name);
+      bit.title = detail;
+      lines.appendChild(bit);
+    });
+    cell.appendChild(lines);
+    if (u.spaceCount > u.spaces.length) {
+      cell.appendChild(el('span', 'ob-health-cell-sub',
+        tr('共 ' + u.spaceCount + ' 个空间', u.spaceCount + ' spaces')));
+    }
+    return cell;
+  }
+
+  function renderOfficeCell(row) {
+    var cell = el('td', 'ob-health-cell-office');
+    var presence = officePresence(row);
+    var route = officeRoute(row);
+    if (presence) {
+      var who = el('span', 'ob-health-officepresence ob-health-presence-' + presence.status);
+      who.appendChild(el('span', 'ob-health-presencedot'));
+      who.appendChild(el('span', 'ob-health-presencetext', presenceLabel(presence.status) +
+        (presence.activeCount > 0 ? ' ×' + presence.activeCount : '')));
+      who.title = tr('与像素办公室同一实时状态：' + presenceLabel(presence.status),
+        'Same live projection as the pixel office: ' + presenceLabel(presence.status));
+      cell.appendChild(who);
+    }
+    if (route) {
+      var light = ['on', 'dim', 'off'].includes(route.light) ? route.light : 'unknown';
+      var line = el('span', 'ob-health-officelight ob-health-light-' + light);
+      line.appendChild(el('span', 'ob-health-lightdot'));
+      line.appendChild(el('span', 'ob-health-lighttext', LIGHT_LABEL[light]));
+      var remaining = route.quota && Number.isFinite(route.quota.remainingPercent)
+        ? Math.round(route.quota.remainingPercent) : null;
+      line.title = tr('办公室工位路线灯：' + LIGHT_LABEL[light] +
+        (remaining !== null ? ' · 剩余额度 ' + remaining + '%' : ''),
+        'Office route light: ' + light);
+      var quota = route.quota && typeof route.quota.state === 'string' ? route.quota.state : '';
+      if (quota && quota !== 'unknown') line.title += ' · ' + quota;
+      cell.appendChild(line);
+    }
+    if (!presence && !route) cell.appendChild(el('span', 'ob-health-cell-empty', '—'));
+    return cell;
+  }
+
+  function renderListRow(row, identities) {
+    var u = usageOf(row);
+    var rowEl = el('tr', 'ob-health-listrow');
+    rowEl.dataset.botId = row.id;
+    rowEl.dataset.status = row.status;
+    rowEl.dataset.overall = baseStatus(row);
+    if (state.focusBotId === row.id) rowEl.classList.add('is-focus');
+
+    var botCell = el('td', 'ob-health-cell-bot');
+    botCell.appendChild(renderAvatar(row, identities));
+    var botText = el('div', 'ob-health-cell-bottext');
+    botText.appendChild(el('span', 'ob-health-cell-name', row.name));
+    botText.appendChild(el('span', 'ob-health-cell-meta', [
+      row.inherited ? tr('默认配置', 'default') : row.providerId || tr('未选服务', 'no provider'),
+      row.model || tr('未选模型', 'no model'),
+    ].filter(Boolean).join(' · ')));
+    botCell.appendChild(botText);
+    botCell.title = tr('打开 ' + row.name + ' 的卡片详情', 'Open card details for ' + row.name);
+    botCell.addEventListener('click', function () { openCardFor(row.id); });
+    rowEl.appendChild(botCell);
+
+    var statusCell = el('td', 'ob-health-cell-status ob-health-cellstatus-' + (row.status === 'stale' ? 'stale' : baseStatus(row)));
+    statusCell.appendChild(el('span', 'ob-health-statusdot'));
+    statusCell.appendChild(el('span', 'ob-health-cellstatuslabel', displayStatus(row)));
+    if (Number.isFinite(row.score)) statusCell.appendChild(el('span', 'ob-health-cellstatusscore', String(row.score)));
+    rowEl.appendChild(statusCell);
+
+    var repliesCell = el('td', 'ob-health-cell-num');
+    repliesCell.appendChild(el('strong', 'ob-health-cellnumval', formatCompact(u.botReplies)));
+    if (u.userMessages > 0) {
+      repliesCell.appendChild(el('span', 'ob-health-cell-sub',
+        tr('收 ' + formatCompact(u.userMessages), formatCompact(u.userMessages) + ' in')));
+    }
+    repliesCell.title = tr('累计发言 ' + formatExact(u.botReplies) + ' 次 · 收到消息 ' + formatExact(u.userMessages) + ' 条',
+      'Replies: ' + formatExact(u.botReplies) + ' · User messages: ' + formatExact(u.userMessages));
+    rowEl.appendChild(repliesCell);
+
+    var tokenCell = el('td', 'ob-health-cell-num');
+    if (u.meteredRuns > 0) {
+      tokenCell.appendChild(el('strong', 'ob-health-cellnumval', formatCompact(u.totalTokens)));
+      tokenCell.appendChild(el('span', 'ob-health-cell-sub',
+        tr('入 ' + formatCompact(u.inputTokens) + ' · 出 ' + formatCompact(u.outputTokens),
+          'in ' + formatCompact(u.inputTokens) + ' · out ' + formatCompact(u.outputTokens))));
+      tokenCell.title = tr('累计 Token ' + formatExact(u.totalTokens) + '（已计量 ' + formatExact(u.meteredRuns) + ' 次）',
+        'Tokens: ' + formatExact(u.totalTokens) + ' (' + formatExact(u.meteredRuns) + ' metered runs)');
+    } else {
+      tokenCell.classList.add('is-muted');
+      tokenCell.appendChild(el('strong', 'ob-health-cellnumval',
+        (u.botReplies > 0 || u.invocations > 0) ? tr('未上报', 'Unreported') : '0'));
+      tokenCell.title = tr('该 Bot 暂无模型接口上报的 Token 明细', 'No provider-reported token details yet');
+    }
+    rowEl.appendChild(tokenCell);
+
+    var partnerCell = el('td', 'ob-health-cell-partner');
+    if (u.topPartner && u.topPartner.name) {
+      partnerCell.appendChild(el('span', 'ob-health-cellpartnername', u.topPartner.name));
+      var bits = [];
+      if (u.topPartner.delegations > 0) bits.push(tr('协作 ' + u.topPartner.delegations, u.topPartner.delegations + ' tasks'));
+      if (u.topPartner.chatRooms > 0) bits.push(tr('群聊 ' + u.topPartner.chatRooms, u.topPartner.chatRooms + ' rooms'));
+      if (bits.length) partnerCell.appendChild(el('span', 'ob-health-cell-sub', bits.join(' · ')));
+      partnerCell.title = tr('最常搭档：' + u.topPartner.name + '（共 ' + formatExact(u.partnerCount) + ' 位伙伴）',
+        'Top peer: ' + u.topPartner.name);
+      if (u.topPartner.botId && state.rows.some(function (item) { return item.id === u.topPartner.botId; })) {
+        partnerCell.classList.add('is-jumpable');
+        partnerCell.addEventListener('click', function (event) {
+          event.stopPropagation();
+          spotlightBot(u.topPartner.botId);
+        });
+      }
+    } else {
+      partnerCell.appendChild(el('span', 'ob-health-cell-empty', '—'));
+    }
+    rowEl.appendChild(partnerCell);
+
+    rowEl.appendChild(renderSpacesCell(row));
+    rowEl.appendChild(renderOfficeCell(row));
+
+    var recentCell = el('td', 'ob-health-cell-num ob-health-cell-recent');
+    recentCell.appendChild(el('span', 'ob-health-cellrecent', u.lastActiveAt ? timeAgo(u.lastActiveAt) : '—'));
+    recentCell.title = u.lastActiveAt ? tr('最近活跃：' + new Date(u.lastActiveAt).toLocaleString(), 'Last active') :
+      tr('暂无活动记录', 'No activity yet');
+    rowEl.appendChild(recentCell);
+
+    var actionsCell = el('td', 'ob-health-cell-actions');
+    var detail = button(tr('详情', 'Details'), 'ob-health-btn ob-health-listdetail');
+    detail.addEventListener('click', function () { openCardFor(row.id); });
+    actionsCell.appendChild(detail);
+    rowEl.appendChild(actionsCell);
+    return rowEl;
+  }
+
+  function renderList(rows, identities) {
+    var wrap = el('div', 'ob-health-listwrap');
+    var table = el('table', 'ob-health-list');
+    table.setAttribute('aria-label', tr('Bot 列表视图', 'Bot list view'));
+    var thead = el('thead', 'ob-health-listhead');
+    var headRow = el('tr', 'ob-health-listheadrow');
+    LIST_COLUMNS.forEach(function (column) {
+      var th = el('th', 'ob-health-listcol', column.label);
+      th.scope = 'col';
+      th.dataset.col = column.id;
+      if (column.sort) {
+        th.classList.add('is-sortable');
+        th.tabIndex = 0;
+        th.setAttribute('aria-sort', state.sort === column.sort ? 'descending' : 'none');
+        th.title = tr('按「' + column.label + '」排序', 'Sort by ' + column.label);
+        var activate = function () {
+          state.sort = column.sort;
+          if (dom.body) dom.body.scrollTop = 0;
+          render();
+        };
+        th.addEventListener('click', activate);
+        th.addEventListener('keydown', function (event) {
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate(); }
+        });
+        if (state.sort === column.sort) th.classList.add('is-active');
+      }
+      headRow.appendChild(th);
+    });
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+    var tbody = el('tbody', 'ob-health-listbody');
+    rows.forEach(function (row) { tbody.appendChild(renderListRow(row, identities)); });
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    wrap.appendChild(el('p', 'ob-health-listnote', tr(
+      '列表与像素办公室共用同一实时在线状态投影；“空间”列为组织空间的归属与活动合计。',
+      'The list shares the pixel office live presence projection; Spaces shows organization membership and activity.')));
+    return wrap;
   }
 
   function setProgress(text) {
@@ -926,16 +1251,21 @@
     var runAll = button(tr('检测全部', 'Check all'), 'ob-health-btn ob-health-primary');
     var runIssues = button(tr('只测异常', 'Check issues'), 'ob-health-btn');
     var openDashboard = button(tr('关系与数据面板', 'Fleet dashboard'), 'ob-health-btn');
+    var openOffice = button(tr('办公室', 'Office'), 'ob-health-btn');
     var refresh = button(tr('刷新', 'Refresh'), 'ob-health-btn ob-health-quiet');
     runAll.id = 'ob-health-run-all';
     runIssues.id = 'ob-health-run-issues';
     openDashboard.id = 'ob-health-open-dashboard';
     openDashboard.title = tr('打开 Bot 舰队数据面板，查看完整协作关系矩阵、互惠伙伴与趋势',
       'Open Bot fleet dashboard for full collaboration matrix, reciprocal partners, and trends');
+    openOffice.id = 'ob-health-open-office';
+    openOffice.title = tr('打开像素办公室，查看各 Bot 的实时工位与路线状态',
+      'Open the pixel office to see live desks and route lights');
     refresh.id = 'ob-health-refresh';
     actions.appendChild(runAll);
     actions.appendChild(runIssues);
     actions.appendChild(openDashboard);
+    actions.appendChild(openOffice);
     actions.appendChild(refresh);
     toolbar.appendChild(summary);
     toolbar.appendChild(actions);
@@ -947,6 +1277,9 @@
     progress.setAttribute('role', 'status');
     progress.setAttribute('aria-live', 'polite');
     var controls = el('div', 'ob-health-controls');
+    var views = el('div', 'ob-health-views');
+    views.setAttribute('role', 'group');
+    views.setAttribute('aria-label', tr('视图切换', 'View mode'));
     var search = el('input', 'ob-health-search');
     search.type = 'search';
     search.id = 'ob-health-search';
@@ -962,6 +1295,7 @@
     var sorts = el('div', 'ob-health-sorts');
     sorts.setAttribute('role', 'group');
     sorts.setAttribute('aria-label', tr('排序方式', 'Sort Bots'));
+    controls.appendChild(views);
     controls.appendChild(search);
     controls.appendChild(filters);
     controls.appendChild(sorts);
@@ -977,7 +1311,7 @@
     dom = {
       overlay: overlay, win: win, body: body, summary: summary, progress: progress,
       filters: filters, sorts: sorts, search: search, runAll: runAll, runIssues: runIssues,
-      refresh: refresh, close: close,
+      refresh: refresh, close: close, views: views,
     };
     close.addEventListener('click', closeDialog);
     overlay.addEventListener('mousedown', function (event) { if (event.target === overlay) closeDialog(); });
@@ -993,7 +1327,14 @@
         root.OpenBotOrgWorkspaces.open({ view: 'dashboard', botId: targetBotId, opener: openerEl });
       }
     });
-    refresh.addEventListener('click', function () { load(); });
+    refresh.addEventListener('click', function () { loadOfficeAvailability(); load(); });
+    openOffice.addEventListener('click', function () {
+      var ctx = officeBridge();
+      if (!ctx || typeof ctx.openOffice !== 'function') return;
+      var openerEl = focusBefore || null;
+      closeDialog({ restoreFocus: false });
+      ctx.openOffice(openerEl);
+    });
   }
 
   function open(options) {
@@ -1007,6 +1348,7 @@
     dom.overlay.setAttribute('aria-hidden', 'false');
     if (dom.body) dom.body.scrollTop = 0;
     setProgress('');
+    loadOfficeAvailability();
     var loaded = load();
     if (options.autoRun === 'all' || options.autoRun === 'issues') {
       var mode = options.autoRun;

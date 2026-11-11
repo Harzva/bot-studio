@@ -405,6 +405,8 @@ async function run() {
         chatTurns: 1,
         interactions: 2,
       },
+      spaces: [],
+      spaceCount: 0,
       lastActiveAt: 5000,
     });
     assert.deepEqual(rows[1].usage, {
@@ -429,12 +431,86 @@ async function run() {
         chatTurns: 1,
         interactions: 2,
       },
+      spaces: [],
+      spaceCount: 0,
       lastActiveAt: 5500,
     });
     const standalone = summarizeBotUsage({ id: 'bot_empty', messages: [] });
     assert.equal(standalone.botReplies, 0);
     assert.equal(standalone.totalTokens, 0);
     assert.equal(standalone.lastActiveAt, null);
+  });
+
+  // Organization spaces: membership/leadership classification plus where
+  // recorded activity and named rooms actually happened. Damaged organization
+  // data fails closed instead of inventing memberships.
+  await check('space index: membership, activity and rooms merge per space', async () => {
+    const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-health-spaces-'));
+    try {
+      const center2 = new BotHealthCenter(dir2);
+      const bots2 = [
+        { ...BOT, id: 'bot_lead', name: 'LeaderBot', messages: [] },
+        { ...BOT, id: 'bot_member', name: 'MemberBot', messages: [] },
+        { ...BOT, id: 'bot_outsider', name: 'OutsiderBot', messages: [] },
+      ];
+      const telemetry2 = {
+        activityRecords: [
+          { id: 'act_sp1_a', hostId: 'h', botId: 'bot_lead', source: 'space', kind: 'invocation',
+            startedAt: 1000, endedAt: 1200, status: 'done', spaceId: 'space_1' },
+          { id: 'act_sp1_b', hostId: 'h', botId: 'bot_lead', source: 'space', kind: 'invocation',
+            startedAt: 2000, endedAt: 2400, status: 'done', spaceId: 'space_1' },
+          { id: 'act_nospace', hostId: 'h', botId: 'bot_lead', source: 'chat', kind: 'invocation',
+            startedAt: 3000, endedAt: 3100, status: 'done' },
+        ],
+        groups: [
+          { id: 'conv_space_1', name: '客户支持空间群聊',
+            messages: [{ role: 'bot', botId: 'bot_member', ts: 2600 }] },
+          { id: 'room_unnamed',
+            messages: [{ role: 'bot', botId: 'bot_member', ts: 2700 }] },
+        ],
+        organization: {
+          status: 'ready',
+          organization: {
+            primaryBotId: 'bot_lead',
+            botIds: ['bot_lead', 'bot_member', 'bot_outsider'],
+            spaces: [
+              { id: 'space_1', name: '客户支持空间', leaderBotId: 'bot_lead',
+                memberBotIds: ['bot_lead', 'bot_member'], groupConversationId: 'conv_space_1' },
+            ],
+          },
+        },
+      };
+      const rows2 = center2.rows(bots2, describeApi, telemetry2);
+      const byId = Object.fromEntries(rows2.map((row) => [row.id, row.usage]));
+      assert.deepEqual(byId.bot_lead.spaces, [{
+        spaceId: 'space_1', name: '客户支持空间', replies: 0, invocations: 2,
+        lastActiveAt: 2400, role: 'leader',
+      }]);
+      assert.equal(byId.bot_lead.spaceCount, 1);
+      assert.deepEqual(byId.bot_member.spaces, [{
+        spaceId: 'space_1', name: '客户支持空间', replies: 1, invocations: 0,
+        lastActiveAt: 2600, role: 'member',
+      }]);
+      assert.equal(byId.bot_member.spaceCount, 1);
+      assert.deepEqual(byId.bot_outsider.spaces, []);
+      assert.equal(byId.bot_outsider.spaceCount, 0);
+    } finally {
+      fs.rmSync(dir2, { recursive: true, force: true });
+    }
+  });
+
+  await check('space index: broken organization fails closed to zero spaces', async () => {
+    const dir3 = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-health-spaces-bad-'));
+    try {
+      const center3 = new BotHealthCenter(dir3);
+      const rows3 = center3.rows([{ ...BOT }], describeApi, {
+        organization: { status: 'ready', organization: { spaces: 'not-an-array' } },
+      });
+      assert.deepEqual(rows3[0].usage.spaces, []);
+      assert.equal(rows3[0].usage.spaceCount, 0);
+    } finally {
+      fs.rmSync(dir3, { recursive: true, force: true });
+    }
   });
 
   return results;

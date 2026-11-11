@@ -10,8 +10,121 @@ const path = require('path');
 const { readJson, writeJson } = require('./persistence');
 const { readAccounting, normalizeUsage } = require('./usage-accounting');
 const { activityId } = require('./bot-activity-host');
+const { normalizeOrganization } = require('./organization-scopes');
 
 const ACTIVITY_SOURCES = Object.freeze(['chat', 'task', 'space', 'meeting', 'agent', 'feishu', 'telegram', 'wechat']);
+const MAX_SPACES = 100;
+const TOP_SPACES = 3;
+
+function cleanSpaceName(value) {
+  return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 80) : '';
+}
+
+// Organization spaces (工作空间) are the classification the desktop owner sees:
+// membership/leadership per Bot plus where recorded activity actually happened.
+function orgSpacesOf(telemetry = {}) {
+  const view = telemetry?.organization;
+  if (!view || view.status !== 'ready' || !view.organization) return [];
+  try {
+    const organization = normalizeOrganization(view.organization);
+    return Array.isArray(organization.spaces) ? organization.spaces.slice(0, MAX_SPACES) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function buildSpaceIndex(telemetry = {}, bots = []) {
+  const spacesByBot = new Map();
+  const knownBots = new Set((Array.isArray(bots) ? bots : [])
+    .filter((bot) => bot && typeof bot.id === 'string' && bot.id).map((bot) => bot.id));
+  const orgSpaces = orgSpacesOf(telemetry);
+  const ensureSpace = (botId, spaceId, name) => {
+    let map = spacesByBot.get(botId);
+    if (!map) { map = new Map(); spacesByBot.set(botId, map); }
+    let entry = map.get(spaceId);
+    if (!entry) {
+      entry = { spaceId, name: cleanSpaceName(name), replies: 0, invocations: 0, lastActiveAt: 0, role: 'none' };
+      map.set(spaceId, entry);
+    } else if (!entry.name && name) {
+      entry.name = cleanSpaceName(name);
+    }
+    return entry;
+  };
+  // Membership and leadership come from the organization read model only.
+  for (const space of orgSpaces) {
+    if (!space || typeof space.id !== 'string' || !space.id) continue;
+    const name = cleanSpaceName(space.name);
+    const members = Array.isArray(space.memberBotIds) ? space.memberBotIds : [];
+    if (typeof space.leaderBotId === 'string' && knownBots.has(space.leaderBotId)) {
+      ensureSpace(space.leaderBotId, space.id, name).role = 'leader';
+    }
+    for (const memberId of members) {
+      if (typeof memberId === 'string' && knownBots.has(memberId)) {
+        const entry = ensureSpace(memberId, space.id, name);
+        if (entry.role !== 'leader') entry.role = 'member';
+      }
+    }
+  }
+  // Recorded invocations carry spaceId when the run was attributed to a space.
+  for (const record of Array.isArray(telemetry?.activityRecords) ? telemetry.activityRecords : []) {
+    if (!record || typeof record.botId !== 'string' || !knownBots.has(record.botId)) continue;
+    if (typeof record.spaceId !== 'string' || !record.spaceId) continue;
+    const entry = ensureSpace(record.botId, record.spaceId, '');
+    entry.invocations += 1;
+    const at = safeTimestamp(record.endedAt || record.startedAt);
+    if (at > entry.lastActiveAt) entry.lastActiveAt = at;
+  }
+  // Group-chat replies keep the classic rooms; they never override organization
+  // membership, they only add a named space when the room is not one of them.
+  const roomIds = new Set(orgSpaces.map((space) => space.id));
+  const conversationToSpace = new Map(orgSpaces
+    .filter((space) => typeof space.groupConversationId === 'string' && space.groupConversationId)
+    .map((space) => [space.groupConversationId, space]));
+  for (const room of [...(Array.isArray(telemetry?.groups) ? telemetry.groups : []),
+    ...(Array.isArray(telemetry?.meetings) ? telemetry.meetings : [])]) {
+    if (!room || typeof room.id !== 'string' || !room.id) continue;
+      const mappedSpace = conversationToSpace.get(room.id) || (roomIds.has(room.id)
+        ? orgSpaces.find((space) => space.id === room.id) : null);
+      const isOrgSpace = Boolean(mappedSpace);
+      // Unnamed rooms that are not organization spaces would only add
+      // "room:<uuid>" noise; real spaces always carry a name.
+      if (!isOrgSpace && !cleanSpaceName(room.name)) continue;
+    for (const msg of Array.isArray(room.messages) ? room.messages : []) {
+      if (!msg || (msg.role !== 'bot' && msg.role !== 'assistant')) continue;
+      const speakerId = typeof msg.botId === 'string' && msg.botId ? msg.botId
+        : (typeof msg.speakerBotId === 'string' && msg.speakerBotId ? msg.speakerBotId : '');
+      if (!speakerId || !knownBots.has(speakerId)) continue;
+      const entry = mappedSpace ? ensureSpace(speakerId, mappedSpace.id, mappedSpace.name || room.name)
+        : ensureSpace(speakerId, 'room:' + room.id, room.name || '');
+      if (!isOrgSpace && entry.role === 'none') entry.role = 'guest';
+      entry.replies += 1;
+      const at = safeTimestamp(msg.ts || msg.at || msg.createdAt);
+      if (at > entry.lastActiveAt) entry.lastActiveAt = at;
+    }
+  }
+  return spacesByBot;
+}
+
+function topSpacesOf(spacesByBot, botId) {
+  const map = spacesByBot instanceof Map ? spacesByBot.get(botId) : null;
+  if (!map || !map.size) return { spaces: [], spaceCount: 0 };
+  const all = [...map.values()];
+  const ranked = all.slice().sort((a, b) =>
+    ((b.invocations + b.replies) - (a.invocations + a.replies))
+      || (b.lastActiveAt - a.lastActiveAt)
+      || a.spaceId.localeCompare(b.spaceId));
+  return {
+    spaces: ranked.slice(0, TOP_SPACES).map((space) => ({
+      spaceId: space.spaceId,
+      name: space.name || space.spaceId,
+      replies: space.replies,
+      invocations: space.invocations,
+      lastActiveAt: space.lastActiveAt || null,
+      role: space.role,
+    })),
+    spaceCount: all.length,
+  };
+}
 
 function safeTimestamp(value) {
   return Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
@@ -178,6 +291,7 @@ function buildUsageIndex(telemetry = {}, bots = []) {
 
   const hostIds = [...hostSet];
   const sources = [...sourceSet];
+  const spacesByBot = buildSpaceIndex(telemetry, bots);
   function findActivityForRun(runId) {
     if (typeof runId !== 'string' || !runId) return null;
     if (activityById.has(runId)) return activityById.get(runId);
@@ -195,6 +309,7 @@ function buildUsageIndex(telemetry = {}, bots = []) {
     toolRunsByBot,
     groupRepliesByBot,
     partnersByBot,
+    spacesByBot,
     botNameMap,
     botProfileMap,
     callBots: callStats && callStats.status === 'recorded' && callStats.bots && typeof callStats.bots === 'object'
@@ -311,6 +426,7 @@ function summarizeBotUsage(bot, usageIndex) {
     || ((b.delegations + b.chatTurns) - (a.delegations + a.chatTurns))
     || a.botId.localeCompare(b.botId)) : [];
   const botInteractions = peers.reduce((sum, item) => sum + item.interactions, 0);
+  const spaceView = topSpacesOf(index.spacesByBot, botId);
 
   return {
     botReplies,
@@ -325,6 +441,8 @@ function summarizeBotUsage(bot, usageIndex) {
     partnerCount: peers.length,
     botInteractions,
     topPartner: peers.length ? peers[0] : null,
+    spaces: spaceView.spaces,
+    spaceCount: spaceView.spaceCount,
     lastActiveAt: lastActiveAt || null,
   };
 }

@@ -195,7 +195,7 @@ async function launch() {
     if (!page) await new Promise((resolve) => setTimeout(resolve, 500));
   }
   if (!page) throw new Error('main window did not appear');
-  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('pageerror', (error) => { errors.push(error.message); console.error('PAGEERROR', error.message, '\n', error.stack || ''); });
   await page.waitForSelector('#bot-header .hd-name', { timeout: 180000 });
   const win = await app.browserWindow(page);
   await win.evaluate((handle) => handle.setSize(1440, 940));
@@ -419,6 +419,60 @@ async function waitForSettled() {
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
   await page.screenshot({ path: path.join(out, 'health-dark.png') });
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  // ---- List view: same fleet facts as flat rows, plus spaces and the office
+  // projection shared with the pixel office. ----
+  await page.click('#ob-health-dialog .ob-health-view[data-view="list"]');
+  await page.waitForSelector('.ob-health-listrow');
+  check('切换列表模式后按行展示全部 Bot 且列头齐全',
+    await page.locator('.ob-health-listrow').count() === 7
+    && (await page.locator('.ob-health-list thead').innerText()).includes('Token')
+    && (await page.locator('.ob-health-list thead').innerText()).includes('常搭档')
+    && (await page.locator('.ob-health-list thead').innerText()).includes('空间')
+    && (await page.locator('.ob-health-list thead').innerText()).includes('办公室')
+    && (await page.locator('.ob-health-list thead').innerText()).includes('最近活跃'));
+  check('列表每行显示名称、状态与发言/Token 数值',
+    await page.locator('.ob-health-listrow').evaluateAll((rows) => rows.every((row) =>
+      (row.querySelector('.ob-health-cell-name')?.textContent || '').length > 0
+      && (row.querySelector('.ob-health-cellstatuslabel')?.textContent || '').length > 0
+      && (row.querySelector('.ob-health-cellnumval')?.textContent || '').length > 0)));
+  check('列表办公室列复用像素办公室同一实时状态投影',
+    await page.evaluate(() => typeof window.OpenBotHealthOfficeBridge === 'function')
+    && await page.locator('.ob-health-listrow').evaluateAll((rows) => rows.every((row) =>
+      (row.querySelector('.ob-health-officepresence')?.textContent || '').length > 0)));
+  check('列表空间列在无组织空间数据时显示占位符不伪造归属',
+    (await page.locator('.ob-health-listrow[data-bot-id="health_ok"] .ob-health-cell-spaces').innerText()).trim() === '—');
+  await page.click('.ob-health-listcol.is-sortable[data-col="tokens"]');
+  check('点击 Token 列头按 Token 最多排序并标记 aria-sort',
+    await page.locator('.ob-health-listrow').nth(0).getAttribute('data-bot-id') === 'health_twin'
+    && (await page.locator('.ob-health-listcol[data-col="tokens"]').getAttribute('aria-sort')) === 'descending');
+  await page.click('.ob-health-listcol.is-sortable[data-col="replies"]');
+  check('点击发言列头按发言最多排序',
+    await page.locator('.ob-health-listrow').nth(0).getAttribute('data-bot-id') === 'health_cli');
+  await page.click('.ob-health-listcol.is-sortable[data-col="status"]');
+  await page.mouse.move(200, 300);
+  await page.screenshot({ path: path.join(out, 'health-list-light.png') });
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await page.screenshot({ path: path.join(out, 'health-list-dark.png') });
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await page.locator('.ob-health-listrow[data-bot-id="health_remote"] .ob-health-listdetail').click();
+  check('列表行详情按钮回到卡片视图并高亮对应 Bot',
+    await page.locator('.ob-health-card').count() === 7
+    && await rowOf('health_remote').evaluate((el) => el.classList.contains('is-spotlight')));
+  check('健康中心提供一键打开办公室按钮且桥接就绪', await page.locator('#ob-health-open-office').isVisible()
+    && await page.evaluate(() => {
+      const ctx = window.OpenBotHealthOfficeBridge();
+      return Boolean(ctx && typeof ctx.openOffice === 'function' && typeof ctx.presenceFor === 'function');
+    }));
+  await page.click('#ob-health-dialog .ob-health-view[data-view="list"]');
+  await page.waitForSelector('.ob-health-listrow');
+  await page.keyboard.press('Escape');
+  check('列表视图下 Escape 关闭健康中心', await page.locator('#ob-health-dialog').isHidden());
+  await page.click('#app-rail #btn-rail-health');
+  await page.waitForSelector('#ob-health-dialog:not([hidden])');
+  check('重开健康中心保持上次选择的列表视图', await page.locator('.ob-health-listrow').count() === 7);
+  await page.click('#ob-health-dialog .ob-health-view[data-view="cards"]');
+  await page.waitForSelector('.ob-health-card');
+
   await rowOf('health_twin').locator('.ob-health-expand').click();
   await rowOf('health_twin').locator('.ob-health-jump-chat').click();
   check('展开详情点击去对话关闭健康中心并直接切换至该 Bot 会话',

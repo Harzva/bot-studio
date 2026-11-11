@@ -11738,6 +11738,18 @@ function init(){
     if (input && typeof input.focus === 'function') input.focus();
     return true;
   };
+  // Read-only bridge so the health center list can reuse the pixel office's own
+  // live presence projection and open the office tab. No transcript or
+  // credential data crosses this boundary.
+  window.OpenBotHealthOfficeBridge = function(){
+    return {
+      presenceFor: presenceFor,
+      openOffice: function(){
+        orgTab = 'office';
+        openOrgDrawer();
+      },
+    };
+  };
   var railHealthBtn = $('#btn-rail-health');
   var railSkinBtn = $('#btn-rail-skin');
   function setRailExpanded(btn, expanded){

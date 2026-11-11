@@ -6193,6 +6193,7 @@ function registerIpc() {
       groups: Array.isArray(currentState.groups) ? currentState.groups : [],
       meetings: meetingsSnap,
       tasks: workbenchTasks(),
+      organization: readExistingDashboardOrganization(app.getPath('userData'), currentState),
     });
     return { ok: true, at: Date.now(), warning: botHealthCenter.warning || '', rows };
   });
