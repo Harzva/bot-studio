@@ -98,8 +98,11 @@ function writeState() {
     bot('health_bad', '坏凭据样例', { providerId: 'bad', model: 'health-test' }),
     bot('health_rate', '限流样例', { providerId: 'rate', model: 'health-test' }),
     bot('health_empty', '未配置样例', { providerId: 'blank' }),
-    bot('health_cli', 'CLI 样例', {
-      agent: { id: 'codex', transport: 'cli' }, model: 'codex', toolsEnabled: false,
+      bot('health_cli', 'CLI 样例', {
+      agent: { id: 'codex', transport: 'cli' }, model: 'codex', toolsEnabled: false, avatar: 'agent-openai',
+    }),
+    bot('health_remote', 'ScoutBot', {
+      executionLocation: 'node', nodeHostId: 'aliyun-ts', agent: { id: 'codex', transport: 'cli' }, model: 'codex', toolsEnabled: false, avatar: 'pal-whale',
     }),
   ];
   fs.writeFileSync(path.join(data, 'bots.json'), JSON.stringify({ version: 6, bots,
@@ -152,14 +155,56 @@ async function waitForSettled() {
   await startProvider();
   writeState();
   await launch();
+
+  // Verify remote node Bot passive status poll does NOT trigger unsolicited "录制暂不可用" banner
+  await page.click('.bot-item[data-id="health_remote"] .bot-select');
+  await page.waitForTimeout(1600);
+  check('远端节点 Bot 被动轮询不弹出录制暂不可用横幅',
+    await page.locator('#app-recording-status').evaluate((node) => node.hidden === true));
+  await page.click('.bot-item[data-id="health_ok"] .bot-select');
+
+  // Verify leftmost #app-rail buttons for Health Center & Skin Market
+  check('最左小侧边栏包含健康中心与皮肤按钮',
+    await page.locator('#app-rail #btn-rail-health').isVisible()
+    && await page.locator('#app-rail #btn-rail-skin').isVisible());
+
+  await page.click('#app-rail #btn-rail-skin');
+  await page.waitForSelector('#ob-skin-dialog:not([hidden])');
+  check('点击最左侧栏皮肤按钮打开主题皮肤与桌宠工坊且无重复 DOM ID',
+    await page.locator('#ob-skin-dialog .skin-card').count() > 0
+    && await page.evaluate(() => {
+      const ids = [...document.querySelectorAll('[id]')].map((el) => el.id).filter(Boolean);
+      return ids.length === new Set(ids).size;
+    }));
+  await page.keyboard.press('Escape');
+  check('Escape 关闭皮肤工坊并恢复最左侧栏按钮焦点',
+    await page.locator('#ob-skin-dialog').isHidden()
+    && await page.evaluate(() => document.activeElement && document.activeElement.id === 'btn-rail-skin'));
+
+  await page.click('#app-rail #btn-rail-health');
+  await page.waitForSelector('#ob-health-dialog:not([hidden])');
+  await page.waitForSelector('.ob-health-card');
+  check('最左侧栏一键打开健康中心并列出全部 Bot', await page.locator('.ob-health-card').count() === 7);
+  check('健康中心每张卡片均显示 Bot 头像且尺寸正常', await page.locator('.ob-health-card').evaluateAll((cards) =>
+    cards.length === 7 && cards.every((card) => {
+      const av = card.querySelector('.ob-health-avatar .ob-avatar');
+      if (!av) return false;
+      const rect = av.getBoundingClientRect();
+      return rect.width >= 30 && rect.height >= 30;
+    })));
+  await page.keyboard.press('Escape');
+  check('Escape 关闭从侧栏打开的健康中心并恢复侧栏焦点',
+    await page.locator('#ob-health-dialog').isHidden()
+    && await page.evaluate(() => document.activeElement && document.activeElement.id === 'btn-rail-health'));
+
   await openHealth();
-  check('菜单打开健康中心并列出全部 Bot', await page.locator('.ob-health-card').count() === 6);
+  check('菜单打开健康中心并列出全部 Bot', await page.locator('.ob-health-card').count() === 7);
   await page.evaluate(() => window.OpenBotHealthCenter.open({ botId: 'health_bad' }));
   await page.waitForFunction(() => document.querySelectorAll('.ob-health-card').length === 1);
   check('从总控台按 Bot 深链时只显示目标 Bot', await page.locator('.ob-health-card').getAttribute('data-bot-id') === 'health_bad'
     && (await page.locator('.ob-health-chip-focus').innerText()).includes('坏凭据样例'));
   await page.click('.ob-health-chip-focus');
-  check('清除深链筛选后恢复全部 Bot', await page.locator('.ob-health-card').count() === 6);
+  check('清除深链筛选后恢复全部 Bot', await page.locator('.ob-health-card').count() === 7);
   check('未检测时模型分数为空且不预约付费请求',
     await page.locator('.ob-health-layer[data-layer="model"] .ob-health-layer-score')
       .evaluateAll((nodes) => nodes.every((node) => node.textContent.trim() === '—')) && providerCalls.size === 0);
@@ -228,11 +273,12 @@ async function waitForSettled() {
   check('页面无脚本错误', errors.length === 0);
   console.log('EVIDENCE ' + out);
   await app.close();
+  server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
 })().catch(async (error) => {
   console.error(error);
   if (page) { try { await page.screenshot({ path: path.join(out, 'failure.png') }); } catch (_) {} }
   if (app) { try { await app.close(); } catch (_) {} }
-  if (server) { try { await new Promise((resolve) => server.close(resolve)); } catch (_) {} }
+  if (server) { try { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); } catch (_) {} }
   process.exitCode = 1;
 });

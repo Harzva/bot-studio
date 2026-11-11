@@ -98,10 +98,15 @@
     toast._timer = setTimeout(() => { toast.style.opacity = '0'; }, 2400);
   }
 
+  const mountedContainers = new Set();
+  let dialogDom = null;
+  let dialogOpener = null;
+  let dialogKeyHandler = null;
+
   function updateCompanionBadge(container, st) {
     if (!container || !st) return;
-    const badge = container.querySelector('#skin-market-pet-badge');
-    const textEl = container.querySelector('#skin-market-status-text');
+    const badge = container.querySelector('[data-skin-el="pet-badge"], #skin-market-pet-badge');
+    const textEl = container.querySelector('[data-skin-el="status-text"], #skin-market-status-text');
     const dot = container.querySelector('.skin-market-dot');
     if (!badge || !textEl || !dot) return;
     const count = Array.isArray(st.pinnedBots) ? st.pinnedBots.length : (st.botId ? 1 : 0);
@@ -112,6 +117,13 @@
       dot.classList.remove('active');
       textEl.textContent = tr(`桌宠已收回（待命 ${count} 只）`, `Pets recalled (${count} on deck)`, { count });
     }
+  }
+
+  function updateAllCompanionBadges(st) {
+    if (!st) return;
+    mountedContainers.forEach(item => {
+      if (item && (!doc || !doc.contains || doc.contains(item))) updateCompanionBadge(item, st);
+    });
   }
 
   function companionBridge() {
@@ -165,20 +177,26 @@
     return applyCompanionStatus(status);
   }
 
-  function renderMarket(container) {
+  function renderMarket(container, opts) {
     if (!container || !doc) return;
     const registry = root.OpenBotSkinRegistry;
     const charsApi = root.OpenBotCharacters;
     if (!registry || !charsApi) return;
+
+    const inDialog = Boolean(opts && opts.inDialog) || Boolean(container._skinInDialog);
+    if (inDialog) container._skinInDialog = true;
+    mountedContainers.add(container);
+    const idAttr = name => inDialog ? '' : ` id="${name}"`;
 
     const packs = registry.listSkinPacks();
     const currentPack = registry.getSkinPack(activeSeriesId) || packs[0];
     const charIds = currentPack.characters || [];
     const characters = charIds.map(id => charsApi.characters.find(c => c.id === id)).filter(Boolean);
 
-    let html = `
-<div class="skin-market-section" id="skin-market-root">
-  <div class="skin-market-header">
+    const headerTitleBlock = inDialog ? `
+    <div class="skin-market-title-area">
+      <span class="skin-market-badge-spec">DSH ${registry.SCHEMA_VERSION}</span>
+    </div>` : `
     <div class="skin-market-title-area">
       <h3>
         <span>🎨 ${tr('主题皮肤与桌宠工坊', 'Theme Skin & Mascot Market')}</span>
@@ -186,16 +204,21 @@
       </h3>
       <p class="skin-market-desc">${tr('每个系列均为统一的品牌 Logo、头像与活体桌面宠物；鼠标悬停即刻试玩，支持召唤多只群宠同屏互动，随时一键收回。',
         'Each series offers unified brand logos, avatars and desktop companions. Hover to test live gaze tracking. Supports multi-pet concurrency with one-click recall.')}</p>
-    </div>
+    </div>`;
+
+    let html = `
+<div class="skin-market-section${inDialog ? ' skin-market-section--dialog' : ''}"${idAttr('skin-market-root')}>
+  <div class="skin-market-header">
+    ${headerTitleBlock}
     <div class="skin-market-header-actions">
-      <div class="skin-market-pet-badge" id="skin-market-pet-badge">
+      <div class="skin-market-pet-badge" data-skin-el="pet-badge"${idAttr('skin-market-pet-badge')}>
         <span class="skin-market-dot"></span>
-        <span id="skin-market-status-text">${tr('桌宠状态同步中…', 'Syncing companion state…')}</span>
+        <span data-skin-el="status-text"${idAttr('skin-market-status-text')}>${tr('桌宠状态同步中…', 'Syncing companion state…')}</span>
       </div>
-      <button type="button" class="skin-market-action-btn danger" id="skin-market-recall-all" title="${tr('一键收回全部桌面桌宠，随时可一键唤回', 'Recall all pets from desktop')}">
+      <button type="button" class="skin-market-action-btn danger" data-skin-el="recall-all"${idAttr('skin-market-recall-all')} title="${tr('一键收回全部桌面桌宠，随时可一键唤回', 'Recall all pets from desktop')}">
         🧹 ${tr('一键收回全部', 'Recall All')}
       </button>
-      <button type="button" class="skin-market-action-btn primary" id="skin-market-summon-all" title="${tr('唤回所有已选桌宠至桌面', 'Summon all pinned pets to desktop')}">
+      <button type="button" class="skin-market-action-btn primary" data-skin-el="summon-all"${idAttr('skin-market-summon-all')} title="${tr('唤回所有已选桌宠至桌面', 'Summon all pinned pets to desktop')}">
         🐾 ${tr('召唤已选桌宠', 'Summon Pinned')}
       </button>
     </div>
@@ -210,7 +233,7 @@
     `).join('')}
   </div>
 
-  <div class="skin-market-grid" id="skin-market-grid">
+  <div class="skin-market-grid" data-skin-el="grid"${idAttr('skin-market-grid')}>
     ${characters.map(c => `
       <div class="skin-card" data-char-id="${escapeHtml(c.id)}" data-color="${safeColor(c.color)}">
         <div class="skin-card-stage" title="${tr('点击揉捏试听微音效', 'Click to squish & test audio')}">
@@ -246,8 +269,8 @@
       <strong>🛠️ ${tr('开发者扩展生态 (DSH Plugin)', 'Developer Ecosystem (DSH Plugin)')}</strong> · ${tr('支持导入符合 cordis 与 openbot.skin-pack/1 规范的自定义皮肤包', 'Supports importing custom skin packs conforming to openbot.skin-pack/1')}
     </div>
     <div style="display:flex;align-items:center;gap:8px;">
-      <input type="file" id="skin-dev-file-input" accept=".json,.tgz" style="display:none;" />
-      <button type="button" class="skin-market-dev-upload-btn" id="skin-dev-upload-btn">
+      <input type="file" data-skin-el="dev-file-input"${idAttr('skin-dev-file-input')} accept=".json,.tgz" style="display:none;" />
+      <button type="button" class="skin-market-dev-upload-btn" data-skin-el="dev-upload-btn"${idAttr('skin-dev-upload-btn')}>
         📦 ${tr('导入本地皮肤包', 'Import Skin Bundle')}
       </button>
     </div>
@@ -267,7 +290,7 @@
     }
 
     // Attach Header Toolbar actions
-    const recallBtn = container.querySelector('#skin-market-recall-all');
+    const recallBtn = container.querySelector('[data-skin-el="recall-all"]');
     if (recallBtn) {
       recallBtn.addEventListener('click', async () => {
         const activeBridge = companionBridge();
@@ -278,7 +301,7 @@
             ? await activeBridge.recallAllDesktopCompanions()
             : await activeBridge.setDesktopCompanion(false);
           applyCompanionStatus(status);
-          updateCompanionBadge(container, status);
+          updateAllCompanionBadges(status);
           showToast(tr('🧹 已一键收回全部桌面桌宠，随时可重新召唤！', '🧹 Recalled all desktop companions!'));
         } catch (_) {
           showToast(tr('收回桌宠失败，请重试', 'Could not recall companions; please try again'));
@@ -287,7 +310,7 @@
         }
       });
     }
-    const summonBtn = container.querySelector('#skin-market-summon-all');
+    const summonBtn = container.querySelector('[data-skin-el="summon-all"]');
     if (summonBtn) {
       summonBtn.addEventListener('click', async () => {
         const activeBridge = companionBridge();
@@ -295,7 +318,7 @@
         summonBtn.disabled = true;
         try {
           const status = applyCompanionStatus(await activeBridge.setDesktopCompanion(true));
-          updateCompanionBadge(container, status);
+          updateAllCompanionBadges(status);
           showToast(tr('🐾 已将全部已选桌宠召唤至桌面！', '🐾 Summoned all pinned companions to desktop!'));
         } catch (_) {
           showToast(tr('召唤桌宠失败，请重试', 'Could not summon companions; please try again'));
@@ -310,7 +333,9 @@
       btn.addEventListener('click', () => {
         activeSeriesId = btn.dataset.series;
         registry.setActiveSeries(activeSeriesId);
-        renderMarket(container);
+        mountedContainers.forEach(target => {
+          if (target && (!doc.contains || doc.contains(target))) renderMarket(target);
+        });
       });
     });
 
@@ -352,6 +377,15 @@
           const petName = card.querySelector('.skin-card-name span:last-child')?.textContent || charId;
 
           if (action === 'apply-avatar') {
+            if (typeof root.applyBotAvatarChoice === 'function') {
+              const applied = root.applyBotAvatarChoice(palAvatar);
+              if (!applied) {
+                showToast(tr('请先在侧栏选择一个 Bot 后再更换头像', 'Select a Bot first before changing its avatar'));
+                return;
+              }
+              showToast(tr('已应用为当前 Bot 头像：', 'Applied as Bot Avatar: ') + petName);
+              return;
+            }
             const avatarPicker = doc.querySelector('#cfg-avatar, #set-avatar');
             if (avatarPicker) {
               avatarPicker.value = palAvatar;
@@ -373,7 +407,7 @@
           btn.disabled = true;
           try {
             const status = await pinCompanionForBot(bot.id, palAvatar, placement);
-            updateCompanionBadge(container, status);
+            updateAllCompanionBadges(status);
             if (placement === 'primary') {
               showToast(tr('已设为主桌宠：', 'Set as Companion #1: ') + petName);
             } else if (placement === 'secondary') {
@@ -391,8 +425,8 @@
     });
 
     // Developer upload button
-    const fileInput = container.querySelector('#skin-dev-file-input');
-    const uploadBtn = container.querySelector('#skin-dev-upload-btn');
+    const fileInput = container.querySelector('[data-skin-el="dev-file-input"]');
+    const uploadBtn = container.querySelector('[data-skin-el="dev-upload-btn"]');
     if (uploadBtn && fileInput) {
       uploadBtn.addEventListener('click', () => fileInput.click());
       fileInput.addEventListener('change', () => {
@@ -405,7 +439,9 @@
             const json = JSON.parse(text);
             registry.registerCustomSkinPack(json);
             showToast(tr('🎉 成功载入自定义 DSH 皮肤包：', '🎉 Loaded custom DSH skin pack: ') + (json.name || json.id));
-            renderMarket(container);
+            mountedContainers.forEach(target => {
+              if (target && (!doc.contains || doc.contains(target))) renderMarket(target);
+            });
           } catch (err) {
             alert(tr('皮肤包解析失败：', 'Failed to parse skin pack: ') + (err.message || String(err)));
           }
@@ -413,6 +449,94 @@
         reader.readAsText(file);
       });
     }
+  }
+
+  function closeDialog(options) {
+    if (!dialogDom || !dialogDom.overlay || dialogDom.overlay.hidden) return;
+    dialogDom.overlay.hidden = true;
+    dialogDom.overlay.setAttribute('aria-hidden', 'true');
+    const restore = !(options && options.restoreFocus === false);
+    const opener = dialogOpener;
+    dialogOpener = null;
+    if (restore && opener && typeof opener.focus === 'function' && (!doc.contains || doc.contains(opener))) {
+      opener.focus();
+    }
+  }
+
+  function ensureDialog() {
+    if (dialogDom || !doc || !doc.body) return dialogDom;
+    const overlay = doc.createElement('div');
+    overlay.id = 'ob-skin-dialog';
+    overlay.className = 'ob-skin-overlay';
+    overlay.hidden = true;
+    overlay.setAttribute('aria-hidden', 'true');
+
+    const win = doc.createElement('div');
+    win.className = 'ob-skin-window';
+    win.setAttribute('role', 'dialog');
+    win.setAttribute('aria-modal', 'true');
+    win.setAttribute('aria-labelledby', 'ob-skin-dialog-title');
+
+    const header = doc.createElement('div');
+    header.className = 'ob-skin-dialog-header';
+    const heading = doc.createElement('div');
+    heading.className = 'ob-skin-dialog-heading';
+    const title = doc.createElement('h2');
+    title.id = 'ob-skin-dialog-title';
+    title.className = 'ob-skin-dialog-title';
+    const subtitle = doc.createElement('p');
+    subtitle.className = 'ob-skin-dialog-subtitle';
+    heading.appendChild(title);
+    heading.appendChild(subtitle);
+
+    const close = doc.createElement('button');
+    close.type = 'button';
+    close.id = 'ob-skin-dialog-close';
+    close.className = 'ob-skin-dialog-close';
+    header.appendChild(heading);
+    header.appendChild(close);
+
+    const body = doc.createElement('div');
+    body.className = 'ob-skin-dialog-body';
+    body._skinInDialog = true;
+
+    win.appendChild(header);
+    win.appendChild(body);
+    overlay.appendChild(win);
+    doc.body.appendChild(overlay);
+
+    close.addEventListener('click', () => closeDialog());
+    overlay.addEventListener('mousedown', event => {
+      if (event.target === overlay) closeDialog();
+    });
+    dialogDom = { overlay, win, title, subtitle, close, body };
+    return dialogDom;
+  }
+
+  function openDialog(options) {
+    const opts = options || {};
+    const dom = ensureDialog();
+    if (!dom) return;
+    dialogOpener = opts.opener || (doc && doc.activeElement) || null;
+    dom.title.textContent = '🎨 ' + tr('主题皮肤与桌宠工坊', 'Theme Skin & Mascot Market');
+    dom.subtitle.textContent = tr('每个系列均为统一的品牌 Logo、头像与活体桌面宠物；鼠标悬停即刻试玩，支持召唤多只群宠同屏互动，随时一键收回。',
+      'Each series offers unified brand logos, avatars and desktop companions. Hover to test live gaze tracking. Supports multi-pet concurrency with one-click recall.');
+    dom.close.textContent = tr('关闭', 'Close');
+    dom.close.setAttribute('aria-label', tr('关闭主题皮肤与桌宠工坊', 'Close Theme Skin & Mascot Market'));
+    renderMarket(dom.body, { inDialog: true });
+    dom.overlay.hidden = false;
+    dom.overlay.setAttribute('aria-hidden', 'false');
+    if (!dialogKeyHandler && doc) {
+      dialogKeyHandler = event => {
+        if (event.key === 'Escape' && dialogDom && !dialogDom.overlay.hidden) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          closeDialog();
+        }
+      };
+      doc.addEventListener('keydown', dialogKeyHandler);
+    }
+    setTimeout(() => { if (dom.close) dom.close.focus(); }, 0);
   }
 
   function autoMount() {
@@ -450,6 +574,8 @@
   return Object.freeze({
     mount: renderMarket,
     autoMount,
+    open: openDialog,
+    close: closeDialog,
     showToast,
     playSoundFor
   });

@@ -2444,6 +2444,7 @@ body.settings-open #app-rail {
   color: var(--text);
 }
 #app-rail #sidebar-bot-tools > button:focus-visible,
+#app-rail .ob-rail-action:focus-visible,
 #app-rail #btn-settings:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -2477,6 +2478,7 @@ body.settings-open #app-rail {
   min-height: 12px;
   -webkit-app-region: drag;
 }
+#app-rail .ob-rail-action,
 #app-rail #btn-settings {
   display: grid;
   flex: 0 0 34px;
@@ -2495,11 +2497,15 @@ body.settings-open #app-rail {
   cursor: pointer;
   -webkit-app-region: no-drag;
 }
+#app-rail .ob-rail-action {
+  margin-bottom: 4px;
+}
+#app-rail .ob-rail-action:is(:hover, :focus-visible),
 #app-rail #btn-settings:is(:hover, :focus-visible) {
   background: var(--bg-hover);
   color: var(--text);
 }
-#app-rail #btn-settings > .ob-icon {
+#app-rail :is(.ob-rail-action, #btn-settings) > .ob-icon {
   display: block;
   width: 17px;
   height: 17px;

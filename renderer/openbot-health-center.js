@@ -331,7 +331,31 @@
     return detail;
   }
 
-  function renderCard(row) {
+  function safeColor(value) {
+    return /^#[0-9a-f]{6}$/i.test(String(value || '')) ? String(value) : '#5b8cff';
+  }
+
+  function renderAvatar(row, identities) {
+    var wrap = el('span', 'ob-health-avatar');
+    wrap.setAttribute('aria-hidden', 'true');
+    var avatars = root.OpenBotAvatars;
+    if (avatars && typeof avatars.markup === 'function') {
+      var pose = row && row.status === 'checking' ? 'thinking' : 'idle';
+      wrap.innerHTML = avatars.markup(row && row.avatar, safeColor(row && row.color), {
+        size: 'list',
+        pose: pose,
+        identity: identities && row ? identities.get(row.id) : undefined,
+      });
+      return wrap;
+    }
+    var fallback = el('span', 'ob-health-avatar-fallback',
+      Array.from(String((row && (row.name || row.id)) || '?').trim())[0] || 'B');
+    fallback.style.background = safeColor(row && row.color);
+    wrap.appendChild(fallback);
+    return wrap;
+  }
+
+  function renderCard(row, identities) {
     var card = el('article', 'ob-health-card');
     card.dataset.botId = row.id;
     card.dataset.status = row.status;
@@ -340,6 +364,7 @@
     if (state.expanded[row.id]) card.classList.add('is-expanded');
 
     var head = el('div', 'ob-health-card-head');
+    head.appendChild(renderAvatar(row, identities));
     var identity = el('div', 'ob-health-identity');
     identity.appendChild(el('h3', 'ob-health-name', row.name));
     var meta = [
@@ -454,8 +479,11 @@
     if (!rows.length) {
       dom.body.appendChild(el('p', 'ob-health-empty', tr('没有符合当前筛选的 Bot。', 'No Bots match this filter.')));
     } else {
+      var identities = root.OpenBotAvatars && typeof root.OpenBotAvatars.sidebarIdentities === 'function'
+        ? root.OpenBotAvatars.sidebarIdentities(state.rows)
+        : null;
       var grid = el('div', 'ob-health-grid');
-      rows.forEach(function (row) { grid.appendChild(renderCard(row)); });
+      rows.forEach(function (row) { grid.appendChild(renderCard(row, identities)); });
       dom.body.appendChild(grid);
     }
     dom.runAll.disabled = state.running > 0 || !state.rows.some(canCheck);
@@ -556,8 +584,8 @@
     });
   }
 
-  function closeDialog() {
-    if (!dom.overlay) return;
+  function closeDialog(options) {
+    if (!dom.overlay || dom.overlay.hidden) return;
     dom.overlay.hidden = true;
     dom.overlay.setAttribute('aria-hidden', 'true');
     state.running = 0;
@@ -566,7 +594,8 @@
     if (typeof cb === 'function') {
       try { cb(); } catch (_) {}
     }
-    if (focusBefore && typeof focusBefore.focus === 'function' && document.contains(focusBefore)) focusBefore.focus();
+    var restore = !(options && options.restoreFocus === false);
+    if (restore && focusBefore && typeof focusBefore.focus === 'function' && document.contains(focusBefore)) focusBefore.focus();
   }
 
   function ensureModal() {

@@ -383,6 +383,10 @@ class BotHealthCenter {
       rows.push({
         id: bot.id,
         name: String(bot.name || bot.id),
+        avatar: typeof bot.avatar === 'string' ? bot.avatar.slice(0, 80) : '',
+        color: /^#[0-9a-f]{6}$/i.test(String(bot.color || '')) ? String(bot.color) : '',
+        createdAt: Number.isFinite(bot.createdAt) ? bot.createdAt : 0,
+        avatarChoice: bot.avatarChoice === 'manual' ? 'manual' : '',
         providerId: String(info.providerId || bot.providerId || ''),
         model: String(info.model || bot.model || ''),
         harness: String(bot.harness || ''),

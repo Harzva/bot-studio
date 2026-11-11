@@ -88,7 +88,7 @@ class AppRecording {
     this.assertOpen();
     const bot = this.getBot(botId);
     if (!bot || bot.executionLocation === 'node') return { ok: true, ...this.backend.status(), supported: false,
-      active: this._public(this.active), recent: null, error: bot ? '录制仅供本机 Bot 使用' : '录制所属 Bot 已不存在' };
+      active: this._public(this.active), recent: null, message: bot ? '录制仅供本机 Bot 使用' : '录制所属 Bot 已不存在', error: '' };
     this.assertBot(botId);
     if (!this.recoveredBots.has(botId)) {
       this.recoveredBots.add(botId); this._root();

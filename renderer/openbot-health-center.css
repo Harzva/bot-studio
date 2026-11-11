@@ -83,7 +83,16 @@
   background:color-mix(in srgb,var(--bg-panel,#fafafa) 88%,var(--bg-hover,#e9e9ed));
 }
 #ob-health-dialog .ob-health-card.is-expanded{grid-column:1/-1}
-#ob-health-dialog .ob-health-card-head{display:flex;align-items:flex-start;gap:8px;min-width:0}
+#ob-health-dialog .ob-health-card-head{display:flex;align-items:center;gap:10px;min-width:0}
+#ob-health-dialog .ob-health-avatar{
+  display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;flex:0 0 34px;
+  position:relative;overflow:visible;
+}
+#ob-health-dialog .ob-health-avatar .ob-avatar{width:34px;height:34px;flex:0 0 34px}
+#ob-health-dialog .ob-health-avatar-fallback{
+  display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;
+  color:#fff;font-size:12px;font-weight:600;text-transform:uppercase;
+}
 #ob-health-dialog .ob-health-identity{min-width:0;flex:1}
 #ob-health-dialog .ob-health-name{
   margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:1.35;font-weight:580;

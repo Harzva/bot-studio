@@ -294,3 +294,106 @@
   color: #ffffff;
   border-color: #10b981;
 }
+
+/* Standalone rail modal for Theme Skin & Mascot Market */
+#ob-skin-dialog[hidden] {
+  display: none !important;
+}
+#ob-skin-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 82;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgb(0 0 0 / 52%);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+#ob-skin-dialog .ob-skin-window {
+  width: min(1080px, calc(100vw - 40px));
+  height: min(820px, calc(100vh - 40px));
+  min-height: min(520px, calc(100vh - 40px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-panel, #fafafa);
+  color: var(--text, #222226);
+  border: 1px solid var(--border, #d3d3d9);
+  border-radius: 14px;
+  box-shadow: 0 18px 56px rgb(0 0 0 / 26%);
+}
+#ob-skin-dialog .ob-skin-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 0 0 auto;
+  padding: 18px 22px 12px;
+  border-bottom: 1px solid var(--border-soft, rgb(0 0 0 / 8%));
+}
+#ob-skin-dialog .ob-skin-dialog-heading {
+  min-width: 0;
+  flex: 1;
+}
+#ob-skin-dialog .ob-skin-dialog-title {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.35;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+#ob-skin-dialog .ob-skin-dialog-subtitle {
+  margin: 4px 0 0;
+  color: var(--text-3, #686871);
+  font-size: 12px;
+  line-height: 1.5;
+}
+#ob-skin-dialog .ob-skin-dialog-close {
+  display: grid;
+  place-items: center;
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 1px solid var(--border, #d3d3d9);
+  border-radius: 7px;
+  background: var(--mac-control, #fff);
+  color: var(--text-2, #51515a);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+#ob-skin-dialog .ob-skin-dialog-close:hover {
+  background: var(--bg-hover, #e9e9ed);
+}
+#ob-skin-dialog .ob-skin-dialog-close:focus-visible {
+  outline: 2px solid var(--accent, #0866d5);
+  outline-offset: 2px;
+}
+#ob-skin-dialog .ob-skin-dialog-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 22px 22px;
+}
+#ob-skin-dialog .skin-market-section--dialog {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+@media (max-width: 760px) {
+  #ob-skin-dialog {
+    padding: 10px;
+  }
+  #ob-skin-dialog .ob-skin-window {
+    width: calc(100vw - 20px);
+    height: calc(100vh - 20px);
+  }
+  #ob-skin-dialog .ob-skin-dialog-header,
+  #ob-skin-dialog .ob-skin-dialog-body {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+}

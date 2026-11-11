@@ -256,6 +256,7 @@
     }
     function receiveStatus(botId,result){
       if(!result||result.ok===false)throw new Error((result&&result.message)||tr('无法读取录制状态。','Could not read recording status.'));
+      var targetBotId=String(botId);
       var incomingActive=activeForUi(result.active);
       if(incomingActive){
         var same=active&&active.recordingId===String(incomingActive.recordingId)&&active.botId===String(incomingActive.botId);
@@ -266,14 +267,22 @@
         if(!statusMessage&&incomingActive.cleanupUnconfirmed)statusMessage=tr('无法确认录制进程已关闭，请重试停止。','Could not confirm the recording process has closed. Retry stopping.');
         statusError=!!statusMessage;
       }else{
-        if(active&&active.botId===String(botId)){active=null;stopBusy=false;}
+        if(active&&active.botId===targetBotId){active=null;stopBusy=false;}
         if(result.recent&&recordingMetadata(result.recent))setLatest(botId,result.recent);
-        else if(latest&&latest.botId===String(botId)&&!wasSent(botId,latest.metadata.recordingId)){
+        else if(latest&&latest.botId===targetBotId&&!wasSent(botId,latest.metadata.recordingId)){
           // Keep a stopped draft recoverable if a later status response omits recent metadata.
         }
-        if(result.error)statusMessage=safeText(result.error,300);
+        if(result.error&&(result.supported!==false||failedBotId===targetBotId)){
+          failedBotId=targetBotId;
+          statusMessage=safeText(result.error,300);
+          statusError=true;
+        }else if(!latest&&statusMessage&&failedBotId!==targetBotId){
+          failedBotId='';
+          statusMessage='';
+          statusError=false;
+        }
       }
-      if(active&&active.botId===String(botId)&&result.recent&&recordingMetadata(result.recent))setLatest(botId,result.recent);
+      if(active&&active.botId===targetBotId&&result.recent&&recordingMetadata(result.recent))setLatest(botId,result.recent);
       render();notify();
       return result;
     }
@@ -292,6 +301,7 @@
       var hidden=typeof document!=='undefined'&&document.visibilityState==='hidden';
       if(hidden&&!active)return;
       pollTimer=setTimeout(function(){pollTimer=0;poll();},1000);
+      if(pollTimer&&typeof pollTimer.unref==='function')pollTimer.unref();
     }
     async function poll(){
       if(pollBusy){ensurePoll();return;}
@@ -302,6 +312,10 @@
       finally{pollBusy=false;ensurePoll();}
     }
     function sync(){
+      var currentBotId=selectedBotId();
+      if(!active&&!latest&&!startBusy&&statusMessage&&currentBotId&&failedBotId!==currentBotId){
+        failedBotId='';statusMessage='';statusError=false;
+      }
       render();
       if(typeof document!=='undefined'&&document.visibilityState==='hidden'&&!active){if(pollTimer){clearTimeout(pollTimer);pollTimer=0;}return;}
       ensurePoll();

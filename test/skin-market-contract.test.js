@@ -95,3 +95,67 @@ test('market escapes manifest strings and whitelists card colors',()=>{
     assert(!html.includes(payload));
   }
 });
+
+test('standalone skin market dialog mounts without duplicating settings DOM IDs',()=>{
+  const appended=[];
+  const makeNode=(tag)=>{
+    const node={
+      tagName:String(tag||'div').toUpperCase(),
+      id:'',
+      className:'',
+      hidden:false,
+      style:{},
+      dataset:{},
+      attributes:{},
+      children:[],
+      textContent:'',
+      _html:'',
+      appendChild(child){this.children.push(child);return child;},
+      setAttribute(k,v){this.attributes[k]=String(v);},
+      getAttribute(k){return this.attributes[k];},
+      addEventListener(){},
+      querySelectorAll(){return [];},
+      querySelector(){return null;},
+      focus(){this._focused=true;}
+    };
+    Object.defineProperty(node,'innerHTML',{get(){return this._html;},set(v){this._html=String(v);}});
+    return node;
+  };
+  const body=makeNode('body');
+  body.appendChild=child=>{appended.push(child);body.children.push(child);return child;};
+  const doc={
+    readyState:'loading',
+    body,
+    contains:()=>true,
+    addEventListener(){},
+    createElement:makeNode,
+    getElementById(){return null;}
+  };
+  const pack={seriesId:'cats',name:'猫咪系列',badge:'🐱',characters:['opcat']};
+  const character={id:'opcat',name:'橘猫',note:'测试桌宠',color:'#ff8a3d'};
+  const opener=makeNode('button');
+  const {api,container}=load({
+    document:doc,
+    OpenBotSkinRegistry:{
+      SCHEMA_VERSION:'openbot.skin-pack/1',
+      listSkinPacks:()=>[pack],
+      getSkinPack:()=>pack,
+      setActiveSeries:()=>true
+    },
+    OpenBotCharacters:{characters:[character],svg:()=>'<svg></svg>'}
+  });
+  api.mount(container);
+  assert.match(container.innerHTML,/id="skin-market-root"/);
+  api.open({opener});
+  assert.equal(appended.length,1);
+  const overlay=appended[0];
+  assert.equal(overlay.id,'ob-skin-dialog');
+  assert.equal(overlay.hidden,false);
+  const dialogBody=overlay.children[0].children[1];
+  assert.doesNotMatch(dialogBody.innerHTML,/id="skin-market-root"/);
+  assert.doesNotMatch(dialogBody.innerHTML,/id="skin-market-recall-all"/);
+  assert.doesNotMatch(dialogBody.innerHTML,/data-setting=/);
+  api.close();
+  assert.equal(overlay.hidden,true);
+  assert.equal(opener._focused,true);
+});

@@ -66,7 +66,16 @@ async function run() {
     assert.equal(rows[0].layers.bot.status, 'healthy');
     assert.equal(rows[0].layers.harness.status, 'healthy');
     assert.equal(rows[0].layers.model.status, 'unchecked');
+    assert.equal(rows[0].avatar, '');
+    assert.equal(rows[0].color, '');
     assert(!fs.existsSync(center.file));
+    const avatarRows = center.rows([{
+      ...BOT, avatar: 'pal-whale', color: '#075bff', createdAt: 12345, avatarChoice: 'manual',
+    }], describeApi);
+    assert.equal(avatarRows[0].avatar, 'pal-whale');
+    assert.equal(avatarRows[0].color, '#075bff');
+    assert.equal(avatarRows[0].createdAt, 12345);
+    assert.equal(avatarRows[0].avatarChoice, 'manual');
   });
 
   await check('健康中心：绑定、Harness、模型全部通过时三层都是 100', async (dir) => {
