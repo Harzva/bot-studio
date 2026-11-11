@@ -1832,6 +1832,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <span id="bot-name-help" class="ob-canvas-sr" data-i18n-zh="名称最多 20 个字符。Enter 保存，Esc 取消；点击其他位置也会保存。名称不能为空。" data-i18n-en="Names can have up to 20 characters and cannot be empty. Enter saves, Esc cancels. Clicking elsewhere also saves.">名称最多 20 个字符。Enter 保存，Esc 取消；点击其他位置也会保存。名称不能为空。</span>
 
 <script src="../src/bot-directory-context.js"></script>
+<script src="openbot-personality.js"></script>
 <script src="../src/context.js"></script>
 <script src="openbot-app-catalog.js"></script>
 <script src="openbot-hardware-catalog.js"></script>
@@ -6827,6 +6828,32 @@ function fillPermissionCatalog(panel, aguiBot){
   });
 }
 
+function personalitySectionHtml(b){
+  if (!window.OpenBotPersonality) return '';
+  var P = window.OpenBotPersonality;
+  var current = P.normalizePersonality(b && b.personality) || {};
+  var html = '<div class="cfg-section"><div class="cfg-title">' + tr("性格特点", "Personality")
+    + ' <span class="optional-label">' + tr("人工标注 · 非测评结果", "manually annotated · not a psychometric result") + '</span></div>'
+    + '<div class="cfg-personality-row">'
+    + '<label class="f" for="cfg-personality-mbti">' + tr("MBTI 标签", "MBTI tag") + '</label>'
+    + '<select class="t" id="cfg-personality-mbti"><option value=""' + (!current.mbti ? ' selected' : '') + '>' + tr("未设置", "Not set") + '</option>';
+  P.MBTI_TYPES.forEach(function (mbti) {
+    html += '<option value="' + mbti + '"' + (current.mbti === mbti ? ' selected' : '') + '>' + mbti + '</option>';
+  });
+  html += '</select>'
+    + '<label class="f" for="cfg-personality-style">' + tr("交互风格", "Interaction style") + '</label>'
+    + '<select class="t" id="cfg-personality-style"><option value=""' + (!current.interactionStyle ? ' selected' : '') + '>' + tr("未设置", "Not set") + '</option>';
+  P.STYLES.forEach(function (styleId) {
+    html += '<option value="' + styleId + '"' + (current.interactionStyle === styleId ? ' selected' : '') + '>' + P.styleLabel(styleId) + '</option>';
+  });
+  html += '</select></div>'
+    + '<input class="t" type="text" id="cfg-personality-note" maxlength="100" placeholder="' + tr("一句话补充（如：只对运维结论较真）", "One-line note (e.g. only argues about ops conclusions)") + '" value="' + esc(current.note || '') + '">'
+    + '<label class="cfg-check"><input type="checkbox" id="cfg-personality-injection"' + (current.injection === false ? '' : ' checked') + '> '
+    + tr("注入到这个 Bot 的对话提示词", "Inject into this Bot's chat prompt") + '</label>'
+    + '<div class="cfg-note">' + tr("性格标签会显示在 Bot 健康中心；开启注入后按风格给出行为指令（如反驳型会主动提出质疑）。", "Personality labels appear in the Bot health center; when injection is on, each style adds its own behavior directive (e.g. challengers raise objections).") + '</div></div>';
+  return html;
+}
+
 function renderConfig(){
   if(bridge&&typeof bridge.nodeGet==='function'&&nodeInfo&&!nodeInfo.nodesLoaded&&!nodeInfo.nodesLoading)loadNodeCatalog(undefined,{quiet:true});
   if(bridge&&typeof bridge.nodeExecutionStatus==='function'&&nodeInfo&&!nodeInfo.execution&&!nodeInfo.executionLoading)loadNodeExecution().catch(function(){});
@@ -6912,6 +6939,7 @@ function renderConfig(){
     + '<div class="primary-setting"><span class="cfg-note" style="margin:0;flex:1">'+(b.id===state.primaryBotId?tr("当前是主 bot，已置顶。", "This is the Main Bot, pinned to the top."):tr("主 bot 负责组织与派单。", "The Main Bot organizes work and delegates tasks."))+'</span><button class="btn" id="cfg-primary"'+(b.id===state.primaryBotId?' disabled':'')+(">" + tr("设为主 bot", "Set as Main Bot") + "</button></div></div>")
     + ("<div class=\"cfg-section\"><div class=\"cfg-title\" id=\"cfg-persona-label\">" + tr("人设（系统提示词）", "Persona (system prompt)") + "</div>")
     + ("<textarea class=\"t\" id=\"cfg-persona\" aria-labelledby=\"cfg-persona-label\" placeholder=\"" + tr("用一段话描述这个机器人是谁、怎么说话、边界是什么", "Describe who this Bot is, how it communicates, and its boundaries") + "\">")+esc(b.persona)+'</textarea></div>'
+    + personalitySectionHtml(b)
     + ("<div class=\"cfg-section\""+(aguiBot?' hidden':'')+"><div class=\"cfg-title\">" + tr("生成参数", "Generation parameters") + "</div>")
     + ("<label class=\"f\" for=\"cfg-temp\">" + tr("随机度 temperature：", "Temperature: ") + "<b id=\"temp-val\" aria-hidden=\"true\">")+esc(b.temperature)+'</b></label>'
     + '<input type="range" id="cfg-temp" min="0" max="1" step="0.1" value="'+esc(b.temperature)+'"></div>'
@@ -7055,6 +7083,34 @@ function renderConfig(){
   $('#cfg-persona').addEventListener('input', function(e){
     b.persona = e.target.value; save(); renderHeader();
   });
+  // Personality annotation: selects + note + injection toggle, saved through
+  // the same fail-closed normalizer the host uses at read time.
+  (function(){
+    if (!window.OpenBotPersonality) return;
+    var mbti=$('#cfg-personality-mbti'), style=$('#cfg-personality-style'),
+        note=$('#cfg-personality-note'), inject=$('#cfg-personality-injection');
+    function readPersonality(){
+      var current = window.OpenBotPersonality.normalizePersonality(b.personality) || {};
+      return {
+        mbti: mbti ? mbti.value : null,
+        interactionStyle: style ? style.value : null,
+        note: note ? note.value : '',
+        injection: inject ? inject.checked : true,
+        updatedAt: Date.now(),
+        schema: 1, source: 'manual',
+        _previous: current.updatedAt || 0,
+      };
+    }
+    function savePersonality(){
+      var next = window.OpenBotPersonality.normalizePersonality(readPersonality());
+      if (next) b.personality = next; else delete b.personality;
+      save();
+    }
+    if (mbti) mbti.addEventListener('change', savePersonality);
+    if (style) style.addEventListener('change', savePersonality);
+    if (note) note.addEventListener('change', savePersonality);
+    if (inject) inject.addEventListener('change', savePersonality);
+  })();
   var capabilityBox = $('#computer-capabilities');
   var browserChoice = $('#native-browser-choice');
   var computerMode = $('#native-computer-mode');

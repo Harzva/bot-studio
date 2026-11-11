@@ -115,6 +115,14 @@ contextBridge.exposeInMainWorld('grokbot', {
 
   botDashboardSnapshot: (request) => ipcRenderer.invoke('bot-dashboard:snapshot', request || {}),
   botHealthSnapshot: () => ipcRenderer.invoke('bot-health:snapshot'),
+  botHealthHistory: (input) => ipcRenderer.invoke('bot-health:history', input || {}),
+  botHealthProviders: () => ipcRenderer.invoke('bot-health:providers'),
+  botHealthHarness: () => ipcRenderer.invoke('bot-health:harness'),
+  botHealthAgentProjection: () => ipcRenderer.invoke('bot-health:agent-projection'),
+  botHealthSuggestions: (input) => ipcRenderer.invoke('bot-health:suggestions', input || {}),
+  botHealthSuggestionAdopt: (input) => ipcRenderer.invoke('bot-health:suggestion-adopt', input || {}),
+  botHealthSchedulerState: () => ipcRenderer.invoke('bot-health:scheduler-state'),
+  botHealthSchedulerConfigure: (input) => ipcRenderer.invoke('bot-health:scheduler-configure', input || {}),
   botHealthCheck: (botId, options) => ipcRenderer.invoke('bot-health:check', {
     botId, force: Boolean(options && options.force === true),
   }),

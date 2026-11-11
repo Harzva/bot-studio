@@ -482,3 +482,11 @@
     background-color:var(--mac-inset,var(--bg-hover));
   }
 }
+
+/* Personality annotation (manual MBTI tag + interaction style) */
+#config-panel .cfg-personality-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+#config-panel .cfg-personality-row .f{flex:0 0 auto;margin:0}
+#config-panel .cfg-personality-row select.t{flex:1 1 150px;min-width:130px}
+#config-panel #cfg-personality-note{margin-bottom:10px}
+#config-panel .cfg-check{display:flex;align-items:center;gap:6px;margin:2px 0 6px;font-size:12px;color:var(--text-2,#51515a)}
+#config-panel .cfg-check input[type="checkbox"]{width:14px;height:14px;margin:0}

@@ -86,7 +86,7 @@ function writeState() {
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({
     activeProfileId: 'good',
     profiles: [
-      { id: 'good', name: 'Local good', baseUrl: base, apiKey: GOOD_KEY, model: 'health-test' },
+      { id: 'good', name: 'Local good', baseUrl: base, apiKey: GOOD_KEY, model: 'unused-health-model' },
       { id: 'bad', name: 'Local bad', baseUrl: base, apiKey: BAD_KEY, model: 'health-test' },
       { id: 'rate', name: 'Local rate limited', baseUrl: base, apiKey: RATE_KEY, model: 'health-test' },
       { id: 'blank', name: 'Unconfigured', baseUrl: '', apiKey: '', model: '' },
@@ -100,6 +100,7 @@ function writeState() {
   const bots = [
     bot('health_ok', '健康样例', {
       providerId: 'good', model: 'health-test',
+      personality: { schema: 1, source: 'manual', mbti: 'INTJ', interactionStyle: 'challenger', note: '只对结论较真', injection: true, updatedAt: 1700000000000 },
       messages: [
         { id: 'm1', role: 'user', content: '你好', ts: nowTs - 3000 },
         {
@@ -115,6 +116,7 @@ function writeState() {
     }),
     bot('health_twin', '共享样例', {
       providerId: 'good', model: 'health-test',
+      personality: { schema: 1, source: 'manual', mbti: 'ENFP', interactionStyle: 'supporter', note: '', injection: false, updatedAt: 1700000000000 },
       messages: [
         { id: 't1', role: 'user', content: '1', ts: nowTs - 5000 },
         { id: 't2', role: 'bot', content: 'r1', ts: nowTs - 4800, usage: { prompt_tokens: 20000, completion_tokens: 2200, total_tokens: 22200 } },
@@ -313,6 +315,29 @@ async function waitForSettled() {
   check('未检测时模型分数为空且不预约付费请求',
     await page.locator('.ob-health-layer[data-layer="model"] .ob-health-layer-score')
       .evaluateAll((nodes) => nodes.every((node) => node.textContent.trim() === '—')) && providerCalls.size === 0);
+  await page.waitForFunction(() => {
+    const toggle = document.querySelector('#ob-health-scheduler-toggle');
+    return toggle && toggle.disabled === false;
+  });
+  check('自动检测默认关闭且开启前不发出模型请求',
+    !(await page.locator('#ob-health-scheduler-toggle').isChecked())
+    && (await page.locator('.ob-health-scheduler-status').innerText()).includes('已关闭') && providerCalls.size === 0);
+  await page.click('#ob-health-scheduler-toggle');
+  await page.waitForFunction(() => {
+    const toggle = document.querySelector('#ob-health-scheduler-toggle');
+    return toggle && toggle.checked === true && toggle.disabled === false;
+  });
+  check('显式开启后展示费用提示与每日预算，且不会立即探测',
+    (await page.locator('.ob-health-scheduler-warn').innerText()).includes('可能产生费用')
+    && (await page.locator('.ob-health-scheduler-status').innerText()).includes('今日 0/6')
+    && providerCalls.size === 0);
+  await page.click('#ob-health-scheduler-toggle');
+  await page.waitForFunction(() => {
+    const toggle = document.querySelector('#ob-health-scheduler-toggle');
+    return toggle && toggle.checked === false && toggle.disabled === false;
+  });
+  check('关闭自动检测后回到零自动请求状态',
+    (await page.locator('.ob-health-scheduler-status').innerText()).includes('已关闭') && providerCalls.size === 0);
   check('1440 宽度使用三列网格', await page.locator('.ob-health-grid').evaluate((node) =>
     getComputedStyle(node).gridTemplateColumns.split(' ').length >= 3));
   await page.screenshot({ path: path.join(out, 'health-unchecked.png') });
@@ -409,9 +434,56 @@ async function waitForSettled() {
   await page.waitForTimeout(900);
   check('单个 Bot 可强制重试', (providerCalls.get('Bearer ' + RATE_KEY) || 0) === rateCalls + 2);
 
+  // ---- Health Center 2.0: Harness / provider·model tabs. ----
+  await page.click('.ob-health-tab[data-tab="harness"]');
+  await page.waitForSelector('.ob-health-harness');
+  check('Harness Tab 按真实执行器分组并显示成员 Bot',
+    await page.locator('.ob-health-harness').count() >= 2
+    && await page.locator('.ob-health-harness[data-harness="dsh"]').count() === 1
+    && await page.locator('.ob-health-harness[data-harness="agent:codex"]').count() === 1
+    && (await page.locator('.ob-health-harness[data-harness="dsh"] .ob-health-botchip').count()) >= 5);
+  check('未自检的原生 Harness 保持“未知”而不是伪造通过',
+    (await page.locator('.ob-health-harness[data-harness="agent:codex"] .ob-health-lamptext').innerText()).includes('未知'));
+  check('非 BOT Tab 隐藏 Bot 专用检测与筛选工具条',
+    await page.locator('.ob-health-toolbar').isHidden()
+    && await page.locator('.ob-health-controls').isHidden());
+  await page.screenshot({ path: path.join(out, 'health-harness-tab-light.png') });
+
+  await page.click('.ob-health-tab[data-tab="providers"]');
+  await page.waitForSelector('.ob-health-provider');
+  check('供应商 Tab 按配置列出全部供应商且含未使用模型',
+    await page.locator('.ob-health-provider').count() === 4
+    && (await page.locator('.ob-health-provider[data-provider-id="good"]').innerText()).includes('unused-health-model'));
+  check('供应商视图不显示任何 API Key 明文',
+    !(await page.locator('#ob-health-dialog').innerText()).includes(GOOD_KEY)
+    && !(await page.locator('#ob-health-dialog').innerText()).includes(BAD_KEY));
+  await page.click('.ob-health-provider[data-provider-id="good"]');
+  await page.waitForSelector('.ob-health-modelrow');
+  check('供应商下钻以“未观测”诚实标注未被 Bot 使用的模型',
+    await page.locator('.ob-health-modelrow').count() === 2
+    && (await page.locator('.ob-health-modelrow').filter({ hasText: 'unused-health-model' }).innerText()).includes('未观测'));
+  await page.screenshot({ path: path.join(out, 'health-provider-drill-light.png') });
+  await page.click('.ob-health-tab[data-tab="bots"]');
+  await page.waitForSelector('.ob-health-card');
+
   await page.mouse.move(200, 300);
   await page.screenshot({ path: path.join(out, 'health-expanded-light.png') });
-  await rowOf('health_ok').locator('.ob-health-expand').click();
+  await rowOf('health_ok').locator('.ob-health-card-advice').click();
+  await page.waitForFunction(() => {
+    const rows = [...document.querySelectorAll('[data-trend-for="health_ok"] .ob-health-trendsummary')];
+    return rows.length === 3 && rows.every((node) => node.textContent && !node.textContent.includes('正在读取'));
+  }, null, { timeout: 15000 });
+  await page.waitForSelector('[data-suggestions-for="health_ok"] .ob-health-suggestion');
+  check('Bot 详情展示 72 小时健康趋势且样本不足时明确说明',
+    await page.locator('[data-trend-for="health_ok"] .ob-health-spark').count() === 3
+    && (await page.locator('[data-trend-for="health_ok"]').innerText()).includes('采样'));
+  check('Bot 详情展示规则引擎建议卡片并支持显式采纳',
+    await page.locator('[data-suggestions-for="health_ok"] .ob-health-suggestion').count() >= 1);
+  await page.click('[data-suggestions-for="health_ok"] .ob-health-adopt');
+  check('点击采纳后按钮变为已采纳且不可重复提交',
+    await page.locator('[data-suggestions-for="health_ok"] .ob-health-adopt').isDisabled()
+    && (await page.locator('[data-suggestions-for="health_ok"] .ob-health-adopt').innerText()).includes('已采纳'));
+  await page.screenshot({ path: path.join(out, 'health-detail-trend-suggestions-light.png') });
   await page.click('.ob-health-sort[data-sort="tokens"]');
   await page.screenshot({ path: path.join(out, 'health-tokens-sort-light.png') });
   await page.click('.ob-health-sort[data-sort="status"]');
@@ -441,6 +513,29 @@ async function waitForSettled() {
       (row.querySelector('.ob-health-officepresence')?.textContent || '').length > 0)));
   check('列表空间列在无组织空间数据时显示占位符不伪造归属',
     (await page.locator('.ob-health-listrow[data-bot-id="health_ok"] .ob-health-cell-spaces').innerText()).trim() === '—');
+  check('列表性格列显示人工标注徽章且未标注显示占位符',
+    (await page.locator('.ob-health-listrow[data-bot-id="health_ok"] .ob-health-cell-traits').innerText()).includes('INTJ')
+    && (await page.locator('.ob-health-listrow[data-bot-id="health_ok"] .ob-health-cell-traits').innerText()).includes('反驳型')
+    && (await page.locator('.ob-health-listrow[data-bot-id="health_twin"] .ob-health-cell-traits').innerText()).includes('捧场型')
+    && (await page.locator('.ob-health-listrow[data-bot-id="health_cli"] .ob-health-cell-traits').innerText()).trim() === '—');
+  await page.click('#ob-health-dialog .ob-health-view[data-view="cards"]');
+  await page.waitForSelector('.ob-health-card');
+  check('卡片视图显示 MBTI 徽章与风格彩色 chip 且注释为人工标注',
+    await page.locator('.ob-health-card[data-bot-id="health_ok"] .ob-health-mbti').evaluate((node) => node.textContent.trim() === 'INTJ')
+    && (await page.locator('.ob-health-card[data-bot-id="health_ok"] .ob-health-stylechip').innerText()).includes('反驳型')
+    && ((await page.locator('.ob-health-card[data-bot-id="health_ok"] .ob-health-badges').getAttribute('title')) || '').includes('人工标注'));
+  await page.click('.ob-health-filter[data-filter="challenger"]');
+  check('交互风格筛选只留反驳型 Bot 且其余走未标注占位',
+    await page.locator('.ob-health-card').count() === 1
+    && await page.locator('.ob-health-card[data-bot-id="health_ok"]').isVisible());
+  await page.click('.ob-health-filter[data-filter="unlabeled"]');
+  check('未标注筛选排除已标注 Bot',
+    await page.locator('.ob-health-card').count() === 5
+    && !(await page.locator('.ob-health-card[data-bot-id="health_ok"]').isVisible())
+    && !(await page.locator('.ob-health-card[data-bot-id="health_twin"]').isVisible()));
+  await page.click('.ob-health-filter[data-filter="all"]');
+  await page.click('#ob-health-dialog .ob-health-view[data-view="list"]');
+  await page.waitForSelector('.ob-health-listrow');
   await page.click('.ob-health-listcol.is-sortable[data-col="tokens"]');
   check('点击 Token 列头按 Token 最多排序并标记 aria-sort',
     await page.locator('.ob-health-listrow').nth(0).getAttribute('data-bot-id') === 'health_twin'

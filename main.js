@@ -135,6 +135,9 @@ const botDirectoryContext = require('./src/bot-directory-context');
 const delegation = require('./src/delegation');
 const crypto = require('crypto');
 const { readJson, writeJson, validBotId } = require('./src/persistence');
+const botSuggestions = require('./src/bot-suggestions');
+const { providerViews, harnessViews, agentProjection } = require('./src/bot-health-views');
+const { BotHealthScheduler } = require('./src/bot-health-scheduler');
 const { selectDataDirectory } = require('./src/migration');
 const { mergeTaskResults } = require('./src/state');
 const { nextPermissionRevision } = require('./src/bot-permissions');
@@ -583,6 +586,9 @@ const taskActivityEntries = new Map();
 let actionLedger = null;
 let runtimeHealth = null;
 let botHealthCenter = null;
+let botHealthHistory = null;
+let botHealthScheduler = null;
+let botSuggestionCooldowns = new Map();
 let desktopCompanion = null;
 let hardwareManager = null;
 let hardwareRuntime = null;
@@ -2824,7 +2830,51 @@ async function probeBotHarness(bot) {
   }
 }
 
-async function checkBotHealth(botId, { signal, force = false } = {}) {
+// History records a three-layer status sample after each real check. Mapping a
+// health layer to ok/degraded/down follows the same weakest-layer vocabulary
+// as the health center; write failures are absorbed by the history module.
+function recordBotHealthHistory(botId, health, meta = {}) {
+  if (!botHealthHistory || !health) return;
+  // A skipped receipt is the previous evidence, not a new observation; writing
+  // it with a fresh timestamp would make the trend claim a probe that never ran.
+  if (health.skipped === true) return;
+  const source = ['scheduled', 'proactive', 'manual', 'traffic'].includes(meta.source) ? meta.source : 'manual';
+  const triggerReason = typeof meta.triggerReason === 'string' && meta.triggerReason
+    ? meta.triggerReason.slice(0, 120) : 'manual-check';
+  const layerStatus = (id) => {
+    const layer = health.layers && health.layers[id];
+    const status = layer && layer.status;
+    if (status === 'healthy') return 'ok';
+    if (status === 'degraded') return 'degraded';
+    if (status === 'unhealthy') return 'down';
+    return 'unknown';
+  };
+  const detailOf = (id) => {
+    const layer = health.layers && health.layers[id];
+    const code = layer && layer.detailCode;
+    return typeof code === 'string' && /^[a-z0-9_]{1,24}$/.test(code)
+      ? (code === 'api_error' && layer && Number(layer.httpStatus) >= 100 ? 'http_' + Math.trunc(layer.httpStatus / 100) + 'xx' : code)
+      : null;
+  };
+  const samples = [
+    { botId, layer: 'binding', status: layerStatus('bot'), errorClass: detailOf('bot') },
+    { botId, layer: 'harness', status: layerStatus('harness'), errorClass: detailOf('harness') },
+    { botId, layer: 'model', status: layerStatus('model'), errorClass: detailOf('model') },
+  ];
+  const hello = (health.checks || []).find((row) => row && row.id === 'hello');
+  const latencyMs = hello && Number.isFinite(hello.ms) && hello.ms >= 0 ? Math.round(hello.ms) : null;
+  for (const sample of samples) {
+    botHealthHistory.record({
+      ...sample,
+      latencyMs,
+      modelIdentityKey: typeof health.identityKey === 'string' ? health.identityKey : '',
+      source,
+      triggerReason,
+    });
+  }
+}
+
+async function checkBotHealth(botId, { signal, force = false, source = 'manual', triggerReason = 'manual-check' } = {}) {
   if (!botHealthCenter) return { ok: false, message: '健康中心尚未初始化' };
   const bot = (currentState.bots || []).find((row) => row && row.id === botId);
   if (!bot) return { ok: false, message: '找不到这个机器人' };
@@ -2840,6 +2890,7 @@ async function checkBotHealth(botId, { signal, force = false } = {}) {
       signal,
       force,
     });
+    recordBotHealthHistory(botId, health, { source, triggerReason });
     return { ok: health.status === 'healthy', external: described.external !== false, health, message: described.detailCode };
   }
   const eff = config.effective(bot.providerId);
@@ -2851,7 +2902,29 @@ async function checkBotHealth(botId, { signal, force = false } = {}) {
       maxTokens: options.maxTokens, messages: options.messages, tools: options.tools, signal: options.signal })
     : async () => { throw Object.assign(new Error('模型未就绪'), { code: identity.apiKey ? 'INVALID_RESPONSE' : 'NO_KEY' }); };
   const health = await botHealthCenter.check(bot, { identity, chat, wiring, binding, signal, force });
+  recordBotHealthHistory(botId, health, { source, triggerReason });
   return { ok: health.status === 'healthy', health };
+}
+
+// One read model shared by the snapshot, history, suggestions and agent
+// projection. It reads local telemetry only; no provider request is made here.
+async function buildBotHealthRows() {
+  if (!botHealthCenter) return [];
+  const activitySnap = botActivityLedger ? await botActivityLedger.snapshot() : null;
+  const callSnap = botCallStats ? botCallStats.snapshot() : null;
+  const meetingsFile = path.join(app.getPath('userData'), 'meetings', 'meetings.json');
+  const meetingsSnap = fs.existsSync(meetingsFile)
+    ? readJson(meetingsFile, { meetings: [] }, (d) => Boolean(d) && Array.isArray(d.meetings)).value.meetings
+    : [];
+  return botHealthCenter.rows(currentState.bots, botHealthDescribe, {
+    activityRecords: Array.isArray(activitySnap?.records) ? activitySnap.records : [],
+    toolRuns: Array.isArray(toolHistory?.data?.runs) ? toolHistory.data.runs : [],
+    callStats: callSnap,
+    groups: Array.isArray(currentState.groups) ? currentState.groups : [],
+    meetings: meetingsSnap,
+    tasks: workbenchTasks(),
+    organization: readExistingDashboardOrganization(app.getPath('userData'), currentState),
+  });
 }
 
 const executionTarget = value => Object.fromEntries(['hostId', 'screenDriverId']
@@ -6178,23 +6251,125 @@ function registerIpc() {
   }));
   handle('agents:health', (_event, botId) => inspectBotHealth(botId));
   handle('agents:health-check', (_event, botId) => trackExecution(inspectBotHealth(botId, true)));
+  // Health history (trend/incidents) and provider·model route views for the
+  // health center 2.0 tabs. Read-only projections; identities never carry raw
+  // credentials and unprobed models report unknown rather than a guess.
+  handle('bot-health:history', (_event, input) => {
+    if (!botHealthHistory) return { ok: false, message: '健康历史尚未初始化' };
+    const query = input && typeof input === 'object' ? input : {};
+    const botId = typeof query.botId === 'string' ? query.botId : '';
+    if (!validBotId(botId) || !(currentState.bots || []).some((bot) => bot && bot.id === botId)) {
+      return { ok: false, message: '缺少或无效的 botId' };
+    }
+    const layers = ['binding', 'harness', 'model'];
+    const out = { ok: true, at: Date.now(), warning: botHealthHistory.warning || '', layers: {} };
+    for (const layer of layers) {
+      out.layers[layer] = {
+        trend: botHealthHistory.trend(botId, layer, { hours: Number.isFinite(query.hours) ? query.hours : 72 }),
+        summary: botHealthHistory.summary(botId, layer),
+        incidents: botHealthHistory.incidents(botId, layer).slice(-5),
+      };
+    }
+    return out;
+  });
+  handle('bot-health:providers', async () => {
+    if (!botHealthCenter || !config) return { ok: false, message: '健康中心尚未初始化' };
+    const view = config.view();
+    const providers = providerViews({
+      profiles: Array.isArray(view.profiles) ? view.profiles : [],
+      bots: Array.isArray(currentState.bots) ? currentState.bots : [],
+      describe: botHealthDescribe,
+      inspect: (identity) => botHealthCenter.inspect(identity),
+    });
+    return { ok: true, at: Date.now(), providers };
+  });
+  handle('bot-health:harness', async () => {
+    const rows = await buildBotHealthRows();
+    return { ok: true, at: Date.now(), harnesses: harnessViews(rows) };
+  });
+  handle('bot-health:agent-projection', async () => {
+    if (!botHealthHistory) return { ok: false, message: '健康历史尚未初始化' };
+    const rows = await buildBotHealthRows();
+    return {
+      ok: true,
+      schemaVersion: 1,
+      at: Date.now(),
+      bots: agentProjection({
+        rows,
+        now: Date.now(),
+        history: (botId, layer) => ({
+          summary: botHealthHistory.summary(botId, layer),
+        }),
+      }),
+    };
+  });
+  handle('bot-health:suggestions', async (_event, input) => {
+    if (!botHealthCenter || !botHealthHistory) return { ok: false, message: '健康中心尚未初始化' };
+    const query = input && typeof input === 'object' ? input : {};
+    const requested = typeof query.botId === 'string' ? query.botId : '';
+    if (requested && !validBotId(requested)) return { ok: false, message: '无效的 botId' };
+    const rows = await buildBotHealthRows();
+    const targets = requested ? rows.filter((row) => row.id === requested) : rows;
+    if (requested && !targets.length) return { ok: false, message: '找不到这个 Bot' };
+    const incidentList = (botId) => {
+      const all = [];
+      for (const layer of ['binding', 'harness', 'model']) {
+        for (const incident of botHealthHistory.incidents(botId, layer)) all.push({ ...incident, layer });
+      }
+      return all.sort((a, b) => a.startedAt - b.startedAt).slice(-20);
+    };
+    const results = targets.map((row) => {
+      const modelSummary = botHealthHistory.summary(row.id, 'model');
+      const partnerId = row.usage && row.usage.topPartner && row.usage.topPartner.botId;
+      const evaluated = botSuggestions.evaluateBot({
+        bot: { id: row.id, name: row.name },
+        health: row,
+        usage: row.usage,
+        personality: row.personality,
+        history: {
+          model: modelSummary,
+          incidents: incidentList(row.id),
+          partnerIncidents: partnerId && validBotId(partnerId) ? incidentList(partnerId) : [],
+        },
+        now: Date.now(),
+      }, { cooldowns: botSuggestionCooldowns });
+      return {
+        botId: row.id,
+        name: row.name,
+        catalogVersion: evaluated.catalogVersion,
+        suggestions: evaluated.suggestions,
+        suppressed: evaluated.suppressed,
+      };
+    });
+    return { ok: true, at: Date.now(), bots: results };
+  });
+  handle('bot-health:suggestion-adopt', (_event, input) => {
+    const query = input && typeof input === 'object' ? input : {};
+    const botId = typeof query.botId === 'string' ? query.botId : '';
+    const intentId = typeof query.intentId === 'string' ? query.intentId : '';
+    if (!validBotId(botId) || !botSuggestions.INTENTS.includes(intentId)) {
+      return { ok: false, message: '无效的采纳参数' };
+    }
+    botSuggestionCooldowns.set(botId + ':' + intentId, Date.now());
+    try {
+      const entries = Object.fromEntries([...botSuggestionCooldowns.entries()].slice(-500));
+      writeJson(path.join(app.getPath('userData'), 'bot-health-suggestions.json'), { version: 1, cooldowns: entries });
+    } catch (_) {}
+    return { ok: true, at: Date.now() };
+  });
+  // Auto-probe scheduler. Disabled by default; enabling it is the explicit
+  // user approval to make small real model requests on a fixed cadence.
+  handle('bot-health:scheduler-state', () => botHealthScheduler
+    ? botHealthScheduler.publicState()
+    : { ok: false, message: '自动检测尚未初始化' });
+  handle('bot-health:scheduler-configure', (_event, input) => {
+    if (!botHealthScheduler) return { ok: false, message: '自动检测尚未初始化' };
+    if (profileWriteBlocked || executionClosing) return { ok: false, message: '当前资料只读或应用正在退出，不能修改自动检测。' };
+    return botHealthScheduler.configure(input && typeof input === 'object' ? input : {});
+  });
   handle('bot-health:snapshot', async () => {
     if (!botHealthCenter) return { ok: false, message: '健康中心尚未初始化' };
-    const activitySnap = botActivityLedger ? await botActivityLedger.snapshot() : null;
-    const callSnap = botCallStats ? botCallStats.snapshot() : null;
-    const meetingsFile = path.join(app.getPath('userData'), 'meetings', 'meetings.json');
-    const meetingsSnap = fs.existsSync(meetingsFile)
-      ? readJson(meetingsFile, { meetings: [] }, (d) => Boolean(d) && Array.isArray(d.meetings)).value.meetings
-      : [];
-    const rows = botHealthCenter.rows(currentState.bots, botHealthDescribe, {
-      activityRecords: Array.isArray(activitySnap?.records) ? activitySnap.records : [],
-      toolRuns: Array.isArray(toolHistory?.data?.runs) ? toolHistory.data.runs : [],
-      callStats: callSnap,
-      groups: Array.isArray(currentState.groups) ? currentState.groups : [],
-      meetings: meetingsSnap,
-      tasks: workbenchTasks(),
-      organization: readExistingDashboardOrganization(app.getPath('userData'), currentState),
-    });
+    const rows = await buildBotHealthRows();
     return { ok: true, at: Date.now(), warning: botHealthCenter.warning || '', rows };
   });
   handle('bot-health:check', (_event, input) => {
@@ -8233,6 +8408,28 @@ app.whenReady().then(async () => {
   actionLedger = new ActionLedger(app.getPath('userData'));
   runtimeHealth = new AgentHealth(app.getPath('userData'));
   botHealthCenter = new BotHealthCenter(app.getPath('userData'));
+  botHealthHistory = new (require('./src/bot-health-history').openBotHealthHistory)(app.getPath('userData'));
+  try {
+    const saved = readJson(path.join(app.getPath('userData'), 'bot-health-suggestions.json'),
+      { version: 1, cooldowns: {} }, (doc) => Boolean(doc) && doc.version === 1 &&
+        doc.cooldowns && typeof doc.cooldowns === 'object' && !Array.isArray(doc.cooldowns));
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    botSuggestionCooldowns = new Map(Object.entries(saved.value.cooldowns || {})
+      .filter(([, at]) => Number.isFinite(at) && at >= cutoff));
+  } catch (_) { botSuggestionCooldowns = new Map(); }
+  botHealthScheduler = new BotHealthScheduler({
+    dir: app.getPath('userData'),
+    listBots: async () => (profileWriteBlocked || executionClosing ? [] : buildBotHealthRows()),
+    checkBot: item => {
+      if (profileWriteBlocked || executionClosing) {
+        throw Object.assign(new Error('应用正在退出或资料只读，自动检测已停止'), { code: 'EXECUTION_CLOSED' });
+      }
+      return checkBotHealth(item.botId, {
+        force: false, source: item.source, triggerReason: item.triggerReason,
+      });
+    },
+  });
+  if (botHealthScheduler.warning) console.warn(botHealthScheduler.warning);
   let prev;
   try { prev = store.load(); }
   catch (error) {
@@ -8830,6 +9027,7 @@ app.whenReady().then(async () => {
   buildMenu();
   reportStartupProgress({ phase: 'ready', title: '正在打开 OpenBot', detail: '加载会话、Bot 与布局' });
   createWindow();
+  botHealthScheduler?.start();
   desktopCompanion.restore();
   // The owner CLI bridge is a convenience entry: desktop stays fully usable
   // if it cannot start, and the reason is logged for diagnosis.
@@ -8862,6 +9060,7 @@ app.on('before-quit', (event) => {
   if (shutdownStarted) return;
   shutdownStarted = true;
   executionClosing = true;
+  botHealthScheduler?.stop();
   dshHubProtocol?.dispose();
   if (win && !win.isDestroyed()) invalidateDshHubOwner(win.webContents, win.webContents.id);
   const replySpeechCleanup = replySpeechHost?.dispose();

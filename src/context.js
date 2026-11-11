@@ -11,9 +11,9 @@
  * 用法（浏览器）：<script src="../src/context.js"> → window.GrokContext
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./bot-directory-context'), require('./personal-memory'));
-  else root.GrokContext = factory(root.OpenBotDirectoryContext);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (directoryContext, personalMemory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./bot-directory-context'), require('./personal-memory'), require('../renderer/openbot-personality'));
+  else root.GrokContext = factory(root.OpenBotDirectoryContext, root.PersonalMemory, root.OpenBotPersonality);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (directoryContext, personalMemory, OpenBotPersonality) {
   'use strict';
 
   // Default user-facing prose, shared by chats, dispatch and meetings. Stored
@@ -256,6 +256,14 @@
       title: '人设卡',
       desc: persona ? '系统提示词：这个 bot 是谁、怎么说话' : '没写人设，用默认兜底',
       text: persona || '你是一个 AI 助手。保持人格一致，回答简洁、准确；不确定的事直说。'
+    });
+    var personalityBlock = OpenBotPersonality && typeof OpenBotPersonality.promptBlock === 'function'
+      ? OpenBotPersonality.promptBlock(bot && bot.personality) : '';
+    if (personalityBlock) parts.push({
+      key: 'personality',
+      title: '性格标注',
+      desc: '人工标注的 MBTI 标签与交互风格行为指令；不是测评结果',
+      text: personalityBlock
     });
     parts.push({
       key: 'responseStyle',

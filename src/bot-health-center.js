@@ -11,6 +11,7 @@ const { readJson, writeJson } = require('./persistence');
 const { readAccounting, normalizeUsage } = require('./usage-accounting');
 const { activityId } = require('./bot-activity-host');
 const { normalizeOrganization } = require('./organization-scopes');
+const OpenBotPersonality = require('../renderer/openbot-personality');
 
 const ACTIVITY_SOURCES = Object.freeze(['chat', 'task', 'space', 'meeting', 'agent', 'feishu', 'telegram', 'wechat']);
 const MAX_SPACES = 100;
@@ -123,6 +124,19 @@ function topSpacesOf(spacesByBot, botId) {
       role: space.role,
     })),
     spaceCount: all.length,
+  };
+}
+
+// Manually annotated personality, normalized and bounded for display. Garbage
+// in the stored record degrades to null instead of showing invented labels.
+function displayPersonality(raw) {
+  const clean = OpenBotPersonality.normalizePersonality(raw);
+  if (!clean) return null;
+  return {
+    mbti: clean.mbti,
+    interactionStyle: clean.interactionStyle,
+    note: clean.note,
+    updatedAt: clean.updatedAt || null,
   };
 }
 
@@ -848,6 +862,7 @@ class BotHealthCenter {
         cooling: Boolean(health.cooling),
         sharedWith: health.identityKey ? counts.get(health.identityKey) || 1 : 1,
         usage: summarizeBotUsage(bot, usageIndex),
+        personality: displayPersonality(bot.personality),
       });
     }
     for (const row of rows) row.sharedWith = row.identityKey ? counts.get(row.identityKey) || 1 : 1;

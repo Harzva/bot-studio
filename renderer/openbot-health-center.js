@@ -82,6 +82,7 @@
     { id: 'unverified', label: tr('未验证', 'Unverified') },
     { id: 'cooling', label: tr('冷却中', 'Cooling') },
   ];
+  var STYLE_FILTER_IDS = ['challenger', 'builder', 'neutral', 'supporter', 'unlabeled'];
   var SORTS = [
     { id: 'status', label: tr('异常优先', 'Issues first') },
     { id: 'tokens', label: tr('Token 最多', 'Most tokens') },
@@ -94,6 +95,93 @@
     { id: 'list', label: tr('列表', 'List') },
   ];
   var VIEW_KEY = 'ob-health-view';
+  var TAB_KEY = 'ob-health-tab';
+  var TABS = [
+    { id: 'bots', label: tr('BOT', 'BOTS') },
+    { id: 'harness', label: tr('Harness', 'HARNESS') },
+    { id: 'providers', label: tr('供应商·模型', 'PROVIDERS') },
+  ];
+
+  function initialTab() {
+    try { return window.localStorage && TABS.some((tab) => tab.id === window.localStorage.getItem(TAB_KEY))
+      ? window.localStorage.getItem(TAB_KEY) : 'bots'; }
+    catch (_) { return 'bots'; }
+  }
+
+  function persistTab() {
+    try { if (window.localStorage) window.localStorage.setItem(TAB_KEY, state.tab); } catch (_) {}
+  }
+
+  var LAMP_LABEL = {
+    ok: tr('正常', 'OK'),
+    warn: tr('待改善', 'Degraded'),
+    bad: tr('异常', 'Unhealthy'),
+    unknown: tr('未知', 'Unknown'),
+  };
+
+  function lampOfStatus(status) {
+    if (status === 'healthy') return 'ok';
+    if (status === 'degraded' || status === 'stale') return 'warn';
+    if (status === 'unhealthy') return 'bad';
+    return 'unknown';
+  }
+
+  function providerLamp(provider) {
+    if (!provider || !Array.isArray(provider.models) || !provider.models.length) return 'unknown';
+    var lamps = provider.models.map(function (model) {
+      if (!model || !model.status || model.status === 'unprobed') return 'unknown';
+      return lampOfStatus(model.status === 'healthy' ? 'healthy' : model.status);
+    });
+    if (lamps.indexOf('bad') >= 0) return 'bad';
+    if (lamps.indexOf('warn') >= 0) return 'warn';
+    if (lamps.indexOf('ok') >= 0) return 'ok';
+    return 'unknown';
+  }
+
+  function tabCount(id) {
+    if (id === 'bots') {
+      return state.rows.filter(function (row) {
+        return ['unhealthy', 'degraded', 'unverified'].indexOf(baseStatus(row)) >= 0 || row.status === 'stale';
+      }).length;
+    }
+    if (id === 'harness') {
+      return (state.harnesses || []).filter(function (row) { return row.lamp === 'bad' || row.lamp === 'warn'; }).length;
+    }
+    return (state.providers || []).filter(function (row) { return providerLamp(row) === 'bad' || providerLamp(row) === 'warn'; }).length;
+  }
+
+  function renderTabs() {
+    if (!dom.tabs) return;
+    dom.tabs.textContent = '';
+    if (dom.body) dom.body.setAttribute('aria-labelledby', 'ob-health-tab-' + state.tab);
+    TABS.forEach(function (tab) {
+      var node = button(tab.label, 'ob-health-tab');
+      node.dataset.tab = tab.id;
+      node.id = 'ob-health-tab-' + tab.id;
+      node.setAttribute('role', 'tab');
+      node.setAttribute('aria-controls', 'ob-health-body');
+      node.setAttribute('aria-selected', state.tab === tab.id ? 'true' : 'false');
+      if (state.tab === tab.id) node.classList.add('is-active');
+      var count = tabCount(tab.id);
+      if (count > 0) {
+        var badge = el('span', 'ob-health-tabcount', String(count));
+        badge.setAttribute('aria-label', tr(count + ' 项需要关注', count + ' need attention'));
+        node.appendChild(badge);
+      }
+      node.addEventListener('click', function () {
+        if (state.tab === tab.id) return;
+        state.tab = tab.id;
+        state.drill = '';
+        persistTab();
+        setProgress('');
+        if (dom.body) dom.body.scrollTop = 0;
+        if (tab.id === 'providers') loadProviders();
+        if (tab.id === 'harness') loadHarnesses();
+        render();
+      });
+      dom.tabs.appendChild(node);
+    });
+  }
 
   function initialView() {
     try { return window.localStorage && window.localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'cards'; }
@@ -108,6 +196,13 @@
     rows: [], at: 0, warning: '', loading: false, error: '',
     running: 0, filter: 'all', sort: 'status', search: '', focusBotId: '', expanded: Object.create(null),
     view: initialView(),
+    tab: initialTab(),
+    drill: '',
+    providers: null, providersAt: 0, providersLoading: false, providersError: '',
+    harnesses: null, harnessesAt: 0, harnessesLoading: false, harnessesError: '',
+    trends: Object.create(null),
+    suggestions: Object.create(null), suggestionLoading: Object.create(null),
+    scheduler: null, schedulerLoading: false, schedulerError: '',
   };
   var dom = {};
   var office = { availability: null, readAt: 0 };
@@ -160,6 +255,17 @@
 
   function isCooling(row) {
     return Boolean(row && row.restUntil && row.restUntil > Date.now());
+  }
+
+  // Manually annotated personality; re-normalized here so a stale or damaged
+  // host record can never render invented labels.
+  function personalityOf(row) {
+    var raw = row && row.personality;
+    if (!raw) return null;
+    if (typeof root.OpenBotPersonality === 'object' && root.OpenBotPersonality.normalizePersonality) {
+      return root.OpenBotPersonality.normalizePersonality(raw);
+    }
+    return raw && typeof raw === 'object' && (raw.mbti || raw.interactionStyle || raw.note) ? raw : null;
   }
 
   function layer(row, id) {
@@ -536,6 +642,14 @@
     if (expandBtn && typeof expandBtn.focus === 'function') expandBtn.focus({ preventScroll: true });
   }
 
+  function jumpToBot(targetBotId) {
+    state.tab = 'bots';
+    state.drill = '';
+    persistTab();
+    render();
+    setTimeout(function () { spotlightBot(targetBotId); }, 0);
+  }
+
   function renderUsageStrip(row, identities) {
     var u = usageOf(row);
     var strip = el('div', 'ob-health-usage');
@@ -611,6 +725,245 @@
     return strip;
   }
 
+  function percentText(value) {
+    return Number.isFinite(value) ? Math.round(value * 1000) / 10 + '%' : tr('数据不足', 'Not enough data');
+  }
+
+  function sparkline(buckets, hours) {
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 240 28');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', tr('最近 ' + hours + ' 小时健康趋势，空白表示没有采样', 'Health trend for the last ' + hours + ' hours; gaps mean no samples'));
+    svg.classList.add('ob-health-spark');
+    if (!Array.isArray(buckets) || !buckets.length) {
+      var empty = document.createElementNS(ns, 'line');
+      empty.setAttribute('x1', '0'); empty.setAttribute('x2', '240');
+      empty.setAttribute('y1', '14'); empty.setAttribute('y2', '14');
+      empty.setAttribute('class', 'ob-health-spark-empty');
+      svg.appendChild(empty);
+      return svg;
+    }
+    var now = Date.now();
+    var from = now - hours * 60 * 60 * 1000;
+    var scored = buckets.map(function (bucket) {
+      var score = bucket.down > 0 ? 2 : bucket.degraded > 0 ? 1 : bucket.ok > 0 ? 0 : 1;
+      return { at: bucket.hour + 30 * 60 * 1000, score: score };
+    }).sort(function (a, b) { return a.at - b.at; });
+    var segments = [];
+    var segment = [];
+    var prev = null;
+    scored.forEach(function (point) {
+      if (prev && point.at - prev.at > 90 * 60 * 1000 && segment.length) {
+        segments.push(segment);
+        segment = [];
+      }
+      segment.push(point);
+      prev = point;
+    });
+    if (segment.length) segments.push(segment);
+    segments.forEach(function (list) {
+      var d = list.map(function (point, index) {
+        var x = Math.max(0, Math.min(240, ((point.at - from) / (hours * 60 * 60 * 1000)) * 240));
+        var y = 4 + point.score * 9;
+        return (index ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
+      }).join(' ');
+      var path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', d);
+      path.setAttribute('class', 'ob-health-sparkline');
+      svg.appendChild(path);
+      if (list.length === 1) {
+        var circle = document.createElementNS(ns, 'circle');
+        var only = list[0];
+        circle.setAttribute('cx', String(Math.max(0, Math.min(240, ((only.at - from) / (hours * 60 * 60 * 1000)) * 240))));
+        circle.setAttribute('cy', String(4 + only.score * 9));
+        circle.setAttribute('r', '2');
+        circle.setAttribute('class', 'ob-health-sparkdot');
+        svg.appendChild(circle);
+      }
+    });
+    return svg;
+  }
+
+  function renderTrendSection(row) {
+    var section = el('section', 'ob-health-detail-section ob-health-detail-trends');
+    section.dataset.trendFor = row.id;
+    var head = el('div', 'ob-health-detail-head');
+    head.appendChild(el('h4', 'ob-health-detail-title', tr('健康趋势 · 最近 72 小时', 'Health trend · last 72 hours')));
+    head.appendChild(el('span', 'ob-health-detail-score', tr('缺口表示没有采样，不插值', 'Gaps mean no samples; never interpolated')));
+    section.appendChild(head);
+    ['binding', 'harness', 'model'].forEach(function (id) {
+      var line = el('div', 'ob-health-trendrow');
+      line.dataset.trendLayer = id;
+      line.appendChild(el('span', 'ob-health-trendlabel', id === 'binding' ? tr('Bot 绑定', 'Bot binding') : id === 'harness' ? 'Harness' : tr('模型', 'Model')));
+      var chart = el('span', 'ob-health-trendchart');
+      chart.appendChild(sparkline([], 72));
+      line.appendChild(chart);
+      line.appendChild(el('span', 'ob-health-trendsummary', tr('正在读取…', 'Loading…')));
+      section.appendChild(line);
+    });
+    return section;
+  }
+
+  function paintTrend(botId) {
+    var cached = state.trends[botId];
+    if (!cached || !cached.data || !cached.data.layers) return;
+    var section = document.querySelector('[data-trend-for="' + botId + '"]');
+    if (!section) return;
+    ['binding', 'harness', 'model'].forEach(function (id) {
+      var line = section.querySelector('[data-trend-layer="' + id + '"]');
+      if (!line) return;
+      var layer = cached.data.layers[id] || {};
+      var chart = line.querySelector('.ob-health-trendchart');
+      if (chart) {
+        chart.textContent = '';
+        chart.appendChild(sparkline(layer.trend || [], 72));
+      }
+      var summary = line.querySelector('.ob-health-trendsummary');
+      if (summary) {
+        var s = layer.summary || {};
+        var bits = [];
+        bits.push(tr('24h 采样 ' + (s.samples24h || 0) + ' 次', (s.samples24h || 0) + ' samples / 24h'));
+        bits.push(tr('可用率 ' + percentText(s.availability24h), 'availability ' + percentText(s.availability24h)));
+        if (s.latencyP95Ms24h !== null && s.latencyP95Ms24h !== undefined) bits.push('P95 ' + s.latencyP95Ms24h + 'ms');
+        if (s.lastAt) bits.push(timeAgo(s.lastAt));
+        summary.textContent = bits.join(' · ');
+        summary.title = tr('样本少于 5 次时显示“数据不足”，不会伪造 100% 可用。', 'Fewer than five samples reads as not enough data; 100% is never invented.');
+      }
+    });
+  }
+
+  function loadTrend(botId) {
+    var cached = state.trends[botId];
+    if (cached && (cached.loading || Date.now() - cached.at < 30000)) {
+      paintTrend(botId);
+      return;
+    }
+    state.trends[botId] = { loading: true, at: Date.now(), data: cached && cached.data };
+    root.grokbot.botHealthHistory({ botId: botId, hours: 72 }).then(function (result) {
+      if (!result || result.ok === false) throw new Error((result && result.message) || 'history unavailable');
+      state.trends[botId] = { at: Date.now(), data: result };
+      paintTrend(botId);
+    }).catch(function () {
+      state.trends[botId] = { at: Date.now(), error: true };
+      var section = document.querySelector('[data-trend-for="' + botId + '"]');
+      if (section) {
+        section.querySelectorAll('.ob-health-trendsummary').forEach(function (node) {
+          node.textContent = tr('历史暂不可用', 'History unavailable');
+        });
+      }
+    });
+  }
+
+  function severityLabel(severity) {
+    if (severity === 'critical') return tr('严重', 'Critical');
+    if (severity === 'warn') return tr('注意', 'Warning');
+    return tr('提示', 'Info');
+  }
+
+  function paintSuggestions(botId) {
+    var cached = state.suggestions[botId];
+    if (!cached || !cached.data) return;
+    var host = document.querySelector('[data-suggestions-for="' + botId + '"]');
+    if (!host) return;
+    var list = host.querySelector('.ob-health-suggestionlist');
+    if (!list) return;
+    list.textContent = '';
+    var suggestions = Array.isArray(cached.data.suggestions) ? cached.data.suggestions : [];
+    if (!suggestions.length) {
+      list.appendChild(el('p', 'ob-health-empty', tr('本轮没有建议。', 'No suggestions in this pass.')));
+      return;
+    }
+    suggestions.forEach(function (suggestion) {
+      var card = el('article', 'ob-health-suggestion ob-health-suggestion-' + (suggestion.severity || 'info'));
+      card.dataset.intent = suggestion.intentId;
+      var head = el('div', 'ob-health-suggestion-head');
+      head.appendChild(el('span', 'ob-health-severity', severityLabel(suggestion.severity)));
+      head.appendChild(el('strong', 'ob-health-suggestion-title', tr(suggestion.titleZh, suggestion.titleEn)));
+      card.appendChild(head);
+      card.appendChild(el('p', 'ob-health-suggestion-body', tr(suggestion.bodyZh, suggestion.bodyEn)));
+      if (Array.isArray(suggestion.evidence) && suggestion.evidence.length) {
+        var details = el('details', 'ob-health-evidence');
+        details.appendChild(el('summary', '', tr('查看依据', 'Show evidence')));
+        var code = el('code', '', suggestion.evidence.join('；'));
+        details.appendChild(code);
+        card.appendChild(details);
+      }
+      var actions = el('div', 'ob-health-suggestion-actions');
+      var adopt = button(tr('采纳', 'Adopt'), 'ob-health-btn ob-health-adopt');
+      if (cached.adopted && cached.adopted[suggestion.intentId]) {
+        adopt.textContent = tr('已采纳', 'Adopted');
+        adopt.disabled = true;
+      }
+      adopt.addEventListener('click', function () {
+        adopt.disabled = true;
+        adopt.textContent = tr('已采纳', 'Adopted');
+        if (!cached.adopted) cached.adopted = Object.create(null);
+        cached.adopted[suggestion.intentId] = true;
+        if (root.grokbot && typeof root.grokbot.botHealthSuggestionAdopt === 'function') {
+          root.grokbot.botHealthSuggestionAdopt({ botId: botId, intentId: suggestion.intentId }).catch(function () {});
+        }
+      });
+      actions.appendChild(adopt);
+      card.appendChild(actions);
+      list.appendChild(card);
+    });
+  }
+
+  function loadSuggestions(botId) {
+    var cached = state.suggestions[botId];
+    if (cached && (cached.loading || Date.now() - cached.at < 30000)) {
+      paintSuggestions(botId);
+      return;
+    }
+    state.suggestionLoading[botId] = true;
+    state.suggestions[botId] = { loading: true, at: Date.now(), data: cached && cached.data };
+    root.grokbot.botHealthSuggestions({ botId: botId }).then(function (result) {
+      if (!result || result.ok === false) throw new Error((result && result.message) || 'suggestions unavailable');
+      var found = (result.bots || []).find(function (row) { return row.botId === botId; }) || { suggestions: [], suppressed: [] };
+      state.suggestions[botId] = { at: Date.now(), data: found };
+      state.suggestionLoading[botId] = false;
+      paintSuggestions(botId);
+    }).catch(function () {
+      state.suggestionLoading[botId] = false;
+      state.suggestions[botId] = { at: Date.now(), error: true };
+      var host = document.querySelector('[data-suggestions-for="' + botId + '"]');
+      if (host) {
+        var list = host.querySelector('.ob-health-suggestionlist');
+        if (list) {
+          list.textContent = '';
+          list.appendChild(el('p', 'ob-health-empty', tr('建议暂不可用', 'Suggestions unavailable')));
+        }
+      }
+    });
+  }
+
+  function renderSuggestionsSection(row) {
+    var section = el('section', 'ob-health-detail-section ob-health-detail-suggestions');
+    section.dataset.suggestionsFor = row.id;
+    var head = el('div', 'ob-health-detail-head');
+    head.appendChild(el('h4', 'ob-health-detail-title', tr('建议 · 只读证据', 'Suggestions · read-only evidence')));
+    head.appendChild(el('span', 'ob-health-detail-score', tr('规则引擎产出；模型只可在封闭目录内排序', 'Rule engine output; models may only rank within a closed catalog')));
+    section.appendChild(head);
+    var list = el('div', 'ob-health-suggestionlist');
+    if (state.suggestionLoading[row.id]) {
+      list.appendChild(el('p', 'ob-health-empty', tr('正在分析本 Bot 的证据…', 'Analyzing local evidence…')));
+    } else if (state.suggestions[row.id] && state.suggestions[row.id].error) {
+      list.appendChild(el('p', 'ob-health-empty', tr('建议暂不可用', 'Suggestions unavailable')));
+    } else {
+      list.appendChild(el('p', 'ob-health-empty', tr('展开后读取建议…', 'Suggestions load when expanded…')));
+    }
+    section.appendChild(list);
+    return section;
+  }
+
+  function ensureDetailData(row) {
+    if (!row) return;
+    loadTrend(row.id);
+    loadSuggestions(row.id);
+  }
+
   function renderDetail(row) {
     var detail = el('div', 'ob-health-detail');
     detail.id = 'ob-health-detail-' + row.id;
@@ -674,6 +1027,8 @@
         : tr('尚无群聊同场或跨 Bot 派单记录', 'No multi-Bot room or delegation records yet'));
     usageBox.appendChild(usageGrid);
     detail.appendChild(usageBox);
+    detail.appendChild(renderTrendSection(row));
+    detail.appendChild(renderSuggestionsSection(row));
 
     LAYERS.forEach(function (id) {
       var value = layer(row, id);
@@ -681,7 +1036,21 @@
       var head = el('div', 'ob-health-detail-head');
       head.appendChild(el('h4', 'ob-health-detail-title', LAYER_LABEL[id]));
       var score = Number.isFinite(value.score) ? String(value.score) : '—';
-      head.appendChild(el('span', 'ob-health-detail-score', score + ' · ' + (STATUS[value.status] || value.status)));
+      var tail = el('div', 'ob-health-detail-actions');
+      tail.appendChild(el('span', 'ob-health-detail-score', score + ' · ' + (STATUS[value.status] || value.status)));
+      if (id === 'model' && row.providerId) {
+        var providerJump = button(tr('供应商视图', 'Provider view'), 'ob-health-btn ob-health-detail-btn');
+        providerJump.addEventListener('click', function () {
+          state.tab = 'providers';
+          state.drill = row.providerId;
+          persistTab();
+          loadProviders();
+          if (dom.body) dom.body.scrollTop = 0;
+          render();
+        });
+        tail.appendChild(providerJump);
+      }
+      head.appendChild(tail);
       section.appendChild(head);
       (CHECK_ORDER[id] || []).forEach(function (checkId) {
         var found = checkOf(row, checkId);
@@ -734,6 +1103,19 @@
       row.harness ? 'harness: ' + row.harness : '',
     ].filter(Boolean).join(' · ');
     identity.appendChild(el('p', 'ob-health-meta', meta));
+    var traits = personalityOf(row);
+    if (traits && root.OpenBotPersonality) {
+      var badges = el('div', 'ob-health-badges');
+      if (traits.mbti) badges.appendChild(el('span', 'ob-health-mbti', traits.mbti));
+      if (traits.interactionStyle) {
+        var chip = el('span', 'ob-health-stylechip ob-health-style-' + traits.interactionStyle,
+          root.OpenBotPersonality.styleLabel(traits.interactionStyle));
+        badges.appendChild(chip);
+      }
+      badges.title = tr('人工标注 · 非测评结果' + (traits.note ? ' · ' + traits.note : ''),
+        'Manually annotated · not a psychometric result' + (traits.note ? ' · ' + traits.note : ''));
+      identity.appendChild(badges);
+    }
     var status = el('span', 'ob-health-status ob-health-status-' + (row.status === 'stale' ? 'stale' : baseStatus(row)),
       displayStatus(row));
     head.appendChild(identity);
@@ -775,20 +1157,42 @@
       card.classList.toggle('is-expanded', state.expanded[row.id]);
       var details = document.getElementById('ob-health-detail-' + row.id);
       if (details) details.hidden = !state.expanded[row.id];
+      if (state.expanded[row.id]) ensureDetailData(row);
       expand.textContent = state.expanded[row.id] ? tr('收起', 'Hide') : tr('详情', 'Details');
       expand.setAttribute('aria-expanded', state.expanded[row.id] ? 'true' : 'false');
     });
     run.addEventListener('click', function () { runQueue([row], { force: true }); });
+    var advice = button(tr('建议', 'Advice'), 'ob-health-btn ob-health-card-advice');
+    advice.addEventListener('click', function () {
+      if (!state.expanded[row.id]) {
+        state.expanded[row.id] = true;
+        card.classList.add('is-expanded');
+        var details = document.getElementById('ob-health-detail-' + row.id);
+        if (details) details.hidden = false;
+        expand.textContent = tr('收起', 'Hide');
+        expand.setAttribute('aria-expanded', 'true');
+      }
+      ensureDetailData(row);
+      var target = card.querySelector('[data-suggestions-for="' + row.id + '"]');
+      if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
     actions.appendChild(expand);
+    actions.appendChild(advice);
     actions.appendChild(run);
     foot.appendChild(actions);
     card.appendChild(foot);
     card.appendChild(renderDetail(row));
+    if (state.expanded[row.id]) setTimeout(function () { ensureDetailData(row); }, 0);
     return card;
   }
 
   function matchesFilter(row) {
     if (state.focusBotId && row.id !== state.focusBotId) return false;
+    if (STYLE_FILTER_IDS.indexOf(state.filter) >= 0) {
+      var traits = personalityOf(row);
+      if (state.filter === 'unlabeled') return !traits;
+      return Boolean(traits && traits.interactionStyle === state.filter);
+    }
     if (state.filter === 'issues') return ['unhealthy', 'degraded'].includes(baseStatus(row));
     if (state.filter === 'model') return ['unhealthy', 'degraded'].includes(layer(row, 'model').status);
     if (state.filter === 'harness') return ['unhealthy', 'degraded'].includes(layer(row, 'harness').status);
@@ -802,8 +1206,12 @@
     if (!query) return true;
     var u = usageOf(row);
     var spaceNames = u.spaces.map(function (space) { return space.name; });
+    var traits = personalityOf(row);
+    var traitTexts = traits && root.OpenBotPersonality
+      ? [traits.mbti, root.OpenBotPersonality.styleLabel(traits.interactionStyle), traits.note]
+      : [];
     return [row.name, row.id, row.providerId, row.model, row.harness,
-      u.topPartner && u.topPartner.name, displayStatus(row)].concat(spaceNames)
+      u.topPartner && u.topPartner.name, displayStatus(row)].concat(spaceNames, traitTexts)
       .filter(Boolean).join(' ').toLocaleLowerCase().includes(query);
   }
 
@@ -842,6 +1250,35 @@
       });
       dom.filters.appendChild(node);
     });
+    if (root.OpenBotPersonality) {
+      var divider = el('span', 'ob-health-filterdivider');
+      divider.setAttribute('aria-hidden', 'true');
+      dom.filters.appendChild(divider);
+      var unlabeled = button(tr('未标注', 'Unlabeled'), 'ob-health-filter');
+      unlabeled.dataset.filter = 'unlabeled';
+      unlabeled.setAttribute('aria-pressed', state.filter === 'unlabeled' ? 'true' : 'false');
+      if (state.filter === 'unlabeled') unlabeled.classList.add('is-active');
+      unlabeled.title = tr('只看还没有性格标注的 Bot', 'Only Bots without a personality annotation');
+      unlabeled.addEventListener('click', function () {
+        state.filter = 'unlabeled';
+        if (dom.body) dom.body.scrollTop = 0;
+        render();
+      });
+      dom.filters.appendChild(unlabeled);
+      root.OpenBotPersonality.STYLES.forEach(function (styleId) {
+        var node = button(root.OpenBotPersonality.styleLabel(styleId), 'ob-health-filter ob-health-filterstyle ob-health-filterstyle-' + styleId);
+        node.dataset.filter = styleId;
+        node.setAttribute('aria-pressed', state.filter === styleId ? 'true' : 'false');
+        if (state.filter === styleId) node.classList.add('is-active');
+        node.title = tr('只看「' + root.OpenBotPersonality.styleLabel(styleId) + '」交互风格的 Bot', 'Only ' + styleId + ' Bots');
+        node.addEventListener('click', function () {
+          state.filter = styleId;
+          if (dom.body) dom.body.scrollTop = 0;
+          render();
+        });
+        dom.filters.appendChild(node);
+      });
+    }
     if (dom.sorts) {
       dom.sorts.textContent = '';
       SORTS.forEach(function (sortOpt) {
@@ -859,12 +1296,375 @@
     }
   }
 
+  function loadProviders(options) {
+    var force = options && options.force === true;
+    if (state.providersLoading) return Promise.resolve();
+    if (!force && state.providers && Date.now() - state.providersAt < 15000) return Promise.resolve();
+    state.providersLoading = true;
+    state.providersError = '';
+    if (state.tab === 'providers') render();
+    return root.grokbot.botHealthProviders().then(function (result) {
+      state.providersLoading = false;
+      if (!result || result.ok === false) {
+        state.providersError = (result && result.message) || tr('无法读取供应商与模型', 'Unable to read providers and models');
+        state.providers = [];
+      } else {
+        state.providers = Array.isArray(result.providers) ? result.providers : [];
+        state.providersAt = result.at || Date.now();
+      }
+      if (state.tab === 'providers') render();
+    }).catch(function (error) {
+      state.providersLoading = false;
+      state.providers = [];
+      state.providersError = (error && error.message) || tr('无法读取供应商与模型', 'Unable to read providers and models');
+      if (state.tab === 'providers') render();
+    });
+  }
+
+  function loadHarnesses(options) {
+    var force = options && options.force === true;
+    if (state.harnessesLoading) return Promise.resolve();
+    if (!force && state.harnesses && Date.now() - state.harnessesAt < 15000) return Promise.resolve();
+    state.harnessesLoading = true;
+    state.harnessesError = '';
+    if (state.tab === 'harness') render();
+    return root.grokbot.botHealthHarness().then(function (result) {
+      state.harnessesLoading = false;
+      if (!result || result.ok === false) {
+        state.harnessesError = (result && result.message) || tr('无法读取 Harness', 'Unable to read Harness status');
+        state.harnesses = [];
+      } else {
+        state.harnesses = Array.isArray(result.harnesses) ? result.harnesses : [];
+        state.harnessesAt = result.at || Date.now();
+      }
+      if (state.tab === 'harness') render();
+    }).catch(function (error) {
+      state.harnessesLoading = false;
+      state.harnesses = [];
+      state.harnessesError = (error && error.message) || tr('无法读取 Harness', 'Unable to read Harness status');
+      if (state.tab === 'harness') render();
+    });
+  }
+
+  function renderLamp(lamp, label) {
+    var wrap = el('span', 'ob-health-lamp ob-health-lamp-' + lamp);
+    wrap.appendChild(el('span', 'ob-health-lampdot'));
+    wrap.appendChild(el('span', 'ob-health-lamptext', label || LAMP_LABEL[lamp] || LAMP_LABEL.unknown));
+    return wrap;
+  }
+
+  function tabHeading(text, note) {
+    var head = el('div', 'ob-health-tabhead');
+    head.appendChild(el('h3', 'ob-health-tabtitle', text));
+    if (note) head.appendChild(el('p', 'ob-health-tabnote', note));
+    return head;
+  }
+
+  function renderProviderModel(provider, model) {
+    var row = el('div', 'ob-health-modelrow');
+    row.dataset.model = model.model;
+    var lamp = model.status === 'unprobed' || !model.status ? 'unknown' : lampOfStatus(model.status);
+    row.appendChild(renderLamp(lamp, model.status === 'unprobed' ? tr('未观测', 'Not observed') : (STATUS[model.status] || model.status)));
+    var main = el('div', 'ob-health-modelmain');
+    main.appendChild(el('strong', 'ob-health-modelname', model.model));
+    var meta = [];
+    if (model.identityKey) meta.push(tr('凭据指纹 ·' + model.identityKey.slice(-4), 'key fingerprint ·' + model.identityKey.slice(-4)));
+    else meta.push(tr('无健康回执', 'no health receipt'));
+    if (model.checkedAt) meta.push(timeAgo(model.checkedAt));
+    else if (model.status === 'unprobed') meta.push(tr('未被任何 Bot 使用', 'not used by any Bot'));
+    if (model.cooling) meta.push(tr('冷却中', 'cooling'));
+    main.appendChild(el('span', 'ob-health-modelmeta', meta.join(' · ')));
+    if (model.status === 'unprobed') {
+      main.appendChild(el('span', 'ob-health-modelhonest',
+        tr('未知 ≠ 不可用：尚无健康回执；实际使用后由检测写入。', 'Unknown ≠ unavailable: no receipt yet; a real check will record it.')));
+    }
+    row.appendChild(main);
+    var botsWrap = el('div', 'ob-health-modelbots');
+    if (Array.isArray(model.sharedBots) && model.sharedBots.length) {
+      model.sharedBots.forEach(function (bot) {
+        var chip = button(bot.name, 'ob-health-botchip');
+        chip.dataset.botId = bot.botId;
+        chip.title = tr('在 BOT 页定位 ' + bot.name, 'Open ' + bot.name + ' in the BOT tab');
+        chip.addEventListener('click', function () { jumpToBot(bot.botId); });
+        botsWrap.appendChild(chip);
+      });
+    } else {
+      botsWrap.appendChild(el('span', 'ob-health-cell-empty', tr('暂无 Bot 使用', 'No Bots')));
+    }
+    row.appendChild(botsWrap);
+    return row;
+  }
+
+  function renderProvidersTab() {
+    if (state.providersLoading && !state.providers) {
+      dom.body.appendChild(el('p', 'ob-health-empty', tr('正在读取供应商与模型…', 'Loading providers and models…')));
+      return;
+    }
+    if (state.providersError) {
+      dom.body.appendChild(el('p', 'ob-health-error', state.providersError));
+      return;
+    }
+    var providers = state.providers || [];
+    if (!providers.length) {
+      dom.body.appendChild(el('p', 'ob-health-empty', tr('还没有配置模型服务。', 'No model providers configured yet.')));
+      return;
+    }
+    if (state.drill) {
+      var provider = providers.find(function (row) { return row.id === state.drill; });
+      if (!provider) {
+        state.drill = '';
+      } else {
+        var back = button(tr('← 全部供应商', '← All providers'), 'ob-health-btn ob-health-back');
+        back.addEventListener('click', function () { state.drill = ''; render(); });
+        var head = tabHeading(provider.name, tr('按凭据身份列出模型；未使用的模型诚实标为未观测。',
+          'Models are grouped by credential identity; unused models stay honestly unobserved.'));
+        head.insertBefore(back, head.firstChild);
+        dom.body.appendChild(head);
+        var list = el('div', 'ob-health-modellist');
+        provider.models.forEach(function (model) { list.appendChild(renderProviderModel(provider, model)); });
+        dom.body.appendChild(list);
+        return;
+      }
+    }
+    dom.body.appendChild(tabHeading(tr('供应商 · 模型', 'Providers · Models'),
+      tr('按供应商下钻；灯色取旗下模型身份回执的最坏值。未知不等于不可用。',
+        'Drill into a provider; the lamp is the worst model identity receipt. Unknown is not unavailable.')));
+    var grid = el('div', 'ob-health-providers');
+    providers.forEach(function (provider) {
+      var lamp = providerLamp(provider);
+      var card = el('button', 'ob-health-provider ob-health-lampborder-' + lamp);
+      card.type = 'button';
+      card.dataset.providerId = provider.id;
+      var top = el('div', 'ob-health-provider-head');
+      top.appendChild(renderLamp(lamp));
+      top.appendChild(el('span', 'ob-health-providerkey', provider.hasKey ? tr('已配置凭据', 'Key configured') : tr('未配置凭据', 'No key')));
+      card.appendChild(top);
+      card.appendChild(el('strong', 'ob-health-providername', provider.name));
+      card.appendChild(el('span', 'ob-health-providermeta',
+        tr((provider.models || []).length + ' 个模型 · ' + (provider.usedBy || []).length + ' 个 Bot 使用',
+          (provider.models || []).length + ' models · ' + (provider.usedBy || []).length + ' Bots')));
+      var models = el('div', 'ob-health-providerchips');
+      (provider.models || []).slice(0, 4).forEach(function (model) {
+        var chip = el('span', 'ob-health-modelchip', model.model);
+        chip.title = model.status === 'unprobed' ? tr('未观测', 'Not observed') : (STATUS[model.status] || model.status);
+        models.appendChild(chip);
+      });
+      if ((provider.models || []).length > 4) models.appendChild(el('span', 'ob-health-modelchip', '+' + (provider.models.length - 4)));
+      card.appendChild(models);
+      card.addEventListener('click', function () {
+        state.drill = provider.id;
+        if (dom.body) dom.body.scrollTop = 0;
+        render();
+      });
+      grid.appendChild(card);
+    });
+    dom.body.appendChild(grid);
+    dom.body.appendChild(el('p', 'ob-health-listnote',
+      tr('凭据只以 SHA-256 身份指纹尾 4 位展示；页面不读取、不显示 API Key。',
+        'Credentials appear only as the last 4 hex characters of a SHA-256 identity fingerprint; API keys are never read into this view.')));
+  }
+
+  function renderHarnessTab() {
+    if (state.harnessesLoading && !state.harnesses) {
+      dom.body.appendChild(el('p', 'ob-health-empty', tr('正在读取 Harness…', 'Loading Harness status…')));
+      return;
+    }
+    if (state.harnessesError) {
+      dom.body.appendChild(el('p', 'ob-health-error', state.harnessesError));
+      return;
+    }
+    var harnesses = state.harnesses || [];
+    if (!harnesses.length) {
+      dom.body.appendChild(el('p', 'ob-health-empty', tr('还没有 Harness 记录。', 'No Harness records yet.')));
+      return;
+    }
+    dom.body.appendChild(tabHeading(tr('Harness', 'Harness'),
+      tr('每个执行器独立一行；成员 Bot 的最弱 Harness 层决定灯色。原生/远端未自检时保持“未知”。',
+        'One row per executor; the weakest member Harness layer sets the lamp. Native/remote unprobed stays unknown.')));
+    var grid = el('div', 'ob-health-harnesses');
+    harnesses.forEach(function (harness) {
+      var card = el('article', 'ob-health-harness ob-health-lampborder-' + harness.lamp);
+      card.dataset.harness = harness.id;
+      var head = el('div', 'ob-health-harness-head');
+      head.appendChild(renderLamp(harness.lamp));
+      var kind = el('span', 'ob-health-harnesskind', harness.kind === 'native' ? tr('原生', 'Native') : 'API');
+      head.appendChild(kind);
+      card.appendChild(head);
+      card.appendChild(el('strong', 'ob-health-harnessname', harness.name));
+      var reconLabel = {
+        configured: tr('已接线', 'Wired'),
+        installed: tr('已安装 · 登录未验证', 'Installed · login unverified'),
+        missing: tr('未检测到程序', 'Program not found'),
+        blocked: tr('暂不可接入', 'Temporarily blocked'),
+        unprobed: tr('尚未自检', 'Not probed'),
+        unknown: tr('未知', 'Unknown'),
+      };
+      card.appendChild(el('span', 'ob-health-harnessmeta',
+        (reconLabel[harness.recon] || reconLabel.unknown) + ' · ' +
+        tr((harness.counts.ok || 0) + ' 正常 / ' + (harness.counts.bad || 0) + ' 异常 / ' +
+          (harness.counts.warn || 0) + ' 待改善', (harness.counts.ok || 0) + ' OK / ' +
+          (harness.counts.bad || 0) + ' failed / ' + (harness.counts.warn || 0) + ' degraded')));
+      var members = el('div', 'ob-health-harnessmembers');
+      harness.members.forEach(function (bot) {
+        var chip = button(bot.name, 'ob-health-botchip ob-health-botharness-' + lampOfStatus(bot.status));
+        chip.dataset.botId = bot.botId;
+        chip.title = tr('Harness 层：' + (STATUS[bot.status] || bot.status), 'Harness layer: ' + bot.status);
+        chip.addEventListener('click', function () { jumpToBot(bot.botId); });
+        members.appendChild(chip);
+      });
+      card.appendChild(members);
+      if (harness.detailCodes && harness.detailCodes.length) {
+        card.appendChild(el('span', 'ob-health-harnesscodes', harness.detailCodes.join(' · ')));
+      }
+      grid.appendChild(card);
+    });
+    dom.body.appendChild(grid);
+  }
+
+  function schedulerIntervalLabel(minutes) {
+    var value = Number(minutes) || 360;
+    if (value < 60) return value + tr(' 分钟', ' min');
+    return (Math.round((value / 60) * 10) / 10) + tr(' 小时', ' h');
+  }
+
+  function schedulerStatusText() {
+    var s = state.scheduler;
+    if (!s) return state.schedulerError || tr('自动检测状态暂不可用', 'Auto-check state unavailable');
+    if (!s.enabled) return tr('已关闭 · 不会自动发出模型请求', 'Off · no automatic model requests');
+    if (s.running) return tr('正在自动检测…', 'Auto-check running…');
+    if (s.backoffUntil && s.backoffUntil > Date.now()) {
+      return tr('失败退避至 ' + new Date(s.backoffUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        'Backing off until ' + new Date(s.backoffUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    }
+    var parts = [
+      tr('每 ' + schedulerIntervalLabel(s.config.intervalMinutes) + ' 最多 ' + s.config.maxPerCycle + ' 个',
+        'Up to ' + s.config.maxPerCycle + ' every ' + schedulerIntervalLabel(s.config.intervalMinutes)),
+      tr('今日 ' + s.spentToday + '/' + s.dailyBudget, 'Today ' + s.spentToday + '/' + s.dailyBudget),
+    ];
+    if (s.lastRunAt) {
+      parts.push(tr('上次 ' + timeAgo(s.lastRunAt), 'Last ' + timeAgo(s.lastRunAt)));
+    }
+    if (s.nextRunAt) {
+      parts.push(tr('下次 ' + new Date(s.nextRunAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        'Next ' + new Date(s.nextRunAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
+    }
+    return parts.join(' · ');
+  }
+
+  function renderScheduler() {
+    if (!dom.scheduler) return;
+    dom.scheduler.textContent = '';
+    var s = state.scheduler;
+    var head = el('div', 'ob-health-scheduler-head');
+    var label = el('label', 'ob-health-scheduler-switch');
+    label.title = tr('默认关闭；开启后由 OpenBot 后台按间隔发起小规模真实模型检测，可能产生费用。',
+      'Off by default; when on, OpenBot makes small real model probes on a schedule and may cost money.');
+    var toggle = document.createElement('input');
+    toggle.type = 'checkbox';
+    toggle.id = 'ob-health-scheduler-toggle';
+    toggle.checked = Boolean(s && s.enabled);
+    toggle.disabled = state.schedulerLoading || !s;
+    toggle.addEventListener('change', function () {
+      configureScheduler({ enabled: toggle.checked });
+    });
+    label.appendChild(toggle);
+    label.appendChild(el('span', 'ob-health-scheduler-name', tr('自动检测', 'Auto-check')));
+    head.appendChild(label);
+    var select = document.createElement('select');
+    select.id = 'ob-health-scheduler-interval';
+    select.className = 'ob-health-scheduler-interval';
+    select.disabled = state.schedulerLoading || !s;
+    select.setAttribute('aria-label', tr('自动检测间隔', 'Auto-check interval'));
+    select.title = tr('每天预算与每轮上限保持不变；改间隔会重新排下一次检测。',
+      'The daily budget and per-cycle cap stay fixed; changing the interval reschedules the next run.');
+    var intervals = [60, 360, 1440];
+    var current = s && s.config ? Number(s.config.intervalMinutes) : 360;
+    if (intervals.indexOf(current) < 0) intervals.push(current);
+    intervals.sort(function (a, b) { return a - b; }).forEach(function (value) {
+      var option = document.createElement('option');
+      option.value = String(value);
+      option.textContent = tr('每 ' + schedulerIntervalLabel(value), 'Every ' + schedulerIntervalLabel(value));
+      select.appendChild(option);
+    });
+    select.value = String(current);
+    select.addEventListener('change', function () {
+      configureScheduler({ intervalMinutes: Number(select.value) });
+    });
+    head.appendChild(select);
+    var status = el('span', 'ob-health-scheduler-status ' + (s && s.enabled ? 'is-on' : 'is-off'),
+      state.schedulerLoading ? tr('正在保存…', 'Saving…') : schedulerStatusText());
+    status.setAttribute('role', 'status');
+    head.appendChild(status);
+    dom.scheduler.appendChild(head);
+    if (s && s.enabled) {
+      dom.scheduler.appendChild(el('p', 'ob-health-scheduler-warn', tr(
+        '会自动发出小规模真实模型请求，可能产生费用；共享配置复用结果，429/5xx 与失败会退避。',
+        'Makes small real model requests automatically and may cost money; shared configs reuse results, 429/5xx and failures back off.')));
+    }
+    if (state.schedulerError) dom.scheduler.appendChild(el('p', 'ob-health-scheduler-error', state.schedulerError));
+  }
+
+  function loadScheduler() {
+    if (!root.grokbot || typeof root.grokbot.botHealthSchedulerState !== 'function') return Promise.resolve();
+    state.schedulerLoading = true;
+    return root.grokbot.botHealthSchedulerState().then(function (next) {
+      state.schedulerLoading = false;
+      if (next && next.ok === false) {
+        state.scheduler = null;
+        state.schedulerError = next.message || tr('无法读取自动检测状态', 'Unable to read auto-check state');
+      } else {
+        state.scheduler = next || null;
+        state.schedulerError = '';
+      }
+      renderScheduler();
+    }).catch(function () {
+      state.schedulerLoading = false;
+      state.schedulerError = tr('无法读取自动检测状态', 'Unable to read auto-check state');
+      renderScheduler();
+    });
+  }
+
+  function configureScheduler(patch) {
+    if (!root.grokbot || typeof root.grokbot.botHealthSchedulerConfigure !== 'function') return Promise.resolve();
+    state.schedulerLoading = true;
+    renderScheduler();
+    return root.grokbot.botHealthSchedulerConfigure(patch).then(function (next) {
+      state.schedulerLoading = false;
+      if (next && next.ok === false) {
+        state.schedulerError = next.message || tr('无法保存自动检测设置', 'Unable to save auto-check settings');
+      } else {
+        state.scheduler = next || state.scheduler;
+        state.schedulerError = '';
+      }
+      renderScheduler();
+    }).catch(function () {
+      state.schedulerLoading = false;
+      state.schedulerError = tr('无法保存自动检测设置', 'Unable to save auto-check settings');
+      renderScheduler();
+    });
+  }
+
   function render() {
     if (!dom.body) return;
+    renderTabs();
     renderSummary();
     renderViews();
     renderFilters();
+    renderScheduler();
+    var showBotTools = state.tab === 'bots';
+    if (dom.toolbar) dom.toolbar.hidden = !showBotTools;
+    if (dom.note) dom.note.hidden = !showBotTools;
+    if (dom.controls) dom.controls.hidden = !showBotTools;
+    if (dom.progress) dom.progress.hidden = !showBotTools;
     dom.body.textContent = '';
+    if (state.tab === 'providers') {
+      renderProvidersTab();
+      return;
+    }
+    if (state.tab === 'harness') {
+      renderHarnessTab();
+      return;
+    }
     if (state.error) {
       dom.body.appendChild(el('p', 'ob-health-error', state.error));
       return;
@@ -915,6 +1715,7 @@
     { id: 'tokens', label: 'Token', sort: 'tokens' },
     { id: 'partner', label: tr('常搭档', 'Top peer'), sort: 'partners' },
     { id: 'spaces', label: tr('空间', 'Spaces') },
+    { id: 'personality', label: tr('性格', 'Personality') },
     { id: 'office', label: tr('办公室', 'Office') },
     { id: 'recent', label: tr('最近活跃', 'Last active'), sort: 'recent' },
     { id: 'actions', label: '' },
@@ -1062,6 +1863,25 @@
     rowEl.appendChild(partnerCell);
 
     rowEl.appendChild(renderSpacesCell(row));
+
+    var traitsCell = el('td', 'ob-health-cell-traits');
+    var rowTraits = personalityOf(row);
+    if (rowTraits && root.OpenBotPersonality) {
+      var traitBits = el('div', 'ob-health-celltraitbits');
+      if (rowTraits.mbti) traitBits.appendChild(el('span', 'ob-health-mbti', rowTraits.mbti));
+      if (rowTraits.interactionStyle) {
+        traitBits.appendChild(el('span', 'ob-health-stylechip ob-health-style-' + rowTraits.interactionStyle,
+          root.OpenBotPersonality.styleLabel(rowTraits.interactionStyle)));
+      }
+      traitsCell.appendChild(traitBits);
+      traitsCell.title = tr('人工标注 · 非测评结果' + (rowTraits.note ? ' · ' + rowTraits.note : ''),
+        'Manually annotated · not a psychometric result' + (rowTraits.note ? ' · ' + rowTraits.note : ''));
+    } else {
+      traitsCell.appendChild(el('span', 'ob-health-cell-empty', '—'));
+      traitsCell.title = tr('尚未标注性格；可在 Bot 设置中人工标注', 'No personality annotation yet; set it in Bot settings');
+    }
+    rowEl.appendChild(traitsCell);
+
     rowEl.appendChild(renderOfficeCell(row));
 
     var recentCell = el('td', 'ob-health-cell-num ob-health-cell-recent');
@@ -1245,6 +2065,9 @@
     close.setAttribute('aria-label', tr('关闭健康中心', 'Close health center'));
     header.appendChild(heading);
     header.appendChild(close);
+    var tabs = el('div', 'ob-health-tabs');
+    tabs.setAttribute('role', 'tablist');
+    tabs.setAttribute('aria-label', tr('健康视角', 'Health views'));
     var toolbar = el('div', 'ob-health-toolbar');
     var summary = el('div', 'ob-health-summary');
     var actions = el('div', 'ob-health-actions');
@@ -1269,8 +2092,8 @@
     actions.appendChild(refresh);
     toolbar.appendChild(summary);
     toolbar.appendChild(actions);
-    var note = el('p', 'ob-health-note', tr('共享模型配置复用检测结果，429/5xx 自动冷却 60 秒；发言次数、Token 与常搭档均读取本地真实记录，零额外请求。',
-      'Shared model configs reuse check results (60s cooldown on 429/5xx); reply, token, and peer stats read local records with zero extra calls.'));
+    var note = el('p', 'ob-health-note', tr('共享模型配置复用检测结果，429/5xx 自动冷却 60 秒；发言、Token 与搭档统计读取本地记录，零额外请求。自动检测默认关闭，需手动开启。',
+      'Shared configs reuse check results (60s cooldown on 429/5xx); reply, token, and peer stats use local records with zero extra calls. Auto-check is off until you enable it.'));
     note.title = tr('模型检测会真实调用：每个不同的“服务 + 模型 + 凭据”只发 2 次小请求（你好、工具）。共享配置复用结果；429/5xx 后冷却 60 秒，批量检测会跳过，单个 Bot 可强制重试。Harness 只做安全接线与安装探测，不自动登录或安装。',
       'Model checks make real calls: each distinct service + model + credential sends two small requests (hello, tool). Shared configurations reuse the result; 429/5xx rests for 60 seconds. Harness checks only inspect wiring and installation; they never log in or install automatically.');
     var progress = el('p', 'ob-health-progress');
@@ -1295,12 +2118,18 @@
     var sorts = el('div', 'ob-health-sorts');
     sorts.setAttribute('role', 'group');
     sorts.setAttribute('aria-label', tr('排序方式', 'Sort Bots'));
+    var scheduler = el('div', 'ob-health-scheduler');
+    scheduler.id = 'ob-health-scheduler';
+    controls.appendChild(scheduler);
     controls.appendChild(views);
     controls.appendChild(search);
     controls.appendChild(filters);
     controls.appendChild(sorts);
     var body = el('div', 'ob-health-body');
+    body.id = 'ob-health-body';
+    body.setAttribute('role', 'tabpanel');
     win.appendChild(header);
+    win.appendChild(tabs);
     win.appendChild(toolbar);
     win.appendChild(note);
     win.appendChild(progress);
@@ -1311,7 +2140,8 @@
     dom = {
       overlay: overlay, win: win, body: body, summary: summary, progress: progress,
       filters: filters, sorts: sorts, search: search, runAll: runAll, runIssues: runIssues,
-      refresh: refresh, close: close, views: views,
+      refresh: refresh, close: close, views: views, tabs: tabs, toolbar: toolbar, note: note,
+      controls: controls, scheduler: scheduler,
     };
     close.addEventListener('click', closeDialog);
     overlay.addEventListener('mousedown', function (event) { if (event.target === overlay) closeDialog(); });
@@ -1327,7 +2157,7 @@
         root.OpenBotOrgWorkspaces.open({ view: 'dashboard', botId: targetBotId, opener: openerEl });
       }
     });
-    refresh.addEventListener('click', function () { loadOfficeAvailability(); load(); });
+    refresh.addEventListener('click', function () { loadOfficeAvailability(); loadScheduler(); load(); });
     openOffice.addEventListener('click', function () {
       var ctx = officeBridge();
       if (!ctx || typeof ctx.openOffice !== 'function') return;
@@ -1349,7 +2179,10 @@
     if (dom.body) dom.body.scrollTop = 0;
     setProgress('');
     loadOfficeAvailability();
+    loadScheduler();
     var loaded = load();
+    if (state.tab === 'providers') loadProviders();
+    if (state.tab === 'harness') loadHarnesses();
     if (options.autoRun === 'all' || options.autoRun === 'issues') {
       var mode = options.autoRun;
       Promise.resolve(loaded).then(function () {
