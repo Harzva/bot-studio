@@ -3,8 +3,20 @@
   function tr(zh,en){return root.OpenBotI18n?root.OpenBotI18n.t(zh,en):zh;}
   var settingsSection='general';
   var settingsTitles={general:tr('常规',"General"),model:tr('模型接入',"API connection"),apps:tr('应用连接',"App connections"),plugins:tr('插件与组件',"Plugins & components"),channels:tr('消息与设备',"Channels & devices"),data:tr('数据与同步',"Data and sync")};
-  var sectionKeywords={general:'general appearance theme language preferences chat',model:'model models api provider connection',apps:'apps app application applications connections service agui codex account',plugins:'plugins plugin components dsh hub market office libreoffice algorithm superterminal magpie classifier',channels:'channels messaging telegram wechat weixin feishu mobile voice hardware usb nas devices',data:'data sync storage spaces memory import export'};
+  var sectionKeywords={general:'general appearance theme language preferences chat',model:'model models api provider connection',apps:'apps app application applications connections service agui codex account github gitlab notion obsidian drive netdisk gmail outlook calendar zoom linear jira figma todoist dropbox microsoft',plugins:'plugins plugin components dsh hub market office libreoffice algorithm superterminal magpie classifier skin theme pet mascot 皮肤 主题 桌宠 工坊',channels:'channels messaging telegram wechat weixin feishu dingtalk qq slack discord teams mobile voice hardware usb nas devices',data:'data sync storage spaces memory import export'};
+  var channelAppIds={telegram:1,weixin:1,feishu:1,dingtalk:1,qq:1,slack:1,discord:1,teams:1};
   function isAppsSubTab(key){return key==='apps'||key==='plugins'||key==='channels';}
+  function classifyGridCards(grid,current){
+    if(!grid)return;
+    Array.from(grid.children).forEach(function(card){
+      if(!card.dataset)return;
+      if(!card.dataset.appsGroup){
+        var appId=card.dataset.app||'',cat=card.dataset.category||'';
+        card.dataset.appsGroup=(channelAppIds[appId]||cat==='消息'||cat==='Messaging')?'channels':'apps';
+      }
+      card.hidden=card.dataset.appsGroup!==current;
+    });
+  }
   function syncAppsCategory(key){
     var current=key||settingsSection;
     if(!isAppsSubTab(current))return;
@@ -14,11 +26,20 @@
     if(hw&&!hw.dataset.appsGroup)hw.dataset.appsGroup='channels';
     var swTitle=document.getElementById('apps-software-title');
     if(swTitle&&!swTitle.dataset.appsGroup)swTitle.dataset.appsGroup='channels';
+    var skinMount=document.getElementById('skin-market-mount-point');
+    if(skinMount&&!skinMount.dataset.appsGroup)skinMount.dataset.appsGroup='plugins';
     Array.from(panel.children).forEach(function(child){
+      if(child.tagName==='DIALOG')return;
+      if(child.classList&&child.classList.contains('apps-grid')){
+        classifyGridCards(child,current);
+        child.hidden=(current!=='apps'&&current!=='channels');
+        return;
+      }
       var grp=child.dataset&&child.dataset.appsGroup;
       if(!grp)return;
+      if(child.dataset.appsUnavailable==='true'){child.hidden=true;return;}
       if(child.id==='apps-empty'){
-        if(current!=='channels')child.hidden=true;
+        child.hidden=current!=='channels'||child.dataset.appsHasPrimary==='true';
         return;
       }
       child.hidden=grp!==current;
@@ -53,6 +74,10 @@
     if(appsPanel&&isAppsSubTab(key)){
       appsPanel.setAttribute('aria-labelledby','set-tab-'+key);
       syncAppsCategory(key);
+      if(key==='plugins'){
+        if(root.OpenBotDesktopPlugins&&typeof root.OpenBotDesktopPlugins.readList==='function')root.OpenBotDesktopPlugins.readList().catch(function(){});
+        if(root.OpenBotOfficeRuntime&&typeof root.OpenBotOfficeRuntime.refresh==='function')root.OpenBotOfficeRuntime.refresh();
+      }
     }
     document.querySelectorAll('[data-settings-tab]').forEach(function(tab){
       var active=tab.dataset.settingsTab===key;
@@ -182,9 +207,22 @@
         e.preventDefault();
         settings(pair[1]);
         var target=document.getElementById(pair[2]);
-        if(target){target.scrollIntoView({block:'start'});}
+        if(!target)return;
+        target.tabIndex=-1;
+        target.scrollIntoView({block:'start'});
+        var focusable=target.querySelector('button:not([disabled]), input:not([disabled]), select:not([disabled]), [href]');
+        (focusable||target).focus({preventScroll:true});
       });
     });
+    var appsPanel=document.getElementById('set-panel-apps');
+    if(appsPanel&&typeof root.MutationObserver==='function'){
+      var appsObserver=new root.MutationObserver(function(){
+        if(isAppsSubTab(settingsSection))syncAppsCategory(settingsSection);
+      });
+      appsObserver.observe(appsPanel,{childList:true});
+      var appsGrid=appsPanel.querySelector('.apps-grid');
+      if(appsGrid)appsObserver.observe(appsGrid,{childList:true});
+    }
     document.addEventListener('keydown',function(e){
       if(e.key!=='Tab')return;
       var dialogs=Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]')).filter(visible);

@@ -423,15 +423,20 @@
     if (!container) {
       container = doc.createElement('div');
       container.id = 'skin-market-mount-point';
-      // Insert right after apps-intro or at top of set-panel-apps
-      const intro = panel.querySelector('.apps-intro, .apps-grid');
-      if (intro && intro.parentNode) {
-        intro.parentNode.insertBefore(container, intro);
+      container.dataset.appsGroup = 'plugins';
+      const anchor = panel.querySelector('#algorithm-lab-section');
+      if (anchor && anchor.parentNode === panel) {
+        panel.insertBefore(container, anchor);
       } else {
-        panel.prepend(container);
+        panel.appendChild(container);
       }
+    } else if (!container.dataset.appsGroup) {
+      container.dataset.appsGroup = 'plugins';
     }
     renderMarket(container);
+    if (typeof window !== 'undefined' && window.OpenBotDialogs && typeof window.OpenBotDialogs.syncAppsCategory === 'function') {
+      window.OpenBotDialogs.syncAppsCategory();
+    }
   }
 
   if (typeof document !== 'undefined') {

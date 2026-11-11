@@ -1261,7 +1261,9 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <p class="settings-auto-note" id="set-auto-note" data-i18n-zh="除语言外，偏好更改即时生效" data-i18n-en="Other preferences apply immediately">除语言外，偏好更改即时生效</p>
     </div>
     <div class="settings-panel" id="set-panel-apps" role="tabpanel" aria-labelledby="set-tab-apps" hidden>
-      <p class="apps-intro" data-apps-group="apps" data-i18n-zh="双向连接：向外提供 BOT API / MCP，接入模型与本机智能体，也可连接消息渠道。" data-i18n-en="Connect in both directions: expose a BOT through API / MCP, connect model providers and local agents, or add messaging channels.">双向连接：向外提供 BOT API / MCP，接入模型与本机智能体，也可连接消息渠道。</p>
+      <p class="apps-intro" data-apps-group="apps" data-i18n-zh="双向连接：向外提供 BOT API / MCP，接入外部 AG-UI 智能体与多账号授权，并连接第三方办公与开发应用。" data-i18n-en="Connect in both directions: expose a BOT through API / MCP, connect external AG-UI agents and multi-accounts, and integrate productivity &amp; developer apps.">双向连接：向外提供 BOT API / MCP，接入外部 AG-UI 智能体与多账号授权，并连接第三方办公与开发应用。</p>
+      <p class="apps-intro" data-apps-group="plugins" hidden data-i18n-zh="扩展桌面与智能体能力：管理桌面插件、DSH 插件市场、终端与文档组件、主题皮肤工坊及算法与分类器套件。" data-i18n-en="Extend desktop and agent capabilities: manage desktop plugins, DSH Plugin Market, terminal and Office components, theme &amp; pet workshop, and algorithm &amp; classifier suites.">扩展桌面与智能体能力：管理桌面插件、DSH 插件市场、终端与文档组件、主题皮肤工坊及算法与分类器套件。</p>
+      <p class="apps-intro" data-apps-group="channels" hidden data-i18n-zh="连接手机、物理硬件外设、NAS 主机与即时通讯渠道，随时随地向 Bot 交办任务并接收结果。" data-i18n-en="Connect phones, physical hardware, NAS hosts, and messaging channels to assign tasks and receive results anywhere.">连接手机、物理硬件外设、NAS 主机与即时通讯渠道，随时随地向 Bot 交办任务并接收结果。</p>
       <section class="apps-section" data-apps-group="apps" aria-labelledby="platform-account-settings-title">
         <header><h3 id="platform-account-settings-title">OpenBot <span data-i18n-zh="账号" data-i18n-en="account">账号</span></h3></header>
         <p data-i18n-zh="用 GitHub 登录，同步设置、聊天和任务。" data-i18n-en="Sign in with GitHub to sync settings, chats and tasks.">用 GitHub 登录，同步设置、聊天和任务。</p>
@@ -1405,14 +1407,15 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <article class="apps-card" id="office-runtime-section" data-apps-group="plugins" data-app="office-documents" data-setting="Office 文档组件" data-setting-keywords="Office LibreOffice Word PowerPoint Excel PDF 文档 转换 预览 离线 安装"><div id="office-runtime-root"></div></article>
       <article class="apps-card" id="algorithm-lab-section" data-apps-group="plugins" data-app="algorithm-lab" data-setting="Algorithm Lab 算法优化套件" data-setting-keywords="algorithm leetcode 算法 优化 开关 按钮 哈希表 堆 拓扑排序 二分 动态规划 并查集 Aho-Corasick LRU 插件"><div id="algorithm-lab-root"></div></article>
       <section class="jev-settings" id="jev-settings" data-apps-group="plugins" aria-labelledby="jev-title" data-setting="分类器辅助判断" data-setting-control="jev-scope" data-setting-keywords="分类器 辅助判断 JEV Typesafe TierFlow TierSense classifier classification memory routing difficulty quality"></section>
+      <h3 class="apps-channel-heading" id="apps-integrations-heading" data-apps-group="apps" data-i18n-zh="第三方应用与效率工具" data-i18n-en="Connected apps &amp; productivity tools">第三方应用与效率工具</h3>
       <h3 class="apps-channel-heading" id="apps-channels-heading" data-apps-group="channels" tabindex="-1" data-setting="消息渠道" data-setting-keywords="消息渠道 Telegram 微信 飞书 messaging channels Telegram WeChat Feishu" data-i18n-zh="消息渠道" data-i18n-en="Messaging channels">消息渠道</h3>
-      <div class="apps-grid" data-apps-group="channels">
-        <article class="apps-card" data-app="telegram" data-setting="Telegram" data-setting-control="apps-telegram" data-setting-keywords="apps application 应用 连接 消息 主Bot telegram">
+      <div class="apps-grid">
+        <article class="apps-card" data-apps-group="channels" data-app="telegram" data-setting="Telegram" data-setting-control="apps-telegram" data-setting-keywords="apps application 应用 连接 消息 主Bot telegram">
           <header><span class="app-connection-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m3 10 18-7-5 18-5-7-8-4Zm8 4L21 3"/></svg></span><div><h3>Telegram</h3><span class="apps-status" id="apps-telegram-status" role="status" data-i18n-zh="未连接" data-i18n-en="Not connected">未连接</span></div></header>
           <p class="apps-description" data-i18n-zh="在 Telegram 中与主 Bot 对话，接收任务结果。" data-i18n-en="Chat with the Main Bot and receive task results in Telegram.">在 Telegram 中与主 Bot 对话，接收任务结果。</p>
           <button type="button" class="btn" id="apps-telegram" data-i18n-zh="连接" data-i18n-en="Connect">连接</button>
         </article>
-        <article class="apps-card" data-app="weixin" data-setting="微信 ClawBot" data-setting-control="apps-weixin-open" data-setting-keywords="apps application 应用 连接 微信 wechat weixin clawbot 扫码 消息 自建节点">
+        <article class="apps-card" data-apps-group="channels" data-app="weixin" data-setting="微信 ClawBot" data-setting-control="apps-weixin-open" data-setting-keywords="apps application 应用 连接 微信 wechat weixin clawbot 扫码 消息 自建节点">
           <header><span class="app-connection-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M14 14a7 7 0 1 0-9 1l-1 4 4-2h2M17 10c-4 0-7 2-7 5s3 5 7 5h1l3 2-1-4c1-1 2-2 2-3 0-3-2-5-5-5Z"/><path d="M7 8h.01M12 8h.01M14 14h.01M18 14h.01" stroke-linecap="round"/></svg></span><div><h3 data-i18n-zh="微信 ClawBot" data-i18n-en="WeChat ClawBot">微信 ClawBot</h3><span class="apps-status" data-i18n-zh="需自建节点" data-i18n-en="Requires your own node">需自建节点</span></div></header>
           <p class="apps-description" data-i18n-zh="通过微信文字私聊交办任务，主 Bot 汇总后回复。" data-i18n-en="Send tasks in WeChat private text chats and receive the Main Bot&#x27;s reply.">通过微信文字私聊交办任务，主 Bot 汇总后回复。</p>
           <details class="apps-guide" id="apps-weixin-guide"><summary id="apps-weixin-open" data-i18n-zh="查看接入方式" data-i18n-en="Setup guide">查看接入方式</summary>
@@ -1424,7 +1427,7 @@ node integrations/channels/weixin.mjs login</code></pre>
             <p data-i18n-zh="入口目标跟随自建节点的主 Bot，连接前请核对该节点的目标。扫码凭据保存在节点私有目录；当前支持文字私聊。" data-i18n-en="This entry targets the node&#x27;s Main Bot. Check that target before connecting. QR credentials are stored in the node&#x27;s private directory. Private text chats are currently supported.">入口目标跟随自建节点的主 Bot，连接前请核对该节点的目标。扫码凭据保存在节点私有目录；当前支持文字私聊。</p>
           </details>
         </article>
-        <article class="apps-card apps-feishu-card" id="feishu-interconnect-section" data-app="feishu" data-setting="飞书连接" data-setting-control="feishu-connection-list" data-setting-keywords="apps application 应用 连接 飞书 feishu lark 消息 机器人 app id secret 用户名单 群聊">
+        <article class="apps-card apps-feishu-card" id="feishu-interconnect-section" data-apps-group="channels" data-app="feishu" data-setting="飞书连接" data-setting-control="feishu-connection-list" data-setting-keywords="apps application 应用 连接 飞书 feishu lark 消息 机器人 app id secret 用户名单 群聊">
           <header>
             <span class="app-connection-icon" aria-hidden="true"><img src="assets/app-logos/feishu.png" alt="" width="22" height="22"></span>
             <div class="feishu-card-heading">
@@ -9713,10 +9716,13 @@ function renderAppConnections(){
   renderDshHubSettingsPanel();
   renderAlgorithmLabPanel();
   if(window.OpenBotDialogs&&typeof window.OpenBotDialogs.syncAppsCategory==='function')window.OpenBotDialogs.syncAppsCategory();
-  var target=botById(state.primaryBotId),name=$('#apps-primary-name'),status=$('#apps-telegram-status'),button=$('#apps-telegram');
+  var target=botById(state.primaryBotId),name=$('#apps-primary-name'),status=$('#apps-telegram-status'),button=$('#apps-telegram'),appsEmpty=$('#apps-empty');
   if (!name || !status || !button) return;
   name.textContent=target?target.name:tr("尚未设置主 Bot", "No Main Bot selected");
-  $('#apps-empty').hidden=!!target || ($('#set-tab-channels') && $('#set-tab-channels').getAttribute('aria-selected') !== 'true');
+  if(appsEmpty){
+    appsEmpty.dataset.appsHasPrimary=target?'true':'false';
+    appsEmpty.hidden=!!target || ($('#set-tab-channels') && $('#set-tab-channels').getAttribute('aria-selected') !== 'true');
+  }
   button.disabled=!target||!bridge||!bridge.bindChannel;
   button.textContent=target&&(target.channels.telegram||{}).connected?tr("管理连接", "Manage connection"):tr("连接", "Connect");
   var text=tr("未连接", "Not connected"),tone='idle';
@@ -12083,7 +12089,7 @@ function init(){
       list.appendChild(row);
     });
     root.appendChild(list);
-  }
+  };
   if (bridge && typeof bridge.onAlgorithmLabChanged === 'function') {
     bridge.onAlgorithmLabChanged(function(st){
       if (st) { algorithmLabState.status = st; renderAlgorithmLabPanel(); }
@@ -12119,7 +12125,7 @@ function init(){
       if (genNode) genNode.textContent = text;
       if (modNode) modNode.textContent = text;
     }).catch(function(){});
-  }
+  };
   openSettingsBotHealthCenter = function(autoRun, opener){
     if (!window.OpenBotHealthCenter || typeof window.OpenBotHealthCenter.open !== 'function') {
       toast(tr('健康中心尚未加载', 'Health center is not loaded yet'));
@@ -12416,7 +12422,7 @@ function init(){
       }
       root.appendChild(listWrap);
     }
-  }
+  };
   ['#set-open-bot-health', '#set-model-open-bot-health'].forEach(function(sel){
     var btn = $(sel);
     if (btn) btn.addEventListener('click', function(){ openSettingsBotHealthCenter('', this); });
@@ -12428,19 +12434,6 @@ function init(){
   ['#set-open-bot-dashboard', '#set-model-open-bot-dashboard'].forEach(function(sel){
     var btn = $(sel);
     if (btn) btn.addEventListener('click', function(){ openSettingsBotFleetDashboard(this); });
-  });
-  [['#apps-path-dsh-hub', '#dsh-hub-settings-section'], ['#apps-path-office-runtime', '#office-runtime-section'], ['#apps-path-algorithm-lab', '#algorithm-lab-section']].forEach(function(pair){
-    var link = $(pair[0]);
-    if (!link) return;
-    link.addEventListener('click', function(e){
-      e.preventDefault();
-      var target = $(pair[1]);
-      if (!target) return;
-      target.tabIndex = -1;
-      target.scrollIntoView({ block: 'start' });
-      var focusable = target.querySelector('button:not([disabled]), input:not([disabled]), select:not([disabled]), [href]');
-      (focusable || target).focus({ preventScroll: true });
-    });
   });
   $('#set-my-devices').addEventListener('click', function(){ closeSettings(); leaveSidebarChat(); window.OpenBotHumanTeam.open({opener:$('#btn-settings')}); });
   $('#apps-telegram').addEventListener('click', configureAppTelegram);
