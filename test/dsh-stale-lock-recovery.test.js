@@ -155,8 +155,10 @@ const fs = require('node:fs');
   try { await store.configure({ botId: 'bot_a', plugins: [] }); } catch { /* parent already configured */ }
   const profile = await store.get('bot_a');
   const lockPath = path.join(profile.envDir, 'run.lock');
-  rt.runDshProfile({ profile, prompt: '子进程长跑夹具。', callModel: () => new Promise(() => {}), timeoutMs: 60000 })
+  const callModel = process.env.CHILD_COMPLETING ? async () => ({ content: '子进程完成。' }) : () => new Promise(() => {});
+  rt.runDshProfile({ profile, prompt: '子进程夹具。', callModel, timeoutMs: 60000 })
     .then(() => console.log('CHILD_DONE'), err => { console.log('CHILD_EXIT ' + (err.code || err.message)); process.exit(0); });
+  if (process.env.CHILD_COMPLETING) return;
   const t0 = Date.now();
   while (Date.now() - t0 < 8000) {
     try {
@@ -227,5 +229,50 @@ test('SIGKILLed child run leaves lock; cold start recovers within 30s exactly on
   const events = [];
   const result = await codeOf(keepAlive(startRun(fx.rt, fx.profile, { onEvent: e => events.push(e) })));
   assert.equal(result, null);
+  assert.equal(events.filter(e => e.type === 'stale_run_lock_reclaimed').length, 1);
+});
+
+test('concurrent reclaim storm: no crash, single winner across rounds', async t => {
+  const fx = await fixture(t);
+  for (let round = 0; round < 3; round += 1) {
+    const dead = await onceDeadPid();
+    await writeLock(fx.lockPath, { schema: 1, pid: dead, instance_id: 'storm-' + round, acquired_at: '2026-01-01T00:00:00.000Z' });
+    const children = [0, 1].map(() => spawn(process.execPath, ['-e', CHILD_SCRIPT], {
+      env: { ...process.env, RUNTIME_MODULE: resolveRuntimePath(), ROOT: path.join(fx.root, 'profiles'), CHILD_COMPLETING: '1' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }));
+    const terminals = await Promise.all(children.map(child => new Promise(resolve => {
+      let out = '', err = '', settled = false;
+      const finish = line => { if (!settled) { settled = true; resolve(line + (err && line.startsWith('CHILD_TIMEOUT') ? ' stderr=' + err.slice(0, 200) : '')); } };
+      const scan = () => {
+        for (const line of (out + '\n' + err).split('\n')) {
+          if (line.startsWith('CHILD_DONE') || line.startsWith('CHILD_EXIT') || line.startsWith('CHILD_ERR')) { finish(line.trim()); return; }
+        }
+      };
+      child.stdout.on('data', chunk => { out += String(chunk); scan(); });
+      child.stderr.on('data', chunk => { err += String(chunk); scan(); });
+      child.on('exit', code => finish('CHILD_GONE ' + code + (err ? ' stderr=' + err.slice(0, 200) : '')));
+      setTimeout(() => { child.kill('SIGKILL'); finish('CHILD_TIMEOUT' + (err ? ' stderr=' + err.slice(0, 200) : '')); }, 10000);
+    })));
+    await Promise.all(children.map(child => new Promise(resolve => {
+      if (child.exitCode !== null || child.signalCode) return resolve();
+      child.on('exit', resolve);
+      setTimeout(resolve, 500).unref?.();
+    })));
+    assert.ok(terminals.every(line => !line.startsWith('CHILD_ERR') && !line.startsWith('CHILD_GONE') && line !== 'CHILD_TIMEOUT'),
+      'no crash, no raw ENOENT: ' + JSON.stringify(terminals));
+    assert.equal(terminals.filter(line => line === 'CHILD_DONE').length, 1, 'single winner: ' + JSON.stringify(terminals));
+    assert.ok(terminals.some(line => line.startsWith('CHILD_EXIT BOT_BUSY')), 'loser refused as BOT_BUSY: ' + JSON.stringify(terminals));
+    await fs.rm(fx.lockPath, { force: true });
+  }
+});
+
+test('dead-owner lock without instance_id still reclaims (dead proof is the gate)', async t => {
+  const fx = await fixture(t);
+  const dead = await onceDeadPid();
+  await writeLock(fx.lockPath, { schema: 1, pid: dead });
+  const events = [];
+  const result = await codeOf(keepAlive(startRun(fx.rt, fx.profile, { onEvent: e => events.push(e) })));
+  assert.equal(result, null, 'dead-owner proof reclaims regardless of instance_id');
   assert.equal(events.filter(e => e.type === 'stale_run_lock_reclaimed').length, 1);
 });
