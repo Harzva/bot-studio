@@ -173,6 +173,50 @@ async function run() {
     }
   });
 
+  await check('keepalive cadence survives frequent restarts', () => {
+    const dir = tempDir();
+    try {
+      let t = BASE_AT;
+      let history = openBotHealthHistory(dir, { now: () => t });
+      for (let i = 0; i < 40; i += 1) {
+        if (i > 0 && i % 4 === 0) history = openBotHealthHistory(dir, { now: () => t });
+        history.record({
+          botId: 'bot-c', layer: 'binding', status: 'ok',
+          source: 'scheduled', modelIdentityKey: 'k1',
+        });
+        t += 60000;
+      }
+      const events = history.stream('bot-c', 'binding');
+      assert.equal(events.filter((event) => event.keepalive).length, 6,
+        'a restart every 4 samples must not erase the keepalive cadence');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  await check('unknown samples are gaps, not degraded availability', () => {
+    const dir = tempDir();
+    try {
+      let t = BASE_AT;
+      const history = openBotHealthHistory(dir, { now: () => t });
+      for (let i = 0; i < 5; i += 1) {
+        history.record({ botId: 'bot-u', layer: 'binding', status: 'ok', modelIdentityKey: 'ok' + i });
+        t += 60000;
+      }
+      for (let i = 0; i < 5; i += 1) {
+        history.record({ botId: 'bot-u', layer: 'binding', status: 'unknown', modelIdentityKey: 'u' + i });
+        t += 60000;
+      }
+      const sum = history.summary('bot-u', 'binding');
+      assert.equal(sum.samples24h, 10);
+      assert.equal(sum.availability24h, 1, 'unknown samples must not lower availability');
+      const totalUnknown = history.trend('bot-u', 'binding').reduce((sumRow, row) => sumRow + row.unknown, 0);
+      assert.equal(totalUnknown, 5);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   await check('stream ring-trims to 500 events and keeps recent status flips', () => {
     const dir = tempDir();
     try {

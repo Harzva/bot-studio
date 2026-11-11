@@ -338,6 +338,15 @@ async function waitForSettled() {
   });
   check('关闭自动检测后回到零自动请求状态',
     (await page.locator('.ob-health-scheduler-status').innerText()).includes('已关闭') && providerCalls.size === 0);
+  check('自动检测开关保存后保留键盘焦点',
+    await page.evaluate(() => document.activeElement && document.activeElement.id === 'ob-health-scheduler-toggle'));
+  await page.evaluate(() => document.querySelector('#ob-health-tab-bots').focus());
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => document.querySelector('#ob-health-tab-harness').getAttribute('aria-selected') === 'true');
+  check('Tab 支持左右方向键切换并保持焦点',
+    await page.evaluate(() => document.activeElement && document.activeElement.id === 'ob-health-tab-harness'));
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(() => document.querySelector('#ob-health-tab-bots').getAttribute('aria-selected') === 'true');
   check('1440 宽度使用三列网格', await page.locator('.ob-health-grid').evaluate((node) =>
     getComputedStyle(node).gridTemplateColumns.split(' ').length >= 3));
   await page.screenshot({ path: path.join(out, 'health-unchecked.png') });

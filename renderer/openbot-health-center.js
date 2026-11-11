@@ -152,34 +152,53 @@
 
   function renderTabs() {
     if (!dom.tabs) return;
-    dom.tabs.textContent = '';
     if (dom.body) dom.body.setAttribute('aria-labelledby', 'ob-health-tab-' + state.tab);
     TABS.forEach(function (tab) {
-      var node = button(tab.label, 'ob-health-tab');
-      node.dataset.tab = tab.id;
-      node.id = 'ob-health-tab-' + tab.id;
-      node.setAttribute('role', 'tab');
-      node.setAttribute('aria-controls', 'ob-health-body');
+      var node = dom.tabs.querySelector('[data-tab="' + tab.id + '"]');
+      if (!node) {
+        node = button(tab.label, 'ob-health-tab');
+        node.dataset.tab = tab.id;
+        node.id = 'ob-health-tab-' + tab.id;
+        node.setAttribute('role', 'tab');
+        node.setAttribute('aria-controls', 'ob-health-body');
+        node.addEventListener('click', function () {
+          if (state.tab === tab.id) return;
+          state.tab = tab.id;
+          state.drill = '';
+          persistTab();
+          setProgress('');
+          if (dom.body) dom.body.scrollTop = 0;
+          if (tab.id === 'providers') loadProviders();
+          if (tab.id === 'harness') loadHarnesses();
+          render();
+        });
+        node.addEventListener('keydown', function (event) {
+          var index = TABS.findIndex(function (item) { return item.id === state.tab; });
+          var next = -1;
+          if (event.key === 'ArrowRight') next = (index + 1) % TABS.length;
+          if (event.key === 'ArrowLeft') next = (index - 1 + TABS.length) % TABS.length;
+          if (event.key === 'Home') next = 0;
+          if (event.key === 'End') next = TABS.length - 1;
+          if (next < 0 || next === index) return;
+          event.preventDefault();
+          var target = dom.tabs.querySelector('[data-tab="' + TABS[next].id + '"]');
+          if (target) { target.focus(); target.click(); }
+        });
+        dom.tabs.appendChild(node);
+      }
+      // Update in place so a render (including async tab load) never destroys
+      // the focused tab button.
+      node.textContent = '';
+      node.appendChild(document.createTextNode(tab.label));
       node.setAttribute('aria-selected', state.tab === tab.id ? 'true' : 'false');
-      if (state.tab === tab.id) node.classList.add('is-active');
+      node.tabIndex = state.tab === tab.id ? 0 : -1;
+      node.classList.toggle('is-active', state.tab === tab.id);
       var count = tabCount(tab.id);
       if (count > 0) {
         var badge = el('span', 'ob-health-tabcount', String(count));
         badge.setAttribute('aria-label', tr(count + ' 项需要关注', count + ' need attention'));
         node.appendChild(badge);
       }
-      node.addEventListener('click', function () {
-        if (state.tab === tab.id) return;
-        state.tab = tab.id;
-        state.drill = '';
-        persistTab();
-        setProgress('');
-        if (dom.body) dom.body.scrollTop = 0;
-        if (tab.id === 'providers') loadProviders();
-        if (tab.id === 'harness') loadHarnesses();
-        render();
-      });
-      dom.tabs.appendChild(node);
     });
   }
 
@@ -209,6 +228,7 @@
   var focusBefore = null;
   var keyHandler = null;
   var onCloseCallback = null;
+  var schedulerFocusId = '';
 
   function detailText(code, meta) {
     var status = meta && Number(meta.httpStatus);
@@ -737,7 +757,7 @@
     svg.setAttribute('role', 'img');
     svg.setAttribute('aria-label', tr('最近 ' + hours + ' 小时健康趋势，空白表示没有采样', 'Health trend for the last ' + hours + ' hours; gaps mean no samples'));
     svg.classList.add('ob-health-spark');
-    if (!Array.isArray(buckets) || !buckets.length) {
+    function emptySpark() {
       var empty = document.createElementNS(ns, 'line');
       empty.setAttribute('x1', '0'); empty.setAttribute('x2', '240');
       empty.setAttribute('y1', '14'); empty.setAttribute('y2', '14');
@@ -745,12 +765,18 @@
       svg.appendChild(empty);
       return svg;
     }
+    if (!Array.isArray(buckets) || !buckets.length) return emptySpark();
     var now = Date.now();
     var from = now - hours * 60 * 60 * 1000;
-    var scored = buckets.map(function (bucket) {
+    // A bucket with only `unknown` samples is missing evidence, not degraded
+    // health; omit it so the line keeps an honest gap.
+    var scored = buckets.filter(function (bucket) {
+      return (bucket.ok || 0) + (bucket.degraded || 0) + (bucket.down || 0) > 0;
+    }).map(function (bucket) {
       var score = bucket.down > 0 ? 2 : bucket.degraded > 0 ? 1 : bucket.ok > 0 ? 0 : 1;
       return { at: bucket.hour + 30 * 60 * 1000, score: score };
     }).sort(function (a, b) { return a.at - b.at; });
+    if (!scored.length) return emptySpark();
     var segments = [];
     var segment = [];
     var prev = null;
@@ -1553,6 +1579,8 @@
 
   function renderScheduler() {
     if (!dom.scheduler) return;
+    var activeId = document.activeElement && document.activeElement.id;
+    if (activeId && activeId.indexOf('ob-health-scheduler') === 0) schedulerFocusId = activeId;
     dom.scheduler.textContent = '';
     var s = state.scheduler;
     var head = el('div', 'ob-health-scheduler-head');
@@ -1602,6 +1630,13 @@
         'Makes small real model requests automatically and may cost money; shared configs reuse results, 429/5xx and failures back off.')));
     }
     if (state.schedulerError) dom.scheduler.appendChild(el('p', 'ob-health-scheduler-error', state.schedulerError));
+    if (schedulerFocusId) {
+      var restored = document.getElementById(schedulerFocusId);
+      if (restored && !restored.disabled && typeof restored.focus === 'function') {
+        restored.focus();
+        schedulerFocusId = '';
+      }
+    }
   }
 
   function loadScheduler() {

@@ -2866,7 +2866,9 @@ function recordBotHealthHistory(botId, health, meta = {}) {
   for (const sample of samples) {
     botHealthHistory.record({
       ...sample,
-      latencyMs,
+      // Only the model layer was timed. Copying the hello latency into binding
+      // and Harness rows would make their trend lines claim model round-trips.
+      latencyMs: sample.layer === 'model' ? latencyMs : null,
       modelIdentityKey: typeof health.identityKey === 'string' ? health.identityKey : '',
       source,
       triggerReason,

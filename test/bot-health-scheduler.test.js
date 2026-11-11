@@ -181,6 +181,31 @@ async function run() {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
+  await check('a real 429 consumes budget and backs off that Bot', async () => {
+    const dir = tempDir();
+    let now = BASE_AT;
+    const { scheduler } = makeScheduler({
+      dir,
+      now: () => now,
+      listBots: async () => [row('bot_a')],
+      checkBot: async () => ({ ok: false, health: { status: 'unhealthy', cooling: true } }),
+    });
+    scheduler.configure({ enabled: true, intervalMinutes: 15, minGapMinutes: 15, dailyBudget: 4, maxPerCycle: 1 });
+    const first = await scheduler.tick('scheduled');
+    assert.equal(first.checked.length, 1);
+    assert.equal(scheduler.publicState().spentToday, 1, 'a real failed probe must spend a budget unit');
+    now += 16 * MINUTE;
+    const second = await scheduler.tick('scheduled');
+    assert.equal(second.checked.length, 0);
+    assert.ok(second.skipped.some((item) => item.reason === 'min_gap'), 'the failed Bot must stay backed off');
+    assert.equal(scheduler.publicState().spentToday, 1);
+    now += 15 * MINUTE;
+    const third = await scheduler.tick('scheduled');
+    assert.equal(third.checked.length, 1);
+    assert.equal(scheduler.publicState().spentToday, 2);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
   await check('explicit enable schedules a timer and disable clears it', async () => {
     let now = BASE_AT;
     const timers = [];

@@ -172,8 +172,10 @@ class BotHealthHistory {
     }
     this.runs.set(rKey, run);
     if (!stored) {
-      // Counter kept in memory only; the on-disk cadence may lag one keepalive
-      // across restarts, never the event stream itself.
+      // Persist the dedupe counter periodically. Keeping it only in memory
+      // resets the keepalive cadence on every restart, which can hide a
+      // continuously healthy Bot from the trend and suggestion windows.
+      if (run.count % 2 === 0) this.persist();
       return { recorded: false, keepalive: false, deduped: true };
     }
     this.events.push(stored);
@@ -296,11 +298,11 @@ class BotHealthHistory {
       const hour = event.at - (event.at % HOUR_MS);
       let bucket = buckets.get(hour);
       if (!bucket) {
-        bucket = { hour, samples: 0, ok: 0, degraded: 0, down: 0, keepalive: 0, latencies: [] };
+        bucket = { hour, samples: 0, ok: 0, degraded: 0, down: 0, unknown: 0, keepalive: 0, latencies: [] };
         buckets.set(hour, bucket);
       }
       bucket.samples += 1;
-      if (typeof bucket[event.status] === 'number') bucket[event.status] += 1;
+      bucket[event.status] += 1;
       if (event.keepalive) bucket.keepalive += 1;
       if (event.latencyMs !== null) bucket.latencies.push(event.latencyMs);
     }
@@ -312,6 +314,7 @@ class BotHealthHistory {
         ok: bucket.ok,
         degraded: bucket.degraded,
         down: bucket.down,
+        unknown: bucket.unknown,
         keepalive: bucket.keepalive,
         p50Ms: percentile(bucket.latencies, 50),
         p95Ms: percentile(bucket.latencies, 95),
@@ -325,9 +328,10 @@ class BotHealthHistory {
     const threeDays = stream.filter((event) => event.at >= now - 72 * HOUR_MS);
     // Fewer than 5 samples means "not enough data", not "100% available".
     const availability = (list) => {
-      if (list.length < MIN_SAMPLES_FOR_AVAILABILITY) return null;
-      const ok = list.filter((event) => event.status === 'ok').length;
-      return list.length ? ok / list.length : null;
+      const known = list.filter((event) => event.status !== 'unknown');
+      if (known.length < MIN_SAMPLES_FOR_AVAILABILITY) return null;
+      const ok = known.filter((event) => event.status === 'ok').length;
+      return known.length ? ok / known.length : null;
     };
     const last = stream[stream.length - 1] || null;
     return {

@@ -328,15 +328,22 @@ class BotHealthScheduler {
         message: String(error && error.message || '').slice(0, 200) };
     }
     const health = asObject(result && result.health);
-    // The center can answer from an existing receipt; that costs no request, so
-    // return the budget unit instead of silently consuming it.
-    if (health.skipped === true || health.cooling === true) {
+    // Only a cached receipt is free. A real 429/5xx probe also reports
+    // `cooling` after setting restUntil, but it still spent provider quota and
+    // must consume the daily budget.
+    if (health.skipped === true) {
       this.state.spentToday = Math.max(0, this.state.spentToday - 1);
+    }
+    // A failed probe gets a per-Bot backoff on top of the minimum gap. Provider
+    // errors are returned as health rows, not thrown, so this is the only place
+    // that prevents a failing Bot from being retried immediately.
+    if (result && result.ok === false && health.skipped !== true) {
+      this.state.attempts[item.botId] = this.currentTime() + backoffMs(1, this.config);
     }
     return {
       botId: item.botId,
       source: item.source,
-      ok: result && result.ok === true,
+      ok: Boolean(result && result.ok === true),
       status: String(health.status || ''),
     };
   }
