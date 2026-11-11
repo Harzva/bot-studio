@@ -43,13 +43,13 @@ const LIMIT = 8 * 1024 * 1024;
 // (/Volumes/SanDisk/OpenBot/dsh-plugin-flow-20261110/native-ui/source-914H8A/report.json);
 // packaged candidate acceptance remains separate.
 // r38 health center + personality: source-Electron 79/79 with no page errors; light/dark
-// screenshots in /Volumes/SanDisk/OpenBot/settings-ui-fix-20261111/evidence/health-center-r38-final-6/.
+// screenshots in /Volumes/SanDisk/OpenBot/settings-ui-fix-20261111/evidence/health-center-r38-final-9/.
 // Packaged/native acceptance remains separate.
 const APPROVED = Object.freeze({
   "id": "openbot-1.0.33-health-r38",
-  "uiSourceCommit": "56bc172437171e917c3625b7277df07566a62ccf",
-  "kernelSourceCommit": "56bc172437171e917c3625b7277df07566a62ccf",
-  "installedSourceSha256": "db5443a28f75a84ff1b59ad3953f8892fcc531eb982151994dd8ce38704a1c50"
+  "uiSourceCommit": "f86a17f0ca719ef6d7da4983b644cb84c7058830",
+  "kernelSourceCommit": "f86a17f0ca719ef6d7da4983b644cb84c7058830",
+  "installedSourceSha256": "558f6accda784fb6bc0d52c37cf3d102a78e4713971053e3104a44927107a096"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
