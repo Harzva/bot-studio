@@ -42,11 +42,14 @@ const LIMIT = 8 * 1024 * 1024;
 // DSH Hub flow & sidebar capabilities: source-Electron 8/8 and seven-image cxluna review
 // (/Volumes/SanDisk/OpenBot/dsh-plugin-flow-20261110/native-ui/source-914H8A/report.json);
 // packaged candidate acceptance remains separate.
+// r38 health center + personality: source-Electron 79/79 with no page errors; light/dark
+// screenshots in /Volumes/SanDisk/OpenBot/settings-ui-fix-20261111/evidence/health-center-r38-final-6/.
+// Packaged/native acceptance remains separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-1.0.33-bot-list-r37",
-  "uiSourceCommit": "fc06513b684836e866cb006819895b3fa1f17f99",
-  "kernelSourceCommit": "fc06513b684836e866cb006819895b3fa1f17f99",
-  "installedSourceSha256": "1041b39b6ae902b065fc9f9d833e39cea3d10ccbc76c6322f966940327bcf786"
+  "id": "openbot-1.0.33-health-r38",
+  "uiSourceCommit": "56bc172437171e917c3625b7277df07566a62ccf",
+  "kernelSourceCommit": "56bc172437171e917c3625b7277df07566a62ccf",
+  "installedSourceSha256": "db5443a28f75a84ff1b59ad3953f8892fcc531eb982151994dd8ce38704a1c50"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
@@ -87,6 +90,7 @@ const FILES = Object.freeze([
   "renderer/openbot-bot-dashboard.css",
   "renderer/openbot-health-center.js",
   "renderer/openbot-health-center.css",
+  "renderer/openbot-personality.js",
   "renderer/openbot-rail-shortcuts.js",
   "renderer/openbot-rail-shortcuts.css",
   "renderer/openbot-meetings.js",
