@@ -49,16 +49,17 @@ const LIMIT = 8 * 1024 * 1024;
 // visual reviews recorded under upgrade-execution-20261112-01a1ce33/evidence.
 // This registration binds candidate bytes; packaged/formal acceptance remains separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-1.0.33-owner-r42",
-  "uiSourceCommit": "312535e4abead0da2b3e91f0e6789b22719ee020",
-  "kernelSourceCommit": "312535e4abead0da2b3e91f0e6789b22719ee020",
-  "installedSourceSha256": "3890effd52c66f566eed5da350ff631148137d4f3123453cf4c5e73f2b581ddf"
+  "id": "openbot-1.0.33-fixed-r43",
+  "uiSourceCommit": "8fd59219af88fc6e2646838ccf198cb91433acd2",
+  "kernelSourceCommit": "8fd59219af88fc6e2646838ccf198cb91433acd2",
+  "installedSourceSha256": "7341a423639ed5ddede3cd9673fb9e239f4288b282c6566973cdcd43ca940261"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
 // Office card: full-renderer 9/9 and six-image Luna review; native candidate acceptance remains separate.
 const FILES = Object.freeze([
+  "renderer/openbot-executor-assets.js",
   "renderer/openbot-shortcuts.js",
   "renderer/openbot-shortcuts.css",
   "renderer/openbot-office-runtime.js",
