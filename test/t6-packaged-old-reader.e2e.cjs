@@ -88,8 +88,8 @@ function seed() {
   const at = Date.now(), day = dayKey(); report.seedDay = day;
   const accepted = (owner, run, digest) => ({ schema: 1, routerVersion: 'openbot.bot-route.v1', scopeRef: 'desktop',
     logicalTarget: 'bot:' + botId, ownerNamespace: owner, kind: 'submit', idempotencyKey: 'accepted-' + run,
-    requestDigest: digest.repeat(64), planHash: digest.repeat(64), acceptedAt: at,
-    acceptedRunRef: { ownerRef: owner + ':owner', ownerKind: 'dsh', runId: run, generation: 0, revision: 0 } });
+    requestDigest: digest.repeat(64), planHash: digest.repeat(64), ...(owner === 'taskboard' ? { acceptedAt: at } : {}),
+    acceptedRunRef: { ownerRef: owner === 'desktop' ? 'desktop-chat:owner' : owner + ':owner', ownerKind: 'dsh', runId: run, generation: 0, revision: 0 } });
   payloads = {
     'health-scheduler': { version: 3, config: { enabled: false, dailyBudget: 6 }, state: { dayKey: day, spentToday: 3,
       requests: Object.fromEntries(['unknown', 'reserved', 'sent'].map((status, i) => [String(i + 1).repeat(32),
