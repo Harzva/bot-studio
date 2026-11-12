@@ -159,13 +159,32 @@ async function queueProfileArchiveAfterExit({home,archiveRoot,isBoundaryHeld}={}
     try{await lock.release();}catch(releaseError){assertStorageIdentity(home,root);throw releaseError;}throw error;
   }
 }
-async function waitForProfileArchive({home,archiveRoot,timeoutMs=30000}={}) {
+async function waitForProfileArchive({home,archiveRoot,timeoutMs=30000,expectedLease,isBoundaryHeld}={}) {
   if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>300000)fail('INVALID_ARGUMENT','归档等待时限无效');
   home=fs.realpathSync(home);const root=archiveDirectory(home,archiveRoot),deadline=Date.now()+timeoutMs;
   while(true){
     assertStorageIdentity(home,root);const pending=pendingArchive(home,root);
+    if(expectedLease){
+      if(typeof isBoundaryHeld!=='function'||isBoundaryHeld()!==true)fail('HOST_WRITE_FENCE_REQUIRED','启动等待期间资料写入栅栏已失效');
+      assertPendingNonce(pending,expectedLease.nonce);
+      const sameIdentity=(a,b)=>a&&b&&a.pid===b.pid&&a.boot===b.boot&&a.started===b.started;
+      if(!sameIdentity(pending.parent,expectedLease.parent)||!sameIdentity(pending.helper,expectedLease.helper)||
+        pending.helperPid!==expectedLease.helperPid)fail('UW_PROFILE_RECOVERY_REQUIRED','等待期间退出归档 owner 已改变');
+      if(parentAlive(pending.parent))fail('UW_PROFILE_ARCHIVE_PENDING','原桌面资料写者仍在运行');
+    }
     if(pending?.status==='failed')fail(pending.error?.code||'UW_ARCHIVE_HELPER_FAILED','退出归档失败；资料和恢复记录保留：'+(pending.error?.message||''));
-    if(pending?.status==='complete'&&(!pending.helper||!parentAlive(pending.helper)))return confirmedPendingArchive(home,pending);
+    if(pending?.status==='complete'&&(!pending.helper||!parentAlive(pending.helper))){
+      const result=await confirmedPendingArchive(home,pending);
+      if(expectedLease){
+        if(isBoundaryHeld()!==true)fail('HOST_WRITE_FENCE_REQUIRED','归档校验期间启动栅栏已失效');
+        const current=pendingArchive(home,root);assertPendingNonce(current,expectedLease.nonce);
+        if(current.status!=='complete'||current.archiveDirectory!==pending.archiveDirectory||
+          current.parent.pid!==expectedLease.parent.pid||current.parent.boot!==expectedLease.parent.boot||current.parent.started!==expectedLease.parent.started||
+          current.helper?.pid!==expectedLease.helper.pid||current.helper?.boot!==expectedLease.helper.boot||current.helper?.started!==expectedLease.helper.started||current.helperPid!==expectedLease.helperPid||
+          parentAlive(current.parent)||parentAlive(current.helper))fail('UW_PROFILE_RECOVERY_REQUIRED','归档校验期间退出归档 owner 或回执已改变');
+      }
+      return result;
+    }
     if(!pending&&!fs.existsSync(path.join(home,'unified-workspace','workspace.db'))&&readMarker(home)?.schema!==owners.PROFILE_SCHEMA)return {status:'unused'};
     if(Date.now()>=deadline)fail('UW_PROFILE_ARCHIVE_PENDING','退出归档仍未确认完成；请保留原资料和恢复目录');
     await new Promise(resolve=>setTimeout(resolve,100));
@@ -216,6 +235,28 @@ function preflightUnifiedProfile({home,archiveRoot}={}) {
   }
   owners.validateProfileOwners(home,marker);
   return {migrationPending:false,recoveryAllowed:true,marker};
+}
+
+// The first startup guard remains read-only while the previous desktop's exact
+// archive helper finishes. No legacy recovery or owner writer starts in this
+// interval, and an unrelated/live parent or changed lease is never adopted.
+async function preflightUnifiedProfileWhenReady({home,archiveRoot,isBoundaryHeld,onProgress,timeoutMs=30000}={}) {
+  if(typeof isBoundaryHeld!=='function'||isBoundaryHeld()!==true)fail('HOST_WRITE_FENCE_REQUIRED','启动预检需要资料写入栅栏');
+  try{return preflightUnifiedProfile({home,archiveRoot});}
+  catch(error){
+    if(error.code!=='UW_PROFILE_ARCHIVE_PENDING')throw error;
+    home=fs.realpathSync(home);
+    const location=backupLocation.resolveBackupLocation(home,archiveRoot);location.assertCurrent();
+    const pending=pendingArchive(home,location.root),helper=pending?.helper;
+    if(!pending||parentAlive(pending.parent)||!helper||!Number.isSafeInteger(helper.pid)||helper.pid<1||helper.pid===process.pid||
+      typeof helper.boot!=='string'||!helper.boot||typeof helper.started!=='string'||!helper.started||
+      pending.helperPid!==undefined&&pending.helperPid!==helper.pid||(!parentAlive(helper)&&pending.status!=='complete'))throw error;
+    const expectedLease={nonce:pending.nonce,parent:{...pending.parent},helper:{...helper},helperPid:pending.helperPid};
+    reportProgress(onProgress,{phase:'waiting',title:'完成上次退出的归档',detail:'等待原归档进程完成并校验后进入 OpenBot'});
+    await waitForProfileArchive({home,archiveRoot:location.root,timeoutMs,expectedLease,isBoundaryHeld});
+    if(isBoundaryHeld()!==true)fail('HOST_WRITE_FENCE_REQUIRED','启动预检栅栏已失效');
+    return preflightUnifiedProfile({home,archiveRoot:location.root});
+  }
 }
 
 function assertLegacyOwner(home,owner) {
@@ -425,7 +466,7 @@ async function archiveUnifiedProfileOnClose({home,isBoundaryHeld,archiveRoot,aft
   location.assertCurrent();atomicWrite(path.join(home,MARKER),{...marker,lastPostUpgradeArchive:result.archiveDirectory||result.destination,lastArchivedAt:new Date().toISOString()});
   return result;
 }
-module.exports={prepareUnifiedProfile,preflightUnifiedProfile,archiveUnifiedProfileOnClose,businessInventory,archiveAtBoundary,finishPendingProfileArchive,waitForProfileArchive,RUNTIME_ENTRIES,MARKER,PENDING};
+module.exports={prepareUnifiedProfile,preflightUnifiedProfile,preflightUnifiedProfileWhenReady,archiveUnifiedProfileOnClose,businessInventory,archiveAtBoundary,finishPendingProfileArchive,waitForProfileArchive,RUNTIME_ENTRIES,MARKER,PENDING};
 
 if(require.main===module&&process.argv[2]==='--archive-after-exit'){
   const [home,archiveRoot,nonce]=process.argv.slice(3);let parentWaitStartedAt;

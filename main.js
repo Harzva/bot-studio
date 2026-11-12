@@ -76,7 +76,7 @@ const { sharedBotRuntimeGate } = require('./src/bot-runtime-gate');
 const { createProjectCollaborationHost } = require('./src/project-collaboration-host');
 const { createProjectWatchDesktop } = require('./src/project-watch-desktop');
 const { sha: unifiedDigest } = require('./src/unified-provenance');
-const { prepareUnifiedProfile, preflightUnifiedProfile, archiveUnifiedProfileOnClose } = require('./src/unified-workspace-profile');
+const { prepareUnifiedProfile, preflightUnifiedProfile, preflightUnifiedProfileWhenReady, archiveUnifiedProfileOnClose } = require('./src/unified-workspace-profile');
 const { createWorkspacePlanImport } = require('./src/workspace-plan-import');
 const { createWorkspacePlanReset, prepareWorkspacePlanReset } = require('./src/workspace-plan-reset');
 let workspacePlanImport, workspacePlanReset;
@@ -6722,6 +6722,19 @@ function registerIpc() {
       (['queued', 'running'].includes(task.status) || task.remoteCancelPending || ['sending', 'unknown'].includes(task.remoteSubmission)));
     return { ok: true, ...info, busy: info.busy || hasBoardTask };
   }));
+  handle('executors:assets', (event, botId) => workspaceRequest(() => {
+    const assertCurrent = () => {
+      assertExecutionOpen();
+      if (!win || win.isDestroyed() || event.sender !== win.webContents ||
+          !event.senderFrame || event.senderFrame !== event.sender.mainFrame ||
+          currentState?.activeId !== botId || currentState?.view !== 'chat') {
+        throw Object.assign(new Error('当前 Bot 已变化，请重新打开能力页。'), { code: 'EXECUTOR_ASSETS_SCOPE' });
+      }
+    };
+    return require('./src/executor-assets').projectExecutorAssets({ botId, getBot: botById,
+      inspect: id => executorService.inspect(id), assertCurrent,
+      readDshProfile: agentPluginManager && dshHost ? id => agentPluginManager.inspect({ rootDir: dshHost.rootDir, botId: id }) : null });
+  }));
   handle('executors:models', (_event, request) => workspaceRequest(() =>
     require('./src/executor-model-discovery').listExecutorModels(request, {
       getBot: botById, inspect: id => executorService.inspect(id),
@@ -8766,12 +8779,16 @@ app.whenReady().then(async () => {
   if (!ownsInstanceLock) return;
   scheduleStartupSplash();
   app.on('before-quit', dismissStartupSplash);
+  unifiedProfileStartupFence = true;
   try {
-    const preflight = preflightUnifiedProfile({ home: app.getPath('userData') });
+    const preflight = await preflightUnifiedProfileWhenReady({ home: app.getPath('userData'),
+      onProgress: reportStartupProgress,
+      isBoundaryHeld: () => ownsInstanceLock && unifiedProfileStartupFence && !store && !shutdownStarted });
     if (preflight.recoveryAllowed) recoverProfileTransaction(app.getPath('userData'));
   }
   catch (_) {
     profileWriteBlocked = true;
+    unifiedProfileStartupFence = false;
     dismissStartupSplash();
     dialog.showErrorBox(uiText('OpenBot 配置需要恢复', 'OpenBot Profile Recovery Required'), uiText('配置迁移尚未安全恢复，未启动 Bot 或渠道。请保留数据目录并联系维护者检查迁移日志。', 'Profile migration could not be recovered safely. Bots and channels have not started. Keep your data directory and ask a maintainer to inspect the migration log.'));
     app.quit();

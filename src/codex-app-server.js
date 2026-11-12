@@ -5,6 +5,8 @@ const path = require('node:path');
 const { spawn: spawnChild } = require('node:child_process');
 const { checkBeforeExecute, normalizeMcpServers, appendMcpArgs } = require('./agents');
 
+// Same grammar as executor-catalog model validation; passed as a JSON RPC string, never a shell argument.
+const modelName = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(value);
 const token = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,240}$/.test(value);
 const failure = (code, extra = {}) => Object.assign(new Error(code), { code, ...extra });
 const READ_METHODS = new Set(['model/list', 'account/rateLimits/read', 'thread/list', 'thread/read', 'thread/loaded/list', 'thread/turns/list', 'thread/items/list']);
@@ -296,7 +298,7 @@ class CodexAppServerClient {
     if (!['start', 'resume', 'fork'].includes(mode) || (mode !== 'start' && !token(threadId)) || (mode === 'start' && threadId)) throw failure('CODEX_ATTACH_INVALID');
     if (this.active || this.attaching || this.thread) throw failure('CODEX_CLIENT_BUSY');
     if (fs.realpathSync(path.resolve(cwd)) !== this.cwd) throw failure('CODEX_CWD_MISMATCH');
-    if (model != null && !token(model)) throw failure('CODEX_MODEL_INVALID');
+    if (model != null && !modelName(model)) throw failure('CODEX_MODEL_INVALID');
     this.attaching = true;
     try {
       await this.initialize(); this.guard();

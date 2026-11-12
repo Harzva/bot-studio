@@ -100,6 +100,7 @@ button{font-family:inherit}
 /* ===== 右侧配置 ===== */
 #config-panel{width:336px;border-left:1px solid var(--border);background:var(--bg-side);overflow-y:auto;padding:20px;flex-shrink:0}
 #config-panel.collapsed{display:none}
+#cfg-executor-assets{overflow-wrap:anywhere}#cfg-executor-assets summary{cursor:pointer;font-size:12px}#cfg-executor-assets ul{padding-left:18px;font-size:12px;line-height:1.6}#cfg-executor-assets li+li{margin-top:6px}
 .cfg-section{margin-bottom:24px}
 .cfg-title{font-size:12px;color:var(--text-3);margin-bottom:10px;letter-spacing:.8px}
 .cfg-row{margin-bottom:10px}
@@ -1946,6 +1947,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-desktop.js"></script>
 <script src="openbot-executor-picker.js"></script>
 <script src="openbot-executor-switch.js"></script>
+<script src="openbot-executor-assets.js"></script>
 <script src="openbot-app-use.js"></script>
 
 <script src="openbot-agui-connections.js"></script>
@@ -2699,6 +2701,27 @@ function executorIdForBot(b){
 }
 function isAguiBot(b){ return /^agui:[a-f0-9]{16}$/.test(executorIdForBot(b)); }
 function hasHostExecutorBinding(b){ return !!(b && (isAguiBot(b) || (b.executorBinding && b.executorBinding.schema === 1) || (b.agent && b.agent.id === 'codex' && b.agent.transport === 'appserver'))); }
+// D25 fixed executor: once a Bot carries a host-managed executor binding, the
+// binding's executor and transport are immutable from the daily settings UI.
+// Only the same-executor model/parameters stay editable through the picker.
+function fixedExecutorBindingFor(b){
+  if (!b || !b.executorBinding || typeof b.executorBinding !== 'object' || b.executorBinding.schema !== 1) return null;
+  var executorId = typeof b.executorBinding.executorId === 'string' ? b.executorBinding.executorId : '';
+  if (!executorId) return null;
+  return { executorId: executorId, transport: typeof b.executorBinding.transport === 'string' ? b.executorBinding.transport : '' };
+}
+function executorShortName(id){
+  if (!id) return '';
+  var key = id.indexOf('agent:') === 0 ? id.slice(6) : id;
+  var names = { dsh:'DeepSeek Harness', pi:'Pi Agent', legacy:'OpenBot', codex:'Codex', claude:'Claude', gemini:'Gemini', kimi:'Kimi', qwen:'Qwen', grok:'Grok', agy:'Antigravity', opencode:'OpenCode', 'cursor-agent':'Cursor', goose:'Goose', copilot:'Copilot', amp:'Amp', aider:'Aider', codebuddy:'CodeBuddy', workbuddy:'WorkBuddy', cline:'Cline' };
+  return names[key] || key.replace(/[-_]/g, ' ');
+}
+function fixedExecutorTransportLabel(transport){
+  if (transport === 'appserver') return 'App Server';
+  if (transport === 'acp') return 'ACP';
+  if (transport === 'cli') return 'CLI';
+  return transport || '';
+}
 function openExecutorPickerForBot(b, expectedOwner){
   var current = activeBot();
   if (!b || (current && current.id !== b.id) || !window.OpenBotExecutorSwitch || typeof window.OpenBotExecutorSwitch.open !== 'function'){
@@ -6909,24 +6932,23 @@ function renderConfig(){
     + (aguiBot
         ? ("<div class=\"cfg-section agui-bot-binding\"><div class=\"cfg-title\">" + tr("外部 AG-UI 执行器", "External AG-UI executor") + "</div>")
           + '<div class="conn-row"><span class="status">'+esc(tr("由外部 Agent 处理文字对话", "Text conversations are handled by the external Agent"))+'</span>'
-          + ("<button class=\"btn\" id=\"cfg-unbind\">" + tr("切换执行器…", "Change executor…") + "</button></div>")
+          + ("<button class=\"btn\" id=\"cfg-unbind\">" + tr("执行器设置…", "Executor settings…") + "</button></div>")
           + ("<div class=\"cfg-note\">" + tr("在“设置 → 应用连接”中管理连接名称、端点与凭据。", "Manage its name, endpoint, and credential in Settings → App connections.") + "</div></div>")
         : (botHasAgent(b) && b.toolsEnabled !== true
         ? ("<div class=\"cfg-section\"><div class=\"cfg-title\">" + tr("智能体", "Agent") + "</div>")
           + '<div class="conn-row"><span class="status on">'+esc(b.agent.name)+' · '+agentTransportLabel(b)+'</span>'
-          + ("<button class=\"btn\" id=\"cfg-unbind\">" + (hasHostExecutorBinding(b) || b.agent.transport==='appserver' ? tr("切换执行器…", "Change executor…") : tr("解除", "Unbind")) + "</button></div>")
-          + ("<label class=\"f\" for=\"cfg-transport\">" + tr("运行方式", "Execution mode") + "</label>")
-          + '<select class="t" id="cfg-transport">'
-          + '<option value="cli"'+(b.agent.transport==='cli'?' selected':'')+(">" + tr("CLI · 一次性调用，用完就退", "CLI · one call, then exit") + "</option>")
-          + '<option value="acp"'+(b.agent.transport==='acp'?' selected':'')+(b.agent.acpSupported?'':' disabled')+(">" + tr("ACP · 复用/恢复会话（仅支持的智能体）", "ACP · reuse/recover session (supported agents only)") + "</option>")
-          + (b.agent.id === 'codex' ? '<option value="appserver"'+(b.agent.transport==='appserver'?' selected':'')+(">" + tr("App Server · 绑定 Home 的持续会话", "App Server · persistent session bound to a Home") + "</option>") : '')
-          + '</select>'
+          + ("<button class=\"btn\" id=\"cfg-unbind\">" + (fixedExecutorBindingFor(b)
+              ? tr("执行器设置…", "Executor settings…")
+              : (hasHostExecutorBinding(b) || b.agent.transport==='appserver' ? tr("执行器设置…", "Executor settings…") : tr("核查执行器…", "Review executor…"))) + "</button></div>")
+          + ("<div class=\"cfg-row\"><label class=\"f\" for=\"cfg-transport\">" + tr("运行方式", "Execution mode") + "</label><input class=\"t\" id=\"cfg-transport\" readonly value=\"")
+            + esc(fixedExecutorBindingFor(b) ? fixedExecutorTransportLabel(fixedExecutorBindingFor(b).transport) : tr("需要核查绑定", "Binding needs review"))
+            + ("\" aria-describedby=\"cfg-transport-note\"><div class=\"cfg-note\" id=\"cfg-transport-note\">" + tr("此 Bot 的执行器与入口固定，模型可在「执行器设置」中调整。", "This Bot keeps its executor and entry point. Adjust its model in Executor settings.") + "</div></div>")
           + (isCodexCli(b)
-              ? ("<div class=\"cfg-row agent-model-row\"><label class=\"f\" for=\"cfg-agent-model\">" + tr("执行器模型", "Executor model") + "</label><input class=\"t\" id=\"cfg-agent-model\" value=\"")+esc(b.agent.model || '')+("\" maxlength=\"120\" pattern=\"[A-Za-z0-9._:/@+-]*\" autocomplete=\"off\""+(hasHostExecutorBinding(b)?' readonly':'')+" placeholder=\"" + tr("留空沿用 Codex CLI 配置", "Leave blank to use Codex CLI configuration") + "\" aria-describedby=\"cfg-agent-model-note\"><div class=\"cfg-note\" id=\"cfg-agent-model-note\">" + (hasHostExecutorBinding(b) ? tr("此执行器绑定由宿主管理；请使用执行器切换器更改模型。", "The host manages this executor binding. Change its model in the executor picker.") : tr("仅当前机器人、仅 Codex CLI 生效；留空沿用本机 CLI 配置，不会改模型 API 的模型名称。", "Applies only to this Bot's Codex CLI. Leave blank to use local CLI configuration; the API model name stays unchanged.")) + "</div></div>")
+              ? ("<div class=\"cfg-row agent-model-row\"><label class=\"f\" for=\"cfg-agent-model\">" + tr("执行器模型", "Executor model") + "</label><input class=\"t\" id=\"cfg-agent-model\" value=\"")+esc(b.agent.model || '')+("\" maxlength=\"120\" pattern=\"[A-Za-z0-9._:/@+-]*\" autocomplete=\"off\""+' readonly'+" placeholder=\"" + tr("留空沿用 Codex CLI 配置", "Leave blank to use Codex CLI configuration") + "\" aria-describedby=\"cfg-agent-model-note\"><div class=\"cfg-note\" id=\"cfg-agent-model-note\">" + (hasHostExecutorBinding(b) ? tr("此执行器绑定由宿主管理；请使用执行器设置更改模型。", "The host manages this executor binding. Change its model in the executor picker.") : tr("仅当前机器人、仅 Codex CLI 生效；留空沿用本机 CLI 配置，不会改模型 API 的模型名称。", "Applies only to this Bot's Codex CLI. Leave blank to use local CLI configuration; the API model name stays unchanged.")) + "</div></div>")
               : '')
           + ("<div class=\"cfg-note\">" + (b.agent.transport==='appserver'
-              ? tr("Codex App Server 使用此 Bot 绑定的 Home 账号与持续会话；更改宿主绑定请使用执行器切换器。", "Codex App Server uses this Bot’s bound Home account and persistent session. Change the host-owned binding in the executor picker.")
-              : tr("这一轮由本机智能体执行，不经过模型 API，也不需要 Key；工作目录是它自己的空间（spaces/", "This run uses a local agent without a model API or key. It works in its own directory (spaces/")+esc(b.id)+tr("/files）。CLI 每次调用后退出；ACP 仅在支持时复用/恢复会话。", "/files). CLI exits after each call; ACP reuses or recovers sessions only when supported.")) + "</div>")
+              ? tr("Codex App Server 使用此 Bot 绑定的 Home 账号与持续会话；模型可在执行器设置中调整。", "Codex App Server uses this Bot’s bound Home account and persistent session. Adjust its model in Executor settings.")
+              : tr("这一轮使用本机智能体自己的模型与账号配置；工作目录是它自己的空间（spaces/", "This run uses the local agent’s model and account configuration. It works in its own directory (spaces/")+esc(b.id)+tr("/files）。CLI 每次调用后退出；ACP 仅在支持时复用/恢复会话。", "/files). CLI exits after each call; ACP reuses or recovers sessions only when supported.")) + "</div>")
           + '<div class="agent-session"><span class="status" id="agent-session-status">'+esc(agentSessionStatus[b.id] || (b.agent.transport==='appserver'
               ? tr("App Server 会话：持续绑定到此 Home", "App Server session: persistent on this Home")
               : b.agent.transport==='acp' ? tr("ACP 会话状态：等待首次调用", "ACP session: waiting for the first call")
@@ -6940,6 +6962,7 @@ function renderConfig(){
           + ("<button class=\"btn\" id=\"cfg-llm\">" + tr("设置", "Settings") + "</button></div>")
           + ("<div class=\"cfg-note\">" + tr("Key 存在本机 config.json（600 权限），只由主进程使用；对话请求在主进程发起，浏览器界面拿不到明文。未接入前不会生成回复。", "The key is stored in local config.json with 600 permissions and used only by the main process. Requests run there; the browser interface cannot access the plaintext key. No replies are generated before connection.") + "</div></div>")))
     + (aguiBot ? '' : renderBotProviderSection(b))
+    + '<div class="cfg-section" id="cfg-executor-assets"></div>'
     + ("<div class=\"cfg-section\"><div class=\"cfg-title\">" + tr("工具执行", "Tool execution") + "</div>")
     + '<label class="tool-switch"'+(aguiBot?' hidden':'')+'><input type="checkbox" role="switch" id="cfg-tools-enabled" aria-labelledby="cfg-tools-label" aria-describedby="cfg-tools-note"'+(b.toolsEnabled===true?' checked':'')+("><span class=\"tool-switch-main\"><span class=\"tool-switch-title\" id=\"cfg-tools-label\">" + tr("启用工具执行", "Enable tools") + "</span><span class=\"tool-switch-note\" id=\"cfg-tools-note\">" + tr("默认关闭。开启后，这个 bot 才能调用自己的浏览器屏幕工具；主 bot 可按权限管理全体。", "Off by default. When enabled, this Bot can use its own browser tools. The Main Bot manages other Bots within its permissions.") + "</span></span></label>")
     + '<div class="cfg-permissions" id="cfg-permissions" hidden>'
@@ -6949,13 +6972,9 @@ function renderConfig(){
     + '<details class="perm-group" id="cfg-perm-auto"><summary><span class="perm-group-title">' + tr("直接执行", "Runs without asking") + '</span><span class="perm-count" id="cfg-perm-auto-count">0</span></summary><ul class="perm-list" id="cfg-perm-auto-list"></ul></details>'
     + '<div class="cfg-note" id="cfg-perm-foot"></div>'
     + '</div>'
-    + ("<div class=\"cfg-harness-row\""+(aguiBot?' hidden':'')+"><label class=\"f\" for=\"cfg-harness\">" + tr("执行内核", "Runtime") + "</label><select class=\"t\" id=\"cfg-harness\" aria-describedby=\"cfg-harness-note\">")
-    + '<option value=""'+(!b.harness?' selected':'')+(">" + tr("跟随应用默认 · DeepSeek Harness", "App default · DeepSeek Harness") + "</option>")
-    + '<option value="dsh"'+(b.harness==='dsh'?' selected':'')+'>DeepSeek Harness</option>'
-    + '<option value="pi"'+(b.harness==='pi'?' selected':'')+(">" + tr("Pi Agent · 辅助选项", "Pi Agent · optional") + "</option>")
-    + '<option value="legacy"'+(b.harness==='legacy'?' selected':'')+(">" + tr("OpenBot 工具循环", "OpenBot tool loop") + "</option>")
-    + (b.harness && ['dsh','pi','legacy'].indexOf(b.harness)<0 ? '<option value="'+esc(b.harness)+("\" selected>" + tr("未接入：", "Not connected: "))+esc(b.harness)+'</option>' : '')
-    + ("</select><div class=\"cfg-note\" id=\"cfg-harness-note\">" + tr("用于这个 Bot 的 API 聊天与工具任务，下次任务生效。默认使用独立的 DeepSeek Harness 环境；Pi Agent 为可选辅助。已绑定的 CLI、ACP 或 App Server 保持原有入口。", "Used for this Bot's API chat and tool tasks from the next task onward. Defaults to a separate DeepSeek Harness environment; Pi Agent is optional. Existing CLI, ACP, and App Server bindings keep their own entry points.") + "</div></div>")
+    + ("<div class=\"cfg-harness-row\""+(aguiBot?' hidden':'')+"><label class=\"f\" for=\"cfg-harness\">" + tr("执行内核", "Runtime") + "</label><input class=\"t\" id=\"cfg-harness\" readonly value=\"")
+      + esc(fixedExecutorBindingFor(b) ? executorShortName(fixedExecutorBindingFor(b).executorId) : tr("需要核查绑定", "Binding needs review"))
+      + ("\" aria-describedby=\"cfg-harness-note\"><div class=\"cfg-note\" id=\"cfg-harness-note\">" + tr("执行器在创建 Bot 时确定。缺失的绑定需先核查，模型与预算可在原执行器内调整。", "The executor is fixed when the Bot is created. Missing bindings need review; models and budgets remain configurable within the original executor.") + "</div></div>")
     + botNodeLocationHtml(b)
     + '<div id="computer-capabilities" class="cfg-note"'+(aguiBot?' hidden':'')+'></div>'
     + (aguiBot ? '' : runtimeHealthHtml(b))
@@ -7062,45 +7081,15 @@ function renderConfig(){
   });
   var transportSel = $('#cfg-transport');
   if (transportSel) transportSel.addEventListener('change', function(e){
-    var requestedTransport = e.target.value;
-    if (hasHostExecutorBinding(b)) {
-      e.target.value = b.agent.transport;
-      openExecutorPickerForBot(b);
-      return;
-    }
-    if (requestedTransport === 'appserver') {
-      e.target.value = b.agent.transport;
-      toast(tr("请先在「Codex 多账号」中为此 Bot 绑定一个 Home。", "Bind a Home to this Bot in Codex Accounts before selecting App Server."));
-      return;
-    }
-    b.agent.transport = requestedTransport === 'acp' ? 'acp' : 'cli';
-    invalidateRuntimeHealth(b, tr("CLI/ACP 运行方式已变化，请重新检测", "CLI/ACP mode changed. Check again."));
-    save(); renderConfig(); renderHeader();
-    toast(tr("运行方式改为 ", "Execution mode changed to ") + (b.agent.transport === 'acp' ? 'ACP' : 'CLI'));
+    var fixed = fixedExecutorBindingFor(b);
+    e.target.value = fixed ? fixedExecutorTransportLabel(fixed.transport) : tr("需要核查绑定", "Binding needs review");
   });
   var agentModelInput = $('#cfg-agent-model');
   if (agentModelInput) agentModelInput.addEventListener('input', function(e){
-    if (hasHostExecutorBinding(b)) {
-      e.target.value = b.agent.model || '';
-      openExecutorPickerForBot(b);
-      return;
-    }
-    var value = sanitizeAgentModel(e.target.value);
-    if (e.target.value !== value) e.target.value = value;
-    b.agent.model = value;
-    invalidateRuntimeHealth(b, tr("执行器模型已变化，请重新检测", "Executor model changed. Check again."));
-    updateRuntimeHealthUi(b);
-    save();
+    e.target.value = b.agent.model || '';
   });
   var unbind = $('#cfg-unbind');
-  if (unbind) unbind.addEventListener('click', function(){
-    if (hasHostExecutorBinding(b) || b.agent && b.agent.transport === 'appserver') {
-      openExecutorPickerForBot(b);
-      return;
-    }
-    b.agent = null; invalidateRuntimeHealth(b, tr("运行方式已变化，请重新检测", "Execution mode changed. Check again.")); save(); renderAll();
-    toast(tr("已解除智能体绑定，这个 bot 回到模型 API 模式", "Agent unbound. This Bot now uses the model API."));
-  });
+  if (unbind) unbind.addEventListener('click', function(){ openExecutorPickerForBot(b); });
   var resetSession = $('#cfg-reset-session');
   if (resetSession && usesPersistentAgentSession(b)) resetSession.addEventListener('click', function(){ resetAgentSession(b); });
   $('#cfg-persona').addEventListener('input', function(e){
@@ -7240,13 +7229,13 @@ function renderConfig(){
     toast(b.toolsEnabled ? tr("已启用这个 bot 的工具执行", "Tools enabled for this Bot") : tr("已关闭这个 bot 的工具执行", "Tools disabled for this Bot"));
     flush().then(refreshComputerCapabilities).catch(function(){composerBrowser.disabled=true;});
   });
-  $('#cfg-harness').addEventListener('change', function(e){
-    clearNativeComputerChoice();
-    b.harness = e.target.value;
-    invalidateRuntimeHealth(b, tr("执行内核已变化，请重新检测", "Runtime changed. Check again."));
-    updateRuntimeHealthUi(b);
-    save();
-    toast(tr("已保存这个 bot 的执行内核，下次工具任务生效", "Runtime saved for this Bot. Applies to the next tool task."));
+  var harnessInput = $('#cfg-harness');
+  if (harnessInput) harnessInput.addEventListener('change', function(e){
+    var fixed = fixedExecutorBindingFor(b);
+    e.target.value = fixed ? executorShortName(fixed.executorId) : tr("需要核查绑定", "Binding needs review");
+  });
+  if(window.OpenBotExecutorAssets)window.OpenBotExecutorAssets.mount($('#cfg-executor-assets'),{
+    botId:b.id,bridge:bridge,tr:tr,getActiveBotId:function(){return state.view==='chat'&&activeBot()?activeBot().id:null;}
   });
   var locationSel = $('#cfg-execution-location');
   if (locationSel) locationSel.addEventListener('change', function(e){
@@ -7416,7 +7405,7 @@ function renderSpace(){
     + '</div>'
     + '<div class="space-card">'
       + ("<div class=\"space-card-head\"><span class=\"space-card-title\">" + tr("私有技能", "Private skills") + "</span><span class=\"space-count\">")+(b.skills.length?esc(b.skills.length)+tr(" 个", ""):'')+'</span></div>'
-      + ("<div class=\"space-desc\">" + tr("随对话使用的做事方法。技能卡不会直接执行工具。", "Methods used during conversations. Skill cards do not execute tools directly.") + "</div>")
+      + ("<div class=\"space-desc\">" + tr("随对话使用的 Bot 指令文字（不是原生 SKILL.md、插件或工具加载证据）。技能卡只提供上下文，不会直接执行工具。", "Bot instruction text used during conversations (not native SKILL.md, plugin, or tool-loading evidence). Skill cards provide context only and do not execute tools directly.") + "</div>")
       + '<div class="space-list">'+(b.skills.length ? b.skills.map(skillRow).join('') : ("<div class=\"space-empty\">" + tr("还没有技能", "No skills yet") + "</div>"))+'</div>'
       + ("<details class=\"space-create\" id=\"skill-create\"><summary>" + tr("添加技能", "Add skill") + "</summary><div class=\"space-add\"><input id=\"new-skill\" aria-label=\"" + tr("技能名", "Skill name") + "\" placeholder=\"" + tr("技能名，如 查天气", "Skill name, e.g. Check weather") + "\"><button id=\"add-skill\">" + tr("添加", "Add") + "</button></div></details>")
     + '</div>'
@@ -10254,7 +10243,7 @@ async function openBotDshMarket(request){
 function syncBotDshPane(panel,bot,context,show,experiment){
   var component=window.OpenBotDshCapabilities, supported=botSupportsDshPane(bot);
   var available=!!(component&&bridge&&typeof bridge.dshHubState==='function');
-  var tab=$('#bot-pane-tab-dsh');if(tab)tab.hidden=!available;
+  var tab=$('#bot-pane-tab-dsh');if(tab)tab.hidden=!available||!supported;
   var visible=show&&available&&!!bot&&(!experiment||supported);
   var key=visible?JSON.stringify([context,String(bot.id),supported,experiment]):'';
   if(key!==botDshPaneKey){

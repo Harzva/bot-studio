@@ -150,3 +150,23 @@ test('turnStartWriteMs is reported before dispatch without changing order',async
  assert.equal(c.everDispatched,true);
  await c.close();
 });
+
+test('model grammar accepts provider/model names exactly as JSON RPC params on start and resume',async t=>{
+ for (const mode of ['start','resume']) {
+  const {c,requests}=traceFixture(t);const model='opencode-go/claude-haiku-5-5';
+  try{
+   await c.attach(mode==='start'?{mode,model}:{mode,threadId:'original',model});
+   const row=requests().find(r=>r.method==='thread/'+mode);
+   assert.equal(row.params.model,model);
+   assert.equal(requests().some(r=>r.method==='turn/start'),false);
+  }finally{await c.close();}
+ }
+});
+for (const model of ['bad model','-leading','a'.repeat(121),'model\u0007x','model\nx','']) test('invalid model '+JSON.stringify(model).slice(0,30)+' rejects before any child or request',async()=>{
+ let spawned=0;const c=client('normal',{spawn:()=>{spawned++;throw new Error('must not spawn');}});
+ try{await assert.rejects(c.attach({mode:'start',model}),{code:'CODEX_MODEL_INVALID'});assert.equal(spawned,0);assert.equal(c.child,null);}finally{await c.close();}
+});
+test('native thread id with slash still rejects as attach invalid',async()=>{
+ let spawned=0;const c=client('normal',{spawn:()=>{spawned++;throw new Error('must not spawn');}});
+ try{await assert.rejects(c.attach({mode:'resume',threadId:'a/b',model:'opencode-go/claude-haiku-5-5'}),{code:'CODEX_ATTACH_INVALID'});assert.equal(spawned,0);}finally{await c.close();}
+});

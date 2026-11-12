@@ -448,7 +448,7 @@
       logoWrap.replaceChildren(logoElement(id, 'ob-executor-switch-logo'));
       element.querySelector('.ob-executor-switch-trigger-name').textContent = shortNames[brandForId(id)] || name;
       element.setAttribute('aria-label', label);
-      element.title = t('切换此 Bot 的执行器：{name}', 'Change this Bot’s executor: {name}', { name: name });
+      element.title = t('此 Bot 的执行器设置：{name}', 'This Bot’s executor settings: {name}', { name: name });
       element.dataset.executorSwitchKey = key;
     }
     element.setAttribute('aria-expanded', opened ? 'true' : 'false');
@@ -800,7 +800,7 @@
 
     var top = make('div', 'ob-executor-switch-top');
     var heading = make('div', 'ob-executor-switch-heading');
-    var title = make('h2', '', t('切换执行器', 'Switch executor'));
+    var title = make('h2', '', t('执行器设置', 'Executor settings'));
     title.id = 'ob-executor-switch-title';
     var description = make('p', '', t('切换只更改此 Bot 的执行器，聊天和工作文件仍属于这个 Bot。', 'Switching changes this Bot’s executor. Its chat and work files stay with this Bot.'));
     description.id = 'ob-executor-switch-description';
@@ -1050,7 +1050,7 @@
 
     var running = make('div', 'ob-executor-switch-running');
     running.hidden = true;
-    var runningCopy = make('span', '', t('此 Bot 仍有一轮执行中。先停止本轮，再单独确认切换。', 'This Bot still has a turn running. Stop the turn, then confirm the switch separately.'));
+    var runningCopy = make('span', '', t('此 Bot 仍有一轮执行中。先停止本轮，再单独保存模型设置。', 'This Bot still has a turn running. Stop the turn, then save model settings separately.'));
     var stop = make('button', 'ob-executor-switch-stop', t('停止本轮', 'Stop this turn'));
     stop.type = 'button';
     stop.dataset.executorSwitchStop = 'true';
@@ -1106,7 +1106,7 @@
     cancel.type = 'button';
     cancel.dataset.executorSwitchCancel = 'true';
     cancel.addEventListener('click', function () { closeDialog(true); });
-    var submit = make('button', 'ob-executor-switch-submit', t('切换执行器', 'Switch executor'));
+    var submit = make('button', 'ob-executor-switch-submit', t('执行器设置', 'Executor settings'));
     submit.type = 'button';
     submit.dataset.executorSwitchSubmit = 'true';
     submit.addEventListener('click', switchExecutor);
@@ -1126,8 +1126,9 @@
 
   function listMatches() {
     var query = String(els.search.value || '').trim().toLocaleLowerCase();
-    if (!query) return catalog.slice();
-    return catalog.filter(function (row) {
+    var rows = catalog.filter(function(row){return snapshot && snapshot.binding && row.id === snapshot.binding.executorId;});
+    if (!query) return rows;
+    return rows.filter(function (row) {
       return [row.name, row.id, row.description, executorDescription(row), harnessLabels(row).join(' '), modelSourceText(row)]
         .join(' ').toLocaleLowerCase().indexOf(query) >= 0;
     });
@@ -1207,13 +1208,13 @@
   }
 
   function selectedRow() {
-    return catalog.find(function (row) { return row.id === selectedId; }) || null;
+    return catalog.find(function (row) { return snapshot && snapshot.binding && row.id === snapshot.binding.executorId && row.id === selectedId; }) || null;
   }
 
   function transportKeys(row) {
     if (!row || row.kind !== 'native' || !row.transportCapabilities) return [];
     return Object.keys(row.transportCapabilities).filter(function (key) {
-      return row.transportCapabilities[key] && row.transports && row.transports[key] === true;
+      return snapshot && snapshot.binding && row.id === snapshot.binding.executorId && key === snapshot.binding.transport && row.transportCapabilities[key] && row.transports && row.transports[key] === true;
     });
   }
 
@@ -1424,7 +1425,7 @@
 
   function setSelection(id) {
     var row = catalog.find(function (candidate) { return candidate.id === id; });
-    if (!row || row.available !== true || actionBusy) return;
+    if (!row || !snapshot || !snapshot.binding || id !== snapshot.binding.executorId || row.available !== true || actionBusy) return;
     var oldRow = selectedRow();
     var oldTransport = selectedTransport;
     if (oldRow && oldRow.kind === 'api' && els.apiModelSelect) {
@@ -1795,7 +1796,7 @@
   function renderSettings() {
     var row = selectedRow();
     var transports = transportKeys(row);
-    var showTransport = transports.length > 1;
+    var showTransport = transports.length > 0;
     els.transportGroup.hidden = !showTransport;
     if (showTransport) {
       var key = row.id + '|' + transports.join(',') + '|' + selectedTransport;
@@ -1812,7 +1813,7 @@
         els.transport.dataset.renderKey = key;
       }
     }
-    els.transport.disabled = actionBusy || loading;
+    els.transport.disabled = true;
 
     var apiPicker = !!row && row.kind === 'api';
     var showModel = apiPicker || (hasModelInput(row, selectedTransport) && !isAcpSelection(row, selectedTransport));
@@ -2168,7 +2169,7 @@
     els.running.hidden = status !== 'running';
     if (els.runningCopy) els.runningCopy.textContent = isAgui
       ? t('正在等待外部 Agent。停止等待不会确认远端任务已停止。', 'Waiting for the external Agent. Stopping the wait does not confirm the remote task stopped.')
-      : t('此 Bot 仍有一轮执行中。先停止本轮，再单独确认切换。', 'This Bot still has a turn running. Stop the turn, then confirm the switch separately.');
+      : t('此 Bot 仍有一轮执行中。先停止本轮，再单独保存模型设置。', 'This Bot still has a turn running. Stop the turn, then save model settings separately.');
     els.stop.textContent = isAgui ? t('停止等待', 'Stop waiting') : t('停止本轮', 'Stop this turn');
     els.review.hidden = status !== 'unknown';
     els.stop.disabled = actionBusy || !snapshot;
@@ -2210,15 +2211,15 @@
     var canSwitch = canSwitchCurrent();
     var needsLocalForAgui = aguiRequiresLocalExecutor(row);
     els.submit.disabled = !canSwitch;
-    els.submit.textContent = actionBusy ? t('正在保存…', 'Saving…') : t('切换执行器', 'Switch executor');
+    els.submit.textContent = actionBusy ? t('正在保存…', 'Saving…') : t('保存模型设置', 'Save model settings');
     els.cancel.disabled = false;
     var footerNote = '';
-    if (status === 'running') footerNote = t('停止后仍需单独确认切换。', 'Stop first, then confirm the switch separately.');
-    else if (status === 'unknown') footerNote = t('先记录人工核对结果。', 'Record a human review before switching.');
+    if (status === 'running') footerNote = t('停止后仍需单独保存模型设置。', 'Stop first, then save model settings separately.');
+    else if (status === 'unknown') footerNote = t('先记录人工核对结果。', 'Record a human review before changing model settings.');
     else if (needsLocalForAgui) footerNote = aguiNodeLocationMessage();
-    else if (needsCodexHome(row, selectedTransport)) footerNote = t('请先在「Codex 多账号」中为此 Bot 绑定一个 Home。', 'Bind a Home to this Bot in Codex Accounts before switching to App Server.');
+    else if (needsCodexHome(row, selectedTransport)) footerNote = t('请先在「Codex 多账号」中为此 Bot 绑定一个 Home。', 'Bind a Home to this Bot in Codex Accounts before editing App Server model settings.');
     else if (row && row.id === 'agent:codex' && selectedTransport === 'appserver') {
-      footerNote = t('App Server 使用此 Bot 绑定 Home 的持续会话；留空模型沿用该 Home 的默认模型。切换不会启动新一轮。', 'App Server uses this Bot’s persistent Home session. An empty model keeps that Home’s default; switching does not start a turn.');
+      footerNote = t('App Server 使用此 Bot 绑定 Home 的持续会话；留空模型沿用该 Home 的默认模型。保存不会启动新一轮。', 'App Server uses this Bot’s persistent Home session. An empty model keeps that Home’s default; saving does not start a turn.');
     } else if (row && row.available !== true) footerNote = t('此程序尚未检测到。', 'This program was not detected.');
     else if (row && binding && isAcpSelection(row, selectedTransport) && !isBoundAcpSelection(row, selectedTransport)) {
       footerNote = t('先切换到此 ACP 执行器，之后再明确初始化。', 'Switch to this ACP executor first, then initialize it explicitly.');
@@ -2251,14 +2252,8 @@
 
   function renderInitialSelection(preserveDraft) {
     var binding = snapshot && snapshot.binding;
-    if (!binding) return;
-    if (!preserveDraft || !selectedId) selectedId = binding.executorId;
-    var row = catalog.find(function (candidate) { return candidate.id === selectedId; });
-    var keys = transportKeys(row);
-    if (!preserveDraft || keys.indexOf(selectedTransport) < 0) {
-      selectedTransport = keys.indexOf(binding.transport) >= 0 && binding.executorId === selectedId
-        ? binding.transport : (row && keys.indexOf(row.transport) >= 0 ? row.transport : (keys[0] || ''));
-    }
+    selectedId = binding && typeof binding.executorId === 'string' ? binding.executorId : '';
+    selectedTransport = binding && typeof binding.transport === 'string' ? binding.transport : '';
   }
 
   function loadData(token, requestedBotId, preserveDraft) {
@@ -2295,7 +2290,8 @@
         clearApiModelDrafts();
       }
       apiModelIdentityKey = nextIdentity;
-      catalog = Array.isArray(inventory.executors) ? inventory.executors.slice() : [];
+      if (!inspection || !inspection.binding || typeof inspection.binding.executorId !== 'string' || !inspection.binding.executorId) throw new Error(t('此 Bot 的执行器绑定需要核查。', 'This Bot’s executor binding needs review.'));
+      catalog = Array.isArray(inventory.executors) ? inventory.executors.filter(function(row){return row.id === inspection.binding.executorId;}) : [];
       defaultExecutorId = inventory.defaultExecutorId || '';
       snapshot = inspection;
       renderInitialSelection(preserveDraft);
@@ -2649,7 +2645,7 @@
       confirmed: true,
       note: note
     };
-    perform('resolveExecutor', request, t('核对记录已保存。请单独确认切换。', 'Review recorded. Confirm the switch separately.'), function () {
+    perform('resolveExecutor', request, t('核对记录已保存。请单独保存模型设置。', 'Review recorded. Confirm the switch separately.'), function () {
       els.note.value = '';
       els.confirm.checked = false;
     });
@@ -2665,8 +2661,9 @@
       return;
     }
     var transport = row.kind === 'native' ? selectedTransport : '';
+    if (row.id !== binding.executorId || transport !== String(binding.transport || '')) return;
     if (needsCodexHome(row, transport)) {
-      actionError = t('请先在「Codex 多账号」中为此 Bot 绑定一个 Home。', 'Bind a Home to this Bot in Codex Accounts before switching to App Server.');
+      actionError = t('请先在「Codex 多账号」中为此 Bot 绑定一个 Home。', 'Bind a Home to this Bot in Codex Accounts before editing App Server model settings.');
       render();
       return;
     }
@@ -2707,7 +2704,7 @@
     if (transport) request.transport = transport;
     if (row.id === 'agent:codex' && transport === 'appserver' && binding.executorId === 'agent:codex' && binding.codexHomeId) request.codexHomeId = binding.codexHomeId;
     if (model) request.model = model;
-    perform('switchExecutor', request, t('执行器已切换。没有启动新一轮执行。', 'Executor switched. No new turn was started.'), function (result) {
+    perform('switchExecutor', request, t('模型设置已保存。', 'Model settings saved.'), function (result) {
       if (result.binding) {
         selectedId = result.binding.executorId;
         selectedTransport = result.binding.transport || '';
@@ -2718,13 +2715,8 @@
   }
 
   function onTransportChange() {
-    var row = selectedRow();
-    if (!row) return;
-    if (els.modelGroup && !els.modelGroup.hidden) modelDrafts[modelKey(row.id, selectedTransport)] = els.model.value;
-    selectedTransport = els.transport.value;
-    acpNotice = '';
-    syncAcpConfiguration(false);
-    render();
+    selectedTransport = snapshot && snapshot.binding ? String(snapshot.binding.transport || '') : '';
+    if (els.transport) els.transport.value = selectedTransport;
   }
 
   function onModelInput() {
@@ -2757,6 +2749,7 @@
         loading || actionBusy || !Number.isSafeInteger(binding.revision)) return false;
     if (aguiRequiresLocalExecutor(row)) return false;
     var targetTransport = row.kind === 'native' ? selectedTransport : '';
+    if (row.id !== binding.executorId || targetTransport !== String(binding.transport || '')) return false;
     if (needsCodexHome(row, targetTransport)) return false;
     var sameBinding = binding.executorId === row.id && String(binding.transport || '') === String(targetTransport);
     var planContext = planContextForSelection(row, targetTransport);
