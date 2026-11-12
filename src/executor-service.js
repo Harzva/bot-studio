@@ -29,7 +29,7 @@ const FRIENDLY = Object.freeze({
 });
 const fail = (code, message) => Object.assign(new Error(message ?? FRIENDLY[code] ?? code), { code });
 const unknownOutcomeMessage = bot =>
-  `上一轮执行结果未知：Bot「${bot.name || bot.id}」上一轮执行的实际结果尚未核对。为避免重复执行，本轮未开始，也不会自动重发。请先核查原任务的实际结果，再点击聊天输入区的执行器名称，在「切换执行器」中填写「核对记录」、勾选已检查实际结果，然后点击「记录核对结果」。`;
+  `上一轮执行结果未知：Bot「${bot.name || bot.id}」上一轮执行的实际结果尚未核对。为避免重复执行，本轮未开始，也不会自动重发。请先核查原任务的实际结果，再点击输入区旁的「核查上一轮」，填写「核对记录」、勾选确认，再点击「记录核对结果」。`;
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const revision = value => Number.isSafeInteger(value) && value >= 0 && value < Number.MAX_SAFE_INTEGER;
 const identifier = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value);
@@ -186,7 +186,7 @@ class ExecutorService {
     if (options.expectedRevision !== undefined && options.expectedRevision !== binding.revision) throw fail('EXECUTOR_STALE_REVISION');
     if (state.status !== 'unknown' || !proof || proof.interrupted || proof.taskId === state.runId ||
         proof.retryOf !== state.runId || !this._sameReview(state.readOnlyReview, proof, state.runId)) throw fail('EXECUTOR_OUTCOME_UNKNOWN', proof
-      ? `恢复被拒绝：受信任宿主提供的只读验收恢复凭据不满足 Bot「${bot.name || bot.id}」未知结果原始任务的恢复条件，本次运行未开始。请核对原任务的恢复入口；如需人工处理，请先核查实际结果，再通过「切换执行器」中的「记录核对结果」完成核对。`
+      ? `恢复被拒绝：受信任宿主提供的只读验收恢复凭据不满足 Bot「${bot.name || bot.id}」未知结果原始任务的恢复条件，本次运行未开始。请核对原任务的恢复入口；如需人工处理，请在原 Bot 的聊天中点击「核查上一轮」，核对实际结果后点击「记录核对结果」。`
       : unknownOutcomeMessage(bot));
     // Remain unknown until the new running checkpoint commits under this claim.
     return binding;

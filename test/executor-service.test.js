@@ -342,7 +342,7 @@ test('未知结果拒绝新任务时报人话原因：含 Bot 名、纪律与下
     assert.match(error.message, /Bot「a」/);
     assert.match(error.message, /上一轮执行结果未知/);
     assert.match(error.message, /避免重复执行/);
-    assert.match(error.message, /切换执行器.*核对记录.*记录核对结果/);
+    assert.match(error.message, /核查上一轮.*核对记录.*记录核对结果/);
     assert.doesNotMatch(error.message, /恢复凭据/);
     return true;
   });

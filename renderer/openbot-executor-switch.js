@@ -802,7 +802,7 @@
     var heading = make('div', 'ob-executor-switch-heading');
     var title = make('h2', '', t('执行器设置', 'Executor settings'));
     title.id = 'ob-executor-switch-title';
-    var description = make('p', '', t('切换只更改此 Bot 的执行器，聊天和工作文件仍属于这个 Bot。', 'Switching changes this Bot’s executor. Its chat and work files stay with this Bot.'));
+    var description = make('p', '', t('查看此 Bot 的固定执行器，并管理它的模型设置。', 'View this Bot’s fixed executor and manage its model settings.'));
     description.id = 'ob-executor-switch-description';
     heading.appendChild(title);
     heading.appendChild(description);
@@ -1064,7 +1064,7 @@
 
     var review = make('div', 'ob-executor-switch-review');
     review.hidden = true;
-    var reviewCopy = make('p', '', t('上次执行结果尚未确认。请查看实际结果并记录处理情况；解除待核对后仍需单独点击切换。', 'The last turn has no confirmed outcome. Check what happened and record your review; switching still requires a separate click.'));
+    var reviewCopy = make('p', '', t('请核对上一轮发生了什么，再记录核对结果。保存后可以发送新消息，系统不会重发上一轮。', 'Check what happened on the last turn, then record your review. You can send a new message after saving; the previous turn will not be replayed.'));
     var reason = make('p', 'ob-executor-switch-reason');
     var noteLabel = make('label', '', t('核对记录', 'Review note'));
     noteLabel.htmlFor = 'ob-executor-switch-note';
@@ -2161,7 +2161,7 @@
     else if (!snapshot) summary = t('当前执行器状态无法读取。重试后再继续。', 'The current executor state could not be read. Retry before continuing.');
     else if (status === 'running') summary = t('{name} 正在执行。', '{name} is running.', { name: currentName });
     else if (status === 'unknown') summary = t('{name} 上一轮的结果待核对。', 'The last turn on {name} needs review.', { name: currentName });
-    else if (busy) summary = t('{name} 当前正忙，暂不能切换。', '{name} is busy and cannot be switched yet.', { name: currentName });
+    else if (busy) summary = t('{name} 当前正忙，暂不能保存模型设置。', '{name} is busy and cannot save model settings yet.', { name: currentName });
     else summary = t('当前：{name} · 空闲', 'Current: {name} · Idle', { name: currentName });
     if (actionNotice) summary += ' ' + actionNotice;
     els.status.textContent = summary;
@@ -2645,7 +2645,7 @@
       confirmed: true,
       note: note
     };
-    perform('resolveExecutor', request, t('核对记录已保存。请单独保存模型设置。', 'Review recorded. Confirm the switch separately.'), function () {
+    perform('resolveExecutor', request, t('核对记录已保存。现在可以发送新消息。', 'Review recorded. You can now send a new message.'), function () {
       els.note.value = '';
       els.confirm.checked = false;
     });

@@ -113,7 +113,7 @@ test('missing and mismatched recovery proofs explain the refusal without dispatc
       assert.equal(error.code, 'EXECUTOR_OUTCOME_UNKNOWN');
       if (kind === 'missing') {
         assert.match(error.message, /上一轮执行结果未知/);
-        assert.match(error.message, /切换执行器.*核对记录.*记录核对结果/);
+        assert.match(error.message, /核查上一轮.*核对记录.*记录核对结果/);
         assert.doesNotMatch(error.message, /恢复凭据|在原会话重试或重新派发/);
       } else {
         assert.match(error.message, /只读验收恢复凭据不满足/);
