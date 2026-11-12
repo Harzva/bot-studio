@@ -114,6 +114,7 @@ const { createMeetingScheduleExecutor } = require('./src/meeting-schedule-execut
 const { BotCallStats } = require('./src/bot-call-stats');
 const { BotActivityClient } = require('./src/bot-activity-client');
 const { BotActivityHost } = require('./src/bot-activity-host');
+const { createHealthTrafficObserver } = require('./src/bot-health-traffic');
 const { buildBotDashboard } = require('./src/bot-dashboard');
 const { readExistingDashboardOrganization } = require('./src/bot-dashboard-host');
 const { createOrgWorkspaceExecutor } = require('./src/org-workspace-executor');
@@ -8911,7 +8912,9 @@ app.whenReady().then(async () => {
   botActivityLedger = new BotActivityClient({ dir: app.getPath('userData') });
   toolHistory = new ToolHistory(app.getPath('userData'));
   botActivityHost = new BotActivityHost({ ledger: botActivityLedger, hostId: () => executionHost.describe().id,
-    usageForRun: runId => toolHistory.data.runs.find(run => run.id === runId) || null });
+    usageForRun: runId => toolHistory.data.runs.find(run => run.id === runId) || null,
+    observer: createHealthTrafficObserver({ describe: botHealthDescribe, captureOwner: botHealthOwnerContext,
+      history: { record: sample => botHealthHistory?.record(sample) } }) });
   quietNotifications = new QuietNotifications({ dir: app.getPath('userData'), send: ({ kind, scopeId }) => {
     if (!Notification || !Notification.isSupported()) throw new Error('当前系统不支持通知');
     const copy = { completed: '任务已完成，打开 OpenBot 查看结果。', failed: '任务未完成，打开 OpenBot 查看原因。',

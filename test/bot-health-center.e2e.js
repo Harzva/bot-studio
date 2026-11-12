@@ -48,6 +48,7 @@ const GOOD_KEY = 'sk-health-good-1234567890';
 const GOOD_TWIN_KEY = 'sk-health-good-1234567890';
 const BAD_KEY = 'sk-health-bad-1234567890';
 const RATE_KEY = 'sk-health-rate-1234567890';
+const BASE_BOTS = 7, EXTRA_LOCAL_BOTS = 36, TOTAL_BOTS = BASE_BOTS + EXTRA_LOCAL_BOTS;
 const providerCalls = new Map();
 const checks = [];
 const errors = [];
@@ -180,6 +181,14 @@ function writeState() {
       executionLocation: 'node', nodeHostId: 'aliyun-ts', agent: { id: 'codex', transport: 'cli' }, model: 'codex', toolsEnabled: false, avatar: 'pal-whale',
     }),
   ];
+  // 36 inert local CLI Bots: no providerId, no messages, never probed by a model request.
+  // They fill the 43-Bot denominator; their model layer stays unverified, not failed.
+  for (let i = 1; i <= EXTRA_LOCAL_BOTS; i += 1) {
+    bots.push(bot('health_local_' + String(i).padStart(2, '0'), '本地伙伴 ' + String(i).padStart(2, '0'), {
+      agent: { id: 'codex', transport: 'cli' }, model: 'codex', toolsEnabled: false, avatar: 'agent-openai',
+    }));
+  }
+  assert.equal(bots.length, TOTAL_BOTS);
   fs.writeFileSync(path.join(data, 'bots.json'), JSON.stringify({ version: 6, bots,
     activeId: bots[0].id, primaryBotId: bots[0].id, configOpen: false, view: 'chat', companionMode: 'natural',
     shared: { files: [], skills: [] } }));
@@ -391,27 +400,27 @@ async function waitForSettled() {
   await page.click('#app-rail #btn-rail-health');
   await page.waitForSelector('#ob-health-dialog:not([hidden])');
   await page.waitForSelector('.ob-health-card');
-  check('最左侧栏一键打开健康中心并列出全部 Bot', await page.locator('.ob-health-card').count() === 7);
-  check('健康中心每张卡片均显示 Bot 头像且尺寸正常', await page.locator('.ob-health-card').evaluateAll((cards) =>
-    cards.length === 7 && cards.every((card) => {
+  check('最左侧栏一键打开健康中心并列出全部 Bot', await page.locator('.ob-health-card').count() === TOTAL_BOTS);
+  check('健康中心每张卡片均显示 Bot 头像且尺寸正常', await page.locator('.ob-health-card').evaluateAll((cards, totalBots) =>
+    cards.length === totalBots && cards.every((card) => {
       const av = card.querySelector('.ob-health-avatar .ob-avatar');
       if (!av) return false;
       const rect = av.getBoundingClientRect();
       return rect.width >= 30 && rect.height >= 30;
-    })));
+    }), TOTAL_BOTS));
   await page.keyboard.press('Escape');
   check('Escape 关闭从侧栏打开的健康中心并恢复侧栏焦点',
     await page.locator('#ob-health-dialog').isHidden()
     && await page.evaluate(() => document.activeElement && document.activeElement.id === 'btn-rail-health'));
 
   await openHealth();
-  check('菜单打开健康中心并列出全部 Bot', await page.locator('.ob-health-card').count() === 7);
+  check('菜单打开健康中心并列出全部 Bot', await page.locator('.ob-health-card').count() === TOTAL_BOTS);
   await page.evaluate(() => window.OpenBotHealthCenter.open({ botId: 'health_bad' }));
   await page.waitForFunction(() => document.querySelectorAll('.ob-health-card').length === 1);
   check('从总控台按 Bot 深链时只显示目标 Bot', await page.locator('.ob-health-card').getAttribute('data-bot-id') === 'health_bad'
     && (await page.locator('.ob-health-chip-focus').innerText()).includes('坏凭据样例'));
   await page.click('.ob-health-chip-focus');
-  check('清除深链筛选后恢复全部 Bot', await page.locator('.ob-health-card').count() === 7);
+  check('清除深链筛选后恢复全部 Bot', await page.locator('.ob-health-card').count() === TOTAL_BOTS);
   check('未检测时模型分数为空且不预约付费请求',
     await page.locator('.ob-health-layer[data-layer="model"] .ob-health-layer-score')
       .evaluateAll((nodes) => nodes.every((node) => node.textContent.trim() === '—')) && providerCalls.size === 0);
@@ -470,6 +479,8 @@ async function waitForSettled() {
   check('限流 Bot 显示 HTTP 429 与冷却', (await rowOf('health_rate').locator('.ob-health-issue').innerText())
     .includes('请求受限或额度不足（HTTP 429）')
     && (await rowOf('health_rate').locator('.ob-health-card-foot').innerText()).includes('冷却'));
+  check('43 Bot 汇总分母与未验证范围可见', (await page.locator('.ob-health-summary').innerText()).includes('当前 43 / 全部 43 个 Bot')
+    && (await page.locator('.ob-health-summary').innerText()).includes('未验证'));
   check('共享模型只显示共享标记', (await rowOf('health_ok').locator('.ob-health-card-foot').innerText()).includes('共享 ×2'));
   check('汇总分别显示 Bot、Harness、模型以及全队发言与 Token 统计', (await page.locator('.ob-health-summary').innerText()).includes('Bot ')
     && (await page.locator('.ob-health-summary').innerText()).includes('Harness ')
@@ -609,7 +620,7 @@ async function waitForSettled() {
   await page.click('#ob-health-dialog .ob-health-view[data-view="list"]');
   await page.waitForSelector('.ob-health-listrow');
   check('切换列表模式后按行展示全部 Bot 且列头齐全',
-    await page.locator('.ob-health-listrow').count() === 7
+    await page.locator('.ob-health-listrow').count() === TOTAL_BOTS
     && (await page.locator('.ob-health-list thead').innerText()).includes('Token')
     && (await page.locator('.ob-health-list thead').innerText()).includes('常搭档')
     && (await page.locator('.ob-health-list thead').innerText()).includes('空间')
@@ -643,7 +654,7 @@ async function waitForSettled() {
     && await page.locator('.ob-health-card[data-bot-id="health_ok"]').isVisible());
   await page.click('.ob-health-filter[data-filter="unlabeled"]');
   check('未标注筛选排除已标注 Bot',
-    await page.locator('.ob-health-card').count() === 5
+    await page.locator('.ob-health-card').count() === TOTAL_BOTS - 2
     && !(await page.locator('.ob-health-card[data-bot-id="health_ok"]').isVisible())
     && !(await page.locator('.ob-health-card[data-bot-id="health_twin"]').isVisible()));
   await page.click('.ob-health-filter[data-filter="all"]');
@@ -664,7 +675,7 @@ async function waitForSettled() {
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   await page.locator('.ob-health-listrow[data-bot-id="health_remote"] .ob-health-listdetail').click();
   check('列表行详情按钮回到卡片视图并高亮对应 Bot',
-    await page.locator('.ob-health-card').count() === 7
+    await page.locator('.ob-health-card').count() === TOTAL_BOTS
     && await rowOf('health_remote').evaluate((el) => el.classList.contains('is-spotlight')));
   check('健康中心提供一键打开办公室按钮且桥接就绪', await page.locator('#ob-health-open-office').isVisible()
     && await page.evaluate(() => {
@@ -677,7 +688,7 @@ async function waitForSettled() {
   check('列表视图下 Escape 关闭健康中心', await page.locator('#ob-health-dialog').isHidden());
   await page.click('#app-rail #btn-rail-health');
   await page.waitForSelector('#ob-health-dialog:not([hidden])');
-  check('重开健康中心保持上次选择的列表视图', await page.locator('.ob-health-listrow').count() === 7);
+  check('重开健康中心保持上次选择的列表视图', await page.locator('.ob-health-listrow').count() === TOTAL_BOTS);
   await page.click('#ob-health-dialog .ob-health-view[data-view="cards"]');
   await page.waitForSelector('.ob-health-card');
 
@@ -790,6 +801,12 @@ async function waitForSettled() {
   }));
   await page.screenshot({ path: path.join(out, 'health-narrow-scrolled-dark.png') });
   const finalSnapshot = await page.evaluate(() => window.grokbot.botHealthSnapshot()); report.finalHealth = finalSnapshot;
+  const modelFailRows = finalSnapshot.rows.filter(row => ['unhealthy', 'degraded'].includes(row.layers?.model?.status));
+  const localExtraRows = finalSnapshot.rows.filter(row => String(row.id).startsWith('health_local_'));
+  check('43 个 Bot 分母完整：36 个新增本地伙伴模型层未验证而非失败，原坏凭据/限流/未配置仍为 3 个模型异常',
+    finalSnapshot.rows.length === TOTAL_BOTS && localExtraRows.length === EXTRA_LOCAL_BOTS
+    && localExtraRows.every(row => row.layers?.model?.status === 'unverified')
+    && modelFailRows.length === 3);
   check('远端Harness保持远端未检测，不能显示本机程序检测证据',
     finalSnapshot.rows.find(row => row.id === 'health_remote')?.layers.harness.detailCode === 'remote_unprobed');
   const finalScheduler = await page.evaluate(() => window.grokbot.botHealthSchedulerState()); report.finalScheduler = finalScheduler;

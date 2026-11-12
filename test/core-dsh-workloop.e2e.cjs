@@ -331,6 +331,7 @@ async function writeTask() {
   assert(report.requests.some(r => r.priorToolIds.length > 0));
   await capture('02-file-delivered');
   check('普通聊天 → 固定 DSH → 精确工具批准 → 实际文件及工具回执 → 可见且持久的最终答复');
+  check('没有健康正例也能经普通owner准入并完成工具交付，不强制预检测');
 }
 async function followStopNext() {
   await send('FOLLOW', '承接上一轮结果，不再操作工具，只回复：' + marker('FOLLOW_DONE'));
@@ -418,6 +419,11 @@ async function close() {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     origin = 'http://127.0.0.1:' + server.address().port;
     seed(); await launch(); check('实际候选 executable/ASAR/源码摘要/主进程与独立 profile 一致；Bot 固定绑定 DSH');
+    const initialHealth = await page.evaluate(() => window.grokbot.botHealthSnapshot());
+    const initialBotHealth = initialHealth.rows.find(row => row.id === botId);
+    assert(initialBotHealth && initialBotHealth.checkedAt === null, 'New ordinary Bot has no health positive prerequisite');
+    assert.equal(report.requests.length, 0, 'Passive health read sends zero HTTP');
+    report.initialHealth = { botId, checkedAt: initialBotHealth.checkedAt, modelStatus: initialBotHealth.layers.model.status, providerRequests: 0 };
     await writeTask();
     if (!real) await followStopNext();
     const beforeCount = report.requests.length;
