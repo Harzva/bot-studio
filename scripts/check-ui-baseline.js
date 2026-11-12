@@ -48,11 +48,13 @@ const LIMIT = 8 * 1024 * 1024;
 // r42 owner/health/shortcuts candidate: development Electron journeys and independent
 // visual reviews recorded under upgrade-execution-20261112-01a1ce33/evidence.
 // This registration binds candidate bytes; packaged/formal acceptance remains separate.
+// Recovery-copy candidate: Chromium zh-CN/en owner flow and scoped independent visual delta.
+// This binds source bytes; it does not certify a package or install.
 const APPROVED = Object.freeze({
-  "id": "openbot-1.0.33-fixed-r43",
-  "uiSourceCommit": "8fd59219af88fc6e2646838ccf198cb91433acd2",
-  "kernelSourceCommit": "8fd59219af88fc6e2646838ccf198cb91433acd2",
-  "installedSourceSha256": "7341a423639ed5ddede3cd9673fb9e239f4288b282c6566973cdcd43ca940261"
+  "id": "openbot-1.0.33-recovery-copy-candidate",
+  "uiSourceCommit": "adf2a6ceb53273c35f4b729376d8277d1d114c13",
+  "kernelSourceCommit": "adf2a6ceb53273c35f4b729376d8277d1d114c13",
+  "installedSourceSha256": "0ce33ab8aa9fb205d109b02d010b003aa6f52ef214086d8823b5db57313a105e"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
