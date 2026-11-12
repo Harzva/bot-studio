@@ -367,6 +367,34 @@ async function followStopNext() {
   assert.equal(report.requests.length, 5);
   check('停止后同一 Bot 可执行下一轮，模型请求无重复');
 }
+async function trafficSnapshot() {
+  const beforeRequests = report.requests.length;
+  const history = await page.evaluate(botId => window.grokbot.botHealthHistory({ botId, source: 'traffic' }), botId);
+  assert.equal(history.ok, true);
+  const disk = JSON.parse(fs.readFileSync(path.join(profile, 'bot-health-history.json'), 'utf8'));
+  assert.equal(disk.owner, 'health-history');
+  const events = disk.payload.events.filter(event => event.botId === botId && event.source === 'traffic');
+  const expectedCount = real ? 1 : 4;
+  assert.equal(events.length, expectedCount, 'One passive harness event per actual ordinary turn');
+  assert.equal(new Set(events.map(event => event.observationId)).size, expectedCount);
+  for (const event of events) {
+    assert.equal(event.layer, 'harness');
+    assert.equal(event.phase, 'execution');
+    assert.match(event.observationId, /^activity_[a-f0-9]{64}:harness$/);
+    assert.equal(event.latencyMs, null, 'Whole invocation is not model latency');
+    assert.match(event.modelIdentityKey, /^[a-f0-9]{64}$/);
+  }
+  const writeEvent = events.find(event => event.runId === report.artifact.runId);
+  assert.equal(writeEvent?.status, 'ok', 'Tool delivery has its actual run identity');
+  if (!real) assert.equal(events.find(event => event.runId === report.stop.runId)?.status, 'unknown', 'Canceled request is not a model failure');
+  assert.equal(history.layers.harness.summary.eventCount24h, expectedCount);
+  assert.equal(history.layers.model.summary.eventCount24h, 0, 'No model sample inferred from a tool-loop terminal');
+  assert.equal(history.layers.harness.summary.sampleBasis, 'retained_events');
+  assert.equal(report.requests.length, beforeRequests, 'Reading business history sends zero HTTP');
+  const serialized = JSON.stringify(disk);
+  assert(!serialized.includes(fileContent) && !serialized.includes(token), 'No conversation or credential copied to health history');
+  return { events, history };
+}
 async function close() {
   if (!app) return;
   const closing = app, child = closing.process(), entry = { pid: child.pid, graceful: false, processSignalSent: false };
@@ -426,6 +454,8 @@ async function close() {
     report.initialHealth = { botId, checkedAt: initialBotHealth.checkedAt, modelStatus: initialBotHealth.layers.model.status, providerRequests: 0 };
     await writeTask();
     if (!real) await followStopNext();
+    report.businessTraffic = await trafficSnapshot();
+    check('普通业务真实终态按原run写入健康事件，取消保持unknown，读取零请求且不伪造模型成功率');
     const beforeCount = report.requests.length;
     phase = 'reopen'; await close(); check('候选正常 quit 且实际子进程 exit 0/null');
     await launch();
@@ -433,6 +463,9 @@ async function close() {
     if (!real) await visibleAndSaved(marker('NEXT_DONE'));
     assert.equal(new Store(profile).readFile(botId, filename, { strict: true }), fileContent);
     await delay(1500); assert.equal(report.requests.length, beforeCount);
+    const reopenedTraffic = await trafficSnapshot();
+    assert.deepEqual(reopenedTraffic.events, report.businessTraffic.events, 'Reopen retains original events without replay');
+    report.reopenedBusinessTraffic = reopenedTraffic;
     assert.equal(report.fixtureErrors.length, 0); await capture('05-reopened-delivery');
     check('正常重开保留固定绑定、交付文件及聊天记录，无新模型请求或任务重放');
     await close(); phase = 'closed';

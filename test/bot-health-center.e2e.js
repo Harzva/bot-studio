@@ -348,6 +348,7 @@ async function waitForSettled() {
   check('远端节点 Bot 被动轮询不弹出录制暂不可用横幅',
     await page.locator('#app-recording-status').evaluate((node) => node.hidden === true));
   await page.click('.bot-item[data-id="health_ok"] .bot-select');
+  await page.waitForFunction(() => document.querySelector('#bot-header .hd-name')?.textContent.includes('健康样例'));
 
   // Verify leftmost #app-rail buttons for Health Center, Skin Market, Settings, and bottom-most Account Avatar ("微")
   await page.evaluate(() => {
@@ -375,6 +376,8 @@ async function waitForSettled() {
 
   await page.click('#app-rail #btn-rail-skin');
   await page.waitForSelector('#ob-skin-dialog:not([hidden])');
+  report.skinScope = await page.evaluate(() => { const ids = [...document.querySelectorAll('[id]')].map(el => el.id).filter(Boolean); return { cards: document.querySelectorAll('#ob-skin-dialog .skin-card').length, expanded: document.querySelector('#app-rail #btn-rail-skin')?.getAttribute('aria-expanded'), target: document.querySelector('#ob-skin-dialog [data-skin-el="target-bot"]')?.textContent, duplicates: [...new Set(ids.filter((id,index) => ids.indexOf(id) !== index))] }; });
+  save();
   check('点击最左侧栏皮肤按钮打开主题皮肤与桌宠工坊、高亮侧栏按钮并显示当前头像目标且无重复 DOM ID',
     await page.locator('#ob-skin-dialog .skin-card').count() > 0
     && (await page.locator('#app-rail #btn-rail-skin').getAttribute('aria-expanded')) === 'true'

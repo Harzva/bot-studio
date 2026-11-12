@@ -214,11 +214,13 @@
     }
   ];
 
+  let nextUid = 0;
   function svg(id, options) {
     const opts = options || {};
     const state = opts.state || 'idle';
     const size = opts.size || 128;
     const ink = '#24242A';
+    const uid = `obai-${++nextUid}`;
 
     if (id === 'clawd') {
       const mapping = clawdStateClips[state] || clawdStateClips.idle;
@@ -234,7 +236,7 @@
       const eyeR = state === 'done' ? 'M64 62 Q69 56 74 62' : (state === 'pet' ? 'M64 60 Q69 54 74 60' : 'M69 64 a3 3 0 1 0 0.01 0');
       return `<svg class="obf-avatar ob-ai-avatar ob-ai-openai ob-ai-state-${state}" viewBox="0 0 128 128" width="${size}" height="${size}" shape-rendering="geometricPrecision">
         <defs>
-          <linearGradient id="ob-openai-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <linearGradient id="${uid}" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stop-color="#10A37F"/>
             <stop offset="100%" stop-color="#0B6B54"/>
           </linearGradient>
@@ -242,7 +244,7 @@
         <g class="ob-ai-group ${isSpinning?'ob-ai-spark-spin':''}" transform-origin="64 64">
           <!-- 6-petal spiral nodes -->
           <circle cx="64" cy="64" r="44" fill="none" stroke="#10A37F" stroke-width="8" stroke-dasharray="14 9" stroke-linecap="round" opacity="0.95"/>
-          <g fill="none" stroke="url(#ob-openai-grad)" stroke-width="7" stroke-linecap="round">
+          <g fill="none" stroke="url(#${uid})" stroke-width="7" stroke-linecap="round">
             <path d="M64 24 C78 24 88 34 88 48 C88 56 82 62 76 66"/>
             <path d="M64 24 C78 24 88 34 88 48 C88 56 82 62 76 66" transform="rotate(60 64 64)"/>
             <path d="M64 24 C78 24 88 34 88 48 C88 56 82 62 76 66" transform="rotate(120 64 64)"/>
@@ -268,7 +270,7 @@
       const isExcited = state === 'done' || state === 'pet';
       return `<svg class="obf-avatar ob-ai-avatar ob-ai-deepseek ob-ai-state-${state}" viewBox="0 0 128 128" width="${size}" height="${size}" shape-rendering="geometricPrecision">
         <defs>
-          <linearGradient id="ob-ds-grad" x1="10%" y1="10%" x2="90%" y2="90%">
+          <linearGradient id="${uid}" x1="10%" y1="10%" x2="90%" y2="90%">
             <stop offset="0%" stop-color="#4C68FF"/>
             <stop offset="100%" stop-color="#2844D4"/>
           </linearGradient>
@@ -276,7 +278,7 @@
         <!-- Whale tail fin -->
         <path class="ob-ai-whale-tail" d="M22 66 C14 56 12 48 10 44 C16 48 26 54 28 62 C30 54 40 48 46 44 C44 48 42 56 34 66 Z" fill="#2844D4"/>
         <!-- Whale main body -->
-        <path class="ob-ai-whale-body" d="M26 64 C26 44 46 36 72 36 C102 36 114 54 114 68 C114 84 98 94 72 94 C46 94 26 84 26 64 Z" fill="url(#ob-ds-grad)"/>
+        <path class="ob-ai-whale-body" d="M26 64 C26 44 46 36 72 36 C102 36 114 54 114 68 C114 84 98 94 72 94 C46 94 26 84 26 64 Z" fill="url(#${uid})"/>
         <!-- Soft belly -->
         <path d="M42 76 C52 86 86 88 106 72 C108 78 100 86 80 90 C56 94 44 88 42 76 Z" fill="#DCE5FF"/>
         <!-- Pectoral flipper / fin -->
@@ -296,7 +298,7 @@
       // Tech robot + tilted Saturn ring
       return `<svg class="obf-avatar ob-ai-avatar ob-ai-grok ob-ai-state-${state}" viewBox="0 0 128 128" width="${size}" height="${size}" shape-rendering="geometricPrecision">
         <defs>
-          <linearGradient id="ob-grok-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+          <linearGradient id="${uid}" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stop-color="#E2E4E9"/>
             <stop offset="100%" stop-color="#8C919B"/>
           </linearGradient>
@@ -305,7 +307,7 @@
         <line x1="64" y1="36" x2="64" y2="24" stroke="#8C919B" stroke-width="3" stroke-linecap="round"/>
         <circle cx="64" cy="22" r="4" fill="#FF5252"/>
         <!-- Back of Saturn Ring -->
-        <ellipse class="ob-ai-saturn-back" cx="64" cy="68" rx="54" ry="14" fill="none" stroke="url(#ob-grok-ring)" stroke-width="8" transform="rotate(-15 64 68)" stroke-dasharray="140 200"/>
+        <ellipse class="ob-ai-saturn-back" cx="64" cy="68" rx="54" ry="14" fill="none" stroke="url(#${uid})" stroke-width="8" transform="rotate(-15 64 68)" stroke-dasharray="140 200"/>
         <!-- Robot Body -->
         <rect x="36" y="36" width="56" height="56" rx="20" fill="#1C1F26" stroke="#2E3440" stroke-width="2"/>
         <!-- Visor Screen -->
@@ -317,7 +319,7 @@
             '<rect class="obx-pupil" x="48" y="52" width="10" height="12" rx="3" fill="#00E5FF"/><rect class="obx-pupil" x="70" y="52" width="10" height="12" rx="3" fill="#00E5FF"/>'}
         </g>
         <!-- Front of Saturn Ring -->
-        <ellipse class="ob-ai-saturn-front" cx="64" cy="68" rx="54" ry="14" fill="none" stroke="url(#ob-grok-ring)" stroke-width="8" transform="rotate(-15 64 68)" stroke-dasharray="0 140 180 0"/>
+        <ellipse class="ob-ai-saturn-front" cx="64" cy="68" rx="54" ry="14" fill="none" stroke="url(#${uid})" stroke-width="8" transform="rotate(-15 64 68)" stroke-dasharray="0 140 180 0"/>
       </svg>`;
     }
 
@@ -325,7 +327,7 @@
       // 4-point diamond star + zero-g orbital crystals
       return `<svg class="obf-avatar ob-ai-avatar ob-ai-antigravity ob-ai-state-${state}" viewBox="0 0 128 128" width="${size}" height="${size}" shape-rendering="geometricPrecision">
         <defs>
-          <linearGradient id="ob-ag-core" x1="0%" y1="0%" x2="100%" y2="100%">
+          <linearGradient id="${uid}" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stop-color="#4285F4"/>
             <stop offset="50%" stop-color="#8AB4F8"/>
             <stop offset="100%" stop-color="#34A853"/>
@@ -336,7 +338,7 @@
         <circle class="ob-ai-ag-orb ob-ai-ag-orb2" cx="104" cy="46" r="3.5" fill="#EA4335"/>
         <circle class="ob-ai-ag-orb ob-ai-ag-orb3" cx="96" cy="98" r="4" fill="#34A853"/>
         <!-- 4-Point Diamond Star Body -->
-        <path class="ob-ai-ag-star" d="M64 16 Q64 64 112 64 Q64 64 64 112 Q64 64 16 64 Q64 64 64 16 Z" fill="url(#ob-ag-core)"/>
+        <path class="ob-ai-ag-star" d="M64 16 Q64 64 112 64 Q64 64 64 112 Q64 64 16 64 Q64 64 64 16 Z" fill="url(#${uid})"/>
         <!-- Inner Core Diamond -->
         <polygon points="64,36 84,64 64,92 44,64" fill="#FFFFFF" opacity="0.35"/>
         <!-- Cute Face -->
@@ -353,13 +355,13 @@
       // 8-point origami purple star
       return `<svg class="obf-avatar ob-ai-avatar ob-ai-kimi ob-ai-state-${state}" viewBox="0 0 128 128" width="${size}" height="${size}" shape-rendering="geometricPrecision">
         <defs>
-          <linearGradient id="ob-kimi-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <linearGradient id="${uid}" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stop-color="#9C27B0"/>
             <stop offset="100%" stop-color="#673AB7"/>
           </linearGradient>
         </defs>
         <!-- 8-Point Star -->
-        <polygon class="ob-ai-kimi-body" points="64,18 76,46 104,36 94,64 114,84 86,88 76,116 64,94 44,110 48,84 20,78 38,56 24,32 52,38" fill="url(#ob-kimi-grad)"/>
+        <polygon class="ob-ai-kimi-body" points="64,18 76,46 104,36 94,64 114,84 86,88 76,116 64,94 44,110 48,84 20,78 38,56 24,32 52,38" fill="url(#${uid})"/>
         <!-- Center Glow Badge -->
         <circle cx="64" cy="64" r="20" fill="#E1BEE7" opacity="0.9"/>
         <!-- Cute Face -->
@@ -376,13 +378,13 @@
       // Faceted hexagon crystal
       return `<svg class="obf-avatar ob-ai-avatar ob-ai-qwen ob-ai-state-${state}" viewBox="0 0 128 128" width="${size}" height="${size}" shape-rendering="geometricPrecision">
         <defs>
-          <linearGradient id="ob-qwen-gem" x1="0%" y1="0%" x2="100%" y2="100%">
+          <linearGradient id="${uid}" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stop-color="#8A63D2"/>
             <stop offset="100%" stop-color="#58359E"/>
           </linearGradient>
         </defs>
         <!-- Faceted Hexagon Base -->
-        <polygon points="64,20 102,42 102,86 64,108 26,86 26,42" fill="url(#ob-qwen-gem)"/>
+        <polygon points="64,20 102,42 102,86 64,108 26,86 26,42" fill="url(#${uid})"/>
         <!-- Facet lines -->
         <polygon points="64,20 102,42 64,56 26,42" fill="#9D7CE0" opacity="0.5"/>
         <polygon points="26,42 64,56 64,108 26,86" fill="#4B2C87" opacity="0.4"/>
