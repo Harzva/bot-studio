@@ -21,6 +21,7 @@ const NOW = 3600000 * 600000; // fixed epoch, far from real time
 function defaultHealth() {
   return {
     overall: 'healthy',
+    identityKey: 'fixture-current-identity',
     stale: false,
     checkedAt: NOW,
     layers: {
@@ -44,7 +45,7 @@ function defaultUsage() {
 
 function defaultHistory() {
   return {
-    model: { samples24h: 10, availability24h: 1, availability72h: 1, latencyP95Ms24h: 120, lastStatus: 'ok' },
+    model: { identityKey: 'fixture-current-identity', identityScope: 'selected_identity', samples24h: 10, availability24h: 1, availability72h: 1, latencyP95Ms24h: 120, lastStatus: 'ok' },
     incidents: [],
   };
 }
@@ -84,16 +85,19 @@ async function run() {
     assert.equal(result.catalogVersion, 1);
   });
 
-  await check('rule 1: binding failure with binding_invalid yields critical credential_refresh', () => {
+  await check('binding_invalid targets binding owner and never diagnoses expired credentials', () => {
     const health = defaultHealth();
     health.layers.binding = { status: 'unhealthy', detailCode: 'binding_invalid' };
     const result = evaluateBot(makeInput({ health }));
-    assert.deepEqual(intentsOf(result), ['credential_refresh']);
+    assert.deepEqual(intentsOf(result), ['acknowledge_only']);
     const suggestion = result.suggestions[0];
     assert.equal(suggestion.severity, 'critical');
     assert.ok(suggestion.evidence.includes('health.layers.binding.status=unhealthy'));
     assert.ok(suggestion.evidence.includes('health.layers.binding.detailCode=binding_invalid'));
-    assert.equal(suggestion.dedupeKey, 'bot-test:credential_refresh:credential_refresh');
+    assert.equal(suggestion.reasonClass, 'binding_invalid');
+    assert.equal(suggestion.handler.target, 'executor-binding');
+    assert.equal(suggestion.owner, 'executorService');
+    assert.equal(suggestion.dedupeKey, 'bot-test:acknowledge_only:acknowledge_only');
   });
 
   await check('rule 1: healthy binding or a different detailCode stays silent', () => {
@@ -112,7 +116,7 @@ async function run() {
     const health = defaultHealth();
     health.layers.model = { status: 'unhealthy', detailCode: 'model_unsupported' };
     const history = defaultHistory();
-    history.model = { samples24h: 3, availability24h: 0.4, availability72h: 0.6, latencyP95Ms24h: 900, lastStatus: 'down' };
+    history.model = { ...history.model, samples24h: 3, availability24h: 0.4, availability72h: 0.6, latencyP95Ms24h: 900, lastStatus: 'down' };
     const result = evaluateBot(makeInput({ health, history }));
     assert.deepEqual(intentsOf(result), ['rebind_model']);
     assert.equal(result.suggestions[0].severity, 'critical');
@@ -123,12 +127,12 @@ async function run() {
     const health = defaultHealth();
     health.layers.model = { status: 'unhealthy', detailCode: 'model_unsupported' };
     const sparse = defaultHistory();
-    sparse.model = { samples24h: 2, availability24h: 0.5, availability72h: 0.5, latencyP95Ms24h: 100, lastStatus: 'down' };
+    sparse.model = { ...sparse.model, samples24h: 2, availability24h: 0.5, availability72h: 0.5, latencyP95Ms24h: 100, lastStatus: 'down' };
     assert.ok(!intentsOf(evaluateBot(makeInput({ health, history: sparse }))).includes('rebind_model'));
     const degraded = defaultHealth();
     degraded.layers.model = { status: 'degraded', detailCode: 'model_unsupported' };
     const rich = defaultHistory();
-    rich.model = { samples24h: 50, availability24h: 0.8, availability72h: 0.8, latencyP95Ms24h: 100, lastStatus: 'ok' };
+    rich.model = { ...rich.model, samples24h: 50, availability24h: 0.8, availability72h: 0.8, latencyP95Ms24h: 100, lastStatus: 'ok' };
     assert.ok(!intentsOf(evaluateBot(makeInput({ health: degraded, history: rich }))).includes('rebind_model'));
   });
 
@@ -152,8 +156,8 @@ async function run() {
   await check('rule 3: two 429-class incidents within 24h fire, one does not, and 25h-old does not count', () => {
     const two = defaultHistory();
     two.incidents = [
-      { startedAt: NOW - 2 * HOUR_MS, endedAt: NOW - HOUR_MS, peakStatus: 'down', errorClass: 'http_429' },
-      { startedAt: NOW - 3 * HOUR_MS, endedAt: NOW - 2 * HOUR_MS, peakStatus: 'degraded', errorClass: 'http_429' },
+      { modelIdentityKey: 'fixture-current-identity', startedAt: NOW - 2 * HOUR_MS, endedAt: NOW - HOUR_MS, peakStatus: 'down', errorClass: 'http_429' },
+      { modelIdentityKey: 'fixture-current-identity', startedAt: NOW - 3 * HOUR_MS, endedAt: NOW - 2 * HOUR_MS, peakStatus: 'degraded', errorClass: 'http_429' },
     ];
     const fired = evaluateBot(makeInput({ history: two }));
     assert.deepEqual(intentsOf(fired), ['retry_backoff_tuning']);
@@ -161,14 +165,14 @@ async function run() {
 
     const one = defaultHistory();
     one.incidents = [
-      { startedAt: NOW - 2 * HOUR_MS, endedAt: NOW - HOUR_MS, peakStatus: 'down', errorClass: 'http_429' },
+      { modelIdentityKey: 'fixture-current-identity', startedAt: NOW - 2 * HOUR_MS, endedAt: NOW - HOUR_MS, peakStatus: 'down', errorClass: 'http_429' },
     ];
     assert.ok(!intentsOf(evaluateBot(makeInput({ history: one }))).includes('retry_backoff_tuning'));
 
     const stalePair = defaultHistory();
     stalePair.incidents = [
-      { startedAt: NOW - 25 * HOUR_MS, endedAt: NOW - 24 * HOUR_MS, peakStatus: 'down', errorClass: 'http_429' },
-      { startedAt: NOW - 2 * HOUR_MS, endedAt: NOW - HOUR_MS, peakStatus: 'down', errorClass: 'http_429' },
+      { modelIdentityKey: 'fixture-current-identity', startedAt: NOW - 25 * HOUR_MS, endedAt: NOW - 24 * HOUR_MS, peakStatus: 'down', errorClass: 'http_429' },
+      { modelIdentityKey: 'fixture-current-identity', startedAt: NOW - 2 * HOUR_MS, endedAt: NOW - HOUR_MS, peakStatus: 'down', errorClass: 'http_429' },
     ];
     assert.ok(!intentsOf(evaluateBot(makeInput({ history: stalePair }))).includes('retry_backoff_tuning'));
   });
@@ -179,7 +183,7 @@ async function run() {
     const a = evaluateBot(makeInput({ health: unverified }));
     assert.deepEqual(intentsOf(a), ['acknowledge_only']);
     assert.equal(a.suggestions[0].severity, 'warn');
-    assert.ok(a.suggestions[0].bodyZh.includes('切换执行器'));
+    assert.ok(a.suggestions[0].bodyZh.includes('原执行记录'));
     assert.ok(a.suggestions[0].bodyZh.includes('记录核对结果'));
 
     const unhealthy = defaultHealth();
@@ -193,7 +197,7 @@ async function run() {
     const otherCode = defaultHealth();
     otherCode.layers.harness = { status: 'unverified', detailCode: 'not_checked' };
     assert.deepEqual(intentsOf(evaluateBot(makeInput({ health: otherCode }))), ['acknowledge_only']);
-    assert.ok(!evaluateBot(makeInput({ health: otherCode })).suggestions[0].bodyZh.includes('切换执行器'));
+    assert.ok(!evaluateBot(makeInput({ health: otherCode })).suggestions[0].bodyZh.includes('原执行记录'));
   });
 
   await check('rule 5: stale receipt maps to info acknowledge_only asking for a re-check', () => {
@@ -245,7 +249,7 @@ async function run() {
     assert.ok(fired.suggestions[0].evidence.includes('usage.userMessages=0'));
 
     const availability = defaultHistory();
-    availability.model = { samples24h: 10, availability24h: 0.99, availability72h: 1, latencyP95Ms24h: 100, lastStatus: 'ok' };
+    availability.model = { ...availability.model, samples24h: 10, availability24h: 0.99, availability72h: 1, latencyP95Ms24h: 100, lastStatus: 'ok' };
     const notPerfect = evaluateBot(makeInput({ usage, history: availability, personality: { mbti: 'ENTP', interactionStyle: 'challenger' } }));
     assert.ok(!intentsOf(notPerfect).includes('persona_alignment'));
 
@@ -323,7 +327,7 @@ async function run() {
     assert.equal(result.suggestions.length, 1);
     const kept = result.suggestions[0];
     assert.equal(kept.severity, 'warn');
-    assert.ok(kept.bodyZh.includes('切换执行器'));
+    assert.ok(kept.bodyZh.includes('原执行记录'));
     assert.ok(!('ackRank' in kept));
     assert.equal(result.suppressed.length, 0);
   });
@@ -340,7 +344,7 @@ async function run() {
     assert.equal(result.suppressed.length, 2);
     for (const entry of result.suppressed) {
       assert.equal(entry.reason, 'stale_receipt');
-      assert.ok(entry.intentId === 'credential_refresh' || entry.intentId === 'partner_pairing');
+      assert.ok(entry.intentId === 'acknowledge_only' || entry.intentId === 'partner_pairing');
     }
 
     // Exactly 7 days is still fresh; without a critical present the warn and
@@ -359,7 +363,7 @@ async function run() {
     const history = defaultHistory();
     history.partnerIncidents = [{ startedAt: NOW - HOUR_MS, endedAt: null, peakStatus: 'down', errorClass: 'boom' }];
     const result = evaluateBot(makeInput({ health, usage, history }));
-    assert.deepEqual(intentsOf(result), ['credential_refresh', 'partner_pairing']);
+    assert.deepEqual(intentsOf(result), ['acknowledge_only', 'partner_pairing']);
     assert.equal(result.suppressed.length, 1);
     assert.equal(result.suppressed[0].intentId, 'archive_idle');
     assert.equal(result.suppressed[0].reason, 'shadowed_by_critical');
@@ -370,22 +374,26 @@ async function run() {
     const health = defaultHealth();
     health.layers.binding = { status: 'unhealthy', detailCode: 'binding_invalid' };
     const input = makeInput({ health });
+    const finding = evaluateBot(input).suggestions[0];
+    const cooldownKey = finding.cooldownKey;
 
-    const recent = evaluateBot(input, { cooldowns: new Map([['bot-test:credential_refresh', NOW - HOUR_MS]]) });
+    const recent = evaluateBot(input, { cooldowns: new Map([[cooldownKey, NOW - HOUR_MS]]) });
     assert.deepEqual(recent.suggestions, []);
     assert.equal(recent.suppressed.length, 1);
     assert.equal(recent.suppressed[0].reason, 'cooldown');
-    assert.equal(recent.suppressed[0].intentId, 'credential_refresh');
+    assert.equal(recent.suppressed[0].intentId, 'acknowledge_only');
+    assert.equal(recent.suppressed[0].state, 'snoozed');
+    assert.equal(recent.suppressed[0].mutedUntil, NOW + 47 * HOUR_MS);
 
-    const asObject = evaluateBot(input, { cooldowns: { 'bot-test:credential_refresh': NOW - HOUR_MS } });
+    const asObject = evaluateBot(input, { cooldowns: { [cooldownKey]: NOW - HOUR_MS } });
     assert.equal(asObject.suppressed.length, 1);
     assert.equal(asObject.suppressed[0].reason, 'cooldown');
 
-    const exact = evaluateBot(input, { cooldowns: new Map([['bot-test:credential_refresh', NOW - 48 * HOUR_MS]]) });
-    assert.deepEqual(intentsOf(exact), ['credential_refresh']);
+    const exact = evaluateBot(input, { cooldowns: new Map([[cooldownKey, NOW - 48 * HOUR_MS]]) });
+    assert.deepEqual(intentsOf(exact), ['acknowledge_only']);
 
     const otherIntent = evaluateBot(input, { cooldowns: new Map([['bot-test:rebind_model', NOW]]) });
-    assert.deepEqual(intentsOf(otherIntent), ['credential_refresh']);
+    assert.deepEqual(intentsOf(otherIntent), ['acknowledge_only']);
   });
 
   await check('budget gate: keeps top 3 by severity then catalog order, rest suppressed as budget', () => {
@@ -449,6 +457,113 @@ async function run() {
       for (const field of ['titleZh', 'titleEn', 'bodyZh', 'bodyEn', 'dedupeKey', 'severity', 'evidence']) {
         assert.ok(field in entry, 'missing field ' + field);
       }
+    }
+  });
+
+  await check('HC09 structured HTTP classes select precise owner routes without copying raw errors', () => {
+    for (const [httpStatus, reasonClass, intentId, target] of [
+      [401, 'auth_failed', 'credential_refresh', 'provider-credentials'],
+      [403, 'auth_failed', 'credential_refresh', 'provider-credentials'],
+      [429, 'http_429', 'retry_backoff_tuning', 'probe-backoff'],
+      [503, 'provider_failure', 'acknowledge_only', 'model-settings'],
+    ]) {
+      const health = defaultHealth();
+      health.identityKey = 'current-identity';
+      health.layers.model = { status: 'unhealthy', detailCode: 'api_error', httpStatus };
+      health.checks = [{ id: 'hello', status: 'fail', detailCode: 'api_error', httpStatus, phase: 'hello', receiptId: 'receipt-1', error: 'sk-secret-provider-body' }];
+      const result = evaluateBot(makeInput({ health }));
+      const finding = result.suggestions.find((row) => row.reasonClass === reasonClass);
+      assert(finding, 'missing ' + reasonClass);
+      assert.equal(finding.intentId, intentId);
+      assert.equal(finding.handler.target, target);
+      assert(finding.evidence.includes('httpStatus=' + httpStatus));
+      assert(finding.evidence.includes('phase=hello'));
+      assert(finding.evidence.includes('receiptId=receipt-1'));
+      assert(!JSON.stringify(result).includes('sk-secret-provider-body'));
+      assert(!intentsOf(result).includes('rebind_model'), 'specific HTTP failure must not produce generic rebinding advice');
+    }
+  });
+
+  await check('HC08 revision and mute scope bind exact identity, binding revision and original run', () => {
+    const health = defaultHealth();
+    health.identityKey = 'identity-1'; health.bindingRevision = 1;
+    health.layers.harness = { status: 'unverified', detailCode: 'executor_outcome_unknown' };
+    health.execution = { unknownOutcome: true, runId: 'original-run', requestId: 'original-request', routeKey: 'local-owner' };
+    const input = makeInput({ health });
+    const finding = evaluateBot(input).suggestions[0];
+    assert.equal(finding.handler.kind, 'owner_run');
+    assert.equal(finding.handler.target, 'original-run');
+    assert.equal(finding.target.runId, 'original-run');
+    assert.equal(finding.target.requestId, 'original-request');
+    assert.equal(finding.target.bindingRevision, '1');
+    assert.equal(finding.state, 'pending');
+    assert.equal(finding.requiresOwnerReceipt, true);
+    assert(!finding.bodyEn.includes('run once'));
+    const muted = evaluateBot(input, { cooldowns: { [finding.cooldownKey]: NOW - HOUR_MS } });
+    assert.equal(muted.suppressed[0].state, 'snoozed');
+    assert.equal(muted.suppressed[0].reason, 'cooldown');
+    assert.equal(muted.suggestions.length, 0);
+    const oldLegacy = evaluateBot(input, { cooldowns: { 'bot-test:acknowledge_only': NOW - HOUR_MS } });
+    assert.equal(oldLegacy.suggestions.length, 1, 'identity-free legacy mute is not a current-target action');
+    health.identityKey = 'identity-2';
+    const changed = evaluateBot(input, { cooldowns: { [finding.cooldownKey]: NOW - HOUR_MS } });
+    assert.equal(changed.suggestions.length, 1);
+    assert.notEqual(changed.suggestions[0].revision, finding.revision);
+    health.identityKey = 'identity-1'; health.bindingRevision = 2;
+    assert.notEqual(evaluateBot(input).suggestions[0].revision, finding.revision);
+    health.bindingRevision = 1; health.checkedAt = NOW + 1;
+    assert.notEqual(evaluateBot(input).suggestions[0].revision, finding.revision, 'a new observation cannot inherit a prior processed receipt');
+  });
+
+  await check('HC07 old identity history cannot ground current rebinding, persona or 429 advice', () => {
+    const health = defaultHealth(); health.identityKey = 'new-identity';
+    health.layers.model = { status: 'unhealthy' };
+    const history = defaultHistory();
+    history.model.identityKey = 'old-identity';
+    history.incidents = [1, 2].map((i) => ({ startedAt: NOW - i * HOUR_MS, endedAt: null, modelIdentityKey: 'old-identity', errorClass: 'http_429' }));
+    const result = evaluateBot(makeInput({ health, history, usage: { ...defaultUsage(), userMessages: 0 }, personality: { interactionStyle: 'challenger' } }));
+    assert(!intentsOf(result).includes('rebind_model'));
+    assert(!intentsOf(result).includes('retry_backoff_tuning'));
+    assert(!intentsOf(result).includes('persona_alignment'));
+  });
+
+  await check('HC09 current bot binding layer and missing config are distinct from authentication', () => {
+    const health = defaultHealth();
+    health.layers.bot = { status: 'unhealthy', detailCode: 'binding_invalid' };
+    health.layers.model = { status: 'unhealthy', detailCode: 'no_model' };
+    const result = evaluateBot(makeInput({ health }));
+    assert(!intentsOf(result).includes('credential_refresh'));
+    assert(result.suggestions.some((row) => row.reasonClass === 'binding_invalid'));
+    assert(result.suggestions.some((row) => row.reasonClass === 'config_missing'));
+    assert(result.suggestions.every((row) => row.state === 'pending'));
+    health.layers.model = { status: 'healthy' };
+    health.layers.bot.httpStatus = 401;
+    health.checks = [{ id: 'binding', status: 'fail', detailCode: 'binding_invalid', httpStatus: 401 }];
+    assert(!intentsOf(evaluateBot(makeInput({ health }))).includes('credential_refresh'), 'a binding owner HTTP response is not model authentication evidence');
+  });
+
+  await check('H1 review: missing current identity never admits old model samples or incidents', () => {
+    for (const identityKey of ['', undefined]) {
+      const health = defaultHealth(); health.identityKey = identityKey;
+      health.layers.model = { status: 'unhealthy' };
+      const history = defaultHistory();
+      history.model = { identityKey: 'old-identity', identityScope: 'selected_identity', samples24h: 8, availability24h: 1 };
+      history.incidents = [1, 2].map((i) => ({ modelIdentityKey: 'old-identity', source: 'manual', startedAt: NOW - i * HOUR_MS, errorClass: 'http_429' }));
+      const result = evaluateBot(makeInput({ health, history, usage: { ...defaultUsage(), userMessages: 0 }, personality: { interactionStyle: 'challenger' } }));
+      assert(!intentsOf(result).includes('rebind_model'));
+      assert(!intentsOf(result).includes('retry_backoff_tuning'));
+      assert(!intentsOf(result).includes('persona_alignment'));
+    }
+  });
+
+  await check('H1 review: an exact identity with an unscoped or mixed denominator is insufficient', () => {
+    for (const identityScope of [undefined, 'all_identities', 'unidentified']) {
+      const health = defaultHealth(); health.identityKey = 'current-identity';
+      health.layers.model = { status: 'unhealthy' };
+      const history = defaultHistory();
+      history.model = { identityKey: 'current-identity', identityScope, samples24h: 8, availability24h: 1 };
+      const result = evaluateBot(makeInput({ health, history }));
+      assert(!intentsOf(result).includes('rebind_model'));
     }
   });
 

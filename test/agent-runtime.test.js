@@ -3,6 +3,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const vm = require('node:vm');
 const { AgentRuntime } = require('../src/agent-runtime');
 const FAKE = path.join(__dirname, 'fake-agent.js');
 const spec = { id: 'test', name: 'Fake', bin: process.execPath,
@@ -194,6 +195,31 @@ async function run() {
     assert.strictEqual(f.runtime.status('chat:a').sessionId, null);
     const next = await f.runtime.run(f.opts); assert.notStrictEqual(next.sessionId, first.sessionId);
     assert.strictEqual(next.resumed, false);
+  });
+
+  await check('主进程失败清理仅断开 ACP 连接并保留原生链接，显式重置仍能清除', async () => {
+    const f = fixture({ FAKE_AGENT_ACP_LOAD: '1' });
+    const first = await f.runtime.run(f.opts);
+    const bytes = fs.readFileSync(f.runtime.file, 'utf8');
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    const block = main.match(/^    closeSessions: (async \(id, \{ operation \} = \{\}\) => \{[\s\S]+?^    \}),$/m);
+    assert.ok(block);
+    const closeSessions = vm.runInNewContext('(' + block[1] + ')', {
+      agentRuntime: f.runtime, sessionBotId: key => key.split(':')[1], codexHomeRuntime: null, superterminalManager: null,
+    });
+    await closeSessions('a', { operation: 'cancel' });
+    assert.strictEqual(f.runtime.status(f.opts.sessionKey).active, false);
+    assert.strictEqual(fs.readFileSync(f.runtime.file, 'utf8'), bytes);
+    const next = await f.runtime.run({ ...f.opts, prompt: 'explicit next turn after cleanup' });
+    assert.strictEqual(next.sessionMode, 'loaded');
+    assert.strictEqual(next.sessionId, first.sessionId);
+    assert.strictEqual(f.events().filter(event => event.method === 'session/new').length, 1);
+    assert.strictEqual(f.events().filter(event => event.method === 'session/load').length, 1);
+    const draining = closeSessions('a', { operation: 'switch' });
+    const reset = f.runtime.reset(f.opts.sessionKey);
+    await Promise.all([draining, reset]);
+    assert.strictEqual(f.runtime.status(f.opts.sessionKey).sessionId, null);
+    assert.strictEqual(JSON.parse(fs.readFileSync(f.runtime.file, 'utf8')).sessions[f.opts.sessionKey], undefined);
   });
 
   await check('运行时：活动任务取消后释放队列并可恢复', async () => {

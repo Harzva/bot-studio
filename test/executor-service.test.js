@@ -21,7 +21,7 @@ function fixture(overrides = {}) {
     set: value => { state = value; }, mutate: fn => fn(state), commits: () => commits,
     allow: value => { authorize = value; }, snapshot: value => { checkpoint = value; }, busy: value => { busy = value; } };
 }
-const request = (extra = {}) => ({ botId: 'a', executorId: 'agent:codex', expectedRevision: 0, requestId: 'switch-1', ...extra });
+const request = (extra = {}) => ({ botId: 'a', executorId: 'dsh', model: 'new-model', expectedRevision: 0, requestId: 'switch-1', ...extra });
 
 test('unknown review runs the trusted host review after checkpoint and refuses its failure or changed authority', async () => {
   for (const scenario of ['ok', 'failure', 'authority', 'busy']) {
@@ -46,20 +46,21 @@ test('unknown review runs the trusted host review after checkpoint and refuses i
   }
 });
 
-test('switch commits binding, compatibility and checkpoint together while preserving Bot identity and private data', async () => {
+test('same-executor model update commits checkpoint while preserving Bot identity and private data', async () => {
   const x = fixture(), old = structuredClone(x.state()), out = await x.service.switch(request());
   assert.equal(out.busy, false, 'switch response is produced after its per-Bot claim releases');
-  assert.equal(out.binding.executorId, 'agent:codex'); assert.equal(out.binding.revision, 1); assert.equal(out.binding.generation, 1);
-  assert.equal(x.bot('a').agent.id, 'codex'); assert.equal(x.bot('a').model, 'codex'); assert.equal(x.bot('a').harness, '');
+  assert.equal(out.binding.executorId, 'dsh'); assert.equal(out.binding.revision, 1); assert.equal(out.binding.generation, 0);
+  assert.equal(x.bot('a').agent, null); assert.equal(x.bot('a').model, 'new-model'); assert.equal(x.bot('a').harness, 'dsh');
   assert.deepEqual(x.bot('a').memory, old.bots[0].memory); assert.deepEqual(x.bot('a').messages, old.bots[0].messages);
   assert.deepEqual(x.bot('b'), old.bots[1]); assert.equal(x.state().marker, 'preserve'); assert.equal(x.commits(), 1);
   assert.equal((await x.service.switch(request())).duplicate, true); assert.equal(x.commits(), 1);
-  await assert.rejects(x.service.switch(request({ executorId: 'pi' })), { code: 'EXECUTOR_REQUEST_CONFLICT' });
+  await assert.rejects(x.service.switch(request({ model: 'other' })), { code: 'EXECUTOR_REQUEST_CONFLICT' });
+  await assert.rejects(x.service.switch(request({ executorId: 'pi' })), { code: 'EXECUTOR_FIXED_BINDING' });
   await assert.rejects(x.service.switch(request({ expectedRevision: 0, requestId: 'new' })), { code: 'EXECUTOR_STALE_REVISION' });
 });
 
 test('per-Bot lock covers asynchronous preflight; other Bots remain independent and latest owner data is preserved', async () => {
-  const pending = deferred(), x = fixture(); x.config.catalog.preflight = async req => { if (req.executorId === 'agent:codex') await pending.promise; return x.prepared(req); };
+  const pending = deferred(), x = fixture(); x.config.catalog.preflight = async req => { if (req.model === 'new-model') await pending.promise; return x.prepared(req); };
   const a = x.service.switch(request());
   await assert.rejects(x.service.run({ botId: 'a' }), { code: 'EXECUTOR_BUSY' });
   await assert.rejects(x.service.switch(request({ requestId: 'second' })), { code: 'EXECUTOR_BUSY' });
@@ -170,14 +171,14 @@ test('snapshot failure before dispatch has no effects; post-dispatch snapshot fa
   assert.equal(calls, 1); assert.equal(x.bot('a').executorState.status, 'unknown');
 });
 
-test('bound workspace switch requires host migration projection and waits for old sessions to drain', async () => {
+test('same-executor model update keeps the bound workspace while draining the previous session', async () => {
   const x = fixture(); x.mutate(s => { s.bots[0].workspaceBinding = { workspaceId: 'old' }; });
-  await assert.rejects(x.service.switch(request()), { code: 'EXECUTOR_BINDING_MIGRATION_REQUIRED' });
-  const close = deferred(); let reached = false;
+  const close = deferred(); let reached = false, projected = false;
   const service = new ExecutorService({ ...x.config, closeSessions: async () => { reached = true; await close.promise; },
-    projectBinding: (bot, prepared) => { delete bot.workspaceBinding; return { ...bot, agent: prepared.agent, model: prepared.model, harness: prepared.harness }; } });
+    projectBinding: bot => { projected = true; delete bot.workspaceBinding; return bot; } });
   const work = service.switch(request()); await tick(); assert.equal(reached, true); assert.ok(x.bot('a').workspaceBinding);
-  close.resolve(); await work; assert.equal(x.bot('a').workspaceBinding, undefined); assert.equal(x.bot('a').permissionRevision, 0);
+  close.resolve(); await work; assert.deepEqual(x.bot('a').workspaceBinding, { workspaceId: 'old' });
+  assert.equal(projected, false); assert.equal(x.bot('a').permissionRevision, 0);
 });
 
 test('ordinary owner file edits are adopted into fresh boundaries without pretending workspace is frozen', async () => {
@@ -188,8 +189,8 @@ test('ordinary owner file edits are adopted into fresh boundaries without preten
 test('failed session drain keeps old binding but durably blocks subsequent execution and switch receipt replay', async () => {
   const x = fixture(); await x.service.switch(request());
   const service = new ExecutorService({ ...x.config, closeSessions: async () => { throw Object.assign(Error('still alive'), { code: 'AGENT_CLEANUP_FAILED' }); } });
-  await assert.rejects(service.switch(request({ executorId: 'pi', model: 'api', expectedRevision: 1, requestId: 'next' })), { code: 'AGENT_CLEANUP_FAILED' });
-  assert.equal(x.bot('a').agent.id, 'codex'); assert.equal(service.inspect('a').state.status, 'unknown');
+  await assert.rejects(service.switch(request({ model: 'newer', expectedRevision: 1, requestId: 'next' })), { code: 'AGENT_CLEANUP_FAILED' });
+  assert.equal(x.bot('a').harness, 'dsh'); assert.equal(service.inspect('a').state.status, 'unknown');
   await assert.rejects(service.switch(request()), { code: 'EXECUTOR_OUTCOME_UNKNOWN' });
   await assert.rejects(new ExecutorService(x.config).run({ botId: 'a' }), { code: 'EXECUTOR_OUTCOME_UNKNOWN' });
 });
@@ -261,23 +262,26 @@ function aguiFixture(projectCompletion) {
   let connection = { id: '0123456789abcdef', revision: 1, enabled: true, name: 'External' };
   const catalog = new ExecutorCatalog({ listAguiConnections: () => [connection], resolveAguiConnection: () => connection });
   const x = fixture({ catalog, projectCompletion });
+  x.mutate(state => Object.assign(state.bots[0], { harness: 'agui:' + connection.id, model: '', agent: null,
+    executorBinding: { schema: 1, executorId: 'agui:' + connection.id, transport: 'agui', model: '',
+      connectionId: connection.id, connectionRevision: connection.revision, revision: 0, generation: 0 }, executorState: { status: 'idle' } }));
   return { ...x, connection: change => { connection = { ...connection, ...change }; },
-    bind: () => x.service.switch(request({ executorId: 'agui:' + connection.id })) };
+    bind: async () => x.service.binding('a') };
 }
 
-test('AG-UI switch and revision guards isolate reconnects and allow switching away from disabled connections', async () => {
+test('AG-UI revision guards reject changed connections and switching away', async () => {
   const x = aguiFixture();
   await x.bind();
-  assert.deepEqual(x.service.binding('a'), { schema: 1, executorId: 'agui:0123456789abcdef', transport: 'agui', model: '', connectionId: '0123456789abcdef', connectionRevision: 1, revision: 1, generation: 1 });
+  assert.deepEqual(x.service.binding('a'), { schema: 1, executorId: 'agui:0123456789abcdef', transport: 'agui', model: '', connectionId: '0123456789abcdef', connectionRevision: 1, revision: 0, generation: 0 });
   assert.equal(x.bot('a').agent, null);
   x.connection({ revision: 2 });
   await assert.rejects(x.service.run({ botId: 'a' }), { code: 'AGUI_CONNECTION_CHANGED' });
   assert.equal(x.bot('a').executorState.status, 'idle');
-  await x.service.switch(request({ executorId: 'agui:0123456789abcdef', expectedRevision: 1, requestId: 'rebind' }));
-  assert.equal(x.service.binding('a').connectionRevision, 2); assert.equal(x.service.binding('a').generation, 2);
+  await assert.rejects(x.service.switch(request({ executorId: 'agui:0123456789abcdef', model: '', expectedRevision: 0, requestId: 'rebind' })), { code: 'EXECUTOR_FIXED_BINDING' });
+  assert.equal(x.service.binding('a').connectionRevision, 1); assert.equal(x.service.binding('a').generation, 0);
   x.connection({ enabled: false });
-  await x.service.switch(request({ executorId: 'pi', model: 'm', expectedRevision: 2, requestId: 'away' }));
-  assert.equal(x.service.binding('a').executorId, 'pi'); assert.equal(x.service.binding('a').connectionId, undefined);
+  await assert.rejects(x.service.switch(request({ executorId: 'pi', model: 'm', expectedRevision: 0, requestId: 'away' })), { code: 'EXECUTOR_FIXED_BINDING' });
+  assert.equal(x.service.binding('a').executorId, 'agui:0123456789abcdef');
 });
 
 test('AG-UI late success after connection mutation stays unknown and never projects history', async () => {

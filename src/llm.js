@@ -42,6 +42,7 @@ function apiError(status, detail, key) {
   return err;
 }
 function networkError(e) {
+  if (e && /^HEALTH_[A-Z_]+$/.test(e.code || '')) return e;
   if (e && ['API_ERROR', 'INVALID_RESPONSE', 'RESPONSE_TOO_LARGE', 'STREAM_INCOMPLETE', 'ABORTED', 'TIMEOUT', 'INVALID_URL'].includes(e.code)) return e;
   const cause = (e && e.cause) || {};
   const code = String(cause.code || (e && e.code) || '');
@@ -63,6 +64,7 @@ function requestScope(opts) {
   const ctrl = new AbortController();
   const external = opts.signal;
   let reason = '';
+  const finalizers = [];
   const abort = (kind) => { if (!reason) { reason = kind; ctrl.abort(); } };
   const onAbort = () => abort('ABORTED');
   if (external) {
@@ -74,8 +76,15 @@ function requestScope(opts) {
   const check = () => { if (reason) throw failure(reason === 'TIMEOUT' ? '模型请求超时，请稍后重试' : '已取消', reason); };
   return {
     signal: ctrl.signal, check,
+    // Stop a received but unconsumed response after an owner-side failure.
+    // Keep that original failure instead of replacing it with ABORTED.
+    cancelTransport: () => ctrl.abort(),
+    onDispose: (fn) => finalizers.push(fn),
     error: (e) => { try { check(); } catch (err) { return err; } return networkError(e); },
-    dispose: () => { clearTimeout(timer); if (external) external.removeEventListener('abort', onAbort); }
+    dispose: () => {
+      clearTimeout(timer); if (external) external.removeEventListener('abort', onAbort);
+      for (const finalize of finalizers.splice(0)) finalize();
+    }
   };
 }
 function validate(opts) {
@@ -125,7 +134,8 @@ function reportedTokenUsage(raw) {
 }
 async function post(opts, scope, stream) {
   scope.check();
-  return fetchNetwork(endpoint(opts.baseUrl, '/chat/completions'), {
+  const url = endpoint(opts.baseUrl, '/chat/completions');
+  const request = {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + opts.apiKey, Accept: stream ? 'text/event-stream' : 'application/json' },
     body: JSON.stringify({
@@ -135,7 +145,42 @@ async function post(opts, scope, stream) {
       ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : (!stream ? { max_tokens: 512 } : {})),
       ...(stream && opts.includeUsage === true ? { stream_options: { include_usage: true } } : {})
     }), signal: scope.signal
-  });
+  };
+  const probe = opts.healthProbe;
+  if (!probe) return fetchNetwork(url, request);
+  const boundary = probe.requestBoundary;
+  if (!boundary || ['reserve', 'beforeSend', 'confirmSent', 'markUnknown', 'releaseUnsent', 'finish']
+    .some(name => typeof boundary[name] !== 'function')) throw failure('健康检测请求边界未就绪', 'HEALTH_BOUNDARY_REQUIRED');
+  // URL/body/headers can be rejected before a transport exists. These local
+  // failures must not be recorded as an HTTP request or an uncertain dispatch.
+  new Headers(request.headers);
+  const attemptId = boundary.reserve({ kind: probe.kind });
+  scope.onDispose(() => boundary.finish(attemptId));
+  let enteredTransport = false, response;
+  try {
+    scope.check();
+    boundary.beforeSend(attemptId);
+    enteredTransport = true;
+    response = await fetchNetwork(url, request);
+    boundary.confirmSent(attemptId);
+    return response;
+  } catch (error) {
+    if (!enteredTransport) {
+      boundary.releaseUnsent(attemptId, { reason: scope.signal.aborted ? 'aborted_before_send' : 'admission_fenced' });
+    } else if (!response) {
+      // A rejected transport cannot generally prove that the upstream did not
+      // receive the request. Keep the reservation charged and distinguish it
+      // from HTTP-confirmed requests; no automatic retry is added here.
+      boundary.markUnknown(attemptId);
+    } else {
+      // confirmSent can fail after headers arrive. post then owns this body:
+      // no caller can consume/cancel it. Abort and await cancellation before
+      // scope.dispose releases the scheduler's active request tracking.
+      scope.cancelTransport();
+      if (response.body) { try { await response.body.cancel(); } catch (_) {} }
+    }
+    throw error;
+  }
 }
 
 
@@ -305,7 +350,12 @@ async function chatOnce(opts = {}, messages, extra = {}) {
   try {
     const res = await post(opts, scope, false);
     const text = await readText(res, scope, MAX_JSON_BYTES);
-    if (!res.ok) throw apiError(res.status, text, opts.apiKey);
+    if (!res.ok) {
+      const error = apiError(res.status, text, opts.apiKey);
+      const retryAfter = res.headers.get('retry-after');
+      if (retryAfter) error.retryAfter = retryAfter;
+      throw error;
+    }
     const json = parseJson(text, opts.apiKey);
     const choice = json.choices && json.choices[0];
     if (choice?.finish_reason === 'length') {

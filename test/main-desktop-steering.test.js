@@ -16,6 +16,7 @@ const { SETTINGS_TOOL_NAMES } = require('../src/agent-settings-tools');
 const { HARNESS_CODING_TOOL_NAMES } = require('../src/harness-coding-tools');
 const { apiRuntimeContext, nativeRuntimeContext } = require('../src/harness-runtime-context');
 const { createSupervisionAuthority, SUPERVISION_TOOLS } = require('../src/supervision-authority');
+const { BotActivityHost } = require('../src/bot-activity-host');
 const { OWNER_SETTING_CHANNELS } = require('../src/agent-settings-owner-actions');
 const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 function deferred(t) {
@@ -41,7 +42,16 @@ const slice = (start, end) => {
 async function fixture(t, options = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-main-steering-')));
   const records = [], outputs = [], calls = [], notices = [], modelCalls = [], nativeCalls = [], agentCalls = [], settingsCalls = [], ipc = new Map(), waiters = [];
-  const bot = { id: 'writer', model: 'fixture-model', messages: [{ id: 'source-old', role: 'user', text: 'original task' }], ...options.bot };
+  const bot = { id: 'writer', model: 'fixture-model', harness: 'dsh', messages: [{ id: 'source-old', role: 'user', text: 'original task', ts: Date.now() }], ...options.bot };
+  if (bot.agent?.id) {
+    delete bot.harness;
+    bot.executorBinding = { schema: 1, executorId: 'agent:' + bot.agent.id, transport: bot.agent.transport || 'cli',
+      model: bot.agent.model || '', revision: 0, generation: 0 };
+  } else if (!options.unbound) {
+    bot.executorBinding = { schema: 1, executorId: bot.harness, transport: null,
+      model: bot.model, revision: 0, generation: 0 };
+  }
+  if (options.unbound) { delete bot.harness; delete bot.executorBinding; }
   const state = { bots: [bot], primaryBotId: 'writer' };
   const sender = { mainFrame: {}, isDestroyed: () => false, send: (channel, payload) => { outputs.push({ channel, ...payload }); } };
   const service = new DesktopSteering({ dir: path.join(dir, 'coord'), onEvent: record => {
@@ -79,6 +89,8 @@ async function fixture(t, options = {}) {
       if (['./src/native-mac-computer-turn', './src/native-computer-terminal'].includes(id)) return require(id.replace('./src/', '../src/'));
       if (id === './src/credential-broker-desktop-actions') return require('../src/credential-broker-desktop-actions');
       if (id === './src/sidebar-group-suggestions') return require('../src/sidebar-group-suggestions');
+      if (id === './src/bot-service-chat-admission') return require('../src/bot-service-chat-admission');
+      if (id === './src/bot-service-desktop-completion') return require('../src/bot-service-desktop-completion');
       assert.equal(id, './src/dsh-module');
       return { resolveDshNodeExecutable: () => process.execPath };
     },
@@ -104,11 +116,13 @@ async function fixture(t, options = {}) {
     // Production declares these bindings before state replacement. Inactive
     // services are null; omitting either makes optional chaining throw in the VM.
     botServiceManager: null, feishuManager: null, codexHomeRuntime: null, hardwareRuntime: null, hardwareInputModes: null, desktopPluginHost: null, closeMacComputerTurn: async () => {},
+    localBotServiceHost: require('../src/bot-service-local-host').createLocalBotServiceHost(),
+    desktopOwnerStore: { assertCurrent: () => true }, // Explicit isolated port fixture; T6 disk-seal acceptance is separate.
     currentState: state, store, executionClosing: false, profileWriteBlocked: false,
     unifiedProfileShutdownFence: false, inFlightWorkbenchIpc: new Set(),
     win: { isDestroyed: () => false, webContents: sender }, ipcMain: { handle: (channel, handler) => ipc.set(channel, handler) },
     streams: new Map(), toolRuns: new Map(), screenClaims: new Map(), companionOutcomes: new Map(), desktopCompanion: null,
-    desktopSteering: { ready: () => service.ready(), snapshot: () => service.snapshot(),
+    desktopSteering: { createBotServicePort: options => service.createBotServicePort(options), ready: () => service.ready(), snapshot: () => service.snapshot(),
       start: (input, executor) => service.start(JSON.parse(JSON.stringify(input)), executor),
       steer: (input, executor) => service.steer(JSON.parse(JSON.stringify(input)), executor), stop: id => service.stop(id) },
     assertExecutionOpen() {}, assertWorkspaceDispatch() {}, validBotId: id => /^[a-z]+$/.test(id),
@@ -132,7 +146,9 @@ async function fixture(t, options = {}) {
         if (options.runAgentTask) return options.runAgentTask(request);
         if (request.beforeModel) await request.beforeModel({ messages: request.messages, signal: request.signal });
         const out = await request.callModel({ messages: request.messages, signal: request.signal });
-        return { text: out.text, usage: null, stop: 'done', calls: [] };
+        // This isolated DSH adapter seam supplies its explicit session receipt;
+        // the production completion bridge must not certify text alone.
+        return { text: out.text, usage: null, stop: 'done', calls: [], dsh: { sessionId: 'fixture-dsh-' + request.context.botId } };
       },
       runNativeTask: async request => {
         request = dispatch.native(request);
@@ -190,11 +206,11 @@ async function fixture(t, options = {}) {
   vm.runInContext(slice('async function stopDesktopChat(', '\nfunction registerIpc('), sandbox);
   vm.runInContext(slice("  handle('llm:chat',", "\n  handle('llm:summarize',"), sandbox);
   const event = { sender, senderFrame: sender.mainFrame };
-  t.after(async () => { await service.close().catch(() => {}); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { await sandbox.localBotServiceHost.close().catch(() => {}); await service.close().catch(() => {}); fs.rmSync(dir, { recursive: true, force: true }); });
   return { dir, service, executorService, sandbox, get bot() { return sandbox.botById(bot.id); }, store, records, outputs, calls, notices, modelCalls, nativeCalls, agentCalls, settingsCalls, ipc, event, terminal,
     request(id, extra = {}) { const latest = this.bot.messages.filter(message => message.role === 'user').at(-1); return { botId: bot.id,
       streamId: id, sourceMessageId: latest.id, messages: [{ role: 'user', content: latest.text }], ...extra }; },
-    appendUser(id, text, save = true) { this.bot.messages.push({ id, role: 'user', text }); if (save) assert.equal(store.save(sandbox.currentState).ok, true); },
+    appendUser(id, text, save = true) { this.bot.messages.push({ id, role: 'user', text, ts: Date.now() }); if (save) assert.equal(store.save(sandbox.currentState).ok, true); },
     chat(input, ownEvent = event) { return ipc.get('llm:chat')(ownEvent, input); },
     steer(input, ownEvent = event) { return ipc.get('llm:steer')(ownEvent, input); }
   };
@@ -220,6 +236,13 @@ test('real IPC wrapper refuses chat and stop after the archive admission fence c
   assert.equal(f.sandbox.inFlightWorkbenchIpc.size, 0);
 });
 
+test('an unbound Bot fails closed before any model call', async t => {
+  const f = await fixture(t, { unbound: true });
+  await assert.rejects(f.chat(f.request('unbound')), { code: 'EXECUTOR_BINDING_INVALID' });
+  assert.equal(f.service.snapshot().records.length, 0);
+  assert.equal(f.modelCalls.length, 0);
+});
+
 test('real source gate requires persisted latest user and rejects substituted model content before old abort', async t => {
   const gate = deferred(t), entered = deferred(t);
   const f = await fixture(t, { chatOnce: async () => { entered.resolve(); return gate.promise; } });
@@ -235,6 +258,56 @@ test('real source gate requires persisted latest user and rejects substituted mo
   assert.equal(refused.ok, false); assert.equal(refused.code, 'STEERING_REVIEW_REQUIRED');
   assert.equal(f.service.snapshot().records.length, 1, 'a refused correction never enters the coordinator queue');
   assert.equal(oldController.signal.aborted, false); gate.resolve({ text: 'old result' }); await f.terminal('old');
+});
+
+for (const change of ['permission', 'saved source']) {
+  test('accepted chat rechecks ' + change + ' after the activity journal await and before obtaining a lease', async t => {
+    const f = await fixture(t), entered = deferred(t), release = deferred(t);
+    const activity = new BotActivityHost({ hostId: 'local', ledger: {
+      async begin() { entered.resolve(); await release.promise; return true; }, async finish() { return true; },
+    } });
+    f.sandbox.withBotActivity = (input, execute) => activity.run(input, execute);
+    let leases = 0;
+    const run = f.executorService.run.bind(f.executorService);
+    f.executorService.run = (...args) => { leases++; return run(...args); };
+    const request = f.request('activity-race', { requestId: 'activity-race' });
+    const receipt = await f.chat(request);
+    assert.equal(receipt.ok, true);
+    assert.equal(receipt.acceptedRunRef.runId, request.streamId);
+    await entered.promise;
+    if (change === 'permission') f.bot.permissionRevision = 1;
+    else f.bot.messages[0].text = 'saved source changed after acceptance';
+    assert.equal(f.store.save(f.sandbox.currentState).ok, true);
+    release.resolve();
+    const terminal = await f.terminal(request.streamId);
+    assert.equal(terminal.status, 'failed');
+    assert.equal(terminal.error.code, change === 'permission' ? 'BOT_SERVICE_PLAN_CHANGED' : 'TASK_SOURCE_REQUIRED');
+    assert.equal(leases, 0);
+    assert.equal(f.modelCalls.length + f.nativeCalls.length + f.agentCalls.length, 0);
+    assert.equal(f.outputs.some(output => output.channel === 'llm:done'), false);
+  });
+}
+
+test('accepted source is rechecked again after executor preflight awaits', async t => {
+  const f = await fixture(t), entered = deferred(t), release = deferred(t);
+  const catalog = f.executorService.catalog, preflight = catalog.preflight.bind(catalog);
+  catalog.preflight = async (...args) => {
+    const prepared = await preflight(...args);
+    entered.resolve();
+    await release.promise;
+    return prepared;
+  };
+  const request = f.request('executor-preflight-race', { requestId: 'executor-preflight-race' });
+  const receipt = await f.chat(request);
+  assert.equal(receipt.ok, true);
+  await entered.promise;
+  f.bot.messages[0].text = 'saved source changed during executor preflight';
+  assert.equal(f.store.save(f.sandbox.currentState).ok, true);
+  release.resolve();
+  const terminal = await f.terminal(request.streamId);
+  assert.equal(terminal.status, 'failed');
+  assert.equal(terminal.error.code, 'TASK_SOURCE_REQUIRED');
+  assert.equal(f.modelCalls.length + f.nativeCalls.length + f.agentCalls.length, 0);
 });
 
 test('actual API correction requires explicit stop and review, preserves input, and suppresses late canceled output', async t => {
@@ -483,6 +556,11 @@ for (const toolsEnabled of [false, true]) test('completed reply preserves the ac
   assert.equal(saved[0].runId, streamId);
   assert.equal(saved[0].requestId, requestId, 'copy identifies the accepted request, even when its ID differs from the execution stream');
   assert.equal(saved[0].text, 'new response');
+  const ownerRecord = f.service.records.find(row => row.streamId === streamId);
+  assert.equal(ownerRecord.terminalEvidence.state, 'completed');
+  assert.equal(ownerRecord.terminalEvidence.completion.provenance, 'host-run');
+  assert.equal(ownerRecord.terminalEvidence.completion.messageId, saved[0].id);
+  assert.equal(ownerRecord.deliveryEvidence.state, 'committed');
   const delivered = f.outputs.find(output => output.channel === 'llm:done' && output.streamId === streamId);
   assert.equal(delivered.message.requestId, requestId);
   assert.equal(delivered.message.id, saved[0].id);
@@ -553,7 +631,7 @@ for (const outcome of ['succeeded', 'failed']) {
         request.trackDependency(held.promise); returned.resolve();
         if (outcome === 'failed') throw Object.assign(new Error('owned model business failure'), { code: 'OWNED_FAILURE' });
       }
-      return { text: 'owned completed output', stop: 'done', calls: [] };
+      return { text: 'owned completed output', stop: 'done', calls: [], dsh: { sessionId: 'owned-completed-session' } };
     } });
     try {
       await f.chat(f.request('held-' + outcome)); await returned.promise; await new Promise(resolve => setImmediate(resolve));
@@ -586,3 +664,74 @@ for (const outcome of ['succeeded', 'failed']) {
     } finally { held.resolve(); }
   });
 }
+
+function bindDirectedTasks(f) {
+  const tasksLib = require('../src/tasks'), superbot = require('../src/superbot-thread');
+  const board = new tasksLib.TaskBoard({ persist: rows => fs.writeFileSync(path.join(f.dir, 'directed-tasks.json'), JSON.stringify(rows)) });
+  for (const id of ['directed_a', 'directed_b']) {
+    const task = tasksLib.newTask({ id, botId: f.bot.id, title: id, instruction: 'owned task', cwd: f.dir });
+    Object.assign(task, { runId: id, status: 'running', conversationId: 'chat:' + f.bot.id });
+    task.acceptedCommand = { schema: 1, routerVersion: 'openbot.bot-route.v1', scopeRef: 'personal:fixture',
+      logicalTarget: 'bot:' + f.bot.id, ownerNamespace: 'taskboard', kind: 'submit', idempotencyKey: id,
+      requestDigest: 'a'.repeat(64), planHash: 'b'.repeat(64), acceptedAt: Date.now(),
+      acceptedRunRef: { ownerKind: 'taskboard', ownerRef: 'taskboard:owner', runId: id, generation: 0, revision: 0 } };
+    board.tasks.push(task);
+  }
+  board.save();
+  const steer = board.steer.bind(board);
+  board.steer = (id, command) => steer(id, JSON.parse(JSON.stringify(command))); // VM/host realm seam only.
+  const originalRequire = f.sandbox.require;
+  f.sandbox.require = id => id === './src/bot-service-contract' ? { ...require('../src/bot-service-contract'), digest: value => require('../src/bot-service-contract').digest(JSON.parse(JSON.stringify(value))) } : originalRequire(id);
+  Object.assign(f.sandbox, { board, tasksLib, ThreadSubscriptions: superbot.ThreadSubscriptions, superbotRoute: superbot.routeFollowup,
+    superbotModeConfig: () => ({ enabled: false }), taskOwnerStore: { assertCurrent() {} },
+    settingsCommitContext: { assertCurrent() {} }, readOnlyRemoteTask: () => false });
+  vm.runInContext(slice('function superbotSubs()', '\nfunction superbotModeConfig('), f.sandbox);
+  vm.runInContext(slice('function assertTaskBot(', '\nfunction resetDeletedAgentSessions('), f.sandbox);
+  return board;
+}
+
+test('explicit task selection from an ordinary non-primary conversation appends to only that original task', async t => {
+  const f = await fixture(t), board = bindDirectedTasks(f);
+  f.sandbox.currentState.primaryBotId = 'another';
+  const first = await f.chat(f.request('directed_send', { selectedTaskId: 'directed_b' }));
+  assert.equal(first.passthrough, true); assert.equal(first.taskId, 'directed_b', JSON.stringify(first));
+  assert.equal(board.get('directed_b').followups.length, 1);
+  assert.equal((board.get('directed_a').followups || []).length, 0);
+  const repeated = await f.chat(f.request('directed_same_source', { selectedTaskId: 'directed_b' }));
+  assert.equal(repeated.passthrough, true); assert.equal(board.get('directed_b').followups.length, 1);
+  assert.equal(f.modelCalls.length, 0); assert.equal(f.agentCalls.length, 0);
+});
+
+test('missing, cross-conversation and unknown selected tasks never fall back to a fresh main Bot request', async t => {
+  const f = await fixture(t), board = bindDirectedTasks(f);
+  for (const kind of ['missing', 'wrong-conversation', 'unknown']) {
+    const task = board.get('directed_a');
+    task.conversationId = kind === 'wrong-conversation' ? 'chat:another' : 'chat:' + f.bot.id;
+    task.completionStatus = kind === 'unknown' ? 'unknown' : null;
+    const out = await f.chat(f.request('reject_' + kind, { selectedTaskId: kind === 'missing' ? 'missing' : task.id }));
+    assert.equal(out.passthrough, true, kind); assert.equal(out.escalate, true, kind);
+    assert.equal((task.followups || []).length, 0, kind);
+  }
+  assert.equal(f.modelCalls.length, 0); assert.equal(f.agentCalls.length, 0);
+});
+
+test('selected task cancel checks original conversation and persists one stable stop receipt before one abort', async t => {
+  const f = await fixture(t), board = bindDirectedTasks(f);
+  vm.runInContext(slice("  handle('task:cancel',", "\n  handle('task:reveal',"), f.sandbox);
+  let aborts = 0;
+  const ctrl = new AbortController(); ctrl.signal.addEventListener('abort', () => {
+    aborts++;
+    const saved = JSON.parse(fs.readFileSync(path.join(f.dir, 'directed-tasks.json'), 'utf8')).find(row => row.id === 'directed_a');
+    assert.equal(saved.cancelCommands.length, 1);
+  });
+  board.live.set('directed_a', ctrl);
+  const cancel = request => f.ipc.get('task:cancel')(f.event, request);
+  assert.equal(cancel({ id: 'directed_a', conversationId: 'chat:another' }).code, 'TASK_CONVERSATION_MISMATCH');
+  assert.equal(aborts, 0);
+  const canceled = cancel({ id: 'directed_a', conversationId: 'chat:' + f.bot.id });
+  assert.equal(canceled.ok, true, JSON.stringify(canceled));
+  assert.equal(cancel({ id: 'directed_a', conversationId: 'chat:' + f.bot.id }).duplicate, true);
+  assert.equal(aborts, 1); assert.equal(board.get('directed_b').status, 'running');
+  assert.equal(board.get('directed_a').cancelCommands.length, 1);
+  board.live.clear();
+});

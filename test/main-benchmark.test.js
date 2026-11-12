@@ -9,22 +9,40 @@ const vm = require('node:vm');
 const tasksLib = require('../src/tasks');
 const delegation = require('../src/delegation');
 const benchmarkLib = require('../src/benchmark-bot');
+const executorCatalog = require('../src/executor-catalog');
+const personalMemory = require('../src/personal-memory');
+const taskAdmission = require('../src/bot-service-task-admission');
+const { createLocalBotServiceHost } = require('../src/bot-service-local-host');
+const { createProfileOwnerStore } = require('../src/profile-owner-integrity');
+const { Store } = require('../src/store');
 const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 
 function fixture(t, options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'main-benchmark-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const localHost = createLocalBotServiceHost();
+  t.after(async () => { await localHost.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   const bots = [{ id: 'solver', name: 'Solver', harness: 'dsh', providerId: 'fixture', model: 'fixture-model',
     messages: [], memory: { profile: 'private memory', journal: [] }, files: [], skills: [] },
   { id: 'native', name: 'Native', agent: { id: 'kimi', model: 'configured-model', transport: 'cli' },
     messages: [], files: [], memory: {}, skills: [] }];
-  const map = new Map(), enqueues = [], verifications = [];
+  const enqueues = [], verifications = [];
   let closed = false;
-  const board = { get: id => map.get(id), enqueue: task => {
-    assert.equal(map.has(task.id), false);
-    enqueues.push(task); map.set(task.id, task);
-    if (options.immediate) Object.assign(task, { status: 'done', output: 'REAL_TASK_OUTPUT', ms: 4, completionStatus: 'confirmed' });
-  } };
+  const ownerStore = createProfileOwnerStore({ home: dir, owner: 'taskboard', file: 'tasks.json',
+    validate: value => !!value && value.version === 1 && Array.isArray(value.tasks) });
+  const board = new tasksLib.TaskBoard({ persist: list => ownerStore.write({ version: 1, tasks: list }) });
+  board.load(ownerStore.read().tasks);
+  const accept = board.accept.bind(board);
+  board.accept = input => {
+    const result = accept(input);
+    if (result.status === 'accepted') {
+      const task = board.get(result.acceptedRunRef.runId);
+      enqueues.push(task);
+      if (options.immediate) Object.assign(task, { status: 'done', output: 'REAL_TASK_OUTPUT', ms: 4, completionStatus: 'confirmed' });
+    }
+    return result;
+  };
+  const enqueue = board.enqueue.bind(board);
+  board.enqueue = task => { enqueues.push(task); return enqueue(task); };
   const api = { providerId: 'fixture', apiKey: 'fixture-only', baseUrl: 'http://127.0.0.1:1/v1', model: 'fixture-model', temperature: 0 };
   const driver = { id: 'dsh', engineVersion: 'test-engine', version: 'test-engine', adapterVersion: 'test-adapter' };
   const globals = { require: name => {
@@ -34,11 +52,18 @@ function fixture(t, options = {}) {
       if (!receipt) throw Object.assign(new Error('Independent receipt required'), { code: 'VERIFICATION_REQUIRED' });
       return { passed: receipt.fixturePassed === true, reason: 'fixture independent observation' };
     } };
+    if (name === './src/executor-catalog') return executorCatalog;
+    if (name === './src/personal-memory') return personalMemory;
+    if (name === './src/bot-service-task-admission') return taskAdmission;
     throw new Error('Unexpected dependency ' + name);
   }, path, crypto, tasksLib, board, win: null,
   app: { getPath: () => dir, getVersion: () => 'fixture-1.0.22' },
   currentState: { bots, primaryBotId: 'solver' },
-  store: { ensureWork: id => path.join(dir, id), load: () => ({ bots }) },
+  executorService: { binding: id => ({ transport: null, ...executorCatalog.executorBindingFromBot(bots.find(bot => bot.id === id)) }) },
+  store: new Store(dir), botById: id => bots.find(bot => bot.id === id) || null,
+  localBotServiceHost: localHost, taskOwnerStore: ownerStore,
+  config: { effective: () => ({ model: 'fixture-model' }) },
+  superbotEnabled: () => false, superbotSubs: () => {},
   assertExecutionOpen: () => { if (closed) throw Object.assign(new Error('closing'), { code: 'EXECUTION_CLOSED' }); },
   settingsCommitContext: { assertCurrent() {} }, assertWorkspaceDispatch() {},
   executionHost: { describe: () => ({ id: 'fixture-host' }), requireCapability() {} },
@@ -54,7 +79,7 @@ function fixture(t, options = {}) {
   assert.ok(hostStart > 0 && hostEnd > hostStart && dispatchStart > 0 && dispatchEnd > dispatchStart);
   const host = vm.runInNewContext('let benchmarkBot;\n' + source.slice(hostStart, hostEnd) +
     source.slice(dispatchStart, dispatchEnd) + '\n({benchmarkAction, dispatchOwnerTask, observeBenchmarkTask});', globals);
-  return { host, map, enqueues, bots, verifications, close: () => { closed = true; } };
+  return { host, board, enqueues, bots, verifications, close: () => { closed = true; } };
 }
 
 test('actual benchmark host dispatches a fully bound API task and reconciles immediate completion', async t => {
@@ -92,7 +117,7 @@ test('the shared owner dispatch respects native binding and a trusted task ident
 test('actual host records execution failure without declaring a failed artifact or reducing difficulty', async t => {
   const f = fixture(t);
   const { round } = await f.host.benchmarkAction({ action: 'run', solverBotId: 'solver', capability: 'webgen', difficulty: 'hard' });
-  Object.assign(f.map.get(round.taskId), { status: 'failed', error: 'executor transport offline', output: '', ms: 3 });
+  Object.assign(f.board.get(round.taskId), { status: 'failed', error: 'executor transport offline', output: '', ms: 3 });
   const view = await f.host.benchmarkAction({ action: 'get', roundId: round.id });
   assert.equal(view.round.status, 'execution_failed');
   const { summary } = await f.host.benchmarkAction({ action: 'status' });

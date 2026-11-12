@@ -36,7 +36,9 @@ function applyClassSettings(state, input) {
   return { ...state, bots: state.bots.map(item => item.id === bot.id ? replacement : item) };
 }
 function sameSettings(a, b) {
-  return PROFILE_FIELDS.every(key => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+  return PROFILE_FIELDS.every(key => key === 'roleLabelOverrides'
+    ? JSON.stringify(normalizeRoleLabels(a[key])) === JSON.stringify(normalizeRoleLabels(b[key]))
+    : JSON.stringify(a[key]) === JSON.stringify(b[key]));
 }
 // An already queued renderer snapshot must not undo an acknowledged Agent
 // patch. Keep its chat/drafts, but retain the host's newer settings projection.

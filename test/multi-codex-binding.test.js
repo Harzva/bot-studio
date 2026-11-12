@@ -25,8 +25,14 @@ function fixture(t) {
   return { dir, binary, catalog, runtime, home: () => descriptor, setHome: value => { descriptor = value; }, host, state: () => state };
 }
 const selection = extra => ({ executorId: 'agent:codex', transport: 'appserver', codexHomeId: 'abcdef012345', ...extra });
+function bindExistingFixture(x) {
+  const bot = x.state().bots[0], home = x.home();
+  Object.assign(bot, { harness: '', model: 'codex', agent: { id: 'codex', name: 'Codex', transport: 'appserver', model: '', codexHomeId: home.id },
+    executorBinding: { schema: 1, executorId: 'agent:codex', transport: 'appserver', model: '',
+      codexHomeId: home.id, codexHomeIdentity: home.identity, revision: 0, generation: 0 } });
+}
 
-test('new appserver binding requires validated explicit Home, other engines reject the field, legacy project run remains compatible', async t => {
+test('appserver binding requires a validated explicit Home and other engines reject the field', async t => {
   const x = fixture(t);
   const prepared = await x.catalog.preflight(selection());
   assert.equal(prepared.transport, 'appserver'); assert.deepEqual(prepared.codexHome, x.home());
@@ -37,7 +43,7 @@ test('new appserver binding requires validated explicit Home, other engines reje
   await assert.rejects(x.catalog.preflight(selection({ executorId: 'agent:claude' })), { code: 'CODEX_HOME_UNSUPPORTED' });
   await assert.rejects(x.catalog.preflight(selection({ transport: 'cli' })), { code: 'CODEX_HOME_UNSUPPORTED' });
   const legacy = { id: 'bot-old', agent: { id: 'codex', transport: 'appserver', model: '' } };
-  assert.equal((await x.catalog.preflight({ executorId: 'agent:codex', transport: 'appserver' }, { purpose: 'run', bot: legacy })).transport, 'appserver');
+  await assert.rejects(x.catalog.preflight({ executorId: 'agent:codex', transport: 'appserver' }, { purpose: 'run', bot: legacy }), { code: 'EXECUTOR_BINDING_INVALID' });
 });
 
 test('creation snapshots transport and persists only Home id and identity in binding transaction', async t => {
@@ -50,11 +56,13 @@ test('creation snapshots transport and persists only Home id and identity in bin
   assert.equal((await creation.create({ name: 'Codex A', requestId: 'new-home', ...selection() })).reused, true);
 });
 
-test('switch atomically binds Home, run rechecks inode, switching to API clears both Home fields and drains sessions', async t => {
+test('same Codex Home model update retains binding; inode drift and switching to API are rejected', async t => {
   const x = fixture(t); let drains = 0, commits = [];
+  bindExistingFixture(x);
   const service = new ExecutorService({ ...x.host, closeSessions: async () => { drains++; }, commitState: next => { commits.push(structuredClone(next)); return x.host.commitState(next); } });
-  const switched = await service.switch({ botId: 'bot-existing', expectedRevision: 0, requestId: 'to-codex', ...selection() });
+  const switched = await service.switch({ botId: 'bot-existing', expectedRevision: 0, requestId: 'same-codex', ...selection({ model: 'gpt-5-codex' }) });
   assert.equal(switched.binding.codexHomeId, x.home().id); assert.equal(switched.binding.codexHomeIdentity, x.home().identity); assert.equal(drains, 1);
+  assert.equal(switched.binding.generation, 0); assert.equal(switched.binding.model, 'gpt-5-codex');
   assert.equal(commits.length, 1); assert.equal(commits[0].bots[0].agent.codexHomeId, x.home().id);
   let executed = 0;
   const run = await service.run({ botId: 'bot-existing', runId: 'codex-task' }, async lease => {
@@ -65,14 +73,14 @@ test('switch atomically binds Home, run rechecks inode, switching to API clears 
   fs.renameSync(x.home().path, x.home().path + '-old'); fs.mkdirSync(x.home().path);
   await assert.rejects(service.run({ botId: 'bot-existing', runId: 'stale-directory' }), { code: 'CODEX_HOME_CHANGED' });
   assert.equal(executed, 1);
-  const result = await service.switch({ botId: 'bot-existing', expectedRevision: service.binding('bot-existing').revision, requestId: 'to-api', executorId: 'legacy', model: 'api-model' });
-  assert.equal(result.binding.codexHomeId, undefined); assert.equal(result.binding.codexHomeIdentity, undefined); assert.equal(drains, 2);
+  await assert.rejects(service.switch({ botId: 'bot-existing', expectedRevision: service.binding('bot-existing').revision, requestId: 'to-api', executorId: 'legacy', model: 'api-model' }), { code: 'EXECUTOR_FIXED_BINDING' });
+  assert.equal(service.binding('bot-existing').codexHomeId, x.home().id); assert.equal(drains, 1);
   assert.equal(x.state().bots[0].messages[0].text, 'keep');
 });
 
 test('saved binding identity mismatch and Home selection mutation fail before dispatch', async t => {
   const x = fixture(t), service = new ExecutorService(x.host);
-  await service.switch({ botId: 'bot-existing', expectedRevision: 0, requestId: 'bind', ...selection() });
+  bindExistingFixture(x);
   const bot = x.state().bots[0]; bot.executorBinding.codexHomeIdentity = '0:0';
   await assert.rejects(x.catalog.preflight(selection(), { purpose: 'run', bot }), { code: 'CODEX_HOME_CHANGED' });
   await assert.rejects(x.catalog.preflight(selection({ codexHomeId: '000000000000' }), { purpose: 'run', bot }), { code: 'EXECUTOR_BINDING_CHANGED' });

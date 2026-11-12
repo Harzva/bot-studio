@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { CodexHomeRuntime } = require('../src/codex-home-runtime');
 const { runCodexWorkspaceTurn, codexHomeEnvironment } = require('../src/codex-workspace-executor');
+const { createCodexToolAuthorizationScope, createNativeSettingsTools } = require('../src/native-settings-tools');
 const { recoverNativeContextOverflow } = require('../src/context-recovery');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 function fixture(t, runTurn, extra = {}) {
@@ -55,6 +56,93 @@ function fakeTurn(gate) {
     return receipt;
   };
 }
+
+test('Codex model tuning preserves the durable idle link and the live settings authority fences real changes', async t => {
+  const x = fixture(t);
+  const transport = 'appserver', primaryBotId = 'bot-0';
+  const before = { id: 'bot-0', agent: { id: 'codex', transport, codexHomeId: x.homes[0].id, model: 'model-one' },
+    executorBinding: { schema: 1, executorId: 'agent:codex', transport, codexHomeId: x.homes[0].id,
+      codexHomeIdentity: x.homes[0].identity, model: 'model-one', revision: 1, generation: 0 },
+    workspaceBinding: { workspaceId: 'same-workspace', agentInstanceId: 'same-instance' },
+    executionLocation: 'local', settingsRevision: 2, permissionRevision: 3 };
+  const after = { ...before, agent: { ...before.agent, model: 'model-two' },
+    executorBinding: { ...before.executorBinding, model: 'model-two', revision: 2 }, settingsRevision: 3 };
+  const make = async (bot, { appTools = false, scope = createCodexToolAuthorizationScope(bot, { transport, primaryBotId }) } = {}) => {
+    const bridge = await createNativeSettingsTools({ botId: bot.id, guard: () => {}, getDeps: () => ({}), nodePath: process.execPath,
+      sessionScope: scope, ...(appTools ? { appConnections: { listForBot: async () => {}, call: async () => {} } } : {}) });
+    t.after(() => bridge.close());
+    return { bridge, options: { mcpServers: bridge.mcpServers, nativeSettingsSessionIdentity: bridge.sessionIdentity, model: bot.agent.model } };
+  };
+  const firstBridge = await make(before);
+  const first = await x.runtime.run(x.opts(0, firstBridge.options));
+  await firstBridge.bridge.close();
+  await x.runtime.resetBot(before.id, { preserveReceipts: true });
+  assert.equal(x.runtime.status().sessions, 1);
+  const secondBridge = await make(after);
+  assert.notDeepEqual(secondBridge.options.mcpServers, firstBridge.options.mcpServers);
+  const second = await x.runtime.run(x.opts(0, secondBridge.options));
+  assert.equal(second.resumed, true);
+  assert.equal(second.sessionId, first.sessionId);
+  assert.equal(second.environmentIdentity, first.environmentIdentity);
+  const issued = x.requests();
+  assert.equal(issued.filter(row => row.method === 'thread/start').length, 1);
+  assert.deepEqual(issued.filter(row => row.method === 'thread/resume').map(row => [row.params.threadId, row.params.model]),
+    [[first.sessionId, 'model-two']]);
+  const denied = { code: 'CODEX_SESSION_ENVIRONMENT_CHANGED' };
+  for (const changed of [
+    await make({ ...after, permissionRevision: 4 }),
+    await make({ ...after, workspaceBinding: { ...after.workspaceBinding, agentInstanceId: 'another-instance' } }),
+    await make(after, { appTools: true }),
+    await make(after, { scope: createCodexToolAuthorizationScope(after, { transport, primaryBotId: 'another-primary' }) }),
+  ]) {
+    await assert.rejects(x.runtime.run(x.opts(0, changed.options)), denied);
+  }
+  await assert.rejects(x.runtime.run(x.opts(0, { ...secondBridge.options, homeId: x.homes[1].id })), denied);
+  const newCwd = path.join(x.dir, 'different-workspace'); fs.mkdirSync(newCwd);
+  await assert.rejects(x.runtime.run(x.opts(0, { ...secondBridge.options, cwd: newCwd })), denied);
+  fs.appendFileSync(x.bin, '\n// changed executable provenance\n');
+  await assert.rejects(x.runtime.run(x.opts(0, secondBridge.options)), denied);
+  assert.deepEqual(x.requests(), issued, 'no protocol request after permission, tool scope, workspace, Home, cwd or executable changes');
+  assert.equal(x.runtime.status().sessions, 1);
+  assert.equal(x.runtime.status().unknown, 0);
+});
+
+test('legacy Codex MCP hashes fail closed without a new native Thread or discarded idle link', async t => {
+  const x = fixture(t), transport = 'appserver', primaryBotId = 'bot-0';
+  const bot = { id: primaryBotId, agent: { id: 'codex', transport, model: 'original' }, settingsRevision: 3, permissionRevision: 5 };
+  const make = async sessionScope => {
+    const bridge = await createNativeSettingsTools({ botId: bot.id, guard: () => {}, getDeps: () => ({}), nodePath: process.execPath, sessionScope });
+    t.after(() => bridge.close());
+    return { mcpServers: bridge.mcpServers, nativeSettingsSessionIdentity: bridge.sessionIdentity, model: bot.agent.model };
+  };
+  await x.runtime.run(x.opts(0, await make({ agent: bot.agent, workspaceBinding: bot.workspaceBinding,
+    settingsRevision: bot.settingsRevision, permissionRevision: bot.permissionRevision, primaryBotId })));
+  const original = x.requests();
+  await assert.rejects(x.runtime.run(x.opts(0, await make(createCodexToolAuthorizationScope(bot, { transport, primaryBotId })))),
+    { code: 'CODEX_SESSION_ENVIRONMENT_CHANGED' });
+  assert.deepEqual(x.requests(), original);
+  assert.equal(x.runtime.status().sessions, 1);
+  assert.equal(x.runtime.status().unknown, 0);
+});
+
+test('tuning drains the native pool but leaves a separately unknown native receipt blocked', async t => {
+  const pool = warmPoolSpy();
+  const x = fixture(t, undefined, { sessionPool: pool });
+  const opts = x.opts();
+  await assert.rejects(x.runtime.run({ ...opts, env: { ...opts.env, FAKE_MODE: 'disconnect-after-start' } }),
+    error => error?.outcomeUnknown === true);
+  const nativeState = fs.readFileSync(x.runtime.file, 'utf8');
+  assert.equal(x.runtime.status().unknown, 1);
+  const issued = x.requests();
+  assert.equal(issued.filter(row => row.method === 'turn/start').length, 1);
+  // A separate executor-owner checkpoint can be idle; closing its adapters
+  // for a model change is never authority to resolve this unknown outcome.
+  await x.runtime.resetBot(opts.botId, { preserveReceipts: true });
+  assert.equal(fs.readFileSync(x.runtime.file, 'utf8'), nativeState);
+  assert.deepEqual(pool.calls.invalidateBot, [[opts.botId, 'bot-reset']]);
+  await assert.rejects(x.runtime.run({ ...opts, model: 'different-model' }), { code: 'CODEX_SESSION_OUTCOME_UNKNOWN' });
+  assert.deepEqual(x.requests(), issued);
+});
 
 test('two real child AppServers use explicit Homes and persisted native resume without ambient credentials', async t => {
   const x = fixture(t);

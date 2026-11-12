@@ -31,8 +31,8 @@ function harness(dir, state, list) {
   let runs = 0;
   const board = new tasksLib.TaskBoard({ persist: tasks => writeJson(tasksFile, { tasks }), runner: () => { runs++; return { text: 'must not replay' }; } });
   board.load(list || readJson(tasksFile, { tasks: [] }).value.tasks);
-  const helpers = vm.runInNewContext(source.slice(start, end) + '\n({ingestTaskResult,deliverTaskResult,getState:()=>currentState});', {
-    JSON, require(name) { assert.equal(name, './src/personal-memory'); return personalMemory; },
+  const helpers = vm.runInNewContext('function botById(id) { return currentState.bots.find(row => row.id === id); }\n' + source.slice(start, end) + '\n({ingestTaskResult,deliverTaskResult,getState:()=>currentState});', {
+    JSON, require(name) { if (['./src/task-conversation-delivery', './src/bot-service-contract'].includes(name)) return require(name.replace('./src/', '../src/')); assert.equal(name, './src/personal-memory'); return personalMemory; },
     supervisor: null, store, board, currentState: state || store.load(), tasksLib, safeName, crypto, console: { warn() {} },
     // No reply speech host is active in the durable result-delivery fixture.
     syncReplySpeechContext() {},
@@ -169,7 +169,7 @@ async function run() {
     });
     await check('删除 Bot 后迟到结果与冷启动均不复活；interrupted 明确回写为已中断', () => {
       const h = fresh(); assert.equal(h.store.save({ bots: [] }).ok, true);
-      const cold = harness(h.dir); assert.equal(cold.ingestTaskResult(cold.task), null); assert.deepEqual(cold.store.load().bots, []);
+      const cold = harness(h.dir); assert.throws(() => cold.ingestTaskResult(cold.task), e => e.code === 'TASK_ORIGINAL_BOT_REMOVED'); assert.deepEqual(cold.store.load().bots, []);
       assert.equal(fs.existsSync(cold.store.spacesDir), false);
       const stopped = fresh({ status: 'interrupted', output: '', error: '应用退出，任务没跑完' });
       const result = stopped.ingestTaskResult(stopped.task); assert.match(result.message.text, /^派单已中断/); assert.doesNotMatch(result.message.text, /^派单失败/);
@@ -200,6 +200,15 @@ async function run() {
       assert.deepEqual(h.store.load().bots[0].memory, before);
       const cold = harness(h.dir); assert.equal(cold.ingestTaskResult(cold.task), null);
       assert.equal(artifacts(cold).journal.length, 0); assert.equal(artifacts(cold).messages.length, 1);
+    });
+    await check('组织受理任务交付消息和文件，跳过可选journal以保留后续授权上下文', () => {
+      const h = fresh({ organizationAdmission: { schema: 2 } });
+      const before = copy(h.getState().bots[0].memory);
+      const result = h.deliverTaskResult(h.task), got = artifacts(h);
+      assert(result.message); assert(result.file); assert.equal(result.task.resultPending, false);
+      assert.equal(got.messages.length, 1); assert.equal(got.files.length, 1); assert.equal(got.journal.length, 0);
+      assert.deepEqual(got.bot.memory, before); assert.equal(h.task.memoryNoteSkipped, 'QUEUED_CONTEXT_PINNED');
+      assert.equal(h.ingestTaskResult(h.task), null); assert.equal(artifacts(h).messages.length, 1);
     });
     await check('publicTask 只公开有限 pending/error 字段', () => {
       const t = task({ resultPending: true, resultError: 'x'.repeat(3000), prompt: 'PRIVATE_PROMPT', resultPrivate: { secret: true } });

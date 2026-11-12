@@ -2111,6 +2111,7 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
             if (screenInput) screenInputs.add(args.botId);
             if (name === 'phone_act') phoneInputs.add(args.deviceId);
             const context = { ...(o.context || {}), callId, toolName: name, ...(approvalId ? { approvalId } : {}), ...(supervisionContract ? { supervisionContract } : {}), ...(demoContract ? { demoContract, approvalId } : {}), ...(o.actionAuthority ? { actionAuthority: o.actionAuthority } : {}), trackDependency: o.trackDependency };
+            if (typeof o.onExecutionBoundary === 'function') await o.onExecutionBoundary({ kind: 'tool-effect', toolName: name, callId });
             try { outcome = await execute(tool, args, deps, o.signal, tool.name === 'app_demo_run' ? demoTimeoutMs : ['mac_computer', 'cua_computer', 'app_use'].includes(tool.name) ? macComputerTimeoutMs : tool.name === 'app_observe' && ['record','record-room'].includes(args.action) ? recordingTimeoutMs : toolTimeoutMs, context); }
             catch (error) {
               if (error.actionApplied) {

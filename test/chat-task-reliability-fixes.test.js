@@ -172,7 +172,7 @@ test('Task reliability fixes: instruction/output/attachment limits, requestId id
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-test('Super mode & ExecutorService fixes: updatedAt config acceptance, drainedFollowups exposure, and outcomeUnknown:false idle recovery (T30#1, T31, C26)', async () => {
+test('Super mode config remains valid and a bare outcomeUnknown:false never releases an executor (T30#1, T31, C26)', async () => {
   const cfg = superbotLib.validateConfig({
     enabled: true,
     maxActiveThreads: 40,
@@ -181,7 +181,7 @@ test('Super mode & ExecutorService fixes: updatedAt config acceptance, drainedFo
   assert.equal(cfg.enabled, true, 'validateConfig accepts updatedAt field written by superbot:set-enabled (T30#1 / T44)');
   assert.equal(cfg.maxActiveThreads, 40);
 
-  // Test C26: ExecutorService restores status: "idle" when pre-execution auth error has outcomeUnknown: false
+  // A bare adapter error flag is not mechanical not-sent or native-terminal evidence.
   let botState = {
     id: 'bot_acp',
     name: 'ACP Bot',
@@ -200,16 +200,20 @@ test('Super mode & ExecutorService fixes: updatedAt config acceptance, drainedFo
     checkpoint: async () => ({ sha256: 'abc', entries: 0, bytes: 0 })
   });
 
+  let calls = 0;
   await assert.rejects(
     () => svc.run({ botId: 'bot_acp', runId: 'run_auth_fail' }, async () => {
+      calls++;
       throw Object.assign(new Error('Authentication required'), {
         code: 'ACP_AUTH_REQUIRED',
         outcomeUnknown: false
       });
     }),
-    err => err.code === 'ACP_AUTH_REQUIRED' && err.completionStatus === undefined
+    err => err.code === 'ACP_AUTH_REQUIRED' && err.completionStatus === 'unknown'
   );
-  assert.equal(svc.inspect('bot_acp').state.status, 'idle', 'known pre-execution auth error leaves executor in idle state (C26)');
+  assert.equal(svc.inspect('bot_acp').state.status, 'unknown');
+  await assert.rejects(svc.run({ botId: 'bot_acp', runId: 'run_again' }, async () => { calls++; }), { code: 'EXECUTOR_OUTCOME_UNKNOWN' });
+  assert.equal(calls, 1, 'the ambiguous run is not automatically replayed');
 });
 
 test('Settings UI: Sidebar Bot avatar size (小/中/大) and separated App Connections tabs (应用连接 / 插件与组件 / 消息与设备)', () => {

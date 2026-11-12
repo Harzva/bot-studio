@@ -574,6 +574,7 @@ class ActionLedger {
     this._commit(next); return this._public(task);
   }
   inspect(taskId) { const task = this.data.tasks.find(value => value.id === taskId); return task ? this._public(task) : null; }
+  inspectVerified(taskId) { this._ready(); return this.inspect(taskId); }
   list({ botId } = {}) { return this.data.tasks.filter(task => !botId || task.botId === botId).map(task => this._public(task)).sort((a, b) => b.updatedAt - a.updatedAt); }
 }
 

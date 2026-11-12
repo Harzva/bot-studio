@@ -73,19 +73,52 @@ function requestCopy(value) {
 }
 
 /** Bounded host projection: no paths, secrets, commands or native session IDs. */
-function executorBindingFromBot(bot, { runtime = builtin, defaultEngine = 'dsh' } = {}) {
+function executorBindingFromBot(bot, { runtime = builtin } = {}) {
   if (!bot || typeof bot !== 'object') throw fail('EXECUTOR_REQUEST_INVALID', '没有指定 Bot');
-  if (aguiId(bot.harness)) {
-    const b = bot.executorBinding;
-    return freeze({ executorId: bot.harness, transport: 'agui', model: '', connectionId: b?.connectionId, connectionRevision: b?.connectionRevision });
+  const b = bot.executorBinding;
+  const invalid = () => { throw fail('EXECUTOR_BINDING_INVALID', 'Bot 的执行器绑定缺失或冲突，请先核查配置'); };
+  const modelText = value => typeof value === 'string' && value.length <= 120 && !/[\u0000-\u001f\u007f]/.test(value);
+  if (bot.agent != null && (typeof bot.agent !== 'object' || Array.isArray(bot.agent) || !bot.agent.id)) invalid();
+  const saved = b !== undefined;
+  if (saved && (!b || b.schema !== 1 || typeof b.executorId !== 'string' || !modelText(b.model) ||
+      !Number.isSafeInteger(b.revision) || b.revision < 0 || !Number.isSafeInteger(b.generation) || b.generation < 0)) invalid();
+  const id = saved ? b.executorId : bot.agent?.id ? 'agent:' + bot.agent.id : bot.harness;
+  if (aguiId(id)) {
+    if (!saved || bot.agent?.id || bot.harness && bot.harness !== id || b.transport !== 'agui' || b.model !== '' ||
+        b.connectionId !== id.slice(5) || !Number.isSafeInteger(b.connectionRevision) || b.connectionRevision < 0) invalid();
+    return freeze({ executorId: id, transport: 'agui', model: '', connectionId: b.connectionId, connectionRevision: b.connectionRevision });
   }
-  if (bot.agent?.id) {
+  if (typeof id === 'string' && id.startsWith('agent:')) {
+    if (!bot.agent?.id || id !== 'agent:' + bot.agent.id) invalid();
     const spec = runtime.getSpec(bot.agent.id);
-    return freeze({ executorId: 'agent:' + bot.agent.id, model: bot.agent.model || '',
-      transport: bot.agent.transport || oldTransport(spec),
-      ...(bot.agent.id === 'codex' && bot.executorBinding?.codexHomeId ? { codexHomeId: bot.executorBinding.codexHomeId } : {}) });
+    if (!spec) invalid();
+    const transport = saved ? b.transport : bot.agent.transport || oldTransport(spec);
+    const model = bot.agent.model || '';
+    if (!modelText(model) || !['cli', 'acp', ...(bot.agent.id === 'codex' ? ['appserver'] : [])].includes(transport) || !spec[transport] ||
+        transport === 'appserver' && (!saved || !b.codexHomeId) ||
+        saved && (bot.agent.transport && bot.agent.transport !== transport || b.model !== model) ||
+        saved && b.codexHomeId !== undefined && (bot.agent.id !== 'codex' || transport !== 'appserver' ||
+          !/^[a-f0-9]{12}$/.test(b.codexHomeId) || !/^\d+:\d+$/.test(b.codexHomeIdentity || '')) ||
+        saved && b.codexHomeId === undefined && b.codexHomeIdentity !== undefined ||
+        bot.agent.codexHomeId && bot.agent.codexHomeId !== b?.codexHomeId) invalid();
+    return freeze({ executorId: id, model, transport, ...(b?.codexHomeId ? { codexHomeId: b.codexHomeId } : {}) });
   }
-  return freeze({ executorId: bot.harness || defaultEngine, model: bot.model || '' });
+  if (!API.some(row => row.id === id) || bot.agent?.id || bot.model !== undefined && !modelText(bot.model) || saved && (b.transport !== null || bot.harness && bot.harness !== id ||
+      bot.model && bot.model !== b.model || b.codexHomeId !== undefined || b.codexHomeIdentity !== undefined)) invalid();
+  return freeze({ executorId: id, model: saved ? b.model : bot.model || '' });
+}
+
+// Omitted fields do not override the Bot. A caller resolving a complete Thread
+// must pass null for an absent Home/transport to avoid an implicit default.
+function assertFixedExecutorSelection(binding, selection = {}) {
+  if (!binding || typeof binding.executorId !== 'string' || !selection || typeof selection !== 'object' || Array.isArray(selection))
+    throw fail('EXECUTOR_BINDING_INVALID', 'Bot 的执行器绑定缺失或无效');
+  for (const key of ['executorId', 'transport', 'codexHomeId', 'codexHomeIdentity', 'connectionId', 'connectionRevision']) {
+    if (Object.hasOwn(selection, key) && selection[key] !== undefined && (selection[key] ?? null) !== (binding[key] ?? null)) {
+      throw fail('EXECUTOR_FIXED_BINDING', '此 Bot 的执行器及入口已固定；请使用对应的 Bot。');
+    }
+  }
+  return true;
 }
 
 class ExecutorCatalog {
@@ -103,9 +136,9 @@ class ExecutorCatalog {
   bindingForBot(bot) {
     const binding = executorBindingFromBot(bot, { runtime: this.runtime });
     if (aguiId(binding.executorId) || bot.agent?.id || !this.resolveApiBinding) return binding;
-    // Legacy API Bots can inherit host provider models and the configured
-    // engine default. The resolver is host-owned and receives no live state.
-    const resolved = this.resolveApiBinding(structuredClone(bot));
+    // A provider may supply an inherited model, but cannot choose the Bot's
+    // executor from a mutable process-wide default.
+    const resolved = this.resolveApiBinding({ ...structuredClone(bot), harness: binding.executorId });
     if (resolved && typeof resolved.then === 'function') {
       Promise.resolve(resolved).catch(() => {});
       throw fail('EXECUTOR_BINDING_INVALID', 'API 绑定解析必须同步完成');
@@ -113,7 +146,7 @@ class ExecutorCatalog {
     let projected;
     try { projected = requestCopy(resolved); }
     catch (_) { throw fail('EXECUTOR_BINDING_INVALID', '宿主 API 绑定无效'); }
-    if (!API.some(row => row.id === projected.executorId) || projected.transport !== undefined ||
+    if (projected.executorId !== binding.executorId || projected.transport !== undefined ||
         typeof projected.model !== 'string' || projected.codexHomeId !== undefined) throw fail('EXECUTOR_BINDING_INVALID', '宿主 API 绑定无效');
     return freeze({ executorId: projected.executorId, model: projected.model.trim() });
   }
@@ -280,4 +313,4 @@ class ExecutorCatalog {
   }
 }
 
-module.exports = { ExecutorCatalog, executorBindingFromBot };
+module.exports = { ExecutorCatalog, executorBindingFromBot, assertFixedExecutorSelection };

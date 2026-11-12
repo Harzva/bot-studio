@@ -36,6 +36,7 @@ const { createExecutorCheckpoint } = require('./src/executor-checkpoint');
 const { ExecutorMemory, personalMemorySource } = require('./src/executor-memory');
 const { stageExecutorTaskResult, recoverExecutorTaskResults } = require('./src/executor-task-delivery');
 const { stampTaskExecution } = require('./src/executor-task-trace');
+const { attachTaskNativeTerminal } = require('./src/task-native-terminal');
 const { protectExecutorState } = require('./src/executor-state');
 const executorDispatch = new ExecutorDispatch();
 let executorCatalog, executorService, executorConfiguration;
@@ -75,7 +76,7 @@ const { sharedBotRuntimeGate } = require('./src/bot-runtime-gate');
 const { createProjectCollaborationHost } = require('./src/project-collaboration-host');
 const { createProjectWatchDesktop } = require('./src/project-watch-desktop');
 const { sha: unifiedDigest } = require('./src/unified-provenance');
-const { prepareUnifiedProfile, archiveUnifiedProfileOnClose } = require('./src/unified-workspace-profile');
+const { prepareUnifiedProfile, preflightUnifiedProfile, archiveUnifiedProfileOnClose } = require('./src/unified-workspace-profile');
 const { createWorkspacePlanImport } = require('./src/workspace-plan-import');
 const { createWorkspacePlanReset, prepareWorkspacePlanReset } = require('./src/workspace-plan-reset');
 let workspacePlanImport, workspacePlanReset;
@@ -136,7 +137,7 @@ const delegation = require('./src/delegation');
 const crypto = require('crypto');
 const { readJson, writeJson, validBotId } = require('./src/persistence');
 const botSuggestions = require('./src/bot-suggestions');
-const { providerViews, harnessViews, agentProjection } = require('./src/bot-health-views');
+const { providerViews, harnessViews, agentProjection, layerIdentityKey } = require('./src/bot-health-views');
 const { BotHealthScheduler } = require('./src/bot-health-scheduler');
 const { selectDataDirectory } = require('./src/migration');
 const { mergeTaskResults } = require('./src/state');
@@ -175,7 +176,7 @@ function createBenchmarkBot() {
   return new BenchmarkBot({
     file: path.join(app.getPath('userData'), 'benchmark-bot-state.json'),
     dispatch: async input => {
-      const result = dispatchOwnerTask({ botId: input.botId, title: input.title,
+      const result = await submitOwnerTask({ botId: input.botId, title: input.title,
         instruction: input.instruction }, 'task_' + input.challenge.id);
       if (!result.ok) throw Object.assign(new Error(result.message || '基准任务未能派发'), { code: result.code || 'BENCHMARK_DISPATCH_FAILED' });
       return { taskId: result.task.id, botId: result.task.botId };
@@ -251,46 +252,23 @@ function cliBridgeHost() {
 // Super 模式（试验）：主 Bot 派单成功时登记「会话 → 接收 Bot/任务」直通订阅。
 // 订阅只在 superbot-mode.json 开启且判定通过时被消费；默认关闭，行为不变。
 let superbotSubscriptions;
-function superbotSubsFile() {
-  return path.join(app.getPath('userData'), 'superbot-threads.json');
-}
-function saveSuperbotSubs() {
-  if (!superbotSubscriptions) return;
-  try {
-    const entries = {};
-    for (const item of superbotSubscriptions.list()) {
-      entries[item.conversationId] = { botId: item.botId, taskId: item.taskId, subscribedAt: item.subscribedAt };
-    }
-    fs.mkdirSync(app.getPath('userData'), { recursive: true });
-    writeJson(superbotSubsFile(), entries);
-  } catch (_) {}
-}
 function superbotSubs() {
-  if (!superbotSubscriptions) {
-    let initial = {};
-    try {
-      const f = superbotSubsFile();
-      if (fs.existsSync(f)) initial = JSON.parse(fs.readFileSync(f, 'utf8')) || {};
-    } catch (_) { initial = {}; }
-    superbotSubscriptions = new ThreadSubscriptions(initial);
-    const origSub = superbotSubscriptions.subscribe.bind(superbotSubscriptions);
-    const origUnsub = superbotSubscriptions.unsubscribe.bind(superbotSubscriptions);
-    superbotSubscriptions.subscribe = (conversationId, entry) => {
-      const existing = superbotSubscriptions.get(conversationId);
-      if (existing && existing.taskId !== entry?.taskId) {
-        origUnsub(conversationId, existing.taskId);
-      }
-      const res = origSub(conversationId, entry);
-      saveSuperbotSubs();
-      return res;
-    };
-    superbotSubscriptions.unsubscribe = (conversationId, taskId) => {
-      const res = origUnsub(conversationId, taskId);
-      if (res) saveSuperbotSubs();
-      return res;
-    };
+  // TaskBoard owns every target and its original conversation. This is a
+  // disposable projection; the former superbot-threads.json is never authority.
+  const subscriptions = new ThreadSubscriptions();
+  for (const task of board?.tasks || []) {
+    if (!task || task.summary || typeof task.conversationId !== 'string' || !task.conversationId) continue;
+    if (task.continuationConsumed?.childRunId) {
+      const child = board.get(task.continuationConsumed.childRunId);
+      if (child?.continuation?.sourceTaskId === task.id && child.conversationId === task.conversationId) continue;
+    }
+    subscriptions.addTarget(task.conversationId, { botId: task.botId, taskId: task.id,
+      runId: task.runId || task.id, subscribedAt: task.createdAt || 0,
+      ...(task.parentTaskId ? { parentTaskId: task.parentTaskId } : {}),
+      ...(task.parentRunId ? { parentRunId: task.parentRunId } : {}) });
   }
-  return superbotSubscriptions;
+  superbotSubscriptions = subscriptions;
+  return subscriptions;
 }
 function superbotModeConfig() {
   try {
@@ -540,6 +518,7 @@ let secrets = null;
 let hub = null;
 let quietNotifications = null;
 let desktopSteering = null;
+let taskOwnerStore = null, desktopOwnerStore = null, localBotServiceHost = null;
 let desktopSteeringWarning = '';
 let notificationWarningLogged = false;
 let screens = null;
@@ -589,6 +568,7 @@ let botHealthCenter = null;
 let botHealthHistory = null;
 let botHealthScheduler = null;
 let botSuggestionCooldowns = new Map();
+let botSuggestionActions = new Map();
 let desktopCompanion = null;
 let hardwareManager = null;
 let hardwareRuntime = null;
@@ -2067,6 +2047,9 @@ async function getUnifiedWorkspaceService() {
       if (bot.unsupportedReason) throw Object.assign(new Error(String(bot.unsupportedReason).slice(0, 300)), { code: 'UW_BOT_UNSUPPORTED' });
       if ((spaceId === 'personal' && isNodeBot(bot.id)) || bot.nodeHostId || ['node', 'remote'].includes(bot.executionLocation)) throw Object.assign(new Error('此任务入口暂不支持远端执行器'), { code: 'UW_REMOTE_UNSUPPORTED' });
       if (/^agui:/.test(bot.executorBinding?.executorId || bot.harness || '')) throw Object.assign(new Error('外部 Agent 尚不支持项目和统一工作空间入口。'), { code: 'AGUI_ENTRY_UNSUPPORTED' });
+      // Existing Bots must have a real fixed binding before a Workspace Run is created.
+      // Project Threads have their separately validated immutable execution snapshot.
+      if (!thread?.executionBinding) executorCatalog.bindingForBot(bot);
       const native = Boolean(bot.agent?.id || hasWorkspaceBinding(bot));
       const spec = native ? agents.getSpec(bot.agent?.id) : null;
       if (native && !spec) throw Object.assign(new Error('执行器配置不可用'), { code: 'UW_EXECUTOR_UNAVAILABLE' });
@@ -2101,6 +2084,19 @@ async function getUnifiedWorkspaceService() {
       getEffectiveConfig: providerId => config.effective(providerId), apiSettings: botApiSettings, assertOpen: assertExecutionOpen,
       getEffectiveBot: (spaceId, botId) => effectiveBot({ spaceId, botId }) });
     const workspace = new UnifiedWorkspaceService({ dir, runtimeGate: sharedBotRuntimeGate, startupSpaceIds: ['personal', ...org.state().spaces.map(space => space.id)],
+      botService: { host: localBotServiceHost, timeoutMs: tasksLib.LIMITS.timeoutMs,
+        ownerStore: { assertCurrent: () => { assertExecutionOpen(); settingsCommitContext.assertCurrent(); } },
+        caller: scopeRef => ({ actorRef: 'desktop:owner', authorityRef: 'desktop:' + executionHost.describe().id, scopeRef }),
+        authority: { check: request => {
+          assertExecutionOpen(); settingsCommitContext.assertCurrent();
+          const spaceId = request.scopeRef?.startsWith('workspace:') ? request.scopeRef.slice('workspace:'.length) : null;
+          if (!spaceId) throw Object.assign(new Error('Invalid workspace scope'), { code: 'SCOPE_DENIED' });
+          const organizationRevision = spaceId === 'personal' ? 0 : org.state().organizationRevision;
+          const revision = (currentState.ownerSettingsRevision || 0) + organizationRevision;
+          if (!Number.isSafeInteger(revision) || revision < 0) throw Object.assign(new Error('Invalid authority revision'), { code: 'SCOPE_DENIED' });
+          // SQLite revalidates the exact space/Thread/Bot on every read and write.
+          return { allowed: true, revision };
+        } } },
       prewarm: typeof prewarmUnifiedWorkspaceThread === 'function' ? prewarmUnifiedWorkspaceThread : null,
       bindThreadExecution: input => profiles.bind(input), resolveThreadExecution: input => profiles.resolve(input),
       getSnapshot: spaceId => {
@@ -2378,7 +2374,8 @@ function cancelInvalidToolRuns(previousPrimary) {
   for (const controller of streams.values()) {
     if (controller.botId && !alive.has(controller.botId)) controller.abort();
   }
-  for (const [botId, controller] of healthChecks) {
+  for (const [key, controller] of healthChecks) {
+    const botId = controller.botId || key;
     if (!alive.has(botId)) controller.abort();
   }
   for (const [id, run] of toolRuns) {
@@ -2410,6 +2407,10 @@ function cancelDeletedBotTasks() {
 }
 
 function assertTaskBot(task) {
+  if (task.summary) assertTaskSummary(task);
+  if (!task.summary && task.acceptedCommand?.scopeRef?.includes(':organization:')) {
+    require('./src/bot-service-organization-admission').assertOrganizationTask(desktopTools, desktopTools?.botServiceAdmission, task);
+  }
   if(task.supervisionMissionId){if(!supervisor)throw new Error('监督宿主不可用');supervisor.assertTask(task);}
   if (!currentState.bots.some(bot => bot.id === task.botId)) {
     throw Object.assign(new Error('机器人已删除，未启动派单执行器'), { code: 'BOT_REMOVED' });
@@ -2470,7 +2471,8 @@ function saveRendererState(incoming) {
   }
   let state, summaryAdmission;
   try {
-    state = protectExecutorState(mergeTaskResults(incoming, currentState), currentState);
+    state = require('./src/bot-shortcuts').protectPinnedShortcuts(incoming, currentState);
+    state = protectExecutorState(mergeTaskResults(state, currentState), currentState);
     state = protectWorkspaceBindings(state, currentState);
     state = protectRendererBotSettings(state, currentState).state;
     state = protectRendererPreferences(state, currentState).state;
@@ -2630,65 +2632,79 @@ function requestToolPermission(req, run, signal, assertAllowed = () => {}) {
 
 // Health is observed for one exact model/framework configuration. It never
 // grants permissions, supplies credentials to another Bot, or retries work.
+// Routing comes from the validated saved executor binding, never from a
+// toolsEnabled flag: a native binding stays native even when tools are on, and
+// an invalid binding never falls back to the API path.
 function botHealthPlan(bot) {
-  if (/^agui:/.test(bot?.executorBinding?.executorId || bot?.harness || '')) throw Object.assign(new Error('外部 Agent 尚不支持此连接自检；目录只表示已配置。'), { code: 'AGUI_ENTRY_UNSUPPORTED' });
-  if (bot.toolsEnabled !== true && bot.agent && bot.agent.id) {
-    const spec = agents.getSpec(bot.agent.id);
-    if (!spec) throw new Error('找不到绑定的智能体，请重新选择');
-    const transport = bot.agent.transport || spec.defaultTransport || (spec.cli ? 'cli' : 'acp');
-    return {
-      identity: { harness: spec.id + ':' + transport, engineVersion: require('./package.json').version, adapterVersion: '0.1.0',
-        providerId: spec.id + (bot.executorBinding?.codexHomeId ? ':' + bot.executorBinding.codexHomeId : ''), baseUrl: spec.bin, model: bot.agent.model || '执行器默认模型', apiKey: '' },
-      probe: async ({ signal }) => {
-        const nonce = 'OB_HEALTH_' + crypto.randomBytes(6).toString('hex');
-        const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-health-'));
-        try {
-          const result = await executionHost.runNativeTask({ botId: bot.id, spec, transport, model: bot.agent.model, cwd, signal,
-            prompt: '连接自检。不要调用工具、不要读取或修改文件。只回复此校验串：' + nonce,
-            timeoutMs: 60000, maxOutputBytes: 65536, onPermission: () => null });
-          return completeHealthProbe(result, nonce, 'native');
-        } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
-      }
-    };
+  const externalId = bot?.executorBinding?.executorId || bot?.harness || '';
+  if (/^agui:/.test(externalId)) throw Object.assign(new Error('外部 Agent 尚不支持此连接自检；目录只表示已配置。'), { code: 'AGUI_ENTRY_UNSUPPORTED' });
+  const binding = botHealthBinding(bot);
+  if (!binding.ok) throw Object.assign(new Error('Bot 的执行器绑定无效，无法进行健康检测'), { code: 'EXECUTOR_BINDING_INVALID', binding });
+  if (bot?.executionLocation === 'node') return { identity: null, limited: true, detailCode: 'remote_unprobed', binding };
+  if (binding.executorId.startsWith('agent:')) {
+    const spec = agents.getSpec(binding.executorId.slice(6));
+    if (!spec) throw Object.assign(new Error('找不到绑定的智能体，请重新选择'), { code: 'AGENT_BINDING_MISSING', binding });
+    // Installed-only evidence is not a health probe. Native execution remains
+    // limited until an exact Home/account identity and D20 send admission exist.
+    return { identity: null, limited: true, detailCode: 'native_limited', binding,
+      executorId: binding.executorId, transport: binding.transport || '' };
   }
-  const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
+  const driver = agentDriver.describeAgentDriver(binding.executorId);
   const eff = config.effective(bot.providerId);
   if (!eff.apiKey) throw new Error('未配置所选模型服务的凭据');
   const api = botApiSettings(bot, eff);
-  const model = api.model;
   return {
-    identity: { harness: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion, providerId: bot.providerId || eff.profileId || '',
-      baseUrl: api.baseUrl, model, apiKey: api.apiKey },
-    probe: async ({ signal }) => {
-      const nonce = 'OB_HEALTH_' + crypto.randomBytes(6).toString('hex');
-      const result = await executionHost.runAgentTask({ signal, botId: bot.id, context: { botId: bot.id }, allowedTools: [], maxSteps: 1, modelTimeoutMs: 45000,
-        messages: [{ role: 'user', content: '连接自检，不调用工具，只回复此校验串：' + nonce }],
-        callModel: ({ messages, tools, signal }) => llm.chatOnce({ apiKey: api.apiKey, baseUrl: api.baseUrl,
-          model, temperature: 0, maxTokens: 512, messages, tools, signal }) }, driver.id);
-      return completeHealthProbe(result, nonce);
-    }
+    identity: { harness: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion,
+      providerId: bot.providerId || eff.profileId || '', baseUrl: api.baseUrl, model: api.model, apiKey: api.apiKey },
+    limited: false,
+    binding,
   };
 }
 
-async function inspectBotHealth(botId, check = false) {
-  let plan;
+// The single D20 admission path for an explicit manual health check. Both
+// agents:health-check and bot-health:check must use it so a native or API probe
+// cannot bypass the scheduler's persisted send reservation and stop fence.
+async function runManualBotHealthCheck(botId, input = {}) {
+  const force = Boolean(input && typeof input === 'object' && input.force === true);
+  if (!botHealthScheduler || !(await botHealthScheduler.ready)) return { ok: false, message: '健康检测记录尚未就绪，未发送请求。' };
+  const suppliedBatch = typeof input?.batchId === 'string' ? input.batchId : '';
+  if (suppliedBatch && !/^[a-zA-Z0-9_.:-]{1,128}$/.test(suppliedBatch)) return { ok: false, message: '无效的健康检测批次。' };
+  const batchId = suppliedBatch || 'manual:' + crypto.randomUUID();
+  const admission = botHealthScheduler.manualAdmission({ batchId });
+  try { return await trackExecution(managedBotHealthProbe(botId, { force, ...admission })); }
+  finally { if (!suppliedBatch) botHealthCenter?.endBatch(batchId); }
+}
+
+function botHealthCompatStatus(status) {
+  if (status === 'healthy') return 'healthy';
+  if (status === 'stale') return 'stale';
+  if (status === 'checking') return 'checking';
+  if (status === 'unhealthy' || status === 'unavailable') return 'unavailable';
+  return 'unknown';
+}
+
+function projectBotHealthReceipt(receipt) {
+  if (!receipt || typeof receipt !== 'object') return { status: 'unknown' };
+  return { ...receipt, status: botHealthCompatStatus(receipt.status),
+    overall: botHealthCompatStatus(receipt.overall || receipt.status), centerStatus: receipt.status };
+}
+
+function currentBotHealthRow(bot) {
+  if (!botHealthCenter) return null;
   try {
-    const bot = currentState.bots.find(b => b.id === botId);
-    if (!bot || !validBotId(botId)) throw new Error('找不到这个机器人');
-    plan = botHealthPlan(bot);
-    if (!check) return { ok: true, health: runtimeHealth.inspect(plan.identity) };
-    if (healthChecks.has(botId)) return { ok: false, health: { ...runtimeHealth.inspect(plan.identity), status: 'unknown',
-      reason: '这个 Bot 的上一次检测仍在进行，请结束后重试' }, message: '这个 Bot 的上一次检测仍在进行，请结束后重试' };
-    const controller = new AbortController();
-    healthChecks.set(botId, controller);
-    try {
-      const health = await runtimeHealth.check(plan.identity, plan.probe, { signal: controller.signal });
-      return { ok: health.status === 'healthy', health };
-    } finally { if (healthChecks.get(botId) === controller) healthChecks.delete(botId); }
-  } catch (error) {
-    const health = error.receipt || (plan && runtimeHealth.inspect(plan.identity)) || { status: 'unavailable', reason: error.message };
-    return { ok: false, health, message: error.message || '健康检测失败' };
+    const rows = botHealthCenter.rows([bot], botHealthDescribe, {});
+    return rows[0] || null;
+  } catch (_) { return null; }
+}
+
+async function inspectBotHealth(botId, check = false) {
+  const bot = currentState.bots.find(b => b.id === botId);
+  if (!bot || !validBotId(botId)) return { ok: false, health: { status: 'unknown' }, message: '找不到这个机器人' };
+  if (check) {
+    const result = await runManualBotHealthCheck(botId);
+    return { ...result, ...(result.health ? { health: projectBotHealthReceipt(result.health) } : {}) };
   }
+  return { ok: true, health: projectBotHealthReceipt(currentBotHealthRow(bot)) };
 }
 
 // Fleet health view: fast static grading for every Bot plus two explicit paid
@@ -2697,11 +2713,14 @@ async function inspectBotHealth(botId, check = false) {
 // request instead of sending the same prompt once per Bot.
 function botHealthBinding(bot) {
   try {
-    const binding = executorService.binding(bot.id);
+    const binding = executorService ? executorService.binding(bot.id) : null;
+    if (!binding) throw Object.assign(new Error('执行器绑定校验不可用'), { code: 'EXECUTOR_BINDING_UNAVAILABLE' });
     return {
       ok: true,
       executorId: binding.executorId,
       transport: binding.transport || '',
+      model: binding.model || '',
+      ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}),
     };
   } catch (error) {
     return {
@@ -2716,26 +2735,37 @@ function botHealthBinding(bot) {
 
 function botHealthDescribe(bot) {
   const binding = botHealthBinding(bot);
-  const externalId = bot?.executorBinding?.executorId || bot?.harness || '';
+  const externalId = binding.ok ? binding.executorId : bot?.executorBinding?.executorId || bot?.harness || '';
+  if (bot?.executionLocation === 'node') {
+    return { identity: null, external: true, detailCode: 'remote_unprobed', binding,
+      wiring: botHealthWiring(bot, binding) };
+  }
   if (/^agui:/.test(externalId)) {
     return {
       identity: null,
       external: true,
       detailCode: 'external_unsupported',
       binding,
-      wiring: { ok: false, status: 'unverified', detailCode: 'external_unsupported', harness: externalId },
+      wiring: botHealthWiring(bot, binding),
     };
   }
-  if (bot.toolsEnabled !== true && bot.agent && bot.agent.id) {
-    const spec = agents.getSpec(bot.agent.id);
+  if (!binding.ok) {
+    return {
+      identity: null,
+      external: true,
+      detailCode: 'binding_invalid',
+      binding,
+      wiring: botHealthWiring(bot, binding),
+    };
+  }
+  if (binding.executorId.startsWith('agent:')) {
+    const spec = agents.getSpec(binding.executorId.slice(6));
     return {
       identity: null,
       external: true,
       detailCode: spec ? 'native_executor' : 'agent_missing',
       binding,
-      wiring: spec
-        ? { ok: false, status: 'unverified', detailCode: 'native_unprobed', harness: 'agent:' + bot.agent.id }
-        : { ok: false, detailCode: 'agent_missing', harness: 'agent:' + bot.agent.id },
+      wiring: botHealthWiring(bot, binding),
     };
   }
   let eff;
@@ -2747,7 +2777,7 @@ function botHealthDescribe(bot) {
       detailCode: 'provider_invalid',
       status: 'unhealthy',
       binding,
-      wiring: botHealthWiring(bot),
+      wiring: botHealthWiring(bot, binding),
     };
   }
   let model = '';
@@ -2761,26 +2791,40 @@ function botHealthDescribe(bot) {
     model,
     inherited: !bot.providerId,
     binding,
-    wiring: botHealthWiring(bot),
+    wiring: botHealthWiring(bot, binding),
   };
 }
 
-function botHealthWiring(bot) {
-  const externalId = bot?.executorBinding?.executorId || bot?.harness || '';
+function botHealthWiring(bot, binding = botHealthBinding(bot)) {
+  const externalId = binding.ok ? binding.executorId : bot?.executorBinding?.executorId || bot?.harness || '';
+  // Owner outcome takes precedence over an unprobed transport on every route.
+  try {
+    const owner = executorService.inspect(bot.id).state;
+    if (owner?.status === 'unknown' || owner?.unknownOutcome === true)
+      return { ok: false, harness: externalId, detailCode: 'executor_outcome_unknown' };
+    if (owner?.status === 'blocked' || owner?.blocked === true)
+      return { ok: false, harness: externalId, detailCode: 'executor_blocked' };
+    if (owner?.pendingApproval === true || owner?.status === 'awaiting_approval')
+      return { ok: false, status: 'unverified', harness: externalId, detailCode: 'pending_approval' };
+  } catch (_) { /* bindingCheck separately reports an unavailable binding */ }
+
   if (/^agui:/.test(externalId)) {
     return { ok: false, status: 'unverified', detailCode: 'external_unsupported', harness: externalId };
   }
   if (bot?.executionLocation === 'node') {
     return { ok: false, status: 'unverified', detailCode: 'remote_unprobed', harness: externalId || 'remote' };
   }
-  if (bot?.toolsEnabled !== true && bot.agent && bot.agent.id) {
-    const spec = agents.getSpec(bot.agent.id);
+  if (!binding.ok) {
+    return { ok: false, detailCode: 'binding_invalid', harness: externalId, reason: binding.reason || '' };
+  }
+  if (binding.executorId.startsWith('agent:')) {
+    const spec = agents.getSpec(binding.executorId.slice(6));
     return spec
-      ? { ok: false, status: 'unverified', detailCode: 'native_unprobed', harness: 'agent:' + bot.agent.id }
-      : { ok: false, detailCode: 'agent_missing', harness: 'agent:' + bot.agent.id };
+      ? { ok: false, status: 'unverified', detailCode: 'native_unprobed', harness: binding.executorId }
+      : { ok: false, detailCode: 'agent_missing', harness: binding.executorId };
   }
   try {
-    const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
+    const driver = agentDriver.describeAgentDriver(binding.executorId);
     if (driver.id === 'dsh' && dshHost) {
       try { dshHost.assertAvailable(bot.id); }
       catch (error) {
@@ -2802,7 +2846,7 @@ function botHealthWiring(bot) {
   } catch (error) {
     return {
       ok: false,
-      harness: String(bot.harness || ''),
+      harness: String(binding.executorId || bot.harness || ''),
       detailCode: 'wiring_missing',
       reason: error?.message || '',
     };
@@ -2811,10 +2855,11 @@ function botHealthWiring(bot) {
 
 async function probeBotHarness(bot) {
   const wiring = botHealthWiring(bot);
-  if (wiring.ok || wiring.status !== 'unverified' || !bot?.agent?.id || !executorCatalog) return wiring;
+  const executorId = /^agent:/.test(wiring.harness || '') ? wiring.harness
+    : bot?.agent?.id ? 'agent:' + bot.agent.id : '';
+  if (wiring.ok || wiring.status !== 'unverified' || wiring.detailCode !== 'native_unprobed' || !executorId || !executorCatalog) return wiring;
   try {
     const listing = await executorCatalog.list();
-    const executorId = 'agent:' + bot.agent.id;
     const row = (listing?.executors || []).find((item) => item.id === executorId);
     if (!row) return { ...wiring, detailCode: 'harness_missing', reason: '执行器目录中没有这个绑定。' };
     if (row.available !== true) {
@@ -2863,49 +2908,96 @@ function recordBotHealthHistory(botId, health, meta = {}) {
   ];
   const hello = (health.checks || []).find((row) => row && row.id === 'hello');
   const latencyMs = hello && Number.isFinite(hello.ms) && hello.ms >= 0 ? Math.round(hello.ms) : null;
+  // The observation already owns its captured scope. A late completion must
+  // never be relabelled with a replacement binding or a later business run.
+  const scopedHealth = health;
   for (const sample of samples) {
+    const layer = sample.layer === 'binding' ? health.layers?.bot : health.layers?.[sample.layer];
+    const checkIds = sample.layer === 'binding' ? ['binding'] : sample.layer === 'harness' ? ['wiring'] : ['config', 'hello', 'tools'];
+    const observed = (health.checks || []).find(row => row && checkIds.includes(row.id) && row.status === 'fail');
     botHealthHistory.record({
       ...sample,
       // Only the model layer was timed. Copying the hello latency into binding
       // and Harness rows would make their trend lines claim model round-trips.
       latencyMs: sample.layer === 'model' ? latencyMs : null,
-      modelIdentityKey: typeof health.identityKey === 'string' ? health.identityKey : '',
+      modelIdentityKey: layerIdentityKey(scopedHealth, sample.layer),
+      ...(Number.isInteger(observed?.httpStatus) ? { httpStatus: observed.httpStatus } : {}),
+      ...(observed?.detailCode ? { errorClass: observed.httpStatus ? 'http_' + observed.httpStatus : observed.detailCode } : {}),
+      ...(sample.layer === 'model' && observed ? { phase: observed.id } : {}),
+      ...(Number.isSafeInteger(health.checkedAt) && health.checkedAt > 0 ? { at: health.checkedAt } : {}),
+      ...(scopedHealth.execution?.runId ? { runId: scopedHealth.execution.runId } : {}),
       source,
       triggerReason,
     });
   }
 }
 
-async function checkBotHealth(botId, { signal, force = false, source = 'manual', triggerReason = 'manual-check' } = {}) {
+async function checkBotHealth(botId, { signal, force = false, source = 'manual', triggerReason = 'manual-check', requestBoundary, batchId = '' } = {}) {
   if (!botHealthCenter) return { ok: false, message: '健康中心尚未初始化' };
-  const bot = (currentState.bots || []).find((row) => row && row.id === botId);
-  if (!bot) return { ok: false, message: '找不到这个机器人' };
+  const savedBot = (currentState.bots || []).find((row) => row && row.id === botId);
+  if (!savedBot) return { ok: false, message: '找不到这个机器人' };
+  const bot = { ...savedBot, ...(savedBot.agent ? { agent: { ...savedBot.agent } } : {}) };
+  // Capture API identity, routing and owner context before any asynchronous work.
   const described = botHealthDescribe(bot);
+  const owner = botHealthOwnerContext(bot);
   const binding = described.binding || botHealthBinding(bot);
+  const authorityStamp = value => JSON.stringify([value.settingsRevision ?? null,
+    value.permissionRevision ?? null, value.permissions ?? null, value.toolsEnabled === true]);
+  const authority = authorityStamp(bot);
+  const assertCurrent = () => {
+    const current = currentState.bots.find(row => row && row.id === botId);
+    const fail = message => { throw Object.assign(new Error(message), { code: 'HEALTH_PROBE_FENCED' }); };
+    if (profileWriteBlocked || executionClosing || signal?.aborted) fail('健康检测已停止，未发送请求。');
+    if (!current || authorityStamp(current) !== authority) fail('原 Bot 授权或设置已变化，未发送请求。');
+    const currentOwner = botHealthOwnerContext(current);
+    if (JSON.stringify(currentOwner.layerIdentityKeys) !== JSON.stringify(owner.layerIdentityKeys) ||
+        JSON.stringify(botHealthDescribe(current).identity) !== JSON.stringify(described.identity))
+      fail('原模型身份或执行目标已变化，未发送请求。');
+    if (currentOwner.execution.unknownOutcome || currentOwner.execution.blocked || currentOwner.execution.pendingApproval)
+      fail('原执行记录需要核查，未发送健康请求。');
+  };
+  // Wrap the actual transport boundary. Recheck each attempt, including the
+  // hello→tools gap and changes while a reservation is being persisted.
+  const boundary = requestBoundary && Object.fromEntries(
+    ['reserve', 'beforeSend', 'confirmSent', 'markUnknown', 'releaseUnsent', 'finish', 'summary'].map(name => [name, (...args) => {
+      if (name === 'reserve' || name === 'beforeSend') assertCurrent();
+      const result = requestBoundary[name](...args);
+      if (name === 'beforeSend') assertCurrent();
+      return result;
+    }]));
   const wiring = await probeBotHarness(bot);
-  if (!described.identity) {
-    const health = await botHealthCenter.check(bot, {
-      identity: null,
-      binding,
-      wiring,
-      modelFailure: described.status === 'unhealthy' ? described.detailCode : null,
-      signal,
-      force,
-    });
-    recordBotHealthHistory(botId, health, { source, triggerReason });
-    return { ok: health.status === 'healthy', external: described.external !== false, health, message: described.detailCode };
-  }
-  const eff = config.effective(bot.providerId);
-  let api = null;
-  try { api = botApiSettings(bot, eff); } catch (error) { api = null; }
   const identity = described.identity;
-  const chat = api
-    ? (options) => llm.chatOnce({ apiKey: api.apiKey, baseUrl: api.baseUrl, model: api.model, temperature: 0,
-      maxTokens: options.maxTokens, messages: options.messages, tools: options.tools, signal: options.signal })
-    : async () => { throw Object.assign(new Error('模型未就绪'), { code: identity.apiKey ? 'INVALID_RESPONSE' : 'NO_KEY' }); };
-  const health = await botHealthCenter.check(bot, { identity, chat, wiring, binding, signal, force });
+  const chat = identity
+    ? (options) => llm.chatOnce({ apiKey: identity.apiKey, baseUrl: identity.baseUrl, model: identity.model, temperature: 0,
+      maxTokens: options.maxTokens, messages: options.messages, tools: options.tools, signal: options.signal,
+      healthProbe: options.healthProbe }) : null;
+  const observed = await botHealthCenter.check(bot, { identity, chat, wiring, binding,
+    modelFailure: described.status === 'unhealthy' ? described.detailCode : null,
+    signal, force, requestBoundary: boundary, batchId });
+  const health = { ...observed, ...owner };
   recordBotHealthHistory(botId, health, { source, triggerReason });
-  return { ok: health.status === 'healthy', health };
+  return { ok: health.status === 'healthy', health,
+    ...(!identity ? { external: described.external !== false, message: described.detailCode } : {}) };
+}
+
+// Probe lifetimes share the existing shutdown drain registry, without claiming
+// the Bot's business executor lease or turning health into business admission.
+async function managedBotHealthProbe(botId, options = {}) {
+  if (profileWriteBlocked || executionClosing) throw Object.assign(new Error('健康检测已停止：资料只读或应用正在退出'), { code: 'EXECUTION_CLOSED' });
+  const controller = new AbortController();
+  controller.botId = botId;
+  const key = 'model-health:' + crypto.randomUUID();
+  const onAbort = () => controller.abort();
+  if (options.signal?.aborted) controller.abort();
+  else options.signal?.addEventListener('abort', onAbort, { once: true });
+  healthChecks.set(key, controller);
+  try {
+    if (controller.signal.aborted) throw Object.assign(new Error('健康检测已取消'), { code: 'ABORTED' });
+    return await checkBotHealth(botId, { ...options, signal: controller.signal });
+  } finally {
+    options.signal?.removeEventListener('abort', onAbort);
+    if (healthChecks.get(key) === controller) healthChecks.delete(key);
+  }
 }
 
 // One read model shared by the snapshot, history, suggestions and agent
@@ -2926,7 +3018,152 @@ async function buildBotHealthRows() {
     meetings: meetingsSnap,
     tasks: workbenchTasks(),
     organization: readExistingDashboardOrganization(app.getPath('userData'), currentState),
+  }).map(row => {
+    const bot = currentState.bots.find(value => value.id === row.id);
+    return { ...row, ...(bot ? botHealthOwnerContext(bot) : {}) };
   });
+}
+
+// Identity and terminal state come from the existing execution owner. The
+// health read model never claims a lease, starts a run or clears an outcome.
+function botHealthOwnerContext(bot) {
+  let inspected;
+  try { inspected = executorService.inspect(bot.id); }
+  catch (_) { return { bindingRevision: '', layerIdentityKeys: { binding: '', harness: '' }, execution: { status: 'unverified' } }; }
+  const binding = inspected.binding;
+  if (!binding) return { bindingRevision: '', layerIdentityKeys: { binding: '', harness: '' }, execution: { status: 'unverified' } };
+  const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const execution = inspected.state || {};
+  let resolvedHost = '', endpoint = '', nodeId = '';
+  if (bot.executionLocation === 'node' && typeof remoteExecution !== 'undefined' && remoteExecution) {
+    try {
+      resolvedHost = remoteExecution.resolvedBotHost(bot.id) || '';
+      const route = remoteExecution.statusForBot(bot.id);
+      endpoint = route?.url || '';
+      nodeId = route?.nodeId || route?.id || '';
+    } catch (_) { /* unresolved endpoint stays explicitly unknown */ }
+  }
+  const route = [bot.executionLocation || 'local', bot.nodeHostId || '', resolvedHost, nodeId, endpoint];
+  return {
+    bindingRevision: String(binding.revision),
+    layerIdentityKeys: {
+      binding: digest(['binding', binding, route]),
+      harness: digest(['harness', binding, bot.harness || '', bot.agent || null, route]),
+    },
+    execution: { status: execution.status || 'unverified', runId: execution.runId || '',
+      unknownOutcome: execution.status === 'unknown' || execution.unknownOutcome === true,
+      blocked: execution.status === 'blocked' || execution.blocked === true,
+      pendingApproval: execution.pendingApproval === true || execution.status === 'awaiting_approval',
+      requestId: execution.execution?.requestId || '', routeKey: execution.execution?.routeKey || '' },
+  };
+}
+
+function evaluateBotHealthSuggestions(row, rows, { cooldowns = botSuggestionCooldowns } = {}) {
+  const bot = currentState.bots.find(value => value.id === row.id);
+  const incidentList = target => {
+    if (!target) return [];
+    return ['binding', 'harness', 'model'].flatMap(layer =>
+      botHealthHistory.incidents(target.id, layer, { modelIdentityKey: layerIdentityKey(target, layer) })
+        .map(incident => ({ ...incident, layer })))
+      .sort((a, b) => a.startedAt - b.startedAt).slice(-20);
+  };
+  const partnerId = row.usage?.topPartner?.botId;
+  const evaluated = botSuggestions.evaluateBot({ bot: bot || { id: row.id, name: row.name }, health: row,
+    usage: row.usage, personality: row.personality,
+    history: { model: botHealthHistory.summary(row.id, 'model', { modelIdentityKey: layerIdentityKey(row, 'model') }),
+      incidents: incidentList(row), partnerIncidents: incidentList(rows.find(value => value.id === partnerId)) },
+    now: Date.now(),
+  }, { cooldowns });
+  const project = finding => {
+    const action = botSuggestionActions.get(finding.cooldownKey);
+    if (!action || action.revision !== finding.revision ||
+        JSON.stringify(action.target) !== JSON.stringify(finding.target)) return finding;
+    // A still-present finding is never hidden as resolved by an older action.
+    const state = action.state === 'resolved' ? 'pending_verify' : action.state;
+    return { ...finding, state, action: { actionId: action.actionId, kind: action.kind, at: action.at, state } };
+  };
+  return { ...evaluated, suggestions: evaluated.suggestions.map(project), suppressed: evaluated.suppressed.map(project) };
+}
+
+function persistHealthSuggestionAction(finding, kind, actionId, state, ownerReceipt = null) {
+  if (profileWriteBlocked || executionClosing) throw Object.assign(new Error('当前资料只读或应用正在退出，未保存处理状态。'), { code: 'EXECUTION_CLOSED' });
+  const at = Date.now(), key = finding.cooldownKey;
+  const cooldowns = new Map(botSuggestionCooldowns), actions = new Map(botSuggestionActions);
+  if (kind === 'snooze') cooldowns.set(key, at);
+  const { intentId, revision, target, evidenceRef, handler, reasonClass } = finding;
+  const record = { botId: finding.botId, intentId, revision, target, evidenceRef, handler, reasonClass,
+    cooldownKey: key, kind, actionId, state, at, ...(ownerReceipt ? { ownerReceipt } : {}) };
+  actions.set(key, record);
+  // Commit the existing suggestion store before changing its in-memory view.
+  writeJson(path.join(app.getPath('userData'), 'bot-health-suggestions.json'), {
+    version: 1, cooldowns: Object.fromEntries([...cooldowns].slice(-500)),
+    actions: Object.fromEntries([...actions].slice(-500)),
+  });
+  botSuggestionCooldowns = cooldowns;
+  botSuggestionActions = actions;
+  return record;
+}
+
+async function actOnBotHealthSuggestion(input) {
+  const query = input && typeof input === 'object' ? input : {};
+  const reject = (code, message) => ({ ok: false, code, message });
+  if (!validBotId(query.botId) || !botSuggestions.INTENTS.includes(query.intentId) ||
+      !/^[a-f0-9]{24}$/.test(query.revision || '') ||
+      !/^[A-Za-z0-9_.:-]{1,160}$/.test(query.actionId || '') ||
+      !['acknowledge', 'snooze', 'open_handler', 'verify'].includes(query.kind))
+    return reject('HEALTH_ACTION_INVALID', '无效的健康建议操作。');
+  if (!botHealthCenter || !botHealthHistory) return reject('HEALTH_NOT_READY', '健康中心尚未初始化。');
+  if (profileWriteBlocked || executionClosing) return reject('EXECUTION_CLOSED', '当前资料只读或应用正在退出。');
+  const rows = await buildBotHealthRows(), row = rows.find(value => value.id === query.botId);
+  const bot = currentState.bots.find(value => value.id === query.botId);
+  if (!row || !bot) return reject('HEALTH_TARGET_MISSING', '找不到原 Bot。');
+  if (typeof query.identityKey !== 'string' || query.identityKey !== row.identityKey)
+    return reject('HEALTH_TARGET_CHANGED', '当前身份已变化，请刷新后处理。');
+  const current = evaluateBotHealthSuggestions(row, rows, { cooldowns: new Map() });
+  const finding = [...current.suggestions, ...current.suppressed]
+    .find(value => value.intentId === query.intentId && value.revision === query.revision);
+  const prior = botSuggestionActions.get(query.botId + ':' + query.intentId + ':' + query.revision);
+  const target = finding || (query.kind === 'verify' ? prior : null);
+  if (!target || target.target.identityKey !== row.identityKey ||
+      target.target.bindingRevision !== row.bindingRevision ||
+      target.target.bindingIdentityKey !== layerIdentityKey(row, 'binding'))
+    return reject('HEALTH_TARGET_CHANGED', '原建议或执行器绑定已变化，请刷新后处理。');
+  try {
+    if (query.kind === 'acknowledge' || query.kind === 'snooze') {
+      const state = query.kind === 'snooze' ? 'snoozed' : 'acknowledged';
+      const saved = persistHealthSuggestionAction(target, query.kind, query.actionId, state);
+      return { ok: true, state, at: saved.at, resolved: false };
+    }
+    if (query.kind === 'open_handler') {
+      if (!target.handler || target.handler.kind === 'none') return reject('HEALTH_HANDLER_UNAVAILABLE', '此建议没有可用的处理入口。');
+      if (target.handler.kind === 'owner_run' && (!target.target.runId || row.execution?.runId !== target.target.runId))
+        return reject('HEALTH_TARGET_CHANGED', '原执行记录不可用，请到该 Bot 的执行记录核查。');
+      persistHealthSuggestionAction(target, query.kind, query.actionId, 'pending_verify');
+      return { ok: true, state: 'pending_verify', resolved: false,
+        navigation: { ...target.handler, botId: bot.id, providerId: bot.providerId || '',
+          identityKey: row.identityKey, ...target.target } };
+    }
+    // Verification only reads the original owners. It cannot start a probe,
+    // repeat an unknown business request or resolve an executor lock.
+    let ownerReceipt = null;
+    if (target.handler?.kind === 'owner_run') {
+      const receipt = executorService.inspect(bot.id).state?.receipt;
+      if (receipt?.outcome === 'completed' && receipt.runId === target.target.runId &&
+          Number.isFinite(receipt.completedAt) && receipt.completedAt > (target.evidenceRef?.observedAt || target.at || 0))
+        ownerReceipt = { receiptId: receipt.runId, owner: 'executorService', runId: receipt.runId, completedAt: receipt.completedAt };
+    } else if (target.handler?.owner === 'bot-health-center' && !finding) {
+      const described = botHealthDescribe(bot);
+      const receipt = described.identity ? botHealthCenter.inspect(described.identity) : null;
+      if (row.identityKey && receipt?.identityKey === row.identityKey && receipt.status === 'healthy' &&
+          Number.isFinite(receipt.checkedAt) && receipt.checkedAt > (target.evidenceRef?.checkedAt || 0))
+        ownerReceipt = { receiptId: 'health:' + receipt.identityKey + ':' + receipt.checkedAt,
+          owner: 'bot-health-center', identityKey: receipt.identityKey, checkedAt: receipt.checkedAt };
+    }
+    if (!ownerReceipt) return { ok: true, state: 'pending_verify', resolved: false,
+      message: '尚无原处理方的新成功回执；请在原入口处理后再核查。' };
+    const saved = persistHealthSuggestionAction(target, query.kind, query.actionId, 'resolved', ownerReceipt);
+    return { ok: true, state: 'resolved', resolved: true, ownerReceipt, at: saved.at };
+  } catch (error) { return reject(error.code || 'HEALTH_ACTION_FAILED', error.message || '操作未完成，请重试。'); }
 }
 
 const executionTarget = value => Object.fromEntries(['hostId', 'screenDriverId']
@@ -3589,6 +3826,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
       toolHistory.finish(streamId, { status: runDone ? 'done' : 'stopped', stop: output.stop, usage: output.usage, steps: output.steps, completion });
       stageDesktopTerminal(event, controller, 'llm:done', { streamId, ...finalOutput, usage: output.usage, model: api.model, messageId, kind: 'tool-run' },
         controller.companionResult === 'done' ? 'completed' : 'blocked');
+      return output;
     } catch (error) {
       if (error.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = error;
       controller.companionResult = 'failed';
@@ -3736,6 +3974,9 @@ async function runAgentChat(event, streamId, r, turn) {
       guard();
       const { resolveDshNodeExecutable } = require('./src/dsh-module');
       const settingsSupported = agents.agentMcpStrategy(spec, transport) !== 'none';
+      // Model tuning preserves the native conversation; authority changes do not.
+      const codexToolScope = id === 'codex' && transport === 'appserver'
+        ? require('./src/native-settings-tools').createCodexToolAuthorizationScope(botById(botId), { transport, primaryBotId: currentState.primaryBotId }) : null;
       let settingsHint = nativeRuntimeContext(spec, transport, settingsSupported);
       if (settingsSupported) {
         const { createNativeSettingsTools, SETTINGS_INSTRUCTIONS } = require('./src/native-settings-tools');
@@ -3747,7 +3988,7 @@ async function runAgentChat(event, streamId, r, turn) {
         settingsBridge = await createNativeSettingsTools({ botId, guard: settingsGuard, signal: controller.signal,
           appConnections: appConnectionsForBot(botId),outboundDelivery:outboundForRun(botId,streamId,controller.signal,settingsGuard),
           nodePath: resolveDshNodeExecutable() || process.execPath, runId: streamId,
-          sessionScope: { agent: settingsActor.agent, workspaceBinding: settingsActor.workspaceBinding, settingsRevision: settingsActor.settingsRevision, permissionRevision: settingsActor.permissionRevision, primaryBotId: currentState.primaryBotId },
+          sessionScope: codexToolScope || { agent: settingsActor.agent, workspaceBinding: settingsActor.workspaceBinding, settingsRevision: settingsActor.settingsRevision, permissionRevision: settingsActor.permissionRevision, primaryBotId: currentState.primaryBotId },
           abortRun: () => controller.abort(),
           getDeps: (signal, current) => settingsDependencies(botId, { spaceId: null }, { runId: streamId, signal, guard: current, approveRun: run }),
           onEvent: value => settingsToolEvent(value, { botId, runId: streamId }), trackDependency: turn?.trackDependency });
@@ -3775,7 +4016,7 @@ async function runAgentChat(event, streamId, r, turn) {
         computerBridge = await require('./src/mac-computer-tools').createNativeMacComputerTools({ botId, runId: streamId,
           invoke: deps.macComputerInvoke, appUseInvoke: deps.appUseInvoke, close: () => closeMacComputerTurn(botId, streamId, controller),
           guard, signal: controller.signal, nodePath: resolveDshNodeExecutable() || process.execPath,
-          sessionScope: { signature: boundSignature, plugin: (({ epoch, releaseDigest, enabled }) => ({ epoch, releaseDigest, enabled }))(desktopPluginHost.computer.status()) },
+          sessionScope: { ...(codexToolScope ? { authority: codexToolScope } : { signature: boundSignature }), plugin: (({ epoch, releaseDigest, enabled }) => ({ epoch, releaseDigest, enabled }))(desktopPluginHost.computer.status()) },
           abortRun: () => controller.abort(), onEvent: event => settingsToolEvent(event, { botId, runId: streamId }),
           trackDependency: turn?.trackDependency });
       }
@@ -3826,6 +4067,7 @@ async function runAgentChat(event, streamId, r, turn) {
       guard();
       toolHistory.finish(streamId, { status: 'done' });
       stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: out.text, outputGuard: out.outputGuard, usage: null, model: out.model }, 'completed');
+      return out;
     } catch (e) {
       if (e.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = e;
       controller.companionResult = 'failed';
@@ -4273,11 +4515,12 @@ function launchDesktopChat(event, r, bot, turn) {
             usage: out.usage,
             model: api.model
         }, 'completed');
+        return out;
       } catch (e) {
         if (controller.settingsReceipt && !['APP_DEMO_INCOMPLETE', 'AGENT_CLEANUP_FAILED'].includes(e.code) && desktopTurnCanPublish(controller)) {
           toolHistory.finish(streamId, { status: 'done', stop: 'settings-committed' });
           stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: controller.settingsReceipt, model: api.model }, 'completed');
-          return;
+          return { hostSettingsCommitted: true };
         }
         toolHistory.finish(streamId, { status: controller.signal.aborted ? 'cancelled' : 'failed', stop: e.code || 'error' });
         if (e.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = e;
@@ -4316,15 +4559,30 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
   authorize();
   const source = desktopChatSource(bot, r);
   // Super 模式（试验）：主 Bot 会话中已派单任务的跟进消息直通接收 Bot（确定性判定，默认关）。
-  if (superbotEnabled() && !steering && r.botId === currentState.primaryBotId) {
+  const explicitTaskTarget = r.selectedTaskId !== undefined || r.selectedRunId !== undefined;
+  if (!steering && (explicitTaskTarget || (r.taskRoute !== 'conversation' && superbotEnabled() && r.botId === currentState.primaryBotId))) {
     try {
-      const targetSub = superbotSubs().get('chat:' + r.botId);
-      const targetWorkerExec = targetSub?.botId && typeof executorService !== 'undefined' && executorService
-        ? executorService.inspect(targetSub.botId)
-        : null;
+      const conversationId = 'chat:' + r.botId, subscriptions = superbotSubs();
+      const selected = r.selectedTaskId !== undefined ? subscriptions.select(conversationId, { taskId: r.selectedTaskId })
+        : r.selectedRunId !== undefined ? subscriptions.select(conversationId, { runId: r.selectedRunId })
+        : subscriptions.targets(conversationId).length === 1 ? subscriptions.targets(conversationId)[0] : null;
+      if (explicitTaskTarget && !selected) throw Object.assign(new Error('所选任务已失效，请重新选择'), { code: 'SUBSCRIPTION_STALE' });
+      const targetWorkerExec = selected?.botId ? executorService.inspect(selected.botId) : null;
       const previousOutcomeUnknown = targetWorkerExec?.state?.status === 'unknown';
-      const verdict = superbotRoute({ board, subscriptions: superbotSubs(),
-        config: superbotModeConfig(), conversationId: 'chat:' + r.botId, text: source.text, previousOutcomeUnknown });
+      const ownerBoard = { tasks: board.tasks, get: id => board.get(id), deliverInput: (taskId, text) => {
+        authorize(); taskOwnerStore.assertCurrent();
+        const task = board.get(taskId);
+        if (!task || task.conversationId !== conversationId || !task.acceptedCommand ||
+            task.acceptedCommand.logicalTarget !== 'bot:' + task.botId) throw Object.assign(new Error('任务原会话归属无法核对'), { code: 'TASK_CONVERSATION_MISMATCH' });
+        assertTaskBot(task);
+        const result = board.steer(task.id, { commandId: source.id, intent: 'next-turn', text,
+          inputDigest: require('./src/bot-service-contract').digest({ conversationId, taskId: task.id,
+            runId: task.runId, generation: task.acceptedCommand.acceptedRunRef.generation, intent: 'next-turn', text }) });
+        return { queued: result.status === 'queued_next_turn', reason: result.code || result.status };
+      } };
+      const verdict = superbotRoute({ board: ownerBoard, subscriptions,
+        config: explicitTaskTarget ? { enabled: true } : superbotModeConfig(), conversationId, text: source.text, previousOutcomeUnknown,
+        selectedTaskId: r.selectedTaskId, selectedRunId: r.selectedRunId });
       if (verdict.escalate) {
         event?.sender?.send?.('llm:done', { streamId, botId: r.botId, passthrough: true, escalate: true, text: '' });
         return { ok: true, passthrough: true, escalate: true, message: verdict.message };
@@ -4340,7 +4598,9 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
         event?.sender?.send?.('llm:done', { streamId, botId: r.botId, passthrough: true, escalate: true, text: '' });
         return { ok: true, passthrough: true, escalate: true, message: error.message };
       }
-      // 其他判定异常不影响正常聊天路径。
+      event?.sender?.send?.('llm:done', { streamId, botId: r.botId, passthrough: true, escalate: true, text: '' });
+      return { ok: true, passthrough: true, escalate: true, code: error.code || 'FOLLOWUP_UNCONFIRMED',
+        message: '跟进目标或回执未确认，请核对原任务；本条消息未交给主 Bot 重新执行。' };
     }
   }
   hardwareRuntime?.chat?.admit(r, source);
@@ -4414,10 +4674,12 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
     }
   }
   let managedController = null;
-  const executor = async turn => {
+  const executor = async (turn, budget, assertAcceptedPlan) => {
     const controller = turn.controller;
     managedController = controller; controller.desktopManaged = true;
     controller.botId = bot.id; controller.isCurrent = turn.isCurrent;
+    let admittedBinding;
+    const hostOrigin = { hostId: executionHost.describe().id, screenDriverId: screens?.describe?.().id || null };
     try {
       assertDesktopTurn(controller);
       authorize();
@@ -4431,11 +4693,12 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
       assertWorkspaceDispatch(liveBot);
       // Config/binding is read again only after the predecessor physically exits.
       r.agent = liveBot.agent || null;
-      await withBotActivity({ bot: liveBot, source: 'chat', runId: streamId, signal: controller.signal },
-        () => executorService.run({ botId: bot.id, runId: streamId, signal: controller.signal }, lease =>
-        executorDispatch.withLease(lease, async () => {
+      const executeWithLease = lease => executorDispatch.withLease(lease, async () => {
+          admittedBinding = { ...lease.binding };
           authorize();
           assertHardwareAdmission(r);
+          // Native preflight/checkpoint may also await before this callback.
+          if (!steering) assertAcceptedPlan();
           await launchDesktopChat(event, r, botById(bot.id), turn);
           if (!controller.execution) throw Object.assign(new Error('未取得执行器真实完成状态'), { code: 'AGENT_CLEANUP_FAILED' });
           let executionResult;
@@ -4453,6 +4716,9 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
           const live = botById(bot.id);
           const existingMessage = (live.messages || []).find(row => row.id === messageId);
           if (/^agui:/.test(lease.binding?.executorId || '') && existingMessage) throw Object.assign(new Error('本轮结果消息标识已存在，未将已有内容记为外部 Agent 结果。'), { code: 'AGUI_RESULT_COLLISION' });
+          if (existingMessage && (existingMessage.role !== 'bot' || existingMessage.runId !== streamId ||
+              existingMessage.requestId && existingMessage.requestId !== (r.requestId || streamId)))
+            throw Object.assign(new Error('结果消息属于其他轮次，未覆盖原消息'), { code: 'EXECUTOR_RESULT_COLLISION' });
           const message = { ...(existingMessage || { id: messageId,
             role: 'bot', text: payload.text || '', ts: Date.now(), model: payload.model, usage: payload.usage || null,
             kind: 'executor-result', runId: streamId }), text: payload.text || '', requestId: r.requestId || streamId };
@@ -4462,9 +4728,17 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
           if (!saved.ok) throw Object.assign(new Error(saved.message), { code: 'EXECUTOR_RESULT_SAVE_FAILED' });
           replaceCurrentState(next);
           terminal.payload = { ...payload, messageId, message };
-          return { ...(/^agui:/.test(lease.binding?.executorId || '') ? executionResult : {}), text: message.text, model: message.model, usage: message.usage };
-        })));
+          return { ...executionResult, text: message.text, model: message.model, usage: message.usage };
+      });
+      const settled = await withBotActivity({ bot: liveBot, source: 'chat', runId: streamId, signal: controller.signal }, () => {
+        // Activity ledger begin may await I/O. Compare against the original
+        // accepted plan before the new lease can capture a newer snapshot.
+        assertDesktopTurn(controller);
+        if (!steering) assertAcceptedPlan();
+        return executorService.run({ botId: bot.id, runId: streamId, signal: controller.signal, ...(budget ? { budget } : {}) }, executeWithLease);
+      });
       if (controller.aguiManaged) controller.companionResult = 'done';
+      return { result: settled, binding: admittedBinding, hostOrigin, messageId: controller.desktopTerminal?.payload.messageId };
     } catch (error) {
       if (controller.aguiManaged) controller.companionResult = 'failed';
       if (error.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = error;
@@ -4480,10 +4754,40 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
   };
   authorize();
   assertHardwareAdmission(r);
-  const receipt = await desktopSteering[steering ? 'steer' : 'start']({ botId: bot.id, streamId,
-    requestId: r.requestId || streamId, sourceMessageId: source.id,
-    ...(steering ? { expectedStreamId: r.expectedStreamId } : {}),
-    instructionHash: crypto.createHash('sha256').update(source.text).digest('hex') }, executor);
+  const receipt = steering ? await desktopSteering.steer({ botId: bot.id, streamId,
+    requestId: r.requestId || streamId, sourceMessageId: source.id, expectedStreamId: r.expectedStreamId,
+    instructionHash: crypto.createHash('sha256').update(source.text).digest('hex') }, executor)
+    : await require('./src/bot-service-chat-admission').admitSavedDesktopChat({
+      host: localBotServiceHost, steering: desktopSteering, ownerStore: desktopOwnerStore,
+      scopeRef: 'personal:' + crypto.createHash('sha256').update(app.getPath('userData')).digest('hex'),
+      caller: { actorRef: 'desktop:owner', authorityRef: 'desktop:' + executionHost.describe().id,
+        scopeRef: 'personal:' + crypto.createHash('sha256').update(app.getPath('userData')).digest('hex') },
+      botId: bot.id, sourceMessageId: source.id, streamId, requestId: r.requestId || streamId,
+      timeoutMs: Number.isSafeInteger(r.timeoutMs) && r.timeoutMs > 0 ? r.timeoutMs : 900000,
+      executor, authorize: () => { authorize(); assertExecutionOpen(); assertHardwareAdmission(r); },
+      completionProof: options => require('./src/bot-service-desktop-completion').createDesktopCompletionProof({
+        ...options, botId: bot.id, streamId, sourceMessageId: source.id, requestId: r.requestId || streamId,
+        assertCurrent: () => { authorize(); assertExecutionOpen(); assertHardwareAdmission(r);
+          desktopOwnerStore.assertCurrent(); assertDesktopTurn(managedController); },
+        readCurrent: () => ({ liveBot: botById(bot.id), durableBot: store.load()?.bots.find(row => row.id === bot.id),
+          execution: executorService.inspect(bot.id) }),
+      }),
+      getSnapshot: () => {
+        const live = botById(bot.id);
+        if (!live) throw Object.assign(new Error('Bot 已删除'), { code: 'BOT_REMOVED' });
+        const savedSource = desktopChatSource(live, r);
+        const binding = executorService.binding(bot.id);
+        const configuration = [live.agent, live.harness, live.model, live.providerId, live.temperature,
+          live.settingsRevision, live.permissionRevision, live.permissions, live.toolsEnabled, live.containerEnabled, live.desktopEnabled,
+          live.workspaceBinding, live.agentWorkspaceProfile, live.agentWorkspaceNeedsSetup, currentState.primaryBotId,
+          live.files, live.skills, live.memory, live.executionLocation, live.nodeHostId,
+          !live.agent && !/^agui:/.test(binding.executorId) ? config.effective(live.providerId) : null];
+        return { bot: live, source: savedSource, binding,
+          authorityRevision: currentState.ownerSettingsRevision || 0,
+          configurationDigest: crypto.createHash('sha256').update(JSON.stringify(configuration)).digest('hex'),
+          cwdIdentity: crypto.createHash('sha256').update(store.spaceDir(bot.id)).digest('hex') };
+      },
+    });
   trackExecution(receipt.duplicate ? receipt.completion : receipt.completion.then(result => publishDesktopCompletion(event, managedController, result)));
   // Only trusted host consumers receive the durable coordinator promise. Never
   // put it in the IPC/HTTP response or infer completion from renderer deltas.
@@ -4491,7 +4795,7 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
   if (!receipt.duplicate) {
     try { jevAdvice().observeMessage(bot.id, source.text, 'chat:' + source.id); } catch (_) {}
   }
-  return { ok: true, streamId, status: receipt.status, requestId: receipt.requestId, duplicate: receipt.duplicate };
+  return { ok: true, streamId: receipt.streamId, status: receipt.status, requestId: receipt.requestId, duplicate: receipt.duplicate, ...(receipt.acceptedRunRef ? { acceptedRunRef: receipt.acceptedRunRef } : {}) };
 }
 
 
@@ -4574,9 +4878,10 @@ function runApiQueuedTask(task, ctx) {
   const run = { id: task.runId || task.id, taskId: task.id, botId: task.botId, hostId: task.hostId,
     parentRunId: task.parentRunId, parentTaskId: task.parentTaskId, dispatchApprovalId: task.dispatchApprovalId,
     engine: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion };
-  const modelContext = task.supervisionMissionId ? null : { bot, options: desktopContextOptions(bot, task) };
+  const modelContext = task.supervisionMissionId || task.summary ? null : { bot, options: desktopContextOptions(bot, task) };
   const contextualLlm = { ...llm, chatOnce: request => llm.chatOnce({ ...request,
-    messages: compactModelMessages(request.messages, { taskText: task.prompt }) }) };
+    messages: compactModelMessages(request.messages, { taskText: task.prompt }) }).then(response => task.summary
+      ? require('./src/bot-service-task-summary').rejectSummaryToolCalls(response) : response) };
   if (browser) return trackExecution(delegation.runApiDispatch(task, ctx, { api, driver, executionHost, llm: contextualLlm, modelContext, beforeModel: guard,
     runBrowserTask: (_task, context, session) => runBrowserQueuedTask(task, context, { ...session, api, run, guard }) }));
   // A task gets an isolated workspace while its Bot identity remains stable.
@@ -4704,14 +5009,22 @@ function tasksFile() {
 }
 
 function readTasks() {
-  const r = readJson(tasksFile(), { tasks: [] }, (d) => Array.isArray(d) || (d && Array.isArray(d.tasks)));
-  if (r.warning) console.warn(r.warning);
-  supervisionTaskIntegrity = { reliable: !r.warning && fs.existsSync(tasksFile()), missing: !fs.existsSync(tasksFile()) };
-  return Array.isArray(r.value) ? r.value : r.value.tasks;
+  if (!taskOwnerStore) throw Object.assign(new Error('任务资料完整性尚未确认'), { code: 'PROFILE_OWNER_INTEGRITY_REQUIRED' });
+  try {
+    const value = taskOwnerStore.read();
+    if (!value || value.version !== 1 || !Array.isArray(value.tasks)) throw new Error('invalid tasks');
+    supervisionTaskIntegrity = { reliable: true, missing: false };
+    return value.tasks;
+  } catch (error) {
+    supervisionTaskIntegrity = { reliable: false, missing: !fs.existsSync(tasksFile()) };
+    profileWriteBlocked = true;
+    throw Object.assign(new Error('任务记录需要核查；未使用空队列覆盖原记录'), { code: error.code || 'PROFILE_OWNER_INTEGRITY_REQUIRED' });
+  }
 }
 
 function writeTasks(list) {
-  writeJson(tasksFile(), { version: 1, tasks: list });
+  if (!taskOwnerStore) throw Object.assign(new Error('任务资料完整性尚未确认'), { code: 'PROFILE_OWNER_INTEGRITY_REQUIRED' });
+  taskOwnerStore.write({ version: 1, tasks: list });
 }
 
 function taskResultFile(task, bot, content) {
@@ -4749,12 +5062,21 @@ function taskResultFile(task, bot, content) {
 function ingestTaskResult(task) {
   const source = currentState && Array.isArray(currentState.bots) ? currentState : (store.load() || { bots: [] });
   const original = (source.bots || []).find((b) => b && b.id === task.botId);
-  if (!original) return null;
+  if (!original) throw Object.assign(new Error('原任务 Bot 已不存在'), { code: 'TASK_ORIGINAL_BOT_REMOVED' });
+  if (task.acceptedCommand?.scopeRef?.includes(':organization:') && !task.summary) assertTaskBot(task);
   const isTaskMessage = (m) => m && (m.id === 'msg_' + task.id || (m.kind === 'task' && m.taskId === task.id));
   const previous = (original.messages || []).find(isTaskMessage);
   // This marker is committed atomically with all three result artifacts. Do
   // not recreate journal entries which normal memory retention later pruned.
-  if (previous && previous.taskResultSaved === true) return null;
+  if (previous && previous.taskResultSaved === true) {
+    const projected = require('./src/task-conversation-delivery').projectTaskConversationResult(source, task, previous);
+    if (projected.changed) {
+      const saved = store.save(projected.state);
+      if (!saved?.ok) throw new Error(saved?.message || '原会话结果保存失败');
+      currentState = projected.state; sendWorkbench('state:changed', currentState);
+    }
+    return null;
+  }
   const bot = { ...original,
     messages: Array.isArray(original.messages) ? original.messages.slice() : [],
     files: Array.isArray(original.files) ? original.files.slice() : [],
@@ -4800,7 +5122,13 @@ function ingestTaskResult(task) {
     file = { name: artifact.name, content, size: content.length };
   }
 
-  if (ok && Number.isSafeInteger(task.personalMemoryRevision) && task.personalMemoryRevision ===
+  // A queued sibling has already frozen this Bot's memory context. The task
+  // reply and artifact are durable; an optional automatic journal note must
+  // not invalidate that accepted context or weaken its deletion/ACL guards.
+  const queuedContextPinned = Boolean(task.organizationAdmission) || typeof board !== 'undefined' && board?.tasks?.some(row => row.id !== task.id &&
+    row.botId === task.botId && row.acceptedCommand && ['queued', 'running'].includes(row.status));
+  if (ok && queuedContextPinned) task.memoryNoteSkipped = 'QUEUED_CONTEXT_PINNED';
+  if (ok && !queuedContextPinned && Number.isSafeInteger(task.personalMemoryRevision) && task.personalMemoryRevision ===
       require('./src/personal-memory').personalMemoryRevision(bot.memory, bot.id)) {
     try {
       bot.memory = require('./src/personal-memory').appendPersonalJournal(bot.memory, bot.id, {
@@ -4816,9 +5144,11 @@ function ingestTaskResult(task) {
     }
   }
 
-  const saved = store.save(st);
+  const projection = require('./src/task-conversation-delivery').projectTaskConversationResult(st, task, msg);
+  const saved = store.save(projection.state);
   if (!saved || !saved.ok) throw new Error((saved && saved.message) || '任务结果保存失败');
-  currentState = st;
+  currentState = projection.state;
+  if (projection.changed) sendWorkbench('state:changed', currentState);
   syncReplySpeechContext();
   // memory 一并回传：渲染层拿到同一份，随后 save 不会把新 journal 冲掉
   return { message: msg, file, memory: bot.memory };
@@ -4831,6 +5161,10 @@ function deliverTaskResult(task) {
     result = ingestTaskResult(task);
     task.resultPending = false;
     task.resultError = '';
+    const conversationBot = task.conversationId?.startsWith('chat:') ? botById(task.conversationId.slice(5)) : botById(task.botId);
+    const message = conversationBot?.messages?.find(row => row.id === 'msg_' + task.id && row.taskId === task.id && row.taskResultSaved);
+    if (message) task.deliveryEvidence = { state: 'committed', conversationId: task.conversationId || 'chat:' + task.botId,
+      messageId: message.id, digest: require('./src/bot-service-contract').digest(message.text) };
   } catch (e) {
     task.resultPending = true;
     task.resultError = guardBotGeneratedOutput(task.botId, String(e.message || e)).text.slice(0, 800);
@@ -5156,6 +5490,8 @@ async function importMetaProfile(req) {
   catch (error) { return { ok: false, code: error.code, message: error.message }; }
   try {
     // Recover completed cleanup from a prior successful import before another commit.
+    const profilePreflight = preflightUnifiedProfile({ home: app.getPath('userData') });
+    if (!profilePreflight.recoveryAllowed) throw Object.assign(new Error('升级事务尚未完成'), { code: 'PROFILE_OWNER_INTEGRITY_REQUIRED' });
     recoverProfileTransaction(app.getPath('userData'));
   } catch (_) {
     await blockProfileWrites();
@@ -5254,7 +5590,7 @@ async function stopDesktopChat(streamId) {
 
 // Both owner benchmark control and the workbench use this exact dispatch path.
 // trustedTaskId is supplied only by the host, never read from renderer input.
-function dispatchOwnerTask(req, trustedTaskId, trustedNative) {
+function dispatchOwnerTask(req, trustedTaskId, trustedNative, preparation) {
   assertExecutionOpen();
   const r = req || {};
   if (trustedTaskId && board.get(trustedTaskId)) {
@@ -5292,6 +5628,8 @@ function dispatchOwnerTask(req, trustedTaskId, trustedNative) {
       if (r.agentId || r.transport && r.transport !== 'agui' || r.mode !== undefined && r.mode !== 'text' ||
           r.computerUse !== undefined || r.attach !== undefined && (!Array.isArray(r.attach) || r.attach.length)) throw Object.assign(new Error('外部 Agent 仅支持无附件文字任务。'), { code: 'AGUI_TEXT_ONLY' });
       const binding = executorService.binding(bot.id);
+      require('./src/executor-catalog').assertFixedExecutorSelection(binding, r);
+      if (r.model !== undefined && r.model !== binding.model) throw Object.assign(new Error('任务模型与固定绑定不一致'), { code: 'EXECUTOR_FIXED_BINDING' });
       aguiConnections.assertCurrent(binding.connectionId, binding.connectionRevision);
       const task = tasksLib.newTask({ id: trustedTaskId, botId: bot.id, botName: bot.name, title: r.title, instruction,
         executorKind: 'agui', transport: 'agui', aguiExecution: { id: binding.connectionId, revision: binding.connectionRevision },
@@ -5299,6 +5637,7 @@ function dispatchOwnerTask(req, trustedTaskId, trustedNative) {
         ...(typeof r.requestId === 'string' ? { requestId: r.requestId } : {}),
         timeoutMs: Number(r.timeoutMs) || tasksLib.LIMITS.timeoutMs });
       task.runId = task.id; task.prompt = task.instruction;
+      if (preparation) return { ok: true, task };
       board.enqueue(task); return { ok: true, task: tasksLib.publicTask(task) };
     } catch (error) { return { ok: false, code: error.code || 'AGUI_TASK_UNAVAILABLE', message: error.message }; }
   }
@@ -5322,6 +5661,22 @@ function dispatchOwnerTask(req, trustedTaskId, trustedNative) {
 
   if (!apiTarget && r.transport != null && !['cli', 'acp', ...(agentId === 'codex' ? ['appserver'] : [])].includes(r.transport)) return { ok: false, code: 'AGENT_TRANSPORT_UNSUPPORTED', message: '不支持的智能体协议' };
   const transport = r.transport || (bot.agent?.id === agentId ? bot.agent?.transport : '') || spec?.defaultTransport || (spec?.cli ? 'cli' : 'acp');
+  try {
+    const binding = executorService.binding(bot.id);
+    const requestedExecutor = apiTarget ? fields.apiExecution.harness : 'agent:' + spec.id;
+    const requestedTransport = apiTarget ? null : transport;
+    // Every explicitly supplied execution identity must agree with the Bot,
+    // including an explicitly empty Home. Omission does not select a default.
+    const explicit = { ...r };
+    if (apiTarget && explicit.transport === 'api') explicit.transport = null;
+    require('./src/executor-catalog').assertFixedExecutorSelection(binding, explicit);
+    if (r.model !== undefined && r.model !== binding.model)
+      throw Object.assign(new Error('任务模型与固定绑定不一致'), { code: 'EXECUTOR_FIXED_BINDING' });
+    if (binding.executorId !== requestedExecutor || binding.transport !== requestedTransport ||
+        (apiTarget && r.transport !== undefined && r.transport !== 'api')) {
+      return { ok: false, code: 'EXECUTOR_BINDING_CHANGED', message: '任务与该 Bot 的固定执行器不一致；请使用绑定的执行器，或选择另一个 Bot。' };
+    }
+  } catch (error) { return { ok: false, code: error.code || 'EXECUTOR_BINDING_INVALID', message: error.message }; }
   if (!apiTarget && transport === 'cli' && !spec.cli) return { ok: false, code: 'AGENT_TRANSPORT_UNSUPPORTED', message: spec.name + ' 仅支持 ACP 方式' };
   if (!apiTarget && transport === 'acp' && !spec.acp) {
     return { ok: false, message: spec.name + ' 没有 ACP 模式，改用 CLI 派单' };
@@ -5337,7 +5692,7 @@ function dispatchOwnerTask(req, trustedTaskId, trustedNative) {
   if (trustedNative && (!trustedTaskId?.startsWith('ownernative_') || apiTarget || r.agentId || r.transport ||
       trustedNative.bindingIdentity !== bindingIdentity(bot)))
     throw Object.assign(new Error('owner 原生派单归属无效'), { code: 'CLI_NATIVE_TASK_INVALID' });
-  const cwd = trustedNative ? trustedNative.workspace.cwd : store.ensureWork(bot.id);
+  const cwd = trustedNative ? trustedNative.workspace.cwd : preparation?.preview ? store.workDir(bot.id) : store.ensureWork(bot.id);
 
   const task = tasksLib.newTask({
     id: trustedTaskId,
@@ -5362,6 +5717,7 @@ function dispatchOwnerTask(req, trustedTaskId, trustedNative) {
   task.prompt = tasksLib.composeDispatchPrompt({ bot, task, files, ...desktopContextOptions(bot, task) });
   try { task.personalMemoryRevision = require('./src/personal-memory').personalMemoryRevision(bot.memory, bot.id); }
   catch (_) { task.personalMemoryRevision = 0; }
+  if (preparation) { if (!preparation.preview) beforeBrowserEnqueue(task); return { ok: true, task }; }
   try { beforeBrowserEnqueue(task); board.enqueue(task); } catch (e) { return { ok: false, code: e.code || 'TASK_NOT_SAVED', message: '任务未能保存：' + e.message }; }
   try {
     if (typeof superbotEnabled === 'function' && superbotEnabled() && typeof superbotSubs === 'function' && currentState?.primaryBotId) {
@@ -5369,6 +5725,201 @@ function dispatchOwnerTask(req, trustedTaskId, trustedNative) {
     }
   } catch (_) {}
   return { ok: true, task: tasksLib.publicTask(task) };
+}
+
+async function submitOwnerTask(request, trustedTaskId, trustedNative) {
+  assertExecutionOpen();
+  const r = request || {}, bot = botById(String(r.botId || ''));
+  // Remote dispatch and the authenticated owner-native workspace contract keep
+  // their existing owners; this admission covers local personal TaskBoard work.
+  if (!bot || bot.executionLocation === 'node' || trustedNative) return dispatchOwnerTask(r, trustedTaskId, trustedNative);
+  const existing = trustedTaskId ? board.get(trustedTaskId) : board.tasks.find(task => task.botId === bot.id && task.requestId === r.requestId && r.requestId);
+  if (existing && !existing.acceptedCommand) return dispatchOwnerTask(r, trustedTaskId, trustedNative);
+  const requestId = typeof r.requestId === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(r.requestId)
+    ? r.requestId : trustedTaskId || crypto.randomUUID();
+  const scopeRef = 'personal:' + crypto.createHash('sha256').update(app.getPath('userData')).digest('hex');
+  const taskId = trustedTaskId || 'bsvc_' + crypto.createHash('sha256').update(JSON.stringify([scopeRef, 'bot:' + bot.id, 'taskboard', 'submit', requestId])).digest('hex');
+  const clean = Object.fromEntries(['botId','instruction','title','attach','mode','timeoutMs','agentId','executorId','transport','model',
+    'codexHomeId','codexHomeIdentity','connectionId','connectionRevision','computerUse','hostId','screenDriverId','screenId','desktopArtifact']
+    .filter(key => Object.hasOwn(r, key)).map(key => [key, r[key]]));
+  clean.requestId = requestId;
+  const conversationId = existing?.conversationId || 'chat:' + bot.id;
+  const intent = { task: JSON.parse(JSON.stringify(clean)), conversationId };
+  let admitted;
+  try {
+    admitted = await require('./src/bot-service-task-admission').admitOwnerTask({
+      host: localBotServiceHost, board, ownerStore: taskOwnerStore, scopeRef,
+      caller: { actorRef: 'desktop:owner', authorityRef: 'desktop:' + executionHost.describe().id, scopeRef },
+      requestId, intent, timeoutMs: Number.isSafeInteger(clean.timeoutMs) && clean.timeoutMs > 0 ? clean.timeoutMs : tasksLib.LIMITS.timeoutMs,
+      authorize: () => { assertExecutionOpen(); settingsCommitContext.assertCurrent(); },
+      prepare: ({ preview }) => {
+        const prepared = dispatchOwnerTask(clean, taskId, null, { preview });
+        if (prepared?.task) prepared.task.conversationId = conversationId;
+        return prepared;
+      },
+      getSnapshot: () => {
+        const live = botById(bot.id); if (!live) throw Object.assign(new Error('Bot 已删除'), { code: 'BOT_REMOVED' });
+        const binding = executorService.binding(bot.id);
+        return { bot: live, binding, authorityRevision: currentState.ownerSettingsRevision || 0,
+          cwdIdentity: crypto.createHash('sha256').update(store.workDir(bot.id)).digest('hex'),
+          configurationDigest: crypto.createHash('sha256').update(JSON.stringify([live, !live.agent && !/^agui:/.test(binding.executorId) ? config.effective(live.providerId) : null])).digest('hex') };
+      },
+    });
+  } catch (error) { return { ok: false, code: error.code || 'TASK_ADMISSION_FAILED', message: error.message,
+    ...(error.acceptance ? { acceptance: error.acceptance, createNew: false } : {}) }; }
+  const taskIdAccepted = admitted.acceptedRunRef.runId;
+  const result = { ok: true, task: { id: taskIdAccepted, botId: bot.id },
+    duplicate: admitted.duplicate, acceptedRunRef: admitted.acceptedRunRef };
+  try {
+    if (!admitted.task) throw new Error('task projection unavailable');
+    result.task = tasksLib.publicTask(admitted.task);
+  } catch (_) {
+    result.projectionError = { code: 'TASK_PROJECTION_UNAVAILABLE', message: '任务已受理，暂时无法显示任务详情。' };
+  }
+  // Rebuild only from the committed task; primary selection may have changed
+  // while admission awaited, so it cannot choose the result conversation.
+  try { if (!admitted.duplicate && superbotEnabled()) superbotSubs(); }
+  catch (_) { result.subscriptionError = { code: 'TASK_SUBSCRIPTION_FAILED', message: '任务已受理，跟进目标显示暂未确认。' }; }
+  return result;
+}
+
+async function continueTaskFollowups(sourceId) {
+  const source = board.get(sourceId);
+  if (!source?.followups?.length) return;
+  const scopeRef = source.acceptedCommand?.scopeRef;
+  return require('./src/bot-service-task-continuation').admitTaskContinuation({
+    host: localBotServiceHost, board, ownerStore: taskOwnerStore, sourceId,
+    caller: { actorRef: 'desktop:owner', authorityRef: 'desktop:' + executionHost.describe().id, scopeRef },
+    authorize: original => { assertExecutionOpen(); settingsCommitContext.assertCurrent(); assertTaskBot(original); },
+    getSnapshot: original => {
+      const bot = botById(original.botId); if (!bot) throw Object.assign(new Error('Bot 已删除'), { code: 'BOT_REMOVED' });
+      const binding = executorService.binding(bot.id);
+      return { bot, binding, authorityRevision: currentState.ownerSettingsRevision || 0,
+        cwdIdentity: crypto.createHash('sha256').update(store.workDir(bot.id)).digest('hex'),
+        configurationDigest: crypto.createHash('sha256').update(JSON.stringify([bot, !bot.agent && !/^agui:/.test(binding.executorId) ? config.effective(bot.providerId) : null])).digest('hex') };
+    },
+    prepare: ({ source: original, followups, childId, requestId }) => {
+      const instruction = followups.map(item => item.text).join('\n');
+      if (instruction.length > tasksLib.LIMITS.maxInstruction) throw Object.assign(new Error('补充说明过长，请在原任务中核对并拆分。'), { code: 'TASK_CONTINUATION_TOO_LARGE' });
+      const input = { ...original, id: childId, instanceId: childId, runId: childId, requestId, createdAt: Date.now(),
+        title: '续接：' + String(original.title || '').slice(0, 40), instruction };
+      delete input.desktopArtifact;
+      const child = tasksLib.newTask(input), bot = botById(original.botId);
+      child.prompt = tasksLib.composeDispatchPrompt({ bot, task: child, files: [], ...desktopContextOptions(bot, child) }) +
+        '\n\n上一轮已确认完成，下面内容仅供参考，不要重复执行已完成的操作。\n原任务：' + original.instruction +
+        '\n已确认结果：' + String(original.output || '').slice(0, 12000);
+      return child;
+    },
+  });
+}
+
+function resolveOrganizationParent({ delegatorId, context, terminal = false, conversationId }) {
+  return require('./src/bot-service-parent-origin').resolveParentOrigin({ botId: delegatorId,
+    runId: context.runId, parentTaskId: context.actionTaskId || context.taskId || null, conversationId,
+    board, actionLedger, desktop: desktopSteering,
+    scopeRef: 'personal:' + crypto.createHash('sha256').update(app.getPath('userData')).digest('hex'),
+    readBot: id => store.load()?.bots.find(row => row.id === id),
+    assertCurrent: () => { settingsCommitContext.assertCurrent(); taskOwnerStore.assertCurrent(); desktopOwnerStore.assertCurrent(); },
+    hostOrigin: terminal ? null : { hostId: executionHost.describe().id, screenDriverId: screens.describe().id }, terminal });
+}
+function summaryParentWindow(task) {
+  if (!task.parentRunId) {
+    if (!tasksLib.isSettledTerminal(task) || task.status !== 'done') throw Object.assign(new Error('原任务尚未确认完成'), { code: 'SUMMARY_PARENT_UNCONFIRMED' });
+    return { opensAt: task.createdAt, closesAt: Math.max(task.createdAt + 1, task.endedAt) };
+  }
+  const origin = resolveOrganizationParent({ delegatorId: task.delegatorBotId,
+    context: { runId: task.parentRunId, taskId: task.parentTaskId },
+    conversationId: task.conversationId, terminal: true });
+  const admitted = task.organizationAdmission?.parentOrigin;
+  if (!admitted?.originDigest || admitted.originDigest !== origin.originDigest) {
+    throw Object.assign(new Error('原派单归属已变化或无法核对'), { code: 'SUMMARY_PARENT_UNCONFIRMED' });
+  }
+  return origin.window;
+}
+function summaryOwnerSnapshot(task) {
+  const botId = task.conversationId?.startsWith('chat:') ? task.conversationId.slice(5) : '';
+  const bot = botById(botId);
+  if (!bot || bot.executionLocation === 'node') throw Object.assign(new Error('原会话 Bot 不可用'), { code: 'SUMMARY_OWNER_UNAVAILABLE' });
+  const binding = executorService.binding(botId);
+  return { bot, binding, authorityRevision: currentState.ownerSettingsRevision || 0,
+    cwdIdentity: require('./src/bot-service-contract').digest(store.workDir(botId)),
+    configurationDigest: require('./src/bot-service-contract').digest([binding, bot.permissionRevision || 0,
+      bot.settingsRevision || 0, config.effective(bot.providerId)]) };
+}
+function assertTaskSummary(task) {
+  const summaryLib = require('./src/bot-service-task-summary'), { digest } = require('./src/bot-service-contract');
+  summaryLib.assertSummaryProfile(task);
+  const source = board.get(task.summary.sourceTaskId);
+  if (!source || source.summary || source.conversationId !== task.conversationId) throw Object.assign(new Error('总结来源已变化'), { code: 'SUMMARY_SOURCE_CHANGED' });
+  assertTaskBot(source);
+  for (const member of task.summary.memberRunRefs) {
+    const row = board.get(member.runId);
+    if (!row || row.summary) throw Object.assign(new Error('总结成员已变化'), { code: 'SUMMARY_MEMBER_CHANGED' });
+    assertTaskBot(row);
+  }
+  const current = summaryOwnerSnapshot(source), old = task.summary.authoritySnapshot;
+  if (!old || digest(current.binding) !== digest(old.binding) || current.authorityRevision !== old.authorityRevision ||
+      current.configurationDigest !== old.configurationDigest || digest(summaryParentWindow(source)) !== digest(task.summary.parentWindow))
+    throw Object.assign(new Error('总结授权或执行配置已变化'), { code: 'SUMMARY_AUTHORITY_CHANGED' });
+}
+async function submitTaskSummary(request) {
+  assertExecutionOpen(); settingsCommitContext.assertCurrent();
+  const r = request || {}, original = board.get(r.taskId);
+  if (!original?.acceptedCommand) throw Object.assign(new Error('原任务缺少可核对的受理记录'), { code: 'SUMMARY_ANCHOR_INVALID' });
+  const scopeRef = original.acceptedCommand.scopeRef;
+  const admitted = await require('./src/bot-service-task-summary').admitTaskSummary({
+    host: localBotServiceHost, board, ownerStore: taskOwnerStore, anchorTaskId: r.taskId,
+    requestId: r.requestId, partial: r.partial === true,
+    caller: { actorRef: 'desktop:owner', authorityRef: 'desktop:' + executionHost.describe().id, scopeRef },
+    authorize: task => { assertExecutionOpen(); settingsCommitContext.assertCurrent(); assertTaskBot(task); },
+    parentWindow: summaryParentWindow, getSnapshot: summaryOwnerSnapshot,
+    readDelivery: task => {
+      const botId = task.conversationId?.startsWith('chat:') ? task.conversationId.slice(5) : '';
+      const msg = botById(botId)?.messages?.find(row => row.id === 'msg_' + task.id && row.taskId === task.id && row.taskResultSaved);
+      return msg ? { evidenceRef: 'message:' + msg.id, digest: require('./src/bot-service-contract').digest(msg.text), text: msg.text } : null;
+    },
+    prepare: ({ botId, taskId, selected, prompt }) => {
+      const prepared = dispatchOwnerTask({ botId, instruction: '按已确认回传结果总结这轮工作', title: '工作结果总结', mode: 'text', timeoutMs: 120000 }, taskId, null, { preview: true });
+      if (!prepared.ok) throw Object.assign(new Error(prepared.message), { code: prepared.code });
+      prepared.task.prompt = prompt;
+      delete prepared.task.personalMemoryRevision;
+      return prepared.task;
+    } });
+  return { ok: true, task: tasksLib.publicTask(admitted.task), duplicate: admitted.duplicate, acceptedRunRef: admitted.acceptedRunRef };
+}
+
+let botShortcutService;
+function botShortcuts() {
+  if (botShortcutService) return botShortcutService;
+  botShortcutService = require('./src/bot-shortcuts').createBotShortcuts({
+    getState: () => currentState,
+    assertAllowed: botId => {
+      assertExecutionOpen(); settingsCommitContext.assertCurrent();
+      if (!validBotId(botId) || !botById(botId)) throw Object.assign(new Error('找不到原 Bot'), { code: 'BOT_SHORTCUTS_NOT_FOUND' });
+      if (currentState.botMode === 'space') {
+        const space = currentState.spaces?.find(row => row.id === currentState.activeSpaceId);
+        if (!space?.memberBotIds?.includes(botId)) throw Object.assign(new Error('此 Bot 不属于当前空间'), { code: 'BOT_SHORTCUTS_FORBIDDEN' });
+      }
+    },
+    commitState: next => {
+      assertExecutionOpen(); settingsCommitContext.assertCurrent();
+      const saved = store.save(next);
+      if (saved?.ok) { currentState = next; try { sendWorkbench('state:changed', next); } catch (_) {} }
+      return saved;
+    },
+    pickFiles: async () => {
+      const selected = await dialog.showOpenDialog(win, { title: uiText('固定文件快捷方式', 'Pin file shortcuts'),
+        properties: ['openFile', 'multiSelections'], buttonLabel: uiText('固定到此 Bot', 'Pin to this Bot') });
+      return selected.canceled ? [] : selected.filePaths;
+    },
+    openFile: async file => {
+      if (/\.html?$/i.test(file)) return shell.openExternal(require('node:url').pathToFileURL(file).href);
+      const error = await shell.openPath(file);
+      if (error) throw Object.assign(new Error(error), { code: 'BOT_SHORTCUTS_OPEN_FAILED' });
+    },
+    openUrl: url => shell.openExternal(url),
+  });
+  return botShortcutService;
 }
 
 function registerIpc() {
@@ -6245,7 +6796,9 @@ function registerIpc() {
     describeHarness: id => executorCatalog.describe(id),
     getHarnessCatalog: () => executorCatalog.describeAll(),
     getAgentDetection: () => agentWorkspace?.detected,
-    inspectHealth: bot => runtimeHealth.inspect(botHealthPlan(bot).identity),
+    // Project the current health-centre row. Legacy AgentHealth receipts are
+    // historical only and must never be reused as a current positive.
+    inspectHealth: bot => projectBotHealthReceipt(currentBotHealthRow(bot)),
     // Read existing saved observations only: no _ensure, scan, or refresh.
     getWorkspaceSnapshot: () => agentWorkspace?.workspace.snapshot(),
     contextForAgent: id => agentWorkspace?.workspace.contextKey(id),
@@ -6256,20 +6809,26 @@ function registerIpc() {
   // Health history (trend/incidents) and provider·model route views for the
   // health center 2.0 tabs. Read-only projections; identities never carry raw
   // credentials and unprobed models report unknown rather than a guess.
-  handle('bot-health:history', (_event, input) => {
+  handle('bot-health:history', async (_event, input) => {
     if (!botHealthHistory) return { ok: false, message: '健康历史尚未初始化' };
     const query = input && typeof input === 'object' ? input : {};
     const botId = typeof query.botId === 'string' ? query.botId : '';
-    if (!validBotId(botId) || !(currentState.bots || []).some((bot) => bot && bot.id === botId)) {
-      return { ok: false, message: '缺少或无效的 botId' };
-    }
-    const layers = ['binding', 'harness', 'model'];
-    const out = { ok: true, at: Date.now(), warning: botHealthHistory.warning || '', layers: {} };
-    for (const layer of layers) {
+    if (!validBotId(botId)) return { ok: false, message: '缺少或无效的 botId' };
+    const row = (await buildBotHealthRows()).find(value => value.id === botId);
+    if (!row) return { ok: false, message: '找不到这个 Bot' };
+    if (Object.hasOwn(query, 'identityKey') && query.identityKey !== row.identityKey)
+      return { ok: false, code: 'HEALTH_TARGET_CHANGED', message: '当前身份已变化，请刷新后查看。' };
+    const source = typeof query.source === 'string' ? query.source : '';
+    if (source && !['manual', 'scheduled', 'proactive', 'traffic', 'unknown'].includes(source))
+      return { ok: false, message: '无效的健康历史来源。' };
+    const out = { ok: true, at: Date.now(), identityKey: row.identityKey, warning: botHealthHistory.warning || '', layers: {} };
+    for (const layer of ['binding', 'harness', 'model']) {
+      const scope = { modelIdentityKey: layerIdentityKey(row, layer), ...(source ? { source } : {}),
+        ...(Number.isFinite(query.from) ? { from: query.from } : {}), ...(Number.isFinite(query.to) ? { to: query.to } : {}) };
       out.layers[layer] = {
-        trend: botHealthHistory.trend(botId, layer, { hours: Number.isFinite(query.hours) ? query.hours : 72 }),
-        summary: botHealthHistory.summary(botId, layer),
-        incidents: botHealthHistory.incidents(botId, layer).slice(-5),
+        trend: botHealthHistory.trend(botId, layer, { ...scope, hours: Number.isFinite(query.hours) ? query.hours : 72 }),
+        summary: botHealthHistory.summary(botId, layer, scope),
+        incidents: botHealthHistory.incidents(botId, layer, scope).slice(-5),
       };
     }
     return out;
@@ -6299,8 +6858,8 @@ function registerIpc() {
       bots: agentProjection({
         rows,
         now: Date.now(),
-        history: (botId, layer) => ({
-          summary: botHealthHistory.summary(botId, layer),
+        history: (botId, layer, scope) => ({
+          summary: botHealthHistory.summary(botId, layer, scope),
         }),
       }),
     };
@@ -6313,28 +6872,8 @@ function registerIpc() {
     const rows = await buildBotHealthRows();
     const targets = requested ? rows.filter((row) => row.id === requested) : rows;
     if (requested && !targets.length) return { ok: false, message: '找不到这个 Bot' };
-    const incidentList = (botId) => {
-      const all = [];
-      for (const layer of ['binding', 'harness', 'model']) {
-        for (const incident of botHealthHistory.incidents(botId, layer)) all.push({ ...incident, layer });
-      }
-      return all.sort((a, b) => a.startedAt - b.startedAt).slice(-20);
-    };
     const results = targets.map((row) => {
-      const modelSummary = botHealthHistory.summary(row.id, 'model');
-      const partnerId = row.usage && row.usage.topPartner && row.usage.topPartner.botId;
-      const evaluated = botSuggestions.evaluateBot({
-        bot: { id: row.id, name: row.name },
-        health: row,
-        usage: row.usage,
-        personality: row.personality,
-        history: {
-          model: modelSummary,
-          incidents: incidentList(row.id),
-          partnerIncidents: partnerId && validBotId(partnerId) ? incidentList(partnerId) : [],
-        },
-        now: Date.now(),
-      }, { cooldowns: botSuggestionCooldowns });
+      const evaluated = evaluateBotHealthSuggestions(row, rows);
       return {
         botId: row.id,
         name: row.name,
@@ -6345,20 +6884,9 @@ function registerIpc() {
     });
     return { ok: true, at: Date.now(), bots: results };
   });
-  handle('bot-health:suggestion-adopt', (_event, input) => {
-    const query = input && typeof input === 'object' ? input : {};
-    const botId = typeof query.botId === 'string' ? query.botId : '';
-    const intentId = typeof query.intentId === 'string' ? query.intentId : '';
-    if (!validBotId(botId) || !botSuggestions.INTENTS.includes(intentId)) {
-      return { ok: false, message: '无效的采纳参数' };
-    }
-    botSuggestionCooldowns.set(botId + ':' + intentId, Date.now());
-    try {
-      const entries = Object.fromEntries([...botSuggestionCooldowns.entries()].slice(-500));
-      writeJson(path.join(app.getPath('userData'), 'bot-health-suggestions.json'), { version: 1, cooldowns: entries });
-    } catch (_) {}
-    return { ok: true, at: Date.now() };
-  });
+  handle('bot-health:suggestion-action', (_event, input) => actOnBotHealthSuggestion(input));
+  // Compatibility alias remains a persisted mute of an exact current finding.
+  handle('bot-health:suggestion-adopt', (_event, input) => actOnBotHealthSuggestion({ ...input, kind: 'snooze' }));
   // Auto-probe scheduler. Disabled by default; enabling it is the explicit
   // user approval to make small real model requests on a fixed cadence.
   handle('bot-health:scheduler-state', () => botHealthScheduler
@@ -6374,10 +6902,15 @@ function registerIpc() {
     const rows = await buildBotHealthRows();
     return { ok: true, at: Date.now(), warning: botHealthCenter.warning || '', rows };
   });
-  handle('bot-health:check', (_event, input) => {
+  handle('bot-health:check', async (_event, input) => {
     const botId = typeof input === 'string' ? input : String(input?.botId || '');
-    const force = Boolean(input && typeof input === 'object' && input.force === true);
-    return trackExecution(checkBotHealth(botId, { force }));
+    return runManualBotHealthCheck(botId, input);
+  });
+  handle('bot-health:check-batch-end', (_event, input) => {
+    const batchId = typeof input === 'string' ? input : input?.batchId;
+    if (typeof batchId !== 'string' || !/^[a-zA-Z0-9_.:-]{1,128}$/.test(batchId)) return { ok: false, message: '无效的健康检测批次。' };
+    botHealthCenter?.endBatch(batchId);
+    return { ok: true };
   });
 
   handle('agents:reset-session', async (_e, botId) => {
@@ -6399,70 +6932,20 @@ function registerIpc() {
   });
 
   /* ---------- 派单：常驻调度层 → 执行层 ---------- */
-  handle('task:dispatch', (_e, req) => {
-    const r = req || {};
-    if (typeof executorService !== 'undefined' && executorService && r.botId && !isNodeBot(r.botId)) {
-      const bot = botById(r.botId);
-      if (bot && !/^agui:/.test(bot.executorBinding?.executorId || bot.harness || '')) {
-        const rawAgentId = r.agentId === 'bound:api' ? '' : String(r.agentId || (bot.agent && bot.agent.id) || '');
-        const apiTarget = !rawAgentId;
-        let needSwitch = false;
-        let targetExecutorId = '';
-        let targetTransport = undefined;
-        let targetModel = '';
-        try {
-          const binding = executorService.binding(bot.id);
-          if (apiTarget) {
-            const current = currentApiDispatch(bot);
-            targetExecutorId = current.driver.id;
-            targetModel = bot.model || current.api.model || '';
-            if (binding.executorId !== targetExecutorId) needSwitch = true;
-          } else {
-            const spec = agents.getSpec(rawAgentId);
-            if (spec) {
-              targetExecutorId = 'agent:' + spec.id;
-              targetTransport = r.transport || (bot.agent?.id === spec.id ? bot.agent?.transport : '') || spec.defaultTransport || (spec.cli ? 'cli' : 'acp');
-              targetModel = bot.agent && bot.agent.id === spec.id ? (bot.agent.model || '') : '';
-              if (binding.executorId !== targetExecutorId || binding.transport !== targetTransport || (binding.model || '') !== targetModel) {
-                needSwitch = true;
-              }
-            }
-          }
-        } catch (_) { needSwitch = false; }
-        if (needSwitch && targetExecutorId) {
-          return (async () => {
-            try {
-              let inspected = executorService.inspect(bot.id);
-              if (inspected?.state?.status === 'unknown' && inspected.state.reason === 'ABORTED' && !inspected.busy) {
-                await executorService.resolveUnknown({
-                  botId: bot.id,
-                  runId: inspected.state.runId,
-                  expectedRevision: inspected.binding.revision,
-                  confirmed: true,
-                  note: '派单切换执行器前自动收尾前序已取消回合'
-                });
-                inspected = executorService.inspect(bot.id);
-              }
-              await settingsCommitContext.run({ assertAuthorized() {} }, () =>
-                executorService.switch({
-                  botId: bot.id,
-                  requestId: 'task_switch_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
-                  expectedRevision: inspected.binding.revision,
-                  executorId: targetExecutorId,
-                  ...(targetTransport ? { transport: targetTransport } : {}),
-                  model: targetModel
-                })
-              );
-              sendWorkbench('state:changed', currentState);
-            } catch (err) {
-              return { ok: false, code: err.code || 'EXECUTOR_SWITCH_FAILED', message: err.message || '无法切换到所选派单执行器' };
-            }
-            return dispatchOwnerTask(req);
-          })();
-        }
-      }
-    }
-    return dispatchOwnerTask(req);
+  // Dispatch uses the Bot's existing binding. It cannot switch executors or
+  // acknowledge an unknown prior run as a side effect of submitting a task.
+  for (const [channel, method] of Object.entries({
+    'bot-shortcuts:list': 'list', 'bot-shortcuts:add-files': 'addFiles', 'bot-shortcuts:add-url': 'addUrl',
+    'bot-shortcuts:rename': 'rename', 'bot-shortcuts:remove': 'remove', 'bot-shortcuts:open': 'open',
+  })) handle(channel, async (_event, input) => {
+    try { return await botShortcuts()[method](input); }
+    catch (error) { return { ok: false, code: error.code || 'BOT_SHORTCUTS_FAILED', message: error.message }; }
+  });
+
+  handle('task:dispatch', (_e, req) => submitOwnerTask(req));
+  handle('task:summarize', async (_e, req) => {
+    try { return await submitTaskSummary(req); }
+    catch (error) { return { ok: false, code: error.code || 'SUMMARY_FAILED', message: error.message, ...(error.acceptance ? { acceptance: error.acceptance } : {}) }; }
   });
 
   handle('task:list', (_e, botId) => ({
@@ -6476,11 +6959,21 @@ function registerIpc() {
     bots:currentState.bots, tasks:board.list()
   }));
 
-  handle('task:cancel', (_e, id) => {
-    const taskId = String(id || '');
-    if (readOnlyRemoteTask(taskId)) return { ok: false, code: 'REMOTE_TASK_READ_ONLY', message: '这是节点任务的只读视图，请在原入口管理任务' };
-    if (supervisor?.stopTask(taskId)) return { ok: true, task: tasksLib.publicTask(board.get(taskId)) };
-    return board.cancel(taskId);
+  handle('task:cancel', (_e, request) => {
+    try {
+      assertExecutionOpen(); settingsCommitContext.assertCurrent(); taskOwnerStore.assertCurrent();
+      const input = request && typeof request === 'object' ? request : { id: request };
+      const taskId = String(input.id || '');
+      if (readOnlyRemoteTask(taskId)) return { ok: false, code: 'REMOTE_TASK_READ_ONLY', message: '这是节点任务的只读视图，请在原入口管理任务' };
+      const task = board.get(taskId);
+      if (!task) return { ok: false, code: 'TASK_NOT_FOUND', message: '没有这个任务' };
+      if (input.conversationId !== undefined && task.conversationId !== input.conversationId)
+        throw Object.assign(new Error('任务不属于原会话'), { code: 'TASK_CONVERSATION_MISMATCH' });
+      if (supervisor?.stopTask(taskId)) return { ok: true, task: tasksLib.publicTask(board.get(taskId)) };
+      const commandId = 'cancel:' + taskId;
+      return board.cancel(taskId, { commandId, inputDigest: require('./src/bot-service-contract').digest({ taskId,
+        runId: task.runId || task.id, generation: task.acceptedCommand?.acceptedRunRef.generation || 0, commandId }) });
+    } catch (error) { return { ok: false, code: error.code || 'TASK_CANCEL_FAILED', message: error.message }; }
   });
 
   handle('task:reveal', (_e, id) => {
@@ -8075,6 +8568,9 @@ function scheduleStartupSplash() {
       center: true,
       backgroundColor: nativeTheme.shouldUseDarkColors ? '#161719' : '#f5f5f6',
       webPreferences: {
+        // The splash can open during profile archival. Its Chromium storage
+        // must stay out of the default session's on-disk profile.
+        partition: 'openbot-startup-splash',
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
@@ -8270,7 +8766,10 @@ app.whenReady().then(async () => {
   if (!ownsInstanceLock) return;
   scheduleStartupSplash();
   app.on('before-quit', dismissStartupSplash);
-  try { recoverProfileTransaction(app.getPath('userData')); }
+  try {
+    const preflight = preflightUnifiedProfile({ home: app.getPath('userData') });
+    if (preflight.recoveryAllowed) recoverProfileTransaction(app.getPath('userData'));
+  }
   catch (_) {
     profileWriteBlocked = true;
     dismissStartupSplash();
@@ -8280,9 +8779,14 @@ app.whenReady().then(async () => {
   }
   unifiedProfileStartupFence = true;
   try {
-    await prepareUnifiedProfile({ home: app.getPath('userData'),
+    await prepareUnifiedProfile({ home: app.getPath('userData'), upgradeOwnerStores: true,
       onProgress: reportStartupProgress,
       isBoundaryHeld: () => ownsInstanceLock && unifiedProfileStartupFence && !store && !shutdownStarted });
+    const { createProfileOwnerStore } = require('./src/profile-owner-integrity');
+    taskOwnerStore = createProfileOwnerStore({ home: app.getPath('userData'), owner: 'taskboard', file: 'tasks.json',
+      validate: value => !!value && value.version === 1 && Array.isArray(value.tasks) });
+    desktopOwnerStore = createProfileOwnerStore({ home: app.getPath('userData'), owner: 'desktop-steering', file: 'desktop-steering/desktop-steering.json' });
+    taskOwnerStore.assertCurrent(); desktopOwnerStore.assertCurrent();
     reportStartupProgress({ phase: 'checking', title: '准备界面', detail: '检查工作空间与版本状态' });
     await prepareWorkspacePlanReset({ home: app.getPath('userData'), requireExternalBackup: true,
       isBoundaryHeld: () => ownsInstanceLock && unifiedProfileStartupFence && !store && !shutdownStarted });
@@ -8400,7 +8904,8 @@ app.whenReady().then(async () => {
     notice.show();
   } });
   personalOwnerServices(); // Rebind durable owner reminder authority before queue recovery.
-  desktopSteering = new DesktopSteering({ dir: path.join(app.getPath('userData'), 'desktop-steering'),
+  localBotServiceHost = require('./src/bot-service-local-host').createLocalBotServiceHost();
+  desktopSteering = new DesktopSteering({ dir: path.join(app.getPath('userData'), 'desktop-steering'), ownerStore: desktopOwnerStore,
     onEvent: receipt => sendWorkbench('desktop:steering', receipt) });
   desktopSteering.ready().then(() => {
     const snapshot = desktopSteering.snapshot();
@@ -8418,7 +8923,9 @@ app.whenReady().then(async () => {
     const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
     botSuggestionCooldowns = new Map(Object.entries(saved.value.cooldowns || {})
       .filter(([, at]) => Number.isFinite(at) && at >= cutoff));
-  } catch (_) { botSuggestionCooldowns = new Map(); }
+    botSuggestionActions = new Map(Object.entries(saved.value.actions || {})
+      .filter(([, value]) => value && Number.isFinite(value.at) && value.at >= cutoff && typeof value.revision === 'string'));
+  } catch (_) { botSuggestionCooldowns = new Map(); botSuggestionActions = new Map(); }
   botHealthScheduler = new BotHealthScheduler({
     dir: app.getPath('userData'),
     listBots: async () => (profileWriteBlocked || executionClosing ? [] : buildBotHealthRows()),
@@ -8426,11 +8933,14 @@ app.whenReady().then(async () => {
       if (profileWriteBlocked || executionClosing) {
         throw Object.assign(new Error('应用正在退出或资料只读，自动检测已停止'), { code: 'EXECUTION_CLOSED' });
       }
-      return checkBotHealth(item.botId, {
+      return trackExecution(managedBotHealthProbe(item.botId, {
         force: false, source: item.source, triggerReason: item.triggerReason,
-      });
+        batchId: item.batchId, requestBoundary: item.requestBoundary,
+      }));
     },
+    endBatch: batchId => botHealthCenter?.endBatch(batchId),
   });
+  await botHealthScheduler.ready;
   if (botHealthScheduler.warning) console.warn(botHealthScheduler.warning);
   let prev;
   try { prev = store.load(); }
@@ -8475,8 +8985,10 @@ app.whenReady().then(async () => {
         (task.status === 'running' || task.remoteCancelPending || ['sending', 'unknown'].includes(task.remoteSubmission))),
     closeSessions: async (id, { operation } = {}) => {
       const keys = agentRuntime.sessionKeys();
-      for (const key of keys) if (sessionBotId(key) === id) await agentRuntime.reset(key);
-      await codexHomeRuntime?.resetBot(id, { preserveIdle: operation === 'resolve' });
+      for (const key of keys) if (sessionBotId(key) === id) await agentRuntime.drainSession(key);
+      // This callback only drains execution. Session destruction belongs to
+      // the explicit reset/remove paths, never failure or cancel cleanup.
+      await codexHomeRuntime?.resetBot(id, { preserveReceipts: true });
       await superterminalManager?.disposeBot(id);
     },
     reviewOutcome: (botId, request) => desktopSteering.reviewInterrupted(botId, request.runId),
@@ -8671,43 +9183,13 @@ app.whenReady().then(async () => {
           catch (error) { console.warn('[benchmark] 任务验收状态未记录：' + (error.code || error.message)); }
         });
       }
-      if (extra && extra.final && (superbotEnabled() || (typeof superbotSubscriptions !== 'undefined' && superbotSubscriptions))) {
-        // Super 模式续接：直通任务的排队补充说明在任务终结后生成续接任务（仅本机执行器且任务正常完成）。
-        (typeof setImmediate === 'function' ? setImmediate : fn => Promise.resolve().then(fn))(() => {
-          try {
-            const convId = 'chat:' + currentState.primaryBotId;
-            const entry = superbotSubs().get(convId);
-            if (!entry || entry.taskId !== task.id) return;
-            if (!superbotEnabled() || task.status !== 'done' || task.completionStatus === 'unknown') {
-              superbotSubs().unsubscribe(convId, task.id);
-              return;
-            }
-            const followups = board.drainFollowups(task.id);
-            superbotSubs().unsubscribe(convId, task.id);
-            if (!followups.length) return;
-            if (task.executorKind === 'remote' || task.executorKind === 'agui' || task.transport === 'node') {
-              if (win && !win.isDestroyed()) win.webContents.send('task:update', { task: tasksLib.publicTask({ ...task, followups, status: task.status }) });
-              return;
-            }
-            const targetBot = botById(task.botId);
-            const fullTask = board.get(task.id) || task;
-            const continuation = tasksLib.newTask({ botId: task.botId, botName: task.botName,
-              title: '续接：' + String(task.title || '').slice(0, 40), instruction: followups.map(f => f.text).join('\n'),
-              executorKind: fullTask.executorKind, apiExecution: fullTask.apiExecution,
-              agentId: task.agentId, agentName: task.agentName, model: task.model, transport: task.transport,
-              cwd: fullTask.cwd || (targetBot && store?.ensureWork ? store.ensureWork(targetBot.id) : ''),
-              dispatchSource: 'user', hostId: task.hostId, timeoutMs: task.timeoutMs });
-            continuation.runId = continuation.id;
-            if (targetBot) {
-              continuation.prompt = tasksLib.composeDispatchPrompt({ bot: targetBot, task: continuation, files: [], ...desktopContextOptions(targetBot, continuation) });
-              try { continuation.personalMemoryRevision = require('./src/personal-memory').personalMemoryRevision(targetBot.memory, targetBot.id); } catch (_) { continuation.personalMemoryRevision = 0; }
-            } else {
-              continuation.prompt = continuation.instruction;
-            }
-            board.enqueue(continuation);
-            superbotSubs().subscribe(convId, { botId: task.botId, taskId: continuation.id, subscribedAt: Date.now() });
-          } catch (_) {}
-        });
+      if (extra?.final && !board.get(task.id)?.summary && superbotEnabled()) {
+        setImmediate(() => continueTaskFollowups(task.id).catch(error => {
+          board.lastError = error.message;
+          if (win && !win.isDestroyed()) win.webContents.send('task:update', {
+            task: tasksLib.publicTask(board.get(task.id) || task),
+            continuationError: { code: error.code || 'TASK_CONTINUATION_UNCONFIRMED', message: error.message } });
+        }));
       }
       if (extra?.final && supervisor) supervisor.notify(payload.task || task);
       try {
@@ -8740,14 +9222,28 @@ app.whenReady().then(async () => {
       } else if (binding.executorId !== 'agent:' + task.agentId || binding.transport !== task.transport || binding.model !== (task.model || '')) {
         throw Object.assign(new Error('任务执行器与当前绑定不一致'), { code: 'EXECUTOR_BINDING_CHANGED' });
       }
-      return trackExecution(executorService.run(taskOrigin.options(task, ctx.signal), lease =>
+      try {
+        const settled = await trackExecution(executorService.run({ ...taskOrigin.options(task, ctx.signal), ...(task.executionBudget ? { budget: task.executionBudget } : {}) }, lease =>
         executorDispatch.withLease(lease, async () => {
+          if (!task.summary && task.acceptedCommand?.scopeRef?.includes(':organization:')) {
+            assertTaskBot(task); lease.guard();
+            if (task.cwd !== store.workDir(task.botId)) throw Object.assign(new Error('Task workspace changed'), { code: 'WORKSPACE_IDENTITY_CHANGED' });
+            store.ensureWork(task.botId);
+          }
           stampTaskExecution(task, lease, () => board.save());
           board.notify(tasksLib.publicTask(task));
           const result = await runLocalQueuedTask(task, { ...ctx, signal: lease.signal, trackDependency: lease.trackDependency });
           lease.guard();
           return stageExecutorTaskResult(task, result, { save: () => board.save(), maxOutput: board.limits.maxOutput });
         })));
+        attachTaskNativeTerminal(task, executorService.inspect(task.botId), settled, { save: () => board.save() });
+        return settled;
+      } catch (error) {
+        if (error.taskTerminalSaveUnknown) { board.acceptanceUncertain = true; board.lastError = error.message; }
+        try { attachTaskNativeTerminal(task, executorService.inspect(task.botId), error, { rejected: true, save: () => board.save() }); }
+        catch (saveError) { error.completionStatus = 'unknown'; board.acceptanceUncertain = true; board.lastError = saveError.message; }
+        throw error;
+      }
     }
   });
   board.load(readTasks());
@@ -8801,16 +9297,29 @@ app.whenReady().then(async () => {
   // Transport can be restored; execution authority is always connected explicitly.
   cloudOnboarding.restore().catch(()=>{});
   desktopTools = new DesktopTools({ store, screens, executionHost, board, hub, supervisionAuthority,
+    getExecutorBinding: id => executorService.binding(id),
+    botServiceAdmission: { host: localBotServiceHost, ownerStore: taskOwnerStore,
+      resolveParent: resolveOrganizationParent,
+      scopeRef: 'personal:' + crypto.createHash('sha256').update(app.getPath('userData')).digest('hex'),
+      authorityRef: 'desktop:' + executionHost.describe().id,
+      authorize: () => { assertExecutionOpen(); settingsCommitContext.assertCurrent(); },
+      getSnapshot: id => {
+        const live = botById(id);
+        if (!live) throw Object.assign(new Error('Bot removed'), { code: 'BOT_REMOVED' });
+        const binding = executorService.binding(id);
+        const configuration = [live.agent, require('./src/bot-service-organization-admission').executionBindingIdentity(binding), live.workspaceBinding, live.workspaceInstanceId,
+          live.workspaceInstanceRevision, live.settingsRevision, live.permissionRevision, live.harness,
+          live.model, live.providerId, live.persona, live.skills, live.memory, live.toolsEnabled,
+          live.containerEnabled, live.desktopEnabled, live.executionLocation, live.nodeHostId,
+          !live.agent && !/^agui:/.test(binding.executorId) ? config.effective(live.providerId) : null];
+        return { bot: live, binding, authorityRevision: currentState.ownerSettingsRevision || 0,
+          cwdIdentity: crypto.createHash('sha256').update(store.workDir(id)).digest('hex'),
+          configurationDigest: crypto.createHash('sha256').update(JSON.stringify(configuration)).digest('hex') };
+      } },
     validateSupervisionDispatch:(token,req,ctx,owner)=>supervisionAuthority.consumeDispatch(token,req,ctx,owner), getState: () => currentState,
     assertStateCompatibility: next => assertOrgWorkspaceCompatibility(app.getPath('userData'), next),
     prepareApiDispatch, beforeBrowserEnqueue, remoteDispatch: dispatchRemote,
-    onTaskDispatched: async (task) => {
-      try {
-        if (typeof superbotEnabled === 'function' && superbotEnabled() && typeof superbotSubs === 'function' && currentState?.primaryBotId && task?.id) {
-          superbotSubs().subscribe('chat:' + currentState.primaryBotId, { botId: task.botId, taskId: task.id, subscribedAt: Date.now() });
-        }
-      } catch (_) {}
-    },
+    onTaskDispatched: async () => { if (superbotEnabled()) superbotSubs(); },
     presentFile: (botId, name) => {
       const bot = botById(botId);
       const resolved = fileViewerLib.resolveSpaceFile(store, botId, name);
@@ -8839,16 +9348,7 @@ app.whenReady().then(async () => {
           binding: { executorId, transport, model, generation } };
       },
       canRetryReadOnly: task => executorService.canRetryReadOnly(taskOrigin.options(task)),
-      dispatch: (req, ctx, owner) => {
-        const task = desktopTools.dispatch(req, ctx, owner);
-        try {
-          // 直通订阅：仅当派单者是主 Bot 且 Super 模式开启时登记；失败不影响派单。
-          if (superbotEnabled() && owner && ctx && ctx.botId === currentState.primaryBotId) {
-            superbotSubs().subscribe('chat:' + ctx.botId, { botId: task.botId, taskId: task.id, subscribedAt: Date.now() });
-          }
-        } catch (_) {}
-        return task;
-      },
+      dispatch: (req, ctx, owner) => desktopTools.dispatch(req, ctx, owner),
       changed: mission => {
         sendWorkbench('supervision:update', mission);
         if (['complete', 'needs_user'].includes(mission.status)) notifyAttention(mission.status === 'complete' ? 'completed' : 'blocked', mission.supervisorBotId, mission.id);
@@ -9062,6 +9562,7 @@ app.on('before-quit', (event) => {
   if (shutdownStarted) return;
   shutdownStarted = true;
   executionClosing = true;
+  botHealthScheduler?.stopManual();
   botHealthScheduler?.stop();
   dshHubProtocol?.dispose();
   if (win && !win.isDestroyed()) invalidateDshHubOwner(win.webContents, win.webContents.id);
@@ -9088,11 +9589,15 @@ app.on('before-quit', (event) => {
   healthChecks.forEach((controller) => controller.abort());
   // 正在跑的执行层任务：进程跟着退出，状态留给下次启动标成「中断」
   (async () => {
+    const botServiceCleanup = localBotServiceHost && localBotServiceHost.close();
+    botServiceCleanup?.catch(() => {});
     const steeringCleanup = desktopSteering && desktopSteering.close();
     // Capture can take time to drain; retain steering failures for the later
     // aggregate without allowing an early rejection to become unhandled.
     steeringCleanup?.catch(() => {});
     try {
+      const admissionClose = await botServiceCleanup;
+      if (admissionClose && !admissionClose.ok) throw Object.assign(new Error('BotService受理尚未排空'), { code: 'BOT_SERVICE_DRAIN_FAILED' });
       await sidebarSuggestionsClosed;
       await hardwareCleanup;
       await appDemoHost?.close();
@@ -9158,7 +9663,12 @@ app.on('before-quit', (event) => {
         return;
       }
     }
-    const cleanup = [replySpeechCleanup, hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), cliBridge && cliBridge.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
+    const healthProbeCleanup = botHealthScheduler && (async () => {
+      await botHealthScheduler.whenDrained();
+      const receipt = botHealthScheduler.stop();
+      if (receipt.ok === false) throw Object.assign(new Error('健康检测关闭状态尚未持久保存'), { code: 'HEALTH_PROBE_CLOSE_UNCONFIRMED' });
+    })();
+    const cleanup = [healthProbeCleanup, replySpeechCleanup, hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), cliBridge && cliBridge.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(),
       closeCodexWarmRuntime(),
       platformAccountClient && platformAccountClient.close(), nodeRouteManager && nodeRouteManager.close(),personalOwnerServicesHost && personalOwnerServicesHost.close(), credentialBrokerHost && credentialBrokerHost.close(), credentialBrokerTunnel && credentialBrokerTunnel.close(),
@@ -9222,6 +9732,7 @@ app.on('before-quit', (event) => {
         detail: '原资料与失败记录已保留；请检查磁盘空间或目录后再次退出。\n' + error.message, buttons: ['知道了'] });
       return;
     }
+    await botHealthScheduler?.dispose();
     shutdownComplete = true;
     app.quit();
   })().catch((e) => {

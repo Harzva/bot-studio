@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('assert');
-const { providerViews, harnessViews, agentProjection } = require('../src/bot-health-views');
+const { providerViews, harnessViews, agentProjection, latencyBand, layerIdentityKey } = require('../src/bot-health-views');
 
 const profiles = [
   { id: 'good', name: 'Good API', model: 'unused-model', hasKey: true, baseUrl: 'https://secret.example/v1', apiKeyMasked: 'sk-…' },
@@ -108,7 +108,7 @@ results.push(check('agentProjection exposes health only and omits credentials, t
   }];
   const projected = agentProjection({
     rows, now: 1500,
-    history: () => ({ summary: { samples24h: 8, availability24h: 0.875, availability72h: 0.9, latencyP95Ms24h: 650 } }),
+    history: () => ({ summary: { identityKey: 'a'.repeat(64), identityScope: 'selected_identity', samples24h: 8, availability24h: 0.875, availability72h: 0.9, latencyP95Ms24h: 650 } }),
   });
   assert.equal(projected.length, 1);
   assert.equal(projected[0].dispatchHint, 'caution');
@@ -133,6 +133,58 @@ results.push(check('agentProjection marks stale and unprobed model as recheck, n
   assert.equal(projected[0].stale, true);
   assert.equal(projected[0].dispatchHint, 'recheck');
   assert.equal(projected[0].layers.model.latencyBand, 'unknown');
+}));
+
+results.push(check('HC07 null, empty strings and booleans never turn into fast latency', () => {
+  for (const value of [null, undefined, '', '0', false, true, NaN, -1]) assert.equal(latencyBand(value), 'unknown');
+  assert.equal(latencyBand(0), 'fast');
+}));
+
+results.push(check('HC07 agent projection scopes every layer and rejects old-identity aggregates', () => {
+  const seen = [];
+  const projected = agentProjection({
+    rows: [{ id: 'scoped', identityKey: 'new-model', layerIdentityKeys: { binding: 'binding-rev-2', harness: 'harness-rev-2' },
+      layers: { bot: { status: 'healthy' }, harness: { status: 'unhealthy' }, model: { status: 'healthy' } } }],
+    history: (botId, layer, scope) => {
+      seen.push([botId, layer, scope]);
+      return { summary: { identityKey: 'old-model', identityScope: 'selected_identity', samples24h: 50, availability24h: 1, latencyP95Ms24h: null } };
+    },
+  });
+  assert.deepEqual(seen.map((entry) => entry[2].modelIdentityKey), ['binding-rev-2', 'harness-rev-2', 'new-model']);
+  assert.equal(projected[0].layers.model.availability24h, null);
+  assert.equal(projected[0].layers.model.samples24h, 0);
+  assert.equal(projected[0].layers.model.latencyBand, 'unknown');
+  assert.equal(projected[0].dispatchHint, 'blocked');
+  assert.equal(projected[0].dispatchAuthority, 'owner_only');
+  assert(projected[0].blockingReasons.includes('harness_unhealthy'));
+}));
+
+results.push(check('owner unknown and missing evidence never become a dispatch grant', () => {
+  const projected = agentProjection({ rows: [{ id: 'owner-unknown', execution: { unknownOutcome: true },
+    layers: { bot: { status: 'healthy' }, harness: { status: 'healthy' }, model: { status: 'healthy' } } }] });
+  assert.equal(projected[0].dispatchHint, 'blocked');
+  assert(projected[0].blockingReasons.includes('execution_unknown'));
+}));
+
+results.push(check('H1 review: missing binding/Harness identities do not inherit model history', () => {
+  const row = { id: 'missing-layer-identity', identityKey: 'current-model',
+    layers: { bot: { status: 'healthy' }, harness: { status: 'healthy' }, model: { status: 'healthy' } } };
+  assert.equal(layerIdentityKey(row, 'binding'), '');
+  assert.equal(layerIdentityKey(row, 'harness'), '');
+  assert.equal(layerIdentityKey(row, 'model'), 'current-model');
+  const projected = agentProjection({ rows: [row], history: () => ({ summary: {
+    identityKey: 'current-model', identityScope: 'selected_identity', samples24h: 8, availability24h: 1,
+  } }) });
+  assert.equal(projected[0].layers.binding.availability24h, null);
+  assert.equal(projected[0].layers.harness.availability24h, null);
+  assert.equal(projected[0].layers.model.availability24h, 1);
+}));
+
+results.push(check('H1 review: an explicitly empty layer identity remains empty', () => {
+  const row = { identityKey: 'current-model', layerIdentityKeys: { binding: '', harness: '' },
+    layers: { bot: { identityKey: 'old-binding' }, harness: { identityKey: 'old-harness' } } };
+  assert.equal(layerIdentityKey(row, 'binding'), '');
+  assert.equal(layerIdentityKey(row, 'harness'), '');
 }));
 
 if (results.includes(false)) process.exitCode = 1;

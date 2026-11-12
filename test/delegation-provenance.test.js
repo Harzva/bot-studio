@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const vm = require('vm');
+const crypto = require('node:crypto');
 const { createRequire } = require('module');
 const mainRequire = createRequire(path.join(__dirname, '../main.js'));
 const personalMemory = require('../src/personal-memory');
@@ -15,6 +16,8 @@ const { readJson, writeJson } = require('../src/persistence');
 const { DesktopTools } = require('../src/desktop-tools');
 const { runToolLoop } = require('../src/tools');
 const { assertWorkspaceDispatch, hasWorkspaceBinding } = require('../src/agent-workspace-binding');
+const { createLocalBotServiceHost } = require('../src/bot-service-local-host');
+const { createProfileOwnerStore } = require('../src/profile-owner-integrity');
 
 const mainSource = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 const provenanceKeys = ['dispatchSource', 'delegatorBotId', 'delegatorBotName'];
@@ -22,19 +25,21 @@ const provenance = task => Object.fromEntries(provenanceKeys.filter(key => Objec
 const request = extra => ({ botId: 'primary', title: '本地测试', instruction: '整理本地测试资料', ...extra });
 
 // Execute the real main-process persistence and IPC bodies without Electron.
-function persistence(dir) {
+function persistence(dir, taskOwnerStore) {
   const start = mainSource.indexOf('\nfunction tasksFile()');
   const end = mainSource.indexOf('\nfunction taskResultFile(', start);
   assert(start >= 0 && end > start);
   return vm.runInNewContext(mainSource.slice(start, end) + '\n({ readTasks, writeTasks });', {
     app: { getPath: () => dir }, path, fs, readJson, writeJson, console, require: mainRequire,
-    supervisionTaskIntegrity: { reliable: false, missing: true }
+    supervisionTaskIntegrity: { reliable: false, missing: true }, taskOwnerStore
   }, { timeout: 1000 });
 }
 
 function dispatchHandler(fixture) {
   const start = mainSource.indexOf("  handle('task:dispatch',");
-  const end = mainSource.indexOf("\n  handle('task:list',", start);
+  // The dispatch handler ends at the next registered IPC handler. Keep this
+  // boundary structural so inserting another handler does not execute it here.
+  const end = mainSource.indexOf('\n  handle(', start + 1);
   const browserStart = mainSource.indexOf('\nfunction beforeBrowserEnqueue(');
   const browserEnd = mainSource.indexOf('\nfunction assertScreenTarget(', browserStart);
   assert(start >= 0 && end > start);
@@ -49,7 +54,12 @@ function dispatchHandler(fixture) {
     require: mainRequire, delegation: require('../src/delegation'), assertWorkspaceDispatch, hasWorkspaceBinding,
     assertExecutionOpen() {},
     handle(name, callback) { assert.equal(name, 'task:dispatch'); handler = callback; },
+    executorService: { binding: id => require('../src/executor-catalog').executorBindingFromBot(fixture.state.bots.find(bot => bot.id === id)) },
     currentState: fixture.state, store: fixture.store, board: fixture.board, agents, tasksLib: tasks,
+    botById: id => fixture.state.bots.find(bot => bot.id === id) || null,
+    localBotServiceHost: fixture.localHost, taskOwnerStore: fixture.ownerStore,
+    config: { effective: () => ({ model: 'fixture-model' }) }, settingsCommitContext: { assertCurrent() {} },
+    superbotEnabled: () => false, superbotSubs: () => {}, crypto, app: { getPath: () => fixture.dir },
     botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process,
     desktopRuntimeInfo: { runtimeId: 'runtime_owned_dispatch_provenance', platform: process.platform },
     executionHost: { requireCapability() {}, describe: () => ({ id: 'local_test' }) },
@@ -59,7 +69,9 @@ function dispatchHandler(fixture) {
 }
 
 async function run() {
-  const results = [], dirs = [];
+  const results = [], dirs = [], hosts = [];
+  const ownerStoreFor = dir => createProfileOwnerStore({ home: dir, owner: 'taskboard', file: 'tasks.json',
+    validate: value => !!value && value.version === 1 && Array.isArray(value.tasks) });
   const fresh = () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-delegation-provenance-'));
     dirs.push(dir);
@@ -67,15 +79,19 @@ async function run() {
       { id: 'primary', name: '主调度', agent: { id: 'codex' }, persona: 'PRIVATE_PERSONA', messages: [] },
       { id: 'worker', name: '执行员', agent: { id: 'codex' }, messages: [] }
     ] };
-    const store = new Store(dir), disk = persistence(dir);
+    const ownerStore = ownerStoreFor(dir);
+    const store = new Store(dir), disk = persistence(dir, ownerStore);
     assert.equal(store.save(state).ok, true);
     const board = new tasks.TaskBoard({ persist: disk.writeTasks });
+    board.load(disk.readTasks());
+    const localHost = createLocalBotServiceHost();
+    hosts.push(localHost);
     const runtime = new DesktopTools({ getState: () => state, store, board, changed() {} });
-    const fixture = { dir, state, store, disk, board, runtime };
+    const fixture = { dir, state, store, disk, board, runtime, ownerStore, localHost };
     fixture.dispatch = dispatchHandler(fixture);
     fixture.deps = () => runtime.depsFor('primary', new Map(), new Set());
     fixture.cold = () => {
-      const coldDisk = persistence(dir), board = new tasks.TaskBoard({ persist: coldDisk.writeTasks });
+      const coldDisk = persistence(dir, ownerStoreFor(dir)), board = new tasks.TaskBoard({ persist: coldDisk.writeTasks });
       board.load(coldDisk.readTasks());
       return board;
     };
@@ -187,14 +203,14 @@ async function run() {
       assert.equal(value.dispatchApprovalId, 'approval_human');
     });
 
-    await check('真实 UI IPC 白名单固定 user 并忽略伪造来源、关联和私密请求字段', () => {
+    await check('真实 UI IPC 白名单固定 user 并忽略伪造来源、关联和私密请求字段', async () => {
       const f = fresh(), req = request({ botId: 'worker' });
       f.state.bots[1].memory = personalMemory.applyPersonalMemory(f.state.bots[1].memory, 'worker', { profile: 'current host memory', expectedRevision: 0 });
       assert.equal(f.store.save(f.state).ok, true);
       for (const key of [...provenanceKeys, 'parentRunId', 'parentTaskId', 'dispatchApprovalId', 'sourceRunId', 'parentActionTaskId', 'prompt', 'key', 'persona', 'personalMemoryRevision']) {
         Object.defineProperty(req, key, { enumerable: true, get() { throw new Error('IPC 不应读取：' + key); } });
       }
-      const result = f.dispatch({}, req);
+      const result = await f.dispatch({}, req);
       assert.equal(result.ok, true);
       assert.deepEqual(provenance(result.task), { dispatchSource: 'user' });
       const raw = f.board.get(result.task.id);
@@ -206,7 +222,7 @@ async function run() {
     });
 
     await check('主进程真实持久化函数保存 user/Bot 来源，冷启动继续公开相同 provenance', async () => {
-      const f = fresh(), user = f.dispatch({}, request()).task;
+      const f = fresh(), user = (await f.dispatch({}, request())).task;
       const bot = await f.deps().dispatch(request({ botId: 'worker' }), { runId: 'run_parent', actionTaskId: 'action_parent', approvalId: 'approval_parent' });
       const stored = JSON.parse(fs.readFileSync(path.join(f.dir, 'tasks.json'), 'utf8')).tasks;
       assert.deepEqual(provenance(stored.find(t => t.id === user.id)), provenance(user));
@@ -239,7 +255,10 @@ async function run() {
       assert.equal(recovered.parentRunId, 'run_legacy'); assert.equal(recovered.parentTaskId, 'action_legacy');
       assert.equal(recovered.dispatchApprovalId, 'approval_legacy');
     });
-  } finally { dirs.forEach(dir => fs.rmSync(dir, { recursive: true, force: true })); }
+  } finally {
+    for (const host of hosts) { try { await host.close(); } catch (_) {} }
+    dirs.forEach(dir => fs.rmSync(dir, { recursive: true, force: true }));
+  }
   return results;
 }
 

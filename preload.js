@@ -121,10 +121,13 @@ contextBridge.exposeInMainWorld('grokbot', {
   botHealthAgentProjection: () => ipcRenderer.invoke('bot-health:agent-projection'),
   botHealthSuggestions: (input) => ipcRenderer.invoke('bot-health:suggestions', input || {}),
   botHealthSuggestionAdopt: (input) => ipcRenderer.invoke('bot-health:suggestion-adopt', input || {}),
+  botHealthSuggestionAction: (input) => ipcRenderer.invoke('bot-health:suggestion-action', input || {}),
+  botHealthCheckBatchEnd: (input) => ipcRenderer.invoke('bot-health:check-batch-end', input || {}),
   botHealthSchedulerState: () => ipcRenderer.invoke('bot-health:scheduler-state'),
   botHealthSchedulerConfigure: (input) => ipcRenderer.invoke('bot-health:scheduler-configure', input || {}),
   botHealthCheck: (botId, options) => ipcRenderer.invoke('bot-health:check', {
     botId, force: Boolean(options && options.force === true),
+    ...(typeof options?.batchId === 'string' ? { batchId: options.batchId } : {}),
   }),
   temporaryBotEnter: input => ipcRenderer.invoke('temporary-bots:enter', input),
   temporaryBotLeave: input => ipcRenderer.invoke('temporary-bots:leave', input),
@@ -290,7 +293,14 @@ contextBridge.exposeInMainWorld('grokbot', {
   dispatchTask: (req) => ipcRenderer.invoke('task:dispatch', req),
   listTasks: (botId) => ipcRenderer.invoke('task:list', botId),
   botExchange: (request) => ipcRenderer.invoke('bot:exchange', request),
+  listBotShortcuts: input => ipcRenderer.invoke('bot-shortcuts:list', input),
+  addBotShortcutFiles: input => ipcRenderer.invoke('bot-shortcuts:add-files', input),
+  addBotShortcutUrl: input => ipcRenderer.invoke('bot-shortcuts:add-url', input),
+  renameBotShortcut: input => ipcRenderer.invoke('bot-shortcuts:rename', input),
+  removeBotShortcut: input => ipcRenderer.invoke('bot-shortcuts:remove', input),
+  openBotShortcut: input => ipcRenderer.invoke('bot-shortcuts:open', input),
   cancelTask: (id) => ipcRenderer.invoke('task:cancel', id),
+  summarizeTasks: (request) => ipcRenderer.invoke('task:summarize', request),
   revealTask: (id) => ipcRenderer.invoke('task:reveal', id),
 
   // 云上节点：把机器人放到自己的服务器上跑 24 小时，多端连同一个节点

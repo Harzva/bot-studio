@@ -91,7 +91,7 @@ test('every advertised chat typography pair persists through the shared store an
       const result = await f.owner.settingsAction({ actionId: 'appearance.chat-typography', args });
       assert.equal(result.committed, true); assert.equal(result.readbackAction, 'appearance.read');
       assert.equal(result.readback.chatFont, chatFont); assert.equal(result.readback.chatFontSize, chatFontSize);
-      assert.deepEqual(JSON.parse(fs.readFileSync(f.appearance.file)), { schema: 1, theme: 'dark', language: 'en', ...args });
+      assert.deepEqual(JSON.parse(fs.readFileSync(f.appearance.file)), { schema: 1, theme: 'dark', language: 'en', ...args, sidebarAvatarSize: 'medium' });
       const reopened = new Appearance(f.home, { themeSource: 'system' }, { systemLocale: 'zh-CN' }).view();
       assert.equal(reopened.chatFont, chatFont); assert.equal(reopened.chatFontSize, chatFontSize);
       assert.equal(reopened.theme, 'dark'); assert.equal(reopened.activeLanguage, 'en');

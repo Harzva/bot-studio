@@ -15,7 +15,7 @@ function fixture(t, provided = {}) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   const start = source.indexOf('\nfunction workbenchTasks('), end = source.indexOf('\nfunction assertScreenTarget(', start);
-  const ipcStart = source.indexOf("  handle('task:list',"), ipcEnd = source.indexOf("  handle('llm:chat',", ipcStart);
+  const ipcStart = source.indexOf("  handle('task:list',"), ipcEnd = source.indexOf('  const capturePluginOperation =', ipcStart);
   assert(start > 0 && end > start && ipcStart > end && ipcEnd > ipcStart);
   const local = provided.board ? provided.board.list() : [{ id: 'local_task', botId: 'local_bot', title: 'Owned local task', status: 'queued', output: '' }];
   const state = { bots: [{ id: 'local_bot' }, { id: 'node_bot', executionLocation: 'node', nodeHostId: 'owned_host' }] };
@@ -34,6 +34,8 @@ function fixture(t, provided = {}) {
     workspace() { throw Error('projection must not open a supervision workspace'); } });
   t.after(() => supervisor.close());
   const globals = {
+    assertExecutionOpen() {}, settingsCommitContext: { assertCurrent() {} }, taskOwnerStore: { assertCurrent() {} },
+    require: id => { assert.equal(id, './src/bot-service-contract'); return { digest: value => require('../src/bot-service-contract').digest(JSON.parse(JSON.stringify(value))) }; },
     remoteTaskProjection: new RemoteTaskProjection(), currentState: state, tasksLib, supervisor: null,
     remoteExecution: { status: () => connection },
     board, supervisor,

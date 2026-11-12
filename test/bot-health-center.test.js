@@ -134,7 +134,7 @@ async function run() {
     });
     assert.equal(receipt.layers.bot.score, 100);
     assert.equal(receipt.layers.harness.score, 100);
-    assert.equal(receipt.layers.model.score, 20);
+    assert.equal(receipt.layers.model.score, 31);
     assert.equal(receipt.layers.model.status, 'unhealthy');
     assert.equal(receipt.status, 'unhealthy');
     assert.equal(receipt.bottleneck, 'model');
@@ -150,7 +150,7 @@ async function run() {
     assert(reread.checks.every((row) => !JSON.stringify(row).includes(KEY)));
   });
 
-  await check('健康中心：429 后冷却 60 秒，批量复用结果，强制重试才再次请求', async (dir) => {
+  await check('健康中心：429 后冷却 60 秒，force不能提前重试', async (dir) => {
     let now = 1000;
     const center = new BotHealthCenter(dir, { now: () => now });
     const error = Object.assign(new Error('rate limited'), { code: 'API_ERROR', status: 429 });
@@ -158,24 +158,24 @@ async function run() {
     const first = await center.check(BOT, {
       identity: IDENTITY, chat, wiring: WIRING, binding: BINDING,
     });
-    assert.equal(first.layers.model.score, 20);
+    assert.equal(first.layers.model.score, 31);
     assert.equal(first.status, 'unhealthy');
     assert.equal(first.restUntil, 61000);
     assert.equal(first.cooling, true);
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 1);
 
     const skipped = await center.check(BOT, {
       identity: IDENTITY, chat, wiring: WIRING, binding: BINDING,
     });
     assert.equal(skipped.skipped, true);
     assert.equal(skipped.cooling, true);
-    assert.equal(calls.length, 2, 'bulk checks must not spend another request during rest');
+    assert.equal(calls.length, 1, 'bulk checks must not spend another request during rest');
 
     const forced = await center.check(BOT, {
       identity: IDENTITY, chat, wiring: WIRING, binding: BINDING, force: true,
     });
     assert.equal(forced.cooling, true);
-    assert.equal(calls.length, 4, 'an explicit retry bypasses rest');
+    assert.equal(calls.length, 1, 'force is not authority to bypass rest');
 
     const reread = new BotHealthCenter(dir, { now: () => now }).rows([BOT], describeApi)[0];
     assert.equal(reread.restUntil, 61000);
@@ -198,6 +198,108 @@ async function run() {
     assert.equal(rows[0].sharedWith, 2);
     assert.equal(rows[1].sharedWith, 2);
     assert.equal(rows[0].layers.model.score, 100);
+  });
+
+  await check('共享模型缓存和批次不共享binding/wiring/tools要求，落盘仅模型证据', async (dir) => {
+    const center = new BotHealthCenter(dir);
+    const { chat, calls } = chatFixture({ tool: 'missing' });
+    const [a, b] = await Promise.all([
+      center.check(BOT, { identity: IDENTITY, chat, batchId: 'one', binding: { ok: false }, wiring: WIRING }),
+      center.check({ ...BOT, toolsEnabled: false }, { identity: IDENTITY, chat, batchId: 'one', binding: BINDING,
+        wiring: { ok: false, detailCode: 'owner_unknown' } }),
+    ]);
+    assert.equal(a.layers.bot.status, 'unhealthy');
+    assert.equal(b.layers.bot.status, 'healthy');
+    assert.equal(a.layers.harness.status, 'healthy');
+    assert.equal(b.layers.harness.status, 'unhealthy');
+    assert.equal(a.layers.model.status, 'unhealthy');
+    assert.equal(b.layers.model.status, 'degraded');
+    const [later] = await Promise.all([
+      center.check({ ...BOT, id: 'bot_c' }, { identity: IDENTITY, chat, batchId: 'one', binding: BINDING, wiring: WIRING }),
+      center.check({ ...BOT, id: 'bot_d' }, { identity: IDENTITY, chat, batchId: 'one', binding: BINDING, wiring: WIRING }),
+    ]);
+    assert.equal(later.layers.bot.status, 'healthy');
+    assert.equal(calls.length, 2, 'later wave in one batch reuses probes');
+    assert.equal(later.shared, true);
+    const stored = Object.values(JSON.parse(fs.readFileSync(center.file)).receipts)[0];
+    assert.deepEqual(stored.checks.map((r) => r.id), ['config', 'hello', 'tools']);
+    center.endBatch('one');
+    await center.check(BOT, { identity: IDENTITY, chat, batchId: 'two', binding: BINDING, wiring: WIRING });
+    assert.equal(calls.length, 4);
+  });
+
+  await check('批次加入别批inflight后仍记住模型证据供第二波复用', async (dir) => {
+    const center = new BotHealthCenter(dir);
+    const { chat, calls } = chatFixture();
+    const a = center.check(BOT, { identity: IDENTITY, chat, batchId: 'a' });
+    const b = center.check(BOT, { identity: IDENTITY, chat, batchId: 'b' });
+    await Promise.all([a, b]);
+    await center.check(BOT, { identity: IDENTITY, chat, batchId: 'b' });
+    assert.equal(calls.length, 2);
+    center.endBatch('a'); center.endBatch('b');
+  });
+
+  await check('hello拒绝/认证/服务错误均不发tools，保留HTTP状态', async (dir) => {
+    const center = new BotHealthCenter(dir);
+    for (const status of [401, 429, 503]) {
+      const { chat, calls } = chatFixture({ throwOn: Object.assign(new Error('upstream'), { code: 'API_ERROR', status }) });
+      const result = await center.check(BOT, { identity: { ...IDENTITY, model: 'fixture-' + status }, chat, force: true });
+      assert.equal(calls.length, 1);
+      assert.equal(result.checks.find((r) => r.id === 'hello').httpStatus, status);
+      assert.equal(result.checks.find((r) => r.id === 'tools').detailCode, 'hello_not_passed');
+    }
+  });
+
+  await check('cooldown缓存也登记batch，跨retry时刻同批后续波次不再请求', async (dir) => {
+    let now = 1000;
+    const center = new BotHealthCenter(dir, { now: () => now });
+    const { chat, calls } = chatFixture({ throwOn: Object.assign(new Error('rate'), { code: 'API_ERROR', status: 429 }) });
+    await center.check(BOT, { identity: IDENTITY, chat, batchId: 'prior' }); center.endBatch('prior');
+    const first = await center.check(BOT, { identity: IDENTITY, chat, batchId: 'same' });
+    assert.equal(first.skipped, true); now = 61001;
+    const second = await center.check(BOT, { identity: IDENTITY, chat, batchId: 'same', force: true });
+    assert.equal(second.shared, true); assert.equal(calls.length, 1);
+    center.endBatch('same');
+    await center.check(BOT, { identity: IDENTITY, chat, batchId: 'next' });
+    assert.equal(calls.length, 2, 'new batch may retry only after restUntil');
+  });
+
+  await check('401/403同identity即使force和TTL过期仍只读旧失败，新凭据允许重探', async (dir) => {
+    let now = 1000;
+    const center = new BotHealthCenter(dir, { now: () => now, ttlMs: 100 });
+    for (const status of [401, 403]) {
+      const identity = { ...IDENTITY, model: 'auth-' + status };
+      const { chat, calls } = chatFixture({ throwOn: Object.assign(new Error('auth'), { code: 'API_ERROR', status }) });
+      await center.check(BOT, { identity, chat, batchId: 'prior-' + status }); now += 1000;
+      const reused = await new BotHealthCenter(dir, { now: () => now }).check(BOT, { identity, chat, force: true, batchId: 'again-' + status });
+      assert.equal(reused.retryBlocked, 'authentication_identity_unchanged');
+      assert.equal(reused.skipped, true); assert.equal(calls.length, 1);
+      await center.check(BOT, { identity: { ...identity, apiKey: 'rotated-fixture-key' }, chat });
+      assert.equal(calls.length, 2);
+    }
+  });
+
+  await check('429/503保留Retry-After秒、日期或duration，force不越过过期receipt的冷却', async (dir) => {
+    let now = Date.UTC(2026, 10, 12, 12);
+    for (const [index, meta] of [
+      { headers: { 'Retry-After': '120' } },
+      { headers: { 'retry-after': new Date(now + 180000).toUTCString() } },
+      { retryAfterMs: 240000, retryAfter: 120 },
+    ].entries()) {
+      const identity = { ...IDENTITY, model: 'retry-' + index };
+      const center = new BotHealthCenter(dir, { now: () => now, ttlMs: 100 });
+      const error = Object.assign(new Error('rate'), { code: 'API_ERROR', status: index === 1 ? 503 : 429 }, meta);
+      const { chat, calls } = chatFixture({ throwOn: error });
+      const first = await center.check(BOT, { identity, chat });
+      assert.equal(first.restUntil - now, [120000, 180000, 240000][index]);
+      const retryAt = first.restUntil; now += 101;
+      const cached = await new BotHealthCenter(dir, { now: () => now }).check(BOT, { identity, chat, force: true });
+      assert.equal(cached.skipped, true); assert.equal(calls.length, 1);
+      now = retryAt;
+      await center.check(BOT, { identity, chat, force: true }); assert.equal(calls.length, 2);
+      // Keep the date-based case independent of the preceding clock advance.
+      now = Date.UTC(2026, 10, 12, 12);
+    }
   });
 
   await check('健康中心：未配置凭据时模型层为 0，且不再请求模型', async (dir) => {

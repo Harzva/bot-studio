@@ -6,14 +6,43 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
 const { _electron: electron } = require('playwright-core');
 
 const root = path.resolve(__dirname, '..');
-const out = process.env.OPENBOT_HEALTH_EVIDENCE || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-health-evidence-'));
-const DATA_ROOT = process.env.OPENBOT_HEALTH_DATA_ROOT || path.join(out, 'data');
-fs.mkdirSync(DATA_ROOT, { recursive: true });
-const data = fs.mkdtempSync(path.join(DATA_ROOT, 'openbot-health-data-'));
-fs.mkdirSync(out, { recursive: true });
+const options = {}, argv = process.argv.slice(2);
+for (let i = 0; i < argv.length; i++) {
+  const key = argv[i];
+  assert(['--app', '--expected-asar', '--expected-source'].includes(key) && !Object.hasOwn(options, key), 'Unknown or duplicate option: ' + key);
+  assert(argv[i + 1] && !argv[i + 1].startsWith('--'), 'Missing value for ' + key);
+  options[key] = argv[++i];
+}
+const sha = value => crypto.createHash('sha256').update(value).digest('hex');
+const candidate = options['--app'] ? fs.realpathSync(options['--app']) : null;
+let asar, executable;
+if (candidate) {
+  assert.match(candidate, /^\/Volumes\/SanDisk\/OpenBot\/build-runs\/build\.[\w-]+\/output\/OpenBot-darwin-arm64\/OpenBot\.app$/);
+  for (const key of ['--expected-asar', '--expected-source']) assert.match(options[key] || '', /^[a-f0-9]{64}$/);
+  asar = path.join(candidate, 'Contents/Resources/app.asar');
+  executable = path.join(candidate, 'Contents/MacOS/OpenBot');
+  assert.equal(sha(fs.readFileSync(asar)), options['--expected-asar'], 'ASAR digest mismatch');
+  assert.equal(require('../src/build-fingerprint').fingerprint().sourceSha256, options['--expected-source'], 'Source tree digest mismatch');
+} else {
+  assert.equal(Object.keys(options).length, 0, 'Digests require --app');
+  executable = require('electron');
+}
+const volume = execFileSync('/usr/sbin/diskutil', ['info', '-plist', '/Volumes/SanDisk']);
+const volumeField = field => execFileSync('/usr/bin/plutil', ['-extract', field, 'raw', '-o', '-', '-'], { input: volume, encoding: 'utf8' }).trim();
+assert.equal(volumeField('VolumeUUID'), 'D7B5671D-0661-4446-8AEF-08F7345F662B');
+assert.equal(volumeField('FilesystemType'), 'apfs'); assert.equal(volumeField('MountPoint'), '/Volumes/SanDisk');
+fs.accessSync('/Volumes/SanDisk', fs.constants.W_OK);
+const space = fs.statfsSync('/Volumes/SanDisk'); assert(space.bavail * space.bsize >= 10 * 1024 ** 3);
+const outputRoot = '/Volumes/SanDisk/OpenBot/upgrade-execution-20261112-01a1ce33/health-driver';
+fs.mkdirSync(outputRoot, { recursive: true }); assert.equal(fs.realpathSync(outputRoot), outputRoot);
+const out = fs.mkdtempSync(path.join(outputRoot, 'run-')); fs.chmodSync(out, 0o700);
+const data = path.join(out, 'data'), home = path.join(out, 'home'), scratch = path.join(out, 'tmp');
+for (const dir of [data, home, scratch]) fs.mkdirSync(dir, { mode: 0o700 });
 
 const GOOD_KEY = 'sk-health-good-1234567890';
 const GOOD_TWIN_KEY = 'sk-health-good-1234567890';
@@ -22,6 +51,18 @@ const RATE_KEY = 'sk-health-rate-1234567890';
 const providerCalls = new Map();
 const checks = [];
 const errors = [];
+const report = { schema: 'openbot.health-app/1', ok: false,
+  mode: candidate ? 'packaged-local-provider-fixture' : 'development-local-provider-fixture',
+  candidate, expectedAsar: options['--expected-asar'] || null, expectedSource: options['--expected-source'] || null,
+  source: root, out, data, home, scratch, checks, errors, launches: [], teardowns: [], failures: [],
+  limitations: ['Local synthetic HTTP provider; no real provider or real remote node is exercised.',
+    'Mock Keychain is isolated test state and does not validate production TCC or credentials.'] };
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+function save() {
+  report.providerCalls = Object.fromEntries([...providerCalls].map(([key, value]) => [key === 'Bearer ' + GOOD_KEY ? 'good' : key === 'Bearer ' + RATE_KEY ? 'rate' : 'bad', value]));
+  report.screenshots = fs.readdirSync(out).filter(name => name.endsWith('.png')).map(name => ({ file: path.join(out, name), sha256: sha(fs.readFileSync(path.join(out, name))) }));
+  fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
+}
 let app;
 let page;
 let server;
@@ -30,6 +71,7 @@ let port = 0;
 function check(name, value) {
   assert.ok(value, name);
   checks.push(name);
+  save();
   console.log('PASS ' + name);
 }
 
@@ -188,20 +230,76 @@ function writeState() {
 }
 
 async function launch() {
-  const env = { ...process.env, OPENBOT_USERDATA: data };
-  delete env.ELECTRON_RUN_AS_NODE;
-  delete env.NODE_OPTIONS;
-  app = await electron.launch({ executablePath: require('electron'), args: [root], cwd: root, env, timeout: 45000 });
+  const env = { HOME: home, USERPROFILE: home, TMPDIR: scratch, OPENBOT_USERDATA: data,
+    OPENBOT_ACCOUNT_URL: '', PATH: [path.dirname(fs.realpathSync(process.execPath)), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'),
+    LANG: 'zh_CN.UTF-8', LC_ALL: 'zh_CN.UTF-8' };
+  if (candidate) assert.equal(sha(fs.readFileSync(asar)), options['--expected-asar']);
+  app = await electron.launch({ executablePath: executable, args: candidate ? ['--use-mock-keychain'] : [root, '--use-mock-keychain'], cwd: root, env, timeout: 60000 });
+  app.process().stdout?.on('data', () => {}); app.process().stderr?.on('data', () => {});
+  const renderer = path.join(asar || root, 'renderer/index.html');
   for (let index = 0; index < 240 && !page; index += 1) {
-    page = app.windows().find((candidate) => /\/index\.html$/.test(candidate.url()));
+    page = app.windows().find((candidatePage) => {
+      try { const url = new URL(candidatePage.url()); return url.protocol === 'file:' && decodeURIComponent(url.pathname) === renderer; }
+      catch (_) { return false; }
+    });
     if (!page) await new Promise((resolve) => setTimeout(resolve, 500));
   }
   if (!page) throw new Error('main window did not appear');
   page.on('pageerror', (error) => { errors.push(error.message); console.error('PAGEERROR', error.message, '\n', error.stack || ''); });
   await page.waitForSelector('#bot-header .hd-name', { timeout: 180000 });
   const win = await app.browserWindow(page);
-  await win.evaluate((handle) => handle.setSize(1440, 940));
+  await win.evaluate((handle) => { handle.setSize(1440, 940); handle.setFocusable(false); handle.showInactive(); });
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  const identity = await app.evaluate(({ app }) => ({ pid: process.pid, packaged: app.isPackaged, executable: process.execPath,
+    appPath: app.getAppPath(), userData: app.getPath('userData'), home: process.env.HOME,
+    osHome: process.getBuiltinModule('node:os').homedir(), version: app.getVersion() }));
+  assert.equal(identity.pid, app.process().pid); assert.equal(identity.packaged, !!candidate);
+  assert.equal(fs.realpathSync(identity.executable), fs.realpathSync(executable));
+  assert.equal(identity.appPath, asar || root); assert.equal(identity.userData, data);
+  assert.equal(identity.home, home); assert.equal(identity.osHome, home);
+  if (candidate) {
+    const info = await page.evaluate(() => window.grokbot.info());
+    identity.asarSha256 = sha(fs.readFileSync(asar)); identity.sourceSha256 = info.runtime.build.sourceSha256;
+    assert.equal(identity.asarSha256, options['--expected-asar']); assert.equal(identity.sourceSha256, options['--expected-source']);
+    const files = execFileSync('/usr/sbin/lsof', ['-p', String(identity.pid), '-Fn'], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }).split('\n');
+    assert(files.includes('n' + asar), 'Owned main process must hold the expected ASAR'); identity.actualOpenAsar = asar;
+  }
+  report.launches.push(identity); save();
+}
+
+async function close() {
+  if (!app) return;
+  const closing = app, child = closing.process(), entry = { pid: child.pid, graceful: false, processSignalSent: false };
+  report.teardowns.push(entry);
+  const exited = new Promise(resolve => child.exitCode !== null || child.signalCode !== null
+    ? resolve({ code: child.exitCode, signal: child.signalCode }) : child.once('exit', (code, signal) => resolve({ code, signal })));
+  const file = path.join(out, 'quit-' + child.pid + '.jsonl');
+  try {
+    assert.equal(require('playwright-core/package.json').version, '1.62.1');
+    const impl = closing._connection?.toImpl?.(closing), nodeSocket = impl?._nodeConnection?._transport?._ws;
+    const browserSocket = impl?._browserContext?._browser?._connection?._transport?._ws;
+    assert.equal(typeof nodeSocket?.terminate, 'function'); assert.equal(typeof browserSocket?.terminate, 'function');
+    await closing.evaluate(({ app }, file) => {
+      const fs = process.getBuiltinModule('node:fs'), inspector = process.getBuiltinModule('node:inspector');
+      for (const event of ['before-quit', 'will-quit', 'quit']) app.on(event, (_event, code) =>
+        fs.appendFileSync(file, JSON.stringify({ event, code: code ?? null, at: Date.now() }) + '\n'));
+      setTimeout(() => { inspector.close(); app.quit(); }, 500);
+    }, file);
+    nodeSocket.terminate();
+    const deadline = Date.now() + 45000;
+    while (!(fs.existsSync(file) && fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(JSON.parse).some(row => row.event === 'quit'))) {
+      assert(Date.now() < deadline, 'Timed out waiting for actual quit event'); await delay(80);
+    }
+    browserSocket.terminate();
+    let timer; entry.exit = await Promise.race([exited, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Owned app did not quit')), 45000); timer.unref(); })]).finally(() => clearTimeout(timer));
+    assert.deepEqual(entry.exit, { code: 0, signal: null }); entry.lifecycle = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(JSON.parse);
+    for (const event of ['before-quit', 'will-quit', 'quit']) assert(entry.lifecycle.some(row => row.event === event));
+    entry.graceful = true; await closing.close();
+  } catch (error) {
+    entry.failure = error.message;
+    if (child.exitCode === null && child.signalCode === null) { entry.processSignalSent = true; child.kill('SIGKILL'); entry.failureCleanup = await exited; }
+    throw error;
+  } finally { app = null; page = null; save(); }
 }
 
 async function openHealth() {
@@ -222,12 +320,14 @@ async function layerScore(botId, id) {
 async function waitForSettled() {
   await page.waitForFunction(() => {
     const cards = [...document.querySelectorAll('.ob-health-card')];
-    return cards.length > 0 && cards.every((card) => card.dataset.status !== 'checking') &&
+    const runAll = document.querySelector('#ob-health-run-all');
+    return runAll && !runAll.disabled && cards.length > 0 && cards.every((card) => card.dataset.status !== 'checking') &&
       cards.some((card) => card.dataset.overall === 'healthy' || card.dataset.overall === 'unhealthy');
   }, null, { timeout: 120000 });
 }
 
 (async () => {
+  console.log('EVIDENCE ' + out); save();
   assert.equal(GOOD_KEY, GOOD_TWIN_KEY);
   await startProvider();
   writeState();
@@ -356,9 +456,11 @@ async function waitForSettled() {
   check('健康 Bot 的 Bot 层是 100', await layerScore('health_ok', 'bot') === '100');
   check('健康 Bot 的 Harness 层是 100', await layerScore('health_ok', 'harness') === '100');
   check('健康 Bot 的模型层是 100', await layerScore('health_ok', 'model') === '100');
-  check('坏凭据只把模型层降到 20', await layerScore('health_bad', 'model') === '20'
+  // Unknown/skipped tool checks no longer count as failures in the denominator:
+  // config=20 passes and hello=45 fails, so the measured model score is 31.
+  check('坏凭据只影响模型层，未执行的工具检查不计失败', await layerScore('health_bad', 'model') === '31'
     && await layerScore('health_bad', 'harness') === '100' && await layerScore('health_bad', 'bot') === '100');
-  check('限流只把模型层降到 20', await layerScore('health_rate', 'model') === '20'
+  check('限流只影响模型层，未执行的工具检查不计失败', await layerScore('health_rate', 'model') === '31'
     && await layerScore('health_rate', 'harness') === '100');
   check('未配置凭据把模型层降到 0', await layerScore('health_empty', 'model') === '0');
   check('CLI 执行器是未验证而不是 0 分', await layerScore('health_cli', 'harness') === '—'
@@ -435,13 +537,13 @@ async function waitForSettled() {
   const rateCalls = providerCalls.get('Bearer ' + RATE_KEY) || 0;
   const goodCalls = providerCalls.get('Bearer ' + GOOD_KEY) || 0;
   check('共享配置只发一轮模型请求', goodCalls === 2);
-  check('限流 Bot 本轮只发 2 次请求', rateCalls === 2);
+  check('限流 Bot 只发一次请求并停止重试', rateCalls === 1);
   await page.click('#ob-health-run-all');
   await page.waitForTimeout(1500);
   check('批量检测跳过冷却中的配置', (providerCalls.get('Bearer ' + RATE_KEY) || 0) === rateCalls);
   await rowOf('health_rate').locator('.ob-health-card-run').click();
   await page.waitForTimeout(900);
-  check('单个 Bot 可强制重试', (providerCalls.get('Bearer ' + RATE_KEY) || 0) === rateCalls + 2);
+  check('单个 Bot 手动重试仍遵守供应商冷却', (providerCalls.get('Bearer ' + RATE_KEY) || 0) === rateCalls);
 
   // ---- Health Center 2.0: Harness / provider·model tabs. ----
   await page.click('.ob-health-tab[data-tab="harness"]');
@@ -485,13 +587,15 @@ async function waitForSettled() {
   await page.waitForSelector('[data-suggestions-for="health_ok"] .ob-health-suggestion');
   check('Bot 详情展示 72 小时健康趋势且样本不足时明确说明',
     await page.locator('[data-trend-for="health_ok"] .ob-health-spark').count() === 3
-    && (await page.locator('[data-trend-for="health_ok"]').innerText()).includes('采样'));
-  check('Bot 详情展示规则引擎建议卡片并支持显式采纳',
+    && (await page.locator('[data-trend-for="health_ok"]').innerText()).includes('数据不足')
+    && (await page.locator('[data-trend-for="health_ok"]').innerText()).includes('保留事件'));
+  check('Bot 详情展示规则引擎建议卡片并支持显式静音',
     await page.locator('[data-suggestions-for="health_ok"] .ob-health-suggestion').count() >= 1);
   await page.click('[data-suggestions-for="health_ok"] .ob-health-adopt');
-  check('点击采纳后按钮变为已采纳且不可重复提交',
+  await page.waitForFunction(() => document.querySelector('[data-suggestions-for="health_ok"] .ob-health-adopt')?.textContent.includes('已静音'));
+  check('点击静音后显示已静音且不冒充已处理',
     await page.locator('[data-suggestions-for="health_ok"] .ob-health-adopt').isDisabled()
-    && (await page.locator('[data-suggestions-for="health_ok"] .ob-health-adopt').innerText()).includes('已采纳'));
+    && (await page.locator('[data-suggestions-for="health_ok"] .ob-health-adopt').innerText()).includes('已静音'));
   await page.screenshot({ path: path.join(out, 'health-detail-trend-suggestions-light.png') });
   await page.click('.ob-health-sort[data-sort="tokens"]');
   await page.screenshot({ path: path.join(out, 'health-tokens-sort-light.png') });
@@ -662,14 +766,61 @@ async function waitForSettled() {
   await page.keyboard.press('Escape');
 
   check('页面无脚本错误', errors.length === 0);
-  console.log('EVIDENCE ' + out);
-  await app.close();
+  await page.click('#app-rail #btn-rail-health');
+  await page.waitForSelector('#ob-health-dialog:not([hidden])');
+  await (await app.browserWindow(page)).evaluate(win => { win.setMinimumSize(320, 480); win.setSize(390, 844); });
+  await page.waitForTimeout(250);
+  check('390px 健康中心弹窗保持在视口内', await page.locator('#ob-health-dialog').evaluate(node => {
+    const rect = node.getBoundingClientRect(); return rect.left >= 0 && rect.right <= window.innerWidth + 1;
+  }));
+  check('390px 操作栏所有按钮完整位于弹窗内', await page.locator('#ob-health-dialog .ob-health-actions').evaluate(node => {
+    const win = node.closest('.ob-health-window').getBoundingClientRect();
+    return [...node.querySelectorAll('button')].every(button => {
+      const rect = button.getBoundingClientRect(); return rect.left >= win.left && rect.right <= win.right;
+    });
+  }));
+  await page.screenshot({ path: path.join(out, 'health-narrow-light.png') });
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await page.screenshot({ path: path.join(out, 'health-narrow-dark.png') });
+  const narrowCard = page.locator('#ob-health-dialog .ob-health-card').first();
+  await narrowCard.scrollIntoViewIfNeeded();
+  check('390px 向下滚动可完整到达首张Bot卡片', await narrowCard.evaluate(node => {
+    const rect = node.getBoundingClientRect(), win = node.closest('.ob-health-window').getBoundingClientRect();
+    return rect.top >= win.top && rect.bottom <= win.bottom && rect.left >= win.left && rect.right <= win.right;
+  }));
+  await page.screenshot({ path: path.join(out, 'health-narrow-scrolled-dark.png') });
+  const finalSnapshot = await page.evaluate(() => window.grokbot.botHealthSnapshot()); report.finalHealth = finalSnapshot;
+  check('远端Harness保持远端未检测，不能显示本机程序检测证据',
+    finalSnapshot.rows.find(row => row.id === 'health_remote')?.layers.harness.detailCode === 'remote_unprobed');
+  const finalScheduler = await page.evaluate(() => window.grokbot.botHealthSchedulerState()); report.finalScheduler = finalScheduler;
+  const actualRequests = [...providerCalls.values()].reduce((a, b) => a + b, 0);
+  check('持久请求计量与本地HTTP实际收到数一致，无预留或未知遗留',
+    finalScheduler.spentToday === actualRequests && finalScheduler.requestsToday === actualRequests &&
+    finalScheduler.reservedRequests === 0 && finalScheduler.unknownRequests === 0);
+  const disabled = await page.evaluate(() => window.grokbot.botHealthSchedulerConfigure({ enabled: false }));
+  report.disabledBeforeQuit = disabled;
+  const callsBeforeQuit = [...providerCalls.values()].reduce((a, b) => a + b, 0);
+  await close();
+  check('正常退出期间未新增健康模型请求', [...providerCalls.values()].reduce((a, b) => a + b, 0) === callsBeforeQuit);
+  await launch();
+  const reopened = await page.evaluate(() => window.grokbot.botHealthSchedulerState()); report.reopenedScheduler = reopened;
+  check('同一隔离资料重开后自动探测仍关闭', reopened.config?.enabled === false);
+  await delay(1500);
+  check('重开后未自动发出健康模型请求', [...providerCalls.values()].reduce((a, b) => a + b, 0) === callsBeforeQuit);
+  await close();
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
+  report.ok = true; save();
 })().catch(async (error) => {
+  report.failures.push({ message: error.message, stack: error.stack }); save();
   console.error(error);
-  if (page) { try { await page.screenshot({ path: path.join(out, 'failure.png') }); } catch (_) {} }
-  if (app) { try { await app.close(); } catch (_) {} }
+  if (page) { try {
+    report.failureSnapshot = await page.evaluate(async () => ({ health: await window.grokbot.botHealthSnapshot(),
+      scheduler: await window.grokbot.botHealthSchedulerState(), text: document.querySelector('#ob-health-dialog')?.innerText }));
+    await page.screenshot({ path: path.join(out, 'failure.png') }); save();
+  } catch (_) {} }
+  if (app) { try { await close(); } catch (cleanupError) { report.failures.push({ message: cleanupError.message, phase: 'cleanup' }); } }
   if (server) { try { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); } catch (_) {} }
   process.exitCode = 1;
+  save();
 });

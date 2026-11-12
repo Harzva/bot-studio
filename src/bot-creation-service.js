@@ -68,6 +68,12 @@ class BotCreationService {
       ...(input.model !== undefined ? { model: input.model } : {}),
       ...(input.transport !== undefined ? { transport: input.transport } : {}),
       ...(input.codexHomeId !== undefined ? { codexHomeId: input.codexHomeId } : {}) }, { purpose: 'create' });
+    if (!prepared || prepared.id !== input.executorId || input.transport !== undefined && prepared.transport !== input.transport ||
+        input.codexHomeId !== undefined && prepared.codexHome?.id !== input.codexHomeId ||
+        prepared.id.startsWith('agent:') && prepared.agent?.id !== prepared.id.slice(6) ||
+        ['dsh', 'pi', 'legacy'].includes(prepared.id) && (prepared.harness !== prepared.id || prepared.agent)) {
+      throw fail('EXECUTOR_BINDING_INVALID', '创建的执行器与所选配置不一致');
+    }
     const { agent, model, harness } = prepared;
     ({ state, prior } = read()); // Preserve owner changes made during discovery.
     if (prior) return { ok: true, botId: prior.id, state: structuredClone(state), reused: true };

@@ -3,9 +3,61 @@
 const crypto = require('node:crypto');
 const runtime = require('./agents');
 const { resolveModelCapability, endpointDigest } = require('./model-capabilities');
+const { assertFixedExecutorSelection } = require('./executor-catalog');
 const sha = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const CODEX_APP_SERVER_LABEL = 'Codex · App Server';
+const absentHome = Object.freeze({ codexHomeId: null, codexHomeIdentity: null });
+const homeFromChoice = choiceId => typeof choiceId === 'string' && choiceId.startsWith('codex-home:') ? choiceId.slice(11) : null;
+
+function assertThreadModel(model, binding) {
+  if (typeof model !== 'string' || model !== model.trim() || model.length > 120 || /[\x00-\x1f\x7f]/.test(model) ||
+      (binding.providerSource ? (!model || model === 'custom') : model && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(model)))
+    fail('UW_THREAD_MODEL_INVALID', '会话模型标识无效');
+}
+
+function threadFixedSelection(binding) {
+  if (!binding || binding.schema !== 1 || binding.kind !== 'thread-execution' ||
+      !(binding.executorId === 'dsh' ? binding.transport === null &&
+        ['default', 'profile'].includes(binding.providerSource) &&
+        (binding.providerSource === 'default' ? binding.providerId === '' : Boolean(binding.providerId)) &&
+        typeof binding.providerId === 'string' && /^[a-f0-9]{64}$/.test(binding.endpointDigest || '')
+        : /^agent:[a-zA-Z0-9_-]+$/.test(binding.executorId || '') && binding.providerSource == null &&
+        (binding.providerId == null || binding.providerId === '') &&
+        ['appserver', 'cli', 'acp'].includes(binding.transport) &&
+        /^[a-f0-9]{64}$/.test(binding.definitionDigest || ''))) {
+    fail('EXECUTOR_BINDING_INVALID', '旧会话没有可核实的固定执行器绑定');
+  }
+  const codexHomeId = binding.codexHomeId ?? null, codexHomeIdentity = binding.codexHomeIdentity ?? null;
+  const selectedHome = homeFromChoice(binding.choiceId);
+  if ((codexHomeId !== null || codexHomeIdentity !== null || selectedHome !== null) &&
+      (binding.executorId !== 'agent:codex' || binding.transport !== 'appserver' ||
+        !/^[a-f0-9]{12}$/.test(codexHomeId || '') || !/^\d+:\d+$/.test(codexHomeIdentity || '') ||
+        selectedHome !== null && codexHomeId !== selectedHome))
+    fail('EXECUTOR_BINDING_INVALID', '会话的 Codex Home 绑定无效');
+  // This is a complete selection: missing Home is a distinct scope, not a
+  // wildcard matching an explicitly bound account.
+  return { executorId: binding.executorId, transport: binding.transport, codexHomeId, codexHomeIdentity,
+    connectionId: binding.connectionId ?? null, connectionRevision: binding.connectionRevision ?? null };
+}
+
+function tunedThreadBinding(frozen, requested) {
+  const before = threadFixedSelection(frozen), after = threadFixedSelection(requested);
+  assertFixedExecutorSelection(before, after);
+  for (const key of ['providerSource', 'providerId', 'endpointDigest', 'definitionDigest']) {
+    if ((frozen[key] ?? null) !== (requested[key] ?? null))
+      fail('EXECUTOR_FIXED_BINDING', '此会话的执行入口与模型连接已固定');
+  }
+  assertThreadModel(requested.model, frozen);
+  // Keep every original identity field. Only the model and the evidence for
+  // that model may come from a pending selection, including older rows.
+  const binding = { ...frozen, model: requested.model };
+  if (frozen.providerSource) for (const key of ['modelCapability', 'capabilityDigest', 'capabilityObservedAt']) {
+    if (Object.hasOwn(requested, key)) binding[key] = requested[key];
+    else delete binding[key];
+  }
+  return binding;
+}
 
 // A Thread freezes a portable execution selection, never a credential or an
 // executable supplied by the renderer. Connections remain config-owned.
@@ -35,7 +87,7 @@ class ThreadExecutionProfiles {
     if (!spec?.appserver) fail('UW_THREAD_EXECUTOR_INVALID', 'Codex App Server 不可用；不会回退到 Codex CLI');
     return { schema: 1, kind: 'thread-execution', choiceId, executorId: 'agent:codex',
       label: CODEX_APP_SERVER_LABEL, providerSource: null, providerId: '', model: '',
-      transport: 'appserver', definitionDigest: sha(spec) };
+      transport: 'appserver', definitionDigest: sha(spec), ...absentHome };
   }
   choice(choiceId = 'default') {
     if (typeof choiceId !== 'string') fail('UW_THREAD_EXECUTOR_INVALID', '请选择有效的智能体');
@@ -58,16 +110,20 @@ class ThreadExecutionProfiles {
       return { schema: 1, kind: 'thread-execution', choiceId, executorId: 'dsh',
         label: choiceId === 'default' ? '默认（DSH）' : profile?.name || effective.profileId,
         providerSource: effective.profileId ? 'profile' : 'default', providerId: effective.profileId || '', model,
-        transport: null, endpointDigest: sha(effective.baseUrl) };
+        transport: null, endpointDigest: sha(effective.baseUrl), ...absentHome };
     }
     const description = this.executorCatalog.describe(choiceId);
     if (description.kind !== 'native') fail('UW_THREAD_EXECUTOR_INVALID', '请选择有效的智能体');
     const spec = this.agents.getSpec(choiceId.slice(6));
     return { schema: 1, kind: 'thread-execution', choiceId, executorId: choiceId, label: description.name,
-      providerSource: null, providerId: '', model: '', transport: description.transport, definitionDigest: sha(spec) };
+      providerSource: null, providerId: '', model: '', transport: description.transport, definitionDigest: sha(spec), ...absentHome };
   }
-  bind({ executionChoice = 'default' }) {
-    const binding = this.choice(executionChoice);
+  bind({ executionChoice, fixedBinding, model }) {
+    if (fixedBinding !== undefined) threadFixedSelection(fixedBinding);
+    const selection = fixedBinding && executionChoice === undefined ? fixedBinding : this.choice(executionChoice);
+    const requested = model === undefined ? selection : { ...selection, model };
+    const binding = fixedBinding ? tunedThreadBinding(fixedBinding, requested) : { ...requested };
+    if (model !== undefined && !fixedBinding) assertThreadModel(model, binding);
     if (binding.transport === 'appserver' && typeof this.executorCatalog.appServerAvailable === 'function' &&
         !this.executorCatalog.appServerAvailable()) {
       fail('CODEX_APP_SERVER_UNAVAILABLE', '未检测到可用的 Codex App Server；不会回退到 Codex CLI');
@@ -88,6 +144,7 @@ class ThreadExecutionProfiles {
       toolsEnabled: false, containerEnabled: false, executionLocation: 'local', files: [], skills: [],
       memory: { profile: '', journal: [] }, messages: [], permissionRevision: 0, settingsRevision: 0 };
     if (binding.providerSource) {
+      threadFixedSelection(binding);
       this.api(binding);
       const modelCapability = this.capabilityFor(binding);
       const capabilityDrift = binding.capabilityDigest && binding.capabilityDigest !== modelCapability.digest
@@ -105,8 +162,11 @@ class ThreadExecutionProfiles {
     if (!spec[binding.transport]) fail('AGENT_TRANSPORT_UNSUPPORTED', '此会话使用的智能体协议已不可用');
     if (spec.id === 'codex' && (binding.choiceId === 'codex-appserver' || String(binding.choiceId || '').startsWith('codex-home:')) &&
         binding.transport !== 'appserver') fail('AGENT_TRANSPORT_UNSUPPORTED', 'Codex 工程会话必须使用 App Server；未切换其他传输');
-    if (binding.codexHomeId !== undefined && (spec.id !== 'codex' || binding.transport !== 'appserver' ||
-        !/^[a-f0-9]{12}$/.test(binding.codexHomeId) || !/^\d+:\d+$/.test(binding.codexHomeIdentity || ''))) fail('CODEX_HOME_INVALID', '此会话的 Codex Home 绑定无效');
+    const selectedHome = homeFromChoice(binding.choiceId);
+    if ((binding.codexHomeId != null || binding.codexHomeIdentity != null || selectedHome != null) &&
+        (spec.id !== 'codex' || binding.transport !== 'appserver' ||
+          !/^[a-f0-9]{12}$/.test(binding.codexHomeId || '') || !/^\d+:\d+$/.test(binding.codexHomeIdentity || '') ||
+          selectedHome !== null && binding.codexHomeId !== selectedHome)) fail('CODEX_HOME_INVALID', '此会话的 Codex Home 绑定无效');
     return { ...common, harness: '', providerId: '', model: spec.id,
       agent: { id: spec.id, name: binding.label, transport: binding.transport, model: binding.model,
         ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}) },
@@ -153,4 +213,4 @@ class ThreadExecutionProfiles {
     return { defaultChoiceId: 'default', choices };
   }
 }
-module.exports = { ThreadExecutionProfiles };
+module.exports = { ThreadExecutionProfiles, tunedThreadBinding };

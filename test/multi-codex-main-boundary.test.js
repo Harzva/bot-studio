@@ -97,9 +97,9 @@ test('actual main resolves omitted native transport from saved AppServer binding
 });
 
 test('actual main branch rejects missing Home, stale directory identity and explicit CLI mismatch without legacy execution', { timeout: 10000 }, async t => {
-  for (const [configuration, code] of [[{ missingHome: true }, 'CODEX_HOME_REQUIRED'], [{ staleIdentity: true }, 'CODEX_HOME_CHANGED']]) {
+  for (const [configuration, code] of [[{ missingHome: true }, 'EXECUTOR_BINDING_INVALID'], [{ staleIdentity: true }, 'CODEX_HOME_CHANGED']]) {
     const x = await nativeFixture(t, configuration);
-    await assert.rejects(x.run(), { code }); assert.equal(x.calls.length, 0); assert.deepEqual(x.legacy, []);
+    await assert.rejects(Promise.resolve().then(() => x.run()), { code }); assert.equal(x.calls.length, 0); assert.deepEqual(x.legacy, []);
   }
   const x = await nativeFixture(t);
   assert.throws(() => x.run({ transport: 'cli' }), { code: 'EXECUTOR_BINDING_CHANGED' });

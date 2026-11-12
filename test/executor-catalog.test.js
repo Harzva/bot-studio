@@ -110,7 +110,7 @@ test('host API projection resolves inherited models without mutating the Bot or 
   assert.deepEqual(bot, before);
 });
 
-test('host API projection preserves OPENBOT_AGENT_ENGINE for an implicit legacy engine', async t => {
+test('host API projection does not infer an implicit legacy engine from OPENBOT_AGENT_ENGINE', async t => {
   const previous = process.env.OPENBOT_AGENT_ENGINE;
   t.after(() => { if (previous === undefined) delete process.env.OPENBOT_AGENT_ENGINE; else process.env.OPENBOT_AGENT_ENGINE = previous; });
   process.env.OPENBOT_AGENT_ENGINE = 'pi';
@@ -119,9 +119,8 @@ test('host API projection preserves OPENBOT_AGENT_ENGINE for an implicit legacy 
     executorId: require('../src/agent-driver').describeAgentDriver(snapshot.harness || undefined).id,
     model: snapshot.model
   }) });
-  assert.deepEqual(catalog.bindingForBot(bot), { executorId: 'pi', model: 'owned-model' });
-  assert.equal((await catalog.preflight({ executorId: 'pi' }, { purpose: 'run', bot })).harness, 'pi');
-  await assert.rejects(catalog.preflight({ executorId: 'dsh' }, { purpose: 'run', bot }), { code: 'EXECUTOR_BINDING_CHANGED' });
+  assert.throws(() => catalog.bindingForBot(bot), { code: 'EXECUTOR_BINDING_INVALID' });
+  await assert.rejects(catalog.preflight({ executorId: 'pi' }, { purpose: 'run', bot }), { code: 'EXECUTOR_BINDING_INVALID' });
   const explicit = { ...bot, harness: 'legacy' };
   assert.equal(catalog.bindingForBot(explicit).executorId, 'legacy');
   assert.equal(bot.harness, undefined);
@@ -136,8 +135,8 @@ test('host API projection cannot replace a persisted engine, model or transport 
   assert.equal((await catalog.preflight({ executorId: 'pi' }, { purpose: 'run', bot })).model, 'owned-model');
   for (const changed of [{ ...bot, harness: 'dsh' }, { ...bot, model: 'changed-model' },
     { ...bot, executorBinding: { ...bot.executorBinding, transport: 'cli' } }]) {
-    await assert.rejects(catalog.preflight(catalog.bindingForBot(changed), { purpose: 'run', bot: changed }), { code: 'EXECUTOR_BINDING_CHANGED' });
-    await assert.rejects(catalog.preflight({ executorId: 'pi', model: 'owned-model' }, { purpose: 'run', bot: changed }), { code: 'EXECUTOR_BINDING_CHANGED' });
+    assert.throws(() => catalog.bindingForBot(changed), { code: 'EXECUTOR_BINDING_INVALID' });
+    await assert.rejects(catalog.preflight({ executorId: 'pi', model: 'owned-model' }, { purpose: 'run', bot: changed }), { code: 'EXECUTOR_BINDING_INVALID' });
   }
 });
 
@@ -318,7 +317,7 @@ test('AG-UI metadata is declared separately, never resolved through API or leake
   assert.ok(!JSON.stringify(listing).includes('PRIVATE')); assert.ok(!JSON.stringify(listing).includes('private.invalid'));
   const prepared = await catalog.preflight({ executorId: id, transport: 'agui' });
   assert.deepEqual(prepared.connection, { id: row.id, revision: 2 }); assert.equal(prepared.model, ''); assert.equal(prepared.agent, null);
-  const bot = { harness: id, model: '', agent: null, executorBinding: { executorId: id, model: '', transport: 'agui', connectionId: row.id, connectionRevision: 2 } };
+  const bot = { harness: id, model: '', agent: null, executorBinding: { schema: 1, executorId: id, model: '', transport: 'agui', connectionId: row.id, connectionRevision: 2, revision: 0, generation: 0 } };
   assert.equal(catalog.bindingForBot(bot).executorId, id);
   await catalog.preflight({ executorId: id, transport: 'agui', model: '' }, { purpose: 'run', bot });
   row = { ...row, revision: 3 };

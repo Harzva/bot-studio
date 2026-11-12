@@ -33,12 +33,13 @@ test('判定：任务终结自动解除订阅；结果未知升级给人且不�
   subs.subscribe('conv-1', { botId: 'bot_worker', taskId: 'task_1' });
   const on = validateConfig({ enabled: true });
   const done = decide(subs, on, { conversationId: 'conv-1', text: '后续', task: { ...activeTask, status: 'done' } });
-  assert.equal(done.action, 'main-bot');
+  assert.equal(done.action, 'refused');
   assert.equal(done.reason, 'TASK_TERMINAL');
+  assert.equal(done.escalate, true);
   assert.equal(subs.get('conv-1'), null);
   subs.subscribe('conv-2', { botId: 'bot_worker', taskId: 'task_2' });
   const unknown = decide(subs, on, { conversationId: 'conv-2', text: '后续', task: { ...activeTask, id: 'task_2', status: 'running', completionStatus: 'unknown' } });
-  assert.equal(unknown.action, 'main-bot');
+  assert.equal(unknown.action, 'refused');
   assert.equal(unknown.reason, 'TASK_OUTCOME_UNKNOWN');
   assert.equal(unknown.escalate, true);
   assert.match(unknown.message, /不会自动注入执行/);
@@ -48,7 +49,10 @@ test('判定：订阅过期（任务已换）不直通；直通必须带非空�
   const subs = new ThreadSubscriptions();
   subs.subscribe('conv-1', { botId: 'bot_worker', taskId: 'task_1' });
   const on = validateConfig({ enabled: true });
-  assert.equal(decide(subs, on, { conversationId: 'conv-1', text: 'x', task: { ...activeTask, id: 'task_9' } }).reason, 'SUBSCRIPTION_STALE');
+  const stale = decide(subs, on, { conversationId: 'conv-1', text: 'x', task: { ...activeTask, id: 'task_9' } });
+  assert.equal(stale.action, 'refused');
+  assert.equal(stale.reason, 'SUBSCRIPTION_STALE');
+  assert.equal(stale.escalate, true);
   assert.equal(decide(subs, on, { conversationId: 'conv-1', text: '   ', task: activeTask }).reason, 'EMPTY_TEXT');
   const pass = decide(subs, on, { conversationId: 'conv-1', text: '按钮改成蓝色', task: activeTask });
   assert.equal(pass.action, 'pass-through');
@@ -78,8 +82,9 @@ test('routeFollowup：直通命中即排队投递；终结/满额回落主 Bot',
   assert.deepEqual(saved, [{ id: 'task_1', text: '按钮改成蓝色', source: 'superbot-pass-through' }]);
   const terminalBoard = { get: () => ({ id: 'task_1', botId: 'bot_worker', status: 'done' }), deliverInput: () => { throw new Error('must not queue on terminal'); } };
   const refused = routeFollowup({ board: terminalBoard, subscriptions: subs, config: on, conversationId: 'conv-1', text: 'x' });
-  assert.equal(refused.action, 'main-bot');
+  assert.equal(refused.action, 'refused');
   assert.equal(refused.reason, 'TASK_TERMINAL');
+  assert.equal(refused.escalate, true);
   subs.subscribe('conv-1', { botId: 'bot_worker', taskId: 'task_1' });
   const fullBoard = { get: () => ({ id: 'task_1', botId: 'bot_worker', status: 'running' }), deliverInput: () => ({ queued: false, reason: 'terminal', status: 'done' }) };
   const refused2 = routeFollowup({ board: fullBoard, subscriptions: subs, config: on, conversationId: 'conv-1', text: 'x' });

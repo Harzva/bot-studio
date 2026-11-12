@@ -1193,29 +1193,105 @@ test('M10 跨 BOT 消息：投递、期望回复联动 M2、防呆', { timeout: 
 
 test('M11 updateThreadExecutions：批量调优、部分失败容忍、结果点名', async t => {
   const f = await fixture(t);
-  f.service.bindThreadExecution = ({ executionChoice }) => ({ label: 'exec-' + executionChoice, choice: executionChoice });
+  f.service.bindThreadExecution = ({ model }) => ({ schema: 1, kind: 'thread-execution', choiceId: 'codex-appserver',
+    executorId: 'agent:codex', transport: 'appserver', definitionDigest: 'a'.repeat(64),
+    label: 'Codex', model: model ?? 'initial' });
   const project = f.command('createProject', 'm11-project', { name: 'P' }).entity;
   const good = f.command('botStartThread', 'm11-thread-1', { botRef: f.bot('b1'), primaryProjectId: project.id }).entity;
   const good2 = f.command('botStartThread', 'm11-thread-2', { botRef: f.bot('b2'), primaryProjectId: project.id }).entity;
   const result = f.command('updateThreadExecutions', 'm11-update', { items: [
-    { threadId: good.id, executionChoice: 'strong' },
-    { threadId: good2.id, executionChoice: 'fast' },
+    { threadId: good.id, model: 'strong' },
+    { threadId: good2.id, model: 'fast' },
     { threadId: 'missing-thread', executionChoice: 'x' }
   ] });
   assert.equal(result.results.length, 3);
   assert.equal(result.results.filter(item => item.ok).length, 2, '部分失败容忍：两个有效条目成功');
   assert.equal(result.results.find(item => item.threadId === 'missing-thread').ok, false, '失败条目点名');
   // 对齐上游 pendingRuntime：调优写入 pendingExecutionBinding，冻结的 executionBinding 不变。
-  assert.equal(f.service.read('personal', 'Thread', good.id).pendingExecutionBinding.label, 'exec-strong');
-  assert.equal(f.service.read('personal', 'Thread', good2.id).pendingExecutionBinding.label, 'exec-fast');
+  assert.equal(f.service.read('personal', 'Thread', good.id).pendingExecutionBinding.model, 'strong');
+  assert.equal(f.service.read('personal', 'Thread', good2.id).pendingExecutionBinding.model, 'fast');
+  assert.deepEqual(f.service.read('personal', 'Thread', good.id).executionBinding, good.executionBinding);
   assert.ok(f.service.read('personal', 'Thread', good.id).bindingChangeEvidence);
   // 挂起调优在下次执行解析时生效（resolveThreadBot 优先取 pending）。
   let resolvedBinding = null;
   f.service.resolveThreadExecution = ({ binding }) => { resolvedBinding = binding; return { id: 'thread_exec_' + good.id }; };
   f.service.resolveThreadBot('personal', f.service.read('personal', 'Thread', good.id));
-  assert.equal(resolvedBinding && resolvedBinding.label, 'exec-strong', '执行解析必须优先采用挂起调优');
+  assert.equal(resolvedBinding && resolvedBinding.model, 'strong', '执行解析必须优先采用挂起调优');
   // 空条目拒绝。
   assert.throws(() => f.command('updateThreadExecutions', 'm11-empty', { items: [] }), code('UW_INVALID_INPUT'));
+});
+
+test('fixed project Thread rejects Home and transport overrides with no Run and resumes the same Codex session after model tuning', async t => {
+  const { ThreadExecutionProfiles } = require('../src/thread-execution-profiles');
+  const { runCodexWorkspaceTurn } = require('../src/codex-workspace-executor');
+  let bin, codexHome, log;
+  const f = await fixture(t, { transport: 'appserver', execute: input => runCodexWorkspaceTurn({
+    bin, codexHome, cwd: input.cwd, model: input.bot.agent.model, prompt: 'local protocol fixture',
+    env: { PATH: '/usr/bin:/bin', FAKE_LOG: log }, signal: input.signal, beforeExecute: input.beforeExecute,
+    previousLink: input.previousNativeLink, onSession: input.onSession, onDispatch: input.onDispatch,
+  }) });
+  bin = path.join(f.home, 'codex');
+  log = path.join(f.home, 'codex.jsonl');
+  const home = path.join(f.home, 'home');
+  fs.mkdirSync(home);
+  const stat = fs.statSync(home);
+  codexHome = { id: 'aaaaaaaaaaaa', path: home, identity: stat.dev + ':' + stat.ino, label: 'Fixture' };
+  fs.writeFileSync(bin, '#!' + process.execPath + '\nrequire(' + JSON.stringify(path.join(__dirname, 'fixtures/codex-app-server.cjs')) + ');\n', { mode: 0o700 });
+  const spec = { id: 'codex', cli: {}, appserver: {} };
+  const profiles = new ThreadExecutionProfiles({ config: {}, executorCatalog: { appServerAvailable: () => true },
+    agents: { getSpec: () => spec } });
+  profiles.codexHomes.set(codexHome.id, codexHome);
+  profiles.codexHomes.set('bbbbbbbbbbbb', { ...codexHome, id: 'bbbbbbbbbbbb', identity: '1:2' });
+  f.service.bindThreadExecution = input => profiles.bind(input);
+  f.service.resolveThreadExecution = input => profiles.resolve(input);
+  f.service.describeExecution = ({ bot }) => ({ ...f.descriptor, adapterId: 'codex', configIdentity: 'fixture:' + bot.agent.model,
+    requestedModel: bot.agent.model, spec });
+  const project = f.command('createProject', 'fixed-project', { name: 'P' }).entity;
+  const projectThread = (op, extra) => f.command('createThread', op, { primaryProjectId: project.id, ...extra }).entity;
+  const thread = projectThread('fixed-project-thread', { executionChoice: 'codex-home:' + codexHome.id });
+  const noHome = projectThread('fixed-no-home-thread', { executionChoice: 'codex-appserver' });
+  const botThread = f.thread('existing-bot-thread');
+  assert.equal(noHome.executionBinding.codexHomeId, null);
+  assert.equal(noHome.executionBinding.codexHomeIdentity, null);
+  const first = await f.execute(thread, 'fixed-first');
+  completed(first);
+  const conflicts = f.command('updateThreadExecutions', 'fixed-conflicts', { items: [
+    { threadId: thread.id, executionChoice: 'codex-appserver' },
+    { threadId: thread.id, executionChoice: 'codex-home:bbbbbbbbbbbb' },
+    { threadId: noHome.id, executionChoice: 'codex-home:' + codexHome.id },
+    { threadId: botThread.id, model: 'another-model' },
+  ] }).results;
+  assert.deepEqual(conflicts.map(result => result.error?.code), Array(4).fill('EXECUTOR_FIXED_BINDING'));
+  assert.throws(() => f.command('sendThread', 'fixed-override', { threadId: thread.id, text: 'conflict', transport: 'cli' }), code('EXECUTOR_FIXED_BINDING'));
+  assert.equal(f.service.repository.listEntities({ spaceId: 'personal', type: 'Run' }).length, 1);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.service.read('personal', 'Thread', thread.id).pendingExecutionBinding, undefined);
+  // A conflicting pending record from a pre-upgrade store is checked again
+  // at dispatch, before either a user message or a new Run is recorded.
+  const metadata = ['spaceId', 'schemaVersion', 'revision', 'createdAt', 'updatedAt', 'archivedAt', 'deletedAt'];
+  f.service.repository.putEntity({ spaceId: 'personal', operationId: 'fixed-persisted-conflict', actorRef,
+    expectedRevision: noHome.revision, entity: { ...Object.fromEntries(Object.entries(noHome).filter(([key]) => !metadata.includes(key))),
+      pendingExecutionBinding: thread.executionBinding } });
+  assert.throws(() => f.command('sendThread', 'fixed-persisted-override', { threadId: noHome.id, text: 'conflict' }), code('EXECUTOR_FIXED_BINDING'));
+  assert.equal(f.service.repository.listEntities({ spaceId: 'personal', type: 'Run' }).length, 1);
+  assert.equal(f.calls.length, 1);
+  const tuned = f.command('updateThreadExecutions', 'fixed-tune', { items: [{ threadId: thread.id, model: 'new-model' }] }).results;
+  assert.equal(tuned[0].ok, true, JSON.stringify(tuned));
+  const stored = f.service.read('personal', 'Thread', thread.id);
+  assert.deepEqual(stored.executionBinding, thread.executionBinding);
+  assert.equal(stored.pendingExecutionBinding.model, 'new-model');
+  const second = await f.execute(thread, 'fixed-second');
+  completed(second);
+  assert.equal(second.requestedModel, 'new-model');
+  assert.equal(second.nativeSessionId, first.nativeSessionId);
+  assert.equal(second.nativeSessionLinkId, first.nativeSessionLinkId);
+  assert.equal(f.calls[1].previousNativeLink?.nativeSessionId, first.nativeSessionId);
+  const requests = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(requests.filter(row => row.method === 'thread/start').length, 1);
+  const resumes = requests.filter(row => row.method === 'thread/resume');
+  assert.equal(resumes.length, 1);
+  assert.equal(resumes[0].params.model, 'new-model');
+  assert.equal(resumes[0].params.threadId, first.nativeSessionId);
 });
 
 test('M12 跨 BOT 等待：列出与关闭（消费不派发）', async t => {

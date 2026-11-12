@@ -3,12 +3,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { openSqliteReader } = require('./unified-sqlite-reader');
-const { createWorkspaceArchive, verifyArchive } = require('./unified-workspace-recovery');
+const { createWorkspaceArchive, verifyArchive, readArchiveFile } = require('./unified-workspace-recovery');
 const { atomicWrite } = require('./unified-thread-store');
 const { sha } = require('./unified-provenance');
 const { spawn, execFileSync } = require('node:child_process');
 const { acquireNodeInstanceLock } = require('./node-instance-lock');
 const backupLocation = require('./unified-backup-location');
+const owners = require('./profile-owner-integrity');
 const MARKER = '.unified-workspace-profile.json';
 const PENDING = 'shutdown-pending.json';
 // A disconnected IPC channel precedes actual OS death on Electron. Allow the
@@ -22,7 +23,7 @@ let hostBoot;
 // consistency proof. A Chromium write during the snapshot aborts publication.
 const RUNTIME_ENTRIES = new Set(['Cache','Code Cache','GPUCache','DawnCache','DawnGraphiteCache','DawnWebGPUCache','GrShaderCache','ShaderCache',
   'GPUPersistentCache','GraphiteDawnCache','VideoDecodeStats','Crashpad','Crash Reports','BrowserMetrics','logs',
-  'SingletonCookie','SingletonLock','SingletonSocket','DevToolsActivePort','lockfile','.DS_Store']);
+  'SingletonCookie','SingletonLock','SingletonSocket','DevToolsActivePort','lockfile','.DS_Store','health-probe-writer']);
 const VERSIONS = { 'unified-workspace/workspace.db': [1, 2], 'unified-workspace/file-index/file-identities.sqlite': [1],
   'unified-workspace/file-index/file-content-index.sqlite': [2] };
 const fail = (code,message) => { throw Object.assign(new Error(message),{code}); };
@@ -165,16 +166,173 @@ async function waitForProfileArchive({home,archiveRoot,timeoutMs=30000}={}) {
     assertStorageIdentity(home,root);const pending=pendingArchive(home,root);
     if(pending?.status==='failed')fail(pending.error?.code||'UW_ARCHIVE_HELPER_FAILED','退出归档失败；资料和恢复记录保留：'+(pending.error?.message||''));
     if(pending?.status==='complete'&&(!pending.helper||!parentAlive(pending.helper)))return confirmedPendingArchive(home,pending);
-    if(!pending&&!fs.existsSync(path.join(home,'unified-workspace','workspace.db')))return {status:'unused'};
+    if(!pending&&!fs.existsSync(path.join(home,'unified-workspace','workspace.db'))&&readMarker(home)?.schema!==owners.PROFILE_SCHEMA)return {status:'unused'};
     if(Date.now()>=deadline)fail('UW_PROFILE_ARCHIVE_PENDING','退出归档仍未确认完成；请保留原资料和恢复目录');
     await new Promise(resolve=>setTimeout(resolve,100));
   }
 }
 function readMarker(home) {
-  const file=path.join(home,MARKER); if(!fs.existsSync(file))return null;
-  const stat=fs.lstatSync(file);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>65536)fail('UW_PROFILE_RECOVERY_REQUIRED','升级记录不可安全读取');
-  let value;try{value=JSON.parse(fs.readFileSync(file,'utf8'));}catch(_){fail('UW_PROFILE_RECOVERY_REQUIRED','升级记录损坏，请保留资料并核查恢复目录');}
-  if(value.schema!=='openbot.unified-profile/1')fail('UW_PROFILE_SCHEMA_UNSUPPORTED','此资料需要另一版本的 OpenBot');return value;
+  return owners.readProfileMarker(home);
+}
+
+function readOwnerReceipt(home, marker, root) {
+  const file=marker.ownerReceipt.file;
+  if(path.basename(file)!=='.owner-migration-'+marker.migrationId+'.json'||root&&path.dirname(file)!==root)fail('UW_PROFILE_RECOVERY_REQUIRED','迁移回执路径无效');
+  const bytes=owners.readBytes(file,1024*1024);
+  if(!bytes||owners.digest(bytes)!==marker.ownerReceipt.sha256)fail('UW_PROFILE_RECOVERY_REQUIRED','迁移回执缺失或已改变');
+  const receipt=owners.parse(bytes);
+  if(receipt.schema!=='openbot.owner-migration/1'||receipt.id!==marker.migrationId||receipt.home!==home||receipt.archiveDirectory!==marker.preUpgradeArchive||
+    !receipt.originalMarker||typeof receipt.originalMarker.exists!=='boolean'||
+    JSON.stringify(receipt.bindings)!==JSON.stringify(marker.owners)||!receipt.plan||
+    Object.keys(receipt.plan).sort().join(',')!==Object.keys(owners.OWNER_FILES).sort().join(','))fail('UW_PROFILE_RECOVERY_REQUIRED','迁移回执与资料不一致');
+  const original=receipt.originalMarker;
+  if(original.exists){
+    if(typeof original.base64!=='string'||!original.sha256||owners.digest(Buffer.from(original.base64,'base64'))!==original.sha256)fail('UW_PROFILE_RECOVERY_REQUIRED','原升级记录字节不可核验');
+  }else if(original.base64!==null||original.sha256!==null)fail('UW_PROFILE_RECOVERY_REQUIRED','原升级记录缺失状态无效');
+  for(const [owner,fileName] of Object.entries(owners.OWNER_FILES)){
+    const entry=receipt.plan[owner];
+    if(entry?.file!==fileName||typeof entry.before?.exists!=='boolean'||
+      (entry.before.exists?!/^[a-f0-9]{64}$/.test(entry.before.sha256||''):entry.before.sha256!==null)||
+      !/^[a-f0-9]{64}$/.test(entry.afterSha256||''))fail('UW_PROFILE_RECOVERY_REQUIRED','Owner 迁移计划损坏');
+  }
+  return receipt;
+}
+
+// Synchronous and read-only: main calls this before the older bots/config
+// transaction recovery. A pending /2 migration owns only its own recovery;
+// an unexpected meta journal at that point is evidence of another writer.
+function preflightUnifiedProfile({home,archiveRoot}={}) {
+  if(!path.isAbsolute(home||''))fail('UW_PROFILE_RECOVERY_REQUIRED','资料路径必须是绝对路径');
+  if(fs.existsSync(home))home=fs.realpathSync(home);
+  const marker=readMarker(home);
+  const location=backupLocation.resolveBackupLocation(home,archiveRoot);location.assertCurrent();
+  const pending=pendingArchive(home,location.root);
+  if(pending&&(pending.helper&&parentAlive(pending.helper)||parentAlive(pending.parent)))fail('UW_PROFILE_ARCHIVE_PENDING','原资料写者或退出归档 helper 尚未终结，禁止前置恢复写入');
+  if(marker?.schema!==owners.PROFILE_SCHEMA)return {migrationPending:false,recoveryAllowed:true,marker};
+  readOwnerReceipt(home,marker,location.root);
+  if(marker.state==='migrating'){
+    if(fs.existsSync(path.join(home,'.meta-profile-transaction.json')))fail('UW_PROFILE_RECOVERY_REQUIRED','Owner 迁移期间出现第三方资料事务');
+    return {migrationPending:true,recoveryAllowed:false,marker};
+  }
+  owners.validateProfileOwners(home,marker);
+  return {migrationPending:false,recoveryAllowed:true,marker};
+}
+
+function assertLegacyOwner(home,owner) {
+  const file=owners.ownerPath(home,owner),bytes=owners.readBytes(file);
+  if(bytes===null&&owners.readBytes(file+'.bak')!==null)fail('UW_OWNER_INTEGRITY_REQUIRED','Owner 主文件缺失，不能把备份解释为空资料');
+  const payload=bytes===null?owners.emptyPayload(owner):owners.normalizeLegacyPayload(owner,owners.parse(bytes));
+  if(!owners.validPayload(owner,payload))fail('UW_OWNER_INTEGRITY_REQUIRED','Owner 原始资料格式无效，禁止空值回退');
+  return {bytes,payload};
+}
+
+async function migrateProfileOwners({home,isBoundaryHeld,archiveRoot,onProgress,marker,write=atomicWrite,fault}) {
+  const root=archiveDirectory(home,archiveRoot),storage=assertStorageIdentity(home,root);
+  const assertHeld=()=>{storage.assertCurrent();if(isBoundaryHeld?.()!==true)fail('HOST_WRITE_FENCE_REQUIRED','Owner 迁移写入栅栏失效');
+    if(JSON.stringify(readMarker(home))!==JSON.stringify(marker))fail('UW_PROFILE_RECOVERY_REQUIRED','迁移期间资料版本屏障被其他写者修改');
+    if(fs.existsSync(path.join(home,'.meta-profile-transaction.json')))fail('UW_PROFILE_RECOVERY_REQUIRED','迁移前必须完成原资料事务');};
+  const checkpoint=async (phase,owner)=>{assertHeld();if(fault)await fault({phase,owner});assertHeld();};
+  const commit=(file,value)=>{const outcome=write(file,value);
+    if(outcome&&typeof outcome.then==='function'){outcome.catch(()=>{});fail('UW_PROFILE_RECOVERY_REQUIRED','迁移写入必须同步提交');}
+    if(outcome===false||outcome?.ok===false)fail('UW_PROFILE_RECOVERY_REQUIRED','迁移写入未确认');};
+  assertHeld();
+  const pending=pendingArchive(home,root);
+  if(pending&&(pending.status!=='complete'||pending.helper&&parentAlive(pending.helper)))fail('UW_PROFILE_ARCHIVE_PENDING','退出归档或旧 helper 尚未完成');
+  // The host owns the profile boundary; these existing locks additionally
+  // exclude the separately running archive helper and health-store writer.
+  const archiveLock=await acquireNodeInstanceLock(fenceHome(root));
+  let healthLock;
+  try{
+    healthLock=await acquireNodeInstanceLock(path.join(home,'health-probe-writer'));
+    const lockedPending=pendingArchive(home,root);
+    if(lockedPending&&(lockedPending.status!=='complete'||lockedPending.helper&&parentAlive(lockedPending.helper)))fail('UW_PROFILE_ARCHIVE_PENDING','取得迁移锁后仍有未结束的旧归档 owner');
+    let receipt;
+    if(marker?.schema!==owners.PROFILE_SCHEMA){
+      const originalMarker=owners.readBytes(path.join(home,MARKER),65536),source={},bindings={},plan={};
+      for(const owner of Object.keys(owners.OWNER_FILES)){
+        source[owner]=assertLegacyOwner(home,owner);
+        bindings[owner]={file:owners.OWNER_FILES[owner],schema:owners.OWNER_SCHEMA,incarnation:crypto.randomBytes(16).toString('hex')};
+        const after=owners.sealOwner(owner,bindings[owner].incarnation,0,source[owner].payload);
+        plan[owner]={file:owners.OWNER_FILES[owner],before:{exists:source[owner].bytes!==null,sha256:source[owner].bytes===null?null:owners.digest(source[owner].bytes)},afterSha256:owners.digest(JSON.stringify(after))};
+      }
+      await checkpoint('before-archive');
+      const archive=await archiveAtBoundary({home,phase:'startup',isBoundaryHeld,kind:'backup',archiveRoot:root,onProgress});
+      const archiveDirectory=archive.empty?null:archive.archiveDirectory||archive.destination;
+      const verification=archiveDirectory?await verifyArchive({archiveDirectory}):null;
+      await checkpoint('after-archive');
+      const currentMarker=owners.readBytes(path.join(home,MARKER),65536);
+      if((originalMarker===null)!==(currentMarker===null)||originalMarker&&!originalMarker.equals(currentMarker))fail('UW_PROFILE_RECOVERY_REQUIRED','原升级记录在归档期间改变');
+      for(const owner of Object.keys(plan)){
+        const current=assertLegacyOwner(home,owner).bytes;
+        if((current===null)!==(source[owner].bytes===null)||current&&owners.digest(current)!==plan[owner].before.sha256)fail('UW_PROFILE_RECOVERY_REQUIRED','Owner 原件在归档期间改变');
+      }
+      const id=crypto.randomUUID();
+      receipt={schema:'openbot.owner-migration/1',id,home,createdAt:new Date().toISOString(),
+        archiveDirectory,manifestSha256:verification?.manifestSha256||null,
+        originalMarker:{exists:originalMarker!==null,sha256:originalMarker===null?null:owners.digest(originalMarker),base64:originalMarker===null?null:originalMarker.toString('base64')},bindings,plan};
+      const receiptFile=path.join(root,'.owner-migration-'+id+'.json');
+      if(fs.existsSync(receiptFile))fail('UW_PROFILE_RECOVERY_REQUIRED','迁移回执路径已经存在');
+      assertHeld();atomicWrite(receiptFile,receipt);
+      const receiptBytes=owners.readBytes(receiptFile,1024*1024);
+      if(JSON.stringify(owners.parse(receiptBytes))!==JSON.stringify(receipt))fail('UW_PROFILE_RECOVERY_REQUIRED','迁移回执写入不可核验');
+      const next={schema:owners.PROFILE_SCHEMA,state:'migrating',migrationId:id,preparedAt:new Date().toISOString(),
+        preUpgradeArchive:archiveDirectory,ownerReceipt:{file:receiptFile,sha256:owners.digest(receiptBytes)},owners:bindings,
+        originalBusinessEntries:archive.selectedEntries||[],excludedRuntimeEntries:archive.excluded||[],projection:'stable-sidecar-source-references'};
+      await checkpoint('before-migrating');
+      commit(path.join(home,MARKER),next);
+      marker=readMarker(home);
+      if(JSON.stringify(marker)!==JSON.stringify(next))fail('UW_PROFILE_RECOVERY_REQUIRED','迁移屏障写入不可核验');
+      await checkpoint('after-migrating');
+    }else receipt=readOwnerReceipt(home,marker,root);
+
+    // The immutable archive is the only source for an interrupted conversion.
+    // Before/after digests describe existence as well as content; a missing
+    // formerly present file is never initialized from an empty fallback.
+    if(receipt.archiveDirectory){
+      const verified=await verifyArchive({archiveDirectory:receipt.archiveDirectory});
+      if(verified.manifestSha256!==receipt.manifestSha256)fail('UW_PROFILE_RECOVERY_REQUIRED','迁移归档清单已经改变');
+    }else if(Object.values(receipt.plan).some(entry=>entry.before.exists))fail('UW_PROFILE_RECOVERY_REQUIRED','原 Owner 文件没有归档');
+    const documents={};
+    for(const [owner,entry] of Object.entries(receipt.plan)){
+      let before=null;
+      if(receipt.archiveDirectory){
+        try{before=await readArchiveFile({archiveDirectory:receipt.archiveDirectory,relativePath:'data/profile/'+entry.file,authorize:()=>true,maxBytes:128*1024*1024});}
+        catch(error){if(error.code!=='NOT_FOUND')throw error;}
+      }
+      if((before!==null)!==entry.before.exists||before&&owners.digest(before)!==entry.before.sha256)fail('UW_PROFILE_RECOVERY_REQUIRED','归档 Owner 与迁移前态不一致');
+      const payload=before===null?owners.emptyPayload(owner):owners.normalizeLegacyPayload(owner,owners.parse(before));
+      documents[owner]=owners.sealOwner(owner,marker.owners[owner].incarnation,0,payload);
+      if(owners.digest(JSON.stringify(documents[owner]))!==entry.afterSha256)fail('UW_PROFILE_RECOVERY_REQUIRED','Owner 迁移后态不可重建');
+    }
+    function stateOf(owner){
+      const entry=receipt.plan[owner],current=owners.readBytes(owners.ownerPath(home,owner));
+      if(current===null&&!entry.before.exists&&owners.readBytes(owners.ownerPath(home,owner)+'.bak')!==null)fail('UW_PROFILE_RECOVERY_REQUIRED','原为空的 Owner 出现了未声明备份');
+      if(current&&owners.digest(current)===entry.afterSha256)return 'after';
+      if(entry.before.exists?current&&owners.digest(current)===entry.before.sha256:current===null)return 'before';
+      fail('UW_PROFILE_RECOVERY_REQUIRED','Owner 既非声明前态也非声明后态：'+owner);
+    }
+    for(const owner of Object.keys(receipt.plan))stateOf(owner);
+    for(const owner of Object.keys(receipt.plan)){
+      if(stateOf(owner)==='after')continue;
+      await checkpoint('before-owner',owner);
+      const file=owners.ownerPath(home,owner);fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
+      commit(file,documents[owner]);
+      if(stateOf(owner)!=='after')fail('UW_PROFILE_RECOVERY_REQUIRED','Owner 写入没有可确认回执');
+      await checkpoint('after-owner',owner);
+    }
+    await checkpoint('before-ready');
+    for(const owner of Object.keys(receipt.plan))if(stateOf(owner)!=='after')fail('UW_PROFILE_RECOVERY_REQUIRED','Owner 尚未全部转换');
+    const ready={...marker,state:'ready',ownerMigrationCompletedAt:new Date().toISOString()};
+    commit(path.join(home,MARKER),ready);
+    if(JSON.stringify(readMarker(home))!==JSON.stringify(ready))fail('UW_PROFILE_RECOVERY_REQUIRED','Owner ready 提交不可核验');
+    marker=ready;
+    preflightUnifiedProfile({home,archiveRoot:root});
+    await checkpoint('after-ready');
+    return {status:'owner-stores-ready',marker:ready};
+  }finally{
+    if(healthLock)await healthLock.release();
+    await archiveLock.release();
+  }
 }
 function businessInventory(home, { excludeOrganizationLock = false } = {}) {
   const names=fs.existsSync(home)?fs.readdirSync(home).sort():[];
@@ -221,16 +379,27 @@ home=fs.realpathSync(home);const location=backupLocation.resolveBackupLocation(h
     return {...result,phase,excluded:inventory.excluded,selectedEntries:inventory.includePaths};
   }catch(error){storage.assertCurrent();throw error;}finally{held=false;}
 }
-async function prepareUnifiedProfile({home,isBoundaryHeld,archiveRoot,onProgress}) {
+async function prepareUnifiedProfile({home,isBoundaryHeld,archiveRoot,onProgress,upgradeOwnerStores=false,write=atomicWrite,fault}={}) {
+  // This guard must also precede pending-helper recovery, which can write.
+  preflightUnifiedProfile({home,archiveRoot});
   // Resolve configured storage before creating even a new profile directory.
   reportProgress(onProgress,{phase:'checking',title:'检查资料',detail:'确认备份位置、资料版本与恢复状态'});
   const location=backupLocation.resolveBackupLocation(home,archiveRoot);location.assertCurrent();
   fs.mkdirSync(home,{recursive:true,mode:0o700});home=fs.realpathSync(home);
   const root=location.root;
-  if(fs.existsSync(path.join(root,PENDING)))await finishPendingProfileArchive({home,archiveRoot:root,isBoundaryHeld,onProgress});
-  const marker=readMarker(home);
+  let marker=readMarker(home);
+  if(marker?.schema!==owners.PROFILE_SCHEMA||marker.state!=='migrating'){
+    if(fs.existsSync(path.join(root,PENDING)))await finishPendingProfileArchive({home,archiveRoot:root,isBoundaryHeld,onProgress});
+    marker=readMarker(home);
+  }
   businessInventory(home); // Refuse future workspace schemas before any writer.
+  if(marker?.schema===owners.PROFILE_SCHEMA&&marker.state==='migrating'||upgradeOwnerStores&&marker?.schema!==owners.PROFILE_SCHEMA){
+    const result=await migrateProfileOwners({home,isBoundaryHeld,archiveRoot:root,onProgress,marker,write,fault});
+    reportProgress(onProgress,{phase:'ready',title:'资料就绪',detail:'原有请求与受理记录已保留并核验'});
+    return result;
+  }
   if(marker){
+    if(marker.schema===owners.PROFILE_SCHEMA)preflightUnifiedProfile({home,archiveRoot:root});
     if(marker.preUpgradeArchive){
       reportProgress(onProgress,{phase:'verifying',title:'校验恢复归档',detail:'确认升级前资料仍然完整'});
       await verifyArchive({archiveDirectory:marker.preUpgradeArchive});
@@ -247,14 +416,16 @@ async function prepareUnifiedProfile({home,isBoundaryHeld,archiveRoot,onProgress
 }
 async function archiveUnifiedProfileOnClose({home,isBoundaryHeld,archiveRoot,afterExit=false,onProgress}) {
   const location=backupLocation.resolveBackupLocation(home,archiveRoot);location.assertCurrent();
-  if(!fs.existsSync(path.join(home,'unified-workspace','workspace.db')))return {status:'unused'};
-  const marker=readMarker(home);if(!marker)fail('UW_PROFILE_RECOVERY_REQUIRED','缺少升级前恢复记录');
+  const marker=readMarker(home);
+  if(!fs.existsSync(path.join(home,'unified-workspace','workspace.db'))&&marker?.schema!==owners.PROFILE_SCHEMA)return {status:'unused'};
+  if(!marker)fail('UW_PROFILE_RECOVERY_REQUIRED','缺少升级前恢复记录');
+  if(marker.schema===owners.PROFILE_SCHEMA){readOwnerReceipt(home,marker,location.root);owners.validateProfileOwners(home,marker);}
   if(afterExit)return queueProfileArchiveAfterExit({home,archiveRoot,isBoundaryHeld});
   const result=await archiveAtBoundary({home,phase:'shutdown',isBoundaryHeld,kind:'post-upgrade',archiveRoot,onProgress});
   location.assertCurrent();atomicWrite(path.join(home,MARKER),{...marker,lastPostUpgradeArchive:result.archiveDirectory||result.destination,lastArchivedAt:new Date().toISOString()});
   return result;
 }
-module.exports={prepareUnifiedProfile,archiveUnifiedProfileOnClose,businessInventory,archiveAtBoundary,finishPendingProfileArchive,waitForProfileArchive,RUNTIME_ENTRIES,MARKER,PENDING};
+module.exports={prepareUnifiedProfile,preflightUnifiedProfile,archiveUnifiedProfileOnClose,businessInventory,archiveAtBoundary,finishPendingProfileArchive,waitForProfileArchive,RUNTIME_ENTRIES,MARKER,PENDING};
 
 if(require.main===module&&process.argv[2]==='--archive-after-exit'){
   const [home,archiveRoot,nonce]=process.argv.slice(3);let parentWaitStartedAt;

@@ -10,9 +10,11 @@
 // for future rules. Evidence strings are rendered verbatim from caller
 // input; the engine invents no facts.
 
+const crypto = require('node:crypto');
 const { validBotId } = require('./persistence');
 
 const SUGGESTION_CATALOG_VERSION = 1;
+const SUGGESTION_RULES_VERSION = 2;
 
 // Order is part of the contract: the budget gate sorts by severity first,
 // then by this catalog order, so entries must never be reordered without
@@ -85,14 +87,34 @@ const TEMPLATES = {
   credential_refresh: {
     titleZh: '刷新凭据',
     titleEn: 'Refresh credentials',
-    bodyZh: (ev) => '绑定检查失败（binding_invalid），凭据可能已过期；请重新授权后再复检。' + zhEvidence(ev),
-    bodyEn: (ev) => 'Binding check failed (binding_invalid) and the credential is likely expired; re-authorize, then re-check. ' + enEvidence(ev),
+    bodyZh: (ev) => '模型认证被拒绝；请到该供应商的凭据设置核查，保存后再检测。' + zhEvidence(ev),
+    bodyEn: (ev) => 'Model authentication was rejected. Review this provider credential, save, then recheck. ' + enEvidence(ev),
+  },
+  binding_invalid: {
+    titleZh: '核对执行器绑定', titleEn: 'Review executor binding',
+    bodyZh: (ev) => 'Bot 绑定检查失败；请核对绑定、节点或 Home。此回执没有证明凭据过期。' + zhEvidence(ev),
+    bodyEn: (ev) => 'Bot binding failed. Review the binding, node or Home; this receipt does not establish an expired credential. ' + enEvidence(ev),
+  },
+  config_missing: {
+    titleZh: '补齐模型配置', titleEn: 'Complete model configuration',
+    bodyZh: (ev) => '模型配置缺失或无效，请核对当前供应商、模型、地址与凭据设置。' + zhEvidence(ev),
+    bodyEn: (ev) => 'Model configuration is missing or invalid. Review this provider, model, endpoint and credential setup. ' + enEvidence(ev),
+  },
+  protocol_unverified: {
+    titleZh: '核对执行能力', titleEn: 'Review execution capability',
+    bodyZh: (ev) => '目标执行器或节点的协议与执行能力尚未验证，请在原处理入口核对。' + zhEvidence(ev),
+    bodyEn: (ev) => 'Protocol and execution capability of the target executor or node are unverified. Review in its original entry point. ' + enEvidence(ev),
+  },
+  provider_failure: {
+    titleZh: '核对模型服务', titleEn: 'Review model service',
+    bodyZh: (ev) => '模型服务暂时失败，请保留原错误类别并在退避后核查服务。' + zhEvidence(ev),
+    bodyEn: (ev) => 'The model service failed temporarily. Preserve the error classification and review the service after backoff. ' + enEvidence(ev),
   },
   rebind_model: {
     titleZh: '重新绑定模型',
     titleEn: 'Rebind the model',
-    bodyZh: (ev) => '模型层不健康且近 24 小时采样已足够，建议改绑或重绑当前模型。' + zhEvidence(ev),
-    bodyEn: (ev) => 'The model layer is unhealthy with enough 24h samples; consider rebinding it. ' + enEvidence(ev),
+    bodyZh: (ev) => '模型层不健康且近 24 小时有多条当前身份事件，请核对当前模型配置。事件数不是请求成功率。' + zhEvidence(ev),
+    bodyEn: (ev) => 'The model layer is unhealthy with several current-identity events in 24h. Review its model configuration; event counts are not request success rates. ' + enEvidence(ev),
   },
   retry_backoff_tuning: {
     titleZh: '调整重试退避',
@@ -103,8 +125,8 @@ const TEMPLATES = {
   ack_executor: {
     titleZh: '核对执行器结果',
     titleEn: 'Acknowledge executor outcome',
-    bodyZh: (ev) => '执行器结果未知：请到「切换执行器」完成一次执行并记录核对结果，确认无实际故障后再观察。' + zhEvidence(ev),
-    bodyEn: (ev) => 'Executor outcome unknown: run once via "switch executor" and record the verification result before treating this as benign. ' + enEvidence(ev),
+    bodyZh: (ev) => '执行器结果未知：请在原执行记录中核对原请求并记录核对结果；不要重新执行该业务。' + zhEvidence(ev),
+    bodyEn: (ev) => 'Executor outcome is unknown. Inspect the original request in its execution record and record the verified outcome; do not rerun the business task. ' + enEvidence(ev),
   },
   ack_stale: {
     titleZh: '重新检测健康状态',
@@ -142,9 +164,83 @@ const TEMPLATES = {
     bodyZh: (ev) => '本轮检查未发现需要处理的问题。' + zhEvidence(ev),
     bodyEn: (ev) => 'No actionable problem was found in this pass. ' + enEvidence(ev),
   },
+  ack_incomplete: {
+    titleZh: '核对当前证据', titleEn: 'Review current evidence',
+    bodyZh: (ev) => '当前层级仍有异常或未验证项，现有证据不足以给出具体修复建议；请查看层级原因与原处理记录。' + zhEvidence(ev),
+    bodyEn: (ev) => 'Some layers have issues or remain unverified. Evidence is insufficient for a specific fix; inspect the layer reason and original record. ' + enEvidence(ev),
+  },
 };
 
-function buildSuggestion(botId, intentId, severity, evidence, templateKey, ackRank) {
+const HANDLERS = Object.freeze({
+  binding_invalid: { kind: 'settings', target: 'executor-binding', owner: 'executorService' },
+  auth_failed: { kind: 'settings', target: 'provider-credentials', owner: 'config' },
+  config_missing: { kind: 'settings', target: 'model-settings', owner: 'config' },
+  model_unhealthy: { kind: 'settings', target: 'model-settings', owner: 'config' },
+  http_429: { kind: 'settings', target: 'probe-backoff', owner: 'bot-health-scheduler' },
+  provider_failure: { kind: 'settings', target: 'model-settings', owner: 'config' },
+  protocol_unverified: { kind: 'settings', target: 'executor-binding', owner: 'executorService' },
+  unknown_outcome: { kind: 'owner_run', target: 'original-run', owner: 'executorService' },
+  stale_receipt: { kind: 'health_check', target: 'health-check', owner: 'bot-health-center' },
+  metering: { kind: 'settings', target: 'bot-statistics', owner: 'usage-accounting' },
+  archive_idle: { kind: 'settings', target: 'bot-settings', owner: 'bot-state' },
+  persona_alignment: { kind: 'settings', target: 'bot-personality', owner: 'bot-state' },
+  partner_pairing: { kind: 'settings', target: 'bot-statistics', owner: 'bot-state' },
+  none: { kind: 'none', target: '', owner: '' },
+});
+
+function opaque(value, max = 160) {
+  return typeof value === 'string' && !value.includes('://') && /^[A-Za-z0-9][A-Za-z0-9_.:@/-]*$/.test(value) ? value.slice(0, max) : '';
+}
+
+// Classification uses structured evidence only; never infer authentication
+// failure from a generic binding error or parse a sensitive provider body.
+function classifyHealthError(input) {
+  const row = asObject(input);
+  const status = num(row.httpStatus);
+  if (Number.isInteger(status) && status >= 100 && status <= 599) {
+    if (status === 401 || status === 403) return 'auth_failed';
+    if (status === 429) return 'http_429';
+    if (status >= 500) return 'http_5xx';
+    return 'http_' + status;
+  }
+  const code = str(row.errorClass) || str(row.detailCode);
+  if (['auth_failed', 'http_401', 'http_403', 'login_required'].includes(code)) return 'auth_failed';
+  if (code === 'http_429') return code;
+  if (['no_provider', 'no_model', 'no_key', 'no_base_url', 'provider_invalid', 'invalid_url', 'config_missing'].includes(code)) return 'config_missing';
+  if (['executor_outcome_unknown', 'unknown_outcome'].includes(code)) return 'unknown_outcome';
+  if (['remote_unprobed', 'native_unprobed', 'native_login_unverified', 'protocol_unverified', 'external_unsupported'].includes(code)) return 'protocol_unverified';
+  return /^[a-z0-9_]{1,40}$/.test(code) ? code : '';
+}
+
+function bindTarget(candidate, health, bot) {
+  const execution = asObject(health.execution);
+  const binding = asObject(bot.executorBinding);
+  const identityKey = opaque(health.identityKey, 80);
+  const target = {
+    identityKey,
+    bindingRevision: opaque(String(health.bindingRevision ?? binding.revision ?? '')),
+    bindingIdentityKey: opaque(health.bindingIdentityKey || asObject(health.layerIdentityKeys).binding, 80),
+    runId: opaque(execution.runId || health.runId),
+    requestId: opaque(execution.requestId || health.requestId),
+    routeKey: opaque(execution.routeKey || health.routeKey),
+  };
+  const reason = candidate.reasonClass;
+  const handler = HANDLERS[reason] || HANDLERS.none;
+  const evidenceRef = {
+    checkedAt: Number.isFinite(health.checkedAt) && health.checkedAt > 0 ? health.checkedAt : null,
+    observedAt: Number.isFinite(health.observedAt) && health.observedAt > 0 ? health.observedAt : null,
+    receiptId: opaque(health.receiptId),
+  };
+  const revision = crypto.createHash('sha256').update(JSON.stringify([
+    bot.id, candidate.intentId, reason, target, evidenceRef, candidate.evidence, handler,
+  ])).digest('hex').slice(0, 24);
+  return { ...candidate, botId: bot.id, revision, target, owner: handler.owner,
+    handler: { ...handler }, evidenceRef, state: 'pending', requiresOwnerReceipt: handler.kind !== 'none',
+    cooldownKey: bot.id + ':' + candidate.intentId + ':' + revision,
+  };
+}
+
+function buildSuggestion(botId, intentId, severity, evidence, templateKey, ackRank, reasonClass = '') {
   const template = TEMPLATES[templateKey];
   return {
     intentId,
@@ -154,6 +250,7 @@ function buildSuggestion(botId, intentId, severity, evidence, templateKey, ackRa
     titleEn: template.titleEn,
     bodyZh: template.bodyZh(evidence),
     bodyEn: template.bodyEn(evidence),
+    reasonClass,
     // v0 keeps the dedupe key deliberately stable: botId + intentId +
     // intentId, with evidence excluded from the key.
     dedupeKey: botId + ':' + intentId + ':' + intentId,
@@ -204,56 +301,99 @@ function evaluateBot(input, options) {
   const hasPersonality = Boolean(source.personality) && Object.keys(personality).length > 0 &&
     !Array.isArray(source.personality);
   const layers = asObject(health.layers);
-  const binding = asObject(layers.binding);
+  const binding = asObject(layers.bot || layers.binding);
   const harness = asObject(layers.harness);
   const model = asObject(layers.model);
   const modelHistory = asObject(history.model);
   const hasModelHistory = Boolean(history.model) && !Array.isArray(history.model);
-  const incidents = asArray(history.incidents);
+  const currentIdentityKey = opaque(health.identityKey, 80);
+  const incidents = asArray(history.incidents).filter((entry) => currentIdentityKey &&
+    entry && entry.modelIdentityKey === currentIdentityKey);
+
+  // Provider authentication and rate advice require MODEL-stage evidence.
+  // A binding/remote-owner HTTP error must not be repurposed as an API-key
+  // diagnosis for the model service.
+  const currentFailures = asArray(health.checks).filter((row) => row &&
+    ['config', 'hello', 'tools', 'model'].includes(row.id) && ['fail', 'unverified'].includes(row.status));
+  if (FAILING_STATUSES.has(model.status) || model.status === 'unverified') currentFailures.push(model);
+  const errorClasses = new Set(currentFailures.map(classifyHealthError));
+  const detailEvidence = currentFailures.flatMap((row) => {
+    const facts = [];
+    const code = classifyHealthError(row);
+    if (code) facts.push(fact('errorClass', code));
+    const http = num(row.httpStatus);
+    if (Number.isInteger(http) && http >= 100 && http <= 599) facts.push(fact('httpStatus', http));
+    if (opaque(row.phase)) facts.push(fact('phase', opaque(row.phase)));
+    if (opaque(row.receiptId)) facts.push(fact('receiptId', opaque(row.receiptId)));
+    return facts;
+  });
 
   const candidates = [];
 
-  // 1) Binding layer failure carrying binding_invalid: the credential
-  // itself is rejected, so refreshing it is the only credible fix.
+  // A failed binding has no authority to diagnose model credentials.
   if (FAILING_STATUSES.has(str(binding.status)) && str(binding.detailCode) === 'binding_invalid') {
-    candidates.push(buildSuggestion(botId, 'credential_refresh', 'critical', [
+    candidates.push(buildSuggestion(botId, 'acknowledge_only', 'critical', [
       fact('health.layers.binding.status', str(binding.status)),
       fact('health.layers.binding.detailCode', str(binding.detailCode)),
-    ], 'credential_refresh'));
+    ], 'binding_invalid', -2, 'binding_invalid'));
+  }
+  if (errorClasses.has('auth_failed')) {
+    candidates.push(buildSuggestion(botId, 'credential_refresh', 'critical', detailEvidence,
+      'credential_refresh', undefined, 'auth_failed'));
+  }
+  if (errorClasses.has('config_missing')) {
+    candidates.push(buildSuggestion(botId, 'acknowledge_only', 'critical', detailEvidence,
+      'config_missing', -1, 'config_missing'));
+  }
+  if (errorClasses.has('protocol_unverified') ||
+      ((FAILING_STATUSES.has(harness.status) || harness.status === 'unverified') && classifyHealthError(harness) === 'protocol_unverified')) {
+    candidates.push(buildSuggestion(botId, 'acknowledge_only', 'warn', detailEvidence,
+      'protocol_unverified', 0, 'protocol_unverified'));
+  }
+  if (errorClasses.has('http_5xx')) {
+    candidates.push(buildSuggestion(botId, 'acknowledge_only', 'warn', detailEvidence,
+      'provider_failure', 0, 'provider_failure'));
   }
 
   // 2) Unhealthy model layer backed by enough 24h samples: rebind instead
   // of retrying a doomed identity.
   const samples24h = hasModelHistory ? num(modelHistory.samples24h) : null;
-  if (UNHEALTHY_STATUSES.has(str(model.status)) && samples24h !== null && samples24h >= 3) {
+  const classifiedModelFailure = ['auth_failed', 'config_missing', 'http_429', 'http_5xx', 'protocol_unverified'].some((code) => errorClasses.has(code));
+  // Current identity must match the historical denominator. A caller with
+  // legacy or unscoped history cannot ground model-rebinding advice.
+  const matchingHistory = Boolean(currentIdentityKey) && modelHistory.identityKey === currentIdentityKey &&
+    modelHistory.identityScope === 'selected_identity';
+  if (!classifiedModelFailure && matchingHistory && UNHEALTHY_STATUSES.has(str(model.status)) && samples24h !== null && samples24h >= 3) {
     candidates.push(buildSuggestion(botId, 'rebind_model', 'critical', [
       fact('health.layers.model.status', str(model.status)),
       fact('history.model.samples24h', samples24h),
-    ], 'rebind_model'));
+    ], 'rebind_model', undefined, 'model_unhealthy'));
   }
 
   // 3) Provider cooldown in force, or at least two 429-class incidents
   // inside 24h: the retry schedule is hot and needs a longer backoff.
   const restUntil = num(health.restUntil);
-  const coolingDown = restUntil !== null && restUntil > now;
+  const coolingDown = Boolean(currentIdentityKey) && restUntil !== null && restUntil > now;
   const incidents429 = recentIncidentCount(incidents, now, (entry) =>
-    str(entry.errorClass).includes('429'));
-  if (coolingDown || incidents429 >= 2) {
+    classifyHealthError(entry) === 'http_429');
+  if (coolingDown || incidents429 >= 2 || errorClasses.has('http_429')) {
     const evidence = [];
     if (coolingDown) evidence.push(fact('health.restUntil', restUntil));
     if (incidents429) evidence.push(fact('history.incidents(24h,errorClass~429)', incidents429));
-    candidates.push(buildSuggestion(botId, 'retry_backoff_tuning', 'warn', evidence, 'retry_backoff_tuning'));
+    if (errorClasses.has('http_429')) evidence.push(...detailEvidence);
+    candidates.push(buildSuggestion(botId, 'retry_backoff_tuning', 'warn', evidence, 'retry_backoff_tuning', undefined, 'http_429'));
   }
 
   // 4) Executor outcome unknown: no automated fix applies (harness_upgrade
   // stays unused in v0); ask the human to switch executor, run once, and
   // record the verification result. More specific than rules 5/6/10 below.
-  if ((UNHEALTHY_STATUSES.has(str(harness.status)) || str(harness.status) === 'unverified') &&
-      str(harness.detailCode) === 'executor_outcome_unknown') {
+  if (asObject(health.execution).unknownOutcome === true ||
+      ((UNHEALTHY_STATUSES.has(str(harness.status)) || str(harness.status) === 'unverified') &&
+      str(harness.detailCode) === 'executor_outcome_unknown')) {
     candidates.push(buildSuggestion(botId, 'acknowledge_only', 'warn', [
       fact('health.layers.harness.status', str(harness.status)),
       fact('health.layers.harness.detailCode', str(harness.detailCode)),
-    ], 'ack_executor', 0));
+    ], 'ack_executor', -3, 'unknown_outcome'));
   }
 
   // 5) Stale receipt: probe_tier_down does not apply; acknowledge and
@@ -261,7 +401,7 @@ function evaluateBot(input, options) {
   if (health.stale === true) {
     candidates.push(buildSuggestion(botId, 'acknowledge_only', 'info', [
       fact('health.stale', true),
-    ], 'ack_stale', 1));
+    ], 'ack_stale', 1, 'stale_receipt'));
   }
 
   // 6) Tokens consumed but zero metered runs: the metering pipeline is
@@ -272,7 +412,7 @@ function evaluateBot(input, options) {
     candidates.push(buildSuggestion(botId, 'acknowledge_only', 'info', [
       fact('usage.totalTokens', totalTokens),
       fact('usage.meteredRuns', meteredRuns),
-    ], 'ack_unmetered', 2));
+    ], 'ack_unmetered', 2, 'metering'));
   }
 
   // 7) Strictly more than 30 days without activity and zero replies ever.
@@ -284,7 +424,7 @@ function evaluateBot(input, options) {
       fact('usage.lastActiveAt', lastActiveAt),
       fact('usage.botReplies', botReplies),
       fact('idleDays', Math.floor(idleMs / DAY_MS)),
-    ], 'archive_idle'));
+    ], 'archive_idle', undefined, 'archive_idle'));
   }
 
   // 8) Only a fully healthy model echoing a challenger persona with zero
@@ -295,13 +435,13 @@ function evaluateBot(input, options) {
   const availability24h = hasModelHistory ? num(modelHistory.availability24h) : null;
   if (hasPersonality && interactionStyle === 'challenger' &&
       botReplies !== null && botReplies > 0 &&
-      availability24h === 1 && userMessages === 0) {
+      matchingHistory && availability24h === 1 && userMessages === 0) {
     candidates.push(buildSuggestion(botId, 'persona_alignment', 'info', [
       fact('personality.interactionStyle', interactionStyle),
       fact('usage.botReplies', botReplies),
       fact('usage.userMessages', userMessages),
       fact('history.model.availability24h', availability24h),
-    ], 'persona_alignment'));
+    ], 'persona_alignment', undefined, 'persona_alignment'));
   }
 
   // 9) A frequent partner with an ongoing (endedAt === null) incident
@@ -314,7 +454,7 @@ function evaluateBot(input, options) {
     candidates.push(buildSuggestion(botId, 'partner_pairing', 'warn', [
       fact('usage.partnerCount', partnerCount),
       fact('history.incidents(24h,ongoing)', ongoingIncidents),
-    ], 'partner_pairing'));
+    ], 'partner_pairing', undefined, 'partner_pairing'));
   }
 
   // 10) Nothing actionable surfaced: emit the generic acknowledge_only.
@@ -322,16 +462,19 @@ function evaluateBot(input, options) {
   // dedupe pass right after keeps only the most specific one.
   const hasActionable = candidates.some((candidate) => candidate.intentId !== 'acknowledge_only');
   if (!hasActionable) {
-    candidates.push(buildSuggestion(botId, 'acknowledge_only', 'info', [], 'ack_none', 3));
+    const complete = !health.stale && [binding, harness, model].every((item) => item.status === 'healthy');
+    candidates.push(buildSuggestion(botId, 'acknowledge_only', 'info', [], complete ? 'ack_none' : 'ack_incomplete', 3));
   }
 
   // Acknowledge_only dedupe: rules 4/5/6/10 may all fire together; keep
   // exactly one — the lowest ackRank — so the output carries at most one.
-  let pool = candidates;
+  let pool = candidates.map((candidate) => bindTarget(candidate, health, bot));
   const acks = pool.filter((candidate) => candidate.intentId === 'acknowledge_only');
   if (acks.length > 1) {
-    const keeper = acks.reduce((best, next) => (next.ackRank < best.ackRank ? next : best));
-    pool = pool.filter((candidate) => candidate.intentId !== 'acknowledge_only' || candidate === keeper);
+    const specific = acks.filter((candidate) => ['binding_invalid', 'config_missing', 'protocol_unverified',
+      'provider_failure', 'unknown_outcome'].includes(candidate.reasonClass));
+    const keepers = specific.length ? specific : [acks.reduce((best, next) => (next.ackRank < best.ackRank ? next : best))];
+    pool = pool.filter((candidate) => candidate.intentId !== 'acknowledge_only' || keepers.includes(candidate));
   }
 
   const suppressed = [];
@@ -360,18 +503,17 @@ function evaluateBot(input, options) {
     pool = kept;
   }
 
-  // c) Cooldown gate: options.cooldowns (Map or plain object) maps
-  // botId:intentId to the last time that suggestion was shown; anything
-  // raised again inside 48h is suppressed.
+  // c) Cooldown gate: a persisted mute is scoped to the exact finding revision,
+  // not just the Bot/intent. A replaced identity cannot inherit an old mute.
   const opts = asObject(options);
   const cooldowns = opts.cooldowns;
   if (cooldowns && (cooldowns instanceof Map || typeof cooldowns === 'object')) {
     const kept = [];
     for (const candidate of pool) {
-      const key = botId + ':' + candidate.intentId;
+      const key = candidate.cooldownKey;
       const lastAt = cooldowns instanceof Map ? num(cooldowns.get(key)) : num(cooldowns[key]);
-      if (lastAt !== null && now - lastAt < COOLDOWN_WINDOW_MS) {
-        suppressed.push({ ...candidate, reason: 'cooldown' });
+      if (lastAt !== null && lastAt <= now && now - lastAt < COOLDOWN_WINDOW_MS) {
+        suppressed.push({ ...candidate, reason: 'cooldown', state: 'snoozed', mutedUntil: lastAt + COOLDOWN_WINDOW_MS });
       } else {
         kept.push(candidate);
       }
@@ -396,11 +538,15 @@ function evaluateBot(input, options) {
     suggestions: suggestions.map(publicSuggestion),
     suppressed: suppressed.map(publicSuggestion),
     catalogVersion: SUGGESTION_CATALOG_VERSION,
+    rulesVersion: SUGGESTION_RULES_VERSION,
   };
 }
 
 module.exports = {
   SUGGESTION_CATALOG_VERSION,
+  SUGGESTION_RULES_VERSION,
   INTENTS,
   evaluateBot,
+  classifyHealthError,
+  HANDLERS,
 };

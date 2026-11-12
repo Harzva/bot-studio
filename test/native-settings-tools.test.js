@@ -228,7 +228,12 @@ test('native MCP cancellation aborts an in-flight broker request and fences late
 
 test('desktop app context is lazy so a vault fault cannot prevent unrelated chat construction', () => {
   const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-  const block = source.slice(source.indexOf('function appConnectionsForBot('), source.indexOf('\nfunction codexHomesRuntime('));
+  // Extract exactly one top-level function: its declaration through the first
+  // column-0 closing brace. Neighbouring helpers must not be wrapped together.
+  const start = source.indexOf('function appConnectionsForBot(');
+  const end = start >= 0 ? source.indexOf('\n}\n', start) + 2 : -1;
+  assert(start >= 0 && end > start, 'appConnectionsForBot function boundary must be located');
+  const block = source.slice(start, end);
   let opened = 0, failed = true, bound;
   const factory = vm.runInNewContext('(' + block + ')', { applicationCredentials() {
     opened++; if (failed) throw Object.assign(new Error('fixed failure'), { code: 'BROKER_FAULT' });

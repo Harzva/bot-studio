@@ -13,6 +13,7 @@ const { snapshotBotSettings, openWorkspaceBotInstances } = require('../src/works
 const { buildUnifiedOrgContext, unifiedContextLocator } = require('../src/unified-org-context');
 const { defaultProfile } = require('../src/workspace-meta-profile');
 const { mergeRoleLabels } = require('../src/bot-role-labels');
+const { resolveModelCapability, resolveModelCapabilityForAdapter, endpointDigest } = require('../src/model-capabilities');
 
 // Exercise the production composition callback without requiring main.js,
 // starting Electron or reading its real profile. Delimiters fail on refactors.
@@ -22,6 +23,7 @@ function mainDescriptor(bots) {
   const end = source.indexOf('    const apiExecutor = ', start);
   assert(start >= 0 && end > start, 'production describeExecution callback must be located');
   const dependencies = {
+    executorCatalog: new (require('../src/executor-catalog').ExecutorCatalog)(),
     isNodeBot: id => bots.some(bot => bot.id === id && bot.executionLocation === 'node'),
     hasWorkspaceBinding: bot => bot.workspaceBinding != null,
     agents: { getSpec: id => id === 'codex' ? { id, vendor: 'fixture', cli: {}, defaultTransport: 'cli' } : null },
@@ -29,6 +31,8 @@ function mainDescriptor(bots) {
     profiles: { api: () => { throw new Error('Thread override is outside this fixture'); } },
     config: { effective: providerId => ({ profileId: providerId, model: 'fixture-model', apiKey: 'synthetic-not-a-credential' }) },
     agentDriver: require('../src/agent-driver'), executionHost: { describe: () => ({ id: 'local' }) }, unifiedDigest: sha,
+    // Real pure exports from src/model-capabilities.js; no catalog or network access.
+    resolveModelCapability, resolveModelCapabilityForAdapter, endpointDigest,
   };
   return Function(...Object.keys(dependencies), source.slice(start, end) + '\nreturn describeExecution;')(...Object.values(dependencies));
 }

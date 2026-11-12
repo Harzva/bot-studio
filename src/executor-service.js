@@ -4,6 +4,8 @@ const crypto = require('node:crypto');
 const { validBotId } = require('./persistence');
 const { ExecutorDependencies } = require('./executor-dependencies');
 const { leaseExecution } = require('./executor-task-trace');
+const { budgetSnapshot, runtimeBudgetSample, captureRunBudget, MAX_ADAPTER_TIMEOUT_MS } = require('./execution-budget');
+const { classifyDispatchEvidence } = require('./bot-service-contract');
 const clone = value => structuredClone(value);
 // 面向用户的错误码人话对照：聊天界面渲染 error.message，未显式传 message 的
 // 拒绝按此表给出可读原因（错误码保持不变，供程序判断与测试使用）。
@@ -15,6 +17,7 @@ const FRIENDLY = Object.freeze({
   EXECUTOR_INVALID_INPUT: '执行请求无效：请核对派发参数后重试。',
   EXECUTOR_STATE_INVALID: '执行器状态无法读取；请重启应用后再试，反复出现请反馈。',
   EXECUTOR_BINDING_INVALID: '执行器绑定数据无效：请重新绑定该 Bot 的执行器。',
+  EXECUTOR_FIXED_BINDING: '此 Bot 的执行器和入口已固定；请使用对应的 Bot。',
   EXECUTOR_REQUEST_CONFLICT: '相同请求标识但内容不同：请更换请求标识后重试。',
   EXECUTOR_CHECKPOINT_INVALID: '执行检查点数据无效：已停止以保护任务状态。',
   EXECUTOR_HOST_REQUIRED: '执行器宿主未正确初始化：请重启应用。',
@@ -39,6 +42,18 @@ function snapshot(value) {
   try { bytes = JSON.stringify(value); } catch (_) { throw fail('EXECUTOR_CHECKPOINT_INVALID'); }
   if (!bytes || Buffer.byteLength(bytes) > 512 * 1024 || !value || typeof value !== 'object' || Array.isArray(value)) throw fail('EXECUTOR_CHECKPOINT_INVALID');
   return JSON.parse(bytes);
+}
+
+// The existing Codex app-server adapter returns this structured native
+// terminal from its run-bound protocol callback; a generic error flag alone
+// does not prove the turn ended or that no effect occurred.
+function isKnownNativeTerminal(error, binding) {
+  const evidence = error?.nativeEvidence;
+  return binding?.executorId === 'agent:codex' && binding.transport === 'appserver' && error?.outcomeUnknown === false &&
+    ['failed', 'interrupted'].includes(error.nativeTurnStatus) &&
+    (error.code === 'CODEX_TURN_FAILED' || error.code === 'ABORTED') &&
+    ['codex-app-server', 'codex-app-server-thread-response'].includes(evidence?.sessionEvidence) && identifier(evidence.threadId) &&
+    evidence.sessionId === evidence.threadId && identifier(evidence.turnId);
 }
 
 /** Host-owned admission and durable outcomes, shared by all execution engines.
@@ -73,8 +88,14 @@ class ExecutorService {
           b.codexHomeId !== undefined && (b.executorId !== 'agent:codex' || b.transport !== 'appserver' || typeof b.codexHomeId !== 'string' || !/^[a-f0-9]{12}$/.test(b.codexHomeId) || typeof b.codexHomeIdentity !== 'string' || !/^\d+:\d+$/.test(b.codexHomeIdentity)) ||
           b.codexHomeId === undefined && b.codexHomeIdentity !== undefined) throw fail('EXECUTOR_BINDING_INVALID');
       if (b.executorId.startsWith('agui:') ? (!/^agui:[a-f0-9]{16}$/.test(b.executorId) || b.transport !== 'agui' || b.model !== '' || b.connectionId !== b.executorId.slice(5) || !revision(b.connectionRevision) || Object.keys(b).some(key => !['schema', 'executorId', 'transport', 'model', 'connectionId', 'connectionRevision', 'revision', 'generation'].includes(key))) : (b.connectionId !== undefined || b.connectionRevision !== undefined)) throw fail('EXECUTOR_BINDING_INVALID');
+      if (typeof this.catalog.bindingForBot === 'function') {
+        const projected = this.catalog.bindingForBot(bot);
+        if (!projected || projected.executorId !== b.executorId || (projected.transport || null) !== b.transport ||
+            projected.model !== b.model || (projected.codexHomeId || null) !== (b.codexHomeId || null)) throw fail('EXECUTOR_BINDING_INVALID');
+      }
       return clone(b);
     }
+    if (!bot.agent?.id && (typeof bot.harness !== 'string' || !bot.harness)) throw fail('EXECUTOR_BINDING_INVALID');
     const project = this.catalog.bindingForBot || require('./executor-catalog').executorBindingFromBot;
     const b = project.call(this.catalog, bot);
     if (!b || !identifier(b.executorId)) throw fail('EXECUTOR_BINDING_INVALID');
@@ -202,15 +223,17 @@ class ExecutorService {
     if (op.dependencies && !op.dependencies.pendingCount && this.dependencies.get(botId) === op.dependencies) this.dependencies.delete(botId);
   }
 
-  _guard(botId, identity, op, action, request) {
-    if (op.controller.signal.aborted) throw fail('ABORTED');
+  _guard(botId, identity, op, action, request, settledAbort = false) {
+    if (!settledAbort && op.controller.signal.aborted) throw fail('ABORTED');
     if (this.active.get(botId) !== op || this.faults.has(botId)) throw fail('EXECUTOR_BUSY');
     const current = this._bot(botId);
-    if (this._identity(current) !== identity) throw fail('EXECUTOR_AUTHORITY_CHANGED');
+    let currentIdentity;
+    try { currentIdentity = this._identity(current); } catch (_) { throw fail('EXECUTOR_AUTHORITY_CHANGED'); }
+    if (currentIdentity !== identity) throw fail('EXECUTOR_AUTHORITY_CHANGED');
     const binding = this._binding(current);
     if (binding.transport === 'agui' && ['run', 'settle'].includes(action)) this.catalog.assertAguiConnection(binding.connectionId, binding.connectionRevision);
     this._authorize(action, current, binding, request, 'recheck');
-    if (op.controller.signal.aborted) throw fail('ABORTED');
+    if (!settledAbort && op.controller.signal.aborted) throw fail('ABORTED');
     return true;
   }
 
@@ -235,35 +258,44 @@ class ExecutorService {
   async _switch(request, op) {
     const { botId } = request;
     const bot = this._bot(botId), inputHash = digest(request), prior = bot.executorState?.switchReceipt;
-    this._assertReady(bot);
+    const currentBinding = this._assertReady(bot);
+    const assertSelection = require('./executor-catalog').assertFixedExecutorSelection;
+    assertSelection(currentBinding, request);
     if (prior?.requestId === request.requestId) {
       if (prior.inputHash !== inputHash) throw fail('EXECUTOR_REQUEST_CONFLICT');
+      if (prior.from !== prior.to) throw fail('EXECUTOR_FIXED_BINDING');
       this._authorize('switch', bot, this._binding(bot), request, 'duplicate');
       return { ok: true, ...this.inspect(botId), duplicate: true };
     }
     const binding = this._assertReady(bot, request.expectedRevision);
     if (sync(this.isBusy(botId))) throw fail('EXECUTOR_BUSY');
-    if (bot.workspaceBinding && !this.projectBinding) throw fail('EXECUTOR_BINDING_MIGRATION_REQUIRED');
     const identity = this._identity(bot), guard = () => this._guard(botId, identity, op, 'switch', request);
     guard();
-    const prepared = await this.catalog.preflight({ executorId: request.executorId,
-      ...(request.model !== undefined ? { model: request.model } : {}), ...(request.transport !== undefined ? { transport: request.transport } : {}),
-      ...(request.codexHomeId !== undefined ? { codexHomeId: request.codexHomeId } : {}) }, { purpose: 'switch', bot: clone(bot) });
+    const prepared = await this.catalog.preflight({ executorId: binding.executorId, model: request.model !== undefined ? request.model : binding.model,
+      ...(binding.transport ? { transport: binding.transport } : {}),
+      ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}) }, { purpose: 'switch', bot: clone(bot) });
     guard();
+    if (!prepared || prepared.id !== binding.executorId) throw fail('EXECUTOR_FIXED_BINDING');
+    assertSelection(binding, { executorId: prepared.id, transport: prepared.transport || null,
+      codexHomeId: prepared.codexHome?.id || null, codexHomeIdentity: prepared.codexHome?.identity || null,
+      connectionId: prepared.connection?.id || null, connectionRevision: prepared.connection?.revision ?? null });
     const files = snapshot(await this.checkpoint(clone(this._bot(botId)), { signal: op.controller.signal, guard })); guard();
     await this._drain(botId, op); guard();
     if (sync(this.isBusy(botId))) throw fail('EXECUTOR_BUSY');
     const nextBinding = { schema: 1, executorId: prepared.id, transport: prepared.transport || null,
       model: prepared.agent ? prepared.agent.model || '' : prepared.model || '',
       ...(prepared.connection ? { connectionId: prepared.connection.id, connectionRevision: prepared.connection.revision } : {}),
-      ...(prepared.codexHome ? { codexHomeId: prepared.codexHome.id, codexHomeIdentity: prepared.codexHome.identity } : {}), revision: binding.revision + 1, generation: binding.generation + 1 };
+      ...(prepared.codexHome ? { codexHomeId: prepared.codexHome.id, codexHomeIdentity: prepared.codexHome.identity } : {}), revision: binding.revision + 1, generation: binding.generation };
     const at = this.now();
     this._save(botId, current => {
       guard();
       if (prepared.connection) this.catalog.assertAguiConnection(prepared.connection.id, prepared.connection.revision);
-      const projected = this.projectBinding ? sync(this.projectBinding(clone(current), prepared))
-        : { ...current, agent: prepared.agent ? clone(prepared.agent) : null, harness: prepared.harness || '', model: prepared.model,
-          ...(prepared.kind === 'agui' ? { providerId: '', toolsEnabled: false, containerEnabled: false } : {}) };
+      // This is a same-executor settings update, not a migration. Preserve the
+      // existing workspace, authorization and legacy configuration verbatim.
+      const projected = { ...current,
+        ...(prepared.agent ? { agent: { ...current.agent, model: prepared.agent.model || '' } } : {}),
+        ...(prepared.kind === 'api' ? { model: prepared.model } : {}),
+        settingsRevision: (current.settingsRevision || 0) + 1 };
       if (!projected || projected.id !== botId) throw fail('EXECUTOR_BINDING_INVALID');
       return { ...projected, executorBinding: nextBinding, executorState: { ...current.executorState, status: 'idle',
         checkpoint: files, updatedAt: at, switchReceipt: { requestId: request.requestId, inputHash, from: binding.executorId, to: nextBinding.executorId, at } } };
@@ -282,24 +314,105 @@ class ExecutorService {
   async _run(options, op, execute) {
     const { botId } = options;
     let started = false, savedRunning = false, removeAbort = () => {};
+    let budget = null, budgetObservation = null, budgetDecision = null, budgetFailure = null;
+    let budgetTimer = null, approvalPending = false, interruptionCode = null, cleanupError = null, cleanupAttempted = false;
+    let binding = null, previousUnknown = null, dispatchAttemptId = null, dispatchState = 'prepared', dispatchBoundary = null, dispatchEvidenceRef = null;
+    let preparedAt = 0, notSentEvidence = null, invalidatedNotSentEvidence = null, terminalRevision = 0, terminalTurnId = null, terminalEvidenceRef = null;
+    const counts = { model: 0, tool: 0, plugin: 0 };
+    let nativeTerminalCurrent = () => false;
+    const terminalState = (state, extra = {}) => ({ schema: 1, state, revision: ++terminalRevision, at: this.now(), ...extra });
+    const dispatchRecord = () => ({ schema: 1, attemptId: dispatchAttemptId, state: dispatchState,
+      ...(dispatchBoundary ? { boundary: dispatchBoundary } : {}), ...(dispatchEvidenceRef ? { evidenceRef: dispatchEvidenceRef } : {}),
+      ...(notSentEvidence ? { notSentEvidence } : invalidatedNotSentEvidence ? { notSentEvidence: invalidatedNotSentEvidence, notSentInvalidated: true } : {}),
+      modelCalls: counts.model, toolCalls: counts.tool, pluginCalls: counts.plugin, preparedAt, at: this.now() });
+    const trustedNotSent = () => !!notSentEvidence && dispatchState === 'not-sent' && dispatchBoundary === 'before-business-write' &&
+      counts.model === 0 && counts.tool === 0 && counts.plugin === 0;
+    const checkBudgetClock = () => {
+      if (!budget) return;
+      if (budgetFailure) throw fail('EXECUTOR_BUDGET_CLOCK_UNVERIFIED', '执行预算时钟无法核对');
+      const checked = budgetSnapshot(budget, runtimeBudgetSample({ wallMs: this.now(), approvalPending }), budgetObservation);
+      budgetDecision = checked.decision;
+      if (checked.decision.expired) {
+        interruptionCode = checked.decision.code || 'RUN_DEADLINE_EXPIRED';
+        op.controller.abort(fail(interruptionCode, '执行预算已到期'));
+        throw fail('BUDGET_EXPIRED', '执行预算已到期');
+      }
+      if (!checked.decision.promptAllowed || !checked.clockComparable) {
+        budgetFailure = checked.decision;
+        interruptionCode = 'EXECUTOR_BUDGET_CLOCK_UNVERIFIED';
+        op.controller.abort(fail(interruptionCode, '执行预算时钟无法核对'));
+        throw fail(interruptionCode, '执行预算时钟无法核对');
+      }
+      budgetObservation = checked.next;
+    };
+    const armBudgetTimer = () => {
+      if (budgetTimer) clearTimeout(budgetTimer);
+      budgetTimer = null;
+      if (!budget || op.controller.signal.aborted) return;
+      const hardDeadline = budget.policy.deadlineAtWallMs;
+      const deadline = approvalPending && Number.isFinite(budget.policy.approvalWaitDeadlineAtMs)
+        ? Math.min(hardDeadline, budget.policy.approvalWaitDeadlineAtMs) : hardDeadline;
+      const expire = () => {
+        if (op.controller.signal.aborted) return;
+        interruptionCode = approvalPending && deadline < hardDeadline ? 'APPROVAL_WAIT_EXPIRED' : 'RUN_DEADLINE_EXPIRED';
+        op.controller.abort(fail(interruptionCode, '执行预算已到期'));
+      };
+      const delay = deadline - this.now();
+      if (delay <= 0) expire();
+      else { budgetTimer = setTimeout(expire, delay); if (typeof budgetTimer.unref === 'function') budgetTimer.unref(); }
+    };
     try {
       if (typeof execute !== 'function') throw fail('EXECUTOR_HOST_REQUIRED');
-      const bot = clone(this._bot(botId)), readOnlyReview = this._readOnlyProof(options, bot),
-        binding = this._admitRun(bot, options, readOnlyReview);
+      if (options.budget !== undefined) {
+        try { budget = captureRunBudget(options.budget); } catch (_) { throw fail('EXECUTOR_INVALID_INPUT', '执行预算无效'); }
+      }
+      // Mission rounds belong to the supervising owner; this lease cannot
+      // enforce their cross-run accounting from a local snapshot alone.
+      if (budget?.policy.mission) throw fail('EXECUTOR_BUDGET_MISSION_UNSUPPORTED');
+      if (budget) {
+        const initial = budgetSnapshot(budget, runtimeBudgetSample({ wallMs: this.now() }));
+        if (!initial.decision.promptAllowed || !initial.clockComparable) {
+          throw fail(initial.decision.expired ? 'BUDGET_EXPIRED' : 'EXECUTOR_BUDGET_CLOCK_UNVERIFIED', '执行预算到期或时钟无法核对');
+        }
+        budgetObservation = initial.next; budgetDecision = initial.decision;
+      }
+      const bot = clone(this._bot(botId)), readOnlyReview = this._readOnlyProof(options, bot);
+      terminalRevision = Math.max(revision(bot.executorState?.nativeTerminal?.revision) ? bot.executorState.nativeTerminal.revision : 0,
+        revision(bot.executorState?.terminalRevisionHighWater) ? bot.executorState.terminalRevisionHighWater : 0);
+      const priorOutcome = this._outcome(bot);
+      if (priorOutcome.status === 'unknown') previousUnknown = priorOutcome;
+      binding = this._admitRun(bot, options, readOnlyReview);
+      require('./executor-catalog').assertFixedExecutorSelection(binding, options);
       let identity = this._identity(bot), completionOnly = false, authorityReceipt;
       if (options.signal) {
-        const abort = () => op.controller.abort();
+        const abort = () => { op.callerStopRequested = true; op.controller.abort(); };
         if (options.signal.aborted) abort(); else options.signal.addEventListener('abort', abort, { once: true });
         removeAbort = () => options.signal.removeEventListener('abort', abort);
       }
+      armBudgetTimer();
       const guard = () => {
         if (completionOnly) throw fail('EXECUTOR_COMPLETION_ONLY');
         if (readOnlyReview && digest(this._readOnlyProof(options, this._bot(botId))) !== digest(readOnlyReview)) throw fail('EXECUTOR_REVIEW_PROOF_INVALID');
+        checkBudgetClock();
         return this._guard(botId, identity, op, 'run', options);
       };
       const settlementGuard = () => {
         if (readOnlyReview && digest(this._readOnlyProof(options, this._bot(botId))) !== digest(readOnlyReview)) throw fail('EXECUTOR_REVIEW_PROOF_INVALID');
+        checkBudgetClock();
         return this._guard(botId, identity, op, completionOnly ? 'settle' : 'run', options);
+      };
+      // A requested stop can settle a matched native terminal, but never
+      // relaxes the original owner, identity, budget or dependency fences.
+      nativeTerminalCurrent = error => {
+        if (previousUnknown || interruptionCode || budgetFailure || cleanupError ||
+            op.dependencies.pendingCount || op.dependencies.timedOut || op.dependencies.cleanupError ||
+            !(op.abortedForFailure || op.callerStopRequested) || !isKnownNativeTerminal(error, binding)) return false;
+        try {
+          checkBudgetClock();
+          this._guard(botId, identity, op, completionOnly ? 'settle' : 'run', options, true);
+          const current = this._bot(botId);
+          return current.executorState?.runId === op.runId && current.executorState.status === 'running';
+        } catch (_) { return false; }
       };
       // Only the trusted host callback receives this function. It may recognize
       // an already committed settings receipt after dependencies have drained;
@@ -307,7 +420,9 @@ class ExecutorService {
       const acknowledgeAuthorityChange = verify => {
         if (completionOnly || typeof verify !== 'function' || op.controller.signal.aborted) throw fail('EXECUTOR_AUTHORITY_CHANGED');
         const current = this._bot(botId);
-        if (this._securityIdentity(current) !== this._securityIdentity(bot)) throw fail('EXECUTOR_AUTHORITY_CHANGED');
+        let currentSecurity;
+        try { currentSecurity = this._securityIdentity(current); } catch (_) { throw fail('EXECUTOR_AUTHORITY_CHANGED'); }
+        if (currentSecurity !== this._securityIdentity(bot)) throw fail('EXECUTOR_AUTHORITY_CHANGED');
         const proof = sync(verify(clone(current), clone(bot)));
         if (!proof || proof.kind !== 'settings-committed' || !revision(proof.settingsRevision) ||
             proof.settingsRevision !== current.settingsRevision || proof.settingsRevision <= (bot.settingsRevision || 0) ||
@@ -319,15 +434,80 @@ class ExecutorService {
         return true;
       };
       guard();
-      const prepared = await this.catalog.preflight({ executorId: binding.executorId, model: binding.model,
+      const awaitPhase = promise => budget
+        ? op.dependencies.waitExecution(Promise.resolve(promise), op.controller.signal, this.dependencyDrainTimeoutMs)
+        : promise;
+      const prepared = await awaitPhase(this.catalog.preflight({ executorId: binding.executorId, model: binding.model,
         ...(binding.transport ? { transport: binding.transport } : {}),
-        ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}) }, { purpose: 'run', bot: clone(bot) }); guard();
-      const before = snapshot(await this.checkpoint(clone(this._bot(botId)), { signal: op.controller.signal, guard })); guard();
+        ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}) }, { purpose: 'run', bot: clone(bot), signal: op.controller.signal })); guard();
+      const before = snapshot(await awaitPhase(this.checkpoint(clone(this._bot(botId)), { signal: op.controller.signal, guard }))); guard();
       op.runId = options.runId || crypto.randomUUID();
       if (!identifier(op.runId)) throw fail('EXECUTOR_INVALID_INPUT');
       const executionRecord = leaseExecution(binding, prepared, op.runId);
-      this._save(botId, current => ({ ...current, executorBinding: binding, executorState: { ...current.executorState,
-        status: 'running', runId: op.runId, execution: executionRecord, readOnlyReview, checkpoint: before, startedAt: this.now(), updatedAt: this.now() } }));
+      dispatchAttemptId = 'dispatch_' + op.runId.slice(0, 90) + ':' + crypto.randomUUID();
+      preparedAt = this.now();
+      const saveDispatch = () => {
+        this._save(botId, current => {
+          if (current.executorState?.runId !== op.runId || current.executorState.status !== 'running') throw fail('EXECUTOR_AUTHORITY_CHANGED');
+          return { ...current, executorState: { ...current.executorState, dispatch: dispatchRecord(),
+            ...(budget && current.executorState.budget ? { budget: { ...current.executorState.budget,
+              clockObservation: budgetObservation, clockCheck: { state: budgetDecision.state, code: budgetDecision.code || null, checkedAtWallMs: this.now() } } } : {}),
+            updatedAt: this.now() } };
+        });
+      };
+      const markExecutionBoundary = ({ kind } = {}) => {
+        if (!['harness-start', 'model-request', 'tool-effect', 'plugin-effect'].includes(kind)) throw fail('DISPATCH_BOUNDARY_INVALID');
+        guard();
+        if (kind === 'model-request') counts.model++;
+        if (kind === 'tool-effect') counts.tool++;
+        if (kind === 'plugin-effect') counts.plugin++;
+        // Entering a boundary is not a provider ACK. Preserve the attempt and
+        // its count, but keep delivery uncertain until trusted positive proof.
+        if (notSentEvidence) invalidatedNotSentEvidence = notSentEvidence;
+        dispatchState = 'unknown'; dispatchBoundary = kind; notSentEvidence = null;
+        saveDispatch(); guard();
+      };
+      const markAcknowledged = ({ evidenceRef } = {}) => {
+        guard();
+        if (dispatchState === 'not-sent') {
+          invalidatedNotSentEvidence = notSentEvidence;
+          dispatchState = 'unknown'; dispatchBoundary = 'ack-after-not-sent'; notSentEvidence = null; saveDispatch();
+          throw fail('DISPATCH_EVIDENCE_INVALID');
+        }
+        if (!identifier(evidenceRef) || !(counts.model || counts.tool || counts.plugin)) throw fail('DISPATCH_EVIDENCE_INVALID');
+        dispatchState = 'sent'; dispatchEvidenceRef = evidenceRef; notSentEvidence = null; saveDispatch(); guard();
+      };
+      const markDispatchNotSent = evidence => {
+        guard();
+        const fields = ['boundary', 'businessBytesWritten', 'partialWrite', 'backpressure', 'writeThrew', 'firstAck',
+          'modelRequestCount', 'toolEffectCount', 'sideEffectHooksEntered'];
+        const candidate = { trusted: true, adapterId: binding.executorId, attemptPersisted: true, persistedBeforeBusinessBytes: true,
+          ...(evidence && identifier(evidence.evidenceRef) ? { evidenceRef: evidence.evidenceRef } : {}),
+          ...Object.fromEntries(fields.filter(key => evidence && Object.hasOwn(evidence, key)).map(key => [key, evidence[key]])) };
+        const valid = evidence && evidence.adapterId === binding.executorId && evidence.pluginEffectCount === 0 &&
+          dispatchState === 'prepared' && counts.model === 0 && counts.tool === 0 && counts.plugin === 0 &&
+          classifyDispatchEvidence(candidate).state === 'not-sent';
+        if (notSentEvidence && !valid) invalidatedNotSentEvidence = notSentEvidence;
+        dispatchState = valid ? 'not-sent' : 'unknown';
+        dispatchBoundary = valid ? 'before-business-write' : 'unproven';
+        dispatchEvidenceRef = candidate.evidenceRef || null;
+        notSentEvidence = valid ? Object.freeze({ ...candidate, pluginEffectCount: 0 }) : null;
+        saveDispatch(); guard();
+        return Boolean(valid);
+      };
+      const markDispatchUnknown = () => {
+        guard(); if (notSentEvidence) invalidatedNotSentEvidence = notSentEvidence;
+        dispatchState = 'unknown'; dispatchBoundary = 'unobserved'; notSentEvidence = null; saveDispatch(); guard();
+      };
+      this._save(botId, current => {
+        const executorState = { ...current.executorState, status: 'running', runId: op.runId, execution: executionRecord,
+          readOnlyReview, checkpoint: before, startedAt: this.now(), dispatch: dispatchRecord(),
+          nativeTerminal: terminalState('pending'), updatedAt: this.now() };
+        if (budget) executorState.budget = { ...budget, clockObservation: budgetObservation,
+          clockCheck: { state: budgetDecision.state, code: budgetDecision.code || null, checkedAtWallMs: this.now() } };
+        else delete executorState.budget;
+        return { ...current, executorBinding: binding, executorState };
+      });
       savedRunning = true; guard();
       // Dispatch is the conservative effect boundary. Adapter-local preflight
       // failures after this point cannot establish that no external work ran.
@@ -337,19 +517,65 @@ class ExecutorService {
         return op.dependencies.track(promise);
       };
       const drainDependencies = () => op.dependencies.drain(this.dependencyDrainTimeoutMs);
+      const setApprovalPending = value => {
+        if (typeof value !== 'boolean') throw fail('EXECUTOR_INVALID_INPUT');
+        guard(); approvalPending = value; checkBudgetClock(); armBudgetTimer();
+      };
+      const remainingTimeoutMs = (fallbackMs, deadlineAtMs) => {
+        if (!Number.isSafeInteger(fallbackMs) || fallbackMs < 1) throw fail('EXECUTOR_INVALID_INPUT');
+        guard();
+        if (!budget) return fallbackMs;
+        const remaining = Math.floor(Math.min(budgetDecision.remainingMs,
+          Number.isFinite(deadlineAtMs) ? deadlineAtMs - this.now() : Infinity, fallbackMs, MAX_ADAPTER_TIMEOUT_MS));
+        if (remaining < 1) throw fail('BUDGET_EXPIRED');
+        return remaining;
+      };
+      const onExecutionOutcome = info => {
+        if (!info || typeof info !== 'object') return;
+        guard();
+        if (dispatchState === 'not-sent') {
+          invalidatedNotSentEvidence = notSentEvidence;
+          dispatchState = 'unknown'; dispatchBoundary = 'outcome-after-not-sent'; notSentEvidence = null;
+        }
+        for (const [key, target] of [['modelCalls', 'model'], ['toolCalls', 'tool'], ['pluginCalls', 'plugin']]) {
+          if (Number.isSafeInteger(info[key]) && info[key] >= 0) counts[target] = Math.max(counts[target], info[key]);
+        }
+        if (counts.model || counts.tool || counts.plugin) {
+          if (dispatchState !== 'sent') dispatchState = 'unknown';
+          notSentEvidence = null;
+        }
+        if (identifier(info.turnId)) terminalTurnId = info.turnId;
+        if (identifier(info.evidenceRef)) terminalEvidenceRef = info.evidenceRef;
+        saveDispatch(); guard();
+      };
       let result, executionError;
       try {
         const execution = Promise.resolve().then(() => {
           guard();
-          return execute({ binding: clone(binding), prepared, execution: clone(executionRecord), bot: clone(this._bot(botId)), options,
-            signal: op.controller.signal, guard, markStarted: guard, acknowledgeAuthorityChange, trackDependency, drainDependencies });
+          return execute({ binding: clone(binding), prepared, execution: clone(executionRecord), bot: clone(this._bot(botId)),
+            options: { ...options, ...(budget ? { budget } : {}), onExecutionBoundary: markExecutionBoundary,
+              onDispatchNotSent: markDispatchNotSent, onExecutionOutcome },
+            signal: op.controller.signal, guard, markStarted: guard, acknowledgeAuthorityChange, trackDependency, drainDependencies,
+            budget: budget || undefined, setApprovalPending, remainingTimeoutMs,
+            dispatch: Object.freeze({ attemptId: dispatchAttemptId, markSent: markExecutionBoundary,
+              markAcknowledged, markNotSent: markDispatchNotSent, markUnknown: markDispatchUnknown }) });
         });
         result = await op.dependencies.waitExecution(execution, op.controller.signal, this.dependencyDrainTimeoutMs);
       } catch (error) { executionError = error; op.abortedForFailure = !op.controller.signal.aborted; op.controller.abort(); }
       try { await drainDependencies(); }
       catch (error) { executionError = error; op.controller.abort(); }
+      const knownNativeTerminal = nativeTerminalCurrent(executionError);
+      if ((executionError || op.controller.signal.aborted) && !knownNativeTerminal) {
+        cleanupAttempted = true;
+        try { await this._boundedCloseSessions(botId, op); } catch (error) { cleanupError = error; }
+      }
       if (executionError) throw executionError;
       settlementGuard();
+      if (dispatchState === 'not-sent') {
+        invalidatedNotSentEvidence = notSentEvidence;
+        dispatchState = 'unknown'; dispatchBoundary = 'completed-after-not-sent'; notSentEvidence = null; saveDispatch();
+        throw fail('EXECUTOR_DISPATCH_CONFLICT', '执行结果与未发送证据冲突');
+      }
       // Each adapter owns its protocol's terminal receipt. Stop vocabularies
       // differ between harnesses; a generic service must not guess them.
       if (!result || typeof result !== 'object' || Array.isArray(result)) throw fail('EXECUTOR_RESULT_UNCONFIRMED');
@@ -360,6 +586,9 @@ class ExecutorService {
         ...(typeof result.text === 'string' ? { output: { bytes: Buffer.byteLength(result.text),
           sha256: crypto.createHash('sha256').update(result.text).digest('hex') } } : {}),
         ...(authorityReceipt ? { authorityChange: authorityReceipt } : {}) };
+      const completedTerminal = terminalState('completed', { ownerRef: 'executor:bot:' + botId, runId: op.runId,
+        generation: binding.generation, source: 'executor-service', evidenceRef: terminalEvidenceRef || 'receipt:' + op.runId,
+        ...(terminalTurnId ? { turnId: terminalTurnId } : {}) });
       this._save(botId, current => {
         settlementGuard();
         if (current.executorState?.runId !== op.runId || current.executorState.status !== 'running') throw fail('EXECUTOR_AUTHORITY_CHANGED');
@@ -367,34 +596,89 @@ class ExecutorService {
         if (!projected || projected.id !== botId || this._securityIdentity(projected) !== this._securityIdentity(current)) throw fail('EXECUTOR_AUTHORITY_CHANGED');
         settlementGuard();
         return { ...projected, executorBinding: { ...binding, revision: binding.revision + 1 },
-          executorState: { ...current.executorState, status: 'idle', checkpoint: after, receipt, updatedAt: this.now() } };
+          executorState: { ...current.executorState, status: 'idle', checkpoint: after, receipt,
+            dispatch: { ...dispatchRecord(), state: dispatchState === 'prepared' ? 'unknown' : dispatchState },
+            nativeTerminal: completedTerminal,
+            ...(budget && current.executorState.budget ? { budget: { ...current.executorState.budget,
+              clockObservation: budgetObservation, clockCheck: { state: budgetDecision.state, code: budgetDecision.code || null, checkedAtWallMs: this.now() } } } : {}),
+            updatedAt: this.now() } };
       });
       return { ...result, executorReceipt: receipt, executorCheckpoint: after };
     } catch (error) {
-      const knownNoEffect = error?.outcomeUnknown === false && !this.faults.has(botId);
+      let knownNative = nativeTerminalCurrent(error);
+      let knownDsh = !interruptionCode && !previousUnknown && !counts.tool && !counts.plugin &&
+        binding?.executorId === 'dsh' && error?.code === 'ABORTED' &&
+        require('./dsh-agent').isVerifiedDshCancellation(error, op.controller.signal);
+      if ((knownNative || knownDsh) && trustedNotSent()) {
+        invalidatedNotSentEvidence = notSentEvidence; notSentEvidence = null;
+        dispatchState = 'unknown'; dispatchBoundary = 'native-terminal-after-not-sent'; knownNative = false; knownDsh = false;
+      }
+      if (savedRunning && !cleanupAttempted && !knownNative && (interruptionCode || op.controller.signal.aborted)) {
+        cleanupAttempted = true;
+        try { await this._boundedCloseSessions(botId, op); } catch (cleanup) { cleanupError = cleanup; }
+      }
+      let failureRecordSaved = false;
       if (savedRunning) {
         try { this._save(botId, current => {
           if (current.executorState?.runId !== op.runId) throw fail('EXECUTOR_AUTHORITY_CHANGED');
-          if (knownNoEffect) {
-            return { ...current, executorState: { ...current.executorState, status: 'idle', updatedAt: this.now() } };
+          const safeNotSent = !cleanupError && trustedNotSent();
+          const knownTerminal = !cleanupError && (knownNative || knownDsh);
+          const terminal = knownTerminal ? terminalState(error.nativeTurnStatus === 'failed' ? 'failed' : 'canceled', {
+            ownerRef: 'executor:bot:' + botId, runId: op.runId, generation: binding.generation,
+            source: knownNative ? 'codex-app-server' : 'dsh-runtime',
+            ...(knownNative ? { turnId: error.nativeEvidence.turnId } : {}),
+            evidenceRef: knownNative ? 'native-turn:' + error.nativeEvidence.turnId : 'dsh-clean-stop:' + dispatchAttemptId })
+            : safeNotSent ? terminalState('pending') : terminalState('unknown', {
+              ownerRef: 'executor:bot:' + botId, runId: op.runId, generation: binding.generation,
+              source: 'executor-service', ...(terminalTurnId ? { turnId: terminalTurnId } : {}),
+              evidenceRef: terminalEvidenceRef || 'dispatch:' + dispatchAttemptId });
+          if (safeNotSent && previousUnknown) {
+            return { ...current, executorState: { ...previousUnknown, status: 'unknown',
+              terminalRevisionHighWater: terminal.revision,
+              retryNotSent: { runId: op.runId, dispatch: dispatchRecord(), nativeTerminal: terminal,
+                ...(budget && current.executorState.budget ? { budget: current.executorState.budget } : {}), at: this.now() } } };
           }
-          return { ...current, executorState: { ...current.executorState, status: 'unknown',
-            reason: error.code || (op.controller.signal.aborted && !op.abortedForFailure ? 'ABORTED' : 'EXECUTOR_FAILED'),
-            effectMayHaveStarted: started, updatedAt: this.now() } };
-        }); } catch (_) { this.faults.set(botId, 'EXECUTOR_COMMIT_UNKNOWN'); }
+          return { ...current, executorState: { ...current.executorState, status: safeNotSent || knownTerminal ? 'idle' : 'unknown',
+            reason: cleanupError?.code || interruptionCode || error.code || (op.controller.signal.aborted && !op.abortedForFailure ? 'ABORTED' : 'EXECUTOR_FAILED'),
+            effectMayHaveStarted: safeNotSent ? false : started,
+            dispatch: { ...dispatchRecord(), state: safeNotSent ? 'not-sent' : dispatchState === 'prepared' ? 'unknown' : dispatchState },
+            nativeTerminal: terminal,
+            ...(budget && current.executorState.budget && budgetDecision ? { budget: { ...current.executorState.budget,
+              clockObservation: budgetObservation, clockCheck: { state: budgetDecision.state, code: budgetDecision.code || null, checkedAtWallMs: this.now() } } } : {}),
+            updatedAt: this.now() } };
+        }); failureRecordSaved = true; } catch (_) { this.faults.set(botId, 'EXECUTOR_COMMIT_UNKNOWN'); }
       }
-      if ((savedRunning && !knownNoEffect) || this.faults.has(botId)) {
+      if (savedRunning || this.faults.has(botId)) {
         // TaskBoard and Supervisor must not interpret ambiguous execution as
         // an ordinary failure that may automatically launch a new attempt.
-        const reported = Object.assign(new Error(error?.message || String(error)), {
-          code: error?.code || 'EXECUTOR_FAILED', completionStatus: 'unknown', cause: error,
+        const safe = failureRecordSaved && !cleanupError && (trustedNotSent() || knownNative || knownDsh);
+        const reported = Object.assign(new Error(cleanupError?.message || error?.message || String(error)), {
+          code: cleanupError?.code || interruptionCode || error?.code || 'EXECUTOR_FAILED', completionStatus: safe ? 'failed' : 'unknown', cause: error,
+          outcomeUnknown: !safe,
+          ...(safe && knownNative ? { nativeTurnStatus: error.nativeTurnStatus, nativeEvidence: clone(error.nativeEvidence) } : {}),
           ...(typeof error?.partialOutput === 'string' ? { partialOutput: error.partialOutput } : {}),
           ...(Array.isArray(error?.partialFiles) ? { partialFiles: error.partialFiles } : {})
         });
         throw reported;
       }
+      if (interruptionCode && error?.code !== 'EXECUTOR_DRAIN_PENDING') throw fail('BUDGET_EXPIRED', '执行预算已到期，未开始执行器');
       throw error;
-    } finally { removeAbort(); }
+    } finally { removeAbort(); if (budgetTimer) clearTimeout(budgetTimer); }
+  }
+
+  async _boundedCloseSessions(botId, op) {
+    let timer;
+    const cleanup = Promise.resolve().then(() => this.closeSessions(botId, { operation: 'cancel', runId: op.runId }));
+    // The physical close remains a dependency after a timeout. It cannot be
+    // forgotten merely because the bounded wait has ended.
+    op.dependencies.track(cleanup);
+    try {
+      await Promise.race([cleanup, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(fail('EXECUTOR_CLEANUP_TIMEOUT', '执行器清理未确认，结果保持未知')), this.dependencyDrainTimeoutMs);
+      })]);
+    } catch (error) {
+      throw error?.code ? error : fail('AGENT_CLEANUP_FAILED', error?.message || '执行器清理失败');
+    } finally { if (timer) clearTimeout(timer); }
   }
 
   async stop(botId) {
@@ -404,9 +688,10 @@ class ExecutorService {
       return this.inspect(botId);
     }
     if (op.kind !== 'run') throw fail('EXECUTOR_BUSY');
+    op.callerStopRequested = true;
     op.controller.abort();
     try { await op.completion; }
-    catch (error) { if (['AGENT_CLEANUP_FAILED', 'DESKTOP_CLEANUP_FAILED', 'EXECUTOR_COMMIT_UNKNOWN', 'EXECUTOR_DRAIN_PENDING'].includes(error.code)) throw error; }
+    catch (error) { if (['AGENT_CLEANUP_FAILED', 'DESKTOP_CLEANUP_FAILED', 'EXECUTOR_COMMIT_UNKNOWN', 'EXECUTOR_DRAIN_PENDING', 'EXECUTOR_CLEANUP_TIMEOUT'].includes(error.code)) throw error; }
     return this.inspect(botId);
   }
 

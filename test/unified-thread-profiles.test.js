@@ -38,6 +38,17 @@ test('selected profile keeps its model, detects endpoint change and credential w
   f.config.data.profiles[0].baseUrl = 'http://127.0.0.1:1236/v1';
   assert.throws(() => f.profiles.api(binding), { code: 'UW_THREAD_CONNECTION_CHANGED' });
 });
+test('API tuning preserves the frozen connection and refuses an unverifiable old binding', t => {
+  const f = fixture(t), binding = f.profiles.bind({ executionChoice: 'api:deepseek' });
+  const changed = f.profiles.bind({ fixedBinding: binding, model: 'requested-model' });
+  assert.equal(changed.model, 'requested-model');
+  assert.equal(changed.providerId, binding.providerId);
+  assert.equal(changed.endpointDigest, binding.endpointDigest);
+  assert.throws(() => f.profiles.bind({ executionChoice: 'default', fixedBinding: binding }), { code: 'EXECUTOR_FIXED_BINDING' });
+  const { executorId, ...unknownExecutor } = binding;
+  assert.throws(() => f.profiles.bind({ fixedBinding: unknownExecutor, model: 'requested-model' }), { code: 'EXECUTOR_BINDING_INVALID' });
+  assert.throws(() => f.profiles.resolve({ binding: unknownExecutor, thread: { id: 'unverifiable' } }), { code: 'EXECUTOR_BINDING_INVALID' });
+});
 test('native Kimi is a separate configured execution path and adapter changes fail closed', async t => {
   const f = fixture(t), binding = f.profiles.bind({ executionChoice: 'agent:kimi' });
   const bot = f.profiles.resolve({ binding, thread: { id: 'thread_native' } });

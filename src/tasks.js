@@ -14,6 +14,7 @@
  */
 'use strict';
 
+const crypto = require('node:crypto');
 const context = require('./context');
 const directoryContext = require('./bot-directory-context');
 const { validBotId } = require('./persistence');
@@ -22,7 +23,18 @@ const { validateRemoteExecution } = require('./remote-execution');
 const { taskExecution, taskEvent } = require('./executor-task-trace');
 const { normalizeDesktopArtifact } = require('./action-ledger');
 const { selectNextTaskLinear, isAlgorithmSwitchEnabled } = require('./algorithm-lab');
+const { checkIdempotency } = require('./bot-service-contract');
+const { captureRunBudget } = require('./execution-budget');
 const COMPLETION_STATUS = ['confirmed', 'unmet', 'unknown', 'not-required'];
+
+// Trusted host-only admission tokens. They are never accepted from IPC or the
+// public facade; only the in-process host (main.js / owner wiring) may pass the
+// real frozen token into acceptContinuation / admitSummary. The Board never
+// grants permission itself — it only commits what the host already authorized.
+const HOST_ADMISSION_TOKEN = Object.freeze({ kind: 'taskboard-host-admission-v1' });
+
+const TERMINAL_TASK_STATES = new Set(['done', 'failed', 'canceled', 'interrupted']);
+const TERMINAL_EVIDENCE_STATES = ['completed', 'failed', 'canceled'];
 
 const LIMITS = {
   keepPerBot: 30,        // 每个 bot 最多留 30 条任务记录（终结态的旧的自动清）
@@ -31,6 +43,9 @@ const LIMITS = {
   timeoutMs: 15 * 60 * 1000,
   parallel: 2            // 全局同时跑 2 个；默认每 Bot 排他，可信宿主可启用独立文字实例
 };
+
+// 中途更正命令墓碑上限：达到上限后拒绝新命令而不是裁掉旧 ID 让它复活。
+const STEER_COMMAND_LIMIT = 40;
 
 const STATUS_TEXT = {
   queued: '排队中',
@@ -47,8 +62,60 @@ function clip(s, n) {
   return str.length > cap ? str.slice(0, cap) + '…' : str;
 }
 
+function sha256Hex(value) {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function canonicalJson(value) {
+  return JSON.stringify(value);
+}
+
 function oneLine(s, n) {
   return clip(String(s == null ? '' : s).replace(/\s+/g, ' ').trim(), n || 90);
+}
+
+function validId(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value);
+}
+
+function validRunRef(ref) {
+  return !!ref && typeof ref === 'object' && !Array.isArray(ref) &&
+    typeof ref.ownerKind === 'string' && ref.ownerKind && ref.ownerKind.length <= 512 &&
+    ref.ownerRef === 'taskboard:owner' &&
+    validId(ref.runId) &&
+    Number.isSafeInteger(ref.generation) && ref.generation === 0 &&
+    (ref.revision === undefined || (Number.isSafeInteger(ref.revision) && ref.revision >= 0));
+}
+
+function cloneRunRef(ref) {
+  return Object.freeze({ ownerKind: ref.ownerKind, ownerRef: ref.ownerRef, runId: ref.runId,
+    generation: ref.generation, ...(ref.revision === undefined ? {} : { revision: ref.revision }) });
+}
+
+function matchesOriginalRun(row, ref) {
+  const accepted = row?.acceptedCommand?.acceptedRunRef;
+  return validRunRef(ref) && accepted && row.runId === ref.runId && row.id === ref.runId &&
+    ['ownerKind', 'ownerRef', 'runId', 'generation'].every(key => accepted[key] === ref[key]) &&
+    (row.revision || 0) === (ref.revision || 0);
+}
+
+// A closed cohort fixes membership identity, not the member's later state.
+// State/revision/delivery are separately compared by the summary digest in
+// the same admission transaction; continuation's stricter matcher is unchanged.
+function matchesCohortRun(row, ref) {
+  const accepted = row?.acceptedCommand?.acceptedRunRef;
+  return validRunRef(ref) && accepted && row.runId === ref.runId && row.id === ref.runId &&
+    ['ownerKind', 'ownerRef', 'runId', 'generation'].every(key => accepted[key] === ref[key]);
+}
+
+function cohortMemberDigest(board, cohort) {
+  return crypto.createHash('sha256').update(canonicalJson(cohort.members.map(ref => {
+    const row = board.get(ref.runId);
+    return { ref, matchesOriginal: Boolean(matchesCohortRun(row, ref)), status: row?.status || null,
+      completionStatus: row?.completionStatus || null, cancelPending: row?.cancelPending === true,
+      terminalEvidence: row?.terminalEvidence || null, output: row?.output || '',
+      error: row?.error || '', revision: row?.revision || 0, deliveryEvidence: row?.deliveryEvidence || null };
+  }))).digest('hex');
 }
 
 /* ---------------------------- 任务对象 ---------------------------- */
@@ -146,6 +213,38 @@ function newTask(input) {
     }
     task.desktopArtifact = normalizeDesktopArtifact(i.desktopArtifact);
   }
+  if (Object.hasOwn(i, 'executionBudget')) {
+    try { task.executionBudget = captureRunBudget(i.executionBudget); }
+    catch (_) { throw Object.assign(new Error('任务执行预算无效'), { code: 'TASK_BUDGET_INVALID' }); }
+  }
+  // Trusted host-only admission fields are copied explicitly — never through a
+  // generic spread of renderer input. They are re-verified by the owning
+  // admission service before any read-side authority grant, so copying them
+  // here stores the already-authorized snapshot instead of granting it.
+  if (i.organizationAdmission !== undefined) {
+    if (!i.organizationAdmission || typeof i.organizationAdmission !== 'object' || Array.isArray(i.organizationAdmission)) {
+      throw Object.assign(new Error('组织任务受理快照无效'), { code: 'ORGANIZATION_ADMISSION_INVALID' });
+    }
+    task.organizationAdmission = { ...i.organizationAdmission };
+  }
+  if (i.supervisionMissionId !== undefined) {
+    if (typeof i.supervisionMissionId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(i.supervisionMissionId)) {
+      throw Object.assign(new Error('监督任务归属无效'), { code: 'INVALID_SUPERVISION_MISSION' });
+    }
+    task.supervisionMissionId = i.supervisionMissionId;
+  }
+  if (i.personalMemoryRevision !== undefined) {
+    if (!Number.isSafeInteger(i.personalMemoryRevision) || i.personalMemoryRevision < 0) {
+      throw Object.assign(new Error('个人记忆版本无效'), { code: 'INVALID_PERSONAL_MEMORY_REVISION' });
+    }
+    task.personalMemoryRevision = i.personalMemoryRevision;
+  }
+  if (i.conversationId !== undefined) {
+    if (typeof i.conversationId !== 'string' || !i.conversationId.trim() || i.conversationId.length > 300) {
+      throw Object.assign(new Error('任务会话归属无效'), { code: 'INVALID_TASK_CONVERSATION' });
+    }
+    task.conversationId = i.conversationId;
+  }
   return task;
 }
 
@@ -175,6 +274,8 @@ function publicTask(t) {
     ms: t.ms,
     error: t.error,
     resultPending: t.resultPending === true,
+    ...(t.acceptedCommand && t.conversationId ? { conversationId: t.conversationId, summaryEligible: !t.summary,
+      ...(t.summary ? { summary: { requestId: t.summary.summaryRequestId, partial: t.summary.partial } } : {}) } : {}),
     resultError: typeof t.resultError === 'string' ? t.resultError.slice(0, 800) : '',
     preview: clip(t.output, 400),
     ...dispatchProvenance(t, false)
@@ -197,6 +298,10 @@ function publicTask(t) {
     } catch (_) {}
   }
   if (COMPLETION_STATUS.includes(t.completionStatus)) task.completionStatus = t.completionStatus;
+  if (Object.hasOwn(t, 'executionBudget')) {
+    try { task.executionBudget = structuredClone(captureRunBudget(t.executionBudget)); }
+    catch (_) { task.executionBudgetInvalid = true; }
+  }
   if (t.desktopArtifact !== undefined && t.dispatchSource === 'user' && task.mode === 'desktop') {
     try {
       task.desktopArtifact = normalizeDesktopArtifact(t.desktopArtifact);
@@ -462,6 +567,237 @@ function pruneTasks(tasks, keep, liveIds, pinnedIds, options) {
   return tasks.filter((t) => !drop.has(t.id));
 }
 
+/* ------------------ 终态证据与续接/总结/更正记录校验 ------------------ */
+
+// 仅凭 status==='done'、cancelPending、completionStatus==='unknown' 或
+// interrupted（进程退出）都不能建立「原生已终结且资源已结算」。必须由可信宿主
+// 写入显式、携带证据的内部字段；缺失即失败关闭。
+function validTerminalEvidenceValue(evidence, runId) {
+  if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence)) return null;
+  if (evidence.trusted !== true) return null;
+  if (!TERMINAL_EVIDENCE_STATES.includes(evidence.state)) return null;
+  if (evidence.ownerRef !== 'taskboard:owner') return null;
+  if (evidence.runId !== runId) return null;
+  if (!Number.isSafeInteger(evidence.generation) || evidence.generation !== 0) return null;
+  if (typeof evidence.turnId !== 'string' || !evidence.turnId || evidence.turnId.length > 512) return null;
+  if (typeof evidence.evidenceRef !== 'string' || !evidence.evidenceRef || evidence.evidenceRef.length > 512) return null;
+  if (evidence.resourcesSettled !== true) return null;
+  return Object.freeze({ trusted: true, state: evidence.state, ownerRef: evidence.ownerRef,
+    runId: evidence.runId, generation: evidence.generation, turnId: evidence.turnId,
+    evidenceRef: evidence.evidenceRef, resourcesSettled: true });
+}
+
+function validTerminalEvidence(task) {
+  if (!task) return null;
+  return validTerminalEvidenceValue(task.terminalEvidence, task.runId || task.id);
+}
+
+// 终态证据必须与任务状态一致：done→completed、failed→failed、canceled→canceled；
+// interrupted 或任何矛盾证据都视为未结算，不能建立原生终态。
+function terminalEvidenceMatchesStatus(status, evidence) {
+  if (!evidence) return false;
+  if (status === 'done') return evidence.state === 'completed';
+  if (status === 'failed') return evidence.state === 'failed';
+  if (status === 'canceled') return evidence.state === 'canceled';
+  return false;
+}
+
+function isSettledTerminal(task) {
+  if (!task || !TERMINAL_TASK_STATES.has(task.status)) return false;
+  if (task.completionStatus === 'unknown' || task.cancelPending === true) return false;
+  const evidence = validTerminalEvidence(task);
+  return evidence !== null && terminalEvidenceMatchesStatus(task.status, evidence);
+}
+
+function followupIdentity(f) {
+  if (typeof f?.id === 'string' && validId(f.id)) return f.id;
+  return 'followup:' + sha256Hex(canonicalJson([String(f?.text || ''), String(f?.source || ''), Number(f?.at) || 0]));
+}
+
+function followupCanonical(list) {
+  return (Array.isArray(list) ? list : []).map(f => ({
+    id: followupIdentity(f),
+    text: String(f?.text || '').slice(0, 8000),
+    source: String(f?.source || '').slice(0, 80),
+    at: Number(f?.at) || 0
+  }));
+}
+
+function followupDigest(list) {
+  return sha256Hex(canonicalJson(followupCanonical(list)));
+}
+
+function validSteerCommands(task) {
+  if (!Object.hasOwn(task, 'steerCommands')) return true;
+  if (!Array.isArray(task.steerCommands)) return false;
+  return task.steerCommands.every(record => !!record && typeof record === 'object' && !Array.isArray(record) &&
+    validId(record.commandId) &&
+    /^[a-f0-9]{64}$/.test(record.inputDigest || '') &&
+    ['in-turn', 'next-turn'].includes(record.intent) &&
+    ['unsupported-in-turn', 'queued-next-turn'].includes(record.state) &&
+    Number.isFinite(record.at) &&
+    Number.isSafeInteger(record.revision) && record.revision >= 0 &&
+    (record.state === 'queued-next-turn'
+      ? (Number.isSafeInteger(record.followupCount) && record.followupCount > 0)
+      : record.followupCount === undefined));
+}
+
+function validContinuationRecord(task) {
+  if (!Object.hasOwn(task, 'continuation')) return true;
+  const c = task.continuation;
+  return !!c && typeof c === 'object' && !Array.isArray(c) && c.schema === 1 &&
+    validId(c.sourceTaskId) && validId(c.sourceRunId) &&
+    Array.isArray(c.sourceFollowupIds) && c.sourceFollowupIds.length > 0 &&
+    c.sourceFollowupIds.every(validId) &&
+    /^[a-f0-9]{64}$/.test(c.sourceFollowupDigest || '') &&
+    typeof c.conversationId === 'string' && !!c.conversationId.trim() && c.conversationId.length <= 300 &&
+    (c.parentRunId === undefined || validId(c.parentRunId)) &&
+    (c.parentTaskId === undefined || validId(c.parentTaskId)) &&
+    (c.supersedesRunId === undefined || validId(c.supersedesRunId)) &&
+    validTerminalEvidenceValue(c.terminalEvidence, c.sourceRunId) !== null &&
+    Number.isFinite(c.committedAt);
+}
+
+function validCancelCommands(task) {
+  if (!Object.hasOwn(task, 'cancelCommands')) return true;
+  if (!Array.isArray(task.cancelCommands)) return false;
+  return task.cancelCommands.every(record => !!record && typeof record === 'object' && !Array.isArray(record) &&
+    validId(record.commandId) &&
+    /^[a-f0-9]{64}$/.test(record.inputDigest || '') &&
+    Number.isFinite(record.requestedAt) &&
+    Number.isSafeInteger(record.revision) && record.revision >= 0 &&
+    !!record.receipt && typeof record.receipt === 'object');
+}
+
+function validSummaryReceipt(receipt) {
+  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt)) return false;
+  return typeof receipt.scopeRef === 'string' && receipt.scopeRef && receipt.scopeRef.length <= 512 &&
+    typeof receipt.logicalTarget === 'string' && receipt.logicalTarget && receipt.logicalTarget.length <= 512 &&
+    typeof receipt.ownerNamespace === 'string' && receipt.ownerNamespace && receipt.ownerNamespace.length <= 512 &&
+    typeof receipt.ownerKind === 'string' && receipt.ownerKind && receipt.ownerKind.length <= 512 &&
+    typeof receipt.summaryRequestId === 'string' && receipt.summaryRequestId && receipt.summaryRequestId.length <= 512 &&
+    /^[a-f0-9]{64}$/.test(receipt.summaryDigest || '') &&
+    /^[a-f0-9]{64}$/.test(receipt.planHash || '') &&
+    Array.isArray(receipt.memberRunRefs) && receipt.memberRunRefs.every(validRunRef) &&
+    Number.isSafeInteger(receipt.cohortVersion) && receipt.cohortVersion >= 0 &&
+    typeof receipt.partial === 'boolean' &&
+    (receipt.partial === false || (receipt.factBarrier && typeof receipt.factBarrier === 'object' && !Array.isArray(receipt.factBarrier) &&
+      Array.isArray(receipt.factBarrier.unknownMemberRunRefs) &&
+      receipt.factBarrier.unknownMemberRunRefs.every(validRunRef) &&
+      typeof receipt.factBarrier.note === 'string' && receipt.factBarrier.note.length <= 512)) &&
+    validRunRef(receipt.acceptedRunRef);
+}
+
+// 总结身份：冻结的完整受理域 + 摘要 + 成员版本/窗口/partial；任何差异都算新请求。
+function summaryIdentity(input, s, cohort) {
+  return canonicalJson([input.scopeRef, input.logicalTarget, input.ownerNamespace, input.ownerKind,
+    s.summaryRequestId, s.summaryDigest, input.planHash,
+    cohort.members.map(cloneRunRef), cohort.version, s.authorization.partial, cohort.dispatchWindow, s.expectedMemberDigest,
+    s.authorization.partial
+      ? { unknownMemberRunRefs: s.authorization.factBarrier.unknownMemberRunRefs.map(cloneRunRef),
+          note: s.authorization.factBarrier.note.slice(0, 512) }
+      : null]);
+}
+
+function summaryIdentityMatches(input, s, cohort, receipt) {
+  if (!receipt) return false;
+  return canonicalJson([
+    receipt.scopeRef, receipt.logicalTarget, receipt.ownerNamespace, receipt.ownerKind,
+    receipt.summaryRequestId, receipt.summaryDigest, receipt.planHash,
+    receipt.memberRunRefs, receipt.cohortVersion, receipt.partial, receipt.dispatchWindow, receipt.memberDigest,
+    receipt.factBarrier || null]) === summaryIdentity(input, s, cohort);
+}
+
+function validCohortRecord(task) {
+  if (!Object.hasOwn(task, 'cohort')) return true;
+  const c = task.cohort;
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return false;
+  if (!validId(c.cohortId)) return false;
+  if (!['open', 'closed'].includes(c.status)) return false;
+  if (!Number.isSafeInteger(c.version) || c.version < 0) return false;
+  if (!c.dispatchWindow || typeof c.dispatchWindow !== 'object' || Array.isArray(c.dispatchWindow) ||
+      !Number.isFinite(c.dispatchWindow.opensAt) || !Number.isFinite(c.dispatchWindow.closesAt) ||
+      c.dispatchWindow.closesAt <= c.dispatchWindow.opensAt) return false;
+  if (!Array.isArray(c.members) || !c.members.every(validRunRef)) return false;
+  if (!validRunRef(c.anchorRunRef) || c.anchorRunRef.runId !== (task.runId || task.id)) return false;
+  if (!Number.isFinite(c.createdAt)) return false;
+  if (c.closedAt !== undefined && !Number.isFinite(c.closedAt)) return false;
+  if (c.summaryRequestId !== undefined && (typeof c.summaryRequestId !== 'string' || !c.summaryRequestId || c.summaryRequestId.length > 512)) return false;
+  if (c.summaryDigest !== undefined && !/^[a-f0-9]{64}$/.test(c.summaryDigest)) return false;
+  if (c.summaryRunRef !== undefined && !validRunRef(c.summaryRunRef)) return false;
+  if (c.summaryReceipt !== undefined && !validSummaryReceipt(c.summaryReceipt)) return false;
+  return true;
+}
+
+function validSummaryRecord(task) {
+  if (!Object.hasOwn(task, 'summary')) return true;
+  const s = task.summary;
+  if (!s || typeof s !== 'object' || Array.isArray(s) || s.schema !== 1) return false;
+  if (!validId(s.cohortId)) return false;
+  if (typeof s.summaryRequestId !== 'string' || !s.summaryRequestId || s.summaryRequestId.length > 512) return false;
+  if (!/^[a-f0-9]{64}$/.test(s.summaryDigest || '')) return false;
+  if (!Array.isArray(s.memberRunRefs) || !s.memberRunRefs.every(validRunRef)) return false;
+  if (!Number.isSafeInteger(s.cohortVersion) || s.cohortVersion < 0) return false;
+  if (typeof s.partial !== 'boolean') return false;
+  if (s.partial) {
+    if (!s.factBarrier || typeof s.factBarrier !== 'object' || Array.isArray(s.factBarrier) ||
+        !Array.isArray(s.factBarrier.unknownMemberRunRefs) ||
+        !s.factBarrier.unknownMemberRunRefs.every(validRunRef) ||
+        typeof s.factBarrier.note !== 'string' || s.factBarrier.note.length > 512) return false;
+  } else if (Object.hasOwn(s, 'factBarrier')) {
+    return false;
+  }
+  if (!validRunRef(s.acceptedRunRef) || s.acceptedRunRef.runId !== (task.runId || task.id)) return false;
+  return Number.isFinite(s.committedAt);
+}
+
+function validAcceptedRecords(rows) {
+  if (!Array.isArray(rows)) return false;
+  const domains = new Set();
+  const runIdentities = new Set();
+  for (const task of rows) {
+    if (!task || typeof task !== 'object' || Array.isArray(task)) return false;
+    if (!validTerminalEvidence(task)) { if (Object.hasOwn(task, 'terminalEvidence')) return false; }
+    if (!validSteerCommands(task) || !validCancelCommands(task) || !validContinuationRecord(task) ||
+        !validCohortRecord(task) || !validSummaryRecord(task)) return false;
+    // Task and run identities are board-global. An acceptance must never be
+    // resolvable through another row, even when its idempotency domain differs.
+    for (const identity of new Set([task.id, task.runId])) {
+      if (typeof identity !== 'string' || !identity) continue;
+      if (runIdentities.has(identity)) return false;
+      runIdentities.add(identity);
+    }
+    if (!Object.hasOwn(task, 'acceptedCommand')) continue;
+    const record = task.acceptedCommand;
+    const ref = record?.acceptedRunRef;
+    if (typeof task.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(task.id) || !validBotId(task.botId) ||
+        !record || typeof record !== 'object' || record.schema !== 1 || record.routerVersion !== 'openbot.bot-route.v1' ||
+        ['scopeRef', 'logicalTarget', 'ownerNamespace', 'idempotencyKey'].some(key =>
+          typeof record[key] !== 'string' || !record[key] || record[key].length > 512) || record.kind !== 'submit' ||
+        record.logicalTarget !== 'bot:' + task.botId ||
+        !/^[a-f0-9]{64}$/.test(record.requestDigest || '') || !/^[a-f0-9]{64}$/.test(record.planHash || '') ||
+        !Number.isFinite(record.acceptedAt) || (record.expiresAt !== undefined && !Number.isFinite(record.expiresAt)) ||
+        !ref || typeof ref.ownerKind !== 'string' || !ref.ownerKind || ref.ownerKind.length > 512 ||
+        ref.ownerRef !== 'taskboard:owner' || ref.runId !== task.id || task.runId !== task.id ||
+        ref.generation !== 0 || !Number.isSafeInteger(ref.revision) || ref.revision < 0) return false;
+    const domain = JSON.stringify([record.scopeRef, record.logicalTarget, record.ownerNamespace, record.kind, record.idempotencyKey]);
+    if (domains.has(domain)) return false;
+    domains.add(domain);
+  }
+  return true;
+}
+
+// Read-only migration gate: check the raw rows before load filters or
+// normalizes them. It validates local schemas, not lost fields or provenance.
+function validTaskIntegrityRows(rows) {
+  if (!validAcceptedRecords(rows)) return false;
+  return rows.every(task => {
+    if (typeof task.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(task.id) || !validBotId(task.botId)) return false;
+    if (!Object.hasOwn(task, 'executionBudget')) return true;
+    try { captureRunBudget(task.executionBudget); return true; } catch (_) { return false; }
+  });
+}
+
 class TaskBoard {
   /**
    * @param {object} opts
@@ -486,6 +822,9 @@ class TaskBoard {
     this.useLinearTaskSelect = Boolean(o.useLinearTaskSelect);
     this.live = new Map(); // taskId -> AbortController
     this.closed = false;
+    // A persist call may have committed before reporting an error. Do not
+    // admit another command until the durable owner has been reloaded.
+    this.acceptanceUncertain = false;
   }
 
   /**
@@ -494,13 +833,30 @@ class TaskBoard {
    */
   load(list) {
     const arr = Array.isArray(list) ? list : [];
+    // Do not filter away a damaged acceptance and then mistake it for a new
+    // idempotency domain. Preserve the underlying file until audited.
+    if (arr.some(row => row && Object.hasOwn(row, 'acceptedCommand') && (!row.id || !row.botId))) {
+      this.acceptanceUncertain = true;
+    }
     this.tasks = arr
       .filter((t) => t && t.id && t.botId)
       .map((t) => Object.assign(newTask({ id: t.id, botId: t.botId }), t));
+    if (!validAcceptedRecords(this.tasks)) this.acceptanceUncertain = true;
     let changed = false;
     this.tasks.forEach((t) => {
+      if (Object.hasOwn(t, 'executionBudget')) {
+        try { t.executionBudget = captureRunBudget(t.executionBudget); }
+        catch (_) {
+          this.acceptanceUncertain = true;
+          t.status = 'interrupted'; t.completionStatus = 'unknown'; t.errorCode = 'TASK_BUDGET_INVALID';
+          t.error = '任务执行预算损坏，已停止派发并保留原记录'; changed = true;
+        }
+      }
       if (t.instanceId !== t.id) { t.instanceId = t.id; changed = true; }
-      const shouldInterrupt = this.preserveUnstartedQueued
+      // A BotService admission can have reached disk even when save reported
+      // an error. After restart a queued record is not proof of dispatch or of
+      // a clean receipt, so do not automatically execute it.
+      const shouldInterrupt = t.acceptedCommand && t.status === 'queued' ? true : this.preserveUnstartedQueued
         ? (t.status === 'running' || (t.status === 'queued' && Boolean(t.startedAt)))
         : (t.status === 'running' || t.status === 'queued');
       if (shouldInterrupt) {
@@ -510,7 +866,7 @@ class TaskBoard {
         changed = true;
       }
     });
-    if (changed) this.save();
+    if (changed && !this.acceptanceUncertain) this.save();
     return this.tasks;
   }
 
@@ -525,6 +881,24 @@ class TaskBoard {
     return this.tasks.find((t) => t.id === id) || null;
   }
 
+  // 历史裁剪前必须 pin 的权威任务：受理记录、cohort 锚、cohort 成员、续接来源。
+  // 任何总结/续接事务都不能裁掉原批次权威后只留下子任务引用。
+  _protectedTaskIds() {
+    const ids = new Set(this.pinnedTaskIds());
+    for (const row of this.tasks) {
+      if (!row || typeof row !== 'object') continue;
+      if (row.acceptedCommand) ids.add(row.id);
+      if (row.cohort) {
+        ids.add(row.id);
+        for (const member of (Array.isArray(row.cohort.members) ? row.cohort.members : [])) {
+          if (member && typeof member.runId === 'string') ids.add(member.runId);
+        }
+      }
+      if (row.continuation && typeof row.continuation.sourceTaskId === 'string') ids.add(row.continuation.sourceTaskId);
+    }
+    return ids;
+  }
+
   /** 还没结束的任务（渲染层用来画状态条） */
   active(botId) {
     return this.tasks.filter((t) => {
@@ -534,6 +908,7 @@ class TaskBoard {
   }
 
   enqueue(task) {
+    if (this.acceptanceUncertain) throw Object.assign(new Error('任务受理存储待核对'), { code: 'TASK_ACCEPTANCE_UNCERTAIN' });
     if (this.closed) {
       const error = new Error('应用正在退出，不能派发新任务');
       error.code = 'APP_SHUTTING_DOWN';
@@ -548,11 +923,225 @@ class TaskBoard {
     }
     task.instanceId = task.id;
     const before = this.tasks;
-    this.tasks = pruneTasks(this.tasks.concat(task), this.limits.keepPerBot, this.live, this.pinnedTaskIds(), { algorithmLab: this.algorithmLab });
+    const pinned = this._protectedTaskIds();
+    if (task.acceptedCommand && this.tasks.filter(row => row.acceptedCommand).length >= 500) {
+      throw Object.assign(new Error('受理记录已满，不能裁剪后重新派单'), { code: 'TASK_ACCEPT_JOURNAL_FULL' });
+    }
+    this.tasks = pruneTasks(this.tasks.concat(task), this.limits.keepPerBot, this.live, pinned, { algorithmLab: this.algorithmLab });
     try { this.save(); } catch (e) { this.tasks = before; throw e; }
-    this.notify(publicTask(task));
+    try { this.notify(publicTask(task)); } catch (e) { this.lastError = e.message; }
     this.pump();
     return task;
+  }
+
+  findAccepted(domain = {}) {
+    if (!validAcceptedRecords(this.tasks)) this.acceptanceUncertain = true;
+    if (this.acceptanceUncertain) throw Object.assign(new Error('任务受理结果待持久存储核对'), { code: 'TASK_ACCEPTANCE_UNCERTAIN' });
+    const row = this.tasks.find(task => task.acceptedCommand &&
+      ['scopeRef', 'logicalTarget', 'ownerNamespace', 'kind', 'idempotencyKey']
+        .every(key => task.acceptedCommand[key] === domain[key]));
+    return row ? structuredClone(row.acceptedCommand) : null;
+  }
+
+  // Admission and its idempotency record share the TaskBoard persistence
+  // transaction. No runner starts until that save has returned successfully.
+  accept(input = {}) {
+    const invalid = () => { throw Object.assign(new Error('BotService 任务受理参数无效'), { code: 'TASK_ACCEPT_INVALID' }); };
+    if (!input || Object.getPrototypeOf(input) !== Object.prototype ||
+        ['scopeRef', 'logicalTarget', 'ownerNamespace', 'idempotencyKey', 'ownerKind'].some(key =>
+          typeof input[key] !== 'string' || !input[key] || input[key].length > 512) ||
+        !/^[a-f0-9]{64}$/.test(input.requestDigest || '') || !/^[a-f0-9]{64}$/.test(input.planHash || '') ||
+        (input.kind !== undefined && input.kind !== 'submit') ||
+        (input.routerVersion !== undefined && input.routerVersion !== 'openbot.bot-route.v1') ||
+        !input.taskInput || Object.getPrototypeOf(input.taskInput) !== Object.prototype ||
+        (input.expiresAt !== undefined && !Number.isFinite(input.expiresAt))) invalid();
+    const domain = { scopeRef: input.scopeRef, logicalTarget: input.logicalTarget,
+      ownerNamespace: input.ownerNamespace, kind: 'submit', idempotencyKey: input.idempotencyKey };
+    const prior = this.findAccepted(domain);
+    const now = Date.now();
+    const decision = checkIdempotency(prior, { ...domain, requestDigest: input.requestDigest }, now);
+    if (decision.status === 'conflict' || decision.status === 'expired') return { status: decision.status, code: decision.code };
+    if (decision.status === 'same') return { status: 'duplicate', acceptedRunRef: decision.acceptedRunRef,
+      evidenceRef: 'task:' + decision.acceptedRunRef.runId + ':accepted' };
+    const task = newTask(input.taskInput);
+    if (typeof task.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(task.id) || !validBotId(task.botId)) invalid();
+    // A caller cannot alias this acceptance to some other task's run.
+    if (task.runId && task.runId !== task.id) invalid();
+    if (input.logicalTarget !== 'bot:' + task.botId) invalid();
+    task.runId = task.id;
+    task.revision = 0;
+    const acceptedRunRef = { ownerKind: input.ownerKind, ownerRef: 'taskboard:owner', runId: task.id, generation: 0, revision: 0 };
+    task.acceptedCommand = { schema: 1, routerVersion: input.routerVersion || 'openbot.bot-route.v1', ...domain,
+      requestDigest: input.requestDigest, planHash: input.planHash, acceptedAt: now,
+      ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }), acceptedRunRef };
+    try { this._commitAdmission(task); }
+    catch (error) {
+      if (this.acceptanceUncertain) return { status: 'acceptance-unknown', code: 'TASK_ACCEPTANCE_UNCERTAIN' };
+      throw error;
+    }
+    this._notifySafely(task);
+    return { status: 'accepted', acceptedRunRef: structuredClone(acceptedRunRef), evidenceRef: 'task:' + task.id + ':accepted' };
+  }
+
+  // Single synchronous persist transaction for an admission task. Precommit
+  // failures mutate nothing and pump nothing; a thrown save fences the board
+  // (write-then-error) and the caller must return acceptance-unknown without
+  // pumping. `options.mutate`/`options.rollback` let callers mutate other
+  // original rows inside the exact same transaction snapshot.
+  _commitAdmission(task, options = {}) {
+    if (this.acceptanceUncertain) throw Object.assign(new Error('任务受理存储待核对'), { code: 'TASK_ACCEPTANCE_UNCERTAIN' });
+    if (this.closed) throw Object.assign(new Error('应用正在退出，不能派发新任务'), { code: 'APP_SHUTTING_DOWN' });
+    if (!task || !task.id) throw new Error('任务对象不对');
+    if (this.get(task.id) || this.live.has(task.id)) {
+      throw Object.assign(new Error('任务已存在，不能重复执行'), { code: 'DUPLICATE_TASK_ID' });
+    }
+    if (this.tasks.some(row => row && row.runId === task.id)) {
+      throw Object.assign(new Error('任务运行身份已存在'), { code: 'DUPLICATE_TASK_ID' });
+    }
+    if (task.instanceId !== undefined && task.instanceId !== task.id) {
+      throw Object.assign(new Error('任务执行实例归属无效'), { code: 'INVALID_TASK_INSTANCE' });
+    }
+    task.instanceId = task.id;
+    const before = this.tasks;
+    const pinned = this._protectedTaskIds();
+    if (task.acceptedCommand && this.tasks.filter(row => row.acceptedCommand).length >= 500) {
+      throw Object.assign(new Error('受理记录已满，不能裁剪后重新派单'), { code: 'TASK_ACCEPT_JOURNAL_FULL' });
+    }
+    if (typeof options.mutate === 'function') options.mutate();
+    this.tasks = pruneTasks(this.tasks.concat(task), this.limits.keepPerBot, this.live, pinned, { algorithmLab: this.algorithmLab });
+    try { this.save(); }
+    catch (error) {
+      this.tasks = before;
+      if (typeof options.rollback === 'function') { try { options.rollback(); } catch (_) {} }
+      if (task.acceptedCommand) this.acceptanceUncertain = true;
+      throw error;
+    }
+  }
+
+  _notifySafely(task) {
+    try { this.notify(publicTask(task)); } catch (error) { this.lastError = error.message; }
+    this.pump();
+  }
+
+  _notifyOnly(task) {
+    try { this.notify(publicTask(task)); } catch (error) { this.lastError = error.message; }
+  }
+
+  // 原子续接：一次性事务内消费来源任务的排队补充、写入获准子任务、原会话/父级
+  // 与新受理运行引用。只有宿主预先经 admitOwnerTask/facade 授权并准备好固定
+  // 计划后才能携带 hostToken 调用；Board 本身不授予权限。
+  acceptContinuation(input = {}) {
+    const invalid = () => { throw Object.assign(new Error('续接任务受理参数无效'), { code: 'TASK_CONTINUATION_INVALID' }); };
+    if (!input || Object.getPrototypeOf(input) !== Object.prototype || input.hostToken !== HOST_ADMISSION_TOKEN ||
+        ['scopeRef', 'logicalTarget', 'ownerNamespace', 'idempotencyKey', 'ownerKind'].some(key =>
+          typeof input[key] !== 'string' || !input[key] || input[key].length > 512) ||
+        !/^[a-f0-9]{64}$/.test(input.requestDigest || '') || !/^[a-f0-9]{64}$/.test(input.planHash || '') ||
+        (input.kind !== undefined && input.kind !== 'submit') ||
+        (input.routerVersion !== undefined && input.routerVersion !== 'openbot.bot-route.v1') ||
+        !input.taskInput || Object.getPrototypeOf(input.taskInput) !== Object.prototype ||
+        !input.continuation || Object.getPrototypeOf(input.continuation) !== Object.prototype) invalid();
+    const c = input.continuation;
+    if (!validId(c.sourceTaskId)) invalid();
+    if (c.sourceRunId !== undefined && !validId(c.sourceRunId)) invalid();
+    if (!Array.isArray(c.sourceFollowupIds) || !c.sourceFollowupIds.length || c.sourceFollowupIds.some(id => !validId(id))) invalid();
+    if (!/^[a-f0-9]{64}$/.test(c.sourceFollowupDigest || '')) invalid();
+    if (typeof c.conversationId !== 'string' || !c.conversationId.trim() || c.conversationId.length > 300) invalid();
+    if (c.parentRunId !== undefined && !validId(c.parentRunId)) invalid();
+    if (c.parentTaskId !== undefined && !validId(c.parentTaskId)) invalid();
+    const domain = { scopeRef: input.scopeRef, logicalTarget: input.logicalTarget,
+      ownerNamespace: input.ownerNamespace, kind: 'submit', idempotencyKey: input.idempotencyKey };
+    const now = Date.now();
+    const prior = this.findAccepted(domain);
+    const decision = checkIdempotency(prior, { ...domain, requestDigest: input.requestDigest }, now);
+    if (decision.status === 'conflict' || decision.status === 'expired') return { status: decision.status, code: decision.code };
+    if (decision.status === 'same') return { status: 'duplicate', acceptedRunRef: decision.acceptedRunRef,
+      evidenceRef: 'task:' + decision.acceptedRunRef.runId + ':accepted' };
+
+    const source = this.get(c.sourceTaskId);
+    if (!source) invalid();
+    const sourceRunId = source.runId || source.id;
+    if (!source.acceptedCommand || source.acceptedCommand.scopeRef !== input.scopeRef ||
+        source.acceptedCommand.logicalTarget !== input.logicalTarget ||
+        source.acceptedCommand.ownerNamespace !== input.ownerNamespace ||
+        source.acceptedCommand.acceptedRunRef.ownerKind !== input.ownerKind) invalid();
+    if (c.sourceRunId !== undefined && c.sourceRunId !== sourceRunId) invalid();
+    // strict 源会话归属：缺失原会话必须拒绝，不能由跟进请求补造权威。
+    if (typeof source.conversationId !== 'string' || !source.conversationId.trim()) {
+      throw Object.assign(new Error('来源任务缺少会话归属，不能由续接请求补造'), { code: 'TASK_CONTINUATION_NO_CONVERSATION' });
+    }
+    // 续接只消费同一 BOT 的原始任务；任何跨 BOT/跨会话换投都在提交前拒绝。
+    if (c.conversationId !== source.conversationId) invalid();
+    if (c.parentRunId !== undefined && c.parentRunId !== (source.parentRunId || sourceRunId)) invalid();
+    if (c.parentTaskId !== undefined && c.parentTaskId !== (source.parentTaskId || source.id)) invalid();
+    // 仅 done 文本、取消请求、unknown 或进程退出都不能建立原生终态/资源结算。
+    if (!TERMINAL_TASK_STATES.has(source.status) || source.completionStatus === 'unknown' || source.cancelPending === true) {
+      throw Object.assign(new Error('来源任务尚未证实原生终态与资源结算'), { code: 'TASK_CONTINUATION_NOT_TERMINAL' });
+    }
+    const evidence = validTerminalEvidence(source);
+    if (!evidence) throw Object.assign(new Error('来源任务缺少原生终态与资源结算证据'), { code: 'TASK_CONTINUATION_NO_EVIDENCE' });
+    if (!terminalEvidenceMatchesStatus(source.status, evidence)) {
+      throw Object.assign(new Error('来源任务的终态证据与状态矛盾'), { code: 'TASK_CONTINUATION_NO_EVIDENCE' });
+    }
+    const followups = Array.isArray(source.followups) ? source.followups : [];
+    if (!followups.length) throw Object.assign(new Error('来源任务没有可续接的排队补充'), { code: 'TASK_CONTINUATION_NO_FOLLOWUPS' });
+    const ids = followupCanonical(followups).map(f => f.id);
+    if (followupDigest(followups) !== c.sourceFollowupDigest) {
+      throw Object.assign(new Error('来源任务的补充内容已变化'), { code: 'TASK_CONTINUATION_FOLLOWUP_CHANGED' });
+    }
+    const sortedIds = [...ids].sort();
+    if (sortedIds.length !== c.sourceFollowupIds.length || sortedIds.some((id, i) => id !== c.sourceFollowupIds.slice().sort()[i])) {
+      throw Object.assign(new Error('来源任务的补充标识不匹配'), { code: 'TASK_CONTINUATION_FOLLOWUP_CHANGED' });
+    }
+    const child = newTask(input.taskInput);
+    if (!validId(child.id) || !validBotId(child.botId)) invalid();
+    if (child.runId && child.runId !== child.id) invalid();
+    if (input.logicalTarget !== 'bot:' + child.botId) invalid();
+    if (child.botId !== source.botId) throw Object.assign(new Error('续接任务与来源任务的 BOT 归属不一致'), { code: 'TASK_CONTINUATION_OWNER_MISMATCH' });
+    if (child.executionBudget === undefined) throw Object.assign(new Error('续接任务缺少固定执行预算'), { code: 'TASK_CONTINUATION_BUDGET_MISSING' });
+    try { child.executionBudget = captureRunBudget(child.executionBudget); }
+    catch (_) { throw Object.assign(new Error('续接任务执行预算无效'), { code: 'TASK_CONTINUATION_BUDGET_INVALID' }); }
+    if (!source.executionBudget || canonicalJson(child.executionBudget.policy) !== canonicalJson(source.executionBudget.policy)) {
+      throw Object.assign(new Error('续接必须继承原累计预算'), { code: 'TASK_CONTINUATION_BUDGET_CHANGED' });
+    }
+    child.runId = child.id;
+    child.revision = 0;
+    // 保留组织原 parentRunId/parentTaskId，另存本次被取代的 sourceRunId。
+    child.parentRunId = source.parentRunId || sourceRunId;
+    child.parentTaskId = source.parentTaskId || source.id;
+    child.supersedesRunId = sourceRunId;
+    child.conversationId = source.conversationId;
+    const acceptedRunRef = { ownerKind: input.ownerKind, ownerRef: 'taskboard:owner', runId: child.id, generation: 0, revision: 0 };
+    child.acceptedCommand = { schema: 1, routerVersion: input.routerVersion || 'openbot.bot-route.v1', ...domain,
+      requestDigest: input.requestDigest, planHash: input.planHash, acceptedAt: now,
+      ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }), acceptedRunRef };
+    child.continuation = { schema: 1, sourceTaskId: source.id, sourceRunId,
+      sourceFollowupIds: ids.slice().sort(), sourceFollowupDigest: c.sourceFollowupDigest,
+      conversationId: source.conversationId, parentRunId: child.parentRunId, parentTaskId: child.parentTaskId,
+      supersedesRunId: sourceRunId,
+      terminalEvidence: evidence, committedAt: now };
+    const sourceBefore = { followups: source.followups, drainedFollowups: source.drainedFollowups,
+      continuationConsumed: source.continuationConsumed };
+    try {
+      this._commitAdmission(child, {
+        mutate: () => {
+          source.drainedFollowups = followups.slice();
+          source.followups = [];
+          source.continuationConsumed = { childRunId: child.id, at: now, sourceFollowupDigest: c.sourceFollowupDigest };
+        },
+        rollback: () => {
+          source.followups = sourceBefore.followups;
+          source.drainedFollowups = sourceBefore.drainedFollowups;
+          if (sourceBefore.continuationConsumed === undefined) delete source.continuationConsumed;
+          else source.continuationConsumed = sourceBefore.continuationConsumed;
+        }
+      });
+    } catch (error) {
+      if (this.acceptanceUncertain) return { status: 'acceptance-unknown', code: 'TASK_ACCEPTANCE_UNCERTAIN' };
+      throw error;
+    }
+    this._notifySafely(child);
+    try { this.notify(publicTask(source)); } catch (error) { this.lastError = error.message; }
+    return { status: 'accepted', acceptedRunRef: structuredClone(acceptedRunRef), evidenceRef: 'task:' + child.id + ':accepted' };
   }
 
   lane(task) {
@@ -570,7 +1159,7 @@ class TaskBoard {
     if (!this.runner) return;
     for (;;) {
       // A cancelled runner still owns its workspace until its process settles.
-      if (this.closed || this.live.size >= this.limits.parallel) return;
+      if (this.closed || this.acceptanceUncertain || this.live.size >= this.limits.parallel) return;
       const busy = Array.from(this.live.values()).map(ctrl => ctrl.lane);
       const canRun = (t) => {
         if (typeof this.canStart !== 'function') return true;
@@ -592,7 +1181,7 @@ class TaskBoard {
   }
 
   start(task) {
-    if (this.closed || task.status !== 'queued' || this.live.has(task.id)) return;
+    if (this.closed || this.acceptanceUncertain || task.status !== 'queued' || this.live.has(task.id)) return;
     task.status = 'running';
     task.startedAt = Date.now();
     task.error = '';
@@ -602,15 +1191,15 @@ class TaskBoard {
     try { this.save(); } catch (e) {
       this.live.delete(task.id);
       task.status = 'failed'; task.error = '任务状态保存失败，未启动执行器：' + e.message;
-      this.notify(publicTask(task), { final: true });
+      try { this.notify(publicTask(task), { final: true }); } catch (err) { this.lastError = err.message; }
       return;
     }
-    this.notify(publicTask(task));
+    try { this.notify(publicTask(task)); } catch (err) { this.lastError = err.message; }
 
     Promise.resolve().then(async () => {
       // close() may run after the running state was saved but before this turn.
       // Leave that state for interrupted recovery instead of starting new work.
-      if (this.closed) { this.live.delete(task.id); return; }
+      if (this.closed || this.acceptanceUncertain) { this.live.delete(task.id); return; }
       try {
         const res = await this.runner(task, { signal: ctrl.signal, instanceId: task.id });
         this.finish(task.id, null, res, ctrl);
@@ -633,14 +1222,89 @@ class TaskBoard {
     const beforeFollowups = t.followups;
     t.followups = Array.isArray(t.followups) ? t.followups.slice() : [];
     if (t.followups.length >= 20) throw Object.assign(new Error('该任务的补充说明已达上限（20 条）'), { code: 'TOO_MANY_FOLLOWUPS' });
-    t.followups.push({ text: text.slice(0, 8000), source, at: Date.now() });
+    t.followups.push({ id: 'followup_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+      text: text.slice(0, 8000), source, at: Date.now() });
     try { this.save(); } catch (e) {
       this.tasks = before;
       t.followups = beforeFollowups;
       throw e;
     }
-    this.notify(publicTask(t));
+    try { this.notify(publicTask(t)); } catch (e) { this.lastError = e.message; }
     return { queued: true, count: t.followups.length };
+  }
+
+  /**
+   * G05 生产严格路由：流内更正/补充绝不能假装已当轮生效。in-turn 明确返回
+   * unsupported_in_turn；next-turn 才允许显式排队，后续执行走新任务/命令/预算。
+   * 命令 ID/摘要与受理/送达状态持久化在原任务上；同命令返回原回执，改内容冲突。
+   */
+  steer(id, command = {}) {
+    const invalid = () => { throw Object.assign(new Error('中途更正命令无效'), { code: 'STEER_COMMAND_INVALID' }); };
+    if (this.acceptanceUncertain) {
+      return { status: 'acceptance-unknown', code: 'TASK_ACCEPTANCE_UNCERTAIN', commandId: command && command.commandId };
+    }
+    if (this.closed) throw Object.assign(new Error('应用正在退出，不能执行中途更正'), { code: 'APP_SHUTTING_DOWN' });
+    const t = this.get(id);
+    if (!t) throw Object.assign(new Error('任务不存在'), { code: 'TASK_NOT_FOUND' });
+    if (!command || Object.getPrototypeOf(command) !== Object.prototype) invalid();
+    if (!validId(command.commandId)) invalid();
+    if (!/^[a-f0-9]{64}$/.test(command.inputDigest || '')) invalid();
+    if (command.intent !== undefined && !['in-turn', 'next-turn'].includes(command.intent)) invalid();
+    const intent = command.intent || 'in-turn';
+    if (typeof command.text !== 'string' || !command.text.trim()) invalid();
+    const records = Array.isArray(t.steerCommands) ? t.steerCommands : [];
+    const prior = records.find(record => record.commandId === command.commandId);
+    if (prior) {
+      if (prior.inputDigest !== command.inputDigest) {
+        return { status: 'conflict', code: 'STEER_COMMAND_CONFLICT', commandId: command.commandId };
+      }
+      if (prior.state === 'queued-next-turn') {
+        return { status: 'queued_next_turn', code: 'QUEUED_NEXT_TURN', commandId: command.commandId,
+          count: prior.followupCount || 0, receipt: true };
+      }
+      return { status: 'unsupported_in_turn', code: 'UNSUPPORTED_IN_TURN', commandId: command.commandId, receipt: true };
+    }
+    // 命令墓碑容量满即拒绝，不裁掉旧 ID 让它复活。
+    if (records.length >= STEER_COMMAND_LIMIT) {
+      return { status: 'refused', code: 'STEER_COMMAND_JOURNAL_FULL', commandId: command.commandId };
+    }
+    const revision = (Number.isSafeInteger(t.revision) ? t.revision : 0) + 1;
+    if (intent === 'in-turn') {
+      const record = { commandId: command.commandId, inputDigest: command.inputDigest, intent,
+        state: 'unsupported-in-turn', at: Date.now(), revision };
+      this._pushSteer(t, record);
+      try { this.save(); }
+      catch (error) {
+        // 写后未知：不假回滚已提交事实，冻结后续写与 pump。
+        this.acceptanceUncertain = true;
+        return { status: 'acceptance-unknown', code: 'TASK_ACCEPTANCE_UNCERTAIN', commandId: command.commandId };
+      }
+      this._notifyOnly(t);
+      return { status: 'unsupported_in_turn', code: 'UNSUPPORTED_IN_TURN', commandId: command.commandId };
+    }
+    if (t.status !== 'queued' && t.status !== 'running') {
+      return { status: 'refused', code: 'TASK_TERMINAL', commandId: command.commandId, reason: 'terminal', statusText: t.status };
+    }
+    t.followups = Array.isArray(t.followups) ? t.followups.slice() : [];
+    if (t.followups.length >= 20) throw Object.assign(new Error('该任务的补充说明已达上限（20 条）'), { code: 'TOO_MANY_FOLLOWUPS' });
+    t.followups.push({ id: 'followup_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+      text: command.text.slice(0, 8000), source: 'superbot-steer', at: Date.now() });
+    const record = { commandId: command.commandId, inputDigest: command.inputDigest, intent,
+      state: 'queued-next-turn', at: Date.now(), revision, followupCount: t.followups.length };
+    this._pushSteer(t, record);
+    try { this.save(); }
+    catch (error) {
+      this.acceptanceUncertain = true;
+      return { status: 'acceptance-unknown', code: 'TASK_ACCEPTANCE_UNCERTAIN', commandId: command.commandId };
+    }
+    this._notifyOnly(t);
+    return { status: 'queued_next_turn', code: 'QUEUED_NEXT_TURN', commandId: command.commandId, count: t.followups.length };
+  }
+
+  _pushSteer(t, record) {
+    const list = Array.isArray(t.steerCommands) ? t.steerCommands.slice() : [];
+    list.push(record);
+    t.steerCommands = list;
   }
 
   /** 取走并清空某任务的排队补充（由续接任务书生成方调用）。 */
@@ -654,6 +1318,240 @@ class TaskBoard {
       try { this.save(); } catch (e) { this.tasks = before; t.followups = list; delete t.drainedFollowups; throw e; }
     }
     return list;
+  }
+
+  /* ---------------- 总结 Cohort（原 TaskBoard 记录内嵌，不建第二本账） ---------------- */
+
+  _cohortTask(cohortId) {
+    return this.tasks.find(t => t && t.cohort && t.cohort.cohortId === cohortId) || null;
+  }
+
+  beginCohort(input = {}) {
+    const invalid = () => { throw Object.assign(new Error('Cohort 参数无效'), { code: 'COHORT_INVALID' }); };
+    if (this.acceptanceUncertain) throw Object.assign(new Error('任务受理存储待核对'), { code: 'TASK_ACCEPTANCE_UNCERTAIN' });
+    if (this.closed) throw Object.assign(new Error('应用正在退出，不能创建 Cohort'), { code: 'APP_SHUTTING_DOWN' });
+    if (!input || Object.getPrototypeOf(input) !== Object.prototype || !validId(input.cohortId) || !validId(input.anchorTaskId) ||
+        !input.dispatchWindow || typeof input.dispatchWindow !== 'object' || Array.isArray(input.dispatchWindow) ||
+        !Number.isFinite(input.dispatchWindow.opensAt) || !Number.isFinite(input.dispatchWindow.closesAt) ||
+        input.dispatchWindow.closesAt <= input.dispatchWindow.opensAt) invalid();
+    if (input.members !== undefined && (!Array.isArray(input.members) || !input.members.every(validRunRef))) invalid();
+    const anchor = this.get(input.anchorTaskId);
+    if (!anchor?.acceptedCommand || !anchor.conversationId) throw Object.assign(new Error('Cohort 锚任务缺原受理归属'), { code: 'COHORT_ANCHOR_NOT_FOUND' });
+    if (anchor.cohort) throw Object.assign(new Error('锚任务已持有 Cohort'), { code: 'COHORT_ALREADY_EXISTS' });
+    if (this._cohortTask(input.cohortId)) throw Object.assign(new Error('Cohort ID 已存在'), { code: 'COHORT_DUPLICATE_ID' });
+    const seen = new Set();
+    const members = (input.members || []).map(ref => {
+      const row = this.tasks.find(t => t && (t.runId === ref.runId || t.id === ref.runId));
+      if (!row || !matchesCohortRun(row, ref) || row.acceptedCommand.scopeRef !== anchor.acceptedCommand.scopeRef ||
+          row.conversationId !== anchor.conversationId || row.summary)
+        throw Object.assign(new Error('Cohort 成员原归属不匹配'), { code: 'COHORT_MEMBER_MISMATCH' });
+      if (seen.has(ref.runId)) throw Object.assign(new Error('Cohort 成员重复'), { code: 'COHORT_MEMBER_DUPLICATE' });
+      seen.add(ref.runId);
+      const rowRevision = Number.isSafeInteger(row.revision) ? row.revision : 0;
+      const refRevision = ref.revision === undefined ? 0 : ref.revision;
+      if (rowRevision !== refRevision) throw Object.assign(new Error('Cohort 成员版本已变化'), { code: 'COHORT_MEMBER_REVISION_STALE' });
+      return cloneRunRef(ref);
+    });
+    const cohort = { cohortId: input.cohortId, status: 'open', version: 0,
+      dispatchWindow: { opensAt: input.dispatchWindow.opensAt, closesAt: input.dispatchWindow.closesAt },
+      members, anchorRunRef: cloneRunRef({ ...anchor.acceptedCommand.acceptedRunRef, revision: anchor.revision || 0 }), createdAt: Date.now() };
+    anchor.cohort = cohort;
+    try { this.save(); }
+    catch (error) {
+      this.acceptanceUncertain = true;
+      throw Object.assign(new Error('任务受理存储待核对'), { code: 'TASK_ACCEPTANCE_UNCERTAIN', cause: error });
+    }
+    this._notifyOnly(anchor);
+    return { ok: true, cohort: structuredClone(cohort) };
+  }
+
+  addCohortMember(input = {}) {
+    if (!input || Object.getPrototypeOf(input) !== Object.prototype || !validId(input.cohortId) || !validRunRef(input.runRef)) {
+      throw Object.assign(new Error('Cohort 成员参数无效'), { code: 'COHORT_INVALID' });
+    }
+    if (this.acceptanceUncertain) return { ok: false, code: 'TASK_ACCEPTANCE_UNCERTAIN' };
+    const anchor = this._cohortTask(input.cohortId);
+    if (!anchor) return { ok: false, code: 'COHORT_NOT_FOUND' };
+    const cohort = anchor.cohort;
+    if (cohort.status === 'closed') return { ok: false, code: 'COHORT_CLOSED' };
+    const row = this.tasks.find(t => t && (t.runId === input.runRef.runId || t.id === input.runRef.runId));
+    if (!row || !matchesCohortRun(row, input.runRef) || row.acceptedCommand.scopeRef !== anchor.acceptedCommand.scopeRef ||
+        row.conversationId !== anchor.conversationId || row.summary) return { ok: false, code: 'COHORT_MEMBER_MISMATCH' };
+    if (input.expectedVersion !== cohort.version) return { ok: false, code: 'COHORT_VERSION_CHANGED' };
+    if (cohort.members.some(member => member.runId === input.runRef.runId)) return { ok: false, code: 'COHORT_MEMBER_DUPLICATE' };
+    const rowRevision = Number.isSafeInteger(row.revision) ? row.revision : 0;
+    const refRevision = input.runRef.revision === undefined ? 0 : input.runRef.revision;
+    if (rowRevision !== refRevision) return { ok: false, code: 'COHORT_MEMBER_REVISION_STALE' };
+    cohort.members = cohort.members.concat(cloneRunRef(input.runRef));
+    cohort.version = cohort.version + 1;
+    try { this.save(); }
+    catch (error) {
+      this.acceptanceUncertain = true;
+      return { ok: false, code: 'TASK_ACCEPTANCE_UNCERTAIN' };
+    }
+    this._notifyOnly(anchor);
+    return { ok: true, cohort: structuredClone(cohort) };
+  }
+
+  closeCohort(input = {}) {
+    if (!input || Object.getPrototypeOf(input) !== Object.prototype || !validId(input.cohortId)) {
+      throw Object.assign(new Error('Cohort 参数无效'), { code: 'COHORT_INVALID' });
+    }
+    if (this.acceptanceUncertain) return { ok: false, code: 'TASK_ACCEPTANCE_UNCERTAIN' };
+    const anchor = this._cohortTask(input.cohortId);
+    if (!anchor) return { ok: false, code: 'COHORT_NOT_FOUND' };
+    const cohort = anchor.cohort;
+    if (cohort.status === 'closed') return { ok: false, code: 'COHORT_ALREADY_CLOSED' };
+    if (input.expectedVersion !== cohort.version) return { ok: false, code: 'COHORT_VERSION_CHANGED' };
+    cohort.status = 'closed';
+    cohort.closedAt = Number.isFinite(input.frozenAt) ? input.frozenAt : Date.now();
+    cohort.version = cohort.version + 1;
+    try { this.save(); }
+    catch (error) {
+      this.acceptanceUncertain = true;
+      return { ok: false, code: 'TASK_ACCEPTANCE_UNCERTAIN' };
+    }
+    this._notifyOnly(anchor);
+    return { ok: true, cohort: structuredClone(cohort) };
+  }
+
+  getCohort(cohortId) {
+    const anchor = this._cohortTask(cohortId);
+    return anchor ? structuredClone(anchor.cohort) : null;
+  }
+
+  // 总结准入：封闭 Cohort 的成员全部证实终态/资源结算后才能生成总结运行；
+  // 只有显式 partial 授权 + 事实屏障才允许 unknown 成员，且绝不改动成员状态/锁。
+  admitSummary(input = {}) {
+    const invalid = () => { throw Object.assign(new Error('总结准入参数无效'), { code: 'TASK_SUMMARY_INVALID' }); };
+    if (!input || Object.getPrototypeOf(input) !== Object.prototype || input.hostToken !== HOST_ADMISSION_TOKEN ||
+        ['scopeRef', 'logicalTarget', 'ownerNamespace', 'idempotencyKey', 'ownerKind'].some(key =>
+          typeof input[key] !== 'string' || !input[key] || input[key].length > 512) ||
+        !/^[a-f0-9]{64}$/.test(input.requestDigest || '') || !/^[a-f0-9]{64}$/.test(input.planHash || '') ||
+        (input.routerVersion !== undefined && input.routerVersion !== 'openbot.bot-route.v1') ||
+        !input.taskInput || Object.getPrototypeOf(input.taskInput) !== Object.prototype ||
+        !input.summary || Object.getPrototypeOf(input.summary) !== Object.prototype) invalid();
+    const s = input.summary;
+    if (typeof s.summaryRequestId !== 'string' || !s.summaryRequestId || s.summaryRequestId.length > 512 ||
+        !/^[a-f0-9]{64}$/.test(s.summaryDigest || '') || s.summaryDigest !== input.requestDigest || !validId(s.cohortId) ||
+        !s.authorization || Object.getPrototypeOf(s.authorization) !== Object.prototype ||
+        typeof s.authorization.partial !== 'boolean') invalid();
+    if (s.authorization.partial) {
+      const fb = s.authorization.factBarrier;
+      if (!fb || Object.getPrototypeOf(fb) !== Object.prototype || !Array.isArray(fb.unknownMemberRunRefs) ||
+          !fb.unknownMemberRunRefs.every(validRunRef) || typeof fb.note !== 'string' || !fb.note.trim() || fb.note.length > 512) invalid();
+    }
+    const domain = { scopeRef: input.scopeRef, logicalTarget: input.logicalTarget,
+      ownerNamespace: input.ownerNamespace, kind: 'submit', idempotencyKey: s.summaryRequestId };
+    const now = Date.now();
+    const prior = this.findAccepted(domain);
+    const decision = checkIdempotency(prior, { ...domain, requestDigest: input.requestDigest }, now);
+    if (decision.status === 'conflict' || decision.status === 'expired') return { status: decision.status, code: decision.code };
+    if (decision.status === 'same') return { status: 'duplicate', acceptedRunRef: decision.acceptedRunRef,
+      evidenceRef: 'task:' + decision.acceptedRunRef.runId + ':accepted' };
+
+    const anchor = this._cohortTask(s.cohortId);
+    if (!anchor) return { status: 'rejected', code: 'COHORT_NOT_FOUND' };
+    const cohort = anchor.cohort;
+    if (cohort.status !== 'closed') return { status: 'rejected', code: 'COHORT_NOT_CLOSED' };
+    if (anchor.acceptedCommand?.scopeRef !== input.scopeRef || !anchor.conversationId ||
+        input.taskInput.conversationId !== anchor.conversationId) return { status: 'rejected', code: 'COHORT_SCOPE_MISMATCH' };
+    if (s.expectedCohortVersion !== cohort.version || canonicalJson(s.expectedDispatchWindow) !== canonicalJson(cohort.dispatchWindow) ||
+        s.expectedMemberDigest !== cohortMemberDigest(this, cohort)) return { status: 'rejected', code: 'COHORT_SNAPSHOT_CHANGED' };
+    if (cohort.members.length === 0) return { status: 'rejected', code: 'COHORT_EMPTY' };
+    // 一个封闭 Cohort 全局只允许一次总结；已总结先比全部冻结字段，精确相同回原
+    // 回执，任何差异（换目标/换域/换摘要/换成员版本）都拒绝，禁止覆盖。
+    if (cohort.summaryRunRef !== undefined) {
+      if (cohort.summaryReceipt && summaryIdentityMatches(input, s, cohort, cohort.summaryReceipt)) {
+        return { status: 'duplicate', acceptedRunRef: cloneRunRef(cohort.summaryReceipt.acceptedRunRef),
+          evidenceRef: 'task:' + cohort.summaryReceipt.acceptedRunRef.runId + ':accepted' };
+      }
+      return { status: 'rejected', code: 'SUMMARY_ALREADY_ADMITTED' };
+    }
+    const memberRows = cohort.members.map(ref => ({
+      ref,
+      row: this.tasks.find(t => t && (t.runId === ref.runId || t.id === ref.runId)) || null
+    }));
+    if (memberRows.some(item => !matchesCohortRun(item.row, item.ref) ||
+        item.row.acceptedCommand.scopeRef !== input.scopeRef || item.row.conversationId !== anchor.conversationId || item.row.summary))
+      return { status: 'rejected', code: 'COHORT_MEMBER_MISMATCH' };
+    const settled = row => isSettledTerminal(row.row);
+    const active = row => !!row.row && (row.row.status === 'queued' || row.row.status === 'running' || row.row.cancelPending === true || this.live.has(row.row.id));
+    const unknownRefs = memberRows.filter(row => !settled(row)).map(row => cloneRunRef({ ...row.ref, revision: row.row.revision || 0 }));
+    if (!s.authorization.partial) {
+      if (unknownRefs.length) {
+        return { status: 'rejected', code: 'COHORT_MEMBERS_NOT_TERMINAL',
+          notTerminal: unknownRefs, message: 'Cohort 仍存在未证实终态/资源结算的成员' };
+      }
+    } else {
+      const activeRefs = memberRows.filter(active).map(row => cloneRunRef(row.ref));
+      if (activeRefs.length) return { status: 'rejected', code: 'COHORT_MEMBER_ACTIVE', active: activeRefs };
+      const expected = unknownRefs.map(r => canonicalJson(cloneRunRef(r))).sort();
+      const supplied = s.authorization.factBarrier.unknownMemberRunRefs.map(r => canonicalJson(cloneRunRef(r))).sort();
+      if (expected.length !== supplied.length || expected.some((id, i) => id !== supplied[i])) {
+        return { status: 'rejected', code: 'SUMMARY_FACT_BARRIER_MISMATCH', expected: unknownRefs,
+          supplied: s.authorization.factBarrier.unknownMemberRunRefs };
+      }
+    }
+    const task = newTask(input.taskInput);
+    if (!validId(task.id) || !validBotId(task.botId)) invalid();
+    if (task.runId && task.runId !== task.id) invalid();
+    if (input.logicalTarget !== 'bot:' + task.botId) invalid();
+    if (task.executionBudget === undefined) throw Object.assign(new Error('总结运行缺少独立授权预算'), { code: 'TASK_SUMMARY_BUDGET_MISSING' });
+    try { task.executionBudget = captureRunBudget(task.executionBudget); }
+    catch (_) { throw Object.assign(new Error('总结运行预算无效'), { code: 'TASK_SUMMARY_BUDGET_INVALID' }); }
+    task.runId = task.id;
+    task.revision = 0;
+    const acceptedRunRef = { ownerKind: input.ownerKind, ownerRef: 'taskboard:owner', runId: task.id, generation: 0, revision: 0 };
+    task.acceptedCommand = { schema: 1, routerVersion: input.routerVersion || 'openbot.bot-route.v1', ...domain,
+      requestDigest: input.requestDigest, planHash: input.planHash, acceptedAt: now, acceptedRunRef };
+    const memberRunRefs = cohort.members.map(cloneRunRef);
+    task.summary = { schema: 1, cohortId: s.cohortId, summaryRequestId: s.summaryRequestId,
+      summaryDigest: s.summaryDigest, memberRunRefs, cohortVersion: cohort.version,
+      dispatchWindow: { ...cohort.dispatchWindow }, memberDigest: s.expectedMemberDigest,
+      partial: s.authorization.partial,
+      ...(s.policyRevision ? { policyRevision: s.policyRevision, snapshot: structuredClone(s.snapshot),
+        sourceTaskId: s.sourceTaskId, parentWindow: structuredClone(s.parentWindow), authoritySnapshot: structuredClone(s.authoritySnapshot) } : {}),
+      ...(s.authorization.partial ? { factBarrier: Object.freeze({
+        unknownMemberRunRefs: s.authorization.factBarrier.unknownMemberRunRefs.map(cloneRunRef),
+        note: s.authorization.factBarrier.note.slice(0, 512) }) } : {}),
+      acceptedRunRef, committedAt: now };
+    const summaryReceipt = Object.freeze({
+      scopeRef: input.scopeRef, logicalTarget: input.logicalTarget, ownerNamespace: input.ownerNamespace,
+      ownerKind: input.ownerKind, summaryRequestId: s.summaryRequestId, summaryDigest: s.summaryDigest,
+      planHash: input.planHash, memberRunRefs, cohortVersion: cohort.version, partial: s.authorization.partial,
+      dispatchWindow: { ...cohort.dispatchWindow }, memberDigest: s.expectedMemberDigest,
+      ...(s.authorization.partial ? { factBarrier: Object.freeze({
+        unknownMemberRunRefs: s.authorization.factBarrier.unknownMemberRunRefs.map(cloneRunRef),
+        note: s.authorization.factBarrier.note.slice(0, 512) }) } : {}),
+      acceptedRunRef: cloneRunRef(acceptedRunRef) });
+    const cohortBefore = { summaryRequestId: cohort.summaryRequestId, summaryDigest: cohort.summaryDigest,
+      summaryRunRef: cohort.summaryRunRef, summaryReceipt: cohort.summaryReceipt };
+    try {
+      this._commitAdmission(task, {
+        mutate: () => {
+          cohort.summaryRequestId = s.summaryRequestId;
+          cohort.summaryDigest = s.summaryDigest;
+          cohort.summaryRunRef = cloneRunRef(acceptedRunRef);
+          cohort.summaryReceipt = summaryReceipt;
+        },
+        rollback: () => {
+          if (cohortBefore.summaryRequestId === undefined) delete cohort.summaryRequestId;
+          else cohort.summaryRequestId = cohortBefore.summaryRequestId;
+          if (cohortBefore.summaryDigest === undefined) delete cohort.summaryDigest;
+          else cohort.summaryDigest = cohortBefore.summaryDigest;
+          if (cohortBefore.summaryRunRef === undefined) delete cohort.summaryRunRef;
+          else cohort.summaryRunRef = cohortBefore.summaryRunRef;
+          if (cohortBefore.summaryReceipt === undefined) delete cohort.summaryReceipt;
+          else cohort.summaryReceipt = cohortBefore.summaryReceipt;
+        }
+      });
+    } catch (error) {
+      if (this.acceptanceUncertain) return { status: 'acceptance-unknown', code: 'TASK_ACCEPTANCE_UNCERTAIN' };
+      throw error;
+    }
+    this._notifySafely(task);
+    return { status: 'accepted', acceptedRunRef: structuredClone(acceptedRunRef), evidenceRef: 'task:' + task.id + ':accepted' };
   }
 
   finish(id, err, res, runnerToken) {
@@ -717,21 +1615,48 @@ class TaskBoard {
     setImmediate(() => this.pump());
   }
 
-  cancel(id) {
+  cancel(id, options = {}) {
     const t = this.get(id);
     if (!t) return { ok: false, message: '没有这个任务' };
+    if (this.acceptanceUncertain) return { ok: false, code: 'TASK_ACCEPTANCE_UNCERTAIN', message: '任务受理结果待持久存储核对' };
+    // 取消命令墓碑幂等：先按 commandId+digest 查旧回执，再对“新命令”做 revision CAS。
+    if (t.acceptedCommand && typeof options.commandId === 'string' && options.commandId) {
+      const commands = Array.isArray(t.cancelCommands) ? t.cancelCommands : [];
+      const prior = commands.find(record => record.commandId === options.commandId);
+      if (prior) {
+        if (prior.inputDigest !== options.inputDigest) {
+          return { ok: false, code: 'CANCEL_COMMAND_CONFLICT', message: '取消命令内容已变化，请重新核对' };
+        }
+        return { ok: true, duplicate: true, terminalConfirmed: false, revision: prior.revision,
+          receipt: { status: 'requested', terminalConfirmed: false, revision: prior.revision, requestedAt: prior.requestedAt } };
+      }
+    }
+    if (t.acceptedCommand && options.expectedRevision !== undefined &&
+        options.expectedRevision !== (Number.isSafeInteger(t.revision) ? t.revision : 0)) {
+      return { ok: false, code: 'STALE_REVISION', message: '任务版本已变化，请重新核对' };
+    }
     if (t.status !== 'queued' && t.status !== 'running') {
       return { ok: false, message: '这个任务已经结束了' };
     }
     const wasQueued = t.status === 'queued';
     t.status = 'canceled';
     t.endedAt = Date.now();
+    if (t.acceptedCommand) t.revision = (Number.isSafeInteger(t.revision) ? t.revision : 0) + 1;
     const ctrl = this.live.get(id);
-    if (ctrl) {
-      t.cancelPending = true;
-      try { ctrl.abort(); } catch (e) {}
+    if (ctrl) t.cancelPending = true;
+    // 同一持久化事务内写入取消命令墓碑，保证重试能按 commandId 找回原回执。
+    if (t.acceptedCommand && typeof options.commandId === 'string' && options.commandId) {
+      const record = { commandId: options.commandId, inputDigest: options.inputDigest,
+        requestedAt: Date.now(), revision: t.revision,
+        receipt: { status: 'requested', terminalConfirmed: false, revision: t.revision } };
+      t.cancelCommands = (Array.isArray(t.cancelCommands) ? t.cancelCommands.slice() : []).concat(record);
     }
-    this.save();
+    try { this.save(); }
+    catch (error) {
+      this.acceptanceUncertain = true;
+      return { ok: false, code: 'TASK_ACCEPTANCE_UNCERTAIN', message: '任务受理结果待持久存储核对' };
+    }
+    if (ctrl) { try { ctrl.abort(); } catch (_) {} }
     this.notify(publicTask(t), { final: wasQueued });
     if (wasQueued) setImmediate(() => this.pump());
     return { ok: true, task: publicTask(t) };
@@ -747,12 +1672,23 @@ class TaskBoard {
   }
 
   save() {
+    if (this.acceptanceUncertain) throw Object.assign(new Error('任务受理结果待持久存储核对，禁止覆盖原记录'), { code: 'TASK_ACCEPTANCE_UNCERTAIN' });
+    if (!validAcceptedRecords(this.tasks)) {
+      this.acceptanceUncertain = true;
+      throw Object.assign(new Error('任务受理归属无效，禁止覆盖原记录'), { code: 'TASK_ACCEPTANCE_UNCERTAIN' });
+    }
     const result = this.persist(this.tasks);
+    if (result && typeof result.then === 'function') {
+      Promise.resolve(result).catch(() => {});
+      throw Object.assign(new Error('任务持久化必须同步完成'), { code: 'TASK_PERSIST_ASYNC_UNSUPPORTED' });
+    }
     if (result === false || (result && result.ok === false)) throw new Error((result && result.message) || '无法保存任务记录');
   }
 }
 
 module.exports = {
+  validAcceptedRecords,
+  validTaskIntegrityRows,
   validateAguiExecution,
   composeSupervisionPrompt,
   LIMITS,
@@ -765,5 +1701,11 @@ module.exports = {
   pickConclusion,
   pruneTasks,
   TaskBoard,
+  validTerminalEvidence,
+  isSettledTerminal,
+  validRunRef,
+  cohortMemberDigest,
+  followupDigest,
+  HOST_ADMISSION_TOKEN,
   clip
 };

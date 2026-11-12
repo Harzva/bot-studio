@@ -31,7 +31,7 @@ function createDshHost({ rootDir, pluginCatalog = [], getPluginCatalog, runtimeM
       for (const name of ['run.lock', 'configure.lock']) {
         try { fs.lstatSync(path.join(root, botId, name)); }
         catch (error) { if (error.code === 'ENOENT') continue; throw error; }
-        throw Object.assign(new Error('DSH 仍保留执行或配置锁，尚不能确认旧运行已退出。请保留现场并核查运行记录；核查后可主动改选其他执行器。'),
+        throw Object.assign(new Error('DSH 仍保留执行或配置锁，尚不能确认旧运行已退出。请保留现场并核查原任务的执行结果；本轮不会自动切换执行器或重投任务。'),
           { code: 'DSH_RUNTIME_LOCKED' });
       }
       return true;

@@ -26,6 +26,8 @@ const { assertWorkspaceDispatch } = require('../src/agent-workspace-binding');
 const { SETTINGS_TOOL_NAMES } = require('../src/agent-settings-tools');
 const { createSupervisionAuthority, SUPERVISION_TOOLS } = require('../src/supervision-authority');
 const { compactModelMessages, desktopConversationMessages } = require('../src/context-compact');
+const { createProfileOwnerStore } = require('../src/profile-owner-integrity');
+const { createLocalBotServiceHost } = require('../src/bot-service-local-host');
 async function until(predicate) {
   const deadline = Date.now() + 2000;
   while (!predicate()) {
@@ -71,12 +73,16 @@ function mainHandlers(globals) {
     desktopCompanion:null, companionOutcomes:new Map(), organization: require('../src/organization'), delegation: require('../src/delegation'), handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,
     botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process, assertWorkspaceDispatch, recordBotCall() {},
     fs, path, compactModelMessages, desktopConversationMessages,
+    apiRuntimeContext: require('../src/harness-runtime-context').apiRuntimeContext, harnessCodingAvailable: () => false, HARNESS_CODING_TOOL_NAMES: [],
     SETTINGS_TOOL_NAMES, SUPERVISION_TOOLS, board: null, notifyAttention() {}, assertExecutionOpen() {},
     desktopRuntimeInfo: { runtimeId: 'runtime_owned_api_routing', platform: process.platform },
     ownedBrowserTaskFiles: new (require('../src/browser-task-files').BrowserTaskFiles)({
       store: globals.store, screens: globals.screens, getState: () => globals.currentState }),
     require: name => {
+      // Real admission and completion modules of the saved-chat path; no stub result is injected.
       if (name === './src/native-computer-terminal') return require('../src/native-computer-terminal');
+      if (name === './src/bot-service-chat-admission') return require('../src/bot-service-chat-admission');
+      if (name === './src/bot-service-desktop-completion') return require('../src/bot-service-desktop-completion');
       assert.equal(name, './package.json'); return require('../package.json');
     }, ...globals
   });
@@ -98,7 +104,9 @@ async function fixture(fn, rounds = 1) {
       res.end(JSON.stringify({ choices: [{ message: { content: 'owned tool answer' }, finish_reason: 'stop' }] }));
     }
   });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  // A denied loopback listen (EPERM) must fail this fixture as a reported
+  // FAIL, not crash the whole file through an unhandled server 'error'.
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   let screens, coordinator;
   try {
     const base = 'http://127.0.0.1:' + server.address().port;
@@ -152,6 +160,9 @@ async function fixture(fn, rounds = 1) {
       authorize:()=>true,checkpoint:createExecutorCheckpoint({store,dir:path.join(dir,'checkpoints')})});
     api = mainHandlers({ config, llm, store, currentState, streams, toolRuns, screenClaims, screenRunHolds,
       executorService,executorDispatch,replaceCurrentState,
+      // Real owner store (no marker, no owner file) and real host for saved-chat admission.
+      desktopOwnerStore: createProfileOwnerStore({ home: path.join(dir, 'profile-owner'), owner: 'desktop-steering', file: 'desktop-steering/desktop-steering.json' }),
+      localBotServiceHost: createLocalBotServiceHost(),
       win: {webContents: sender}, supervisionAuthority:createSupervisionAuthority({getState:()=>currentState,commitState:next=>{Object.assign(currentState,next);return store.save(currentState);}}),
       app: { getPath: name => { assert.equal(name, 'userData'); return dir; } },
       botById: id => currentState.bots.find(value => value.id === id),
@@ -161,6 +172,7 @@ async function fixture(fn, rounds = 1) {
       settingsDependencies: (botId, scope, context) => { settingsCalls.push({ botId, scope, context }); return { settingsDescribe: async () => ({ fixture: true }) }; },
       settingsToolEvent() {},
       desktopSteering: { ready: () => coordinator.ready(), snapshot: () => coordinator.snapshot(),
+        createBotServicePort: options => coordinator.createBotServicePort(options),
         start: (metadata, executor) => coordinator.start(JSON.parse(JSON.stringify(metadata)), executor),
         steer: (metadata, executor) => coordinator.steer(JSON.parse(JSON.stringify(metadata)), executor) },
       recordBotCall: (botId, source) => calls.push({ botId, source }),
@@ -204,7 +216,7 @@ async function fixture(fn, rounds = 1) {
     const chat = async (event, request) => {
       const attempt = ++requestNumber, streamId = request.streamId + '_' + attempt, beforeNative = nativeCalls;
       const latestUser = request.messages.slice().reverse().find(message => message.role === 'user');
-      const source = { id: 'owned_chat_user_' + attempt, role: 'user', text: latestUser.content };
+      const source = { id: 'owned_chat_user_' + attempt, role: 'user', text: latestUser.content, ts: Date.now() };
       bot.messages.push(source); assert(store.save(currentState).ok);
       const ack = await api.chat(event, { ...request, streamId, sourceMessageId: source.id });
       await wait();
@@ -360,9 +372,9 @@ async function run() {
     assert(f.config.upsertProfile({ id: 'b', model: '' }).ok);
     for (const model of ['', '   ', 'custom', {}, 0]) {
       f.bot.model = model;
-      assert.throws(() => f.botHealthPlan(f.bot), error => error.code === 'INVALID_MODEL');
+      assert.throws(() => f.botHealthPlan(f.bot), error => error.code === 'EXECUTOR_BINDING_INVALID');
       assert.throws(() => f.runDesktopToolChat(f.event, 'owned_invalid_tool', {}, f.bot, f.config.effective(f.bot.providerId)), error => error.code === 'INVALID_MODEL');
-      await assert.rejects(f.chat(f.event, { streamId: 'owned_invalid_plain', botId: f.bot.id, model: 'renderer-fallback', messages: [{ role: 'user', content: 'owned prompt' }] }), error => error.code === 'INVALID_MODEL');
+      await assert.rejects(f.chat(f.event, { streamId: 'owned_invalid_plain', botId: f.bot.id, model: 'renderer-fallback', messages: [{ role: 'user', content: 'owned prompt' }] }), error => ['EXECUTOR_BINDING_INVALID', 'INVALID_MODEL'].includes(error.code));
     }
     assert.equal(f.requests.length, 0); assert.equal(f.ledger.list().length, 0); assert.equal(f.history.data.runs.length, 0);
   });

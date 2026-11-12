@@ -5,8 +5,53 @@ function legacyMacTurn(){const name='src/native-mac-computer-turn.js',m=new Modu
 const {ExecutorService}=candidate('src/executor-service.js'),{CodexHomeRuntime}=candidate('src/codex-home-runtime.js'),{CodexAppServerClient}=require(SRC+'/src/codex-app-server');
 function setup(t){const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'resolve-idle-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));const home=path.join(dir,'home');fs.mkdirSync(home);const st=fs.statSync(home),bin=path.join(dir,'codex');fs.writeFileSync(bin,'#!'+process.execPath+'\nrequire("fs").appendFileSync(process.env.PIDS,process.pid+"\\n");require('+JSON.stringify(BASE+'/test/fixtures/codex-app-server.cjs')+');\n',{mode:0o700});const runtime=new CodexHomeRuntime({dir:path.join(dir,'index'),resolveHome:async()=>({id:'aaaaaaaaaaaa',path:home,identity:st.dev+':'+st.ino,credentialStore:'file'})});t.after(()=>runtime.closeAll());const opts=extra=>({botId:'owned',homeId:'aaaaaaaaaaaa',sessionKey:'mac:owned',bin,cwd:dir,prompt:'Owned task',beforeExecute:()=>true,env:{...process.env,FAKE_LOG:path.join(dir,'requests.jsonl'),PIDS:path.join(dir,'pids')},...extra});const requests=()=>fs.existsSync(path.join(dir,'requests.jsonl'))?fs.readFileSync(path.join(dir,'requests.jsonl'),'utf8').trim().split('\n').map(JSON.parse):[];
  let state={bots:[{id:'owned',agent:{id:'codex',model:'owned',transport:'appserver'},executorBinding:{schema:1,executorId:'agent:codex',transport:'appserver',model:'owned',revision:0,generation:0},executorState:{status:'idle'},toolsEnabled:true,permissionRevision:0,settingsRevision:0,executionLocation:'local'}]};const main=fs.readFileSync(SRC+'/main.js','utf8'),callback=main.match(/closeSessions: (async \(id, \{ operation \} = \{\}\) => \{[\s\S]+?\n    \}),\n    reviewOutcome:/)[1],closeSessions=new Function('agentRuntime','sessionBotId','codexHomeRuntime','superterminalManager','return ('+callback+');')({sessionKeys:()=>[]},()=>'',runtime,null),service=new ExecutorService({catalog:{preflight:async()=>({id:'agent:codex',transport:'appserver',agent:{id:'codex',model:'owned',transport:'appserver'}})},getState:()=>state,commitState:next=>{state=next;return{ok:true};},authorize:()=>true,checkpoint:async()=>({schema:'owned-checkpoint'}),closeSessions});return{dir,runtime,opts,requests,service,state:()=>state};}
-test('actual Service/main resolve preserves attach-only idle index without replay then real child resumes exact native thread',async t=>{const f=setup(t),original=CodexAppServerClient.prototype.runTurn;CodexAppServerClient.prototype.runTurn=function(){return Promise.reject(Object.assign(Error('model permit denied'),{code:'LIVE_MODEL_PERMIT_DENIED'}));};try{await assert.rejects(f.service.run({botId:'owned',runId:'empty_run'},()=>f.runtime.run(f.opts())));}finally{CodexAppServerClient.prototype.runTurn=original;}assert.equal(f.service.inspect('owned').state.status,'unknown');assert.equal(f.runtime.status().sessions,1);assert.equal(f.runtime.status().unknown,0);assert.equal(f.requests().filter(r=>r.method==='turn/start').length,0);const file=path.join(f.dir,'index/codex-home-sessions.json'),before=fs.readFileSync(file),entry=Object.values(JSON.parse(before).sessions)[0],count=f.requests().length;await f.service.resolveUnknown({botId:'owned',runId:'empty_run',expectedRevision:0,confirmed:true,note:'Verified native model dispatch0; no replay'});assert.deepEqual(fs.readFileSync(file),before);assert.equal(f.requests().length,count);assert.equal(f.service.inspect('owned').state.status,'idle');assert.equal(f.service.inspect('owned').state.reason,'LIVE_MODEL_PERMIT_DENIED');await f.service.run({botId:'owned',runId:'next_new_run'},()=>f.runtime.run(f.opts()));const next=Object.values(JSON.parse(fs.readFileSync(file)).sessions)[0];assert.equal(next.nativeSessionId,entry.nativeSessionId);assert.equal(next.nativeEnvironmentIdentity,entry.nativeEnvironmentIdentity);assert.equal(f.requests().filter(r=>r.method==='thread/start').length,1);assert.equal(f.requests().filter(r=>r.method==='thread/resume').length,1);assert.equal(f.requests().filter(r=>r.method==='turn/start').length,1);await f.service.switch({botId:'owned',expectedRevision:2,executorId:'agent:codex',requestId:'switch_reset'});assert.equal(f.runtime.status().sessions,0);});
-test('dispatched native unknown is deleted even on resolve preserveIdle, and default reset deletes idle',async t=>{const f=setup(t);await assert.rejects(f.service.run({botId:'owned',runId:'unknown_run'},()=>f.runtime.run(f.opts({env:{...f.opts().env,FAKE_MODE:'exit'}}))));assert.equal(f.runtime.status().unknown,1);await f.service.resolveUnknown({botId:'owned',runId:'unknown_run',expectedRevision:0,confirmed:true,note:'Explicit review of unknown; discard native continuation'});assert.equal(f.runtime.status().sessions,0);await f.runtime.run(f.opts());assert.equal(f.runtime.status().sessions,1);await f.runtime.resetBot('owned');assert.equal(f.runtime.status().sessions,0);});
+test('actual Service/main resolve preserves an attach-only link; later turn and same-executor tuning keep it', async t => {
+  const f = setup(t), original = CodexAppServerClient.prototype.runTurn;
+  CodexAppServerClient.prototype.runTurn = () => Promise.reject(Object.assign(Error('model permit denied'), { code: 'LIVE_MODEL_PERMIT_DENIED' }));
+  try { await assert.rejects(f.service.run({ botId: 'owned', runId: 'empty_run' }, () => f.runtime.run(f.opts()))); }
+  finally { CodexAppServerClient.prototype.runTurn = original; }
+  assert.equal(f.service.inspect('owned').state.status, 'unknown');
+  assert.equal(f.runtime.status().sessions, 1);
+  assert.equal(f.runtime.status().unknown, 0);
+  assert.equal(f.requests().filter(r => r.method === 'turn/start').length, 0);
+  const file = path.join(f.dir, 'index/codex-home-sessions.json'), before = fs.readFileSync(file);
+  const entry = Object.values(JSON.parse(before).sessions)[0], count = f.requests().length;
+  await f.service.resolveUnknown({ botId: 'owned', runId: 'empty_run', expectedRevision: 0, confirmed: true, note: 'Verified native model dispatch0; no replay' });
+  assert.deepEqual(fs.readFileSync(file), before);
+  assert.equal(f.requests().length, count);
+  assert.equal(f.service.inspect('owned').state.status, 'idle');
+  assert.equal(f.service.inspect('owned').state.reason, 'LIVE_MODEL_PERMIT_DENIED');
+  await f.service.run({ botId: 'owned', runId: 'next_new_run' }, () => f.runtime.run(f.opts()));
+  const beforeTune = fs.readFileSync(file), next = Object.values(JSON.parse(beforeTune).sessions)[0];
+  assert.equal(next.nativeSessionId, entry.nativeSessionId);
+  assert.equal(next.nativeEnvironmentIdentity, entry.nativeEnvironmentIdentity);
+  assert.equal(f.requests().filter(r => r.method === 'thread/start').length, 1);
+  assert.equal(f.requests().filter(r => r.method === 'thread/resume').length, 1);
+  assert.equal(f.requests().filter(r => r.method === 'turn/start').length, 1);
+  await f.service.switch({ botId: 'owned', expectedRevision: 2, executorId: 'agent:codex', requestId: 'switch_tune' });
+  assert.equal(f.runtime.status().sessions, 1);
+  assert.deepEqual(fs.readFileSync(file), beforeTune);
+});
+
+test('Bot outcome review preserves a dispatched native unknown until an explicit native session reset', async t => {
+  const f = setup(t);
+  await assert.rejects(f.service.run({ botId: 'owned', runId: 'unknown_run' },
+    () => f.runtime.run(f.opts({ env: { ...f.opts().env, FAKE_MODE: 'exit' } }))));
+  assert.equal(f.runtime.status().unknown, 1);
+  const before = fs.readFileSync(f.runtime.file), count = f.requests().length;
+  await f.service.resolveUnknown({ botId: 'owned', runId: 'unknown_run', expectedRevision: 0, confirmed: true, note: 'Reviewed Bot outcome; native receipt stays intact' });
+  assert.equal(f.runtime.status().sessions, 1);
+  assert.equal(f.runtime.status().unknown, 1);
+  assert.deepEqual(fs.readFileSync(f.runtime.file), before);
+  await assert.rejects(f.runtime.run(f.opts()), { code: 'CODEX_SESSION_OUTCOME_UNKNOWN' });
+  assert.equal(f.requests().length, count);
+  await f.runtime.resetBot('owned');
+  assert.equal(f.runtime.status().sessions, 0);
+  await f.runtime.run(f.opts());
+  assert.equal(f.runtime.status().sessions, 1);
+  await f.runtime.resetBot('owned');
+  assert.equal(f.runtime.status().sessions, 0);
+});
 test('resolve-style reset aborts and drains actual active child before preserving only confirmed idle rows',async t=>{const f=setup(t),running=f.runtime.run(f.opts({env:{...f.opts().env,FAKE_MODE:'hang'}}));const stopped=running.catch(e=>e);const deadline=Date.now()+5000;while(!f.requests().some(r=>r.method==='turn/start')){assert(Date.now()<deadline);await new Promise(r=>setTimeout(r,10));}await f.runtime.resetBot('owned',{preserveIdle:true});await stopped;assert.equal(f.runtime.status().active,0);assert.equal(f.runtime.status().unknown,0);assert(f.requests().some(r=>r.method==='turn/start'));for(const pid of fs.readFileSync(path.join(f.dir,'pids'),'utf8').trim().split('\n').map(Number))assert.throws(()=>process.kill(pid,0),{code:'ESRCH'});});
 
 async function mac(f,runId,change=()=>{},pluginEpoch=1){const {createNativeMacComputerTurn}=candidate('src/native-mac-computer-turn.js'),bot=structuredClone(f.state().bots[0]);change(bot);const scope={botId:'owned',runId,sourceMessageId:'message_'+runId,hostId:'local_owned'},bridge=await createNativeMacComputerTurn({enabled:true,bot,scope,assertOwner:()=>scope,computer:{status:()=>({enabled:true,epoch:pluginEpoch,releaseDigest:'owned_release'}),closeTurn:async()=>{},invoke:async()=>({})},nodePath:process.execPath,approve:async()=>true});try{return await f.runtime.run({...f.opts(),...bridge.executionOptions,model:'owned'});}finally{await bridge.close();assert.throws(bridge.executionOptions.beforeExecute);}}

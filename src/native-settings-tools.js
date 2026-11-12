@@ -4,6 +4,7 @@ const { createToolPolicy } = require('./tools');
 const { createHash } = require('node:crypto');
 const { normalizeMcpServers } = require('./agents');
 const sessionIdentities = new WeakMap();
+const codexToolScopes = new WeakSet();
 const { createComputerToolBridge } = require('./computer-tool-bridge');
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const SETTINGS_INSTRUCTIONS = 'OpenBot 设置统一通过 openbot_settings MCP 的 settings_manage 管理。' +
@@ -14,12 +15,38 @@ const SETTINGS_INSTRUCTIONS = 'OpenBot 设置统一通过 openbot_settings MCP �
   '若工具目录提供 terminal_manage，可用它控制自己的 DSH SuperTerminal 终端及经授权的插件设置；先 status，再按真实状态操作。' +
   '若目录提供 app_connections_list/app_connection_call，只能通过这些工具读取当前 Bot 已获授权的应用；不能取得凭据、创建连接或扩大授权。';
 
+const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
+  ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
+
+// Only the session fingerprint omits model knobs and generic settings CAS.
+// Per-turn guards must still pin the full live config and each tool still
+// resolves its current authority at use. The native executor independently
+// verifies the executable, account directory, cwd and every MCP lease.
+function createCodexToolAuthorizationScope(bot, { transport, primaryBotId } = {}) {
+  if (bot?.agent?.id !== 'codex' || transport !== 'appserver') fail('SETTINGS_HOST_INVALID');
+  const { model: _model, reasoningEffort: _agentEffort, ...agent } = bot.agent;
+  const { model: _boundModel, revision: _bindingRevision, ...executorBinding } = bot.executorBinding || {};
+  const { model: _profileModel, reasoningEffort: _profileEffort, ...workspaceProfile } = bot.agentWorkspaceProfile || {};
+  const scope = Object.freeze(canonical({
+    kind: 'codex-tool-authority-v1', botId: bot.id, transport, agent,
+    executorBinding: bot.executorBinding ? executorBinding : null,
+    workspaceBinding: bot.workspaceBinding ?? null,
+    workspaceProfile: bot.agentWorkspaceProfile ? workspaceProfile : null,
+    workspaceNeedsSetup: bot.agentWorkspaceNeedsSetup ?? null,
+    permissionRevision: bot.permissionRevision ?? null, primaryBotId: primaryBotId ?? null,
+    executionLocation: bot.executionLocation ?? null, nodeHostId: bot.nodeHostId ?? null,
+    toolsEnabled: bot.toolsEnabled ?? null, containerEnabled: bot.containerEnabled ?? null,
+    desktopEnabled: bot.desktopEnabled ?? null,
+  }));
+  codexToolScopes.add(scope);
+  return scope;
+}
+
 // A turn-local adapter, not a public HTTP endpoint. The caller's bound deps
 // must use the same abort signal; cancellation must stop any pending approval
 // or asynchronous commit, not merely stop sending its result back to the CLI.
 async function createNativeSettingsTools({ botId, guard, signal, nodePath, getDeps, abortRun, onEvent, trackDependency, runId, toolTimeoutMs, sessionScope, appConnections,outboundDelivery } = {}) {
   if (!botId || typeof guard !== 'function' || typeof getDeps !== 'function') fail('SETTINGS_HOST_INVALID');
-  const scopeSha256 = createHash('sha256').update(JSON.stringify(sessionScope ?? null)).digest('hex');
   const local = new AbortController();
   const boundSignal = signal ? AbortSignal.any([signal, local.signal]) : local.signal;
   const assertCurrent = () => { if (boundSignal.aborted) fail('ABORTED'); return guard(); };
@@ -39,9 +66,12 @@ async function createNativeSettingsTools({ botId, guard, signal, nodePath, getDe
     signal: boundSignal, deps, toolTimeoutMs, context: { botId, runId, ...(appConnections ? { appConnections } : {}),...(outboundDelivery?{outboundDelivery}:{}) },
     onEvent, trackDependency, callModel: () => fail('NO_MODEL') });
   let calls = 0;
+  const tools = policy.schemas.map(({ function: tool }) => ({ name: tool.name, description: tool.description, inputSchema: tool.parameters }));
+  const scopeSha256 = createHash('sha256').update(JSON.stringify(codexToolScopes.has(sessionScope)
+    ? canonical({ authority: sessionScope, tools }) : sessionScope ?? null)).digest('hex');
   const bridge = await createComputerToolBridge({ serverName: 'openbot_settings', nodePath,
     nodeEnv: { ELECTRON_RUN_AS_NODE: '1' }, guard: assertCurrent, signal: boundSignal,
-    tools: policy.schemas.map(({ function: tool }) => ({ name: tool.name, description: tool.description, inputSchema: tool.parameters })),
+    tools,
     call: async (name, args, id, request) => {
       const cancel = () => { local.abort(); abortRun?.(); };
       request.signal.addEventListener('abort', cancel, { once: true });
@@ -79,4 +109,4 @@ function nativeSettingsSessionIdentity(token, servers) {
   if (outcome && typeof outcome.then === 'function') { Promise.resolve(outcome).catch(() => {}); fail('ASYNC_EXECUTION_GUARD'); }
   return { ...record.identity };
 }
-module.exports = { createNativeSettingsTools, SETTINGS_INSTRUCTIONS, nativeSettingsSessionIdentity };
+module.exports = { createNativeSettingsTools, createCodexToolAuthorizationScope, SETTINGS_INSTRUCTIONS, nativeSettingsSessionIdentity };

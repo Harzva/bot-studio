@@ -13,7 +13,7 @@ function actual(name) {
   const tail = html.slice(start + 1), next = /\n(?:async )?function /.exec(tail);
   assert(next, name); return tail.slice(0, next.index);
 }
-function fixture() {
+function fixture(options = {}) {
   const bot = { id: 'worker', model: 'owned', messages: [{ id: 'new_user', role: 'user', text: 'New goal' }] };
   const previous = { id: 'old', botId: bot.id, text: 'Partial answer', node: null, typing: null };
   const events = Object.create(null);
@@ -26,6 +26,7 @@ function fixture() {
   const pending = { worker: previous }, saveGate = deferred(), ack = deferred(), abort = deferred(), nextAbort = deferred();
   const calls = [], stopCalls = [], notices = [], redraws = [], context = {
     tr, personalComposer,
+    providerModelForBot: () => 'owned-model',
     nativeBrowserBotId: null, nativeComputerMode: 'browser', nativeComputerSnapshotKey: null,
     // Button DOM is outside this save/stop ordering fixture; choice clearing is real.
     syncNativeBrowserChoice() {},
@@ -41,9 +42,18 @@ function fixture() {
     renderChat: () => { redraws.push(pending.worker); },
     fillBubble() {}, appendMsg() {}, failPending: (...args) => { throw new Error('Unexpected failure: ' + args); }
   };
+  // Opt-in real bridge branch: default fixtures keep the legacy steerChat-only path.
+  const idle = botId => ({ botId, binding: { revision: 7 }, state: { status: 'idle' }, busy: false });
+  const preStop = { chat: [], resolve: [], inspect: [], llmStop: [] };
+  if (options.preStop) Object.assign(context.bridge, {
+    llmStop: async id => { preStop.llmStop.push(id); return options.llmStop ? options.llmStop(id) : { ok: true }; },
+    inspectExecutor: async botId => { preStop.inspect.push(botId); return (options.inspect || idle)(botId); },
+    resolveExecutor: async request => { preStop.resolve.push(request); return { ok: true }; },
+    chat: request => { preStop.chat.push(request); return Promise.resolve({ ok: true, streamId: request.streamId }); }
+  });
   vm.createContext(context);
   vm.runInContext(['clearNativeComputerChoice', 'activateCorrectionDraft', 'queueCorrection', 'stopReceiptConfirmed', 'stopReceiptError', 'settleConfirmedCanceledStream', 'stopStreamingFor', 'handleDesktopSteeringReceipt', 'pendingFromEvent', 'sendBotMessage'].map(actual).join('\n'), context);
-  return { context, bot, previous, pending, input, saveGate, ack, abort, nextAbort, calls, stopCalls, notices, redraws, personalComposer, composerKey, type, lease };
+  return { context, bot, previous, pending, input, saveGate, ack, abort, nextAbort, calls, stopCalls, notices, redraws, personalComposer, composerKey, type, lease, preStop };
 }
 
 test('correction keeps the old stream live until durable host acceptance; failed save preserves the draft', async () => {
@@ -160,7 +170,7 @@ function viewFixture() {
   const current = { id:'new', botId:'worker', text:'', queuedCorrection:true }, other = { id:'other', botId:'other', text:'' };
   const pending = { worker:current, other };
   // Capture UI synchronization is outside this steering/status DOM fixture.
-  const context = { syncAppObservationUi() {}, tr, nativeBrowserBotId:null, nativeComputerMode:'browser', nativeComputerSnapshotKey:null,
+  const context = { syncAppObservationUi() {}, syncComposerTaskTargets() {}, tr, nativeBrowserBotId:null, nativeComputerMode:'browser', nativeComputerSnapshotKey:null,
     state:{activeId:'worker',showProgress:true}, correctionDrafts:{}, document:{createElement: tag => new Element(tag)},
     $: selector => ({'#messages':messages,'#chat-input':input,'#btn-send':button,'#native-browser-toggle':browserButton})[selector],
     activeBot: () => ({id:context.state.activeId,toolsEnabled:true}), activePending: () => pending[context.state.activeId], pendingFor: id => pending[id] || null,
@@ -275,4 +285,69 @@ test('a Board correction without a personal composer lease never injects text in
   const f=fixture();f.context.queueCorrection(f.bot,f.previous,'Board correction');
   f.saveGate.resolve({ok:false,message:'owned save failure'});await tick();
   assert.equal(f.input.value,'');assert.equal(f.pending.worker,f.previous);
+});
+
+const UNCONFIRMED_STOPS = [
+  ['lost receipt', async () => undefined],
+  ['rejected receipt', async () => ({ ok: false, code: 'AGENT_CLEANUP_FAILED', message: 'old run not exited' })],
+  ['thrown stop', async () => { throw new Error('owned stop timed out'); }]
+];
+const unknownInspect = (runId, reason = 'ABORTED') => () => ({ botId: 'worker', binding: { revision: 7 }, state: { status: 'unknown', runId, reason }, busy: false });
+
+test('owned outcome boundary: lost, rejected or thrown old-stop receipts never submit an explicit correction', async () => {
+  for (const [label, llmStop] of UNCONFIRMED_STOPS) {
+    const f = fixture({ preStop: true, llmStop });
+    f.context.queueCorrection(f.bot, f.previous, 'New goal', f.lease('New goal'));
+    f.saveGate.resolve({ ok: true }); await tick();
+    assert.equal(f.preStop.chat.length, 0, label + ': correction must not reach chat');
+    assert.equal(f.calls.length, 0, label + ': correction must not fall back to steerChat');
+    assert.equal(f.preStop.resolve.length, 0, label + ': unknown outcome must not be resolved');
+    assert.equal(f.pending.worker, f.previous, label + ': old stream remains the active identity');
+  }
+});
+
+test('owned outcome boundary: a foreign ABORTED unknown is not auto-resolved or treated as idle for correction', async () => {
+  const f = fixture({ preStop: true, inspect: unknownInspect('foreign-run') });
+  f.context.queueCorrection(f.bot, f.previous, 'New goal', f.lease('New goal'));
+  f.saveGate.resolve({ ok: true }); await tick();
+  assert.deepEqual(f.preStop.resolve, [], 'an ABORTED reason from another run cannot authorize resolution');
+  assert.equal(f.preStop.chat.length, 0, 'an unknown outcome is not proof that the Bot is idle');
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.pending.worker, f.previous);
+});
+
+test('owned outcome boundary: a trusted stop with idle inspection submits the explicit correction exactly once', async () => {
+  const f = fixture({ preStop: true });
+  f.context.queueCorrection(f.bot, f.previous, 'New goal', f.lease('New goal'));
+  f.saveGate.resolve({ ok: true }); await tick();
+  assert.deepEqual(f.preStop.llmStop, ['old']);
+  assert.equal(f.preStop.chat.length, 1, 'the explicit correction is submitted once');
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.preStop.resolve.length, 0, 'nothing is resolved when cleanup is already proven');
+  assert.equal(f.pending.worker.id, f.preStop.chat[0].streamId, 'the accepted correction becomes the active stream');
+});
+
+test('owned outcome boundary: an explicit stop keeps an owned ABORTED unknown outcome for the operator', async () => {
+  const f = fixture({ preStop: true, inspect: unknownInspect('old') });
+  await f.context.stopStreamingFor('worker', true);
+  assert.equal(f.pending.worker, null, 'a confirmed stop settles the visible stream');
+  assert.deepEqual(f.preStop.resolve, [], 'the stop button must not auto-resolve the unknown outcome');
+});
+
+test('owned outcome boundary: an explicit stop keeps a foreign ABORTED unknown outcome without resolving it', async () => {
+  const f = fixture({ preStop: true, inspect: unknownInspect('foreign-run') });
+  await f.context.stopStreamingFor('worker', true);
+  assert.equal(f.pending.worker, null);
+  assert.deepEqual(f.preStop.resolve, [], 'an ABORTED reason from another run must not be auto-resolved by the stop button');
+});
+
+test('owned outcome boundary: a lost or rejected stop-button receipt keeps the stream and never resolves unknown', async () => {
+  for (const [label, llmStop] of UNCONFIRMED_STOPS) {
+    const f = fixture({ preStop: true, llmStop, inspect: unknownInspect('old') });
+    await f.context.stopStreamingFor('worker', true);
+    assert.equal(f.pending.worker, f.previous, label + ': stream stays until exit is confirmed');
+    assert.equal(f.previous.stopUnconfirmed, true, label);
+    assert.equal(f.preStop.resolve.length, 0, label + ': unknown must not be resolved without a trusted stop');
+    assert.equal(f.context.sendBotMessage('worker', 'Cannot start before proof of exit'), false, label);
+  }
 });

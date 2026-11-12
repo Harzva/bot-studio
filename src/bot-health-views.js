@@ -40,6 +40,7 @@ function uniqueNames(rows) {
 }
 
 function lampOf(statuses) {
+  if (!statuses.length) return 'unknown';
   const set = new Set(statuses.map((status) => LAYER_STATUS[status] || 'unknown'));
   if (set.has('bad')) return 'bad';
   if (set.has('warn')) return 'warn';
@@ -192,12 +193,25 @@ function harnessViews(rows) {
 }
 
 function latencyBand(value) {
-  const ms = Number(value);
-  if (!Number.isFinite(ms) || ms < 0) return 'unknown';
+  // A missing latency is not a fast 0ms response.
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return 'unknown';
+  const ms = value;
   if (ms < 500) return 'fast';
   if (ms < 2000) return 'normal';
   if (ms < 8000) return 'slow';
   return 'very_slow';
+}
+
+function layerIdentityKey(row, id) {
+  const source = asObject(row);
+  const layers = asObject(source.layers);
+  const layer = asObject(layers[id === 'binding' ? 'bot' : id] || layers[id]);
+  const identities = asObject(source.layerIdentityKeys);
+  if (typeof identities[id] === 'string') return identities[id];
+  if (typeof layer.identityKey === 'string') return layer.identityKey;
+  // Model evidence may be shared; binding and Harness identities are owned
+  // independently. Missing identities cannot borrow a model fingerprint.
+  return id === 'model' ? text(source.identityKey) : '';
 }
 
 // Agent-facing read-only projection. Deliberately excludes credentials,
@@ -212,8 +226,10 @@ function agentProjection(input) {
     const sourceRow = asObject(row);
     const layers = asObject(sourceRow.layers);
     const layerView = (id) => {
-      const layer = asObject(layers[id]);
-      const summary = asObject(asObject(historyFor(sourceRow.id, id)).summary);
+      const layer = asObject(layers[id === 'binding' ? 'bot' : id] || layers[id]);
+      const identityKey = layerIdentityKey(sourceRow, id);
+      const reported = asObject(asObject(historyFor(sourceRow.id, id, { modelIdentityKey: identityKey })).summary);
+      const summary = identityKey && reported.identityKey === identityKey && reported.identityScope === 'selected_identity' ? reported : {};
       return {
         status: text(layer.status) || 'unchecked',
         score: Number.isFinite(layer.score) ? layer.score : null,
@@ -221,13 +237,26 @@ function agentProjection(input) {
         availability72h: Number.isFinite(summary.availability72h) ? summary.availability72h : null,
         samples24h: Number.isFinite(summary.samples24h) ? summary.samples24h : 0,
         latencyBand: latencyBand(summary.latencyP95Ms24h),
+        statistics: text(summary.statistics) || 'unavailable',
+        sourceEvidence: text(summary.sourceEvidence) || 'unobserved',
       };
     };
+    const binding = layerView('binding');
+    const harness = layerView('harness');
     const model = layerView('model');
     const stale = sourceRow.stale === true || (Number.isFinite(sourceRow.expiresAt) && sourceRow.expiresAt <= now);
-    const dispatchHint = model.status === 'unhealthy' ? 'blocked'
-      : (stale || model.status === 'unchecked' || model.status === 'unverified') ? 'recheck'
-        : model.status === 'degraded' ? 'caution' : 'ok';
+    const owner = asObject(sourceRow.execution);
+    const blockingReasons = [];
+    if (owner.blocked === true) blockingReasons.push('execution_blocked');
+    if (owner.unknownOutcome === true) blockingReasons.push('execution_unknown');
+    if (owner.pendingApproval === true) blockingReasons.push('pending_approval');
+    for (const [id, layer] of [['binding', binding], ['harness', harness], ['model', model]]) {
+      if (layer.status === 'unhealthy') blockingReasons.push(id + '_unhealthy');
+    }
+    const layerStates = [binding, harness, model].map((item) => item.status);
+    const dispatchHint = blockingReasons.length ? 'blocked'
+      : (stale || layerStates.some((status) => !['healthy', 'degraded'].includes(status))) ? 'recheck'
+        : layerStates.includes('degraded') ? 'caution' : 'ok';
     return {
       botId: text(sourceRow.id),
       name: text(sourceRow.name) || text(sourceRow.id),
@@ -237,13 +266,15 @@ function agentProjection(input) {
       checkedAt: Number.isFinite(sourceRow.checkedAt) ? sourceRow.checkedAt : null,
       freshUntil: Number.isFinite(sourceRow.expiresAt) ? sourceRow.expiresAt : null,
       layers: {
-        binding: layerView('binding'),
-        harness: layerView('harness'),
+        binding,
+        harness,
         model,
       },
       dispatchHint,
+      dispatchAuthority: 'owner_only',
+      blockingReasons,
     };
   });
 }
 
-module.exports = { providerViews, harnessViews, agentProjection, lampOf, latencyBand, LAYER_STATUS };
+module.exports = { providerViews, harnessViews, agentProjection, lampOf, latencyBand, layerIdentityKey, LAYER_STATUS };

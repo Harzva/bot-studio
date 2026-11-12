@@ -2,7 +2,7 @@
 
 // Data-foundation tests for src/bot-health-history.js: record/query roundtrip,
 // fail-closed validation, keepalive cadence, ring trimming with flip
-// protection, gap-honest trends, percentile math, corrupt-file reset,
+// protection, gap-honest trends, percentile math, corrupt-file fencing,
 // non-throwing writes, and the 2MB compaction path (exercised through the
 // test-only maxFileBytes override instead of real multi-megabyte files).
 
@@ -69,9 +69,9 @@ async function run() {
       const history = openBotHealthHistory(dir, { now: () => t });
       history.record({ botId: 'bot-a', layer: 'model', status: 'ok', source: 'scheduled', latencyMs: 100, modelIdentityKey: 'k1' });
       t += 60000;
-      history.record({ botId: 'bot-a', layer: 'model', status: 'down', source: 'proactive', latencyMs: 250, errorClass: 'timeout', modelIdentityKey: 'k1' });
+      history.record({ botId: 'bot-a', layer: 'model', status: 'down', source: 'scheduled', latencyMs: 250, errorClass: 'timeout', modelIdentityKey: 'k1' });
       t += 60000;
-      history.record({ botId: 'bot-a', layer: 'model', status: 'ok', source: 'manual', latencyMs: 90, modelIdentityKey: 'k1' });
+      history.record({ botId: 'bot-a', layer: 'model', status: 'ok', source: 'scheduled', latencyMs: 90, modelIdentityKey: 'k1' });
 
       const rows = history.trend('bot-a', 'model');
       assert.equal(rows.length, 1);
@@ -92,6 +92,8 @@ async function run() {
         endedAt: BASE_AT + 120000,
         peakStatus: 'down',
         errorClass: 'timeout',
+        modelIdentityKey: 'k1', source: 'scheduled', httpStatus: null, phase: '',
+        routeKey: '', receiptId: '', runId: '', requestId: '',
       });
 
       // The same data comes back from a fresh instance on disk.
@@ -126,7 +128,7 @@ async function run() {
       });
       assert.equal(history.summary('bot-d', 'model').samples24h, 1);
       const stored = JSON.parse(fs.readFileSync(historyFile(dir), 'utf8')).events[0];
-      assert.equal(stored.source, 'traffic');
+      assert.equal(stored.source, 'unknown');
       assert.equal(stored.latencyMs, null);
       assert.equal(stored.errorClass, null);
       assert.equal(stored.triggerReason, '');
@@ -339,15 +341,16 @@ async function run() {
     }
   });
 
-  await check('corrupt history file resets fail-closed with a warning', () => {
+  await check('corrupt history file stays preserved and cannot be reset into writable empty history', () => {
     const dir = tempDir();
     try {
       fs.writeFileSync(historyFile(dir), '{not json at all');
       let t = BASE_AT;
       const history = openBotHealthHistory(dir, { now: () => t });
       assert.ok(history.warning);
-      history.record({ botId: 'bot-h', layer: 'harness', status: 'ok' });
-      assert.equal(history.summary('bot-h', 'harness').samples24h, 1);
+      assert.equal(history.record({ botId: 'bot-h', layer: 'harness', status: 'ok' }).reason, 'integrity_required');
+      assert.equal(history.summary('bot-h', 'harness').samples24h, 0);
+      assert.equal(fs.readFileSync(historyFile(dir), 'utf8'), '{not json at all');
 
       // A parseable document with the wrong shape is rejected the same way.
       fs.writeFileSync(historyFile(dir), JSON.stringify({ version: 2, events: 'nope' }));
@@ -359,7 +362,7 @@ async function run() {
     }
   });
 
-  await check('write failure sets a warning and never throws', () => {
+  await check('an unsafe history file sets a warning and refuses records without overwriting it', () => {
     const dir = tempDir();
     try {
       // A directory sitting on the file path makes every write fail.
@@ -368,9 +371,11 @@ async function run() {
       const history = openBotHealthHistory(dir, { now: () => t });
       assert.ok(history.warning);
       const result = history.record({ botId: 'bot-i', layer: 'model', status: 'ok' });
-      assert.equal(result.recorded, true);
-      assert.ok(history.warning.includes('无法保存'));
-      assert.equal(history.summary('bot-i', 'model').samples24h, 1);
+      assert.equal(result.recorded, false);
+      assert.equal(result.reason, 'integrity_required');
+      assert.ok(history.warning.includes('完整性'));
+      assert.equal(history.summary('bot-i', 'model').samples24h, 0);
+      assert.equal(fs.statSync(historyFile(dir)).isDirectory(), true);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -456,6 +461,88 @@ async function run() {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  await check('HC07 selected identity, source and absolute time window isolate all projections', () => {
+    const dir = tempDir();
+    try {
+      let t = BASE_AT;
+      const history = openBotHealthHistory(dir, { now: () => t });
+      const add = (key, source, status, ms) => {
+        history.record({ botId: 'isolated', layer: 'model', modelIdentityKey: key, source, status, latencyMs: ms });
+        t += 1000;
+      };
+      for (let i = 0; i < 5; i += 1) {
+        add('old', 'manual', i % 2 ? 'ok' : 'down', 9999);
+        add('current', 'manual', i % 2 ? 'degraded' : 'ok', null);
+        add('current', 'scheduled', i % 2 ? 'ok' : 'down', 7777);
+      }
+      const scope = { identityKey: 'current', source: 'manual', from: BASE_AT + 4000, to: t - 2000 };
+      const events = history.stream('isolated', 'model', scope);
+      assert(events.length > 0 && events.every((row) => row.modelIdentityKey === 'current' && row.source === 'manual'));
+      assert(events.every((row) => row.at >= scope.from && row.at <= scope.to));
+      const summary = history.summary('isolated', 'model', scope);
+      assert.equal(summary.samples24h, events.length);
+      assert.equal(summary.latencyP95Ms24h, null);
+      assert.equal(summary.latencyEvents24h, 0);
+      assert.equal(summary.identityScope, 'selected_identity');
+      assert.equal(summary.statistics, 'retained_events_only');
+      assert.equal(summary.requestDistributionAvailable, false);
+      assert.equal(summary.sources24h.manual, events.length);
+      assert.equal(summary.sources24h.scheduled, 0);
+      assert.equal(totalSamples(history.trend('isolated', 'model', scope)), events.length);
+      assert(history.incidents('isolated', 'model', scope).every((row) => row.modelIdentityKey === 'current' && row.source === 'manual'));
+      assert.equal(history.summary('isolated', 'model', { identityKey: '' }).samples24h, 0);
+      assert.equal(history.summary('isolated', 'model', { source: 'invented' }).validScope, false);
+      assert.equal(history.summary('isolated', 'model', { source: 'invented' }).samples24h, 0);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  await check('HC07 source changes and exact failure changes are not lost to status dedupe', () => {
+    const dir = tempDir();
+    try {
+      let t = BASE_AT;
+      const history = openBotHealthHistory(dir, { now: () => t });
+      const sample = { botId: 'separate', layer: 'model', modelIdentityKey: 'k1', status: 'down', source: 'manual', errorClass: 'http_429', httpStatus: 429, phase: 'hello' };
+      assert(history.record(sample).recorded);
+      t += 1000;
+      assert(history.record({ ...sample, source: 'scheduled' }).recorded);
+      t += 1000;
+      assert(history.record({ ...sample, errorClass: 'auth_failed', httpStatus: 401 }).recorded);
+      t += 1000;
+      history.record({ ...sample, modelIdentityKey: 'k2', source: 'manual', status: 'ok' });
+      t += 1000;
+      history.record({ ...sample, source: 'traffic', status: 'ok', observationId: 'run-observation-1', runId: 'run-1', requestId: 'request-1' });
+      assert.equal(history.record({ ...sample, source: 'traffic', status: 'ok', observationId: 'run-observation-1' }).reason, 'duplicate_observation');
+      const incidents = history.incidents('separate', 'model');
+      assert.equal(incidents.length, 2);
+      assert(incidents.every((row) => row.endedAt === null), 'another identity or source cannot clear the original incident');
+      const scoped = history.summary('separate', 'model', { identityKey: 'k1', source: 'manual' });
+      assert.equal(scoped.lastError.httpStatus, 401);
+      assert.equal(scoped.lastError.phase, 'hello');
+      const traffic = history.summary('separate', 'model', { identityKey: 'k1', source: 'traffic' });
+      assert.equal(traffic.eventCount24h, 1);
+      assert.equal(traffic.availability24h, null, 'one terminal event cannot promise 100%');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  await check('HC07 unknown source and observed time stay honest across reload', () => {
+    const dir = tempDir();
+    try {
+      const history = openBotHealthHistory(dir, { now: () => BASE_AT });
+      const sample = { botId: 'legacy', layer: 'model', status: 'ok', latencyMs: null };
+      assert.equal(history.record({ ...sample, at: BASE_AT + 1 }).reason, 'invalid_at');
+      assert.equal(history.record({ ...sample, at: null }).reason, 'invalid_at');
+      history.record({ ...sample, at: BASE_AT - HOUR_MS, receiptId: 'receipt-1', routeKey: 'https://secret.example' });
+      const restored = openBotHealthHistory(dir, { now: () => BASE_AT });
+      const summary = restored.summary('legacy', 'model', { identityKey: '' });
+      assert.equal(summary.lastAt, BASE_AT - HOUR_MS);
+      assert.equal(summary.sourceEvidence, 'partly_unknown');
+      assert.equal(summary.sources24h.unknown, 1);
+      assert.equal(summary.latencyP95Ms24h, null);
+      assert.equal(restored.stream('legacy', 'model')[0].routeKey, '');
+      assert.equal(summary.identityScope, 'unidentified');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 
   return results;

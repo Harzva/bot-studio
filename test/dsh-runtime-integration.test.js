@@ -10,6 +10,9 @@ const { runAgentTools, describeAgentDriver } = require('../src/agent-driver');
 const { createToolPolicy, getTool, TOOLS, RISK } = require('../src/tools');
 const { inspectDshCapabilities } = require('../src/dsh-agent');
 const { resolveDshRuntimeModule } = require('../src/dsh-module');
+const { ExecutorService } = require('../src/executor-service');
+const { ExecutorCatalog } = require('../src/executor-catalog');
+const { ExecutorDispatch } = require('../src/executor-dispatch');
 
 const siblingRuntime = path.resolve(__dirname, '../../openbot-dsh/src/index.js');
 const runtimeModule = process.env.OPENBOT_DSH_TEST_RUNTIME_MODULE
@@ -41,6 +44,105 @@ async function pluginFixture(t) {
   await store.configure({ botId: 'bot_b', plugins: [{ id: 'identity', enabled: false }] });
   return { ...data, modulePath, catalog, store, options: { ...data.options, dshPluginCatalog: catalog, allowedTools: ['bot_identity'] } };
 }
+
+function executorFixture(options, dependencyDrainTimeoutMs = 5000) {
+  let state = { bots: [{ id: options.botId, harness: 'dsh', agent: null, model: 'fixture-model',
+    toolsEnabled: true, settingsRevision: 0, permissionRevision: 0 }] };
+  const dispatch = new ExecutorDispatch();
+  const service = new ExecutorService({ catalog: new ExecutorCatalog(), getState: () => state,
+    commitState: next => { state = structuredClone(next); return { ok: true }; },
+    authorize: () => true, checkpoint: () => ({ fixture: true }), dependencyDrainTimeoutMs });
+  return { service, run: (extra = {}) => service.run({ botId: options.botId }, lease => dispatch.withLease(lease,
+    () => runAgentTools(dispatch.api({ ...options, dshRuntimeModule: '@openbot/bot-agent-runtime', ...extra }, 'dsh'), 'dsh'))) };
+}
+
+function heldModel() {
+  let entered, aborted = false, requests = 0;
+  const started = new Promise(resolve => { entered = resolve; });
+  return { started, get aborted() { return aborted; }, get requests() { return requests; },
+    callModel: request => { requests++; entered(); return new Promise((_resolve, reject) => {
+      const cancel = () => { aborted = true; reject(Object.assign(new Error('fixture canceled'), { code: 'ABORTED' })); };
+      if (request.signal.aborted) cancel(); else request.signal.addEventListener('abort', cancel, { once: true });
+    }); } };
+}
+
+test('pinned DSH clean model cancellation releases the executor for the next turn without replay', { timeout }, async t => {
+  const { options } = await fixture(t), owner = executorFixture(options), held = heldModel();
+  const work = owner.run({ allowedTools: [], callModel: held.callModel });
+  work.catch(() => {}); await held.started;
+  const stopping = owner.service.stop(options.botId);
+  let canceledError;
+  await assert.rejects(work, error => { canceledError = error.cause; return error.code === 'ABORTED'; });
+  const stopped = await stopping;
+  assert.equal(held.aborted, true); assert.equal(held.requests, 1);
+  assert.equal(stopped.busy, false); assert.equal(stopped.state.status, 'idle');
+  let nextRequests = 0;
+  const next = await owner.run({ allowedTools: [], callModel: async () => { nextRequests++; return { content: 'next owned turn' }; } });
+  assert.equal(next.text, 'next owned turn'); assert.equal(nextRequests, 1); assert.equal(held.requests, 1);
+  assert.equal(next.executorReceipt.outcome, 'completed');
+  // Even a real clean-stop receipt belongs only to its original lease.
+  await assert.rejects(owner.service.run({ botId: options.botId }, () => { throw canceledError; }),
+    error => error.code === 'ABORTED' && error.completionStatus === 'unknown');
+  assert.equal(owner.service.inspect(options.botId).state.status, 'unknown');
+});
+
+test('pinned DSH cancellation after a tool or with enabled plugins keeps the outcome unknown', { timeout }, async t => {
+  for (const scenario of ['tool', 'plugin']) {
+    const { options } = scenario === 'plugin' ? await pluginFixture(t) : await fixture(t);
+    const owner = executorFixture(options), held = heldModel();
+    let requests = 0, writes = 0;
+    const work = owner.run({ approve: async () => true,
+      deps: { writeFile: async () => { writes++; return { ok: true }; } },
+      callModel: request => {
+        if (scenario === 'tool' && ++requests === 1) return { tool_calls: [tool('files_write', { botId: options.botId, name: 'entered.txt', content: 'effect' })] };
+        return held.callModel(request);
+      } });
+    work.catch(() => {}); await held.started;
+    const stopping = owner.service.stop(options.botId);
+    await assert.rejects(work, { code: 'ABORTED', completionStatus: 'unknown' });
+    const stopped = await stopping;
+    assert.equal(stopped.state.status, 'unknown'); assert.equal(stopped.busy, false);
+    assert.equal(writes, scenario === 'tool' ? 1 : 0); assert.equal(held.requests, 1);
+    await assert.rejects(owner.run({ callModel: async () => { throw new Error('must not replay'); } }), { code: 'EXECUTOR_OUTCOME_UNKNOWN' });
+  }
+});
+
+test('injected DSH cancellation never grants no-effect proof and cleanup failure outranks abort', { timeout }, async t => {
+  for (const code of ['ABORTED', 'UNDEFINED', 'RUNTIME_CLEANUP_FAILED']) {
+    const { root, options } = await fixture(t), held = heldModel();
+    const modulePath = path.join(root, 'injected-runtime.mjs');
+    await fs.writeFile(modulePath, `export * from ${JSON.stringify(resolveDshRuntimeModule('@openbot/bot-agent-runtime'))};
+export async function runDshProfile({callModel,signal}) { try { await callModel({tools:[],signal}); } catch {} throw ${code === 'UNDEFINED' ? 'undefined' : `Object.assign(new Error('injected terminal'), {code:${JSON.stringify(code)}})`}; }\n`);
+    const owner = executorFixture(options), work = owner.run({ dshRuntimeModule: modulePath, allowedTools: [], callModel: held.callModel });
+    work.catch(() => {}); await held.started;
+    const stopping = owner.service.stop(options.botId);
+    await assert.rejects(work, { code: code === 'RUNTIME_CLEANUP_FAILED' ? 'AGENT_CLEANUP_FAILED' : 'ABORTED', completionStatus: 'unknown' });
+    if (code === 'RUNTIME_CLEANUP_FAILED') await assert.rejects(stopping, { code: 'AGENT_CLEANUP_FAILED' });
+    else await stopping;
+    const stopped = owner.service.inspect(options.botId);
+    assert.equal(stopped.state.status, 'unknown'); assert.equal(stopped.busy, false); assert.equal(held.requests, 1);
+  }
+});
+
+test('pinned DSH clean cancellation cannot release a non-cooperative model dependency', { timeout }, async t => {
+  const { options } = await fixture(t), owner = executorFixture(options, 40);
+  let entered, release, requests = 0;
+  const started = new Promise(resolve => { entered = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  const work = owner.run({ allowedTools: [], callModel: async () => { requests++; entered(); await held; return { content: 'late' }; } });
+  work.catch(() => {}); await started;
+  try {
+    await assert.rejects(owner.service.stop(options.botId), { code: 'EXECUTOR_DRAIN_PENDING' });
+    await assert.rejects(work, { code: 'EXECUTOR_DRAIN_PENDING', completionStatus: 'unknown' });
+    assert.equal(owner.service.inspect(options.botId).busy, true);
+    assert.equal(owner.service.inspect(options.botId).state.status, 'unknown');
+  } finally { release(); }
+  for (let i = 0; i < 200 && owner.service.inspect(options.botId).busy; i++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(owner.service.inspect(options.botId).busy, false);
+  assert.equal(owner.service.inspect(options.botId).state.status, 'unknown');
+  await assert.rejects(owner.run({ callModel: async () => { throw new Error('must not replay'); } }), { code: 'EXECUTOR_OUTCOME_UNKNOWN' });
+  assert.equal(requests, 1);
+});
 
 test('policy extension registry validates declarations and never mutates global tools', async () => {
   const count = TOOLS.length;

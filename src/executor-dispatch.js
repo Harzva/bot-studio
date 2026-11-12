@@ -40,12 +40,30 @@ class ExecutorDispatch {
       if (options.trackDependency !== lease.trackDependency) options.trackDependency?.(promise);
       return promise;
     };
-    return { ...options, signal, trackDependency,
+    let modelSequence = 0;
+    const boundary = value => { lease.guard(); lease.dispatch?.markSent(value); options.onExecutionBoundary?.(value); lease.guard(); };
+    const timing = lease.budget ? {
+      dshTimeoutMs: lease.remainingTimeoutMs(3600000),
+      modelTimeoutMs: lease.remainingTimeoutMs(options.modelTimeoutMs || lease.budget.policy.modelTimeoutMs || 120000),
+    } : {};
+    return { ...options, ...timing, signal, executorSignal: lease.signal, trackDependency, onExecutionBoundary: boundary,
+      ...(typeof options.approve === 'function' && lease.budget ? { approve: async (...args) => {
+        lease.setApprovalPending(true);
+        try { return await options.approve(...args); }
+        finally { lease.setApprovalPending(false); }
+      } } : {}),
       ...(typeof options.callModel === 'function' ? { callModel: (...args) => {
         lease.guard(); if (signal.aborted) throw fail('ABORTED', '本轮执行已停止');
+        boundary({ kind: 'model-request' });
+        const sequence = ++modelSequence;
+        const acknowledge = value => {
+          lease.guard();
+          lease.dispatch?.markAcknowledged({ evidenceRef: 'model-reply:' + lease.dispatch.attemptId + ':' + sequence });
+          return value;
+        };
         const result = options.callModel(...args);
-        if (result && typeof result.then === 'function') trackDependency(result);
-        return result;
+        if (result && typeof result.then === 'function') return trackDependency(Promise.resolve(result).then(acknowledge));
+        return acknowledge(result);
       } } : {}), beforeModel: (...args) => {
       lease.guard(); if (signal.aborted) throw fail('ABORTED', '本轮执行已停止');
       return before?.(...args);
@@ -85,6 +103,8 @@ class ExecutorDispatch {
     guard();
     return { ...options, bin: identity.path, expectedLaunchIdentity: prepared.launchIdentity,
       signal: combinedSignal(lease.signal, options.signal), beforeExecute: guard,
+      ...(lease.budget ? { timeoutMs: lease.remainingTimeoutMs(options.timeoutMs || 3600000) } : {}),
+      onDispatch: async (...args) => { guard(); lease.dispatch?.markSent({ kind: 'harness-start' }); await options.onDispatch?.(...args); guard(); },
       ...(options.sessionKey ? { sessionKey: options.sessionKey + ':executor:' + lease.binding.executorId + ':' + lease.binding.generation } : {}) };
   }
 }

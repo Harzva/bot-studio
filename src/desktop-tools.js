@@ -1,5 +1,6 @@
 'use strict';
 const { assertExecutorSettingsPatch } = require('./executor-state');
+const { executorBindingFromBot, assertFixedExecutorSelection } = require('./executor-catalog');
 
 const crypto = require('crypto');
 const { readPersonalMemory, applyPersonalMemory, personalMemoryRevision, protectPersonalMemoryOutput } = require('./personal-memory');
@@ -77,6 +78,8 @@ class DesktopTools {
     return { ok: true, primaryBotId: id };
   }
   async dispatch(req, ctx = {}, delegatorId) {
+    req = structuredClone(req);
+    ctx = Object.freeze({ ...ctx });
     check(ctx.signal);
     const bot = this.bot(req.botId);
     require('./agent-workspace-binding').assertWorkspaceDispatch(bot, req);
@@ -95,20 +98,52 @@ class DesktopTools {
       if (typeof this.remoteDispatch !== 'function') fail('执行节点尚未连接', 'REMOTE_DISCONNECTED');
       return this.remoteDispatch(bot, req, ctx, delegator);
     }
-    const agentId = req.agentId || (bot.agent && bot.agent.id);
+    if (this.botServiceAdmission && !this.nodeLocalExecution) {
+      return require('./bot-service-organization-admission').admitOrganizationTask({
+        desktop: this, config: this.botServiceAdmission, request: req, context: ctx, delegatorId, supervised });
+    }
+    const task = this.prepareDispatch(req, ctx, delegatorId, { supervised, preview: false });
+    this.board.enqueue(task);
+    if (typeof this.onTaskDispatched === 'function') {
+      try { await this.onTaskDispatched(task, { delegatorId, supervised, ctx }); } catch (_) {}
+    }
+    return tasks.publicTask(task);
+  }
+  prepareDispatch(req, ctx, delegatorId, { supervised, taskId, preview } = {}) {
+    check(ctx.signal);
+    const bot = this.bot(req.botId), delegator = delegatorId === undefined ? null : this.bot(delegatorId);
+    require('./agent-workspace-binding').assertWorkspaceDispatch(bot, req);
+    const instruction = String(req.instruction || '').trim();
+    if (!instruction || instruction.length > tasks.LIMITS.maxInstruction) fail('Invalid task instruction', 'BAD_ARGS');
+    const mode = req.mode === undefined ? 'text' : req.mode;
+    if (!['text', 'browser', 'desktop'].includes(mode)) fail('Invalid task mode', 'BAD_ARGS');
+    const binding = typeof this.getExecutorBinding === 'function' ? this.getExecutorBinding(bot.id) : executorBindingFromBot(bot);
+    if (binding && typeof binding.then === 'function') fail('执行器绑定解析必须同步完成', 'EXECUTOR_BINDING_INVALID');
+    const selected = {};
+    if (req.agentId !== undefined) assertFixedExecutorSelection(binding, { executorId: 'agent:' + req.agentId });
+    if (req.executorId !== undefined) selected.executorId = req.executorId;
+    if (req.transport !== undefined) selected.transport = req.transport === 'api' && !binding?.transport ? null : req.transport;
+    for (const key of ['codexHomeId', 'codexHomeIdentity', 'connectionId', 'connectionRevision']) {
+      if (Object.hasOwn(req, key)) selected[key] = req[key];
+    }
+    assertFixedExecutorSelection(binding, selected);
+    if (req.model !== undefined && req.model !== binding.model) fail('派单模型与当前绑定不一致', 'EXECUTOR_FIXED_BINDING');
+    const agentId = binding.executorId.startsWith('agent:') ? binding.executorId.slice(6) : '';
     let execution;
     if (agentId) {
       if (mode !== 'text') fail('屏幕派单需要已开启工具的API Bot，不能改用本机执行器', 'BROWSER_TASK_NOT_SUPPORTED');
       const spec = agents.getSpec(agentId);
       if (!spec) fail('请先给机器人绑定已安装的本机执行器');
-      const transport = req.transport === 'acp' || (!req.transport && bot.agent && bot.agent.transport === 'acp') ? 'acp' : 'cli';
-      if (transport === 'acp' && !spec.acp) fail('这个执行器没有 ACP 模式');
+      const transport = binding.transport;
+      if (!spec[transport]) fail('这个执行器没有当前绑定的传输方式', 'EXECUTOR_BINDING_INVALID');
       execution = { agentId: spec.id, agentName: spec.name,
-        model: bot.agent && bot.agent.id === spec.id ? bot.agent.model : '', transport };
+        model: binding.model, transport };
     } else {
+      if (binding.executorId.startsWith('agui:')) fail('外部执行器不能从这个派单入口执行', 'AGUI_TASK_UNSUPPORTED');
       if (typeof this.prepareApiDispatch !== 'function') fail('请先给机器人配置API模型或绑定本机执行器');
       execution = this.prepareApiDispatch(bot, { ...req, mode });
       if (!execution || execution.transport !== 'api' || execution.executorKind !== 'api') fail('API派单配置无效', 'INVALID_API_TASK');
+      if (execution.apiExecution?.harness !== binding.executorId || (binding.model && execution.model !== binding.model)) fail('派单执行器与当前绑定不一致', 'EXECUTOR_BINDING_CHANGED');
       if ((execution.apiExecution && execution.apiExecution.version >= 2 ? execution.apiExecution.mode : 'text') !== mode) fail('API派单模式不匹配', 'INVALID_API_TASK');
     }
     if (this.executionHost) {
@@ -117,8 +152,8 @@ class DesktopTools {
       if (mode !== 'text') this.executionHost.requireCapability(mode === 'desktop' ? 'desktop-screen' : 'browser-screen', executionTarget(execution));
     }
     check(ctx.signal);
-    const task = tasks.newTask({ ...(ctx.supervisionDispatchId ? { id: ctx.supervisionDispatchId } : {}), botId: bot.id, botName: bot.name, ...execution,
-      title: req.title, instruction, cwd: this.store.ensureWork(bot.id), timeoutMs: tasks.LIMITS.timeoutMs, attach: [],
+    const task = tasks.newTask({ ...(taskId ? { id: taskId } : ctx.supervisionDispatchId ? { id: ctx.supervisionDispatchId } : {}), botId: bot.id, botName: bot.name, ...execution,
+      title: req.title, instruction, cwd: preview ? this.store.workDir(bot.id) : this.store.ensureWork(bot.id), timeoutMs: tasks.LIMITS.timeoutMs, attach: [],
       ...(this.executionHost ? { hostId: this.executionHost.describe().id } : {}),
       ...(delegator ? { dispatchSource: 'bot', delegatorBotId: delegator.id, delegatorBotName: delegator.name || '' } : {}),
       parentRunId: ctx.runId, parentTaskId: ctx.actionTaskId || ctx.taskId, dispatchApprovalId: ctx.approvalId });
@@ -131,11 +166,7 @@ class DesktopTools {
       const checked = this.beforeBrowserEnqueue(task, ctx);
       if (checked && typeof checked.then === 'function') fail('浏览器派单前检查必须同步', 'BAD_EXECUTION_GUARD');
     }
-    this.board.enqueue(task);
-    if (typeof this.onTaskDispatched === 'function') {
-      try { await this.onTaskDispatched(task, { delegatorId, supervised, ctx }); } catch (_) {}
-    }
-    return tasks.publicTask(task);
+    return task;
   }
   async waitTask(id, timeoutMs, signal) {
     const deadline = Date.now() + Math.min(Math.max(Number(timeoutMs) || 15000, 1), 30000);

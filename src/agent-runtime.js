@@ -401,6 +401,7 @@ class AgentRuntime {
   }
 
   reset(sessionKey) { return this._drain(sessionKey, true); }
+  drainSession(sessionKey) { return this._drain(sessionKey, false); }
 
   invalidateSession(sessionKey, { reason = 'CONTEXT_WINDOW_EXCEEDED', runId = null } = {}) {
     if (this.closed) return Promise.reject(new Error('智能体运行时已关闭'));
@@ -413,7 +414,7 @@ class AgentRuntime {
   }
 
   async _invalidateSession(sessionKey, { reason, runId }) {
-    if (this.drains.has(sessionKey)) await this.drains.get(sessionKey).catch(() => {});
+    if (this.drains.has(sessionKey)) await this.drains.get(sessionKey).promise.catch(() => {});
     if ([...this.operations].some(operation => operation.key === sessionKey)) {
       throw Object.assign(new Error('该会话仍有活动轮次，尚未失效原生接续'), { code: 'CONTEXT_RECOVERY_BUSY' });
     }
@@ -440,7 +441,12 @@ class AgentRuntime {
   }
 
   _drain(sessionKey, forget) {
-    if (this.drains.has(sessionKey)) return this.drains.get(sessionKey);
+    const current = this.drains.get(sessionKey);
+    if (current) {
+      // An explicit reset arriving during a physical drain must still forget
+      // the receipt, and cannot report success if the drain is unconfirmed.
+      return forget && !current.forget ? current.promise.then(() => this._drain(sessionKey, true)) : current.promise;
+    }
     const work = (async () => {
       const operations = [...this.operations].filter(op => op.key === sessionKey);
       operations.forEach(op => op.controller.abort());
@@ -473,7 +479,7 @@ class AgentRuntime {
       this.cleanupFailures.set(sessionKey, error);
       throw error;
     }).finally(() => this.drains.delete(sessionKey));
-    this.drains.set(sessionKey, work);
+    this.drains.set(sessionKey, { promise: work, forget });
     return work;
   }
 

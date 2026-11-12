@@ -21,7 +21,7 @@ function fixture() {
     // Browser button rendering is outside save/dispatch ordering; choice clearing
     // still executes the actual renderer function included above.
     syncNativeBrowserChoice() {},
-    syncBrainActivity() {}, refreshBoard() {}, refreshPresence() {}, state: { bots, primaryBotId: 'a', activeId: 'a', showProgress: false },
+    syncBrainActivity() {}, refreshBoard() {}, refreshPresence() {}, syncExecutorReview() {}, state: { bots, primaryBotId: 'a', activeId: 'a', showProgress: false },
     CTX: require('../src/context'),
     nodeInfo: { local: { runtime: { runtimeId: 'runtime_owned_intent', platform: process.platform },
       executionHost: { id: 'local_owned_intent', name: 'Owned intent host', platform: process.platform } }, execution: null },

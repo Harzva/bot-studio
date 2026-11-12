@@ -209,7 +209,7 @@ class CodexHomeRuntime {
     }
     return { ok: true, alreadyDetached: false, reason, previousNativeSessionId: row.nativeSessionId, persistence: 'confirmed' };
   }
-  async resetBot(botId, { preserveIdle = false } = {}) {
+  async resetBot(botId, { preserveIdle = false, preserveReceipts = false } = {}) {
     this._guard(); const active = [...this.active.values()].filter(op => op.botId === botId);
     if (this.resettingBots.has(botId)) throw fail('CODEX_SESSION_BUSY');
     this.resettingBots.add(botId);
@@ -221,6 +221,9 @@ class CodexHomeRuntime {
       await Promise.all([...active.map(op => op.completion.catch(() => {})),
         ...warmings.map(operation => operation.catch(() => {}))]);
       if (this.sessionPool) await this.sessionPool.invalidateBot(botId, 'bot-reset');
+      // Fixed-executor tuning drains connections, but cannot settle or delete
+      // even an unknown native receipt from the separate durable index.
+      if (preserveReceipts === true) return true;
       for (const [key, row] of Object.entries(this.saved)) if (row.botId === botId && !(preserveIdle === true && row.status === 'idle')) delete this.saved[key];
       this._save(); return true;
     } finally { this.resettingBots.delete(botId); }

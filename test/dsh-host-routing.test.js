@@ -9,10 +9,23 @@ const vm = require('node:vm');
 const crypto = require('node:crypto');
 const { Store } = require('../src/store');
 const delegation = require('../src/delegation');
+const { DesktopSteering } = require('../src/desktop-steering');
+const { createProfileOwnerStore } = require('../src/profile-owner-integrity');
+const { createLocalBotServiceHost } = require('../src/bot-service-local-host');
 
 const mainSource = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 const fixtureDriver = id => ({ id: id || 'dsh', name: 'Owned framework', version: '0.2.1-rc.2', adapterVersion: '0.6.0' });
 const api = { apiKey: 'PRIVATE_MODEL_GATEWAY_KEY', baseUrl: 'http://127.0.0.1:9/v1', model: 'owned-model', providerId: 'owned' };
+
+// Real owner integration: a DesktopSteering coordinator (its port awaits ready
+// itself) and a profile owner store with no marker or owner file yet, in a
+// per-fixture scratch home. Nothing here writes owner state.
+function realSteering() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-dsh-owner-'));
+  const service = new DesktopSteering({ dir: path.join(home, 'desktop-steering') });
+  const ownerStore = createProfileOwnerStore({ home: path.join(home, 'profile-owner'), owner: 'desktop-steering', file: 'desktop-steering/desktop-steering.json' });
+  return { home, service, ownerStore };
+}
 
 function sliceMain(startMarker, endMarker) {
   const start = mainSource.indexOf(startMarker);
@@ -22,6 +35,9 @@ function sliceMain(startMarker, endMarker) {
 }
 
 function desktopChatFixture({ harness, agent, streamChat } = {}) {
+  const owner = realSteering();
+  // One stable source timestamp per fixture: the plan hash must not drift between preview and submit.
+  const sourceTs = Date.now();
   const bot = { id: 'alpha', providerId: 'owned', harness, agent, toolsEnabled: false, messages: [{ id: 'm1', role: 'user', text: 'Owned input' }] };
   const streams = new Map(), pending = [], sent = [], dispatches = [], calls = [];
   let handler, nativeCalls = 0;
@@ -32,14 +48,20 @@ function desktopChatFixture({ harness, agent, streamChat } = {}) {
   });
   const globals = {
     Buffer, AbortController, Date, Set, Map, crypto, path,
+    // Main slices lazily require owned ./src modules; resolve them from the repo root.
+    require: name => require(name.startsWith('./') ? path.join(__dirname, '..', name) : name),
     streams, currentState: { bots: [bot], primaryBotId: bot.id },
+    // The same factory main.js calls at startup; the chat admission requires it.
+    localBotServiceHost: createLocalBotServiceHost(),
+    desktopOwnerStore: owner.ownerStore, taskOwnerStore: null,
     SETTINGS_TOOL_NAMES: [], HARNESS_CODING_TOOL_NAMES: [], FEISHU_PHONE_TOOLS: [], APP_CONNECTION_TOOLS: [],
     DSH_HUB_TOOL_NAMES: [],
     validBotId: value => value === 'alpha',
     botById: id => globals.currentState.bots.find(row => row.id === id),
     isNodeBot: () => false,
     superbotEnabled: () => false,
-    desktopChatSource: (_bot, req) => ({ id: 'm1', role: 'user', text: req.messages?.at(-1)?.content || 'Owned input' }),
+    // Saved-chat admission requires the source timestamp; a fresh stable one keeps the run budget open.
+    desktopChatSource: (_bot, req) => ({ id: 'm1', role: 'user', text: req.messages?.at(-1)?.content || 'Owned input', ts: sourceTs }),
     desktopConversationMessages: (_bot, msgs) => msgs,
     appObservationHistory: () => [],
     appRecordingHistory: () => [],
@@ -51,9 +73,11 @@ function desktopChatFixture({ harness, agent, streamChat } = {}) {
     closeBrowserRecordingTurn: async () => {},
     closeAndroidPhoneTurn: async () => {},
     browserRecordingHost: null,
-    desktopPluginHost: null,
+    desktopPluginHost: null, screens: null,
     hardwareRuntime: null,
     assertHardwareAdmission: () => {},
+    // Saved-chat admission re-checks execution openness on every authority snapshot.
+    assertExecutionOpen: () => {},
     assertDesktopTurn: controller => { if (controller?.signal?.aborted) throw Object.assign(new Error('Cancelled fixture'), { code: 'ABORTED' }); },
     desktopTurnCanPublish: () => true,
     desktopChildDrainRequired: () => false,
@@ -73,12 +97,17 @@ function desktopChatFixture({ harness, agent, streamChat } = {}) {
     },
     executorService: {
       inspect: () => ({ busy: false, state: { status: 'idle' } }),
+      // Explicit binding projection of the Bot's own harness/agent selection.
+      binding: () => ({ schema: 1, executorId: agent ? 'agent:' + agent.id : (harness || 'dsh'),
+        transport: agent ? 'cli' : null, model: api.model, revision: 0, generation: 0 }),
       run: async (_opts, fn) => fn({ bot, binding: { executorId: harness || 'dsh' }, guard: () => {}, acknowledgeAuthorityChange: () => {} })
     },
     executorDispatch: { withLease: async (_lease, fn) => fn() },
     desktopSteering: {
       ready: async () => {},
       snapshot: () => ({ records: [], lanes: [] }),
+      // Admission uses the real DesktopSteering port; the legacy start stub is not on that path.
+      createBotServicePort: options => owner.service.createBotServicePort(options),
       start: async ({ streamId, requestId }, executor) => {
         const turn = {
           controller: new AbortController(),
@@ -99,7 +128,8 @@ function desktopChatFixture({ harness, agent, streamChat } = {}) {
       controller.desktopTerminal = { channel, payload, notificationKind };
       event.sender.send(channel, payload);
     },
-    store: { save: () => ({ ok: true }) },
+    // Admission digests the Bot's space identity and reads the durable Bot; both are fixture-owned.
+    store: { save: () => ({ ok: true }), spaceDir: id => '/owned-dsh-space/' + id, load: () => globals.currentState },
     replaceCurrentState: next => { globals.currentState = next; },
     jevAdvice: () => ({ observeMessage: () => {} }),
     assertWorkspaceDispatch: require('../src/agent-workspace-binding').assertWorkspaceDispatch,
@@ -141,7 +171,7 @@ function desktopChatFixture({ harness, agent, streamChat } = {}) {
     + '\n' + sliceMain('async function acceptDesktopChat(', '\n\nfunction runLocalQueuedTask(')
     + '\n' + sliceMain("  handle('llm:chat',", "\n  handle('llm:abort',");
   vm.runInNewContext(code, globals, { filename: 'main.js:llm:chat' });
-  return { bot, streams, pending, dispatches, sent, calls, nativeCalls: () => nativeCalls,
+  return { owner, bot, streams, pending, dispatches, sent, calls, nativeCalls: () => nativeCalls,
     call: req => handler({ sender: { isDestroyed: () => false, send: (name, payload) => sent.push({ name, payload }) } },
       { streamId: 'owned-stream', botId: bot.id, messages: [{ role: 'user', content: 'Owned input' }], ...req }) };
 }
@@ -151,7 +181,7 @@ test('ordinary desktop chat uses the BOT framework and preserves streamed delta/
   const initial = await f.call();
   assert.equal(initial.ok, true);
   await Promise.all(f.pending);
-  assert.equal(f.dispatches.length, 1);
+  assert.equal(f.dispatches.length, 1, JSON.stringify({ sent: f.sent, owner: f.owner.service.snapshot() }));
   const { options, engine } = f.dispatches[0];
   assert.equal(engine, 'dsh');
   assert.equal(options.botId, 'alpha');
@@ -195,22 +225,25 @@ test('ordinary desktop chat cancellation retains the existing error event and st
   assert.equal(f.streams.size, 0);
 });
 
-test('desktop model health uses the exact BOT identity and no-tool framework probe', async () => {
-  const start = mainSource.indexOf('function botHealthPlan(bot) {');
-  const end = mainSource.indexOf('\nasync function inspectBotHealth', start);
-  let captured;
-  const botHealthPlan = vm.runInNewContext('(' + mainSource.slice(start, end).trim() + ')', {
+test('desktop model health identity is diagnostic: botHealthPlan exposes the exact BOT identity and never reaches the DSH host', () => {
+  // Current main: botHealthPlan only describes identity. Probes run through the
+  // managed BotHealthCenter path (see test/bot-health.test.js), not an
+  // executionHost probe. The binding seam is an explicit fixed binding.
+  const source = [sliceMain('function botHealthPlan(bot) {', '\n// The single D20 admission path'),
+    sliceMain('function botHealthBinding(bot) {', '\nfunction botHealthDescribe(')].join('\n');
+  let hostCalls = 0;
+  const { botHealthPlan } = vm.runInNewContext(source + '\n({ botHealthPlan });', {
     crypto, agentDriver: { describeAgentDriver: fixtureDriver }, config: { effective: () => api }, botApiSettings: () => api,
-    executionHost: { runAgentTask: async (options, engine) => { captured = { options, engine }; return { text: options.messages[0].content, calls: [], stop: 'done' }; } },
-    completeHealthProbe: (result, nonce) => ({ ok: result.text.includes(nonce) })
+    executorService: { binding: () => ({ executorId: 'dsh', transport: '', model: '' }) },
+    executionHost: { runAgentTask: async () => { hostCalls += 1; throw new Error('health must not reach the DSH host'); } }
   });
   const plan = botHealthPlan({ id: 'alpha', providerId: 'owned' });
-  assert.equal((await plan.probe({ signal: new AbortController().signal })).ok, true);
-  assert.equal(captured.engine, 'dsh');
-  assert.equal(captured.options.botId, 'alpha');
-  assert.equal(captured.options.context.botId, 'alpha');
-  assert.equal(captured.options.allowedTools.length, 0);
-  assert.equal(JSON.stringify(captured.options).includes(api.apiKey), false);
+  assert.equal(plan.limited, false);
+  assert.equal(plan.identity.harness, 'dsh');
+  assert.equal(plan.identity.providerId, 'owned');
+  assert.equal(plan.identity.model, api.model);
+  assert.equal(plan.probe, undefined);
+  assert.equal(hostCalls, 0);
 });
 
 function runtimeFixture() {

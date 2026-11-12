@@ -5,6 +5,15 @@ const { readClassSettings, applyClassSettings, protectRendererBotSettings } = re
 const initial = () => ({ primaryBotId: 'brain', bots: [{ id: 'brain', name: 'Brain', persona: 'BASE',
   messages: [{ text: 'PRIVATE_HISTORY' }], memory: { profile: 'PRIVATE_MEMORY' }, toolsEnabled: false, permissionRevision: 0 }] });
 
+test('renderer normalizing absent role labels to an empty map is not a settings edit', () => {
+  const current = initial(), incoming = structuredClone(current);
+  incoming.bots[0].roleLabelOverrides = {};
+  const same = protectRendererBotSettings(incoming, current).state;
+  assert.equal(same.bots[0].settingsRevision, 0);
+  const changed = structuredClone(same); changed.bots[0].persona = 'changed instructions';
+  assert.equal(protectRendererBotSettings(changed, same).state.bots[0].settingsRevision, 1);
+});
+
 test('class patch CAS preserves private state and advances permission revision without exporting private data', () => {
   const state = initial(), view = readClassSettings(state, 'brain');
   assert(!JSON.stringify(view).includes('PRIVATE_'));

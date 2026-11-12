@@ -490,10 +490,26 @@ function scrub(value, apiKey) {
   return text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').slice(0, 300);
 }
 
-function errorCode(error, apiKey) {
+function retryDelayMs(error, now) {
+  const values = [];
+  if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs >= 0) values.push(error.retryAfterMs);
+  if (Number.isFinite(Number(error?.retryAfter)) && error?.retryAfter !== undefined && error.retryAfter !== '')
+    values.push(Number(error.retryAfter) * 1000);
+  const headers = error?.headers;
+  const header = typeof headers?.get === 'function' ? headers.get('retry-after')
+    : Object.entries(headers || {}).find(([name]) => name.toLowerCase() === 'retry-after')?.[1];
+  if (header !== undefined && header !== null && String(header).trim()) {
+    const seconds = Number(header);
+    values.push(Number.isFinite(seconds) ? seconds * 1000 : Date.parse(String(header)) - now);
+  }
+  return Math.max(0, ...values.filter((value) => Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER - now));
+}
+
+function errorCode(error, apiKey, now = Date.now()) {
   const code = typeof error?.code === 'string' ? error.code : '';
   const status = Number(error?.status || error?.httpStatus || 0);
-  const meta = status >= 100 && status <= 599 ? { httpStatus: status } : {};
+  const retryAfterMs = retryDelayMs(error, now);
+  const meta = status >= 100 && status <= 599 ? { httpStatus: status, ...(retryAfterMs ? { retryAfterMs } : {}) } : {};
   const known = {
     NO_KEY: 'no_key',
     LOGIN_REQUIRED: 'login_required',
@@ -506,9 +522,12 @@ function errorCode(error, apiKey) {
     INVALID_URL: 'invalid_url',
     ABORTED: 'aborted',
     AGUI_ENTRY_UNSUPPORTED: 'external_unsupported',
+    HEALTH_BUDGET_EXHAUSTED: 'probe_budget_exhausted',
+    HEALTH_PROBE_FENCED: 'probe_stopped',
+    HEALTH_PERSIST_FAILED: 'probe_persist_failed',
   };
   if (known[code]) return { detailCode: known[code], ...meta };
-  return { detailCode: 'check_failed', reason: scrub(error?.message || '', apiKey) };
+  return { detailCode: /^[A-Z][A-Z0-9_]{0,39}$/.test(code) ? code.toLowerCase() : 'check_failed', ...meta, reason: scrub(error?.message || '', apiKey) };
 }
 
 function identityOf(identity = {}) {
@@ -589,12 +608,11 @@ function scoreOf(checks, options = {}) {
 
 // Magpie rests a provider for a minute after a quota/rate refusal or an
 // upstream failure instead of spending every later request on a doomed try.
-// The health center does the same for bulk checks; a single explicit retry
-// can still bypass it.
+// The health center retains provider retry times for every check.
 function restUntilOf(checks, now) {
-  const rest = (checks || []).some((check) =>
-    check && check.status === 'fail' && (check.httpStatus === 429 || check.httpStatus >= 500));
-  return rest ? now + REST_MS : 0;
+  const waits = (checks || []).filter((row) => row?.status === 'fail' &&
+    (row.httpStatus === 429 || row.httpStatus >= 500)).map((row) => Math.max(REST_MS, row.retryAfterMs || 0));
+  return waits.length ? now + Math.max(...waits) : 0;
 }
 
 function check(id, status, detailCode, extra = {}) {
@@ -645,10 +663,10 @@ function modelChecks(bot, api) {
   ];
 }
 
-async function probeHello(chat, { apiKey, signal }) {
+async function probeHello(chat, { apiKey, signal, healthProbe, now = Date.now }) {
   const started = Date.now();
   try {
-    const result = await chat({ messages: [{ role: 'user', content: '你好' }], maxTokens: 200, signal });
+    const result = await chat({ messages: [{ role: 'user', content: '你好' }], maxTokens: 200, signal, healthProbe: { ...healthProbe, kind: 'hello' } });
     const text = typeof result?.text === 'string' ? result.text.trim() : '';
     const elapsed = Date.now() - started;
     if (!text) return check('hello', 'fail', 'reply_empty', { ms: elapsed });
@@ -657,8 +675,8 @@ async function probeHello(chat, { apiKey, signal }) {
       sample: scrub(text.slice(0, 40), apiKey),
     });
   } catch (error) {
-    const info = errorCode(error, apiKey);
-    return check('hello', 'fail', info.detailCode, { ms: Date.now() - started, ...info });
+    const info = errorCode(error, apiKey, now());
+    return check('hello', String(error?.code || '').startsWith('HEALTH_') ? 'unverified' : 'fail', info.detailCode, { ms: Date.now() - started, ...info });
   }
 }
 
@@ -676,7 +694,7 @@ const PING_TOOL = Object.freeze({
   },
 });
 
-async function probeTools(chat, { apiKey, signal }) {
+async function probeTools(chat, { apiKey, signal, healthProbe, now = Date.now }) {
   const started = Date.now();
   try {
     const result = await chat({
@@ -684,6 +702,7 @@ async function probeTools(chat, { apiKey, signal }) {
       tools: [PING_TOOL],
       maxTokens: 200,
       signal,
+      healthProbe: { ...healthProbe, kind: 'tools' },
     });
     const elapsed = Date.now() - started;
     const calls = Array.isArray(result?.tool_calls) ? result.tool_calls : [];
@@ -694,8 +713,8 @@ async function probeTools(chat, { apiKey, signal }) {
       tool: names.slice(0, 3).join(',') || undefined,
     });
   } catch (error) {
-    const info = errorCode(error, apiKey);
-    return check('tools', 'fail', info.detailCode, { ms: Date.now() - started, ...info });
+    const info = errorCode(error, apiKey, now());
+    return check('tools', String(error?.code || '').startsWith('HEALTH_') ? 'unverified' : 'fail', info.detailCode, { ms: Date.now() - started, ...info });
   }
 }
 
@@ -705,6 +724,7 @@ class BotHealthCenter {
     this.now = typeof options.now === 'function' ? options.now : Date.now;
     this.ttlMs = Number.isFinite(options.ttlMs) && options.ttlMs > 0 ? options.ttlMs : TTL_MS;
     this.inflight = new Map();
+    this.batches = new Map();
     const loaded = readJson(this.file, { version: 1, receipts: {} }, (data) =>
       Boolean(data) && data.version === 1 && data.receipts && typeof data.receipts === 'object' && !Array.isArray(data.receipts));
     this.warning = loaded.warning || '';
@@ -718,13 +738,13 @@ class BotHealthCenter {
   cleanReceipt(receipt) {
     if (!receipt || !Array.isArray(receipt.checks) || !Number.isFinite(receipt.checkedAt)) return null;
     const checks = receipt.checks
-      .filter((row) => row && CHECK_IDS.includes(row.id) && ['pass', 'fail', 'skip', 'unverified'].includes(row.status))
+      .filter((row) => row && LAYER_CHECKS.model.includes(row.id) && ['pass', 'fail', 'skip', 'unverified'].includes(row.status))
       .map((row) => {
         const clean = { id: row.id, status: row.status, detailCode: typeof row.detailCode === 'string' ? row.detailCode.slice(0, 40) : 'unknown' };
         for (const key of ['model', 'providerId', 'harness', 'tool']) {
           if (typeof row[key] === 'string') clean[key] = row[key].slice(0, 120);
         }
-        for (const key of ['ms', 'httpStatus']) {
+        for (const key of ['ms', 'httpStatus', 'retryAfterMs']) {
           if (Number.isFinite(row[key]) && row[key] >= 0) clean[key] = Math.round(row[key]);
         }
         if (typeof row.reason === 'string' && row.reason) clean.reason = row.reason.slice(0, 300);
@@ -734,9 +754,9 @@ class BotHealthCenter {
     const score = scoreOf(checks, { toolsEnabled: receipt.toolsEnabled === true });
     return {
       checks,
-      score: score.score,
-      status: score.status,
-      bottleneck: score.bottleneck,
+      score: score.layers.model.score,
+      status: score.layers.model.status,
+      bottleneck: 'model',
       layers: score.layers,
       checkedAt: receipt.checkedAt,
       expiresAt: Number.isFinite(receipt.expiresAt) ? receipt.expiresAt : receipt.checkedAt + this.ttlMs,
@@ -805,19 +825,10 @@ class BotHealthCenter {
         };
       } else {
         const inspected = this.inspect(info.identity);
-        const checks = inspected.checks && inspected.checks.length
-          ? inspected.checks.map((row) => {
-            if (row.id === 'binding') return binding;
-            if (row.id === 'wiring') return wiring;
-            return row;
-          })
-          : [
-            binding,
-            check('config', 'skip', 'not_checked'),
-            check('hello', 'skip', 'not_checked'),
-            check('tools', 'skip', 'not_checked'),
-            wiring,
-          ];
+        const checks = [binding,
+          ...(inspected.checks?.length ? inspected.checks.filter((row) => LAYER_CHECKS.model.includes(row.id)) : [
+            check('config', 'skip', 'not_checked'), check('hello', 'skip', 'not_checked'), check('tools', 'skip', 'not_checked')]),
+          wiring];
         const summary = scoreOf(checks, { toolsEnabled: bot.toolsEnabled === true });
         const status = inspected.status === 'stale' || inspected.status === 'checking'
           ? inspected.status : summary.status;
@@ -828,7 +839,7 @@ class BotHealthCenter {
           bottleneck: summary.bottleneck,
           score: summary.score,
           status,
-          overall: inspected.stale ? inspected.overall : summary.status,
+          overall: summary.status,
           stale: Boolean(inspected.stale),
         };
       }
@@ -869,77 +880,76 @@ class BotHealthCenter {
     return rows;
   }
 
-  async check(bot, { identity, chat, wiring = null, binding = null, modelFailure = null, signal, force = false }) {
+  endBatch(batchId) { return this.batches.delete(batchId); }
+
+  project(receipt, { binding, wiring, toolsEnabled = false } = {}) {
+    const checks = [bindingCheck(binding), ...receipt.checks.filter((row) => LAYER_CHECKS.model.includes(row.id)), wiringCheck(wiring)];
+    return { ...receipt, checks, ...scoreOf(checks, { toolsEnabled }), toolsEnabled };
+  }
+
+  async check(bot, { identity, chat, wiring = null, binding = null, modelFailure = null,
+    signal, force = false, batchId = '', requestBoundary = null }) {
     const toolsEnabled = bot?.toolsEnabled === true;
+    const projection = { binding, wiring, toolsEnabled };
     if (!identity) {
-      const checks = [
-        bindingCheck(binding),
+      return this.project({ identityKey: '', checks: [
         check('config', modelFailure ? 'fail' : 'unverified', modelFailure || 'external_unsupported'),
         check('hello', modelFailure ? 'skip' : 'unverified', modelFailure || 'external_unsupported'),
-        check('tools', modelFailure ? 'skip' : 'unverified', modelFailure || 'external_unsupported'),
-        wiringCheck(wiring),
-      ];
-      const score = scoreOf(checks, { toolsEnabled });
-      return {
-        identityKey: '',
-        checks,
-        ...score,
-        checkedAt: this.now(),
-        expiresAt: this.now() + this.ttlMs,
-        toolsEnabled,
-      };
+        check('tools', modelFailure ? 'skip' : 'unverified', modelFailure || 'external_unsupported')],
+        checkedAt: this.now(), expiresAt: this.now() + this.ttlMs }, projection);
     }
     const key = identityOf(identity);
-    if (this.inflight.has(key)) return this.inflight.get(key);
+    let batch;
+    if (batchId) {
+      batch = this.batches.get(batchId);
+      if (!batch) { batch = new Map(); this.batches.set(batchId, batch); }
+      if (batch.has(key)) return this.project({ ...await batch.get(key), shared: true, httpRequests: 0 }, projection);
+    }
+    if (this.inflight.has(key)) {
+      const shared = this.inflight.get(key);
+      if (batch) batch.set(key, shared);
+      return this.project({ ...await shared, shared: true, httpRequests: 0 }, projection);
+    }
     const existing = this.receipts.get(key);
-    if (!force && existing && this.now() >= existing.checkedAt &&
-        this.now() < existing.expiresAt && this.now() < existing.restUntil) {
-      return { ...existing, identityKey: key, cooling: true, skipped: true };
+    const authBlocked = existing?.checks.some((row) => row.status === 'fail' && [401, 403].includes(row.httpStatus));
+    const cooling = existing && this.now() < existing.restUntil;
+    // force expresses a request to check; it is not new authentication evidence
+    // or authority to ignore provider retry times. Identity change is the gate
+    // for a new authentication check. Cache hits also finish this batch item.
+    if (existing && (authBlocked || cooling)) {
+      const reused = { ...existing, identityKey: key, cooling: Boolean(cooling), skipped: true,
+        retryBlocked: authBlocked ? 'authentication_identity_unchanged' : 'provider_cooling', httpRequests: 0 };
+      if (batch) batch.set(key, Promise.resolve(reused));
+      return this.project(reused, projection);
     }
     const operation = (async () => {
-      const checks = [
-        bindingCheck(binding),
-        ...modelChecks(bot, identity),
-        wiringCheck(wiring),
-      ];
+      const checks = modelChecks({ model: identity.model, providerId: identity.providerId }, identity);
       const config = checks.find((row) => row.id === 'config');
-      if (config?.status === 'pass') {
-        const options = { apiKey: identity.apiKey, signal };
-        const hello = await probeHello(chat, options);
-        checks[checks.findIndex((row) => row.id === 'hello')] = hello;
+      if (config.status === 'pass') {
+        const options = { apiKey: identity.apiKey, signal, now: this.now, healthProbe: { requestBoundary, batchId } };
         if (signal?.aborted) throw Object.assign(new Error('检测已取消'), { code: 'ABORTED' });
-        const tools = await probeTools(chat, options);
-        checks[checks.findIndex((row) => row.id === 'tools')] = tools;
+        const hello = await probeHello(chat, options);
+        checks[1] = hello;
+        if (signal?.aborted) throw Object.assign(new Error('检测已取消'), { code: 'ABORTED' });
+        // An unsuccessful hello never authorizes a second paid request.
+        checks[2] = hello.status === 'pass' ? await probeTools(chat, options)
+          : check('tools', 'skip', 'hello_not_passed');
       } else {
-        checks[checks.findIndex((row) => row.id === 'hello')] = check('hello', 'skip', 'not_checked');
-        checks[checks.findIndex((row) => row.id === 'tools')] = check('tools', 'skip', 'not_checked');
+        checks[1] = check('hello', 'skip', 'not_checked');
+        checks[2] = check('tools', 'skip', 'not_checked');
       }
-      const ordered = CHECK_IDS.map((id) => checks.find((row) => row.id === id));
-      const score = scoreOf(ordered, { toolsEnabled });
       const checkedAt = this.now();
-      const restUntil = restUntilOf(ordered, checkedAt);
-      const receipt = this.cleanReceipt({
-        checks: ordered,
-        checkedAt,
-        expiresAt: checkedAt + this.ttlMs,
-        restUntil,
-        model: String(bot?.model || identity.model || ''),
-        providerId: String(bot?.providerId || ''),
-        sample: ordered.find((row) => row.id === 'hello')?.sample || '',
-        toolsEnabled,
-      }) || {
-        checks: ordered,
-        ...score,
-        checkedAt,
-        expiresAt: checkedAt + this.ttlMs,
-        toolsEnabled,
-      };
+      const receipt = this.cleanReceipt({ checks, checkedAt, expiresAt: checkedAt + this.ttlMs,
+        restUntil: restUntilOf(checks, checkedAt), model: String(identity.model || ''),
+        providerId: String(identity.providerId || ''), sample: checks[1]?.sample || '', toolsEnabled: false });
       const stored = this.save(key, receipt);
-      return { ...stored, cooling: this.now() < stored.restUntil };
+      return { ...stored, cooling: this.now() < stored.restUntil,
+        ...(requestBoundary ? requestBoundary.summary() : {}) };
     })();
     this.inflight.set(key, operation);
-    try { return await operation; }
-    finally { this.inflight.delete(key); }
+    if (batch) batch.set(key, operation);
+    try { return this.project(await operation, projection); }
+    finally { if (this.inflight.get(key) === operation) this.inflight.delete(key); }
   }
 
   save(key, receipt) {

@@ -17,6 +17,7 @@
   var dialog = null;
   var els = {};
   var opened = false;
+  var expectedOwner = null;
   var epoch = 0;
   var botId = '';
   var catalog = [];
@@ -777,6 +778,11 @@
 
   function activeSession(token, requestedBotId) {
     var current = activeBot();
+    if (expectedOwner && (!current || String(current.id) !== expectedOwner.botId ||
+        String(current.executorBinding && current.executorBinding.revision) !== expectedOwner.bindingRevision)) {
+      closeDialog(true);
+      return false;
+    }
     return opened && token === epoch && botId === requestedBotId && current && current.id === requestedBotId;
   }
 
@@ -2275,6 +2281,13 @@
       if (!activeSession(token, requestedBotId)) return;
       var inventory = results[0];
       var inspection = results[1];
+      if (expectedOwner && (!inspection || inspection.ok !== true ||
+          String(inspection.botId) !== expectedOwner.botId ||
+          String(inspection.binding && inspection.binding.revision) !== expectedOwner.bindingRevision ||
+          !inspection.state || inspection.state.runId !== expectedOwner.runId ||
+          String(inspection.state.execution && inspection.state.execution.routeKey || '') !== expectedOwner.routeKey)) {
+        throw new Error(t('原执行记录或绑定已变化，请刷新健康中心后重新核查。', 'The original run or binding changed. Refresh the health center before reviewing it.'));
+      }
       var nextIdentity = apiBotSettingsIdentity(activeBot());
       var nextBindingKey = apiBindingCacheKey(inspection && inspection.binding, nextIdentity);
       if (previousIdentity !== nextIdentity || (previousSnapshot && previousBindingKey !== nextBindingKey)) {
@@ -2309,9 +2322,12 @@
     loadData(token, botId, true);
   }
 
-  function open(sourceTrigger) {
+  function open(sourceTrigger, ownerTarget) {
     var bot = activeBot();
-    if (!initialized || !bot || !bridge || opened) return;
+    if (!initialized || !bot || !bridge || opened) return false;
+    if (ownerTarget && (String(bot.id) !== ownerTarget.botId ||
+        String(bot.executorBinding && bot.executorBinding.revision) !== String(ownerTarget.bindingRevision))) return false;
+    expectedOwner = ownerTarget ? Object.assign({}, ownerTarget) : null;
     opened = true;
     openerTrigger = sourceTrigger && sourceTrigger.isConnected ? sourceTrigger : null;
     botId = String(bot.id);
@@ -2347,11 +2363,13 @@
     render();
     root.requestAnimationFrame(function () { if (opened && els.search) els.search.focus({ preventScroll: true }); });
     loadData(token, botId, false);
+    return true;
   }
 
   function closeDialog(restoreFocus) {
     if (!opened) return;
     opened = false;
+    expectedOwner = null;
     epoch += 1;
     invalidateApiModelRequests(false);
     loading = false;

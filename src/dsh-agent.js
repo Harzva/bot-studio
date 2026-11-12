@@ -15,6 +15,10 @@ const DSH_RUNTIME_VERSION = '0.6.0';
 const PROXY_TOOL = 'openbot_policy_execute';
 const MAX_PLUGIN_ACTIVATIONS = 3;
 const profileInitializations = new Map();
+// Process-local proof binds this exact sanitized error to the host lease.
+// Neither JSON error fields nor a different run can manufacture/replay it.
+const verifiedCancellations = new WeakMap();
+const isVerifiedDshCancellation = (error, signal) => !!signal && verifiedCancellations.get(error) === signal;
 
 function clearManagedBundleLinks(profile) {
   if (!profile?.envDir || !profile?.profileDir) return;
@@ -207,6 +211,9 @@ async function runDshAgent(options = {}, expectedWorkbench) {
     throw failure('DSH 执行时限无效', 'INVALID_RUN');
   }
   const runtime = await loadRuntime(options);
+  // Only the pinned runtime has the reviewed close/bridge/lock settlement
+  // contract. A module override with the same version is not that proof.
+  const pinnedRuntime = (options.dshRuntimeModule || process.env.OPENBOT_DSH_RUNTIME_MODULE || '@openbot/bot-agent-runtime') === '@openbot/bot-agent-runtime';
   checkAbort(options.signal);
   let catalog = options.dshPluginCatalog || [];
   const profiles = new runtime.BotProfileStore({ rootDir, pluginCatalog: catalog });
@@ -256,6 +263,7 @@ async function runDshAgent(options = {}, expectedWorkbench) {
   const originalCalls = new Map();
   let batchOpen = false;
   let fatalError;
+  let toolDispatchEntered = false, canceledRuntimeError;
   let toolQueue = Promise.resolve();
   const failRun = error => { fatalError = fatalError || error; controller.abort(); return error; };
   const withRuntimeSignal = async (requestSignal, operation) => {
@@ -368,27 +376,32 @@ async function runDshAgent(options = {}, expectedWorkbench) {
     } catch (error) { throw failRun(error); }
   });
 
-  const executeTool = request => withRuntimeSignal(request.signal, async () => {
-    const operation = toolQueue.then(async () => {
-      try {
-        if (fatalError) throw fatalError;
-        checkAbort(signal);
-        await assertCanonicalCurrent();
-        if (policy.stop !== 'done' || rotate) return { content: '本轮执行已停止，未执行后续操作。', isError: true };
-        const original = originalCalls.get(request.id);
-        if (request.name !== PROXY_TOOL || !original) throw failure('DSH 工具调用上下文已失效', 'DSH_TOOL_CONTEXT_INVALID');
-        originalCalls.delete(request.id);
-        activePluginDispatch = request.dispatchPlugin;
+  const executeTool = request => {
+    // Monotonic, before any queue/approval/dispatch: cancellation after a tool
+    // was entered cannot prove that the outside world was left unchanged.
+    toolDispatchEntered = true;
+    return withRuntimeSignal(request.signal, async () => {
+      const operation = toolQueue.then(async () => {
         try {
-          const result = await policy.executeCall(original);
-          return result ? { content: result.content, isError: !result.outcome.ok }
-            : { content: '本轮执行已停止，未执行后续操作。', isError: true };
-        } finally { activePluginDispatch = undefined; }
-      } catch (error) { throw failRun(error); }
+          if (fatalError) throw fatalError;
+          checkAbort(signal);
+          await assertCanonicalCurrent();
+          if (policy.stop !== 'done' || rotate) return { content: '本轮执行已停止，未执行后续操作。', isError: true };
+          const original = originalCalls.get(request.id);
+          if (request.name !== PROXY_TOOL || !original) throw failure('DSH 工具调用上下文已失效', 'DSH_TOOL_CONTEXT_INVALID');
+          originalCalls.delete(request.id);
+          activePluginDispatch = request.dispatchPlugin;
+          try {
+            const result = await policy.executeCall(original);
+            return result ? { content: result.content, isError: !result.outcome.ok }
+              : { content: '本轮执行已停止，未执行后续操作。', isError: true };
+          } finally { activePluginDispatch = undefined; }
+        } catch (error) { throw failRun(error); }
+      });
+      toolQueue = operation.catch(() => {});
+      return operation;
     });
-    toolQueue = operation.catch(() => {});
-    return operation;
-  });
+  };
 
   try {
     await assertCanonicalCurrent();
@@ -399,10 +412,17 @@ async function runDshAgent(options = {}, expectedWorkbench) {
     let allowedTools = normalizedAllowedTools(options.allowedTools);
     for (;;) {
       try {
+        if (typeof options.onExecutionBoundary === 'function') await options.onExecutionBoundary({ kind: 'harness-start' });
         result = await runtime.runDshProfile({ profile, harnessPlan, prompt, signal, callModel, executeTool, nodeExecutable: options.dshNodeExecutable,
           tools: [{ type: 'function', function: { name: PROXY_TOOL, description: 'Execute one already-resolved OpenBot policy call.',
             parameters: { type: 'object', properties: {}, additionalProperties: false } } }],
           ...(flow ? { timeoutMs: remainingTime() } : Number.isFinite(options.dshTimeoutMs) ? { timeoutMs: options.dshTimeoutMs } : {}) });
+      } catch (error) {
+        // The pinned runtime rejects only after physical cleanup. Preserve
+        // that exact error so a later cleanup error cannot inherit its proof.
+        if (pinnedRuntime && error?.code === 'ABORTED' && options.signal?.aborted &&
+            !toolDispatchEntered && !profile.plugins.length && !rotate && !nextEpochUnverified) canceledRuntimeError = error;
+        throw error;
       } finally {
         clearManagedBundleLinks(profile);
       }
@@ -471,7 +491,7 @@ async function runDshAgent(options = {}, expectedWorkbench) {
       capabilities: capabilityInventory(profile, harnessPlan.allowedTools, harnessPlan.capabilities), harnessPlan: publicHarnessPlan(profile, harnessPlan),
       workbench: workbenchSnapshot(harnessPlan), modelCalls: flow ? policy.steps : result.modelCalls, toolCalls, pluginCalls } };
   } catch (error) {
-    const original = flow && error?.code === 'RUNTIME_CLEANUP_FAILED'
+    const original = error?.code === 'RUNTIME_CLEANUP_FAILED'
       ? failure('DSH 子进程退出未确认，已保留运行锁', 'AGENT_CLEANUP_FAILED')
       : fatalError || (options.signal?.aborted ? failure('已取消', 'ABORTED') : error);
     const note = nextEpochUnverified && original?.code !== 'AGENT_CLEANUP_FAILED'
@@ -482,9 +502,17 @@ async function runDshAgent(options = {}, expectedWorkbench) {
     if (typeof original?.name === 'string') finalError.name = scrubPluginData(original.name, privateStrings);
     if (original?.actionApplied === true) finalError.actionApplied = true;
     policy?.finish(finalError);
-    throw policy ? policy.publicError(finalError) : finalError;
+    const reported = policy ? policy.publicError(finalError) : finalError;
+    // Attach trusted evidence after publicError strips private/custom fields.
+    // ExecutorService must still drain the actual model dependency before it
+    // accepts this; an abort alone never proves an effect did not happen.
+    if (canceledRuntimeError && error === canceledRuntimeError && reported.code === 'ABORTED' && original?.actionApplied !== true) {
+      reported.outcomeUnknown = false;
+      verifiedCancellations.set(reported, options.executorSignal || options.signal);
+    }
+    throw reported;
   }
 }
 
-module.exports = { runDshAgent, inspectDshCapabilities, DSH_VERSION, DSH_RUNTIME_VERSION,
+module.exports = { runDshAgent, isVerifiedDshCancellation, inspectDshCapabilities, DSH_VERSION, DSH_RUNTIME_VERSION,
   _dshHost: Object.freeze({ readDshProfileContext, normalizedAllowedTools, workbenchSnapshot }) };

@@ -21,6 +21,7 @@
 <link rel="stylesheet" href="openbot-org-chart.css">
 <link rel="stylesheet" href="openbot-bot-dashboard.css">
 <link rel="stylesheet" href="openbot-health-center.css">
+<link rel="stylesheet" href="openbot-shortcuts.css">
 <link rel="stylesheet" href="openbot-chat-handoffs.css">
 <link rel="stylesheet" href="openbot-chat-message-actions.css">
 <link rel="stylesheet" href="openbot-reply-speech-view.css">
@@ -1019,7 +1020,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
               <p class="app-observation-feedback" id="app-observation-feedback" role="status" aria-live="polite" aria-atomic="true" hidden></p>
               <div class="executor-review-notice" id="executor-review-notice" hidden role="status"><span data-i18n-zh="上一轮结果待核查" data-i18n-en="The previous run needs review">上一轮结果待核查</span><button type="button" id="executor-review-open" data-i18n-zh="核查上一轮" data-i18n-en="Review previous run">核查上一轮</button></div>
               <div class="composer-tools" role="toolbar" aria-label="输入与阅读布局" data-i18n-aria-label-zh="输入与阅读布局" data-i18n-aria-label-en="Input and reading layout">
-                <div class="composer-tools-actions"><span class="composer-executor-slot" id="composer-executor-mount"></span><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false" data-i18n-zh="展开输入" data-i18n-en="Expand input">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复" data-i18n-title-zh="临时收起左右侧栏，退出后恢复" data-i18n-title-en="Temporarily hide both sidebars; restore them when you leave" data-i18n-zh="专注对话" data-i18n-en="Focus on chat">专注对话</button><label class="composer-mode-control" id="native-browser-choice" hidden><select id="native-computer-mode" aria-label="电脑操作模式" data-i18n-aria-label-zh="电脑操作模式" data-i18n-aria-label-en="Computer control mode" disabled><option value="browser" data-i18n-zh="浏览器" data-i18n-en="Browser">浏览器</option><option value="mac" disabled>Mac</option><option value="cua" disabled data-i18n-zh="本机应用（CUA）" data-i18n-en="Local apps (CUA)">本机应用（CUA）</option></select></label><button type="button" class="hidden" id="native-browser-toggle" hidden aria-pressed="false"></button></div>
+                <div class="composer-tools-actions"><span id="composer-task-targets" class="composer-task-targets" hidden></span><span class="composer-executor-slot" id="composer-executor-mount"></span><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false" data-i18n-zh="展开输入" data-i18n-en="Expand input">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复" data-i18n-title-zh="临时收起左右侧栏，退出后恢复" data-i18n-title-en="Temporarily hide both sidebars; restore them when you leave" data-i18n-zh="专注对话" data-i18n-en="Focus on chat">专注对话</button><label class="composer-mode-control" id="native-browser-choice" hidden><select id="native-computer-mode" aria-label="电脑操作模式" data-i18n-aria-label-zh="电脑操作模式" data-i18n-aria-label-en="Computer control mode" disabled><option value="browser" data-i18n-zh="浏览器" data-i18n-en="Browser">浏览器</option><option value="mac" disabled>Mac</option><option value="cua" disabled data-i18n-zh="本机应用（CUA）" data-i18n-en="Local apps (CUA)">本机应用（CUA）</option></select></label><button type="button" class="hidden" id="native-browser-toggle" hidden aria-pressed="false"></button></div>
                 <span class="composer-hint" data-i18n-zh="Enter 发送 · Shift+Enter 换行" data-i18n-en="Enter to send · Shift+Enter for a new line">Enter 发送 · Shift+Enter 换行</span>
               </div>
             </div>
@@ -1039,6 +1040,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
             <section id="bot-dsh-capabilities-panel" role="tabpanel" aria-labelledby="bot-pane-tab-dsh" hidden></section>
           </div>
           <div id="config-panel" role="tabpanel" aria-labelledby="bot-pane-tab-profile"></div>
+          <section id="bot-shortcuts" hidden aria-label="固定快捷方式" data-i18n-aria-label-zh="固定快捷方式" data-i18n-aria-label-en="Pinned shortcuts"></section>
         </aside>
       </div>
     </div>
@@ -1906,6 +1908,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-org-chart.js"></script>
 <script src="openbot-bot-dashboard.js"></script>
 <script src="openbot-health-center.js"></script>
+<script src="openbot-shortcuts.js"></script>
 <script src="openbot-rail-shortcuts.js"></script>
 <script src="openbot-bot-drag.js"></script>
 <script src="openbot-temporary-bots.js"></script>
@@ -2696,15 +2699,47 @@ function executorIdForBot(b){
 }
 function isAguiBot(b){ return /^agui:[a-f0-9]{16}$/.test(executorIdForBot(b)); }
 function hasHostExecutorBinding(b){ return !!(b && (isAguiBot(b) || (b.executorBinding && b.executorBinding.schema === 1) || (b.agent && b.agent.id === 'codex' && b.agent.transport === 'appserver'))); }
-function openExecutorPickerForBot(b){
+function openExecutorPickerForBot(b, expectedOwner){
   var current = activeBot();
   if (!b || (current && current.id !== b.id) || !window.OpenBotExecutorSwitch || typeof window.OpenBotExecutorSwitch.open !== 'function'){
     toast(tr("请在聊天窗口中打开执行器切换器来修改此绑定。", "Open the executor picker from the chat view to change this binding."));
     return false;
   }
-  window.OpenBotExecutorSwitch.open();
-  return true;
+  return window.OpenBotExecutorSwitch.open(null, expectedOwner) !== false;
 }
+window.OpenBotHealthOwnerBridge = function(){
+  return { openHandler: async function(navigation){
+    var target=botById(navigation&&navigation.botId);
+    if(!target||!navigation)return false;
+    var expectedOwner=null;
+    if(navigation.kind==='owner_run'){
+      if(!navigation.runId||!bridge||typeof bridge.inspectExecutor!=='function')return false;
+      var inspected=await bridge.inspectExecutor(target.id);
+      if(!inspected||inspected.ok!==true||inspected.botId!==target.id||
+        !inspected.state||inspected.state.runId!==navigation.runId||
+        String(inspected.binding&&inspected.binding.revision)!==String(navigation.bindingRevision)||
+        String(inspected.state.execution&&inspected.state.execution.routeKey||'')!==String(navigation.routeKey||''))return false;
+      target=botById(target.id);
+      if(!target||String(target.executorBinding&&target.executorBinding.revision)!==String(navigation.bindingRevision))return false;
+      expectedOwner={botId:target.id,runId:navigation.runId,bindingRevision:String(navigation.bindingRevision),routeKey:String(navigation.routeKey||'')};
+    }
+    if(!selectVisibleBot(target.id))return false;
+    if(window.OpenBotHealthCenter&&typeof window.OpenBotHealthCenter.close==='function')window.OpenBotHealthCenter.close();
+    if(navigation.kind==='owner_run'||navigation.target==='executor-binding')return openExecutorPickerForBot(target,expectedOwner);
+    if(navigation.kind==='health_check'||navigation.target==='probe-backoff'||navigation.target==='bot-statistics'){
+      if(!window.OpenBotHealthCenter||typeof window.OpenBotHealthCenter.open!=='function')return false;
+      window.OpenBotHealthCenter.open({botId:target.id,autoRun:''});return true;
+    }
+    if(navigation.target==='provider-credentials'||navigation.target==='model-settings'){
+      if(String(target.providerId||'')!==String(navigation.providerId||''))return false;
+      openSettings('model');return true;
+    }
+    if(navigation.target==='bot-settings'||navigation.target==='bot-personality'){
+      openBotRightPane('profile');return true;
+    }
+    return false;
+  } };
+};
 function normalizeProfile(p){
   if (!p || typeof p !== 'object' || !p.id) return null;
   return {
@@ -5457,25 +5492,22 @@ function queueCorrection(bot, previous, text, composerLease, userMessage){
   draft.request = flush().then(function(result){
     if (correctionDrafts[bot.id] !== draft) return null;
     if (result && result.ok === false) throw new Error(result.message || tr("状态保存失败", "State save failed"));
-    var hasPreStop = Boolean(bridge && typeof bridge.inspectExecutor === 'function' && typeof bridge.resolveExecutor === 'function' && (bridge.llmStop || bridge.abort));
+    var hasPreStop = Boolean(bridge && typeof bridge.inspectExecutor === 'function' && (bridge.llmStop || bridge.abort));
     var preStop = Promise.resolve();
     if (hasPreStop){
-      preStop = Promise.resolve(bridge.llmStop ? bridge.llmStop(previous.id) : bridge.abort(previous.id)).then(function(stopRec){
+      preStop = Promise.resolve().then(function(){
+        return bridge.llmStop ? bridge.llmStop(previous.id) : bridge.abort(previous.id);
+      }).then(function(stopRec){
+        if (!stopReceiptConfirmed(stopRec)) throw new Error(stopReceiptError(stopRec, tr('上一轮', 'Previous run')));
         if (stopRec && typeof stopRec.partialText === 'string' && stopRec.partialText.trim() && !String(previous.text || '').trim()){
           previous.text = stopRec.partialText;
         }
         return bridge.inspectExecutor(bot.id);
       }).then(function(st){
-        if (st && st.state && st.state.status === 'unknown' && (st.state.runId === previous.id || st.state.reason === 'ABORTED' || st.state.reason === 'ABORT_ERR')){
-          return bridge.resolveExecutor({
-            botId: bot.id,
-            runId: st.state.runId,
-            expectedRevision: st.binding.revision,
-            confirmed: true,
-            note: '中途更正自动收尾上一轮并继续'
-          });
+        if (!st || !st.state || st.state.status !== 'idle' || st.busy === true || (st.botId && st.botId !== bot.id)) {
+          throw new Error(tr('上一轮结果或退出尚未确认，请先核对原执行记录；更正输入已保留。', 'The previous outcome or exit is unconfirmed. Review its execution record; your correction was kept.'));
         }
-      }).catch(function(){});
+      });
     }
     return preStop.then(function(){
       if (correctionDrafts[bot.id] !== draft) return null;
@@ -5518,7 +5550,7 @@ function queueCorrection(bot, previous, text, composerLease, userMessage){
         if (state.activeId === bot.id) renderChat();
       }
     }
-    boardNotices[bot.id] = tr("更正未接收，上一轮状态未改变：", "Correction wasn't accepted; the previous run is unchanged: ")+(error.message || tr("请重试", "Please retry"));
+    boardNotices[bot.id] = tr("更正未接收，输入已保留，请核对上一轮状态：", "Correction wasn't accepted; your input was kept. Review the previous run: ")+(error.message || tr("请重试", "Please retry"));
     if (draft.composerLease && personalComposer) personalComposer.restore(draft.composerLease);
     if (state.activeId === bot.id) renderPendingStatus(previous);
     updateActiveBusy(); toast(error.message || tr("更正未接收", "Correction not accepted")); refreshBoard();
@@ -5600,7 +5632,7 @@ function syncNativeBrowserChoice(){
   button.setAttribute('title',hint);button.setAttribute('aria-description',hint);
   if(mode) mode.value=nativeComputerMode;
 }
-function updateActiveBusy(){ setBusy(activePending()); syncNativeBrowserChoice(); syncAppObservationUi(); }
+function updateActiveBusy(){ setBusy(activePending()); syncComposerTaskTargets(); syncNativeBrowserChoice(); syncAppObservationUi(); }
 
 function showNoEngineNotice(bot){
   var message = bridge
@@ -5612,7 +5644,7 @@ function showNoEngineNotice(bot){
   toast(bridge ? tr("请先接入模型或本机智能体", "Connect a model or local agent first") : tr("浏览器演示仅展示界面", "Browser demo is for preview only"));
 }
 
-function startReal(bot, text, hardwareTicketId){
+function startReal(bot, text, hardwareTicketId, taskRoute){
   var computerUse = nativeBrowserBotId === bot.id && nativeComputerReady(bot) ? nativeComputerMode : undefined;
   var computerSnapshotKey = nativeComputerSnapshotKey;
   nativeBrowserBotId = null;
@@ -5641,6 +5673,7 @@ function startReal(bot, text, hardwareTicketId){
     }
     return bridge.chat({
       streamId: streamId,
+      ...(taskRoute || {}),
       ...(hardwareTicketId ? {hardwareTicketId:hardwareTicketId} : {}),
       sourceMessageId: (bot.messages.slice().reverse().find(function(m){ return m.role === 'user'; }) || {}).id,
       messages: ctx.messages,
@@ -5719,6 +5752,8 @@ function sendBotMessage(botId,value,composerLease,attachment,hardwareTicketId){
   var bot = botById(botId);
   var previous = pendingFor(botId);
   if (!text || !bot) return false;
+  var taskRoute = previous ? {} : composerTaskRoute(botId);
+  if (taskRoute === null) return false;
   if (hardwareTicketId && (previous || !botLive(bot))) {
     toast(previous ? tr('当前 Bot 仍在处理其他任务，请结束后再按住说话。', 'This Bot is still working on another task. Try again when it finishes.') : tr('当前 Bot 尚未接入模型，请先完成连接。', 'Connect this Bot to a model first.'));
     return false;
@@ -5765,7 +5800,7 @@ function sendBotMessage(botId,value,composerLease,attachment,hardwareTicketId){
   }
   if (state.activeId === botId && appObservationUi) appObservationUi.renderHistory(bot);
   if (previous) queueCorrection(bot,previous,text,composerLease,userMessage);
-  else if (botLive(bot)) startReal(bot, text, hardwareTicketId);
+  else if (botLive(bot)) startReal(bot, text, hardwareTicketId, taskRoute);
   else showNoEngineNotice(bot);
   refreshBoard();
   return true;
@@ -5895,20 +5930,8 @@ async function stopStreamingFor(botId, silent){
       notice: tr("已停止生成", "Generation stopped")
     });
   }
-  if (bridge && typeof bridge.inspectExecutor === 'function' && typeof bridge.resolveExecutor === 'function'){
-    try {
-      var execSt = await bridge.inspectExecutor(botId);
-      if (execSt && execSt.state && execSt.state.status === 'unknown' && (execSt.state.runId === cur.id || execSt.state.reason === 'ABORTED' || execSt.state.reason === 'ABORT_ERR')){
-        await bridge.resolveExecutor({
-          botId: botId,
-          runId: execSt.state.runId,
-          expectedRevision: execSt.binding.revision,
-          confirmed: true,
-          note: '用户主动停止当前对话回合'
-        });
-      }
-    } catch(_){}
-  }
+  // Stopping generation does not resolve a possibly completed external effect.
+  // The original outcome stays with its owner for explicit inspection/review.
 }
 
 /* ---------- 摘要（滚动折叠） ---------- */
@@ -8011,6 +8034,47 @@ var taskMutationSeq = 0; // task:update / 本地派单的顺序，保护快照�
 var taskMutationAt = Object.create(null); // taskId -> 最近一次实时变更序号
 var taskSnapshotEpoch = 0; // 连接快照替换时，同时废弃所有旧 Bot / 全局请求
 
+var composerTaskTargets = Object.create(null);
+function conversationTasks(botId){
+  return (taskCache || []).filter(function(task){ return task.conversationId === 'chat:'+botId && task.readOnly !== true && !task.summary && (taskActive(task) || task.cancelPending || task.completionStatus === 'unknown'); });
+}
+function composerTaskRoute(botId){
+  var rows=conversationTasks(botId),selected=composerTaskTargets[botId];
+  if(!rows.length&&!selected)return {taskRoute:'conversation'};
+  if(selected==='conversation')return {taskRoute:'conversation'};
+  var task=rows.find(function(row){return row.id===selected;});
+  if(!task||!taskActive(task)||task.cancelPending||task.completionStatus==='unknown'){
+    toast(tr('请选择这条消息的接收目标；结果未知的任务需先核对。','Choose a recipient for this message. Review tasks with unknown outcomes first.'));return null;
+  }
+  return {selectedTaskId:task.id};
+}
+function syncComposerTaskTargets(){
+  var root=$('#composer-task-targets'),bot=activeBot();if(!root)return;
+  var rows=bot?conversationTasks(bot.id):[],selected=bot&&composerTaskTargets[bot.id];
+  root.hidden=!bot||state.botMode==='space'||(!rows.length&&!selected);if(root.hidden){root.replaceChildren();return;}
+  var key=JSON.stringify([bot.id,selected||'',rows.map(function(t){return[t.id,t.title,t.status,t.completionStatus,t.cancelPending];}),!!pendingFor(bot.id)]);
+  if(root.dataset.snapshot===key)return;root.dataset.snapshot=key;
+  var focused=root.contains(document.activeElement),select=document.createElement('select');
+  select.setAttribute('aria-label',tr('这条消息发送给','Send this message to'));select.disabled=!!pendingFor(bot.id);
+  function option(value,label,disabled){var row=document.createElement('option');row.value=value;row.textContent=label;row.disabled=!!disabled;select.append(row);}
+  option('',tr('选择消息接收目标','Choose message recipient'));
+  option('conversation',tr('当前 Bot · 新消息','Current Bot · new message'));
+  rows.forEach(function(task){option(task.id,tr('补充下一轮：','Follow up next turn: ')+(task.title||task.id),!taskActive(task)||task.cancelPending||task.completionStatus==='unknown');});
+  if(selected&&selected!=='conversation'&&!rows.some(function(t){return t.id===selected;}))option(selected,tr('原目标已结束，请重新选择','Previous target ended; choose again'),true);
+  select.value=selected||'';select.addEventListener('change',function(){composerTaskTargets[bot.id]=select.value;syncComposerTaskTargets();});
+  root.replaceChildren(select);
+  if(selected&&selected!=='conversation'){
+    var task=rows.find(function(t){return t.id===selected;});
+    var stop=document.createElement('button');stop.type='button';stop.textContent=tr('停止所选任务','Stop selected task');
+    stop.disabled=!task||!taskActive(task)||task.cancelPending||!bridge||!bridge.cancelTask;
+    stop.addEventListener('click',function(){stop.disabled=true;Promise.resolve(bridge.cancelTask({id:selected,conversationId:'chat:'+bot.id})).then(function(result){
+      if(!result||!result.ok)throw new Error(result&&result.message||tr('停止未确认','Stop not confirmed'));
+      if(result.task)recordTask(result.task);toast(tr('停止请求已保存，等待执行器退出。','Stop request saved; waiting for the executor to exit.'));refreshTaskStrip();
+    }).catch(function(error){toast(error.message);stop.disabled=false;});});root.append(stop);
+  }
+  if(focused)select.focus({preventScroll:true});
+}
+
 function taskActive(t){ return t && (t.status === 'queued' || t.status === 'running'); }
 
 function taskViewBelongs(task){
@@ -8148,6 +8212,7 @@ function loadTasks(botId){
 
 function refreshTaskStrip(){
   taskCache = taskCache.filter(taskViewBelongs);
+  syncComposerTaskTargets();
   refreshChatHandoffs();
   syncBrainActivity();
   var interactions = botInteractionSnapshot();
@@ -10255,9 +10320,13 @@ function syncExecutorReview(){
     executorReviewRunId=String(result.state.runId);node.dataset.botId=id;node.dataset.runId=executorReviewRunId;node.hidden=false;
   }).catch(retryUnverifiedReview);
 }
+var botShortcutsController = null;
 function syncBotRightPane(){
   var pane=$('#bot-right-pane'),related=$('#bot-associations-panel'),config=$('#config-panel'),dshPanel=$('#bot-dsh-capabilities-panel');if(!pane)return;
-  var b=activeBot(),context=botPaneContextKey(),focused=normalizeSidebarNavigationMode(state.sidebarNavigationMode)==='focused';
+  var b=activeBot();
+  if(!botShortcutsController&&window.OpenBotShortcuts&&$('#bot-shortcuts'))botShortcutsController=window.OpenBotShortcuts.mount({root:$('#bot-shortcuts'),bridge:bridge,tr:tr,toast:toast});
+  if(botShortcutsController)botShortcutsController.render(b);
+  var context=botPaneContextKey(),focused=normalizeSidebarNavigationMode(state.sidebarNavigationMode)==='focused';
   var experiment=normalizeWorkspacePerspectiveExperiment(state.workspacePerspectiveExperiment);
   var visible=experiment
     ? state.view==='chat'&&(state.configOpen||botPaneRequested||botPaneDismissed!==context)
@@ -11200,6 +11269,7 @@ function renderOrgDrawer(){
         + '<button type="button" class="org-task-view-tab'+(!scopedBot ? ' on' : '')+'" data-task-scope-all="1">'+esc(tr("全部任务", "All tasks"))+'</button>'
         + '</div>'
       : '';
+    var summaryGroups = new Set();
     var taskList = visibleTasks.length ? visibleTasks.map(function(t){
       var summary = taskSummary(t);
       var status = taskStatusLabel(t);
@@ -11207,12 +11277,16 @@ function renderOrgDrawer(){
       var cancelButton = taskActive(t) && t.readOnly !== true && bridge && bridge.cancelTask
         ? '<button type="button" class="org-task-open" data-task-cancel-drawer="'+esc(t.id)+("\">" + tr("停止", "Stop") + "</button>")
         : '';
+      var summaryKey = t.conversationId + ':' + (t.parentRunId || t.id);
+      var summaryButton = t.summaryEligible && t.readOnly !== true && !summaryGroups.has(summaryKey)
+        ? '<button type="button" class="org-task-open" data-task-summary="'+esc(t.id)+'">'+tr('总结这轮结果','Summarize this work')+'</button>' : '';
+      if (summaryButton) summaryGroups.add(summaryKey);
       return '<div class="org-row org-task-row" data-task-id="'+esc(t.id)+'">'
         + '<div class="org-row-main"><div class="org-row-title">'+esc(t.title || t.id)+'</div>'
         + ("<div class=\"org-row-sub org-task-owner\">" + tr("所属 Bot：", "Owner Bot: "))+esc(owner)+' · '+esc(taskMetaLabel(t, ''))+'</div>'
         + (summary ? '<div class="org-task-summary'+((t.resultError || t.status === 'failed' || t.status === 'interrupted' || t.status === 'canceled') ? ' error' : '')+'">'+esc(taskSummaryLabel(t)+summary)+'</div>' : '')
         + '</div><div class="org-task-side"><span class="org-row-status">'+esc(status)+'</span>'
-        + cancelButton + '</div></div>';
+        + cancelButton + summaryButton + '</div></div>';
     }).join('') : ("<div class=\"org-empty\">" + tr("当前没有任务。", "No tasks right now.") + "</div>");
     html = '<div class="org-section">'
       + ("<div class=\"org-task-tools\"><div class=\"org-task-view-tabs\" role=\"tablist\" aria-label=\"" + tr("任务展示方式", "Task view") + "\">")
@@ -11335,6 +11409,27 @@ function renderOrgDrawer(){
   Array.prototype.forEach.call(body.querySelectorAll('[data-org-bot-open]'), function(button){
     button.addEventListener('click', function(){
       openOrgTaskSession(button.dataset.orgBotOpen);
+    });
+  });
+  Array.prototype.forEach.call(body.querySelectorAll('[data-task-summary]'), function(button){
+    button.addEventListener('click', async function(){
+      var task = taskCache.find(function(row){return row.id === button.dataset.taskSummary;});
+      if (!task || !bridge.summarizeTasks) return;
+      var partial = false;
+      if (!confirm(tr('将按原会话 Bot 的模型生成一次只读总结，使用独立的两分钟预算。继续？','Generate one read-only summary with the original conversation Bot and a separate two-minute budget?'))) return;
+      var request = {taskId:task.id,requestId:'summary:'+(task.parentRunId || task.id),partial:false};
+      button.disabled=true;
+      try {
+        var result=await bridge.summarizeTasks(request);
+        if (!result.ok && result.code==='COHORT_MEMBERS_NOT_TERMINAL' && confirm(tr('有任务结果仍未知。仅总结已确认部分，并保留未知状态？','Some results are unknown. Summarize only confirmed results and preserve unknown states?'))) {
+          result=await bridge.summarizeTasks(Object.assign({},request,{partial:true}));
+        }
+        if (!result.ok) {
+          var notes={SUMMARY_PROFILE_UNSUPPORTED:tr('原会话 Bot 的执行器暂不支持受限总结。当前只支持 DSH 文本执行器。','The original Bot does not support restricted summaries. DSH text execution is currently supported.'),SUMMARY_PARENT_UNCONFIRMED:tr('原派单轮次尚未确认结束或已停止，请先核对。','The original dispatch is unfinished or was stopped. Review it first.'),COHORT_MEMBER_ACTIVE:tr('还有任务正在执行或停止中，请等待确认。','A task is running or stopping. Wait for confirmation.'),SUMMARY_ALREADY_ADMITTED:tr('这轮总结已有受理记录，请查看原任务。','This work already has a summary request. Check the original task.')};
+          toast(notes[result.code] || result.message || tr('总结未受理','Summary was not accepted'));
+        } else { if(result.task)recordTask(result.task);toast(result.duplicate?tr('已找到原总结任务','Found the original summary'):tr('总结已受理，结果将回到原会话','Summary accepted; results will return to the original conversation'));renderOrgDrawer(); }
+      } catch(error){toast((error && error.message)||tr('总结回执未确认，请查看原任务','Summary receipt unconfirmed; check the original task'));}
+      finally{button.disabled=false;}
     });
   });
   Array.prototype.forEach.call(body.querySelectorAll('[data-task-cancel-drawer]'), function(button){

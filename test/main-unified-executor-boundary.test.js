@@ -20,6 +20,8 @@ async function fixture(t, status = 'idle', engine = 'dsh', harness = 'dsh') {
   const service = new ExecutorService({ catalog: new ExecutorCatalog(), getState: () => state,
     commitState: next => {state=next;return {ok:true};}, authorize:()=>true, checkpoint:()=>({owned:true}) });
   const context = { path, botActivityHost, app:{getPath:()=>home}, unifiedWorkspaceServicePromise:null, unifiedThreadExecutionProfiles:null,
+    localBotServiceHost: require('../src/bot-service-local-host').createLocalBotServiceHost(),
+    tasksLib: require('../src/tasks'), currentState: state, settingsCommitContext: { assertCurrent() {} },
     ThreadExecutionProfiles, executorCatalog:new ExecutorCatalog(),
     ...require('../src/model-capabilities'), recoverNativeContextOverflow: require('../src/context-recovery').recoverNativeContextOverflow,
     assertExecutionOpen(){},assertWorkspaceHostIdentityReady(){},getOrgWorkspaceService:async()=>({state:()=>({spaces:[],instances:[]})}),getTeamModeService:async()=>({}),
@@ -66,6 +68,6 @@ test('profile import stays blocked while project collaboration is initializing o
  }
 });
 
-test('an existing API Bot without explicit harness describes the actual default driver', async t=>{
- const f=await fixture(t,'idle','dsh',null); assert.equal(f.describe().adapterId,'dsh');await f.run();assert.equal(f.starts,1);f.activity('done');
+test('an existing API Bot without a fixed harness is rejected before a Workspace Run or provider dispatch', async t=>{
+ const f=await fixture(t,'idle','dsh',null); assert.throws(()=>f.describe(),{code:'EXECUTOR_BINDING_INVALID'}); assert.equal(f.starts,0);
 });
