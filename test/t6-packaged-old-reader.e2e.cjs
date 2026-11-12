@@ -208,7 +208,15 @@ function facts(label) {
   assert.deepEqual(desktop.acceptedCommand, payloads['desktop-steering'].records[0].acceptedCommand);
   assert.deepEqual(all['desktop-steering'].blockedLanes, []);
   assert.deepEqual(report.requests, [], 'Zero HTTP requests including probes/retries/replay');
-  const bots = json(path.join(profile, 'bots.json')).bots; assert.equal(bots.length, 1); assert.equal(bots[0].id, botId); assert.deepEqual(bots[0].messages, []);
+  const bots = json(path.join(profile, 'bots.json')).bots; assert.equal(bots.length, 1); assert.equal(bots[0].id, botId);
+  // main's existing cold-start delivery projects already interrupted tasks
+  // once. This historical status notification is not a new run/model reply.
+  const messages = bots[0].messages; assert.equal(messages.length, 1);
+  const message = messages[0]; assert.equal(message.id, 'msg_t6-accepted-task');
+  assert.equal(message.taskId, task.id); assert.equal(message.kind, 'task'); assert.equal(message.role, 'bot');
+  assert.equal(message.taskResultSaved, true); assert.match(message.text, /^派单已中断/);
+  if (report.historicalTaskMessage) assert.deepEqual(message, report.historicalTaskMessage, 'Existing interrupted projection must not duplicate or change on reopen');
+  else report.historicalTaskMessage = structuredClone(message);
   report.factSnapshots ||= []; report.factSnapshots.push({ label, all }); save(); return marker;
 }
 async function migrationEvidence() {

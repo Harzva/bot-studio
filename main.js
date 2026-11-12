@@ -3035,6 +3035,12 @@ function botHealthOwnerContext(bot) {
   if (!binding) return { bindingRevision: '', layerIdentityKeys: { binding: '', harness: '' }, execution: { status: 'unverified' } };
   const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
   const execution = inspected.state || {};
+  // Each successful business turn advances binding.revision without changing
+  // executor configuration or generation. Harness history therefore uses the
+  // revision-stripped configuration snapshot; binding identity and
+  // bindingRevision still scope strict action receipts to current authority.
+  const harnessBinding = { ...binding };
+  delete harnessBinding.revision;
   let resolvedHost = '', endpoint = '', nodeId = '';
   if (bot.executionLocation === 'node' && typeof remoteExecution !== 'undefined' && remoteExecution) {
     try {
@@ -3049,7 +3055,7 @@ function botHealthOwnerContext(bot) {
     bindingRevision: String(binding.revision),
     layerIdentityKeys: {
       binding: digest(['binding', binding, route]),
-      harness: digest(['harness', binding, bot.harness || '', bot.agent || null, route]),
+      harness: digest(['harness', harnessBinding, bot.harness || '', bot.agent || null, route]),
     },
     execution: { status: execution.status || 'unverified', runId: execution.runId || '',
       unknownOutcome: execution.status === 'unknown' || execution.unknownOutcome === true,
