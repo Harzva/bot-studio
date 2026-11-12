@@ -506,6 +506,15 @@ async function close() {
     assert.equal(report.pageErrors.length, 0); assert.equal(activeRequests, 0);
     assert.equal(report.fixtureErrors.length, 0, 'No late rejected request during second quit');
     assert.equal(report.requests.length, beforeCount, 'No model replay through second quit and gateway shutdown');
+    if (deadOwnerLock) {
+      const reclaims = report.mainProcessLogs.flatMap(entry => fs.readFileSync(entry.stderr.file, 'utf8').split('\n'))
+        .filter(line => line.includes('"event":"stale_run_lock_reclaimed"')).map(line => JSON.parse(line.slice(line.indexOf('{'))));
+      assert.equal(reclaims.length, 1, 'Exactly one packaged-runtime reclaim event');
+      assert.equal(reclaims[0].lockPath, report.deadOwnerRecovery.lockPath);
+      assert.equal(reclaims[0].previousOwnerPid, report.deadOwnerRecovery.owner.pid);
+      assert.equal(reclaims[0].newOwnerPid, report.launches[0].pid);
+      report.deadOwnerRecovery.reclaimEvents = reclaims;
+    }
     assert.equal(report.requests.length, real ? 2 : 5, 'Exact total model request count after all requests settle');
     report.finalModelCounts = { beforeReopen: beforeCount, total: report.requests.length, expected: real ? 2 : 5,
       allRequestsSettled: true, checkedAfterSecondQuitAndGatewayShutdown: true };
