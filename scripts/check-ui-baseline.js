@@ -46,10 +46,10 @@ const LIMIT = 8 * 1024 * 1024;
 // screenshots in /Volumes/SanDisk/OpenBot/rsi-runs/20261112-080542-account-brand-logos-r1-beb41c/evidence/.
 // Packaged/native acceptance remains separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-1.0.33-brand-r40",
-  "uiSourceCommit": "986b04799f66c4007a8c6513fd567fdc1c089a65",
-  "kernelSourceCommit": "986b04799f66c4007a8c6513fd567fdc1c089a65",
-  "installedSourceSha256": "7f245dc02dc17edcfc30db7fc9f97591e578c6ca17bed7dce9b3269ace8161ef"
+  "id": "openbot-1.0.33-brand-r41",
+  "uiSourceCommit": "99577718826591e6e838d3c57b8fd13bc31556f7",
+  "kernelSourceCommit": "99577718826591e6e838d3c57b8fd13bc31556f7",
+  "installedSourceSha256": "1167df77404e928c98d063c9802e58de731d378ebaacac8bfad18bbad45205c3"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
