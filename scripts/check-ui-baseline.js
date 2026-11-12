@@ -45,17 +45,22 @@ const LIMIT = 8 * 1024 * 1024;
 // r38 health center + personality: source-Electron 79/79 with no page errors; light/dark
 // screenshots in /Volumes/SanDisk/OpenBot/rsi-runs/20261112-080542-account-brand-logos-r1-beb41c/evidence/.
 // Packaged/native acceptance remains separate.
+// r42 owner/health/shortcuts candidate: development Electron journeys and independent
+// visual reviews recorded under upgrade-execution-20261112-01a1ce33/evidence.
+// This registration binds candidate bytes; packaged/formal acceptance remains separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-1.0.33-brand-r41",
-  "uiSourceCommit": "99577718826591e6e838d3c57b8fd13bc31556f7",
-  "kernelSourceCommit": "99577718826591e6e838d3c57b8fd13bc31556f7",
-  "installedSourceSha256": "1167df77404e928c98d063c9802e58de731d378ebaacac8bfad18bbad45205c3"
+  "id": "openbot-1.0.33-owner-r42",
+  "uiSourceCommit": "312535e4abead0da2b3e91f0e6789b22719ee020",
+  "kernelSourceCommit": "312535e4abead0da2b3e91f0e6789b22719ee020",
+  "installedSourceSha256": "3890effd52c66f566eed5da350ff631148137d4f3123453cf4c5e73f2b581ddf"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
 // Office card: full-renderer 9/9 and six-image Luna review; native candidate acceptance remains separate.
 const FILES = Object.freeze([
+  "renderer/openbot-shortcuts.js",
+  "renderer/openbot-shortcuts.css",
   "renderer/openbot-office-runtime.js",
   "renderer/openbot-account-sidebar.js",
   "renderer/openbot-account-sidebar.css",

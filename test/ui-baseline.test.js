@@ -171,6 +171,8 @@ const EXPECTED_LEGACY = Object.freeze([
   "renderer/openbot-sidebar-resize.js"
 ]);
 const EXPECTED_ADDITIONS = Object.freeze([
+  "renderer/openbot-shortcuts.js",
+  "renderer/openbot-shortcuts.css",
   "renderer/openbot-office-runtime.js",
   "renderer/assets/app-logos/ANT-DESIGN-LICENSE.txt",
   "renderer/assets/app-logos/manifest.json",
@@ -563,11 +565,11 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('combined local candidate validates schema2; joint native acceptance is separate', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, "openbot-1.0.33-brand-r41");
-  assert.equal(result.uiSourceCommit, "99577718826591e6e838d3c57b8fd13bc31556f7");
+  assert.equal(result.id, "openbot-1.0.33-owner-r42");
+  assert.equal(result.uiSourceCommit, "312535e4abead0da2b3e91f0e6789b22719ee020");
   assert.equal(result.kernelSourceCommit, result.uiSourceCommit);
-  assert.equal(result.installedSourceSha256, "1167df77404e928c98d063c9802e58de731d378ebaacac8bfad18bbad45205c3");
-  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 524); assert.equal(result.externalResourceTags, 189);
+  assert.equal(result.installedSourceSha256, "3890effd52c66f566eed5da350ff631148137d4f3123453cf4c5e73f2b581ddf");
+  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 526); assert.equal(result.externalResourceTags, 191);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
@@ -661,8 +663,8 @@ test('CLI fails closed with a relative filename and no source contents when the 
 });
 
 // Explicit literals remain independent from the mutable descriptor under test.
-test("retains all 152 legacy paths, 367 reviewed additions and 4 reviewed footer assets",()=>{
- assert.equal(EXPECTED_LEGACY.length,152);assert.equal(EXPECTED_ADDITIONS.length,368);assert.equal(EXPECTED_FOOTER.length,4);
+test("retains all 152 legacy paths, 370 reviewed additions and 4 reviewed footer assets",()=>{
+ assert.equal(EXPECTED_LEGACY.length,152);assert.equal(EXPECTED_ADDITIONS.length,370);assert.equal(EXPECTED_FOOTER.length,4);
  assert.deepEqual([...Object.keys(approved.files)].sort(),[...EXPECTED_FOOTER,...EXPECTED_LEGACY,...EXPECTED_ADDITIONS].sort());
 });
 for(const file of EXPECTED_FOOTER)test('rejects changed footer asset: '+file,t=>{
