@@ -9203,7 +9203,13 @@ app.whenReady().then(async () => {
           catch (error) { console.warn('[benchmark] 任务验收状态未记录：' + (error.code || error.message)); }
         });
       }
-      if (extra?.final && !board.get(task.id)?.summary && superbotEnabled()) {
+      const continuationSource = extra?.final ? board.get(task.id) : null;
+      // An explicit recipient choice is already an owner-committed command.
+      // The legacy automatic-routing switch must not strand that accepted turn.
+      const explicitNextTurn = continuationSource?.steerCommands?.some(command =>
+        command.intent === 'next-turn' && command.state === 'queued-next-turn') &&
+        continuationSource.followups?.some(item => item.source === 'superbot-steer');
+      if (continuationSource && !continuationSource.summary && (explicitNextTurn || superbotEnabled())) {
         setImmediate(() => continueTaskFollowups(task.id).catch(error => {
           board.lastError = error.message;
           if (win && !win.isDestroyed()) win.webContents.send('task:update', {

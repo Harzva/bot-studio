@@ -803,6 +803,18 @@ async function waitForSettled() {
     return rect.top >= win.top && rect.bottom <= win.bottom && rect.left >= win.left && rect.right <= win.right;
   }));
   await page.screenshot({ path: path.join(out, 'health-narrow-scrolled-dark.png') });
+  const narrowHealthy = rowOf('health_ok');
+  await narrowHealthy.scrollIntoViewIfNeeded();
+  const narrowExpand = narrowHealthy.locator('.ob-health-expand');
+  if ((await narrowExpand.getAttribute('aria-expanded')) !== 'true') await narrowExpand.click();
+  await narrowHealthy.locator('.ob-health-detail').scrollIntoViewIfNeeded();
+  check('390px 展开详情保留横向边界', await narrowHealthy.locator('.ob-health-detail').evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    return rect.left >= 0 && rect.right <= window.innerWidth + 1;
+  }));
+  await page.screenshot({ path: path.join(out, 'health-narrow-detail-dark.png') });
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await page.screenshot({ path: path.join(out, 'health-narrow-detail-light.png') });
   const finalSnapshot = await page.evaluate(() => window.grokbot.botHealthSnapshot()); report.finalHealth = finalSnapshot;
   const modelFailRows = finalSnapshot.rows.filter(row => ['unhealthy', 'degraded'].includes(row.layers?.model?.status));
   const localExtraRows = finalSnapshot.rows.filter(row => String(row.id).startsWith('health_local_'));
