@@ -8902,7 +8902,10 @@ app.whenReady().then(async () => {
   }), checkApi: (input, { purpose, bot }) => {
     // Creation may precede account setup. Switching/running must have the
     // target Bot's own API connection, never a native executor credential.
-    if (purpose !== 'create' && input.executorId === 'dsh') dshHost.assertAvailable(bot.id);
+    // An admitted run delegates exclusive acquisition and proven dead-owner
+    // recovery to the pinned runtime. Read-only readiness stays conservative;
+    // the host never removes a lock or resolves the old run's unknown outcome.
+    if (purpose !== 'create' && purpose !== 'run' && input.executorId === 'dsh') dshHost.assertAvailable(bot.id);
     return purpose === 'create' || !!config.effective(bot?.providerId).apiKey;
   } });
   botCreation = new BotCreationService({ executorCatalog, getState: () => currentState, ensureSpace: id => store.ensureSpace(id),

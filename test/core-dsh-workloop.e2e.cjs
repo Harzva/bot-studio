@@ -20,6 +20,8 @@ const { fingerprint } = require('../src/build-fingerprint');
 const args = process.argv.slice(2), source = path.resolve(__dirname, '..');
 const option = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
 const real = args.includes('--real-deepseek');
+const deadOwnerLock = args.includes('--dead-owner-lock');
+assert(!real || !deadOwnerLock, 'Dead-owner recovery is a deterministic owned fixture only');
 const candidate = fs.realpathSync(args[0] || process.env.OPENBOT_E2E_APP || 'MISSING_CANDIDATE');
 assert.match(candidate, /^\/Volumes\/SanDisk\/OpenBot\/build-runs\/build\.[\w-]+\/output\/OpenBot-darwin-arm64\/OpenBot\.app$/,
   'Only a managed SanDisk candidate App may be launched');
@@ -334,8 +336,37 @@ async function writeTask() {
   check('没有健康正例也能经普通owner准入并完成工具交付，不强制预检测');
 }
 async function followStopNext() {
+  if (deadOwnerLock) {
+    const child = require('node:child_process').spawnSync(process.execPath, ['-e', 'process.exit(0)']);
+    assert.equal(child.status, 0); assert(Number.isSafeInteger(child.pid));
+    assert.throws(() => process.kill(child.pid, 0), error => error.code === 'ESRCH');
+    const lockPath = path.join(profile, 'dsh', botId, 'run.lock');
+    assert(!fs.existsSync(lockPath));
+    const owner = { schema: 1, pid: child.pid, instance_id: 'owned-dead-' + nonce, acquired_at: new Date().toISOString() };
+    fs.writeFileSync(lockPath, JSON.stringify(owner), { flag: 'wx', mode: 0o600 });
+    const before = fs.lstatSync(lockPath), bytes = fs.readFileSync(lockPath);
+    const prior = await inspect(), requestsBefore = report.requests.length;
+    await page.evaluate(() => window.grokbot.botHealthSnapshot());
+    const after = fs.lstatSync(lockPath);
+    assert.equal(after.ino, before.ino); assert.equal(after.dev, before.dev);
+    assert.deepEqual(fs.readFileSync(lockPath), bytes);
+    assert.deepEqual(await inspect(), prior, 'Readiness does not change the previous run');
+    assert.equal(report.requests.length, requestsBefore);
+    report.deadOwnerRecovery = { lockPath, owner, lockSha256: hash(bytes), priorRun: prior.state,
+      passiveReadPreservedLock: true, requestsBefore, fixture: 'Synthetic owner record for an actually exited owned child; not a real App crash' };
+    check('只读健康检查保留可证死主锁inode/字节和原Run，零模型请求');
+  }
   await send('FOLLOW', '承接上一轮结果，不再操作工具，只回复：' + marker('FOLLOW_DONE'));
   await completion(marker('FOLLOW_DONE'));
+  if (deadOwnerLock) {
+    assert(!fs.existsSync(report.deadOwnerRecovery.lockPath), 'Pinned runtime reclaimed and released the dead-owner lock');
+    assert.equal(report.requests.length, report.deadOwnerRecovery.requestsBefore + 1);
+    const recovered = await inspect();
+    assert.notEqual(recovered.state.runId, report.deadOwnerRecovery.priorRun.runId);
+    report.deadOwnerRecovery.recoveredRun = recovered.state;
+    report.deadOwnerRecovery.recoveredExactlyOneRequest = true;
+    check('显式下一请求经原owner准入，实际包runtime回收死主锁并恰一次执行后释放');
+  }
   check('同一固定 Bot 保留上一轮上下文并完成追问');
   const beforeToolEvents = (await events()).tools.filter(e => e.type === 'call').length;
   await send('HOLD', '等待模型响应的可停止验收，不要执行工具。');
