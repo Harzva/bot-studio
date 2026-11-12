@@ -7,6 +7,7 @@ const https = require('node:https');
 const { DatabaseSync } = require('node:sqlite');
 const { createHash, randomBytes, randomUUID, timingSafeEqual, createCipheriv, createDecipheriv } = require('node:crypto');
 const { createGithubProvider } = require('./platform-account-github-provider');
+const { createOidcPlatformAuth } = require('./platform-account-oidc');
 const { validateRecordId, validateRecord } = require('./platform-sync-schema');
 const { createWechatPlatformAuth, createWechatExchange } = require('./wechat-platform-auth');
 
@@ -202,7 +203,7 @@ function respond(res, status, value) {
   const body = JSON.stringify(value);
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body),
     'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
-    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'", ...(status >= 400 ? { Connection: 'close' } : {}) });
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'", Connection: 'close' });
   res.end(body);
 }
 
@@ -223,7 +224,8 @@ async function withAbort(signal, run) {
 }
 
 async function createPlatformAccountServer({ directory, dataDir = directory, host = '127.0.0.1', port = 0, tls,
-  githubClientId = GITHUB_CLIENT_ID, provider: injectedProvider, githubProvider = injectedProvider, githubFetch, now = Date.now, wechat, trustedProxy = false, rateLimits = {} } = {}) {
+  githubClientId = GITHUB_CLIENT_ID, provider: injectedProvider, githubProvider = injectedProvider, githubFetch, now = Date.now,
+  wechat, casdoor, trustedProxy = false, rateLimits = {} } = {}) {
   if (typeof host !== 'string' || !Number.isInteger(port) || port < 0 || port > 65535 ||
       (!LOOPBACKS.has(host) && !tls?.key) || (tls && (!tls.key || !tls.cert))) {
     throw new Error('Platform account must bind to loopback or have an explicit TLS certificate and key');
@@ -231,7 +233,12 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
   // These are process-wide guardrails when a reverse proxy connects via loopback.
   // Per-visitor throttling must happen at a separately configured trusted proxy.
   // HTTP inputs and forwarded client headers never configure these values.
-  const defaults = { httpRequests: 2400, wechatStart: 12, wechatPoll: 360, wechatCancel: 12, wechatBrowser: 90, githubStart: 12, githubStartGlobal: 120, githubPoll: 360 };
+  const defaults = {
+    httpRequests: 2400,
+    wechatStart: 12, wechatPoll: 360, wechatCancel: 12, wechatBrowser: 90,
+    casdoorStart: 12, casdoorPoll: 360, casdoorCancel: 12, casdoorBrowser: 90,
+    githubStart: 12, githubStartGlobal: 120, githubPoll: 360,
+  };
   if (!isPlain(rateLimits) || Reflect.ownKeys(rateLimits).some(key => typeof key !== 'string' || !owns(defaults, key) || !Object.hasOwn(Object.getOwnPropertyDescriptor(rateLimits, key), 'value')) ||
       Object.values(rateLimits).some(value => !Number.isSafeInteger(value) || value < 1 || value > 12000)) throw new Error('Invalid platform account rate limits');
   const limits = Object.freeze({ ...defaults, ...rateLimits });
@@ -239,12 +246,14 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
     ...(githubFetch ? { fetchImpl: githubFetch } : {}), timeoutMs: 10000 });
   const db = openDatabase(dataDir);
   db.exec('CREATE TABLE IF NOT EXISTS wechat_recovery (flow_id TEXT PRIMARY KEY, proof_digest TEXT NOT NULL, payload BLOB NOT NULL, expires_at INTEGER NOT NULL) STRICT');
+  db.exec('CREATE TABLE IF NOT EXISTS oidc_recovery (flow_id TEXT PRIMARY KEY, proof_digest TEXT NOT NULL, payload BLOB NOT NULL, expires_at INTEGER NOT NULL) STRICT');
   db.prepare('DELETE FROM wechat_recovery WHERE expires_at <= ?').run(now());
+  db.prepare('DELETE FROM oidc_recovery WHERE expires_at <= ?').run(now());
   const flows = new Map();
   const rates = new Map();
   let closed = false;
   const providerRequests = new Set();
-  let wechatAuth, publicOrigin, publicPrefix = '';
+  let wechatAuth, casdoorAuth, publicOrigin, publicPrefix = '';
 
   function charge(key, maximum) {
     const timestamp = now();
@@ -270,6 +279,7 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
   function sweep() {
     const timestamp = now();
     db.prepare('DELETE FROM wechat_recovery WHERE expires_at <= ?').run(timestamp);
+    db.prepare('DELETE FROM oidc_recovery WHERE expires_at <= ?').run(timestamp);
     for (const [id, flow] of flows) {
       if (flow.status === 'pending' && flow.expiresAt <= timestamp) finish(flow, 'expired');
       if (flow.keepUntil !== undefined && flow.keepUntil <= timestamp) flows.delete(id);
@@ -577,6 +587,35 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
     });
   }
 
+  function oidcRecoveryKey(proof) { return createHash('sha256').update('openbot-casdoor-recovery-v1:').update(proof).digest(); }
+  function storeOidcRecovery(flowId, proof, issued) {
+    const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', oidcRecoveryKey(proof), iv); cipher.setAAD(Buffer.from(flowId));
+    const bytes = Buffer.concat([cipher.update(JSON.stringify({ ...issued, status: 'complete' }), 'utf8'), cipher.final()]);
+    db.prepare('INSERT INTO oidc_recovery(flow_id,proof_digest,payload,expires_at) VALUES(?,?,?,?)')
+      .run(flowId, hash(proof), Buffer.concat([iv, cipher.getAuthTag(), bytes]), now() + 60000);
+  }
+  function recoverOidc(flowId, proof) {
+    if (!UUID.test(flowId || '') || !TOKEN.test(proof || '')) return null;
+    const row = db.prepare('SELECT proof_digest,payload,expires_at FROM oidc_recovery WHERE flow_id=?').get(flowId);
+    if (!row || row.expires_at <= now() || !equalDigest(row.proof_digest, hash(proof))) return null;
+    try {
+      const bytes = Buffer.from(row.payload), decipher = createDecipheriv('aes-256-gcm', oidcRecoveryKey(proof), bytes.subarray(0, 12));
+      decipher.setAAD(Buffer.from(flowId)); decipher.setAuthTag(bytes.subarray(12, 28));
+      const result = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString('utf8'));
+      if (!TOKEN.test(result.token || '') || !session(hash(result.token))) return null;
+      return result;
+    } catch { return null; }
+  }
+  function cancelOidcRecovery(flowId, proof) {
+    return transaction(db, () => {
+      const result = recoverOidc(flowId, proof);
+      if (!result) return false;
+      if (session(hash(result.token))) revoke(result.account.id, result.device.id);
+      db.prepare('DELETE FROM oidc_recovery WHERE flow_id=?').run(flowId);
+      return true;
+    });
+  }
+
   // Browser-only WeChat handoff. Desktop proof never crosses this endpoint.
   async function wechatHttp(req, res, requestUrl) {
     const address = req.socket.remoteAddress || 'unknown'; charge('wechat-browser:' + address, limits.wechatBrowser);
@@ -610,6 +649,44 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
     fail(404, 'not_found');
   }
 
+  async function casdoorHttp(req, res, requestUrl) {
+    const address = req.socket.remoteAddress || 'unknown';
+    charge('casdoor-browser:' + address, limits.casdoorBrowser);
+    if (!requestUrl || requestUrl.length > 2048 || /[#\\\u0000-\u0020\u007f]/.test(requestUrl)) fail(400, 'invalid_url');
+    const configured = new URL(publicOrigin);
+    if (req.headers.host !== configured.host) fail(403, 'host_not_allowed');
+    const url = new URL(requestUrl, publicOrigin);
+    const entries = [...url.searchParams.keys()];
+    const headers = {
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+      'X-Frame-Options': 'DENY',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+    };
+    const html = (status, body) => {
+      res.writeHead(status, { ...headers, 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenBot 智拓巨浪登录</title><main style="font:16px system-ui;max-width:30rem;margin:12vh auto;padding:1.5rem;line-height:1.6">' + body + '</main></html>');
+    };
+    if (req.method !== 'GET' || url.pathname !== '/v1/auth/casdoor/callback') fail(404, 'not_found');
+    if (entries.length < 2 || entries.length > 3 || !entries.includes('state') ||
+        entries.some(key => !['state', 'code', 'error'].includes(key)) ||
+        entries.includes('code') && entries.includes('error')) fail(400, 'invalid_query');
+    const state = url.searchParams.get('state');
+    try {
+      const result = await casdoorAuth.callback({
+        state,
+        ...(entries.includes('error') ? { error: url.searchParams.get('error') } : { code: url.searchParams.get('code') }),
+      });
+      if (result.status === 'denied') {
+        return html(200, '<h1>登录未完成</h1><p>智拓巨浪账号没有授权本次登录。请返回 OpenBot 重试。</p>');
+      }
+      return html(200, '<h1>登录已确认</h1><p>请返回 OpenBot 继续。</p><p>配对标记：<strong>' + result.label + '</strong></p>');
+    } catch {
+      return html(400, '<h1>无法完成登录</h1><p>授权已过期、已使用或无法验证。请返回 OpenBot 重新发起登录。</p>');
+    }
+  }
+
   async function handle(req, res) {
     try {
       if (closed) fail(503, 'unavailable');
@@ -618,6 +695,7 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
       const proxyAccepted = trustedProxy === true && LOOPBACKS.has(req.socket.remoteAddress) && req.headers.host === new URL(publicOrigin).host;
       if (trustedProxy && !proxyAccepted) fail(403, 'host_not_allowed');
       if (wechatAuth && requestUrl.startsWith('/v1/auth/wechat/') && !['/v1/auth/wechat/start','/v1/auth/wechat/poll','/v1/auth/wechat/cancel'].includes(requestUrl.split('?')[0])) return await wechatHttp(req, res, requestUrl);
+      if (casdoorAuth && requestUrl.startsWith('/v1/auth/casdoor/') && !['/v1/auth/casdoor/start','/v1/auth/casdoor/poll','/v1/auth/casdoor/cancel'].includes(requestUrl.split('?')[0])) return await casdoorHttp(req, res, requestUrl);
       if (req.headers.origin !== undefined || req.headers['sec-fetch-site'] !== undefined) fail(403, 'origin_not_allowed');
       if (!tls && !/^(127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/.test(req.headers.host || '') && !proxyAccepted) fail(403, 'host_not_allowed');
       const address = req.socket.remoteAddress || 'unknown';
@@ -630,6 +708,16 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
       if (req.method === 'GET') {
         if (req.headers['transfer-encoding'] !== undefined ||
             (req.headers['content-length'] !== undefined && req.headers['content-length'] !== '0')) fail(400, 'invalid_body');
+        if (pathname === '/v1/auth/providers') {
+          if (url.search) fail(400, 'invalid_query');
+          return respond(res, 200, {
+            providers: [
+              { id: 'github', enabled: true },
+              { id: 'wechat', enabled: !!wechatAuth },
+              { id: 'casdoor', enabled: !!casdoorAuth },
+            ],
+          });
+        }
         const result = transaction(db, () => {
           const active = requireSession(req);
           if (pathname === '/v1/session') return project(active);
@@ -652,6 +740,17 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
         if (pathname.endsWith('/start')) { fields(body, ['deviceName','installationId','installationProof']); return respond(res, 200, wechatAuth.start(body)); }
         fields(body, ['flowId','flowProof']);
         return respond(res, 200, pathname.endsWith('/poll') ? wechatAuth.poll(body) : wechatAuth.cancel(body));
+      }
+      if (pathname === '/v1/auth/casdoor/start' || pathname === '/v1/auth/casdoor/poll' || pathname === '/v1/auth/casdoor/cancel') {
+        if (!casdoorAuth) fail(503, 'casdoor_not_configured');
+        const actionLimit = pathname.endsWith('/poll') ? limits.casdoorPoll : pathname.endsWith('/cancel') ? limits.casdoorCancel : limits.casdoorStart;
+        charge('casdoor:' + pathname + ':' + address, actionLimit);
+        if (pathname.endsWith('/start')) {
+          fields(body, ['deviceName','installationId','installationProof']);
+          return respond(res, 200, await casdoorAuth.start(body));
+        }
+        fields(body, ['flowId','flowProof']);
+        return respond(res, 200, pathname.endsWith('/poll') ? casdoorAuth.poll(body) : casdoorAuth.cancel(body));
       }
       if (pathname === '/v1/auth/github/start') return respond(res, 200, await start(body, address));
       if (pathname === '/v1/auth/github/poll') return respond(res, 200, await poll(body, address));
@@ -713,23 +812,70 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
   sweeping.unref();
   const { port: actualPort } = server.address();
   const url = `${tls ? 'https' : 'http'}://${host.includes(':') ? `[${host}]` : host}:${actualPort}`;
-  const publicBase = wechat?.publicOrigin || url;
-  try { if (wechat) {
-    const base = new URL(publicBase);
-    if (base.username || base.password || base.search || base.hash || !/^\/(?:[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*)?$/.test(base.pathname) || ![base.origin + base.pathname, base.origin].includes(publicBase) || (trustedProxy && (base.protocol !== 'https:' || !LOOPBACKS.has(host)))) throw new Error('Invalid WeChat public origin');
-    publicOrigin = base.origin;
-    publicPrefix = base.pathname === '/' ? '' : base.pathname;
-    wechatAuth = createWechatPlatformAuth({ origin: publicOrigin + publicPrefix, appId: wechat.appId, exchange: wechat.exchange || createWechatExchange({appId:wechat.appId,appSecret:wechat.appSecret}), now,
-      isActive: result => !!session(hash(result.token)),
-      recover: ({flowId,flowProof}) => recoverWechat(flowId,flowProof),
-      cancelRecovered: ({flowId,flowProof}) => cancelWechatRecovery(flowId,flowProof),
-      revoke: (result, flowId) => transaction(db, () => { if (session(hash(result.token))) revoke(result.account.id, result.device.id); db.prepare('DELETE FROM wechat_recovery WHERE flow_id=?').run(flowId); }),
-      issue: ({subject, flowId, flowProof, deviceName, installationId, installationProof}) => {
-        const result = mint(subject, '微信用户', '微信用户', { name: deviceName, enrollment: {id: installationId, digest: hash(installationProof)} }, () => !closed, 'wechat', issued => storeWechatRecovery(flowId,flowProof,issued));
-        if (!result) throw new Error('Could not issue device session');
-        return result;
-      } });
-  } else { publicOrigin = url; if (trustedProxy) throw new Error('Proxy requires public base'); } } catch (error) {
+  const publicBase = wechat?.publicOrigin || casdoor?.publicOrigin || url;
+  try {
+    if (wechat?.publicOrigin && casdoor?.publicOrigin && wechat.publicOrigin !== casdoor.publicOrigin) {
+      throw new Error('Account providers require one public origin');
+    }
+    if (wechat || casdoor) {
+      const base = new URL(publicBase);
+      if (base.username || base.password || base.search || base.hash ||
+          !/^\/(?:[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*)?$/.test(base.pathname) ||
+          ![base.origin + base.pathname, base.origin].includes(publicBase) ||
+          (trustedProxy && (base.protocol !== 'https:' || !LOOPBACKS.has(host)))) {
+        throw new Error('Invalid account public origin');
+      }
+      publicOrigin = base.origin;
+      publicPrefix = base.pathname === '/' ? '' : base.pathname;
+    } else {
+      publicOrigin = url;
+      if (trustedProxy) throw new Error('Proxy requires public base');
+    }
+    if (wechat) {
+      wechatAuth = createWechatPlatformAuth({ origin: publicOrigin + publicPrefix, appId: wechat.appId,
+        exchange: wechat.exchange || createWechatExchange({ appId: wechat.appId, appSecret: wechat.appSecret }), now,
+        isActive: result => !!session(hash(result.token)),
+        recover: ({ flowId, flowProof }) => recoverWechat(flowId, flowProof),
+        cancelRecovered: ({ flowId, flowProof }) => cancelWechatRecovery(flowId, flowProof),
+        revoke: (result, flowId) => transaction(db, () => {
+          if (session(hash(result.token))) revoke(result.account.id, result.device.id);
+          db.prepare('DELETE FROM wechat_recovery WHERE flow_id=?').run(flowId);
+        }),
+        issue: ({ subject, flowId, flowProof, deviceName, installationId, installationProof }) => {
+          const result = mint(subject, '微信用户', '微信用户',
+            { name: deviceName, enrollment: { id: installationId, digest: hash(installationProof) } },
+            () => !closed, 'wechat', issued => storeWechatRecovery(flowId, flowProof, issued));
+          if (!result) throw new Error('Could not issue device session');
+          return result;
+        },
+      });
+    }
+    if (casdoor) {
+      casdoorAuth = createOidcPlatformAuth({
+        origin: publicOrigin + publicPrefix,
+        issuer: casdoor.issuer,
+        clientId: casdoor.clientId,
+        clientSecret: casdoor.clientSecret,
+        tokenEndpointAuth: casdoor.tokenEndpointAuth,
+        fetchImpl: casdoor.fetchImpl,
+        now,
+        isActive: result => !!session(hash(result.token)),
+        recover: ({ flowId, flowProof }) => recoverOidc(flowId, flowProof),
+        cancelRecovered: ({ flowId, flowProof }) => cancelOidcRecovery(flowId, flowProof),
+        revoke: (result, flowId) => transaction(db, () => {
+          if (session(hash(result.token))) revoke(result.account.id, result.device.id);
+          db.prepare('DELETE FROM oidc_recovery WHERE flow_id=?').run(flowId);
+        }),
+        issue: ({ subject, login, displayName, flowId, flowProof, deviceName, installationId, installationProof }) => {
+          const result = mint(subject, displayName, login,
+            { name: deviceName, enrollment: { id: installationId, digest: hash(installationProof) } },
+            () => !closed, 'casdoor', issued => storeOidcRecovery(flowId, flowProof, issued));
+          if (!result) throw new Error('Could not issue device session');
+          return result;
+        },
+      });
+    }
+  } catch (error) {
     clearInterval(sweeping); await new Promise(resolve => server.close(resolve)); db.close(); throw error;
   }
   let closing;
@@ -738,7 +884,7 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
     close() {
       if (closing) return closing;
       closed = true;
-      clearInterval(sweeping); wechatAuth?.close();
+      clearInterval(sweeping); wechatAuth?.close(); casdoorAuth?.close();
       for (const request of providerRequests) request.abort();
       for (const flow of flows.values()) flow.controller.abort();
       flows.clear();

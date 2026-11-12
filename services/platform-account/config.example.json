@@ -5,12 +5,17 @@
   "port": 14860,
   "data_dir": "/var/lib/openbot-accounts",
   "wechat_config_file": "/run/credentials/openbot-accounts.service/wechat",
+  "casdoor_config_file": "/run/credentials/openbot-accounts.service/casdoor",
   "rate_limits": {
     "httpRequests": 12000,
     "wechatStart": 600,
     "wechatPoll": 12000,
     "wechatCancel": 600,
     "wechatBrowser": 6000,
+    "casdoorStart": 600,
+    "casdoorPoll": 12000,
+    "casdoorCancel": 600,
+    "casdoorBrowser": 6000,
     "githubStart": 600,
     "githubStartGlobal": 600,
     "githubPoll": 12000

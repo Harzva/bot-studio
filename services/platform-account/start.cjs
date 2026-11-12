@@ -19,18 +19,38 @@ function readPrivateJson(filename) {
 
 function loadConfig(filename) {
   const config = readPrivateJson(filename);
-  const allowed = ['enabled', 'public_origin', 'trusted_proxy', 'port', 'data_dir', 'wechat_config_file', 'rate_limits'];
+  const allowed = ['enabled', 'public_origin', 'trusted_proxy', 'port', 'data_dir', 'wechat_config_file', 'casdoor_config_file', 'rate_limits'];
   if (Object.keys(config).some(key => !allowed.includes(key)) || config.enabled !== true ||
       config.public_origin !== 'https://wave.sh.cn/openbot-account' || config.trusted_proxy !== true || !Number.isInteger(config.port) || config.port < 1 || config.port > 65535 ||
       typeof config.data_dir !== 'string' || !path.isAbsolute(config.data_dir) ||
       typeof config.wechat_config_file !== 'string' || !path.isAbsolute(config.wechat_config_file)) throw new Error('invalid service configuration');
   const limits = config.rate_limits;
-  const rateKeys = ['httpRequests','wechatStart','wechatPoll','wechatCancel','wechatBrowser','githubStart','githubStartGlobal','githubPoll'];
+  const rateKeys = ['httpRequests','wechatStart','wechatPoll','wechatCancel','wechatBrowser',
+    'casdoorStart','casdoorPoll','casdoorCancel','casdoorBrowser','githubStart','githubStartGlobal','githubPoll'];
   if (limits !== undefined && (!limits || Object.getPrototypeOf(limits) !== Object.prototype || Object.entries(limits).some(([key,value]) => !rateKeys.includes(key) || !Number.isInteger(value) || value < 1 || value > 12000))) throw new Error('invalid rate limits');
   const wx = readPrivateJson(config.wechat_config_file);
   if (typeof wx.app_id !== 'string' || !/^wx[a-zA-Z0-9]{8,40}$/.test(wx.app_id) ||
       typeof wx.app_secret !== 'string' || !/^[a-zA-Z0-9]{16,128}$/.test(wx.app_secret)) throw new Error('invalid WeChat configuration');
-  return { publicOrigin: config.public_origin, port: config.port, dataDir: config.data_dir, appId: wx.app_id, appSecret: wx.app_secret, rateLimits: limits };
+  let casdoor = null;
+  if (config.casdoor_config_file !== undefined) {
+    if (typeof config.casdoor_config_file !== 'string' || !path.isAbsolute(config.casdoor_config_file)) throw new Error('invalid Casdoor configuration');
+    const oidc = readPrivateJson(config.casdoor_config_file);
+    if (Object.keys(oidc).some(key => !['issuer', 'client_id', 'client_secret', 'token_endpoint_auth'].includes(key)) ||
+        typeof oidc.issuer !== 'string' || !/^https:\/\/[^/]+\/casdoor$/.test(oidc.issuer) ||
+        typeof oidc.client_id !== 'string' || !oidc.client_id || oidc.client_id.length > 512 || /\s|[\u0000-\u001f\u007f]/.test(oidc.client_id) ||
+        typeof oidc.client_secret !== 'string' || !oidc.client_secret || oidc.client_secret.length > 4096 || /[\r\n]/.test(oidc.client_secret) ||
+        oidc.token_endpoint_auth !== undefined && !['client_secret_post', 'client_secret_basic'].includes(oidc.token_endpoint_auth)) {
+      throw new Error('invalid Casdoor configuration');
+    }
+    casdoor = {
+      issuer: oidc.issuer,
+      clientId: oidc.client_id,
+      clientSecret: oidc.client_secret,
+      tokenEndpointAuth: oidc.token_endpoint_auth || 'client_secret_post',
+    };
+  }
+  return { publicOrigin: config.public_origin, port: config.port, dataDir: config.data_dir,
+    appId: wx.app_id, appSecret: wx.app_secret, casdoor, rateLimits: limits };
 }
 
 async function main() {
@@ -39,6 +59,7 @@ async function main() {
   if (process.argv.length === 3 && process.argv[2] === '--check') { process.stdout.write('Configuration valid\n'); return; }
   if (process.argv.length !== 2) throw new Error('invalid arguments');
   const app = await createPlatformAccountServer({ host: '127.0.0.1', port: config.port, directory: config.dataDir, trustedProxy: true, rateLimits: config.rateLimits,
+    ...(config.casdoor ? { casdoor: { ...config.casdoor, publicOrigin: config.publicOrigin } } : {}),
     wechat: { publicOrigin: config.publicOrigin, appId: config.appId, appSecret: config.appSecret } });
   process.stdout.write('OpenBot account service listening on loopback\n');
   let stopping = false;

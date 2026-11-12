@@ -162,7 +162,13 @@
     function openAccount(initialAction) {
       const expectedAccountId = view.state === 'connected' ? view.id : undefined;
       hide(false);
-      if (root.OpenBotPlatformAccount) root.OpenBotPlatformAccount.open({ bridge, returnFocus: trigger, initialAction, expectedAccountId });
+      if (root.OpenBotPlatformAccount) root.OpenBotPlatformAccount.open({
+        bridge,
+        returnFocus: trigger,
+        initialAction,
+        expectedAccountId,
+        onOpenConnections: typeof openSettings === 'function' ? () => openSettings('apps') : undefined
+      });
     }
     function item(key, title, action, options = {}) {
       const control = el('button', 'ob-account-menu-item');

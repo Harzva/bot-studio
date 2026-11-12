@@ -4671,7 +4671,7 @@ function renderHeader(){
   });
   $('#btn-platform-account').addEventListener('click', function(){
     setMoreMenu(false, false);
-    window.OpenBotPlatformAccount.open({bridge:bridge,returnFocus:$('#btn-more')});
+    window.OpenBotPlatformAccount.open({bridge:bridge,returnFocus:$('#btn-more'),onOpenConnections:function(){openSettings('apps');}});
   });
   $('#btn-game-space').addEventListener('click', function(){
     setMoreMenu(false, false);
@@ -9779,7 +9779,7 @@ function openNasView(intent){
 }
 
 function renderAppConnections(){
-  $('#open-platform-account-settings').onclick=function(){window.OpenBotPlatformAccount.open({bridge:bridge,returnFocus:this});};
+  $('#open-platform-account-settings').onclick=function(){window.OpenBotPlatformAccount.open({bridge:bridge,returnFocus:this,onOpenConnections:function(){openSettings('apps');}});};
   if(window.OpenBotNas)window.OpenBotNas.init({bridge:bridge,root:$('#nas-app-root'),onNavigate:openNasView,onManagePlugin:function(){
     if(window.OpenBotDialogs)window.OpenBotDialogs.settings('plugins');
     var panel=$('#desktop-plugin-manager-section');if(!panel)return false;

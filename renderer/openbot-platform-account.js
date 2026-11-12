@@ -23,7 +23,14 @@
     STORAGE_UNAVAILABLE: ['此设备暂时无法安全保存登录，请检查系统钥匙串。', 'This device could not store your sign-in securely. Check the system keychain.'],
     SIGN_IN_REQUIRED: ['此设备的登录已失效，请重新登录。', 'This device’s sign-in expired or was revoked. Sign in again.'],
     RESOLVE_CONFLICT_FIRST: ['请先到「概览」处理这项设置的同步冲突，再保存。', 'Resolve this setting’s sync conflict in Overview before saving.'],
-    ACCOUNT_CHANGED: ['当前账号已变更，请核对后重试。', 'The active account changed. Check the account and try again.']
+    ACCOUNT_CHANGED: ['当前账号已变更，请核对后重试。', 'The active account changed. Check the account and try again.'],
+    BROWSER_FAILED: ['无法打开登录页面，请检查默认浏览器后重试。', 'Could not open the sign-in page. Check the default browser and try again.']
+  };
+  const providers = {
+    casdoor: { marker: '智', name: ['智拓巨浪账号', 'Zhitro Wave account'] },
+    github: { marker: 'GH', name: ['GitHub', 'GitHub'] },
+    wechat: { marker: '微', name: ['微信', 'WeChat'] },
+    google: { marker: 'G', name: ['Google', 'Google'] }
   };
   let active = null;
 
@@ -48,6 +55,35 @@
     el.dataset.paKey = key;
     el.disabled = !!options.disabled;
     el.addEventListener('click', callback);
+    return el;
+  }
+  function providerInfo(value) {
+    return Object.hasOwn(providers, value) ? providers[value] : { marker: 'OB', name: ['OpenBot', 'OpenBot'] };
+  }
+  function providerName(value) {
+    return tr(...providerInfo(value).name);
+  }
+  const BRAND_LOGOS = { wechat: 'wechat', github: 'github', google: 'google' };
+  function brandLogoFile(value) { return BRAND_LOGOS[value] || null; }
+  function loginMethod(key, title, description, callback, options = {}) {
+    const el = button(key, '', callback, options);
+    el.classList.add('pa-login-method');
+    if (options.preferred) el.classList.add('is-preferred');
+    const mark = node('span', 'pa-login-mark', '');
+    mark.setAttribute('aria-hidden', 'true');
+    const brandFile = brandLogoFile(options.provider || key);
+    if (brandFile) {
+      const img = doc.createElement('img');
+      img.src = 'assets/brand-logos/' + brandFile + '.svg';
+      img.alt = '';
+      mark.classList.add('is-brand');
+      mark.append(img);
+    } else mark.append(doc.createTextNode(providerInfo(options.provider || key).marker));
+    const copyEl = node('span', 'pa-login-copy');
+    copyEl.append(node('strong', '', title), node('span', '', description));
+    const state = node('span', 'pa-login-state', options.state || '');
+    state.setAttribute('aria-hidden', 'true');
+    el.replaceChildren(mark, copyEl, state);
     return el;
   }
   function note(text) { return node('p', 'pa-note', text); }
@@ -82,11 +118,15 @@
   function flowId(s) { return s.status && s.status.flow && s.status.flow.id; }
   function accountId(s) { return s.status && s.status.connected && s.status.account && s.status.account.id || ''; }
   function validFlow(flow) {
-    return flow && flow.id && (flow.provider === 'wechat' ? !!flow.qrDataUrl && !!flow.label : !!flow.userCode) && (!flow.status || ['pending', 'authorization_pending', 'slow_down', 'waiting', 'review', 'approved'].includes(flow.status));
+    return flow && flow.id && (flow.provider === 'wechat' ? !!flow.qrDataUrl && !!flow.label
+      : flow.provider === 'casdoor' ? !!flow.label
+      : !!flow.userCode) && (!flow.status || ['pending', 'authorization_pending', 'slow_down', 'waiting', 'review', 'approved'].includes(flow.status));
   }
   function setStatus(s, response) {
-    const next = response.status && typeof response.status === 'object' ? response.status : response;
+    const raw = response.status && typeof response.status === 'object' ? response.status : response;
+    const next = raw && typeof raw === 'object' ? { ...raw } : raw;
     if (typeof next.connected !== 'boolean' && typeof next.configured !== 'boolean') return false;
+    if (!next.providers && s.status?.providers) next.providers = s.status.providers;
     const previous = accountId(s);
     s.status = next;
     const account = accountId(s) ? next.account : null;
@@ -150,6 +190,7 @@
       if (live(s, generation)) {
         s.busy = '';
         const after = action === 'start' && validFlow(s.status && s.status.flow) ? 'github'
+          : action === 'startCasdoor' && validFlow(s.status && s.status.flow) ? 'casdoor'
           : action === 'logout' && !accountId(s) ? 'start'
           : action === 'cancel' && !validFlow(s.status && s.status.flow) ? 'start'
           : options.closeConfirm && !s.confirm ? 'nav-overview' : previousFocus;
@@ -191,6 +232,8 @@
       else if (!accountId(s) && initialAction === 'github' && s.status?.configured && (!validFlow(s.status.flow) || epoch(s.status.flow.expiresAt) <= Date.now())) { void run(s, 'start'); return; }
       else if (initialAction === 'github' && validFlow(s.status?.flow)) focusKey(s, 'github');
       else if (!accountId(s) && initialAction === 'wechat' && s.status?.configured && (!validFlow(s.status.flow) || epoch(s.status.flow.expiresAt) <= Date.now())) { void run(s, 'startWechat'); return; }
+      else if (!accountId(s) && initialAction === 'casdoor' && s.status?.configured && (!validFlow(s.status.flow) || epoch(s.status.flow.expiresAt) <= Date.now())) { void run(s, 'startCasdoor'); return; }
+      else if (initialAction === 'casdoor' && validFlow(s.status?.flow)) focusKey(s, 'casdoor');
       schedulePoll(s);
       if (accountId(s)) void loadDevices(s);
     }
@@ -242,7 +285,9 @@
     if (s.loading) return container.append(note(tr('正在读取账户状态…', 'Checking account status…')));
     if (!status) return container.append(button('retry-status', tr('重试', 'Retry'), () => { s.error = ''; s.loading = true; render(s); void inspect(s); }, { primary: true }));
     const signIn = section(container);
-    signIn.append(status.localService ? localServiceNote() : note(tr('使用同一个 OpenBot 账户，在不同设备查看同步的设置、聊天和任务。', 'Use the same OpenBot account to see synced settings, chats, and tasks across devices.')), categoryList(), boundary());
+    signIn.append(node('p', 'pa-lead', tr('登录后，在已授权的设备之间同步你选择的资料。', 'Sign in to sync the data you choose across authorized devices.')),
+      status.localService ? localServiceNote() : note(tr('账号用于识别你和已登记设备。第三方应用授权会单独管理。', 'Your account identifies you and your registered devices. App permissions are managed separately.')),
+      categoryList());
     if (!status.configured) return signIn.append(note(tr('此版本尚未配置账户服务。', 'The account service is not configured in this build.')));
     if (status.logoutRemotePending) signIn.append(note(tr('本机已退出，但未能确认账户服务已注销本次登录。', 'You are signed out locally. The account service did not confirm that it ended the session.')));
     if (status.sync && ['revoked', 'signed_out'].includes(status.sync.state)) signIn.append(note(tr('此设备的登录已失效。', 'This device’s sign-in is no longer valid.')));
@@ -251,33 +296,82 @@
     const expired = Number.isFinite(expires) && expires <= Date.now();
     if (!validFlow(flow) || expired) {
       if (expired || (flow && flow.status === 'expired')) signIn.append(note(tr('授权码已过期，请重新获取。', 'This code has expired. Get a new code.')));
-      if (flow && ['denied', 'access_denied'].includes(flow.status)) signIn.append(note(flow.provider === 'wechat' ? tr('微信未授权本次登录。', 'WeChat authorization was declined.') : tr('GitHub 未授权本次登录。', 'GitHub authorization was declined.')));
-      const choices = node('div', 'pa-actions');
-      choices.append(button('start', tr('使用 GitHub 登录', 'Sign in with GitHub'), () => void run(s, 'start'), { primary: true, disabled: s.busy }),
-        button('start-wechat', tr('使用微信登录', 'Sign in with WeChat'), () => void run(s, 'startWechat'), { disabled: s.busy }));
-      return signIn.append(choices);
+      if (flow && ['denied', 'access_denied'].includes(flow.status)) signIn.append(note(
+        flow.provider === 'wechat' ? tr('微信未授权本次登录。', 'WeChat authorization was declined.')
+          : flow.provider === 'casdoor' ? tr('智拓巨浪账号未授权本次登录。', 'Zhitro Wave account authorization was declined.')
+          : tr('GitHub 未授权本次登录。', 'GitHub authorization was declined.')));
+      const methods = section(container, tr('选择登录方式', 'Choose a sign-in method'));
+      const available = status.providers || {};
+      const casdoorAvailable = available.casdoor === true;
+      methods.append(
+        loginMethod('start-casdoor', tr('智拓巨浪账号', 'Zhitro Wave account'),
+          casdoorAvailable ? tr('通过 Wave 自托管身份中心登录', 'Sign in through the self-hosted Wave identity center')
+            : tr('尚未配置：账户服务未启用 Casdoor', 'Not configured: Casdoor is not enabled by the account service'),
+          () => void run(s, 'startCasdoor'), { provider: 'casdoor', preferred: casdoorAvailable,
+            disabled: s.busy || !casdoorAvailable, state: casdoorAvailable ? '' : tr('暂不可用', 'Unavailable') }),
+        loginMethod('start-wechat', tr('微信', 'WeChat'), tr('使用手机扫码或在微信内确认', 'Scan on your phone or confirm in WeChat'),
+          () => void run(s, 'startWechat'), { provider: 'wechat', preferred: !casdoorAvailable, disabled: s.busy }),
+        loginMethod('start', 'GitHub', tr('使用一次性验证码登录', 'Sign in with a one-time code'),
+          () => void run(s, 'start'), { provider: 'github', disabled: s.busy }),
+        loginMethod('google', 'Google', tr('尚未配置：需要 Google 登录凭据', 'Not configured: Google credentials are required'),
+          () => {}, { provider: 'google', disabled: true, state: tr('暂不可用', 'Unavailable') })
+      );
+      methods.append(note(tr('当前只启用已经验证的登录方式。Google 入口保留，但不会伪造登录结果。', 'Only verified sign-in methods are enabled. The Google entry stays visible and never fakes a result.')));
+      return;
+    }
+    if (flow.provider === 'casdoor') {
+      const auth = section(container, tr('在浏览器完成智拓巨浪登录', 'Finish signing in through Zhitro Wave'));
+      const instructions = node('div', 'pa-auth-instructions');
+      instructions.append(node('h4', '', tr('已打开登录页面', 'Sign-in page opened')),
+        note(tr('在浏览器中完成 Wave 账号登录。返回 OpenBot 后会自动检查结果。', 'Complete the Wave account sign-in in your browser. OpenBot will check the result after you return.')));
+      const label = node('code', 'pa-code', string(flow.label, 32));
+      label.setAttribute('aria-label', tr('配对标记', 'Pairing code'));
+      instructions.append(node('span', 'pa-field-label', tr('配对标记', 'Pairing code')), label);
+      const actions = node('div', 'pa-actions');
+      actions.append(
+        button('casdoor', tr('重新打开登录页', 'Open sign-in page again'),
+          () => void run(s, 'openCasdoor', { flowId: flow.id }), { primary: true, disabled: s.busy }),
+        button('poll', tr('检查登录状态', 'Check sign-in'),
+          () => void poll(s, flow.id), { disabled: s.busy || s.poll }),
+        button('cancel', tr('取消登录', 'Cancel sign-in'),
+          () => void run(s, 'cancel', { flowId: flow.id }), { disabled: s.busy })
+      );
+      instructions.append(actions,
+        note(tr('登录结果只接受已签名的身份令牌；邮箱不会用于自动合并账号。', 'Only a signed identity token is accepted; email is never used to merge accounts automatically.')));
+      auth.append(instructions);
+      return;
     }
     if (flow.provider === 'wechat') {
       const auth = section(container, tr('用微信扫码登录', 'Sign in with WeChat'));
+      const layout = node('div', 'pa-auth-grid');
+      const qrColumn = node('div', 'pa-qr-column');
       const qr = string(flow.qrDataUrl, 500000);
       if (/^data:image\/gif;base64,[A-Za-z0-9+/]+={0,2}$/.test(qr)) {
         const image = node('img', 'pa-wechat-qr');
         image.src = qr; image.width = 200; image.height = 200;
         image.alt = tr('微信登录二维码', 'WeChat sign-in QR code');
-        auth.append(image);
-      } else auth.append(note(tr('无法显示二维码，请取消并重试。', 'Could not display the QR code. Cancel and try again.')));
-      auth.append(note(tr('请使用微信扫一扫，并在手机上确认登录。', 'Scan with WeChat and confirm on your phone.')));
+        qrColumn.append(image);
+      } else qrColumn.append(note(tr('无法显示二维码，请取消并重试。', 'Could not display the QR code. Cancel and try again.')));
+      const instructions = node('div', 'pa-auth-instructions');
+      instructions.append(node('h4', '', tr('在手机上确认', 'Confirm on your phone')),
+        note(tr('使用微信扫一扫，核对下方配对标记后再确认。', 'Scan with WeChat, check the pairing code below, then confirm.')));
       const label = node('code', 'pa-code', string(flow.label, 32));
       label.setAttribute('aria-label', tr('配对标记', 'Pairing code'));
-      auth.append(note(tr('请核对手机显示的配对标记：', 'Check that the pairing code matches your phone:')), label);
+      instructions.append(node('span', 'pa-field-label', tr('配对标记', 'Pairing code')), label);
       const actions = node('div', 'pa-actions');
       actions.append(button('poll', tr('检查登录状态', 'Check sign-in'), () => void poll(s, flow.id), { disabled: s.busy || s.poll }),
         button('cancel', tr('取消登录', 'Cancel sign-in'), () => void run(s, 'cancel', { flowId: flow.id }), { disabled: s.busy }));
-      auth.append(actions, note(flow.status === 'review' ? tr('已扫码，请在微信中确认。', 'Scanned. Confirm in WeChat.') : tr('正在等待微信扫码。', 'Waiting for the WeChat scan.')), note(tr('如需切换登录方式，请先取消本次微信登录。', 'To change sign-in method, first cancel this WeChat sign-in.')));
+      instructions.append(actions, note(flow.status === 'review' ? tr('已扫码，请在微信中确认。', 'Scanned. Confirm in WeChat.') : tr('正在等待微信扫码。', 'Waiting for the WeChat scan.')),
+        note(tr('二维码只在本次登录使用。如需切换登录方式，请先取消。', 'This QR code is only for this sign-in. Cancel before switching methods.')));
+      layout.append(qrColumn, instructions);
+      auth.append(layout);
       return;
     }
     const auth = section(container, tr('在 GitHub 确认登录', 'Confirm on GitHub'));
-    auth.append(note(tr('在 GitHub 输入下方验证码，再返回 OpenBot。', 'Enter the code below on GitHub, then return to OpenBot.')));
+    const layout = node('div', 'pa-auth-grid pa-github-auth');
+    const steps = node('div', 'pa-auth-instructions');
+    steps.append(node('h4', '', tr('复制验证码', 'Copy the code')),
+      note(tr('打开 GitHub 并输入下方验证码。授权完成后返回 OpenBot。', 'Open GitHub, enter the code below, then return to OpenBot.')));
     const codeRow = node('div', 'pa-code-row');
     const code = node('code', 'pa-code', string(flow.userCode, 24));
     code.setAttribute('aria-label', tr('验证码', 'Verification code'));
@@ -286,7 +380,7 @@
       try { await root.navigator.clipboard.writeText(code.textContent); if (live(s)) { s.notice = tr('已复制验证码。', 'Code copied.'); render(s); } }
       catch (_) { if (live(s)) { s.error = tr('无法复制，请手动选择验证码。', 'Could not copy. Select the code manually.'); render(s); } }
     }));
-    auth.append(codeRow);
+    steps.append(codeRow);
     const actions = node('div', 'pa-actions');
     const input = { flowId: flow.id };
     actions.append(
@@ -294,7 +388,14 @@
       button('poll', tr('检查登录状态', 'Check sign-in'), () => void poll(s, flow.id), { disabled: s.busy || s.poll }),
       button('cancel', tr('取消登录', 'Cancel sign-in'), () => void run(s, 'cancel', input), { disabled: s.busy })
     );
-    auth.append(actions, note(tr('正在等待 GitHub 授权。', 'Waiting for GitHub authorization.')), note(tr('如需切换登录方式，请先取消本次 GitHub 登录。', 'To change sign-in method, first cancel this GitHub sign-in.')));
+    steps.append(actions, note(tr('正在等待 GitHub 授权。', 'Waiting for GitHub authorization.')),
+      note(tr('验证码只用于本次登录。如需切换登录方式，请先取消。', 'This code is only for this sign-in. Cancel before switching methods.')));
+    const githubMark = node('div', 'pa-auth-provider-mark');
+    const githubMarkInner = node('span', 'pa-login-mark', providerInfo('github').marker);
+    githubMarkInner.setAttribute('aria-hidden', 'true');
+    githubMark.append(githubMarkInner, node('span', '', 'GitHub'));
+    layout.append(githubMark, steps);
+    auth.append(layout);
   }
   function count(sync, kind) { return Math.max(0, Number(sync.counts && sync.counts[kind]) || 0); }
   function enabledKinds(status) {
@@ -306,7 +407,11 @@
       if (!id) return;
       const account = s.status.account;
       const login = string(account.login);
-      value = { accountId: id, identity: account.provider === 'wechat' ? (string(account.displayName) || tr('微信用户', 'WeChat user')) : login ? '@' + login : string(account.displayName) || 'GitHub' };
+      value = { accountId: id, identity: account.provider === 'wechat'
+        ? (string(account.displayName) || tr('微信用户', 'WeChat user'))
+        : account.provider === 'casdoor'
+          ? (string(account.displayName) || tr('智拓巨浪用户', 'Zhitro Wave user'))
+          : login ? '@' + login : string(account.displayName) || 'GitHub' };
     }
     s.confirm = { kind, value };
     if (kind === 'publish') s.selection = new Set(enabledKinds(s.status));
@@ -334,25 +439,35 @@
     const account = status.account || {};
     const login = string(account.login);
     const isWechat = account.provider === 'wechat';
-    const name = string(account.displayName) || (isWechat ? tr('微信用户', 'WeChat user') : login ? '@' + login : tr('已登录', 'Signed in'));
-    const provider = isWechat ? tr('微信', 'WeChat') : login && name !== '@' + login ? 'GitHub · @' + login : 'GitHub';
+    const isCasdoor = account.provider === 'casdoor';
+    const name = string(account.displayName) || (isWechat ? tr('微信用户', 'WeChat user')
+      : isCasdoor ? tr('智拓巨浪用户', 'Zhitro Wave user')
+      : login ? '@' + login : tr('已登录', 'Signed in'));
+    const provider = providerName(account.provider) + (login && !isWechat && !isCasdoor && name !== '@' + login ? ' · @' + login : '');
     const identity = node('div', 'pa-identity');
-    const avatar = node('div', 'pa-identity-avatar');
-    const brandLogo = account.provider === 'wechat' ? 'wechat' : 'github';
-    const brandImg = doc.createElement('img');
-    brandImg.src = 'assets/brand-logos/' + brandLogo + '.svg';
-    brandImg.alt = '';
-    brandImg.className = 'pa-identity-brand';
-    avatar.append(brandImg);
+    const avatar = node('div', 'pa-identity-avatar', '');
     avatar.setAttribute('aria-hidden', 'true');
+    const avatarBrand = brandLogoFile(account.provider);
+    if (avatarBrand) {
+      const avatarImg = doc.createElement('img');
+      avatarImg.src = 'assets/brand-logos/' + avatarBrand + '.svg';
+      avatarImg.alt = '';
+      avatarImg.className = 'pa-identity-brand';
+      avatar.append(avatarImg);
+    } else avatar.append(doc.createTextNode(providerInfo(account.provider).marker));
     const identityCopy = node('div', 'pa-identity-copy');
     const providerLine = node('span', 'pa-identity-provider');
     providerLine.append(node('span', '', provider), doc.createTextNode(' · ' + tr('已登录', 'Signed in')));
     identityCopy.append(node('strong', 'pa-identity-name', name), providerLine);
-    identity.append(avatar, identityCopy,
-      button('logout', tr('退出登录', 'Sign out'), () => confirm(s, 'logout'), { disabled: s.busy }));
+    const statusBadge = node('span', 'pa-status-badge', tr('账号正常', 'Signed in'));
+    identity.append(avatar, identityCopy, statusBadge);
     container.append(identity);
-    if (status.localService) container.append(localServiceNote());
+    const security = section(container, tr('登录与安全', 'Sign-in & security'));
+    security.append(
+      row(tr('登录方式', 'Sign-in method'), provider, button('logout', tr('退出登录', 'Sign out'), () => confirm(s, 'logout'), { disabled: s.busy })),
+      row(tr('本机保护', 'On this device'), tr('登录凭据由系统安全存储保护，不会显示在账号页。', 'Sign-in credentials are protected by system secure storage and never shown here.')),
+      row(tr('账户归属', 'Account ownership'), tr('登录身份、同步资料和第三方应用授权分别管理。', 'Sign-in identity, synced data, and app permissions are managed separately.'))
+    );
     const syncing = section(container, tr('同步', 'Sync'));
     const enabled = enabledKinds(status);
     const state = s.busy === 'syncNow' ? 'syncing' : sync.state;
@@ -366,6 +481,7 @@
     const syncTitle = !enabled.length && ['synced', 'ready'].includes(state)
       ? tr('账户已连接', 'Account connected') : tr(...(Object.hasOwn(states, state) ? states[state] : states.idle));
     syncing.append(row(syncTitle, syncNotes.join(' · '), button('sync', tr('立即同步', 'Sync now'), () => void run(s, 'syncNow'), { disabled: s.busy })));
+    if (status.localService) syncing.append(localServiceNote());
     for (const conflict of conflicts) {
       if (!conflict || !conflict.id) continue;
       const controls = node('div', 'pa-actions');
@@ -382,6 +498,22 @@
     ));
     syncing.append(boundary());
     deviceRows(s, container, status);
+  }
+  function renderConnections(s, container) {
+    const panel = section(container, tr('连接应用', 'Connected apps'));
+    panel.append(node('p', 'pa-lead', tr('第三方应用授权与 OpenBot 登录分开管理。', 'App permissions are separate from your OpenBot sign-in.')),
+      note(tr('连接凭据不会出现在账号页，也不会因为登录同一账户自动授予应用操作权限。', 'App credentials never appear on this page, and signing in to the same account does not grant app actions.')));
+    const list = section(container);
+    list.append(
+      row(tr('GitHub 应用授权', 'GitHub app permissions'), tr('在现有应用连接页为 Bot 分别授权资料或公开仓库读取。', 'Authorize profile or public-repository reads for each Bot on the existing Connected apps page.')),
+      row(tr('账号数据', 'Account data'), tr('由“概览”管理；与应用凭据使用不同的存储和撤销路径。', 'Manage it in Overview. It uses separate storage and revocation from app credentials.'))
+    );
+    const controls = node('div', 'pa-actions');
+    const manage = button('open-app-connections', tr('打开应用连接', 'Open Connected apps'), () => openConnections(s), {
+      primary: true, disabled: s.busy || typeof s.onOpenConnections !== 'function'
+    });
+    controls.append(manage);
+    panel.append(controls, boundary());
   }
   function recordPayload(record) { return (record && (record.payload || record.data || record.value)) || {}; }
   function recordTitle(record, kind) {
@@ -513,7 +645,7 @@
     s.recordGeneration++;
     s.recordState = null;
     render(s, fromDetails ? (detail ? 'back-chats' : 'nav-chat') : 'nav-' + view, true);
-    if (view !== 'overview') void loadRecords(s).then(() => {
+    if (view !== 'overview' && view !== 'connections') void loadRecords(s).then(() => {
       if (fromDetails && before && !s.detail && s.view === 'chat' && doc.activeElement.dataset.paKey === 'nav-chat') focusKey(s, 'chat:' + before.id);
     });
   }
@@ -537,7 +669,7 @@
       action = 'resolveConflict'; input = value; affirmative = tr('确认保留', 'Keep version');
     } else if (kind === 'switch') {
       title = tr('切换 OpenBot 账号？', 'Switch OpenBot account?');
-      description = tr('此设备将退出当前账号。然后你可以用另一个 GitHub 账号登录。本机原有资料仍可使用。', 'This device will sign out of the current account so you can sign in with another GitHub account. Existing local data stays available.');
+      description = tr('此设备将退出当前账号。然后你可以用另一种已启用的方式登录。本机原有资料仍可使用。', 'This device will sign out of the current account so you can sign in another way. Existing local data stays available.');
       action = 'logout'; input = { accountId: value.accountId }; affirmative = tr('退出并切换', 'Sign out and switch');
     } else {
       title = tr('退出 OpenBot 账户？', 'Sign out of OpenBot?');
@@ -587,12 +719,19 @@
     if (next) next.focus({ preventScroll: true });
     return !!next;
   }
+  function openConnections(s) {
+    if (!live(s) || s.busy || typeof s.onOpenConnections !== 'function') return;
+    const callback = s.onOpenConnections;
+    close(s);
+    Promise.resolve().then(callback).catch(() => {});
+  }
   function render(s, focus, resetScroll) {
     if (!live(s)) return;
     const currentFocus = s.dialog.contains(doc.activeElement) && doc.activeElement.dataset.paKey;
     const scroll = s.body.scrollTop;
     const status = s.status;
-    s.title.textContent = accountId(s) ? tr('OpenBot 账户', 'OpenBot account') : tr('登录 OpenBot', 'Sign in to OpenBot');
+    s.title.setAttribute('aria-label', accountId(s) ? tr('OpenBot 账户', 'OpenBot account') : tr('登录 OpenBot', 'Sign in to OpenBot'));
+    s.titleContext.textContent = accountId(s) ? tr('智拓巨浪 · OpenBot 账户', 'OpenBot account') : tr('智拓巨浪 · 登录 OpenBot', 'Sign in to OpenBot');
     s.feedback.textContent = s.error || s.notice;
     s.feedback.dataset.state = s.error ? 'error' : 'notice';
     s.body.replaceChildren();
@@ -601,15 +740,18 @@
     else {
       const nav = node('nav', 'pa-nav');
       nav.setAttribute('aria-label', tr('账户页面', 'Account pages'));
-      for (const view of ['overview', ...categories]) {
-        const amount = view === 'overview' ? 0 : count(status.sync || {}, view);
-        const control = button('nav-' + view, view === 'overview' ? tr('概览', 'Overview') : label(view), () => navigate(s, view, null, false), { disabled: s.busy });
+      for (const view of ['overview', 'connections', ...categories]) {
+        const amount = ['overview', 'connections'].includes(view) ? 0 : count(status.sync || {}, view);
+        const title = view === 'overview' ? tr('概览', 'Overview') : view === 'connections' ? tr('连接应用', 'Connected apps') : label(view);
+        const control = button('nav-' + view, title, () => navigate(s, view, null, false), { disabled: s.busy });
         control.setAttribute('aria-current', view === s.view ? 'page' : 'false');
         if (amount) control.append(node('span', 'pa-count', String(amount)));
         nav.append(control);
       }
       s.body.append(nav);
-      if (s.view === 'overview') renderOverview(s, s.body); else renderRecords(s, s.body);
+      if (s.view === 'overview') renderOverview(s, s.body);
+      else if (s.view === 'connections') renderConnections(s, s.body);
+      else renderRecords(s, s.body);
     }
     s.body.scrollTop = resetScroll ? 0 : scroll;
     if (focus || currentFocus) {
@@ -625,19 +767,23 @@
     if (opener) opener.focus({ preventScroll: true });
     doc.dispatchEvent(new CustomEvent('openbot:platform-account-closed'));
   }
-  function open({ bridge = root.grokbot, returnFocus = doc.activeElement, initialAction = '', expectedAccountId } = {}) {
+  function open({ bridge = root.grokbot, returnFocus = doc.activeElement, initialAction = '', expectedAccountId, onOpenConnections } = {}) {
     if (active) { active.close.focus(); return; }
     const dialog = node('dialog', 'openbot-platform-account');
     dialog.id = 'openbot-platform-account';
     dialog.setAttribute('aria-labelledby', 'openbot-platform-account-title');
     dialog.setAttribute('aria-modal', 'true');
-    const title = node('h2', '', tr('登录 OpenBot', 'Sign in to OpenBot'));
+    const title = node('h2', 'pa-title');
     title.id = 'openbot-platform-account-title';
+    title.append(node('span', 'pa-brand-name', 'zhitro wave'));
+    const titleContext = node('span', 'pa-brand-context', tr('智拓巨浪 · 登录 OpenBot', 'Sign in to OpenBot'));
+    title.append(titleContext);
+    title.setAttribute('aria-label', tr('登录 OpenBot', 'Sign in to OpenBot'));
     const header = node('header', 'pa-header');
     const body = node('div', 'pa-body');
     const feedback = node('div', 'pa-feedback');
     feedback.setAttribute('role', 'status');
-    const s = { dialog, title, body, feedback, bridge, returnFocus, initialAction, expectedAccountId, status: null, loading: true, error: '', notice: '',
+    const s = { dialog, title, titleContext, body, feedback, bridge, returnFocus, initialAction, expectedAccountId, onOpenConnections, status: null, loading: true, error: '', notice: '',
       timer: 0, generation: 0, recordGeneration: 0, view: 'overview', detail: null, recordState: null,
       confirm: null, selection: new Set(), poll: null, busy: '', deviceRequest: null, deviceError: '', checking: false };
     s.close = button('close', tr('关闭', 'Close'), () => close(s));
