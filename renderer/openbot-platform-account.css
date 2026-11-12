@@ -83,6 +83,20 @@
   font-size: 15px;
   font-weight: 650;
 }
+.openbot-platform-account .pa-identity-brand {
+  display: block;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: #fff;
+  padding: 3px;
+  box-sizing: border-box;
+}
+.openbot-platform-account .pa-identity-brand img, .openbot-platform-account img.pa-identity-brand {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 .openbot-platform-account .pa-identity-copy { display: grid; min-width: 0; flex: 1; gap: 2px; }
 .openbot-platform-account .pa-identity-name { overflow-wrap: anywhere; font-size: 15px; font-weight: 600; }
 .openbot-platform-account .pa-identity-provider { color: var(--text-2); overflow-wrap: anywhere; }

@@ -337,7 +337,13 @@
     const name = string(account.displayName) || (isWechat ? tr('微信用户', 'WeChat user') : login ? '@' + login : tr('已登录', 'Signed in'));
     const provider = isWechat ? tr('微信', 'WeChat') : login && name !== '@' + login ? 'GitHub · @' + login : 'GitHub';
     const identity = node('div', 'pa-identity');
-    const avatar = node('div', 'pa-identity-avatar', isWechat ? '微' : 'GH');
+    const avatar = node('div', 'pa-identity-avatar');
+    const brandLogo = account.provider === 'wechat' ? 'wechat' : 'github';
+    const brandImg = doc.createElement('img');
+    brandImg.src = 'assets/brand-logos/' + brandLogo + '.svg';
+    brandImg.alt = '';
+    brandImg.className = 'pa-identity-brand';
+    avatar.append(brandImg);
     avatar.setAttribute('aria-hidden', 'true');
     const identityCopy = node('div', 'pa-identity-copy');
     const providerLine = node('span', 'pa-identity-provider');
