@@ -52,11 +52,12 @@ const LIMIT = 8 * 1024 * 1024;
 // This binds source bytes; it does not certify a package or install.
 // Fast executor picker: full renderer light/dark, owner and cache checks, and
 // isolated Electron picker checks. Full product Electron/package still separate.
+// Model source preview: full renderer, light/dark, 74 options and save/cancel/busy checks.
 const APPROVED = Object.freeze({
-  "id": "openbot-1.0.33-fast-executor-picker-candidate",
-  "uiSourceCommit": "43a6f64713d89ce2fd6ad204dbbfaadfa1f89828",
-  "kernelSourceCommit": "43a6f64713d89ce2fd6ad204dbbfaadfa1f89828",
-  "installedSourceSha256": "17981367c659c86bb21254927820d3b4f3c159450266614bd13f46ec81e8873a"
+  "id": "openbot-1.0.33-executor-model-source-candidate",
+  "uiSourceCommit": "2cf8d337a30bab875217bc0d75e58dc2db04d7b8",
+  "kernelSourceCommit": "2cf8d337a30bab875217bc0d75e58dc2db04d7b8",
+  "installedSourceSha256": "025ea2582adc1976b1da4b58c5c6f64b79dbc6708e84d89a0ba8cfd22e18ab63"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
