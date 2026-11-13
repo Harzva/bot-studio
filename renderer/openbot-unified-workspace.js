@@ -408,7 +408,12 @@
         var detailRequest = Promise.resolve(bridge.unifiedWorkspaceDetail({
           spaceId: current.spaceId, scopeRevision: current.scopeRevision, ref: anchor.ref
         })).then(function (result) {
-          if (!validResponse(result, current)) throw new Error(tr('关联资料已过期，未显示。', 'Linked information is stale and was not shown.'));
+          // Browsing an indexed file doesn't create a workspace relation entity.
+          // Treat exact-scope absence separately from a stale or denied response.
+          if (anchor.ref.type === 'FileRef' && anchor.page && anchor.page.file && anchor.page.file.identityVerified === true &&
+              result && result.ok === false && result.code === 'NOT_FOUND' &&
+              sameScope(result, current) && sameScope(current, getCurrentScope())) return null;
+          if (!validResponse(result, current)) throw new Error(tr('关联暂不可用，请重试。', 'Links are temporarily unavailable. Try again.'));
           return result;
         });
         if (anchor.ref.type !== 'FileRef') {
@@ -429,7 +434,10 @@
             spaceId: current.spaceId, scopeRevision: current.scopeRevision,
             rootId: String(rootId), fileId: String(anchor.ref.id), expectedRevision: revision
           })).then(function (result) {
-            if (!validResponse(result, current)) throw new Error(tr('文件协作记录已过期，未显示。', 'File collaboration records are stale and were not shown.'));
+            if (!validResponse(result, current) || String(result.rootId) !== String(rootId) ||
+                String(result.fileId) !== String(anchor.ref.id) || String(result.revision) !== String(revision)) {
+              throw new Error(tr('文件关联暂不可用，请重试。', 'File links are temporarily unavailable. Try again.'));
+            }
             return result;
           });
         }
@@ -505,9 +513,9 @@
           if (role) add(botRef, relation.subjectLabel || relation.objectLabel, role);
         });
       }
+      addRelations(data && data.rootDetail);
       if (detail) {
         addRelations(detail);
-        addRelations(data.rootDetail);
         var entity = detail.entity || {};
         add(entity.botRef, '', tr('实际执行器', 'Actual executor'));
         add(entity.participatingBotRef, '', tr('会话参与', 'Thread participant'));
@@ -552,9 +560,17 @@
       });
       (data && data.participation && data.participation.records || []).forEach(function (record) {
         var ref = record && record.threadRef;
-        if (!ref || ref.type !== 'Thread') return;
-        var thread = (snapshot.threads || []).find(function (item) { return String(item.id) === String(ref.id); });
-        if (thread) add(thread, tr('文件协作', 'File collaboration'));
+        if (ref && ref.type === 'Thread') {
+          var thread = (snapshot.threads || []).find(function (item) { return String(item.id) === String(ref.id); });
+          if (thread) add(thread, tr('文件协作', 'File collaboration'));
+          return;
+        }
+        var taskRef = record && record.taskRef;
+        if (record && record.action === 'deliverable_confirmed' && taskRef && taskRef.type === 'WorkTask' &&
+            data.participation && String(record.sourceRevision) === String(data.participation.revision)) {
+          (snapshot.threads || []).filter(function (item) { return threadTaskId(item) === String(taskRef.id); })
+            .forEach(function (item) { add(item, tr('交付文件', 'Deliverable file')); });
+        }
       });
       return entries;
     }
@@ -799,13 +815,7 @@
       var loading = !data || data.loading;
       var error = '';
       if (data && !data.loading) {
-        if (anchor.ref.type === 'FileRef' && category !== 'files') {
-          error = data.detailError ? messageForError(data.detailError) : data.participationError ? messageForError(data.participationError) : '';
-        } else if (category === 'tasks' && anchor.ref.type === 'FileRef') {
-          error = data.participationError ? messageForError(data.participationError) : '';
-        } else {
-          error = data.detailError ? messageForError(data.detailError) : '';
-        }
+        error = data.detailError ? messageForError(data.detailError) : '';
       }
       return { loading: loading, error: error };
     }
@@ -953,6 +963,25 @@
       header.appendChild(el('span', 'ouw-exp-assoc-anchor-kind', experimentCategoryLabel(anchor.kind)[0]));
       header.appendChild(el('strong', 'ouw-exp-assoc-anchor-title', anchor.label || refKey(anchor.ref)));
       associationsMount.appendChild(header);
+      if (anchor.ref && anchor.ref.type === 'FileRef' && data && !data.loading &&
+          (data.detailError || data.participationError || data.rootDetailError)) {
+        // All sections depend on the same verified file identity. Never show
+        // stale or partial rows as current, or repeat the same retry per section.
+        associationsMount.dataset.state = 'error';
+        var notice = el('div', 'ouw-exp-assoc-empty ouw-file-links-unavailable');
+        var status = el('p', 'ouw-exp-assoc-status is-error',
+          tr('暂时无法核实此文件的关联。文件预览不受影响。', 'Links for this file could not be verified. You can still view the file preview.'));
+        status.setAttribute('role', 'status');
+        notice.appendChild(status);
+        var retry = button(tr('重试关联', 'Retry links'), 'ouw-exp-assoc-retry', function () {
+          experimentAssociationCache.delete(experimentAnchorKey(anchor, getCurrentScope()));
+          syncExperimentAssociations(true);
+        });
+        retry.dataset.ouwAssocRetry = 'file';
+        notice.appendChild(retry);
+        associationsMount.appendChild(notice);
+        return;
+      }
       experimentCategories().forEach(function (category) {
         associationsMount.appendChild(renderExperimentAssociationSection(associationsMount, category, anchor, data));
       });
@@ -1738,6 +1767,7 @@
       }
       if (viewChanged && snapshot && !focusedNavigation() && !experimentEnabled()) savePreferences({ navigationView: view }, { render: false });
       listMount.replaceChildren();
+      listMount.classList.remove('ouw-files-list');
       renderContext();
       var statusNode = el('div', 'ouw-list-status');
       if (!snapshot) {
@@ -3258,6 +3288,7 @@
       var head = el('div', 'ouw-list-heading-row');
       head.appendChild(sectionHeading(tr('文件', 'Files')));
       head.appendChild(button(tr('绑定目录', 'Bind folder'), 'ouw-small-action', bindRoot));
+      host.classList.add('ouw-files-list');
       host.appendChild(head);
       renderSearchControls(host);
       if (activeSearch || queryText) renderSearchResults(host);
@@ -3299,9 +3330,13 @@
         var coverage = indexCoverage.get(rootId) || (treeCache.get(treeKey(rootId, null)) || {}).coverage;
         if (!coverage && !indexLoading.has(rootId) && !indexErrors.has(rootId)) loadIndexStatus(rootId);
         var coverageRow = el('div', 'ouw-root-index-row');
-        coverageRow.appendChild(el('div', 'ouw-root-coverage', coverage ? coverageText(coverage) : indexLoading.has(rootId)
-          ? tr('正在读取索引覆盖…', 'Reading index coverage…')
-          : indexErrors.get(rootId) || tr('索引覆盖尚未读取。', 'Index coverage has not been read yet.')));
+        var coverageLabel = coverage && coverage.status === 'ready' && coverage.scanning !== true
+          ? tr('索引就绪', 'Index ready') : coverage ? coverageText(coverage) : indexLoading.has(rootId)
+            ? tr('正在读取索引覆盖…', 'Reading index coverage…')
+            : indexErrors.get(rootId) || tr('索引覆盖尚未读取。', 'Index coverage has not been read yet.');
+        var coverageNode = el('div', 'ouw-root-coverage', coverageLabel);
+        if (coverage) coverageNode.title = coverageText(coverage);
+        coverageRow.appendChild(coverageNode);
         if (indexErrors.has(rootId) && coverage) coverageRow.appendChild(el('div', 'ouw-root-index-error', indexErrors.get(rootId)));
         var indexActions = el('div', 'ouw-root-index-actions');
         if (indexErrors.has(rootId)) indexActions.appendChild(button(tr('重试状态', 'Retry status'), 'ouw-link-button', function () { loadIndexStatus(rootId, true); }));
@@ -4817,7 +4852,15 @@
         page.file = Object.assign({}, page.file, fields, { result: result, identityVerified: true });
         page.error = '';
       }).catch(function (error) { if (page.epoch === ticket && sameScope(currentScope, getCurrentScope())) page.error = messageForError(error, tr('无法预览此文件。', 'Unable to preview this file.')); }).finally(function () {
-        if (page.epoch === ticket) { page.loading = false; if (currentPageKey === page.key) { var titleNode = pageHeader.querySelector('[data-ouw-title]'); if (titleNode) titleNode.textContent = pageTitle(page); } renderPage(page); }
+        if (page.epoch === ticket) {
+          page.loading = false;
+          if (currentPageKey === page.key) {
+            var titleNode = pageHeader.querySelector('[data-ouw-title]');
+            if (titleNode) titleNode.textContent = pageTitle(page);
+          }
+          renderPage(page);
+          if (currentPageKey === page.key && experimentEnabled()) syncExperimentAssociations(false);
+        }
       });
     }
 
@@ -7683,17 +7726,29 @@
         page.body.appendChild(pre);
         if (file.line) pre.dataset.focusLine = String(Math.max(1, Number(file.line) - Number(result.lineStart || 1) + 1));
       }
+      var actions = el('div', 'ouw-file-actions');
       var openButton = button(tr('在原应用中打开', 'Open in original app'), 'ouw-inline-action', function () { openFileInApp(page, file); });
       openButton.disabled = !file.rootId || !file.fileId || file.identityVerified !== true || file.historicalChanged === true;
-      page.body.appendChild(openButton);
-      renderFileDeliverablePicker(page, file);
+      actions.appendChild(openButton);
+      if (!openButton.disabled) renderFileDeliverablePicker(actions, file);
+      page.body.appendChild(actions);
     }
 
-    function renderFileDeliverablePicker(page, file) {
-      var section = sectionBlock(tr('任务交付文件', 'Task deliverable file'));
-      section.appendChild(el('div', 'ouw-source-note', tr('这是用户确认的交付文件关联，不代表执行器读取或修改了文件；此操作不会把文件内容发送给 AI。', 'This records a user-confirmed deliverable association; it does not claim the executor read or modified the file, and it does not send file contents to AI.')));
+    function renderFileDeliverablePicker(host, file) {
+      var disclosure = el('details', 'ouw-file-deliverable');
+      disclosure.appendChild(el('summary', 'ouw-inline-action', tr('关联到任务', 'Associate with task')));
       var tasks = Array.isArray(snapshot && snapshot.tasks) ? snapshot.tasks : [];
-      var form = createInlineForm(tr('关联到任务', 'Associate with task'));
+      if (!tasks.length) {
+        disclosure.appendChild(emptyState(tr('当前空间没有可关联的任务。', 'There are no tasks in this space to associate.')));
+        host.appendChild(disclosure);
+        return;
+      }
+      var form = el('form', 'ouw-inline-form ouw-file-deliverable-form');
+      var formStatus = el('div', 'ouw-form-status');
+      formStatus.hidden = true;
+      form.appendChild(formStatus);
+      var note = el('div', 'ouw-source-note', tr('关联此文件版本作为任务交付，不会把文件内容发送给 AI。', 'This records a user-confirmed deliverable association without sending file contents to AI.'));
+      form.appendChild(note);
       var taskField = field(tr('任务', 'Task'), 'select', '');
       var prompt = el('option', '', tr('选择任务…', 'Choose a task…'));
       prompt.value = '';
@@ -7705,20 +7760,23 @@
         option.value = String(task.id);
         taskField.input.appendChild(option);
       });
-      var submit = button(tr('确认关联交付文件', 'Confirm deliverable association'), 'ouw-primary-action', function (event) {
-        var task = tasks.find(function (item) { return String(item.id) === taskField.input.value; });
-        if (!task || !file || file.identityVerified !== true || !file.rootId || !file.fileId || file.revision === undefined || file.revision === null) return;
-        runCommand('attachArtifact', { taskId: String(task.id), rootId: String(file.rootId), fileId: String(file.fileId), revision: file.revision }, function () {
-          closeForm(form);
-          openEntity({ type: 'WorkTask', id: String(task.id) });
-        }, form, event.currentTarget);
-      });
-      submit.disabled = !tasks.length || !file || file.identityVerified !== true || file.historicalChanged === true;
-      if (!tasks.length) section.appendChild(el('div', 'ouw-subtle-empty', tr('当前空间没有任务。创建任务后才能关联交付文件。', 'There are no tasks in this space. Create a task before associating a deliverable.')));
       form.appendChild(taskField.wrap);
+      var submit = el('button', 'ouw-primary-action', tr('确认关联交付文件', 'Confirm deliverable association'));
+      submit.type = 'submit';
+      submit.disabled = true;
+      taskField.input.addEventListener('change', function () { submit.disabled = !taskField.input.value; });
+      form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var task = tasks.find(function (item) { return String(item.id) === taskField.input.value; });
+        if (submit.disabled || !task || file.revision === undefined || file.revision === null) return;
+        runCommand('attachArtifact', { taskId: String(task.id), rootId: String(file.rootId), fileId: String(file.fileId), revision: file.revision }, function () {
+          disclosure.open = false;
+          openEntity({ type: 'WorkTask', id: String(task.id) });
+        }, form, submit);
+      });
       form.appendChild(submit);
-      section.appendChild(form);
-      page.body.appendChild(section);
+      disclosure.appendChild(form);
+      host.appendChild(disclosure);
     }
 
     function openFileInApp(page, file) {
@@ -8571,13 +8629,13 @@
     }
 
     function syncComposerForPage(page) {
-      if (page && page.codex) {
-        // Historical sessions are read-only. Hide the shared composer without
-        // switching its thread identity or overwriting its draft/caret state.
+      if (page && (page.codex || page.ref.type === 'FileRef' || page.ref.type === 'RootBinding')) {
+        // File and history pages have no send target. Leave the conversation's
+        // draft and caret untouched for when the user returns.
         composerHost.hidden = true;
         return;
       }
-      if (!page || page.ref.type === 'FileRef' || page.ref.type === 'Project' || page.ref.type === 'BotInstanceRef' || page.ref.type === 'RootBinding') {
+      if (!page || page.ref.type === 'Project' || page.ref.type === 'BotInstanceRef') {
         composerHost.hidden = !activeThreadId();
         composerLabel.textContent = activeThreadId() ? tr('继续编辑当前会话草稿', 'Continue the current thread draft') : tr('选择一个会话以开始输入', 'Select a thread to start writing');
         syncComposerButtons();

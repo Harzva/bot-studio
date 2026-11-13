@@ -445,6 +445,14 @@ try {
   assert.equal(afterSend.tasks.length, before.tasks, 'sending a message must not create a WorkTask');
   assert.equal(afterSend.botWaits.filter(wait => wait.threadId === fixture.firstThreadId).length, 1,
     'expectsReply must register exactly one continuation wait');
+  const draft = '返回工程会话后保留这条未发送草稿。';
+  const composer = page.locator('.ouw-composer-input');
+  await composer.fill(draft);
+  await composer.evaluate(node => node.setSelectionRange(2, 6));
+  await page.waitForFunction(async ({ id, scopeRevision, draft }) => {
+    const detail = await window.grokbot.unifiedWorkspaceDetail({ spaceId:'personal', scopeRevision, ref:{type:'Thread',id} });
+    return detail.draft?.text === draft;
+  }, {id:fixture.firstThreadId, scopeRevision:messageStateBefore.scopeRevision, draft});
   pass('EX16 human project composer stays separate from one explicit cross-BOT host delivery', { before, after: { botMessages: afterSend.botMessages.length,
     threads: afterSend.threads.length, tasks: afterSend.tasks.length, waits: afterSend.botWaits.length } });
 
@@ -468,9 +476,99 @@ try {
   assert.equal(afterBrowse.tasks.length, before.tasks);
   assert.equal(detailBrowse.messages.filter(message => message.kind === 'bot-message').length, before.deliveries + 1);
   assert.equal(afterBrowse.botWaits.filter(wait => wait.threadId === fixture.firstThreadId).length, 1);
-  await screenshot('file-view-after-collaboration');
+  const filePreview = page.locator('.ouw-page:not([hidden]) .ouw-file-content');
+  const right = page.locator('#bot-associations-panel');
+  await filePreview.waitFor({ state:'visible' });
+  assert.match(await filePreview.innerText(), /Owned perspective fixture file/);
+  await page.waitForFunction(() => {
+    const panel = document.querySelector('#bot-associations-panel');
+    return panel?.dataset.state === 'ready' && panel.querySelectorAll('[data-ouw-assoc-section][data-state=empty]').length === 2;
+  });
+  const geometry = () => page.locator('.ouw-files-list').evaluate(list => {
+    const nodes = Array.from(list.querySelectorAll(':scope > .ouw-list-heading-row, :scope > .ouw-search-form, :scope > .ouw-section-heading, :scope > .ouw-root-group'));
+    const boxes = nodes.map(node => node.getBoundingClientRect());
+    const outer = list.getBoundingClientRect();
+    return nodes.length === 4 && boxes.every((rect,i) => rect.width >= outer.width - 5 && (!i || rect.top >= boxes[i - 1].bottom - 1));
+  });
+  assert.equal(await geometry(), true, 'folder heading, search and directory groups each take a separate row');
+  assert.equal(await page.locator('.ouw-composer-host').isVisible(), false);
+  const picker = page.locator('.ouw-file-deliverable');
+  const confirm = picker.getByRole('button', {name:'确认关联交付文件'});
+  assert.equal(await confirm.isVisible(), false);
+  assert.equal(await right.locator('.is-error').count(), 0);
+  await screenshot('file-view-normal-1440');
+  await picker.locator('summary').click();
+  assert.equal(await confirm.isDisabled(), true);
+  await picker.locator('select').selectOption(fixture.firstTaskId);
+  assert.equal(await confirm.isEnabled(), true);
+  await screenshot('file-view-associate-1440');
+  await picker.locator('summary').click();
+  assert.equal(await confirm.isVisible(), false);
+  assert.equal((await page.evaluate(() => window.grokbot.setAppearance('dark'))).effective, 'dark');
+  await page.emulateMedia({ colorScheme:'dark', reducedMotion:'reduce' });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 760));
+  await page.waitForFunction(() => innerWidth <= 980 && matchMedia('(prefers-color-scheme: dark)').matches);
+  assert.equal(await geometry(), true);
+  assert.equal(await page.locator('.ouw-composer-host').isVisible(), false);
+  assert.equal(await confirm.isVisible(), false);
+  await screenshot('file-view-normal-dark-980');
+  assert.equal((await page.evaluate(() => window.grokbot.setAppearance('light'))).effective, 'light');
+  await page.emulateMedia({ colorScheme:'light', reducedMotion:'reduce' });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 940));
+  await page.locator('.ouw-back-button').click();
+  await activeThread.waitFor({state:'visible'});
+  assert.deepEqual(await composer.evaluate(node=>[node.value,node.selectionStart,node.selectionEnd]), [draft,2,6]);
+  await page.locator('.ouw-root-group [data-ouw-tree-item-kind="file"]').first().click();
+  await filePreview.waitFor({state:'visible'});
   pass('EX14 perspective and file browsing preserve collaboration counts', { finalView: await currentView(),
-    botMessages: afterBrowse.botMessages.length, waits: afterBrowse.botWaits.length });
+    botMessages: afterBrowse.botMessages.length, waits: afterBrowse.botWaits.length, fileUi:'normal and collapsed picker, light and dark' });
+
+  // A real IPC reply with an injected revision mismatch must fail closed. Use
+  // the existing service for every other lookup; browsing still reads the file.
+  await app.evaluate(({app}) => {
+    const load = process.getBuiltinModule('node:module').createRequire(app.getAppPath() + '/package.json');
+    const prototype = load('./src/unified-workspace-service.js').UnifiedWorkspaceService.prototype;
+    const original = prototype.fileParticipation;
+    prototype.fileParticipation = async function (input) {
+      const result = await original.call(this, input);
+      return globalThis.__ownedFileLinksMismatch ? {...result, revision:'synthetic-wrong-revision'} : result;
+    };
+    globalThis.__ownedFileLinksMismatch = true;
+  });
+  const beforeMismatch = await workspaceState();
+  const changed = await page.evaluate(({scopeRevision, beforeMismatchOwner}) => window.grokbot.unifiedWorkspaceCommand({
+    spaceId:'personal', scopeRevision, action:'createTask', operationId:'file-link-revision-fixture-task', goal:'关联版本验收',
+    ownerBotRef:beforeMismatchOwner
+  }), {scopeRevision:beforeMismatch.scopeRevision, beforeMismatchOwner: {type:'BotInstanceRef',id:beforeMismatch.bots.find(x=>x.botId===bots[0].id).id}});
+  assert.equal(changed.ok, true, JSON.stringify(changed));
+  await goTo('bots');
+  await goTo('files');
+  await page.locator('.ouw-root-group [data-ouw-tree-item-kind="file"]').first().click();
+  await right.locator('.ouw-file-links-unavailable').waitFor({state:'visible'});
+  assert.equal(await right.locator('.ouw-exp-assoc-status.is-error').count(), 1);
+  assert.equal(await right.locator('[data-ouw-assoc-ref]').count(), 0);
+  assert.equal(await right.locator('[data-ouw-assoc-retry]').count(), 1);
+  await filePreview.waitFor({state:'visible'});
+  await screenshot('file-view-stale-links-1440');
+  await app.evaluate(() => { globalThis.__ownedFileLinksMismatch = false; });
+  await right.locator('[data-ouw-assoc-retry=file]').click();
+  await right.locator('.ouw-file-links-unavailable').waitFor({state:'hidden'});
+  await page.waitForFunction(() => document.querySelectorAll('#bot-associations-panel [data-ouw-assoc-section][data-state=empty]').length === 2);
+  pass('File association revision mismatch shows one notice and retry restores current links');
+
+  await picker.locator('summary').click();
+  await picker.locator('select').selectOption(fixture.firstTaskId);
+  await confirm.click();
+  await page.locator('[data-ouw-page-ref="WorkTask:' + fixture.firstTaskId + '"]').waitFor({state:'visible'});
+  const attached = await workspaceDetail({type:'WorkTask', id:fixture.firstTaskId});
+  const deliveries = attached.relations.filter(row => row.predicate === 'file_produced_by_task');
+  assert.equal(deliveries.length, 1);
+  assert.equal(deliveries[0].evidence.kind, 'manual_attestation');
+  await page.locator('.ouw-back-button').click();
+  await filePreview.waitFor({state:'visible'});
+  await right.locator('[data-ouw-assoc-ref="Thread:' + fixture.firstThreadId + '"]').waitFor({state:'visible'});
+  await screenshot('file-view-linked-task-1440');
+  pass('One confirmed deliverable returns a current task-session link for the same file revision');
 
   await goTo('bots');
   await page.waitForFunction(() => {

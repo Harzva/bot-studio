@@ -215,7 +215,11 @@ body[data-sidebar-navigation-mode='focused'] #sidebar .ouw-sidebar-list { displa
 /* The linked-perspectives experiment replaces the focused single-Bot rail with
    a real single-view list, so the focused layout must not hide that list. */
 #sidebar[data-navigation-mode='focused'][data-workspace-perspective-experiment='true'] .ouw-sidebar-list,
-body[data-sidebar-navigation-mode='focused'][data-workspace-perspective-experiment='true'] #sidebar .ouw-sidebar-list { display:flex!important; }
+body[data-sidebar-navigation-mode='focused'][data-workspace-perspective-experiment='true'] #sidebar .ouw-sidebar-list { display:block!important; }
+.ouw-files-list .ouw-section-heading { white-space:nowrap; }
+.ouw-files-list .ouw-root-group { min-inline-size:0; }
+.ouw-files-list .ouw-search-options { gap:4px; }
+.ouw-files-list .ouw-case-option { flex:0 0 100%; }
 #sidebar[data-navigation-mode='focused'] .ouw-nav-status:not(:empty),
 body[data-sidebar-navigation-mode='focused'] #sidebar .ouw-nav-status:not(:empty) { display:none; }
 
@@ -636,6 +640,12 @@ body[data-theme="dark"] .ouw-receipt-strip,body.dark .ouw-receipt-strip {
 .ouw-context-text { flex-basis:100%; max-height:200px; overflow:auto; padding:8px; border-radius:6px; color:var(--text,#36383d); background:var(--bg-side,#f4f4f6); white-space:pre-wrap; }
 .ouw-file-content { overflow:auto; max-height:calc(100vh - 235px); margin:0; padding:14px; border:1px solid var(--border-soft,var(--border,#e1e2e5)); border-radius:9px; color:var(--text,#27292d); background:var(--bg-panel,#fff); font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace; tab-size:2; white-space:pre; }
 .ouw-file-content[data-focus-line] { scroll-margin:30px; }
+.ouw-file-actions { display:flex; align-items:flex-start; flex-wrap:wrap; gap:6px 12px; }
+.ouw-file-actions > button { flex:0 0 auto; }
+.ouw-file-deliverable { min-inline-size:0; }
+.ouw-file-deliverable[open] { flex:1 1 280px; }
+.ouw-file-deliverable > summary { display:list-item; inline-size:fit-content; max-inline-size:100%; }
+.ouw-file-deliverable-form { max-inline-size:390px; margin:6px 0 0; }
 .ouw-composer-host { flex:0 0 auto; padding:6px clamp(14px,4vw,52px) 9px; }
 .ouw-composer-host[hidden] { display:none!important; }
 .ouw-composer { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; column-gap:8px; box-sizing:border-box; width:100%; max-width:960px; margin:0 auto; padding:6px 8px 6px 12px; border:1px solid var(--border-soft,var(--border,#dedfe3)); border-radius:var(--ob-composer-radius,24px); background:transparent; }

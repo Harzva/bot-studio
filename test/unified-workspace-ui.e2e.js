@@ -1446,6 +1446,9 @@ async function closeAndWaitForArchive() {
     assert.equal(await page.locator('.ouw-source-note').filter({ hasText: 'user-confirmed deliverable association' }).count(), 1);
     await shot('file-search-preview');
     check('File search and revision-checked preview use the actual file service and render source strictly as text');
+    assert.equal(await page.getByRole('button', { name: 'Confirm deliverable association', exact: true }).isVisible(), false);
+    await page.locator('.ouw-file-deliverable summary').click();
+    assert.equal(await page.getByRole('button', { name: 'Confirm deliverable association', exact: true }).isDisabled(), true);
     await page.locator('.ouw-page:not([hidden]) .ouw-field select').selectOption(String(createdTask.id));
     await page.getByRole('button', { name: 'Confirm deliverable association', exact: true }).click();
     await waitForPagePredicate(async ({ taskId }) => {
@@ -1676,14 +1679,14 @@ async function closeAndWaitForArchive() {
     await page.locator('.ouw-search-result').filter({ hasText: 'evidence.txt' }).click();
     await page.waitForFunction(marker => document.querySelector('.ouw-file-content')?.textContent.includes(marker), searchMarker);
     const composerOnPreview = await page.locator('.ouw-composer-input').evaluate(node => ({ value: node.value, start: node.selectionStart, end: node.selectionEnd, scrollTop: node.scrollTop }));
+    assert.equal(await page.locator('.ouw-composer-host').isVisible(), false, 'file preview has no message editor');
     assert.equal(composerOnPreview.value, workspaceInputState.value);
-    assert.equal(composerOnPreview.scrollTop, workspaceInputState.scrollTop);
     assert.equal(await page.locator('.ouw-composer-host').getAttribute('data-thread-id'), threadForIme);
     await page.locator('.ouw-back-button').click();
     await page.waitForFunction(() => document.querySelector('[data-ouw-title]')?.textContent === 'Continued workspace UI thread');
     assert.deepEqual(await page.locator('.ouw-composer-input').evaluate(node => ({ value: node.value, start: node.selectionStart, end: node.selectionEnd, scrollTop: node.scrollTop })), workspaceInputState);
     accept('NAV03-file-preview-return', { threadId: firstThread.id, previewFile: 'evidence.txt', draftPreserved: workspaceInputState });
-    check('A file preview opens above the existing thread composer and Back restores the same draft, selection, and scroll state');
+    check('The file preview hides the thread composer and Back restores the same draft, selection, and scroll state');
 
     await page.locator('.ouw-switcher-tab[data-ouw-view="bots"]').click();
     await expectView('bots');
