@@ -91,6 +91,7 @@ async function fixture(t, options = {}) {
       if (id === './src/sidebar-group-suggestions') return require('../src/sidebar-group-suggestions');
       if (id === './src/bot-service-chat-admission') return require('../src/bot-service-chat-admission');
       if (id === './src/bot-service-desktop-completion') return require('../src/bot-service-desktop-completion');
+      if (id === './src/local-delivery-tools') return require('../src/local-delivery-tools');
       assert.equal(id, './src/dsh-module');
       return { resolveDshNodeExecutable: () => process.execPath };
     },
@@ -323,7 +324,7 @@ test('actual API correction requires explicit stop and review, preserves input, 
   assert.equal(f.modelCalls[0].onDelta, undefined, 'chatOnce never installs an unguarded streaming delta callback');
   assert.equal(f.sandbox.desktopTurnCanPublish(oldController), true, 'refusal leaves the active task current');
   assert.equal(f.agentCalls[0].maxSteps, 8);
-  assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', 'feishu_phone_targets', 'feishu_phone_notify', 'app_connections_list', 'app_connection_call', 'outbound_deliver', 'outbound_status']);
+  assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, ...require('../src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', 'feishu_phone_targets', 'feishu_phone_notify', 'app_connections_list', 'app_connection_call', 'outbound_deliver', 'outbound_status']);
   assert.deepEqual(Object.keys(f.agentCalls[0].context.appConnections), ['listForBot', 'call'],
     'desktop routing exposes only the Bot-bound application operations');
   assert.equal(typeof f.agentCalls[0].deps.settingsDescribe, 'function');

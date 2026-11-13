@@ -29,6 +29,8 @@ function fixture(t, { primary, toolsEnabled, trusted }) {
   const sandbox = {
     fs, path, crypto, Buffer, process, console, AbortController, Set, Map,
     HARNESS_CODING_TOOL_NAMES, SETTINGS_TOOL_NAMES, apiRuntimeContext, toolLib, delegation, agentDriver,
+    require: id => { assert.equal(id, './src/local-delivery-tools'); return require('../src/local-delivery-tools'); },
+    localDeliveryDependency() {},
     currentState: { primaryBotId: primary ? bot.id : 'other', bots: [bot] },
     SUPERVISION_TOOLS: ['supervision_start', 'supervision_status', 'supervision_stop'],
     FEISHU_PHONE_TOOLS: ['feishu_phone_targets', 'feishu_phone_notify'],
@@ -95,6 +97,10 @@ for (const primary of [false, true]) for (const toolsEnabled of [false, true]) f
     const visible = toolLib.createToolPolicy({ ...options, callModel: async () => ({ content: 'unused' }) }).schemas.map(row => row.function.name);
     assert.equal(visible.includes('desktop_plugin'), trusted);
     for (const name of HARNESS_CODING_TOOL_NAMES) assert.equal(visible.includes(name), trusted);
+    for (const name of require('../src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES) {
+      assert(options.allowedTools.includes(name));
+      assert(!visible.includes(name), 'No workflow authority without a trusted dependency');
+    }
     if (!toolsEnabled) {
       assert.equal(options.maxSteps > 1, true, 'Ordinary API coding is an existing multi-step loop');
       assert.match(options.messages[0].content, /harness_read.*harness_write.*harness_bash/);

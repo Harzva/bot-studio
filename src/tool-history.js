@@ -16,7 +16,7 @@ function externalFields(value) {
 }
 
 // Keep decisions and identifiers, not tool payloads, screenshots or prompts.
-const OMIT = /token|secret|password|api.?key|authorization|credential|dataurl|content|instruction|persona|profile|^text$|^value$|^promptText$|^json$/i;
+const OMIT = /token|secret|password|api.?key|authorization|credential|dataurl|content|instruction|persona|profile|^text$|^value$|^promptText$|^json$|^internalNote$|^rule$|^publicDraft$/i;
 function cleanArgs(value, depth = 0) {
   if (depth > 3) return '[省略]';
   if (Array.isArray(value)) return value.slice(0, 20).map(v => cleanArgs(v, depth + 1));

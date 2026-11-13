@@ -100,6 +100,7 @@ const TOOLS = [
   ...createSettingsTools({ RISK, failure }),
   ...createDshHubTools({ RISK, failure }),
   ...createOutboundDeliveryTools(),
+  ...require('./local-delivery-tools').createLocalDeliveryTools({ RISK, failure }),
   ...require('./superterminal-tools').createSuperterminalTools({ RISK, failure }),
   ...require('./harness-coding-tools').createHarnessCodingTools({ RISK, failure }),
   ...require('./desktop-plugin-contributions').createDesktopPluginTools({ RISK, failure }),
@@ -1662,6 +1663,7 @@ function publicArgs(name, args, secrets) {
   // The unified adapter transports JSON as text for CLI/ACP schema parity.
   // Never persist that payload (credentials, files or private configuration).
   if (name === 'terminal_manage') return { operation: args.operation, json: '[终端参数未保存]' };
+  if (name === 'workflow_prepare') return { action: args.action, workflowId: args.workflowId, revision: args.revision };
   if (name === 'harness_write') return { file_path: args.file_path, content: '[内容未保存]' };
   if (name === 'settings_manage') return { actionId: typeof args.actionId === 'string' ? args.actionId.slice(0, 200) : '', json: '[内容未保存]' };
   const safe = name.startsWith('browser_') ? publicBrowserData(args) : args;
@@ -1787,6 +1789,7 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
     if (tool.name === 'mac_computer') return typeof deps.macComputerInvoke === 'function';
     if (tool.name === 'cua_computer') return typeof deps.cuaComputerInvoke === 'function';
     if (tool.name === 'app_use') return typeof deps.appUseInvoke === 'function';
+    if (require('./local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES.includes(tool.name)) return typeof deps.localDeliveryInvoke === 'function';
     if (tool.name === 'desktop_plugin') return typeof deps.desktopPluginInvoke === 'function';
     if (DSH_HUB_TOOL_NAMES.includes(tool.name)) return typeof deps.dshHubInvoke === 'function';
     if (require('./harness-coding-tools').HARNESS_CODING_TOOL_NAMES.includes(tool.name)) return typeof deps.harnessInvoke === 'function';
@@ -2175,7 +2178,7 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
       }
       calls.push({ id: callId, name, ok: outcome.ok, code: outcome.code || '', args: publicValue(publicArgs(name, args, secrets)), summary: publicText(scrubSecrets(summary, secrets)), actionApplied: !!(outcome.data && outcome.data.actionApplied) });
       const hostEvidence = recordEvidence(callId, name, outcome);
-      emit({ type: 'result', id: callId, name, ...(approvalId ? { approvalId } : {}), ...executionMetadata(outcome.data), ok: outcome.ok, code: outcome.code || '', error: outcome.ok ? '' : outcome.error, actionApplied: !!(outcome.data && outcome.data.actionApplied), requiresObservation: !!(outcome.data && outcome.data.requiresObservation), data: redact(outcome.data) });
+      emit({ type: 'result', id: callId, name, ...(approvalId ? { approvalId } : {}), ...executionMetadata(outcome.data), ok: outcome.ok, code: outcome.code || '', error: outcome.ok ? '' : outcome.error, actionApplied: !!(outcome.data && outcome.data.actionApplied), requiresObservation: !!(outcome.data && outcome.data.requiresObservation), data: name === 'workflow_preview' ? undefined : redact(outcome.data) });
       if (screenInput && outcome.ok && typeof o.afterAction === 'function') {
         try {
           const completion = await bounded(signal => o.afterAction({ signal }), o.signal, 5000, '核查任务完成条件', o.trackDependency);

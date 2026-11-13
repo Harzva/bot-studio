@@ -547,6 +547,7 @@ const ownerSettingHandlers = new Map();
 let meetingServicePromise = null;
 let temporaryBotPages = null;
 let meetingScheduleServicePromise = null;
+let localDeliveryServicePromise, localDeliveryTimer, localDeliveryTick;
 let meetingScheduleTimer = null;
 let meetingScheduleTickPending = false;
 let board = null;
@@ -1725,6 +1726,10 @@ function settingsDependencies(botId, scope, hostContext) {
     await hostContext.guard?.(); assertAllowed();
     return result;
   } };
+  if (typeof localDeliveryDependency === 'function' && hostContext.localDelivery === true) {
+    const invoke = localDeliveryDependency(botId, scope, hostContext);
+    if (invoke) dependencies.localDeliveryInvoke = invoke;
+  }
   dependencies.terminalInvoke = require('./src/superterminal-tools').createSuperterminalDependency({
     host: superterminalHost, scope: () => superterminalScope(botId, scope),
     isPrimary: () => primaryIdentity(currentState).primaryBotId === botId,
@@ -2547,6 +2552,89 @@ function restoreMeetingSchedules() {
   // model activity at startup. Existing plans recover before the timer starts.
   const file = path.join(app.getPath('userData'), 'meeting-schedules', MEETING_SCHEDULE_FILE);
   if (fs.existsSync(file)) Promise.resolve().then(getMeetingScheduleService).catch(reportMeetingScheduleError);
+}
+
+function localDeliveryHome() { return path.join(app.getPath('userData'), 'local-delivery-workflows'); }
+
+function eligibleLocalDeliveryBot(id) {
+  if (!validBotId(id)) return null;
+  const matches = currentState.bots.filter(bot => bot.id === id);
+  const bot = matches.length === 1 ? matches[0] : null;
+  return bot && !bot.agent?.id && !bot.workspaceBinding && !bot.nodeHostId && !bot.nodeId &&
+    (!bot.executionLocation || bot.executionLocation === 'local') && !isNodeBot(id) ? bot : null;
+}
+
+function stopLocalDeliveryTimer() {
+  if (localDeliveryTimer) clearInterval(localDeliveryTimer);
+  localDeliveryTimer = null;
+}
+
+function localDeliveryUnavailable(error) {
+  stopLocalDeliveryTimer();
+  console.warn('本地交付暂不可用：' + (/^[A-Z_0-9]{1,80}$/.test(error?.code || '') ? error.code : 'LOCAL_DELIVERY_UNAVAILABLE'));
+}
+
+function refreshLocalDeliveryTimer(service) {
+  if (executionClosing || !service.pending().length) { stopLocalDeliveryTimer(); return; }
+  if (localDeliveryTimer) return;
+  localDeliveryTimer = setInterval(() => {
+    if (executionClosing || localDeliveryTick) return;
+    localDeliveryTick = Promise.resolve().then(() => {
+      if (!executionClosing) return service.tick();
+    }).then(() => refreshLocalDeliveryTimer(service)).catch(localDeliveryUnavailable)
+      .finally(() => { localDeliveryTick = null; });
+  }, 1000);
+  localDeliveryTimer.unref();
+}
+
+function getLocalDeliveryService() {
+  assertExecutionOpen();
+  if (!localDeliveryServicePromise) {
+    localDeliveryServicePromise = require('./src/local-delivery-workflows').openLocalDeliveryWorkflows({
+      home: localDeliveryHome()
+    }).then(service => {
+      refreshLocalDeliveryTimer(service);
+      return service;
+    });
+  }
+  return localDeliveryServicePromise;
+}
+
+function restoreLocalDeliveryWorkflows() {
+  if (fs.existsSync(localDeliveryHome())) Promise.resolve().then(getLocalDeliveryService).catch(localDeliveryUnavailable);
+}
+
+async function closeLocalDeliveryWorkflows() {
+  stopLocalDeliveryTimer();
+  await localDeliveryTick;
+  if (localDeliveryServicePromise) await localDeliveryServicePromise.then(service => service.close(), () => undefined);
+}
+
+function localDeliveryDependency(botId, scope, hostContext) {
+  const initialBot = eligibleLocalDeliveryBot(botId);
+  if (!initialBot || scope.spaceId || (scope.mode && scope.mode !== 'private')) return;
+  return async (args, context) => {
+    const guard = async () => {
+      assertExecutionOpen();
+      toolLib.checkAbort(hostContext.signal); toolLib.checkAbort(context?.signal);
+      await hostContext.guard?.();
+      assertExecutionOpen();
+      toolLib.checkAbort(hostContext.signal); toolLib.checkAbort(context?.signal);
+      const actor = eligibleLocalDeliveryBot(botId);
+      if (!actor || actor.createdAt !== initialBot.createdAt || context?.botId !== botId || context?.runId !== hostContext.runId) {
+        throw Object.assign(new Error('当前本地 Bot 身份已变化。'), { code: 'LOCAL_DELIVERY_IDENTITY_CHANGED' });
+      }
+      if (args.action === 'schedule' && (!eligibleLocalDeliveryBot(args.reviewerBotId) || args.reviewerBotId === botId)) {
+        throw Object.assign(new Error('请选择另一个现有的本机 API Bot 验收。'), { code: 'LOCAL_DELIVERY_REVIEWER_INVALID' });
+      }
+    };
+    await guard();
+    const service = await getLocalDeliveryService();
+    await guard();
+    const result = await service.invoke(botId, args);
+    refreshLocalDeliveryTimer(service);
+    return result;
+  };
 }
 
 function syncChannels(bots) {
@@ -3592,8 +3680,8 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
       ...(run.parentRunId ? { parentRunId: run.parentRunId, parentTaskId: run.parentTaskId, dispatchApprovalId: run.dispatchApprovalId } : {}) },
     actionAuthority,
     afterAction: ({ signal: operationSignal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations, assertScope, signal: operationSignal, trackDependency }),
-    allowedTools: selfOnly ? [...delegation.BROWSER_TOOLS, ...(run.nativeBrowser ? ['app_observe'] : [])] : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES,...(typeof HARNESS_CODING_TOOL_NAMES !== 'undefined' ? HARNESS_CODING_TOOL_NAMES : []),'app_observe','terminal_manage','desktop_plugin','mac_computer','app_use','phone_observe','phone_act',...FEISHU_PHONE_TOOLS,...APP_CONNECTION_TOOLS] : toolLib.TOOLS.filter(tool=>(tool.name === 'desktop_plugin' || !tool.name.startsWith('desktop_'))&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
-    deps: { ...(!selfOnly ? { ...appObservationDeps(run.botId, { signal, guard }), ...androidPhoneDeps(run.botId, { runId: run.id, signal, guard }), ...settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run }) } : run.nativeBrowser ? appObservationDeps(run.botId, { signal, guard, browserOnly: true }) : {}), ...fileDeps },
+    allowedTools: selfOnly ? [...delegation.BROWSER_TOOLS, ...(run.nativeBrowser ? ['app_observe'] : [])] : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES,...(typeof HARNESS_CODING_TOOL_NAMES !== 'undefined' ? HARNESS_CODING_TOOL_NAMES : []),...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []),'app_observe','terminal_manage','desktop_plugin','mac_computer','app_use','phone_observe','phone_act',...FEISHU_PHONE_TOOLS,...APP_CONNECTION_TOOLS] : toolLib.TOOLS.filter(tool=>(tool.name === 'desktop_plugin' || !tool.name.startsWith('desktop_'))&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
+    deps: { ...(!selfOnly ? { ...appObservationDeps(run.botId, { signal, guard }), ...androidPhoneDeps(run.botId, { runId: run.id, signal, guard }), ...settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run, localDelivery: !run.sourceTaskId && !run.parentTaskId }) } : run.nativeBrowser ? appObservationDeps(run.botId, { signal, guard, browserOnly: true }) : {}), ...fileDeps },
     approve: request => requestToolPermission(request, run, request.signal || signal, () => {
       guard(); toolLib.checkAbort(signal);
       if (request.name.startsWith('screen_') || request.name.startsWith('browser_')) assertScope(request.args.botId);
@@ -5050,10 +5138,10 @@ function launchDesktopChat(event, r, bot, turn) {
         settingsGuard();
         const out = await executionHost.runAgentTask({
           botId: bot.id, context: { botId: bot.id, runId: streamId, feishuPhone: feishuPhoneForBot(bot.id) },
-          allowedTools: [...SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || []), ...(hubRun ? DSH_HUB_TOOL_NAMES : [])], maxSteps: desktopPluginHost?.computer?.status().enabled ? 32 : 8, beforeModel: settingsGuard,
+          allowedTools: [...SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, ...require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || []), ...(hubRun ? DSH_HUB_TOOL_NAMES : [])], maxSteps: desktopPluginHost?.computer?.status().enabled ? 32 : 8, beforeModel: settingsGuard,
           maxImages: r.appRecordingHistory?.length ? 6 : undefined,
           appRecordingTimeoutMs: 180000,
-          deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...androidPhoneDeps(bot.id, { runId: streamId, signal: controller.signal, guard: settingsGuard }), ...appDemoDependencies(demoTurn), ...(hubRun ? { dshHubInvoke: hubRun.invoke } : {}) },
+          deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun, localDelivery: true }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...androidPhoneDeps(bot.id, { runId: streamId, signal: controller.signal, guard: settingsGuard }), ...appDemoDependencies(demoTurn), ...(hubRun ? { dshHubInvoke: hubRun.invoke } : {}) },
           ...(hubRun ? { dshPluginFlow: hubRun.flow } : {}),
           approve: request => requestToolPermission(request, settingsRun, request.signal || controller.signal, settingsGuard),
           onEvent: event => settingsToolEvent(event, { botId: bot.id, runId: streamId }),
@@ -5999,6 +6087,7 @@ function profileImportPlan(bundle, useImportedPrimary) {
 async function blockProfileWrites() {
   profileWriteBlocked = true;
   executionClosing = true;
+  await closeLocalDeliveryWorkflows();
   replySpeechHost?.stop();
   const hardwareCleanup = require('./src/hardware-runtime').settleHardwareCleanup([
     () => hardwareInputModes?.close(), () => hardwareRuntime?.close(), () => mobileWebManager?.close()]).then(() => voiceSpeechProvider?.close());
@@ -10288,6 +10377,7 @@ app.whenReady().then(async () => {
       decision: event.phase, args: { target: event.target, botId: event.botId, spaceId: event.spaceId, fields: event.fields, expectedRevision: event.expectedRevision } })
   });
   restoreMeetingSchedules();
+  restoreLocalDeliveryWorkflows();
   if (fs.existsSync(path.join(app.getPath('userData'), 'unified-workspace', 'workspace.db'))) {
     getProjectWatchDesktop().restore().catch(error => console.warn('工程关注恢复：' + (error.code || 'WATCH_FAILED')));
   }
@@ -10340,6 +10430,7 @@ app.on('before-quit', (event) => {
   const replySpeechCleanup = replySpeechHost?.dispose();
   replySpeechCleanup?.catch(() => {});
   stopMeetingScheduleTimer();
+  stopLocalDeliveryTimer();
   projectWatchDesktop?.close();
   if (desktopCompanion) desktopCompanion.dispose();
   const hardwareCleanup = require('./src/hardware-runtime').settleHardwareCleanup([
@@ -10441,7 +10532,7 @@ app.on('before-quit', (event) => {
     })();
     const cleanup = [healthProbeCleanup, replySpeechCleanup, hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), cliBridge && cliBridge.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(),
-      closeCodexWarmRuntime(),
+      closeCodexWarmRuntime(), closeLocalDeliveryWorkflows(),
       platformAccountClient && platformAccountClient.close(), nodeRouteManager && nodeRouteManager.close(),personalOwnerServicesHost && personalOwnerServicesHost.close(), credentialBrokerHost && credentialBrokerHost.close(), credentialBrokerTunnel && credentialBrokerTunnel.close(),
       multiCodexHomeManager ? multiCodexHomeManager.close() : codexHomeRuntime?.closeAll(),
       agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnectAll(),
