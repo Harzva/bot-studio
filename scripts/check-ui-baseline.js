@@ -55,10 +55,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Model source preview: full renderer, light/dark, 74 options and save/cancel/busy checks.
 // Harvis workbench: scoped rail and shortcut review in the candidate; packaged acceptance remains separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-1.0.33-feishu-manual-closeout",
-  "uiSourceCommit": "459e61f28511485ab03026b9784a10eef92b460c",
-  "kernelSourceCommit": "459e61f28511485ab03026b9784a10eef92b460c",
-  "installedSourceSha256": "ae080c18c3f94a7cb86ce302b6dee34c729af8e26fb5508f68011e17faee669d"
+  "id": "openbot-1.0.33-feishu-workbench-review",
+  "uiSourceCommit": "3c5f3992fbb164fb73bddcd0d959239990965766",
+  "kernelSourceCommit": "3c5f3992fbb164fb73bddcd0d959239990965766",
+  "installedSourceSha256": "f6aea250efca6fc35bae9cb0b03c47bf34f97233791fdd5afa9e24cebd764b8d"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared

@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "openbot-1.0.33-feishu-manual-closeout",
-  "uiSourceCommit": "459e61f28511485ab03026b9784a10eef92b460c",
-  "kernelSourceCommit": "459e61f28511485ab03026b9784a10eef92b460c",
-  "installedSourceSha256": "ae080c18c3f94a7cb86ce302b6dee34c729af8e26fb5508f68011e17faee669d",
+  "id": "openbot-1.0.33-feishu-workbench-review",
+  "uiSourceCommit": "3c5f3992fbb164fb73bddcd0d959239990965766",
+  "kernelSourceCommit": "3c5f3992fbb164fb73bddcd0d959239990965766",
+  "installedSourceSha256": "f6aea250efca6fc35bae9cb0b03c47bf34f97233791fdd5afa9e24cebd764b8d",
   "files": {
     "renderer/openbot-executor-assets.js": "113e618abae41e6620587209536bca1e211f085a523f49bce68552a7a1c2843f",
     "renderer/openbot-shortcuts.js": "4ffbee8810a27a5784fbdafe5261a280f680a8494ca8320c86a138890a6075d3",
@@ -534,8 +534,8 @@
     "vendor/dsh-fish-hub/package.json": "84cd39c212ae91ba08ad58eae8c43ced5ac3d43de23e16740a994d5739346514",
     "renderer/openbot-bot-workbench-pane.css": "23d4fc52f9d369272e543db60b8dc1d6ae00b8c985b6726e64f30b42c38806ec",
     "renderer/openbot-bot-workbench-pane.js": "8b145f65a45f5d5486e415b7041e1eba3e8f7675bcf16882297deb50f2932b20",
-    "renderer/openbot-knowledge.js": "b79ea7e4e5b8794b77762875209cc19cd7ecb0c9766a628716e6da3381882b6d",
-    "renderer/openbot-knowledge.css": "13e8759979e2498a781b1f4698837bdc0e6e5409cf2ce6aabf69f4490bd08696"
+    "renderer/openbot-knowledge.js": "6fe519b3e9493c803b7590cde9acc39aa0480e5f57cbe7a52d1d53b2040be3ed",
+    "renderer/openbot-knowledge.css": "b7d6e04bd2c8ca0470ef53b202df1c2f8a5eb0f03ccb8b39018facd608b17bf0"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
