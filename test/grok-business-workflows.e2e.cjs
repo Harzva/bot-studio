@@ -45,7 +45,7 @@ function respond(res, message) {
 }
 
 async function launch() {
-  app = await _electron.launch({ executablePath: require('electron'), args: [root, '--use-mock-keychain'], cwd: root,
+  app = await _electron.launch({ executablePath: require('electron'), args: [root, '--use-mock-keychain', '--disable-features=DeclarativePerformanceObserver'], cwd: root,
     env: { HOME: home, USERPROFILE: home, TMPDIR: scratch, OPENBOT_USERDATA: profile, TZ: 'Asia/Shanghai',
       CODEX_HOME: path.join(home, 'codex'), XDG_CONFIG_HOME: path.join(home, 'config'), XDG_DATA_HOME: path.join(home, 'share'),
       PATH: [path.dirname(fs.realpathSync(process.execPath)), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'),
