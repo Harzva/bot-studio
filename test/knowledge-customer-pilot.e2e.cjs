@@ -271,11 +271,10 @@ async function closeCustomer() {
   }
 }
 async function selectCustomerThread() {
-  const row = pilot().locator('button[data-customer-thread]').first();
+  const row = pilot().locator('[data-customer-conversation]').first();
   await row.waitFor({ state: 'visible' });
-  const threadId = await row.getAttribute('data-customer-thread');
+  const threadId = await row.getAttribute('data-customer-conversation');
   assert(threadId);
-  await row.click();
   return threadId;
 }
 
@@ -347,13 +346,17 @@ async function selectCustomerThread() {
     assert.equal(await library().getByText(/知识库操作未完成|Could not update knowledge/).count(), 0);
     await submitChat(pinText);
     await pinned().waitFor({ state: 'visible' });
+    assert.equal(await pinned().locator('img').getAttribute('src'),'assets/app-logos/feishu.png');
     const pin = (await shortcutState(BOT_A)).items.find(item => item.kind === 'feature' && item.target === feature);
     assert(pin, 'chat request created the real typed feature pin');
     assert.deepEqual((await shortcutState(BOT_B)).items, []);
     assert.equal((await observe()).sends.length, 0);
     pass('Human request to Bot adds a typed shortcut only to that Bot without sending');
     await openCustomer();
-    await pilot().locator('button[data-customer-thread]').first().waitFor({ state: 'visible' });
+    const mark = pilot().locator('.ob-feishu-mark');
+    await mark.waitFor({ state: 'visible' });
+    await until(() => mark.evaluate(img => img.complete && img.naturalWidth > 0),'bundled Feishu brand loaded');
+    await selectCustomerThread();
     await until(async () => !(await pilot().getAttribute('aria-busy')), 'initial customer thread detail ready');
     await pilot().locator('[data-customer-action=sync]').click();
     const threadId = await selectCustomerThread();
@@ -369,11 +372,15 @@ async function selectCustomerThread() {
     assert.equal((await observe()).sends.length, 0);
     await pilot().locator('[data-customer-action=draft]').click();
     const draft = await until(async () => (await customer('detail', { threadId })).draft, 'saved Bot draft');
+    assert.equal(draft.origin,'model');
+    assert(draft.sources.some(ref=>ref.title===sharedTitle) && draft.sources.some(ref=>ref.title===scriptTitle));
     const forged = await route('customerPilot', { ...scope, action: 'send', botId: BOT_A.id,
       threadId, draftId: draft.id, expectedRevision: draft.revision - 1, text: draft.text });
     assert.equal(forged.ok, false, 'stale revision must fail before invoking confirmation');
     assert.equal((await observe()).confirms.length, 0);
     assert.equal((await observe()).sends.length, 0, 'drafting itself must not dispatch');
+    await pilot().locator('.ob-feishu-sources summary').click();
+    await pilot().locator('.ob-feishu-sources').getByText(sharedTitle,{exact:false}).waitFor();
     await screenshot('customer-draft-before-send-1440');
     pass('Customer, imported human reply and Bot draft use the same conversation; zero outbound before approval', { threadId });
 
@@ -402,6 +409,7 @@ async function selectCustomerThread() {
     assert(persisted.messages.some(message => message.actor === 'human'));
     assert(!persisted.messages.some(message => /delivered/i.test(message.state)), 'preview response is not delivery evidence');
     await pilot().locator('li[data-customer-actor=bot]').filter({ hasText: draft.text }).waitFor({ state: 'visible' });
+    assert.match(await pilot().locator('li[data-customer-actor=bot]').innerText(),/未发到飞书|Not sent to Feishu/);
     await screenshot('customer-reply-original-1440');
     await resizeForNarrowPreview();
     await screenshot('customer-reply-original-dark-980');
@@ -415,7 +423,7 @@ async function selectCustomerThread() {
     await openRail();
     assert((await shortcutState(BOT_A)).items.some(item => item.id === pin.id));
     await openCustomer();
-    await pilot().locator('button[data-customer-thread="' + threadId + '"]').click();
+    assert.equal(await selectCustomerThread(),threadId);
     await until(async () => !(await pilot().getAttribute('aria-busy')), 'restored customer thread detail ready');
     const reloaded = await customer('detail', { threadId });
     assert.equal(reloaded.messages.length, persisted.messages.length);

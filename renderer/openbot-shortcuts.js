@@ -48,6 +48,10 @@
         var row=node('li',undefined,'bot-shortcut-row');
         var open=button('', 'open:'+item.id,function(){invoke('openBotShortcut',{id:item.id},'open:'+item.id);});open.className='bot-shortcut-open';open.title=item.kind==='feature'?item.label:item.target;
         var kind=node('span',item.kind==='feature'?tr('功能','APP'):item.kind==='url'?tr('网页','WEB'):/\.html?$/i.test(item.target)?'HTML':tr('文件','FILE'),'bot-shortcut-kind');kind.setAttribute('aria-hidden','true');
+        if(item.kind==='feature'&&item.target==='feishu-customer-service'){
+          kind=node('img',undefined,'ob-feishu-shortcut-mark');
+          kind.src='assets/app-logos/feishu.png';kind.alt='';kind.width=16;kind.height=16;
+        }
         var label=node('span',item.label,'bot-shortcut-label');open.append(kind,label);
         var edit=button(tr('改名','Rename'),'rename:'+item.id,function(){showForm('rename',item,'rename:'+item.id);});edit.className='bot-shortcut-action';edit.setAttribute('aria-label',tr('改名：','Rename: ')+item.label);
         var remove=button('×','remove:'+item.id,function(){invoke('removeBotShortcut',{id:item.id},'add-file');});remove.className='bot-shortcut-action';remove.title=tr('移除快捷方式','Remove shortcut');remove.setAttribute('aria-label',tr('移除快捷方式：','Remove shortcut: ')+item.label);

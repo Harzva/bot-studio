@@ -10,7 +10,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 
-const ACTIONS = new Set(['list', 'detail', 'sync', 'draft', 'send', 'takeover']);
+const ACTIONS = new Set(['list', 'detail', 'sync', 'draft', 'send', 'takeover', 'resolve-send']);
 const ACTORS = new Set(['customer', 'human', 'bot', 'system']);
 const MODES = new Set(['live', 'preview']);
 const THREAD_LABEL = '飞书客户会话';
@@ -18,6 +18,8 @@ const MAX_ID = 200;
 const MAX_TEXT = 100_000;
 const MAX_AUTHOR = 200;
 const MAX_MESSAGES = 5_000;
+const RESOLUTIONS = new Set(['sent', 'not-sent']);
+const LIVE_HISTORY_MS = 7 * 24 * 60 * 60 * 1000;
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS threads (
@@ -52,6 +54,11 @@ const SCHEMA = `
   );
   CREATE UNIQUE INDEX IF NOT EXISTS messages_external ON messages(thread_id, external_id) WHERE external_id IS NOT NULL;
   CREATE INDEX IF NOT EXISTS messages_thread ON messages(thread_id, at, seq);
+  CREATE TABLE IF NOT EXISTS message_retractions (
+    thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    external_id TEXT NOT NULL,
+    PRIMARY KEY(thread_id, external_id)
+  );
   CREATE TABLE IF NOT EXISTS drafts (
     thread_id TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
     id TEXT NOT NULL UNIQUE,
@@ -158,6 +165,7 @@ const INPUT_KEYS = {
   draft: ['action', 'threadId'],
   send: ['action', 'threadId', 'draftId', 'expectedRevision', 'text'],
   takeover: ['action', 'threadId', 'expectedRevision'],
+  'resolve-send': ['action', 'threadId', 'messageId', 'expectedRevision', 'outcome'],
 };
 
 function parseAction(value) {
@@ -178,18 +186,27 @@ function parseInput(value, action) {
     input.expectedRevision = revisionValue(value.expectedRevision);
     input.text = textValue(value.text, 'text', MAX_TEXT, false);
   }
-  if (action === 'takeover') {
+  if (action === 'takeover' || action === 'resolve-send') {
     input.threadId = idValue(value.threadId, 'threadId');
     input.expectedRevision = revisionValue(value.expectedRevision);
+  }
+  if (action === 'resolve-send') {
+    input.messageId = idValue(value.messageId, 'messageId');
+    input.outcome = oneOf(value.outcome, RESOLUTIONS, 'outcome');
   }
   return input;
 }
 
 function normalizeTransportMessage(value, configuration) {
+  if (value?.retracted === true) {
+    exactObject(value, ['id', 'chatId', 'retracted'], 'retraction', 'INVALID_TRANSPORT');
+    if (value.chatId !== configuration.chatId) fail('INVALID_TRANSPORT', 'Transport returned a retraction from another conversation.');
+    return { id:idValue(value.id, 'transport message id'), retracted:true };
+  }
   exactObjectOptional(
     value,
     ['id', 'chatId', 'actor', 'text', 'at'],
-    ['author'],
+    ['author', 'updatedAt'],
     'transport message',
     'INVALID_TRANSPORT',
   );
@@ -206,11 +223,11 @@ function normalizeTransportMessage(value, configuration) {
   if (Object.prototype.hasOwnProperty.call(value, 'author')) {
     message.author = textValue(value.author, 'transport message author', MAX_AUTHOR, false);
   }
+  if (Object.prototype.hasOwnProperty.call(value, 'updatedAt')) {
+    message.updatedAt = timestampValue(value.updatedAt, 'transport message updatedAt');
+    if (message.updatedAt < message.at) fail('INVALID_TRANSPORT', 'Transport returned an invalid message revision.');
+  }
   return message;
-}
-
-function threadView(row) {
-  return { id: row.id, label: row.label, status: row.status, revision: row.revision };
 }
 
 function messageView(row) {
@@ -220,7 +237,20 @@ function messageView(row) {
 }
 
 function draftView(row) {
-  return row ? { id: row.id, text: row.text, revision: row.revision } : null;
+  if (!row) return null;
+  const view = { id:row.id,text:row.text,revision:row.revision };
+  try {
+    const basis = JSON.parse(row.basis);
+    if (basis?.origin === 'model' || basis?.origin === 'template') view.origin = basis.origin;
+    if (Array.isArray(basis?.documents)) {
+      const sources = basis.documents.slice(0, 12)
+        .filter(ref => typeof ref?.title === 'string' && ref.title.trim() && ref.title.length <= 200 &&
+          ['knowledge', 'script'].includes(ref.kind) && Number.isSafeInteger(ref.revision) && ref.revision > 0)
+        .map(({title,kind,revision}) => ({title,kind,revision}));
+      if (sources.length) view.sources = sources;
+    }
+  } catch { /* Historical drafts may not contain a projection basis. */ }
+  return view;
 }
 
 function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft, now = Date.now } = {}) {
@@ -252,13 +282,13 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
     db.exec('PRAGMA synchronous = FULL;');
     db.exec('PRAGMA foreign_keys = ON;');
     const version = db.prepare('PRAGMA user_version').get().user_version;
-    if (version > 1) fail('UNSUPPORTED_SCHEMA', 'Unsupported Feishu pilot schema.');
-    if (version === 0) {
-    db.exec(SCHEMA);
-    if (!db.prepare('PRAGMA table_info(drafts)').all().some(column => column.name === 'basis')) {
-      db.exec('ALTER TABLE drafts ADD COLUMN basis TEXT');
-    }
-      db.exec('PRAGMA user_version = 1;');
+    if (version > 2) fail('UNSUPPORTED_SCHEMA', 'Unsupported Feishu pilot schema.');
+    if (version < 2) {
+      db.exec('BEGIN IMMEDIATE;');
+      db.exec(SCHEMA);
+      if (!db.prepare('PRAGMA table_info(drafts)').all().some(column => column.name === 'basis')) db.exec('ALTER TABLE drafts ADD COLUMN basis TEXT');
+      if (!db.prepare('PRAGMA table_info(messages)').all().some(column => column.name === 'source_at')) db.exec('ALTER TABLE messages ADD COLUMN source_at INTEGER');
+      db.exec('PRAGMA user_version = 2; COMMIT;');
     }
   } catch (error) {
     try { db.close(); } catch { /* already closed */ }
@@ -367,15 +397,35 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
     return db.prepare('SELECT id, text, revision, basis FROM drafts WHERE thread_id=?').get(threadId);
   }
 
-  function latestAnchor(threadId) {
-    const customer = db.prepare(`SELECT external_id FROM messages
-      WHERE thread_id=? AND direction='in' AND actor='customer' AND external_id IS NOT NULL
-      ORDER BY at DESC, seq DESC LIMIT 1`).get(threadId);
-    if (customer) return customer.external_id;
-    const any = db.prepare(`SELECT external_id FROM messages
-      WHERE thread_id=? AND direction='in' AND external_id IS NOT NULL
-      ORDER BY at DESC, seq DESC LIMIT 1`).get(threadId);
-    return any ? any.external_id : null;
+  function sendBlock(threadId) {
+    // A credential/policy edit creates a new binding revision, but must not
+    // permit another send to the same original Feishu conversation.
+    return db.prepare(`SELECT m.state,m.thread_id FROM threads current
+      JOIN threads related ON related.space_id=current.space_id AND related.bot_id=current.bot_id AND related.chat_id=current.chat_id
+      JOIN messages m ON m.thread_id=related.id
+      WHERE current.id=? AND m.direction='out' AND m.state IN ('unknown','sending')
+      ORDER BY m.state='unknown' DESC,m.thread_id=current.id DESC,m.seq ASC LIMIT 1`).get(threadId);
+  }
+
+  function threadView(row) {
+    const block = sendBlock(row.id);
+    return { id:row.id,label:row.label,status:row.status,revision:row.revision,
+      ...(block ? {sendBlocked:block.state,...(block.thread_id!==row.id ? {sendBlockNeedsOriginalBinding:true} : {})} : {}) };
+  }
+
+  function requireClearSendLane(threadId) {
+    const blocked = sendBlock(threadId);
+    if (blocked?.state === 'unknown') fail('FEISHU_PILOT_SEND_UNCERTAIN', blocked.thread_id!==threadId
+      ? '上一条回复属于同一会话的原连接版本。请回到原连接核对后再继续。'
+      : '上一条回复的结果未知。请先在飞书核对原消息，再记录核查结果。');
+    if (blocked?.state === 'sending') fail('FEISHU_PILOT_SEND_BUSY', '已有回复正在发送，请等待回执。');
+  }
+
+  function latestAnchor(threadId, configuration) {
+    const min = configuration.mode === 'live' ? timestamp() - LIVE_HISTORY_MS : 0;
+    return db.prepare(`SELECT external_id,text FROM messages
+      WHERE thread_id=? AND direction='in' AND actor='customer' AND state='received' AND external_id IS NOT NULL AND at>=?
+      ORDER BY at DESC, seq DESC LIMIT 1`).get(threadId,min);
   }
 
   function list(scope, configuration) {
@@ -397,7 +447,8 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
     let raw;
     try {
       raw = await transport.list({ configuration: { ...configuration } });
-    } catch {
+    } catch (error) {
+      if (/^FEISHU_PILOT_(?:HISTORY_(?:CURSOR|LIMIT)|READ|SCOPE|STALE)$/.test(error?.code || '')) throw error;
       fail('TRANSPORT_ERROR', 'Feishu transport read failed.');
     }
     if (!Array.isArray(raw) || raw.length > MAX_MESSAGES) fail('INVALID_TRANSPORT', 'Invalid transport list.');
@@ -409,14 +460,44 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
       const ts = timestamp();
       const insert = db.prepare(`INSERT INTO messages(
         id, thread_id, external_id, direction, actor, text, state, at, author,
-        draft_id, operation_id, created_at, updated_at
-      ) VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL,?,?)`);
+        draft_id, operation_id, created_at, updated_at, source_at
+      ) VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL,?,?,?)`);
+      const find = db.prepare('SELECT id, actor, direction, state, text, at, source_at FROM messages WHERE thread_id=? AND external_id=?');
+      const redact = db.prepare("UPDATE messages SET state='retracted', text='', updated_at=? WHERE id=?");
+      const edit = db.prepare("UPDATE messages SET text=?, source_at=?, updated_at=? WHERE id=?");
+      const recordRetraction = db.prepare('INSERT OR IGNORE INTO message_retractions(thread_id,external_id) VALUES(?,?)');
+      const retracted = db.prepare('SELECT 1 FROM message_retractions WHERE thread_id=? AND external_id=?');
       let added = 0;
+      let updated = 0;
       let meaningful = false;
+      // Reconcile positive evidence only. A missing row is never considered
+      // deleted, and a stale page cannot reintroduce withdrawn content.
+      const tombstones = new Set(messages.filter(row => row.retracted).map(row => row.id));
+      for (const id of tombstones) recordRetraction.run(thread.id,id);
       for (const message of messages) {
-        const existing = db.prepare('SELECT 1 AS found FROM messages WHERE thread_id=? AND external_id=?')
-          .get(thread.id, message.id);
-        if (existing) continue;
+        const existing = find.get(thread.id, message.id);
+        if (tombstones.has(message.id)) {
+          if (existing && existing.state !== 'retracted') {
+            redact.run(ts,existing.id);
+            updated++;
+            meaningful = true;
+          }
+          continue;
+        }
+        if (retracted.get(thread.id,message.id)) continue;
+        if (existing) {
+          if (existing.direction !== 'in' || existing.state !== 'received' || existing.actor !== message.actor ||
+              existing.at !== message.at || !['customer','human'].includes(message.actor)) continue;
+          const older = existing.source_at ?? existing.at;
+          if (message.updatedAt !== undefined && message.updatedAt > older) {
+            edit.run(message.text, message.updatedAt, ts, existing.id);
+            updated++;
+            if (existing.text !== message.text) meaningful = true;
+          } else if (existing.text !== message.text && message.updatedAt === older) {
+            fail('FEISHU_PILOT_STALE', '同一消息版本的内容不一致，本次未合并。');
+          }
+          continue;
+        }
         insert.run(
           randomUUID(),
           thread.id,
@@ -429,6 +510,7 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
           message.author ?? null,
           ts,
           ts,
+          message.updatedAt ?? message.at,
         );
         added += 1;
         if (message.actor === 'customer' || message.actor === 'human') meaningful = true;
@@ -442,15 +524,18 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
         }
         db.prepare('UPDATE threads SET revision=revision+1, updated_at=? WHERE id=?').run(ts, thread.id);
       }
-      return { thread: threadView(threadById(thread.id)), added, draftInvalidated };
+      return { thread: threadView(threadById(thread.id)), added, updated, draftInvalidated };
     });
   }
 
   async function draft(scope, configuration, input) {
     const thread = assertThread(scope, configuration, input.threadId);
     if (thread.status === 'taken_over') fail('TAKEN_OVER', 'Bot drafting is stopped for this conversation.');
+    requireClearSendLane(thread.id);
+    if (!latestAnchor(thread.id,configuration)) fail('FEISHU_PILOT_NO_CUSTOMER', '当前没有可回复的客户消息。');
     const revision = thread.revision;
-    const messages = readMessages(thread.id);
+    const min = configuration.mode === 'live' ? timestamp() - LIVE_HISTORY_MS : 0;
+    const messages = readMessages(thread.id).filter(row => row.at>=min && row.state !== 'retracted' && row.state !== 'not-sent');
     const reply = await draftReply({
       scope: { ...scope },
       threadId: thread.id,
@@ -469,6 +554,7 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
       const current = threadById(thread.id);
       if (!current) fail('UNKNOWN_THREAD', 'Unknown conversation.');
       if (current.status === 'taken_over') fail('TAKEN_OVER', 'Bot drafting is stopped for this conversation.');
+      requireClearSendLane(thread.id);
       if (current.revision !== revision) {
         fail('REVISION_CONFLICT', 'Conversation changed while drafting.', { currentRevision: current.revision });
       }
@@ -494,6 +580,7 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
       const current = threadById(thread.id);
       if (!current) fail('UNKNOWN_THREAD', 'Unknown conversation.');
       if (current.status === 'taken_over') fail('TAKEN_OVER', 'Bot sending is stopped for this conversation.');
+      requireClearSendLane(thread.id);
       const draftRow = readDraft(thread.id);
       if (!draftRow || draftRow.id !== input.draftId) fail('DRAFT_STALE', 'Draft is no longer current.');
       if (draftRow.revision !== input.expectedRevision || current.revision !== input.expectedRevision) {
@@ -504,11 +591,14 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
       if (isCurrentDraft && (!draftRow.basis || !isCurrentDraft(scope, JSON.parse(draftRow.basis)))) {
         fail('DRAFT_STALE', 'Draft sources changed.');
       }
+      const anchor = latestAnchor(thread.id,configuration);
+      if (!anchor) fail('FEISHU_PILOT_NO_CUSTOMER', '当前没有可回复的客户消息。');
 
       const ts = timestamp();
       const edited = input.text !== draftRow.text;
-      const actor = edited ? 'human' : 'bot';
-      const author = edited ? 'Human (edited)' : 'Bot (approved by human)';
+      const template = JSON.parse(draftRow.basis)?.origin === 'template';
+      const actor = edited || template ? 'human' : 'bot';
+      const author = edited ? 'Human (edited)' : template ? 'Human (template)' : 'Bot (approved by human)';
       const messageId = randomUUID();
       db.prepare(`INSERT INTO messages(
         id, thread_id, external_id, direction, actor, text, state, at, author,
@@ -533,37 +623,47 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
       return {
         thread: threadView(threadById(thread.id)),
         message: { id: messageId, actor, text: input.text, state: 'sending', at: ts, author },
-        anchorId: latestAnchor(thread.id),
+        anchorId:anchor.external_id,
+        anchorText:anchor.text,
         operationId: draftRow.id,
         basis: draftRow.basis,
       };
     });
 
     let externalId = null;
+    let stoppedBeforePost = false;
+    let sendStarted = false;
     try {
       const result = await transport.send({
         configuration: { ...configuration },
         anchorId: prepared.anchorId,
+        anchorText: prepared.anchorText,
         text: input.text,
         operationId: prepared.operationId,
-        ...(isCurrentDraft ? { beforeSend: () => {
+        beforeSend: () => {
           const current = threadById(thread.id);
+          const outgoing = db.prepare('SELECT state FROM messages WHERE id=?').get(prepared.message.id);
           if (!current || current.status === 'taken_over' || current.revision !== prepared.thread.revision ||
-              !isCurrentDraft(scope, JSON.parse(prepared.basis))) fail('DRAFT_STALE', 'Draft sources changed.');
-        }} : {}),
+              outgoing?.state !== 'sending' ||
+              (isCurrentDraft && !isCurrentDraft(scope, JSON.parse(prepared.basis)))) fail('DRAFT_STALE', 'Draft sources changed.');
+          sendStarted = true;
+        },
       });
       if (result && typeof result.id === 'string' && result.id && result.id.length <= MAX_ID &&
           result.id.trim() === result.id && !/[\u0000-\u001f\u007f]/u.test(result.id)) {
         externalId = result.id;
       }
-    } catch {
+    } catch (error) {
       externalId = null;
+      stoppedBeforePost = !sendStarted && ['DRAFT_STALE','FEISHU_PILOT_ANCHOR_STALE'].includes(error?.code);
     }
 
     if (closed) return { thread: prepared.thread, message: prepared.message };
     try {
       return tx(() => {
         const ts = timestamp();
+        const outgoing = db.prepare('SELECT id,actor,text,state,at,author FROM messages WHERE id=?').get(prepared.message.id);
+        if (outgoing?.state !== 'sending') return { thread:threadView(threadById(thread.id)),message:messageView(outgoing) };
         if (externalId) {
           // A concurrent sync may have imported the provider echo before the
           // send result was known. Keep the local outbound row as the single
@@ -574,7 +674,7 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
             .run(externalId, 'sent', ts, prepared.message.id);
         } else {
           db.prepare('UPDATE messages SET state=?, updated_at=? WHERE id=?')
-            .run('unknown', ts, prepared.message.id);
+            .run(stoppedBeforePost ? 'not-sent' : 'unknown', ts, prepared.message.id);
         }
         const row = db.prepare('SELECT id, actor, text, state, at, author FROM messages WHERE id=?')
           .get(prepared.message.id);
@@ -584,6 +684,23 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
       sealed = true;
       fail('STORE_UNCERTAIN', 'Send result could not be confirmed locally; reopen before continuing.');
     }
+  }
+
+  function resolveSend(scope, configuration, input) {
+    const thread = assertThread(scope, configuration, input.threadId);
+    return tx(() => {
+      const current = threadById(thread.id);
+      if (current.revision !== input.expectedRevision)
+        fail('REVISION_CONFLICT', 'Conversation changed before confirmation.', { currentRevision:current.revision });
+      const outcome = input.outcome === 'sent' ? 'confirmed-sent' : 'not-sent';
+      const ts = timestamp();
+      const result = db.prepare("UPDATE messages SET state=?,updated_at=? WHERE thread_id=? AND id=? AND direction='out' AND state='unknown'")
+        .run(outcome,ts,thread.id,input.messageId);
+      if (result.changes !== 1) fail('FEISHU_PILOT_SEND_REVIEW_STALE', '此消息已不是待核查的发送记录。');
+      db.prepare('UPDATE threads SET revision=revision+1,updated_at=? WHERE id=?').run(ts,thread.id);
+      return { thread:threadView(threadById(thread.id)),message:messageView(
+        db.prepare('SELECT id,actor,text,state,at,author FROM messages WHERE id=?').get(input.messageId)) };
+    });
   }
 
   function takeover(scope, configuration, input) {
@@ -617,6 +734,7 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
       case 'sync': return sync(scope, configuration);
       case 'draft': return draft(scope, configuration, input);
       case 'send': return send(scope, configuration, input);
+      case 'resolve-send': return resolveSend(scope, configuration, input);
       case 'takeover': return takeover(scope, configuration, input);
       default: fail('INVALID_INPUT', 'Unknown action.');
     }
@@ -629,7 +747,8 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
   }
 
   // Any send left in the sending state by a previous process is unknown. It is
-  // never re-dispatched; the host must create a new draft to send again.
+  // never re-dispatched; the operator must reconcile in Feishu before any
+  // further draft or send is admitted for this conversation.
   try {
     db.prepare("UPDATE messages SET state='unknown', updated_at=? WHERE direction='out' AND state='sending'")
       .run(timestamp());

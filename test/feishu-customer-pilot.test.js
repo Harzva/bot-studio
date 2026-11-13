@@ -166,6 +166,56 @@ test('sync deduplicates repeated provider ids within one batch', async t => {
   assert.equal((await detail(service, thread.id)).messages.length, 1);
 });
 
+test('versioned edits and explicit recalls invalidate drafts without retaining retracted text', async t => {
+  const initial = msg('om_c', 'customer', 'Original content', 100);
+  const { service, state } = fixture(t, { messages: [initial] });
+  const thread = (await list(service)).threads[0];
+  await service.command(SCOPE,{action:'sync'},CONFIG);
+  await service.command(SCOPE,{action:'draft',threadId:thread.id},CONFIG);
+  state.messages = [{...initial, text:'Edited content', updatedAt:105}];
+  const edit = await service.command(SCOPE,{action:'sync'},CONFIG);
+  assert.equal(edit.updated,1);
+  assert.equal(edit.draftInvalidated,true);
+  state.messages = [initial];
+  await service.command(SCOPE,{action:'sync'},CONFIG);
+  assert.equal((await detail(service,thread.id)).messages[0].text,'Edited content','stale or unversioned row cannot restore older text');
+  state.messages = [];
+  await service.command(SCOPE,{action:'sync'},CONFIG);
+  assert.equal((await detail(service,thread.id)).messages[0].text,'Edited content','absence is not evidence of recall');
+  await service.command(SCOPE,{action:'draft',threadId:thread.id},CONFIG);
+  state.messages = [{id:'om_c',chatId:CONFIG.chatId,retracted:true}, {id:'om_never_seen',chatId:CONFIG.chatId,retracted:true}];
+  const recall = await service.command(SCOPE,{action:'sync'},CONFIG);
+  assert.equal(recall.updated,1);
+  assert.equal(recall.draftInvalidated,true);
+  state.messages = [{...initial,text:'Old leak',updatedAt:110},msg('om_never_seen','human','Older page body',120)];
+  await service.command(SCOPE,{action:'sync'},CONFIG);
+  const view = await detail(service,thread.id);
+  assert.equal(view.messages.length,1);
+  assert.equal(view.messages[0].state,'retracted');
+  assert.equal(view.messages[0].text,'');
+  assert.equal(view.draft,null);
+  await assert.rejects(service.command(SCOPE,{action:'draft',threadId:thread.id},CONFIG),codeIs('FEISHU_PILOT_NO_CUSTOMER'));
+});
+
+test('template reply provenance is human and draft metadata omits sources beyond title, kind and version', async t => {
+  const { service } = fixture(t, {
+    messages:[msg('om_c','customer','Question',100)],
+    draftReply:async()=>({text:'Local template',basis:{origin:'template',documents:[
+      {title:'Returns SOP',kind:'script',revision:2,id:'private-key',body:'private text'},
+      {title:'Unknown kind',kind:'configuration',revision:2}
+    ]}})
+  });
+  const thread = (await list(service)).threads[0];
+  await service.command(SCOPE,{action:'sync'},CONFIG);
+  const draft = (await service.command(SCOPE,{action:'draft',threadId:thread.id},CONFIG)).draft;
+  assert.deepEqual((await detail(service,thread.id)).draft,{...draft,
+    origin:'template',sources:[{title:'Returns SOP',kind:'script',revision:2}]});
+  const {message} = await service.command(SCOPE,{action:'send',threadId:thread.id,
+    draftId:draft.id,expectedRevision:draft.revision,text:draft.text},CONFIG);
+  assert.equal(message.actor,'human');
+  assert.equal(message.author,'Human (template)');
+});
+
 test('draft calls the injected read-only drafter and never sends', async t => {
   const calls = [];
   const { service, state } = fixture(t, {
@@ -214,8 +264,10 @@ test('send uses the reviewed draft once and suppresses its synced echo', async t
   assert.deepEqual(state.sendCalls[0], {
     configuration: CONFIG,
     anchorId: 'om_customer_1',
+    anchorText: 'Refund?',
     text: drafted.draft.text,
     operationId: drafted.draft.id,
+    beforeSend: state.sendCalls[0].beforeSend,
   });
   assert.equal(sent.message.state, 'sent');
   assert.equal(sent.message.actor, 'bot');
@@ -416,6 +468,12 @@ test('send persists sending before the single external call and records unknown 
   const view = await detail(service, thread.id);
   assert.equal(view.draft, null);
   assert.equal(view.messages.find(message => message.actor === 'bot').state, 'unknown');
+  assert.equal(view.thread.sendBlocked, 'unknown');
+  const newBinding = { ...CONFIG, connectionId:'conn-1-revision-2' };
+  const newThread = (await list(service,newBinding)).threads[0];
+  assert.equal(newThread.sendBlockNeedsOriginalBinding,true);
+  await assert.rejects(service.command(SCOPE,{action:'draft',threadId:newThread.id},newBinding),codeIs('FEISHU_PILOT_SEND_UNCERTAIN'));
+  await assert.rejects(service.command(SCOPE, {action:'draft',threadId:thread.id}, CONFIG), codeIs('FEISHU_PILOT_SEND_UNCERTAIN'));
 
   await assert.rejects(service.command(SCOPE, {
     action: 'send',
@@ -423,8 +481,17 @@ test('send persists sending before the single external call and records unknown 
     draftId: drafted.draft.id,
     expectedRevision: drafted.draft.revision,
     text: drafted.draft.text,
-  }, CONFIG), codeIs('DRAFT_STALE'));
+  }, CONFIG), codeIs('FEISHU_PILOT_SEND_UNCERTAIN'));
   assert.equal(state.sendCalls.length, 1);
+  const unknown = view.messages.find(row => row.state === 'unknown');
+  await assert.rejects(service.command(SCOPE,{action:'resolve-send',threadId:thread.id,messageId:unknown.id,
+    expectedRevision:view.thread.revision - 1,outcome:'sent'},CONFIG),codeIs('REVISION_CONFLICT'));
+  const resolved = await service.command(SCOPE,{action:'resolve-send',threadId:thread.id,messageId:unknown.id,
+    expectedRevision:view.thread.revision,outcome:'sent'},CONFIG);
+  assert.equal(resolved.message.state,'confirmed-sent');
+  assert.equal(resolved.thread.sendBlocked,undefined);
+  await service.command(SCOPE,{action:'draft',threadId:thread.id},CONFIG);
+  assert.equal(state.sendCalls.length,1,'manual confirmation and a fresh draft never send');
 });
 
 test('a malformed send result is persisted as unknown without retry', async t => {
@@ -487,6 +554,7 @@ test('reopening marks a pending send unknown and never dispatches it', async t =
   const view = await second.command(SCOPE, { action: 'detail', threadId: thread.id }, CONFIG);
   assert.equal(view.draft, null);
   assert.equal(view.messages.find(message => message.actor === 'bot').state, 'unknown');
+  assert.equal(view.thread.sendBlocked, 'unknown');
 
   gate.resolve({ id: 'om_late' });
   const late = await sending;
@@ -498,7 +566,7 @@ test('reopening marks a pending send unknown and never dispatches it', async t =
     draftId: drafted.draft.id,
     expectedRevision: drafted.draft.revision,
     text: drafted.draft.text,
-  }, CONFIG), codeIs('DRAFT_STALE'));
+  }, CONFIG), codeIs('FEISHU_PILOT_SEND_UNCERTAIN'));
   assert.equal(secondTransport.state.sendCalls.length, 0);
 });
 
@@ -588,7 +656,7 @@ test('parallel sends make at most one external call', async t => {
 
   const first = service.command(SCOPE, input, CONFIG);
   await until(() => state.sendCalls.length === 1);
-  await assert.rejects(service.command(SCOPE, input, CONFIG), codeIs('DRAFT_STALE'));
+  await assert.rejects(service.command(SCOPE, input, CONFIG), codeIs('FEISHU_PILOT_SEND_BUSY'));
   gate.resolve({ id: 'om_sent_1' });
   const sent = await first;
   assert.equal(sent.message.state, 'sent');

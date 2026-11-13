@@ -56,3 +56,41 @@
 .ob-customer-log strong, .ob-customer-draft strong { font-size: 12px; }
 .ob-customer-log p { margin: 3px 0; white-space: pre-wrap; line-height: 1.5; }
 .ob-customer-draft { padding-block-start: 10px; border-block-start: 1px solid var(--border-soft, #e1e4ea); }
+.ob-feishu-shortcut-mark, .ob-feishu-mark { display:block; object-fit:contain; flex:none; }
+#ob-customer-pilot {
+  inline-size: 720px;
+  max-block-size: min(780px, calc(100dvh - 48px));
+  padding: 0;
+  overscroll-behavior: contain;
+}
+#ob-customer-pilot::backdrop { overscroll-behavior: contain; overflow: hidden; }
+#ob-customer-pilot .ob-knowledge-dialog-head {
+  position: sticky; inset-block-start: 0; z-index: 1;
+  margin: 0; padding: 14px 20px;
+  border-block-end: 1px solid var(--border-soft, #e1e4ea);
+  background: var(--bg-panel, #fff);
+}
+.ob-feishu-identity { min-inline-size: 0; display:flex; align-items:center; gap: 10px; }
+.ob-feishu-mode { margin: 3px 0 0; font-size: 12px; color: var(--text-2, #555c68); }
+.ob-feishu-body { padding: 12px 20px 18px; }
+.ob-feishu-toolbar, .ob-feishu-conversation-head { display:flex; align-items:center; justify-content:space-between; gap: 8px; }
+.ob-feishu-toolbar { justify-content:flex-end; }
+.ob-feishu-conversation-head h3 { margin: 0; padding-block: 8px; }
+.ob-feishu-state { font-size:12px; color: var(--text-2, #555c68); }
+#ob-customer-pilot .ob-customer-log { gap: 0; border-block-start: 1px solid var(--border-soft, #e1e4ea); }
+#ob-customer-pilot .ob-customer-log li {
+  border: 0; border-block-end: 1px solid var(--border-soft, #e1e4ea);
+  border-radius: 0; padding: 10px 0; font-size: 13px;
+}
+.ob-feishu-message-meta { display:flex; align-items:baseline; flex-wrap:wrap; gap: 5px 12px; }
+.ob-feishu-message-meta time { color: var(--text-2, #555c68); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ob-feishu-empty { color: var(--text-2, #555c68); }
+.ob-feishu-receipt { display:block; margin-block-start: 3px; }
+.ob-feishu-reconcile { display:flex; flex-wrap:wrap; gap: 6px; align-items:center; margin-block-start: 5px; }
+.ob-feishu-reconcile p { flex: 1 1 100%; }
+.ob-feishu-sources { font-size:12px; color:var(--text-2,#555c68); }
+.ob-feishu-sources summary { cursor:pointer; }
+.ob-feishu-sources ul { margin-block: 6px 0; padding-inline-start: 18px; }
+@media (max-width: 620px) {
+  #ob-customer-pilot .ob-knowledge-dialog-head, .ob-feishu-body { padding-inline:12px; }
+}

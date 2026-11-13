@@ -107,19 +107,35 @@ test('manual pilot reads only one configured Feishu conversation and fences auto
   });
   const rows = [row('om_c','ou_bob'),row('om_h','ou_alice'),row('om_other','ou_bob',otherChat),
     row('om_stranger','ou_unlisted'),row('om_thread','ou_bob',chatId,{thread_id:'thread_elsewhere'})];
-  const posts = [];
+  const posts = [], pages = [];
+  let repeatToken = false, hitLimit = false;
   f.sdk.Client = class {
     constructor() {
       this.im = {message:{
-        list:async ({params})=>{assert.equal(params.container_id,chatId);return {code:0,data:{items:rows}};},
+        list:async ({params})=>{
+          pages.push(params);
+          assert.equal(params.container_id,chatId);
+          assert.match(params.start_time,/^\d+$/);
+          if (hitLimit) return {code:0,data:{items:[],has_more:true,page_token:'next_'+pages.length}};
+          return !params.page_token ? {code:0,data:{items:rows.slice(0,1),has_more:true,page_token:'next_1'}} :
+            {code:0,data:{items:rows.slice(1),has_more:repeatToken,page_token:'next_1'}};
+        },
         get:async ({path})=>({code:0,data:{items:rows.filter(item=>item.message_id===path.message_id)}}),
         reply:async args=>{posts.push(args);return {code:0,data:{chat_id:chatId,message_id:'om_sent'}};}
       }};
     }
   };
   assert.deepEqual((await transport.list({configuration})).map(r=>[r.id,r.actor]),[['om_c','customer'],['om_h','human']]);
-  const send = {configuration,anchorId:'om_c',text:'explicit',operationId:'unique'};
-  await assert.rejects(transport.send({...send,anchorId:'om_h'}),{code:'FEISHU_PILOT_SCOPE'});
+  assert.deepEqual(pages.map(p=>p.page_token),[undefined,'next_1']);
+  repeatToken = true;
+  await assert.rejects(transport.list({configuration}),{code:'FEISHU_PILOT_HISTORY_CURSOR'});
+  hitLimit = true;
+  const beforeLimit = pages.length;
+  await assert.rejects(transport.list({configuration}),{code:'FEISHU_PILOT_HISTORY_LIMIT'});
+  assert.equal(pages.length - beforeLimit,20);
+  const send = {configuration,anchorId:'om_c',anchorText:'message om_c',text:'explicit',operationId:'unique'};
+  await assert.rejects(transport.send({...send,anchorId:'om_h'}),{code:'FEISHU_PILOT_ANCHOR_STALE'});
+  await assert.rejects(transport.send({...send,anchorText:'before edit'}),{code:'FEISHU_PILOT_ANCHOR_STALE'});
   await assert.rejects(transport.send({...send,beforeSend:()=>{throw Object.assign(Error('stale'),{code:'DRAFT_STALE'});}}),{code:'DRAFT_STALE'});
   assert.equal(posts.length,0);
   assert.deepEqual(await transport.send(send),{id:'om_sent'});

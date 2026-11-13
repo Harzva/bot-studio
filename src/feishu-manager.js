@@ -10,6 +10,9 @@ const { writeJson, validBotId } = require('./persistence');
 const { validateAdmission, evaluateAdmission, snapshotFromFeishuEvent } = require('./channel-admission');
 const { BotServiceManager } = require('./bot-service-manager');
 const terminal = new Set(['sent', 'unknown', 'interrupted', 'rejected']);
+const PILOT_HISTORY_DAYS = 7;
+const PILOT_PAGE_SIZE = 50;
+const PILOT_MAX_PAGES = 20;
 const stopped = () => Object.assign(new Error('飞书连接已停止。'), { code: 'HTTP_403' });
 function fail(code, message = '飞书连接设置无效。') { throw Object.assign(new Error(message), { code }); }
 function exact(value, keys) {
@@ -212,8 +215,11 @@ class FeishuManager {
     };
     const validId = value => typeof value === 'string' && /^om_[\w-]{1,120}$/.test(value);
     const parse = (message, binding) => {
-      if (message?.chat_id !== binding.chatId || message.deleted || message.msg_type !== 'text' ||
-          !validId(message.message_id) || message.thread_id) return null;
+      if (message?.chat_id !== binding.chatId || !validId(message.message_id) || message.thread_id) return null;
+      // A deletion record need not carry the original sender or body. The
+      // local store applies it only to a known message in this exact chat.
+      if (message.deleted === true) return { id:message.message_id,chatId:binding.chatId,retracted:true };
+      if (message.msg_type !== 'text') return null;
       const sender = message.sender;
       const human = sender?.sender_type === 'user' && sender.id_type === 'open_id';
       const actor = human && binding.customers.includes(sender.id) ? 'customer' :
@@ -225,28 +231,45 @@ class FeishuManager {
       const text = typeof body?.text === 'string' ? body.text.trim() : '';
       const at = Number(message.create_time);
       if (!text || !Number.isSafeInteger(at) || at <= 0) return null;
-      return { id:message.message_id,chatId:binding.chatId,actor,text:text.slice(0,1800),at };
+      const updatedAt = Number(message.update_time);
+      return { id:message.message_id,chatId:binding.chatId,actor,text:text.slice(0,1800),at,
+        ...(Number.isSafeInteger(updatedAt) && updatedAt >= at ? {updatedAt} : {}) };
     };
     return {
       list: ({configuration}) => {
         const binding = bound(configuration);
         return this.manualPilotClient(binding, async (client, guard) => {
-          const result = await client.im.message.list({ params:{container_id_type:'chat',container_id:binding.chatId,
-            sort_type:'ByCreateTimeDesc',page_size:50} });
-          guard();
-          if (result?.code !== 0 || !Array.isArray(result.data?.items)) fail('FEISHU_PILOT_READ', '飞书测试会话不可读，请核对机器人和权限。');
-          return result.data.items.flatMap(message => parse(message,binding) || []);
+          const params = {container_id_type:'chat',container_id:binding.chatId,sort_type:'ByCreateTimeDesc',
+            start_time:String(Math.floor(Date.now() / 1000) - PILOT_HISTORY_DAYS * 86400),page_size:PILOT_PAGE_SIZE};
+          const rows = [], seen = new Set();
+          let token;
+          for (let page=0;page<PILOT_MAX_PAGES;page++) {
+            const result = await client.im.message.list({params:{...params,...(token ? {page_token:token} : {})}});
+            guard();
+            if (result?.code !== 0 || !Array.isArray(result.data?.items) || result.data.items.length > PILOT_PAGE_SIZE)
+              fail('FEISHU_PILOT_READ', '飞书测试会话不可读，请核对机器人和权限。');
+            const {items,has_more:more,page_token:next} = result.data;
+            rows.push(...items.flatMap(message => parse(message,binding) || []));
+            if (more === false) return rows;
+            if (more !== true || typeof next !== 'string' || !next || next.length > 2048 || /[\s\u0000-\u001f\u007f]/u.test(next) || seen.has(next))
+              fail('FEISHU_PILOT_HISTORY_CURSOR', '飞书历史分页没有完整读回，本次未合并消息。');
+            token=next;
+            seen.add(next);
+          }
+          fail('FEISHU_PILOT_HISTORY_LIMIT', '最近七天的消息超过测试会话读取上限，本次未合并消息。');
         });
       },
-      send: ({configuration,anchorId,text,operationId,beforeSend}) => {
+      send: ({configuration,anchorId,anchorText,text,operationId,beforeSend}) => {
         const binding = bound(configuration);
         if (!validId(anchorId) || typeof text !== 'string' || !text || text.length > 1800 ||
             typeof operationId !== 'string' || !/^[\w-]{1,50}$/.test(operationId)) fail('FEISHU_PILOT_SCOPE');
         return this.manualPilotClient(binding, async (client,guard) => {
           const original = await client.im.message.get({path:{message_id:anchorId}});
           guard();
-          if (original?.code !== 0 || !Array.isArray(original.data?.items) ||
-              !original.data.items.some(message => message.message_id === anchorId && parse(message,binding)?.actor === 'customer')) fail('FEISHU_PILOT_SCOPE');
+          const latest = original?.code === 0 && Array.isArray(original.data?.items)
+            ? original.data.items.filter(message => message.message_id === anchorId).map(message => parse(message,binding)).find(message => message?.actor === 'customer') : null;
+          if (!latest) fail('FEISHU_PILOT_ANCHOR_STALE', '飞书中的客户来信已不可用，未发送。请重新同步会话。');
+          if (latest.text !== anchorText) fail('FEISHU_PILOT_ANCHOR_STALE', '飞书中的客户来信已编辑，未发送。请重新同步会话。');
           beforeSend?.();
           const result = await client.im.message.reply({path:{message_id:anchorId},
             data:{msg_type:'text',content:JSON.stringify({text}),uuid:operationId}});
